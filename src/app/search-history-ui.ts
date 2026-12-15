@@ -3,8 +3,8 @@
 //      search-history.ts. search-pins.ts render() calls the two render functions; choosing a result, a category or
 //      a trip calls the remember functions. ----
 import { KIND, inputs, isPlaceResult, list, type SearchIcon, type SearchKind, type SearchOrigin, type SearchResult, type TripField } from './search.ts';
-import { fillButton, fillSubtitle, loadPlaceSheet, onTap, render } from './search-pins.ts';
-import { blurSearch, choose, chooseTrip, startHere } from './trip-ends.ts';
+import { fillButton, fillSubtitle, onTap, render } from './search-pins.ts';
+import { openPlaceResult, choose, chooseTrip, startHere } from './trip-ends.ts';
 import { categoryForText, categoryFromHistory, enterCategory, type SearchCategory } from './categories.ts';
 import { settingRole, typedSavedRows } from './saved-places-ui.ts';
 import { notSaved } from '../saved-places.ts';
@@ -53,11 +53,7 @@ function open(e: HistoryEntry, field: TripField) {
     // a place where to: its card again, as picking it in the list does (Directions are on it); else planned at once
     // (and while setting Home or Work, saved: choose() in trip-ends.ts)
     if (field === 'to' && isPlaceResult(r) && !settingRole()) {
-      clearTimeout(searchState.debounce);
-      const id = ++searchState.reqId;
-      list.classList.remove('open');
-      blurSearch();
-      loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(r); });
+      openPlaceResult(r);
     } else choose(r, field);
   }
   else if (e.k === 'j') chooseTrip(asResult(e.from), asResult(e.to));

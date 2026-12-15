@@ -44,6 +44,7 @@ const calls = { showOptions: 0, startFollowing: 0 };
 let options = 2; // (optionCount())
 fake('../src/app/journey-actions.ts', { overview: nothing, shownJourney: () => shown, startFollowing: () => { followed++; calls.startFollowing++; } });
 fake('../src/app/journey-steps.ts', { journeyEnd: () => tripEnd });
+fake('../src/app/sheet.ts', { setDetent: nothing });
 fake('../src/app/sheet-content.ts', { chosenOnboard: () => null, optionCount: () => options, showOptions: () => { calls.showOptions++; }, showPicked: nothing });
 fake('../src/app/journey-copy.ts', { copyGone: nothing, copyLoaded: nothing, reopening: nothing }); // (the copy kept of its journey: test_journey_copy.mts)
 fake('../src/app/state.ts', { journey: { options: null }, searchState: {}, ownEnds: () => ({}) });

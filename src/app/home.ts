@@ -19,7 +19,7 @@ import { bindSheet, enterSheet, moveSheet, type Detent } from './sheet-motion.ts
 import { wrap } from './search.ts';
 import { layoutTop } from './trip-ends.ts';
 
-type Stop = { id: string; name: string; distance: number; board: BoardDeparture[] | null };
+type Stop = { id: string; name: string; distance: number; board: BoardDeparture[] | null | undefined };
 const destination = (d: BoardDeparture) => d.headsign || d.towards;
 function stopRow(stop: Stop, now: number) {
   const name = h('strong', null, stop.name);
@@ -44,7 +44,10 @@ function stopRow(stop: Stop, now: number) {
     row.dataset.service = stop.id + key;
     section.append(row);
   }
-  if (!services.size) section.append(h('p', null, stop.board ? 'No departures in the next hours.' : 'Departures unavailable'));
+  if (stop.board === undefined) {
+    section.setAttribute('aria-busy', 'true');
+    section.append(h('div', 'skeleton'));
+  } else if (!services.size) section.append(h('p', null, stop.board ? 'No departures in the next hours.' : 'Departures unavailable'));
   return section;
 }
 
@@ -56,7 +59,11 @@ export function start() {
   const grip = kBtn('home-grip', null, () => settle(detent === 'full' ? 'low' : detent === 'mid' ? 'full' : 'mid'), h('span'));
   wrap.prepend(grip);
   wrap.append(saved, list);
-  let detent: Detent = 'mid';
+  let detent: Detent = 'low';
+  const home = LAYERS.kind('home', {
+    close: () => { motion.reset(); settle('low'); },
+    reopen: ({ d }) => { settle(d === 'full' ? 'full' : 'mid'); return true; },
+  });
   let visible = false, version = 0, refreshed = 0;
   let stops: Stop[] = [], last = '', anchor: LngLat | null = null, busy = false;
   const active = () => visible && (detent !== 'low' || innerWidth >= 700) && !document.hidden;
@@ -70,10 +77,18 @@ export function start() {
     last = key;
     const focus = document.activeElement;
     const service = focus instanceof HTMLElement && list.contains(focus) ? focus.dataset.service : null;
-    list.replaceChildren(heading, ...rows);
+    // Don't detach a departure under someone's finger just because
+    // a different station finished loading.
+    if (rows.length && rows.length === list.querySelectorAll('.home-stop').length) {
+      list.firstElementChild?.replaceWith(heading);
+      list.querySelectorAll('.home-stop').forEach((el, i) => {
+        if (el.outerHTML !== rows[i].outerHTML) el.replaceWith(rows[i]);
+      });
+      list.querySelector(':scope > .pill-btn')?.remove();
+    } else list.replaceChildren(heading, ...rows);
     if (!rows.length) list.append(h('p', null, PLATFORMS.size ? 'No stops nearby. Move the map or search for a stop.' : 'Departures unavailable'));
-    if (stops.some(s => !s.board)) list.append(kBtn('pill-btn', null, () => void refresh(true), 'Try again'));
-    if (service) (Array.from(list.querySelectorAll<HTMLElement>('[data-service]')).find(el => el.dataset.service === service) || grip).focus({ preventScroll: true });
+    if (stops.some(s => s.board === null)) list.append(kBtn('pill-btn', null, () => void refresh(true), 'Try again'));
+    if (service && !focus?.isConnected) (Array.from(list.querySelectorAll<HTMLElement>('[data-service]')).find(el => el.dataset.service === service) || grip).focus({ preventScroll: true });
   }
   async function refresh(force = false) {
     if (!active()) return;
@@ -95,16 +110,25 @@ export function start() {
       if (request === version) { busy = false; refreshed = 0; }
       return;
     }
-    const result = await Promise.all(nearestStops(ll, 3).map(async id => {
+    // The local index already knows the nearest stops. Make them tappable
+    // immediately, keep recent boards visible and fill each one independently.
+    const result: Stop[] = nearestStops(ll, 3).map(id => {
       const station = PLATFORMS.get(id)!;
       const distance = Math.min(...station.edges.map(e => distM(ll, e.ll)));
-      const board = await KANTE_BOARD.load(id, station).catch(() => null);
+      const board = KANTE_BOARD.recent(id, station) ?? undefined;
       return { id, name: station.name, distance, board };
+    });
+    stops = result;
+    draw();
+    await Promise.all(result.map(async stop => {
+      const board = await KANTE_BOARD.load(stop.id, PLATFORMS.get(stop.id)!).catch(() => null);
+      if (request !== version) return;
+      stop.board = board;
+      draw();
     }));
     if (request !== version) return;
     busy = false;
     refreshed = Date.now();
-    stops = result;
     draw();
   }
   function positions() {
@@ -139,6 +163,8 @@ export function start() {
   function settle(d: Detent) {
     if (d !== detent) list.scrollTop = 0;
     detent = d;
+    if (d === 'low') home.out();
+    else home.open({ d });
     fit();
     void refresh();
   }
@@ -150,9 +176,23 @@ export function start() {
   list.addEventListener('focusin', e => {
     if (visible && detent !== 'full' && (e.target as HTMLElement).matches(':focus-visible')) settle('full');
   });
+  // Chromium can skip history created before the first interaction.
+  // Cover that one case with a native close request while home is on top.
+  const Watcher = (window as Window & { CloseWatcher?: new () => EventTarget & { destroy(): void } }).CloseWatcher;
+  let firstBack: InstanceType<NonNullable<typeof Watcher>> | undefined;
   function sync() {
     const layer = LAYERS.top();
-    const show = (!layer || layer === 'menu') && !body.matches('.plan-open,.searching,.journey-mode,.places-open,.pin-armed,.vehicle-following,.sim-mode,.hikes-open') && !document.documentElement.dataset.onboarding;
+    if (layer === 'home' && innerWidth >= 700) home.close();
+    const show = (!layer || layer === 'home' || layer === 'menu' || layer === 'views') && !body.matches('.plan-open,.searching,.journey-mode,.places-open,.pin-armed,.vehicle-following,.sim-mode,.hikes-open') && !document.documentElement.dataset.onboarding;
+    if (Watcher && show && layer === 'home' && innerWidth < 700 && !navigator.userActivation?.hasBeenActive) {
+      if (!firstBack) {
+        firstBack = new Watcher();
+        firstBack.addEventListener('close', () => { if (LAYERS.top() === 'home') home.close(); });
+      }
+    } else {
+      firstBack?.destroy();
+      firstBack = undefined;
+    }
     if (show === visible) return;
     visible = show;
     body.classList.toggle('home-open', show);
@@ -176,12 +216,12 @@ export function start() {
   observer.observe(body, { attributes: true, attributeFilter: ['class'] });
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-onboarding'] });
   new ResizeObserver(() => fit()).observe(wrap);
-  addEventListener('resize', () => fit());
+  addEventListener('resize', () => { sync(); fit(); });
   let timer = 0;
   const queue = () => { clearTimeout(timer); timer = window.setTimeout(() => void refresh(), 300); };
   map.on('moveend', queue);
   document.addEventListener('visibilitychange', queue);
   addEventListener('online', () => void refresh(true));
   setInterval(() => void refresh(), 10000);
-  sync();
+  return innerWidth < 700 ? home.kind : undefined;
 }

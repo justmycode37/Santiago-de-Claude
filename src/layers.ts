@@ -124,6 +124,9 @@ function watchTouches() {
     clearTimeout(cancelTimer);
     cancelTimer = window.setTimeout(release, 10000);
   }, opt);
+  // Native vertical scrolling cancels the pointer too, but ends with
+  // touchend. A system edge swipe sends touchcancel and still waits for Back.
+  addEventListener('touchend', (e) => { if (cancelled && !e.touches.length) release(); }, opt);
   addEventListener('keydown', () => { if (cancelled) release(); }, opt);
 }
 
@@ -362,7 +365,7 @@ export const LAYERS = {
   /** Reads the address, opens what it asks for (or what this tab's entry had open before a reload), and from then
    *  on follows Back and Forward. `resume`: the layers of a page that was ended and started again without its history
    *  (the Android app: src/app/resume.ts), opened in place of the address's. */
-  start(resume?: LayerEntry[] | null) {
+  start(resume?: LayerEntry[] | null, initial?: string) {
     if (started) return;
     started = true;
     addEventListener('popstate', onPop);
@@ -379,6 +382,9 @@ export const LAYERS = {
       // one at a time down to the map (Chrome lets Back skip these entries until the first tap on the page)
       const want = resume ?? fromAddress(new URL(location.href));
       write('replace', { pos: 0, floor: 0, layers: [] });
+      // An initially raised phone sheet sits above the bare map. A reload
+      // keeps its actual position, including an intentionally collapsed sheet.
+      if (initial && !resume && !want.length && !early.length) reopen([entryOf(initial, undefined)]);
       reopen(want);
     }
     stack.push(...early);

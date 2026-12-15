@@ -19,7 +19,7 @@ class Page {
   i = 0;
   stack: LayerEntry[] = [];
   /** Kinds that open again from their entry (Forward, reload); the others cannot (a search, a popup). */
-  reopenable = new Set(['plan', 'trip', 'settings', 'event', 'follow']);
+  reopenable = new Set(['home', 'plan', 'trip', 'settings', 'event', 'follow']);
   backs = 0;
   pushesAfterBack = 0;
   private wentBack = false;
@@ -101,6 +101,33 @@ console.log('one entry per layer, Back takes them off one at a time');
   while (p.stack.length) { p.back(); order.push(p.kinds() || 'map'); }
   check(order.join(' / ') === 'plan trip / plan / map', `Back: ${order.join(' / ')}`);
   check(p.i === 0 && !p.back(), 'with nothing open, Back leaves the page (no entry of ours before the first)');
+}
+
+console.log('phone sheets');
+{
+  const p = new Page();
+  act(p, () => p.open('home', 'mid'));
+  act(p, () => p.open('home', 'full'));
+  act(p, () => p.open('menu'));
+  act(p, () => p.open('views'));
+  p.back();
+  check(p.kinds() === 'home menu', 'Back closes the map chooser before its menu');
+  p.back();
+  check(p.kinds() === 'home' && p.stack[0].d === 'full', 'the home sheet keeps its height under the menu');
+  p.back();
+  check(p.i === 0 && !p.back(), 'one Back lowers home from either height, the next leaves');
+  p.forward();
+  check(p.kinds() === 'home' && p.stack[0].d === 'full', 'Forward restores the raised sheet');
+  act(p, () => p.open('plan'));
+  act(p, () => p.open('plan', 'Bern'));
+  act(p, () => p.open('journey-sheet'));
+  act(p, () => { p.close('journey-sheet'); p.open('trip'); });
+  act(p, () => p.open('follow'));
+  act(p, () => p.open('journey-sheet'));
+  const order: string[] = [];
+  while (p.back()) order.push(p.kinds() || 'map');
+  check(order.join('/') === 'home plan trip follow/home plan trip/home plan/home/map',
+    'lowering the sheet preserves guidance and leaves no old expansion or empty planner to dismiss');
 }
 
 console.log('a close button leaves the history as Back does');

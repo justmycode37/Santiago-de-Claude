@@ -23,7 +23,7 @@ import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
-import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, resetSheetScroll, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
+import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, resetSheetScroll, snapJourneySheet, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
 import { copyFor, planChanged, type JourneyCopy } from './journey-copy.ts';
 import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, startJourney, tripKey, updatePillTimes } from './pill.ts';
@@ -1160,7 +1160,7 @@ export function renderFoot() {
     more.setAttribute('aria-expanded', String(!extras.hidden));
     if (!extras.hidden) {
       resetSheetScroll();
-      setDetent('full');
+      snapJourneySheet('full');
     }
   }, kIcon('more'));
   more.setAttribute('aria-controls', extras.id);

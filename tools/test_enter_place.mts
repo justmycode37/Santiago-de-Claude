@@ -52,8 +52,12 @@ fake('../src/app/search-history-ui.ts', ['rememberChoice', 'rememberTrip'], { pi
 fake('../src/app/saved-places-ui.ts', ['endSetting', 'saveChoice'], { settingRole: () => null });
 fake('../src/app/state.ts', ['placeView', 'planOrigin'], { journey: {}, searchState });
 fake('../src/shared-journey.ts', ['sharedQuery']);
-fake('../src/layers.ts', ['LAYERS']);
-fake('../src/app/journey-nav.ts', ['followLayer']);
+const back: Record<string, () => void> = {};
+fake('../src/layers.ts', [], { LAYERS: { kind(name: string, spec: { close: () => void }) {
+  back[name] = spec.close;
+  return any;
+} } });
+fake('../src/app/journey-nav.ts', ['followLayer', 'planLayer']);
 fake('../src/toast.ts', ['showToast']);
 fake('../src/geo.ts', ['distKm']);
 fake('../src/app/wake-lock.ts', ['keepScreenOn']);
@@ -79,6 +83,13 @@ await enter();
 sheet(mod);
 await new Promise((r) => setTimeout(r, 0));
 check(shown.length === 1 && shown[0] === place, 'Enter on one place opens its card once the sheet is loaded');
+
+// The cold download can finish after going Back from the pick.
+await enter();
+back['opening-places']();
+sheet(mod);
+await new Promise((r) => setTimeout(r, 0));
+check(shown.length === 1, 'Back cancels a place card that is still loading');
 
 // another row tapped (or another search) while the sheet loads: the old card does not open on top
 await enter();

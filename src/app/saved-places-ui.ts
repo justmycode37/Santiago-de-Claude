@@ -5,8 +5,8 @@
 // on the map) becomes Home instead of an end of the trip; it lasts while the search box has the focus.
 // search-pins.ts render() calls the render functions; choose() in trip-ends.ts asks saveChoice() first.
 import { KIND, inputs, isPlaceResult, list } from './search.ts';
-import { fillSubtitle, loadPlaceSheet, onTap, render } from './search-pins.ts';
-import { blurSearch, choose, closeSearch, setField, startHere } from './trip-ends.ts';
+import { fillSubtitle, onTap, render } from './search-pins.ts';
+import { openPlaceResult, choose, closeSearch, setField, startHere } from './trip-ends.ts';
 import { armMapPick } from './pins.ts';
 import { uncoverSearch } from './sheet.ts';
 import { searchState } from './state.ts';
@@ -53,11 +53,7 @@ function use(e: SavedPlace, field: TripField) {
   if (!SAVED_PLACES.list().some((x) => x.id === e.id)) { render(); return; } // removed in another tab meanwhile
   const r = asResult(e);
   if (e.role === 'fav' && field === 'to' && isPlaceResult(r)) {
-    clearTimeout(searchState.debounce);
-    const id = ++searchState.reqId;
-    list.classList.remove('open');
-    blurSearch();
-    loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(r); });
+    openPlaceResult(r);
   } else choose(r, field);
 }
 

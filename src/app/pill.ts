@@ -717,9 +717,12 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   tracking.track = null;
   placeUserDot(); // plain GPS until the new trip follows you
   renderSheet();
-  if (!wasOpen) openSheet();
-  else if (sheetDetent === 'full' && overSearch()) placeSheet('low', true); // (planned again on a short screen: the card shows while it plans)
-  if (shared) placeSheet('mid', true);
+  // Start the slide with the request. Fill the space in place when results
+  // arrive, respecting a rider who has pulled it down to look at the map.
+  const showResults = !!shared || (!!journey.origin && !restore && !document.body.classList.contains('following'));
+  if (!wasOpen) openSheet(showResults ? 'mid' : 'low');
+  else if (sheetDetent === 'full' && overSearch()) placeSheet('low', true);
+  else if (showResults && sheetDetent === 'low') placeSheet('mid', true);
   vehMarker.remove();
   nowMarker.remove();
   setRoute([]);
@@ -848,7 +851,8 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     journey.tab = selected === opts.walk ? 'walk' : 'pt';
     journey.list = !found && !(shared && !restore) && optionCount() > 1 && !document.body.classList.contains('following');
     // room for the first rows (held sideways on a short screen, the middle shows none: the whole column)
-    if ((journey.list || (!restore && !shared && !document.body.classList.contains('following'))) && sheetDetent === 'low') placeSheet(overSearch() ? 'full' : 'mid', true);
+    if (sheetDetent === 'low' && (!showResults || innerHeight < 520) &&
+      (journey.list || (!restore && !shared && !document.body.classList.contains('following')))) placeSheet(overSearch() ? 'full' : 'mid', true);
     renderJourney(selected, r.title);
     if (restore) restored(found);
     refineJourney(id); // swap straight lines for real walking paths and tracks/roads

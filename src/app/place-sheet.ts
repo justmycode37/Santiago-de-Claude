@@ -106,6 +106,7 @@ function setDetent(d: Detent, enter = false) {
   if (d === 'mid' && pos.mid === pos.full) d = 'full';
   if (d !== detent) body.scrollTop = 0;
   detent = d;
+  if (d !== 'full' || wide()) expanded.out();
   document.body.classList.remove('sheet-high');
   sheetEl.dataset.detent = d;
   placeView.side = wide();
@@ -178,12 +179,24 @@ const placeLayer = LAYERS.kind('place', {
 });
 closeBtn.addEventListener('click', () => placesLayer.close());
 backBtn.addEventListener('click', () => { if (listState) renderList(true); });
-handle.addEventListener('click', () => setDetent(detent === 'full' ? 'low' : detent === 'low' ? 'mid' : 'full'));
+const expanded = LAYERS.kind('place-sheet', {
+  within: ['places'],
+  close: () => {
+    motion.reset();
+    const pos = heights();
+    setDetent(pos.mid === pos.full ? 'low' : 'mid');
+  },
+});
+function settle(d: Detent) {
+  setDetent(d);
+  if (detent === 'full' && !wide()) expanded.open();
+}
+handle.addEventListener('click', () => settle(detent === 'full' ? 'low' : detent === 'low' ? 'mid' : 'full'));
 
 const motion = bindSheet({
   el: sheetEl, grip: handle, scroll: () => body,
   enabled: () => isOpen && !wide(), current: () => detent, positions: heights,
-  drag: y => moveSheet(sheetEl, y - fullTop, false), settle: setDetent,
+  drag: y => moveSheet(sheetEl, y - fullTop, false), settle,
   hideAt: () => Math.max(176, topUiBottom() + 56, areaChip.hidden ? 0 : areaChip.getBoundingClientRect().bottom + 24),
 });
 addEventListener('resize', () => {
@@ -196,7 +209,7 @@ SETTINGS.onChange((patch) => {
   if ('alternativeSettings' in patch && isOpen && !wide()) setDetent(detent);
 });
 body.addEventListener('focusin', e => {
-  if (isOpen && !wide() && detent !== 'full' && (e.target as HTMLElement).matches(':focus-visible')) setDetent('full');
+  if (isOpen && !wide() && detent !== 'full' && (e.target as HTMLElement).matches(':focus-visible')) settle('full');
 });
 
 // ---------------------------------------------------------------- what the rows and the card show
@@ -419,12 +432,12 @@ export async function showPlace(r: SearchResult, fromList = false) {
   setSelected(r);
   reveal(r.lngLat);
   if (!wide() && detent === 'low') setDetent('mid');
-  const loading = mk('p', 'ps-loading');
-  loading.append('Loading ', asWritten(r.title), '…');
-  body.replaceChildren(loading);
+  // The search result already has a name and coordinates. Directions,
+  // Start here and Save can be used while hours and photos are in flight.
   body.scrollTop = 0;
+  renderCard(r, null);
   const d = await PlaceSearch.details(refOf(r)).catch(() => null);
-  if (id !== req) return;
+  if (id !== req || !d) return;
   renderCard(r, d);
 }
 const refOf = (r: SearchResult): PlaceRef => ({
@@ -451,7 +464,10 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   parts.push(head);
 
   // what you can do: get there, start here, call, the website
-  const actions = mk('div', 'ps-actions');
+  // Enrich around the existing buttons. Replacing them here would
+  // interrupt a tap, keyboard focus or an add-on action already in progress.
+  const existing = d && body.querySelector<HTMLElement>('.ps-actions');
+  const actions = existing || mk('div', 'ps-actions');
   const action = (label: string, icon: string, primary: boolean, fn: (() => void) | string) => {
     const a = mk(typeof fn === 'string' ? 'a' : 'button', primary ? 'ps-action primary' : 'ps-action');
     a.innerHTML = icon;
@@ -462,19 +478,21 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
     } else { (a as HTMLButtonElement).type = 'button'; a.addEventListener('click', fn); }
     actions.append(a);
   };
-  const dest: SearchResult = { ...r, title: (d && d.title) || r.title }; // its own point: the row's
-  action('Directions', ICON.go, true, () => choose(dest, 'to'));
-  if (current === r) { placeView.directions = { to: dest.title, go: () => choose(dest, 'to') }; tripLabel(); }
-  action('Start here', ICON.start, false, () => choose(dest, 'from'));
-  const save = cardSaveButton(dest); // star it: among your saved places (saved-places-ui.ts)
-  if (save) actions.append(save);
-  const at = document.createTextNode(''); // where the add-ons' buttons go: drawn again when an add-on comes or goes
-  const draw = () => SLOTS.render('place.actions', (fn) => fn({ title: dest.title, lngLat: dest.lngLat, where: 'card' }));
-  cardExtra = { at, nodes: draw(), draw };
-  actions.append(at, ...cardExtra.nodes);
+  if (!existing) {
+    const dest: SearchResult = { ...r, title: (d && d.title) || r.title }; // its own point: the row's
+    action('Directions', ICON.go, true, () => choose(dest, 'to'));
+    if (current === r) { placeView.directions = { to: dest.title, go: () => choose(dest, 'to') }; tripLabel(); }
+    action('Start here', ICON.start, false, () => choose(dest, 'from'));
+    const save = cardSaveButton(dest); // star it: among your saved places (saved-places-ui.ts)
+    if (save) actions.append(save);
+    const at = document.createTextNode(''); // where the add-ons' buttons go: drawn again when an add-on comes or goes
+    const draw = () => SLOTS.render('place.actions', (fn) => fn({ title: dest.title, lngLat: dest.lngLat, where: 'card' }));
+    cardExtra = { at, nodes: draw(), draw };
+    actions.append(at, ...cardExtra.nodes);
+  }
   if (d && d.phone) action('Call', ICON.phone, false, 'tel:' + d.phone.replace(/[^\d+]/g, ''));
   if (d && d.website) action('Website', ICON.web, false, d.website);
-  parts.push(actions);
+  if (!existing) parts.push(actions);
 
   // the details: address, hours, phone, website, wheelchair
   const rows = mk('ul', 'ps-info');
@@ -501,6 +519,16 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   if (rows.children.length) parts.push(rows);
 
   parts.push(attribution(photos.some((p) => p.url.includes('wikimedia'))));
+  if (existing) {
+    const top = body.scrollTop;
+    while (existing.previousSibling) existing.previousSibling.remove();
+    while (existing.nextSibling) existing.nextSibling.remove();
+    const above = parts.splice(0, parts.indexOf(head) + 1);
+    existing.before(...above);
+    existing.after(...parts);
+    body.scrollTop = top;
+    return;
+  }
   body.replaceChildren(...parts);
   // a screen reader goes on at the place's name (the row or the result picked is gone), also from the pin on the map
   // that was pressed for it

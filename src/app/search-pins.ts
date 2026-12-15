@@ -3,7 +3,7 @@
 // bar shows while you type; nothing typed, it shows renderEmptyQuery().
 
 import { form, inputs, COLLAPSED_COUNT, KIND, isPlaceResult, list, type FieldSearch, type SearchResult, type TripField } from './search.ts';
-import { closeSearch, blurSearch, choose } from './trip-ends.ts';
+import { closeSearch, blurSearch, choose, openPlaceSheet, openPlaceResult } from './trip-ends.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { map } from './map.ts';
 import { MODE_NAME, h, kBadge } from './sheet.ts';
@@ -194,20 +194,16 @@ export async function showPlacesOnMap() {
   const text = inputs[field].value.trim();
   const typed = searchState.results.filter(isPlaceResult);
   clearTimeout(searchState.debounce); // a search still waiting for a pause in typing: not any more
-  const id = ++searchState.reqId; // a newer search or pick (or a trip chosen) drops this one
-  list.classList.remove('open');
-  blurSearch();
+  closeSearch();
   if (field === 'from') { // a start: the pins only, a tap picks it
+    searchState.reqId++;
     if (!typed.length) return;
     drawPlacePins(typed, text, field, (r) => choose(r, 'from'));
     pinsLayer.open();
     return;
   }
-  const mod = await loadPlaceSheet();
-  if (!mod || id !== searchState.reqId) return;
-  const places = typed;
   const title = searchState.placeCategory || `“${text}”`;
-  enrichList(places, mod, mod.showResults({ title, text, field: text, places, openNow: splitOpenNow(text)[1] }));
+  await openPlaceSheet(mod => enrichList(typed, mod, mod.showResults({ title, text, field: text, places: typed, openNow: splitOpenNow(text)[1] })));
 }
 // OpenStreetMap's places: their photos, hours and websites join the rows when they arrive (one request per type); the
 // engine's places come with their details, and their Wikidata photo joins them when the engine has none ("search-pictures")
@@ -247,7 +243,7 @@ async function searchArea() {
   searchState.last = { field, text };
   if (field === 'from') { drawPlacePins(found, text, field, (r) => choose(r, 'from')); pinsLayer.open(); return; }
   const mod = await loadPlaceSheet();
-  if (!mod || id !== searchState.reqId) return;
+  if (!mod || id !== searchState.reqId || !pins || pins.text !== text) return;
   enrichList(found, mod, mod.showResults({ title: searchState.placeCategory || `“${text}”`, text, places: found, openNow: !!(online && online.openNow) }, false));
 }
 
@@ -280,14 +276,8 @@ export function onTap(el: HTMLElement, fn: () => void) {
 // for the start (or for Home or Work: saved-places-ui.ts), is planned at once, as before. The row tapped is the one
 // picked (not the row now at its place in the results: they may have changed since it was drawn).
 function pick(r: SearchResult) {
-  clearTimeout(searchState.debounce);
-  typeAheadOff();
-  if (searchState.field === 'to' && isPlaceResult(r) && !settingRole()) {
-    const id = ++searchState.reqId;
-    list.classList.remove('open');
-    blurSearch();
-    loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(r); });
-  } else choose(r);
+  if (searchState.field === 'to' && isPlaceResult(r) && !settingRole()) openPlaceResult(r);
+  else choose(r);
 }
 // ↖ beside a suggestion: its name into the search box, to type on from there (search-fill.ts). Beside the row, not in
 // it (a tap on it must not also pick the result), and worked from the search box as the rows are: the box keeps the

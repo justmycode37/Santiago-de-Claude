@@ -3,6 +3,7 @@
 //      platform), "where to stand" at every boarding, written walking directions, and Start · share · arrival
 //      in a bar below. The map and the bar at the top of the screen are this app's own. ----
 import { bindSheet, moveSheet, restoreSheet, type Detent as SheetDetent } from './sheet-motion.ts';
+import { LAYERS } from '../layers.ts';
 import { menu } from './menu.ts';
 import { wrap } from './search.ts';
 import { topUiBottom } from './trip-ends.ts';
@@ -204,6 +205,8 @@ export function placeSheet(d: SheetDetent, animate: boolean) {
   if (d === 'mid' && pos.mid >= pos.low) d = 'low';
   if (d !== sheetDetent && (d === 'full' || !sheet.focus)) resetSheetScroll();
   sheetDetent = d;
+  if (d !== 'full') tuckExtras();
+  if (d === 'low' || (d === 'mid' && !document.body.classList.contains('following'))) raised.out();
   document.body.classList.remove('sheet-high');
   if (d === 'full' || !sheet.focus) jBody.style.paddingBottom = '';
   sheet.y = pos[d];
@@ -214,6 +217,27 @@ export function placeSheet(d: SheetDetent, animate: boolean) {
   sheetOverSearch(d === 'full' && overSearch());
   jHandle.setAttribute('aria-label', d === 'full' ? 'Show more of the map' : 'Show more of the journey');
 }
+// The list and detail already have a Back destination at their normal height.
+// Only a deliberate expansion adds a step. During guidance return to the low
+// instruction card before leaving navigation.
+const raised = LAYERS.kind('journey-sheet', {
+  within: ['plan', 'trip', 'follow'],
+  close: () => {
+    cancelSheetDrag();
+    setDetent(document.body.classList.contains('following') ? 'low' : 'mid', true);
+  },
+});
+function tuckExtras() {
+  const extras = jBody.querySelector<HTMLElement>('.trip-extras');
+  if (extras && !extras.hidden) {
+    extras.hidden = true;
+    jFoot.querySelector('.trip-more')?.setAttribute('aria-expanded', 'false');
+  }
+}
+export function snapJourneySheet(d: SheetDetent) {
+  setDetent(d, true);
+  if (sheetDetent === 'full' || (sheetDetent === 'mid' && document.body.classList.contains('following'))) raised.open();
+}
 // the camera refits its subject into the free part of the map once the sheet has settled
 export function setDetent(d: SheetDetent, refit?: boolean) {
   if (motion?.dragging()) { motion.remeasure(); return; }
@@ -221,18 +245,19 @@ export function setDetent(d: SheetDetent, refit?: boolean) {
   placeSheet(d, true);
   if (sheetDetent === prev) return;
   // (not while the follow camera has the map: it keeps you in the free part of it itself)
-  if (refit && sheetDetent !== 'full' && journey.conn) setTimeout(() => {
-    if (!sheet.focus && !followCamOn() && !vehicleFollowing()) (journey.overview ? fitJourney() : fitStep(journey.step));
+  const conn = journey.conn;
+  if (refit && sheetDetent !== 'full' && conn) setTimeout(() => {
+    if (journey.conn === conn && sheetDetent === d && !sheet.focus && !followCamOn() && !vehicleFollowing()) (journey.overview ? fitJourney() : fitStep(journey.step));
   }, 320);
 }
-export function openSheet() {
+export function openSheet(initial: SheetDetent = 'low') {
   cancelSheetDrag();
   restoreSheet(journeyEl);
   restoreSheet(jFoot);
   resetSheetScroll();
   moveSheet(journeyEl, innerHeight, false);
   void journeyEl.offsetHeight;
-  placeSheet('low', true);
+  placeSheet(initial, true);
 }
 
 // ---- What the sheet says about the trip ----
@@ -246,12 +271,12 @@ export function start() {
     el: journeyEl, grip: jHandle, scroll: () => journeyEl,
     enabled: inJourney, current: () => sheetDetent, positions: sheetPositions,
     drag: y => { sheet.y = y; moveSheet(journeyEl, y, false); },
-    settle: d => setDetent(d, true),
+    settle: snapJourneySheet,
     hideAt: () => Math.max(176, topUiBottom() + 56),
   });
   jHandle.addEventListener('click', () => {
     const pos = sheetPositions();
-    setDetent(sheetDetent === 'full' ? 'low' : sheetDetent === 'low' && pos.mid < pos.low ? 'mid' : 'full', true);
+    snapJourneySheet(sheetDetent === 'full' ? 'low' : sheetDetent === 'low' && pos.mid < pos.low ? 'mid' : 'full');
   });
   addEventListener('resize', () => {
     if (inJourney()) placeSheet(sheetDetent, false);

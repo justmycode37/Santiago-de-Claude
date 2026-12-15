@@ -20,7 +20,7 @@ import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
-import { followLayer } from './journey-nav.ts';
+import { followLayer, planLayer } from './journey-nav.ts';
 import type { JourneyQuery } from './time-picker.ts';
 import { showToast } from '../toast.ts';
 import { distKm } from '../geo.ts';
@@ -41,7 +41,27 @@ export function blurSearch() {
 export function closeSearch() { list.classList.remove('open'); blurSearch(); }
 // Typing in either field is a layer (src/layers.ts): Back closes the keyboard (Android's own first Back) and then the
 // search. It stays open when the journey under it ends because its destination is being typed anew.
-const searchLayer = LAYERS.kind('search', { close: closeSearch, stays: true });
+const searchLayer = LAYERS.kind('search', { close: () => { searchDone(); closeSearch(); }, stays: true });
+
+// The first pick may need to download the sheet. Keep the search's
+// history slot until the card or list can replace it, so Back cancels
+// the pick even on a cold start.
+let openingId = 0;
+const opening = LAYERS.kind('opening-places', { close: () => { searchState.reqId++; } });
+export async function openPlaceSheet(show: (mod: NonNullable<Awaited<ReturnType<typeof loadPlaceSheet>>>) => void) {
+  const id = ++searchState.reqId;
+  opening.open();
+  openingId = id;
+  const mod = await loadPlaceSheet();
+  if (id === openingId) opening.out();
+  if (mod && id === searchState.reqId) show(mod);
+}
+export function openPlaceResult(r: SearchResult) {
+  clearTimeout(searchState.debounce);
+  typeAheadOff();
+  closeSearch();
+  void openPlaceSheet(mod => mod.showPlace(r));
+}
 
 // The card: one pill while you are only looking around; the start row shows once a trip is being planned
 const tripBtn = document.getElementById('tripBtn')!;
@@ -52,6 +72,9 @@ export function tripLabel() {
   tripBtn.setAttribute('aria-label', planOpen() ? 'Swap start and destination' : to ? `Directions to ${to}` : 'Choose where the trip starts');
 }
 export function setPlanOpen(on: boolean) {
+  // The two-field planner can be open before there is a destination.
+  // Use the same history entry when the draft becomes a real journey.
+  if (on && !journey.dest && !planLayer.isOpen()) planLayer.open();
   document.body.classList.toggle('plan-open', on);
   tripLabel();
   inputs.to.placeholder = 'Where to?';
@@ -317,7 +340,7 @@ export function start() {
       && !(field === 'to' && categoryForText(text))) {
       clearTimeout(searchState.debounce);
       await search(text);
-      if (searchState.field !== field || inputs[field].value.trim() !== text) return; // typed on meanwhile
+      if (!searchLayer.isOpen() || searchState.field !== field || inputs[field].value.trim() !== text) return; // typed on meanwhile
     }
     // "restaurants" + Enter: the best restaurants here, as if the category had been tapped; "pizza", "Migros" + Enter:
     // the list of them and their pins; one place: its card; an address or a stop goes
@@ -334,11 +357,7 @@ export function start() {
     else if (to && first && isPlaceResult(first) && places >= 2) showPlacesOnMap();
     else if (!to && !setting && searchState.placeCategory && places >= 2) showPlacesOnMap();
     else if (to && first && isPlaceResult(first)) {
-      clearTimeout(searchState.debounce); // (a search still to come would be taken for another pick)
-      typeAheadOff();
-      const id = ++searchState.reqId; // (another pick while the sheet loads wins, as in search-pins.ts pick())
-      closeSearch();
-      loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(first); });
+      openPlaceResult(first);
     }
     else if (first) select(0);
   });
@@ -350,7 +369,7 @@ export function start() {
     else setPlanOpen(true);
   });
   document.getElementById('tripClose')!.addEventListener('click', () => endJourney());
-  document.getElementById('jEdit')!.addEventListener('click', () => setFollowing(false));
+  document.getElementById('jEdit')!.addEventListener('click', () => followLayer.isOpen() ? followLayer.close() : setFollowing(false));
   map.on('movestart', (e) => {
     userMove = !!e.originalEvent; // not the programmatic moves (flyTo after a search)
     if (!userMove) return;
