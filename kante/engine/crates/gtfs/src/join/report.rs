@@ -75,14 +75,20 @@ pub struct JoinReport {
     pub secs: f64,
 }
 
+/// Station counts as busy from this many train departures a day.
 pub const BUSY_PER_DAY: f64 = 10.0;
 
+/// Thresholds checked by [`JoinReport::check`] (`kante/docs/JOIN.md`, "The report and its limits").
 pub struct Limits {
+    /// Busy stations left unjoined.
     pub unjoined_busy: u64,
+    /// Unclean same-number rail pairs per thousand …
     pub unclean_rail_per_mille: u64,
+    /// … once there are at least this many rail pairs.
     pub rail_pairs_floor: u64,
 }
 
+/// Calibrated on 2026-12-14 (CH, DELFI, ÖBB, Wiener Linien: 0 unjoined busy stations, 62/10,035 ≈ 6‰ unclean rail pairs).
 pub const LIMITS: Limits = Limits { unjoined_busy: 10, unclean_rail_per_mille: 30, rail_pairs_floor: 1000 };
 
 pub(crate) fn by_pair_lines(m: &ByPair, feed: &dyn Fn(u8) -> String) -> Vec<(String, u64)> {

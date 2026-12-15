@@ -991,14 +991,26 @@ pub(crate) struct Line {
 }
 
 /// Flatten working structs into `Timetable`'s string pool, preserving single-feed Swiss interning order.
-#[allow(clippy::type_complexity)]
+struct Flat {
+    meta_strings: Strs,
+    agencies: Vec<kante_core::Agency>,
+    lines: Vec<kante_core::Line>,
+    stations: Vec<kante_core::Station>,
+    station_stops: Vec<Vec<StopIdx>>,
+    stops: Vec<kante_core::Stop>,
+    line_colors: Vec<[u8; 8]>,
+}
+
+/// Flattens working metadata into `Timetable` form. The string-pool interning order matches the single-feed
+/// Swiss import so single-feed Swiss timetables stay byte-identical: listed agencies, then routes (and unlisted
+/// agencies), then stops (and first-seen stations).
 fn flatten(
     agencies: Vec<Agency>,
     listed_agencies: usize,
     lines: Vec<Line>,
     stations: Vec<Station>,
     stops: Vec<Stop>,
-) -> (Strs, Vec<kante_core::Agency>, Vec<kante_core::Line>, Vec<kante_core::Station>, Vec<Vec<StopIdx>>, Vec<kante_core::Stop>, Vec<[u8; 8]>) {
+) -> Flat {
     let mut strs = Strs::new();
     strs.push("");
     let mut map: FxHashMap<String, StrIdx> = FxHashMap::default();
@@ -1062,7 +1074,7 @@ fn flatten(
             flat
         })
         .collect();
-    (strs, flat_agencies, flat_lines, flat_stations, station_stops, flat_stops, line_colors)
+    Flat { meta_strings: strs, agencies: flat_agencies, lines: flat_lines, stations: flat_stations, station_stops, stops: flat_stops, line_colors }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1948,23 +1960,23 @@ impl Builder {
         if !station_towns.is_empty() {
             station_towns.resize(self.stations.len(), String::new());
         }
-        let (meta_strings, agencies, lines, stations, station_stops, stops, line_colors) = flatten(self.agencies, self.listed_agencies, self.lines, self.stations, self.stops);
+        let flat = flatten(self.agencies, self.listed_agencies, self.lines, self.stations, self.stops);
         let mut tt = Timetable {
             feed_version,
             start_date: self.start,
             n_days: self.n_days,
-            meta_strings,
-            agencies: agencies.into(),
-            lines: lines.into(),
+            meta_strings: flat.meta_strings,
+            agencies: flat.agencies.into(),
+            lines: flat.lines.into(),
             stop_feed: self.stop_feed.into(),
             stop_source: self.stop_source.into(),
             station_feed: self.station_feed.into(),
             station_country: self.station_keys.iter().map(|k| k.1).collect(),
             station_keys: self.station_keys.iter().map(|k| k.0.as_str()).collect(),
-            stations: stations.into(),
+            stations: flat.stations.into(),
             station_stops_off: Default::default(),
             station_stops: Default::default(),
-            stops: stops.into(),
+            stops: flat.stops.into(),
             patterns: self.pats.into(),
             pattern_stops: self.pattern_stops.into(),
             pattern_flags: self.pattern_flags.into(),
@@ -1982,7 +1994,7 @@ impl Builder {
             feeds: self.feeds,
             trip_aliases: self.trip_aliases.into(),
             station_aliases: self.station_aliases.into(),
-            line_colors: line_colors.into(),
+            line_colors: flat.line_colors.into(),
             sector_points: self.sector_points.into(),
             stop_levels: stop_levels.into(),
             station_names: station_names.into(),
@@ -1991,7 +2003,7 @@ impl Builder {
             stop_change_secs: stop_change_secs.into(),
             station_numbers: Default::default(),
         };
-        tt.set_station_stops(&station_stops);
+        tt.set_station_stops(&flat.station_stops);
         tt
     }
 }
@@ -2120,7 +2132,9 @@ fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
     let (mut pos, mut calls, mut rel) = (Vec::new(), Vec::new(), Vec::new());
     for t in 0..data.runs.seq.len() as u32 {
         let s = data.runs.seq[t as usize] as usize;
-        if s == NONE as usize || s >= far.len() { continue; }
+        if s == NONE as usize || s >= far.len() {
+            continue;
+        }
         let (rows, all) = (&data.stop_rows, data.runs.calls(t));
         if !*far[s].get_or_insert_with(|| all.windows(2).any(|w| impossible(rows[call_stop(w[0]) as usize].pos, rows[call_stop(w[1]) as usize].pos, 0))) {
             continue;
@@ -2153,12 +2167,16 @@ fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
         }
         data.runs.set(t, Some((&calls, &rel, start + first)));
     }
-    if rep.calls_impossible == 0 { return; }
+    if rep.calls_impossible == 0 {
+        return;
+    }
     let (mut still, mut seen) = (vec![false; data.stop_rows.len()], vec![false; data.runs.seqs.len()]);
     for t in 0..data.runs.seq.len() as u32 {
         let s = data.runs.seq[t as usize];
         if s != NONE && !std::mem::replace(&mut seen[s as usize], true) {
-            for &c in data.runs.calls(t) { still[call_stop(c) as usize] = true; }
+            for &c in data.runs.calls(t) {
+                still[call_stop(c) as usize] = true;
+            }
         }
     }
     for r in (0..touched.len()).filter(|&r| touched[r] && !still[r]) {
@@ -2171,7 +2189,9 @@ fn lines_by_train_kind(data: &mut FeedData) -> usize {
     let mut made: FxHashMap<(u32, String), u32> = FxHashMap::default();
     for t in 0..data.trip_rows.len() {
         let route = data.trip_rows[t].route;
-        if data.lines[route as usize].mode != Mode::Rail { continue; }
+        if data.lines[route as usize].mode != Mode::Rail {
+            continue;
+        }
         let short = data.trip_rows[t].short.text(&data.trips_buf);
         let short = short.trim();
         let letters = short.chars().take_while(|c| c.is_alphabetic()).count();
@@ -2254,7 +2274,9 @@ fn place_feed<'a>(
                     let pairs = pairs::find(b, done, Some(f), Some(&soft), &mut PairStats::default());
                     let made = stations::by_calls(b, places, own, done, &pairs, &local, n_there, &mut target, overrides);
                     ctx = done.pop().expect("pushed above");
-                    if made == 0 { break; }
+                    if made == 0 {
+                        break;
+                    }
                 }
                 stations::by_place(b, places, own, &local, &rail, n_there, &mut target, overrides);
             }
@@ -2281,8 +2303,16 @@ fn units_after_join(b: &mut Builder, f: FeedIdx, data: &mut FeedData, decided: &
     }
     let whole = &decided.whole[f as usize];
     units.retain_mut(|u| {
-        if !decided.cuts.contains_key(&Tk { feed: f, row: u.src }) { return true; }
-        match whole.get(&u.src) { Some(days) => { u.service = b.service_of(days); true } None => false }
+        if !decided.cuts.contains_key(&Tk { feed: f, row: u.src }) {
+            return true;
+        }
+        match whole.get(&u.src) {
+            Some(days) => {
+                u.service = b.service_of(days);
+                true
+            }
+            None => false,
+        }
     });
     for (i, (pc, days)) in pieces.iter().enumerate() {
         let calls: Vec<u64> = data.runs.calls(pc.src)[pc.from as usize..=pc.to as usize].to_vec();
@@ -2303,11 +2333,19 @@ pub struct Imported {
 
 pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imported> {
     let t_all = Instant::now();
-    if inputs.is_empty() { bail!("no timetable feed to import"); }
-    if inputs.len() > 32 { bail!("{} feeds: more than 32 are not supported", inputs.len()); }
+    if inputs.is_empty() {
+        bail!("no timetable feed to import");
+    }
+    if inputs.len() > 32 {
+        bail!("{} feeds: more than 32 are not supported", inputs.len());
+    }
     for (i, input) in inputs.iter().enumerate() {
-        if input.kind == FeedKind::Swiss && i > 0 { bail!("feed {}: the Swiss feed is the first feed or none", input.id); }
-        if inputs[..i].iter().any(|o| o.id == input.id) { bail!("feed {}: named twice", input.id); }
+        if input.kind == FeedKind::Swiss && i > 0 {
+            bail!("feed {}: the Swiss feed is the first feed or none", input.id);
+        }
+        if inputs[..i].iter().any(|o| o.id == input.id) {
+            bail!("feed {}: named twice", input.id);
+        }
     }
     let (n, mut reps, mut jr) = (inputs.len(), vec![ImportReport::default(); inputs.len()], JoinReport::default());
     let tt = std::thread::scope(|s| -> Result<Timetable> {
@@ -2319,7 +2357,9 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             if input.kind == FeedKind::Ifopt {
                 drop_impossible_calls(&mut data, rep);
                 let made = lines_by_train_kind(&mut data);
-                if made > 0 { rep.notes.push(format!("{made} lines made of routes that are not named by their trains' kind (the kind is in trip_short_name)")); }
+                if made > 0 {
+                    rep.notes.push(format!("{made} lines made of routes that are not named by their trains' kind (the kind is in trip_short_name)"));
+                }
             }
             feeds.push(data);
         }
@@ -2357,7 +2397,9 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             Decided { pieces: vec![Vec::new()], whole: vec![FxHashMap::default()], ..Default::default() }
         };
         jr.unjoined(&b, &places, &ctxs, inputs, &owns);
-        if n > 1 { ph.mark(&mut reps[0], "join: same journeys, cuts"); }
+        if n > 1 {
+            ph.mark(&mut reps[0], "join: same journeys, cuts");
+        }
 
         let parts: Vec<CtxParts> = ctxs.into_iter().map(FeedCtx::parts).collect();
         let (mut added, mut line_bases) = (Vec::with_capacity(n), Vec::with_capacity(n));
@@ -2376,7 +2418,13 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             (line.trips, line.patterns, line.pieces) = ((b.trips.len() - trips_before) as u64, (b.pats.len() - pats_before) as u64, pieces.len() as u64);
             for (t, cut) in decided.cuts.iter().filter(|(t, _)| t.feed as usize == f) {
                 let piece = cut.groups.iter().any(|g| g.segs.iter().any(|s| matches!(s, Seg::Kept { piece, .. } if *piece != NONE)));
-                if piece { line.trips_cut += 1; } else if decided.whole[f].contains_key(&t.row) { line.trips_fewer_days += 1; } else { line.trips_gone += 1; }
+                if piece {
+                    line.trips_cut += 1;
+                } else if decided.whole[f].contains_key(&t.row) {
+                    line.trips_fewer_days += 1;
+                } else {
+                    line.trips_gone += 1;
+                }
             }
         }
 
@@ -2427,7 +2475,9 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
 
 impl JoinReport {
     fn unjoined(&mut self, b: &Builder, places: &Places, ctxs: &[FeedCtx], inputs: &[FeedInput], owns: &[Vec<[u8; 2]>]) {
-        if ctxs.len() < 2 { return; }
+        if ctxs.len() < 2 {
+            return;
+        }
         let mut per_day = vec![0f64; b.stations.len()];
         for ctx in ctxs {
             let (days, mut seq_days) = ((ctx.data.end - ctx.data.start + 1) as f64, vec![0u64; ctx.data.runs.seqs.len()]);
@@ -2436,7 +2486,9 @@ impl JoinReport {
             }
             for (seq, &d) in seq_days.iter().enumerate().filter(|(_, &d)| d > 0) {
                 let st = ctx.trips.seq_stations(seq as u32);
-                for &s in &st[..st.len() - 1] { per_day[s as usize] += d as f64 / days; }
+                for &s in &st[..st.len() - 1] {
+                    per_day[s as usize] += d as f64 / days;
+                }
             }
         }
         let grid = Grid::new(50.0, b.stations.iter().enumerate().filter(|&(st, _)| places.rail[st]).map(|(st, s)| (st as u32, s.pos)));
@@ -2449,7 +2501,9 @@ impl JoinReport {
             }
             let mut has_near = false;
             grid.near(station.pos, 1, |o| {
-                if places.feeds_at[o as usize] & (1 << owner) != 0 && b.stations[o as usize].pos.dist_m(&station.pos) <= 2000.0 { has_near = true; }
+                if places.feeds_at[o as usize] & (1 << owner) != 0 && b.stations[o as usize].pos.dist_m(&station.pos) <= 2000.0 {
+                    has_near = true;
+                }
             });
             if has_near {
                 found.push(Unjoined { id: station.gtfs_id.clone(), name: station.name.clone(), feed: inputs[b.station_feed[st] as usize].id.clone(), country: String::from_utf8_lossy(&country).into_owned(), per_day: per_day[st] });

@@ -446,13 +446,23 @@ mod tests {
         ] {
             assert_eq!(name_key(a), name_key(b), "{a} / {b}");
         }
-        assert!(name_key("Konstanz") != name_key("Konstanz-Petershausen") && name_key("Singen (Hohentwiel)") != name_key("Singen"));
-        for (a, b) in [("Feldkirch Bahnhof", "Feldkirch"), ("Allensbach Bahnhof", "Allensbach"), ("Böblingen Südbahnhof", "Böblingen Süd"), ("Singen-Landesgartenschau Bf", "Singen Landesgartenschau")] {
+        assert_ne!(name_key("Konstanz"), name_key("Konstanz-Petershausen"));
+        assert_ne!(name_key("Singen (Hohentwiel)"), name_key("Singen"));
+        for (a, b) in [
+            ("Feldkirch Bahnhof", "Feldkirch"),
+            ("Allensbach Bahnhof", "Allensbach"),
+            ("Böblingen Südbahnhof", "Böblingen Süd"),
+            ("Singen-Landesgartenschau Bf", "Singen Landesgartenschau"),
+        ] {
             assert_eq!(rail_name_key(a), rail_name_key(b), "{a} / {b}");
         }
-        assert!(rail_name_key("Wien Hbf") != rail_name_key("Wien") && rail_name_key("Wien Hauptbahnhof") != rail_name_key("Wien") && rail_name_key("Bahnhof") == "bf");
+        assert_ne!(rail_name_key("Wien Hbf"), rail_name_key("Wien"));
+        assert_ne!(rail_name_key("Wien Hauptbahnhof"), rail_name_key("Wien"));
+        assert_eq!(rail_name_key("Bahnhof"), "bf");
         let o = Overrides::parse("# a comment\nsame\tParent8014586\tde:08335:6554\ndiffer\ta\tb # why\n").unwrap();
-        assert!(o.same == [("Parent8014586".into(), "de:08335:6554".into())] && o.differ.contains(&("b".into(), "a".into())) && Overrides::parse("same\tonly-one\n").is_err());
+        assert_eq!(o.same, [("Parent8014586".into(), "de:08335:6554".into())]);
+        assert!(o.differ.contains(&("b".into(), "a".into())));
+        assert!(Overrides::parse("same\tonly-one\n").is_err());
         Overrides::checked_in();
     }
 }

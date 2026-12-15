@@ -1,4 +1,8 @@
 //! Compact interned stop-time runs (`Store`/`Runs`/`Compactor`) and impossible-hop filtering.
+//!
+//! Each trip's stop times split into two interned slices: its call sequence (`stop << 8 | flags`) and its
+//! relative arrival/departure offsets from the first arrival. `Compactor::push` compacts trips on the fly while
+//! `stop_times.txt` is ordered; unordered files set `messy` and fall back to full sort + `add_trip`.
 
 use crate::patterns::{normalise_trip, NormStats};
 use crate::stop_times::StRow;
@@ -290,19 +294,30 @@ mod tests {
         c.push(&[row(0, 1, 1, 100, 110), row(0, 2, 2, 200, 200), row(1, 1, 1, 1100, 1110)]);
         c.push(&[row(1, 2, 5, 1200, 1200), row(2, 1, 1, 0, 10), row(2, 3, 2, 100, 100), row(3, 7, 1, 5, 5)]);
         let (runs, used, stats) = c.finish().unwrap();
-        assert_eq!((runs.seqs.len(), runs.rels.len(), runs.seq[0], runs.rel[0], runs.start[0], runs.start[1]), (2, 1, runs.seq[1], runs.rel[1], 100, 1100));
-        assert_eq!((runs.calls(2).iter().map(|&c| call_stop(c)).collect::<Vec<_>>(), runs.times(2)), (vec![1, 3], (&[0, 10, 100, 100][..], 0)));
-        assert!(!runs.has(3) && !runs.has(4) && (stats.trips_single_stop, stats.trips_without_stop_times) == (1, 1) && used.iter().filter(|u| **u).count() == 4);
+        assert_eq!((runs.seqs.len(), runs.rels.len()), (2, 1));
+        assert_eq!((runs.seq[0], runs.rel[0]), (runs.seq[1], runs.rel[1]));
+        assert_eq!((runs.start[0], runs.start[1]), (100, 1100));
+        assert_eq!(runs.calls(2).iter().map(|&c| call_stop(c)).collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(runs.times(2), (&[0, 10, 100, 100][..], 0));
+        assert!(!runs.has(3));
+        assert!(!runs.has(4));
+        assert_eq!(stats.trips_single_stop, 1);
+        assert_eq!(stats.trips_without_stop_times, 1);
+        assert_eq!(used.iter().filter(|u| **u).count(), 4);
 
         let mut instead: Vec<u32> = (0..10).collect();
-        (instead[2], instead[5]) = (NONE, 6);
+        instead[2] = NONE;
+        instead[5] = 6;
         let mut c = Compactor::new(4, 10).instead(instead);
         c.push(&[row(0, 1, 1, 100, 110), row(0, 2, 2, 150, 150), row(0, 3, 3, 200, 200), row(1, 2, 1, 0, 0), row(1, 4, 2, 50, 50), row(2, 2, 1, 0, 0)]);
         c.push(&[row(3, 5, 1, 0, 0), row(3, 4, 2, 50, 50)]);
         let (runs, used, stats) = c.finish().unwrap();
         let stops = |t: u32| runs.calls(t).iter().map(|&c| call_stop(c)).collect::<Vec<_>>();
-        assert_eq!((stops(0), stops(3), runs.times(0)), (vec![1, 3], vec![6, 4], (&[0, 10, 100, 100][..], 100)));
-        assert!(!runs.has(1) && !runs.has(2) && !used[2] && !used[5] && used[6]);
+        assert_eq!((stops(0), stops(3)), (vec![1, 3], vec![6, 4]));
+        assert_eq!(runs.times(0), (&[0, 10, 100, 100][..], 100));
+        assert!(!runs.has(1));
+        assert!(!runs.has(2));
+        assert!(!used[2] && !used[5] && used[6]);
         assert_eq!((stats.calls_not_at_a_stop, stats.calls_at_the_station, stats.trips_single_stop, stats.trips_without_stop_times), (3, 1, 1, 1));
         let mut c = Compactor::new(1, 10).instead((0..10).collect());
         c.push(&[row(0, 1, 1, 100, 110), row(0, 2, 2, 150, 150)]);
@@ -310,7 +325,8 @@ mod tests {
 
         let mut c = Compactor::new(2, 10);
         c.push(&[row(0, 1, 2, 0, 0), row(0, 2, 1, 5, 5)]);
-        assert!(c.messy() && c.finish().is_none());
+        assert!(c.messy());
+        assert!(c.finish().is_none());
         let mut c = Compactor::new(2, 10);
         c.push(&[row(0, 1, 1, 0, 0), row(1, 2, 1, 5, 5), row(0, 2, 2, 9, 9)]);
         assert!(c.finish().is_none());

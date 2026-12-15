@@ -1,4 +1,11 @@
-//! Stop/station resolution for feeds using DHID/IFOPT stop ids (DE DELFI, AT MVO).
+//! Stations and boarding points of feeds using DHID / IFOPT stop ids (DE DELFI, AT MVO).
+//!
+//! Stops sharing a station key (`kante_core::station_key_of`, the first three `:`-fields) form one station; stops
+//! without one use their parent's key or their own id prefixed by the feed id. Registry quays refine coordinates and
+//! platform labels (within [`REGISTRY_FAR_M`], or a unique same-suffix quay within [`SAME_QUAY_M`]).
+//!
+//! DELFI emits `<id>_G` twin rows for stops referenced twice; [`twin_of`] collapses real twins (`<= 250 m`) onto
+//! their base stop while keeping far-apart `_G` rows as distinct stops.
 
 use crate::import::{Stop, StopRow};
 use crate::registry::{shown_name, sign_of, track_of, Zhv};
@@ -98,7 +105,12 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
         _ => base_id(&rows[c].id),
     };
 
-    let mut groups: BTreeMap<String, Vec<(u32, String, [u8; 2])>> = BTreeMap::new();
+    struct Member {
+        row: u32,
+        key: String,
+        country: [u8; 2],
+    }
+    let mut groups: BTreeMap<String, Vec<Member>> = BTreeMap::new();
     for c in (0..rows.len()).filter(|&c| is_canon[c]) {
         let row = &rows[c];
         let id = stop_id(c);
@@ -116,7 +128,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
         } else {
             format!("{prefix}{id}")
         };
-        groups.entry(sid).or_default().push((c as u32, key, country));
+        groups.entry(sid).or_default().push(Member { row: c as u32, key, country });
     }
 
     let mut local = Local { stations: Vec::with_capacity(groups.len()), stops: Vec::new(), stop_of_row: vec![NONE; rows.len()] };
@@ -125,9 +137,9 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
     let (mut with_town, mut town_in_front, mut by_registry_name) = (0u64, 0u64, 0u64);
     let mut registry_off = [0u64; 3];
     for (sid, members) in groups {
-        let (key, country) = (members[0].1.clone(), members[0].2);
+        let (key, country) = (members[0].key.clone(), members[0].country);
         let own = (!key.is_empty()).then(|| by_id.get(key.as_str()).copied()).flatten();
-        let parent = members.iter().map(|m| rows[m.0 as usize].parent).find(|&p| p != NONE);
+        let parent = members.iter().map(|m| rows[m.row as usize].parent).find(|&p| p != NONE);
         let head = own.or(parent).map(|r| &rows[r as usize]);
         let registry = (!key.is_empty()).then(|| reg.station(&key)).flatten();
         let name = match head {
@@ -135,7 +147,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
             _ => {
                 let mut count: Vec<(&str, u32)> = Vec::new();
                 for m in &members {
-                    let n = rows[m.0 as usize].name.as_str();
+                    let n = rows[m.row as usize].name.as_str();
                     match count.iter_mut().find(|c| c.0 == n) {
                         Some(c) => c.1 += 1,
                         None => count.push((n, 1)),
@@ -154,23 +166,27 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
             (None, None) => {
                 let (mut lat, mut lon, mut n) = (0f64, 0f64, 0f64);
                 for m in &members {
-                    let p = rows[m.0 as usize].pos;
+                    let p = rows[m.row as usize].pos;
                     if !p.is_none() {
                         lat += p.lat_deg();
                         lon += p.lon_deg();
                         n += 1.0;
                     }
                 }
-                if n > 0.0 { LatLon::from_deg(lat / n, lon / n) } else { LatLon::NONE }
+                if n > 0.0 {
+                    LatLon::from_deg(lat / n, lon / n)
+                } else {
+                    LatLon::NONE
+                }
             }
         };
 
         let station = local.stations.len() as u32;
         let mut stops: Vec<(u32, LocalStop)> = Vec::with_capacity(members.len());
         for m in &members {
-            let row = &rows[m.0 as usize];
-            let id = stop_id(m.0 as usize);
-            let registered = is_registry_id(id) && !matches!(twin_of(rows, &by_id, m.0 as usize), Twin::Near | Twin::Apart);
+            let row = &rows[m.row as usize];
+            let id = stop_id(m.row as usize);
+            let registered = is_registry_id(id) && !matches!(twin_of(rows, &by_id, m.row as usize), Twin::Near | Twin::Apart);
             let fields = id.split(':').count();
             let feed_pos = if row.pos.is_none() { pos } else { row.pos };
             let mut point = if registered { reg.point(id) } else { None };
@@ -237,7 +253,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
             };
             let gtfs_id = if registered { id.to_string() } else { format!("{prefix}{id}") };
             let sloid = if registered { id.to_string() } else { String::new() };
-            stops.push((m.0, LocalStop {
+            stops.push((m.row, LocalStop {
                 stop: Stop { gtfs_id, sloid, station: NONE, pos: stop_pos, label, sectors: String::new(), precision, compass: -1, access: QuayAccess::Unknown, modes: 0 },
                 source,
                 station,
@@ -315,7 +331,7 @@ mod tests {
         ).unwrap();
         let l = resolve("delfi:", &rows, &used, &zhv, &mut ImportReport::default());
         assert_eq!(l.stations.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["de:01001:55", "de:04011:13927", "delfi:000320", "delfi:NL:S:asn"]);
-        assert_eq!((l.stop_of_row[0], l.stop_of_row[8]), (l.stop_of_row[1], NONE));
+        assert_eq!(l.stop_of_row[0], l.stop_of_row[1]);
         let mut more = rows.clone();
         more.extend([
             row("000320_G", "Stadt, Markt", 50.0, 11.0, NONE, ""),
@@ -325,18 +341,30 @@ mod tests {
         let mut used_more = used.to_vec();
         used_more.extend([true, true, true]);
         let m = resolve("delfi:", &more, &used_more, &zhv, &mut ImportReport::default());
-        let at = |r: usize| (m.stops[m.stop_of_row[r] as usize].stop.gtfs_id.as_str(), m.stops[m.stop_of_row[r] as usize].stop.sloid.as_str(), m.stations[m.stops[m.stop_of_row[r] as usize].station as usize].id.as_str());
-        assert_eq!((at(4), at(9), at(10), at(11)), (("delfi:000320", "", "delfi:000320"), ("delfi:000320_G", "", "delfi:000320_G"), ("delfi:de:04011:13927:9:A_G", "", "de:04011:13927"), ("delfi:de:04011:13927:2:7_G", "", "delfi:de:04011:13927:2:7_G")));
-        assert!(at(2).0 == "de:04011:13927:2:7" && at(2).2 == "de:04011:13927" && m.stops[m.stop_of_row[11] as usize].stop.pos.dist_m(&LatLon::from_deg(51.0, 9.0)) < 1.0);
+        let at = |r: usize| (
+            m.stops[m.stop_of_row[r] as usize].stop.gtfs_id.as_str(),
+            m.stops[m.stop_of_row[r] as usize].stop.sloid.as_str(),
+            m.stations[m.stops[m.stop_of_row[r] as usize].station as usize].id.as_str(),
+        );
+        assert_eq!((at(4), at(9)), (("delfi:000320", "", "delfi:000320"), ("delfi:000320_G", "", "delfi:000320_G")));
+        assert_eq!(at(10), ("delfi:de:04011:13927:9:A_G", "", "de:04011:13927"));
+        assert_eq!(at(11), ("delfi:de:04011:13927:2:7_G", "", "delfi:de:04011:13927:2:7_G"));
+        assert_eq!((at(2).0, at(2).2), ("de:04011:13927:2:7", "de:04011:13927"));
+        assert!(m.stops[m.stop_of_row[11] as usize].stop.pos.dist_m(&LatLon::from_deg(51.0, 9.0)) < 1.0);
+        assert_eq!(l.stop_of_row[8], NONE);
         let bremen = &l.stations[1];
-        assert_eq!((bremen.name.as_str(), bremen.key.as_str(), &bremen.country, l.stops.iter().filter(|s| s.station == 1).count()), ("Bremen Hbf", "de:04011:13927", b"de", 3));
+        assert_eq!((bremen.name.as_str(), bremen.key.as_str(), &bremen.country), ("Bremen Hbf", "de:04011:13927", b"de"));
+        assert_eq!(l.stops.iter().filter(|s| s.station == 1).count(), 3);
         let stop = |r: usize| &l.stops[l.stop_of_row[r] as usize];
         assert_eq!((stop(0).stop.precision, stop(0).stop.label.as_str(), stop(0).source), (Precision::Station, "", PosSource::Feed));
-        assert_eq!((stop(2).stop.precision, stop(2).stop.label.as_str(), stop(2).source, stop(2).stop.sloid.as_str()), (Precision::Edge, "7", PosSource::ZhvQuay, "de:04011:13927:2:7"));
+        assert_eq!((stop(2).stop.precision, stop(2).stop.label.as_str(), stop(2).source), (Precision::Edge, "7", PosSource::ZhvQuay));
+        assert_eq!(stop(2).stop.sloid, "de:04011:13927:2:7");
         assert_eq!((stop(3).stop.precision, stop(3).stop.label.as_str(), stop(3).source), (Precision::Edge, "A", PosSource::Feed));
-        assert_eq!((stop(4).stop.gtfs_id.as_str(), stop(4).stop.sloid.as_str(), stop(4).stop.precision, l.stations[stop(5).station as usize].id.as_str()), ("delfi:000320", "", Precision::Station, "de:01001:55"));
+        assert_eq!((stop(4).stop.gtfs_id.as_str(), stop(4).stop.sloid.as_str(), stop(4).stop.precision), ("delfi:000320", "", Precision::Station));
+        assert_eq!(l.stations[stop(5).station as usize].id, "de:01001:55");
         assert_eq!((l.stations[0].name.as_str(), l.stations[0].written.as_str(), l.stations[0].town.as_str()), ("Flensburg Halt (Station)", "Halt (Station)", "Flensburg"));
-        assert_eq!((bremen.written.as_str(), bremen.town.as_str(), l.stations[2].town.as_str(), stop(7).stop.gtfs_id.as_str(), l.stations[3].country), ("", "Bremen", "", "delfi:NL:S:asn", [0, 0]));
+        assert_eq!((bremen.written.as_str(), bremen.town.as_str(), l.stations[2].town.as_str()), ("", "Bremen", ""));
+        assert_eq!((stop(7).stop.gtfs_id.as_str(), l.stations[3].country), ("delfi:NL:S:asn", [0, 0]));
         let l = resolve("delfi:", &rows, &used, &Zhv::default(), &mut ImportReport::default());
         assert_eq!((l.stations[0].name.as_str(), l.stations[0].town.as_str()), ("Halt (Station)", ""));
         let s2 = &l.stops[l.stop_of_row[2] as usize];

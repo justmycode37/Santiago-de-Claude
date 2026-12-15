@@ -1,4 +1,7 @@
-//! Multi-feed join: stations ([`stations`]), duplicate journeys ([`pairs`]), stretch ownership & cuts ([`cut`]).
+//! Multi-feed join (`kante/docs/JOIN.md`):
+//! 1. **Stations** ([`stations`]): match by registry key, checked-in overrides, name/place proximity, and co-occurring journey calls.
+//! 2. **Journeys** ([`pairs`]): rail by train number (plus same-feed twins), all other modes by time + line/stretch guard.
+//! 3. **Cuts** ([`cut`]): stretch ownership (Swiss feed untouched; elsewhere the country's owner wins), pieces, continuations, aliases, and cross-feed call platforms.
 
 pub(crate) mod cut;
 pub(crate) mod pairs;
@@ -214,10 +217,16 @@ mod tests {
 
     #[test]
     fn numbers_and_days() {
-        assert_eq!((train_number(b"RJ 658"), train_number(b"000658"), train_number(b"IC 2 104"), train_number(b""), train_number(b"S"), train_number(b"12345678901234567890")), (658, 658, 2104, 0, 0, 0));
+        assert_eq!(train_number(b"RJ 658"), 658);
+        assert_eq!(train_number(b"000658"), 658);
+        assert_eq!(train_number(b"IC 2 104"), 2104);
+        assert_eq!(train_number(b""), 0);
+        assert_eq!(train_number(b"S"), 0);
+        assert_eq!(train_number(b"12345678901234567890"), 0);
         let d = vec![0b101u64, 1 << 63];
-        assert_eq!((shift_days(&d, 1, 128), shift_days(&d, -1, 128)), (vec![0b1010, 0], vec![0b10, 1 << 62]));
-        assert_eq!(shift_days(&shift_days(&[1 << 63, 0], 1, 128), -1, 128), vec![1 << 63, 0]);
+        assert_eq!(shift_days(&d, 1, 128), [0b1010, 0]);
+        assert_eq!(shift_days(&d, -1, 128), [0b10, 1 << 62]);
+        assert_eq!(shift_days(&shift_days(&[1 << 63, 0], 1, 128), -1, 128), [1 << 63, 0]);
         assert_eq!(count_days(&and_days(&d, &[0b100, 0])), 1);
     }
 }
