@@ -955,21 +955,11 @@ mod tests {
         s.plan(Request::new(req)).await.unwrap().into_inner().journeys.iter().map(|j| (j.dep as i64, j.arr as i64)).collect()
     }
 
-    /// With footpaths (none), as a built timetable has them: the walks to and from stops are timed.
-    fn with_footpaths(mut s: Service) -> Service {
-        let app = Arc::get_mut(&mut s.app).unwrap();
-        let n = app.tt.stops.len() + 1;
-        for fp in [&mut app.fp_normal, &mut app.fp_step_free, &mut app.fp_few] {
-            fp.off = vec![0; n].into();
-        }
-        s
-    }
-
     #[tokio::test]
     async fn the_stay_at_a_via_station_walked_to_first_is_no_slack_of_the_walk() {
         // walked from the start straight to `b`'s stop (`b` itself a little further on), 10 min there, then `t2`
         let today: Date = time::from_unix(now_unix()).0;
-        let s = with_footpaths(bern_b_c_then([450, 480, 600, 620], [2, 2], |tt| tt.stops[1].pos = LatLon::from_deg(47.059, 7.439)));
+        let s = bern_b_c_then([450, 480, 600, 620], [2, 2], |tt| tt.stops[1].pos = LatLon::from_deg(47.059, 7.439));
         let mut slack = Vec::new();
         for stay in [0, 600] {
             let mut r = through_b(time::to_unix(today, 9 * 3600), &[stay]);
