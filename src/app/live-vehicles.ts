@@ -23,8 +23,8 @@ import { tileLines } from '../vector-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
-import { carBody, drawBodies, project3D, roofLine, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
-import { anyBridges, drawBridges, startBridges } from './bridge-3d.ts';
+import { carBody, drawBodies, project3D, roofLine, TILTED, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
+import { anyBridges, BRIDGE_ZOOM, drawBridges, startBridges } from './bridge-3d.ts';
 import { popupLayer } from '../layers.ts';
 import { CLOCK, engineNow as vehNow, nowMs } from '../now.ts';
 import { segDist } from '../geom2d.ts';
@@ -145,9 +145,10 @@ function tileUrl() {
   const src = map.getSource(BASE_SOURCE) as maplibregl.VectorTileSource | undefined;
   return (src && src.tiles && src.tiles[0]) || BASE_TILES;
 }
-/** The tiles of the view (and a little round it), from zoom 15 where vehicles are drawn as themselves: asked for. */
+/** The tiles of the view (and a little round it), from zoom 15 where vehicles are drawn as themselves (tilted from 14,
+ *  where the bridges stand: a train's pictogram on one needs its way's tracks): asked for. */
 function linesForView() {
-  if (!vehBox || map.getZoom() < BODY_MIN_ZOOM) return;
+  if (!vehBox || map.getZoom() < (map.getPitch() > TILTED ? BRIDGE_ZOOM : BODY_MIN_ZOOM)) return;
   const v = map.getBounds(), now = performance.now();
   const want = tilesInBox(KANTE_LIVE.padBbox([v.getWest(), v.getSouth(), v.getEast(), v.getNorth()], 0.1), 14)
     .filter((t) => !tilesIn.has(t) && !tileBusy.has(t) && !(now - (tileFailed.get(t) || -1e9) < 20000)).slice(0, MAX_TILES);

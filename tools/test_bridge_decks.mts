@@ -29,6 +29,12 @@ console.log('joining pieces');
   check(apart.length === 1, 'ends 0.5 m apart: joined');
   const far = bridgeChains([{ cls: 'rail', pts: [A, M] }, { cls: 'rail', pts: [[M[0] + 2 * kx, 46], B] }], [], () => false);
   check(far.length === 2, 'ends 2 m apart: not joined');
+  // a bridge along a tile's edge: in the tiles on both sides, the other way round in one
+  const twice = bridgeChains([{ cls: 'rail', pts: [A, M] }, { cls: 'rail', pts: [M, A] }], [], () => false);
+  check(twice.length === 1 && twice[0].pts.length === 2 && twice[0].solidA && twice[0].solidB,
+    `a piece in two tiles: one bridge, not there and back, its ends solid (${twice.map((x) => x.pts.length)})`);
+  const road = bridgeChains([{ cls: 'rail', pts: [A, M] }, { cls: 'minor', pts: [A, M] }], [], () => false);
+  check(road.length === 2, 'a road bridge along a railway\'s: both kept');
 }
 console.log('its ends');
 {

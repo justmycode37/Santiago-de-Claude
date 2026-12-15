@@ -6,6 +6,7 @@
 import { map } from './map.ts';
 import { decodeBridges, matchReal, type Bridge, type RealBridge, type RealBridgeFile } from '../bridge-decks.ts';
 import { tilesInBox } from '../geo.ts';
+import { setBridges } from './vehicle-3d.ts';
 
 const Z = 12, RETRY_MS = 30000;
 type Box = [number, number, number, number];
@@ -44,6 +45,7 @@ function fetchTiles() {
   for (const k of around) if (index!.has(k) && !tiles.has(k)) load(k, `bridges/${Z}-${k}.json`, (json) => {
     tiles.set(k, decodeBridges(json as RealBridgeFile));
     match();
+    setBridges(last); // (their decks changed: what was made from them is made again)
     map.triggerRepaint();
   });
 }

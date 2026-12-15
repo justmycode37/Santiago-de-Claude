@@ -18,7 +18,7 @@ import type { Structure } from '../bridge-decks.ts';
 import { archCurve, archRise, cableZ, nodesOf, towerHeight, towersOf } from '../bridge-shapes.ts';
 
 /** From this zoom (the map's, and its tiles') bridges are drawn. */
-const BRIDGE_ZOOM = 14;
+export const BRIDGE_ZOOM = 14;
 /** The deck's thickness (m); piers where it is this high (m) over the ground, about every PIER_EVERY m (none on a
  *  bridge shorter than PIER_MIN_LEN), PIER_M long; under this many pixels long on the screen, a bridge is not drawn. */
 const DECK_M = 1.5, PIER_MIN_H = 4, PIER_EVERY = 20, PIER_MIN_LEN = 12, PIER_M = 2.5, MIN_PX = 4;

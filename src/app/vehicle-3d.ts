@@ -46,19 +46,20 @@ export function groundAt(view: View3D, p: LngLat): number {
 const SAMPLE_M = 100;
 export const PROFILE_MS = 2000;
 type Height = (s: number, zs: number | null) => number | null;
-const profiles = new WeakMap<object, Map<string, { at: number; height: Height }>>();
+const profiles = new WeakMap<object, Map<string, { at: number; gen: number; height: Height }>>();
 function profileOf(view: View3D, spot: TunnelSpot): Height {
   let runs = profiles.get(spot.pts);
   if (!runs) profiles.set(spot.pts, runs = new Map());
   const key = (spot.bridge ? 'b' : 't') + spot.from + ':' + spot.to, now = Math.floor(performance.now() / PROFILE_MS);
   let p = runs.get(key);
   // (all made again in the same PROFILE_MS: a tunnel's mouth and the bridge's deck it starts at agree)
-  if (!p || p.at !== now) {
+  // (and when the bridges change: a tunnel's mouth is at the drawn deck's height)
+  if (!p || p.at !== now || p.gen !== bridgeGen) {
     const { pts, cum, level, from, to, mouthA, mouthB } = spot;
     if (spot.bridge) {
       const deck = bridgeProfile((cum[to] - cum[from]) * 1000, mouthA ? groundAt(view, pts[from]) : null, mouthB ? groundAt(view, pts[to]) : null,
         mouthA && level[from] === 0, mouthB && level[to] === 0);
-      p = { at: now, height: deck ? (s) => deck(s) : () => null };
+      p = { at: now, gen: bridgeGen, height: deck ? (s) => deck(s) : () => null };
       runs.set(key, p);
       return p.height;
     }
@@ -78,12 +79,12 @@ function profileOf(view: View3D, spot: TunnelSpot): Height {
     // a mouth at a bridge: at its deck's height there (the drawn bridge's, else the same deck the train on the bridge
     // is drawn on)
     const deckAt = (i: number) => {
-      const drawn = drawnDeck(view, pts[i], pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)]);
+      const drawn = drawnDeck(view, pts[i], pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)], !!spot.road);
       if (drawn != null) return drawn;
       const b = tunnelSpot(pts, cum, level, cum[i], i);
       return b && b.bridge ? profileOf(view, b)((cum[i] - cum[b.from]) * 1000, null) : null;
     };
-    p = { at: now, height: tunnelProfile(along, ground, mouthA, mouthB, mouthA && level[from] === 2 ? deckAt(from) : null,
+    p = { at: now, gen: bridgeGen, height: tunnelProfile(along, ground, mouthA, mouthB, mouthA && level[from] === 2 ? deckAt(from) : null,
       mouthB && level[to] === 2 ? deckAt(to) : null) };
     runs.set(key, p);
   }
@@ -92,8 +93,16 @@ function profileOf(view: View3D, spot: TunnelSpot): Height {
 
 /** The base map's bridges, whole (bridge-3d.ts collects and draws them): the one deck height a train on a bridge, a
  *  tunnel's mouth at a bridge and the drawn bridge all share. */
-let bridges: Bridge[] = [];
-export function setBridges(b: Bridge[]) { bridges = b; anchoredAt = -1; }
+let bridges: Bridge[] = [], railBridges: Bridge[] = [], roadBridges: Bridge[] = [], bridgeGen = 0;
+const RAIL = new Set(['rail', 'transit']);
+/** The bridges (again when their real heights come in: what was made from their decks is made again). */
+export function setBridges(b: Bridge[]) {
+  bridges = b;
+  railBridges = b.filter((x) => RAIL.has(x.cls));
+  roadBridges = b.filter((x) => !RAIL.has(x.cls));
+  bridgeGen++;
+  anchoredAt = -1;
+}
 const decks = new WeakMap<Bridge, { zA: number; zB: number; real: Float64Array | null | undefined; off: number | null; deck: ((s: number) => number) | null }>();
 /** A bridge's real heights (m, about over the sea) as drawn: exaggerated as the terrain, and moved to it by the
  *  difference at its solid ends (any difference between the two models' heights cancels). */
@@ -133,9 +142,10 @@ export function deckOf(view: View3D, b: Bridge): ((s: number) => number) | null 
   decks.set(b, d = { zA, zB, real, off, deck });
   return d.deck;
 }
-/** The deck's height (m) of the drawn bridge at p, on a way running from a to b there; null where none is drawn. */
-function drawnDeck(view: View3D, p: LngLat, a: LngLat, b: LngLat): number | null {
-  const hit = bridges.length ? nearestBridge(bridges, p, a, b) : null;
+/** The deck's height (m) of the drawn bridge at p, on a way running from a to b there (a road's, or a railway's); null
+ *  where none is drawn. */
+function drawnDeck(view: View3D, p: LngLat, a: LngLat, b: LngLat, road: boolean): number | null {
+  const list = road ? roadBridges : railBridges, hit = list.length ? nearestBridge(list, p, a, b) : null;
   const deck = hit && deckOf(view, hit.bridge);
   return deck ? deck(hit.s) : null;
 }
@@ -150,7 +160,7 @@ export function wayHeight(view: View3D, p: LngLat, spot: TunnelSpot | null | und
     const { pts, cum, km } = spot;
     let i = spot.from;
     while (i + 1 < spot.to && cum[i + 1] < km) i++;
-    const z = drawnDeck(view, p, pts[i], pts[i + 1]);
+    const z = drawnDeck(view, p, pts[i], pts[i + 1], !!spot.road);
     if (z != null) return z;
   }
   return profileOf(view, spot)((spot.km - spot.cum[spot.from]) * 1000, ground) ?? ground;
