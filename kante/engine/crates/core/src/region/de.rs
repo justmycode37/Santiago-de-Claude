@@ -37,15 +37,16 @@ pub static DE: Region = Region {
     // Geofabrik's extract of Germany, whole (scripts/fetch/de.sh fetches it)
     extracts: &[Source { id: "osm", path: "raw/de/osm/germany-latest.osm.pbf", format: "pbf", required: false, credit: "" }],
     // a folder of the states' house coordinates, a zip a state named by its code (bb, be, bw, hb, he, hh,
-    // mv, nw, rp, sh, sl, sn, st; kante_link::register_de, scripts/fetch/de.sh). Bavaria, Lower Saxony and Thuringia
-    // publish none: OpenStreetMap's doors and addresses there (docs/regions.md, "Germany"). North Rhine-Westphalia's
-    // and Berlin's are dl-de/zero-2-0 and Hesse's free of licence; the others ask to be named.
+    // mv, ni, nw, rp, sh, sl, sn, st, th; kante_link::register_de, scripts/fetch/de.sh); Lower Saxony's and
+    // Thuringia's are their INSPIRE addresses. Bavaria publishes none: OpenStreetMap's doors and addresses there
+    // (docs/regions.md, "Germany"). North Rhine-Westphalia's and Berlin's are dl-de/zero-2-0 and Hesse's free of
+    // licence; the others ask to be named.
     registers: &[Source {
         id: "hauskoordinaten",
         path: "raw/de/register",
         format: "de-register",
         required: false,
-        credit: "Addresses: © GeoBasis-DE / LGL BW, LVermGeo RP, GeoSN, LVermGeo LSA, LGV HH, GeoInformation Bremen, LAiV MV, LVermGeo SH, LGB, LVGL (dl-de/by-2-0, CC BY 4.0)",
+        credit: "Addresses: © GeoBasis-DE / LGL BW, LVermGeo RP, GeoSN, LVermGeo LSA, LGV HH, GeoInformation Bremen, LAiV MV, LVermGeo SH, LGB, LVGL, LGLN (2026) (dl-de/by-2-0, CC BY 4.0); © GDI-Th (CC BY 4.0)",
     }],
     // Mapterhorn's Terrarium tiles: the file holds the archive's URL; the heights the walks read are kept beside it
     // (terrain.bin; kante_elevation::step)
