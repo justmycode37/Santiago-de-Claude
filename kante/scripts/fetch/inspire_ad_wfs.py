@@ -6,8 +6,9 @@ service (Lower Saxony).
     python3 -I scripts/fetch/inspire_ad_wfs.py ni OUT.zip [--user-agent UA] [--max-seconds 10800]
 
 The service pages nothing, so the addresses are read in square tiles of the state's area (asked first how many a tile
-has: an empty one is skipped, a full one cut in four), the street names district by district (their ids begin with
-the district's key), the administrative units at once. Each piece is kept as it comes, gzipped, in OUT.zip.parts/, so
+has: an empty one is skipped, a full one cut in four), the street names by the beginning of their ids (asked first how
+many: a beginning with too many split a digit further, and the ids that go on with no digit fetched beside the
+digits'; ids follow no pattern to rely on, so this covers any), the administrative units at once. Each piece is kept as it comes, gzipped, in OUT.zip.parts/, so
 that a run stopped (by --max-seconds, a failure) goes on where it stopped; pieces older than a week are not used.
 OUT.zip is written only when every feature type has as many distinct features as the service counts, then the
 pieces are removed; anything else leaves OUT.zip as it was and exits 1. Politely: one request at a time, a pause
@@ -27,20 +28,35 @@ import zipfile
 
 SOURCES = {
     # LGLN's ALKIS addresses: the state's area in EPSG:25832 with a margin (Borkum to the Elbe east of Lüchow,
-    # Göttingen's south to Cuxhaven), the key its administrative units' ids begin with
+    # Göttingen's south to Cuxhaven)
     "ni": {
         "url": "https://www.inspire.niedersachsen.de/doorman/noauth/alkis-dls-ad",
         "crs": "urn:ogc:def:crs:EPSG::25832",
         "area": (330000, 5680000, 690000, 5990000),
-        "key": "03",
     },
 }
 TYPES = ("ad:AdminUnitName", "ad:ThoroughfareName", "ad:Address")
-LIKE = ('<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:ad="http://inspire.ec.europa.eu/schemas/ad/4.0" '
-        'xmlns:base="http://inspire.ec.europa.eu/schemas/base/3.3"><fes:PropertyIsLike wildCard="*" singleChar="." '
-        'escapeChar="!"><fes:ValueReference>ad:inspireId/base:Identifier/base:localId</fes:ValueReference>'
-        "<fes:Literal>{}*</fes:Literal></fes:PropertyIsLike></fes:Filter>")
+FILTER = ('<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:ad="http://inspire.ec.europa.eu/schemas/ad/4.0" '
+          'xmlns:base="http://inspire.ec.europa.eu/schemas/base/3.3">{}</fes:Filter>')
+DIGITS = "0123456789"
 WEEK = 7 * 86400
+
+
+def like(prefix):
+    """The features whose id (inspireId's localId) begins with prefix."""
+    return ('<fes:PropertyIsLike wildCard="*" singleChar="." escapeChar="!"><fes:ValueReference>ad:inspireId/'
+            f"base:Identifier/base:localId</fes:ValueReference><fes:Literal>{prefix}*</fes:Literal></fes:PropertyIsLike>")
+
+
+def id_filter(base, p, rest=False):
+    """The request's filter for the features whose id begins with base + p (p "": all); with rest, of those only the ones
+    that go on with no digit (p "": whose id does not begin with base and a digit)."""
+    terms = [like(base + p)] if p else []
+    if rest:
+        terms.append("<fes:Not><fes:Or>" + "".join(like(base + p + d) for d in DIGITS) + "</fes:Or></fes:Not>")
+    if not terms:
+        return {}
+    return {"FILTER": FILTER.format(terms[0] if len(terms) == 1 else "<fes:And>" + "".join(terms) + "</fes:And>")}
 
 
 class Service:
@@ -77,7 +93,8 @@ class Service:
 
 
 def ids(body, kind):
-    return re.findall(rb'gml:id="(' + kind.encode() + rb'_[^"]+)"', body)
+    """The gml:ids of the features of a kind ("Address") in a piece."""
+    return re.findall(rb"<(?:[\w.-]+:)?" + kind.encode() + rb'\s[^>]*?gml:id="([^"]+)"', body)
 
 
 class Parts:
@@ -153,16 +170,33 @@ def fetch(args, src, area, svc, parts):
             return False
         return True
 
-    # the administrative units, at once: their districts (five-digit keys) name the street names' pieces
+    # the administrative units, at once
     if not parts.have("admin"):
         parts.put("admin", svc.get(TYPENAMES="ad:AdminUnitName"))
-    districts = sorted({i.decode().split("_", 1)[1] for i in ids(parts.read("admin"), "AdminUnitName")})
-    districts = [d for d in districts if len(d) == 5 and d.startswith(src["key"])]
-    for d in districts:
-        if not parts.have(f"streets-{d}"):
-            if not in_time():
-                return 1
-            parts.put(f"streets-{d}", svc.get(TYPENAMES="ad:ThoroughfareName", FILTER=LIKE.format(f"ThoroughfareName_{d}")))
+    # the street names by the beginning of their ids ("ThoroughfareName_" and digits): one with too many split a digit
+    # further, and beside its digits the ids that go on with none
+    street, base = "ad:ThoroughfareName", "ThoroughfareName_"
+    todo = [""]
+    while todo:
+        p = todo.pop(0)
+        name = f"streets-{p or 'all'}"
+        if parts.have(name) or parts.have(f"empty-{name}"):
+            continue
+        if not in_time():
+            return 1
+        n = svc.hits(street, **id_filter(base, p))
+        if n == 0:
+            parts.put(f"empty-{name}", b"")
+        elif n > args.split_above and len(p) < 30:
+            todo[:0] = [p + d for d in DIGITS]
+            rest = f"{name}-rest"
+            if not parts.have(rest) and not parts.have(f"empty-{rest}"):
+                if svc.hits(street, **id_filter(base, p, True)):
+                    parts.put(rest, svc.get(TYPENAMES=street, **id_filter(base, p, True)))
+                else:
+                    parts.put(f"empty-{rest}", b"")
+        else:
+            parts.put(name, svc.get(TYPENAMES=street, **id_filter(base, p)))
     # the addresses, tile by tile: a tile with none skipped, one with too many cut in four
     todo = list(tiles(area, args.tile_m))
     fetched = 0

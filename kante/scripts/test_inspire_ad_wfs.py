@@ -27,7 +27,10 @@ ADDRESSES = [(f"Address_D{i}", 100 + i * 50, 100 + i * 50) for i in range(12)]
 ADDRESSES += [(f"Address_F{i}", 1100 + i * 50, 1100 + i * 50) for i in range(12)]
 ADDRESSES += [("Address_E", 2000, 1000), ("Address_S1", 2500, 600), ("Address_S2", 3500, 1500)]
 ADMIN = ["03", "031", "03101", "03159", "03101000", "03159034"]
-STREETS = ["ThoroughfareName_0310100001", "ThoroughfareName_0310100002", "ThoroughfareName_0315903401"]
+# 32 street names under "03" (more than 20: split by the next digit), and ids as Lower Saxony has them beside the
+# pattern: another state's key, a key without its 0, a letter where a digit goes, an id with no digit at all
+STREETS = [f"ThoroughfareName_03{d}{i:03d}" for d in "1234" for i in range(8)]
+STREETS += ["ThoroughfareName_0435301101923", "ThoroughfareName_31550116354009001", "ThoroughfareName_03K18","ThoroughfareName_X1"]
 
 
 def collection(members, hits):
@@ -66,8 +69,14 @@ class Wfs(http.server.BaseHTTPRequestHandler):
                 Wfs.fail_after -= 1
             members = [member("Address", i, f"<gml:pos>{x} {y}</gml:pos>") for i, x, y in pts]
         elif t == "ad:ThoroughfareName":
-            prefix = re.search(r"<fes:Literal>([^*<]*)\*", q.get("FILTER", ""))
-            members = [member("ThoroughfareName", s) for s in STREETS if not prefix or s.startswith(prefix.group(1))]
+            # the filters the script sends: an id's beginning, and with And/Not/Or the ones that go on with no digit
+            f = q.get("FILTER", "")
+            lits = re.findall(r"<fes:Literal>([^*<]*)\*</fes:Literal>", f)
+            if "<fes:Not>" in f:
+                inc, exc = (lits[0], lits[1:]) if "<fes:And>" in f else ("", lits)
+            else:
+                inc, exc = (lits[0] if lits else ""), []
+            members = [member("ThoroughfareName", s) for s in STREETS if s.startswith(inc) and not any(s.startswith(e) for e in exc)]
         else:
             members = [member("AdminUnitName", f"AdminUnitName_{a}") for a in ADMIN]
         body = collection(members, hits)
@@ -114,8 +123,11 @@ class Test(unittest.TestCase):
             names = z.namelist()
             got = set(re.findall(r'gml:id="([^"]+)"', b"".join(z.read(n) for n in names).decode()))
         self.assertEqual(got, {i for i, _, _ in ADDRESSES} | {f"AdminUnitName_{a}" for a in ADMIN} | set(STREETS))
-        self.assertEqual(sorted(names), sorted(["admin.gml", "streets-03101.gml", "streets-03159.gml",
-                                                "addresses-0-0-1000.gml", "addresses-1000-0-1000.gml",
+        # the street names: "03" split by its next digit, with the id that goes on with a letter beside them; the
+        # other state's key and the key without its 0 as small pieces; the id with no digit beside the first split
+        self.assertEqual(sorted(names), sorted(["admin.gml", "streets-031.gml", "streets-032.gml", "streets-033.gml",
+                                                "streets-034.gml", "streets-03-rest.gml", "streets-04.gml", "streets-3.gml",
+                                                "streets-all-rest.gml", "addresses-0-0-1000.gml", "addresses-1000-0-1000.gml",
                                                 "addresses-1000-1000-1000.gml", "addresses-2000-0-2000.gml"]))
         # the full tile and the empty ones counted, never fetched
         self.assertEqual(sorted(address_requests()), sorted([bbox(0, 0, 1000), bbox(1000, 0, 1000),
