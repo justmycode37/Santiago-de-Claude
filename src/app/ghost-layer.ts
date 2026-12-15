@@ -444,7 +444,9 @@ const layer: maplibregl.CustomLayerInterface = {
       // strongest face per pixel; then over the map, once
       let faces = false;
       for (const d of shown) if (under ? d.mesh.underFills : d.mesh.fills.length / 5 - d.mesh.underFills) faces = true;
-      if (faces && Math.max(fades[KIND.wall], fades[KIND.roof], fades[KIND.plate]) > 0.01) {
+      // onScreen keeps a margin for thick lines. The glass faces can be
+      // entirely off-screen there, leaving an inverted scissor rectangle.
+      if (faces && area[0] <= area[2] && area[1] <= area[3] && Math.max(fades[KIND.wall], fades[KIND.roof], fades[KIND.plate]) > 0.01) {
         const target = g.getParameter(g.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
         const fw = g.drawingBufferWidth, fh = g.drawingBufferHeight;
         const buf = glassBuffer(g);

@@ -605,8 +605,10 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
       const transfer = !!previous && previous.s.to.quay?.stationId === st.s.from.quay?.stationId && !!st.s.from.quay?.stationId;
       st.stops.slice(1, -1).forEach((q, m) => {
         const call = st.s.stops[st.stopIdx[m + 1]];
-        pt(q, { kind: 'stop', step: i, end: false, showAt: stopZoom(st.stops, m + 1), done: passed(m + 1), next: next === m + 1,
-          ...(call ? { name: label(stopName(call)) } : {}), ...colors });
+        // On board, name just the next call and the exit. Keep the other rings for counting.
+        const isNext = next === m + 1;
+        pt(q, { kind: 'stop', step: i, end: false, showAt: stopZoom(st.stops, m + 1), done: passed(m + 1), next: isNext,
+          ...(call && (next < 0 || isNext) ? { name: label(stopName(call)) } : {}), ...colors });
       });
       const showAt = stopZoom(st.stops, 0);
       pt(st.depLL, { kind: 'stop', step: i, end: true, showAt, ...(!transfer || previousDone ? { name: label(from) } : {}),

@@ -155,6 +155,7 @@ export function routeLayers(theme: Theme): RouteLayers {
           'text-variable-anchor-offset': ['case',
             ['==', ['get', 'alighting'], true], ['literal', ['bottom', [0, -2.6], 'top', [0, 1.1]]],
             ['get', 'end'], ['literal', ['top', [0, 1.1], 'bottom', [0, -2.6]]],
+            ['==', ['get', 'next'], true], ['literal', ['left', [1.2, 0], 'right', [-1.2, 0], 'bottom', [0, -1.3]]],
             ['literal', ['top', [0, 1.1], 'bottom', [0, -1.1], 'left', [1.1, 0], 'right', [-1.1, 0]]]],
           'text-max-width': 11, 'text-padding': 6 },
         paint: { 'text-color': names, 'text-halo-color': casing, 'text-halo-width': 2.5,
