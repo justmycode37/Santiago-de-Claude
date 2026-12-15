@@ -207,23 +207,34 @@ fn tighten_speed(lim: &mut f32, d_a: u16, d_b: u16, var_m: u16, fix_s: u16) {
     }
     let need = d_a as i32 - d_b as i32;
     if need > fix_s as i32 {
-        *lim = if var_m == 0 { 0.0 } else { (*lim).min((var_m as f32 / (need - fix_s as i32) as f32) * 0.9999) };
+        if var_m == 0 {
+            *lim = 0.0;
+        } else {
+            let cap = (var_m as f32 / (need - fix_s as i32) as f32) * 0.9999;
+            if cap < *lim {
+                *lim = cap;
+            }
+        }
     }
 }
 
-/// Maximum walking speed at which each landmark remains strictly admissible over every footpath `(a -> b)`.
+/// Verify every footpath edge `(a -> b, var_m, fix_s)` against `lm` and compute
+/// the maximum walking speed at which each landmark remains strictly admissible.
 fn walk_alt_max_speeds(lm: &[LmRow], off: &[u32], from: &[Node], w: &[[u16; 2]]) -> ([f32; LM_K], [f32; LM_K]) {
     if lm.is_empty() {
         return ([0.0; LM_K], [0.0; LM_K]);
     }
-    let (mut mt, mut mf) = ([f32::INFINITY; LM_K], [f32::INFINITY; LM_K]);
+    let mut mt = [f32::INFINITY; LM_K];
+    let mut mf = [f32::INFINITY; LM_K];
     for b in 0..off.len().saturating_sub(1).min(lm.len()) {
         let lb = &lm[b];
         for e in off[b] as usize..off[b + 1] as usize {
             let Some(la) = lm.get(from[e] as usize) else { continue };
             let [var_m, fix_s] = w[e];
             for i in 0..LM_K {
+                // lm_to: d(a, L_i) - d(b, L_i) <= ceil(var_m / speed + fix_s)
                 tighten_speed(&mut mt[i], la.to[i], lb.to[i], var_m, fix_s);
+                // lm_from: d(L_i, b) - d(L_i, a) <= ceil(var_m / speed + fix_s)
                 tighten_speed(&mut mf[i], lb.from[i], la.from[i], var_m, fix_s);
             }
         }
@@ -426,7 +437,16 @@ pub(crate) fn build_graph_and_landmarks(
         .zip(walk_csrs)
         .map(|((fp_off_len, fp_to_len, fp_hash), (woff, wfrom, ww))| {
             let (max_speed_to, max_speed_from) = walk_alt_max_speeds(&lm, &woff, &wfrom, &ww);
-            MappedWalks { fp_off_len, fp_to_len, fp_hash, off: woff.into(), from: wfrom.into(), w: ww.into(), max_speed_to, max_speed_from }
+            MappedWalks {
+                fp_off_len,
+                fp_to_len,
+                fp_hash,
+                off: woff.into(),
+                from: wfrom.into(),
+                w: ww.into(),
+                max_speed_to,
+                max_speed_from,
+            }
         })
         .collect();
 
@@ -645,7 +665,7 @@ impl Radix {
 #[derive(Default)]
 struct Work {
     stamp: u32,
-    dist: crate::plan::Paged<(Secs, u32), 9, { 1 << 16 }, 256>,
+    dist: crate::plan::Paged<(Secs, u32), 9, { 1 << 16 }, 256, true>,
     heap: Radix,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_BOUNDS }>,
 }
@@ -775,7 +795,10 @@ impl<'a> TargetBounds<'a> {
                 mask_from &= fl.alt_ok_from;
             }
         }
-        let (mut tgt_to, mut tgt_from, mut any_egress) = ([Secs::MIN; LM_K], [Secs::MAX; LM_K], false);
+        let mut tgt_to = [Secs::MIN; LM_K];
+        let mut tgt_from = [Secs::MAX; LM_K];
+        let mut any_egress = false;
+
         for &(s, secs) in self.q.egress {
             if (s as usize) < ix.lb_stop_st.len() && secs >= 0 {
                 any_egress = true;
@@ -790,19 +813,33 @@ impl<'a> TargetBounds<'a> {
                     for i in 0..LM_K {
                         let bit = 1u8 << i;
                         if (mask_to & bit) != 0 {
-                            if row.to[i] == u16::MAX { mask_to &= !bit; } else { tgt_to[i] = tgt_to[i].max((row.to[i] as Secs).saturating_sub(secs)); }
+                            let d = row.to[i];
+                            if d == u16::MAX {
+                                mask_to &= !bit;
+                            } else {
+                                tgt_to[i] = tgt_to[i].max((d as Secs).saturating_sub(secs));
+                            }
                         }
                         if (mask_from & bit) != 0 {
-                            if row.from[i] == u16::MAX { mask_from &= !bit; } else { tgt_from[i] = tgt_from[i].min((row.from[i] as Secs).saturating_add(secs)); }
+                            let d = row.from[i];
+                            if d == u16::MAX {
+                                mask_from &= !bit;
+                            } else {
+                                tgt_from[i] = tgt_from[i].min((d as Secs).saturating_add(secs));
+                            }
                         }
                     }
                 }
             }
         }
         if !any_egress {
-            (mask_to, mask_from) = (0, 0);
+            mask_to = 0;
+            mask_from = 0;
         }
-        (self.alt_mask_to, self.alt_mask_from, self.alt_tgt_to, self.alt_tgt_from) = (mask_to, mask_from, tgt_to, tgt_from);
+        self.alt_mask_to = mask_to;
+        self.alt_mask_from = mask_from;
+        self.alt_tgt_to = tgt_to;
+        self.alt_tgt_from = tgt_from;
         self.w = Some(w);
         self.state = State::Running;
     }
