@@ -286,39 +286,42 @@ function quoteInNetwork(conn: Journey): Promise<TicketQuote | null> {
 }
 function quoteTicket(conn: Journey, source: 'network' | 'service'): Promise<TicketQuote | null> {
   if (!ticketQuotes.has(conn)) {
-    if (source === 'network') { ticketQuotes.set(conn, quoteInNetwork(conn)); return ticketQuotes.get(conn)!; }
-    // Send only the data needed to price the exact rides: every trip ridden (a ride you stay seated on over
-    // several trips is one section each), its two ends and its category; no walks, nothing else of the journey.
-    const end = (call: StopCall, field: 'departure' | 'arrival', clock: 'dep' | 'arr'): FareCheckpoint => {
-      const time = clock === 'dep' ? call.aimedDep ?? call.dep : call.aimedArr ?? call.arr; // (as timetabled)
-      return { station: { id: stopKey(call) }, [field]: Number.isFinite(time) ? new Date(time! * 1000).toISOString() : null };
-    };
-    const sections: FareSection[] = conn.parts.filter(isRide).flatMap((ride) => ride.legs.map((leg) => ({
-      departure: end(leg.from!, 'departure', 'dep'),
-      arrival: end(leg.to!, 'arrival', 'arr'),
-      journey: { category: leg.line?.category || '' },
-    })));
-    const request = (async () => {
-      if (!sections.length || !sections.every(({ departure, arrival }) => departure.station.id && arrival.station.id
-        && Number.isFinite(Date.parse(departure.departure!)) && Number.isFinite(Date.parse(arrival.arrival!)))) return null;
-      const signal = AbortSignal.timeout?.(10000);
-      const connection = await matchFareConnection(sections, signal);
-      if (!connection) return null;
-      const response = await fetch(`${FARE_API}fare`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(connection),
-        signal,
-      });
-      if (!response.ok) return null;
-      const data = await response.json();
-      const second = data.currency === 'CHF' && data.fares?.['2nd'];
-      if (!second || (!ticketAmount(second.full) && !ticketAmount(second.halfFare))) return null;
-      return { fare: second.full, halfFare: second.halfFare };
-    })().catch(() => null);
-    ticketQuotes.set(conn, request);
+    ticketQuotes.set(conn, source === 'network' ? quoteInNetwork(conn) : quoteFromService(conn));
   }
   return ticketQuotes.get(conn)!;
+}
+
+/** The journey's fare from Switzerland's fare service (transport.opendata.ch): full and Half Fare, in francs. */
+function quoteFromService(conn: Journey): Promise<TicketQuote | null> {
+  // Send only the data needed to price the exact rides: every trip ridden (a ride you stay seated on over
+  // several trips is one section each), its two ends and its category; no walks, nothing else of the journey.
+  const end = (call: StopCall, field: 'departure' | 'arrival', clock: 'dep' | 'arr'): FareCheckpoint => {
+    const time = clock === 'dep' ? call.aimedDep ?? call.dep : call.aimedArr ?? call.arr; // (as timetabled)
+    return { station: { id: stopKey(call) }, [field]: Number.isFinite(time) ? new Date(time! * 1000).toISOString() : null };
+  };
+  const sections: FareSection[] = conn.parts.filter(isRide).flatMap((ride) => ride.legs.map((leg) => ({
+    departure: end(leg.from!, 'departure', 'dep'),
+    arrival: end(leg.to!, 'arrival', 'arr'),
+    journey: { category: leg.line?.category || '' },
+  })));
+  return (async () => {
+    if (!sections.length || !sections.every(({ departure, arrival }) => departure.station.id && arrival.station.id
+      && Number.isFinite(Date.parse(departure.departure!)) && Number.isFinite(Date.parse(arrival.arrival!)))) return null;
+    const signal = AbortSignal.timeout?.(10000);
+    const connection = await matchFareConnection(sections, signal);
+    if (!connection) return null;
+    const response = await fetch(`${FARE_API}fare`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(connection),
+      signal,
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const second = data.currency === 'CHF' && data.fares?.['2nd'];
+    if (!second || (!ticketAmount(second.full) && !ticketAmount(second.halfFare))) return null;
+    return { fare: second.full, halfFare: second.halfFare };
+  })().catch(() => null);
 }
 
 export function fareRow(hasTicket: boolean): FareRow | null {

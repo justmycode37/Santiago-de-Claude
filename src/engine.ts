@@ -19,7 +19,7 @@
 //     trips every 30 s, the vehicles every 15 s, the meta every RETRY_MS), so each attempt is a real request.
 //     Only search skips the engine while it is down (available()), and asks it again RETRY_MS after a failure.
 //   - What it has: its meta (GetMeta), asked once it can be reached, lists its optional features ('due', 'stream', …),
-//     the regions it covers with what each has (src/regions.ts; src/map-regions.ts hands the meta in), and the
+//     the regions it covers with what each has (src/regions.ts), and the
 //     static tiles it serves (the platforms of every station: src/platform-tiles.ts).
 //   - How a station is named: by the engine's own id ("st:…"), which the app keeps and sends back as it is; every
 //     other spelling the app holds of one (a UIC number, an id of old) is src/station-id.ts's to read.
@@ -393,7 +393,7 @@ export const KANTE = {
   formation: (evu: string, date: string, train: string): Promise<Formation> =>
     call((rpc, o) => rpc.getFormation({ evu, date, train }, o), { quiet: true }),
   /** The regions' public and school holidays and where each holds, days `fromDay` to `toDay` (counted from
-   *  1970-01-01): only while has('holidays') (src/app/holidays-load.ts). */
+   *  1970-01-01): only while has('holidays') (src/app/map.ts). */
   holidays: (fromDay: number, toDay: number): Promise<Holidays> =>
     call((rpc, o) => rpc.getHolidays({ fromDay, toDay }, o), { timeout: 15000, quiet: true }),
   /** The fare of a journey's rides in a tariff of zones the engine prices (a region's `fareNetworks`): only while

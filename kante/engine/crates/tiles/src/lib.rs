@@ -1,4 +1,4 @@
-//! Static map tile stores (`KTILES`) and Web Mercator tile math matching `src/platform-source.ts`.
+//! Static map tile stores (`KTILES`) and Web Mercator tile math matching `src/platform-tiles.ts`.
 
 pub mod platforms;
 mod store;
@@ -9,7 +9,7 @@ use std::f64::consts::PI;
 
 const MAX_LAT: f64 = 85.05112878;
 
-/// Tile `(x, y)` at zoom `z` for degrees × 10⁷; matches `tileOf` in `src/platform-source.ts` operation-for-operation.
+/// Tile `(x, y)` at zoom `z` for degrees × 10⁷; matches `tileOf` in `src/platform-tiles.ts` operation-for-operation.
 pub fn tile_of(lat_e7: i32, lon_e7: i32, z: u8) -> (u32, u32) {
     let n = (1u64 << z) as f64;
     let (lng, lat) = (lon_e7 as f64 / 1e7, lat_e7 as f64 / 1e7);

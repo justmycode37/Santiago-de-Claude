@@ -37,20 +37,31 @@ declare const __CHECK_STYLES__: boolean | undefined;
 export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
 answerBaseTiles(maplibregl.addProtocol);
 const sourcesOf = new Map<string, { id: string; outside: boolean }[]>();
+/** Style sources drawing tile layer `kind`, swisstopo first then outside. */
 export function baseSources(kind: string): { id: string; outside: boolean }[] {
-  const known = sourcesOf.get(kind); if (known) return known;
+  const known = sourcesOf.get(kind);
+  if (known) return known;
   if (!sourcesOf.size) map.once('styledata', () => sourcesOf.clear());
-  const out: { id: string; outside: boolean }[] = []; sourcesOf.set(kind, out);
-  for (const id of map.getLayersOrder()) { const l = map.getLayer(id); if (l?.sourceLayer === kind && !out.some((s) => s.id === l.source)) out.push({ id: l.source, outside: l.source === OUTSIDE_SOURCE }); }
+  const out: { id: string; outside: boolean }[] = [];
+  sourcesOf.set(kind, out);
+  for (const id of map.getLayersOrder()) {
+    const l = map.getLayer(id);
+    if (l?.sourceLayer === kind && !out.some((s) => s.id === l.source)) {
+      out.push({ id: l.source, outside: l.source === OUTSIDE_SOURCE });
+    }
+  }
   return out.sort((a, b) => +a.outside - +b.outside);
 }
+
 let holidaysAsked = false;
 function loadHolidays() {
   if (holidaysAsked || holidaysKnown() || !KANTE.has('holidays')) return;
-  holidaysAsked = true; const today = dayNumber(new Date(nowMs()));
+  holidaysAsked = true;
+  const today = dayNumber(new Date(nowMs()));
   KANTE.holidays(today - 366, today + 731).then((h) => useHolidays(readHolidays(h)), () => { holidaysAsked = false; });
 }
-KANTE.onMeta(metaRegions); KANTE.onMeta(loadHolidays);
+KANTE.onMeta(metaRegions);
+KANTE.onMeta(loadHolidays);
 const LIMITS = mapLimits();
 export const map = new maplibregl.Map({
   container: 'map',
@@ -79,7 +90,11 @@ export const map = new maplibregl.Map({
   transformRequest: baseRequests(() => !swissOnly()),
 });
 map.keyboard.disableRotation();
-onRegions(() => { const { maxBounds, minZoom } = mapLimits(); map.setMaxBounds(maxBounds); map.setMinZoom(minZoom); });
+onRegions(() => {
+  const { maxBounds, minZoom } = mapLimits();
+  map.setMaxBounds(maxBounds);
+  map.setMinZoom(minZoom);
+});
 // Two fingers turn the map only on purpose (src/pinch-twist.ts): MapLibre's own test, which a pinch to zoom passes,
 // is replaced on its handler (a private part: maplibre-gl is pinned to one version in package.json; should the part
 // be gone, MapLibre's own test stays). Settings can switch turning off altogether (setTwoFingerTurn()).
