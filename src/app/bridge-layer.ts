@@ -63,18 +63,28 @@ function bornOf(b: Bridge, now?: number): number | undefined {
  *  rises with it (vehicle-3d.ts wayHeight). */
 function bridgeLift(b: Bridge): number {
   const t = bornOf(b);
-  return t === undefined ? 0 : risen(BRIDGE_ZOOM) * ease(Math.min(1, (performance.now() - t) / RISE_MS));
+  return t === undefined ? 0 : risen(BRIDGE_ZOOM) * ease(Math.min(1, (liftNow() - t) / RISE_MS));
+}
+/** The time, the same all through one frame's drawing (each carriage asks: a tunnel's profile is not made again for each). */
+let liftAt: number | null = null;
+function liftNow(): number {
+  if (liftAt === null) { liftAt = performance.now(); queueMicrotask(() => { liftAt = null; }); }
+  return liftAt;
 }
 
 /** Whether the bridges are drawn at all (risen, and the layer works). */
 const bridgesDrawn = () => !broken && risen(BRIDGE_ZOOM) >= 0.01;
 
 // ---- On the GPU ----
-/** A bridge's mesh on the GPU, with its origin's Mercator x, y and metres a Mercator unit there (for the camera). */
-interface Gpu { vao: WebGLVertexArrayObject; buf: WebGLBuffer; mesh: Mesh; born: number; ox: number; oy: number; k: number; s: number }
+/** A bridge's mesh on the GPU, with its origin's Mercator x, y and metres a Mercator unit there (for the camera), and
+ *  its bridge's ends (endKey; sorted: the bridge found again may run the other way). */
+interface Gpu { vao: WebGLVertexArrayObject; buf: WebGLBuffer; mesh: Mesh; born: number; ox: number; oy: number; k: number; s: number; ends: string[] }
 const gpus = new Map<Bridge, Gpu>();
-/** The bridges `gpus` is of; the meshes of those found before, drawn until the new ones are all made (no blink). */
+/** The bridges `gpus` is of; the meshes of those found before (one a bridge, the newest), drawn until the new ones in
+ *  view are all made (no blink), and their ends: a new mesh at one of them waits till then (two decks in one). */
 let list: Bridge[] = [], stale: Gpu[] = [];
+const staleEnds = new Set<string>();
+const endsOf = (b: Bridge) => [endKey(b, b.pts[0]), endKey(b, b.pts[b.pts.length - 1])].sort();
 /** The meshes this frame draws (prepare()). */
 const frame: Gpu[] = [];
 let gl: WebGL2RenderingContext | null = null, prog: Program | null = null, broken = false;
@@ -89,7 +99,7 @@ function upload(g: WebGL2RenderingContext, b: Bridge, mesh: Mesh, gpu: Gpu | und
     g.bindVertexArray(null);
     // (MapLibre's own metre: its earth is not EQUATOR_M round, and heights of hundreds of metres show the difference)
     const s = maplibregl.MercatorCoordinate.fromLngLat(mesh.origin, 0).meterInMercatorCoordinateUnits();
-    gpu = { vao, buf, mesh, born: bornOf(b, performance.now())!, ox: mercX(lng), oy: mercY(lat), k: EQUATOR_M * Math.cos(lat * Math.PI / 180), s };
+    gpu = { vao, buf, mesh, born: bornOf(b, performance.now())!, ox: mercX(lng), oy: mercY(lat), k: EQUATOR_M * Math.cos(lat * Math.PI / 180), s, ends: endsOf(b) };
   }
   gpu.mesh = mesh;
   g.bindBuffer(g.ARRAY_BUFFER, gpu.buf);
@@ -104,7 +114,7 @@ function freeAll(g: WebGL2RenderingContext | null) {
   for (const x of gpus.values()) free(g, x);
   for (const x of stale) free(g, x);
   if (prog && g && !g.isContextLost()) g.deleteProgram(prog.p);
-  gpus.clear(); stale = []; frame.length = 0; prog = null;
+  gpus.clear(); stale = []; staleEnds.clear(); frame.length = 0; prog = null;
 }
 function setup(g: WebGL2RenderingContext): boolean {
   if (g.isContextLost()) { freeAll(g); return false; } // (its handles are dead: made again once it is back)
@@ -125,9 +135,20 @@ function setup(g: WebGL2RenderingContext): boolean {
 function prepare(g: WebGL2RenderingContext) {
   frame.length = 0;
   const found = collected();
-  if (found !== list) { for (const x of gpus.values()) stale.push(x); gpus.clear(); list = found; }
+  if (found !== list) {
+    // all made so far is old now: kept, the newest of each bridge found again (by an end: it may have grown), the rest
+    // let go (found again before the last were all made, as following a vehicle: no more than one a bridge)
+    const ends = new Set(found.flatMap(endsOf)), old = [...gpus.values(), ...stale], kept = new Set<string>();
+    gpus.clear(); stale = []; staleEnds.clear(); list = found;
+    for (const x of old) {
+      const id = x.ends.join(' ');
+      if (kept.has(id) || !x.ends.some((k) => ends.has(k))) { free(g, x); continue; }
+      kept.add(id); stale.push(x);
+      for (const k of x.ends) staleEnds.add(k);
+    }
+  }
   const view = view3D();
-  if (!view || risen(BRIDGE_ZOOM) < 0.01) { for (const x of stale) free(g, x); stale = []; return; }
+  if (!view || risen(BRIDGE_ZOOM) < 0.01) { for (const x of stale) free(g, x); stale = []; staleEnds.clear(); return; }
   const bounds = map.getBounds(), W = bounds.getWest(), S = bounds.getSouth(), E = bounds.getEast(), N = bounds.getNorth();
   const t0 = performance.now();
   let left = false, built = false;
@@ -142,9 +163,14 @@ function prepare(g: WebGL2RenderingContext) {
     if (gpu?.mesh !== mesh) { gpus.set(b, gpu = upload(g, b, mesh, gpu)); built = true; }
     frame.push(gpu);
   }
-  // (until all the new are made, the old meshes are drawn instead: both would be two decks in one)
-  if (left) { if (stale.length) frame.length = 0; map.triggerRepaint(); }
-  else if (stale.length) { for (const x of stale) free(g, x); stale = []; }
+  // (until all the new are made, a bridge's old mesh is drawn instead of its new one: both would be two decks in one;
+  // one with none is drawn new)
+  if (left) {
+    let n = 0;
+    for (const x of frame) if (!x.ends.some((k) => staleEnds.has(k))) frame[n++] = x;
+    frame.length = n;
+    map.triggerRepaint();
+  } else if (stale.length) { for (const x of stale) free(g, x); stale = []; staleEnds.clear(); }
 }
 
 const local = new Float64Array(16), matrix = new Float32Array(16);
@@ -262,14 +288,14 @@ function hideFlat(hide: boolean) {
   }
   flatHidden = hide;
 }
-/** Hidden while the bridges are drawn: tilted with the terrain on, from BRIDGE_ZOOM (shown again under half a level
- *  less: zooming about there does not flip it to and fro). Each change makes the map read its tiles again, so it is
+/** Hidden while the bridges are drawn: tilted with the terrain on, risen (bridgesDrawn), from BRIDGE_ZOOM (shown again
+ *  under half a level less: zooming about there does not flip it to and fro). Each change makes the map read its tiles again, so it is
  *  changed only as the camera stops, not in a gesture.
  *  shortcut: a bridge in those tiles is hidden before it is found (up to a second) or while the ground at its ends has
  *  not come in (no deck yet); hide per bridge (feature-state needs the tiles' feature ids) if that shows. */
 function syncFlat() {
   try {
-    const hide = !broken && !!map.getLayer(LAYER) && !!view3D() && map.getZoom() >= BRIDGE_ZOOM - (flatHidden ? 0.5 : 0);
+    const hide = bridgesDrawn() && !!map.getLayer(LAYER) && !!view3D() && map.getZoom() >= BRIDGE_ZOOM - (flatHidden ? 0.5 : 0);
     if (hide !== flatHidden) hideFlat(hide);
   } catch { /* the style is still on its way: its 'styledata' comes */ }
 }
