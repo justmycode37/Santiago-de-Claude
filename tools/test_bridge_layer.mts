@@ -106,5 +106,14 @@ const grown = frame();
 check(grown.length === 1, `the grown bridge drawn once (${grown.length})`);
 check(alive.size === 2, `its newest old mesh and its new one on the GPU, the short one let go (${alive.size})`);
 
+// another grown, then at once shrunk back before all are made: still one old deck of it
+found = [span(8.7, 8.701), bridge(8.6)]; ready.add(found[0]);
+frame();
+found = [span(8.7, 8.702), bridge(8.6)]; ready.add(found[0]);
+frame();
+found = [span(8.7, 8.701), bridge(8.6)]; ready.add(found[0]);
+const shrunk = frame();
+check(shrunk.length === 1, `the shrunk bridge drawn once (${shrunk.length})`);
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

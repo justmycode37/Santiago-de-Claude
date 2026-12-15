@@ -167,14 +167,15 @@ const memberDecks = new WeakMap<Bridge, { own: (s: number) => number; spine: (s:
 function ownDeck(view: View3D, b: Bridge): ((s: number) => number) | null {
   const n = b.pts.length - 1, zA = groundAt(view, b.pts[0]), zB = groundAt(view, b.pts[n]), real = b.real;
   const okA = b.solidA && zA > 0, okB = b.solidB && zB > 0;
-  let d = decks.get(b), ground: Float64Array | undefined;
+  let d = decks.get(b), ground: Float64Array | undefined, full = false;
   const at = d?.at ?? floorAt(b);
   if (d && d.zA === zA && d.zB === zB && d.real === real) {
     // the ground along it looked up again as terrain comes in where some had not, or at another zoom: the deck made
     // again only if it changed
     if (d.tileZoom === view.tileZoom && (d.gen === terrainTiles || d.full)) return d.deck;
     ground = floorGround(view, b, at);
-    d.gen = terrainTiles; d.tileZoom = view.tileZoom;
+    full = ground.every((g) => g > 0) && ownGround(b, at);
+    d.gen = terrainTiles; d.tileZoom = view.tileZoom; d.full = full;
     if (sameNumbers(ground, d.ground)) return d.deck;
   }
   let base: ((s: number) => number) | null;
@@ -182,9 +183,9 @@ function ownDeck(view: View3D, b: Bridge): ((s: number) => number) | null {
     const { along } = b, len = along[n], oA = okA ? realOffset(b, zA, 0) : 0, oB = okB ? realOffset(b, zB, n) : 0;
     base = (s) => EXAGGERATION * interp(along, real, s) + oA + (oB - oA) * (len > 0 ? Math.min(1, Math.max(0, s / len)) : 0);
   } else base = bridgeProfile(b.along[n], zA, zB, b.solidA, b.solidB);
-  ground ??= floorGround(view, b, at);
+  if (!ground) { ground = floorGround(view, b, at); full = ground.every((g) => g > 0) && ownGround(b, at); }
   const floor = deckFloor(at, ground, CLEAR), deck = base && ((s: number) => Math.max(base(s), floor(s)));
-  decks.set(b, d = { zA, zB, real, deck, floor, at, ground, full: ground.every((g) => g > 0) && ownGround(b, at), gen: terrainTiles, tileZoom: view.tileZoom });
+  decks.set(b, d = { zA, zB, real, deck, floor, at, ground, full, gen: terrainTiles, tileZoom: view.tileZoom });
   return d.deck;
 }
 /** The deck's height (m) of the drawn bridge at p, on a way running from a to b there (a road's, or a railway's); null

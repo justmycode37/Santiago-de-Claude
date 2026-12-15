@@ -142,7 +142,7 @@ function prepare(g: WebGL2RenderingContext) {
     const ends = new Set(found.flatMap(endsOf)), old = [...gpus.values(), ...stale];
     gpus.clear(); stale = []; staleEnds.clear(); list = found;
     for (const x of old) {
-      if (!x.ends.some((k) => ends.has(k) && !staleEnds.has(k))) { free(g, x); continue; }
+      if (!x.ends.some((k) => ends.has(k)) || x.ends.some((k) => staleEnds.has(k))) { free(g, x); continue; }
       stale.push(x);
       for (const k of x.ends) staleEnds.add(k);
     }
