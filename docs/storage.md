@@ -52,7 +52,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `onboarding` | `onboarding.ts` | `started`, then `done` (written first by `inline/first-visit.ts`) |
 | `lastLocation` | `app/map.ts` | `[lng, lat]` where you were, to open the map there |
 | `mapView` | `app/map-view.ts` | `map` or `satellite` |
-| `mapRegions` | `map-regions.ts` | The regions the engine named at the last visit (`toStored()` of `regions.ts`), so the next visit opens with them before the engine answers |
+| `mapRegions` | `regions.ts` | The regions the engine named at the last visit (`toStored()` of `regions.ts`), so the next visit opens with them before the engine answers |
 | `eventsOn` | `app/overlays.ts` | `1` while the events and places button is on |
 | `followFlat` | `app/follow-cam.ts` | `1`: following you on a flat map |
 | `compassDenied` | `app/heading.ts` | `1`: iOS compass access was refused |
@@ -74,8 +74,36 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 
 The ghost mesh cache of the tilted map is in IndexedDB, not here.
 
-## Station ids and compatibility
+## Station ids
 
-All station ID normalization goes through `src/station-id.ts`: `stationId()` canonicalizes for equality, `engineIdOf()` preserves engine-given `st:…` strings verbatim for requests (converting legacy `st:8507000`), `engineIdsOf()` yields `[st:Parentch:1:sloid:N, st:ch:1:sloid:N]` for Swiss UIC keys, `stopKeyOf()` gives Swiss UIC or engine id, and `uicOf()`/`uicNumberOf()`/`countryOf()`/`registryKeyOf()` extract components.
+A station is named by the engine's id (`st:…`, [engine-contract.md](engine-contract.md), "Station ids"). Everything
+in the app that reads, compares, keeps or builds one goes through `src/station-id.ts`:
 
-Links (`#journey=`, `#r=`, `#s=`, `#go=board&id=`) and `localStorage` lists (`search-history-v1`, `saved-places-v1`, `saved-journeys-v1`) store `kanteId` verbatim alongside coordinates; if the engine rejects an unknown station id, `src/engine-journey.ts` retries by coordinates. `tools/fixtures/stored-forms.json` captures outputs of earlier builds for backward-compatibility tests.
+| Function | What it gives |
+|---|---|
+| `stationId(x)` | The one spelling to compare and key by, from an engine id, a stored `st:8507000`, a UIC number, a registry key or a boarding point's id (`de:11000:900003201:2:8`) |
+| `sameStation(a, b)` | Whether two spellings are one station |
+| `engineIdOf(x)` | The id to **send**: an id the engine gave goes back untouched (a Swiss stop without a parent row is `st:ch:1:sloid:91187` there, which `stationId()` spells with `Parent` and the engine does not take); any other spelling as `stationId(x)` |
+| `engineIdsOf(key)` | The ids to ask by, in order: a Swiss number's two (`st:Parentch:1:sloid:N`, then `st:ch:1:sloid:N`), else the one |
+| `stopKeyOf(x)` | The key the app's Swiss data goes by (`platforms.bin`, the 3D stations, Scan, the board widget): the UIC number of a Swiss station, else the engine's id |
+| `uicOf`, `uicNumberOf`, `stationOfUic`, `registryKeyOf`, `countryOf`, `spellingsOf` | The Swiss number; the number of any country; the station of a Swiss number; the registry key; the lowercase country; every spelling an older build may hold |
+| `isStation(x)`, `isStationId(x)` | Whether it names a station; whether it is an engine's id of one |
+
+## Links and saved journeys across timetables
+
+What a browser or a link keeps of a station is the engine's id as the engine gave it (`kanteId`), beside the
+place's name and position: in `#journey=`, `#r=` (field 7), `#s=`, `search-history-v1`, `saved-places-v1`,
+`saved-journeys-v1`, a plan's history entry, and `#go=board&id=` (a Swiss number or any engine id). German and
+Austrian ids (`st:de:11000:900003201`, `st:at:49:1349`) fit every form as they are: no reader looks inside an id,
+and the writers escape whatever a feed puts into one. Nothing kept is rewritten, and ids go back to the engine as
+kept (`engineIdOf()`).
+
+A station kept under an id the engine does not know (a link made with another timetable, a losing id the engine
+has no alias for) is asked for by its id; when the engine answers `unknown station`, the trip is planned to the
+place's position, which every form holds (`src/engine-journey.ts`).
+
+`tools/fixtures/stored-forms.mts make` runs the writers of earlier builds (taken out of git) to make
+`tools/fixtures/stored-forms.json`; `tools/test_station_storage.mts` reads every form with today's code and checks
+that each opens with its station's id and that reading changes nothing. `stored-forms.mts back` checks that the
+earlier builds' readers read what today's code writes, so a build the service worker still serves keeps working.
+`tools/test_station_storage.mts` and `tools/test_station_requests.mts` test the ids and what is sent.
