@@ -116,8 +116,6 @@ from the feeds and builds of 14 December 2026. Switzerland alone is not affected
 - **A guaranteed connection that a more specific row overrules stays guaranteed**: DELFI has 22 stop-to-stop type 1
   rows that 64 type 2 rows for certain line pairs speak against (kante/docs/JOIN.md, "Guaranteed connections"); the
   router keeps the guarantee for those pairs too, and a type 2 row for a line pair is not imported at all.
-- **`tools/build_holiday_grid.py`** still takes ÖBB's own file, which is no longer fetched, and Wiener Linien's
-  timetable; the grid of December 2026 was made from them. It should read the national sets.
 - **Rides inside a region, left open**: ten patterns (54 trips) are pieces with two calls inside Switzerland,
   stretches of Swiss trains and buses the Swiss feed does not have itself on those days. And a vehicle that leaves
   the region and comes back (438 trips, none a coach) can be left abroad and caught again there, as two rides; the

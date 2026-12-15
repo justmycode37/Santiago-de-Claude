@@ -35,6 +35,13 @@ GML (`inspire_ad_wfs.py`, about 2.6 million addresses; a tile with too many cut 
 fetched beside the file (`ni.zip.parts/`), so a run stopped by its limit or the service goes on where it stopped, and
 writes `ni.zip` only when it holds as many distinct addresses, streets and administrative units as the service counts
 (tested against a stand-in: `../test_inspire_ad_wfs.py`).
+The calendar (`calendar.sh`): `calendar <dest> <cc>…` writes OpenHolidays' folders of those countries and `SOURCE`
+(the commit) to `<dest>`, the region's `calendar` path; `../fetch-data.sh` runs it for Switzerland and Liechtenstein.
+
+MVV's files (`de.sh`): `mvv_csv <dest> <url> <encoding> <least rows> <what is lost> <column>…` writes one CSV and
+`SOURCE` (the file, its date and the day it was fetched) to a folder of the region table: the stops' fare zones
+(`fares`) and the regional buses' loads (`occupancy`), each only when it has the columns the engine reads; a failed
+fetch keeps the file there is.
 
 The timetables and the registry (`feeds.sh`): a feed is fetched when it is not there, with `--refresh`
 unless its source still has the very file (`<file>.url`), and by itself when the one there runs out within two weeks.

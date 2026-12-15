@@ -1301,6 +1301,358 @@ export declare type Trip = Message<"kante.v1.Trip"> & {
 export declare const TripSchema: GenMessage<Trip>;
 
 /**
+ * Days are counted from 1970-01-01 (day 0) here, the calendar's days, not Unix seconds.
+ *
+ * @generated from message kante.v1.HolidaysRequest
+ */
+export declare type HolidaysRequest = Message<"kante.v1.HolidaysRequest"> & {
+  /**
+   * The days wanted, both included; 0: from the first (to the last) day the calendars have.
+   *
+   * @generated from field: int32 from_day = 1;
+   */
+  fromDay: number;
+
+  /**
+   * @generated from field: int32 to_day = 2;
+   */
+  toDay: number;
+};
+
+/**
+ * Describes the message kante.v1.HolidaysRequest.
+ * Use `create(HolidaysRequestSchema)` to create a new message.
+ */
+export declare const HolidaysRequestSchema: GenMessage<HolidaysRequest>;
+
+/**
+ * The regions' calendars (OpenHolidays) on their areas: a German or Austrian state, a Swiss canton, or a country
+ * without either (Liechtenstein), as OpenStreetMap's boundaries draw them (docs/regions.md, "Public and school
+ * holidays"). A place is in the areas of its grid cell: none (abroad, or a lake no area has), one, or more along a
+ * border. A day is a holiday there wholly when it is one wholly in each of them.
+ *
+ * @generated from message kante.v1.Holidays
+ */
+export declare type Holidays = Message<"kante.v1.Holidays"> & {
+  /**
+   * The days the answer has (the request's, within the calendars'): a day outside them is not known.
+   *
+   * @generated from field: int32 first_day = 1;
+   */
+  firstDay: number;
+
+  /**
+   * @generated from field: int32 last_day = 2;
+   */
+  lastDay: number;
+
+  /**
+   * @generated from field: repeated kante.v1.HolidayArea areas = 3;
+   */
+  areas: HolidayArea[];
+
+  /**
+   * @generated from field: kante.v1.HolidayGrid grid = 4;
+   */
+  grid?: HolidayGrid | undefined;
+
+  /**
+   * What the calendars are: "openpotato/openholidaysapi.data@a42b397…".
+   *
+   * @generated from field: string source = 5;
+   */
+  source: string;
+};
+
+/**
+ * Describes the message kante.v1.Holidays.
+ * Use `create(HolidaysSchema)` to create a new message.
+ */
+export declare const HolidaysSchema: GenMessage<Holidays>;
+
+/**
+ * @generated from message kante.v1.HolidayArea
+ */
+export declare type HolidayArea = Message<"kante.v1.HolidayArea"> & {
+  /**
+   * ISO 3166-2 ("DE-BY", "AT-9", "CH-ZH"), or ISO 3166-1 for a country without states ("LI").
+   *
+   * @generated from field: string code = 1;
+   */
+  code: string;
+
+  /**
+   * Lowercase ISO 3166-1 alpha-2: "de".
+   *
+   * @generated from field: string country = 2;
+   */
+  country: string;
+
+  /**
+   * As the calendar names it, in its first language: "Bayern", "Zürich".
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * In order, apart.
+   *
+   * @generated from field: repeated kante.v1.HolidaySpan public = 4;
+   */
+  public: HolidaySpan[];
+
+  /**
+   * @generated from field: repeated kante.v1.HolidaySpan school = 5;
+   */
+  school: HolidaySpan[];
+};
+
+/**
+ * Describes the message kante.v1.HolidayArea.
+ * Use `create(HolidayAreaSchema)` to create a new message.
+ */
+export declare const HolidayAreaSchema: GenMessage<HolidayArea>;
+
+/**
+ * Days `from_day` to `to_day` (both included), each a holiday in the whole area, or in part of it (some of its
+ * municipalities or districts, some of its school types, or half the day) when `part`.
+ *
+ * @generated from message kante.v1.HolidaySpan
+ */
+export declare type HolidaySpan = Message<"kante.v1.HolidaySpan"> & {
+  /**
+   * @generated from field: int32 from_day = 1;
+   */
+  fromDay: number;
+
+  /**
+   * @generated from field: int32 to_day = 2;
+   */
+  toDay: number;
+
+  /**
+   * @generated from field: bool part = 3;
+   */
+  part: boolean;
+};
+
+/**
+ * Describes the message kante.v1.HolidaySpan.
+ * Use `create(HolidaySpanSchema)` to create a new message.
+ */
+export declare const HolidaySpanSchema: GenMessage<HolidaySpan>;
+
+/**
+ * Cells of `step` degrees from (`west`, `south`), `cols` a row, rows from the south. `runs` are pairs: a set's index
+ * (into `sets`; 0 is none) and how many cells in a row, row after row, cols × rows cells in all.
+ *
+ * @generated from message kante.v1.HolidayGrid
+ */
+export declare type HolidayGrid = Message<"kante.v1.HolidayGrid"> & {
+  /**
+   * @generated from field: double west = 1;
+   */
+  west: number;
+
+  /**
+   * @generated from field: double south = 2;
+   */
+  south: number;
+
+  /**
+   * @generated from field: double step = 3;
+   */
+  step: number;
+
+  /**
+   * @generated from field: uint32 cols = 4;
+   */
+  cols: number;
+
+  /**
+   * @generated from field: uint32 rows = 5;
+   */
+  rows: number;
+
+  /**
+   * @generated from field: repeated uint32 runs = 6;
+   */
+  runs: number[];
+
+  /**
+   * @generated from field: repeated kante.v1.HolidaySet sets = 7;
+   */
+  sets: HolidaySet[];
+};
+
+/**
+ * Describes the message kante.v1.HolidayGrid.
+ * Use `create(HolidayGridSchema)` to create a new message.
+ */
+export declare const HolidayGridSchema: GenMessage<HolidayGrid>;
+
+/**
+ * The areas of a cell, as indexes into `Holidays.areas`.
+ *
+ * @generated from message kante.v1.HolidaySet
+ */
+export declare type HolidaySet = Message<"kante.v1.HolidaySet"> & {
+  /**
+   * @generated from field: repeated uint32 areas = 1;
+   */
+  areas: number[];
+};
+
+/**
+ * Describes the message kante.v1.HolidaySet.
+ * Use `create(HolidaySetSchema)` to create a new message.
+ */
+export declare const HolidaySetSchema: GenMessage<HolidaySet>;
+
+/**
+ * @generated from message kante.v1.FareRequest
+ */
+export declare type FareRequest = Message<"kante.v1.FareRequest"> & {
+  /**
+   * The journey's rides in order: every trip ridden (a ride you stay seated on over several trips is one each).
+   *
+   * @generated from field: repeated kante.v1.FareRide rides = 1;
+   */
+  rides: FareRide[];
+};
+
+/**
+ * Describes the message kante.v1.FareRequest.
+ * Use `create(FareRequestSchema)` to create a new message.
+ */
+export declare const FareRequestSchema: GenMessage<FareRequest>;
+
+/**
+ * @generated from message kante.v1.FareRide
+ */
+export declare type FareRide = Message<"kante.v1.FareRide"> & {
+  /**
+   * As RideLeg.trip_id and RideLeg.service_date.
+   *
+   * @generated from field: string trip_id = 1;
+   */
+  tripId: string;
+
+  /**
+   * @generated from field: string date = 2;
+   */
+  date: string;
+
+  /**
+   * The calls boarded at and got off at (StopCall.seq).
+   *
+   * @generated from field: uint32 from_seq = 3;
+   */
+  fromSeq: number;
+
+  /**
+   * @generated from field: uint32 to_seq = 4;
+   */
+  toSeq: number;
+};
+
+/**
+ * Describes the message kante.v1.FareRide.
+ * Use `create(FareRideSchema)` to create a new message.
+ */
+export declare const FareRideSchema: GenMessage<FareRide>;
+
+/**
+ * @generated from message kante.v1.FareResponse
+ */
+export declare type FareResponse = Message<"kante.v1.FareResponse"> & {
+  /**
+   * Absent where no tariff the engine has prices the journey whole: `reason` says why (for people, English).
+   *
+   * @generated from field: optional kante.v1.Fare fare = 1;
+   */
+  fare?: Fare | undefined;
+
+  /**
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message kante.v1.FareResponse.
+ * Use `create(FareResponseSchema)` to create a new message.
+ */
+export declare const FareResponseSchema: GenMessage<FareResponse>;
+
+/**
+ * A ticket for the whole journey, as its network's price list gives it (docs/engine-contract.md, "Fares").
+ *
+ * @generated from message kante.v1.Fare
+ */
+export declare type Fare = Message<"kante.v1.Fare"> & {
+  /**
+   * The network: "mvv" (Meta.regions[].fare_networks), and its name for people, "MVV".
+   *
+   * @generated from field: string network = 1;
+   */
+  network: string;
+
+  /**
+   * @generated from field: string network_name = 2;
+   */
+  networkName: string;
+
+  /**
+   * What the price is of: "single ticket", "short trip" (the cheapest ticket that holds).
+   *
+   * @generated from field: string product = 3;
+   */
+  product: string;
+
+  /**
+   * In the currency's minor unit: cents.
+   *
+   * @generated from field: uint32 amount = 4;
+   */
+  amount: number;
+
+  /**
+   * ISO 4217: "EUR".
+   *
+   * @generated from field: string currency = 5;
+   */
+  currency: string;
+
+  /**
+   * The zones paid as people say them ("M–2"), and how many zones they count as; "" and 0 for a ticket not priced by
+   * zones (a short trip).
+   *
+   * @generated from field: string zones = 6;
+   */
+  zones: string;
+
+  /**
+   * @generated from field: uint32 zone_count = 7;
+   */
+  zoneCount: number;
+
+  /**
+   * The price list it is from, for people.
+   *
+   * @generated from field: string price_source = 8;
+   */
+  priceSource: string;
+};
+
+/**
+ * Describes the message kante.v1.Fare.
+ * Use `create(FareSchema)` to create a new message.
+ */
+export declare const FareSchema: GenMessage<Fare>;
+
+/**
  * @generated from message kante.v1.FormationRequest
  */
 export declare type FormationRequest = Message<"kante.v1.FormationRequest"> & {
@@ -3757,7 +4109,7 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
   /**
    * The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
    * "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
-   * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
+   * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "holidays" (GetHolidays), "fare" (GetFare)): names, as add-ons and the app ask
    * for them (src/extensions/api.ts).
    *
    * @generated from field: repeated string features = 6;
@@ -3885,6 +4237,14 @@ export declare type Region = Message<"kante.v1.Region"> & {
    * @generated from field: repeated kante.v1.FeedInfo feeds = 9;
    */
   feeds: FeedInfo[];
+
+  /**
+   * The tariffs of zones the engine prices here (GetFare), by id: "mvv". Empty where its fare is an outside
+   * service's (Switzerland: transport.opendata.ch) or it has none; `features` has "fare" where either holds.
+   *
+   * @generated from field: repeated string fare_networks = 10;
+   */
+  fareNetworks: string[];
 };
 
 /**
@@ -5691,6 +6051,28 @@ export declare const Engine: GenService<{
     methodKind: "unary";
     input: typeof FormationRequestSchema;
     output: typeof FormationSchema;
+  },
+  /**
+   * The regions' public and school holidays and where each holds (Meta feature "holidays"; FAILED_PRECONDITION
+   * without).
+   *
+   * @generated from rpc kante.v1.Engine.GetHolidays
+   */
+  getHolidays: {
+    methodKind: "unary";
+    input: typeof HolidaysRequestSchema;
+    output: typeof HolidaysSchema;
+  },
+  /**
+   * The fare of a journey inside a tariff of zones the engine prices (Meta feature "fare"; the networks:
+   * Meta.regions[].fare_networks). FAILED_PRECONDITION without fare zones.
+   *
+   * @generated from rpc kante.v1.Engine.GetFare
+   */
+  getFare: {
+    methodKind: "unary";
+    input: typeof FareRequestSchema;
+    output: typeof FareResponseSchema;
   },
   /**
    * The vehicles in a box at a moment.

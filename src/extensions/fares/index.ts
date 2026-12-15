@@ -7,7 +7,7 @@
 import { h, kBtn } from '../../app/sheet.ts';
 import { ticketAmount, ticketMoney } from '../../app/journey-actions.ts';
 import { money } from '../../locale.ts';
-import { PRICING_HISTORY, keepTripsWhen, type TicketFare } from '../../pricing-history.ts';
+import { PRICING_HISTORY, keepTripsWhen, type TicketFare, type TicketQuote } from '../../pricing-history.ts';
 import { SETTINGS } from '../../settings.ts';
 import { SHOP_LABEL } from '../../ticket-links.ts';
 import type { FareRow, FareRowArgs } from '../slots.ts';
@@ -24,7 +24,7 @@ import type { ExtensionContext } from '../api.ts';
 function tripForm({ trip, hasTicket, quote: pendingQuote, shop, euro }: FareRowArgs, openSuggestions: (trigger: HTMLElement) => void): FareRow | null {
   const tracking = SETTINGS.prefs().fareTracking;
   if (!tracking) return null;
-  let quote: TicketFare | null = null;
+  let quote: TicketQuote | null = null;
   const fare = h('input'), halfFare = h('input');
   // a journey from Germany or Austria: the price paid, in euros (no Half Fare there, no price to fill in)
   const fullField = h('label', null, euro ? 'Price paid (EUR)' : 'Full fare (CHF)', fare);
@@ -59,13 +59,14 @@ function tripForm({ trip, hasTicket, quote: pendingQuote, shop, euro }: FareRowA
     const live = ticketAmount(quote?.[field]);
     const amount = live ? quote?.[field] : previous?.[field];
     const priceKnown = ticketAmount(amount);
-    const caption = live ? '2nd class' : 'Saved price';
+    // (a network's ticket says what it is: "MVV single ticket, zones M–2")
+    const caption = live ? quote?.label ?? '2nd class' : 'Saved price';
     summary.replaceChildren(...(priceKnown ? [
       h('span', 'ticket-fare-price', shown(amount)),
       h('span', 'sr-only', ', '), // (read "CHF 20.80, Full fare", not "CHF 20.80Full fare")
       h('span', 'ticket-fare-rate', rate, h('span', live ? 'ticket-fare-class' : null, ' · ' + caption)),
     ] : [hasTicket ? (shop && shop !== 'sbb' ? `Check fare on ${SHOP_LABEL[shop]}` : 'Check fare on SBB') : 'Trip fares']));
-    summary.title = live ? 'Standard second-class fare' : '';
+    summary.title = !live ? '' : quote?.label ? `${quote.label}, by the network's price list` : 'Standard second-class fare';
     detail.hidden = live; // the fields already hold the fare
     detail.textContent = live ? ''
       : priceKnown ? `Saved on ${previous?.date}. Enter the price for this trip.`

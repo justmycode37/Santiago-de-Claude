@@ -78,7 +78,7 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
   };
 }
 // The engine's forecast from the boarding call on (OccupancyLevel 1–3 are TrainCrowd's own levels; 0: not known)
-function crowdOfCall(c: StopCall): Station3DTrain['occupancy'] {
+export function crowdOfCall(c: StopCall): Station3DTrain['occupancy'] {
   const o = c.occupancy, lv = (n: number | undefined) => (n === 1 || n === 2 || n === 3 ? n : null);
   const first = lv(o?.first), second = lv(o?.second);
   return first || second ? { first, second } : null;

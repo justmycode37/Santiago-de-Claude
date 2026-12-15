@@ -46,6 +46,9 @@
 #                                input of `kante build`: the engine reads <data>/occupancy/occupancy.zip while it runs
 #                                (kante/engine/crates/server/src/occupancy.rs), so it goes to $KANTE_OCCUPANCY, else
 #                                to the folder beside $KANTE_RAW (data/occupancy)
+#   - Public and school holidays OpenHolidays (github.com/openpotato/openholidaysapi.data, ODbL; optional: a place's
+#                                opening hours on a holiday), of Switzerland and Liechtenstein in raw/calendar/openholidays
+#                                (scripts/fetch/calendar.sh; each further region's part fetches its own)
 #   - Wikidata pictures          www.wikidata.org (optional, --wikidata only: the photos and brand logos the
 #                                search index shows; raw/wikidata/pictures.tsv, see scripts/wikidata.py)
 #   - Line colours               not fetched: this repository's tools/line-colors.tsv, put to raw/colours/ch-lines.tsv
@@ -652,6 +655,9 @@ if [[ ${KANTE_REGIONS:-ch} == ch ]]; then border; fi
 register
 occupancy || true
 search_inputs
+# public and school holidays of Switzerland and Liechtenstein (scripts/fetch/calendar.sh)
+source scripts/fetch/calendar.sh
+calendar "$RAW"/calendar/openholidays ch li
 
 line_colours
 

@@ -48,6 +48,14 @@ pub fn features(app: &App) -> Vec<&'static str> {
     if app.any_feed_has(kante_core::region::feature::OCCUPANCY) && app.occupancy.read().loaded() {
         f.push("occupancy");
     }
+    // the regions' public and school holidays and where each holds (GetHolidays)
+    if app.holidays.is_some() {
+        f.push("holidays");
+    }
+    // a tariff of zones the engine prices (GetFare): its stops' zones loaded
+    if app.fares.is_some() {
+        f.push("fare");
+    }
     // the walking network has the maps of the countries around: walks abroad and across the border have ways
     if app.walks_abroad {
         f.push("walks-abroad");
@@ -89,6 +97,10 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
             // the first to the last day one of its feeds covers (each feed's own are in `feeds`)
             let from = feeds.iter().map(|f| f.start_date).min().expect("a loaded feed");
             let to = feeds.iter().map(|f| f.end_date).max().expect("a loaded feed");
+            // the tariffs of zones the engine prices here: those whose stops' zones are loaded
+            let zones = |id: &str| app.and_then(|a| a.fares.as_ref()).and_then(|f| f.network(id));
+            let fare_networks: Vec<&'static str> = r.zone_tariffs().filter(|(n, _)| zones(n.id).is_some()).map(|(n, _)| n.id).collect();
+            let occupancy = app.map(|a| a.occupancy.read().clone());
             let has = |name: &str| -> bool {
                 let Some(app) = app else { return false };
                 let search = app.search.as_ref();
@@ -102,8 +114,11 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
                     feature::HILLS => app.walk_regions.contains(&r.id) && app.hill_regions.iter().any(|h| h == r.id),
                     // Region eligibility for formation/occupancy/fare is already declared by `r.features`.
                     feature::FORMATION => features.contains(&"formation"),
-                    feature::OCCUPANCY => features.contains(&"occupancy"),
-                    feature::FARE => features.contains(&"fare"),
+                    // one of its own occupancy inputs loaded
+                    feature::OCCUPANCY => occupancy.as_ref().is_some_and(|o| o.loaded_in(r.id)),
+                    // an outside service's fare always (Switzerland's, as the app has always asked it); a
+                    // network's while its zones are loaded
+                    feature::FARE => !fare_networks.is_empty() || r.fare_networks.iter().any(|n| matches!(n.pricing, region::Pricing::Service { .. })),
                     _ => false,
                 }
             };
@@ -118,6 +133,26 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
                     attribution.push(f.attribution.clone());
                 }
             }
+            // a network's fare zones: credited while loaded, with the file's date and the day it was taken (its
+            // terms ask for both: SOURCE)
+            for (n, t) in r.zone_tariffs() {
+                let Some(s) = r.fares.iter().find(|s| s.id == t.stops) else { continue };
+                attribution.retain(|c| c != s.credit);
+                match zones(n.id) {
+                    Some(z) if !z.source.is_empty() => attribution.push(format!("{} ({})", s.credit, z.source)),
+                    Some(_) => attribution.push(s.credit.to_string()),
+                    None => {}
+                }
+            }
+            // an occupancy input with a credit of its own: credited while loaded, with its SOURCE where it has one
+            for s in r.occupancy.iter().filter(|s| !s.credit.is_empty()) {
+                attribution.retain(|c| c != s.credit);
+                match occupancy.as_ref().and_then(|o| o.input(s)).map(|l| &l.data) {
+                    Some(crate::occupancy::Data::Lines(l)) if !l.source.is_empty() => attribution.push(format!("{} ({})", s.credit, l.source)),
+                    Some(_) => attribution.push(s.credit.to_string()),
+                    None => {}
+                }
+            }
             model::Region {
                 id: r.id,
                 name: r.name,
@@ -127,6 +162,7 @@ pub fn regions_of(tt: &Timetable, features: &[&'static str], app: Option<&App>) 
                 valid_to: time::fmt_date(to),
                 features: r.features.iter().copied().filter(|f| has(f)).collect(),
                 attribution,
+                fare_networks,
                 feeds: feeds
                     .iter()
                     .map(|f| model::FeedInfo {
@@ -733,8 +769,11 @@ mod region_tests {
         assert_eq!((r[0].feeds[0].id.as_str(), r[0].feeds[0].version.as_str()), ("ch", "v"));
         // the Swiss feed has live feeds in the table: their state is said (here: not enabled)
         assert!(r[0].feeds[0].realtime.as_ref().is_some_and(|m| !m.enabled));
-        // the attribution the engine has always given
-        assert_eq!(r[0].attribution, ["Timetable and real-time data: opentransportdata.swiss", "Walking network: © OpenStreetMap contributors (ODbL)", "Base map and heights: © swisstopo"]);
+        // the attribution the engine has always given, and the holidays' (their calendars on the map's boundaries)
+        assert_eq!(
+            r[0].attribution,
+            ["Timetable and real-time data: opentransportdata.swiss", "Walking network: © OpenStreetMap contributors (ODbL)", "Base map and heights: © swisstopo", kante_core::region::HOLIDAYS_CREDIT]
+        );
 
         // a second feed's region (Germany) is listed after it with its own live feed entry (disabled here);
         // Austria has no live feeds at all (`realtime: None`).
@@ -793,8 +832,9 @@ mod region_tests {
         assert!(!de_at.iter().any(|c| c.contains("swiss")), "{de_at:?}");
         assert!(de_at.iter().any(|c| c.contains("DELFI")) && de_at.iter().any(|c| c.contains("Mobilitätsverbünde")));
         let all = credits(&["ch", "delfi", "mvo-rail"]);
-        assert_eq!(all[..3], kante_core::region::CH.credit_lines()[..]);
-        assert!(de_at.iter().all(|c| all.contains(c)) && all.iter().filter(|c| c.contains("OpenStreetMap")).count() == 1);
+        assert_eq!(all[..4], kante_core::region::CH.credit_lines()[..]);
+        let once = |line: &str| all.iter().filter(|c| c.contains(line)).count() == 1;
+        assert!(de_at.iter().all(|c| all.contains(c)) && once("Walking network: © OpenStreetMap") && once(kante_core::region::HOLIDAYS_CREDIT));
     }
 
     #[test]
@@ -882,12 +922,12 @@ mod region_tests {
         assert!(app.departures_realtime(&[], &[], 1), "DE live once its snapshot arrives");
         assert!(!app.departures_realtime(&[], &[], 2), "AT still false");
 
-        // Formation and occupancy are Swiss-only: never advertised for DE or AT.
+        // Formation is Swiss-only; occupancy only where a region's own input is loaded (none here for DE or AT).
         assert!(ch.features.contains(&"formation"));
         assert!(!de.features.contains(&"formation") && !de.features.contains(&"occupancy"));
         assert!(!at.features.contains(&"formation") && !at.features.contains(&"occupancy"));
 
-        // An engine without the Swiss feed does not advertise formation or occupancy at all.
+        // An engine without the Swiss feed does not advertise formation, nor occupancy without MVV's file.
         let mut de_only = Timetable { start_date: 20_000, n_days: 30, ..Default::default() };
         de_only.feeds = vec![Feed { id: "delfi".into(), name: "DE".into(), start_date: 20_000, end_date: 20_029, ..Default::default() }];
         let de_app = App::bare(de_only);

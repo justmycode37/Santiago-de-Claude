@@ -318,8 +318,8 @@ differently ("Place of worship" and "Church", "Parking" and "Car park"), so each
 by exactly the words typed ("parking": Parking) leaves out its kinds that the map shows only close up (rank 5: bike,
 EV and disabled parking, so many and so near that no car park was listed), unless their own words are typed ("bike
 parking"); a word with no larger kind ("charging", "recycling", "toilet") keeps them all (`searchPlaces()`). "Open now" comes from OSM `opening_hours` (`src/opening-hours.ts`: day ranges, times, past midnight, `off`,
-rules after `;` or `,`, and public holidays (`PH`): used on the days that are holidays in every canton, nothing said
-on a day that is one in some cantons only, since a place does not say which canton it is in. Anything else such as
+rules after `;` or `,`, and public holidays (`PH`): used on the days that are holidays in the whole of the place's canton or state (the engine's holidays, `src/holidays.ts`; [regions.md](regions.md), "Public and school holidays"), nothing said
+on a day that is one in part of it only, or near a border. Anything else such as
 months or `sunrise` is shown as mapped, never guessed; 91% of the places' hours are understood). No reviews or
 ratings: OSM has none. (Google Places and its Maps Embed card, once an option with a key in `config.js`, were
 removed in December 2026: the app asks no paid or keyed place service.)

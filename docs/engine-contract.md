@@ -7,10 +7,39 @@ sides. The regions themselves: [regions.md](regions.md).
 ## Swiss answers stay as they were
 
 Everything added for more regions is additive: no field renamed or renumbered. An engine built for Switzerland alone
-answers byte for byte as before, except that `GetMeta` also lists `regions` and `tiles`. That is why `feed` is empty
-for the first feed and a station's country and key are read from its id (below). `kante/tools/compare/same.py`
-leaves exactly those two `GetMeta` fields out (`ADDED`); a new field must be unset or empty on a Swiss-only engine,
-or be added there with a reason.
+answers byte for byte as before, except that `GetMeta` also lists `regions` and `tiles`, and the feature `holidays`
+with the holidays' credit line (below). That is why `feed` is empty for the first feed and a station's country and
+key are read from its id (below). `kante/tools/compare/same.py` leaves exactly those two `GetMeta` fields out
+(`ADDED`) and those two items of its lists (`ADDED_ITEMS`); a new field must be unset or empty on a Swiss-only
+engine, or be added there with a reason.
+
+## Holidays
+
+`GetHolidays` (feature `holidays`, `FAILED_PRECONDITION` without `holidays.bin`) gives the regions' public and school
+holidays and where each holds ([regions.md](regions.md), "Public and school holidays"): the areas (`code` ISO 3166-2,
+or 3166-1 for a country without states; `country`; `name`) with their days as spans (days counted from 1970-01-01,
+`part` where the day is a holiday in part of the area), and a grid of cells, each a set of areas (run-length coded,
+row by row from the south). The request names the days wanted; the answer says which it has (`first_day` …
+`last_day`), and a day outside them is not known. The app (`src/holidays.ts`, loaded by
+`src/app/holidays-load.ts`) asks a year back and two ahead.
+
+## Fares
+
+`GetFare` (feature `fare`, `FAILED_PRECONDITION` without `fares.bin`) prices a journey inside a tariff of zones the
+engine has ([regions.md](regions.md), "Fares and passes"). The request is the journey's rides in order, each a trip
+(`RideLeg.trip_id`, `service_date`) with the calls boarded at and got off at (`StopCall.seq`); a ride stayed seated on
+over several trips is one each. The answer is one ticket for the whole journey (`Fare`: `network`, `network_name`,
+`product`, `amount` in the currency's minor unit, `currency`, `zones` as people say them, `zone_count`,
+`price_source`; the cheapest ticket that holds: a short trip has `product` "short trip", `zones` "" and `zone_count`
+0), or none with a `reason`: a trip the network's tickets do not hold on, a station without a zone, a day
+before its first price list, a journey longer than its ticket holds, a trip not known or not running that day. A
+request that is no journey (no ride, more than 32, a bad date, `from_seq` not before `to_seq`, past the trip's end) is
+`INVALID_ARGUMENT`.
+
+`Meta.regions[].fare_networks` names the tariffs the engine prices in the region (loaded ones only); the region lists
+`fare` where one is loaded, and always where its fare is an outside service's (Switzerland: the app asks
+transport.opendata.ch). The app asks the engine where every ride's two ends are in regions with networks, the
+service where they are all in regions with the service, and nothing for a journey that mixes them.
 
 ## Regions in `GetMeta`
 
@@ -22,10 +51,14 @@ holds, in the table's order (Switzerland first):
   feed's own (`FeedInfo`: `id`, `name`, `version`, days, and `realtime`, absent where the feed has no live source).
 - `features`: what the region has **and** the engine has loaded (`kante_core::region::feature`, `api.rs`
   `regions_of`): `live` (by its feeds' live sources), `platforms` (the engine serves platform tiles), `formation`,
-  `occupancy`, `fare` (where the region can have them and the engine has them), `walk`, `addresses` (the regions
+  `occupancy` (one of the region's own occupancy inputs loaded: Switzerland's forecast, MVV's bus loads), `fare`
+  (where the region can have them and the engine has them: "Fares" above), `walk`, `addresses` (the regions
   the walk and door caches were built with), `hills` (`terrain.json` says the region has heights), `search`.
   A missing name means "this region has none". `Meta.features` stays the list of the engine's own parts.
-- `attribution`: the region's credit lines; `Meta.attribution` is every included region's, each line once.
+- `attribution`: the region's credit lines; `Meta.attribution` is every included region's, each line once. A zone
+  file's line has its `SOURCE` after it (the file, its date, the day it was taken) while loaded, and is left out
+  while not.
+- `fare_networks`: the tariffs of zones the engine prices there ("Fares" above).
 
 A serving timetable must have a feed table; the engine refuses one without.
 

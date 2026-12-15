@@ -1,6 +1,7 @@
 //! Germany. The sources are in docs/regions.md.
 
-use super::{feature, ColourSource, FeedSource, LiveSource, PollLimits, Region, SearchPolicy, Source};
+use super::{feature, ColourSource, FareNetwork, FeedSource, LiveSource, PollLimits, PriceList, Pricing, Region, SearchPolicy, ShortTrip, Source, TripRule, ZoneTariff};
+use crate::Mode;
 
 pub static DE: Region = Region {
     id: "de",
@@ -103,8 +104,79 @@ pub static DE: Region = Region {
         ],
     },
     search: &[Source { id: "pictures", path: "raw/de/search/pictures.tsv", format: "wikidata-pictures", required: false, credit: "" }],
-    // no coach order, no occupancy, no fare for a journey (docs/regions.md, "What each region has")
+    // the states' public and school holidays (`de/`; scripts/fetch/de.sh)
+    calendar: &[Source { id: "openholidays", path: "raw/de/calendar/openholidays", format: "openholidays", required: false, credit: super::HOLIDAYS_CREDIT }],
+    // MVV's stops with their fare zones (Haltestellen_Tarifzonen_*.csv and SOURCE; scripts/fetch/de.sh). Its terms ask
+    // for the publisher's name, the data's date and the day it was taken: the credit has SOURCE's words after it.
+    fares: &[Source { id: "mvv-zones", path: "raw/de/fares/mvv", format: "mvv-zones", required: false, credit: "Fare zones: Münchner Verkehrs- und Tarifverbund GmbH (MVV), CC BY" }],
+    fare_networks: &[MVV],
+    // MVV's regional buses: how full each was between two stops, counted over a year (*.csv and SOURCE;
+    // scripts/fetch/de.sh), the load of a bus of the same line, day type and time
+    occupancy: &[Source {
+        id: "mvv-regionalbus",
+        path: "raw/de/occupancy/mvv-regionalbus",
+        format: "mvv-load",
+        required: false,
+        credit: "Occupancy of regional buses: Münchner Verkehrs- und Tarifverbund GmbH (MVV), CC BY 4.0",
+    }],
+    // no coach order (docs/regions.md, "What each region has"); occupancy on MVV's regional buses, a fare inside its
+    // network
     inland: None,
-    features: &[feature::LIVE, feature::PLATFORMS, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],
+    features: &[feature::LIVE, feature::PLATFORMS, feature::OCCUPANCY, feature::FARE, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],
     credits: &["Walking network: © OpenStreetMap contributors (ODbL)"],
+};
+
+/// Munich's network (Münchner Verkehrs- und Tarifverbund): its single ticket by the rings it pays, M in the middle
+/// (counting as two), then 1 to 14. MVV publishes no prices in a form to read: they are entered by hand from its
+/// price lists (docs/regions.md, "Fares and passes"); add a list when it publishes a new one, and keep the ones a
+/// journey in the timetable can still fall on.
+const MVV: FareNetwork = FareNetwork {
+    id: "mvv",
+    name: "MVV",
+    pricing: Pricing::Zones(ZoneTariff {
+        stops: "mvv-zones",
+        rings: &["M", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"],
+        double: &["M"],
+        // (the lists price zone 1 alone with M, and every other zone alone at the one-zone price)
+        double_alone: &["1"],
+        currency: "EUR",
+        product: "single ticket",
+        // S-Bahn, U-Bahn, trams, buses and regional trains; not long-distance trains or coaches
+        trips: TripRule {
+            modes: &[Mode::Rail, Mode::Metro, Mode::Tram, Mode::Bus, Mode::OnDemand],
+            not_route_types: &[(101, 105), (200, 209)],
+            not_categories: &["ICE", "IC", "EC", "ECE", "ECM", "EN", "NJ", "RJ", "RJX", "FLX", "TGV", "THA"],
+        },
+        // "Einzelfahrt Erwachsene" by "Preise für befahrene Zonen"; how long it holds from the single-ticket page
+        // (mvv-muenchen.de/tickets-abos-preise/einzelfahrkarte/: 2 hours for M or 2 zones, 3 from M-1 or 3 zones,
+        // 5 from M-5 or 7 zones)
+        prices: &[
+            PriceList {
+                from: "2026-01-01",
+                source: "MVV-Tickets Preisübersicht, gültig ab 1. Januar 2026 (Stand 08.05.2026)",
+                cents: &[270, 420, 640, 860, 1070, 1290, 1510, 1680, 1870, 2040, 2220, 2380, 2550, 2710],
+                hours: &[(1, 2), (3, 3), (7, 5)],
+                short: Some(210),
+            },
+            PriceList {
+                from: "2027-01-01",
+                source: "MVV-Tickets Preisübersicht, gültig ab 1. Januar 2027 (Stand 18.09.2026)",
+                cents: &[270, 420, 640, 860, 1070, 1290, 1510, 1680, 1890, 2100, 2310, 2520, 2730, 2940],
+                hours: &[(1, 2), (3, 3), (7, 5)],
+                short: Some(210),
+            },
+        ],
+        // "Kurzstrecke" (mvv-muenchen.de/tickets-abos-preise/einzelfahrkarte/): at most 4 stops after boarding, at
+        // most 2 of them by S-Bahn, U-Bahn, ExpressBus or regional train, changes allowed within that, an hour from
+        // validation; outside Munich every bus ride within a municipality's bounds, whatever its stops or zones
+        short_trip: Some(ShortTrip {
+            product: "short trip",
+            stops: 4,
+            fast_stops: 2,
+            fast_modes: &[Mode::Rail, Mode::Metro],
+            fast_lines: &["X"],
+            minutes: 60,
+            town_bus_except: Some(&["München"]),
+        }),
+    }),
 };

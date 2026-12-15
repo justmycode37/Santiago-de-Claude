@@ -6,6 +6,7 @@ import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start
 import { mapLimits, metaRegions, swissOnly } from '../map-regions.ts';
 import { onRegions } from '../regions.ts';
 import { KANTE } from '../engine.ts';
+import { loadHolidays } from './holidays-load.ts';
 import { answerBaseTiles, baseRequests } from '../map-tiles.ts';
 import { OUTSIDE_SOURCE } from '../map-outside-source.ts';
 import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
@@ -61,6 +62,8 @@ export function baseSources(kind: string): { id: string; outside: boolean }[] {
 // The regions the engine covers are its meta's (src/regions.ts): handed in each time it answers. Until the first
 // answer the map opens with those of the last visit (src/map-regions.ts).
 KANTE.onMeta(metaRegions);
+// and the holidays of the areas they cover, for the places' opening hours (src/app/holidays-load.ts)
+KANTE.onMeta(loadHolidays);
 // How far the map goes: the area the app covers, with some room round it
 const LIMITS = mapLimits();
 export const map = new maplibregl.Map({

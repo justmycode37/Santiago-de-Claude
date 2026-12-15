@@ -16,13 +16,17 @@ The engine says in `GetMeta` which regions it covers and what each has ([engine-
 | Timetable | opentransportdata.swiss GTFS + ATLAS | DELFI GTFS + zHV | Mobilitätsverbünde Österreich (account needed) |
 | Live data | SIRI-ET, GTFS-RT (key) | DELFI GTFS-RT through MOTIS (no key) | none open |
 | Platforms | ATLAS, every quay | zHV quays, the feed's platform codes | the national sets' quays |
-| Coach order, occupancy, fare per journey | yes | no | no |
+| Coach order | yes | no | no |
+| Occupancy | forecast of SBB, BLS, SOB, Thurbo, zb | MVV's regional buses (what was counted over a year) | no |
+| Fare per journey | transport.opendata.ch | inside MVV's network (Munich) | no |
 | Walks, doors | OpenStreetMap + swisstopo's register | OpenStreetMap + 13 states' house coordinates | OpenStreetMap + BEV's register |
 | Hills | swissALTIRegio | Mapterhorn | Mapterhorn |
 | Search | map, register, localities, swissNAMES3D | map, registers | map, register |
+| Public and school holidays | OpenHolidays by canton (and Liechtenstein) | OpenHolidays by state | OpenHolidays by state |
 
-Germany and Austria publish no coach order, no occupancy forecast and no fare for a single journey in the open, so
-those regions do not list `formation`, `occupancy` or `fare`. ÖBB's coach order exists only on an unofficial web
+Germany and Austria publish no coach order and no occupancy forecast of their trains in the open, so those regions
+do not list `formation`; Germany lists `occupancy` while MVV's bus loads are loaded (below), and `fare` while MVV's
+zones are; Austria lists neither. ÖBB's coach order exists only on an unofficial web
 backend (`live.oebb.at`); the app does not use it, since it is no open interface. DB's coach order and occupancy are
 not reachable (bahn.de blocks automated clients; DB's API marketplace needs an account).
 
@@ -113,22 +117,63 @@ OpenStation also has platform lengths, heights and accessibility; none is read, 
 for Swiss quays but step-free boarding, and OpenStation's `LevelAccessIntoVehicle` is never true (its
 `StepFreeAccess` is per station: getting to the platforms, not into the train).
 
-## Public holidays
+## Public and school holidays
 
-Opening hours say `PH off`; which days are public holidays depends on where the place is (`src/holidays.ts`, asked by
-`src/opening-hours.ts` at the place's position).
+Opening hours say `PH off` or `SH Mo-Fr 09:00-12:00`; which days are public or school holidays depends on where the
+place is. One rule for all three
+countries:
 
-- Switzerland: national days are "all", cantonal ones "some" (the text then says "may differ on holidays").
-- Austria: national holidays only. The states' patron saints' days are school holidays, not days shops close.
-- Germany: national days plus each state's own (`DE_STATES`). Days kept in parts of a state only (Corpus Christi in
-  parts of Saxony and Thuringia, Assumption in Bavaria's Catholic towns, Augsburg's Peace Festival) count as "some".
+- **Days**: OpenHolidays' calendars ([openholidaysapi.data](https://github.com/openpotato/openholidaysapi.data), ODbL;
+  each region's `calendar` in the table, `raw/calendar/openholidays` for Switzerland and Liechtenstein and
+  `raw/<region>/calendar/openholidays` for the others, fetched by `kante/scripts/fetch/calendar.sh`, the project's
+  main branch with its commit in `SOURCE`). Public and school holidays; days of other types (optional days off, bank
+  holidays) are not holidays here.
+- **Areas**: a German or Austrian state, a Swiss canton, or a country without either (Liechtenstein). A day holds in
+  the whole area (a row for the state, or for the whole country), or in part of it ("some": a row for some of its
+  municipalities or districts, a half day, a school holiday of some school types only).
+- **Where**: the areas' boundaries from the region's own map extract (the administrative relation with the area's
+  ISO 3166-2 code, `ISO3166-1` for a country; `kante_osm::boundaries`), drawn on a grid of 0.01° cells (about a
+  kilometre) by the `holidays` step of `kante build` (`holidays.bin`). A cell on a border is in both areas.
+- **At a place** (`src/holidays.ts`, asked by `src/opening-hours.ts` at the place's position): "all" when the day is a
+  holiday in the whole of each of its cell's areas, "some" when in one of them or in part of one, none otherwise. A
+  place in no area (abroad, Lake Constance), or no place, may be in any area. Until the app has the holidays
+  (`GetHolidays`, asked once the meta lists `holidays`; a year back and two ahead) every day is "some": a place
+  whose holiday hours differ from the week's is then not said to be open or closed. School holidays (`SH`) are read
+  the same way, with the area's school days; a day that may be both, where both name hours of their own, is not said.
 
-The app has no state boundaries. `src/holiday-grid-data.ts` (4.6 kB, loaded only when Germany or Austria is
-covered) is a grid of 0.1° cells over the three countries, made by `tools/build_holiday_grid.py` from the feeds'
-stops: a German DHID carries its municipality key, whose first two digits are the state. A cell keeps every state
-with at least two stops in it; a day is "all" only if it is a holiday in every one of them. An empty cell takes its
-neighbours' codes (up to two cells away), else every code. Cells shared with another country count that side as
-having no holidays. Rebuild it when the feeds change much (the script's docstring has the command).
+A row whose days cannot be read is left out and named in the build's log. Two errors in the data in December 2026
+(to be reported upstream): Vaud's Lundi du Jeûne 2026 is on Sunday 20 September (it is Monday 21 September), and Zug's
+spring holidays 2029 start on "2029-04-4" (left out).
+
+Switzerland had its own rules in the app before (national days "all", every cantonal day "some", Easter and Whit
+Sunday "some"). By canton the answer is now the canton's: Berchtoldstag, Good Friday, Easter and Whit Monday,
+Labour Day, 26 December and the like are "all" where they are holidays and none elsewhere; Easter and Whit Sunday
+are none (Sundays anyway); some municipalities' patron saints' days in Schwyz, Solothurn and Obwalden are new
+("some"). Liechtenstein has its own days (no 1 August; 8 September).
+
+## Occupancy of MVV's buses
+
+MVV publishes how full its regional buses were ("MVV Regionalbus Verkehr Auslastung", CC BY 4.0, on
+opendata-oepnv.de): for each counted bus of a year (2025's file: 202 lines, 184,738 rows), its load between two
+stops in four levels, by day type (`MFS` Monday to Friday in school time, `MFF` in the school holidays, `Sa`, `So`
+for Sundays and public holidays). `kante/scripts/fetch/de.sh` fetches it into `raw/de/occupancy/mvv-regionalbus`
+with `SOURCE`; the running engine reads it (region table `occupancy`, format `mvv-load`;
+`kante/engine/crates/server/src/occupancy.rs`) and reads it again when it changes.
+
+A bus of the timetable takes the load of the row of its line at the station it leaves (the row's `Global ID` as the
+timetable's station key), on its day type, leaving within two minutes of the row, a row to the same next stop first.
+The day type comes from the holidays where the bus leaves (`holidays.bin`: public holidays make it `So`, school
+holidays `MFF`); without the holidays, or on a day that is a holiday in part of the station's area only, the bus has
+no load. The four levels are the API's 1, 2, 3 and 3, in second class (first class 0: not known), so the app shows
+one level, no class. Rows without a load (3,665) or a next stop (8,910, the last stop) are left out: 172,163 rows.
+
+Against DELFI's timetable of 2026-11-28 to 2027-03-31 (one day of each type: 12 January, 9 February, 16 and 17
+January 2027), **81.5 %** of the rows find their bus (station, line, day type, two minutes): 82.6 % of `MFS`, 82.7 %
+of `MFF`, 75.3 % of `Sa`, 78.5 % of `So`; 78.7 % when the next stop must match too. Every one of the 202 lines is in
+the timetable. The other way, of the timetable's departures of those lines between the file's stations, 22.7 % have a
+row: the file holds the buses that were counted (line 210 on a school day: 1,867 rows against 3,046 departures at its
+stations in the timetable), so most buses have no load. The loads are last year's, of a timetable since changed;
+they say how full that bus usually is, not a forecast of the day.
 
 ## Ticket shops
 
@@ -149,7 +194,42 @@ The button names the shop ("Ticket · bahn.de", "Ticket · ÖBB"). Regional shop
 
 ## Fares and passes
 
-No machine-readable fare data exists for either country. `src/passes.ts` keeps a hand-made table of the passes
+A region's fare comes from one of two kinds of source, its `fare_networks` in the region table
+(`kante_core::region::FareNetwork`):
+
+- **An outside service** the app asks: Switzerland's, transport.opendata.ch (`/v1/fare`, for what sbb.ch's ticket
+  link sells; `src/app/journey-actions.ts`). The engine has no part in it; the region lists `fare` always.
+- **A tariff of zones** the engine prices (`GetFare`; [engine-contract.md](engine-contract.md), "Fares"). One so far,
+  MVV's, Munich's network:
+  - **Zones**: MVV's stops with their zones (`Haltestellen_Tarifzonen_s26.csv`, 9,627 stops, zones M and 1–12, 1,005
+    of them on the border of M and 1), fetched by `kante/scripts/fetch/de.sh` into `raw/de/fares/mvv` with
+    `SOURCE` (the file, its date, the day it was taken), read by the `fares` step into `fares.bin`, joined to the
+    timetable's stations by their DHID (three fields, `de:09162:6`). 8,775 of its stops are in DELFI; of DELFI's
+    stations in the 18 districts wholly inside the network, 90 to 99.5 % have a zone (December 2026).
+  - **Counting**: a ticket pays every ring from the innermost to the outermost one the journey's calls are in (from
+    boarding to getting off, every ride), each once; a stop on a border counts in whichever ring is cheaper; M counts
+    as two zones, and zone 1 alone as two (the lists price it with M). Zone 3 to zone 3 through the city is M–3.
+  - **Prices**: MVV publishes none to read: `region/de.rs` has its single-ticket prices ("Einzelfahrt Erwachsene")
+    entered by hand from its price lists, with their dates (from 1 January 2026, Stand 08.05.2026; from 1 January
+    2027, Stand 18.09.2026: 2.70 for one zone to 29.40 for fourteen and more), and how long a ticket holds (two hours
+    for M or two zones, three from three zones, five from seven). A journey is priced by the list of the day it
+    starts, and not at all when it is longer than its ticket holds. Add a list when MVV publishes one.
+  - **Trips**: S-Bahn, U-Bahn, trams, buses, on-demand buses and regional trains; not long-distance trains (route
+    types 101–105; ICE, IC, EC, EN, NJ, RJ, RJX, FLX, …) or coaches (200–209). A journey is priced only whole: every
+    ride on such a trip and every station with a zone.
+  - **Short trip** ("Kurzstrecke", 2.10 in both lists): at most 4 stops after boarding, every ride's together, at
+    most 2 of them by S-Bahn, U-Bahn, regional train or ExpressBus (its lines are named "X…"), within an hour; and,
+    outside Munich, one bus ride (not an ExpressBus) that stays in one municipality (the zone file's
+    `Gemeindegebiet`), whatever its stops. Where a journey is one, its fare is the cheaper of the short trip and the
+    zones. The stops counted are the timetable's calls: a stop a train or an ExpressBus passes without calling is
+    not in it, so a ride over such stops can be taken for a short trip when MVV would count it as longer. MVV allows
+    changes on a town bus ride too; one ride only is taken for it here.
+  - **Shown**: "€8.60 · MVV single ticket, zones M–2" or "€2.10 · MVV short trip", no Half Fare; a pass that covers
+    the journey still comes first.
+
+A journey whose rides are in regions of both kinds, or of none, has no price. Elsewhere in Germany and Austria no
+machine-readable fare exists in the open (ÖBB's fare tables are PDFs by station name and route: not used).
+`src/passes.ts` keeps a hand-made table of the passes
 (Deutschlandticket, BahnCards, KlimaTicket Ö and the regional KlimaTickets, Vorteilscard), with the date it was last
 checked (`PASS_PRICES_AS_OF`), from the operators' pages and the press. A journey shows whether a pass the traveller
 holds covers it; no price for a single journey is invented. Update the table when the prices change.
@@ -171,6 +251,9 @@ holds covers it; no price for a single journey is invented. Update the table whe
 | BEV address register | CC BY 4.0 | "© BEV" |
 | Mapterhorn terrain | the source models' licences | "Mapterhorn, from the states' terrain models" |
 | OpenStreetMap (walks, base map abroad) | ODbL | "© OpenStreetMap contributors" |
+| OpenHolidays (holidays), on OpenStreetMap's boundaries | ODbL | "Holidays: OpenHolidays, on © OpenStreetMap contributors' boundaries (ODbL)", every region's |
+| MVV's regional buses, load between two stops ("MVV Regionalbus Verkehr Auslastung", 2025) | CC BY 4.0 | "Occupancy of regional buses: Münchner Verkehrs- und Tarifverbund GmbH (MVV), CC BY 4.0 (mvv-regionalbus-verkehr_2025_auslastung.csv, as of 2026-05-15, retrieved 2026-12-15)": the dates from `SOURCE`, while loaded |
+| MVV's stops with their fare zones | CC BY (version not stated; the terms ask for MVV's name, the data's date and the day it was taken) | "Fare zones: Münchner Verkehrs- und Tarifverbund GmbH (MVV), CC BY (Haltestellen_Tarifzonen_s26.csv, as of 2026-04-28, retrieved 2026-12-15)": the dates from `SOURCE`, while loaded |
 
 The base map beyond the border (OpenFreeMap) is credited by the app ([map-terrain.md](map-terrain.md), "Beyond the
 border"). Every outside host the app, the engine and the builds reach is in
@@ -185,6 +268,8 @@ border"). Every outside host the app, the engine and the builds reach is in
   (Copernicus is a surface model, with buildings and trees).
 - **basemap.de and basemap.at**: German-only or Austrian-only, other schemas than swisstopo's; see
   [map-terrain.md](map-terrain.md), "Beyond the border".
+- **Eurostat GISCO's NUTS boundaries** (for the holidays' areas): not open for commercial use ("the data will not be
+  used for commercial purposes", © EuroGeographics); the areas come from OpenStreetMap's boundaries instead.
 
 ## Open sources found, not read yet
 
@@ -193,12 +278,9 @@ Checked in December 2026: each downloads without an account, under the licence n
 | Source | Gives | Licence | Joins on |
 |---|---|---|---|
 | DB InfraGO SIRI-FM (`bahnhof.de/daten/siri-lite/fm.xml`) | live state of 3,148 lifts and escalators | CC0 | station EVA |
-| OpenHolidays data, Eurostat GISCO NUTS | school and public holidays for all three countries, and their areas | ODbL, CC BY 4.0 | region code |
 | Thuringia INSPIRE addresses (`geoproxy.geoportal-th.de`, ZIP, about 611,000) | house coordinates | CC BY 4.0 | — |
 | Lower Saxony INSPIRE addresses (WFS, 2,646,196, read in tiles) | house coordinates | CC BY 4.0 | — |
-| MVV `Haltestellen_Tarifzonen_s26.csv` | MVV fare zone of every stop: a single-journey fare inside Munich's network | CC BY | DHID |
 | ÖBB Relationspreise (`data.oebb.at`, PDF tables, 1–2 GB) | ÖBB standard single-journey fares between station pairs | CC BY 4.0 | station name |
-| MVV Regionalbus occupancy (`api.opendata-oepnv.de`, yearly CSV) | occupancy forecast per stop pair, regional buses only | CC BY 4.0 | DHID, line, time |
 
 Already on disk and not read: DELFI's `pathways.txt` and `wheelchair_boarding`.
 

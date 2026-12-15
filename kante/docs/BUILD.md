@@ -35,10 +35,13 @@ inputs. Each list is read by certain build steps:
 | `feeds` (a feed's `format` names its importer: `gtfs-sloid` stops by SLOID with ATLAS, `gtfs-ifopt` stops by DHID/IFOPT with a stop register) | `timetable` |
 | `registries` (zHV, the Austrian stop register, ATLAS) | `timetable` |
 | `live` | the running engine |
-| `extracts` (OpenStreetMap) | `osm`, `doors`, `shapes-net`, `search-places` |
+| `extracts` (OpenStreetMap) | `osm`, `doors`, `shapes-net`, `search-places`, `holidays` (the region's own, not the border cuts) |
 | `registers` (address registers) | `doors`, `search-places` |
 | `terrain` | `elevation` |
 | `search` (Wikidata pictures and the like) | `search-places` |
+| `calendar` (OpenHolidays: public and school holidays) | `holidays` |
+| `fares` (a network's stops with their fare zones; read by the zone tariff of the region's `fare_networks` that names it) | `fares` |
+| `occupancy` (how full trips are: Switzerland's forecast, MVV's bus loads) | none: the running engine (`occupancy.rs`), again when a file changes |
 
 **To add an input, add a line to the region's list.** `manifest::region_inputs` (the one place that maps lists to
 steps) then counts it as an input of those steps, the step reads it by its `format`, and `kante regions` prints it.
@@ -47,7 +50,7 @@ an optional input that is missing is said and skipped. A build needs one usable 
 
 Paths: Switzerland's stay where they always were (`raw/gtfs/gtfs.zip`, `raw/atlas`, `raw/osm/…`, `raw/register/…`,
 `raw/dem/…`, `raw/localities/…`, `raw/names/…`, `raw/wikidata/…`). Every other region's are
-`raw/<region>/<kind>/…`, the kinds being `gtfs`, `registry`, `osm`, `register`, `dem` and `search`; a path may be a
+`raw/<region>/<kind>/…`, the kinds being `gtfs`, `registry`, `osm`, `register`, `dem`, `search`, `calendar` and `fares`; a path may be a
 folder, read as its files. A test holds the table to this.
 
 | Under `data/raw/` | What |
@@ -61,6 +64,9 @@ folder, read as its files. A test holds the table to this.
 | `at/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip` | BEV's address register |
 | `de/dem/URL`, `at/dem/URL` | the terrain tiles' URL; the build keeps the heights it read in `terrain.bin` beside it |
 | `de/search/pictures.tsv`, `at/search/pictures.tsv` | Wikidata pictures (optional) |
+| `calendar/openholidays`, `de/calendar/openholidays`, `at/calendar/openholidays` | OpenHolidays' folders of the regions' countries and `SOURCE` (optional) |
+| `de/fares/mvv` | MVV's stops with their fare zones (one CSV) and `SOURCE` (optional) |
+| `de/occupancy/mvv-regionalbus` | MVV's regional buses' loads (one CSV) and `SOURCE`, read by the running engine (optional) |
 
 ## Fetching
 
@@ -126,6 +132,8 @@ search, tiles) takes about 9 minutes.
 | `search-places` | 4.5 min | 12.0 GB | `search-places.bin` 1.8 GB |
 | `raptorindex` | 13 s | 4.3 GB heap | `raptorindex.bin` 2.1 GB |
 | `tiles` | 10 s | 150 MB | `platforms.tiles` 92 MB, 14,206 tiles |
+| `holidays` | 38 s (Windows, 4 threads) | 140 MB | `holidays.bin` 2.1 MB: 52 areas, 1150 × 950 cells |
+| `fares` | under 0.1 s | 10 MB heap | `fares.bin` 340 kB: MVV's 9,627 stops (only with a zone file) |
 
 What is served is 18 GB (`built/` 20.4 GB with the build-only caches). The served engine starts in under a second
 with about 50 MB of private memory; the rest is mapped from the files. What is left to cut is in
