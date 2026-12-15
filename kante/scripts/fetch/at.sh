@@ -30,6 +30,8 @@ for set_file in 66=gtfs/mvo-rail.zip 52=gtfs/mvo-vor.zip 53=gtfs/mvo-stmk.zip 54
   sleep 2
 done
 compgen -G "$REGION_RAW/gtfs/*.zip" > /dev/null || missing_inputs="timetable (no feed under gtfs/)"
+# The stations' railway numbers (EVA) the register leaves: Wikidata's IBNR (CC0; no account)
+ibnr_part Q40 "$REGION_RAW/registry/ibnr.tsv"
 
 # ---- line colours ($REGION_RAW/colours/): Wiener Linien's own timetable (CC BY 4.0, without an account), for the
 # colours of Vienna's lines, which the Eastern Region's set mostly lacks: its routes.txt is read, by operator and

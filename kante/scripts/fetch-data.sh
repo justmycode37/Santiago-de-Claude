@@ -46,7 +46,7 @@
 #                                (kante/engine/crates/server/src/occupancy.rs), so it goes to $KANTE_OCCUPANCY, else
 #                                to the folder beside $KANTE_RAW (data/occupancy)
 #   - Wikidata pictures          www.wikidata.org (optional, --wikidata only: the photos and brand logos the
-#                                search index shows; raw/wikidata/pictures.tsv, see scripts/wikidata-pictures.py)
+#                                search index shows; raw/wikidata/pictures.tsv, see scripts/wikidata.py)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -80,9 +80,15 @@ fetch() { # fetch <url> <dest> [check [max seconds]]: check is a command run on 
   # -L: the timetable permalink redirects to a signed storage URL.
   # Explicit returns: this runs inside `if`, where `set -e` does not stop a failed command.
   # max seconds (the register only, which is not worth holding up a build or the timetable for): each try, and the retries together.
-  if ! curl -fSL --retry 3 ${max:+--max-time "$max" --retry-max-time "$max"} -A "$UA" -o "$dest.part" "$url"; then
+  # A .gz is kept compressed: asked for as gzip (and written as sent, not unpacked), compressed here if not sent so.
+  local gz=()
+  [[ $dest != *.gz ]] || gz=(-H 'Accept-Encoding: gzip')
+  if ! curl -fSL --retry 3 ${max:+--max-time "$max" --retry-max-time "$max"} "${gz[@]}" -A "$UA" -o "$dest.part" "$url"; then
     rm -f "$dest.part"
     return 1
+  fi
+  if [[ $dest == *.gz ]] && ! gzip -t "$dest.part" 2>/dev/null; then
+    gzip -n -c "$dest.part" > "$dest.part.gz" && mv "$dest.part.gz" "$dest.part"
   fi
   if [[ $dest == *.zip ]] && ! python3 -I -c 'import sys, zipfile; sys.exit(0 if zipfile.ZipFile(sys.argv[1]).testzip() is None else 1)' "$dest.part" 2>/dev/null; then
     echo "error: $url gave a broken zip" >&2
@@ -407,7 +413,7 @@ fi
 # Wikidata's photos (P18) and brand logos (P154) for the places of the search index, fetched here and read by
 # `kante build`, never by the running engine. For each region KANTE_REGIONS names (Switzerland alone when it is not
 # set), the engine lists the items its maps' places name (`kante wikidata-wanted --regions`) and the file the region
-# table keeps them in (`kante regions`: its search input "pictures"); scripts/wikidata-pictures.py asks Wikidata for
+# table keeps them in (`kante regions`: its search input "pictures"); `scripts/wikidata.py pictures` asks Wikidata for
 # those not cached or a month old, politely, and may stop after KANTE_WIKIDATA_MAX_SECONDS (what it fetched is kept;
 # the rest next time). Optional: without it the places have the photos OpenStreetMap gives them, and a failure keeps
 # the file there is.
@@ -437,7 +443,7 @@ if (( only_wikidata )); then
       echo "warning: $bin could not list the Wikidata items of $region (no map?): no pictures fetched for it" >&2
     else
       echo "fetch $cache"
-      python3 -I scripts/wikidata-pictures.py --cache "$cache" --qids "$list" ${KANTE_WIKIDATA_MAX_SECONDS:+--max-seconds "$KANTE_WIKIDATA_MAX_SECONDS"} ${KANTE_WIKIDATA_NEW_ONLY:+--new-only} || echo "warning: some Wikidata pictures of $region could not be fetched; trying again next time" >&2
+      python3 -I scripts/wikidata.py pictures --cache "$cache" --qids "$list" ${KANTE_WIKIDATA_MAX_SECONDS:+--max-seconds "$KANTE_WIKIDATA_MAX_SECONDS"} ${KANTE_WIKIDATA_NEW_ONLY:+--new-only} || echo "warning: some Wikidata pictures of $region could not be fetched; trying again next time" >&2
     fi
     exec {lockfd}>&-
   done

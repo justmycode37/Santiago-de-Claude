@@ -264,6 +264,30 @@ impl Zhv {
         Ok(z)
     }
 
+    /// Austria's register's railway numbers (EVA) by station key, from its quays' `extids_obb`: ÖBB's numbers of a
+    /// stop, which are the station's EVA only where they are a number of the station's own country (Salzburg Hbf's
+    /// 8100002); the others are ÖBB's numbers of its bus stops (Wien Hbf's quays carry 1290401). A station whose
+    /// quays give two numbers has none. `quays`: `steige.csv`.
+    pub(crate) fn numbers_at(quays: &[u8]) -> Result<FxHashMap<String, u32>> {
+        let mut t = Table::new("steige.csv", quays, b',')?;
+        let (c_id, c_ext) = (t.col("stg_globid")?, t.col("extids_obb")?);
+        let mut out: FxHashMap<String, u32> = FxHashMap::default();
+        while t.next() {
+            let id = t.text(c_id);
+            let (key, country) = kante_core::station_key_of(&id, 0);
+            for n in t.text(c_ext).split(|c: char| !c.is_ascii_digit()).filter_map(|s| s.parse::<u32>().ok()) {
+                if !key.is_empty() && kante_core::uic_country(n) == country {
+                    let e = out.entry(key.clone()).or_insert(n);
+                    if *e != n {
+                        *e = 0;
+                    }
+                }
+            }
+        }
+        out.retain(|_, n| *n != 0);
+        Ok(out)
+    }
+
     /// Reads a register as published: zHV's archive (one `.csv` beside a description) or its `.csv`, or Austria's
     /// archive (`haltestellen.csv` and `steige.csv`).
     pub fn load(path: &Path) -> Result<Zhv> {
@@ -429,6 +453,25 @@ mod tests {
         assert_eq!((z.town("at:42:3642"), z.town("at:45:54364"), z.town("ch:23026:6")), (Some("Klagenfurt"), Some("Schüttdorf"), None));
         // two places of one name in two provinces
         assert_eq!(z.towns_named(&crate::names::town_phrase("Schüttdorf")).len(), 2);
+    }
+
+    /// The register's railway numbers, as its quays give them (14 December 2026): Salzburg Hbf's 8100002; not Wien
+    /// Hbf's 1290401 or 0904021 (ÖBB's numbers of its bus stops), not a number of another country, not a station
+    /// whose quays give two.
+    #[test]
+    fn austrias_railway_numbers() {
+        let quays = "FID,stg_id,stg_name,stg_globid,extids_obb,stg_x\n\
+            a,1,Salzburg Hbf,at:45:50002:0:1,8100002,13.04\n\
+            b,2,Salzburg Hbf,at:45:50002:0:3,8100002,13.04\n\
+            c,3,Wien Hauptbahnhof,at:49:1349:0:1,1290401,16.37\n\
+            d,4,Wien Hauptbahnhof,at:49:1349:0:8,0904021,16.37\n\
+            e,5,Grenze,at:48:1:0:1,8000105,9.0\n\
+            f,6,Zwei,at:48:466:0:1,8101950,9.0\n\
+            g,7,Zwei,at:48:466:0:2,8101907,9.0\n\
+            h,8,Ohne,at:48:7:0:1,,9.0\n";
+        let m = Zhv::numbers_at(quays.as_bytes()).unwrap();
+        assert_eq!(m.into_iter().collect::<Vec<_>>(), [("at:45:50002".to_string(), 8100002)]);
+        assert!(Zhv::numbers_at(b"stg_globid\nat:1:2:0:1\n").is_err(), "without extids_obb");
     }
 
     #[test]

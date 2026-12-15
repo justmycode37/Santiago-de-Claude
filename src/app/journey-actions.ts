@@ -126,7 +126,7 @@ export function journeyTicket(): TicketLink | null {
   // (the timetable's time: the ticket is for the service as timetabled, however late it runs)
   const dep = a.aimedDep ?? a.dep;
   if (dep == null) return null;
-  const end = (c: StopCall) => ({ name: stopName(c), id: c.quay?.stationId || '', country: countryOfCall(c) });
+  const end = (c: StopCall) => ({ name: stopName(c), id: c.quay?.stationId || '', number: c.quay?.stationNumber, country: countryOfCall(c) });
   return ticketLinkFor(end(a), end(b), dep * 1000);
 }
 export function ticketLink() {

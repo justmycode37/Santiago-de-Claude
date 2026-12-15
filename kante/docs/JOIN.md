@@ -205,6 +205,7 @@ where it cuts its trains shows up there; a single station is mended by a line in
 - **Vorarlberg's buses are in the Swiss feed too**; the Swiss trips win, so most of Vorarlberg's set is gone to them,
   and at those calls the loser's platform shows the bay Vorarlberg names.
 - The stop register gives every station its locality, its own name and whether it has tracks; its rows for stops
-  abroad are not read. Its `extids_obb` (ÖBB's numbers of a stop) is not read yet.
+  abroad are not read. Its `extids_obb` (ÖBB's numbers of a stop) gives a station its railway number where it is
+  one (docs/regions.md, "Station numbers").
 - Timed connections (`transfers.txt` type 1) are counted, not read. The Flex sets (on-demand areas) and the portal's
   transfer points are not fetched.

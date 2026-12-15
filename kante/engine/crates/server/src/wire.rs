@@ -204,6 +204,7 @@ impl From<model::Quay> for pb::Quay {
                 _ => A::Unspecified,
             }) as i32,
             modes: modes(q.modes),
+            station_number: q.station_number,
         }
     }
 }
@@ -1077,6 +1078,7 @@ mod tests {
             side: None,
             access: None,
             modes: vec!["tram"],
+            station_number: None,
         };
         let c = model::StopCall { seq: 3, quay, arr: Some(1000), dep: Some(1060), arr_delay_s: Some(120), dep_delay_s: None, planned_label: None, skipped: false, on_request: false, live: true, occupancy: Some((1, 3)) };
         let p = pb::StopCall::from(c);

@@ -11,6 +11,8 @@ rustc-hash.workspace = true
 memchr.workspace = true
 zip.workspace = true
 serde.workspace = true
+quick-xml.workspace = true
+flate2.workspace = true
 
 [dev-dependencies]
 zip.workspace = true

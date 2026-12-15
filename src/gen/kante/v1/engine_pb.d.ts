@@ -562,6 +562,16 @@ export declare type Quay = Message<"kante.v1.Quay"> & {
    * @generated from field: repeated kante.v1.Mode modes = 13;
    */
   modes: Mode[];
+
+  /**
+   * Its station's railway station number (EVA, IBNR: 8000105 for Frankfurt (Main) Hbf, 8103000 for Wien Hbf), what
+   * ticket and timetable links take. Set only where `station_id` does not say it, as `Place.country`: a Swiss
+   * station's id says it ("st:Parentch:1:sloid:7000" is 8507000, "st:Parent8014584" is 8014584), a German or
+   * Austrian registry key does not. Absent where none is known.
+   *
+   * @generated from field: optional uint32 station_number = 14;
+   */
+  stationNumber?: number | undefined;
 };
 
 /**

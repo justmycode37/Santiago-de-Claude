@@ -159,6 +159,7 @@ pub fn verify(tt: &Timetable) -> Result<()> {
         }
     }
     ensure!(tt.stop_change_secs.is_empty() || tt.stop_change_secs.len() == n_stops, "stop_change_secs has {} entries for {n_stops} stops", tt.stop_change_secs.len());
+    ensure!(tt.station_numbers.is_empty() || tt.station_numbers.len() == tt.stations.len(), "station_numbers has {} entries for {} stations", tt.station_numbers.len(), tt.stations.len());
     for (i, c) in tt.call_stops.iter().enumerate() {
         ensure!((c.trip as usize) < tt.trips.len() && (c.stop as usize) < n_stops, "call_stops[{i}] out of range");
         let stops = tt.pattern_stops(tt.trips[c.trip as usize].pattern);

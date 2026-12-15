@@ -39,6 +39,9 @@ not reachable (bahn.de blocks automated clients; DB's API marketplace needs an a
 - **Stops and platforms**: zHV, Germany's central stop register (`raw/de/registry/zhv.zip`, daily, CC BY): 546,000
   quays with their own positions. It places 86 % of DELFI's called stops exactly (median 0 m) and names the track
   where the feed's platform codes are not what the signs say.
+- **Station numbers**: the stations' EVA numbers, which the ticket links take ("Station numbers" below), from DB
+  InfraGO's OpenStation NeTEx (`raw/de/registry/openstation.xml.gz`, `bahnhof.de/daten/netex`, daily, 19 MB gzip,
+  CC0, no account; about 5,700 DB stations by DHID), then from Wikidata (`raw/de/registry/ibnr.tsv`).
 - **Live data**: DELFI's GTFS-RT through the MOTIS mirror `germany.motis-project.org/gtfsrt` (CC BY-SA 4.0, no
   key; polled every 60 s at most, 1,800 times a day). 99.6 % of its trip ids match DELFI's static feed. The
   official feed (Mobilithek) needs a subscription. `KANTE_RT_DELFI=0` switches it off, `KANTE_RT_DELFI_URL` and
@@ -84,11 +87,31 @@ not reachable (bahn.de blocks automated clients; DB's API marketplace needs an a
   feed; neither is read).
 - **Platforms**: the sets' own quays, at the register's places. Austria's railways' set names a track at only about a
   third of its calls; no other source has them.
+- **Station numbers**: the register's own (`extids_obb` of its quays: ÖBB's numbers of a stop, an EVA number only
+  where it is one of Austria's, 81…; at 172 stations, not Wien Hbf), then Wikidata (`raw/at/registry/ibnr.tsv`).
 - **Map**: Geofabrik's `austria-latest.osm.pbf` (about 820 MB).
 - **Addresses**: BEV's address register (`data.bev.gv.at`, 2.5 million addresses, CC BY 4.0, updated April and
   October; positions in MGI Gauss–Krüger, converted in `kante_core::proj`).
 - **Terrain**: Mapterhorn, as Germany's (built from BEV's and the states' models; 1.2–1.6 m error in Innsbruck and
   Salzburg against BEV's 5 m model).
+
+## Station numbers
+
+Ticket and timetable links need a station's EVA number (IBNR), not its UIC number, and the two differ: Frankfurt
+(Main) Hbf is EVA 8000105 and UIC 8011068, Wien Hbf EVA 8103000 and UIC 8101003 (in Wikidata P954, not P722; in
+OpenStreetMap `ref:ibnr`, not `uic_ref`). A Swiss station's number is in its id (its SLOID). A German or
+Austrian one's is not: the timetable step gives the stations their numbers from the region's station registries, in
+the region table's order, the first that has one giving it (`kante_gtfs`'s `numbers`); a number is one of the
+station's own country (80 Germany, 81 Austria) and is given to one station only. The last of them is Wikidata's
+IBNR of the country's railway stations and stops, not its tram and bus stops (`kante/scripts/wikidata.py ibnr`,
+one query to query.wikidata.org), matched to a station with tracks within 300 m whose name has the same words
+("Linz Hauptbahnhof" and "Linz/Donau Hbf"), and to no other; where entries with different numbers fit one
+station, the nearest gives it. The engine sends the number with a quay (`Quay.station_number`) where the station's
+id does not say it.
+
+OpenStation also has platform lengths, heights and accessibility; none is read, since the app shows no such fact
+for Swiss quays but step-free boarding, and OpenStation's `LevelAccessIntoVehicle` is never true (its
+`StepFreeAccess` is per station: getting to the platforms, not into the train).
 
 ## Public holidays
 
@@ -115,8 +138,9 @@ automated browsers, so the tests check the links' form only.
 
 - Switzerland and Liechtenstein: sbb.ch for this connection when both ends have a seven-digit UIC number (German and
   Austrian stations can have one too), else sbb.ch's start page.
-- Germany: `bahn.de/buchung/fahrplan/suche#…` with both ends' EVA numbers (`soid`/`zoid` as `A=1@L=<EVA>@`); names
-  alone find nothing, so without numbers the link is bahn.de's empty search.
+- Germany: `bahn.de/buchung/fahrplan/suche#…` with both ends' EVA numbers (`soid`/`zoid` as `A=1@L=<EVA>@`; a
+  station's number is its id's, else the one the engine sends with its quay: "Station numbers" above); names alone
+  find nothing, so without numbers the link is bahn.de's empty search.
 - Austria: `shop.oebbtickets.at/de/ticket?stationOrigEva=…&stationDestEva=…&outwardDateTime=…`, or by names
   (`stationOrigName`, `stationDestName`), which also works.
 - Any other start (the Swiss timetable's Milano Centrale, Paris): sbb.ch, as before.
@@ -141,6 +165,7 @@ holds covers it; no price for a single journey is invented. Update the table whe
 | DELFI GTFS-RT (MOTIS) | CC BY-SA 4.0 | "Real-time data: DELFI e.V." |
 | Träwelling line colours | CC0 | "Line colours: Träwelling" (not required; given all the same) |
 | Wiener Linien GTFS (line colours) | CC BY 4.0 | "Line colours of Vienna: Wiener Linien" |
+| DB InfraGO OpenStation, Wikidata (station numbers) | CC0 | none asked |
 | Mobilitätsverbünde Österreich (timetable, stops) | Datenlizenz MVO: commercial use, redistribution and change allowed | "Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" (as the terms ask) |
 | German house coordinates | dl-de/by-2-0, CC BY 4.0, dl-de/zero-2-0 (NRW, Berlin) | the states' surveying offices, named in one line |
 | BEV address register | CC BY 4.0 | "© BEV" |
@@ -167,10 +192,7 @@ Checked in December 2026: each downloads without an account, under the licence n
 
 | Source | Gives | Licence | Joins on |
 |---|---|---|---|
-| DB InfraGO OpenStation NeTEx (`bahnhof.de/daten/netex`, daily, 19 MB) | EVA number, RIL100, platform lengths and heights, accessibility for about 5,400 DB stations; the format changes on 2027-04-01 | CC0 | DHID |
 | DB InfraGO SIRI-FM (`bahnhof.de/daten/siri-lite/fm.xml`) | live state of 3,148 lifts and escalators | CC0 | station EVA |
-| Wikidata P954 (IBNR) | EVA numbers for about 91% of German and 76% of Austrian stations; P722 is the UIC number, which differs (Frankfurt Hbf 8000105 against 8011068) | CC0 | position and name |
-| `mvo-stops` (already fetched) | ÖBB station numbers (`extids_obb`) | Datenlizenz MVO | IFOPT |
 | OpenHolidays data, Eurostat GISCO NUTS | school and public holidays for all three countries, and their areas | ODbL, CC BY 4.0 | region code |
 | Thuringia INSPIRE addresses (`geoproxy.geoportal-th.de`, ZIP, about 611,000) | house coordinates | CC BY 4.0 | — |
 | Lower Saxony INSPIRE addresses (WFS, 2,646,196, read in tiles) | house coordinates | CC BY 4.0 | — |

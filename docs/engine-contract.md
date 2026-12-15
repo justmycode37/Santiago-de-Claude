@@ -65,6 +65,10 @@ from the id (`countryOf`, `registryKeyOf` in `src/station-id.ts`). The engine al
 aliases: a station two feeds had under different ids is found by either, so links and saved journeys made before a
 join keep working. What the app sends and keeps of a station: [storage.md](storage.md), "Station ids".
 
+`Quay.station_number` (14) is the station's railway number (EVA: 8000105 for Frankfurt (Main) Hbf), set only where
+`station_id` does not say it (a German or Austrian station; a Swiss one's SLOID says it): the ticket links take it
+([regions.md](regions.md), "Station numbers").
+
 `Quay.sloid` is a boarding point's registry id in any country (SLOID, DHID, IFOPT). `Quay.noun` (track, bay, pier)
 must stay on the quays of `Plan`, `GetTrip` and `Departures`: the app names a boarding point by it
 ([stop-positions.md](stop-positions.md), "The word for a boarding point"). `Place.modes` must stay on the stations of

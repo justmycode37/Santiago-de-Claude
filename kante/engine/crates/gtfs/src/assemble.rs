@@ -1049,6 +1049,8 @@ impl Builder {
             station_towns: station_towns.iter().map(|t| t.as_str()).collect(),
             call_stops: self.call_stops.into(),
             stop_change_secs: stop_change_secs.into(),
+            // (the region's station registries give them once the feeds are one timetable: crate::numbers)
+            station_numbers: Default::default(),
         };
         tt.set_station_stops(&flat.station_stops);
         tt

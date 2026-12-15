@@ -2,7 +2,7 @@
 //! state publishes it (or as `scripts/fetch/de.sh` writes it from a state's web service), read in place. Which states
 //! publish them openly, how, and what is read where they do not: `docs/regions.md`, "Germany".
 //!
-//! Three layouts:
+//! Four layouts:
 //!
 //! - **HK-DE text** (most states): one row an address, `;`-separated (Hesse: `,` with quotes), a header line or none.
 //!   Its columns:
@@ -19,6 +19,13 @@
 //!   `stn`, `hnr`, `adz`, `plz`, `onm`.
 //! - **Hamburg**: ALKIS addresses as GML (`fme:adressen` with `strname`, `hausnr`, `zusatz`, `plz`, `portsname` and a
 //!   `gml:pos` in EPSG:25832), an element a line.
+//! - **INSPIRE addresses** (AD 4.0 GML; Thuringia's file, Lower Saxony's WFS as `inspire_ad_wfs.py` keeps it, one
+//!   GML or many in the zip): an `Address` has a position in ETRS89 / UTM 32 or 33, its number and the number's
+//!   additions as locator designators, and points (`xlink:href`, `#id` or a URI ending in the id) at its street
+//!   (`ThoroughfareName`), its administrative units (`AdminUnitName`, the state's key first in the id), and where
+//!   given its place (`AddressAreaName`) and postcode (`PostalDescriptor`). These may come before or after the
+//!   addresses, in the same file or another: the names are read first, the addresses in a second pass. The
+//!   municipality is the address's lowest administrative unit; an address in two files (tiles overlap) is read once.
 //!
 //! The city states (Berlin, Hamburg, Bremen's two cities) list their boroughs as municipalities or none: their
 //! municipality is the city.
@@ -29,6 +36,7 @@ use anyhow::{bail, Context, Result};
 use kante_core::geo::BBox;
 use kante_core::proj::Crs;
 use kante_core::swiss::split_csv;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::Path;
 
@@ -278,6 +286,342 @@ fn read_gml(r: impl Read, f: &mut dyn FnMut(&Row)) -> Result<usize> {
     Ok(valid)
 }
 
+/// A GML file a tag or a text at a time: as much XML as INSPIRE's addresses need (declarations, comments and processing
+/// instructions skipped, a text of white space none), whether laid out an element a line or not.
+struct Xml<R> {
+    r: R,
+    buf: Vec<u8>,
+    in_tag: bool,
+}
+
+enum Tok<'a> {
+    /// a start tag: its local name, the whole tag (its attributes), whether it closes itself (`<a/>`)
+    Open(&'a str, &'a str, bool),
+    /// an end tag's local name
+    Close(&'a str),
+    /// a text, trimmed, entities not decoded
+    Text(&'a str),
+}
+
+impl<R: BufRead> Xml<R> {
+    fn new(r: R) -> Self {
+        Xml { r, buf: Vec::new(), in_tag: false }
+    }
+
+    fn next(&mut self) -> Result<Option<Tok<'_>>> {
+        #[derive(Clone, Copy)]
+        enum Kind {
+            Open,
+            Close,
+            Text,
+        }
+        let kind = loop {
+            self.buf.clear();
+            let delim = if self.in_tag { b'>' } else { b'<' };
+            if self.r.read_until(delim, &mut self.buf)? == 0 {
+                return Ok(None);
+            }
+            let tag = self.in_tag;
+            self.in_tag = !tag;
+            if self.buf.last() == Some(&delim) {
+                self.buf.pop();
+            }
+            if tag {
+                match self.buf.first() {
+                    None | Some(b'?' | b'!') => continue,
+                    Some(b'/') => break Kind::Close,
+                    _ => break Kind::Open,
+                }
+            } else if self.buf.iter().any(|b| !b.is_ascii_whitespace()) {
+                break Kind::Text;
+            }
+        };
+        let s = std::str::from_utf8(&self.buf).context("GML not in UTF-8")?;
+        Ok(Some(match kind {
+            Kind::Open => Tok::Open(local_name(s), s, s.ends_with('/')),
+            Kind::Close => Tok::Close(local_name(&s[1..])),
+            Kind::Text => Tok::Text(s.trim()),
+        }))
+    }
+}
+
+/// A tag's name without its namespace prefix ("ad:Address" and "Address": "Address").
+fn local_name(tag: &str) -> &str {
+    let name = tag.split(|c: char| c.is_ascii_whitespace() || c == '/').next().unwrap_or("");
+    name.rsplit(':').next().unwrap_or(name)
+}
+
+/// An attribute's value in a tag, as written (`name="…"` or `name='…'`).
+fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let mut from = 0;
+    while let Some(i) = tag[from..].find(name) {
+        let at = from + i;
+        if tag[..at].ends_with(|c: char| c.is_ascii_whitespace()) {
+            let rest = &tag[at + name.len()..];
+            for q in ['"', '\''] {
+                if let Some(v) = rest.strip_prefix('=').and_then(|r| r.strip_prefix(q)) {
+                    return v.find(q).map(|j| &v[..j]);
+                }
+            }
+        }
+        from = at + name.len();
+    }
+    None
+}
+
+/// A text with XML's entities decoded (the five named ones and numbers).
+fn unescape(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains('&') {
+        return s.into();
+    }
+    let (mut out, mut rest) = (String::with_capacity(s.len()), s);
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let end = rest.find(';').filter(|&e| e <= 10);
+        let c = end.and_then(|e| match &rest[1..e] {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            n if n.starts_with("#x") || n.starts_with("#X") => u32::from_str_radix(&n[2..], 16).ok().and_then(char::from_u32),
+            n if n.starts_with('#') => n[1..].parse().ok().and_then(char::from_u32),
+            _ => None,
+        });
+        match (c, end) {
+            (Some(c), Some(e)) => {
+                out.push(c);
+                rest = &rest[e + 1..];
+            }
+            _ => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out.into()
+}
+
+/// An id as a number (FNV-1a), for the tables of names and of the addresses read.
+fn id_hash(id: &str) -> u64 {
+    id.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3))
+}
+
+/// The id a reference points at: after its `#`, or a URI's last part.
+fn href_id(href: &str) -> &str {
+    href.rsplit(['#', '/']).next().unwrap_or(href)
+}
+
+/// What INSPIRE addresses point at, by id: street names, administrative units (their level, 1 to 6, and name), places
+/// and postcodes.
+#[derive(Default)]
+struct InspireNames {
+    streets: HashMap<u64, String>,
+    units: HashMap<u64, (u8, String)>,
+    areas: HashMap<u64, String>,
+    postcodes: HashMap<u64, String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Named {
+    Street,
+    Unit,
+    Area,
+    Postcode,
+}
+
+fn named(local: &str) -> Option<Named> {
+    Some(match local {
+        "ThoroughfareName" => Named::Street,
+        "AdminUnitName" => Named::Unit,
+        "AddressAreaName" => Named::Area,
+        "PostalDescriptor" => Named::Postcode,
+        _ => return None,
+    })
+}
+
+/// The first pass over a GML: the names of the features addresses point at.
+fn inspire_names(r: impl Read, n: &mut InspireNames) -> Result<()> {
+    let mut x = Xml::new(BufReader::with_capacity(1 << 20, r));
+    let (mut feature, mut id, mut level, mut name, mut want) = (None, 0u64, 0u8, None::<String>, false);
+    while let Some(t) = x.next()? {
+        let wanted = std::mem::take(&mut want);
+        match t {
+            Tok::Open(local, tag, empty) => {
+                if let (Some(k), Some(i)) = (named(local), attr(tag, "gml:id")) {
+                    (feature, id, level, name) = (Some(k), id_hash(i), 0, None);
+                    continue;
+                }
+                let Some(k) = feature else { continue };
+                match local {
+                    // ".../AdministrativeHierarchyLevel/6thOrder"
+                    "level" => level = attr(tag, "xlink:href").map(|h| href_id(h).trim_end_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(0)).unwrap_or(0),
+                    "text" if k != Named::Postcode && name.is_none() && !empty => want = true,
+                    "postCode" if k == Named::Postcode && name.is_none() && !empty => want = true,
+                    _ => {}
+                }
+            }
+            Tok::Text(s) if wanted => name = Some(unescape(s).into_owned()),
+            Tok::Text(_) => {}
+            Tok::Close(local) => {
+                let Some(k) = feature.filter(|&k| named(local) == Some(k)) else { continue };
+                if let Some(s) = name.take() {
+                    match k {
+                        Named::Street => n.streets.insert(id, s),
+                        Named::Unit => n.units.insert(id, (level, s)).map(|u| u.1),
+                        Named::Area => n.areas.insert(id, s),
+                        Named::Postcode => n.postcodes.insert(id, s),
+                    };
+                }
+                feature = None;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The second pass: the addresses, each handed to `f` once (`seen`: the ids read in this zip).
+fn inspire_addresses(r: impl Read, n: &InspireNames, seen: &mut HashSet<u64>, f: &mut dyn FnMut(&Row)) -> Result<usize> {
+    #[derive(Default)]
+    struct A {
+        id: u64,
+        pos: Option<(f64, f64)>,
+        hnr: String,
+        extension: String,
+        second: String,
+        street: Option<u64>,
+        area: Option<u64>,
+        postcode: Option<u64>,
+        /// the units pointed at, with the state their key begins with
+        units: Vec<(u64, Option<&'static str>)>,
+        in_designator: bool,
+        designator: String,
+        kind: String,
+    }
+    #[derive(Clone, Copy, PartialEq)]
+    enum Want {
+        Nothing,
+        Pos,
+        Designator,
+    }
+    let mut x = Xml::new(BufReader::with_capacity(1 << 20, r));
+    let (mut a, mut inside, mut want, mut zone, mut number, mut valid) = (A::default(), false, Want::Nothing, 0u8, String::new(), 0usize);
+    while let Some(t) = x.next()? {
+        let wanted = std::mem::replace(&mut want, Want::Nothing);
+        match t {
+            Tok::Open(local, tag, empty) => {
+                // the CRS where it is named (the point, or the whole collection): ETRS89 / UTM 32 or 33, others not read
+                if let Some(srs) = attr(tag, "srsName") {
+                    zone = if srs.ends_with("25832") { 32 } else if srs.ends_with("25833") { 33 } else { 0 };
+                }
+                if local == "Address" {
+                    if let Some(i) = attr(tag, "gml:id") {
+                        (a, inside) = (A { id: id_hash(i), ..A::default() }, true);
+                    }
+                    continue;
+                }
+                if !inside || empty && local != "type" && local != "component" {
+                    continue;
+                }
+                match local {
+                    "pos" if a.pos.is_none() => want = Want::Pos,
+                    "LocatorDesignator" => {
+                        a.in_designator = true;
+                        a.designator.clear();
+                        a.kind.clear();
+                    }
+                    "designator" if a.in_designator => want = Want::Designator,
+                    // ".../LocatorDesignatorTypeValue/addressNumber"
+                    "type" if a.in_designator => a.kind = attr(tag, "xlink:href").map(href_id).unwrap_or("").to_string(),
+                    "component" => {
+                        let Some(target) = attr(tag, "xlink:href").map(href_id) else { continue };
+                        let h = id_hash(target);
+                        if n.streets.contains_key(&h) {
+                            a.street = Some(h);
+                        } else if n.units.contains_key(&h) {
+                            // the AdV's ids: "AdminUnitName_<key>", the key's first two digits the state's
+                            let key = target.rsplit('_').next().unwrap_or("");
+                            a.units.push((h, key.get(..2).and_then(state_iso)));
+                        } else if n.areas.contains_key(&h) {
+                            a.area = Some(h);
+                        } else if n.postcodes.contains_key(&h) {
+                            a.postcode = Some(h);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Tok::Text(s) => match wanted {
+                Want::Pos => {
+                    let mut it = s.split_whitespace().map(str::parse::<f64>);
+                    if let (Some(Ok(east)), Some(Ok(north))) = (it.next(), it.next()) {
+                        a.pos = Some((east, north));
+                    }
+                }
+                Want::Designator => a.designator = unescape(s).into_owned(),
+                Want::Nothing => {}
+            },
+            Tok::Close("LocatorDesignator") if inside => {
+                let d = std::mem::take(&mut a.designator);
+                match a.kind.as_str() {
+                    "addressNumber" => a.hnr = d,
+                    "addressNumberExtension" => a.extension = d,
+                    "addressNumber2ndExtension" => a.second = d,
+                    _ => {}
+                }
+                a.in_designator = false;
+            }
+            Tok::Close("Address") if inside => {
+                inside = false;
+                let (Some((east, north)), true) = (a.pos, zone == 32 || zone == 33) else { continue };
+                if !seen.insert(a.id) {
+                    continue;
+                }
+                let Some(state) = a.units.iter().find_map(|u| u.1) else { continue };
+                let municipality = a.units.iter().filter_map(|u| n.units.get(&u.0)).max_by_key(|u| u.0).map(|u| u.1.as_str()).unwrap_or("");
+                fn name(m: &HashMap<u64, String>, h: Option<u64>) -> &str {
+                    h.and_then(|h| m.get(&h)).map(String::as_str).unwrap_or("")
+                }
+                a.extension.push_str(&a.second);
+                let addr = Addr {
+                    state,
+                    zone,
+                    east,
+                    north,
+                    street: name(&n.streets, a.street),
+                    hnr: &a.hnr,
+                    addition: &a.extension,
+                    postcode: name(&n.postcodes, a.postcode),
+                    municipality,
+                    locality: "",
+                    district: name(&n.areas, a.area),
+                };
+                valid += emit(&addr, &mut number, f) as usize;
+            }
+            Tok::Close(_) => {}
+        }
+    }
+    Ok(valid)
+}
+
+/// INSPIRE addresses in the zip's GML files (`members`): the names in all of them first, then the addresses.
+fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f: &mut dyn FnMut(&Row)) -> Result<usize> {
+    let mut names = InspireNames::default();
+    for &i in members {
+        inspire_names(z.by_index(i)?, &mut names)?;
+    }
+    let (mut seen, mut valid) = (HashSet::new(), 0);
+    for &i in members {
+        valid += inspire_addresses(z.by_index(i)?, &names, &mut seen, f)?;
+    }
+    Ok(valid)
+}
+
+/// The namespace that marks a GML as INSPIRE addresses.
+const INSPIRE_AD: &[u8] = b"inspire.ec.europa.eu/schemas/ad/";
+
 /// The names of a zip's entries, in their order (one that cannot be read: empty).
 fn names<R: Read + Seek>(z: &zip::ZipArchive<R>) -> Vec<String> {
     (0..z.len()).map(|i| z.name_for_index(i).and_then(|n| n.ok()).map(|n| n.into_owned()).unwrap_or_default()).collect()
@@ -302,8 +646,13 @@ fn read_archive<R: Read + Seek>(z: &mut zip::ZipArchive<R>, path: &Path, depth: 
     let names: Vec<String> = names(z).into_iter().map(|n| n.to_ascii_lowercase()).collect();
     let has = |ext: &str| names.iter().any(|n| n.ends_with(ext));
     if has(".gml") {
-        let i = names.iter().position(|n| n.ends_with(".gml")).unwrap();
-        return read_gml(z.by_index(i)?, f);
+        let gml: Vec<usize> = (0..names.len()).filter(|&i| names[i].ends_with(".gml")).collect();
+        let mut head = Vec::new();
+        z.by_index(gml[0])?.take(1 << 16).read_to_end(&mut head)?;
+        if head.windows(INSPIRE_AD.len()).any(|w| w == INSPIRE_AD) {
+            return read_inspire(z, &gml, f);
+        }
+        return read_gml(z.by_index(gml[0])?, f);
     }
     if has(".shp") && has(".dbf") {
         let zone = prj_zone(z);
@@ -328,7 +677,7 @@ fn read_archive<R: Read + Seek>(z: &mut zip::ZipArchive<R>, path: &Path, depth: 
         let mut z2 = zip::ZipArchive::new(Cursor::new(inner)).with_context(|| format!("{}: the zip in it is not one", path.display()))?;
         return read_archive(&mut z2, path, 1, f);
     }
-    bail!("{}: no house coordinates in the zip (a text file, a shapefile or GML)", path.display())
+    bail!("{}: no house coordinates in the zip (a text file, a shapefile, GML or INSPIRE addresses)", path.display())
 }
 
 /// Every address of a state's house coordinates (the zip at `path`), within `bbox` if given, handed to `f`.
@@ -422,6 +771,106 @@ mod tests {
         assert_eq!(out[0], ("1. Hafenstraße".to_string(), "1".to_string(), "21079".to_string(), "Hamburg".to_string(), "DE-HH".to_string()));
         assert_eq!(out[1].0, "A & B");
         assert_eq!(out[1].1, "3b");
+    }
+
+    /// A zip of the given files, read as a register.
+    fn read_zip(files: &[(&str, &str)]) -> (usize, Vec<(String, String, String, String, String, String, LatLon)>) {
+        let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, body) in files {
+            w.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            w.write_all(body.as_bytes()).unwrap();
+        }
+        let mut z = zip::ZipArchive::new(Cursor::new(w.finish().unwrap().into_inner())).unwrap();
+        let mut out = Vec::new();
+        let n = read_archive(&mut z, Path::new("x.zip"), 0, &mut |r: &Row| out.push((r.street.into(), r.number.into(), r.postcode.into(), r.municipality.into(), r.district.into(), r.state.into(), r.pos))).unwrap();
+        (n, out)
+    }
+
+    /// An INSPIRE address: its id, CRS, position, number designators (value, type) and what it points at.
+    fn inspire_address(prefix: &str, id: &str, srs: &str, pos: &str, designators: &[(&str, &str)], refs: &[String]) -> String {
+        let p = prefix;
+        let mut s = format!("<{p}Address gml:id=\"{id}\">\n<{p}position>\n<{p}GeographicPosition>\n<{p}geometry>\n<gml:Point gml:id=\"P_{id}\" srsName=\"{srs}\">\n<gml:pos>{pos}</gml:pos>\n</gml:Point>\n</{p}geometry>\n<{p}default>true</{p}default>\n</{p}GeographicPosition>\n</{p}position>\n<{p}locator>\n<{p}AddressLocator>\n");
+        for (value, kind) in designators {
+            s += &format!("<{p}designator>\n<{p}LocatorDesignator>\n<{p}designator>{value}</{p}designator>\n<{p}type xlink:href=\"http://inspire.ec.europa.eu/codelist/LocatorDesignatorTypeValue/{kind}\"></{p}type>\n</{p}LocatorDesignator>\n</{p}designator>\n");
+        }
+        s += &format!("<{p}level xlink:href=\"http://inspire.ec.europa.eu/codelist/LocatorLevelValue/siteLevel\"/>\n</{p}AddressLocator>\n</{p}locator>\n");
+        for r in refs {
+            s += &format!("<{p}component xlink:href=\"{r}\"/>\n");
+        }
+        s + &format!("</{p}Address>\n")
+    }
+
+    /// A named feature of INSPIRE addresses (a street, an administrative unit of a level, a place).
+    fn inspire_name(prefix: &str, kind: &str, id: &str, name: &str, level: Option<&str>) -> String {
+        let p = prefix;
+        let level = level.map(|l| format!("<{p}level xlink:href=\"http://inspire.ec.europa.eu/codelist/AdministrativeHierarchyLevel/{l}\"/>\n")).unwrap_or_default();
+        format!("<{p}{kind} gml:id=\"{id}\">\n<{p}inspireId><base:Identifier><base:localId>{kind}_DENI0001</base:localId></base:Identifier></{p}inspireId>\n<{p}name>\n<gn:GeographicalName>\n<gn:language>deu</gn:language>\n<gn:spelling>\n<gn:SpellingOfName>\n<gn:text>{name}</gn:text>\n<gn:script>Latn</gn:script>\n</gn:SpellingOfName>\n</gn:spelling>\n</gn:GeographicalName>\n</{p}name>\n{level}</{p}{kind}>\n")
+    }
+
+    const AD_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<base:SpatialDataSet xmlns:ad=\"http://inspire.ec.europa.eu/schemas/ad/4.0\" xmlns:base=\"http://inspire.ec.europa.eu/schemas/base/3.3\" xmlns:gml=\"http://www.opengis.net/gml/3.2\">\n";
+    const WFS_HEAD: &str = "<?xml version='1.0' encoding='utf-8'?><wfs:FeatureCollection xmlns=\"http://inspire.ec.europa.eu/schemas/ad/4.0\" xmlns:wfs=\"http://www.opengis.net/wfs/2.0\" xmlns:gml=\"http://www.opengis.net/gml/3.2\">\n";
+
+    #[test]
+    fn reads_thuringias_inspire_addresses() {
+        // as Thuringia's file has them: the addresses first, their names after, references within the file
+        let refs: Vec<String> = ["AdminUnitName_16", "ThoroughfareName_1605100001001", "AdminUnitName_160", "AdminUnitName_16051", "AdminUnitName_16051000"].iter().map(|r| format!("#{r}")).collect();
+        let epsg = "http://www.opengis.net/def/crs/EPSG/0/25832";
+        let gml = [
+            AD_HEAD.to_string(),
+            inspire_address("ad:", "Address_1", epsg, "642331.705 5649942.648", &[("12", "addressNumber"), ("a", "addressNumberExtension")], &refs),
+            inspire_address("ad:", "Address_2", epsg, "642400 5649900", &[], &refs),
+            inspire_name("ad:", "AdminUnitName", "AdminUnitName_16", "Thüringen", Some("2ndOrder")),
+            "<ad:AdminUnitName gml:id=\"AdminUnitName_160\"><ad:name><gn:GeographicalName><gn:spelling><gn:SpellingOfName><gn:text></gn:text></gn:SpellingOfName></gn:spelling></gn:GeographicalName></ad:name><ad:level xlink:href=\"http://inspire.ec.europa.eu/codelist/AdministrativeHierarchyLevel/3rdOrder\"></ad:level></ad:AdminUnitName>\n".to_string(),
+            inspire_name("ad:", "AdminUnitName", "AdminUnitName_16051", "Kreisfreie Stadt Erfurt", Some("4thOrder")),
+            inspire_name("ad:", "AdminUnitName", "AdminUnitName_16051000", "Erfurt", Some("6thOrder")),
+            inspire_name("ad:", "ThoroughfareName", "ThoroughfareName_1605100001001", "Anger", None),
+            "</base:SpatialDataSet>\n".to_string(),
+        ]
+        .concat();
+        let (n, out) = read_zip(&[("hk_ad_2025_Q1_25832.gml", &gml)]);
+        // the address without a number is none
+        assert_eq!(n, 1);
+        let r = &out[0];
+        assert_eq!((r.0.as_str(), r.1.as_str(), r.2.as_str(), r.3.as_str(), r.4.as_str(), r.5.as_str()), ("Anger", "12a", "", "Erfurt", "", "DE-TH"));
+        assert!((r.6.lat_deg() - 50.98).abs() < 0.05 && (r.6.lon_deg() - 11.03).abs() < 0.05, "{:?}", r.6);
+    }
+
+    #[test]
+    fn reads_lower_saxonys_inspire_addresses_in_pieces() {
+        // as inspire_ad_wfs.py keeps Lower Saxony's: tiles of addresses (an address on two tiles' edge in both), the
+        // names in a piece of their own, after; no prefix, references by URI, the CRS's name in lower case
+        let uri = |id: &str| format!("https://registry.gdi-de.org/id/de.ni.land.geobasisdaten.inspire.ad.alkis/{id}");
+        let epsg = "http://www.opengis.net/def/crs/epsg/0/25832";
+        let a = inspire_address(
+            "",
+            "Address_A",
+            epsg,
+            "550000 5800000",
+            &[("7", "addressNumber"), ("1", "addressNumberExtension")],
+            &["AdminUnitName_03241001", "ThoroughfareName_0324100100001", "AddressAreaName_0324100101", "PostalDescriptor_30159", "AdminUnitName_03"].map(uri),
+        );
+        let b = inspire_address("", "Address_B", epsg, "550100 5800100", &[("3", "addressNumber")], &["AdminUnitName_03", "AdminUnitName_03241001", "ThoroughfareName_0324100100002"].map(uri));
+        let elsewhere = inspire_address("", "Address_C", "http://www.opengis.net/def/crs/EPSG/0/4258", "52.37 9.74", &[("5", "addressNumber")], &["AdminUnitName_03241001", "ThoroughfareName_0324100100002"].map(uri));
+        let member = |s: &str| format!("<wfs:member>\n{s}</wfs:member>\n");
+        let tile1 = [WFS_HEAD.to_string(), member(&a), "</wfs:FeatureCollection>\n".to_string()].concat();
+        let tile2 = [WFS_HEAD.to_string(), member(&a), member(&b), member(&elsewhere), "</wfs:FeatureCollection>\n".to_string()].concat();
+        let postal = "<PostalDescriptor gml:id=\"PostalDescriptor_30159\">\n<postName><gn:GeographicalName><gn:spelling><gn:SpellingOfName><gn:text>Hannover</gn:text></gn:SpellingOfName></gn:spelling></gn:GeographicalName></postName>\n<postCode>30159</postCode>\n</PostalDescriptor>\n";
+        let names = [
+            WFS_HEAD.to_string(),
+            member(&inspire_name("", "AdminUnitName", "AdminUnitName_03", "Niedersachsen", Some("2ndOrder"))),
+            member(&inspire_name("", "AdminUnitName", "AdminUnitName_03241001", "Hannover", Some("6thOrder"))),
+            member(&inspire_name("", "ThoroughfareName", "ThoroughfareName_0324100100001", "Kröpcke", None)),
+            member(&inspire_name("", "ThoroughfareName", "ThoroughfareName_0324100100002", "A &amp; B", None)),
+            member(&inspire_name("", "AddressAreaName", "AddressAreaName_0324100101", "Mitte", None)),
+            member(postal),
+            "</wfs:FeatureCollection>\n".to_string(),
+        ]
+        .concat();
+        let (n, out) = read_zip(&[("addresses-540000-5790000-10000.gml", &tile1), ("addresses-550000-5800000-10000.gml", &tile2), ("admin.gml", &names)]);
+        assert_eq!(n, 2);
+        let rows: Vec<_> = out.iter().map(|r| (r.0.as_str(), r.1.as_str(), r.2.as_str(), r.3.as_str(), r.4.as_str(), r.5.as_str())).collect();
+        assert_eq!(rows, [("Kröpcke", "7/1", "30159", "Hannover", "Mitte", "DE-NI"), ("A & B", "3", "", "Hannover", "", "DE-NI")]);
+        assert!((out[0].6.lat_deg() - 52.35).abs() < 0.05 && (out[0].6.lon_deg() - 9.73).abs() < 0.05, "{:?}", out[0].6);
     }
 
     /// A shapefile of points and its table, as Bremen's are written.

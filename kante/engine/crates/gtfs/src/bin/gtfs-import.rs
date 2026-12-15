@@ -6,13 +6,14 @@
 //!             [--min-headway SECS] [--date YYYY-MM-DD] [--check FILE]
 //!             [--dump-sample N FILE] [--station DIDOK|NAME]... [--names TEXT|~N|=ID-PREFIX]...
 //! gtfs-import --data DIR --regions ch,de,at [--today YYYY-MM-DD] [--join-report FILE]
-//!             [--train NUMBER]... [--inland OPERATOR|all]... [--out FILE | --no-save] [--date YYYY-MM-DD]
+//!             [--train NUMBER]... [--inland OPERATOR|all]... [--numbers FILE] [--out FILE | --no-save] [--date YYYY-MM-DD]
 //! ```
 //! The second form imports the feeds of several regions (`kante_core::region`) from a data directory into one
 //! timetable, as `kante build --regions` does, and prints the join's report; `--train` prints every trip with
 //! that train number on `--date`: its calls with platforms, its aliases and what it continues as; `--inland`
 //! the patterns of an operator (part of its name, or `all`) that call inside a region which keeps the rides
-//! inside it for its own feeds, the calls inside in brackets.
+//! inside it for its own feeds, the calls inside in brackets; `--numbers` writes every station trains call at, of a
+//! country that has station numbers, as TSV (key, name, number: 0 where none), to check them.
 //! Paths default to `data/raw/gtfs/gtfs.zip`, `data/raw/atlas` and
 //! `data/built/timetable.bin` under the project root (found from the current
 //! directory or its parents). `--check FILE` loads an existing cache instead
@@ -23,7 +24,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use kante_core::time::{self, Date};
 use kante_core::*;
-use kante_gtfs::{feed_inputs, import_feeds, verify, FeedInput, ImportReport};
+use kante_gtfs::{feed_inputs, import_feeds, number_sources, station_numbers, verify, FeedInput, ImportReport};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -67,6 +68,7 @@ fn main() -> Result<()> {
     let mut trains: Vec<u64> = Vec::new();
     let mut names: Vec<String> = Vec::new();
     let mut inland: Vec<String> = Vec::new();
+    let mut numbers_out: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut val = |name: &str| args.next().ok_or_else(|| anyhow!("{name} needs a value"));
@@ -87,6 +89,7 @@ fn main() -> Result<()> {
             "--train" => trains.push(val("--train")?.parse().context("--train NUMBER")?),
             "--names" => names.push(val("--names")?),
             "--inland" => inland.push(val("--inland")?),
+            "--numbers" => numbers_out = Some(val("--numbers")?.into()),
             "--dump-sample" => {
                 let n = val("--dump-sample")?.parse().context("--dump-sample N FILE")?;
                 dump = Some((n, val("--dump-sample")?.into()));
@@ -129,7 +132,13 @@ fn main() -> Result<()> {
             if let Err(e) = imported.join.check() {
                 println!("JOIN CHECK FAILED: {e:#}");
             }
-            (imported.timetable, Some(imported.reports.remove(0)))
+            let (sources, missing) = number_sources(dir, &regions);
+            for m in &missing {
+                println!("WARNING: {m}");
+            }
+            let mut tt = imported.timetable;
+            println!("{}", station_numbers(&mut tt, &sources)?);
+            (tt, Some(imported.reports.remove(0)))
         }
         None => {
             println!("importing {}\n  atlas: {}", gtfs.display(), atlas.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(none)".into()));
@@ -175,6 +184,10 @@ fn main() -> Result<()> {
         }
     }
 
+    if let Some(path) = &numbers_out {
+        write_numbers(&tt, path)?;
+        println!("\nwrote the station numbers to {}", path.display());
+    }
     verified?;
     if let Some((n, path)) = &dump {
         dump_sample(&tt, *n, path)?;
@@ -188,6 +201,20 @@ fn main() -> Result<()> {
     }
     println!("peak RSS overall: {} MB", peak_rss_mb().unwrap_or(0));
     Ok(())
+}
+
+/// `--numbers`: every station trains call at, of a country some station has a number in, as TSV: its key, its
+/// name and its number (0 where none).
+fn write_numbers(tt: &Timetable, path: &Path) -> Result<()> {
+    use std::fmt::Write as _;
+    let n = tt.stations.len() as StationIdx;
+    let countries: Vec<&str> = (0..n).filter(|&s| tt.station_number(s) != 0).map(|s| tt.station_country(s)).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    let rail = Mode::Rail.bit() | Mode::RackRail.bit();
+    let mut out = String::from("key\tname\tnumber\n");
+    for s in (0..n).filter(|&s| tt.stations[s as usize].modes & rail != 0 && countries.contains(&tt.station_country(s))) {
+        let _ = writeln!(out, "{}\t{}\t{}", tt.station_key(s), tt.station_name(s), tt.station_number(s));
+    }
+    std::fs::write(path, out).with_context(|| format!("write {}", path.display()))
 }
 
 /// The patterns of the operators named `query` (part of the name; "all": every one) that carry the inland mark:

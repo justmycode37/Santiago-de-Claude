@@ -204,7 +204,13 @@ pub fn run(args: &Args) -> Result<()> {
             }
             eprintln!("   join: {} (report: {})", imported.join.summary(), report.display());
             imported.join.check()?;
-            let tt = imported.timetable;
+            let mut tt = imported.timetable;
+            // the stations' railway numbers, from the regions' station registries (kante_gtfs's `numbers`)
+            let (sources, missing) = kante_gtfs::number_sources(&data, &picked);
+            for m in &missing {
+                eprintln!("   warning: {m}");
+            }
+            eprintln!("   {}", kante_gtfs::station_numbers(&mut tt, &sources)?);
             // the invariants every reader relies on, as gtfs-import checks them: a timetable that breaks one is not saved
             let t = Instant::now();
             kante_gtfs::verify(&tt).context("timetable verify")?;

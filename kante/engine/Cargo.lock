@@ -719,8 +719,10 @@ name = "kante-gtfs"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
  "kante-core",
  "memchr",
+ "quick-xml",
  "rayon",
  "rustc-hash",
  "serde",

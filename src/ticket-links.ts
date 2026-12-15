@@ -20,6 +20,9 @@ export interface TicketEnd {
   /** Its id, as the engine gives it ("st:Parentch:1:sloid:7000", "st:Parent8000105", "st:de:11000:900003201") or a
    *  UIC / EVA number: the shops get the number where the id carries one (uicNumberOf()). */
   id: string;
+  /** Its railway number (EVA) where the id does not say it: what the engine sends with a German or Austrian
+   *  station's quay (`Quay.stationNumber`, 8000105 for Frankfurt (Main) Hbf). */
+  number?: number | null;
   /** Its country, lowercase ("de"), where known otherwise (else read from the id). */
   country?: string | null;
 }
@@ -55,7 +58,8 @@ export function ticketLinkFor(a: TicketEnd, b: TicketEnd, depMs: number): Ticket
   if (!Number.isFinite(depMs)) return null;
   const t = ticketTime(depMs);
   const day = `${t.year}-${t.month}-${t.day}`;
-  const ea = uicNumberOf(a.id), eb = uicNumberOf(b.id);
+  const numberOf = (e: TicketEnd) => (e.number ? String(e.number) : uicNumberOf(e.id));
+  const ea = numberOf(a), eb = numberOf(b);
   const link = (url: string, exact: boolean): TicketLink => ({ shop, label: SHOP_LABEL[shop], url, exact });
   if (shop === 'sbb') {
     if (!ea || !eb) return link('https://www.sbb.ch/en', false);
