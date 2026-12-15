@@ -389,7 +389,12 @@ mod tests {
         };
         edit(&mut tt);
         let dir = std::env::temp_dir().join(format!("kante-grpc-test-{}", std::process::id()));
-        Service { app: Arc::new(App::bare(tt)), shares: Shares::open(dir, String::new()) }
+        let mut app = App::bare(tt);
+        // (no footpaths, but of these stops: a change is looked for other ways in them)
+        for fp in [&mut app.fp_normal, &mut app.fp_step_free, &mut app.fp_few] {
+            fp.off = vec![0; app.tt.stops.len() + 1].into();
+        }
+        Service { app: Arc::new(app), shares: Shares::open(dir, String::new()) }
     }
 
     /// Refused as a client's mistake, because of the time.
@@ -985,6 +990,96 @@ mod tests {
             let at = time::to_unix(today, minutes * 60);
             let req = pb::PlanRequest { arrive_by, page: earlier.then(|| format!("e:{at}")), ..through_b(at, &[12 * 3600]) };
             assert_eq!(dep_arr(&s, req).await, want, "at {minutes}, earlier {earlier}, arrive by {arrive_by}");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_stay_arriving_by_a_time_searches_back_from_the_day_before() {
+        let today: Date = time::from_unix(now_unix()).0;
+        // by 07:30 tomorrow: yesterday's `t1` at 42:00 (today at 18:00), `t2` tomorrow at 06:30. (`t1` also
+        // runs tomorrow: a stop nothing calls at around the time asked is not searched from)
+        let s = bern_b_c_on([2520, 2535, 390, 410], [0b101, 0b100]);
+        let req = pb::PlanRequest { arrive_by: true, ..through_b(time::to_unix(today + 1, 450 * 60), &[]) };
+        assert_eq!(dep_arr(&s, req).await, [(time::to_unix(today, 18 * 3600), time::to_unix(today + 1, 410 * 60))]);
+    }
+
+    #[tokio::test]
+    async fn without_a_stay_an_earlier_page_s_last_search_is_from_the_day_before() {
+        let today: Date = time::from_unix(now_unix()).0;
+        // the page before 08:00: its last search is from yesterday, which knows no service of tomorrow's (`t2` at 00:20)
+        let s = bern_b_c_on([435, 450, 20, 40], [0b10, 0b100]);
+        let at = time::to_unix(today, 8 * 3600);
+        let req = pb::PlanRequest { page: Some(format!("e:{at}")), ..through_b(at, &[]) };
+        assert_eq!(dep_arr(&s, req).await, []);
+    }
+
+    #[tokio::test]
+    async fn a_ride_to_a_long_stay_is_found_whatever_else_could_still_run() {
+        // today's `t1` to `b`, 12 h there, `t2` the night after next at 00:20: also asked while a trip of yesterday's
+        // could still run, from a date that does not know `t2`'s day
+        let today: Date = time::from_unix(now_unix()).0;
+        for (times, asked) in [([1315, 1800, 20, 40], [354, 355, 360, 361]), ([1540, 2170, 20, 40], [579, 580, 730, 731])] {
+            let s = bern_b_c_on(times, [0b10, 0b1000]);
+            let want = vec![(time::to_unix(today, times[0] * 60), time::to_unix(today + 2, 40 * 60))];
+            for minutes in asked {
+                let req = through_b(time::to_unix(today, minutes * 60), &[12 * 3600]);
+                assert_eq!(dep_arr(&s, req).await, want, "{times:?} at {minutes}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_late_trip_of_the_night_before_is_ridden_to_a_stay() {
+        // yesterday's `t1` at 25:00, over by 25:10, runs 20 min late; 10 min at `b`, `t2` at 02:00
+        struct Late(Date, kante_core::TripLive);
+        impl kante_core::LiveView for Late {
+            fn trip(&self, d: Date, t: kante_core::TripIdx) -> Option<&kante_core::TripLive> {
+                (d == self.0 && t == 0).then_some(&self.1)
+            }
+            fn max_delay(&self) -> i32 {
+                20 * 60
+            }
+        }
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([1500, 1510, 120, 140], [0b1, 0b10]);
+        let late = kante_core::TripLive { dep_delay: vec![1200; 2], arr_delay: vec![1200; 2], ..Default::default() };
+        s.app.live.write().view = Some(Arc::new(Late(today - 1, late)));
+        // (the ride's timetable time, and the delay beside it)
+        let want = vec![(time::to_unix(today, 80 * 60), time::to_unix(today, 140 * 60))];
+        for (minutes, stay) in [(70, 600), (71, 600), (80, 600), (71, 0)] {
+            assert_eq!(dep_arr(&s, through_b(time::to_unix(today, minutes * 60), &[stay])).await, want, "at {minutes}, {stay} s");
+        }
+        assert_eq!(dep_arr(&s, through_b(time::to_unix(today, 81 * 60), &[600])).await, []);
+    }
+
+    #[tokio::test]
+    async fn the_best_way_through_a_stay_is_found_at_every_hour() {
+        // Every pairing of a ride of `t1` with one of `t2` after the stay, at most two service days apart, against the
+        // searches at every third hour: forward the first to arrive of the first sixteen hours with any, back from a
+        // time the last to leave.
+        let today: Date = time::from_unix(now_unix()).0;
+        let (h, days) = (3600, [0b0111_1111, 0b0101_0101]);
+        for [dep, arr] in [[60, 90], [700, 760], [1315, 1800], [1540, 2170], [2045, 2055], [2600, 2700]] {
+            for on in [20, 720, 1430, 1700, 2500] {
+                for days in [[days[0], days[1]], [days[1], days[0]], [days[1], days[1]]] {
+                    let s = bern_b_c_on([dep, arr, on, on + 20], days);
+                    for stay in [600, 5 * h, 12 * h] {
+                        let runs = |t: usize, at: i32| (0..7).filter(move |d| days[t] >> d & 1 == 1).map(move |d| (d, time::to_unix(today - 1 + d, at * 60)));
+                        let all: Vec<(i64, i64)> = runs(0, dep).flat_map(|(a, t1)| runs(1, on).filter(move |&(b, t2)| b.abs_diff(a) <= 2 && t2 >= t1 + (arr - dep) as i64 * 60 + stay as i64).map(move |(_, t2)| (t1, t2 + 20 * 60))).collect();
+                        for t in (24..72).step_by(3).map(|k| time::to_unix(today - 1, k * h)) {
+                            let first = [0, 16, 32].into_iter().find_map(|k| {
+                                let in_it = all.iter().filter(|j| (t + k * h as i64..=t + (k + 16) * h as i64).contains(&j.0));
+                                in_it.map(|j| j.1).min()
+                            });
+                            let got = dep_arr(&s, through_b(t, &[stay as u32])).await;
+                            assert_eq!(got.iter().map(|j| j.1).min(), first, "{dep} {arr} {on} {days:?} {stay}: from {}", t - time::to_unix(today, 0));
+                            let last = all.iter().filter(|j| j.1 <= t && j.0 >= t - (14 * h + stay) as i64).map(|j| j.0).max();
+                            let got = dep_arr(&s, pb::PlanRequest { arrive_by: true, ..through_b(t, &[stay as u32]) }).await;
+                            assert_eq!(got.iter().map(|j| j.0).max(), last, "{dep} {arr} {on} {days:?} {stay}: by {}", t - time::to_unix(today, 0));
+                        }
+                    }
+                }
+            }
         }
     }
 
