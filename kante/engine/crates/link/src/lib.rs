@@ -149,7 +149,7 @@ fn mem_log(tag: &str) {
 }
 
 /// Schema of the build-side incremental link cache (`links-cache.bin`).
-pub const LINKS_CACHE_SCHEMA: &str = "links-cache-v3";
+pub const LINKS_CACHE_SCHEMA: &str = "links-cache-v4";
 
 /// Coarse conformal cell size (metres) used to hash local walk-graph neighbourhoods for incremental linking.
 const WALK_HASH_CELL_M: f64 = 1024.0;
@@ -1152,8 +1152,9 @@ fn side_of(stop: &Stop, link: &StopLink, lines: &Lines, router: &WalkRouter, seg
             CarriagewayKind::Road => {
                 if pr.name == 0 {
                     // An unnamed lane (bus station, slip road): describe the named street beside it, if any.
-                    // Among roads at equal distance (e.g. meeting at a shared junction node), prefer the one
-                    // whose side bearing best matches the lane the stop stands on, then carriageway index.
+                    // Among roads at equal distance (e.g. meeting at a shared junction node), prefer one
+                    // whose whole geometry agrees on the side (`whole_street`), then the one whose side
+                    // bearing best matches the lane the stop stands on, then carriageway index.
                     let lane_side = pr.side_bearing();
                     if let Some(named) = nearest(k, point)
                         .into_iter()
@@ -1161,6 +1162,7 @@ fn side_of(stop: &Stop, link: &StopLink, lines: &Lines, router: &WalkRouter, seg
                         .min_by(|a, b| {
                             a.dist
                                 .total_cmp(&b.dist)
+                                .then_with(|| (!whole_street(a.name, point, a.side_bearing())).cmp(&!whole_street(b.name, point, b.side_bearing())))
                                 .then_with(|| angle_between(a.side_bearing(), lane_side).total_cmp(&angle_between(b.side_bearing(), lane_side)))
                                 .then(a.cw.cmp(&b.cw))
                         })
@@ -2415,6 +2417,41 @@ mod tests {
             assert_eq!(data.side_place(l), "Neumühle", "perp_first={perp_first}");
             assert_eq!(data.side_street(l), "", "whole_street disagrees across the bend (perp_first={perp_first})");
             assert_eq!(l.side_side, 2, "expected east side (2) matching bay lane (perp_first={perp_first})");
+        }
+    }
+
+    #[test]
+    fn side_of_unnamed_lane_prefers_consistent_street_over_inconsistent_stub() {
+        // Unnamed E-W bus lane (stop on south side) meets a junction where a consistent NNE street
+        // (`Avenue Comtes de Savoie`, whole_street = true, side NW) ties with a curved slip of
+        // `Rue des Remparts` whose tail aligns with the lane (side SW) but whose main way runs SSW
+        // (side NW, >60° away -> whole_street = false). The consistent street must win so we do not
+        // mix one street's place with another street's side.
+        for stub_first in [true, false] {
+            let mut w = World::new();
+            w.way(-30.0, 30.0, 0.0, 4, EdgeKind::Sidewalk, 0);
+            let add_stub = |w: &mut World| {
+                w.line(CarriagewayKind::Road, "Rue des Remparts", &[(13.5, -1.5), (12.95, 0.32), (12.12, 0.90)]);
+                w.line(CarriagewayKind::Road, "Rue des Remparts", &[(12.71, -6.38), (6.0, -25.0)]);
+            };
+            let add_consistent = |w: &mut World| {
+                w.line(CarriagewayKind::Road, "Avenue Comtes de Savoie", &[(12.12, 0.90), (16.22, 10.69)]);
+                w.line(CarriagewayKind::Road, "Avenue Comtes de Savoie", &[(16.22, 10.69), (20.80, 40.53)]);
+            };
+            if stub_first {
+                add_stub(&mut w);
+                add_consistent(&mut w);
+            } else {
+                add_consistent(&mut w);
+                add_stub(&mut w);
+            }
+            // Unnamed E-W access road north of the stop at (0, 0) (stop is on its south side).
+            w.line(CarriagewayKind::Road, "", &[(-30.0, 8.0), (1.77, 3.91), (12.12, 0.90)]);
+            w.stop(0.0, 0.0, "D", Mode::Bus);
+            let (data, _) = w.link();
+            let l = &data.links[0];
+            assert_eq!(data.side_street(l), "Avenue Comtes de Savoie", "stub_first={stub_first}");
+            assert_eq!(l.side_side, 7, "expected north-west side (7) of consistent street (stub_first={stub_first})");
         }
     }
 
