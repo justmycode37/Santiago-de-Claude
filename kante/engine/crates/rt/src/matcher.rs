@@ -154,21 +154,28 @@ fn trailing_number(s: &str) -> Option<u32> {
     tail.parse().ok()
 }
 
+/// True for a non-Swiss registry id (`de:...`, `at:...`, `fr:...`), so its trailing
+/// platform number (e.g. `de:08111:2590:1:5` -> `5`) is never misread as a Swiss DiDok.
 fn is_foreign_registry_id(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() >= 3 && b[2] == b':' && b[0].is_ascii_alphabetic() && b[1].is_ascii_alphabetic() && !b[..2].eq_ignore_ascii_case(b"ch")
 }
 
+/// A registry id (`ch:1:sloid:…`, `de:08111:6115:1:9`): two lowercase letters and a colon, as the import tells them
+/// (`kante_gtfs`'s `is_registry_id`).
 #[inline]
 fn is_registry_id(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() > 3 && b[2] == b':' && b[0].is_ascii_lowercase() && b[1].is_ascii_lowercase()
 }
 
-/// Per-feed id scoping: feed 0 uses bare ids, others use `<feed>:<id>` except shared registry ids.
+/// How one feed's live data names trips and stops: by the ids that feed gives them. The timetable keeps the first
+/// feed's as they are and every other's as `<feed id>:<id>` ([`Timetable::feed_scoped_id`]), but for registry ids,
+/// which all feeds share. A bare number is a DiDok number only in the feed that has Switzerland's stations.
 #[derive(Clone, Copy)]
 struct Scope<'a> {
     feed: FeedIdx,
+    /// The feed's id where its ids carry it (every feed but the first).
     prefix: Option<&'a str>,
     didok: bool,
 }
@@ -369,6 +376,8 @@ impl Matcher {
         Matcher { idx, options }
     }
 
+    /// Stops of feed `feed` that its live data names `r` (ASCII case-insensitive): its own stop id, as the import
+    /// scoped it, else a registry id (SLOID, DHID, IFOPT) as it is.
     pub fn stops_of_ref(&self, tt: &Timetable, feed: FeedIdx, r: &str) -> Vec<StopIdx> {
         Scope::of(tt, feed).map(|sc| self.scoped_stops(tt, sc, r)).unwrap_or_default()
     }
@@ -382,6 +391,10 @@ impl Matcher {
         found
     }
 
+    /// The station a stop reference of feed `feed`'s live data belongs to: a boarding point's or a stop's
+    /// registry id (SLOID, DHID, IFOPT), the feed's own stop or station id, a station registry key (first 3
+    /// DHID/IFOPT fields), a station alias id, or, in the feed that has Switzerland's stations, a DiDok number /
+    /// `…:ScheduledStopPoint:<didok>`.
     pub fn station_of_ref(&self, tt: &Timetable, feed: FeedIdx, r: &str) -> Option<StationIdx> {
         self.scoped_station(tt, Scope::of(tt, feed)?, r)
     }
@@ -406,16 +419,22 @@ impl Matcher {
             return Some(st);
         }
         if let Some(n) = sloid_number(r) {
+            // The service-point number of a Swiss SLOID is the DiDok number without the country prefix 85.
             return self.idx.station_by_sloid_num(n).or_else(|| self.idx.station_by_didok(8_500_000 + n));
         }
-        if !sc.didok || is_foreign_registry_id(r) { return None; }
+        if !sc.didok || is_foreign_registry_id(r) {
+            return None;
+        }
         self.idx.station_by_didok(trailing_number(r)?)
     }
 
+    /// Trips of feed `feed` carrying this Swiss journey id.
     pub fn trips_of_journey<'a>(&'a self, tt: &'a Timetable, feed: FeedIdx, journey_ref: &'a str) -> impl Iterator<Item = TripIdx> + 'a {
         self.idx.find_sjyid_ci(tt, journey_ref).filter(move |&t| tt.trip_feed(t) == feed)
     }
 
+    /// The trip of feed `feed` that the feed's own id `raw` names (not one of another feed: that is reached
+    /// through an alias, [`kante_core::TripAlias`]).
     pub fn trip_of_id(&self, tt: &Timetable, feed: FeedIdx, raw: &str) -> Option<TripIdx> {
         self.idx.find_trip_ci(tt, &Scope::of(tt, feed)?.local(raw)).filter(|&t| tt.trip_feed(t) == feed)
     }
@@ -574,7 +593,16 @@ impl Matcher {
         Ok(out.remove(0))
     }
 
-    /// Match one journey of timetable feed `feed` (by trip id + aliases, journey id, or fallback) into `out`.
+    /// Match one journey that a live source of timetable feed `feed` reports, and append its overlays to `out`.
+    ///
+    /// Ids and stop references are that feed's own, scoped as the import scoped them
+    /// ([`Timetable::feed_scoped_id`]); another feed's trip is reached only through an alias the join wrote
+    /// ([`kante_core::TripAlias`]). In this order, the first that finds something:
+    ///
+    /// 1. the trip id: the feed's trip with that id, and the trips the join kept for it (a stretch of another feed's
+    ///    trip, a piece of the cut trip), each on its own service date: an overlay each;
+    /// 2. the Swiss journey id: the feed's trip with that id that fits the calls best (± 1 day);
+    /// 3. the stops and aimed times: the feed's trip that fits them.
     pub fn match_journey(&self, tt: &Timetable, feed: FeedIdx, j: &RtJourney, out: &mut Vec<MatchedTrip>) -> Result<(), Unmatched> {
         let sc = Scope::of(tt, feed).ok_or(Unmatched::NotFound)?;
         let day = time::parse_date(&j.operating_day).ok_or(Unmatched::BadDay)?;
