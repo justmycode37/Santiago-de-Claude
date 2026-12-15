@@ -7,7 +7,6 @@
 //! search takes one (or makes one when none is free) and gives it back, so there are as many as searches ran at once,
 //! and [`trim`] lets go of those nobody took for a while.
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
@@ -49,6 +48,16 @@ impl<T: Send + 'static> Pool<T> {
         self.give(s);
         r
     }
+
+    /// Drops up to `n` free working sets, the longest unused first: a search that makes its own takes their room.
+    pub fn shed(&'static self, n: usize) {
+        let old: Vec<(Instant, Box<T>)> = {
+            let mut idle = self.idle.lock().unwrap_or_else(|e| e.into_inner());
+            let n = n.min(idle.len());
+            idle.drain(..n).collect()
+        };
+        drop(old);
+    }
 }
 
 impl<T: Send + 'static> Trim for Pool<T> {
@@ -64,19 +73,21 @@ impl<T: Send + 'static> Trim for Pool<T> {
     }
 }
 
-static RELEASED: AtomicBool = AtomicBool::new(false);
-
-/// A working set made for one search and not kept was dropped: the next [`trim`] counts it, so that the caller hands
-/// the memory back to the system as for a pool's.
-pub fn released() {
-    RELEASED.store(true, Relaxed);
-}
-
-/// Drops the working sets of every pool that nobody took for `after`; how many (and one for those [`released`]).
+/// Drops the working sets of every pool that nobody took for `after`; how many.
 pub fn trim(after: Duration) -> usize {
     let pools: Vec<&'static dyn Trim> = POOLS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let now = Instant::now();
-    pools.iter().map(|p| p.trim(now, after)).sum::<usize>() + RELEASED.swap(false, Relaxed) as usize
+    pools.iter().map(|p| p.trim(now, after)).sum()
+}
+
+/// Memory a search let go of goes back to the system now (glibc keeps freed blocks of up to 32 MB in its arenas until
+/// trimmed), not at the next [`trim`].
+pub fn released() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim only releases free heap memory; no Rust object is touched.
+    unsafe {
+        libc::malloc_trim(0);
+    }
 }
 
 #[cfg(test)]
@@ -102,9 +113,15 @@ mod tests {
         assert_eq!(trim(Duration::from_secs(3600)), 0);
         assert_eq!(trim(Duration::ZERO), 2);
         assert_eq!(P.with(|v| v[0]), 0);
-        // one dropped outside the pools counts once
-        released();
-        assert_eq!(trim(Duration::from_secs(3600)), 1);
-        assert_eq!(trim(Duration::from_secs(3600)), 0);
+        // shed: the oldest first, no more than there are
+        let (x, y) = (P.take(), P.take());
+        let yp = y.as_ptr();
+        P.give(x);
+        P.give(y);
+        P.shed(1);
+        let z = P.take();
+        assert_eq!(z.as_ptr(), yp);
+        P.shed(5);
+        assert_eq!(trim(Duration::ZERO), 0);
     }
 }

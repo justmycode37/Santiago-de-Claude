@@ -362,12 +362,20 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
     if q.via.is_empty() {
         SCRATCH.with(|s| run(rt, &days, q, s))
     } else {
-        // shortcut: labels allocated and cleared afresh per search, not kept (see SCRATCH); if via plans get frequent,
-        // keep them within what SCRATCH keeps
-        let js = run(rt, &days, q, &mut Scratch::default());
-        // (freed, it may stay in the allocator's arenas: the server's trim hands it back)
-        kante_core::pool::released();
-        js
+        // A via search's labels are not kept (they would stay beside the plain ones): it makes its own, in the room of
+        // as many idle plain sets, so the sets in memory are no more than plain searches alone make. Its memory goes
+        // back to the system when it ends, also when it panics.
+        // shortcut: a plain search after it allocates the sets it shed again; pool label layers across both kinds if that
+        // shows in plain times
+        struct Fresh(Scratch);
+        impl Drop for Fresh {
+            fn drop(&mut self) {
+                drop(std::mem::take(&mut self.0));
+                kante_core::pool::released();
+            }
+        }
+        SCRATCH.shed(q.via.len().min(MAX_VIA) + 1);
+        run(rt, &days, q, &mut Fresh(Scratch::default()).0)
     }
 }
 

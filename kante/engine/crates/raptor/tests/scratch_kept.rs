@@ -8,7 +8,7 @@ static ALLOC: kante_core::mem::CountingAlloc = kante_core::mem::CountingAlloc;
 #[path = "../src/testutil.rs"]
 mod testutil;
 
-use kante_core::mem::heap;
+use kante_core::mem::{heap, heap_peak, reset_peak};
 use kante_core::Mode;
 use kante_raptor::{Query, Router, Via};
 use std::sync::Arc;
@@ -40,12 +40,21 @@ fn via_searches_keep_no_more_than_plain_ones() {
     plan(&[]);
     let plain = heap();
     assert!(plain > 0, "the counting allocator is not in use");
+    // one set of labels: 313 bytes per stop
+    let layer = 10_005 * 313;
+    reset_peak();
     plan(&three);
+    // the 3-via search's four sets take the idle plain set's room: three more at most, not four
+    let peak = heap_peak();
     plan(&one);
     plan(&[]);
     let mixed = heap();
-    // one set of labels: 313 bytes per stop
-    let layer = 10_005 * 313;
-    eprintln!("kept after a plain search {:.1} MB; after plain, 3-via, 1-via, plain {:.1} MB", plain as f64 / 1e6, mixed as f64 / 1e6);
+    eprintln!(
+        "kept after a plain search {:.1} MB; after plain, 3-via, 1-via, plain {:.1} MB; at most {:.1} MB during the 3-via search",
+        plain as f64 / 1e6,
+        mixed as f64 / 1e6,
+        peak as f64 / 1e6
+    );
+    assert!(peak < plain + 3 * layer + layer / 4, "the 3-via search held {} bytes more", peak - plain);
     assert!(mixed < plain + layer / 4, "via searches kept {} bytes more", mixed as isize - plain as isize);
 }
