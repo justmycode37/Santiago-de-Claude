@@ -10,7 +10,8 @@
 # - config.env (deploy.sh, refresh-data.sh): what it sets reaches fetch-data.sh
 # - pack_release, unpack_release (deploy.sh): the caches of the release before are packed while nothing runs from it,
 #   and unpacked whole before one does, also after a run cut short
-# - colour_lists (deploy.sh): copies line colours only on change, no-ops on old checkouts, fails on write error
+# - colour_lists (deploy.sh): Switzerland's line colours are put where the build reads it, copied only when they
+#   differ; a checkout from before them does nothing; a list that cannot be put in place fails the build
 # - border() (kante/scripts/fetch-data.sh): no binary or timetable to cut the countries around with is an error on the
 #   engine's host (KANTE_REQUIRE_BORDER), a warning elsewhere
 set -euo pipefail
@@ -284,11 +285,13 @@ echo KANTE_GTFS_DATASET=timetable-2030-gtfs2020 >"$tmp/cfg/config.env"
 line=$(grep -m1 '^want=' deploy/refresh-data.sh)
 check "refresh-data.sh wants the dataset config.env names (else it rebuilds every night)" [ "$(KANTE_GTFS_DATASET=timetable-2030-gtfs2020 bash -c "repo=.; $line"'; echo "$want"')" == timetable-2030-gtfs2020 ]
 
-# --- colour_lists
-co=$tmp/checkout; ROOT=$tmp/host
-mkdir -p "$co/kante/scripts" "$co/tools" "$ROOT/raw"
+# --- colour_lists: Switzerland's line colours, by fetch-data.sh --colours, in a checkout of its own (run from it)
+co=$tmp/checkout
+mkdir -p "$co/kante/scripts" "$co/tools"
 cp kante/scripts/fetch-data.sh "$co/kante/scripts/"
 printf 'sbb\tS3\t3971B8\n' >"$co/tools/line-colors.tsv"
+ROOT=$tmp/host
+mkdir -p "$ROOT/raw"
 lists() { (cd "$co" && colour_lists) >"$tmp/log" 2>&1; }
 check "the list put where the build reads it" lists
 check "  as it is" cmp -s "$co/tools/line-colors.tsv" "$ROOT/raw/colours/ch-lines.tsv"
@@ -298,10 +301,12 @@ check "  its time kept" [ "$(date -r "$ROOT/raw/colours/ch-lines.tsv" +%Y)" == 2
 printf 'sbb\tS3\t000000\n' >"$co/tools/line-colors.tsv"
 check "a new list: put" lists
 check "  as it is" cmp -s "$co/tools/line-colors.tsv" "$ROOT/raw/colours/ch-lines.tsv"
-rm -rf "$ROOT/raw/colours"; mkdir -p "$ROOT/raw/colours/ch-lines.tsv"
+rm -rf "$ROOT/raw/colours"
+mkdir -p "$ROOT/raw/colours/ch-lines.tsv"
 check "a list that cannot be put in place: the build fails" eval '! lists'
 check "  and the log says why" grep -q "error: Switzerland's line colours could not be put" "$tmp/log"
-rm -rf "$ROOT/raw/colours"; grep -v -- '--colours' kante/scripts/fetch-data.sh >"$co/kante/scripts/fetch-data.sh"
+rm -rf "$ROOT/raw/colours"
+grep -v -- '--colours' kante/scripts/fetch-data.sh >"$co/kante/scripts/fetch-data.sh"
 check "a checkout from before the list: nothing to do" lists
 check "  nothing put" [ ! -e "$ROOT/raw/colours" ]
 
