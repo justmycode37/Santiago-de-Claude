@@ -22,31 +22,18 @@ const MAGIC: &[u8; 8] = b"KANTE\0\0\x02";
 const END: &[u8; 8] = b"KANTEEND";
 const TRAILER: usize = 8 * 3 + 8;
 
-/// Write `value` to `path` atomically (temp file + rename). `schema` is a caller-chosen version string; bump it
-/// whenever the struct layout changes.
-pub fn save<T: Serialize>(path: &Path, schema: &str, value: &T) -> Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
+fn write_framed(path: &Path, schema: &str, body: impl FnOnce(BufWriter<File>, u64) -> Result<(Box<dyn Write>, u64, Vec<u8>)>) -> Result<()> {
+    if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
     let tmp = path.with_extension("tmp");
     {
         let mut w = BufWriter::with_capacity(8 << 20, File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?);
-        w.write_all(MAGIC)?;
         let s = schema.as_bytes();
+        w.write_all(MAGIC)?;
         w.write_all(&(s.len() as u32).to_le_bytes())?;
         w.write_all(s)?;
-        let pos = (MAGIC.len() + 4 + s.len()) as u64;
-        // (serialize_into, not serialize: that one serialises twice, the first time to measure, and would write the
-        // arrays twice)
-        let mut header = Vec::new();
-        let (r, sink) = flat::with_sink(Sink { w: Box::new(w), pos }, || bincode::serialize_into(&mut header, value));
-        r?;
-        let Sink { mut w, pos } = sink;
+        let (mut w, pos, header) = body(w, (MAGIC.len() + 4 + s.len()) as u64)?;
         w.write_all(&header)?;
-        let len = pos + header.len() as u64 + TRAILER as u64;
-        for v in [pos, header.len() as u64, len] {
-            w.write_all(&v.to_le_bytes())?;
-        }
+        for v in [pos, header.len() as u64, pos + header.len() as u64 + TRAILER as u64] { w.write_all(&v.to_le_bytes())?; }
         w.write_all(END)?;
         w.flush()?;
     }
@@ -54,45 +41,31 @@ pub fn save<T: Serialize>(path: &Path, schema: &str, value: &T) -> Result<()> {
     Ok(())
 }
 
-/// [`save`] for a value too large to hold, made a part at a time: its arrays, in the order the value serialises them,
-/// are copied from `arrays` (files of their items' raw bytes, `size` bytes an item), and `header` gives the value with
-/// each array as its place in the file, (offset, items): what an array serialises as when [`save`] writes it. The
-/// file is the one [`save`] writes for the value with those arrays, byte for byte; [`load`] reads it alike.
+/// Write `value` to `path` atomically (temp file + rename).
+pub fn save<T: Serialize>(path: &Path, schema: &str, value: &T) -> Result<()> {
+    write_framed(path, schema, |w, pos| {
+        let mut header = Vec::new();
+        let (r, sink) = flat::with_sink(Sink { w: Box::new(w), pos }, || bincode::serialize_into(&mut header, value));
+        r?;
+        Ok((sink.w, sink.pos, header))
+    })
+}
+
+/// [`save`] assembled from raw array files (`(path, item_size)`) so huge caches need not fit in RAM.
 pub fn save_from_files<H: Serialize>(path: &Path, schema: &str, arrays: &[(&Path, usize)], header: impl FnOnce(&[(u64, u64)]) -> H) -> Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("tmp");
-    {
-        let mut w = BufWriter::with_capacity(8 << 20, File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?);
-        w.write_all(MAGIC)?;
-        let s = schema.as_bytes();
-        w.write_all(&(s.len() as u32).to_le_bytes())?;
-        w.write_all(s)?;
-        let mut pos = (MAGIC.len() + 4 + s.len()) as u64;
+    write_framed(path, schema, |mut w, mut pos| {
         let mut placed = Vec::with_capacity(arrays.len());
         for &(file, size) in arrays {
             let pad = (flat::ALIGN - pos % flat::ALIGN) % flat::ALIGN;
             w.write_all(&[0u8; flat::ALIGN as usize][..pad as usize])?;
             pos += pad;
             let n = std::io::copy(&mut File::open(file).with_context(|| format!("open {}", file.display()))?, &mut w)?;
-            if size == 0 || n % size as u64 != 0 {
-                bail!("{}: {n} bytes, not items of {size}", file.display());
-            }
+            if size == 0 || n % size as u64 != 0 { bail!("{}: {n} bytes, not items of {size}", file.display()); }
             placed.push((pos, n / size as u64));
             pos += n;
         }
-        let head = bincode::serialize(&header(&placed))?;
-        w.write_all(&head)?;
-        let len = pos + head.len() as u64 + TRAILER as u64;
-        for v in [pos, head.len() as u64, len] {
-            w.write_all(&v.to_le_bytes())?;
-        }
-        w.write_all(END)?;
-        w.flush()?;
-    }
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+        Ok((Box::new(w), pos, bincode::serialize(&header(&placed))?))
+    })
 }
 
 /// Read a file [`save`] wrote: the header decoded, the arrays in place in the file mapped into memory.
@@ -195,31 +168,15 @@ mod tests {
     #[test]
     fn arrays_from_files_are_the_file_save_writes() {
         #[derive(Serialize, serde::Deserialize, PartialEq, Debug)]
-        struct T {
-            name: String,
-            a: Arr<u64>,
-            b: Arr<u32>,
-            c: Arr<f32>,
-        }
+        struct T { name: String, a: Arr<u64>, b: Arr<u32>, c: Arr<f32> }
         #[derive(Serialize)]
-        struct Head<'a> {
-            name: &'a str,
-            a: (u64, u64),
-            b: (u64, u64),
-            c: (u64, u64),
-        }
+        struct Head<'a> { name: &'a str, a: (u64, u64), b: (u64, u64), c: (u64, u64) }
         let dir = std::env::temp_dir().join(format!("kante-io-parts-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let v = T { name: "parts".into(), a: (0..1001u64).map(|x| x * 3).collect(), b: Arr::new(), c: vec![1.5f32, -2.0, 7.25].into() };
         save(&dir.join("whole.bin"), "t-1", &v).unwrap();
-        let raw = |name: &str, bytes: &[u8]| {
-            let p = dir.join(name);
-            std::fs::write(&p, bytes).unwrap();
-            p
-        };
-        let a = raw("a", &v.a.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<u8>>());
-        let b = raw("b", &[]);
-        let c = raw("c", &v.c.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<u8>>());
+        let raw = |name, bytes: &[u8]| { let p = dir.join(name); std::fs::write(&p, bytes).unwrap(); p };
+        let (a, b, c) = (raw("a", &v.a.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<_>>()), raw("b", &[]), raw("c", &v.c.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<_>>()));
         save_from_files(&dir.join("parts.bin"), "t-1", &[(&a, 8), (&b, 4), (&c, 4)], |at| Head { name: "parts", a: at[0], b: at[1], c: at[2] }).unwrap();
         assert_eq!(std::fs::read(dir.join("whole.bin")).unwrap(), std::fs::read(dir.join("parts.bin")).unwrap());
         assert_eq!(load::<T>(&dir.join("parts.bin"), "t-1").unwrap(), v);

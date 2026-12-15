@@ -26,8 +26,7 @@ use crate::timetable::{StopIdx, StrIdx};
 use serde::{Deserialize, Serialize};
 
 pub const WALKGRAPH_SCHEMA: &str = "walkgraph-v1";
-/// Schema tag of `links.bin`; bump on any change in its layout or in what the linking writes into it (a quay's side
-/// of the street, its links): `kante build` reruns a step only when an output's tag or an input changed, not its code.
+/// Schema tag of `links.bin`; bump on any layout or link-output change.
 pub const LINKS_SCHEMA: &str = "links-v7";
 pub const EXTRACT_SCHEMA: &str = "osm-extract-v2";
 
@@ -511,8 +510,7 @@ pub struct StopLink {
     pub side: SideInfo,
 }
 
-/// Flat read-in-place form of [`StopLink`], stored in [`LinkData::links`] with its street/place strings in
-/// [`LinkData::side_strings`].
+/// Flat read-in-place [`StopLink`] stored in [`LinkData::links`].
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
 pub struct FlatStopLink {
@@ -521,9 +519,7 @@ pub struct FlatStopLink {
     pub snap_frac: f32,
     pub snap_pos: LatLon,
     pub snap_dist_m: f32,
-    /// Index into [`LinkData::side_strings`]; 0 = empty.
     pub side_street: StrIdx,
-    /// Index into [`LinkData::side_strings`]; 0 = empty.
     pub side_place: StrIdx,
     pub side_dist_m: f32,
     pub side_line_bearing: i16,
@@ -532,15 +528,12 @@ pub struct FlatStopLink {
     pub osm_type: u8,
     pub side_side: u8,
     pub side_ref_kind: u8,
-    /// Zero.
     pub pad: u8,
 }
 
 impl FlatStopLink {
     #[inline]
-    pub fn snap(&self) -> Snap {
-        Snap { edge: self.snap_edge, frac: self.snap_frac, pos: self.snap_pos, dist_m: self.snap_dist_m }
-    }
+    pub fn snap(&self) -> Snap { Snap { edge: self.snap_edge, frac: self.snap_frac, pos: self.snap_pos, dist_m: self.snap_dist_m } }
 }
 
 /// Stop-to-stop walking connections, CSR by origin stop.
@@ -578,29 +571,18 @@ impl Footpaths {
     pub fn is_empty(&self) -> bool {
         self.to.is_empty()
     }
-    /// Merge the normal and step-free footpaths into the "fewer stairs" set: take
-    /// the step-free walk wherever it costs at most ~35 % + 40 s more.
+    /// Merge normal and step-free footpaths into "fewer stairs" (prefer step-free when <= 1.35× + 40 s).
     pub fn merge_few(normal: &Footpaths, step_free: &Footpaths) -> Footpaths {
         let n = normal.off.len().saturating_sub(1);
-        let mut off = Vec::with_capacity(n + 1);
-        let mut to_v = Vec::with_capacity(normal.to.len());
-        let mut var_m = Vec::with_capacity(normal.var_m.len());
-        let mut fix_s = Vec::with_capacity(normal.fix_s.len());
+        let (mut off, mut to_v, mut var_m, mut fix_s) = (Vec::with_capacity(n + 1), Vec::with_capacity(normal.to.len()), Vec::with_capacity(normal.var_m.len()), Vec::with_capacity(normal.fix_s.len()));
         let t = |v: u16, f: u16| walk_secs(v as f32, f as f32, DEFAULT_SPEED_MPS);
         for s in 0..n as u32 {
             off.push(to_v.len() as u32);
             for (to, v, f) in normal.from(s) {
-                let (mut bv, mut bf) = (v, f);
-                if s < step_free.off.len().saturating_sub(1) as u32 {
-                    if let Some((sv, sf)) = step_free.get(s, to) {
-                        if t(sv, sf) <= t(v, f) * 1.35 + 40.0 {
-                            (bv, bf) = (sv, sf);
-                        }
-                    }
-                }
-                to_v.push(to);
-                var_m.push(bv);
-                fix_s.push(bf);
+                let (bv, bf) = if s < step_free.off.len().saturating_sub(1) as u32 {
+                    step_free.get(s, to).filter(|&(sv, sf)| t(sv, sf) <= t(v, f) * 1.35 + 40.0).unwrap_or((v, f))
+                } else { (v, f) };
+                to_v.push(to); var_m.push(bv); fix_s.push(bf);
             }
         }
         off.push(to_v.len() as u32);
@@ -608,113 +590,52 @@ impl Footpaths {
     }
 }
 
-/// Output of the linker: one [`FlatStopLink`] per timetable Stop plus the
-/// precomputed footpaths for the normal, step-free and fewer-stairs profiles.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LinkData {
     pub links: Arr<FlatStopLink>,
-    /// Deduplicated street and place names for [`FlatStopLink`]; index 0 is `""`.
     pub side_strings: Strs,
-    /// Shortest walks for an unrestricted walker.
     pub normal: Footpaths,
-    /// Shortest walks without stairs or escalators (wheelchair rules).
     pub step_free: Footpaths,
-    /// Precomputed "fewer stairs" footpaths ([`Footpaths::merge_few`]).
     pub few: Footpaths,
-    /// What the links were made from: [`graph_fingerprint`] of the walk graph and
-    /// [`crate::Timetable::stops_fingerprint`] of the timetable (stops are linked by index, edges by number).
     pub graph: u64,
     pub timetable: u64,
-    /// [`crate::slopes_fingerprint`] of the slopes the footpaths were timed with (0: none, all flat).
     pub slopes: u64,
-    /// Bounding box of the walk graph nodes (sampled every 64th node, as `GetMeta.walk_bbox`), precomputed at build.
     pub walk_bbox: crate::geo::BBox,
 }
 
 impl Default for LinkData {
     fn default() -> Self {
-        LinkData {
-            links: Arr::default(),
-            side_strings: Strs::default(),
-            normal: Footpaths::default(),
-            step_free: Footpaths::default(),
-            few: Footpaths::default(),
-            graph: 0,
-            timetable: 0,
-            slopes: 0,
-            walk_bbox: crate::geo::BBox::empty(),
-        }
+        LinkData { links: Arr::default(), side_strings: Strs::default(), normal: Footpaths::default(), step_free: Footpaths::default(), few: Footpaths::default(), graph: 0, timetable: 0, slopes: 0, walk_bbox: crate::geo::BBox::empty() }
     }
 }
 
 impl LinkData {
-    /// Packs owned [`StopLink`]s into flat mapped arrays with deduplicated side strings.
     pub fn pack_links(links: &[StopLink]) -> (Arr<FlatStopLink>, Strs) {
         let mut strings = Strs::new();
         strings.push("");
         let mut seen: rustc_hash::FxHashMap<String, StrIdx> = rustc_hash::FxHashMap::default();
         let mut intern = |s: &str| -> StrIdx {
-            if s.is_empty() {
-                return 0;
-            }
-            if let Some(&i) = seen.get(s) {
-                return i;
-            }
+            if s.is_empty() { return 0; }
+            if let Some(&i) = seen.get(s) { return i; }
             let i = strings.len() as StrIdx;
             strings.push(s);
             seen.insert(s.to_string(), i);
             i
         };
-        let mut out = Vec::with_capacity(links.len());
-        for l in links {
-            out.push(FlatStopLink {
-                osm_id: l.osm_id,
-                snap_edge: l.snap.edge,
-                snap_frac: l.snap.frac,
-                snap_pos: l.snap.pos,
-                snap_dist_m: l.snap.dist_m,
-                side_street: intern(&l.side.street),
-                side_place: intern(&l.side.place),
-                side_dist_m: l.side.dist_m,
-                side_line_bearing: l.side.line_bearing,
-                matched: l.matched,
-                level: l.level,
-                osm_type: l.osm_type,
-                side_side: l.side.side,
-                side_ref_kind: l.side.ref_kind,
-                pad: 0,
-            });
-        }
+        let out: Vec<_> = links.iter().map(|l| FlatStopLink {
+            osm_id: l.osm_id, snap_edge: l.snap.edge, snap_frac: l.snap.frac, snap_pos: l.snap.pos, snap_dist_m: l.snap.dist_m,
+            side_street: intern(&l.side.street), side_place: intern(&l.side.place), side_dist_m: l.side.dist_m, side_line_bearing: l.side.line_bearing,
+            matched: l.matched, level: l.level, osm_type: l.osm_type, side_side: l.side.side, side_ref_kind: l.side.ref_kind, pad: 0,
+        }).collect();
         (out.into(), strings)
     }
-
-    #[inline]
-    pub fn side_street(&self, l: &FlatStopLink) -> &str {
-        self.side_strings.get(l.side_street as usize).unwrap_or("")
-    }
-
-    #[inline]
-    pub fn side_place(&self, l: &FlatStopLink) -> &str {
-        self.side_strings.get(l.side_place as usize).unwrap_or("")
-    }
-
-    /// Reconstructs an owned [`StopLink`] for stop `s` (for inspection tools and tests).
+    #[inline] pub fn side_street(&self, l: &FlatStopLink) -> &str { self.side_strings.get(l.side_street as usize).unwrap_or("") }
+    #[inline] pub fn side_place(&self, l: &FlatStopLink) -> &str { self.side_strings.get(l.side_place as usize).unwrap_or("") }
     pub fn stop_link(&self, s: StopIdx) -> StopLink {
         let l = &self.links[s as usize];
         StopLink {
-            matched: l.matched,
-            snap: l.snap(),
-            level: l.level,
-            osm_id: l.osm_id,
-            osm_type: l.osm_type,
-            side: SideInfo {
-                street: self.side_street(l).to_string(),
-                place: self.side_place(l).to_string(),
-                side: l.side_side,
-                ref_kind: l.side_ref_kind,
-                dist_m: l.side_dist_m,
-                line_bearing: l.side_line_bearing,
-            },
+            matched: l.matched, snap: l.snap(), level: l.level, osm_id: l.osm_id, osm_type: l.osm_type,
+            side: SideInfo { street: self.side_street(l).into(), place: self.side_place(l).into(), side: l.side_side, ref_kind: l.side_ref_kind, dist_m: l.side_dist_m, line_bearing: l.side_line_bearing },
         }
     }
 }
@@ -911,18 +832,12 @@ pub const RING_BREAK: [i16; 2] = [i16::MIN, i16::MIN];
 
 /// Changes whenever the graph does: nodes, edges (ends, kind, levels, flags, length) and every point of their
 /// geometry. Ties caches that refer to edges by number to the graph they were made for.
-pub fn graph_fingerprint(g: &WalkGraph) -> u64 {
-    graph_fingerprint_with(g, &|| {})
-}
+pub fn graph_fingerprint(g: &WalkGraph) -> u64 { graph_fingerprint_with(g, &|| {}) }
 
-/// [`graph_fingerprint`], calling `release` after each part of the graph read (to let the pages of a mapped graph
-/// go: [`crate::flat::Arr::release`]).
 pub fn graph_fingerprint_with(g: &WalkGraph, release: &dyn Fn()) -> u64 {
     const PART: usize = 1 << 20;
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: u64| {
-        h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
-    };
+    let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
     mix(g.nodes.len() as u64);
     mix(g.edges.len() as u64);
     for part in g.edges.chunks(PART) {
@@ -933,17 +848,11 @@ pub fn graph_fingerprint_with(g: &WalkGraph, release: &dyn Fn()) -> u64 {
         }
         release();
     }
-    for part in g.nodes.chunks(PART) {
-        for n in part {
-            mix(((n.lat as u32 as u64) << 32) | n.lon as u32 as u64);
+    for pts in [&g.nodes[..], &g.geom[..]] {
+        for part in pts.chunks(PART) {
+            for p in part { mix(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64); }
+            release();
         }
-        release();
-    }
-    for part in g.geom.chunks(PART) {
-        for p in part {
-            mix(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64);
-        }
-        release();
     }
     h
 }
