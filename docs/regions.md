@@ -142,9 +142,38 @@ border"). Every outside host the app, the engine and the builds reach is in
 
 - **gtfs.de**: DELFI's data stripped of DHIDs, platforms, transfers and colours.
 - **ÖBB's open GTFS** and **Wiener Linien's GTFS**: see Austria above.
-- **DB station data (RIS::Stations)**: needs an API account; would give German stations' EVA numbers.
+- **DB station data (RIS::Stations)**: paid; DB InfraGO's OpenStation (below) gives the EVA numbers in the open.
 - **BEV's 5 m terrain model** and Copernicus GLO-30: Mapterhorn is one source for both countries and read in ranges
   (Copernicus is a surface model, with buildings and trees).
 - **basemap.de and basemap.at**: German-only or Austrian-only, other schemas than swisstopo's; see
   [map-terrain.md](map-terrain.md), "Beyond the border".
-- **Traewelling's line-colours list** (CC0): not read; the feeds' own `route_color` is.
+- **Traewelling's line-colours list** (CC0): not read yet (below); the feeds' own `route_color` is.
+
+## Open sources found, not read yet
+
+Checked in December 2026: each downloads without an account, under the licence named. None is read by the build.
+
+| Source | Gives | Licence | Joins on |
+|---|---|---|---|
+| DB InfraGO OpenStation NeTEx (`bahnhof.de/daten/netex`, daily, 19 MB) | EVA number, RIL100, platform lengths and heights, accessibility for about 5,400 DB stations; the format changes on 2027-04-01 | CC0 | DHID |
+| DB InfraGO SIRI-FM (`bahnhof.de/daten/siri-lite/fm.xml`) | live state of 3,148 lifts and escalators | CC0 | station EVA |
+| Wikidata P954 (IBNR) | EVA numbers for about 91% of German and 76% of Austrian stations; P722 is the UIC number, which differs (Frankfurt Hbf 8000105 against 8011068) | CC0 | position and name |
+| `mvo-stops` (already fetched) | ÖBB station numbers (`extids_obb`) | Datenlizenz MVO | IFOPT |
+| Traewelling `line-colors.csv` | line colours; DELFI's coloured lines from 2.6% to about 26% | CC0 | DELFI agency id and line name |
+| Wiener Linien GTFS (36 MB) | Vienna's line colours | CC BY 4.0 | line name |
+| OpenHolidays data, Eurostat GISCO NUTS | school and public holidays for all three countries, and their areas | ODbL, CC BY 4.0 | region code |
+| Thuringia INSPIRE addresses (`geoproxy.geoportal-th.de`, ZIP, about 611,000) | house coordinates | CC BY 4.0 | — |
+| Lower Saxony INSPIRE addresses (WFS, 2,646,196, read in tiles) | house coordinates | CC BY 4.0 | — |
+| MVV `Haltestellen_Tarifzonen_s26.csv` | MVV fare zone of every stop: a single-journey fare inside Munich's network | CC BY | DHID |
+| ÖBB Relationspreise (`data.oebb.at`, PDF tables, 1–2 GB) | ÖBB standard single-journey fares between station pairs | CC BY 4.0 | station name |
+| MVV Regionalbus occupancy (`api.opendata-oepnv.de`, yearly CSV) | occupancy forecast per stop pair, regional buses only | CC BY 4.0 | DHID, line, time |
+
+Already on disk and not read: DELFI's and MVO's guaranteed transfers (`transfers.txt` type 1, skipped by
+`kante-gtfs`), DELFI's `pathways.txt` and `wheelchair_boarding`.
+
+Need an account, a contract or accepted terms (the owner's decision, not taken): VAO (Austria's only nationwide live
+data and platforms), ÖBB Infrastruktur's NeTEx (terms checkbox), DB OpenBoards (German platforms per train; terms
+forbid commercial redistribution), DB's GTFS data streams (by request), DB RIS::Transports (coach order and
+occupancy; railway undertakings only), VBB's and HVV's fare APIs (free key; HVV's terms allow free apps only), and
+Bavaria's addresses (only inside the 135 GB LoD2 building models). The Styrian buses' GTFS-RT feeds
+(`efa.verbundlinie.at`) state no licence.
