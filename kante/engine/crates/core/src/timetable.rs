@@ -32,7 +32,7 @@ pub const NONE: u32 = u32::MAX;
 
 /// Schema tag for the cache file; bump on any change in this module's layout or in what the import writes into it
 /// (a cache of the old tag is built again: `kante build` does not see code changes otherwise).
-pub const TIMETABLE_SCHEMA: &str = "timetable-v8";
+pub const TIMETABLE_SCHEMA: &str = "timetable-v9";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
@@ -515,6 +515,42 @@ pub struct Continuation {
     pub service: ServiceIdx,
 }
 
+/// What one side of a guaranteed connection names ([`Guarantee`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum GuaranteeScope {
+    /// Any vehicle at the stop (`id` is `NONE`).
+    Stop = 0,
+    /// A vehicle of the line `id` (a feed's `route_id`; every line the import made of that route).
+    Line = 1,
+    /// The trip `id`.
+    Trip = 2,
+}
+
+/// A guaranteed connection (`transfers.txt` type 1, GTFS's "timed transfer": the departing vehicle waits for the
+/// arriving one). Who arrives at `from_stop` with what `from_scope`/`from` name catches, at `to_stop`, what
+/// `to_scope`/`to` name. Every feed's rows, read by one rule; the router's use of them is its own (see
+/// `Timetable::guarantees`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub struct Guarantee {
+    pub from_stop: StopIdx,
+    pub to_stop: StopIdx,
+    pub from: u32,
+    pub to: u32,
+    pub from_scope: GuaranteeScope,
+    pub to_scope: GuaranteeScope,
+    /// Zero.
+    pub pad: [u8; 2],
+}
+
+impl Guarantee {
+    /// The order of [`Timetable::guarantees`].
+    pub fn key(&self) -> (StopIdx, StopIdx, GuaranteeScope, u32, GuaranteeScope, u32) {
+        (self.from_stop, self.to_stop, self.from_scope, self.from, self.to_scope, self.to)
+    }
+}
+
 /// Official minimum transfer time between two Stops (`transfers.txt` type 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
@@ -588,6 +624,8 @@ pub struct Timetable {
     pub continuations: Arr<Continuation>,
     /// Sorted by `(from, to)`.
     pub official_transfers: Arr<OfficialTransfer>,
+    /// Guaranteed connections, of every feed; sorted by [`Guarantee::key`], without duplicates.
+    pub guarantees: Arr<Guarantee>,
 
     // ---- several feeds in one timetable (kante/docs/ARCHITECTURE.md, "Several feeds in one timetable"). Everything below is read through the methods
     // (`trip_feed`, `stop_feed`, `station_key`, …): an array left empty (a hand-made timetable, a test's) answers
@@ -967,6 +1005,13 @@ impl Timetable {
         &self.continuations[lo..hi]
     }
 
+    /// The guaranteed connections from stop `s` ([`Guarantee`]).
+    pub fn guarantees_from(&self, s: StopIdx) -> &[Guarantee] {
+        let lo = self.guarantees.partition_point(|g| g.from_stop < s);
+        let hi = self.guarantees.partition_point(|g| g.from_stop <= s);
+        &self.guarantees[lo..hi]
+    }
+
     /// Official minimum transfer time between two stops, if the feed has one.
     pub fn official_transfer(&self, from: StopIdx, to: StopIdx) -> Option<u16> {
         self.official_transfers
@@ -1149,6 +1194,7 @@ crate::flat_enum!(Mode: u8);
 crate::flat_enum!(Precision: u8);
 crate::flat_enum!(QuayAccess: u8);
 crate::flat_enum!(PosSource: u8);
+crate::flat_enum!(GuaranteeScope: u8);
 crate::flat_struct!(Stop: u32, u32, u32, LatLon, u32, u32, i16, u16, Precision, QuayAccess, [u8; 2]);
 crate::flat_struct!(Station: u32, u32, LatLon, u32, u32, u16, u16);
 crate::flat_struct!(Agency: u32, u32);
@@ -1156,6 +1202,7 @@ crate::flat_struct!(Line: u32, u32, u32, u32, u16, Mode, u8);
 crate::flat_struct!(Pattern: u32, u32, u32, u32, u16, u16);
 crate::flat_struct!(StopPattern: u32, u16, u16);
 crate::flat_struct!(OfficialTransfer: u32, u32, u16, u16);
+crate::flat_struct!(Guarantee: u32, u32, u32, u32, GuaranteeScope, GuaranteeScope, [u8; 2]);
 crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);
 crate::flat_struct!(TripAlias: u32, u32, u32, u16, u16, u8, i8, [u8; 2]);
 crate::flat_struct!(StationAlias: u32, u32, u8, [u8; 3]);

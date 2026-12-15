@@ -64,6 +64,15 @@ pub struct ImportReport {
 
     // ---- transfers --------------------------------------------------------
     pub transfers_type1: u64,
+    /// Type 1 rows naming a stop, a route or a trip the feed does not have.
+    pub transfers_type1_unknown: u64,
+    /// Type 1 rows kept (`Timetable::guarantees`), by the narrowest side: a stop pair alone, a line, a trip.
+    pub guarantees_stop: u64,
+    pub guarantees_line: u64,
+    pub guarantees_trip: u64,
+    /// Type 1 rows with a stop or a side that is not in the timetable (a stop without calls; a trip the join
+    /// dropped, or whose piece does not call there).
+    pub guarantees_not_in_timetable: u64,
     pub transfers_other_type: u64,
     pub transfers_malformed: u64,
     /// Type 2 rows without route/trip restriction (candidates for `official_transfers`).
@@ -224,14 +233,23 @@ impl fmt::Display for ImportReport {
         )?;
         writeln!(
             f,
-            "  type 4 {} (unknown trip {}, unknown service {}, duplicate {})  type 1 {}  other {}  malformed {}",
+            "  type 4 {} (unknown trip {}, unknown service {}, duplicate {})  other {}  malformed {}",
             self.transfers_type4,
             self.continuations_unknown_trip,
             self.continuations_unknown_service,
             self.continuations_duplicate,
-            self.transfers_type1,
             self.transfers_other_type,
             self.transfers_malformed
+        )?;
+        writeln!(
+            f,
+            "  type 1 (guaranteed) {}: kept by stop pair {}, by line {}, by trip {}; unknown in the feed {}, not in the timetable {}",
+            self.transfers_type1,
+            self.guarantees_stop,
+            self.guarantees_line,
+            self.guarantees_trip,
+            self.transfers_type1_unknown,
+            self.guarantees_not_in_timetable
         )?;
         writeln!(
             f,

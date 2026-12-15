@@ -130,7 +130,14 @@ fn feed() -> Vec<(&'static str, String)> {
             &[S3, S3, "R1", "R1", "t1", "t7", "4", "", "TraCal_1"],
             &[S3, S3, "R1", "R1", "t1", "nope", "4", "", "TraCal_1"],
             &[S3, S3, "R1", "R1", "t1", "t6", "4", "", "TraCal_1"],
+            // guaranteed: a stop pair alone, a route pair, a trip pair; a trip the feed has not, a frequency template
+            // (no trip of its own in the timetable), a stop without calls
             &[S3, S3, "", "", "", "", "1", "", ""],
+            &[B1, S3, "R1", "R2", "", "", "1", "", ""],
+            &[S3, S3, "R1", "R1", "t3", "t7", "1", "", ""],
+            &[S3, S3, "", "", "nope", "t7", "1", "", ""],
+            &[S3, S3, "", "", "t6", "t7", "1", "", ""],
+            &[S3, UNUSED, "", "", "", "", "1", "", ""],
         ]);
     let feed_info = "feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_version\r\n".to_string()
         + &q(&[&["x", "", "DE", "20260101", "20260131", "v-test"]]);
@@ -367,7 +374,22 @@ fn imports_synthetic_feed() {
     assert_eq!(tt.official_transfer(stop(B1), stop(E15)), None);
     assert_eq!(tt.official_transfers.len(), 2);
     assert_eq!((rep.transfers_type2_unknown_stop, rep.transfers_type2_not_a_stop, rep.transfers_type2_duplicates), (1, 1, 1));
-    assert_eq!((rep.transfers_type2_trip_specific, rep.trip_specific_longer, rep.transfers_type1), (1, 1, 1));
+    assert_eq!((rep.transfers_type2_trip_specific, rep.trip_specific_longer, rep.transfers_type1), (1, 1, 6));
+    // guaranteed connections: each row by the narrowest side it names; a trip as the timetable's trip, a route as
+    // its line
+    let line = |name: &str| (0..tt.lines.len() as LineIdx).find(|&i| tt.line_name(i) == name).unwrap();
+    let g = |fs, ts, (from_scope, from), (to_scope, to)| Guarantee { from_stop: stop(fs), to_stop: stop(ts), from, to, from_scope, to_scope, pad: [0; 2] };
+    use GuaranteeScope::*;
+    let mut want = vec![
+        g(S3, S3, (Stop, NONE), (Stop, NONE)),
+        g(B1, S3, (Line, line("S1")), (Line, line("10"))),
+        g(S3, S3, (Trip, t3), (Trip, t7)),
+    ];
+    want.sort_unstable_by_key(|g| g.key());
+    assert_eq!(tt.guarantees.to_vec(), want);
+    assert_eq!(tt.guarantees_from(stop(S3)).len(), 2);
+    assert_eq!((rep.guarantees_stop, rep.guarantees_line, rep.guarantees_trip), (1, 1, 1));
+    assert_eq!((rep.transfers_type1_unknown, rep.guarantees_not_in_timetable), (1, 2));
 
     // ---- stop → patterns index
     let at_b1: Vec<StopPattern> = tt.stop_patterns(stop(B1)).to_vec();

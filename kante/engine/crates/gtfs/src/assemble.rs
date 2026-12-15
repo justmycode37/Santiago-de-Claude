@@ -112,6 +112,7 @@ pub(crate) struct Builder {
     pub strings: Vec<String>,
     pub continuations: Vec<Continuation>,
     pub official: Vec<OfficialTransfer>,
+    pub guarantees: Vec<Guarantee>,
     pub trip_aliases: Vec<TripAlias>,
     /// The platforms other feeds name at calls (`Timetable::call_stops`).
     pub call_stops: Vec<CallStop>,
@@ -157,6 +158,7 @@ impl Builder {
             strings: vec![String::new()],
             continuations: Vec::new(),
             official: Vec::new(),
+            guarantees: Vec::new(),
             trip_aliases: Vec::new(),
             call_stops: Vec::new(),
             station_aliases: Vec::new(),
@@ -370,13 +372,17 @@ impl Builder {
 
     // ---- transfers
 
-    /// Adds what a feed's `transfers.txt` says: minimum transfer times between stops, and in-seat continuations.
-    /// `extra`: further continuations, from trip row to trip row on the days of a service of the timetable (a feed's
-    /// blocks: [`block_links`]).
-    pub fn add_transfers(&mut self, data: &FeedData, stop_of_row: &[u32], svc_base: u32, ends: &dyn Ends, extra: &[(u32, u32, ServiceIdx)], rep: &mut ImportReport) {
+    /// Adds what a feed's `transfers.txt` says: minimum transfer times between stops, guaranteed connections, and
+    /// in-seat continuations. `line_base`: the feed's first line ([`Builder::add_lines`]). `extra`: further
+    /// continuations, from trip row to trip row on the days of a service of the timetable (a feed's blocks:
+    /// [`block_links`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_transfers(&mut self, data: &FeedData, stop_of_row: &[u32], svc_base: u32, line_base: u32, ends: &dyn Ends, extra: &[(u32, u32, ServiceIdx)], rep: &mut ImportReport) {
         let raw_tf: &RawTransfers = &data.raw_tf;
         rep.transfer_rows = raw_tf.rows;
         rep.transfers_type1 = raw_tf.type1;
+        rep.transfers_type1_unknown = raw_tf.type1_unknown;
+        self.add_guarantees(data, stop_of_row, line_base, ends, rep);
         rep.transfers_other_type = raw_tf.other_type;
         rep.transfers_malformed = raw_tf.malformed;
         rep.transfers_type2_unknown_stop = raw_tf.type2_unknown_stop;
@@ -517,6 +523,64 @@ impl Builder {
         rep.notes.append(&mut notes);
         self.official.append(&mut official);
         self.continuations.append(&mut continuations);
+    }
+
+    /// A feed's guaranteed connections (`transfers.txt` type 1) as [`Guarantee`]s, by one rule for every feed: the
+    /// stops as the timetable has them (the join's), a route as every line made of it, a trip as what stands for
+    /// it in the timetable and calls at the row's stop (a trip the join cut: its pieces there). A row with a side
+    /// that is not in the timetable is counted, not kept.
+    fn add_guarantees(&mut self, data: &FeedData, stop_of_row: &[u32], line_base: u32, ends: &dyn Ends, rep: &mut ImportReport) {
+        let raw = &data.raw_tf.guaranteed;
+        if raw.is_empty() {
+            return;
+        }
+        // a route row's lines: its own, and those made of it by train kind (`lines_by_train_kind`), which keep its id
+        let mut lines_of: FxHashMap<&str, Vec<LineIdx>> = FxHashMap::default();
+        for (i, l) in data.lines.iter().enumerate() {
+            lines_of.entry(l.gtfs_route_id.as_str()).or_default().push(line_base + i as LineIdx);
+        }
+        let mut found: Vec<(TripIdx, DaySet)> = Vec::new();
+        let mut side = |b: &Self, (scope, id): (GuaranteeScope, u32), at: StopIdx| -> Vec<u32> {
+            match scope {
+                GuaranteeScope::Stop => vec![NONE],
+                GuaranteeScope::Line => lines_of.get(data.lines[id as usize].gtfs_route_id.as_str()).cloned().unwrap_or_default(),
+                GuaranteeScope::Trip => {
+                    found.clear();
+                    ends.starts(id, &mut found);
+                    ends.ends(id, &mut found);
+                    let mut t: Vec<u32> = found.iter().map(|x| x.0).filter(|&t| b.trip_stops(t).contains(&at)).collect();
+                    t.sort_unstable();
+                    t.dedup();
+                    t
+                }
+            }
+        };
+        let mut out: Vec<Guarantee> = Vec::new();
+        for &(a, b, from, to) in raw {
+            let (sa, sb) = (stop_of_row[a as usize], stop_of_row[b as usize]);
+            if sa == NONE || sb == NONE {
+                rep.guarantees_not_in_timetable += 1;
+                continue;
+            }
+            let (fs, ts) = (side(self, from, sa), side(self, to, sb));
+            if fs.is_empty() || ts.is_empty() {
+                rep.guarantees_not_in_timetable += 1;
+                continue;
+            }
+            match from.0.max(to.0) {
+                GuaranteeScope::Stop => rep.guarantees_stop += 1,
+                GuaranteeScope::Line => rep.guarantees_line += 1,
+                GuaranteeScope::Trip => rep.guarantees_trip += 1,
+            }
+            for &f in &fs {
+                for &t in &ts {
+                    out.push(Guarantee { from_stop: sa, to_stop: sb, from: f, to: t, from_scope: from.0, to_scope: to.0, pad: [0; 2] });
+                }
+            }
+        }
+        out.sort_unstable_by_key(|g| g.key());
+        out.dedup_by_key(|g| g.key());
+        self.guarantees.append(&mut out);
     }
 
     /// The days a link holds that is restricted to service `a`, `b` and `c` at once (`NONE`: no restriction):
@@ -916,6 +980,8 @@ impl Builder {
             // (each feed's are sorted and without duplicates; two feeds may name the same pair of stops)
             self.official.par_sort_unstable_by_key(|o| (o.from, o.to, o.secs));
             self.official.dedup_by_key(|o| (o.from, o.to));
+            self.guarantees.sort_unstable_by_key(|g| g.key());
+            self.guarantees.dedup_by_key(|g| g.key());
             self.continuations.par_sort_unstable_by_key(|c| (c.from, c.to, c.service));
             self.continuations.dedup_by_key(|c| (c.from, c.to, c.service));
         }
@@ -972,6 +1038,7 @@ impl Builder {
             stop_patterns: stop_patterns.into(),
             continuations: self.continuations.into(),
             official_transfers: self.official.into(),
+            guarantees: self.guarantees.into(),
             feeds: self.feeds,
             trip_aliases: self.trip_aliases.into(),
             station_aliases: self.station_aliases.into(),

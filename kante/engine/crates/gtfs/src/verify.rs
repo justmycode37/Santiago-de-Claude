@@ -1,7 +1,7 @@
 //! Structural invariants every consumer of a `Timetable` relies on.
 
 use anyhow::{bail, ensure, Result};
-use kante_core::{Timetable, NONE};
+use kante_core::{GuaranteeScope, Timetable, NONE};
 use rayon::prelude::*;
 
 /// Check the invariants of a `Timetable`:
@@ -126,6 +126,20 @@ pub fn verify(tt: &Timetable) -> Result<()> {
             let prev = &tt.official_transfers[i - 1];
             ensure!((prev.from, prev.to) < (o.from, o.to), "official_transfers not strictly sorted by (from, to) at {i}");
         }
+    }
+
+    for (i, g) in tt.guarantees.iter().enumerate() {
+        ensure!((g.from_stop as usize) < n_stops && (g.to_stop as usize) < n_stops, "guarantee {i}: stop out of range");
+        for (scope, id) in [(g.from_scope, g.from), (g.to_scope, g.to)] {
+            let ok = match scope {
+                GuaranteeScope::Stop => id == NONE,
+                GuaranteeScope::Line => (id as usize) < n_lines,
+                GuaranteeScope::Trip => (id as usize) < n_trips,
+            };
+            ensure!(ok, "guarantee {i}: side out of range");
+        }
+        ensure!(g.pad == [0; 2], "guarantee {i}: padding not zero");
+        ensure!(i == 0 || tt.guarantees[i - 1].key() < g.key(), "guarantees not strictly sorted at {i}");
     }
 
     // Line colours: none at all, or one entry per line; a colour is flagged 0 or 1.

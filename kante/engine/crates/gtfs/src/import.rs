@@ -610,8 +610,13 @@ pub(crate) struct RawTransfers {
     pub specific: Vec<(u32, u32, u32, u32, u32)>,
     /// (from trip row, to trip row, service or NONE, from stop row or NONE, to stop row or NONE)
     pub continuations: Vec<(u32, u32, u32, u32, u32)>,
+    /// Type 1 rows: (from stop row, to stop row, from side, to side), a side being what the row names there: a
+    /// trip row (`Trip`), else a route row (`Line`), else the stop alone (`Stop`, `NONE`).
+    pub guaranteed: Vec<(u32, u32, (GuaranteeScope, u32), (GuaranteeScope, u32))>,
     pub rows: u64,
     pub type1: u64,
+    /// Type 1 rows naming a stop, a route or a trip the feed does not have.
+    pub type1_unknown: u64,
     pub other_type: u64,
     pub malformed: u64,
     pub type2_unknown_stop: u64,
@@ -623,6 +628,7 @@ pub(crate) struct RawTransfers {
 fn parse_transfers(
     buf: &[u8],
     stops: &FxHashMap<&[u8], u32>,
+    routes: &FxHashMap<Vec<u8>, u32>,
     trips: &FxHashMap<&[u8], u32>,
     services: &FxHashMap<Vec<u8>, u32>,
 ) -> Result<RawTransfers> {
@@ -688,7 +694,19 @@ fn parse_transfers(
                         let stop = |c: usize| stops.get(fields[c].raw(chunk)).copied().unwrap_or(NONE);
                         p.continuations.push((a, b, svc, stop(c_from), stop(c_to)));
                     }
-                    b"1" => p.type1 += 1,
+                    b"1" => {
+                        p.type1 += 1;
+                        // (a trip names more than its route: where a row names both, the trip counts)
+                        let side = |ct: Option<usize>, cr: Option<usize>| match (get(ct), get(cr)) {
+                            (b"", b"") => Some((GuaranteeScope::Stop, NONE)),
+                            (b"", r) => routes.get(r).map(|&x| (GuaranteeScope::Line, x)),
+                            (t, _) => trips.get(t).map(|&x| (GuaranteeScope::Trip, x)),
+                        };
+                        match (stops.get(fields[c_from].raw(chunk)), stops.get(fields[c_to].raw(chunk)), side(c_ft, c_fr), side(c_tt, c_tr)) {
+                            (Some(&a), Some(&b), Some(f), Some(t)) => p.guaranteed.push((a, b, f, t)),
+                            _ => p.type1_unknown += 1,
+                        }
+                    }
                     _ => p.other_type += 1,
                 }
             }
@@ -700,8 +718,10 @@ fn parse_transfers(
         out.generic.append(&mut p.generic);
         out.specific.append(&mut p.specific);
         out.continuations.append(&mut p.continuations);
+        out.guaranteed.append(&mut p.guaranteed);
         out.rows += p.rows;
         out.type1 += p.type1;
+        out.type1_unknown += p.type1_unknown;
         out.other_type += p.other_type;
         out.malformed += p.malformed;
         out.type2_unknown_stop += p.type2_unknown_stop;
@@ -1031,7 +1051,7 @@ pub(crate) fn read_feed(zip: &Path, rep: &mut ImportReport) -> Result<FeedData> 
             || -> Result<_> {
                 let tf_buf = wait(h_tf, "transfers.txt")?;
                 let raw_tf = match &tf_buf {
-                    Some(buf) => parse_transfers(buf, &stop_map, &trip_map, &cal.ids)?,
+                    Some(buf) => parse_transfers(buf, &stop_map, &route_ids, &trip_map, &cal.ids)?,
                     None => RawTransfers::default(),
                 };
                 let freq = match &freq_buf {
@@ -1465,9 +1485,11 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
         // view of them is put aside meanwhile)
         let parts: Vec<CtxParts> = ctxs.into_iter().map(|c| c.parts()).collect();
         let mut added: Vec<Added> = Vec::with_capacity(n);
+        let mut line_bases: Vec<u32> = Vec::with_capacity(n);
         for f in 0..n {
             let (units, pieces) = units_after_join(&mut b, f as FeedIdx, &mut feeds[f], &decided, inputs[f].min_headway_s, svc_base[f], &mut reps[f]);
             let line_base = b.add_lines(&feeds[f], &prefix[f], inputs[f].kind == FeedKind::Ifopt);
+            line_bases.push(line_base);
             let (trips_before, pats_before) = (b.trips.len(), b.pats.len());
             added.push(b.add_trips(f as FeedIdx, &prefix[f], &feeds[f], &feeds[f].runs, units, &pieces, &stop_of_row[f], line_base, &mut reps[f])?);
             ph.mark(&mut reps[f], "patterns (group, sort, split), trips, times, strings");
@@ -1498,7 +1520,7 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             };
             let links: Vec<(u32, u32, ServiceIdx)> = links.into_iter().map(|(x, y, days)| (x, y, b.service_of(&days))).collect();
             jr.feeds[f].block_links = links.len() as u64;
-            b.add_transfers(&feeds[f], &stop_of_row[f], svc_base[f], &FeedEnds { res: &res, feed: f as FeedIdx }, &links, &mut reps[f]);
+            b.add_transfers(&feeds[f], &stop_of_row[f], svc_base[f], line_bases[f], &FeedEnds { res: &res, feed: f as FeedIdx }, &links, &mut reps[f]);
             ph.mark(&mut reps[f], "transfers, continuations");
         }
         if n > 1 {

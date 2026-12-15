@@ -972,6 +972,7 @@ mod scale {
         let mut stop_patterns = Vec::with_capacity(tt.stop_patterns.len() * k);
         let mut conts = Vec::with_capacity(tt.continuations.len() * k);
         let mut official_transfers = Vec::with_capacity(tt.official_transfers.len() * k);
+        let mut guarantees = Vec::with_capacity(tt.guarantees.len() * k);
         let mut meta_strings = tt.meta_strings.clone();
         let mut st_stops_off = Vec::with_capacity(nst * k + 1);
         let mut st_stops = Vec::with_capacity(tt.station_stops.len() * k);
@@ -1101,6 +1102,14 @@ mod scale {
             for o in &tt.official_transfers {
                 official_transfers.push(OfficialTransfer { from: o.from + so, to: o.to + so, secs: o.secs, pad: 0 });
             }
+            for g in tt.guarantees.iter() {
+                let shift = |scope, id: u32| match scope {
+                    GuaranteeScope::Stop => id,
+                    GuaranteeScope::Line => id + lo,
+                    GuaranteeScope::Trip => id + to,
+                };
+                guarantees.push(Guarantee { from_stop: g.from_stop + so, to_stop: g.to_stop + so, from: shift(g.from_scope, g.from), to: shift(g.to_scope, g.to), ..*g });
+            }
         }
         out.agencies = agencies.into();
         out.lines = lines.into();
@@ -1118,6 +1127,7 @@ mod scale {
         out.stop_patterns = stop_patterns.into();
         out.continuations = conts.into();
         out.official_transfers = official_transfers.into();
+        out.guarantees = guarantees.into();
 
         // Replicate footpaths identically per replica.
         let mut f_off = Vec::with_capacity(ns * k + 1);
