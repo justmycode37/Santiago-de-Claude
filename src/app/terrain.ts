@@ -32,7 +32,7 @@ const DEM_SOURCE: maplibregl.RasterDEMSourceSpecification = {
 const MAPTERHORN = '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>';
 const demCredit = () => (swissOnly() ? MAPTERHORN + ' · swissALTI3D © swisstopo' : MAPTERHORN + ' and the terrain models it names (in Switzerland swissALTI3D © swisstopo)');
 /** A little more than true heights: Swiss towns lie on gentle slopes that would read as flat. */
-const EXAGGERATION = 1.3;
+export const EXAGGERATION = 1.3;
 /** How many more tiles a tilted view may load than a flat one (MapLibre's own is 3): fewer, so a tilt has less to
  *  fetch, decode and draw; the far ones come a zoom level coarser. */
 const TILT_TILES = 1.6;

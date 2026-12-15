@@ -202,7 +202,7 @@ function tileTracks(tile: BaseTile, outside: boolean) {
     const g = f.geometry, parts = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
     // (a tile on the border: the outside source has Switzerland's tracks too, which swisstopo's tile has)
     return parts.filter(coords => !(outside && coords.length && inSwissData(coords[coords.length >> 1] as LngLat)))
-      .map(coords => ({ cls: f.properties.class, tunnel: f.properties.brunnel === 'tunnel', oneway: false, pts: coords as LngLat[] }));
+      .map(coords => ({ cls: f.properties.class, tunnel: f.properties.brunnel === 'tunnel', bridge: f.properties.brunnel === 'bridge', oneway: false, pts: coords as LngLat[] }));
   });
   const index = new DrawnLines();
   index.add(tile.tileID.canonical.key, lines);

@@ -7,8 +7,8 @@
 
 import { tileLat, tileLng } from './geo.ts';
 
-/** A line of a tile: its class, whether it runs in a tunnel, whether it is one way (a road), its points [lon, lat]. */
-export interface TileLine { cls: string; tunnel: boolean; oneway: boolean; pts: LngLat[] }
+/** A line of a tile: its class, whether it runs in a tunnel or on a bridge, whether it is one way (a road), its points [lon, lat]. */
+export interface TileLine { cls: string; tunnel: boolean; bridge: boolean; oneway: boolean; pts: LngLat[] }
 
 // ---- protocol buffers, read by hand: varints, lengths, skipping ----
 // For the two formats the page reads before (or without) the API's generated code: the engine's platform tiles
@@ -109,7 +109,7 @@ export function tileLines(buf: Uint8Array, z: number, x: number, y: number, laye
     const lon = (px: number) => tileLng(x + px / extent, z), lat = (py: number) => tileLat(y + py / extent, z);
     for (const [s, e] of feats) {
       const fp = new Pbf(buf, s, e);
-      let type = 0, cls = '', tunnel = false, oneway = false, gs = -1, ge = -1;
+      let type = 0, cls = '', tunnel = false, bridge = false, oneway = false, gs = -1, ge = -1;
       while (fp.pos < e) {
         const t = fp.varint(), f = t >> 3, w = t & 7;
         if (f === 2 && w === 2) {
@@ -117,7 +117,7 @@ export function tileLines(buf: Uint8Array, z: number, x: number, y: number, laye
           while (fp.pos < te) {
             const k = fp.varint(), v = values[fp.varint()];
             if (k === kClass) cls = String(v);
-            else if (k === kBrunnel) tunnel = v === 'tunnel';
+            else if (k === kBrunnel) { tunnel = v === 'tunnel'; bridge = v === 'bridge'; }
             else if (k === kOneway) oneway = v === 1;
           }
         } else if (f === 3) type = fp.varint();
@@ -129,7 +129,7 @@ export function tileLines(buf: Uint8Array, z: number, x: number, y: number, laye
       const gp = new Pbf(buf, gs, ge);
       let cx = 0, cy = 0, cmd = 0, cnt = 0;
       let line: [number, number][] = [];
-      const flush = () => { if (line.length > 1) for (const part of cut ? clipToTile(line, extent) : [line]) out.push({ cls, tunnel, oneway, pts: part.map(([a, b]) => [lon(a), lat(b)] as LngLat) }); line = []; };
+      const flush = () => { if (line.length > 1) for (const part of cut ? clipToBox(line, [0, 0, extent, extent]) : [line]) out.push({ cls, tunnel, bridge, oneway, pts: part.map(([a, b]) => [lon(a), lat(b)] as LngLat) }); line = []; };
       while (gp.pos < ge) {
         if (!cnt) { const c = gp.varint(); cmd = c & 7; cnt = c >> 3; if (cmd === 7) { cnt = 0; continue; } }
         cnt--;
@@ -143,12 +143,12 @@ export function tileLines(buf: Uint8Array, z: number, x: number, y: number, laye
   return out;
 }
 
-/** A line in tile units cut to the square [0, extent]²: the parts of it inside. */
-function clipToTile(line: [number, number][], extent: number): [number, number][][] {
+/** A line cut to a box [x0, y0, x1, y1]: the parts of it inside. */
+export function clipToBox(line: [number, number][], box: [number, number, number, number]): [number, number][][] {
   const parts: [number, number][][] = [];
   let cur: [number, number][] = [];
   for (let k = 1; k < line.length; k++) {
-    const seg = clipSeg(line[k - 1], line[k], extent);
+    const seg = clipSeg(line[k - 1], line[k], box);
     if (!seg) { if (cur.length > 1) parts.push(cur); cur = []; continue; }
     const [a, b] = seg;
     const last = cur[cur.length - 1];
@@ -159,10 +159,10 @@ function clipToTile(line: [number, number][], extent: number): [number, number][
   return parts;
 }
 // Liang–Barsky
-function clipSeg(a: [number, number], b: [number, number], e: number): [[number, number], [number, number]] | null {
+function clipSeg(a: [number, number], b: [number, number], [x0, y0, x1, y1]: [number, number, number, number]): [[number, number], [number, number]] | null {
   const dx = b[0] - a[0], dy = b[1] - a[1];
   let t0 = 0, t1 = 1;
-  for (const [p, q] of [[-dx, a[0]], [dx, e - a[0]], [-dy, a[1]], [dy, e - a[1]]]) {
+  for (const [p, q] of [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]]) {
     if (p === 0) { if (q < 0) return null; continue; }
     const r = q / p;
     if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }

@@ -13,7 +13,7 @@ export type LinesAsk =
   | { type: 'tiles'; url: string; tiles: string[]; gen: number; whole?: boolean }
   | { type: 'reset' }
   | { type: 'lay'; kind: 'road' | 'rail'; path: string; gen: number };
-/** What it answers: tiles taken in (or that failed), a way laid (its points and km, [lon, lat] pairs flat; tunnel flags). */
+/** What it answers: tiles taken in (or that failed), a way laid (its points and km, [lon, lat] pairs flat; its level per point: 1 tunnel, 2 bridge). */
 export type LinesAnswer =
   | { type: 'tiles'; done: string[]; failed: string[]; gen: number }
   | { type: 'laid'; kind: 'road' | 'rail'; path: string; pts: Float64Array | null; cum: Float64Array; tunnel: Uint8Array | null; complete: boolean; gen: number };
