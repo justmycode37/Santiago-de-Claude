@@ -177,6 +177,7 @@ export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest): 
     showToast("The via stop can't be the start or destination");
     return false;
   }
+  const was = journey.via;
   journey.via = v;
   setField('via', v ? v.title : '');
   document.body.classList.toggle('via-open', !!v);
@@ -196,7 +197,9 @@ export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest): 
   updateWhenChip();
   if (plan) {
     planChanged();
-    if (journey.dest) startJourney(journey.dest, true);
+    // (its stay changed, or the via taken away: a start an add-on stands in at its own time, Ski down's valley stop, stays)
+    const keep = journey.origin?.query && (!v || sameEnds(v, was)) ? journey.origin : undefined;
+    if (journey.dest) startJourney(journey.dest, true, keep);
   }
   return true;
 }

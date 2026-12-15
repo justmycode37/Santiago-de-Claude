@@ -777,14 +777,14 @@ function bikeSpan(c: Journey) {
 function bikeEnds({ conn, at, time }: JourneyEnd): HTMLElement[] | null {
   if (!dest?.trip?.() || at !== (dest.down ? 'start' : 'end')) return null;
   const r = options[chosen];
-  if (!r) return noWay ? [tlBike('', h('strong', null, 'No way by bike right now'), h('span', 'walk-meta', noWay))] : null;
+  if (!r) return noWay ? [tlBike('', h('strong', null, 'No way by bike right now'), h('span', 'walk-meta', noWay), ...viaNote())] : null;
   const title = `${dest.down ? 'Ride down' : 'Ride'} to ${dest.title}`, kind = kindOf(r), name = h('strong', null, title);
   name.translate = false;
   const notes = bikeNotes(conn).join(' · ');
   const block = tlBike(fmtMin(r.s), kBtn('walk-sum', `${title}, ${fmtMin(r.s)}, ${kind}. Show the way by bike`, openCard, name, h('span', 'walk-meta', kind)),
-    ...(notes ? [h('span', 'walk-meta', notes)] : []), legList(r));
+    ...viaNote(), ...(notes ? [h('span', 'walk-meta', notes)] : []), legList(r));
   return dest.down ? [placeRow(bikeStart(time, r), downTrip!.origin.label, 'from'), block]
-    : [...viaRow(time), block, placeRow(bikeEnd(time, r), dest.title, 'to')];
+    : [block, placeRow(bikeEnd(time, r), dest.title, 'to')];
 }
 /** The journey's rides the timetable marks as taking bikes only with a reservation, or none (each trip as a whole;
  *  most say nothing, and nothing is said of those). */
@@ -826,9 +826,9 @@ let theres = new WeakMap<JourneyOptions, There | null>();
  *  JSON), as then. Planned again from elsewhere (from you again: wherever you are now) or for another time, it is
  *  another trip. */
 let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string; via: JourneyVia | null; on: JourneyVia | null } | null = null;
-/** The trip's via at the stop Ride there goes to, which the stop took the place of (trip-ends.ts): its row, with the
- *  least stay there before riding on (bikeEnd()), as the timeline has a via's (sheet-content.ts). */
-const viaRow = (t: number) => { const v = thereTrip?.via; return v ? [placeRow(t, v.title, 'via', v.stayS ? `Via · stay at least ${kDur(v.stayS)}` : 'Via')] : []; };
+/** The trip's via at the stop Ride there goes to, which the stop took the place of (trip-ends.ts): said in the way by
+ *  bike, with the least stay there before it (bikeEnd()), the stop's row above being the via's. */
+const viaNote = () => { const v = thereTrip?.via; return v ? [h('span', 'walk-meta', v.stayS ? `Via · stay at least ${kDur(v.stayS)}` : 'Via')] : []; };
 const thereOn = () => !!thereTrip && journey.dest?.lngLat === thereTrip.pos && JSON.stringify(journey.query) === thereTrip.query
   && sameOrigin(journey.origin, thereTrip.origin) && viaKept(thereTrip.on);
 

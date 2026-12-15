@@ -17,7 +17,7 @@ fake('../src/app/sheet-content.ts', { connEnd: (c: { t1: number }) => c.t1, ride
 fake('../src/app/sheet.ts', { chainIcon: nothing, kBadge: nothing });
 fake('../src/app/journey-steps.ts', { liveMs: (stop: { live?: number } | null) => stop?.live ?? null });
 // (by its URL: the type checks of tools/ do not follow it into the page's modules)
-type Part = { type: 'ride'; to: { live?: number } } | { type: 'walk'; waitS?: number };
+type Part = { type: 'ride'; to: { live?: number } } | { type: 'walk'; waitS?: number; kind?: number };
 const { skiSeason, rideEnd }: { skiSeason(ms: number): boolean; rideEnd(c: { parts: Part[]; t1: number }): number } = await import(new URL('../src/extensions/journey-rows.ts', import.meta.url).href);
 const { askedAt }: { askedAt(q: { date: string; time: string }, now: number): number } = await import(new URL('../src/extensions/ski/route.ts', import.meta.url).href);
 const { fromSwiss }: { fromSwiss(date: string, time: string): number } = await import(new URL('../src/swiss-time.ts', import.meta.url).href);
@@ -44,6 +44,8 @@ check(rideEnd({ parts: [ride(1_000_000), { type: 'walk' }], t1: 9e9 }) === 1_000
 check(rideEnd({ parts: [ride(1_000_000), { type: 'walk', waitS: 1800 }], t1: 9e9 }) === 1_000_000 + 1_800_000, 'a 30 min stay at a via there: 30 min later');
 check(rideEnd({ parts: [ride(500), { type: 'walk', waitS: 600 }, ride(1_000_000), { type: 'walk' }], t1: 9e9 }) === 1_000_000, 'a stay before the last ride: not counted again');
 check(rideEnd({ parts: [ride(), { type: 'walk', waitS: 1800 }], t1: 7_000_000 }) === 7_000_000, 'no time at the stop: the journey\'s end, which has the stay');
+check(rideEnd({ parts: [ride(1_000_000), { type: 'walk', kind: 5 }, { type: 'walk', kind: 6, waitS: 1800 }], t1: 4_000_000 }) === 4_000_000,
+  'a via place walked to and back from after the ride (TO_VIA, FROM_VIA): the journey\'s end, those walks and the stay in');
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

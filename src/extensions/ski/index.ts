@@ -836,12 +836,12 @@ function skiSpan(c: Journey) {
 function skiEnds({ at, time }: JourneyEnd): HTMLElement[] | null {
   if (!dest?.trip?.() || at !== (dest.skisDown ? 'start' : 'end')) return null;
   const r = options[chosen];
-  if (!r) return noWay ? [tlSki('', h('strong', null, 'No way on skis right now'), h('span', 'walk-meta', noWay))] : null;
+  if (!r) return noWay ? [tlSki('', h('strong', null, 'No way on skis right now'), h('span', 'walk-meta', noWay), ...viaNote())] : null;
   const title = `${dest.skisDown ? 'Ski down' : 'Ski'} to ${dest.title}`, kind = kindOf(r), name = h('strong', null, title);
   name.translate = false;
-  const block = tlSki(fmtMin(r.s), kBtn('walk-sum', `${title}, ${fmtMin(r.s)}, ${kind}. Show the way on skis`, openCard, name, h('span', 'walk-meta', kind)), legList(r));
+  const block = tlSki(fmtMin(r.s), kBtn('walk-sum', `${title}, ${fmtMin(r.s)}, ${kind}. Show the way on skis`, openCard, name, h('span', 'walk-meta', kind)), ...viaNote(), legList(r));
   return dest.skisDown ? [placeRow(skiStart(time, r), downTrip!.origin.label, 'from'), block]
-    : [...viaRow(time), block, placeRow(skiEnd(time, r), dest.title, 'to')];
+    : [block, placeRow(skiEnd(time, r), dest.title, 'to')];
 }
 /** A row of the journey's timeline on skis: the time it takes, the skier on its rail (ski.css), what it says. */
 function tlSki(t: string, ...main: Node[]) {
@@ -880,9 +880,9 @@ const onSlopes = (a: SkiArea, ll: LL) =>
  *  JSON), as then. Planned again from elsewhere (from you again: wherever you are now) or for another time, it is
  *  another trip. */
 let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string; via: JourneyVia | null; on: JourneyVia | null } | null = null;
-/** The trip's via at the stop Ski there goes to, which the stop took the place of (trip-ends.ts): its row, with the
- *  least stay there before skiing on (skiEnd()), as the timeline has a via's (sheet-content.ts). */
-const viaRow = (t: number) => { const v = thereTrip?.via; return v ? [placeRow(t, v.title, 'via', v.stayS ? `Via · stay at least ${kDur(v.stayS)}` : 'Via')] : []; };
+/** The trip's via at the stop Ski there goes to, which the stop took the place of (trip-ends.ts): said in the way on
+ *  skis, with the least stay there before it (skiEnd()), the stop's row above being the via's. */
+const viaNote = () => { const v = thereTrip?.via; return v ? [h('span', 'walk-meta', v.stayS ? `Via · stay at least ${kDur(v.stayS)}` : 'Via')] : []; };
 const thereOn = () => !!thereTrip && journey.dest?.lngLat === thereTrip.pos && JSON.stringify(journey.query) === thereTrip.query
   && sameOrigin(journey.origin, thereTrip.origin) && viaKept(thereTrip.on);
 

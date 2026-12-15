@@ -4,7 +4,7 @@ import { connEnd, rideCancelled } from '../app/sheet-content.ts';
 import { chainIcon, kBadge } from '../app/sheet.ts';
 import { liveMs } from '../app/journey-steps.ts';
 import type { Journey, JourneyOptions } from '../engine-journey.ts';
-import { AlertKind, ll } from '../kante-api.ts';
+import { AlertKind, WalkKind, ll } from '../kante-api.ts';
 import { swissParts } from '../swiss-time.ts';
 
 /** To the next whole minute (an arrival with seconds is that minute's end). */
@@ -26,13 +26,14 @@ export function badges(c: Journey): (string | Node)[] {
 }
 /** The station a journey's last ride gets off at. */
 export const lastStop = (c: Journey) => c.parts.flatMap((p) => (p.type === 'ride' ? [p.to] : [])).at(-1) ?? null;
-/** The least stay at a via the journey's last ride leaves you at (the trip's via at the station: the walks after the
- *  ride wait for it, JourneyWalk.waitS), ms. */
-const stayAfter = (c: Journey) => c.parts.slice(c.parts.findLastIndex((p) => p.type === 'ride') + 1)
-  .reduce((s, p) => s + (p.type === 'walk' ? p.waitS || 0 : 0), 0) * 1000;
-/** When a journey's last ride gets there (the live time) and any stay at a via there is over, ms: where the trip to
- *  the station ends, the way on skis or by bike timed from its stop. */
-export const rideEnd = (c: Journey) => { const t = liveMs(lastStop(c), 'arr'); return t != null ? t + stayAfter(c) : connEnd(c); };
+/** When a journey's last ride gets there (the live time) and any stay at a via there is over (the walks after the ride
+ *  wait for it: JourneyWalk.waitS), ms: where the trip to the station ends, the way on skis or by bike timed from its
+ *  stop. A via place walked to and back from after the ride: the journey's own end, those walks in. */
+export function rideEnd(c: Journey) {
+  const tail = c.parts.slice(c.parts.findLastIndex((p) => p.type === 'ride') + 1), t = liveMs(lastStop(c), 'arr');
+  if (t == null || tail.some((p) => p.type === 'walk' && p.kind === WalkKind.TO_VIA)) return connEnd(c);
+  return t + tail.reduce((s, p) => s + (p.type === 'walk' ? p.waitS || 0 : 0), 0) * 1000;
+}
 /** A stop's platform as a key (its position). */
 export const quayKey = (q: { pos?: Parameters<typeof ll>[0] }) => ll(q.pos).join();
 /** Whether `ms` is in ski season, December to April, by its Swiss date: with both add-ons on, the ski rows are offered
