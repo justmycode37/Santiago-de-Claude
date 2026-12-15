@@ -143,8 +143,9 @@ Two checks for an engine built with `--regions ch,de,at`:
 # exits 1 if any request fails
 python3 kante/tools/compare/dach_smoke.py --url http://127.0.0.1:8201 --out /tmp/smoke.json
 # the Swiss requests (same-requests.jsonl) against main's Swiss-only engine, then each difference sorted:
-# allowed where the new answer uses a stop, trip or walk outside Switzerland and Liechtenstein, a regression
-# otherwise; exits 1 on any regression
+# allowed where the new answer uses a stop, trip or walk outside Switzerland and Liechtenstein, known where a line
+# grey on main has a colour now (the Swiss list of line colours, docs/line-colours.md), a regression otherwise;
+# exits 1 on any regression
 python3 kante/tools/compare/same.py --a http://127.0.0.1:8101 --b http://127.0.0.1:8201 --ignore-build \
   --accepted kante/tools/compare/same-accepted.json --out /tmp/cmp
 python3 kante/tools/compare/classify_dach_diffs.py /tmp/cmp/diffs.jsonl --out /tmp/cmp/classified.json

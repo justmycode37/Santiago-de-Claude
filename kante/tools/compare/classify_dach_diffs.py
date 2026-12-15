@@ -5,7 +5,9 @@ engine (A) against a DACH-loaded engine (B) on Swiss requests.
 A difference in a Swiss request is allowed ONLY if:
   1. It is a known additive API field listed in same.py's ADDED (GetMeta.regions/tiles), or
   2. The new answer (B) uses a non-Swiss trip, stop, or footpath (e.g. a German or
-     Austrian train/bus, border station, or walk/footpath outside CH/LI).
+     Austrian train/bus, border station, or walk/footpath outside CH/LI), or
+  3. A line that had no colour in A has one in B (the Swiss list of line colours); the
+     rest of such a difference is judged by 1 and 2.
 
 Any other difference is an unexpected Swiss regression. Exits 0 iff regressions == 0.
 """
@@ -105,11 +107,25 @@ def extract_changed_b_slices(b_ans, diff_paths):
     return slices if slices else [b_ans]
 
 
+LINE_COLOUR_RE = re.compile(r'(?:^|\.)line\.(?:color|textColor)$')
+
+
+def coloured_line(p, va, _vb):
+    """A line that had no colour and has one now: the lines the Swiss list of line colours colours
+    (docs/line-colours.md), which an engine built without it leaves grey. A colour changed from one to
+    another is no such case."""
+    return bool(LINE_COLOUR_RE.search(p)) and va in ('', '<absent>')
+
+
 def classify_row(row):
     method = row['method']
     diff_paths = row.get('diff', [])
     if only_known_added(method, diff_paths):
         return 'known_added', ['known ADDED fields']
+    rest = [d for d in diff_paths if not coloured_line(*d)]
+    if diff_paths and not rest:
+        return 'known_added', ['line colours']
+    diff_paths = rest
 
     b_ans = row.get('b', {})
     # Inspect the differing parts of B first; if a Plan/Search/Reach/etc. differs because B's
