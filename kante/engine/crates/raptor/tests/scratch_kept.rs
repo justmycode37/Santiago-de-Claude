@@ -9,7 +9,8 @@ static ALLOC: kante_core::mem::CountingAlloc = kante_core::mem::CountingAlloc;
 mod testutil;
 
 use kante_core::mem::{heap, heap_peak, reset_peak};
-use kante_core::Mode;
+use kante_core::time::{Date, Secs};
+use kante_core::{LiveView, Mode, TripIdx, TripLive};
 use kante_raptor::{Query, Router, Via};
 use std::sync::Arc;
 use testutil::*;
@@ -60,27 +61,30 @@ fn via_searches_keep_no_more_than_plain_ones() {
     assert!(mixed < plain + layer / 4, "via searches kept {} bytes more", mixed as isize - plain as isize);
 
     // Several plain sets kept idle (plain searches at once): the 3-via search's four sets take the room of as many.
-    let sets = |h: usize| ((h as f64 - base as f64) / layer as f64).round() as usize;
-    for _ in 0..20 {
-        let go = std::sync::Barrier::new(4);
-        std::thread::scope(|t| {
-            for _ in 0..4 {
-                t.spawn(|| {
-                    go.wait();
-                    plan(&[]);
-                });
-            }
-        });
-        if sets(heap()) >= 4 {
-            break;
+    // Each search waits for the others once it holds its set (the engine reads `max_delay` then), so four are made.
+    struct Hold<'a>(&'a std::sync::Barrier);
+    impl LiveView for Hold<'_> {
+        fn trip(&self, _: Date, _: TripIdx) -> Option<&TripLive> {
+            None
+        }
+        fn max_delay(&self) -> Secs {
+            self.0.wait();
+            0
         }
     }
+    let go = std::sync::Barrier::new(4);
+    let hold = Hold(&go);
+    std::thread::scope(|t| {
+        for _ in 0..4 {
+            t.spawn(|| assert!(!rt.plan(&Query { live: Some(&hold), ..q }).is_empty()));
+        }
+    });
     let warm = heap();
-    let k = sets(warm);
-    assert!(k >= 2, "plain searches at once kept only {k} sets");
+    let k = ((warm as f64 - base as f64) / layer as f64).round() as usize;
+    assert_eq!(k, 4, "plain searches at once kept {k} sets");
     reset_peak();
     plan(&three);
     let peak = heap_peak();
     eprintln!("{k} plain sets kept: {:.1} MB; at most {:.1} MB during a 3-via search", warm as f64 / 1e6, peak as f64 / 1e6);
-    assert!(peak < warm + 4usize.saturating_sub(k) * layer + layer / 4, "the 3-via search held {} bytes more", peak - warm);
+    assert!(peak < warm + layer / 4, "the 3-via search held {} bytes more", peak - warm);
 }
