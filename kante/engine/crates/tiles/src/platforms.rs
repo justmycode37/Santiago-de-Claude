@@ -202,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn platform_tiles_content_determinism_and_edges() {
+    fn stations_whole_in_the_tile_of_their_own_place() {
         let d = temp("plat");
         let tt = timetable(&swiss());
         let sum = build(&tt, &|q| (q == 0).then_some(-1.0), &d.0.join("p"), 1).unwrap();
@@ -211,15 +211,19 @@ mod tests {
         assert_eq!(tiles.iter().map(|t| (t.0, t.1)).collect::<Vec<_>>(), vec![(2132, 1441), (2145, 1434)]);
         let bern = &tiles[0].2.stations[0];
         assert_eq!((bern.id.as_str(), bern.name.as_str()), ("st:Parentch:1:sloid:7000", "Bern"));
-        assert_eq!(bern.modes, vec![1, 3]);
+        assert_eq!(bern.modes, vec![kante_api::Mode::Rail as i32, kante_api::Mode::Bus as i32]);
         let q: Vec<_> = bern.edges.iter().map(|q| (q.id.as_str(), q.label.as_str(), q.bearing, q.level)).collect();
         assert_eq!(q, vec![("ch:1:sloid:7000:3:5", "5", Some(250.0), Some(-1.0)), ("ch:1:sloid:7000:3:6", "6", Some(70.0), None)]);
         let q = &bern.edges[0];
         assert_eq!((q.sloid.as_str(), q.sectors.as_str(), q.precision, q.source.as_str()), ("ch:1:sloid:7000:3:5", "A-C", 1, "atlas"));
         assert_eq!(q.pos, Some(Coord { lat_e7: 469_489_700, lon_e7: 74_380_000 }));
         assert_eq!(tiles[1].2.stations[0].edges[0].bearing, None);
+    }
 
-        // Determinism, order invariance, 1 cm hash sensitivity
+    #[test]
+    fn two_builds_give_the_same_bytes_and_path() {
+        let d = temp("same");
+        let tt = timetable(&swiss());
         let a = build(&tt, &|_| None, &d.0.join("a"), 11).unwrap();
         let b = build(&tt, &|_| None, &d.0.join("b"), 11).unwrap();
         assert_eq!(a.head, b.head);
@@ -236,7 +240,11 @@ mod tests {
         moved[0].3[0].2 .0 += 1e-7;
         let m = build(&timetable(&moved), &|_| None, &d.0.join("m"), 1).unwrap();
         assert_ne!(m.head.hash, b.head.hash);
+    }
 
+    #[test]
+    fn a_station_on_a_tile_edge() {
+        let d = temp("edge");
         // Tile edge: 8.4375° is x = 2144 west edge at zoom 12
         let edge_tt = timetable(&[
             St("Parentch:1:sloid:1", "On the edge", (47.0, 8.4375), vec![("ch:1:sloid:1:0:1", "1", (47.0, 8.4374), 90, true), ("ch:1:sloid:1:0:2", "2", (47.0, 8.4376), 270, true)]),
@@ -247,17 +255,25 @@ mod tests {
         let at: Vec<_> = et.iter().map(|(x, _, t)| (*x, t.stations.iter().map(|s| (s.name.as_str(), s.edges.len())).collect::<Vec<_>>())).collect();
         assert_eq!(at, vec![(2143, vec![("Just west", 1)]), (2144, vec![("On the edge", 2)])]);
         assert_eq!(crate::tile_of(470_000_000, 84_375_000, ZOOM), (2144, et[1].1));
+    }
 
-        // Empty timetable and neighbour lookups
-        let empty = build(&Timetable::default(), &|_| None, &d.0.join("z"), 1).unwrap();
+    #[test]
+    fn empty_tiles_and_an_empty_timetable() {
+        let d = temp("empty");
+        let empty = build(&Timetable::default(), &|_| None, &d.0.join("p"), 1).unwrap();
         assert_eq!((empty.head.tiles, empty.stations, empty.head.bounds), (0, 0, [0; 4]));
-        let zs = Store::open(&d.0.join("z")).unwrap();
+        let zs = Store::open(&d.0.join("p")).unwrap();
         assert!(zs.is_empty() && zs.get(2132, 1442).is_none());
-        let qs = Store::open(&d.0.join("a")).unwrap();
+        build(&timetable(&swiss()), &|_| None, &d.0.join("q"), 1).unwrap();
+        let qs = Store::open(&d.0.join("q")).unwrap();
         assert!(qs.get(2132, 1441).is_some() && qs.get(2133, 1441).is_none() && qs.get(2132, 1442).is_none());
+    }
 
-        // Placeless station omitted without stretching bounds
+    #[test]
+    fn a_station_without_a_place_is_left_out() {
+        let d = temp("placeless");
         let mut pl = timetable(&swiss());
+        let all = build(&pl, &|_| None, &d.0.join("a"), 1).unwrap();
         pl.stations[1].pos = LatLon::NONE;
         let ps = build(&pl, &|_| None, &d.0.join("pl"), 1).unwrap();
         assert_eq!((ps.stations, ps.quays, ps.idle_stations, ps.placeless_stations), (1, 2, 1, 1));
@@ -265,9 +281,12 @@ mod tests {
         assert_eq!(ptiles.iter().map(|t| (t.0, t.1, t.2.stations[0].name.as_str())).collect::<Vec<_>>(), vec![(2132, 1441, "Bern")]);
         let bb = crate::tile_box(ZOOM, 2132, 1441);
         assert_eq!(ps.head.bounds, [(bb[0] * 1e7).floor(), (bb[1] * 1e7).floor(), (bb[2] * 1e7).ceil(), (bb[3] * 1e7).ceil()].map(|v| v as i32));
-        assert!(a.head.bounds != ps.head.bounds && a.placeless_stations == 0);
+        assert!(all.head.bounds != ps.head.bounds && all.placeless_stations == 0);
+    }
 
-        // 60 boarding points in one tile
+    #[test]
+    fn a_station_with_sixty_boarding_points() {
+        let d = temp("sixty");
         let ids: Vec<String> = (0..60).map(|i| format!("ch:1:sloid:9:{}:{i}", i / 10)).collect();
         let labels: Vec<String> = (0..60).map(|i| format!("{}", i + 1)).collect();
         let stops = (0..60).map(|i| (ids[i].as_str(), labels[i].as_str(), (46.9 + i as f64 * 1e-4, 7.4 - i as f64 * 1e-4), (i * 6) as i16, true)).collect();
@@ -280,8 +299,11 @@ mod tests {
         want.sort();
         assert_eq!(big.edges.iter().map(|q| q.id.clone()).collect::<Vec<_>>(), want);
         assert!(big.edges.iter().all(|q| q.bearing.is_some_and(|b| (0.0..360.0).contains(&b))));
+    }
 
-        // Non-Swiss IDs and API mode numbering
+    #[test]
+    fn ids_that_are_not_swiss() {
+        let d = temp("nonch");
         let de = timetable(&[St("de:11000:900003201", "Berlin Hauptbahnhof", (52.525592, 13.369545), vec![
             ("de:11000:900003201:2:8", "8", (52.5250, 13.3690), 90, true),
             ("delfi:123456", "", (52.525592, 13.369545), -1, true),
@@ -294,7 +316,11 @@ mod tests {
         let dq: Vec<_> = st.edges.iter().map(|q| (q.id.as_str(), q.sloid.as_str(), q.precision, q.source.as_str())).collect();
         assert_eq!(dq, vec![("de:11000:900003201:2:8", "de:11000:900003201:2:8", 1, "zhv"), ("delfi:123456", "", 3, "feed")]);
         assert_eq!(st.edges[1].label, "");
-        assert_eq!(modes(Mode::Bus.bit() | Mode::Rail.bit()), vec![1, 3]);
+    }
+
+    #[test]
+    fn modes_as_the_api_has_them() {
+        assert_eq!(modes(Mode::Bus.bit() | Mode::Rail.bit()), vec![kante_api::Mode::Rail as i32, kante_api::Mode::Bus as i32]);
         assert_eq!(modes(0), Vec::<i32>::new());
         assert_eq!(Mode::ALL.map(|m| modes(m.bit())[0]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     }

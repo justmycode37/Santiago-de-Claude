@@ -954,16 +954,16 @@ mod first_file_tests {
         let pts = [[0.0, 0.0], [100.0, 0.0], [200.0, 0.0]];
         let b = F_FWD | F_BWD;
         let base = from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![0])]).fp;
-        for fp in [
-            from_parts(&pts, &[(RAIL, b, "2", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![0])]).fp,
-            from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S2", vec![0])]).fp,
-            from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAM, "S1", vec![0])]).fp,
-            from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![])]).fp,
+        for (fp, msg) in [
+            (from_parts(&pts, &[(RAIL, b, "2", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![0])]).fp, "tracks/way_track change must change fp"),
+            (from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S2", vec![0])]).fp, "rel_ref change must change fp"),
+            (from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAM, "S1", vec![0])]).fp, "rel_kind change must change fp"),
+            (from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![])]).fp, "rel_mem change must change fp"),
         ] {
-            assert_ne!(base, fp);
+            assert_ne!(base, fp, "{msg}");
         }
         let two = from_parts(&pts, &[(RAIL, b, "1", vec![0, 1]), (RAIL, b, "1", vec![1, 2])], &[(RK_TRAIN, "S1", vec![0, 1])]).fp;
         let split = from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2]), (RAIL, b, "1", vec![1, 2])], &[(RK_TRAIN, "S1", vec![0])]).fp;
-        assert_ne!(two, split);
+        assert_ne!(two, split, "e_way change must change fp");
     }
 }
