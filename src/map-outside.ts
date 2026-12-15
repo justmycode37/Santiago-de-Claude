@@ -1,4 +1,4 @@
-// The base map outside Switzerland (docs/dach/basemap-check.md). swisstopo's tiles end at the border of Switzerland
+// The base map outside Switzerland (docs/map-terrain.md, "Beyond the border"). swisstopo's tiles end at the border of Switzerland
 // and Liechtenstein, at every zoom. Beyond it the map is drawn from a second set of vector tiles in OpenMapTiles'
 // schema, which swisstopo's own schema is derived from: the same layer names, mostly the same properties. So the
 // layers drawn outside are swisstopo's own layers, pointed at that source and adapted where the two differ

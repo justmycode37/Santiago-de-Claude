@@ -52,7 +52,7 @@ function edgesOfQuays(st: PlatformStop, quays: Quay[]) {
   const edges = st.edges.map((e, i) => ({ i, key: e.key, ll: e.ll, id: e.id }));
   // The edges of a station of the engine's tiles are its own boarding points (they carry its ids): a quay is the
   // edge that stands for it (a track's sector part: the track's one dot), else the edge named exactly as it is. The
-  // timetable's names are compared as they are: "41/42" has the key of a "41" (docs/dach/tiles.md).
+  // timetable's names are compared as they are: "41/42" has the key of a "41" (docs/stop-positions.md, "Platforms from the engine's tiles").
   const own = st.edges.some((e) => e.id) ? st.edges.map((e, i) => ({ i, ref: (e.ref || '').trim(), ids: e.ids || (e.id ? [e.id] : []) })) : null;
   const exact = (q: Quay) => q.precision === QuayPrecision.EDGE; // the quay has a position of its own
   const named = new Map<string, Quay[]>(); // edge name → the quays that carry it

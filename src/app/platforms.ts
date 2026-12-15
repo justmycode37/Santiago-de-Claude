@@ -74,7 +74,7 @@ export const PLATFORMS = new PlatformIndex(); // station id (UIC) → { name, mo
 // ---- The two sources (src/platform-source.ts). The file is the source of the Swiss stops it has, as it has always
 //      been; the engine's tiles are the source of every other station, from when its meta lists a set of them this
 //      app can read (engineMeta()). The file comes first because it has what the tiles of a Swiss station lack
-//      (docs/dach/tiles.md): half its bearings (guessed from the road beside the stop), one point per track where the
+//      (docs/stop-positions.md, "Platforms from the engine's tiles"): half its bearings (guessed from the road beside the stop), one point per track where the
 //      timetable has a track's sector parts, the stops no trip calls at, and it is what the sector signs, the tram
 //      marks and the Swiss add-ons go by. ----
 /** The set of platform tiles the engine lists; null: none (the file alone, as the app has always been). */
@@ -167,7 +167,7 @@ let tileAsked: number[] | null = null;
 const TILE_REACH = 4000;
 // Where the file draws the view (a stop of the file is on the screen: Switzerland), the engine's tiles are not asked
 // for with the view at all, so that a Swiss view costs what it cost without tiles: nothing fetched, nothing read,
-// nothing held (docs/dach/app-identity.md, 3: asked for with the view, a tile shared a slow line with the map and the
+// nothing held (docs/stop-positions.md, "Platforms from the engine's tiles"; asked for with the view, a tile shared a slow line with the map and the
 // file and the first dot came later; asked for once the map had come to rest, it still left 0.1 MB of the page's heap
 // behind). They are asked for there when something asks for a station the file has not (a tap on a stop of the map,
 // a board by key, the stops nearest to a place), and what has been loaded is drawn. Where the file has nothing on
@@ -863,7 +863,7 @@ export async function openBoardById(id: string, at?: LngLat | null): Promise<boo
  *  one with a name only. */
 type BaseStop = { uic: string; ll: LngLat } | (NamedStop & { uic?: undefined; ll: LngLat });
 /** What the outside source's `poi` layer calls a stop (OpenMapTiles' class and subclass; src/map-outside.ts
- *  outsideStopLayers(), docs/dach/contracts.md). */
+ *  outsideStopLayers(), docs/map-terrain.md, "A stop beyond the border"). */
 const OUTSIDE_STOPS: Record<string, string[]> = { railway: ['station', 'halt', 'tram_stop', 'subway'], bus: ['bus_stop'] };
 const outsideName = (f: maplibregl.MapGeoJSONFeature) => String(f.properties.name ?? f.properties['name:latin'] ?? '').trim();
 const outsideStop = (f: maplibregl.MapGeoJSONFeature) => f.layer.id.startsWith(OUTSIDE_PREFIX) && !!outsideName(f)

@@ -2,7 +2,7 @@
 //!
 //! The steps, the caches each reads and what it writes are the table [`crate::manifest::STEPS`]; the raw inputs are
 //! those of the regions the engine is built for (`--regions ch,de,at`, else `KANTE_REGIONS`, else
-//! `kante_core::region::DEFAULT`; docs/dach/contracts.md), of the kinds the step reads
+//! `kante_core::region::DEFAULT`; kante/docs/BUILD.md, "Selecting regions"), of the kinds the step reads
 //! (`manifest::region_inputs`), and of no other region:
 //!
 //! | step        | of each region                          | caches                              | output |
@@ -19,7 +19,7 @@
 //! | `shapes`    |                                         | `timetable.bin`, `shapes-net.bin`   | `shapes.bin`: each pattern's way on rails and roads |
 //! | `search-places` | its own extracts, registers, place names and pictures |                   | `search-places.bin` |
 //! | `search`    |                                         | `timetable.bin`, `search-places.bin` | `search.bin` (stations) |
-//! | `tiles`     |                                         | `timetable.bin`, `links.bin` (floors; optional) | `platforms.tiles`: the app's platform tiles (docs/dach/tiles.md) |
+//! | `tiles`     |                                         | `timetable.bin`, `links.bin` (floors; optional) | `platforms.tiles`: the app's platform tiles (docs/engine-contract.md, "Platform tiles") |
 //!
 //! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
 //! refer to the graph's edges), with `--force`, or when the manifest
@@ -189,7 +189,7 @@ pub fn run(args: &Args) -> Result<()> {
     if b.wanted("timetable") {
         b.run("timetable", |_| {
             // Every feed of the regions that is there into one timetable, joined where there are several
-            // (docs/dach/join.md). What the join did is written beside the caches, and a join past its limits
+            // (kante/docs/JOIN.md). What the join did is written beside the caches, and a join past its limits
             // fails the build.
             let (inputs, missing) = kante_gtfs::feed_inputs(&data, &picked, 300)?;
             for m in &missing {

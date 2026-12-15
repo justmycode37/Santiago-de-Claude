@@ -1,4 +1,4 @@
-//! Germany. The sources are those of docs/dach/data-sources.md.
+//! Germany. The sources are in docs/regions.md.
 
 use super::{feature, FeedSource, LiveSource, PollLimits, Region, SearchPolicy, Source};
 
@@ -38,7 +38,7 @@ pub static DE: Region = Region {
     extracts: &[Source { id: "osm", path: "raw/de/osm/germany-latest.osm.pbf", format: "pbf", required: false, credit: "" }],
     // a folder of the states' house coordinates, a zip a state named by its code (bb, be, bw, hb, he, hh,
     // mv, nw, rp, sh, sl, sn, st; kante_link::register_de, scripts/fetch/de.sh). Bavaria, Lower Saxony and Thuringia
-    // publish none: OpenStreetMap's doors and addresses there (docs/dach/data-sources.md, 5). North Rhine-Westphalia's
+    // publish none: OpenStreetMap's doors and addresses there (docs/regions.md, "Germany"). North Rhine-Westphalia's
     // and Berlin's are dl-de/zero-2-0 and Hesse's free of licence; the others ask to be named.
     registers: &[Source {
         id: "hauskoordinaten",
@@ -85,7 +85,7 @@ pub static DE: Region = Region {
         ],
     },
     search: &[Source { id: "pictures", path: "raw/de/search/pictures.tsv", format: "wikidata-pictures", required: false, credit: "" }],
-    // no coach order, no occupancy, no fare for a journey (docs/dach/plan.md, 12)
+    // no coach order, no occupancy, no fare for a journey (docs/regions.md, "What each region has")
     inland: None,
     features: &[feature::LIVE, feature::PLATFORMS, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],
     credits: &["Walking network: © OpenStreetMap contributors (ODbL)"],

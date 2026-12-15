@@ -1,6 +1,6 @@
 # Santiago de Claude
 
-A Swiss community event map and public transport journey planner. Team project for the Powercoders Hackathon.
+A Swiss community event map and public transport journey planner. Team project for the Powercoders Hackathon. The planner covers Germany and Austria too ([regions](docs/regions.md)).
 
 [Open the live app](https://justmycode37.github.io/Santiago-de-Claude/) · [Watch the demo](https://justmycode37.github.io/Santiago-de-Claude/demo/)
 

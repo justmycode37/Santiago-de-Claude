@@ -1,9 +1,9 @@
 // ---------- Where the platforms and stop edges come from ----------
 // The app has had one file with every Swiss stop's platforms and edges (platforms.bin: src/platform-pack.ts,
 // src/platform-index.ts), by UIC number, loaded whole. For more than Switzerland the engine serves the same data
-// as static tiles written by its build from its own stops (docs/dach/plan.md, 10): what the map shows is what the
+// as static tiles written by its build from its own stops (docs/engine-contract.md, "Platform tiles"): what the map shows is what the
 // planner uses, and nothing lists a country. A PlatformSource is how the app asks either, by station or by map
-// area; this file is the interface and the tiles' addresses (docs/dach/contracts.md, "Tiles"). The two sources
+// area; this file is the interface and the tiles' addresses (docs/engine-contract.md, "Platform tiles"). The two sources
 // are written against it: the Swiss file (src/platform-file.ts) and the engine's tiles (src/platform-tiles.ts).
 //
 // Until an engine lists platform tiles (Meta.tiles, kind "platforms"), the Swiss file is the only source; with
@@ -76,13 +76,13 @@ export interface PlatformSource {
 
 /** The first of the sources that covers the station, or null. The order is the caller's: the Swiss file before the
  *  engine's tiles, so that a Swiss station is drawn from the file as it has always been (the file has what the tiles
- *  lack: bearings guessed from the road, one point per track, the sector signs: docs/dach/tiles.md) and the tiles
+ *  lack: bearings guessed from the road, one point per track, the sector signs: docs/stop-positions.md, "Platforms from the engine's tiles") and the tiles
  *  are for every station the file has not. */
 export function sourceFor(sources: readonly PlatformSource[], id: StationId, ll: Lng_Lat | null): PlatformSource | null {
   return sources.find((s) => s.covers(id, ll)) ?? null;
 }
 
-// ---------- the tiles' addresses (docs/dach/contracts.md, "Tiles") ----------
+// ---------- the tiles' addresses (docs/engine-contract.md, "Platform tiles") ----------
 
 /** A set of static tiles as the engine's meta lists it (Meta.tiles, kante/proto: TileSet). */
 export interface TileSetInfo {

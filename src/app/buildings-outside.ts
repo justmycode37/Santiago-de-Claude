@@ -1,4 +1,4 @@
-// ---------- Buildings in 3D outside Switzerland (docs/map-terrain.md, docs/dach/app-map.md) ----------
+// ---------- Buildings in 3D outside Switzerland (docs/map-terrain.md, "Satellite, terrain and buildings") ----------
 // swissBUILDINGS3D (buildings.ts) ends at the border of Switzerland and Liechtenstein. Beyond it the base map's own
 // buildings stand up on the tilted map (src/map-outside.ts: the outside source's `building` layer), as high as its
 // tiles say (OpenMapTiles' render_height: OpenStreetMap's height, else its storeys, else a default): MapLibre's own

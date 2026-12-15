@@ -1,4 +1,4 @@
-// Which tiles of the two base maps are fetched (docs/dach/basemap-check.md): swisstopo's inside Switzerland and
+// Which tiles of the two base maps are fetched (docs/map-terrain.md, "Beyond the border"): swisstopo's inside Switzerland and
 // Liechtenstein, the outside source's (src/map-outside.ts) beyond, both only where a tile crosses the border
 // (src/map-border.ts tells which). A tile the other base map covers whole is answered empty at once, without a
 // request; the others are fetched from their real addresses: the browser's cache, the service worker (src/sw/sw.ts)

@@ -11,7 +11,7 @@ assert.equal(categoryMode('BAT'), 'boat');
 assert.equal(categoryMode('FUN'), 'cable');
 assert.equal(categoryMode('B'), 'bus');
 assert.equal(categoryMode(null), 'bus');
-// Germany and Austria (docs/dach/line-modes.md)
+// Germany and Austria (docs/line-colours.md, "Germany and Austria")
 for (const c of ['ICE', 'ECE', 'ECM', 'EN', 'NJ', 'FLX', 'WB', 'RE', 'RB', 'RS', 'IRE', 'MEX', 'CJX', 'REX', 'R', 'D', 'S']) assert.equal(categoryMode(c), 'train', c);
 for (const c of ['U', 'STR', 'Tram', 'T']) assert.equal(categoryMode(c), 'tram', c);
 for (const c of ['Fähre', 'FAEHRE', 'SCH']) assert.equal(categoryMode(c), 'boat', c);

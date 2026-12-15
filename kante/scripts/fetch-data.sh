@@ -267,7 +267,7 @@ BORDER_REGIONS=(
 )
 # With Germany or Austria a region of its own (KANTE_REGIONS: its map is whole, raw/de/osm/germany-latest.osm.pbf or raw/at/osm/austria-latest.osm.pbf), its
 # parts leave the list above and the countries round it join it: those whose stops its timetable calls at
-# (docs/dach/map-build.md, 4). Whole countries where Geofabrik has no parts of them (0.3–1.3 GB each to download).
+# (kante/docs/BUILD.md, "Fetching"). Whole countries where Geofabrik has no parts of them (0.3–1.3 GB each to download).
 BORDER_REGIONS_DE=(
   france/nord-pas-de-calais                   # Lille, and the trains to Brussels and Paris
   belgium                                     # Aachen's side: Liège, Brussels

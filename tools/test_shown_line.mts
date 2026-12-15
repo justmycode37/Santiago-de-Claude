@@ -1,6 +1,6 @@
 // Tests for the engine's line as the page reads and writes one (src/shown-line.ts): the category and number of a
 // ride, a departure and a vehicle, and the label on the badge. The lines are the three-country engine's own, as its
-// Departures gave them on 2026-12-14 (docs/dach/app-identity.md, "Against the three-country engine"). Offline; exit
+// Departures gave them on 2026-12-14 (docs/line-colours.md, "Germany and Austria"). Offline; exit
 // code 1 on any failure.
 //
 //   node tools/test_shown_line.mts

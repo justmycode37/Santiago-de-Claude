@@ -8,7 +8,7 @@
 source scripts/fetch/feeds.sh
 # DELFI's national timetable and its registry of stops and platforms (zHV), both CC BY 4.0 and without an account
 # by opendata-oepnv.de's sharing links (their last part is base64 of {"dataset":"<name>"}), which redirect to a file
-# named by its day (docs/dach/data-sources.md, 1 and 3). The timetable: 670 MB, a new one about weekly, each good for
+# named by its day (docs/regions.md, "Germany"). The timetable: 670 MB, a new one about weekly, each good for
 # some four months; within an hour. The registry: 24 MB, daily; within ten minutes. Without the timetable Germany has
 # no service and the part fails; without the registry the stops keep the feed's places.
 OEPNV='https://www.opendata-oepnv.de/ht/de/datensaetze/sharing?tx_vrrkit_view%5Bsharing%5D='
@@ -27,7 +27,7 @@ fi
 
 # ---- address registers ($REGION_RAW/register/) and the terrain tiles' URL ($REGION_RAW/dem/)
 source scripts/fetch/registers-terrain.sh
-# The states' house coordinates where they are open (docs/dach/data-sources.md, 5): $REGION_RAW/register/<state>.zip,
+# The states' house coordinates where they are open (docs/regions.md, "Germany"): $REGION_RAW/register/<state>.zip,
 # the zip as published (Brandenburg's and Saarland's written from their services), each read by
 # kante_link::register_de. Bavaria, Lower Saxony and Thuringia publish none: OpenStreetMap's doors and addresses there.
 # Within 20 minutes each (an hour for a service read page by page); a failed one keeps the file there is.

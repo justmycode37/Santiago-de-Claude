@@ -155,3 +155,38 @@ A line it does not have is shown as its kind is in Switzerland:
 - **An outline** goes round a badge whose colour is the page's (white on light, black on dark).
 
 `tools/test_line_colors.mts` checks this for every colour of the table.
+
+## Germany and Austria
+
+**Categories.** The page takes a ride's mode from its category (`categoryMode()`, `src/line-colors.ts`), and a
+category it does not know is a bus (on-demand ALT, AST, RUF; rail replacement SEV, EV; N, X, EXB). Germany and
+Austria add ECE, ECM, FLX (FlixTrain), WB (WESTbahn), MEX, RS, CJX, REX and D among trains; U (the U-Bahn: the page
+draws a metro as a tram) and STR among trams; Fähre, FAEHRE and SCH among boats. DELFI gives no category
+(`route_desc` is empty), so the engine makes one (`category_of()`, `kante/engine/crates/gtfs/src/assemble.rs`): the
+letters a line's name begins with ("RE 5", "S3", "RJX", "STR"), else for trains the route type (DB's long-distance
+lines are named by number only: 101 is an ICE, 102 an IC), else the mode's plain category.
+
+**Colours.** A long-distance or fast regional train without a colour of its own is shown in its railway's red, not
+SBB's; FlixTrain and WESTbahn, one brand for every line, in theirs. The operator is matched as the timetables name
+it (`OPERATOR_COLOR`, `src/line-colors.ts`):
+
+| Operator | Colour | Applies to | Source |
+|---|---|---|---|
+| `DB …`, `Deutsche Bahn …` | #EC0016 | long-distance and fast regional | bahn.de's page |
+| `Österreichische Bundesbahnen`, `ÖBB …` | #E2002A | long-distance and fast regional | oebb.at's page |
+| `WESTbahn` | #008FC8 | every line | westbahn.at's `theme-color` |
+| `FlixTrain…` | #73D700 | every line | FlixTrain's `route_color` in DELFI |
+
+DB's and ÖBB's S-Bahn and other plain lines stay grey unless a table lists them. In the Swiss feed, DB Regio's RE
+lines (Basel, Schaffhausen) are DB red. A colour a feed gives its route (`route_color`) comes with the line from the
+engine (`Line.color`).
+
+**Labels.** `LONG_DISTANCE` and `FAST_REGIONAL` (`src/app/journey-steps.ts`) include the new long-distance (ECE,
+ECM, FLX, WB, D) and fast regional (MEX, CJX, REX, RS) categories. U-Bahn lines are written like S-Bahn ones ("U2"),
+a tram as STR as a bare number, and the rest as category and number ("RJX 860", "FLX 10"): `src/shown-line.ts`.
+
+**Vehicle lengths** of the live vehicles on the map (`src/live-layout.ts`): a Railjet (RJ, RJX) is a Taurus of about
+19.3 m and 7 coaches of 25.98 m; a WESTbahn KISS 6 × 25 m; a metro 6 × 19 m (Munich's C: 115 m); ECE, ECM, FLX and D
+the long-distance default. An ICE is 133 to 374 m by type and the category does not say which, so it stays at the
+long-distance default (12 × 25 m), and a German S-Bahn at the regional default (100 m), since S is shared with
+Switzerland.

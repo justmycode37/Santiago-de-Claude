@@ -1,4 +1,4 @@
-//! The join of several feeds into one timetable (docs/dach/plan.md, 3; docs/dach/join.md).
+//! The join of several feeds into one timetable (kante/docs/JOIN.md).
 //!
 //! Feeds overlap: the Swiss feed runs into Germany and Austria, DELFI and ÖBB into Switzerland and into each other.
 //! Left alone, a border station is two stations and a train that crosses the border is two or three trips, each

@@ -56,7 +56,7 @@ pub const LINKS: &str = "links.bin";
 pub const SHAPES_NET: &str = "shapes-net.bin";
 pub const SHAPES: &str = "shapes.bin";
 pub const SEARCH: &str = "search.bin";
-/// The app's platform tiles, one store (`kante_tiles`, docs/dach/tiles.md).
+/// The app's platform tiles, one store (`kante_tiles`, kante/docs/ARCHITECTURE.md, "kante-tiles").
 pub const PLATFORM_TILES: &str = kante_tiles::platforms::FILE;
 
 /// What each terrain model gave and which regions are timed flat (kante_elevation::step::Report), as JSON: written

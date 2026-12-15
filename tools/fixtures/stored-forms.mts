@@ -1,4 +1,4 @@
-// What earlier builds of the app wrote, made by their own code (docs/dach/app-identity.md): the shared
+// What earlier builds of the app wrote, made by their own code (docs/storage.md, "Links and saved journeys across timetables"): the shared
 // links and what the browser keeps, so that tools/test_stored_forms.mts can hold today's readers against them. And the
 // other way round: what today's code writes, read by the earlier builds' code, as a build the service worker still
 // serves would read it.
@@ -76,7 +76,7 @@ const P = {
   hamlet: { title: 'Bad', subtitle: 'Hamlet · 4464 Maisprach', lngLat: [7.8467756, 47.5201522], kanteId: 'poi:1306031280485316371', kind: 'city', origin: 'kante' },
   // from the federal address search and a pin: no engine id
   house: { title: 'Kramgasse 49', subtitle: '3011 Bern', lngLat: [7.45118, 46.94797], kind: 'address', origin: 'address' },
-  // what the joined timetable names (docs/dach/contracts.md): written from now on
+  // what the joined timetable names (docs/engine-contract.md, "Station ids"): written from now on
   berlin: { title: 'Berlin Hbf', subtitle: 'Train', lngLat: [13.369545, 52.525592], kanteId: 'st:de:11000:900003201', kind: 'train', origin: 'kante' },
   wien: { title: 'Wien Hbf', subtitle: 'Train', lngLat: [16.375864, 48.185507], kanteId: 'st:at:49:1349', kind: 'train', origin: 'kante' },
   muenchen: { title: 'München Hbf', subtitle: 'Train', lngLat: [11.558339, 48.140229], kanteId: 'st:de:09162:6', kind: 'train', origin: 'kante' },

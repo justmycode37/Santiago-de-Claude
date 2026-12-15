@@ -20,9 +20,9 @@
 //     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time) beside it. (Germany and Austria keep
 //     Swiss time. A German station is "st:de:11000:900003201", an Austrian one "st:at:49:1349": "st:" and the
 //     station's key in its country's registry; a trip of any feed but the engine's first is "<feed>:<its id>".
-//     docs/dach/contracts.md.)
-//   - Fields numbered from 100 were added for more regions than Switzerland, each stream of that work in its own
-//     band of numbers (docs/dach/contracts.md): take the next free number of your band, never one below 100.
+//     docs/engine-contract.md, "Station ids".)
+//   - Fields numbered from 100 were added for more regions than Switzerland: a field added to an existing message
+//     takes the next free number from 100 up (docs/engine-contract.md, "Changing the contract").
 //   - Errors are gRPC statuses: INVALID_ARGUMENT for a request that cannot be answered as asked (an unknown station, a
 //     time out of range, no route), OUT_OF_RANGE for a journey on a day the timetable does not have (Meta's
 //     valid_from and valid_to say which it has), NOT_FOUND for something that is not there (a trip, a shared journey),
@@ -3783,7 +3783,7 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
   regions: Region[];
 
   /**
-   * The static tiles this engine serves as files (docs/dach/contracts.md, "Tiles"): none listed, an app keeps the
+   * The static tiles this engine serves as files (docs/engine-contract.md, "Platform tiles"): none listed, an app keeps the
    * files it has of its own for that kind.
    *
    * @generated from field: repeated kante.v1.TileSet tiles = 101;
@@ -3882,7 +3882,7 @@ export declare const RegionSchema: GenMessage<Region>;
  */
 export declare type FeedInfo = Message<"kante.v1.FeedInfo"> & {
   /**
-   * "ch", "delfi", "oebb": what `Trip.feed` names.
+   * "ch", "delfi", "mvo-rail": what `Trip.feed` names.
    *
    * @generated from field: string id = 1;
    */
@@ -3930,7 +3930,7 @@ export declare const FeedInfoSchema: GenMessage<FeedInfo>;
 
 /**
  * A kind of static tiles the engine serves as files, written by its build and named by their content
- * (docs/dach/contracts.md, "Tiles"): tile x, y of the web map's grid at `zoom` is at
+ * (docs/engine-contract.md, "Platform tiles"): tile x, y of the web map's grid at `zoom` is at
  * `<the engine's address><path>/<zoom>/<x>/<y>.<format>`; 204 where the tile is empty.
  *
  * @generated from message kante.v1.TileSet

@@ -20,7 +20,7 @@
 //! names each of its stations once. Two keys of the same country are two stations for the same reason, when both
 //! come from feeds of that country (a feed's ids for stations abroad are its own: [`Owners`]).
 //!
-//! **Whose station it is** (docs/dach/contracts.md, 1). A joined station keeps its number. It is known by the
+//! **Whose station it is** (kante/docs/JOIN.md, "Which stations are the same"). A joined station keeps its number. It is known by the
 //! record (id, name, place, key) of the feed that owns its country, and every other id it had is an alias: Konstanz
 //! is `de:08335:6554`, and `Parent8003400`, the Swiss feed's id for it, still finds it. Its UIC number, which only
 //! the Swiss feed gives, stays (`Station::didok`): that is where German and Austrian stations get theirs.

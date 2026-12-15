@@ -1,6 +1,6 @@
 // The area the app covers, for the map: how far it can be moved and zoomed out, and whether it is Switzerland alone.
-// Coverage is said by the engine, not assumed (docs/dach/plan.md, decision 12). The regions themselves are
-// src/regions.ts's (docs/dach/contracts.md): Switzerland with Liechtenstein until the engine's meta lists its own.
+// Coverage is said by the engine, not assumed (docs/engine-contract.md, "Regions in `GetMeta`"). The regions themselves are
+// src/regions.ts's (docs/engine-contract.md): Switzerland with Liechtenstein until the engine's meta lists its own.
 // This file also keeps them between visits (REGIONS_KEY), so the next visit opens with them at once, before any meta
 // (the <head>'s early script reads this file: src/inline/early.ts), and takes the engine's meta (metaRegions():
 // src/app/map.ts hands it in each time the meta answers).

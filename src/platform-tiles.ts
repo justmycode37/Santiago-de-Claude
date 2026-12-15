@@ -1,6 +1,6 @@
 // ---------- The platforms from the engine's tiles ----------
 // One of the two sources of platforms (src/platform-source.ts): the static tiles the engine's build writes from its
-// own stops, for every country it has (docs/dach/contracts.md, "Tiles"). A station is asked for by the tile of its
+// own stops, for every country it has (docs/engine-contract.md, "Platform tiles"). A station is asked for by the tile of its
 // own place, an area by the tiles its box touches. What is loaded stays bounded: the tiles kept are a fixed number,
 // the least recently used going first, so memory does not grow with the countries the engine has, nor with how far
 // the map has been moved. A request for a tile the map has left is cancelled. An empty tile is 204. A path that is

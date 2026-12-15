@@ -13,7 +13,7 @@
 //! One file rather than a file per tile: Germany's set has tens of thousands of tiles, which as files cost an inode
 //! and a write each, and a copy each at a deploy; one file is one entry in the build's manifest, written to a new
 //! name and renamed over the old (a server that has the old one mapped keeps reading it as it was), and served from
-//! the file mapped into memory: the server's own memory holds nothing of it (docs/dach/tiles.md has the numbers).
+//! the file mapped into memory: the server's own memory holds nothing of it (kante/docs/ARCHITECTURE.md, "kante-tiles").
 //! An empty tile is not stored: the index has the tiles that have something.
 
 use anyhow::{bail, Context, Result};

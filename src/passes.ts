@@ -1,7 +1,7 @@
 // ---- Travel passes of Germany and Austria: what they cost (the hand-kept table below, as of December 2026), which
 //      of them the traveller holds (Settings › Personal preferences, where the engine covers Germany or Austria), and
 //      whether one covers a journey ("Covered by your Deutschlandticket"). No open source prices a single journey in
-//      either country (docs/dach/data-sources.md section 10), so nothing here invents one: a pass covers a journey or
+//      either country (docs/regions.md, "Fares and passes"), so nothing here invents one: a pass covers a journey or
 //      it does not, and the fare suggestions compare what the traveller entered with the passes' prices.
 //      Pure but for the kept choice (store.ts): the tests import it. ----
 import { jsonKey } from './store.ts';
@@ -28,7 +28,7 @@ export interface PassPrice {
 
 /**
  * ===== THE PRICE TABLE: as of December 2026 (hand-kept; update it when prices change) =====
- * Source: docs/dach/data-sources.md section 10 (press and operator pages, December 2026; not re-checked in a
+ * Source: docs/regions.md, "Fares and passes" (press and operator pages, December 2026; not re-checked in a
  * browser). Second class, adults.
  */
 export const PASS_PRICES_AS_OF = '2026-12';

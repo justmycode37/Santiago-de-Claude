@@ -106,7 +106,7 @@ pub struct JoinReport {
 /// A station counts as busy from this many train departures a day.
 pub const BUSY_PER_DAY: f64 = 10.0;
 
-/// The limits a join must keep to (set from what the feeds of December 2026 give: docs/dach/join-report.md).
+/// The limits a join must keep to (set from what the feeds of December 2026 give: kante/docs/JOIN.md, "The report and its limits").
 pub struct Limits {
     /// Busy stations left unjoined.
     pub unjoined_busy: u64,

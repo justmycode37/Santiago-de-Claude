@@ -1,4 +1,4 @@
-//! The app's static tiles (docs/dach/tiles.md, docs/dach/contracts.md "Tiles"): the build step that writes
+//! The app's static tiles (kante/docs/ARCHITECTURE.md, "kante-tiles"; docs/engine-contract.md, "Platform tiles"): the build step that writes
 //! them (`kante build`'s `tiles`), and the engine serving them as files.
 //!
 //! `GET <path>/<z>/<x>/<y>.<format>` (and `HEAD`), `path` being `/tiles/<kind>/<hash>` as `Meta.tiles` lists it:

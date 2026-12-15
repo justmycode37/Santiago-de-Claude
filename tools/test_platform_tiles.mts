@@ -1,4 +1,4 @@
-// Tests for the two sources of platforms (docs/dach/app-identity.md): a tile of the format "pf1"
+// Tests for the two sources of platforms (docs/stop-positions.md, "Platforms from the engine's tiles"): a tile of the format "pf1"
 // (src/platform-tile.ts: written (tools/platform-tile-writer.mts) and read back, read as protobuf's own writer makes it, a station of which only the
 // stop is known), the engine's tiles as a source (src/platform-tiles.ts: one request for a station, an area's
 // tiles, the tiles kept bounded, requests for tiles the map has left cancelled, 204, a path that is gone, a failure)
@@ -48,7 +48,7 @@ check(berlin.edges[2].placed === false && berlin.edges[0].placed === undefined, 
 check(dorf.edges.length === 0 && same(dorf.ll, [9.01, 47.71]), 'a station of which only the stop is known: no edge, its own point');
 check(platformTileStations(writePlatformTile([{ id: '', pos: [1, 1] }, { id: 'x', pos: [1, 1] }])).length === 0, 'a station without an id of the engine is left out');
 check(platformTileStations(new Uint8Array()).length === 0, 'an empty tile');
-// as protobuf's own writer makes the message (docs/dach/contracts.md): the same bytes, and fields this app does not
+// as protobuf's own writer makes the message (docs/engine-contract.md, "Platform tiles"): the same bytes, and fields this app does not
 // know passed over
 {
   const coord = (ll: readonly [number, number]) => new BinaryWriter().tag(1, 5).sfixed32(Math.round(ll[1] * 1e7)).tag(2, 5).sfixed32(Math.round(ll[0] * 1e7)).finish();
@@ -293,7 +293,7 @@ console.log('the Swiss file as a source');
 }
 
 // ---------------------------------------------------------------- what the timetable's boarding points ask of who draws them
-console.log('sector parts and names (docs/dach/tiles.md)');
+console.log('sector parts and names (docs/stop-positions.md)');
 {
   const P = (label: string, sectors: string, lng: number, extra: object = {}) => ({ id: `q:${label}:${sectors}`, label, sectors, pos: [lng, 47.05] as [number, number], precision: PRECISION.EDGE, ...extra });
   // Luzern's track 3 as the timetable has it: its parts first, the track as a whole among them; Zürich HB's 41/42

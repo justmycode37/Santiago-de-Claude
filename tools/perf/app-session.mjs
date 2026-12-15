@@ -1,5 +1,5 @@
 // A scripted session of the built app in a browser, with every request it sends written down: to show that a change
-// leaves what the app asks the engine (and everyone else) as it was (docs/dach/app-identity.md).
+// leaves what the app asks the engine (and everyone else) as it was (docs/storage.md, "Links and saved journeys across timetables").
 //
 //   node tools/perf/app-session.mjs run <dist> --engine http://127.0.0.1:8101 --out before.json [--clock 2026-12-10T10:00]
 //                                      [--session swiss|stored|abroad] [--part unreached|trips|taps] [--from <an earlier dist>]

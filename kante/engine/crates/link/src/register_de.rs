@@ -1,6 +1,6 @@
 //! The German states' house coordinates ("Hauskoordinaten": one address point per building address), the zip as the
 //! state publishes it (or as `scripts/fetch/de.sh` writes it from a state's web service), read in place. Which states
-//! publish them openly, how, and what is read where they do not: `docs/dach/data-sources.md`, section 5.
+//! publish them openly, how, and what is read where they do not: `docs/regions.md`, "Germany".
 //!
 //! Three layouts:
 //!

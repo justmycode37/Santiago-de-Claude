@@ -1,5 +1,5 @@
 // ---------- A tile of platforms, format "pf1" ----------
-// The engine writes its stations and their boarding points as static tiles (docs/dach/contracts.md, "Tiles"); one
+// The engine writes its stations and their boarding points as static tiles (docs/engine-contract.md, "Platform tiles"); one
 // tile is one protobuf message, PlatformTile (kante/proto/kante/v1/engine.proto). Its fields, as read here:
 //
 //   PlatformTile     1 stations: repeated PlatformStation
@@ -107,7 +107,7 @@ export function sourceEdge(e: TileEdge): SourceEdge {
 export function sourceStation(s: TileStation): SourceStation {
   return { id: s.id as StationId, name: s.name, mode: modeOf(s.modes), ll: s.pos, edges: s.edges.filter((e) => e.precision !== QuayPrecision.STATION).map(sourceEdge) };
 }
-// ---- What the timetable's boarding points ask of who draws them (docs/dach/tiles.md, "Against platforms.bin") ----
+// ---- What the timetable's boarding points ask of who draws them (docs/stop-positions.md, "Platforms from the engine's tiles") ----
 /** A station's edges as the dots of the map: one for each that has a place of its own, and one for a track the
  *  timetable has in the parts trains stop at (the same name with sectors "A-C", "D-F": each at the middle of its
  *  sectors). Such a track is one dot: the part without sectors (the track as a whole), else the first. `ids`: the

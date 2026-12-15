@@ -44,7 +44,7 @@ let swissNormal: maplibregl.StyleSpecification | null = null, swissSatellite: ma
 // It is in the style only from the moment the view comes within reach of the border. Until then the map has
 // swisstopo's style as it came, the very one of an app that covers Switzerland alone: a view in Bern pays nothing
 // for the map of Berlin (measured: 48 more layers made, sent to the workers and gone through in every frame cost a
-// first view in Bern 250–400 ms at 4x CPU slowdown; docs/dach/app-map.md). From then on it stays in, for the visit:
+// first view in Bern 250–400 ms at 4x CPU slowdown; docs/map-terrain.md, "One style from two tile sets"). From then on it stays in, for the visit:
 // it comes into the style in place (the same sources of swisstopo's, so none of its tiles is fetched or laid out again).
 /** The view has come within reach of the border in this visit. */
 let beyond = false;
@@ -121,7 +121,7 @@ function reach(now = false): boolean {
  *  layers more (src/map-outside.ts leaves swisstopo's as they are), so they are put in where they belong, as an
  *  add-on's are (addMissing()). Setting the whole style would have MapLibre write out the style it has and compare
  *  the two, every layer and the platforms' data: measured, 410–590 ms of one frame of the pan that brings the border
- *  near, at 4x CPU slowdown (docs/dach/app-map.md). The whole style all the same when the layers do not end up in its
+ *  near, at 4x CPU slowdown (docs/map-terrain.md, "One style from two tile sets"). The whole style all the same when the layers do not end up in its
  *  order, or the map refuses one. */
 function join() {
   const want = wanted();

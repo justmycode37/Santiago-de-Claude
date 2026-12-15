@@ -1,4 +1,4 @@
-//! The app's data that grows with the covered area, as static tiles (docs/dach/plan.md, 10; docs/dach/tiles.md).
+//! The app's data that grows with the covered area, as static tiles (kante/docs/ARCHITECTURE.md, "kante-tiles").
 //!
 //! `kante build` writes each kind of tile (today: `platforms`) into one **store** file in `data/built`, and the
 //! engine serves its tiles as files at `/tiles/<kind>/<hash>/<z>/<x>/<y>.<format>` (`kante-server`'s `tiles.rs`),

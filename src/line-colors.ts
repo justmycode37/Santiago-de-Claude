@@ -9,7 +9,7 @@ import type { VehicleKind } from './vehicle-kind.ts';
 /** The mode a timetable category stands for (modeOf, src/engine-journey.ts); any other category is a bus
  *  (Bus, on-demand ALT/AST/RUF, rail replacement SEV/EV). Germany and Austria add ECE/ECM, FLX (FlixTrain),
  *  WB (WESTbahn), MEX, RS, CJX, REX and D among trains; U (U-Bahn: the page draws a metro as a tram) and STR among
- *  trams; Fähre and SCH among boats (docs/dach/line-modes.md). */
+ *  trams; Fähre and SCH among boats (docs/line-colours.md, "Germany and Austria"). */
 export function categoryMode(category: string | null | undefined): VehicleKind {
   const c = (category || '').toUpperCase(); // some rides come without a category
   if (/^(IC|ICE|ICN|IR|IRE|EC|ECE|ECM|EN|EXT|NJ|RE|R|RB|RS|REX|CJX|MEX|S|SN|PE|TGV|RJ|RJX|GEX|BEX|VAE|TER|FLX|WB|D)$/.test(c)) return 'train';

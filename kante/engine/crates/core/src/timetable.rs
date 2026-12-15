@@ -25,7 +25,7 @@ pub type TripIdx = u32;
 pub type LineIdx = u32;
 pub type ServiceIdx = u32;
 pub type StrIdx = u32;
-/// Index into [`Timetable::feeds`]. 0 is the first feed: the Swiss one wherever it is loaded (docs/dach/plan.md, 1).
+/// Index into [`Timetable::feeds`]. 0 is the first feed: the Swiss one wherever it is loaded (kante/docs/JOIN.md, "Order").
 pub type FeedIdx = u8;
 
 pub const NONE: u32 = u32::MAX;
@@ -111,7 +111,7 @@ impl Precision {
 
 /// Where a Stop's position (`Stop::pos`) comes from: [`Timetable::stop_source`]. How well it is known is
 /// [`Precision`]; this says who said so, for the map's credits, for the join's reports and for choosing between two
-/// sources of the same boarding point (docs/dach/contracts.md).
+/// sources of the same boarding point (kante/docs/ARCHITECTURE.md, "Several feeds in one timetable").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum PosSource {
@@ -333,7 +333,7 @@ pub const TRIP_BIKES: u8 = 3 << TRIP_BIKES_SHIFT;
 pub const BIKES_ALLOWED: u8 = 1;
 pub const BIKES_RESERVATION: u8 = 2;
 pub const BIKES_NONE: u8 = 3;
-/// What is left of a trip the join cut (docs/dach/join.md): another feed's trip carries the rest of the journey.
+/// What is left of a trip the join cut (kante/docs/JOIN.md, "Who carries what"): another feed's trip carries the rest of the journey.
 /// Its id is the feed's id of the whole trip, then `#<from>-<to>`, the calls of that trip it runs
 /// ([`Timetable::trip_raw_id`] gives the feed's id).
 pub const TRIP_PIECE: u8 = 8;
@@ -359,9 +359,9 @@ pub struct Trip {
 }
 
 /// A duplicate's id that now means another trip ([`Timetable::trip_aliases`]): the same train in two feeds is kept
-/// once (docs/dach/plan.md, 3), and the losing feed's live data still names it by the losing id.
+/// once (kante/docs/JOIN.md, "Which trips are the same journey"), and the losing feed's live data still names it by the losing id.
 ///
-/// Feeds cut the same train at different places (docs/dach/feed-profile.md: the Swiss feed at the border, DELFI where
+/// Feeds cut the same train at different places (kante/docs/JOIN.md, "Who carries what": the Swiss feed at the border, DELFI where
 /// the operator changes), so one losing trip may be stood for by several kept trips, a stretch each, and keep a
 /// stretch of its own: an alias is one such stretch. A losing id has as many aliases as kept trips stand for it,
 /// and what is left of the losing trip is a trip (or trips) of its own, with ids of their own and an alias each
@@ -410,7 +410,7 @@ pub struct StationAlias {
 }
 
 /// Another name of a station ([`Timetable::station_names`]). `Station::name` is the name shown; these are the names
-/// people may type instead (docs/dach/contracts.md, 1: "Names").
+/// people may type instead (kante/docs/JOIN.md, "Names and towns").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct StationName {
@@ -434,7 +434,7 @@ pub const NAME_OTHER_FEED: u8 = 0;
 pub const NAME_AS_WRITTEN: u8 = 1;
 
 /// The platform another feed names at a call where the trip's own feed names none
-/// ([`Timetable::call_stops`]; docs/dach/contracts.md, 1: "The other feed's platform"): the Swiss feed's train
+/// ([`Timetable::call_stops`]; kante/docs/JOIN.md, "Who carries what"): the Swiss feed's train
 /// calls at "München Hbf", and DELFI's copy of the same train, which the join dropped, says "Gleis 12".
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
@@ -588,7 +588,7 @@ pub struct Timetable {
     /// Sorted by `(from, to)`.
     pub official_transfers: Arr<OfficialTransfer>,
 
-    // ---- several feeds in one timetable (docs/dach/contracts.md). Everything below is read through the methods
+    // ---- several feeds in one timetable (kante/docs/ARCHITECTURE.md, "Several feeds in one timetable"). Everything below is read through the methods
     // (`trip_feed`, `stop_feed`, `station_key`, …): an array left empty (a hand-made timetable, a test's) answers
     // as a timetable of one feed does.
     /// The feeds the timetable was made from, in the order they were joined: the Swiss one first where it is
@@ -979,7 +979,7 @@ impl Timetable {
         self.str(self.trips[t as usize].gtfs_id)
     }
 
-    // ---- several feeds (docs/dach/contracts.md)
+    // ---- several feeds (kante/docs/ARCHITECTURE.md, "Several feeds in one timetable")
 
     /// The feed table's entry, None for a timetable without one (or an index it has not got).
     pub fn feed(&self, f: FeedIdx) -> Option<&Feed> {
@@ -1186,7 +1186,7 @@ mod tests {
         assert_eq!(key("Pat:49:1349", 0), ("at:49:1349".into(), "at".into()));
         assert_eq!(key("at:49:1349:0:1", 0), ("at:49:1349".into(), "at".into()));
         assert_eq!(key("de:11000", 0), (String::new(), String::new()));
-        // DELFI (docs/dach/feed-profile.md): the "_G" twin of a station is the station; an area may be empty; ids
+        // DELFI (kante/docs/JOIN.md, "Stops and stations of a feed with registry ids"): the "_G" twin of a station is the station; an area may be empty; ids
         // that are no DHID (numbers, typos) have no key
         assert_eq!(key("de:06412:10_G", 0), ("de:06412:10".into(), "de".into()));
         assert_eq!(key("de:06412:10_G_G", 0), ("de:06412:10".into(), "de".into()));

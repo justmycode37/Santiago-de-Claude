@@ -1,4 +1,4 @@
-//! Austria. The sources are those of docs/dach/data-sources.md.
+//! Austria. The sources are in docs/regions.md.
 //!
 //! The national timetable (Mobilitätsverbünde Österreich) needs an account that has accepted its data licence: its
 //! files are the host's to put under `raw/at/gtfs/` (scripts/fetch/at.sh fetches them), and none of them is required:
@@ -19,7 +19,7 @@ pub static AT: Region = Region {
     name: "Austria",
     countries: &["at"],
     bounds: [9.5, 46.3, 17.2, 49.1],
-    // The national sets, and nothing beside them (imported on 14 December 2026, docs/dach/join.md): the railways'
+    // The national sets, and nothing beside them (imported on 14 December 2026, kante/docs/JOIN.md, "Austria's national feeds"): the railways'
     // trains first (ÖBB, WESTbahn, Raaberbahn, Montafonerbahn), then the nine associations' buses, trams and local
     // railways. No set repeats another's trains. ÖBB's own file and Wiener Linien's own are not read: their
     // journeys are in the rail set and in the Eastern Region's (the same quays at the same places).
@@ -53,7 +53,7 @@ pub static AT: Region = Region {
         ..SearchPolicy::DEFAULT
     },
     search: &[Source { id: "pictures", path: "raw/at/search/pictures.tsv", format: "wikidata-pictures", required: false, credit: "" }],
-    // no live data, no coach order, no occupancy, no fare for a journey (docs/dach/plan.md, 12)
+    // no live data, no coach order, no occupancy, no fare for a journey (docs/regions.md, "What each region has")
     inland: None,
     features: &[feature::PLATFORMS, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],
     credits: &["Walking network: © OpenStreetMap contributors (ODbL)"],

@@ -1,4 +1,4 @@
-// Tests for the service worker's rules for the base map outside Switzerland (src/sw/sw.ts, docs/dach/app-map.md):
+// Tests for the service worker's rules for the base map outside Switzerland (src/sw/sw.ts, docs/map-terrain.md, "When the outside host is down"):
 // what of its host is kept, for how long, what is answered without a connection and when the host fails, and that
 // none of it touches swisstopo's tiles. The worker's own file runs here against a stand-in for its surroundings
 // (Cache Storage, fetch, its events). Offline; exit code 1 on any failure.

@@ -1,7 +1,7 @@
 // ---------- The regions the engine covers, and what each has ----------
 // The app was built for Switzerland: one box round it, one check of whether a place is inside, and features taken for granted (live data, coach order, a fare). An engine built for more says, in its meta
 // (Meta.regions, kante/proto), which regions it covers, with a box, the days its timetable has, what it has there
-// and whom to credit; this file is how the app reads that (docs/dach/contracts.md). An engine that lists no region
+// and whom to credit; this file is how the app reads that (docs/engine-contract.md, "Regions in `GetMeta`"). An engine that lists no region
 // (one from before regions, or none reached yet) is Switzerland and Liechtenstein, as the app always took it.
 //
 // Nothing of the page here, and no generated code: the early script and the tests can take it as it is. The meta is

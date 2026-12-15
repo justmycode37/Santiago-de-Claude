@@ -1,5 +1,5 @@
 // Tests for src/ticket-links.ts and src/stop-region.ts: the ticket is bought from the shop of the country the
-// journey starts in, with the formats seen in a real browser (docs/dach/tickets.md); what the data has at a stop
+// journey starts in, with the formats seen in a real browser (docs/regions.md, "Ticket shops"); what the data has at a stop
 // follows its country's region (src/regions.ts). Offline.
 //
 //   node tools/test_ticket_links.mts

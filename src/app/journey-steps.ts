@@ -175,7 +175,7 @@ export type JourneyStep = JourneyWalkStep | JourneyChangeStep | JourneyRideStep 
 
 // Long-distance trains have no colour of their own: all are the red of the departure boards. So are the faster
 // regional ones, unless their network gives them one.
-// (with Germany's and Austria's: docs/dach/line-modes.md)
+// (with Germany's and Austria's: docs/line-colours.md, "Germany and Austria")
 const LONG_DISTANCE = /^(IC|ICE|ICN|EC|ECE|ECM|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT|FLX|WB|D)$/;
 const FAST_REGIONAL = /^(RE|IRE|RB|TER|MEX|CJX|REX|RS)$/;
 const lineColors = new Map<string, LineColor>();

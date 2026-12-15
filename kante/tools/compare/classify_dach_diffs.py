@@ -20,7 +20,7 @@ from same import ADDED
 # Coordinates outside this box are unambiguously in DE/AT/FR/IT.
 CH_LI_BBOX = (45.80, 5.93, 47.82, 10.52)  # (south, west, north, east)
 
-# Known non-Swiss feed/country id prefixes (per docs/dach/contracts.md).
+# Known non-Swiss feed/country id prefixes (docs/engine-contract.md, "Station ids").
 NON_SWISS_ID_RE = re.compile(
     r'^(?:st:)?(?:de|at|fr|it|delfi|oebb|wl|vbb|mvv|hvv|rmv|vrr|vrs|vvs|db):',
     re.IGNORECASE,

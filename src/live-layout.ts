@@ -14,7 +14,7 @@ import { Mode, ll, type Line } from './kante-api.ts';
 export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[] }
 // Swiss trams 36–43 m in five sections (Combino, Flexity, Cobra), city buses articulated (18 m), PostAuto's 12 m,
 // regional trains about 100 m (FLIRT, KISS in pairs), long-distance ones 300 m in coaches of 25 m. Germany and
-// Austria (sources in docs/dach/line-modes.md): an ICE is 133–374 m by type and the category does not say which,
+// Austria (sources in docs/line-colours.md, "Germany and Austria"): an ICE is 133–374 m by type and the category does not say which,
 // so it stays at 300 m; a Railjet is a Taurus and seven coaches of 25.98 m, about 200 m; WESTbahn's KISS six cars of
 // 25 m; a U-Bahn train about 115 m (Munich's C, six cars).
 const LONG_DISTANCE = /^(IC|ICE|ICN|IR|IRE|EC|ECE|ECM|EN|NJ|TGV|RJ|RJX|PE|EXT|FLX|D)$/;

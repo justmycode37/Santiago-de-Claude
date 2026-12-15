@@ -344,7 +344,7 @@ export function fareRow(hasTicket: boolean): FareRow | null {
     return { row: h('div', 'ticket-fare-row aside', summary) };
   }
   // a price per journey only where one can be had (Switzerland): no request for a journey in Germany or Austria,
-  // whose rides no open source prices (docs/dach/data-sources.md, section 10); one starting there is entered in euros
+  // whose rides no open source prices (docs/regions.md, "Fares and passes"); one starting there is entered in euros
   const priced = rides.every((ride) => hasAtStop(ride.from, 'fare') && hasAtStop(ride.to, 'fare'));
   const start = passRides[0].from;
   const euro = !priced && (start === 'de' || start === 'at')

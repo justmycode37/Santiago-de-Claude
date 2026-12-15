@@ -2,7 +2,7 @@
 //! [`kante_core::Timetable`] ([`import_feeds`]): the feeds of the regions an engine is built for
 //! ([`feed_inputs`]), one or many, each read as its line of the region table says ([`FeedKind`]).
 //!
-//! Several feeds: `docs/dach/join.md` says what is decided where two feeds meet (stations that are the same,
+//! Several feeds: `kante/docs/JOIN.md` says what is decided where two feeds meet (stations that are the same,
 //! trains both have, who carries which stretch); the modules `ifopt` (stops of feeds that name them by DHID or
 //! IFOPT id), `registry` and `join` hold it. The first feed's stops, stations, patterns and trips keep the
 //! numbers and ids they have when it is imported alone.
@@ -148,7 +148,7 @@ impl FeedInput {
 
 /// Imports the feeds into one timetable, in their order ([`feed_inputs`] makes the list from the region table):
 /// rows that reference unknown ids are skipped, a missing member or column is an error. The first feed is imported
-/// as it is; every other is joined to what is there (docs/dach/join.md). `today`: the day of the build, for the
+/// as it is; every other is joined to what is there (kante/docs/JOIN.md). `today`: the day of the build, for the
 /// warning about feeds that have run out; `None` leaves it out.
 ///
 /// What was read, skipped and repaired in each feed and the join's report come with the timetable;

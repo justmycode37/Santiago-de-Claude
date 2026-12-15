@@ -2,7 +2,7 @@
 // Inside Switzerland the base map's stops carry the station's number. Beyond the border the base map is
 // OpenStreetMap's (src/map-outside.ts): a stop there has a name and a place and no id the engine knows. A tap on
 // one is answered by asking the engine's search for that name around that place and taking the nearest station of
-// the stop's kind whose name is the stop's (docs/dach/contracts.md, "A tap on a stop of the base map"). Pure: the
+// the stop's kind whose name is the stop's (docs/map-terrain.md, "A stop beyond the border"). Pure: the
 // search is the caller's (src/app/platforms.ts); here is what to ask and which answer to take.
 import { distM } from './geo.ts';
 import { Mode } from './gen/kante/v1/engine_api.js';

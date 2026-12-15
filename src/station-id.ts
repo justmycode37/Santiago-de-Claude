@@ -1,6 +1,6 @@
 // ---------- A station's identity ----------
 // One string names a station through the app, the StationId: the id the engine gives and takes ("st:" and the
-// station's own id in the timetable), so it goes to the engine as it is. The forms (docs/dach/contracts.md):
+// station's own id in the timetable), so it goes to the engine as it is. The forms (docs/engine-contract.md, "Station ids"):
 //
 //   st:Parentch:1:sloid:7000     a Swiss station (the Swiss registry's SLOID ch:1:sloid:7000; UIC number 8507000)
 //   st:de:11000:900003201        a German one: the first three fields of its DHID
@@ -130,7 +130,7 @@ export function spellingsOf(id: string | number | null | undefined): string[] {
   return uic ? [st, 'st:' + uic, uic] : [st];
 }
 
-// ---- what goes to the engine, and what the app's lists go by (docs/dach/contracts.md, "The app") ----
+// ---- what goes to the engine, and what the app's lists go by (docs/storage.md, "Station ids") ----
 
 /**
  * What goes to the engine for a station the app holds: the engine's own id as it gave it, untouched (any "st:…"

@@ -208,7 +208,7 @@ fn imports_synthetic_feed() {
     assert_eq!(rep.services_only_in_calendar_dates, 1);
     assert_eq!(tt.feed_version, "v-test");
 
-    // ---- the feed table and the side arrays of a timetable of one feed, the Swiss one (docs/dach/contracts.md)
+    // ---- the feed table and the side arrays of a timetable of one feed, the Swiss one (kante/docs/ARCHITECTURE.md, "Several feeds in one timetable")
     assert_eq!(tt.feeds.len(), 1);
     assert_eq!((tt.feeds[0].id.as_str(), tt.feeds[0].version.as_str(), tt.feeds[0].timezone.as_str()), ("ch", "v-test", "Europe/Zurich"));
     assert_eq!((tt.feeds[0].start_date, tt.feeds[0].end_date), (tt.start_date, tt.end_date()));

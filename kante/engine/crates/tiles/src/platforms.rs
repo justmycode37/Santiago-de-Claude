@@ -1,4 +1,4 @@
-//! The `platforms` tile set, format `pf1` (docs/dach/contracts.md "Tiles", docs/dach/tiles.md): every station the
+//! The `platforms` tile set, format `pf1` (docs/engine-contract.md, "Platform tiles"): every station the
 //! timetable's trips call at, whole, in the tile of its own position, with each of its boarding points as the
 //! planner has it. The messages are `PlatformTile`, `PlatformStation`, `PlatformEdge` of
 //! `kante/proto/kante/v1/engine.proto` (`kante_api`), as the app's reader (src/platform-tile.ts) decodes them.

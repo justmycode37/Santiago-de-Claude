@@ -1,4 +1,4 @@
-// Where swisstopo's base map has its data: Switzerland and Liechtenstein, to the border (docs/dach/basemap-check.md).
+// Where swisstopo's base map has its data: Switzerland and Liechtenstein, to the border (docs/map-terrain.md, "Beyond the border").
 // By tile, from a small table made of swisstopo's own tiles (src/map-border-data.ts, tools/build-map-border.mts): the
 // map asks it before it fetches a tile of either base map (src/map-tiles.ts), and what reads the base map's tiles
 // picks its source by it (the live vehicles' lines, the tunnels, the buildings). Pure: the workers and Node use it too.

@@ -1,6 +1,6 @@
 // Tests for the word of a boarding point (src/platform-word.ts): the engine's noun of the quay where it gives one,
 // the kind of vehicle where it gives none; and the country of its stop, which it is translated by. The quays are the three-country engine's own, as its Departures gave
-// them on 2026-12-14 (docs/dach/app-identity.md, 6). Offline; exit code 1 on any failure.
+// them on 2026-12-14 (docs/stop-positions.md, "The word for a boarding point"). Offline; exit code 1 on any failure.
 //
 //   node tools/test_platform_word.mts
 import { kindWord, platformWordOf } from '../src/platform-word.ts';

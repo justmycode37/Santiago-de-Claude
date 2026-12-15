@@ -1,5 +1,5 @@
 //! The regions an engine can be built for, and what each is made from: one table, in code (no file to parse, and
-//! the compiler checks every line). `docs/dach/contracts.md` says who owns which part.
+//! the compiler checks every line). How it is read: `kante/docs/ARCHITECTURE.md`, "Regions in the code".
 //!
 //! A region is a country, or countries that come as one (Switzerland with Liechtenstein). It names its timetable
 //! feeds, its stop registry, its live feeds, its map extracts, its address registers, its terrain model and its
@@ -70,7 +70,7 @@ pub struct FeedSource {
     pub timezone: &'static str,
     pub credit: &'static str,
     /// Its in-seat continuations may be inferred where it does not state them: from its blocks (`block_id`) and
-    /// from a train it gives in parts, end to end (docs/dach/join.md, "Staying seated"). `false` for a feed whose
+    /// from a train it gives in parts, end to end (kante/docs/JOIN.md, "In-seat continuations"). `false` for a feed whose
     /// continuations are all in its `transfers.txt` (the Swiss one): it is tied as it says, and no further.
     pub infer_continuations: bool,
 }
@@ -126,7 +126,7 @@ pub fn live_bit(id: &str) -> u8 {
 
 /// What a region can have (`Region::features`, and per region in the API's `Meta.regions[].features`): the engine
 /// lists one for a region when the region can have it *and* the data for it is loaded. The app hides what a region
-/// lacks (docs/dach/plan.md, 12). Names, so that one is added without a schema change:
+/// lacks (docs/regions.md, "What each region has"). Names, so that one is added without a schema change:
 pub mod feature {
     /// Live times for its trips.
     pub const LIVE: &str = "live";
@@ -224,7 +224,7 @@ pub struct Region {
     /// have that the join did not make one is in the answer once, as the region's own.) The territory is what
     /// "inside" means: the countries' ground, not the box and not the stops' ids ([`Territory`]). The rule holds
     /// in an engine built with the region; the import writes it into the timetable (`kante_core::PATTERN_INLAND`,
-    /// `inland_of`), the router keeps it. docs/dach/join.md, "Rides inside a region".
+    /// `inland_of`), the router keeps it. kante/docs/JOIN.md, "Rides inside a region".
     pub inland: Option<&'static Territory>,
 
     /// What it can have ([`feature`]).

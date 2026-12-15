@@ -1,4 +1,4 @@
-# Corrections of the station join (docs/dach/join.md), read by the importer at build time.
+# Corrections of the station join (kante/docs/JOIN.md), read by the importer at build time.
 #
 #   same<TAB><station id><TAB><station id>     the two are one station
 #   differ<TAB><station id><TAB><station id>   the two are not, whatever the rules find

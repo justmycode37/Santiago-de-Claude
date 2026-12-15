@@ -33,7 +33,7 @@ pub(crate) const RAIL_TOL: i32 = 600;
 pub(crate) const ONE_TOL: i32 = 120;
 /// … of a train a feed has twice.
 const TWIN_TOL: i32 = 60;
-/// The time rule's tolerance (docs/dach/plan.md: two minutes).
+/// The time rule's tolerance (kante/docs/JOIN.md, "Which trips are the same journey": two minutes).
 pub(crate) const TIME_TOL: i32 = 120;
 const DAY: i32 = 86_400;
 

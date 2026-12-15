@@ -1,5 +1,5 @@
 // ---- Public holidays: Switzerland's cantons (as the app always had them), Germany's states and Austria, by where a
-//      place is (docs/dach/holidays.md). src/opening-hours.ts asks whether a day is one at a place, to read
+//      place is (docs/regions.md, "Public holidays"). src/opening-hours.ts asks whether a day is one at a place, to read
 //      "PH off" and the like.
 //
 // Where a place is: a 0.1-degree grid made from the timetables' stops (tools/build_holiday_grid.py; a German stop's

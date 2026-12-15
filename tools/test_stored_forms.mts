@@ -1,4 +1,4 @@
-// Nothing saved breaks (docs/dach/app-identity.md): what earlier builds of the app wrote still opens with
+// Nothing saved breaks (docs/storage.md, "Links and saved journeys across timetables"): what earlier builds of the app wrote still opens with
 // today's code, and what is written from now on can hold a station of Germany or Austria. The earlier builds' forms
 // are in tools/fixtures/stored-forms.json, made by their own code (tools/fixtures/stored-forms.mts make): the shared links
 // ('#journey=', '#r=', the journey the engine keeps for '#s='), the search history, the saved places and the saved
@@ -85,7 +85,7 @@ for (const f of of('#s= record')) {
 const BERLIN = { title: 'Berlin Hbf', subtitle: 'Train', lngLat: [13.369545, 52.525592] as [number, number], kanteId: 'st:de:11000:900003201' };
 const WIEN = { title: 'Wien Hbf', subtitle: 'Train', lngLat: [16.375864, 48.185507] as [number, number], kanteId: 'st:at:49:1349' };
 const BERN = { title: 'Bern', subtitle: 'Train', lngLat: [7.439129, 46.948831] as [number, number], kanteId: 'st:Parentch:1:sloid:7000' };
-// (ids of the forms docs/dach/contracts.md allows: a registry key, a feed's prefix before an id that is none, and
+// (ids of the forms docs/engine-contract.md ("Station ids") allows: a registry key, a feed's prefix before an id that is none, and
 // what a feed may put into an id)
 const IDS = ['st:de:11000:900003201', 'st:at:49:1349', 'st:de:09162:6', 'st:de:08335:6554', 'st:delfi:000320009527', 'st:oebb:Pat:49:1349',
   'st:de:14625:7001_G', 'st:delfi:NL:S:8400058', 'st:wl:60 20 1', 'st:delfi:a~b+c%d/e&f#g'];

@@ -1,4 +1,4 @@
-// What the page does when the host of the base map outside Switzerland is down (docs/dach/app-map.md): the Swiss
+// What the page does when the host of the base map outside Switzerland is down (docs/map-terrain.md, "When the outside host is down"): the Swiss
 // map must draw as if nothing were wrong. Loads the page in headless Chromium with that host refused, answering 503,
 // or taking every request and never answering, in Bern and on the border (Konstanz), and checks each time that
 // swisstopo's map is drawn, that the map comes to rest (the page waits for that before it starts the rest), that no

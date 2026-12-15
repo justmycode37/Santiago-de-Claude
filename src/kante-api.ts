@@ -19,7 +19,7 @@ export const coord = (p: LngLat | readonly number[]): Coord => ({ $typeName: 'ka
 /** The same position (to the API's 10⁷ of a degree). */
 export const sameCoord = (a: Coord | null | undefined, b: Coord | null | undefined) => a?.latE7 === b?.latE7 && a?.lonE7 === b?.lonE7;
 /** The colours the engine gives a line (Line.color and Line.text_color: its feed's own, six hex digits with or without
- *  "#"; docs/dach/line-modes.md) as the badges take them: { color: '#E2002A', textColor: '#FFFFFF' }, textColor only
+ *  "#"; docs/line-colours.md, "Germany and Austria") as the badges take them: { color: '#E2002A', textColor: '#FFFFFF' }, textColor only
  *  when given. {} when the engine gives none (a Swiss line; an engine whose Line has no such fields; anything that is
  *  no colour): the app's own tables say the colour then, as they always have (src/line-colors.ts). */
 export function engineLineColor(line: object | null | undefined): { color?: string; textColor?: string } {

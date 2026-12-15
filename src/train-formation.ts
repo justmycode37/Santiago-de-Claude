@@ -536,7 +536,7 @@ export function loadTrain(t: Station3DTrain, engine: TrainEngine, fresh = false)
     // What there is of a train is said by its trip's feed (src/regions.ts feedHas()): Germany and Austria publish
     // neither a coach order nor a crowding forecast in the open, so a trip of their feeds is not asked for one and
     // the page says so in one line or not at all; a Swiss train is, wherever it stops. ÖBB's coach order is only on
-    // an unofficial web backend (docs/dach/data-sources.md section 8), which the app does not use.
+    // an unofficial web backend (docs/train-formation.md, "Where the data comes from"), which the app does not use.
     const formation = t.mode === 'train' && feedHas(t.feed, 'formation') ? formationFor(t, engine, fresh) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
     // how full: the forecast from where you board (also shown at the end you get off)
     let crowdFailed = false;

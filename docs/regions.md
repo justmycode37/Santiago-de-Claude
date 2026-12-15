@@ -1,0 +1,150 @@
+# Regions: Switzerland, Germany and Austria
+
+The planner covers Switzerland with Liechtenstein, Germany and Austria. Each is a **region** of the engine: a line
+in the region table (`kante/engine/crates/core/src/region.rs` and `region/{ch,de,at}.rs`) that names its feeds,
+stop registries, live sources, maps, address registers, terrain, credits and the features it can have. An engine is
+built for any selection of them (`kante build --regions ch,de,at`; how: [kante/docs/BUILD.md](../kante/docs/BUILD.md));
+Switzerland alone stays a configuration of its own and answers as it always did.
+
+The engine says in `GetMeta` which regions it covers and what each has ([engine-contract.md](engine-contract.md),
+"Regions in `GetMeta`"). The app hides what a region lacks; nothing is assumed from the country.
+
+## What each region has
+
+| Feature | Switzerland | Germany | Austria |
+|---|---|---|---|
+| Timetable | opentransportdata.swiss GTFS + ATLAS | DELFI GTFS + zHV | Mobilitätsverbünde Österreich (account needed) |
+| Live data | SIRI-ET, GTFS-RT (key) | DELFI GTFS-RT through MOTIS (no key) | none open |
+| Platforms | ATLAS, every quay | zHV quays, the feed's platform codes | the national sets' quays |
+| Coach order, occupancy, fare per journey | yes | no | no |
+| Walks, doors | OpenStreetMap + swisstopo's register | OpenStreetMap + 13 states' house coordinates | OpenStreetMap + BEV's register |
+| Hills | swissALTIRegio | Mapterhorn | Mapterhorn |
+| Search | map, register, localities, swissNAMES3D | map, registers | map, register |
+
+Germany and Austria publish no coach order, no occupancy forecast and no fare for a single journey in the open, so
+those regions do not list `formation`, `occupancy` or `fare`. ÖBB's coach order exists only on an unofficial web
+backend (`live.oebb.at`); the app does not use it, since it is no open interface. DB's coach order and occupancy are
+not reachable (bahn.de blocks automated clients; DB's API marketplace needs an account).
+
+## Germany
+
+- **Timetable**: DELFI's national GTFS (`raw/de/gtfs/delfi.zip`, about 670 MB, a new file about weekly, each valid
+  for about four months), through opendata-oepnv.de's sharing link, no login, CC BY 4.0. In December 2026: 3.64
+  million trips, 549,000 stop rows, 76 million stop times, 1,211 agencies. Stops are named by DHID
+  (`de:06412:10:20:1`: quay 1 of area 20 of station `de:06412:10`); only 1.7 % of called stops name a parent, so
+  the engine groups stops into stations by the first three DHID fields. About 400,000 of 500,000 called stops are
+  station-level ids or have no platform code (Frankfurt (Main) Hbf is one station-level stop for every train), so
+  many German calls show no platform. DELFI also carries Swiss and Austrian runs; the join takes care of them
+  ([kante/docs/JOIN.md](../kante/docs/JOIN.md)).
+- **Stops and platforms**: zHV, Germany's central stop register (`raw/de/registry/zhv.zip`, daily, CC BY): 546,000
+  quays with their own positions. It places 86 % of DELFI's called stops exactly (median 0 m) and names the track
+  where the feed's platform codes are not what the signs say.
+- **Live data**: DELFI's GTFS-RT through the MOTIS mirror `germany.motis-project.org/gtfsrt` (CC BY-SA 4.0, no
+  key; polled every 60 s at most, 1,800 times a day). 99.6 % of its trip ids match DELFI's static feed. The
+  official feed (Mobilithek) needs a subscription. `KANTE_RT_DELFI=0` switches it off, `KANTE_RT_DELFI_URL` and
+  `KANTE_RT_DELFI_FILE` point it elsewhere.
+- **Map**: Geofabrik's `germany-latest.osm.pbf` (about 4.9 GB), whole.
+- **Addresses**: the states' house coordinates (Hauskoordinaten) where they are open: 13 of 16 states, 16.1 million
+  addresses (`raw/de/register/<state>.zip`, read by `kante_link::register_de`). Bavaria and Lower Saxony publish none;
+  Thuringia's portal answers automated clients with a bot challenge. In those three the engine has OpenStreetMap's
+  addresses and mapped entrances only. Only quality A and B rows are read: quality C is the cadastre's internal
+  numbering (Baden-Württemberg writes eight-digit numbers made of the coordinates there), not an address. A
+  sub-number after a slash, a fraction or a bracket stays apart from the number; letters stay joined ("16a"). Six
+  states give no postcode (BW, HE, MV, NW, RP, ST): the search takes it from a matching map point. MV and NW
+  abbreviate "Str."; MV, SH and ST add a title to the municipality ("Kiel, Landeshauptstadt"): the search normalises
+  both.
+- **Terrain**: Mapterhorn's Terrarium tiles (`download.mapterhorn.com/planet.pmtiles`, zoom 12, about 13 m a pixel,
+  built from the states' 1 m models). Checked against NRW's 1 m model: 0.4 m height error, about 1 % grade error.
+  The build reads only the tiles the walks need and keeps their heights.
+
+## Austria
+
+- **Timetable**: Mobilitätsverbünde Österreich publishes the whole country in nine GTFS sets and a stop register,
+  behind a free account that has accepted the portal's data licence (`data.mobilitaetsverbuende.at`): the railways'
+  set (`mvo-rail`: ÖBB, WESTbahn, Raaberbahn, Montafonerbahn and foreign railways' trains in Austria, every train
+  with its number), the eight associations' sets (`mvo-vor`, `-stmk`, `-sbg`, `-ktn`, `-ooe`, `-tirol`, `-vbg`,
+  `-linz`) and the stop register (`mvo-stops`, 39,917 stations). Ids are IFOPT (`at:49:1349:0:4`), the same quay
+  under the same id in every set. None of them is required: the timetable is made of those the host has. The
+  account lives on the host only ([kante/docs/BUILD.md](../kante/docs/BUILD.md), "Fetching").
+- ÖBB's own open GTFS and Wiener Linien's own are **not used**: ÖBB published none for 2027, and Wiener Linien's
+  journeys are in the Eastern Region's set, which also has the platforms, floors and names it lacks. Only its line
+  colours are lost (known-bugs).
+- **Live data**: none open for the country (Wiener Linien has per-stop departures for Vienna, Styria a regional bus
+  feed; neither is read).
+- **Platforms**: the sets' own quays, at the register's places. Austria's railways' set names a track at only about a
+  third of its calls; no other source has them.
+- **Map**: Geofabrik's `austria-latest.osm.pbf` (about 820 MB).
+- **Addresses**: BEV's address register (`data.bev.gv.at`, 2.5 million addresses, CC BY 4.0, updated April and
+  October; positions in MGI Gauss–Krüger, converted in `kante_core::proj`).
+- **Terrain**: Mapterhorn, as Germany's (built from BEV's and the states' models; 1.2–1.6 m error in Innsbruck and
+  Salzburg against BEV's 5 m model).
+
+## Public holidays
+
+Opening hours say `PH off`; which days are public holidays depends on where the place is (`src/holidays.ts`, asked by
+`src/opening-hours.ts` at the place's position).
+
+- Switzerland: national days are "all", cantonal ones "some" (the text then says "may differ on holidays").
+- Austria: national holidays only. The states' patron saints' days are school holidays, not days shops close.
+- Germany: national days plus each state's own (`DE_STATES`). Days kept in parts of a state only (Corpus Christi in
+  parts of Saxony and Thuringia, Assumption in Bavaria's Catholic towns, Augsburg's Peace Festival) count as "some".
+
+The app has no state boundaries. `src/holiday-grid-data.ts` (4.6 kB, loaded only when Germany or Austria is
+covered) is a grid of 0.1° cells over the three countries, made by `tools/build_holiday_grid.py` from the feeds'
+stops: a German DHID carries its municipality key, whose first two digits are the state. A cell keeps every state
+with at least two stops in it; a day is "all" only if it is a holiday in every one of them. An empty cell takes its
+neighbours' codes (up to two cells away), else every code. Cells shared with another country count that side as
+having no holidays. Rebuild it when the feeds change much (the script's docstring has the command).
+
+## Ticket shops
+
+The ticket button links the shop of the country the journey starts in (`src/ticket-links.ts`; the country is
+`countryOf()` of the start's station id). Formats checked in a real browser on 14 Dec 2026; both shops block
+automated browsers, so the tests check the links' form only.
+
+- Switzerland and Liechtenstein: sbb.ch for this connection when both ends have a seven-digit UIC number (German and
+  Austrian stations can have one too), else sbb.ch's start page.
+- Germany: `bahn.de/buchung/fahrplan/suche#…` with both ends' EVA numbers (`soid`/`zoid` as `A=1@L=<EVA>@`); names
+  alone find nothing, so without numbers the link is bahn.de's empty search.
+- Austria: `shop.oebbtickets.at/de/ticket?stationOrigEva=…&stationDestEva=…&outwardDateTime=…`, or by names
+  (`stationOrigName`, `stationDestName`), which also works.
+- Any other start (the Swiss timetable's Milano Centrale, Paris): sbb.ch, as before.
+
+The button names the shop ("Ticket · bahn.de", "Ticket · ÖBB"). Regional shops (MVV, VBB, …) are not linked.
+
+## Fares and passes
+
+No machine-readable fare data exists for either country. `src/passes.ts` keeps a hand-made table of the passes
+(Deutschlandticket, BahnCards, KlimaTicket Ö and the regional KlimaTickets, Vorteilscard), with the date it was last
+checked (`PASS_PRICES_AS_OF`), from the operators' pages and the press. A journey shows whether a pass the traveller
+holds covers it; no price for a single journey is invented. Update the table when the prices change.
+
+## Licences and credits
+
+`GetMeta.attribution` lists the credit lines of the regions the engine covers, each once, and each `Region` its own
+(only feeds that are loaded are credited). The lines live in the region table:
+
+| Source | Licence | Credit |
+|---|---|---|
+| DELFI GTFS, zHV | CC BY 4.0 | "Timetable: DELFI e.V.", "Stops and platforms: zHV, DELFI e.V." |
+| DELFI GTFS-RT (MOTIS) | CC BY-SA 4.0 | "Real-time data: DELFI e.V." |
+| Mobilitätsverbünde Österreich (timetable, stops) | Datenlizenz MVO: commercial use, redistribution and change allowed | "Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" (as the terms ask) |
+| German house coordinates | dl-de/by-2-0, CC BY 4.0, dl-de/zero-2-0 (NRW, Berlin) | the states' surveying offices, named in one line |
+| BEV address register | CC BY 4.0 | "© BEV" |
+| Mapterhorn terrain | the source models' licences | "Mapterhorn, from the states' terrain models" |
+| OpenStreetMap (walks, base map abroad) | ODbL | "© OpenStreetMap contributors" |
+
+The base map beyond the border (OpenFreeMap) is credited by the app ([map-terrain.md](map-terrain.md), "Beyond the
+border"). Every outside host the app, the engine and the builds reach is in
+[external-services.md](external-services.md).
+
+## Sources looked at and not used
+
+- **gtfs.de**: DELFI's data stripped of DHIDs, platforms, transfers and colours.
+- **ÖBB's open GTFS** and **Wiener Linien's GTFS**: see Austria above.
+- **DB station data (RIS::Stations)**: needs an API account; would give German stations' EVA numbers.
+- **BEV's 5 m terrain model** and Copernicus GLO-30: Mapterhorn is one source for both countries and read in ranges
+  (Copernicus is a surface model, with buildings and trees).
+- **basemap.de and basemap.at**: German-only or Austrian-only, other schemas than swisstopo's; see
+  [map-terrain.md](map-terrain.md), "Beyond the border".
+- **Traewelling's line-colours list** (CC0): not read; the feeds' own `route_color` is.

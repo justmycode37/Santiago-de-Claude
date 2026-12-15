@@ -1,4 +1,4 @@
-//! The name a station is shown by, where its feed's name leaves the town out (docs/dach/contracts.md, 1: "Names").
+//! The name a station is shown by, where its feed's name leaves the town out (kante/docs/JOIN.md, "Names and towns").
 //!
 //! DELFI takes its stops' names from the regions, and a third of them are written for people who know which town
 //! they are in: Stuttgart's main station is "Hauptbahnhof", Hamburg has "Rathaus", nine towns have a stop "Ried".

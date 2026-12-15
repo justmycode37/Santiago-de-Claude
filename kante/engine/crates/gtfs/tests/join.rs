@@ -1,5 +1,5 @@
 //! Two small hand-written feeds, a Swiss one and a German one, that share stations and journeys: every rule of
-//! the join (docs/dach/join.md) on a case small enough to read.
+//! the join (kante/docs/JOIN.md) on a case small enough to read.
 //!
 //! The Swiss feed runs to Singen and Radolfzell; the German one has the same stations under its own ids, the same
 //! trains under its own trip ids, and a bus the Swiss feed has too.

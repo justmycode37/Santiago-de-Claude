@@ -1,0 +1,135 @@
+# The engine and the app: what each may rely on
+
+What the Kante engine promises the app about regions, feeds, stations and platform tiles, and what the app relies
+on. The messages are in `kante/proto/kante/v1/engine.proto`; this page is the part of their meaning that spans both
+sides. The regions themselves: [regions.md](regions.md).
+
+## Swiss answers stay as they were
+
+Everything added for more regions is additive: no field renamed or renumbered. An engine built for Switzerland alone
+answers byte for byte as before, except that `GetMeta` also lists `regions` and `tiles`. That is why `feed` is empty
+for the first feed and a station's country and key are read from its id (below). `kante/tools/compare/same.py`
+leaves exactly those two `GetMeta` fields out (`ADDED`); a new field must be unset or empty on a Swiss-only engine,
+or be added there with a reason.
+
+## Regions in `GetMeta`
+
+Coverage is said by the engine, not assumed by the app. `Meta.regions` lists the regions whose feeds the timetable
+holds, in the table's order (Switzerland first):
+
+- `id`, `name`, `countries` (lowercase ISO codes), `bounds` (`[[w, s], [e, n]]`; neighbours' boxes overlap).
+- `valid_from` … `valid_to`: the earliest first day to the latest last day of its loaded feeds; `feeds` has each
+  feed's own (`FeedInfo`: `id`, `name`, `version`, days, and `realtime`, absent where the feed has no live source).
+- `features`: what the region has **and** the engine has loaded (`kante_core::region::feature`, `api.rs`
+  `regions_of`): `live` (by its feeds' live sources), `platforms` (the engine serves platform tiles), `formation`,
+  `occupancy`, `fare` (where the region can have them and the engine has them), `walk`, `addresses` (the regions
+  the walk and door caches were built with), `hills` (`terrain.json` says the region has heights), `search`.
+  A missing name means "this region has none". `Meta.features` stays the list of the engine's own parts.
+- `attribution`: the region's credit lines; `Meta.attribution` is every included region's, each line once.
+
+A serving timetable must have a feed table; the engine refuses one without.
+
+**In the app** (`src/regions.ts`): `setRegions(regionsOfMeta(meta))`, else the built-in Switzerland and Liechtenstein
+with every feature, so an engine that lists no region gives the app it always was. `inCoverage(ll)`,
+`coverageBounds()`, `regionsAt(ll)`, `regionOfCountry`, `regionOfFeed(feed)` (empty: the first region),
+`regionHas`, `feedHas(feed, 'formation')` and `creditLines()` are what the rest of the app asks. `toStored` /
+`fromStored` keep the regions between visits (`mapRegions`, [storage.md](storage.md)) so the first view has them
+before the meta answers. `src/stop-region.ts` (`hasAtStop`) asks by the country of a call's station; a station
+whose country no region lists counts as the first region's, so the Swiss timetable's stations
+abroad (Milano Centrale) keep what they had. Where a ride's `feed` is known, `feedHas(ride.feed, …)` decides
+instead: a German feed's train boarded in Bern gets no Swiss coach order.
+
+## Feeds in the answers
+
+`Trip.feed`, `RideLeg.feed` and `Departure.feed` (field 100) name the trip's feed (`"ch"`, `"delfi"`,
+`"mvo-rail"`). **Empty means the engine's first feed**, so a Swiss answer has the bytes it had. A feed id is
+`[a-z0-9-]+` and never two letters alone for a feed other than the Swiss one, so it cannot be taken for a country.
+
+Ids of the first feed are as delivered. In every other feed a trip, line or agency id is `<feed id>:<id>`; a stop or
+station id that is a registry id (`de:…`, `at:…`) is kept as delivered, so the same quay in two feeds is one stop.
+
+## Station ids
+
+A station is `st:` and its `gtfs_id`, which for a German or Austrian station is its registry key:
+
+| Station | Id |
+|---|---|
+| Swiss, with a parent row | `st:Parentch:1:sloid:7000` |
+| Swiss stop without a parent row | `st:ch:1:sloid:91187` |
+| German | `st:de:11000:900003201` |
+| Austrian | `st:at:49:1349` |
+| abroad in the Swiss feed, by UIC number | `st:Parent8014584` |
+
+`Place.country` (100) and `Place.station_key` (101) are set only where the id does not say them; the app reads them
+from the id (`countryOf`, `registryKeyOf` in `src/station-id.ts`). The engine also takes every id in its station
+aliases: a station two feeds had under different ids is found by either, so links and saved journeys made before a
+join keep working. What the app sends and keeps of a station: [storage.md](storage.md), "Station ids".
+
+`Quay.sloid` is a boarding point's registry id in any country (SLOID, DHID, IFOPT). `Quay.noun` (track, bay, pier)
+must stay on the quays of `Plan`, `GetTrip` and `Departures`: the app names a boarding point by it
+([stop-positions.md](stop-positions.md), "The word for a boarding point"). `Place.modes` must stay on the stations of
+a `Search` answer: the app matches a stop of the base map by it ([map-terrain.md](map-terrain.md), "A stop beyond
+the border").
+
+## Lines
+
+`Line.color` (120) and `Line.text_color` (121): six hex digits without "#", from the feed's `route_color` /
+`route_text_color`, empty where the feed gives none (never GTFS's default white) and for every Swiss-feed line. The
+app uses them when present and its own table otherwise ([line-colours.md](line-colours.md)).
+
+`Line.category` of a German or Austrian feed is the leading letters of the line's name ("M" for tram "M5", "FEX"),
+and an Austrian train's `Line.name` is its kind alone ("IC"; the number is the departure's `number`). The app writes
+a line from both without repeating the category ([line-colours.md](line-colours.md), "Germany and Austria").
+
+## Platform tiles
+
+Data that grows with the covered area is written by `kante build` as static tiles under a path named by their
+content, so the app fetches what its screen shows and its first load does not grow with the countries. Until an
+engine lists a kind of tile, the app uses the files it has for Switzerland. The engine side is in
+[kante/docs/ARCHITECTURE.md](../kante/docs/ARCHITECTURE.md), "kante-tiles".
+
+- **Listed** in `Meta.tiles` as `TileSet { kind, path, zoom, format, bounds }`, only when the set has a tile and
+  belongs to the caches the engine loaded. One kind today: `platforms`, format `pf1`, zoom 12 (about 7 km across at
+  47° N).
+- **Address**: `<engine><path>/<zoom>/<x>/<y>.<format>`, x and y of the web map's grid. `path` is
+  `/tiles/platforms/<hash>`, 16 hex digits of the engine's content hash over the set's non-empty tiles (the app
+  takes it as a name). The same stops give the same bytes and path on every build.
+- **Answers**: 200 with the tile (`Cache-Control: public, max-age=31536000, immutable`, brotli or gzip as accepted,
+  compressed at build time); **204** for an empty tile of the set (cached as long); **404** with `no-store` for a
+  path the engine does not serve now (another hash after a new build, another zoom, format or kind); 400 for an x
+  or y outside the grid. `HEAD` as `GET`. There is no index file and nothing that lists a country.
+- **What a tile holds**: every station whose own position (`Station::pos`, the position `Place` gives for its id)
+  is in it, **whole**: all its boarding points that a trip calls at, wherever they lie. A station is therefore one
+  request (`tileOfStation`); an area is the tiles its box touches once widened by 1 km (`tilesOfBox`).
+- **Format `pf1`**: the message `PlatformTile` in `engine.proto`:
+
+  ```proto
+  message PlatformTile    { repeated PlatformStation stations = 1; }
+  message PlatformStation { string id = 1; string name = 2; Coord pos = 3; repeated Mode modes = 4;
+                            repeated PlatformEdge edges = 5; }
+  message PlatformEdge    { string id = 1; string sloid = 2; string label = 3; string sectors = 4; Coord pos = 5;
+                            optional float bearing = 6; optional float level = 7; QuayPrecision precision = 8;
+                            string source = 9; repeated Mode modes = 10; }
+  ```
+
+  `sloid` is written even where it equals the id ("" none). `bearing` and `level` are absent when unknown; level 0
+  is street level. `source` is a word (`atlas`, `zhv`, `feed`, `osm`, `override`; "" not said), so a new source
+  needs no new app. Precision `STATION` (the feed names no platform) is not an edge to the app; `EDGE_AT_STATION`
+  (named, placed at the station) is listed and not drawn. Adding a field keeps `pf1`; removing one or changing its
+  meaning is a new format (`pf2`), which an older app passes over.
+- **The app** (`src/platform-tiles.ts`, reading with `src/platform-tile.ts`): at most 16 tiles for one area (more
+  means zoomed out too far: nothing is asked), at most 48 kept, least recently used dropped first but never those of
+  the area on the map; a tile the map has left is cancelled unless a station is waited for in it. 204 is an empty
+  tile and is kept. **404 or 410 means the path is gone**: `GetMeta` is asked once, the tile again under the path it
+  lists, and what was kept of the old set is dropped (two sets are never mixed); with no set listed, the Swiss file.
+  The same path again, or a network failure, is a failed tile, not asked for again for 15 s.
+
+What the app does with the tiles beside the Swiss file: [stop-positions.md](stop-positions.md), "Platforms from the
+engine's tiles".
+
+## Changing the contract
+
+A field added to an **existing** message takes the next free number from 100 up; new messages and enums number from
+1. After a change run `npm run proto` and commit `src/gen/` and `kante/tools/pb/` (on Windows, run `buf generate`
+with the plugin as `["node", "../../node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es"]`, then
+`node scripts/proto-enums.mts` and `npm run proto:py`). Keep the Swiss rule above.

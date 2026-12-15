@@ -1,6 +1,6 @@
 // A call on the map's style before MapLibre has loaded it ("Style is not done loading"): does the page make one?
 // MapLibre loads a style that is set whole in the next frame; what the app adds to the style or sets over it in
-// between fails (docs/dach/app-map.md). This opens the page tilted on the border (Konstanz) again and again, with the
+// between fails (docs/map-terrain.md, "One style from two tile sets"). This opens the page tilted on the border (Konstanz) again and again, with the
 // outside base map's host slowed (a delay that grows from run to run) and, with --frame, every frame made long, tilts
 // at a moment that differs from run to run, and records every call that finds the style not loaded (also those the
 // app catches) and every console message that names it, with the stack of the call.

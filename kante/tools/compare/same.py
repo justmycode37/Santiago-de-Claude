@@ -12,7 +12,7 @@ DIR/summary.json (per method: count, identical, within_tol, accepted, different,
 of B in ms, paired difference median + 95% CI in ms; geometry deviation distribution p50/p95/max). Exits 1 if any
 unaccepted difference remains.
 
-Geometry tolerance and accepted list (docs/dach/plan.md, "Gates", commit 437c9638):
+Geometry tolerance and accepted list (commit 437c9638):
   When enabled (default; disable with --exact or --no-ignore), ONLY fields derived from the drawn line of a ride
   (`RideLeg.path`, `RideLeg.pathAt`, `RideLeg.bearing`, `Trip.path`, `Trip.pathAt`, `Position`/`Vehicle` `point`,
   `heading`, `frac`, `way`/`behind`/`onward.way` `HopWay`, and `Identify`'s `confidence`, `score`, `distanceM`,
@@ -44,7 +44,7 @@ IGNORED = {
 BUILD = {
     'GetMeta': {'commit': 'the commit the binary was built from', 'release': "the name of the binary's folder"},
 }
-# What the branch for more regions (docs/dach/contracts.md) adds to an answer and `main` has not got: left out always,
+# What the branch for more regions (docs/engine-contract.md, "Swiss answers stay as they were") adds to an answer and `main` has not got: left out always,
 # so that the Swiss gate compares what both engines say. Only additions that cannot be left unset for Switzerland are
 # here; every other added field is empty in a Swiss answer.
 ADDED = {

@@ -36,6 +36,9 @@ engine/target/release/kante serve --data data --port 8080 --app none
 scripts/plan.py "Zürich HB" "Ostermundigen, Rüti" 2026-11-23T08:00 steps=1
 ```
 
+That is Switzerland alone. Germany and Austria too (`--regions ch,de,at`), and the time, memory and disk they take:
+[docs/BUILD.md](docs/BUILD.md).
+
 `--app <dir>` serves the app's `dist/` beside the API (`--app none`: the API only). A page address falls back to
 `index.html`; a file that is not there is a 404, so the app's add-ons and other parts loaded on demand can tell an
 updated app from a failed download ([docs/extensions.md](../docs/extensions.md#the-kante-engine)).

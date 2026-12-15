@@ -1,6 +1,6 @@
 //! The timetable being made: every feed appends its stops, lines, patterns and trips to one [`Builder`], the first
 //! feed first, so that its stops, stations, patterns and trips have the indices they have when it is alone
-//! (docs/dach/plan.md, 1). A timetable of one feed is byte for byte what the importer of one feed made.
+//! (kante/docs/JOIN.md, "Order"). A timetable of one feed is byte for byte what the importer of one feed made.
 
 use crate::import::{fmt_hms, frequency_departures, Calendar, FeedData, RawTransfers};
 use crate::model::{self, Agency, Line, Station, Stop};
@@ -710,7 +710,7 @@ impl Builder {
 
     // ---- rides inside a region
 
-    /// Writes the regions' rule on rides inside them into the patterns (`Region::inland`; docs/dach/join.md,
+    /// Writes the regions' rule on rides inside them into the patterns (`Region::inland`; kante/docs/JOIN.md,
     /// "Rides inside a region"): every call inside the territory of a region with the rule gets the region's number
     /// in its flags ([`inland_of`]), and its pattern the mark ([`PATTERN_INLAND`]), where the trip is of another
     /// region's feed, or of the region's own and stayed seated through with such a trip (tied to one by in-seat
@@ -991,7 +991,7 @@ impl Builder {
 /// The least time of a change at a stop that stands for a whole station, where its feed gives none: where trains
 /// call, and elsewhere. DELFI's own `min_transfer_time` between the stops of a station is 300 s at the median of
 /// the 6,796 stations trains call at and 180 s at the median of the 211,049 others, whatever the station's size
-/// (docs/dach/join.md, "Changes at a station without platforms").
+/// (kante/docs/JOIN.md, "Changes at a station without platforms").
 const CHANGE_RAIL_S: u16 = 300;
 const CHANGE_OTHER_S: u16 = 180;
 /// A feed's own time counts up to this (DELFI has 24 rows of 99 minutes).
@@ -1003,7 +1003,7 @@ const CHAIN_WAIT: i32 = 30 * 60;
 const BLOCK_WAIT: i32 = 15 * 60;
 
 /// A line's category (`Line::category`: what the page takes the mode, the colour and the vehicle's length from)
-/// for a feed that gives none (docs/dach/line-modes.md): the letters its name begins with ("RE 5", "S3", "RJX",
+/// for a feed that gives none (docs/line-colours.md, "Germany and Austria"): the letters its name begins with ("RE 5", "S3", "RJX",
 /// "ICE 71", "U6", "STR"), else by its kind for trains (DB's long-distance lines are named by number: 101 is an ICE,
 /// 102 an IC), else the mode's plain one.
 pub(crate) fn category_of(name: &str, route_type: u16, mode: Mode) -> String {

@@ -1,5 +1,5 @@
 //! Sample the busiest stations of a joined timetable and replay a frozen set
-//! of names. See docs/dach/search.md and tools/search-eval/stations.py.
+//! of names. See kante/docs/SEARCH.md, "Measuring", and tools/search-eval/stations.py.
 use anyhow::{bail, ensure, Context, Result};
 use kante_core::{io, BBox, LatLon, Timetable, FLAG_NO_PICKUP, TIMETABLE_SCHEMA};
 use kante_search::SearchIndex;

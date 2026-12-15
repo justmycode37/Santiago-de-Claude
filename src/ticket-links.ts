@@ -1,7 +1,7 @@
 // ---- Where a journey's ticket is bought: the shop of the country the journey starts in (sbb.ch for Switzerland and
 //      Liechtenstein, bahn.de for Germany, ÖBB's shop for Austria), with the connection filled in where the shop's
 //      link can say it. Pure (the tests build journeys' ends as fixtures). The formats, as seen in a real browser
-//      (Brave, 14 Dec 2026; docs/dach/tickets.md):
+//      (Brave, 14 Dec 2026; docs/regions.md, "Ticket shops"):
 //        sbb.ch   /en/offer?stops=Name_I<UIC>~Name_I<UIC>&day=YYYY-MM-DD&time=HH_mm&moment=dep&trip=0_0
 //        bahn.de  /buchung/fahrplan/suche#sts=true&so=<name>&zo=<name>&soid=A=1@L=<EVA>@&zoid=A=1@L=<EVA>@
 //                 &hd=YYYY-MM-DDTHH:mm:00&hza=D&kl=2   (Berlin Hbf → München Hbf: the connections from that time).
