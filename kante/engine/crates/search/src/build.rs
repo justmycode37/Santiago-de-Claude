@@ -418,7 +418,13 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     let t0 = Instant::now();
     let mut ix = SearchIndex {
         country: off.region.and_then(crate::region_country),
-        bounds: off.bounds.or_else(|| places.iter().filter_map(|ix| ix.bounds).reduce(|mut b, o| { b.extend(&o.min); b.extend(&o.max); b })),
+        bounds: off.bounds.or_else(|| {
+            places.iter().filter_map(|ix| ix.bounds).reduce(|mut b, o| {
+                b.extend(&o.min);
+                b.extend(&o.max);
+                b
+            })
+        }),
         feed_version: tt.feed_version.clone(),
         n_stations: tt.stations.len() as u32,
         sources: off.sources.iter().map(|s| s.to_string()).collect(),
@@ -902,9 +908,15 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
                 let mut mask = 0u32;
                 for t in toks.iter() {
                     add(&mut vocab, &mut fwd, t, CLS_ALT, false, 32);
-                    if t.len() > 40 { mask = 0; break; }
+                    if t.len() > 40 {
+                        mask = 0;
+                        break;
+                    }
                     let id = vocab.get(t);
-                    let Some(j) = fwd[start..].iter().position(|&e| e & ID_MASK == id) else { mask = 0; break; };
+                    let Some(j) = fwd[start..].iter().position(|&e| e & ID_MASK == id) else {
+                        mask = 0;
+                        break;
+                    };
                     mask |= 1 << j;
                 }
                 if mask != 0 && mask != (1 << n_name) - 1 { ix.forms.push(((di as u64) << 32) | mask as u64); }

@@ -148,11 +148,26 @@ impl Spec {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Reading { Weak, Partial, WithPlace, Complete, Platform, Address }
+enum Reading {
+    Weak,
+    Partial,
+    WithPlace,
+    Complete,
+    Platform,
+    Address,
+}
 
 /// Compared in declaration order across regions.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct Priority { named_country: bool, specific: bool, local_or_named: bool, reading: Reading, named_place: bool, numbered: bool, local: bool }
+struct Priority {
+    named_country: bool,
+    specific: bool,
+    local_or_named: bool,
+    reading: Reading,
+    named_place: bool,
+    numbered: bool,
+    local: bool,
+}
 
 #[derive(Clone, Copy)]
 struct Res {
@@ -243,9 +258,15 @@ fn top_postings(v: &mut Vec<u32>, at: usize, k: usize, ids: impl Iterator<Item =
     let mut truncated = false;
     for id in ids {
         v.push(id);
-        if v.len() == at + 2 * k { v[at..].select_nth_unstable(k); v.truncate(at + k); truncated = true; }
+        if v.len() == at + 2 * k {
+            v[at..].select_nth_unstable(k);
+            v.truncate(at + k);
+            truncated = true;
+        }
     }
-    if v.len() <= at + k { return truncated; }
+    if v.len() <= at + k {
+        return truncated;
+    }
     v[at..].select_nth_unstable(k);
     v.truncate(at + k);
     true
@@ -323,7 +344,8 @@ impl SearchIndex {
         if res.is_empty() && n == 1 {
             let raw = kante_core::text::normalize(query);
             if raw != toks.get(0) && !raw.contains(' ') && !raw.is_empty() {
-                toks.clear(); toks.push(&raw);
+                toks.clear();
+                toks.push(&raw);
                 self.read(toks, specs, near.as_ref(), within, None, cand, streets, tmp, false, res);
             }
         }
@@ -406,9 +428,22 @@ impl SearchIndex {
                     }
                 }
             }
-            let rank = Priority { named_country: named, specific: stage >= Reading::Platform, local_or_named: anchored || local, reading: stage, named_place: anchored, numbered: stage == Reading::WithPlace && hits.iter().any(|r| r.house), local };
-            if best.as_ref().is_some_and(|b| rank < *b) { continue; }
-            if best.as_ref() != Some(&rank) { res.clear(); best = Some(rank); }
+            let rank = Priority {
+                named_country: named,
+                specific: stage >= Reading::Platform,
+                local_or_named: anchored || local,
+                reading: stage,
+                named_place: anchored,
+                numbered: stage == Reading::WithPlace && hits.iter().any(|r| r.house),
+                local,
+            };
+            if best.as_ref().is_some_and(|b| rank < *b) {
+                continue;
+            }
+            if best.as_ref() != Some(&rank) {
+                res.clear();
+                best = Some(rank);
+            }
             res.append(&mut hits);
         }
         self.prefer_rail(res, near);
@@ -420,7 +455,10 @@ impl SearchIndex {
         country::region(ix.country, station, self.position(r))
     }
 
-    fn distance(&self, r: &Res, near: &Near) -> f32 { let p = self.position(r); near.dist(p.lat, p.lon) }
+    fn distance(&self, r: &Res, near: &Near) -> f32 {
+        let p = self.position(r);
+        near.dist(p.lat, p.lon)
+    }
 
     fn position(&self, r: &Res) -> LatLon {
         let (ix, i) = (self.part(r.part), r.id as usize);
@@ -430,13 +468,22 @@ impl SearchIndex {
     fn prefer_rail(&self, res: &mut [Res], near: Option<&Near>) {
         let (mut rail, mut floor) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
         let eligible = |r: &Res| {
-            if r.house || !matches!(r.full, FULL_NAME | MAIN_STATION) { return false; }
+            if r.house || !matches!(r.full, FULL_NAME | MAIN_STATION) {
+                return false;
+            }
             let (ix, j) = (self.part(r.part), r.id as usize);
             ix.kind[j] == KIND_STATION && ix.cat[j] & RAIL != 0 && near.is_none_or(|n| n.dist(ix.lat[j], ix.lon[j]) <= LOCAL_M)
         };
-        for r in res.iter() { floor = floor.max(r.score); if eligible(r) { rail = rail.max(r.score); } }
+        for r in res.iter() {
+            floor = floor.max(r.score);
+            if eligible(r) {
+                rail = rail.max(r.score);
+            }
+        }
         if rail.is_finite() && res.iter().any(|r| r.score == floor && !eligible(r)) {
-            for r in res.iter_mut().filter(|r| r.score == rail && eligible(r)) { r.score = floor + 0.5; }
+            for r in res.iter_mut().filter(|r| r.score == rail && eligible(r)) {
+                r.score = floor + 0.5;
+            }
         }
     }
 
@@ -466,7 +513,10 @@ impl SearchIndex {
                     }
                 }
                 res.retain(|r| !r.house && matches!(r.full, FULL_NAME | MAIN_STATION) && self.part(r.part).kind[r.id as usize] == KIND_STATION && within.is_none_or(|b| b.contains(&self.position(r))));
-                if explicit && !res.is_empty() { lift_main_stations(self, res); return Reading::Platform; }
+                if explicit && !res.is_empty() {
+                    lift_main_stations(self, res);
+                    return Reading::Platform;
+                }
             }
         }
         self.run_parts(toks, specs, &all, near, cand, streets, res);

@@ -775,92 +775,154 @@ fn dach_addresses_stations_and_policies() {
     use kante_core::region::{Region, SearchPolicy};
     use kante_search::{build_from_raw_with, Official};
     let tt = tt_with_stations("", &[
-        ("de:11000:1", "Berlin Hbf", 52.525, 13.369, 50, true), ("de:09162:2", "München Hbf (tief)", 48.14, 11.56, 50, true),
-        ("at:49:1", "Wien Hauptbahnhof", 48.185, 16.376, 50, true), ("de:123:4", "Neustadt Bf", 51.1, 13.7, 50, true), ("at:123:4", "Neustadt Bhf", 47.8, 16.2, 50, true),
+        ("de:11000:1", "Berlin Hbf", 52.525, 13.369, 50, true),
+        ("de:09162:2", "München Hbf (tief)", 48.14, 11.56, 50, true),
+        ("at:49:1", "Wien Hauptbahnhof", 48.185, 16.376, 50, true),
+        ("de:123:4", "Neustadt Bf", 51.1, 13.7, 50, true),
+        ("at:123:4", "Neustadt Bhf", 47.8, 16.2, 50, true),
     ]);
     let mut off = Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 55., 16.));
     let dresden = ll(51.05, 13.73);
     off.add_address("Große Straße", "2", "01067", "Dresden", "Dresden", "DE-SN", dresden);
     let ix = build_from_raw_with(&tt, RawData::default(), &off, &mut |_| {});
     for (q, name) in [
-        ("grosse str. 2 01067", "Große Straße 2"), ("große strasse 2 sachsen", "Große Straße 2"), ("berlin hauptbahnhof", "Berlin Hbf"),
-        ("muenchen hbf tief", "München Hbf (tief)"), ("munich hauptbahnhof", "München Hbf (tief)"), ("vienna hbf", "Wien Hauptbahnhof"),
-        ("neustadt bahnhof deutschland", "Neustadt Bf"), ("neustadt bahnhof oesterreich", "Neustadt Bhf"),
-    ] { assert_eq!(ix.search(q, None, 3).first().map(|h| h.name.as_str()), Some(name), "{q}"); }
-    assert_eq!((ix.search("01067", None, 1)[0].name.as_str(), ix.reverse(dresden).unwrap().detail.as_str()), ("01067", "01067 Dresden"));
+        ("grosse str. 2 01067", "Große Straße 2"),
+        ("große strasse 2 sachsen", "Große Straße 2"),
+        ("berlin hauptbahnhof", "Berlin Hbf"),
+        ("muenchen hbf tief", "München Hbf (tief)"),
+        ("munich hauptbahnhof", "München Hbf (tief)"),
+        ("vienna hbf", "Wien Hauptbahnhof"),
+        ("neustadt bahnhof deutschland", "Neustadt Bf"),
+        ("neustadt bahnhof oesterreich", "Neustadt Bhf"),
+    ] {
+        assert_eq!(ix.search(q, None, 3).first().map(|h| h.name.as_str()), Some(name), "{q}");
+    }
+    assert_eq!(ix.search("01067", None, 1)[0].name, "01067");
+    assert_eq!(ix.reverse(dresden).unwrap().detail, "01067 Dresden");
 
     // Common street past 12k budget
     let mut raw = RawData::default();
-    for i in 0..13_000 { raw.add_addr("Bahnhofstraße", "3", "12345", &format!("Dorf{i}"), ll(48. + (i / 200) as f64 * 0.02, 7. + (i % 200) as f64 * 0.02)); }
+    for i in 0..13_000 {
+        let p = ll(48. + (i / 200) as f64 * 0.02, 7. + (i % 200) as f64 * 0.02);
+        raw.add_addr("Bahnhofstraße", "3", "12345", &format!("Dorf{i}"), p);
+    }
     let p = ll(53.076, 8.807);
     raw.add_addr("Bahnhofstraße", "3", "28195", "Bremen", p);
     let ix = build_from_raw(&Timetable::default(), &raw);
-    for q in ["bahnhofstrasse", "bahnhofstr. 3", "bahnhofstraße 3 28195"] { assert!(ix.search(q, Some(p), 3).iter().any(|h| h.pos == p), "{q}"); }
+    for q in ["bahnhofstrasse", "bahnhofstr. 3", "bahnhofstraße 3 28195"] {
+        let hits = ix.search(q, Some(p), 3);
+        assert!(hits.iter().any(|h| h.pos == p), "{q}: {hits:?}");
+    }
 
-    // Postcode-split streets, NRW missing postcode + typography/title, AT ranges/staircases, merge radius policy
+    // Different postcodes keep same-named streets apart
     let mut raw = RawData::default();
     let p = ll(53.080, 8.804);
     raw.add_addr("Hauptstraße", "4", "28195", "Neustadt", p);
     raw.add_addr("Hauptstraße", "4", "01099", "Neustadt", ll(51.07, 13.75));
-    let ix = build_from_raw_with(&Timetable::default(), raw, &Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 55., 16.)), &mut |_| {});
+    let off = Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 55., 16.));
+    let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
     assert_eq!(ix.search("Hauptstr. 4 01099", Some(p), 1)[0].detail, "01099 Neustadt");
 
-    static SMALL_RADIUS: Region = Region { search_policy: SearchPolicy { house_merge_m: 50., ..SearchPolicy::DEFAULT }, ..CH };
+    // House merge radius is independent of postcode splitting and country
+    static SMALL_RADIUS: Region = Region {
+        search_policy: SearchPolicy { house_merge_m: 50., ..SearchPolicy::DEFAULT },
+        ..CH
+    };
     for (region, expected) in [(&CH, 1), (&SMALL_RADIUS, 2)] {
         let p = ll(47.0, 8.0);
         let mut raw = RawData::default();
         raw.add_addr("Dorfstrasse", "3", "6000", "Dorf", p);
         raw.add_addr("Dorfstrasse", "3", "6000", "Dorf", ll(47.0006, 8.0));
-        assert_eq!(build_from_raw_with(&Timetable::default(), raw, &Official::for_region(region, kante_core::BBox::around(p, 500.)), &mut |_| {}).stats().houses, expected);
+        let off = Official::for_region(region, kante_core::BBox::around(p, 500.));
+        let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
+        assert_eq!(ix.stats().houses, expected);
     }
 
-    let (p, pos) = (ll(51.22, 6.77), ll(54.08, 12.13));
+    // House coordinates without postcodes keep OSM postcode
     let mut raw = RawData::default();
+    let p = ll(51.22, 6.77);
     raw.add_addr("Hauptstraße", "4", "40213", "Düsseldorf", p);
-    raw.add_addr("Gartenstraße", "5a", "18055", "Rostock", ll(54.0801, 12.13));
-    let mut off = Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 56., 16.));
+    let mut off = Official::for_region(&DE, kante_core::BBox::around(p, 500.));
     off.add_address("Hauptstraße", "4", "", "Düsseldorf", "", "DE-NW", ll(51.2201, 6.77));
-    off.add_address("Gartenstr.", "5A", "", "Rostock, Hansestadt", "Rostock, Hansestadt", "DE-MV", pos);
     let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
-    assert_eq!(ix.stats().houses, 2);
+    assert_eq!(ix.stats().houses, 1);
     assert_eq!(ix.search("Hauptstr. 4 40213", None, 1)[0].detail, "40213 Düsseldorf");
-    let hit = &ix.search("Gartenstr. 5A 18055", None, 1)[0];
-    assert!(hit.pos == pos && hit.detail == "18055 Rostock" && hit.name.ends_with(" 5a"));
 
+    // Short street without postcode keeps map number typography and drops administrative title
+    let mut off = Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 56., 16.));
+    let pos = ll(54.08, 12.13);
+    off.add_address("Gartenstr.", "5A", "", "Rostock, Hansestadt", "Rostock, Hansestadt", "DE-MV", pos);
+    let mut raw = RawData::default();
+    raw.add_addr("Gartenstraße", "5a", "18055", "Rostock", ll(54.0801, 12.13));
+    let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
+    let hit = &ix.search("Gartenstr. 5A 18055", None, 1)[0];
+    assert_eq!(ix.stats().houses, 1);
+    assert_eq!(hit.pos, pos);
+    assert_eq!(hit.detail, "18055 Rostock");
+    assert!(hit.name.ends_with(" 5a"));
+
+    // Austrian ranges and staircases are one house number
     let mut raw = RawData::default();
     let p = ll(48.22, 16.42);
-    for hn in ["19", "19 - 21", "19-21/7"] { raw.add_addr("Dorfstraße", hn, "1220", "Wien", p); }
-    let ix = build_from_raw_with(&Timetable::default(), raw, &Official::for_region(&AT, kante_core::BBox::around(p, 500.)), &mut |_| {});
-    for (q, want) in [("Dorfstr. 19-21/7 1220", "Dorfstraße 19-21/7"), ("Dorfstr. 19–21 1220", "Dorfstraße 19 - 21"), ("Dorfstr. 19 1220", "Dorfstraße 19")] {
-        assert_eq!(ix.search(q, None, 1)[0].name, want);
+    for hn in ["19", "19 - 21", "19-21/7"] {
+        raw.add_addr("Dorfstraße", hn, "1220", "Wien", p);
     }
+    let off = Official::for_region(&AT, kante_core::BBox::around(p, 500.));
+    let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
+    assert_eq!(ix.search("Dorfstr. 19-21/7 1220", None, 1)[0].name, "Dorfstraße 19-21/7");
+    assert_eq!(ix.search("Dorfstr. 19–21 1220", None, 1)[0].name, "Dorfstraße 19 - 21");
+    assert_eq!(ix.search("Dorfstr. 19 1220", None, 1)[0].name, "Dorfstraße 19");
 
     // Regional station names, abbreviations, rail hub distance limit, unlocated category boost
     let mut tt = tt_with_stations("joined", &[
-        ("de:1:1", "Köln Hbf", 50.94, 6.96, 100, true), ("de:1:2", "Köln ZOB", 50.95, 6.96, 50, false), ("de:1:3", "Rostock Pbf", 54.08, 12.13, 50, true),
-        ("at:49:1", "Wien Hauptbahnhof", 48.185, 16.376, 1000, true), ("at:49:2", "Praterbrücke", 48.203, 16.435, 100, false), ("at:49:3", "Deißenhofergasse", 48.158, 16.279, 100, false),
+        ("de:1:1", "Köln Hbf", 50.94, 6.96, 100, true),
+        ("de:1:2", "Köln ZOB", 50.95, 6.96, 50, false),
+        ("de:1:3", "Rostock Pbf", 54.08, 12.13, 50, true),
+        ("at:49:1", "Wien Hauptbahnhof", 48.185, 16.376, 1000, true),
+        ("at:49:2", "Praterbrücke", 48.203, 16.435, 100, false),
+        ("at:49:3", "Deißenhofergasse", 48.158, 16.279, 100, false),
     ]);
     tt.feeds.push(kante_core::Feed { countries: vec!["at".into(), "de".into()], ..Default::default() });
     let ix = kante_search::build(&tt, &[], None).unwrap();
-    for (q, i) in [("Cologne Hauptbahnhof", 0), ("Koeln Busbahnhof", 1), ("Personenbahnhof Rostock", 2), ("Vienna Hbf", 3), ("Prtaerbrücke", 4), ("Deßienhofergasse", 5)] {
+    for (q, i) in [
+        ("Cologne Hauptbahnhof", 0),
+        ("Koeln Busbahnhof", 1),
+        ("Personenbahnhof Rostock", 2),
+        ("Vienna Hbf", 3),
+        ("Prtaerbrücke", 4),
+        ("Deßienhofergasse", 5),
+    ] {
         assert_eq!(ix.search(q, None, 1)[0].station, Some(i), "{q}");
     }
-    assert_eq!((ix.search("Hauptbahnhof", Some(ll(50.94, 6.96)), 1)[0].station, ix.search("Hauptbahnhof", None, 1)[0].station), (Some(0), Some(3)));
+    assert_eq!(ix.search("Hauptbahnhof", Some(ll(50.94, 6.96)), 1)[0].station, Some(0));
+    assert_eq!(ix.search("Hauptbahnhof", None, 1)[0].station, Some(3));
     assert_eq!(first(&world(), "Bern Bf").name, "Bern, Bahnhof");
-    assert_eq!(first(&build_from_raw(&tt_with_stations("", &[("ch:1", "Zürich HB", 47.37, 8.54, 16_000, true), ("ch:2", "Stuttgart Hbf", 48.78, 9.18, 100, true)]), &RawData::default()), "Stuttgart Hauptbahnhof").station, Some(1));
-    let ix = kante_search::build(&tt_with_stations("", &[("de:1", "Neustadt, Ort", 50.463, 12.334, 800, false), ("de:2", "Neustadt Hauptbahnhof", 49.350, 8.141, 1200, true)]), &[], None).unwrap();
-    assert_eq!((ix.search("Neustadt", Some(ll(50.463, 12.334)), 1)[0].id.as_str(), ix.search("Neustadt", Some(ll(49.350, 8.141)), 1)[0].id.as_str()), ("st:de:1", "st:de:2"));
+    let tt = tt_with_stations("", &[
+        ("ch:1", "Zürich HB", 47.37, 8.54, 16_000, true),
+        ("ch:2", "Stuttgart Hbf", 48.78, 9.18, 100, true),
+    ]);
+    assert_eq!(first(&build_from_raw(&tt, &RawData::default()), "Stuttgart Hauptbahnhof").station, Some(1));
+    let tt = tt_with_stations("", &[
+        ("de:1", "Neustadt, Ort", 50.463, 12.334, 800, false),
+        ("de:2", "Neustadt Hauptbahnhof", 49.350, 8.141, 1200, true),
+    ]);
+    let ix = kante_search::build(&tt, &[], None).unwrap();
+    assert_eq!(ix.search("Neustadt", Some(ll(50.463, 12.334)), 1)[0].id, "st:de:1");
+    assert_eq!(ix.search("Neustadt", Some(ll(49.350, 8.141)), 1)[0].id, "st:de:2");
     let mut raw = RawData::default();
     raw.add_poi("Post Office", "", "Museum", 41, CLASS_POI, "", "Ort", ll(47., 8.), 4);
     raw.add_poi("Post Office", "", "Post office", 36, CLASS_POI, "", "Dorf", ll(48., 9.), 8);
     let ix = build_from_raw(&Timetable::default(), &raw);
-    for q in ["post office", "post ofice"] { assert_eq!(ix.search(q, None, 1)[0].id, "poi:8"); }
+    for q in ["post office", "post ofice"] {
+        assert_eq!(ix.search(q, None, 1)[0].id, "poi:8");
+    }
 }
 
 #[test]
 fn split_cache_refresh_namesakes_and_town_disambiguation() {
     use kante_search::{build_from_raw_with, load, save_stations, Official, PLACES_FILE};
-    let (at, de) = (ll(48.2, 16.37), ll(52.51, 13.4));
+    let at = ll(48.2, 16.37);
+    let de = ll(52.51, 13.4);
     with_split("parts", 2, |i| {
         let (region, pos, pc, state) = if i == 0 { (&DE, de, "10115", "DE-BE") } else { (&AT, at, "1010", "AT-9") };
         let mut raw = RawData::default();
@@ -875,36 +937,50 @@ fn split_cache_refresh_namesakes_and_town_disambiguation() {
         for name in ["Altstadt", "Altstadt Hbf"] {
             save_stations(&st, &tt_with_stations("", &[("de:1:2", name, 52.51, 13.4, 100, true)])).unwrap();
             let ix = load(&st).unwrap();
-            assert!(ix.search("Altstadt", None, 1)[0].name == name && ix.covers("de") && ix.covers("at") && !ix.covers("ch"));
+            assert_eq!(ix.search("Altstadt", None, 1)[0].name, name);
+            assert!(ix.covers("de") && ix.covers("at") && !ix.covers("ch"));
             assert!(ix.search_within("Stern", None, Some(kante_core::BBox::around(ll(47., 8.), 500.)), 3).is_empty());
-            assert_eq!((ix.search("Stern Österreich", None, 1)[0].pos, ix.search("Stern Deutschland", None, 1)[0].pos), (at, de));
+            assert_eq!(ix.search("Stern Österreich", None, 1)[0].pos, at);
+            assert_eq!(ix.search("Stern Deutschland", None, 1)[0].pos, de);
             for pos in [de, at] {
-                assert_eq!((ix.search_tags(&["amenity:pharmacy"], "", pos, None, 500., 3)[0].pos, ix.reverse(pos).unwrap().pos), (pos, pos));
+                assert_eq!(ix.search_tags(&["amenity:pharmacy"], "", pos, None, 500., 3)[0].pos, pos);
+                assert_eq!(ix.reverse(pos).unwrap().pos, pos);
                 let h = &ix.search("Dorfstr. 5", Some(pos), 1)[0];
-                assert!(h.pos.dist_m(&pos) < 200. && ix.resolve(&h.id).unwrap().pos == h.pos);
+                assert!(h.pos.dist_m(&pos) < 200.);
+                assert_eq!(ix.resolve(&h.id).unwrap().pos, h.pos);
             }
         }
         assert_eq!(std::fs::read(dir.join(PLACES_FILE)).unwrap(), original);
     });
 
     // Swiss street survives 5000 German namesakes
-    let (ch, bremen) = (ll(47.37, 8.54), ll(53.076, 8.807));
+    let ch = ll(47.37, 8.54);
+    let bremen = ll(53.076, 8.807);
     with_split("common", 2, |i| {
         let mut raw = RawData::default();
-        let region = if i == 0 { raw.add_addr("Bahnhofstrasse", "3", "8001", "Zürich", ch); &CH } else {
-            for j in 0..5000 { raw.add_addr("Bahnhofstraße", "3", "12345", &format!("Dorf{j}"), ll(48. + (j / 100) as f64 * 0.02, 7. + (j % 100) as f64 * 0.02)); }
+        let region = if i == 0 {
+            raw.add_addr("Bahnhofstrasse", "3", "8001", "Zürich", ch);
+            &CH
+        } else {
+            for j in 0..5000 {
+                let p = ll(48. + (j / 100) as f64 * 0.02, 7. + (j % 100) as f64 * 0.02);
+                raw.add_addr("Bahnhofstraße", "3", "12345", &format!("Dorf{j}"), p);
+            }
             raw.add_addr("Bahnhofstraße", "3", "28195", "Bremen", bremen);
             &DE
         };
-        Ok(build_from_raw_with(&Timetable::default(), raw, &Official::for_region(region, kante_core::BBox::from_deg(45., 5., 56., 16.)), &mut |_| {}))
+        let off = Official::for_region(region, kante_core::BBox::from_deg(45., 5., 56., 16.));
+        Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
     }, |dir| {
         let st = dir.join("search.bin");
         save_stations(&st, &Timetable::default()).unwrap();
         let ix = load(&st).unwrap();
         for p in [ch, bremen] {
             for q in ["bahnhofstrasse", "bahnhofstr. 3"] {
-                assert!(ix.search(q, Some(p), 3).iter().any(|h| h.pos == p));
-                assert_eq!(ix.search_within(q, Some(p), Some(kante_core::BBox::around(p, 2000.)), 3)[0].pos, p);
+                let hits = ix.search(q, Some(p), 3);
+                assert!(hits.iter().any(|h| h.pos == p), "{q}: {hits:?}");
+                let area = kante_core::BBox::around(p, 2000.);
+                assert_eq!(ix.search_within(q, Some(p), Some(area), 3)[0].pos, p);
             }
         }
     });
@@ -912,18 +988,22 @@ fn split_cache_refresh_namesakes_and_town_disambiguation() {
     // Address uses town even when street also names a town
     let near = ll(47.4, 8.5);
     with_split("named-town", 6, |i| {
-        let (p, (region, pc)) = (ll(47.4 + i as f64 * 0.3, 8.5), if i == 0 { (&CH, "8001") } else { (&DE, "77777") });
+        let p = ll(47.4 + i as f64 * 0.3, 8.5);
+        let (region, pc) = if i == 0 { (&CH, "8001") } else { (&DE, "77777") };
         let mut raw = RawData::default();
         raw.add_addr("Am Berg", "7", pc, if i == 5 { "Sonnenau" } else { "Sonnenauwald" }, p);
         raw.add_addr("Andere Straße", "3", pc, "Berg", ll(p.lat_deg() + 0.001, 8.5));
         raw.add_addr("Andere Straße", "4", pc, "Sonnenau", ll(p.lat_deg() + 0.002, 8.5));
-        Ok(build_from_raw_with(&Timetable::default(), raw, &Official::for_region(region, kante_core::BBox::around(p, 1000.)), &mut |_| {}))
+        let off = Official::for_region(region, kante_core::BBox::around(p, 1000.));
+        Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
     }, |dir| {
         let st = dir.join("search.bin");
         save_stations(&st, &Timetable::default()).unwrap();
         let ix = load(&st).unwrap();
         for q in ["Am Berg 7 Sonnenau", "Sonnenau Am Berg 7"] {
-            for at in [None, Some(near)] { assert_eq!(ix.search(q, at, 3)[0].detail, "77777 Sonnenau", "{q} {at:?}"); }
+            for at in [None, Some(near)] {
+                assert_eq!(ix.search(q, at, 3)[0].detail, "77777 Sonnenau", "{q} {at:?}");
+            }
         }
     });
 }
@@ -934,12 +1014,20 @@ fn joined_feeds_platforms_weights_and_border_symmetry() {
     use kante_search::{build_from_raw_with, load, save_stations, Official};
 
     // Platform numbers in single & joined indexes
-    let places = || { let mut raw = RawData::default(); raw.add_addr("Wankdorfstrasse", "1", "3014", "Bern", ll(46.965, 7.46)); raw };
+    let places = || {
+        let mut raw = RawData::default();
+        raw.add_addr("Wankdorfstrasse", "1", "3014", "Bern", ll(46.965, 7.46));
+        raw
+    };
     with_split("platform", 1, |_| Ok(build_from_raw(&Timetable::default(), &places())), |dir| {
-        let rows = [("ch:1", "Bern Wankdorf", 46.9678, 7.4655, 3400, true), ("de:2", "Berlin Hbf", 52.52, 13.37, 300, true)];
+        let rows = [
+            ("ch:1", "Bern Wankdorf", 46.9678, 7.4655, 3400, true),
+            ("de:2", "Berlin Hbf", 52.52, 13.37, 300, true),
+        ];
         let check = |ix: &SearchIndex| {
             for q in ["Bern Wankdorf, Gleis 1", "Bern Wankdorf Gl. 1", "Bern Wankdorf train station platform 1"] {
-                assert_eq!(ix.search(q, None, 10).iter().map(|h| h.station).collect::<Vec<_>>(), [Some(0)], "{q}");
+                let hits = ix.search(q, None, 10);
+                assert_eq!(hits.iter().map(|h| h.station).collect::<Vec<_>>(), [Some(0)], "{q}");
             }
             assert_eq!(first(ix, "Wankdorfstrasse 1 Bern").kind, HitKind::Address);
         };
@@ -958,30 +1046,53 @@ fn joined_feeds_platforms_weights_and_border_symmetry() {
     with_split("feed-names", 1, |_| Ok(SearchIndex::default()), |dir| {
         let st = dir.join("search.bin");
         let mut tt = tt_with_stations("", &[
-            ("ch:1", "Bern", 46.95, 7.4, 1000, true), ("de:2", "Hauptbahnhof", 48.784, 9.18, 300, true),
-            ("de:3", "S+U Berlin Hauptbahnhof", 52.52, 13.37, 100, true), ("de:4", "Berlin Hbf Nord", 52.52, 13.37, 120, true),
+            ("ch:1", "Bern", 46.95, 7.4, 1000, true),
+            ("de:2", "Hauptbahnhof", 48.784, 9.18, 300, true),
+            ("de:3", "S+U Berlin Hauptbahnhof", 52.52, 13.37, 100, true),
+            ("de:4", "Berlin Hbf Nord", 52.52, 13.37, 120, true),
         ]);
-        tt.feeds = vec![Feed { id: "ch".into(), countries: vec!["ch".into()], ..Default::default() }, Feed { id: "delfi".into(), countries: vec!["de".into()], ..Default::default() }];
+        tt.feeds = vec![
+            Feed { id: "ch".into(), countries: vec!["ch".into()], ..Default::default() },
+            Feed { id: "delfi".into(), countries: vec!["de".into()], ..Default::default() },
+        ];
         tt.station_feed = vec![0, 1, 1, 1].into();
         tt.station_towns = ["", "Stuttgart", "Berlin", "Berlin"].into_iter().collect();
         tt.strings.push("Berlin Hbf");
         tt.strings.push("Lehrter Bahnhof");
-        for name in 0..2 { tt.station_names.push(StationName { name, station: 2, kind: NAME_OTHER_FEED, feed: 0, pad: [0; 2] }); }
+        for name in 0..2 {
+            tt.station_names.push(StationName { name, station: 2, kind: NAME_OTHER_FEED, feed: 0, pad: [0; 2] });
+        }
         save_stations(&st, &tt).unwrap();
         let ix = load(&st).unwrap();
-        for q in ["Stuttgart Hbf", "Hbf Stuttgart", "Hauptbahnhof Stuttgart"] { assert_eq!(first(&ix, q).station, Some(1), "{q}"); }
+        for q in ["Stuttgart Hbf", "Hbf Stuttgart", "Hauptbahnhof Stuttgart"] {
+            assert_eq!(first(&ix, q).station, Some(1), "{q}");
+        }
         for q in ["Berlin Hbf", "Lehrter Bahnhof"] {
             let h = first(&ix, q);
-            assert!(h.name == "S+U Berlin Hauptbahnhof" && ix.resolve(&h.id).unwrap().station == Some(2));
+            assert_eq!(h.name, "S+U Berlin Hauptbahnhof", "{q}");
+            assert_eq!(ix.resolve(&h.id).unwrap().station, Some(2));
         }
         assert_eq!(ix.search("Hauptbahnhof", Some(ll(48.78, 9.18)), 1)[0].station, Some(1));
-        for (q, s) in [("Bern", 0), ("Bern Gleis 2", 0), ("Bern train station platform 2", 0), ("Berlin Hbf 1", 2)] { assert_eq!(first(&ix, q).station, Some(s)); }
+        assert_eq!(first(&ix, "Bern").station, Some(0));
+        assert_eq!(first(&ix, "Bern Gleis 2").station, Some(0));
+        assert_eq!(first(&ix, "Bern train station platform 2").station, Some(0));
+        assert_eq!(first(&ix, "Berlin Hbf 1").station, Some(2));
         drop(ix);
 
-        let mut rows = [("ch:1", "Ortsplatz West", 47.2, 8.5, 100, true), ("ch:2", "Ortsplatz Nord", 47.3, 8.5, 100, true), ("ch:3", "Knoten", 47.4, 8.5, 1000, true), ("de:4", "Hafen", 53.5, 10.0, 50000, true)];
-        let ranked = |tt: &Timetable| { save_stations(&st, tt).unwrap(); load(&st).unwrap().search("Ortsplatz", None, 2).into_iter().map(|h| (h.station, h.score)).collect::<Vec<_>>() };
+        let mut rows = [
+            ("ch:1", "Ortsplatz West", 47.2, 8.5, 100, true),
+            ("ch:2", "Ortsplatz Nord", 47.3, 8.5, 100, true),
+            ("ch:3", "Knoten", 47.4, 8.5, 1000, true),
+            ("de:4", "Hafen", 53.5, 10.0, 50000, true),
+        ];
+        let ranked = |tt: &Timetable| {
+            save_stations(&st, tt).unwrap();
+            load(&st).unwrap().search("Ortsplatz", None, 2).into_iter().map(|h| (h.station, h.score)).collect::<Vec<_>>()
+        };
         let before = ranked(&tt_with_stations("", &rows[..3]));
-        assert!(before.len() == 2 && before[0].0 == Some(0) && before[1] == (Some(1), before[0].1));
+        assert_eq!(before.len(), 2);
+        assert_eq!(before[0].0, Some(0));
+        assert_eq!(before[1], (Some(1), before[0].1));
         rows[2].4 += 500;
         let mut joined = tt_with_stations("", &rows);
         joined.feeds = vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "de".into(), ..Default::default() }];
@@ -990,36 +1101,56 @@ fn joined_feeds_platforms_weights_and_border_symmetry() {
     });
 
     // Cross-border rail hub & feed-order independence
-    let (a, b, mut tied) = (ll(47.659, 9.177), ll(47.652, 9.169), None);
+    let a = ll(47.659, 9.177);
+    let b = ll(47.652, 9.169);
+    let mut tied = None;
     for swap in [false, true] {
         with_split("border", 2, |i| {
             let mut raw = RawData::default();
             let (region, pos, pc) = if (i == 0) ^ swap { (&CH, b, "8000") } else { (&DE, a, "78462") };
             raw.add_addr("Marktgasse", "1", pc, "Grenzdorf", pos);
-            if region.id == DE.id { raw.add_addr("Kirchplatz", "5", "78462", "Seeburg", pos); }
-            Ok(build_from_raw_with(&Timetable::default(), raw, &Official::for_region(region, BBox::around(a, 5000.)), &mut |_| {}))
+            if region.id == DE.id {
+                raw.add_addr("Kirchplatz", "5", "78462", "Seeburg", pos);
+            }
+            let off = Official::for_region(region, BBox::around(a, 5000.));
+            Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
         }, |dir| {
             let mut tt = tt_with_stations("", &[
-                ("ch:1", "Grenzdorf, Bahnhof", b.lat_deg(), b.lon_deg(), 1500, false), ("de:2", "Grenzdorf Bahnhof", a.lat_deg(), a.lon_deg(), 500, true),
-                ("de:3", "Seeburg Bahnhof", a.lat_deg(), a.lon_deg(), 500, true), ("ch:4", "Main train station", b.lat_deg(), b.lon_deg(), 8000, false),
-                ("ch:5", "Seestadt", b.lat_deg(), b.lon_deg(), 250, true), ("de:6", "Seestern", a.lat_deg(), a.lon_deg(), 3500, true),
+                ("ch:1", "Grenzdorf, Bahnhof", b.lat_deg(), b.lon_deg(), 1500, false),
+                ("de:2", "Grenzdorf Bahnhof", a.lat_deg(), a.lon_deg(), 500, true),
+                ("de:3", "Seeburg Bahnhof", a.lat_deg(), a.lon_deg(), 500, true),
+                ("ch:4", "Main train station", b.lat_deg(), b.lon_deg(), 8000, false),
+                ("ch:5", "Seestadt", b.lat_deg(), b.lon_deg(), 250, true),
+                ("de:6", "Seestern", a.lat_deg(), a.lon_deg(), 3500, true),
             ]);
-            tt.feeds = vec![Feed { id: "ch".into(), countries: vec!["ch".into()], ..Default::default() }, Feed { id: "delfi".into(), countries: vec!["de".into()], ..Default::default() }];
-            if swap { tt.feeds.reverse(); }
+            tt.feeds = vec![
+                Feed { id: "ch".into(), countries: vec!["ch".into()], ..Default::default() },
+                Feed { id: "delfi".into(), countries: vec!["de".into()], ..Default::default() },
+            ];
+            if swap {
+                tt.feeds.reverse();
+            }
             let (ch, de) = (swap as u8, !swap as u8);
             tt.station_feed = vec![ch, de, de, ch, ch, de].into();
             let st = dir.join("search.bin");
             save_stations(&st, &tt).unwrap();
             let ix = load(&st).unwrap();
-            for c in [Some(a), Some(b), None] { assert_eq!(ix.search("Grenzdorf", c, 6)[0].id, "st:de:2"); }
-            assert_eq!((ix.search("Seeburg main train station", Some(b), 1)[0].id.as_str(), ix.search("Seest", None, 1)[0].id.as_str()), ("st:de:3", "st:de:6"));
+            for c in [Some(a), Some(b), None] {
+                assert_eq!(ix.search("Grenzdorf", c, 6)[0].id, "st:de:2");
+            }
+            assert_eq!(ix.search("Seeburg main train station", Some(b), 1)[0].id, "st:de:3");
+            assert_eq!(ix.search("Seest", None, 1)[0].id, "st:de:6");
             let order: Vec<_> = ix.search("Marktgasse 1", None, 2).iter().map(|h| h.pos).collect();
-            assert!(order.len() == 2 && tied.get_or_insert(order.clone()) == &order);
+            assert_eq!(order.len(), 2);
+            assert_eq!(tied.get_or_insert(order.clone()), &order);
             for (pos, pc) in [(a, "78462"), (b, "8000")] {
-                assert!(ix.search("Marktgasse 1 Grenzdorf", Some(pos), 2)[0].detail.contains(pc));
+                let hits = ix.search("Marktgasse 1 Grenzdorf", Some(pos), 2);
+                assert!(hits[0].detail.contains(pc));
                 assert_eq!(ix.search_within("Marktgasse 1", None, Some(BBox::around(pos, 200.)), 1)[0].pos, pos);
             }
-            assert_eq!((ix.search("Marktgasse 1 78462", Some(b), 1)[0].pos, ix.search("Marktgasse 1 Grenzdorf Schweiz", Some(a), 1)[0].pos, ix.search("Marktgasse 1 Grenzdorf Deutschland", Some(b), 1)[0].pos), (a, b, a));
+            assert_eq!(ix.search("Marktgasse 1 78462", Some(b), 1)[0].pos, a);
+            assert_eq!(ix.search("Marktgasse 1 Grenzdorf Schweiz", Some(a), 1)[0].pos, b);
+            assert_eq!(ix.search("Marktgasse 1 Grenzdorf Deutschland", Some(b), 1)[0].pos, a);
         });
     }
 }

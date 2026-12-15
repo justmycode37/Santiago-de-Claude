@@ -169,9 +169,16 @@ pub fn tokenize_address_query(s: &str, out: &mut Toks) {
     while let Some(word) = words.next() {
         if word.starts_with(|c: char| c.is_ascii_digit()) && word.contains(['/', '-', '–']) {
             let n = normalize(word);
-            if n.contains(' ') && is_house_number(&n) { out.push(&n); continue; }
+            if n.contains(' ') && is_house_number(&n) {
+                out.push(&n);
+                continue;
+            }
         }
-        if words.peek().is_some() { tokenize_into(word, out); } else { tokenize_query(word, out); }
+        if words.peek().is_some() {
+            tokenize_into(word, out);
+        } else {
+            tokenize_query(word, out);
+        }
     }
 }
 
@@ -305,8 +312,16 @@ pub fn swap_ss(q: &[u8]) -> Vec<Vec<u8>> {
     let mut words = Vec::new();
     for (i, pair) in q.windows(2).take(40).enumerate() {
         if pair == b"ss" {
-            if i > 0 { let mut w = q.to_vec(); w[i - 1..i + 2].rotate_left(1); words.push(w); }
-            if i + 2 < q.len() { let mut w = q.to_vec(); w[i..i + 3].rotate_right(1); words.push(w); }
+            if i > 0 {
+                let mut w = q.to_vec();
+                w[i - 1..i + 2].rotate_left(1);
+                words.push(w);
+            }
+            if i + 2 < q.len() {
+                let mut w = q.to_vec();
+                w[i..i + 3].rotate_right(1);
+                words.push(w);
+            }
         }
     }
     words
