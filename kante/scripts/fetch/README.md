@@ -27,6 +27,15 @@ The terrain (`registers-terrain.sh`): `dem_tiles` writes `$REGION_RAW/dem/URL`, 
 build reads the heights of; `../fetch-data.sh --elevation` runs it alone for each region `KANTE_REGIONS` names, so that
 adding hills to data fetched before needs nothing else.
 
+The address registers (`registers-terrain.sh`): a file is kept as published where a state publishes one, and replaced
+only by one the engine reads (`de_register_ok`, `at_register_ok`). Where a state offers only a service,
+`service_register` reads it piece by piece within a time limit: Brandenburg's and Saarland's OGC API Features page by
+page into the HK-DE text (`ogc_hk.py`), Lower Saxony's INSPIRE WFS, which pages nothing, in square tiles into its own
+GML (`inspire_ad_wfs.py`, about 2.6 million addresses; a tile with too many cut in four). The latter keeps what it has
+fetched beside the file (`ni.zip.parts/`), so a run stopped by its limit or the service goes on where it stopped, and
+writes `ni.zip` only when it holds as many distinct addresses, streets and administrative units as the service counts
+(tested against a stand-in: `../test_inspire_ad_wfs.py`).
+
 The timetables and the registry (`feeds.sh`): a feed is fetched when it is not there, with `--refresh`
 unless its source still has the very file (`<file>.url`), and by itself when the one there runs out within two weeks.
 A download replaces the file there is only when it is a feed the importer reads, with service days still to come

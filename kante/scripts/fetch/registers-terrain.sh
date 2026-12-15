@@ -26,7 +26,8 @@ sys.exit(1)' "$1"
 }
 
 # a state's house coordinates as register_de.rs reads them, over 50 000 addresses in ETRS89 / UTM 32 or 33: the HK-DE
-# text (';', or ',' with quotes), Hamburg's GML, or Bremen's shapefile in a zip inside the zip
+# text (';', or ',' with quotes), Hamburg's GML, INSPIRE addresses (GML, in one file or many), or Bremen's shapefile in
+# a zip inside the zip
 de_register_ok() {
   python3 -I -c '
 import csv, io, re, struct, sys, zipfile
@@ -47,15 +48,16 @@ def text(z):
         ok += 1
         if ok >= 50000: return True
     return False
+ADDRESS = re.compile(rb"<(?:fme:adressen|(?:ad:)?Address)[\s>]")
 def gml(z):
-    names = [n for n in z.namelist() if n.lower().endswith((".gml", ".xml"))]
-    if not names: return False
-    head = z.open(names[0]).read(1 << 16).decode("utf-8", "replace")
-    if not re.search(r"EPSG(::|/0/|:)2583[23]", head): return False
     n = 0
-    for line in z.open(names[0]):
-        n += line.count(b"<fme:adressen")
-        if n >= 50000: return True
+    for name in [m for m in z.namelist() if m.lower().endswith((".gml", ".xml"))]:
+        head = z.open(name).read(1 << 16)
+        if not ADDRESS.search(head): continue
+        if not re.search(rb"EPSG(::|/0/|:)2583[23]", head, re.I): return False
+        for line in z.open(name):
+            n += len(ADDRESS.findall(line))
+            if n >= 50000: return True
     return False
 def shape(z):
     inner = [n for n in z.namelist() if n.lower().endswith(".zip")]
@@ -128,14 +130,15 @@ open(sys.argv[2], "wb").write(z.read(max(n, key=lambda i: i.file_size)))' "$tmp/
   rm -rf "$tmp"
 }
 
-# Brandenburg, Saarland: only an OGC API Features service; read page by page into the HK-DE text (ogc_hk.py),
-# within an hour
-ogc_register() {
-  local state=$1 dest=$2
+# service_register <script> <state> <dest> <seconds>: a state whose addresses are only a service, read piece by piece
+# by scripts/fetch/<script> within <seconds>: Brandenburg and Saarland an OGC API Features service into the HK-DE text
+# (ogc_hk.py), Lower Saxony an INSPIRE WFS into its GML (inspire_ad_wfs.py, which keeps what it has for the next run)
+service_register() {
+  local script=$1 state=$2 dest=$3 seconds=$4
   if [[ -s $dest && $refresh -eq 0 ]]; then echo "have  $dest"; return 0; fi
   mkdir -p "$(dirname "$dest")"
-  echo "fetch $dest (page by page)"
-  python3 -I scripts/fetch/ogc_hk.py "$state" "$dest" --user-agent "$UA" --max-seconds 3600 || register_kept "$dest"
+  echo "fetch $dest (piece by piece)"
+  python3 -I "scripts/fetch/$script" "$state" "$dest" --user-agent "$UA" --max-seconds "$seconds" || register_kept "$dest"
 }
 
 register_kept() {

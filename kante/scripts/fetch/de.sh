@@ -28,9 +28,11 @@ fi
 # ---- address registers ($REGION_RAW/register/) and the terrain tiles' URL ($REGION_RAW/dem/)
 source scripts/fetch/registers-terrain.sh
 # The states' house coordinates where they are open (docs/regions.md, "Germany"): $REGION_RAW/register/<state>.zip,
-# the zip as published (Brandenburg's and Saarland's written from their services), each read by
-# kante_link::register_de. Bavaria, Lower Saxony and Thuringia publish none: OpenStreetMap's doors and addresses there.
-# Within 20 minutes each (an hour for a service read page by page); a failed one keeps the file there is.
+# the zip as published (Brandenburg's, Saarland's and Lower Saxony's written from their services), each read by
+# kante_link::register_de. Thuringia's are its INSPIRE addresses (the state's own download portal answers automated
+# clients with a bot check, not used). Bavaria publishes none: OpenStreetMap's doors and addresses there. Within 20
+# minutes each (an hour for a service read page by page, three hours for Lower Saxony's WFS read tile by tile, which the
+# next run goes on with); a failed one keeps the file there is.
 R=$REGION_RAW/register
 for state_url in \
   nw=https://www.opengeodata.nrw.de/produkte/geobasis/lk/akt/gebref_txt/gebref_EPSG25832_ASCII.zip \
@@ -40,7 +42,8 @@ for state_url in \
   sn=https://geocloud.landesvermessung.sachsen.de/public.php/dav/files/B3HnXbDDgAkw69a/hk_sn_ascii.zip \
   st=https://www.lvermgeo.sachsen-anhalt.de/datei/anzeigen/id/258997,501/gebaeudereferenzen.zip \
   hb=https://gdi2.geo.bremen.de/inspire/download/ALKIS_Gebaeudeadressen/data/GEBAEUDEADRESSEN_SHP_FHB.zip \
-  mv='https://www.geodaten-mv.de/dienste/alkis_hklight_download?index=0&dataset=b0828575-fe32-49bb-a703-d74e415a979c&file=HKlight.zip'; do
+  mv='https://www.geodaten-mv.de/dienste/alkis_hklight_download?index=0&dataset=b0828575-fe32-49bb-a703-d74e415a979c&file=HKlight.zip' \
+  th=https://www.geoproxy.geoportal-th.de/download-service/inspire/annex1/ad/ad_25832.zip; do
   register_part "${state_url#*=}" "$R/${state_url%%=*}.zip" de_register_ok
   sleep 2
 done
@@ -51,8 +54,9 @@ for state in hh he; do
   sleep 2
 done
 sh_register "$R/sh.zip"
-ogc_register bb "$R/bb.zip"
-ogc_register sl "$R/sl.zip"
+service_register ogc_hk.py bb "$R/bb.zip" 3600
+service_register ogc_hk.py sl "$R/sl.zip" 3600
+service_register inspire_ad_wfs.py ni "$R/ni.zip" 10800
 dem_tiles
 
 # ---- the part fails when an input the build cannot do without is missing (README.md): a section names it
