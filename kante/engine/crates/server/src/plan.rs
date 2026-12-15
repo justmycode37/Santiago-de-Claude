@@ -414,8 +414,8 @@ impl App {
         let tt = &self.tt;
         let ux = |s: Secs| time::to_unix(date, s);
         let mut legs: Vec<JLeg> = Vec::with_capacity(j.legs.len());
-        // the stops of each change (by its index in `legs`), to walk it another way below
-        let mut changes: Vec<(usize, StopIdx, StopIdx)> = Vec::new();
+        // the stops of each change (by its index in `legs`) and the stays at vias in it, to walk it another way below
+        let mut changes: Vec<(usize, StopIdx, StopIdx, i64)> = Vec::new();
         let mut alerts: Vec<model::JourneyAlert> = Vec::new();
         let mut key: u64 = 1469598103934665603;
         let mut mix = |v: u64| {
@@ -462,10 +462,10 @@ impl App {
                     }
                     legs.push(JLeg::Walk(w));
                 }
-                Leg::Transfer { from: a, to: b, dep, arr, .. } => {
+                Leg::Transfer { from: a, to: b, dep, arr, stay, .. } => {
                     let mut w = self.walk_leg("transfer", &self.stop_end(a), &self.stop_end(b), ux(dep), ux(arr), profile);
                     w.official_min_s = tt.official_transfer(a, b);
-                    changes.push((legs.len(), a, b));
+                    changes.push((legs.len(), a, b, stay as i64));
                     legs.push(JLeg::Walk(w));
                 }
                 Leg::Ride { trip, date: d, from_pos, to_pos, stay_seated, onboard, .. } => {
@@ -489,9 +489,12 @@ impl App {
                 Some(JLeg::Ride(r)) => live_arr(r),
                 _ => None,
             };
-            if let (Some(nd), Some(&(_, a, b))) = (next_dep, changes.iter().find(|c| c.0 == i)) {
+            let change = changes.iter().find(|c| c.0 == i);
+            // (a stay at a via is no time to walk, nor to spare)
+            let stay = change.map_or(0, |c| c.3);
+            if let (Some(nd), Some(&(_, a, b, _))) = (next_dep, change) {
                 if let JLeg::Walk(w) = &mut legs[i] {
-                    let room = nd - prev_arr.unwrap_or(w.dep) - margin as i64;
+                    let room = nd - prev_arr.unwrap_or(w.dep) - margin as i64 - stay;
                     if let Some(other) = self.change_walk(w, a, b, room, margin as i64, profile, flatter, false) {
                         *w = other;
                     }
@@ -503,7 +506,7 @@ impl App {
                 if let Some(nd) = next_dep {
                     let start = prev_arr.unwrap_or(w.dep);
                     let m = if w.kind == "transfer" { margin as i64 } else { 0 };
-                    let slack = nd - start - w.duration_s - m;
+                    let slack = nd - start - w.duration_s - m - stay;
                     w.slack_s = Some(slack);
                     if w.kind == "transfer" {
                         let spare = nd - start - w.duration_s;
@@ -979,18 +982,21 @@ impl App {
                     // Through vias a journey arriving by `t` leaves at least their stays before it: the departures
                     // searched end that much earlier. (Not for "Earlier": it ends at a departure.)
                     let stays: Secs = if by_arrival { via.iter().map(|v| v.stay).sum() } else { 0 };
+                    // "Earlier" pages end at a departure time: search two
+                    // hours past it so that journeys leaving later can
+                    // still rule out slower ones that leave before it.
+                    let tail = if by_arrival { 0 } else { 2 * 3600 };
+                    // Both searches from one date (`middle_date`): with the stays the longer one reaches over three.
+                    qdate = middle_date(t - (14 * 3600 + stays) as i64, t + tail as i64);
+                    query.date = qdate;
                     for total in [4 * 3600, 14 * 3600] {
-                        let (d, s) = time::from_unix(t - (total + stays) as i64);
-                        qdate = d;
-                        query.date = d;
+                        let s = (t - (total + stays) as i64 - time::to_unix(qdate, 0)) as Secs;
                         let limit = s + total + stays;
-                        // "Earlier" pages end at a departure time: search two
-                        // hours past it so that journeys leaving later can
-                        // still rule out slower ones that leave before it.
-                        let tail = if by_arrival { 0 } else { 2 * 3600 };
                         // Journeys must arrive by `limit`: the engine need not explore later ones.
                         query.max_arr = by_arrival.then_some(limit);
+                        let found = std::mem::take(&mut picked);
                         picked = search(&query, s, total + tail, if tail > 0 { 6 } else { 4 }).into_iter().filter(|j| if by_arrival { j.arr <= limit } else { j.dep <= limit }).collect();
+                        keep_found(&mut picked, found, is_long);
                         // (three within the longest walk, as when looking ahead)
                         if picked.iter().filter(|j| !is_long(j)).count() >= 3 {
                             break;
@@ -1218,6 +1224,21 @@ fn with_long_walks(near: Vec<Journey>, long: Vec<Journey>) -> Vec<Journey> {
     all.extend(near);
     all.sort_by_key(|j| (j.dep, j.arr, j.transfers));
     all
+}
+
+/// The date to search `[from, to]` (unix) from: the one in its middle. The router knows the day before a query's
+/// date and the day after, no further, and a search back from a time through vias reaches over up to 26 hours.
+fn middle_date(from: i64, to: i64) -> Date {
+    time::from_unix(from + (to - from) / 2).0
+}
+
+/// Adds to `picked` the journeys a shorter search `found` (from the same date) that it has nothing as good as (its
+/// windows are cut elsewhere), each against those with a longer walk or not as it is.
+fn keep_found(picked: &mut Vec<Journey>, found: Vec<Journey>, is_long: impl Fn(&Journey) -> bool) {
+    let beaten = |a: &Journey| picked.iter().any(|b| is_long(a) == is_long(b) && b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers);
+    let kept: Vec<Journey> = found.into_iter().filter(|a| !beaten(a)).collect();
+    picked.extend(kept);
+    picked.sort_by_key(|j| (j.dep, j.arr, j.transfers));
 }
 
 fn long_walk_alert(leg: usize, whither: &str, longest_walk: Secs) -> model::JourneyAlert {
@@ -1472,6 +1493,19 @@ mod tests {
     /// The options of a page before `first` (departing at most `first`; `main`'s Before page) or after `last`.
     fn before(all: &[Journey], t: Secs) -> Vec<Journey> {
         page(all.iter().filter(|j| j.dep <= t).cloned().collect(), true).0
+    }
+
+    #[test]
+    fn arriving_by_a_time_after_midnight_through_a_long_stay() {
+        // by Tuesday 01:00 with a 12 h stay: 26 hours back, Sunday 23:00 to Tuesday 01:00, searched from Monday
+        let mon = time::date_from_ymd(2026, 12, 14).unwrap();
+        let t = time::to_unix(mon + 1, H);
+        assert_eq!(middle_date(t - (14 * H + 12 * H) as i64, t), mon);
+        // the longer search keeps what the shorter one found (Monday 11:30, on Tuesday at 00:40), and has nothing as
+        // good for
+        let mut picked = vec![j(9 * H, 23 * H, 1)];
+        keep_found(&mut picked, vec![j(9 * H, 23 * H, 1), j(9 * H, 23 * H, 2), j(11 * H + 30 * M, 24 * H + 40 * M, 1)], |_| false);
+        assert_eq!(picked, [j(9 * H, 23 * H, 1), j(11 * H + 30 * M, 24 * H + 40 * M, 1)]);
     }
 
     #[test]

@@ -338,8 +338,10 @@ pub enum Leg {
     /// continuation from the previous Ride. `onboard`: the trip the traveller is on.
     Ride { trip: TripIdx, date: Date, from_pos: u16, to_pos: u16, dep: Secs, arr: Secs, stay_seated: bool, onboard: bool },
     /// Walk between two stops (`from == to` for a same-point change; then var_m = fix_s = 0).
-    /// `arr - dep` is the pure walking time; the margin is not included.
-    Transfer { from: StopIdx, to: StopIdx, dep: Secs, arr: Secs, var_m: u16, fix_s: u16 },
+    /// `arr - dep` is the pure walking time; the margin is not included. `stay`: the stays at vias in the change,
+    /// none without vias: at one got off at before the walk (from the ride's arrival to `dep`), at one walked to
+    /// after it.
+    Transfer { from: StopIdx, to: StopIdx, dep: Secs, arr: Secs, var_m: u16, fix_s: u16, stay: Secs },
     /// Last stop → destination.
     Egress { from: StopIdx, dep: Secs, arr: Secs },
 }

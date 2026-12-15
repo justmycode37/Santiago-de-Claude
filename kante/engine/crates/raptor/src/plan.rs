@@ -986,8 +986,11 @@ impl<'a> Engine<'a> {
                     }
                     let Some(mut c) = curs[j].take_if(|c| !c.skipped(i)) else { continue };
                     c.lay += 1;
+                    // (by the timetable when the other one skips the stop: the feed's time there is stale)
+                    let planned = |v: &Cur<'a>| times[v.base + 2 * i] + v.t0;
                     let mut left = match &curs[j + 1] {
-                        Some(o) if o.arr(times, i) <= c.arr(times, i) => c,
+                        Some(o) if o.skipped(i) && planned(o) <= planned(&c) => c,
+                        Some(o) if !o.skipped(i) && o.arr(times, i) <= c.arr(times, i) => c,
                         _ => match curs[j + 1].replace(c) {
                             Some(o) => o,
                             None => continue,
@@ -1460,14 +1463,16 @@ impl<'a> Engine<'a> {
                 let (v, f) = self.fp?.get(from, board_stop)?;
                 (v, f, walk_secs(v as f32, f as f32, self.speed).ceil() as Secs)
             };
-            legs.push(Leg::Transfer { from, to: board_stop, dep: t_dep, arr: t_dep + walk, var_m, fix_s });
+            // walked to a via: its stay comes after the walk (see `via_walked`)
+            let stay: Secs = self.stays[from_vs as usize / n_st..rec.layer as usize].iter().sum();
+            legs.push(Leg::Transfer { from, to: board_stop, dep: t_dep, arr: t_dep + walk, var_m, fix_s, stay });
             vs = from_vs as usize;
         }
         legs.reverse();
-        // A change starts when the ride arrives (the label at a via is after the stay there).
+        // Got off at a via: the walk starts after the stay there (the label there is after it).
         for i in 1..legs.len() {
-            if let (Leg::Ride { arr: r, .. }, Leg::Transfer { dep, arr, .. }) = (legs[i - 1], &mut legs[i]) {
-                (*dep, *arr) = (r, r + (*arr - *dep));
+            if let (Leg::Ride { arr: r, .. }, Leg::Transfer { dep, stay, .. }) = (legs[i - 1], &mut legs[i]) {
+                *stay += (*dep - r).max(0);
             }
         }
         let rides = legs.iter().filter(|l| matches!(l, Leg::Ride { stay_seated: false, .. })).count();
