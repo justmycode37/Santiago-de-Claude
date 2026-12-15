@@ -11,10 +11,10 @@
 import { mock } from 'node:test';
 import { create, fromJson, type JsonValue, type MessageInitShape } from '@bufbuild/protobuf';
 import {
-  DoorKind, LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Coord, type Journey, type JourneySchema, type Leg, type Quay, type Walk, type WalkPoint, type WalkPointSchema,
+  DoorKind, LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Coord, type Journey, type JourneySchema, type Leg, type Quay, type RideLeg, type Walk, type WalkPoint, type WalkPointSchema,
 } from '../src/kante-api.ts';
 import {
-  LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, WalkSchema,
+  LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, TripSchema, WalkSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 
 let passed = 0, failed = 0;
@@ -44,11 +44,13 @@ fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
 fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
-fake('platforms.ts', { platformKey: () => '' });
+const platforms = new Map<string, object>();
+fake('platforms.ts', { PLATFORMS: platforms, platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
-fake('live-engine.ts', { rideTrip: () => null });
+let activeTrip: object | null = null;
+fake('live-engine.ts', { rideTrip: () => activeTrip });
 // the header's pieces as text: a line's badge is its name
-fake('sheet.ts', { MODE_NAME: {}, cancelSheetDrag: () => {}, sheetOverSearch: () => {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => kids.join(''), kBadge: (j: { name: string }) => j.name,
+fake('sheet.ts', { MODE_NAME: {}, cancelSheetDrag: () => {}, sheetOverSearch: () => {}, h: (_tag: string, cls: string, ...kids: unknown[]) => cls === 'stop-name' ? { toString: () => kids.join('') } : kids.flat().join(''), kBadge: (j: { name: string }) => j.name,
   kDelay: (m: number) => `+${m}`, quayOf: () => null });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
   splitPlatform: () => ({}), vehUpdate: nothing });
@@ -82,7 +84,7 @@ const JS: { buildSteps(conn: object, destTitle: string): { type: string }[]; ste
   hasForecast(c: object, which: 'arr' | 'dep'): boolean; lateMin(c: object, which: 'arr' | 'dep'): number } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void; userMarker: { at: LngLat | null } } = await load('location.ts');
 const TR: { trackJourney(): void; progressTime(): { t: number; gps: boolean } } = await load('tracking.ts');
-const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null } = await load('live-line.ts');
+const LL: { liveParts(now: number, following?: boolean): { kind: string; parts: unknown[] } | null } = await load('live-line.ts');
 const R: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
 const S: { journey: { steps: { type: string }[]; conn: object | null; list: boolean }; tracking: { track: Track | null; geoVersion: number; autoStep: number; userPickedAt: number; arrivedAt: object | null };
   searchState: { tripStart: null } } = await load('state.ts');
@@ -505,6 +507,38 @@ console.log('a live time without a timetable time (an extra journey) is no forec
   check(JS.hasForecast(late, 'dep') && JS.lateMin(late, 'dep') === 3, 'a forecast: 3 min late');
   check(!JS.hasForecast(extra, 'dep') && JS.lateMin(extra, 'dep') === 0, 'an extra journey: no forecast, not late');
   check(!JS.hasForecast({ seq: 1, dep: t, aimedDep: t, live: false }, 'dep'), 'the timetable alone: no forecast');
+}
+
+console.log('first steps off a through bus');
+{
+  NOW = Math.ceil(clock / 1000) + 3600;
+  DEP = NOW + 30;
+  ARR = DEP + 300;
+  const ride = bus(), leg = ride.kind.value as RideLeg;
+  const to = leg.to!;
+  to.quay!.precision = QuayPrecision.EDGE;
+  const next = { seq: 4, quay: quay('z', at(-480, 2), 'Bern, Next') };
+  const trip = create(TripSchema, { tripId: leg.tripId, serviceDate: leg.serviceDate, line: leg.line,
+    calls: [leg.from!, ...leg.intermediate, to, next] });
+  const end = at(-60, 2);
+  const walk = walkLeg(WalkKind.EGRESS, [R0, end], point(R0, to.quay), point(end), ARR, 90, {});
+  await showPlan({ journeys: [{ id: 'exit', dep: DEP, arr: ARR + 90, durationS: 390, legs: [ride, walk] }] }, end, 'Park');
+  platforms.set('st:r', { edges: [{ ll: R0, bearing: 270, recordedBearing: true }] });
+  const guide = () => LL.liveParts(clock, true)?.parts.join('') || '';
+  fixAt(Q, DEP);
+  fixAt(at(140, 2), DEP + 40, 4);
+  check(!guide().includes('of the bus'), 'no orientation without a recent trip');
+  activeTrip = trip;
+  check(guide().includes('When you get off, head toward the back of the bus'), 'the last stop gives a direction before getting off: ' + guide());
+  check(!LL.liveParts(clock)?.parts.join('').includes('of the bus'), 'no instruction in the planner');
+  fixAt(R0, ARR, 4);
+  fixAt(at(-175, 2), ARR + 4, 4);
+  check(guide().includes('Head toward the back of the bus'), 'same reference just after stepping off: ' + guide());
+  fixAt(at(-169, 2), ARR + 8, 4);
+  fixAt(at(-162, 2), ARR + 13, 4);
+  check(guide().includes('Continue straight') && !guide().includes('of the bus'), 'once moving the bus is no longer needed: ' + guide());
+  fixAt(at(-134, 2), ARR + 34, 4);
+  check(!guide().includes('Continue straight'), 'no lingering prompt once established');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

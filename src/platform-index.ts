@@ -14,6 +14,8 @@ export interface PlatformEdge {
   key: string;
   /** The compass direction the vehicles that stop there travel in; null when the data does not say. */
   bearing: number | null;
+  /** True only for an ATLAS point with a recorded direction. Road estimates are for display only. */
+  recordedBearing?: boolean;
   /** The floor when it is not at street level, else null. */
   level: number | null;
   ll: LngLat;
@@ -28,7 +30,8 @@ function stopOf(pack: PlatformPack, s: number): PlatformStop {
   const edges: PlatformEdge[] = [];
   for (let e = pack.first[s]; e < pack.first[s + 1]; e++) {
     const ref = pack.refNames[pack.ref[e]];
-    edges.push({ ref, key: keyOf(ref), bearing: pack.bearing[e] < 0 ? null : pack.bearing[e], level: pack.level.get(e) ?? null, ll: [pack.x[e] / 1e5, pack.y[e] / 1e5] });
+    edges.push({ ref, key: keyOf(ref), bearing: pack.bearing[e] < 0 ? null : pack.bearing[e],
+      recordedBearing: pack.recorded[e] === 1, level: pack.level.get(e) ?? null, ll: [pack.x[e] / 1e5, pack.y[e] / 1e5] });
   }
   return { name: stopName(pack, s), mode: PLATFORM_MODES[stopMode(pack, s)] || 'bus', edges };
 }

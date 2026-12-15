@@ -37,7 +37,9 @@ const freshCourse = (): Course | null => (course && Date.now() - course.at < COU
 /** Where the phone faces (deg, true north) and half the angle it may be off, while the compass is on. */
 function compassHeading() {
   const c = compassNow();
-  return c ? { deg: c.deg, spread: c.spread } : null;
+  // With over a quarter turn of uncertainty the beam can point down
+  // either branch of a junction. Leave the dot alone until we have a course.
+  return c && c.spread <= 45 ? { deg: c.deg, spread: c.spread } : null;
 }
 
 /** Which way to turn the map while following a trip (follow-cam.ts). On a ride, the way the GPS fixes go (the

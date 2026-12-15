@@ -44,7 +44,7 @@ fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
 fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
-fake('platforms.ts', { platformKey: () => '' });
+fake('platforms.ts', { PLATFORMS: new Map(), platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
 /** The engine's last answer for the bus's trip (live-engine.ts rideTrip()), as a test sets it; null: none. */
 let busTrip: { liveInfo: Partial<LiveInfo> } | null = null;

@@ -52,7 +52,7 @@ console.log('PLATFORMS (src/platform-index.ts), against a Map made from platform
   const MODES: Record<string, string> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
   const before = new Map(Object.entries(data.stops).map(([id, [name, m, raw]]) => [id, { name, mode: MODES[m] || 'bus',
     // (Array.from: arrays of this realm, not of platforms.js's sandbox, so the comparison is of the contents)
-    edges: Array.from(raw, ([x, y, ref = '', bearing = null, level = null]) => ({ ref: ref || '', key: platformKey(ref), bearing, level, ll: [x / 1e5, y / 1e5] })) }]));
+    edges: Array.from(raw, ([x, y, ref = '', bearing = null, level = null, src]) => ({ ref: ref || '', key: platformKey(ref), bearing, recordedBearing: bearing != null && !src, level, ll: [x / 1e5, y / 1e5] })) }]));
   const index = new PlatformIndex();
   check(index.size === 0 && index.get('8507000') === undefined && [...index].length === 0, 'empty before the data has come');
   index.load(pack);
@@ -84,13 +84,14 @@ console.log('PLATFORMS (src/platform-index.ts), against a Map made from platform
 console.log('small cases');
 const tiny: PlatformData = { date: '2026-01-01', stops: {
   8500002: ['B', 'c', [[700000, 4600000]]],
-  8500001: ['A, Süd', 'm', [[812345, 4712345, 'C', 0, -1.5], [812340, 4712350, '', 359], [700001, 4600001, 'Gleis 7', null, 2]]],
+  8500001: ['A, Süd', 'm', [[812345, 4712345, 'C', 0, -1.5], [812340, 4712350, '', 359, null, 'b'], [700001, 4600001, 'Gleis 7', null, 2]]],
 } };
 const t = unpackPlatforms(packPlatforms(tiny))!;
 check([...t.uic].join() === '8500001,8500002' && [0, 1].map((s) => stopName(t, s)).join('|') === 'A, Süd|B' && t.nameAt.length === 3, 'stops in the order of their numbers, names with accents');
 check([...t.x].join() === '812345,812340,700001,700000' && [...t.y].join() === '4712345,4712350,4600001,4600000', 'positions that go back and forth');
 check([...t.bearing].join() === '0,359,-1,-1' && [...t.ref].map((r) => t.refNames[r]).join('|') === 'C||Gleis 7|', 'bearings and names');
 check(t.level.get(0) === -1.5 && t.level.get(2) === 2 && !t.level.has(1), 'floors, also half ones');
+check([...t.recorded].join() === '1,0,0,0', 'recorded north is distinct from an inferred or missing bearing');
 check(!t.sectors && !t.tramMarks, 'no tables when platforms.js has none');
 
 console.log('the file');
@@ -99,7 +100,7 @@ const zipped = platformsBin();
 check(zipped.equals(platformsBin()), 'and zips to the same bytes');
 check(zipped.length < 500_000, `platforms.bin is ${Math.round(zipped.length / 1024)} kB`);
 const other = packed.slice();
-other[3] = '2'.charCodeAt(0);
+other[3] = '1'.charCodeAt(0);
 check(unpackPlatforms(other) === null, 'a file of another format is not read');
 check(unpackPlatforms(new Uint8Array(3)) === null, 'nor a file too short to say');
 check(unpackPlatforms(packed.subarray(0, packed.length - 1)) === null && unpackPlatforms(Uint8Array.from([...packed, 0])) === null,
