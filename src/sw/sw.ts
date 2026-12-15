@@ -34,7 +34,7 @@ declare const self: ServiceWorkerGlobalScope;
 
 /** Raise to start over with empty caches (the old ones are deleted when this worker takes over). */
 const VERSION = 1;
-const PREFIX = 'santiago-map-';
+const PREFIX = self.location.pathname.includes('/preview/') ? 'santiago-preview-map-' : 'santiago-map-';
 interface Store { name: string; max: number; maxAgeMs: number }
 /** Vector tiles: up to ~0.5 MB each in city centres as stored (the cache keeps them unzipped). */
 const VECTOR: Store = { name: `${PREFIX}vector-v${VERSION}`, max: 400, maxAgeMs: 7 * 864e5 };

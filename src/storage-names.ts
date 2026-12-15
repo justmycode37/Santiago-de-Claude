@@ -18,3 +18,7 @@ export const LAST_LOCATION = 'lastLocation';
 export const USED_BEFORE = [SETTINGS, LANGUAGE, LAST_LOCATION, THEME, EVENT_PREFERENCES];
 /** sessionStorage, + a file's address: the page was reloaded once because that file was gone (src/inline/updated.ts). */
 export const RELOADED_FOR = 'reloaded-for ';
+
+/** Pages previews share the production origin. Isolate preferences, history and all early reads. */
+export const storageName = (key: string) =>
+  (globalThis as { location?: { pathname: string } }).location?.pathname?.includes('/preview/') ? 'santiago-preview:' + key : key;

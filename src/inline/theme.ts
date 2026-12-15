@@ -1,9 +1,9 @@
 // Pick the theme before first paint: saved choice, else the system setting
-import { THEME } from '../storage-names.ts';
+import { THEME, storageName } from '../storage-names.ts';
 
 (function () {
   let saved = null;
-  try { saved = localStorage.getItem(THEME); } catch (e) {}
+  try { saved = localStorage.getItem(storageName(THEME)); } catch (e) {}
   const sys = window.matchMedia as typeof matchMedia | undefined && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   const theme = document.documentElement.dataset.theme = saved === 'dark' || saved === 'light' ? saved : sys;
   // the bars' colour from the start (the Android app paints its status bar, navigation bar and window with it): the

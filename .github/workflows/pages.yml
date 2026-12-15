@@ -11,7 +11,7 @@ name: Check and deploy
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, t3/simplify-actionable-ui]
   workflow_dispatch:
 
 permissions:
@@ -48,7 +48,31 @@ jobs:
             "$GITHUB_SHA" "$(git log -1 --format=%cI)" "$GITHUB_REPOSITORY" > dist/version.js
           cat dist/version.js
 
-      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      # A deployment replaces the entire site. A preview push must also build
+      # main at the root. Neither build receives the Pages deployment token.
+      - name: Check out production
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/t3/simplify-actionable-ui'
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: production
+          persist-credentials: false
+      - name: Assemble main and preview together
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/t3/simplify-actionable-ui'
+        run: |
+          node scripts/preview.mts dist
+          (
+            cd production
+            npm ci
+            cp -R ../node_modules/.cache node_modules/
+            node scripts/build.mts --release
+            printf 'window.BUILD = { commit: "%s", committed: "%s", repo: "%s" };\n' \
+              "$(git rev-parse HEAD)" "$(git log -1 --format=%cI)" "$GITHUB_REPOSITORY" > dist/version.js
+          )
+          mv dist production/dist/preview
+          mv production/dist dist
+
+      - if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/t3/simplify-actionable-ui')
         uses: actions/upload-pages-artifact@v5
         with:
           path: dist
@@ -73,7 +97,7 @@ jobs:
   # starts once the upload is done, and "Re-run failed jobs" re-runs only the deploy, with the artifact already there.
   deploy:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/t3/simplify-actionable-ui')
     runs-on: ubuntu-latest
     permissions:
       pages: write

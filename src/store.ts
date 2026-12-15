@@ -1,3 +1,5 @@
+import { storageName } from './storage-names.ts';
+
 // What the app keeps in the browser (localStorage, sessionStorage) goes through here. A module defines each of its
 // keys once (defineKey, or one of the helpers below): the name, how the stored text is read and checked, and what
 // the key gives when nothing valid is kept. It then reads, writes, removes and watches the key through that object,
@@ -98,6 +100,7 @@ function listenToOtherTabs() {
 const resettable: Key<unknown>[] = [];
 /** Defines a key: once, in the module it belongs to. */
 export function defineKey<T>(name: string, spec: KeySpec<T>): Key<T> {
+  name = storageName(name);
   const area = spec.area || 'local';
   function write(raw: string | null) {
     const b = backend(area);

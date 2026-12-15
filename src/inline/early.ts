@@ -2,7 +2,7 @@
 // finding the user's location and fetching the base map style. On a phone each takes a second or more.
 import { fetchStyleWithTiles, firstTiles, prefetch, styleFiles } from '../tilejson.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
-import { LAST_LOCATION } from '../storage-names.ts';
+import { LAST_LOCATION, storageName } from '../storage-names.ts';
 import { hiddenInDark } from '../map-style.ts';
 import { askedFor } from '../extensions/start-time.ts';
 
@@ -61,8 +61,8 @@ const MAPLIBRE_WAIT = 4000;
   // and fonts. Only once MapLibre's code is in: until then that is what the connection is needed for.
   let satellite = false, saved: LngLat | null = null;
   try {
-    satellite = localStorage.getItem('mapView') === 'satellite'; // its own icons ('mapView', src/app/map-view.ts), the same fonts
-    saved = cleanLocation(JSON.parse(localStorage.getItem(LAST_LOCATION) || 'null'));
+    satellite = localStorage.getItem(storageName('mapView')) === 'satellite'; // its own icons ('mapView', src/app/map-view.ts), the same fonts
+    saved = cleanLocation(JSON.parse(localStorage.getItem(storageName(LAST_LOCATION)) || 'null'));
   } catch (e) {}
   // The view the map draws first: where the phone's location puts it once a fix has come (src/app/location.ts centres
   // the map on the first one in Switzerland, at zoom 15), else where it opens (src/app/map.ts). None when
