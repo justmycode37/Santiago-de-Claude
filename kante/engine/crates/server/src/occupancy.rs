@@ -519,8 +519,7 @@ mod tests {
     ];
 
     #[test]
-    fn mvv_bus_loads_day_types_and_region_isolation() {
-        use kante_core::holidays::{Area, Grid, Span};
+    fn bus_loads_by_line_station_day_type_and_time() {
         let l = lines(ROWS);
         assert_eq!((l.rows, l.source.as_str()), (5, "load.csv, as of 2026-03-01, retrieved 2026-12-15"));
         let (a, b, c) = ("de:09184:2235", "de:09184:2236", "de:09184:2189");
@@ -538,7 +537,11 @@ mod tests {
         ] {
             assert_eq!(l.at(here, line, dt, hm.0 * 3600 + hm.1 * 60, next), want, "{msg}");
         }
+    }
 
+    #[test]
+    fn day_types_from_the_holidays_at_the_station() {
+        use kante_core::holidays::{Area, Grid, Span};
         let pd = |s: &str| time::parse_date(s).unwrap();
         let sp = |from: &str, to: &str, kind| Span { from: pd(from), to: pd(to), kind };
         let h = Holidays {
@@ -547,15 +550,21 @@ mod tests {
             grid: Grid { west: 11.0, south: 48.0, step: 0.5, cols: 2, rows: 1, cells: vec![1, 0] },
             first: pd("2027-01-01"), last: pd("2027-12-31"), source: String::new(),
         };
-        for (date, lon, want) in [
-            ("2027-01-12", 11.2, Some(DayType::SchoolDay)), ("2027-02-09", 11.2, Some(DayType::HolidayWeekday)),
-            ("2027-01-16", 11.2, Some(DayType::Saturday)), ("2027-01-17", 11.2, Some(DayType::Sunday)),
-            ("2027-01-06", 11.2, Some(DayType::Sunday)), ("2027-03-01", 11.2, None), ("2027-08-15", 11.2, None), ("2027-01-12", 11.7, None),
-        ] {
-            assert_eq!(day_type(&h, 48.1, lon, pd(date)), want, "{date}");
-        }
+        let at = |d: &str| day_type(&h, 48.1, 11.2, pd(d));
+        assert_eq!(at("2027-01-12"), Some(DayType::SchoolDay), "a Tuesday");
+        assert_eq!(at("2027-02-09"), Some(DayType::HolidayWeekday));
+        assert_eq!(at("2027-01-16"), Some(DayType::Saturday));
+        assert_eq!(at("2027-01-17"), Some(DayType::Sunday));
+        assert_eq!(at("2027-01-06"), Some(DayType::Sunday), "a public holiday on a Wednesday");
+        assert_eq!(at("2027-03-01"), None);
+        assert_eq!(at("2027-08-15"), None);
+        assert_eq!(day_type(&h, 48.1, 11.7, pd("2027-01-12")), None);
+    }
 
-        let d = pd("2026-12-10");
+    #[test]
+    fn occupancy_is_queried_only_of_the_trip_s_own_region() {
+        use kante_core::holidays::{Area, Grid};
+        let d = time::parse_date("2026-12-10").unwrap();
         let mut tb = crate::state::testutil::Tt::new(d - 1, 5, &["ch", "delfi", "oebb"]);
         let st0 = tb.station("st0", "Bern", 46.9488, 7.4391, 8507000, 0);
         let st1 = tb.station("st1", "Olten", 47.35, 7.90, 8500218, 0);
@@ -576,18 +585,26 @@ mod tests {
         let mut app = App::bare(tb.finish());
         let f = day(r#"{"operatorRef":"11","opDate":"2026-12-10","trains":[{"trainNumber":"2509","sections":[{"departureDayShift":0,"departureStationId":"8507000","departureTime":"08:00:00","expectedDepartureOccupancies":[{"fareClass":"firstClass","occupancyLevel":"fewSeatsAvailable"},{"fareClass":"secondClass","occupancyLevel":"manySeatsAvailable"}]}]}]}"#);
         put(&app, &region::CH, &region::CH.occupancy[0], Data::Trains(f));
-        assert_eq!((app.occupancy_at(0, d, 0), app.occupancy_at(1, d, 0), app.occupancy_at(2, d, 0), app.occupancy_at(3, d, 0), app.occupancy_at(4, d, 0)), (Some((2, 1)), None, None, None, None));
+        assert_eq!(app.occupancy_at(0, d, 0), Some((2, 1)), "Swiss trip gets occupancy");
+        assert_eq!(app.occupancy_at(1, d, 0), None, "German trip with colliding numeric agency 11 must not query Swiss occupancy");
+        assert_eq!(app.occupancy_at(2, d, 0), None, "German trip with non-numeric agency returns None");
+        assert_eq!(app.occupancy_at(3, d, 0), None, "Austrian trip must not query Swiss occupancy");
+        assert_eq!(app.occupancy_at(4, d, 0), None, "a German bus without MVV's loads");
         let regions = |app: &App| crate::api::regions_of(&app.tt, &crate::api::features(app), Some(app));
         let has = |app: &App, id: &str| regions(app).iter().find(|r| r.id == id).is_some_and(|r| r.features.contains(&region::feature::OCCUPANCY));
         assert!(has(&app, "ch") && !has(&app, "de") && !has(&app, "at"));
         let credit = region::DE.occupancy[0].credit;
-        assert!(!regions(&app).iter().any(|r| r.attribution.iter().any(|a| a.starts_with(credit))));
+        assert!(!regions(&app).iter().any(|r| r.attribution.iter().any(|a| a.starts_with(credit))), "not credited while not loaded");
 
         put(&app, &region::DE, &region::DE.occupancy[0], Data::Lines(lines(&ROWS[5..])));
-        assert_eq!(app.occupancy_at(4, d, 0), None);
+        assert_eq!(app.occupancy_at(4, d, 0), None, "without the holidays, no day type");
         app.holidays = Some(Holidays { areas: vec![Area { code: "DE-BY".into(), country: "de".into(), name: "Bayern".into(), public: vec![], school: vec![] }], sets: vec![vec![], vec![0]], grid: Grid { west: 7.0, south: 46.0, step: 2.0, cols: 1, rows: 1, cells: vec![1] }, first: d - 30, last: d + 30, source: String::new() });
-        assert_eq!((app.occupancy_at(4, d, 0), app.occupancy_at(4, d, 1), app.occupancy_at(1, d, 0), app.occupancy_at(0, d, 0)), (Some((0, 1)), None, None, Some((2, 1))));
+        assert_eq!(app.occupancy_at(4, d, 0), Some((0, 1)), "a German bus of MVV's line");
+        assert_eq!(app.occupancy_at(4, d, 1), None, "not from its last stop");
+        assert_eq!(app.occupancy_at(1, d, 0), None, "a German train: not a bus");
+        assert_eq!(app.occupancy_at(0, d, 0), Some((2, 1)), "the Swiss trip still has its own");
         assert!(has(&app, "ch") && has(&app, "de") && !has(&app, "at"));
-        assert!(regions(&app).into_iter().find(|r| r.id == "de").unwrap().attribution.contains(&format!("{credit} (load.csv, as of 2026-03-01, retrieved 2026-12-15)")));
+        let de = regions(&app).into_iter().find(|r| r.id == "de").unwrap();
+        assert!(de.attribution.contains(&format!("{credit} (load.csv, as of 2026-03-01, retrieved 2026-12-15)")), "{:?}", de.attribution);
     }
 }

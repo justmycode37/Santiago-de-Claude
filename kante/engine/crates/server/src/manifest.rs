@@ -518,7 +518,7 @@ mod tests {
     }
 
     #[test]
-    fn region_step_inputs_and_selection_rebuilds() {
+    fn a_steps_raw_inputs_are_the_selected_regions() {
         use region::{AT, CH, DE};
         let raws = |s: &Step| s.inputs.iter().filter(|i| matches!(i, Raw(_))).map(Input::name).collect::<Vec<_>>();
         for (list, want) in [("ch", vec![&CH]), ("de", vec![&DE]), ("at", vec![&AT]), ("de,at", vec![&DE, &AT]), ("at,de", vec![&DE, &AT]), ("ch,de,at", vec![&CH, &DE, &AT]), ("at,de,ch", vec![&CH, &DE, &AT])] {
@@ -547,7 +547,10 @@ mod tests {
         for name in ["ttindex", "walkindex", "links", "raptorindex", "shapes", "search", "tiles"] {
             assert!(raws(&step_for(name, region::ALL)).is_empty() && step_for(name, region::ALL).inputs == step(name).inputs);
         }
+    }
 
+    #[test]
+    fn other_regions_on_the_same_data_run_the_steps_again() {
         let raw = |_: &Input| "same".to_string();
         let lists = ["ch", "de", "at", "de,at", "ch,de", "ch,at", "ch,de,at"];
         for built in lists {

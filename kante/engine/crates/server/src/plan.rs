@@ -1725,7 +1725,7 @@ mod tests {
             let mut b = kante_rt::LiveSnapshotBuilder::new();
             b.feed(kante_rt::FeedMeta { timestamp: now_s, journeys: trip.is_some() as usize, source: src, feed_version: String::new() });
             if let Some(t) = trip {
-                b.push_shared(&shared(d, t, TripLive { arr_delay: vec![0, 120], dep_delay: vec![120, 120], updated_at: now_s, sources: SOURCE_GTFS_RT, ..TripLive::default() }));
+                b.push_shared(&shared(d, t, TripLive { arr_delay: vec![0, 120], dep_delay: vec![120, 120], observed_pos: -1, updated_at: now_s, sources: SOURCE_GTFS_RT, ..TripLive::default() }));
             }
             let meta = model::RealtimeMeta { enabled: true, source: Some(src.into()), updated_at: Some(now_s), trips: Some(trip.is_some() as usize), extras: Some(0), ..Default::default() };
             let mut live = app.live.write();

@@ -696,13 +696,20 @@ mod tests {
         let ride = |trip, from_pos, to_pos, stay_seated, onboard| Leg::Ride { trip, date: 0, from_pos, to_pos, dep: 0, arr: 0, stay_seated, onboard };
         let walk = Leg::Transfer { from: 0, to: 0, dep: 0, arr: 0, var_m: 0, fix_s: 0, guaranteed: false };
         let legs = [ride(0, 0, 2, false, false), ride(1, 0, 1, true, false), walk, ride(2, 0, 1, false, false)];
-        let (first, train) = (SeatedRide::of(&tt, &legs, 1), SeatedRide::of(&tt, &legs, 3));
+        let first = SeatedRide::of(&tt, &legs, 1);
         assert_eq!((first.on, first.off, &first.trips[..]), (Some(0), IN, &[0, 1][..]));
-        assert!(!first.refuses_off(&tt, IN) && (train.on, train.off) == (Some(IN), IN) && !train.refuses_off(&tt, IN) && !train.refuses_on(&tt, IN));
+        assert!(!first.refuses_off(&tt, IN));
+        let train = SeatedRide::of(&tt, &legs, 3);
+        assert_eq!((train.on, train.off), (Some(IN), IN));
+        assert!(!train.refuses_off(&tt, IN));
+        assert!(!train.refuses_on(&tt, IN));
         let r = SeatedRide::of(&tt, &[ride(0, 1, 2, false, false), ride(1, 0, 2, true, false)], 0);
-        assert_eq!((r.on, r.off, inland_ride(IN, r.off, r.foreign(&tt, IN)), r.refuses_off(&tt, IN)), (Some(IN), 0, false, true));
+        assert_eq!((r.on, r.off), (Some(IN), 0));
+        assert!(!inland_ride(IN, r.off, r.foreign(&tt, IN)));
+        assert!(r.refuses_off(&tt, IN));
         let r = SeatedRide::of(&tt, &[ride(1, 0, 1, false, false)], 0);
-        assert!(r.refuses_on(&tt, IN) && !r.refuses_on(&tt, 0));
+        assert!(r.refuses_on(&tt, IN));
+        assert!(!r.refuses_on(&tt, 0));
         assert_eq!(SeatedRide::of(&tt, &[ride(0, 1, 2, false, true)], 0).on, None);
     }
 
