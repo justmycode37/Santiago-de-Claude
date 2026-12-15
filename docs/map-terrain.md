@@ -525,6 +525,13 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   tiles on both sides, is kept once. An end is on solid ground unless a tunnel
   ends there (3 m), the map's tiles stop there, or another bridge's piece ends there too (a switch or a ramp on the
   bridge: the ground there is the valley's).
+- **One structure, one deck:** the base map often has a bridge as several lines side by side (a carriageway each
+  way, the tram tracks, the footways), each its own bridge. Lines running the same way (within 30°) along at least
+  30 m (or half the shorter), their decks' edges at most 3 m apart there, and, both measured, at most 2 m apart in
+  height, are one group (`groupBridges()`, in `setBridges()`, again when the heights come in). Each takes the deck
+  height of its longest (the spine) where it runs along it, going back to its own over 10 m where it leaves (a
+  branch at a junction: `memberDeck()`), and is widened by half the gap to its nearest neighbour (at most 1.5 m a
+  side), so the decks meet as one.
 - **A train's pictogram** (zoom 14 to 15) stands on the deck too: tilted, the vehicles' tracks are loaded from zoom
   14, not 15.
 - **When:** found again when the set of loaded zoom-14 tiles has changed (each tile read once): on the map's `idle`,
