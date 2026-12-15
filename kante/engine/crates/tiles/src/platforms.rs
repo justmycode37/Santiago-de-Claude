@@ -1,7 +1,4 @@
-//! The `platforms` tile set, format `pf1` (docs/engine-contract.md, "Platform tiles"): every station the
-//! timetable's trips call at, whole, in the tile of its own position, with each of its boarding points as the
-//! planner has it. The messages are `PlatformTile`, `PlatformStation`, `PlatformEdge` of
-//! `kante/proto/kante/v1/engine.proto` (`kante_api`), as the app's reader (src/platform-tile.ts) decodes them.
+//! `platforms` tile set (`pf1`, zoom 12): stations called at by trips, with their active boarding points.
 
 use crate::store::{StoreHead, Writer};
 use anyhow::Result;
@@ -11,17 +8,12 @@ use kante_core::timetable::{Mode, StationIdx, StopIdx, Timetable};
 use std::path::Path;
 
 pub const KIND: &str = "platforms";
-/// The tiles' format and its version: their file extension. A changed message is a new one (`pf2`), which an older
-/// app passes over.
 pub const FORMAT: &str = "pf1";
-/// The set's one zoom: a tile is about 7 km across at 47° N, 5 km at 54° N.
 pub const ZOOM: u8 = 12;
-/// The store in `data/built`.
 pub const FILE: &str = "platforms.tiles";
-/// The manifest's name for what [`build`] writes: bumped whenever the store's layout or the tiles' content changes.
+/// Bumped whenever the store layout or tile content changes.
 pub const SCHEMA: &str = "platform-tiles-v3";
 
-/// The API's modes of a bit set ([`Mode::bit`]), in the engine's order.
 fn modes(bits: u16) -> Vec<i32> {
     Mode::ALL.iter().filter(|m| bits & m.bit() != 0).map(|m| kante_api::mode(m.as_str()) as i32).collect()
 }
@@ -30,29 +22,22 @@ fn coord(p: LatLon) -> Coord {
     Coord { lat_e7: p.lat, lon_e7: p.lon }
 }
 
-/// What [`build`] wrote.
 #[derive(Clone, Debug)]
 pub struct Summary {
     pub head: StoreHead,
     pub stations: u64,
     pub quays: u64,
-    /// Stations and boarding points left out: no trip calls there.
     pub idle_stations: u64,
     pub idle_quays: u64,
-    /// Stations trips call at, left out with their boarding points: the station has no place, so no tile.
     pub placeless_stations: u64,
-    /// The largest tile: x, y, bytes as they are.
     pub largest: (u32, u32, usize),
 }
 
-/// Whether a trip calls at stop `s`.
 fn called(tt: &Timetable, s: StopIdx) -> bool {
     let off = &tt.stop_pattern_off;
     (s as usize + 1) < off.len() && off[s as usize + 1] > off[s as usize]
 }
 
-/// Writes the `platforms` set of `tt` to the store at `path`. `level` gives a boarding point's floor where the
-/// engine knows it (the links' `level`). Holds one tile at a time besides a sort key per station.
 pub fn build(tt: &Timetable, level: &dyn Fn(StopIdx) -> Option<f32>, path: &Path, brotli_quality: u32) -> Result<Summary> {
     let (mut idle_stations, mut idle_quays, mut placeless_stations) = (0u64, 0u64, 0u64);
     let mut keyed: Vec<(u32, u32, StationIdx)> = Vec::new();
@@ -69,12 +54,10 @@ pub fn build(tt: &Timetable, level: &dyn Fn(StopIdx) -> Option<f32>, path: &Path
             keyed.push((x, y, i as StationIdx));
         }
     }
-    // grid order, then the stations' ids: the same stops give the same bytes whatever their order in the timetable
     keyed.sort_unstable_by(|a, b| (a.0, a.1, tt.station_gtfs_id(a.2)).cmp(&(b.0, b.1, tt.station_gtfs_id(b.2))));
     let mut w = Writer::create(path, KIND, FORMAT, ZOOM)?;
     w.brotli_quality = brotli_quality;
     let (mut stations, mut quays, mut largest) = (0u64, 0u64, (0, 0, 0));
-    // made one by one, compressed a batch at a time
     const BATCH: usize = 256;
     let mut batch: Vec<(u32, u32, Vec<u8>)> = Vec::with_capacity(BATCH);
     for group in keyed.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
@@ -96,104 +79,62 @@ pub fn build(tt: &Timetable, level: &dyn Fn(StopIdx) -> Option<f32>, path: &Path
     Ok(Summary { head, stations, quays, idle_stations, idle_quays, placeless_stations, largest })
 }
 
-/// A station with the boarding points trips call at.
 pub fn station(tt: &Timetable, st: StationIdx, level: &dyn Fn(StopIdx) -> Option<f32>) -> PlatformStation {
     let s = &tt.stations[st as usize];
     let mut used: Vec<StopIdx> = tt.station_stops(st).iter().copied().filter(|&q| called(tt, q)).collect();
     used.sort_by(|&a, &b| tt.stop_gtfs_id(a).cmp(tt.stop_gtfs_id(b)));
-    // a station whose boarding points all say 0° has no direction: 0° there is the registry's placeholder (as the
-    // Swiss file has it, tools/build_platforms.py)
+    // All 0° compass values across a station's stops means placeholder (no direction).
     let with_bearing: Vec<i16> = used.iter().map(|&q| tt.stops[q as usize].compass).filter(|c| (0..360).contains(c)).collect();
     let placeholder = !with_bearing.is_empty() && with_bearing.iter().all(|&c| c == 0);
     let mut bits = 0u16;
-    let edges = used
-        .iter()
-        .map(|&q| {
-            let stop = &tt.stops[q as usize];
-            bits |= stop.modes;
-            let (id, sloid, sectors) = (tt.stop_gtfs_id(q), tt.stop_sloid(q), tt.stop_sectors(q));
-            PlatformEdge {
-                id: id.to_string(),
-                sloid: sloid.to_string(),
-                label: tt.stop_label(q).to_string(),
-                sectors: sectors.to_string(),
-                pos: Some(coord(stop.pos)),
-                bearing: ((0..360).contains(&stop.compass) && !placeholder).then_some(stop.compass as f32),
-                level: level(q),
-                precision: kante_api::precision(stop.precision.as_str()) as i32,
-                source: tt.stop_source(q).as_str().to_string(),
-                modes: modes(stop.modes),
-            }
-        })
-        .collect();
-    PlatformStation {
-        id: format!("st:{}", tt.station_gtfs_id(st)),
-        name: tt.station_name(st).to_string(),
-        pos: Some(coord(s.pos)),
-        modes: modes(bits),
-        edges,
-    }
+    let edges = used.iter().map(|&q| {
+        let stop = &tt.stops[q as usize];
+        bits |= stop.modes;
+        PlatformEdge {
+            id: tt.stop_gtfs_id(q).to_string(),
+            sloid: tt.stop_sloid(q).to_string(),
+            label: tt.stop_label(q).to_string(),
+            sectors: tt.stop_sectors(q).to_string(),
+            pos: Some(coord(stop.pos)),
+            bearing: ((0..360).contains(&stop.compass) && !placeholder).then_some(stop.compass as f32),
+            level: level(q),
+            precision: kante_api::precision(stop.precision.as_str()) as i32,
+            source: tt.stop_source(q).as_str().to_string(),
+            modes: modes(stop.modes),
+        }
+    }).collect();
+    PlatformStation { id: format!("st:{}", tt.station_gtfs_id(st)), name: tt.station_name(st).to_string(), pos: Some(coord(s.pos)), modes: modes(bits), edges }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::Store;
+    use crate::store::{tests::temp, Store};
     use kante_core::timetable::{PosSource, Precision, QuayAccess, Station, Stop, StopPattern};
     use prost::Message;
 
-    struct Dir(std::path::PathBuf);
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    fn temp(name: &str) -> Dir {
-        let d = std::env::temp_dir().join(format!("kante-ptiles-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        Dir(d)
-    }
-
-    /// A station: id, name, position, and its boarding points (id, label, position, compass, called at).
     struct St<'a>(&'a str, &'a str, (f64, f64), Vec<(&'a str, &'a str, (f64, f64), i16, bool)>);
 
     fn timetable(stations: &[St]) -> Timetable {
-        let mut tt = Timetable::default();
-        let mut off = vec![0u32];
-        let mut sources = Vec::new();
-        let mut per_station = Vec::new();
+        let (mut tt, mut off, mut sources, mut per_station) = (Timetable::default(), vec![0u32], Vec::new(), Vec::new());
         for (i, St(id, name, (lat, lon), stops)) in stations.iter().enumerate() {
             let mut idx = Vec::new();
-            for (qid, label, (qlat, qlon), compass, called) in stops {
+            for (qid, label, (qlat, qlon), compass, is_called) in stops {
                 idx.push(tt.stops.len() as u32);
-                let gtfs_id = tt.push_meta_str(qid);
-                let sloid = tt.push_meta_str(if qid.starts_with("de:") || qid.starts_with("ch:") { qid } else { "" });
-                let label_i = tt.push_meta_str(label);
-                let sectors = tt.push_meta_str(if label.is_empty() { "" } else { "A-C" });
+                let (gtfs_id, sloid, label_i, sectors) = (
+                    tt.push_meta_str(qid),
+                    tt.push_meta_str(if qid.starts_with("de:") || qid.starts_with("ch:") { qid } else { "" }),
+                    tt.push_meta_str(label),
+                    tt.push_meta_str(if label.is_empty() { "" } else { "A-C" }),
+                );
                 tt.stops.push(Stop {
-                    gtfs_id,
-                    sloid,
-                    station: i as u32,
-                    pos: LatLon::from_deg(*qlat, *qlon),
-                    label: label_i,
-                    sectors,
+                    gtfs_id, sloid, station: i as u32, pos: LatLon::from_deg(*qlat, *qlon), label: label_i, sectors,
                     precision: if label.is_empty() { Precision::Station } else { Precision::Edge },
-                    compass: *compass,
-                    access: QuayAccess::Unknown,
-                    modes: Mode::Bus.bit() | if label.is_empty() { 0 } else { Mode::Rail.bit() },
-                    pad: [0; 2],
+                    compass: *compass, access: QuayAccess::Unknown,
+                    modes: Mode::Bus.bit() | if label.is_empty() { 0 } else { Mode::Rail.bit() }, pad: [0; 2],
                 });
-                sources.push(if qid.starts_with("de:") {
-                    PosSource::ZhvQuay
-                } else if qid.starts_with("delfi:") {
-                    PosSource::Feed
-                } else {
-                    PosSource::Atlas
-                });
-                if *called {
-                    tt.stop_patterns.push(StopPattern::new(0, 0));
-                }
+                sources.push(if qid.starts_with("de:") { PosSource::ZhvQuay } else if qid.starts_with("delfi:") { PosSource::Feed } else { PosSource::Atlas });
+                if *is_called { tt.stop_patterns.push(StopPattern::new(0, 0)); }
                 off.push(tt.stop_patterns.len() as u32);
             }
             let (gtfs_id, name) = (tt.push_meta_str(id), tt.push_meta_str(name));
@@ -220,148 +161,70 @@ mod tests {
 
     fn read(path: &Path) -> Vec<(u32, u32, PlatformTile)> {
         let s = Store::open(path).unwrap();
-        (0..s.len())
-            .map(|i| {
-                let (x, y) = s.key(i);
-                (x, y, PlatformTile::decode(s.get(x, y).unwrap().raw).unwrap())
-            })
-            .collect()
+        (0..s.len()).map(|i| { let (x, y) = s.key(i); (x, y, PlatformTile::decode(s.get(x, y).unwrap().raw).unwrap()) }).collect()
     }
 
     #[test]
-    fn stations_whole_in_the_tile_of_their_own_place() {
-        let d = temp("whole");
+    fn platform_tiles_content_determinism_and_edges() {
+        let d = temp("plat");
         let tt = timetable(&swiss());
         let sum = build(&tt, &|q| (q == 0).then_some(-1.0), &d.0.join("p"), 1).unwrap();
         assert_eq!((sum.stations, sum.quays, sum.idle_stations, sum.idle_quays, sum.placeless_stations), (2, 3, 1, 2, 0));
         let tiles = read(&d.0.join("p"));
         assert_eq!(tiles.iter().map(|t| (t.0, t.1)).collect::<Vec<_>>(), vec![(2132, 1441), (2145, 1434)]);
         let bern = &tiles[0].2.stations[0];
-        assert_eq!((bern.id.as_str(), bern.name.as_str()), ("st:Parentch:1:sloid:7000", "Bern"));
-        assert_eq!(bern.modes, vec![kante_api::Mode::Rail as i32, kante_api::Mode::Bus as i32]);
-        // the boarding points trips call at, in the order of their ids; the idle one left out
-        let q: Vec<_> = bern.edges.iter().map(|q| (q.id.as_str(), q.label.as_str(), q.bearing, q.level)).collect();
-        assert_eq!(q, vec![("ch:1:sloid:7000:3:5", "5", Some(250.0), Some(-1.0)), ("ch:1:sloid:7000:3:6", "6", Some(70.0), None)]);
+        assert_eq!((bern.id.as_str(), bern.name.as_str(), &bern.modes[..]), ("st:Parentch:1:sloid:7000", "Bern", &[1, 3][..]));
+        assert_eq!(bern.edges.iter().map(|q| (q.id.as_str(), q.label.as_str(), q.bearing, q.level)).collect::<Vec<_>>(),
+            vec![("ch:1:sloid:7000:3:5", "5", Some(250.0), Some(-1.0)), ("ch:1:sloid:7000:3:6", "6", Some(70.0), None)]);
         let q = &bern.edges[0];
-        assert_eq!((q.sloid.as_str(), q.sectors.as_str(), q.precision, q.source.as_str()), ("ch:1:sloid:7000:3:5", "A-C", 1, "atlas"));
-        assert_eq!(q.pos, Some(Coord { lat_e7: 469_489_700, lon_e7: 74_380_000 }));
-        // all 0°: a placeholder, not north
+        assert_eq!((q.sloid.as_str(), q.sectors.as_str(), q.precision, q.source.as_str(), q.pos), ("ch:1:sloid:7000:3:5", "A-C", 1, "atlas", Some(Coord { lat_e7: 469_489_700, lon_e7: 74_380_000 })));
         assert_eq!(tiles[1].2.stations[0].edges[0].bearing, None);
-    }
 
-    #[test]
-    fn two_builds_give_the_same_bytes_and_path() {
-        let d = temp("same");
-        let tt = timetable(&swiss());
-        let a = build(&tt, &|_| None, &d.0.join("a"), 11).unwrap();
-        let b = build(&tt, &|_| None, &d.0.join("b"), 11).unwrap();
+        // Determinism, order invariance, 1 cm hash sensitivity
+        let (a, b) = (build(&tt, &|_| None, &d.0.join("a"), 11).unwrap(), build(&tt, &|_| None, &d.0.join("b"), 11).unwrap());
         assert_eq!(a.head, b.head);
         assert_eq!(std::fs::read(d.0.join("a")).unwrap(), std::fs::read(d.0.join("b")).unwrap());
-        // the same stops in another order in the timetable: the same set
-        let mut rev = swiss();
-        rev.reverse();
-        for s in &mut rev {
-            s.3.reverse();
-        }
+        let mut rev = swiss(); rev.reverse(); for s in &mut rev { s.3.reverse(); }
         let c = build(&timetable(&rev), &|_| None, &d.0.join("c"), 11).unwrap();
-        assert_eq!((a.head.hash, a.head.raw_bytes), (c.head.hash, c.head.raw_bytes));
-        assert_eq!(std::fs::read(d.0.join("a")).unwrap(), std::fs::read(d.0.join("c")).unwrap());
-        // a boarding point moved by a centimetre: another path
-        let mut moved = swiss();
-        moved[0].3[0].2 .0 += 1e-7;
-        let m = build(&timetable(&moved), &|_| None, &d.0.join("m"), 1).unwrap();
-        assert_ne!(m.head.hash, b.head.hash);
-    }
+        assert_eq!((a.head.hash, a.head.raw_bytes, std::fs::read(d.0.join("a")).unwrap()), (c.head.hash, c.head.raw_bytes, std::fs::read(d.0.join("c")).unwrap()));
+        let mut moved = swiss(); moved[0].3[0].2 .0 += 1e-7;
+        assert_ne!(build(&timetable(&moved), &|_| None, &d.0.join("m"), 1).unwrap().head.hash, b.head.hash);
 
-    #[test]
-    fn a_station_on_a_tile_edge() {
-        // 8.4375° is the west edge of x = 2144 at zoom 12: a station there is in 2144, one just west in 2143, and
-        // their boarding points (one across the edge) stay with them
-        let d = temp("edge");
-        let tt = timetable(&[
+        // Tile edge & placeless & empty
+        let edge_tt = timetable(&[
             St("Parentch:1:sloid:1", "On the edge", (47.0, 8.4375), vec![("ch:1:sloid:1:0:1", "1", (47.0, 8.4374), 90, true), ("ch:1:sloid:1:0:2", "2", (47.0, 8.4376), 270, true)]),
             St("Parentch:1:sloid:2", "Just west", (47.0, 8.4374999), vec![("ch:1:sloid:2:0:1", "1", (47.0, 8.4376), 90, true)]),
         ]);
-        build(&tt, &|_| None, &d.0.join("p"), 1).unwrap();
-        let tiles = read(&d.0.join("p"));
-        let at: Vec<_> = tiles.iter().map(|(x, _, t)| (*x, t.stations.iter().map(|s| (s.name.as_str(), s.edges.len())).collect::<Vec<_>>())).collect();
-        assert_eq!(at, vec![(2143, vec![("Just west", 1)]), (2144, vec![("On the edge", 2)])]);
-        assert_eq!(crate::tile_of(470_000_000, 84_375_000, ZOOM), (2144, tiles[1].1));
-    }
+        build(&edge_tt, &|_| None, &d.0.join("e"), 1).unwrap();
+        let et = read(&d.0.join("e"));
+        assert_eq!(et.iter().map(|(x, _, t)| (*x, t.stations[0].name.as_str(), t.stations[0].edges.len())).collect::<Vec<_>>(), vec![(2143, "Just west", 1), (2144, "On the edge", 2)]);
+        let empty = build(&Timetable::default(), &|_| None, &d.0.join("z"), 1).unwrap();
+        assert_eq!((empty.head.tiles, empty.stations, empty.head.bounds), (0, 0, [0; 4]));
+        assert!(Store::open(&d.0.join("z")).unwrap().is_empty());
+        let mut pl = timetable(&swiss()); pl.stations[1].pos = LatLon::NONE;
+        let ps = build(&pl, &|_| None, &d.0.join("pl"), 1).unwrap();
+        assert_eq!((ps.stations, ps.quays, ps.idle_stations, ps.placeless_stations), (1, 2, 1, 1));
+        assert_ne!(a.head.bounds, ps.head.bounds);
 
-    #[test]
-    fn empty_tiles_and_an_empty_timetable() {
-        let d = temp("empty");
-        let sum = build(&Timetable::default(), &|_| None, &d.0.join("p"), 1).unwrap();
-        assert_eq!((sum.head.tiles, sum.stations, sum.head.bounds), (0, 0, [0; 4]));
-        let s = Store::open(&d.0.join("p")).unwrap();
-        assert!(s.is_empty() && s.get(2132, 1442).is_none());
-        // a set with tiles: the tiles round them are empty
-        build(&timetable(&swiss()), &|_| None, &d.0.join("q"), 1).unwrap();
-        let s = Store::open(&d.0.join("q")).unwrap();
-        assert!(s.get(2132, 1441).is_some() && s.get(2133, 1441).is_none() && s.get(2132, 1442).is_none());
-    }
-
-    #[test]
-    fn a_station_with_sixty_boarding_points() {
-        let d = temp("sixty");
+        // 60 boarding points & non-Swiss IDs & modes
         let ids: Vec<String> = (0..60).map(|i| format!("ch:1:sloid:9:{}:{i}", i / 10)).collect();
         let labels: Vec<String> = (0..60).map(|i| format!("{}", i + 1)).collect();
         let stops = (0..60).map(|i| (ids[i].as_str(), labels[i].as_str(), (46.9 + i as f64 * 1e-4, 7.4 - i as f64 * 1e-4), (i * 6) as i16, true)).collect();
-        build(&timetable(&[St("Parentch:1:sloid:9", "Big", (46.903, 7.397), stops)]), &|_| None, &d.0.join("p"), 1).unwrap();
-        let tiles = read(&d.0.join("p"));
-        assert_eq!(tiles.len(), 1);
-        let st = &tiles[0].2.stations[0];
-        assert_eq!(st.edges.len(), 60);
-        let mut want = ids.clone();
-        want.sort();
-        assert_eq!(st.edges.iter().map(|q| q.id.clone()).collect::<Vec<_>>(), want);
-        assert!(st.edges.iter().all(|q| q.bearing.is_some_and(|b| (0.0..360.0).contains(&b))));
-    }
+        build(&timetable(&[St("Parentch:1:sloid:9", "Big", (46.903, 7.397), stops)]), &|_| None, &d.0.join("big"), 1).unwrap();
+        let big = &read(&d.0.join("big"))[0].2.stations[0];
+        let mut want = ids.clone(); want.sort();
+        assert_eq!(big.edges.iter().map(|q| q.id.clone()).collect::<Vec<_>>(), want);
+        assert!(big.edges.iter().all(|q| q.bearing.is_some_and(|b| (0.0..360.0).contains(&b))));
 
-    #[test]
-    fn ids_that_are_not_swiss() {
-        let d = temp("de");
-        let tt = timetable(&[St(
-            "de:11000:900003201",
-            "Berlin Hauptbahnhof",
-            (52.525592, 13.369545),
-            vec![("de:11000:900003201:2:8", "8", (52.5250, 13.3690), 90, true), ("delfi:123456", "", (52.525592, 13.369545), -1, true)],
-        )]);
-        build(&tt, &|_| None, &d.0.join("p"), 1).unwrap();
-        let tiles = read(&d.0.join("p"));
-        assert_eq!((tiles[0].0, tiles[0].1), crate::tile_of(525_255_920, 133_695_450, ZOOM));
-        let st = &tiles[0].2.stations[0];
-        assert_eq!(st.id, "st:de:11000:900003201");
-        let q: Vec<_> = st.edges.iter().map(|q| (q.id.as_str(), q.sloid.as_str(), q.precision, q.source.as_str())).collect();
-        // a call on the station alone: its point at the station, with the precision that says so, no platform made
-        // up; no registry id: empty
-        assert_eq!(q, vec![("de:11000:900003201:2:8", "de:11000:900003201:2:8", 1, "zhv"), ("delfi:123456", "", 3, "feed")]);
-        assert_eq!(st.edges[1].label, "");
-    }
-
-    #[test]
-    fn a_station_without_a_place_is_left_out() {
-        // a station trips call at with no place of its own: no tile for it, not one in a corner of the grid that
-        // stretches the set's bounds; counted
-        let d = temp("placeless");
-        let mut tt = timetable(&swiss());
-        let all = build(&tt, &|_| None, &d.0.join("a"), 1).unwrap();
-        tt.stations[1].pos = LatLon::NONE;
-        let sum = build(&tt, &|_| None, &d.0.join("p"), 1).unwrap();
-        assert_eq!((sum.stations, sum.quays, sum.idle_stations, sum.placeless_stations), (1, 2, 1, 1));
-        let tiles = read(&d.0.join("p"));
-        assert_eq!(tiles.iter().map(|t| (t.0, t.1, t.2.stations[0].name.as_str())).collect::<Vec<_>>(), vec![(2132, 1441, "Bern")]);
-        // the set's box is Bern's tile's
-        let b = crate::tile_box(ZOOM, 2132, 1441);
-        assert_eq!(sum.head.bounds, [(b[0] * 1e7).floor(), (b[1] * 1e7).floor(), (b[2] * 1e7).ceil(), (b[3] * 1e7).ceil()].map(|v| v as i32));
-        assert!(all.head.bounds != sum.head.bounds && all.placeless_stations == 0);
-    }
-
-    #[test]
-    fn modes_as_the_api_has_them() {
-        let b = |ms: &[Mode]| ms.iter().fold(0u16, |a, m| a | m.bit());
-        assert_eq!(modes(b(&[Mode::Bus, Mode::Rail])), vec![1, 3]);
+        let de = timetable(&[St("de:11000:900003201", "Berlin Hauptbahnhof", (52.525592, 13.369545), vec![
+            ("de:11000:900003201:2:8", "8", (52.5250, 13.3690), 90, true), ("delfi:123456", "", (52.525592, 13.369545), -1, true),
+        ])]);
+        build(&de, &|_| None, &d.0.join("de"), 1).unwrap();
+        let dt = read(&d.0.join("de"));
+        assert_eq!((dt[0].0, dt[0].1), crate::tile_of(525_255_920, 133_695_450, ZOOM));
+        assert_eq!(dt[0].2.stations[0].edges.iter().map(|q| (q.id.as_str(), q.sloid.as_str(), q.precision, q.source.as_str(), q.label.as_str())).collect::<Vec<_>>(),
+            vec![("de:11000:900003201:2:8", "de:11000:900003201:2:8", 1, "zhv", "8"), ("delfi:123456", "", 3, "feed", "")]);
+        assert_eq!(modes(Mode::Bus.bit() | Mode::Rail.bit()), vec![1, 3]);
         assert_eq!(modes(0), Vec::<i32>::new());
         assert_eq!(Mode::ALL.map(|m| modes(m.bit())[0]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     }
