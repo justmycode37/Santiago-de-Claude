@@ -1,15 +1,32 @@
 #!/usr/bin/env python3
 """Do two engines give the same answers? Asks both every request of a fixed set (same_requests.py) and reports every
-difference and each method's latency (README.md, "Same answers").
+difference, exactly, and each method's latency (README.md, "Same answers").
 
     same.py --a http://127.0.0.1:8211 --b http://127.0.0.1:8212 --requests same-requests.jsonl --out DIR \
             [--threads 1] [--repeat 1] [--interleaved] [--path-tol 2.0] [--geom-tol 0.25] [--accepted FILE] [--exact]
     same.py --a http://127.0.0.1:8211 --requests same-requests.jsonl --out DIR --only-latency [--repeat 3]
 
-Writes DIR/diffs.jsonl, DIR/within-tol.jsonl, DIR/unstable.jsonl and DIR/summary.json; exits 1 on any unaccepted diff.
-When geometry tolerance is enabled (default; disable with --exact or --no-ignore), only ride-line geometry fields
-(`path`, `pathAt`, `bearing`, `point`, `heading`, `frac`, `HopWay`, `Identify` score/distance/bearing) are compared
-numerically and moved hops / known single diffs are checked against `--accepted` (`same-accepted.json`).
+Writes DIR/diffs.jsonl (each request whose answers differ beyond tolerance and outside the accepted list),
+DIR/within-tol.jsonl (each request differing only within ride-line tolerance or accepted known diffs), and
+DIR/summary.json (per method: count, identical, within_tol, accepted, different, errors; latency p50/p95/max of A and
+of B in ms, paired difference median + 95% CI in ms; geometry deviation distribution p50/p95/max). Exits 1 if any
+unaccepted difference remains.
+
+Geometry tolerance and accepted list:
+  When enabled (default; disable with --exact or --no-ignore), ONLY fields derived from the drawn line of a ride
+  (`RideLeg.path`, `RideLeg.pathAt`, `RideLeg.bearing`, `Trip.path`, `Trip.pathAt`, `Position`/`Vehicle` `point`,
+  `heading`, `frac`, `way`/`behind`/`onward.way` `HopWay`, and `Identify`'s `confidence`, `score`, `distanceM`,
+  `bearingDiff`) are compared numerically:
+    - drawn ride polylines (`path`, `HopWay.path`): symmetric max point-to-polyline distance <= --path-tol (default
+      2.0 m: 1 m matcher simplification + ~1.1 m precision-5 encoding);
+    - positions on an unchanged line (`pathAt` stop vertices, vehicle `point`): <= --geom-tol (default 0.25 m);
+    - headings / bearings within --heading-tol (default 5 deg, relaxed near polyline vertices);
+    - `Identify` integer `distanceM` within ceil(--geom-tol) (1 m), `score`/`confidence` within equivalent delta.
+  If a ride polyline moves > --path-tol, it is split hop-by-hop via `pathAt` and each moved hop `(mode, line, from, to)`
+  is checked against `--accepted` (default: `same-accepted.json` beside `same.py`). Only hops listed with verdict
+  `"equal"` or `"better"` pass; any other hop > --path-tol fails and is printed one by one. Known single differences
+  (e.g. a border-case quay side or 1 s `motion::fit` boundary) are also checked by exact `(request_id, path, a, b)`
+  against `--accepted`. Every other field stays byte-exact.
 """
 import argparse, concurrent.futures as cf, http.client, io, json, math, os, statistics, struct, sys, threading, time
 import urllib.parse
@@ -177,45 +194,102 @@ def angle_diff_deg(a, b):
 def _seg_dist_sq(px, py, ax, ay, bx, by):
     vx, vy = bx - ax, by - ay
     denom = vx * vx + vy * vy
-    t = 0.0 if denom <= 0.0 else max(0.0, min(1.0, ((px - ax) * vx + (py - ay) * vy) / denom))
-    dx, dy = px - (ax + t * vx), py - (ay + t * vy)
+    if denom <= 0.0:
+        dx, dy = px - ax, py - ay
+        return dx * dx + dy * dy
+    t = ((px - ax) * vx + (py - ay) * vy) / denom
+    if t <= 0.0:
+        dx, dy = px - ax, py - ay
+    elif t >= 1.0:
+        dx, dy = px - bx, py - by
+    else:
+        dx, dy = px - (ax + t * vx), py - (ay + t * vy)
     return dx * dx + dy * dy
 
 
 def _directed_polyline_max_m(pts_a, xy_a, xy_b):
+    """Exact max_{p in A} dist(p, polyline B) in metres, plus the worst coord in A."""
     nb = len(xy_b)
-    if nb == 0: return float('inf'), pts_a[0] if pts_a else None
+    if nb == 0:
+        return float('inf'), pts_a[0] if pts_a else None
     if nb == 1:
         bx, by = xy_b[0]
-        worst_sq, worst_i = max((((px - bx) ** 2 + (py - by) ** 2, i) for i, (px, py) in enumerate(xy_a)), default=(0.0, 0))
+        worst_sq, worst_i = -1.0, 0
+        for i, (px, py) in enumerate(xy_a):
+            d2 = (px - bx) ** 2 + (py - by) ** 2
+            if d2 > worst_sq:
+                worst_sq, worst_i = d2, i
         return math.sqrt(max(worst_sq, 0.0)), pts_a[worst_i]
-    nseg, cell, segs, bins = nb - 1, 20.0, [], {}
+
+    # Precompute segment bounding boxes and a 20 m 2-D spatial grid for exact O(|A|+|B|) lookups
+    nseg = nb - 1
+    segs = []
+    grid = {}
+    CELL = 20.0
     for j in range(nseg):
-        (ax, ay), (bx, by) = xy_b[j], xy_b[j + 1]
-        x0, x1, y0, y1 = min(ax, bx), max(ax, bx), min(ay, by), max(ay, by)
+        ax, ay = xy_b[j]
+        bx, by = xy_b[j + 1]
+        x0, x1 = (ax, bx) if ax < bx else (bx, ax)
+        y0, y1 = (ay, by) if ay < by else (by, ay)
         segs.append((ax, ay, bx, by, x0, x1, y0, y1))
-        gx0, gx1 = int(x0 // cell), int(x1 // cell)
-        if gx1 - gx0 <= 64:
-            for gx in range(gx0, gx1 + 1): bins.setdefault(gx, []).append(j)
+        gx0, gx1 = int(math.floor(x0 / CELL)), int(math.floor(x1 / CELL))
+        gy0, gy1 = int(math.floor(y0 / CELL)), int(math.floor(y1 / CELL))
+        if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) <= 64:
+            for gx in range(gx0, gx1 + 1):
+                for gy in range(gy0, gy1 + 1):
+                    grid.setdefault((gx, gy), []).append(j)
         else:
-            bins.setdefault(None, []).append(j)
-    long_segs, worst_sq, worst_i, hint = bins.get(None, ()), 0.0, 0, 0
+            grid.setdefault(None, []).append(j)
+    long_segs = grid.get(None, ())
+
+    worst_sq = 0.0
+    worst_i = 0
+    hint = 0
     for i, (px, py) in enumerate(xy_a):
-        lo, hi, best_sq, best_j = max(0, hint - 8), min(nseg, hint + 24), float('inf'), hint
+        lo = 0 if hint < 8 else hint - 8
+        hi = nseg if hint + 24 > nseg else hint + 24
+        best_sq = float('inf')
+        best_j = hint
         for j in range(lo, hi):
-            d2 = _seg_dist_sq(px, py, *segs[j][:4])
-            if d2 < best_sq: best_sq, best_j = d2, j
+            ax, ay, bx, by, _x0, _x1, _y0, _y1 = segs[j]
+            d2 = _seg_dist_sq(px, py, ax, ay, bx, by)
+            if d2 < best_sq:
+                best_sq = d2
+                best_j = j
         if best_sq > 1e-8:
             best_d = math.sqrt(best_sq)
-            cands = ([j for gx in range(int((px - best_d) // cell), int((px + best_d) // cell) + 1) for j in bins.get(gx, ())] + list(long_segs)) if best_d <= 2.0 * cell else range(nseg)
-            for j in cands:
-                if lo <= j < hi: continue
+
+            def scan(j):
+                nonlocal best_sq, best_d, best_j
+                if lo <= j < hi:
+                    return
                 ax, ay, bx, by, x0, x1, y0, y1 = segs[j]
-                if px + best_d < x0 or px - best_d > x1 or py + best_d < y0 or py - best_d > y1: continue
+                if px + best_d < x0 or px - best_d > x1 or py + best_d < y0 or py - best_d > y1:
+                    return
                 d2 = _seg_dist_sq(px, py, ax, ay, bx, by)
-                if d2 < best_sq: best_sq, best_d, best_j = d2, math.sqrt(d2), j
+                if d2 < best_sq:
+                    best_sq = d2
+                    best_d = math.sqrt(best_sq)
+                    best_j = j
+
+            if best_d <= 2.0 * CELL:
+                gx0 = int(math.floor((px - best_d) / CELL))
+                gx1 = int(math.floor((px + best_d) / CELL))
+                gy0 = int(math.floor((py - best_d) / CELL))
+                gy1 = int(math.floor((py + best_d) / CELL))
+                for gx in range(gx0, gx1 + 1):
+                    for gy in range(gy0, gy1 + 1):
+                        for j in grid.get((gx, gy), ()):
+                            scan(j)
+                for j in long_segs:
+                    scan(j)
+            else:
+                for j in range(nseg):
+                    scan(j)
         hint = best_j
-        if best_sq > worst_sq: worst_sq, worst_i = best_sq, i
+        if best_sq > worst_sq:
+            worst_sq = best_sq
+            worst_i = i
     return math.sqrt(worst_sq), pts_a[worst_i]
 
 
@@ -271,16 +345,32 @@ def _moved_hops(parent_a, parent_b, ctx, path_tol_m):
 
 
 def _next_ctx(a, b, path, method, ctx):
-    if path == '' and method in ('GetTrip', 'Identify'): return 'trip' if method == 'GetTrip' else 'identify'
-    if a.get('type') == 'ride' and b.get('type') == 'ride': return 'ride'
-    if a.get('type') == 'walk' or b.get('type') == 'walk': return 'walk'
-    if (ctx == 'trip' and (path == 'position' or path.endswith('.position'))) or (method == 'Vehicles' and path.startswith('vehicles[') and path.endswith(']')): return 'vehicle'
-    if ctx == 'vehicle' and path.endswith(('.way', '.behind')): return 'hopway'
-    if ctx == 'vehicle' and path.endswith('.onward'): return 'onward'
-    if ctx == 'onward' and path.endswith('.way'): return 'hopway'
-    if ctx == 'hopway' and path.endswith(('.span', '.motion')): return 'hopway_span' if path.endswith('.span') else 'hopway_motion'
-    if ctx == 'identify' and path.startswith('candidates[') and path.endswith(']'): return 'id_cand'
-    if ctx == 'id_cand' and path.endswith('.evidence'): return 'id_ev'
+    if path == '' and method == 'GetTrip':
+        return 'trip'
+    if path == '' and method == 'Identify':
+        return 'identify'
+    if a.get('type') == 'ride' and b.get('type') == 'ride':
+        return 'ride'
+    if a.get('type') == 'walk' or b.get('type') == 'walk':
+        return 'walk'
+    if (path == 'position' or path.endswith('.position')) and ctx == 'trip':
+        return 'vehicle'
+    if method == 'Vehicles' and path.startswith('vehicles[') and path.endswith(']'):
+        return 'vehicle'
+    if ctx == 'vehicle' and path.endswith(('.way', '.behind')):
+        return 'hopway'
+    if ctx == 'vehicle' and path.endswith('.onward'):
+        return 'onward'
+    if ctx == 'onward' and path.endswith('.way'):
+        return 'hopway'
+    if ctx == 'hopway' and path.endswith('.span'):
+        return 'hopway_span'
+    if ctx == 'hopway' and path.endswith('.motion'):
+        return 'hopway_motion'
+    if ctx == 'identify' and path.startswith('candidates[') and path.endswith(']'):
+        return 'id_cand'
+    if ctx == 'id_cand' and path.endswith('.evidence'):
+        return 'id_ev'
     return ctx
 
 
@@ -418,28 +508,56 @@ def _compare_tol_field(k, p, parent_a, parent_b, ctx, tol, out, devs,
             df = abs(va - vb)
             return finish(df <= max(0.002, tol_m / max(hop_len, 10.0)), 'frac', df, parent_b.get('point'), f'{vb} (diff={df:.6f})')
 
+    # 3. HopWay: precision-5 `path`, `span`, `motion`
     if ctx == 'hopway' and k == 'path' and isinstance(va, list) and isinstance(vb, list):
         if va == vb:
             return True
         d, coord = polyline_dist_m(va, vb)
-        return finish(d <= path_tol_m, 'hop_path_m', d, coord, f'hop_polyline({len(vb)} pts, max_dist={d:.3f}m at {coord})', f'hop_polyline({len(va)} pts)')
-    if not num:
-        return False
-    # Scalar numeric fields: (ctx, key) -> (kind, limit, fmt_suffix)
-    num_rules = {
-        ('hopway_span', 'start'): ('span', 0.01, '{:.5f}'), ('hopway_span', 'end'): ('span', 0.01, '{:.5f}'),
-        ('identify', 'confidence'): ('identify_score', 0.02, '{:.5f}'), ('id_cand', 'score'): ('identify_score', 0.02, '{:.5f}'),
-        ('id_ev', 'distanceM'): ('identify_dist_m', max(1, math.ceil(tol_m)), '{}m'), ('id_ev', 'bearingDiff'): ('heading_deg', tol_deg, '{:.2f}deg'),
-    }
-    if ctx == 'hopway_motion' and k in ('lenM', 'accel', 'brake', 'cruise'):
-        rule = ('len_m' if k == 'lenM' else 'motion', max(path_tol_m if k == 'lenM' else 0.02, LEN_REL_TOL * max(abs(va), abs(vb))), '{:.4f}')
-    else:
-        rule = num_rules.get((ctx, k))
-    if rule:
+        return finish(
+            d <= path_tol_m, 'hop_path_m', d, coord,
+            f'hop_polyline({len(vb)} pts, max_dist={d:.3f}m at {coord})',
+            f'hop_polyline({len(va)} pts)',
+        )
+    if ctx == 'hopway_span' and k in ('start', 'end') and num:
         if va == vb:
             return True
-        dv = abs(va - vb)
-        return finish(dv <= rule[1], rule[0], dv, None, f'{vb} (diff={rule[2].format(dv)})')
+        ds = abs(va - vb)
+        return finish(ds <= 0.01, 'span', ds, None, f'{vb} (diff={ds:.5f})')
+    if ctx == 'hopway_motion' and k in ('lenM', 'accel', 'brake', 'cruise') and num:
+        if va == vb:
+            return True
+        dm = abs(va - vb)
+        if k == 'lenM':
+            ok = dm <= max(path_tol_m, LEN_REL_TOL * max(abs(va), abs(vb)))
+            kind = 'len_m'
+        else:
+            ok = dm <= max(0.02, LEN_REL_TOL * max(abs(va), abs(vb)))
+            kind = 'motion'
+        return finish(ok, kind, dm, None, f'{vb} (diff={dm:.4f})')
+
+    # 4. Identify: `confidence`, `score`, `evidence.distanceM`, `evidence.bearingDiff`
+    if ctx == 'identify' and k == 'confidence' and num:
+        if va == vb:
+            return True
+        ds = abs(va - vb)
+        return finish(ds <= 0.02, 'identify_score', ds, None, f'{vb} (diff={ds:.5f})')
+    if ctx == 'id_cand' and k == 'score' and num:
+        if va == vb:
+            return True
+        ds = abs(va - vb)
+        return finish(ds <= 0.02, 'identify_score', ds, None, f'{vb} (diff={ds:.5f})')
+    if ctx == 'id_ev':
+        if k == 'distanceM' and num:
+            if va == vb:
+                return True
+            dd = abs(va - vb)
+            return finish(dd <= max(1, math.ceil(tol_m)), 'identify_dist_m', dd, None, f'{vb} (diff={dd}m)')
+        if k == 'bearingDiff' and num:
+            if va == vb:
+                return True
+            ad = abs(va - vb)
+            return finish(ad <= tol_deg, 'heading_deg', ad, None, f'{vb} (diff={ad:.2f}deg)')
+
     return False
 
 
@@ -458,21 +576,31 @@ def lat(xs):
 def paired_median_ci(secs_a, secs_b):
     """Distribution-free median and 95% CI of paired differences (B - A) in ms."""
     n = min(len(secs_a), len(secs_b))
-    if not n: return None
+    if n == 0:
+        return None
     diffs = sorted((secs_b[i] - secs_a[i]) * 1000.0 for i in range(n))
-    med, mean = statistics.median(diffs), sum(diffs) / n
-    if n == 1: lo_idx = hi_idx = 0
+    med = statistics.median(diffs)
+    mean = sum(diffs) / n
+    if n == 1:
+        lo_idx = hi_idx = 0
     elif n <= 100:
-        denom, cum, lo_idx = float(1 << n), 0.0, 0
+        denom = float(1 << n)
+        cum = 0.0
+        lo_idx = 0
         for k in range(n):
             p = math.comb(n, k) / denom
-            if cum + p > 0.025: lo_idx = k; break
+            if cum + p > 0.025:
+                lo_idx = k
+                break
             cum += p
         hi_idx = n - 1 - lo_idx
     else:
-        lo_idx, hi_idx = max(0, int(math.floor(0.5 * n - 1.96 * math.sqrt(n) / 2.0))), min(n - 1, int(math.ceil(0.5 * n + 1.96 * math.sqrt(n) / 2.0)) - 1)
-    if lo_idx > hi_idx: lo_idx, hi_idx = 0, n - 1
-    ref_p50, lo, hi = lat(secs_a)['p50'], diffs[lo_idx], diffs[hi_idx]
+        lo_idx = max(0, int(math.floor(0.5 * n - 1.96 * math.sqrt(n) / 2.0)))
+        hi_idx = min(n - 1, int(math.ceil(0.5 * n + 1.96 * math.sqrt(n) / 2.0)) - 1)
+    if lo_idx > hi_idx:
+        lo_idx, hi_idx = 0, n - 1
+    ref_p50 = lat(secs_a)['p50']
+    lo, hi = diffs[lo_idx], diffs[hi_idx]
     out = {'n': n, 'median_ms': round(med, 3), 'ci95_low_ms': round(lo, 3), 'ci95_high_ms': round(hi, 3), 'mean_ms': round(mean, 3)}
     if ref_p50 and ref_p50 > 0:
         out.update(median_pct=round(med / ref_p50 * 100.0, 1), ci95_low_pct=round(lo / ref_p50 * 100.0, 1), ci95_high_pct=round(hi / ref_p50 * 100.0, 1))
@@ -536,8 +664,11 @@ def main():
         reqs = [r for r in reqs if r['method'] in only]
     engines = [args.a] if args.only_latency else [args.a, args.b]
     if args.no_ignore:
-        IGNORED.clear(); ADDED.clear(); ADDED_ITEMS.clear()
-        geom_tol = accepted = None
+        IGNORED.clear()
+        ADDED.clear()
+        ADDED_ITEMS.clear()
+        geom_tol = None
+        accepted = None
     else:
         if args.ignore_build:
             for m, fields in BUILD.items():
