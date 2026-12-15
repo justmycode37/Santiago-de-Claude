@@ -32,15 +32,16 @@ check(openState('Mo-Su 00:00-24:00', at('2026-11-25T03:00'))?.text === 'Open 24 
 check(openState('Fr-Sa 18:00-02:00', at('2026-11-28T01:00'))?.text === 'Open · Closes 02:00', 'past midnight: Friday night on Saturday at 01:00');
 check(openState('Mo-Fr 11:30-14:00,18:00-22:00', at('2026-11-25T15:00'))?.text === 'Closed · Opens 18:00', 'lunch break');
 // The holidays (the engine's, src/holidays.ts): one area, with the Swiss days these checks meet, each a holiday
-// everywhere or in some cantons
+// everywhere or in some cantons, and school holidays: the summer's and Christmas's everywhere, the autumn's in some
 const { dayNumber, readHolidays, useHolidays } = await import(new URL('holidays.ts', SRC).href);
 {
-  const span = (iso: string, part: boolean) => ({ fromDay: dayNumber(at(iso + 'T00:00')), toDay: dayNumber(at(iso + 'T00:00')), part });
+  const span = (iso: string, part: boolean, to = iso) => ({ fromDay: dayNumber(at(iso + 'T00:00')), toDay: dayNumber(at(to + 'T00:00')), part });
   const all = ['2026-05-14', '2026-08-01', '2026-12-25', '2027-01-01'], some = ['2026-04-03', '2026-04-05', '2026-04-06', '2026-04-09', '2026-05-24',
     '2026-05-25', '2026-06-04', '2026-12-08', '2026-12-26', '2026-12-31', '2027-01-02', '2027-01-06'];
   const days = [...all.map((x) => span(x, false)), ...some.map((x) => span(x, true))].sort((a, b) => a.fromDay - b.fromDay);
   useHolidays(readHolidays({ firstDay: dayNumber(at('2026-01-01T00:00')), lastDay: dayNumber(at('2027-12-31T00:00')),
-    areas: [{ code: 'CH', name: 'Switzerland', public: days, school: [] }],
+    areas: [{ code: 'CH', name: 'Switzerland', public: days,
+      school: [span('2026-07-11', false, '2026-08-15'), span('2026-10-03', true, '2026-10-18'), span('2026-12-24', false, '2027-01-02')] }],
     grid: { west: 5, south: 45, step: 10, cols: 1, rows: 1, runs: [1, 1], sets: [{ areas: [] }, { areas: [0] }] } }));
 }
 const closedOnHolidays = 'Mo-Fr 08:00-18:00; Sa 09:00-16:00; Su,PH off';
@@ -103,6 +104,18 @@ check(todayLine(weekLines(eve), at('2026-12-24T10:00')) === 8 && todayLine(weekL
 check(openState('sunrise-sunset', at('2026-11-25T10:00')) === null, 'sunrise: null');
 check(parseOpeningHours('') === null, 'empty: null');
 check(weekLines(shop)[0] === 'Monday: 08:00–18:30' && weekLines(shop)[6] === 'Sunday: Closed', 'the week written out');
+const summer = 'Mo-Fr 08:00-18:00; SH Mo-Fr 09:00-12:00; Su,PH off';
+check(openState(summer, at('2026-07-15T10:00'))?.text === 'Open · Closes 12:00' && openState(summer, at('2026-07-15T13:00'))?.text === 'Closed · Opens tomorrow 09:00'
+  && openState(summer, at('2026-11-25T10:00'))?.text === 'Open · Closes 18:00', 'school holidays: their hours in them, the week outside them');
+check(openState(summer, at('2026-07-18T10:00'))?.text === 'Closed · Opens Mon 09:00', 'a Saturday in them: the week\'s, then Monday\'s in them');
+check(openState(summer, at('2026-10-07T10:00')) === null, 'school holidays in some cantons only: not said');
+check(openState(summer, at('2026-12-25T10:00')) === null, 'a public holiday in the school holidays, both with their own hours: not said');
+check(openState('Mo-Fr 08:00-18:00; SH off', at('2026-07-15T10:00'))?.text === 'Closed', 'closed in the school holidays');
+check(weekLines(summer).length === 13 && weekLines(summer)[8] === 'Monday in school holidays: 09:00–12:00' && weekLines(summer)[12] === 'Friday in school holidays: 09:00–12:00',
+  'the school holidays\' weekdays: their own lines');
+check(todayLine(weekLines(summer), at('2026-07-15T10:00')) === 10 && todayLine(weekLines(summer), at('2026-11-25T10:00')) === 2
+  && todayLine(weekLines(summer), at('2026-10-07T10:00')) === -1, "today's line in the school holidays");
+check(parseOpeningHours('Mo-Fr 08:00-18:00; SH,PH off') === null, 'school and public holidays in one rule: null');
 
 // ---- the page around places.ts ----
 import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';

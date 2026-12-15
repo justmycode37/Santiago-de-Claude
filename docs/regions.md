@@ -82,7 +82,8 @@ not reachable (bahn.de blocks automated clients; DB's API marketplace needs an a
 
 ## Public and school holidays
 
-Opening hours say `PH off`; which days are public holidays depends on where the place is. One rule for all three
+Opening hours say `PH off` or `SH Mo-Fr 09:00-12:00`; which days are public or school holidays depends on where the
+place is. One rule for all three
 countries:
 
 - **Days**: OpenHolidays' calendars ([openholidaysapi.data](https://github.com/openpotato/openholidaysapi.data), ODbL;
@@ -100,10 +101,11 @@ countries:
   holiday in the whole of each of its cell's areas, "some" when in one of them or in part of one, none otherwise. A
   place in no area (abroad, Lake Constance), or no place, may be in any area. Until the app has the holidays
   (`GetHolidays`, asked once the meta lists `holidays`; a year back and two ahead) every day is "some": a place
-  whose holiday hours differ from the week's is then not said to be open or closed.
+  whose holiday hours differ from the week's is then not said to be open or closed. School holidays (`SH`) are read
+  the same way, with the area's school days; a day that may be both, where both name hours of their own, is not said.
 
 A row whose days cannot be read is left out and named in the build's log. Two errors in the data in December 2026
-(reported upstream): Vaud's Lundi du Jeûne 2026 is on Sunday 20 September (it is Monday 21 September), and Zug's
+(to be reported upstream): Vaud's Lundi du Jeûne 2026 is on Sunday 20 September (it is Monday 21 September), and Zug's
 spring holidays 2029 start on "2029-04-4" (left out).
 
 Switzerland had its own rules in the app before (national days "all", every cantonal day "some", Easter and Whit

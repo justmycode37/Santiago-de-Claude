@@ -5,8 +5,8 @@
 // Understood: '24/7'; rules separated by ';' (a later rule replaces an earlier one for the days it names) or by
 // ',' before a day (Mo-Fr 08:00-12:00, Sa 09:00-16:00: it adds to the days it names), each with days (Mo-Fr, Sa,Su,
 // Mo-Su, PH, also none = every day) and times (08:00-12:00,13:30-18:00; past midnight as 18:00-02:00 or
-// 18:00-26:00) or 'off'/'closed'. School holidays, months, weeks, sunrise, open ends (18:00+) and the like are
-// not: then null, and the card shows the hours as mapped without saying open or closed. The days before and after
+// 18:00-26:00) or 'off'/'closed'; a rule for the school holidays ('SH Mo-Fr 09:00-12:00', 'SH off': the days it
+// names that are in them). Months, weeks, sunrise, open ends (18:00+) and the like are not: then null, and the card shows the hours as mapped without saying open or closed. The days before and after
 // public holidays ('Sa,PH -1 day 07:30-17:00') are: their own line on the card, and their hours on the day before
 // (after) a holiday there.
 //
@@ -16,8 +16,10 @@
 // municipalities, a cell on a border), or while the holidays are not known, nothing is said (null) unless the place
 // keeps that weekday's hours on holidays anyway; every other day follows the week. Where the value can be read two
 // ways (a weekday named again after the holidays, hours past midnight into a holiday), nothing is said either.
-// weekLines() writes the week out ('Monday: 08:00–18:30', and 'Public holidays: Closed') for the card, from the
-// same rules.
+// The school holidays are the area's the same way: their hours on a day in the school holidays of the whole of the
+// place's areas, nothing said on one in part of them, or on one that is also a public holiday where both name other
+// hours than the week. weekLines() writes the week out ('Monday: 08:00–18:30', 'Public holidays: Closed', 'Monday in
+// school holidays: 09:00–12:00') for the card, from the same rules.
 
 import { nowMs } from './now.ts';
 import { swissWallDate } from './swiss-time.ts';
@@ -38,7 +40,7 @@ type Week = Span[][];
  * a holiday is not said to follow them: those a rule after the holidays' names again ('Su,PH 10:00-20:00; Sa
  * 08:00-20:00' is read both ways), and all of them where the holidays come in a rule after a comma.
  */
-interface Hours { week: Week; holiday?: Span[]; later: Set<number>; eve?: Span[]; morrow?: Span[] }
+interface Hours { week: Week; holiday?: Span[]; later: Set<number>; eve?: Span[]; morrow?: Span[]; school?: Week }
 
 const DAY = '(?:Mo|Tu|We|Th|Fr|Sa|Su)';
 /** A day, a range of days, the public holidays, or the day before or after them ('PH -1 day'). */
@@ -100,16 +102,27 @@ function parse(value: string | null | undefined): Hours | null {
   const hours: Hours = { week: Array.from({ length: 7 }, () => []), later: new Set() };
   let any = false;
   for (const part of v.split(';')) {
-    splitRules(part).forEach((rule, i) => {
+    splitRules(part).forEach((whole, i) => {
+      // a rule for the school holidays: its days in them ('SH Mo-Fr 09:00-12:00'), every day of them without days
+      const sh = /^SH(?: |$)/.exec(whole), rule = sh ? whole.slice(sh[0].length) : whole;
       const m = DAY_LIST.exec(rule)!;
       // times without days after another rule ('Mo-Fr 09:00-12:00; 13:00-16:00'): every day, or the days before? Not read
-      if (!m[1] && any) throw new Error(rule);
+      if (!m[1] && any && !sh) throw new Error(rule);
       const { days, holiday, eve, morrow } = m[1] ? parseDays(m[1]) : { days: [0, 1, 2, 3, 4, 5, 6], holiday: false, eve: false, morrow: false };
       const what = m[2].trim();
       const times = /^(off|closed)$/i.test(what) ? [] : parseTimes(what);
       if (!times) throw new Error(rule);
       // after ';' a rule replaces what its days had; after ',' it adds to it
       const set = (had: Span[] | undefined): Span[] => (i > 0 && times.length ? merged([...(had || []), ...times]) : times);
+      if (sh) {
+        // in the school holidays only; the public holidays within them: not read
+        if (holiday || eve || morrow) throw new Error(rule);
+        hours.school ??= hours.week.map((d) => [...d]);
+        for (const d of days) hours.school[d] = set(hours.school[d]);
+        any = true;
+        return;
+      }
+      if (hours.school) for (const d of days) hours.school[d] = set(hours.school[d]); // the rest of the week: in them too
       if (holiday && i === 0) hours.later.clear(); // the holidays named last: they count
       for (const d of days) {
         hours.week[d] = set(hours.week[d]);
@@ -143,15 +156,18 @@ const same = (a: Span[], b: Span[]) => a.length === b.length && a.every((s, i) =
  * day before or after a holiday where the place names those.
  */
 function spansOn(hours: Hours, date: Date, areas: number[] | null): Span[] | null {
-  const weekday = (date.getUTCDay() + 6) % 7, usual = hours.week[weekday];
+  const weekday = (date.getUTCDay() + 6) % 7;
+  const school = hours.school && !same(hours.school[weekday], hours.week[weekday]) ? holidayKind(date, areas, true) : '';
+  if (school === 'some') return null;
+  const usual = school ? hours.school![weekday] : hours.week[weekday];
   if (hours.holiday && !same(hours.holiday, usual)) {
     const kind = holidayKind(date, areas);
-    if (kind) return kind === 'all' && !hours.later.has(weekday) ? hours.holiday : null;
+    if (kind) return kind === 'all' && !school && !hours.later.has(weekday) ? hours.holiday : null;
   }
   for (const [spans, offset] of [[hours.eve, 1], [hours.morrow, -1]] as const) {
     if (!spans || same(spans, usual)) continue;
     const kind = holidayKind(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + offset)), areas);
-    if (kind) return kind === 'all' ? spans : null;
+    if (kind) return kind === 'all' && !school ? spans : null;
   }
   return usual;
 }
@@ -167,7 +183,7 @@ export function openState(value: string | null | undefined, now = swissWallDate(
   const areas = holidayAreasAt(where);
   const { week } = hours;
   const always = (d: Span[]) => d.length === 1 && d[0][0] === 0 && d[0][1] >= 24 * 60;
-  if (week.every(always) && (!hours.holiday || always(hours.holiday))) return { open: true, text: 'Open 24 hours' };
+  if (week.every(always) && (!hours.holiday || always(hours.holiday)) && (!hours.school || hours.school.every(always))) return { open: true, text: 'Open 24 hours' };
   const weekday = (now.getUTCDay() + 6) % 7;
   /** The hours `offset` days from today (null: see spansOn). */
   const on = (offset: number) => spansOn(hours, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)), areas);
@@ -178,7 +194,7 @@ export function openState(value: string | null | undefined, now = swissWallDate(
   const late = (spans: Span[]) => spans.map(([a, b]): Span => [a - 1440, b - 1440]);
   let yesterday = on(-1);
   if (!yesterday) {
-    if ([...late(week[(weekday + 6) % 7]), ...late(hours.holiday || [])].some(([, b]) => b > t)) return null;
+    if ([...late(week[(weekday + 6) % 7]), ...late(hours.holiday || []), ...late(hours.school?.[(weekday + 6) % 7] || [])].some(([, b]) => b > t)) return null;
     yesterday = [];
   }
   /** Whether a day follows the holidays' rule where the day before or after it follows the week. */
@@ -222,18 +238,24 @@ export function todayLine(lines: string[], now = swissWallDate(nowMs()), where?:
   const weekday = (now.getUTCDay() + 6) % 7;
   const areas = holidayAreasAt(where);
   const hoursOf = (line: string) => line.slice(line.indexOf(': '));
+  // the weekday's line in the school holidays, where the place names other hours for them
+  const inSchool = lines.findIndex((line) => line.startsWith(`${DAY_NAMES[weekday]} in school holidays: `));
+  const school = inSchool >= 0 ? holidayKind(now, areas, true) : '';
+  if (school === 'some') return -1;
+  const usual = school ? inSchool : weekday;
   for (const [name, offset] of [['Public holidays', 0], ['Day before a public holiday', 1], ['Day after a public holiday', -1]] as const) {
     const i = lines.findIndex((line) => line.startsWith(`${name}: `));
-    if (i < 0 || hoursOf(lines[i]) === hoursOf(lines[weekday])) continue;
+    if (i < 0 || hoursOf(lines[i]) === hoursOf(lines[usual])) continue;
     const kind = holidayKind(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset)), areas);
-    if (kind) return kind === 'all' ? i : -1;
+    if (kind) return kind === 'all' && !school ? i : -1;
   }
-  return weekday;
+  return usual;
 }
 
 /**
  * The week written out for the card ('Monday: 08:00–12:00, 13:30–18:00', 'Sunday: Closed'), and after it the public
- * holidays where the place names them, and the days before and after them; [] when not understood.
+ * holidays where the place names them, the days before and after them, and the weekdays whose hours in the school
+ * holidays differ ('Monday in school holidays: 09:00–12:00'); [] when not understood.
  */
 export function weekLines(value: string | null | undefined): string[] {
   const hours = parsed(value);
@@ -241,5 +263,6 @@ export function weekLines(value: string | null | undefined): string[] {
   const line = (name: string, spans: Span[]) => `${name}: ${spans.length
     ? spans.map(([a, b]) => (a === 0 && b >= 1440 ? 'Open 24 hours' : `${hhmm(a)}–${hhmm(b)}`)).join(', ') : 'Closed'}`;
   return [...hours.week.map((spans, d) => line(DAY_NAMES[d], spans)), ...(hours.holiday ? [line('Public holidays', hours.holiday)] : []),
-    ...(hours.eve ? [line('Day before a public holiday', hours.eve)] : []), ...(hours.morrow ? [line('Day after a public holiday', hours.morrow)] : [])];
+    ...(hours.eve ? [line('Day before a public holiday', hours.eve)] : []), ...(hours.morrow ? [line('Day after a public holiday', hours.morrow)] : []),
+    ...(hours.school || []).flatMap((spans, d) => (same(spans, hours.week[d]) ? [] : [line(`${DAY_NAMES[d]} in school holidays`, spans)]))];
 }
