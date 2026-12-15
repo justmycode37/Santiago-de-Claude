@@ -8,6 +8,7 @@
 // every vertex within REACH_M, on foot.
 import type { StopCall } from '../../kante-api.ts';
 import { categoryMode } from '../../line-colors.ts';
+import { WalkKind } from '../../gen/kante/v1/engine_api.js';
 import { fromSwiss, swissParts } from '../../swiss-time.ts';
 
 /** [lon, lat] */
@@ -302,6 +303,27 @@ export function valleyStop(o: { best: Rides; list: Rides[] }): StopCall | null {
   }
   return null;
 }
+
+/** Whether the trip's via (journey.via: `kanteId`, its station, if one) is on the lifts down of the first of the
+ *  journeys that starts with them (valleyStop()): a stop of theirs before the valley stop, or a place walked to
+ *  between them. Skiing or riding down to the valley stop passes it by (and the journeys on from there would ride back
+ *  up to it): no Ski down, Ride down then. */
+export function viaOnLifts(o: { best: ViaRides; list: ViaRides[] }, via: { kanteId?: string } | null): boolean {
+  if (!via) return false;
+  for (const j of [o.best, ...o.list]) {
+    let end = -1;
+    for (const [i, p] of j.parts.entries()) {
+      if (p.type !== 'ride') continue;
+      if (categoryMode(p.line.category) !== 'cable') break;
+      end = i;
+    }
+    if (end < 0) continue;
+    return j.parts.slice(0, end + 1).some((p, i) => (p.type === 'walk' ? p.kind === WalkKind.TO_VIA
+      : !!via.kanteId && p.stops.slice(0, i === end ? -1 : undefined).some((s) => s.quay?.stationId === via.kanteId)));
+  }
+  return false;
+}
+type ViaRides = { parts: ({ type: 'walk'; kind?: number } | { type: 'ride'; line: { category: string }; stops: StopCall[] })[] };
 
 /** Top stations this close are one (two lifts that meet there): the journeys to either get off at the same stop. */
 const STATION_M = 100;

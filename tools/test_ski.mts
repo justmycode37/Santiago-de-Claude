@@ -7,7 +7,7 @@
 //
 //   node tools/test_ski.mts
 import fs from 'node:fs';
-import { areasAt, skiRoute, skiRouteOptions, skiStations, skiTimes, distM, downAt, valleyStop, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
+import { areasAt, skiRoute, skiRouteOptions, skiStations, skiTimes, distM, downAt, valleyStop, viaOnLifts, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
 import { loadedThere, pickArea, startOn, triedIn } from '../src/extensions/mtb/plan.ts';
 import { trackFix, addStretch, tally, measuredKmh, sanitize, MAX_DAYS, type History, type Tracker } from '../src/extensions/ski/track.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
@@ -210,6 +210,15 @@ const valley = (best: Trip, ...list: Trip[]) => valleyStop({ best, list: [best, 
 check(valley(trip(walk, ride('PB', 'Mid'), walk, ride('GB', 'Valley'), walk, ride('B', 'Village'), ride('GB', 'Other'))) === 'Valley', 'a cable car, then a gondola: down at the gondola\'s foot');
 check(valley(trip(ride('B', 'Village')), trip(ride('FUN', 'Foot'), ride('IR', 'City'))) === 'Foot', 'the first that starts with a lift (the one shown first by bus)');
 check(valley(trip(walk), trip(ride('B', 'Village'), ride('GB', 'Up'))) === null, 'none starts with a lift: none');
+// the trip's via on the lifts down (none then: skiing down passes it by), or on from the valley stop (Ski down goes through it)
+const lift = (category: string, ...stops: string[]) => ({ type: 'ride', line: { category }, stops: stops.map((s) => ({ quay: { stationId: s } })) });
+const viaIn = (via: { kanteId?: string } | null, ...parts: object[]) => viaOnLifts({ best: trip(...parts) as never, list: [] }, via);
+const lifts = [lift('PB', 'st:top', 'st:mid'), walk, lift('GB', 'st:mid2', 'st:valley'), lift('IR', 'st:valley', 'st:town', 'st:city')];
+check(viaIn({ kanteId: 'st:mid' }, ...lifts) && viaIn({ kanteId: 'st:mid2' }, ...lifts), 'a via where the lifts change: on the way down');
+check(!viaIn({ kanteId: 'st:valley' }, ...lifts), 'the valley stop itself: Ski down gets there');
+check(!viaIn({ kanteId: 'st:town' }, ...lifts) && !viaIn(null, ...lifts), 'a via on from the valley, or none: Ski down');
+check(viaIn({}, lift('PB', 'st:top', 'st:mid'), { type: 'walk', kind: 5 }, { type: 'walk' }, lift('GB', 'st:mid2', 'st:valley')), 'a place walked to between the lifts: on the way down');
+check(!viaIn({}, ...lifts.slice(0, 3), { type: 'walk', kind: 5 }), 'a place walked to from the valley stop: Ski down');
 const hm = (t: number) => `${swissParts(t).date} ${swissParts(t).time}`;
 check(hm(downAt({ date: '', time: '' }, fromSwiss('2026-12-13', '11:00') + 20_000, 840)) === '2026-12-13 11:15', 'now: 14 min later, to the next minute');
 check(hm(downAt({ date: '', time: '' }, fromSwiss('2026-12-13', '23:50'), 900)) === '2026-12-14 00:05', 'past midnight: the next day');

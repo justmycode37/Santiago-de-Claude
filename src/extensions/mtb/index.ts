@@ -28,7 +28,7 @@ import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../../swiss-time.t
 import type { ExtensionContext } from '../api.ts';
 import type { JourneyEnd, JourneyTrip } from '../slots.ts';
 import { badges, firstIn, lastStop, quayKey, rideEnd, skiSeason, upMin } from '../journey-rows.ts';
-import { askedAt, downAt, valleyStop } from '../ski/route.ts';
+import { askedAt, downAt, valleyStop, viaOnLifts } from '../ski/route.ts';
 import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
@@ -649,11 +649,15 @@ let rideReq = 0;
 /** The trip Ride down set: planned from the valley stop, leaving `s` after `from` (ms: when riding starts); `origin`,
  *  where you ride down from (the trip's own start, which stays yours), and the trip's own time (`query`, JSON: planned
  *  again for another time, or to another place `to`, it is another trip). */
-let downTrip: { valley: End; from: number; s: number; origin: JourneyOrigin; to: JourneyDest; query: string } | null = null;
+let downTrip: { valley: End; from: number; s: number; origin: JourneyOrigin; to: JourneyDest; query: string; on: JourneyVia | null } | null = null;
+/** No other via than the trip's then (`was`): its stay may change, or it may go (passed, or taken away), but a via
+ *  picked elsewhere is another trip (planned again from its own ends, where it may be on the way down: viaOnLifts()). */
+const viaKept = (was: JourneyVia | null) => !journey.via || journey.via === was || sameEnds(journey.via, was);
 /** The time by bike, with the buffer, to the whole minute. */
 const rideS = (s: number) => Math.ceil((s + BUFFER_S) / 60) * 60;
 /** The trip Ride down set is still the one planned (from the valley stop, at the trip's own time). */
-const downOn = () => !!downTrip && journey.dest === downTrip.to && journey.origin?.ll === downTrip.valley.ll && JSON.stringify(journey.query) === downTrip.query;
+const downOn = () => !!downTrip && journey.dest === downTrip.to && journey.origin?.ll === downTrip.valley.ll && JSON.stringify(journey.query) === downTrip.query
+  && viaKept(downTrip.on);
 /** The trip's journeys from the valley stop, leaving at `t` (ms): the start in the search and the time chip stay
  *  yours (you, or the place picked; your time); only the plan is from the stop, at its time. `own`: where you ride
  *  down from (what the trip's history entry keeps). */
@@ -685,7 +689,8 @@ const reserve = (c: Journey) => (bikeReservation(c) ? ' · bike reservation need
 function planDown({ origin, dest, query, options: o }: JourneyTrip) {
   // from a bike area (boxes overlap: any there, nearest first) to a place outside them
   const c = areasAt(areas, loaded, origin.ll, MARGIN), stop = valleyStop(o);
-  if (!c.length || c.some((a) => inBox(dest.lngLat, a.b, MARGIN))) { downs.set(o, null); return; }
+  // (nor when the trip's via is on the lifts down: riding down passes it by)
+  if (!c.length || c.some((a) => inBox(dest.lngLat, a.b, MARGIN)) || viaOnLifts(o, journey.via)) { downs.set(o, null); return; }
   // (none starts with a lift yet: Earlier and Later add journeys to the same list, asked again at the next drawing)
   const pos = stop?.quay ? ll(stop.quay.pos) : null;
   if (!stop || !pos) return;
@@ -737,7 +742,7 @@ function rideDown(o: JourneyOptions, origin: JourneyTrip['origin'], d: Down) {
   if (!layer || journey.options !== o || !journey.dest) return;
   const picked = searchState.tripStart, t = downAt(journey.query, nowMs(), d.s);
   if (!fromValley(t, d.valley, origin)) return;
-  downTrip = { valley: d.valley, from: t - d.s * 1000, s: d.s, origin, to: journey.dest, query: JSON.stringify(journey.query) };
+  downTrip = { valley: d.valley, from: t - d.s * 1000, s: d.s, origin, to: journey.dest, query: JSON.stringify(journey.query), on: journey.via };
   // the way down from where the trip started: the start picked, else you (where you are now), else where it was planned
   start = picked ? { title: picked.title, ll: picked.lngLat } : userLngLat ? null : { title: origin.label, ll: origin.ll };
   onJourney(d.valley);
@@ -820,12 +825,12 @@ let theres = new WeakMap<JourneyOptions, There | null>();
 /** The trip Ride there set: to the stop at `pos` in place of the place `to`, from `origin` at the trip's time (`query`,
  *  JSON), as then. Planned again from elsewhere (from you again: wherever you are now) or for another time, it is
  *  another trip. */
-let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string; via: JourneyVia | null } | null = null;
+let thereTrip: { pos: LL; to: JourneyDest; origin: JourneyOrigin | null; query: string; via: JourneyVia | null; on: JourneyVia | null } | null = null;
 /** The trip's via at the stop Ride there goes to, which the stop took the place of (trip-ends.ts): its row, with the
  *  least stay there before riding on (bikeEnd()), as the timeline has a via's (sheet-content.ts). */
 const viaRow = (t: number) => { const v = thereTrip?.via; return v ? [placeRow(t, v.title, 'via', v.stayS ? `Via · stay at least ${kDur(v.stayS)}` : 'Via')] : []; };
 const thereOn = () => !!thereTrip && journey.dest?.lngLat === thereTrip.pos && JSON.stringify(journey.query) === thereTrip.query
-  && sameOrigin(journey.origin, thereTrip.origin);
+  && sameOrigin(journey.origin, thereTrip.origin) && viaKept(thereTrip.on);
 
 /** The time by bike the bike card offers from `from` (mtbRouteOptions(): the quickest), with a trail in it, s; null: none. */
 function rideFrom(area: MtbArea, from: LL, to: LL, sp: Speed) {
@@ -936,7 +941,7 @@ function rideThere(o: JourneyOptions, area: string, to: JourneyDest, stop: StopC
   const pos = ll(stop.quay!.pos), via = journey.via;
   if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to })) return;
   // (a via at the stop goes, as the destination's would: kept here, its stay spent before riding on, given back with the place)
-  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), via: journey.via === via ? null : via };
+  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), via: journey.via === via ? null : via, on: journey.via };
   start = { title: stopName(stop), ll: pos, area };
   onJourney({ title: to.title, ll: to.lngLat, area, trip: thereOn });
 }

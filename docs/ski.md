@@ -67,7 +67,9 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   way, from when the journey's last ride gets to the stop. With a via (journeys.md), the rows' journeys go through it;
   a via at the stop (its station) is left only after its stay: the row counts it, and tapped, the stop takes the via's
   place as the destination would, its row and stay kept in the timeline before the way on skis, the via given back
-  when the trip gets its own end back.
+  when the trip gets its own end back. No Ski down when the via is on the lifts down (skiing passes it by:
+  `viaOnLifts`); a via picked elsewhere while a way on skis is on show is another trip (its stay changed, or it gone,
+  is not).
 - **With the bike add-on on too**, Ski down and Ski there are offered only in ski season, December to April, by the
   Swiss date of the journey's departure (the bike rows from May to November: [mtb.md](mtb.md)).
 - **A journey's way on skis goes** with its trip (the `journey.changed` extension point): the trip closed, another
