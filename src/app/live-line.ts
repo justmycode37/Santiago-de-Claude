@@ -1,9 +1,10 @@
 // ---- The live line in the sheet's header: "120 m to Platform 7 · S1 in 4 min", "On 10 · 3 stops to Bern" ----
 import { rideStopLabel } from '../ride-overview.ts';
-import { busExit, continuingStraight } from '../walk-start.ts';
+import { busExit, continuingStraight, type HillCue } from '../walk-start.ts';
 import { distM } from '../geo.ts';
 import { PLATFORMS } from './platforms.ts';
-import { gpsOn, recentFixList, userLngLat } from './location.ts';
+import { walkingGrade } from './walk-slope.ts';
+import { gpsOn, recentFixList, takenFix, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stopName, stopUic, type JourneyStep, type JourneyChangeStep, type JourneyRideStep } from './journey-steps.ts';
 import { journeyProgress, rideGone, stopKms, tripLayout } from './tracking.ts';
@@ -91,15 +92,16 @@ function busCue(ride: JourneyRideStep, walk: JourneyStep | undefined, aboard: bo
   return end ? h('span', 'guide-exit', aboard ? `When you get off, head toward the ${end} of the bus` : `Head toward the ${end} of the bus`) : null;
 }
 
-function boarding(r: JourneyRideStep, now: number, distance?: number, cue?: HTMLElement | null) {
+function boarding(r: JourneyRideStep, now: number, distance?: number, cue?: HTMLElement | null, grade?: HillCue | null) {
   const waiting = distance == null || distance < 30;
   const target = boardName(r);
   const station = stopName(r.s.from);
   const signed = target !== station;
   const far = distance != null && distance > 400;
   const to = far || !signed ? place(station) : target;
-  return guide([waiting ? null : 'Walk to ', to],
-    waiting ? null : fmtDist(distance), far && signed ? target : null, kBadge(r.s.line, 'lg'), place(r.s.headsign),
+  const hill = !waiting && grade;
+  return guide(hill || [waiting ? null : 'Walk to ', to],
+    waiting ? null : fmtDist(distance), hill ? to : null, far && signed ? target : null, kBadge(r.s.line, 'lg'), place(r.s.headsign),
     leaves(r.t0!, now, r.s), lateTag(lateMin(r.s.from, 'dep')), platChange(r), waiting ? null : cue ?? null);
 }
 function onRide(st: JourneyRideStep, n: number, kind: 'gps' | 'est', following: boolean): LiveLine {
@@ -161,22 +163,30 @@ export function liveParts(now: number, following = false): LiveLine | null {
       return onRide(st, n, 'gps', following);
     }
     const r = st.nextRide;
-    let cue: HTMLElement | null = null;
+    let cue: HTMLElement | null = null, grade: HillCue | null = null;
     if (following && !t.guess && st.walks?.[0] && !st.reroute) {
       const prev = journey.steps[t.i - 1];
-      if (prev?.type === 'ride' && t.kmIn < .010 && prev.t1 != null && Math.abs(now - prev.t1) < 45000
+      if (prev?.type === 'ride' && t.kmIn < .012 && prev.t1 != null && Math.abs(now - prev.t1) < 45000
           && userLngLat && prev.arrLL && distM(userLngLat, prev.arrLL) < 15) {
         cue = busCue(prev, st, false);
+      }
+      if (!cue && t.kmIn < .012) {
+        grade = walkingGrade(st.walks[0], takenFix(), Date.now());
       } else if (t.kmIn >= .012 && t.kmIn <= .035 && continuingStraight(st.walks[0], t.kmIn * 1000, recentFixList(), Date.now())) {
         cue = h('span', 'guide-exit', 'Continue straight');
       }
     }
-    if (st.final || !r) return { kind: 'gps', parts: following ? guide(['Walk to ', st.toName ? place(st.toName) : 'your destination'], fmtDist(left), cue) : [`${fmtDist(left)} to ${st.toName || 'your destination'}`] };
+    if (st.final || !r) {
+      if (!following) return { kind: 'gps', parts: [`${fmtDist(left)} to ${st.toName || 'your destination'}`] };
+      const dest = st.toName ? place(st.toName) : 'your destination';
+      if (grade) return { kind: 'gps', parts: guide(grade, h('span', null, fmtDist(left), ' to ', dest)) };
+      return { kind: 'gps', parts: guide(['Walk to ', dest], fmtDist(left), cue) };
+    }
     const board = boardName(r);
     const where = left < 30 ? `At ${board} ·` : `${fmtDist(left)} to ${board} ·`;
     const hr = left >= 30 ? hurry(left, r, now, st.reroute && st.reroute.sPerM) : null;
     return { kind: 'gps', rest: hr ? hr.text : '', restLevel: hr && hr.level,
-      parts: following ? boarding(r, now, left, cue) : [h('span', 'live-lead', where, kBadge(r.s.line)), ` ${leaves(r.t0!, now, r.s)}`, lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };
+      parts: following ? boarding(r, now, left, cue, grade) : [h('span', 'live-lead', where, kBadge(r.s.line)), ` ${leaves(r.t0!, now, r.s)}`, lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };
   }
   // no GPS: from the live timetable
   const ride = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && now >= st.t0 && now <= st.t1!);

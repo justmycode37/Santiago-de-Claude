@@ -2,7 +2,7 @@
 // a stop can run either way. Only a recorded platform direction can tell us
 // which end is the front, and the specific service must agree on both sides.
 import { angDiff } from './compass.ts';
-import { bearingDeg, cumKm, distM, pointAtKm, type LngLat } from './geo.ts';
+import { bearingDeg, cumKm, distM, offset, pointAtKm, projectOnSeg, type LngLat } from './geo.ts';
 import type { Fix } from './gps-filter.ts';
 import { ll, Mode, QuayPrecision, type StopCall, type Trip } from './kante-api.ts';
 import type { PlatformEdge } from './platform-index.ts';
@@ -94,4 +94,53 @@ export function continuingStraight(path: Footpath, metres: number, fixes: Fix[],
       (z.speed == null || z.speed >= .6) && (z.course == null || Math.abs(angDiff(course, z.course)) <= 35);
   }
   return false;
+}
+
+export interface StreetSegment { a: LngLat; b: LngLat; separated: boolean }
+export type HillCue = 'Walk uphill' | 'Walk downhill';
+
+// Only on an unambiguous stretch of street. Check both sides of the GPS
+// estimate, including a possible start a little behind the route's first point.
+// Terrain is the ground below a bridge or above a tunnel, not the walking surface.
+export function hillStart(path: Footpath, height: (p: LngLat) => number, streets: () => StreetSegment[]): HillCue | null {
+  const point = startOf(path, 65);
+  if (!point) return null;
+  const origin = point(0), course = bearingDeg(origin, point(30)), rad = course * Math.PI / 180;
+  const east = Math.sin(rad), north = Math.cos(rad);
+  const along = (m: number) => m < 0 ? offset(origin, m * east, m * north) : point(m);
+  for (let m = 0; m < 30; m += 5) {
+    const a = point(m), b = point(m + 10);
+    if (distM(a, b) < 8 || Math.abs(angDiff(bearingDeg(a, b), course)) > 30) return null;
+  }
+
+  // A pronounced grade over 30 m, already evident at 17 m and still
+  // going the same way at 50 m. A side slope beside a flat path doesn't count.
+  const sign = Math.sign(height(point(30)) - height(origin));
+  if (!sign) return null;
+  for (let m = -15; m <= 15; m += 5) {
+    for (const side of [0, -3, 3]) {
+      const at = (d: number) => height(offset(along(m + d), side * north, -side * east));
+      const h = at(0);
+      if (!(sign * (at(30) - h) >= 2.4 && sign * (at(17) - h) >= .68 && sign * (at(50) - h) >= 1.5)) return null;
+    }
+  }
+
+  // Require a matching street through the possible start positions and veto
+  // a fork, crossing or separate level nearby, even if one arm slopes more.
+  const checks = Array.from({ length: 11 }, (_, i) => along(i * 5 - 15));
+  const covered = new Set<number>();
+  for (const { a, b, separated } of streets()) {
+    const d = projectOnSeg(origin, a, b).d;
+    if (d > 73) continue;
+    const angle = Math.abs(angDiff(course, bearingDeg(a, b)));
+    const aligned = Math.min(angle, 180 - angle) <= 30;
+    if (d <= 20 && (separated || !aligned)) return null;
+    if (!aligned && !separated) continue;
+    for (const [i, p] of checks.entries()) {
+      if (projectOnSeg(p, a, b).d > 7) continue;
+      if (separated) return null;
+      covered.add(i);
+    }
+  }
+  return covered.size === checks.length ? sign > 0 ? 'Walk uphill' : 'Walk downhill' : null;
 }

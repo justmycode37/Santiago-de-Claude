@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { create } from '@bufbuild/protobuf';
 import { coord, Mode, QuayPrecision } from '../src/kante-api.ts';
 import { TripSchema } from '../src/gen/kante/v1/engine_pb.js';
-import { offset, type LngLat } from '../src/geo.ts';
-import { busExit, continuingStraight } from '../src/walk-start.ts';
+import { localFrame, offset, type LngLat } from '../src/geo.ts';
+import { busExit, continuingStraight, hillStart } from '../src/walk-start.ts';
 
 const origin: LngLat = [7.43223, 46.93760];
 const north = (m: number) => offset(origin, 0, m);
@@ -52,3 +52,22 @@ assert(!continuingStraight(path, 16, fixes.map(f => ({ ...f, course: 180 })), no
 assert(!continuingStraight(path, 16, fixes.map(f => ({ ...f, ll: offset(f.ll, 10, 0) })), now));
 assert(!continuingStraight({ ...path, coords: [origin, north(21), offset(origin, 25, 21)] }, 16, fixes, now));
 console.log('Bus orientation and confirmation of the first steps passed');
+
+const street = { a: north(-25), b: north(100), separated: false };
+const hill = { net: true, coords: [origin, north(22), north(100)] };
+const { toXY } = localFrame(origin);
+const rise = (p: LngLat) => toXY(p)[1] * .10;
+assert.equal(hillStart(hill, rise, () => [street]), 'Walk uphill');
+assert.equal(hillStart(hill, p => -rise(p), () => [street]), 'Walk downhill');
+assert.equal(hillStart(hill, p => rise(p) * .7, () => [street]), null);
+assert.equal(hillStart(hill, p => toXY(p)[0] * .2, () => [street]), null);
+assert.equal(hillStart(hill, p => Math.abs(rise(p)), () => [street]), null);
+assert.equal(hillStart(hill, p => Math.min(rise(p), 1), () => [street]), null);
+assert.equal(hillStart(hill, () => NaN, () => [street]), null);
+assert.equal(hillStart(hill, rise, () => []), null);
+assert.equal(hillStart(hill, rise, () => [{ ...street, separated: true }]), null);
+assert.equal(hillStart(hill, rise, () => [street, { ...street, a: north(12), b: offset(origin, 20, 12) }]), null);
+assert.equal(hillStart({ ...hill, approxTo: 1 }, rise, () => [street]), null);
+assert.equal(hillStart({ ...hill, levels: [0, 1, 1] }, rise, () => [street]), null);
+assert.equal(hillStart({ ...hill, coords: [origin, north(12), offset(origin, 80, 12)] }, rise, () => [street]), null);
+console.log('Uphill and downhill starts passed');
