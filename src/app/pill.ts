@@ -377,12 +377,14 @@ async function accept() {
   if (!o || o.req !== journey.req || o.dest !== journey.dest || !KANTE || accepting) return;
   accepting = true;
   seen = null;
+  // (the via as it was asked for: once taken, the journey goes through it no more if it was behind, or with what is left of its stay)
   let opts: JourneyOptions | null = null, down = false, trip = o.trip;
+  const via = viaAhead();
   try {
     let at = o.tripAt;
     const fresh = await KANTE.trip(trip.tripId, trip.serviceDate).catch(() => null);
     if (fresh) { trip = fresh; at = Date.now(); tripCache.set(o.key, { trip, at }); }
-    try { opts = await KanteJourney.onboard(trip, at, o.match.lastSeq, o.match.nextSeq, o.dest, nowMs() / 1000, viaAhead()); }
+    try { opts = await KanteJourney.onboard(trip, at, o.match.lastSeq, o.match.nextSeq, o.dest, nowMs() / 1000, via); }
     catch (e) { down = true; }
   } finally { accepting = false; }
   if (o.req !== journey.req || o.dest !== journey.dest || !following()) return;
@@ -392,6 +394,7 @@ async function accept() {
       : `${lineLabel(r0 ? r0.line : KANTE_LIVE.journeyLike(trip.line))} no longer gets you there in time: route not changed`, 5000);
     return;
   }
+  if (journey.via && via !== journey.via) setVia(via, false);
   // shown as a journey picked from the list is (sheet-content.ts showOption())
   const id = ++journey.req;
   journey.options = opts;
@@ -769,9 +772,10 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   }
   askedStartFor = null;
   // an engine without via stations would plan as if there were none: the via goes (a link's, a reload's), and says so.
-  // (Its features are waited for: a link or a reload plans before the meta has answered.)
+  // (Its features are waited for: a link or a reload plans before the meta has answered. Still unknown, the meta not
+  // answering, it goes too: the plan may come from an older engine all the same.)
   if (journey.via && !KANTE.ok()) { await KANTE.ready(true); if (id !== journey.req) return; }
-  if (journey.via && KANTE.ok() && !KANTE.has('via')) { setVia(null, false); showToast("Via stops aren't available right now"); }
+  if (journey.via && !KANTE.has('via')) { setVia(null, false); showToast("Via stops aren't available right now"); }
   const from = journey.origin.ll, asked = journey.origin.query || journey.query; // (a start reached first: its own time)
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)

@@ -703,7 +703,8 @@ function planDown({ origin, dest, query, options: o }: JourneyTrip) {
   const d: Down = { valley: { title: stopName(stop), ll: pos, area: id, down: true, trip: () => downOn() }, s: rideS(r.s), ride: r.s };
   downs.set(o, d);
   const t = downAt(query, nowMs(), d.s);
-  KanteJourney.plans(pos, dest, { mode: 'dep', date: swissDate(t), time: swissHm(t) }).catch(() => null).then((on) => {
+  // (through the trip's via station, as the journey from the valley a tap plans goes)
+  KanteJourney.plans(pos, dest, { mode: 'dep', date: swissDate(t), time: swissHm(t) }, undefined, journey.via).catch(() => null).then((on) => {
     d.on = on;
     if (layer && journey.options === o) refreshList(); // (switched off, or another trip meanwhile: nothing to draw)
   });

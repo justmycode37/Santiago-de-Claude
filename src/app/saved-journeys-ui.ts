@@ -37,13 +37,15 @@ function toKeep(s: SharedJourney) {
   const id = first?.s.from.quay?.stationId;
   const dep = station ? first.t0! : journeyStart();
   const from = station ? { title: stopName(first.s.from) || s.from.title, lngLat: ll0, ...(id?.startsWith('st:') ? { kanteId: id } : {}) } : s.from;
+  // (walked to the via station from there: it is the start now, so the via goes; its stay is in the train's time)
+  const { via, ...rest } = s, keepVia = via && !(station && via.kanteId === id) ? { via } : {};
   // (the headline from the station, then)
   const description = journeyDescription().replace(/^\S+/, fmtTime(dep));
   // (from the station, departing: looked for from a minute before its train is timetabled, not from the walk's start,
   // too early to reach it on a busy line; the engine counts 30 s to get onto the platform from a spot)
   const planned = station && s.mode === 'dep' ? planMs(first.s.from, 'dep') : null;
   const at = planned ? Math.floor(planned / 1000) - 60 : s.at;
-  return { j: { ...s, from, at, description, options: journey.sharedBySender ? s.options : undefined }, dep: Math.round(dep / 1000), arr: Math.round(journeyEnd() / 1000) };
+  return { j: { ...rest, ...keepVia, from, at, description, options: journey.sharedBySender ? s.options : undefined }, dep: Math.round(dep / 1000), arr: Math.round(journeyEnd() / 1000) };
 }
 function paint(b: HTMLButtonElement) {
   const s = shownJourney(), now = nowMs();

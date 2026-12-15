@@ -44,7 +44,9 @@ export interface Journey extends ApiJourney {
 }
 export type JourneyPart = JourneyRide | JourneyWalk;
 /** A walk of the journey: the engine's walk leg, marked as a walk among the rides. */
-export type JourneyWalk = Walk & { type: 'walk' };
+/** waitS: the first walk after the last ride, from the via station: the stay there before it leaves (as the engine
+ *  has it: its leave after the ride's arrival), seconds. */
+export type JourneyWalk = Walk & { type: 'walk'; waitS?: number };
 /** The routing options as the app sends them, from the traveller's settings (KanteJourney.options()): the engine's
  *  PlanOptions with every one the settings decide set. */
 export interface RoutingOptions {
@@ -331,13 +333,14 @@ function journeyOf(j: ApiJourney): Journey {
     groups.push({ ...walk, type: 'walk' });
   });
   const parts = groups.map((g): JourneyPart => (Array.isArray(g) ? rideOf(g) : g));
-  // the arrival as timetabled (the pill marks a later live arrival): the last ride's, plus the seconds of the walk
-  // after it, to the nearest minute
+  // the arrival as timetabled (the pill marks a later live arrival): the last ride's, plus the stay at a via station
+  // walked on from and the seconds of the walk after it, to the nearest minute
   let arrival = j.arr;
   const last = parts.map((p) => p.type === 'ride').lastIndexOf(true);
   if (last >= 0) {
-    const end = (parts[last] as JourneyRide).to;
+    const end = (parts[last] as JourneyRide).to, walk = parts[last + 1] as JourneyWalk | undefined;
     arrival = end.aimedArr ?? end.arr!;
+    if (walk && end.arr != null && walk.dep > end.arr) arrival += walk.waitS = walk.dep - end.arr;
     parts.slice(last + 1).forEach((p) => { arrival += shownSecs(p as JourneyWalk); });
     arrival = Math.round(arrival / 60) * 60;
   }

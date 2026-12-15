@@ -885,6 +885,18 @@ console.log('23. the arrival adds the walk\'s seconds, then rounds (review findi
   check(JS.journeyEnd() === T(33) * 1000 && st.t1 === T(33) * 1000, `arriving ${(JS.journeyEnd() / 1000 - T(30)) / 60} min after the train's minute, not 2 (40 s + 143 s = 3 min 3 s)`);
 }
 
+console.log('23b. the walk on from a via station after its stay: the arrival counts the stay');
+{
+  // arriving at 0:20, a stay of 10 min, then a walk of 3 min: 0:33, not 0:23
+  app();
+  const P: LngLat = east(B, 150);
+  const steps = await show([rideLeg('t1', callAt(0, quayAt('q1', A, '1', 0, 'st:8503000'), undefined, T(5)), callAt(1, quayAt('q7', B, '7'), T(20))),
+    walkLeg('egress', point(B, quayAt('q7', B, '7')), point(P), T(30), 180)], P);
+  const c = S.journey.conn as { t1: number }, st = steps.find((x) => x.type === 'walk' && x.final)!;
+  check(c.t1 === T(33) * 1000 && st.t0 === T(30) * 1000 && JS.journeyEnd() === T(33) * 1000,
+    `arriving at ${(c.t1 / 1000 - T(0)) / 60} (journey) and ${(JS.journeyEnd() / 1000 - T(0)) / 60} (steps), the walk leaving at ${(st.t0! / 1000 - T(0)) / 60}`);
+}
+
 console.log('24. requay(): a change with no walk whose platform moves a floor while the ride\'s other end moves too (review Neon 3)');
 {
   const c = app();

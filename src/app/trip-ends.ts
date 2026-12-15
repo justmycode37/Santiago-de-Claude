@@ -154,13 +154,14 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
 }
 // The station the trip goes through, as the SBB app's "Via": a station (the engine's, 'st:…'), neither end, with the
 // least time to stay there (0: you may stay seated through it). null: none, its row closed. plan: the trip planned
-// again with it (not as a trip is opened anew, which plans by itself).
+// again with it (not as a trip is opened anew, which plans by itself). dest: the destination it is not to be (a trip
+// opened with both ends: its own, not the one on show).
 const viaStay = document.getElementById('viaStay') as HTMLSelectElement;
-export function setVia(v: JourneyVia | null, plan = true): boolean {
+export function setVia(v: JourneyVia | null, plan = true, dest = journey.dest): boolean {
   if (v && !v.kanteId.startsWith('st:')) return false;
   // a trip from "Your location" starts where you are: for a station picked (not one kept: a reload's, its stay changed)
   const here = !searchState.tripStart && plan && v && v.kanteId !== journey.via?.kanteId && userLngLat ? { title: '', lngLat: userLngLat } : null;
-  if (v && (sameEnds(v, searchState.tripStart || here) || sameEnds(v, journey.dest))) {
+  if (v && (sameEnds(v, searchState.tripStart || here) || sameEnds(v, dest))) {
     searchDone();
     closeSearch();
     setField('via', journey.via ? journey.via.title : '');
@@ -170,8 +171,15 @@ export function setVia(v: JourneyVia | null, plan = true): boolean {
   journey.via = v;
   setField('via', v ? v.title : '');
   document.body.classList.toggle('via-open', !!v);
+  // a stay not among the picker's (a link's own, what is left of one at the via station: live-line.ts replan()): an
+  // option of its own while it is the one, picked
+  viaStay.querySelector('option[data-own]')?.remove();
   viaStay.value = String(v ? v.stayS : 0);
-  if (v && viaStay.selectedIndex < 0) viaStay.add(new Option(kDur(v.stayS), String(v.stayS))); // (a link's own stay)
+  if (v && viaStay.selectedIndex < 0) {
+    const own = new Option(kDur(v.stayS), String(v.stayS), true, true);
+    own.dataset.own = '';
+    viaStay.add(own);
+  }
   document.getElementById('viaStayText')!.textContent = v && v.stayS ? `Stay ${kDur(v.stayS)}` : 'No stay';
   viaStay.closest('label')!.hidden = !v;
   if (v) viaMarker.setLngLat(v.lngLat).addTo(map);
@@ -214,7 +222,8 @@ export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJo
   searchState.tripStart = from;
   setField('from', from.title);
   startMarker.setLngLat(from.lngLat).addTo(map);
-  setVia(shared?.via ?? null, false); // (a link's, a saved journey's: its via; a recent trip goes without one)
+  // (a link's, a saved journey's: its via, not to be either of its ends; a recent trip goes without one)
+  if (!setVia(shared?.via ?? null, false, to)) setVia(null, false);
   journey.query = { mode: 'dep', date: '', time: '' };
   const taken = showDestinationJourney(to, !!shared, shared, saved && shared ? { query: sharedQuery(shared), restore: true } : undefined);
   if (!shared) rememberTrip();
@@ -261,7 +270,10 @@ export function start() {
   }
   layoutTop();
   // The search box left: the search closes, and the field shows what it stands for again
-  const leaveField = (f: SearchField) => {
+  // no via station picked: its row closes, "+ Via" again
+  const viaRow = inputs.via.closest('.trip-row')!;
+  const closeViaRow = () => { setField('via', ''); document.body.classList.remove('via-open'); updateWhenChip(); };
+  const leaveField = (f: SearchField, to?: EventTarget | null) => {
     // (the window losing focus to another app blurs the field too: the search is still open when you come back).
     // A street ↖ filled is let go with it: typed again another time, it is searched as typed (search-fill.ts)
     const closed = () => { searchLayer.closed(); filled.field = null; };
@@ -275,7 +287,7 @@ export function start() {
     const p = pointOf(f);
     if (p) setField(f, p.title);
     else if (f === 'from' && journey.dest) setField(f, ''); // the trip on show starts where you are
-    else if (f === 'via') { setField(f, ''); document.body.classList.remove('via-open'); updateWhenChip(); } // none picked: "+ Via" again
+    else if (f === 'via' && !(to instanceof Node && viaRow.contains(to))) closeViaRow(); // (not for its ✕: it stays to be pressed)
   };
   // the focus on a button of the list leaves it, and not for a field: as if the field had been left
   list.addEventListener('focusout', (e) => {
@@ -325,9 +337,11 @@ export function start() {
       // The focus moved onto a button in the list (☆, ↖, a category): TalkBack focuses a button as it presses it, and
       // a keyboard tabs there. The search stays open until the focus leaves the list (below).
       if (e.relatedTarget instanceof Node && list.contains(e.relatedTarget)) return;
-      leaveField(f);
+      leaveField(f, e.relatedTarget);
     });
     clears[f].addEventListener('pointerdown', (e) => e.preventDefault());
+    // (the via's ✕ left for elsewhere than its field, none picked: the row closes as the field's leaving would)
+    if (f === 'via') clears[f].addEventListener('blur', (e) => { if (!journey.via && !(e.relatedTarget instanceof Node && viaRow.contains(e.relatedTarget))) closeViaRow(); });
     clears[f].addEventListener('click', () => {
       searchState.field = f;
       searchState.results = [];
@@ -338,7 +352,7 @@ export function start() {
       clearTimeout(searchState.debounce);
       typeAheadOff();
       clearPlacePins();
-      if (f === 'via') { if (journey.via) setVia(null); input.blur(); return; } // the via stop goes, and its row (leaveField())
+      if (f === 'via') { if (journey.via) setVia(null); else closeViaRow(); input.blur(); return; } // the via stop goes, and its row
       // Home or Work being set, or the destination of a trip on show: only the text goes, the trip stays until
       // another place is picked (leaving the field brings its name back). The sheet's ✕ ends a trip, not this one
       // beside the field and the swap button.
@@ -364,7 +378,8 @@ export function start() {
     // straight there
     // (setting Home or Work: no categories, no list, the first result is the one)
     const setting = !!settingRole();
-    if (setting && !inputs[searchState.field].value.trim()) return; // nothing typed: no result of an earlier search saved
+    // nothing typed: no result of an earlier search saved, or taken for the via station (the list of the start's or the destination's)
+    if ((setting || searchState.field === 'via') && !inputs[searchState.field].value.trim()) return;
     const to = searchState.field === 'to' && !setting;
     const typed = to ? categoryForText(inputs.to.value) : null;
     const first = searchState.results[0];

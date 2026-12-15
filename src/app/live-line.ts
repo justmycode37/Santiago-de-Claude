@@ -145,7 +145,10 @@ export function replan() {
     setField('from', '');
     startMarker.remove();
   }
-  if (journey.via && !viaAhead()) setVia(null, false); // (past the via station: planned again with it, it would lead back there)
+  // past the via station, it goes (planned again with it, the trip would lead back there); there, its stay is what is
+  // left of it (asked for again, the engine would count the whole of it from now), and the chip says so
+  const via = journey.via && viaAhead();
+  if (journey.via && via !== journey.via) setVia(via, false);
   startJourney(journey.dest, true);
 }
 

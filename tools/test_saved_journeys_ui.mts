@@ -65,7 +65,7 @@ fake('../src/app/journey-nav.ts', { openSaved: nothing });
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
 const ui: { saveButton(): FakeButton | null; refreshSave(): void } =
   await import(new URL('../src/app/saved-journeys-ui.ts', import.meta.url).href);
-type Kept = { from: { title: string; lngLat: number[]; kanteId?: string }; at: number; description: string; options?: unknown };
+type Kept = { from: { title: string; lngLat: number[]; kanteId?: string }; at: number; description: string; options?: unknown; via?: { kanteId: string } };
 /** Saves the journey `s` with a tap: what is kept, and when it leaves and arrives. */
 function keep(s: object) {
   saved = []; toasts.length = 0; shown = { rides: 'ic|1', to: { title: 'Thun' }, options: { walk: 2 }, ...s };
@@ -82,6 +82,13 @@ check(k.dep === (T0 + 10 * MIN) / 1000 && k.arr === (T0 + HOUR) / 1000, 'leaves 
 check(k.j.at === (T0 + 8 * MIN) / 1000 - 60, 'planned from a minute before the timetabled departure');
 check(k.j.description === '07:10 · IC 8\nwalk 10 min', `the headline from the station: ${k.j.description.split('\n')[0]}`);
 check(k.j.options === undefined, 'options not kept when not found at the sender\'s pace');
+const via = (kanteId: string) => ({ title: 'V', lngLat: [7, 46], kanteId, stayS: 600 });
+k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: via('st:8507000') });
+check(k.j.from.kanteId === 'st:8507000' && !('via' in k.j), 'walked to the via station from "Your location": it is the start, the via goes');
+k = keep({ from: { title: 'Your location', lngLat: [7.43, 46.94] }, mode: 'dep', at: AT, via: via('st:8503000') });
+check(k.j.via?.kanteId === 'st:8503000', 'a via further on is kept');
+k = keep({ from: BERN, mode: 'dep', at: AT, via: via('st:8507000') });
+check(k.j.via?.kanteId === 'st:8507000', 'from a named start: the via is kept as asked');
 ride.depLL = undefined; quay.stationId = 'ch:1:sloid:7000';
 k = keep({ from: { title: 'Map centre', lngLat: [7.43, 46.94] }, mode: 'arr', at: AT });
 check(k.j.from.title === 'Bern' && k.j.from.lngLat.join() === '7.439,46.95' && !('kanteId' in k.j.from),

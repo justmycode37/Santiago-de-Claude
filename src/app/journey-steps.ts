@@ -246,29 +246,61 @@ export { kDur, kDurExact };
 export type StopTime = 'arr' | 'dep';
 const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const stopName = (c: StopCall) => c.quay?.stationName || '';
-/** Where the journey goes through its via station (journey.via, its 'st:…' id): the change there, else the ride that
- *  passes it seated, with the stop's place in that ride's `stops` (`k`). null: it does neither. */
+/** Where the journey goes through its via station (journey.via, its 'st:…' id): the change there (getting off, boarding,
+ *  or a walk of it ending there), else the ride that has it among its stops, with the stop's place in that ride's
+ *  `stops` (`k`): passed seated, boarded there (0: the first ride, walked to from the start) or left there (its last: the
+ *  last ride, the destination walked to from there). null: it does neither. */
 export function viaStep(steps: JourneyStep[], station: string): { i: number; k?: number } | null {
-  const at = (c: StopCall | undefined) => !!c && c.quay?.stationId === station;
-  const i = steps.findIndex((st) => st.type === 'change' && (at(st.prev.to) || at(st.next.from)));
+  const at = (c: { quay?: { stationId?: string } | null } | undefined) => !!c && c.quay?.stationId === station;
+  const i = steps.findIndex((st) => st.type === 'change' && (at(st.prev.to) || at(st.next.from) || !!st.engineWalks?.some((w) => at(w.to))));
   if (i >= 0) return { i };
   for (const [i, st] of steps.entries()) {
-    const k = st.type === 'ride' ? st.s.stops.findIndex((c, n) => n > 0 && n < st.s.stops.length - 1 && at(c)) : -1;
-    if (k > 0) return { i, k };
+    const k = st.type === 'ride' ? st.s.stops.findIndex(at) : -1;
+    if (k >= 0) return { i, k };
   }
   return null;
 }
-/** Whether `p` (journeyProgress()) is past the via station: its change over, or, passed seated, its stop reached (as
- *  the live line counts the stops ahead: within 30 m). A journey that does not go through it is not past it. */
+/** When you get to the via station (viaStep()), ms, and the step you are in then: the change there (its start, getting
+ *  off there; else the end of its walk), the walk before the ride boarded there, the ride that leaves you there. null:
+ *  passed seated, or no time. */
+export function viaArrival(steps: JourneyStep[], station: string): { i: number; t: number } | null {
+  const v = viaStep(steps, station), st = v && steps[v.i];
+  if (!v || !st) return null;
+  const done = (i: number, t: number | null | undefined) => (t != null ? { i, t } : null);
+  if (st.type === 'change') return done(v.i, st.prev.to?.quay?.stationId === station || !st.walkMin ? st.t0 : st.t1);
+  if (st.type !== 'ride') return null;
+  if (v.k === st.s.stops.length - 1) return done(v.i, st.t1);
+  const before = steps[v.i - 1];
+  return v.k === 0 && before && before.type === 'walk' ? done(v.i - 1, before.t1) : null;
+}
+/** Whether `p` (journeyProgress()) is past the via station: its change over, the ride boarded there begun, the ride
+ *  that leaves you there over, or, passed seated, its stop reached (as the live line counts the stops ahead: within
+ *  30 m). A journey that does not go through it is not past it. */
 export function viaBehind(steps: JourneyStep[], station: string, p: { i: number; kmIn: number } | null): boolean {
   const v = viaStep(steps, station);
   if (!v || !p) return false;
-  if (p.i !== v.i || v.k == null) return p.i > v.i;
-  const st = steps[v.i] as JourneyRideStep, n = st.stopIdx.filter((x) => x <= v.k!).length - 1; // (its stop, or the last one before it with a position)
+  const st = steps[v.i] as JourneyRideStep;
+  if (v.k == null || v.k === st.s.stops.length - 1) return p.i > v.i;
+  if (p.i !== v.i || v.k === 0) return p.i >= v.i;
+  const n = st.stopIdx.filter((x) => x <= v.k!).length - 1; // (its stop, or the last one before it with a position)
   return n >= 0 && !(stopKms(st)[n] > p.kmIn + 0.03);
 }
-/** journey.via while it is still ahead (null once past it): what the trip planned again on the way goes through. */
-export const viaAhead = () => (journey.via && !viaBehind(journey.steps, journey.via.kanteId, journeyProgress()) ? journey.via : null);
+/** The least stay at the via station still to come, s: once there (in the step you got there in, past the arrival:
+ *  viaArrival(), by the live times), less the time since, to the minute up; 0 once it is over. The engine counts a
+ *  stay from when the trip planned again gets there, so asked for the whole of it again, you would stay it twice. */
+export function viaStayLeft(steps: JourneyStep[], station: string, stayS: number, p: { i: number } | null, now: number): number {
+  const a = stayS ? viaArrival(steps, station) : null;
+  if (!a || !p || p.i !== a.i || now <= a.t) return stayS;
+  return Math.max(0, Math.ceil((stayS - (now - a.t) / 1000) / 60) * 60);
+}
+/** journey.via while it is still ahead (null once past it), with the stay left there (viaStayLeft()): what the trip
+ *  planned again on the way goes through. journey.via itself while its stay is as asked. */
+export function viaAhead() {
+  const via = journey.via, p = journeyProgress();
+  if (!via || viaBehind(journey.steps, via.kanteId, p)) return null;
+  const stayS = viaStayLeft(journey.steps, via.kanteId, via.stayS, p, nowMs());
+  return stayS === via.stayS ? via : { ...via, stayS };
+}
 // The station's UIC number ("8507000"), as platforms.js and the 3D models know it; else the engine's own id
 export const stopUic = (c: StopCall) => (KANTE && KANTE.uicOf(c.quay?.stationId)) || c.quay?.stationId || '';
 // The timetable's time at a stop, ms (null where the ride has none: no arrival where it starts)
@@ -409,6 +441,11 @@ export function buildSteps(conn: Journey, destTitle: string) {
 // A walk rerouted from where you are ends when you get there from there (its eta).
 export function applyLiveTimes(steps: JourneyStep[]) {
   let end: number | null = null;
+  // the walk to the destination leaves when you get there, from the via station after the stay there (JourneyWalk.waitS)
+  const off = (st: JourneyWalkStep, from: JourneyRide) => {
+    const t = liveMs(from.to, 'arr');
+    return t != null ? t + (st.engineWalks?.[0]?.waitS || 0) * 1000 : t;
+  };
   steps.forEach((st) => {
     if (st.type === 'ride') {
       st.t0 = liveMs(st.s.from, 'dep');
@@ -418,12 +455,12 @@ export function applyLiveTimes(steps: JourneyStep[]) {
       st.t0 = liveMs(st.prev.to, 'arr');
       st.t1 = st.reroute ? st.reroute.eta : st.walkMin > 0 ? st.t0! + st.walkMin * 60000 : liveMs(st.next.from, 'dep');
     } else if (st.type === 'walk' && st.reroute) {
-      if (st.final && st.from) st.t0 = liveMs(st.from.to, 'arr');
+      if (st.final && st.from) st.t0 = off(st, st.from);
       st.t1 = st.reroute.eta;
       if (st.final) end = st.t1;
     } else if (st.type === 'walk' && st.final) {
       if (st.from) {
-        st.t0 = liveMs(st.from.to, 'arr');
+        st.t0 = off(st, st.from);
         st.t1 = Math.round((st.t0! + (st.walkS != null ? st.walkS : st.min * 60) * 1000) / 60000) * 60000;
       }
       end = st.t1;

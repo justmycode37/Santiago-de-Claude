@@ -14,7 +14,7 @@ import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMo
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaAhead, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
+import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaAhead, viaArrival, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
@@ -36,7 +36,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-journeys-ui.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 import { followLayer, tripClosed, tripOpened } from './journey-nav.ts';
-import { setFollowing } from './trip-ends.ts';
+import { setFollowing, setVia } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
@@ -178,13 +178,17 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
       if (s && s.match.lastSeq >= match.lastSeq) match = s.match;
     }
   }
+  // (the via as it was asked for: once chosen, the journey goes through it no more if it was behind, or with what is
+  // left of its stay)
   let opts: JourneyOptions | null = null, down = false;
-  try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000, viaAhead()); }
+  const via = viaAhead();
+  try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000, via); }
   catch (e) { down = true; }
   if (!wanted(r, seq)) return;
   if (!opts) { set(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line }); return; }
   const conn = opts.best, pick = { ...p, trip, at, match };
   onboardConns.add(conn);
+  if (journey.via && via !== journey.via) setVia(via, false);
   r.state = { kind: 'chosen', conn, pick };
   openJourney(conn);
 }
@@ -745,8 +749,8 @@ export function placeRow(t: number | null | undefined, name: string, kind: 'from
     h('span', 'tl-rail', h('i', kind === 'to' ? 'od-pin' : 'od-ring')),
     h('span', 'tl-name', h('strong', null, name), note ? h('small', null, note) : null));
 }
-// The journey's via station (journey.via): the change there (buildBody()), or the stop of the ride that passes it
-// (rideBlock())
+// The journey's via station (journey.via): the change there or the ride boarded or left there (buildBody()), or the
+// stop of the ride that passes it (rideBlock())
 const viaAt = () => (journey.via ? viaStep(journey.steps, journey.via.kanteId) : null);
 function spareLine(st: JourneyChangeStep) {
   const { s, level, extra, short, est, text } = spareOf(st);
@@ -993,8 +997,9 @@ function rideBlock(st: JourneyRideStep, i: number) {
   // share) has no row of its own: it is said under the line instead.
   const turns = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign)))
     .map((l) => ({ k: s.seqIdx[s.legs.indexOf(l)].get(l.from!.seq) ?? -1, line: KanteJourney.line(l.line, l.headsign), to: l.headsign }));
-  // the via station, passed seated: said under the line, and its stop's row marked
-  const vs = viaAt(), viaK = vs && vs.i === i ? vs.k : undefined, viaCall = viaK != null ? list[viaK] : null;
+  // the via station, passed seated (not where it is boarded or left: a row of its own, buildBody()): said under the
+  // line, and its stop's row marked
+  const vs = viaAt(), viaK = vs && vs.i === i && vs.k && vs.k < list.length - 1 ? vs.k : undefined, viaCall = viaK != null ? list[viaK] : null;
   const shown = turns.filter((t) => t.k >= lo && t.k < hi);
   const goesOn = turns.filter((t) => !shown.includes(t));
   // the line the vehicle is at stop k; a row of another line than the one boarded has that line's colours
@@ -1112,13 +1117,20 @@ function buildBody() {
   tl.append(...ends('start'));
   const first = journey.steps[0];
   if (first && first.type === 'walk') tl.append(placeRow(first.t0, journey.from, 'from'));
-  const via = journey.via, vs = viaAt();
+  const via = journey.via, vs = viaAt(), va = via && viaArrival(journey.steps, via.kanteId);
   journey.steps.forEach((st, i) => {
-    // the via station: before the change there, with the least stay asked for
-    if (via && vs && vs.k == null && vs.i === i) tl.append(placeRow(st.t0, via.title, 'via', via.stayS ? `Via · stay at least ${kDur(via.stayS)}` : 'Via'));
+    // the via station, with the least stay asked for: before the change there or the first ride boarded there (walked
+    // to from the start); after the walk of a change that leads there from another station, and after the last ride
+    // that leaves you there (the destination walked to from there)
+    const walkedTo = st.type === 'change' && !!st.walkMin && st.prev.to?.quay?.stationId !== via?.kanteId;
+    const end = !via || !vs || vs.i !== i ? null : vs.k == null ? (walkedTo ? 'after' : 'before') : vs.k === 0 ? 'before'
+      : st.type === 'ride' && vs.k === st.s.stops.length - 1 ? 'after' : null;
+    const viaRow = () => placeRow(va ? va.t : end === 'after' ? st.t1 : st.t0, via!.title, 'via', via!.stayS ? `Via · stay at least ${kDur(via!.stayS)}` : 'Via');
+    if (end === 'before') tl.append(viaRow());
     if (st.type === 'ride') tl.append(rideBlock(st, i));
     else if (st.type === 'change' && ladderOf(st).length) tl.append(ladder(st, i));
     else if (st.type === 'walk' || st.type === 'change') tl.append(walkBlock(st, i));
+    if (end === 'after') tl.append(viaRow());
   });
   const last = journey.steps.filter((st) => st.type !== 'arrive').pop();
   if (last && last.type === 'walk' && last.final) tl.append(placeRow(journeyEnd(), journey.dest ? journey.dest.title : 'Destination', 'to'));

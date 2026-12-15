@@ -99,20 +99,27 @@ makes it get off there and board again at least that much later. The row's ✕ t
 it; Close ends it with the trip, while ⇅, another destination and another time keep it. Leaving the field with no
 station picked closes the row again.
 
-The sheet shows the station as a stop of its own before the change there, with the stay ("Via · stay at least 30 min");
-passed seated, it is said under the ride ("Via Olten 10:02"), and its row stands out among the ride's stops
-(`viaStep()` in `src/app/journey-steps.ts`). The map shows a smaller pin there. Walking all the way is not offered
+The sheet shows the station as a stop of its own, with the stay ("Via · stay at least 30 min"): before the change there
+(after its walk when that leads there from another station), before the first ride when it is walked to from the
+start, after the last ride when the destination is walked to from there (that walk leaves after the stay, as the
+engine has it: `JourneyWalk.waitS`). Passed seated, it is said under the ride ("Via Olten 10:02"), and its row stands
+out among the ride's stops (`viaStep()` in `src/app/journey-steps.ts`). The map shows a smaller pin there. Walking all the way is not offered
 (it goes through no station), and such journeys have no other ways or other change stops (below). Shared links, saved journeys and a reload keep the via (`SharedJourney.via`,
 `viaStayS`; a `#r=` link has five fields more), and a recent trip goes without one. A version of the app from before
 the via (a phone's cached copy) refuses a `#r=` link with them; the short `#s=` link opens there without the via.
 
 On the way, the via counts only while it is ahead (`viaAhead()` in `src/app/journey-steps.ts`: the change there not yet
-over, or, passed seated, its stop not yet reached). A journey from on board (below) goes through it while it is ahead;
-"Replan" once it is behind lets it go (the row closes), so the new journey does not lead back there.
+over, the ride boarded there not yet begun, the ride that leaves you there not yet over, or, passed seated, its stop
+not yet reached). A journey from on board (below) goes through it while it is ahead; "Replan", or a journey from on
+board taken, once it is behind lets it go (the row closes), so the new journey does not lead back there. Once there,
+the stay is what is left of it (from the arrival there, by the live times, to the minute up: `viaStayLeft()`), and a
+Replan or a journey from on board takes that as the via's stay, shown on the chip: the engine counts a stay from when
+the new journey gets there, so the whole of it again would be stayed twice. A saved journey from "Your location" that
+starts at the first station boarded drops the via when that station is the via itself.
 
 **+ Via** shows only with an engine that says it can (GetMeta's "via" feature); an older one does not know the field
-and would plan as if it were not there, so a link's or reload's via is let go there, with "Via stops aren't available
-right now". A trip with a via waits for the engine's features before it is planned (a link or reload comes before them).
+and would plan as if it were not there, so a link's or reload's via is let go there (and when the meta does not
+answer), with "Via stops aren't available right now". A trip with a via waits for the engine's features before it is planned (a link or reload comes before them).
 
 ## Other ways and other change stops: `kante/engine/crates/server/src/alternatives.rs`, `src/app/leeway.ts`
 
