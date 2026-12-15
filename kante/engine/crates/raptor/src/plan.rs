@@ -247,10 +247,9 @@ impl Scratch {
     }
 }
 
-/// Working memory of the searches running at once ([`kante_core::pool`]).
+/// Working memory of the searches running at once ([`kante_core::pool`]). Only searches without vias keep theirs:
+/// one through vias holds labels per via and one more, and kept, those would add to what the others keep.
 static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(Scratch::default);
-/// The same for searches through vias, whose labels are several times as large: kept apart, so the others stay small.
-static SCRATCH_VIA: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(Scratch::default);
 
 /// A trip on a service date, with everything needed to read its live times.
 #[derive(Clone, Copy)]
@@ -356,14 +355,33 @@ fn pick(v: [Secs; 2], own: bool) -> (Secs, usize) {
 }
 
 pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
-    if q.egress.is_empty() || (q.onboard.is_none() && q.access.is_empty()) {
+    // (a via's place walked to straight from the origin, or the destination straight from the last's, ends the
+    // journey as a stop near it does)
+    let walk = |w: Option<Secs>| w.is_some_and(|w| w >= 0);
+    let vias = &q.via[..q.via.len().min(MAX_VIA)];
+    let (via_start, via_end) = (vias.first().is_some_and(|v| walk(v.from_origin)), vias.last().is_some_and(|v| walk(v.to_dest)));
+    if (q.egress.is_empty() && !via_end) || (q.onboard.is_none() && q.access.is_empty() && !via_start) {
         return Vec::new();
     }
     let days = rt.days.set(&rt.tt, &rt.pat_span, q.date);
     if q.via.is_empty() {
         SCRATCH.with(|s| run(rt, &days, q, s))
     } else {
-        SCRATCH_VIA.with(|s| run(rt, &days, q, s))
+        // A via search's labels are not kept (they would stay beside the plain ones): it makes its own, in the room of
+        // as many idle plain sets, so the sets in memory are no more than plain searches alone make. Its memory goes
+        // back to the system when it ends, also when it panics.
+        // shortcut: a plain search after it allocates the sets it shed again, and via windows running on every core hold
+        // more sets than plain ones can (see FOOTPRINT.md); pool label layers across both kinds, counted against the
+        // cores, if either shows in plain times or memory
+        struct Fresh(Scratch);
+        impl Drop for Fresh {
+            fn drop(&mut self) {
+                drop(std::mem::take(&mut self.0));
+                kante_core::pool::released();
+            }
+        }
+        SCRATCH.shed(q.via.len().min(MAX_VIA) + 1);
+        run(rt, &days, q, &mut Fresh(Scratch::default()).0)
     }
 }
 
@@ -412,8 +430,9 @@ fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
         w0: INF,
         to_dest: INF,
     };
-    let ok = e.set_egress();
+    e.set_egress();
     e.set_vias(vias);
+    let ok = e.min_egress != INF;
     let mut out = Vec::new();
     if ok {
         match q.onboard {
@@ -455,7 +474,7 @@ impl<'a> Engine<'a> {
         (self.nl - 1) * self.s.n_stops
     }
 
-    fn set_egress(&mut self) -> bool {
+    fn set_egress(&mut self) {
         let n = self.s.n_stops;
         let off = self.last_off();
         for &(s, secs) in self.q.egress {
@@ -468,7 +487,6 @@ impl<'a> Engine<'a> {
                 self.min_egress = self.min_egress.min(secs);
             }
         }
-        self.min_egress != INF
     }
 
     fn set_vias(&mut self, vias: &[crate::Via]) {
