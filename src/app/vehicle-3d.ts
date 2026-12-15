@@ -11,7 +11,8 @@ import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { bridgeProfile, tunnelProfile, tunnelSpot, type TunnelSpot } from '../tunnel-depth.ts';
 import { EQUATOR_M, mercX, mercY } from '../geo.ts';
-import { nearestBridge, type Bridge } from '../bridge-decks.ts';
+import { interp, nearestBridge, type Bridge } from '../bridge-decks.ts';
+import { EXAGGERATION } from './terrain.ts';
 
 /** From this tilt (degrees) vehicles are drawn in 3D (as the walk is, xray.ts). */
 export const TILTED = 3;
@@ -42,7 +43,8 @@ export function groundAt(view: View3D, p: LngLat): number {
 /** A tunnel's heights along a run of a way's points (tunnel-depth.ts), with a sample of the ground every SAMPLE_M, or
  *  a bridge's deck from the ground at its ends: made again every PROFILE_MS (the terrain the map has changes), kept per
  *  way and run meanwhile. */
-const SAMPLE_M = 100, PROFILE_MS = 2000;
+const SAMPLE_M = 100;
+export const PROFILE_MS = 2000;
 type Height = (s: number, zs: number | null) => number | null;
 const profiles = new WeakMap<object, Map<string, { at: number; gen: number; height: Height }>>();
 function profileOf(view: View3D, spot: TunnelSpot): Height {
@@ -91,20 +93,53 @@ function profileOf(view: View3D, spot: TunnelSpot): Height {
 
 /** The base map's bridges, whole (bridge-3d.ts collects and draws them): the one deck height a train on a bridge, a
  *  tunnel's mouth at a bridge and the drawn bridge all share. */
-let railBridges: Bridge[] = [], roadBridges: Bridge[] = [], bridgeGen = 0;
+let bridges: Bridge[] = [], railBridges: Bridge[] = [], roadBridges: Bridge[] = [], bridgeGen = 0;
 const RAIL = new Set(['rail', 'transit']);
+/** The bridges (again when their real heights come in: what was made from their decks is made again). */
 export function setBridges(b: Bridge[]) {
+  bridges = b;
   railBridges = b.filter((x) => RAIL.has(x.cls));
   roadBridges = b.filter((x) => !RAIL.has(x.cls));
   bridgeGen++;
+  anchoredAt = -1;
 }
-const decks = new WeakMap<Bridge, { zA: number; zB: number; deck: ((s: number) => number) | null }>();
-/** A drawn bridge's deck height (m) along it, from the ground at its ends (bridgeProfile): the same as long as the
- *  ground there is (two lookups a call: the terrain coming in shows in the next frame, not PROFILE_MS later). */
+const decks = new WeakMap<Bridge, { zA: number; zB: number; real: Float64Array | null | undefined; off: number | null; deck: ((s: number) => number) | null }>();
+/** A bridge's real heights (m, about over the sea) as drawn: exaggerated as the terrain, and moved to it by the
+ *  difference at its solid ends (any difference between the two models' heights cancels). */
+const realOffset = (b: Bridge, z: number, i: number) => z - EXAGGERATION * b.real![i];
+/** The middle of the offsets of the real bridges with a solid end (each end's, the ground there known), for a real
+ *  bridge with none (tunnels at both ends): made again with the bridges, and every PROFILE_MS (the terrain coming in). */
+let anchored: number | null = null, anchoredAt = -1;
+function medianOffset(view: View3D): number | null {
+  const now = Math.floor(performance.now() / PROFILE_MS);
+  if (anchoredAt === now) return anchored;
+  anchoredAt = now;
+  const offs: number[] = [];
+  for (const b of bridges) {
+    if (!b.real) continue;
+    const n = b.pts.length - 1, zA = b.solidA ? groundAt(view, b.pts[0]) : 0, zB = b.solidB ? groundAt(view, b.pts[n]) : 0;
+    if (zA > 0) offs.push(realOffset(b, zA, 0));
+    if (zB > 0) offs.push(realOffset(b, zB, n));
+  }
+  offs.sort((x, y) => x - y);
+  return (anchored = offs.length ? offs[offs.length >> 1] : null);
+}
+/** A drawn bridge's deck height (m) along it: its real heights (bridges/) where known, anchored to the ground at its
+ *  solid ends (realOffset: both, the offset from one to the other; one, its; none, medianOffset); else from the ground
+ *  at its ends (bridgeProfile). The same as long as the ground there is (two lookups a call: the terrain coming in
+ *  shows in the next frame, not PROFILE_MS later). */
 export function deckOf(view: View3D, b: Bridge): ((s: number) => number) | null {
-  const n = b.pts.length - 1, zA = groundAt(view, b.pts[0]), zB = groundAt(view, b.pts[n]);
+  const n = b.pts.length - 1, zA = groundAt(view, b.pts[0]), zB = groundAt(view, b.pts[n]), real = b.real;
+  const okA = b.solidA && zA > 0, okB = b.solidB && zB > 0, off = real && !okA && !okB ? medianOffset(view) : null;
   let d = decks.get(b);
-  if (!d || d.zA !== zA || d.zB !== zB) decks.set(b, d = { zA, zB, deck: bridgeProfile(b.along[n], zA, zB, b.solidA, b.solidB) });
+  if (d && d.zA === zA && d.zB === zB && d.real === real && d.off === off) return d.deck;
+  let deck: ((s: number) => number) | null;
+  if (real && (okA || okB || off != null)) {
+    const { along } = b, len = along[n], oA = okA ? realOffset(b, zA, 0) : okB ? realOffset(b, zB, n) : off!;
+    const oB = okB ? realOffset(b, zB, n) : oA;
+    deck = (s) => EXAGGERATION * interp(along, real, s) + oA + (oB - oA) * (len > 0 ? Math.min(1, Math.max(0, s / len)) : 0);
+  } else deck = bridgeProfile(b.along[n], zA, zB, b.solidA, b.solidB);
+  decks.set(b, d = { zA, zB, real, off, deck });
   return d.deck;
 }
 /** The deck's height (m) of the drawn bridge at p, on a way running from a to b there (a road's, or a railway's); null

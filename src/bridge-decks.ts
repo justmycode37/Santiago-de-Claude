@@ -9,7 +9,15 @@ export { clipToBox } from './vector-lines.ts';
 
 /** A whole bridge of the base map: its class, its points [lon, lat] from end A to end B, metres along it at each point,
  *  whether each end lies on solid ground (else at a tunnel's mouth, or where the map's data stops), and its box [w, s, e, n]. */
-export interface Bridge { cls: string; pts: LngLat[]; along: number[]; solidA: boolean; solidB: boolean; box: [number, number, number, number] }
+export interface Bridge {
+  cls: string; pts: LngLat[]; along: number[]; solidA: boolean; solidB: boolean; box: [number, number, number, number];
+  /** Its deck's real height at each point (m, about over the sea, as swissTLM3D's 3D tiles give it: bridges/), where known. */
+  real?: Float64Array | null;
+  /** How it is built (OpenStreetMap's bridge:structure, by way of bridges/), where known. */
+  structure?: Structure;
+}
+/** How a bridge is built: over arches, on beams (and piers), a truss, hung from cables over towers, or stayed by them. */
+export type Structure = 'arch' | 'beam' | 'truss' | 'suspension' | 'cable-stayed';
 
 const JOIN_M = 1; // pieces whose ends are this close (m) are one bridge (cut at a tile's edge, they meet exactly)
 const PORTAL_M = 3; // a bridge's end this close (m) to a tunnel's end is at its mouth
@@ -97,13 +105,16 @@ export function bridgeChains(pieces: { cls: string; pts: LngLat[] }[], tunnelEnd
   return out;
 }
 
-/** The bridge nearest p within `within` m whose piece there runs the way from a to b (within 45°: not one it crosses),
+/** A line nearestBridge can look along: its points, metres along it at each, its box [w, s, e, n]. */
+type Line = { pts: LngLat[]; along: number[]; box: [number, number, number, number] };
+
+/** The bridge (or real bridge) nearest p within `within` m whose piece there runs the way from a to b (within 45°: not one it crosses),
  *  and how far (m) along it p lies (its projection onto that piece, clamped to the bridge). Null: none. */
-export function nearestBridge(bridges: Bridge[], p: LngLat, a: LngLat, b: LngLat, within = 8): { bridge: Bridge; s: number } | null {
+export function nearestBridge<B extends Line>(bridges: B[], p: LngLat, a: LngLat, b: LngLat, within = 8): { bridge: B; s: number } | null {
   const kx = kxAt(p[1]), ky = M_PER_DEG;
   const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * ky, dl = Math.hypot(dx, dy);
   const padX = within / kx, padY = within / ky;
-  let best = within, found: { bridge: Bridge; s: number } | null = null;
+  let best = within, found: { bridge: B; s: number } | null = null;
   for (const bridge of bridges) {
     const [w, s, e, n] = bridge.box;
     if (p[0] < w - padX || p[0] > e + padX || p[1] < s - padY || p[1] > n + padY) continue;
@@ -118,4 +129,67 @@ export function nearestBridge(bridges: Bridge[], p: LngLat, a: LngLat, b: LngLat
     }
   }
   return found;
+}
+
+// ---- Real deck heights (bridges/, tools/build_bridges.py) ----
+
+/** A bridge of bridges/: its id, its class (rail, road, other), how it is built where known, its deck's centre line on
+ *  top (pts, and metres along it), its deck's height there (h, m, about over the sea), and its box. */
+export interface RealBridge extends Line { i: number; c: string; s?: Structure; h: number[] }
+/** A tile file of bridges/ (12-<x>-<y>.json): each bridge's points as ints, the first lon·1e6, lat·1e6, h·10, each
+ *  further point as the differences of those three from the one before. */
+export interface RealBridgeFile { bridges: { i: number; c: string; s?: Structure; p: number[] }[] }
+
+/** The real bridges of a tile file of bridges/ (those with fewer than 2 points left out). */
+export function decodeBridges(file: RealBridgeFile): RealBridge[] {
+  const out: RealBridge[] = [];
+  for (const { i, c, s, p } of file.bridges) {
+    const pts: LngLat[] = [], h: number[] = [], along = [0];
+    let x = 0, y = 0, z = 0;
+    for (let k = 0; k + 2 < p.length; k += 3) {
+      x += p[k]; y += p[k + 1]; z += p[k + 2];
+      pts.push([x / 1e6, y / 1e6]); h.push(z / 10);
+      if (pts.length > 1) along.push(along[along.length - 1] + distM(pts[pts.length - 2], pts[pts.length - 1]));
+    }
+    if (pts.length < 2) continue;
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+    out.push({ i, c, ...(s ? { s } : {}), pts, h, along, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
+  }
+  return out;
+}
+
+const MATCH_M = 6; // a point of a bridge this close (m) to a real bridge running its way is on it
+const MATCH_SHARE = 0.7; // the share of a bridge's points (its ends counted) that must be on real ones for it to take their heights
+
+/** y at x along (xs ascending), clamped to its ends. */
+export function interp(xs: ArrayLike<number>, ys: ArrayLike<number>, x: number): number {
+  const n = xs.length - 1;
+  if (x <= xs[0]) return ys[0];
+  if (x >= xs[n]) return ys[n];
+  let k = 1;
+  while (xs[k] < x) k++;
+  const t = xs[k] > xs[k - 1] ? (x - xs[k - 1]) / (xs[k] - xs[k - 1]) : 0;
+  return ys[k - 1] + (ys[k] - ys[k - 1]) * t;
+}
+
+/** Gives a bridge of the base map its real deck heights (`real`, per point) and how it is built (`structure`), from
+ *  the real bridges near it: each of its points takes the height of the nearest real bridge within MATCH_M running
+ *  its way there; if at least MATCH_SHARE of its points do, the others take theirs from those along it (past the last
+ *  one, its height), else it gets none (real null). Its structure: the one the real bridges under at least half its
+ *  points share, if any. */
+export function matchReal(bridge: Bridge, reals: RealBridge[]): void {
+  const { pts, along } = bridge, n = pts.length - 1;
+  const at: number[] = [], hs: number[] = [], by = new Map<Structure, number>();
+  // (a railway's bridge is not a road's, nor a road's a railway's; a tram's may be either)
+  const rail = bridge.cls === 'rail';
+  if (bridge.cls !== 'transit') reals = reals.filter((r) => (r.c === 'rail') === rail);
+  for (let k = 0; k <= n; k++) {
+    const hit = reals.length ? nearestBridge(reals, pts[k], pts[Math.max(0, k - 1)], pts[Math.min(n, k + 1)], MATCH_M) : null;
+    if (!hit) continue;
+    at.push(along[k]); hs.push(interp(hit.bridge.along, hit.bridge.h, hit.s));
+    if (hit.bridge.s) by.set(hit.bridge.s, (by.get(hit.bridge.s) ?? 0) + 1);
+  }
+  if (at.length < MATCH_SHARE * (n + 1)) { bridge.real = null; bridge.structure = undefined; return; }
+  bridge.real = Float64Array.from(along, (s) => interp(at, hs, s));
+  bridge.structure = [...by].find(([, c]) => c >= (n + 1) / 2)?.[0];
 }
