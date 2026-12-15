@@ -190,10 +190,11 @@ pub struct Query<'a> {
     pub via: &'a [Via<'a>],
 }
 
-/// A station a journey goes through: it gets off at one of `stops` (or walks there from the origin), or with
-/// `stay == 0` may also stay seated past one; with `stay > 0` the next vehicle leaves at least `stay` after the
-/// arrival there, plus the change time and walk, and a walk to the destination starts `stay` after it. Planned in
-/// the one search, with labels per number of vias gone through (`plan.rs`).
+/// A station a journey goes through: it gets off at or walks to one of `stops` (from the origin or between two
+/// rides), or with `stay == 0` may also stay seated past one (not one the live feed has the vehicle skip); with
+/// `stay > 0` the next vehicle leaves at least `stay` after the arrival there, plus the change time and walk, and a
+/// walk to the destination starts `stay` after it. Planned in the one search, with labels per number of vias gone
+/// through (`plan.rs`).
 pub struct Via<'a> { pub stops: &'a [StopIdx], pub stay: Secs }
 
 /// The traveller sits in `trip` (service date `date`) and its next stop is position `next_pos`.

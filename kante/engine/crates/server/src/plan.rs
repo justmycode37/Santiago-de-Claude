@@ -659,6 +659,9 @@ impl App {
     /// changes.
     fn range(&self, base: &Query, from: Secs, total: Secs, chunks: i32) -> Vec<Journey> {
         use rayon::prelude::*;
+        // A search through vias holds a set of labels per via and one more: as many times fewer windows at once, so
+        // that a plan holds no more working memory than one without vias (what `plan_slots` is set for).
+        let chunks = (chunks / (base.via.len().min(kante_raptor::MAX_VIA) as i32 + 1)).max(1);
         let step = total / chunks;
         let mut all: Vec<Journey> = (0..chunks)
             .into_par_iter()
@@ -973,11 +976,14 @@ impl App {
                 }
                 Dir::Before(t) | Dir::ArriveBy(t) => {
                     let by_arrival = matches!(dir, Dir::ArriveBy(_));
+                    // Through vias a journey arriving by `t` leaves at least their stays before it: the departures
+                    // searched end that much earlier. (Not for "Earlier": it ends at a departure.)
+                    let stays: Secs = if by_arrival { via.iter().map(|v| v.stay).sum() } else { 0 };
                     for total in [4 * 3600, 14 * 3600] {
-                        let (d, s) = time::from_unix(t - total as i64);
+                        let (d, s) = time::from_unix(t - (total + stays) as i64);
                         qdate = d;
                         query.date = d;
-                        let limit = s + total;
+                        let limit = s + total + stays;
                         // "Earlier" pages end at a departure time: search two
                         // hours past it so that journeys leaving later can
                         // still rule out slower ones that leave before it.

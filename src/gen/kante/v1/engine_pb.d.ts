@@ -2647,7 +2647,8 @@ export declare type Via = Message<"kante.v1.Via"> & {
   station: string;
 
   /**
-   * The least time to spend there, from getting off to boarding again; 0: may stay seated through it.
+   * The least time there before the change to the next vehicle (its walk and change time come on top); 0: may stay
+   * seated through it.
    *
    * @generated from field: uint32 stay_s = 2;
    */

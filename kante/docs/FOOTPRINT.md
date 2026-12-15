@@ -136,6 +136,11 @@ core; the others wait their turn): with `KANTE_PLAN_SLOTS=2` under `MemoryMax=10
 answered (696 requests, no errors; Plan median 220 ms, 95th percentile 548 ms, as they queue). So: 1 GB for one
 request at a time, or with `KANTE_PLAN_SLOTS=2`; about 1.5 GB for 8 at once on every core.
 
+**Plans through vias.** A plan's search keeps labels of 313 bytes per stop (`plan.rs`, `Scratch::ensure`); through
+vias it keeps a set per via and one more, so up to four times that. The server splits a plan's departures over 4–6
+windows searched at once, each with its own labels; through vias it splits them over as many times fewer (at least
+one), so a plan through vias holds no more working memory than one without, and the slots above hold for it too.
+
 ## Against the 10 % target
 
 - Memory at rest: 11 % of main's (private, idle); 12 % started.

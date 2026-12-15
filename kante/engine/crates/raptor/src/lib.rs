@@ -52,10 +52,10 @@
 //!   vias gone through (see `plan.rs`). A via is gone through by getting off
 //!   at one of its stops (with a stay: the next vehicle leaves at least `stay`
 //!   after the arrival, plus the change time and walk as usual), with stay 0
-//!   also by staying seated past one, and by walking from the origin to one
-//!   (the first ride leaves `stay` after the walk). The destination is walked
-//!   to after the last via's stay. Walking between two rides to a via stop
-//!   does not go through it.
+//!   also by staying seated past one (not one the live feed has the vehicle
+//!   skip), and by walking to one, from the origin or between two rides (the
+//!   next ride leaves `stay` after the walk, plus the change time after a
+//!   ride). The destination is walked to after the last via's stay.
 
 mod days;
 mod departures;
@@ -278,8 +278,8 @@ pub struct Query<'a> {
     pub via: &'a [Via<'a>],
 }
 
-/// A station a journey goes through: it gets off at one of `stops` (or starts there), or with `stay == 0` may also
-/// stay seated past one. With `stay > 0` the next vehicle leaves at least `stay` seconds after the arrival there,
+/// A station a journey goes through: it gets off at or walks to one of `stops` (or starts there), or with `stay == 0`
+/// may also stay seated past one. With `stay > 0` the next vehicle leaves at least `stay` seconds after the arrival there,
 /// plus the change time and walk, and the walk to the destination starts `stay` after it.
 #[derive(Clone, Copy, Debug)]
 pub struct Via<'a> {

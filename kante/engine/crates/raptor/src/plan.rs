@@ -51,10 +51,12 @@
 //! vias there is one layer, and nothing changes). Getting off at a stop of via
 //! `j` in layer `j` also reaches the stop in layer `j + 1`, `stay` later; a
 //! vehicle that passes such a stop with stay 0 rides on in layer `j + 1`
-//! (staying seated through the via). Walking from the origin to a stop of
-//! via 1 starts there in layer 1, after the stay. Only the last layer reaches
-//! the destination. A pattern is scanned once per round for all layers, with
-//! one vehicle per layer.
+//! (staying seated through the via, also into a trip it goes on as; not when
+//! the live feed has it skip the stop). Walking from the origin to a stop of
+//! via 1 starts there in layer 1, after the stay; walking to one between two
+//! rides boards there in the next layer, after the stay. Only the last layer
+//! reaches the destination. A pattern is scanned once per round for all
+//! layers, with one vehicle per layer.
 
 use crate::days::{Boardable, DaySet, PatDays, ENT_BITS, MAX_DAY};
 use crate::{Journey, Leg, Onboard, Query, Router, EARLY_SLACK, MAX_RIDES, MAX_VIA};
@@ -174,6 +176,7 @@ struct Scratch {
     lab: Vec<Label>,
     par_board: Vec<u32>,
     par_pos: Vec<u16>,
+    /// The layer stop (`layer * n_stops + stop`) a change came from: a walk to a via changes the layer.
     par_from: Vec<StopIdx>,
     sflags: Vec<u8>,
     /// Valid while a stop is marked: trips leaving at or after this were
@@ -749,7 +752,8 @@ impl<'a> Engine<'a> {
         self.arrive(k, off + n, stop, a + self.stays[off / n], cur, pos);
     }
 
-    /// Past a stop of the next via that has no stay, the vehicle rides on in the next layer.
+    /// Past a stop of the next via that has no stay, the vehicle rides on in the next layer. (Not past a stop it
+    /// skips: call only when `cur` serves it.)
     #[inline]
     fn pass(&self, cur: &mut Cur<'a>, stop: StopIdx) {
         let n = self.s.n_stops;
@@ -770,8 +774,8 @@ impl<'a> Engine<'a> {
         st.v
     }
 
-    /// Boarding at `to` (layer stop `vs`) becomes possible at `cand` after `k` rides, coming from `from`. `best` is
-    /// `ready_star(k, vs)`.
+    /// Boarding at `to` (layer stop `vs`) becomes possible at `cand` after `k` rides, coming from layer stop `from`.
+    /// `best` is `ready_star(k, vs)`.
     #[inline]
     fn set_ready(&mut self, k: usize, vs: usize, to: StopIdx, cand: Secs, from: StopIdx, best: Secs) {
         if cand >= best || cand.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(to, cand, self.target_best[k + 1]) {
@@ -815,7 +819,7 @@ impl<'a> Engine<'a> {
             if k >= 2 && self.walkable(off + stops[i] as usize, flags[i], cur, i, n) {
                 return;
             }
-            if vias {
+            if vias && !cur.skipped(i) {
                 self.pass(cur, stops[i]);
                 off = cur.lay as usize * n_st;
             }
@@ -887,18 +891,35 @@ impl<'a> Engine<'a> {
             if b_dep0 < cur.arr(&tt.times, n - 1) {
                 continue;
             }
+            let shift = self.days.shift(day as i32);
+            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev: NONE, slot: NONE, pos: 0, day, onboard: false, lay: cur.lay, blay: cur.blay };
+            // (seated through its first stop, which may be a via's)
+            if self.nl > 1 {
+                self.pass(&mut child, tt.pattern_stops[pb.stops_off as usize]);
+            }
             // A continuation trip is ridden from its first stop whoever feeds
             // it, so once per trip instance and round is enough.
-            match self.s.cont_done.get(&(b, day, cur.lay)) {
+            match self.s.cont_done.get(&(b, day, child.lay)) {
                 Some(&done) if done as usize <= k => continue,
                 _ => {}
             }
-            self.s.cont_done.insert((b, day, cur.lay), k as u8);
-            let prev = self.rec(cur);
-            let shift = self.days.shift(day as i32);
-            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false, lay: cur.lay, blay: cur.blay };
+            self.s.cont_done.insert((b, day, child.lay), k as u8);
+            child.prev = self.rec(cur);
             self.ride(k, &mut child, 0);
         }
+    }
+
+    /// The pattern scan leaves vehicle `c` at position `i` of `stops`: follow it into its continuations, in the layer
+    /// it reaches at the end of its trip (past the vias without stay from there on).
+    fn leave(&mut self, k: usize, c: &mut Cur<'a>, stops: &[StopIdx], i: usize) {
+        if self.nl > 1 && self.rt.trip_has_cont(c.trip) {
+            for (p, &s) in stops.iter().enumerate().skip(i) {
+                if !c.skipped(p) {
+                    self.pass(c, s);
+                }
+            }
+        }
+        self.follow(k, c);
     }
 
     /// Does this trip leave out a stop after position `i` today?
@@ -957,12 +978,13 @@ impl<'a> Engine<'a> {
                 }
             }
             if N > 1 {
-                // Past a via without stay the vehicle goes on in the next layer, unless that has an earlier one.
+                // Past a via without stay the vehicle goes on in the next layer, unless that has an earlier one (or
+                // it skips the stop).
                 for j in 0..nl - 1 {
                     if self.s.sflags[j * n_st + s as usize] & F_PASS == 0 {
                         continue;
                     }
-                    let Some(mut c) = curs[j].take() else { continue };
+                    let Some(mut c) = curs[j].take_if(|c| !c.skipped(i)) else { continue };
                     c.lay += 1;
                     let mut left = match &curs[j + 1] {
                         Some(o) if o.arr(times, i) <= c.arr(times, i) => c,
@@ -971,7 +993,7 @@ impl<'a> Engine<'a> {
                             None => continue,
                         },
                     };
-                    self.follow(k, &mut left);
+                    self.leave(k, &mut left, stops, i);
                 }
             }
             if i + 1 == n || f & FLAG_NO_PICKUP != 0 {
@@ -998,7 +1020,7 @@ impl<'a> Engine<'a> {
                         (nc.lay, nc.blay) = (j as u8, j as u8);
                         // The trip we leave may still continue somewhere useful.
                         if let Some(mut old) = cur.take() {
-                            self.follow(k, &mut old);
+                            self.leave(k, &mut old, stops, i);
                         }
                         count!(6);
                         self.ride_alternatives(k, h, p, i, &nc, self.s.bound[vs]);
@@ -1131,7 +1153,7 @@ impl<'a> Engine<'a> {
                 continue;
             }
             let best = self.ready_star(k, vs);
-            self.set_ready(k, vs, s, a, s, best);
+            self.set_ready(k, vs, s, a, vs as StopIdx, best);
             if let Some(fp) = self.fp {
                 for e in fp.off[s as usize] as usize..fp.off[s as usize + 1] as usize {
                     let to = fp.to[e];
@@ -1139,22 +1161,42 @@ impl<'a> Engine<'a> {
                         continue;
                     }
                     count!(9);
+                    let vt = off + to as usize;
+                    // (a via walked to may still improve the next layers)
+                    let via = self.nl > 1 && self.s.sflags[vt] & F_VIA != 0;
                     // Cannot improve even with a zero-length walk: skip the division.
-                    let best = self.ready_star(k, off + to as usize);
-                    if a >= best {
+                    let best = self.ready_star(k, vt);
+                    if a >= best && !via {
                         continue;
                     }
                     let w = walk_secs(fp.var_m[e] as f32, fp.fix_s[e] as f32, self.speed).ceil() as Secs;
                     if w > self.q.max_walk {
                         continue;
                     }
-                    self.set_ready(k, off + to as usize, to, a + w, s, best);
+                    self.set_ready(k, vt, to, a + w, vs as StopIdx, best);
+                    if via {
+                        self.via_walked(k, vt, to, a + w, vs);
+                    }
                 }
             }
         }
         let mut improved = improved;
         improved.clear();
         self.s.improved = improved;
+    }
+
+    /// Walked from layer stop `from` to a stop of the next via (layer stop `vt`), boarding possible there at `cand`:
+    /// boarding there in the next layer after the stay (and on through the vias after it that have the stop).
+    #[cold]
+    #[inline(never)]
+    fn via_walked(&mut self, k: usize, mut vt: usize, to: StopIdx, mut cand: Secs, from: usize) {
+        let n = self.s.n_stops;
+        while self.s.sflags[vt] & F_VIA != 0 {
+            cand += self.stays[vt / n];
+            vt += n;
+            let best = self.ready_star(k, vt);
+            self.set_ready(k, vt, to, cand, from as StopIdx, best);
+        }
     }
 
     fn rounds_from(&mut self, first: usize) {
@@ -1330,7 +1372,7 @@ impl<'a> Engine<'a> {
                 let a = cur.arr(&tt.times, i).max(self.q.from);
                 self.arrive(0, cur.lay as usize * n_st, stop, a, &mut cur, i);
             }
-            if self.nl > 1 {
+            if self.nl > 1 && !cur.skipped(i) {
                 self.pass(&mut cur, stop);
             }
         }
@@ -1405,11 +1447,13 @@ impl<'a> Engine<'a> {
                 break;
             }
             k -= 1;
-            let from = s.par_from[(off + board_stop as usize) * R + k];
-            if from == NONE {
+            // (in the layer before when the walk went to a via)
+            let from_vs = s.par_from[(off + board_stop as usize) * R + k];
+            if from_vs == NONE {
                 return None;
             }
-            let t_dep = s.lab[(off + from as usize) * R + k].ride;
+            let from = (from_vs as usize % n_st) as StopIdx;
+            let t_dep = s.lab[from_vs as usize * R + k].ride;
             let (var_m, fix_s, walk) = if from == board_stop {
                 (0, 0, 0)
             } else {
@@ -1417,7 +1461,7 @@ impl<'a> Engine<'a> {
                 (v, f, walk_secs(v as f32, f as f32, self.speed).ceil() as Secs)
             };
             legs.push(Leg::Transfer { from, to: board_stop, dep: t_dep, arr: t_dep + walk, var_m, fix_s });
-            vs = off + from as usize;
+            vs = from_vs as usize;
         }
         legs.reverse();
         // A change starts when the ride arrives (the label at a via is after the stay there).

@@ -147,8 +147,8 @@ pub struct PlanRequest {
 /// the query date.
 pub const MAX_VIA_STAY_S: u32 = 12 * 3600;
 
-/// A station a journey goes through: its id (`st:…`), and the least seconds from getting off there to boarding again
-/// (0: may stay seated through it).
+/// A station a journey goes through: its id (`st:…`), and the least seconds there before the change to the next
+/// vehicle (its walk and change time come on top; 0: may stay seated through it).
 #[derive(Clone, Debug)]
 pub struct Via {
     pub station: String,

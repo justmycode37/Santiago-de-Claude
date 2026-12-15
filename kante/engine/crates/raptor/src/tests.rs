@@ -138,21 +138,29 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
                     ensure!(dep >= stay_until, "boards at {dep} before the stay at the via ends at {stay_until}");
                     ensure!(to_pos > from_pos, "empty ride");
                 }
-                ensure!(flags[to_pos as usize] & FLAG_NO_DROPOFF == 0, "alighting where drop-off is not allowed");
+                // (staying seated into a continuation is not alighting)
+                let gets_off = !matches!(j.legs.get(li + 1), Some(Leg::Ride { stay_seated: true, .. }));
+                ensure!(!gets_off || flags[to_pos as usize] & FLAG_NO_DROPOFF == 0, "alighting where drop-off is not allowed");
                 ensure!(!skip_to || onboard, "alighting at a skipped stop / cancelled trip");
                 ensure!(arr >= dep, "ride goes back in time");
                 if !stay_seated {
                     n_rides += 1;
                 }
-                // a via without stay passed (seated or getting off), one with a stay got off at
-                for &s in &stops[from_pos as usize + !onboard as usize..=to_pos as usize] {
+                // a via without stay passed (seated or getting off; not where the vehicle skips the stop), one with a
+                // stay got off at
+                let live = q.live.and_then(|l| l.trip(date, trip));
+                // (seated through a continuation's first stop)
+                for i in from_pos as usize + !(onboard || stay_seated) as usize..=to_pos as usize {
+                    let s = stops[i];
+                    if live.is_some_and(|l| l.skipped.get(i).copied().unwrap_or(false)) {
+                        continue;
+                    }
                     while q.via.get(vi).is_some_and(|v| v.stay == 0 && v.stops.contains(&s)) {
                         vi += 1;
                     }
                 }
                 // (where the journey goes on after the stay; a stop of several vias in a row is all of them, one
                 // stay after the other)
-                let gets_off = !matches!(j.legs.get(li + 1), Some(Leg::Ride { stay_seated: true, .. }));
                 let on = j.legs[li + 1..].iter().find_map(|l| match *l {
                     Leg::Ride { dep, stay_seated: false, .. } | Leg::Egress { dep, .. } => Some(dep),
                     _ => None,
@@ -181,6 +189,14 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
                 at = Some(to);
                 ready = arr + q.transfer_margin;
                 prev_was_ride = false;
+                // walked to a via (counted when the next ride leaves after its stay)
+                let next_dep = if let Some(Leg::Ride { dep, .. }) = j.legs.get(li + 1) { *dep } else { Secs::MIN };
+                let mut until = arr;
+                while let Some(v) = q.via.get(vi).filter(|v| v.stops.contains(&to) && next_dep >= until + v.stay) {
+                    vi += 1;
+                    until += v.stay;
+                    stay_until = until;
+                }
                 ensure!(matches!(j.legs.get(li + 1), Some(Leg::Ride { stay_seated: false, .. })), "transfer not followed by a ride");
             }
             Leg::Egress { from, dep, arr } => {
@@ -1416,6 +1432,97 @@ fn second_via_passed_seated() {
 }
 
 #[test]
+fn via_walked_to_between_two_rides() {
+    let mut b = Builder::new();
+    let (a, x, v, z) = (b.stop("A"), b.stop("X"), b.stop("V"), b.stop("Z"));
+    let l = b.line("1", Mode::Rail);
+    let (ax, vz) = (b.pattern(l, &[a, x]), b.pattern(l, &[v, z]));
+    let t = b.trip(ax, &[hm(8, 0), hm(8, 20)]);
+    let from_v = b.trips_every(vz, hm(8, 25), 600, 6, &[0, 900]);
+    let w = World::new(b);
+    // 100 m: 77 s, and the 2 min margin: 08:23:17 at V
+    let fp = footpaths(w.tt().stops.len(), &[(x, v, 100, 0), (v, x, 100, 0)]);
+    let (acc_, egr_, vs) = ([(a, 0)], [(z, 0)], [v]);
+    let plan = |stay: Secs| {
+        let via = [Via { stops: &vs, stay }];
+        w.plan(&Query { via: &via, ..query(hm(7, 50), &acc_, &egr_, &fp) })
+    };
+    // off at X, on foot to V, on from V as without the via
+    let js = plan(0);
+    assert_eq!((rides0(&js), js[0].arr), (vec![(w.t(t), 0, 1), (w.t(from_v[0]), 0, 1)], hm(8, 40)));
+    assert_eq!(js[0].legs[2], Leg::Transfer { from: x, to: v, dep: hm(8, 20), arr: hm(8, 20) + 77, var_m: 100, fix_s: 0 });
+    // the stay after the walk and the change: not before 08:28:17
+    assert_eq!(rides0(&plan(300))[1].0, w.t(from_v[1]));
+    // also in a range
+    let via = [Via { stops: &vs, stay: 300 }];
+    let js = w.plan(&Query { via: &via, window: hm(1, 0), ..query(hm(7, 50), &acc_, &egr_, &fp) });
+    assert_eq!(js.iter().map(|j| (j.dep, j.arr)).collect::<Vec<_>>(), [(hm(8, 0), hm(8, 50))]);
+}
+
+#[test]
+fn via_at_the_first_stop_of_a_continuation() {
+    let mut b = Builder::new();
+    let (a, y, z, d) = (b.stop("A"), b.stop("Y"), b.stop("Z"), b.stop("D"));
+    let l = b.line("1", Mode::Rail);
+    // A → Y, on as the trip Z → D: seated through Z
+    let (ay, zd) = (b.pattern(l, &[a, y]), b.pattern(l, &[z, d]));
+    let t1 = b.trip(ay, &[hm(8, 0), hm(8, 20)]);
+    let t2 = b.trip(zd, &[hm(8, 25), hm(8, 40)]);
+    b.continuation(t1, t2, NONE);
+    let w = World::new(b);
+    let (acc_, egr_, zs) = ([(a, 0)], [(d, 0)], [z]);
+    let via = [Via { stops: &zs, stay: 0 }];
+    for max_transfers in [5, 0] {
+        let js = w.plan(&Query { via: &via, max_transfers, ..query(hm(7, 50), &acc_, &egr_, &w.none) });
+        assert_eq!((rides0(&js), js[0].transfers, js[0].arr), (vec![(w.t(t1), 0, 1), (w.t(t2), 0, 1)], 0, hm(8, 40)));
+    }
+}
+
+#[test]
+fn via_on_a_vehicle_left_for_an_earlier_one_that_continues() {
+    let mut b = Builder::new();
+    let (o, a, x, v, y, d) = (b.stop("O"), b.stop("A"), b.stop("X"), b.stop("V"), b.stop("Y"), b.stop("D"));
+    let l = b.line("1", Mode::Rail);
+    let (oa, ox, p, yd) = (b.pattern(l, &[o, a]), b.pattern(l, &[o, x]), b.pattern(l, &[a, x, v, y]), b.pattern(l, &[y, d]));
+    let f1 = b.trip(oa, &[hm(7, 50), hm(8, 0)]);
+    b.trip(ox, &[hm(7, 50), hm(8, 0)]);
+    // at X the scan of A → X → V → Y gives up T1 for the earlier T0; T1 goes on as T2, seated through V
+    b.trip(p, &[hm(7, 50), hm(8, 5), hm(8, 10), hm(8, 15)]);
+    let t1 = b.trip(p, &[hm(8, 5), hm(8, 20), hm(8, 25), hm(8, 30)]);
+    let t2 = b.trip(yd, &[hm(8, 35), hm(8, 45)]);
+    b.continuation(t1, t2, NONE);
+    let w = World::new(b);
+    let (acc_, egr_, vs) = ([(o, 0)], [(d, 0)], [v]);
+    let via = [Via { stops: &vs, stay: 0 }];
+    let js = w.plan(&Query { via: &via, ..query(hm(7, 40), &acc_, &egr_, &w.none) });
+    assert_eq!((rides0(&js), js[0].transfers, js[0].arr), (vec![(w.t(f1), 0, 1), (w.t(t1), 0, 3), (w.t(t2), 0, 1)], 1, hm(8, 45)));
+}
+
+#[test]
+fn via_not_passed_where_the_vehicle_skips_it() {
+    let mut b = Builder::new();
+    let (a, v, z) = (b.stop("A"), b.stop("V"), b.stop("Z"));
+    let l = b.line("1", Mode::Rail);
+    let p = b.pattern(l, &[a, v, z]);
+    let t = b.trip(p, &[hm(8, 0), hm(8, 10), hm(8, 20)]);
+    let later = b.trip(p, &[hm(9, 0), hm(9, 10), hm(9, 20)]);
+    let w = World::new(b);
+    let mut live = TestLive::default();
+    live.skip(QD, w.t(t), 3, 1).index(w.tt());
+    let (acc_, egr_, vs) = ([(a, 0)], [(z, 0)], [v]);
+    let via = [Via { stops: &vs, stay: 0 }];
+    let q = Query { via: &via, live: Some(&live), ..query(hm(7, 50), &acc_, &egr_, &w.none) };
+    // the 08:00 leaves V out: through V only on the 09:00 (without the via, the 08:00)
+    assert_eq!(rides0(&w.plan(&q)), vec![(w.t(later), 0, 2)]);
+    assert_eq!(rides0(&w.plan(&Query { via: &[], ..q })), vec![(w.t(t), 0, 2)]);
+    // on board the 08:00 before V: no way through it
+    let ob = Onboard { trip: w.t(t), date: QD, next_pos: 1 };
+    let q = Query { onboard: Some(ob), from: hm(8, 5), ..q };
+    assert!(w.plan(&q).is_empty());
+    assert_eq!(w.plan(&Query { via: &[], ..q }).len(), 1);
+}
+
+#[test]
 fn departure_board() {
     let mut b = Builder::new();
     let (a, a2, z) = (b.stop("A"), b.stop("A2"), b.stop("Z"));
@@ -1653,8 +1760,9 @@ const INF: Secs = Secs::MAX;
 /// `seed_until`: latest origin departure whose first ride may be used.
 /// With vias, labels per layer (vias gone through): getting off at a stop of
 /// the next via reaches it in the next layer after the stay, passing one with
-/// stay 0 rides on in the next layer, walking from the origin to one starts
-/// there; the destination is reached from the last layer.
+/// stay 0 rides on in the next layer (unless it skips the stop), walking to
+/// one (from the origin or after a ride) boards there in the next layer after
+/// the stay; the destination is reached from the last layer.
 fn oracle(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs) -> Vec<(usize, Secs)> {
     let n = tt.stops.len();
     let k_max = (q.max_transfers as usize + 1).min(MAX_RIDES);
@@ -1732,7 +1840,7 @@ fn oracle(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs) -> Vec<(usize,
                             if k >= 2 && lay == 0 && j + 1 < stops.len() && flags[j] & FLAG_NO_PICKUP == 0 && !skip && dep >= ready[0][0][sj as usize] {
                                 break;
                             }
-                            while of(lay, sj) && vias[lay].stay == 0 {
+                            while !skip && of(lay, sj) && vias[lay].stay == 0 {
                                 lay += 1;
                             }
                         }
@@ -1750,8 +1858,16 @@ fn oracle(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs) -> Vec<(usize,
                 for (to, v, f) in q.footpaths.from(s as StopIdx) {
                     let w = walk_secs(v as f32, f as f32, q.walk_speed).ceil() as Secs;
                     if w <= q.max_walk && to as usize != s {
-                        let r = &mut ready[k][l][to as usize];
-                        *r = (*r).min(a + w + q.transfer_margin);
+                        let (mut m, mut t) = (l, a + w + q.transfer_margin);
+                        loop {
+                            let r = &mut ready[k][m][to as usize];
+                            *r = (*r).min(t);
+                            if !of(m, to) {
+                                break;
+                            }
+                            t += vias[m].stay;
+                            m += 1;
+                        }
                     }
                 }
             }

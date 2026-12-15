@@ -100,8 +100,9 @@ pub fn valid(s: &Shared, now: i64) -> bool {
         && s.core.as_deref().is_none_or(|c| !c.is_empty() && rides_ok(c))
         && text_ok(&s.description, 4_000, true)
         && s.options.as_ref().is_none_or(|o| serde_json::to_string(o).is_ok_and(|j| j.len() <= 2_000))
-        && s.via.as_ref().is_none_or(end_ok)
-        && s.via_stay_s.is_none_or(|t| t <= crate::model::MAX_VIA_STAY_S)
+        // (a via is a station, and its stay comes only with one)
+        && s.via.as_ref().is_none_or(|v| end_ok(v) && v.kante_id.as_deref().is_some_and(|id| id.starts_with("st:")))
+        && s.via_stay_s.is_none_or(|t| s.via.is_some() && t <= crate::model::MAX_VIA_STAY_S)
 }
 
 /// Rides as the app's `ridesOf()` gives them: trip|service day|boarding seq|alighting seq, space-separated.
@@ -429,10 +430,14 @@ mod tests {
             Shared { core: Some("a|b|1".into()), ..trip(now) },
             Shared { via: Some(End { title: String::new(), ..trip(now).from }), ..trip(now) },
             Shared { via: Some(trip(now).from), via_stay_s: Some(12 * 3600 + 1), ..trip(now) },
+            Shared { via: Some(End { kante_id: None, ..trip(now).from }), ..trip(now) },
+            Shared { via: Some(End { kante_id: Some("8507000".into()), ..trip(now).from }), ..trip(now) },
+            Shared { via_stay_s: Some(300), ..trip(now) },
         ];
         for b in &bad {
             assert!(!valid(b, now), "{b:?}");
         }
+        assert!(valid(&Shared { via: Some(trip(now).from), via_stay_s: Some(12 * 3600), ..trip(now) }, now));
         assert!(serde_json::from_str::<Shared>(r#"{"from":{"title":"A","lngLat":[1,2],"photo":"x"},"to":{"title":"B","lngLat":[1,2]},"mode":"dep","at":1,"rides":""}"#).is_err());
     }
 
