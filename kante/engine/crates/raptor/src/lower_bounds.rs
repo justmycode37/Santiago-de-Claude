@@ -472,6 +472,8 @@ pub(crate) fn prepare(rt: &Router, fp: &Footpaths) {
 }
 
 /// Cached inside [`Footpaths::derived`]: either a binding to a mapped [`MappedWalks`] (0 MB heap) or an owned fallback.
+/// Cached inside [`Footpaths::derived`]: either a 16-byte binding to a mapped
+/// [`MappedWalks`] inside `raptorindex.bin` (0 MB heap!) or an owned fallback.
 enum CachedWalks {
     Mapped { id: u64, shape: (usize, usize), idx: usize },
     Owned { id: u64, mw: MappedWalks },
@@ -660,8 +662,11 @@ impl Radix {
     }
 }
 
-/// Per-search working memory: query-anchored 64k flat window (512 kB, constant in `k`) with 4 kB paged fallback.
-/// Each entry is `(tentative distance, stamp)`: `stamp == st` tentative, `st + 1` settled, `< st` unvisited.
+/// Per-search working memory of the distance search: a query-anchored 64k flat window
+/// (`<= 512 kB`, constant in `k`) with 4 kB paged fallback so it scales with settled
+/// stations rather than the whole network.
+/// Each entry is `(tentative distance, stamp)` for the backward Dijkstra:
+/// `stamp == st` is tentative, `stamp == st + 1` is settled, `< st` is unvisited.
 #[derive(Default)]
 struct Work {
     stamp: u32,
