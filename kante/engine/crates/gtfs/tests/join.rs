@@ -902,6 +902,22 @@ fn a_feed_alone_has_its_trains_in_parts_tied() {
     assert_eq!(imp.join.chain_links, 4);
 }
 
+/// A feed alone keeps its continuations sorted by `from` for `continuations_from`'s search, with the trains it gives
+/// in parts chained after its blocks: here the bus's block has the later trips, the chained train the earlier ones.
+#[test]
+fn a_feed_alone_has_its_continuations_sorted() {
+    let mut de = german_ec();
+    // (the bus and a second trip of its block, from where it ends)
+    let trips = &mut de.iter_mut().find(|f| f.0 == "trips.txt").unwrap().1;
+    *trips = trips.replace(&q(&[&["B151", "DAILY", "dbus", "Zdorf", "", ""]]), &q(&[&["B151", "DAILY", "dbus", "Zdorf", "", "K9"], &["B151", "DAILY", "dbus2", "Ydorf", "", "K9"]]));
+    de.iter_mut().find(|f| f.0 == "stop_times.txt").unwrap().1.push_str(&q(&[&["dbus2", "09:40:00", "09:40:00", "de:08999:4", "1"], &["dbus2", "09:50:00", "09:50:00", "de:08999:3", "2"]]));
+    let imp = alone_of("alone-sorted", &de);
+    let tt = &imp.timetable;
+    assert_eq!(next_on(tt, trip(tt, "dbus"), MON), ["dbus2"]);
+    assert_eq!(next_on(tt, trip(tt, "dA"), MON), ["dB1", "dB2"]);
+    assert!(trip(tt, "dA") < trip(tt, "dbus"), "the chained train before the block, by trip");
+}
+
 /// A block is one vehicle: after a trip, it goes on as the block's next trip to leave that day, and no other.
 #[test]
 fn a_block_goes_on_as_its_next_trip_of_the_day() {

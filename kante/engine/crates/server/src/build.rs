@@ -205,6 +205,10 @@ pub fn run(args: &Args) -> Result<()> {
             eprintln!("   join: {} (report: {})", imported.join.summary(), report.display());
             imported.join.check()?;
             let tt = imported.timetable;
+            // the invariants every reader relies on, as gtfs-import checks them: a timetable that breaks one is not saved
+            let t = Instant::now();
+            kante_gtfs::verify(&tt).context("timetable verify")?;
+            eprintln!("   verify: OK ({:.1} s)", t.elapsed().as_secs_f64());
             eprintln!("   {} stations, {} boarding points, {} patterns, {} trips", tt.stations.len(), tt.stops.len(), tt.patterns.len(), tt.trips.len());
             for f in &tt.feeds {
                 eprintln!("   feed {} ({}): {} to {}", f.id, f.name, time::fmt_date(f.start_date), time::fmt_date(f.end_date));

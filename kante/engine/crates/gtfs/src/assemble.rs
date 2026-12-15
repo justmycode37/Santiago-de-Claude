@@ -976,15 +976,15 @@ impl Builder {
             }
             st.weight = if per_day > 0.0 { (per_day.round() as u32).max(1) } else { 0 };
         }
-        if self.feeds.len() > 1 {
-            // (each feed's are sorted and without duplicates; two feeds may name the same pair of stops)
-            self.official.par_sort_unstable_by_key(|o| (o.from, o.to, o.secs));
-            self.official.dedup_by_key(|o| (o.from, o.to));
-            self.guarantees.sort_unstable_by_key(|g| g.key());
-            self.guarantees.dedup_by_key(|g| g.key());
-            self.continuations.par_sort_unstable_by_key(|c| (c.from, c.to, c.service));
-            self.continuations.dedup_by_key(|c| (c.from, c.to, c.service));
-        }
+        // Sorted as `Timetable` documents them, which its lookups search by (`continuations_from` by `from`): each
+        // feed's own are, but two feeds may name the same pair of stops, and the join's continuations at its cuts
+        // and the trains chained end to end come after them, also with one feed alone.
+        self.official.par_sort_unstable_by_key(|o| (o.from, o.to, o.secs));
+        self.official.dedup_by_key(|o| (o.from, o.to));
+        self.guarantees.sort_unstable_by_key(|g| g.key());
+        self.guarantees.dedup_by_key(|g| g.key());
+        self.continuations.par_sort_unstable_by_key(|c| (c.from, c.to, c.service));
+        self.continuations.dedup_by_key(|c| (c.from, c.to, c.service));
         self.trip_aliases.sort_unstable_by_key(|a| (a.trip, a.feed, a.from, a.to, a.service, a.id, a.days));
         self.trip_aliases.dedup();
         self.station_aliases.sort_unstable_by_key(|a| (a.station, a.feed, a.id));
