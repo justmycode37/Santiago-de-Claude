@@ -9,7 +9,7 @@ import { map } from './map.ts';
 import { overDraped } from './terrain.ts';
 import { LAYER as GHOST_LAYER } from './ghost-layer.ts';
 import { LAYER as BUILDINGS_LAYER, LIT, LOOKS, RISE_MS, ease, eye, mul, program, risen, type Program } from './buildings.ts';
-import { anyBridges, BRIDGE_ZOOM, collected, meshOf, type Mesh } from './bridge-3d.ts';
+import { anyBridges, BRIDGE_CLASSES, BRIDGE_ZOOM, collected, meshOf, type Mesh } from './bridge-3d.ts';
 import { view3D } from './vehicle-3d.ts';
 import { currentTheme } from '../theme.ts';
 import { EQUATOR_M, mercX, mercY } from '../geo.ts';
@@ -197,13 +197,49 @@ const layer: maplibregl.CustomLayerInterface = {
   render(g, args) { draw(g, args); },
 };
 
-/** The layer is in the frames only while there are bridges to draw (as buildings.ts syncShown()). */
+/** The layer is in the frames only while there are bridges to draw (as buildings.ts syncShown()); while they are,
+ *  from BRIDGE_ZOOM (where they are found from the tiles in view), the flat map's own lines of them are hidden. */
 function syncShown() {
   try {
     if (!map.getLayer(LAYER)) return;
-    const visibility = anyBridges() && !broken ? 'visible' : 'none';
+    const shown = anyBridges() && !broken, visibility = shown ? 'visible' : 'none';
     if ((map.getLayoutProperty(LAYER, 'visibility') ?? 'visible') !== visibility) map.setLayoutProperty(LAYER, 'visibility', visibility, { validate: false });
+    const hide = shown && map.getZoom() >= BRIDGE_ZOOM && bridgesDrawn();
+    if (hide !== flatHidden) hideFlat(hide);
   } catch { /* the style is still on its way: its 'styledata' comes */ }
+}
+
+// ---- The flat map's bridges, hidden under the 3D ones: each line layer of the base map's roads and railways
+// filtered to leave them out (its filter wrapped, and unwrapped again; in its own syntax: the old one and
+// expressions do not mix) ----
+const NOT_BRIDGE = ['!', ['all', ['==', ['get', 'brunnel'], 'bridge'], ['in', ['get', 'class'], ['literal', BRIDGE_CLASSES]]]];
+const NOT_BRIDGE_OLD = ['any', ['!=', 'brunnel', 'bridge'], ['!in', 'class', ...BRIDGE_CLASSES]];
+const OURS = new Set([JSON.stringify(NOT_BRIDGE), JSON.stringify(NOT_BRIDGE_OLD)]);
+let flatHidden = false;
+/** Whether a filter is an expression, not the old syntax (MapLibre's style-spec isExpressionFilter). */
+function isExpression(f: unknown): boolean {
+  if (f === true || f === false) return true;
+  if (!Array.isArray(f) || !f.length) return false;
+  switch (f[0]) {
+    case 'has': return f.length >= 2 && f[1] !== '$id' && f[1] !== '$type';
+    case 'in': return f.length >= 3 && (typeof f[1] !== 'string' || Array.isArray(f[2]));
+    case '!in': case '!has': case 'none': return false;
+    case '==': case '!=': case '>': case '>=': case '<': case '<=': return f.length !== 3 || Array.isArray(f[1]) || Array.isArray(f[2]);
+    case 'any': case 'all': return f.slice(1).every((x) => typeof x === 'boolean' || isExpression(x));
+    default: return true;
+  }
+}
+function hideFlat(hide: boolean) {
+  flatHidden = hide;
+  for (const id of map.getLayersOrder()) {
+    const l = map.getLayer(id);
+    if (l?.type !== 'line' || l.sourceLayer !== 'transportation') continue;
+    const f = map.getFilter(id) as unknown[] | null | undefined;
+    const ours = Array.isArray(f) && f[0] === 'all' && f.length === 3 && OURS.has(JSON.stringify(f[2]));
+    if (hide === ours) continue;
+    const filter = hide ? ['all', f ?? true, isExpression(f ?? true) ? NOT_BRIDGE : NOT_BRIDGE_OLD] : f![1] === true ? null : f![1];
+    map.setFilter(id, filter as maplibregl.FilterSpecification | null, { validate: false });
+  }
 }
 /** The layer just under the buildings', else just under the glass stations, else over the draped map. All are depth
  *  tested: their order hardly shows. */
@@ -217,6 +253,7 @@ function addLayer() {
     if (!map.getLayer(LAYER)) map.addLayer(layer, before);
     else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before);
     syncShown();
+    if (flatHidden) hideFlat(true); // (a new style's layers: hidden again; those already are, left)
   } catch { /* the style is still on its way: its 'styledata' comes */ }
 }
 

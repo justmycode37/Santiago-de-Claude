@@ -29,8 +29,10 @@ const EDGE_M = 0.5;
 
 type Box = [number, number, number, number];
 type Tile = NonNullable<ReturnType<typeof map.style.tileManagers[string]['getTileByID']>>;
+/** The classes of line drawn as bridges (bridge-layer.ts hides the flat map's own bridges of these). */
+export const BRIDGE_CLASSES = ['rail', 'transit', ...ROAD_CLASSES];
 const FILTER: maplibregl.FilterSpecification = ['all', ['in', ['get', 'brunnel'], ['literal', ['bridge', 'tunnel']]],
-  ['in', ['get', 'class'], ['literal', ['rail', 'transit', ...ROAD_CLASSES]]]];
+  ['in', ['get', 'class'], ['literal', BRIDGE_CLASSES]]];
 const byTile = new WeakMap<Tile, { pieces: { cls: string; pts: LngLat[] }[]; ends: LngLat[] }>();
 /** A tile's bridges, cut to the tile (so the pieces of neighbouring tiles meet exactly), and its tunnels' ends. */
 function tileBridges(tile: Tile, box: Box) {

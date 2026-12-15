@@ -511,7 +511,10 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   (×1.3, as the terrain) and set on the drawn ground at the bridge's solid ends, so they meet the land however the
   two heights differ. The shift at a solid end goes to none toward an end that is not solid (a tunnel's, as by the
   Reuss in Lucerne, whose mouth is not the ground the shift was made for: kept throughout, it put the deck in the
-  river); with no solid end the measured heights are used as they are. Built by `tools/build_bridges.py` (tested by `tools/test_build_bridges.py`).
+  river); with no solid end the measured heights are used as they are. Along the bridge the deck is never drawn
+  under the drawn ground (0.5 m over it at least, looked up every 5 m): the terrain smooths a quay's wall into a slope
+  reaching out into the river, and the Reuss bridges in Lucerne, tunnels at both ends, sank into that slope metres
+  short of the shore; now they climb it to the bank. Built by `tools/build_bridges.py` (tested by `tools/test_build_bridges.py`).
 - **How it is built:** from OpenStreetMap's `bridge:structure` (the OSM bridge running along it, or the
   `man_made=bridge` outline round it), known for 2,368 bridges, kept with the heights and taken when half the
   bridge's points agree (`src/bridge-shapes.ts` has the shapes' sums):
@@ -527,6 +530,11 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   tiles on both sides, is kept once. An end is on solid ground unless a tunnel
   ends there (3 m), the map's tiles stop there, or another bridge's piece ends there too (a switch or a ramp on the
   bridge: the ground there is the valley's).
+- **The flat map's bridges hidden:** while the 3D bridges are drawn (tilted, from zoom 14, where they are found from
+  the tiles in view), the base map's own lines of them (the roads and railways of the classes drawn in 3D, `brunnel:
+  bridge`) are filtered out of its line layers, so no flat road shows under a deck; flat again, or zoomed out, their
+  filters are as they were (`hideFlat()` in `bridge-layer.ts`, each filter in its own syntax: MapLibre's old one and
+  expressions do not mix).
 - **One structure, one deck:** the base map often has a bridge as several lines side by side (a carriageway each
   way, the tram tracks, the footways), each its own bridge. Lines running the same way (within 30°) along at least
   30 m (or half the shorter), their decks' edges at most 3 m apart there, and, both measured, at most 2 m apart in
