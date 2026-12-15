@@ -89,6 +89,8 @@ impl Shapes {
     pub fn is_empty(&self) -> bool {
         self.hop_kind.is_empty()
     }
+    /// Fills `hop_m`, `hop_bbox` and `pattern_bbox` from the points. `kante build` does it once, before `shapes.bin`
+    /// is written, so the server reads all three in place and scans nothing at start.
     pub fn compute_derived(&mut self) {
         let nh = self.hop_kind.len() as u32;
         self.hop_m = (0..nh).map(|h| kante_core::geo::polyline::length_m(self.hop(h))).collect();
@@ -106,10 +108,12 @@ impl Shapes {
         }).collect();
         (self.hop_bbox, self.pattern_bbox) = (hboxes.into(), pboxes.into());
     }
+    /// Precomputed bounding box around pattern `p`'s shape (read in place; `None` if empty or absent).
     #[inline]
     pub fn pattern_bbox_of(&self, p: PatternIdx) -> Option<BBox> {
         self.pattern_bbox.get(p as usize).copied().filter(|b| b.min.lat <= b.max.lat)
     }
+    /// Whether the hop from stop `pos` of pattern `p` to the next touches `bbox` (zero-copy over mapped `hop_bbox`).
     #[inline]
     pub fn hop_hits_bbox(&self, p: PatternIdx, pos: usize, bbox: &BBox) -> bool {
         self.shape_of(p).and_then(|s| self.hops_of(s).get(pos)).and_then(|&h| self.hop_bbox.get(h as usize)).is_some_and(|b| b.intersects(bbox))
@@ -297,7 +301,8 @@ impl Input {
     }
 }
 
-/// 128-bit key of `(mode, norm_ref(line), stops)` independent of `StopIdx`/`PatternIdx`.
+/// Deterministic 128-bit key of everything a pattern group's matched shape depends on:
+/// `(mode, norm_ref(line), [(pos, label, precision), ...])`. Independent of `StopIdx` and `PatternIdx`.
 fn group_key(mode: kante_core::Mode, line: &str, stop_ix: &[StopIdx], stops: &[(LatLon, String, kante_core::Precision, String)]) -> [u64; 2] {
     let mut h = kante_core::hash::Hasher128::new(mode as u64);
     h.str(&net::norm_ref(line));
@@ -323,7 +328,10 @@ fn pool_hop(out: &mut Shapes, pool_ix: &mut FxHashMap<(Vec<LatLon>, u8), u32>, q
     })
 }
 
-/// Lays `input` onto `net`, reusing unchanged shapes verbatim when `prev.net_fp == net.fp`.
+/// Lays every pattern of `input` onto a pre-built (or cached in `shapes-net.bin`) [`net::Net`], without reading
+/// any PBF file. When `prev` was built on the same network (`prev.net_fp == net.fp`), patterns whose stops,
+/// mode and line did not change reuse their matched shape verbatim, producing output byte-for-byte identical
+/// to a clean run.
 pub fn build_with_net(input: Input, net: &net::Net, prev: Option<&Shapes>, threads: usize) -> Result<(Shapes, BuildStats)> {
     let t0 = std::time::Instant::now();
     let Input { timetable, stops, group_of, groups } = input;
@@ -334,6 +342,7 @@ pub fn build_with_net(input: Input, net: &net::Net, prev: Option<&Shapes>, threa
     };
     let reused_count = keys.iter().filter(|k| prev_map.contains_key(*k)).count();
     eprintln!("   {} patterns, {} to lay out ({} reused from previous shapes)", group_of.len(), groups.len(), reused_count);
+    // Precompute undirected connected components once per distinct mode class-mask needed by non-reused patterns.
     let mut comps_by_mask: FxHashMap<u32, matcher::ModeComps> = FxHashMap::default();
     if reused_count < groups.len() {
         for (gi, (mode, _, _)) in groups.iter().enumerate() {
@@ -384,6 +393,7 @@ pub fn build_with_net(input: Input, net: &net::Net, prev: Option<&Shapes>, threa
         });
         for (k, res) in results.iter().enumerate() {
             let Some((m, own)) = res else {
+                // Reused verbatim from previous Shapes on the same network.
                 let p = prev.expect("prev_map hit implies prev is Some");
                 let ps = prev_map[&keys[base + k]];
                 for &ph in p.hops_of(ps) {

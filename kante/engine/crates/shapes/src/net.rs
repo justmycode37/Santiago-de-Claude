@@ -129,10 +129,12 @@ pub struct Net {
     pub grid: Grid,
 }
 
+/// Saves a [`Net`] to `shapes-net.bin` (flat arrays read in place).
 pub fn save(path: &Path, net: &Net) -> Result<()> {
     kante_core::io::save(path, SHAPES_NET_SCHEMA, net)
 }
 
+/// Loads a cached [`Net`] from `shapes-net.bin`, mapping its arrays in place.
 pub fn load_cache(path: &Path) -> Result<Net> {
     kante_core::io::load(path, SHAPES_NET_SCHEMA)
 }
@@ -177,9 +179,12 @@ fn net_fingerprint(n: &Net) -> u64 {
     lo ^ hi
 }
 
+/// Fixed cell size for the shapes spatial grid (100 conformal metres, `8 × 8` tiles = 800 m).
 const GRID_CELL_M: f64 = 100.0;
 const GRID_EPS: f64 = 0.2;
 
+/// Segments by fixed 100 conformal-metre cells in a sparse two-level [`TiledGrid`].
+/// Only populated `8 × 8` tiles are stored, so the grid does not grow dense with the bounding box.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Grid {
     pub tiled: TiledGrid<[u32; 2]>,
@@ -213,6 +218,7 @@ impl Grid {
         Grid { tiled: TiledGrid::from_sorted_packed(GRID_CELL_M, entries) }
     }
 
+    /// Every (edge, segment) in the cells around `p` within `r` true metres (a segment may come more than once).
     pub fn around(&self, p: LatLon, r: f32, mut f: impl FnMut(u32, u32)) {
         if self.tiled.is_empty() {
             return;
@@ -782,6 +788,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     }
     drop(ways);
 
+    // the sparse tiled grid over segments (conformal coordinates)
     let grid = Grid::build(ne, &e_geom, &pts);
     let tracks_strs: Strs = tracks.iter().map(|s| s.as_str()).collect();
     eprintln!("   network: {} junctions, {} edges, {} points, {} route relations, {} grid tiles ({:.1} MB); {:.1}s", nn, ne, pts.len(), rel_id.len(), grid.tiled.tiles(), grid.tiled.byte_size() as f64 / 1e6, t0.elapsed().as_secs_f32());
@@ -962,6 +969,7 @@ mod first_file_tests {
         ] {
             assert_ne!(base, fp, "{msg}");
         }
+        // Two separate ways sharing junction 1 vs one way split at 1 (different e_way).
         let two = from_parts(&pts, &[(RAIL, b, "1", vec![0, 1]), (RAIL, b, "1", vec![1, 2])], &[(RK_TRAIN, "S1", vec![0, 1])]).fp;
         let split = from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2]), (RAIL, b, "1", vec![1, 2])], &[(RK_TRAIN, "S1", vec![0])]).fp;
         assert_ne!(two, split, "e_way change must change fp");
