@@ -2619,8 +2619,8 @@ export declare type PlanRequest = Message<"kante.v1.PlanRequest"> & {
   page?: string | undefined;
 
   /**
-   * Stations the journey must go through, in order (at most 3; engines with the "via" feature). Every journey
-   * changes at or passes through each, and stays there at least its `stay_s`.
+   * Places the journey must go through, in order (at most 3; engines with the "via" feature). Every journey
+   * stops at each (or, a station with no stay, may pass through it seated), and stays there at least its `stay_s`.
    *
    * @generated from field: repeated kante.v1.Via via = 8;
    */
@@ -2634,25 +2634,34 @@ export declare type PlanRequest = Message<"kante.v1.PlanRequest"> & {
 export declare const PlanRequestSchema: GenMessage<PlanRequest>;
 
 /**
- * A station a journey goes through (PlanRequest.via).
+ * A place a journey goes through (PlanRequest.via): an intermediate stop. The journey gets there as to a destination
+ * and goes on from there as from a start, with walks to and from it as long as those at the ends.
  *
  * @generated from message kante.v1.Via
  */
 export declare type Via = Message<"kante.v1.Via"> & {
   /**
-   * The station's id ("st:…").
+   * The station's id ("st:…"). Ignored when `place` is set.
    *
    * @generated from field: string station = 1;
    */
   station: string;
 
   /**
-   * The least time there before the change to the next vehicle (its walk and change time come on top); 0: may stay
-   * seated through it.
+   * The least time there before going on: the walk on and the change time come on top; 0: a station may be passed
+   * through seated.
    *
    * @generated from field: uint32 stay_s = 2;
    */
   stayS: number;
+
+  /**
+   * Any place, as PlanRequest.to: a station, stop, address, point of interest or a point (engines with the
+   * "via_place" feature).
+   *
+   * @generated from field: kante.v1.PlaceRef place = 3;
+   */
+  place?: PlaceRef | undefined;
 };
 
 /**
@@ -3716,7 +3725,7 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
   /**
    * The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
    * "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
-   * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"), and "via" (PlanRequest.via): names, as add-ons and the app ask
+   * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"), "via" (PlanRequest.via) and "via_place" (Via.place, WALK_KIND_TO_VIA and WALK_KIND_FROM_VIA): names, as add-ons and the app ask
    * for them (src/extensions/api.ts).
    *
    * @generated from field: repeated string features = 6;
@@ -3954,7 +3963,7 @@ export declare type SharedJourney = Message<"kante.v1.SharedJourney"> & {
   core?: string | undefined;
 
   /**
-   * The station the journey was planned through, and the least stay there.
+   * The place the journey was planned through, and the least stay there.
    *
    * @generated from field: kante.v1.ShareEnd via = 9;
    */
@@ -4899,6 +4908,22 @@ export enum WalkKind {
    * @generated from enum value: WALK_KIND_DIRECT = 4;
    */
   DIRECT = 4,
+
+  /**
+   * To a via place (PlanRequest.via) that is not a stop of the ride before: from that ride's stop, or from the start.
+   * Its `to` is the place, without a quay.
+   *
+   * @generated from enum value: WALK_KIND_TO_VIA = 5;
+   */
+  TO_VIA = 5,
+
+  /**
+   * From a via place on, to the next ride's stop or to the destination. Its `from` is the place, without a quay.
+   * The stay is the time between the walk to it (or the ride that leaves you there) and this walk.
+   *
+   * @generated from enum value: WALK_KIND_FROM_VIA = 6;
+   */
+  FROM_VIA = 6,
 }
 
 /**

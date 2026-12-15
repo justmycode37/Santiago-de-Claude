@@ -147,6 +147,8 @@ TIME_MODE_UNSPECIFIED: TimeMode
 WALK_KIND_ACCESS: WalkKind
 WALK_KIND_DIRECT: WalkKind
 WALK_KIND_EGRESS: WalkKind
+WALK_KIND_FROM_VIA: WalkKind
+WALK_KIND_TO_VIA: WalkKind
 WALK_KIND_TRANSFER: WalkKind
 WALK_KIND_UNSPECIFIED: WalkKind
 WALK_STEP_KIND_ARRIVE: WalkStepKind
@@ -1380,12 +1382,14 @@ class VehiclesResponse(_message.Message):
     def __init__(self, t: _Optional[int] = ..., vehicles: _Optional[_Iterable[_Union[Vehicle, _Mapping]]] = ...) -> None: ...
 
 class Via(_message.Message):
-    __slots__ = ["station", "stay_s"]
+    __slots__ = ["place", "station", "stay_s"]
+    PLACE_FIELD_NUMBER: _ClassVar[int]
     STATION_FIELD_NUMBER: _ClassVar[int]
     STAY_S_FIELD_NUMBER: _ClassVar[int]
+    place: PlaceRef
     station: str
     stay_s: int
-    def __init__(self, station: _Optional[str] = ..., stay_s: _Optional[int] = ...) -> None: ...
+    def __init__(self, station: _Optional[str] = ..., stay_s: _Optional[int] = ..., place: _Optional[_Union[PlaceRef, _Mapping]] = ...) -> None: ...
 
 class Walk(_message.Message):
     __slots__ = ["approx_end", "approx_start", "approximate", "arr", "climb_m", "closed_m", "covered", "dep", "descent_m", "distance_m", "door", "duration_s", "escalators", "flatter", "geometry", "kind", "levels", "lifts", "network", "no_step_free_door", "official_min_s", "slack_s", "stairs_down", "stairs_up", "start_door", "step_free", "steps", "to", "unmapped_level_changes"]
