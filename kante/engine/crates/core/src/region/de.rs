@@ -1,6 +1,6 @@
 //! Germany. The sources are in docs/regions.md.
 
-use super::{feature, ColourSource, FareNetwork, FeedSource, LiveSource, PollLimits, PriceList, Pricing, Region, SearchPolicy, ShortTrip, Source, TripRule, ZoneTariff};
+use super::{feature, ColourSource, FareNetwork, FeedSource, LiveSource, PollLimits, PriceList, Pricing, Region, SearchPolicy, ShortTrip, Source, ZoneArea, TripRule, ZoneTariff};
 use crate::Mode;
 
 pub static DE: Region = Region {
@@ -178,5 +178,11 @@ const MVV: FareNetwork = FareNetwork {
             minutes: 60,
             town_bus_except: Some(&["München"]),
         }),
+        // "Tarifzone M für das Stadtgebiet von München und einige angrenzende Umlandgemeinden" (MVV-Gemeinschaftstarif
+        // 2026, Teil B 1.2 (1)): a station of the city missing from the file is in M; 471 of the city's 1,151 stops
+        // there are on the border of M and 1, so it may be too. The city's stations are those of its DHID district,
+        // 09162 (all 1,297 stations of the stop register zHV with it are in the municipality 09162000, and all of
+        // that municipality's have it; December 2026).
+        areas: &[ZoneArea { stations: "de:09162:", place: "München", ring: "M", or_border: &["1"] }],
     }),
 };

@@ -83,6 +83,22 @@ pub struct ZoneTariff {
     /// A cheaper ticket for a short journey, whatever its zones (priced by [`PriceList::short`]); the cheaper of the
     /// two that holds is the fare.
     pub short_trip: Option<ShortTrip>,
+    /// Where the tariff itself says a station's zone, for the stations its stops' file has not: by area.
+    pub areas: &'static [ZoneArea],
+}
+
+/// An area the tariff puts in a ring as a whole (MVV's: "Tarifzone M für das Stadtgebiet von München"). A station of
+/// it the stops' file lacks is in `ring`, or on that ring's border with one of `or_border` (as the file has many of
+/// the area's stops): a journey through it is priced only where each of these readings gives the same ticket, and
+/// otherwise has none, with the reason.
+#[derive(Debug)]
+pub struct ZoneArea {
+    /// The area's stations: those whose key starts so ("de:09162:", the DHIDs of München's district).
+    pub stations: &'static str,
+    /// The area as the stops' file names its municipality ("München"), for the short trip's town rule.
+    pub place: &'static str,
+    pub ring: &'static str,
+    pub or_border: &'static [&'static str],
 }
 
 /// A short trip: at most `stops` stops after boarding (every ride's together), of them at most `fast_stops` on fast
@@ -564,6 +580,10 @@ mod tests {
                     // a short trip is priced by every list where there is one, and costs less than a zone
                     assert_eq!(p.short.is_some(), t.short_trip.is_some(), "{} {}: short trip", n.id, p.from);
                     assert!(p.short.is_none_or(|c| c < p.cents[0]), "{} {}", n.id, p.from);
+                }
+                for a in t.areas {
+                    assert!(t.rings.contains(&a.ring) && a.or_border.iter().all(|z| t.rings.contains(z) && z != &a.ring), "{}", n.id);
+                    assert!(a.stations.ends_with(':') && !a.place.is_empty(), "{}", n.id);
                 }
                 if let Some(s) = &t.short_trip {
                     assert!(s.fast_stops <= s.stops && s.minutes > 0 && !s.product.is_empty(), "{}", n.id);

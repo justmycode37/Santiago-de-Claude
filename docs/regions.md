@@ -209,6 +209,17 @@ A region's fare comes from one of two kinds of source, its `fare_networks` in th
     `SOURCE` (the file, its date, the day it was taken), read by the `fares` step into `fares.bin`, joined to the
     timetable's stations by their DHID (three fields, `de:09162:6`). 8,775 of its stops are in DELFI; of DELFI's
     stations in the 18 districts wholly inside the network, 90 to 99.5 % have a zone (December 2026).
+  - **Stations the file lacks**: of the 9,334 stations DELFI serves in the file's municipalities (by zHV's
+    municipality codes), 560 are not in it (0.73 % of their calls). Nearly all are in municipalities the file has
+    only a few stops of, at the network's edge (Aichach 58, Seeon-Seebruck 32, Schierling 31, …), whose other stops
+    are other networks' and have no MVV zone: no price there, the reason being "no zone for …". The tariff says one
+    area's zone as a whole: "Tarifzone M für das Stadtgebiet von München" (MVV-Gemeinschaftstarif, Teil B 1.2 (1)),
+    the stations of DHID district 09162 (in zHV exactly the municipality's). A station of it the file lacks (7, such
+    as Carl-Wery-Straße and Brienner Straße) is in M and may be on the border of M and 1, as 471 of the city's 1,151
+    in the file are: a journey through it is priced where both give the same ticket (Marienplatz to Ottobrunn is M
+    either way), and otherwise has no price, saying so (`ZoneArea` in the region table). A zone by the municipality's
+    other stops, or by a stop of the same name, was measured and not taken: the tariff does not give zones by
+    municipality, and the 8 names that match are other stops.
   - **Counting**: a ticket pays every ring from the innermost to the outermost one the journey's calls are in (from
     boarding to getting off, every ride), each once; a stop on a border counts in whichever ring is cheaper; M counts
     as two zones, and zone 1 alone as two (the lists price it with M). Zone 3 to zone 3 through the city is M–3.
