@@ -778,8 +778,7 @@ fn with_split<R>(name: &str, count: usize, make: impl FnMut(usize) -> anyhow::Re
 }
 
 #[test]
-fn dach_addresses_stations_and_policies() {
-    use kante_core::region::{Region, SearchPolicy};
+fn dach_names_and_addresses() {
     use kante_search::{build_from_raw_with, Official};
     let tt = tt_with_stations("", &[
         ("de:11000:1", "Berlin Hbf", 52.525, 13.369, 50, true),
@@ -806,8 +805,10 @@ fn dach_addresses_stations_and_policies() {
     }
     assert_eq!(ix.search("01067", None, 1)[0].name, "01067");
     assert_eq!(ix.reverse(dresden).unwrap().detail, "01067 Dresden");
+}
 
-    // Common street past 12k budget
+#[test]
+fn common_street_still_finds_the_last_village() {
     let mut raw = RawData::default();
     for i in 0..13_000 {
         let p = ll(48. + (i / 200) as f64 * 0.02, 7. + (i % 200) as f64 * 0.02);
@@ -820,8 +821,11 @@ fn dach_addresses_stations_and_policies() {
         let hits = ix.search(q, Some(p), 3);
         assert!(hits.iter().any(|h| h.pos == p), "{q}: {hits:?}");
     }
+}
 
-    // Different postcodes keep same-named streets apart
+#[test]
+fn different_postcodes_keep_same_named_streets_apart() {
+    use kante_search::{build_from_raw_with, Official};
     let mut raw = RawData::default();
     let p = ll(53.080, 8.804);
     raw.add_addr("Hauptstraße", "4", "28195", "Neustadt", p);
@@ -829,8 +833,12 @@ fn dach_addresses_stations_and_policies() {
     let off = Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 55., 16.));
     let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
     assert_eq!(ix.search("Hauptstr. 4 01099", Some(p), 1)[0].detail, "01099 Neustadt");
+}
 
-    // House merge radius is independent of postcode splitting and country
+#[test]
+fn house_merge_radius_is_independent_of_postcode_splitting_and_country() {
+    use kante_core::region::{Region, SearchPolicy};
+    use kante_search::{build_from_raw_with, Official};
     static SMALL_RADIUS: Region = Region {
         search_policy: SearchPolicy { house_merge_m: 50., ..SearchPolicy::DEFAULT },
         ..CH
@@ -844,8 +852,11 @@ fn dach_addresses_stations_and_policies() {
         let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
         assert_eq!(ix.stats().houses, expected);
     }
+}
 
-    // House coordinates without postcodes keep OSM postcode
+#[test]
+fn house_coordinates_without_postcodes_keep_osm_postcode() {
+    use kante_search::{build_from_raw_with, Official};
     let mut raw = RawData::default();
     let p = ll(51.22, 6.77);
     raw.add_addr("Hauptstraße", "4", "40213", "Düsseldorf", p);
@@ -854,8 +865,11 @@ fn dach_addresses_stations_and_policies() {
     let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
     assert_eq!(ix.stats().houses, 1);
     assert_eq!(ix.search("Hauptstr. 4 40213", None, 1)[0].detail, "40213 Düsseldorf");
+}
 
-    // Short street without postcode keeps map number typography and drops administrative title
+#[test]
+fn short_street_without_postcode_keeps_map_number_and_loses_administrative_title() {
+    use kante_search::{build_from_raw_with, Official};
     let mut off = Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 56., 16.));
     let pos = ll(54.08, 12.13);
     off.add_address("Gartenstr.", "5A", "", "Rostock, Hansestadt", "Rostock, Hansestadt", "DE-MV", pos);
@@ -867,8 +881,11 @@ fn dach_addresses_stations_and_policies() {
     assert_eq!(hit.pos, pos);
     assert_eq!(hit.detail, "18055 Rostock");
     assert!(hit.name.ends_with(" 5a"));
+}
 
-    // Austrian ranges and staircases are one house number
+#[test]
+fn ranges_and_staircases_are_one_house_number() {
+    use kante_search::{build_from_raw_with, Official};
     let mut raw = RawData::default();
     let p = ll(48.22, 16.42);
     for hn in ["19", "19 - 21", "19-21/7"] {
@@ -879,8 +896,10 @@ fn dach_addresses_stations_and_policies() {
     assert_eq!(ix.search("Dorfstr. 19-21/7 1220", None, 1)[0].name, "Dorfstraße 19-21/7");
     assert_eq!(ix.search("Dorfstr. 19–21 1220", None, 1)[0].name, "Dorfstraße 19 - 21");
     assert_eq!(ix.search("Dorfstr. 19 1220", None, 1)[0].name, "Dorfstraße 19");
+}
 
-    // Regional station names, abbreviations, rail hub distance limit, unlocated category boost
+#[test]
+fn regional_station_names_work_without_maps() {
     let mut tt = tt_with_stations("joined", &[
         ("de:1:1", "Köln Hbf", 50.94, 6.96, 100, true),
         ("de:1:2", "Köln ZOB", 50.95, 6.96, 50, false),
@@ -903,12 +922,20 @@ fn dach_addresses_stations_and_policies() {
     }
     assert_eq!(ix.search("Hauptbahnhof", Some(ll(50.94, 6.96)), 1)[0].station, Some(0));
     assert_eq!(ix.search("Hauptbahnhof", None, 1)[0].station, Some(3));
+}
+
+#[test]
+fn station_abbreviations_do_not_depend_on_the_loaded_feeds() {
     assert_eq!(first(&world(), "Bern Bf").name, "Bern, Bahnhof");
     let tt = tt_with_stations("", &[
         ("ch:1", "Zürich HB", 47.37, 8.54, 16_000, true),
         ("ch:2", "Stuttgart Hbf", 48.78, 9.18, 100, true),
     ]);
     assert_eq!(first(&build_from_raw(&tt, &RawData::default()), "Stuttgart Hauptbahnhof").station, Some(1));
+}
+
+#[test]
+fn a_town_stop_only_lifts_its_own_rail_hub() {
     let tt = tt_with_stations("", &[
         ("de:1", "Neustadt, Ort", 50.463, 12.334, 800, false),
         ("de:2", "Neustadt Hauptbahnhof", 49.350, 8.141, 1200, true),
@@ -916,6 +943,10 @@ fn dach_addresses_stations_and_policies() {
     let ix = kante_search::build(&tt, &[], None).unwrap();
     assert_eq!(ix.search("Neustadt", Some(ll(50.463, 12.334)), 1)[0].id, "st:de:1");
     assert_eq!(ix.search("Neustadt", Some(ll(49.350, 8.141)), 1)[0].id, "st:de:2");
+}
+
+#[test]
+fn an_unlocated_category_prefers_the_service_to_a_namesake() {
     let mut raw = RawData::default();
     raw.add_poi("Post Office", "", "Museum", 41, CLASS_POI, "", "Ort", ll(47., 8.), 4);
     raw.add_poi("Post Office", "", "Post office", 36, CLASS_POI, "", "Dorf", ll(48., 9.), 8);
@@ -926,7 +957,7 @@ fn dach_addresses_stations_and_policies() {
 }
 
 #[test]
-fn split_cache_refresh_namesakes_and_town_disambiguation() {
+fn split_cache_roundtrip_and_timetable_refresh() {
     use kante_search::{build_from_raw_with, load, save_stations, Official, PLACES_FILE};
     let at = ll(48.2, 16.37);
     let de = ll(52.51, 13.4);
@@ -959,8 +990,11 @@ fn split_cache_refresh_namesakes_and_town_disambiguation() {
         }
         assert_eq!(std::fs::read(dir.join(PLACES_FILE)).unwrap(), original);
     });
+}
 
-    // Swiss street survives 5000 German namesakes
+#[test]
+fn a_swiss_street_survives_five_thousand_german_namesakes() {
+    use kante_search::{build_from_raw_with, load, save_stations, Official};
     let ch = ll(47.37, 8.54);
     let bremen = ll(53.076, 8.807);
     with_split("common", 2, |i| {
@@ -991,8 +1025,11 @@ fn split_cache_refresh_namesakes_and_town_disambiguation() {
             }
         }
     });
+}
 
-    // Address uses town even when street also names a town
+#[test]
+fn an_address_uses_the_town_even_when_the_street_also_names_a_town() {
+    use kante_search::{build_from_raw_with, load, save_stations, Official};
     let near = ll(47.4, 8.5);
     with_split("named-town", 6, |i| {
         let p = ll(47.4 + i as f64 * 0.3, 8.5);
@@ -1016,11 +1053,9 @@ fn split_cache_refresh_namesakes_and_town_disambiguation() {
 }
 
 #[test]
-fn joined_feeds_platforms_weights_and_border_symmetry() {
-    use kante_core::{BBox, Feed, StationName, NAME_OTHER_FEED};
-    use kante_search::{build_from_raw_with, load, save_stations, Official};
-
-    // Platform numbers in single & joined indexes
+fn platform_numbers_find_the_same_station_in_single_and_joined_indexes() {
+    use kante_core::Feed;
+    use kante_search::{load, save_stations};
     let places = || {
         let mut raw = RawData::default();
         raw.add_addr("Wankdorfstrasse", "1", "3014", "Bern", ll(46.965, 7.46));
@@ -1048,8 +1083,12 @@ fn joined_feeds_platforms_weights_and_border_symmetry() {
             check(&build_from_raw(&tt, &places()));
         }
     });
+}
 
-    // Joined station alt names, towns, and fixed departure scaling
+#[test]
+fn joined_stations_keep_the_owner_and_match_the_other_name_and_town() {
+    use kante_core::{Feed, StationName, NAME_OTHER_FEED};
+    use kante_search::{load, save_stations};
     with_split("feed-names", 1, |_| Ok(SearchIndex::default()), |dir| {
         let st = dir.join("search.bin");
         let mut tt = tt_with_stations("", &[
@@ -1084,8 +1123,15 @@ fn joined_feeds_platforms_weights_and_border_symmetry() {
         assert_eq!(first(&ix, "Bern Gleis 2").station, Some(0));
         assert_eq!(first(&ix, "Bern train station platform 2").station, Some(0));
         assert_eq!(first(&ix, "Berlin Hbf 1").station, Some(2));
-        drop(ix);
+    });
+}
 
+#[test]
+fn unrelated_foreign_departures_do_not_rescale_swiss_stations() {
+    use kante_core::Feed;
+    use kante_search::{load, save_stations};
+    with_split("weights", 1, |_| Ok(SearchIndex::default()), |dir| {
+        let st = dir.join("search.bin");
         let mut rows = [
             ("ch:1", "Ortsplatz West", 47.2, 8.5, 100, true),
             ("ch:2", "Ortsplatz Nord", 47.3, 8.5, 100, true),
@@ -1106,8 +1152,12 @@ fn joined_feeds_platforms_weights_and_border_symmetry() {
         joined.station_feed = vec![0, 0, 0, 1].into();
         assert_eq!(ranked(&joined), before);
     });
+}
 
-    // Cross-border rail hub & feed-order independence
+#[test]
+fn both_sides_of_a_border_find_the_rail_hub_regardless_of_feed_order() {
+    use kante_core::{BBox, Feed};
+    use kante_search::{build_from_raw_with, load, save_stations, Official};
     let a = ll(47.659, 9.177);
     let b = ll(47.652, 9.169);
     let mut tied = None;
