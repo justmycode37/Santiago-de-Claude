@@ -966,22 +966,36 @@ fn morton(p: LatLon) -> u64 {
     spread(x) | (spread(y) << 1)
 }
 
-type RawBuilt = (Vec<LatLon>, Vec<u8>, Vec<WalkEdge>, Vec<i64>, Vec<LatLon>, Vec<String>, Vec<bool>, OsmExtract, BuildStats);
+struct RawBuilt {
+    gpos: Vec<LatLon>,
+    gflags: Vec<u8>,
+    edges: Vec<WalkEdge>,
+    edge_way: Vec<i64>,
+    geom: Vec<LatLon>,
+    names: Vec<String>,
+    dead: Vec<bool>,
+    extract: OsmExtract,
+    stats: BuildStats,
+}
 
 pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, obstacles: Option<&Obstacles>, stats: BuildStats) -> Built {
-    finish_built(build_raw(rels, ways, nodes, bbox, obstacles, None, stats).expect("build without pbfs cannot fail on I/O")).expect("walk graph exceeds u32 index limits")
+    let raw = build_raw(rels, ways, nodes, bbox, obstacles, None, stats).expect("build without pbfs cannot fail on I/O");
+    finalize_raw(raw).expect("walk graph exceeds u32 index limits")
 }
 
 pub(crate) fn build_owned(rels: Relations, ways: Ways, nodes: Nodes, bbox: Option<&BBox>, obstacles: Option<&Obstacles>, pbfs: Option<&crate::pbf::PbfSet>, stats: BuildStats) -> anyhow::Result<Built> {
     let raw = build_raw(&rels, &ways, &nodes, bbox, obstacles, pbfs, stats)?;
     drop((rels, ways, nodes));
-    finish_built(raw)
+    finalize_raw(raw)
 }
 
-fn finish_built((gpos, gflags, edges, edge_way, geom, names, dead, mut extract, stats): RawBuilt) -> anyhow::Result<Built> {
+fn finalize_raw(raw: RawBuilt) -> anyhow::Result<Built> {
+    let RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, mut extract, stats } = raw;
     let (graph, edge_map) = try_finalize(gpos, gflags, edges, edge_way, geom, names, &dead)?;
     for p in extract.platforms.iter_mut() {
-        for e in p.edges.iter_mut() { *e = edge_map[*e as usize]; }
+        for e in p.edges.iter_mut() {
+            *e = edge_map[*e as usize];
+        }
         p.edges.retain(|e| *e != NO_IDX);
         p.edges.sort_unstable();
         p.edges.dedup();
@@ -1645,7 +1659,7 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
     }
 
     let Builder { gpos, gflags, edges, edge_way, geom, names, stats, dead, .. } = b;
-    Ok((gpos, gflags, edges, edge_way, geom, names, dead, extract, stats))
+    Ok(RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, extract, stats })
 }
 
 /// Renumber nodes and edges along a Z-order curve (neighbours in space are

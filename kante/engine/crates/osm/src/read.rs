@@ -498,18 +498,22 @@ fn one_node<'a>(
 }
 
 pub fn read_nodes<P: AsRef<Path>>(pbfs: &[P], node_ids: &[i64], bbox: Option<&BBox>) -> Result<Nodes> {
-    read_nodes_inner(&PbfSet::open(pbfs)?, node_ids, None, bbox)
+    let mut empty = Vec::new();
+    read_nodes_inner(&PbfSet::open(pbfs)?, Some(node_ids), &mut empty, bbox)
 }
 
+/// Like [`read_nodes`], but frees `node_ids` immediately after scanning the PBFs
+/// before converting the coordinate table to `Vec<LatLon>` (leaving `node_ids` intact on error).
 pub(crate) fn read_nodes_taking(pbfs: &PbfSet, node_ids: &mut Vec<i64>, bbox: Option<&BBox>) -> Result<Nodes> {
-    let owned = std::mem::take(node_ids);
-    read_nodes_inner(pbfs, &[], Some(owned), bbox)
+    read_nodes_inner(pbfs, None, node_ids, bbox)
 }
 
-fn read_nodes_inner(pbfs: &PbfSet, borrowed: &[i64], owned: Option<Vec<i64>>, bbox: Option<&BBox>) -> Result<Nodes> {
-    let node_ids: &[i64] = owned.as_deref().unwrap_or(borrowed);
+fn read_nodes_inner(pbfs: &PbfSet, borrowed: Option<&[i64]>, owned: &mut Vec<i64>, bbox: Option<&BBox>) -> Result<Nodes> {
+    let node_ids: &[i64] = borrowed.unwrap_or(owned.as_slice());
     let coords: Vec<AtomicU64> = (0..node_ids.len()).into_par_iter().map(|_| AtomicU64::new(UNSET)).collect();
-    let (mut tags, mut stops, mut n_nodes) = (Vec::new(), Vec::new(), 0u64);
+    let mut tags = Vec::new();
+    let mut stops = Vec::new();
+    let mut n_nodes = 0u64;
     let read = |block: &PrimitiveBlock| {
         let mut ch = NodeChunk { tags: Vec::new(), stops: Vec::new(), n: 0 };
         let mut lk = Lookup { ids: node_ids, cur: usize::MAX, last: i64::MIN };
@@ -523,8 +527,21 @@ fn read_nodes_inner(pbfs: &PbfSet, borrowed: &[i64], owned: Option<Vec<i64>>, bb
         }
         (ch.n > 0).then_some(ch)
     };
-    pbfs.for_each_batch(Section::Nodes, |_, b: Vec<NodeChunk>| { for ch in b { n_nodes += ch.n; tags.extend(ch.tags); stops.extend(ch.stops); } Ok(()) }, read)?;
-    drop(owned);
+    pbfs.for_each_batch(
+        Section::Nodes,
+        |_, b: Vec<NodeChunk>| {
+            for ch in b {
+                n_nodes += ch.n;
+                tags.extend(ch.tags);
+                stops.extend(ch.stops);
+            }
+            Ok(())
+        },
+        read,
+    )?;
+    if borrowed.is_none() {
+        *owned = Vec::new();
+    }
     tags.sort_by_key(|t: &NodeTag| t.idx);
     tags.dedup_by_key(|t| t.idx);
     stops.sort_by_key(|s: &StopNode| s.id);

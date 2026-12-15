@@ -35,9 +35,13 @@ pub fn read_boundaries(set: &PbfSet, wanted: &[&str]) -> Result<Vec<Boundary>> {
         }
         (!out.is_empty()).then_some(out)
     })?;
-    let (mut by_code, mut seen_rel): (Vec<(String, Vec<i64>)>, Vec<i64>) = (Vec::new(), Vec::new());
+    let mut by_code: Vec<(String, Vec<i64>)> = Vec::new();
+    let mut seen_rel: Vec<i64> = Vec::new();
     for (id, code, ways) in rels.into_iter().flatten() {
-        if !seen_rel.contains(&id) && !by_code.iter().any(|(c, _)| *c == code) { seen_rel.push(id); by_code.push((code, ways)); }
+        if !seen_rel.contains(&id) && !by_code.iter().any(|(c, _)| *c == code) {
+            seen_rel.push(id);
+            by_code.push((code, ways));
+        }
     }
     let mut way_ids: Vec<i64> = by_code.iter().flat_map(|(_, w)| w.iter().copied()).collect();
     way_ids.sort_unstable();
@@ -46,7 +50,11 @@ pub fn read_boundaries(set: &PbfSet, wanted: &[&str]) -> Result<Vec<Boundary>> {
     for (id, refs) in set.for_each_block(Section::Ways, |block| {
         let mut out = Vec::new();
         for g in block.groups() {
-            for w in g.ways() { if way_ids.binary_search(&w.id()).is_ok() { out.push((w.id(), w.refs().collect::<Vec<i64>>())); } }
+            for w in g.ways() {
+                if way_ids.binary_search(&w.id()).is_ok() {
+                    out.push((w.id(), w.refs().collect::<Vec<i64>>()));
+                }
+            }
         }
         (!out.is_empty()).then_some(out)
     })?.into_iter().flatten() {
@@ -58,7 +66,11 @@ pub fn read_boundaries(set: &PbfSet, wanted: &[&str]) -> Result<Vec<Boundary>> {
     let mut coords: Vec<Option<(f64, f64)>> = vec![None; node_ids.len()];
     for (i, lon, lat) in set.for_each_block(Section::Nodes, |block| {
         let mut out = Vec::new();
-        for_each_node_pos(block, |id, lat, lon| if let Ok(i) = node_ids.binary_search(&id) { out.push((i as u32, lon as f64 * 1e-7, lat as f64 * 1e-7)); });
+        for_each_node_pos(block, |id, lat, lon| {
+            if let Ok(i) = node_ids.binary_search(&id) {
+                out.push((i as u32, lon as f64 * 1e-7, lat as f64 * 1e-7));
+            }
+        });
         (!out.is_empty()).then_some(out)
     })?.into_iter().flatten() {
         coords[i as usize].get_or_insert((lon, lat));
