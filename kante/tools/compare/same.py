@@ -184,60 +184,38 @@ def _seg_dist_sq(px, py, ax, ay, bx, by):
 
 def _directed_polyline_max_m(pts_a, xy_a, xy_b):
     nb = len(xy_b)
-    if nb == 0:
-        return float('inf'), pts_a[0] if pts_a else None
+    if nb == 0: return float('inf'), pts_a[0] if pts_a else None
     if nb == 1:
         bx, by = xy_b[0]
         worst_sq, worst_i = max((((px - bx) ** 2 + (py - by) ** 2, i) for i, (px, py) in enumerate(xy_a)), default=(0.0, 0))
         return math.sqrt(max(worst_sq, 0.0)), pts_a[worst_i]
-
-    nseg, CELL = nb - 1, 20.0
-    segs, grid = [], {}
+    nseg, cell, segs, bins = nb - 1, 20.0, [], {}
     for j in range(nseg):
         (ax, ay), (bx, by) = xy_b[j], xy_b[j + 1]
-        x0, x1 = (ax, bx) if ax < bx else (bx, ax)
-        y0, y1 = (ay, by) if ay < by else (by, ay)
+        x0, x1, y0, y1 = min(ax, bx), max(ax, bx), min(ay, by), max(ay, by)
         segs.append((ax, ay, bx, by, x0, x1, y0, y1))
-        gx0, gx1 = int(math.floor(x0 / CELL)), int(math.floor(x1 / CELL))
-        gy0, gy1 = int(math.floor(y0 / CELL)), int(math.floor(y1 / CELL))
-        if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) <= 64:
-            for gx in range(gx0, gx1 + 1):
-                for gy in range(gy0, gy1 + 1):
-                    grid.setdefault((gx, gy), []).append(j)
+        gx0, gx1 = int(x0 // cell), int(x1 // cell)
+        if gx1 - gx0 <= 64:
+            for gx in range(gx0, gx1 + 1): bins.setdefault(gx, []).append(j)
         else:
-            grid.setdefault(None, []).append(j)
-    long_segs = grid.get(None, ())
-
-    worst_sq, worst_i, hint = 0.0, 0, 0
+            bins.setdefault(None, []).append(j)
+    long_segs, worst_sq, worst_i, hint = bins.get(None, ()), 0.0, 0, 0
     for i, (px, py) in enumerate(xy_a):
-        lo, hi = max(0, hint - 8), min(nseg, hint + 24)
-        best_sq, best_j = float('inf'), hint
+        lo, hi, best_sq, best_j = max(0, hint - 8), min(nseg, hint + 24), float('inf'), hint
         for j in range(lo, hi):
-            ax, ay, bx, by = segs[j][:4]
-            d2 = _seg_dist_sq(px, py, ax, ay, bx, by)
-            if d2 < best_sq:
-                best_sq, best_j = d2, j
+            d2 = _seg_dist_sq(px, py, *segs[j][:4])
+            if d2 < best_sq: best_sq, best_j = d2, j
         if best_sq > 1e-8:
             best_d = math.sqrt(best_sq)
-            if best_d <= 2.0 * CELL:
-                gx0, gx1 = int(math.floor((px - best_d) / CELL)), int(math.floor((px + best_d) / CELL))
-                gy0, gy1 = int(math.floor((py - best_d) / CELL)), int(math.floor((py + best_d) / CELL))
-                cands = [j for gx in range(gx0, gx1 + 1) for gy in range(gy0, gy1 + 1) for j in grid.get((gx, gy), ())]
-                cands.extend(long_segs)
-            else:
-                cands = range(nseg)
+            cands = ([j for gx in range(int((px - best_d) // cell), int((px + best_d) // cell) + 1) for j in bins.get(gx, ())] + list(long_segs)) if best_d <= 2.0 * cell else range(nseg)
             for j in cands:
-                if lo <= j < hi:
-                    continue
+                if lo <= j < hi: continue
                 ax, ay, bx, by, x0, x1, y0, y1 = segs[j]
-                if px + best_d < x0 or px - best_d > x1 or py + best_d < y0 or py - best_d > y1:
-                    continue
+                if px + best_d < x0 or px - best_d > x1 or py + best_d < y0 or py - best_d > y1: continue
                 d2 = _seg_dist_sq(px, py, ax, ay, bx, by)
-                if d2 < best_sq:
-                    best_sq, best_d, best_j = d2, math.sqrt(d2), j
+                if d2 < best_sq: best_sq, best_d, best_j = d2, math.sqrt(d2), j
         hint = best_j
-        if best_sq > worst_sq:
-            worst_sq, worst_i = best_sq, i
+        if best_sq > worst_sq: worst_sq, worst_i = best_sq, i
     return math.sqrt(worst_sq), pts_a[worst_i]
 
 
@@ -293,26 +271,16 @@ def _moved_hops(parent_a, parent_b, ctx, path_tol_m):
 
 
 def _next_ctx(a, b, path, method, ctx):
-    if path == '' and method in ('GetTrip', 'Identify'):
-        return 'trip' if method == 'GetTrip' else 'identify'
-    if a.get('type') == 'ride' and b.get('type') == 'ride':
-        return 'ride'
-    if a.get('type') == 'walk' or b.get('type') == 'walk':
-        return 'walk'
-    if (ctx == 'trip' and (path == 'position' or path.endswith('.position'))) or (method == 'Vehicles' and path.startswith('vehicles[') and path.endswith(']')):
-        return 'vehicle'
-    if ctx == 'vehicle' and (path.endswith('.way') or path.endswith('.behind')):
-        return 'hopway'
-    if ctx == 'vehicle' and path.endswith('.onward'):
-        return 'onward'
-    if ctx == 'onward' and path.endswith('.way'):
-        return 'hopway'
-    if ctx == 'hopway' and (path.endswith('.span') or path.endswith('.motion')):
-        return 'hopway_span' if path.endswith('.span') else 'hopway_motion'
-    if ctx == 'identify' and path.startswith('candidates[') and path.endswith(']'):
-        return 'id_cand'
-    if ctx == 'id_cand' and path.endswith('.evidence'):
-        return 'id_ev'
+    if path == '' and method in ('GetTrip', 'Identify'): return 'trip' if method == 'GetTrip' else 'identify'
+    if a.get('type') == 'ride' and b.get('type') == 'ride': return 'ride'
+    if a.get('type') == 'walk' or b.get('type') == 'walk': return 'walk'
+    if (ctx == 'trip' and (path == 'position' or path.endswith('.position'))) or (method == 'Vehicles' and path.startswith('vehicles[') and path.endswith(']')): return 'vehicle'
+    if ctx == 'vehicle' and path.endswith(('.way', '.behind')): return 'hopway'
+    if ctx == 'vehicle' and path.endswith('.onward'): return 'onward'
+    if ctx == 'onward' and path.endswith('.way'): return 'hopway'
+    if ctx == 'hopway' and path.endswith(('.span', '.motion')): return 'hopway_span' if path.endswith('.span') else 'hopway_motion'
+    if ctx == 'identify' and path.startswith('candidates[') and path.endswith(']'): return 'id_cand'
+    if ctx == 'id_cand' and path.endswith('.evidence'): return 'id_ev'
     return ctx
 
 
@@ -490,26 +458,20 @@ def lat(xs):
 def paired_median_ci(secs_a, secs_b):
     """Distribution-free median and 95% CI of paired differences (B - A) in ms."""
     n = min(len(secs_a), len(secs_b))
-    if not n:
-        return None
+    if not n: return None
     diffs = sorted((secs_b[i] - secs_a[i]) * 1000.0 for i in range(n))
     med, mean = statistics.median(diffs), sum(diffs) / n
-    if n == 1:
-        lo_idx = hi_idx = 0
+    if n == 1: lo_idx = hi_idx = 0
     elif n <= 100:
         denom, cum, lo_idx = float(1 << n), 0.0, 0
         for k in range(n):
             p = math.comb(n, k) / denom
-            if cum + p > 0.025:
-                lo_idx = k
-                break
+            if cum + p > 0.025: lo_idx = k; break
             cum += p
         hi_idx = n - 1 - lo_idx
     else:
-        lo_idx = max(0, int(math.floor(0.5 * n - 1.96 * math.sqrt(n) / 2.0)))
-        hi_idx = min(n - 1, int(math.ceil(0.5 * n + 1.96 * math.sqrt(n) / 2.0)) - 1)
-    if lo_idx > hi_idx:
-        lo_idx, hi_idx = 0, n - 1
+        lo_idx, hi_idx = max(0, int(math.floor(0.5 * n - 1.96 * math.sqrt(n) / 2.0))), min(n - 1, int(math.ceil(0.5 * n + 1.96 * math.sqrt(n) / 2.0)) - 1)
+    if lo_idx > hi_idx: lo_idx, hi_idx = 0, n - 1
     ref_p50, lo, hi = lat(secs_a)['p50'], diffs[lo_idx], diffs[hi_idx]
     out = {'n': n, 'median_ms': round(med, 3), 'ci95_low_ms': round(lo, 3), 'ci95_high_ms': round(hi, 3), 'mean_ms': round(mean, 3)}
     if ref_p50 and ref_p50 > 0:

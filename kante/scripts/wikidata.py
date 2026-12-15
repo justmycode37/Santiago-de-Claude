@@ -123,37 +123,39 @@ def pictures_of(answer, asked):
     return out
 
 
-def _get_json(url, headers, timeout, tries=5, check=None):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip", **headers})
+def ask(ids, tries=5):
+    """One wbgetentities request; waits and asks again when told to."""
+    query = urllib.parse.urlencode({"action": "wbgetentities", "ids": "|".join(ids), "props": "claims", "format": "json", "maxlag": "5"})
+    req = urllib.request.Request(API + "?" + query, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
     for attempt in range(tries):
         wait = None
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with urllib.request.urlopen(req, timeout=60) as r:
                 body = r.read()
-                data = json.loads(gzip.decompress(body) if r.headers.get("Content-Encoding") == "gzip" else body)
-            if not check or (wait := check(data)) is None:
+                if r.headers.get("Content-Encoding") == "gzip":
+                    body = gzip.decompress(body)
+                data = json.loads(body)
+            err = data.get("error")
+            if not err:
                 return data
+            if err.get("code") == "no-such-entity":
+                raise NoSuchEntity(err.get("id") or "", err.get("info") or "no such entity")
+            if err.get("code") != "maxlag":
+                raise RuntimeError("Wikidata: %s" % (err.get("info") or err.get("code")))
+            wait = 5
         except urllib.error.HTTPError as e:
-            if e.code not in (429, 500, 502, 503, 504) or attempt + 1 == tries:
+            if e.code not in (429, 500, 502, 503, 504):
                 raise
-            try: wait = int(e.headers.get("Retry-After") or 0) or None
-            except ValueError: wait = None
+            try:
+                wait = int(e.headers.get("Retry-After") or 0) or None
+            except ValueError:
+                wait = None
         except (urllib.error.URLError, TimeoutError, ConnectionError):
-            if attempt + 1 == tries: raise
+            if attempt + 1 == tries:
+                raise
+        # as long as asked (a rate limit's minute), else longer each time
         time.sleep(min(wait + 1 if wait else 5 * 2 ** attempt, 300))
     raise RuntimeError("Wikidata did not answer")
-
-
-def ask(ids, tries=5):
-    """One wbgetentities request; waits and asks again when told to."""
-    def check(data):
-        err = data.get("error")
-        if not err: return None
-        if err.get("code") == "no-such-entity": raise NoSuchEntity(err.get("id") or "", err.get("info") or "no such entity")
-        if err.get("code") != "maxlag": raise RuntimeError("Wikidata: %s" % (err.get("info") or err.get("code")))
-        return 5
-    q = urllib.parse.urlencode({"action": "wbgetentities", "ids": "|".join(ids), "props": "claims", "format": "json", "maxlag": "5"})
-    return _get_json(API + "?" + q, {}, 60, tries, check)
 
 
 def fetch_batch(fetch, ids, log=print, pause=PAUSE, sleep=time.sleep):
@@ -239,7 +241,21 @@ def ibnr_query(country, lang):
 
 
 def ask_sparql(query, tries=5):
-    return _get_json(SPARQL + "?" + urllib.parse.urlencode({"query": query}), {"Accept": "application/sparql-results+json"}, 120, tries)
+    req = urllib.request.Request(SPARQL + "?" + urllib.parse.urlencode({"query": query}), headers={"User-Agent": UA, "Accept": "application/sparql-results+json", "Accept-Encoding": "gzip"})
+    for attempt in range(tries):
+        wait = None
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                body = r.read()
+                return json.loads(gzip.decompress(body) if r.headers.get("Content-Encoding") == "gzip" else body)
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt + 1 == tries: raise
+            try: wait = int(e.headers.get("Retry-After") or 0) or None
+            except ValueError: wait = None
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt + 1 == tries: raise
+        time.sleep(min(wait + 1 if wait else 5 * 2 ** attempt, 300))
+    raise RuntimeError("Wikidata's query service did not answer")
 
 
 def point(wkt):
