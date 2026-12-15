@@ -125,7 +125,7 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
 ## Several feeds in one timetable
 
 An engine can cover Switzerland, Germany and Austria in one timetable (selection and build: [BUILD.md](BUILD.md);
-how the feeds are joined: [JOIN.md](JOIN.md)). `TIMETABLE_SCHEMA` is `timetable-v7`. Everything below is additive:
+how the feeds are joined: [JOIN.md](JOIN.md)). `TIMETABLE_SCHEMA` is `timetable-v8`. Everything below is additive:
 the timetable of Switzerland alone has the Swiss data it always had, and its new arrays are empty.
 
 **Read through the methods** (`trip_feed`, `stop_feed`, `stop_source`, `station_feed`, `station_key`,
