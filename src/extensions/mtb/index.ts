@@ -885,7 +885,8 @@ function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number)
       }
       x.on = x.from.size ? on : null;
     };
-    await Promise.all(t.tops.map((x) => KanteJourney.plans(origin.ll, { lngLat: x.ll }, query).catch(() => null).then((on) => fromStops(x, on))));
+    // (through the trip's via station, as the journeys of the list go)
+    await Promise.all(t.tops.map((x) => KanteJourney.plans(origin.ll, { lngLat: x.ll }, query, undefined, journey.via).catch(() => null).then((on) => fromStops(x, on))));
     if (gone()) return;
     t.done = true;
     if (layer && journey.options === o) refreshList(); // (another trip meanwhile: nothing to draw)

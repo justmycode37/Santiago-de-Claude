@@ -246,13 +246,21 @@ export { kDur, kDurExact };
 export type StopTime = 'arr' | 'dep';
 const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const stopName = (c: StopCall) => c.quay?.stationName || '';
+// A stop at the station, one the vehicle still stops at (a stop it skips today, by the live data, is not)
+const atStation = (c: { quay?: { stationId?: string } | null; skipped?: boolean } | null | undefined, station: string) =>
+  !!c && c.quay?.stationId === station && !c.skipped;
+/** Whether a change is at the via station (station: its 'st:…' id): getting off, boarding, or a walk of it ending there. */
+const changeAt = (st: JourneyChangeStep, station: string) =>
+  atStation(st.prev.to, station) || atStation(st.next.from, station) || !!st.engineWalks?.some((w) => atStation(w.to, station));
+/** The stay asked for at the via station (journey.via) when the change is there, s: not time to spare (spareOf()). */
+const viaStayAt = (st: JourneyChangeStep) => (journey.via && changeAt(st, journey.via.kanteId) ? journey.via.stayS : 0);
 /** Where the journey goes through its via station (journey.via, its 'st:…' id): the change there (getting off, boarding,
  *  or a walk of it ending there), else the ride that has it among its stops, with the stop's place in that ride's
  *  `stops` (`k`): passed seated, boarded there (0: the first ride, walked to from the start) or left there (its last: the
- *  last ride, the destination walked to from there). null: it does neither. */
+ *  last ride, the destination walked to from there). null: it does neither (a stop the vehicle now skips is none). */
 export function viaStep(steps: JourneyStep[], station: string): { i: number; k?: number } | null {
-  const at = (c: { quay?: { stationId?: string } | null } | undefined) => !!c && c.quay?.stationId === station;
-  const i = steps.findIndex((st) => st.type === 'change' && (at(st.prev.to) || at(st.next.from) || !!st.engineWalks?.some((w) => at(w.to))));
+  const at = (c: StopCall | undefined) => atStation(c, station);
+  const i = steps.findIndex((st) => st.type === 'change' && changeAt(st, station));
   if (i >= 0) return { i };
   for (const [i, st] of steps.entries()) {
     const k = st.type === 'ride' ? st.s.stops.findIndex(at) : -1;
@@ -261,9 +269,10 @@ export function viaStep(steps: JourneyStep[], station: string): { i: number; k?:
   return null;
 }
 /** When you get to the via station (viaStep()), ms, and the step you are in then: the change there (its start, getting
- *  off there; else the end of its walk), the walk before the ride boarded there, the ride that leaves you there. null:
- *  passed seated, or no time. */
-export function viaArrival(steps: JourneyStep[], station: string): { i: number; t: number } | null {
+ *  off there; else the end of its walk), the walk before the ride boarded there, the ride that leaves you there. A
+ *  journey that starts there (planned again while you stay: no walk to the ride) is there the stay (stayS) before its
+ *  ride leaves, if not sooner. null: passed seated, or no time. */
+export function viaArrival(steps: JourneyStep[], station: string, stayS = 0): { i: number; t: number } | null {
   const v = viaStep(steps, station), st = v && steps[v.i];
   if (!v || !st) return null;
   const done = (i: number, t: number | null | undefined) => (t != null ? { i, t } : null);
@@ -271,26 +280,34 @@ export function viaArrival(steps: JourneyStep[], station: string): { i: number; 
   if (st.type !== 'ride') return null;
   if (v.k === st.s.stops.length - 1) return done(v.i, st.t1);
   const before = steps[v.i - 1];
-  return v.k === 0 && before && before.type === 'walk' ? done(v.i - 1, before.t1) : null;
+  if (v.k !== 0) return null;
+  return before && before.type === 'walk' ? done(v.i - 1, before.t1) : v.i === 0 && st.t0 != null ? done(v.i, st.t0 - stayS * 1000) : null;
 }
-/** Whether `p` (journeyProgress()) is past the via station: its change over, the ride boarded there begun, the ride
- *  that leaves you there over, or, passed seated, its stop reached (as the live line counts the stops ahead: within
- *  30 m). A journey that does not go through it is not past it. */
-export function viaBehind(steps: JourneyStep[], station: string, p: { i: number; kmIn: number } | null): boolean {
+/** Whether `p` (journeyProgress()) is past the via station: its change over, the ride boarded there moved off it (as
+ *  the live line counts the stops: 30 m on), the ride that leaves you there over (and the stay there, the walk on
+ *  from it waiting for it: now), or, passed seated, its stop reached (within 30 m). A journey that does not go
+ *  through it is not past it. */
+export function viaBehind(steps: JourneyStep[], station: string, p: { i: number; kmIn: number } | null, now = nowMs()): boolean {
   const v = viaStep(steps, station);
   if (!v || !p) return false;
   const st = steps[v.i] as JourneyRideStep;
-  if (v.k == null || v.k === st.s.stops.length - 1) return p.i > v.i;
-  if (p.i !== v.i || v.k === 0) return p.i >= v.i;
+  if (v.k == null) return p.i > v.i;
+  if (v.k === st.s.stops.length - 1) {
+    const on = steps[v.i + 1];
+    return p.i > v.i && !(p.i === v.i + 1 && !!on && on.type === 'walk' && !!on.engineWalks?.[0]?.waitS && on.t0 != null && now < on.t0);
+  }
+  if (p.i !== v.i) return p.i > v.i;
+  const kms = stopKms(st);
+  if (v.k === 0) return p.kmIn > (kms[0] || 0) + 0.03;
   const n = st.stopIdx.filter((x) => x <= v.k!).length - 1; // (its stop, or the last one before it with a position)
-  return n >= 0 && !(stopKms(st)[n] > p.kmIn + 0.03);
+  return n >= 0 && !(kms[n] > p.kmIn + 0.03);
 }
-/** The least stay at the via station still to come, s: once there (in the step you got there in, past the arrival:
- *  viaArrival(), by the live times), less the time since, to the minute up; 0 once it is over. The engine counts a
- *  stay from when the trip planned again gets there, so asked for the whole of it again, you would stay it twice. */
+/** The least stay at the via station still to come, s: once there (from the step you got there in on, past the
+ *  arrival: viaArrival(), by the live times), less the time since, to the minute up; 0 once it is over. The engine
+ *  counts a stay from when the trip planned again gets there, so asked for the whole of it again, you would stay it twice. */
 export function viaStayLeft(steps: JourneyStep[], station: string, stayS: number, p: { i: number } | null, now: number): number {
-  const a = stayS ? viaArrival(steps, station) : null;
-  if (!a || !p || p.i !== a.i || now <= a.t) return stayS;
+  const a = stayS ? viaArrival(steps, station, stayS) : null;
+  if (!a || !p || p.i < a.i || now <= a.t) return stayS;
   return Math.max(0, Math.ceil((stayS - (now - a.t) / 1000) / 60) * 60);
 }
 /** journey.via while it is still ahead (null once past it), with the stay left there (viaStayLeft()): what the trip
@@ -491,12 +508,15 @@ export function changeRoomS(st: JourneyChangeStep): number | null {
   const dep = liveMs(st.next.from, 'dep'), arr = liveMs(st.prev.to, 'arr');
   if (dep == null || arr == null) return null;
   const extra = (SETTINGS.prefs ? SETTINGS.prefs().extraChangeMin : 0) || 0;
-  return Math.max(0, (dep - arr) / 1000 - extra * 60);
+  return Math.max(0, (dep - arr) / 1000 - viaStayAt(st) - extra * 60);
 }
 export function spareOf(st: JourneyChangeStep) {
-  const wait = (liveMs(st.next.from, 'dep')! - liveMs(st.prev.to, 'arr')!) / 1000;
+  // (at the via station the stay asked for is not to spare: the engine's change walk starts on getting off, the stay
+  // is in the wait; rerouted, what is left of it from now)
+  const arr = liveMs(st.prev.to, 'arr')!, stayS = viaStayAt(st);
+  const wait = (liveMs(st.next.from, 'dep')! - arr) / 1000 - stayS;
   // rerouted from where you are: from when you get there (its eta) to the departure
-  const s = st.reroute ? (liveMs(st.next.from, 'dep')! - st.reroute.eta) / 1000
+  const s = st.reroute ? (liveMs(st.next.from, 'dep')! - st.reroute.eta - Math.max(0, arr + stayS * 1000 - nowMs())) / 1000
     : wait - (st.walkS != null ? st.walkS : (st.walkMin || 0) * 60); // walkS: the engine's walk, to the second
   const level = s < 0 ? 'missed' : s < 120 ? 'tight' : 'ok';
   const extra = (SETTINGS.prefs ? SETTINGS.prefs().extraChangeMin : 0) || 0;

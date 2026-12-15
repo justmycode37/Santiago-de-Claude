@@ -93,14 +93,14 @@ const load = (file: string) => import(new URL(file, APP).href);
 const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>; requay(steps: object[], changed: () => void): void } = (await load('../engine-journey.ts')).KanteJourney;
 const JS: { buildSteps(conn: object, destTitle: string): Foot[]; stepFeatures(steps: object[]): Feature[]; spareOf(st: object): { s: number; text: string };
   syncEnds(steps: object[]): void; viaStep(steps: object[], station: string): { i: number; k?: number } | null;
-  viaBehind(steps: object[], station: string, p: { i: number; kmIn: number } | null): boolean;
+  viaBehind(steps: object[], station: string, p: { i: number; kmIn: number } | null, now?: number): boolean;
   viaStayLeft(steps: object[], station: string, stayS: number, p: { i: number } | null, now: number): number; applyLiveTimes(steps: object[]): void } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
 const TR: { trackJourney(): void } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null; replan(): void } = await load('live-line.ts');
 const R: { refineWalks(id: number, onlyMoved?: boolean): void } = await load('routing.ts');
 const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
-const S: { journey: { steps: Foot[]; conn: object | null; list: boolean; req: number; dest?: object }; tracking: { track: Track | null; geoVersion: number; autoStep: number; userPickedAt: number };
+const S: { journey: { steps: Foot[]; conn: object | null; list: boolean; req: number; dest?: object; via?: object | null }; tracking: { track: Track | null; geoVersion: number; autoStep: number; userPickedAt: number };
   searchState: { tripStart: object | null } } = await load('state.ts');
 follow = () => TR.trackJourney();
 
@@ -531,6 +531,8 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
     { type: 'change', prev: { to: call('st:b') }, next: { from: call('st:d') }, engineWalks: [{ to: call('st:w') }, { to: call('st:d') }] },
     { type: 'ride', s: { stops: [call('st:d'), call('st:e')] } }, { type: 'arrive' }];
   check(JSON.stringify(JS.viaStep(through, 'st:w')) === '{"i":1}', 'walked through between two rides: the change');
+  const skipped = [{ type: 'ride', s: { stops: [call('st:a'), { ...call('st:v'), skipped: true }, call('st:b')] } }, { type: 'arrive' }];
+  check(JS.viaStep(skipped, 'st:v') === null, 'its stop skipped today (live): the journey goes through it no more');
 
   console.log('past the via station (a replan, a journey from on board, then go without it)');
   // the seated ride's stops 1.1 km apart along its line (st:v the middle one: at 1.11 km)
@@ -541,7 +543,8 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   check(past('st:v', 1, 1.1) && past('st:v', 1, 1.5) && past('st:v', 3), 'passed seated: behind from its stop on');
   check(!past('st:b', 1, 2.2) && !past('st:b', 2, 0.1), 'changed at: ahead until the change there is over');
   check(past('st:b', 3) && past('st:b', 4), 'changed at: behind on the ride on from it');
-  check(!past('st:a', 0, 0.5) && past('st:a', 1) && past('st:a', 3), 'boarded there: ahead on the walk to it, behind once on the ride');
+  check(!past('st:a', 0, 0.5) && !past('st:a', 1) && !past('st:a', 1, 0.02) && past('st:a', 1, 0.1) && past('st:a', 3),
+    'boarded there: ahead on the walk to it and waiting there, behind once the ride has moved off it');
   check(!past('st:c', 3, 99) && past('st:c', 4), 'left there: ahead until the ride there is over');
   check(!past('st:x', 4) && !JS.viaBehind(steps, 'st:b', null), 'not on the journey, or no place on it: not behind');
 
@@ -557,6 +560,26 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   check(left('st:b', 2, T + 80.5 * MIN) === 600 && left('st:b', 1, T + 59 * MIN) === 1800, 'changed at: from getting off there, to the minute up');
   check(left('st:c', 3, T + 125 * MIN) === 1500 && left('st:c', 3, T + 110 * MIN) === 1800, 'left there: from its arrival');
   check(left('st:v', 1, T + 50 * MIN) === 1800 && JS.viaStayLeft(steps, 'st:b', 1800, null, T + 80 * MIN) === 1800, 'passed seated, or no place: as asked');
+  // left there, the walk on from it leaving after the stay: still there (a few steps into the station) until it does
+  Object.assign(steps[4], { t0: T + 150 * MIN, engineWalks: [{ waitS: 1800 }] });
+  const atC = { i: 4, kmIn: 0.04 };
+  check(!JS.viaBehind(steps, 'st:c', atC, T + 130 * MIN) && JS.viaBehind(steps, 'st:c', atC, T + 150 * MIN), 'left there: behind once the stay is over and the walk on leaves');
+  check(JS.viaStayLeft(steps, 'st:c', 1800, atC, T + 130 * MIN) === 1200, 'left there: the stay counted down in the walk on from it too');
+  delete (steps[4] as { engineWalks?: object }).engineWalks;
+  // planned again while there: the journey starts with the ride boarded there (no walk to it)
+  const fromVia = [{ type: 'ride', s: { stops: [call('st:a'), call('st:b')] }, t0: T + 30 * MIN, t1: T + 60 * MIN,
+    path: line, stops: line, stopIdx: [0, 1], pathIdx: [0, 2] }, { type: 'arrive' }];
+  check(!JS.viaBehind(fromVia, 'st:a', { i: 0, kmIn: 0 }), 'planned again there, waiting for the ride: not behind');
+  check(JS.viaStayLeft(fromVia, 'st:a', 1200, { i: 0 }, T + 5 * MIN) === 1200 && JS.viaStayLeft(fromVia, 'st:a', 1200, { i: 0 }, T + 15 * MIN) === 900,
+    'planned again there: the stay counted from its ride\'s departure less the stay');
+
+  console.log('the stay at a via change is not time to spare');
+  const chg = { type: 'change', prev: { to: { ...call('st:b'), arr: T / 1000 } }, next: { from: { ...call('st:b'), dep: T / 1000 + 1800 } }, walkS: 120, walkMin: 2 };
+  check(JS.spareOf(chg).s === 1680, 'no via: the wait less the walk');
+  S.journey.via = { kanteId: 'st:b', stayS: 1200 };
+  check(JS.spareOf(chg).s === 480, `the via there: less its stay too (${JS.spareOf(chg).s})`);
+  S.journey.via = null;
+
   // …and the walk on from it to the destination leaves after the stay
   const ride = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 600 } };
   const tail = [{ type: 'ride', s: ride }, { type: 'walk', final: true, from: ride, walkS: 300, min: 5, engineWalks: [{ waitS: 1800 }] }, { type: 'arrive' }] as Foot[];

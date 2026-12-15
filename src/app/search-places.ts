@@ -488,15 +488,16 @@ function searchWhenOnline(field: typeof searchState.field, text: string) {
 export async function search(text: string) {
   const id = ++searchState.reqId, field = searchState.field;
   aheadDone();
-  searchState.last = { field, text };
-  // the via station (trip-ends.ts setVia()): the engine's stations alone
+  // the via station (trip-ends.ts setVia()): the engine's stations alone, and its list the text's once they are in (Enter
+  // meanwhile searches it again and waits, rather than take the list of the text before: no type-ahead fills it)
   if (field === 'via') {
     const rows = await searchKante(text).catch(() => null);
     if (id !== searchState.reqId || inputs.via.value.trim() !== text) return;
-    Object.assign(searchState, { results: (rows || []).filter((r) => r.kanteId?.startsWith('st:')), placeCategory: null, partial: false, expanded: false });
+    Object.assign(searchState, { results: (rows || []).filter((r) => r.kanteId?.startsWith('st:')), placeCategory: null, partial: false, expanded: false, last: { field, text } });
     if (document.activeElement === inputs.via) render(rows ? 'No results' : 'Search unavailable');
     return;
   }
+  searchState.last = { field, text };
   // (a house number after a street ↖ filled from an address: looked for in that address's town; forgotten once the
   // box no longer starts with that street)
   if (filled.field === field && !onStreet(text, filled.street)) filled.field = null;

@@ -48,6 +48,16 @@ const quay = { ...trip('ic|2', HOUR), from: { ...BERN, lngLat: [7.4395, 46.9485]
 check(J.find(quay, T0) !== null, 'a start at the same station, on another platform: the same journey');
 check(J.find({ ...quay, from: { ...quay.from, kanteId: undefined } }, T0) === null, 'that far off without the station: another journey');
 
+console.log('through a via station: its station and stay make another journey');
+{
+  const MID = { title: 'Olten', lngLat: [7.9077, 47.3519] as [number, number], kanteId: 'st:8500218' };
+  const via = (stayS: number) => ({ ...trip('ic|2', HOUR), via: { ...MID, stayS } });
+  check(J.find(via(300), T0) === null, 'the same rides through a via: not the one saved without it');
+  check(J.add(via(300), S0 + HOUR, S0 + 2 * HOUR, T0) && J.find(via(300), T0) !== null, 'saved through it with a 5 min stay: found so');
+  check(J.find(via(1800), T0) === null && J.add(via(1800), S0 + HOUR, S0 + 2 * HOUR, T0), 'a 30 min stay there: another journey, saved beside it');
+  check(J.find(trip('ic|2', HOUR), T0)?.j.via === undefined, 'the one without a via still found as itself');
+}
+
 console.log('a clock set right by the engine\'s (fractions of a ms)');
 fresh();
 check(J.add(trip('ic|1', HOUR), S0 + HOUR, S0 + 2 * HOUR, T0 + 0.25) && J.count(T0) === 1, 'saved all the same');

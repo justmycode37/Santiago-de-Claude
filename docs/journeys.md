@@ -105,17 +105,23 @@ start, after the last ride when the destination is walked to from there (that wa
 engine has it: `JourneyWalk.waitS`). Passed seated, it is said under the ride ("Via Olten 10:02"), and its row stands
 out among the ride's stops (`viaStep()` in `src/app/journey-steps.ts`). The map shows a smaller pin there. Walking all the way is not offered
 (it goes through no station), and such journeys have no other ways or other change stops (below). Shared links, saved journeys and a reload keep the via (`SharedJourney.via`,
-`viaStayS`; a `#r=` link has five fields more), and a recent trip goes without one. A version of the app from before
+`viaStayS`; a `#r=` link has five fields more; a saved journey is another one through another via or with another
+stay), and a recent trip or place, or an app-icon shortcut, goes without one. Ski and bike add-ons' rows to a lift's
+top plan through it too. A version of the app from before
 the via (a phone's cached copy) refuses a `#r=` link with them; the short `#s=` link opens there without the via.
 
 On the way, the via counts only while it is ahead (`viaAhead()` in `src/app/journey-steps.ts`: the change there not yet
-over, the ride boarded there not yet begun, the ride that leaves you there not yet over, or, passed seated, its stop
-not yet reached). A journey from on board (below) goes through it while it is ahead; "Replan", or a journey from on
-board taken, once it is behind lets it go (the row closes), so the new journey does not lead back there. Once there,
-the stay is what is left of it (from the arrival there, by the live times, to the minute up: `viaStayLeft()`), and a
-Replan or a journey from on board takes that as the via's stay, shown on the chip: the engine counts a stay from when
-the new journey gets there, so the whole of it again would be stayed twice. A saved journey from "Your location" that
-starts at the first station boarded drops the via when that station is the via itself.
+over, the ride boarded there not yet moved off it (30 m), the ride that leaves you there not yet over, nor the stay
+before the walk on from there, or, passed seated, its stop not yet reached). "Replan", or a journey from on board
+taken while you follow one, once it is behind lets it go (the row closes), so the new journey does not lead back
+there. Once there, the stay is what is left of it (from the arrival there, by the live times, to the minute up:
+`viaStayLeft()`; a journey planned again there, with no walk to its first ride, is there the stay before that ride
+leaves), and a Replan takes that as the via's stay, shown on the chip: the engine counts a stay from when the new
+journey gets there, so the whole of it again would be stayed twice. A journey from on board picked from the list's
+card (no journey followed) goes through the via as it is, as the list does. A saved journey from "Your location"
+that starts at the first station boarded drops the via when that station is the via itself. At a change at the via,
+the stay is not time to spare: "to spare", tight and missed count the wait less the stay. A stop at the via that the
+live data has the vehicle skip no longer counts as going through it: the sheet says "No longer goes through …".
 
 **+ Via** shows only with an engine that says it can (GetMeta's "via" feature); an older one does not know the field
 and would plan as if it were not there, so a link's or reload's via is let go there (and when the meta does not

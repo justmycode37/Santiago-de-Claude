@@ -14,7 +14,7 @@ import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMo
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaAhead, viaArrival, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
+import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, viaArrival, viaStep, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
 import { livePoll, liveStale, rideTrip } from './live-engine.ts';
@@ -36,7 +36,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-journeys-ui.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 import { followLayer, tripClosed, tripOpened } from './journey-nav.ts';
-import { setFollowing, setVia } from './trip-ends.ts';
+import { setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
@@ -178,17 +178,16 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
       if (s && s.match.lastSeq >= match.lastSeq) match = s.match;
     }
   }
-  // (the via as it was asked for: once chosen, the journey goes through it no more if it was behind, or with what is
-  // left of its stay)
+  // (the via as it is: the card is there only while no journey is followed (canOnboard()), so the journey on show is
+  // not one you are on, its place on it no reason to drop the via or shorten its stay; the list goes through it too)
   let opts: JourneyOptions | null = null, down = false;
-  const via = viaAhead();
+  const via = journey.via;
   try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000, via); }
   catch (e) { down = true; }
   if (!wanted(r, seq)) return;
   if (!opts) { set(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line }); return; }
   const conn = opts.best, pick = { ...p, trip, at, match };
   onboardConns.add(conn);
-  if (journey.via && via !== journey.via) setVia(via, false);
   r.state = { kind: 'chosen', conn, pick };
   openJourney(conn);
 }
@@ -1110,6 +1109,9 @@ function buildBody() {
   if (!journey.overview && !sheet.focus) frag.append(kBtn('pill-btn overview-btn', null, overview, kIcon('map', 16), 'Show full journey'));
   // the engine's alerts that no step says by itself (journey-notes.ts), most serious first
   topAlerts(journey.conn).forEach((a) => frag.append(h('p', 'notice ' + a.severity, kIcon('alert', 16), h('span', null, a.text))));
+  const via = journey.via, vs = viaAt();
+  // planned through the via station, its stop skipped since (live): said, as the journey goes there no more
+  if (via && !vs) frag.append(h('p', 'notice', kIcon('alert', 16), h('span', null, `No longer goes through ${via.title}`)));
   const tl = h('ol', 'tl');
   // the add-ons' rows at either end (the way on skis down to the first stop, or on from the last), around core's own
   const conn = journey.conn, ends = (at: 'start' | 'end') =>
@@ -1117,7 +1119,7 @@ function buildBody() {
   tl.append(...ends('start'));
   const first = journey.steps[0];
   if (first && first.type === 'walk') tl.append(placeRow(first.t0, journey.from, 'from'));
-  const via = journey.via, vs = viaAt(), va = via && viaArrival(journey.steps, via.kanteId);
+  const va = via && viaArrival(journey.steps, via.kanteId, via.stayS);
   journey.steps.forEach((st, i) => {
     // the via station, with the least stay asked for: before the change there or the first ride boarded there (walked
     // to from the start); after the walk of a change that leads there from another station, and after the last ride
