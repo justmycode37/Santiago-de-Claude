@@ -512,8 +512,8 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   two heights differ. The shift at a solid end goes to none toward an end that is not solid (a tunnel's, as by the
   Reuss in Lucerne, whose mouth is not the ground the shift was made for: kept throughout, it put the deck in the
   river); with no solid end the measured heights are used as they are. Along the bridge the deck is never drawn
-  under the drawn ground (0.5 m over it at least, looked up every 5 m, again as terrain tiles come in; a point whose
-  ground has not come in is left out): the terrain smooths a quay's wall into a slope
+  under the drawn ground (0.5 m over it at least, looked up every 5 m, again as terrain tiles come in while some of it
+  has not, and at another terrain zoom; a point whose ground has not come in is left out): the terrain smooths a quay's wall into a slope
   reaching out into the river, and the Reuss bridges in Lucerne, tunnels at both ends, sank into that slope metres
   short of the shore; now they climb it to the bank. Built by `tools/build_bridges.py` (tested by `tools/test_build_bridges.py`).
 - **How it is built:** from OpenStreetMap's `bridge:structure` (the OSM bridge running along it, or the
@@ -555,7 +555,9 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   (a hill hides a bridge behind it), lit by the same shader in the same colours, a deck's top as a roof, its sides,
   the piers and the arches as walls, darker towards the foot. A truss's members and the cables are lines 1 px wide.
   Each bridge is made into triangles in metres round its first point when it comes or its deck changes, not in every
-  frame (4 ms of that a frame at most), and drawn with one call and one for its lines.
+  frame (4 ms of that a frame at most), and drawn with one call and one for its lines. Found again, a bridge keeps
+  its old mesh (known by an end) until all those in view are made again, one new to the view is drawn as soon as it is
+  made; found again before that (following a vehicle), only the newest mesh of each is kept.
 - **Rising:** as the buildings, with the tilt, and with the zoom from 13.5 to 14.5; and each bridge over 450 ms when
   it first comes, every point from the ground under it up to its place (a bridge found again, more tiles having
   come, does not rise again). A train on it rises with it.
