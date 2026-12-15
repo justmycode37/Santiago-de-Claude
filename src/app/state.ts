@@ -26,6 +26,8 @@ export interface JourneyDest {
   kanteId?: string;
   /** The place a trip planned to this stop in its place is for (the ski add-on's Ski there): ownEnds(). */
   own?: JourneyDest;
+  /** …and the trip's via it set aside, at this stop (Ski there's, its stay spent there): planned again with it (ownEnds()). */
+  ownVia?: JourneyVia;
 }
 /** A place the trip goes through (the "+ Via" chip: trip-ends.ts setVia()), and the least time to stay there
  *  (seconds; 0: you may stay seated through a station). A station ('st:…' kanteId), or with an engine that has the
@@ -37,10 +39,10 @@ export interface JourneyVia extends JourneyDest { stayS: number }
  *  `own`, where that trip really starts (ownEnds()). */
 export interface JourneyOrigin { ll: LngLat; label: string; you?: boolean; query?: JourneyQuery; own?: JourneyOrigin }
 /** A trip's own ends, as its history entry keeps them (journey-nav.ts): an add-on's stand-ins (Ski down's valley stop
- *  at its own time, Ski there's lift station) give way to what they stand in for, so a reload plans the plain trip,
+ *  at its own time, Ski there's lift station, the via it set aside) give way to what they stand in for, so a reload plans the plain trip,
  *  the add-on on or off. */
 export const ownEnds = (dest: JourneyDest, origin: JourneyOrigin | null) =>
-  ({ to: dest.own || dest, origin: origin?.query ? origin.own || null : origin });
+  ({ to: dest.own || dest, origin: origin?.query ? origin.own || null : origin, ...(dest.ownVia ? { via: dest.ownVia } : {}) });
 /** Where a plan starts with none given: the picked start, else your position, else the map centre. The trip planned
  *  again (`prev`: its last origin) keeps where it started (its map centre, or where you were without a fix now):
  *  the first plan has moved the map since. */

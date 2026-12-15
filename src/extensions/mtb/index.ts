@@ -938,10 +938,13 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
  *  journey's timeline and on the map. */
 function rideThere(o: JourneyOptions, area: string, to: JourneyDest, stop: StopCall) {
   if (!layer || journey.options !== o) return;
-  const pos = ll(stop.quay!.pos), via = journey.via;
-  if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to })) return;
-  // (a via at the stop goes, as the destination's would: kept here, its stay spent before riding on, given back with the place)
-  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), via: journey.via === via ? null : via, on: journey.via };
+  const pos = ll(stop.quay!.pos), was = journey.via;
+  // a via at the stop (its station, or a place there) goes, as the destination's would: set aside, its stay spent before
+  // riding on, given back with the place (dropTrip(), and a reload's or Back's plan: ownVia)
+  const via = was && (was.kanteId === stop.quay!.stationId || sameEnds(was, { title: '', lngLat: pos })) ? was : null;
+  if (via) setVia(null, false);
+  if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to, ownVia: via ?? undefined })) { if (via) setVia(via, false); return; }
+  thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), via, on: journey.via };
   start = { title: stopName(stop), ll: pos, area };
   onJourney({ title: to.title, ll: to.lngLat, area, trip: thereOn });
 }
