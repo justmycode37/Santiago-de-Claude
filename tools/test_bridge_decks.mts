@@ -2,7 +2,7 @@
 // (src/bridge-decks.ts), and giving them the real deck heights of bridges/. Offline; exit code 1 on any failure.
 //
 //   node tools/test_bridge_decks.mts
-import { bridgeChains, clipToBox, decodeBridges, matchReal, nearestBridge, type RealBridgeFile } from '../src/bridge-decks.ts';
+import { bridgeChains, clipToBox, decodeBridges, groupBridges, matchReal, memberDeck, nearestBridge, widthOf, type RealBridgeFile } from '../src/bridge-decks.ts';
 import { distM, kxAt, M_PER_DEG } from '../src/geo.ts';
 
 let passed = 0, failed = 0;
@@ -158,6 +158,66 @@ console.log('real bridges (bridges/)');
   check(!!gh && near(gh[2], 502, 0.1), `a point off it between two on it: between their heights (${gh?.[2].toFixed(2)})`);
   matchReal(curved, []);
   check(curved.real === null, 'no real bridges: none');
+}
+console.log('grouping the lines of one structure');
+{
+  // in metres east (x) and north (y) of (7, 46)
+  const at = (x: number, y: number): LngLat => [7 + x * kx, 46 + y * ky];
+  const line = (cls: string, ...xy: [number, number][]) => bridgeChains([{ cls, pts: xy.map(([x, y]) => at(x, y)) }], [], () => false)[0];
+  check(widthOf('rail') === 5 && widthOf('transit') === 4 && widthOf('secondary') === 7 && widthOf('footway') === 3.4, 'deck widths');
+  // two carriageways (each 7 m wide) with 2 m between their decks: centres 9 m apart
+  const east = line('secondary', [0, 0], [100, 0], [200, 0]), west = line('secondary', [20, 9], [170, 9]);
+  groupBridges([east, west]);
+  check(!!east.group && east.group === west.group && east.group.members.length === 2, 'two carriageways side by side: one group');
+  check(east.group?.spine === east && near(west.widen, 1, 0.05) && near(east.widen, 1, 0.05), `the longer the spine, each widened by about half the gap (${west.widen?.toFixed(2)} m)`);
+  check(!!west.spineS && near(west.spineS[0], 20, 0.1) && near(west.spineS[1], 170, 0.1) && near(east.spineS?.[2], 200, 1e-9), `each point's metres along the spine (${west.spineS && [...west.spineS].map((v) => v.toFixed(1))})`);
+  groupBridges([east]);
+  check(!east.group && east.widen === undefined && east.spineS === undefined, 'grouped again alone: what was set is cleared');
+
+  const rail = line('rail', [0, 0], [200, 0]), road = line('secondary', [0, 20], [200, 20]);
+  groupBridges([rail, road]);
+  check(!rail.group && !road.group, 'a road bridge 20 m off a railway\'s: not grouped');
+  const across = line('secondary', [100, -100], [100, 100]);
+  groupBridges([rail, across]);
+  check(!rail.group && !across.group, 'crossing bridges: not grouped');
+
+  const a = line('secondary', [0, 0], [200, 0]), b = line('secondary', [0, 9], [200, 9]);
+  a.real = new Float64Array(2).fill(500); b.real = new Float64Array(2).fill(505);
+  groupBridges([a, b]);
+  check(!a.group && !b.group, 'both measured, 5 m apart in height: not grouped');
+  b.real = new Float64Array(2).fill(501);
+  groupBridges([a, b]);
+  check(!!a.group && a.group === b.group, '…1 m apart: grouped');
+
+  // a slip road alongside for 120 m, then off to the north-east
+  const main = line('secondary', [0, 0], [150, 0], [300, 0]), slip = line('secondary', [0, 9], [60, 9], [120, 9], [200, 60]);
+  groupBridges([main, slip]);
+  const ss = slip.spineS;
+  check(!!slip.group && slip.group.spine === main, 'a branch that leaves at one end: grouped');
+  check(!!ss && near(ss[1], 60, 0.1) && near(ss[2], 120, 0.1) && Number.isNaN(ss[3]), `its far point off the spine (${ss && [...ss].map((v) => v.toFixed(1))})`);
+
+  // a road, the tram tracks beside it and a footway beyond: one structure, the footway along the road too
+  const r = line('secondary', [0, 0], [200, 0]), tram = line('transit', [0, 6.5], [180, 6.5]), foot = line('footway', [10, 11.2], [190, 11.2]);
+  r.structure = 'arch'; tram.structure = 'arch'; foot.structure = 'beam';
+  groupBridges([foot, r, tram]);
+  check(!!r.group && r.group === tram.group && r.group === foot.group && r.group.spine === r, 'road, tram and footway: one group');
+  check(r.group?.structure === 'arch', 'its structure: the one most of them have');
+  check(!!foot.spineS && near(foot.spineS[0], 10, 0.1) && near(foot.spineS[1], 190, 0.1), 'the footway, two lines off: along the spine');
+  check(near(r.widen, 0.5, 0.05) && near(foot.widen, 0.5, 0.05), `widened by half the gap to the nearest (${r.widen?.toFixed(2)}, ${foot.widen?.toFixed(2)})`);
+  check(groupBridges([]) === undefined && (groupBridges([r]), !r.group), 'none, or one: no group');
+}
+console.log('a grouped bridge\'s deck');
+{
+  const own = () => 0, spine = (s: number) => s;
+  const all = memberDeck([0, 50, 100], Float64Array.of(100, 50, 0), own, spine);
+  check(near(all(10), 90) && near(all(100), 0), 'all along the spine: the spine\'s deck where its points lie, the other way round');
+  const branch = memberDeck([0, 50, 100], Float64Array.of(0, 50, NaN), own, () => 10);
+  check(near(branch(20), 10) && near(branch(40), 10) && near(branch(45), 5) && near(branch(50), 0) && near(branch(75), 0),
+    `leaving the spine: back to its own over 10 m (${[20, 40, 45, 48, 50, 75].map((s) => branch(s).toFixed(1))})`);
+  const none = memberDeck([0, 50], Float64Array.of(NaN, NaN), own, spine);
+  check(none === own, 'nowhere along the spine: its own');
+  const ends = memberDeck([0, 50, 100], Float64Array.of(NaN, 50, 100), own, () => 10);
+  check(near(ends(-5), 0) && near(ends(55), 5) && near(ends(120), 10), 'before its first point, off the spine: its own; past its last, along it: the spine\'s');
 }
 console.log('cutting lines to a box');
 {

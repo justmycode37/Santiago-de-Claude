@@ -11,7 +11,7 @@ import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { bridgeProfile, tunnelProfile, tunnelSpot, type TunnelSpot } from '../tunnel-depth.ts';
 import { EQUATOR_M, mercX, mercY } from '../geo.ts';
-import { interp, nearestBridge, type Bridge } from '../bridge-decks.ts';
+import { groupBridges, interp, memberDeck, nearestBridge, type Bridge } from '../bridge-decks.ts';
 import { EXAGGERATION } from './terrain.ts';
 
 /** From this tilt (degrees) vehicles are drawn in 3D (as the walk is, xray.ts). */
@@ -95,8 +95,10 @@ function profileOf(view: View3D, spot: TunnelSpot): Height {
  *  tunnel's mouth at a bridge and the drawn bridge all share. */
 let bridges: Bridge[] = [], railBridges: Bridge[] = [], roadBridges: Bridge[] = [], bridgeGen = 0;
 const RAIL = new Set(['rail', 'transit']);
-/** The bridges (again when their real heights come in: what was made from their decks is made again). */
+/** The bridges (again when their real heights come in: what was made from their decks is made again), grouped into
+ *  the structures they are (groupBridges: side by side on one deck, as high). */
 export function setBridges(b: Bridge[]) {
+  groupBridges(b);
   bridges = b;
   railBridges = b.filter((x) => RAIL.has(x.cls));
   roadBridges = b.filter((x) => !RAIL.has(x.cls));
@@ -124,11 +126,23 @@ function medianOffset(view: View3D): number | null {
   offs.sort((x, y) => x - y);
   return (anchored = offs.length ? offs[offs.length >> 1] : null);
 }
-/** A drawn bridge's deck height (m) along it: its real heights (bridges/) where known, anchored to the ground at its
+/** A drawn bridge's deck height (m) along it; grouped (Bridge.group), the spine's where it runs along the spine
+ *  (memberDeck). Its own: its real heights (bridges/) where known, anchored to the ground at its
  *  solid ends (realOffset: both, the offset from one to the other; one, its; none, medianOffset); else from the ground
  *  at its ends (bridgeProfile). The same as long as the ground there is (two lookups a call: the terrain coming in
  *  shows in the next frame, not PROFILE_MS later). */
 export function deckOf(view: View3D, b: Bridge): ((s: number) => number) | null {
+  const own = ownDeck(view, b), g = b.group, spineS = b.spineS;
+  if (!own || !g || g.spine === b || !spineS) return own;
+  // one of a group: the spine's deck where it runs along the spine (made again when either changes)
+  const spine = ownDeck(view, g.spine);
+  if (!spine) return own;
+  let m = memberDecks.get(b);
+  if (!m || m.own !== own || m.spine !== spine || m.spineS !== spineS) memberDecks.set(b, m = { own, spine, spineS, deck: memberDeck(b.along, spineS, own, spine) });
+  return m.deck;
+}
+const memberDecks = new WeakMap<Bridge, { own: (s: number) => number; spine: (s: number) => number; spineS: Float64Array; deck: (s: number) => number }>();
+function ownDeck(view: View3D, b: Bridge): ((s: number) => number) | null {
   const n = b.pts.length - 1, zA = groundAt(view, b.pts[0]), zB = groundAt(view, b.pts[n]), real = b.real;
   const okA = b.solidA && zA > 0, okB = b.solidB && zB > 0, off = real && !okA && !okB ? medianOffset(view) : null;
   let d = decks.get(b);

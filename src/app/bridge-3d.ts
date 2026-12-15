@@ -9,9 +9,9 @@
 // work per frame but projecting their corners.
 import type * as maplibregl from 'maplibre-gl';
 import { map, transportSource } from './map.ts';
-import { bridgeChains, clipToBox, type Bridge } from '../bridge-decks.ts';
+import { bridgeChains, clipToBox, widthOf, type Bridge } from '../bridge-decks.ts';
 import { EQUATOR_M, kxAt, M_PER_DEG, mercX, mercY, tileLat, tileLng } from '../geo.ts';
-import { ROAD_CLASSES, ROAD_HALF } from '../live-lines.ts';
+import { ROAD_CLASSES } from '../live-lines.ts';
 import { realHeights } from './bridge-heights.ts';
 import { area, deckOf, face, groundAt as ground, LIGHT, PROFILE_MS, setBridges, TILTED, toScreen, view3D, type Pt3, type View3D } from './vehicle-3d.ts';
 import type { Structure } from '../bridge-decks.ts';
@@ -24,7 +24,6 @@ export const BRIDGE_ZOOM = 14;
 const DECK_M = 1.5, PIER_MIN_H = 4, PIER_EVERY = 20, PIER_MIN_LEN = 12, PIER_M = 2.5, MIN_PX = 4;
 /** A bridge's end this close (m) to its tile's edge, with no tile the map has beyond it, is where the data stops. */
 const EDGE_M = 0.5;
-const widthOf = (cls: string) => (cls === 'rail' ? 5 : cls === 'transit' ? 4 : 2 * (ROAD_HALF[cls] ?? 2.5) + 1);
 
 // ---- Finding them: on each settle, from the base map's loaded tiles of zoom 14 (each tile read once) ----
 
