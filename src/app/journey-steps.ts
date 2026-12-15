@@ -338,12 +338,13 @@ export function viaStayLeft(steps: JourneyStep[], station: string | undefined, s
   if (!a || !p || p.i < a.i || now <= a.t) return stayS;
   return Math.max(0, Math.ceil((stayS - (now - a.t) / 1000) / 60) * 60);
 }
-/** Whether you are at the via place (found by its walks, viaStep(): not a station) while it is still ahead: there by the
- *  live times (viaArrival()), on past the step that takes you there, or `near` it on that step. A trip planned again
- *  from there cannot go through it: the engine takes no via place at the start (live-line.ts replan()). */
-export function viaReached(steps: JourneyStep[], p: { i: number } | null, now: number, near = false): boolean {
+/** Whether you are at the via place (found by its walks, viaStep(): not a station) while it is still ahead, by where
+ *  GPS has you (`p`): on past the step that takes you there, or `near` it on that step. Not by the time: the timetable
+ *  having you there is no sign you are (a slow walk, a late start). A trip planned again from there cannot go through
+ *  it: the engine takes no via place at the start (live-line.ts replan()). */
+export function viaReached(steps: JourneyStep[], p: { i: number } | null, near = false): boolean {
   const a = viaStep(steps)?.walk ? viaArrival(steps, undefined) : null;
-  return !!a && !!p && (p.i > a.i || (p.i === a.i && (now >= a.t || near)));
+  return !!a && !!p && (p.i > a.i || (p.i === a.i && near));
 }
 /** journey.via while it is still ahead (null once past it), with the stay left there (viaStayLeft()): what the trip
  *  planned again on the way goes through. journey.via itself while its stay is as asked. `p`: where you are on the

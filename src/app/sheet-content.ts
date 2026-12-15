@@ -348,6 +348,17 @@ function outside(conn: Journey) {
 const stepsOf = (c: Journey) => rowSteps(c, (journey.dest && journey.dest.title) || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c);
 export const connEnd = (c: Journey) => endOf(stepsOf(c), c);
+// The time to spare a journey's row weighs (journey-notes.ts rowNotes()): every change's, and the ride on from a via
+// place it can no longer catch after the stay (as a missed change)
+function rowSpares(steps: JourneyStep[]) {
+  return steps.flatMap((st, i) => {
+    const sp = st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i);
+    return sp && (st.type === 'change' || sp.level === 'missed') ? [sp] : [];
+  });
+}
+/** Whether the live times leave a change of this journey impossible (its row's "Missed"): a change, or the ride on
+ *  from the via after the stay there. For the add-ons that pick a journey of the list (src/extensions). */
+export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((sp) => sp.s < 0);
 /** When a journey starts and ends for you, as shown: an add-on's way to its first stop or on from its last counted in
  *  ('journey.span': the way on skis), else `t0`, `t1`, its own; `own`: the start is the add-on's. */
 function spanOf(conn: Journey, t0: number, t1: number) {
@@ -414,11 +425,7 @@ function optionRow(conn: Journey, now: number) {
   const forecast = first && hasForecast(first.from, 'dep');
   // what else the row says: a cancelled ride (in place of the countdown), a tight or missed change (beside the time
   // there is for it), and the most serious of the engine's other alerts on a line of its own (journey-notes.ts)
-  // (on from a via place: a ride it can no longer catch after the stay, as a missed change)
-  const shownSpares = steps.flatMap((st, i) => {
-    const sp = st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i);
-    return sp && (st.type === 'change' || sp.level === 'missed') ? [sp] : [];
-  });
+  const shownSpares = rowSpares(steps);
   const notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, shownSpares);
   if (rideCancelled(conn)) notes.cancelled = true; // (or by the trip's live data)
   const gaps = rides.slice(1).map((s, k) => Math.max(0, Math.floor((liveMs(s.from, 'dep')! - liveMs(rides[k].to, 'arr')!) / 60000)));
