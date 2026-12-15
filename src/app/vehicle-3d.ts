@@ -11,13 +11,14 @@ import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { bridgeProfile, tunnelProfile, tunnelSpot, type TunnelSpot } from '../tunnel-depth.ts';
 import { EQUATOR_M, mercX, mercY } from '../geo.ts';
+import { nearestBridge, type Bridge } from '../bridge-decks.ts';
 
 /** From this tilt (degrees) vehicles are drawn in 3D (as the walk is, xray.ts). */
 export const TILTED = 3;
 
 /** The camera of a frame: MapLibre's matrix from world pixels and a height (m) to screen pixels, the world's size,
  *  and the zoom its terrain is sampled at. */
-interface View3D { m: ArrayLike<number>; ws: number; tileZoom: number }
+export interface View3D { m: ArrayLike<number>; ws: number; tileZoom: number }
 type Camera = { pixelMatrix3D?: ArrayLike<number>; worldSize?: number; tileZoom?: number };
 
 /** The camera of this frame, when the map is tilted with its terrain on; else null (drawn flat). */
@@ -31,7 +32,7 @@ export function view3D(): View3D | null {
 const LL = new maplibregl.LngLat(0, 0);
 /** The ground's height (m, as the map draws it, with its exaggeration) at a point: 0 where it has no terrain yet,
  *  as the map draws it there too. */
-function groundAt(view: View3D, p: LngLat): number {
+export function groundAt(view: View3D, p: LngLat): number {
   const t = map.terrain;
   if (!t) return 0;
   LL.lng = p[0]; LL.lat = p[1];
@@ -43,19 +44,20 @@ function groundAt(view: View3D, p: LngLat): number {
  *  way and run meanwhile. */
 const SAMPLE_M = 100, PROFILE_MS = 2000;
 type Height = (s: number, zs: number | null) => number | null;
-const profiles = new WeakMap<object, Map<string, { at: number; height: Height }>>();
+const profiles = new WeakMap<object, Map<string, { at: number; gen: number; height: Height }>>();
 function profileOf(view: View3D, spot: TunnelSpot): Height {
   let runs = profiles.get(spot.pts);
   if (!runs) profiles.set(spot.pts, runs = new Map());
   const key = (spot.bridge ? 'b' : 't') + spot.from + ':' + spot.to, now = Math.floor(performance.now() / PROFILE_MS);
   let p = runs.get(key);
   // (all made again in the same PROFILE_MS: a tunnel's mouth and the bridge's deck it starts at agree)
-  if (!p || p.at !== now) {
+  // (and when the bridges change: a tunnel's mouth is at the drawn deck's height)
+  if (!p || p.at !== now || p.gen !== bridgeGen) {
     const { pts, cum, level, from, to, mouthA, mouthB } = spot;
     if (spot.bridge) {
       const deck = bridgeProfile((cum[to] - cum[from]) * 1000, mouthA ? groundAt(view, pts[from]) : null, mouthB ? groundAt(view, pts[to]) : null,
         mouthA && level[from] === 0, mouthB && level[to] === 0);
-      p = { at: now, height: deck ? (s) => deck(s) : () => null };
+      p = { at: now, gen: bridgeGen, height: deck ? (s) => deck(s) : () => null };
       runs.set(key, p);
       return p.height;
     }
@@ -72,29 +74,66 @@ function profileOf(view: View3D, spot: TunnelSpot): Height {
       // the ends, and a point every SAMPLE_M between
       if (i === spot.from || i === spot.to || s - last >= SAMPLE_M) { add(spot.pts[i], s); last = s; }
     }
-    // a mouth at a bridge: at its deck's height there (the same deck the train on the bridge is drawn on)
+    // a mouth at a bridge: at its deck's height there (the drawn bridge's, else the same deck the train on the bridge
+    // is drawn on)
     const deckAt = (i: number) => {
+      const drawn = drawnDeck(view, pts[i], pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)], !!spot.road);
+      if (drawn != null) return drawn;
       const b = tunnelSpot(pts, cum, level, cum[i], i);
       return b && b.bridge ? profileOf(view, b)((cum[i] - cum[b.from]) * 1000, null) : null;
     };
-    p = { at: now, height: tunnelProfile(along, ground, mouthA, mouthB, mouthA && level[from] === 2 ? deckAt(from) : null,
+    p = { at: now, gen: bridgeGen, height: tunnelProfile(along, ground, mouthA, mouthB, mouthA && level[from] === 2 ? deckAt(from) : null,
       mouthB && level[to] === 2 ? deckAt(to) : null) };
     runs.set(key, p);
   }
   return p.height;
 }
 
+/** The base map's bridges, whole (bridge-3d.ts collects and draws them): the one deck height a train on a bridge, a
+ *  tunnel's mouth at a bridge and the drawn bridge all share. */
+let railBridges: Bridge[] = [], roadBridges: Bridge[] = [], bridgeGen = 0;
+const RAIL = new Set(['rail', 'transit']);
+export function setBridges(b: Bridge[]) {
+  railBridges = b.filter((x) => RAIL.has(x.cls));
+  roadBridges = b.filter((x) => !RAIL.has(x.cls));
+  bridgeGen++;
+}
+const decks = new WeakMap<Bridge, { zA: number; zB: number; deck: ((s: number) => number) | null }>();
+/** A drawn bridge's deck height (m) along it, from the ground at its ends (bridgeProfile): the same as long as the
+ *  ground there is (two lookups a call: the terrain coming in shows in the next frame, not PROFILE_MS later). */
+export function deckOf(view: View3D, b: Bridge): ((s: number) => number) | null {
+  const n = b.pts.length - 1, zA = groundAt(view, b.pts[0]), zB = groundAt(view, b.pts[n]);
+  let d = decks.get(b);
+  if (!d || d.zA !== zA || d.zB !== zB) decks.set(b, d = { zA, zB, deck: bridgeProfile(b.along[n], zA, zB, b.solidA, b.solidB) });
+  return d.deck;
+}
+/** The deck's height (m) of the drawn bridge at p, on a way running from a to b there (a road's, or a railway's); null
+ *  where none is drawn. */
+function drawnDeck(view: View3D, p: LngLat, a: LngLat, b: LngLat, road: boolean): number | null {
+  const list = road ? roadBridges : railBridges, hit = list.length ? nearestBridge(list, p, a, b) : null;
+  const deck = hit && deckOf(view, hit.bridge);
+  return deck ? deck(hit.s) : null;
+}
+
 /** The height (m) of a point of a vehicle's way: the ground's, or in a tunnel the tunnel's, on a bridge the deck's
- *  (tunnel-depth.ts). */
+ *  (the drawn bridge's where there is one; tunnel-depth.ts). */
 export function wayHeight(view: View3D, p: LngLat, spot: TunnelSpot | null | undefined): number {
   const ground = groundAt(view, p);
   if (!spot) return ground;
+  if (spot.bridge) {
+    // the way's direction here: its piece around the point
+    const { pts, cum, km } = spot;
+    let i = spot.from;
+    while (i + 1 < spot.to && cum[i + 1] < km) i++;
+    const z = drawnDeck(view, p, pts[i], pts[i + 1], !!spot.road);
+    if (z != null) return z;
+  }
   return profileOf(view, spot)((spot.km - spot.cum[spot.from]) * 1000, ground) ?? ground;
 }
 
 /** A point on the screen and its depth (the camera's w: larger is further). */
 export interface Pt3 { x: number; y: number; w: number }
-function toScreen(view: View3D, x: number, y: number, z: number, out: Pt3): boolean {
+export function toScreen(view: View3D, x: number, y: number, z: number, out: Pt3): boolean {
   const m = view.m;
   const w = m[3] * x + m[7] * y + m[11] * z + m[15];
   if (!(w > 1e-6)) return false; // behind the camera (or at it): not drawn
@@ -206,7 +245,7 @@ export interface Body { c: Pt3[]; depth: number; under: boolean; shape: Shape; l
 /** On the screen, shorter than this (px) a carriage is drawn as one shape, shorter than COARSE with fewer sides. */
 const SMALL = 10, COARSE = 40;
 /** Where the light comes from (east, south as the world's pixels run, up): the north-west, above. */
-const LIGHT = (() => { const v = [-0.42, -0.5, 0.76], l = Math.hypot(v[0], v[1], v[2]); return v.map((x) => x / l); })();
+export const LIGHT = (() => { const v = [-0.42, -0.5, 0.76], l = Math.hypot(v[0], v[1], v[2]); return v.map((x) => x / l); })();
 
 /** The body of a carriage from `p` (its back) to `q` (its front), its floor at heights z0 and z1 (m), `widthM` wide and
  *  `heightM` high, shaped by `look`; null where any of it is behind the camera. */
@@ -247,12 +286,12 @@ export function carBody(view: View3D, p: LngLat, q: LngLat, z0: number, z1: numb
   return { c, depth: (a.w + b.w) / 2, under, shape, light, detail };
 }
 
-const area = (c: Pt3[], idx: number[]) => {
+export const area = (c: Pt3[], idx: ArrayLike<number>) => {
   let s = 0, p = c[idx[idx.length - 1]];
   for (let i = 0; i < idx.length; i++) { const q = c[idx[i]]; s += p.x * q.y - q.x * p.y; p = q; }
   return s;
 };
-function face(ctx: CanvasRenderingContext2D, c: Pt3[], idx: number[]) {
+export function face(ctx: CanvasRenderingContext2D, c: Pt3[], idx: ArrayLike<number>) {
   ctx.moveTo(c[idx[0]].x, c[idx[0]].y);
   for (let i = 1; i < idx.length; i++) ctx.lineTo(c[idx[i]].x, c[idx[i]].y);
   ctx.closePath();

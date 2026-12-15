@@ -1,8 +1,9 @@
-# The tilted map: terrain, buildings and glass stations, vehicles in 3D and road tunnel icons
+# The tilted map: terrain, buildings and glass stations, vehicles and bridges in 3D and road tunnel icons
 
 Flat, the map is the plain swisstopo base map. Tilted (a double tap, two fingers under way, the follow camera), it
 shows the land's real shape, every building with its real roof, and the train stations as glass volumes. The live
-vehicles stand on the land as bodies, and go under it in tunnels, as a journey's rides do. Road tunnels have an icon at
+vehicles stand on the land as bodies, go under it in tunnels, as a journey's rides do, and cross bridges that stand
+in 3D. Road tunnels have an icon at
 each end, flat or tilted.
 
 ## Terrain and a fast tilt (`src/app/terrain.ts`)
@@ -473,7 +474,8 @@ a body standing on the land:
   to, from its zoom-14 tiles): linear between the ground at its ends on solid ground; an end at a tunnel mouth is
   ignored (the coarse terrain reads the cliff over the portal) and the solid end's height carried across flat;
   tunnels at both ends: the lower end. A tunnel's mouth at a bridge starts at the deck's height, so a train goes from
-  the viaduct into the tunnel without a step. Not real deck heights (swissTLM3D).
+  the viaduct into the tunnel without a step. Where the bridge is drawn in 3D (below), its deck is the one
+  used, so the train runs on it. Not real deck heights (swissTLM3D).
 - **How it is drawn:** on the same canvas as the flat vehicles, every frame, with MapLibre's own matrix from a point
   and its height to the screen (the one `map.project()` uses): exactly where the map draws the land, and nothing
   makes the map draw again. Only the faces that face the camera, the furthest carriages first, the faces of one
@@ -485,14 +487,41 @@ a body standing on the land:
   the CPU slowed 4×); a few elevation lookups per carriage (about a microsecond each); a tunnel's heights are kept per
   run of its way and worked out again every 2 s.
 
-Not yet: the land hiding a vehicle behind a hill.
+Not yet: the land hiding a vehicle or a bridge behind a hill.
+
+### Bridges (`src/app/bridge-3d.ts`, `src/bridge-decks.ts`)
+
+Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 14), every bridge of the base map
+(`brunnel: bridge` on rail, transit and road lines, footbridges too) stands in 3D:
+
+- **Its deck:** a slab 1.5 m thick at the deck's height, as wide as the line (rail 5 m, tram 4 m, a road as the
+  map draws it plus 1 m). The height is `bridgeProfile()` from the ground at the bridge's ends, as for a train above.
+  It is the one height everything uses (`vehicle-3d.ts deckOf()`): the drawn deck, a train on it (its way is matched to
+  the nearest drawn bridge of its kind, a railway's or a road's, within 8 m running its way) and a tunnel's mouth at it. The deck is made again as soon as
+  the ground at its ends changes (the terrain coming in). Where no bridge is drawn, a train keeps its way's own deck.
+- **Its piers:** where the deck is over 4 m above the ground, a pier about every 20 m down to the land.
+- **Whole bridges:** the map's tiles cut a bridge at their edges. Each tile's pieces are cut to the tile exactly and
+  joined end to end (`bridgeChains()`, the ends kept in cells of about 4 m); a piece along a tile's edge, in the
+  tiles on both sides, is kept once. An end is on solid ground unless a tunnel
+  ends there (3 m), the map's tiles stop there, or another bridge's piece ends there too (a switch or a ramp on the
+  bridge: the ground there is the valley's).
+- **A train's pictogram** (zoom 14 to 15) stands on the deck too: tilted, the vehicles' tracks are loaded from zoom
+  14, not 15.
+- **When:** found again when the set of loaded zoom-14 tiles has changed (each tile read once): on the map's `idle`,
+  and as tiles come in, at most once a second (following a vehicle, the camera never stops).
+- **Drawn** on the vehicles' canvas before the vehicles, in the map's own frames, with or without live vehicles: only
+  the faces turned to the camera (the deck's underside too, seen from below on a valley's side), the far pieces first,
+  lit as the vehicles are. A bridge less than 4 px long on the screen is left out.
+- **Not done:** the base map still drapes the bridge's band in the valley under it. Arches and real deck heights
+  are not drawn. A vehicle passing under a bridge is drawn over it, since the bridges come first.
 
 ### Switching it off
 
 Settings › Map and display › **3D stations when tilted** (`stations3dMap`, on by default). Off, the tilted map draws
 no stations and the route as the flat map does: no walk at its floors' heights, no ride under the land, no shift by
 depth, floor changes as icons only. The terrain, the buildings in 3D (they then stand at the stations too), the
-vehicles in 3D and the road tunnel icons stay.
+vehicles and bridges in 3D and the road tunnel icons stay (a train on a bridge is at its deck's height either
+way).
 
 ## Road tunnel icons (`src/app/xray.ts`, `tunnelPortals()`)
 

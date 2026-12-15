@@ -89,7 +89,11 @@ export function bridgeProfile(len: number, zA: number | null, zB: number | null,
 /** Where a point of a way lies in its tunnel or on its bridge (`bridge`): the way's points and km along it, its level
  *  per point (`level`), the run of them from `from` to `to` (its ends, where it has them: `mouthA`, `mouthB`; else the
  *  way's end), and the point's km along the way. */
-export interface TunnelSpot { pts: ArrayLike<LngLat>; cum: ArrayLike<number>; level: ArrayLike<number>; from: number; to: number; mouthA: boolean; mouthB: boolean; bridge: boolean; km: number }
+export interface TunnelSpot {
+  pts: ArrayLike<LngLat>; cum: ArrayLike<number>; level: ArrayLike<number>; from: number; to: number; mouthA: boolean; mouthB: boolean; bridge: boolean; km: number;
+  /** A road's way (a bus's), not a railway's: on the tilted map it is on a road bridge, not a railway's. */
+  road?: boolean;
+}
 /** The point km along a way (`pts`, km along it `cum`, each point's level `level`: 0 on the ground, 1 in a tunnel, 2 on
  *  a bridge) in its tunnel or on its bridge; null on the ground. `at`: the point itself, where known. */
 export function tunnelSpot(pts: ArrayLike<LngLat>, cum: ArrayLike<number>, level: ArrayLike<number>, km: number, at?: number): TunnelSpot | null {
