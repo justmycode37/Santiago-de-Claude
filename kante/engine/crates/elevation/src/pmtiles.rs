@@ -320,11 +320,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn tile_ids_and_leaf_directories() {
+    fn tile_ids_follow_the_spec() {
         assert_eq!([(0, 0, 0), (1, 0, 0), (1, 0, 1), (1, 1, 1), (1, 1, 0), (2, 0, 0)].map(|(z, x, y)| tile_id(z, x, y)), [0, 1, 2, 3, 4, 5]);
         let mut ids: Vec<u64> = (0..16).flat_map(|x| (0..16).map(move |y| tile_id(4, x, y))).collect();
         ids.sort_unstable();
         assert_eq!(ids, (85..85 + 256).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn reads_tiles_through_leaves() {
         let tiles: Vec<_> = (0..40u32).map(|i| ((12u8, 2100 + i % 7, 1400 + i / 7), vec![i as u8; 3 + i as usize])).collect();
         for per_leaf in [100, 6] {
             let a = Archive::open(Bytes::Mem(Arc::new(archive(&tiles, TILE_WEBP, per_leaf)))).unwrap();

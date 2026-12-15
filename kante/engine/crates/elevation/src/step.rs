@@ -585,8 +585,8 @@ mod tests {
     }
 
     #[test]
-    fn banded_stores_match_whole_stores_and_flat_mask() {
-        let d = Dir(std::env::temp_dir().join(format!("kante-bands-{}", std::process::id())));
+    fn the_swiss_store_made_in_bands_is_the_one_made_whole() {
+        let d = Dir(std::env::temp_dir().join(format!("kante-bands-lv95-{}", std::process::id())));
         let _ = std::fs::remove_dir_all(&d.0);
         std::fs::create_dir_all(&d.0).unwrap();
 
@@ -614,7 +614,10 @@ mod tests {
         let (_, ready) = lv95(&g, &[], &d.0.join("none.tif"), &d.0.join("none.url"), &kept, &mut |_| {}).unwrap();
         assert!(ready.is_some());
         assert_eq!(std::fs::metadata(&kept).unwrap().modified().unwrap(), t0);
+    }
 
+    #[test]
+    fn a_point_keeps_its_height_where_a_region_holding_it_has_heights() {
         struct Everywhere;
         impl Terrain for Everywhere {
             fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
@@ -634,6 +637,13 @@ mod tests {
         ]);
         assert!(h[0].is_nan());
         assert_eq!(&h[1..], &[500.0, 500.0, 500.0]);
+    }
+
+    #[test]
+    fn terrarium_stores_made_in_bands_are_those_made_whole() {
+        let d = Dir(std::env::temp_dir().join(format!("kante-bands-merc-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&d.0);
+        std::fs::create_dir_all(&d.0).unwrap();
 
         struct Corner;
         impl Terrain for Corner {
