@@ -939,9 +939,10 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
 function rideThere(o: JourneyOptions, area: string, to: JourneyDest, stop: StopCall) {
   if (!layer || journey.options !== o) return;
   const pos = ll(stop.quay!.pos), was = journey.via;
-  // a via at the stop (its station, or a place there) goes, as the destination's would: set aside, its stay spent before
-  // riding on, given back with the place (dropTrip(), and a reload's or Back's plan: ownVia)
-  const via = was && (was.kanteId === stop.quay!.stationId || sameEnds(was, { title: '', lngLat: pos })) ? was : null;
+  // a via at the stop goes, as the destination's does (trip-ends.ts, the same test): set aside, its stay spent before
+  // riding on, given back with the place (dropTrip(), and a reload's or Back's plan: ownVia). Its station farther from
+  // the platform stays a via: the journeys stop there for the stay, then walk to the platform (kept by a bookmark or link)
+  const via = was && sameEnds(was, { title: '', lngLat: pos }) ? was : null;
   if (via) setVia(null, false);
   if (!showDestinationJourney({ title: stopName(stop), lngLat: pos, own: to, ownVia: via ?? undefined })) { if (via) setVia(via, false); return; }
   thereTrip = { pos, to, origin: journey.origin, query: JSON.stringify(journey.query), via, on: journey.via };

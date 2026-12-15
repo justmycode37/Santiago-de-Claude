@@ -87,9 +87,12 @@ export function topUiBottom() {
 export function layoutTop() { root.style.setProperty('--top-ui', topUiBottom() + 'px'); }
 
 // The same place at both ends makes no trip: the same stop or place of the engine, or two points a few metres apart
+// (two stations by their ids alone: two of them side by side are two places, as the engine has them)
 const SAME_M = 25;
 export function sameEnds(a: JourneyDest | null | undefined, b: JourneyDest | null | undefined) {
-  return !!a && !!b && ((!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M);
+  if (!a || !b) return false;
+  if (a.kanteId?.startsWith('st:') && b.kanteId?.startsWith('st:')) return a.kanteId === b.kanteId;
+  return (!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M;
 }
 // …so choosing it is refused: the field goes back to what it was
 function refuseSame(f: TripField) {
