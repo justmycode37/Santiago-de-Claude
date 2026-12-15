@@ -83,8 +83,8 @@ fn swiss() -> Vec<(&'static str, String)> {
         ("agency.txt", "agency_id,agency_name,agency_url,agency_timezone\r\n".to_string() + &q(&[&["11", "SBB", "", "Europe/Zurich"]])),
         (
             "routes.txt",
-            "route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_color,route_text_color\r\n".to_string()
-                + &q(&[&["IC", "11", "IC", "", "IC", "102", "EB0000", "FFFFFF"], &["S6", "11", "S6", "", "S", "109", "", ""], &["B33", "11", "33", "", "B", "700", "", ""]]),
+            "route_id,agency_id,route_short_name,route_long_name,route_desc,route_type\r\n".to_string()
+                + &q(&[&["IC", "11", "IC", "", "IC", "102"], &["S6", "11", "S6", "", "S", "109"], &["B33", "11", "33", "", "B", "700"]]),
         ),
         ("stops.txt", stops),
         (
@@ -183,6 +183,7 @@ fn inputs_of(dir: &Path, swiss: &[(&str, String)], german: &[(&str, String)]) ->
         registry: None,
         min_headway_s: 300,
         infer_continuations: kind == FeedKind::Ifopt,
+        colours: Vec::new(),
     };
     vec![input("ch", "ch", ch, FeedKind::Swiss), input("delfi", "de", de, FeedKind::Ifopt)]
 }
@@ -407,8 +408,8 @@ fn a_bus_pair_without_numbers() {
     // lines of Germany get their category from the route type and the name
     let category = |t: TripIdx| tt.line_category(tt.trip_line_idx(t));
     assert_eq!((category(d), category(trip(tt, "delfi:d800")), category(trip(tt, "delfi:d600#1-2"))), ("B", "IC", "S"));
-    // … and keep the colours their feed gives them: not what GTFS takes for none (white, black text), and not the
-    // Swiss feed's (the app has its own for Swiss lines; Switzerland alone has no colours at all)
+    // … and keep the colours their feed gives them: not what GTFS takes for none (white, black text); the Swiss
+    // feed gives none (its lines' colours come from its region's list, which these feeds have none of)
     let color = |t: TripIdx| tt.line_color(tt.trip_line_idx(t));
     let none = (String::new(), String::new());
     assert_eq!(color(trip(tt, "delfi:d800")), ("EC0016".to_string(), "FFFFFF".to_string()));

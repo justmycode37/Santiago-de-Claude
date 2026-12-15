@@ -66,6 +66,8 @@ pub struct ImportReport {
     pub transfers_type1: u64,
     /// Type 1 rows naming a stop, a route or a trip the feed does not have.
     pub transfers_type1_unknown: u64,
+    /// Type 1 rows a more specific type 2 or 3 row of the feed speaks against for some pairs of vehicles (kept).
+    pub transfers_type1_narrower: u64,
     /// Type 1 rows kept (`Timetable::guarantees`), by the narrowest side: a stop pair alone, a line, a trip.
     pub guarantees_stop: u64,
     pub guarantees_line: u64,
@@ -110,6 +112,16 @@ pub struct ImportReport {
     pub continuations_not_at_trip_ends: u64,
     /// Examples of anomalies, for the import log.
     pub notes: Vec<String>,
+
+    // ---- line colours (colours.rs) -----------------------------------------
+    /// Lines the feed colours itself (`route_color`).
+    pub lines_own_colour: u64,
+    /// Lines a list of the region colours, by the list's id.
+    pub lines_listed_colour: Vec<(String, u64)>,
+    /// Lines whose rides a list gives different colours by where they go: given their operator's.
+    pub lines_colour_split: u64,
+    /// Rides of a line a list colours that go where the list names no line of the number.
+    pub rides_colour_unlisted: u64,
 
     // ---- stops ------------------------------------------------------------
     pub atlas_boarding_points: u64,
@@ -243,13 +255,14 @@ impl fmt::Display for ImportReport {
         )?;
         writeln!(
             f,
-            "  type 1 (guaranteed) {}: kept by stop pair {}, by line {}, by trip {}; unknown in the feed {}, not in the timetable {}",
+            "  type 1 (guaranteed) {}: kept by stop pair {}, by line {}, by trip {}; unknown in the feed {}, not in the timetable {}; with a more specific type 2/3 row {}",
             self.transfers_type1,
             self.guarantees_stop,
             self.guarantees_line,
             self.guarantees_trip,
             self.transfers_type1_unknown,
-            self.guarantees_not_in_timetable
+            self.guarantees_not_in_timetable,
+            self.transfers_type1_narrower
         )?;
         writeln!(
             f,
@@ -265,6 +278,14 @@ impl fmt::Display for ImportReport {
             self.continuations_negative_wait,
             self.continuations_wait_about_minus_24h,
             self.continuations_wait_over_1h
+        )?;
+        writeln!(
+            f,
+            "line colours: own {}; from lists {}; by place, rides apart {} lines, rides to places the list does not name {}",
+            self.lines_own_colour,
+            if self.lines_listed_colour.is_empty() { "none".to_string() } else { self.lines_listed_colour.iter().map(|(id, n)| format!("{id} {n}")).collect::<Vec<_>>().join(", ") },
+            self.lines_colour_split,
+            self.rides_colour_unlisted
         )?;
         writeln!(f, "stops")?;
         writeln!(

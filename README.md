@@ -45,7 +45,7 @@ Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a lo
   ```bash
   python3 tools/build_platforms.py
   ```
-- **Line colours (`src/line-color-data.ts`)** from OpenStreetMap, ATLAS and the timetable (see [docs/line-colours.md](docs/line-colours.md)):
+- **Switzerland's line colours (`kante/engine/crates/core/src/region/ch.colours.tsv`)** from OpenStreetMap, ATLAS and the timetable (see [docs/line-colours.md](docs/line-colours.md)):
   ```bash
   node tools/build-line-colors.mts
   ```

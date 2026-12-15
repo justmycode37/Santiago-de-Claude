@@ -4,11 +4,28 @@ A line is shown in the colour it is known by: Bern's tram 9 is yellow, Zürich's
 same colour is on its badge, on its ride on the map and in the timeline, and on its vehicle among the live vehicles
 (the pictogram, and from zoom 15 the vehicle's body).
 
-## Where the colours come from
+## One path: the engine's
+
+The engine gives every line its colour (`Line.color`, `Line.text_color`), and the app shows that colour. The
+timetable step decides it by one rule for every feed (`kante/engine/crates/gtfs/src/colours.rs`): a line keeps the
+colour its feed gives it (`route_color`); else the first of its region's colour lists that has the line gives it
+one (the region table's `colours`: `kante_core::region`); else it has none, and the app shows it as its kind
+(below). The lists:
+
+| Region | List | Keyed by | Format |
+|---|---|---|---|
+| Switzerland | its own (below), `kante/engine/crates/core/src/region/ch.colours.tsv`, kept with the engine | operator and number, and where the line goes | `kante-colours` |
+| Germany | Träwelling's `line-colors.csv` (CC0), fetched to `raw/de/colours/` | DELFI's agency id and the line's name | `traewelling` |
+| Austria | Wiener Linien's own GTFS (CC BY 4.0), fetched to `raw/at/colours/`, for the Eastern Region's set | operator and line, from its `routes.txt` | `gtfs-routes` |
+
+A key a list gives two colours is left out. In December 2026 the lists colour 2,750 Swiss lines (the feed none),
+7,209 German ones beside the 804 DELFI colours itself, and 173 of Vienna's beside 5 the Eastern Region's set colours.
+
+## Switzerland's list
 
 No official open data set has them: the national GTFS timetable has no `route_color`, ATLAS's line directory has
 none, and the HRDF export has them for Lausanne's tl only. So they come from two places, joined by
-`tools/build-line-colors.mts` into `src/line-color-data.ts`:
+`tools/build-line-colors.mts` into `ch.colours.tsv`:
 
 1. **The operators' own material** (`tools/line-colors-official.json`): what each operator or tariff network
    publishes itself. It counts first.
@@ -85,17 +102,19 @@ PostAuto in Zürich): `ALIAS` in the tool.
 
 ### Several lines under one number
 
-The app is only told a line's operator and number, and an operator may run several lines under one: SBB has an S3
+The list keys a line by its operator and number, and an operator may run several lines under one: SBB has an S3
 in Zürich, in Basel and in Luzern, PostAuto a line 2 in four towns. They are told apart by where they go:
 
 - The build takes each line's destinations from the timetable's trips (`trip_headsign`). Routes of one number
   that end within 3 km of each other are one line: a tram and the bus that replaces it, a line the timetable has
   in two parts.
 - A relation of OpenStreetMap counts for the line that goes nearest the middle of the relation.
-- The table lists each line that has a colour with its destinations
-  (`"S3": "3971B8@Olten;Laufen;…|0097D8@Wetzikon ZH;Bülach;…"`), and `lineColor()` picks the one that goes where the
-  ride goes: its headsign, which the engine has from the same timetable. A ride to a place that is in none of the
-  lists (a rare short working) has no colour.
+- The list gives each line that has a colour with its destinations, a row each
+  (`S3`, `3971B8`, `Olten;Laufen;…`), and the engine gives a line of the timetable the one its rides go to: each ride's
+  headsign (either end of a train that divides). Where its rides go to two of them, the line has its operator's
+  colour (none did in December 2026). A ride to a place that is in none of the lists (a rare short working) has its
+  line's colour: 370 of the 2.7 million rides of December 2026, which the app showed grey or in the operator's
+  colour when it looked up each ride itself.
 
 ### What has no colour
 
@@ -116,7 +135,11 @@ node tools/build-line-colors.mts --conflicts           # also lists what was lef
 ```
 
 Run it again when the timetable year changes (the operators' names and lines are that year's, and a network's new
-edition may begin) and commit the result. The table is part of the app's script: about 40 KB, 15 KB compressed.
+edition may begin) and commit the result with a new `TIMETABLE_SCHEMA` (`kante_core`): the list is part of the
+engine (75 KB), and nothing else tells a build that the timetable must be made again.
+
+The list is a row a line: the operator in lower case, the number ("9", "S7"; `*`: the operator's other lines),
+`RRGGBB` or `RRGGBB TTTTTT`, and for an operator's several lines of one number the places it goes, `;` between.
 
 ### The Geofabrik extracts
 
@@ -128,15 +151,16 @@ to the land round its stops and keep no route whole). They are downloaded once t
 Before December 2026 the build asked Overpass. Compared on the extracts' date (8 December 2026, Overpass asked for that
 moment with `[date:…]`): the same 11,318 relations with the same tags, the same centre for all but 30 (trains to
 Berlin or Hamburg and long cycle routes, which reach beyond the regions read; they change no line), and
-`src/line-color-data.ts` byte for byte the same, 1,842 lines of 126 operators. The Swiss extract alone gives 8 lines
+the table (then `src/line-color-data.ts`) byte for byte the same, 1,842 lines of 126 operators. The Swiss extract alone gives 8 lines
 fewer: Südbadenbus 7302, 7307, 7309 (Rheinfelden to Schopfheim), Sibra 4, 5, 11 (Annecy) and LIECHTENSTEINmobil
 N1, N4, networks wholly beyond the border that the timetable lists nevertheless.
 
 ## Lines without a colour
 
-`lineColor()` (`src/app/journey-steps.ts`) asks the table by the operator and the line's name ("S7", then "7"), and
-by where the ride goes where the operator has several lines of that name.
-A line it does not have is shown as its kind is in Switzerland:
+The engine looks a Swiss line up by its operator and its name as the app writes it, the category with the number
+and then the number ("S7", then "7": `refs()` in `colours.rs`), and by where its rides go where the operator has
+several lines of that name. A line it gives no colour is shown by `lineColor()` (`src/app/journey-steps.ts`) as its
+kind is in Switzerland:
 
 - long-distance trains (IC, IR, EC, …), the faster regional ones without a colour of their own (RE) and trains
   without a number: the red of the departure boards, with white text. Long-distance lines are never looked up:
@@ -154,7 +178,8 @@ A line it does not have is shown as its kind is in Switzerland:
   light theme, a black line white on the dark one, a dark blue is lifted on the dark map.
 - **An outline** goes round a badge whose colour is the page's (white on light, black on dark).
 
-`tools/test_line_colors.mts` checks this for every colour of the table.
+`tools/test_line_colors.mts` checks this for every colour of Switzerland's list; what the list says of which line
+is tested with the engine (`colours.rs`).
 
 ## Germany and Austria
 
@@ -177,9 +202,9 @@ it (`OPERATOR_COLOR`, `src/line-colors.ts`):
 | `WESTbahn` | #008FC8 | every line | westbahn.at's `theme-color` |
 | `FlixTrain…` | #73D700 | every line | FlixTrain's `route_color` in DELFI |
 
-DB's and ÖBB's S-Bahn and other plain lines stay grey unless a table lists them. In the Swiss feed, DB Regio's RE
-lines (Basel, Schaffhausen) are DB red. A colour a feed gives its route (`route_color`) comes with the line from the
-engine (`Line.color`).
+DB's and ÖBB's S-Bahn and other plain lines stay grey unless their feed or a list colours them. In the Swiss feed,
+DB Regio's RE lines (Basel, Schaffhausen) are DB red. A colour a feed gives its route (`route_color`), or a list of
+its region, comes with the line from the engine (`Line.color`).
 
 **Labels.** `LONG_DISTANCE` and `FAST_REGIONAL` (`src/app/journey-steps.ts`) include the new long-distance (ECE,
 ECM, FLX, WB, D) and fast regional (MEX, CJX, REX, RS) categories. U-Bahn lines are written like S-Bahn ones ("U2"),

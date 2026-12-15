@@ -44,7 +44,11 @@
 //! day (a train arriving 24:58 continuing as a trip that starts 01:01).
 //! Type 2 rows without route/trip restriction become `official_transfers`;
 //! type 2 rows restricted to a trip pair have no place in the contract and
-//! are only counted (see [`ImportReport`]).
+//! are only counted (see [`ImportReport`]). Type 1 rows of every feed become
+//! `guarantees` (kante/docs/JOIN.md, "Guaranteed connections").
+//!
+//! **Line colours.** A line keeps its feed's `route_color`, else gets one from
+//! its region's lists (`colours.rs`; docs/line-colours.md).
 //!
 //! **Station weight.** Mode-weighted departures per day averaged over the
 //! feed (rail 10, rack rail 5, metro 4, boat 3, tram and funicular 2,
@@ -53,6 +57,7 @@
 
 mod assemble;
 mod atlas;
+mod colours;
 mod csv;
 mod ifopt;
 mod import;
@@ -124,6 +129,23 @@ pub struct FeedInput {
     /// Its in-seat continuations may be inferred where it does not state them
     /// (`kante_core::region::FeedSource::infer_continuations`).
     pub infer_continuations: bool,
+    /// The lists that colour the lines it does not colour itself, in their order (`kante_core::region::ColourSource`).
+    pub colours: Vec<ColourInput>,
+}
+
+/// A list of line colours for a feed (`kante_core::region::ColourSource`; the formats: `colours.rs`).
+#[derive(Clone, Debug)]
+pub struct ColourInput {
+    pub id: String,
+    pub format: String,
+    pub data: ColourData,
+}
+
+#[derive(Clone, Debug)]
+pub enum ColourData {
+    /// One that comes with the engine.
+    Embedded(&'static [u8]),
+    File(PathBuf),
 }
 
 impl FeedInput {
@@ -142,6 +164,7 @@ impl FeedInput {
             registry,
             min_headway_s,
             infer_continuations: source.infer_continuations,
+            colours: Vec::new(),
         })
     }
 }
@@ -186,6 +209,16 @@ pub fn feed_inputs(data: &Path, regions: &[&kante_core::region::Region], min_hea
                         missing.push(note);
                     }
                 }
+            }
+            for c in region.colours.iter().filter(|c| c.feed == source.id) {
+                let data = if c.path.is_empty() { ColourData::Embedded(c.embedded) } else { ColourData::File(data.join(c.path)) };
+                if let ColourData::File(p) = &data {
+                    if !p.exists() {
+                        missing.push(format!("line colours {} ({}): not at {}; its lines keep the feed's colours", c.id, region.id, c.path));
+                        continue;
+                    }
+                }
+                input.colours.push(ColourInput { id: c.id.to_string(), format: c.format.to_string(), data });
             }
             inputs.push(input);
         }
@@ -239,12 +272,13 @@ mod tests {
         d
     }
 
-    /// Every region's feeds and registries there: a selection gives its regions' feeds, in the table's order however
-    /// it is written, each with its own region's registry and its importer, and nothing of another region.
+    /// Every region's feeds, registries and colour lists there: a selection gives its regions' feeds, in the table's
+    /// order however it is written, each with its own region's registry, its importer and its colour lists, and
+    /// nothing of another region.
     #[test]
     fn a_selection_gives_its_regions_feeds() {
         // (the atlas exports are a folder, there with its list of boarding points)
-        let mut all: Vec<&str> = region::ALL.iter().flat_map(|r| r.feeds.iter().map(|f| f.path).chain(r.registries.iter().filter(|s| s.format != "atlas").map(|s| s.path))).collect();
+        let mut all: Vec<&str> = region::ALL.iter().flat_map(|r| r.feeds.iter().map(|f| f.path).chain(r.registries.iter().filter(|s| s.format != "atlas").map(|s| s.path)).chain(r.colours.iter().map(|c| c.path).filter(|p| !p.is_empty()))).collect();
         all.push("raw/atlas/traffic-point.csv");
         let d = data("all", &all);
         for list in ["ch", "de", "at", "de,at", "at,de", "ch,de,at", "at,de,ch"] {
@@ -258,6 +292,8 @@ mod tests {
                 assert_eq!(Some(i.kind), FeedKind::of_format(src.format));
                 let reg = i.registry.as_ref().unwrap_or_else(|| panic!("{list}: {} has no registry", i.id));
                 assert!(r.registries.iter().any(|s| d.join(s.path) == *reg), "{list}: {}", i.id);
+                let lists: Vec<&str> = r.colours.iter().filter(|c| c.feed == i.id).map(|c| c.id).collect();
+                assert_eq!(i.colours.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), lists, "{list}: {}", i.id);
             }
         }
         let _ = std::fs::remove_dir_all(&d);

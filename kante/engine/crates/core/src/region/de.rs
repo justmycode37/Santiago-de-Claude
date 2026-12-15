@@ -1,6 +1,6 @@
 //! Germany. The sources are in docs/regions.md.
 
-use super::{feature, FeedSource, LiveSource, PollLimits, Region, SearchPolicy, Source};
+use super::{feature, ColourSource, FeedSource, LiveSource, PollLimits, Region, SearchPolicy, Source};
 
 pub static DE: Region = Region {
     id: "de",
@@ -18,6 +18,16 @@ pub static DE: Region = Region {
         timezone: "Europe/Berlin",
         credit: "Timetable: DELFI e.V. (CC BY 4.0)",
         infer_continuations: true,
+    }],
+    // DELFI colours few of its lines (806 of 30,857 routes in December 2026); Träwelling's list, keyed by DELFI's
+    // agency ids, many more (docs/regions.md, "Germany")
+    colours: &[ColourSource {
+        id: "traewelling",
+        feed: "delfi",
+        path: "raw/de/colours/line-colors.csv",
+        embedded: &[],
+        format: "traewelling",
+        credit: "Line colours: Träwelling (CC0)",
     }],
     registries: &[Source { id: "zhv", path: "raw/de/registry/zhv.zip", format: "zhv", required: false, credit: "Stops and platforms: zHV, DELFI e.V. (CC BY 4.0)" }],
     live: &[LiveSource {

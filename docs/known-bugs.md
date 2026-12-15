@@ -111,12 +111,13 @@ from the feeds and builds of 14 December 2026. Switzerland alone is not affected
 - **Station numbers (UIC/EVA) for ticket links** exist only where a station met the Swiss feed's: 263 of 7,483
   German stations with trains, 15 of 1,806 Austrian. Not yet read: the Austrian register's `extids_obb`,
   OpenStreetMap's `uic_ref`, DB's station data. Without them a German journey links bahn.de's empty search.
-- **Wiener Linien's line colours and line 49B**: the Eastern Region's set has 5 coloured routes where Wiener
-  Linien's own file had 276, and lacks 1,742 of its trips, line 49B among them.
-- **Timed connections** in Austria's sets (`transfers.txt` type 1: 116,000 in the Eastern Region's, 157,000 in
-  Styria's) are counted, not read.
-- **`tools/build_holiday_grid.py`** still takes ÖBB's and Wiener Linien's own files, which are no longer fetched;
-  the grid of December 2026 was made from them. It should read the national sets.
+- **Line 49B**: the Eastern Region's set lacks 1,742 of Wiener Linien's trips, line 49B among them. (Vienna's line
+  colours come from Wiener Linien's own file: [regions.md](regions.md), "Austria".)
+- **Guaranteed connections are not marked in the app**: the engine knows a change is guaranteed
+  (kante/docs/JOIN.md, "Guaranteed connections"), but the API's change has no field for it yet, so the app shows it
+  as any change, with its short time to change.
+- **`tools/build_holiday_grid.py`** still takes ÖBB's own file, which is no longer fetched, and Wiener Linien's
+  timetable; the grid of December 2026 was made from them. It should read the national sets.
 - **Rides inside a region, left open**: ten patterns (54 trips) are pieces with two calls inside Switzerland,
   stretches of Swiss trains and buses the Swiss feed does not have itself on those days. And a vehicle that leaves
   the region and comes back (438 trips, none a coach) can be left abroad and caught again there, as two rides; the

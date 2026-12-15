@@ -1,81 +1,44 @@
-// Tests for the colours of the lines (src/line-colors.ts, with the table tools/build-line-colors.mts builds): a
-// line has the colour it is known by, one without has its kind's, and whatever the colour, its badge can be read
-// and its line seen on both themes. Offline; exit code 1 on any failure.
+// Tests for the colours of the lines (src/line-colors.ts): a line the engine gives no colour has its brand's or its
+// kind's, and whatever the colour, its badge can be read and its line seen on both themes; every colour of
+// Switzerland's list (kante/engine/crates/core/src/region/ch.colours.tsv, which tools/build-line-colors.mts writes
+// and the engine reads: what it says of which line is tested there, kante_gtfs colours.rs) is among them. Offline;
+// exit code 1 on any failure.
 //
 //   node tools/test_line_colors.mts
-import { colorsOf, contrast, lineColorOf } from '../src/line-colors.ts';
-import { LINE_COLOR_DATA } from '../src/line-color-data.ts';
+import { readFileSync } from 'node:fs';
+import { colorsOf, contrast, fallbackColorOf } from '../src/line-colors.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-// the table is built again now and then, and a mapper may have picked another shade: the hue is what is tested
 const hue = (hex: string) => {
   const [r, g, b] = rgb(hex);
   if (Math.max(r, g, b) - Math.min(r, g, b) < 30) return Math.max(r, g, b) < 90 ? 'black' : Math.min(r, g, b) > 200 ? 'white' : 'grey';
-  if (r > 200 && g > 150 && b < 110) return 'yellow';
   if (r > 180 && g < 90 && b < 90) return 'red';
-  if (b > 150 && r < 80) return 'blue';
-  if (r > 180 && b > 100 && g < 150) return 'pink';
   return 'other';
 };
 
-console.log('lines known by a colour');
-const BERN = 'Städtische Verkehrsbetriebe Bern', ZURICH = 'Verkehrsbetriebe Zürich INFO+';
-const tram = (op: string, n: string) => lineColorOf(op, ['T' + n, n], 'plain');
-check(hue(tram(BERN, '9').bg) === 'yellow', `Bern's tram 9 is yellow (${tram(BERN, '9').bg})`);
-check(hue(tram(BERN, '6').bg) === 'blue', `Bern's tram 6 is blue (${tram(BERN, '6').bg})`);
-check(hue(tram(BERN, '7').bg) === 'red', `Bern's tram 7 is red (${tram(BERN, '7').bg})`);
-check(hue(tram(BERN, '8').bg) === 'pink', `Bern's tram 8 is pink (${tram(BERN, '8').bg})`);
-check(hue(tram(ZURICH, '10').bg) === 'pink', `Zürich's tram 10 is pink (${tram(ZURICH, '10').bg})`);
-check(hue(tram(ZURICH, '7').bg) === 'black', `Zürich's tram 7 is black (${tram(ZURICH, '7').bg})`);
-check(tram(BERN, '9').bg !== tram(ZURICH, '9').bg, 'the 9 of Bern is not the 9 of Zürich');
-check(tram('  städtische verkehrsbetriebe BERN ', '09').bg === tram(BERN, '9').bg, 'the operator and the number are read whatever their case, spaces and leading zeros');
-check(lineColorOf('BLS AG (bls)', ['S1', '1'], 'plain').bg !== lineColorOf(null, [], 'plain').bg, 'an S-Bahn line by its name with the category ("S1")');
-check(hue(lineColorOf('PostAuto AG', ['B99999', '99999'], 'plain').bg) === 'yellow', 'a PostAuto line the table does not list is yellow like the others');
-
-console.log('lines only the operators\' own plans have');
-const bus = (op: string, n: string) => lineColorOf(op, ['B' + n, n], 'plain');
-const LUZERN = 'Verkehrsbetriebe Luzern AG';
-check(bus(BERN, '19').bg === bus(BERN, '20').bg && bus(BERN, '19') !== bus('Nobody AG', '1'), `Bern's bus 19 has the colour of the 20 it shares its way with (${bus(BERN, '19').bg})`);
-check(hue(bus(LUZERN, '1').bg) === 'red', `Luzern's bus 1 is red (${bus(LUZERN, '1').bg})`);
-check(hue(bus('Autolinee FART', '3').bg) === 'yellow', `Locarno's bus 3 is yellow (${bus('Autolinee FART', '3').bg})`);
-check(bus('STI Bus AG', '1') !== bus('Nobody AG', '1') && bus('Bus und Service AG (Chur)', '3') !== bus('Nobody AG', '1'), 'Thun and Chur have colours');
-check(bus(BERN, 'M71').fg !== '#FFFFFF' && bus(BERN, 'M71').fg !== '#14161A', `a Moonliner has its own dark text on pale yellow (${bus(BERN, 'M71').bg}, ${bus(BERN, 'M71').fg})`);
-
-console.log('lines an operator runs under one number');
-const SBB = 'Schweizerische Bundesbahnen SBB';
-const s3 = (to?: string) => lineColorOf(SBB, ['S3', '3'], 'plain', to);
-check(s3('Wetzikon ZH') !== s3('Laufen') && s3('Laufen') !== s3('Brunnen') && s3('Brunnen') !== s3('Wetzikon ZH'), `the S3 of Zürich, of Basel and of Luzern each have their colour (${s3('Wetzikon ZH').bg}, ${s3('Laufen').bg}, ${s3('Brunnen').bg})`);
-check(s3('Wetzikon ZH') === s3('Bülach') && s3('Laufen') === s3('Olten'), 'both ways of a line are the same line');
-check(hue(s3().bg) === 'grey' && hue(s3('Nowhere').bg) === 'grey', 'a ride that does not say where it goes, or goes where none of them does, has none');
-check(s3('Nowhere | Laufen') === s3('Laufen'), 'a train that divides is known by either of its ends');
-check(lineColorOf(BERN, ['T9', '9'], 'plain', 'Wabern, Tram-Endstation') === tram(BERN, '9'), 'where it goes changes nothing for a line that is the only one of its number');
-
 console.log('lines without one');
-const plain = lineColorOf('Nobody AG', ['B1', '1'], 'plain'), sbb = lineColorOf('Schweizerische Bundesbahnen SBB', [], 'sbb');
+const plain = fallbackColorOf('Nobody AG', 'plain'), sbb = fallbackColorOf('Schweizerische Bundesbahnen SBB', 'sbb');
 check(hue(plain.bg) === 'grey', `an unknown line is grey (${plain.bg})`);
 check(hue(sbb.bg) === 'red' && sbb.fg === '#FFFFFF', `a long-distance train is red with white text (${sbb.bg})`);
-check(lineColorOf(BERN, ['T999', '999'], 'plain') === plain, 'a known operator\'s unknown line is grey too');
-check(lineColorOf(null, ['9'], 'plain') === plain && lineColorOf('', [], 'plain') === plain, 'no operator: grey');
-const ice = lineColorOf('DB Fernverkehr AG', [], 'sbb'), rj = lineColorOf('Österreichische Bundesbahnen', [], 'sbb');
+check(fallbackColorOf(null, 'plain') === plain && fallbackColorOf('', 'plain') === plain, 'no operator: grey');
+const ice = fallbackColorOf('DB Fernverkehr AG', 'sbb'), rj = fallbackColorOf('Österreichische Bundesbahnen', 'sbb');
 check(ice.bg === '#EC0016' && rj.bg === '#E2002A', `Germany's and Austria's railways' long-distance trains are their own red (${ice.bg}, ${rj.bg})`);
-check(lineColorOf('DB Regio AG Bayern', ['S8', '8'], 'plain') === plain, 'a DB S-Bahn line the table does not list stays grey');
-check(lineColorOf('FlixTrain-de', ['FLX10', '10'], 'plain').bg === '#73D700' && lineColorOf('WESTbahn', [], 'sbb').bg === '#008FC8', 'FlixTrain and WESTbahn are in their brands\' colours');
-check(lineColorOf('Schweizerische Bundesbahnen SBB', [], 'sbb') === sbb && lineColorOf('Dbus AG', [], 'sbb') === sbb, 'SBB stays SBB red; a name starting "Db…" is no DB');
+check(fallbackColorOf('DB Regio AG Bayern', 'plain') === plain, 'a DB S-Bahn line without a colour stays grey');
+check(fallbackColorOf('FlixTrain-de', 'plain').bg === '#73D700' && fallbackColorOf('WESTbahn', 'sbb').bg === '#008FC8', 'FlixTrain and WESTbahn are in their brands\' colours');
+check(fallbackColorOf('Schweizerische Bundesbahnen SBB', 'sbb') === sbb && fallbackColorOf('Dbus AG', 'sbb') === sbb, 'SBB stays SBB red; a name starting "Db…" is no DB');
 
 console.log('every colour can be read and seen');
 const NIGHT = '#16191E';
-const all = new Set<string>();
-let places = 0;
-for (const of of Object.values(LINE_COLOR_DATA)) for (const v of Object.values(of)) {
-  // "COLOUR@place;place|COLOUR@…": the lines of a number, each with where it goes
-  for (const line of v.split('|')) { const [colour, to] = line.split('@'); all.add(colour); if (line.includes('@')) places += to ? to.split(';').filter(Boolean).length : -1e9; }
-}
-check(all.size > 200, `the table has colours (${all.size} different ones, ${Object.keys(LINE_COLOR_DATA).length} operators)`);
+// Switzerland's list: operator, number, colour, [places]
+const rows = readFileSync(new URL('../kante/engine/crates/core/src/region/ch.colours.tsv', import.meta.url), 'utf8').split('\n')
+  .filter((l) => l && !l.startsWith('#')).map((l) => l.replace(/\r$/, '').split('\t'));
+const all = new Set(rows.map((r) => r[2]));
+check(all.size > 200, `the list has colours (${all.size} different ones, ${new Set(rows.map((r) => r[0])).size} operators)`);
 check([...all].every((v) => /^[0-9A-F]{6}( [0-9A-F]{6})?$/.test(v)), 'each is "RRGGBB" or "RRGGBB TTTTTT"');
-check(places > 0, `each line of a number with several goes somewhere (${places} places)`);
-check(Object.keys(LINE_COLOR_DATA).every((op) => op === op.toLowerCase().trim()), 'operators are in lower case');
+check(rows.every((r) => r.length === 3 || (r.length === 4 && r[3].split(';').every(Boolean))), 'each row is operator, number, colour and maybe where it goes');
+check(rows.every((r) => r[0] === r[0].toLowerCase().trim()), 'operators are in lower case');
 const colours = [...all].map((v) => { const [bg, text] = v.split(' '); return colorsOf('#' + bg, text ? '#' + text : null); });
 colours.push(colorsOf('#FFFFFF'), colorsOf('#000000'), colorsOf('#FFFF00'), colorsOf('#16191E'), plain, sbb);
 const worst = (f: (c: typeof colours[number]) => number) => colours.reduce((m, c) => Math.min(m, f(c)), Infinity);

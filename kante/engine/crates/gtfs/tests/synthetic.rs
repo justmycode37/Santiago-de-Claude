@@ -4,7 +4,7 @@
 
 use kante_core::time::parse_date;
 use kante_core::*;
-use kante_gtfs::{import_feeds, verify, FeedInput};
+use kante_gtfs::{import_feeds, verify, ColourData, ColourInput, FeedInput};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -138,6 +138,8 @@ fn feed() -> Vec<(&'static str, String)> {
             &[S3, S3, "", "", "nope", "t7", "1", "", ""],
             &[S3, S3, "", "", "t6", "t7", "1", "", ""],
             &[S3, UNUSED, "", "", "", "", "1", "", ""],
+            // not possible between t3 and t7: inside the stop pair's guaranteed row
+            &[S3, S3, "", "", "t3", "t7", "3", "", ""],
         ]);
     let feed_info = "feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_version\r\n".to_string()
         + &q(&[&["x", "", "DE", "20260101", "20260131", "v-test"]]);
@@ -390,6 +392,8 @@ fn imports_synthetic_feed() {
     assert_eq!(tt.guarantees_from(stop(S3)).len(), 2);
     assert_eq!((rep.guarantees_stop, rep.guarantees_line, rep.guarantees_trip), (1, 1, 1));
     assert_eq!((rep.transfers_type1_unknown, rep.guarantees_not_in_timetable), (1, 2));
+    // the type 3 row between t3 and t7 at S3 is inside the stop pair's guaranteed row (and is the trip pair's own)
+    assert_eq!(rep.transfers_type1_narrower, 1);
 
     // ---- stop → patterns index
     let at_b1: Vec<StopPattern> = tt.stop_patterns(stop(B1)).to_vec();
@@ -443,6 +447,40 @@ fn imports_synthetic_feed() {
     // ---- frequency floor is an option
     let tt3 = import_feeds(&[input(&zip, Some(&dir), 60)], None).unwrap().timetable;
     assert_eq!(tt3.trips.iter().filter(|t| t.flags & TRIP_FREQUENCY != 0).count(), 61 + 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A line keeps the colour its feed gives it; else its feed's list gives it one: by operator and number, by where its
+/// rides go where the operator has several lines of the number, else the operator's; else it has none.
+#[test]
+fn line_colours_from_the_lists() {
+    let dir = temp_dir("colours");
+    let zip = dir.join("gtfs.zip");
+    // R2 (bus "10") coloured by the feed
+    let files: Vec<_> = feed()
+        .into_iter()
+        .map(|(n, body)| if n == "routes.txt" { (n, body.replacen("route_type\r\n", "route_type,route_color\r\n", 1).replacen("\"700\"", "\"700\",\"FF0000\"", 1)) } else { (n, body) })
+        .collect();
+    write_zip(&zip, &files);
+    let run = |list: &'static [u8]| {
+        let mut input = input(&zip, None, 300);
+        input.colours.push(ColourInput { id: "test".into(), format: "kante-colours".into(), data: ColourData::Embedded(list) });
+        let imported = import_feeds(&[input], None).unwrap();
+        let tt = imported.timetable;
+        verify(&tt).unwrap();
+        let colour = |name: &str| tt.line_color((0..tt.lines.len() as LineIdx).find(|&i| tt.line_name(i) == name).unwrap()).0;
+        (colour("S1"), colour("10"), imported.reports.into_iter().next().unwrap())
+    };
+    // S1's rides go to Gamma, and one to Alpha: the list's S1 to Gamma is the line's, and the ride to Alpha is counted
+    let (s1, bus, rep) = run(b"# a list\ntest \"bahn\" ag\tS1\t00FF00\tGamma;Delta\ntest \"bahn\" ag\tS1\t0000FF\tOmega\ntest \"bahn\" ag\t10\t123456\n");
+    assert_eq!((s1.as_str(), bus.as_str()), ("00FF00", "FF0000"));
+    assert_eq!((rep.lines_own_colour, rep.lines_listed_colour.clone(), rep.lines_colour_split), (1, vec![("test".to_string(), 1)], 0));
+    assert!(rep.rides_colour_unlisted >= 1, "{}", rep.rides_colour_unlisted);
+    // two lines of the number among its rides: the operator's colour; a number the list does not have: none
+    let (s1, _, rep) = run(b"Test \"Bahn\" AG\tS1\t00FF00\tGamma\nTest \"Bahn\" AG\tS1\t0000FF\tAlpha\ntest \"bahn\" ag\t*\tABCDEF\n");
+    assert_eq!((s1.as_str(), rep.lines_colour_split), ("ABCDEF", 1));
+    let (s1, _, _) = run(b"test \"bahn\" ag\tS2\t00FF00\n");
+    assert_eq!(s1, "");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

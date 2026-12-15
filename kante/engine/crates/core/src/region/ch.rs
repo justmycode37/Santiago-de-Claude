@@ -2,7 +2,7 @@
 //! `raw/ch/`. ATLAS, the building address register, the LV95 terrain model, the occupancy forecast and the coach
 //! order are Switzerland's own formats and services: its lines say so by their `format` and its `features`.
 
-use super::{feature, FeedSource, LiveSource, PollLimits, Region, SearchPolicy, Source, Territory};
+use super::{feature, ColourSource, FeedSource, LiveSource, PollLimits, Region, SearchPolicy, Source, Territory};
 
 /// The ground of Switzerland and of Liechtenstein: swisstopo's swissBOUNDARIES3D, edition 2026-01, every vertex
 /// (`kante/scripts/territory.py` wrote the file).
@@ -25,6 +25,9 @@ pub static CH: Region = Region {
         // (its transfers.txt states them all)
         infer_continuations: false,
     }],
+    // the colours its lines are known by: the operators' own, else OpenStreetMap's (tools/build-line-colors.mts
+    // writes the list; docs/line-colours.md). The feed colours none of its lines.
+    colours: &[ColourSource { id: "ch-lines", feed: "ch", path: "", embedded: include_bytes!("ch.colours.tsv"), format: "kante-colours", credit: "" }],
     registries: &[Source { id: "atlas", path: "raw/atlas", format: "atlas", required: false, credit: "" }],
     // (each source states its address, key variables and polling limits; the key values are the host's)
     live: &[

@@ -231,20 +231,19 @@ impl Builder {
 
     /// Adds a feed's agencies and lines; returns the number of its first line. `prefix`: what the ids of a feed
     /// that is not the first begin with (`Timetable::feed_scoped_id`). `categories`: the feed gives its lines no
-    /// category (`route_desc`), so each gets one from its name and kind ([`category_of`]); and its lines keep the
-    /// colours it gives them (the first feed's, the Swiss one's, are not kept: the app has its own table for
-    /// Swiss lines, and the timetable of Switzerland alone stays as it is).
-    pub fn add_lines(&mut self, data: &FeedData, prefix: &str, categories: bool) -> u32 {
+    /// category (`route_desc`), so each gets one from its name and kind ([`category_of`]). A line keeps the colour
+    /// its feed gives it, else has the one of `listed` (by line: the region's lists, `colours.rs`), else none.
+    pub fn add_lines(&mut self, data: &FeedData, prefix: &str, categories: bool, listed: &[[u8; 8]]) -> u32 {
         let (agency_base, line_base) = (self.agencies.len() as u32, self.lines.len() as u32);
         if agency_base == 0 && line_base == 0 {
             self.listed_agencies = data.listed_agencies;
         }
         self.agencies.extend(data.agencies.iter().map(|a| Agency { gtfs_id: format!("{prefix}{}", a.gtfs_id), name: a.name.clone() }));
-        self.lines.extend(data.lines.iter().map(|l| Line {
+        self.lines.extend(data.lines.iter().enumerate().map(|(i, l)| Line {
             gtfs_route_id: format!("{prefix}{}", l.gtfs_route_id),
             agency: l.agency + agency_base,
             category: if categories { category_of(&l.name, l.route_type, l.mode) } else { l.category.clone() },
-            colors: if categories { l.colors } else { [0; 8] },
+            colors: if l.colors != [0; 8] { l.colors } else { listed.get(i).copied().unwrap_or_default() },
             ..l.clone()
         }));
         line_base
@@ -382,6 +381,7 @@ impl Builder {
         rep.transfer_rows = raw_tf.rows;
         rep.transfers_type1 = raw_tf.type1;
         rep.transfers_type1_unknown = raw_tf.type1_unknown;
+        rep.transfers_type1_narrower = narrower_rows(data);
         self.add_guarantees(data, stop_of_row, line_base, ends, rep);
         rep.transfers_other_type = raw_tf.other_type;
         rep.transfers_malformed = raw_tf.malformed;
@@ -1190,4 +1190,30 @@ pub(crate) fn units_of(data: &FeedData, min_headway: u32, svc_base: u32, rep: &m
         }
     }
     units
+}
+
+/// Type 1 rows of a feed that a more specific type 2 or 3 row of it speaks against for some pairs of vehicles: same
+/// stops, each side the same or inside the type 1 row's (a trip of its route, anything at its stop), and not the
+/// same row. Counted for the report; the guaranteed connection is kept.
+fn narrower_rows(data: &FeedData) -> u64 {
+    let raw = &data.raw_tf;
+    if raw.guaranteed.is_empty() || raw.narrower.is_empty() {
+        return 0;
+    }
+    let pairs: rustc_hash::FxHashSet<(u32, u32)> = raw.guaranteed.iter().map(|g| (g.0, g.1)).collect();
+    let mut by_pair: FxHashMap<(u32, u32), Vec<((GuaranteeScope, u32), (GuaranteeScope, u32))>> = FxHashMap::default();
+    for n in &raw.narrower {
+        if pairs.contains(&(n.0, n.1)) {
+            by_pair.entry((n.0, n.1)).or_default().push((n.2, n.3));
+        }
+    }
+    let within = |outer: (GuaranteeScope, u32), inner: (GuaranteeScope, u32)| match outer.0 {
+        GuaranteeScope::Stop => true,
+        GuaranteeScope::Line => inner == outer || (inner.0 == GuaranteeScope::Trip && data.trip_rows.get(inner.1 as usize).is_some_and(|t| t.route == outer.1)),
+        GuaranteeScope::Trip => inner == outer,
+    };
+    raw.guaranteed
+        .iter()
+        .filter(|g| by_pair.get(&(g.0, g.1)).is_some_and(|v| v.iter().any(|&(f, t)| (f, t) != (g.2, g.3) && within(g.2, f) && within(g.3, t))))
+        .count() as u64
 }

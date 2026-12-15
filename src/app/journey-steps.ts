@@ -9,7 +9,7 @@ import { type RoutedWalk, type WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
-import { categoryMode as modeOf, colorsOf, lineColorOf, type LineColor } from '../line-colors.ts';
+import { categoryMode as modeOf, colorsOf, fallbackColorOf, type LineColor } from '../line-colors.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
 import { ll, type Quay, type StopCall } from '../kante-api.ts';
 import { stopKeyOf } from '../station-id.ts';
@@ -173,27 +173,23 @@ export interface JourneyArriveStep extends JourneyStepBase,
 /** A step of the journey on show (buildSteps()): walk → ride → change → ride → … → walk → arrive. */
 export type JourneyStep = JourneyWalkStep | JourneyChangeStep | JourneyRideStep | JourneyArriveStep;
 
-// Long-distance trains have no colour of their own: all are the red of the departure boards. So are the faster
-// regional ones, unless their network gives them one.
-// (with Germany's and Austria's: docs/line-colours.md, "Germany and Austria")
+// A line without a colour of its own: a long-distance train is the red of the departure boards, and so is a faster
+// regional one; anything else plain (with Germany's and Austria's: docs/line-colours.md, "Germany and Austria").
 const LONG_DISTANCE = /^(IC|ICE|ICN|EC|ECE|ECM|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT|FLX|WB|D)$/;
 const FAST_REGIONAL = /^(RE|IRE|RB|TER|MEX|CJX|REX|RS)$/;
 const lineColors = new Map<string, LineColor>();
-/** The colour a line is known by: the one the engine gives it (its feed's own: a German or Austrian line's), else
- *  as src/line-colors.ts has it: its own by operator and number, else the one of its operator or kind. */
+/** The colour a line is known by: the one the engine gives it (its feed's own, else its region's list's:
+ *  docs/line-colours.md), else the one of its operator or kind (src/line-colors.ts). */
 export function lineColor(j: LineLike): LineColor {
-  const cat = (j.category || '').toUpperCase(), num = String(j.number || '');
-  const key = j.color ? `${j.color}|${j.textColor || ''}` : `${j.operator || ''}|${cat}|${num}|${j.to || ''}`;
-  let c = lineColors.get(key);
-  if (!c && j.color) lineColors.set(key, c = colorsOf(j.color, j.textColor));
-  if (!c) {
-    const train = modeOf(cat) === 'train', numbered = /[A-Za-z0-9]/.test(num);
-    const long = train && LONG_DISTANCE.test(cat);
-    // the timetable's own name of the line is the number ("9"), or the category with it ("S7")
-    c = lineColorOf(j.operator, long || !numbered ? [] : [cat + num, num], long || (train && (FAST_REGIONAL.test(cat) || !numbered)) ? 'sbb' : 'plain', j.to);
-    lineColors.set(key, c);
+  if (j.color) {
+    const key = `${j.color}|${j.textColor || ''}`;
+    let c = lineColors.get(key);
+    if (!c) lineColors.set(key, c = colorsOf(j.color, j.textColor));
+    return c;
   }
-  return c;
+  const cat = (j.category || '').toUpperCase(), train = modeOf(cat) === 'train';
+  const kind = train && (LONG_DISTANCE.test(cat) || FAST_REGIONAL.test(cat) || !/[A-Za-z0-9]/.test(String(j.number || ''))) ? 'sbb' : 'plain';
+  return fallbackColorOf(j.operator, kind);
 }
 // The badge's colours, the line's on each theme, and the outline of a badge that would vanish into the page
 export function lineVars<E extends HTMLElement>(el: E, j: LineLike) {

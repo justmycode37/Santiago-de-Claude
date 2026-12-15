@@ -75,6 +75,25 @@ pub struct FeedSource {
     pub infer_continuations: bool,
 }
 
+/// A list of line colours: the colour each line of a timetable feed is known by, for the lines the feed does not
+/// colour itself (its own `route_color` wins). Read by the timetable step (`kante_gtfs`, `colours.rs`, which says
+/// the formats); the lists of a feed count in the table's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColourSource {
+    /// Names it in the build's log and in reports.
+    pub id: &'static str,
+    /// The feed whose lines it colours ([`FeedSource::id`], of the same region).
+    pub feed: &'static str,
+    /// Under the data directory; empty for a list that comes with the engine ([`ColourSource::embedded`]).
+    pub path: &'static str,
+    /// The list itself, for one kept with the engine (Switzerland's, made by `tools/build-line-colors.mts`): a new
+    /// one comes with a new `TIMETABLE_SCHEMA`, as nothing else tells the build that it changed.
+    pub embedded: &'static [u8],
+    /// How it is read: "kante-colours", "traewelling", "gtfs-routes".
+    pub format: &'static str,
+    pub credit: &'static str,
+}
+
 /// A live feed: where the running engine polls it, and how. Not an input of the build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiveSource {
@@ -202,6 +221,8 @@ pub struct Region {
 
     /// The timetable step's, in the order they are joined.
     pub feeds: &'static [FeedSource],
+    /// The colours of their lines, from outside the feeds (the timetable step's).
+    pub colours: &'static [ColourSource],
     /// Stops and platforms: ATLAS, zHV.
     pub registries: &'static [Source],
     /// What the running engine polls.
@@ -242,7 +263,7 @@ impl Region {
     /// Every credit line of it, each once, in the table's order.
     pub fn credit_lines(&self) -> Vec<&'static str> {
         let mut out: Vec<&'static str> = Vec::new();
-        let all = self.credits.iter().copied().chain(self.feeds.iter().map(|f| f.credit)).chain(self.live.iter().map(|l| l.credit)).chain(self.sources().into_iter().flat_map(|(_, v)| v.iter().map(|s| s.credit)));
+        let all = self.credits.iter().copied().chain(self.feeds.iter().map(|f| f.credit)).chain(self.colours.iter().map(|c| c.credit)).chain(self.live.iter().map(|l| l.credit)).chain(self.sources().into_iter().flat_map(|(_, v)| v.iter().map(|s| s.credit)));
         for c in all {
             if !c.is_empty() && !out.contains(&c) {
                 out.push(c);
@@ -372,8 +393,14 @@ mod tests {
             for l in r.live {
                 assert!(r.feeds.iter().any(|f| f.id == l.feed), "{}: live feed {} of no timetable feed", r.id, l.id);
             }
+            for c in r.colours {
+                assert!(r.feeds.iter().any(|f| f.id == c.feed), "{}: colours {} of no timetable feed", r.id, c.id);
+                assert!(["kante-colours", "traewelling", "gtfs-routes"].contains(&c.format), "{}: {}", c.id, c.format);
+                // a file under the data directory, or one that comes with the engine: one of the two
+                assert!(c.path.is_empty() != c.embedded.is_empty(), "{}", c.id);
+            }
             {
-                for p in r.feeds.iter().map(|f| f.path).chain(r.sources().into_iter().flat_map(|(_, v)| v.iter().map(|s| s.path))) {
+                for p in r.feeds.iter().map(|f| f.path).chain(r.colours.iter().map(|c| c.path).filter(|p| !p.is_empty())).chain(r.sources().into_iter().flat_map(|(_, v)| v.iter().map(|s| s.path))) {
                     assert!(paths.insert(p), "{p} twice");
                     let own = format!("raw/{}/", r.id);
                     let flat = r.id == CH.id && p.starts_with("raw/") && !ALL.iter().any(|o| p.starts_with(&format!("raw/{}/", o.id)));

@@ -1,9 +1,8 @@
 // ---- Line colours: a line is shown in the colour it is known by (Bern's tram 9 yellow, Zürich's tram 10 pink),
-//      on its badge, its ride on the map and its vehicle. The colours are the operators' own or OpenStreetMap's,
-//      by operator and line number (line-color-data.ts, built by tools/build-line-colors.mts;
-//      docs/line-colours.md). A line without one is shown as its kind is in Switzerland: long-distance trains in
-//      the red of the departure boards, everything else in a plain grey that claims no colour. ----
-import { LINE_COLOR_DATA } from './line-color-data.ts';
+//      on its badge, its ride on the map and its vehicle. The engine gives each line its colour: its feed's own,
+//      else its region's list's (docs/line-colours.md). A line without one is shown as its kind is in Switzerland:
+//      long-distance trains in the red of the departure boards, everything else in a plain grey that claims no
+//      colour; a German or Austrian railway's, FlixTrain's and WESTbahn's in their brands'. ----
 import type { VehicleKind } from './vehicle-kind.ts';
 
 /** The mode a timetable category stands for (modeOf, src/engine-journey.ts); any other category is a bus
@@ -86,37 +85,9 @@ const OPERATOR_COLOR: [RegExp, LineColor, boolean][] = [
   [/westbahn/i, colorsOf('#008FC8'), true],
   [/^flix ?train/i, colorsOf('#73D700'), true],
 ];
-function fallbackOf(operator: string, kind: LineKind) {
-  for (const [re, c, every] of OPERATOR_COLOR) if ((every || kind === 'sbb') && re.test(operator)) return c;
+/** The colour of a line of `operator` (as the timetable names it) that the engine gives none: its brand's, where
+ *  `kind` (what it is shown as) asks for one, else its kind's. */
+export function fallbackColorOf(operator: string | null | undefined, kind: LineKind): LineColor {
+  for (const [re, c, every] of OPERATOR_COLOR) if ((every || kind === 'sbb') && re.test(operator || '')) return c;
   return FALLBACK[kind];
-}
-
-/** A line's number as the colour table writes it: "S 7" → "S7", "007" → "7". */
-const refOf = (s: string) => s.replace(/\s+/g, '').toUpperCase().replace(/^0+(?=\d)/, '');
-const known = new Map<string, LineColor>();
-/** Which of an operator's lines of one number a ride is of ("COLOUR@place;place|COLOUR@…": SBB's S3 of Zürich,
- *  of Basel and of Luzern): the one that goes where the ride goes. '' when none does, or the ride does not say. */
-function lineTo(entry: string, to: string | null | undefined) {
-  const ends = (to || '').split(' | '); // a train that divides goes to both
-  for (const line of entry.split('|')) {
-    const [colour, places] = line.split('@');
-    if (places.split(';').some((p) => ends.includes(p))) return colour;
-  }
-  return '';
-}
-/** The colour of a line of `operator` (as the timetable names it) that goes by one of `refs` (the first that the
- *  table has counts: "S7" before "7"); `kind` says what it is shown as when the table does not have it. `to`, where
- *  the ride goes (its headsign), tells apart lines the operator runs under one number. */
-export function lineColorOf(operator: string | null | undefined, refs: string[], kind: LineKind, to?: string | null): LineColor {
-  const of = LINE_COLOR_DATA[(operator || '').trim().toLowerCase()];
-  let entry = of && refs.map((r) => of[refOf(r)]).find(Boolean);
-  if (entry && entry.includes('@')) entry = lineTo(entry, to);
-  entry = entry || (of && of['*']);
-  if (!entry) return fallbackOf(operator || '', kind);
-  let c = known.get(entry);
-  if (!c) {
-    const [bg, text] = entry.split(' ');
-    known.set(entry, c = colorsOf('#' + bg, text ? '#' + text : null));
-  }
-  return c;
 }

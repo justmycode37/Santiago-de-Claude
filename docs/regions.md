@@ -43,6 +43,13 @@ not reachable (bahn.de blocks automated clients; DB's API marketplace needs an a
   key; polled every 60 s at most, 1,800 times a day). 99.6 % of its trip ids match DELFI's static feed. The
   official feed (Mobilithek) needs a subscription. `KANTE_RT_DELFI=0` switches it off, `KANTE_RT_DELFI_URL` and
   `KANTE_RT_DELFI_FILE` point it elsewhere.
+- **Line colours**: Träwelling's `line-colors.csv` (`raw/de/colours/line-colors.csv`, from
+  github.com/Traewelling/line-colors, CC0, 0.6 MB), keyed by DELFI's agency id and the line's name, for the lines
+  DELFI does not colour: 7,209 lines beside DELFI's own 804 in December 2026 ([line-colours.md](line-colours.md)).
+- **Guaranteed connections**: DELFI's `transfers.txt` type 1 rows (21,424: 18,851 between two stops, 2,573 between
+  two lines) are read as every feed's are ([kante/docs/JOIN.md](../kante/docs/JOIN.md), "Guaranteed
+  connections"); 22 of them have a more specific type 2 or 3 row of the feed that speaks against them for some pairs
+  of vehicles (counted, the guarantee kept).
 - **Map**: Geofabrik's `germany-latest.osm.pbf` (about 4.9 GB), whole.
 - **Addresses**: the states' house coordinates (Hauskoordinaten) where they are open: 13 of 16 states, 16.1 million
   addresses (`raw/de/register/<state>.zip`, read by `kante_link::register_de`). Bavaria and Lower Saxony publish none;
@@ -66,9 +73,13 @@ not reachable (bahn.de blocks automated clients; DB's API marketplace needs an a
   `-linz`) and the stop register (`mvo-stops`, 39,917 stations). Ids are IFOPT (`at:49:1349:0:4`), the same quay
   under the same id in every set. None of them is required: the timetable is made of those the host has. The
   account lives on the host only ([kante/docs/BUILD.md](../kante/docs/BUILD.md), "Fetching").
-- ÖBB's own open GTFS and Wiener Linien's own are **not used**: ÖBB published none for 2027, and Wiener Linien's
-  journeys are in the Eastern Region's set, which also has the platforms, floors and names it lacks. Only its line
-  colours are lost (known-bugs).
+- ÖBB's own open GTFS is **not used**: ÖBB published none for 2027. Wiener Linien's own GTFS
+  (`raw/at/colours/wienerlinien.zip`, CC BY 4.0, 36 MB, no account) is read for its lines' colours alone (its
+  `routes.txt`, by operator and line: 173 of Vienna's lines in December 2026, which the Eastern Region's set
+  mostly leaves uncoloured); its journeys are in the Eastern Region's set, which also has the platforms, floors and
+  names it lacks.
+- **Guaranteed connections**: the sets' `transfers.txt` type 1 rows, all between two trips (the Eastern Region's
+  115,986, Styria's 157,292, Upper Austria's 9,304, …), read as every feed's are.
 - **Live data**: none open for the country (Wiener Linien has per-stop departures for Vienna, Styria a regional bus
   feed; neither is read).
 - **Platforms**: the sets' own quays, at the register's places. Austria's railways' set names a track at only about a
@@ -128,6 +139,8 @@ holds covers it; no price for a single journey is invented. Update the table whe
 |---|---|---|
 | DELFI GTFS, zHV | CC BY 4.0 | "Timetable: DELFI e.V.", "Stops and platforms: zHV, DELFI e.V." |
 | DELFI GTFS-RT (MOTIS) | CC BY-SA 4.0 | "Real-time data: DELFI e.V." |
+| Träwelling line colours | CC0 | "Line colours: Träwelling" (not required; given all the same) |
+| Wiener Linien GTFS (line colours) | CC BY 4.0 | "Line colours of Vienna: Wiener Linien" |
 | Mobilitätsverbünde Österreich (timetable, stops) | Datenlizenz MVO: commercial use, redistribution and change allowed | "Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" (as the terms ask) |
 | German house coordinates | dl-de/by-2-0, CC BY 4.0, dl-de/zero-2-0 (NRW, Berlin) | the states' surveying offices, named in one line |
 | BEV address register | CC BY 4.0 | "© BEV" |
@@ -141,13 +154,12 @@ border"). Every outside host the app, the engine and the builds reach is in
 ## Sources looked at and not used
 
 - **gtfs.de**: DELFI's data stripped of DHIDs, platforms, transfers and colours.
-- **ÖBB's open GTFS** and **Wiener Linien's GTFS**: see Austria above.
+- **ÖBB's open GTFS**, and **Wiener Linien's GTFS** for its journeys: see Austria above.
 - **DB station data (RIS::Stations)**: paid; DB InfraGO's OpenStation (below) gives the EVA numbers in the open.
 - **BEV's 5 m terrain model** and Copernicus GLO-30: Mapterhorn is one source for both countries and read in ranges
   (Copernicus is a surface model, with buildings and trees).
 - **basemap.de and basemap.at**: German-only or Austrian-only, other schemas than swisstopo's; see
   [map-terrain.md](map-terrain.md), "Beyond the border".
-- **Traewelling's line-colours list** (CC0): not read yet (below); the feeds' own `route_color` is.
 
 ## Open sources found, not read yet
 
@@ -159,8 +171,6 @@ Checked in December 2026: each downloads without an account, under the licence n
 | DB InfraGO SIRI-FM (`bahnhof.de/daten/siri-lite/fm.xml`) | live state of 3,148 lifts and escalators | CC0 | station EVA |
 | Wikidata P954 (IBNR) | EVA numbers for about 91% of German and 76% of Austrian stations; P722 is the UIC number, which differs (Frankfurt Hbf 8000105 against 8011068) | CC0 | position and name |
 | `mvo-stops` (already fetched) | ÖBB station numbers (`extids_obb`) | Datenlizenz MVO | IFOPT |
-| Traewelling `line-colors.csv` | line colours; DELFI's coloured lines from 2.6% to about 26% | CC0 | DELFI agency id and line name |
-| Wiener Linien GTFS (36 MB) | Vienna's line colours | CC BY 4.0 | line name |
 | OpenHolidays data, Eurostat GISCO NUTS | school and public holidays for all three countries, and their areas | ODbL, CC BY 4.0 | region code |
 | Thuringia INSPIRE addresses (`geoproxy.geoportal-th.de`, ZIP, about 611,000) | house coordinates | CC BY 4.0 | — |
 | Lower Saxony INSPIRE addresses (WFS, 2,646,196, read in tiles) | house coordinates | CC BY 4.0 | — |
@@ -168,8 +178,7 @@ Checked in December 2026: each downloads without an account, under the licence n
 | ÖBB Relationspreise (`data.oebb.at`, PDF tables, 1–2 GB) | ÖBB standard single-journey fares between station pairs | CC BY 4.0 | station name |
 | MVV Regionalbus occupancy (`api.opendata-oepnv.de`, yearly CSV) | occupancy forecast per stop pair, regional buses only | CC BY 4.0 | DHID, line, time |
 
-Already on disk and not read: DELFI's and MVO's guaranteed transfers (`transfers.txt` type 1, skipped by
-`kante-gtfs`), DELFI's `pathways.txt` and `wheelchair_boarding`.
+Already on disk and not read: DELFI's `pathways.txt` and `wheelchair_boarding`.
 
 Need an account, a contract or accepted terms (the owner's decision, not taken): VAO (Austria's only nationwide live
 data and platforms), ÖBB Infrastruktur's NeTEx (terms checkbox), DB OpenBoards (German platforms per train; terms

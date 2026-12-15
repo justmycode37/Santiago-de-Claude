@@ -73,9 +73,11 @@ the border").
 
 ## Lines
 
-`Line.color` (120) and `Line.text_color` (121): six hex digits without "#", from the feed's `route_color` /
-`route_text_color`, empty where the feed gives none (never GTFS's default white) and for every Swiss-feed line. The
-app uses them when present and its own table otherwise ([line-colours.md](line-colours.md)).
+`Line.color` (120) and `Line.text_color` (121): six hex digits without "#": the feed's `route_color` /
+`route_text_color` (never GTFS's default white), else the colour of the first list of the line's region that has it
+(Switzerland's own, Träwelling's for Germany, Wiener Linien's for Vienna); empty where neither gives one. Swiss lines
+have them since December 2026, from the list the app had as its own table. The app shows them, and a line without
+one as its kind ([line-colours.md](line-colours.md)).
 
 `Line.category` of a German or Austrian feed is the leading letters of the line's name ("M" for tram "M5", "FEX"),
 and an Austrian train's `Line.name` is its kind alone ("IC"; the number is the departure's `number`). The app writes

@@ -18,10 +18,10 @@ export const ll = (c: Coord | null | undefined): LngLat => (c ? [c.lonE7 / 1e7, 
 export const coord = (p: LngLat | readonly number[]): Coord => ({ $typeName: 'kante.v1.Coord', latE7: Math.round(p[1] * 1e7), lonE7: Math.round(p[0] * 1e7) });
 /** The same position (to the API's 10⁷ of a degree). */
 export const sameCoord = (a: Coord | null | undefined, b: Coord | null | undefined) => a?.latE7 === b?.latE7 && a?.lonE7 === b?.lonE7;
-/** The colours the engine gives a line (Line.color and Line.text_color: its feed's own, six hex digits with or without
- *  "#"; docs/line-colours.md, "Germany and Austria") as the badges take them: { color: '#E2002A', textColor: '#FFFFFF' }, textColor only
- *  when given. {} when the engine gives none (a Swiss line; an engine whose Line has no such fields; anything that is
- *  no colour): the app's own tables say the colour then, as they always have (src/line-colors.ts). */
+/** The colours the engine gives a line (Line.color and Line.text_color: its feed's own, else its region's list's; six
+ *  hex digits with or without "#"; docs/line-colours.md) as the badges take them: { color: '#E2002A', textColor:
+ *  '#FFFFFF' }, textColor only when given. {} when the engine gives none (a line nobody colours; an engine whose Line
+ *  has no such fields; anything that is no colour): the line is shown as its operator or kind then (src/line-colors.ts). */
 export function engineLineColor(line: object | null | undefined): { color?: string; textColor?: string } {
   const l = (line || {}) as { color?: unknown; textColor?: unknown };
   const hex = (v: unknown) => (typeof v === 'string' && /^#?[0-9a-f]{6}$/i.test(v.trim()) ? '#' + v.trim().replace('#', '').toUpperCase() : '');

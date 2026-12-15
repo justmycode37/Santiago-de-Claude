@@ -165,7 +165,7 @@ pub const CUTS: &str = "pbf-cuts";
 pub fn region_inputs(step: &str, region: &Region) -> Vec<&'static str> {
     let paths = |v: &'static [kante_core::region::Source]| v.iter().map(|s| s.path);
     match step {
-        "timetable" => region.feeds.iter().map(|f| f.path).chain(paths(region.registries)).collect(),
+        "timetable" => region.feeds.iter().map(|f| f.path).chain(region.colours.iter().map(|c| c.path).filter(|p| !p.is_empty())).chain(paths(region.registries)).collect(),
         "osm" | "shapes-net" => paths(region.extracts).collect(),
         "doors" => paths(region.extracts).chain(paths(region.registers)).collect(),
         "elevation" => paths(region.terrain).collect(),

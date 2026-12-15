@@ -12,8 +12,8 @@ source scripts/fetch/feeds.sh
 # Styria 53, Salzburg 54, Carinthia 55, Upper Austria 56, Tyrol 57, Vorarlberg 58, Linz 69: the plain GTFS, not the
 # Flex one), 5–130 MB, new every few days; and the stop register they are made from (46, 13 MB). They need an
 # account that has accepted the data licence, which is the host's (feeds.sh says where it is read from); without
-# one the region has no timetable, and the part fails and says so. (ÖBB's own file and Wiener Linien's own are no
-# longer fetched: their journeys are in sets 66 and 52.)
+# one the region has no timetable, and the part fails and says so. (ÖBB's own file is not fetched: its journeys are
+# in set 66; Wiener Linien's own is, below, for its lines' colours alone: its journeys are in set 52.)
 for set_file in 66=gtfs/mvo-rail.zip 52=gtfs/mvo-vor.zip 53=gtfs/mvo-stmk.zip 54=gtfs/mvo-sbg.zip 55=gtfs/mvo-ktn.zip 56=gtfs/mvo-ooe.zip 57=gtfs/mvo-tirol.zip 58=gtfs/mvo-vbg.zip 69=gtfs/mvo-linz.zip 46=registry/mvo-stops.csv.zip; do
   mvo=0
   check=mvo_feed_ok
@@ -30,6 +30,26 @@ for set_file in 66=gtfs/mvo-rail.zip 52=gtfs/mvo-vor.zip 53=gtfs/mvo-stmk.zip 54
   sleep 2
 done
 compgen -G "$REGION_RAW/gtfs/*.zip" > /dev/null || missing_inputs="timetable (no feed under gtfs/)"
+
+# ---- line colours ($REGION_RAW/colours/): Wiener Linien's own timetable (CC BY 4.0, without an account), for the
+# colours of Vienna's lines, which the Eastern Region's set mostly lacks: its routes.txt is read, by operator and
+# line (docs/regions.md, "Austria"); 36 MB, within ten minutes. A failed download keeps the file there is; without
+# one Vienna's lines have the national set's colours alone.
+wienerlinien_ok() { # agency.txt and routes.txt with the columns kante_gtfs (colours.rs) reads, and over 100 coloured lines
+  python3 -I -c '
+import csv, io, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = set(z.namelist())
+if not {"agency.txt", "routes.txt"} <= names: print("  no agency.txt and routes.txt", file=sys.stderr); sys.exit(1)
+rows = list(csv.DictReader(io.TextIOWrapper(z.open("routes.txt"), encoding="utf-8-sig", newline="")))
+if not rows or "route_short_name" not in rows[0] or "route_color" not in rows[0]: print("  routes.txt has no route_short_name or route_color", file=sys.stderr); sys.exit(1)
+n = sum(1 for r in rows if r["route_color"].strip())
+if n < 100: print("  only %d coloured lines" % n, file=sys.stderr); sys.exit(1)
+' "$1"
+}
+if ! fetch https://www.wienerlinien.at/ogd_realtime/doku/ogd/gtfs/gtfs.zip "$REGION_RAW/colours/wienerlinien.zip" wienerlinien_ok 600; then
+  if [[ -s $REGION_RAW/colours/wienerlinien.zip ]]; then echo "keep  $REGION_RAW/colours/wienerlinien.zip (could not fetch a new one)"; else echo "warning: no colours of Vienna's lines beside the national set's" >&2; fi
+fi
 
 # ---- the map: Geofabrik's extract of Austria, whole (0.8 GB, new daily), the file the region table names; within
 # two hours. A download that fails keeps the map there is; without one the region has no walks, doors or places

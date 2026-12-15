@@ -7,8 +7,8 @@ pub struct LineBadge {
     pub category: String,
     pub mode: &'static str,
     pub operator: String,
-    /// The line's colour and the colour of text on it, `RRGGBB`; empty where the timetable has none (every Swiss
-    /// line: `Timetable::line_colors`).
+    /// The line's colour and the colour of text on it, `RRGGBB`; empty where the timetable has none
+    /// (`Timetable::line_colors`).
     pub color: String,
     pub text_color: String,
 }

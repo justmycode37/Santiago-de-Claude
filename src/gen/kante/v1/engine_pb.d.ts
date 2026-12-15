@@ -138,8 +138,8 @@ export declare type Line = Message<"kante.v1.Line"> & {
   operator: string;
 
   /**
-   * The line's colour and the colour of text on it, as its feed gives them: "RRGGBB", empty where it gives none.
-   * Empty for every line of the Swiss feed (the app has its own table for those).
+   * The line's colour and the colour of text on it: "RRGGBB", its feed's own, else its region's list's; empty where
+   * neither gives one (docs/line-colours.md).
    *
    * @generated from field: string color = 120;
    */

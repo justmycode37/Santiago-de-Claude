@@ -649,9 +649,8 @@ pub struct Timetable {
     /// Sorted by `(station, feed)`.
     pub station_aliases: Arr<StationAlias>,
     /// Per line: its colour and the colour of text on it, as its feed gives them (`route_color`,
-    /// `route_text_color`): `[1, r, g, b, 1, r, g, b]`, with a 0 in front and zeros where the feed gives none.
-    /// Empty when no line has one: the Swiss feed's lines have none (the app has its own table for them), so the
-    /// timetable of Switzerland alone has no colours. [`Timetable::line_color`] reads it.
+    /// `route_text_color`), else as its region's list does (`kante_gtfs`, `colours.rs`): `[1, r, g, b, 1, r, g, b]`,
+    /// with a 0 in front and zeros where none is given. Empty when no line has one. [`Timetable::line_color`] reads it.
     pub line_colors: Arr<[u8; 8]>,
     /// The sector signs of platforms, where a registry places them (the Swiss one: "A", "B", … along a track),
     /// sorted by `(stop, name)`: [`Timetable::sector_points_of`]. A track's signs are on one boarding point of
@@ -737,7 +736,7 @@ impl Timetable {
         self.stop_levels.get(s as usize).filter(|l| **l != crate::walk::LEVEL_NONE).map(|l| *l as f32 * 0.5)
     }
 
-    /// A line's colour and the colour of text on it, each as `RRGGBB` or empty where the feed gives none
+    /// A line's colour and the colour of text on it, each as `RRGGBB` or empty where it has none
     /// ([`Timetable::line_colors`]).
     pub fn line_color(&self, l: LineIdx) -> (String, String) {
         let hex = |c: &[u8]| if c[0] == 0 { String::new() } else { format!("{:02X}{:02X}{:02X}", c[1], c[2], c[3]) };

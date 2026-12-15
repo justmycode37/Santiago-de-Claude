@@ -17,6 +17,24 @@ feed_part "timetable of Germany (DELFI)" "${OEPNV}eyJkYXRhc2V0IjoiZGV1dHNjaGxhbm
 sleep 2
 feed_part "registry of stops and platforms (zHV)" "${OEPNV}eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1oYWx0ZXN0ZWxsZW5kYXRlbiJ9" "$REGION_RAW/registry/zhv.zip" 600 zhv_ok || true
 
+# ---- line colours ($REGION_RAW/colours/): Träwelling's list of the colours German lines are known by (CC0,
+# github.com/Traewelling/line-colors), keyed by DELFI's agency ids, for the lines DELFI does not colour
+# (docs/regions.md, "Germany"); 0.6 MB, within five minutes. A failed download keeps the list there is; without one
+# the lines have DELFI's colours alone.
+traewelling_ok() { # the columns kante_gtfs (colours.rs) reads, and over a thousand lines with an agency id and a colour
+  python3 -I -c '
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1], encoding="utf-8-sig", newline="")))
+need = ["delfiAgencyID", "lineName", "backgroundColor", "textColor"]
+if not rows or any(c not in rows[0] for c in need): print("  not the list of line colours: no columns " + ", ".join(need), file=sys.stderr); sys.exit(1)
+n = sum(1 for r in rows if r["delfiAgencyID"] and r["backgroundColor"].startswith("#"))
+if n < 1000: print("  only %d lines with an agency id and a colour" % n, file=sys.stderr); sys.exit(1)
+' "$1"
+}
+if ! fetch https://raw.githubusercontent.com/Traewelling/line-colors/main/line-colors.csv "$REGION_RAW/colours/line-colors.csv" traewelling_ok 300; then
+  if [[ -s $REGION_RAW/colours/line-colors.csv ]]; then echo "keep  $REGION_RAW/colours/line-colors.csv (could not fetch a new one)"; else echo "warning: no list of line colours: Germany's lines have DELFI's colours alone" >&2; fi
+fi
+
 # ---- the map: Geofabrik's extract of Germany, whole (4.5 GB, new daily), the file the region table names; within
 # two hours. A download that fails keeps the map there is; without one the region has no walks, doors or places
 # from the map.

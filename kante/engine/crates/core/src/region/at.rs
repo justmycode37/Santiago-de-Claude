@@ -4,7 +4,7 @@
 //! files are the host's to put under `raw/at/gtfs/` (scripts/fetch/at.sh fetches them), and none of them is required:
 //! the timetable is made from those that are there.
 
-use super::{feature, FeedSource, Region, SearchPolicy, Source};
+use super::{feature, ColourSource, FeedSource, Region, SearchPolicy, Source};
 
 /// As the terms of use ask ("Datenquelle: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at", read
 /// on 14 December 2026 at the address the catalogue gives for every data set).
@@ -21,8 +21,8 @@ pub static AT: Region = Region {
     bounds: [9.5, 46.3, 17.2, 49.1],
     // The national sets, and nothing beside them (imported on 14 December 2026, kante/docs/JOIN.md, "Austria's national feeds"): the railways'
     // trains first (ÖBB, WESTbahn, Raaberbahn, Montafonerbahn), then the nine associations' buses, trams and local
-    // railways. No set repeats another's trains. ÖBB's own file and Wiener Linien's own are not read: their
-    // journeys are in the rail set and in the Eastern Region's (the same quays at the same places).
+    // railways. No set repeats another's trains. ÖBB's own file and Wiener Linien's own are not read for their
+    // journeys: those are in the rail set and in the Eastern Region's (the same quays at the same places).
     feeds: &[
         mvo("mvo-rail", "Mobilitätsverbünde Österreich, railways", "raw/at/gtfs/mvo-rail.zip"),
         mvo("mvo-vor", "Verkehrsverbund Ost-Region", "raw/at/gtfs/mvo-vor.zip"),
@@ -34,6 +34,16 @@ pub static AT: Region = Region {
         mvo("mvo-vbg", "Verkehrsverbund Vorarlberg", "raw/at/gtfs/mvo-vbg.zip"),
         mvo("mvo-linz", "Linz AG Linien", "raw/at/gtfs/mvo-linz.zip"),
     ],
+    // The Eastern Region's set colours few of Vienna's lines; Wiener Linien's own file colours them all (its
+    // routes.txt, by operator and line: docs/regions.md, "Austria")
+    colours: &[ColourSource {
+        id: "wienerlinien",
+        feed: "mvo-vor",
+        path: "raw/at/colours/wienerlinien.zip",
+        embedded: &[],
+        format: "gtfs-routes",
+        credit: "Line colours of Vienna: Wiener Linien (CC BY 4.0)",
+    }],
     // The national stop register (the account's, as the feeds): a station's locality, and which stations have
     // tracks. The quays and their places come with the feeds, which are made from it (`kante_gtfs`'s registry).
     registries: &[Source { id: "mvo-stops", path: "raw/at/registry/mvo-stops.csv.zip", format: "mvo-stops", required: false, credit: "Stops: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" }],

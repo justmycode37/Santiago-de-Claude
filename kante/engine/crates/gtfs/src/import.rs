@@ -613,6 +613,9 @@ pub(crate) struct RawTransfers {
     /// Type 1 rows: (from stop row, to stop row, from side, to side), a side being what the row names there: a
     /// trip row (`Trip`), else a route row (`Line`), else the stop alone (`Stop`, `NONE`).
     pub guaranteed: Vec<(u32, u32, (GuaranteeScope, u32), (GuaranteeScope, u32))>,
+    /// Type 2 rows that name a route or a trip, and type 3 rows: (from stop row, to stop row, from side, to side)
+    /// as for `guaranteed`, only to count the guaranteed connections a more specific row speaks against.
+    pub narrower: Vec<(u32, u32, (GuaranteeScope, u32), (GuaranteeScope, u32))>,
     pub rows: u64,
     pub type1: u64,
     /// Type 1 rows naming a stop, a route or a trip the feed does not have.
@@ -655,6 +658,13 @@ fn parse_transfers(
                 }
                 p.rows += 1;
                 let get = |c: Option<usize>| -> &[u8] { c.and_then(|c| fields.get(c)).map(|f| f.raw(chunk)).unwrap_or(b"") };
+                // What a row names on one side: a trip names more than its route; where a row names both, the trip counts.
+                let side = |ct: Option<usize>, cr: Option<usize>| match (get(ct), get(cr)) {
+                    (b"", b"") => Some((GuaranteeScope::Stop, NONE)),
+                    (b"", r) => routes.get(r).map(|&x| (GuaranteeScope::Line, x)),
+                    (t, _) => trips.get(t).map(|&x| (GuaranteeScope::Trip, x)),
+                };
+                let stop_pair = || Some((*stops.get(fields[c_from].raw(chunk))?, *stops.get(fields[c_to].raw(chunk))?));
                 match fields[c_type].raw(chunk) {
                     b"2" => {
                         let Some(secs) = csv::parse_u32(get(c_min)) else {
@@ -669,6 +679,9 @@ fn parse_transfers(
                         if restricted {
                             let trip = |c: Option<usize>| trips.get(get(c)).copied().unwrap_or(NONE);
                             p.specific.push((a, b, secs, trip(c_ft), trip(c_tt)));
+                            if let (Some(f), Some(t)) = (side(c_ft, c_fr), side(c_tt, c_tr)) {
+                                p.narrower.push((a, b, f, t));
+                            }
                         } else {
                             p.generic.push((a, b, secs));
                         }
@@ -696,15 +709,15 @@ fn parse_transfers(
                     }
                     b"1" => {
                         p.type1 += 1;
-                        // (a trip names more than its route: where a row names both, the trip counts)
-                        let side = |ct: Option<usize>, cr: Option<usize>| match (get(ct), get(cr)) {
-                            (b"", b"") => Some((GuaranteeScope::Stop, NONE)),
-                            (b"", r) => routes.get(r).map(|&x| (GuaranteeScope::Line, x)),
-                            (t, _) => trips.get(t).map(|&x| (GuaranteeScope::Trip, x)),
-                        };
-                        match (stops.get(fields[c_from].raw(chunk)), stops.get(fields[c_to].raw(chunk)), side(c_ft, c_fr), side(c_tt, c_tr)) {
-                            (Some(&a), Some(&b), Some(f), Some(t)) => p.guaranteed.push((a, b, f, t)),
+                        match (stop_pair(), side(c_ft, c_fr), side(c_tt, c_tr)) {
+                            (Some((a, b)), Some(f), Some(t)) => p.guaranteed.push((a, b, f, t)),
                             _ => p.type1_unknown += 1,
+                        }
+                    }
+                    b"3" => {
+                        p.other_type += 1;
+                        if let (Some((a, b)), Some(f), Some(t)) = (stop_pair(), side(c_ft, c_fr), side(c_tt, c_tr)) {
+                            p.narrower.push((a, b, f, t));
                         }
                     }
                     _ => p.other_type += 1,
@@ -719,6 +732,7 @@ fn parse_transfers(
         out.specific.append(&mut p.specific);
         out.continuations.append(&mut p.continuations);
         out.guaranteed.append(&mut p.guaranteed);
+        out.narrower.append(&mut p.narrower);
         out.rows += p.rows;
         out.type1 += p.type1;
         out.type1_unknown += p.type1_unknown;
@@ -1488,7 +1502,12 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
         let mut line_bases: Vec<u32> = Vec::with_capacity(n);
         for f in 0..n {
             let (units, pieces) = units_after_join(&mut b, f as FeedIdx, &mut feeds[f], &decided, inputs[f].min_headway_s, svc_base[f], &mut reps[f]);
-            let line_base = b.add_lines(&feeds[f], &prefix[f], inputs[f].kind == FeedKind::Ifopt);
+            let lists = inputs[f].colours.iter().map(|c| Ok((c.id.clone(), crate::colours::List::load(c)?))).collect::<Result<Vec<_>>>()?;
+            let (outside, counts) = crate::colours::line_colours(&feeds[f], &lists);
+            let rep = &mut reps[f];
+            rep.lines_own_colour = feeds[f].lines.iter().filter(|l| l.colors != [0; 8]).count() as u64;
+            (rep.lines_listed_colour, rep.lines_colour_split, rep.rides_colour_unlisted) = (counts.listed, counts.split, counts.unlisted_rides);
+            let line_base = b.add_lines(&feeds[f], &prefix[f], inputs[f].kind == FeedKind::Ifopt, &outside);
             line_bases.push(line_base);
             let (trips_before, pats_before) = (b.trips.len(), b.pats.len());
             added.push(b.add_trips(f as FeedIdx, &prefix[f], &feeds[f], &feeds[f].runs, units, &pieces, &stop_of_row[f], line_base, &mut reps[f])?);
