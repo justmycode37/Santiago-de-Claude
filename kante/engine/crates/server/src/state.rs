@@ -295,6 +295,14 @@ pub fn modes_list(mask: u16) -> Vec<&'static str> {
     MODE_ORDER.iter().filter(|m| mask & m.bit() != 0).map(|m| m.as_str()).collect()
 }
 
+/// Whether a station's id says its railway number (`Quay.station_number` is then left out): a Swiss station's
+/// SLOID (`Parentch:1:sloid:7000` is 8507000) or the number itself (`Parent8014584`, as the Swiss feed has the
+/// stations abroad). A German or Austrian registry key (`de:06412:10`) does not.
+pub fn id_says_number(id: &str) -> bool {
+    let body = id.strip_prefix("Parent").unwrap_or(id);
+    body.starts_with("ch:1:sloid:") || (body.len() == 7 && body.bytes().all(|b| b.is_ascii_digit()))
+}
+
 pub fn level_f(l: Level2) -> Option<f32> {
     (l != LEVEL_NONE).then_some(l as f32 * 0.5)
 }
@@ -798,6 +806,7 @@ impl App {
                 QuayAccess::NotAccessible => Some("not-accessible"),
             },
             modes: modes_list(stop.modes),
+            station_number: Some(self.tt.station_number(stop.station)).filter(|&n| n != 0 && !id_says_number(self.tt.station_gtfs_id(stop.station))),
         }
     }
 
@@ -1063,6 +1072,16 @@ mod tests {
         Arc::new(Reach { stops: vec![(n, 60)], end: End::default(), via: FxHashMap::default() })
     }
     const NONE: &[u32] = &[];
+
+    #[test]
+    fn which_ids_say_their_number() {
+        for id in ["Parentch:1:sloid:7000", "ch:1:sloid:91187", "Parent8014584", "8507000"] {
+            assert!(id_says_number(id), "{id}");
+        }
+        for id in ["de:06412:10", "at:49:1349", "Pat:49:1349", "Parent123", ""] {
+            assert!(!id_says_number(id), "{id}");
+        }
+    }
 
     #[test]
     fn an_address_s_point_from_the_client_is_used_only_within_the_supported_area() {

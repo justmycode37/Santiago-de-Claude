@@ -187,7 +187,7 @@ the requested box. A position without a box still allows a match in another coun
 The index also reads Wikidata's photos and logos,
 `raw/wikidata/pictures.tsv` (`scripts/fetch-data.sh --wikidata`). `kante wikidata-wanted` lists the Wikidata items
 the extract's places name (those without a photo, and every brand: 21 423 for the Swiss extract of December 2026),
-and `scripts/wikidata-pictures.py` asks Wikidata for those not fetched yet or a month old, 50 at a time. Wikimedia
+and `scripts/wikidata.py pictures` asks Wikidata for those not fetched yet or a month old, 50 at a time. Wikimedia
 allows a client 10 requests a minute unless its User-Agent names a contact, so the script waits 6.5 s between
 requests (about 50 minutes for all of them), or 1 s with `KANTE_WIKIDATA_UA` set to a User-Agent with a contact. A
 deploy fetches the items not fetched yet for up to 10 minutes before each build (`deploy/deploy.sh`: all of them the

@@ -64,6 +64,8 @@ pub struct Quay {
     pub side: Option<QuaySide>,
     pub access: Option<&'static str>,
     pub modes: Vec<&'static str>,
+    /// Its station's railway number where `station_id` does not say it (engine.proto, `Quay.station_number`).
+    pub station_number: Option<u32>,
 }
 
 #[derive(Clone, Debug)]

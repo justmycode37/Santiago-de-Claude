@@ -1,9 +1,18 @@
 #!/usr/bin/env python3
-"""Wikidata's photos and logos for the engine's search index, fetched when its data is, never while it answers.
+"""What the engine takes from Wikidata, fetched when its data is, never while it answers. Two commands:
 
-    kante wikidata-wanted --data DIR | python3 -I scripts/wikidata-pictures.py --cache DIR/raw/wikidata/pictures.tsv
+    kante wikidata-wanted --data DIR | python3 -I scripts/wikidata.py pictures --cache DIR/raw/wikidata/pictures.tsv
+    python3 -I scripts/wikidata.py ibnr --country Q183 --out DIR/raw/de/registry/ibnr.tsv
 
-Reads the Wikidata items the index wants (one id a line, on stdin or from --qids FILE: `kante wikidata-wanted` lists
+pictures: the photos and logos of the search index's places (below). ibnr: the railway station numbers (IBNR, P954;
+not P722, the UIC number, which differs: Frankfurt (Main) Hbf is 8000105, not 8011068) of a country's railway
+stations and stops (P17; not its tram and bus stops), with their place (P625) and their name in --lang (de), for the stations the region's other station registries
+leave without a number (kante_gtfs's `numbers` matches them by place and name). One query to Wikidata's query
+service (query.wikidata.org) a country, a few thousand rows; an item with no number or several (where none is
+preferred) is left out. The file is a TSV: `qid`, `ibnr`, `lat`, `lon`, `name`; written whole, and kept as it was
+when the answer has fewer than --min-rows (100) rows or none comes. Wikidata's data is CC0.
+
+pictures reads the Wikidata items the index wants (one id a line, on stdin or from --qids FILE: `kante wikidata-wanted` lists
 the items of the places without a photo of their own, and of every brand), and asks Wikidata for those the cache does
 not have or fetched more than --max-age-days ago (30): 50 at a time (wbgetentities), one request after another with
 --pause seconds between, giving way when Wikidata's servers are behind (maxlag) or say to wait (429, 503).
@@ -23,7 +32,8 @@ next time.
 Wikimedia limits a client whose User-Agent names no contact to 10 requests a minute, and one whose User-Agent has a
 contact (a URL or an e-mail address) to 200 (https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits). This script's
 own User-Agent names none, so it waits 6.5 s between requests: some 50 minutes for 20 000 items. Set KANTE_WIKIDATA_UA
-to a User-Agent with the contact of whoever runs it to wait 1 s instead.
+to a User-Agent with the contact of whoever runs it to wait 1 s instead. The query service (ibnr) is sent the same
+User-Agent, one request a country, and asked again only as it says (429 with Retry-After, 5xx).
 Exit status: 0, or 1 when Wikidata could not be asked (what was cached before stays).
 """
 import argparse
@@ -39,10 +49,12 @@ import urllib.request
 
 API = "https://www.wikidata.org/w/api.php"
 BATCH = 50  # wbgetentities' most ids a request
-UA = os.environ.get("KANTE_WIKIDATA_UA") or "kante-prototype/0.1 (journey planner engine; search index pictures, fetched at build time)"
+UA = os.environ.get("KANTE_WIKIDATA_UA") or "kante-prototype/0.1 (journey planner engine; data fetched at build time)"
 # seconds between two requests: under Wikimedia's 10 a minute without a contact in the User-Agent, else well under 200
 PAUSE = 1.0 if os.environ.get("KANTE_WIKIDATA_UA") else 6.5
 HEADER = "qid\tp18\tp154\tfetched"
+SPARQL = "https://query.wikidata.org/sparql"
+IBNR_HEADER = "qid\tibnr\tlat\tlon\tname"
 
 
 def is_qid(v):
@@ -231,19 +243,123 @@ def run(wanted, path, fetch=ask, today=None, max_age_days=30, pause=PAUSE, max_s
     return status
 
 
+# ---- ibnr: the railway station numbers of a country's stations
+
+def ibnr_query(country, lang):
+    """The query of a country's (`Q183`) railway stations and stops (Q55488, Q55678, and what is one of them) with an
+    IBNR and a place, and their names in `lang`. Not the tram and bus stops that have an IBNR too (Wien
+    Westbahnhof's tram stop, 8185004, is "Westbahnhof")."""
+    return ("SELECT ?item ?ibnr ?coord ?name WHERE { ?item wdt:P954 ?ibnr; wdt:P17 wd:%s; wdt:P625 ?coord. "
+            "VALUES ?kind { wd:Q55488 wd:Q55678 } ?item wdt:P31/wdt:P279* ?kind. "
+            "OPTIONAL { ?item rdfs:label ?name. FILTER(LANG(?name) = \"%s\") } }" % (country, lang))
+
+
+def ask_sparql(query, tries=5):
+    """One query to the query service, as JSON; waits and asks again when told to (429, 5xx), as ask() does."""
+    req = urllib.request.Request(SPARQL + "?" + urllib.parse.urlencode({"query": query}),
+                                 headers={"User-Agent": UA, "Accept": "application/sparql-results+json", "Accept-Encoding": "gzip"})
+    for attempt in range(tries):
+        wait = None
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                body = r.read()
+                if r.headers.get("Content-Encoding") == "gzip":
+                    body = gzip.decompress(body)
+                return json.loads(body)
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt + 1 == tries:
+                raise
+            try:
+                wait = int(e.headers.get("Retry-After") or 0) or None
+            except ValueError:
+                wait = None
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt + 1 == tries:
+                raise
+        time.sleep(min(wait + 1 if wait else 5 * 2 ** attempt, 300))
+    raise RuntimeError("Wikidata's query service did not answer")
+
+
+def point(wkt):
+    """(lat, lon) of a WKT point "Point(16.376 48.185)"; None when not one."""
+    v = (wkt or "").strip()
+    if not (v.startswith("Point(") and v.endswith(")")):
+        return None
+    try:
+        lon, lat = (float(x) for x in v[6:-1].split())
+    except ValueError:
+        return None
+    return (lat, lon) if -90 <= lat <= 90 and -180 <= lon <= 180 else None
+
+
+def ibnr_rows(answer):
+    """[(qid, ibnr, lat, lon, name)] of a query's answer, sorted by item: an item with exactly one number of seven
+    digits, its first place and its name (one line, no tabs; the item without a name is left out)."""
+    items = {}
+    for b in (answer.get("results") or {}).get("bindings") or []:
+        q = (b.get("item") or {}).get("value", "").rsplit("/", 1)[-1]
+        if not is_qid(q):
+            continue
+        it = items.setdefault(q, {"numbers": set(), "at": None, "name": ""})
+        n = ((b.get("ibnr") or {}).get("value") or "").strip()
+        it["numbers"].add(n)
+        it["at"] = it["at"] or point((b.get("coord") or {}).get("value"))
+        it["name"] = it["name"] or clean((b.get("name") or {}).get("value"))
+    rows = []
+    for q in sorted(items, key=lambda q: int(q[1:])):
+        it = items[q]
+        if len(it["numbers"]) != 1 or not it["at"] or not it["name"]:
+            continue
+        (n,) = it["numbers"]
+        if len(n) == 7 and n.isascii() and n.isdigit():
+            rows.append((q, n, it["at"][0], it["at"][1], it["name"]))
+    return rows
+
+
+def run_ibnr(country, lang, path, fetch=ask_sparql, min_rows=100, log=print):
+    try:
+        rows = ibnr_rows(fetch(ibnr_query(country, lang)))
+    except Exception as e:  # the file there stays
+        log("wikidata: no station numbers for %s: %s; %s is left as it is" % (country, e, path))
+        return 1
+    if len(rows) < min_rows:
+        log("wikidata: only %d station numbers for %s; %s is left as it is" % (len(rows), country, path))
+        return 1
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + ".part"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(IBNR_HEADER + "\n")
+        for r in rows:
+            f.write("%s\t%s\t%.7f\t%.7f\t%s\n" % r)
+    os.replace(tmp, path)
+    log("wikidata: %d station numbers for %s in %s" % (len(rows), country, path))
+    return 0
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Wikidata's photos and logos for the engine's search index (see the top of this file)")
-    ap.add_argument("--cache", required=True, help="the cache to update (raw/wikidata/pictures.tsv)")
-    ap.add_argument("--qids", help="the items wanted, one a line (default: stdin)")
-    ap.add_argument("--max-age-days", type=int, default=30)
-    ap.add_argument("--pause", type=float, default=PAUSE, help="seconds between two requests (6.5, or 1 with KANTE_WIKIDATA_UA)")
-    ap.add_argument("--max-seconds", type=float, help="stop after this long (what is fetched is kept)")
-    ap.add_argument("--new-only", action="store_true", help="only the items not cached yet, not those a month old")
+    ap = argparse.ArgumentParser(description="What the engine takes from Wikidata (see the top of this file)")
+    sub = ap.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("pictures", help="photos and logos for the search index")
+    p.add_argument("--cache", required=True, help="the cache to update (raw/wikidata/pictures.tsv)")
+    p.add_argument("--qids", help="the items wanted, one a line (default: stdin)")
+    p.add_argument("--max-age-days", type=int, default=30)
+    p.add_argument("--pause", type=float, default=PAUSE, help="seconds between two requests (6.5, or 1 with KANTE_WIKIDATA_UA)")
+    p.add_argument("--max-seconds", type=float, help="stop after this long (what is fetched is kept)")
+    p.add_argument("--new-only", action="store_true", help="only the items not cached yet, not those a month old")
+    i = sub.add_parser("ibnr", help="railway station numbers (P954) of a country's stations")
+    i.add_argument("--country", required=True, help="the country's item: Q183 Germany, Q40 Austria")
+    i.add_argument("--out", required=True, help="the file to write (raw/<region>/registry/ibnr.tsv)")
+    i.add_argument("--lang", default="de", help="the language of the names (de)")
+    i.add_argument("--min-rows", type=int, default=100)
     a = ap.parse_args()
+    log = lambda m: print(m, flush=True)  # (into a deploy's log as it goes)
+    if a.command == "ibnr":
+        if not is_qid(a.country):
+            ap.error("--country: an item id, Q183")
+        sys.exit(run_ibnr(a.country, a.lang, a.out, min_rows=a.min_rows, log=log))
     src = open(a.qids, encoding="utf-8") if a.qids else sys.stdin
     with src:
         wanted = [line.strip() for line in src if line.strip()]
-    log = lambda m: print(m, flush=True)  # (into a deploy's log as it goes)
     sys.exit(run(wanted, a.cache, max_age_days=a.max_age_days, pause=a.pause, max_seconds=a.max_seconds, new_only=a.new_only, log=log))
 
 

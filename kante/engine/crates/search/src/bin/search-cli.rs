@@ -138,7 +138,7 @@ fn cmd_build(a: &Args) -> Result<()> {
     // The timetable is mapped. Keep the station metadata and feed table
     // available to the builder without materialising their arrays.
     let t = Instant::now();
-    // Wikidata's photos and logos, when fetched (kante/scripts/wikidata-pictures.py)
+    // Wikidata's photos and logos, when fetched (kante/scripts/wikidata.py)
     let pictures = a.path("pictures", "data/raw/wikidata/pictures.tsv");
     let pbfs = [pbf].into_iter().filter(|p| p.exists()).collect::<Vec<_>>();
     let ix = kante_search::build_with(&tt, &pbfs, bbox, &Default::default(), pictures.exists().then_some(pictures.as_path()), &mut |l| eprintln!("  {l}"))?;

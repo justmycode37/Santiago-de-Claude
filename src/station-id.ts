@@ -85,8 +85,8 @@ export function uicOf(id: string | number | null | undefined): string | null {
 }
 
 /** The UIC (EVA) number a station's id carries, of any country ("8507000" of st:Parentch:1:sloid:7000, "8000105" of
- *  st:Parent8000105 or of the number itself): what the railways' shops take. Null for an id that has none (a German
- *  or Austrian registry key: their numbers are not in the id). */
+ *  st:Parent8000105 or of the number itself): what the railways' shops take. Null for an id that has none: a German
+ *  or Austrian registry key, whose number the engine sends beside it (`Quay.stationNumber`, src/ticket-links.ts). */
 export function uicNumberOf(id: string | number | null | undefined): string | null {
   const body = stationId(id)?.slice(3);
   if (!body) return null;

@@ -16,6 +16,12 @@ delfi_ok() { gtfs_ok "$1" 300000 de:; }
 feed_part "timetable of Germany (DELFI)" "${OEPNV}eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1zb2xsZmFocnBsYW5kYXRlbi1ndGZzIn0" "$REGION_RAW/gtfs/delfi.zip" 3600 delfi_ok || missing_inputs="timetable (gtfs/delfi.zip)"
 sleep 2
 feed_part "registry of stops and platforms (zHV)" "${OEPNV}eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1oYWx0ZXN0ZWxsZW5kYXRlbiJ9" "$REGION_RAW/registry/zhv.zip" 600 zhv_ok || true
+# The stations' railway numbers (EVA), which ticket links take: DB InfraGO's OpenStation NeTEx (CC0, no account,
+# daily; 19 MB gzip, kept so), then Wikidata's IBNR (CC0) for the stations it leaves. Without them the stations
+# have no numbers, and the shops' links open their search.
+sleep 2
+feed_part "stations' railway numbers (DB InfraGO OpenStation)" https://bahnhof.de/daten/netex "$REGION_RAW/registry/openstation.xml.gz" 600 openstation_ok || true
+ibnr_part Q183 "$REGION_RAW/registry/ibnr.tsv"
 
 # ---- the map: Geofabrik's extract of Germany, whole (4.5 GB, new daily), the file the region table names; within
 # two hours. A download that fails keeps the map there is; without one the region has no walks, doors or places

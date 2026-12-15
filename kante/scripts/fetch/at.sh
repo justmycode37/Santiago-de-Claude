@@ -30,6 +30,8 @@ for set_file in 66=gtfs/mvo-rail.zip 52=gtfs/mvo-vor.zip 53=gtfs/mvo-stmk.zip 54
   sleep 2
 done
 compgen -G "$REGION_RAW/gtfs/*.zip" > /dev/null || missing_inputs="timetable (no feed under gtfs/)"
+# The stations' railway numbers (EVA) the register leaves: Wikidata's IBNR (CC0; no account)
+ibnr_part Q40 "$REGION_RAW/registry/ibnr.tsv"
 
 # ---- the map: Geofabrik's extract of Austria, whole (0.8 GB, new daily), the file the region table names; within
 # two hours. A download that fails keeps the map there is; without one the region has no walks, doors or places

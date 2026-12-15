@@ -80,7 +80,7 @@ border_maps() { # border_maps <the release's kante>
 # is not fetched then comes with the weekly refresh (refresh-data.sh), which also fetches those a month old again.
 # The engine lists "search-pictures" only when none is missing, so a new map's few new items are fetched here, before
 # the build, or the release would lack it (features_kept lets it go with a warning: the app asks Wikidata meanwhile).
-# KANTE_WIKIDATA_UA in config.env (a User-Agent with a contact) lets it ask faster (kante/scripts/wikidata-pictures.py).
+# KANTE_WIKIDATA_UA in config.env (a User-Agent with a contact) lets it ask faster (kante/scripts/wikidata.py).
 # Never a reason to stop the build.
 wikidata() { # wikidata <release dir>
   local had=0

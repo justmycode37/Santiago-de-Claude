@@ -80,7 +80,7 @@ pub(crate) fn rail_name_key(name: &str) -> String {
 }
 
 /// The words of a name as they are compared.
-fn words(name: &str) -> Vec<String> {
+pub(crate) fn words(name: &str) -> Vec<String> {
     let n = kante_core::text::normalize(name);
     let mut out: Vec<String> = Vec::new();
     for tok in n.split(' ').filter(|t| !t.is_empty()) {
