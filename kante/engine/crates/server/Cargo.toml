@@ -33,6 +33,9 @@ futures-util = { version = "0.3", default-features = false }
 flate2.workspace = true
 zip.workspace = true
 getrandom = "0.2"
+# Web Push (webpush.rs): ECDH, HMAC, AES-GCM and ECDSA on P-256; already in the build for TLS
+ring = "0.17"
+base64 = "0.22"
 prost = "0.14"
 tonic = { version = "0.14", default-features = false, features = ["codegen", "router"] }
 tonic-prost = "0.14"

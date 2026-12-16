@@ -7,6 +7,7 @@
 //! kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY
 //! kante features [--data DIR]
 //! kante wikidata-wanted [--data DIR] [--pbf FILE]
+//! kante vapid --subject mailto:ADDRESS [--data DIR]
 //! ```
 
 mod alternatives;
@@ -31,6 +32,7 @@ mod shares;
 mod situations;
 mod state;
 mod warm;
+mod webpush;
 mod wire;
 
 use anyhow::{bail, Context, Result};
@@ -89,8 +91,9 @@ fn main() -> Result<()> {
         "probe" => probe::run(&args),
         "features" => features(&args),
         "wikidata-wanted" => wikidata_wanted(&args),
+        "vapid" => vapid(&args),
         _ => {
-            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante features [--data DIR]\n  kante wikidata-wanted [--data DIR] [--pbf FILE]");
+            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante features [--data DIR]\n  kante wikidata-wanted [--data DIR] [--pbf FILE]\n  kante vapid --subject mailto:ADDRESS [--data DIR]");
             Ok(())
         }
     }
@@ -124,6 +127,32 @@ fn wikidata_wanted(args: &Args) -> Result<()> {
         writeln!(out, "{q}")?;
     }
     out.flush()?;
+    Ok(())
+}
+
+/// Makes the engine's VAPID key for Web Push (webpush.rs) in `<data>/secrets/vapid.json`, once: a key already there
+/// is kept (a new one would make every browser's subscription useless), and its public key printed.
+fn vapid(args: &Args) -> Result<()> {
+    let path = args.data_dir().join("secrets").join("vapid.json");
+    if let Some(v) = webpush::Vapid::load(&path)? {
+        println!("{} has a key already; its public key: {}", path.display(), v.public_key());
+        return Ok(());
+    }
+    let Some(subject) = args.get("subject") else { bail!("--subject mailto:… (or https://…): whom a push service may write to about this engine") };
+    let json = webpush::Vapid::generate(subject)?;
+    std::fs::create_dir_all(path.parent().context("no folder")?)?;
+    {
+        use std::io::Write;
+        #[cfg(unix)]
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        o.mode(0o600);
+        o.open(&path).with_context(|| path.display().to_string())?.write_all(json.as_bytes())?;
+    }
+    let v = webpush::Vapid::load(&path)?.context("written, not read back")?;
+    println!("wrote {}; its public key: {}\nrestart the engine to send push messages", path.display(), v.public_key());
     Ok(())
 }
 
