@@ -16,6 +16,7 @@ import { LAYERS } from '../layers.ts';
 import type { ExtensionManifest } from './api.ts';
 import { hadFeaturesBefore } from '../first-visit-rule.ts';
 import { askedFor, startWhen } from './start-time.ts';
+import { startSuggestions } from './suggest-ui.ts';
 
 // The add-ons this version of the app has, in the order the Add-ons page lists them. A new add-on is a folder of
 // src/extensions/ with its manifest.ts and index.ts (docs/extensions.md), and one line here.
@@ -112,7 +113,7 @@ export function startExtensions(firstView: Promise<void>): void {
   // or of its entry before a reload, that is still not theirs is given up
   const settle = () => { const left = LAYERS.settle(); if (left) offerLinkOwner(left); };
   const begin = () => {
-    EXTENSIONS.start().then(settle);
+    EXTENSIONS.start().then(settle).then(() => startSuggestions(EXTENSIONS)); // (with what is installed known)
     setTimeout(settle, 20000);
   };
   EXTENSIONS.onChange(resumeLink);

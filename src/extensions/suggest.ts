@@ -151,10 +151,14 @@ export function createSuggester(deps: SuggesterDeps) {
   let shownThisVisit = false;
   let withdraw: (() => void) | null = null;
   const keep = (next: Kept) => { SUGGESTIONS_KEY.set(next); };
+  const can = (id: SuggestId): boolean => !shownThisVisit && !deps.unavailable(id) && !deps.quiet() && allowed(SUGGESTIONS_KEY.get(), id, deps.now());
   return {
+    /** Whether `id` could be offered now (so a context that costs something to look at, like the ski areas' list,
+     *  is not looked at when it could not). */
+    can,
     /** Offers `id` now, if the rules allow it: true when its card was shown. */
     offer(id: SuggestId): boolean {
-      if (shownThisVisit || deps.unavailable(id) || deps.quiet() || !allowed(SUGGESTIONS_KEY.get(), id, deps.now())) return false;
+      if (!can(id)) return false;
       shownThisVisit = true;
       let settled = false;
       const settle = (answer: Parameters<Parameters<SuggesterDeps['show']>[1]>[0]) => {
