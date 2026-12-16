@@ -152,12 +152,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
     };
 
     // ---- stations: the stops that share a key
-    struct Member {
-        row: u32,
-        key: String,
-        country: [u8; 2],
-    }
-    let mut groups: BTreeMap<String, Vec<Member>> = BTreeMap::new();
+    let mut groups: BTreeMap<String, (String, [u8; 2], Vec<u32>)> = BTreeMap::new();
     for c in (0..rows.len()).filter(|&c| is_canon[c]) {
         let row = &rows[c];
         let id = stop_id(c);
@@ -175,7 +170,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
         } else {
             format!("{prefix}{id}")
         };
-        groups.entry(sid).or_default().push(Member { row: c as u32, key, country });
+        groups.entry(sid).or_insert_with(|| (key, country, Vec::new())).2.push(c as u32);
     }
 
     let mut local = Local { stations: Vec::with_capacity(groups.len()), stops: Vec::new(), stop_of_row: vec![NONE; rows.len()] };
@@ -183,11 +178,10 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
     let (mut by_other_id, mut named_by_registry, mut tracks_over_code) = (0u64, 0u64, 0u64);
     let (mut with_town, mut town_in_front, mut by_registry_name) = (0u64, 0u64, 0u64);
     let mut registry_off = [0u64; 3];
-    for (sid, members) in groups {
-        let (key, country) = (members[0].key.clone(), members[0].country);
+    for (sid, (key, country, members)) in groups {
         // the row that is the station: the stop whose id is the key, else a member's parent
         let own = (!key.is_empty()).then(|| by_id.get(key.as_str()).copied()).flatten();
-        let parent = members.iter().map(|m| rows[m.row as usize].parent).find(|&p| p != NONE);
+        let parent = members.iter().map(|&r| rows[r as usize].parent).find(|&p| p != NONE);
         let head = own.or(parent).map(|r| &rows[r as usize]);
         let registry = (!key.is_empty()).then(|| reg.station(&key)).flatten();
         let name = match head {
@@ -195,8 +189,8 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
             _ => {
                 // the name most of its stops have, the first of those in the file
                 let mut count: Vec<(&str, u32)> = Vec::new();
-                for m in &members {
-                    let n = rows[m.row as usize].name.as_str();
+                for &r in &members {
+                    let n = rows[r as usize].name.as_str();
                     match count.iter_mut().find(|c| c.0 == n) {
                         Some(c) => c.1 += 1,
                         None => count.push((n, 1)),
@@ -213,30 +207,19 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
         let pos = match (head.map(|h| h.pos).filter(|p| !p.is_none()), registry.and_then(|r| r.1)) {
             (Some(p), _) | (None, Some(p)) => p,
             (None, None) => {
-                let (mut lat, mut lon, mut n) = (0f64, 0f64, 0f64);
-                for m in &members {
-                    let p = rows[m.row as usize].pos;
-                    if !p.is_none() {
-                        lat += p.lat_deg();
-                        lon += p.lon_deg();
-                        n += 1.0;
-                    }
-                }
-                if n > 0.0 {
-                    LatLon::from_deg(lat / n, lon / n)
-                } else {
-                    LatLon::NONE
-                }
+                let (lat, lon, n) = members.iter().map(|&r| rows[r as usize].pos).filter(|p| !p.is_none())
+                    .fold((0f64, 0f64, 0f64), |(la, lo, n), p| (la + p.lat_deg(), lo + p.lon_deg(), n + 1.0));
+                if n > 0.0 { LatLon::from_deg(lat / n, lon / n) } else { LatLon::NONE }
             }
         };
 
         let station = local.stations.len() as u32;
         let mut stops: Vec<(u32, LocalStop)> = Vec::with_capacity(members.len());
-        for m in &members {
-            let row = &rows[m.row as usize];
-            let id = stop_id(m.row as usize);
+        for &mr in &members {
+            let row = &rows[mr as usize];
+            let id = stop_id(mr as usize);
             // (a `_G` row that is a stop of its own is not what the registry has under the id)
-            let registered = is_registry_id(id) && !matches!(twin_of(rows, &by_id, m.row as usize), Twin::Near | Twin::Apart);
+            let registered = is_registry_id(id) && !matches!(twin_of(rows, &by_id, mr as usize), Twin::Near | Twin::Apart);
             let fields = id.split(':').count();
             let feed_pos = if row.pos.is_none() { pos } else { row.pos };
             // the registry's quay: by the id, else the station's one quay that ends alike and lies where the feed
@@ -306,7 +289,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
             };
             let gtfs_id = if registered { id.to_string() } else { format!("{prefix}{id}") };
             let sloid = if registered { id.to_string() } else { String::new() };
-            stops.push((m.row, LocalStop {
+            stops.push((mr, LocalStop {
                 stop: Stop { gtfs_id, sloid, station: NONE, pos: stop_pos, label, sectors: String::new(), precision, compass: -1, access: QuayAccess::Unknown, modes: 0 },
                 source,
                 station,

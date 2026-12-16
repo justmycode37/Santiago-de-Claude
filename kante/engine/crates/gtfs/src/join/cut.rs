@@ -262,7 +262,8 @@ pub(crate) fn decide(b: &Builder, feeds: &[FeedCtx], pairs: &[Pair], country: &d
             runs.push((w, cover(w, p.m[i], p.m[j], (j - i + 1) as u16)));
             i = j;
         }
-        // the ends given: the cover beside it reaches to the end, or a cover of its own does
+    // the ends given: the cover beside it reaches to the end, or a cover of its own does
+        let (la, lb) = (sa.len() as u16 - 1, sb.len() as u16 - 1);
         if let Some((w, (wfrom, wto))) = begin {
             match runs.first_mut() {
                 Some((rw, c)) if *rw == w => (c.from, c.wfrom) = (0, wfrom),
@@ -270,7 +271,6 @@ pub(crate) fn decide(b: &Builder, feeds: &[FeedCtx], pairs: &[Pair], country: &d
             }
         }
         if let Some((w, (wfrom, wto))) = end {
-            let (la, lb) = (sa.len() as u16 - 1, sb.len() as u16 - 1);
             match runs.last_mut() {
                 Some((rw, c)) if *rw == w => (c.to, c.wto) = (if w { lb } else { la }, wto),
                 _ => runs.push((w, cover(w, if w { (wfrom, last.1) } else { (last.0, wfrom) }, if w { (wto, lb) } else { (la, wto) }, 1))),
@@ -393,6 +393,25 @@ impl<'a> Resolver<'a> {
         keys
     }
 
+    /// What a segment of a cut trip resolves to at its beginning (`start`) or end.
+    fn resolve_seg(&self, t: Tk, cut: &Cut, seg: Seg, days: &[u64], start: bool, depth: u32, out: &mut Vec<Found>) {
+        match seg {
+            Seg::Kept { piece, .. } => {
+                let trip = self.kept(t, piece);
+                if trip != NONE {
+                    out.push((trip, days.to_vec(), 0));
+                }
+            }
+            Seg::Lost { cover, .. } if depth < MAX_DEPTH => {
+                let c = &cut.covers[cover as usize];
+                let mut inner = Vec::new();
+                self.at(c.winner, if start { c.wfrom } else { c.wto }, &shift_days(days, c.k as i32, self.n_days), start, depth + 1, &mut inner);
+                out.extend(inner.into_iter().map(|(trip, days, k)| (trip, days, k + c.k as i32)));
+            }
+            Seg::Lost { .. } => {}
+        }
+    }
+
     /// What begins (`start`) or ends at call `pos` of trip row `t` on `days` and stands for `t` from (to) there.
     fn at(&self, t: Tk, pos: u16, days: &[u64], start: bool, depth: u32, out: &mut Vec<Found>) {
         let Some(cut) = self.decided.cuts.get(&t) else {
@@ -409,21 +428,8 @@ impl<'a> Resolver<'a> {
             if !any_day(&d) {
                 continue;
             }
-            let Some(seg) = g.segs.iter().find(|s| if start { s.ends().0 == pos } else { s.ends().1 == pos }) else { continue };
-            match *seg {
-                Seg::Kept { piece, .. } => {
-                    let trip = self.kept(t, piece);
-                    if trip != NONE {
-                        out.push((trip, d, 0));
-                    }
-                }
-                Seg::Lost { cover, .. } if depth < MAX_DEPTH => {
-                    let c = &cut.covers[cover as usize];
-                    let mut inner = Vec::new();
-                    self.at(c.winner, if start { c.wfrom } else { c.wto }, &shift_days(&d, c.k as i32, self.n_days), start, depth + 1, &mut inner);
-                    out.extend(inner.into_iter().map(|(trip, days, k)| (trip, days, k + c.k as i32)));
-                }
-                Seg::Lost { .. } => {}
+            if let Some(&seg) = g.segs.iter().find(|s| if start { s.ends().0 == pos } else { s.ends().1 == pos }) {
+                self.resolve_seg(t, cut, seg, &d, start, depth, out);
             }
         }
     }
@@ -476,21 +482,8 @@ impl<'a> Resolver<'a> {
                 for w in g.segs.windows(2) {
                     before.clear();
                     after.clear();
-                    for (seg, start, found) in [(&w[0], false, &mut before), (&w[1], true, &mut after)] {
-                        match *seg {
-                            Seg::Kept { piece, .. } => {
-                                let trip = self.kept(t, piece);
-                                if trip != NONE {
-                                    found.push((trip, g.days.clone(), 0));
-                                }
-                            }
-                            Seg::Lost { cover, .. } => {
-                                let c = &cut.covers[cover as usize];
-                                let mut inner = Vec::new();
-                                self.at(c.winner, if start { c.wfrom } else { c.wto }, &shift_days(&g.days, c.k as i32, self.n_days), start, 1, &mut inner);
-                                found.extend(inner.into_iter().map(|(trip, days, k)| (trip, days, k + c.k as i32)));
-                            }
-                        }
+                    for (seg, start, found) in [(w[0], false, &mut before), (w[1], true, &mut after)] {
+                        self.resolve_seg(t, cut, seg, &g.days, start, 0, found);
                     }
                     for (ta, da, ka) in &before {
                         for (tb, db, kb) in &after {
@@ -590,11 +583,7 @@ impl FeedEnds<'_> {
         out.extend(found.into_iter().map(|(trip, days, _)| (trip, Some(days))));
     }
     /// What begins where trip row `row` begins.
-    pub fn starts(&self, row: u32, out: &mut Vec<(TripIdx, DaySet)>) {
-        self.of(row, true, out)
-    }
+    pub fn starts(&self, row: u32, out: &mut Vec<(TripIdx, DaySet)>) { self.of(row, true, out) }
     /// What ends where trip row `row` ends.
-    pub fn ends(&self, row: u32, out: &mut Vec<(TripIdx, DaySet)>) {
-        self.of(row, false, out)
-    }
+    pub fn ends(&self, row: u32, out: &mut Vec<(TripIdx, DaySet)>) { self.of(row, false, out) }
 }

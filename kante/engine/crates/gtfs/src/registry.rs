@@ -19,7 +19,6 @@ use crate::zipio;
 use anyhow::{anyhow, Context, Result};
 use kante_core::{text::normalize, LatLon, PosSource};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::io::Read;
 use std::path::Path;
 
 /// zHV, Germany's register of stops (*zentrales Haltestellenverzeichnis*): one `;`-separated file with decimal
@@ -80,51 +79,19 @@ struct Spec {
 }
 
 const ZHV_SPEC: Spec = Spec {
-    file: "zHV",
-    sep: b';',
-    id: "DHID",
-    name: "Name",
-    lat: "Latitude",
-    lon: "Longitude",
-    kind_col: Some("Type"),
-    is_quay: false,
-    town: Some("Municipality"),
-    code: Some("MunicipalityCode"),
-    modes: None,
-    prefix: "",
-    required: &["Type", "DHID", "Name", "Latitude", "Longitude"],
+    file: "zHV", sep: b';', id: "DHID", name: "Name", lat: "Latitude", lon: "Longitude",
+    kind_col: Some("Type"), is_quay: false, town: Some("Municipality"), code: Some("MunicipalityCode"),
+    modes: None, prefix: "", required: &["Type", "DHID", "Name", "Latitude", "Longitude"],
 };
-
 const AT_STOPS: Spec = Spec {
-    file: "haltestellen.csv",
-    sep: b',',
-    id: "hst_globid",
-    name: "hst_name",
-    lat: "hst_y",
-    lon: "hst_x",
-    kind_col: None,
-    is_quay: false,
-    town: Some("hst_gem_name"),
-    code: None,
-    modes: None,
-    prefix: "at:",
-    required: &["hst_globid", "hst_name", "hst_gem_name", "hst_x", "hst_y"],
+    file: "haltestellen.csv", sep: b',', id: "hst_globid", name: "hst_name", lat: "hst_y", lon: "hst_x",
+    kind_col: None, is_quay: false, town: Some("hst_gem_name"), code: None,
+    modes: None, prefix: "at:", required: &["hst_globid", "hst_name", "hst_gem_name", "hst_x", "hst_y"],
 };
-
 const AT_QUAYS: Spec = Spec {
-    file: "steige.csv",
-    sep: b',',
-    id: "stg_globid",
-    name: "stg_name",
-    lat: "stg_y",
-    lon: "stg_x",
-    kind_col: None,
-    is_quay: true,
-    town: None,
-    code: None,
-    modes: Some("umst_vm"),
-    prefix: "at:",
-    required: &["stg_globid", "stg_name", "stg_x", "stg_y"],
+    file: "steige.csv", sep: b',', id: "stg_globid", name: "stg_name", lat: "stg_y", lon: "stg_x",
+    kind_col: None, is_quay: true, town: None, code: None,
+    modes: Some("umst_vm"), prefix: "at:", required: &["stg_globid", "stg_name", "stg_x", "stg_y"],
 };
 
 /// The towns of a register while it is read: told apart by a code and the name, each with the sum of its stops'
@@ -303,20 +270,14 @@ impl Zhv {
         }
         let mut ar = zipio::open(path)?;
         let names: Vec<String> = ar.file_names().flatten().filter(|n| n.to_ascii_lowercase().ends_with(".csv")).map(|n| n.into_owned()).collect();
-        let mut member = |name: &str| -> Result<Vec<u8>> {
-            let mut f = ar.by_name(name).map_err(|e| anyhow!("{name}: {e}"))?;
-            let mut buf = Vec::with_capacity((f.size() as usize).min(1 << 30) + 16);
-            (&mut f).take(2 << 30).read_to_end(&mut buf).with_context(|| format!("{name}: decompression failed"))?;
-            Ok(buf)
-        };
         if names.iter().any(|n| n == "steige.csv") {
-            let (stations, quays) = (member("haltestellen.csv")?, member("steige.csv")?);
+            let (stations, quays) = (zipio::read(&mut ar, "haltestellen.csv")?, zipio::read(&mut ar, "steige.csv")?);
             return Zhv::parse_at(&stations, &quays).with_context(|| format!("{}", path.display()));
         }
         let [name] = names.as_slice() else {
             return Err(anyhow!("{}: {} .csv members, one expected", path.display(), names.len()));
         };
-        Zhv::parse(&member(name)?).with_context(|| format!("{}", path.display()))
+        Zhv::parse(&zipio::read(&mut ar, name)?).with_context(|| format!("{}", path.display()))
     }
 
     /// The registries a feed reads, as one: its stop register (zHV's or Austria's, the first listed), with the

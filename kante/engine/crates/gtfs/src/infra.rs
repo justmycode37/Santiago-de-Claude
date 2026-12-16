@@ -80,72 +80,33 @@ fn day_of(s: &str) -> Option<Date> {
     time::parse_date(&s.trim().get(..10)?.replace('-', ""))
 }
 
-/// The service frame of the file.
-pub(crate) fn parse<R: BufRead>(r: R) -> Result<Infra> {
+pub(crate) enum XmlEv<'a> {
+    Start(&'a str, &'a quick_xml::events::BytesStart<'a>, bool),
+    End(&'a str),
+}
+
+/// Reads an XML stream, invoking `on_ev(path, event)` on `<Start>`/`<Empty>` (`empty` flag) and `</End>` (with `path`
+/// including the closing element on `End`).
+pub(crate) fn xml_walk<R: BufRead>(r: R, mut on_ev: impl FnMut(&[String], XmlEv)) -> Result<()> {
     let mut reader = Reader::from_reader(r);
     reader.config_mut().check_end_names = false;
     let (mut buf, mut text, mut path) = (Vec::with_capacity(4096), String::with_capacity(64), Vec::<String>::new());
-    let mut out = Infra::default();
-    // the element being read: a platform edge's id, a connection's ends, both ways, time
-    let (mut point, mut from, mut to, mut both, mut secs) = (String::new(), String::new(), String::new(), false, None::<u32>);
-    let mut pairs: FxHashMap<(String, String), u16> = FxHashMap::default();
-    let (mut first, mut last) = (None::<Date>, None::<Date>);
-    let attr = |e: &quick_xml::events::BytesStart, n: &str| e.try_get_attribute(n).ok().flatten().map(|a| a.value.into_owned()).unwrap_or_default();
     loop {
         match reader.read_event_into(&mut buf).with_context(|| format!("XML error at byte {}", reader.buffer_position()))? {
-            ev @ (Event::Start(_) | Event::Empty(_)) => {
-                let (e, empty) = match &ev {
-                    Event::Start(e) => (e, false),
-                    Event::Empty(e) => (e, true),
-                    _ => unreachable!(),
-                };
+            Event::Start(e) => {
                 let name = e.local_name().as_ref().to_string();
-                match name.as_str() {
-                    "ScheduledStopPoint" => point = attr(e, "id"),
-                    "SiteConnection" => (from, to, both, secs) = (String::new(), String::new(), false, None),
-                    "ScheduledStopPointRef" if path.last().is_some_and(|p| p == "From") => from = attr(e, "ref"),
-                    "ScheduledStopPointRef" if path.last().is_some_and(|p| p == "To") => to = attr(e, "ref"),
-                    _ => {}
-                }
-                if !empty {
-                    path.push(name);
-                }
+                on_ev(&path, XmlEv::Start(&name, &e, false));
+                path.push(name);
+                text.clear();
+            }
+            Event::Empty(e) => {
+                let name = e.local_name().as_ref().to_string();
+                on_ev(&path, XmlEv::Start(&name, &e, true));
                 text.clear();
             }
             Event::Text(t) => text.push_str(&t),
             Event::End(_) => {
-                let n = path.len();
-                let in_validity = n >= 2 && path[n - 2] == "ValidBetween";
-                match path.last().map(String::as_str) {
-                    Some("Name") if n >= 2 && path[n - 2] == "ScheduledStopPoint" && !point.is_empty() => match track_of_name(&text) {
-                        Some((t, s)) => {
-                            out.tracks.insert(point.clone(), (t.to_string(), s.to_string()));
-                        }
-                        None => out.unnamed += 1,
-                    },
-                    Some("FromDate") if in_validity => first = [first, day_of(&text)].into_iter().flatten().min(),
-                    Some("ToDate") if in_validity => last = [last, day_of(&text)].into_iter().flatten().max(),
-                    Some("DefaultDuration") if n >= 3 && path[n - 2] == "WalkTransferDuration" && path[n - 3] == "SiteConnection" => secs = duration_s(&text),
-                    Some("BothWays") if n >= 2 && path[n - 2] == "SiteConnection" => both = text.trim() == "true",
-                    Some("SiteConnection") => {
-                        if let (false, false, Some(s)) = (from.is_empty(), to.is_empty(), secs) {
-                            let s = s.min(u16::MAX as u32) as u16;
-                            // (whether the file gave the pair another time before)
-                            let mut put = |a: &str, b: &str| {
-                                let e = pairs.entry((a.to_string(), b.to_string())).or_insert(s);
-                                let other = *e != s;
-                                *e = (*e).max(s);
-                                other
-                            };
-                            let mut other = put(&from, &to);
-                            if both && from != to {
-                                other |= put(&to, &from);
-                            }
-                            out.conflicts += other as u32;
-                        }
-                    }
-                    _ => {}
-                }
+                on_ev(&path, XmlEv::End(&text));
                 path.pop();
                 text.clear();
             }
@@ -154,6 +115,61 @@ pub(crate) fn parse<R: BufRead>(r: R) -> Result<Infra> {
         }
         buf.clear();
     }
+    Ok(())
+}
+
+pub(crate) fn xml_attr(e: &quick_xml::events::BytesStart, name: &str) -> String {
+    e.try_get_attribute(name).ok().flatten().map(|a| a.value.into_owned()).unwrap_or_default()
+}
+
+/// The service frame of the file.
+pub(crate) fn parse<R: BufRead>(r: R) -> Result<Infra> {
+    let mut out = Infra::default();
+    // the element being read: a platform edge's id, a connection's ends, both ways, time
+    let (mut point, mut from, mut to, mut both, mut secs) = (String::new(), String::new(), String::new(), false, None::<u32>);
+    let mut pairs: FxHashMap<(String, String), u16> = FxHashMap::default();
+    let (mut first, mut last) = (None::<Date>, None::<Date>);
+    xml_walk(r, |path, ev| match ev {
+        XmlEv::Start(name, e, _) => match name {
+            "ScheduledStopPoint" => point = xml_attr(e, "id"),
+            "SiteConnection" => (from, to, both, secs) = (String::new(), String::new(), false, None),
+            "ScheduledStopPointRef" if path.last().is_some_and(|p| p == "From") => from = xml_attr(e, "ref"),
+            "ScheduledStopPointRef" if path.last().is_some_and(|p| p == "To") => to = xml_attr(e, "ref"),
+            _ => {}
+        },
+        XmlEv::End(text) => {
+            let n = path.len();
+            let in_validity = n >= 2 && path[n - 2] == "ValidBetween";
+            match path.last().map(String::as_str) {
+                Some("Name") if n >= 2 && path[n - 2] == "ScheduledStopPoint" && !point.is_empty() => match track_of_name(text) {
+                    Some((t, s)) => { out.tracks.insert(point.clone(), (t.to_string(), s.to_string())); }
+                    None => out.unnamed += 1,
+                },
+                Some("FromDate") if in_validity => first = [first, day_of(text)].into_iter().flatten().min(),
+                Some("ToDate") if in_validity => last = [last, day_of(text)].into_iter().flatten().max(),
+                Some("DefaultDuration") if n >= 3 && path[n - 2] == "WalkTransferDuration" && path[n - 3] == "SiteConnection" => secs = duration_s(text),
+                Some("BothWays") if n >= 2 && path[n - 2] == "SiteConnection" => both = text.trim() == "true",
+                Some("SiteConnection") => {
+                    if let (false, false, Some(s)) = (from.is_empty(), to.is_empty(), secs) {
+                        let s = s.min(u16::MAX as u32) as u16;
+                        // (whether the file gave the pair another time before)
+                        let mut put = |a: &str, b: &str| {
+                            let e = pairs.entry((a.to_string(), b.to_string())).or_insert(s);
+                            let other = *e != s;
+                            *e = (*e).max(s);
+                            other
+                        };
+                        let mut other = put(&from, &to);
+                        if both && from != to {
+                            other |= put(&to, &from);
+                        }
+                        out.conflicts += other as u32;
+                    }
+                }
+                _ => {}
+            }
+        }
+    })?;
     out.valid = first.zip(last);
     out.changes = pairs.into_iter().map(|((a, b), s)| (a, b, s)).collect();
     out.changes.sort_unstable();

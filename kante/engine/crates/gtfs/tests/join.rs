@@ -10,19 +10,95 @@ use kante_gtfs::{import_feeds, verify, FeedInput, FeedKind, Imported, Limits, LI
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-fn q(rows: &[&[&str]]) -> String {
-    rows.iter().map(|r| r.iter().map(|f| format!("\"{}\"", f.replace('"', "\"\""))).collect::<Vec<_>>().join(",") + "\r\n").collect()
+fn q(rows: &[&[&str]], cols: usize) -> String {
+    rows.iter()
+        .map(|r| (0..cols.max(r.len())).map(|i| format!("\"{}\"", r.get(i).copied().unwrap_or("").replace('"', "\"\""))).collect::<Vec<_>>().join(",") + "\r\n")
+        .collect()
 }
 
-fn write_zip(path: &Path, files: &[(&str, String)]) {
-    let mut w = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    for (name, body) in files {
-        w.start_file(*name, opts).unwrap();
-        w.write_all(body.as_bytes()).unwrap();
-    }
-    w.finish().unwrap();
+/// Compact GTFS feed fixture builder: combines `trips.txt` and `stop_times.txt` per trip and emits standard CSVs.
+struct Feed {
+    files: Vec<(&'static str, String)>,
+    stop_cols: usize,
 }
+
+impl Feed {
+    fn new(id: &str, version: &str, agency: (&str, &str, &str), routes_head: &str, routes: &[&[&str]], stops_head: &str, stop_cols: usize, end: &str, with_wk: bool) -> Self {
+        let mut cal = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\r\n".to_string()
+            + &q(&[&["DAILY", "1", "1", "1", "1", "1", "1", "1", "20260101", end]], 0);
+        if with_wk {
+            cal += &q(&[&["WK", "1", "1", "1", "1", "1", "0", "0", "20260101", end]], 0);
+        }
+        let files = vec![
+            ("agency.txt", "agency_id,agency_name,agency_url,agency_timezone\r\n".to_string() + &q(&[&[agency.0, agency.1, "", agency.2]], 0)),
+            ("routes.txt", routes_head.to_string() + &q(routes, 0)),
+            ("stops.txt", stops_head.to_string()),
+            ("calendar.txt", cal),
+            ("trips.txt", "route_id,service_id,trip_id,trip_headsign,trip_short_name,block_id\r\n".to_string()),
+            ("stop_times.txt", "trip_id,arrival_time,departure_time,stop_id,stop_sequence\r\n".to_string()),
+            ("feed_info.txt", "feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_version\r\n".to_string() + &q(&[&[id, "", "DE", "20260101", end, version]], 0)),
+        ];
+        Self { files, stop_cols }
+    }
+
+    fn file(&mut self, name: &str) -> &mut String {
+        &mut self.files.iter_mut().find(|f| f.0 == name).unwrap().1
+    }
+
+    fn add_file(mut self, name: &'static str, head: &str, rows: &[&[&str]]) -> Self {
+        self.files.push((name, head.to_string() + &q(rows, 0)));
+        self
+    }
+
+    fn stops(mut self, rows: &[&[&str]]) -> Self {
+        let cols = self.stop_cols;
+        self.file("stops.txt").push_str(&q(rows, cols));
+        self
+    }
+
+    /// Append Swiss parent+quay stop pairs; `sloid` is `""` for abroad stops or `"{num}:{rest}"` for `ch:1:sloid:…`.
+    fn ch_stops(mut self, specs: &[(&str, &str, &str, &str, &str, &str, &str, &str)]) -> Self {
+        let out = self.file("stops.txt");
+        for &(didok, name, lat, lon, clat, clon, sloid, plat) in specs {
+            let (clat, clon) = if clat.is_empty() { (lat, lon) } else { (clat, clon) };
+            let parent = format!("Parent{didok}");
+            let (orig_p, child, orig_c) = if sloid.is_empty() {
+                (String::new(), didok.to_string(), String::new())
+            } else {
+                let full = format!("ch:1:sloid:{sloid}");
+                (format!("ch:1:sloid:{}", sloid.split(':').next().unwrap()), full.clone(), full)
+            };
+            out.push_str(&q(&[&[&parent, name, lat, lon, "1", "", "", &orig_p, didok], &[&child, name, clat, clon, "", &parent, plat, &orig_c, didok]], 0));
+        }
+        self
+    }
+
+    /// Add one trip and its calls (`"HH:MM@stop, HH:MM-HH:MM@stop, ..."`).
+    fn trip(mut self, route: &str, svc: &str, id: &str, head: &str, short: &str, block: &str, calls: &str) -> Self {
+        self.file("trips.txt").push_str(&q(&[&[route, svc, id, head, short, block]], 0));
+        let st = self.file("stop_times.txt");
+        for (i, item) in calls.split(", ").enumerate() {
+            let (times, stop) = item.split_once('@').unwrap();
+            let (a, d) = times.split_once('-').unwrap_or((times, times));
+            st.push_str(&q(&[&[id, &format!("{a}:00"), &format!("{d}:00"), stop, &(i + 1).to_string()]], 0));
+        }
+        self
+    }
+
+    fn write_zip(&self, path: &Path) {
+        let mut w = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (name, body) in &self.files {
+            w.start_file(*name, opts).unwrap();
+            w.write_all(body.as_bytes()).unwrap();
+        }
+        w.finish().unwrap();
+    }
+}
+
+const CH_STOPS: &str = "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code,original_stop_id,didok\r\n";
+const DE_STOPS: &str = "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code\r\n";
+const ROUTES_PLAIN: &str = "route_id,agency_id,route_short_name,route_long_name,route_type\r\n";
 
 fn temp_dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("kante-gtfs-join-{}-{}", name, std::process::id()));
@@ -31,166 +107,80 @@ fn temp_dir(name: &str) -> PathBuf {
     d
 }
 
-const CALENDAR: &str = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\r\n";
-const TRIPS: &str = "route_id,service_id,trip_id,trip_headsign,trip_short_name,block_id\r\n";
-const STOP_TIMES: &str = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\r\n";
-const FEED_INFO: &str = "feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_version\r\n";
-
 /// The Swiss feed: January and February 2026.
-fn swiss() -> Vec<(&'static str, String)> {
-    let stops = "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code,original_stop_id,didok\r\n".to_string()
-        + &q(&[
-            &["Parent8503000", "Zürich HB", "47.3780", "8.5400", "1", "", "", "ch:1:sloid:3000", "8503000"],
-            &["ch:1:sloid:3000:1:7", "Zürich HB", "47.3781", "8.5401", "", "Parent8503000", "7", "ch:1:sloid:3000:1:7", "8503000"],
-            &["Parent8503424", "Schaffhausen", "47.6980", "8.6330", "1", "", "", "ch:1:sloid:3424", "8503424"],
-            &["ch:1:sloid:3424:1:2", "Schaffhausen", "47.6981", "8.6331", "", "Parent8503424", "2", "ch:1:sloid:3424:1:2", "8503424"],
-            // abroad: the station and nothing more
-            &["Parent8014281", "Singen (Hohentwiel)", "47.7585", "8.8400", "1", "", "", "", "8014281"],
-            &["8014281", "Singen (Hohentwiel)", "47.7585", "8.8400", "", "Parent8014281", "", "", "8014281"],
-            &["Parent8014300", "Radolfzell", "47.7350", "8.9690", "1", "", "", "", "8014300"],
-            &["8014300", "Radolfzell", "47.7350", "8.9690", "", "Parent8014300", "", "", "8014300"],
-            // the bus
-            &["Parent8590100", "Schaffhausen, Bushof", "47.6975", "8.6320", "1", "", "", "ch:1:sloid:90100", "8590100"],
-            &["ch:1:sloid:90100:0:1", "Schaffhausen, Bushof", "47.6975", "8.6320", "", "Parent8590100", "A", "ch:1:sloid:90100:0:1", "8590100"],
-            &["Parent8090201", "Bietingen, Zoll", "47.7300", "8.7200", "1", "", "", "", "8090201"],
-            &["8090201", "Bietingen, Zoll", "47.7300", "8.7200", "", "Parent8090201", "", "", "8090201"],
-            &["Parent8090202", "Singen, Busbahnhof", "47.7590", "8.8410", "1", "", "", "", "8090202"],
-            &["8090202", "Singen, Busbahnhof", "47.7590", "8.8410", "", "Parent8090202", "", "", "8090202"],
-        ]);
-    let trips = TRIPS.to_string()
-        + &q(&[
-            &["IC", "DAILY", "c480", "Singen", "480", ""],
-            &["S6", "DAILY", "c600", "Radolfzell", "600", ""],
-            &["IC", "DAILY", "c800", "Radolfzell", "800", ""],
-            &["B33", "WK", "cbus", "Singen", "", ""],
-        ]);
-    let stop_times = STOP_TIMES.to_string()
-        + &q(&[
-            &["c480", "08:00:00", "08:00:00", "ch:1:sloid:3000:1:7", "1"],
-            &["c480", "08:38:00", "08:40:00", "ch:1:sloid:3424:1:2", "2"],
-            &["c480", "08:55:00", "08:55:00", "8014281", "3"],
-            &["c600", "10:00:00", "10:00:00", "8014281", "1"],
-            &["c600", "10:10:00", "10:10:00", "8014300", "2"],
-            &["c800", "12:00:00", "12:00:00", "ch:1:sloid:3000:1:7", "1"],
-            &["c800", "12:38:00", "12:40:00", "ch:1:sloid:3424:1:2", "2"],
-            &["c800", "12:55:00", "12:56:00", "8014281", "3"],
-            &["c800", "13:05:00", "13:05:00", "8014300", "4"],
-            &["cbus", "09:00:00", "09:00:00", "ch:1:sloid:90100:0:1", "1"],
-            &["cbus", "09:20:00", "09:20:00", "8090201", "2"],
-            &["cbus", "09:35:00", "09:35:00", "8090202", "3"],
-        ]);
-    vec![
-        ("agency.txt", "agency_id,agency_name,agency_url,agency_timezone\r\n".to_string() + &q(&[&["11", "SBB", "", "Europe/Zurich"]])),
-        (
-            "routes.txt",
-            "route_id,agency_id,route_short_name,route_long_name,route_desc,route_type\r\n".to_string()
-                + &q(&[&["IC", "11", "IC", "", "IC", "102"], &["S6", "11", "S6", "", "S", "109"], &["B33", "11", "33", "", "B", "700"]]),
-        ),
-        ("stops.txt", stops),
-        (
-            "calendar.txt",
-            CALENDAR.to_string() + &q(&[&["DAILY", "1", "1", "1", "1", "1", "1", "1", "20260101", "20260228"], &["WK", "1", "1", "1", "1", "1", "0", "0", "20260101", "20260228"]]),
-        ),
-        // a Wednesday without the Swiss trains
-        ("calendar_dates.txt", "service_id,date,exception_type\r\n".to_string() + &q(&[&["DAILY", "20260114", "2"]])),
-        ("trips.txt", trips),
-        ("stop_times.txt", stop_times),
-        ("feed_info.txt", FEED_INFO.to_string() + &q(&[&["ch", "", "DE", "20260101", "20260228", "ch-test"]])),
-    ]
+fn swiss() -> Feed {
+    Feed::new(
+        "ch", "ch-test", ("11", "SBB", "Europe/Zurich"),
+        "route_id,agency_id,route_short_name,route_long_name,route_desc,route_type\r\n",
+        &[&["IC", "11", "IC", "", "IC", "102"], &["S6", "11", "S6", "", "S", "109"], &["B33", "11", "33", "", "B", "700"]],
+        CH_STOPS, 9, "20260228", true,
+    )
+    .ch_stops(&[
+        ("8503000", "Zürich HB", "47.3780", "8.5400", "47.3781", "8.5401", "3000:1:7", "7"),
+        ("8503424", "Schaffhausen", "47.6980", "8.6330", "47.6981", "8.6331", "3424:1:2", "2"),
+        // abroad: the station and nothing more
+        ("8014281", "Singen (Hohentwiel)", "47.7585", "8.8400", "", "", "", ""),
+        ("8014300", "Radolfzell", "47.7350", "8.9690", "", "", "", ""),
+        // the bus
+        ("8590100", "Schaffhausen, Bushof", "47.6975", "8.6320", "", "", "90100:0:1", "A"),
+        ("8090201", "Bietingen, Zoll", "47.7300", "8.7200", "", "", "", ""),
+        ("8090202", "Singen, Busbahnhof", "47.7590", "8.8410", "", "", "", ""),
+    ])
+    .trip("IC", "DAILY", "c480", "Singen", "480", "", "08:00@ch:1:sloid:3000:1:7, 08:38-08:40@ch:1:sloid:3424:1:2, 08:55@8014281")
+    .trip("S6", "DAILY", "c600", "Radolfzell", "600", "", "10:00@8014281, 10:10@8014300")
+    .trip("IC", "DAILY", "c800", "Radolfzell", "800", "", "12:00@ch:1:sloid:3000:1:7, 12:38-12:40@ch:1:sloid:3424:1:2, 12:55-12:56@8014281, 13:05@8014300")
+    .trip("B33", "WK", "cbus", "Singen", "", "", "09:00@ch:1:sloid:90100:0:1, 09:20@8090201, 09:35@8090202")
+    // a Wednesday without the Swiss trains
+    .add_file("calendar_dates.txt", "service_id,date,exception_type\r\n", &[&["DAILY", "20260114", "2"]])
 }
 
 /// The German feed: January 2026 only.
-fn german() -> Vec<(&'static str, String)> {
-    let stops = "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code,level_id\r\n".to_string()
-        + &q(&[
-            &["ch:1:sloid:3424", "Schaffhausen", "47.6980", "8.6330", "", "", "", ""],
-            &["de:08335:1000", "Singen (Hohentwiel)", "47.7588", "8.8405", "1", "", "", ""],
-            &["de:08335:1000:1:3", "Singen (Hohentwiel)", "47.7589", "8.8406", "", "de:08335:1000", "3", ""],
-            &["de:08335:2000:1:1", "Radolfzell", "47.7352", "8.9692", "", "", "1", "E"],
-            &["de:08335:6554:1:2", "Konstanz", "47.6590", "9.1770", "", "", "2", ""],
-            &["de:08111:6115:1:9", "Stuttgart Hbf", "48.7840", "9.1820", "", "", "9", "U1"],
-            &["ch:1:sloid:90100", "Schaffhausen, Bushof", "47.6975", "8.6320", "", "", "", ""],
-            // 40 m from the Swiss feed's "Bietingen, Zoll", under another name
-            &["de:08335:5001", "Bietingen Zollamt", "47.7303", "8.7203", "", "", "", ""],
-            &["de:08335:5002", "Singen, Busbahnhof", "47.7591", "8.8411", "", "", "", ""],
-            // an entrance, of no station
-            &["000010124205", "Singen (Hohentwiel)", "47.7587", "8.8404", "2", "", "", "E"],
-        ]);
-    let trips = TRIPS.to_string()
-        + &q(&[
-            &["IC", "WK", "d480", "Stuttgart Hbf", "IC 480", ""],
-            &["S6", "DAILY", "d600", "Konstanz", "600", ""],
-            &["IC", "DAILY", "d800", "Stuttgart Hbf", "00800", ""],
-            &["B33", "DAILY", "dbus", "Singen", "", ""],
-        ]);
-    let stop_times = STOP_TIMES.to_string()
-        + &q(&[
-            // begins where the Swiss train's last stretch begins, and runs on to Stuttgart
-            &["d480", "08:40:00", "08:40:00", "ch:1:sloid:3424", "1"],
-            &["d480", "08:55:00", "08:58:00", "de:08335:1000:1:3", "2"],
-            &["d480", "10:30:00", "10:30:00", "de:08111:6115:1:9", "3"],
-            // the Swiss feed's train in Germany, and further
-            &["d600", "10:00:00", "10:00:00", "de:08335:1000:1:3", "1"],
-            &["d600", "10:10:00", "10:11:00", "de:08335:2000:1:1", "2"],
-            &["d600", "10:30:00", "10:30:00", "de:08335:6554:1:2", "3"],
-            // shares the middle with the Swiss feed's 800, and neither begins or ends there
-            &["d800", "12:00:00", "12:00:00", "de:08335:6554:1:2", "1"],
-            &["d800", "12:38:00", "12:40:00", "ch:1:sloid:3424", "2"],
-            &["d800", "12:55:00", "12:56:00", "de:08335:1000:1:3", "3"],
-            &["d800", "14:30:00", "14:30:00", "de:08111:6115:1:9", "4"],
-            // the bus, a minute off
-            &["dbus", "09:00:00", "09:00:00", "ch:1:sloid:90100", "1"],
-            &["dbus", "09:21:00", "09:21:00", "de:08335:5001", "2"],
-            &["dbus", "09:28:00", "09:28:00", "de:08111:6115:1:9", "3"],
-            &["dbus", "09:30:00", "09:30:00", "000010124205", "4"],
-            &["dbus", "09:36:00", "09:36:00", "de:08335:5002", "5"],
-        ]);
-    vec![
-        ("agency.txt", "agency_id,agency_name,agency_url,agency_timezone\r\n".to_string() + &q(&[&["DB-x", "DB Fernverkehr", "", "Europe/Berlin"]])),
-        (
-            "routes.txt",
-            "route_id,agency_id,route_short_name,route_long_name,route_type,route_color,route_text_color\r\n".to_string()
-                + &q(&[&["IC", "DB-x", "IC 87", "", "102", "EC0016", "ffffff"], &["S6", "DB-x", "S6", "", "109", "FFFFFF", "000000"], &["B33", "DB-x", "33", "", "3", "", ""]]),
-        ),
-        ("stops.txt", stops),
-        ("levels.txt", "level_id,level_index\r\n".to_string() + &q(&[&["U1", "-1"], &["E", "0"], &["Z", "0.5"]])),
-        (
-            "calendar.txt",
-            CALENDAR.to_string() + &q(&[&["DAILY", "1", "1", "1", "1", "1", "1", "1", "20260101", "20260131"], &["WK", "1", "1", "1", "1", "1", "0", "0", "20260101", "20260131"]]),
-        ),
-        ("trips.txt", trips),
-        ("stop_times.txt", stop_times),
-        ("feed_info.txt", FEED_INFO.to_string() + &q(&[&["delfi", "", "DE", "20260101", "20260131", "de-test"]])),
-    ]
+fn german() -> Feed {
+    Feed::new(
+        "delfi", "de-test", ("DB-x", "DB Fernverkehr", "Europe/Berlin"),
+        "route_id,agency_id,route_short_name,route_long_name,route_type,route_color,route_text_color\r\n",
+        &[&["IC", "DB-x", "IC 87", "", "102", "EC0016", "ffffff"], &["S6", "DB-x", "S6", "", "109", "FFFFFF", "000000"], &["B33", "DB-x", "33", "", "3", "", ""]],
+        "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code,level_id\r\n", 8, "20260131", true,
+    )
+    .stops(&[
+        &["ch:1:sloid:3424", "Schaffhausen", "47.6980", "8.6330"],
+        &["de:08335:1000", "Singen (Hohentwiel)", "47.7588", "8.8405", "1"],
+        &["de:08335:1000:1:3", "Singen (Hohentwiel)", "47.7589", "8.8406", "", "de:08335:1000", "3"],
+        &["de:08335:2000:1:1", "Radolfzell", "47.7352", "8.9692", "", "", "1", "E"],
+        &["de:08335:6554:1:2", "Konstanz", "47.6590", "9.1770", "", "", "2"],
+        &["de:08111:6115:1:9", "Stuttgart Hbf", "48.7840", "9.1820", "", "", "9", "U1"],
+        &["ch:1:sloid:90100", "Schaffhausen, Bushof", "47.6975", "8.6320"],
+        // 40 m from the Swiss feed's "Bietingen, Zoll", under another name
+        &["de:08335:5001", "Bietingen Zollamt", "47.7303", "8.7203"],
+        &["de:08335:5002", "Singen, Busbahnhof", "47.7591", "8.8411"],
+        // an entrance, of no station
+        &["000010124205", "Singen (Hohentwiel)", "47.7587", "8.8404", "2", "", "", "E"],
+    ])
+    // begins where the Swiss train's last stretch begins, and runs on to Stuttgart
+    .trip("IC", "WK", "d480", "Stuttgart Hbf", "IC 480", "", "08:40@ch:1:sloid:3424, 08:55-08:58@de:08335:1000:1:3, 10:30@de:08111:6115:1:9")
+    // the Swiss feed's train in Germany, and further
+    .trip("S6", "DAILY", "d600", "Konstanz", "600", "", "10:00@de:08335:1000:1:3, 10:10-10:11@de:08335:2000:1:1, 10:30@de:08335:6554:1:2")
+    // shares the middle with the Swiss feed's 800, and neither begins or ends there
+    .trip("IC", "DAILY", "d800", "Stuttgart Hbf", "00800", "", "12:00@de:08335:6554:1:2, 12:38-12:40@ch:1:sloid:3424, 12:55-12:56@de:08335:1000:1:3, 14:30@de:08111:6115:1:9")
+    // the bus, a minute off
+    .trip("B33", "DAILY", "dbus", "Singen", "", "", "09:00@ch:1:sloid:90100, 09:21@de:08335:5001, 09:28@de:08111:6115:1:9, 09:30@000010124205, 09:36@de:08335:5002")
+    .add_file("levels.txt", "level_id,level_index\r\n", &[&["U1", "-1"], &["E", "0"], &["Z", "0.5"]])
 }
 
-fn inputs(dir: &Path) -> Vec<FeedInput> {
-    inputs_of(dir, &swiss(), &german())
-}
-
-fn inputs_of(dir: &Path, swiss: &[(&str, String)], german: &[(&str, String)]) -> Vec<FeedInput> {
+fn inputs_of(dir: &Path, ch_feed: &Feed, de_feed: &Feed) -> Vec<FeedInput> {
     let (ch, de) = (dir.join("ch.zip"), dir.join("de.zip"));
-    write_zip(&ch, swiss);
-    write_zip(&de, german);
+    ch_feed.write_zip(&ch);
+    de_feed.write_zip(&de);
     let input = |id: &str, country: &str, zip: PathBuf, kind| FeedInput {
-        id: id.into(),
-        name: id.into(),
-        countries: vec![country.into()],
-        timezone: "Europe/Zurich".into(),
-        credit: String::new(),
-        zip,
-        kind,
-        registries: Vec::new(),
-        min_headway_s: 300,
-        infer_continuations: kind == FeedKind::Ifopt,
-        colours: Vec::new(),
+        id: id.into(), name: id.into(), countries: vec![country.into()], timezone: "Europe/Zurich".into(), credit: String::new(),
+        zip, kind, registries: Vec::new(), min_headway_s: 300, infer_continuations: kind == FeedKind::Ifopt, colours: Vec::new(),
     };
     vec![input("ch", "ch", ch, FeedKind::Swiss), input("delfi", "de", de, FeedKind::Ifopt)]
 }
 
-fn joined(name: &str, today: Option<&str>) -> (Imported, Timetable) {
+fn run_feeds(name: &str, ch: &Feed, de: &Feed, today: Option<&str>) -> (Imported, Timetable) {
     let dir = temp_dir(name);
-    let inputs = inputs(&dir);
+    let inputs = inputs_of(&dir, ch, de);
     let alone = import_feeds(&inputs[..1], None).unwrap().timetable;
     let imported = import_feeds(&inputs, today.map(|d| parse_date(d).unwrap())).unwrap();
     verify(&imported.timetable).unwrap();
@@ -198,9 +188,11 @@ fn joined(name: &str, today: Option<&str>) -> (Imported, Timetable) {
     (imported, alone)
 }
 
-fn hm(h: i32, m: i32) -> i32 {
-    h * 3600 + m * 60
+fn joined(name: &str, today: Option<&str>) -> (Imported, Timetable) {
+    run_feeds(name, &swiss(), &german(), today)
 }
+
+fn hm(h: i32, m: i32) -> i32 { h * 3600 + m * 60 }
 
 fn trip(tt: &Timetable, id: &str) -> TripIdx {
     (0..tt.trips.len() as u32).find(|&t| tt.trip_gtfs_id(t) == id).unwrap_or_else(|| panic!("no trip {id}: {:?}", (0..tt.trips.len() as u32).map(|t| tt.trip_gtfs_id(t)).collect::<Vec<_>>()))
@@ -234,6 +226,12 @@ fn station<'a>(tt: &'a Timetable, name: &str) -> (StationIdx, &'a Station) {
 
 fn aliases<'a>(tt: &'a Timetable, t: TripIdx) -> Vec<(&'a str, u16, u16)> {
     tt.aliases_of_trip(t).iter().map(|a| (tt.str(a.id), a.from, a.to)).collect()
+}
+
+fn next_on<'a>(tt: &'a Timetable, t: TripIdx, date: &str) -> Vec<&'a str> {
+    let mut v: Vec<&str> = tt.continuations_from(t).iter().filter(|x| tt.service_active(x.service, parse_date(date).unwrap())).map(|x| tt.trip_gtfs_id(x.to)).collect();
+    v.sort();
+    v
 }
 
 const MON: &str = "2026-01-05";
@@ -329,44 +327,36 @@ fn two_feeds_cut_one_train_differently() {
     assert_eq!((tt.trip_feed(piece), tt.trip_raw_id(piece)), (1, "d480"));
     assert_eq!(tt.trips[piece as usize].flags & TRIP_PIECE, TRIP_PIECE);
     // one ride: who sits in the Swiss feed's train at Singen stays seated
-    let cont: Vec<TripIdx> = tt.continuations_from(c).iter().filter(|x| tt.service_active(x.service, parse_date(MON).unwrap())).map(|x| x.to).collect();
-    assert_eq!(cont, [piece]);
+    assert_eq!(next_on(tt, c, MON), ["delfi:d480#1-2"]);
     // Germany's trip id finds both: the Swiss trip from Schaffhausen to Singen, the piece beyond
     assert_eq!(aliases(tt, c), [("d480", 1, TripAlias::WHOLE)]);
     assert_eq!(aliases(tt, piece), [("d480", 0, TripAlias::WHOLE)]);
     // each once a day: Monday the Swiss trip and the piece; Saturday Germany's does not run at all
     assert!(runs(tt, c, MON) && runs(tt, piece, MON));
     assert!(runs(tt, c, SAT) && !runs(tt, piece, SAT));
-    assert!(tt.continuations_from(c).iter().all(|x| !tt.service_active(x.service, parse_date(SAT).unwrap())));
+    assert!(next_on(tt, c, SAT).is_empty());
 }
 
 /// Germany's feed counts IC 480 to the day before (its times past 24:00): its live data names that day, and the
 /// alias says how many days later the Swiss trip that stands for it counts the run.
 #[test]
 fn a_train_one_feed_counts_to_the_day_before() {
-    let dir = temp_dir("daybefore");
-    let de: Vec<(&str, String)> = german()
-        .into_iter()
-        .map(|(name, text)| {
-            let mut text = text.replace("\"IC\",\"WK\",\"d480\"", "\"IC\",\"DAILY\",\"d480\"");
-            for (a, b) in [("08:40:00", "32:40:00"), ("08:55:00\",\"08:58:00", "32:55:00\",\"32:58:00"), ("10:30:00\",\"10:30:00\",\"de:08111", "34:30:00\",\"34:30:00\",\"de:08111")] {
-                text = text.replace(&format!("\"d480\",\"{a}"), &format!("\"d480\",\"{b}"));
-            }
-            (name, text)
-        })
-        .collect();
-    let imp = import_feeds(&inputs_of(&dir, &swiss(), &de), None).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
+    let mut de = german();
+    let trips = de.file("trips.txt");
+    *trips = trips.replace("\"IC\",\"WK\",\"d480\"", "\"IC\",\"DAILY\",\"d480\"");
+    let st = de.file("stop_times.txt");
+    for (a, b) in [("08:40:00", "32:40:00"), ("08:55:00\",\"08:58:00", "32:55:00\",\"32:58:00"), ("10:30:00\",\"10:30:00\",\"de:08111", "34:30:00\",\"34:30:00\",\"de:08111")] {
+        *st = st.replace(&format!("\"d480\",\"{a}"), &format!("\"d480\",\"{b}"));
+    }
+    let (imp, _) = run_feeds("daybefore", &swiss(), &de, None);
     let tt = &imp.timetable;
-    let c = trip(tt, "c480");
-    let piece = trip(tt, "delfi:d480#1-2");
+    let (c, piece) = (trip(tt, "c480"), trip(tt, "delfi:d480#1-2"));
     let shifted = |t| tt.aliases_of_trip(t).iter().map(|a| (tt.str(a.id), a.from, a.to, a.days)).collect::<Vec<_>>();
     assert_eq!(shifted(c), [("d480", 1, TripAlias::WHOLE, 1)]);
     assert_eq!(shifted(piece), [("d480", 0, TripAlias::WHOLE, 0)]);
     // the Swiss trip runs on Monday, Germany's live data names Sunday
     let a = tt.aliases_of_trip(c)[0];
-    let monday = parse_date(MON).unwrap();
-    assert!(a.service == NONE || tt.service_active(a.service, monday));
+    assert!(a.service == NONE || tt.service_active(a.service, parse_date(MON).unwrap()));
     assert!(runs(tt, c, MON) && runs(tt, piece, "2026-01-04"));
 }
 
@@ -428,8 +418,7 @@ fn a_swiss_trip_in_germany_wins() {
     let (imp, _) = joined("abroad", None);
     let tt = &imp.timetable;
     // S6 600 runs from Singen to Radolfzell in the Swiss feed, all of it in Germany: it is the Swiss feed's
-    let c = trip(tt, "c600");
-    assert_eq!(calls(tt, c), ["Singen (Hohentwiel)", "Radolfzell"]);
+    assert_eq!(calls(tt, trip(tt, "c600")), ["Singen (Hohentwiel)", "Radolfzell"]);
     assert!(no_trip(tt, "delfi:d600#0-1"));
     let piece = trip(tt, "delfi:d600#1-2");
     assert_eq!(calls(tt, piece), ["Radolfzell", "Konstanz"]);
@@ -503,117 +492,58 @@ fn an_expired_feed_is_named() {
 // stations that are one place
 // ---------------------------------------------------------------------------
 
-fn files(agency: &str, routes: &[&[&str]], stops_head: &str, stops: &[&[&str]], trips: &[&[&str]], stop_times: &[&[&str]], id: &str) -> Vec<(&'static str, String)> {
-    vec![
-        ("agency.txt", "agency_id,agency_name,agency_url,agency_timezone\r\n".to_string() + &q(&[&[agency, agency, "", "Europe/Zurich"]])),
-        ("routes.txt", "route_id,agency_id,route_short_name,route_long_name,route_type\r\n".to_string() + &q(routes)),
-        ("stops.txt", stops_head.to_string() + &q(stops)),
-        ("calendar.txt", CALENDAR.to_string() + &q(&[&["DAILY", "1", "1", "1", "1", "1", "1", "1", "20260101", "20260131"]])),
-        ("trips.txt", TRIPS.to_string() + &q(trips)),
-        ("stop_times.txt", STOP_TIMES.to_string() + &q(stop_times)),
-        ("feed_info.txt", FEED_INFO.to_string() + &q(&[&[id, "", "DE", "20260101", "20260131", id]])),
-    ]
-}
-
 /// EC 197 as the Swiss feed has it: Zürich to Bregenz without a call at St. Margrethen. And a bus from the stop in
 /// front of St. Gallen's station.
-fn swiss_ec() -> Vec<(&'static str, String)> {
-    files(
-        "11",
+fn swiss_ec() -> Feed {
+    Feed::new(
+        "ch", "ch", ("11", "11", "Europe/Zurich"), ROUTES_PLAIN,
         &[&["EC", "11", "EC", "", "102"], &["S5", "11", "S5", "", "109"], &["B151", "11", "151", "", "700"]],
-        "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code,original_stop_id,didok\r\n",
-        &[
-            &["Parent8503000", "Zürich HB", "47.3780", "8.5400", "1", "", "", "ch:1:sloid:3000", "8503000"],
-            &["ch:1:sloid:3000:1:7", "Zürich HB", "47.3781", "8.5401", "", "Parent8503000", "7", "ch:1:sloid:3000:1:7", "8503000"],
-            &["Parent8506302", "St. Gallen", "47.4233", "9.3695", "1", "", "", "ch:1:sloid:6302", "8506302"],
-            &["ch:1:sloid:6302:1:2", "St. Gallen", "47.4233", "9.3696", "", "Parent8506302", "2", "ch:1:sloid:6302:1:2", "8506302"],
-            &["Parent8102301", "Bregenz", "47.5030", "9.7400", "1", "", "", "", "8102301"],
-            &["8102301", "Bregenz", "47.5030", "9.7400", "", "Parent8102301", "", "", "8102301"],
-            &["Parent8003693", "Lindau Reutin (D)", "47.5531", "9.7042", "1", "", "", "", "8003693"],
-            &["8003693", "Lindau Reutin (D)", "47.5531", "9.7042", "", "Parent8003693", "", "", "8003693"],
-            // the bus stop in front of the station: a station of its own, 90 m from the trains'
-            &["Parent8589001", "St. Gallen, Bahnhof", "47.4226", "9.3701", "1", "", "", "ch:1:sloid:89001", "8589001"],
-            &["ch:1:sloid:89001:0:1", "St. Gallen, Bahnhof", "47.4226", "9.3701", "", "Parent8589001", "A", "ch:1:sloid:89001:0:1", "8589001"],
-            &["Parent8589002", "Xdorf", "47.4400", "9.4000", "1", "", "", "ch:1:sloid:89002", "8589002"],
-            &["ch:1:sloid:89002:0:1", "Xdorf", "47.4400", "9.4000", "", "Parent8589002", "", "ch:1:sloid:89002:0:1", "8589002"],
-            &["Parent8589003", "Ydorf", "47.4500", "9.4300", "1", "", "", "ch:1:sloid:89003", "8589003"],
-            &["ch:1:sloid:89003:0:1", "Ydorf", "47.4500", "9.4300", "", "Parent8589003", "", "ch:1:sloid:89003:0:1", "8589003"],
-        ],
-        &[&["EC", "DAILY", "c197", "Bregenz", "197", ""], &["S5", "DAILY", "c5", "Lindau", "5", ""], &["B151", "DAILY", "cbus", "Ydorf", "", ""]],
-        &[
-            &["c197", "17:32:00", "17:32:00", "ch:1:sloid:3000:1:7", "1"],
-            &["c197", "18:30:00", "18:32:00", "ch:1:sloid:6302:1:2", "2"],
-            &["c197", "18:58:00", "18:58:00", "8102301", "3"],
-            &["c5", "07:00:00", "07:00:00", "ch:1:sloid:6302:1:2", "1"],
-            &["c5", "07:40:00", "07:40:00", "8003693", "2"],
-            &["cbus", "09:00:00", "09:00:00", "ch:1:sloid:89001:0:1", "1"],
-            &["cbus", "09:10:00", "09:10:00", "ch:1:sloid:89002:0:1", "2"],
-            &["cbus", "09:20:00", "09:20:00", "ch:1:sloid:89003:0:1", "3"],
-        ],
-        "ch",
+        CH_STOPS, 9, "20260131", false,
     )
+    .ch_stops(&[
+        ("8503000", "Zürich HB", "47.3780", "8.5400", "47.3781", "8.5401", "3000:1:7", "7"),
+        ("8506302", "St. Gallen", "47.4233", "9.3695", "47.4233", "9.3696", "6302:1:2", "2"),
+        ("8102301", "Bregenz", "47.5030", "9.7400", "", "", "", ""),
+        ("8003693", "Lindau Reutin (D)", "47.5531", "9.7042", "", "", "", ""),
+        // the bus stop in front of the station: a station of its own, 90 m from the trains'
+        ("8589001", "St. Gallen, Bahnhof", "47.4226", "9.3701", "", "", "89001:0:1", "A"),
+        ("8589002", "Xdorf", "47.4400", "9.4000", "", "", "89002:0:1", ""),
+        ("8589003", "Ydorf", "47.4500", "9.4300", "", "", "89003:0:1", ""),
+    ])
+    .trip("EC", "DAILY", "c197", "Bregenz", "197", "", "17:32@ch:1:sloid:3000:1:7, 18:30-18:32@ch:1:sloid:6302:1:2, 18:58@8102301")
+    .trip("S5", "DAILY", "c5", "Lindau", "5", "", "07:00@ch:1:sloid:6302:1:2, 07:40@8003693")
+    .trip("B151", "DAILY", "cbus", "Ydorf", "", "", "09:00@ch:1:sloid:89001:0:1, 09:10@ch:1:sloid:89002:0:1, 09:20@ch:1:sloid:89003:0:1")
 }
 
 /// … and as DELFI has it: Zürich to St. Margrethen, St. Margrethen to Lindau (twice: from two operators, one of
 /// them with the platform), Lindau to München. Its bus leaves from the station itself.
-fn german_ec() -> Vec<(&'static str, String)> {
-    let part_b = |id: &'static str, lindau: &'static str| -> Vec<[&'static str; 5]> {
-        vec![[id, "18:50:00", "18:50:00", "ch:1:sloid:6400", "1"], [id, "18:58:00", "19:02:00", "at:48:100", "2"], [id, "19:08:00", "19:08:00", lindau, "3"]]
-    };
-    let mut stop_times: Vec<[&str; 5]> = vec![
-        ["dA", "17:32:00", "17:32:00", "ch:1:sloid:3000", "1"],
-        ["dA", "18:30:00", "18:32:00", "ch:1:sloid:6302", "2"],
-        ["dA", "18:50:00", "18:50:00", "ch:1:sloid:6400", "3"],
-    ];
-    stop_times.extend(part_b("dB1", "de:09776:1"));
-    stop_times.extend(part_b("dB2", "de:09776:1:1:3"));
-    stop_times.extend([
-        ["dC", "19:10:00", "19:10:00", "de:09776:1:1:3", "1"],
-        ["dC", "21:05:00", "21:05:00", "de:09162:6:1:11", "2"],
-        ["dbus", "09:00:00", "09:00:00", "ch:1:sloid:6302", "1"],
-        ["dbus", "09:10:00", "09:10:00", "de:08999:2", "2"],
-        ["dbus", "09:20:00", "09:20:00", "de:08999:3", "3"],
-        ["dbus", "09:30:00", "09:30:00", "de:08999:4", "4"],
-    ]);
-    let stop_times: Vec<&[&str]> = stop_times.iter().map(|r| &r[..]).collect();
-    files(
-        "DB-x",
+fn german_ec() -> Feed {
+    Feed::new(
+        "delfi", "delfi", ("DB-x", "DB-x", "Europe/Zurich"), ROUTES_PLAIN,
         &[&["EC", "DB-x", "EC", "", "102"], &["B151", "DB-x", "151", "", "3"]],
-        "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code\r\n",
-        &[
-            &["ch:1:sloid:3000", "Zürich HB", "47.3780", "8.5400", "", "", ""],
-            &["ch:1:sloid:6302", "St. Gallen", "47.4233", "9.3695", "", "", ""],
-            &["ch:1:sloid:6400", "St. Margrethen SG", "47.4531", "9.6381", "", "", ""],
-            &["at:48:100", "Bregenz", "47.5031", "9.7401", "", "", ""],
-            &["de:09776:1", "Lindau-Reutin", "47.5529", "9.7040", "1", "", ""],
-            &["de:09776:1:1:3", "Lindau-Reutin", "47.5529", "9.7041", "", "de:09776:1", "3"],
-            &["de:09162:6:1:11", "München Hbf", "48.1402", "11.5586", "", "", "11"],
-            &["de:08999:2", "Xdorf", "47.4401", "9.4001", "", "", ""],
-            &["de:08999:3", "Ydorf", "47.4501", "9.4301", "", "", ""],
-            &["de:08999:4", "Zdorf", "47.4600", "9.4600", "", "", ""],
-        ],
-        &[
-            &["EC", "DAILY", "dA", "St. Margrethen", "EC 197", ""],
-            &["EC", "DAILY", "dB1", "Lindau", "000197", ""],
-            &["EC", "DAILY", "dB2", "Lindau", "197", ""],
-            &["EC", "DAILY", "dC", "München", "197", ""],
-            &["B151", "DAILY", "dbus", "Zdorf", "", ""],
-        ],
-        &stop_times,
-        "delfi",
+        DE_STOPS, 7, "20260131", false,
     )
+    .stops(&[
+        &["ch:1:sloid:3000", "Zürich HB", "47.3780", "8.5400"],
+        &["ch:1:sloid:6302", "St. Gallen", "47.4233", "9.3695"],
+        &["ch:1:sloid:6400", "St. Margrethen SG", "47.4531", "9.6381"],
+        &["at:48:100", "Bregenz", "47.5031", "9.7401"],
+        &["de:09776:1", "Lindau-Reutin", "47.5529", "9.7040", "1"],
+        &["de:09776:1:1:3", "Lindau-Reutin", "47.5529", "9.7041", "", "de:09776:1", "3"],
+        &["de:09162:6:1:11", "München Hbf", "48.1402", "11.5586", "", "", "11"],
+        &["de:08999:2", "Xdorf", "47.4401", "9.4001"],
+        &["de:08999:3", "Ydorf", "47.4501", "9.4301"],
+        &["de:08999:4", "Zdorf", "47.4600", "9.4600"],
+    ])
+    .trip("EC", "DAILY", "dA", "St. Margrethen", "EC 197", "", "17:32@ch:1:sloid:3000, 18:30-18:32@ch:1:sloid:6302, 18:50@ch:1:sloid:6400")
+    .trip("EC", "DAILY", "dB1", "Lindau", "000197", "", "18:50@ch:1:sloid:6400, 18:58-19:02@at:48:100, 19:08@de:09776:1")
+    .trip("EC", "DAILY", "dB2", "Lindau", "197", "", "18:50@ch:1:sloid:6400, 18:58-19:02@at:48:100, 19:08@de:09776:1:1:3")
+    .trip("EC", "DAILY", "dC", "München", "197", "", "19:10@de:09776:1:1:3, 21:05@de:09162:6:1:11")
+    .trip("B151", "DAILY", "dbus", "Zdorf", "", "", "09:00@ch:1:sloid:6302, 09:10@de:08999:2, 09:20@de:08999:3, 09:30@de:08999:4")
 }
 
 fn joined_ec(name: &str) -> Imported {
-    let dir = temp_dir(name);
-    let imported = import_feeds(&inputs_of(&dir, &swiss_ec(), &german_ec()), None).unwrap();
-    verify(&imported.timetable).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
-    imported
-}
-
-fn next(tt: &Timetable, t: TripIdx) -> Vec<&str> {
-    tt.continuations_from(t).iter().filter(|x| tt.service_active(x.service, parse_date(MON).unwrap())).map(|x| tt.trip_gtfs_id(x.to)).collect()
+    run_feeds(name, &swiss_ec(), &german_ec(), None).0
 }
 
 /// The registry says which town a stop is in: a name that leaves the town out is shown with it, found by what the
@@ -621,14 +551,11 @@ fn next(tt: &Timetable, t: TripIdx) -> Vec<&str> {
 #[test]
 fn a_town_in_front_of_a_name() {
     let dir = temp_dir("town");
-    let mut german = german_ec();
-    let stops = german.iter_mut().find(|f| f.0 == "stops.txt").unwrap();
-    stops.1 = stops.1.replace("München Hbf", "Hauptbahnhof").replace("\"Xdorf\"", "\"Xdorf, Mitte\"");
-    let mut swiss = swiss_ec();
-    let stops = swiss.iter_mut().find(|f| f.0 == "stops.txt").unwrap();
-    stops.1 = stops.1.replace("\"Xdorf\"", "\"Xdorf, Mitte\"") + &q(&[&["Parent8000261", "München Hbf", "48.1403", "11.5585", "1", "", "", "", "8000261"], &["8000261", "München Hbf", "48.1403", "11.5585", "", "Parent8000261", "", "", "8000261"]]);
-    let times = swiss.iter_mut().find(|f| f.0 == "stop_times.txt").unwrap();
-    times.1 += &q(&[&["c5", "09:40:00", "09:40:00", "8000261", "3"]]);
+    let (mut swiss, mut german) = (swiss_ec(), german_ec());
+    *german.file("stops.txt") = german.file("stops.txt").replace("München Hbf", "Hauptbahnhof").replace("\"Xdorf\"", "\"Xdorf, Mitte\"");
+    *swiss.file("stops.txt") = swiss.file("stops.txt").replace("\"Xdorf\"", "\"Xdorf, Mitte\"");
+    swiss = swiss.ch_stops(&[("8000261", "München Hbf", "48.1403", "11.5585", "", "", "", "")]);
+    swiss.file("stop_times.txt").push_str(&q(&[&["c5", "09:40:00", "09:40:00", "8000261", "3"]], 0));
     let mut inputs = inputs_of(&dir, &swiss, &german);
     let zhv = dir.join("zhv.csv");
     std::fs::write(
@@ -672,7 +599,7 @@ fn a_train_cut_where_the_other_feed_does_not_call() {
     assert_eq!(calls(tt, piece), ["Bregenz", "Lindau-Reutin"]);
     assert_eq!(tt.trip_times(piece).to_vec(), [hm(18, 58), hm(19, 2), hm(19, 8), hm(19, 8)]);
     // one ride from Zürich to München
-    assert_eq!((next(tt, c), next(tt, piece), next(tt, rest)), (vec!["delfi:dB2#1-2"], vec!["delfi:dC"], vec![]));
+    assert_eq!((next_on(tt, c, MON), next_on(tt, piece, MON), next_on(tt, rest, MON)), (vec!["delfi:dB2#1-2"], vec!["delfi:dC"], vec![]));
     // DELFI's first part ends at St. Margrethen, where the Swiss train does not call, between St. Gallen and
     // Bregenz: it is the Swiss train to its end. The second shares Bregenz alone with it: its beginning is too.
     assert!(no_trip(tt, "delfi:dA") && no_trip(tt, "delfi:dB2") && no_trip(tt, "delfi:dB2#0-1"));
@@ -712,7 +639,7 @@ fn stations_that_are_one_place() {
     assert_eq!(calls(tt, trip(tt, "cbus")), ["St. Gallen, Bahnhof", "Xdorf", "Ydorf"]);
     assert_eq!(calls(tt, trip(tt, "delfi:dbus#2-3")), ["Ydorf", "Zdorf"]);
     assert!(no_trip(tt, "delfi:dbus"));
-    assert_eq!(next(tt, trip(tt, "cbus")), ["delfi:dbus#2-3"]);
+    assert_eq!(next_on(tt, trip(tt, "cbus"), MON), ["delfi:dbus#2-3"]);
     assert!(imp.join.unclean.is_empty(), "{:?}", imp.join.unclean);
 }
 
@@ -720,58 +647,27 @@ fn stations_that_are_one_place() {
 /// and run the last stops together: two.
 #[test]
 fn a_bus_two_feeds_end_at_two_stops_of_one_place() {
-    let dir = temp_dir("bus-ends");
-    let (mut swiss, mut german) = (swiss_ec(), german_ec());
-    let add = |feed: &mut Vec<(&'static str, String)>, file: &str, rows: &[&[&str]]| feed.iter_mut().find(|f| f.0 == file).unwrap().1 += &q(rows);
-    let mut stops: Vec<[String; 9]> = Vec::new();
-    for (n, name, lat, lon) in [("89010", "Wdorf, Post", "47.5000", "9.5000"), ("89011", "Wdorf, Mitte", "47.5050", "9.5050"), ("89012", "Wdorf, Bahnhof", "47.5100", "9.5100"), ("89013", "Vdorf", "47.5300", "9.5000")] {
-        let (parent, sloid) = (format!("Parent85{n}"), format!("ch:1:sloid:{n}"));
-        stops.push([parent.clone(), name.into(), lat.into(), lon.into(), "1".into(), String::new(), String::new(), sloid.clone(), format!("85{n}")]);
-        stops.push([format!("{sloid}:0:1"), name.into(), lat.into(), lon.into(), String::new(), parent, String::new(), format!("{sloid}:0:1"), format!("85{n}")]);
-    }
-    let rows: Vec<Vec<&str>> = stops.iter().map(|r| r.iter().map(|f| f.as_str()).collect()).collect();
-    add(&mut swiss, "stops.txt", &rows.iter().map(|r| &r[..]).collect::<Vec<_>>());
-    add(&mut swiss, "trips.txt", &[&["B151", "DAILY", "cw1", "Wdorf", "", ""], &["B151", "DAILY", "cw2", "Wdorf", "", ""]]);
-    add(
-        &mut swiss,
-        "stop_times.txt",
-        &[
-            &["cw1", "10:00:00", "10:00:00", "ch:1:sloid:89010:0:1", "1"],
-            &["cw1", "10:05:00", "10:05:00", "ch:1:sloid:89011:0:1", "2"],
-            &["cw1", "10:10:00", "10:10:00", "ch:1:sloid:89012:0:1", "3"],
-            &["cw2", "11:00:00", "11:00:00", "ch:1:sloid:89013:0:1", "1"],
-            &["cw2", "11:05:00", "11:05:00", "ch:1:sloid:89010:0:1", "2"],
-            &["cw2", "11:10:00", "11:10:00", "ch:1:sloid:89011:0:1", "3"],
-        ],
-    );
-    add(
-        &mut german,
-        "stops.txt",
-        &[
-            &["de:08999:10", "Wdorf, Post", "47.5001", "9.5001", "", "", ""],
-            &["de:08999:11", "Wdorf, Mitte", "47.5051", "9.5051", "", "", ""],
+    let swiss = swiss_ec()
+        .ch_stops(&[
+            ("8589010", "Wdorf, Post", "47.5000", "9.5000", "", "", "89010:0:1", ""),
+            ("8589011", "Wdorf, Mitte", "47.5050", "9.5050", "", "", "89011:0:1", ""),
+            ("8589012", "Wdorf, Bahnhof", "47.5100", "9.5100", "", "", "89012:0:1", ""),
+            ("8589013", "Vdorf", "47.5300", "9.5000", "", "", "89013:0:1", ""),
+        ])
+        .trip("B151", "DAILY", "cw1", "Wdorf", "", "", "10:00@ch:1:sloid:89010:0:1, 10:05@ch:1:sloid:89011:0:1, 10:10@ch:1:sloid:89012:0:1")
+        .trip("B151", "DAILY", "cw2", "Wdorf", "", "", "11:00@ch:1:sloid:89013:0:1, 11:05@ch:1:sloid:89010:0:1, 11:10@ch:1:sloid:89011:0:1");
+    let german = german_ec()
+        .stops(&[
+            &["de:08999:10", "Wdorf, Post", "47.5001", "9.5001"],
+            &["de:08999:11", "Wdorf, Mitte", "47.5051", "9.5051"],
             // 110 m from the Swiss feed's "Wdorf, Bahnhof"
-            &["de:08999:12", "Wdorf Busbahnhof", "47.5110", "9.5100", "", "", ""],
-            &["de:08999:14", "Udorf", "47.4800", "9.5200", "", "", ""],
-        ],
-    );
-    add(&mut german, "trips.txt", &[&["B151", "DAILY", "dw1", "Wdorf", "", ""], &["B151", "DAILY", "dw2", "Wdorf", "", ""]]);
-    add(
-        &mut german,
-        "stop_times.txt",
-        &[
-            &["dw1", "10:00:00", "10:00:00", "de:08999:10", "1"],
-            &["dw1", "10:05:00", "10:05:00", "de:08999:11", "2"],
-            &["dw1", "10:13:00", "10:13:00", "de:08999:12", "3"],
-            &["dw2", "11:00:00", "11:00:00", "de:08999:14", "1"],
-            &["dw2", "11:05:00", "11:05:00", "de:08999:10", "2"],
-            &["dw2", "11:10:00", "11:10:00", "de:08999:11", "3"],
-        ],
-    );
-    let imp = import_feeds(&inputs_of(&dir, &swiss, &german), None).unwrap();
+            &["de:08999:12", "Wdorf Busbahnhof", "47.5110", "9.5100"],
+            &["de:08999:14", "Udorf", "47.4800", "9.5200"],
+        ])
+        .trip("B151", "DAILY", "dw1", "Wdorf", "", "", "10:00@de:08999:10, 10:05@de:08999:11, 10:13@de:08999:12")
+        .trip("B151", "DAILY", "dw2", "Wdorf", "", "", "11:00@de:08999:14, 11:05@de:08999:10, 11:10@de:08999:11");
+    let (imp, _) = run_feeds("bus-ends", &swiss, &german, None);
     let tt = &imp.timetable;
-    verify(tt).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
     // DELFI's bus is the Swiss feed's to its end, three minutes later at another stop of the station
     let c = trip(tt, "cw1");
     assert_eq!(calls(tt, c), ["Wdorf, Post", "Wdorf, Mitte", "Wdorf, Bahnhof"]);
@@ -790,46 +686,23 @@ fn a_bus_two_feeds_end_at_two_stops_of_one_place() {
 /// outline, not the stop's id or its feed.
 #[test]
 fn another_feeds_calls_inside_switzerland() {
-    let mut de = german();
-    let mut add = |name: &str, rows: &[&[&str]]| de.iter_mut().find(|f| f.0 == name).unwrap().1.push_str(&q(rows));
-    add(
-        "stops.txt",
-        &[
-            // DELFI's own stops in Switzerland, with no country in their ids
-            &["000320001", "Zurich Bus Station", "47.380855", "8.537436", "", "", "", ""],
-            &["000320002", "Basel SBB (Meret Oppenheim-Street)", "47.545929", "7.588816", "", "", "", ""],
-            // Büsingen: Germany, with Switzerland all around and a Swiss number
-            &["ch:1:sloid:1101300", "Büsingen, Kirche", "47.696150", "8.687697", "", "", "", ""],
-            // a station on the border (at Thayngen): the station and its track 1 inside, its track 2 just outside
-            &["de:08335:7777", "Grenzhalt", "47.6864445", "8.6634604", "1", "", "", ""],
-            &["de:08335:7777:1:1", "Grenzhalt", "47.6864445", "8.6634604", "", "de:08335:7777", "1", ""],
-            &["de:08335:7777:1:2", "Grenzhalt", "47.6863598", "8.6638377", "", "de:08335:7777", "2", ""],
-        ],
-    );
-    add("routes.txt", &[&["FLX", "DB-x", "N401", "", "3", "", ""]]);
-    add("trips.txt", &[&["FLX", "DAILY", "dflix", "Stuttgart", "", ""], &["FLX", "DAILY", "dgr1", "Zürich", "", ""], &["FLX", "DAILY", "dgr2", "Zürich", "", ""]]);
-    add(
-        "stop_times.txt",
-        &[
-            &["dflix", "01:00:00", "01:00:00", "de:08335:6554:1:2", "1"],
-            &["dflix", "01:45:00", "01:45:00", "ch:1:sloid:1101300", "2"],
-            &["dflix", "02:40:00", "02:45:00", "000320001", "3"],
-            &["dflix", "03:55:00", "04:00:00", "000320002", "4"],
-            &["dflix", "06:30:00", "06:30:00", "de:08111:6115:1:9", "5"],
-            &["dgr1", "07:00:00", "07:00:00", "de:08335:6554:1:2", "1"],
-            &["dgr1", "07:30:00", "07:30:00", "de:08335:7777:1:1", "2"],
-            &["dgr1", "08:30:00", "08:30:00", "000320001", "3"],
-            &["dgr2", "09:00:00", "09:00:00", "de:08335:6554:1:2", "1"],
-            &["dgr2", "09:30:00", "09:30:00", "de:08335:7777:1:2", "2"],
-            &["dgr2", "10:30:00", "10:30:00", "000320001", "3"],
-        ],
-    );
-    let dir = temp_dir("inland");
-    let inputs = inputs_of(&dir, &swiss(), &de);
-    let alone = import_feeds(&inputs[..1], None).unwrap().timetable;
-    let imp = import_feeds(&inputs, None).unwrap();
-    verify(&imp.timetable).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
+    let mut de = german().stops(&[
+        // DELFI's own stops in Switzerland, with no country in their ids
+        &["000320001", "Zurich Bus Station", "47.380855", "8.537436"],
+        &["000320002", "Basel SBB (Meret Oppenheim-Street)", "47.545929", "7.588816"],
+        // Büsingen: Germany, with Switzerland all around and a Swiss number
+        &["ch:1:sloid:1101300", "Büsingen, Kirche", "47.696150", "8.687697"],
+        // a station on the border (at Thayngen): the station and its track 1 inside, its track 2 just outside
+        &["de:08335:7777", "Grenzhalt", "47.6864445", "8.6634604", "1"],
+        &["de:08335:7777:1:1", "Grenzhalt", "47.6864445", "8.6634604", "", "de:08335:7777", "1"],
+        &["de:08335:7777:1:2", "Grenzhalt", "47.6863598", "8.6638377", "", "de:08335:7777", "2"],
+    ]);
+    de.file("routes.txt").push_str(&q(&[&["FLX", "DB-x", "N401", "", "3", "", ""]], 0));
+    let de = de
+        .trip("FLX", "DAILY", "dflix", "Stuttgart", "", "", "01:00@de:08335:6554:1:2, 01:45@ch:1:sloid:1101300, 02:40-02:45@000320001, 03:55-04:00@000320002, 06:30@de:08111:6115:1:9")
+        .trip("FLX", "DAILY", "dgr1", "Zürich", "", "", "07:00@de:08335:6554:1:2, 07:30@de:08335:7777:1:1, 08:30@000320001")
+        .trip("FLX", "DAILY", "dgr2", "Zürich", "", "", "09:00@de:08335:6554:1:2, 09:30@de:08335:7777:1:2, 10:30@000320001");
+    let (imp, alone) = run_feeds("inland", &swiss(), &de, None);
     let tt = &imp.timetable;
     let numbers = |t: TripIdx| tt.pattern_flags(tt.trips[t as usize].pattern).iter().map(|&f| inland_of(f)).collect::<Vec<_>>();
     let marked = |t: TripIdx| tt.patterns[tt.trips[t as usize].pattern as usize].marks & PATTERN_INLAND != 0;
@@ -875,20 +748,14 @@ fn another_feeds_calls_inside_switzerland() {
 }
 
 /// A feed imported alone, under the region table's word on inferred continuations.
-fn alone_of(name: &str, files: &[(&str, String)]) -> Imported {
+fn alone_of(name: &str, de: &Feed) -> Imported {
     let dir = temp_dir(name);
-    let input = inputs_of(&dir, &swiss_ec(), files).remove(1);
+    let input = inputs_of(&dir, &swiss_ec(), de).remove(1);
     assert!(input.infer_continuations);
     let imp = import_feeds(&[input], None).unwrap();
     verify(&imp.timetable).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     imp
-}
-
-fn next_on<'a>(tt: &'a Timetable, t: TripIdx, date: &str) -> Vec<&'a str> {
-    let mut v: Vec<&str> = tt.continuations_from(t).iter().filter(|x| tt.service_active(x.service, parse_date(date).unwrap())).map(|x| tt.trip_gtfs_id(x.to)).collect();
-    v.sort();
-    v
 }
 
 /// A feed that may have its continuations inferred has its trains in parts tied whatever the number or order of the
@@ -908,9 +775,8 @@ fn a_feed_alone_has_its_trains_in_parts_tied() {
 fn a_feed_alone_has_its_continuations_sorted() {
     let mut de = german_ec();
     // (the bus and a second trip of its block, from where it ends)
-    let trips = &mut de.iter_mut().find(|f| f.0 == "trips.txt").unwrap().1;
-    *trips = trips.replace(&q(&[&["B151", "DAILY", "dbus", "Zdorf", "", ""]]), &q(&[&["B151", "DAILY", "dbus", "Zdorf", "", "K9"], &["B151", "DAILY", "dbus2", "Ydorf", "", "K9"]]));
-    de.iter_mut().find(|f| f.0 == "stop_times.txt").unwrap().1.push_str(&q(&[&["dbus2", "09:40:00", "09:40:00", "de:08999:4", "1"], &["dbus2", "09:50:00", "09:50:00", "de:08999:3", "2"]]));
+    *de.file("trips.txt") = de.file("trips.txt").replace(&q(&[&["B151", "DAILY", "dbus", "Zdorf", "", ""]], 0), &q(&[&["B151", "DAILY", "dbus", "Zdorf", "", "K9"]], 0));
+    let de = de.trip("B151", "DAILY", "dbus2", "Ydorf", "", "K9", "09:40@de:08999:4, 09:50@de:08999:3");
     let imp = alone_of("alone-sorted", &de);
     let tt = &imp.timetable;
     assert_eq!(next_on(tt, trip(tt, "dbus"), MON), ["dbus2"]);
@@ -921,41 +787,19 @@ fn a_feed_alone_has_its_continuations_sorted() {
 /// A block is one vehicle: after a trip, it goes on as the block's next trip to leave that day, and no other.
 #[test]
 fn a_block_goes_on_as_its_next_trip_of_the_day() {
-    let mut de = files(
-        "DB-x",
-        &[&["B151", "DB-x", "151", "", "3"]],
-        "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code\r\n",
-        &[
-            &["de:08999:2", "Xdorf", "47.4401", "9.4001", "", "", ""],
-            &["de:08999:3", "Ydorf", "47.4501", "9.4301", "", "", ""],
-            &["de:08999:4", "Zdorf", "47.4600", "9.4600", "", "", ""],
-            &["de:08999:5", "Wdorf", "47.4700", "9.4900", "", "", ""],
-        ],
-        &[
-            &["B151", "DAILY", "x1", "Ydorf", "", "K1"],
-            &["B151", "DAILY", "y1", "Zdorf", "", "K1"],
-            &["B151", "DAILY", "y2", "Wdorf", "", "K1"],
-            &["B151", "DAILY", "x2", "Ydorf", "", "K1"],
-            &["B151", "WK", "z1", "Zdorf", "", "K1"],
-            &["B151", "DAILY", "z2", "Wdorf", "", "K1"],
-        ],
-        &[
-            &["x1", "09:00:00", "09:00:00", "de:08999:2", "1"],
-            &["x1", "10:00:00", "10:00:00", "de:08999:3", "2"],
-            &["y1", "10:05:00", "10:05:00", "de:08999:3", "1"],
-            &["y1", "10:30:00", "10:30:00", "de:08999:4", "2"],
-            &["y2", "10:10:00", "10:10:00", "de:08999:3", "1"],
-            &["y2", "10:40:00", "10:40:00", "de:08999:5", "2"],
-            &["x2", "11:00:00", "11:00:00", "de:08999:2", "1"],
-            &["x2", "12:00:00", "12:00:00", "de:08999:3", "2"],
-            &["z1", "12:05:00", "12:05:00", "de:08999:3", "1"],
-            &["z1", "12:30:00", "12:30:00", "de:08999:4", "2"],
-            &["z2", "12:10:00", "12:10:00", "de:08999:3", "1"],
-            &["z2", "12:40:00", "12:40:00", "de:08999:5", "2"],
-        ],
-        "delfi",
-    );
-    de.iter_mut().find(|f| f.0 == "calendar.txt").unwrap().1.push_str(&q(&[&["WK", "1", "1", "1", "1", "1", "0", "0", "20260101", "20260131"]]));
+    let de = Feed::new("delfi", "delfi", ("DB-x", "DB-x", "Europe/Zurich"), ROUTES_PLAIN, &[&["B151", "DB-x", "151", "", "3"]], DE_STOPS, 7, "20260131", true)
+        .stops(&[
+            &["de:08999:2", "Xdorf", "47.4401", "9.4001"],
+            &["de:08999:3", "Ydorf", "47.4501", "9.4301"],
+            &["de:08999:4", "Zdorf", "47.4600", "9.4600"],
+            &["de:08999:5", "Wdorf", "47.4700", "9.4900"],
+        ])
+        .trip("B151", "DAILY", "x1", "Ydorf", "", "K1", "09:00@de:08999:2, 10:00@de:08999:3")
+        .trip("B151", "DAILY", "y1", "Zdorf", "", "K1", "10:05@de:08999:3, 10:30@de:08999:4")
+        .trip("B151", "DAILY", "y2", "Wdorf", "", "K1", "10:10@de:08999:3, 10:40@de:08999:5")
+        .trip("B151", "DAILY", "x2", "Ydorf", "", "K1", "11:00@de:08999:2, 12:00@de:08999:3")
+        .trip("B151", "WK", "z1", "Zdorf", "", "K1", "12:05@de:08999:3, 12:30@de:08999:4")
+        .trip("B151", "DAILY", "z2", "Wdorf", "", "K1", "12:10@de:08999:3, 12:40@de:08999:5");
     let imp = alone_of("block", &de);
     let tt = &imp.timetable;
     // y2 leaves after y1 on every day x1 runs: the vehicle is y1's

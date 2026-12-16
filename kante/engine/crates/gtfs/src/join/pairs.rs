@@ -81,15 +81,13 @@ pub struct PairStats {
 
 impl PairStats {
     fn add(&mut self, o: &PairStats) {
-        self.number_candidates += o.number_candidates;
-        self.number_not_aligned += o.number_not_aligned;
-        self.number_no_common_day += o.number_no_common_day;
-        self.time_candidates += o.time_candidates;
-        self.time_not_aligned += o.time_not_aligned;
-        self.time_no_common_day += o.time_no_common_day;
-        self.time_same_line += o.time_same_line;
-        self.time_by_stretch += o.time_by_stretch;
-        self.time_other_line += o.time_other_line;
+        for (a, b) in [
+            (&mut self.number_candidates, o.number_candidates), (&mut self.number_not_aligned, o.number_not_aligned), (&mut self.number_no_common_day, o.number_no_common_day),
+            (&mut self.time_candidates, o.time_candidates), (&mut self.time_not_aligned, o.time_not_aligned), (&mut self.time_no_common_day, o.time_no_common_day),
+            (&mut self.time_same_line, o.time_same_line), (&mut self.time_by_stretch, o.time_by_stretch), (&mut self.time_other_line, o.time_other_line),
+        ] {
+            *a += b;
+        }
     }
 }
 

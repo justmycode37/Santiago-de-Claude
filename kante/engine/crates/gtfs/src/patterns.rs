@@ -1,4 +1,5 @@
-//! From stop times to RAPTOR patterns: repair a trip's times, and group trips into non-overtaking patterns.
+//! From raw stop-time rows to RAPTOR patterns: index the rows per trip, repair
+//! times, and group trips into non-overtaking patterns.
 
 use crate::runs::Runs;
 use crate::stop_times::{StRow, MISSING};
@@ -37,9 +38,12 @@ fn runs(rows: &[StRow], n_trips: usize) -> Option<(Vec<u32>, Vec<u32>)> {
     Some((first, len))
 }
 
-/// Make the rows of every trip contiguous and ordered by `stop_sequence`: for a file that is not (the feeds seen
-/// so far are, and are read trip by trip instead: `runs::Compactor`).
+/// Make the rows of every trip contiguous and ordered by `stop_sequence`.
+/// The national feed already is, so the common case is one linear scan.
 pub fn group_rows(rows: &mut Vec<StRow>, n_trips: usize) -> Grouped {
+    if let Some((first, len)) = runs(rows, n_trips) {
+        return Grouped { first, len, duplicate_seq: 0 };
+    }
     rows.par_sort_by_key(|r| (r.trip, r.seq()));
     let before = rows.len();
     rows.dedup_by(|b, a| a.trip == b.trip && a.seq() == b.seq());
@@ -232,9 +236,14 @@ mod tests {
     }
 
     #[test]
-    fn resort() {
+    fn grouping_and_resort() {
+        let mut rows = vec![row(1, 5, 1, 10, 10), row(1, 6, 2, 20, 20), row(0, 5, 1, 0, 0), row(0, 6, 4, 5, 5)];
+        let g = group_rows(&mut rows, 3);
+        assert_eq!((g.first.clone(), g.len.clone()), (vec![2, 0, NONE], vec![2, 2, 0]));
+
         // Interleaved trips, descending sequence and a duplicate.
-        let mut rows = vec![row(1, 6, 2, 20, 20), row(0, 5, 1, 0, 0), row(1, 5, 1, 10, 10), row(0, 6, 4, 5, 5), row(0, 7, 4, 6, 6)];
+        let mut rows =
+            vec![row(1, 6, 2, 20, 20), row(0, 5, 1, 0, 0), row(1, 5, 1, 10, 10), row(0, 6, 4, 5, 5), row(0, 7, 4, 6, 6)];
         let g = group_rows(&mut rows, 2);
         assert_eq!(g.duplicate_seq, 1);
         assert_eq!((g.first, g.len), (vec![0, 2], vec![2, 2]));

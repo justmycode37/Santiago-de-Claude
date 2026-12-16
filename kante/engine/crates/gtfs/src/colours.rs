@@ -5,8 +5,9 @@
 //!
 //! The formats, each with its key of a line:
 //!
-//! - `kante-colours`: Switzerland's list, made by `tools/build-line-colors.mts` (`tools/line-colors.tsv`). Rows of
-//!   `operator<TAB>number<TAB>RRGGBB[ TTTTTT]<TAB>[place;place…]`: the operator as the feed's `agency_name` writes
+//! - `kante-colours`: Switzerland's list, made by `tools/build-line-colors.mts` (`tools/line-colors.tsv`). Rows are
+//!   either packed per operator (`operator<TAB>number=RRGGBB[ TTTTTT][@place;place…][|…]…`) or one line per row
+//!   (`operator<TAB>number<TAB>RRGGBB[ TTTTTT][<TAB>place;place…]`): the operator as the feed's `agency_name` writes
 //!   it (case aside), the line's number as the app has always written it ([`refs`]), and, for an operator that has
 //!   several lines of one number, the places each goes to (its rides' headsigns). Number `*`: the operator's other
 //!   lines.
@@ -96,21 +97,39 @@ impl List {
 
     fn kante(bytes: &[u8]) -> Result<List> {
         let mut out: FxHashMap<String, FxHashMap<String, Vec<Alt>>> = FxHashMap::default();
+        let push_alt = |alts: &mut Vec<Alt>, colour: &str, places: &str, line_no: usize| -> Result<()> {
+            // (as written: white is a colour here, Zürich's white buses', not GTFS's "none")
+            let (bg, text) = colour.split_once(' ').map_or((colour, None), |(b, t)| (b, Some(t)));
+            let (Some(c), Some(t)) = (parse_rgb(bg), text.map_or(Some(None), |t| parse_rgb(t).map(Some))) else {
+                bail!("line {line_no}: no colour {colour:?}");
+            };
+            let mut colors = [1, c[0], c[1], c[2], 0, 0, 0, 0];
+            if let Some(t) = t {
+                colors[4..].copy_from_slice(&[1, t[0], t[1], t[2]]);
+            }
+            alts.push(Alt { colors, places: places.split(';').filter(|s| !s.is_empty()).map(str::to_string).collect() });
+            Ok(())
+        };
         for (n, line) in std::str::from_utf8(bytes)?.lines().enumerate() {
             if line.trim().is_empty() || line.starts_with('#') {
                 continue;
             }
             let f: Vec<&str> = line.split('\t').collect();
-            let (Some(op), Some(number), Some(colour)) = (f.first(), f.get(1), f.get(2)) else { bail!("line {}: {line:?}", n + 1) };
-            // (as written: white is a colour here, Zürich's white buses', not GTFS's "none")
-            let (bg, text) = colour.split_once(' ').map_or((*colour, None), |(b, t)| (b, Some(t)));
-            let (Some(c), Some(t)) = (parse_rgb(bg), text.map_or(Some(None), |t| parse_rgb(t).map(Some))) else { bail!("line {}: no colour {colour:?}", n + 1) };
-            let mut colors = [1, c[0], c[1], c[2], 0, 0, 0, 0];
-            if let Some(t) = t {
-                colors[4..].copy_from_slice(&[1, t[0], t[1], t[2]]);
+            let by_num = out.entry(f[0].trim().to_lowercase()).or_default();
+            if f.len() >= 2 && f[1].contains('=') {
+                for item in &f[1..] {
+                    let Some((num, spec)) = item.split_once('=') else { bail!("line {}: {line:?}", n + 1) };
+                    let alts = by_num.entry(num.to_string()).or_default();
+                    for alt in spec.split('|') {
+                        let (col, pl) = alt.split_once('@').unwrap_or((alt, ""));
+                        push_alt(alts, col, pl, n + 1)?;
+                    }
+                }
+            } else if let (Some(&num), Some(&col)) = (f.get(1), f.get(2)) {
+                push_alt(by_num.entry(num.to_string()).or_default(), col, f.get(3).copied().unwrap_or(""), n + 1)?;
+            } else {
+                bail!("line {}: {line:?}", n + 1);
             }
-            let places = f.get(3).map(|p| p.split(';').filter(|s| !s.is_empty()).map(str::to_string).collect()).unwrap_or_default();
-            out.entry(op.trim().to_lowercase()).or_default().entry(number.to_string()).or_default().push(Alt { colors, places });
         }
         Ok(List::Kante(out))
     }
@@ -338,6 +357,10 @@ mod tests {
         let List::Kante(m) = List::kante(b"BLS AG (bls)\tS6\t0066B3\tLuzern;Langnau i.E.\nBLS AG (bls)\tS6\tE64C50\tBern\nafa bus ag\tM45\tFFFAD3 470934\n").unwrap() else {
             panic!()
         };
+        let List::Kante(packed) = List::kante(b"BLS AG (bls)\tS6=0066B3@Luzern;Langnau i.E.|E64C50@Bern\nafa bus ag\tM45=FFFAD3 470934\n").unwrap() else {
+            panic!()
+        };
+        assert_eq!(packed, m);
         assert_eq!(m["bls ag (bls)"]["S6"].len(), 2);
         assert_eq!(m["afa bus ag"]["M45"][0].colors, [1, 0xFF, 0xFA, 0xD3, 1, 0x47, 0x09, 0x34]);
         assert!(List::kante(b"x\t1\tnot a colour\n").is_err());

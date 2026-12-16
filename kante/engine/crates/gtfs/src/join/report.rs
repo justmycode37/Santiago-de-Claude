@@ -218,19 +218,26 @@ impl fmt::Display for JoinReport {
         writeln!(f, "  in-seat continuations at cuts: {}; trip aliases: {}; trains chained end to end: {}", self.continuations, self.aliases, self.chain_links)?;
         writeln!(f, "  calls with the platform the other feed's copy of the trip names: {}", self.call_stops)?;
         if !self.inland.is_empty() {
-            let sum = |of: &dyn Fn(&InlandLine) -> u64, region: &str, feed: Option<u8>| self.inland.iter().filter(|l| l.region == region && feed.is_none_or(|x| x == l.feed)).map(of).sum::<u64>();
+            let sum = |region: &str, feed: Option<u8>| {
+                self.inland
+                    .iter()
+                    .filter(|l| l.region == region && feed.is_none_or(|x| x == l.feed))
+                    .fold([0u64; 4], |a, l| [a[0] + l.trips, a[1] + l.patterns, a[2] + l.trips_twice, a[3] + l.patterns_twice])
+            };
             let mut regions: Vec<&str> = self.inland.iter().map(|l| l.region.as_str()).collect();
             regions.sort_unstable();
             regions.dedup();
             for r in regions {
+                let a = sum(r, None);
                 writeln!(f, "\nrides inside {r} are its own feeds' alone: trips of other feeds that call inside (and of them, those that call inside twice or more: no ride between those calls)")?;
-                writeln!(f, "  all: {} trips of {} patterns ({} of {})", sum(&|l| l.trips, r, None), sum(&|l| l.patterns, r, None), sum(&|l| l.trips_twice, r, None), sum(&|l| l.patterns_twice, r, None))?;
+                writeln!(f, "  all: {} trips of {} patterns ({} of {})", a[0], a[1], a[2], a[3])?;
                 let mut feeds: Vec<u8> = self.inland.iter().filter(|l| l.region == r).map(|l| l.feed).collect();
                 feeds.sort_unstable();
                 feeds.dedup();
                 for x in feeds {
+                    let a = sum(r, Some(x));
                     let name = self.feeds.get(x as usize).map_or("?", |l| l.id.as_str());
-                    writeln!(f, "  {name}: {} trips of {} patterns ({} of {})", sum(&|l| l.trips, r, Some(x)), sum(&|l| l.patterns, r, Some(x)), sum(&|l| l.trips_twice, r, Some(x)), sum(&|l| l.patterns_twice, r, Some(x)))?;
+                    writeln!(f, "  {name}: {} trips of {} patterns ({} of {})", a[0], a[1], a[2], a[3])?;
                     for l in self.inland.iter().filter(|l| l.region == r && l.feed == x) {
                         writeln!(f, "    {}: {} trips of {} patterns ({} of {})", if l.operator.is_empty() { "(no name)" } else { &l.operator }, l.trips, l.patterns, l.trips_twice, l.patterns_twice)?;
                     }

@@ -22,8 +22,8 @@ pub(crate) mod stations;
 use crate::import::{Builder, FeedData};
 use crate::runs::call_stop;
 use crate::FeedKind;
+use kante_core::geo::grid::CellGrid;
 use kante_core::*;
-use rustc_hash::FxHashMap;
 
 /// A trip row of a feed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -169,35 +169,23 @@ impl<'a> FeedCtx<'a> {
     }
 }
 
-/// Uniform degree-cell spatial index shared across station matching and reporting.
-pub(crate) struct Grid {
-    scale: f64,
-    pub cells: FxHashMap<(i32, i32), Vec<u32>>,
+/// Uniform degree-cell spatial index (`kante_core::geo::grid::CellGrid`) shared across station matching and reporting.
+pub(crate) fn grid_of(scale: f64, pts: impl IntoIterator<Item = (u32, LatLon)>) -> CellGrid<u32> {
+    let mut g = CellGrid::new(1.0 / scale);
+    for (id, p) in pts {
+        if !p.is_none() {
+            g.insert(p.lat_deg(), p.lon_deg(), id);
+        }
+    }
+    g
 }
 
-impl Grid {
-    pub fn new(scale: f64, pts: impl IntoIterator<Item = (u32, LatLon)>) -> Self {
-        let mut cells: FxHashMap<(i32, i32), Vec<u32>> = FxHashMap::default();
-        for (id, p) in pts {
-            if !p.is_none() {
-                cells.entry(Self::cell(scale, p)).or_default().push(id);
-            }
-        }
-        Self { scale, cells }
-    }
-    #[inline]
-    fn cell(scale: f64, p: LatLon) -> (i32, i32) {
-        ((p.lat_deg() * scale).floor() as i32, (p.lon_deg() * scale).floor() as i32)
-    }
-    pub fn near(&self, p: LatLon, reach: i32, mut f: impl FnMut(u32)) {
-        let (cy, cx) = Self::cell(self.scale, p);
-        for y in cy - reach..=cy + reach {
-            for x in cx - reach..=cx + reach {
-                if let Some(v) = self.cells.get(&(y, x)) {
-                    for &id in v {
-                        f(id);
-                    }
-                }
+pub(crate) fn grid_near(g: &CellGrid<u32>, p: LatLon, reach: i32, mut f: impl FnMut(u32)) {
+    let (cy, cx) = g.cell_of(p.lat_deg(), p.lon_deg());
+    for y in cy - reach..=cy + reach {
+        for x in cx - reach..=cx + reach {
+            for &id in g.cell((y, x)) {
+                f(id);
             }
         }
     }
@@ -226,24 +214,12 @@ pub(crate) fn shift_days(days: &[u64], k: i32, n_days: u32) -> Vec<u64> {
     out
 }
 
-pub(crate) fn and_days(a: &[u64], b: &[u64]) -> Vec<u64> {
-    a.iter().zip(b).map(|(x, y)| x & y).collect()
-}
-pub(crate) fn or_into(a: &mut [u64], b: &[u64]) {
-    for (x, y) in a.iter_mut().zip(b) {
-        *x |= y;
-    }
-}
-pub(crate) fn any_day(a: &[u64]) -> bool {
-    a.iter().any(|&w| w != 0)
-}
-pub(crate) fn count_days(a: &[u64]) -> u32 {
-    a.iter().map(|w| w.count_ones()).sum()
-}
+pub(crate) fn and_days(a: &[u64], b: &[u64]) -> Vec<u64> { a.iter().zip(b).map(|(x, y)| x & y).collect() }
+pub(crate) fn or_into(a: &mut [u64], b: &[u64]) { a.iter_mut().zip(b).for_each(|(x, y)| *x |= y); }
+pub(crate) fn any_day(a: &[u64]) -> bool { a.iter().any(|&w| w != 0) }
+pub(crate) fn count_days(a: &[u64]) -> u32 { a.iter().map(|w| w.count_ones()).sum() }
 /// The days trip row `t` runs.
-pub(crate) fn days_of<'b>(b: &'b Builder, feeds: &[FeedCtx], t: Tk) -> &'b [u64] {
-    b.days(feeds[t.feed as usize].service(t.row))
-}
+pub(crate) fn days_of<'b>(b: &'b Builder, feeds: &[FeedCtx], t: Tk) -> &'b [u64] { b.days(feeds[t.feed as usize].service(t.row)) }
 
 #[cfg(test)]
 mod tests {

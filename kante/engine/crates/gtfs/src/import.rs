@@ -9,7 +9,7 @@ use crate::join::cut::{self, Decided, FeedEnds, Resolver, Seg};
 use crate::join::pairs::{self, PairStats};
 use crate::join::report::{FeedLine, InlandLine, JoinReport, Unjoined};
 use crate::join::stations::{self, How, Overrides, Places};
-use crate::join::{CtxParts, FeedCtx, Grid, Tk, TripIndex, UNUSABLE};
+use crate::join::{and_days, any_day, count_days, grid_near, grid_of, or_into, shift_days, CtxParts, FeedCtx, Tk, TripIndex, UNUSABLE};
 use crate::patterns::{self, Unit};
 use crate::registry::Zhv;
 use crate::report::ImportReport;
@@ -1811,11 +1811,9 @@ impl Builder {
         }
         let mut days = self.days(first).to_vec();
         for s in rest {
-            for (d, o) in days.iter_mut().zip(self.days(s)) {
-                *d &= o;
-            }
+            days = and_days(&days, self.days(s));
         }
-        days.iter().any(|&w| w != 0).then(|| self.service_of(&days))
+        any_day(&days).then(|| self.service_of(&days))
     }
 
     // ---- stations' names
@@ -1924,13 +1922,13 @@ impl Builder {
             let country = self.station_keys[ours.station as usize].1;
             let owns = |f: FeedIdx| res.feeds[f as usize].owns(country);
             if theirs.station == ours.station && ours.label.is_empty() && !theirs.label.is_empty() && owns(feed) && !owns(self.trips[trip as usize].feed) {
-                crate::join::or_into(offers.entry((trip, pos, stop, feed)).or_insert_with(|| vec![0; self.words]), &days);
+                or_into(offers.entry((trip, pos, stop, feed)).or_insert_with(|| vec![0; self.words]), &days);
             }
         }
         for ((trip, pos, stop, feed), days) in offers {
             let runs = self.days(self.trips[trip as usize].service);
-            let days: Vec<u64> = days.iter().zip(runs).map(|(d, r)| d & r).collect();
-            if days.iter().any(|&w| w != 0) {
+            let days = and_days(&days, runs);
+            if any_day(&days) {
                 // (every day the trip runs says the same with less)
                 let service = if days.as_slice() == runs { NONE } else { self.service_of(&days) };
                 self.call_stops.push(CallStop { trip, stop, service, pos, feed, pad: 0 });
@@ -2089,8 +2087,8 @@ impl Builder {
                     let wait = (y0 + ry[1]) - (x0 + rx[rx.len() - 2]);
                     // (a day apart where one feed counts a run past midnight to the day before)
                     let Some(k) = [0, 1, -1].into_iter().find(|k| (0..=CHAIN_WAIT).contains(&(wait + k * 86_400))) else { continue };
-                    let common = crate::join::and_days(self.days(self.trips[x as usize].service), &crate::join::shift_days(self.days(self.trips[y as usize].service), -k, self.n_days));
-                    if crate::join::any_day(&common) {
+                    let common = and_days(self.days(self.trips[x as usize].service), &shift_days(self.days(self.trips[y as usize].service), -k, self.n_days));
+                    if any_day(&common) {
                         let service = self.service_of(&common);
                         self.continuations.push(Continuation { from: x, to: y, service });
                         linked.insert((x, y));
@@ -2107,7 +2105,7 @@ impl Builder {
     /// The timetable: the index of patterns by stop, the stops' modes and the stations' weights are made here.
     /// `feed_version`: the first feed's.
     pub fn finish(mut self, feed_version: String) -> Timetable {
-        let service_days: Vec<u32> = (0..self.n_services()).map(|s| self.days(s as u32).iter().map(|w| w.count_ones()).sum()).collect();
+        let service_days: Vec<u32> = (0..self.n_services()).map(|s| count_days(self.days(s as u32))).collect();
         // (a station's weight is its departures a day: each feed's over that feed's own days)
         let mut stop_weight: Vec<Vec<f64>> = self.feed_pats.iter().map(|_| vec![0f64; self.stops.len()]).collect();
         let mut counts = vec![0u32; self.stops.len() + 1];
@@ -2291,8 +2289,8 @@ fn block_links(data: &FeedData, station_of_row: &[u32], days: &dyn Fn(u32) -> Ve
                     continue;
                 }
                 let rest = open.get_or_insert_with(|| days(a));
-                let next: Vec<u64> = days(b).iter().zip(rest.iter()).map(|(x, y)| x & y).collect();
-                if next.iter().all(|&w| w == 0) {
+                let next = and_days(&days(b), rest);
+                if !any_day(&next) {
                     continue;
                 }
                 for (r, n) in rest.iter_mut().zip(&next) {
@@ -2301,7 +2299,7 @@ fn block_links(data: &FeedData, station_of_row: &[u32], days: &dyn Fn(u32) -> Ve
                 if station_of_row[call_stop(runs.calls(b)[0]) as usize] == end {
                     out.push((a, b, next));
                 }
-                if rest.iter().all(|&w| w == 0) {
+                if !any_day(rest) {
                     break;
                 }
             }
@@ -2787,7 +2785,7 @@ impl JoinReport {
         for ctx in ctxs {
             let (days, mut seq_days) = ((ctx.data.end - ctx.data.start + 1) as f64, vec![0u64; ctx.data.runs.seqs.len()]);
             for (row, _) in ctx.trips.mode.iter().enumerate().filter(|(_, &m)| m == Mode::Rail as u8) {
-                seq_days[ctx.data.runs.seq[row] as usize] += crate::join::count_days(b.days(ctx.service(row as u32))) as u64;
+                seq_days[ctx.data.runs.seq[row] as usize] += count_days(b.days(ctx.service(row as u32))) as u64;
             }
             for (seq, &d) in seq_days.iter().enumerate().filter(|(_, &d)| d > 0) {
                 let st = ctx.trips.seq_stations(seq as u32);
@@ -2797,7 +2795,7 @@ impl JoinReport {
             }
         }
         // the train stations of every feed, on a grid of about two kilometres
-        let grid = Grid::new(50.0, b.stations.iter().enumerate().filter(|&(st, _)| places.rail[st]).map(|(st, s)| (st as u32, s.pos)));
+        let grid = grid_of(50.0, b.stations.iter().enumerate().filter(|&(st, _)| places.rail[st]).map(|(st, s)| (st as u32, s.pos)));
         let mut found = Vec::new();
         for (st, station) in b.stations.iter().enumerate() {
             let country = b.station_keys[st].1;
@@ -2809,7 +2807,7 @@ impl JoinReport {
                 continue;
             }
             let mut has_near = false;
-            grid.near(station.pos, 1, |o| {
+            grid_near(&grid, station.pos, 1, |o| {
                 if places.feeds_at[o as usize] & (1 << owner) != 0 && b.stations[o as usize].pos.dist_m(&station.pos) <= 2000.0 {
                     has_near = true;
                 }

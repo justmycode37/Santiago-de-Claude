@@ -32,7 +32,7 @@
 //! "Bietingen, Zoll" is DELFI's "Bietingen, Zoll", which is shown as "Gottmadingen Bietingen, Zoll").
 
 use super::pairs::Pair;
-use super::{FeedCtx, Grid, RAIL};
+use super::{grid_near, grid_of, FeedCtx, RAIL};
 use crate::ifopt::{is_registry_id, Local, LocalStation};
 use crate::import::{Builder, Station, Stop};
 use kante_core::*;
@@ -239,7 +239,7 @@ pub(crate) fn by_key_and_name(b: &Builder, places: &Places, own: Owners, local: 
         }
     }
     // by name: the stations there are, on a grid of about a kilometre
-    let grid = Grid::new(100.0, b.stations.iter().enumerate().map(|(st, s)| (st as u32, s.pos)));
+    let grid = grid_of(100.0, b.stations.iter().enumerate().map(|(st, s)| (st as u32, s.pos)));
     // (a name: as shown, and as written where that is another; the same when one of the one is one of the other)
     let written = b.names_as_written();
     let same = |a: &[String; 2], b: &[String; 2]| a.iter().any(|x| !x.is_empty() && b.contains(x));
@@ -255,7 +255,7 @@ pub(crate) fn by_key_and_name(b: &Builder, places: &Places, own: Owners, local: 
         }
         let rail_name = [rail_name_key(&ls.name), rail_name_key(&ls.written)];
         let (reach, limit) = if rail[i] { (4, RAIL_NAME_M) } else { (1, NAME_M) };
-        grid.near(ls.pos, reach, |st| {
+        grid_near(&grid, ls.pos, reach, |st| {
             let e = &b.stations[st as usize];
             // a train station is a train station, and the bus stop in front of it ("X, Bahnhof") is not it
             if rail[i] != places.rail[st as usize] {
@@ -287,13 +287,10 @@ pub(crate) fn by_key_and_name(b: &Builder, places: &Places, own: Owners, local: 
 /// [`RAIL_CALLS_M`] of each other ([`super::pairs::Soft`]). `rail`: per local station, trains call there.
 pub(crate) fn near_rail(b: &Builder, places: &Places, own: Owners, local: &Local, rail: &[bool], n_there: u32, target: &[Option<(u32, How)>]) -> super::pairs::Soft {
     let taken: FxHashSet<u32> = target.iter().flatten().map(|t| t.0).collect();
-    let grid = Grid::new(25.0, (0..n_there).filter(|&st| places.rail[st as usize] && !taken.contains(&st)).map(|st| (st, b.stations[st as usize].pos)));
+    let grid = grid_of(25.0, (0..n_there).filter(|&st| places.rail[st as usize] && !taken.contains(&st)).map(|st| (st, b.stations[st as usize].pos)));
     let mut near = super::pairs::Soft::default();
-    for (i, ls) in local.stations.iter().enumerate() {
-        if target[i].is_some() || !rail[i] || ls.pos.is_none() {
-            continue;
-        }
-        grid.near(ls.pos, 1, |st| {
+    for (i, ls) in local.stations.iter().enumerate().filter(|&(i, ls)| target[i].is_none() && rail[i] && !ls.pos.is_none()) {
+        grid_near(&grid, ls.pos, 1, |st| {
             if b.stations[st as usize].pos.dist_m(&ls.pos) <= RAIL_CALLS_M && !own.keys_differ(b, ls, st) {
                 near.insert((st, n_there + i as u32));
             }
@@ -306,14 +303,13 @@ pub(crate) fn near_rail(b: &Builder, places: &Places, own: Owners, local: &Local
 /// ([`super::pairs::Soft`]): not one station, but one place for a journey that begins or ends there.
 pub(crate) fn near_other_feed(b: &Builder, places: &Places) -> super::pairs::Soft {
     // only where more than one feed is: the stations of two feeds, or of one beside another's
-    let grid = Grid::new(200.0, b.stations.iter().enumerate().filter(|&(st, _)| places.feeds_at.get(st).is_some_and(|&m| m != 0)).map(|(st, s)| (st as u32, s.pos)));
+    let grid = grid_of(200.0, b.stations.iter().enumerate().filter(|&(st, _)| places.feeds_at.get(st).is_some_and(|&m| m != 0)).map(|(st, s)| (st as u32, s.pos)));
     let mut near = super::pairs::Soft::default();
-    for (&(cy, cx), here) in &grid.cells {
+    for ((cy, cx), here) in grid.cells() {
         for y in cy - 1..=cy + 1 {
             for x in cx - 1..=cx + 1 {
-                let Some(there) = grid.cells.get(&(y, x)) else { continue };
                 for &s1 in here {
-                    for &s2 in there {
+                    for &s2 in grid.cell((y, x)) {
                         if s1 < s2 && (places.feeds_at[s1 as usize] | places.feeds_at[s2 as usize]).count_ones() >= 2 && b.stations[s1 as usize].pos.dist_m(&b.stations[s2 as usize].pos) <= SAME_PLACE_M {
                             near.insert((s1, s2));
                             near.insert((s2, s1));

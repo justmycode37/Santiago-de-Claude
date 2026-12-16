@@ -31,13 +31,22 @@ check(fallbackColorOf('Schweizerische Bundesbahnen SBB', 'sbb') === sbb && fallb
 
 console.log('every colour can be read and seen');
 const NIGHT = '#16191E';
-// Switzerland's list: operator, number, colour, [places]
-const rows = readFileSync(new URL('./line-colors.tsv', import.meta.url), 'utf8').split('\n')
+// Switzerland's list: packed per operator (operator<TAB>number=colour[@places][|…]…)
+const lines = readFileSync(new URL('./line-colors.tsv', import.meta.url), 'utf8').split('\n')
   .filter((l) => l && !l.startsWith('#')).map((l) => l.replace(/\r$/, '').split('\t'));
+const rows = lines.flatMap(([op, ...items]) => items.flatMap((it) => {
+  const eq = it.indexOf('=');
+  if (eq <= 0) return [[op, it]];
+  const ref = it.slice(0, eq), spec = it.slice(eq + 1);
+  return spec.split('|').map((alt) => {
+    const at = alt.indexOf('@');
+    return at >= 0 ? [op, ref, alt.slice(0, at), alt.slice(at + 1)] : [op, ref, alt];
+  });
+}));
 const all = new Set(rows.map((r) => r[2]));
 check(all.size > 200, `the list has colours (${all.size} different ones, ${new Set(rows.map((r) => r[0])).size} operators)`);
 check([...all].every((v) => /^[0-9A-F]{6}( [0-9A-F]{6})?$/.test(v)), 'each is "RRGGBB" or "RRGGBB TTTTTT"');
-check(rows.every((r) => r.length === 3 || (r.length === 4 && r[3].split(';').every(Boolean))), 'each row is operator, number, colour and maybe where it goes');
+check(lines.every((l) => l.length >= 2) && rows.every((r) => r.length === 3 || (r.length === 4 && r[3].split(';').every(Boolean))), 'each row is operator, number, colour and maybe where it goes');
 check(rows.every((r) => r[0] === r[0].toLowerCase().trim()), 'operators are in lower case');
 const colours = [...all].map((v) => { const [bg, text] = v.split(' '); return colorsOf('#' + bg, text ? '#' + text : null); });
 colours.push(colorsOf('#FFFFFF'), colorsOf('#000000'), colorsOf('#FFFF00'), colorsOf('#16191E'), plain, sbb);

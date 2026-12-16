@@ -14,11 +14,11 @@
 //!
 //! Every number is one of the station's own country (`kante_core::uic_country`: 80 Germany, 81 Austria).
 
+use crate::infra::{xml_attr, xml_walk, XmlEv};
 use crate::join::stations::words;
 use crate::{registry::Zhv, zipio};
 use anyhow::{Context, Result};
 use kante_core::{LatLon, Mode, StationIdx, Timetable};
-use quick_xml::{events::Event, Reader};
 use rustc_hash::FxHashMap;
 use std::fmt;
 use std::io::BufRead;
@@ -87,54 +87,38 @@ pub(crate) fn read_ibnr(text: &str) -> Vec<Entry> {
 ///
 /// [`read_openstation`] of the document itself.
 fn parse_openstation<R: BufRead>(r: R) -> Result<FxHashMap<String, u32>> {
-    let mut reader = Reader::from_reader(r);
-    reader.config_mut().check_end_names = false;
-    // the elements open; the station being read, at its depth in `path`, with its first number
-    let (mut buf, mut text, mut key, mut path) = (Vec::with_capacity(4096), String::with_capacity(64), String::with_capacity(16), Vec::<String>::new());
-    let mut station: Option<(usize, String, u32)> = None;
-    let mut out: FxHashMap<String, u32> = FxHashMap::default();
-    loop {
-        match reader.read_event_into(&mut buf).with_context(|| format!("XML error at byte {}", reader.buffer_position()))? {
-            Event::Start(e) => {
-                let name = e.local_name().as_ref().to_string();
-                if name == "StopPlace" && station.is_none() {
-                    let id = e.try_get_attribute("id").ok().flatten().map(|a| a.value.into_owned()).unwrap_or_default();
-                    station = Some((path.len(), id.strip_prefix("dhid:").map(|v| kante_core::station_key_of(v, 0).0).unwrap_or_default(), 0));
-                }
-                path.push(name);
-                text.clear();
-            }
-            Event::Text(t) => text.push_str(&t),
-            Event::End(_) => {
-                let n = path.len();
-                // (the station's own keys: StopPlace > keyList > KeyValue > Key or Value, not its quays')
-                if let Some((d, _, num)) = station.as_mut() {
-                    let own = n == *d + 4 && path[*d + 1] == "keyList" && path[*d + 2] == "KeyValue";
-                    if own && path[n - 1] == "Key" {
-                        key = text.trim().to_string();
-                    } else if own && path[n - 1] == "Value" && key == "EVA" && *num == 0 {
-                        *num = text.trim().parse().unwrap_or(0);
-                    } else if n == *d + 3 && path[n - 1] == "KeyValue" {
-                        key.clear();
-                    }
-                }
-                path.pop();
-                if station.as_ref().is_some_and(|s| s.0 == path.len()) {
-                    let (_, k, num) = station.take().expect("checked");
-                    if !k.is_empty() && num != 0 {
-                        let e = out.entry(k).or_insert(num);
-                        if *e != num {
-                            *e = 0;
-                        }
-                    }
-                }
-                text.clear();
-            }
-            Event::Eof => break,
-            _ => {}
+    // the station being read, at its depth in `path`, with its first number
+    let (mut key, mut station, mut out): (String, Option<(usize, String, u32)>, FxHashMap<String, u32>) = Default::default();
+    xml_walk(r, |path, ev| match ev {
+        XmlEv::Start("StopPlace", e, false) if station.is_none() => {
+            let id = xml_attr(e, "id");
+            station = Some((path.len(), id.strip_prefix("dhid:").map(|v| kante_core::station_key_of(v, 0).0).unwrap_or_default(), 0));
         }
-        buf.clear();
-    }
+        XmlEv::End(text) => {
+            let n = path.len();
+            // (the station's own keys: StopPlace > keyList > KeyValue > Key or Value, not its quays')
+            if let Some((d, _, num)) = station.as_mut() {
+                let own = n == *d + 4 && path[*d + 1] == "keyList" && path[*d + 2] == "KeyValue";
+                if own && path[n - 1] == "Key" {
+                    key = text.trim().to_string();
+                } else if own && path[n - 1] == "Value" && key == "EVA" && *num == 0 {
+                    *num = text.trim().parse().unwrap_or(0);
+                } else if n == *d + 3 && path[n - 1] == "KeyValue" {
+                    key.clear();
+                }
+            }
+            if station.as_ref().is_some_and(|s| s.0 + 1 == n) {
+                let (_, k, num) = station.take().expect("checked");
+                if !k.is_empty() && num != 0 {
+                    let e = out.entry(k).or_insert(num);
+                    if *e != num {
+                        *e = 0;
+                    }
+                }
+            }
+        }
+        _ => {}
+    })?;
     out.retain(|_, n| *n != 0);
     Ok(out)
 }
