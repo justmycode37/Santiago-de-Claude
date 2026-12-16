@@ -420,7 +420,7 @@ export const KANTE = {
   //      traveller's updates go on in the background, and the one following asks every 20 s).
   /** Starts sharing the trip live → its id, the token that updates and ends it, the app its link leads to. */
   liveCreate: (req: KanteAsk<typeof CreateLiveShareRequestSchema>): Promise<CreateLiveShareResponse> =>
-    call((rpc, o) => rpc.createLiveShare(req, o), { timeout: 4000 }),
+    call((rpc, o) => rpc.createLiveShare(req, o), { timeout: 4000, quiet: true }), // ("too many" is no sign the engine is down)
   /** Where the traveller is now → when the share ends by itself. */
   liveUpdate: (req: KanteAsk<typeof UpdateLiveShareRequestSchema>): Promise<UpdateLiveShareResponse> =>
     call((rpc, o) => rpc.updateLiveShare(req, o), { quiet: true }),

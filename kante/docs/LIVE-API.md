@@ -555,7 +555,7 @@ the traveller the share has stopped. Nothing about the traveller is kept beyond 
 **The engine's own arrival** (`eta`): the journey's last ride's trip (`GetTrip`'s calls) at the stop where it is
 left, expected (`arr` + live delay) and as planned, plus `tail_s`; `live` when that call's time is from a live feed.
 Worked out at most every 20 s per share, however many follow; absent for a walk only, a trip the engine does not have,
-or an ended share. It keeps the one following right when the traveller's phone stops sending; the app shows the
+a cancelled trip or one that no longer stops there, or an ended share. It keeps the one following right when the traveller's phone stops sending; the app shows the
 traveller's own arrival while their last update is under 2 minutes old, else this one.
 
 **The link** `GET /s/{id}` with a 12-character id: a page for link previews ("Live trip: Bern → Zürich HB") that goes
