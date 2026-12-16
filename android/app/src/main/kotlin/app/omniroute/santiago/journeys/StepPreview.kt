@@ -70,7 +70,7 @@ internal fun StepPreview(
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr(if (step == null) "Previous step" else "Previous direction"))
         }
         IconButton(onClick = { select(index + 1) }, enabled = index >= 0 && index + 1 < count) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr(if (step == null) "Next step" else "Next direction"))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr(if (step == null) "Next" else "Next direction"))
         }
     }
 }

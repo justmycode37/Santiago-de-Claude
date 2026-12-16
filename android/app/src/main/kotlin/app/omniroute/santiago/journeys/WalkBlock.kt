@@ -14,11 +14,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.stations.stationKey
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertSeverity
 import kante.v1.JourneyAlert
@@ -26,6 +28,7 @@ import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
+import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
 
 internal fun formatLevel(level: Float): String =
@@ -43,7 +46,7 @@ private fun walkFeatures(walk: Walk, stepFree: Boolean): String {
     if (walk.descentM > 0) items.add("↓ " + walk.descentM + " m")
     if (walk.stairsUp > 0) items.add(phrase(if (walk.stairsUp == 1) "{1} step up" else "{1} steps up", walk.stairsUp))
     if (walk.stairsDown > 0) items.add(phrase(if (walk.stairsDown == 1) "{1} step down" else "{1} steps down", walk.stairsDown))
-    if (walk.escalators > 0) items.add(if (walk.escalators == 1) tr("escalator") else phrase("{1} escalators", walk.escalators))
+    if (walk.escalators > 0) items.add(if (walk.escalators == 1) tr("an escalator") else phrase("{1} escalators", walk.escalators))
     if (walk.lifts > 0) items.add(if (walk.lifts == 1) tr("Lift") else phrase("{1} lifts", walk.lifts))
     if (walk.confirmedStepFree && (stepFree || walk.lifts + walk.escalators > 0)) items.add(tr("Step-free"))
     return items.joinToString(" · ")
@@ -60,6 +63,12 @@ private fun directionIcon(step: WalkStep) = when (step.kind) {
     else -> when {
         step.text.startsWith("Turn left", true) -> Icons.Default.TurnLeft
         step.text.startsWith("Turn right", true) -> Icons.Default.TurnRight
+        step.text.startsWith("Bear left", true) -> Icons.Default.TurnSlightLeft
+        step.text.startsWith("Bear right", true) -> Icons.Default.TurnSlightRight
+        step.text.startsWith("Turn sharp left", true) -> Icons.Default.TurnSharpLeft
+        step.text.startsWith("Turn sharp right", true) -> Icons.Default.TurnSharpRight
+        step.text.startsWith("Turn around", true) -> Icons.Default.UTurnLeft
+        step.kind == WalkStepKind.WALK_STEP_KIND_CROSS -> Icons.Default.Traffic
         else -> Icons.AutoMirrored.Filled.DirectionsWalk
     }
 }
@@ -127,7 +136,7 @@ internal fun WalkBlock(
             if (actions.onLeg != null) Icon(Icons.Default.Map, null, Modifier.size(17.dp), tint = colors.primary)
         }
         if (long) Notice(tr("Longer than your maximum walk"))
-        if (walk.approximate) Notice(tr("Walking time is estimated"))
+        if (walk.approximate) Notice(tr("— the walk is estimated").removePrefix("— "))
         if (walk.closedM > 0) Notice(tr("Closed") + " · " + distance(walk.closedM), severe = true)
         if (stepFree && walk.uncertain) {
             Notice(tr(if (walk.noStepFreeDoor) "No step-free entrance is mapped for this building"
@@ -139,7 +148,7 @@ internal fun WalkBlock(
             } else Text(tr(alert.text), style = MaterialTheme.typography.bodySmall, color = muted)
         }
         if (walk.hasFlatter() && walk.flatter.lessClimbM > 0) Text(
-            tr("Flatter route") + " · −" + walk.flatter.lessClimbM + " m · +" + duration(walk.flatter.extraS),
+            tr("There is time for a flatter way:") + " −" + walk.flatter.lessClimbM + " m · +" + duration(walk.flatter.extraS),
             style = MaterialTheme.typography.bodySmall, color = muted)
         if (!transfer && next != null) {
             val early = (next.from.departure ?: walk.arr) - walk.arr
@@ -186,7 +195,7 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
         samePoint -> tr("Change at the same platform")
         sameStation && before.label.isNotEmpty() && after.label.isNotEmpty() ->
             platformName(before) + " → " + platformName(after)
-        else -> tr("Change to") + " " + after.stationName
+        else -> tr("Change") + " → " + after.stationName
     }
     val slack = change.spare
     val estimate = change.walks.any { it.walk.approximate }
@@ -215,8 +224,20 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
         }
         if (wait != null && wait.seconds >= 120) Text(waitMessage(wait),
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        if (sameStation && !samePoint && actions.onStationWalk != null && before.label.isNotEmpty() && after.label.isNotEmpty()) {
-            AssistChip(onClick = { actions.onStationWalk.invoke(before, after) }, label = { Text(tr("3D view")) },
+        if (sameStation && !samePoint && actions.onStationWalk != null &&
+            before.label.isNotEmpty() && after.label.isNotEmpty()) {
+            val context = LocalContext.current.applicationContext
+            val supported by produceState(false, before.stationId) {
+                value = try {
+                    stationKey(context, before.stationId) != null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            if (supported) AssistChip(onClick = { actions.onStationWalk.invoke(before, after) },
+                label = { Text(tr("3D view")) },
                 leadingIcon = { Icon(Icons.Default.ViewInAr, null, Modifier.size(17.dp)) })
         }
         ChangeStops(change, actions)

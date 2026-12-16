@@ -110,7 +110,7 @@ fun JourneyDetails(
                 Text(summary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (actions.onSave != null) IconButton(actions.onSave) {
+            if (actions.onSave != null && (saved || !ended)) IconButton(actions.onSave) {
                 Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                     tr(if (saved) "Remove from saved journeys" else "Save journey"), tint = colors.primary)
             }
@@ -149,7 +149,7 @@ fun JourneyDetails(
                         Icon(Icons.Default.ConfirmationNumber, tr("Tickets"))
                     }
                     if (actions.onMore != null) IconButton(actions.onMore) {
-                        Icon(Icons.Default.MoreHoriz, tr("More options"))
+                        Icon(Icons.Default.MoreHoriz, tr("More"))
                     }
                 }
             }

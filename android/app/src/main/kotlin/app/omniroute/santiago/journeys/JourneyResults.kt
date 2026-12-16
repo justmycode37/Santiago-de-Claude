@@ -123,7 +123,7 @@ fun JourneyResults(
                 PageButton(earlier = true, loading = loading) { onPage.invoke(plan.earlier) }
             }
             if (options.isEmpty() && !loading) item {
-                Text(tr("No public transport connection found"), Modifier.padding(12.dp), color = colors.onSurfaceVariant)
+                Text(tr("No public transport connection found for this trip."), Modifier.padding(12.dp), color = colors.onSurfaceVariant)
             }
             itemsIndexed(options, key = { i, item ->
                 if (item === walk) "walk" else "ride:" + item.id.ifBlank { item.rideKey().ifBlank { i.toString() } }

@@ -39,13 +39,13 @@ internal fun sharedStops(ride: RideLeg): List<ChangeStop> {
 @Composable
 private fun spareLabel(seconds: Int): String = when {
     seconds < 0 -> tr("too late")
-    seconds < 60 -> tr("tight")
+    seconds < 60 -> tr("Tight")
     else -> phrase("{1} to spare", exactDuration(seconds))
 }
 
 @Composable
 private fun wayResult(way: OtherWay, nextDeparture: Int?) =
-    if (nextDeparture == null) phrase("there {1}", swissTime(way.arr))
+    if (nextDeparture == null) phrase("Arrive {1}", swissTime(way.arr))
     else spareLabel(nextDeparture - way.arr)
 
 @Composable
@@ -81,7 +81,7 @@ private fun WayRow(group: List<OtherWay>, nextDeparture: Int?) {
         if (group.size > 1) {
             val times = mutableListOf<String>()
             for (later in group.drop(1)) times.add(swissTime(later.dep) + " (" + wayResult(later, nextDeparture) + ")")
-            Text(phrase("also {1}", times.joinToString(", ")), style = secondary, color = muted)
+            Text(times.joinToString(", "), style = secondary, color = muted)
         }
     }
 }

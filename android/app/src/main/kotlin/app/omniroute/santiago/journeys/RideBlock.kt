@@ -110,7 +110,7 @@ private fun StopRow(
                 if (call.onRequest) Text(tr("On request"), style = MaterialTheme.typography.labelSmall, color = warningColor)
                 if (changed) Text(tr("Changed today:") + " " + call.plannedLabel + " → " + call.quay.label,
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                if (call.skipped) Notice(tr("Stop cancelled"), severe = true)
+                if (call.skipped) Notice(tr("Cancelled"), severe = true)
             }
             if (!onboard && (!intermediate || changed)) PlatformBadge(call)
         }
@@ -186,12 +186,21 @@ private fun RideLine(leg: RideLeg, index: Int, actions: JourneyActions) {
     }
 }
 
+private fun RideLeg.changesLineFrom(previous: RideLeg) =
+    lineLabel(line) != lineLabel(previous.line) || headsign != previous.headsign
+
 @Composable
 internal fun RideBlock(part: Part.Ride, next: Part.Ride?, actions: JourneyActions, stepFree: Boolean) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var expanded by rememberSaveable(part.first.tripId, part.index) { mutableStateOf(false) }
     val legs = part.legs
     val stops = remember(part) { part.intermediate() }
+    // A change of line on the same vehicle is always visible. If this is the only intermediate
+    // stop, there is nothing more for the disclosure to show.
+    val expandable = remember(part) {
+        legs.any { leg -> leg.intermediateList.any { !it.skipped } } ||
+            legs.zipWithNext().any { (a, b) -> !b.from.skipped && !b.changesLineFrom(a) }
+    }
     val paint = lineColors(part.first.line, part.first.headsign).stroke(darkSheet)
     val live = part.from.delay(true) != null || part.to.delay(false) != null
     val onboard = part.first.onboard
@@ -229,7 +238,7 @@ internal fun RideBlock(part: Part.Ride, next: Part.Ride?, actions: JourneyAction
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (stops.isNotEmpty()) {
+                if (expandable) {
                     Disclosure(expanded, { expanded = !expanded }, Modifier.weight(1f)) {
                         Text(stopLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
@@ -249,8 +258,7 @@ internal fun RideBlock(part: Part.Ride, next: Part.Ride?, actions: JourneyAction
     legs.forEachIndexed { n, leg ->
         val color = lineColors(leg.line, leg.headsign).stroke(darkSheet)
         if (n > 0) {
-            val turn = lineLabel(leg.line) != lineLabel(previous.line) || leg.headsign != previous.headsign
-            if (turn) {
+            if (leg.changesLineFrom(previous)) {
                 RailRow(color, Node.STOP, previous.to) {
                     Text(tr("Stay on board") + " · " + leg.from.quay.stationName,
                         Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
