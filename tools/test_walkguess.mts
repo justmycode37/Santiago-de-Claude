@@ -63,6 +63,7 @@ fake('station-walk.ts', { s3Plan: () => page.plan, s3Prefs: () => ({}) });
 fake('pill.ts', { goToStep: nothing, updateProgress: nothing, updatePillTimes: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
 fake('journey-nav.ts', { planClosed: nothing }); // (the journey's layers of the Back stack)
+fake('ticket-chooser.ts', { closeTicketChooser: nothing }); // (its dialog: the journey's ticket sheet)
 fake('walk-reroute.ts', { rerouteTimes: nothing, rerouteAsk: () => ({ time: 0, limitS: null }), noteFix: () => false }); // (rerouting from where GPS puts you: test_walkreroute.mts)
 fake('../toast.ts', { showToast: nothing });
 fake('../live.ts', { KANTE_LIVE: {} });

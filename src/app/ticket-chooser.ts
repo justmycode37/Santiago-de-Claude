@@ -7,8 +7,10 @@ import { LAYERS } from '../layers.ts';
 import type { Coverage, TicketOption } from '../ticket-options.ts';
 
 let current: HTMLDialogElement | null = null;
-/** Back closes it as its ✕ does (src/layers.ts: it is over the trip, so closing the trip closes it). */
-const layer = LAYERS.kind('tickets', { within: ['plan'], close: () => current?.close() });
+/** Back closes it as its ✕ does (src/layers.ts). Not `within` the trip: a dialog in the page's top layer does not go
+ *  with the trip's sheet, so when the trip closes under it (Back past it, #settings typed in the address) its close
+ *  runs too, as the fares add-on's dialog's does. endJourney() and a new journey on show close it as well. */
+const layer = LAYERS.kind('tickets', { close: () => current?.close() });
 
 /** What the sheet shows: the options (the SBB one first) and what the traveller's passes say. `trigger` gets the focus back. */
 export interface ChooserArgs { options: TicketOption[]; coverage: Coverage | null; trigger: HTMLElement }

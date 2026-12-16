@@ -70,7 +70,7 @@ The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#jou
 
 When the journey isn't offered any more, the trip's list opens with a note. A [saved journey](search-history.md#saved-journeys) opens the same way, as the trip with that journey open above its list. A trip planned from *Your location* waits up to 5 s for a fix.
 
-**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, the ticket sheet (`tickets`, within `plan`), scan and the fares dialog. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey.
+**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, the ticket sheet (`tickets`), scan and the fares dialog. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey.
 
 ## Android back preview
 
@@ -96,7 +96,7 @@ Chrome on Android calls the preview **BackForwardTransitions**: during the swipe
 
 ### Not adopted
 
-- **CloseWatcher or `<dialog>` for the sheets.** There would be no preview, and Safari only has it in beta. The fares add-on's modal `<dialog>` is the one exception. On Android, Back closes it through its close watcher and the page then takes its entry off, so it is still one Back, without a preview.
+- **CloseWatcher or `<dialog>` for the sheets.** There would be no preview, and Safari only has it in beta. Two modal `<dialog>`s are the exceptions: the fares add-on's and the journey's ticket sheet (More ways to buy, `src/app/ticket-chooser.ts`). On Android, Back closes them through their close watcher and the page then takes the entry off, so it is still one Back, without a preview. Neither is `within` another layer: a dialog sits in the page's top layer, not in the sheet under it, so when the layer under it closes (Back past it, `#settings` typed in the address, the journey ended or another one opened) the dialog is closed too.
 - **The Navigation API's `intercept()`.** It is in every engine as of 2026, but nothing in Chrome's preview code reads it, and `popstate` already carries `hasUAVisualTransition`.
 - **Our own swipe-to-close animation.** The system's preview is the one people know.
 
