@@ -31,15 +31,18 @@ export interface FirstVisit {
   lean: boolean;
 }
 /** `flag`: the address's `?intro` (null: none). `skip`: the address is a shared link or a resume, which the
- *  introduction does not stand in front of. */
+ *  introduction does not stand in front of; a new device that opens one still starts lean (else what that visit keeps,
+ *  like the location, would make it look like one from before the add-ons when they start). */
 export function firstVisit(read: Reader, flag: string | null, skip: boolean): FirstVisit {
   const none: FirstVisit = { show: false, onboarding: null, lean: false };
-  if (flag === null && skip) return none;
   const seen = read(ONBOARDING);
-  if (flag === '0') return { ...none, onboarding: 'done' };
-  const used = usedBefore(read);
+  const decided = extensionsDecided(read);
   // (a device that has not finished the introduction and kept nothing yet is new, also when ?intro asked for it)
-  const lean = seen !== 'done' && !used && !extensionsDecided(read);
+  const lean = seen !== 'done' && !usedBefore(read) && !decided;
+  if (flag === null && skip) return { ...none, lean };
+  if (flag === '0') return { ...none, onboarding: 'done' };
+  // a device with its add-ons decided (a shared link opened earlier kept "none") has used the app as well
+  const used = usedBefore(read) || decided;
   if (flag !== null || seen === 'started') return { show: true, onboarding: null, lean };
   if (seen) return none;
   return { show: !used, onboarding: used ? 'done' : 'started', lean };

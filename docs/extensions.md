@@ -86,7 +86,10 @@ them are on. The departures of the nearest stop (`nearbyOnOpen`) are core and st
 
 Who counts as new is `src/first-visit-rule.ts` (tested in `tools/test_lean.mts`): the first load of a device with none
 of `app-settings`, `app-language`, `lastLocation`, `theme`, `event-preferences` and no `onboarding`. The rule is the
-one place that decides it, for the `<head>` script and for the host's first start. (Before, the host asked "is the
+one place that decides it, for the `<head>` script and for the host's first start. A new device that first opens a
+shared link (`#s=`, `#r=`, `#journey=`) or `?resume` has no introduction but starts lean all the same (that visit keeps
+its location before the add-ons start), and a device with its add-ons decided counts as used: its next visit has no
+introduction either. (Before, the host asked "is the
 introduction done?" at its first start, which comes after the first map view: a new visitor who got through the
 introduction first was given every add-on.)
 

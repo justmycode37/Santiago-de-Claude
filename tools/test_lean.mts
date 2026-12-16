@@ -17,7 +17,14 @@ console.log('a new device');
   check(!hadFeaturesBefore(later), 'it is not mistaken for a device from before the add-ons once the introduction is done');
   check(firstVisit(kept({ onboarding: 'started' }), null, false).lean, 'one that never finished the introduction is new as well');
   check(firstVisit(kept({}), '', false).lean, '?intro on a new device: lean too');
-  check(!firstVisit(kept({}), null, true).lean && !firstVisit(kept({}), null, true).show, 'a shared link or a resume: nothing decided, no introduction');
+  const link = firstVisit(kept({}), null, true);
+  check(link.lean && !link.show && link.onboarding === null, 'a shared link or a resume: no introduction, but lean all the same');
+  // that visit keeps the location before the add-ons start: the choice kept first still holds
+  check(!hadFeaturesBefore(kept({ 'app-extensions': '{"v":1,"on":{}}', lastLocation: '[8.5,47.4]' })), 'its location kept after does not make it a device from before the add-ons');
+  const next = firstVisit(kept({ 'app-extensions': '{"v":1,"on":{}}' }), null, false);
+  check(!next.show && next.onboarding === 'done' && !next.lean, 'its next ordinary visit: a used device, no introduction');
+  check(firstVisit(kept({ 'app-extensions': '{"v":1,"on":{}}', onboarding: 'started' }), null, false).show, 'an introduction left unfinished still comes back');
+  check(firstVisit(kept({ 'app-extensions': '{"v":1,"on":{}}', onboarding: 'done' }), '', false).show, '?intro still shows it again');
 }
 
 console.log('a device that used the app before');
