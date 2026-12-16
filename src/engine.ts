@@ -30,7 +30,7 @@
 import type { CallOptions as RpcOptions, Code } from '@connectrpc/connect';
 import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
-  BBox, Coord, DeparturesRequestSchema, DeparturesResponse, SituationsRequestSchema, SituationsResponse, DueRequestSchema, DueResponse, Formation, Meta, Place,
+  BBox, Coord, CreateLiveShareRequestSchema, CreateLiveShareResponse, LiveShare, UpdateLiveShareRequestSchema, UpdateLiveShareResponse, DeparturesRequestSchema, DeparturesResponse, SituationsRequestSchema, SituationsResponse, DueRequestSchema, DueResponse, Formation, Meta, Place,
   PlanRequestSchema, PlanResponse, SearchRequestSchema, SearchResponse, SharedJourney, SharedJourneySchema, Trip, VehiclesResponse, Walk,
   WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
@@ -416,5 +416,17 @@ export const KANTE = {
   sxLang,
   /** A kept shared journey, as it was sent. */
   shareGet: (id: string): Promise<SharedJourney> => call((rpc, o) => rpc.getShare({ id }, o)),
+  // ---- live trip sharing (src/live-share.ts, docs/live-share.md). Quiet: they do not mark the engine down (the
+  //      traveller's updates go on in the background, and the one following asks every 20 s).
+  /** Starts sharing the trip live → its id, the token that updates and ends it, the app its link leads to. */
+  liveCreate: (req: KanteAsk<typeof CreateLiveShareRequestSchema>): Promise<CreateLiveShareResponse> =>
+    call((rpc, o) => rpc.createLiveShare(req, o), { timeout: 4000 }),
+  /** Where the traveller is now → when the share ends by itself. */
+  liveUpdate: (req: KanteAsk<typeof UpdateLiveShareRequestSchema>): Promise<UpdateLiveShareResponse> =>
+    call((rpc, o) => rpc.updateLiveShare(req, o), { quiet: true }),
+  /** Stops sharing. */
+  liveEnd: (id: string, token: string): Promise<unknown> => call((rpc, o) => rpc.endLiveShare({ id, token }, o), { quiet: true }),
+  /** A live share as its link shows it. */
+  liveGet: (id: string): Promise<LiveShare> => call((rpc, o) => rpc.getLiveShare({ id }, o), { quiet: true }),
 };
 ready(false, true);
