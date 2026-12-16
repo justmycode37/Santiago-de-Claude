@@ -2,16 +2,22 @@ package app.omniroute.santiago.map
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
 import okhttp3.CacheControl
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -38,6 +44,26 @@ internal const val RELIEF = "santiago-relief"
 internal const val RELIEF_CREDIT = "© Mapterhorn · swissALTI3D © swisstopo"
 internal const val RELIEF_CREDITS_URL = "https://mapterhorn.com/attribution/"
 
+/** A readiness notification also dismisses a failure shown *after* the first successful load. */
+internal class StyleRecovery {
+    private var ready = false
+    private var attempts = 0
+    val retrying get() = attempts > 0
+
+    fun failed(): Long {
+        val backoff = 2_000L shl attempts
+        attempts = min(4, attempts + 1)
+        return backoff
+    }
+
+    fun loaded(): Boolean {
+        val notify = !ready || retrying
+        ready = true
+        attempts = 0
+        return notify
+    }
+}
+
 internal object MapStyles {
     private var http: OkHttpClient? = null
     private val prepared = mutableMapOf<BaseMap, String>()
@@ -48,28 +74,46 @@ internal object MapStyles {
         .callTimeout(10, TimeUnit.SECONDS)
         .build().also { http = it }
 
-    suspend fun load(context: Context, theme: BaseMap): String {
-        synchronized(prepared) { prepared[theme]?.let { return it } }
-        val raw = withContext(Dispatchers.IO) {
-            val client = client(context)
-            fun read(policy: CacheControl): String {
-                val request = Request.Builder().url(theme.url).cacheControl(policy).build()
-                return client.newCall(request).execute().use {
-                    if (!it.isSuccessful) throw IOException("Map style HTTP ${it.code}")
-                    val body = it.body ?: throw IOException("Empty map style")
-                    if (body.source().request(2L * 1024 * 1024)) throw IOException("Invalid map style")
-                    body.string()
-                }
-            }
-            try {
-                read(CacheControl.Builder().maxStale(12, TimeUnit.HOURS).build())
-            } catch (e: IOException) {
-                // Even after a long offline period the previously visited area should open.
-                try { read(CacheControl.FORCE_CACHE) } catch (_: IOException) { throw e }
-            }
+    suspend fun load(context: Context, theme: BaseMap, fresh: Boolean): String {
+        synchronized(prepared) {
+            if (fresh) prepared.remove(theme) else prepared[theme]?.let { return it }
         }
+        val factory = withContext(Dispatchers.IO) { client(context) }
+        val raw = fetch(factory, theme, fresh)
         return withContext(Dispatchers.Default) {
             prepare(raw, theme).also { synchronized(prepared) { prepared[theme] = it } }
+        }
+    }
+
+    internal suspend fun fetch(factory: Call.Factory, theme: BaseMap, fresh: Boolean): String {
+        suspend fun read(policy: CacheControl): String = suspendCancellableCoroutine { continuation ->
+            val request = Request.Builder().url(theme.url).cacheControl(policy).build()
+            val call = factory.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val json = response.use {
+                            if (!it.isSuccessful) throw IOException("Map style HTTP ${it.code}")
+                            val body = it.body ?: throw IOException("Empty map style")
+                            // Enforce this limit on the decoded stream, including gzip responses.
+                            if (body.source().request(2L * 1024 * 1024)) throw IOException("Invalid map style")
+                            body.string()
+                        }
+                        continuation.resume(json)
+                    } catch (e: IOException) {
+                        continuation.resumeWithException(e)
+                    }
+                }
+            })
+        }
+        return try {
+            // A failed native style parse may involve a malformed cached response.
+            read(if (fresh) CacheControl.FORCE_NETWORK else CacheControl.Builder().maxStale(12, TimeUnit.HOURS).build())
+        } catch (e: IOException) {
+            // Even after a long offline period the previously visited area should open.
+            try { read(CacheControl.FORCE_CACHE) } catch (_: IOException) { throw e }
         }
     }
 

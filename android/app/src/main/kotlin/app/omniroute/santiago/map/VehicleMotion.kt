@@ -106,13 +106,22 @@ internal class VehicleMotion(
     private val departure = vehicle.dep.toUInt().toDouble()
     private val arrival = vehicle.arr.toUInt().toDouble()
     private val span = arrival - departure
-    private val answer = engineTime?.toUInt()?.toDouble() ?: (departure + max(span, 0.0) * vehicle.frac)
+    private val answer = engineTime?.takeIf { it != 0 }?.toUInt()?.toDouble()
+        ?: (departure + max(span, 0.0) * vehicle.frac)
     // With neither a direction nor a way the line badge can still be shown at the reported point.
     val hasDirection = current != null || previous != null || next != null ||
         (vehicle.hasHeading() && vehicle.heading.isFinite())
 
-    /** [out] contains consecutive (latitude, longitude) pairs for MapLibre's bulk projection. */
-    fun sample(seconds: Double, out: DoubleArray, start: Int) {
+    /**
+     * A board trip and the live fleet have independent answer times. Account for time in transit
+     * on the engine's clock, falling back to time since receipt when an answer is unstamped.
+     */
+    fun elapsedAt(engineNow: Double, ageMs: Long): Double =
+        if (engineTime != null && engineTime != 0 && engineNow.isFinite()) (engineNow - answer).coerceAtLeast(0.0)
+        else ageMs.coerceAtLeast(0L) / 1000.0
+
+    /** Fill MapLibre's bulk projection array. Return true while the body needs frame-rate animation. */
+    fun sample(seconds: Double, out: DoubleArray, start: Int): Boolean {
         val now = answer + seconds
         val onward = vehicle.onward
         val onwardStart = onward.dep.toUInt().toDouble()
@@ -121,25 +130,30 @@ internal class VehicleMotion(
         val behind: Track?
         val ahead: Track?
         val position: Double
+        val moving: Boolean
         if (active) {
             line = requireNotNull(next)
             behind = if (line.startsAtStop) (current?.takeIf { it.endsAtStop } ?: previous) else null
             ahead = null
             val duration = onward.arr.toUInt().toDouble() - onwardStart
             val frac = if (duration > 0) (now - onwardStart) / duration else 0.0
+            moving = duration > 0 && frac >= 0 && frac < 1
             position = line.distance(wayShare(line.way.motion, duration, frac))
         } else if (current != null && !atStop) {
             line = current
             behind = if (current.startsAtStop) previous else null
             ahead = if (current.endsAtStop) next?.takeIf { it.startsAtStop } else null
             val elapsed = if (span > 0) seconds / span else 0.0
-            position = line.distance(wayShare(line.way.motion, span, vehicle.frac + elapsed))
+            val frac = vehicle.frac + elapsed
+            moving = span > 0 && frac >= 0 && frac < 1
+            position = line.distance(wayShare(line.way.motion, span, frac))
         } else {
             val leaving = next?.takeIf { it.startsAtStop }
             line = previous ?: leaving
             behind = null
             ahead = if (previous != null) leaving else null
             position = previous?.length ?: 0.0
+            moving = false
         }
         if (line != null) {
             if (atStop && !active && hasPoint) {
@@ -166,6 +180,7 @@ internal class VehicleMotion(
                 out[start + 3 + 2 * i] = initial.lon + offset * dx
             }
         }
+        return moving
     }
 }
 

@@ -30,6 +30,38 @@ class VehicleMotionTest {
 
     private fun VehicleMotion.sampleAt(seconds: Double) = DoubleArray(len).also { sample(seconds, it, 0) }
 
+    @Test fun samplesTripAndFleetAtTheSameInstantEvenWithDifferentNetworkDelays() {
+        val fleet = VehicleMotion(train().build(), 105)
+        val trip = VehicleMotion(train().setFrac(0.3f).build(), 103, selected = true)
+        val first = fleet.sampleAt(fleet.elapsedAt(106.25, 200L))
+        val other = trip.sampleAt(trip.elapsedAt(106.25, 100L))
+        assertEquals(46.00625, first[0], 1e-7)
+        assertEquals(first[0], other[0], 1e-7)
+        assertEquals(0.0, fleet.elapsedAt(104.0, 200L), 0.0)
+        assertEquals(7.01, fleet.sampleAt(fleet.elapsedAt(120.0, 400L))[1], 1e-7)
+    }
+
+    @Test fun understandsUnsignedUnixTimeAndFallsBackToElapsedRealtimeForMissingTimestamps() {
+        val future = VehicleMotion(train().build(), 2_300_000_000L.toInt())
+        assertEquals(0.25, future.elapsedAt(2_300_000_000.25, 100L), 0.0)
+        for (stamp in listOf(null, 0)) {
+            val motion = VehicleMotion(train().build(), stamp)
+            assertEquals(1.5, motion.elapsedAt(2_300_000_000.25, 1500L), 0.0)
+            assertEquals(7.01, motion.sampleAt(motion.elapsedAt(2_300_000_000.25, 15000L))[1], 1e-7)
+        }
+        assertEquals(0.125, future.elapsedAt(Double.NaN, 125L), 0.0)
+    }
+
+    @Test fun skipsFrameRateRedrawDuringDwellAndAfterTheLastKnownHop() {
+        val motion = VehicleMotion(train().build(), 105)
+        val out = DoubleArray(motion.len)
+        assertTrue(motion.sample(0.0, out, 0))
+        assertFalse(motion.sample(5.0, out, 0))
+        assertFalse(motion.sample(9.99, out, 0))
+        assertTrue(motion.sample(10.0, out, 0))
+        assertFalse(motion.sample(20.0, out, 0))
+    }
+
     @Test fun convertsTimeToDistanceThroughAccelerationCruiseAndBraking() {
         val motion = Motion.newBuilder().setLenM(80f).setAccel(5f).setBrake(5f).setCruise(10f).build()
         assertEquals(0.0, wayShare(motion, 10.0, -1.0), 0.0)

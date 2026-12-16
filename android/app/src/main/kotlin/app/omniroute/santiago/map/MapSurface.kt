@@ -29,6 +29,7 @@ import kante.v1.Place
 import kante.v1.PlaceKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -87,11 +88,10 @@ internal class MapSurface(
     private var requested: BaseMap? = null
     private var loadingStyle: Job? = null
     private var installing = false
-    private var retries = 0
+    private val recovery = StyleRecovery()
     private var buildingsVisible = false
     private var hikingVisible = false
     private var reliefVisible = false
-    private var ready = false
     private val shapeKeys = mutableMapOf<String, Any>()
     private val shapeJobs = mutableMapOf<String, Job>()
     private val shapes = mutableMapOf<String, Shapes>()
@@ -118,9 +118,14 @@ internal class MapSurface(
         mapView.onCreate(null)
         mapView.addOnDidFailLoadingMapListener {
             if (installing && !released) {
+                val failed = requested
                 installing = false
                 requested = null
-                post { if (!released) retryStyle() }
+                post {
+                    if (requested == null && !released && started) {
+                        if (failed == frame.theme) retryStyle() else applyTheme()
+                    }
+                }
             }
         }
         mapView.addOnDidBecomeIdleListener { refreshTunnels() }
@@ -134,6 +139,11 @@ internal class MapSurface(
         frame = data
         if (lifecycle !== next) {
             lifecycle?.removeObserver(this)
+            stopMap()
+            if (next.currentState == Lifecycle.State.DESTROYED) {
+                release()
+                return
+            }
             lifecycle = next
             next.addObserver(this)
         }
@@ -192,12 +202,13 @@ internal class MapSurface(
         loadingStyle?.cancel()
         if (shown == theme) {
             requested = null
+            if (recovery.loaded()) frame.onMapReady()
             return
         }
         requested = theme
-        loadingStyle = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val json = MapStyles.load(context.applicationContext, theme)
+                val json = MapStyles.load(context.applicationContext, theme, recovery.retrying)
                 if (released || !started || theme != frame.theme) {
                     requested = null
                     return@launch
@@ -216,17 +227,13 @@ internal class MapSurface(
                     style = loaded
                     shown = theme
                     requested = null
-                    retries = 0
                     loaded.addImage("santiago-walk-arrow", walkArrow())
                     loaded.addImage("santiago-portal", tunnelEntrance())
                     loaded.addImage("santiago-road-portal", roadPortalIcon(theme == BaseMap.NIGHT))
                     if (pinImages.isNotEmpty()) loaded.addImages(pinImages)
                     for ((name, data) in shapes) updateSource(name, data.json)
                     updateOverlays()
-                    if (!ready) {
-                        ready = true
-                        frame.onMapReady()
-                    }
+                    if (recovery.loaded()) frame.onMapReady()
                     idle()
                     // The SDK clears its single style callback after this call returns.
                     // Post a newer request so it cannot lose its callback to an older style.
@@ -240,15 +247,16 @@ internal class MapSurface(
                 retryStyle()
             }
         }
+        loadingStyle = job
+        job.start()
     }
 
     private fun retryStyle() {
         if (!started || released) return
-        if (retries == 0) frame.onFailure(frame.error)
+        if (!recovery.retrying) frame.onFailure(frame.error)
         val theme = frame.theme
         requested = theme
-        val backoff = 2_000L shl retries.coerceAtMost(4)
-        retries++
+        val backoff = recovery.failed()
         loadingStyle = scope.launch {
             delay(backoff)
             requested = null
@@ -629,7 +637,8 @@ internal class MapSurface(
         super.onConfigurationChanged(newConfig)
     }
     override fun onTrimMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) onLowMemory()
+        // API 26-33 can report pressure while the map is visible, before UI_HIDDEN.
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) onLowMemory()
     }
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onLowMemory() {

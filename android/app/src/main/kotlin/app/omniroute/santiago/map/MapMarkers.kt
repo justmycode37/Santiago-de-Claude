@@ -187,7 +187,8 @@ internal class MapMarkers(
             canvas.restoreToCount(save)
         }
         if (running && again && isShown) {
-            postInvalidateDelayed(if (ValueAnimator.areAnimatorsEnabled()) 33L else 1000L)
+            // Still check for departures and expiry when all visible vehicles are dwelling.
+            postInvalidateDelayed(if (fleet.animating && ValueAnimator.areAnimatorsEnabled()) 33L else 1000L)
         }
     }
 

@@ -30,6 +30,7 @@ import app.omniroute.santiago.storage.*
 import app.omniroute.santiago.ui.*
 import androidx.compose.ui.platform.LocalContext
 import kante.v1.Place
+import kante.v1.PlaceKind
 import kotlinx.coroutines.delay
 
 @Composable
@@ -51,10 +52,19 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     val library = model.library
     val prefs = model.settings.prefs
     var allCategories by remember { mutableStateOf(false) }
-    val saved = remember(library.places, query) {
-        val trimmed = folded(query)
-        library.places.filter { trimmed.isNotEmpty() && folded(it.label + " " + it.place.name).contains(trimmed) }
+    // Matched on the device only: a saved place's own label never goes into a request.
+    val saved = remember(library.places, query, cat) { if (cat == null) savedMatches(library.places, query) else emptyList() }
+    val shownResults = remember(results, saved) { withoutSaved(results?.items.orEmpty(), saved) }
+    val typedHistory = remember(library.recents, query, shownResults, saved, prefs.searchHistory, cat, search.start) {
+        if (!prefs.searchHistory || cat != null || search.role != null) emptyList()
+        else recentMatches(library.recents, query, shownResults, saved, System.currentTimeMillis())
     }
+    val suggested = remember(model.categories, query, cat, results?.category) {
+        if (cat != null || search.start || search.role != null || results?.category != null) emptyList()
+        else suggestCategories(model.categories, query)
+    }
+    val listCategory = cat ?: results?.category
+    val manyPlaces = cat == null && results?.category == null && shownResults.count { it.kind == PlaceKind.PLACE_KIND_POI } >= 2
     val addons = model.settings.addons
     val nearby by produceState<List<Place>>(emptyList(), query, cat, addons) {
         value = emptyList()
@@ -65,9 +75,37 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         }
     }
 
-    fun choose(place: Place) = model.choose(place, search.start, search.role)
+    fun choose(place: Place) { SearchFill.clear(); model.choose(place, search.start, search.role) }
+    fun setText(value: String) {
+        val clipped = value.take(200)
+        text = TextFieldValue(clipped, TextRange(clipped.length))
+        model.query = clipped
+        model.searchArea = null
+    }
+    fun fill(place: Place) {
+        val address = place.kind == PlaceKind.PLACE_KIND_ADDRESS
+        val next = fillText(place.name, address, query)
+        val where = placeOf(address, place.detail)
+        if (address && where != null && next.trim() != place.name.trim()) {
+            SearchFill.street = next.trim(); SearchFill.place = where
+        } else SearchFill.clear()
+        setText(next)
+        focus.requestFocus()
+    }
+    /** Enter: the row drawn on top when it is clearly what was meant. */
+    fun enter() {
+        keyboard?.hide()
+        if (model.searchBusy || cat != null) return
+        val top = shownResults.firstOrNull()
+        when {
+            saved.isNotEmpty() -> choose(saved.first().place)
+            top != null && (shownResults.size == 1 || nameFit(top.name, query) == 0) -> choose(top)
+            typedHistory.isNotEmpty() -> model.startFromHistory(typedHistory.first())
+        }
+    }
     fun dismiss() {
         keyboard?.hide()
+        SearchFill.clear()
         if (cat == null) model.back()
         else { model.category = null; model.query = ""; model.pins = emptyList() }
     }
@@ -78,6 +116,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         if (list.firstVisibleItemIndex != 0) list.scrollToItem(0)
         model.performSearch()
     }
+    DisposableEffect(Unit) { onDispose { SearchFill.clear() } }
     LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) keyboard?.hide() }
 
     Column(modifier.background(MaterialTheme.colorScheme.surface)) {
@@ -86,20 +125,21 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
             ActionIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", action = ::dismiss)
             TextField(
                 value = text, onValueChange = {
-                    if (it.text.length <= 200) { text = it; model.query = it.text }
+                    if (it.text.length <= 200) {
+                        val changed = it.text != model.query
+                        text = it
+                        if (changed) { model.query = it.text; model.searchArea = null }
+                    }
                 },
                 modifier = Modifier.weight(1f).focusRequester(focus),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    keyboard?.hide()
-                    if (!model.searchBusy && cat == null && results?.items?.size == 1) choose(results.items.first())
-                }),
+                keyboardActions = KeyboardActions(onSearch = { enter() }),
                 placeholder = { Text(tr(cat?.label ?: title), maxLines = 1) },
                 singleLine = true, shape = RoundedCornerShape(24.dp),
                 trailingIcon = {
                     if (query.isNotEmpty()) ActionIcon(Icons.Rounded.Close, "Clear") {
-                        text = TextFieldValue("")
-                        model.query = ""
+                        SearchFill.clear()
+                        setText("")
                         focus.requestFocus()
                     } else Icon(Icons.Rounded.Search, null)
                 },
@@ -113,10 +153,19 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         }
         if (model.searchBusy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
         else Spacer(Modifier.height(2.dp))
-        if (cat != null) {
+        if (listCategory != null || manyPlaces) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(tr(cat.label), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Column(Modifier.weight(1f)) {
+                    Text(if (listCategory != null) tr(listCategory.label) else tr("Places"),
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    val around = results?.around
+                    val count = shownResults.size
+                    if (!model.searchBusy && results != null && count > 0) Text(
+                        if (around != null) "${tr("Near")} ${around.name} · $count" else "$count",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
                 TextButton(onClick = {
                     model.searchNear = model.center
                     model.searchArea = model.bounds
@@ -215,18 +264,37 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
             } else {
                 if (cat == null && saved.isNotEmpty()) {
                     item { Section("Saved") }
-                    items(saved) { p ->
-                        PlaceRow(p.place, { choose(p.place) }, { model.show(p.place) }, p.label, Icons.Rounded.Star)
+                    items(saved, key = { "saved:" + it.id }) { p ->
+                        PlaceRow(p.place, { choose(p.place) }, { model.show(p.place) }, p.label, savedIcon(p.role))
+                    }
+                }
+                if (typedHistory.isNotEmpty()) {
+                    items(typedHistory, key = { "recent:" + it.id }) { rec ->
+                        val to = rec.destination
+                        Entry(to?.name ?: tr(rec.label), Icons.Rounded.History, to?.detail.orEmpty(),
+                            onClick = { model.startFromHistory(rec) }) {
+                            if (to != null) FillIcon { fill(to) }
+                        }
+                    }
+                }
+                if (suggested.isNotEmpty()) {
+                    items(suggested, key = { "cat:" + it.id }) { c ->
+                        Entry(tr(c.label), categoryIcon(c.label), tr("The best ones in this area"),
+                            onClick = { keyboard?.hide(); SearchFill.clear(); model.showCategory(c) })
                     }
                 }
                 if (results?.offline == true) item {
                     Notice("Offline. Showing stops saved on this device.", "Retry") { model.searchAttempt++ }
                 }
-                if (!model.searchBusy && results != null && results.items.isEmpty() && nearby.isEmpty() && saved.isEmpty())
-                    item { Notice("No results found", "Choose on map") { model.chooseOnMap(search) } }
-                items(results?.items.orEmpty()) { place ->
-                    PlaceRow(place, { if (cat != null && search.role == null) model.show(place) else choose(place) },
-                        { model.show(place) })
+                if (!model.searchBusy && results != null && shownResults.isEmpty() && nearby.isEmpty() && saved.isEmpty() &&
+                    typedHistory.isEmpty() && !results.offline) item {
+                    Notice("No results found", "Choose on map") { model.chooseOnMap(search) }
+                }
+                items(shownResults) { place ->
+                    ResultRow(place,
+                        choose = { if (listCategory != null && search.role == null) model.show(place) else choose(place) },
+                        inspect = { model.show(place) },
+                        fill = if (listCategory == null) ({ fill(place) }) else null)
                 }
                 if (nearby.isNotEmpty()) {
                     item { Section("On the map") }
@@ -236,5 +304,29 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                 }
             }
         }
+    }
+}
+
+private fun savedIcon(role: String) = when (role) {
+    "home" -> Icons.Rounded.Home
+    "work" -> Icons.Rounded.Work
+    else -> Icons.Rounded.Star
+}
+
+/** ↖: puts the suggestion's name in the box without picking it (an address without its house number), to type on. */
+@Composable
+private fun FillIcon(action: () -> Unit) = ActionIcon(Icons.Rounded.NorthWest, "Fill in the search box", action = action)
+
+/** A result: its name, kind, distance, and on the right ↖ and the departures or details. */
+@Composable
+private fun ResultRow(place: Place, choose: () -> Unit, inspect: () -> Unit, fill: (() -> Unit)?) {
+    val description = buildList {
+        if (place.detail.isNotBlank() && place.detail != place.name) add(place.detail)
+        if (place.hasDistM()) add(distanceLabel(place.distM))
+    }.joinToString(" \u00b7 ")
+    Entry(place.name, placeIcon(place), description, choose) {
+        if (fill != null) FillIcon(fill)
+        ActionIcon(if (place.isStation) Icons.Rounded.DepartureBoard else Icons.Rounded.Info,
+            if (place.isStation) "Departures" else "Details", true, inspect)
     }
 }

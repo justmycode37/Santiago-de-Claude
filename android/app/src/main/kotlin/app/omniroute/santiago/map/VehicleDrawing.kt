@@ -7,6 +7,7 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
+import app.omniroute.santiago.kante.EngineClock
 import kante.v1.Vehicle
 import org.maplibre.android.maps.MapLibreMap
 import kotlin.math.abs
@@ -30,6 +31,7 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
             else motion.label + "  " + motion.vehicle.headsign.take(22)
         val label = RectF()
         var show = false
+        var moving = false
         var halfWidth = 0f
         var raised = false
     }
@@ -37,6 +39,8 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
     private val coordinates = DoubleArray(motions.sumOf { it.len })
     private val pixels = DoubleArray(coordinates.size)
     private var drawn = false
+    var animating = false
+        private set
     private val pieces = buildList {
         var index = 0
         for (motion in motions.sortedBy { it.selected }) {
@@ -66,9 +70,13 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
     ): Boolean {
         val age = SystemClock.elapsedRealtime() - received
         drawn = false
+        animating = false
         if (pieces.isEmpty() || age > 120_000) return false
-        val seconds = age / 1000.0
-        for (item in pieces) item.motion.sample(seconds, coordinates, item.offset)
+        val engineNow = EngineClock.engineNow()
+        for (item in pieces) {
+            val seconds = item.motion.elapsedAt(engineNow, age)
+            item.moving = item.motion.sample(seconds, coordinates, item.offset)
+        }
         map.projection.toScreenLocations(coordinates, pixels)
         val alpha = if (age > 45_000) 135 else 255
         val lift = (sin(Math.toRadians(tilt)) * pxPerMetre * 2.7).toFloat().coerceAtMost(16 * density)
@@ -87,6 +95,7 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
             val margin = max(24 * density, pxPerMetre * item.motion.body.length.toFloat() * 0.55f)
             item.show = x in -margin..(canvas.width + margin) && y in -margin..(canvas.height + margin)
             if (!item.show) continue
+            if (item.moving) animating = true
             if (zoom >= 15 && item.motion.hasDirection) {
                 if (view != null && bodies != null) {
                     val color = if (dark) item.night else item.bg

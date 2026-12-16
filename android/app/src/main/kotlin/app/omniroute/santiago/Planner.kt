@@ -484,7 +484,8 @@ internal class Planner @JvmOverloads constructor(
         try {
             if (category == null) delay(180)
             val result = lookup(client, getApplication(), if (category == null && cat != null) "" else text,
-                searchNear ?: center, cat, searchArea)
+                searchNear ?: center, cat, searchArea,
+                here = fix?.takeIf { it.current }?.point, categories = categories)
             currentCoroutineContext().ensureActive()
             searchReply = result
             pins = result.items
