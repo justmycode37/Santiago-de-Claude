@@ -4,7 +4,7 @@
   position: fixed;
   left: 50%;
   top: calc(max(var(--top-ui, 0px), env(safe-area-inset-top) + 58px) + 10px);
-  z-index: 47; /* over the settings page (45): "New to Switzerland" is switched on there */
+  z-index: 47; /* over the boards and sheets; never over Settings (45), which takes a card away as it opens */
   box-sizing: border-box;
   width: min(calc(100% - 24px), 420px);
   display: grid;

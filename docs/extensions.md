@@ -98,26 +98,36 @@ introduction first was given every add-on.)
 Where an add-on fits what you are doing, one small card offers it: **Get** (the host's `install()`: downloads,
 installs, switches on), **Not now**, **Never**, ✕. `suggest.ts` has the rules and what is kept (no page, tested in
 `tools/test_suggest.mts`), `suggest-ui.ts` the card (`suggest.css`) and where each context is seen; core contributes to
-`journey.planned` and `platform.views` for it as an add-on would, and `startSuggestions()` runs once the add-ons have
+`journey.planned` for it as an add-on would, hears a board open through `onBoardOpened()` of `app/platforms.ts` (read
+only: an item of `platform.views` would close the board on show), and `startSuggestions()` runs once the add-ons have
 started.
 
 | Add-on | Offered when |
 | --- | --- |
 | 3D stations | a planned journey changes in a modelled station, or the board of one opens |
-| Ski areas | the map is at zoom 13 or closer in a ski area (`ski/areas.json`), December to April |
+| Ski areas | the map, with nothing over it, is at zoom 13 or closer in a ski area (`ski/areas.json`), December to April |
 | Mountain biking | the same in a bike area (`mtb/areas.json`), May to November |
-| Hiking | Enter is pressed in the search with a hike word (hike, trail, Wanderung, randonnée, sentiero…) |
+| Hiking | the search is sent (Enter, or a phone keyboard's search key) with a hike word (hike, trail, Wanderung, randonnée, sentiero…) |
 | Fare optimizer | after 4 journeys planned (each destination counts once in a row) |
 | AR camera | a trip is followed on a phone (coarse pointer; needs a camera) with 6 minutes or more before the next ride |
-| Community events | "New to Switzerland" is switched on |
+| Community events | "New to Switzerland" is switched on (as Settings closes) |
 
-- At most **one a visit**, and none on the visit the introduction was shown on, while it is open, or at a critical
-  moment of a followed trip (on a ride, or a ride leaving in under 6 minutes). Never for an add-on that is installed
-  (on or off) or that this device cannot run.
+- At most **one a visit**, and none on the visit the introduction was shown on, while it is open, while Settings is
+  open, or at a critical moment of a followed trip (on a ride, or a ride leaving in under 6 minutes); following a
+  trip, only the AR camera's. Never for an add-on that is installed (on or off) or that this device cannot run.
+- **Taken away** when its moment is over: the board it came from closes, the journey it came from ends, the following
+  ends, Settings opens, or a critical moment comes (asked again as the page changes, and every 2 seconds while the card
+  is on show). That is not the user's answer: nothing is kept, and a card taken before it was on show leaves the visit
+  its suggestion.
 - **Not now** leaves that add-on alone for 2 weeks. **Never** stops it for good. The ✕ is Not now the first time and
-  Never the second; a card left alone for 20 seconds counts as a ✕. The card stays while a finger or the focus is on it.
+  Never the second; a card left alone for 20 seconds counts as a ✕. The clock waits while a finger or the focus is on
+  the card. Escape is its ✕ (and only its: a board under it stays); the focus goes back where it came from.
+- **Get** says what came of it: on, installed and waiting for the engine, or installed but not started (Settings ›
+  Add-ons says why).
+- The ski and bike lists (19 kB and 11 kB) are fetched once a visit, only when such a card could show; one that did
+  not come is asked for again.
 - Kept in `suggestions` (`{ v: 1, notes: { <id>: { until?, never?, x? } }, planned }`; `planned` counts journeys for
-  the fare optimizer). Reset all settings leaves it.
+  the fare optimizer, and stops at 4 or once it is installed). Reset all settings leaves it.
 - Settings › Add-ons still lists everything, and switches or removes what Get installed.
 
 ## The Kante engine

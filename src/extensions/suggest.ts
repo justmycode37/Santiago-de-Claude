@@ -6,7 +6,10 @@
 // The rules: at most one suggestion a visit; never while the introduction is open or at a critical moment of a trip
 // being followed; an add-on that is already installed is never offered. "Not now" leaves that add-on alone for two
 // weeks; "Never" stops it for good; the ✕ is Not now the first time and Never the second (a card left unanswered is a
-// ✕). "Get" is the add-on host's own (installs it and switches it on). What is kept goes through store.ts.
+// ✕). A card taken away because its moment is over (the board closed, the journey ended, the trip reached a critical
+// moment, Settings opened) is not the user's answer: nothing is kept of it, and one taken before it was on show leaves
+// the visit's one suggestion unused. "Get" is the add-on host's own (installs it and switches it on). What is kept goes
+// through store.ts.
 import { jsonKey } from '../store.ts';
 import { swissParts } from '../swiss-time.ts';
 
@@ -98,7 +101,7 @@ export function areaContext(at: [number, number], zoom: number, now: number, ski
 }
 
 /** A search for a hike: its words in the four languages the app has (a trail, a hike, a walk in the mountains). */
-const HIKE_WORDS = /\b(hike|hikes|hiking|hikers?|trail|trails|trek|trekking|wander\w*|bergwander\w*|h[oö]henweg|rando\w*|sentier\w*|escursion\w*|sentiero|sentieri|trekking)\b/i;
+const HIKE_WORDS = /\b(hike|hikes|hiking|hikers?|trails?|trek|trekking|wander\w*|bergwander\w*|h[oö]henweg\w*|rando\w*|sentier\w*|escursion\w*|sentiero|sentieri)\b/i;
 export const isHikeTerm = (query: string): boolean => query.trim().length >= 4 && HIKE_WORDS.test(query);
 
 /** The fare optimizer is offered after this many journeys planned. */
@@ -135,23 +138,30 @@ export const OFFERS: Record<SuggestId, Offer> = {
   events: { id: 'events', title: 'Community events', text: 'New here? Want to see events and language courses near you?' },
 };
 
+/** What the user did with a card: 'ignored' is a card left alone until it went (a ✕). */
+export type Answer = 'get' | 'not-now' | 'never' | 'x' | 'ignored';
+
 export interface SuggesterDeps {
   now: () => number;
   /** Whether the add-on is installed (on or off) or cannot run here (the host says so: unsupported). */
   unavailable: (id: SuggestId) => boolean;
-  /** The introduction is open, or a trip is at a critical moment: no card. */
-  quiet: () => boolean;
-  /** Shows the card; `done` is called once with what happened. Returns a function that takes it away (its context ended). */
-  show: (offer: Offer, done: (answer: 'get' | 'not-now' | 'never' | 'x' | 'ignored') => void) => () => void;
+  /** No card for `id` now: the introduction is open, a trip is at a critical moment (for all but the AR camera: a
+   *  trip is followed at all). Asked before a card is shown and again while it is (recheck()). */
+  quiet: (id: SuggestId) => boolean;
+  /** Shows the card; `done` is called once with what the user answered. Returns a function that takes it away (its
+   *  moment is over) and tells whether it had been on show. */
+  show: (offer: Offer, done: (answer: Answer) => void) => () => boolean;
   /** "Get": installs and switches the add-on on. */
   get: (id: SuggestId) => Promise<void>;
 }
 
 export function createSuggester(deps: SuggesterDeps) {
   let shownThisVisit = false;
-  let withdraw: (() => void) | null = null;
+  /** The card on show: its add-on, and what takes it away. */
+  let card: { id: SuggestId; withdraw: () => void } | null = null;
   const keep = (next: Kept) => { SUGGESTIONS_KEY.set(next); };
-  const can = (id: SuggestId): boolean => !shownThisVisit && !deps.unavailable(id) && !deps.quiet() && allowed(SUGGESTIONS_KEY.get(), id, deps.now());
+  const can = (id: SuggestId): boolean => !shownThisVisit && !card && !deps.unavailable(id) && !deps.quiet(id) && allowed(SUGGESTIONS_KEY.get(), id, deps.now());
+  const withdraw = () => { card?.withdraw(); };
   return {
     /** Whether `id` could be offered now (so a context that costs something to look at, like the ski areas' list,
      *  is not looked at when it could not). */
@@ -161,25 +171,39 @@ export function createSuggester(deps: SuggesterDeps) {
       if (!can(id)) return false;
       shownThisVisit = true;
       let settled = false;
-      const settle = (answer: Parameters<Parameters<SuggesterDeps['show']>[1]>[0]) => {
-        if (settled) return;
+      const settle = (answer: Answer | 'withdrawn') => {
+        if (settled) return false;
         settled = true;
-        withdraw = null;
+        card = null;
         const kept = SUGGESTIONS_KEY.get(), now = deps.now();
-        if (answer === 'get') void deps.get(id).catch(() => {});
+        if (answer === 'withdrawn') { /* not the user's answer: nothing is kept */ }
+        else if (answer === 'get') void deps.get(id).catch(() => {});
         else if (answer === 'not-now') keep(notNow(kept, id, now));
         else if (answer === 'never') keep(never(kept, id));
         else keep(dismissed(kept, id, now)); // ✕, or left unanswered
+        return true;
       };
       const hideCard = deps.show(OFFERS[id], settle);
-      withdraw = () => { hideCard(); settle('ignored'); };
+      card = {
+        id,
+        withdraw: () => {
+          if (!settle('withdrawn')) return;
+          if (!hideCard()) shownThisVisit = false; // (never on show: the visit's suggestion is still to come)
+        },
+      };
       return true;
     },
-    /** The card's context is over (the board closed, the trip ended): it goes, counted as left unanswered. */
-    withdraw() { withdraw?.(); },
-    /** A journey was planned: counts to the fare optimizer's N; returns how many so far. */
+    /** The card's moment is over (the board closed, the journey ended, Settings opened): it goes, and nothing is kept. */
+    withdraw,
+    /** The card on show is asked about again (the trip moved on, the introduction opened): gone if it is quiet now. */
+    recheck() { if (card && deps.quiet(card.id)) withdraw(); },
+    /** The add-on of the card on show (null: none is). */
+    get current(): SuggestId | null { return card?.id ?? null; },
+    /** A journey was planned: counts to the fare optimizer's N; returns how many so far. Nothing more is written once
+     *  N is reached or the fare optimizer is installed. */
     planned(): number {
       const kept = SUGGESTIONS_KEY.get();
+      if (faresReady(kept.planned) || deps.unavailable('fares')) return kept.planned;
       const next = { ...kept, planned: kept.planned + 1 };
       keep(next);
       return next.planned;

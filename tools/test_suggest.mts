@@ -22,7 +22,7 @@ const DAY = 24 * 3600_000;
 const JAN = Date.UTC(2027, 0, 15, 10), JULY = Date.UTC(2027, 6, 15, 10);
 
 /** A visit: the page's part is a stand-in that records the cards and answers them. */
-function visit(storage: Backend, o: { now?: number; installed?: SuggestId[]; quiet?: () => boolean } = {}) {
+function visit(storage: Backend, o: { now?: number; installed?: SuggestId[]; quiet?: (id: SuggestId) => boolean; unseen?: boolean } = {}) {
   useBackend(storage);
   const clock = { now: o.now ?? JAN };
   const shown: Offer[] = [], got: SuggestId[] = [], taken: string[] = [];
@@ -31,7 +31,7 @@ function visit(storage: Backend, o: { now?: number; installed?: SuggestId[]; qui
     now: () => clock.now,
     unavailable: (id) => !!o.installed?.includes(id),
     quiet: o.quiet || (() => false),
-    show: (offer, done) => { shown.push(offer); answer = done; return () => taken.push(offer.id); },
+    show: (offer, done) => { shown.push(offer); answer = done; return () => { taken.push(offer.id); return !o.unseen; }; },
     get: (id) => { got.push(id); return Promise.resolve(); },
   });
   return { s, clock, shown, got, taken, reply: (a: 'get' | 'not-now' | 'never' | 'x' | 'ignored') => answer!(a) };
@@ -95,15 +95,42 @@ console.log('"Never" and the ✕ twice');
   const s3 = new MemoryStorage();
   const l1 = visit(s3);
   l1.s.offer('ar');
-  l1.s.withdraw();
-  check(l1.taken.join() === 'ar', 'a card whose context ended is taken away');
-  check(!visit(s3, { now: JAN + DAY }).s.offer('ar'), 'and counts as a ✕ (Not now)');
-  l1.s.withdraw();
-  check(l1.taken.length === 1, 'taken away once');
+  l1.reply('ignored');
+  l1.reply('ignored'); // (answered once only)
+  check(!visit(s3, { now: JAN + DAY }).s.offer('ar'), 'left unanswered: a ✕ (Not now)');
   const l2 = visit(s3, { now: JAN + 30 * DAY });
   l2.s.offer('ar');
   l2.reply('ignored');
-  check(!visit(s3, { now: JAN + 90 * DAY }).s.offer('ar'), 'left unanswered twice: Never');
+  check(!visit(s3, { now: JAN + 900 * DAY }).s.offer('ar'), 'left unanswered twice: Never');
+}
+
+console.log('taken away: not the user’s answer');
+{
+  const s = new MemoryStorage();
+  const a = visit(s);
+  a.s.offer('station-3d');
+  check(a.s.current === 'station-3d', 'the card on show is known');
+  a.s.withdraw();
+  check(a.taken.join() === 'station-3d' && a.s.current === null, 'a card whose moment is over is taken away');
+  a.s.withdraw();
+  a.reply('x'); // (a late answer of the card already gone)
+  check(a.taken.length === 1 && !s.data.has('suggestions'), 'once, and nothing is kept: no snooze, no step to Never');
+  check(visit(s, { now: JAN + DAY }).s.offer('station-3d'), 'it may come on the next visit');
+  check(!a.s.offer('ski'), 'one that was on show used up the visit');
+
+  const b = visit(new MemoryStorage(), { unseen: true });
+  b.s.offer('fares');
+  b.s.withdraw();
+  check(b.s.offer('hiking'), 'one taken before it was on show leaves the visit its suggestion');
+
+  let critical = false;
+  const c = visit(new MemoryStorage(), { quiet: () => critical });
+  c.s.offer('ar');
+  c.s.recheck();
+  check(c.s.current === 'ar', 'asked again while all is quiet: it stays');
+  critical = true;
+  c.s.recheck();
+  check(c.s.current === null && c.taken.join() === 'ar', 'a critical moment comes: it goes');
 }
 
 console.log('what is kept');
@@ -128,6 +155,12 @@ console.log('journeys planned');
   check(!faresReady(SUGGESTIONS_KEY.get().planned), 'not before N');
   v.s.planned();
   check(faresReady(SUGGESTIONS_KEY.get().planned) && SUGGESTIONS_KEY.get().planned === JOURNEYS_FOR_FARES, 'at N');
+  const before = storage.getItem('suggestions');
+  check(v.s.planned() === JOURNEYS_FOR_FARES && storage.getItem('suggestions') === before, 'past N nothing more is written');
+  const has = new MemoryStorage();
+  const f = visit(has, { installed: ['fares'] });
+  f.s.planned();
+  check(!has.data.has('suggestions'), 'nor while the fare optimizer is installed');
 }
 
 console.log('areas, hikes, a followed trip');
@@ -140,7 +173,7 @@ console.log('areas, hikes, a followed trip');
   check(areaContext(arosa, 12, JAN, ski, mtb) === null, 'too far out: nothing');
   check(areaContext([8.5, 47.4], 15, JAN, ski, mtb) === null, 'outside the areas: nothing');
   check(areaContext(arosa, 14, Date.UTC(2027, 3, 30, 12), ski, mtb) === 'ski' && areaContext(arosa, 14, Date.UTC(2027, 4, 1, 12), ski, mtb) === 'mtb', 'ski to the end of April, bikes from May');
-  check(['hikes near Zürich', 'Wanderung Säntis', 'randonnée Valais', 'sentiero Ticino', 'trail'].every(isHikeTerm), 'hike words, in the four languages');
+  check(['hikes near Zürich', 'Wanderung Säntis', 'randonnée Valais', 'sentiero Ticino', 'trail', 'Höhenwege Engadin'].every(isHikeTerm), 'hike words, in the four languages');
   check(!['Zürich HB', 'Bern', 'ski', 'hi', ''].some(isHikeTerm), 'other searches are not');
   check(!critical(null), 'no trip followed: not critical');
   check(critical({ on: 'ride', toDeparture: null }), 'on a ride: critical');
