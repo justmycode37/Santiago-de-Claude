@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { LINE_COLOR_DATA } from '../../src/line-color-data.ts';
 import { bundleCommunity } from './community.mjs';
+import { bundleTranslationKeys } from './translation-keys.mjs';
 
 const android = fileURLToPath(new URL('../', import.meta.url));
 const root = path.resolve(android, '..');
@@ -50,4 +51,5 @@ fs.writeFileSync(path.join(assets, 'categories.json'),
   JSON.stringify(categories.map(({ label, words, tags, names }) => ({ label, words, tags, names: names?.source }))));
 fs.writeFileSync(path.join(assets, 'languages.json'), JSON.stringify(languages));
 bundleCommunity(root, assets);
+bundleTranslationKeys(root, assets);
 console.log('Prepared Android assets from ' + commit.slice(0, 8));

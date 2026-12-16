@@ -1,20 +1,21 @@
 package app.omniroute.santiago.ui
 
-import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.i18n.TranslateRules
+import app.omniroute.santiago.i18n.TranslationSnapshot
 
 val Tang = Color(0xFFFF7241)
 val Sun = Color(0xFFFFD34B)
@@ -45,17 +46,28 @@ private val Dark = darkColorScheme(
     outline = Color(0xFF9297A3), outlineVariant = Color(0xFF3B4049),
 )
 
-private val LocalWords = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
+private class ComposeTranslationSession(
+    val snapshot: TranslationSnapshot,
+    val fallbackLookup: (String) -> String,
+)
+
+private val DefaultTranslationSession = ComposeTranslationSession(
+    snapshot = TranslationSnapshot(),
+    fallbackLookup = { it },
+)
+
+private val LocalTranslationSession = compositionLocalOf { DefaultTranslationSession }
 
 @Composable
-fun tr(english: String): String = LocalWords.current[english] ?: english
+internal fun currentTranslationSnapshot(): TranslationSnapshot = LocalTranslationSession.current.snapshot
 
-private fun readDictionary(context: Context, language: String): Map<String, String> {
-    if (language !in setOf("de", "fr", "it")) return emptyMap()
-    val assets = context.assets
-    val folder = assets.list("public")?.firstOrNull { it.startsWith("i18n-") } ?: return emptyMap()
-    val words = assets.open("public/$folder/$language.json").bufferedReader().use { JSONObject(it.readText()) }
-    return words.keys().asSequence().associateWith { words.optString(it, it) }
+@Composable
+fun tr(english: String): String {
+    if (english.isEmpty()) return english
+    val session = LocalTranslationSession.current
+    if (session.snapshot.language == "en") return english
+    TranslateRules.resolveTranslation(english, session.snapshot.words)?.let { return it }
+    return session.fallbackLookup(english)
 }
 
 @Composable
@@ -65,10 +77,15 @@ fun SantiagoTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
-    val dictionary by produceState<Map<String, String>>(emptyMap(), language) {
-        value = withContext(Dispatchers.IO) { runCatching { readDictionary(context, language) }.getOrDefault(emptyMap()) }
+    val engine = remember(context) { AppLocalization.initialize(context, language) }
+    LaunchedEffect(engine, language) {
+        AppLocalization.setLanguage(context, language)
     }
-    CompositionLocalProvider(LocalWords provides dictionary) {
+    val snapshot by engine.state.collectAsState()
+    val session = remember(snapshot, engine) {
+        ComposeTranslationSession(snapshot = snapshot, fallbackLookup = engine::translate)
+    }
+    CompositionLocalProvider(LocalTranslationSession provides session) {
         MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
     }
 }

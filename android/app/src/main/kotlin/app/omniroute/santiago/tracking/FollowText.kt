@@ -1,0 +1,120 @@
+package app.omniroute.santiago.tracking
+
+import app.omniroute.santiago.journeys.lineLabel
+import kante.v1.Quay
+import kante.v1.QuayNoun
+import kante.v1.RideLeg
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/** The words of the notification (and the sheet's lines that are not literals): pure, with the translator passed in. */
+internal object FollowText {
+    /** Every literal passed to `tr` here and in the sheet: the app can translate them all at once. */
+    val WORDS = listOf(
+        "now", "min", "Platform", "Stand", "Pier", "Arrived", "Off the route", "Missed", "Get off at the next stop", "to",
+        "get off at", "Change at", "Walk to", "Arrival", "Replan from here?", "Next", "stops", "Leaves",
+        "A ride is cancelled", "Not enough time to change", "On another vehicle?", "No connection", "Last live update",
+        "Trip you follow", "Where you are on the trip, and what comes next", "Trip alerts",
+        "Get off, changes, a ride missed, off the route", "Stop", "Following your trip",
+        "Trip in the background", "Keeps your position for the stop alert while the screen is off", "Update route", "No",
+        "Looks like you are on",
+    )
+
+    private val zone: ZoneId = ZoneId.of("Europe/Zurich")
+    private val hm = DateTimeFormatter.ofPattern("HH:mm")
+
+    fun clock(ms: Long): String = hm.format(Instant.ofEpochMilli(ms).atZone(zone))
+
+    /** "now", "1 min", "12 min", "1 h 5 min". */
+    fun inMinutes(ms: Long, now: Long, tr: (String) -> String): String {
+        val min = ((ms - now) / 60_000.0).roundToInt()
+        return when {
+            min <= 0 -> tr("now")
+            min < 60 -> "$min ${tr("min")}"
+            else -> "${min / 60} h ${min % 60} ${tr("min")}"
+        }
+    }
+
+    fun distance(m: Int): String = if (m < 1000) "${(m / 10.0).roundToInt() * 10} m" else String.format(Locale.ROOT, "%.1f km", m / 1000.0)
+
+    /** "Platform 7", "Stand B", "Pier 2"; empty when the boarding point has no name. */
+    fun quay(q: Quay, tr: (String) -> String): String {
+        if (q.label.isEmpty()) return ""
+        val noun = when (q.noun) {
+            QuayNoun.QUAY_NOUN_TRACK -> tr("Platform")
+            QuayNoun.QUAY_NOUN_EDGE, QuayNoun.QUAY_NOUN_STOP, QuayNoun.QUAY_NOUN_BAY -> tr("Stand")
+            QuayNoun.QUAY_NOUN_PIER -> tr("Pier")
+            else -> tr("Platform")
+        }
+        return "$noun ${q.label}"
+    }
+
+    fun line(r: RideLeg): String = lineLabel(r.line).ifEmpty { r.line.category }
+
+    /** The notification's title: what to do now. */
+    fun title(s: FollowState, tr: (String) -> String): String {
+        val leg = s.journey.legsList.getOrNull(s.legIndex)
+        return when {
+            s.arrived -> "${tr("Arrived")} · ${s.to}".trimEnd(' ', '·')
+            s.offRoute -> tr("Off the route")
+            s.missedLeg != null -> s.journey.legsList.getOrNull(s.missedLeg)?.ride?.let { "${tr("Missed")} ${line(it)}" } ?: tr("Missed")
+            leg == null -> s.to
+            leg.hasRide() -> {
+                val r = leg.ride
+                if (s.onBoard) {
+                    if (s.getOffNext) "${tr("Get off at the next stop")} · ${r.to.quay.stationName}"
+                    else "${line(r)} ${tr("to")} ${r.headsign} · ${tr("get off at")} ${r.to.quay.stationName}"
+                } else "${line(r)} ${tr("to")} ${r.headsign}"
+            }
+            else -> {
+                val w = leg.walk
+                val next = s.journey.legsList.drop(s.legIndex + 1).firstOrNull { it.hasRide() }?.ride
+                when {
+                    next != null && s.legIndex > 0 && s.journey.legsList[s.legIndex - 1].hasRide() ->
+                        "${tr("Change at")} ${next.from.quay.stationName}"
+                    next != null -> "${tr("Walk to")} ${next.from.quay.stationName}"
+                    else -> "${tr("Walk to")} ${w.to.name.ifEmpty { s.to }}"
+                }
+            }
+        }
+    }
+
+    /** The notification's text: the next thing, its time, and how live that is. */
+    fun body(s: FollowState, now: Long, tr: (String) -> String): String {
+        val parts = ArrayList<String>()
+        val leg = s.journey.legsList.getOrNull(s.legIndex)
+        when {
+            s.arrived -> s.arrivalMs?.let { parts += "${tr("Arrival")} ${clock(it)}" }
+            s.offRoute -> parts += tr("Replan from here?")
+            s.missedLeg != null -> parts += tr("Replan from here?")
+            leg == null -> {}
+            leg.hasRide() && s.onBoard -> {
+                s.nextStop?.let { n -> parts += "${tr("Next")}: $n" + (s.nextStopAtMs?.let { " ${clock(it)}" } ?: "") }
+                s.stopsToGo?.let { if (it > 1) parts += "$it ${tr("stops")}" }
+            }
+            leg.hasRide() -> {
+                val r = leg.ride
+                val q = quay(r.from.quay, tr)
+                parts += listOfNotNull(s.nextDepMs?.let { "${tr("Leaves")} ${clock(it)}" }, q.ifEmpty { null }).joinToString(" · ")
+                s.nextDepMs?.let { parts += inMinutes(it, now, tr) }
+            }
+            else -> {
+                s.walk?.let { g -> parts += if (g.distanceM in 1 until g.leftM) "${distance(g.distanceM)}: ${g.text}" else g.text }
+                val next = s.journey.legsList.drop(s.legIndex + 1).firstOrNull { it.hasRide() }?.ride
+                if (next != null && s.nextDepMs != null) {
+                    val q = quay(next.from.quay, tr)
+                    parts += "${line(next)} ${clock(s.nextDepMs)}" + if (q.isEmpty()) "" else " · $q"
+                }
+            }
+        }
+        if (FollowNotice.CANCELLED in s.notices) parts += tr("A ride is cancelled")
+        if (FollowNotice.CHANGE_TOO_TIGHT in s.notices) parts += tr("Not enough time to change")
+        if (FollowNotice.OTHER_VEHICLE in s.notices) parts += tr("On another vehicle?")
+        if (s.offline) parts += tr("No connection")
+        if (s.liveStale && s.liveAtMs != null) parts += "${tr("Last live update")} ${clock(s.liveAtMs)}"
+        return parts.filter { it.isNotBlank() }.joinToString(" · ")
+    }
+}
