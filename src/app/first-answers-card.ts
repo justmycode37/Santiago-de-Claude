@@ -25,6 +25,8 @@ const impliedBy: Partial<Record<Need, (p: Settings) => boolean>> = {
 };
 
 let step: 'speed' | 'access' = 'speed';
+/** The focus back on a part of the card that is on the page now (it may have been drawn again meanwhile). */
+const focusLive = (sel: string) => document.querySelector<HTMLElement>(`.fa-card ${sel}`)?.focus({ preventScroll: true });
 let counted = false; // this visit has counted its showing
 
 function fill(box: HTMLElement) {
@@ -43,9 +45,10 @@ function fill(box: HTMLElement) {
     const title = h('b', 'fa-q', 'How fast do you walk?');
     title.id = 'faQ';
     title.tabIndex = -1;
-    const toAccess = () => { step = 'access'; fill(box); box.querySelector<HTMLElement>('#faQ')?.focus({ preventScroll: true }); };
+    // (the step first: a change of the settings may draw the journeys' list again, with a card of its own, before this returns)
+    const toAccess = () => { step = 'access'; fill(box); focusLive('#faQ'); };
     const chips = presets.map((s, i) => {
-      const b = kBtn('fa-chip', null, () => { SETTINGS.set({ walkKmh: s.kmh }); toAccess(); }, s.label);
+      const b = kBtn('fa-chip', null, () => { step = 'access'; SETTINGS.set({ walkKmh: s.kmh }); toAccess(); }, s.label);
       b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', String(i === best));
       return b;
@@ -55,7 +58,7 @@ function fill(box: HTMLElement) {
     group.setAttribute('aria-labelledby', 'faQ');
     // "Adjust to how I walk" (walk-pace.ts), where the settings have it: a switch beside the speeds, not one of them
     const auto = 'autoSpeed' in p
-      ? kBtn('fa-chip fa-auto', null, () => { SETTINGS.set({ autoSpeed: !p.autoSpeed }); fill(box); box.querySelector<HTMLElement>('.fa-auto')?.focus({ preventScroll: true }); }, 'Adjust to how I walk')
+      ? kBtn('fa-chip fa-auto', null, () => { SETTINGS.set({ autoSpeed: !p.autoSpeed }); fill(box); focusLive('.fa-auto'); }, 'Adjust to how I walk')
       : null;
     auto?.setAttribute('aria-pressed', String(!!p.autoSpeed));
     box.replaceChildren(h('small', 'fa-step', 'Question 1 of 2'), title, h('small', 'fa-lead', 'Used for every walk. Not sure? Leave it on Normal.'), group,
@@ -68,7 +71,8 @@ function fill(box: HTMLElement) {
   const chips = NEEDS.map((n) => {
     const implied = !!impliedBy[n.key]?.(p);
     const on = !!p[n.key];
-    const b = kBtn('fa-chip', null, () => { SETTINGS.set({ [n.key]: !on }); fill(box); }, n.title);
+    const b = kBtn('fa-chip', null, () => { SETTINGS.set({ [n.key]: !on }); fill(box); focusLive(`[data-need="${n.key}"]`); }, n.title);
+    b.dataset.need = n.key;
     b.setAttribute('aria-pressed', String(on));
     if (implied) b.disabled = true;
     return b;
