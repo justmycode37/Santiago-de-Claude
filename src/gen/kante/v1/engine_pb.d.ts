@@ -4305,6 +4305,318 @@ export declare type GetShareRequest = Message<"kante.v1.GetShareRequest"> & {
 export declare const GetShareRequestSchema: GenMessage<GetShareRequest>;
 
 /**
+ * Where the traveller is on the shared journey, as their phone works it out. Nothing else about them: no name, and a
+ * position only when they chose to share one, and then only roughly.
+ *
+ * @generated from message kante.v1.LiveProgress
+ */
+export declare type LiveProgress = Message<"kante.v1.LiveProgress"> & {
+  /**
+   * @generated from field: kante.v1.LivePhase phase = 1;
+   */
+  phase: LivePhase;
+
+  /**
+   * The ride they are on, or going to (0 the first; the number of rides: after the last).
+   *
+   * @generated from field: uint32 ride = 2;
+   */
+  ride: number;
+
+  /**
+   * On board: the last stop passed, as its place in the ride's stops (0: where they boarded) and its name.
+   *
+   * @generated from field: optional uint32 last_stop_index = 3;
+   */
+  lastStopIndex?: number | undefined;
+
+  /**
+   * @generated from field: string last_stop = 4;
+   */
+  lastStop: string;
+
+  /**
+   * Where they are heading next: the next stop on board, the stop of the next ride on foot, else the destination.
+   *
+   * @generated from field: string next_stop = 5;
+   */
+  nextStop: string;
+
+  /**
+   * When they get to the destination: expected (live where known) and as planned. 0: not known.
+   *
+   * @generated from field: uint32 arr = 6;
+   */
+  arr: number;
+
+  /**
+   * @generated from field: uint32 aimed_arr = 7;
+   */
+  aimedArr: number;
+
+  /**
+   * Seconds from the last ride's arrival to the destination (the last walk): the engine's own arrival adds it.
+   *
+   * @generated from field: uint32 tail_s = 8;
+   */
+  tailS: number;
+
+  /**
+   * Only when the traveller chose to share it: roughly where they are. The engine keeps it to 0.005° (some 500 m).
+   *
+   * @generated from field: optional kante.v1.Coord near = 9;
+   */
+  near?: Coord | undefined;
+};
+
+/**
+ * Describes the message kante.v1.LiveProgress.
+ * Use `create(LiveProgressSchema)` to create a new message.
+ */
+export declare const LiveProgressSchema: GenMessage<LiveProgress>;
+
+/**
+ * @generated from message kante.v1.CreateLiveShareRequest
+ */
+export declare type CreateLiveShareRequest = Message<"kante.v1.CreateLiveShareRequest"> & {
+  /**
+   * @generated from field: kante.v1.SharedJourney journey = 1;
+   */
+  journey?: SharedJourney | undefined;
+
+  /**
+   * @generated from field: kante.v1.LiveProgress progress = 2;
+   */
+  progress?: LiveProgress | undefined;
+};
+
+/**
+ * Describes the message kante.v1.CreateLiveShareRequest.
+ * Use `create(CreateLiveShareRequestSchema)` to create a new message.
+ */
+export declare const CreateLiveShareRequestSchema: GenMessage<CreateLiveShareRequest>;
+
+/**
+ * @generated from message kante.v1.CreateLiveShareResponse
+ */
+export declare type CreateLiveShareResponse = Message<"kante.v1.CreateLiveShareResponse"> & {
+  /**
+   * 12 characters of [0-9A-Za-z]; the link is https://<engine>/s/<id>.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The secret that updates and ends the share: 32 characters, kept on the traveller's phone only.
+   *
+   * @generated from field: string token = 2;
+   */
+  token: string;
+
+  /**
+   * Where the link leads: the app (as SaveShareResponse.app).
+   *
+   * @generated from field: string app = 3;
+   */
+  app: string;
+
+  /**
+   * When it ends by itself at the latest.
+   *
+   * @generated from field: uint32 ends_at = 4;
+   */
+  endsAt: number;
+};
+
+/**
+ * Describes the message kante.v1.CreateLiveShareResponse.
+ * Use `create(CreateLiveShareResponseSchema)` to create a new message.
+ */
+export declare const CreateLiveShareResponseSchema: GenMessage<CreateLiveShareResponse>;
+
+/**
+ * @generated from message kante.v1.UpdateLiveShareRequest
+ */
+export declare type UpdateLiveShareRequest = Message<"kante.v1.UpdateLiveShareRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string token = 2;
+   */
+  token: string;
+
+  /**
+   * @generated from field: kante.v1.LiveProgress progress = 3;
+   */
+  progress?: LiveProgress | undefined;
+};
+
+/**
+ * Describes the message kante.v1.UpdateLiveShareRequest.
+ * Use `create(UpdateLiveShareRequestSchema)` to create a new message.
+ */
+export declare const UpdateLiveShareRequestSchema: GenMessage<UpdateLiveShareRequest>;
+
+/**
+ * @generated from message kante.v1.UpdateLiveShareResponse
+ */
+export declare type UpdateLiveShareResponse = Message<"kante.v1.UpdateLiveShareResponse"> & {
+  /**
+   * When it ends by itself at the latest (30 min after the arrival; 12 h after it started at most).
+   *
+   * @generated from field: uint32 ends_at = 1;
+   */
+  endsAt: number;
+};
+
+/**
+ * Describes the message kante.v1.UpdateLiveShareResponse.
+ * Use `create(UpdateLiveShareResponseSchema)` to create a new message.
+ */
+export declare const UpdateLiveShareResponseSchema: GenMessage<UpdateLiveShareResponse>;
+
+/**
+ * @generated from message kante.v1.EndLiveShareRequest
+ */
+export declare type EndLiveShareRequest = Message<"kante.v1.EndLiveShareRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string token = 2;
+   */
+  token: string;
+};
+
+/**
+ * Describes the message kante.v1.EndLiveShareRequest.
+ * Use `create(EndLiveShareRequestSchema)` to create a new message.
+ */
+export declare const EndLiveShareRequestSchema: GenMessage<EndLiveShareRequest>;
+
+/**
+ * @generated from message kante.v1.EndLiveShareResponse
+ */
+export declare type EndLiveShareResponse = Message<"kante.v1.EndLiveShareResponse"> & {
+};
+
+/**
+ * Describes the message kante.v1.EndLiveShareResponse.
+ * Use `create(EndLiveShareResponseSchema)` to create a new message.
+ */
+export declare const EndLiveShareResponseSchema: GenMessage<EndLiveShareResponse>;
+
+/**
+ * @generated from message kante.v1.GetLiveShareRequest
+ */
+export declare type GetLiveShareRequest = Message<"kante.v1.GetLiveShareRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message kante.v1.GetLiveShareRequest.
+ * Use `create(GetLiveShareRequestSchema)` to create a new message.
+ */
+export declare const GetLiveShareRequestSchema: GenMessage<GetLiveShareRequest>;
+
+/**
+ * @generated from message kante.v1.LiveShare
+ */
+export declare type LiveShare = Message<"kante.v1.LiveShare"> & {
+  /**
+   * @generated from field: kante.v1.SharedJourney journey = 1;
+   */
+  journey?: SharedJourney | undefined;
+
+  /**
+   * The latest progress the traveller sent.
+   *
+   * @generated from field: kante.v1.LiveProgress progress = 2;
+   */
+  progress?: LiveProgress | undefined;
+
+  /**
+   * @generated from field: uint32 started_at = 3;
+   */
+  startedAt: number;
+
+  /**
+   * When that progress came (the engine's clock).
+   *
+   * @generated from field: uint32 updated_at = 4;
+   */
+  updatedAt: number;
+
+  /**
+   * The traveller stopped sharing, the trip is over, or its time is up.
+   *
+   * @generated from field: bool ended = 5;
+   */
+  ended: boolean;
+
+  /**
+   * When it ends by itself at the latest.
+   *
+   * @generated from field: uint32 ends_at = 6;
+   */
+  endsAt: number;
+
+  /**
+   * The arrival at the destination worked out by the engine from the live times of the journey's last ride, plus the
+   * last walk (`tail_s`): right even when the traveller's phone has stopped sending. Absent for a walk only, an ended
+   * share, or a ride the engine does not know.
+   *
+   * @generated from field: optional kante.v1.LiveEta eta = 7;
+   */
+  eta?: LiveEta | undefined;
+};
+
+/**
+ * Describes the message kante.v1.LiveShare.
+ * Use `create(LiveShareSchema)` to create a new message.
+ */
+export declare const LiveShareSchema: GenMessage<LiveShare>;
+
+/**
+ * @generated from message kante.v1.LiveEta
+ */
+export declare type LiveEta = Message<"kante.v1.LiveEta"> & {
+  /**
+   * Expected and as planned.
+   *
+   * @generated from field: uint32 arr = 1;
+   */
+  arr: number;
+
+  /**
+   * @generated from field: uint32 aimed_arr = 2;
+   */
+  aimedArr: number;
+
+  /**
+   * The last ride's arrival is from a live feed (else the timetable's).
+   *
+   * @generated from field: bool live = 3;
+   */
+  live: boolean;
+};
+
+/**
+ * Describes the message kante.v1.LiveEta.
+ * Use `create(LiveEtaSchema)` to create a new message.
+ */
+export declare const LiveEtaSchema: GenMessage<LiveEta>;
+
+/**
  * @generated from enum kante.v1.Mode
  */
 export enum Mode {
@@ -5535,6 +5847,42 @@ export enum TimeMode {
 export declare const TimeModeSchema: GenEnum<TimeMode>;
 
 /**
+ * @generated from enum kante.v1.LivePhase
+ */
+export enum LivePhase {
+  /**
+   * @generated from enum value: LIVE_PHASE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * On foot: to the stop of ride `ride` (a walk or a change), or to the destination after the last ride.
+   *
+   * @generated from enum value: LIVE_PHASE_WALKING = 1;
+   */
+  WALKING = 1,
+
+  /**
+   * On ride `ride`.
+   *
+   * @generated from enum value: LIVE_PHASE_ON_BOARD = 2;
+   */
+  ON_BOARD = 2,
+
+  /**
+   * At the destination.
+   *
+   * @generated from enum value: LIVE_PHASE_ARRIVED = 3;
+   */
+  ARRIVED = 3,
+}
+
+/**
+ * Describes the enum kante.v1.LivePhase.
+ */
+export declare const LivePhaseSchema: GenEnum<LivePhase>;
+
+/**
  * @generated from service kante.v1.Engine
  */
 export declare const Engine: GenService<{
@@ -5710,6 +6058,52 @@ export declare const Engine: GenService<{
     methodKind: "unary";
     input: typeof GetShareRequestSchema;
     output: typeof SharedJourneySchema;
+  },
+  /**
+   * ---- Live trip sharing ("Follow my trip": docs/live-share.md, kante/docs/LIVE-API.md). Kept in memory: an engine
+   * that restarts has none (NOT_FOUND). Its link is https://<engine>/s/<id> too (12 characters, a shared journey's
+   * has 10).
+   * Starts sharing a trip live: the journey (as SaveShare takes it) and where the traveller is on it → the share's id
+   * and the secret token that updates and ends it. RESOURCE_EXHAUSTED: too many started from this address, or kept.
+   *
+   * @generated from rpc kante.v1.Engine.CreateLiveShare
+   */
+  createLiveShare: {
+    methodKind: "unary";
+    input: typeof CreateLiveShareRequestSchema;
+    output: typeof CreateLiveShareResponseSchema;
+  },
+  /**
+   * Where the traveller is now. PERMISSION_DENIED: not the share's token; NOT_FOUND: no such share (or no more);
+   * FAILED_PRECONDITION: it has ended; RESOURCE_EXHAUSTED: sooner than 10 s after the last, or too many.
+   *
+   * @generated from rpc kante.v1.Engine.UpdateLiveShare
+   */
+  updateLiveShare: {
+    methodKind: "unary";
+    input: typeof UpdateLiveShareRequestSchema;
+    output: typeof UpdateLiveShareResponseSchema;
+  },
+  /**
+   * Stops sharing (the traveller's "Stop sharing"); ended already: answered all the same.
+   *
+   * @generated from rpc kante.v1.Engine.EndLiveShare
+   */
+  endLiveShare: {
+    methodKind: "unary";
+    input: typeof EndLiveShareRequestSchema;
+    output: typeof EndLiveShareResponseSchema;
+  },
+  /**
+   * A live share as the people with its link see it: the journey, the traveller's latest progress, whether it has
+   * ended, and the arrival the engine works out itself from the live times of the journey's last ride.
+   *
+   * @generated from rpc kante.v1.Engine.GetLiveShare
+   */
+  getLiveShare: {
+    methodKind: "unary";
+    input: typeof GetLiveShareRequestSchema;
+    output: typeof LiveShareSchema;
   },
 }>;
 

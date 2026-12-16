@@ -71,6 +71,10 @@ LINE_EVIDENCE_CONFUSABLE: LineEvidence
 LINE_EVIDENCE_EXACT: LineEvidence
 LINE_EVIDENCE_UNSEEN: LineEvidence
 LINE_EVIDENCE_UNSPECIFIED: LineEvidence
+LIVE_PHASE_ARRIVED: LivePhase
+LIVE_PHASE_ON_BOARD: LivePhase
+LIVE_PHASE_UNSPECIFIED: LivePhase
+LIVE_PHASE_WALKING: LivePhase
 LIVE_SOURCE_GTFS_RT: LiveSource
 LIVE_SOURCE_SIRI_ET: LiveSource
 LIVE_SOURCE_SIRI_ET_AND_GTFS_RT: LiveSource
@@ -232,6 +236,26 @@ class Covered(_message.Message):
     kind: CoverKind
     to: int
     def __init__(self, kind: _Optional[_Union[CoverKind, str]] = ..., to: _Optional[int] = ..., **kwargs) -> None: ...
+
+class CreateLiveShareRequest(_message.Message):
+    __slots__ = ["journey", "progress"]
+    JOURNEY_FIELD_NUMBER: _ClassVar[int]
+    PROGRESS_FIELD_NUMBER: _ClassVar[int]
+    journey: SharedJourney
+    progress: LiveProgress
+    def __init__(self, journey: _Optional[_Union[SharedJourney, _Mapping]] = ..., progress: _Optional[_Union[LiveProgress, _Mapping]] = ...) -> None: ...
+
+class CreateLiveShareResponse(_message.Message):
+    __slots__ = ["app", "ends_at", "id", "token"]
+    APP_FIELD_NUMBER: _ClassVar[int]
+    ENDS_AT_FIELD_NUMBER: _ClassVar[int]
+    ID_FIELD_NUMBER: _ClassVar[int]
+    TOKEN_FIELD_NUMBER: _ClassVar[int]
+    app: str
+    ends_at: int
+    id: str
+    token: str
+    def __init__(self, id: _Optional[str] = ..., token: _Optional[str] = ..., app: _Optional[str] = ..., ends_at: _Optional[int] = ...) -> None: ...
 
 class Departure(_message.Message):
     __slots__ = ["aimed_dep", "bearing", "cancelled", "dep", "headsign", "headway_s", "line", "live", "number", "planned_label", "quay_id", "seq", "service_date", "towards", "trip_id"]
@@ -407,6 +431,18 @@ class DueResponse(_message.Message):
     truncated: bool
     def __init__(self, t: _Optional[int] = ..., complete: bool = ..., truncated: bool = ..., due: _Optional[_Iterable[_Union[Due, _Mapping]]] = ...) -> None: ...
 
+class EndLiveShareRequest(_message.Message):
+    __slots__ = ["id", "token"]
+    ID_FIELD_NUMBER: _ClassVar[int]
+    TOKEN_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    token: str
+    def __init__(self, id: _Optional[str] = ..., token: _Optional[str] = ...) -> None: ...
+
+class EndLiveShareResponse(_message.Message):
+    __slots__ = []
+    def __init__(self) -> None: ...
+
 class FeedStatus(_message.Message):
     __slots__ = ["error", "journeys", "matched", "name", "polled_at", "updated_at"]
     ERROR_FIELD_NUMBER: _ClassVar[int]
@@ -532,6 +568,12 @@ class FormationVehicleAt(_message.Message):
     sectors: str
     uic: str
     def __init__(self, uic: _Optional[str] = ..., sectors: _Optional[str] = ...) -> None: ...
+
+class GetLiveShareRequest(_message.Message):
+    __slots__ = ["id"]
+    ID_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    def __init__(self, id: _Optional[str] = ...) -> None: ...
 
 class GetShareRequest(_message.Message):
     __slots__ = ["id"]
@@ -675,6 +717,16 @@ class Line(_message.Message):
     operator: str
     def __init__(self, name: _Optional[str] = ..., category: _Optional[str] = ..., mode: _Optional[_Union[Mode, str]] = ..., operator: _Optional[str] = ...) -> None: ...
 
+class LiveEta(_message.Message):
+    __slots__ = ["aimed_arr", "arr", "live"]
+    AIMED_ARR_FIELD_NUMBER: _ClassVar[int]
+    ARR_FIELD_NUMBER: _ClassVar[int]
+    LIVE_FIELD_NUMBER: _ClassVar[int]
+    aimed_arr: int
+    arr: int
+    live: bool
+    def __init__(self, arr: _Optional[int] = ..., aimed_arr: _Optional[int] = ..., live: bool = ...) -> None: ...
+
 class LiveInfo(_message.Message):
     __slots__ = ["age_s", "congestion", "inaccurate", "observed_kind", "observed_seq", "source", "state", "updated_at"]
     AGE_S_FIELD_NUMBER: _ClassVar[int]
@@ -694,6 +746,46 @@ class LiveInfo(_message.Message):
     state: LiveState
     updated_at: int
     def __init__(self, state: _Optional[_Union[LiveState, str]] = ..., source: _Optional[_Union[LiveSource, str]] = ..., observed_seq: _Optional[int] = ..., observed_kind: _Optional[_Union[ObservedKind, str]] = ..., updated_at: _Optional[int] = ..., age_s: _Optional[int] = ..., inaccurate: bool = ..., congestion: bool = ...) -> None: ...
+
+class LiveProgress(_message.Message):
+    __slots__ = ["aimed_arr", "arr", "last_stop", "last_stop_index", "near", "next_stop", "phase", "ride", "tail_s"]
+    AIMED_ARR_FIELD_NUMBER: _ClassVar[int]
+    ARR_FIELD_NUMBER: _ClassVar[int]
+    LAST_STOP_FIELD_NUMBER: _ClassVar[int]
+    LAST_STOP_INDEX_FIELD_NUMBER: _ClassVar[int]
+    NEAR_FIELD_NUMBER: _ClassVar[int]
+    NEXT_STOP_FIELD_NUMBER: _ClassVar[int]
+    PHASE_FIELD_NUMBER: _ClassVar[int]
+    RIDE_FIELD_NUMBER: _ClassVar[int]
+    TAIL_S_FIELD_NUMBER: _ClassVar[int]
+    aimed_arr: int
+    arr: int
+    last_stop: str
+    last_stop_index: int
+    near: Coord
+    next_stop: str
+    phase: LivePhase
+    ride: int
+    tail_s: int
+    def __init__(self, phase: _Optional[_Union[LivePhase, str]] = ..., ride: _Optional[int] = ..., last_stop_index: _Optional[int] = ..., last_stop: _Optional[str] = ..., next_stop: _Optional[str] = ..., arr: _Optional[int] = ..., aimed_arr: _Optional[int] = ..., tail_s: _Optional[int] = ..., near: _Optional[_Union[Coord, _Mapping]] = ...) -> None: ...
+
+class LiveShare(_message.Message):
+    __slots__ = ["ended", "ends_at", "eta", "journey", "progress", "started_at", "updated_at"]
+    ENDED_FIELD_NUMBER: _ClassVar[int]
+    ENDS_AT_FIELD_NUMBER: _ClassVar[int]
+    ETA_FIELD_NUMBER: _ClassVar[int]
+    JOURNEY_FIELD_NUMBER: _ClassVar[int]
+    PROGRESS_FIELD_NUMBER: _ClassVar[int]
+    STARTED_AT_FIELD_NUMBER: _ClassVar[int]
+    UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
+    ended: bool
+    ends_at: int
+    eta: LiveEta
+    journey: SharedJourney
+    progress: LiveProgress
+    started_at: int
+    updated_at: int
+    def __init__(self, journey: _Optional[_Union[SharedJourney, _Mapping]] = ..., progress: _Optional[_Union[LiveProgress, _Mapping]] = ..., started_at: _Optional[int] = ..., updated_at: _Optional[int] = ..., ended: bool = ..., ends_at: _Optional[int] = ..., eta: _Optional[_Union[LiveEta, _Mapping]] = ...) -> None: ...
 
 class MatchNext(_message.Message):
     __slots__ = ["service_date", "to_seq", "trip_id"]
@@ -1408,6 +1500,22 @@ class TripRequest(_message.Message):
     t: int
     def __init__(self, id: _Optional[str] = ..., date: _Optional[str] = ..., t: _Optional[int] = ...) -> None: ...
 
+class UpdateLiveShareRequest(_message.Message):
+    __slots__ = ["id", "progress", "token"]
+    ID_FIELD_NUMBER: _ClassVar[int]
+    PROGRESS_FIELD_NUMBER: _ClassVar[int]
+    TOKEN_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    progress: LiveProgress
+    token: str
+    def __init__(self, id: _Optional[str] = ..., token: _Optional[str] = ..., progress: _Optional[_Union[LiveProgress, _Mapping]] = ...) -> None: ...
+
+class UpdateLiveShareResponse(_message.Message):
+    __slots__ = ["ends_at"]
+    ENDS_AT_FIELD_NUMBER: _ClassVar[int]
+    ends_at: int
+    def __init__(self, ends_at: _Optional[int] = ...) -> None: ...
+
 class ValidityPeriod(_message.Message):
     __slots__ = ["end", "start"]
     END_FIELD_NUMBER: _ClassVar[int]
@@ -1685,4 +1793,7 @@ class Feed(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
 
 class TimeMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = []
+
+class LivePhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []

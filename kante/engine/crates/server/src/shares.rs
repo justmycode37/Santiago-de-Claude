@@ -112,12 +112,17 @@ pub fn valid_id(id: &str) -> bool {
 }
 
 fn new_id() -> std::io::Result<String> {
-    let mut id = String::with_capacity(ID_LEN);
+    random_text(ID_LEN)
+}
+
+/// `len` random characters of [0-9A-Za-z] from the operating system (an id, or a live share's token: liveshares.rs).
+pub fn random_text(len: usize) -> std::io::Result<String> {
+    let mut id = String::with_capacity(len);
     let mut buf = [0u8; 32];
-    while id.len() < ID_LEN {
+    while id.len() < len {
         getrandom::getrandom(&mut buf).map_err(|e| std::io::Error::other(e.to_string()))?;
         // 248 = 4 × 62: bytes above it are left out, so each character is equally likely
-        id.extend(buf.iter().filter(|&&b| b < 248).map(|&b| ALPHABET[(b % 62) as usize] as char).take(ID_LEN - id.len()));
+        id.extend(buf.iter().filter(|&&b| b < 248).map(|&b| ALPHABET[(b % 62) as usize] as char).take(len - id.len()));
     }
     Ok(id)
 }
@@ -134,11 +139,20 @@ pub struct Shares {
     writes: Mutex<FxHashMap<String, Vec<i64>>>,
     /// The journeys kept since the engine started, by a hash of their JSON (keyed at random per start) → their id.
     seen: Mutex<FxHashMap<u64, String>>,
+    /// The trips shared live (in memory only: liveshares.rs); their links are `/s/{id}` too.
+    pub live: crate::liveshares::LiveShares,
 }
 
 impl Shares {
     fn new(dir: PathBuf, app: String) -> Shares {
-        Shares { dir, app, kept: AtomicUsize::new(0), writes: Mutex::new(FxHashMap::default()), seen: Mutex::new(FxHashMap::default()) }
+        Shares {
+            dir,
+            app,
+            kept: AtomicUsize::new(0),
+            writes: Mutex::new(FxHashMap::default()),
+            seen: Mutex::new(FxHashMap::default()),
+            live: Default::default(),
+        }
     }
 
     /// The journeys in `dir`; `app` is where `/s/{id}` leads. Journeys shared more than 400 days ago are removed, at
@@ -334,6 +348,9 @@ pub fn page_html(app: &str, id: &str, s: Option<&Shared>) -> String {
 }
 
 async fn page(State(shares): S, Path(id): Path<String>) -> Response {
+    if crate::liveshares::valid_id(&id) {
+        return live_page(&shares, &id);
+    }
     let sh = shares.clone();
     let key = id.clone();
     let s = tokio::task::spawn_blocking(move || sh.load(&key)).await.ok().flatten();
@@ -343,6 +360,19 @@ async fn page(State(shares): S, Path(id): Path<String>) -> Response {
         status,
         [(header::CACHE_CONTROL, "public, max-age=3600"), (header::HeaderName::from_static("x-robots-tag"), "noindex"), (header::REFERRER_POLICY, "no-referrer")],
         Html(page_html(&shares.app, &id, s.as_ref())),
+    )
+        .into_response()
+}
+
+/// A live share's page (liveshares.rs): not kept by the browser or a proxy, as it ends.
+fn live_page(shares: &Shares, id: &str) -> Response {
+    let now = now_unix();
+    let s = shares.live.view(id, now).filter(|v| !v.ended).map(|v| v.journey);
+    let status = if s.is_some() { StatusCode::OK } else { StatusCode::NOT_FOUND };
+    (
+        status,
+        [(header::CACHE_CONTROL, "no-store"), (header::HeaderName::from_static("x-robots-tag"), "noindex"), (header::REFERRER_POLICY, "no-referrer")],
+        Html(crate::liveshares::page_html(&shares.app, id, s.as_ref())),
     )
         .into_response()
 }
@@ -494,6 +524,17 @@ mod tests {
         let (status, _, body) = call(router.clone(), get("/s/nope")).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert!(!body.contains("#s="));
+        // a trip shared live: its page leads to it while it is on, and is not kept
+        let pb_progress = crate::pb::LiveProgress { phase: crate::pb::LivePhase::Walking as i32, ..Default::default() };
+        let (live, token, _) = shares.live.create(s.clone(), pb_progress, "1.2.3.4", now_unix()).unwrap();
+        let (status, headers, body) = call(router.clone(), get(&format!("/s/{live}"))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert!(body.contains(&format!("https://app.test/#live={live}")), "{body}");
+        shares.live.end(&live, &token, now_unix()).unwrap();
+        let (status, _, body) = call(router.clone(), get(&format!("/s/{live}"))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(!body.contains("#live="));
 
         // not a journey, too many
         let mut bad = s.clone();
