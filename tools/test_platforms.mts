@@ -39,11 +39,13 @@ function encodeTile(stations: InStation[]): Uint8Array {
 // ---- grid, addressing, meta, sourceFor ----
 {
   const bernTile = tileOf([7.4391, 46.9488], 12);
-  assert.deepStrictEqual(bernTile, { z: 12, x: 2132, y: 1441 }, 'Bern at zoom 12');
-  assert.deepStrictEqual(tileOf([13.3695, 52.5251], 12), { z: 12, x: 2200, y: 1343 }, 'Berlin Hbf at zoom 12');
-  assert.deepStrictEqual(tileOf([0, 0], 0), { z: 0, x: 0, y: 0 }, 'zoom 0 origin');
-  assert.deepStrictEqual(tileOf([180, -89], 3), { z: 3, x: 7, y: 7 }, 'south-east edge clamped');
-  assert.deepStrictEqual(tileOf([-180, 89], 3), { z: 3, x: 0, y: 0 }, 'north-west edge clamped');
+  for (const [ll, z, want, msg] of [
+    [[7.4391, 46.9488], 12, { z: 12, x: 2132, y: 1441 }, 'Bern at zoom 12'],
+    [[13.3695, 52.5251], 12, { z: 12, x: 2200, y: 1343 }, 'Berlin Hbf at zoom 12'],
+    [[0, 0], 0, { z: 0, x: 0, y: 0 }, 'zoom 0 origin'],
+    [[180, -89], 3, { z: 3, x: 7, y: 7 }, 'south-east edge clamped'],
+    [[-180, 89], 3, { z: 3, x: 0, y: 0 }, 'north-west edge clamped'],
+  ] as const) assert.deepStrictEqual(tileOf(ll, z), want, msg);
 
   const bb = tileBox(bernTile);
   assert.ok(bb[0] <= 7.4391 && 7.4391 < bb[2] && bb[1] <= 46.9488 && 46.9488 < bb[3], 'tile box holds point');
@@ -67,11 +69,12 @@ function encodeTile(stations: InStation[]): Uint8Array {
     { kind: 'platforms', path: set.path, zoom: 12, format: PLATFORM_TILE_FORMAT, bounds: { southWest: pbCoord([5.7, 45.6]), northEast: pbCoord([17.2, 55.1]) } },
   ]));
   assert.deepStrictEqual(listed, { ...set, bounds: [5.7, 45.6, 17.2, 55.1] }, 'platformTiles picks pf1 set');
-  assert.strictEqual(platformTiles(meta([])), null, 'empty meta tile list returns null');
-  assert.strictEqual(platformTiles(null), null, 'null meta returns null');
-  assert.strictEqual(platformTiles(meta([{ kind: 'platforms', path: '/tiles/platforms/aa', zoom: 12, format: 'pf2' }])), null, 'pf2 rejected');
-  assert.strictEqual(platformTiles(meta([{ kind: 'platforms', path: 'https://elsewhere.example/x', zoom: 12, format: 'pf1' }])), null, 'external URL rejected');
-  assert.strictEqual(platformTiles(meta([{ kind: 'platforms', path: '/tiles/x/', zoom: 12, format: 'pf1' }])), null, 'trailing slash rejected');
+  for (const [m, msg] of [
+    [meta([]), 'empty meta tile list returns null'], [null, 'null meta returns null'],
+    [meta([{ kind: 'platforms', path: '/tiles/platforms/aa', zoom: 12, format: 'pf2' }]), 'pf2 rejected'],
+    [meta([{ kind: 'platforms', path: 'https://elsewhere.example/x', zoom: 12, format: 'pf1' }]), 'external URL rejected'],
+    [meta([{ kind: 'platforms', path: '/tiles/x/', zoom: 12, format: 'pf1' }]), 'trailing slash rejected'],
+  ] as const) assert.strictEqual(platformTiles(m), null, msg);
 
   const fake = (kind: PlatformSource['kind'], covers: PlatformSource['covers']): PlatformSource => ({
     kind, covers, station: async () => null, stationNow: () => undefined,
@@ -81,11 +84,13 @@ function encodeTile(stations: InStation[]): Uint8Array {
   const tiles = fake('tiles', (_id, ll) => !!ll && ll[0] >= 5.7 && ll[0] <= 17.2 && ll[1] >= 45.6 && ll[1] <= 55.1);
   const bern = stationId('8507000') as StationId;
   const berlin = stationId('de:11000:900003201') as StationId;
-  assert.strictEqual(sourceFor([file], bern, null)?.kind, 'file', 'file alone covers Bern');
-  assert.strictEqual(sourceFor([file], berlin, [13.37, 52.53]), null, 'file alone does not cover Berlin');
-  assert.strictEqual(sourceFor([tiles, file], bern, [7.44, 46.95])?.kind, 'tiles', 'tiles first picks tiles for Bern');
-  assert.strictEqual(sourceFor([tiles, file], berlin, [13.37, 52.53])?.kind, 'tiles', 'tiles first picks tiles for Berlin');
-  assert.strictEqual(sourceFor([tiles, file], bern, null)?.kind, 'file', 'Swiss station without coords falls back to file');
+  for (const [srcs, id, ll, want, msg] of [
+    [[file], bern, null, 'file', 'file alone covers Bern'],
+    [[file], berlin, [13.37, 52.53], undefined, 'file alone does not cover Berlin'],
+    [[tiles, file], bern, [7.44, 46.95], 'tiles', 'tiles first picks tiles for Bern'],
+    [[tiles, file], berlin, [13.37, 52.53], 'tiles', 'tiles first picks tiles for Berlin'],
+    [[tiles, file], bern, null, 'file', 'Swiss station without coords falls back to file'],
+  ] as const) assert.strictEqual(sourceFor(srcs, id, ll)?.kind, want, msg);
 }
 
 // ---- pf1 decoder, independent wire encoding, unknown fields, unpacked modes, truncation ----
@@ -107,29 +112,25 @@ const DORF: InStation = {
   const bytes = encodeTile([BERLIN, DORF]);
   const raw = readPlatformTile(bytes);
   assert.strictEqual(raw.length, 2, 'two raw stations decoded');
-  assert.strictEqual(raw[0].id, BERLIN.id, 'Berlin station id');
-  assert.strictEqual(raw[0].name, BERLIN.name, 'Berlin station name');
   assert.deepStrictEqual(raw[0].modes, [1, 4, 2, 3], 'Berlin station modes');
-  assert.strictEqual(raw[0].edges.length, 4, 'Berlin raw edge count includes station stop');
   assert.ok(Math.abs(raw[0].pos[0] - 13.369545) < 1e-7 && Math.abs(raw[0].pos[1] - 52.525592) < 1e-7, 'pos accurate to 1e-7');
-  assert.strictEqual(raw[0].edges[0].label, '8', 'raw edge label');
-  assert.strictEqual(raw[0].edges[0].sectors, 'AB', 'raw edge sectors');
-  assert.strictEqual(raw[0].edges[0].sloid, 'de:11000:900003201:2:8', 'raw edge sloid');
-  assert.strictEqual(raw[0].edges[0].bearing, 91.5, 'raw edge bearing');
-  assert.strictEqual(raw[0].edges[0].level, -2, 'raw edge level');
-  assert.strictEqual(raw[0].edges[0].precision, 1, 'raw edge precision');
-  assert.strictEqual(raw[0].edges[0].source, 'zhv', 'raw edge source');
-  assert.strictEqual(raw[0].edges[1].bearing, null, 'omitted bearing stays null');
-  assert.strictEqual(raw[0].edges[1].level, null, 'omitted level stays null');
-  assert.strictEqual(raw[0].edges[1].label, '', 'omitted label stays empty');
+  for (const [got, want, msg] of [
+    [raw[0].id, BERLIN.id, 'Berlin station id'], [raw[0].name, BERLIN.name, 'Berlin station name'],
+    [raw[0].edges.length, 4, 'Berlin raw edge count includes station stop'],
+    [raw[0].edges[0].label, '8', 'raw edge label'], [raw[0].edges[0].sectors, 'AB', 'raw edge sectors'],
+    [raw[0].edges[0].sloid, 'de:11000:900003201:2:8', 'raw edge sloid'], [raw[0].edges[0].bearing, 91.5, 'raw edge bearing'],
+    [raw[0].edges[0].level, -2, 'raw edge level'], [raw[0].edges[0].precision, 1, 'raw edge precision'],
+    [raw[0].edges[0].source, 'zhv', 'raw edge source'], [raw[0].edges[1].bearing, null, 'omitted bearing stays null'],
+    [raw[0].edges[1].level, null, 'omitted level stays null'], [raw[0].edges[1].label, '', 'omitted label stays empty'],
+  ] as const) assert.strictEqual(got, want, msg);
 
   const [berlin, dorf] = platformTileStations(bytes);
   assert.strictEqual(berlin.mode, 'train', 'Berlin mode');
   assert.strictEqual(dorf.mode, 'bus', 'Dorf mode');
-  assert.strictEqual(modeOf([]), 'bus', 'empty modes default to bus');
-  assert.strictEqual(modeOf([5, 3]), 'boat', 'ferry mode maps to boat');
-  assert.strictEqual(modeOf([7]), 'cable', 'cable mode maps to cable');
-  assert.strictEqual(modeOf([2, 3]), 'tram', 'tram mode maps to tram');
+  for (const [ms, want, msg] of [
+    [[], 'bus', 'empty modes default to bus'], [[5, 3], 'boat', 'ferry mode maps to boat'],
+    [[7], 'cable', 'cable mode maps to cable'], [[2, 3], 'tram', 'tram mode maps to tram'],
+  ] as const) assert.strictEqual(modeOf(ms), want, msg);
   assert.deepStrictEqual(berlin.edges.map((e) => e.ref), ['8', '', '13'], 'station stop excluded from edges');
   assert.strictEqual(berlin.edges[2].placed, false, 'EDGE_AT_STATION marks placed=false');
   assert.strictEqual(berlin.edges[0].placed, undefined, 'EDGE leaves placed undefined');
@@ -159,16 +160,10 @@ const DORF: InStation = {
   };
   const wireStation = (s: InStation, extra = false, packed = true) => {
     const w = new BinaryWriter().tag(1, 2).string(s.id).tag(2, 2).string(s.name ?? '').tag(3, 2).bytes(wireCoord(s.pos));
-    if (packed) {
-      const m = new BinaryWriter();
-      for (const x of s.modes ?? []) m.int32(x);
-      w.tag(4, 2).bytes(m.finish());
-    } else {
-      for (const x of s.modes ?? []) w.tag(4, 0).int32(x);
-    }
+    if (packed) { const m = new BinaryWriter(); for (const x of s.modes ?? []) m.int32(x); w.tag(4, 2).bytes(m.finish()); }
+    else for (const x of s.modes ?? []) w.tag(4, 0).int32(x);
     for (const e of s.edges ?? []) w.tag(5, 2).bytes(wireEdge(e, extra));
-    if (extra) w.tag(30, 2).string('more');
-    return w.finish();
+    return (extra ? w.tag(30, 2).string('more') : w).finish();
   };
   const wireTile = (extra: boolean, packed = true) =>
     new BinaryWriter().tag(1, 2).bytes(wireStation(BERLIN, extra, packed)).tag(1, 2).bytes(wireStation(DORF, extra, packed)).finish();
@@ -411,11 +406,11 @@ function fakeEngine(
   const berlinId = stationId('de:11000:900003201')!;
   const newStop = sid('st:Parentch:1:sloid:99999');
 
-  assert.strictEqual(src.covers(bern, null), true, 'file covers Swiss sloid before load');
-  assert.strictEqual(src.covers(sid('st:8507000'), null), true, 'file covers Swiss UIC id');
-  assert.strictEqual(src.covers(berlinId, [13.37, 52.53]), false, 'file does not cover German station');
-  assert.strictEqual(src.covers(sid('st:Parent8014586'), null), false, 'file does not cover German UIC');
-  assert.strictEqual(src.covers(newStop, null), true, 'before load, file claims any Swiss number');
+  for (const [id, ll, want, msg] of [
+    [bern, null, true, 'file covers Swiss sloid before load'], [sid('st:8507000'), null, true, 'file covers Swiss UIC id'],
+    [berlinId, [13.37, 52.53], false, 'file does not cover German station'], [sid('st:Parent8014586'), null, false, 'file does not cover German UIC'],
+    [newStop, null, true, 'before load, file claims any Swiss number'],
+  ] as const) assert.strictEqual(src.covers(id, ll), want, msg);
   assert.strictEqual(src.stationNow(bern, null), undefined, 'before load, stationNow is undefined');
   assert.deepStrictEqual(src.areaNow([7, 46, 8, 47]), { stations: [], complete: false }, 'before load, areaNow incomplete');
   assert.strictEqual(started, 0, 'inspection before load starts nothing');
@@ -429,38 +424,40 @@ function fakeEngine(
   done();
   const st = await asked;
 
-  assert.strictEqual(st?.id, 'st:Parentch:1:sloid:7000', 'file source canonical Swiss id');
-  assert.strictEqual(st?.name, 'Bern', 'file source station name');
-  assert.strictEqual(st?.mode, 'train', 'file source station mode');
-  assert.strictEqual(st?.edges.length, 2, 'file source edge count');
-  assert.strictEqual(st?.edges[0].ref, '2', 'file source edge ref');
-  assert.strictEqual(st?.edges[0].bearing, 90, 'file source edge bearing');
-  assert.strictEqual(st?.edges, index.get('8507000')!.edges, 'edges share identity with PlatformIndex');
-  assert.strictEqual(src.stationNow(bern, null), st, 'stationNow returns cached SourceStation');
+  for (const [got, want, msg] of [
+    [st?.id, 'st:Parentch:1:sloid:7000', 'file source canonical Swiss id'], [st?.name, 'Bern', 'file source station name'],
+    [st?.mode, 'train', 'file source station mode'], [st?.edges.length, 2, 'file source edge count'],
+    [st?.edges[0].ref, '2', 'file source edge ref'], [st?.edges[0].bearing, 90, 'file source edge bearing'],
+    [st?.edges, index.get('8507000')!.edges, 'edges share identity with PlatformIndex'],
+    [src.stationNow(bern, null), st, 'stationNow returns cached SourceStation'],
+    [told, 1, 'onLoaded fires once when file resolves'], [src.stationNow(newStop, null), null, 'unknown Swiss stop returns null after load'],
+    [await src.station(berlinId, null), null, 'German stop returns null from file'],
+  ] as const) assert.strictEqual(got, want, msg);
   assert.ok(Math.abs(st!.ll[0] - 7.439075) < 1e-6, 'station centre is midpoint of edges');
-  assert.strictEqual(told, 1, 'onLoaded fires once when file resolves');
-  assert.strictEqual(src.stationNow(newStop, null), null, 'unknown Swiss stop returns null after load');
-  assert.strictEqual(await src.station(berlinId, null), null, 'German stop returns null from file');
 
   const zh = await src.area([8.5, 47.3, 8.6, 47.5]);
   assert.deepStrictEqual(zh.map((s) => s.name), ['Zürich HB', 'Zürich, Hallenbad Oerlikon'], 'area returns stops in file order');
   assert.strictEqual(src.areaNow([8.5, 47.3, 8.6, 47.5]).complete, true, 'areaNow complete after load');
   assert.deepStrictEqual(edgesIn(pack, [743000, 4694000, 744000, 4695000]), [2, 3], 'edgesIn Bern indices');
-  assert.strictEqual(anyEdgeIn(pack, [743000, 4694000, 744000, 4695000]), true, 'anyEdgeIn Bern');
-  assert.strictEqual(anyEdgeIn(pack, [1336000, 5252000, 1338000, 5253000]), false, 'anyEdgeIn not Berlin');
-  assert.strictEqual(anyEdgeIn(pack, [743000, 4695000, 744000, 4696000]), false, 'anyEdgeIn not adjacent cell');
+  for (const [box, want, msg] of [
+    [[743000, 4694000, 744000, 4695000], true, 'anyEdgeIn Bern'],
+    [[1336000, 5252000, 1338000, 5253000], false, 'anyEdgeIn not Berlin'],
+    [[743000, 4695000, 744000, 4696000], false, 'anyEdgeIn not adjacent cell'],
+  ] as const) assert.strictEqual(anyEdgeIn(pack, box), want, msg);
 
   const tiles = fakeEngine({}).src;
-  assert.strictEqual(sourceFor([src], bern, [7.44, 46.95])?.kind, 'file', 'file alone serves Bern');
-  assert.strictEqual(sourceFor([src], berlinId, [13.37, 52.53]), null, 'file alone returns null for Berlin');
-  assert.strictEqual(sourceFor([src, tiles], bern, [7.44, 46.95])?.kind, 'file', 'file wins over tiles for Bern');
-  assert.strictEqual(sourceFor([src, tiles], bern, null)?.kind, 'file', 'file serves Bern without coords');
-  assert.strictEqual(sourceFor([src, tiles], stationId(8503000)!, [8.54, 47.38])?.kind, 'file', 'file serves Zürich HB');
-  assert.strictEqual(sourceFor([src, tiles], berlinId, [13.37, 52.53])?.kind, 'tiles', 'tiles serve Berlin');
-  assert.strictEqual(sourceFor([src, tiles], sid('st:Parent8014586'), [9.177, 47.659])?.kind, 'tiles', 'tiles serve Konstanz');
   assert.strictEqual(src.covers(newStop, null), false, 'after load, file stops claiming missing Swiss stop');
-  assert.strictEqual(sourceFor([src, tiles], newStop, [7.5, 46.9])?.kind, 'tiles', 'newer Swiss stop falls through to tiles');
-  assert.strictEqual(sourceFor([src], newStop, [7.5, 46.9]), null, 'newer Swiss stop has no source without tiles');
+  for (const [srcs, id, ll, want, msg] of [
+    [[src], bern, [7.44, 46.95], 'file', 'file alone serves Bern'],
+    [[src], berlinId, [13.37, 52.53], undefined, 'file alone returns null for Berlin'],
+    [[src, tiles], bern, [7.44, 46.95], 'file', 'file wins over tiles for Bern'],
+    [[src, tiles], bern, null, 'file', 'file serves Bern without coords'],
+    [[src, tiles], stationId(8503000)!, [8.54, 47.38], 'file', 'file serves Zürich HB'],
+    [[src, tiles], berlinId, [13.37, 52.53], 'tiles', 'tiles serve Berlin'],
+    [[src, tiles], sid('st:Parent8014586'), [9.177, 47.659], 'tiles', 'tiles serve Konstanz'],
+    [[src, tiles], newStop, [7.5, 46.9], 'tiles', 'newer Swiss stop falls through to tiles'],
+    [[src], newStop, [7.5, 46.9], undefined, 'newer Swiss stop has no source without tiles'],
+  ] as const) assert.strictEqual(sourceFor(srcs, id, ll)?.kind, want, msg);
 }
 
 // ---- dotEdges, edgeNamed, edge modes, Chur fixture ----
@@ -486,12 +483,11 @@ function fakeEngine(
   assert.strictEqual(dots.some((d) => d.edge.ref === '18'), false, 'EDGE_AT_STATION track 18 produces no dot');
   assert.strictEqual(st.edges.some((e) => e.ref === '18' && e.placed === false), true, 'track 18 keeps placed === false');
 
-  assert.strictEqual(edgeNamed(st, '41/42')?.id, 'q:41/42:', 'exact match for 41/42');
-  assert.strictEqual(edgeNamed(st, '41')?.id, 'q:41:', 'exact match for 41 distinct from 41/42');
-  assert.strictEqual(edgeNamed(st, ' 41/42 ')?.id, 'q:41/42:', 'trimmed exact match for 41/42');
-  assert.strictEqual(edgeNamed(st, '3')?.id, 'q:3:', 'track 3 resolves to whole track over sector');
-  assert.strictEqual(edgeNamed(st, 'Gleis 3')?.id, 'q:3:', 'key fallback matches Gleis 3');
-  assert.strictEqual(edgeNamed(st, '4')?.id, 'q:4:AB', 'track 4 resolves to first sector');
+  for (const [name, want, msg] of [
+    ['41/42', 'q:41/42:', 'exact match for 41/42'], ['41', 'q:41:', 'exact match for 41 distinct from 41/42'],
+    [' 41/42 ', 'q:41/42:', 'trimmed exact match for 41/42'], ['3', 'q:3:', 'track 3 resolves to whole track over sector'],
+    ['Gleis 3', 'q:3:', 'key fallback matches Gleis 3'], ['4', 'q:4:AB', 'track 4 resolves to first sector'],
+  ] as const) assert.strictEqual(edgeNamed(st, name)?.id, want, msg);
   assert.strictEqual(edgeNamed(st, '18'), null, 'unplaced track 18 returns exact null');
   assert.strictEqual(edgeNamed(st, '99'), null, 'unknown track 99 returns exact null');
 
@@ -502,33 +498,26 @@ function fakeEngine(
   const churRaw = readPlatformTile(churBytes);
   const churStations = platformTileStations(churBytes);
   const countEdges = (f: (e: (typeof churRaw)[0]['edges'][0]) => unknown) => churRaw.reduce((n, s) => n + s.edges.filter(f).length, 0);
-
-  assert.strictEqual(churRaw.length, 97, 'Chur tile has 97 stations');
-  assert.strictEqual(countEdges(() => true), 233, 'Chur tile has 233 raw boarding points');
-  assert.strictEqual(churStations.reduce((n, s) => n + s.edges.length, 0), 182, 'Chur tile has 182 converted edges');
-  assert.strictEqual(countEdges((e) => e.sectors), 7, 'Chur tile has 7 sector parts');
-  assert.strictEqual(countEdges((e) => e.level != null), 29, 'Chur tile has 29 edges with floor level');
-  assert.strictEqual(countEdges((e) => e.bearing != null), 96, 'Chur tile has 96 edges with bearing');
-  assert.strictEqual(countEdges((e) => e.sloid), 233, 'all 233 Chur boarding points have sloid');
-  assert.strictEqual(countEdges((e) => e.modes.length), 233, 'all 233 Chur boarding points have modes');
-
   const chur = churStations.find((s) => s.id === 'st:Parentch:1:sloid:9000')!;
-  assert.strictEqual(chur.name, 'Chur', 'Chur station name');
-  assert.strictEqual(chur.mode, 'train', 'Chur station mode');
-  assert.strictEqual(chur.edges.length, 19, 'Chur has 19 edges');
-  assert.strictEqual(chur.edges[0].id, 'ch:1:sloid:9000:1:1', 'Chur first edge id');
-  assert.strictEqual(chur.edges[0].ref, '1', 'Chur first edge ref');
-  assert.strictEqual(chur.edges[0].registry, 'ch:1:sloid:9000:1:1', 'Chur first edge registry');
-  assert.strictEqual(chur.edges[0].source, 'atlas', 'Chur first edge source');
   const churDots = dotEdges(chur.edges);
+  for (const [got, want, msg] of [
+    [churRaw.length, 97, 'Chur tile has 97 stations'], [countEdges(() => true), 233, 'Chur tile has 233 raw boarding points'],
+    [churStations.reduce((n, s) => n + s.edges.length, 0), 182, 'Chur tile has 182 converted edges'],
+    [countEdges((e) => e.sectors), 7, 'Chur tile has 7 sector parts'], [countEdges((e) => e.level != null), 29, 'Chur tile has 29 edges with floor level'],
+    [countEdges((e) => e.bearing != null), 96, 'Chur tile has 96 edges with bearing'],
+    [countEdges((e) => e.sloid), 233, 'all 233 Chur boarding points have sloid'], [countEdges((e) => e.modes.length), 233, 'all 233 Chur boarding points have modes'],
+    [chur.name, 'Chur', 'Chur station name'], [chur.mode, 'train', 'Chur station mode'], [chur.edges.length, 19, 'Chur has 19 edges'],
+    [chur.edges[0].id, 'ch:1:sloid:9000:1:1', 'Chur first edge id'], [chur.edges[0].ref, '1', 'Chur first edge ref'],
+    [chur.edges[0].registry, 'ch:1:sloid:9000:1:1', 'Chur first edge registry'], [chur.edges[0].source, 'atlas', 'Chur first edge source'],
+    [churDots.every((d) => !d.edge.sectors), true, 'no Chur dot is sector-only'],
+    [churDots.find((d) => d.edge.ref === '11')!.ids.length, 4, 'Chur track 11 covers 4 sector parts'],
+    [edgeNamed(chur, '12')?.id, 'ch:1:sloid:9000:6:12', 'Chur track 12 resolves to whole track'],
+    [new Set(churRaw.flatMap((s) => s.edges.map((e) => e.precision))).size, 3, 'Chur exercises all 3 precisions'],
+    [churStations.some((s) => !s.edges.length), true, 'Chur includes 0-edge stations'],
+    [churStations.some((s) => s.mode === 'bus'), true, 'Chur includes bus stations'],
+    [churStations.some((s) => s.mode === 'cable'), true, 'Chur includes cable stations'],
+  ] as const) assert.strictEqual(got, want, msg);
   assert.deepStrictEqual(churDots.map((d) => d.edge.ref), ['1', '2', '4', '5', '7', '8', '10', '9', '11', '12', '13', '14'], 'Chur 12 track dots');
-  assert.strictEqual(churDots.every((d) => !d.edge.sectors), true, 'no Chur dot is sector-only');
-  assert.strictEqual(churDots.find((d) => d.edge.ref === '11')!.ids.length, 4, 'Chur track 11 covers 4 sector parts');
-  assert.strictEqual(edgeNamed(chur, '12')?.id, 'ch:1:sloid:9000:6:12', 'Chur track 12 resolves to whole track');
-  assert.strictEqual(new Set(churRaw.flatMap((s) => s.edges.map((e) => e.precision))).size, 3, 'Chur exercises all 3 precisions');
-  assert.strictEqual(churStations.some((s) => !s.edges.length), true, 'Chur includes 0-edge stations');
-  assert.strictEqual(churStations.some((s) => s.mode === 'bus'), true, 'Chur includes bus stations');
-  assert.strictEqual(churStations.some((s) => s.mode === 'cable'), true, 'Chur includes cable stations');
 }
 
 // ---- platformKey & platformWordOf ----
@@ -563,13 +552,15 @@ function fakeEngine(
     assert.strictEqual(platformWordOf({ noun }, mode).word, word, `${where}: quay word`);
     assert.strictEqual(kindWord(mode), before, `${where}: category-only word`);
   }
-  assert.strictEqual(platformWordOf({ noun: QuayNoun.TRACK, stationId: 'st:Parentch:1:sloid:7000' }, 'train').country, 'ch', 'Swiss stationId country');
-  assert.strictEqual(platformWordOf({ noun: QuayNoun.TRACK, stationId: 'st:de:11000:900003201' }, 'train').country, 'de', 'German stationId country');
-  assert.strictEqual(platformWordOf({ noun: QuayNoun.BAY, stationId: 'st:at:49:1349' }, 'bus').country, 'at', 'Austrian bus stationId country');
-  assert.strictEqual(platformWordOf({ noun: QuayNoun.BAY, sloid: 'ch:1:sloid:7000:1:1' }, 'bus').country, 'ch', 'Swiss bus sloid country');
-  assert.strictEqual(platformWordOf({ noun: QuayNoun.TRACK }, 'train').country, null, 'missing station/sloid gives null country');
-  assert.strictEqual(platformWordOf(null, 'train').country, null, 'null quay gives null country');
-  assert.strictEqual(platformWordOf({ noun: QuayNoun.TRACK }, 'train', 'at').country, 'at', 'caller country override');
+  for (const [q, kind, ov, want, msg] of [
+    [{ noun: QuayNoun.TRACK, stationId: 'st:Parentch:1:sloid:7000' }, 'train', undefined, 'ch', 'Swiss stationId country'],
+    [{ noun: QuayNoun.TRACK, stationId: 'st:de:11000:900003201' }, 'train', undefined, 'de', 'German stationId country'],
+    [{ noun: QuayNoun.BAY, stationId: 'st:at:49:1349' }, 'bus', undefined, 'at', 'Austrian bus stationId country'],
+    [{ noun: QuayNoun.BAY, sloid: 'ch:1:sloid:7000:1:1' }, 'bus', undefined, 'ch', 'Swiss bus sloid country'],
+    [{ noun: QuayNoun.TRACK }, 'train', undefined, null, 'missing station/sloid gives null country'],
+    [null, 'train', undefined, null, 'null quay gives null country'],
+    [{ noun: QuayNoun.TRACK }, 'train', 'at', 'at', 'caller country override'],
+  ] as const) assert.strictEqual(platformWordOf(q, kind, ov).country, want, msg);
 }
 
 console.log('platforms: ok');

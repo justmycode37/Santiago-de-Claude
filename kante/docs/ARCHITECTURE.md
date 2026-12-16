@@ -125,62 +125,27 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
 
 ## Several feeds in one timetable
 
-An engine can cover Switzerland, Germany and Austria in one timetable (selection and build: [BUILD.md](BUILD.md);
-how the feeds are joined: [JOIN.md](JOIN.md)). `TIMETABLE_SCHEMA` is `timetable-v10`. Everything below is additive:
-the timetable of Switzerland alone has the Swiss data it always had, and its new arrays are empty.
+Multi-region builds (`TIMETABLE_SCHEMA = timetable-v10`; [BUILD.md](BUILD.md), [JOIN.md](JOIN.md)) are additive:
+CH-only keeps identical Swiss data with empty side arrays. Always read side arrays via `Timetable` accessors
+(`trip_feed`, `stop_feed`, `stop_source`, `station_feed`, `station_key`, `station_country`, `feed`, `aliases_of_*`,
+`trip_raw_id`, `station_town`, `station_alt_names`, `call_stops_of`, `stop_change_secs`, `stop_level`, `line_color`,
+`sector_points_of`), never by direct indexing.
 
-**Read through the methods** (`trip_feed`, `stop_feed`, `stop_source`, `station_feed`, `station_key`,
-`station_country`, `feed`, `aliases_of_trip`, `aliases_of_station`, `trip_raw_id`, `station_town`,
-`station_alt_names`, `call_stops_of`, `call_stop_on`, `stop_change_secs`, `stop_level`, `line_color`,
-`sector_points_of`): a side array left empty (tests, hand-made timetables) answers as one feed does. Do not index
-the side arrays directly.
-
-| What | Where |
-|---|---|
-| The feeds | `Timetable::feeds: Vec<Feed>` (`id`, `name`, `version`, `countries`, days, `attribution`, `timezone`). **Feed 0 is the Swiss feed** wherever Switzerland is loaded: its stops, stations and trips come first and keep their indices and ids. `FeedIdx` is a u8 |
-| Feed of a trip, stop, station | `Trip::feed` (the record's old padding byte), `stop_feed`, `station_feed` |
-| A station's registry key and country | `station_keys` (SLOID; the first three fields of a DHID or IFOPT, `_G` dropped: `station_key_of`), `station_country` (lowercase ISO code). `Station::didok` keeps a UIC number where any feed gave one |
-| A boarding point | `Stop::sloid` is its registry id in any country; `Stop::precision` as before; `stop_source` who placed it (`Feed`, `Atlas`, `ZhvQuay`, `Osm`, `Override`); `stop_levels` its floor from the feed's `levels.txt` |
-| Ids of other feeds | a trip, line or agency id of a feed other than the first is `<feed id>:<id>`; a stop or station registry id is kept as delivered. `Timetable::feed_scoped_id`, `trip_raw_id` |
-| A losing duplicate's ids | `trip_aliases` (the losing trip id on the kept trip for the stretch and days it stands for; `days` shifts a date of the losing feed) and `station_aliases` (a station's other ids). The id maps index them with the trips and stations, so live data and old links that name a losing id still resolve |
-| A piece of a cut trip | flag `TRIP_PIECE`, id `<feed>:<trip id>#<from>-<to>` |
-| Names | `station_towns`, `station_names` (`NAME_OTHER_FEED`, `NAME_AS_WRITTEN`); [JOIN.md](JOIN.md), "Names and towns" |
-| The other feed's platform at a call | `call_stops`; [JOIN.md](JOIN.md), "The loser's platform" |
-| Least change time at a station-level stop | `stop_change_secs`; [JOIN.md](JOIN.md), "Changes at a station without platforms" |
-| Line colours | `line_colors` (from the feed's `route_color`; empty for the Swiss feed) |
-| Sector signs | `sector_points`: ATLAS's sector points of Swiss stations |
-| Rides inside a region | the upper four bits of a call's byte in `pattern_flags` (`FLAG_INLAND_SHIFT`, `inland_of`) and `Pattern::marks & PATTERN_INLAND`; [JOIN.md](JOIN.md), "Rides inside a region" |
-
-The low four bits of a call's flags (`FLAG_NO_PICKUP`, `FLAG_NO_DROPOFF`, the two on request) are what they were:
-**test them as bits**; never compare a call's flags byte with a constant.
-
-`Timetable::start_date` / `n_days` span every feed; `Feed::start_date` / `end_date` are each feed's own;
-`feed_version` stays the first feed's.
-
-### Regions in the code
-
-`kante_core::region` is a table in code, one entry a region (`region.rs`: `CH`, `DE`, `AT`), with no parsing
-dependency: `id`, `name`, `countries`, `bounds` (west, south, east, north), the input lists the build reads
-([BUILD.md](BUILD.md), "Regions and the raw layout"), the live sources (`LiveSource`: feed, format, URL, key
-variables, polling limits, and the variables to replay, redirect or switch it off; `live_sources()`, `live_bit(id)`),
-`features` it can have, `credits`, `search_policy`, and `inland` ([JOIN.md](JOIN.md), "Rides inside a region").
-`region::of_feed` gives a feed's region; the running engine covers the regions whose feeds its timetable holds.
-Formats only one region has (ATLAS, the LV95 terrain model, occupancy forecast, formation) stay that region's lines.
-
-### Frame and grids across countries
-
-- `kante_core::geo::conformal`: spherical Mercator scaled at 46.8° N, so cells are true metres there and locally
-  square from 45° N to 56° N. Use `conformal::xy(p)` for grids that span countries, and `conformal::radius_bound` /
-  `scale_bound` to turn a metre radius into cells.
-- `LocalFrame::new(origin)` for local distances, projections, bearings, rings and tolerances. `LatLon::xy()` scales
-  east–west by `cos(46.8°)`, 17–19 % off at 54–55° N; the callers left on it are listed in
-  [known-bugs.md](../../docs/known-bugs.md), "Germany and Austria".
-- `geo::grid::TiledGrid<T>`: a sparse two-level grid (populated 8×8 tiles, mapped in place): memory follows local
-  density, not the bounding box (the walk index's grid, `core/src/index.rs`; `shapes::net::Net`).
-- Start-up does no whole-network pass: islands are stored (`walkislands.bin`), opening hours are checked only for
-  the ways a search touches (`WalkRouter::closed_among`), shape measures are in `shapes.bin`, and the OpenStreetMap
-  rail and road network for shapes is its own cache (`shapes-net.bin`), so a timetable rebuild never reopens a PBF.
-  `links-cache.bin` keeps links per stop for the next build.
+- **Feeds & ids**: `Timetable::feeds: Vec<Feed>` (Feed 0 = CH whenever loaded, keeping indices/ids; `FeedIdx = u8`).
+  Non-first feeds prefix trip/line/agency ids with `<feed>:` while keeping registry stop/station ids unprefixed.
+  `trip_aliases` & `station_aliases` preserve losing duplicate ids for RT and old links; cut segments carry
+  `TRIP_PIECE` and `<feed>:<id>#<from>-<to>`. `start_date`/`n_days` span all feeds; `feed_version` stays feed 0's.
+- **Side arrays**: `Trip::feed`, `stop_feed`, `station_feed`, `station_keys` (3-field DHID/IFOPT or SLOID),
+  `station_country`, `stop_source` (`Feed`/`Atlas`/`ZhvQuay`/`Osm`/`Override`), `stop_levels`, `station_towns`,
+  `station_names` (`NAME_OTHER_FEED`/`NAME_AS_WRITTEN`), `call_stops` (carried platforms), `stop_change_secs`,
+  `line_colors`, `sector_points`. Inland-ride region index occupies the upper 4 bits of `pattern_flags`
+  (`FLAG_INLAND_SHIFT`, `PATTERN_INLAND`) — always test the low 4 flag bits with masks, never whole-byte equality.
+- **Regions (`kante_core::region`)**: static table (`CH`, `DE`, `AT`) defining bounds, build inputs, `LiveSource`s,
+  features, credits, `search_policy`, and `inland`. `region::of_feed` determines active served regions.
+- **Cross-country geometry & caches**: use `kante_core::geo::conformal` for cross-country grids (true metres at
+  46.8° N; locally square 45°–56° N), `LocalFrame::new(origin)` for local ops (legacy `LatLon::xy()` skews 17–19% at
+  55° N), and `geo::grid::TiledGrid<T>` (sparse 8×8 mmap tiles). Startup avoids whole-network scans using
+  `walkislands.bin`, on-demand `WalkRouter::closed_among`, `shapes.bin` + `shapes-net.bin`, and `links-cache.bin`.
 
 ## Crate APIs
 

@@ -306,30 +306,23 @@ export function packPlaces(pack: PlatformPack): PackPlaces {
   return p;
 }
 
-export function edgesIn(pack: PlatformPack, area: readonly number[]): number[] {
+function scanEdgesIn(pack: PlatformPack, area: readonly number[], stopOnFirst: boolean): number[] {
   const { cells } = packPlaces(pack);
   const inside: number[] = [];
   for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++) {
     for (let gy = Math.floor(area[1] / DOT_CELL); gy <= Math.floor(area[3] / DOT_CELL); gy++) {
       for (const e of cells.get(gx * 100000 + gy) || []) {
-        if (pack.x[e] >= area[0] && pack.x[e] <= area[2] && pack.y[e] >= area[1] && pack.y[e] <= area[3]) inside.push(e);
+        if (pack.x[e] >= area[0] && pack.x[e] <= area[2] && pack.y[e] >= area[1] && pack.y[e] <= area[3]) {
+          inside.push(e);
+          if (stopOnFirst) return inside;
+        }
       }
     }
   }
-  return inside.sort((p, q) => p - q);
+  return inside;
 }
-
-export function anyEdgeIn(pack: PlatformPack, area: readonly number[]): boolean {
-  const { cells } = packPlaces(pack);
-  for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++) {
-    for (let gy = Math.floor(area[1] / DOT_CELL); gy <= Math.floor(area[3] / DOT_CELL); gy++) {
-      for (const e of cells.get(gx * 100000 + gy) || []) {
-        if (pack.x[e] >= area[0] && pack.x[e] <= area[2] && pack.y[e] >= area[1] && pack.y[e] <= area[3]) return true;
-      }
-    }
-  }
-  return false;
-}
+export const edgesIn = (pack: PlatformPack, area: readonly number[]): number[] => scanEdgesIn(pack, area, false).sort((p, q) => p - q);
+export const anyEdgeIn = (pack: PlatformPack, area: readonly number[]): boolean => scanEdgesIn(pack, area, true).length > 0;
 
 export interface FileSourceHost {
   index: PlatformIndex;
@@ -577,18 +570,11 @@ export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loa
       for (const t of got) if (t) t.used = ++tick;
       return { stations: touching(got.filter((t): t is Tile => !!t), box), complete: got.every(Boolean) };
     },
-    onLoaded: (fn) => {
-      listeners.add(fn);
-      return () => { listeners.delete(fn); };
-    },
+    onLoaded: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
     loaded: () => [...tiles.values()].flatMap((t) => t.stations),
     clear() {
       for (const p of pending.values()) p.stop.abort();
-      pending.clear();
-      tiles.clear();
-      byId.clear();
-      failedAt.clear();
-      wanted = new Set();
+      pending.clear(); tiles.clear(); byId.clear(); failedAt.clear(); wanted = new Set();
     },
   };
 }

@@ -592,115 +592,35 @@ station, the glass, the tunnel portals, and the helpers.
 
 ## Beyond the border
 
-swisstopo's base map has full detail only in Switzerland and Liechtenstein, at every zoom (its tiles outside are
-empty or 404). Once the engine covers Germany or Austria, the map beyond the border is drawn from **OpenFreeMap**'s
-tiles in OpenMapTiles' schema, which swisstopo's schema is derived from. **Why this source**: it has the same layer
-and property names the app reads (`transportation` with `class`, `brunnel`, `oneway`; `building` with
-`render_height`; `poi` stops by `class`/`subclass`), it covers both countries, and it needs no key. basemap.de has
-German AAA-style layers that would need a mapping table and covers Germany only; basemap.at is a cartographic
-product without classes, tunnels or heights. The price: OpenFreeMap's city tiles are up to twice swisstopo's bytes
-(mostly translated names), its stops have no ids, and it is run on donations ("may discontinue at any time"), so the
-source is kept swappable: `src/map-outside-source.ts` is the one place that names it (its TileJSON, which names this
-week's tiles, its highest zoom and its credit). Another OpenMapTiles set is a change there, in `tools/test_hosts.mts`
-and in [external-services.md](external-services.md).
+Beyond Switzerland and Liechtenstein (where swisstopo ends), multi-region builds draw **OpenFreeMap** vector tiles
+(OpenMapTiles schema, matching swisstopo's layer/property names, no key). The source is isolated to
+`src/map-outside-source.ts` (swappable with any OpenMapTiles TileJSON; also update `tools/test_hosts.mts` and
+[external-services.md](external-services.md)). **CH-only builds are untouched** and contact no new host.
 
-**Switzerland alone is untouched**: while the engine's meta lists no other region, the page builds the style it
-always built and contacts no new host.
-
-### Which regions
-
-`src/regions.ts` holds the regions of the engine's meta ([engine-contract.md](engine-contract.md), "Regions in
-`GetMeta`"); `src/regions.ts` makes of them the bounds the map can move in, the first view, where a location or
-pin counts, the wording ("outside the area covered") and `swissOnly()`. The regions of the last visit are kept
-(`mapRegions`), so the next visit starts with them before the meta answers.
-
-### One style from two tile sets
-
-`withOutside()` (`src/map-outside.ts`) builds one style, from the bottom: the background; swisstopo's fill and line
-layers copied onto the outside source (`out_…`); `swiss_ground`, a fill in the shape of Switzerland and
-Liechtenstein from the polygons swisstopo's own tiles carry, so it ends exactly where swisstopo's data ends;
-swisstopo's fills and lines; the outside names and icons; swisstopo's names and icons. Being swisstopo's own layers,
-both sides look alike, there is one icon sheet and one glyph address, and the dark theme's rules apply by layer name.
-`outsideLayer()` adapts the copy where the schemas differ (a road's class for `is_route`, `rank` for `population`,
-`station`/`subway` for swisstopo's stop kinds; no contours, dams or hazard areas outside). Deliberately different
-outside: stations above town names (in Konstanz a town's name hid its station), no castles (Vienna's 293 palaces
-crowded the stops out), and a border tile's buildings and names inside Switzerland taken out (`withoutInside()` in
-`src/vector-lines.ts`), so nothing is drawn twice.
-
-**The outside map joins only near the border.** A view inside Switzerland keeps swisstopo's style as it came (122
-layers). The outside source, its 47 layers and the mask come in when the view, with half a view more on every side,
-touches a tile not wholly inside swisstopo's data (`nearBorder()` in `src/app/map-view.ts`, by the border table
-`allInside()` in `src/map-border.ts`), checked at the first view, ten times a second while moving, and when the
-regions change; then they stay for the visit. Having them from the start cost every Swiss first view about a tenth
-(the layers are made on the page and in every worker and gone through for every tile and frame) and 1.8 MB of heap.
-They join **in place** (`join()`, `addMissing()`): adding the source and layers to the shown style, not setting the
-style whole, which made the joining frame 660–1040 ms instead of 215–240 ms (at four times CPU slowdown).
-`wanted()` is the one place that picks a style: for the view drawn, of the theme, with or without the outside map.
-`restyle()` and `applyMapTheme()` set the style whole when the last one set has not loaded yet (`styleLoading()`):
-MapLibre cannot add to or diff an unloaded style.
-
-### Which tiles are fetched
-
-A table of the border at zoom 14 (`src/map-border-data.ts`, made by `tools/build-map-border.mts` from swisstopo's
-zoom 8 tiles) says whether each tile is inside, outside or on the border. Every request for a swisstopo tile is
-looked at as it is made (`baseRequests()` in `src/map-tiles.ts`): inside, untouched (fetched in MapLibre's worker as
-always); outside, answered empty without a request; on the border, fetched by the page, which reads Switzerland's
-polygons from it for the outside tile of the same address. A photo outside, or below zoom 6, is answered see-through.
-The outside source (`outbase://`) answers a tile wholly inside Switzerland empty and fetches the others. Every tile
-fetched is fetched from its real address, so the browser's cache, the service worker and the `<head>`'s early
-requests match. A view in Bern asks OpenFreeMap nothing; one in Berlin asks swisstopo nothing.
-
-`baseSources(kind)` in `src/app/map.ts` (the style's sources with a given layer, swisstopo's first), `baseLines()`
-in `src/map-tiles.ts` (a zoom 14 tile's roads and rails from either source, or both cut at the border) and
-`inSwissData(ll)` let the tunnels, station ghosts, journey rails, introduction and live vehicles read both.
-
-### Satellite, terrain and buildings
-
-swisstopo's photos cover Switzerland and Liechtenstein only. The satellite view shows them in the tiles swisstopo's
-data is in and **the plain map of the theme everywhere else**; a photo tile beyond is answered see-through without a
-request, so the reveal (`src/app/satellite-reveal.ts`) has nothing to wait for there. The view stays selected
-across the border: it is a choice for the map, not the place. Terrain is Mapterhorn's everywhere (its credit names
-the models outside Switzerland). Buildings outside are OpenFreeMap's footprints raised by `render_height`
-(`src/app/buildings-outside.ts`), blocks in the Swiss models' colours under the same setting; swissBUILDINGS3D stays
-inside, and on the border each side draws its own.
-
-### Credits
-
-The line under the map names the sources of what the view shows (`credit()` and `basesInView()` in
-`src/app/map-view.ts`, by the border table's tiles): swisstopo where the view has its data, OpenFreeMap and
-OpenMapTiles where it has ground beyond, OpenStreetMap with either. Bern reads "© swisstopo · © OpenStreetMap",
-Berlin "© OpenStreetMap · OpenFreeMap · © OpenMapTiles".
-
-### When the outside host is down
-
-The Swiss map must not notice, and in Switzerland it cannot (the host is not asked). On the border
-(`src/map-tiles.ts`): a host that refuses or fails is drawn empty and asked again 15 s later at the earliest, not per
-tile; a host that never answers gets 6 s for the TileJSON and 10 s for a tile's first byte, then fails as an error of
-its own (an `AbortError` would leave MapLibre waiting for ever, and the map would never rest); the `<head>`'s early
-TileJSON request is waited for 3 s at most; a border tile's roads and rails are swisstopo's half alone.
-`tools/test_map_dach.mts` tests the rules without a browser; `tools/perf/outside-down.mjs <url>` checks them in
-the page (host refused, 503, silent; in Bern and in Konstanz).
-
-The service worker (`src/sw/sw.ts`) keeps outside tiles in a store of their own (250 tiles, 14 days), answers a
-kept tile at once and fetches it again after 14 days, answers a kept tile when offline or when the host fails, never
-keeps a failed answer, and fetches the TileJSON every time (its tile address changes weekly), falling back to the
-kept one. `tools/test_sw.mts` tests it.
-
-### A stop beyond the border
-
-swisstopo's stops carry the station's number; OpenFreeMap's have a name and a place only. A tap on one
-(`openOutsideStop()` in `src/app/platforms.ts`, over the outside `poi` layers: `outsideStopLayers()`,
-`OUTSIDE_PREFIX`) asks the engine's `Search` for the name around the place, inside a box reaching 400 m, and opens
-the nearest **station of the stop's kind** whose name is the stop's (`src/stop-resolve.ts`):
-
-- names are compared as words: lower case, no accents, "ß" as "ss", "Hbf" as "Hauptbahnhof", "Bf"/"Bhf" as
-  "Bahnhof", "Str." as "Straße"; "S", "U", "S+U", "(Tram)", "ZOB" are passed over; a word that says which place it
-  is ("…straße", "Bahnhof", "Haupt", "Ost") may not be the difference ("Rathaus" is not "Rathausstraße");
-- the kind is the map's `class`/`subclass` against `Place.modes` (`stopModes()`): the map's "Konstanz", a railway
-  station, is "Konstanz Bahnhof", not the pier "Konstanz Hafen" nor the bus stop "Konstanz, Bahnhof";
-- failing that, a station of the kind within 40 m, then one of another kind whose name ends with the stop's, then
-  any within 40 m, then the platform tiles' stop at that spot.
-
-One `Search` request, none where the engine's regions do not reach. What the map must keep: `name`, `class` and
-`subclass` on those layers' features, and the `out_` prefix on their ids. `tools/test_dach_core.mts` has the
-rules.
+- **Regions (`src/regions.ts`)**: drives map bounds, first view, coverage checks, and `swissOnly()`, persisted in
+  `localStorage` (`mapRegions`) for instant startup before `GetMeta`.
+- **Unified style (`src/map-outside.ts`)**: `withOutside()` stacks background, `out_*` fills/lines, `swiss_ground`
+  mask (from swisstopo's own `administrative_unit` CH/LI polygons), swisstopo fills/lines, `out_*` labels, and
+  swisstopo labels — sharing icons, glyphs, and dark-theme rules. `outsideLayer()` adapts schema diffs (`is_route` ->
+  road class, `population` -> `rank`, stop subclasses, drops contours/dams/hazards/castles, prioritises stations above
+  town labels). Border tiles strip duplicate labels/buildings inside CH (`withoutInside()` in `src/vector-lines.ts`).
+- **Lazy in-place join (`src/app/map-view.ts`)**: Swiss views keep swisstopo's 122-layer style until the viewport
+  (+50% margin) leaves `allInside()` (`src/map-border.ts`), then `join()`/`addMissing()` insert the outside source and
+  47 layers in place (falling back to full `setStyle` only if `styleLoading()`).
+- **Tile routing (`src/map-tiles.ts`, `src/map-border-data.ts`)**: zoom-14 border table (`tools/build-map-border.mts`)
+  classifies each tile `in`/`out`/`edge`. `baseRequests()` leaves inside swisstopo tiles untouched in MapLibre's
+  worker, returns empty for outside tiles, and reads CH/LI polygons from border tiles for `outbase://` clipping.
+  `baseSources()`, `baseLines()`, and `inSwissData()` expose both sources to tunnels, vehicles, and ghosts.
+- **Satellite, terrain, buildings & credits**: satellite shows swisstopo photos where available and the themed plain
+  map beyond (transparent placeholder for outside/z<6 photos); terrain is Mapterhorn everywhere; outside 3D buildings
+  are `fill-extrusion` blocks by `render_height` (`src/app/buildings-outside.ts`). `credit()`/`basesInView()` show
+  only active map attributions.
+- **Outage & SW caching**: failed outside host backs off 15 s; timeouts are 6 s (TileJSON), 10 s (tile first byte),
+  and 3 s (`<head>` preload), rejecting with a custom error (not `AbortError`, which stalls MapLibre). Service worker
+  (`src/sw/sw.ts`, `tools/test_sw.mts`) caches 250 outside tiles (14 days) and SWR-refreshes TileJSON. Tested by
+  `tools/test_map_dach.mts`.
+- **A stop beyond the border (`src/stop-resolve.ts`, `openOutsideStop()`)**: outside OSM `poi` stops lack station ids,
+  so taps query engine `Search` within 400 m and match by normalised words (expanding `Hbf`/`Bf`/`Str.`, ignoring
+  noise tokens, preserving defining nouns) and `stopModes()` against `Place.modes` (fallbacks: same-kind <= 40 m,
+  suffix-matching other kind, any <= 40 m, platform tile). Outside POI layers must keep `name`, `class`, `subclass`,
+  and the `out_` id prefix (`tools/test_dach_core.mts`).
