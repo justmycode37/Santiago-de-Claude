@@ -40,10 +40,7 @@ const PREFIX = 'santiago-map-';
 interface Store { name: string; max: number; maxAgeMs: number }
 /** Vector tiles: up to ~0.5 MB each in city centres as stored (the cache keeps them unzipped). */
 const VECTOR: Store = { name: `${PREFIX}vector-v${VERSION}`, max: 400, maxAgeMs: 7 * 864e5 };
-/** The base map outside Switzerland (src/map-outside-source.ts): up to ~0.7 MB each in a city as stored, most of it
- *  the places' names in every language. A cache of its own, so a journey abroad does not push the Swiss tiles out.
- *  Their address names the week they were made: a tile kept under an older week is never asked for again and goes as
- *  the cache fills. */
+/** Beyond-border vector tiles (separate cache so trips abroad don't evict Swiss tiles; 14d SWR). */
 const VECTOR_OUT: Store = { name: `${PREFIX}vector-out-v${VERSION}`, max: 250, maxAgeMs: 14 * 864e5 };
 /** Satellite photos: ~20–40 kB each. */
 const RASTER: Store = { name: `${PREFIX}raster-v${VERSION}`, max: 3000, maxAgeMs: 7 * 864e5 };
@@ -121,12 +118,9 @@ function storeFor(url: URL): Store | null {
     if (/^\/(styles|fonts|tiles)\//.test(url.pathname)) return STATIC;
     return null;
   }
-  // the base map outside Switzerland: its tiles, and the small file that says where they are this week (refreshed in
-  // the background on every use; asked for with a query when a tile was gone, which is not answered from here)
-  if (url.hostname === OUTSIDE_URL.hostname) {
-    if (/\/\d+\/\d+\/\d+\.pbf$/.test(url.pathname)) return VECTOR_OUT;
-    return url.pathname === OUTSIDE_URL.pathname && !url.search ? STATIC : null;
-  }
+  // Outside base map tiles (VECTOR_OUT) and TileJSON without ?again query (STATIC SWR)
+  if (url.hostname === OUTSIDE_URL.hostname)
+    return /\/\d+\/\d+\/\d+\.pbf$/.test(url.pathname) ? VECTOR_OUT : url.pathname === OUTSIDE_URL.pathname && !url.search ? STATIC : null;
   if (url.hostname === 'wmts.geo.admin.ch' && url.pathname.startsWith('/1.0.0/ch.swisstopo.swissimage/')) return RASTER;
   if (url.hostname === 'tiles.mapterhorn.com' && /^\/\d+\/\d+\/\d+\.webp$/.test(url.pathname)) return TERRAIN;
   // the buildings in 3D: a cell, or one of the small tilesets that say where the cells are (the root's names the

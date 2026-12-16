@@ -50,9 +50,7 @@ const nearest = <T>(list: T[], dist: (x: T) => number) => list.reduce((a, b) => 
 function edgesOfQuays(st: PlatformStop, quays: Quay[]) {
   const out = new Map<string, number[]>();
   const edges = st.edges.map((e, i) => ({ i, key: e.key, ll: e.ll, id: e.id }));
-  // The edges of a station of the engine's tiles are its own boarding points (they carry its ids): a quay is the
-  // edge that stands for it (a track's sector part: the track's one dot), else the edge named exactly as it is. The
-  // timetable's names are compared as they are: "41/42" has the key of a "41" (docs/stop-positions.md, "Platforms from the engine's tiles").
+  // Tile edges carry engine quay ids: match by quay id (incl. merged sector ids), else exact label (e.g. "41/42")
   const own = st.edges.some((e) => e.id) ? st.edges.map((e, i) => ({ i, ref: (e.ref || '').trim(), ids: e.ids || (e.id ? [e.id] : []) })) : null;
   const exact = (q: Quay) => q.precision === QuayPrecision.EDGE; // the quay has a position of its own
   const named = new Map<string, Quay[]>(); // edge name → the quays that carry it
@@ -120,10 +118,7 @@ function toBoard(st: PlatformStop, data: DeparturesResponse): BoardDeparture[] {
     });
 }
 
-// The engine's id of a stop, once known: a Swiss stop that is no part of a larger station goes without "Parent"
-// there, and some stops it does not have under their own number at all (null). Asked once, because the browser logs
-// every "unknown station" answer as an error. By the first of the ids the stop may have (src/station-id.ts
-// engineIdsOf(): a Swiss number's two; of any other station, the engine's own id, which is the one).
+// Resolved engine station id cache (null = unknown; probed once via engineIdsOf() to avoid repeated browser errors).
 const stationOf = new Map<string, string | null>();
 
 // More departures of one edge than the stop's board holds (a bay served twice an hour at a busy station, or
@@ -152,12 +147,8 @@ async function addOwn(K: typeof KANTE, st: PlatformStop, data: DeparturesRespons
 // edge, the board as load() made it (with the edge's own departures added).
 const RECENT_MS = 60000;
 const recentStops = new Map<string, { at: number; data: DeparturesResponse }>();
-// (a board's edges are places in its stop's list: kept for that very stop, `st`. The same stop from the file and from a
-// tile lists its edges differently.)
-const recentBoards = new Map<string, { at: number; board: BoardDeparture[]; st: PlatformStop }>();
-/** A stop's answer asked for to learn what the stop is (station()): the board that opens next takes it, once, in
- *  place of asking again. */
-const primed = new Map<string, { at: number; data: DeparturesResponse }>(), PRIMED_MS = 5000;
+const recentBoards = new Map<string, { at: number; board: BoardDeparture[]; st: PlatformStop }>(); // keyed by stop instance `st` (edge indices differ between file and tiles)
+const primed = new Map<string, { at: number; data: DeparturesResponse }>(), PRIMED_MS = 5000; // one-shot station() prefetch reused by next load()
 const boardKey = (id: string, edge?: number | null) => `${id}|${edge ?? ''}`;
 /** The board of a stop (or edge) as loaded in the last minute, else null: to show while load() asks afresh. */
 function recent(uic: string | number, st: PlatformStop, edge?: number | null): BoardDeparture[] | null {
@@ -206,11 +197,7 @@ async function ask(K: NonNullable<typeof KANTE>, ids: string[], extra: { topUp?:
   }
   stationOf.set(id, null); return null;
 }
-/** A stop the app has no platforms of, as the engine's answer for it describes it (its boarding points say the
- *  station's name, what stops there and where it is); null for one the engine does not have. It has no edges: what
- *  the engine says of its boarding points is on each departure (its platform's name), and nothing is put on the map
- *  that the app was not given a place for. The answer is the
- *  stop's board too: load() takes it when the board opens next. Throws a KanteError when the engine is off or down. */
+/** Synthesize a PlatformStop (no edges) from the engine's departures answer and prime `load()` with that response. */
 async function station(key: string | number): Promise<PlatformStop | null> {
   const K = KANTE; if (!K) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   const ids = engineIdsOf(key), id = ids[0]; if (!id || stationOf.get(id) === null) return null;
@@ -218,7 +205,6 @@ async function station(key: string | number): Promise<PlatformStop | null> {
   if (!data || (!quays.length && !said?.pos)) return null;
   if (primed.size >= 20) primed.delete(primed.keys().next().value!);
   primed.set(id, { at: Date.now(), data });
-  // where it is: as the answer says of the station; else its own stop's place; else the middle of its boarding points
   const own = quays.find((q) => q.precision === QuayPrecision.STATION && q.pos) ?? null, placed = quays.filter((q) => q.pos);
   if (!said?.pos && !own && !placed.length) return null;
   const at: LngLat = said?.pos ? ll(said.pos) : own ? llOf(own) : placed.map(llOf).reduce<LngLat>((s, p) => [s[0] + p[0] / placed.length, s[1] + p[1] / placed.length], [0, 0]);

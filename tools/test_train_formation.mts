@@ -335,29 +335,18 @@ test('layoutTrain: a platform without sectors in the model', () => {
     // (the same train from the same stop at the same time: the board's answer is kept, not asked for again)
     eq([c.crowd, c.crowdVia, asked.length], [{ first: 1, second: 3 }, 'transport.opendata.ch', 1]);
   });
-  // Germany (and Austria) publish neither in the open (plan decision 12): an engine covering it lists neither for its
-  // region, and nothing is asked for
-  setRegions([SWITZERLAND, { ...SWITZERLAND, id: 'de', countries: ['de'], features: new Set(['live', 'platforms']) }]);
+  // DE/AT publish neither formation nor occupancy (region features exclude them): nothing requested for DE stops or DE feed trips
   let formations = 0;
-  const de = (uic: string) => ({ ...end(uic), name: 'Frankfurt (Main) Hbf' });
-  const d = await loadTrain({ ...train('571', null), id: 'trip-ice-571', operator: 'DB Fernverkehr AG', category: 'ICE', line: 'ICE571',
-    board: de('8000105'), alight: de('8000261'), uic: '8000105' }, { ...engine(['occupancy']), formation: () => { formations++; return Promise.reject(new Error('none')); } });
-  test('Germany: no coach order and no crowding asked for, nor shown', () => {
-    eq([d.coaches, d.crowd, d.missing, d.retry, formations, asked.length], [null, null, 'operator', undefined, 0, 1]);
+  const deReg = { ...SWITZERLAND, id: 'de', countries: ['de'], features: new Set(['live', 'platforms']), feeds: [{ id: 'delfi', name: 'DELFI', version: '', validFrom: '', validTo: '', live: false }] };
+  const eng = (f: string[], base?: string) => ({ ...engine(f), ...(base ? { base } : {}), formation: () => { formations++; return Promise.reject(new Error('none')); } });
+  setRegions([SWITZERLAND, deReg]);
+  const d = await loadTrain({ ...train('571', null), id: 'trip-ice-571', operator: 'DB Fernverkehr AG', category: 'ICE', line: 'ICE571', board: { ...end('8000105'), name: 'Frankfurt (Main) Hbf' }, alight: { ...end('8000261'), name: 'Frankfurt (Main) Hbf' }, uic: '8000105' }, eng(['occupancy']));
+  const e = await loadTrain({ ...train('74', null), id: 'trip-ice-74', operator: 'Schweizerische Bundesbahnen SBB', feed: 'delfi' }, eng([], 'http://engine'));
+  test('Germany & German-feed trips: no coach order or crowding requested', () => {
+    eq([d.coaches, d.crowd, d.missing, d.retry, e.coaches, e.crowd, e.missing, formations, asked.length], [null, null, 'operator', undefined, null, null, 'operator', 0, 1]);
   });
-  // the same by the trip's feed: a train of the German feed boarded at a Swiss station is not asked for
-  // either (the Swiss services know the Swiss feed's trips); one of the Swiss feed there is, as ever
-  const feeds = { ...SWITZERLAND, id: 'de', countries: ['de'], features: new Set(['live', 'platforms']), feeds: [{ id: 'delfi', name: 'DELFI', version: '', validFrom: '', validTo: '', live: false }] };
-  setRegions([SWITZERLAND, feeds]);
-  const e = await loadTrain({ ...train('74', null), id: 'trip-ice-74', operator: 'Schweizerische Bundesbahnen SBB', feed: 'delfi' }, { ...engine([]), base: 'http://engine', formation: () => { formations++; return Promise.reject(new Error('none')); } });
-  test('a train of the German feed boarded in Bern: no coach order and no crowding asked for', () => {
-    eq([e.coaches, e.crowd, e.missing, formations, asked.length], [null, null, 'operator', 0, 1]);
-  });
-  const f = await loadTrain({ ...train('75', null), id: 'trip-ic-75', operator: 'Schweizerische Bundesbahnen SBB', feed: 'ch' }, { ...engine([]), base: 'http://engine', formation: () => { formations++; return Promise.reject(new Error('none')); } });
-  test('a train of the Swiss feed boarded in Bern: both asked for, as before', () => {
-    eq([formations, asked.length >= 2], [1, true]);
-    eq(f.coaches, null);
-  });
+  const f = await loadTrain({ ...train('75', null), id: 'trip-ic-75', operator: 'Schweizerische Bundesbahnen SBB', feed: 'ch' }, eng([], 'http://engine'));
+  test('Swiss-feed train boarded in Bern: both requested as before', () => { eq([formations, asked.length >= 2, f.coaches], [1, true, null]); });
   setRegions(null);
 }
 

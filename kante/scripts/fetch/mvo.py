@@ -1,21 +1,13 @@
 #!/usr/bin/env python3
-"""Fetch one dataset from Mobilitätsverbünde Österreich (data.mobilitaetsverbuende.at) using host credentials.
-
-    mvo.py --id 66 --dest raw/at/gtfs/mvo-rail.zip --year 2027 --secrets data/secrets [--refresh 1]
-
-Auth: KANTE_MVO_TOKEN, or KANTE_MVO_USER + KANTE_MVO_PASSWORD (Keycloak password grant, client dbp-public-ui), or
-<secrets>/mvo.json. Credentials never follow cross-host redirects or appear in output. Writes <dest>.part and
-<dest>.part.url. Exit codes: 0 fetched, 3 already current, 4 no account, 5 licence not accepted (HTTP 451), 1 error.
-"""
+"""Fetch one dataset from Mobilitätsverbünde Österreich (data.mobilitaetsverbuende.at) via KANTE_MVO_TOKEN,
+KANTE_MVO_USER/PASSWORD (Keycloak dbp-public-ui), or <secrets>/mvo.json; never leaks auth cross-host.
+Writes <dest>.part and <dest>.part.url. Exit: 0 fetched, 3 current, 4 no account, 5 licence unaccepted (451), 1 error."""
 import argparse, json, os, pathlib, sys, time, urllib.error, urllib.parse, urllib.request
 
 API = os.environ.get("KANTE_MVO_API", "https://data.mobilitaetsverbuende.at/api/public/v1")
 AUTH = os.environ.get("KANTE_MVO_AUTH", "https://user.mobilitaetsverbuende.at/auth/realms/dbp-public/protocol/openid-connect/token")
 CLIENT, MAX_SECONDS, MAX_BYTES = "dbp-public-ui", int(os.environ.get("KANTE_MVO_MAX_SECONDS", "1800")), 2_000_000_000
-LICENCE = ('the portal refuses the file (451): the account has not accepted the data licence. Log in at '
-           'https://data.mobilitaetsverbuende.at, open the data set and accept "Datenlizenz Mobilitätsverbünde Österreich"; '
-           'one acceptance covers every data set')
-
+LICENCE = 'the portal refuses the file (451): the account has not accepted the data licence. Log in at https://data.mobilitaetsverbuende.at, open the data set and accept "Datenlizenz Mobilitätsverbünde Österreich"; one acceptance covers every data set'
 
 class NoAuthOnRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -24,28 +16,19 @@ class NoAuthOnRedirect(urllib.request.HTTPRedirectHandler):
             new.remove_header("Authorization"); new.unredirected_hdrs.pop("Authorization", None)
         return new
 
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    redirect_request = lambda self, *_: None
-
-
+class NoRedirect(urllib.request.HTTPRedirectHandler): redirect_request = lambda self, *_: None
 class LicenceNotAccepted(RuntimeError): pass
-
 
 def credentials(secrets):
     tok, user, pw = (os.environ.get(k) or None for k in ("KANTE_MVO_TOKEN", "KANTE_MVO_USER", "KANTE_MVO_PASSWORD"))
     if not tok and not (user and pw):
-        try:
-            d = json.loads(pathlib.Path(secrets, "mvo.json").read_text(encoding="utf-8"))
-            tok, user, pw = (d.get(k) or None for k in ("token", "user", "password"))
+        try: d = json.loads(pathlib.Path(secrets, "mvo.json").read_text(encoding="utf-8")); tok, user, pw = (d.get(k) or None for k in ("token", "user", "password"))
         except (OSError, ValueError): pass
     return tok, user, pw
 
-
 def version_now(data_set, year, agent):
     req = urllib.request.Request(API + "/data-sets?tagFilterModeInclusive=false", headers={"User-Agent": agent, "Accept": "application/json"})
-    with urllib.request.build_opener(NoAuthOnRedirect).open(req, timeout=60) as r:
-        found = [d for d in json.load(r) if str(d.get("id")) == str(data_set)]
+    with urllib.request.build_opener(NoAuthOnRedirect).open(req, timeout=60) as r: found = [d for d in json.load(r) if str(d.get("id")) == str(data_set)]
     if not found: raise RuntimeError(f"the catalogue has no data set {data_set}")
     versions = [v for v in found[0].get("activeVersions") or [] if v.get("active") and not (v.get("dataSetVersion") or {}).get("deleted")]
     if not versions: raise RuntimeError(f"data set {data_set} has no version now")
@@ -53,17 +36,14 @@ def version_now(data_set, year, agent):
     dsv = v.get("dataSetVersion") or {}
     return str(v.get("year")), str(dsv.get("id") or ""), (dsv.get("file") or {}).get("originalName") or ""
 
-
 def token_for(user, password, agent):
     body = urllib.parse.urlencode({"client_id": CLIENT, "grant_type": "password", "username": user, "password": password}).encode()
     req = urllib.request.Request(AUTH, data=body, headers={"User-Agent": agent, "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
     try:
         with urllib.request.build_opener(NoRedirect).open(req, timeout=60) as r: token = json.load(r).get("access_token")
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"the portal gave no token (status {e.code}): is the account's name and password right?") from None
+    except urllib.error.HTTPError as e: raise RuntimeError(f"the portal gave no token (status {e.code}): is the account's name and password right?") from None
     if not token: raise RuntimeError("the portal's answer has no token")
     return token
-
 
 def download(url, token, dest, agent):
     req = urllib.request.Request(url, headers={"User-Agent": agent, "Authorization": "Bearer " + token})
@@ -76,37 +56,30 @@ def download(url, token, dest, agent):
                 f.write(chunk)
     except urllib.error.HTTPError as e:
         if e.code == 451: raise LicenceNotAccepted(LICENCE) from None
-        hint = ": the token is not accepted (run out, or not this account's?)" if e.code in (401, 403) else ""
-        raise RuntimeError(f"status {e.code} for the file{hint}") from None
-
+        raise RuntimeError(f"status {e.code} for the file{': the token is not accepted (run out, or not this account\'s?)' if e.code in (401, 403) else ''}") from None
 
 def main():
     ap = argparse.ArgumentParser()
     for flag in ("--id", "--dest", "--year", "--secrets"): ap.add_argument(flag, required=True)
     ap.add_argument("--agent", default="kante-prototype/0.1"); ap.add_argument("--refresh", default="0")
-    a = ap.parse_args()
-    token, user, password = credentials(a.secrets)
+    a = ap.parse_args(); token, user, password = credentials(a.secrets)
     if not token and not (user and password): return 4
     have = os.path.exists(a.dest) and os.path.getsize(a.dest) > 0
     if have and a.refresh != "1": return 3
     try:
-        year, version, name = version_now(a.id, a.year, a.agent)
-        mark = f"data set {a.id}, {year}, version {version}, {name}"
+        year, version, name = version_now(a.id, a.year, a.agent); mark = f"data set {a.id}, {year}, version {version}, {name}"
         if have and os.path.exists(a.dest + ".url"):
             try:
                 if pathlib.Path(a.dest + ".url").read_text(encoding="utf-8").strip() == mark: return 3
             except OSError: pass
-        token = token or token_for(user, password, a.agent)
-        print(f"fetch {a.dest} ({name or mark})")
+        token = token or token_for(user, password, a.agent); print(f"fetch {a.dest} ({name or mark})")
         download(f"{API}/data-sets/{urllib.parse.quote(str(a.id))}/{urllib.parse.quote(year)}/file", token, a.dest + ".part", a.agent)
-        pathlib.Path(a.dest + ".part.url").write_text(mark + "\n", encoding="utf-8")
-        return 0
+        pathlib.Path(a.dest + ".part.url").write_text(mark + "\n", encoding="utf-8"); return 0
     except (RuntimeError, urllib.error.URLError, OSError, ValueError) as e:
         print(f"error: data set {a.id}: {e}", file=sys.stderr)
         for p in (a.dest + ".part", a.dest + ".part.url"):
             try: os.remove(p)
             except OSError: pass
         return 5 if isinstance(e, LicenceNotAccepted) else 1
-
 
 if __name__ == "__main__": sys.exit(main())

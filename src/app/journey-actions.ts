@@ -115,14 +115,10 @@ export function startFollowing() {
   const p = journeyProgress();
   goToStep(p && !(p as TimedPlace).ended ? p.i : 0, true);
 }
-// "Get ticket": the ticket page of the shop of the country the journey starts in, for this connection where the
-// shop's link can say it (src/ticket-links.ts): sbb.ch (its first connection, trip=0_0, is this one; the page
-// preselects the cheapest ticket and starts with a Half Fare Travelcard, which the buyer can change there), bahn.de,
-// ÖBB. From the first stop you board to the last one you leave, at the first departure as timetabled.
+// "Get ticket": deep link to origin country's shop (sbb.ch / bahn.de / ÖBB, src/ticket-links.ts) using timetabled departure.
 export function journeyTicket(): TicketLink | null {
   const rides = journey.steps.filter((st) => st.type === 'ride');
   if (!rides.length) return null;
-  // (the timetable's time: the ticket is for the service as timetabled, however late it runs)
   const a = rides[0].s.from, b = rides[rides.length - 1].s.to, dep = a.aimedDep ?? a.dep;
   if (dep == null) return null;
   const end = (c: StopCall) => ({ name: stopName(c), id: c.quay?.stationId || '', number: c.quay?.stationNumber, country: countryOfCall(c) });
@@ -131,12 +127,9 @@ export function journeyTicket(): TicketLink | null {
 export function ticketLink() {
   const t = journeyTicket();
   if (!t) return null;
-  // the label names the shop: sbb.ch's as before ("Get ticket", its name for a screen reader), the others' on the button
   const long = t.shop === 'sbb' && t.exact ? 'Get ticket' : `${t.exact ? 'Ticket' : 'Tickets'} · ${t.label}`;
   const a = h('a', 'pill-btn ticket', kIcon('ticket', 18), h('span', 'tk-long', long), h('span', 'tk-short', 'Ticket'));
-  a.href = t.url;
-  a.target = '_blank';
-  a.rel = 'noopener';
+  Object.assign(a, { href: t.url, target: '_blank', rel: 'noopener' });
   a.dataset.shop = t.shop;
   a.setAttribute('aria-label', t.exact ? `Get a ticket for this journey on ${t.label}` : `Search for tickets on ${t.label}`);
   return a;
@@ -235,17 +228,8 @@ async function shareUrl(shared: SharedJourney) {
   return sharedJourneyUrl(page(), shared);
 }
 
-// ---- The fare of the journey on show, by the regions its rides are in (their meta, src/regions.ts): where they have
-//      tariffs of zones the engine prices (a region's `fareNetworks`: MVV's), the engine's (GetFare: a ticket for
-//      the whole journey, the cheapest that holds, with what it is: "MVV single ticket, zones M–2", "MVV short
-//      trip"); where their fare is an outside service's (Switzerland's), transport.opendata.ch's (POST /v1/fare). That one prices a connection of its own
-//      timetable, and names operators its own way ("SBB", where the engine says "Schweizerische Bundesbahnen SBB"):
-//      so the engine's rides are first found among its connections, by their stops and times; only an exact match is
-//      priced. Journeys themselves never come from there. A journey whose rides are in regions of both kinds, or of
-//      none, has no price.
-//      The price shows at the end of the journey's action bar, at the traveller's rate (Half Fare or full, Settings ›
-//      Tickets and travelcards; a network's ticket as its price list gives it). The fare optimizer add-on (src/extensions/fares/) puts its own row in its place
-//      ('journey.fare'): the trip confirmed into the trip history, saved prices, the fare suggestions. ----
+// ---- Journey fare: engine GetFare for network-priced regions (e.g. MVV), transport.opendata.ch POST /v1/fare for CH,
+//      none for mixed/unpriced regions. Replaced by fare add-on ('journey.fare') when active. ----
 interface FareCheckpoint { station: { id?: string | null; name?: string | null }; departure?: string | null; arrival?: string | null }
 /** A ride as the fare service reads it: its two ends and its line (`operator` as that timetable names it, "SBB"). */
 interface FareSection {
@@ -286,8 +270,7 @@ async function matchFareConnection(sections: FareSection[], signal?: AbortSignal
   return matches.length === 1 ? matches[0] : null;
 }
 
-/** Where a journey's fare comes from: 'network' (the engine), 'service' (transport.opendata.ch), null (none): the
- *  regions of every ride's two ends must have a fare, and the same kind of it. */
+/** Fare source if all ride stops share one ('network' = engine GetFare, 'service' = transport.opendata.ch, else null). */
 function fareSource(calls: (CallLike | null | undefined)[]): 'network' | 'service' | null {
   const kinds = calls.map((c) => (!hasAtStop(c, 'fare') ? null : fareNetworksAt(c).length ? 'network' : 'service'));
   return kinds.length && kinds.every((k) => k && k === kinds[0]) ? kinds[0] : null;
@@ -352,8 +335,7 @@ export function fareRow(hasTicket: boolean): FareRow | null {
     departure: iso(rides[0].from),
     rides: rides.map((ride) => [lineLabel(ride.line), stopName(ride.from), stopName(ride.to), iso(ride.from)]),
   };
-  // a journey a pass the traveller holds covers in full (Germany, Austria: src/passes.ts) needs no ticket: said so,
-  // in place of a price or a fare form
+  // Full pass coverage (DE/AT, src/passes.ts): show coverage notice instead of ticket price/form
   const passRides = rides.map((r) => ({ from: countryOfCall(r.from), to: countryOfCall(r.to), category: r.line.category, operator: r.line.operator }));
   const covering = coveringPasses(passRides, heldPasses());
   if (covering) {
@@ -361,9 +343,6 @@ export function fareRow(hasTicket: boolean): FareRow | null {
     summary.id = 'journeyFareSummary';
     return { row: h('div', 'ticket-fare-row aside', summary) };
   }
-  // a price per journey only where one can be had (docs/regions.md, "Fares and passes"): a network the engine prices
-  // (MVV's), or Switzerland's fare service for what sbb.ch sells; none for the rest of Germany and Austria. A journey
-  // starting there is entered in euros
   const source = fareSource(rides.flatMap((r) => [r.from, r.to])), start = passRides[0].from;
   const euro = start === 'de' || start === 'at' ? { country: start, regional: passRides.every((r) => covers('deutschlandticket', r)) } : null;
   const shop = journeyTicket();

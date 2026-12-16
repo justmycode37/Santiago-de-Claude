@@ -1,12 +1,8 @@
-// Where swisstopo's base map has its data: Switzerland and Liechtenstein, to the border (docs/map-terrain.md, "Beyond the border").
-// By tile, from a small table made of swisstopo's own tiles (src/map-border-data.ts): the
-// map asks it before it fetches a tile of either base map (src/map-tiles.ts), and what reads the base map's tiles
-// picks its source by it (the live vehicles' lines, the tunnels, the buildings). Pure: the workers and Node use it too.
+// Swisstopo CH/LI tile coverage table lookup (src/map-border-data.ts, docs/map-terrain.md). Pure (shared with workers/Node).
 import { BORDER_H, BORDER_RUNS, BORDER_W, BORDER_X, BORDER_Y, BORDER_ZOOM } from './map-border-data.ts';
 import { tileOf } from './geo.ts';
 
 export type Side = 'in' | 'out' | 'edge';
-
 let cells: Uint8Array | null = null;
 function grid(): Uint8Array {
   if (cells) return cells;
@@ -17,8 +13,7 @@ function grid(): Uint8Array {
 }
 
 const known = new Map<number, Side>();
-/** Tile z/x/y against swisstopo's data. A tile finer than the table's zoom is as the one it lies in; a coarser one is
- *  'in' or 'out' only when every tile in it is. */
+/** Classify tile z/x/y vs swisstopo coverage ('in' | 'out' | 'edge'); finer tiles inherit parent, coarser aggregate children. */
 export function tileSide(z: number, x: number, y: number): Side {
   if (z > BORDER_ZOOM) { const s = z - BORDER_ZOOM; return tileSide(BORDER_ZOOM, x >> s, y >> s); }
   const key = (z * 2 ** 14 + x) * 2 ** 14 + y;
@@ -33,9 +28,7 @@ export function tileSide(z: number, x: number, y: number): Side {
   known.set(key, side);
   return side;
 }
-
-/** Whether the box [west, south, east, north] lies whole inside swisstopo's data: every tile of zoom `z` (the table's
- *  zoom at most) it touches is 'in'. Not said of a box of very many tiles. */
+/** True if every touched tile at zoom `min(floor(z), BORDER_ZOOM)` (capped at 4096 tiles) is 'in'. */
 export function allInside(w: number, s: number, e: number, n: number, z: number): boolean {
   const zoom = Math.max(0, Math.min(BORDER_ZOOM, Math.floor(z)));
   const [x0, y0] = tileOf([w, n], zoom), [x1, y1] = tileOf([e, s], zoom);
@@ -43,23 +36,17 @@ export function allInside(w: number, s: number, e: number, n: number, z: number)
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (tileSide(zoom, x, y) !== 'in') return false;
   return true;
 }
-
-/** What the box [west, south, east, north] has of the two base maps, by the table's own tiles (zoom 14, whatever the
- *  zoom the box is looked at: a view of Bern from far up is still a view of Switzerland): `inside` some of
- *  swisstopo's data (a tile 'in' or on the border), `beyond` ground outside it (a tile 'out' or on the border, or
- *  past the table). Both of a box turned round. */
+/** Whether bbox touches swisstopo (`inside`) and/or beyond-border (`beyond`) at BORDER_ZOOM; both true for inverted boxes. */
 export function sidesIn(w: number, s: number, e: number, n: number): { inside: boolean; beyond: boolean } {
   const [x0, y0] = tileOf([w, n], BORDER_ZOOM), [x1, y1] = tileOf([e, s], BORDER_ZOOM);
   if (!(x1 >= x0 && y1 >= y0)) return { inside: true, beyond: true };
   const ax = Math.max(0, x0 - BORDER_X), ay = Math.max(0, y0 - BORDER_Y);
   const bx = Math.min(BORDER_W - 1, x1 - BORDER_X), by = Math.min(BORDER_H - 1, y1 - BORDER_Y), g = grid();
   let inside = false, beyond = x0 < BORDER_X || y0 < BORDER_Y || x1 >= BORDER_X + BORDER_W || y1 >= BORDER_Y + BORDER_H;
-  for (let r = ay; r <= by && !(inside && beyond); r++) {
+  for (let r = ay; r <= by && !(inside && beyond); r++)
     for (let c = ax; c <= bx && !(inside && beyond); c++) { const v = g[r * BORDER_W + c]; if (v !== 0) inside = true; if (v !== 2) beyond = true; }
-  }
   return { inside, beyond };
 }
-
 export const sideAt = (ll: readonly [number, number]): Side => { const [x, y] = tileOf(ll as [number, number], BORDER_ZOOM); return tileSide(BORDER_ZOOM, x, y); };
 export function swissTileBox(z: number): [number, number, number, number] {
   const s = BORDER_ZOOM - z;

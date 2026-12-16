@@ -1,13 +1,7 @@
-// The locale the app writes numbers, dates and money in: the one of the language chosen in Settings (src/translate.ts
-// APP_LANG.locale: "de-DE", "de-AT", "de-CH", "fr-CH", "it-CH"), else Switzerland's German, as the app always wrote
-// them (also in Node: the tests). Times stay on the clock of Switzerland, Germany and Austria (src/swiss-time.ts).
+// Active UI locale (from APP_LANG.locale, default de-CH) and cached currency formatter (CHF/EUR).
 export const appLocale = (): string => (globalThis as { APP_LANG?: { locale?: string } }).APP_LANG?.locale || 'de-CH';
-/** The locale money was written in where it was written in English ("CHF 3,860.00": the fare suggestions): the app's
- *  own languages' (German, French, Italian), else en-CH as before. */
-export function moneyLocale(): string {
-  const code = (globalThis as { APP_LANG?: { code?: string } }).APP_LANG?.code || 'en';
-  return /^(de|fr|it)\b/.test(code) ? appLocale() : 'en-CH';
-}
+/** Currency locale for fare suggestions: app locale for de/fr/it, else en-CH. */
+export const moneyLocale = (): string => (/^(de|fr|it)\b/.test((globalThis as { APP_LANG?: { code?: string } }).APP_LANG?.code || 'en') ? appLocale() : 'en-CH');
 const moneyFormats = new Map<string, Intl.NumberFormat>();
 export function money(amount: number, currency: 'CHF' | 'EUR', whole = false, locale = appLocale()): string {
   const cents = !(whole && Number.isInteger(amount)), key = `${locale}|${currency}|${cents}`;

@@ -60,16 +60,11 @@ check(styleFiles(style, { from: 13, to: 15, pixelRatio: 1, sprite: true })[0] ==
 {
   const inBox = (z: number, x: number, y: number) => { const b = swissTileBox(z); return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; };
   const set = { tiles: 'https://o/{z}/{x}/{y}.pbf', maxzoom: 14 };
-  const all = (ll: [number, number], zoom = 13) => viewTiles(set, ll, zoom, 390, 844);
-  const outside = (ll: [number, number], zoom = 13) => viewTiles(set, ll, zoom, 390, 844, (z, x, y) => !inBox(z, x, y));
-  check(all([7.4474, 46.948]).length === 2 && outside([7.4474, 46.948]).length === 0, 'Bern: no tile of the outside base map');
-  check(firstTiles(style, [7.4474, 46.948], 13, 390, 844, undefined, inBox).length === bern.length, '… and swisstopo\'s as before');
-  check(outside([13.405, 52.52]).length === all([13.405, 52.52]).length && all([13.405, 52.52]).length > 0 && outside([13.405, 52.52])[0].startsWith('https://o/13/'),
-    'Berlin: every tile of the outside base map');
-  check(firstTiles(style, [13.405, 52.52], 13, 390, 844, undefined, inBox).length === 0 && firstTiles(style, [16.373, 48.208], 13, 390, 844, undefined, inBox).length === 0,
-    '… and none of swisstopo\'s, nor in Vienna');
-  check(outside([9.99, 53.55], 16.4)[0].startsWith('https://o/14/'), 'a set\'s tiles go no further in than its last zoom');
-  check(outside([8.2, 46.8], 5).length > 0 && firstTiles(style, [8.2, 46.8], 5, 390, 844, undefined, inBox).length > 0, 'the whole country at once: tiles of both');
+  const all = (ll: [number, number], z = 13) => viewTiles(set, ll, z, 390, 844), out = (ll: [number, number], z = 13) => viewTiles(set, ll, z, 390, 844, (tz, x, y) => !inBox(tz, x, y));
+  const sw = (ll: [number, number], z = 13) => firstTiles(style, ll, z, 390, 844, undefined, inBox);
+  check(all([7.4474, 46.948]).length === 2 && out([7.4474, 46.948]).length === 0 && sw([7.4474, 46.948]).length === bern.length, 'Bern: swisstopo only, no outside tiles');
+  check(out([13.405, 52.52]).length === all([13.405, 52.52]).length && out([13.405, 52.52])[0]?.startsWith('https://o/13/') && sw([13.405, 52.52]).length === 0 && sw([16.373, 48.208]).length === 0, 'Berlin/Vienna: outside only, no swisstopo');
+  check(out([9.99, 53.55], 16.4)[0].startsWith('https://o/14/') && out([8.2, 46.8], 5).length > 0 && sw([8.2, 46.8], 5).length > 0, 'clamps to maxzoom & coarse zoom spans both');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

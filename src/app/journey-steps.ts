@@ -22,11 +22,10 @@ import { swissDayLabel, swissHm } from '../swiss-time.ts';
 /** How a line runs, as far as its timetable category tells (modeOf()). */
 /** What tells a line apart: a ride's line, a departure of a board, or a live vehicle's line. `to` is where the ride
  *  goes (its headsign), for the operators that run several lines under one number (the S3 of Zürich and of Basel). */
-export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null;
-  /** The line as it is written, where category and number do not write it (src/shown-line.ts): "FEX". */
-  label?: string | null;
-  /** The line's own colours, where the engine gives them ("#E2002A": src/kante-api.ts engineLineColor()). */
-  color?: string | null; textColor?: string | null }
+export interface LineLike {
+  category?: string | null; number?: string | null; operator?: string | null; to?: string | null;
+  label?: string | null; color?: string | null; textColor?: string | null; // optional label & engine hex colours
+}
 /** One written direction of a walk as the sheet lists them (walkDirections() in sheet-content.ts): a router's,
  *  the floor change the platforms imply, and at the end "Arrive at …". */
 export interface JourneyDirection {
@@ -173,20 +172,13 @@ export interface JourneyArriveStep extends JourneyStepBase,
 /** A step of the journey on show (buildSteps()): walk → ride → change → ride → … → walk → arrive. */
 export type JourneyStep = JourneyWalkStep | JourneyChangeStep | JourneyRideStep | JourneyArriveStep;
 
-// A line without a colour of its own: a long-distance train is the red of the departure boards, and so is a faster
-// regional one; anything else plain (with Germany's and Austria's: docs/line-colours.md, "Germany and Austria").
+// Fallback colours for uncoloured lines: long-distance/fast-regional -> rail brand red, else plain (docs/line-colours.md)
 const LONG_DISTANCE = /^(IC|ICE|ICN|EC|ECE|ECM|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT|FLX|WB|D)$/;
 const FAST_REGIONAL = /^(RE|IRE|RB|TER|MEX|CJX|REX|RS)$/;
 const lineColors = new Map<string, LineColor>();
-/** The colour a line is known by: the one the engine gives it (its feed's own, else its region's list's:
- *  docs/line-colours.md), else the one of its operator or kind (src/line-colors.ts). */
+/** Line colour from engine feed/region list (`j.color`), else operator/kind fallback (src/line-colors.ts). */
 export function lineColor(j: LineLike): LineColor {
-  if (j.color) {
-    const key = `${j.color}|${j.textColor || ''}`;
-    let c = lineColors.get(key);
-    if (!c) lineColors.set(key, c = colorsOf(j.color, j.textColor));
-    return c;
-  }
+  if (j.color) { const k = `${j.color}|${j.textColor || ''}`; let c = lineColors.get(k); if (!c) lineColors.set(k, c = colorsOf(j.color, j.textColor)); return c; }
   const cat = (j.category || '').toUpperCase(), train = modeOf(cat) === 'train';
   const kind = train && (LONG_DISTANCE.test(cat) || FAST_REGIONAL.test(cat) || !/[A-Za-z0-9]/.test(String(j.number || ''))) ? 'sbb' : 'plain';
   return fallbackColorOf(j.operator, kind);

@@ -90,26 +90,19 @@ loc.onPosition(fix(...PARIS, true));
 loc.onPosition(fix(...PARIS, true));
 check(outside() === before + 1, `a simulated walk out of Switzerland says it once (${outside() - before})`);
 
-// ---- the engine names Germany and Austria too (its meta, src/regions.ts metaRegions()): a fix there is where you are ----
-const regions: { metaRegions(meta: object): void } = await import(new URL('../src/regions.ts', import.meta.url).href);
-const { inCoverage }: { inCoverage(ll: readonly number[]): boolean } = await import(new URL('../src/regions.ts', import.meta.url).href);
-const e7 = (lng: number, lat: number) => ({ lonE7: Math.round(lng * 1e7), latE7: Math.round(lat * 1e7) });
-const region = (id: string, w: number, s: number, e: number, n: number) => ({ id, countries: [id], bounds: { southWest: e7(w, s), northEast: e7(e, n) } });
+// ---- engine covers DE/AT too (metaRegions): fixes in Berlin/Vienna accepted, outside message generalizes ----
+const { metaRegions, inCoverage } = await import(new URL('../src/regions.ts', import.meta.url).href) as { metaRegions(m: object): void; inCoverage(ll: readonly number[]): boolean };
+const reg = (id: string, w: number, s: number, e: number, n: number) => ({ id, countries: [id], bounds: { southWest: { lonE7: w * 1e7, latE7: s * 1e7 }, northEast: { lonE7: e * 1e7, latE7: n * 1e7 } } });
 const BERLIN = [13.405, 52.52] as const, VIENNA = [16.373, 48.208] as const;
-loc.onPosition(fix(...BERN));
-loc.onPosition(fix(...BERLIN));
-check(loc.isOutside() && (loc.userLngLat as number[])[0] === BERN[0], 'Berlin is outside while only Switzerland is covered');
-check(loc.outsideText() === 'You are outside Switzerland' && /in Switzerland/.test(loc.pinOutsideText()), 'Switzerland alone: the messages name it');
-regions.metaRegions({ regions: [region('ch', 5.7, 45.6, 10.7, 48.0), region('de', 5.8, 47.2, 15.1, 55.1), region('at', 9.5, 46.3, 17.2, 49.1)] });
-loc.retake(); // (what the page does when the regions change: start() listens)
-check(!loc.isOutside() && (loc.userLngLat as number[])[0] === BERLIN[0], 'once Germany is covered, the fix left out in Berlin is where you are');
+loc.onPosition(fix(...BERN)); loc.onPosition(fix(...BERLIN));
+check(loc.isOutside() && (loc.userLngLat as number[])[0] === BERN[0] && loc.outsideText() === 'You are outside Switzerland' && /in Switzerland/.test(loc.pinOutsideText()), 'CH-only: Berlin outside, messages name Switzerland');
+metaRegions({ regions: [reg('ch', 5.7, 45.6, 10.7, 48), reg('de', 5.8, 47.2, 15.1, 55.1), reg('at', 9.5, 46.3, 17.2, 49.1)] });
+loc.retake();
+check(!loc.isOutside() && (loc.userLngLat as number[])[0] === BERLIN[0], 'DACH retake accepts held Berlin fix');
 loc.onPosition(fix(...VIENNA));
-check(!loc.isOutside() && (loc.userLngLat as number[])[0] === VIENNA[0], 'a fix in Vienna is where you are');
-check(inCoverage(BERLIN) && inCoverage(VIENNA) && inCoverage(BERN) && !inCoverage(PARIS), 'pins: Berlin, Vienna and Bern are inside, Paris is not');
-const n = toasts.length;
-loc.onPosition(fix(...PARIS));
-check(toasts.length === n + 1 && toasts[n] === 'You are outside the area this app covers', `outside three countries the message names none ("${toasts[n]}")`);
-check(loc.pinOutsideText() === 'Pins can only be placed in the area this app covers.', 'nor does the pins\' message');
+check(!loc.isOutside() && (loc.userLngLat as number[])[0] === VIENNA[0] && inCoverage(BERLIN) && inCoverage(VIENNA) && inCoverage(BERN) && !inCoverage(PARIS), 'DACH accepts Vienna and coverage checks');
+const n = toasts.length; loc.onPosition(fix(...PARIS));
+check(toasts.length === n + 1 && toasts[n] === 'You are outside the area this app covers' && loc.pinOutsideText() === 'Pins can only be placed in the area this app covers.', `DACH outside messages ("${toasts[n]}")`);
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

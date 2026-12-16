@@ -7,9 +7,7 @@
 // German, French and Italian first come from the app's own translations (src/i18n/<lang>.json, in the words the Swiss
 // transport companies use: "Gleis", "Kante", "Umstieg", "Billett"); only what they lack goes to Google Translate, and
 // its answers get the same words (FIXES). Distances and times ("{1} m", "{1} h {2} min") stay as they are.
-// German comes in three: Switzerland's (de.json as written), Germany's and Austria's (the same file with a table of
-// differences applied: src/i18n/de-variants.ts). A stop's own words (its platform, its bay) follow the country the
-// stop is in, where the page marks it (data-cc="at": src/platform-word.ts markStopCountry()).
+// German variants (de-CH/de-DE/de-AT, src/i18n/de-variants.ts) share de.json; stop words follow data-cc (platform-word.ts).
 import { jsonKey, textKey } from './store.ts';
 import { LANGUAGE } from './storage-names.ts';
 import { germanFor, germanOfTag, GOOGLE_FIXES, stopWord, stopWordsIn, type GermanVariant } from './i18n/de-variants.ts';
@@ -71,13 +69,10 @@ const TAGS: Record<string, string> = { iw: 'he', jw: 'jv', 'zh-CN': 'zh-Hans', '
 const tagOf = (code: string) => TAGS[code] || code;
 // Written right to left. The layout stays as it is; each paragraph takes its own direction (CSS: .tr-rtl).
 const RTL = ['ar', 'iw', 'fa', 'fa-AF', 'ur', 'ps', 'sd', 'ug', 'yi', 'dv', 'ckb', 'pa-Arab', 'ms-Arab', 'bal', 'bm-Nkoo'];
-/** The app's German variants are one language to Google Translate. */
 const googleOf = (code: string) => (germanOfTag(code) ? 'de' : code);
-/** German without a region (a choice kept from before the three variants, or a browser's bare "de"): the region of
- *  the browser's first German with one ("de-AT" → Austria's), else Switzerland's, the app's own. */
+/** Bare "de": first German browser tag with a region, else de-CH. */
 function germanDefault(): GermanVariant {
-  const tags = (typeof navigator !== 'undefined' && (navigator.languages || [navigator.language])) || [];
-  for (const t of tags) if (/^de-[a-z]{2}\b/i.test(t || '')) return germanOfTag(t)!;
+  for (const t of (typeof navigator !== 'undefined' && (navigator.languages || [navigator.language])) || []) if (/^de-[a-z]{2}\b/i.test(t || '')) return germanOfTag(t)!;
   return 'de-CH';
 }
 // A browser language ("de-CH", "zh-Hant-TW", "he") → Google's code (or the app's German variant), or null
@@ -218,10 +213,8 @@ function translate(src: string, cb: (t: string) => void, country: string | null 
   const masked = core.replace(NUM, (n) => `{${nums.push(n)}}`);
   if (unitsOnly(masked)) return; // "620 m", "1 h 04 min", "CHF 16": as written (Google made "620 m" "620 mois")
   const done = (t: string) => cb(lead + t + trail);
-  // a stop's word in German: as the stop's country says it ("Bahnsteig 5" in Austria), whichever German is read;
-  // alone, or in a sentence ("… leaves from platform 5.")
-  const reader = germanOfTag(lang);
-  const own = reader ? stopWord(masked, country) : undefined;
+  // German stop-country boarding word ("Bahnsteig 5" in AT), alone or inside a sentence
+  const reader = germanOfTag(lang), own = reader ? stopWord(masked, country) : undefined;
   if (own !== undefined) { const out = nums.length ? unmask(own, nums) : own; if (out != null) return done(out); }
   ask(masked, (said) => {
     const t = reader && country ? stopWordsIn(said, reader, country) : said;
@@ -572,12 +565,9 @@ const appLang = {
   picker: pickerLayer,
   /** The app's language as Google Translate names it: 'en', 'de-CH'/'de-DE'/'de-AT', 'zh-CN', 'iw', … */
   get code(): string { return lang; },
-  /** The locale numbers, dates and money are written in (src/locale.ts): the German variant's own, French and
-   *  Italian as in Switzerland; any other language the app's Swiss default, as before. */
+  /** Number/date/money locale (src/locale.ts): German variant, fr-CH/it-CH, else de-CH. */
   get locale(): string { return germanOfTag(lang) ? lang : lang === 'fr' || lang === 'it' ? `${lang}-CH` : 'de-CH'; },
-  /** `text` in the app's language, to `cb` (at once in English): for words that are only said, never shown, such as
-   *  what a screen reader is told (src/announce.ts), which the page's translation does not see. country: of the stop
-   *  whose boarding point the text names (src/platform-word.ts), whose word it is then said in. */
+  /** Translate `text` for speech/a11y (src/announce.ts), optionally scoped to stop `country`. */
   say: (text: string, cb: (t: string) => void, country: string | null = null) => { if (lang === 'en' || !worth(text)) cb(text); else translate(text, cb, country); },
   /** The language to ask a service for: the app's language (without region: 'de', 'zh') when it is among the
    *  ones the service offers (['de', 'fr', 'it', 'en']), else `fallback` ('en' when left out). */

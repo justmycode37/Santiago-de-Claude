@@ -533,11 +533,7 @@ export function loadTrain(t: Station3DTrain, engine: TrainEngine, fresh = false)
   const id = [t.id, t.role, t.operator, t.line, t.number, t.trip, t.tripDate, t.date, t.dep, t.uic, t.ref, t.sectors, t.toUic, t.feed || ''].join('|');
   if (fresh) cache.delete(id);
   if (!cache.has(id)) {
-    // What there is of a train is said by its trip's feed (src/regions.ts feedHas()): Germany and Austria publish
-    // no coach order and no crowding forecast of their trains in the open (Germany's of MVV's buses only), so a
-    // trip of their feeds is not asked for a coach order, its crowding is the engine's or, at a Swiss station, the
-    // station board's, and the page says so in one line or not at all; a Swiss train is asked, wherever it stops. ÖBB's coach order is only on
-    // an unofficial web backend (docs/train-formation.md, "Where the data comes from"), which the app does not use.
+    // Gate formation/occupancy requests by trip feed region (DE/AT publish no open train formations; docs/train-formation.md)
     const formation = t.mode === 'train' && feedHas(t.feed, 'formation') ? formationFor(t, engine, fresh) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
     // how full: the forecast from where you board (also shown at the end you get off)
     let crowdFailed = false;

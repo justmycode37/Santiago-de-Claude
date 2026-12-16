@@ -1,9 +1,4 @@
-// Static platform tiles ("pf1" protobuf, docs/engine-contract.md, "Platform tiles"): wire decoder, Web Mercator grid
-// addressing matching Rust kante/engine/crates/tiles/src/lib.rs, LRU tile cache, and Swiss file platform source.
-// Until an engine lists platform tiles (Meta.tiles, kind "platforms"), the Swiss file (platforms.bin) is the only
-// source; with tiles, the file stays the source for the stations it has, and the tiles are the source for all others.
-// What is loaded stays bounded (LRU eviction, cancelling requests for tiles the map has left, 204 for empty tiles,
-// single meta refresh on 404/410 when the engine has a new build). Pure: fetch and host state are handed in.
+// Static platform tiles ("pf1" protobuf, docs/engine-contract.md): wire decoder, Web Mercator grid (matching Rust tiles::tile_of), LRU tile cache, and Swiss platforms.bin source.
 import { QuayPrecision } from './gen/kante/v1/engine_api.js';
 import { tileLat, tileLng, tileOf as geoTileOf } from './geo.ts';
 import type { PlatformIndex, PlatformStop } from './platform-index.ts';
@@ -17,27 +12,11 @@ export type Lng_Lat = readonly [lng: number, lat: number];
 export type Box = readonly [west: number, south: number, east: number, north: number];
 export interface TileKey { z: number; x: number; y: number }
 export interface TileSetInfo { kind: string; path: string; zoom: number; format: string; bounds: Box | null }
-export interface SourceEdge {
-  ref: string; key: string; bearing: number | null; level: number | null; ll: Lng_Lat; id?: string; registry?: string; source?: string;
-  /** False when the edge is named but placed at its station (QuayPrecision EDGE_AT_STATION); absent: its own place. */
-  placed?: boolean;
-  /** "AB": the sectors of the platform this boarding point is; absent: none, or not said (the Swiss file). */
-  sectors?: string;
-}
-/** A station with its edges: at least one in the Swiss file; none in a tile where the engine knows nothing but the
- *  station (a stop of a feed without boarding points): the station is then its own point, `ll`. */
-export interface SourceStation {
-  id: StationId; name: string; mode: VehicleKind;
-  /** The station's own place (what a tile files it under). */
-  ll: Lng_Lat; edges: SourceEdge[];
-}
-/**
- * Platforms and stop edges, by station or by area. A source answers from what it has loaded (the `…Now` calls, for
- * drawing: never a request) and loads what it lacks (the promises). A station is always whole: every edge it has.
- */
+export interface SourceEdge { ref: string; key: string; bearing: number | null; level: number | null; ll: Lng_Lat; id?: string; registry?: string; source?: string; placed?: boolean; sectors?: string }
+export interface SourceStation { id: StationId; name: string; mode: VehicleKind; ll: Lng_Lat; edges: SourceEdge[] }
+/** Sync (`*Now`, zero network) + async platform/edge lookup by station or area. */
 export interface PlatformSource {
   readonly kind: 'file' | 'tiles';
-  /** Decided without loading anything (the Swiss file for Swiss UIC numbers, once loaded only those it has; tiles inside bounds). */
   covers(id: StationId, ll: Lng_Lat | null): boolean;
   station(id: StationId, ll: Lng_Lat | null, signal?: AbortSignal): Promise<SourceStation | null>;
   stationNow(id: StationId, ll: Lng_Lat | null): SourceStation | null | undefined;
@@ -45,35 +24,17 @@ export interface PlatformSource {
   areaNow(box: Box): { stations: SourceStation[]; complete: boolean };
   onLoaded(fn: () => void): () => void;
 }
-export interface TileEdge {
-  id: string; sloid: string; label: string; sectors: string; pos: [number, number];
-  bearing: number | null; level: number | null; precision: number; source: string; modes: number[];
-}
+export interface TileEdge { id: string; sloid: string; label: string; sectors: string; pos: [number, number]; bearing: number | null; level: number | null; precision: number; source: string; modes: number[] }
 export interface TileStation { id: string; name: string; pos: [number, number]; modes: number[]; edges: TileEdge[] }
 
-/** The format of platform tiles this app reads. A set of another format is not used (the file stays the source). */
-export const PLATFORM_TILE_FORMAT = 'pf1';
-/** How far beyond a box stations are asked for, in metres: a station is filed under its own place, and its edges
- *  may lie this far from it (the longest platforms, the widest bus stations). */
-export const STATION_REACH_M = 1000;
-/** A station served in several ways is said by the first of these it has (a railway station with buses is a station). */
-const MODE_RANK: VehicleKind[] = ['train', 'tram', 'cable', 'boat', 'bus'];
-/** After a failed tile (not 204, not a path gone): how long until it is asked for again. */
-const RETRY_MS = 15_000;
+export const PLATFORM_TILE_FORMAT = 'pf1', STATION_REACH_M = 1000, DOT_CELL = 2000;
+const MODE_RANK: VehicleKind[] = ['train', 'tram', 'cable', 'boat', 'bus'], RETRY_MS = 15_000;
 const inBox = (ll: Lng_Lat, [w, s, e, n]: Box) => ll[0] >= w && ll[0] <= e && ll[1] >= s && ll[1] <= n;
+/** First covering source (caller puts Swiss file before engine tiles so Swiss stations keep file data). */
+export const sourceFor = (sources: readonly PlatformSource[], id: StationId, ll: Lng_Lat | null): PlatformSource | null => sources.find((s) => s.covers(id, ll)) ?? null;
 
-/** The first of the sources that covers the station, or null. The order is the caller's: the Swiss file before the
- *  engine's tiles, so that a Swiss station is drawn from the file as it has always been (the file has what the tiles
- *  lack: bearings guessed from the road, one point per track, the sector signs: docs/stop-positions.md, "Platforms from the engine's tiles") and the tiles
- *  are for every station the file has not. */
-export const sourceFor = (sources: readonly PlatformSource[], id: StationId, ll: Lng_Lat | null): PlatformSource | null =>
-  sources.find((s) => s.covers(id, ll)) ?? null;
-
-// ---- Web Mercator tile grid (matches Rust tiles::tile_of operation-for-operation) ----
-export function tileOf([lng, lat]: Lng_Lat, z: number): TileKey {
-  const [x, y] = geoTileOf([lng, Math.max(-85.05112878, Math.min(85.05112878, lat))], z);
-  return { z, x, y };
-}
+// ---- Web Mercator tile grid (matches Rust tiles::tile_of) ----
+export const tileOf = ([lng, lat]: Lng_Lat, z: number): TileKey => { const [x, y] = geoTileOf([lng, Math.max(-85.05112878, Math.min(85.05112878, lat))], z); return { z, x, y }; };
 export const tileBox = ({ z, x, y }: TileKey): Box => [tileLng(x, z), tileLat(y + 1, z), tileLng(x + 1, z), tileLat(y, z)];
 export function tilesOfBox([w, s, e, n]: Box, z: number, reachM = STATION_REACH_M): TileKey[] {
   const dLat = reachM / 111_320, dLng = reachM / (111_320 * Math.max(0.2, Math.cos((((s + n) / 2) * Math.PI) / 180)));
@@ -82,12 +43,8 @@ export function tilesOfBox([w, s, e, n]: Box, z: number, reachM = STATION_REACH_
   return out;
 }
 export const tileOfStation = (ll: Lng_Lat, set: TileSetInfo): TileKey => tileOf(ll, set.zoom);
-/** A tile's address: `<engine><path>/<z>/<x>/<y>.<format>`. The address never changes what it gives (the path names the content): kept for good. */
 export const tileUrl = (engine: string, set: TileSetInfo, t: TileKey): string => `${engine}${set.path}/${t.z}/${t.x}/${t.y}.${set.format}`;
-
-export function platformTiles(meta: {
-  tiles?: readonly { kind?: string; path?: string; zoom?: number; format?: string; bounds?: { southWest?: { latE7?: number; lonE7?: number }; northEast?: { latE7?: number; lonE7?: number } } }[];
-} | null | undefined): TileSetInfo | null {
+export function platformTiles(meta: { tiles?: readonly { kind?: string; path?: string; zoom?: number; format?: string; bounds?: { southWest?: { latE7?: number; lonE7?: number }; northEast?: { latE7?: number; lonE7?: number } } }[] } | null | undefined): TileSetInfo | null {
   for (const t of meta?.tiles ?? []) {
     if (t.kind !== 'platforms' || t.format !== PLATFORM_TILE_FORMAT || !t.path || !/^\/[\w./-]+[^/]$/.test(t.path) || !(Number.isInteger(t.zoom) && t.zoom! >= 0 && t.zoom! <= 22)) continue;
     const sw = t.bounds?.southWest, ne = t.bounds?.northEast, b = [sw?.lonE7, sw?.latE7, ne?.lonE7, ne?.latE7].map((v) => (v ?? NaN) / 1e7);
@@ -96,22 +53,14 @@ export function platformTiles(meta: {
   return null;
 }
 
-// ---- pf1 wire decoder (PlatformTile in kante/proto/kante/v1/engine.proto) ----
-// Read by hand, not with the generated code: the platform dots are among the first things a zoomed-in map draws, and
-// the API's runtime (src/gen, @bufbuild/protobuf) is loaded with the engine's client, after the first view. A field
-// this reader does not know is passed over, as protobuf asks; a tile cut short or not a message throws (src/vector-lines.ts).
-//   PlatformTile     1 stations: repeated PlatformStation
-//   PlatformStation  1 id   2 name   3 pos: Coord   4 modes: repeated Mode   5 edges: repeated PlatformEdge
-//   PlatformEdge     1 id (Quay.id)   2 sloid   3 label   4 sectors   5 pos: Coord   6 bearing: optional float
-//                    7 level: optional float   8 precision: QuayPrecision   9 source   10 modes: repeated Mode
-//   Coord            1 lat_e7: sfixed32   2 lon_e7: sfixed32
+// ---- Hand-rolled pf1 protobuf decoder (loaded before @bufbuild/protobuf; skips unknown fields, throws on truncation) ----
+// PlatformTile(1:stations) / PlatformStation(1:id 2:name 3:pos 4:modes 5:edges) / PlatformEdge(1:id 2:sloid 3:label 4:sectors 5:pos 6:bearing 7:level 8:precision 9:source 10:modes) / Coord(1:lat_e7 2:lon_e7)
 function readCoord(r: Pbf): [number, number] {
   let lat = 0, lon = 0;
   r.read((f, w) => { if (w !== 5) return; if (f === 1) { lat = r.fixed32(); return true; } if (f === 2) { lon = r.fixed32(); return true; } });
   return [lon / 1e7, lat / 1e7];
 }
 function readModes(r: Pbf, wire: number, out: number[]): boolean {
-  // (one by one, or packed: both are the same field)
   if (wire === 0) { out.push(r.varint()); return true; }
   if (wire === 2) { const p = r.sub(); while (p.pos < p.end) out.push(p.varint()); return true; }
   return false;
@@ -121,12 +70,9 @@ function readEdge(r: Pbf): TileEdge {
   const e: TileEdge = { id: '', sloid: '', label: '', sectors: '', pos: [0, 0], bearing: null, level: null, precision: 0, source: '', modes: [] };
   r.read((f, w) => {
     const strKey = w === 2 ? EDGE_STR[f] : undefined;
-    if (strKey) e[strKey] = r.string();
-    else if (w === 2 && f === 5) e.pos = readCoord(r.sub());
-    else if (w === 5 && f === 6) e.bearing = r.float();
-    else if (w === 5 && f === 7) e.level = r.float();
-    else if (w === 0 && f === 8) e.precision = r.varint();
-    else if (f === 10) return readModes(r, w, e.modes);
+    if (strKey) e[strKey] = r.string(); else if (w === 2 && f === 5) e.pos = readCoord(r.sub());
+    else if (w === 5 && f === 6) e.bearing = r.float(); else if (w === 5 && f === 7) e.level = r.float();
+    else if (w === 0 && f === 8) e.precision = r.varint(); else if (f === 10) return readModes(r, w, e.modes);
     else return false;
     return true;
   });
@@ -135,12 +81,9 @@ function readEdge(r: Pbf): TileEdge {
 function readStation(r: Pbf): TileStation {
   const s: TileStation = { id: '', name: '', pos: [0, 0], modes: [], edges: [] };
   r.read((f, w) => {
-    if (w === 2 && f === 1) s.id = r.string();
-    else if (w === 2 && f === 2) s.name = r.string();
-    else if (w === 2 && f === 3) s.pos = readCoord(r.sub());
-    else if (f === 4) return readModes(r, w, s.modes);
-    else if (w === 2 && f === 5) s.edges.push(readEdge(r.sub()));
-    else return false;
+    if (w === 2 && f === 1) s.id = r.string(); else if (w === 2 && f === 2) s.name = r.string();
+    else if (w === 2 && f === 3) s.pos = readCoord(r.sub()); else if (f === 4) return readModes(r, w, s.modes);
+    else if (w === 2 && f === 5) s.edges.push(readEdge(r.sub())); else return false;
     return true;
   });
   return s;
@@ -151,37 +94,17 @@ export function readPlatformTile(bytes: Uint8Array): TileStation[] {
   return out;
 }
 export const modeOf = (modes: readonly number[]): VehicleKind => { const have = new Set(modes.map(kindOfMode)); return MODE_RANK.find((m) => have.has(m)) ?? 'bus'; };
-
-/** A boarding point as the app's edge: the engine's precision kept (an edge named but placed at its station is not
- *  put on the map as if it had a place of its own: "placed" false). */
+/** Convert TileEdge to SourceEdge, preserving EDGE_AT_STATION as `placed: false`. */
 export function sourceEdge(e: TileEdge): SourceEdge {
-  const out: SourceEdge = {
-    ref: e.label, key: platformKey(e.label), ll: e.pos, id: e.id, level: e.level ? e.level : null,
-    bearing: e.bearing == null || !Number.isFinite(e.bearing) ? null : ((e.bearing % 360) + 360) % 360,
-  };
-  if (e.sloid) out.registry = e.sloid;
-  if (e.source) out.source = e.source;
-  if (e.sectors) out.sectors = e.sectors;
-  if (e.precision === QuayPrecision.EDGE_AT_STATION) out.placed = false;
+  const out: SourceEdge = { ref: e.label, key: platformKey(e.label), ll: e.pos, id: e.id, level: e.level ? e.level : null, bearing: e.bearing == null || !Number.isFinite(e.bearing) ? null : ((e.bearing % 360) + 360) % 360 };
+  if (e.sloid) out.registry = e.sloid; if (e.source) out.source = e.source;
+  if (e.sectors) out.sectors = e.sectors; if (e.precision === QuayPrecision.EDGE_AT_STATION) out.placed = false;
   return out;
 }
-
-/** A tile's stations as the app reads them (those without an id left out: nothing could ask for them). Its edges are
- *  its boarding points that are more than the station itself: one the timetable knows only as the stop (precision
- *  STATION) is none, so a station of which nothing else is known has no edge, and is its own point. */
+/** Decode tile into SourceStations (skipping non-`st:` ids and STATION-precision pseudo-edges). */
 export const platformTileStations = (bytes: Uint8Array): SourceStation[] =>
-  readPlatformTile(bytes).filter((s) => s.id.startsWith('st:')).map((s) => ({
-    id: s.id as StationId, name: s.name, mode: modeOf(s.modes), ll: s.pos,
-    edges: s.edges.filter((e) => e.precision !== QuayPrecision.STATION).map(sourceEdge),
-  }));
-
-// ---- What the timetable's boarding points ask of who draws them (docs/stop-positions.md, "Platforms from the engine's tiles") ----
-/** A station's edges as the dots of the map: one for each that has a place of its own, and one for a track the
- *  timetable has in the parts trains stop at (the same name with sectors "A-C", "D-F": each at the middle of its
- *  sectors). Such a track is one dot: the part without sectors (the track as a whole), else the first. `ids`: the
- *  engine's ids of every boarding point the dot stands for, by which a departure finds its dot. Edges of one name that
- *  are no parts of each other (a bay "A" on either side of a street) stay a dot each, as in the Swiss file. In the
- *  order of the station's edges. */
+  readPlatformTile(bytes).filter((s) => s.id.startsWith('st:')).map((s) => ({ id: s.id as StationId, name: s.name, mode: modeOf(s.modes), ll: s.pos, edges: s.edges.filter((e) => e.precision !== QuayPrecision.STATION).map(sourceEdge) }));
+/** Collapse placed sector-split edges of a track into one map dot (preferring whole-track edge), collecting all quay `ids`. */
 export function dotEdges(edges: readonly SourceEdge[]): { edge: SourceEdge; ids: string[] }[] {
   const split = new Set(edges.filter((e) => e.ref && e.sectors && e.placed !== false).map((e) => e.ref));
   const out: { edge: SourceEdge; ids: string[] }[] = [], at = new Map<string, number>();
@@ -193,11 +116,7 @@ export function dotEdges(edges: readonly SourceEdge[]): { edge: SourceEdge; ids:
   }
   return out;
 }
-
-/** The edge of a station that a name means ("7", "41/42"): of a station of the tiles the one named exactly so, the
- *  timetable's own name (Zürich HB's "41/42" has the key of a "41"), before those of the same key; of several the
- *  track as a whole before its sector parts. Of a station of the Swiss file the first of that key, as ever. Null:
- *  none that has a place of its own. */
+/** Find placed edge matching `name`: exact tile ref (e.g. "41/42") before platformKey match, whole track before sector parts. */
 export function edgeNamed(st: { edges: readonly SourceEdge[] }, name: string): SourceEdge | null {
   const placed = st.edges.filter((e) => e.placed !== false), raw = name.trim().toUpperCase();
   const exact = raw ? placed.filter((e) => e.id && e.ref.trim().toUpperCase() === raw) : [];
@@ -205,28 +124,19 @@ export function edgeNamed(st: { edges: readonly SourceEdge[] }, name: string): S
   return pool.find((e) => !e.sectors) ?? pool[0] ?? null;
 }
 
-// ---- Swiss file source (platforms.bin, DOM-free so tests can exercise it directly) ----
-export const DOT_CELL = 2000;
+// ---- Swiss file source (platforms.bin, DOM-free) ----
 export interface PackPlaces { stopOf: Uint32Array; cells: Map<number, number[]> }
 const cellOf = (x: number, y: number) => Math.floor(x / DOT_CELL) * 100000 + Math.floor(y / DOT_CELL);
 const placesOf = new WeakMap<PlatformPack, PackPlaces>(), fileStations = new WeakMap<PlatformStop, SourceStation>();
-
-/** Per edge its stop (by their places in the data), and the edges by square: made the first time they are needed (not
- *  when the data comes, which is when the page is busiest). */
 export function packPlaces(pack: PlatformPack): PackPlaces {
   let p = placesOf.get(pack);
   if (p) return p;
   const stopOf = new Uint32Array(pack.x.length), cells = new Map<number, number[]>();
   for (let s = 0; s < pack.uic.length; s++) stopOf.fill(s, pack.first[s], pack.first[s + 1]);
-  for (let e = 0; e < pack.x.length; e++) {
-    const c = cellOf(pack.x[e], pack.y[e]), list = cells.get(c);
-    if (list) list.push(e); else cells.set(c, [e]);
-  }
-  p = { stopOf, cells };
-  placesOf.set(pack, p);
+  for (let e = 0; e < pack.x.length; e++) { const c = cellOf(pack.x[e], pack.y[e]), list = cells.get(c); if (list) list.push(e); else cells.set(c, [e]); }
+  placesOf.set(pack, p = { stopOf, cells });
   return p;
 }
-
 function scanEdgesIn(pack: PlatformPack, area: readonly number[], stopOnFirst: boolean): number[] {
   const { cells } = packPlaces(pack), inside: number[] = [];
   for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++)
@@ -237,7 +147,6 @@ function scanEdgesIn(pack: PlatformPack, area: readonly number[], stopOnFirst: b
 }
 export const edgesIn = (pack: PlatformPack, area: readonly number[]): number[] => scanEdgesIn(pack, area, false).sort((p, q) => p - q);
 export const anyEdgeIn = (pack: PlatformPack, area: readonly number[]): boolean => scanEdgesIn(pack, area, true).length > 0;
-
 export interface FileSourceHost { index: PlatformIndex; pack(): PlatformPack | null; start(): void; ready: Promise<void> }
 function fileStationOf(uic: string, stop: PlatformStop): SourceStation {
   let st = fileStations.get(stop);
@@ -247,7 +156,6 @@ function fileStationOf(uic: string, stop: PlatformStop): SourceStation {
   }
   return st;
 }
-
 export function filePlatformSource(host: FileSourceHost): PlatformSource {
   const listeners = new Set<() => void>();
   void host.ready.then(() => { for (const fn of [...listeners]) fn(); });
@@ -257,8 +165,7 @@ export function filePlatformSource(host: FileSourceHost): PlatformSource {
     return stop ? fileStationOf(uic!, stop) : null;
   };
   const inArea = ([w, s, e, n]: Box): SourceStation[] => {
-    const pack = host.pack();
-    if (!pack) return [];
+    const pack = host.pack(); if (!pack) return [];
     const { stopOf } = packPlaces(pack), seen = new Set<number>(), out: SourceStation[] = [];
     for (const edge of edgesIn(pack, [w * 1e5, s * 1e5, e * 1e5, n * 1e5])) {
       const stop = stopOf[edge];
@@ -267,51 +174,35 @@ export function filePlatformSource(host: FileSourceHost): PlatformSource {
     return out;
   };
   return {
-    kind: 'file',
-    // (a Swiss number: the file's, and once the file is here, only those it has)
-    covers: (id) => { const uic = uicOf(id); return uic !== null && (!host.pack() || !!host.index.get(uic)); },
-    async station(id) { host.start(); await host.ready; return now(id) ?? null; },
-    stationNow: now,
-    async area(box) { host.start(); await host.ready; return inArea(box); },
-    areaNow: (box) => ({ stations: inArea(box), complete: !!host.pack() }),
+    kind: 'file', covers: (id) => { const uic = uicOf(id); return uic !== null && (!host.pack() || !!host.index.get(uic)); },
+    async station(id) { host.start(); await host.ready; return now(id) ?? null; }, stationNow: now,
+    async area(box) { host.start(); await host.ready; return inArea(box); }, areaNow: (box) => ({ stations: inArea(box), complete: !!host.pack() }),
     onLoaded: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
 }
 
-// ---- LRU tile cache ----
+// ---- Bounded LRU tile cache (evicts LRU outside active viewport; cancels stale area requests; single meta refresh on 404/410) ----
 export interface TileSourceHost {
-  engine(): string | null; set(): TileSetInfo | null;
-  /** Asks the engine's meta again and answers the set it lists now (a path gave 404: the engine has another build). */
-  refresh(): Promise<TileSetInfo | null>;
+  engine(): string | null; set(): TileSetInfo | null; refresh(): Promise<TileSetInfo | null>;
   fetch?: (url: string, init: { signal: AbortSignal }) => Promise<{ status: number; ok: boolean; arrayBuffer(): Promise<ArrayBuffer> }>;
-  /** Which of a tile's stations are kept as it is read (default: all). The app leaves out those its Swiss file has:
-   *  they are never read from a tile, and a Swiss view's tiles would hold hundreds of them for nothing. */
-  take?: (st: SourceStation) => boolean;
-  /** How many tiles are kept (default 48: at zoom 12 a phone's view of a town is 1 to 4 of them). */
-  keep?: number;
-  /** How many tiles one area may ask for (default 16); a larger area (the map zoomed out) is not asked for at all. */
-  most?: number;
+  take?: (st: SourceStation) => boolean; keep?: number; most?: number;
 }
 interface Tile { key: string; stations: SourceStation[]; used: number }
-interface Pending { promise: Promise<Tile>; stop: AbortController; /** asked for by station(): not cancelled when the map moves on */ held: number }
+interface Pending { promise: Promise<Tile>; stop: AbortController; held: number }
 
 export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loaded(): SourceStation[]; clear(): void } {
   const keep = host.keep ?? 48, most = host.most ?? 16, doFetch = host.fetch ?? ((url, init) => fetch(url, init));
   const tiles = new Map<string, Tile>(), pending = new Map<string, Pending>(), failedAt = new Map<string, number>();
   const byId = new Map<string, { st: SourceStation; tile: Tile }>(), listeners = new Set<() => void>();
-  /** The tiles of the area last asked for: never dropped, and the only ones whose requests go on. */
   let wanted = new Set<string>(), tick = 0, told = false, refreshing: Promise<TileSetInfo | null> | null = null;
   const keyOf = (s: TileSetInfo, t: TileKey) => `${s.path}/${t.z}/${t.x}/${t.y}`;
   const usable = () => { const s = host.set(); return s && s.format === PLATFORM_TILE_FORMAT && host.engine() ? s : null; };
   const tell = () => { if (!told) { told = true; queueMicrotask(() => { told = false; for (const fn of [...listeners]) fn(); }); } };
   const drop = (k: string) => { const t = tiles.get(k); if (!t) return; tiles.delete(k); for (const st of t.stations) if (byId.get(st.id)?.st === st) byId.delete(st.id); };
   const put = (tile: Tile) => {
-    tiles.set(tile.key, tile);
-    for (const st of tile.stations) byId.set(st.id, { st, tile });
-    // too many: the least recently used go, never those of the area on show
+    tiles.set(tile.key, tile); for (const st of tile.stations) byId.set(st.id, { st, tile });
     if (tiles.size > keep) for (const t of [...tiles.values()].filter((x) => !wanted.has(x.key)).sort((a, b) => a.used - b.used).slice(0, tiles.size - keep)) drop(t.key);
   };
-
   function load(set: TileSetInfo, t: TileKey, hold: boolean, again = true): Promise<Tile> {
     const key = keyOf(set, t), have = tiles.get(key), going = pending.get(key);
     if (have) { have.used = ++tick; return Promise.resolve(have); }
@@ -323,11 +214,9 @@ export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loa
         const res = await doFetch(tileUrl(host.engine()!, set, t), { signal: stop.signal });
         if (res.status === 204) return { key, stations: [], used: ++tick };
         if (res.status === 404 || res.status === 410) {
-          // the path is gone: the engine's meta says where the tiles are now (asked once for all the tiles that find it so)
           const now = again ? await (refreshing ||= host.refresh().finally(() => { refreshing = null; })) : null;
           if (now && now.format === PLATFORM_TILE_FORMAT && now.path !== set.path) {
-            pending.delete(key);
-            for (const k of [...tiles.keys()]) if (k.startsWith(set.path + '/')) drop(k);
+            pending.delete(key); for (const k of [...tiles.keys()]) if (k.startsWith(set.path + '/')) drop(k);
             return await load(now, t, hold, false);
           }
           throw new Error('platform tile: ' + res.status);
@@ -338,23 +227,18 @@ export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loa
       } catch (e) { if (!stop.signal.aborted) failedAt.set(key, Date.now()); throw e; }
       finally { if (pending.get(key) === entry) pending.delete(key); }
     })();
-    pending.set(key, entry);
-    entry.promise.then((tile) => { if (tile.key === key) { put(tile); tell(); } }, () => {});
+    pending.set(key, entry); entry.promise.then((tile) => { if (tile.key === key) { put(tile); tell(); } }, () => {});
     return entry.promise;
   }
-
   const find = (id: StationId) => { const at = byId.get(id) ?? byId.get(stationId(id) ?? id); if (at) at.tile.used = ++tick; return at?.st; };
   const inTile = (tile: Tile, id: StationId): SourceStation | null => tile.stations.find((s) => s.id === id) ?? tile.stations.find((s) => stationId(s.id) === stationId(id)) ?? null;
   const touching = (list: Tile[], box: Box): SourceStation[] => list.flatMap((t) => t.stations.filter((st) => (st.edges.length ? st.edges.some((e) => inBox(e.ll, box)) : inBox(st.ll, box))));
-
   return {
-    kind: 'tiles',
-    covers: (_id, ll) => { const s = usable(); return !!s && !!ll && (!s.bounds || inBox(ll, s.bounds)); },
+    kind: 'tiles', covers: (_id, ll) => { const s = usable(); return !!s && !!ll && (!s.bounds || inBox(ll, s.bounds)); },
     async station(id, ll, signal) {
       const known = find(id); if (known) return known;
       const set = usable(); if (!set || !ll) return null;
       const t = tileOf(ll, set.zoom), key = keyOf(set, t), promise = load(set, t, true);
-      // (the caller gives up: the request goes on only while someone else waits for it)
       const release = () => { const g = pending.get(key); if (g && --g.held <= 0 && !wanted.has(key)) g.stop.abort(); };
       signal?.addEventListener('abort', release, { once: true });
       try { return inTile(await promise, id); } finally { signal?.removeEventListener('abort', release); }
@@ -366,10 +250,9 @@ export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loa
       return tile ? inTile(tile, id) : undefined;
     },
     async area(box, signal) {
-      const set = usable(); if (!set) return [];
-      const want = tilesOfBox(box, set.zoom); if (want.length > most) return [];
+      const set = usable(), want = set ? tilesOfBox(box, set.zoom) : null;
+      if (!set || !want || want.length > most) return [];
       wanted = new Set(want.map((t) => keyOf(set, t)));
-      // the tiles the map has left: their requests end here (unless a station is waited for in one)
       for (const [k, p] of pending) if (!wanted.has(k) && p.held <= 0) p.stop.abort();
       const got = await Promise.all(want.map((t) => load(set, t, false).catch(() => null)));
       return signal?.aborted ? [] : touching(got.filter((t): t is Tile => !!t), box);
@@ -377,8 +260,7 @@ export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loa
     areaNow(box) {
       const set = usable(), want = set ? tilesOfBox(box, set.zoom) : null;
       if (!set || !want || want.length > most) return { stations: [], complete: false };
-      const got = want.map((t) => tiles.get(keyOf(set, t)));
-      for (const t of got) if (t) t.used = ++tick;
+      const got = want.map((t) => tiles.get(keyOf(set, t))); for (const t of got) if (t) t.used = ++tick;
       return { stations: touching(got.filter((t): t is Tile => !!t), box), complete: got.every(Boolean) };
     },
     onLoaded: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },

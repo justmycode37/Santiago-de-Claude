@@ -1,26 +1,4 @@
-// The base map outside Switzerland (docs/map-terrain.md, "Beyond the border"). swisstopo's tiles end at the border of Switzerland
-// and Liechtenstein, at every zoom. Beyond it the map is drawn from a second set of vector tiles in OpenMapTiles'
-// schema, which swisstopo's own schema is derived from: the same layer names, mostly the same properties. So the
-// layers drawn outside are swisstopo's own layers, pointed at that source and adapted where the two differ
-// (outsideLayer()): one look on both sides of the border, the same fonts and icons (no second icon sheet, no second
-// font address), and the dark map's rules hold for both (src/map-style.ts).
-//
-// One style (withOutside()), from the bottom: the background; the outside layers that are drawn into the ground
-// (fills and lines); a fill in the shape of Switzerland and Liechtenstein in the background's colour (`swiss_ground`,
-// from the polygons swisstopo's own tiles carry: exactly where its data ends, no file of ours); swisstopo's fills
-// and lines; the outside names and icons; swisstopo's names and icons. Which tiles are fetched is src/map-tiles.ts.
-// swisstopo's sources are left as they are (their addresses, their bounds): a map that has swisstopo's style takes
-// this one by having the outside source and its layers added, and none of its tiles is fetched again. The page does
-// that when the view comes within reach of the border (src/app/map-view.ts): a view inside Switzerland has
-// swisstopo's style alone, and pays nothing for the map beyond.
-//
-// The satellite view is swisstopo's aerial photos, and those are of Switzerland and Liechtenstein (beyond the border
-// its tiles have a strip of photos, then a coarse satellite picture to about zoom 12, then white, and errors from
-// about 4°E, 11.6°E, 45.1°N and 48.9°N on). So that view shows the photos in the tiles swisstopo's data is in, and
-// the plain map everywhere else: the plain map's outside layers lie under the photos, and a photo tile beyond the
-// border is answered see-through (src/map-tiles.ts), without a request.
-//
-// Which tile set that is, is said in one place: src/map-outside-source.ts.
+// Beyond-border base map style (docs/map-terrain.md): clones swisstopo layers onto OpenMapTiles outside source, adapting schema differences and stacking CH/LI `swiss_ground` mask (or satellite photos) above outside ground.
 import { OUTSIDE_PREFIX } from './map-style.ts';
 import { OUTSIDE, OUTSIDE_SCHEME, OUTSIDE_SOURCE, PHOTO_SCHEME, SWISS_SCHEME } from './map-outside-source.ts';
 export { OUTSIDE, OUTSIDE_SCHEME, OUTSIDE_SOURCE, PHOTO_SCHEME, SWISS_SCHEME };
@@ -28,26 +6,15 @@ export const SWISS_GROUND = 'swiss_ground';
 
 type Layer = maplibregl.LayerSpecification;
 type SourceLayer = Layer & { source: string; 'source-layer'?: string; filter?: unknown };
-/** The layers of OpenMapTiles' schema the outside source has (those of swisstopo's style on any other are left out:
- *  contour lines, spot heights, dams and the like, which only swisstopo has). */
+/** OpenMapTiles source-layers shared with swisstopo's style (skips swisstopo-only contours, dams, etc.). */
 const SHARED = new Set(['water', 'waterway', 'landcover', 'landuse', 'mountain_peak', 'park', 'boundary', 'aeroway', 'transportation', 'building', 'water_name', 'transportation_name', 'place', 'poi', 'aerodrome_label']);
-// ---- where the two schemas differ ----
-/** swisstopo marks the roads and tracks of the main networks (`is_route`: its layers show only those when zoomed
- *  out). OpenMapTiles has no such mark: the road's class stands in for it, and a track that is not a siding. */
+// Schema adapters: is_route -> road/rail class, population -> OMT rank, POI subclasses, forest -> green classes, road construction exclusion
 const ROUTE = ['match', ['get', 'class'], ['motorway', 'trunk'], 5, 'primary', 6, 'secondary', 7, 'tertiary', 8, 'rail', ['case', ['has', 'service'], 0, 99], 0];
-/** swisstopo sizes a place's name by its population. OpenMapTiles gives a rank instead (1 the largest; towns 7–12,
- *  villages 11 and up). */
-const RANK = ['coalesce', ['get', 'rank'], 99];
-const POPULATION = ['case', ['<=', RANK, 8], 100000, ['<=', RANK, 11], 40000, ['<=', RANK, 12], 6000, 1500];
-/** A stop's and a station's kind: swisstopo's name → OpenMapTiles'. */
-const POI_NAMES: Record<string, string> = { railway_station: 'station', subway_stop: 'subway' };
-/** Woods and green that swisstopo names otherwise (its lists of land cover are added to). */
-const MORE_GREEN = ['wood', 'garden', 'village_green'];
-/** Roads being built: OpenMapTiles has them as classes of their own, which swisstopo's road layers would draw as roads. */
+const RANK = ['coalesce', ['get', 'rank'], 99], POPULATION = ['case', ['<=', RANK, 8], 100000, ['<=', RANK, 11], 40000, ['<=', RANK, 12], 6000, 1500];
+const POI_NAMES: Record<string, string> = { railway_station: 'station', subway_stop: 'subway' }, MORE_GREEN = ['wood', 'garden', 'village_green'];
 const ROAD_WORKS = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track', 'busway', 'raceway'].map((c) => c + '_construction');
 
-/** Whether a filter is written as an expression (else in the older form, ["in", "class", …]): as MapLibre tells them
- *  apart, since a filter is one or the other throughout. */
+/** Distinguish MapLibre expression filters from legacy filters so appended predicates match the layer's syntax. */
 function isExpression(f: unknown): boolean {
   if (typeof f === 'boolean') return true;
   if (!Array.isArray(f) || !f.length) return false;
@@ -68,18 +35,15 @@ function rewrite(v: unknown, swap: (v: unknown) => unknown): unknown {
   if (Array.isArray(v)) return v.map((x) => rewrite(x, swap));
   return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, val]) => [k, rewrite(val, swap)])) : v;
 }
-
 function outsideLayer(layer: Layer): Layer | null {
   const kind = (layer as SourceLayer)['source-layer'];
   if (!kind || !SHARED.has(kind) || layer.id === 'hazard') return null;
   const out = rewrite(layer, (v) => {
     if (isGet(v, 'is_route')) return ROUTE;
     if (isGet(v, 'population')) return POPULATION;
-    // (numbers swisstopo always has and reckons with: a name's direction, a peak's height compared)
     if (isGet(v, 'direction')) return ['coalesce', v, 0];
     if (Array.isArray(v) && v.length === 3 && /^[<>]=?$/.test(String(v[0])) && isGet(v[2], 'ele')) return [v[0], v[1], ['coalesce', v[2], 0]];
     if (kind === 'poi' && typeof v === 'string' && POI_NAMES[v]) return POI_NAMES[v];
-    // (a list of land cover with swisstopo's "forest" in it and not OpenMapTiles' "wood")
     if (kind === 'landcover' && Array.isArray(v) && v.includes('forest') && !v.includes('wood') && v.every((x) => typeof x === 'string')) return [...v, ...MORE_GREEN];
     return undefined;
   }) as SourceLayer;
@@ -87,75 +51,45 @@ function outsideLayer(layer: Layer): Layer | null {
   if (kind === 'transportation' && layer.type === 'line')
     out.filter = both(out.filter, isExpression(out.filter ?? true) ? ['!', ['in', ['get', 'class'], ['literal', ROAD_WORKS]]] : ['!in', 'class', ...ROAD_WORKS]);
   if (kind === 'poi' && layer.type === 'symbol') {
-    // swisstopo draws its castles as large as its stations. OpenStreetMap's are every palace and manor (293 in the
-    // middle of Vienna, each taking the place of a stop's name): not drawn outside
+    // Drop OSM palaces/manors (`castle`) that crowd out stops, and sort railway/bus stops ahead of other POIs
     out.filter = both(out.filter, isExpression(out.filter ?? true) ? ['!=', ['get', 'class'], 'castle'] : ['!=', 'class', 'castle']);
-    // … and where two meet, a stop stays over a park's, a church's or a sight's name (the lower number first)
     ((out.layout ??= {}) as Record<string, unknown>)['symbol-sort-key'] ??= ['match', ['get', 'class'], ['railway', 'bus'], 0, 1];
   }
   return out as Layer;
 }
-
-/**
- * The outside names in the order they are drawn in, which is the order they give way in when two meet (the later one
- * stays). swisstopo lets a town's, a lake's or a park's name stay over a station's: it sets its names by hand, clear
- * of its stations. OpenStreetMap names every pond, fountain and harbour basin, and a town's name sits on its middle,
- * where its station often is (Konstanz's name went for the town's and its harbour's). So outside, the stations'
- * layer (the last one of stops) goes up to just under the names the style ends with, the cities' and countries'.
- * swisstopo places a station's name at every zoom and shows it from one zoom on (its opacity): outside there is no
- * name before that zoom, so that an unseen one takes no town's place.
- */
+/** Promote outside stop POI layer just below place labels and gate text-field by zoom so hidden labels don't block towns. */
 function stationsFirst(names: Layer[]): Layer[] {
   const kind = (l: Layer) => (l as SourceLayer)['source-layer'], at = names.findLastIndex((l) => kind(l) === 'poi');
   if (at < 0) return names;
-  let top = names.length;
-  while (top > at + 1 && kind(names[top - 1]) === 'place') top--;
+  let top = names.length; while (top > at + 1 && kind(names[top - 1]) === 'place') top--;
   const stations = structuredClone(names[at]) as maplibregl.SymbolLayerSpecification, seen = stations.paint?.['text-opacity'] as unknown, field = stations.layout?.['text-field'];
   if (field != null && Array.isArray(seen) && seen[0] === 'step' && Array.isArray(seen[1]) && seen[1][0] === 'zoom' && typeof seen[3] === 'number')
     stations.layout = { ...stations.layout, 'text-field': ['step', ['zoom'], '', seen[3], field] as maplibregl.ExpressionSpecification };
   return [...names.slice(0, at), ...names.slice(at + 1, top), stations, ...names.slice(top)];
 }
-
-/** The id of swisstopo's base tile set in a style of its (the normal and the satellite style name it differently):
- *  the source of its roads. */
+/** Swisstopo base vector source id (differs between plain and satellite styles). */
 export const swissSource = (style: maplibregl.StyleSpecification): string | null =>
   (style.layers.find((l) => (l as SourceLayer)['source-layer'] === 'transportation') as SourceLayer | undefined)?.source ?? null;
 
-/**
- * A style of swisstopo's (with its tile sets written in: src/tilejson.ts) made into the map of the whole area:
- * swisstopo inside Switzerland and Liechtenstein exactly as it is (its sources and layers untouched), the outside
- * source beyond. The style given is not changed. A style without swisstopo's base tile set is returned as it is.
- * `plain`: for the satellite style, the plain map made by this (of the theme shown): its outside layers are the
- * ones drawn beyond the photos (without it, the satellite style's own few lines and names).
- */
+/** Non-mutating: add outside source + adapted layers (borrowing from `plain` for satellite) while leaving swisstopo intact. */
 export function withOutside(style: maplibregl.StyleSpecification, plain?: maplibregl.StyleSpecification | null): maplibregl.StyleSpecification {
-  const base = swissSource(style);
-  if (!base || style.sources[OUTSIDE_SOURCE]) return style;
-  const out = structuredClone(style);
+  const base = swissSource(style); if (!base || style.sources[OUTSIDE_SOURCE]) return style;
+  const out = structuredClone(style), photos = out.layers.some((l) => l.type === 'raster');
   out.sources[OUTSIDE_SOURCE] = { type: 'vector', tiles: [`${OUTSIDE_SCHEME}://{z}/{x}/{y}`], minzoom: 0, maxzoom: OUTSIDE.maxzoom };
-  // The satellite view: swisstopo's photos lie over the outside ground and hide it as the fill does in the plain map;
-  // beyond the tiles of the border they are see-through (src/map-tiles.ts), and the plain map shows.
-  const photos = out.layers.some((l) => l.type === 'raster');
   const borrowed = photos && plain ? plain.layers.filter((l) => l.id.startsWith(OUTSIDE_PREFIX)).map((l) => structuredClone(l)) : null;
   const made = borrowed ?? style.layers.filter((l) => (l as SourceLayer).source === base).map(outsideLayer).filter((l): l is Layer => !!l);
   const ground = made.filter((l) => l.type !== 'symbol'), names = borrowed ? made.filter((l) => l.type === 'symbol') : stationsFirst(made.filter((l) => l.type === 'symbol'));
-  const bg = out.layers.find((l) => l.type === 'background') as maplibregl.BackgroundLayerSpecification | undefined;
-  // (beyond the photos the plain map's land is its background's colour, not the grey the photos lie on)
-  const land = borrowed && plain?.layers.find((l) => l.type === 'background');
+  const bg = out.layers.find((l) => l.type === 'background') as maplibregl.BackgroundLayerSpecification | undefined, land = borrowed && plain?.layers.find((l) => l.type === 'background');
   if (bg && land) bg.paint = structuredClone(land.paint) as maplibregl.BackgroundLayerSpecification['paint'];
   const mask: maplibregl.FillLayerSpecification = { id: SWISS_GROUND, type: 'fill', source: base, 'source-layer': 'administrative_unit', filter: ['in', 'iso_a2', 'CH', 'LI'], paint: { 'fill-color': bg?.paint?.['background-color'] ?? '#fcfcfc', 'fill-antialias': false } };
-  const under = photos ? ground : [...ground, mask], layers: Layer[] = [];
-  let laid = false, named = false;
+  const under = photos ? ground : [...ground, mask], layers: Layer[] = []; let laid = false, named = false;
   for (const l of out.layers) {
     if (!laid && l.type !== 'background') { layers.push(...under); laid = true; }
     if (!named && l.type === 'symbol') { layers.push(...names); named = true; }
     layers.push(l);
   }
-  if (!laid) layers.push(...under);
-  if (!named) layers.push(...names);
-  out.layers = layers;
-  return out;
+  if (!laid) layers.push(...under); if (!named) layers.push(...names);
+  out.layers = layers; return out;
 }
-
 export const outsideStopLayers = (style: maplibregl.StyleSpecification): string[] =>
   style.layers.filter((l) => l.id.startsWith(OUTSIDE_PREFIX) && (l as SourceLayer)['source-layer'] === 'poi').map((l) => l.id);
