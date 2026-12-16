@@ -2774,5 +2774,21 @@
 "This journey is over, so it can’t be saved any more.": "Questo viaggio è finito e non si può più salvare.",
 "Could not change your saved journeys on this device.": "Impossibile modificare i viaggi salvati su questo dispositivo.",
 "Saved journeys": "Viaggi salvati",
-"Show fewer": "Mostra meno"
+"Show fewer": "Mostra meno",
+"Your stops": "Le mie fermate",
+"Remove from your stops": "Rimuovi dalle mie fermate",
+"Save this stop": "Salva questa fermata",
+"Stop saved. Find it in the search.": "Fermata salvata. La trovi nella ricerca.",
+"You can save up to {1} stops. Remove one in Settings.": "Puoi salvare fino a {1} fermate. Rimuovine una nelle impostazioni.",
+"Could not change your stops on this device.": "Impossibile modificare le fermate su questo dispositivo.",
+"Pin this line to your stop": "Fissa questa linea alla fermata",
+"Unpin this line": "Non fissare più questa linea",
+"You can pin up to {1} lines at a stop.": "Puoi fissare fino a {1} linee per fermata.",
+"Pinned. Your stop shows only pinned lines in the search.": "Fissata. La tua fermata mostra nella ricerca solo le linee fissate.",
+"Move up": "Su",
+"Move down": "Giù",
+"All lines": "Tutte le linee",
+"Remove this stop from your stops?": "Rimuovere questa fermata dalle tue fermate?",
+"Stops you starred on a departure board, with their next departures in the search. Pin a line on the board to show only that one. Kept on this device.": "Le fermate che hai contrassegnato con la stella su un tabellone delle partenze, con le prossime partenze nella ricerca. Fissa una linea sul tabellone per mostrare solo quella. Salvate su questo dispositivo.",
+"This stop’s departures are not on the map.": "Le partenze di questa fermata non sono sulla mappa."
 }
