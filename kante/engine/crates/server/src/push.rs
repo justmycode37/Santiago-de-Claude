@@ -4,7 +4,8 @@
 //! - `WatchTrip` (kante/proto, `grpc.rs`): a browser's push subscription, the trip's rides (trip, day, where each is
 //!   boarded and left, and the words the app shows for them), and what it wants to hear: the reminder to leave (the
 //!   bell), "your stop next", and the changes (a ride cancelled, another platform, a delay of `delay_min` or more).
-//!   One trip per subscription: watching another replaces it.
+//!   One trip per subscription: watching another replaces it; the same rides asked again (a reload) keep their tag and
+//!   what was said of them (`Watch::carry`).
 //! - `UnwatchTrip`: the subscription's watch taken back (following ended, the bell off).
 //! - Every 15 s (`TICK_S`) each watch is held against the live data the engine already has (the same calls GetTrip
 //!   answers with), and what has come due or changed since it was last said is sent: one notification, of the
@@ -110,6 +111,33 @@ pub struct Watch {
     pub link: String,
     pub created: i64,
     pub expires: i64,
+}
+
+impl Ride {
+    /// The same ride: the trip on its day, boarded and left at the same stops.
+    fn same(&self, o: &Ride) -> bool {
+        (&self.trip_id, &self.date, self.from_seq, self.to_seq) == (&o.trip_id, &o.date, o.from_seq, o.to_seq)
+    }
+}
+
+impl Watch {
+    /// What has been said of the trip `old` watched before, kept in this one that replaces it (the page asks again
+    /// as it is reloaded, or as a notification's tap opens it): for the same first ride its id (the notifications'
+    /// tag) and whether it was time to leave; for each ride the same as before, whether its cancellation and "your
+    /// stop next" were said. Nothing is said twice under a new tag.
+    fn carry(&mut self, old: &Watch) {
+        let same_start = matches!((self.rides.first(), old.rides.first()), (Some(a), Some(b)) if a.same(b));
+        if same_start {
+            self.id.clone_from(&old.id);
+            self.leave_said |= old.leave_said;
+        }
+        for r in &mut self.rides {
+            if let Some(o) = old.rides.iter().find(|o| o.same(r)) {
+                r.cancel_said |= o.cancel_said;
+                r.alight_said |= o.alight_said;
+            }
+        }
+    }
 }
 
 /// A ride as the live data has it now.
@@ -575,7 +603,7 @@ impl Push {
             return Err(Refused::Off);
         }
         let now = now_unix();
-        let w = checked(a, now)?;
+        let mut w = checked(a, now)?;
         if !self.allow(client, now) {
             return Err(Refused::Full("too many watches asked for; try again later"));
         }
@@ -585,6 +613,9 @@ impl Push {
             if all.len() >= MAX_WATCHES {
                 return Err(Refused::Full("the engine watches as many trips as it may"));
             }
+        }
+        if let Some(old) = all.get(&w.sub.endpoint) {
+            w.carry(old);
         }
         let got = (w.id.clone(), w.expires);
         all.insert(w.sub.endpoint.clone(), w);
@@ -884,6 +915,34 @@ mod tests {
     }
 
     #[test]
+    fn a_watch_asked_for_again_keeps_what_was_said() {
+        let a = ride(T0 + 1800, T0 + 5400);
+        let b = Ride { trip_id: "t2".into(), from_seq: 0, to_seq: 3, ..ride(T0 + 6000, T0 + 7200) };
+        let mut old = watch(vec![a.clone(), b.clone()]);
+        old.leave_said = true;
+        old.rides[0].alight_said = true;
+        old.rides[1].cancel_said = true;
+        // the same rides: the same tag, nothing said again
+        let mut w = watch(vec![a.clone(), b.clone()]);
+        w.carry(&old);
+        assert_eq!(w.id, old.id);
+        assert!(w.leave_said && w.rides[0].alight_said && w.rides[1].cancel_said);
+        let n = [on_time(&w.rides[0]), RideNow { cancelled: true, ..on_time(&w.rides[1]) }];
+        assert!(check(&mut w, &n, T0 + 1800 - 600 - 30).is_empty(), "no second \"Time to leave\" nor \"Ride cancelled\"");
+        // another way on after the first ride: the first's kept, the new one's news
+        let c = Ride { trip_id: "t3".into(), ..b.clone() };
+        let mut w = watch(vec![a.clone(), c]);
+        w.carry(&old);
+        assert_eq!(w.id, old.id);
+        assert!(w.rides[0].alight_said && !w.rides[1].cancel_said);
+        // another first ride: another trip, its own tag
+        let mut w = watch(vec![Ride { trip_id: "t9".into(), ..a }, b]);
+        w.carry(&old);
+        assert_ne!(w.id, old.id);
+        assert!(!w.leave_said && w.rides[1].cancel_said, "the same second ride: still said");
+    }
+
+    #[test]
     fn messages_are_posted_side_by_side_so_one_slow_push_service_holds_up_no_other() {
         let t0 = std::time::Instant::now();
         let got = posted((0..48u64).collect(), |&i| {
@@ -941,8 +1000,17 @@ mod tests {
         assert!(p.key().is_some());
         let now = now_unix();
         let (id1, _) = p.watch(ask(vec![ride(now + 1800, now + 5400)]), "a").unwrap();
-        let (id2, exp) = p.watch(ask(vec![ride(now + 3600, now + 7200)]), "a").unwrap();
+        // asked again for the same trip (a reload): the same watch, what was said kept
+        p.watches.lock().get_mut(&sub().endpoint).unwrap().leave_said = true;
+        p.watches.lock().get_mut(&sub().endpoint).unwrap().rides[0].cancel_said = true;
+        let (id1b, _) = p.watch(ask(vec![ride(now + 1800, now + 5400)]), "a").unwrap();
+        assert_eq!(id1, id1b, "the same tag");
+        let w = p.watches.lock()[&sub().endpoint].clone();
+        assert!(w.leave_said && w.rides[0].cancel_said, "not said again");
+        // another trip: another watch
+        let (id2, exp) = p.watch(ask(vec![Ride { trip_id: "t2".into(), ..ride(now + 3600, now + 7200) }]), "a").unwrap();
         assert_ne!(id1, id2);
+        assert!(!p.watches.lock()[&sub().endpoint].leave_said);
         assert_eq!(exp, now + 7200 + AFTER_S);
         assert_eq!(p.watches.lock().len(), 1, "the same subscription: replaced");
         let other = Subscription { endpoint: "https://web.push.apple.com/other".into(), ..sub() };
