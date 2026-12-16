@@ -59,15 +59,19 @@ function platChange(r: JourneyRideStep | null | undefined) {
 }
 // A change ahead that live times make impossible: the next ride leaves before you can walk there (by the seconds the
 // change's card counts: spareOf()). Ahead while the next ride has not left, or while the ride before has not arrived
-// (the next one has already gone: missed all the same), or at the via station, while its stay is not over. The walk on from a via place to a ride counts as one: the stay
-// there and the walk over after it leaves (viaSpareOf(); as planned there is always room, so the live times did it).
+// (the next one has already gone: missed all the same), or at the via station, while its stay is not over (from
+// getting there: viaArrival(), after the change's walk into another station). The walk on from a via place to a ride
+// counts as one: the stay there and the walk over after it leaves (viaSpareOf(); as planned there is always room, so
+// the live times did it).
 function brokenChange(now: number, from: number): { next: JourneyRide } | undefined {
   for (const [i, st] of journey.steps.entries()) {
     if (i < from) continue;
     if (st.type === 'change') {
       const arr = liveMs(st.prev.to, 'arr'), dep = liveMs(st.next.from, 'dep');
       const live = hasForecast(st.prev.to, 'arr') || hasForecast(st.next.from, 'dep');
-      if (live && arr != null && dep != null && (now < dep || now < arr + viaStayAt(st) * 1000) && spareOf(st).s < 0) return st;
+      const stayS = viaStayAt(st), a = stayS ? viaArrival(journey.steps, journey.via!.kanteId, stayS) : null;
+      const stayEnd = (a && a.i === i ? a.t : arr ?? 0) + stayS * 1000;
+      if (live && arr != null && dep != null && (now < dep || now < arr || now < stayEnd) && spareOf(st).s < 0) return st;
     } else if (st.type === 'walk' && viaSpareOf(journey.steps, i)?.level === 'missed') {
       // (while its ride has not left, or until the stay at the place is over: from getting there, the walk to it's end,
       // else the step before the walk on's; then, there, missed-ride detection takes over: tracking.ts missedRide())
@@ -110,7 +114,7 @@ export function liveParts(now: number): LiveLine | null {
   if (broken) {
     const dep = liveMs(broken.next.from, 'dep')!;
     const gone = dep <= now && rideGone(broken.next) === 'measured';
-    return { kind: 'off', replan: true, parts: [`Not enough time to change at ${stopName(broken.next.from)} · `, kBadge(broken.next.line), ` ${gone ? 'left' : dep <= now ? 'was due' : 'leaves'} ${fmtTime(dep)}`] };
+    return { kind: 'off', replan: true, parts: ['Not enough time to change at ', h('b', 'stop-name', stopName(broken.next.from)), ' · ', kBadge(broken.next.line), ` ${gone ? 'left' : dep <= now ? 'was due' : 'leaves'} ${fmtTime(dep)}`] };
   }
   if (t) {
     const st = journey.steps[t.i], lay = tripLayout(), left = Math.max(0, lay.lens[t.i] - t.kmIn) * 1000; // from where you are (on a guessed stretch too)

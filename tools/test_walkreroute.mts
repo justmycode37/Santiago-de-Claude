@@ -656,7 +656,7 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   check(JS.viaSpareOf(on, 2)?.level === 'missed' && JS.viaSpareOf(on, 2)?.s === -180, `…and its ride is missed, as a change would be (${JS.viaSpareOf(on, 2)?.s})`);
   S.journey.steps = on;
   const head = LL.liveParts(T + 10 * MIN);
-  check(head?.kind === 'off' && String(head.parts[0]).startsWith('Not enough time to change at Zytglogge'), `the live line says so: ${head && head.parts.join('')}`);
+  check(head?.kind === 'off' && head.parts.join('').startsWith('Not enough time to change at Zytglogge'), `the live line says so: ${head && head.parts.join('')}`);
   // GPS 5 m past the place, on the walk on from it (300 m), its stay still running (to T+60): still missed, it cannot be made
   const was0 = clock;
   clock = T + 35 * MIN; // (no later: the fixes of the Replan's tests below are not to be older than this one)
@@ -668,7 +668,7 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   S.tracking.geoVersion++;
   S.tracking.track = { i: 2, kmIn: 0.005, km: 0, d: 0, off: false };
   const justPast = LL.liveParts(clock);
-  check(justPast?.kind === 'off' && String(justPast.parts[0]).startsWith('Not enough time to change at Zytglogge'), `GPS just past the place, its stay running: still missed (${justPast && justPast.parts.join('')})`);
+  check(justPast?.kind === 'off' && justPast.parts.join('').startsWith('Not enough time to change at Zytglogge'), `GPS just past the place, its stay running: still missed (${justPast && justPast.parts.join('')})`);
   // on time (2 min to spare as planned): the run or wait counts the 20 min of the stay left, not only the 295 m to walk
   r1.to.arr -= 300;
   JS.applyLiveTimes(on);
@@ -690,7 +690,7 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   check(JS.viaSpareOf(direct, 1)?.level === 'missed' && JS.viaSpareOf(direct, 1)?.s === -120, `5 min late: missed (${JS.viaSpareOf(direct, 1)?.s})`);
   S.journey.steps = direct;
   const head2 = LL.liveParts(T + 5 * MIN);
-  check(head2?.kind === 'off' && String(head2.parts[0]).startsWith('Not enough time to change at Bahnhof'), `the live line says so: ${head2 && head2.parts.join('')}`);
+  check(head2?.kind === 'off' && head2.parts.join('').startsWith('Not enough time to change at Bahnhof'), `the live line says so: ${head2 && head2.parts.join('')}`);
   // GPS has you on the walk there: still said (no ride of its own to run or wait for)
   const wasClock = clock;
   clock = T + 16 * MIN;
@@ -699,18 +699,18 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   follow = () => TR.trackJourney();
   S.tracking.track = { i: 1, kmIn: 0, km: 0, d: 0, off: false };
   const head3 = LL.liveParts(clock);
-  check(head3?.kind === 'off' && String(head3.parts[0]).startsWith('Not enough time to change at Bahnhof'), `on the walk there by GPS: still said (${head3 && head3.parts.join('')})`);
+  check(head3?.kind === 'off' && head3.parts.join('').startsWith('Not enough time to change at Bahnhof'), `on the walk there by GPS: still said (${head3 && head3.parts.join('')})`);
   S.tracking.track = null;
   // no GPS: the onward ride gone while you are still walking there (there 10:19, the walk to 10:21, it left 10:20)
   a1.to.arr += 4 * 60;
   JS.applyLiveTimes(direct);
   clock = T + 20 * MIN + 30000;
   const head4 = LL.liveParts(clock);
-  check(head4?.kind === 'off' && String(head4.parts[0]).startsWith('Not enough time to change at Bahnhof'), `walking there, its ride gone: still said (${head4 && head4.parts.join('')})`);
+  check(head4?.kind === 'off' && head4.parts.join('').startsWith('Not enough time to change at Bahnhof'), `walking there, its ride gone: still said (${head4 && head4.parts.join('')})`);
   // there (10:21), the stay (to 10:26) running: still said, though its ride has left
   clock = T + 24 * MIN;
   const head5 = LL.liveParts(clock);
-  check(head5?.kind === 'off' && String(head5.parts[0]).startsWith('Not enough time to change at Bahnhof'), `during the stay: still said (${head5 && head5.parts.join('')})`);
+  check(head5?.kind === 'off' && head5.parts.join('').startsWith('Not enough time to change at Bahnhof'), `during the stay: still said (${head5 && head5.parts.join('')})`);
   // GPS at the place, its ride measured gone: missed, as at a stop (tracking.ts missedRide(): the ride on from it)
   Object.assign(a2, { legs: [{ from: { seq: 1 } }] });
   busTrip = { liveInfo: { observedSeq: 2, state: LiveState.PREDICTED } };
@@ -869,10 +869,21 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   S.journey.steps = [r1, { type: 'change', prev: s1, next: s2, walkS: 120, walkMin: 2, t0: T + 20 * MIN, t1: T + 22 * MIN }, r2, { type: 'arrive' }] as unknown as Foot[];
   S.journey.via = { title: 'Bahnhof', lngLat: at(0, 0), kanteId: 'st:b', stayS: 900 };
   S.tracking.track = null;
-  const said = (m: number) => { const lp = LL.liveParts(T + m * MIN); return lp?.kind === 'off' && lp.replan === true && String(lp.parts[0]).startsWith('Not enough time to change at Bahnhof'); };
+  const said = (m: number) => { const lp = LL.liveParts(T + m * MIN); return lp?.kind === 'off' && lp.replan === true && lp.parts.join('').startsWith('Not enough time to change at Bahnhof'); };
   check(said(25), 'during the stay, before the S2 is due: said');
   check(said(30) && said(34), 'from the S2\'s departure on, 5 min of the stay still to come: still said, with Replan');
   check(!said(36), 'the stay over: no more');
+  // into another station: the S1 into st:a at T (5 min late), 2 min on foot to the via station st:v, 15 min there (to
+  // T+17), the S2 from st:v at T+10: missed, and still at T+16, the stay counted from getting to st:v (viaArrival())
+  const a = { stationId: 'st:a', stationName: 'Ankunft' }, v = { stationId: 'st:v', stationName: 'Bahnhof' };
+  const s3 = { from: { dep: s - 1200 }, to: { quay: a, arr: s, aimedArr: s - 300, live: true }, line: { name: 'S1' }, legs: [] };
+  const s4 = { from: { quay: v, dep: s + 600, aimedDep: s + 600, live: true }, to: { arr: s + 1800 }, line: { name: 'S2' }, legs: [] };
+  Object.assign(s4, { stops: [s4.from, s4.to] });
+  S.journey.steps = [{ type: 'ride', s: s3, t0: T - 20 * MIN, t1: T, path: [] }, { type: 'change', prev: s3, next: s4, walkS: 120, walkMin: 2, t0: T, t1: T + 2 * MIN },
+    { type: 'ride', s: s4, t0: T + 10 * MIN, t1: T + 30 * MIN, path: [] }, { type: 'arrive' }] as unknown as Foot[];
+  S.journey.via = { title: 'Bahnhof', lngLat: at(0, 0), kanteId: 'st:v', stayS: 900 };
+  check(said(12) && said(16), 'a walk into the via station: said until the stay from getting there is over');
+  check(!said(18), '…and no longer');
   S.journey.via = null;
 }
 

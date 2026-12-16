@@ -249,8 +249,11 @@ export function walkDirections(st: JourneyStep) {
 // (`start`: an add-on's, before the journey: yours too)
 function firstAction(now: number, start: number | null) {
   const first = journey.steps[0], ride = journey.steps.find((st) => st.type === 'ride');
-  // a journey from on board: you are on its first ride already, so what matters is where you get off
-  if (ride && isOnboard(journey.conn) && ride.t1 != null && now <= ride.t1 + 60000) return { text: `On board · get off at ${stopName(ride.s.to)}`, state: 'plain', delay: 0, quay: null };
+  // a journey from on board: you are on its first ride already, so what matters is where you get off (the stop's name
+  // as written: never sent to the page's translation, translate.ts NAMES)
+  if (ride && isOnboard(journey.conn) && ride.t1 != null && now <= ride.t1 + 60000) {
+    return { text: ['On board · get off at ', h('b', 'stop-name', stopName(ride.s.to))], state: 'plain', delay: 0, quay: null };
+  }
   const walkFirst = start != null || (first && first.type === 'walk');
   const when = start ?? (first && first.type === 'walk' ? first.t0 : ride ? ride.t0 : null);
   if (when == null) return { text: '', quay: ride && quayOf(ride, 'dep') };
@@ -515,7 +518,9 @@ function pickDetail(p: OnboardPick) {
   // (short, and the line may wrap: which way it goes is what tells two of one line apart)
   const way = p.track ? 'moving with you' : p.turn != null ? (p.turn <= 45 ? 'your way' : p.turn >= 135 ? 'the other way' : null)
     : p.toward != null ? (p.toward ? 'heading your way' : 'heading away') : null;
-  return [p.next ? `Next: ${p.next}` : null, p.distM != null ? fmtDist(p.distM) : null, way].filter(Boolean).join(' · ');
+  const rest = [p.distM != null ? fmtDist(p.distM) : null, way].filter(Boolean).join(' · ');
+  // (the next stop's name as written: never sent to the page's translation, translate.ts NAMES)
+  return p.next ? ['Next: ', h('b', 'stop-name', p.next), rest && ` · ${rest}`] : [rest];
 }
 // Open a journey as a row tapped in the list does (the journey from on board)
 export function openJourney(conn: Journey) { openOption(conn); }
@@ -1029,7 +1034,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
   if (!before) li.append(h('div', 'tl-row board',
     aboard ? h('span', 'tl-time', h('b', null, 'Now')) : callTime(s.from, 'dep', true),
     h('span', 'tl-rail ride first', h('i', 'tl-node', kIcon(MODE_K[mode] || 'bus', 15))),
-    aboard ? h('span', 'tl-name', h('strong', null, 'Already on ', kBadge(j)), h('small', 'tl-cue', `since ${stopName(s.from)}`))
+    aboard ? h('span', 'tl-name', h('strong', null, 'Already on ', kBadge(j)), h('small', 'tl-cue', 'since ', nameSpan(stopName(s.from))))
       : h('span', 'tl-name', h('strong', null, slashBreaks(stopName(s.from)))),
     aboard ? null : kPlat(quayOf(st, 'dep'))));
   // cancelled (as planned, or by the trip's live data); a ride that runs every so often rather than to a timetable
@@ -1121,8 +1126,11 @@ function buildBody() {
   const frag = document.createDocumentFragment();
   const shared = journey.shared;
   if (shared) {
-    frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), h('span', null, journey.conn ? journeyHeadline() : shared.description || sharedWhen(shared)),
-      shared.to.subtitle ? h('span', null, shared.to.subtitle) : null,
+    // (the sender's description, until the journey is planned: its stops' names in it, and the destination's subtitle,
+    // an address: as written, never sent to the page's translation)
+    const said = !journey.conn && shared.description ? nameSpan(shared.description) : h('span', null, journey.conn ? journeyHeadline() : sharedWhen(shared));
+    frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), said,
+      shared.to.subtitle ? nameSpan(shared.to.subtitle) : null,
       journey.conn && journey.sharedBySender ? h('span', null, "Timed with the sender's settings: your walks and changes may take longer.") : null));
   }
   // (reopened, a saved or reloaded one: not shown as shared, still timed for the sender)

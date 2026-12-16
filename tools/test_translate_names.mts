@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import { mock } from 'node:test';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Leg, type Quay, type WalkPointSchema } from '../src/kante-api.ts';
-import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
+import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, TripSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { useBackend } from '../src/store.ts';
 import { LANGUAGE } from '../src/storage-names.ts';
 
@@ -238,7 +238,7 @@ const dest = { _map: {} as object | null, at: O, getLngLat: () => ({ toArray: ()
 let follow = nothing;
 fake('map.ts', { map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, isZooming: () => false, on: nothing }, dropPadding: nothing, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing } });
 fake('overlays.ts', { refreshOverlays: nothing });
-fake('menu.ts', { menu: {} });
+fake('menu.ts', { menu: { getBoundingClientRect: () => ({ bottom: 0 }) } }); // (where the sheet stands: sheet.ts placeSheet())
 fake('search.ts', { destMarker: dest, startMarker: marker, inputs: { from: {} }, wrap: null });
 fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
 fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing, topUiBottom: () => 0 });
@@ -251,13 +251,17 @@ fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platfo
   splitPlatform: (s: string) => ({ num: s }), vehUpdate: nothing,
   cap: (s: string) => s, compassWord: () => 'north' });
 fake('station-walk.ts', { s3Plan: () => null, s3Prefs: () => ({}) });
-fake('pill.ts', { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, nearTrips: () => [], renderBar: nothing, renderJourney: nothing, retryJourney: nothing,
-  startJourney: nothing, tripKey: () => '', updatePillTimes: nothing, updateProgress: () => follow() });
+/** The vehicles found near you (pill.ts nearTrips()), and how they rank as the one you are on (ride-detect.ts rank()). */
+let near: object | null = null, ranking: object = { ranked: [], pace: 'still' };
+fake('pill.ts', { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, nearTrips: async () => near, renderBar: nothing,
+  // (a journey opened: on show, its steps built, as pill.ts has it; the sheet is drawn by the test)
+  renderJourney: (conn: object, title: string) => Object.assign(S.journey, { conn, steps: JS.buildSteps(conn, title) }), retryJourney: nothing,
+  startJourney: nothing, tripKey: (t?: { tripId?: string }) => t?.tripId ?? '', updatePillTimes: nothing, updateProgress: () => follow() });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing, rememberMode: nothing });
 fake('journey-nav.ts', { planClosed: nothing, tripClosed: nothing, tripOpened: nothing, followLayer: { isOpen: () => false, close: nothing } });
 fake('heading.ts', { noteFix: nothing, startHeading: nothing, walkCourse: () => null });
 fake('boarding-strip.ts', { boardingStrip: () => null });
-fake('ride-detect.ts', { RIDE_DETECT: { rank: () => [], recentFixes: () => [], headingOf: () => null, snapshot: () => null } });
+fake('ride-detect.ts', { RIDE_DETECT: { rank: () => ranking, recentFixes: () => [], headingOf: () => null, snapshot: () => null } });
 fake('journey-actions.ts', { fareRow: () => null, focusDir: nothing, journeyHeadline: () => '', overview: nothing, shareJourney: nothing, sharedWhen: () => '', showQuay: nothing,
   startFollowing: nothing, ticketLink: () => null });
 fake('journey-copy.ts', { copyFor: () => null, planChanged: nothing });
@@ -276,7 +280,7 @@ fake('../live.ts', { KANTE_LIVE: { runOrWait: () => ({ text: 'Time to spare', le
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
 fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } });
 let planned: object | null = null;
-fake('../engine.ts', { KANTE: { base: '', available: () => true, uicOf: () => null, failure: () => null, plan: async () => planned, walk: () => new Promise(nothing) } });
+fake('../engine.ts', { KANTE: { base: '', available: () => true, has: () => true, uicOf: () => null, failure: () => null, plan: async () => planned, walk: () => new Promise(nothing) } });
 fake('../station3d.ts', { Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing }, indoor: { nav: null },
   stationRouter: () => ({ route: () => null, toLngLat: nothing }) });
 class Marker { _map: object | null = null; setLngLat() { return this; } addTo() { this._map = {}; return this; } remove() { return this; } }
@@ -285,11 +289,12 @@ mock.module('maplibre-gl', (hasExports ? { exports: { Marker } } : { namedExport
 // ---- the modules tested ----
 const load = (file: string) => import(new URL(file, APP).href);
 const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null> } = (await load('../engine-journey.ts')).KanteJourney;
-const JS: { buildSteps(conn: object, destTitle: string): { type: string; via?: string }[] } = await load('journey-steps.ts');
+const JS: { buildSteps(conn: object, destTitle: string): { type: string; via?: string }[]; applyLiveTimes(steps: object[]): void } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
 const TR: { trackJourney(): void } = await load('tracking.ts');
 const SH: { openDirs: Set<number> } = await load('sheet.ts');
-const SC: { renderSheet(): void; renderHead(force?: boolean): void; walkDirections(st: object): { text: string; name?: string }[] } = await load('sheet-content.ts');
+const SC: { renderSheet(): void; renderHead(force?: boolean): void; walkDirections(st: object): { text: string; name?: string }[]; findOnboard(): Promise<void>;
+  pickOnboard(p: object): Promise<void>; onboardState(): { kind: string; picks?: object[] } } = await load('sheet-content.ts');
 const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
 const S: { journey: { steps: object[]; conn: object | null; list: boolean; from: string; dest: object | null; via: object | null }; tracking: { track: { i: number } | null; geoVersion: number };
   sheet: { focus: { step: number; dir: number } | null } } = await load('state.ts');
@@ -334,6 +339,14 @@ const steps = S.journey.steps as { type: string; via?: string }[];
 const shown = (sel: string) => journeyEl.querySelectorAll(sel).map((e) => e.textContent);
 /** The requests that hold a word of a name. */
 const leaks = () => [...new Set(asked.filter((q) => NAME_WORDS.some((w) => q.toLowerCase().includes(w))))];
+/** The stops' names made up for sections 5 on (none of their words in the app's own text), and a check that no request
+ *  holds a word of one. */
+const STOP = 'Zqxhalt Eckweg', names = [STOP];
+const noStop = (what: string) => {
+  const words = names.flatMap((n) => n.toLowerCase().split(/[\s,]+/).filter((w) => /^zqx/.test(w)));
+  const got = [...new Set(asked.filter((q) => words.some((w) => q.toLowerCase().includes(w))))];
+  check(!got.length, `${what}: no stop's name in a translation request${got.length ? ` (asked: ${got.map((q) => JSON.stringify(q)).join(', ')})` : ''}`);
+};
 const none = (what: string) => check(!leaks().length, `${what}: no name in a translation request${leaks().length ? ` (asked: ${leaks().map((q) => JSON.stringify(q)).join(', ')})` : ''}`);
 
 console.log('1. German is on, and what the page shows goes to Google Translate');
@@ -390,7 +403,6 @@ console.log('4. a walking direction stepped to: shown in the header, and said');
 console.log('5. on the walk on to a stop with no platform number: the live line names the stop, not sent to Google');
 {
   // (its name made up too: the live line falls back to the stop's name where it has no platform to name)
-  const STOP = 'Zqxhalt Eckweg';
   const ride = steps.find((s) => s.type === 'ride') as unknown as { s: { from: { quay: { stationName: string; label: string } } } };
   Object.assign(ride.s.from.quay, { stationName: STOP, label: '' });
   S.sheet.focus = null;
@@ -401,9 +413,82 @@ console.log('5. on the walk on to a stop with no platform number: the live line 
   await settle();
   const live = shown('.jhead-act .jrow-act').join(' | ');
   check(S.tracking.track?.i === 1 && live.includes(STOP) && / m /.test(live), `it counts the metres to the stop, by its name (${live})`);
-  const stopLeaks = [...new Set(asked.filter((q) => STOP.toLowerCase().split(' ').some((w) => q.toLowerCase().includes(w))))];
-  check(!stopLeaks.length, `no request holds the stop's name${stopLeaks.length ? ` (asked: ${stopLeaks.map((q) => JSON.stringify(q)).join(', ')})` : ''}`);
+  noStop('counted to');
   check(live.includes(`${tr('{1} m to').replace('{1} ', '')} ${STOP}`), '"{1} m to" from the app\'s own German, the name after it');
+}
+
+console.log('6. the onward ride from the via leaving before you can get there: the warning names its stop, not sent to Google');
+{
+  // (the bus 5 min earlier than planned, before the walk on gets there: missed; no GPS on the trip, the live line says so)
+  const ride = steps.find((s) => s.type === 'ride') as unknown as { s: { from: { dep: number } } };
+  ride.s.from.dep = DEP - 100;
+  JS.applyLiveTimes(steps);
+  S.tracking.track = null;
+  clock = (NOW + 100 + STAY + 60) * 1000;
+  SC.renderHead(true);
+  await settle();
+  const live = shown('.jhead-act .jrow-act').join(' | ');
+  check(live.includes(`${tr('Not enough time to change at')} ${STOP}`), `the warning, by the stop's name (${live})`);
+  noStop('warned');
+  ride.s.from.dep = DEP;
+  JS.applyLiveTimes(steps);
+}
+
+console.log('7. a journey from on board: the vehicles to pick from, the ride you are on, and where to get off');
+{
+  // the bus 10 found near you: it was at SINCE, OFF next (where the journey from on board gets off, and walks on)
+  const SINCE = 'Zqxseit Platz', OFF = 'Zqxaus Halt';
+  names.push(SINCE, OFF);
+  const t = Math.floor(clock / 1000) + 30;
+  clock = t * 1000;
+  LOC.onPosition({ coords: { longitude: Q[0], latitude: Q[1], accuracy: 10 }, timestamp: clock });
+  await settle();
+  const qS = quay('s', Q, SINCE), qO = quay('o', R0, OFF);
+  const line = { name: '10', category: 'B', mode: Mode.BUS, operator: 'BERNMOBIL' };
+  const call1 = { seq: 1, quay: qS, dep: t - 60, aimedDep: t - 60, live: true }, call2 = { seq: 2, quay: qO, arr: t + 40, aimedArr: t + 40, live: true };
+  const trip = create(TripSchema, { tripId: 'b10', serviceDate: '2026-11-24', line, headsign: 'x', calls: [call1, call2], live: LiveState.PREDICTED });
+  near = { trips: [{ trip, at: clock }], missing: false };
+  ranking = { ranked: [{ cand: { key: 'b10' }, match: { lastSeq: 1, nextSeq: 2 }, distM: 40, track: true, turn: null, toward: true }], pace: 'ride' };
+  await SC.findOnboard();
+  await settle();
+  const pick = shown('.ob-next').join(' | ');
+  check(pick.includes(`${tr('Next:')} ${OFF}`), `the vehicle to pick says its next stop (${pick})`);
+  noStop('picked from');
+  planned = create(PlanResponseSchema, { journeys: [{ id: 'j2', dep: t - 60, arr: t + 60, durationS: 120, transfers: 0, walkS: 20, walkM: 20, legs: [
+    create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, { tripId: 'b10', serviceDate: '2026-11-24', line, headsign: 'x',
+      from: call1, intermediate: [], to: call2, geometry: '', live: LiveState.PREDICTED }) } }),
+    walkLeg(WalkKind.EGRESS, [R0, PIN], { name: OFF, pos: coord(R0), quay: qO }, { name: DEST, pos: coord(PIN) }, t + 40, 20),
+  ] }] } as MessageInitShape<typeof PlanResponseSchema>);
+  const picks = SC.onboardState().picks || [];
+  check(picks.length === 1, `one vehicle to pick (${SC.onboardState().kind})`);
+  await SC.pickOnboard(picks[0]);
+  await settle();
+  SC.renderSheet();
+  await settle();
+  const since = shown('.tl-cue').join(' | ');
+  check(since.includes(`${tr('since')} ${SINCE}`), `the ride you are on, since its last stop (${since})`);
+  noStop('on board');
+  // its arrival just past, GPS gone quiet: the header says where to get off
+  clock = (t + 95) * 1000;
+  S.tracking.track = null;
+  SC.renderHead(true);
+  await settle();
+  const head = shown('.jhead-act .jrow-act').join(' | ');
+  check(head.includes(`${tr('On board · get off at')} ${OFF}`), `the header: where to get off (${head})`);
+  noStop('told where to get off');
+}
+
+console.log('8. a shared journey while it is planned: the sender\'s description and the destination\'s address, as written');
+{
+  const A = 'Zqxvon Halt', B = 'Zqxnach Halt', SUB = 'Zqxgasse 12, 3000 Bern';
+  names.push(A, B, SUB);
+  Object.assign(S.journey, { conn: null, steps: [], options: null, list: false,
+    shared: { mode: 'dep', at: Math.floor(clock / 1000) + 600, to: { title: DEST, subtitle: SUB }, description: `12:00 – 12:30 · B 10\n12:05 ${A} → 12:20 ${B} · B 10` } });
+  SC.renderSheet();
+  await settle();
+  const sum = shown('.shared-summary').join(' | ');
+  check(sum.includes(A) && sum.includes(B) && sum.includes(SUB), `its description and the address shown (${sum})`);
+  noStop('shared');
 }
 
 console.log(`${passed} passed, ${failed} failed`);

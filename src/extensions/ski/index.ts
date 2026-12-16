@@ -13,7 +13,7 @@ import { addMapTap, platformPopup } from '../../app/platforms.ts';
 import { journey, popup, sameOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from '../../app/state.ts';
 import { startJourney } from '../../app/pill.ts';
 import { connEnd, connStart, placeRow, queueSheet, refreshList } from '../../app/sheet-content.ts';
-import { h, kBtn, kIcon } from '../../app/sheet.ts';
+import { h, kBtn, kIcon, kSaid } from '../../app/sheet.ts';
 import { fmtTime, kDur, stopName } from '../../app/journey-steps.ts';
 import { sameEnds, setVia, showDestinationJourney } from '../../app/trip-ends.ts';
 import { KanteJourney, type Journey, type JourneyOptions } from '../../engine-journey.ts';
@@ -839,7 +839,11 @@ function skiEnds({ at, time }: JourneyEnd): HTMLElement[] | null {
   if (!r) return noWay ? [tlSki('', h('strong', null, 'No way on skis right now'), h('span', 'walk-meta', noWay), ...viaNote())] : null;
   const title = `${dest.skisDown ? 'Ski down' : 'Ski'} to ${dest.title}`, kind = kindOf(r), name = h('strong', null, title);
   name.translate = false;
-  const block = tlSki(fmtMin(r.s), kBtn('walk-sum', `${title}, ${fmtMin(r.s)}, ${kind}. Show the way on skis`, openCard, name, h('span', 'walk-meta', kind)), ...viaNote(), legList(r));
+  // (the name in no aria-label, which goes to the page's translation: the rest said in words the eye does not see)
+  const meta = h('span', 'walk-meta', kind);
+  meta.setAttribute('aria-hidden', 'true');
+  const block = tlSki(fmtMin(r.s), kBtn('walk-sum', null, openCard, name, kSaid(`, ${fmtMin(r.s)}, ${kind}. Show the way on skis`), meta),
+    ...viaNote(), legList(r));
   return dest.skisDown ? [placeRow(skiStart(time, r), downTrip!.origin.label, 'from'), block]
     : [block, placeRow(skiEnd(time, r), dest.title, 'to')];
 }
