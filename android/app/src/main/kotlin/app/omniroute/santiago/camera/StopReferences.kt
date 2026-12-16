@@ -1,0 +1,164 @@
+package app.omniroute.santiago.camera
+
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.kante.uicOf
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
+import kante.v1.Place
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.sqrt
+import org.json.JSONArray
+import org.json.JSONObject
+
+private fun JSONArray.rows() = List(length()) { getJSONArray(it) }
+private fun String.bytes() = Base64.getDecoder().decode(this)
+private fun String.floats(): FloatArray {
+    val buffer = ByteBuffer.wrap(bytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+    return FloatArray(buffer.remaining()).also { buffer.get(it) }
+}
+
+/** DINOv2-small [CLS, mean patch], projected exactly like tools/build_stop_images.py. */
+internal class PhotoProjection(pca: JSONObject) {
+    private val size = pca.getInt("k")
+    private val mean = pca.getString("mean").floats()
+    private val weights = pca.getString("w").bytes()
+    private val scale = pca.getString("scale").floats()
+
+    init {
+        require(size == 128 && mean.size == 768 && weights.size == 768 * size && scale.size == size)
+    }
+
+    fun fingerprint(hidden: FloatArray): FloatArray {
+        val dim = 384
+        require(hidden.size >= dim * 2 && hidden.size % dim == 0)
+        val vector = FloatArray(dim * 2)
+        hidden.copyInto(vector, endIndex = dim)
+        for (i in dim until hidden.size) vector[dim + i % dim] += hidden[i]
+        normalise(vector, 0, dim, .70710678f)
+        normalise(vector, dim, dim * 2, .70710678f)
+        val result = FloatArray(size)
+        for (i in vector.indices) {
+            val centered = vector[i] - mean[i]
+            for (j in result.indices) result[j] += centered * weights[i * size + j]
+        }
+        for (j in result.indices) result[j] *= scale[j]
+        normalise(result, 0, size, 1f)
+        return result
+    }
+
+    private fun normalise(array: FloatArray, from: Int, until: Int, target: Float) {
+        var norm = 0f
+        for (i in from until until) norm += array[i] * array[i]
+        val factor = if (norm == 0f) 1f else target / sqrt(norm)
+        for (i in from until until) array[i] *= factor
+    }
+}
+
+private val bundled = Regex("^t:([a-f0-9]{16}):")
+private val pano = Regex("/derivat\\w*/(\\w\\w)/(\\w\\w)/(\\w\\w)/(\\w\\w)/([\\w-]+)/")
+internal data class PhotoCredit(val ref: String, val author: String, val licence: String) {
+    val localThumbnail = bundled.find(ref)?.let { "public/stop-images/thumbs/" + it.groupValues[1] + ".webp" }
+    val source: String? get() {
+        val original = ref.replaceFirst(bundled, "")
+        return when {
+            original.startsWith("c:") -> original.drop(2).split('/').getOrNull(2)?.let {
+                "https://commons.wikimedia.org/wiki/File:$it"
+            }
+            original.startsWith("p:") -> pano.find(original)?.groupValues?.let {
+                "https://api.panoramax.xyz/#focus=pic&pic=" + it[1] + it[2] + it[3] + it[4] + "-" + it[5]
+            }
+            original.startsWith("m:") -> "https://www.mapillary.com/app/?pKey=" + original.drop(2)
+            else -> null
+        }
+    }
+}
+
+internal class PhotoReference(
+    val credit: PhotoCredit, private val heading: Float?, private val geotag: Boolean, private val embedding: ByteArray,
+) {
+    private val norm = sqrt(embedding.sumOf { it.toInt() * it }.toFloat()).coerceAtLeast(1f)
+    fun score(query: FloatArray, direction: Float?): Float {
+        if (query.size != embedding.size) return -1f
+        var dot = 0f
+        for (i in query.indices) dot += query[i] * embedding[i]
+        val facing = direction != null && heading != null && abs(turn(direction, heading)) < 45f
+        return dot / norm - (if (geotag) .02f else 0f) + (if (facing) .02f else 0f)
+    }
+}
+
+internal data class EdgeServices(val edge: Int?, val lines: Set<String>, val destinations: List<String>)
+internal data class References(val images: List<PhotoReference>, val services: List<EdgeServices>)
+
+/** Read only the JSON payload of the packaged stop-image tiles. No scripts or camera requests. */
+internal class StopReferences(private val asset: (String) -> ByteArray) {
+    private val index = JSONObject(String(asset("public/stop-images/index.js"), Charsets.UTF_8)
+        .substringAfter('=').trim().removeSuffix(";"))
+    private val packs = index.getJSONArray("packs").let { input -> List(input.length()) { input.getString(it) }.toSet() }
+    private val size = index.getDouble("tile")
+    val projection by lazy { PhotoProjection(index.getJSONObject("pca")) }
+    private val tiles = linkedMapOf<String, JSONObject>()
+    private val decoded = linkedMapOf<String, References>()
+
+    private fun tile(a: Int, b: Int): JSONObject? {
+        val key = a.toString() + "_" + b
+        if (!index.getJSONObject("tiles").has(key)) return null
+        tiles[key]?.let { return it }
+        val pack = (0..8).asSequence().map { level ->
+            level.toString() + "_" + (a shr level) + "_" + (b shr level)
+        }.firstOrNull { it in packs } ?: return null
+        val script = String(asset("public/stop-images/p/$pack.js"), Charsets.UTF_8)
+        val start = script.indexOf("STOP_IMAGES_TILE(\"$key\",")
+        if (start < 0) return null
+        val from = script.indexOf('{', start)
+        val until = script.indexOf(");", from)
+        if (from < 0 || until < 0) return null
+        val tile = JSONObject(script.substring(from, until))
+        if (tiles.size >= 16) tiles.remove(tiles.keys.first())
+        tiles[key] = tile
+        return tile
+    }
+
+    fun lookup(stop: Place): References {
+        val uic = uicOf(stop.id) ?: return References(emptyList(), emptyList())
+        decoded[uic]?.let { return it }
+        val a = floor(stop.pos.lat / size).toInt()
+        val b = floor(stop.pos.lon / size).toInt()
+        val data = tile(a, b)
+        val images = data?.optJSONObject("s")?.optJSONArray(uic)?.rows().orEmpty().map { row ->
+            val credit = PhotoCredit(row.getString(4), row.getString(5), row.getString(6))
+            val heading = if (row.isNull(3)) null else row.getDouble(3).toFloat()
+            PhotoReference(credit, heading, row.getString(1) == "geo", row.getString(7).bytes())
+        }
+        val services = data?.optJSONObject("d")?.optJSONArray(uic)?.rows().orEmpty().map { row ->
+            EdgeServices(if (row.isNull(0)) null else row.getInt(0),
+                row.getString(1).split(' ').map(::lineKey).filter { it.isNotBlank() }.toSet(),
+                row.optString(2).split('|').filter { it.isNotBlank() })
+        }
+        if (decoded.size >= 32) decoded.remove(decoded.keys.first())
+        return References(images, services).also { decoded[uic] = it }
+    }
+}
+
+internal data class PhotoMatch(val place: Place, val credit: PhotoCredit, val score: Float)
+
+/** Photos only order nearby suggestions. They never establish a sign, a platform or a side of the road. */
+internal class PhotoVotes {
+    private var previous: String? = null
+    private var streak = 0
+
+    fun select(candidates: Map<Place, References>, query: FloatArray, heading: Float?, still: Boolean): PhotoMatch? {
+        val counts = candidates.values.flatMap { it.images }.groupingBy { it.credit.ref }.eachCount()
+        val ranked = candidates.mapNotNull { (stop, refs) ->
+            refs.images.filter { counts[it.credit.ref] == 1 }.map { item ->
+                PhotoMatch(stop, item.credit, item.score(query, heading))
+            }.maxByOrNull { it.score }
+        }.sortedByDescending { it.score }
+        val best = ranked.firstOrNull()?.takeIf { it.score >= .6f && it.score - (ranked.getOrNull(1)?.score ?: 0f) >= .05f }
+        streak = if (best == null) 0 else if (best.place.id == previous) streak + 1 else 1
+        previous = best?.place?.id
+        return best?.takeIf { still || streak >= 3 }
+    }
+}

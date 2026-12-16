@@ -19,7 +19,6 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONStringer
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.Locale
@@ -264,14 +263,12 @@ private fun readBoundedBodyUtf8(body: ResponseBody, maxBytes: Long): String {
 /** Build the URL-encoded body string for swisstopo `profile.json` (LV95, at most 300 points). */
 internal fun buildProfileFormEncodedString(points: List<HikePoint>): String {
     val sampled = thin(points, PROFILE_MAX_POINTS)
-    val geom = JSONStringer().`object`()
-        .key("type").value("LineString")
-        .key("coordinates").array()
+    val coords = JSONArray()
     for (p in sampled) {
         val (e, n) = toLv95(p.lon, p.lat)
-        geom.array().value(e).value(n).endArray()
+        coords.put(JSONArray().put(e).put(n))
     }
-    val geomJson = geom.endArray().endObject().toString()
+    val geomJson = JSONObject().put("type", "LineString").put("coordinates", coords).toString()
     val encGeom = URLEncoder.encode(geomJson, "UTF-8")
     return "geom=$encGeom&sr=2056&nb_points=$PROFILE_MAX_POINTS"
 }

@@ -3,7 +3,6 @@ package app.omniroute.santiago.hiking
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONStringer
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
@@ -41,28 +40,25 @@ fun newImportedHikeId(nowMs: Long = System.currentTimeMillis()): String {
  * `[{ "id": "g:...", "name": "...", "stretch": "...", "points": [[lng, lat, ele?], ...] }]`.
  */
 fun serializeHikesJson(hikes: List<Hike>): String {
-    val out = JSONStringer().array()
+    val out = JSONArray()
     for (hike in hikes) {
         if (!hike.isImported || hike.points.size < 2) continue
-        out.`object`()
-            .key("id").value(hike.id.take(80))
-            .key("name").value(hike.name.take(MAX_STORED_NAME_LEN))
-            .key("stretch").value(hike.stretch.take(MAX_STORED_STRETCH_LEN))
-            .key("points").array()
+        val points = JSONArray()
         for (p in hike.points) {
             if (!p.lon.isFinite() || !p.lat.isFinite()) continue
-            out.array()
-                .value(p.lon)
-                .value(p.lat)
+            val point = JSONArray().put(p.lon).put(p.lat)
             val ele = p.ele
             if (ele != null && ele.isFinite()) {
-                out.value(ele)
+                point.put(ele)
             }
-            out.endArray()
+            points.put(point)
         }
-        out.endArray().endObject()
+        out.put(JSONObject().put("id", hike.id.take(80))
+            .put("name", hike.name.take(MAX_STORED_NAME_LEN))
+            .put("stretch", hike.stretch.take(MAX_STORED_STRETCH_LEN))
+            .put("points", points))
     }
-    return out.endArray().toString()
+    return out.toString()
 }
 
 /**
