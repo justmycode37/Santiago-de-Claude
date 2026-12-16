@@ -43,7 +43,7 @@ for pair in \
   "hh|https://suche.transparenz.hamburg.de/api/3/action/package_search?q=name:alkis-adressen-hamburg*&sort=metadata_modified%20desc&rows=5" \
   "he|https://gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter?path=Liegenschaftskataster%2FHauskoordinaten+ohne+Postalische+Angaben+%28txt%29"; do
   state=${pair%%|*}
-  if [[ -s $R/$state.zip && $refresh -eq 0 ]]; then echo "have  $R/$state.zip"; continue; fi
+  if have_fresh "$R/$state.zip"; then continue; fi
   if url=$(curl -fsSL --retry 3 --max-time 60 -A "$UA" "${pair#*|}" | check_py url "$state"); then
     register_part "$url" "$R/$state.zip" de_register_ok
   else

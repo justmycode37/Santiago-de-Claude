@@ -27,8 +27,7 @@ ibnr_part Q40 "$REGION_RAW/registry/ibnr.tsv"
 OEBB_INFRA_PAGE=https://data.oebb.at/de/datensaetze~datenbereitstellung_delegierte_verordnung_eu_2024-490~
 oebb_infra_url() { [[ -n ${OEBB_INFRA_URL:-} ]] && echo "$OEBB_INFRA_URL" || curl -fsSL --retry 3 --max-time 60 -A "$UA" "$OEBB_INFRA_PAGE" | check_py url oebb_infra; }
 if ! { url=$(oebb_infra_url) && fetch "$url" "$REGION_RAW/registry/oebb-infra.zip" oebb_infra_ok 300; }; then
-  if [[ -s $REGION_RAW/registry/oebb-infra.zip ]]; then echo "keep  $REGION_RAW/registry/oebb-infra.zip (could not fetch a new one)"
-  else echo "warning: no ÖBB-Infrastruktur tracks and change times; the feeds' own stay" >&2; fi
+  keep_or_warn "$REGION_RAW/registry/oebb-infra.zip" "no ÖBB-Infrastruktur tracks and change times; the feeds' own stay"
 fi
 
 # ---- line colours (Wiener Linien GTFS routes.txt, CC BY 4.0) and map (Geofabrik) ----

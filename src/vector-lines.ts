@@ -34,6 +34,8 @@ export class Pbf {
     throw new Error('pbf: a number too long');
   }
   tag(): [field: number, wire: number] | null { if (this.pos >= this.end) return null; const t = this.varint(); return [Math.floor(t / 8), t & 7]; }
+  /** Walk every field in this message until end; return true from `fn` if consumed, else the field is skipped. */
+  read(fn: (field: number, wire: number) => boolean | void) { for (let t = this.tag(); t; t = this.tag()) if (!fn(t[0], t[1])) this.skip(t[1]); }
   sub(): Pbf { const n = this.varint(); if (this.pos + n > this.end) throw cutShort(); const r = new Pbf(this.buf, this.pos, this.pos + n); this.pos += n; return r; }
   private take(n: number): number { if (this.pos + n > this.end) throw cutShort(); return (this.pos += n) - n; }
   private data(): DataView { return (this.view ??= new DataView(this.buf.buffer, this.buf.byteOffset, this.buf.byteLength)); }
@@ -47,10 +49,7 @@ export class Pbf {
     else if (wire === 5) this.take(4);
     else throw new Error('pbf: wire type ' + wire);
   }
-  string(): string {
-    const r = this.sub();
-    return utf8(r.buf, r.pos, r.end);
-  }
+  string(): string { const r = this.sub(); return utf8(r.buf, r.pos, r.end); }
 }
 const decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
 function utf8(b: Uint8Array, s: number, e: number): string {
@@ -176,70 +175,55 @@ function clipSeg(a: [number, number], b: [number, number], [x0, y0, x1, y1]: [nu
  *  For the base map's border (swisstopo's tiles carry the polygons of Switzerland and Liechtenstein, in its layer
  *  `administrative_unit`: src/map-tiles.ts). */
 export function tileRings(buf: Uint8Array, layer: string, key: string, values: Set<string>): { extent: number; rings: number[][] } {
-  const p = new Pbf(buf);
-  const rings: number[][] = [];
+  const rings: number[][] = [], p = new Pbf(buf);
   let extent = 4096;
-  while (p.pos < p.end) {
-    const tag = p.varint();
-    if (tag >> 3 !== 3 || (tag & 7) !== 2) { p.skip(tag & 7); continue; }
-    const end = p.varint() + p.pos;
+  p.read((lf, lw) => {
+    if (lf !== 3 || lw !== 2) return;
+    const lp = p.sub();
     let name = '';
-    const keys: string[] = [], vals: (string | number | boolean | null)[] = [], feats: [number, number][] = [];
-    const lp = new Pbf(buf, p.pos, end);
-    while (lp.pos < end) {
-      const t = lp.varint(), f = t >> 3, w = t & 7;
-      if (f === 1) { name = lp.string(); if (name !== layer) break; }
-      else if (f === 2) { const n = lp.varint(); feats.push([lp.pos, lp.pos + n]); lp.pos += n; }
-      else if (f === 3) keys.push(lp.string());
-      else if (f === 4) vals.push(readValue(lp));
-      else if (f === 5) extent = lp.varint();
-      else lp.skip(w);
-    }
-    p.pos = end;
-    if (name !== layer) continue;
+    const keys: string[] = [], vals: (string | number | boolean | null)[] = [], feats: Pbf[] = [];
+    lp.read((f, w) => {
+      if (f === 1) { name = lp.string(); if (name !== layer) lp.pos = lp.end; return true; }
+      if (f === 2 && w === 2) { feats.push(lp.sub()); return true; }
+      if (f === 3) { keys.push(lp.string()); return true; }
+      if (f === 4) { vals.push(readValue(lp)); return true; }
+      if (f === 5) { extent = lp.varint(); return true; }
+    });
+    if (name !== layer) return true;
     const kKey = keys.indexOf(key);
-    for (const [s, e] of feats) {
-      const fp = new Pbf(buf, s, e);
-      let type = 0, wanted = false, gs = -1, ge = -1;
-      while (fp.pos < e) {
-        const t = fp.varint(), f = t >> 3, w = t & 7;
+    for (const fp of feats) {
+      let type = 0, wanted = false, gp: Pbf | null = null;
+      fp.read((f, w) => {
         if (f === 2 && w === 2) {
           const te = fp.varint() + fp.pos;
           while (fp.pos < te) { const k = fp.varint(), v = vals[fp.varint()]; if (k === kKey && values.has(String(v))) wanted = true; }
-        } else if (f === 3) type = fp.varint();
-        else if (f === 4 && w === 2) { const n2 = fp.varint(); gs = fp.pos; ge = fp.pos + n2; fp.pos = ge; }
-        else fp.skip(w);
-      }
-      if (type !== 3 || gs < 0 || !wanted) continue;
-      const gp = new Pbf(buf, gs, ge);
-      let cx = 0, cy = 0, cmd = 0, cnt = 0, ring: number[] = [];
-      while (gp.pos < ge) {
-        if (!cnt) {
-          const c = gp.varint();
-          cmd = c & 7;
-          cnt = c >> 3;
-          if (cmd === 7) { if (ring.length >= 6) rings.push(ring); ring = []; cnt = 0; continue; }
+          return true;
         }
-        cnt--;
-        cx += zigzag(gp.varint());
-        cy += zigzag(gp.varint());
+        if (f === 3) { type = fp.varint(); return true; }
+        if (f === 4 && w === 2) { gp = fp.sub(); return true; }
+      });
+      if (type !== 3 || !gp || !wanted) continue;
+      let cx = 0, cy = 0, cmd = 0, cnt = 0, ring: number[] = [];
+      const g = gp as Pbf;
+      while (g.pos < g.end) {
+        if (!cnt) { const c = g.varint(); cmd = c & 7; cnt = c >> 3; if (cmd === 7) { if (ring.length >= 6) rings.push(ring); ring = []; cnt = 0; continue; } }
+        cnt--; cx += zigzag(g.varint()); cy += zigzag(g.varint());
         if (cmd === 1 && ring.length) { if (ring.length >= 6) rings.push(ring); ring = []; }
         ring.push(cx, cy);
       }
       if (ring.length >= 6) rings.push(ring);
     }
-  }
+    return true;
+  });
   return { extent, rings };
 }
 
 /** Even-odd point-in-rings test (holes invert). */
 export function inRings(rings: number[][], x: number, y: number): boolean {
   let inside = false;
-  for (const r of rings) {
-    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
-      const yi = r[i + 1], yj = r[j + 1];
-      if ((yi > y) !== (yj > y) && x < ((r[j] - r[i]) * (y - yi)) / (yj - yi) + r[i]) inside = !inside;
-    }
+  for (const r of rings) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const yi = r[i + 1], yj = r[j + 1];
+    if ((yi > y) !== (yj > y) && x < ((r[j] - r[i]) * (y - yi)) / (yj - yi) + r[i]) inside = !inside;
   }
   return inside;
 }
@@ -256,53 +240,36 @@ const NAMED_SHAPES = new Set(['transportation_name', 'water_name', 'building']);
  */
 export function withoutInside(tile: Uint8Array, rings: number[][], extent: number): Uint8Array {
   if (!rings.length) return tile;
-  const p = new Pbf(tile);
-  const parts: Uint8Array[] = [];
+  const p = new Pbf(tile), parts: Uint8Array[] = [];
   let kept = 0, changed = false;
   while (p.pos < p.end) {
-    const start = p.pos, tag = p.varint();
-    if (tag >> 3 !== 3 || (tag & 7) !== 2) { p.skip(tag & 7); continue; }
-    const end = p.varint() + p.pos, body = p.pos;
-    const fields: [from: number, to: number, feature: boolean][] = [];
+    const start = p.pos, t = p.tag()!;
+    if (t[0] !== 3 || t[1] !== 2) { p.skip(t[1]); continue; }
+    const lp = p.sub(), end = p.pos, fields: [from: number, to: number, feat: Pbf | null][] = [];
     let name = '', own = 4096;
-    const lp = new Pbf(tile, body, end);
-    while (lp.pos < end) {
-      const at = lp.pos, t = lp.varint(), f = t >> 3, w = t & 7;
+    while (lp.pos < lp.end) {
+      const at = lp.pos, [f, w] = lp.tag()!;
+      let feat: Pbf | null = null;
       if (f === 1) name = lp.string();
       else if (f === 5) own = lp.varint();
+      else if (f === 2 && w === 2) feat = lp.sub();
       else lp.skip(w);
-      fields.push([at, lp.pos, f === 2 && w === 2]);
+      fields.push([at, lp.pos, feat]);
     }
-    p.pos = end;
-    const shapes = NAMED_SHAPES.has(name), scale = extent / own;
-    const drop = new Set<number>();
-    fields.forEach(([from, to, feature], i) => {
-      if (!feature) return;
-      const fp = new Pbf(tile, from, to);
-      fp.varint();
-      const fe = fp.varint() + fp.pos;
-      let type = 0, gs = -1, ge = -1;
-      while (fp.pos < fe) {
-        const t = fp.varint(), f = t >> 3, w = t & 7;
-        if (f === 3) type = fp.varint();
-        else if (f === 4 && w === 2) { const n = fp.varint(); gs = fp.pos; ge = fp.pos + n; fp.pos = ge; }
-        else fp.skip(w);
-      }
-      if (gs < 0 || !(type === 1 || (shapes && (type === 2 || type === 3)))) return;
-      const gp = new Pbf(tile, gs, ge), xs: number[] = [], ys: number[] = [];
+    const shapes = NAMED_SHAPES.has(name), scale = extent / own, drop = new Set<number>();
+    fields.forEach(([, , fp], i) => {
+      if (!fp) return;
+      let type = 0, gp: Pbf | null = null;
+      fp.read((f, w) => { if (f === 3) { type = fp.varint(); return true; } if (f === 4 && w === 2) { gp = fp.sub(); return true; } });
+      if (!gp || !(type === 1 || (shapes && (type === 2 || type === 3)))) return;
+      const g = gp as Pbf, xs: number[] = [], ys: number[] = [];
       let cx = 0, cy = 0, cmd = 0, cnt = 0;
-      while (gp.pos < ge) {
-        if (!cnt) { const c = gp.varint(); cmd = c & 7; cnt = c >> 3; if (cmd === 7 || (cmd === 1 && xs.length)) break; }
-        cnt--;
-        cx += zigzag(gp.varint());
-        cy += zigzag(gp.varint());
-        xs.push(cx);
-        ys.push(cy);
+      while (g.pos < g.end) {
+        if (!cnt) { const c = g.varint(); cmd = c & 7; cnt = c >> 3; if (cmd === 7 || (cmd === 1 && xs.length)) break; }
+        cnt--; cx += zigzag(g.varint()); cy += zigzag(g.varint()); xs.push(cx); ys.push(cy);
         if (type !== 2) break;
       }
-      if (!xs.length) return;
-      const k = type === 2 ? xs.length >> 1 : 0;
-      if (inRings(rings, xs[k] * scale, ys[k] * scale)) drop.add(i);
+      if (xs.length && inRings(rings, xs[type === 2 ? xs.length >> 1 : 0] * scale, ys[type === 2 ? xs.length >> 1 : 0] * scale)) drop.add(i);
     });
     if (!drop.size) continue;
     changed = true;

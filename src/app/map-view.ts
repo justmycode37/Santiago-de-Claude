@@ -37,8 +37,7 @@ let satelliteLoad: Promise<maplibregl.StyleSpecification> | null = null;
 let normalLoad: Promise<void> | null = null;
 // swisstopo's two styles as they came: the plain map (STYLES, src/map-style.ts: light, and the dark one made of it)
 // and the satellite view, fetched the first time it is shown (the same in light and dark: photos).
-let swissNormal: maplibregl.StyleSpecification | null = null;
-let swissSatellite: maplibregl.StyleSpecification | null = null;
+let swissNormal: maplibregl.StyleSpecification | null = null, swissSatellite: maplibregl.StyleSpecification | null = null;
 
 // ---- the map beyond the border (src/map-outside.ts), once the app covers more than Switzerland ----
 // It is in the style only from the moment the view comes within reach of the border. Until then the map has
@@ -56,16 +55,11 @@ function plainStyle(theme: Theme): maplibregl.StyleSpecification | null {
   WHOLE.light ??= withOutside(swissNormal);
   return theme === 'light' ? WHOLE.light : (WHOLE.dark ??= makeDarkStyle(WHOLE.light));
 }
-
 /** The satellite view's style for a theme: beyond the photos the plain map of the theme shows (src/map-outside.ts). */
 function satelliteStyle(theme: Theme): maplibregl.StyleSpecification | null {
   if (!swissSatellite || !outsideIn()) return swissSatellite;
-  const plain = plainStyle(theme);
-  const had = WHOLE_SATELLITE[theme];
-  if (had && had.plain === plain) return had.style;
-  const style = withOutside(swissSatellite, plain);
-  WHOLE_SATELLITE[theme] = { style, plain };
-  return style;
+  const plain = plainStyle(theme), had = WHOLE_SATELLITE[theme];
+  return had && had.plain === plain ? had.style : (WHOLE_SATELLITE[theme] = { style: withOutside(swissSatellite, plain), plain }).style;
 }
 
 // ---- whose map it is: the credit line under the map ----
@@ -94,21 +88,17 @@ function credit(now = true) {
 
 /** Whether the view, and half as much again on every side, has a tile in it that is not whole inside swisstopo's data. */
 function nearBorder(): boolean {
-  const b = map.getBounds();
-  const w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth();
-  const dx = (e - w) / 2, dy = (n - s) / 2;
+  const b = map.getBounds(), w = b.getWest(), s = b.getSouth(), e = b.getEast(), n = b.getNorth(), dx = (e - w) / 2, dy = (n - s) / 2;
   return !allInside(w - dx, s - dy, e + dx, n + dy, map.getZoom());
 }
 
 function reach(now = false): boolean {
-  if (beyond || swissOnly()) return false;
-  // (ten times a second while the map moves, and at the end of the move)
   const t = performance.now();
-  if (!now && t - reached < 100) return false;
+  // (ten times a second while the map moves, and at the end of the move)
+  if (beyond || swissOnly() || (!now && t - reached < 100)) return false;
   reached = t;
   if (!nearBorder()) return false;
-  beyond = true;
-  credit();
+  beyond = true; credit();
   if (!shown) return false;
   join();
   return true;
@@ -125,13 +115,8 @@ function join() {
   if (want && shown && want.theme === shown.theme && !styleLoading()) {
     try {
       const style = addMissing(true);
-      if (style && sameOrder(style)) {
-        shown = want;
-        return;
-      }
-    } catch (e) {
-      console.warn(e);
-    }
+      if (style && sameOrder(style)) { shown = want; return; }
+    } catch (e) { console.warn(e); }
   }
   applyMapTheme(true);
   fewerTiles(); // (as addMissing() does, for the source that came)
@@ -140,8 +125,7 @@ function join() {
 /** Whether the map has the style's layers, in its order (among those that others put on the map themselves: the
  *  buildings, the tilted map's parts, the add-ons' own). */
 function sameOrder(style: maplibregl.StyleSpecification): boolean {
-  const ids = new Set(style.layers.map((l) => l.id));
-  const has = map.getLayersOrder().filter((id) => ids.has(id));
+  const ids = new Set(style.layers.map((l) => l.id)), has = map.getLayersOrder().filter((id) => ids.has(id));
   return has.length === style.layers.length && style.layers.every((l, i) => l.id === has[i]);
 }
 /** The normal view's style (light, and the dark variant made of it): the first time the one on its way since the
@@ -262,11 +246,7 @@ export function restyle(added = false): void {
   applyMapTheme(true);
 }
 /** MapLibre's map with its style, for what the map's own calls do not pass on (the app pins MapLibre's version). */
-type OwnStyle = {
-  _loaded?: boolean;
-  addSource(id: string, source: maplibregl.SourceSpecification, options?: { validate?: boolean }): void;
-  addLayer(layer: maplibregl.LayerSpecification, before?: string, options?: { validate?: boolean }): void;
-};
+type OwnStyle = { _loaded?: boolean; addSource(id: string, source: maplibregl.SourceSpecification, options?: { validate?: boolean }): void; addLayer(layer: maplibregl.LayerSpecification, before?: string, options?: { validate?: boolean }): void };
 const own = () => map as unknown as { style?: OwnStyle; _update(style?: boolean): void };
 /** Whether the style last set is still to be loaded. MapLibre loads a style that is set whole in the next frame
  *  (its Style.loadJSON waits for one), and a frame can be long while a first view loads or a tilted one draws. Until
@@ -278,33 +258,23 @@ type Wanted = { base: maplibregl.StyleSpecification; theme: Theme; photos: boole
 let shown: Wanted | null = null;
 
 function wanted(): Wanted | null {
-  const theme = currentTheme();
-  const photos = (displayView === 'satellite' && satelliteStyle(theme)) || null;
-  const base = photos || plainStyle(theme);
+  const theme = currentTheme(), photos = (displayView === 'satellite' && satelliteStyle(theme)) || null, base = photos || plainStyle(theme);
   return base ? { base, theme, photos: !!photos } : null;
 }
-
 /** Adds the sources and layers of the style for now that the map's style lacks (the style, when it could): only
  *  onto the style last set, when it is of the same base map and theme (not the plain background before the first,
  *  say); `joining`: or of the base map that is the one shown with the outside map in (join()). */
 function addMissing(joining = false): maplibregl.StyleSpecification | null {
   const want = wanted();
   if (!want || !shown || (want.base !== shown.base && !joining) || want.theme !== shown.theme) return null;
-  const style = styleNow();
-  const m = own();
-  const into = m.style;
+  const style = styleNow(), m = own(), into = m.style;
   if (!style || !into) return null;
   // Through the style itself: map.addLayer() and map.addSource() check what they get against the style's rules also
   // where the map was told not to (validateStyle, map.ts: a release), 5–7 ms a layer at 4x CPU slowdown.
   const check = { validate: CHECK_STYLES };
   // (a source id two overlays share: the map keeps the one it has, where the whole style would take the last one's)
   let sources = false;
-  for (const [id, source] of Object.entries(style.sources)) {
-    if (!map.getSource(id)) {
-      into.addSource(id, source, check);
-      sources = true;
-    }
-  }
+  for (const [id, source] of Object.entries(style.sources)) if (!map.getSource(id)) { into.addSource(id, source, check); sources = true; }
   if (sources) fewerTiles(); // (as a new style's sources get at its 'style.load', which adding one does not fire)
   // from the top down, each under the one above it in the style
   let above: string | undefined;
@@ -315,11 +285,7 @@ function addMissing(joining = false): maplibregl.StyleSpecification | null {
   // The one thing the style with the outside map in changes in a layer the map has: the satellite view's ground,
   // which beyond the photos is the plain map's land, not the grey the photos lie on (src/map-outside.ts).
   const ground = joining && style.layers.find((l) => l.type === 'background');
-  if (ground) {
-    for (const [name, value] of Object.entries(ground.paint ?? {})) {
-      map.setPaintProperty(ground.id, name as Parameters<typeof map.setPaintProperty>[1], value, check);
-    }
-  }
+  if (ground) for (const [name, value] of Object.entries(ground.paint ?? {})) map.setPaintProperty(ground.id, name as Parameters<typeof map.setPaintProperty>[1], value, check);
   m._update(true); // (as map.addLayer() does: the style has changed, a frame is due)
   return style;
 }

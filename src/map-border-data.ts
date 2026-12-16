@@ -1,4 +1,4 @@
-// Made by tools/build-map-border.mts from swisstopo's own tiles: do not edit.
+// Generated from swisstopo's own tiles: do not edit.
 // Where swisstopo's base map has its data, by tiles of zoom 14: 208 × 133 of them from 8462/5708, row by row, in runs
 // of O (none of it), E (on the border, or within 250 m of it) and I (all of it), each with its length in base 36.
 // 13984 tiles all inside, 1598 on the border.

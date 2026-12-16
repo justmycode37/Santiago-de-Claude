@@ -9,7 +9,6 @@ import { Mode } from './gen/kante/v1/engine_api.js';
 
 export interface NamedStop { name: string; ll: readonly [lng: number, lat: number]; cls?: string; sub?: string }
 export interface StationHit { id: string; name: string; ll: readonly [lng: number, lat: number]; modes?: readonly Mode[] }
-
 /** How far from the map's stop the engine's station may be when their names agree: a station's symbol sits on its
  *  building, the engine's place of it on its tracks' middle (Berlin Hbf: 150 m; München Hbf: 250 m). */
 export const RESOLVE_M = 400;
@@ -17,14 +16,8 @@ export const RESOLVE_M = 400;
 export const SAME_SPOT_M = 40;
 
 export function stopSearch(stop: NamedStop): { q: string; near: readonly [number, number]; box: [number, number, number, number]; limit: number } {
-  const dLat = RESOLVE_M / 111_320;
-  const dLng = dLat / Math.max(0.2, Math.cos((stop.ll[1] * Math.PI) / 180));
-  return {
-    q: stop.name.trim().slice(0, 80),
-    near: stop.ll,
-    box: [stop.ll[0] - dLng, stop.ll[1] - dLat, stop.ll[0] + dLng, stop.ll[1] + dLat],
-    limit: 12,
-  };
+  const dLat = RESOLVE_M / 111_320, dLng = dLat / Math.max(0.2, Math.cos((stop.ll[1] * Math.PI) / 180));
+  return { q: stop.name.trim().slice(0, 80), near: stop.ll, box: [stop.ll[0] - dLng, stop.ll[1] - dLat, stop.ll[0] + dLng, stop.ll[1] + dLat], limit: 12 };
 }
 
 // What two spellings of one stop's name differ by: a station's short forms, a street's, and what says which kind of
@@ -39,22 +32,12 @@ const RAILWAY: readonly Mode[] = [Mode.RAIL, Mode.RACK];
 
 /** A name as its words: lower case, without accents, "ß" as "ss", short forms written out, "-strasse" and
  *  "-bahnhof" apart (they are what the short forms stand for). */
-export function nameWords(name: string): string[] {
-  return name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss')
-    .replace(/([a-z])str\.(?=[^a-z]|$)/g, '$1 strasse')
-    .replace(/([a-z])strasse\b/g, '$1 strasse')
-    .replace(/([a-z])bahnhof\b/g, '$1 bahnhof')
-    .replace(/([a-z]{3})(hbf|bf)\b/g, '$1 $2')
-    .split(/[^a-z0-9]+/).filter(Boolean).flatMap((w) => WORDS[w] ?? [w]);
-}
-
+export const nameWords = (name: string): string[] => name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss')
+  .replace(/([a-z])str\.(?=[^a-z]|$)/g, '$1 strasse').replace(/([a-z])strasse\b/g, '$1 strasse').replace(/([a-z])bahnhof\b/g, '$1 bahnhof')
+  .replace(/([a-z]{3})(hbf|bf)\b/g, '$1 $2').split(/[^a-z0-9]+/).filter(Boolean).flatMap((w) => WORDS[w] ?? [w]);
 /** A name's words that tell (the marks of the kind of stop count for nothing; `station`: neither does "Bahnhof",
  *  between a railway station of the map and one of the timetable, which both are that). */
-function told(name: string, station = false): Set<string> {
-  const all = nameWords(name);
-  const kept = all.filter((w) => !NOISE.has(w) && !(station && w === 'bahnhof'));
-  return new Set(kept.length ? kept : all);
-}
+const told = (name: string, station = false): Set<string> => { const all = nameWords(name), kept = all.filter((w) => !NOISE.has(w) && !(station && w === 'bahnhof')); return new Set(kept.length ? kept : all); };
 
 /** Whether two names are one stop's: the words of the one that says less are all among the other's, and what the
  *  other says more is where it is, not which place ("Hauptbahnhof" and "Berlin, Hauptbahnhof", "Bahnhof" and
@@ -69,14 +52,9 @@ export function sameName(a: string, b: string, station = false): boolean {
   };
   return eq(told(a), told(b)) || (station && eq(told(a, true), told(b, true)));
 }
-
 /** Whether the station's name is the stop's with nothing after it: the same, or with where it is in front ("Wien
  *  Hauptbahnhof" for the map's "Hauptbahnhof"; not "Konstanz Hafen" for "Konstanz", which is another place there). */
-function endsWithName(stop: string, station: string): boolean {
-  const x = [...told(stop)];
-  const y = [...told(station)];
-  return x.length <= y.length && x.every((w, i) => y[y.length - x.length + i] === w);
-}
+const endsWithName = (stop: string, station: string) => { const x = [...told(stop)], y = [...told(station)]; return x.length <= y.length && x.every((w, i) => y[y.length - x.length + i] === w); };
 
 /** What stops at a stop of the map, as the engine's modes: by OpenMapTiles' class and subclass of it. A station of
  *  the map may be an underground one, a tram stop a light rail's. Empty: the map does not say. */
@@ -99,16 +77,10 @@ export function stopModes(stop: NamedStop): readonly Mode[] {
  * null when the engine has none of these there.
  */
 export function pickStation<T extends StationHit>(stop: NamedStop, stations: readonly T[]): T | null {
-  const want = stopModes(stop);
-  const station = stop.cls === 'railway' && (stop.sub === 'station' || stop.sub === 'halt');
-  const near = stations
-    .map((s) => ({ s, d: distM(stop.ll as [number, number], s.ll as [number, number]) }))
-    .filter((x) => x.d <= RESOLVE_M)
-    .sort((a, b) => a.d - b.d);
+  const want = stopModes(stop), station = stop.cls === 'railway' && (stop.sub === 'station' || stop.sub === 'halt');
+  const near = stations.map((s) => ({ s, d: distM(stop.ll as [number, number], s.ll as [number, number]) })).filter((x) => x.d <= RESOLVE_M).sort((a, b) => a.d - b.d);
   const ofKind = near.filter((x) => !want.length || !x.s.modes?.length || x.s.modes.some((m) => want.includes(m)));
   const rail = (s: T) => station && !!s.modes?.some((m) => RAILWAY.includes(m));
-  return (ofKind.find((x) => sameName(stop.name, x.s.name, rail(x.s)))
-    ?? ofKind.find((x) => x.d <= SAME_SPOT_M)
-    ?? near.find((x) => endsWithName(stop.name, x.s.name))
-    ?? near.find((x) => x.d <= SAME_SPOT_M))?.s ?? null;
+  return (ofKind.find((x) => sameName(stop.name, x.s.name, rail(x.s))) ?? ofKind.find((x) => x.d <= SAME_SPOT_M)
+    ?? near.find((x) => endsWithName(stop.name, x.s.name)) ?? near.find((x) => x.d <= SAME_SPOT_M))?.s ?? null;
 }

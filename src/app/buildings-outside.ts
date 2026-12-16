@@ -18,34 +18,21 @@ import { SETTINGS } from '../settings.ts';
 
 export const LAYER = 'buildings-outside';
 /** As buildings.ts: from this zoom (fully half a level later), not up to FLAT degrees of tilt, fully at RISEN. */
-const MIN_ZOOM = 15;
-const FLAT = 3;
-const RISEN = 16;
+const MIN_ZOOM = 15, FLAT = 3, RISEN = 16;
 /** Between the Swiss buildings' walls and roofs (buildings.ts LOOKS): MapLibre lights the faces itself. */
 const COLOR = { light: '#ece9e4', dark: '#3b404d' } as const;
 
-function layer(): maplibregl.FillExtrusionLayerSpecification {
-  return {
-    id: LAYER,
-    type: 'fill-extrusion',
-    source: OUTSIDE_SOURCE,
-    'source-layer': 'building',
-    minzoom: MIN_ZOOM - 0.5,
-    // (a building drawn as its parts is in the tiles a second time as its outline: not that one)
-    filter: ['!=', ['get', 'hide_3d'], true],
-    layout: { visibility: 'none' },
-    paint: {
-      'fill-extrusion-color': COLOR[currentTheme()],
-      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 0],
-      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-      'fill-extrusion-opacity': 0,
-      'fill-extrusion-opacity-transition': { duration: 0, delay: 0 },
-    },
-  };
-}
-
-const risen = () =>
-  (SETTINGS.prefs().buildings3d ? ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), MIN_ZOOM - 0.5, MIN_ZOOM + 0.5) : 0);
+const layer = (): maplibregl.FillExtrusionLayerSpecification => ({
+  id: LAYER, type: 'fill-extrusion', source: OUTSIDE_SOURCE, 'source-layer': 'building', minzoom: MIN_ZOOM - 0.5,
+  // (a building drawn as its parts is in the tiles a second time as its outline: not that one)
+  filter: ['!=', ['get', 'hide_3d'], true], layout: { visibility: 'none' },
+  paint: {
+    'fill-extrusion-color': COLOR[currentTheme()], 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 0],
+    'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0,
+    'fill-extrusion-opacity-transition': { duration: 0, delay: 0 },
+  },
+});
+const risen = () => (SETTINGS.prefs().buildings3d ? ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), MIN_ZOOM - 0.5, MIN_ZOOM + 0.5) : 0);
 
 let shown = -1;
 /** The layer is in the frames only while it shows (as buildings.ts), and as see-through as the tilt has it. */
@@ -65,18 +52,13 @@ function sync() {
 function addLayer() {
   try {
     if (!map.getSource(OUTSIDE_SOURCE) || !map.getSource('route')) return; // (Switzerland alone: no outside source, no layer)
-    if (!map.getLayer(LAYER)) {
-      map.addLayer(layer(), map.getLayer(SWISS_BUILDINGS) ? SWISS_BUILDINGS : overDraped(LAYER));
-      shown = -1;
-    }
+    if (!map.getLayer(LAYER)) { map.addLayer(layer(), map.getLayer(SWISS_BUILDINGS) ? SWISS_BUILDINGS : overDraped(LAYER)); shown = -1; }
     sync();
   } catch { /* the style is still on its way: its 'styledata' comes */ }
 }
 
 export function start() {
-  map.on('styledata', addLayer);
-  map.on('pitch', sync);
-  map.on('zoom', sync);
+  map.on('styledata', addLayer); map.on('pitch', sync); map.on('zoom', sync);
   SETTINGS.onChange((patch) => { if ('buildings3d' in patch) sync(); });
   addLayer();
 }

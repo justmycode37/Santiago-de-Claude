@@ -68,7 +68,7 @@ check(near(f.deg, 180), 'after a pause, starts again from the new reading');
 
 console.log('True north');
 const at2026 = Date.UTC(2026, 10, 25);
-// NOAA's World Magnetic Model 2025, late 2026 (tools/wmm_declination.py)
+// NOAA's World Magnetic Model 2025, late 2026
 check(near(declination(7.44, 46.95, at2026), 3.40, 0.1), `Bern, late 2026: 3.4° (${declination(7.44, 46.95, at2026).toFixed(2)}°)`);
 check(near(declination(6.14, 46.2, at2026), 3.08, 0.1), 'Geneva: 3.1°');
 check(near(declination(9.37, 47.42, at2026), 3.85, 0.1), 'St. Gallen: 3.8°');

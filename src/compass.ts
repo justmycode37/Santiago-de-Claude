@@ -91,7 +91,7 @@ export function cameraReading(e: OrientationLike, screenAngle = 0): CameraReadin
  *  to true north. Fitted to NOAA's World Magnetic Model 2025 (Geneva 3.1°, Bern 3.4°, Zürich 3.7°, Köln 3.4°,
  *  München 4.4°, Berlin 5.2°, Wien 5.4° in late 2026; +0.11 to +0.16° a year) every 0.25° over 45–56°N, 5–17.5°E,
  *  2026–2030: within 0.10° of it (0.05° in Switzerland; root mean square 0.03°), against the model's own ±0.4°. The
- *  model holds until 2030. (tools/wmm_declination.py evaluates the model and makes the fit.) */
+ *  model holds until 2030. */
 export function declination(lng: number, lat: number, t: number) {
   const x = lng - 7.44, y = lat - 46.95, years = Math.min(2030, Math.max(2026, 1970 + t / 31557600000)) - 2026;
   return 3.2797 + 0.2112 * x + 0.021 * y + 0.01246 * x * y + years * (0.12548 - 0.00288 * x + 0.005 * y);
