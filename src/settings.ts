@@ -196,7 +196,8 @@ pricingGA.addEventListener('change', () => {
   renderPricing();
 });
 // the networks of ticket-options.ts, after "None": a regional travelcard names its fare network
-pricingRegional.append(...NETWORKS.map((n) => Object.assign(document.createElement('option'), { value: n.id, textContent: n.name })));
+// (their names stay as they are: "Arcobaleno", "Ostwind" are names, not words to translate)
+pricingRegional.append(...NETWORKS.map((n) => Object.assign(document.createElement('option'), { value: n.id, textContent: n.name, translate: false })));
 pricingRegional.addEventListener('change', () => {
   const saved = PRICING_HISTORY.setRegionalPass(pricingRegional.value);
   pricingStorageStatus.hidden = saved;

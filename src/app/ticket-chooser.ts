@@ -25,13 +25,18 @@ export function openTicketChooser({ options, coverage, trigger }: ChooserArgs) {
   close.addEventListener('click', () => dialog.close());
   const rows = options.map((o) => {
     // the trip is in the first link only: the others open the network's page or the app's, and the note says so
-    const a = h('a', 'tk-opt', h('span', 'tk-opt-text', h('b', null, o.label), h('small', null, o.note), kSaid(', '), kSaid('Opens in a new tab')), kIcon('go', 18));
+    // (a name stays as it is: Arcobaleno, Ostwind, EasyRide are no words to translate; SBB's is, CFF and FFS)
+    const name = h('b', null, o.label);
+    if (o.id !== 'sbb') name.translate = false;
+    const a = h('a', 'tk-opt', h('span', 'tk-opt-text', name, h('small', null, o.note), kSaid(', '), kSaid('Opens in a new tab')), kIcon('go', 18));
     a.href = o.url;
     a.target = '_blank';
     a.rel = o.id === 'sbb' ? 'noopener' : 'noopener noreferrer';
     return a;
   });
-  const note = coverage ? h('p', 'tk-cover ' + coverage.kind, coverage.name ? [h('b', null, coverage.name), ' · '] : null, coverage.text) : null;
+  const network = coverage?.name ? h('b', null, coverage.name) : null;
+  if (network) network.translate = false; // (the network's name: "Ostwind", not "Vent d'est")
+  const note = coverage ? h('p', 'tk-cover ' + coverage.kind, network ? [network, ' · '] : null, coverage.text) : null;
   dialog.append(h('div', 'tk-shell',
     h('header', 'tk-head', h('h2', null, 'Ways to buy'), close),
     note, h('div', 'tk-list', ...rows),
