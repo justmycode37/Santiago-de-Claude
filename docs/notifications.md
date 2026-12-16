@@ -34,16 +34,26 @@ While the clock is simulated (developer tools) nothing is offered: the engine fo
 
 `src/app/web-push.ts` keeps one watch per browser, for the journey on show:
 
-- **when**: the bell is set, or a trip is followed with the setting on (`wanted` in `src/push-watch.ts`);
+- **when**: the bell is set (until the time to leave), or a trip is followed with the setting on (`wanted` in
+  `src/push-watch.ts`). In a browser the bell is offered only for a journey with a ride (the engine watches rides),
+  and shows as set only once the engine has the watch;
 - **what**: each ride (trip id, service day, where it is boarded and left, the line and stop names the app shows, the
   word for the platform, the times and platform as the app last saw them), whether to remind to leave and how long
   before, whether to say "your stop next", whether to say changes and from how many minutes late (5), the language
-  of the notifications (the app's: English, German, French or Italian), and the page's
-  address for the journey (`#r=…`, so a tap opens it);
-- **ended**: following stops, the bell is taken back, the journey closes or the trip is over: `UnwatchTrip`.
+  of the notifications (the app's: English, German, French or Italian), and the journey's link (`#r=…`, made from
+  the journey, not read off the address bar, which is another while Settings is open: a tap opens it);
+- **ended**: following stops, the bell is taken back, the journey closes or the setting is switched off:
+  `UnwatchTrip`. After the trip the engine ends it by itself (below).
 
 A change of the journey (another connection, a ride added) sends the watch again; the engine replaces the one
-before, as one subscription has one watch. A failed call is tried again after 30 s.
+before, as one subscription has one watch, and keeps what was said when the same rides are asked for again (a
+reload). All the tabs of a browser share that one watch, so only an end takes it back, and only the one this tab
+asked for while it is still the browser's last (`watchStep`; the last kept as `web-push-watch`, store.ts): a page
+just opened, a tab on the map, a reload before the journey is planned again, or another connection looked at while
+the bell is set for one leave it as it is. A failed call is tried again after 30 s, at once on a tap.
+
+Notifications blocked in the browser's settings after the switch was turned on: the switch shows off as Settings
+opens.
 
 ### The notifications
 

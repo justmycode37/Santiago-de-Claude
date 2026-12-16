@@ -108,7 +108,9 @@ const keep = () => { KEPT.set({ leave, stops: stopsSet }); };
  *  or set, until it is time to leave). */
 export function offerLeave(now = nowMs()): boolean {
   const at = leaveTime();
-  if ((!canRemind() && !webPush.offered()) || !journey.conn || at == null) return false;
+  if (!journey.conn || at == null) return false;
+  // (in a browser the engine watches the rides: a trip on foot has none)
+  if (!canRemind() && !(webPush.offered() && rides().length)) return false;
   return at - now > OFFER_AHEAD || (leaveSet() && at > now);
 }
 export const leaveSet = () => (canRemind() ? !!leave && leave.trip === tripId() : webPush.bellSet());
@@ -162,13 +164,13 @@ export function syncLeave() {
  *  journey is closed. */
 export function plannedTo(dest: string) {
   if (leave && leave.trip.split('|')[0] !== dest) cancelLeave();
-  webPush.plannedTo(dest);
+  if (!plugin()) webPush.plannedTo(dest);
 }
 
 /** The bell's reminder taken back (one being set too). */
 export function cancelLeave() {
   gen++;
-  webPush.bellOff();
+  if (!plugin()) webPush.bellOff();
   if (!leave) return;
   leave = null;
   keep();
@@ -342,9 +344,9 @@ let asked = false;
  *  be answered; the bell asks too). */
 export function startedFollowing() {
   cancelLeave();
-  void webPush.sync(); // (in a browser: your stop and the changes, with the setting on)
   pendingStopAck = false;
   const p = plugin(), prefs = SETTINGS.prefs();
+  if (!p) void webPush.sync(); // (in a browser: your stop and the changes, with the setting on)
   if (p && !prefs.tripNotice) void p.clearOngoing?.().catch(() => {});
   if (asked || !p?.requestPermissions || !((prefs.tripNotice && p.ongoing) || prefs.alightBuzz)) return;
   asked = true;
@@ -353,7 +355,7 @@ export function startedFollowing() {
 }
 /** The journey closed, or no longer followed: its reminders go. */
 export function cancelReminders(alsoLeave = true) {
-  void webPush.sync(); // (in a browser: the engine's watch goes with following, or the journey)
+  if (!plugin()) void webPush.sync({ end: true }); // (in a browser: the engine's watch goes with following, or the journey)
   cancelStops();
   clearOngoing();
   seen.clear();
