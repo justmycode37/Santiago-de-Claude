@@ -361,6 +361,9 @@ class HikeMathTest {
         val signed = gpxHike.copy(id = "s:2.09", name = "Trans Swiss Trail")
         assertEquals("Start of Trans Swiss Trail", endpointPlace(signed, atEnd = false).name)
         assertEquals("End of Trans Swiss Trail", endpointPlace(signed, atEnd = true).name)
+        val fr = mapOf("End of {1}" to "Fin de {1}", "End of hike" to "Fin de la randonnée")
+        assertEquals("Fin de Trans Swiss Trail", endpointPlace(signed, true, fr::getValue).name)
+        assertEquals("Fin de la randonnée", endpointPlace(gpxHike, true, fr::getValue).name)
 
         val flipped = reverseHike(gpxHike)
         assertEquals("Cabin – Home", flipped.stretch)

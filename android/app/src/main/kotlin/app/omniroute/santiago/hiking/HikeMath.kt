@@ -868,13 +868,12 @@ fun toMapTrails(hike: Hike?): List<MapTrail> {
  * Build a Kante [Place] for routing to a trail endpoint. For privacy (matching `docs/hiking.md`),
  * imported GPX hike names are never included in the routing destination title.
  */
-fun endpointPlace(hike: Hike, atEnd: Boolean = false): Place {
+fun endpointPlace(hike: Hike, atEnd: Boolean = false, translate: (String) -> String = { it }): Place {
     val point = if (atEnd) hike.points.last() else hike.points.first()
-    val label = when {
-        hike.isImported && atEnd -> "End of hike"
-        hike.isImported -> "Start of hike"
-        atEnd -> "End of ${hike.name}"
-        else -> "Start of ${hike.name}"
+    val label = if (hike.isImported) {
+        translate(if (atEnd) "End of hike" else "Start of hike")
+    } else {
+        translate(if (atEnd) "End of {1}" else "Start of {1}").replace("{1}", hike.name)
     }
     return Place.newBuilder()
         .setKind(PlaceKind.PLACE_KIND_COORD)

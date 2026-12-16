@@ -20,7 +20,7 @@ internal object FollowText {
         "get off at", "Change at", "Walk to", "Arrival", "Replan from here?", "Next", "stops", "Leaves",
         "A ride is cancelled", "Not enough time to change", "On another vehicle?", "No connection", "Last live update",
         "Trip you follow", "Where you are on the trip, and what comes next", "Trip alerts",
-        "Get off, changes, a ride missed, off the route", "Stop", "Following your trip",
+        "Get off, changes, a ride missed, off the route", "Stop guidance", "Following your trip",
         "Trip in the background", "Keeps your position for the stop alert while the screen is off", "Update route", "No",
         "Looks like you are on",
         "This stop or journey is no longer available.", "Platform changed", "was",

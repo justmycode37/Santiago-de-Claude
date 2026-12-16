@@ -53,8 +53,14 @@ internal fun cameraInsets(
     density: Float,
     top: Float,
     bottom: Float,
+    controlsAtEnd: Boolean = false,
+    rtl: Boolean = false,
 ): IntArray {
-    val left = min(width * 0.2f, FIT_MARGIN_SIDE * density)
+    val side = min(width * 0.2f, FIT_MARGIN_SIDE * density)
+    // Keep a pin clear of the 48dp end controls and their inset, even in a compact window.
+    val end = if (controlsAtEnd) min(width * 0.32f, 84f * density) else side
+    val left = if (rtl) end else side
+    val right = if (rtl) side else end
     val panelTop = max(0f, top) * density
     val panelBottom = max(0f, bottom) * density
     val panels = panelTop + panelBottom
@@ -70,7 +76,7 @@ internal fun cameraInsets(
         head = panelTop * scale
         foot = panelBottom * scale
     }
-    return intArrayOf(left.roundToInt(), head.roundToInt(), left.roundToInt(), foot.roundToInt())
+    return intArrayOf(left.roundToInt(), head.roundToInt(), right.roundToInt(), foot.roundToInt())
 }
 
 /** Saved target coordinates are relative to the padded map centre. Restore the same alignment

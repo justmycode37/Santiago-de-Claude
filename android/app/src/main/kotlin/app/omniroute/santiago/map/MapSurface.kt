@@ -524,7 +524,10 @@ internal class MapSurface(
                 frame.destination?.pos?.let { bounds.add(it) }
             }
         }
-        val insets = cameraInsets(width, height, dp, frame.topInset.value, frame.bottomInset.value)
+        val insets = cameraInsets(
+            width, height, dp, frame.topInset.value, frame.bottomInset.value,
+            controlsAtEnd = command.fit, rtl = layoutDirection == LAYOUT_DIRECTION_RTL,
+        )
         if (vehicleCamera.active) {
             if (command.fit || command.target != null) {
                 if (frame.explorer?.following == true) frame.explorer?.close()

@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.MapTrail
+import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.ui.tr
 import kante.v1.BBox
 import kante.v1.Coord
@@ -221,7 +222,7 @@ internal fun HikingSheetContent(
         if (hike == null) {
             currentOnEndpoints(null, null)
         } else {
-            currentOnEndpoints(endpointPlace(hike, atEnd = false), endpointPlace(hike, atEnd = true))
+            currentOnEndpoints(endpointPlace(hike, atEnd = false, translate = AppLocalization::translate), endpointPlace(hike, atEnd = true, translate = AppLocalization::translate))
         }
     }
 
@@ -513,13 +514,13 @@ internal fun HikingSheetContent(
                 // drawn first, handed over, then drawn again in case the hand-over cleared what it found on the map.
                 publishTrail(activeHike)
                 currentOnScrubMarker(null)
-                currentOnDirections(endpointPlace(activeHike, atEnd = false))
+                currentOnDirections(endpointPlace(activeHike, atEnd = false, translate = AppLocalization::translate))
                 publishTrail(activeHike)
             },
             onDirectionsEnd = {
                 publishTrail(activeHike)
                 currentOnScrubMarker(null)
-                currentOnDirections(endpointPlace(activeHike, atEnd = true))
+                currentOnDirections(endpointPlace(activeHike, atEnd = true, translate = AppLocalization::translate))
                 publishTrail(activeHike)
             },
             onReverse = {

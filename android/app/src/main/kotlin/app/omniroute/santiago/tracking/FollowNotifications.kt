@@ -77,7 +77,7 @@ internal object FollowNotifications {
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setContentTitle(tr("Following your trip"))
             .setContentIntent(openApp(context))
-            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, tr("Stop"), stopIntent(context)).build())
+            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, tr("Stop guidance"), stopIntent(context)).build())
             .build()
     }
 
@@ -97,7 +97,7 @@ internal object FollowNotifications {
             .setCategory(Notification.CATEGORY_NAVIGATION)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openApp(context))
-            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, tr("Stop"), stopIntent(context)).build())
+            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, tr("Stop guidance"), stopIntent(context)).build())
         if (s == null) return b.setContentTitle(tr("Following your trip")).build()
         val body = FollowText.body(s, now, tr, standalone, AppLocalization.language)
         if (standalone) b.setTimeoutAfter(FollowText.standaloneLifetime(s, now) ?: 1L)

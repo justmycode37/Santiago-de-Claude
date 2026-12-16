@@ -9,6 +9,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MapStylesTest {
+    @Test fun fitLeavesRoomForTheEndControlsInBothDirections() {
+        val ltr = cameraInsets(1080, 2400, 3f, 50f, 420f, controlsAtEnd = true)
+        val rtl = cameraInsets(1080, 2400, 3f, 50f, 420f, controlsAtEnd = true, rtl = true)
+        assertEquals(84 * 3, ltr[2])
+        assertEquals(32 * 3, ltr[0])
+        assertArrayEquals(intArrayOf(ltr[2], ltr[1], ltr[0], ltr[3]), rtl)
+        val narrow = cameraInsets(480, 900, 3f, 0f, 0f, controlsAtEnd = true)
+        assertTrue(narrow[0] + narrow[2] <= 250)
+    }
+
     private val sample = """
         {
           "version":8, "zoom":9, "pitch":12, "bearing":190, "center":[8,47],

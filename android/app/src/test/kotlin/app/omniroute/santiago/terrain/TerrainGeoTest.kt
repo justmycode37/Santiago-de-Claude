@@ -9,6 +9,13 @@ import org.junit.Test
 import kotlin.math.abs
 
 class TerrainGeoTest {
+    @Test fun distancesRoundInsteadOfDroppingNearlyAKilometre() {
+        assertEquals("15 km", TerrainScale.distanceLabel(14999.9))
+        assertEquals("14 km", TerrainScale.distanceLabel(14490.0))
+        assertEquals("7.5 km", TerrainScale.distanceLabel(7499.0))
+        assertEquals("512 m", TerrainScale.distanceLabel(511.8))
+    }
+
     @Test fun compassUsesTheLocalWordForEastAndWestAndWraps() {
         assertEquals("N", terrainDirection(360, "en"))
         assertEquals("N", terrainDirection(22, "de"))

@@ -164,6 +164,7 @@ The timetable starts on {1}. || Der Fahrplan beginnt am {1}. || L’horaire comm
 No later journeys. The timetable ends on {1}. || Keine späteren Verbindungen. Der Fahrplan endet am {1}. || Aucun trajet plus tard. L’horaire se termine le {1}. || Nessun viaggio successivo. L’orario termina il {1}.
 No earlier journeys. The timetable starts on {1}. || Keine früheren Verbindungen. Der Fahrplan beginnt am {1}. || Aucun trajet plus tôt. L’horaire commence le {1}. || Nessun viaggio precedente. L’orario inizia il {1}.
 Leave now || Jetzt || Maintenant || Adesso
+Stop guidance || Navigation beenden || Arrêter le guidage || Termina la navigazione
 Timed with the sender’s settings. Your walks and changes may take longer. || Mit den Einstellungen des Absenders berechnet. Deine Fusswege und Umstiege können länger dauern. || Calculé avec les réglages de l’expéditeur. Vos trajets à pied et correspondances peuvent être plus longs. || Calcolato con le impostazioni del mittente. I tuoi percorsi a piedi e i cambi potrebbero richiedere più tempo.
 Plan with my settings || Mit meinen Einstellungen planen || Planifier avec mes réglages || Pianifica con le mie impostazioni
 Save rides you confirm on this device for fare suggestions. || Bestätigte Fahrten für Tarifvorschläge auf diesem Gerät speichern. || Enregistrez sur cet appareil les trajets que vous confirmez pour obtenir des suggestions de tarifs. || Salva su questo dispositivo le corse confermate per i suggerimenti tariffari.

@@ -12,6 +12,7 @@ import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sinh
 import kotlin.math.sqrt
@@ -440,12 +441,12 @@ internal object TerrainScale {
     }
 
     fun distanceLabel(metres: Double): String = when {
-        metres >= 10_000 -> "${(metres / 1000).toLong()} km"
+        metres >= 10_000 -> "${(metres / 1000).roundToInt()} km"
         metres >= 1000 -> {
             val km = metres / 1000
             if (abs(km - km.toLong()) < 1e-9) "${km.toLong()} km" else String.format(java.util.Locale.ROOT, "%.1f km", km)
         }
-        else -> "${metres.toLong()} m"
+        else -> "${metres.roundToInt()} m"
     }
 
     fun metresPerDp(camera: TerrainCamera, frame: WorldFrame) = camera.unitsPerDp / Mercator.stretch(frame.lat(camera.targetY))

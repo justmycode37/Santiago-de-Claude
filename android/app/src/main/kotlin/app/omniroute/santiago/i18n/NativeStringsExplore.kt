@@ -266,6 +266,8 @@ Bike shop || Velogeschäft || Magasin de vélos || Negozio di biciclette
 Hiking routes and your GPX tracks || Wanderrouten und deine GPX-Tracks || Itinéraires de randonnée et vos traces GPX || Percorsi escursionistici e le tue tracce GPX
 Start of hike || Beginn der Wanderung || Début de la randonnée || Inizio dell’escursione
 End of hike || Ende der Wanderung || Fin de la randonnée || Fine dell’escursione
+Start of {1} || Start von {1} || Départ de {1} || Inizio di {1}
+End of {1} || Ende von {1} || Fin de {1} || Fine di {1}
 That file is too big for a hike. || Diese Datei ist für eine Wanderung zu gross. || Ce fichier est trop volumineux pour une randonnée. || Questo file è troppo grande per un’escursione.
 No track found in that file. || In dieser Datei wurde keine Strecke gefunden. || Aucune trace trouvée dans ce fichier. || Nessuna traccia trovata in questo file.
 No room for more hikes on this device. Delete one of yours to import another. || Auf diesem Gerät ist kein Platz für weitere Wanderungen. Lösche eine eigene, um eine andere zu importieren. || Plus de place pour d’autres randonnées sur cet appareil. Supprimez-en une pour en importer une autre. || Non c’è più spazio per altre escursioni su questo dispositivo. Eliminane una per importarne un’altra.

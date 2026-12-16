@@ -152,7 +152,7 @@ fun JourneyDetails(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)) {
                         Icon(if (following) Icons.Default.Stop else Icons.Default.Navigation, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(tr(if (following) "Stop" else "Start"))
+                        Text(tr(if (following) "Stop guidance" else "Start"))
                     }
                     if (showBell) IconButton(actions.onReminder) {
                         Icon(if (reminded) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone,

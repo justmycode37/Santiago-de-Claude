@@ -134,7 +134,7 @@ fun FollowSheet(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
             )) {
-                Icon(Icons.Filled.Stop, tr("Stop"), Modifier.size(24.dp))
+                Icon(Icons.Filled.Stop, tr("Stop guidance"), Modifier.size(24.dp))
             }
         }
         LinearProgressIndicator(
