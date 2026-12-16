@@ -5,8 +5,9 @@
 // new is kept; what was kept stays, and Settings › Tickets and travelcards can clear it.
 
 import { h, kBtn } from '../../app/sheet.ts';
-import { ticketAmount, ticketMoney } from '../../app/journey-actions.ts';
 import { PRICING_HISTORY, keepTripsWhen, type TicketFare } from '../../pricing-history.ts';
+import { rowPrice, ticketAmount, ticketMoney, type TicketQuote } from '../../journey-extras.ts';
+import { CLASS_KEY } from '../../ticket-class.ts';
 import { SETTINGS } from '../../settings.ts';
 import type { FareRow, FareRowArgs } from '../slots.ts';
 import { load, reloadNote } from '../../lazy.ts';
@@ -22,7 +23,7 @@ import type { ExtensionContext } from '../api.ts';
 function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openSuggestions: (trigger: HTMLElement) => void): FareRow | null {
   const tracking = SETTINGS.prefs().fareTracking;
   if (!tracking) return null;
-  let quote: TicketFare | null = null;
+  let quote: TicketQuote | null = null;
   const fare = h('input'), halfFare = h('input');
   const fullField = h('label', null, 'Full fare (CHF)', fare);
   const reducedField = h('label', null, 'Half Fare (CHF)', halfFare);
@@ -52,16 +53,20 @@ function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openSug
     reducedField.hidden = halfFare.disabled = !reduced;
     const field = reduced ? 'halfFare' : 'fare';
     const rate = reduced ? 'Half Fare' : 'Full fare';
-    const live = ticketAmount(quote?.[field]);
-    const amount = live ? quote?.[field] : previous?.[field];
+    // the price shown is the fare service's in the class the traveller rides in (as the journey's row); the fields
+    // above and the trip history keep second-class prices, as the fare suggestions compare them
+    const cls = CLASS_KEY.get();
+    const livePrice = rowPrice(quote, reduced, cls);
+    const live = !!livePrice;
+    const amount = livePrice ? livePrice.amount : previous?.[field];
     const priceKnown = ticketAmount(amount);
-    const caption = live ? '2nd class' : 'Saved price';
+    const caption = live ? (cls === 1 ? '1st class' : '2nd class') : 'Saved price';
     summary.replaceChildren(...(priceKnown ? [
       h('span', 'ticket-fare-price', ticketMoney(amount)),
       h('span', 'sr-only', ', '), // (read "CHF 20.80, Full fare", not "CHF 20.80Full fare")
       h('span', 'ticket-fare-rate', rate, h('span', live ? 'ticket-fare-class' : null, ' · ' + caption)),
     ] : [hasTicket ? 'Check fare on SBB' : 'Trip fares']));
-    summary.title = live ? 'Standard second-class fare' : '';
+    summary.title = live ? (cls === 1 ? 'Standard first-class fare' : 'Standard second-class fare') : '';
     detail.hidden = live; // the fields already hold the fare
     detail.textContent = live ? ''
       : priceKnown ? `Saved on ${previous?.date}. Enter the price for this trip.`
