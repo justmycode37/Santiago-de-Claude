@@ -15,6 +15,7 @@ import { showToast } from '../toast.ts';
 import { LAYERS } from '../layers.ts';
 import type { ExtensionManifest } from './api.ts';
 import { hadFeaturesBefore } from '../first-visit-rule.ts';
+import { readRaw } from '../store.ts';
 import { askedFor, startWhen } from './start-time.ts';
 import { startSuggestions } from './suggest-ui.ts';
 
@@ -68,7 +69,7 @@ export const EXTENSIONS = createHost({
   catalog: [...CATALOG],
   // a device from before the add-ons, which keeps the features it had (first-visit-rule.ts): a new one has already
   // kept its empty choice, from the <head> (src/inline/first-visit.ts), and starts lean
-  existingDevice: () => hadFeaturesBefore((k) => { try { return localStorage.getItem(k); } catch { return null; } }),
+  existingDevice: () => hadFeaturesBefore((k) => readRaw(k)),
   kante: KANTE,
   onKanteMeta: (fn) => KANTE.onMeta(fn),
   device: {
