@@ -2658,6 +2658,17 @@
         <p class="set-foot" id="favStopsStatus" role="status" hidden></p>
       </div>
 
+      <h2 class="set-head" id="offlineHead">Offline</h2>
+      <div class="set-group" role="group" aria-labelledby="offlineHead">
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h3M8 17h6"/></svg></span>
+          <span class="set-text"><b id="offlineT">Keep timetables for offline use</b><small id="offlineD">The next 3 hours at your stops, the stop nearest you and your saved journeys, for when there is no connection. Kept on this device only.</small></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="offlineTimetables" aria-labelledby="offlineT" aria-describedby="offlineD offlineKept" />
+        </label>
+        <button class="set-reset" id="offlineClear" type="button" hidden>Remove kept timetables</button>
+      </div>
+      <p class="set-foot" id="offlineKept" role="status"></p>
+
       <h2 class="set-head" id="setAccessHead">Walking and accessibility</h2>
       <div class="set-group" role="group" aria-labelledby="setAccessHead">
         <label class="set-row set-choice">
