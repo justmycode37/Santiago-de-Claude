@@ -10,6 +10,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import app.omniroute.santiago.*
 import app.omniroute.santiago.journeys.*
+import app.omniroute.santiago.compat.ClassicTarget
+import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
 import com.google.protobuf.MessageLite
@@ -67,6 +69,35 @@ class PlannerUiTest {
         return PlanResponse.newBuilder().setFrom(bern).setTo(zurich).addJourneys(trip("trip-1", leg)).build()
     }
 
+    private val baseTime = (System.currentTimeMillis() / 1000).toInt()
+    private val tramLine = testLine(Mode.MODE_TRAM, "T", "9", "BERNMOBIL")
+    private fun boardQuay(stop: Place, label: String) =
+        Quay.newBuilder().setStationName(stop.name).setStationId(stop.id).setLabel(label)
+            .setId(stop.id.removePrefix("st:Parent") + ":0:" + label).setPos(stop.pos)
+            .setAccess(if (label == "A") QuayAccess.QUAY_ACCESS_AUTONOMOUS else QuayAccess.QUAY_ACCESS_NOT_ACCESSIBLE)
+            .build()
+
+    private fun board(): DeparturesResponse = DeparturesResponse.newBuilder().setStation(bern).apply {
+        listOf("A" to "Wabern", "B" to "Wankdorf Bahnhof").forEachIndexed { i, (label, headsign) ->
+            val q = boardQuay(bern, label)
+            addQuays(q)
+            val dep = baseTime + 300 + i * 180
+            addDepartures(Departure.newBuilder().setTripId("tram-$label").setSeq(1)
+                .setServiceDate(LocalDate.now(swissZone).toString()).setHeadsign(headsign).setQuayId(q.id)
+                .setDep(dep).setAimedDep(dep - 120).setLine(tramLine).setLive(true))
+        }
+    }.build()
+
+    private fun tram(): Trip {
+        val destination = station("Wabern", "7051", 46.9289, 7.4488)
+        return Trip.newBuilder().setTripId("tram-A").setServiceDate(LocalDate.now(swissZone).toString())
+            .setLine(tramLine).setHeadsign("Wabern")
+            .addCalls(StopCall.newBuilder().setSeq(1).setDep(baseTime + 300).setAimedDep(baseTime + 180)
+                .setLive(true).setQuay(boardQuay(bern, "A")))
+            .addCalls(StopCall.newBuilder().setSeq(2).setArr(baseTime + 900)
+                .setQuay(boardQuay(destination, "D"))).build()
+    }
+
     private fun api() = KanteClient(http = OkHttpClient.Builder().addInterceptor { chain ->
         val req = chain.request()
         val body: MessageLite = when (val name = req.url.pathSegments.last()) {
@@ -84,7 +115,14 @@ class PlannerUiTest {
                 requests += PlanRequest.parseFrom(b.readByteArray())
                 offer()
             }
-            "Departures" -> DeparturesResponse.newBuilder().setStation(bern).build()
+            "Departures" -> board()
+            "GetTrip" -> {
+                val b = Buffer()
+                req.body!!.writeTo(b)
+                b.skip(5)
+                if (TripRequest.parseFrom(b.readByteArray()).id == "tram-A") tram()
+                else throw java.io.IOException("Trip unavailable")
+            }
             else -> throw java.io.IOException("Offline test has no fixture for $name")
         }
         val frame = Buffer()
@@ -235,6 +273,121 @@ class PlannerUiTest {
             assertTrue(model.back())
             assertEquals(Panel.Results, model.panel)
         }
+    }
+
+    private fun awaitText(label: String) {
+        ui.waitUntil(8_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            ui.onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun departureBoardToTripAndBackKeepsTheBoard() {
+        ui.runOnIdle { model.show(bern) }
+        awaitText("Wabern")
+        ui.onNodeWithText("Wankdorf Bahnhof", useUnmergedTree = true).assertExists()
+        screenshot("board")
+        ui.onNodeWithText("Step-free boarding").performClick()
+        ui.onNodeWithText("Wankdorf Bahnhof", useUnmergedTree = true).assertDoesNotExist()
+        ui.onNodeWithText("Wabern", useUnmergedTree = true).performClick()
+        ui.waitUntil(8_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            model.trip?.tripId == "tram-A"
+        }
+        ui.runOnIdle {
+            val current = model.panel as Panel.TripInfo
+            assertEquals(boardQuay(bern, "A").id, current.quayId)
+        }
+        screenshot("tram")
+        ui.onNodeWithText("Follow vehicle").performClick()
+        ui.onNodeWithTag("vehicle-card").assertIsDisplayed()
+        screenshot("tram-follow")
+        ui.runOnIdle {
+            assertTrue(model.explorer.following)
+            model.back()
+            assertFalse(model.explorer.active)
+            assertTrue(model.panel is Panel.TripInfo)
+            model.back()
+            assertEquals(bern, (model.panel as Panel.Board).station)
+        }
+        awaitText("Wabern")
+    }
+
+    @Test fun placesShowAccessibilityAndExpandableWeeklyOpeningTimes() {
+        val place = Place.newBuilder().setName("Café an der Aare").setId("poi:cafe").setPos(bern.pos)
+            .setKind(PlaceKind.PLACE_KIND_POI).setCategory("Café").setDetail("Café · Bahnhofplatz 1")
+            .setInfo(PoiInfo.newBuilder().setOpeningHours("Mo-Fr 08:00-17:00; Sa 09:00-15:30")
+                .setPhone("+41 31 000 00 00").setWebsite("https://example.org/cafe")).build()
+        ui.runOnIdle { model.show(place) }
+        ui.onNodeWithText("Café an der Aare").assertIsDisplayed()
+        ui.onNodeWithText("Opening hours").performClick()
+        ui.onAllNodesWithText("Monday", useUnmergedTree = true).onFirst().assertExists()
+        screenshot("place-open")
+        ui.onNodeWithText("Opening hours").performClick()
+        ui.onNodeWithContentDescription("Save place").performClick()
+        ui.runOnIdle { assertTrue(model.library.places.any { it.place.id == place.id }) }
+    }
+
+    @Test fun addOnLinkAsksBeforeEnablingAndCancellationKeepsPreferences() {
+        val id = CommunityEngine.of(host.get()).allEvents().first().id
+        fun link() {
+            ui.runOnIdle { model.openPanelLink(ClassicTarget.Event(id)) }
+            ui.waitUntil(8_000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                model.offeredAddon != null
+            }
+        }
+        ui.runOnIdle { model.settings.addon("events", null) }
+        link()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.runOnIdle {
+            assertNull(model.offeredAddon)
+            assertNull(model.settings.addons["events"])
+        }
+        link()
+        ui.onNodeWithText("Enable and open").performClick()
+        ui.runOnIdle {
+            assertEquals(true, model.settings.addons["events"])
+            assertEquals("ev:$id", (model.panel as Panel.Addon).selected?.id)
+            model.back()
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h568dp-mdpi")
+    fun compactGermanHomeAndSettingsStayUsable() {
+        ui.runOnIdle { model.settings.chooseLanguage("de") }
+        val lang = app.omniroute.santiago.i18n.AppLocalization.engine(host.get())
+        ui.waitUntil(6_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            val state = lang.state.value
+            state.language == "de" && !state.loading
+        }
+        val state = lang.state.value
+        val paths = host.get().assets.list("public")?.filter { it.startsWith("i18n-") }
+        assertEquals("Loaded ${state.words.size} words from $paths", "Orte suchen", state.words["Search places"])
+        assertEquals("Orte suchen", lang.translate("Search places"))
+        ui.waitForIdle()
+        awaitText("Orte suchen")
+        screenshot("compact-de")
+        ui.runOnIdle { model.push(Panel.Settings) }
+        awaitText("Gehen und Hindernisfreiheit")
+        screenshot("compact-de-settings")
+        ui.runOnIdle { assertTrue(model.back()); model.push(Panel.Options) }
+        awaitText("Fertig")
+        screenshot("compact-de-options")
+        ui.onNodeWithText("Rollstuhl").performScrollTo().performClick()
+        ui.runOnIdle { model.back() }
+    }
+
+    @Test @Config(qualifiers = "w823dp-h392dp-land-mdpi")
+    fun landscapeRouteResultsAndDetailsFitShortDisplay() {
+        ui.runOnIdle { model.origin = bern; model.choose(zurich) }
+        awaitPlan()
+        screenshot("wide-results")
+        ui.onAllNodesWithText("IC 1", substring = true, useUnmergedTree = true).onLast().performClick()
+        ui.waitUntil(3000) { model.panel == Panel.Details }
+        screenshot("wide-detail")
+        ui.onNodeWithText("Start").assertIsDisplayed()
     }
 
     @Test fun switchesAndFavoritesPersist() {

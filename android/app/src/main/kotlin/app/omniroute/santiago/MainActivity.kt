@@ -32,7 +32,6 @@ import app.omniroute.santiago.sports.toSportsFix
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.SantiagoTheme
 import kotlinx.coroutines.launch
-import org.maplibre.android.MapLibre
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<Planner>()
@@ -82,7 +81,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         restoringKey = savedInstanceState?.getString(TASK_KEY)
         enableEdgeToEdge()
-        MapLibre.getInstance(applicationContext)
         Follow.client = model.client
         Follow.restore(this, startService = false)
         setContent {
@@ -197,7 +195,9 @@ class MainActivity : ComponentActivity() {
         val screen = ClassicHandoff.screen(hash)
         val place = if (source.action == Intent.ACTION_SEND || source.data?.scheme.equals("geo", ignoreCase = true))
             sharedIn(hash) else sharedInApprovedLink(source.dataString.orEmpty())
-        if (model.panel == Panel.Intro && hash.isNotBlank()) model.back()
+        // A shared journey bypasses the intro for this launch. Opening a link is
+        // not an answer to the first-visit questions.
+        if (model.panel == Panel.Intro && hash.isNotBlank()) model.stack.removeAt(model.stack.lastIndex)
         when {
             screen != null -> model.openPanelLink(screen)
             hash.matches(Regex("s=[a-zA-Z0-9]{10}")) -> model.openShareId(hash.drop(2))

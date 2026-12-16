@@ -32,6 +32,7 @@ internal class VehicleRenderer3d(private val density: Float) {
         view: MapProjection3d, motion: VehicleMotion, color: Int, index: Int,
         coordinates: DoubleArray, pixels: DoubleArray, scale: Float, zoom: Double,
         canvasWidth: Int, canvasHeight: Int, tunnels: TunnelNetwork?,
+        opacity: Int = 255,
     ): Float {
         val body = motion.body
         val design = body.design ?: return 0f
@@ -73,6 +74,7 @@ internal class VehicleRenderer3d(private val density: Float) {
             if (!car.project(view, body, i, length.toDouble() / density, width, height,
                     plane[rear], plane[rear + 1], plane[front], plane[front + 1])) continue
             car.color = color
+            car.opacity = opacity
             car.underground = tunnels != null && motion.vehicle.line.mode.onRails() &&
                 tunnels.onTunnel(coordinates, index + front)
 
@@ -96,7 +98,7 @@ internal class VehicleRenderer3d(private val density: Float) {
             val car = pool[order[i]]!!
             mesh.build(car, glass)
             if (mesh.count == 0) continue
-            val opacity = if (car.underground) alpha / 2 else alpha
+            val opacity = alpha * car.opacity / if (car.underground) 510 else 255
             brush.style = Paint.Style.FILL
             brush.color = Color.WHITE
             brush.alpha = opacity

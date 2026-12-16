@@ -114,5 +114,5 @@ internal class WebStorage(context: Context) {
         }
     }
 
-    private companion object { const val VERSION = 2 }
+    private companion object { const val VERSION = 3 }
 }

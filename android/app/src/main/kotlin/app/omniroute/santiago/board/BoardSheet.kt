@@ -1,7 +1,7 @@
 package app.omniroute.santiago.board
 
 import app.omniroute.santiago.kante.EngineClock
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,6 +88,7 @@ fun BoardSheet(
     onPlatformChange: ((String?) -> Unit)? = null,
     /** Like [onModel], with the platform filter in force when tapped (null: whole station). */
     onModelAt: ((String?) -> Unit)? = null,
+    onFollowVehicle: ((String, String, Int, kante.v1.Line, String) -> Unit)? = null,
 ) {
     val dataSource = remember(client) { KanteBoardDataSource(client) }
     val palette = rememberBoardPalette()
@@ -487,6 +488,9 @@ fun BoardSheet(
                         DepartureRowItem(
                             row = row,
                             nowSec = nowSec,
+                            onFollow = if (onFollowVehicle != null && row.line != null && !row.cancelled)
+                                ({ onFollowVehicle(row.tripId, row.serviceDate, row.seq, row.line, row.headsign) })
+                            else null,
                             showPlatform = row.platformLabel.isNotBlank() && (
                                 uiState.selectedPlatformKey == null ||
                                     filtered.showingOtherPlatforms ||
@@ -583,6 +587,7 @@ private fun DepartureRowItem(
     row: BoardRow,
     nowSec: Long,
     showPlatform: Boolean,
+    onFollow: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
     val palette = rememberBoardPalette()
@@ -623,7 +628,8 @@ private fun DepartureRowItem(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 60.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onFollow,
+                onLongClickLabel = if (onFollow != null) tr("Follow vehicle") else null)
             .alpha(if (row.cancelled) 0.58f else 1f)
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .semantics(mergeDescendants = true) { contentDescription = rowA11y },

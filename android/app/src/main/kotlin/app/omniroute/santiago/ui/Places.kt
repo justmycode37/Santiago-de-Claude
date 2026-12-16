@@ -20,6 +20,9 @@ import app.omniroute.santiago.*
 import app.omniroute.santiago.journeys.LineBadge
 import app.omniroute.santiago.incoming.placeShareUrl
 import app.omniroute.santiago.kante.*
+import app.omniroute.santiago.journeys.journeyNow
+import app.omniroute.santiago.journeys.swissZone
+import java.time.Instant
 import app.omniroute.santiago.map.lookupStop
 import app.omniroute.santiago.map.nearestStops
 import app.omniroute.santiago.places.*
@@ -56,7 +59,9 @@ internal fun PlaceSheet(model: Planner, place: Place, modifier: Modifier = Modif
     }
     val photo = remember(info) { placePhoto(info.image, info.logo) }
     var photoShown by rememberSaveable(place.id, place.name) { mutableStateOf(false) }
-    val open = remember(info.openingHours) { openState(info.openingHours) }
+    val minute = if (info.openingHours.isBlank()) 0L else journeyNow() / 60L
+    val now = remember(minute) { Instant.ofEpochSecond(minute * 60).atZone(swissZone).toLocalDateTime() }
+    val open = remember(info.openingHours, minute) { openState(info.openingHours, now) }
     val website = remember(info.website) { websiteUrl(info.website) }
     val phone = remember(info.phone) { phoneUri(info.phone) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
@@ -103,7 +108,7 @@ internal fun PlaceSheet(model: Planner, place: Place, modifier: Modifier = Modif
             }
         }
         if (split.address.isNotBlank()) Entry(split.address, Icons.Rounded.Place)
-        if (info.openingHours.isNotBlank()) HoursEntry(info.openingHours, open)
+        if (info.openingHours.isNotBlank()) HoursEntry(info.openingHours, open, now)
         if (phone != null) Entry(phoneText(info.phone), Icons.Rounded.Call, onClick = { model.send(Effect.Browse(phone)) })
         if (website != null) Entry(websiteHost(website), Icons.Rounded.Language,
             onClick = { model.send(Effect.Browse(website)) })

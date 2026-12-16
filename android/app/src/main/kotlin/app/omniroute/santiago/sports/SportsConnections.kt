@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.journeys.LineBadge
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.ui.tr
@@ -88,7 +89,7 @@ fun SportsConnections(
 ) {
     val context = LocalContext.current.applicationContext
     val askedMs = if (request.hasTime()) request.time * 1000L else null
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(EngineClock.nowMs()) }
     val sport = if (request.arriveBy || request.hasOnboard()) null else SportsRows.sportFor(ski, bike, SportsTrips.askedAt(askedMs, now))
     var offer by remember(Same(result), sport) { mutableStateOf<Offer?>(null) }
     val origin = result.from.takeIf { it.hasPos() }?.pos?.ll()
@@ -103,8 +104,8 @@ fun SportsConnections(
     // the rows name the first journey you can still get: once a minute (nothing fetched), only while there is one
     LaunchedEffect(offer != null) {
         while (offer != null) {
-            delay(60_000 - System.currentTimeMillis() % 60_000 + 50)
-            now = System.currentTimeMillis()
+            delay(60_000 - EngineClock.nowMs() % 60_000 + 50)
+            now = EngineClock.nowMs()
         }
     }
 
@@ -146,15 +147,15 @@ private suspend fun work(
     // Ski down first: from an area to outside it, the journeys starting with the lifts down
     val down = SportsTripPlanner.down(context, bike, origin, dest, result.journeysList.map { SportsConnRead.parts(it) })
     if (down != null) {
-        val t = SportsTrips.downAt(askedMs, System.currentTimeMillis(), down.s)
+        val t = SportsTrips.downAt(askedMs, EngineClock.nowMs(), down.s)
         val on = plan(ref(down.valley.at, down.valley.name), request.to, (t / 1000).toInt())
         // (none planned from the valley: Ski there is not asked, as the web's when Ski down has no journeys)
-        if (on != null && SportsRows.downFirst(down, SportsConnRead.conns(on), askedMs, System.currentTimeMillis()) != null)
+        if (on != null && SportsRows.downFirst(down, SportsConnRead.conns(on), askedMs, EngineClock.nowMs()) != null)
             return@withContext Offer.Down(down, SportsConnRead.conns(on), on.journeysList)
     }
     // Ski there: not to a station (the journeys go there), nor when the direct journeys end a short walk away
     if (result.to.id.startsWith("st:")) return@withContext null
-    val tops = SportsTripPlanner.there(context, bike, origin, dest, SportsRows.lastWalkS(direct, askedMs, System.currentTimeMillis()))
+    val tops = SportsTripPlanner.there(context, bike, origin, dest, SportsRows.lastWalkS(direct, askedMs, EngineClock.nowMs()))
     if (tops.isEmpty()) return@withContext null
     val from = request.from
     val got = coroutineScope {

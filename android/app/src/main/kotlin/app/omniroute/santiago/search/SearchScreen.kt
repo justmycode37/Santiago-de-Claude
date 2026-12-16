@@ -31,6 +31,7 @@ import app.omniroute.santiago.ui.*
 import androidx.compose.ui.platform.LocalContext
 import kante.v1.Place
 import kante.v1.PlaceKind
+import app.omniroute.santiago.map.VehicleLineResults
 import kotlinx.coroutines.delay
 
 @Composable
@@ -262,6 +263,17 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                     }
                 }
             } else {
+                if (cat == null && !search.start && search.role == null && model.active == null && saved.isEmpty()) {
+                    item(key = "live-lines") {
+                        VehicleLineResults(query, model.client, model.center, model.bounds,
+                            onExplore = { line, vehicles, box, time ->
+                                keyboard?.hide()
+                                model.back()
+                                model.gesture()
+                                model.explorer.explore(line, vehicles, box, time)
+                            }, userLocation = model.fix?.takeIf { it.current }?.point)
+                    }
+                }
                 if (cat == null && saved.isNotEmpty()) {
                     item { Section("Saved") }
                     items(saved, key = { "saved:" + it.id }) { p ->

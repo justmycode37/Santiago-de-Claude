@@ -2,62 +2,17 @@ package app.omniroute.santiago.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.*
 import app.omniroute.santiago.storage.*
+import app.omniroute.santiago.intro.replayIntroduction
 import java.util.Locale
-
-@Composable
-internal fun Welcome(model: Planner, modifier: Modifier = Modifier) {
-    val settings = model.settings
-    val prefs = settings.prefs
-    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(15.dp))
-        Box(Modifier.size(94.dp).clip(RoundedCornerShape(24.dp)).background(Navy),
-            contentAlignment = Alignment.Center) {
-            Image(painterResource(app.omniroute.santiago.R.mipmap.ic_launcher_foreground), null, Modifier.fillMaxSize())
-        }
-        Spacer(Modifier.height(18.dp))
-        Text("Santiago", fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.1).sp, fontSize = 36.sp)
-        Spacer(Modifier.height(6.dp))
-        Text(tr("Plan a journey, check departures and find your way through Swiss stations."),
-            textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(24.dp))
-        Surface(shape = RoundedCornerShape(20.dp)) {
-            Column {
-                Entry(tr("Language"), Icons.Rounded.Translate, languageName(settings.language),
-                    { model.push(Panel.Language) })
-                Toggle("Step-free", prefs.stepFree, "Avoid stairs and escalators.", Icons.Rounded.Elevator) {
-                    settings.update(prefs.copy(stepFree = it))
-                }
-                Entry(tr("Walking and accessibility"), Icons.Rounded.Tune, onClick = { model.push(Panel.Options) })
-                Entry(tr("Add-ons"), Icons.Rounded.Extension, tr("3D stations, camera, hiking and more"),
-                    { model.push(Panel.Addons) })
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = { model.back() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            Text(tr("Get started"), fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(12.dp))
-        Muted(tr("You can type a starting point or allow location when you need it."))
-    }
-}
 
 private fun languageName(code: String): String {
     val locale = Locale.forLanguageTag(code)
@@ -140,6 +95,7 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
             }
             Section("About")
             Group {
+                Entry(tr("Show the introduction again"), Icons.Rounded.PlayCircle, onClick = { model.replayIntroduction() })
                 Entry("Santiago", Icons.Rounded.Info, "Android · ${BuildConfig.VERSION_NAME}",
                     { model.send(Effect.Browse("https://github.com/justmycode37/Santiago-de-Claude")) })
                 Entry(tr("Classic map"), Icons.Rounded.Layers, tr("Open the web version included in the app."),

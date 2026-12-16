@@ -86,6 +86,7 @@ internal class ProjectedCar {
     var depth = 0.0
         private set
     var color: Int = 0
+    var opacity = 255
     var underground = false
 
     fun project(

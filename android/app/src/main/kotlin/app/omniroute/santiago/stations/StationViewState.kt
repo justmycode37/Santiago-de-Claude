@@ -22,7 +22,9 @@ sealed interface StationPoint {
     /** A way in or out, by name ("Bahnhofplatz"). */
     data class Entrance(val name: String) : StationPoint
     /** A position (WGS 84), on a level when it is known. */
-    data class Coordinate(val latitude: Double, val longitude: Double, val level: Double? = null) : StationPoint
+    data class Coordinate(
+        val latitude: Double, val longitude: Double, val level: Double? = null, val label: String? = null,
+    ) : StationPoint
 }
 
 /** The state of one station view: the model, the walk and the step at hand, the floor in focus, the play-through and the camera. */
@@ -145,7 +147,7 @@ internal class StationViewState(
         null -> "Choose"
         is StationPoint.Platform -> "Platform ${p.ref}" + (p.sector?.let { " · sector $it" } ?: "")
         is StationPoint.Entrance -> p.name
-        is StationPoint.Coordinate -> "Where you are"
+        is StationPoint.Coordinate -> p.label?.takeIf(String::isNotBlank) ?: "Where you are"
     }
 
     fun setEnds(from: StationPoint?, to: StationPoint?) {

@@ -49,6 +49,7 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
             JourneyResults(response, model::details, modifier = Modifier.fillMaxWidth().weight(1f),
                 selected = model.active, onPage = model::page,
                 loading = model.loading, lessOutside = prefs.lessOutside, arriveBy = model.arriveBy,
+                stepFree = prefs.needsStepFree,
                 onLessOutside = { settings.update(prefs.copy(lessOutside = it)); model.route() },
                 onClose = { model.resetRoute() }, onOnboard = { model.push(Panel.Onboard) },
                 from = origin, to = destination, onFilters = { model.push(Panel.Options) },
@@ -93,14 +94,19 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             model.send(Effect.Browse(ticketUrl(from, to, journey)))
         }} else null,
         onStation = { model.show(it.asPlace(), it.label.takeIf(String::isNotBlank)) },
-        onTrain = { model.ride(it.tripId, it.serviceDate) },
+        onTrain = { model.ride(it.tripId, it.serviceDate, it.from.quay.id.ifBlank { it.from.quay.stationId }) },
+        onFollowVehicle = { model.gesture(); model.explorer.followRide(it, journey) },
         onLeg = { model.focusLeg(it) },
         onStep = { leg, step -> model.focusLeg(leg, step) },
         onAr = if (addons["ar"] == true) {{ model.push(Panel.Addon("ar")) }} else null,
         onMore = { more = true },
         onOverview = { model.highlightedLeg = null; model.move(fit = true) },
+        onStationRoute = if (addons["station-3d"] == true) { id, a, b ->
+            model.push(Panel.Station(id, fromPoint = a, toPoint = b))
+        } else null,
         onStationWalk = if (addons["station-3d"] == true) { a, b ->
-            model.push(Panel.Station(a.stationId, a.label, b.label, a.sectors, b.sectors))
+            model.push(Panel.Station(a.stationId, a.label, b.label, a.sectors, b.sectors,
+                fromQuay = a, toQuay = b))
         } else null,
     )
     JourneyDetails(journey, { model.back() }, modifier, actions, saved = saved, reminded = reminded,
@@ -133,6 +139,10 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
     BoardSheet(client = model.client, station = station, onClose = { model.back() },
         onTrip = { model.trip = null; model.push(Panel.TripInfo(it)) }, onDirections = { model.choose(it) },
         onTripAt = { request, quay -> model.trip = null; model.push(Panel.TripInfo(request, quay)) },
+        onFollowVehicle = { tripId, date, seq, line, headsign ->
+            model.gesture()
+            model.explorer.followDeparture(tripId, date, seq, line, headsign, station)
+        },
         onStation = model::station, onWidget = {
             if (!context.pinBoard(station)) model.tell("Add the departures widget from your home screen.")
         }, modifier = modifier, initialPlatform = initial,
@@ -147,6 +157,10 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
 internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier = Modifier) {
     TripSheet(client = model.client, request = panel.request, onClose = { model.back() },
         initialPlatform = panel.quayId,
+        onFollowVehicle = { trip ->
+            model.gesture()
+            model.explorer.followTrip(trip, trip.callsList.firstOrNull { it.quay.id == panel.quayId }?.seq)
+        },
         onStation3D = if (model.settings.addons["station-3d"] == true) { quay, train ->
             model.push(Panel.Station(quay.stationId, to = quay.label.takeIf(String::isNotBlank),
                 toSector = train?.pickSectors?.firstOrNull(), boarding = train))

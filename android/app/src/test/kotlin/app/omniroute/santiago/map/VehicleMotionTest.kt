@@ -11,6 +11,7 @@ import kante.v1.PositionState
 import kante.v1.Span
 import kante.v1.Trip
 import kante.v1.Vehicle
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -71,6 +72,34 @@ class VehicleMotionTest {
         assertEquals(1.0, wayShare(motion, 10.0, 2.0), 0.0)
         assertEquals(0.6, wayShare(Motion.getDefaultInstance(), 10.0, 0.6), 0.0)
         assertEquals(0.0, wayShare(motion, 10.0, Double.NaN), 0.0)
+    }
+
+    @Test fun surveyedTramMarkAnchorsTheCabAndIsScopedToItsLine() {
+        val details = PlatformDetails.read(JSONObject("""{"tramMarks":{"700000,4601000":{
+            "9":[700000,4601001],"10":[700000,4601100]}}}"""))
+        val tram = Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9").build()
+        assertEquals(coord(46.01001, 7.0), details.cabMark(tram, station))
+        assertNull(details.cabMark(tram.toBuilder().setName("10").build(), station))
+        assertNull(details.cabMark(tram.toBuilder().setMode(Mode.MODE_BUS).build(), station))
+        val motion = VehicleMotion(train().setLine(tram).build(), 105, true, details = details)
+        val arrived = motion.sampleAt(5.0)
+        val departed = motion.sampleAt(10.0)
+        assertEquals(46.01001, arrived[2], 1e-7)
+        assertTrue(arrived[0] < arrived[2])
+        assertEquals(arrived[0], departed[0], 1e-7)
+        assertEquals(arrived[2], departed[2], 1e-7)
+    }
+
+    @Test fun onlyFocusedRailShowsTheExactQuaysSignsWithinNinetyMetres() {
+        val details = PlatformDetails.read(JSONObject("""{"sectors":{"700000,4601000":
+            ["8507000","3",[["A",700001,4601000],["B",700100,4601000],["?",1,1]]]}}"""))
+        val selected = VehicleMotion(train().build(), 105, true, details = details)
+        val guide = requireNotNull(selected.approachAt(0.0))
+        assertEquals(listOf("A", "B"), guide.labels.map { it.name })
+        assertTrue(guide.nearby(46.0095, 7.0))
+        assertFalse(guide.nearby(46.0090, 7.0))
+        assertNull(selected.approachAt(10.0))
+        assertNull(VehicleMotion(train().build(), 105, details = details).approachAt(0.0))
     }
 
     @Test fun railCarriagesCanSpanTwoHopsWhileWaitingAtAPlatform() {

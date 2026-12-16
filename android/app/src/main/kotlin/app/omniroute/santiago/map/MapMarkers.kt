@@ -15,6 +15,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import app.omniroute.santiago.kante.lat
+import kante.v1.Coord
+import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.Vehicle
 import kotlinx.coroutines.CoroutineScope
@@ -68,31 +70,46 @@ internal class MapMarkers(
     private var moving = false
     private var data: MapFrame? = null
     private var fleet = VehicleDrawing(emptyList(), 0)
+    private var fleetReceived = 0L
+    private var tripReceived = 0L
     private var renderer: VehicleRenderer3d? = null
     private var load: Job? = null
 
     fun bind(frame: MapFrame) {
         val old = data
         data = frame
-        if (old == null || old.vehicleTime != frame.vehicleTime || old.vehicles != frame.vehicles ||
-            old.route.trip != frame.route.trip) {
+        val changed = old == null || old.vehicleTime != frame.vehicleTime || old.vehicles != frame.vehicles
+        val tripChanged = old == null || old.route.trip != frame.route.trip
+        if (changed || tripChanged || old.overlay != frame.overlay) {
             load?.cancel()
-            val received = SystemClock.elapsedRealtime()
-            if (frame.vehicles.isEmpty() && frame.route.trip == null) {
+            if (changed) fleetReceived = frame.overlay?.line?.received ?: SystemClock.elapsedRealtime()
+            if (tripChanged) tripReceived = SystemClock.elapsedRealtime()
+            val received = fleetReceived
+            val tripAt = tripReceived
+            val overlay = frame.overlay
+            if (frame.vehicles.isEmpty() && frame.route.trip == null && overlay?.focus == null) {
                 fleet = VehicleDrawing(emptyList(), received)
             } else {
                 load = scope.launch {
                     val next = withContext(Dispatchers.Default) {
-                        val trip = frame.route.trip
-                        val selected = trip?.mapVehicle()
+                        val trip = frame.route.trip.takeIf { overlay == null }
+                        val selected = overlay?.focus
+                        val marks = if (selected != null || trip != null || frame.vehicles.any { it.line.mode == Mode.MODE_TRAM })
+                            platformIndex(context.applicationContext)?.details
+                        else null
                         val list = frame.vehicles.asSequence().filter { v ->
-                            (v.hasPoint() && v.point.usable()) || (v.from.usable() && v.to.usable())
+                            (overlay?.key == null || v.key != overlay.key) &&
+                                ((v.hasPoint() && v.point.usable()) || (v.from.usable() && v.to.usable()))
                         }.take(300).map { v ->
                             VehicleMotion(v, frame.vehicleTime,
-                                trip != null && v.tripId == trip.tripId && v.serviceDate == trip.serviceDate)
+                                trip != null && v.tripId == trip.tripId && v.serviceDate == trip.serviceDate,
+                                details = marks)
                         }.toMutableList()
-                        if (selected != null && list.none { it.selected }) {
-                            list.add(VehicleMotion(selected, trip.position.t, true))
+                        // Reserve the focused vehicle even when a busy viewport exceeds the normal cap.
+                        if (selected != null) {
+                            list.add(VehicleMotion(selected.vehicle, selected.time, true, selected.trip, selected.received, marks))
+                        } else if (trip != null && list.none { it.selected }) {
+                            trip.mapVehicle()?.let { list.add(VehicleMotion(it, trip.position.t, true, trip, tripAt, marks)) }
                         }
                         VehicleDrawing(list, received)
                     }
@@ -104,8 +121,10 @@ internal class MapMarkers(
         if (old == null || old.dark != frame.dark || old.heading != frame.heading ||
             old.userLocation != frame.userLocation || old.accuracy != frame.accuracy ||
             old.origin != frame.origin || old.destination != frame.destination ||
-            old.vehicles != frame.vehicles || old.route.trip != frame.route.trip) invalidate()
+            old.vehicles != frame.vehicles || old.route.trip != frame.route.trip || old.overlay != frame.overlay) invalidate()
     }
+
+    fun followPoint(key: VehicleKey, ahead: Double): Coord? = fleet.followPoint(key, ahead)
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)

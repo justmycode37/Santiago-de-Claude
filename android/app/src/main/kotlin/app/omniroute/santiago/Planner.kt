@@ -11,6 +11,7 @@ import app.omniroute.santiago.community.eventPlace
 import app.omniroute.santiago.compat.ClassicHandoff
 import app.omniroute.santiago.compat.ClassicTarget
 import app.omniroute.santiago.stations.StationCatalog
+import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.incoming.Incoming
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
@@ -49,7 +50,9 @@ internal sealed interface Panel {
     data class TripInfo(val request: TripRequest, val quayId: String? = null) : Panel
     data class Station(val id: String, val from: String? = null, val to: String? = null,
                        val fromSector: String? = null, val toSector: String? = null,
-                       val boarding: BoardingCoaches? = null) : Panel
+                       val boarding: BoardingCoaches? = null,
+                       val fromQuay: Quay? = null, val toQuay: Quay? = null,
+                       val fromPoint: StationPoint? = null, val toPoint: StationPoint? = null) : Panel
     data class Addon(val id: String, val selected: Place? = null, val sportsTrip: SportsTripRequest? = null,
                      val transport: Journey? = null, val hikeId: String? = null) : Panel
     data object Results : Panel
@@ -88,7 +91,7 @@ internal class Planner @JvmOverloads constructor(
     val client: KanteClient = KanteClient(),
 ) : AndroidViewModel(app) {
     val storage = WebStorage(app)
-    val settings = Settings(storage)
+    val settings = Settings(storage, app)
     val library = Library(storage)
     private val taskStore = TaskStore(app)
     val taskKey get() = taskStore.key
@@ -147,6 +150,7 @@ internal class Planner @JvmOverloads constructor(
     var lockPosition by mutableStateOf(false)
     var faceForward by mutableStateOf(false)
     var waitingFor by mutableStateOf<Locate?>(null)
+    val explorer = VehicleExplorer()
     var live by mutableStateOf<VehiclesResponse?>(null)
     var liveError by mutableStateOf(false)
     var query by mutableStateOf("")
@@ -194,7 +198,10 @@ internal class Planner @JvmOverloads constructor(
         val state = taskStore.restore(restoreKey)
         if (state != null && settings.onboarded) restoreTask(state)
         if (camera == null) move(center, zoom, bearing, tilt, animate = false)
-        if (!settings.onboarded && panel == null) push(Panel.Intro)
+        if (!settings.onboarded && panel == null) {
+            if (!storage.needsImport) storage["onboarding"] = "started"
+            push(Panel.Intro)
+        }
         ready = true
     }
 
@@ -278,6 +285,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun push(next: Panel) {
+        explorer.close()
         if (next is Panel.Addon && next.id in setOf("events", "places")) settings.toggleOverlays(true)
         if (panel != next) stack.add(next)
         sheetFraction = when (next) {
@@ -290,6 +298,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun back(): Boolean {
+        if (explorer.back()) return true
         if (pinTarget != null) { pinTarget = null; pinRole = null; return true }
         if (waitingFor != null) { waitingFor = null; locateTimeout?.cancel(); return true }
         val old = panel ?: return false
@@ -369,6 +378,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun home() {
+        explorer.close()
         if (stack.any { it is Panel.Addon && (it.id == "events" || it.id == "places") })
             settings.captureCommunitySettings(getApplication())
         pinJob?.cancel()
@@ -638,9 +648,15 @@ internal class Planner @JvmOverloads constructor(
         if (destination != null) route() else search(false)
     }
 
-    fun ride(tripId: String, serviceDate: String) {
+    fun inspectVehicle(vehicle: Vehicle) {
+        if (vehicle.tripId.isBlank()) return
+        gesture()
+        explorer.inspect(vehicle, live?.t)
+    }
+
+    fun ride(tripId: String, serviceDate: String, quayId: String? = null) {
         trip = null
-        push(Panel.TripInfo(TripRequest.newBuilder().setId(tripId).setDate(serviceDate).build()))
+        push(Panel.TripInfo(TripRequest.newBuilder().setId(tripId).setDate(serviceDate).build(), quayId))
     }
 
     fun resumeDirections(state: FollowState) {
@@ -782,6 +798,13 @@ internal class Planner @JvmOverloads constructor(
             lastRefreshMs = now
             liveStaleAt = null
         } else if (now - lastRefreshMs > 75_000L) liveStaleAt = lastRefreshMs
+        highlightedLeg?.let { index ->
+            val old = selected.legsList.getOrNull(index)
+            val new = result.selected.legsList.getOrNull(index)
+            if (selected.legsCount != result.selected.legsCount || old == null || new == null ||
+                old.hasWalk() != new.hasWalk() || old.walk.geometry != new.walk.geometry ||
+                old.ride.tripId != new.ride.tripId) highlightedLeg = null
+        }
         plan = result.plan
         active = result.selected
     }
@@ -943,7 +966,11 @@ internal class Planner @JvmOverloads constructor(
     }
 
     suspend fun vehicles(box: BBox) {
-        if (metres(box.southWest, box.northEast) > 119_000) return
+        if (metres(box.southWest, box.northEast) > 119_000) {
+            live = null
+            liveError = false
+            return
+        }
         while (currentCoroutineContext().isActive) {
             try {
                 client.streamVehicles(StreamVehiclesRequest.newBuilder().setBbox(box).build()).collect {

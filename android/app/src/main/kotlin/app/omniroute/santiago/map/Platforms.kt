@@ -91,6 +91,7 @@ internal class Platforms private constructor(
     private val refNames: List<String>,
     private val bearings: ShortArray,
     private val levels: Map<Int, Float>,
+    val details: PlatformDetails,
 ) {
     private val searchable by lazy { names.map(::normalize) }
     val size get() = ids.size
@@ -264,7 +265,8 @@ internal class Platforms private constructor(
                 y = lat[first[stop]]
             }
             require(columns.none { it.hasRemaining() })
-            return Platforms(names, ids, modes, first, lng, lat, refs, refNames, bearings, levels)
+            return Platforms(names, ids, modes, first, lng, lat, refs, refNames, bearings, levels,
+                PlatformDetails.read(header))
         }
 
         private fun ByteBuffer.delta(): Int = varint().let { (it ushr 1) xor -(it and 1) }

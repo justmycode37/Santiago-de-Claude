@@ -10,7 +10,7 @@ internal const val HIKES_KEY = "ext:hiking:hikes"
 internal val libraryKeys = setOf("saved-places-v1", "saved-journeys-v1", "search-history-v1")
 internal val standardKeys = libraryKeys + setOf(
     "app-settings", "app-language", "theme", "onboarding", "app-extensions",
-    "lastLocation", "mapView", "timeMode", "eventsOn",
+    "lastLocation", "mapView", "timeMode", "eventsOn", "event-preferences",
 )
 internal val extensionKeys = setOf(
     PROFILE_STORAGE_KEY, TRIPS_STORAGE_KEY, HIKES_KEY,

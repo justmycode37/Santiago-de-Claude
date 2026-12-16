@@ -8,6 +8,8 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.coord
+import kante.v1.Coord
 import kante.v1.Vehicle
 import org.maplibre.android.maps.MapLibreMap
 import kotlin.math.abs
@@ -32,6 +34,7 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         val label = RectF()
         var show = false
         var moving = false
+        var opacity = 255
         var halfWidth = 0f
         var raised = false
     }
@@ -56,6 +59,19 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
     private val used = ArrayList<RectF>()
     private val shadow = 0x550a1220
     private val ink = 0xff14161a.toInt()
+    private val selected = pieces.lastOrNull { it.motion.selected }?.motion
+    private val aim = DoubleArray(selected?.len ?: 0)
+
+    /** The camera follows the actual joints' centre, even outside the last drawn frame. */
+    fun followPoint(key: VehicleKey, ahead: Double): Coord? {
+        val motion = selected?.takeIf { it.vehicle.key == key } ?: return null
+        val age = SystemClock.elapsedRealtime() - (motion.receivedAt ?: received)
+        if (age >= VEHICLE_EXPIRE_MS) return null
+        val seconds = motion.elapsedAt(EngineClock.engineNow(), age) + ahead
+        motion.sample(seconds, aim, 0)
+        if (aim[0] !in -85.0..85.0 || aim[1] !in -180.0..180.0) return null
+        return coord(aim[0], aim[1]).takeIf { it.usable() }
+    }
 
     fun draw(
         canvas: Canvas,
@@ -68,17 +84,35 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         bodies: VehicleRenderer3d?,
         tunnels: TunnelNetwork?,
     ): Boolean {
-        val age = SystemClock.elapsedRealtime() - received
         drawn = false
         animating = false
-        if (pieces.isEmpty() || age > 120_000) return false
+        if (pieces.isEmpty()) return false
+        val now = SystemClock.elapsedRealtime()
         val engineNow = EngineClock.engineNow()
+        var available = false
         for (item in pieces) {
+            val age = now - (item.motion.receivedAt ?: received)
+            item.show = false
+            item.opacity = when {
+                age >= VEHICLE_EXPIRE_MS -> 0
+                !item.motion.selected && selected != null -> 95
+                age >= VEHICLE_DIM_MS -> 135
+                item.motion.estimate -> 178
+                else -> 255
+            }
+            if (item.opacity == 0) continue
+            available = true
             val seconds = item.motion.elapsedAt(engineNow, age)
             item.moving = item.motion.sample(seconds, coordinates, item.offset)
+            if (item.motion.selected && zoom >= 17 && age < VEHICLE_DIM_MS) {
+                val approach = item.motion.approachAt(seconds)
+                if (approach != null && approach.nearby(coordinates[item.offset], coordinates[item.offset + 1])) {
+                    drawSectors(canvas, map, approach, density, dark, item)
+                }
+            }
         }
+        if (!available) return false
         map.projection.toScreenLocations(coordinates, pixels)
-        val alpha = if (age > 45_000) 135 else 255
         val lift = (sin(Math.toRadians(tilt)) * pxPerMetre * 2.7).toFloat().coerceAtMost(16 * density)
         val border = if (dark) ink else Color.WHITE
         val view = if (bodies == null) null else
@@ -86,6 +120,7 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         bodies?.begin()
 
         for (item in pieces) {
+            if (item.opacity == 0) continue
             item.label.setEmpty()
             item.halfWidth = 0f
             item.raised = false
@@ -100,13 +135,13 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
                 if (view != null && bodies != null) {
                     val color = if (dark) item.night else item.bg
                     item.halfWidth = bodies.add(view, item.motion, color, index, coordinates, pixels,
-                        pxPerMetre, zoom, canvas.width, canvas.height, tunnels)
+                        pxPerMetre, zoom, canvas.width, canvas.height, tunnels, item.opacity)
                     item.raised = item.halfWidth > 0
                 }
-                if (!item.raised) drawCars(canvas, item, dark, density, pxPerMetre, lift, alpha)
+                if (!item.raised) drawCars(canvas, item, dark, density, pxPerMetre, lift, item.opacity)
             }
         }
-        bodies?.draw(canvas, dark, alpha)
+        bodies?.draw(canvas, dark, 255)
         for (item in pieces) if (item.motion.selected && item.show) {
             brush.style = Paint.Style.STROKE
             brush.strokeWidth = density * 3
@@ -124,6 +159,7 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         for (i in pieces.indices.reversed()) {
             val item = pieces[i]
             if (!item.show || (!item.motion.selected && item.halfWidth > 0f && zoom < 16)) continue
+            val alpha = item.opacity
             val label = if (zoom >= 17) item.full else item.motion.label
             val w = max(h, text.measureText(label) + density * 10)
             val x = pixels[item.offset].toFloat()
@@ -151,6 +187,27 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         }
         drawn = true
         return true
+    }
+
+    /** ATLAS locates the individual signs. Never infer a continuous kerb from their positions. */
+    private fun drawSectors(canvas: Canvas, map: MapLibreMap, approach: PlatformApproach, dp: Float,
+                            dark: Boolean, item: Drawn) {
+        map.projection.toScreenLocations(approach.coordinates, approach.pixels)
+        text.textSize = 11f * dp
+        text.strokeWidth = 3f * dp
+        text.strokeJoin = Paint.Join.ROUND
+        for (i in approach.labels.indices) {
+            val x = approach.pixels[2 * i].toFloat()
+            val y = approach.pixels[2 * i + 1].toFloat() - 3 * dp
+            if (x !in 0f..canvas.width.toFloat() || y !in 0f..canvas.height.toFloat()) continue
+            val letter = approach.labels[i].name
+            text.style = Paint.Style.STROKE
+            text.color = if (dark) ink else Color.WHITE
+            canvas.drawText(letter, x, y, text)
+            text.style = Paint.Style.FILL
+            text.color = if (dark) item.night else item.day
+            canvas.drawText(letter, x, y, text)
+        }
     }
 
     private fun drawCars(

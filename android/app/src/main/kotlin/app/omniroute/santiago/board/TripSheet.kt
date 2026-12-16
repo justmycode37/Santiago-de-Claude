@@ -87,6 +87,7 @@ fun TripSheet(
     onCoaches: ((BoardingCoaches?) -> Unit)? = null,
     /** Ask transport.opendata.ch (public, keyless) where the engine has no coach order or crowding forecast. */
     publicData: Boolean = true,
+    onFollowVehicle: ((Trip) -> Unit)? = null,
 ) {
     val dataSource = remember(client) { KanteBoardDataSource(client) }
     val publicSource = remember(publicData) { if (publicData) OpendataTrainSource() else null }
@@ -112,7 +113,7 @@ fun TripSheet(
             val loaded = dataSource.getTrip(request)
             val loadedAt = System.currentTimeMillis()
             val pos = if (loaded.hasPosition()) {
-                advancePosition(loaded.position, loaded.callsList, loadedAt / 1000L)
+                advancePosition(loaded.position, loaded.callsList, EngineClock.fromPhone(loadedAt) / 1000L)
             } else {
                 null
             }
@@ -368,6 +369,17 @@ fun TripSheet(
                                 trip = trip,
                                 summary = statusSummary,
                                 palette = palette,
+                            )
+                        }
+                    }
+
+                    if (onFollowVehicle != null && !trip.cancelled && !isTripEnded(trip, advancedPos)) {
+                        item(key = "follow_vehicle") {
+                            androidx.compose.material3.AssistChip(
+                                onClick = { onFollowVehicle(trip) },
+                                label = { Text(tr("Follow vehicle")) },
+                                leadingIcon = { Icon(Icons.Rounded.DirectionsTransit, contentDescription = null) },
+                                modifier = Modifier.padding(horizontal = 16.dp),
                             )
                         }
                     }

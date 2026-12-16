@@ -107,10 +107,10 @@ internal fun OpenLine(state: OpenState, modifier: Modifier = Modifier) {
 
 /** The hours: the open state (when understood) and the week, folded away until asked for; else as mapped. */
 @Composable
-internal fun HoursEntry(openingHours: String, state: OpenState?) {
+internal fun HoursEntry(openingHours: String, state: OpenState?, now: java.time.LocalDateTime = swissNow()) {
     val lines = remember(openingHours) { weekLines(openingHours) }
     var expanded by rememberSaveable(openingHours) { mutableStateOf(false) }
-    val today = remember(lines) { todayLine(lines) }
+    val today = remember(lines, now.toLocalDate()) { todayLine(lines, now) }
     Row(Modifier.fillMaxWidth().animateContentSize()
         .then(if (lines.isNotEmpty()) Modifier.clickable(role = Role.Button) { expanded = !expanded } else Modifier)
         .semantics { if (lines.isNotEmpty()) stateDescription = if (expanded) "expanded" else "collapsed" }

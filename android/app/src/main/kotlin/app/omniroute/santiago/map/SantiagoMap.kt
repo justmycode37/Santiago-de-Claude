@@ -1,6 +1,8 @@
 package app.omniroute.santiago.map
 
 import android.os.Bundle
+import android.util.Log
+import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -121,6 +123,7 @@ fun SantiagoMap(
     state: SantiagoMapState = rememberSantiagoMapState(),
     platformStationId: String? = null,
     selectedPlatform: String? = null,
+    explorer: VehicleExplorer? = null,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -128,21 +131,37 @@ fun SantiagoMap(
     val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"), tr("Stop"))
     val platform = if (platformStationId.isNullOrBlank() || selectedPlatform.isNullOrBlank()) null
         else PlatformSelection(platformStationId, selectedPlatform.trim())
+    val overlay = explorer?.overlay
     val frame = MapFrame(
         dark, satellite, origin, destination, RouteInput(journey, trip, dark, activeLeg, labels),
-        userLocation, heading, vehicles, places, selectedPlace, platform, camera, topInset, bottomInset, trails, vehicleTime,
+        userLocation, heading, overlay?.line?.vehicles ?: vehicles, places, selectedPlace, platform, camera, topInset,
+        bottomInset, trails, overlay?.line?.time ?: vehicleTime,
         rotateGestures, buildings, hiking, stations3d, relief, accuracy, tr("Could not load the map. Check your connection."),
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
-        onCameraChanged, onPlatform, onPinMove, { stationCredits = it },
+        onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay,
     )
     Box(modifier) {
         key(state) {
-            AndroidView(
+            AndroidView<View>(
                 modifier = Modifier.fillMaxSize().semantics { contentDescription = description },
-                factory = { MapSurface(it, state.snapshot, frame) },
+                // MapSurface owns initialization. Missing ABIs or an unavailable GL runtime
+                // must leave search, saved items, timetables and the classic map reachable.
+                factory = { context ->
+                    fun unavailable(failure: Throwable): View {
+                        Log.w("SantiagoMap", "Native map unavailable: ${failure.javaClass.simpleName}")
+                        return View(context).apply { post { if (isAttachedToWindow) frame.onFailure(NO_MAP_RUNTIME) } }
+                    }
+                    try {
+                        MapSurface(context, state.snapshot, frame)
+                    } catch (failure: LinkageError) {
+                        unavailable(failure)
+                    } catch (failure: RuntimeException) {
+                        unavailable(failure)
+                    }
+                },
                 onReset = null,
-                onRelease = { it.release() },
-                update = { it.bind(lifecycle, frame) },
+                onRelease = { (it as? MapSurface)?.release() },
+                update = { (it as? MapSurface)?.bind(lifecycle, frame) },
             )
         }
         if (showAttribution) {
@@ -210,6 +229,8 @@ private fun MapAttribution(
     )
 }
 
+internal const val NO_MAP_RUNTIME = "The native map is unavailable."
+
 internal class MapFrame(
     val dark: Boolean,
     val satellite: Boolean,
@@ -246,6 +267,8 @@ internal class MapFrame(
     val onPlatform: (Place, String) -> Unit,
     val onPinMove: ((Boolean, Coord) -> Unit)?,
     val onStationCredits: (List<String>) -> Unit,
+    val explorer: VehicleExplorer?,
+    val overlay: VehicleOverlay?,
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL

@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.omniroute.santiago.community.CommunityEngine
+import app.omniroute.santiago.community.EventFilters
+import app.omniroute.santiago.fares.FareHistoryStore
 import app.omniroute.santiago.community.CommunityLayers
 import app.omniroute.santiago.community.communityGroupKeys
 import app.omniroute.santiago.kante.coord
@@ -132,7 +134,8 @@ internal data class Preferences(
     }
 }
 
-internal class Settings(private val storage: WebStorage) {
+internal class Settings(private val storage: WebStorage, context: Context? = null) {
+    private val application = context?.applicationContext
     var prefs by mutableStateOf(Preferences())
         private set
     var language by mutableStateOf("en")
@@ -149,11 +152,23 @@ internal class Settings(private val storage: WebStorage) {
 
     fun load() {
         prefs = Preferences.read(storage.json("app-settings"))
+        // Before central settings, the web app stored its event tags as an array.
+        if (storage["app-settings"] == null) storage["event-preferences"]?.let { raw ->
+            val tags = runCatching { JSONArray(raw) }.getOrNull() ?: return@let
+            val old = (0 until tags.length()).mapTo(mutableSetOf()) { tags.optString(it) }
+            prefs = prefs.copy(newcomer = "newcomers" in old || "language" in old,
+                lowVision = "blind-low-vision" in old, freeFood = "free-food" in old,
+                women = "women" in old, adaptiveSport = "adaptive-sport" in old)
+        }
         overlays = storage["eventsOn"] == "1"
         language = storage["app-language"]?.takeIf { it.length in 2..16 } ?: "en"
         theme = storage["theme"]?.takeIf { it == "light" || it == "dark" } ?: "system"
-        onboarded = storage["onboarding"] == "done" ||
-            listOf("app-settings", "app-language", "theme", "lastLocation").any { storage[it] != null }
+        onboarded = when (storage["onboarding"]) {
+            "started" -> false
+            "done" -> true
+            else -> listOf("app-settings", "app-language", "theme", "lastLocation", "event-preferences")
+                .any { storage[it] != null }
+        }
         val switches = storage.json("app-extensions").optJSONObject("on")
         addons = when {
             switches != null -> switches.keys().asSequence().associateWith { switches.optBoolean(it) }
@@ -202,8 +217,13 @@ internal class Settings(private val storage: WebStorage) {
     }
 
     fun update(next: Preferences) {
+        val before = prefs
         prefs = next
         storage["app-settings"] = next.encode(storage.json("app-settings")).toString()
+        if (before.newcomer != next.newcomer || before.lowVision != next.lowVision || before.women != next.women ||
+            before.freeFood != next.freeFood || before.adaptiveSport != next.adaptiveSport) {
+            application?.let(::applyCommunitySettings)
+        }
     }
 
     fun chooseLanguage(next: String) {
@@ -229,10 +249,16 @@ internal class Settings(private val storage: WebStorage) {
     }
 
     fun reset() {
-        storage["app-settings"] = null
-        rememberTimeMode(false)
         prefs = Preferences()
+        storage["app-settings"] = prefs.encode(JSONObject()).toString()
+        rememberTimeMode(false)
         chooseTheme("system")
+        application?.let { app ->
+            val fare = FareHistoryStore.from(app)
+            if (fare.profile().hasHalfFare == true) fare.setHalfFare(false)
+            CommunityEngine.of(app).settings.setFilters(EventFilters())
+            applyCommunitySettings(app)
+        }
     }
 
     private fun saveAddons() {

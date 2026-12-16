@@ -1,20 +1,28 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.journeys.arrival
+import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.HOP_PRECISION
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.storage.metres
 import kante.v1.Coord
 import kante.v1.HopWay
+import kante.v1.Mode
 import kante.v1.Motion
+import kante.v1.Onward
 import kante.v1.PositionState
 import kante.v1.Trip
 import kante.v1.Vehicle
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.ln1p
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 /** Kante's time fraction becomes distance after acceleration and braking (src/live.ts wayShare). */
@@ -75,15 +83,59 @@ private class Track(val points: List<Coord>, val way: HopWay) {
     }
 }
 
-private fun track(way: HopWay, from: Coord? = null, to: Coord? = null): Track? {
+private fun track(
+    way: HopWay, from: Coord? = null, to: Coord? = null, full: List<Coord>? = null,
+    startMark: Coord? = null, endMark: Coord? = null,
+): Track? {
+    fun joined(line: List<Coord>, shape: HopWay): Track? {
+        val a = startMark?.takeIf { (!shape.hasSpan() || shape.span.start <= 0) && metres(it, line.first()) <= 5.0 }
+        val b = endMark?.takeIf { (!shape.hasSpan() || shape.span.end >= 1) && metres(it, line.last()) <= 5.0 }
+        val points = if (a == null && b == null) line else line.toMutableList().apply {
+            if (a != null) this[0] = a
+            if (b != null) this[lastIndex] = b
+        }
+        return Track(points, shape).takeIf { it.valid }
+    }
     val decoded = decodePath(way.path, HOP_PRECISION)
     if (decoded.size >= 2 && decoded.all { it.usable() }) {
-        Track(decoded, way).takeIf { it.valid }?.let { return it }
+        joined(decoded, way)?.let { return it }
+    }
+    if (full != null && full.size >= 2 && full.all { it.usable() }) {
+        joined(full, way.toBuilder().clearSpan().build())?.let { return it }
     }
     if (from != null && to != null && from.usable() && to.usable() && from != to) {
-        return Track(listOf(from, to), HopWay.getDefaultInstance()).takeIf { it.valid }
+        return joined(listOf(from, to), HopWay.getDefaultInstance())
     }
     return null
+}
+
+// Ease a bus away from its endpoints instead of extending its body into an unmapped street.
+private fun easeAtStop(x: Double, half: Double): Double {
+    val scale = half / 3
+    return if (scale <= 0 || x > scale * 30) max(0.0, x) else scale * ln1p(exp(x / scale))
+}
+
+private fun cabWeight(distance: Double) =
+    if (distance >= 100.0) 0.0 else (1 + cos(Math.PI * distance / 100.0)) / 2
+
+/** For a trip outside the live viewport the path is precision 7 and indexed by calls, not stop IDs. */
+private class TripTracks(trip: Trip, vehicle: Vehicle) {
+    private val path = decodePath(trip.path)
+    private val calls = trip.callsList
+    private val offsets = trip.pathAtList
+    private val here = calls.indexOfFirst { it.seq == trip.position.seq }
+    private val to = if (vehicle.from == vehicle.to) here else calls.indexOfFirst { it.seq == vehicle.nextSeq }
+
+    private fun segment(first: Int, last: Int): List<Coord>? {
+        if (first < 0 || last <= first) return null
+        val start = offsets.getOrNull(first) ?: return null
+        val end = offsets.getOrNull(last) ?: return null
+        if (start < 0 || end <= start || end >= path.size) return null
+        return path.subList(start, end + 1)
+    }
+    val behind = segment((here - 1 downTo 0).firstOrNull { !calls[it].skipped } ?: -1, here)
+    val current = segment(here, to)
+    val onward = if (vehicle.hasOnward()) segment(to, calls.indexOfFirst { it.seq == vehicle.onward.nextSeq }) else null
 }
 
 /** Precompute the three neighbouring hops once per stream update. Frame samples allocate no coordinates. */
@@ -91,15 +143,31 @@ internal class VehicleMotion(
     val vehicle: Vehicle,
     private val engineTime: Int?,
     val selected: Boolean = false,
+    sourceTrip: Trip? = null,
+    val receivedAt: Long? = null,
+    details: PlatformDetails? = null,
 ) {
     val body = VehicleBodies.forLine(vehicle.line)
     val len = 2 * (body.cars + 2)
     val label = lineLabel(vehicle.line)
     val colors = lineColors(vehicle.line, vehicle.headsign)
-    private val previous = track(vehicle.behind)?.takeIf { it.endsAtStop }
-    private val current = track(vehicle.way, vehicle.from, vehicle.to)
-    private val next = if (vehicle.hasOnward()) track(vehicle.onward.way, vehicle.to, vehicle.onward.to) else null
+    val estimate = sourceTrip != null
+    private val previous: Track?
+    private val current: Track?
+    private val next: Track?
     private val atStop = vehicle.from == vehicle.to
+    private val road = vehicle.line.mode == Mode.MODE_BUS || vehicle.line.mode == Mode.MODE_ON_DEMAND
+    private val originBar = details?.cabMark(vehicle.line, vehicle.from)
+    private val targetBar = details?.cabMark(vehicle.line, vehicle.to)
+    private val onwardBar = details?.cabMark(vehicle.line, vehicle.onward.to)
+    init {
+        val trip = sourceTrip?.takeIf { it.path.isNotBlank() }?.let { TripTracks(it, vehicle) }
+        previous = track(vehicle.behind, full = trip?.behind, endMark = originBar)?.takeIf { it.endsAtStop }
+        current = track(vehicle.way, vehicle.from, vehicle.to, trip?.current, originBar, targetBar)
+        next = if (vehicle.hasOnward())
+            track(vehicle.onward.way, vehicle.to, vehicle.onward.to, trip?.onward, targetBar, onwardBar)
+        else null
+    }
     private val hasPoint = vehicle.hasPoint() && vehicle.point.usable()
     private val initial = if (hasPoint) vehicle.point else vehicle.from
     private val fallbackBearing = Math.toRadians(vehicle.heading.toDouble().takeIf { it.isFinite() } ?: 0.0)
@@ -108,9 +176,21 @@ internal class VehicleMotion(
     private val span = arrival - departure
     private val answer = engineTime?.takeIf { it != 0 }?.toUInt()?.toDouble()
         ?: (departure + max(span, 0.0) * vehicle.frac)
+    private val here = approach(vehicle.to, details)
+    private val there = if (next == null) null else approach(vehicle.onward.to, details)
     // With neither a direction nor a way the line badge can still be shown at the reported point.
     val hasDirection = current != null || previous != null || next != null ||
         (vehicle.hasHeading() && vehicle.heading.isFinite())
+
+    private fun approach(point: Coord, details: PlatformDetails?): PlatformApproach? {
+        if (!selected || vehicle.line.mode != Mode.MODE_RAIL || !point.usable()) return null
+        return details?.signsAt(point)?.let { PlatformApproach(point, it) }
+    }
+
+    private fun onwardAt(now: Double) = next != null && (atStop || now >= arrival) &&
+        now >= vehicle.onward.dep.toUInt().toDouble()
+
+    fun approachAt(seconds: Double): PlatformApproach? = if (onwardAt(answer + seconds)) there else here
 
     /**
      * A board trip and the live fleet have independent answer times. Account for time in transit
@@ -125,7 +205,7 @@ internal class VehicleMotion(
         val now = answer + seconds
         val onward = vehicle.onward
         val onwardStart = onward.dep.toUInt().toDouble()
-        val active = next != null && (atStop || now >= arrival) && now >= onwardStart
+        val active = onwardAt(now)
         val line: Track?
         val behind: Track?
         val ahead: Track?
@@ -156,13 +236,33 @@ internal class VehicleMotion(
             moving = false
         }
         if (line != null) {
-            if (atStop && !active && hasPoint) {
+            val half = body.length / 2
+            var center = position
+            // A marked tram reaches the stop with its cab. Blend over the last and first 100 m
+            // so the same surveyed point anchors the arrival, dwell and departure.
+            val fromMark = if (active) targetBar else originBar
+            val toMark = if (active) onwardBar else targetBar
+            if (atStop && !active && targetBar != null) center -= half
+            else if (fromMark != null || toMark != null) {
+                val a = if (fromMark != null && line.startsAtStop) cabWeight(position) else 0.0
+                val b = if (toMark != null && line.endsAtStop) cabWeight(line.length - position) else 0.0
+                center -= half * min(1.0, a + b)
+            }
+            if (road) {
+                if (behind == null) center = half + easeAtStop(center - half, half)
+                if (ahead == null) {
+                    val limit = max(half, line.length - half)
+                    center = limit - easeAtStop(limit - center, half)
+                }
+            }
+            if (atStop && !active && hasPoint && targetBar == null && !road) {
                 out[start] = initial.lat
                 out[start + 1] = initial.lon
-            } else line.write(position, out, start)
+            } else if (center < 0 && behind != null) behind.write(behind.length + center, out, start)
+            else line.write(center, out, start)
             for (i in 0..body.cars) {
                 val at = start + 2 + 2 * i
-                val metres = position + body.joint(i)
+                val metres = center + body.joint(i)
                 when {
                     metres < 0 && behind != null -> behind.write(behind.length + metres, out, at)
                     metres > line.length && ahead != null -> ahead.write(metres - line.length, out, at)
@@ -186,14 +286,32 @@ internal class VehicleMotion(
 
 /** The vehicle selected from a departures board stays visible outside the live layer's normal zoom range. */
 internal fun Trip.mapVehicle(): Vehicle? {
-    if (cancelled || !hasPosition() || position.state == PositionState.POSITION_STATE_ENDED ||
-        position.state == PositionState.POSITION_STATE_BEFORE_START) return null
     val p = position
-    if (!p.point.usable() && (!p.from.usable() || !p.to.usable())) return null
+    val standing = p.state == PositionState.POSITION_STATE_AT
+    if (cancelled || !hasPosition() || (!standing && p.state != PositionState.POSITION_STATE_BETWEEN)) return null
+    val here = callsList.firstOrNull { it.seq == p.seq }
+    val next = callsList.firstOrNull {
+        !it.skipped && if (!standing && p.hasNextSeq()) it.seq == p.nextSeq else it.seq > p.seq
+    }
+    val from = p.from.takeIf { it.usable() } ?: here?.quay?.pos?.takeIf { it.usable() } ?: p.point
+    val to = if (standing) from else p.to.takeIf { it.usable() } ?: next?.quay?.pos ?: p.to
+    if (!p.point.usable() && (!from.usable() || !to.usable())) return null
+    val leaves = if (p.hasDep()) p.dep else here?.departure
+    val arrives = if (p.hasArr()) p.arr else if (standing) here?.arrival else next?.arrival
     val v = Vehicle.newBuilder().setLine(line).setHeadsign(headsign).setTripId(tripId).setServiceDate(serviceDate)
-        .setLive(live).setFrom(p.from).setTo(p.to).setArr(p.arr).setDep(p.dep).setFrac(p.frac)
-        .setWay(p.way).setBasis(p.basis).setNextSeq(p.nextSeq)
-    if (p.hasPoint()) v.point = p.point
+        .setLive(live).setFrom(from).setTo(to).setArr(arrives ?: 0).setDep(leaves ?: 0).setFrac(p.frac)
+        .setBasis(p.basis).setNextSeq(next?.seq ?: p.nextSeq).setNextStop(next?.quay?.stationName.orEmpty())
+    if (hasLiveInfo()) v.liveInfo = liveInfo
+    if (!standing && p.hasWay()) v.way = p.way
+    if (p.point.usable()) v.point = p.point
     if (p.hasHeading()) v.heading = p.heading
+    val onward = if (standing) next else next?.let { end -> callsList.firstOrNull { !it.skipped && it.seq > end.seq } }
+    val onwardDep = if (standing) leaves else next?.departure
+    val onwardArr = onward?.arrival
+    if (onward != null && onward.quay.pos.usable() && onwardDep != null && onwardArr != null &&
+        onwardArr.toUInt() > onwardDep.toUInt()) {
+        v.onward = Onward.newBuilder().setNextSeq(onward.seq).setDep(onwardDep).setArr(onwardArr)
+            .setTo(onward.quay.pos).build()
+    }
     return v.build()
 }

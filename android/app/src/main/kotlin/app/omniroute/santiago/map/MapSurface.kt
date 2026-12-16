@@ -40,6 +40,8 @@ import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.gestures.MoveGestureDetector
+import org.maplibre.android.gestures.RotateGestureDetector
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -64,6 +66,8 @@ internal class MapSurface(
     private val lowMemoryDevice = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
     private var allowDem = false
     private val camera = CameraState(snapshot)
+    private val vehicleCamera = VehicleCamera(dp)
+    private var vehicleTickPending = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var lifecycle: Lifecycle? = null
     private var started = false
@@ -136,6 +140,11 @@ internal class MapSurface(
     fun bind(next: Lifecycle, data: MapFrame) {
         if (released) return
         val fleetChanged = frame.vehicles.isEmpty() != data.vehicles.isEmpty()
+        val changedTarget = frame.overlay?.session != data.overlay?.session ||
+            frame.overlay?.key != data.overlay?.key
+        if (frame.route.journey !== data.route.journey && data.explorer?.selection?.boundToJourney == true) {
+            post { if (!released) frame.explorer?.refreshRide(frame.route.journey) }
+        }
         frame = data
         if (lifecycle !== next) {
             lifecycle?.removeObserver(this)
@@ -160,6 +169,7 @@ internal class MapSurface(
         refreshGeometry(data)
         updateOverlays()
         applyCamera()
+        updateVehicleCamera(changedTarget)
         if (fleetChanged) refreshTunnels()
     }
 
@@ -191,8 +201,23 @@ internal class MapSurface(
             }
         }
         controller.addOnCameraIdleListener { idle() }
+        controller.addOnMoveListener(object : MapLibreMap.OnMoveListener {
+            override fun onMoveBegin(detector: MoveGestureDetector) {
+                if (!released) vehicleCamera.moved(frame.explorer, rotated = false)
+            }
+            override fun onMove(detector: MoveGestureDetector) = Unit
+            override fun onMoveEnd(detector: MoveGestureDetector) = Unit
+        })
+        controller.addOnRotateListener(object : MapLibreMap.OnRotateListener {
+            override fun onRotateBegin(detector: RotateGestureDetector) {
+                if (!released) vehicleCamera.moved(frame.explorer, rotated = true)
+            }
+            override fun onRotate(detector: RotateGestureDetector) = Unit
+            override fun onRotateEnd(detector: RotateGestureDetector) = Unit
+        })
         applyTheme()
         applyCamera()
+        updateVehicleCamera()
     }
 
     private fun applyTheme() {
@@ -500,7 +525,42 @@ internal class MapSurface(
             }
         }
         val insets = cameraInsets(width, height, dp, frame.topInset.value, frame.bottomInset.value)
+        if (vehicleCamera.active) {
+            if (command.fit || command.target != null) {
+                if (frame.explorer?.following == true) frame.explorer?.close()
+                vehicleCamera.finish(controller, width, height, handoff = true)
+            } else vehicleCamera.postpone()
+        }
         camera.apply(controller, command, bounds, insets)
+    }
+
+    private val vehicleTick = object : Runnable {
+        override fun run() {
+            vehicleTickPending = false
+            val controller = map ?: return
+            if (released || !resumed || width <= 0 || height <= 0) return
+            val wait = if (frame.explorer?.active == true) {
+                vehicleCamera.step(controller, frame, markers, width, height) ?: return
+            } else {
+                // Restoring padding during an active pan would cancel that gesture.
+                val hold = vehicleCamera.holdMs
+                if (hold <= 0) {
+                    vehicleCamera.finish(controller, width, height, handoff = false)
+                    return
+                }
+                hold
+            }
+            vehicleTickPending = postDelayed(this, wait)
+        }
+    }
+
+    private fun updateVehicleCamera(immediate: Boolean = false) {
+        if (immediate && vehicleTickPending) {
+            removeCallbacks(vehicleTick)
+            vehicleTickPending = false
+        }
+        if (released || !resumed || vehicleTickPending || (frame.overlay == null && !vehicleCamera.active)) return
+        vehicleTickPending = post(vehicleTick)
     }
 
     private fun idle() {
@@ -591,6 +651,7 @@ internal class MapSurface(
                 MotionEvent.ACTION_UP -> if (!drag && e.eventTime - e.downTime < 300) post {
                     if (!released && started) {
                         frame.onGesture()
+                        vehicleCamera.postpone()
                         map?.let { camera.togglePitch(it) }
                     }
                 }
@@ -601,13 +662,16 @@ internal class MapSurface(
     }).apply { setIsLongpressEnabled(false) }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (!released) tiltDetector.onTouchEvent(ev)
+        if (!released) {
+            if (vehicleCamera.active || frame.explorer?.active == true) vehicleCamera.touch(ev)
+            tiltDetector.onTouchEvent(ev)
+        }
         return super.dispatchTouchEvent(ev)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0) post { applyCamera(); idle() }
+        if (w > 0 && h > 0) post { applyCamera(); idle(); updateVehicleCamera() }
     }
 
     override fun onStart(owner: LifecycleOwner) {
@@ -628,6 +692,7 @@ internal class MapSurface(
         resumed = true
         mapView.onResume()
         markers.running = true
+        updateVehicleCamera()
     }
 
     override fun onPause(owner: LifecycleOwner) = pauseMap()
@@ -636,6 +701,7 @@ internal class MapSurface(
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
     }
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         // API 26-33 can report pressure while the map is visible, before UI_HIDDEN.
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) onLowMemory()
@@ -655,6 +721,9 @@ internal class MapSurface(
         // A full-screen panel may remove the view midway through a gesture, before idle.
         if (width > 0 && height > 0) map?.let { camera.save(it.cameraPosition) }
         tunnels?.cancel()
+        removeCallbacks(vehicleTick)
+        vehicleTickPending = false
+        vehicleCamera.pause()
         resumed = false
         markers.running = false
         mapView.onPause()
