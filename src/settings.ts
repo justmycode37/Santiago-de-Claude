@@ -10,6 +10,7 @@
 // "Search history" switches off (or clears) what the search remembers of your searches (search-history.ts).
 // Everything is saved on this device only (settings-store.ts: what is kept, and how two tabs share it).
 import { PRICING_HISTORY } from './pricing-history.ts';
+import { NETWORKS, networkById } from './ticket-options.ts';
 import { SEARCH_HISTORY, rememberWhen } from './search-history.ts';
 import { MAP_LAYERS, type MapGroupKey } from './map-layers.ts';
 import { SLOTS } from './extensions/slots.ts';
@@ -103,6 +104,8 @@ for (const g of GROUPS) {
   (g.key === 'events' ? eventLayerGroup : layerGroup).append(row);
 }
 const pricingHalfFare = document.getElementById('pricingHalfFare') as HTMLInputElement;
+const pricingGA = document.getElementById('pricingGA') as HTMLInputElement;
+const pricingRegional = document.getElementById('pricingRegional') as HTMLSelectElement;
 const pricingClearPaused = document.getElementById('pricingClearPaused')!;
 const pricingStorageStatus = document.getElementById('pricingStorageStatus')!;
 const searchHistoryClear = document.getElementById('searchHistoryClear')!;
@@ -175,6 +178,8 @@ slider.addEventListener('keydown', (e) => {
 // fare suggestions whenever they are not being kept (the fare optimizer add-on off, or its Trip history off)
 function renderPricing() {
   pricingHalfFare.checked = PRICING_HISTORY.profile().hasHalfFare === true;
+  pricingGA.checked = PRICING_HISTORY.profile().hasGA === true;
+  pricingRegional.value = networkById(PRICING_HISTORY.profile().regionalPass)?.id ?? '';
   pricingClearPaused.hidden = PRICING_HISTORY.keeping() || !PRICING_HISTORY.list().length;
 }
 
@@ -183,6 +188,20 @@ pricingHalfFare.addEventListener('change', () => {
   pricingStorageStatus.hidden = saved;
   if (!saved) pricingStorageStatus.textContent = 'Could not save your ticket preference.';
   renderPricing(); // (the others hear of it: PRICING_HISTORY.onChange)
+});
+pricingGA.addEventListener('change', () => {
+  const saved = PRICING_HISTORY.setGA(pricingGA.checked);
+  pricingStorageStatus.hidden = saved;
+  if (!saved) pricingStorageStatus.textContent = 'Could not save your ticket preference.';
+  renderPricing();
+});
+// the networks of ticket-options.ts, after "None": a regional travelcard names its fare network
+pricingRegional.append(...NETWORKS.map((n) => Object.assign(document.createElement('option'), { value: n.id, textContent: n.name })));
+pricingRegional.addEventListener('change', () => {
+  const saved = PRICING_HISTORY.setRegionalPass(pricingRegional.value);
+  pricingStorageStatus.hidden = saved;
+  if (!saved) pricingStorageStatus.textContent = 'Could not save your ticket preference.';
+  renderPricing();
 });
 // "Clear search history": there whenever something is kept, also with the switch off
 function renderSearchHistory() {
@@ -357,6 +376,8 @@ page.addEventListener('click', (e) => {
   if ((e.target as HTMLElement).closest('#settingsReset')) {
     if (!window.confirm('Reset all settings? Your saved places, journeys and search history stay.')) return;
     if (PRICING_HISTORY.profile().hasHalfFare) PRICING_HISTORY.setHalfFare(false); // (as stored: the fare suggestions can set it too)
+    if (PRICING_HISTORY.profile().hasGA) PRICING_HISTORY.setGA(false);
+    if (PRICING_HISTORY.profile().regionalPass) PRICING_HISTORY.setRegionalPass('');
     // the developer options go off, so their dummy trips go with them (your own trips stay)
     if (PRICING_HISTORY.hasDummy()) PRICING_HISTORY.setDummy(false);
     // the theme follows the system again, and the time sheet opens on Departure (time-picker.ts)

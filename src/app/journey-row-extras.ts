@@ -9,10 +9,17 @@ import { busiestRide, crowdWord, estimate, rideCrowd, rowPrice, ticketMoney, typ
 import { quotedFare, setRowList, wantFare } from './journey-fares.ts';
 import { CLASS_KEY, type TicketClass } from '../ticket-class.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
+import { gaCovers, type RideFacts } from '../ticket-options.ts';
+import { modeWord } from '../kante-api.ts';
 
 /** What the rows of one drawing of the list share: the class and the rate they are for. */
-export interface RowContext { cls: TicketClass; half: boolean }
-export const rowContext = (): RowContext => ({ cls: CLASS_KEY.get(), half: PRICING_HISTORY.profile().hasHalfFare === true });
+export interface RowContext { cls: TicketClass; half: boolean; /** Holds a GA (Settings): the journeys it covers show "GA" for a price. */ ga: boolean }
+export const rowContext = (): RowContext => ({ cls: CLASS_KEY.get(), half: PRICING_HISTORY.profile().hasHalfFare === true, ga: PRICING_HISTORY.profile().hasGA === true });
+/** What the GA's coverage reads of a ride (ticket-options.ts gaCovers): the mode of its first leg's line (a ride that goes
+ *  on as another trip is one vehicle), the line's operator and name. */
+export const rideFacts = (ride: JourneyRide): RideFacts => ({ mode: modeWord(ride.legs[0]?.line?.mode), operator: ride.line.operator, line: ride.line.name });
+/** The traveller's GA covers every ride of the journey: its row says "GA" and asks for no price. */
+const gaCovered = (conn: Journey, x: RowContext) => x.ga && gaCovers(conn.parts.filter(isRide).map(rideFacts));
 
 /** "Busy" / "Very busy" with an icon: the words say it, the colour only helps (tang, then rose). Nothing when the
  *  forecast is for few people or there is none. `line`: the ride it is of, shown when a journey has more than one. */
@@ -47,9 +54,11 @@ export function rowExtras(conn: Journey, x: RowContext): HTMLElement | null {
   const rides = conn.parts.filter(isRide);
   const worst = busiestRide(rides, x.cls);
   const chip = worst.ride >= 0 ? crowdChip(worst.level, x.cls, rides.length > 1 ? rides[worst.ride].line : undefined) : null;
-  const price = priceOf(conn, x);
-  if (!chip && !price) return null;
-  return h('span', 'jrow-xtra', chip, price ? priceNode(price) : null);
+  // (a journey the GA covers is not priced: "GA", said in full to a screen reader)
+  const ga = gaCovered(conn, x);
+  const price = ga ? null : priceOf(conn, x);
+  if (!chip && !price && !ga) return null;
+  return h('span', 'jrow-xtra', chip, ga ? h('span', 'jrow-price', h('b', null, 'GA'), kSaid(', '), kSaid('Covered by your GA')) : price ? priceNode(price) : null);
 }
 
 // ---- Asking for the prices of the rows on screen ----
@@ -88,7 +97,7 @@ export function observeRows(root: ParentNode, list: object | null) {
       if (!entry.isIntersecting) { inSight.delete(entry.target); continue; }
       inSight.add(entry.target);
       const conn = conns.get(entry.target);
-      if (conn) wantFare(conn, list, wanted(conn), () => priceCame(root, conn));
+      if (conn && !gaCovered(conn, rowContext())) wantFare(conn, list, wanted(conn), () => priceCame(root, conn));
     }
   }, { rootMargin: '0px 0px 80px 0px' });
   seen = watcher;
