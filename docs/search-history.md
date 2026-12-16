@@ -7,7 +7,7 @@ before and simply remembers nothing.
 
 ## What you see
 
-- **Empty search box**: first one row of your [saved places](#saved-places) (Home, Work, starred), your [saved journeys](#saved-journeys) (where to), then "Recent" (the last 4) and "Frequent" (up to 3 more, those used more than once lately),
+- **Empty search box**: first one row of your [saved places](#saved-places) (Home, Work, starred), your [saved journeys](#saved-journeys) and [stops](#your-stops) (where to), then "Recent" (the last 4) and "Frequent" (up to 3 more, those used more than once lately),
   above the categories. A tap opens the entry again: a place becomes that end of the trip, a category puts its
   places on the map, a trip plans both ends at once, leaving now. × forgets one entry; "Clear" (tapped twice)
   forgets all of them.
@@ -166,6 +166,36 @@ rides, its description, checked by that module's `valid()`; `options` only as ab
 arrives as shown (whole Unix seconds that make a date; `arr` moved later by a delay seen since), `t` when it was
 saved. What is not right is left out, as for the saved places.
 
+## Your stops
+
+The star in a stop's departure board (the card of a tapped stop or platform) keeps the stop; a tap again removes it
+("Stop saved. Find it in the search."). Like the saved places they do not depend on "Remember searches", and
+neither "Clear search history", "Clear" in the search list nor "Reset all settings" touches them.
+
+- **Pinning a line**: once the stop is kept, each departure has a pin button beside its row (a button of its own, so a
+  screen reader reaches it and a tap on the row still follows the vehicle; its name is "Pin this line to your stop",
+  then the departure's words). It pins that line towards that place (`9` towards Wabern; the same text as the badge and
+  the destination on the row). With lines pinned, the search shows only those at that stop; none pinned: all lines.
+  A stop removed takes its pins with it. Changes on the board and in another tab show on each other at once.
+- **In the search**: nothing typed, in where to (not while setting Home or Work), "Your stops" above "Recent": each
+  stop with its next 3 departures as countdowns ("9 in 3 min · 10 in 7 min", the clock time from an hour on; none
+  that has left or is cancelled). Three rows, then "Show all". A tap opens the stop's board, × removes it.
+- **Fresh while seen**: one engine request per stop, the same board the card asks for (`KANTE_BOARD.load()`; a board
+  loaded in the last minute seeds a stop never answered, with the time it was really asked), asked again no sooner
+  than an open board asks (30 s after its last ask), one stop after the other, only for the rows on show while the
+  page is visible and the list open (stops shown meanwhile, "Show all", are taken in the same round; stops no longer
+  shown are not asked); back online or shown again, what is due is asked at once, nothing more. The countdowns are counted again every 10 s without the engine. When the engine does not
+  answer, the last times stay, greyed, with their age ("2 min ago", first, so that it is never what is cut) once
+  older than 90 s; with all of them gone by it says "Departures could not be loaded." with the age; a stop never
+  answered says it in grey. Never a toast. Kept in memory only: after a reload they are asked again.
+- **Settings › Your stops** (shown while any is kept): in your order, with what each shows ("All lines" or its pinned
+  lines), Move up, Move down, Remove (asks first). New ones go last. At most 12 stops (`MAX_STOPS`; a 13th is refused
+  with a toast) and 8 pinned lines at a stop.
+
+`favourite-stops-v1` holds `{ v: 1, items: [{ id, name, mode, lines?: [{ line, to }], t }] }` in your order: `id` the
+stop's UIC number, `name` and `mode` as the platform data has them, `t` when it was starred. What is not right is left
+out, as for the saved places.
+
 ## Remembered options
 
 Settings already keep every journey preference (accessibility, walking speed, changes, transport types, map
@@ -190,6 +220,11 @@ be a surprise; it is under "Recent" instead).
 - `src/saved-journeys.ts`: saved journeys, their storage and rules. Tests: `tools/test_saved_journeys.mts` (in `npm test`).
 - `src/app/saved-journeys-ui.ts`: the bookmark and the rows. Its hooks elsewhere are one line each: `renderFoot()` in
   `sheet-content.ts`, `renderEmptyQuery()` in `search-pins.ts`; a row opens with `openSaved()` in `journey-nav.ts`.
+- `src/favourite-stops.ts`: your stops, their storage, and which departures to show. Tests:
+  `tools/test_favourite_stops.mts` (in `npm test`).
+- `src/app/favourite-stops-ui.ts`: the list in the search and Settings (hooks: `renderEmptyQuery()` in `search-pins.ts`,
+  `start()` in `main.ts`); `src/app/board-favourites.ts`: the star and the pins on the board (`openPlatform()` in
+  `platforms.ts`).
 - `src/app/saved-places-ui.ts`: the chips, setting Home or Work, the stars, the typed rows, Settings › Saved places.
   Its hooks elsewhere are one line each: `render()` / `renderEmptyQuery()` / `pick()` in
   `search-pins.ts`, `choose()`, the form's Enter and the field's blur in `trip-ends.ts`, `renderTypedHistory()` in

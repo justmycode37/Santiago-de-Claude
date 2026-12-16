@@ -150,6 +150,14 @@ function recent(uic: string | number, st: KanteBoardStop, edge?: number | null):
   return left?.length ? left : null;
 }
 
+/** When the board recent() gives was asked (ms), else null: for a caller that shows its age and asks again by it. */
+function recentAt(uic: string | number, edge?: number | null): number | null {
+  const id = KANTE ? KANTE.stationIdOf(uic) : null;
+  if (!id) return null;
+  const at = (recentBoards.get(boardKey(id, edge)) ?? recentStops.get(id))?.at;
+  return at !== undefined && Date.now() - at < RECENT_MS ? at : null;
+}
+
 /** The next departures of a stop, soonest first ([] when the engine has none for it). uic: the stop's UIC number;
  *  st: its entry in PLATFORMS; edge: the edge the board is for (index; left out: the stop as a whole), which gets
  *  more departures of its own when the stop's board has few. Throws a KanteError when the engine is off or down. */
@@ -200,4 +208,4 @@ function alerts(uic: string | number): { station: string; refs: SituationRef[] }
   return { station: stationOf.get(id) || id, refs: got.data.situations };
 }
 
-export const KANTE_BOARD = { load, recent, toBoard, edgesOfQuays, stationId, alerts };
+export const KANTE_BOARD = { load, recent, recentAt, toBoard, edgesOfQuays, stationId, alerts };
