@@ -1669,6 +1669,10 @@
     .pf-name small { display: block; font-size: 13px; color: var(--bar-secondary); }
     .pf-note { margin: 8px 0 0; font-size: 13px; color: var(--bar-secondary); }
     .pf-note:empty { display: none; }
+    /* the timetable kept for offline use (offline-timetables.ts): greyed, as data not live; its label in the same grey */
+    .pf-offline .pf-row { cursor: default; }
+    .pf-offline .pf-row :is(time, .pf-to, .pf-pl) { color: var(--bar-secondary); }
+    .pf-offline .pf-row:active { opacity: 1; }
     .pf-list { list-style: none; margin: 8px 0 0; padding: 0; }
     .pf-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hair); }
     /* (a departure: a tap follows its vehicle on the map; the whole row, edge to edge, so the rows leave no gap) */

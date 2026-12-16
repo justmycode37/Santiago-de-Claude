@@ -24,6 +24,8 @@ import { showToast } from '../toast.ts';
 import { boardSeen, widgetButton } from './board-widget.ts';
 import { paintStar, pinButton, pinState, starButton } from './board-favourites.ts';
 import { FAV_STOPS, type FavStop } from '../favourite-stops.ts';
+import { asBoardDeparture, keptBoard, timetableLabel } from './offline-timetables.ts';
+import type { KeptDep } from '../offline-timetables.ts';
 import { viewChosen } from './location.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
@@ -305,8 +307,10 @@ export async function openPlatform(f: PlatformTap) {
   const list = mk('ul', 'pf-list');
   // (the departures asked again and not answered, with no connection: since when they are)
   const stale = mk('p', 'pf-note pf-stale');
+  // (the engine cannot be reached: the timetable kept for offline use, offline-timetables.ts, and since when it is)
+  const keptNote = mk('p', 'pf-note pf-kept');
   const box = mk('div', 'pf-box');
-  box.append(head, note, list, stale);
+  box.append(head, keptNote, note, list, stale);
   // Directions: a trip to this stop, as a place's card has (map-places.ts); then the other ways to see this platform,
   // from the add-ons (in a station with a 3D model: the 3D view)
   const acts = mk('div', 'pf-acts');
@@ -328,11 +332,14 @@ export async function openPlatform(f: PlatformTap) {
   let limit = BOARD_ROWS, last: BoardDeparture[] = [];
   // the stop as kept, read once for each drawing (the 5 s tick draws too): pins come from it, not from storage per row
   let favNow: FavStop | null = null;
+  // the rows are the timetable kept for offline use (the engine could not be reached): since when (ms), else 0
+  let keptAt = 0;
   const rowOf = (d: BoardDeparture, place: string) => {
     const li = mk('li');
-    // a tap on a departure: its vehicle on the map, where it is now (vehicle-follow.ts)
-    const row = mk('button', d.cancelled ? 'pf-row cancelled' : 'pf-row');
-    row.type = 'button';
+    // a tap on a departure: its vehicle on the map, where it is now (vehicle-follow.ts); a timetable kept for offline
+    // use has no vehicle to follow, so its rows are no buttons
+    const row = keptAt ? mk('div', 'pf-row') : mk('button', d.cancelled ? 'pf-row cancelled' : 'pf-row');
+    if (row instanceof HTMLButtonElement) row.type = 'button';
     row.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
     // (a cancelled one is listed, not left out: the train you were waiting for, gone without a word)
     if (d.cancelled) row.append(mk('span', 'pf-cx', 'Cancelled'));
@@ -349,7 +356,7 @@ export async function openPlatform(f: PlatformTap) {
       if (isChanged) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
       row.append(chip);
     }
-    row.addEventListener('click', (e) => { e.stopPropagation(); keepUnder(row); followFromBoard(d); });
+    if (!keptAt) row.addEventListener('click', (e) => { e.stopPropagation(); keepUnder(row); followFromBoard(d); });
     li.append(row);
     const pin = pinButton(String(f.properties.id), favNow, d, row);
     if (pin) li.append(pin);
@@ -498,6 +505,27 @@ export async function openPlatform(f: PlatformTap) {
     li.append(later);
     return li;
   };
+  // The timetable kept for offline use, in place of the departures that could not be asked (greyed, labelled with when
+  // it was kept), and the live departures again once they can be
+  const showKept = (k: { at: number; deps: KeptDep[] }) => {
+    keptAt = k.at;
+    keptNote.textContent = timetableLabel(k.at);
+    box.classList.add('pf-offline');
+    stale.textContent = '';
+    drawn = '';
+    list.replaceChildren();
+    shown.clear();
+    draw(k.deps.map(asBoardDeparture));
+  };
+  const leaveKept = () => {
+    if (!keptAt) return;
+    keptAt = 0;
+    keptNote.textContent = '';
+    box.classList.remove('pf-offline');
+    drawn = '';
+    list.replaceChildren(); // (its rows were no buttons)
+    shown.clear();
+  };
   const load = async () => {
     box.querySelector('.pf-retry')?.remove();
     // the board of this stop as loaded in the last minute: at once, while it is asked afresh
@@ -514,6 +542,7 @@ export async function openPlatform(f: PlatformTap) {
       if (req !== popup.req || !platformPopup.isOpen()) return; // (closed meanwhile: Back, a departure followed)
       askedAt = nowMs();
       stale.textContent = '';
+      leaveKept();
       draw(all);
       if (whole) boardSeen(String(f.properties.id), st!);
     } catch (e) {
@@ -522,13 +551,16 @@ export async function openPlatform(f: PlatformTap) {
       list.replaceChildren();
       shown.clear();
       const why = engineFailure(e);
-      note.textContent = why ? engineMessage(why, 'Departures') : 'Departures could not be loaded.';
+      // (cannot be reached: the timetable kept for offline use, when there is one; else why there are no departures)
+      const kept = why === 'off' ? null : keptBoard(String(f.properties.id));
+      if (kept) showKept(kept);
+      else note.textContent = why ? engineMessage(why, 'Departures') : 'Departures could not be loaded.';
       if (why === 'down' && !navigator.onLine) addEventListener('online', () => { if (req === popup.req && platformPopup.isOpen()) load(); }, { once: true }); // (by itself once there is a connection)
       if (why !== 'off') {
         const again = mk('button', 'pf-3d pf-retry', 'Try again');
         again.type = 'button';
         again.addEventListener('click', (ev) => { ev.stopPropagation(); load(); });
-        note.after(again);
+        (kept ? keptNote : note).after(again);
       }
     }
     platformPopup.setLngLat(edge.ll); // re-fit now that the card is taller
@@ -550,10 +582,16 @@ export async function openPlatform(f: PlatformTap) {
       if (req !== popup.req || !platformPopup.isOpen()) return;
       askedAt = nowMs();
       stale.textContent = '';
-      redrawn = draw(all);
+      const was = keptAt;
+      leaveKept();
+      box.querySelector('.pf-retry')?.remove();
+      redrawn = draw(all) || !!was;
     } catch {
       if (req !== popup.req || !platformPopup.isOpen() || !drawn) return;
-      stale.textContent = navigator.onLine === false ? `No connection · departures as of ${fmtTime(askedAt)}` : '';
+      // every live departure on show has left meanwhile: the timetable kept for offline use, when there is one
+      const kept = !keptAt && !last.some((d) => d.time >= nowMs()) ? keptBoard(String(f.properties.id)) : null;
+      if (kept) { showKept(kept); redrawn = true; }
+      stale.textContent = navigator.onLine === false && !keptAt ? `No connection · departures as of ${fmtTime(askedAt)}` : '';
     }
     if (!redrawn && stale.textContent === before) return;
     platformPopup.setLngLat(edge.ll);
