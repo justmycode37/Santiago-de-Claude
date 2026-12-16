@@ -30,7 +30,7 @@
 import type { CallOptions as RpcOptions, Code } from '@connectrpc/connect';
 import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
-  BBox, Coord, DeparturesRequestSchema, DeparturesResponse, DueRequestSchema, DueResponse, Formation, Meta, Place,
+  BBox, Coord, DeparturesRequestSchema, DeparturesResponse, SituationsRequestSchema, SituationsResponse, DueRequestSchema, DueResponse, Formation, Meta, Place,
   PlanRequestSchema, PlanResponse, SearchRequestSchema, SearchResponse, SharedJourney, SharedJourneySchema, Trip, VehiclesResponse, Walk,
   WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
@@ -335,6 +335,10 @@ const uicOf = (stationId: string | null | undefined) => {
   const m = /^st:Parentch:1:sloid:(\d{1,5})$/.exec(stationId || '');
   return m ? String(8500000 + Number(m[1])) : null;
 };
+// The language the engine's service alerts are asked in (their texts come in German, French, Italian and English):
+// the app's, else English, which the page's translation then turns into the app's (src/app/disruptions-ui.ts).
+// (APP_LANG read as loosely as this: the tools that check this module without the page's translate.ts know no APP_LANG)
+const sxLang = () => (globalThis as { APP_LANG?: { pick(l: string[]): string } }).APP_LANG?.pick(['de', 'fr', 'it', 'en']) || 'en';
 const stationIdOf = (uic: string | number) => {
   const n = Number(uic);
   return n > 8500000 && n < 8600000 ? 'st:Parentch:1:sloid:' + (n - 8500000) : null;
@@ -379,7 +383,7 @@ export const KANTE = {
   reverse: (pos: Coord): Promise<Place> => call((rpc, o) => rpc.reverse({ pos }, o), { timeout: 3000 }),
   /** A station's or a boarding point's departures (`at`), from `time` (default now). */
   departures: (req: KanteAsk<typeof DeparturesRequestSchema>): Promise<DeparturesResponse> =>
-    call((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),
+    call((rpc, o) => rpc.departures({ lang: sxLang(), ...req, time: req.time ?? CLOCK.simS() }, o)),
   /** date: the trip's operating day, "2026-11-21". */
   trip: (id: string, date: string): Promise<Trip> => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
   /** The vehicles in `bbox` at `t` (default now). */
@@ -392,7 +396,7 @@ export const KANTE = {
     call((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), { timeout: ms || 6000, pinned: req.t != null }),
   // (a page of more journeys has its time in its cursor)
   plan: (req: KanteAsk<typeof PlanRequestSchema>): Promise<PlanResponse> =>
-    call((rpc, o) => rpc.plan(req.time != null || req.page ? req : { ...req, time: CLOCK.simS() }, o), { timeout: 15000 }),
+    call((rpc, o) => rpc.plan(req.time != null || req.page ? { lang: sxLang(), ...req } : { lang: sxLang(), ...req, time: CLOCK.simS() }, o), { timeout: 15000 }),
   walk: (req: KanteAsk<typeof WalkRequestSchema>): Promise<Walk> =>
     call((rpc, o) => rpc.planWalk(req.time != null ? req : { ...req, time: CLOCK.simS() }, o)),
   /** A train's formation (the Train Formation Service, through the engine's key): evu "SBBP", date "2026-11-24",
@@ -403,6 +407,13 @@ export const KANTE = {
    *  button waits for it. */
   shareSave: (journey: KanteAsk<typeof SharedJourneySchema>): Promise<{ id: string; app: string }> =>
     call((rpc, o) => rpc.saveShare(journey, o), { timeout: 2500 }),
+  /** The service alerts (SIRI-SX) valid now (or from `from` to `to`) of some stations, lines or a box: only while
+   *  has('situations'); `available` false when the engine has none (no feed), which is not "none". Quiet: a failure
+   *  does not mark the engine down (src/app/disruptions-ui.ts asks it beside the boards and journeys). */
+  situations: (req: KanteAsk<typeof SituationsRequestSchema>): Promise<SituationsResponse> =>
+    call((rpc, o) => rpc.situations({ lang: sxLang(), from: CLOCK.simS(), ...req }, o), { quiet: true, pinned: true }),
+  /** The language the alerts are asked in: 'de', 'fr', 'it' or 'en'. */
+  sxLang,
   /** A kept shared journey, as it was sent. */
   shareGet: (id: string): Promise<SharedJourney> => call((rpc, o) => rpc.getShare({ id }, o)),
 };

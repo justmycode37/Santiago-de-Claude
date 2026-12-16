@@ -169,7 +169,7 @@ impl StrIndex {
 }
 
 /// The number after `ch:1:sloid:` (the service point), if `s` is a SLOID.
-fn sloid_number(s: &str) -> Option<u32> {
+pub(crate) fn sloid_number(s: &str) -> Option<u32> {
     let b = s.as_bytes();
     const P: &[u8] = b"ch:1:sloid:";
     if b.len() <= P.len() || !b[..P.len()].eq_ignore_ascii_case(P) {
@@ -184,7 +184,7 @@ fn sloid_number(s: &str) -> Option<u32> {
 }
 
 /// A trailing all-digit component: `8507000`, `ch:1:ScheduledStopPoint:8301318`.
-fn trailing_number(s: &str) -> Option<u32> {
+pub(crate) fn trailing_number(s: &str) -> Option<u32> {
     let tail = s.rsplit(':').next()?;
     if tail.is_empty() || tail.len() > 9 || !tail.bytes().all(|c| c.is_ascii_digit()) {
         return None;

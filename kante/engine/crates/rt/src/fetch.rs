@@ -1,6 +1,6 @@
 //! Polling opentransportdata.swiss.
 //!
-//! Both feeds are plain `GET`s with `Authorization: Bearer <key>`; the key is
+//! The feeds are plain `GET`s with `Authorization: Bearer <key>`; the key is
 //! personal (one per subscribed API in the API manager) and must be supplied
 //! by the operator of the server. Limits of the free plan (2026-11):
 //!
@@ -8,6 +8,7 @@
 //! |---|---|---|---|
 //! | SIRI-ET | `/la/siri-et` | 2 requests/minute, 3,000/day; data up to 90 s old | every 60 s |
 //! | GTFS-RT | `/la/gtfs-rt` | 2/minute (cookbook) or 5/minute (limits page); cached 30 s | every 32 s |
+//! | SIRI-SX | `/la/siri-sx` | not published separately (taken as SIRI-ET's: 2/minute, 3,000/day); situations change in minutes, the cookbook suggests the whole document every few hours | every 2 min |
 //!
 //! [`Poller`] keeps to these limits and backs off on errors; it is a small
 //! state machine with an injected clock so that the server can drive it from a
@@ -126,7 +127,7 @@ impl Fetcher {
             .get(self.url(kind))
             .header("Authorization", format!("Bearer {key}"))
             .header("Accept", match kind {
-                FeedKind::SiriEt => "application/xml",
+                FeedKind::SiriEt | FeedKind::SiriSx => "application/xml",
                 FeedKind::GtfsRt => "application/octet-stream",
             })
             .call()
@@ -211,6 +212,14 @@ impl PollPolicy {
                 max_per_day: 2800,
                 max_backoff: Duration::from_secs(900),
                 max_transient_backoff: Duration::from_secs(120),
+            },
+            // Alerts change slowly: every two minutes keeps a new one at most that late, at 720 requests a day.
+            FeedKind::SiriSx => PollPolicy {
+                interval: Duration::from_secs(120),
+                min_interval: Duration::from_secs(30),
+                max_per_day: 1500,
+                max_backoff: Duration::from_secs(900),
+                max_transient_backoff: Duration::from_secs(300),
             },
         }
     }
@@ -561,7 +570,7 @@ mod tests {
         assert_eq!(times, vec![0, 30, 60, 86_400, 86_430]);
 
         // The defaults: never two requests within 30 s, at most 3,000 a day.
-        for kind in [FeedKind::SiriEt, FeedKind::GtfsRt] {
+        for kind in [FeedKind::SiriEt, FeedKind::GtfsRt, FeedKind::SiriSx] {
             let mut p = Poller::new(kind);
             let (mut now, mut n) = (t0, 0u32);
             let mut last: Option<Instant> = None;

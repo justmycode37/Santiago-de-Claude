@@ -22,6 +22,7 @@ import { LAYERS, popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { showToast } from '../toast.ts';
 import { boardSeen, widgetButton } from './board-widget.ts';
+import { sxBanner } from './disruptions-ui.ts';
 import { paintStar, pinButton, pinState, starButton } from './board-favourites.ts';
 import { FAV_STOPS, type FavStop } from '../favourite-stops.ts';
 import { asBoardDeparture, keptBoard, onKept, timetableLabel } from './offline-timetables.ts';
@@ -310,7 +311,9 @@ export async function openPlatform(f: PlatformTap) {
   // (the engine cannot be reached: the timetable kept for offline use, offline-timetables.ts, and since when it is)
   const keptNote = mk('p', 'pf-note pf-kept');
   const box = mk('div', 'pf-box');
-  box.append(head, keptNote, note, list, stale);
+  // (the operators' alerts at this stop, under its name: drawn by drawSx() once the departures come)
+  const sx = mk('div', 'pf-sx');
+  box.append(head, sx, keptNote, note, list, stale);
   // Directions: a trip to this stop, as a place's card has (map-places.ts); then the other ways to see this platform,
   // from the add-ons (in a station with a 3D model: the 3D view)
   const acts = mk('div', 'pf-acts');
@@ -564,6 +567,20 @@ export async function openPlatform(f: PlatformTap) {
     if (relabel) { keptAt = k.at; keptNote.textContent = timetableLabel(k.at); }
     return draw(k.deps.map(asBoardDeparture)) || relabel;
   };
+  // The alerts the engine gave with the departures (docs/disruptions.md): a banner, drawn again only when they change
+  // (an opened one stays open, its focus kept). True: the card changed.
+  let sxShown = '';
+  const drawSx = (): boolean => {
+    const got = KANTE_BOARD!.alerts(f.properties.id);
+    const sig = got ? got.refs.map((r) => `${r.id} ${r.severity} ${r.summary}`).join('|') : '';
+    if (sig === sxShown) return false;
+    sxShown = sig;
+    const had = sx.contains(document.activeElement);
+    const banner = got && sxBanner(got.refs, 'board:' + f.properties.id);
+    sx.replaceChildren(...(banner ? [banner] : []));
+    if (had) banner?.querySelector<HTMLElement>('.sx-toggle')?.focus({ preventScroll: true });
+    return true;
+  };
   const load = async () => {
     box.querySelector('.pf-retry')?.remove();
     // (Try again on the kept timetable: the live board, or the kept one again should it fail once more)
@@ -571,7 +588,7 @@ export async function openPlatform(f: PlatformTap) {
     // the board of this stop as loaded in the last minute: at once, while it is asked afresh
     const recent = KANTE_BOARD!.recent(f.properties.id, st!, f.properties.i);
     drawn = '';
-    if (recent) { draw(recent); platformPopup.setLngLat(edge.ll); } // (re-fit to the taller card)
+    if (recent) { draw(recent); drawSx(); platformPopup.setLngLat(edge.ll); } // (re-fit to the taller card)
     else {
       note.textContent = 'Loading departures…';
       list.replaceChildren();
@@ -584,6 +601,7 @@ export async function openPlatform(f: PlatformTap) {
       stale.textContent = '';
       leaveKept();
       draw(all);
+      drawSx();
       if (whole) boardSeen(String(f.properties.id), st!);
     } catch (e) {
       if (req !== popup.req || !platformPopup.isOpen()) return;
@@ -612,6 +630,7 @@ export async function openPlatform(f: PlatformTap) {
       leaveKept();
       box.querySelector('.pf-retry')?.remove();
       redrawn = draw(all) || !!was;
+      if (drawSx()) redrawn = true;
     } catch (e) {
       if (req !== popup.req || !platformPopup.isOpen() || !drawn) return;
       // every live departure on show has left meanwhile: the timetable kept for offline use, when there is one (not
