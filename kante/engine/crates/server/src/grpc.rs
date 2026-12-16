@@ -401,7 +401,7 @@ impl Engine for Service {
         if v.stale && !v.ended {
             eta = liveshares::last_leg(&v.journey.rides).and_then(|(trip, day, alight)| {
                 let t = api::trip_of(&self.app, trip, &day, None).ok()?;
-                liveshares::eta_from(&t.calls, alight, v.progress.tail_s)
+                liveshares::eta_from(&t.calls, t.cancelled, alight, v.progress.tail_s)
             });
             self.shares.live.set_eta(&id, eta, now);
         }

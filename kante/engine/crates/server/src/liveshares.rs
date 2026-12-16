@@ -182,9 +182,13 @@ pub fn last_leg(rides: &str) -> Option<(String, String, u16)> {
 }
 
 /// The arrival at the destination from the calls of the last ride's trip: its expected arrival where it is left,
-/// plus the last walk.
-pub fn eta_from(calls: &[model::StopCall], alight: u16, tail_s: u32) -> Option<pb::LiveEta> {
-    let c = calls.iter().find(|c| c.seq == alight)?;
+/// plus the last walk. None when the trip is cancelled or no longer stops there: it does not get them there, and the
+/// one following is shown the traveller's own arrival instead.
+pub fn eta_from(calls: &[model::StopCall], cancelled: bool, alight: u16, tail_s: u32) -> Option<pb::LiveEta> {
+    if cancelled {
+        return None;
+    }
+    let c = calls.iter().find(|c| c.seq == alight).filter(|c| !c.skipped)?;
     let aimed = c.arr.or(c.dep)?;
     let delay = if c.arr.is_some() { c.arr_delay_s } else { c.dep_delay_s };
     let arr = aimed + i64::from(delay.unwrap_or(0));
@@ -524,10 +528,14 @@ mod tests {
             occupancy: None,
         };
         let calls = [call(1, None, None, false), call(9, Some(1_000), Some(180), true)];
-        assert_eq!(eta_from(&calls, 9, 240), Some(pb::LiveEta { arr: 1_420, aimed_arr: 1_240, live: true }));
-        assert_eq!(eta_from(&calls, 4, 240), None);
+        assert_eq!(eta_from(&calls, false, 9, 240), Some(pb::LiveEta { arr: 1_420, aimed_arr: 1_240, live: true }));
+        assert_eq!(eta_from(&calls, false, 4, 240), None);
         let timetable = [call(9, Some(1_000), None, false)];
-        assert_eq!(eta_from(&timetable, 9, 0), Some(pb::LiveEta { arr: 1_000, aimed_arr: 1_000, live: false }));
+        assert_eq!(eta_from(&timetable, false, 9, 0), Some(pb::LiveEta { arr: 1_000, aimed_arr: 1_000, live: false }));
+        // the trip cancelled, or no longer stopping where it is left: no arrival of the engine's own
+        assert_eq!(eta_from(&calls, true, 9, 240), None);
+        let skipped = [model::StopCall { skipped: true, ..call(9, Some(1_000), Some(180), true) }];
+        assert_eq!(eta_from(&skipped, false, 9, 240), None);
     }
 
     #[test]
