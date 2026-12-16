@@ -54,6 +54,7 @@ import * as journeyCopy from './app/journey-copy.ts';
 import { sharedIn, withoutShare } from './shared-place.ts';
 import * as savedJourneys from './app/saved-journeys-ui.ts';
 import * as favouriteStops from './app/favourite-stops-ui.ts';
+import * as liveShare from './app/live-share-ui.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showToast } from './toast.ts';
@@ -113,6 +114,7 @@ savedPlaces.start();
 recentShortcuts.start();
 savedJourneys.start();
 favouriteStops.start();
+liveShare.start(() => sheetContent.queueSheet(), sheetContent.renderSheet, sheetContent.renderFoot);
 addonsPage.start();
 startExtensions(mapView.firstView);
 // The engine's client (the API's schema) once the first map view has drawn, unless a call has loaded it before

@@ -5,7 +5,7 @@ import { LiveProgressSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { LivePhase } from '../src/kante-api.ts';
 import {
   AFTER_ARRIVAL_MS, HEARTBEAT_MS, MAX_LIFE_MS, MIN_GAP_MS, STEP_GAP_MS, agoText, coarse, compactProgress, etaOf, etaText, liveEnd,
-  liveShareId, sentOf, shouldSend, type LiveWhere,
+  liveShareId, liveShareUrl, sentOf, shouldSend, type LiveWhere,
 } from '../src/live-share.ts';
 
 const T = Date.UTC(2026, 11, 16, 17, 0); // 18:00 in Zurich
@@ -17,6 +17,9 @@ const onBoard: LiveWhere = {
 
 // ---- the link ----
 assert.equal(liveShareId('#live=Ab3dE6fG9hJk'), 'Ab3dE6fG9hJk');
+const APP = 'https://justmycode37.github.io/Santiago-de-Claude/';
+assert.equal(liveShareUrl(APP + '#r=x', APP, 'https://kante.omniroute.app', 'Ab3dE6fG9hJk'), 'https://kante.omniroute.app/s/Ab3dE6fG9hJk');
+assert.equal(liveShareUrl('http://localhost:8000/?kante=http://127.0.0.1:8080#r=x', APP, 'http://127.0.0.1:8080', 'Ab3dE6fG9hJk'), 'http://localhost:8000/?kante=http://127.0.0.1:8080#live=Ab3dE6fG9hJk', 'a copy the engine\'s page does not lead to points at itself');
 for (const h of ['#live=', '#live=Ab3dE6fG9h', '#live=Ab3dE6fG9hJk1', '#s=Ab3dE6fG9hJk', '#live=Ab3dE6fG9h/k']) assert.equal(liveShareId(h), null, h);
 
 // ---- what is sent: a few words, no position unless chosen, and then only roughly ----

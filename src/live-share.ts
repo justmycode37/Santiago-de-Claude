@@ -12,6 +12,15 @@ export type LiveProgressInit = MessageInitShape<typeof LiveProgressSchema>;
 /** A live share's link in the app: '#live=' and the engine's 12 characters (a shared journey's '#s=' has 10). */
 export const liveShareId = (hash: string) => /^#live=([0-9A-Za-z]{12})$/.exec(hash)?.[1] || null;
 
+/** The link to a live share: the engine's /s/<id> page when that leads to this app (`app`, which the engine names),
+ *  else this page itself with '#live=' (a development copy, which the engine's page would not reach). */
+export function liveShareUrl(page: string, app: string, engine: string, id: string): string {
+  const url = new URL(page);
+  if (url.origin + url.pathname === app) return `${engine}/s/${id}`;
+  url.hash = 'live=' + id; // (its ?kante= stays: the engine the share is kept on)
+  return url.href;
+}
+
 /** An update at most this often while nothing but the times changes … */
 export const MIN_GAP_MS = 30_000;
 /** … and at least this often, so "updated 1 min ago" stays true while the phone is on. */

@@ -2155,6 +2155,35 @@
     .sx-list .sx-item { margin: 0 0 10px; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--sheet-bg, #fff); font-size: 15px; }
     .sx-list .sx-item.severe { box-shadow: inset 4px 0 0 var(--alert); }
     .sx-list .sx-item.warn { box-shadow: inset 4px 0 0 var(--warn); }
+    /* Live trip sharing (src/app/live-share-ui.ts): the page that says what is shared (an .sx-page), the bar's chip, the
+       card of the one following, and the traveller's dot on the map. Rose is "live" here; its text is --alert. */
+    .ls-page .ls-state { margin: 8px 0 0; color: var(--alert); font-size: 15px; font-weight: 600; }
+    .ls-page .ls-p { margin: 12px 0 0; font-size: 15px; line-height: 1.45; }
+    .ls-page .ls-list { margin: 8px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.45; }
+    .ls-page .ls-list li { margin: 4px 0; }
+    .ls-page .set-group { margin: 18px 0 0; border-radius: 14px; background: var(--sheet-bg, #fff); }
+    .ls-page .ls-near { cursor: pointer; }
+    .ls-page .set-text { display: grid; gap: 2px; flex: 1; }
+    .ls-page .set-text small { color: var(--bar-secondary); font-size: 13px; }
+    .ls-acts { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; }
+    .ls-btn { min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+    .ls-btn.primary { background: var(--user-blue); color: #fff; }
+    .ls-btn.stop { background: color-mix(in srgb, var(--rose) 16%, transparent); color: var(--alert); }
+    .ls-btn:disabled { opacity: .5; cursor: default; }
+    .ls-btn:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }
+    .live-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rose) 28%, transparent); }
+    .kj .pill-btn.live-chip { background: color-mix(in srgb, var(--rose) 16%, transparent); color: var(--alert); }
+    .kj .live-card { display: grid; gap: 4px; margin: 4px 0 10px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--rose) 10%, transparent); color: var(--ink); font-size: 15px; overflow-wrap: anywhere; }
+    .kj .live-card.over { background: var(--tonal); }
+    .kj .live-card p { margin: 0; }
+    .kj .live-card-top { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+    .kj .live-card .live-where { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+    .kj .live-card .live-k, .kj .live-card .live-ago, .kj .live-card small { color: var(--ink-2); }
+    .kj .live-card .live-eta { font-weight: 700; }
+    .kj .live-card .live-eta.late { color: var(--alert); }
+    .kj .live-card .live-ago { font-size: 13px; }
+    .live-share-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--rose); border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.35); }
+    .live-share-dot.rough { box-shadow: 0 0 0 22px color-mix(in srgb, var(--rose) 22%, transparent), 0 1px 5px rgba(0,0,0,.35); }
     @media (prefers-reduced-motion: reduce) {
       .sx-chev { transition: none; }
       .sx-page, .sx-page.open { transform: none; opacity: 0; transition: opacity .15s ease, visibility 0s linear .15s; }
@@ -2733,6 +2762,8 @@
       </div>
       <p class="set-foot" id="pricingStorageStatus" role="status" hidden></p>
       <p class="set-foot" id="searchHistoryStatus" role="status" hidden></p>
+
+      </div>
 
       <h2 class="set-head" id="savedPlacesHead">Saved places</h2>
       <div class="set-group" role="group" aria-labelledby="savedPlacesHead" id="savedPlacesList"></div>
