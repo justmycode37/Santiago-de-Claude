@@ -2129,7 +2129,7 @@
     }
     .sx-page.open { transform: none; visibility: visible; transition: transform .32s var(--spring), visibility 0s; }
     .map-bar .sx-page { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--bar-space, 64px) + 24px); }
-    .sx-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 -16px; padding: 10px 8px 6px 16px; background: inherit; }
+    .sx-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 -16px; padding: 10px 8px 6px 16px; background: var(--sx-page-bg); box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 var(--sx-page-bg); }
     .sx-h { margin: 0; font-size: 22px; font-weight: 750; }
     .sx-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 22px; background: var(--row-bg, rgba(120,120,128,.16)); color: var(--bar-text); cursor: pointer; }
     .sx-close:focus-visible, .sx-chip:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }

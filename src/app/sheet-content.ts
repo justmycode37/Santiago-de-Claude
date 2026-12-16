@@ -972,10 +972,7 @@ function rideLine(st: JourneyRideStep, i: number) {
  *  opens their whole text (docs/disruptions.md); null without any. */
 function rideSx(st: JourneyRideStep, i: number) {
   const legs = st.s.legs;
-  const stations = new Set<string>();
-  for (const l of legs) for (const c of [l.from, ...l.intermediate, l.to]) if (c?.quay?.stationId) stations.add(c.quay.stationId);
-  const lines = [...new Set(legs.map((l) => l.line?.name || '').filter(Boolean))];
-  return sxBanner(mergeSx(legs.map((l) => l.situations)), { stations: [...stations], lines }, `ride:${i}:${legs[0]?.tripId || ''}`);
+  return sxBanner(mergeSx(legs.map((l) => l.situations)), `ride:${i}:${legs[0]?.tripId || ''}`);
 }
 function rideBlock(st: JourneyRideStep, i: number) {
   const s = st.s, j = s.line, mode = modeOf(j.category);
@@ -1138,7 +1135,11 @@ function renderBody() {
   if (!sheet.focus) jBody.style.paddingBottom = '';
   const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
   const top = sc.scrollTop;
+  // a button of the body that says what it does (a ride's alerts: data-act "sx:…") keeps the focus as the body is
+  // drawn anew, on the same button in the new one
+  const was = document.activeElement instanceof HTMLElement && jBody.contains(document.activeElement) ? document.activeElement.dataset.act : undefined;
   jBody.replaceChildren(buildBody());
+  if (was) jBody.querySelector<HTMLButtonElement>(`[data-act="${CSS.escape(was)}"]`)?.focus({ preventScroll: true });
   const fresh = journey.list && !!journey.options && journey.options !== bodyFor;
   if (journey.list) bodyFor = journey.options;
   sc.scrollTop = fresh ? 0 : top;

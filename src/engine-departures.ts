@@ -198,14 +198,13 @@ function stationId(uic: string | number): string | null {
   return known === undefined ? id : known;
 }
 
-/** The operators' alerts on a stop's board as last loaded (docs/disruptions.md), and the engine's id of the stop
- *  they were asked for (to ask their whole text by: Situations); none for a board not loaded in the last minute, or
- *  from an engine without them. */
-function alerts(uic: string | number): { station: string; refs: SituationRef[] } | null {
+/** The operators' alerts on a stop's board as last loaded (docs/disruptions.md); none for a board not loaded in the
+ *  last minute, or from an engine without them. (Their whole text is asked by their ids: Situations.) */
+function alerts(uic: string | number): { refs: SituationRef[] } | null {
   const id = KANTE ? KANTE.stationIdOf(uic) : null;
   const got = id ? recentStops.get(id) : null;
   if (!id || !got || Date.now() - got.at >= RECENT_MS || !got.data.situations?.length) return null;
-  return { station: stationOf.get(id) || id, refs: got.data.situations };
+  return { refs: got.data.situations };
 }
 
 export const KANTE_BOARD = { load, recent, recentAt, toBoard, edgesOfQuays, stationId, alerts };

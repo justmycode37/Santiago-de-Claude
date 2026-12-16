@@ -510,7 +510,7 @@ export async function openPlatform(f: PlatformTap) {
     if (sig === sxShown) return false;
     sxShown = sig;
     const had = sx.contains(document.activeElement);
-    const banner = got && sxBanner(got.refs, { stations: [got.station] }, 'board:' + f.properties.id);
+    const banner = got && sxBanner(got.refs, 'board:' + f.properties.id);
     sx.replaceChildren(...(banner ? [banner] : []));
     if (had) banner?.querySelector<HTMLElement>('.sx-toggle')?.focus({ preventScroll: true });
     return true;

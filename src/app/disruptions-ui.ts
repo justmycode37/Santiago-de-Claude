@@ -33,14 +33,27 @@ const inOwnLanguage = () => {
 const feedText = <E extends HTMLElement>(e: E): E => { if (inOwnLanguage()) e.setAttribute('translate', 'no'); return e; };
 
 // ---- The whole alerts, asked when a banner is opened ----
-/** Situations already asked for, by id (an alert's text does not change often; the list is asked afresh). */
-const whole = new Map<string, Situation>();
-/** What a banner's alerts are about, to ask the engine for their whole text (`Situations` by these). */
-export interface SxScope { stations?: string[]; lines?: string[] }
-async function fetchWhole(refs: readonly SituationRef[], scope: SxScope): Promise<void> {
-  if (refs.every((r) => whole.has(r.id)) || !KANTE.has('situations')) return;
-  const res = await KANTE.situations({ stations: scope.stations || [], lines: scope.lines || [], limit: 100 });
-  for (const s of res.situations) whole.set(s.id, s);
+/** Situations already asked for, by language, id and version (a new version has new texts), for a few minutes: the
+ *  feed may change an alert without a new version, and one that ended goes. */
+const whole = new Map<string, { s: Situation; at: number }>();
+const WHOLE_MS = 5 * 60_000;
+const wholeKey = (id: string, version: number) => `${KANTE.sxLang()}|${id}|${version}`;
+function cached(r: Pick<SituationRef, 'id' | 'version'>): Situation | undefined {
+  const got = whole.get(wholeKey(r.id, r.version));
+  if (got && Date.now() - got.at < WHOLE_MS) return got.s;
+  if (got) whole.delete(wholeKey(r.id, r.version));
+  return undefined;
+}
+function keep(list: readonly Situation[]) {
+  const at = Date.now();
+  for (const s of list) whole.set(wholeKey(s.id, s.version), { s, at });
+}
+/** The whole text of `refs` not known yet, asked by their ids: whenever they hold (a board's alert can start within
+ *  the hour, a ride's later today), so asking "now" would miss them. */
+async function fetchWhole(refs: readonly SituationRef[]): Promise<void> {
+  const ids = refs.filter((r) => !cached(r)).map((r) => r.id);
+  if (!ids.length || !KANTE.has('situations')) return;
+  keep((await KANTE.situations({ ids, limit: 200 })).situations);
 }
 
 /** When it holds, as words to translate and a time that stays as it is. */
@@ -49,6 +62,8 @@ function whenNode(s: Situation): HTMLElement | null {
   if (!w) return null;
   const p = mk('p', 'sx-when');
   if (w.word === 'Until further notice') { p.append(mk('span', null, w.word)); return p; }
+  // ("Valid until" and "Valid from" read before "Today", "Tomorrow" and a date alike; their own keys, as "From" is a
+  // place's word elsewhere)
   // (the day its own words, as the app's other days are, for the translation: "Tomorrow", "Wed 16 Dec")
   const t = mk('time');
   t.append(mk('span', null, swissDayLabel(w.at, nowMs())), ' ', mk('span', null, fmtTime(w.at)));
@@ -57,10 +72,12 @@ function whenNode(s: Situation): HTMLElement | null {
   return p;
 }
 
-/** One alert in an opened banner or the list: its summary, then what there is of its text and when it holds. */
-function item(ref: Pick<SituationRef, 'id' | 'severity' | 'summary'>, full: Situation | undefined, headed = true): HTMLElement {
+/** One alert in an opened banner or the list: its summary, then what there is of its text and when it holds.
+ *  `state`: its text being asked for, or asked and not had (the engine no longer has it). */
+function item(ref: Pick<SituationRef, 'id' | 'severity' | 'summary'>, full: Situation | undefined, headed = true, state: 'loading' | 'missing' | null = null): HTMLElement {
   const li = mk('li', 'sx-item ' + sxLevel(ref.severity));
-  if (headed) li.append(feedText(mk('p', 'sx-title', ref.summary || full?.summary || '')));
+  if (headed) li.append(feedText(mk('p', 'sx-title', ref.summary || full?.summary || 'Disruption')));
+  if (!full && state) li.append(mk('p', 'sx-where', state === 'loading' ? 'Loading details…' : 'No more details for now.'));
   if (full) {
     const body = sxLines(full);
     for (const line of body) li.append(feedText(mk('p', 'sx-text', line)));
@@ -80,16 +97,16 @@ const open = new Set<string>();
 let ids = 0;
 
 /** A banner of `refs` (null when there are none): the most severe one's summary, "+2" for the others; a tap opens
- *  the whole text of each (asked from the engine then). `key`: which banner this is (a stop's board, a ride of the
- *  journey shown), so it stays open when drawn again. */
-export function sxBanner(refs: readonly SituationRef[] | null | undefined, scope: SxScope, key: string): HTMLElement | null {
+ *  the whole text of each (asked from the engine then, by id). `key`: which banner this is (a stop's board, a ride of
+ *  the journey shown), so it stays open when drawn again. */
+export function sxBanner(refs: readonly SituationRef[] | null | undefined, key: string): HTMLElement | null {
   if (!refs || !refs.length) return null;
   const first = refs[0];
   const box = mk('div', 'sx-banner ' + sxLevel(refs.reduce((m, r) => Math.max(m, r.severity), SituationSeverity.UNSPECIFIED)));
   const bodyId = `sx-body-${++ids}`;
   const btn = mk('button', 'sx-toggle');
   btn.type = 'button';
-  btn.dataset.act = 'sx:' + key; // (the sheet gives the focus back to it when drawn again: sheet-content.ts)
+  btn.dataset.act = 'sx:' + key; // (the sheet gives the focus back to it when drawn again: sheet-content.ts, renderBody)
   btn.setAttribute('aria-controls', bodyId);
   const sum = feedText(mk('span', 'sx-sum', first.summary || 'Disruption'));
   btn.append(svg(ALERT_SVG), mk('span', 'sr-only', 'Disruption: '), sum);
@@ -103,9 +120,9 @@ export function sxBanner(refs: readonly SituationRef[] | null | undefined, scope
   btn.append(svg(CHEVRON_SVG));
   const body = mk('ul', 'sx-body');
   body.id = bodyId;
-  const fill = () => {
+  const fill = (state: 'loading' | 'missing') => {
     // (the first's summary is the button's already)
-    body.replaceChildren(...refs.map((r, i) => item(r, whole.get(r.id), i > 0)));
+    body.replaceChildren(...refs.map((r, i) => item(r, cached(r), i > 0, state)));
   };
   const show = (on: boolean) => {
     box.classList.toggle('open', on);
@@ -113,8 +130,9 @@ export function sxBanner(refs: readonly SituationRef[] | null | undefined, scope
     body.hidden = !on;
     if (on) open.add(key); else open.delete(key);
     if (!on) return;
-    fill();
-    fetchWhole(refs, scope).then(() => { if (box.isConnected && !body.hidden) fill(); }).catch(() => {});
+    fill('loading');
+    const done = () => { if (box.isConnected && !body.hidden) fill('missing'); };
+    fetchWhole(refs).then(done, done);
   };
   btn.addEventListener('click', (e) => { e.stopPropagation(); show(!box.classList.contains('open')); });
   box.append(btn, body);
@@ -126,7 +144,7 @@ export function sxBanner(refs: readonly SituationRef[] | null | undefined, scope
 export function sxRowLine(refs: readonly SituationRef[]): HTMLElement | null {
   if (!refs.length) return null;
   const line = mk('span', 'jrow-sx ' + sxLevel(refs[0].severity));
-  line.append(svg(ALERT_SVG), mk('span', 'sr-only', 'Disruption: '), feedText(mk('span', 'trunc', refs[0].summary)));
+  line.append(svg(ALERT_SVG), mk('span', 'sr-only', 'Disruption: '), feedText(mk('span', 'trunc', refs[0].summary || 'Disruption')));
   return line;
 }
 
@@ -162,22 +180,26 @@ let asked = 0;
 /** How far around you "Near you" looks. */
 const NEAR_KM = 5;
 
+/** Where you are, when the location is on and known. */
+const here = () => (gpsOn() && userLngLat ? userLngLat : null);
 async function fillPage() {
   const req = ++asked;
-  const near = scope === 'near' && gpsOn() && !!userLngLat;
-  nearBtn.setAttribute('aria-pressed', String(scope === 'near'));
-  areaBtn.setAttribute('aria-pressed', String(scope === 'area'));
-  nearBtn.disabled = !userLngLat;
+  const me = here();
+  // (asked for "near you" with the location off: the map's area, and its chip pressed)
+  if (scope === 'near' && !me) scope = 'area';
+  const near = scope === 'near';
+  nearBtn.setAttribute('aria-pressed', String(near));
+  areaBtn.setAttribute('aria-pressed', String(!near));
+  nearBtn.disabled = !me;
   let box: [number, number, number, number];
-  if (near) box = boxAround(userLngLat!, NEAR_KM);
+  if (near) box = boxAround(me!, NEAR_KM);
   else { const b = map.getBounds(); box = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]; }
-  if (scope === 'near' && !near) scope = 'area';
   status.textContent = 'Loading disruptions…';
   list.replaceChildren();
   try {
     const res = await KANTE.situations({ bbox: { southWest: coord([box[0], box[1]]), northEast: coord([box[2], box[3]]) }, limit: 100 });
     if (req !== asked) return;
-    for (const s of res.situations) whole.set(s.id, s);
+    keep(res.situations);
     if (!res.available) { status.textContent = 'Disruptions are not available right now.'; return; }
     status.textContent = !res.situations.length ? (near ? 'No disruptions near you.' : 'No disruptions in this area.') : '';
     list.replaceChildren(...res.situations.map((s) => item(s, s)));
@@ -187,18 +209,27 @@ async function fillPage() {
   }
 }
 
+// While it is up, the rest of the page is inert, as under Settings (settings.ts): aria-modal alone lets TalkBack and
+// the Tab key go on into the map behind. What a screen reader is told, #srSay and the toast, is still said.
+let madeInert: HTMLElement[] = [];
 function showPage(on: boolean) {
-  // (closed with the focus in it: to the menu's button, where it was opened from)
-  if (!on && page.contains(document.activeElement)) document.getElementById('menuBtn')?.focus({ preventScroll: true });
+  const hadFocus = page.contains(document.activeElement);
+  madeInert.forEach((el) => { el.inert = false; });
+  madeInert = on
+    ? ([...document.body.children] as HTMLElement[]).filter((el) => el !== page && el.id !== 'paceNote' && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert)
+    : [];
+  madeInert.forEach((el) => { el.inert = true; });
   page.classList.toggle('open', on);
   page.inert = !on;
   page.setAttribute('aria-hidden', String(!on));
+  // (closed with the focus in it: to the menu's button, where it was opened from, once it is no longer inert)
+  if (!on && hadFocus) document.getElementById('menuBtn')?.focus({ preventScroll: true });
 }
 const layer = LAYERS.kind('disruptions', { close: () => showPage(false) });
 /** Opens the list (from the menu): around you when the location is known, else of the map's area. */
 export function openDisruptions() {
   setMenu(false);
-  scope = gpsOn() && userLngLat ? 'near' : 'area';
+  scope = here() ? 'near' : 'area';
   showPage(true);
   layer.open();
   // (from the menu, whose buttons go as it closes: to the list's heading)
@@ -216,12 +247,20 @@ export function start() {
   // the menu's button, and the one of the map bar's layers (Settings › the map bar): only while the engine has the alerts
   const btns = ['sxBtn', 'topicSx'].map((id) => document.getElementById(id)).filter((b): b is HTMLElement => !!b);
   for (const b of btns) b.addEventListener('click', openDisruptions);
+  // (the map bar's button: the menu's icon, as Add-ons' is: menu.ts)
+  const icon = document.querySelector('#sxBtn svg');
+  const bar = document.getElementById('topicSx');
+  if (icon && bar && !bar.querySelector('svg')) bar.append(icon.cloneNode(true));
   // (an engine just started has the feature before the feed's first answer: its meta asked again a few times, every
-  // 3 minutes, until the feed answers; an engine without the feature is not asked again)
-  let tries = 0;
+  // 3 minutes, until the feed answers; an engine without the feature is not asked again. One wait at a time: the
+  // meta comes both to onMeta and to ready())
+  let tries = 0, retry = 0;
   const apply = (m: Meta | null) => {
     const on = sxAvailable(m);
-    if (!on && m?.features.includes('situations') && tries++ < 5) setTimeout(() => void KANTE.ready(true), 180_000);
+    if (!on && m?.features.includes('situations') && !retry && tries < 5) {
+      tries++;
+      retry = window.setTimeout(() => { retry = 0; void KANTE.ready(true); }, 180_000);
+    }
     if (btns.every((b) => b.hidden === !on)) return;
     for (const b of btns) b.hidden = !on;
     layoutMenu();

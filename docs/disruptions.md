@@ -45,14 +45,18 @@ reads, ties to its stations and lines, and hands to the app. The engine side is 
 - `src/engine.ts`: `KANTE.situations()`; `Departures` and `Plan` ask in the app's language (German, French,
   Italian, else English, which the page's translation turns into the app's).
 - `src/disruptions.ts` (pure, `tools/test_disruptions.mts`): whether the feed is up (`sxAvailable`: the feature
-  and a `FEED_SIRI_SX` status with a count), a journey's alerts merged, "until" / "from" / "until further notice".
+  and a `FEED_SIRI_SX` status with a count), a journey's alerts merged, "valid until" / "valid from" / "until
+  further notice" (their own translation keys: a bare "From" is a place's word elsewhere).
 - `src/app/disruptions-ui.ts` draws them:
   - **A stop's departure board** (`platforms.ts`): a banner under the stop's name with the most severe alert's
-    summary and "+n" for the others. A tap opens the whole text of each (asked from `Situations` then).
+    summary and "+n" for the others. A tap opens the whole text of each, asked from `Situations` by their ids (an
+    alert starting later in the hour, or during a ride later today, is found too) and kept by language, id and
+    version for 5 minutes; "no more details" when the engine no longer has it.
   - **A journey's row** (`sheet-content.ts`): one line, the most severe alert on any of its rides.
   - **A journey's rides**: the same banner as the board, at the top of each ride with alerts.
   - **"Disruptions"** from the menu (and the map bar's layers): the alerts within 5 km of you, or in the map's area,
-    as a page of its own (a layer `disruptions`, [back.md](back.md); it does not come back on reload).
+    as a page of its own (a layer `disruptions`, [back.md](back.md); it does not come back on reload). The page
+    behind it is inert while it is up, as under Settings.
 - Tang (`--warn`) for most alerts, rose (`--alert`) for severe and very severe ones, always with the icon. Texts
   in the app's own language are marked `translate="no"`: they stay as the operator wrote them.
 - Nothing shows without the feed: the menu button appears only once the engine's meta names a working feed (the
