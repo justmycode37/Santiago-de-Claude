@@ -19,6 +19,7 @@ import { fmtDist } from '../util.ts';
 import { distKm, lengthKm } from '../geo.ts';
 import { platformOf, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, refreshList } from './sheet-content.ts';
+import { setRowList } from './journey-fares.ts';
 import { cancelSheetDrag, sheetOverSearch } from './sheet.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
@@ -457,6 +458,7 @@ export function endJourney(keepPlan?: boolean) {
   clearInterval(journey.progressTimer);
   clearInterval(journey.liveTimer);
   journey.conn = null;
+  setRowList(null); // (what the rows of its list asked the fare service ends)
   journey.dest = null;
   journey.origin = null; // the next trip's map centre is read again (planOrigin())
   journey.shared = null;
