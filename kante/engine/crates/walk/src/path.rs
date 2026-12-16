@@ -221,7 +221,7 @@ pub(crate) fn build(r: &WalkRouter, from: &Snap, to: &Snap, profile: &WalkProfil
         let d = leg.len_m;
         dist_m += d;
         if let Some(sl) = slopes {
-            let (u, dn) = sl[leg.edge as usize].climb(rev);
+            let (u, dn) = sl.get(leg.edge as usize).climb(rev);
             climb_m += u * scale;
             descent_m += dn * scale;
         }

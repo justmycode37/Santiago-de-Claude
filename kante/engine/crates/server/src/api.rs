@@ -86,7 +86,7 @@ pub fn meta_of(app: &App) -> model::MetaResponse {
             walk_edges: app.walk.as_ref().map(|w| w.graph().edges.len()).unwrap_or(0),
             doors: app.doors.as_ref().map(|d| d.doors.doors.len()).unwrap_or(0),
             register_doors: app.doors.as_ref().map(|d| d.register_doors).unwrap_or(0),
-            sloped_edges: *app.sloped_edges.get_or_init(|| app.walk.as_ref().map(|w| w.graph().slopes.iter().filter(|s| s.up_dm > 0 || s.down_dm > 0).count()).unwrap_or(0)),
+            sloped_edges: app.walk.as_ref().map(|w| w.graph().slopes.sloped_count()).unwrap_or(0),
         },
         attribution: vec!["Timetable and real-time data: opentransportdata.swiss", "Walking network: © OpenStreetMap contributors (ODbL)", "Base map and heights: © swisstopo"],
         commit: BUILD_COMMIT,
@@ -278,7 +278,7 @@ fn board(app: &App, p: DepParams, (station, stops): (StationIdx, Vec<StopIdx>)) 
             let t = &tt.trips[e.trip as usize];
             let pstops = tt.pattern_stops(t.pattern);
             let tl = live.and_then(|l| l.trip(e.date, e.trip));
-            let actual = tl.and_then(|l| l.quay.get(e.pos as usize).copied()).filter(|&q| q != NONE && q != e.stop);
+            let actual = tl.map(|l| l.quay_at(e.pos as usize)).filter(|&q| q != NONE && q != e.stop);
             let number = tt.str(t.short_name);
             model::Departure {
                 line: app.line_badge(e.trip),

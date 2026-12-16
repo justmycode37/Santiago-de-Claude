@@ -233,7 +233,7 @@ impl LiveFold {
             // (or nobody) gave it there say nothing about the ride past it.
             let mut prev: Option<usize> = None;
             for i in 0..n {
-                if l.skipped.get(i).copied().unwrap_or(false) {
+                if l.is_stop_skipped(i) {
                     continue;
                 }
                 if let Some(p) = prev {
@@ -677,12 +677,11 @@ mod tests {
                 if r >= 6 {
                     continue;
                 }
-                let mut l = TripLive { observed_pos: -1, ..Default::default() };
+                let mut l = TripLive::with_stops(n);
                 match r {
                     0 => l.cancelled = true,
                     1 => {
-                        l.skipped = vec![false; n];
-                        l.skipped[rng.below(n as u64) as usize] = true;
+                        l.set_skipped(rng.below(n as u64) as usize, true);
                     }
                     _ => {
                         // A random walk, kept so that the vehicle never arrives before it left.
@@ -691,8 +690,8 @@ mod tests {
                         for i in 0..n {
                             let a = (tt.arr(t, i) + x).max(last) - tt.arr(t, i);
                             let dep = (a + rng.range(-1, 3) * 60).max(a.min(0));
-                            l.arr_delay.push(a);
-                            l.dep_delay.push(dep);
+                            l.set_arr_delay(i, a);
+                            l.set_dep_delay(i, dep);
                             last = (tt.arr(t, i) + a).max(tt.dep(t, i) + dep);
                             x = a + rng.range(-8, 6) * 60;
                         }
@@ -700,10 +699,10 @@ mod tests {
                         // times: the search does not read them.
                         if n > 2 && rng.below(3) == 0 {
                             let i = rng.range(1, n as i32 - 2) as usize;
-                            l.skipped = vec![false; n];
-                            l.skipped[i] = true;
-                            let junk = [0, l.arr_delay[i], rng.range(-30, 60) * 60][rng.below(3) as usize];
-                            (l.arr_delay[i], l.dep_delay[i]) = (junk, junk);
+                            l.set_skipped(i, true);
+                            let junk = [0, l.arr_delay_at(i), rng.range(-30, 60) * 60][rng.below(3) as usize];
+                            l.set_arr_delay(i, junk);
+                            l.set_dep_delay(i, junk);
                         }
                     }
                 }
@@ -723,12 +722,11 @@ mod tests {
                         let (a0, d0) = live_at(tt, &live, d + dd, c.to, 0);
                         let deficit = arr - (a0.max(d0) + dd * DAY);
                         if deficit > 0 {
-                            let l = live.map.entry((d + dd, c.to)).or_insert_with(|| TripLive { observed_pos: -1, ..Default::default() });
-                            l.arr_delay.resize(nb, 0);
-                            l.dep_delay.resize(nb, 0);
+                            let l = live.map.entry((d + dd, c.to)).or_insert_with(|| TripLive::with_stops(nb));
+                            l.resize_stops(nb);
                             for i in 0..nb {
-                                l.arr_delay[i] += deficit;
-                                l.dep_delay[i] += deficit;
+                                l.set_arr_delay(i, l.arr_delay_at(i) + deficit);
+                                l.set_dep_delay(i, l.dep_delay_at(i) + deficit);
                             }
                             changed = true;
                         }
@@ -898,8 +896,7 @@ mod tests {
             vec![b.trip(pa, &[hm(7, 40), hm(8, 0)])]
         });
         let mut live = TestLive::default();
-        let l = live.map.entry((D0 + 3, trips[0])).or_default();
-        (l.arr_delay, l.dep_delay, l.observed_pos) = (vec![0, -300], vec![300, -300], -1);
+        live.map.insert((D0 + 3, trips[0]), TripLive::from_delays(&[0, -300], &[300, -300]));
         check_two_ways(&rt, o, d, Some(&live), hm(7, 55));
         // A view that cannot list its trips: planned without bounds, same result.
         check_two_ways(&rt, o, d, Some(&GlobalOnly(&live)), hm(7, 55));
@@ -920,8 +917,7 @@ mod tests {
                 vec![b.trip(pa, &[hm(7, 28), hm(7, 38), hm(7, 48)])]
             });
             let mut live = TestLive::default();
-            let l = live.map.entry((D0 + 3, trips[0])).or_default();
-            (l.arr_delay, l.dep_delay, l.skipped, l.observed_pos) = (vec![900, at_m, 120], vec![900, at_m, 120], vec![false, true, false], -1);
+            live.map.insert((D0 + 3, trips[0]), TripLive::from_delays(&[900, at_m, 120], &[900, at_m, 120]).with_skipped(&[false, true, false]));
             check_two_ways(&rt, o, d, Some(&live), hm(7, 50));
         }
     }

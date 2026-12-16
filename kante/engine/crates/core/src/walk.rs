@@ -177,11 +177,11 @@ pub struct WalkGraph {
     pub geom: Arr<LatLon>,
     /// `names[0]` is the empty string.
     pub names: Strs,
-    /// One per edge, or empty when no terrain model is loaded (every edge flat). Not part of
+    /// Sparse per-edge slopes, or empty when no terrain model is loaded (every edge flat). Not part of
     /// `walkgraph.bin`: `kante build` writes them to `slopes.bin` ([`crate::Slopes`]) and the server
     /// puts them here before it builds the router.
     #[serde(skip)]
-    pub slopes: Arr<crate::slope::EdgeSlope>,
+    pub slopes: crate::slope::Slopes,
     /// What OpenStreetMap says about the edges and nodes beyond their kind and flags (sidewalks drawn apart, the
     /// size of a road, car-only service roads, opening hours, `crossing=no`), for route choice only. Not part of
     /// `walkgraph.bin`: `kante build` writes it to `walkattr.bin` ([`WalkAttrs`]); empty when there is none (every

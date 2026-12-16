@@ -96,8 +96,6 @@ pub struct App {
     pub shapes: Option<kante_shapes::Shapes>,
     /// The last stop searches' answers ([`App::reach`]).
     pub reaches: parking_lot::Mutex<ReachCache>,
-    /// How many walk edges have a slope (GetMeta), counted when first asked: counting reads every edge's slope.
-    pub sloped_edges: std::sync::OnceLock<usize>,
 }
 
 /// One permit per core: CPU-bound requests beyond that only queue up.
@@ -326,10 +324,10 @@ fn merge_few(normal: &Footpaths, step_free: &Footpaths) -> Footpaths {
 
 /// The slopes in `slopes.bin` when the manifest says they belong to the walk graph in `walkgraph.bin`, which `g` is
 /// (none when there are none, or they are stale: walks then timed as if flat).
-pub fn load_slopes(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<kante_core::flat::Arr<EdgeSlope>> {
+pub fn load_slopes(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<Slopes> {
     m.id_of(manifest::SLOPES)?;
     let s = io::load::<Slopes>(&built.join(manifest::SLOPES), SLOPES_SCHEMA).ok()?;
-    (s.edges.len() == g.edges.len()).then_some(s.edges)
+    (s.len() == g.edges.len()).then_some(s)
 }
 
 /// The attributes in `walkattr.bin` when the manifest says they belong to the walk graph in `walkgraph.bin`, which
@@ -643,7 +641,6 @@ impl App {
             doors,
             shapes,
             reaches: Default::default(),
-            sloped_edges: Default::default(),
         })
     }
 
@@ -681,7 +678,6 @@ impl App {
             doors: None,
             shapes: None,
             reaches: Default::default(),
-            sloped_edges: Default::default(),
             tt,
         }
     }

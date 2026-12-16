@@ -529,9 +529,7 @@ impl CostTable {
         if a.head_block & ARC_SLOPED == 0 {
             return (0.0, 0.0);
         }
-        let Some(s) = g.slopes.get(a.edge() as usize) else {
-            return (0.0, 0.0);
-        };
+        let s = g.slopes.get(a.edge() as usize);
         let i = (a.rev() as usize) ^ self.slope_dir;
         let t = s.time_dm[i] as f32;
         (t * self.k_slope[0] + s.effort_dm[i] as f32 * self.k_slope[1] + s.steep_dm[i] as f32 * self.k_slope[2], t * 0.1)
@@ -1244,11 +1242,8 @@ impl Net {
                     grp |= ARC_HOURS;
                 }
             }
-            if has_slopes {
-                let s = &g.slopes[e as usize];
-                if (s.time_dm[0] | s.time_dm[1] | s.effort_dm[0] | s.effort_dm[1] | s.steep_dm[0] | s.steep_dm[1]) != 0 {
-                    grp |= ARC_SLOPED;
-                }
+            if has_slopes && g.slopes.get(e as usize).has_penalty() {
+                grp |= ARC_SLOPED;
             }
             if flags & EF_WHEELCHAIR_NO != 0 {
                 base |= C_WC_BLOCK;

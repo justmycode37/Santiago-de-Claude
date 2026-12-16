@@ -395,7 +395,7 @@ impl App {
         let stops = tt.pattern_stops(pat);
         let flags = tt.pattern_flags(pat)[pos];
         let planned = stops[pos];
-        let actual = live.and_then(|l| l.quay.get(pos).copied()).filter(|&q| q != NONE && q != planned);
+        let actual = live.map(|l| l.quay_at(pos)).filter(|&q| q != NONE && q != planned);
         let n = stops.len();
         model::StopCall {
             seq: pos as u16,

@@ -6,7 +6,8 @@ fn main() -> anyhow::Result<()> {
     let g: WalkGraph = io::load(&built.join("walkgraph.bin"), WALKGRAPH_SCHEMA)?;
     let s: Slopes = io::load(&built.join("slopes.bin"), SLOPES_SCHEMA)?;
     let mut by: std::collections::BTreeMap<String, [f64; 6]> = Default::default();
-    for (ed, sl) in g.edges.iter().zip(&s.edges) {
+    for (e, ed) in g.edges.iter().enumerate() {
+        let sl = s.get(e);
         let len = ed.len_m() as f64;
         if len < 1.0 {
             continue;

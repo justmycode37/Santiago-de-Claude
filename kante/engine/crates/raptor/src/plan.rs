@@ -423,7 +423,7 @@ impl Cur<'_> {
     fn skipped(&self, i: usize) -> bool {
         match self.live {
             // The traveller sits in the on-board trip: a cancellation flag cannot apply to it.
-            Some(l) if self.onboard => l.skipped.get(i).copied().unwrap_or(false),
+            Some(l) if self.onboard => l.is_stop_skipped(i),
             Some(l) => l.is_skipped(i),
             None => false,
         }
@@ -1008,7 +1008,7 @@ impl<'a> Engine<'a> {
     /// Does this trip leave out a stop after position `i` today?
     #[inline]
     fn skips_after(c: &Cur<'a>, i: usize) -> bool {
-        c.live.is_some_and(|l| l.skipped.iter().skip(i + 1).any(|&x| x))
+        c.live.is_some_and(|l| l.any_skipped_after(i))
     }
 
     /// The earliest trip normally stands for all later trips of its pattern.
