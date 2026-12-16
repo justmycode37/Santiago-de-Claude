@@ -419,9 +419,34 @@ pub fn merge(mut notes: Vec<Note>) -> Option<Note> {
     Some(first)
 }
 
-/// The message a browser gets (its service worker shows it: src/sw/sw.ts, src/push-note.ts).
+/// The message a browser gets (its service worker shows it: src/sw/sw.ts, src/push-note.ts), within what a push
+/// service takes (webpush::MAX_PLAINTEXT): a longer text is cut, with "…" (eight rides' changes at once, with long
+/// names), and the link left out if even that is not enough.
 pub fn payload(w: &Watch, n: &Note) -> Vec<u8> {
-    serde_json::to_vec(&serde_json::json!({ "title": n.title, "body": n.body, "tag": format!("trip-{}", w.id), "url": w.link })).unwrap_or_default()
+    let tag = format!("trip-{}", w.id);
+    let json = |body: &str, url: &str| serde_json::to_vec(&serde_json::json!({ "title": n.title, "body": body, "tag": tag, "url": url })).unwrap_or_default();
+    let mut url = w.link.as_str();
+    if json("…", url).len() > webpush::MAX_PLAINTEXT {
+        url = "";
+    }
+    let mut body = n.body.clone();
+    loop {
+        let out = json(&body, url);
+        if out.len() <= webpush::MAX_PLAINTEXT || body.is_empty() {
+            return out;
+        }
+        // as many characters less as bytes too many (escaped ones count more), at a character's boundary
+        let over = out.len() - webpush::MAX_PLAINTEXT + "…".len();
+        let mut keep = body.trim_end_matches('…').len().saturating_sub(over);
+        while !body.is_char_boundary(keep) {
+            keep -= 1;
+        }
+        body.truncate(keep);
+        body.push('…');
+        if keep == 0 {
+            body.clear();
+        }
+    }
 }
 
 /// `f` of each of `jobs`, SENDERS at a time (each a thread taking the next job); the answers in no particular order.
@@ -912,6 +937,29 @@ mod tests {
         assert_eq!(p["tag"], format!("trip-{}", w.id));
         assert_eq!(p["url"], "#r=abc");
         assert_eq!(p.as_object().unwrap().len(), 4, "title, body, tag, url: nothing else");
+    }
+
+    #[test]
+    fn a_message_is_never_longer_than_a_push_service_takes() {
+        // eight rides of long names, each late, on another platform and at your stop at once: one notification
+        let long: String = "Zürich \"Flughafen\" – Ankunftsebene ".repeat(8).chars().take(200).collect();
+        let r = Ride { from_name: long.clone(), to_name: long.clone(), line: "IC 61".into(), ..ride(T0 + 1800, T0 + 5400) };
+        let mut w = watch((0..8).map(|i| Ride { from_seq: i, to_seq: i + 1, ..r.clone() }).collect());
+        w.link = format!("#r={}", "x".repeat(1990));
+        let nows: Vec<RideNow> = w.rides.iter().map(|r| RideNow { plat: "9".into(), delay_min: 10, dep: r.dep + 600, before: Some(T0), ..on_time(r) }).collect();
+        let n = merge(check(&mut w, &nows, T0 + 2400)).unwrap();
+        assert!(n.body.len() > webpush::MAX_PLAINTEXT, "the case: {} bytes", n.body.len());
+        let msg = payload(&w, &n);
+        assert!(msg.len() <= webpush::MAX_PLAINTEXT, "{} bytes", msg.len());
+        let p: serde_json::Value = serde_json::from_slice(&msg).unwrap();
+        let body = p["body"].as_str().unwrap();
+        assert!(body.ends_with('…') && n.body.starts_with(body.trim_end_matches('…')), "cut, at a character");
+        assert_eq!(p["title"], "Platform changed");
+        assert_eq!(p["url"], w.link, "the link kept while the text can be cut instead");
+        assert!(webpush::encrypt(&sub(), &msg).is_ok(), "sent, not dropped");
+        // a short one as it is
+        let short = Note { rank: 0, title: "Time to leave".into(), body: "Leave now.".into(), ttl: 60 };
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&payload(&w, &short)).unwrap()["body"], "Leave now.");
     }
 
     #[test]
