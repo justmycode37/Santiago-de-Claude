@@ -8,11 +8,8 @@
 //! Prints feed statistics for every file (format and gzip are detected) and,
 //! with a timetable, how the journeys match it: by id, by fallback, unmatched
 //! per operator, calls aligned, platform changes, and a live departure board
-//! for each `--station` (default: "Bern" and "Bern, Bahnhof"). The documents are
-//! read as the server reads those of a live source of timetable feed `--feed`
-//! (default: the timetable's first): with that feed's ids and stop references.
-//! A journey can reach more than one trip (an id the join kept for another feed's
-//! trip, a piece of a cut one): the statistics count each trip it reaches.
+//! for each `--station` (default: "Bern" and "Bern, Bahnhof"), using `--feed`'s ids (default: first feed).
+//! Journeys matching multiple trips (e.g. join aliases) count each reached trip in statistics.
 
 use anyhow::{bail, Context, Result};
 use kante_core::time::{self, Date};
@@ -598,14 +595,12 @@ fn why(tt: &Timetable, m: &Matcher, feed: FeedIdx, js: &[RtJourney], needle: &st
         println!("\n--- {} / {:?} day {} line {} → {} (cancelled {}, extra {})", j.journey_ref, j.trip_id, j.operating_day, j.line_name, j.destination, j.cancelled, j.extra);
         let mut found = Vec::new();
         match m.match_journey(tt, feed, j, &mut found) {
-            Ok(()) => {
-                for x in &found {
-                    println!(
-                        "    MATCHED {:?} trip {} ({}) on {} aligned {}/{} on schedule {}; delays dep {:?}; changes {:?}",
-                        x.method, x.trip, tt.trip_gtfs_id(x.trip), time::fmt_date(x.date), x.aligned, x.calls, x.on_schedule, x.live.dep_delays().collect::<Vec<_>>(), x.platform_changes
-                    )
-                }
-            }
+            Ok(()) => for x in &found {
+                println!(
+                    "    MATCHED {:?} trip {} ({}) on {} aligned {}/{} on schedule {}; delays dep {:?}; changes {:?}",
+                    x.method, x.trip, tt.trip_gtfs_id(x.trip), time::fmt_date(x.date), x.aligned, x.calls, x.on_schedule, x.live.dep_delays().collect::<Vec<_>>(), x.platform_changes
+                );
+            },
             Err(e) => println!("    UNMATCHED: {e:?}"),
         }
         for c in &j.calls {
@@ -695,24 +690,14 @@ fn main() -> Result<()> {
         feed_stats(&meta, &js, data.len());
 
         let Some((tt, m)) = &tt else { continue };
-        let feed = match &a.feed {
-            Some(id) => tt.feed_by_id(id).with_context(|| format!("no feed {id} in the timetable"))?,
-            None => 0,
-        };
+        let feed = match &a.feed { Some(id) => tt.feed_by_id(id).with_context(|| format!("no feed {id} in the timetable"))?, None => 0 };
         let format = if siri { "siri-et" } else { "gtfs-rt" };
         let source = tt.feed(feed).and_then(|f| kante_core::region::live_sources().find(|l| l.feed == f.id && l.format == format));
         // Match only (best of N).
-        let mut best = f64::MAX;
-        let mut per_journey: Vec<Result<Vec<MatchedTrip>, Unmatched>> = Vec::new();
+        let (mut best, mut per_journey) = (f64::MAX, Vec::new());
         for _ in 0..a.runs {
             let t = Instant::now();
-            per_journey = js
-                .iter()
-                .map(|j| {
-                    let mut found = Vec::new();
-                    m.match_journey(tt, feed, j, &mut found).map(|()| found)
-                })
-                .collect();
+            per_journey = js.iter().map(|j| { let mut f = Vec::new(); m.match_journey(tt, feed, j, &mut f).map(|()| f) }).collect();
             best = best.min(t.elapsed().as_secs_f64());
         }
         println!("  match            {:.1} ms for {} journeys ({:.1} µs each)", best * 1e3, js.len(), best * 1e6 / js.len().max(1) as f64);
@@ -720,22 +705,15 @@ fn main() -> Result<()> {
         let other_feed = per_journey.iter().flatten().flatten().filter(|x| tt.trip_feed(x.trip) != feed).count();
         println!("  overlays         {} journeys matched reach {} trips, {} of them another feed's", per_journey.iter().filter(|r| r.is_ok()).count(), reached, other_feed);
         // (from here on: each trip a journey reaches)
-        let (js, results): (Vec<RtJourney>, Vec<Result<MatchedTrip, Unmatched>>) = js
-            .into_iter()
-            .zip(per_journey)
-            .flat_map(|(j, r)| match r {
-                Ok(found) => found.into_iter().map(|x| (j.clone(), Ok(x))).collect::<Vec<_>>(),
-                Err(e) => vec![(j, Err(e))],
-            })
-            .unzip();
+        let (js, results): (Vec<RtJourney>, Vec<Result<MatchedTrip, Unmatched>>) = js.into_iter().zip(per_journey).flat_map(|(j, r)| match r {
+            Ok(found) => found.into_iter().map(|x| (j.clone(), Ok(x))).collect::<Vec<_>>(),
+            Err(e) => vec![(j, Err(e))],
+        }).unzip();
         // What the server does per poll: parse + match + build, streaming.
         let mut best = f64::MAX;
         let mut snap_info = String::new();
         for _ in 0..a.runs {
-            let Some(source) = source else {
-                snap_info = format!("(no live source of feed {feed} reads {format} documents)");
-                break;
-            };
+            let Some(source) = source else { snap_info = format!("(no live source of feed {feed} reads {format} documents)"); break; };
             let t = Instant::now();
             let mut b = LiveSnapshotBuilder::with_capacity(8192);
             let counts = if siri { b.add_siri_et(tt, m, source, &data[..])? } else { b.add_gtfs_rt(tt, m, source, &data)? };

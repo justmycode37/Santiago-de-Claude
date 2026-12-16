@@ -70,16 +70,10 @@ const INF: Secs = Secs::MAX;
 /// Graph nodes are stations.
 type Node = u32;
 
-/// Number of ALT landmarks stored per station in `RaptorIndex::lm`.
+/// ALT landmark count per station (`RaptorIndex::lm`), 4s quantization step (`floor(d / 4)`, up to
+/// `65,534 * 4 = 262,136 s` ≈ 72.8 h), and base-graph walk speed ceiling (`<= 3.0 m/s` stays admissible).
 pub const LM_K: usize = 8;
-
-/// Quantization step (seconds) for [`LmRow`] `u16` distances (`floor(d / 4)`,
-/// covering up to `65,534 * 4 = 262,136 s` ≈ 72.8 h before saturation).
 const LM_UNIT: Secs = 4;
-
-/// Reference walking speed (m/s) used to include prebuilt footpath sets in the
-/// ALT landmark base graph so all normal query speeds (`<= 3.0 m/s`) keep every
-/// landmark admissible.
 const ALT_WALK_SPEED_MPS: f32 = 3.0;
 
 /// The distance search may settle `BUDGET_BASE` nodes, and `BUDGET_PER_CALL`
@@ -91,57 +85,33 @@ const BUDGET_PER_CALL: f64 = 1.0;
 /// is only used with the graph it was computed against.
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-pub(crate) fn next_graph_id() -> u64 {
-    NEXT_ID.fetch_add(1, Ordering::Relaxed)
-}
+pub(crate) fn next_graph_id() -> u64 { NEXT_ID.fetch_add(1, Ordering::Relaxed) }
 
-/// One station's 4-second-resolution (`floor(d / 4)`) distances to and from the
-/// [`LM_K`] ALT landmarks (`u16::MAX` = unreachable or `>= 262,140 s`, ~72.8 h).
-/// Interleaved in 32 bytes so `alt_lb(v)` touches a single cache line.
+/// One station's 4s-quantized (`floor(d / 4)`) distances to/from [`LM_K`] ALT landmarks (`u16::MAX` = unreachable
+/// or `>= 262,140 s`), interleaved in 32 B so `alt_lb(v)` touches one cache line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
-pub struct LmRow {
-    /// Shortest time `v -> L_i` in the base graph.
-    pub to: [u16; LM_K],
-    /// Shortest time `L_i -> v` in the base graph.
-    pub from: [u16; LM_K],
-}
+pub struct LmRow { pub to: [u16; LM_K], pub from: [u16; LM_K] }
 kante_core::flat_struct!(LmRow: [u16; LM_K], [u16; LM_K]);
+impl Default for LmRow { fn default() -> Self { LmRow { to: [u16::MAX; LM_K], from: [u16::MAX; LM_K] } } }
 
-impl Default for LmRow {
-    fn default() -> Self {
-        LmRow { to: [u16::MAX; LM_K], from: [u16::MAX; LM_K] }
-    }
-}
-
-/// Precomputed station-level footpath graph stored in `raptorindex.bin` and
-/// read in place (0 MB heap), together with exact per-landmark speed ceilings
-/// proving ALT admissibility.
+/// Precomputed station-level footpath graph mapped in `raptorindex.bin` (0 MB heap) with ALT speed ceilings.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct MappedWalks {
-    pub fp_off_len: u64,
-    pub fp_to_len: u64,
-    pub fp_hash: u64,
-    pub off: Arr<u32>,
-    pub from: Arr<u32>,
-    pub w: Arr<[u16; 2]>,
-    pub max_speed_to: [f32; LM_K],
-    pub max_speed_from: [f32; LM_K],
+    pub fp_off_len: u64, pub fp_to_len: u64, pub fp_hash: u64,
+    pub off: Arr<u32>, pub from: Arr<u32>, pub w: Arr<[u16; 2]>,
+    pub max_speed_to: [f32; LM_K], pub max_speed_from: [f32; LM_K],
 }
-
 impl MappedWalks {
     pub fn array_bytes(&self) -> usize { (self.off.len() + self.from.len() + self.w.len()) * 4 }
     pub fn heap_bytes(&self) -> usize { self.off.heap_bytes() + self.from.heap_bytes() + self.w.heap_bytes() }
 }
 
-/// Fast full-content fingerprint of a [`Footpaths`] set so runtime queries can
-/// bind to a prebuilt [`MappedWalks`] entry without copying it to the heap.
+/// Full-content fingerprint of a [`Footpaths`] set for zero-copy [`MappedWalks`] binding.
 pub(crate) fn fp_fingerprint(fp: &Footpaths) -> u64 {
-    const K: u64 = 0x517cc1b727220a95;
     let mut h: u64 = 0xcbf29ce484222325;
-    let mut mix = |v: u64| { h = (h ^ v).wrapping_mul(K); h ^= h >> 32; };
-    mix(fp.off.len() as u64);
-    mix(fp.edges.len() as u64);
+    let mut mix = |v: u64| { h = (h ^ v).wrapping_mul(0x517cc1b727220a95); h ^= h >> 32; };
+    mix(fp.off.len() as u64); mix(fp.edges.len() as u64);
     for &x in fp.off.as_slice() { mix(x as u64); }
     for &e in fp.edges.as_slice() { mix(((e.to as u64) << 32) | ((e.var_m as u64) << 16) | (e.fix_s as u64)); }
     h
@@ -150,12 +120,8 @@ pub(crate) fn fp_fingerprint(fp: &Footpaths) -> u64 {
 /// CSR of incoming edges `(from, weight)` per node, from sorted `(to, from, weight)`.
 fn csr<W: Copy>(n: usize, edges: &[(Node, Node, W)]) -> (Vec<u32>, Vec<Node>, Vec<W>) {
     let mut off = vec![0u32; n + 1];
-    for &(v, _, _) in edges {
-        off[v as usize + 1] += 1;
-    }
-    for i in 0..n {
-        off[i + 1] += off[i];
-    }
+    for &(v, _, _) in edges { off[v as usize + 1] += 1; }
+    for i in 0..n { off[i + 1] += off[i]; }
     (off, edges.iter().map(|e| e.1).collect(), edges.iter().map(|e| e.2).collect())
 }
 
@@ -163,27 +129,16 @@ type WalkCsr = (Vec<u32>, Vec<Node>, Vec<[u16; 2]>);
 
 /// Build the station-level incoming footpath CSR `(off, from, w)` for `fp`.
 fn build_walk_csr(st: &[Node], n_stations: usize, fp: &Footpaths) -> WalkCsr {
-    let n_stops = st.len();
-    let mut edges: Vec<(Node, Node, [u16; 2])> = Vec::new();
+    let (n_stops, mut edges) = (st.len(), Vec::<(Node, Node, [u16; 2])>::new());
     for s in 0..fp.off.len().saturating_sub(1).min(n_stops) {
         for &fe in fp.row(s as StopIdx) {
             let t = fe.to as usize;
-            if t < n_stops && st[s] != st[t] {
-                edges.push((st[t], st[s], [fe.var_m, fe.fix_s]));
-            }
+            if t < n_stops && st[s] != st[t] { edges.push((st[t], st[s], [fe.var_m, fe.fix_s])); }
         }
     }
-    // Sequential sort: at runtime this may run inside `fp.derived`'s `OnceLock`
-    // initialiser, where a rayon worker waiting for parallel sort tasks could
-    // steal another query that blocks on this very lock.
+    // Sequential sort: may run inside `fp.derived`'s `OnceLock` where rayon work-stealing can deadlock.
     edges.sort_unstable();
-    edges.dedup_by(|b, a| {
-        let same = a.0 == b.0 && a.1 == b.1;
-        if same {
-            a.2 = [a.2[0].min(b.2[0]), a.2[1].min(b.2[1])];
-        }
-        same
-    });
+    edges.dedup_by(|b, a| { let same = a.0 == b.0 && a.1 == b.1; if same { a.2 = [a.2[0].min(b.2[0]), a.2[1].min(b.2[1])]; } same });
     csr(n_stations, &edges)
 }
 
@@ -192,43 +147,33 @@ fn tighten_speed(lim: &mut f32, d_a: u16, d_b: u16, var_m: u16, fix_s: u16) {
     if *lim <= 0.0 || d_b == u16::MAX { return; }
     if d_a == u16::MAX { *lim = 0.0; return; }
     let need = (d_a as i32 - d_b as i32) * LM_UNIT + (LM_UNIT - 1);
-    if need > fix_s as i32 {
-        *lim = if var_m == 0 { 0.0 } else { (*lim).min((var_m as f32 / (need - fix_s as i32) as f32) * 0.9999) };
-    }
+    if need > fix_s as i32 { *lim = if var_m == 0 { 0.0 } else { (*lim).min((var_m as f32 / (need - fix_s as i32) as f32) * 0.9999) }; }
 }
 
-/// Verify every footpath edge `(a -> b, var_m, fix_s)` against `lm` and compute
-/// the maximum walking speed at which each landmark remains strictly admissible.
-/// When `in_base` is true, this footpath set was included in the ALT base graph
-/// at [`ALT_WALK_SPEED_MPS`], guaranteeing admissibility at least up to that speed.
+/// Max walk speed keeping each landmark admissible over footpath edges; `in_base` guarantees >= `ALT_WALK_SPEED_MPS`.
 fn walk_alt_max_speeds(lm: &[LmRow], off: &[u32], from: &[Node], w: &[[u16; 2]], in_base: bool) -> ([f32; LM_K], [f32; LM_K]) {
     if lm.is_empty() { return ([0.0; LM_K], [0.0; LM_K]); }
     let (mut mt, mut mf) = ([f32::INFINITY; LM_K], [f32::INFINITY; LM_K]);
     for b in 0..off.len().saturating_sub(1).min(lm.len()) {
-        let lb = &lm[b];
         for e in off[b] as usize..off[b + 1] as usize {
             let Some(la) = lm.get(from[e] as usize) else { continue };
             let [var_m, fix_s] = w[e];
             for i in 0..LM_K {
-                tighten_speed(&mut mt[i], la.to[i], lb.to[i], var_m, fix_s);
-                tighten_speed(&mut mf[i], lb.from[i], la.from[i], var_m, fix_s);
+                tighten_speed(&mut mt[i], la.to[i], lm[b].to[i], var_m, fix_s);
+                tighten_speed(&mut mf[i], lm[b].from[i], la.from[i], var_m, fix_s);
             }
         }
     }
-    if in_base {
-        for i in 0..LM_K { mt[i] = mt[i].max(ALT_WALK_SPEED_MPS); mf[i] = mf[i].max(ALT_WALK_SPEED_MPS); }
-    }
+    if in_base { for i in 0..LM_K { mt[i] = mt[i].max(ALT_WALK_SPEED_MPS); mf[i] = mf[i].max(ALT_WALK_SPEED_MPS); } }
     (mt, mf)
 }
 
 /// Full single-source Dijkstra over a station CSR (`off[u]..off[u+1]` -> `(nbr[e], wt[e])`).
 fn dijkstra_full(off: &[u32], nbr: &[Node], wt: &[Secs], src: Node) -> Vec<Secs> {
-    let n = off.len().saturating_sub(1);
+    let (n, mut heap) = (off.len().saturating_sub(1), Radix::default());
     let mut dist = vec![INF; n];
     if (src as usize) >= n { return dist; }
-    let mut heap = Radix::default();
-    dist[src as usize] = 0;
-    heap.push(0, src);
+    dist[src as usize] = 0; heap.push(0, src);
     while let Some((d, u)) = heap.pop() {
         let d = d as Secs;
         if d != dist[u as usize] { continue; }
@@ -243,24 +188,18 @@ fn dijkstra_full(off: &[u32], nbr: &[Node], wt: &[Secs], src: Node) -> Vec<Secs>
 /// Build `LM_K` farthest-point ALT landmarks on `G_transit ∪ G_walks(ALT_WALK_SPEED_MPS)`.
 fn build_landmarks(n_stations: usize, in_off: &[u32], in_from: &[Node], in_w: &[Secs], walk_csrs: &[WalkCsr]) -> Vec<LmRow> {
     if n_stations == 0 { return Vec::new(); }
-    // Build merged incoming edges (to, from, weight) from transit + all prebuilt footpath sets.
     let mut in_edges: Vec<(Node, Node, Secs)> = Vec::with_capacity(in_from.len() + walk_csrs.iter().map(|c| c.1.len()).sum::<usize>());
-    for to in 0..n_stations {
-        for e in in_off[to] as usize..in_off[to + 1] as usize { in_edges.push((to as Node, in_from[e], in_w[e])); }
-    }
+    for to in 0..n_stations { for e in in_off[to] as usize..in_off[to + 1] as usize { in_edges.push((to as Node, in_from[e], in_w[e])); } }
     for (woff, wfrom, ww) in walk_csrs {
         for to in 0..n_stations.min(woff.len().saturating_sub(1)) {
             for e in woff[to] as usize..woff[to + 1] as usize {
-                let w = walk_secs(ww[e][0] as f32, ww[e][1] as f32, ALT_WALK_SPEED_MPS).floor().max(0.0) as Secs;
-                in_edges.push((to as Node, wfrom[e], w));
+                in_edges.push((to as Node, wfrom[e], walk_secs(ww[e][0] as f32, ww[e][1] as f32, ALT_WALK_SPEED_MPS).floor().max(0.0) as Secs));
             }
         }
     }
-    in_edges.par_sort_unstable();
-    in_edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
+    in_edges.par_sort_unstable(); in_edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
     let (b_off, b_nbr, b_wt) = csr(n_stations, &in_edges);
-    // Forward adjacency list `(from, to, weight)` for `d(L_i -> v)`.
-    let mut fwd_edges: Vec<(Node, Node, Secs)> = in_edges.iter().map(|&(to, from, w)| (from, to, w)).collect();
+    let mut fwd_edges: Vec<_> = in_edges.iter().map(|&(to, from, w)| (from, to, w)).collect();
     fwd_edges.par_sort_unstable();
     let (f_off, f_nbr, f_wt) = csr(n_stations, &fwd_edges);
     drop((in_edges, fwd_edges));
@@ -271,7 +210,7 @@ fn build_landmarks(n_stations: usize, in_off: &[u32], in_from: &[Node], in_w: &[
         .fold((0 as Node, 0usize), |best, cur| if cur.1 > best.1 { cur } else { best });
     if best_deg == 0 { return vec![LmRow::default(); n_stations]; }
 
-    // First landmark: farthest station inside `seed`'s strongly connected component, avoiding dead-end terminals.
+    // First landmark: farthest station inside `seed`'s strongly connected component (avoids dead-end terminals).
     let (d0_to, d0_from) = rayon::join(|| dijkstra_full(&b_off, &b_nbr, &b_wt, seed), || dijkstra_full(&f_off, &f_nbr, &f_wt, seed));
     let mut cur = (0..n_stations).filter(|&v| d0_to[v] < INF && d0_from[v] < INF)
         .fold((seed, 0), |best, v| { let d = d0_to[v].max(d0_from[v]); if d > best.1 { (v as Node, d) } else { best } }).0;
@@ -297,34 +236,23 @@ fn build_landmarks(n_stations: usize, in_off: &[u32], in_from: &[Node], in_w: &[
     lm
 }
 
-/// Build the precomputed lower-bound station graph, ALT landmarks, and mapped
-/// station-level footpath graphs for `raptorindex.bin`.
-pub(crate) fn build_graph_and_landmarks(
-    tt: &Timetable,
-    fps: &[&Footpaths],
-) -> (Vec<u32>, Vec<u32>, Vec<u32>, Vec<Secs>, Vec<LmRow>, Vec<MappedWalks>) {
-    let st: Vec<Node> = tt.stops.iter().map(|s| s.station).collect();
-    let n_stations = tt.stations.len();
-    let mut edges: Vec<(Node, Node, Secs)> = (0..tt.patterns.len())
-        .into_par_iter()
-        .flat_map_iter(|p| {
-            let pat = &tt.patterns[p];
-            let n = pat.n_stops as usize;
-            let stops = &tt.pattern_stops[pat.stops_off as usize..pat.stops_off as usize + n];
-            let mut w = vec![INF; n.saturating_sub(1)];
-            for t in 0..pat.n_trips {
-                // (differences of times: those from the trip's start are as good)
-                let row = tt.trip_times(pat.trips_off + t).rel;
-                for i in 0..n.saturating_sub(1) {
-                    w[i] = w[i].min((row[2 * i + 2] - row[2 * i].max(row[2 * i + 1])).max(0));
-                }
-            }
-            let st = &st;
-            (0..n.saturating_sub(1))
-                .filter(move |&i| pat.n_trips > 0 && st[stops[i] as usize] != st[stops[i + 1] as usize])
-                .map(move |i| (st[stops[i + 1] as usize], st[stops[i] as usize], w[i]))
-        })
-        .collect();
+pub(crate) type LbGraph = (Vec<u32>, Vec<u32>, Vec<u32>, Vec<Secs>, Vec<LmRow>, Vec<MappedWalks>);
+
+/// Build lower-bound station graph, ALT landmarks, and mapped station footpath graphs for `raptorindex.bin`.
+pub(crate) fn build_graph_and_landmarks(tt: &Timetable, fps: &[&Footpaths]) -> LbGraph {
+    let (st, n_stations): (Vec<Node>, _) = (tt.stops.iter().map(|s| s.station).collect(), tt.stations.len());
+    let mut edges: Vec<(Node, Node, Secs)> = (0..tt.patterns.len()).into_par_iter().flat_map_iter(|p| {
+        let (pat, n) = (&tt.patterns[p], tt.patterns[p].n_stops as usize);
+        let (stops, mut w) = (&tt.pattern_stops[pat.stops_off as usize..pat.stops_off as usize + n], vec![INF; n.saturating_sub(1)]);
+        for t in 0..pat.n_trips {
+            let row = tt.trip_times(pat.trips_off + t).rel;
+            for i in 0..n.saturating_sub(1) { w[i] = w[i].min((row[2 * i + 2] - row[2 * i].max(row[2 * i + 1])).max(0)); }
+        }
+        let st = &st;
+        (0..n.saturating_sub(1))
+            .filter(move |&i| pat.n_trips > 0 && st[stops[i] as usize] != st[stops[i + 1] as usize])
+            .map(move |i| (st[stops[i + 1] as usize], st[stops[i] as usize], w[i]))
+    }).collect();
     for c in &tt.continuations {
         let (pa, pb) = (&tt.patterns[tt.trips[c.from as usize].pattern as usize], &tt.patterns[tt.trips[c.to as usize].pattern as usize]);
         if pa.n_stops == 0 || pb.n_stops < 2 { continue; }
@@ -451,10 +379,8 @@ impl LiveFold {
         edges.sort_unstable();
         edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
 
-        // Compute exact per-landmark additive slack over every live shortcut `a -> b`:
-        // any simple path `v ~> t` traverses each shortcut at most once, so summing
-        // `max(0, min(w0(a,b), 4*(q_a - q_b) + 3) - h)` keeps every landmark admissible
-        // instead of killing it on a single faster live hop.
+        // Exact per-landmark additive slack over live shortcuts `a -> b`: each simple path uses a shortcut <= once,
+        // so summing `max(0, min(w0(a,b), 4*(q_a - q_b) + 3) - h)` keeps landmarks admissible instead of killing them.
         let lm = &*rt.ix.lm;
         let mut alt_ok_to: u8 = if lm.is_empty() { 0 } else { ((1u32 << LM_K) - 1) as u8 };
         let (mut alt_ok_from, mut slack_to, mut slack_from) = (alt_ok_to, [0 as Secs; LM_K], [0 as Secs; LM_K]);
@@ -464,10 +390,7 @@ impl LiveFold {
                 if (*ok & bit) == 0 || d_lo == u16::MAX { return; }
                 if d_hi == u16::MAX { *ok &= !bit; return; }
                 let diff = ((d_hi as Secs - d_lo as Secs) * LM_UNIT + (LM_UNIT - 1)).min(w0);
-                if diff > h {
-                    slack[i] = slack[i].saturating_add(diff - h);
-                    if slack[i] == INF { *ok &= !bit; }
-                }
+                if diff > h { slack[i] = slack[i].saturating_add(diff - h); if slack[i] == INF { *ok &= !bit; } }
             };
             for &(b, a, h) in &edges {
                 let ((la, lb), w0) = ((&lm[a as usize], &lm[b as usize]), graph_weight(rt, a, b));
@@ -477,7 +400,6 @@ impl LiveFold {
                 }
             }
         }
-
         let (off, from, w) = csr(graph_nodes(rt), &edges);
         Some(LiveFold { id: rt.lb_id, off, from, w, alt_ok_to, alt_ok_from, slack_to, slack_from })
     }
@@ -553,11 +475,8 @@ impl Radix {
     }
 }
 
-/// Per-search working memory of the distance search: a query-anchored 64k flat window
-/// (`<= 512 kB`, constant in `k`) with 4 kB paged fallback so it scales with settled
-/// stations rather than the whole network.
-/// Each entry is `(tentative distance, stamp)` for the backward Dijkstra:
-/// `stamp == st` is tentative, `stamp == st + 1` is settled, `< st` is unvisited.
+/// Per-search backward Dijkstra scratch: query-anchored 64k flat window (`<= 512 kB`) + 4 kB pages.
+/// Entries are `(tentative_dist, stamp)`: `st` = tentative, `st + 1` = settled, `< st` = unvisited.
 #[derive(Default)]
 struct Work {
     stamp: u32,
@@ -570,28 +489,13 @@ impl Work {
     fn start(&mut self, n_nodes: usize, anchor: usize) -> u32 {
         let reset = self.dist.ensure(n_nodes, anchor, (INF, 0));
         self.dist.trim();
-        if reset || self.stamp >= u32::MAX - 2 {
-            self.dist.fill((INF, 0));
-            self.stamp = 2;
-        } else {
-            self.stamp += 2;
-        }
+        if reset || self.stamp >= u32::MAX - 2 { self.dist.fill((INF, 0)); self.stamp = 2; } else { self.stamp += 2; }
         self.heap.clear();
-        let bytes = self.heap_bytes();
-        self.kept.set(bytes);
+        self.kept.set(self.heap_bytes());
         self.stamp
     }
-
-    fn finish(&mut self) {
-        self.dist.trim();
-        self.heap.clear();
-        let bytes = self.heap_bytes();
-        self.kept.set(bytes);
-    }
-
-    fn heap_bytes(&self) -> usize {
-        self.dist.heap_bytes() + self.heap.b.iter().map(|v| v.capacity() * std::mem::size_of::<(u32, Node)>()).sum::<usize>()
-    }
+    fn finish(&mut self) { self.dist.trim(); self.heap.clear(); self.kept.set(self.heap_bytes()); }
+    fn heap_bytes(&self) -> usize { self.dist.heap_bytes() + self.heap.b.iter().map(|v| v.capacity() * std::mem::size_of::<(u32, Node)>()).sum::<usize>() }
 }
 
 /// Working memory of the distance searches running at once ([`kante_core::pool`]).
@@ -608,11 +512,7 @@ enum State {
 pub(crate) struct TargetBounds<'a> {
     state: State,
     rt: &'a Router,
-    lb_stop_st: &'a [u32],
-    lb_off: &'a [u32],
-    lb_from: &'a [u32],
-    lb_w: &'a [Secs],
-    lm: &'a [LmRow],
+    lb_stop_st: &'a [u32], lb_off: &'a [u32], lb_from: &'a [u32], lb_w: &'a [Secs], lm: &'a [LmRow],
     q: &'a Query<'a>,
     live: Option<&'a dyn LiveView>,
     fp: Option<&'a Footpaths>,
@@ -622,11 +522,8 @@ pub(crate) struct TargetBounds<'a> {
     /// Nodes the distance search may still settle.
     budget: f64,
     w: Option<Box<Work>>,
-    /// Bitmasks of ALT landmarks provably admissible for this query's footpaths, speed, live data and egress.
-    alt_mask_to: u8,
-    alt_mask_from: u8,
-    alt_tgt_to: [Secs; LM_K],
-    alt_tgt_from: [Secs; LM_K],
+    /// Provably admissible ALT landmark bitmasks & target offsets for this query.
+    alt_mask_to: u8, alt_mask_from: u8, alt_tgt_to: [Secs; LM_K], alt_tgt_from: [Secs; LM_K],
 }
 
 impl<'a> TargetBounds<'a> {
@@ -672,19 +569,13 @@ impl<'a> TargetBounds<'a> {
                     let row = &ix.lm[v as usize];
                     for i in 0..LM_K {
                         let bit = 1u8 << i;
-                        if (mask_to & bit) != 0 {
-                            if row.to[i] == u16::MAX { mask_to &= !bit; } else { tgt_to[i] = tgt_to[i].max((row.to[i] as Secs * LM_UNIT + (LM_UNIT - 1)).saturating_sub(secs)); }
-                        }
-                        if (mask_from & bit) != 0 {
-                            if row.from[i] == u16::MAX { mask_from &= !bit; } else { tgt_from[i] = tgt_from[i].min((row.from[i] as Secs * LM_UNIT).saturating_add(secs)); }
-                        }
+                        if (mask_to & bit) != 0 { if row.to[i] == u16::MAX { mask_to &= !bit; } else { tgt_to[i] = tgt_to[i].max((row.to[i] as Secs * LM_UNIT + (LM_UNIT - 1)).saturating_sub(secs)); } }
+                        if (mask_from & bit) != 0 { if row.from[i] == u16::MAX { mask_from &= !bit; } else { tgt_from[i] = tgt_from[i].min((row.from[i] as Secs * LM_UNIT).saturating_add(secs)); } }
                     }
                 }
             }
         }
-        if !any_egress {
-            (mask_to, mask_from) = (0, 0);
-        } else {
+        if !any_egress { (mask_to, mask_from) = (0, 0); } else {
             let fl = self.fold.as_deref();
             for i in 0..LM_K {
                 let bit = 1u8 << i;
@@ -698,27 +589,10 @@ impl<'a> TargetBounds<'a> {
     /// O(1) ALT landmark lower bound on `min_k (dist(v -> t_k) + egr_k)` from a single 32-byte row.
     #[inline]
     fn alt_lb(&self, v: Node) -> Secs {
-        if (self.alt_mask_to | self.alt_mask_from) == 0 {
-            return 0;
-        }
-        let row = &self.lm[v as usize];
-        let mut h: Secs = 0;
-        let mut mt = self.alt_mask_to;
-        while mt != 0 {
-            let i = mt.trailing_zeros() as usize;
-            mt &= mt - 1;
-            if row.to[i] != u16::MAX {
-                h = h.max((row.to[i] as Secs * LM_UNIT).saturating_sub(self.alt_tgt_to[i]));
-            }
-        }
-        let mut mf = self.alt_mask_from;
-        while mf != 0 {
-            let i = mf.trailing_zeros() as usize;
-            mf &= mf - 1;
-            if row.from[i] != u16::MAX {
-                h = h.max(self.alt_tgt_from[i].saturating_sub(row.from[i] as Secs * LM_UNIT));
-            }
-        }
+        if (self.alt_mask_to | self.alt_mask_from) == 0 { return 0; }
+        let (row, mut h, mut mt, mut mf) = (&self.lm[v as usize], 0 as Secs, self.alt_mask_to, self.alt_mask_from);
+        while mt != 0 { let i = mt.trailing_zeros() as usize; mt &= mt - 1; if row.to[i] != u16::MAX { h = h.max((row.to[i] as Secs * LM_UNIT).saturating_sub(self.alt_tgt_to[i])); } }
+        while mf != 0 { let i = mf.trailing_zeros() as usize; mf &= mf - 1; if row.from[i] != u16::MAX { h = h.max(self.alt_tgt_from[i].saturating_sub(row.from[i] as Secs * LM_UNIT)); } }
         h
     }
 
@@ -747,9 +621,7 @@ impl<'a> TargetBounds<'a> {
             return false;
         }
         let need = best - t;
-        let Some(&v) = self.lb_stop_st.get(s as usize) else {
-            return false;
-        };
+        let Some(&v) = self.lb_stop_st.get(s as usize) else { return false };
         if self.lb(v, need) < need {
             return false;
         }
@@ -760,68 +632,44 @@ impl<'a> TargetBounds<'a> {
         true
     }
 
-    /// A lower bound on the distance from `v`: exact, or at least `need`, or
-    /// the frontier / ALT bound once the budget is spent.
+    /// A lower bound on the distance from `v`: exact, >= `need`, or frontier/ALT bound when out of budget.
     fn lb(&mut self, v: Node, need: Secs) -> Secs {
         {
             let w = self.w.as_deref().unwrap();
             let cur_v = w.dist.get(v);
-            if cur_v.1 == w.stamp + 1 {
-                return cur_v.0;
-            }
-            if w.heap.len == 0 {
-                return INF;
-            }
-            // The radix heap is monotone (`peek() >= last`), so if `last >= need` the
-            // unfinished frontier already proves `dist(v) >= need` without touching `lm[v]`.
-            let frontier = w.heap.last as Secs;
-            if frontier >= need {
-                return frontier;
-            }
+            if cur_v.1 == w.stamp + 1 { return cur_v.0; }
+            if w.heap.len == 0 { return INF; }
+            // Monotone radix heap (`peek() >= last`): `last >= need` proves `dist(v) >= need` without touching `lm[v]`.
+            if w.heap.last as Secs >= need { return w.heap.last as Secs; }
         }
-        // Only touch `lm[v]` when `v` is unsettled and the Dijkstra frontier has not reached `need`.
         let alt = self.alt_lb(v);
-        if alt >= need {
-            return alt;
-        }
+        if alt >= need { return alt; }
         let (lb_off, lb_from, lb_w, walks, fold, speed, max_walk) =
             (self.lb_off, self.lb_from, self.lb_w, self.walks.as_deref(), self.fold.as_deref(), self.speed, self.q.max_walk);
         let w = self.w.as_deref_mut().unwrap();
-        let st = w.stamp;
-        let done_st = st + 1;
+        let (st, done_st) = (w.stamp, w.stamp + 1);
         #[cfg(feature = "stats")]
         let t0 = std::time::Instant::now();
         let r = loop {
             let Some(k) = w.heap.peek() else { break INF };
             let k = k as Secs;
-            if k >= need || self.budget < 0.0 {
-                break k.max(alt);
-            }
+            if k >= need || self.budget < 0.0 { break k.max(alt); }
             self.budget -= 1.0;
             let x = w.heap.pop().unwrap().1;
             {
                 let ex = w.dist.get_mut(x, (INF, 0));
-                if ex.1 == done_st || ex.0 != k {
-                    continue;
-                }
+                if ex.1 == done_st || ex.0 != k { continue; }
                 ex.1 = done_st;
             }
             #[cfg(feature = "stats")]
             crate::plan::stats::add(20, 1);
             for_each_in(lb_off, lb_from, lb_w, fold, walks, speed, max_walk, x, |u, c| {
                 let nd = k.saturating_add(c);
-                if nd == INF {
-                    return;
-                }
+                if nd == INF { return; }
                 let e = w.dist.get_mut(u, (INF, 0));
-                if e.1 < st || (e.1 == st && nd < e.0) {
-                    *e = (nd, st);
-                    w.heap.push(nd as u32, u);
-                }
+                if e.1 < st || (e.1 == st && nd < e.0) { *e = (nd, st); w.heap.push(nd as u32, u); }
             });
-            if x == v {
-                break k;
-            }
+            if x == v { break k; }
         };
         #[cfg(feature = "stats")]
         crate::plan::stats::add(21, t0.elapsed().as_nanos() as u64);
@@ -831,31 +679,16 @@ impl<'a> TargetBounds<'a> {
 
 impl Drop for TargetBounds<'_> {
     fn drop(&mut self) {
-        if let Some(mut w) = self.w.take() {
-            w.finish();
-            WORK.give(w);
-        }
+        if let Some(mut w) = self.w.take() { w.finish(); WORK.give(w); }
     }
 }
 
 /// Every edge `u → v` of the graph with its weight.
 #[inline]
 #[allow(clippy::too_many_arguments)]
-fn for_each_in(
-    lb_off: &[u32],
-    lb_from: &[u32],
-    lb_w: &[Secs],
-    fold: Option<&LiveFold>,
-    walks: Option<&MappedWalks>,
-    speed: f32,
-    max_walk: Secs,
-    v: Node,
-    mut f: impl FnMut(Node, Secs),
-) {
+fn for_each_in(lb_off: &[u32], lb_from: &[u32], lb_w: &[Secs], fold: Option<&LiveFold>, walks: Option<&MappedWalks>, speed: f32, max_walk: Secs, v: Node, mut f: impl FnMut(Node, Secs)) {
     let vi = v as usize;
-    for e in lb_off[vi] as usize..lb_off[vi + 1] as usize {
-        f(lb_from[e], lb_w[e]);
-    }
+    for e in lb_off[vi] as usize..lb_off[vi + 1] as usize { f(lb_from[e], lb_w[e]); }
     if let Some(l) = fold {
         for e in l.off[vi] as usize..l.off[vi + 1] as usize {
             f(l.from[e], l.w[e]);
@@ -864,11 +697,8 @@ fn for_each_in(
     if let Some(wk) = walks {
         let (off, from, w) = (wk.off.as_slice(), wk.from.as_slice(), wk.w.as_slice());
         for e in off[vi] as usize..off[vi + 1] as usize {
-            let [var, fix] = w[e];
-            let wt = crate::plan::ceil_walk_secs(var, fix, speed);
-            if wt <= max_walk {
-                f(from[e], wt);
-            }
+            let wt = crate::plan::ceil_walk_secs(w[e][0], w[e][1], speed);
+            if wt <= max_walk { f(from[e], wt); }
         }
     }
 }
@@ -1314,21 +1144,26 @@ mod tests {
         assert!(rt.plan(&q).iter().any(|j| j.dep == hm(7, 30) && j.arr == hm(7, 51)));
     }
 
+    fn chain_25(step_m: f32, step_s: Secs, deps: &[i32], spur: bool) -> (Built, Vec<StopIdx>, Option<StopIdx>, usize) {
+        let mut b = Builder::new();
+        let stops: Vec<_> = (0..25).map(|i| b.stop_at(&format!("S{i}"), i as f32 * step_m, 0.0)).collect();
+        let (dead, rail) = (spur.then(|| b.stop_at("DEAD", 500_000.0, 500_000.0)), b.line("IC", Mode::Rail));
+        let (fwd, rev) = (b.pattern(rail, &stops), b.pattern(rail, &stops.iter().copied().rev().collect::<Vec<_>>()));
+        let mut first_fwd = 0;
+        for (k, &h) in deps.iter().enumerate() {
+            let times: Vec<_> = (0..25).map(|i| hm(h, 0) + i as Secs * step_s).collect();
+            let t = b.trip(fwd, &times); if k == 0 { first_fwd = t; } b.trip(rev, &times);
+        }
+        if let Some(d) = dead { let sp = b.pattern(rail, &[stops[12], d]); b.trip(sp, &[hm(12, 0), hm(30, 0)]); }
+        (b.build(), stops, dead, first_fwd)
+    }
+
     #[test]
     fn mapped_lb_graph_walks_and_alt_landmarks() {
-        // Long chain of 25 stations (each hop 5 min = 300 s -> total 120 min) plus a footpath bridge.
-        let mut b = Builder::new();
-        let stops: Vec<StopIdx> = (0..25).map(|i| b.stop_at(&format!("S{i}"), i as f32 * 4000.0, 0.0)).collect();
-        let rail = b.line("IC", Mode::Rail);
-        let (fwd, rev) = (b.pattern(rail, &stops), b.pattern(rail, &stops.iter().copied().rev().collect::<Vec<_>>()));
-        for dep_h in [7, 8, 9] {
-            let times: Vec<Secs> = (0..25).map(|i| hm(dep_h, 0) + i as Secs * 300).collect();
-            b.trip(fwd, &times);
-            b.trip(rev, &times);
-        }
-        let tt = Arc::new(b.build().tt);
+        // 25-station chain (5 min/hop = 120 min) + footpath bridge: verify mmap 0 heap, MappedWalks binding, ALT & wormhole.
+        let (built, stops, _, _) = chain_25(4000.0, 300, &[7, 8, 9], false);
+        let tt = Arc::new(built.tt);
         let fp = footpaths(tt.stops.len(), &[(5, 6, 300, 30), (6, 5, 300, 30)]);
-        // Build index WITH prebuilt footpaths, save, and reload mapped in place.
         let dir = std::env::temp_dir().join(format!("kante-lb-mapped-{}", std::process::id()));
         let path = dir.join("raptorindex.bin");
         io::save(&path, crate::RAPTORINDEX_SCHEMA, &Router::index_with_footpaths(&tt, &[&fp])).unwrap();
@@ -1337,65 +1172,43 @@ mod tests {
         assert!(mapped.lb_off.is_mapped() && mapped.lm.is_mapped() && mapped.lb_walks[0].off.is_mapped());
         let rt = Router::with_index(tt.clone(), mapped).expect("index matches");
         assert_eq!(rt.target_bounds_bytes(), 0);
-        // Verify ALT landmark gives a tight lower bound (~7200 s) on S0 -> S24 at normal walk speed.
         let (acc, egr) = ([(stops[0], 0)], [(stops[24], 0)]);
-        let mut q = Query::new(D0 + 3, hm(7, 0), &acc, &egr, &fp);
-        q.window = 3600;
-        let mut tb = super::TargetBounds::new(&rt, &q, None, Some(&fp), q.walk_speed);
-        tb.start();
+        let mut q = Query::new(D0 + 3, hm(7, 0), &acc, &egr, &fp); q.window = 3600;
+        let mut tb = super::TargetBounds::new(&rt, &q, None, Some(&fp), q.walk_speed); tb.start();
         assert!(matches!(tb.walks, Some(std::borrow::Cow::Borrowed(mw)) if mw.off.is_mapped()), "prebuilt footpaths must bind to MappedWalks");
         let h = tb.alt_lb(rt.index_ref().lb_stop_st[stops[0] as usize]);
         assert!((6000..=7200).contains(&h), "expected tight admissible ALT bound in [6000, 7200], got {h}");
-        // Wormhole footpath (S0 -> S24 in 60 s) must automatically disable violated landmarks without overestimating.
+        // Wormhole footpath (S0 -> S24 in 60 s) must disable violated landmarks without overestimating.
         let worm = footpaths(tt.stops.len(), &[(stops[0], stops[24], 0, 60)]);
-        let mut qw = Query::new(D0 + 3, hm(7, 0), &acc, &egr, &worm);
-        qw.window = 3600;
-        same(&rt, &qw, "alt wormhole");
-        same(&rt, &q, "alt normal");
-        drop(tb); drop(rt);
-        let _ = std::fs::remove_dir_all(&dir);
+        let mut qw = Query::new(D0 + 3, hm(7, 0), &acc, &egr, &worm); qw.window = 3600;
+        same(&rt, &qw, "alt wormhole"); same(&rt, &q, "alt normal");
+        drop(tb); drop(rt); let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn alt_4s_long_chain_live_slack_scc_and_fast_walk() {
-        // 25-station bidirectional chain where each hop is 1 h (total 24 h = 86,400 s > 18.2 h u16 1 s cap),
-        // plus a one-way dead-end spur off S12 (must not be picked as a main-SCC landmark).
-        let mut b = Builder::new();
-        let stops: Vec<StopIdx> = (0..25).map(|i| b.stop_at(&format!("C{i}"), i as f32 * 40_000.0, 0.0)).collect();
-        let dead = b.stop_at("DEAD", 500_000.0, 500_000.0);
-        let rail = b.line("EC", Mode::Rail);
-        let (fwd, rev, spur) = (b.pattern(rail, &stops), b.pattern(rail, &stops.iter().copied().rev().collect::<Vec<_>>()), b.pattern(rail, &[stops[12], dead]));
-        let times: Vec<_> = (0..25).map(|i| hm(6, 0) + i as Secs * 3600).collect();
-        let fwd_t = b.trip(fwd, &times);
-        b.trip(rev, &times);
-        b.trip(spur, &[hm(12, 0), hm(30, 0)]);
-        let built = b.build();
-        let tt = Arc::new(built.tt);
+        // 25-station 24h chain (>18.2h u16 1s cap) + one-way dead-end spur (must not be picked as main-SCC landmark).
+        let (built, stops, dead, fwd_t) = chain_25(40_000.0, 3600, &[6], true);
+        let (tt, dead) = (Arc::new(built.tt), dead.unwrap());
         let fp = footpaths(tt.stops.len(), &[(stops[4], stops[5], 300, 10), (stops[5], stops[4], 300, 10)]);
         let rt = Router::with_index(tt.clone(), Router::index_with_footpaths(&tt, &[&fp])).expect("index matches");
-        // 1. Long >18.2 h chain must not saturate LmRow and must stay active at walk_speed = 3.0 m/s.
         let (acc, egr) = ([(stops[0], 0)], [(stops[24], 0)]);
-        let mut q = Query::new(D0 + 3, hm(5, 30), &acc, &egr, &fp);
-        (q.window, q.walk_speed) = (3600, 3.0);
-        let mut tb = super::TargetBounds::new(&rt, &q, None, Some(&fp), q.walk_speed);
-        tb.start();
+        let mut q = Query::new(D0 + 3, hm(5, 30), &acc, &egr, &fp); (q.window, q.walk_speed) = (3600, 3.0);
+        // 1. Unsaturated 24h bound, active at walk_speed = 3.0 m/s, dead-end excluded from SCC landmarks.
+        let mut tb = super::TargetBounds::new(&rt, &q, None, Some(&fp), q.walk_speed); tb.start();
         assert_ne!(tb.alt_mask_to | tb.alt_mask_from, 0, "ALT landmarks must remain active at 3.0 m/s");
         let h_long = tb.alt_lb(rt.index_ref().lb_stop_st[stops[0] as usize]);
         assert!((82_800..=82_910).contains(&h_long), "expected tight unsaturated 24h ALT bound, got {h_long}");
         assert!(rt.index_ref().lm[rt.index_ref().lb_stop_st[dead as usize] as usize].to.iter().all(|&d| d != 0), "one-way dead-end must not be a landmark");
-        drop(tb);
-        same(&rt, &q, "alt 24h 3.0 m/s");
-        // 2. Live shortcut (one hop 600 s faster) must subtract exact additive slack instead of killing landmarks.
-        let mut live = TestLive::default();
-        let d: Vec<Secs> = (0..25).map(|i| if i >= 11 { -600 } else { 0 }).collect();
+        drop(tb); same(&rt, &q, "alt 24h 3.0 m/s");
+        // 2. Live shortcut (600 s faster hop) must subtract additive slack instead of killing all landmarks.
+        let (mut live, d) = (TestLive::default(), (0..25).map(|i| if i >= 11 { -600 } else { 0 }).collect::<Vec<_>>());
         live.map.insert((D0 + 3, built.trips[fwd_t]), TripLive::from_delays(&d, &d));
         q.live = Some(&live);
-        let mut tb_live = super::TargetBounds::new(&rt, &q, Some(&live), Some(&fp), q.walk_speed);
-        tb_live.start();
+        let mut tb_live = super::TargetBounds::new(&rt, &q, Some(&live), Some(&fp), q.walk_speed); tb_live.start();
         assert_ne!(tb_live.alt_mask_to | tb_live.alt_mask_from, 0, "live shortcut must use slack instead of killing all landmarks");
         let h_live = tb_live.alt_lb(rt.index_ref().lb_stop_st[stops[0] as usize]);
         assert!((80_000..=82_310).contains(&h_live), "expected tight admissible live ALT bound, got {h_live}");
-        drop(tb_live);
-        same(&rt, &q, "alt 24h live slack");
+        drop(tb_live); same(&rt, &q, "alt 24h live slack");
     }
 }

@@ -1,9 +1,5 @@
 //! Zero-heap, lock-free per-query date view over the prebuilt mapped [`crate::RaptorIndex`].
-//!
-//! Every routing array (`day_pat_bits`, `pat_meta`, `day_pat_var`, `pat_vars`,
-//! `var_trips`, `var_deps`, `stop_var_board`, `stop_var_sd`) is read in place from
-//! `raptorindex.bin` with no per-date heap allocation, no lock contention across
-//! concurrent queries, and no cold-date stall.
+//! All routing arrays are read in place from `raptorindex.bin` (no per-date heap, locks, or cold-date stall).
 
 use crate::index::{PatMeta, PatVar, RaptorIndex};
 use kante_core::time::{service_day_start_unix, Date, Secs};
@@ -12,8 +8,7 @@ use parking_lot::Mutex;
 
 pub(crate) use crate::index::{ENT_BITS, ENT_MASK, MIN_SD_BOARD_LEN, PAT_VAR_EMPTY, STOP_VAR_EMPTY};
 
-/// How many service dates before or after the query date a trip instance may
-/// be on (on-board starts and stay-seated continuations).
+/// Service dates before/after query date a trip instance may be on (on-board starts & continuations).
 pub(crate) const MAX_DAY: usize = 3;
 
 /// See `DaySet::off`.
@@ -22,78 +17,48 @@ pub(crate) fn day_offsets(date: Date) -> [Secs; 2 * MAX_DAY + 1] {
     std::array::from_fn(|i| (service_day_start_unix(date + i as Date - MAX_DAY as Date) - base) as Secs)
 }
 
-/// Tiny cache of DST-aware day offsets (at most 16 dates, < 1 kB total) so
-/// fast calls like `departures()` avoid repeating timezone lookups.
+/// Tiny LRU cache of DST-aware day offsets (<= 16 dates, < 1 kB) so `departures()` avoids repeated tz lookups.
 #[derive(Default)]
-pub(crate) struct OffsetCache {
-    entries: Mutex<Vec<(Date, [Secs; 2 * MAX_DAY + 1])>>,
-}
+pub(crate) struct OffsetCache { entries: Mutex<Vec<(Date, [Secs; 2 * MAX_DAY + 1])>> }
 
 impl OffsetCache {
     pub fn get(&self, date: Date) -> [Secs; 2 * MAX_DAY + 1] {
         let mut g = self.entries.lock();
         if let Some(i) = g.iter().position(|e| e.0 == date) {
-            let e = g[i];
-            if i + 1 != g.len() {
-                g.remove(i);
-                g.push(e);
-            }
-            return e.1;
+            let e = g[i]; if i + 1 != g.len() { g.remove(i); g.push(e); } return e.1;
         }
         drop(g);
         let off = day_offsets(date);
         let mut g = self.entries.lock();
-        if !g.iter().any(|e| e.0 == date) {
-            if g.len() >= 16 {
-                g.remove(0);
-            }
-            g.push((date, off));
-        }
+        if !g.iter().any(|e| e.0 == date) { if g.len() >= 16 { g.remove(0); } g.push((date, off)); }
         off
     }
 }
 
-/// The three service dates a query on `date` looks at: `date - 1`, `date`, `date + 1`.
-/// Lives on the stack with zero per-query heap allocation and zero locks.
+/// The three service dates a query on `date` looks at (`date - 1..=date + 1`), stack-allocated and lock-free.
 #[derive(Clone, Copy)]
 pub(crate) struct DaySet<'a> {
     pub ix: &'a RaptorIndex,
-    /// Per-day active-pattern bitsets (`day_pat_bits` rows, ~13.5 kB/day for CH).
-    pub day_bits: [Option<&'a [u64]>; 3],
-    /// Per-day stop-variant rows (`day_stop_var` rows, ~69.5 kB/day for CH).
-    pub stop_vars: [Option<&'a [u8]>; 3],
-    /// Per-day pattern-variant rows (`day_pat_var` rows), pre-sliced to avoid `Arr` checks and `di * n_patterns`.
-    pub day_pat_var: [Option<&'a [u8]>; 3],
+    /// Per-day active-pattern bitsets (`day_pat_bits`), stop-variant rows (`day_stop_var`), and pattern-variant rows.
+    pub day_bits: [Option<&'a [u64]>; 3], pub stop_vars: [Option<&'a [u8]>; 3], pub day_pat_var: [Option<&'a [u8]>; 3],
     /// Pre-dereferenced mapped slices from `RaptorIndex` for branch-free hot-path lookups.
-    pub pat_meta: &'a [PatMeta],
-    pub pat_vars: &'a [PatVar],
-    pub var_deps: &'a [Secs],
-    pub var_trips: &'a [TripIdx],
+    pub pat_meta: &'a [PatMeta], pub pat_vars: &'a [PatVar], pub var_deps: &'a [Secs], pub var_trips: &'a [TripIdx],
     /// Exact per-day earliest/latest departure bounds (`MAX`/`MIN` when no service).
-    pub day_t_min: [Secs; 3],
-    pub day_t_max: [Secs; 3],
-    /// `off[day + MAX_DAY]`: start of service date `date + day` relative to that
-    /// of `date`, in seconds. Not `day * DAY`: a service day is 23 or 25 h long
-    /// on the nights the clocks change.
+    pub day_t_min: [Secs; 3], pub day_t_max: [Secs; 3],
+    /// `off[day + MAX_DAY]`: DST-aware seconds between start of `date` and `date + day` (23/25 h on clock changes).
     off: [Secs; 2 * MAX_DAY + 1],
 }
 
 /// Sentinel in `PatDays::m[d]` meaning day `d` (`0` or `2`) has not been resolved yet.
 const DAY_UNRESOLVED: u32 = u32::MAX;
 
-/// Pattern metadata with day 1 (`date`) resolved eagerly and days 0 and 2
-/// resolved lazily at most once per pattern scan when a search spans midnight.
+/// Pattern metadata with day 1 (`date`) resolved eagerly and days 0/2 resolved lazily when spanning midnight.
 #[derive(Clone, Copy)]
 pub(crate) struct PatDays {
     pub p: PatternIdx,
-    col: [u64; 3],
-    lo: [u32; 3],
-    m: [u32; 3],
-    /// Earliest and latest time of any trip of the pattern (service-day seconds).
-    pub min: Secs,
-    pub max: Secs,
-    /// Bit `d` (`0..3`) is set when day `d`'s variant is exact (all its trips run on day `d`).
-    exact: u8,
+    col: [u64; 3], lo: [u32; 3], m: [u32; 3],
+    pub min: Secs, pub max: Secs, // Earliest/latest time of any trip (service-day seconds).
+    exact: u8, // Bit `d` (`0..3`) set when day `d`'s variant is exact (all its trips run on day `d`).
 }
 
 impl PatDays {
@@ -131,79 +96,50 @@ impl<'a> DaySet<'a> {
         self.off[(day + MAX_DAY as i32) as usize]
     }
 
-    /// Whether pattern `p` has at least one active trip on day `d` (`0..3`).
-    #[inline]
-    pub fn pat_active_on(&self, d: usize, p: PatternIdx) -> bool {
-        self.day_bits[d].is_some_and(|b| (b[p as usize >> 6] >> (p & 63)) & 1 != 0)
+    /// Whether pattern `p` has at least one active trip on day `d` (`0..3`) or any of `date - 1..=date + 1`.
+    #[inline] pub fn pat_active_on(&self, d: usize, p: PatternIdx) -> bool { self.day_bits[d].is_some_and(|b| (b[p as usize >> 6] >> (p & 63)) & 1 != 0) }
+    #[inline] pub fn pat_active_any(&self, p: PatternIdx) -> bool {
+        let (w, m) = (p as usize >> 6, 1u64 << (p & 63));
+        self.day_bits[1].is_some_and(|b| b[w] & m != 0) || self.day_bits[0].is_some_and(|b| b[w] & m != 0) || self.day_bits[2].is_some_and(|b| b[w] & m != 0)
     }
 
-    /// Whether pattern `p` has at least one active trip on any of `date - 1..=date + 1`.
-    #[inline]
-    pub fn pat_active_any(&self, p: PatternIdx) -> bool {
-        let w = p as usize >> 6;
-        let m = 1u64 << (p & 63);
-        self.day_bits[1].is_some_and(|b| b[w] & m != 0)
-            || self.day_bits[0].is_some_and(|b| b[w] & m != 0)
-            || self.day_bits[2].is_some_and(|b| b[w] & m != 0)
-    }
-
-    #[inline(always)]
-    fn resolve_var(&self, d: usize, pi: usize, meta: PatMeta) -> (u64, u32, u32, bool) {
+    #[inline(always)] fn resolve_var(&self, d: usize, pi: usize, meta: PatMeta) -> (u64, u32, u32, bool) {
         match self.day_pat_var[d].map(|row| row[pi]) {
             Some(0) => (meta.v0_col, meta.v0_trip, meta.v0_n_trips(), meta.v0_exact()),
-            Some(lv) if lv != PAT_VAR_EMPTY => {
-                let v = self.pat_vars[meta.var_off as usize + lv as usize - 1];
-                (v.col_off, v.trip_off, v.len(), v.is_exact())
-            }
+            Some(lv) if lv != PAT_VAR_EMPTY => { let v = self.pat_vars[meta.var_off as usize + lv as usize - 1]; (v.col_off, v.trip_off, v.len(), v.is_exact()) }
             _ => (0, 0, 0, true),
         }
     }
 
-    #[inline(always)]
-    pub fn pat(&self, p: PatternIdx) -> PatDays {
-        let pi = p as usize;
-        let meta = self.pat_meta[pi];
+    #[inline(always)] pub fn pat(&self, p: PatternIdx) -> PatDays {
+        let (pi, meta) = (p as usize, self.pat_meta[p as usize]);
         let (col1, lo1, m1, exact1) = self.resolve_var(1, pi, meta);
         PatDays { p, col: [0, col1, 0], lo: [0, lo1, 0], m: [DAY_UNRESOLVED, m1, DAY_UNRESOLVED], min: meta.min, max: meta.max, exact: (exact1 as u8) << 1 }
     }
 
     /// Direct scheduled departure lookup for an already-resolved day `d` and valid trip `slot`.
-    #[inline(always)]
-    pub fn dep_at(&self, h: &PatDays, d: usize, pos: usize, slot: usize) -> Secs {
-        self.var_deps[h.col[d] as usize + pos * h.m[d] as usize + slot]
-    }
+    #[inline(always)] pub fn dep_at(&self, h: &PatDays, d: usize, pos: usize, slot: usize) -> Secs { self.var_deps[h.col[d] as usize + pos * h.m[d] as usize + slot] }
 
-    #[inline(always)]
-    fn slice_col(&self, col: u64, lo: u32, m: usize, pos: usize, exact: bool) -> (&'a [Secs], &'a [TripIdx], bool) {
+    #[inline(always)] fn slice_col(&self, col: u64, lo: u32, m: usize, pos: usize, exact: bool) -> (&'a [Secs], &'a [TripIdx], bool) {
         if m == 0 { return (&[], &[], true); }
-        let (b, l) = (col as usize + pos * m, lo as usize);
-        (&self.var_deps[b..b + m], &self.var_trips[l..l + m], exact)
+        let (b, l) = (col as usize + pos * m, lo as usize); (&self.var_deps[b..b + m], &self.var_trips[l..l + m], exact)
     }
 
-    /// Scheduled departures at position `pos` of the pattern's trips on day
-    /// `d` (0 = the date before the query date), those trips, and whether the
-    /// variant is exact (false means callers must filter via `Timetable::trip_active`).
-    #[inline(always)]
-    pub fn column(&self, h: &mut PatDays, d: usize, pos: usize) -> (&'a [Secs], &'a [TripIdx], bool) {
-        let mut m = h.m[d];
-        if m == DAY_UNRESOLVED { m = self.resolve_day(h, d); }
+    /// Scheduled departures at `pos` on day `d` (`0..3`), trips, and whether variant is exact (`false` => `trip_active` check).
+    #[inline(always)] pub fn column(&self, h: &mut PatDays, d: usize, pos: usize) -> (&'a [Secs], &'a [TripIdx], bool) {
+        let m = if h.m[d] == DAY_UNRESOLVED { self.resolve_day(h, d) } else { h.m[d] };
         self.slice_col(h.col[d], h.lo[d], m as usize, pos, (h.exact >> d) & 1 != 0)
     }
 
     /// Single-day column lookup without resolving day 1 (for `departures()`).
-    #[inline]
-    pub fn column_day(&self, d: usize, p: PatternIdx, pos: usize) -> (&'a [Secs], &'a [TripIdx], bool) {
+    #[inline] pub fn column_day(&self, d: usize, p: PatternIdx, pos: usize) -> (&'a [Secs], &'a [TripIdx], bool) {
         let (col, lo, m, exact) = self.resolve_var(d, p as usize, self.pat_meta[p as usize]);
         self.slice_col(col, lo, m as usize, pos, exact)
     }
 
-    #[cold]
-    #[inline(never)]
-    fn resolve_day(&self, h: &mut PatDays, d: usize) -> u32 {
+    #[cold] #[inline(never)] fn resolve_day(&self, h: &mut PatDays, d: usize) -> u32 {
         let (col, lo, m, exact) = self.resolve_var(d, h.p as usize, self.pat_meta[h.p as usize]);
-        (h.col[d], h.lo[d], h.m[d]) = (col, lo, m);
-        if exact { h.exact |= 1 << d; }
-        m
+        (h.col[d], h.lo[d], h.m[d]) = (col, lo, m); if exact { h.exact |= 1 << d; } m
     }
 }
 

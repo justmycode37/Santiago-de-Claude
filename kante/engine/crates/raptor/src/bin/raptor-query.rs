@@ -70,10 +70,7 @@ impl Ctx {
 
     fn stop_name(&self, s: StopIdx) -> String {
         let tt = self.tt();
-        let st = &tt.stops[s as usize];
-        let name = tt.station_name(st.station);
-        let label = tt.stop_label(s);
-        let sectors = tt.stop_sectors(s);
+        let (name, label, sectors) = (tt.station_name(tt.stops[s as usize].station), tt.stop_label(s), tt.stop_sectors(s));
         match (label.is_empty(), sectors.is_empty()) {
             (true, _) => name.to_string(),
             (false, true) => format!("{name} [{label}]"),
@@ -84,9 +81,7 @@ impl Ctx {
     fn trip_name(&self, t: TripIdx) -> String {
         let tt = self.tt();
         let li = tt.trip_line_idx(t);
-        let lname = tt.line_name(li);
-        let lcat = tt.line_category(li);
-        let tr = &tt.trips[t as usize];
+        let (lname, lcat, tr) = (tt.line_name(li), tt.line_category(li), &tt.trips[t as usize]);
         let nr = tt.str(tr.short_name);
         let cat = if lcat.is_empty() || lname.starts_with(lcat) { String::new() } else { format!("{lcat} ") };
         format!("{cat}{lname}{} → {}", if nr.is_empty() { String::new() } else { format!(" ({nr})") }, tt.str(tr.headsign))
@@ -433,18 +428,15 @@ fn cmd_continuations(cx: &Ctx, args: &Args) -> Result<()> {
     Ok(())
 }
 
-/// Where `cmd_continuations` boards A, the stop before its last, to stay seated into B and get off at B's second
-/// stop; `None` where that is no ride the timetable offers: no pickup or drop-off there, both at one stop, or a
-/// seated ride inside a region on a trip not of its own feeds (`kante_core::inland_ride`).
+/// Boarding pos on `a` (penultimate stop) to stay seated into `b` and alight at `b`'s 2nd stop;
+/// `None` if unboardable, same stop, or disallowed foreign inland ride (`kante_core::inland_ride`).
 fn continuation_sample(tt: &Timetable, a: TripIdx, b: TripIdx) -> Option<usize> {
     let (pa, pb) = (tt.trips[a as usize].pattern, tt.trips[b as usize].pattern);
-    let (sa, sb) = (tt.pattern_stops(pa), tt.pattern_stops(pb));
-    let (fa, fb) = (tt.pattern_flags(pa), tt.pattern_flags(pb));
+    let ((sa, sb), (fa, fb)) = ((tt.pattern_stops(pa), tt.pattern_stops(pb)), (tt.pattern_flags(pa), tt.pattern_flags(pb)));
     let i = sa.len().checked_sub(2)?;
     let code = inland_of(fa[i]);
     let foreign = tt.trip_foreign_to(a, code) || tt.trip_foreign_to(b, code);
-    let ok = sb.len() >= 2 && fa[i] & FLAG_NO_PICKUP == 0 && fb[1] & FLAG_NO_DROPOFF == 0 && sa[i] != sb[1] && !inland_ride(fa[i], fb[1], foreign);
-    ok.then_some(i)
+    (sb.len() >= 2 && fa[i] & FLAG_NO_PICKUP == 0 && fb[1] & FLAG_NO_DROPOFF == 0 && sa[i] != sb[1] && !inland_ride(fa[i], fb[1], foreign)).then_some(i)
 }
 
 fn cmd_stats(cx: &Ctx) -> Result<()> {
@@ -523,22 +515,21 @@ mod tests {
     use super::*;
     use kante_core::timetable::Pattern;
 
-    /// A continuation sample that is a seated ride inside a region on another feed's trip is no ride the timetable
-    /// offers: it is not counted as a journey the router failed to find. Trip 0 (another feed's) and trip 2 (the
-    /// region's own) go on as trip 1 (the region's own), all calls inside.
+    /// Foreign inland continuation sample is skipped; own-feed sample is kept.
     #[test]
     fn a_sample_the_timetable_does_not_offer_is_not_tried() {
         const IN: u8 = 1 << FLAG_INLAND_SHIFT;
-        let mut tt = Timetable::default();
-        tt.feeds = vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "delfi".into(), ..Default::default() }].into();
         let pat = |stops_off, n_stops, trips_off| Pattern { line: 0, stops_off, n_stops, trips_off, n_trips: 1, marks: PATTERN_INLAND };
-        tt.patterns = vec![pat(0, 3, 0), pat(3, 2, 1), pat(5, 3, 2)].into();
-        tt.pattern_stops = vec![0, 1, 2, 2, 3, 0, 1, 2].into();
-        tt.pattern_flags = vec![0, IN, IN, IN, IN, 0, IN, IN].into();
         let trip = |pattern, feed| Trip { pattern, service: 0, headsign: 0, short_name: 0, gtfs_id: 0, sjyid: 0, headway_s: 0, flags: 0, feed };
-        tt.trips = vec![trip(0, 1), trip(1, 0), trip(2, 0)].into();
-        assert_eq!(continuation_sample(&tt, 0, 1), None);
-        assert_eq!(continuation_sample(&tt, 2, 1), Some(1));
+        let tt = Timetable {
+            feeds: vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "delfi".into(), ..Default::default() }],
+            patterns: vec![pat(0, 3, 0), pat(3, 2, 1), pat(5, 3, 2)].into(),
+            pattern_stops: vec![0, 1, 2, 2, 3, 0, 1, 2].into(),
+            pattern_flags: vec![0, IN, IN, IN, IN, 0, IN, IN].into(),
+            trips: vec![trip(0, 1), trip(1, 0), trip(2, 0)].into(),
+            ..Default::default()
+        };
+        assert_eq!((continuation_sample(&tt, 0, 1), continuation_sample(&tt, 2, 1)), (None, Some(1)));
     }
 }
 

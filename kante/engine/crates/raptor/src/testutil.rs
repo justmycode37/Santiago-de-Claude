@@ -32,11 +32,7 @@ pub struct Builder {
 
 /// One side of a guaranteed connection ([`Builder::guarantee`]): any vehicle, a line, or a trip (declaration id).
 #[derive(Clone, Copy, Debug)]
-pub enum GSide {
-    Stop,
-    Line(LineIdx),
-    Trip(usize),
-}
+pub enum GSide { Stop, Line(LineIdx), Trip(usize) }
 
 pub struct Built {
     pub tt: Timetable,
@@ -51,8 +47,7 @@ impl Builder {
         b.tt.n_days = N_DAYS;
         b.tt.service_words = 1;
         b.tt.strings.push(String::new());
-        let aid = b.tt.push_meta_str("a");
-        let aname = b.tt.push_meta_str("A");
+        let (aid, aname) = (b.tt.push_meta_str("a"), b.tt.push_meta_str("A"));
         b.tt.agencies.push(Agency { gtfs_id: aid, name: aname });
         // service 0: every day
         b.tt.service_bits.push((1u64 << N_DAYS) - 1);
@@ -108,15 +103,12 @@ impl Builder {
         self.pattern_flags(line, stops, &vec![0; stops.len()])
     }
 
-    /// A pattern with these call flags. With an inland number among them its trips are of another feed ("delfi")
-    /// than the region's own ("ch"), as the import numbers them; without, of the own feed.
+    /// Pattern with call flags; any inland code tags its trips as foreign ("delfi"), else own ("ch").
     pub fn pattern_flags(&mut self, line: LineIdx, stops: &[StopIdx], flags: &[u8]) -> usize {
-        let foreign = flags.iter().any(|&f| inland_of(f) != 0);
-        self.pattern_of(line, stops, flags, foreign)
+        self.pattern_of(line, stops, flags, flags.iter().any(|&f| inland_of(f) != 0))
     }
 
-    /// A pattern of the region's own feed ("ch") with these call flags: inland numbers on it are those the import
-    /// gives the own trips a traveller stays seated through with another feed's.
+    /// Own-feed ("ch") pattern with call flags (for stay-seated continuations with foreign trips).
     pub fn own_pattern_flags(&mut self, line: LineIdx, stops: &[StopIdx], flags: &[u8]) -> usize {
         self.pattern_of(line, stops, flags, false)
     }
@@ -158,15 +150,10 @@ impl Builder {
     }
 
     /// A guaranteed connection (`transfers.txt` type 1) from `from_stop` to `to_stop`.
-    pub fn guarantee(&mut self, from_stop: StopIdx, to_stop: StopIdx, from: GSide, to: GSide) {
-        self.guars.push((from_stop, to_stop, from, to));
-    }
+    pub fn guarantee(&mut self, from_stop: StopIdx, to_stop: StopIdx, from: GSide, to: GSide) { self.guars.push((from_stop, to_stop, from, to)); }
 
     pub fn stop_change_secs(&mut self, stop: StopIdx, secs: u16) {
-        let n = self.tt.stops.len();
-        if self.tt.stop_change_secs.len() < n {
-            self.tt.stop_change_secs.resize(n, 0);
-        }
+        if self.tt.stop_change_secs.len() < self.tt.stops.len() { self.tt.stop_change_secs.resize(self.tt.stops.len(), 0); }
         self.tt.stop_change_secs[stop as usize] = secs;
     }
 
@@ -218,21 +205,12 @@ impl Builder {
             tt.continuations.push(Continuation { from: map[a], to: map[b], service });
         }
         tt.continuations.sort_by_key(|c| c.from);
-        let side = |s: GSide| match s {
-            GSide::Stop => (GuaranteeScope::Stop, NONE),
-            GSide::Line(l) => (GuaranteeScope::Line, l),
-            GSide::Trip(t) => (GuaranteeScope::Trip, map[t]),
-        };
-        let mut gs: Vec<Guarantee> = self
-            .guars
-            .iter()
-            .map(|&(from_stop, to_stop, f, t)| {
-                let ((from_scope, from), (to_scope, to)) = (side(f), side(t));
-                Guarantee { from_stop, to_stop, from, to, from_scope, to_scope, pad: [0; 2] }
-            })
-            .collect();
-        gs.sort_by_key(Guarantee::key);
-        gs.dedup_by_key(|g| g.key());
+        let side = |s: GSide| match s { GSide::Stop => (GuaranteeScope::Stop, NONE), GSide::Line(l) => (GuaranteeScope::Line, l), GSide::Trip(t) => (GuaranteeScope::Trip, map[t]) };
+        let mut gs: Vec<_> = self.guars.iter().map(|&(from_stop, to_stop, f, t)| {
+            let ((from_scope, from), (to_scope, to)) = (side(f), side(t));
+            Guarantee { from_stop, to_stop, from, to, from_scope, to_scope, pad: [0; 2] }
+        }).collect();
+        gs.sort_by_key(Guarantee::key); gs.dedup_by_key(|g| g.key());
         tt.guarantees = gs.into();
         Built { tt: self.tt, trips: map }
     }
@@ -266,11 +244,7 @@ impl TestLive {
     pub fn delay(&mut self, date: Date, trip: TripIdx, n_stops: usize, from_pos: usize, secs: i32) -> &mut Self {
         let l = self.map.entry((date, trip)).or_insert_with(|| TripLive::with_stops(n_stops));
         l.resize_stops(n_stops);
-        for i in 0..n_stops {
-            let d = if i >= from_pos { secs } else { 0 };
-            l.set_arr_delay(i, d);
-            l.set_dep_delay(i, d);
-        }
+        for i in 0..n_stops { let d = if i >= from_pos { secs } else { 0 }; l.set_arr_delay(i, d); l.set_dep_delay(i, d); }
         l.observed_pos = -1;
         self
     }
