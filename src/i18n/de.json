@@ -2617,6 +2617,8 @@
 "Arrive at": "Ankunft in",
 "{1} m to": "{1} m bis",
 "{1} km to": "{1} km bis",
+"At": "In",
+"leaves": "fährt ab",
 "The way to platform {1}": "Der Weg zu Gleis {1}",
 ", {1} min, {2} m. Show on map": ", {1} min, {2} m. Auf der Karte zeigen"
 }

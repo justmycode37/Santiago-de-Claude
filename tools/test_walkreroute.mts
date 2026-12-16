@@ -101,7 +101,7 @@ const JS: { buildSteps(conn: object, destTitle: string): Foot[]; stepFeatures(st
   viaMark(steps: object[]): { i: number; seated: boolean; after: boolean } | null } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
 const TR: { trackJourney(): void; missedRide(t: { i: number; kmIn: number }, now: number): object | null; viaOnBoard(): { stayS: number } | null } = await load('tracking.ts');
-const LL: { liveParts(now: number): { kind: string; parts: unknown[]; rest?: string } | null; replan(): void } = await load('live-line.ts');
+const LL: { liveParts(now: number): { kind: string; parts: unknown[]; rest?: string; replan?: boolean } | null; replan(): void } = await load('live-line.ts');
 const R: { refineWalks(id: number, onlyMoved?: boolean): void } = await load('routing.ts');
 const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
 const { swissHm }: { swissHm(ms: number): string } = await load('../swiss-time.ts');
@@ -824,6 +824,55 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   // 25 min to the ride, 20 of the stay left: 5 min less the 40 m
   check(lp?.kind === 'gps' && lp.rest === `${Math.round(25 * 60 - 1200 - 40 / (4.68 / 3.6))} s spare`, `the stay left counted, not all of it (${lp && lp.rest})`);
   S.tracking.track = null;
+  S.journey.via = null;
+}
+
+{
+  console.log('GPS lost on board, 500 m before a via station passed seated: the via kept, not dropped by the timetable');
+  // the ride T to T+10 (stops st:a, st:v, st:b at 0, 1.5, 3 km), late: the last fix 1 km along at T+12, the timetable
+  // has it at its end; the place shown follows the vehicle 15 s on (tracking.ts ridingPlace()), Replan and on board not
+  const T = 1_800_000_000_000 + 300 * 60000, MIN = 60000, stop = (id: string) => ({ quay: { stationId: id } });
+  const path = [at(0, 0), at(0, 1500), at(0, 3000)];
+  const ride = { type: 'ride', s: { stops: [stop('st:a'), stop('st:v'), stop('st:b')], from: stop('st:a'), to: stop('st:b'), line: { name: 'S1' }, legs: [] },
+    stops: path, stopIdx: [0, 1, 2], pathIdx: [0, 1, 2], t0: T, t1: T + 10 * MIN, path };
+  S.journey.steps = [ride, { type: 'arrive' }] as unknown as Foot[];
+  S.tracking.geoVersion++;
+  const via = { title: 'V', lngLat: at(0, 1500), kanteId: 'st:v', stayS: 0 };
+  const lost = (s: number) => {
+    S.journey.via = via; vias.length = 0; clock = T + 12 * MIN;
+    follow = nothing;
+    LOC.onPosition({ coords: { longitude: path[0][0], latitude: path[0][1] + 1000 / KY, accuracy: 10 }, timestamp: clock });
+    follow = () => TR.trackJourney();
+    S.tracking.track = { i: 0, kmIn: 1, km: 1, d: 0, off: false };
+    clock += s * 1000;
+    const onBoard = TR.viaOnBoard();
+    LL.replan();
+    return { onBoard, replanned: vias.slice() };
+  };
+  const a = lost(14), b = lost(16);
+  check(a.onBoard === via && a.replanned.length === 0, '14 s without a fix: kept');
+  check(b.onBoard === via && b.replanned.length === 0, `16 s without a fix: kept, on board and on Replan (${JSON.stringify(b.replanned)})`);
+  S.tracking.track = null;
+  S.journey.via = null;
+}
+
+{
+  console.log('a change at a via station made impossible by a late arrival: said until the stay there is over');
+  // the S1 into st:b due at T, 20 min late (T+20); a 15 min stay there, a 2 min walk to the S2 at T+30: 420 s short.
+  // At T+30 the S2 is due and the S1 long in, but 5 min of the stay are still to come: still not to be made
+  const T = 1_800_000_000_000 + 500 * 60000, MIN = 60000, s = T / 1000;
+  const b = { stationId: 'st:b', stationName: 'Bahnhof' };
+  const s1 = { from: { dep: s - 1200 }, to: { quay: b, arr: s + 1200, aimedArr: s, live: true }, line: { name: 'S1' }, legs: [] };
+  const s2 = { from: { quay: b, dep: s + 1800, aimedDep: s + 1800, live: true }, to: { arr: s + 3000 }, line: { name: 'S2' }, legs: [] };
+  Object.assign(s2, { stops: [s2.from, s2.to] });
+  const r1 = { type: 'ride', s: s1, t0: T - 20 * MIN, t1: T + 20 * MIN, path: [] }, r2 = { type: 'ride', s: s2, t0: T + 30 * MIN, t1: T + 50 * MIN, path: [] };
+  S.journey.steps = [r1, { type: 'change', prev: s1, next: s2, walkS: 120, walkMin: 2, t0: T + 20 * MIN, t1: T + 22 * MIN }, r2, { type: 'arrive' }] as unknown as Foot[];
+  S.journey.via = { title: 'Bahnhof', lngLat: at(0, 0), kanteId: 'st:b', stayS: 900 };
+  S.tracking.track = null;
+  const said = (m: number) => { const lp = LL.liveParts(T + m * MIN); return lp?.kind === 'off' && lp.replan === true && String(lp.parts[0]).startsWith('Not enough time to change at Bahnhof'); };
+  check(said(25), 'during the stay, before the S2 is due: said');
+  check(said(30) && said(34), 'from the S2\'s departure on, 5 min of the stay still to come: still said, with Replan');
+  check(!said(36), 'the stay over: no more');
   S.journey.via = null;
 }
 

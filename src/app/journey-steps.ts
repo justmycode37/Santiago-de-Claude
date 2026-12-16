@@ -260,7 +260,7 @@ const atStation = (c: { quay?: { stationId?: string } | null; skipped?: boolean 
 const changeAt = (st: JourneyChangeStep, station: string) =>
   atStation(st.prev.to, station) || atStation(st.next.from, station) || !!st.engineWalks?.some((w) => atStation(w.to, station));
 /** The stay asked for at the via station (journey.via) when the change is there, s: not time to spare (spareOf()). */
-const viaStayAt = (st: JourneyChangeStep) => (journey.via?.kanteId && changeAt(st, journey.via.kanteId) ? journey.via.stayS : 0);
+export const viaStayAt = (st: JourneyChangeStep) => (journey.via?.kanteId && changeAt(st, journey.via.kanteId) ? journey.via.stayS : 0);
 /** Where the journey goes through its via (journey.via). A place walked to and on from (the engine's walks of kinds
  *  TO_VIA and FROM_VIA: buildSteps()): the walk to it (`walk` 'to'), else the walk on from it ('from': a ride left you
  *  there). A station (`station`, its 'st:…' id): the change there (getting off, boarding, or a walk of it ending

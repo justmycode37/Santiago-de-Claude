@@ -387,5 +387,24 @@ console.log('4. a walking direction stepped to: shown in the header, and said');
   check(asked.includes('{1} of {2}.'), '"{1} of {2}." was asked for');
 }
 
+console.log('5. on the walk on to a stop with no platform number: the live line names the stop, not sent to Google');
+{
+  // (its name made up too: the live line falls back to the stop's name where it has no platform to name)
+  const STOP = 'Zqxhalt Eckweg';
+  const ride = steps.find((s) => s.type === 'ride') as unknown as { s: { from: { quay: { stationName: string; label: string } } } };
+  Object.assign(ride.s.from.quay, { stationName: STOP, label: '' });
+  S.sheet.focus = null;
+  clock = (NOW + 100 + STAY + 40) * 1000;
+  LOC.onPosition({ coords: { longitude: at(200, 0)[0], latitude: at(200, 0)[1], accuracy: 10 }, timestamp: clock });
+  await settle();
+  SC.renderHead(true);
+  await settle();
+  const live = shown('.jhead-act .jrow-act').join(' | ');
+  check(S.tracking.track?.i === 1 && live.includes(STOP) && / m /.test(live), `it counts the metres to the stop, by its name (${live})`);
+  const stopLeaks = [...new Set(asked.filter((q) => STOP.toLowerCase().split(' ').some((w) => q.toLowerCase().includes(w))))];
+  check(!stopLeaks.length, `no request holds the stop's name${stopLeaks.length ? ` (asked: ${stopLeaks.map((q) => JSON.stringify(q)).join(', ')})` : ''}`);
+  check(live.includes(`${tr('{1} m to').replace('{1} ', '')} ${STOP}`), '"{1} m to" from the app\'s own German, the name after it');
+}
+
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

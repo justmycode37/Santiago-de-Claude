@@ -540,7 +540,8 @@ export function viaForReplan(onBoard = false): { via: JourneyVia | null; reached
   // (a picked start counts only until GPS follows you on the trip: tracking.track; a Replan then plans from you)
   const t = userLngLat && gpsOn() ? tracking.track : null;
   const here = t || !searchState.tripStart ? userLngLat : null;
-  const p = !t ? null : t.off || t.offCount ? t.lastOn ?? null : journeyProgress();
+  // (where the last fix had you: not journeyProgress(), whose place on board follows the vehicle once GPS is lost)
+  const p = !t ? null : t.off || t.offCount ? t.lastOn ?? null : t;
   const near = nearVia(here);
   const via = v && (p ? viaAhead(p, near) : v);
   const place = !!v && !v.kanteId?.startsWith('st:');
