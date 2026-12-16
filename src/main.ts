@@ -59,6 +59,9 @@ import { showDestinationJourney } from './app/trip-ends.ts';
 import * as journeyNav from './app/journey-nav.ts';
 import { followLayer, linkInAddress } from './app/journey-nav.ts';
 import { LAYERS } from './layers.ts';
+import { NEARBY_OPEN_M, plainOpen, shouldShowNearby } from './nearby-open.ts';
+import { SETTINGS } from './settings.ts';
+import { ONBOARDING_KEY } from './onboarding.ts';
 // 3. The add-ons (src/extensions/, docs/extensions.md): the host and the Add-ons page are here; each add-on's own code
 //    is a file of its own, loaded while it is installed and on once the first map view has drawn (or at once when the
 //    page is tapped first or its address asks for more than the map: startExtensions() below). Nothing of the page
@@ -128,6 +131,8 @@ if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') 
 // one trip.) A share target's query is taken out of the address, so a reload does not share it again: also when a
 // shortcut or a '#go=share&…' is read instead of it.
 let shortcutAt = 0, shortcutHash = '';
+// A plain open (no link, shortcut, shared place or ?walk=) is the one that may show the departures near you
+const openedPlain = plainOpen(window.location.hash, window.location.search);
 LAYERS.readAddress(10, (url) => {
   const role = savedPlaces.shortcutOf(url.hash);
   const recentId = role ? null : recentOf(url.hash); // (a recent place or trip on the Android app's icon)
@@ -165,6 +170,7 @@ window.__openAppLink = (hash: string) => {
 // what this tab's history entry had open (in the Android app started again by Android: what was open, resume.ts)
 LAYERS.start(resume.resumed());
 resume.start();
+void openNearbyOnOpening();
 
 // Keeps the results above the on-screen keyboard: the list may be as tall as what the keyboard leaves of the screen
 // (.search-wrap's max-height). Its own cap, half the screen (.results), is half of the window without the keyboard
@@ -213,4 +219,21 @@ function cacheMap() {
   };
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });
+}
+
+// Departures near you on opening (Settings › "Departures near you on opening", docs/journeys.md; the decisions are
+// nearby-open.ts): a plain, cold open of the app, location already allowed, shows the board of the stop nearest to you,
+// as the app icon's Departures does. Once a visit, and only if nothing else is open when the fix has come (a search
+// typed, a stop tapped, a trip).
+async function openNearbyOnOpening() {
+  if (!openedPlain || LAYERS.top() || !SETTINGS.prefs().nearbyOnOpen || ONBOARDING_KEY.get() !== 'done' || document.documentElement.dataset.onboarding) return;
+  const permission = await navigator.permissions?.query({ name: 'geolocation' }).then((p) => p.state, () => null) ?? null;
+  if (permission !== 'granted') return; // (the first check before waiting: without the allowance there is nothing to wait for)
+  await Promise.all([mapView.firstView, location.whenLocated(5000)]);
+  const at = location.userLngLat;
+  if (!at || !shouldShowNearby({
+    enabled: SETTINGS.prefs().nearbyOnOpen, introDone: ONBOARDING_KEY.get() === 'done' && !document.documentElement.dataset.onboarding,
+    layerOpen: !!LAYERS.top(), permission, located: location.gpsOn(), online: navigator.onLine,
+  })) return;
+  void platforms.openNearestBoard(at, NEARBY_OPEN_M).catch(() => {}); // (no stop that close: nothing, and no message)
 }
