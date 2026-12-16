@@ -82,6 +82,43 @@ export function compactProgress(w: LiveWhere, nearOn: boolean): LiveProgressInit
   };
 }
 
+/** What a trip's end is called when it is where the traveller was (state.ts planOrigin(), trip-ends.ts swapEnds()). */
+export const YOUR_LOCATION = 'Your location';
+/** An end of the journey as it leaves the phone (shared-journey.ts shareRecord()). */
+export interface LiveEnd { title: string; subtitle?: string; kanteId?: string; lngLat: LngLat }
+
+/** The journey's two ends as a live share sends them. An end that is the traveller's own position ("Your location":
+ *  their GPS fix when they planned, as the start or, swapped, the destination) never leaves the phone as it is: the
+ *  stop where the first ride is boarded (where the last one is left) stands in for it, and the one following finds
+ *  the same rides from there; a walk only has no such stop, and its end goes rounded to NEAR_STEP (some 500 m), as a
+ *  rough position would. `you`: which end the app knows to be where the traveller was (besides the title). */
+export function liveEnds(from: LiveEnd, to: LiveEnd, you: { from?: boolean; to?: boolean }, board: LiveEnd | null, alight: LiveEnd | null): { from: LiveEnd; to: LiveEnd } {
+  const hide = (e: LiveEnd, mine: boolean | undefined, stop: LiveEnd | null): LiveEnd =>
+    (!mine && e.title !== YOUR_LOCATION ? e
+      : stop && stop.lngLat.every(Number.isFinite) ? { title: stop.title, lngLat: stop.lngLat }
+      : { title: e.title, lngLat: coarse(e.lngLat) });
+  return { from: hide(from, you.from, board), to: hide(to, you.to, alight) };
+}
+
+/** Which journey a share is of: its rides ('' for a walk) and its destination, so that two walks, or the same rides
+ *  to another place, are told apart. null: none on show. */
+export const tripKey = (rides: string | null | undefined, to: { title: string; lngLat: LngLat } | null | undefined) =>
+  rides == null || !to ? null : `${rides}>${to.title}@${to.lngLat.map((v) => v.toFixed(4)).join(',')}`;
+
+/** A share with no journey of it on show this long, in the tab that shares it, is taken as closed (a reload brings
+ *  the journey back within seconds). */
+export const AWAY_MS = 120_000;
+/** What a tab does with the share kept on the device at `now`: 'over' (its time is up: forgotten, in any tab); 'on'
+ *  (its journey is on show here: updates go out); 'closed' (this tab shares it, and another journey is on show, or
+ *  none since `seenAt` for AWAY_MS: it is ended); 'away' (nothing: another tab shares it, or a reload is bringing its
+ *  journey back). `shown`: tripKey() of the journey on show; `mine`: this tab started it or has shown its journey. */
+export function shareFate(k: { trip: string; started: number; endsAt: number }, shown: string | null, mine: boolean, seenAt: number, now: number): 'over' | 'on' | 'closed' | 'away' {
+  if (now >= k.endsAt || now >= k.started + MAX_LIFE_MS) return 'over';
+  if (shown === k.trip) return 'on';
+  if (!mine) return 'away';
+  return shown !== null || now - seenAt > AWAY_MS ? 'closed' : 'away';
+}
+
 /** Which step of the trip a progress is at: a new one is sent at once. */
 export const stepOf = (p: LiveProgressInit) => `${p.phase ?? 0}|${p.ride ?? 0}|${p.lastStopIndex ?? ''}`;
 

@@ -4,8 +4,8 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { LiveProgressSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { LivePhase } from '../src/kante-api.ts';
 import {
-  AFTER_ARRIVAL_MS, HEARTBEAT_MS, MAX_LIFE_MS, MIN_GAP_MS, STEP_GAP_MS, agoText, coarse, compactProgress, etaOf, etaText, liveEnd,
-  liveShareId, liveShareUrl, sentOf, shouldSend, type LiveWhere,
+  AFTER_ARRIVAL_MS, AWAY_MS, HEARTBEAT_MS, MAX_LIFE_MS, MIN_GAP_MS, STEP_GAP_MS, agoText, coarse, compactProgress, etaOf, etaText, liveEnd,
+  liveEnds, liveShareId, liveShareUrl, sentOf, shareFate, shouldSend, tripKey, type LiveWhere,
 } from '../src/live-share.ts';
 
 const T = Date.UTC(2026, 11, 16, 17, 0); // 18:00 in Zurich
@@ -69,6 +69,40 @@ assert.equal(liveEnd(T, T + 3_600_000, null, T), T + 3_600_000 + AFTER_ARRIVAL_M
 assert.equal(liveEnd(T, T + 3_600_000, null, T + 4_000_000), T + 4_000_000 + AFTER_ARRIVAL_MS, 'later than expected: from now');
 assert.equal(liveEnd(T, T + 3_600_000, T + 3_000_000, T + 3_100_000), T + 3_000_000 + AFTER_ARRIVAL_MS, 'from the arrival reported');
 assert.equal(liveEnd(T, T + 20 * 3_600_000, null, T), T + MAX_LIFE_MS, '12 h at most');
+
+// ---- the journey's ends: never the traveller's own position ----
+const gps: [number, number] = [8.5412345, 47.3787654];
+const stopA = { title: 'Zürich, Central', lngLat: [8.5441, 47.3769] as [number, number] };
+const stopB = { title: 'Bern', lngLat: [7.4391, 46.9488] as [number, number] };
+const dest = { title: 'Bern, Bundesplatz', lngLat: [7.4441, 46.9467] as [number, number], subtitle: 'Bern', kanteId: 'x' };
+const here = { title: 'Your location', lngLat: gps };
+assert.deepEqual(liveEnds(here, dest, { from: true }, stopA, stopB), { from: stopA, to: dest }, 'from where you are: the first stop instead');
+assert.deepEqual(liveEnds(here, dest, {}, stopA, stopB).from, stopA, 'known by its title too');
+assert.deepEqual(liveEnds({ ...here, title: 'Map centre' }, dest, { from: true }, stopA, stopB).from, stopA, 'or by the app saying so');
+assert.deepEqual(liveEnds(dest, here, {}, stopA, stopB), { from: dest, to: stopB }, 'swapped: the last stop instead');
+assert.deepEqual(liveEnds(here, dest, { from: true }, null, null).from, { title: 'Your location', lngLat: [8.54, 47.38] }, 'a walk only: rounded to 500 m');
+assert.deepEqual(liveEnds(here, dest, { from: true }, { title: 'x', lngLat: [NaN, NaN] }, null).from.lngLat, [8.54, 47.38], 'a stop without a position: rounded');
+const picked = { title: 'Zürich HB', lngLat: [8.5402, 47.3781] as [number, number], kanteId: 'st:8503000' };
+assert.equal(liveEnds(picked, dest, {}, stopA, stopB).from, picked, 'a place picked: as it is');
+for (const e of Object.values(liveEnds(here, { ...here, title: 'Your location' }, { from: true, to: true }, null, null))) {
+  assert.ok(e.lngLat.every((v) => Math.abs(v * 200 - Math.round(v * 200)) < 1e-9), 'no end more precise than 0.005°');
+}
+
+// ---- which journey, and what a tab does with the share ----
+assert.equal(tripKey('a|d|1|2', dest), 'a|d|1|2>Bern, Bundesplatz@7.4441,46.9467');
+assert.notEqual(tripKey('', dest), tripKey('', { ...dest, lngLat: [7.5, 46.9] }), 'two walks to different places are two journeys');
+assert.equal(tripKey('', null), null);
+assert.equal(tripKey(null, dest), null);
+const k = { trip: tripKey('', dest)!, started: T, endsAt: T + 3_600_000 };
+assert.equal(shareFate(k, k.trip, false, T, T + 1000), 'on', 'its journey on show: on, in any tab');
+assert.equal(shareFate(k, tripKey('', stopB), true, T, T + 1000), 'closed', 'a walk elsewhere on show: closed at once');
+assert.equal(shareFate(k, tripKey('a|d|1|2', dest), true, T, T + 1000), 'closed', 'another journey on show: closed at once');
+assert.equal(shareFate(k, null, true, T, T + AWAY_MS), 'away', 'none on show for a while: a reload brings it back');
+assert.equal(shareFate(k, null, true, T, T + AWAY_MS + 1), 'closed', '… then closed');
+assert.equal(shareFate(k, tripKey('a|d|1|2', dest), false, T, T + 1000), 'away', 'another tab shows another journey: it is not that tab\'s to end');
+assert.equal(shareFate(k, null, false, T, T + 10 * AWAY_MS), 'away');
+assert.equal(shareFate(k, k.trip, true, T, T + 3_600_000), 'over', 'its time is up');
+assert.equal(shareFate(k, null, false, T, T + MAX_LIFE_MS), 'over');
 
 // ---- what the one following reads ----
 const nowS = T / 1000;
