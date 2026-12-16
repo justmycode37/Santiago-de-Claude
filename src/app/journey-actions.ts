@@ -16,8 +16,8 @@ import { lengthKm } from '../geo.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
 import { linkPage, shareRecord, sharedJourneyUrl, shortShareUrl, type SharedJourney } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
-import { PRICING_HISTORY } from '../pricing-history.ts';
-import { limiter, ticketAmount, ticketMoney, type TicketQuote } from '../journey-extras.ts';
+import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
+import { FareTrouble, fareRequests, ticketAmount, ticketMoney, type TicketQuote } from '../journey-extras.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 import { followOpened, stepLayer } from './journey-nav.ts';
@@ -263,15 +263,12 @@ interface FareSection {
 interface FareConnection { sections: FareSection[] }
 
 const FARE_API = 'https://transport.opendata.ch/v1/';
-const ticketQuotes = new WeakMap<Journey, Promise<TicketQuote | null>>();
 export { ticketAmount, ticketMoney };
-/** What the service said of the journeys asked about (a journey of the list, or the one on show): null for none that
- *  matches, and not here before it answered. A row draws from this, so that drawing the list again asks nothing. */
-const quoted = new WeakMap<Journey, TicketQuote | null>();
-// A service that is overloaded or out of reach is left alone for a while: rows do not ask it again meanwhile.
-let quietUntil = 0;
-const quiet = (ms: number) => { quietUntil = Date.now() + ms; };
-const failed = (response: Response) => { if (response.status === 429 || response.status >= 500) quiet(60_000); };
+// A reply that is not an answer: the service is overloaded or broken (left alone a minute); any other failure (no
+// connection, a timeout, a reply that was not the service's) counts as none too (half a minute). journey-extras.ts
+const refused = (response: Response) => {
+  if (response.status === 429 || response.status >= 500) throw new FareTrouble(60_000);
+};
 // The fare service's connection with exactly these rides (the same stops, times and categories), or null
 async function matchFareConnection(sections: FareSection[], signal?: AbortSignal): Promise<FareConnection | null> {
   const first = sections[0], last = sections[sections.length - 1];
@@ -284,7 +281,8 @@ async function matchFareConnection(sections: FareSection[], signal?: AbortSignal
     limit: '5',
   });
   const response = await fetch(`${FARE_API}connections?${params}`, { signal });
-  if (!response.ok) { failed(response); return null; }
+  refused(response);
+  if (!response.ok) return null;
   const { connections }: { connections?: FareConnection[] } = await response.json();
   const sameStopTime = (a: FareCheckpoint, b: FareCheckpoint, field: 'departure' | 'arrival') => String(a.station.id) === String(b.station.id)
     && Date.parse(a[field]!) === Date.parse(b[field]!);
@@ -297,75 +295,58 @@ async function matchFareConnection(sections: FareSection[], signal?: AbortSignal
   });
   return matches.length === 1 ? matches[0] : null;
 }
-const priced = (fares: { full?: unknown; halfFare?: unknown } | undefined) => (fares && (ticketAmount(fares.full) || ticketAmount(fares.halfFare))
+const priced = (fares: { full?: unknown; halfFare?: unknown } | undefined): TicketFare | null => (fares && (ticketAmount(fares.full) || ticketAmount(fares.halfFare))
   ? { fare: fares.full as number, halfFare: fares.halfFare as number } : null);
 
-/** Asks for the price of a journey once, however often it is asked for: the same answer to the footer and to its row.
- *  `outer` ends the request when the list the row is in is gone (the answer is then not kept: another list may ask
- *  again). */
-function quoteTicket(conn: Journey, outer?: AbortSignal) {
-  if (!ticketQuotes.has(conn)) {
-    // Send only the data needed to price the exact rides: every trip ridden (a ride you stay seated on over
-    // several trips is one section each), its two ends and its category; no walks, nothing else of the journey.
-    const end = (call: StopCall, field: 'departure' | 'arrival', clock: 'dep' | 'arr'): FareCheckpoint => {
-      const time = clock === 'dep' ? call.aimedDep ?? call.dep : call.aimedArr ?? call.arr; // (as timetabled)
-      return { station: { id: stopUic(call) }, [field]: Number.isFinite(time) ? new Date(time! * 1000).toISOString() : null };
-    };
-    const sections: FareSection[] = conn.parts.filter(isRide).flatMap((ride) => ride.legs.map((leg) => ({
-      departure: end(leg.from!, 'departure', 'dep'),
-      arrival: end(leg.to!, 'arrival', 'arr'),
-      journey: { category: leg.line?.category || '' },
-    })));
-    const request = (async (): Promise<TicketQuote | null> => {
-      if (!sections.length || !sections.every(({ departure, arrival }) => departure.station.id && arrival.station.id
-        && Number.isFinite(Date.parse(departure.departure!)) && Number.isFinite(Date.parse(arrival.arrival!)))) return null;
-      const timeout = AbortSignal.timeout?.(10000);
-      const signal = outer && timeout && AbortSignal.any ? AbortSignal.any([outer, timeout]) : outer || timeout;
-      const connection = await matchFareConnection(sections, signal);
-      if (!connection) return null;
-      const response = await fetch(`${FARE_API}fare`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(connection),
-        signal,
-      });
-      if (!response.ok) { failed(response); return null; }
-      const data = await response.json();
-      const fares = data.currency === 'CHF' ? data.fares : null;
-      const second = priced(fares?.['2nd']);
-      return second ? { ...second, first: priced(fares?.['1st']) } : null;
-    })().catch(() => {
-      if (outer?.aborted) ticketQuotes.delete(conn); // (it ended unanswered: not "no price")
-      else quiet(30_000); // (no connection, a reply that was not the service's)
-      return null;
-    });
-    ticketQuotes.set(conn, request);
-    void request.then((answer) => { if (!outer?.aborted) quoted.set(conn, answer); });
-  }
-  return ticketQuotes.get(conn)!;
+/** The fare service's price of a journey's exact rides: null when it has none for them (it throws when it did not
+ *  answer). `signal` ends it (a row's, when its list is gone). */
+async function fetchTicket(conn: Journey, signal: AbortSignal): Promise<TicketQuote | null> {
+  // Send only the data needed to price the exact rides: every trip ridden (a ride you stay seated on over
+  // several trips is one section each), its two ends and its category; no walks, nothing else of the journey.
+  const end = (call: StopCall, field: 'departure' | 'arrival', clock: 'dep' | 'arr'): FareCheckpoint => {
+    const time = clock === 'dep' ? call.aimedDep ?? call.dep : call.aimedArr ?? call.arr; // (as timetabled)
+    return { station: { id: stopUic(call) }, [field]: Number.isFinite(time) ? new Date(time! * 1000).toISOString() : null };
+  };
+  const sections: FareSection[] = conn.parts.filter(isRide).flatMap((ride) => ride.legs.map((leg) => ({
+    departure: end(leg.from!, 'departure', 'dep'),
+    arrival: end(leg.to!, 'arrival', 'arr'),
+    journey: { category: leg.line?.category || '' },
+  })));
+  if (!sections.length || !sections.every(({ departure, arrival }) => departure.station.id && arrival.station.id
+    && Number.isFinite(Date.parse(departure.departure!)) && Number.isFinite(Date.parse(arrival.arrival!)))) return null;
+  const timeout = AbortSignal.timeout?.(10000);
+  const both = timeout && AbortSignal.any ? AbortSignal.any([signal, timeout]) : signal;
+  const connection = await matchFareConnection(sections, both);
+  if (!connection) return null;
+  const response = await fetch(`${FARE_API}fare`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(connection),
+    signal: both,
+  });
+  refused(response);
+  if (!response.ok) return null;
+  const data = await response.json();
+  const fares = data.currency === 'CHF' ? data.fares : null;
+  const second = priced(fares?.['2nd']), first = priced(fares?.['1st']);
+  // (a first class without a second is a price too, for who rides in the first)
+  return second || first ? { fare: second?.fare, halfFare: second?.halfFare, first } : null;
 }
 
-// ---- The rows of the list: the price of each, at most two journeys asked about at once and only the rows on screen
-//      (sheet-content.ts asks as a row comes into view). Another list ends what the old one had asked. ----
-const rowQueue = limiter(2);
-let rowList: object | null = null, rowEnd: AbortController | null = null;
-/** What the fare service said of a journey asked about: null for no price, undefined while it has not answered. */
-export const quotedFare = (conn: Journey) => quoted.get(conn);
-/** Asks for a journey's price for its row (once; the footer's, when it is opened, is the same request), then `done`.
- *  `list` is the list the row is in: asking from another one ends what the earlier list's rows were waiting for. */
-export function wantFare(conn: Journey, list: object, done: () => void) {
-  if (quoted.has(conn) || Date.now() < quietUntil) return;
-  if (list !== rowList) {
-    rowEnd?.abort();
-    rowQueue.drop();
-    rowList = list;
-    rowEnd = new AbortController();
-  }
-  const { signal } = rowEnd!;
-  const open = ticketQuotes.get(conn);
-  if (open) { void open.then(done); return; }
-  void rowQueue.run(() => (signal.aborted ? Promise.resolve(null) : quoteTicket(conn, signal))).then((answer) => { if (answer !== undefined && !signal.aborted) done(); });
-}
+// ---- The price of a journey: asked once, for its row and its footer alike; for the rows of the list, at most two
+//      journeys at once and only the rows on screen (journey-row-extras.ts asks as a row comes into view), the old
+//      list's requests ended when it goes; nothing asked while the service is in trouble. journey-extras.ts ----
+const fares = fareRequests<Journey, TicketQuote>(fetchTicket, { max: 2 });
+/** The price of a journey (the request its row may have started): null for none, or no answer. */
+const quoteTicket = (conn: Journey) => fares.ask(conn);
+/** What the fare service said of a journey: null for no price, undefined while it has not answered. */
+export const quotedFare = (conn: Journey) => fares.answer(conn);
+/** The list whose rows ask for prices (null: none on screen, the journey closed): another one ends what the earlier
+ *  one's rows asked, except the journey on show, whose footer has the same request. */
+export const setRowList = (list: object | null) => fares.setList(list, journey.conn);
+/** A row of the list on screen wants its journey's price: asked once per list, when its turn comes and it is still in
+ *  sight (`wanted`), then `done`. */
+export const wantFare = (conn: Journey, list: object, wanted: () => boolean, done: () => void) => fares.want(conn, list, wanted, done);
 
 /** The fare row of the journey's footer: an add-on's ('journey.fare') when one answers, else the fare service's price
  *  of the trip at the traveller's rate (with a ticket link only: the price of what the link sells). null: no row. */

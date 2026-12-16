@@ -469,7 +469,7 @@ function onboardCard(): HTMLElement | null {
       ...(st.why !== 'noroute' ? [h('ul', 'ob-picks', walkRow())] : []));
   } else {
     card.classList.add('chosen');
-    card.append(optionRow(st.conn, nowMs(), rowContext(journey.options ?? st.conn, refreshSoon)), kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
+    card.append(optionRow(st.conn, nowMs(), rowContext()), kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
   }
   return card;
 }
@@ -534,7 +534,7 @@ function listBody() {
   if (o.earlier) frag.append(more('earlier'));
   const ol = h('ol', 'journeys');
   let lastDay = 'Today';
-  const x = rowContext(o, refreshSoon);
+  const x = rowContext();
   o.list.forEach((conn) => {
     const day = dayLabel(conn.t0);
     ol.append(h('li', null, day !== lastDay ? h('div', 'day-sep', day) : null, optionRow(conn, now, x)));
@@ -615,12 +615,6 @@ async function timetableEnd(last: Journey | undefined) {
   const meta = last ? await KANTE.ready().catch(() => null) : null;
   if (!last || !meta?.validTo || swissDate(last.t0) < meta.validTo) return null;
   return dayLabel(fromSwiss(meta.validTo, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase());
-}
-// A price has come in for a row: the list is drawn again (once for those that come together)
-let listQueued = 0;
-function refreshSoon() {
-  if (listQueued) return;
-  listQueued = requestAnimationFrame(() => { listQueued = 0; refreshList(); });
 }
 // The countdowns in the rows ("Leaves in 6 min") move on with the clock
 export function refreshList() {
@@ -1136,8 +1130,8 @@ function renderBody() {
   const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
   const top = sc.scrollTop;
   jBody.replaceChildren(buildBody());
-  // the prices of the rows in sight are asked for (the fare service: journey-actions.ts)
-  observeRows(jBody, journey.list && journey.options ? rowContext(journey.options, refreshSoon) : null);
+  // the prices of the rows in sight are asked for (the fare service: journey-actions.ts); none when no list is on show
+  observeRows(jBody, journey.list && journey.options ? journey.options : null);
   const fresh = journey.list && !!journey.options && journey.options !== bodyFor;
   if (journey.list) bodyFor = journey.options;
   sc.scrollTop = fresh ? 0 : top;

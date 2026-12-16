@@ -6,16 +6,13 @@ import type { Journey, JourneyRide } from '../engine-journey.ts';
 import { h, kBadge, kIcon, kSaid, kSeen } from './sheet.ts';
 import { isRide, stopName } from './journey-steps.ts';
 import { busiestRide, crowdWord, estimate, rideCrowd, rowPrice, ticketMoney, type CrowdLevel, type RowPrice } from '../journey-extras.ts';
-import { quotedFare, wantFare } from './journey-actions.ts';
+import { quotedFare, setRowList, wantFare } from './journey-actions.ts';
 import { CLASS_KEY, type TicketClass } from '../ticket-class.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 
-/** What the rows of one drawing of the list share: the class and the rate they are for, and what to do when a price
- *  has come in. */
-export interface RowContext { cls: TicketClass; half: boolean; list: object; refresh: () => void }
-export const rowContext = (list: object, refresh: () => void): RowContext => ({
-  cls: CLASS_KEY.get(), half: PRICING_HISTORY.profile().hasHalfFare === true, list, refresh,
-});
+/** What the rows of one drawing of the list share: the class and the rate they are for. */
+export interface RowContext { cls: TicketClass; half: boolean }
+export const rowContext = (): RowContext => ({ cls: CLASS_KEY.get(), half: PRICING_HISTORY.profile().hasHalfFare === true });
 
 /** "Busy" / "Very busy" with an icon: the words say it, the colour only helps (tang, then red). Nothing when the
  *  forecast is for few people or there is none. `line`: the ride it is of, shown when a journey has more than one. */
@@ -60,20 +57,38 @@ const conns = new WeakMap<Element, Journey>();
 /** The row is this journey's (for observeRows). */
 export const watchRow = (row: Element, conn: Journey) => { conns.set(row, conn); };
 let seen: IntersectionObserver | null = null;
-/** The rows of the list drawn in `root` are asked about as they come into sight, and the ones still left (their first
- *  paint). A list drawn again watches its rows anew. */
-export function observeRows(root: ParentNode, x: RowContext | null) {
+/** The rows in sight (or nearly) of the list drawn last. */
+const inSight = new WeakSet<Element>();
+const rowsOf = (root: ParentNode, conn: Journey) => [...root.querySelectorAll('.jrow')].filter((row) => conns.get(row) === conn);
+/** A price came in: the line under the row's third is drawn again, only it (the rest of the row, and the focus in the
+ *  list, stay as they are; the app's translation sees the new line as any other). */
+function priceCame(root: ParentNode, conn: Journey) {
+  const x = rowContext();
+  for (const row of rowsOf(root, conn)) {
+    const old = row.querySelector(':scope > .jrow-xtra'), line = rowExtras(conn, x);
+    if (old && line) old.replaceWith(line);
+    else if (old) old.remove();
+    else if (line) row.querySelector(':scope > .jrow-l3')?.after(line);
+  }
+}
+/** The rows of the list drawn in `root` ask for their prices as they come into sight (the ones there already, at
+ *  once). `list`: the list of journeys they are of; null when no list is on screen (the journey's details, a walk, the
+ *  journey closed): what the rows asked then ends (journey-actions.ts setRowList). A list drawn again watches its rows
+ *  anew; the same list asks nothing twice. */
+export function observeRows(root: ParentNode, list: object | null) {
   seen?.disconnect();
   seen = null;
-  if (!x || typeof IntersectionObserver === 'undefined') return;
+  setRowList(list);
+  if (!list || typeof IntersectionObserver === 'undefined') return;
   const rows = [...root.querySelectorAll('.jrow:not(.gone)')];
   if (!rows.length) return;
+  const wanted = (conn: Journey) => () => rowsOf(root, conn).some((row) => row.isConnected && inSight.has(row));
   const watcher = new IntersectionObserver((entries) => {
     for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      watcher.unobserve(entry.target);
+      if (!entry.isIntersecting) { inSight.delete(entry.target); continue; }
+      inSight.add(entry.target);
       const conn = conns.get(entry.target);
-      if (conn) wantFare(conn, x.list, x.refresh);
+      if (conn) wantFare(conn, list, wanted(conn), () => priceCame(root, conn));
     }
   }, { rootMargin: '0px 0px 80px 0px' });
   seen = watcher;
