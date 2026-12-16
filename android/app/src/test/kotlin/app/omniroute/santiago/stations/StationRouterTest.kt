@@ -1,0 +1,298 @@
+package app.omniroute.santiago.stations
+
+import app.omniroute.santiago.stations.StationRouter.Endpoint
+import app.omniroute.santiago.stations.StationRouter.Prefs
+import app.omniroute.santiago.stations.StationRouter.StepKind
+import app.omniroute.santiago.stations.StationRouter.StopRef
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * The station model and its router on the made-up station of stations3d/_fixture.js. The expected values are the web
+ * app's router's (src/station-route.ts) on the same station, as the iOS port checks them.
+ */
+class StationRouterTest {
+    companion object {
+        const val DAY = "2026-12-08"
+        val F: Station3D.Model by lazy { Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT)) }
+    }
+
+    private val prefs = Prefs(day = DAY)
+    private val p1 = Endpoint.Stop(StopRef("0000001", "1"))
+    private val p3 = Endpoint.Stop(StopRef("0000001", "3"))
+    private val entrance = Endpoint.Entrance("Station square")
+
+    private fun route(a: Endpoint, b: Endpoint, p: Prefs = prefs, m: Station3D.Model = F) =
+        assertNotNull(StationRouter.route(m, a, b, p)).let { StationRouter.route(m, a, b, p)!! }
+
+    // MARK: Scripts and the model
+
+    @Test fun payloadOfAnAssignmentScript() {
+        val js = "// comment = {not this}\n// another\n(window.X = window.X || {})[\"k\"] = {\"a\":\"} = {\",\"b\":[1,{\"c\":\"\\\"}\"}]};\n"
+        val obj = Json.parse(StationScript.payload(js)).obj()!!
+        assertEquals("} = {", obj["a"])
+        assertEquals(2, obj["b"].list().size)
+        assertEquals("\"}", obj["b"].list()[1].obj()!!["c"])
+    }
+
+    @Test fun payloadOfAnIndexScript() {
+        val obj = StationScript.parse("// Generated\nwindow.STATION3D_INDEX = {\"8507000\":\"bern\"};").obj()
+        assertEquals(mapOf("8507000" to "bern"), obj)
+        assertTrue(runCatching { StationScript.payload("var x = 3;") }.isFailure)
+        assertTrue(runCatching { StationScript.payload("x = {\"a\": 1") }.isFailure)
+        assertEquals(listOf(1.5, -2e3, "é\n"), Json.parse("[1.5, -2e3, \"\\u00e9\\n\"]"))
+    }
+
+    @Test fun modelParses() {
+        assertEquals("_fixture", F.key)
+        assertEquals(listOf(-1.0, 0.0, 1.0), F.levels.map { it.id })
+        assertEquals(21, F.graph.nodes.size)
+        assertEquals(5, F.stops.size)
+        assertEquals(listOf("1", "2", "3", "4"), F.platformRefs)
+        assertEquals(-2.5, F.z(-0.5), 1e-9)
+        assertEquals(3.0, F.z(0.5), 1e-9)
+        val (lat, lng) = F.toLatLng(XY(100.0, -50.0))
+        val back = F.toLocal(lat, lng)
+        assertEquals(100.0, back.x, 1e-6)
+        assertEquals(-50.0, back.y, 1e-6)
+    }
+
+    @Test fun closureDays() {
+        val c = Station3D.Closure("2026-12-01", "2026-12-14")
+        assertFalse(c.active("2026-11-30"))
+        assertTrue(c.active("2026-12-01"))
+        assertTrue(c.active("2026-12-13"))
+        assertFalse(c.active("2026-12-14"))
+        assertTrue(Station3D.Closure().active("2030-01-01"))
+    }
+
+    // MARK: The catalogue
+
+    @Test fun catalogMapsStationIds() {
+        val idx = StationCatalog.indexOf(
+            "window.STATION3D_INDEX = {\"8507000\":\"bern\",\"8503000\":\"zurich\",\"8587349\":\"zurich\",\"8500010\":\"basel\",\"8501008\":\"geneve\",\"8509000\":\"chur\"};",
+            "window.STATION3D_SOLID_INDEX = {\"bern\": {}, \"zurich\": {}, \"basel\": {}, \"geneve\": {}};",
+        )
+        assertEquals("8507000", StationCatalog.uicOf("st:Parentch:1:sloid:7000"))
+        assertEquals("8507000", StationCatalog.uicOf("ch:1:sloid:7000:3:7"))
+        assertEquals("bern", idx.key("st:Parentch:1:sloid:7000"))
+        assertEquals("zurich", idx.key("8503000"))
+        assertEquals("zurich", idx.key("8587349"))
+        assertEquals("zurich", idx.key("Zürich HB"))
+        assertEquals("geneve", idx.key("Genève"))
+        assertEquals("basel", idx.key("Basel SBB"))
+        assertEquals("bern", idx.key("bern"))
+        assertNull(idx.key("8509000")) // no 3D companion
+        assertNull(idx.key("Olten"))
+    }
+
+    // MARK: Platform names
+
+    @Test fun platformKey() {
+        assertEquals("7", StationRouter.platformKey("7A-D"))
+        assertEquals("7", StationRouter.platformKey("Gleis 7"))
+        assertEquals("12", StationRouter.platformKey("12 Sektor B"))
+        assertEquals("H", StationRouter.platformKey("Kante H"))
+        assertEquals("K1", StationRouter.platformKey("K 1"))
+        assertEquals("STEG", StationRouter.platformKey("Steg"))
+        assertEquals("", StationRouter.platformKey("–"))
+    }
+
+    @Test fun refSectors() {
+        assertEquals(StationRouter.SectorSpec.Range("A", "D"), StationRouter.refSectors("7A-D"))
+        assertEquals(StationRouter.SectorSpec.Names(listOf("B")), StationRouter.refSectors("7 B"))
+        assertEquals(StationRouter.SectorSpec.Names(listOf("B", "C")), StationRouter.refSectors("7BC"))
+        assertNull(StationRouter.refSectors("7"))
+        assertNull(StationRouter.refSectors("K1"))
+    }
+
+    // MARK: Routes
+
+    @Test fun entranceToPlatform() {
+        val r = route(entrance, p1)
+        assertEquals(listOf(0, 2, 3, 4, 5, 6, 10), r.nodes)
+        assertEquals(listOf("Take the stairs down to the underpass", "Walk 40 m through the underpass",
+            "Turn right and take the stairs up to platform 1", "Platform 1"), r.steps.map { it.text })
+        assertEquals(listOf(StepKind.STAIRS, StepKind.WALK, StepKind.STAIRS, StepKind.ARRIVE), r.steps.map { it.kind })
+        assertEquals(59, r.seconds)
+        assertEquals(61, r.length)
+        assertTrue(r.relaxed.isEmpty())
+        assertEquals(r.points.size, r.dists.size)
+        assertEquals(r.points.size - 1, r.edges.size)
+    }
+
+    @Test fun platformToPlatformBothWays() {
+        val a = route(p3, p1)
+        val b = route(p1, p3)
+        assertEquals(listOf(7, 4, 5, 6, 10), a.nodes)
+        assertEquals(listOf(10, 6, 5, 4, 7), b.nodes)
+        assertEquals(StationRouter.Turn.RIGHT, a.steps[1].turn)
+        assertEquals(StationRouter.Turn.LEFT, b.steps[1].turn)
+        assertEquals(a.length, b.length)
+        assertEquals(50, a.seconds)
+        assertEquals("from the stairs", a.fromAssumed?.text)
+    }
+
+    @Test fun forgivingRefsAndUnknownEnds() {
+        for (ref in listOf("Gleis 1", "1A-C", "1 ")) {
+            assertEquals(ref, 10, StationRouter.route(F, entrance, Endpoint.Stop(StopRef("0000001", ref)), prefs)?.nodes?.last())
+        }
+        for (ref in listOf("Kante A", "a", "A")) {
+            val r = route(p3, Endpoint.Stop(StopRef("0000002", ref)))
+            assertEquals(1, r.nodes.last())
+            assertEquals("Bay A", r.steps.last().text)
+        }
+        assertNull(StationRouter.route(F, entrance, Endpoint.Stop(StopRef("0000001", "99")), prefs))
+        assertNull(StationRouter.route(F, Endpoint.Entrance("Nowhere"), p1, prefs))
+        assertNull(StationRouter.route(F, Endpoint.Node(999), p1, prefs))
+        val same = route(Endpoint.Node(5), Endpoint.Node(5))
+        assertTrue(same.same)
+        assertEquals(listOf(StepKind.ARRIVE), same.steps.map { it.kind })
+        assertEquals(0, same.length)
+    }
+
+    @Test fun oneWayEscalator() {
+        val up = route(Endpoint.Node(14), Endpoint.Node(18))
+        assertEquals(listOf(StepKind.ESCALATOR, StepKind.WALK, StepKind.ARRIVE), up.steps.map { it.kind })
+        assertEquals("Take the escalator up to the overpass", up.steps[0].text)
+        assertEquals(49, up.seconds)
+        val down = route(Endpoint.Node(18), Endpoint.Node(14))
+        assertEquals(listOf(18, 17, 20, 19, 14), down.nodes)
+        assertEquals("Take the lift down to platform 1/2", down.steps[1].text)
+        assertFalse(down.steps.any { it.kind == StepKind.ESCALATOR })
+    }
+
+    @Test fun noEscalatorsTakesTheLift() {
+        val r = route(Endpoint.Node(14), Endpoint.Node(18), prefs.copy(noEscalators = true))
+        assertFalse(r.steps.any { it.kind == StepKind.ESCALATOR })
+        assertTrue(r.steps.any { it.kind == StepKind.ELEVATOR })
+        assertTrue(r.relaxed.isEmpty())
+    }
+
+    @Test fun stepFreeAndWheelchair() {
+        val r = route(p3, p1, prefs.copy(stepFree = true))
+        assertEquals(listOf(9, 8, 4, 5, 6, 11, 12), r.nodes)
+        assertEquals(listOf("Take the lift down to the underpass", "Walk 30 m through the underpass",
+            "Turn left and take the ramp up to platform 1", "Platform 1"), r.steps.map { it.text })
+        assertEquals(102, r.seconds)
+        assertTrue(r.relaxed.isEmpty())
+        assertEquals("from the lift", r.fromAssumed?.text)
+        val rw = route(p3, p1, prefs.copy(wheelchair = true))
+        assertEquals(listOf(StationRouter.Relaxed.WHEELCHAIR), rw.relaxed)
+        assertEquals("No wheelchair-accessible way here: this route has a steep slope.", rw.notice)
+    }
+
+    @Test fun sectorAim() {
+        val b = route(p3, Endpoint.Stop(StopRef("0000001", "1B")))
+        assertEquals(listOf("B"), b.toSectors)
+        assertEquals("Platform 1, sector B", b.steps.last().text)
+        assertEquals(57, b.seconds)
+        val c = route(p3, Endpoint.Stop(StopRef("0000001", "1", sector = "C")))
+        assertEquals("Walk 30 m along platform 1 to sector C", c.steps[3].text)
+        assertEquals(73, c.seconds)
+    }
+
+    @Test fun sectorTimes() {
+        val st = assertNotNull(StationRouter.sectorTimes(F, p1, entrance, prefs)).let { StationRouter.sectorTimes(F, p1, entrance, prefs)!! }
+        assertEquals("B", st.best)
+        assertEquals(listOf("A", "B", "C"), st.sectors.map { it.name })
+        assertEquals(listOf(84, 67, 82), st.sectors.map { it.seconds })
+        assertEquals(listOf("ramp", "stairs", "stairs"), st.sectors.map { it.via })
+        assertEquals(17, st.spreadSeconds)
+    }
+
+    @Test fun closedStairsAreAvoided() {
+        val i = F.graph.edges.indexOfFirst { it.a == 6 && it.b == 10 }
+        val edges = F.graph.edges.toMutableList()
+        edges[i] = edges[i].copy(closed = Station3D.Closure(until = "2027-01-10"))
+        val m = F.copy(key = "_fixture_closed", graph = F.graph.copy(edges = edges))
+        val r = route(p3, p1, m = m)
+        val i6 = r.nodes.indexOf(6)
+        assertFalse(i6 >= 0 && r.nodes.getOrNull(i6 + 1) == 10)
+        assertEquals("stairs", r.closed.firstOrNull()?.kind)
+        assertTrue(r.notice ?: "", r.notice?.contains("reopens on 10 Jan") == true)
+        val later = route(p3, p1, Prefs(day = "2027-02-01"), m)
+        assertEquals(listOf(7, 4, 5, 6, 10), later.nodes)
+    }
+
+    @Test fun pointAlongTheRoute() {
+        val r = route(entrance, p1)
+        assertEquals(r.points.first(), r.pointAt(0.0))
+        assertEquals(r.points.last(), r.pointAt(1e6))
+        assertEquals(-1.0, r.pointAt(r.length / 2.0).level, 0.01)
+    }
+
+    // MARK: The play-through
+
+    @Test fun timeline() {
+        val r = route(p3, p1, Prefs(stepFree = true, day = DAY))
+        val tl = StationTimeline(r)
+        assertEquals(0, tl.stepAt(0.0))
+        assertEquals(r.points[0].level, tl.positionAt(0.0).level, 1e-9)
+        val lift = r.steps.indexOfFirst { it.kind == StepKind.ELEVATOR }
+        val p = tl.positionAt((tl.timeOfStep(lift) + tl.timeOfStep(lift + 1)) / 2)
+        assertTrue(p.level > -1 && p.level < 0)
+        assertEquals(r.points.last(), tl.positionAt(tl.total + 10))
+        assertEquals(2, tl.stepAt(tl.timeOfStep(2) + 0.1))
+    }
+
+    // MARK: The camera
+
+    @Test fun cameraProjectsTheTargetToTheMiddle() {
+        val cam = StationCamera(targetX = 10.0, targetY = 2.0, targetZ = -5.0, distance = 80.0, yaw = 0.7, pitch = 0.9)
+        val m = cam.viewProjection(1080f, 1920f)
+        val p = StationCamera.project(m, 10f, 2f, -5f, 1080f, 1920f)!!
+        assertEquals(540f, p[0], 0.5f)
+        assertEquals(960f, p[1], 0.5f)
+    }
+
+    @Test fun earClippingCoversConcaveRings() {
+        val ring = listOf(XY(0.0, 0.0), XY(10.0, 0.0), XY(10.0, 10.0), XY(5.0, 4.0), XY(0.0, 10.0))
+        val tris = StationGeometry.triangulate(ring)
+        assertEquals(3 * 3, tris.size)
+        var area = 0.0
+        for (t in tris.indices step 3) {
+            val a = ring[tris[t]]; val b = ring[tris[t + 1]]; val c = ring[tris[t + 2]]
+            area += kotlin.math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2
+        }
+        assertEquals(70.0, area, 1e-9)
+    }
+
+    // MARK: Real stations (when the web app's data is next to the Android project)
+
+    private fun stationsDir(): File? {
+        var d: File? = File("").absoluteFile
+        while (d != null) {
+            for (sub in listOf("stations3d", "public/stations3d", "app/src/main/assets/public/stations3d")) {
+                val f = File(d, sub)
+                if (File(f, "bern.js").isFile && File(f, "bern.solid.js").isFile) return f
+            }
+            d = d.parentFile
+        }
+        return null
+    }
+
+    @Test fun bernParsesAndRoutes() {
+        val dir = stationsDir()
+        assumeTrue("stations3d/bern.js not found", dir != null)
+        val model = Station3D.parseModel(StationScript.parse(File(dir, "bern.js").readText()))
+        val solid = StationSolid.parse(StationScript.parse(File(dir, "bern.solid.js").readText()))
+        assertEquals("bern", model.key)
+        assertEquals("bern", solid.key)
+        assertTrue(solid.slabs.isNotEmpty())
+        val r = StationRouter.route(model, Endpoint.Stop(StopRef("8507000", "7")), Endpoint.Stop(StopRef("8507000", "12")), Prefs(day = DAY))!!
+        assertTrue(r.length in 40..600)
+        assertEquals(StepKind.ARRIVE, r.steps.last().kind)
+        val sf = StationRouter.route(model, Endpoint.Stop(StopRef("8507000", "7")), Endpoint.Stop(StopRef("8507000", "12")), Prefs(stepFree = true, day = DAY))!!
+        assertTrue(sf.relaxed.isNotEmpty() || sf.steps.none { it.kind == StepKind.STAIRS || it.kind == StepKind.ESCALATOR })
+        val scene = StationGeometry.build(solid, model, StationPalette.LIGHT, buildings = true)
+        assertTrue(scene.main.vertexCount > 1000)
+        assertTrue(scene.fills.isNotEmpty())
+    }
+}

@@ -366,11 +366,11 @@ fun FaresScreen(
                         lookup = lookup,
                         onSaveFares = { full, half ->
                             val ok = store.updateFares(trip.id, full, half)
-                            statusBanner = if (ok "Fares saved." else "Could not save fares.")
+                            statusBanner = if (ok) "Fares saved." else "Could not save fares."
                         },
                         onRemove = {
                             val ok = store.remove(trip.id)
-                            statusBanner = if (ok "Trip removed." else "Could not remove this trip.")
+                            statusBanner = if (ok) "Trip removed." else "Could not remove this trip."
                         },
                         onValidationError = { msg -> statusBanner = msg },
                     )

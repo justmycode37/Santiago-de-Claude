@@ -1,0 +1,372 @@
+package app.omniroute.santiago.stations
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+/** One end of a walk through a station, as the journey screens know it. */
+sealed interface StationPoint {
+    /** A platform or stop edge ("7", "7A-D", "Kante H"); [uic] the stop's number or the engine's station id. */
+    data class Platform(val ref: String, val uic: String? = null, val sector: String? = null) : StationPoint
+    /** A way in or out, by name ("Bahnhofplatz"). */
+    data class Entrance(val name: String) : StationPoint
+    /** A position (WGS 84), on a level when it is known. */
+    data class Coordinate(val latitude: Double, val longitude: Double, val level: Double? = null) : StationPoint
+}
+
+/** The state of one station view: the model, the walk and the step at hand, the floor in focus, the play-through and the camera. */
+@Stable
+internal class StationViewState(
+    val stationId: String,
+    private val scope: CoroutineScope,
+    initialFrom: StationPoint?,
+    initialTo: StationPoint?,
+    initialPrefs: StationRouter.Prefs,
+    /** First person is offered (the caller's setting). */
+    val firstPersonOffered: Boolean = false,
+) {
+    var key by mutableStateOf<String?>(null)
+    var loaded by mutableStateOf<StationCatalog.Loaded?>(null)
+    var loadError by mutableStateOf<String?>(null)
+    var scene by mutableStateOf<StationScene?>(null)
+
+    var from by mutableStateOf(initialFrom)
+    var to by mutableStateOf(initialTo)
+    var prefs by mutableStateOf(initialPrefs)
+        private set
+    var route by mutableStateOf<StationRouter.Route?>(null)
+    var routing by mutableStateOf(false)
+    var routeError by mutableStateOf<String?>(null)
+    var sectorTimes by mutableStateOf<StationRouter.SectorTimes?>(null)
+    var timeline by mutableStateOf<StationTimeline?>(null)
+
+    /** The step at hand; null: the whole way. */
+    var step by mutableStateOf<Int?>(null)
+    /** The floor chosen; null: all floors (or the step's, during a step). */
+    var focusLevel by mutableStateOf<Double?>(null)
+    var stretched by mutableStateOf(true)
+    var buildings by mutableStateOf(false)
+    var playing by mutableStateOf(false)
+    var playTime by mutableStateOf(0.0)
+    var camera by mutableStateOf(StationCamera())
+    /** Bumped to ask the view to frame what is at hand again. */
+    var frameTick by mutableStateOf(0)
+    var showAllSteps by mutableStateOf(false)
+
+    /** At eye height, walking the way (see [StationFirstPerson]). */
+    var pov by mutableStateOf(false)
+        private set
+    /** First person: metres along the way where you stand. */
+    var povAlong by mutableStateOf(0.0)
+    /** First person: the way you look (world terms). */
+    var povLook by mutableStateOf(StationFirstPerson.Look(1.0, 0.0, 0.0))
+    /** First person: the eye was turned by hand since the last step (a stride then looks along the way again). */
+    var lookedRound by mutableStateOf(false)
+    /** The play-through's clock (around the model or in first person). */
+    var clock by mutableStateOf<StationPlayClock?>(null)
+        private set
+    /** The walker's heading in plan (radians from east, counter-clockwise), smoothed. */
+    var heading by mutableStateOf(0.0)
+
+    /** The platform refs of a platform tapped in the view, waiting for "Start here" / "Go here". */
+    var tapped by mutableStateOf<List<String>?>(null)
+    /** What the view could not do (a shader the device does not compile); an English key, shown translated. */
+    var glError by mutableStateOf<String?>(null)
+    /** The view has drawn its first frame. */
+    var drawn by mutableStateOf(false)
+
+    /** Where you are (the caller's fix), its accuracy in metres. */
+    var here by mutableStateOf<StationPoint.Coordinate?>(null)
+        private set
+    var hereAccuracy by mutableStateOf<Double?>(null)
+        private set
+    private val hereTracker = StationHereTracker()
+
+    private var routeJob: Job? = null
+    private var generation = 0
+
+    val name: String get() = loaded?.model?.name ?: stationId
+    val stretch: Float get() = if (stretched && !pov) 2.2f else 1f
+
+    val currentStep: StationRouter.Step? get() = route?.steps?.getOrNull(step ?: -1)
+
+    /** Levels in focus (lo, hi): the chosen floor; in a step, the floors it moves between; else everything. */
+    val focus: Pair<Float, Float> by derivedStateOf {
+        val f = focusLevel
+        val st = currentStep
+        when {
+            f != null -> Pair(f.toFloat(), f.toFloat())
+            st != null && (st.kind != StationRouter.StepKind.ARRIVE || playing) ->
+                Pair(floor(min(st.level, st.toLevel) + 0.01).toFloat(), ceil(max(st.level, st.toLevel) - 0.01).toFloat())
+            else -> Pair(-10000f, 10000f)
+        }
+    }
+
+    /** The platforms and ways in of the station, for picking the walk's ends. */
+    val choices: List<Pair<String, StationPoint>>
+        get() {
+            val m = loaded?.model ?: return emptyList()
+            val out = ArrayList<Pair<String, StationPoint>>()
+            for (r in m.platformRefs) out.add("Platform $r" to StationPoint.Platform(r))
+            val seen = HashSet<String>()
+            for (e in m.entrances) if (e.name.isNotEmpty() && seen.add(e.name)) out.add(e.name to StationPoint.Entrance(e.name))
+            return out
+        }
+
+    fun label(p: StationPoint?): String = when (p) {
+        null -> "Choose"
+        is StationPoint.Platform -> "Platform ${p.ref}" + (p.sector?.let { " · sector $it" } ?: "")
+        is StationPoint.Entrance -> p.name
+        is StationPoint.Coordinate -> "Where you are"
+    }
+
+    fun setEnds(from: StationPoint?, to: StationPoint?) {
+        this.from = from
+        this.to = to
+        computeRoute()
+    }
+
+    fun swap() = setEnds(to, from)
+
+    fun updatePrefs(p: StationRouter.Prefs) {
+        if (p == prefs) return
+        prefs = p
+        computeRoute()
+    }
+
+    fun computeRoute() {
+        pause()
+        val m = loaded?.model
+        val a = from
+        val b = to
+        generation++
+        val gen = generation
+        routeJob?.cancel()
+        if (m == null || a == null || b == null) {
+            route = null; timeline = null; clock = null; step = null; sectorTimes = null; routeError = null
+            if (pov) pov = false
+            frameTick++
+            return
+        }
+        routing = true
+        routeError = null
+        val p = prefs
+        routeJob = scope.launch {
+            val (r, st) = withContext(Dispatchers.Default) {
+                val r = routeBetween(m, a, b, p)
+                val st = if (a is StationPoint.Platform && a.sector == null && r != null) {
+                    runCatching { StationRouter.sectorTimes(m, endpoint(m, a, true), endpoint(m, b, true), p) }.getOrNull()
+                        ?: runCatching { StationRouter.sectorTimes(m, endpoint(m, a, false), endpoint(m, b, false), p) }.getOrNull()
+                } else null
+                Pair(r, st)
+            }
+            if (gen != generation) return@launch
+            routing = false
+            route = r
+            sectorTimes = st?.takeIf { it.sectors.size > 1 }
+            timeline = r?.let { StationTimeline(it) }
+            step = null
+            playTime = 0.0
+            rebuildClock()
+            if (pov) { if (r == null || r.same) pov = false else povJump(0) }
+            routeError = if (r == null) "No way found inside the station for this walk." else null
+            frameTick++
+        }
+    }
+
+    fun goToStep(i: Int?, nowMs: Long = System.currentTimeMillis()) {
+        pause()
+        val r = route ?: return
+        hereTracker.manual(nowMs)
+        if (pov) { povJump(i ?: 0); return }
+        step = i?.coerceIn(0, r.steps.size - 1)
+        playTime = clock?.timeOfStep(step ?: 0) ?: 0.0
+        frameTick++
+    }
+
+    private fun rebuildClock() {
+        val r = route
+        val m = loaded?.model
+        clock = if (r != null && m != null) StationPlayClock(r, m::z, pov) else null
+    }
+
+    /** Into first person (from the step at hand) or back to the model. */
+    fun setFirstPerson(on: Boolean) {
+        val r = route
+        if (on == pov || (on && (r == null || r.same || loaded == null))) return
+        pause()
+        pov = on
+        rebuildClock()
+        if (on) povJump(step ?: 0) else frameTick++
+    }
+
+    /** First person: stand where step i starts, looking along it. */
+    fun povJump(i: Int) {
+        val r = route ?: return
+        val st = r.steps.getOrNull(i.coerceIn(0, r.steps.size - 1)) ?: return
+        step = i.coerceIn(0, r.steps.size - 1)
+        povAlong = r.dists[min(st.from, r.dists.size - 1)]
+        playTime = clock?.timeOfStep(step ?: 0) ?: 0.0
+        StationFirstPerson.aimAlong(r, st.from)?.let { povLook = it }
+        lookedRound = false
+    }
+
+    /** First person: a stride of [metres] along the way (negative: back), looking where it goes. */
+    fun stride(metres: Double, nowMs: Long = System.currentTimeMillis()) {
+        val r = route ?: return
+        val m = loaded?.model ?: return
+        pause()
+        hereTracker.manual(nowMs)
+        val total = r.dists.lastOrNull() ?: 0.0
+        povAlong = (povAlong + metres).coerceIn(0.0, total)
+        step = stepAtAlong(r, povAlong)
+        playTime = clock?.timeAtAlong(povAlong) ?: playTime
+        val eye = StationFirstPerson.eye(r.pointAt(povAlong), m::z)
+        val want = StationFirstPerson.want(r, m::z, eye, povAlong, r.steps.getOrNull(step ?: -1)?.kind)
+        if (want != null) povLook = want
+        lookedRound = false
+    }
+
+    /** First person: the eye in world metres (true heights), or null outside first person. */
+    fun povEye(): DoubleArray? {
+        val r = route ?: return null
+        val m = loaded?.model ?: return null
+        if (!pov) return null
+        return StationFirstPerson.eye(r.pointAt(povAlong), m::z)
+    }
+
+    /** A platform was tapped in the view at (px, py) of a view w × h; true when one was hit. */
+    fun tap(px: Float, py: Float, w: Float, h: Float): Boolean {
+        val m = loaded?.model ?: return false
+        val ray = StationPick.ray(camera, px, py, w, h)
+        val hit = StationPick.platform(m, ray, stretch.toDouble(), focus.second.toDouble()) ?: return false
+        val refs = StationPick.choosable(m, hit)
+        if (refs.isEmpty()) return false
+        tapped = refs
+        return true
+    }
+
+    /** Where you are now (null: not known); a fix on the way can set the step at hand, it never moves the camera. */
+    fun updateHere(p: StationPoint.Coordinate?, accuracy: Double?, nowMs: Long = System.currentTimeMillis()) {
+        here = p; hereAccuracy = accuracy
+        val r = route ?: return
+        val m = loaded?.model ?: return
+        if (p == null || playing || pov) return
+        val xy = m.toLocal(p.latitude, p.longitude)
+        hereTracker.fix(r, step, xy.x, xy.y, p.level, accuracy, nowMs)?.let { step = it }
+    }
+
+    /** Your position in model metres (x, y, height) when it is in the station's frame and on a known level. */
+    fun herePosition(): DoubleArray? {
+        val p = here ?: return null
+        val m = loaded?.model ?: return null
+        val lv = p.level ?: return null
+        val xy = m.toLocal(p.latitude, p.longitude)
+        return doubleArrayOf(xy.x, xy.y, m.z(lv))
+    }
+
+    fun next() = goToStep(min((step ?: -1) + 1, (route?.steps?.size ?: 1) - 1))
+    fun previous() = goToStep(step?.let { max(0, it - 1) } ?: 0)
+    fun wholeWay() = goToStep(null)
+
+    fun togglePlay() {
+        if (playing) pause() else play()
+    }
+
+    fun play() {
+        val tl = clock ?: return
+        if (tl.total <= 0) return
+        if (pov && povAlong >= (route?.dists?.lastOrNull() ?: 0.0) - 0.5) povJump(0)
+        if (playTime >= tl.total - 0.01) playTime = 0.0
+        if (step == null) step = tl.stepAt(playTime)
+        // from the step shown, unless the last run stopped inside it (or a stride left you inside it)
+        val st = step ?: 0
+        val p0 = tl.timeOfStep(st)
+        val p1 = tl.pieces.firstOrNull { it.step == st }?.t1 ?: p0
+        if (pov) playTime = tl.timeAtAlong(povAlong)
+        else if (playTime < p0 || playTime >= p1) playTime = p0
+        tl.poseAt(playTime).dir?.let { heading = it }
+        lookedRound = false
+        playing = true
+    }
+
+    fun pause() { playing = false }
+
+    /** Advances the play-through by [dt] seconds of real time; false when it has ended. */
+    fun advance(dt: Double): Boolean {
+        val tl = clock ?: return false
+        val d = dt.coerceIn(0.0, 0.1)
+        playTime = min(tl.total, playTime + d)
+        val pose = tl.poseAt(playTime)
+        if (pose.step != step) step = pose.step
+        pose.dir?.let { heading += StationFirstPerson.wrap(it - heading) * min(1.0, d * 3.5) }
+        if (pov) {
+            val r = route
+            val m = loaded?.model
+            povAlong = pose.along
+            if (r != null && m != null) {
+                val eye = StationFirstPerson.eye(pose.point, m::z)
+                StationFirstPerson.want(r, m::z, eye, pose.along, r.steps.getOrNull(pose.step)?.kind)
+                    ?.let { povLook = StationFirstPerson.turnTowards(povLook, it, d) }
+            }
+        }
+        if (playTime >= tl.total) {
+            playing = false
+            route?.let { step = it.steps.size - 1; if (pov) povAlong = it.dists.lastOrNull() ?: 0.0 }
+            playTime = if (pov) tl.total else 0.0
+            return false
+        }
+        return true
+    }
+
+    /** The walker's model position (x, y, height in metres), during the play-through or in a step; none in first person (you are the walker). */
+    fun walkerPosition(): DoubleArray? {
+        val tl = clock ?: return null
+        val m = loaded?.model ?: return null
+        if (pov || (!playing && step == null)) return null
+        val p = tl.poseAt(playTime).point
+        return doubleArrayOf(p.x, p.y, m.z(p.level))
+    }
+
+    /** The next sign on the way from where the walker (or you, in first person) is. */
+    fun cue(): StationCue? {
+        val r = route ?: return null
+        val along = when {
+            pov -> povAlong
+            playing -> clock?.poseAt(playTime)?.along ?: return null
+            else -> return null
+        }
+        return StationFirstPerson.cueAhead(r, along)
+    }
+
+    companion object {
+        /** About six times walking pace. */
+        const val PLAY_SPEED = 6.0
+
+        /** The step under way at [along] metres (see [StationFirstPerson.stepAt]). */
+        fun stepAtAlong(r: StationRouter.Route, along: Double): Int = StationFirstPerson.stepAt(r, along)
+
+        fun endpoint(m: Station3D.Model, p: StationPoint, withUic: Boolean): StationRouter.Endpoint = when (p) {
+            is StationPoint.Platform -> StationRouter.Endpoint.Stop(
+                StationRouter.StopRef(if (withUic) p.uic?.let { StationCatalog.uicOf(it) ?: it } else null, p.ref, p.sector))
+            is StationPoint.Entrance -> StationRouter.Endpoint.Entrance(p.name)
+            is StationPoint.Coordinate -> StationRouter.Endpoint.Position(m.toLocal(p.latitude, p.longitude), p.level)
+        }
+
+        /** The route, first with the stop ids given, then by platform name alone (a platform of another stop id of the complex). */
+        fun routeBetween(m: Station3D.Model, a: StationPoint, b: StationPoint, p: StationRouter.Prefs): StationRouter.Route? =
+            StationRouter.route(m, endpoint(m, a, true), endpoint(m, b, true), p)
+                ?: StationRouter.route(m, endpoint(m, a, false), endpoint(m, b, false), p)
+    }
+}
