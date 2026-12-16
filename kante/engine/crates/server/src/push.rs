@@ -49,6 +49,9 @@ const AHEAD_S: i64 = 120;
 const DELAY_STEP: i32 = 2;
 const DEFAULT_DELAY_MIN: u32 = 5;
 const PER_CLIENT_HOUR: usize = 120;
+/// Messages posted at once: a push service that does not answer (5 s to connect, 10 s in all: webpush.rs) holds one
+/// sender, not the round.
+const SENDERS: usize = 24;
 const ALL_HOUR: usize = 20_000;
 
 /// What a platform is called, as the app names it (Platform for trains and cable cars, Pier for boats, Bay for the rest).
@@ -393,6 +396,26 @@ pub fn payload(w: &Watch, n: &Note) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({ "title": n.title, "body": n.body, "tag": format!("trip-{}", w.id), "url": w.link })).unwrap_or_default()
 }
 
+/// `f` of each of `jobs`, SENDERS at a time (each a thread taking the next job); the answers in no particular order.
+fn posted<J: Send, R: Send>(jobs: Vec<J>, f: impl Fn(&J) -> R + Sync) -> Vec<R> {
+    let n = jobs.len().min(SENDERS);
+    if n <= 1 {
+        return jobs.iter().map(&f).collect();
+    }
+    let queue = Mutex::new(jobs.into_iter());
+    let done = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..n {
+            s.spawn(|| loop {
+                let Some(job) = queue.lock().next() else { return };
+                let r = f(&job);
+                done.lock().push(r);
+            });
+        }
+    });
+    done.into_inner()
+}
+
 /// A watch as asked for (`WatchTrip`), before it is checked.
 pub struct Ask {
     pub sub: Subscription,
@@ -578,18 +601,24 @@ impl Push {
         gone
     }
 
-    /// Checks the watches every TICK_S in a thread of its own (with a key; else nothing).
+    /// Checks the watches every TICK_S in a thread of its own (with a key; else nothing): each round starts at its own
+    /// time, not TICK_S after the last one ended; one that took longer is followed by the next at once, not by several.
     pub fn start(self: &Arc<Push>, app: Arc<App>) {
         if self.vapid.is_none() {
             return;
         }
         let push = Arc::downgrade(self);
+        let every = std::time::Duration::from_secs(TICK_S);
         std::thread::Builder::new()
             .name("push".into())
-            .spawn(move || loop {
-                std::thread::sleep(std::time::Duration::from_secs(TICK_S));
-                let Some(p) = push.upgrade() else { return };
-                p.tick(&app, now_unix());
+            .spawn(move || {
+                let mut next = std::time::Instant::now() + every;
+                loop {
+                    std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
+                    next = (next + every).max(std::time::Instant::now());
+                    let Some(p) = push.upgrade() else { return };
+                    p.tick(&app, now_unix());
+                }
             })
             .expect("spawn push thread");
     }
@@ -618,14 +647,16 @@ impl Push {
                 }
             }
         }
+        let sends = posted(out, |(sub, body, ttl, topic)| (sub.endpoint.clone(), webpush::send(vapid, sub, body, *ttl, topic, now)));
         let (mut sent, mut failed, mut gone) = (0, 0, Vec::new());
-        for (sub, body, ttl, topic) in out {
-            match webpush::send(vapid, &sub, &body, ttl, &topic, now) {
+        for (endpoint, res) in sends {
+            match res {
                 Sent::Ok => sent += 1,
-                Sent::Gone => gone.push(sub.endpoint),
+                Sent::Gone => gone.push(endpoint),
                 Sent::Failed(e) => {
                     failed += 1;
-                    eprintln!("push: {}: {e}", sub.endpoint.split('/').take(3).collect::<Vec<_>>().join("/"));
+                    // (the push service alone: the rest of the address is the subscription's secret)
+                    eprintln!("push: {}: {e}", webpush::origin(&endpoint).unwrap_or_default());
                 }
             }
         }
@@ -850,6 +881,21 @@ mod tests {
         assert_eq!(p["tag"], format!("trip-{}", w.id));
         assert_eq!(p["url"], "#r=abc");
         assert_eq!(p.as_object().unwrap().len(), 4, "title, body, tag, url: nothing else");
+    }
+
+    #[test]
+    fn messages_are_posted_side_by_side_so_one_slow_push_service_holds_up_no_other() {
+        let t0 = std::time::Instant::now();
+        let got = posted((0..48u64).collect(), |&i| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            i * 2
+        });
+        let mut got = got;
+        got.sort_unstable();
+        assert_eq!(got, (0..48u64).map(|i| i * 2).collect::<Vec<_>>(), "each one, once");
+        // 48 that take 0.1 s each, SENDERS (24) at a time: two rounds, not 4.8 s
+        assert!(t0.elapsed() < std::time::Duration::from_millis(1500), "{:?}", t0.elapsed());
+        assert!(posted(Vec::<u8>::new(), |_| 0).is_empty());
     }
 
     #[test]
