@@ -210,6 +210,8 @@ function writeCall(stop: StopCall, call: StopCall, arr: boolean, dep: boolean) {
   const keep = (keys: readonly string[]) => keys.forEach((k) => { if (old[k] != null) s[k] = old[k]; else delete s[k]; });
   if (!arr) keep(ARR);
   if (!dep) keep(DEP);
+  // the forecast of how full it is (journey-extras.ts) came with the plan; a trip's answer that has none leaves it
+  if (arr && dep && s.occupancy == null && old.occupancy != null) s.occupancy = old.occupancy;
 }
 function rideOf(legs: RideLeg[]): JourneyRide {
   const stops: StopCall[] = [], seqIdx = legs.map(() => new Map<number, number>());
