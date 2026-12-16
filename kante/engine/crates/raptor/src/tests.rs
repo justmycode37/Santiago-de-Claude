@@ -2165,32 +2165,23 @@ fn station_level_same_stop_change_time() {
     let w = World::new(b);
     let (acc, egr) = ([(a, 0)], [(z, 0)]);
 
-    // With 60 s margin < 300 s stop_change_secs: 08:14 is missed, 08:15 is caught
-    // (margin counts against the 300 s minimum -> fix_s = 240 s, arr = dep + 240 s).
-    let mut q = query(hm(7, 50), &acc, &egr, &w.none);
-    q.transfer_margin = 60;
-    let js = w.plan(&q);
-    assert_eq!(js.len(), 1);
-    assert_eq!(rides(&js[0])[1].0, w.t(exact_min));
-    assert_eq!(js[0].legs[2], Leg::Transfer { from: x, to: x, dep: hm(8, 10), arr: hm(8, 10) + 240, var_m: 0, fix_s: 240, guaranteed: false });
-
-    // Target pruning agrees with unpruned search.
-    w.rt.set_target_bounds(false);
-    assert_eq!(w.plan(&q), js);
-    w.rt.set_target_bounds(true);
-
-    // Margin = 0 s -> full 300 s change time still required.
-    q.transfer_margin = 0;
-    let js0 = w.plan(&q);
-    assert_eq!(rides(&js0[0])[1].0, w.t(exact_min));
-    assert_eq!(js0[0].legs[2], Leg::Transfer { from: x, to: x, dep: hm(8, 10), arr: hm(8, 10) + 300, var_m: 0, fix_s: 300, guaranteed: false });
-
-    // Margin = 420 s (7 min) > 300 s -> margin dominates (not added to 300 s!), so 08:20 is caught and fix_s = 0.
-    q.transfer_margin = 420;
-    let js7 = w.plan(&q);
-    assert_eq!(rides(&js7[0])[1].0, w.t(later));
-    assert_eq!(js7[0].legs[2], Leg::Transfer { from: x, to: x, dep: hm(8, 10), arr: hm(8, 10), var_m: 0, fix_s: 0, guaranteed: false });
-    assert_ne!(rides(&js7[0])[1].0, w.t(too_tight));
+    // With 60 s margin < 300 s stop_change_secs: 08:14 is missed, 08:15 is caught (fix_s = 240 s).
+    // Margin = 0 s -> full 300 s still required; margin = 420 s > 300 s -> margin dominates (fix_s = 0, 08:20 caught).
+    for (margin, want_trip, fix_s) in [(60, exact_min, 240u16), (0, exact_min, 300), (420, later, 0)] {
+        let mut q = query(hm(7, 50), &acc, &egr, &w.none);
+        q.transfer_margin = margin;
+        let js = w.plan(&q);
+        assert_eq!(js.len(), 1);
+        assert_eq!(rides(&js[0])[1].0, w.t(want_trip));
+        assert_ne!(rides(&js[0])[1].0, w.t(too_tight));
+        assert_eq!(js[0].legs[2], Leg::Transfer { from: x, to: x, dep: hm(8, 10), arr: hm(8, 10) + fix_s as Secs, var_m: 0, fix_s, guaranteed: false });
+        if margin == 60 {
+            // Target pruning agrees with unpruned search.
+            w.rt.set_target_bounds(false);
+            assert_eq!(w.plan(&q), js);
+            w.rt.set_target_bounds(true);
+        }
+    }
 }
 
 // ───────────────────────── rides inside a region (`Region::inland`) ─────────────────────────
@@ -2221,11 +2212,9 @@ fn inland_no_ride_inside_on_another_feeds_trip() {
     assert_eq!(js.len(), 1);
     assert_eq!((rides(&js[0]), js[0].arr), (vec![(t, 0, 1)], hm(10, 40)));
     // From abroad to inside, from inside to abroad, and through: the coach.
-    assert_eq!(rides(&plan(g, z)[0]), vec![(c, 0, 1)]);
-    assert_eq!(rides(&plan(g, l)[0]), vec![(c, 0, 2)]);
-    assert_eq!(rides(&plan(z, m)[0]), vec![(c, 1, 3)]);
-    assert_eq!(rides(&plan(l, m)[0]), vec![(c, 2, 3)]);
-    assert_eq!(rides(&plan(g, m)[0]), vec![(c, 0, 3)]);
+    for (from, to, i, j) in [(g, z, 0, 1), (g, l, 0, 2), (z, m, 1, 3), (l, m, 2, 3), (g, m, 0, 3)] {
+        assert_eq!(rides(&plan(from, to)[0]), vec![(c, i, j)]);
+    }
     // The timetable says the same of a ride, for whoever picks the calls of one without the router.
     let p = w.tt().trips[c as usize].pattern;
     let offered: Vec<_> = (0..4).flat_map(|i| (i + 1..4).map(move |j| (i, j))).filter(|&(i, j)| w.tt().ride_offered(p, i, j)).collect();
@@ -2422,16 +2411,18 @@ fn inland_seated_across_the_border() {
     // Zürich on the Swiss trip, seated into the DELFI trip, off inside at Basel Bad Bf: refused.
     assert!(one(zh, bb).is_empty(), "{:?}", one(zh, bb));
     assert_eq!(rides(&plan(zh, bb)[0]), vec![(s2, 0, 1), (d2, 0, 2), (d, 0, 1)]);
-    // Boarded abroad on the DELFI trip, off inside: offered, at Zürich and at Basel SBB.
-    assert_eq!(rides(&plan(fr, zh)[0]), vec![(d, 0, 2), (s, 0, 1)]);
-    assert_eq!(rides(&plan(fr, bs)[0]), vec![(d, 0, 2)]);
-    // Boarded inside, off abroad: offered, whatever the trips.
-    assert_eq!(rides(&plan(zh, fr)[0]), vec![(s2, 0, 1), (d2, 0, 2)]);
-    assert_eq!(rides(&plan(bs, fr)[0]), vec![(d2, 0, 2)]);
-    assert_eq!(rides(&plan(bb, fr)[0]), vec![(d2, 1, 2)]);
-    // A ride on the Swiss trips alone, inside: offered.
-    assert_eq!(rides(&plan(bs, zh)[0]), vec![(s, 0, 1)]);
-    assert_eq!(rides(&plan(zh, bs)[0]), vec![(s2, 0, 1)]);
+    // Boarded abroad on the DELFI trip -> inside, inside -> abroad, or Swiss-only inside: all offered.
+    for (from, to, want) in [
+        (fr, zh, vec![(d, 0, 2), (s, 0, 1)]),
+        (fr, bs, vec![(d, 0, 2)]),
+        (zh, fr, vec![(s2, 0, 1), (d2, 0, 2)]),
+        (bs, fr, vec![(d2, 0, 2)]),
+        (bb, fr, vec![(d2, 1, 2)]),
+        (bs, zh, vec![(s, 0, 1)]),
+        (zh, bs, vec![(s2, 0, 1)]),
+    ] {
+        assert_eq!(rides(&plan(from, to)[0]), want);
+    }
     // The timetable says the same of a ride on one trip: the Swiss feed's are offered inside, DELFI's not.
     assert!(w.tt().ride_offered(w.tt().trips[s as usize].pattern, 0, 1));
     assert!(!w.tt().ride_offered(w.tt().trips[d as usize].pattern, 1, 2));
@@ -2620,20 +2611,28 @@ fn guaranteed(j: &Journey) -> Vec<(StopIdx, StopIdx, Secs, Secs)> {
         .collect()
 }
 
-/// The feeder that makes the connection leaves after another of its pattern that does not: the scan lets the
-/// earlier one stand for it, the row names the later one.
-#[test]
-fn guarantee_a_later_feeder_is_the_only_way() {
+/// Standard 3-stop `A -> S -> Z` world with a guaranteed Trip→Trip connection `a2 (08:01->08:20) => bt (08:20->08:40)`
+/// plus a later `b2 (09:00->09:20)`; `extra` may add feeder trips/stops before building.
+fn guar_world(extra: impl FnOnce(&mut Builder, StopIdx, StopIdx, usize)) -> (World, [StopIdx; 3], [usize; 3]) {
     let mut b = Builder::new();
     let (a, s, z) = (b.stop("A"), b.stop("S"), b.stop("Z"));
     let (l1, l2) = (b.line("1", Mode::Bus), b.line("2", Mode::Bus));
     let (p1, p2) = (b.pattern(l1, &[a, s]), b.pattern(l2, &[s, z]));
-    b.trip(p1, &[hm(8, 0), hm(8, 19)]);
     let a2 = b.trip(p1, &[hm(8, 1), hm(8, 20)]);
     let bt = b.trip(p2, &[hm(8, 20), hm(8, 40)]);
-    b.trip(p2, &[hm(9, 0), hm(9, 20)]);
+    let b2 = b.trip(p2, &[hm(9, 0), hm(9, 20)]);
     b.guarantee(s, s, GSide::Trip(a2), GSide::Trip(bt));
-    let w = World::new(b);
+    extra(&mut b, a, s, p1);
+    (World::new(b), [a, s, z], [a2, bt, b2])
+}
+
+/// The feeder that makes the connection leaves after another of its pattern that does not: the scan lets the
+/// earlier one stand for it, the row names the later one.
+#[test]
+fn guarantee_a_later_feeder_is_the_only_way() {
+    let (w, [a, s, z], [a2, bt, _]) = guar_world(|b, _, _, p1| {
+        b.trip(p1, &[hm(8, 0), hm(8, 19)]);
+    });
     for window in [0, 600] {
         let (acc_, egr_) = ([(a, 0)], [(z, 0)]);
         let mut q = query(hm(7, 59), &acc_, &egr_, &w.none);
@@ -2654,16 +2653,13 @@ fn guarantee_a_later_feeder_is_the_only_way() {
 /// The journey is still read back through A.
 #[test]
 fn guarantee_survives_an_earlier_arrival_at_the_stop() {
-    let mut b = Builder::new();
-    let (a, x, s, z) = (b.stop("A"), b.stop("X"), b.stop("S"), b.stop("Z"));
-    let (l1, l2, l3) = (b.line("1", Mode::Bus), b.line("2", Mode::Bus), b.line("3", Mode::Bus));
-    let (p1, px, p2) = (b.pattern(l1, &[a, s]), b.pattern(l3, &[x, s]), b.pattern(l2, &[s, z]));
-    let a2 = b.trip(p1, &[hm(8, 1), hm(8, 20)]);
-    b.trip(px, &[hm(8, 1), hm(8, 19)]);
-    let bt = b.trip(p2, &[hm(8, 20), hm(8, 40)]);
-    b.trip(p2, &[hm(9, 0), hm(9, 20)]);
-    b.guarantee(s, s, GSide::Trip(a2), GSide::Trip(bt));
-    let w = World::new(b);
+    let mut x = 0;
+    let (w, [a, s, z], [a2, bt, _]) = guar_world(|b, _, s, _| {
+        x = b.stop("X");
+        let l3 = b.line("3", Mode::Bus);
+        let px = b.pattern(l3, &[x, s]);
+        b.trip(px, &[hm(8, 1), hm(8, 19)]);
+    });
     for acc_ in [[(a, 60), (x, 60)], [(x, 60), (a, 60)]] {
         let egr_ = [(z, 0)];
         let js = w.plan(&query(hm(8, 0), &acc_, &egr_, &w.none));
@@ -2677,15 +2673,7 @@ fn guarantee_survives_an_earlier_arrival_at_the_stop() {
 /// Live times decide: B leaving before A arrives is not made; B leaving late enough is.
 #[test]
 fn guarantee_live_b_before_a_is_refused() {
-    let mut b = Builder::new();
-    let (a, s, z) = (b.stop("A"), b.stop("S"), b.stop("Z"));
-    let (l1, l2) = (b.line("1", Mode::Bus), b.line("2", Mode::Bus));
-    let (p1, p2) = (b.pattern(l1, &[a, s]), b.pattern(l2, &[s, z]));
-    let a2 = b.trip(p1, &[hm(8, 1), hm(8, 20)]);
-    let bt = b.trip(p2, &[hm(8, 20), hm(8, 40)]);
-    let b2 = b.trip(p2, &[hm(9, 0), hm(9, 20)]);
-    b.guarantee(s, s, GSide::Trip(a2), GSide::Trip(bt));
-    let w = World::new(b);
+    let (w, [a, s, z], [a2, bt, b2]) = guar_world(|_, _, _, _| {});
     let (acc_, egr_) = ([(a, 0)], [(z, 0)]);
     let mut q = query(hm(8, 0), &acc_, &egr_, &w.none);
     let mut live = TestLive::default();

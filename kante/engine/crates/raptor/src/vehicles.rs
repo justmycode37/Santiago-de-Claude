@@ -122,12 +122,12 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
                 continue;
             }
 
-            let (dep0_col, trips) = days.column(&mut h, d, 0);
+            let (dep0_col, trips, exact) = days.column(&mut h, d, 0);
             if trips.is_empty() {
                 continue;
             }
             // Column `n - 1` stores prefix-max `trip_end`, guaranteed monotonically non-decreasing.
-            let (end_col, _) = days.column(&mut h, d, n - 1);
+            let (end_col, _, _) = days.column(&mut h, d, n - 1);
             let lo_cut = t.saturating_sub(back).saturating_sub(END_SLACK);
             let hi_cut = t.saturating_add(early).saturating_add(max_dwell0);
             let lo = end_col.partition_point(|&e| e < lo_cut);
@@ -140,6 +140,9 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
             }
 
             for &trip in &trips[lo..hi] {
+                if !exact && !tt.trip_active(trip, tdate) {
+                    continue;
+                }
                 let lv = if pat_has_live { live.and_then(|l| l.trip(tdate, trip)) } else { None };
                 if lv.is_some_and(|l| l.cancelled) {
                     continue;

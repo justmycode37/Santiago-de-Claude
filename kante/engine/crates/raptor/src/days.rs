@@ -10,7 +10,7 @@ use kante_core::time::{service_day_start_unix, Date, Secs};
 use kante_core::{PatternIdx, TripIdx};
 use parking_lot::Mutex;
 
-pub(crate) use crate::index::{ENT_BITS, ENT_MASK, STOP_VAR_EMPTY};
+pub(crate) use crate::index::{ENT_BITS, ENT_MASK, MIN_SD_BOARD_LEN, PAT_VAR_EMPTY, STOP_VAR_EMPTY};
 
 /// How many service dates before or after the query date a trip instance may
 /// be on (on-board starts and stay-seated continuations).
@@ -63,7 +63,7 @@ pub(crate) struct DaySet<'a> {
     /// Per-day stop-variant rows (`day_stop_var` rows, ~69.5 kB/day for CH).
     pub stop_vars: [Option<&'a [u8]>; 3],
     /// Per-day pattern-variant rows (`day_pat_var` rows), pre-sliced to avoid `Arr` checks and `di * n_patterns`.
-    pub day_pat_var: [Option<&'a [u16]>; 3],
+    pub day_pat_var: [Option<&'a [u8]>; 3],
     /// Pre-dereferenced mapped slices from `RaptorIndex` for branch-free hot-path lookups.
     pub pat_meta: &'a [PatMeta],
     pub pat_vars: &'a [PatVar],
@@ -92,6 +92,8 @@ pub(crate) struct PatDays {
     /// Earliest and latest time of any trip of the pattern (service-day seconds).
     pub min: Secs,
     pub max: Secs,
+    /// Bit `d` (`0..3`) is set when day `d`'s variant is exact (all its trips run on day `d`).
+    exact: u8,
 }
 
 impl PatDays {
@@ -154,14 +156,14 @@ impl<'a> DaySet<'a> {
     }
 
     #[inline(always)]
-    fn resolve_var(&self, d: usize, pi: usize, meta: PatMeta) -> (u64, u32, u32) {
+    fn resolve_var(&self, d: usize, pi: usize, meta: PatMeta) -> (u64, u32, u32, bool) {
         match self.day_pat_var[d].map(|row| row[pi]) {
-            Some(0) => (meta.v0_col, meta.v0_trip, meta.v0_n),
-            Some(lv) if lv != u16::MAX => {
+            Some(0) => (meta.v0_col, meta.v0_trip, meta.v0_n_trips(), meta.v0_exact()),
+            Some(lv) if lv != PAT_VAR_EMPTY => {
                 let v = self.pat_vars[meta.var_off as usize + lv as usize - 1];
-                (v.col_off, v.trip_off, v.n_trips)
+                (v.col_off, v.trip_off, v.len(), v.is_exact())
             }
-            _ => (0, 0, 0),
+            _ => (0, 0, 0, true),
         }
     }
 
@@ -169,7 +171,7 @@ impl<'a> DaySet<'a> {
     pub fn pat(&self, p: PatternIdx) -> PatDays {
         let pi = p as usize;
         let meta = self.pat_meta[pi];
-        let (col1, lo1, m1) = self.resolve_var(1, pi, meta);
+        let (col1, lo1, m1, exact1) = self.resolve_var(1, pi, meta);
         PatDays {
             p,
             col: [0, col1, 0],
@@ -177,6 +179,7 @@ impl<'a> DaySet<'a> {
             m: [DAY_UNRESOLVED, m1, DAY_UNRESOLVED],
             min: meta.min,
             max: meta.max,
+            exact: (exact1 as u8) << 1,
         }
     }
 
@@ -188,30 +191,48 @@ impl<'a> DaySet<'a> {
     }
 
     /// Scheduled departures at position `pos` of the pattern's trips on day
-    /// `d` (0 = the date before the query date), and those trips.
+    /// `d` (0 = the date before the query date), those trips, and whether the
+    /// variant is exact (false means callers must filter via `Timetable::trip_active`).
     #[inline(always)]
-    pub fn column(&self, h: &mut PatDays, d: usize, pos: usize) -> (&'a [Secs], &'a [TripIdx]) {
+    pub fn column(&self, h: &mut PatDays, d: usize, pos: usize) -> (&'a [Secs], &'a [TripIdx], bool) {
         let mut m = h.m[d];
         if m == DAY_UNRESOLVED {
             m = self.resolve_day(h, d);
         }
         let m = m as usize;
         if m == 0 {
-            return (&[], &[]);
+            return (&[], &[], true);
         }
         let b = h.col[d] as usize + pos * m;
         let lo = h.lo[d] as usize;
-        (&self.var_deps[b..b + m], &self.var_trips[lo..lo + m])
+        (&self.var_deps[b..b + m], &self.var_trips[lo..lo + m], (h.exact >> d) & 1 != 0)
+    }
+
+    /// Single-day column lookup without resolving day 1 (for `departures()`).
+    #[inline]
+    pub fn column_day(&self, d: usize, p: PatternIdx, pos: usize) -> (&'a [Secs], &'a [TripIdx], bool) {
+        let pi = p as usize;
+        let (col, lo, m, exact) = self.resolve_var(d, pi, self.pat_meta[pi]);
+        let m = m as usize;
+        if m == 0 {
+            return (&[], &[], true);
+        }
+        let b = col as usize + pos * m;
+        let lo = lo as usize;
+        (&self.var_deps[b..b + m], &self.var_trips[lo..lo + m], exact)
     }
 
     #[cold]
     #[inline(never)]
     fn resolve_day(&self, h: &mut PatDays, d: usize) -> u32 {
         let pi = h.p as usize;
-        let (col, lo, m) = self.resolve_var(d, pi, self.pat_meta[pi]);
+        let (col, lo, m, exact) = self.resolve_var(d, pi, self.pat_meta[pi]);
         h.col[d] = col;
         h.lo[d] = lo;
         h.m[d] = m;
+        if exact {
+            h.exact |= 1 << d;
+        }
         m
     }
 }
