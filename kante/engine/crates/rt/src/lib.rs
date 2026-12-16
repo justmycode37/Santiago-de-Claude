@@ -2,7 +2,9 @@
 //!
 //! Sources are the two national feeds of opentransportdata.swiss: **SIRI-ET**
 //! (XML, 60–150 MB, the richer one: measured times, platform names) and
-//! **GTFS-RT TripUpdates** (protobuf, carries the static trip id).
+//! **GTFS-RT TripUpdates** (protobuf, carries the static trip id); and, apart
+//! from the trips' times, **SIRI-SX**, the operators' service alerts
+//! ([`situations`]: works, strikes, closures, replacement buses).
 //!
 //! | Step | Entry point |
 //! |---|---|
@@ -48,6 +50,7 @@ pub mod gtfsrt;
 pub mod matcher;
 pub mod model;
 pub mod siri;
+pub mod situations;
 pub mod snapshot;
 
 pub use fetch::{fetch, FetchError, Fetcher, PollPolicy, Poller};
@@ -55,4 +58,5 @@ pub use gtfsrt::parse_gtfs_rt;
 pub use matcher::{MatchMethod, MatchOptions, MatchedTrip, Matcher, Unmatched, REPORTED_ARR, REPORTED_DEP, REPORTED_SKIP};
 pub use model::{FeedKind, FeedMeta, RtCall, RtJourney};
 pub use siri::{parse_siri_et, parse_siri_et_auto, parse_siri_et_gz};
+pub use situations::{parse_siri_sx, parse_siri_sx_auto, Resolved, SituationKeys, Severity, Situation, SituationIndex, SituationText};
 pub use snapshot::{LiveSnapshot, LiveSnapshotBuilder, MatchCounts, Merge, LATE_THRESHOLD};

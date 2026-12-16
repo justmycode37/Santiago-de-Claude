@@ -15,6 +15,14 @@
 //! any key the server runs on the timetable.
 //! `KANTE_RT_FILE=<siri-et file>` (and `KANTE_RT_GTFS_FILE=<gtfs-rt file>`)
 //! load saved documents instead of polling, for offline testing.
+//!
+//! SIRI-SX, the service alerts (works, strikes, closures), is polled beside them
+//! every two minutes and kept apart from the trips' times: each document becomes a
+//! [`kante_rt::SituationIndex`] in `App::situations` (`situations.rs` answers from
+//! it). Its key: env `KANTE_OTD_SX_KEY`, else `"siri-sx"` in `otd.json`, else the
+//! SIRI-ET key; `KANTE_RT_SX_FILE=<siri-sx file>` loads a saved document. The
+//! alerts name lines by operator ids the timetable has not got; which GTFS agency
+//! an operator id stands for is learnt from SIRI-ET (`Feeds::operators`).
 
 use crate::model::{FeedStatus, RealtimeMeta};
 use crate::state::App;
@@ -37,6 +45,8 @@ struct FeedState {
     enabled: bool,
     /// Its data was dropped after [`EXPIRE_S`] without an answer; cleared by the next answer.
     expired: bool,
+    /// SIRI-SX: situations tied to a station or line.
+    placed: usize,
 }
 
 impl FeedState {
@@ -50,6 +60,21 @@ impl FeedState {
 pub struct Feeds {
     siri: FeedState,
     gtfs: FeedState,
+    /// SIRI-SX: `journeys` counts its situations, `matched` those tied to a station or line.
+    sx: FeedState,
+    /// Operator id (`ch:1:sboid:…`) → GTFS agency id, from SIRI-ET's journeys (their `OperatorRef` and `LineRef`
+    /// `ch:1:Line:<agency>:…`), for tying SIRI-SX's lines to the timetable's.
+    operators: std::collections::HashMap<String, String>,
+}
+
+impl Feeds {
+    fn of(&mut self, kind: FeedKind) -> &mut FeedState {
+        match kind {
+            FeedKind::SiriEt => &mut self.siri,
+            FeedKind::GtfsRt => &mut self.gtfs,
+            FeedKind::SiriSx => &mut self.sx,
+        }
+    }
 }
 
 fn now_unix() -> i64 {
@@ -67,20 +92,30 @@ pub(crate) fn secret(app: &App, env: &str, name: &str) -> Option<String> {
     v.get(name)?.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-/// Parse one document of `kind` and keep its matched trips.
+/// Parse one document of `kind` and keep its matched trips (SIRI-SX: its situations).
 fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
+    if kind == FeedKind::SiriSx {
+        return ingest_sx(app, bytes);
+    }
     let t = Instant::now();
     let tt = &app.tt;
     let mut trips = Vec::with_capacity(8192);
     let mut extras = Vec::new();
     let mut journeys = 0usize;
+    let mut operators: std::collections::HashMap<String, String> = Default::default();
     let mut sink = |j: kante_rt::RtJourney| {
         journeys += 1;
+        if kind == FeedKind::SiriEt && !j.operator_ref.is_empty() && !operators.contains_key(&j.operator_ref) {
+            if let Some(a) = kante_rt::situations::agency_of_line_ref(&j.line_ref) {
+                operators.insert(j.operator_ref.clone(), a.to_string());
+            }
+        }
         match matcher.apply(tt, &j) {
             Some(mut m) => {
                 m.live.sources = match kind {
                     FeedKind::SiriEt => SOURCE_SIRI_ET,
                     FeedKind::GtfsRt => kante_core::SOURCE_GTFS_RT,
+                    FeedKind::SiriSx => unreachable!("ingest_sx"),
                 };
                 trips.push(m);
             }
@@ -113,12 +148,11 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
                 Err(e) => Err(e),
             }
         }
+        FeedKind::SiriSx => unreachable!("ingest_sx"),
     };
     let mut feeds = app.feeds.lock();
-    let st = match kind {
-        FeedKind::SiriEt => &mut feeds.siri,
-        FeedKind::GtfsRt => &mut feeds.gtfs,
-    };
+    feeds.operators.extend(operators);
+    let st = feeds.of(kind);
     st.enabled = true;
     match parsed {
         Ok(meta) => {
@@ -145,6 +179,40 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
         }
     }
     publish(app, &feeds);
+}
+
+/// Parse a SIRI-SX document, tie its situations to the timetable and swap them in.
+fn ingest_sx(app: &App, bytes: &[u8]) {
+    let t = Instant::now();
+    let parsed = kante_rt::parse_siri_sx_auto(bytes);
+    let mut feeds = app.feeds.lock();
+    let st = &mut feeds.sx;
+    st.enabled = true;
+    let (meta, all) = match parsed {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("live: siri-sx: parse failed: {e:#}");
+            st.error = Some(format!("parse: {e:#}"));
+            return;
+        }
+    };
+    let keys = app.situation_keys.get_or_init(|| kante_rt::SituationKeys::new(&app.tt));
+    let idx = kante_rt::SituationIndex::build(&app.tt, keys, &feeds.operators, meta.timestamp, all);
+    let placed = idx.items.iter().filter(|r| r.placed()).count();
+    eprintln!("live: siri-sx: {} situations, {placed} tied to a station or line, {:.1} MB in {:.2}s", idx.items.len(), bytes.len() as f32 / 1e6, t.elapsed().as_secs_f32());
+    let st = &mut feeds.sx;
+    st.journeys = idx.items.len();
+    // (`matched` is the trips' count: kept apart, one per situation tied to something, for the status)
+    st.trips.clear();
+    st.meta = Some(meta);
+    st.ok_at = Some(now_unix());
+    st.error = None;
+    st.expired = false;
+    st.placed = placed;
+    *app.situations.write() = Some(Arc::new(idx));
+    let mut live = app.live.write();
+    let (u, t, x) = (live.meta.updated_at, live.meta.trips, live.meta.extras);
+    live.meta = meta_of(&feeds, u, t, x);
 }
 
 /// Build the snapshot from both feeds' last state and swap it in.
@@ -197,7 +265,7 @@ fn status(name: &'static str, f: &FeedState) -> Option<FeedStatus> {
         // when it last answered, also after its data was dropped
         polled_at: f.ok_at,
         journeys: f.live().then_some(f.journeys),
-        matched: f.live().then_some(f.trips.len()),
+        matched: f.live().then_some(if name == "siri-sx" { f.placed } else { f.trips.len() }),
         error: f.error.clone().or_else(|| f.expired.then(|| format!("no answer for {} min: its data was dropped", EXPIRE_S / 60))),
     })
 }
@@ -209,6 +277,7 @@ fn meta_of(feeds: &Feeds, updated_at: Option<i64>, trips: Option<usize>, extras:
         (false, true) => Some("gtfs-rt".to_string()),
         (false, false) => None,
     };
+    // (SIRI-SX is apart: its failure is in its own status, as the trips' times do not depend on it)
     let error = [&feeds.siri, &feeds.gtfs].iter().filter(|f| !f.live()).find_map(|f| {
         f.error.clone().or_else(|| f.expired.then(|| format!("no answer for {} min: its data was dropped", EXPIRE_S / 60)))
     });
@@ -219,18 +288,14 @@ fn meta_of(feeds: &Feeds, updated_at: Option<i64>, trips: Option<usize>, extras:
         trips,
         extras,
         error,
-        feeds: [status("siri-et", &feeds.siri), status("gtfs-rt", &feeds.gtfs)].into_iter().flatten().collect(),
+        feeds: [status("siri-et", &feeds.siri), status("gtfs-rt", &feeds.gtfs), status("siri-sx", &feeds.sx)].into_iter().flatten().collect(),
     }
 }
 
 fn failed(app: &App, kind: FeedKind, e: String) {
     eprintln!("live: {}: fetch failed: {e}", kind.as_str());
     let mut feeds = app.feeds.lock();
-    let st = match kind {
-        FeedKind::SiriEt => &mut feeds.siri,
-        FeedKind::GtfsRt => &mut feeds.gtfs,
-    };
-    st.error = Some(e);
+    feeds.of(kind).error = Some(e);
     let mut live = app.live.write();
     let (u, t, x) = (live.meta.updated_at, live.meta.trips, live.meta.extras);
     live.meta = meta_of(&feeds, u, t, x);
@@ -250,6 +315,17 @@ fn expire(app: Arc<App>) {
             let mut guard = app.feeds.lock();
             let feeds = &mut *guard;
             let mut dropped = false;
+            if !feeds.sx.expired && feeds.sx.ok_at.is_some_and(|t| now - t > EXPIRE_S) {
+                eprintln!("live: siri-sx: no data for {} min, dropping the situations until the feed answers again", EXPIRE_S / 60);
+                *app.situations.write() = None;
+                feeds.sx.meta = None;
+                feeds.sx.journeys = 0;
+                feeds.sx.trips.clear();
+                feeds.sx.expired = true;
+                let mut live = app.live.write();
+                let (u, t, x) = (live.meta.updated_at, live.meta.trips, live.meta.extras);
+                live.meta = meta_of(feeds, u, t, x);
+            }
             for (name, f) in [("siri-et", &mut feeds.siri), ("gtfs-rt", &mut feeds.gtfs)] {
                 if !f.expired && f.ok_at.is_some_and(|t| now - t > EXPIRE_S) {
                     eprintln!("live: {name}: no data for {} min, dropping it until the feed answers again", EXPIRE_S / 60);
@@ -269,11 +345,15 @@ fn expire(app: Arc<App>) {
 }
 
 fn poll(app: Arc<App>, kind: FeedKind, key: String) {
-    app.feeds.lock().gtfs.enabled |= kind == FeedKind::GtfsRt;
-    app.feeds.lock().siri.enabled |= kind == FeedKind::SiriEt;
+    app.feeds.lock().of(kind).enabled = true;
     std::thread::Builder::new()
         .name(format!("live-{}", kind.as_str()))
         .spawn(move || {
+            if kind == FeedKind::SiriSx {
+                let (fetcher, mut poller, stop) = (Fetcher::new(), Poller::new(kind), AtomicBool::new(false));
+                poller.run(&fetcher, &key, &stop, |bytes| ingest_sx(&app, &bytes), |e| failed(&app, kind, e.to_string()));
+                return;
+            }
             let matcher = Matcher::new(&app.tt);
             let fetcher = Fetcher::new();
             let mut poller = Poller::new(kind);
@@ -284,8 +364,18 @@ fn poll(app: Arc<App>, kind: FeedKind, key: String) {
 }
 
 pub fn start(app: Arc<App>) {
-    let files = [(FeedKind::SiriEt, std::env::var("KANTE_RT_FILE").ok()), (FeedKind::GtfsRt, std::env::var("KANTE_RT_GTFS_FILE").ok())];
+    let files = [
+        (FeedKind::SiriEt, std::env::var("KANTE_RT_FILE").ok()),
+        (FeedKind::GtfsRt, std::env::var("KANTE_RT_GTFS_FILE").ok()),
+        // (after SIRI-ET, which tells which operator runs which lines)
+        (FeedKind::SiriSx, std::env::var("KANTE_RT_SX_FILE").ok()),
+    ];
     if files.iter().any(|(_, f)| f.is_some()) {
+        for (kind, f) in &files {
+            if f.is_some() {
+                app.feeds.lock().of(*kind).enabled = true;
+            }
+        }
         std::thread::spawn(move || {
             let matcher = Matcher::new(&app.tt);
             for (kind, path) in files {
@@ -300,7 +390,8 @@ pub fn start(app: Arc<App>) {
     }
     let siri = secret(&app, "KANTE_OTD_KEY", "siri-et");
     let gtfs = secret(&app, "KANTE_OTD_GTFS_RT_KEY", "gtfs-rt").or_else(|| siri.clone());
-    if siri.is_none() && gtfs.is_none() {
+    let sx = secret(&app, "KANTE_OTD_SX_KEY", "siri-sx").or_else(|| siri.clone());
+    if siri.is_none() && gtfs.is_none() && sx.is_none() {
         eprintln!("live: no API key (KANTE_OTD_KEY or data/secrets/otd.json) — running on the timetable only");
         return;
     }
@@ -310,6 +401,9 @@ pub fn start(app: Arc<App>) {
     }
     if let Some(k) = gtfs {
         poll(app.clone(), FeedKind::GtfsRt, k);
+    }
+    if let Some(k) = sx {
+        poll(app.clone(), FeedKind::SiriSx, k);
     }
     let feeds = app.feeds.lock();
     app.live.write().meta = meta_of(&feeds, None, None, None);
@@ -336,6 +430,22 @@ mod tests {
         assert_eq!((f.journeys, f.matched), (None, None));
         assert_eq!(f.polled_at, Some(1_795_260_000), "when it last answered");
         assert!(f.error.is_some());
+    }
+
+    #[test]
+    fn meta_lists_the_alerts_feed_apart() {
+        let mut feeds = Feeds::default();
+        feeds.siri = FeedState { enabled: true, ok_at: Some(1_795_260_000), journeys: 13_000, ..Default::default() };
+        feeds.sx = FeedState { enabled: true, ok_at: Some(1_795_260_100), journeys: 240, placed: 231, error: None, ..Default::default() };
+        let m = meta_of(&feeds, Some(1_795_260_000), Some(13_000), Some(0));
+        assert_eq!(m.source.as_deref(), Some("siri-et"), "the alerts give no trip times");
+        let sx = m.feeds.iter().find(|f| f.name == "siri-sx").expect("its own status");
+        assert_eq!((sx.journeys, sx.matched, sx.polled_at), (Some(240), Some(231), Some(1_795_260_100)));
+        // failing: said in its own status, not as the live data's error
+        feeds.sx.error = Some("HTTP 403 Forbidden".into());
+        let m = meta_of(&feeds, Some(1_795_260_000), Some(13_000), Some(0));
+        assert_eq!(m.error, None);
+        assert!(m.feeds.iter().any(|f| f.name == "siri-sx" && f.error.is_some()));
     }
 
     #[test]
