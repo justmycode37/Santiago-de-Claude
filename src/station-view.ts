@@ -82,6 +82,7 @@ import { stationJourneyRoute } from './station-journey-route.ts';
 import { KANTE } from './engine.ts';
 import { LAYERS } from './layers.ts';
 import { defineKey } from './store.ts';
+import { CLASS_KEY } from './ticket-class.ts';
 import { swissHm } from './swiss-time.ts';
 const RECENT_MS = 60e3;   // a remembered GPS fix older than this is not shown when the view opens
 
@@ -914,7 +915,6 @@ interface TrainState {
 let trainStates: TrainState[] = [];
 /** The ends the way was last aimed at (a coach door), so that it is planned again only when they change. */
 let aimedKey = '';
-const CLASS_KEY = defineKey<1 | 2>('stv-class', { parse: (raw) => (raw === '1' ? 1 : 2), serialize: String, default: () => 2 });
 const myClass = (): 1 | 2 => CLASS_KEY.get();
 const setClass = (c: 1 | 2) => { CLASS_KEY.set(c); }; // (blocked: kept for this opening only)
 let classNow: 1 | 2 = 2;

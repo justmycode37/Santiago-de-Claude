@@ -1224,6 +1224,18 @@
     .kj .tbar-out.roof { background: color-mix(in srgb, var(--out) 45%, transparent); }
     .kj .jrow-out { display: flex; align-items: center; gap: 6px; margin-top: -2px; font-size: 14px; font-weight: 600; color: var(--out-ink); }
     .kj .jrow-out .icon { flex: none; }
+    /* how full the busiest ride is expected to be and what the journey costs: a line of their own under the third, the
+       two wrap one under the other on a narrow row or with larger text (the words carry the meaning, the colour helps) */
+    .kj .jrow-xtra { display: flex; flex-wrap: wrap; align-items: center; gap: 2px calc(12px * var(--tz, 1)); min-width: 0; margin-top: -2px; font-size: 14px; color: var(--ink-2); }
+    .kj .jrow-price { min-width: 0; }
+    .kj .jrow-price b { color: var(--ink); font-weight: 600; white-space: nowrap; }
+    .kj .crowd { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 5px; min-width: 0; font-weight: 600; }
+    .kj .crowd.busy { color: var(--warn); }
+    .kj .crowd.very { color: var(--alarm); font-weight: 700; }
+    .kj .crowd .icon { flex: none; }
+    .kj .crowd .badge { align-self: center; font-weight: 500; }
+    .kj .ride-tags { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 10px; min-width: 0; }
+    .kj .ride-tags .crowd { font-size: 12px; line-height: 1.333; gap: 0 4px; }
     .kj .tbar-end { position: absolute; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
     .kj .tbar-end.a { left: 0; }
     .kj .tbar-end.b { right: 0; }
@@ -1559,7 +1571,7 @@
     .kj .ride-line.follow.on { box-shadow: inset 0 0 0 2px var(--ink); }
     .kj .follow-cue { flex: none; font-size: 13px; font-weight: 700; color: var(--ink-2); }
     .kj .ride-line.follow.on .follow-cue { color: var(--ink); }
-    .kj .ride-sum { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+    .kj .ride-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 36px; }
     .kj .ride-sum .quiet-line { margin: 0; }
     .kj .ride-head { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 

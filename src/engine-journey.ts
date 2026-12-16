@@ -202,14 +202,18 @@ export function lineOf(line: Partial<Line> | null | undefined, to: string): Show
 // ---- Rides ----
 // A trip's call written into a stop of the ride. At the stop where the trip changes, the stop keeps the arrival of
 // the trip before (arr false) or the departure of the next (dep false). The object stays the same one.
-const ARR = ['arr', 'aimedArr'] as const, DEP = ['dep', 'aimedDep'] as const;
+const ARR = ['arr', 'aimedArr'] as const, DEP_OWNED = ['dep', 'aimedDep', 'occupancy'] as const;
 function writeCall(stop: StopCall, call: StopCall, arr: boolean, dep: boolean) {
   const old: Record<string, unknown> = { ...stop }, s = stop as unknown as Record<string, unknown>;
   for (const k of Object.keys(s)) delete s[k];
   Object.assign(s, call);
   const keep = (keys: readonly string[]) => keys.forEach((k) => { if (old[k] != null) s[k] = old[k]; else delete s[k]; });
   if (!arr) keep(ARR);
-  if (!dep) keep(DEP);
+  // The forecast of how full it is (journey-extras.ts) is the departure's, "from this stop on": where the trip changes
+  // it is the next trip's, and the trip before's arrival there leaves it as it was. A trip's answer that has none
+  // leaves the one the plan brought.
+  if (!dep) keep(DEP_OWNED);
+  else if (s.occupancy == null && old.occupancy != null) s.occupancy = old.occupancy;
 }
 function rideOf(legs: RideLeg[]): JourneyRide {
   const stops: StopCall[] = [], seqIdx = legs.map(() => new Map<number, number>());
@@ -219,6 +223,7 @@ function rideOf(legs: RideLeg[]): JourneyRide {
       if (call.skipped && k > 0 && k < list.length - 1) return; // the vehicle does not stop there today
       if (n > 0 && k === 0) { // the stop where the trip changes: one stop, arriving on one trip, leaving on the next
         const at = stops.length - 1;
+        delete stops[at].occupancy; // (the trip before's, for after it: the next trip's departure brings its own)
         writeCall(stops[at], call, false, true);
         seqIdx[n].set(call.seq, at);
         return;
@@ -711,4 +716,4 @@ function longWalks(j: ApiJourney): Set<WalkKind> {
   return new Set((j.alerts || []).filter((a) => a.kind === AlertKind.LONG_WALK && a.leg != null).map((a) => walkLeg(j.legs[a.leg!])?.kind)
     .filter((k): k is WalkKind => k != null));
 }
-export const KanteJourney = { line: lineOf, plans, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, requay, options, longWalks };
+export const KanteJourney = { line: lineOf, plans, coreOf, more, onboard, at, ride: rideOf, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, requay, options, longWalks };
