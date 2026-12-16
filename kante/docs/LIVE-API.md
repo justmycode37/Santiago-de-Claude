@@ -544,3 +544,46 @@ it says and when: [docs/notifications.md](../../docs/notifications.md). A push s
 
 `UnwatchTrip` (`endpoint`) ends the subscription's watch; it answers OK whether there was one or not. Watches are kept in
 `<data>/state/push-watches.json`, so a restart keeps them.
+
+## Live trip sharing (`CreateLiveShare`, `UpdateLiveShare`, `EndLiveShare`, `GetLiveShare`)
+
+A traveller following a journey shares a link that follows the trip ("Follow my trip": the app's side is
+[docs/live-share.md](../../docs/live-share.md)). The engine relays it (`crates/server/src/liveshares.rs`); meta
+feature `live-share`.
+
+| Call | Takes | Gives |
+|---|---|---|
+| `CreateLiveShare` | `journey` (a `SharedJourney`, checked as `SaveShare` checks it), `progress` | `id` (12 characters of [0-9A-Za-z]), `token` (32, the secret), `app`, `ends_at` |
+| `UpdateLiveShare` | `id`, `token`, `progress` | `ends_at` |
+| `EndLiveShare` | `id`, `token` | nothing (ended already: the same) |
+| `GetLiveShare` | `id` | `journey`, `progress`, `started_at`, `updated_at`, `ended`, `ends_at`, `eta` |
+
+`progress` (`LiveProgress`) is what the traveller's phone works out: `phase` (`WALKING`, `ON_BOARD`, `ARRIVED`),
+`ride` (0 the first), on board `last_stop_index` (its place in the ride's stops) and `last_stop`, `next_stop`, `arr`
+and `aimed_arr` (the destination, expected and as planned), `tail_s` (the last walk), and `near` only when the
+traveller chose to share a rough position: the engine rounds it to 0.005° (some 500 m) whatever it is sent.
+
+**The token.** Only it updates or ends a share: compared in constant time (`same_secret()`), PERMISSION_DENIED when
+it is not the share's. It is made from the operating system's random numbers, like the ids (about 190 bits), and is
+never sent back by `GetLiveShare`.
+
+**Limits.** A request of 64 kB at most (the server's own limit); text of 200 characters, times within two days of now,
+a ride that is one of the journey's (INVALID_ARGUMENT otherwise). Updates at most every 10 s and 3,000 a share; 20
+shares started per address an hour and 2,000 in all; 5,000 kept at once (RESOURCE_EXHAUSTED).
+
+**The end.** A share ends with `EndLiveShare`, 30 min after the arrival (the first update that says `ARRIVED`, else
+the later of `arr` and the last update), and 12 h after it started at the latest; then `UpdateLiveShare` is
+FAILED_PRECONDITION and `GetLiveShare` says `ended`. An hour after it ended it is gone (NOT_FOUND).
+
+**In memory.** Live shares are not written to disk: an engine that restarts (a deploy) has none, and the app tells
+the traveller the share has stopped. Nothing about the traveller is kept beyond what the app sends.
+
+**The engine's own arrival** (`eta`): the journey's last ride's trip (`GetTrip`'s calls) at the stop where it is
+left, expected (`arr` + live delay) and as planned, plus `tail_s`; `live` when that call's time is from a live feed.
+Worked out at most every 20 s per share, however many follow; absent for a walk only, a trip the engine does not have,
+a cancelled trip or one that no longer stops there, or an ended share. It keeps the one following right when the traveller's phone stops sending; the app shows the
+traveller's own arrival while their last update is under 2 minutes old, else this one.
+
+**The link** `GET /s/{id}` with a 12-character id: a page for link previews ("Live trip: Bern → Zürich HB") that goes
+on to `{app}#live={id}` while the share is on, else says it is not found (404). `Cache-Control: no-store`, `noindex`.
+

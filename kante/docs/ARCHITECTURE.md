@@ -461,7 +461,10 @@ and from points near them.
 Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing
 engine builds: `kante/tools/compare`), `Departures`, `GetTrip`, `GetFormation`, `Vehicles`, `StreamVehicles`, `Due`,
 `Identify`, `Match`, `SaveShare` and `GetShare`. Shared journeys (`crates/server/src/shares.rs`) are kept in
-`<data>/shares`; `GET /s/{id}` is the short link's page, which leads to the app (`--share-app`) at `#s={id}`.
+`<data>/shares`; `GET /s/{id}` is the short link's page, which leads to the app (`--share-app`) at `#s={id}`. Trips shared live
+(`CreateLiveShare`, `UpdateLiveShare`, `EndLiveShare`, `GetLiveShare`: `crates/server/src/liveshares.rs`,
+[LIVE-API.md](LIVE-API.md#live-trip-sharing-createliveshare-updateliveshare-endliveshare-getliveshare)) are kept in
+memory only; their 12-character ids have the same `/s/{id}` page, which leads to `#live={id}`.
 The server also serves the built app (`--app`, default `app/dist`).
 
 ## Product rules that cut across crates

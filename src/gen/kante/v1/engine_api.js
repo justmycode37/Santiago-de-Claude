@@ -12,6 +12,7 @@ export const Feed = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "SIRI_ET": 1, "1": "
 export const Hills = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "IGNORE": 1, "1": "IGNORE", "NORMAL": 2, "2": "NORMAL", "AVOID": 3, "3": "AVOID" };
 export const IdentifyResult = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "MATCH": 1, "1": "MATCH", "AMBIGUOUS": 2, "2": "AMBIGUOUS", "NONE": 3, "3": "NONE" };
 export const LineEvidence = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "EXACT": 1, "1": "EXACT", "CONFUSABLE": 2, "2": "CONFUSABLE", "UNSEEN": 3, "3": "UNSEEN" };
+export const LivePhase = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "WALKING": 1, "1": "WALKING", "ON_BOARD": 2, "2": "ON_BOARD", "ARRIVED": 3, "3": "ARRIVED" };
 export const LiveSource = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "SIRI_ET": 1, "1": "SIRI_ET", "GTFS_RT": 2, "2": "GTFS_RT", "SIRI_ET_AND_GTFS_RT": 3, "3": "SIRI_ET_AND_GTFS_RT" };
 export const LiveState = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "OBSERVED": 1, "1": "OBSERVED", "PREDICTED": 2, "2": "PREDICTED", "TIMETABLE": 3, "3": "TIMETABLE", "STALE": 4, "4": "STALE" };
 export const MatchReason = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "UNIQUE": 1, "1": "UNIQUE", "AMBIGUOUS": 2, "2": "AMBIGUOUS", "NONE": 3, "3": "NONE" };
