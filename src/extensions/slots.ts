@@ -28,9 +28,12 @@ export interface PlatformViewArgs {
 export interface JourneyPlanned { req: number; steps: JourneyStep[] }
 /** The trip as the fare row prices it (app/journey-actions.ts). */
 export interface FareTrip { from: string; to: string; departure: string | null; rides: (string | null)[][] }
-/** What the journey's fare row gets: the trip, whether there is a ticket link, and the fare service's quote (second
- *  class, and the first's when it priced it). */
-export interface FareRowArgs { trip: FareTrip; hasTicket: boolean; quote: Promise<TicketQuote | null> }
+/** What the journey's fare row gets: the trip, whether there is a ticket link, the fare service's quote (second class,
+ *  and the first's when it priced it), and whether the traveller's GA covers the trip. `quote()` asks the fare service
+ *  the first time it is called (the same answer after): a row asks only while `gaCovered()` is false, so a trip the GA
+ *  covers is never sent to the service, and one that stops being covered (the GA switched off in Settings while the
+ *  footer is open: the row's refresh()) is asked then. */
+export interface FareRowArgs { trip: FareTrip; hasTicket: boolean; quote: () => Promise<TicketQuote | null>; gaCovered: () => boolean }
 /** The trip whose journeys the list shows (sheet-content.ts listBody()): the plan's start and end, its time, and the
  *  journeys on offer (one object for as long as the list is that plan's). */
 export interface JourneyTrip { origin: JourneyOrigin; dest: JourneyDest; query: JourneyQuery; options: JourneyOptions }

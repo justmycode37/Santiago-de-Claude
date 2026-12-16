@@ -32,6 +32,10 @@ export interface PricingProfile {
   months?: number;
   groupSize?: number;
   hasHalfFare?: boolean;
+  /** Holds a GA Travelcard (Settings › Personal preferences): a journey the GA covers shows "GA" for its price. */
+  hasGA?: boolean;
+  /** The fare network (ticket-options.ts NETWORKS id) of a regional pass the traveller holds ('zvv', 'libero'…). */
+  regionalPass?: string;
   covered?: boolean;
   allUnder25?: boolean;
   seniorEligibility?: boolean;
@@ -61,9 +65,10 @@ function cleanProfile(value: PricingProfilePatch = {}) {
   if (Number.isInteger(value.age) && value.age! >= 16 && value.age! <= 130) result.age = value.age!;
   if (Number.isInteger(value.months) && value.months! >= 1 && value.months! <= 12) result.months = value.months!;
   if (Number.isInteger(value.groupSize) && value.groupSize! >= 1 && value.groupSize! <= 4) result.groupSize = value.groupSize!;
-  for (const field of ['hasHalfFare', 'covered', 'allUnder25', 'seniorEligibility'] as const) {
+  for (const field of ['hasHalfFare', 'hasGA', 'covered', 'allUnder25', 'seniorEligibility'] as const) {
     if (typeof value[field] === 'boolean') result[field] = value[field];
   }
+  if (typeof value.regionalPass === 'string' && /^[a-z]{2,20}$/.test(value.regionalPass)) result.regionalPass = value.regionalPass;
   const full = fareValue(value.saver?.full);
   const half = fareValue(value.saver?.half);
   if (full! > 0 || half! > 0) result.saver = { full: full! > 0 ? full : null, half: half! > 0 ? half : null };
@@ -84,6 +89,18 @@ function setProfile(patch: PricingProfilePatch) {
 
 function setHalfFare(confirmed: boolean) {
   return typeof confirmed === 'boolean' && saveProfile({ hasHalfFare: confirmed });
+}
+
+function setGA(confirmed: boolean) {
+  return typeof confirmed === 'boolean' && saveProfile({ hasGA: confirmed });
+}
+
+/** The fare network of the traveller's regional pass; '' (or null) for none. */
+function setRegionalPass(network: string | null) {
+  if (network && !/^[a-z]{2,20}$/.test(network)) return false;
+  const next = { ...profile() };
+  delete next.regionalPass;
+  return PROFILE_KEY.set(cleanProfile(network ? { ...next, regionalPass: network } : next));
 }
 
 function saveProfile(patch: PricingProfilePatch) {
@@ -222,6 +239,8 @@ export const PRICING_HISTORY = {
   profile,
   setProfile,
   setHalfFare,
+  setGA,
+  setRegionalPass,
   routeFare,
   update(id: string, { fare, halfFare }: TicketFare): boolean {
     if (tracking() !== true) return false;

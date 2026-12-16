@@ -35,6 +35,7 @@ import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
 import type { WalkFacts } from './journey-notes.ts';
 import { cancelReminders } from './trip-reminders.ts';
+import { closeTicketChooser } from './ticket-chooser.ts';
 
 // ---------------------------------------------------------------- walks
 
@@ -455,6 +456,7 @@ export function endJourney(keepPlan?: boolean) {
   sheetOverSearch(false); // (the card back, should the sheet have covered it)
   setFollowing(false);
   cancelReminders(); // (the bell's, and your stops': trip-reminders.ts)
+  closeTicketChooser(); // (its dialog is over the page, not in the journey's sheet: it would stay open over the map)
   clearInterval(journey.progressTimer);
   clearInterval(journey.liveTimer);
   journey.conn = null;

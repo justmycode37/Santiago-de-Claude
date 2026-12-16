@@ -43,6 +43,7 @@ import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
 import { plannedTo } from './trip-reminders.ts';
+import { closeTicketChooser } from './ticket-chooser.ts';
 
 // ---- The vehicles around you that may be the one you are on, as candidates for ride-detect.ts ----
 // Asked by checkRide() below (on another vehicle than planned, while a journey is followed) and sheet-content.ts ("I'm on
@@ -583,6 +584,7 @@ function paceOf(s: SharedOptions | undefined): RoutingOptions | null {
 }
 export function renderJourney(conn: Journey, destTitle: string) {
   stopFollowing(); // (a vehicle of the journey before)
+  if (journey.conn !== conn) closeTicketChooser(); // (the ways to buy the journey before)
   const sh = journey.shared;
   if (sh && !makesRides(ridesOf(conn), sh.rides) && !(sh.core && makesRides(ridesOf(conn), sh.core))) journey.shared = null;
   // (a reload's or a saved journey is not shown as shared: the one found at the sender's pace is still timed for them)

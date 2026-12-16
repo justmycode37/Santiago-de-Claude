@@ -24,7 +24,7 @@ import { fmtDist } from '../util.ts';
 import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
 import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
-import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
+import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink, ticketMore } from './journey-actions.ts';
 import { copyFor, planChanged, type JourneyCopy } from './journey-copy.ts';
 import { observeRows, rideCrowdChip, rowContext, rowExtras, watchRow, type RowContext } from './journey-row-extras.ts';
 import { CLASS_KEY } from '../ticket-class.ts';
@@ -37,7 +37,9 @@ import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-journeys-ui.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
-import { followLayer, tripClosed, tripOpened } from './journey-nav.ts';
+import { followLayer, restoring, tripClosed, tripOpened } from './journey-nav.ts';
+import { keptTrip, onKept, timetableLabel } from './offline-timetables.ts';
+import type { KeptConn } from '../offline-timetables.ts';
 import { setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import * as reminders from './trip-reminders.ts';
@@ -46,6 +48,7 @@ import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { announce, focusOn } from '../announce.ts';
 import { LAYERS } from '../layers.ts';
+import { answersCard, answersFocus, restoreAnswersFocus } from './first-answers-card.ts';
 import { rememberMode } from './time-picker.ts';
 import { sxBanner, sxRowLine } from './disruptions-ui.ts';
 import { journeySx, mergeSx } from '../disruptions.ts';
@@ -520,6 +523,8 @@ function listHead() {
 }
 function listBody() {
   const o = journey.options!, now = nowMs(), frag = document.createDocumentFragment();
+  const fa = answersCard(); // (the introduction's two questions, after the first journey search)
+  if (fa) frag.append(fa);
   const ob = onboardCard();
   if (ob) frag.append(ob);
   if (journey.tab === 'walk' && o.walk) {
@@ -622,9 +627,11 @@ async function timetableEnd(last: Journey | undefined) {
   if (!last || !meta?.validTo || swissDate(last.t0) < meta.validTo) return null;
   return dayLabel(fromSwiss(meta.validTo, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase());
 }
-// The countdowns in the rows ("Leaves in 6 min") move on with the clock
+// The countdowns in the rows ("Leaves in 6 min") move on with the clock; so does a saved journey's kept timetable
+// shown while its trip cannot be planned (a connection gone, the card gone with the last one: keptCard())
 export function refreshList() {
-  if (!journey.list || !journey.options) return;
+  const kept = !journey.conn && !!journey.dest && sheet.retry;
+  if (!(journey.list && journey.options) && !kept) return;
   const fresh = document.createElement('div');
   fresh.append(buildBody());
   if (fresh.innerHTML !== jBody.innerHTML) renderBody();
@@ -953,6 +960,28 @@ function copyCard(c: JourneyCopy) {
     h('span', null, h('b', null, r.arr), ' at ', nameSpan(r.to), r.toAt ? `, ${r.toAt}` : ''))));
   return h('div', 'jcopy', h('p', 'jcopy-head', `Your journey as it was at ${fmtTime(c.at)}`), list);
 }
+// A saved journey's trip that could not be planned (the engine cannot be reached): its next connections as the
+// timetable kept for offline use has them (offline-timetables.ts), those not gone yet, greyed and labelled with when
+// they were kept: the times and platforms as timetabled, nothing live
+function keptCard(k: { at: number; conns: KeptConn[] }) {
+  const list = h('ol', 'jcopy-list', k.conns.slice(0, 8).map((c) => {
+    const first = c.rides[0];
+    const lines = h('span', null, c.rides.map((r) => r.line).join(' · '));
+    lines.setAttribute('translate', 'no'); // (lines, as written)
+    // the platform: the word (the app's, translated as a word) and its name as written ("Platform" "7"), as the board has it
+    const pl = first.pl ? h('span', null, first.pl) : null;
+    pl?.setAttribute('translate', 'no');
+    return h('li', null, h('span', null, h('b', null, `${fmtTime(c.dep * 1000)} – ${fmtTime(c.arr * 1000)}`)),
+      h('span', null, lines, pl ? ' · ' : '', pl ? h('span', null, h('span', null, first.w), ' ', pl) : null));
+  }));
+  return h('div', 'jcopy jkept', h('p', 'jcopy-head', timetableLabel(k.at)), list);
+}
+/** The timetable kept for the trip on show, by its two ends (a saved journey's: the one a reload or the search opens
+ *  again, else the start picked). */
+function keptForTrip() {
+  const from = restoring()?.from.lngLat ?? searchState.tripStart?.lngLat;
+  return journey.dest && from ? keptTrip(from, journey.dest.lngLat) : null;
+}
 // Scheduled time; a delay follows as "+4 min" in the alarm colour
 function callTime(stop: StopCall, which: StopTime, strong?: boolean) {
   const t = planMs(stop, which) || planMs(stop, which === 'dep' ? 'arr' : 'dep');
@@ -1106,13 +1135,20 @@ function buildBody() {
       return frag;
     }
     if (sheet.msg === 'Finding a connection…') for (let k = 0; k < 4; k++) frag.append(h('div', 'skeleton'));
-    else if (journey.dest && sheet.retry) { const c = copyFor(journey.dest.title); if (c) frag.append(copyCard(c)); } // (planned again once it can be)
+    else if (journey.dest && sheet.retry) {
+      // (planned again once it can be; till then the copy of the journey reopened, else a saved journey's kept timetable)
+      const c = copyFor(journey.dest.title), k = c ? null : keptForTrip();
+      if (c) frag.append(copyCard(c));
+      else if (k) frag.append(keptCard(k));
+    }
     else if (journey.dest && !sheet.retry) { const ob = onboardCard(); if (ob) frag.append(ob); } // none from here: maybe from on board
     return frag;
   }
   // one journey only (no list to choose from, where the card is): the card above it; the journey from on board is the
   // one, with a way to say it is the wrong vehicle
   if (optionCount() < 2) {
+    const fa = answersCard(); // (one journey and no list: the questions here)
+    if (fa) frag.append(fa);
     if (!isOnboard(journey.conn) || onboardState().kind !== 'chosen') { const ob = onboardCard(); if (ob) frag.append(ob); }
     else if (canOnboard()) frag.append(kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
   }
@@ -1145,10 +1181,12 @@ function renderBody() {
   if (!sheet.focus) jBody.style.paddingBottom = '';
   const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
   const top = sc.scrollTop;
+  const fa = answersFocus(); // (a chip of the questions' card had the focus: it has it again in the card drawn anew)
   // a button of the body that says what it does (a ride's alerts: data-act "sx:…") keeps the focus as the body is
   // drawn anew, on the same button in the new one
   const was = document.activeElement instanceof HTMLElement && jBody.contains(document.activeElement) ? document.activeElement.dataset.act : undefined;
   jBody.replaceChildren(buildBody());
+  restoreAnswersFocus(fa);
   // the prices of the rows in sight are asked for (the fare service: journey-fares.ts); none when no list is on show
   observeRows(jBody, journey.list && journey.options ? journey.options : null);
   if (was) jBody.querySelector<HTMLButtonElement>(`[data-act="${CSS.escape(was)}"]`)?.focus({ preventScroll: true });
@@ -1185,7 +1223,8 @@ export function renderFoot() {
   if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === tracking && ticketFoot.following === following
     && ticketFoot.slots === slots && ticketFoot.bar.isConnected) { refreshSave(); return; } // (live times change the journey in place)
   const ticket = ticketLink();
-  const pricing = fareRow(!!ticket);
+  const more = ticket ? ticketMore() : null; // (beside the fare, in its line)
+  const pricing = fareRow(!!ticket, more);
   // the fare sits at the end of the bar; an add-on's fare row with a form (the fare optimizer) is a row of its own
   const bar = h('div', 'actionbar',
     // under way: Stop in Start's place (as Back: the journey as it was before Start; only Back and × did it), and
@@ -1197,7 +1236,9 @@ export function renderFoot() {
     ticket,
     kBtn('round-btn', 'Share journey', shareJourney, kIcon('share', 18)),
     saveButton(), // (saved-journeys-ui.ts)
-    pricing && !pricing.form ? pricing.row : null);
+    pricing && !pricing.form ? pricing.row : null,
+    // (the add-on's fare row does not hold it: a line of its own)
+    more && !pricing?.withMore ? h('div', 'ticket-fare-row aside', more) : null);
   // the focus on a button of the bar drawn afresh (Start or Stop pressed, by a keyboard or TalkBack): on the new
   // bar's first (Stop for Start, Start for Stop), else on the button in its place, not lost to the page
   const old = ticketFoot?.bar.isConnected ? ticketFoot.bar : null;
@@ -1241,6 +1282,9 @@ export function queueSheet(times?: boolean) {
 }
 
 export function start() {
+  // the timetable kept for offline use changed (read as the app starts, kept anew, removed): a saved journey's that is
+  // on show follows (the 5 s tick, pill.ts, has it follow the clock)
+  onKept(refreshList);
   // the trips or the travel profile changed, or whether trips are kept: the fare row follows
   PRICING_HISTORY.onChange(() => {
     refreshList(); // (the rows' prices follow Half Fare)
