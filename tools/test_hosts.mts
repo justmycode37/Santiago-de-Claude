@@ -40,6 +40,9 @@ const NAMED = new Set([
   // operators and agencies the station and accessibility notes cite
   'www.sbb.ch', 'www.stadt-zuerich.ch', 'www.stadlerrail.com', 'www.bvb.ch', 'www.bernmobil.ch', 'sbv-fsa.ch',
   'www.vd.ch', 'www.tpg.ch', 'www.t-l.ch', 'www.speakout-zueri.ch', 'www.sob.ch', 'www.blt.ch', 'gz-zh.ch', 'aoz.ch',
+  // the ticket links of "More ways to buy" (src/ticket-options.ts): pages the traveller opens, no query, nothing sent
+  'fairtiq.com', 'www.zvv.ch', 'www.tnw.ch', 'arcobaleno.ch', 'www.ostwind.ch', 'passepartout.ch', 'frimobil.ch',
+  'www.mobilis-vaud.ch', 'engadinbus.ch',
 ]);
 
 function files(dir: string, out: string[] = []): string[] {
