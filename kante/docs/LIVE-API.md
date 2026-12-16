@@ -26,6 +26,7 @@ executable is in (for a deployed engine, the release; the same commit can be bui
 |---|---|---|
 | SIRI-ET (opentransportdata.swiss) | every 60 s | measured times at stops already served, forecasts, cancellations, platform changes, extra journeys |
 | GTFS-RT TripUpdates | every 32 s | forecasts; fresher for trips it updated after SIRI-ET did |
+| SIRI-SX (opentransportdata.swiss) | every 2 min | the operators' service alerts: works, strikes, closures ([`Situations`](#situations--the-operators-service-alerts)) |
 
 The two are merged stop by stop, never trip against trip: SIRI-ET's measured times and platform changes
 always stay; GTFS-RT only replaces SIRI-ET's *forecasts* for stops not yet reached, and only when it
@@ -68,9 +69,10 @@ has left is not time travel: the engine times it so on purpose, with a `missed-c
 `rt-inspect` reports how many times a feed document had dropped and how many trips would go back in time
 (`with a time before the one before it`, 0 since; 151 trips in the document of 25 Nov 2026, 21:22, before).
 
-Keys: `data/secrets/otd.json` as `{"siri-et": "…", "gtfs-rt": "…"}` (or `KANTE_OTD_KEY` /
-`KANTE_OTD_GTFS_RT_KEY`). Either one may be missing; the engine then runs with the other or on the
-timetable alone.
+Keys: `data/secrets/otd.json` as `{"siri-et": "…", "gtfs-rt": "…", "siri-sx": "…"}` (or `KANTE_OTD_KEY` /
+`KANTE_OTD_GTFS_RT_KEY` / `KANTE_OTD_SX_KEY`). Either of the first two may be missing; the engine then runs with the
+other or on the timetable alone. Without `"siri-sx"` the SIRI-ET key is tried for the alerts. `KANTE_RT_SX_FILE`
+loads a saved SIRI-SX document instead of the feed (offline, tests).
 
 When a feed fails: after a passing error (network, server, a broken document) it is asked again within
 two minutes, so the data is fresh again soon after the feed is back; a rejected key or a quota limit waits
@@ -347,6 +349,42 @@ departures on the board (not counting cancelled ones) also gets its own next one
 with that `quay`, `limit: n` and the same `time` answers, less those already on the board. The app's board of one
 platform takes them from there rather than asking each quay by itself (`src/engine-departures.ts`, `addOwn`); an
 engine without the feature ignores the field, and the app asks the quays as before.
+
+`situations`: the operators' alerts for the station and the lines on the board, in force within the hour from
+`time` (`SituationRef`: id, severity, summary in `lang`; see [`Situations`](#situations--the-operators-service-alerts)).
+Each ride leg of `Plan` (`lang` there too) has its own: those of its boarding, alighting and passed stations, and of
+its line. Empty without the feed; an older engine has no such field.
+
+## `Situations` — the operators' service alerts
+
+From SIRI-SX (`https://api.opentransportdata.swiss/la/siri-sx`, every 2 minutes; the portal publishes no rate
+limit of its own for it, so the engine keeps to SIRI-ET's). Parsed in `rt/src/situations.rs`, answered by
+`server/src/situations.rs`; the app's side is in [docs/disruptions.md](../../docs/disruptions.md).
+
+```text
+SituationsRequest { stations: ["8507000"]  lines: ["S1"]  bbox { … }  from: 1797411600  to: 1797415200  lang: "fr"  limit: 50 }
+```
+
+- `stations` (engine ids or UIC numbers), `lines` (names as shown, e.g. `IC 8`, `S1`, `31`) and `bbox` are OR'd;
+  none of them: all situations. An unknown station is INVALID_ARGUMENT.
+- `from` / `to`: the window a situation must be in force in (default now, and `to` = `from`); at most 400 days.
+- `lang`: `de`, `fr`, `it` or `en`; a situation without it falls back to German, then its first language. The
+  answer's `lang` says which one each came in.
+- `limit`: default 50, at most 200. Most severe first, then by priority, then id.
+
+`SituationsResponse`: `situations`, `available` (false: the engine has no alerts, no feed or none yet; not "no
+disruptions") and `updated_at` (the feed document's time). Each `Situation`: `id`, `severity`
+(`SITUATION_SEVERITY_…`: `UNKNOWN`, `NO_IMPACT`, `SLIGHT`, `NORMAL`, `SEVERE`, `VERY_SEVERE`; a consequence's raises
+the situation's), `summary`, `description`, `reason`, `consequence`, `recommendation`, `duration` (each may be
+empty), `periods` (`start`, `end`; no `end`: until further notice), `station_ids` / `station_names`, `lines`,
+`cause`, `planned` and `priority`.
+
+How a situation finds its stations and lines: a stop ref by its SLOID number (`ch:1:sloid:7000[:…]`), its UIC
+number or the timetable's stop id; a line by `ch:1:Line:<agency>:<name>`, or by its name and operator (`sboid`),
+which SIRI-ET's journeys tie to the timetable's agency; a line named without a known operator only where it calls at
+the situation's stations. `GetMeta` lists the feature `situations` whether or not the feed is set up; the feed's
+status is `FEED_SIRI_SX` in `realtime.feeds` (`journeys`: how many situations were placed). Its data is dropped
+after 30 minutes without an answer, like the other feeds'.
 
 ## `Due` — what is about to stop here (for the camera)
 
