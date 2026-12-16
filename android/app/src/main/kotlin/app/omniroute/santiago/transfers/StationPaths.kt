@@ -30,7 +30,22 @@ internal fun PlanOptions.stationPrefs(departure: Int) = StationRouter.Prefs(
 internal sealed interface StationDecision
 internal data class StationPath(val walk: Walk, val notice: String? = null) : StationDecision
 internal data class StationWarning(val text: String) : StationDecision
-internal data class StationApproach(val inside: StationPath, val incoming: Boolean) : StationDecision
+internal data class StationApproach(
+    val inside: StationPath, val incoming: Boolean, val onPath: Boolean = false,
+) : StationDecision
+
+/**
+ * Match the street-level point used by the station viewer for a free position.
+ * This is a candidate for an exact connecting walk, never a replacement for one.
+ */
+internal fun Station3D.Model.streetJoin(point: Coord, day: String): Endpoint.Position? {
+    val at = toLocal(point.lat, point.lon)
+    val prepared = StationRouter.prepare(this)
+    val hit = StationRouter.snapToGraph(prepared, at.x, at.y, null, prepared.closed(day).mask) ?: return null
+    if (prepared.kind[hit.edge] != StationRouter.WALK || abs(hit.point.level) >= .01 || hit.dist <= 2.0)
+        return null
+    return Endpoint.Position(hit.point.xy, hit.point.level)
+}
 
 /**
  * Resolve the *current* boarding points from the rides on either side of a
@@ -113,6 +128,20 @@ internal class StationPaths(
             model.position(point, original, incoming, day)?.let { via(it) }?.let { return it }
         }
         if (!allowStreet) return warning
+
+        // A station search point can be above a concourse. Forcing the walk
+        // through a named door can send someone out of the station and back in.
+        // PlanWalk must actually reach the model path on the same level.
+        if (incoming && call == null && near && exact && !outer.hasQuay()) {
+            val entry = model.streetJoin(point, day)
+            if (entry != null) {
+                when (val result = via(entry)) {
+                    is StationPath -> return StationApproach(result, incoming = true, onPath = true)
+                    is StationWarning -> if (warning == null) warning = result
+                    else -> Unit
+                }
+            }
+        }
 
         // PlanWalk's exact point is at street level. Pick a surveyed, open
         // entrance with a real graph node. If it cannot be reached under this

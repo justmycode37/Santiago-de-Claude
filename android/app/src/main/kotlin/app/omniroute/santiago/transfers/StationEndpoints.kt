@@ -113,7 +113,8 @@ internal fun Station3D.Model.stationSection(walk: Walk): StationSection? {
     if (q.stationId.isBlank() || !hasEndpoint(q)) return null
     val platform = q.stationPoint() ?: return null
     val day = swissDate(walk.dep).toString()
-    val position = onGraph(walk, incoming, day) ?: entranceOn(walk, incoming, day) ?: return null
+    val position = onGraph(walk, incoming, day) ?: approachOnGraph(walk, incoming, day)
+        ?: entranceOn(walk, incoming, day) ?: return null
     return if (incoming) StationSection(q.stationId, position, platform)
         else StationSection(q.stationId, platform, position)
 }
@@ -134,6 +135,23 @@ private fun Station3D.Model.onGraph(walk: Walk, incoming: Boolean, day: String):
     if (hit.dist > .25 || abs(hit.point.level - floor) > .01) return null
     val label = end.name.ifBlank { if (incoming) "Start" else "Destination" }
     return StationPoint.Coordinate(p.lat, p.lon, floor, label)
+}
+
+/** Reopen the actual start of an indoor leg when an exact street walk reached an
+ * open platform path instead of a named entrance. Require a matching step boundary. */
+private fun Station3D.Model.approachOnGraph(walk: Walk, incoming: Boolean, day: String): StationPoint? {
+    if (!incoming || !walk.from.hasPos() || walk.hasStartDoor() || walk.from.hasQuay()) return null
+    val entry = streetJoin(walk.from.pos, day) ?: return null
+    val points = decodePath(walk.geometry)
+    if (points.size != walk.levelsCount || points.size < 3) return null
+    val cut = walk.stepsList.firstOrNull {
+        val i = it.from
+        if (i <= 0 || i >= points.lastIndex) return@firstOrNull false
+        val level = walk.getLevels(i)
+        level.hasLevel() && abs(level.level) < .01 &&
+            (toLocal(points[i].lat, points[i].lon) - entry.xy).length < .25
+    }?.from ?: return null
+    return StationPoint.Coordinate(points[cut].lat, points[cut].lon, walk.getLevels(cut).level.toDouble())
 }
 
 private fun Station3D.Model.entranceOn(walk: Walk, incoming: Boolean, day: String): StationPoint? {

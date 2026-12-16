@@ -110,6 +110,7 @@ private val RE_LIFT = Regex("^Take the lift( up| down)?(?: to (\\S.*))?$")
 private val RE_JUMP = Regex("^Go (up|down) to (ground level|level $LVL) \\(stairs or lift not mapped\\)$")
 private val RE_ARRIVE = Regex("^Arrive at your destination(?: on level ($LVL))?$")
 private val RE_LEVEL_NAME = Regex("^(?:ground level|level ($LVL))$")
+private val RE_GENERIC_PLACE = Regex("^(?:the |platforms? |levels? |sectors? )")
 private val RE_PAREN_DIST = Regex("\\(($NUM m)\\)$")
 
 private fun dir(s: String?): Dir = when (s?.trim()) { "up" -> Dir.UP; "down" -> Dir.DOWN; else -> Dir.NONE }
@@ -149,6 +150,9 @@ private fun parseStep(t: String): Step? {
                 val (p, prep) = NAMED_PREPS.firstOrNull { rest.startsWith(it.first) } ?: return null
                 val name = rest.substring(p.length)
                 if (name.isBlank() || name != name.trim()) return null
+                // English generic places ("the main hall", "platform 1/2") are the station router's wording,
+                // not street names: leave them to translateStationStep instead of copying English through.
+                if (RE_GENERIC_PLACE.containsMatchIn(name)) return null
                 Tail.Named(prep, name)
             }
         }

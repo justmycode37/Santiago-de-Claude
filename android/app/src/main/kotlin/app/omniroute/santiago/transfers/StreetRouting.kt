@@ -66,6 +66,7 @@ internal suspend fun StreetRequests.connect(
     val cut = if (approach.incoming) points.lastIndex else 0
     if (!points[cut].withinMetres(requireNotNull(entry).pos, 2.0)) return null
     val floor = street.getLevels(cut)
+    if (approach.onPath && !floor.hasLevel()) return null
     if (floor.hasLevel() && !(abs(floor.level) < .01f)) return null
     val section = StreetSection(street, points, approach.incoming, cut, street.stepsList)
     val walk = section.join(approach.inside.walk) ?: return null
