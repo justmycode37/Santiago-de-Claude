@@ -1,0 +1,759 @@
+package app.omniroute.santiago.board
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Accessible
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.ui.tr
+import kante.v1.Mode
+import kante.v1.Place
+import kante.v1.QuayAccess
+import kante.v1.TripRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Bounded bottom-sheet departure board for [station], with live 30 s refresh, 5 s departure expiry,
+ * 60 s warm cache, quay/platform and wheelchair filtering, delay/platform-change/cancellation
+ * indicators, and pagination for later departures.
+ */
+@Composable
+fun BoardSheet(
+    client: KanteClient,
+    station: Place,
+    onClose: () -> Unit,
+    onTrip: (TripRequest) -> Unit,
+    onDirections: (Place) -> Unit,
+    onStation: (String) -> Unit,
+    onWidget: () -> Unit,
+    modifier: Modifier = Modifier,
+    initialPlatform: String? = null,
+    onModel: (() -> Unit)? = null,
+    onFrom: (() -> Unit)? = null,
+    onFavorite: (() -> Unit)? = null,
+    saved: Boolean = false,
+) {
+    val dataSource = remember(client) { KanteBoardDataSource(client) }
+    val palette = rememberBoardPalette()
+    val scope = rememberCoroutineScope()
+
+    var uiState by remember(station.id, initialPlatform) {
+        mutableStateOf(BoardUiState(selectedPlatformKey = initialPlatform?.let(::platformKey)))
+    }
+    var nowMs by remember(station.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    var refreshTrigger by remember(station.id) { mutableIntStateOf(0) }
+
+    suspend fun loadBoard(silent: Boolean) {
+        if (!silent) {
+            val cached = SharedBoardCache.instance.get(station.id, System.currentTimeMillis())
+            if (cached != null) {
+                val activeCached = cached.rows.filter { it.depSec >= System.currentTimeMillis() / 1000L - 30L }
+                if (activeCached.isNotEmpty()) {
+                    val res = cached.response
+                    val resolved = if (res.hasStation()) res.station else station
+                    uiState = uiState.copy(
+                        isLoading = false,
+                        isRefreshing = true,
+                        error = null,
+                        resolvedStation = resolved,
+                        realtime = res.realtime,
+                        allRows = cached.rows,
+                        quays = res.quaysList,
+                        platformOptions = buildPlatformFilterOptions(res.quaysList, cached.rows),
+                        relatedStations = extractRelatedStations(resolved.id.ifEmpty { station.id }, res.quaysList),
+                        lastLoadedMs = cached.atMs,
+                    )
+                } else {
+                    uiState = uiState.copy(isLoading = true, isRefreshing = false, error = null)
+                }
+            } else {
+                uiState = uiState.copy(isLoading = true, isRefreshing = false, error = null)
+            }
+        } else {
+            uiState = uiState.copy(isRefreshing = true)
+        }
+
+        try {
+            val response = fetchDeparturesWithFallback(dataSource, station.id)
+            val rows = mergeDepartures(response)
+            val loadedAt = System.currentTimeMillis()
+            SharedBoardCache.instance.put(station.id, response, rows, loadedAt)
+            val resolved = if (response.hasStation()) response.station else station
+            val canonicalId = resolved.id.ifEmpty { station.id }
+            val mergedRows = if (uiState.allRows.size > rows.size && silent) {
+                // Preserve any extra later-page rows already requested by the user while updating overlapping ones.
+                val latestNew = rows.lastOrNull()?.depSec ?: 0L
+                val extraTail = uiState.allRows.filter { it.depSec > latestNew }
+                combineBoardPages(rows, extraTail)
+            } else {
+                rows
+            }
+            nowMs = loadedAt
+            uiState = uiState.copy(
+                isLoading = false,
+                isRefreshing = false,
+                error = null,
+                staleSinceMs = null,
+                resolvedStation = resolved,
+                realtime = response.realtime,
+                allRows = mergedRows,
+                quays = response.quaysList,
+                platformOptions = buildPlatformFilterOptions(response.quaysList, mergedRows),
+                relatedStations = extractRelatedStations(canonicalId, response.quaysList),
+                lastLoadedMs = loadedAt,
+                hasMoreServerPages = response.departuresList.size >= BOARD_SERVER_LIMIT / 2,
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            val hadRows = uiState.allRows.isNotEmpty()
+            uiState = if (hadRows) {
+                uiState.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    staleSinceMs = uiState.staleSinceMs ?: uiState.lastLoadedMs ?: System.currentTimeMillis(),
+                )
+            } else {
+                uiState.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    error = "Departures could not be loaded.",
+                )
+            }
+        }
+    }
+
+    // Initial load & manual refresh trigger
+    LaunchedEffect(station.id, refreshTrigger) {
+        loadBoard(silent = refreshTrigger > 0 && uiState.allRows.isNotEmpty())
+    }
+
+    // Periodic 30 s live auto-refresh while sheet is open
+    LaunchedEffect(station.id) {
+        while (true) {
+            delay(BOARD_REFRESH_MS)
+            if (!uiState.isLoading && !uiState.isRefreshing && uiState.error == null) {
+                loadBoard(silent = true)
+            }
+        }
+    }
+
+    // 5 s expiry & countdown tick so departed vehicles drop smoothly between network polls
+    LaunchedEffect(station.id) {
+        while (true) {
+            delay(BOARD_EXPIRE_TICK_MS)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    val activeStation = uiState.resolvedStation ?: station
+    val primaryMode = activeStation.modesList.firstOrNull { it != Mode.MODE_UNSPECIFIED }
+        ?: uiState.allRows.firstOrNull()?.line?.mode
+    val nowSec = nowMs / 1000L
+    val filtered = remember(uiState.allRows, nowSec, uiState.selectedPlatformKey, uiState.wheelchairOnly) {
+        filterVisibleRows(
+            rows = uiState.allRows,
+            nowSec = nowSec,
+            selectedPlatformKey = uiState.selectedPlatformKey,
+            wheelchairOnly = uiState.wheelchairOnly,
+        )
+    }
+    val visibleRows = remember(filtered.rows, uiState.visibleLimit) {
+        filtered.rows.take(uiState.visibleLimit)
+    }
+    val hasWheelchairData = remember(uiState.quays) { hasWheelchairAccessInfo(uiState.quays) }
+    val selectedPlatformOption = remember(uiState.platformOptions, uiState.selectedPlatformKey) {
+        uiState.selectedPlatformKey?.let { key -> uiState.platformOptions.firstOrNull { it.key == key } }
+    }
+    val isDataStale = uiState.staleSinceMs != null ||
+        (uiState.lastLoadedMs != null && nowMs - uiState.lastLoadedMs!! > BOARD_STALE_MS)
+
+    val liveModeLabel = if (uiState.realtime) tr("Live times") else tr("Timetable only")
+    val departuresLabel = tr("Departures")
+    val liveSubtitle = buildString {
+        if (activeStation.hasDetail() && activeStation.detail.isNotBlank()) {
+            append(activeStation.detail.trim())
+            append(" · ")
+        }
+        append(liveModeLabel)
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        // Compact sheet header (no full-screen TopAppBar)
+        CompactSheetHeader(
+            title = activeStation.name.ifBlank { departuresLabel },
+            subtitle = if (uiState.isLoading && uiState.allRows.isEmpty()) departuresLabel else liveSubtitle,
+            leading = {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = modeIconVector(primaryMode),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            },
+            isRefreshing = uiState.isRefreshing,
+            onRefresh = { refreshTrigger++ },
+            onClose = onClose,
+            extraAction = {
+                IconButton(onClick = onWidget) {
+                    Icon(
+                        imageVector = Icons.Rounded.Widgets,
+                        contentDescription = tr("Add to home screen"),
+                    )
+                }
+            },
+        )
+
+        // Keep the widget in the header, leaving room for the station and saved places.
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "directions") {
+                AssistChip(
+                    onClick = { onDirections(activeStation) },
+                    label = { Text(text = tr("Directions")) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Directions,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
+            }
+            if (onModel != null) item(key = "model") {
+                AssistChip(onClick = onModel, label = { Text(tr("3D view")) })
+            }
+            if (onFrom != null) item(key = "from") {
+                AssistChip(onClick = onFrom, label = { Text(tr("Start here")) })
+            }
+            if (onFavorite != null) item(key = "favorite") {
+                AssistChip(onClick = onFavorite, label = { Text(tr(if (saved) "Saved" else "Save")) })
+            }
+            items(uiState.relatedStations, key = { "station:${it.stationId}" }) { rel ->
+                AssistChip(
+                    onClick = { onStation(rel.stationId) },
+                    label = {
+                        Text(
+                            text = rel.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+            }
+        }
+
+        // Platform / quay filter chips + step-free wheelchair toggle
+        if (uiState.platformOptions.size > 1 || hasWheelchairData) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (uiState.platformOptions.size > 1) {
+                    item(key = "all_platforms") {
+                        FilterChip(
+                            selected = uiState.selectedPlatformKey == null,
+                            onClick = { uiState = uiState.copy(selectedPlatformKey = null) },
+                            label = { Text(text = tr("All")) },
+                            leadingIcon = if (uiState.selectedPlatformKey == null) {
+                                { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(15.dp)) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                    items(uiState.platformOptions, key = { "plat:${it.key}" }) { option ->
+                        val selected = uiState.selectedPlatformKey == option.key
+                        val nounText = tr(option.nounKey)
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                uiState = uiState.copy(
+                                    selectedPlatformKey = if (selected) null else option.key,
+                                )
+                            },
+                            label = { Text(text = "$nounText ${option.displayLabel}") },
+                        )
+                    }
+                }
+                if (hasWheelchairData) {
+                    item(key = "wheelchair_filter") {
+                        FilterChip(
+                            selected = uiState.wheelchairOnly,
+                            onClick = { uiState = uiState.copy(wheelchairOnly = !uiState.wheelchairOnly) },
+                            label = { Text(text = tr("Step-free boarding")) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Accessible,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Selected platform metadata strip (access, floor level, street side)
+        if (selectedPlatformOption != null &&
+            (selectedPlatformOption.access != QuayAccess.QUAY_ACCESS_UNSPECIFIED ||
+                selectedPlatformOption.level != null ||
+                !selectedPlatformOption.sideText.isNullOrBlank())
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (selectedPlatformOption.access != QuayAccess.QUAY_ACCESS_UNSPECIFIED) {
+                    WheelchairBadge(access = selectedPlatformOption.access, compact = false)
+                }
+                val streetLevelWord = tr("street level")
+                val floorWord = tr("Floor")
+                val metaParts = buildList {
+                    selectedPlatformOption.level?.let { lvl ->
+                        val formatted = formatLevel(lvl)
+                        add(if (formatted == "street level") streetLevelWord else "$floorWord $formatted")
+                    }
+                    selectedPlatformOption.sideText?.let { add(it) }
+                }
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        // Stale / offline warning banner (keeps existing rows visible)
+        if (isDataStale && uiState.allRows.isNotEmpty()) {
+            val stamp = formatSwissTimeMs(uiState.staleSinceMs ?: uiState.lastLoadedMs ?: nowMs)
+            StaleNoticeBanner(
+                message = "${tr("Last live update")} $stamp",
+                onRetry = { refreshTrigger++ },
+            )
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(top = 4.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        )
+
+        // Main scrollable content bounded inside the bottom sheet
+        when {
+            uiState.isLoading && uiState.allRows.isEmpty() -> {
+                SheetLoadingState(message = tr("Loading departures…"))
+            }
+            uiState.error != null && uiState.allRows.isEmpty() -> {
+                SheetErrorState(
+                    message = tr(uiState.error!!),
+                    onRetry = { refreshTrigger++ },
+                )
+            }
+            visibleRows.isEmpty() -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = tr("No departures in the next hours."),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (uiState.wheelchairOnly || uiState.selectedPlatformKey != null) {
+                        OutlinedButton(
+                            onClick = {
+                                uiState = uiState.copy(selectedPlatformKey = null, wheelchairOnly = false)
+                            },
+                        ) {
+                            Text(text = tr("Show all"))
+                        }
+                    }
+                }
+            }
+            else -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                ) {
+                    if (filtered.showingOtherPlatforms) {
+                        item(key = "other_platforms_header") {
+                            Text(
+                                text = tr("From other platforms:"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.warn,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+
+                    items(visibleRows, key = { it.key }) { row ->
+                        DepartureRowItem(
+                            row = row,
+                            nowSec = nowSec,
+                            showPlatform = row.platformLabel.isNotBlank() && (
+                                uiState.selectedPlatformKey == null ||
+                                    filtered.showingOtherPlatforms ||
+                                    row.platformChanged ||
+                                    row.platformKey != uiState.selectedPlatformKey
+                                ),
+                            onClick = {
+                                onTrip(
+                                    TripRequest.newBuilder()
+                                        .setId(row.tripId)
+                                        .setDate(row.serviceDate)
+                                        .build(),
+                                )
+                            },
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        )
+                    }
+
+                    // Pagination footer: expand local buffer or fetch a later time window from Kante
+                    val hasMoreLocal = filtered.rows.size > visibleRows.size
+                    val canFetchMoreFromServer = !hasMoreLocal &&
+                        uiState.hasMoreServerPages &&
+                        uiState.allRows.isNotEmpty()
+                    if (hasMoreLocal || canFetchMoreFromServer) {
+                        item(key = "later_departures") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (hasMoreLocal) {
+                                            uiState = uiState.copy(
+                                                visibleLimit = uiState.visibleLimit + BOARD_PAGE_STEP,
+                                            )
+                                        } else if (!uiState.isLoadingLater) {
+                                            val lastDep = uiState.allRows.lastOrNull()?.depSec ?: return@OutlinedButton
+                                            uiState = uiState.copy(isLoadingLater = true)
+                                            scope.launch {
+                                                try {
+                                                    val extraRes = fetchDeparturesWithFallback(
+                                                        dataSource = dataSource,
+                                                        stationId = station.id,
+                                                        fromTimeSec = lastDep + 1L,
+                                                        limit = BOARD_SERVER_LIMIT,
+                                                        topUp = 0,
+                                                    )
+                                                    val extraRows = mergeDepartures(extraRes)
+                                                    val combined = combineBoardPages(uiState.allRows, extraRows)
+                                                    val added = combined.size > uiState.allRows.size
+                                                    uiState = uiState.copy(
+                                                        isLoadingLater = false,
+                                                        allRows = combined,
+                                                        visibleLimit = uiState.visibleLimit + BOARD_PAGE_STEP,
+                                                        hasMoreServerPages = added && extraRes.departuresList.size >= BOARD_SERVER_LIMIT / 2,
+                                                    )
+                                                } catch (ce: CancellationException) {
+                                                    throw ce
+                                                } catch (_: Throwable) {
+                                                    uiState = uiState.copy(
+                                                        isLoadingLater = false,
+                                                        staleSinceMs = uiState.lastLoadedMs ?: System.currentTimeMillis(),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = !uiState.isLoadingLater,
+                                ) {
+                                    if (uiState.isLoadingLater) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                    }
+                                    Text(text = tr("Later departures"))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DepartureRowItem(
+    row: BoardRow,
+    nowSec: Long,
+    showPlatform: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = rememberBoardPalette()
+    val expectedTime = formatSwissTime(row.depSec)
+    val aimedTime = row.aimedDepSec?.let(::formatSwissTime)
+    val countdown = computeCountdown(row.depSec, nowSec)
+    val cancelledWord = tr("Cancelled")
+    val minWord = tr("min")
+    val nowWord = tr("leaving now")
+    val nounText = tr(row.nounKey)
+    val notWord = tr("not")
+
+    val countdownText = when (countdown) {
+        CountdownDisplay.Now -> nowWord
+        is CountdownDisplay.Minutes -> "${countdown.minutes} $minWord"
+        is CountdownDisplay.HoursMinutes -> "${countdown.hours} h ${countdown.minutes} $minWord"
+        CountdownDisplay.Passed -> ""
+    }
+
+    val rowA11y = buildString {
+        append(row.lineLabel).append(' ').append(row.headsign).append(", ")
+        if (row.cancelled) {
+            append(cancelledWord)
+        } else {
+            append(expectedTime)
+            if (row.lateMin > 0) append(", +").append(row.lateMin).append(' ').append(minWord)
+            if (countdownText.isNotEmpty()) append(", ").append(countdownText)
+        }
+        if (row.platformLabel.isNotBlank()) {
+            append(", ").append(nounText).append(' ').append(row.platformLabel)
+            if (row.platformChanged && !row.plannedLabel.isNullOrBlank()) {
+                append(", ").append(notWord).append(' ').append(row.plannedLabel)
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 60.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .alpha(if (row.cancelled) 0.58f else 1f)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .semantics(mergeDescendants = true) { contentDescription = rowA11y },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Left column: time + delay / aimed strikethrough + countdown
+        Column(
+            modifier = Modifier.width(68.dp),
+            horizontalAlignment = Alignment.Start,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = expectedTime,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = when {
+                        row.cancelled -> palette.alert
+                        row.lateMin > 0 -> palette.alert
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                    textDecoration = if (row.cancelled) TextDecoration.LineThrough else TextDecoration.None,
+                    maxLines = 1,
+                )
+                if (row.live && !row.cancelled) {
+                    LiveDot(live = true)
+                }
+            }
+            when {
+                row.cancelled -> {
+                    Text(
+                        text = cancelledWord,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.alert,
+                        maxLines = 1,
+                    )
+                }
+                row.lateMin > 0 -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (aimedTime != null && aimedTime != expectedTime) {
+                            Text(
+                                text = aimedTime,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textDecoration = TextDecoration.LineThrough,
+                                maxLines = 1,
+                            )
+                        }
+                        Text(
+                            text = "+${row.lateMin}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.alert,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                countdownText.isNotEmpty() -> {
+                    Text(
+                        text = countdownText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (countdown is CountdownDisplay.Now) {
+                            palette.live
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        fontWeight = if (countdown is CountdownDisplay.Now) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        // Center column: line badge + destination + optional towards/headway/wheelchair details
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LineBadge(line = row.line, fallbackNumber = row.trainNumber, headsign = row.headsign)
+                Text(
+                    text = row.headsign,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textDecoration = if (row.cancelled) TextDecoration.LineThrough else TextDecoration.None,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            val secondaryNote = buildList {
+                if (!row.towards.isNullOrBlank() && !row.towards.equals(row.headsign, ignoreCase = true)) {
+                    add("→ ${row.towards}")
+                }
+                row.headwayS?.let { sec ->
+                    val mins = (sec / 60).coerceAtLeast(1)
+                    add("~${mins} $minWord")
+                }
+            }.joinToString(" · ")
+
+            if (secondaryNote.isNotEmpty() || row.access != QuayAccess.QUAY_ACCESS_UNSPECIFIED) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (row.access != QuayAccess.QUAY_ACCESS_UNSPECIFIED) {
+                        WheelchairBadge(access = row.access, compact = true)
+                    }
+                    if (secondaryNote.isNotEmpty()) {
+                        Text(
+                            text = secondaryNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Right column: platform chip (with platform-change warning) + chevron
+        if (showPlatform) {
+            Spacer(modifier = Modifier.width(8.dp))
+            PlatformChip(
+                label = row.platformLabel,
+                plannedLabel = row.plannedLabel,
+                nounKey = row.nounKey,
+                sectors = row.sectors,
+            )
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
