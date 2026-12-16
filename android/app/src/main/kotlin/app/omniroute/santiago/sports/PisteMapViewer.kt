@@ -13,10 +13,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -24,18 +28,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -47,7 +55,7 @@ import app.omniroute.santiago.ui.tr
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -60,7 +68,7 @@ import okhttp3.Request
 internal object PisteMapImages {
     private const val MAX_BYTES = 12L * 1024 * 1024
     private const val MAX_SIDE = 4096
-    private val http by lazy { OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).followRedirects(true).build() }
+    private val http by lazy { OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).followRedirects(true).followSslRedirects(false).build() }
     private var last: Pair<String, ImageBitmap>? = null
 
     sealed interface Result {
@@ -75,7 +83,7 @@ internal object PisteMapImages {
         try {
             http.newCall(Request.Builder().url(url).header("Accept", "image/*").build()).execute().use { r ->
                 val body = r.body ?: return@withContext Result.Failed
-                if (!r.isSuccessful) return@withContext Result.Failed
+                if (!r.isSuccessful || !r.request.url.isHttps) return@withContext Result.Failed
                 val type = body.contentType()?.type
                 if (type != null && type != "image") return@withContext Result.Failed
                 if (body.contentLength() > MAX_BYTES) return@withContext Result.TooLarge
@@ -149,39 +157,75 @@ private fun hostOf(url: String) = url.removePrefix("https://").substringBefore('
 @Composable
 private fun ZoomableMap(image: ImageBitmap, map: PisteMap, you: DoubleArray?) {
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF101114))) {
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().background(Color(0xFF101114))) {
         val w = with(density) { maxWidth.toPx() }
         val h = with(density) { maxHeight.toPx() }
-        val fit = min(w / image.width, h / image.height)
-        var k by remember(image, w, h) { mutableFloatStateOf(fit) }
-        var offset by remember(image, w, h) { mutableStateOf(Offset((w - image.width * fit) / 2, (h - image.height * fit) / 2)) }
-        // the map's pixels (its metadata's size) as the picture's own (it may be sampled down, or served at another size)
-        val dot = you?.let { Offset((it[0] * image.width / map.w).toFloat(), (it[1] * image.height / map.h).toFloat()) }
-        fun zoomAt(c: Offset, to: Float) {
-            val nk = to.coerceIn(fit, fit * 10)
-            offset = c - (c - offset) / k * nk
-            k = nk
+        val iw = image.width
+        val ih = image.height
+        var view by remember(image) { mutableStateOf(PisteViewport.fit(w, h, iw, ih)) }
+        // a new size (rotation, insets): keep the zoom where it can be, but re-bound it, and centred again when it showed all
+        LaunchedEffect(image, w, h) {
+            view = if (view.isFit(w, h, iw, ih) || view.k < PisteViewport.fitScale(w, h, iw, ih)) PisteViewport.fit(w, h, iw, ih)
+            else view.bounded(w, h, iw, ih)
         }
+        // the gesture handlers live across recompositions: read the size through these, never a captured copy
+        val size by rememberUpdatedState(Size(w, h))
+        val fit = PisteViewport.fitScale(w, h, iw, ih)
+        // the map's pixels (its metadata's size) as the picture's own (it may be sampled down, or served at another size)
+        val dot = you?.takeIf { map.w > 0 && map.h > 0 }?.let { Offset((it[0] * iw / map.w).toFloat(), (it[1] * ih / map.h).toFloat()) }
         Canvas(
             Modifier.fillMaxSize()
-                .pointerInput(image) { detectTransformGestures { c, pan, zoom, _ -> zoomAt(c, k * zoom); offset += pan } }
-                .pointerInput(image) { detectTapGestures(onDoubleTap = { c -> zoomAt(c, if (k > fit * 2.5f) fit else k * 2.5f) }) },
+                .pointerInput(image) {
+                    detectTransformGestures { c, pan, zoom, _ ->
+                        val (vw, vh) = size
+                        view = view.zoomAt(c.x, c.y, view.k * zoom, vw, vh, iw, ih).panBy(pan.x, pan.y, vw, vh, iw, ih)
+                    }
+                }
+                .pointerInput(image) {
+                    detectTapGestures(onDoubleTap = { c ->
+                        val (vw, vh) = size
+                        val f = PisteViewport.fitScale(vw, vh, iw, ih)
+                        view = if (view.k > f * 2.5f) PisteViewport.fit(vw, vh, iw, ih) else view.zoomAt(c.x, c.y, view.k * 2.5f, vw, vh, iw, ih)
+                    })
+                },
         ) {
+            val v = view
             drawImage(
-                image, IntOffset.Zero, IntSize(image.width, image.height),
-                IntOffset(offset.x.toInt(), offset.y.toInt()), IntSize((image.width * k).toInt(), (image.height * k).toInt()),
+                image, IntOffset.Zero, IntSize(iw, ih),
+                IntOffset(v.x.roundToInt(), v.y.roundToInt()), IntSize((iw * v.k).roundToInt(), (ih * v.k).roundToInt()),
             )
             if (dot != null) {
-                val at = offset + dot * k
+                val at = Offset(v.x + dot.x * v.k, v.y + dot.y * v.k)
                 drawCircle(Color.White, 11.dp.toPx(), at)
                 drawCircle(Color(0xFF2A6FDB), 7.dp.toPx(), at)
             }
         }
-        if (dot != null) {
-            IconButton(
-                onClick = { val nk = max(k, fit * 3); k = nk; offset = Offset(w / 2, h / 2) - dot * nk },
-                Modifier.align(Alignment.BottomEnd).padding(16.dp).background(Color(0xCC000000), androidx.compose.foundation.shape.CircleShape),
-            ) { Icon(Icons.Rounded.MyLocation, tr("Show where I am"), tint = Color.White) }
+        val atFit = view.isFit(w, h, iw, ih)
+        val atMax = view.k >= fit * PisteViewport.MAX_ZOOM * 0.999f
+        Row(
+            Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                .background(Color(0xCC000000), RoundedCornerShape(24.dp)).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MapControl(Icons.Rounded.Remove, tr("Zoom out"), enabled = !atFit) {
+                view = view.zoomAt(w / 2, h / 2, view.k / PisteViewport.STEP, w, h, iw, ih)
+            }
+            MapControl(Icons.Rounded.Add, tr("Zoom in"), enabled = !atMax) {
+                view = view.zoomAt(w / 2, h / 2, view.k * PisteViewport.STEP, w, h, iw, ih)
+            }
+            MapControl(Icons.Rounded.FitScreen, tr("Show the whole map"), enabled = !atFit) { view = PisteViewport.fit(w, h, iw, ih) }
+            if (dot != null) {
+                MapControl(Icons.Rounded.MyLocation, tr("Show where I am"), enabled = true) {
+                    view = view.centreOn(dot.x, dot.y, fit * 3, w, h, iw, ih)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun MapControl(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Icon(icon, label, tint = if (enabled) Color.White else Color(0x66FFFFFF))
     }
 }

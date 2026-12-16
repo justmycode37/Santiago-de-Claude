@@ -169,6 +169,8 @@ Resize || Grösse ändern || Redimensionner || Ridimensiona
 Heights: swisstopo || Höhen: swisstopo || Altitudes : swisstopo || Quote: swisstopo
 # Lifts, runs and trails
 Lifts || Bahnen || Remontées || Impianti
+mountain lift || Bergbahn || remontée mécanique || impianto di risalita
+mountain lifts || Bergbahnen || remontées mécaniques || impianti di risalita
 Lift status || Bahnstatus || État des remontées || Stato degli impianti
 Checking which lifts are open… || Es wird geprüft, welche Bahnen offen sind… || Vérification des remontées ouvertes… || Verifica degli impianti aperti…
 Closed lifts are left out; waits are estimates. || Geschlossene Bahnen sind ausgelassen; Wartezeiten sind Schätzungen. || Les remontées fermées sont omises ; les attentes sont estimées. || Gli impianti chiusi sono esclusi; le attese sono stime.
@@ -256,6 +258,16 @@ Intermediate || Mittel || Intermédiaire || Intermedio
 Difficult || Schwierig || Difficile || Difficile
 Expert || Experte || Expert || Esperto
 Blue runs || Blaue Pisten || Pistes bleues || Piste blu
+Red runs || Rote Pisten || Pistes rouges || Piste rosse
+Black runs || Schwarze Pisten || Pistes noires || Piste nere
+Other lift || Andere Bahn || Autre remontée || Altro impianto
+Gravel or paved, easy || Schotter oder asphaltiert, leicht || Gravier ou goudronné, facile || Sterrato o asfaltato, facile
+Simple singletrack || Einfacher Singletrail || Single track simple || Single track semplice
+Obstacles, tight turns || Hindernisse, enge Kurven || Obstacles, virages serrés || Ostacoli, curve strette
+Difficult, steep, rocky || Schwierig, steil, felsig || Difficile, raide, rocheux || Difficile, ripido, roccioso
+Very difficult || Sehr schwierig || Très difficile || Molto difficile
+Extreme || Extrem || Extrême || Estremo
+For getting about || Zur Fortbewegung || Pour se déplacer || Per spostarsi
 With red || Mit roten Pisten || Avec pistes rouges || Con piste rosse
 With black || Mit schwarzen Pisten || Avec pistes noires || Con piste nere
 Café || Café || Café || Caffè
@@ -298,6 +310,7 @@ SWISSIMAGE aerial images || SWISSIMAGE-Luftbilder || Images aériennes SWISSIMAG
 Show my position || Meinen Standort zeigen || Afficher ma position || Mostra la mia posizione
 Your position || Dein Standort || Votre position || La tua posizione
 You || Du || Vous || Tu
+Show the whole map || Ganze Karte zeigen || Afficher toute la carte || Mostra tutta la mappa
 Show the whole route || Ganze Route zeigen || Afficher tout l’itinéraire || Mostra tutto il percorso
 Orbit || Umkreisen || Tourner autour || Orbita
 Stop orbiting || Umkreisen stoppen || Arrêter de tourner autour || Ferma l’orbita

@@ -59,7 +59,7 @@ internal object SportsText {
         "platter" -> "Button lift"
         "rope_tow" -> "Rope tow"
         "magic_carpet" -> "Magic carpet"
-        else -> "Lift"
+        else -> "Other lift" // not "Lift": the web dictionary has that as a building lift (elevator)
     }
 
     fun spotKind(kind: String) = when (kind) {
@@ -294,5 +294,5 @@ internal fun descentM(t: Track): Double? {
 
 /** The groups of grades the filter chips toggle: ski blue/red/black/ski routes, bike S0…S5. */
 internal fun gradeGroups(sport: Sport): List<Pair<String, Set<Int>>> =
-    if (sport == Sport.SKI) listOf("Blue" to setOf(0, 1), "Red" to setOf(2), "Black" to setOf(3, 4), "Ski route" to setOf(5))
+    if (sport == Sport.SKI) listOf("Blue runs" to setOf(0, 1), "Red runs" to setOf(2), "Black runs" to setOf(3, 4), "Ski route" to setOf(5))
     else (0..5).map { "S$it" to setOf(it) }

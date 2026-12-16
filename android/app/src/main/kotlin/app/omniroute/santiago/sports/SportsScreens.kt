@@ -123,7 +123,7 @@ internal fun AreaScreen(
     viewing?.let { (m, xy) -> PisteMapViewer(m, xy, onLink) { viewing = null } }
     Column(modifier) {
         val stats = if (area == null) "" else listOf(
-            "${area.lifts.size} " + tr(if (area.lifts.size == 1) "lift" else "lifts"),
+            "${area.lifts.size} " + tr(if (area.lifts.size == 1) "mountain lift" else "mountain lifts"),
             SportsText.distance(area.gradedKm * 1000) + " " + tr(if (c.sport == Sport.SKI) "of runs" else "of trails"),
         ).joinToString(" · ")
         SheetHeader(info.shortName, stats, onBack = { c.closeArea() }) {
@@ -132,7 +132,7 @@ internal fun AreaScreen(
                 val m = c.pisteMapToShow()
                 if (m != null && m.first.placed) viewing = m else onLink(m?.first?.url ?: c.pisteMap.first())
             }) { Text(tr("Piste map")) }
-            if (area != null) TextButton(onClick = { c.beginRoute() }) { Text(tr("Route")) }
+            if (area != null) TextButton(onClick = { c.beginRoute() }) { Text(tr(if (c.sport == Sport.SKI) "Way on skis" else "Way by bike")) }
         }
         when (c.areaState) {
             Load.LOADING -> Loading(tr("Loading the area…"))
@@ -338,7 +338,7 @@ private fun SelectionCard(c: SportsController, area: Area, p: Pick, onDirections
                     )
                     1 -> AssistChip(onClick = { c.beginRoute(from = from) }, label = { Text(tr("Start here")) }, leadingIcon = { Icon(Icons.Rounded.MyLocation, null) })
                     else -> if (dest != null) AssistChip(
-                        onClick = { onDirections(dest) }, label = { Text(tr("Directions")) },
+                        onClick = { onDirections(dest) }, label = { Text(tr("Public transport")) },
                         leadingIcon = { Icon(Icons.Rounded.Directions, null) },
                     )
                 }
@@ -467,7 +467,7 @@ private fun Summary(c: SportsController, r: Route) {
         }
         if (r.hardest >= 0) parts.add(tr("Hardest") + ": " + tr(SportsText.gradeName(c.sport, r.hardest)))
         val lifts = r.liftCount
-        if (lifts > 0) parts.add("$lifts " + tr(if (lifts == 1) "lift" else "lifts"))
+        if (lifts > 0) parts.add("$lifts " + tr(if (lifts == 1) "mountain lift" else "mountain lifts"))
         Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
