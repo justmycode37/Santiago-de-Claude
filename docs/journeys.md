@@ -625,10 +625,11 @@ has the source), so nothing is fetched for it, and it is the figure the 3D view 
 fullest call you ride on from (the boarding stop up to the one before you get off: the last call's figure is for after you
 left), a journey as its busiest ride, in the class of **the class you travel in** (`stv-class`, `src/ticket-class.ts`:
 chosen in the 3D view, 2nd by default). *Busy* is the medium forecast and *Very busy* the high one, each with an icon
-(words first, colour only helps: tang, then red; a screen reader hears "Busy, expected"). Few people and no forecast (a
+(words first, colour only helps: tang, then rose; a screen reader hears "Busy, expected"). Few people and no forecast (a
 bus or tram, a train the dataset does not cover, an engine without the "occupancy" feature) say nothing. With more than
-one ride, the line's badge says which. The same chip sits by each ride's times in the journey's details. A trip's live
-answer that carries no forecast keeps the plan's. The transport.opendata.ch station board that fills the 3D view
+one ride, the line's badge says which. The same chip sits by each ride's times in the journey's details. A forecast is the
+departure's ("from this stop on"): where the train goes on as another trip it is the next trip's, and a trip's live
+answer that carries none keeps the plan's. Changing the class (in the 3D view) redraws the list or the details. The transport.opendata.ch station board that fills the 3D view
 in for trains the engine has no forecast for is not asked for the rows: one request a ride was more than a list is worth.
 
 **The price.** The fare service's second-class price of the journey (the first class's when you travel in it, "· 1st"),
@@ -637,14 +638,22 @@ the rate said ("CHF 25.50 · Half Fare"). There is no setting for owning a GA, s
 same request as the footer's (one per journey, kept: the footer reads the row's answer and the reverse), and so that a
 list of many rows does not become many requests:
 
-- a row is asked about only once it is on screen (an `IntersectionObserver`, 80 px early); rows that left or were
-  cancelled are not asked;
-- at most two journeys are asked about at once (`limiter()`, each is a `connections` request, then a `fare` one);
-- a new list (another trip planned) ends the old one's requests and forgets those not started; the footer's
-  request is never held behind the rows';
-- after a 429, a server error or no connection the rows leave the service alone for a minute (half a minute for no
-  connection), then try again as rows come into sight; no price is shown for a row not asked about, and none while it is
-  waiting for its answer (the line comes in with it).
+- a row is asked about only once it is on screen (an `IntersectionObserver`, 80 px early), once per list; rows that
+  left or were cancelled are not asked, and a row whose turn comes after it scrolled away waits until it is back;
+- at most two journeys are asked about at once (each is a `connections` request, then a `fare` one);
+- a new list (another trip planned) or none on screen (the journey's details, a walk, the journey closed) ends what the
+  rows asked and forgets those not started, except the journey whose details open: its footer reads the same request;
+- a 429 or a server error leaves the service alone for a minute, any other failure (no connection, a timeout, a reply
+  that is not the service's) for half a minute: what waited is dropped, nothing new is asked (nor by the footer), and
+  the journeys it did not answer are asked again later, as rows come into sight. No answer is not kept as "no price":
+  no estimate is shown for it. No price is shown for a row not asked about, and none while it waits for its answer.
+- the answer that comes in draws that row's line again, not the list (the focus stays where it is).
+
+`fareRequests()` (`src/journey-extras.ts`) keeps all this apart from the page; `journey-actions.ts` gives it the
+request and `journey-row-extras.ts` the rows.
+
+The footer's price is the row's: in the class you travel in ("· 1st class" when it is the first). The fare optimizer's
+form and the trip history keep second-class prices, as before.
 
 When the service has no exact match (as the footer, no price), the row shows an **estimate** if the traveller has one of
 their own for the route: the fare optimizer's trip history (Settings › Tickets and travelcards, while the add-on and its
@@ -654,4 +663,6 @@ only (nothing is known of the first), and it may have been a saver ticket's; the
 nothing else is estimated. No saved price, no estimate, no price on the row.
 
 `tools/test_journey_extras.mts` tests which ride is the busiest (per class, the last call not counting), the price at
-the rate and class, the estimate and the limiter.
+the rate and class, the estimate, the limiter and the requests (no answer against no price, trouble dropping the queue,
+once per list, a list gone ending its rows' requests); `tools/test_ride_occupancy.mts` that the crowding where a train
+goes on as another trip is the departing trip's, through the trips' live answers.
