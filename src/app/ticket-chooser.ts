@@ -50,7 +50,8 @@ export function openTicketChooser({ options, coverage, trigger }: ChooserArgs) {
     if (current === dialog) current = null;
     dialog.remove();
     layer.closed(); // (the history follows: Back is not left holding an entry for it)
-    if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    // (back on the button that opened it, if it is still there to be used: not gone, hidden or under another layer)
+    if (trigger.isConnected && trigger.getClientRects().length && !trigger.closest('[inert]')) trigger.focus({ preventScroll: true });
   }, { once: true });
   current = dialog;
   document.body.append(dialog);
