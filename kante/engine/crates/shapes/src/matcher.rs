@@ -301,9 +301,12 @@ pub(crate) fn hop_max_pops(straight_m: f32) -> u32 {
 
 const PAGE_BITS: usize = 10;
 const PAGE: usize = 1 << PAGE_BITS;
-/// Drop untouched pages past 6144 (~120 MB per thread) so build scratch stays bounded at DACH scale
-/// without thrashing page allocations on long hops.
-const KEEP_PAGES: usize = 6144;
+/// Drop excess pages past 256 (~6 MB per thread) between hops so build scratch stays small at DACH scale.
+const KEEP_PAGES: usize = 256;
+/// Maximum driven hop length (`DETOUR_FACTOR * straight_m + DETOUR_BASE_M`): prevents pathological multi-kilometre
+/// loops (even on discounted route-relation ways) while preserving urban turnarounds and Alpine spirals.
+const DETOUR_FACTOR: f32 = 3.0;
+const DETOUR_BASE_M: f32 = 3000.0;
 
 /// Undirected connected components of usable edges for a profile's class bitmask.
 /// Allows `hop()` to skip A* immediately when no source and target candidate share a component,
@@ -332,13 +335,14 @@ impl ModeComps {
 #[derive(Clone, Copy, Default)]
 struct EdgeState {
     dist: f32,
+    len_m: f32,
     prev: u32,
     stamp: u32,
     tgt: u32,
     src: u16,
 }
 
-static ZERO_STATE: EdgeState = EdgeState { dist: 0.0, prev: 0, stamp: 0, tgt: 0, src: 0 };
+static ZERO_STATE: EdgeState = EdgeState { dist: 0.0, len_m: 0.0, prev: 0, stamp: 0, tgt: 0, src: 0 };
 
 /// Per-thread paged search working memory, allocated on demand so each thread holds only the
 /// pages touched by its current pattern instead of the entire DACH network.
@@ -397,12 +401,14 @@ impl Scratch {
             let cur = self.cur;
             let pages = &mut self.pages;
             let used = &self.used;
+            let mut kept = 0usize;
             self.live_pages.retain(|&pi| {
-                if used[pi] != cur {
+                if used[pi] == cur && kept < KEEP_PAGES {
+                    kept += 1;
+                    true
+                } else {
                     pages[pi] = None;
                     false
-                } else {
-                    true
                 }
             });
         }
@@ -796,6 +802,7 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
             }
         }
     }
+    let max_len = DETOUR_FACTOR * straight + DETOUR_BASE_M;
     // the same edge, the same direction, onwards
     for (j, b) in cb.iter().enumerate() {
         if b.edge == NONE {
@@ -806,7 +813,7 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
                 continue;
             }
             let ahead = if a.dir == 0 { b.off - a.off } else { a.off - b.off };
-            if ahead < 0.0 {
+            if ahead < 0.0 || ahead > max_len {
                 continue;
             }
             let e = a.edge as usize;
@@ -860,13 +867,13 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
         let d = (lat - goal.lat) as f64 * (1e-7 * std::f64::consts::PI / 180.0);
         (cos_g - d * (sin_g + 0.5 * cos_g * d)).clamp(0.0, 1.0)
     };
-    let h = |net: &Net, de: u32| -> f32 {
+    let dist_to_goal = |net: &Net, de: u32| -> f32 {
         let q = net.node_pos[net.de_nodes(de).1 as usize];
         let dlat_rad = (q.lat - goal.lat) as f64 * (0.5e-7 * std::f64::consts::PI / 180.0);
         let cos_mid = (cos_g - dlat_rad * (sin_g + 0.5 * cos_g * dlat_rad)).clamp(0.0, 1.0);
         const DEG_M: f64 = 1e-7 * 111_195.0;
         let (dy, dx) = ((q.lat - goal.lat) as f64 * DEG_M, (q.lon - goal.lon) as f64 * DEG_M * cos_mid);
-        (((dx * dx + dy * dy).sqrt() as f32) * 0.995 - goal_r).max(0.0) * min_per_m
+        (((dx * dx + dy * dy).sqrt() as f32) * 0.995 - goal_r).max(0.0)
     };
     let budget = vmin + (3.0 * straight + 3000.0) / p.v_typ + SEARCH_MARGIN;
     let max_pops = hop_max_pops(straight);
@@ -883,12 +890,17 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
             continue;
         }
         let len = net.e_len[a.edge as usize].max(0.01);
-        let rest = if a.dir == 0 { (len - a.off) / len } else { a.off / len };
-        let g = va[i] + c * rest.clamp(0.0, 1.0);
+        let rest = (if a.dir == 0 { (len - a.off) / len } else { a.off / len }).clamp(0.0, 1.0);
+        let seed_len = len * rest;
+        let d_goal = dist_to_goal(net, de);
+        if seed_len + d_goal > max_len {
+            continue;
+        }
+        let g = va[i] + c * rest;
         if g > budget {
             continue;
         }
-        let f = g + h(net, de);
+        let f = g + d_goal * min_per_m;
         if f >= bound {
             continue;
         }
@@ -897,6 +909,7 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
         if st.stamp != cur || g < st.dist {
             st.stamp = cur;
             st.dist = g;
+            st.len_m = seed_len;
             st.prev = SEED;
             st.src = i as u16;
             heap.push(Reverse((f.to_bits(), g.to_bits(), de)));
@@ -933,9 +946,13 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
                 continue;
             }
             let ou = out as usize;
+            let out_len = net.e_len[(out >> 1) as usize];
             if s.get(ou).tgt == cur {
                 for &(tde, j, frac) in &tgt_list {
                     if tde != out {
+                        continue;
+                    }
+                    if du_state.len_m + out_len * frac > max_len {
                         continue;
                     }
                     let cand = g + c * frac;
@@ -952,11 +969,16 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
                     }
                 }
             }
+            let nlen = du_state.len_m + out_len;
+            let d_goal = dist_to_goal(net, out);
+            if nlen + d_goal > max_len {
+                continue;
+            }
             let ng = g + c;
             if ng > budget {
                 continue;
             }
-            let nf = ng + h(net, out);
+            let nf = ng + d_goal * min_per_m;
             if nf >= bound {
                 continue;
             }
@@ -964,6 +986,7 @@ fn hop(ctx: &Ctx, s: &mut Scratch, ca: &[Cand], va: &[f32], cb: &[Cand], straigh
             if ost.stamp != cur || ng < ost.dist {
                 ost.stamp = cur;
                 ost.dist = ng;
+                ost.len_m = nlen;
                 ost.prev = de;
                 ost.src = du_state.src;
                 heap.push(Reverse((nf.to_bits(), ng.to_bits(), out)));

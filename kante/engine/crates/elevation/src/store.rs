@@ -5,11 +5,11 @@
 //!
 //! Heights read from a [`Store`] are those read from the model ([`Grid::height`] for both): the slopes are the same.
 
+use crate::bands::{block_key, fill_keys, Filled};
 use crate::dem::{wgs84_to_lv95, Dem, Grid, Terrain};
-use kante_core::LatLon;
 use anyhow::Result;
-use kante_core::flat::Arr;
-use kante_core::WalkGraph;
+use kante_core::flat::{Arr, Flat};
+use kante_core::{LatLon, WalkGraph};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -19,36 +19,70 @@ pub const TERRAIN_SCHEMA: &str = "terrain-v1";
 /// Pixels are kept in blocks of `B` × `B`.
 const B: u32 = 8;
 
-/// Heights of some pixels of a terrain model.
+/// Block index type stored in [`BlockStore::blocks`] (`u32` for LV95, `u64` for web-mercator).
+pub trait BlockId: Flat + Ord {
+    fn from_block(b: u64) -> Self;
+}
+impl BlockId for u32 {
+    #[inline] fn from_block(b: u64) -> Self { b as u32 }
+}
+impl BlockId for u64 {
+    #[inline] fn from_block(b: u64) -> Self { b }
+}
+
+/// How pixel heights in metres are encoded in [`BlockStore::values`].
+pub trait StoredHeight: Flat {
+    fn encode(v: f32) -> Self;
+    fn decode(self) -> f32;
+}
+impl StoredHeight for f32 {
+    #[inline] fn encode(v: f32) -> Self { v }
+    #[inline] fn decode(self) -> f32 { self }
+}
+/// Half-metres (0.5 m resolution, covering `-16,384 m..=+16,383.5 m`, lossless on 0.5 m DEMs).
+impl StoredHeight for i16 {
+    #[inline] fn encode(v: f32) -> Self { (v * 2.0).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16 }
+    #[inline] fn decode(self) -> f32 { self as f32 * 0.5 }
+}
+
+/// Pixel grid stored in a [`BlockStore`].
+pub trait HeightGrid: Copy + Sync {
+    fn pixel_key(&self, col: u32, row: u32) -> u64;
+    fn height_at(&self, p: &LatLon, value: impl Fn(u32, u32) -> f32) -> f32;
+}
+impl HeightGrid for Grid {
+    #[inline] fn pixel_key(&self, col: u32, row: u32) -> u64 { key(self, col, row) }
+    #[inline] fn height_at(&self, p: &LatLon, value: impl Fn(u32, u32) -> f32) -> f32 { self.height(wgs84_to_lv95(p), value) }
+}
+
+/// Heights of some pixels of a terrain model, packed in sparse 8 × 8 blocks.
 #[derive(Default, Serialize, Deserialize)]
-pub struct Store {
-    /// The model's [`Dem::identity`].
+#[serde(bound(
+    serialize = "G: Serialize, B: Serialize, V: Serialize",
+    deserialize = "G: serde::de::DeserializeOwned, B: serde::de::DeserializeOwned, V: serde::de::DeserializeOwned"
+))]
+pub struct BlockStore<G, B: Flat, V: Flat> {
+    /// The model's identity (`Dem::identity` or `Tiles::identity`).
     pub source: String,
-    pub grid: Grid,
+    pub grid: G,
     /// Blocks with pixels kept (`row / B * blocks across + col / B`), ascending; per block which of its pixels are
     /// kept (bit `row % B * B + col % B`) and where the first one's value is in `values`.
-    blocks: Arr<u32>,
+    blocks: Arr<B>,
     masks: Arr<u64>,
     first: Arr<u32>,
-    values: Arr<f32>,
+    values: Arr<V>,
 }
+
+/// Heights of some pixels of the Swiss LV95 terrain model (exact `f32` metres).
+pub type Store = BlockStore<Grid, u32, f32>;
 
 /// A pixel as one number, in the order of the store: its block, then its bit.
 #[inline]
 pub(crate) fn key(g: &Grid, col: u32, row: u32) -> u64 {
-    let across = g.width.div_ceil(B) as u64;
-    ((row / B) as u64 * across + (col / B) as u64) << 6 | ((row % B) * B + col % B) as u64
+    block_key(g.width.div_ceil(B) as u64, col, row)
 }
 
-#[cfg(test)]
-#[inline]
-fn unkey(g: &Grid, k: u64) -> (u32, u32) {
-    let across = g.width.div_ceil(B) as u64;
-    let (b, bit) = (k >> 6, (k & 63) as u32);
-    (((b % across) as u32) * B + bit % B, ((b / across) as u32) * B + bit / B)
-}
-
-impl Store {
+impl<G, B: BlockId, V: StoredHeight> BlockStore<G, B, V> {
     /// Pixels kept.
     pub fn len(&self) -> usize {
         self.values.len()
@@ -59,38 +93,49 @@ impl Store {
     }
 
     #[inline]
-    fn get_key(&self, k: u64) -> Option<f32> {
-        let i = self.blocks.binary_search(&((k >> 6) as u32)).ok()?;
+    pub(crate) fn get_key(&self, k: u64) -> Option<f32> {
+        let i = self.blocks.binary_search(&B::from_block(k >> 6)).ok()?;
         let (m, bit) = (self.masks[i], k & 63);
-        (m >> bit & 1 == 1).then(|| self.values[self.first[i] as usize + (m & ((1u64 << bit) - 1)).count_ones() as usize])
+        (m >> bit & 1 == 1).then(|| self.values[self.first[i] as usize + (m & ((1u64 << bit) - 1)).count_ones() as usize].decode())
     }
 
     /// The value of pixel (column, row), when kept.
     #[inline]
-    pub fn get(&self, col: u32, row: u32) -> Option<f32> {
-        self.get_key(key(&self.grid, col, row))
+    pub fn get(&self, col: u32, row: u32) -> Option<f32>
+    where
+        G: HeightGrid,
+    {
+        self.get_key(self.grid.pixel_key(col, row))
     }
 
-    /// From pixels as [`key`]s, ascending, and their values.
-    pub(crate) fn from_keys(source: String, grid: Grid, keys: impl Iterator<Item = (u64, f32)>) -> Store {
-        let mut s = Store { source, grid, ..Default::default() };
+    /// From pixels as ascending keys and their heights in metres.
+    pub(crate) fn from_keys(source: String, grid: G, keys: impl Iterator<Item = (u64, f32)>) -> Self {
+        let mut s = BlockStore { source, grid, blocks: Arr::new(), masks: Arr::new(), first: Arr::new(), values: Arr::new() };
         for (k, v) in keys {
-            let b = (k >> 6) as u32;
+            let b = B::from_block(k >> 6);
             if s.blocks.last() != Some(&b) {
                 s.blocks.push(b);
                 s.masks.push(0);
                 s.first.push(s.values.len() as u32);
             }
             *s.masks.last_mut().expect("pushed") |= 1 << (k & 63);
-            s.values.push(v);
+            s.values.push(V::encode(v));
         }
         s
     }
+
+    /// The store kept, when it is of the model `(source, grid)` (or none is given).
+    pub(crate) fn usable<'a>(old: Option<&'a Self>, model: Option<(&str, &G)>) -> Option<&'a Self>
+    where
+        G: PartialEq,
+    {
+        old.filter(|o| model.is_none_or(|(id, g)| o.source == id && &o.grid == g))
+    }
 }
 
-impl Terrain for Store {
+impl<G: HeightGrid, B: BlockId, V: StoredHeight> Terrain for BlockStore<G, B, V> {
     fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
-        pts.par_iter().map(|p| self.grid.height(wgs84_to_lv95(p),|c, r| self.get(c, r).unwrap_or(f32::NAN))).collect()
+        pts.par_iter().map(|p| self.grid.height_at(p, |c, r| self.get(c, r).unwrap_or(f32::NAN))).collect()
     }
 
     /// Lets the pages of its file read so far go ([`kante_core::flat::Mapping::release`]).
@@ -136,18 +181,19 @@ pub fn make(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<Made
 
 /// The store kept, when it is of the model `dem` (or there is none).
 pub(crate) fn usable<'a>(old: Option<&'a Store>, dem: Option<&Dem>) -> Option<&'a Store> {
-    old.filter(|o| dem.is_none_or(|d| o.source == d.identity() && o.grid == d.grid))
+    let id = dem.map(|d| (d.identity(), d.grid));
+    BlockStore::usable(old, id.as_ref().map(|(s, g)| (s.as_str(), g)))
 }
 
 /// The heights of pixels `keys` (ascending): from `old` when it is of the same model as `dem` (or there is no `dem`),
 /// the others read from `dem`.
-pub(crate) fn fill(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<(String, Grid, crate::bands::Filled)> {
+pub(crate) fn fill(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<(String, Grid, Filled)> {
     let old = usable(old, dem);
     let Some(grid) = dem.map(|d| d.grid).or(old.map(|o| o.grid)) else {
         anyhow::bail!("no terrain model, and no heights kept from one");
     };
     let source = dem.map(|d| d.identity()).or(old.map(|o| o.source.clone())).unwrap_or_default();
-    let f = crate::bands::fill_keys(
+    let f = fill_keys(
         keys,
         grid.width.div_ceil(B) as u64,
         old.map(|o| move |k| o.get_key(k)),
@@ -172,7 +218,7 @@ mod tests {
         let s = Store::from_keys("m".into(), grid, keys.iter().copied());
         assert_eq!(s.len(), px.len());
         for &(c, r) in &px {
-            assert_eq!(unkey(&grid, key(&grid, c, r)), (c, r));
+            assert_eq!(crate::bands::block_unkey(grid.width.div_ceil(B) as u64, key(&grid, c, r)), (c, r));
             assert_eq!(s.get(c, r), Some(c as f32 * 1000.0 + r as f32), "{c} {r}");
         }
         assert_eq!(s.get(1, 0), None);

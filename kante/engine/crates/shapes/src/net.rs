@@ -195,24 +195,47 @@ impl Grid {
         if ne == 0 || pts.is_empty() {
             return Grid { tiled: TiledGrid::empty(GRID_CELL_M) };
         }
-        let chunks: Vec<Vec<(u64, [u32; 2])>> = (0..ne).into_par_iter().chunks(4096).map(|es| {
-            let mut out = Vec::with_capacity(es.len() * 3);
-            let mut tmp = Vec::new();
-            for e in es {
-                let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
-                for s in 0..g.len().saturating_sub(1) {
-                    tmp.clear();
-                    raster_seg(GRID_CELL_M, GRID_EPS, g[s], g[s + 1], &mut tmp);
-                    tmp.sort_unstable();
-                    tmp.dedup();
-                    out.extend(tmp.iter().map(|&k| (k, [e as u32, s as u32])));
-                }
+        // Two-pass batched build: count entries first so `entries` is allocated once at exact
+        // capacity, then rasterise in bounded batches so per-batch chunks are freed eagerly
+        // instead of holding all chunks and `entries` in memory simultaneously.
+        fn raster_edge(e: usize, e_geom: &[u32], pts: &[LatLon], tmp: &mut Vec<u64>, mut emit: impl FnMut(&[u64], u32)) {
+            let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
+            for s in 0..g.len().saturating_sub(1) {
+                tmp.clear();
+                raster_seg(GRID_CELL_M, GRID_EPS, g[s], g[s + 1], tmp);
+                tmp.sort_unstable();
+                tmp.dedup();
+                emit(tmp, s as u32);
             }
-            out
-        }).collect();
-        let mut entries: Vec<(u64, [u32; 2])> = Vec::with_capacity(chunks.iter().map(Vec::len).sum());
-        for ch in chunks {
-            entries.extend(ch);
+        }
+        const BATCH: usize = 262_144;
+        let total: usize = (0..ne)
+            .into_par_iter()
+            .chunks(4096)
+            .map(|es| {
+                let (mut count, mut tmp) = (0usize, Vec::new());
+                for e in es {
+                    raster_edge(e, e_geom, pts, &mut tmp, |ks, _| count += ks.len());
+                }
+                count
+            })
+            .sum();
+        let mut entries: Vec<(u64, [u32; 2])> = Vec::with_capacity(total);
+        for start in (0..ne).step_by(BATCH) {
+            let chunks: Vec<Vec<(u64, [u32; 2])>> = (start..(start + BATCH).min(ne))
+                .into_par_iter()
+                .chunks(4096)
+                .map(|es| {
+                    let (mut out, mut tmp) = (Vec::with_capacity(es.len() * 3), Vec::new());
+                    for e in es {
+                        raster_edge(e, e_geom, pts, &mut tmp, |ks, s| out.extend(ks.iter().map(|&k| (k, [e as u32, s]))));
+                    }
+                    out
+                })
+                .collect();
+            for ch in chunks {
+                entries.extend(ch);
+            }
         }
         entries.par_sort_unstable();
         Grid { tiled: TiledGrid::from_sorted_packed(GRID_CELL_M, entries) }
@@ -590,6 +613,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         (!v.is_empty()).then_some(v)
     })?;
     let ways = first_file_ways(ways.into_iter().enumerate().flat_map(|(f, file)| file.into_iter().flatten().map(move |w| (f, w))).collect());
+    drop(member_kinds);
     if ways.len() >= u32::MAX as usize {
         bail!("shapes network has {} ways, exceeding u32::MAX", ways.len());
     }
@@ -626,6 +650,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     // junctions: nodes used by more than one way record (or twice by one), and every way's ends
     let mut uses = vec![0u8; n];
     let idx: Vec<Vec<u32>> = ways.par_iter().map(|w| w.refs.iter().map(|r| ids.binary_search(r).unwrap() as u32).collect()).collect();
+    drop(ids);
     for wi in &idx {
         for &i in wi {
             uses[i as usize] = uses[i as usize].saturating_add(1);
@@ -713,6 +738,9 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     }
     drop(idx);
     drop(pos);
+    drop(uses);
+    drop(node_of);
+    drop(track_ix);
     let ne = ea.len();
     let nn = node_pos.len();
     if ne >= (u32::MAX / 2) as usize {
@@ -787,6 +815,9 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         }
     }
     drop(ways);
+    drop(rels);
+    drop(way_ids);
+    drop(fill);
 
     // the sparse tiled grid over segments (conformal coordinates)
     let grid = Grid::build(ne, &e_geom, &pts);
