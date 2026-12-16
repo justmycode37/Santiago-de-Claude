@@ -100,7 +100,7 @@ if (( now )) || [[ $dow == 1 || $dow == 4 ]] || { has_region ch && [[ $running !
   if KANTE_RAW=$ROOT/raw KANTE_SECRETS=$ROOT/secrets KANTE_OCCUPANCY=$ROOT/occupancy KANTE_BIN=$ROOT/current/kante \
       KANTE_REGIONS=$REGIONS KANTE_REQUIRE_BORDER=1 "$repo/kante/scripts/fetch-data.sh" --refresh; then
     got=$(raw_ends)
-    if (( ! now )) && [[ $dow != 1 && $dow != 4 ]] && { ! has_region ch || [[ $running == "$want" ]]; } && [[ ! ${got:-0} > $ends ]]; then
+    if (( ! now )) && [[ $dow != 1 && $dow != 4 ]] && has_region ch && [[ $running == "$want" && ! ${got:-0} > $ends ]]; then
       # only here for the next year, which could not be joined again: no release (and no restart) for nothing new
       log "the timetable still ends ${got:-on a day that cannot be read} (the next year not joined); trying again tomorrow"
     else

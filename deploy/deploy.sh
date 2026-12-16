@@ -34,9 +34,9 @@ build_release() { # build_release <commit> <release dir>
   ln -s "$ROOT/engine-state" "$rel/data/state" # what the engine keeps across restarts (formation.rs: the day's calls)
   ln -s "$ROOT/occupancy" "$rel/data/occupancy" # the occupancy forecast (occupancy.rs), refreshed daily outside releases
   ln -s "$ROOT/shares" "$rel/data/shares" # shared journeys (shares.rs): their short links outlive the release
+  region_data "$rel/kante"
   # which timetable this release was built from (refresh-data.sh compares it with the one in force)
   cp "$ROOT/raw/gtfs/DATASET" "$rel/DATASET" 2>/dev/null || true
-  region_data "$rel/kante"
   register
   occupancy
   search_data
