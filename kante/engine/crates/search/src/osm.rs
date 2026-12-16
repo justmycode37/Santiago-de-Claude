@@ -85,16 +85,10 @@ pub struct RawData {
 
 impl RawData {
     const SPILL_SCHEMA: &str = "search-raw-v1";
-
     /// Spill this partition to a temporary file so multi-partition builds do not hold all partitions in RAM.
-    pub fn save_spill(&self, path: &Path) -> Result<()> {
-        kante_core::io::save(path, Self::SPILL_SCHEMA, self)
-    }
-
+    pub fn save_spill(&self, path: &Path) -> Result<()> { kante_core::io::save(path, Self::SPILL_SCHEMA, self) }
     /// Read back a partition spilled by [`Self::save_spill`].
-    pub fn load_spill(path: &Path) -> Result<Self> {
-        kante_core::io::load(path, Self::SPILL_SCHEMA)
-    }
+    pub fn load_spill(path: &Path) -> Result<Self> { kante_core::io::load(path, Self::SPILL_SCHEMA) }
 
     #[inline]
     pub fn s(&self, sp: Span) -> &str {
@@ -218,34 +212,21 @@ impl RawData {
 
     fn distribute(self, out: &mut [RawData], part: impl Fn(LatLon) -> usize + Copy, bbox: Option<&BBox>) -> Result<()> {
         let inside = |p: &LatLon| !p.is_none() && bbox.is_none_or(|b| b.contains(p));
-        let copy = |dst: &mut RawData, span: Span| -> Result<Span> {
-            let off = dst.text.len().try_into()?;
-            dst.text.push_str(&self.text[span.off as usize..(span.off + span.len) as usize]);
-            Ok(Span { off, len: span.len })
-        };
+        let copy = |dst: &mut RawData, sp: Span| -> Result<Span> { let off = dst.text.len().try_into()?; dst.text.push_str(&self.text[sp.off as usize..(sp.off + sp.len) as usize]); Ok(Span { off, len: sp.len }) };
         for mut a in self.addrs.into_iter().filter(|a| inside(&a.pos)) {
-            let dst = &mut out[part(a.pos)];
-            for sp in [&mut a.street, &mut a.hn, &mut a.city, &mut a.postcode] { *sp = copy(dst, *sp)?; }
-            dst.addrs.push(a);
+            let dst = &mut out[part(a.pos)]; for sp in [&mut a.street, &mut a.hn, &mut a.city, &mut a.postcode] { *sp = copy(dst, *sp)?; } dst.addrs.push(a);
         }
         for (items, extra) in [(self.pois, false), (self.extra, true)] {
             for mut p in items.into_iter().filter(|p| inside(&p.pos)) {
-                let dst = &mut out[part(p.pos)];
-                for sp in [&mut p.name, &mut p.alt, &mut p.label, &mut p.city, &mut p.postcode, &mut p.street, &mut p.hn, &mut p.kw, &mut p.info, &mut p.tags] { *sp = copy(dst, *sp)?; }
+                let dst = &mut out[part(p.pos)]; for sp in [&mut p.name, &mut p.alt, &mut p.label, &mut p.city, &mut p.postcode, &mut p.street, &mut p.hn, &mut p.kw, &mut p.info, &mut p.tags] { *sp = copy(dst, *sp)?; }
                 if extra { dst.extra.push(p); } else { dst.pois.push(p); }
             }
         }
         for s in self.segs {
             let pts = &self.seg_pts[s.start as usize..(s.start + s.len) as usize];
-            if let Some(&p) = pts.iter().find(|p| inside(p)) {
-                let dst = &mut out[part(p)];
-                let name = copy(dst, s.name)?;
-                dst.segs.push(RawSeg { name, start: dst.seg_pts.len().try_into()?, len: s.len });
-                dst.seg_pts.extend_from_slice(pts);
-            }
+            if let Some(&p) = pts.iter().find(|p| inside(p)) { let dst = &mut out[part(p)]; let name = copy(dst, s.name)?; dst.segs.push(RawSeg { name, start: dst.seg_pts.len().try_into()?, len: s.len }); dst.seg_pts.extend_from_slice(pts); }
         }
-        anyhow::ensure!(out.iter().all(|d| d.text.len() < u32::MAX as usize), "search partition exceeds 4 GiB");
-        Ok(())
+        anyhow::ensure!(out.iter().all(|d| d.text.len() < u32::MAX as usize), "search partition exceeds 4 GiB"); Ok(())
     }
 
     /// Append `o`, keeping only what lies inside `bbox`.
@@ -730,12 +711,8 @@ pub fn read_parts(paths: &[PathBuf], bbox: Option<BBox>, count: usize, part: imp
     // Nodes: tagged ones become items, referenced ones give coordinates.
     let mut out: Vec<_> = (0..count).map(|_| RawData::default()).collect();
     let mut absorb = |data: RawData| -> Result<()> {
-        if count == 1 {
-            anyhow::ensure!(out[0].text.len() + data.text.len() < u32::MAX as usize, "search extract exceeds 4 GiB of text; split the extract");
-            out[0].absorb(data, bbox.as_ref());
-        } else {
-            data.distribute(&mut out, part, bbox.as_ref())?;
-        }
+        if count == 1 { anyhow::ensure!(out[0].text.len() + data.text.len() < u32::MAX as usize, "search extract exceeds 4 GiB of text; split the extract"); out[0].absorb(data, bbox.as_ref()); }
+        else { data.distribute(&mut out, part, bbox.as_ref())?; }
         Ok(())
     };
     let (mut lat, mut lon) = (vec![i32::MIN; needed.len()], vec![i32::MIN; needed.len()]);
@@ -746,8 +723,7 @@ pub fn read_parts(paths: &[PathBuf], bbox: Option<BBox>, count: usize, part: imp
             absorb(ch.data)?;
         }
     }
-    drop(node_blobs);
-    drop(maps);
+    drop(node_blobs); drop(maps);
     log(format!("pbf: nodes scanned at {:.1}s ({} referenced nodes)", t0.elapsed().as_secs_f32(), needed.len()));
     for chunks in [&mut way_chunks, &mut rel_chunks] {
         for batch in chunks.chunks_mut(256) {
@@ -757,12 +733,8 @@ pub fn read_parts(paths: &[PathBuf], bbox: Option<BBox>, count: usize, part: imp
     }
     drop((needed, lat, lon));
     for out in &mut out {
-        // Extracts that overlap (Switzerland's and Liechtenstein's, along the Rhine) both have the places there: each once
-        // (by its OpenStreetMap id), as `tags.rs` keeps the places found by kind only once.
-        if paths.len() > 1 {
-            let mut seen = rustc_hash::FxHashSet::default();
-            out.pois.retain(|p| p.code == 0 || seen.insert(p.code));
-        }
+        // Overlapping extracts (e.g. CH & LI along the Rhine): deduplicate POIs by OSM id, matching `tags.rs`.
+        if paths.len() > 1 { let mut seen = rustc_hash::FxHashSet::default(); out.pois.retain(|p| p.code == 0 || seen.insert(p.code)); }
         log(format!("pbf: {} address points, {} places ({} more found by kind only), {} street segments ({} points) in {:.1}s", out.addrs.len(), out.pois.len(), out.extra.len(), out.segs.len(), out.seg_pts.len(), t0.elapsed().as_secs_f32()));
     }
     Ok(out)

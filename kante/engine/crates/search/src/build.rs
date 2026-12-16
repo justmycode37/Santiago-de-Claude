@@ -366,28 +366,15 @@ fn merge_register(off: &Official, addrs: &mut Vec<A>, streets_k: &mut Keyed, cit
     let mut by_key: Vec<u32> = (n_osm as u32..addrs.len() as u32).collect();
     by_key.par_sort_unstable_by_key(|&i| key(&addrs[i as usize]));
     let twin: Vec<u32> = addrs[..n_osm].par_iter().map(|a| {
-        let k = key(a);
-        let lo = by_key.partition_point(|&i| key(&addrs[i as usize]) < k);
-        by_key[lo..].iter().copied().take_while(|&i| key(&addrs[i as usize]) == k)
-            .filter_map(|i| { let d = addrs[i as usize].pos.dist_m(&a.pos); (d < 50.0).then_some((d, i)) })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).map_or(NONE, |(_, i)| i)
+        let (k, lo) = (key(a), by_key.partition_point(|&i| key(&addrs[i as usize]) < key(a)));
+        by_key[lo..].iter().copied().take_while(|&i| key(&addrs[i as usize]) == k).filter_map(|i| { let d = addrs[i as usize].pos.dist_m(&a.pos); (d < 50.0).then_some((d, i)) }).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).map_or(NONE, |(_, i)| i)
     }).collect();
-    // Some HK-DE files, including NRW, have no postcode column. Carry the
-    // matching OSM address's postcode over before discarding its duplicate.
+    // Some HK-DE files (e.g. NRW) lack postcodes: copy OSM postcode (preserving region votes) and familiar map typography.
     let mut n_twins = 0;
-    for (i, &j) in twin.iter().enumerate() {
-        if j == NONE { continue; }
+    for (i, &j) in twin.iter().enumerate().filter(|(_, &j)| j != NONE) {
         n_twins += 1;
-        let osm = addrs[i];
-        let reg = &mut addrs[j as usize];
-        if reg.pid == 0 {
-            reg.pid = osm.pid;
-            // A state without postcodes originally voted for (0, city).
-            // Retain its state and municipality after filling the code.
-            if let Some(&r) = regions.by_loc.get(&(0, reg.cid)) { regions.by_loc.entry((reg.pid, reg.cid)).or_insert(r); }
-        }
-        // Keep familiar typography on the map while using the official
-        // position. Never swap a slash for a range or lose a suffix.
+        let (osm, reg) = (addrs[i], &mut addrs[j as usize]);
+        if reg.pid == 0 { reg.pid = osm.pid; if let Some(&r) = regions.by_loc.get(&(0, reg.cid)) { regions.by_loc.entry((reg.pid, reg.cid)).or_insert(r); } }
         if off.policy().map_number_spelling && reg.hn != osm.hn {
             let compact = |id: u32| hns.items[id as usize].split_whitespace().collect::<String>().to_lowercase();
             if compact(osm.hn) == compact(reg.hn) { reg.hn = osm.hn; }
@@ -425,13 +412,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     let t0 = Instant::now();
     let mut ix = SearchIndex {
         country: off.region.and_then(crate::region_country),
-        bounds: off.bounds.or_else(|| {
-            places.iter().filter_map(|ix| ix.bounds).reduce(|mut b, o| {
-                b.extend(&o.min);
-                b.extend(&o.max);
-                b
-            })
-        }),
+        bounds: off.bounds.or_else(|| places.iter().filter_map(|ix| ix.bounds).reduce(|mut b, o| { b.extend(&o.min); b.extend(&o.max); b })),
         feed_version: tt.feed_version.clone(),
         n_stations: tt.stations.len() as u32,
         sources: off.sources.iter().map(|s| s.to_string()).collect(),
@@ -514,8 +495,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     ));
 
     // ---- 3. streets ---------------------------------------------------------
-    // Repeated town names ("Neustadt") can otherwise merge streets hundreds
-    // of km apart, attaching a house to a postcode in a different state.
+    // Repeated town names ("Neustadt") can otherwise merge streets across states.
     let split_pc = off.policy().streets_by_postcode;
     let mut streets = Streets::default();
     let mut locs = Locs::default();
@@ -702,10 +682,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     let mut docs: Vec<DocB> = Vec::with_capacity(tt.stations.len() + raw.pois.len() + streets.len());
     // Every regional vocabulary keeps the same global timetable ids.
     let included = |i| feeds.is_none_or(|owners| owners.contains(&tt.station_feed(i)));
-    // Calibrate once against the busiest stop in the Swiss 2026
-    // reference feed (mode-weighted departures/day). Recomputing this
-    // from the index, even per country, lets extra services at a single
-    // hub reorder unrelated stops against each other and against POIs.
+    // Fixed CH 2026 reference volume (mode-weighted departures/day) so extra services at one hub don't rescale unrelated stops.
     const REFERENCE_DEPARTURES: f32 = 16_134.0;
     for (i, s) in tt.stations.iter().enumerate() {
         if !included(i as u32) || tt.station_name(i as u32).trim().is_empty() {
@@ -847,9 +824,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
                 let label = if is_exhibit(p) { "Exhibit" } else { raw.s(p.label) };
                 keywords = crate::cats::keywords(label);
                 serves = raw.s(p.kw);
-                if label == "Cable car station" && p.code & 3 == 3 {
-                    ix.cable.push(di as u32);
-                }
+                if label == "Cable car station" && p.code & 3 == 3 { ix.cable.push(di as u32); }
                 let id = match cat_ids.get(label) {
                     Some(&i) => i,
                     None if ix.cats.len() < 4000 && !label.is_empty() => {
@@ -908,32 +883,19 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
                 None if n_name == 2 && name_buf.rsplit(' ').next().is_some_and(is_canton) => 0,
                 None => (n_name >= 2) as usize,
             };
-            // An administrative suffix or a bracketed disambiguator
-            // can sit between the town and the word Bahnhof.
+            // An administrative suffix or bracketed disambiguator can sit between town and Bahnhof.
             let qualified = name_buf.rsplit(' ').next().is_some_and(is_canton) || name_buf.contains('(');
             cat = crate::country::station_bits(tt.station_country(d.src))
                 | if tt.stations[d.src as usize].modes & kante_core::Mode::Rail.bit() != 0 { RAIL } else { 0 }
                 | if qualified { QUALIFIED } else { 0 }
                 | if sub < n_name { sub as u16 } else { 0 };
-            // NAME_AS_WRITTEN is already in the display name after the town.
-            // A different feed's complete name deserves a full match, even
-            // if it shares only some words with the display name. Store its
-            // positions in the deduplicated forward row, not another hit.
+            // Another feed's complete name (NAME_OTHER_FEED) gets a full-match token mask in the deduplicated forward row.
             for a in tt.station_alt_names(d.src).iter().filter(|a| a.kind == kante_core::NAME_OTHER_FEED) {
-                toks.clear();
-                text::tokenize_into(tt.str(a.name), &mut toks);
+                toks.clear(); text::tokenize_into(tt.str(a.name), &mut toks);
                 let mut mask = 0u32;
                 for t in toks.iter() {
                     add(&mut vocab, &mut fwd, t, CLS_ALT, false, 32);
-                    if t.len() > 40 {
-                        mask = 0;
-                        break;
-                    }
-                    let id = vocab.get(t);
-                    let Some(j) = fwd[start..].iter().position(|&e| e & ID_MASK == id) else {
-                        mask = 0;
-                        break;
-                    };
+                    let Some(j) = (t.len() <= 40).then(|| vocab.get(t)).and_then(|id| fwd[start..].iter().position(|&e| e & ID_MASK == id)) else { mask = 0; break };
                     mask |= 1 << j;
                 }
                 if mask != 0 && mask != (1 << n_name) - 1 { ix.forms.push(((di as u64) << 32) | mask as u64); }
@@ -977,10 +939,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
         // Its municipality and canton ("Wil SG", "Riehen Basel-Stadt"), marked minor: a word that matches only
         // those counts for less (query.rs).
         if loc != LOC_NONE || off.state != 0 {
-            let (com, canton) = if loc == LOC_NONE { (0, 0) } else {
-                let (pid, cid) = locs.list[loc as usize];
-                region.of(pid, cid)
-            };
+            let (com, canton) = if loc == LOC_NONE { (0, 0) } else { let (p, c) = locs.list[loc as usize]; region.of(p, c) };
             let canton = if canton == 0 { off.state } else { canton };
             if com != 0 || canton != 0 {
                 toks.clear();
@@ -990,9 +949,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
                 }
                 if canton != 0 {
                     // ISO prefixes and numeric Austrian codes are not address words.
-                    if !off.s(canton).contains('-') {
-                        text::tokenize_into(off.s(canton), &mut toks);
-                    }
+                    if !off.s(canton).contains('-') { text::tokenize_into(off.s(canton), &mut toks); }
                     text::tokenize_into(official::canton_names(off.s(canton)), &mut toks);
                 }
                 for t in toks.iter() {
@@ -1024,8 +981,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     }
     fwd_off.push(u32::try_from(fwd.len()).expect("too many search postings"));
     drop(poi_rank);
-    let mut keys = cities_k.keys.items;
-    keys.sort_unstable();
+    let mut keys = cities_k.keys.items; keys.sort_unstable();
     ix.city_keys = keys.into_iter().collect();
     log(format!("build: {} documents, {} distinct tokens, {} token occurrences ({:.1}s)", n_docs, vocab.items.len(), fwd.len(), t0.elapsed().as_secs_f32()));
 
@@ -1145,10 +1101,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
             let (dlat, dlon) = (h.pos.lat as i64 - ix.lat[d as usize] as i64, h.pos.lon as i64 - ix.lon[d as usize] as i64);
             ((HOUSE_POS_OUTLIER as i64 + 1..=i16::MAX as i64).contains(&dlat) && (i16::MIN as i64..=i16::MAX as i64).contains(&dlon)).then_some([dlat as i16, dlon as i16])
         }).flatten();
-        match dp {
-            Some(dp) => ix.h_dpos.push(dp),
-            None => { ix.h_dpos.push([HOUSE_POS_OUTLIER, 0]); ix.h_ov_idx.push(hi as u32); ix.h_ov_pos.push(h.pos); }
-        }
+        if let Some(dp) = dp { ix.h_dpos.push(dp); } else { ix.h_dpos.push([HOUSE_POS_OUTLIER, 0]); ix.h_ov_idx.push(hi as u32); ix.h_ov_pos.push(h.pos); }
     }
     ix.h_hn = houses.iter().map(|h| h.hn).collect();
     ix.h_loc = houses.iter().map(|h| h.loc).collect();

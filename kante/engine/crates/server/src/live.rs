@@ -1,13 +1,6 @@
-//! Real-time polling of the region table's live sources ([`kante_core::region::live_sources`]) for the feeds of the
-//! loaded timetable: each is polled on a thread of its own at its publisher's limits, with its key where it needs
-//! one (`LiveSource::key`: an environment variable, else a field of `<data>/secrets/otd.json`).
-//!
-//! What all of them reported goes into one [`LiveSnapshot`] ([`LiveSnapshotBuilder::add_source`]): a trip's own
-//! feed's sources first, another feed's only where they are silent, and a vehicle's lateness carried on over all
-//! of it into the trips it goes on as, whichever feed's.
-//!
-//! Offline replay: a source's `replay_env` (`KANTE_RT_FILE`, `KANTE_RT_GTFS_FILE`, `KANTE_RT_DELFI_FILE`) names a
-//! document to read once instead of polling; with any of them set, nothing is polled.
+//! Real-time polling of `kante_core::region::live_sources` for loaded timetable feeds (one thread per source, keys via
+//! env or `<data>/secrets/otd.json`), merged into one [`LiveSnapshot`] (own feed first, vehicle lateness carried over).
+//! Offline replay: setting any `replay_env` (`KANTE_RT_FILE`, `KANTE_RT_GTFS_FILE`, `KANTE_RT_DELFI_FILE`) reads once.
 
 use crate::model::{FeedStatus, RealtimeMeta};
 use crate::state::App;
@@ -19,41 +12,15 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// A live source of the region table, as this engine reads it.
+/// A live source of the region table, as this engine reads it (`bit` is its `TripLive::sources` bit; `replay` overrides polling).
 #[derive(Clone)]
-struct ConfiguredSource {
-    def: &'static LiveSource,
-    /// The timetable feed it reports on.
-    feed: FeedIdx,
-    kind: FeedKind,
-    url: String,
-    key: Option<String>,
-    policy: PollPolicy,
-    /// Its bit in `TripLive::sources` ([`region::live_bit`]).
-    bit: u8,
-    /// A document to read instead of polling.
-    replay: Option<String>,
-}
+struct ConfiguredSource { def: &'static LiveSource, feed: FeedIdx, kind: FeedKind, url: String, key: Option<String>, policy: PollPolicy, bit: u8, replay: Option<String> }
 
-/// What one live source contributed at its last successful poll.
-struct SourceState {
-    src: ConfiguredSource,
-    trips: Vec<MatchedTrip>,
-    extras: Vec<ExtraTrip>,
-    meta: Option<FeedMeta>,
-    journeys: usize,
-    /// Unix time of the last successful poll, and the last error since.
-    ok_at: Option<i64>,
-    error: Option<String>,
-    /// Its data was dropped: not current for [`EXPIRE_S`] ([`current_at`]); cleared by the next current document.
-    expired: bool,
-}
+/// What one live source contributed at its last successful poll (`expired`: not current for [`EXPIRE_S`]).
+struct SourceState { src: ConfiguredSource, trips: Vec<MatchedTrip>, extras: Vec<ExtraTrip>, meta: Option<FeedMeta>, journeys: usize, ok_at: Option<i64>, error: Option<String>, expired: bool }
 
 impl SourceState {
-    fn new(src: ConfiguredSource) -> Self {
-        Self { src, trips: Vec::new(), extras: Vec::new(), meta: None, journeys: 0, ok_at: None, error: None, expired: false }
-    }
-    /// The source's data is in use: it answered, and its data is not so old that it was dropped.
+    fn new(src: ConfiguredSource) -> Self { Self { src, trips: Vec::new(), extras: Vec::new(), meta: None, journeys: 0, ok_at: None, error: None, expired: false } }
     fn live(&self) -> bool { self.ok_at.is_some() && !self.expired }
     fn current_at(&self) -> Option<i64> { current_at(self.ok_at, self.meta.as_ref().map(|m| m.timestamp)) }
 }
@@ -74,9 +41,7 @@ fn now_unix() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-/// When a live source's data was last current: its last successful poll, or its document's own time where that is
-/// older (a source can keep serving a frozen document). `None`: it never answered. The one freshness of the
-/// engine: of `liveInfo` (`stale`), of a board's completeness and of dropping a source's data ([`EXPIRE_S`]).
+/// Last time a live source's data was current (`min(polled_at, document_at)` if doc > 0; None if never answered).
 pub fn current_at(polled_at: Option<i64>, document_at: Option<i64>) -> Option<i64> {
     let polled = polled_at?;
     Some(document_at.filter(|&d| d > 0).map_or(polled, |d| polled.min(d)))
@@ -93,12 +58,9 @@ pub(crate) fn secret(app: &App, env: &str, name: &str) -> Option<String> {
     v.get(name)?.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-fn feed_kind_of(format: &str) -> Option<FeedKind> {
-    match format { "siri-et" => Some(FeedKind::SiriEt), "gtfs-rt" => Some(FeedKind::GtfsRt), _ => None }
-}
+fn feed_kind_of(format: &str) -> Option<FeedKind> { match format { "siri-et" => Some(FeedKind::SiriEt), "gtfs-rt" => Some(FeedKind::GtfsRt), _ => None } }
 
-/// The live sources of the loaded feeds, as the region table defines them: a source that needs a key and has none
-/// is not read (unless it is replayed), nor one its `off_env` switches off.
+/// Live sources of loaded feeds from the region table (skipping missing keys unless replayed, or disabled by `off_env`).
 fn configured_sources(app: &App) -> Vec<ConfiguredSource> {
     let env = |name: &str| (!name.is_empty()).then(|| std::env::var(name).ok()).flatten().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let mut out = Vec::new();
@@ -106,10 +68,7 @@ fn configured_sources(app: &App) -> Vec<ConfiguredSource> {
         let (Some(feed), Some(kind)) = (app.tt.feed_by_id(l.feed), feed_kind_of(l.format)) else { continue };
         if env(l.off_env).is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("false")) { eprintln!("live: {}: switched off by {}", l.id, l.off_env); continue; }
         let (replay, key) = (env(l.replay_env), l.key.iter().find_map(|(var, field)| secret(app, var, field)));
-        if !l.key.is_empty() && key.is_none() && replay.is_none() {
-            eprintln!("live: {}: no key ({} or data/secrets/otd.json) — not read", l.id, l.key.iter().map(|k| k.0).collect::<Vec<_>>().join(", "));
-            continue;
-        }
+        if !l.key.is_empty() && key.is_none() && replay.is_none() { eprintln!("live: {}: no key ({} or data/secrets/otd.json) — not read", l.id, l.key.iter().map(|k| k.0).collect::<Vec<_>>().join(", ")); continue; }
         out.push(ConfiguredSource { def: l, feed, kind, url: env(l.url_env).unwrap_or_else(|| l.url.to_string()), key, policy: PollPolicy::of(&l.poll), bit: region::live_bit(l.id), replay });
     }
     out
@@ -135,19 +94,15 @@ fn ingest(app: &App, matcher: &Matcher, src: &ConfiguredSource, bytes: &[u8]) {
     }
     let now = now_unix();
     (st.ok_at, st.meta, st.journeys) = (Some(now), Some(meta), journeys);
-    // a document that is already too old to plan with is not taken (the source serves a frozen one)
+    // Reject already-frozen documents older than `EXPIRE_S`.
     if st.current_at().is_some_and(|c| now - c > EXPIRE_S) {
         eprintln!("live: {}: its document is {} min old: not used", src.def.id, (now - st.current_at().unwrap_or(now)) / 60);
-        st.trips.clear();
-        st.extras.clear();
-        (st.expired, st.error) = (true, Some(format!("its document is more than {} min old", EXPIRE_S / 60)));
-    } else {
-        (st.trips, st.extras, st.expired, st.error) = (trips, extras, false, None);
-    }
+        st.trips.clear(); st.extras.clear(); (st.expired, st.error) = (true, Some(format!("its document is more than {} min old", EXPIRE_S / 60)));
+    } else { (st.trips, st.extras, st.expired, st.error) = (trips, extras, false, None); }
     publish(app, &mut feeds, true);
 }
 
-/// One snapshot of what every source in use reported: the primary sources (SIRI-ET) before the others.
+/// One snapshot of what every source in use reported: primary sources (SIRI-ET) before others.
 fn snapshot_of(tt: &Timetable, sources: &[SourceState]) -> Option<Arc<LiveSnapshot>> {
     let live: Vec<&SourceState> = sources.iter().filter(|s| s.live()).collect();
     if live.is_empty() { return None; }
@@ -160,7 +115,7 @@ fn snapshot_of(tt: &Timetable, sources: &[SourceState]) -> Option<Arc<LiveSnapsh
     Some(Arc::new(b.build_indexed(tt)))
 }
 
-/// Publish the snapshot (made anew when `data` changed) and the metadata into `app.live`.
+/// Publish the snapshot (rebuilt when `data` changed) and per-feed metadata into `app.live`.
 fn publish(app: &App, feeds: &mut Feeds, data: bool) {
     let tt = &app.tt;
     if data { feeds.snapshot = snapshot_of(tt, &feeds.sources); }
@@ -170,26 +125,18 @@ fn publish(app: &App, feeds: &mut Feeds, data: bool) {
         let of: Vec<&SourceState> = feeds.sources.iter().filter(|s| s.src.feed as usize == f).collect();
         if !of.is_empty() { by_feed.insert(feed.id.clone(), meta_of(tt, &of, snap, Some(f as FeedIdx))); }
     }
-    let meta = meta_of(tt, &feeds.sources.iter().collect::<Vec<_>>(), snap, None);
-    let view = feeds.snapshot.clone().map(|s| s as Arc<dyn LiveView>);
-    {
-        let mut live = app.live.write();
-        (live.meta, live.by_feed) = (meta, by_feed);
-        if data { live.view = view; }
-    }
+    let (meta, view) = (meta_of(tt, &feeds.sources.iter().collect::<Vec<_>>(), snap, None), feeds.snapshot.clone().map(|s| s as Arc<dyn LiveView>));
+    { let mut live = app.live.write(); (live.meta, live.by_feed) = (meta, by_feed); if data { live.view = view; } }
     if data { app.bump_live(); }
 }
 
-fn dropped_error(f: &SourceState) -> Option<String> {
-    f.error.clone().or_else(|| f.expired.then(|| format!("no current data for {} min: its data was dropped", EXPIRE_S / 60)))
-}
-
+fn dropped_error(f: &SourceState) -> Option<String> { f.error.clone().or_else(|| f.expired.then(|| format!("no current data for {} min: its data was dropped", EXPIRE_S / 60))) }
 fn status(f: &SourceState) -> FeedStatus {
     // polled_at: when it last answered, also after its data was dropped
     FeedStatus { name: f.src.kind.as_str(), source: f.src.def.id, updated_at: f.meta.as_ref().map(|m| m.timestamp), polled_at: f.ok_at, journeys: f.live().then_some(f.journeys), matched: f.live().then_some(f.trips.len()), error: dropped_error(f) }
 }
 
-/// The metadata of `sources`: of timetable feed `feed`'s, or of all (`None`).
+/// Metadata of `sources`: of timetable feed `feed`'s, or of all (`None`).
 fn meta_of(tt: &Timetable, sources: &[&SourceState], snap: Option<&LiveSnapshot>, feed: Option<FeedIdx>) -> RealtimeMeta {
     let live = |kind: FeedKind| sources.iter().any(|s| s.src.kind == kind && s.live());
     let source = match (live(FeedKind::SiriEt), live(FeedKind::GtfsRt)) {
@@ -197,11 +144,7 @@ fn meta_of(tt: &Timetable, sources: &[&SourceState], snap: Option<&LiveSnapshot>
     };
     let in_use: Vec<&&SourceState> = sources.iter().filter(|s| s.live()).collect();
     let (updated_at, trips, extras) = match (snap, in_use.is_empty()) {
-        (Some(snap), false) => (
-            in_use.iter().filter_map(|s| s.meta.as_ref().map(|m| m.timestamp)).max(),
-            Some(feed.map_or_else(|| snap.len(), |f| snap.iter().filter(|(_, t, _)| tt.trip_feed(*t) == f).count())),
-            Some(in_use.iter().map(|s| s.extras.len()).sum()),
-        ),
+        (Some(snap), false) => (in_use.iter().filter_map(|s| s.meta.as_ref().map(|m| m.timestamp)).max(), Some(feed.map_or_else(|| snap.len(), |f| snap.iter().filter(|(_, t, _)| tt.trip_feed(*t) == f).count())), Some(in_use.iter().map(|s| s.extras.len()).sum())),
         _ => (None, None, None),
     };
     RealtimeMeta { enabled: !sources.is_empty(), source, updated_at, trips, extras, error: sources.iter().filter(|f| !f.live()).find_map(|f| dropped_error(f)), feeds: sources.iter().map(|s| status(s)).collect() }
@@ -209,9 +152,7 @@ fn meta_of(tt: &Timetable, sources: &[&SourceState], snap: Option<&LiveSnapshot>
 
 fn failed(app: &App, src: &ConfiguredSource, e: String) {
     eprintln!("live: {}: fetch failed: {e}", src.def.id);
-    let mut feeds = app.feeds.lock();
-    feeds.source_mut(src).error = Some(e);
-    publish(app, &mut feeds, false);
+    let mut feeds = app.feeds.lock(); feeds.source_mut(src).error = Some(e); publish(app, &mut feeds, false);
 }
 
 /// A source whose data has not been current for this long ([`current_at`]) is dropped from the snapshot: its delays
@@ -232,14 +173,13 @@ fn expire(app: Arc<App>) {
         .expect("spawn live expiry thread");
 }
 
-/// Drop the data of the sources not current for [`EXPIRE_S`] at `now`; whether any was.
+/// Drop the data of sources not current for [`EXPIRE_S`] at `now`; whether any was.
 fn drop_old(feeds: &mut Feeds, now: i64) -> bool {
     let mut any = false;
     for f in &mut feeds.sources {
         if !f.expired && f.current_at().is_some_and(|t| now - t > EXPIRE_S) {
             eprintln!("live: {}: no current data for {} min, dropping it until a current document comes", f.src.def.id, EXPIRE_S / 60);
-            f.trips.clear();
-            f.extras.clear();
+            f.trips.clear(); f.extras.clear();
             (f.journeys, f.expired, any) = (0, true, true);
         }
     }
@@ -291,49 +231,26 @@ mod tests {
         ConfiguredSource { def, feed: 0, kind: feed_kind_of(def.format).unwrap(), url: def.url.into(), key: None, policy: PollPolicy::of(&def.poll), bit: region::live_bit(id), replay: None }
     }
 
+    /// Dropped stale feed metadata and frozen-document expiry (freshness uses `min(polled_at, document_at)`).
     #[test]
-    fn meta_tells_a_dropped_feed() {
-        let tt = Timetable::default();
-        let mut feeds = Feeds::default();
+    fn dropped_feed_and_frozen_document_expiry() {
+        let (tt, mut feeds, t0) = (Timetable::default(), Feeds::default(), 1_795_260_000);
         let s = feeds.source_mut(&source("siri-et"));
-        s.ok_at = Some(1_795_260_000);
-        s.journeys = 13_000;
-        s.meta = Some(FeedMeta { timestamp: 1_795_260_000, journeys: 13_000, source: "siri-et", feed_version: String::new() });
+        (s.ok_at, s.journeys, s.meta) = (Some(t0), 13_000, Some(FeedMeta { timestamp: t0, journeys: 13_000, source: "siri-et", feed_version: String::new() }));
         feeds.snapshot = snapshot_of(&tt, &feeds.sources);
-        let all: Vec<&SourceState> = feeds.sources.iter().collect();
-        let m = meta_of(&tt, &all, feeds.snapshot.as_deref(), None);
-        assert_eq!((m.source.as_deref(), m.error.as_deref()), (Some("siri-et"), None));
-        assert_eq!(m.updated_at, Some(1_795_260_000));
-        assert_eq!(m.feeds[0].source, "siri-et");
-        // 30 minutes without current data: dropped
-        assert!(!drop_old(&mut feeds, 1_795_260_000 + EXPIRE_S));
-        assert!(drop_old(&mut feeds, 1_795_260_001 + EXPIRE_S));
+        let m = meta_of(&tt, &feeds.sources.iter().collect::<Vec<_>>(), feeds.snapshot.as_deref(), None);
+        assert_eq!((m.source.as_deref(), m.error.as_deref(), m.updated_at, m.feeds[0].source), (Some("siri-et"), None, Some(t0), "siri-et"));
+        assert!(!drop_old(&mut feeds, t0 + EXPIRE_S) && drop_old(&mut feeds, t0 + EXPIRE_S + 1));
         feeds.snapshot = snapshot_of(&tt, &feeds.sources);
         assert!(feeds.snapshot.is_none(), "no source in use: timetable only");
-        let all: Vec<&SourceState> = feeds.sources.iter().collect();
-        let m = meta_of(&tt, &all, feeds.snapshot.as_deref(), None);
-        assert_eq!(m.source, None, "no feed in use");
-        assert!(m.error.as_deref().unwrap().contains("dropped"), "{:?}", m.error);
-        assert!(m.updated_at.is_none());
-        let f = &m.feeds[0];
-        assert_eq!((f.journeys, f.matched), (None, None));
-        assert_eq!(f.polled_at, Some(1_795_260_000), "when it last answered");
-        assert!(f.error.is_some());
-    }
-
-    /// A source that answers every minute with the same old document is not current: its time is its document's.
-    #[test]
-    fn a_frozen_document_is_dropped_though_the_source_answers() {
+        let m = meta_of(&tt, &feeds.sources.iter().collect::<Vec<_>>(), feeds.snapshot.as_deref(), None);
+        assert_eq!((m.source.as_deref(), m.updated_at, m.feeds[0].journeys, m.feeds[0].matched, m.feeds[0].polled_at), (None, None, None, None, Some(t0)));
+        assert!(m.error.as_deref().unwrap().contains("dropped") && m.feeds[0].error.is_some());
+        // Frozen document answered recently is still dropped by its document timestamp; doc=0 uses poll time.
         let mut feeds = Feeds::default();
         let s = feeds.source_mut(&source("delfi-rt"));
-        let frozen = 1_795_260_000;
-        s.meta = Some(FeedMeta { timestamp: frozen, journeys: 1, source: "gtfs-rt", feed_version: String::new() });
-        // polled a minute ago, every minute since the document was written
-        s.ok_at = Some(frozen + EXPIRE_S + 60);
-        assert_eq!(current_at(s.ok_at, Some(frozen)), Some(frozen));
-        assert!(drop_old(&mut feeds, frozen + EXPIRE_S + 120));
-        // (a document without a time of its own is as current as its poll)
-        assert_eq!(current_at(Some(100), Some(0)), Some(100));
-        assert_eq!(current_at(None, Some(100)), None);
+        (s.meta, s.ok_at) = (Some(FeedMeta { timestamp: t0, journeys: 1, source: "gtfs-rt", feed_version: String::new() }), Some(t0 + EXPIRE_S + 60));
+        assert_eq!((current_at(s.ok_at, Some(t0)), current_at(Some(100), Some(0)), current_at(None, Some(100))), (Some(t0), Some(100), None));
+        assert!(drop_old(&mut feeds, t0 + EXPIRE_S + 120));
     }
 }

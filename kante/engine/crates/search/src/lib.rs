@@ -122,11 +122,8 @@ pub use official::{Official, PlaceStats};
 pub use osm::{read_parts, RawData};
 pub use pictures::Pictures;
 
-/// Schema tag of the index file ([`save`], [`load`]). `search-v15` compacts locality ids to `u16`,
-/// delta-encodes house coordinates from their street, and interns `PoiInfo` records and brand logos.
-/// `search-v14` stores independent regional station vocabularies with rail and name qualifier flags.
-/// `search-v13` uses a fixed station prominence scale. `search-v12` routes postcodes by locality.
-/// `search-v11` stores the station name masks, separate feed vocabularies and a regional word directory.
+/// Schema tag of the index file ([`save`], [`load`]). `search-v15`: `u16` loc ids, delta house coords, interned `PoiInfo`/logos;
+/// `v11..v14`: regional station vocabularies, rail/qualifier flags, fixed station scale, locality-routed postcodes, station name masks.
 /// `search-v5`: tokens drop decomposed marks and fold more letters (ý ž š ł ẞ, č ř …)
 /// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
 /// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
@@ -253,62 +250,44 @@ impl PoiInfo {
     }
 
     /// (One from an index of the older layout has the first nine fields: the others are empty.)
-    pub(crate) fn decode(s: &str) -> Option<PoiInfo> {
-        Self::decode_with_logos(s, None)
-    }
+    pub(crate) fn decode(s: &str) -> Option<PoiInfo> { Self::decode_with_logos(s, None) }
 
     /// Decode an interned `PoiInfo` string whose logo field stores an index into `logos`.
     pub(crate) fn decode_with_logos(s: &str, logos: Option<&Pool>) -> Option<PoiInfo> {
         if s.is_empty() { return None; }
         let mut f = s.split('\x1f').map(str::to_string);
         let mut next = || f.next().unwrap_or_default();
-        let (cuisine, diet, opening_hours, website, phone, image, wikidata, brand_wikidata, stars, wheelchair, raw_logo) =
-            (next(), next(), next(), next(), next(), next(), next(), next(), next(), next(), next());
-        let logo = logos.filter(|_| !raw_logo.is_empty()).and_then(|pool| raw_logo.parse::<usize>().ok().filter(|&i| i < pool.len()).map(|i| pool.str(i).to_string())).unwrap_or(raw_logo);
+        let (cuisine, diet, opening_hours, website, phone, image, wikidata, brand_wikidata, stars, wheelchair, raw) = (next(), next(), next(), next(), next(), next(), next(), next(), next(), next(), next());
+        let logo = logos.filter(|_| !raw.is_empty()).and_then(|p| raw.parse::<usize>().ok().filter(|&i| i < p.len()).map(|i| p.str(i).to_string())).unwrap_or(raw);
         Some(PoiInfo { cuisine, diet, opening_hours, website, phone, image, wikidata, brand_wikidata, stars, wheelchair, logo })
     }
 }
 
 /// Deduplicates encoded `PoiInfo` records and interns repeated brand logo URLs into a shared pool.
-pub(crate) struct PoiInfoInterner {
-    logo_ids: rustc_hash::FxHashMap<Box<str>, u32>,
-    info_ids: rustc_hash::FxHashMap<Box<str>, u32>,
-    pub(crate) infos: Pool,
-}
+pub(crate) struct PoiInfoInterner { logo_ids: rustc_hash::FxHashMap<Box<str>, u32>, info_ids: rustc_hash::FxHashMap<Box<str>, u32>, pub(crate) infos: Pool }
 
 impl PoiInfoInterner {
     pub(crate) fn new(logos: &Pool) -> Self {
-        let logo_ids = (0..logos.len()).map(|i| (logos.str(i).into(), i as u32)).collect();
         let (mut infos, mut info_ids) = (Pool::new(), rustc_hash::FxHashMap::default());
-        infos.push(b"");
-        info_ids.insert("".into(), 0);
-        Self { logo_ids, info_ids, infos }
+        infos.push(b""); info_ids.insert("".into(), 0);
+        Self { logo_ids: (0..logos.len()).map(|i| (logos.str(i).into(), i as u32)).collect(), info_ids, infos }
     }
 
-    /// Intern `raw` (a `\x1f`-separated `PoiInfo`), replacing any logo URL with its index in `logos`
-    /// and stripping trailing empty fields. Empty records always map to id 0.
+    /// Intern `raw` (`\x1f`-separated `PoiInfo`), mapping logos into `logos` and stripping trailing empties (empty -> 0).
     pub(crate) fn intern(&mut self, raw: &str, logos: &mut Pool) -> u32 {
         if raw.is_empty() { return 0; }
         let mut parts = [""; PoiInfo::FIELDS];
         for (slot, val) in parts.iter_mut().zip(raw.split('\x1f')) { *slot = val; }
         let logo_buf;
         if !parts[10].is_empty() {
-            let lid = self.logo_ids.get(parts[10]).copied().unwrap_or_else(|| {
-                let id = logos.len() as u32;
-                logos.push(parts[10].as_bytes());
-                self.logo_ids.insert(parts[10].into(), id);
-                id
-            });
-            logo_buf = lid.to_string();
-            parts[10] = &logo_buf;
+            let lid = self.logo_ids.get(parts[10]).copied().unwrap_or_else(|| { let id = logos.len() as u32; logos.push(parts[10].as_bytes()); self.logo_ids.insert(parts[10].into(), id); id });
+            logo_buf = lid.to_string(); parts[10] = &logo_buf;
         }
         let Some(last) = parts.iter().rposition(|p| !p.is_empty()) else { return 0 };
         let compact = parts[..=last].join("\x1f");
         if let Some(&id) = self.info_ids.get(compact.as_str()) { return id; }
         let id = self.infos.len() as u32;
-        self.infos.push(compact.as_bytes());
-        self.info_ids.insert(compact.into_boxed_str(), id);
-        id
+        self.infos.push(compact.as_bytes()); self.info_ids.insert(compact.into_boxed_str(), id); id
     }
 }
 
@@ -410,15 +389,11 @@ impl Grid {
         for (y, x, id) in cells {
             if prev != Some((y, x)) {
                 while g.rows.len() <= y as usize { g.rows.push(g.cols.len() as u32); }
-                g.cols.push(x);
-                g.off.push(g.items.len() as u32);
-                prev = Some((y, x));
+                g.cols.push(x); g.off.push(g.items.len() as u32); prev = Some((y, x));
             }
             g.items.push(id);
         }
-        g.rows.push(g.cols.len() as u32);
-        g.off.push(g.items.len() as u32);
-        g
+        g.rows.push(g.cols.len() as u32); g.off.push(g.items.len() as u32); g
     }
 
     /// Cell coordinates of `p`; may lie outside the grid.
@@ -739,15 +714,11 @@ impl SearchIndex {
         };
         for part in &self.parts {
             let st = part.stats();
-            total.stations += st.stations;
-            total.places += st.places;
-            total.streets += st.streets;
-            total.houses += st.houses;
-            total.tokens += st.tokens;
-            total.localities += st.localities;
-            total.street_points += st.street_points;
-            total.heavy_prefixes += st.heavy_prefixes;
-            total.heap_bytes += st.heap_bytes;
+            total = Stats {
+                stations: total.stations + st.stations, places: total.places + st.places, streets: total.streets + st.streets,
+                houses: total.houses + st.houses, tokens: total.tokens + st.tokens, localities: total.localities + st.localities,
+                street_points: total.street_points + st.street_points, heavy_prefixes: total.heavy_prefixes + st.heavy_prefixes, heap_bytes: total.heap_bytes + st.heap_bytes,
+            };
         }
         total
     }
@@ -766,12 +737,9 @@ impl SearchIndex {
         &self.sources
     }
 
-    /// Regional coverage for GetMeta. Only advertise a loaded places index.
+    /// Regional coverage for GetMeta (only loaded places) and register check.
     pub fn covers(&self, region: &str) -> bool { self.region_indexes(region).any(|ix| !ix.street_doc.is_empty() || !ix.poi_code.is_empty()) }
-    /// Only regions with a register get the corresponding address feature.
     pub fn has_register(&self, region: &str) -> bool { self.region_indexes(region).any(|ix| ix.sources.iter().any(|s| s == "register")) }
-    /// The parts of places of `region` (`kante_core::region`): those whose country is one of its countries. A part
-    /// without a country (a standalone index, `search-cli`'s) is of no region.
     fn region_indexes<'a>(&'a self, region: &'a str) -> impl Iterator<Item = &'a Self> {
         self.indexes().filter(move |ix| !ix.split && ix.country.and_then(|c| kante_core::region::of_country(c.code())).is_some_and(|r| r.id == region))
     }
@@ -788,30 +756,20 @@ impl SearchIndex {
 
     /// Display name of document `i` (for benchmarks and debugging).
     pub fn doc_name(&self, mut i: usize) -> &str {
-        for ix in self.indexes() {
-            if i < ix.kind.len() { return ix.strs.str(i).split('\x1f').next().unwrap_or(""); }
-            i -= ix.kind.len();
-        }
+        for ix in self.indexes() { if i < ix.kind.len() { return ix.strs.str(i).split('\x1f').next().unwrap_or(""); } i -= ix.kind.len(); }
         ""
     }
-
-    #[inline]
-    pub(crate) fn house_pos_on(&self, h: usize, base: LatLon) -> LatLon {
+    #[inline] pub(crate) fn house_pos_on(&self, h: usize, base: LatLon) -> LatLon {
         let [dlat, dlon] = self.h_dpos[h];
-        if dlat != HOUSE_POS_OUTLIER { LatLon { lat: base.lat + dlat as i32, lon: base.lon + dlon as i32 } }
-        else { self.h_ov_pos[self.h_ov_idx.binary_search(&(h as u32)).expect("house outlier missing")] }
+        if dlat != HOUSE_POS_OUTLIER { LatLon { lat: base.lat + dlat as i32, lon: base.lon + dlon as i32 } } else { self.h_ov_pos[self.h_ov_idx.binary_search(&(h as u32)).expect("house outlier missing")] }
     }
-
-    #[inline]
-    pub(crate) fn house_pos(&self, h: usize) -> LatLon {
+    #[inline] pub(crate) fn house_pos(&self, h: usize) -> LatLon {
         let [dlat, dlon] = self.h_dpos[h];
         if dlat == HOUSE_POS_OUTLIER { return self.h_ov_pos[self.h_ov_idx.binary_search(&(h as u32)).expect("house outlier missing")]; }
         let d = self.street_doc[self.house_off.partition_point(|&o| o <= h as u32) - 1] as usize;
         LatLon { lat: self.lat[d] + dlat as i32, lon: self.lon[d] + dlon as i32 }
     }
-
-    #[inline]
-    pub(crate) fn poi_info_at(&self, rank: usize) -> Option<PoiInfo> {
+    #[inline] pub(crate) fn poi_info_at(&self, rank: usize) -> Option<PoiInfo> {
         let id = *self.poi_info_id.get(rank)? as usize;
         (id != 0).then(|| PoiInfo::decode_with_logos(self.poi_info.str(id), Some(&self.poi_logos))).flatten()
     }

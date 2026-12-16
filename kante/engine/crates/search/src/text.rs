@@ -163,24 +163,15 @@ pub fn tokenize_query(s: &str, out: &mut Toks) {
     }
 }
 
-/// Keep a slash number or range together in an address. The house
-/// index uses the normalized spelling ("19-21/7" and "19 - 21/7" both
-/// become "19 21 7"). An ordinary space still separates number and postcode.
+/// Keep a slash number or range together ("19-21/7" and "19 - 21/7" -> "19 21 7"); ordinary spaces still split.
 pub fn tokenize_address_query(s: &str, out: &mut Toks) {
     let mut words = s.split_whitespace().peekable();
     while let Some(word) = words.next() {
         if word.starts_with(|c: char| c.is_ascii_digit()) && word.contains(['/', '-', '–']) {
             let n = normalize(word);
-            if n.contains(' ') && is_house_number(&n) {
-                out.push(&n);
-                continue;
-            }
+            if n.contains(' ') && is_house_number(&n) { out.push(&n); continue; }
         }
-        if words.peek().is_some() {
-            tokenize_into(word, out);
-        } else {
-            tokenize_query(word, out);
-        }
+        if words.peek().is_some() { tokenize_into(word, out); } else { tokenize_query(word, out); }
     }
 }
 
@@ -248,15 +239,10 @@ const ALIASES: &[(&str, &str)] = &[
     ("pl", "place"),
     ("pl", "platz"),
     ("imp", "impasse"),
-    ("vienna", "wien"),
-    ("vienne", "wien"),
-    ("munich", "munchen"),
-    ("cologne", "koln"),
-    ("nuremberg", "nurnberg"),
+    ("vienna", "wien"), ("vienne", "wien"), ("munich", "munchen"), ("cologne", "koln"), ("nuremberg", "nurnberg"),
 ];
 
-// These station abbreviations also match unrelated businesses
-// ("Subway BHF"). Use them in every station vocabulary.
+// Station abbreviations also match unrelated businesses ("Subway BHF"): used in station vocabularies.
 const EXTRA: &[(&str, &str)] = &[
     ("bf", "bahnhof"), ("bf", "bhf"), ("bhf", "bf"), ("bahnhof", "bhf"), ("bahnhof", "bf"),
     ("hb", "hauptbahnhof"), ("hb", "hbf"), ("hbf", "hauptbahnhof"), ("hauptbahnhof", "hbf"),
@@ -267,8 +253,7 @@ const EXTRA: &[(&str, &str)] = &[
 pub fn aliases(extended: bool) -> &'static [(String, String)] {
     static T: OnceLock<Vec<(String, String)>> = OnceLock::new();
     static DACH: OnceLock<Vec<(String, String)>> = OnceLock::new();
-    let table = if extended { &DACH } else { &T };
-    table.get_or_init(|| {
+    (if extended { &DACH } else { &T }).get_or_init(|| {
         ALIASES
             .iter()
             .chain(if extended { EXTRA } else { &[] })
@@ -311,23 +296,12 @@ pub fn within1(q: &[u8], t: &[u8], prefix: bool) -> bool {
         || (qr.len() >= 2 && tr.len() >= 2 && qr[0] == tr[1] && qr[1] == tr[0] && eq(&qr[2..], &tr[2..]))
 }
 
-/// In a transposition a typed ß moves as one letter even though it
-/// occupies two bytes in the folded vocabulary ("Deßien" vs "Deißen").
+/// In a transposition a typed ß moves as one letter though folded to two bytes ("Deßien" vs "Deißen").
 pub fn swap_ss(q: &[u8]) -> Vec<Vec<u8>> {
     let mut words = Vec::new();
-    for (i, pair) in q.windows(2).take(40).enumerate() {
-        if pair == b"ss" {
-            if i > 0 {
-                let mut w = q.to_vec();
-                w[i - 1..i + 2].rotate_left(1);
-                words.push(w);
-            }
-            if i + 2 < q.len() {
-                let mut w = q.to_vec();
-                w[i..i + 3].rotate_right(1);
-                words.push(w);
-            }
-        }
+    for (i, _) in q.windows(2).take(40).enumerate().filter(|(_, p)| *p == b"ss") {
+        if i > 0 { let mut w = q.to_vec(); w[i - 1..i + 2].rotate_left(1); words.push(w); }
+        if i + 2 < q.len() { let mut w = q.to_vec(); w[i..i + 3].rotate_right(1); words.push(w); }
     }
     words
 }
@@ -335,9 +309,7 @@ pub fn swap_ss(q: &[u8]) -> Vec<Vec<u8>> {
 /// Does this canonical token look like a house number ("3", "12a", "7bis")?
 pub fn is_house_number(t: &str) -> bool {
     let b = t.as_bytes();
-    if b.len() <= 24 && t.contains(' ') {
-        return t.split(' ').all(is_house_number);
-    }
+    if b.len() <= 24 && t.contains(' ') { return t.split(' ').all(is_house_number); }
     if b.is_empty() || b.len() > 7 || !b[0].is_ascii_digit() {
         return false;
     }
