@@ -26,6 +26,10 @@ import app.omniroute.santiago.incoming.sharedIn
 import app.omniroute.santiago.incoming.sharedInApprovedLink
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.sharing.readShareLink
+import app.omniroute.santiago.storage.ClassicStorage
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import app.omniroute.santiago.system.Position
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.sports.Sport
@@ -33,6 +37,7 @@ import app.omniroute.santiago.sports.SportsSpeed
 import app.omniroute.santiago.sports.toSportsFix
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.SantiagoTheme
+import app.omniroute.santiago.ui.OpeningClassic
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -74,6 +79,8 @@ class MainActivity : ComponentActivity() {
     private var queuedIntent: Intent? = null
     private var restoringKey: String? = null
     private var switching = false
+    private val showClassicProgress = mutableStateOf(false)
+    private var classicLaunch: kotlinx.coroutines.Job? = null
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (hasLocation()) listenForLocation()
         val next = pending
@@ -113,7 +120,10 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            SantiagoTheme(user.language, dark) { Santiago(model, dark) }
+            SantiagoTheme(user.language, dark) {
+                Santiago(model, dark)
+                if (showClassicProgress.value) OpeningClassic { classicLaunch?.cancel() }
+            }
         }
 
         lifecycleScope.launch {
@@ -252,12 +262,32 @@ class MainActivity : ComponentActivity() {
     private fun openClassic(target: Intent) {
         if (switching) return
         switching = true
-        lifecycleScope.launch {
-            SportsSpeed.flush()
-            model.settings.captureCommunitySettings(this@MainActivity)
-            val synced = model.storage.sync(this@MainActivity, true)
-            if (!synced) model.tell("Settings could not be synchronized. Saved data is still on this device.")
-            if (!isFinishing && !isDestroyed) classic.launch(target)
+        // Queue this after the input event, even if the provider is already warm.
+        classicLaunch = lifecycleScope.launch(Dispatchers.Main) {
+            var launched = false
+            val progress = launch {
+                delay(350)
+                showClassicProgress.value = true
+            }
+            try {
+                SportsSpeed.flush()
+                model.settings.captureCommunitySettings(this@MainActivity)
+                val synced = model.storage.sync(this@MainActivity, true)
+                if (!ClassicStorage.ready) {
+                    model.tell("The classic map could not start. Please try again.")
+                    return@launch
+                }
+                if (!synced) model.tell("Settings could not be synchronized. Saved data is still on this device.")
+                if (!isFinishing && !isDestroyed) {
+                    classic.launch(target)
+                    launched = true
+                }
+            } finally {
+                progress.cancel()
+                classicLaunch = null
+                showClassicProgress.value = false
+                if (!launched) switching = false
+            }
         }
     }
 

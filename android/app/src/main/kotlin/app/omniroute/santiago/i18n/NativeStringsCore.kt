@@ -79,6 +79,8 @@ Retry || Erneut versuchen || Réessayer || Riprova
 Map || Karte || Carte || Mappa
 Map. Drag with two fingers to move. Pinch to zoom. || Karte. Zum Verschieben mit zwei Fingern ziehen. Zum Zoomen die Finger spreizen oder zusammenführen. || Carte. Faites glisser deux doigts pour vous déplacer. Écartez-les ou rapprochez-les pour zoomer. || Mappa. Trascina con due dita per spostarti. Allarga o avvicina le dita per ingrandire o ridurre.
 Could not load the map. Check your connection. || Die Karte konnte nicht geladen werden. Verbindung prüfen. || La carte n’a pas pu être chargée. Vérifiez votre connexion. || Impossibile caricare la mappa. Verifica la connessione.
+Opening the classic map… || Klassische Karte wird geöffnet… || Ouverture de la carte classique… || Apertura della mappa classica…
+The classic map could not start. Please try again. || Die klassische Karte konnte nicht geöffnet werden. Versuche es erneut. || Impossible d’ouvrir la carte classique. Veuillez réessayer. || Impossibile aprire la mappa classica. Riprova.
 Classic map || Klassische Karte || Carte classique || Mappa classica
 # Library
 Add a place || Ort hinzufügen || Ajouter un lieu || Aggiungi un luogo

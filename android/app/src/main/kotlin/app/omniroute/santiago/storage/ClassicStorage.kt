@@ -6,6 +6,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewOutcomeReceiver
+import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
+import kotlinx.coroutines.asExecutor
 import java.io.ByteArrayInputStream
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
@@ -25,10 +31,26 @@ internal object ClassicStorage {
     private const val CHUNK = 64 * 1024
     private const val MAX_PAYLOAD = 12 * 1024 * 1024
 
+    private val startup = ClassicStartup()
+    val ready get() = startup.ready
+
+    // Initialize only on first import or a Classic handoff. Creating the first
+    // WebView synchronously inside the button listener can time out input dispatch.
+    internal suspend fun prepare(context: Context): Boolean = startup.await { complete ->
+        WebViewCompat.startUpWebView(
+            context.applicationContext, WebViewStartUpConfig.Builder(Dispatchers.IO.asExecutor()).build(),
+            object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+                override fun onResult(result: WebViewStartUpResult) = complete(true)
+                override fun onError(error: WebViewStartupException) = complete(false)
+            },
+        )
+    }
+
     suspend fun exchange(
         context: Context,
         use: suspend (Map<String, String?>, suspend (Map<String, String?>) -> Boolean) -> Boolean,
     ): Boolean {
+        if (!prepare(context)) return false
         val web = WebView(context)
         return try {
             web.settings.apply {

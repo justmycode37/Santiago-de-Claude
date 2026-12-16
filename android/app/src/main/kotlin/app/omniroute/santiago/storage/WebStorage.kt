@@ -45,13 +45,20 @@ internal class WebStorage(context: Context) {
             // If launching Classic succeeds but the import/export fails, returning
             // must still retry the read, including after process death.
             if (enteringWeb) prefs.edit().putBoolean("visiting", true).remove(FAILURES).apply()
-            try {
+            val attempts = prefs.getInt(FAILURES, 0)
+            val synced = try {
                 ClassicStorage.exchange(context) { web, commit -> reconcile(web, enteringWeb, commit) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 false
             }
+            // A provider failure or a timeout may happen before reconcile gets
+            // a snapshot. Count that attempt too, without double counting partial imports.
+            if (!synced && !enteringWeb && prefs.getInt(FAILURES, 0) == attempts) {
+                prefs.edit().putInt(FAILURES, attempts + 1).apply()
+            }
+            synced
         }
     }
 
