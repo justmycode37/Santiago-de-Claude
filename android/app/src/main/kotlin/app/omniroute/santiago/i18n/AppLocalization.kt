@@ -624,6 +624,22 @@ object AppLocalization {
         Follow.translate = ::translate
     }
 
+    /** The phone's language list in preference order (`"de-CH"`, `"en-US"`), read on-device only. */
+    fun deviceLanguageTags(): List<String> {
+        val tags = runCatching {
+            val locales = android.content.res.Resources.getSystem().configuration.locales
+            (0 until locales.size()).map { locales.get(it).toLanguageTag() }
+        }.getOrNull().orEmpty()
+        return tags.ifEmpty { listOf(java.util.Locale.getDefault().toLanguageTag()) }
+    }
+
+    /**
+     * Language to offer from the phone's settings, or `null`. Never changes the active language or the Google Translate
+     * consent: callers show it as a suggestion; non-[DeviceLanguageSuggestion.offline] codes still need explicit opt-in.
+     */
+    fun suggestedLanguage(context: Context, preferOffline: Boolean = false): DeviceLanguageSuggestion? =
+        suggestDeviceLanguage(deviceLanguageTags(), engine(context).languageCatalog(), preferOffline)
+
     /** Active Google Translate code (`"en"`, `"de"`, `"fr"`, `"it"`, `"es"`, `"zh-CN"`, ...). */
     val language: String
         get() = engineInstance?.currentLanguage ?: "en"

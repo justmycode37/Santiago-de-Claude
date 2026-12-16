@@ -213,3 +213,39 @@ fun buildLanguageEntries(
     }.getOrElse { Collator.getInstance(Locale.ENGLISH) }
     return entries.sortedWith { a, b -> collator.compare(a.localizedName, b.localizedName) }
 }
+
+/** Swiss locale tags that map to a bundled language when the device has no better match (Swiss German, Walser, Romansh). */
+private val SWISS_LOCALE_FALLBACKS: Map<String, String> = mapOf("gsw" to "de", "wae" to "de", "rm" to "de")
+
+/**
+ * A language the app may offer on first launch, derived on-device from the phone's language list.
+ * [offline] is true for English, German, French and Italian: they need no Google Translate and no consent.
+ * Anything else is only ever a suggestion; selecting it and Google Translate consent stay with the user.
+ */
+data class DeviceLanguageSuggestion(val code: String, val offline: Boolean)
+
+/**
+ * Suggests the app language for [deviceLanguageTags] (ordered by device preference, `"de-CH"`, `"gsw-CH"`, `"es-ES"`).
+ * Returns `null` when no tag maps to a supported language, so callers keep the product default (English).
+ * Pure and offline: nothing is sent anywhere and nothing is applied; the caller decides what to do with it.
+ *
+ * Preference order: the first device language that maps to a supported code wins; Swiss-specific tags fall back to German.
+ * With [preferOffline], a lower-ranked device language that is bundled beats a higher-ranked one that would need Google Translate.
+ */
+fun suggestDeviceLanguage(
+    deviceLanguageTags: List<String>,
+    catalog: Map<String, String> = DEFAULT_LANGUAGES,
+    preferOffline: Boolean = false,
+): DeviceLanguageSuggestion? {
+    val supported = catalog.keys
+    val resolved = ArrayList<String>(deviceLanguageTags.size)
+    for (tag in deviceLanguageTags) {
+        val direct = resolveLanguageCode(tag, supported)
+        val code = direct
+            ?: SWISS_LOCALE_FALLBACKS[tag.trim().replace('_', '-').substringBefore('-').lowercase(Locale.ROOT)]
+                ?.takeIf { it in supported }
+        if (code != null && code !in resolved) resolved.add(code)
+    }
+    val pick = if (preferOffline) resolved.firstOrNull { isBundledLanguage(it) } ?: resolved.firstOrNull() else resolved.firstOrNull()
+    return pick?.let { DeviceLanguageSuggestion(it, isBundledLanguage(it)) }
+}

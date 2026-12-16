@@ -218,7 +218,6 @@ internal val SUPPLEMENTARY_OFFLINE_WORDS: Map<String, Map<String, String>> = map
         "Google Translate is off · showing English" to "Google Traduction est désactivé · affichage en anglais",
         "Use Google Translate" to "Utiliser Google Traduction",
         "Use Google Translate?" to "Utiliser Google Traduction ?",
-        "Turn off Google Traduction" to "Désactiver Google Traduction",
         "Turn off Google Translate" to "Désactiver Google Traduction",
         "English, German, French and Italian are included in the app and work offline. Other languages translate static app labels with Google Translate and cache them on this device. Stop, line and place names and anything you type are never sent." to
             "L’anglais, l’allemand, le français et l’italien sont inclus dans l’application et fonctionnent hors ligne. Les autres langues traduisent uniquement les libellés statiques de l’interface via Google Traduction et les gardent sur cet appareil. Les noms d’arrêts, de lignes et de lieux ainsi que vos saisies ne sont jamais envoyés.",
@@ -329,8 +328,18 @@ internal val SUPPLEMENTARY_OFFLINE_WORDS: Map<String, Map<String, String>> = map
 )
 
 internal object TranslationAssets {
+    private val bundledNativeWords: Map<String, Map<String, String>> by lazy {
+        OFFLINE_DICTIONARY_LANGUAGES.associateWith { language ->
+            // Native-screen dictionary (`NativeOfflineDictionary`) first; the hand-written supplement wins over it.
+            LinkedHashMap(NativeOfflineDictionary.words(language)).apply {
+                putAll(SUPPLEMENTARY_OFFLINE_WORDS[language].orEmpty())
+            }
+        }
+    }
+
+    /** Bundled words available synchronously, before any asset IO: native dictionary plus supplement. */
     fun immediateOfflineDictionary(language: String): Map<String, String> =
-        SUPPLEMENTARY_OFFLINE_WORDS[language].orEmpty()
+        bundledNativeWords[language].orEmpty()
 
     /** Reads `assets/languages.json`, falling back to [DEFAULT_LANGUAGES] if unavailable. */
     fun loadLanguages(assets: TranslationAssetSource): Map<String, String> {
@@ -342,11 +351,11 @@ internal object TranslationAssets {
 
     /**
      * Loads the bundled offline dictionary for `"de"`, `"fr"`, or `"it"`, combining
-     * [SUPPLEMENTARY_OFFLINE_WORDS] with `public/i18n-<hash>/<language>.json` (where the JSON asset wins).
+     * [NativeOfflineDictionary] and [SUPPLEMENTARY_OFFLINE_WORDS] with `public/i18n-<hash>/<language>.json` (where the JSON asset wins).
      */
     fun loadOfflineDictionary(assets: TranslationAssetSource, language: String): Map<String, String> {
         if (language !in OFFLINE_DICTIONARY_LANGUAGES) return emptyMap()
-        val merged = HashMap<String, String>(SUPPLEMENTARY_OFFLINE_WORDS[language].orEmpty())
+        val merged = HashMap<String, String>(immediateOfflineDictionary(language))
         val jsonText = readFirstExisting(assets, candidateDictionaryPaths(assets, language)) ?: return merged
         val words = runCatching { JSONObject(jsonText) }.getOrNull() ?: return merged
         val keys = words.keys()
@@ -368,6 +377,10 @@ internal object TranslationAssets {
     fun loadStaticAllowlist(assets: TranslationAssetSource): Set<String> {
         val out = LinkedHashSet<String>()
         for (key in BUILTIN_STATIC_UI_KEYS) {
+            if (TranslateRules.isSafeStaticKey(key)) out.add(key)
+        }
+        // Static native UI keys we translate offline are equally safe to machine-translate for other languages.
+        for (key in NativeOfflineDictionary.keys) {
             if (TranslateRules.isSafeStaticKey(key)) out.add(key)
         }
         val raw = readFirstExisting(assets, listOf("translation-keys.json"))
