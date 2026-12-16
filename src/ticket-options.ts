@@ -1,7 +1,7 @@
 // The ways to pay for a journey besides SBB's ticket page, and which pass of the traveller's covers it. Plain functions
 // on what the app already has (a ride's stops with a position, its mode and operator, and the travel profile in
 // pricing-history.ts), no page: tools/test_ticket_options.mts runs them. app/ticket-chooser.ts draws the chooser; the
-// SBB link itself is app/journey-actions.ts. docs/journeys.md ("More ways to pay") and docs/external-services.md.
+// SBB link itself is app/journey-actions.ts. docs/journeys.md ("More ways to buy") and docs/external-services.md.
 
 /** [longitude, latitude], as the journey's ride steps carry their stops. */
 export type LonLat = readonly [number, number];
@@ -83,7 +83,8 @@ export interface TicketOption {
   /** 'sbb' (the deep link), 'fairtiq', 'easyride', or the network's id. */
   id: string;
   label: string;
-  /** What it is, in a few words; says when the link opens the page or app and not the trip. */
+  /** What it is, in a few words (a fixed English text, which the app's own translations have). None but SBB's link
+   *  carries the trip: the sheet says so once. */
   note: string;
   url: string;
 }
@@ -96,9 +97,9 @@ export function ticketOptions(sbbUrl: string | null, network: TicketNetwork | nu
   if (!sbbUrl) return [];
   return [
     { id: 'sbb', label: 'SBB', note: 'This connection, ready to buy on sbb.ch', url: sbbUrl },
-    ...(network ? [{ id: network.id, label: network.name, note: `${network.opens}; the trip is not sent`, url: network.url }] : []),
-    { id: 'fairtiq', label: 'FAIRTIQ', note: 'Check-in app: the fare is worked out after the ride; the trip is not sent', url: 'https://fairtiq.com/en/how-it-works' },
-    { id: 'easyride', label: 'EasyRide', note: 'Check-in in the SBB app; the trip is not sent', url: 'https://www.sbb.ch/en/travel-information/apps/sbb-mobile/easyride.html' },
+    ...(network ? [{ id: network.id, label: network.name, note: network.opens, url: network.url }] : []),
+    { id: 'fairtiq', label: 'FAIRTIQ', note: 'Check-in app: the fare is worked out after the ride', url: 'https://fairtiq.com/en/how-it-works' },
+    { id: 'easyride', label: 'EasyRide', note: 'Check-in in the SBB app', url: 'https://www.sbb.ch/en/travel-information/apps/sbb-mobile/easyride.html' },
   ];
 }
 
@@ -123,7 +124,8 @@ export function gaCovers(rides: readonly RideFacts[]): boolean {
   return rides.length > 0 && rides.every((r) => GA_MODES.has(r.mode) && !NOT_GA.test(`${r.operator || ''} ${r.line || ''}`));
 }
 
-export type Coverage = { kind: 'ga' | 'regional' | 'half'; text: string };
+/** `name`: the network, for a regional pass (said before the text). */
+export type Coverage = { kind: 'ga' | 'regional' | 'half'; text: string; name?: string };
 /** What to say of the traveller's passes for this trip, or null (nothing to say, never a guess):
  *  - a GA that covers every ride: "Covered by your GA";
  *  - a regional pass of the network the trip lies in: that it is in their pass's network ("check your zones": the
@@ -131,7 +133,7 @@ export type Coverage = { kind: 'ga' | 'regional' | 'half'; text: string };
  *  - a Half Fare Travelcard: that the price is the Half Fare price. */
 export function coverage(passes: Passes, rides: readonly RideFacts[], network: TicketNetwork | null): Coverage | null {
   if (passes.ga && gaCovers(rides)) return { kind: 'ga', text: 'Covered by your GA' };
-  if (network && passes.regional === network.id) return { kind: 'regional', text: `In your ${network.name} pass's network: check that your zones cover it` };
+  if (network && passes.regional === network.id) return { kind: 'regional', name: network.name, text: 'In the network of your regional travelcard: check that your zones cover it' };
   if (passes.halfFare) return { kind: 'half', text: 'Half Fare price' };
   return null;
 }

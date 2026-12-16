@@ -3,6 +3,8 @@
 // Pure functions, offline. Exit code 1 on any failure.
 //
 //   node tools/test_ticket_options.mts
+import { PRICING_HISTORY } from '../src/pricing-history.ts';
+import { useBackend } from '../src/store.ts';
 import { NETWORKS, coverage, gaCovers, networkById, networkOf, ticketOptions, type LonLat } from '../src/ticket-options.ts';
 
 let passed = 0, failed = 0;
@@ -50,7 +52,7 @@ check(none[0].id === 'sbb' && none[0].url === sbb, 'SBB first, with the deep lin
 check(none.map((o) => o.id).join() === 'sbb,fairtiq,easyride', 'then FAIRTIQ and EasyRide');
 check(zvv.map((o) => o.id).join() === 'sbb,zvv,fairtiq,easyride' && zvv[1].label === 'ZVV', 'the network of the trip comes after SBB');
 check(ticketOptions(null, networkById('zvv')!).length === 0, 'no SBB link (a walk only): nothing to buy');
-check(zvv.slice(1).every((o) => /^https:\/\//.test(o.url) && !o.url.includes('Z%C3%BCrich') && !o.url.includes('?') && /not sent/.test(o.note)), 'the others carry nothing of the trip, and say so');
+check(zvv.slice(1).every((o) => /^https:\/\//.test(o.url) && !o.url.includes('Z%C3%BCrich') && !o.url.includes('?')), 'the others carry nothing of the trip');
 
 console.log('the GA');
 const rail = { mode: 'rail', operator: 'Schweizerische Bundesbahnen SBB', line: 'IC 8' }, bus = { mode: 'bus', operator: 'PostAuto Schweiz AG', line: '71' };
@@ -66,10 +68,25 @@ check(coverage({ ga: true }, [rail], null)?.text === 'Covered by your GA', 'a GA
 check(coverage({ ga: true, halfFare: true }, [rail], zv)?.kind === 'ga', 'a GA before the others');
 check(coverage({ ga: true }, [rail, { mode: 'cableway' }], null) === null, 'a GA that does not cover every ride, and nothing else held: nothing');
 check(coverage({ ga: true, halfFare: true }, [rail, { mode: 'boat' }], null)?.kind === 'half', 'a GA that does not cover it, with a Half Fare: the Half Fare price');
-check(coverage({ regional: 'zvv' }, [rail], zv)?.kind === 'regional' && /ZVV/.test(coverage({ regional: 'zvv' }, [rail], zv)!.text) && /zones/.test(coverage({ regional: 'zvv' }, [rail], zv)!.text), 'a ZVV pass on a trip in the ZVV: in its network, check the zones (no claim of cover)');
+check(coverage({ regional: 'zvv' }, [rail], zv)?.kind === 'regional' && coverage({ regional: 'zvv' }, [rail], zv)!.name === 'ZVV' && /zones/.test(coverage({ regional: 'zvv' }, [rail], zv)!.text), 'a ZVV pass on a trip in the ZVV: in its network, check the zones (no claim of cover)');
 check(coverage({ regional: 'zvv' }, [rail], networkById('libero')!) === null && coverage({ regional: 'zvv' }, [rail], null) === null, 'a ZVV pass elsewhere, or where the network is not known: nothing');
 check(coverage({ halfFare: true }, [rail], null)?.text === 'Half Fare price', 'a Half Fare: the Half Fare price');
 check(coverage({}, [rail], zv) === null && coverage({ ga: false, halfFare: false, regional: null }, [rail], zv) === null, 'nothing held: nothing');
+
+console.log('the passes kept in the profile (Settings › Personal preferences)');
+{
+  const kept = new Map<string, string>();
+  useBackend({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); }, removeItem: (k) => { kept.delete(k); } });
+  check(PRICING_HISTORY.profile().hasGA === undefined && PRICING_HISTORY.profile().regionalPass === undefined, 'none held at first');
+  check(PRICING_HISTORY.setGA(true) && PRICING_HISTORY.profile().hasGA === true, 'a GA is kept');
+  check(PRICING_HISTORY.setHalfFare(true) && PRICING_HISTORY.profile().hasGA === true && PRICING_HISTORY.profile().hasHalfFare === true, 'beside the Half Fare');
+  check(PRICING_HISTORY.setRegionalPass('zvv') && PRICING_HISTORY.profile().regionalPass === 'zvv', 'a regional pass is kept by its network');
+  check(!PRICING_HISTORY.setRegionalPass('ZVV 1; drop') && PRICING_HISTORY.profile().regionalPass === 'zvv', 'a word that is not a network id is refused');
+  check(PRICING_HISTORY.setRegionalPass('') && PRICING_HISTORY.profile().regionalPass === undefined && PRICING_HISTORY.profile().hasGA === true, 'none again, the rest stays');
+  kept.set('pricing-profile-v1', JSON.stringify({ hasGA: 'yes', regionalPass: 7, hasHalfFare: true }));
+  check(PRICING_HISTORY.profile().hasGA === undefined && PRICING_HISTORY.profile().regionalPass === undefined && PRICING_HISTORY.profile().hasHalfFare === true, 'a stored value of the wrong kind is dropped');
+  useBackend(undefined);
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
