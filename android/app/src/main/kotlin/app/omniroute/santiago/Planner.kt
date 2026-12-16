@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.incoming.Incoming
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
@@ -17,6 +18,7 @@ import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.search.*
 import app.omniroute.santiago.sharing.*
+import app.omniroute.santiago.sports.SportsTripRequest
 import app.omniroute.santiago.storage.*
 import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.system.hasLocation
@@ -34,10 +36,11 @@ internal sealed interface Panel {
     data class Search(val start: Boolean, val role: String? = null) : Panel
     data class Info(val place: Place) : Panel
     data class Board(val station: Place, val platform: String? = null) : Panel
-    data class TripInfo(val request: TripRequest) : Panel
+    data class TripInfo(val request: TripRequest, val quayId: String? = null) : Panel
     data class Station(val id: String, val from: String? = null, val to: String? = null,
-                       val fromSector: String? = null, val toSector: String? = null) : Panel
-    data class Addon(val id: String, val selected: Place? = null) : Panel
+                       val fromSector: String? = null, val toSector: String? = null,
+                       val boarding: BoardingCoaches? = null) : Panel
+    data class Addon(val id: String, val selected: Place? = null, val sportsTrip: SportsTripRequest? = null) : Panel
     data object Results : Panel
     data object Details : Panel
     data object Nearby : Panel
@@ -137,6 +140,10 @@ internal class Planner @JvmOverloads constructor(
     private var linkJob: Job? = null
     private var locateTimeout: Job? = null
     private var lastRequest: PlanRequest? = null
+    // A shared link may supply its own options. Compare the user's preferences
+    // at planning time, not those link options, when returning from settings.
+    private var plannedPreferences: Pair<PlanOptions, Boolean>? = null
+    private fun routingPreferences() = settings.prefs.options() to settings.prefs.lessOutside
     private var lastLocationWrite = 0L
 
     init {
@@ -149,8 +156,13 @@ internal class Planner @JvmOverloads constructor(
     suspend fun initialize(context: Context) {
         if (storage.needsImport && !storage.sync(context, false)) tell("Could not read earlier settings. They are still on this device.")
         settings.load()
+        settings.applyCommunitySettings(context)
+        satellite = storage["mapView"] == "satellite"
         library.load()
-        if (ready) return
+        if (ready) {
+            refreshChangedPreferences()
+            return
+        }
         settings.startPoint()?.let { center = it; zoom = 15.0 }
         move(center, zoom, animate = false)
         if (!settings.onboarded) push(Panel.Intro)
@@ -158,6 +170,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun push(next: Panel) {
+        if (next is Panel.Addon && next.id in setOf("events", "places")) settings.toggleOverlays(true)
         if (panel != next) stack.add(next)
         sheetFraction = when (next) {
             is Panel.Board, is Panel.TripInfo, Panel.Details -> .57f
@@ -178,7 +191,10 @@ internal class Planner @JvmOverloads constructor(
             Panel.Results -> clearResult()
             Panel.Details -> highlightedLeg = null
             is Panel.TripInfo -> trip = null
-            is Panel.Addon -> { trails = emptyList(); pins = emptyList(); tapped = null }
+            is Panel.Addon -> {
+                if (old.id == "events" || old.id == "places") settings.captureCommunitySettings(getApplication())
+                trails = emptyList(); pins = emptyList(); tapped = null
+            }
             is Panel.Search -> { searchReply = null; pins = emptyList() }
             is Panel.Info -> { pinJob?.cancel(); pins = emptyList() }
             else -> Unit
@@ -189,7 +205,26 @@ internal class Planner @JvmOverloads constructor(
             else if (panel is Panel.Board) move((panel as Panel.Board).station.pos, maxOf(zoom, 15.5))
         }
         sheetFraction = if (panel == Panel.FollowRide) .32f else .52f
+        if (old == Panel.Settings || panel == Panel.Results || panel == Panel.Details) refreshChangedPreferences()
         return true
+    }
+
+    private fun refreshChangedPreferences() {
+        if (plannedPreferences == null || plannedPreferences == routingPreferences()) return
+        if (destination == null || Panel.FollowRide in stack) return
+        // Hide the stale option immediately even if getting a fresh GPS fix
+        // requires another permission request.
+        home()
+        route()
+    }
+
+    fun applyTravelPreferences(next: Preferences) {
+        val replan = destination != null && (next.options() to next.lessOutside) != routingPreferences()
+        settings.update(next)
+        if (replan) {
+            home()
+            route()
+        } else back()
     }
 
     fun collapse() { sheetFraction = .12f }
@@ -205,9 +240,13 @@ internal class Planner @JvmOverloads constructor(
         plannedFrom = null
         plannedTo = null
         lastRequest = null
+        travelOptions = null
+        plannedPreferences = null
     }
 
     fun home() {
+        if (stack.any { it is Panel.Addon && (it.id == "events" || it.id == "places") })
+            settings.captureCommunitySettings(getApplication())
         pinJob?.cancel()
         linkJob?.cancel()
         locateTimeout?.cancel()
@@ -340,7 +379,7 @@ internal class Planner @JvmOverloads constructor(
     fun choose(place: Place, start: Boolean = false, role: String? = null) {
         if (role != null) {
             if (!library.savePlace(place, role)) tell("Could not save this place.")
-            back()
+            if (panel is Panel.Search) back()
             return
         }
         if (settings.prefs.searchHistory) library.remember(place)
@@ -391,11 +430,28 @@ internal class Planner @JvmOverloads constructor(
         }
         val place = saved.destination ?: return
         val search = panel as? Panel.Search
-        if (saved.origin != null && search?.start == false && search.role == null) {
+        if (saved.origin != null && search?.start != true && search?.role == null) {
             origin = saved.origin
             onboard = null
+            time = null
+            arriveBy = false
         }
         choose(place, search?.start == true, search?.role)
+    }
+
+    fun launchShortcut(key: String, id: String? = null) {
+        resetRoute()
+        when (key) {
+            "home", "work" -> {
+                val saved = library.places.find { it.role == key }
+                if (saved == null) search(false, role = key) else choose(saved.place)
+            }
+            "recent" -> {
+                val item = library.recents.find { it.id == id && it.destination != null }
+                if (item == null || !settings.prefs.searchHistory) search(false)
+                else startFromHistory(item)
+            }
+        }
     }
 
     fun swap() {
@@ -474,14 +530,20 @@ internal class Planner @JvmOverloads constructor(
         destination = request.to.endpoint(state.to)
         time = null
         arriveBy = false
-        route()
+        route(custom = request.options.takeIf { request.hasOptions() })
     }
 
     fun updateTime(seconds: Int?, arrive: Boolean) {
         time = seconds
         arriveBy = arrive && seconds != null
+        if (seconds != null) settings.rememberTimeMode(arrive)
         if (panel == Panel.Time) back()
         if (destination != null) route()
+    }
+
+    fun selectMap(satellite: Boolean) {
+        this.satellite = satellite
+        storage["mapView"] = if (satellite) "satellite" else "map"
     }
 
     fun route(shared: SharedJourney? = null, custom: PlanOptions? = null) {
@@ -501,6 +563,7 @@ internal class Planner @JvmOverloads constructor(
         plannedFrom = from
         plannedTo = to
         travelOptions = options
+        plannedPreferences = routingPreferences()
         lastRequest = request
         push(Panel.Results)
         loading = true
@@ -509,15 +572,18 @@ internal class Planner @JvmOverloads constructor(
             val prefs = settings.prefs
             try {
                 val keep = shared?.let { s -> { j: Journey -> matchesShare(j, s) } }
-                var result = client.planJourneys(request, prefs.lessOutside, keep)
+                var result = client.planJourneys(request, prefs.lessOutside, keep, context = getApplication())
                 var chosen = shared?.let { s -> result.journeysList.find { matchesShare(it, s) } }
                 if (shared != null && chosen == null && shared.rides.isNotBlank()) {
                     val retry = request.toBuilder().setTime(request.time + if (request.arriveBy) 900 else -900)
                     if (shared.hasOptions() && !prefs.needsStepFree && !prefs.noEscalators) retry.setOptions(shared.options)
-                    val other = try { client.planJourneys(retry.build(), prefs.lessOutside, keep) } catch (_: IOException) { null }
+                    val other = try {
+                        client.planJourneys(retry.build(), prefs.lessOutside, keep, context = getApplication())
+                    } catch (_: IOException) { null }
                     chosen = other?.journeysList?.find { matchesShare(it, shared) }
                     if (chosen != null && other != null) {
                         lastRequest = retry.build()
+                        travelOptions = retry.options
                         result = other
                     } else tell("That connection is no longer available. Here are the alternatives.")
                 }
@@ -546,7 +612,8 @@ internal class Planner @JvmOverloads constructor(
         loading = true
         planJob = viewModelScope.launch {
             try {
-                val next = client.planJourneys(request.toBuilder().setPage(cursor).build(), settings.prefs.lessOutside)
+                val next = client.planJourneys(request.toBuilder().setPage(cursor).build(), settings.prefs.lessOutside,
+                    context = getApplication())
                 plan = mergeJourneyPage(current, next, cursor == current.earlier, active, settings.prefs.lessOutside)
                 active = plan?.journeysList?.firstOrNull { it.sameAs(active) } ?: active
             } catch (e: IOException) { tell(e.readable()) }

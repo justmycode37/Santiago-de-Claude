@@ -98,7 +98,8 @@ fun FollowSheet(
     val legs = state.journey.legsList
     val leg = legs.getOrNull(state.legIndex)
     val needsReroute = state.offRoute || state.missedLeg != null || FollowNotice.CANCELLED in state.notices ||
-        FollowNotice.CHANGE_TOO_TIGHT in state.notices || FollowNotice.OTHER_VEHICLE in state.notices
+        FollowNotice.STOP_SKIPPED in state.notices || FollowNotice.CHANGE_TOO_TIGHT in state.notices ||
+        FollowNotice.OTHER_VEHICLE in state.notices
 
     Column(
         modifier
@@ -199,6 +200,7 @@ private fun NoticeCard(state: FollowState, onReroute: () -> Unit) {
         state.offRoute -> tr("You are off the route.")
         state.missedLeg != null -> tr("Your ride has left without you.")
         FollowNotice.CANCELLED in state.notices -> tr("A ride on this journey is cancelled.")
+        FollowNotice.STOP_SKIPPED in state.notices -> tr("This stop or journey is no longer available.")
         FollowNotice.CHANGE_TOO_TIGHT in state.notices -> tr("Not enough time to change.")
         else -> tr("Looks like you are on another vehicle.")
     }
@@ -277,9 +279,11 @@ private fun RideCard(r: RideLeg, state: FollowState, now: Long) {
                     )
                 }
                 val togo = state.stopsToGo
+                val exit = state.journey.getLegs(state.journey.exitIndex(state.legIndex)).ride
                 Text(
-                    if (state.getOffNext) tr("Get off at the next stop")
-                    else "${tr("Get off at")} ${r.to.quay.stationName}" + (togo?.let { " · $it ${tr("stops")}" } ?: ""),
+                    if (exit.to.skipped || exit.cancelled) tr("This stop or journey is no longer available.")
+                    else if (state.getOffNext) tr("Get off at the next stop")
+                    else "${tr("Get off at")} ${exit.to.quay.stationName}" + (togo?.let { " · $it ${tr("stops")}" } ?: ""),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (state.getOffNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )

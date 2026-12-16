@@ -1,0 +1,77 @@
+package app.omniroute.santiago.tracking
+
+import kante.v1.Coord
+import kante.v1.Journey
+import kante.v1.OnboardRef
+import kante.v1.PlaceRef
+import kante.v1.PlanOptions
+import kante.v1.PlanRequest
+import kante.v1.Trip
+import kante.v1.WalkRequest
+import java.util.Base64
+
+/**
+ * One immutable routing snapshot for manual replans, detected rides and automatic walk reroutes.
+ * A change replaces the snapshot even after A → B → A. Requests retained by the old snapshot can
+ * therefore be dropped by identity, including stale failures that would put planning into backoff.
+ */
+internal class FollowRouting(val options: PlanOptions) {
+    fun updated(next: PlanOptions) = if (next == options) this else FollowRouting(next)
+
+    // Store the message itself. Optional false/zero and repeated fields are meaningful to Kante.
+    fun encode(): String = Base64.getEncoder().encodeToString(options.toByteArray())
+
+    private fun plan(journey: Journey, to: String, now: Long): PlanRequest.Builder? {
+        val last = journey.legsList.lastOrNull() ?: return null
+        val destination = PlaceRef.newBuilder()
+        when {
+            last.hasWalk() && last.walk.to.hasPos() ->
+                destination.setPos(last.walk.to.pos).setName(last.walk.to.name.ifEmpty { to })
+            last.hasRide() -> {
+                val q = last.ride.to.quay
+                if (!q.hasPos() && q.stationId.isEmpty()) return null
+                if (q.hasPos()) destination.setPos(q.pos)
+                if (q.stationId.isNotEmpty()) destination.setId(q.stationId)
+                destination.setName(q.stationName.ifEmpty { to })
+            }
+            else -> return null
+        }
+        return PlanRequest.newBuilder().setTo(destination).setTime((now / 1000).toInt()).setOptions(options)
+    }
+
+    fun replan(state: FollowState, lastFix: Coord?, now: Long): PlanRequest? {
+        val b = plan(state.journey, state.to, now) ?: return null
+        val leg = state.journey.legsList.getOrNull(state.legIndex)
+        if (leg != null && leg.hasRide() && !leg.ride.cancelled && state.onBoard && !state.offRoute && state.missedLeg == null) {
+            b.setOnboard(OnboardRef.newBuilder().setTripId(leg.ride.tripId).setServiceDate(leg.ride.serviceDate))
+        } else {
+            val pos = state.position ?: lastFix ?: return null
+            b.setFrom(PlaceRef.newBuilder().setPos(pos))
+        }
+        return b.build()
+    }
+
+    fun fromVehicle(journey: Journey, to: String, trip: Trip, nextSeq: Int?, now: Long): PlanRequest? =
+        plan(journey, to, now)?.setOnboard(
+            OnboardRef.newBuilder().setTripId(trip.tripId).setServiceDate(trip.serviceDate)
+                .apply { nextSeq?.let { setNextSeq(it) } }
+        )?.build()
+
+    fun walk(a: WalkRerouter.Ask, now: Long): WalkRequest =
+        WalkRequest.newBuilder()
+            .setFrom(PlaceRef.newBuilder().setPos(a.from.coord()).apply { a.heading?.let { setHeading(it.toFloat()) } })
+            .setTo(PlaceRef.newBuilder().apply {
+                a.to?.let { setPos(it.coord()) }
+                a.toQuay?.let { setQuay(it) }
+            })
+            .setTime((now / 1000).toInt())
+            .setOptions(options)
+            .apply { a.limitS?.let { setLimitS(it.toFloat()) } }
+            .build()
+
+    companion object {
+        fun decode(value: String?): PlanOptions? = value?.let {
+            runCatching { PlanOptions.parseFrom(Base64.getDecoder().decode(it)) }.getOrNull()
+        }
+    }
+}

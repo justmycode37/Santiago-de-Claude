@@ -209,7 +209,12 @@ public class RemindPlugin extends Plugin {
         if (until != null && until > 0) n.setTimeoutAfter(Math.max(60_000L, until - System.currentTimeMillis()));
         Notification built = n.build();
         if (Build.VERSION.SDK_INT >= 36) built = promoted(ctx, built, call.getString("chip", null));
-        NotificationManagerCompat.from(ctx).notify(ONGOING_ID, built);
+        try {
+            NotificationManagerCompat.from(ctx).notify(ONGOING_ID, built);
+        } catch (SecurityException revoked) {
+            // Permission may be revoked while building the live update. The
+            // trip still runs in the foreground with notifications turned off.
+        }
         call.resolve();
     }
 

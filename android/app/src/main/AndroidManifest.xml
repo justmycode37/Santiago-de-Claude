@@ -70,6 +70,7 @@
         <service android:name=".tracking.FollowService" android:foregroundServiceType="location" android:exported="false" />
         <receiver android:name=".RemindReceiver" android:exported="false" />
         <receiver android:name=".JourneyAlarm" android:exported="false" />
+        <receiver android:name=".tracking.FollowAlarm" android:exported="false" />
         <!-- The departures widget: a stop's next departures on the home screen. Not exported: Android's widget
              service and this app's own PendingIntents still reach it; other apps cannot point it at another stop
              or engine, or keep it asking. -->

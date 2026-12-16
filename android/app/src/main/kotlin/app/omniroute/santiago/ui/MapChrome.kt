@@ -195,14 +195,20 @@ internal fun Menu(model: Planner, modifier: Modifier = Modifier) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!model.satellite, { model.satellite = false }, { Text(tr("Map")) },
+                FilterChip(!model.satellite, { model.selectMap(false) }, { Text(tr("Map")) },
                     leadingIcon = { Icon(Icons.Rounded.Map, null, Modifier.size(18.dp)) })
-                FilterChip(model.satellite, { model.satellite = true }, { Text(tr("Satellite")) },
+                FilterChip(model.satellite, { model.selectMap(true) }, { Text(tr("Satellite")) },
                     leadingIcon = { Icon(Icons.Rounded.SatelliteAlt, null, Modifier.size(18.dp)) })
                 FilterChip(prefs.liveVehicles, { settings.update(prefs.copy(liveVehicles = !prefs.liveVehicles)) },
                     { Text(tr("Live vehicles")) }, leadingIcon = {
                         Icon(Icons.Rounded.Train, null, Modifier.size(18.dp))
                     })
+            }
+            val events = settings.addons["events"] == true
+            val places = settings.addons["places"] == true
+            if (events || places) {
+                val label = if (events && places) "Events and places" else if (events) "Events" else "Places"
+                Toggle(label, settings.overlays, icon = Icons.Rounded.Place, onChange = settings::toggleOverlays)
             }
             Entry(tr("Travel options"), Icons.Rounded.Tune, onClick = { open(Panel.Options) })
             Entry(tr("Already on board?"), Icons.Rounded.DirectionsTransit, onClick = { open(Panel.Onboard) })

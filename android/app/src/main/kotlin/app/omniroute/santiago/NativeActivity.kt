@@ -90,7 +90,8 @@ class NativeActivity : ComponentActivity() {
                             add(Manifest.permission.ACCESS_FINE_LOCATION)
                         }
                         if (Build.VERSION.SDK_INT >= 33 && (action is Effect.Reminder ||
-                            (action is Effect.Follow && model.settings.prefs.tripNotice)) && !canNotify()) {
+                            (action is Effect.Follow && (model.settings.prefs.tripNotice ||
+                                model.settings.prefs.alightBuzz))) && !canNotify()) {
                             add(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     }
@@ -159,23 +160,8 @@ class NativeActivity : ComponentActivity() {
                 val shared = runCatching { readShareLink("#$hash") }.getOrNull()
                 if (shared != null) model.openShared(shared) else model.tell("Invalid journey link")
             }
-            go == "home" || go == "work" -> {
-                val place = model.library.places.find { it.role == go }
-                if (place == null) model.search(false, role = go) else model.choose(place.place)
-            }
+            go == "home" || go == "work" || go == "recent" -> model.launchShortcut(go, uri.getQueryParameter("id"))
             go == "board" -> uri.getQueryParameter("id")?.let(model::station)
-            go == "recent" -> {
-                val id = uri.getQueryParameter("id")
-                val item = model.library.recents.find { it.id == id && it.destination != null }
-                if (item == null || !model.settings.prefs.searchHistory) model.search(false)
-                else {
-                    model.origin = item.origin
-                    model.onboard = null
-                    model.time = null
-                    model.arriveBy = false
-                    model.startFromHistory(item)
-                }
-            }
             go == "departures" -> if (hasLocation()) model.locate(Locate.Nearby) else model.push(Panel.Nearby)
             place != null -> model.openPlace(place, source.action == Intent.ACTION_SEND)
             go == "share" -> model.tell("No place found in what was shared.")
@@ -194,6 +180,7 @@ class NativeActivity : ComponentActivity() {
         if (switching) return
         switching = true
         lifecycleScope.launch {
+            model.settings.captureCommunitySettings(this@NativeActivity)
             val synced = model.storage.sync(this@NativeActivity, true)
             if (!synced) model.tell("Settings could not be synchronized. Saved data is still on this device.")
             if (!isFinishing && !isDestroyed) classic.launch(target)
@@ -225,7 +212,8 @@ class NativeActivity : ComponentActivity() {
             is Effect.Follow -> {
                 if (model.settings.addons["fares"] == true && model.settings.prefs.fareTracking)
                     recordTrip(this, effect.journey, effect.from, effect.to)
-                Follow.start(this, effect.journey, effect.from.name, effect.to.name)
+                Follow.start(this, effect.journey, effect.from.name, effect.to.name,
+                    model.travelOptions ?: model.settings.prefs.options())
                 model.lockPosition = true
                 model.faceForward = true
                 model.push(Panel.FollowRide)

@@ -145,6 +145,9 @@ internal class OtherVehicleDetector {
     /** The engine had no sensible journey from that trip: not again until `until` (ms). */
     fun failed(key: String, until: Long) { failed[key] = until }
 
+    /** The same trip may now yield a different journey. Keep vehicles you explicitly declined muted. */
+    fun routingChanged() { failed.clear() }
+
     fun blocked(key: String, now: Long) = key in dismissed || (failed[key] ?: 0) > now
 
     /** Whether `key` is a vehicle that was named, then dismissed. */

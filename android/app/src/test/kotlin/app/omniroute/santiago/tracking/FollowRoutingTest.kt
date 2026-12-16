@@ -1,0 +1,97 @@
+package app.omniroute.santiago.tracking
+
+import kante.v1.Hills
+import kante.v1.Mode
+import kante.v1.PlanOptions
+import kante.v1.Stairs
+import kante.v1.Trip
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FollowRoutingTest {
+    private val now = (TestTrips.T + 640) * 1000
+    private val options = PlanOptions.newBuilder()
+        .setWalkSpeed(0.72f).setWheelchair(true).setStairs(Stairs.STAIRS_NEVER).setEscalators(false)
+        .setHills(Hills.HILLS_AVOID).setFlatterChanges(false).setTransferMarginS(240)
+        .setMaxWalkMin(12.5f).setMaxTransfers(0).addModes(Mode.MODE_BUS).addModes(Mode.MODE_TRAM).build()
+    private val routing = FollowRouting(options)
+    private val journey = TestTrips.journey()
+    private val state = FollowState(journey, 1, TestTrips.stopB.coord(), null, onBoard = true)
+
+    @Test fun restorePreservesOptionalZeroFalseAndRepeatedFields() {
+        val parsed = FollowRouting.decode(routing.encode())!!
+        assertEquals(options, parsed)
+        assertTrue(parsed.hasMaxTransfers())
+        assertTrue(parsed.hasEscalators())
+        assertTrue(parsed.hasFlatterChanges())
+        assertEquals(2, parsed.modesCount)
+        val empty = PlanOptions.getDefaultInstance()
+        assertEquals(empty, FollowRouting.decode(FollowRouting(empty).encode()))
+        assertNull(FollowRouting.decode(null))
+        assertNull(FollowRouting.decode("invalid/bytes!"))
+        assertNull(FollowRouting.decode("AQ=="))
+    }
+
+    @Test fun manualPlanFromVehicleAndFromFootBothRespectSettings() {
+        val aboard = routing.replan(state, null, now)!!
+        assertEquals(options, aboard.options)
+        assertEquals(TestTrips.ride().tripId, aboard.onboard.tripId)
+        assertEquals(TestTrips.ride().serviceDate, aboard.onboard.serviceDate)
+        assertEquals(TestTrips.dest.coord(), aboard.to.pos)
+        assertEquals("Home", aboard.to.name)
+        assertEquals((now / 1000).toInt(), aboard.time)
+        val off = routing.replan(state.copy(offRoute = true), null, now)!!
+        assertEquals(options, off.options)
+        assertFalse(off.hasOnboard())
+        assertEquals(state.position, off.from.pos)
+        assertNull(routing.replan(state.copy(missedLeg = 1, position = null), null, now))
+    }
+
+    @Test fun alternativeRideKeepsNextStopDestinationAndSettings() {
+        val trip = Trip.newBuilder().setTripId("other").setServiceDate("20270115").build()
+        val request = routing.fromVehicle(journey.toBuilder().removeLegs(2).build(), "Home", trip, 5, now)!!
+        assertEquals(options, request.options)
+        assertEquals("other", request.onboard.tripId)
+        assertEquals("20270115", request.onboard.serviceDate)
+        assertEquals(5, request.onboard.nextSeq)
+        assertEquals("st:Gamma", request.to.id)
+        assertFalse(routing.fromVehicle(journey, "", trip, null, now)!!.onboard.hasNextSeq())
+    }
+
+    @Test fun walkingDetourKeepsPlatformCourseDeadlineAndSettings() {
+        val ask = WalkRerouter.Ask(0, TestTrips.access(), TestTrips.walkStart, 0.0, 75.0, TestTrips.stopA, "Alpha", 80, now)
+        val request = routing.walk(ask, now)
+        assertEquals(options, request.options)
+        assertEquals(ask.from.coord(), request.from.pos)
+        assertEquals(75f, request.from.heading, 0f)
+        assertEquals("Alpha", request.to.quay)
+        assertEquals(80f, request.limitS, 0f)
+        assertEquals((now / 1000).toInt(), request.time)
+        val onward = routing.walk(ask.copy(heading = null, limitS = null, toQuay = null), now)
+        assertFalse(onward.hasLimitS())
+        assertFalse(onward.from.hasHeading())
+        assertFalse(onward.to.hasQuay())
+    }
+
+    @Test fun roundTripSettingsChangeInvalidatesEvenEqualOldResponses() {
+        assertSame(routing, routing.updated(options.toBuilder().build()))
+        val next = routing.updated(options.toBuilder().setWalkSpeed(1.5f).build())
+        assertNotSame(routing, next)
+        assertNotSame(routing, next.updated(options))
+        assertEquals(1.5f, next.replan(state, null, now)!!.options.walkSpeed, 0f)
+    }
+
+    @Test fun changeForgetsPriorPlanningFailuresButKeepsExplicitDismissals() {
+        val detector = OtherVehicleDetector()
+        detector.failed("retry", now + 120_000)
+        detector.dismiss("declined")
+        detector.routingChanged()
+        assertFalse(detector.blocked("retry", now))
+        assertTrue(detector.blocked("declined", now))
+    }
+}

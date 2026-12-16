@@ -321,7 +321,8 @@ private fun ScanPrompt(
             when {
                 result.evidence == StopEvidence.CONFLICT -> Hint(cameraText(
                     "Sign and location disagree: the sign says “{1}”, {2} km from your GPS position.",
-                    place.name, String.format(Locale.getDefault(), "%.1f", place.distM / 1000f)), Sun)
+                    place.name, String.format(androidx.compose.ui.platform.LocalConfiguration.current.locales[0],
+                        "%.1f", place.distM / 1000f)), Sun)
                 result.evidence == StopEvidence.SIGN -> sideLine(result, null)?.let { Hint(it) }
                 result.visuallySimilar -> Hint(tr("Similar to its photos"))
                 sign?.text?.isNotBlank() == true -> Hint("“" + sign.text + "”")

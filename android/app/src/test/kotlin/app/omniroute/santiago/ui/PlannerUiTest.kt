@@ -45,6 +45,7 @@ class PlannerUiTest {
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
+    private val requests = java.util.concurrent.CopyOnWriteArrayList<PlanRequest>()
     private val bern = station("Bern", "7000", 46.9487, 7.4392)
     private val zurich = station("Zürich HB", "3000", 47.3782, 8.5402)
 
@@ -76,7 +77,13 @@ class PlannerUiTest {
                 val text = SearchRequest.parseFrom(b.readByteArray()).q
                 SearchResponse.newBuilder().addResults(if (text.startsWith("Ber")) bern else zurich).build()
             }
-            "Plan" -> offer()
+            "Plan" -> {
+                val b = Buffer()
+                req.body!!.writeTo(b)
+                b.skip(5)
+                requests += PlanRequest.parseFrom(b.readByteArray())
+                offer()
+            }
             "Departures" -> DeparturesResponse.newBuilder().setStation(bern).build()
             else -> throw java.io.IOException("Offline test has no fixture for $name")
         }
@@ -116,6 +123,67 @@ class PlannerUiTest {
         File(dest, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private fun awaitPlan() {
+        ui.waitUntil(12_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            model.plan != null || model.planError != null
+        }
+        ui.runOnIdle { assertNull(model.planError) }
+    }
+
+    @Test fun accessibilityChangesReplaceTheCurrentPlanEvenThroughSettings() {
+        ui.runOnIdle { model.origin = bern; model.choose(zurich) }
+        awaitPlan()
+        assertFalse(requests.last().options.wheelchair)
+        ui.runOnIdle { model.push(Panel.Menu); model.push(Panel.Settings) }
+        ui.onNodeWithText("Walking and accessibility").performClick()
+        ui.onNodeWithText("Wheelchair").performScrollTo().performClick()
+        ui.onNodeWithText("Show journey").performClick()
+        awaitPlan()
+        assertTrue(requests.last().options.wheelchair)
+        assertEquals(Stairs.STAIRS_NEVER, requests.last().options.stairs)
+        ui.runOnIdle {
+            assertEquals(listOf(Panel.Results), model.stack.toList())
+            model.push(Panel.Settings)
+            model.settings.reset()
+            model.back()
+        }
+        awaitPlan()
+        assertFalse(requests.last().options.wheelchair)
+    }
+
+    @Test fun shortcutsDiscardOldTimeStartAndOpenRoleEditor() {
+        ui.runOnIdle {
+            model.library.savePlace(zurich, "work")
+            model.library.remember(zurich, bern)
+            val recent = model.library.recents.single()
+            model.time = 1_900_000_000
+            model.arriveBy = true
+            model.origin = zurich
+            model.search(false, role = "home")
+            model.launchShortcut("recent", recent.id)
+            assertEquals(Panel.Results, model.panel)
+            assertNull(model.time)
+            assertFalse(model.arriveBy)
+            assertTrue(model.library.places.none { it.role == "home" })
+        }
+        awaitPlan()
+        assertEquals(bern.id, requests.last().from.id)
+        assertEquals(zurich.id, requests.last().to.id)
+        ui.runOnIdle {
+            model.time = 1_900_000_000
+            model.launchShortcut("work")
+            assertNull(model.time)
+            assertNull(model.origin)
+            assertNull(model.onboard)
+            assertEquals(zurich, model.destination)
+            model.resetRoute()
+            model.settings.update(model.settings.prefs.copy(searchHistory = false))
+            model.push(Panel.Saved)
+        }
+        ui.onNodeWithText("Search history").assertDoesNotExist()
+    }
+
     @Test fun launchAndMenu() {
         ui.onNodeWithText("Search places").assertIsDisplayed()
         ui.onNodeWithText("Your location").assertIsDisplayed()
@@ -152,10 +220,7 @@ class PlannerUiTest {
             assertEquals("Zürich HB", model.destination?.name)
             assertEquals(Panel.Results, model.panel)
         }
-        ui.waitUntil(12_000) {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            model.plan != null || model.planError != null
-        }
+        awaitPlan()
         ui.runOnIdle { assertNull(model.planError); assertEquals("trip-1", model.active!!.id) }
         screenshot("results")
         ui.onAllNodesWithText("IC 1", substring = true, useUnmergedTree = true).onLast().performClick()

@@ -21,6 +21,7 @@ internal object FollowText {
         "Get off, changes, a ride missed, off the route", "Stop", "Following your trip",
         "Trip in the background", "Keeps your position for the stop alert while the screen is off", "Update route", "No",
         "Looks like you are on",
+        "This stop or journey is no longer available.",
     )
 
     private val zone: ZoneId = ZoneId.of("Europe/Zurich")
@@ -54,6 +55,32 @@ internal object FollowText {
 
     fun line(r: RideLeg): String = lineLabel(r.line).ifEmpty { r.line.category }
 
+    /** Target of Android's countdown and live chip. Through services count down to the actual exit. */
+    fun target(s: FollowState, now: Long): Long? {
+        if (s.arrived || s.offRoute || s.missedLeg != null || s.arrivalMs?.let { now > it + 60_000 } == true) return null
+        val j = s.journey
+        val i = (s.legIndex.coerceAtLeast(0) until j.legsCount).firstOrNull { j.getLegs(it).hasRide() }
+        if (i != null) {
+            val end = j.exitIndex(i)
+            val exit = j.getLegs(end).ride
+            if ((i..end).any { j.getLegs(it).ride.cancelled } || exit.to.skipped || j.getLegs(i).ride.from.skipped) return null
+            return if (s.onBoard) {
+                if (i == end) s.legEndMs ?: exit.to.arrMs() else exit.to.arrMs()
+            } else s.nextDepMs ?: j.getLegs(i).ride.from.depMs()
+        }
+        return s.arrivalMs ?: s.legEndMs
+    }
+
+    fun chip(s: FollowState, now: Long, tr: (String) -> String): String? {
+        val at = target(s, now) ?: return null
+        val minutes = ((at - now) / 60_000.0).roundToInt()
+        return when {
+            minutes <= 0 -> tr("now")
+            minutes < 60 -> "$minutes ${tr("min")}"
+            else -> clock(at)
+        }
+    }
+
     /** The notification's title: what to do now. */
     fun title(s: FollowState, tr: (String) -> String): String {
         val leg = s.journey.legsList.getOrNull(s.legIndex)
@@ -65,8 +92,10 @@ internal object FollowText {
             leg.hasRide() -> {
                 val r = leg.ride
                 if (s.onBoard) {
-                    if (s.getOffNext) "${tr("Get off at the next stop")} · ${r.to.quay.stationName}"
-                    else "${line(r)} ${tr("to")} ${r.headsign} · ${tr("get off at")} ${r.to.quay.stationName}"
+                    val exit = s.journey.getLegs(s.journey.exitIndex(s.legIndex)).ride
+                    if (exit.to.skipped || exit.cancelled) tr("This stop or journey is no longer available.")
+                    else if (s.getOffNext) "${tr("Get off at the next stop")} · ${exit.to.quay.stationName}"
+                    else "${line(r)} ${tr("to")} ${r.headsign} · ${tr("get off at")} ${exit.to.quay.stationName}"
                 } else "${line(r)} ${tr("to")} ${r.headsign}"
             }
             else -> {
@@ -111,6 +140,7 @@ internal object FollowText {
             }
         }
         if (FollowNotice.CANCELLED in s.notices) parts += tr("A ride is cancelled")
+        if (FollowNotice.STOP_SKIPPED in s.notices) parts += tr("This stop or journey is no longer available.")
         if (FollowNotice.CHANGE_TOO_TIGHT in s.notices) parts += tr("Not enough time to change")
         if (FollowNotice.OTHER_VEHICLE in s.notices) parts += tr("On another vehicle?")
         if (s.offline) parts += tr("No connection")

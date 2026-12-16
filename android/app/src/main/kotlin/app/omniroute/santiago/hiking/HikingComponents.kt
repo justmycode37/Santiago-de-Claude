@@ -177,7 +177,7 @@ internal fun HikingSectionHeader(
     modifier: Modifier = Modifier,
 ) {
     Text(
-        text = title.uppercase(Locale.getDefault()),
+        text = title.uppercase(androidx.compose.ui.platform.LocalConfiguration.current.locales[0]),
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.5.sp,

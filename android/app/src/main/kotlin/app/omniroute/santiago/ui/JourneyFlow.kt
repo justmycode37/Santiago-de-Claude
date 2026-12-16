@@ -113,10 +113,12 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
     }
     BoardSheet(client = model.client, station = station, onClose = { model.back() },
         onTrip = { model.trip = null; model.push(Panel.TripInfo(it)) }, onDirections = { model.choose(it) },
+        onTripAt = { request, quay -> model.trip = null; model.push(Panel.TripInfo(request, quay)) },
         onStation = model::station, onWidget = {
             if (!context.pinBoard(station)) model.tell("Add the departures widget from your home screen.")
         }, modifier = modifier, initialPlatform = panel.platform,
         onModel = key?.let { id -> { model.push(Panel.Station(id, panel.platform)) } },
+        onModelAt = key?.let { id -> { from -> model.push(Panel.Station(id, from)) } },
         onFrom = { model.choose(station, true) }, onFavorite = { model.toggleFavorite(station) },
         saved = model.library.places.any { samePlace(it.place, station) })
 }
@@ -124,6 +126,11 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
 @Composable
 internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier = Modifier) {
     TripSheet(client = model.client, request = panel.request, onClose = { model.back() },
+        initialPlatform = panel.quayId,
+        onStation3D = if (model.settings.addons["station-3d"] == true) { quay, train ->
+            model.push(Panel.Station(quay.stationId, to = quay.label.takeIf(String::isNotBlank),
+                toSector = train?.pickSectors?.firstOrNull(), boarding = train))
+        } else null,
         onStation = { model.show(it.asPlace(), it.label.takeIf(String::isNotBlank)) },
         onRide = { ref ->
             val label = model.trip?.let { lineLabel(it.line) + " · " + it.headsign }.orEmpty()

@@ -79,16 +79,12 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
             items(library.trips) { trip ->
                 Group { TripEntry(trip, { model.openShared(trip.share) }, { remove = trip }) }
             }
-            if (library.recents.isNotEmpty()) item {
+            if (model.settings.prefs.searchHistory && library.recents.isNotEmpty()) item {
                 Section("Search history")
                 Group {
                     for (entry in library.recents) {
                         val name = listOfNotNull(entry.origin?.name, entry.destination?.name).joinToString(" → ")
                         Entry(name.ifBlank { tr(entry.label) }, Icons.Rounded.History, onClick = {
-                            if (entry.origin != null) {
-                                model.origin = entry.origin
-                                model.onboard = null
-                            }
                             model.startFromHistory(entry)
                         }) {
                             ActionIcon(Icons.Rounded.Close, "Remove") { library.forget(entry.id) }

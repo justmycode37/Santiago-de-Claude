@@ -51,7 +51,7 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
     }
     val moving = freshFix?.speed?.let { it >= 1f } == true && freshFix.bearing != null
     val bearing: Float? = when {
-        moving -> freshFix!!.bearing
+        moving -> freshFix.bearing
         step != null && (t == null || (!t.off && !t.snap.guess && !t.arrived)) -> Geo.bearingAlong(step.line, step.cum, kmIn)?.toFloat()
         else -> null
     }
@@ -70,10 +70,22 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
             else step.t0 != null && step.t1 != null && now >= step.t0!! && now < step.t1!!
             vehicleKm(step, now)?.let { vehicle = Geo.pointAtKm(step.line, step.cum, it) }
             if (onBoard) {
-                val k = (1 until step.stops.size).firstOrNull { step.stopKm[it] > kmIn + 0.03 && !step.stops[it].skipped } ?: (step.stops.size - 1)
-                nextStop = stopName(step.stops[k])
-                nextStopAt = step.stops[k].arrMs() ?: step.stops[k].depMs()
-                stopsToGo = step.stops.size - k
+                // Skip closed stops, count through the train changing its number, and never signal an exit
+                // merely because the first trip id ends. Keep the last stop while pulling into the platform.
+                var count = 0
+                val exit = m.journey.exitIndex(i)
+                for (j in i..exit) {
+                    val ride = m.steps[j] as RideStep
+                    for (k in 1 until ride.stops.size) {
+                        val stop = ride.stops[k]
+                        if (stop.skipped || (j == i && k != ride.stops.lastIndex && ride.stopKm[k] <= kmIn + 0.03)) continue
+                        if (count++ == 0) {
+                            nextStop = stopName(stop)
+                            nextStopAt = stop.arrMs() ?: stop.depMs()
+                        }
+                    }
+                }
+                stopsToGo = count
             } else {
                 nextStop = stopName(step.stops.first())
                 nextStopAt = step.t0
@@ -101,7 +113,8 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
     val notices = HashSet<FollowNotice>()
     if (t?.off == true) notices += FollowNotice.OFF_ROUTE
     if (t?.missed != null) notices += FollowNotice.MISSED
-    if (m.rides.any { it.index >= i && it.leg.cancelled }) notices += FollowNotice.CANCELLED
+    if (m.rides.any { it.index >= i && it.cancelled }) notices += FollowNotice.CANCELLED
+    if (m.rides.any { it.index >= i && m.skipsEndpoint(it) }) notices += FollowNotice.STOP_SKIPPED
     if (m.steps.drop(i).any { s -> s is FootStep && s.nextRide != null && s.index > 0 && tooTight(m, s) }) notices += FollowNotice.CHANGE_TOO_TIGHT
     if (x.otherVehicle && x.rideOffer == null) notices += FollowNotice.OTHER_VEHICLE
     if (arrived) notices.clear()
@@ -128,7 +141,8 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
         nextStop = nextStop,
         nextStopAtMs = nextStopAt,
         stopsToGo = stopsToGo,
-        getOffNext = onBoard && stopsToGo == 1,
+        getOffNext = onBoard && !arrived && t?.off != true && t?.missed == null && stopsToGo == 1 &&
+            step is RideStep && m.canAlight(step),
         legEndMs = legEnd,
         nextDepMs = nextDep,
         arrivalMs = m.end,

@@ -15,6 +15,7 @@ import app.omniroute.santiago.R
 internal object FollowNotifications {
     const val ONGOING_ID = 4101
     const val ALERT_ID = 4102
+    private const val GET_OFF_ID = 4103
     private const val CHANNEL_LIVE = "follow-live"
     private const val CHANNEL_ALERT = "follow-alerts"
     private const val CHANNEL_QUIET = "follow-quiet"
@@ -83,6 +84,7 @@ internal object FollowNotifications {
         val tr = Follow.translate
         val b = Notification.Builder(context, CHANNEL_LIVE)
             .setSmallIcon(R.drawable.ic_stat_trip)
+            .setColor(0xFF344D77.toInt())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_NAVIGATION)
@@ -90,23 +92,39 @@ internal object FollowNotifications {
             .setContentIntent(openApp(context))
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, tr("Stop"), stopIntent(context)).build())
         if (s == null) return b.setContentTitle(tr("Following your trip")).build()
-        b.setContentTitle(FollowText.title(s, tr)).setContentText(FollowText.body(s, now, tr))
-            .setStyle(Notification.BigTextStyle().bigText(FollowText.body(s, now, tr)))
+        val body = FollowText.body(s, now, tr)
+        b.setContentTitle(FollowText.title(s, tr)).setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
         // a countdown the system runs itself: no update a minute
-        val until = s.nextDepMs?.takeIf { !s.onBoard && it > now } ?: s.legEndMs?.takeIf { it > now && !s.arrived }
+        val until = FollowText.target(s, now)?.takeIf { it > now }
         if (until != null) b.setWhen(until).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
         else b.setShowWhen(false)
         if (!s.arrived) b.setProgress(1000, (s.tripProgress * 1000).toInt(), false)
+        if (!s.upcoming && !s.arrived) {
+            if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            if (Build.VERSION.SDK_INT >= 36) FollowText.chip(s, now, tr)?.let { promote(context, b, it) }
+        }
         return b.build()
+    }
+
+    /** A disabled Live Update or a device without support still gets the standard navigation notification. */
+    @android.annotation.TargetApi(36)
+    private fun promote(context: Context, b: Notification.Builder, chip: String) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (!manager.canPostPromotedNotifications()) return
+        b.setShortCriticalText(chip)
+        // API 36.0 exposes the extra. The platform builder method arrived in 36.1.
+        if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) b.setRequestPromotedOngoing(true)
+        else b.extras.putBoolean("android.requestPromotedOngoing", true)
     }
 
     fun update(context: Context, s: FollowState?) {
         if (!allowed(context)) return
-        context.getSystemService(NotificationManager::class.java)?.notify(ONGOING_ID, ongoing(context, s))
+        post(context, ONGOING_ID, ongoing(context, s))
     }
 
-    fun alert(context: Context, title: String, text: String) {
-        if (!allowed(context)) return
+    fun alert(context: Context, title: String, text: String, getOffForMs: Long? = null): Boolean {
+        if (!allowed(context) || (getOffForMs != null && getOffForMs <= 0)) return false
         channels(context) // (no service to have made them: the trip is followed by the app alone)
         val n = Notification.Builder(context, CHANNEL_ALERT)
             .setSmallIcon(R.drawable.ic_stat_bell)
@@ -116,15 +134,36 @@ internal object FollowNotifications {
             .setCategory(Notification.CATEGORY_NAVIGATION)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openApp(context))
-            .setTimeoutAfter(5 * 60_000)
+            .setTimeoutAfter(getOffForMs ?: 5 * 60_000L)
             .build()
-        context.getSystemService(NotificationManager::class.java)?.notify(ALERT_ID, n)
+        return post(context, if (getOffForMs == null) ALERT_ID else GET_OFF_ID, n)
+    }
+
+    private fun post(context: Context, id: Int, notification: Notification): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        return try {
+            if (!manager.areNotificationsEnabled()) return false
+            manager.notify(id, notification)
+            true
+        } catch (_: SecurityException) {
+            // Permission may have changed between checking it and posting.
+            false
+        }
+    }
+
+    fun cancelGetOff(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(GET_OFF_ID)
+    }
+
+    fun cancelAlerts(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        nm.cancel(ALERT_ID)
+        nm.cancel(GET_OFF_ID)
     }
 
     fun cancelAll(context: Context) {
-        val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        nm.cancel(ONGOING_ID)
-        nm.cancel(ALERT_ID)
+        context.getSystemService(NotificationManager::class.java)?.cancel(ONGOING_ID)
+        cancelAlerts(context)
     }
 
     private fun allowed(context: Context) = Build.VERSION.SDK_INT < 33 ||

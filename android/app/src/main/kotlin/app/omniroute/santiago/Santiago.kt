@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,8 +71,9 @@ internal fun Santiago(model: Planner, dark: Boolean) {
             withContext(Dispatchers.IO) { application.recentShortcuts(shortcuts) }
         }
     }
-    LaunchedEffect(model.ready, prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed) {
-        if (model.ready) Follow.preferences(prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, application)
+    val options = remember(prefs) { prefs.options() }
+    LaunchedEffect(model.ready, prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, options) {
+        if (model.ready) Follow.preferences(prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, application, options)
     }
     DisposableEffect(settings) {
         Follow.onSpeed = { measured ->
@@ -87,17 +90,12 @@ internal fun Santiago(model: Planner, dark: Boolean) {
             model.pins = emptyList()
         } else model.back()
     }
+    val mapState = rememberSantiagoMapState()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val full = Modifier.fillMaxSize().safeDrawingPadding()
         when {
             !model.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            panel is Panel.Station -> StationScreen(panel.id, panel.from, panel.to, prefs.needsStepFree,
-                onBack = { model.back() }, onOpenWeb = { model.classic() }, modifier = Modifier.fillMaxSize(),
-                fromSector = panel.fromSector, toSector = panel.toSector, fewerStairs = prefs.fewerStairs,
-                noEscalators = prefs.noEscalators, wheelchair = prefs.wheelchair, walkKmh = prefs.walkKmh,
-                day = model.active?.let { formatted(it.dep, "yyyy-MM-dd") }, firstPerson = prefs.firstPerson,
-                here = model.fix?.takeIf { it.current }?.let { StationPoint.Coordinate(it.point.lat, it.point.lon) },
-                hereAccuracy = model.fix?.accuracy?.toDouble())
+            panel is Panel.Station -> StationNavigation(model, panel)
             panel is Panel.Addon && panel.id == "ar" -> CameraScreen(model.client, follow?.journey ?: model.active,
                 follow?.legIndex ?: model.highlightedLeg ?: 0, model.fix?.point, model.heading,
                 onStop = { model.back(); model.show(it) },
@@ -114,13 +112,41 @@ internal fun Santiago(model: Planner, dark: Boolean) {
             panel == Panel.Options -> OptionsScreen(model, full)
             panel == Panel.Language -> LanguageScreen(model, full)
             panel is Panel.Search && model.category == null -> SearchScreen(model, panel, full)
-            else -> MapWorkspace(model, panel, follow, dark)
+            else -> MapWorkspace(model, panel, follow, dark, mapState)
         }
     }
 }
 
 @Composable
-private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, dark: Boolean) {
+private fun StationNavigation(model: Planner, panel: Panel.Station) {
+    val prefs = model.settings.prefs
+    val fix = model.fix?.takeIf { it.ageMillis < 60_000 }
+    var scanning by remember(panel) { mutableStateOf(false) }
+    var sign by remember(panel) { mutableStateOf<String?>(null) }
+    StationScreen(panel.id, panel.from, panel.to, prefs.needsStepFree,
+        onBack = { model.back() }, onOpenWeb = { model.classic() }, modifier = Modifier.fillMaxSize(),
+        fromSector = panel.fromSector, toSector = panel.toSector, fewerStairs = prefs.fewerStairs,
+        noEscalators = prefs.noEscalators, wheelchair = prefs.wheelchair, walkKmh = prefs.walkKmh,
+        day = model.active?.let { formatted(it.dep, "yyyy-MM-dd") }, firstPerson = prefs.firstPerson,
+        here = fix?.let { StationPoint.Coordinate(it.point.lat, it.point.lon) },
+        hereAccuracy = fix?.accuracy?.toDouble(), onScanSign = { scanning = true },
+        signText = sign, onSignConsumed = { sign = null })
+
+    // Keep the indoor filter, selected platforms and the current walking step
+    // alive while reviewing a sign. Neither the image nor OCR text is saved.
+    if (scanning) Dialog(
+        onDismissRequest = { scanning = false },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        CameraScreen(model.client, null, 0, fix?.point, model.heading,
+            onStop = {}, onTrip = {}, onBack = { scanning = false }, onWeb = { scanning = false; model.classic() },
+            modifier = Modifier.fillMaxSize(), accuracyMeters = fix?.accuracy, positionAgeMillis = fix?.ageMillis,
+            onSignText = { sign = it; scanning = false })
+    }
+}
+
+@Composable
+private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, dark: Boolean, mapState: SantiagoMapState) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val prefs = model.settings.prefs
@@ -133,6 +159,8 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
     val guidance = follow?.takeIf { panel == Panel.FollowRide }
     val fix = model.fix
     val mapBounds = model.bounds
+    val overlays = model.settings.overlays && model.destination == null && model.zoom >= 12.5 &&
+        !enteringPin && panel != Panel.FollowRide && panel !is Panel.Search
     val live = prefs.liveVehicles && model.zoom >= 10.2 && !sports && !hiking
     val home = panel == null && !enteringPin
     val showBar = home || panel == Panel.Results
@@ -141,10 +169,10 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
     var mapTap by remember(addon) { mutableStateOf<SportsMapTap?>(null) }
     var skiFrom by remember(addon) { mutableStateOf<Place?>(null) }
     var skiTo by remember(addon) { mutableStateOf<Place?>(null) }
-    val overlayPins = remember(model.pins, model.community, community, sports, hiking) {
+    val overlayPins = remember(model.pins, model.community, community, sports, hiking, overlays) {
         when {
             hiking || sports -> emptyList()
-            community -> model.pins
+            community || !overlays -> model.pins
             else -> (model.pins + model.community).distinctBy { it.id.ifBlank { it.name } }
         }
     }
@@ -160,8 +188,12 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
             model.vehicles(mapBounds)
         }
     }
-    LaunchedEffect(mapBounds, community, addons, sports, hiking) {
+    LaunchedEffect(mapBounds, community, addons, sports, hiking, overlays) {
         if (community || sports || hiking) return@LaunchedEffect
+        if (!overlays || addons["events"] != true && addons["places"] != true) {
+            model.community = emptyList()
+            return@LaunchedEffect
+        }
         delay(180)
         val layers = communityLayers(context)
         model.community = communityPins(context, model.center, mapBounds,
@@ -213,6 +245,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         // Android Studio previews have no OpenGL context or native MapLibre library.
         if (!LocalInspectionMode.current) key(model.retryMap) {
             SantiagoMap(
+                state = mapState, selectedPlace = (panel as? Panel.Addon)?.selected ?: (panel as? Panel.Info)?.place,
                 modifier = Modifier.fillMaxSize(), dark = dark, satellite = model.satellite,
                 origin = if (sports) skiFrom else model.origin, destination = if (sports) skiTo else model.destination,
                 journey = if (sports || hiking) null else guidance?.journey ?: model.active,
@@ -280,7 +313,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 SportsSheet(addon == "mtb", model.center, mapBounds, { model.trails = it }, { model.choose(it) },
                     { model.back() }, { model.classic() }, Modifier.fillMaxSize(), fix?.point, mapTap,
                     onFit = { model.fitArea(it) }, onEnds = { a, b -> skiFrom = a; skiTo = b },
-                    onHeight = { sportsHeight = it })
+                    onHeight = { sportsHeight = it }, trip = (panel as? Panel.Addon)?.sportsTrip)
             } else if (panel != null) {
                 BottomPanel(model, panel, follow, usable,
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheet))

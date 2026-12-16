@@ -11,6 +11,8 @@ enum class FollowNotice {
     MISSED,
     /** A ride still to come is cancelled. */
     CANCELLED,
+    /** The live timetable skips a stop where this journey expects you to board or get off. */
+    STOP_SKIPPED,
     /** The live times leave no time for a change. */
     CHANGE_TOO_TIGHT,
     /** Moving like a vehicle, but on none of the planned rides. */

@@ -32,7 +32,7 @@ internal fun TimeScreen(model: Planner, modifier: Modifier = Modifier) {
         ?: ZonedDateTime.now(swissZone) }
     var date by remember { mutableStateOf(initial.toLocalDate()) }
     var time by remember { mutableStateOf(initial.toLocalTime().withNano(0).withSecond(0)) }
-    var arrival by remember { mutableStateOf(model.arriveBy) }
+    var arrival by remember { mutableStateOf(if (model.time != null) model.arriveBy else model.settings.lastArriveBy) }
     val today = LocalDate.now(swissZone)
     val selection = ZonedDateTime.of(date, time, swissZone)
     val timeString = time.format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))
@@ -161,12 +161,8 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(16.dp))
         }
         Surface(shadowElevation = 3.dp) {
-            Button(onClick = {
-                val changed = original != draft
-                settings.update(draft)
-                model.back()
-                if (changed && model.destination != null && model.panel != Panel.Settings) model.route()
-            }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp)) {
+            Button(onClick = { model.applyTravelPreferences(draft) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp)) {
                 Text(tr(if (model.destination != null && draft != original) "Show journey" else "Done"))
             }
         }

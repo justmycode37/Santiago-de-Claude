@@ -43,6 +43,29 @@ internal fun StopCall.aimedArrMs(): Long? = if (hasAimedArr()) secs(aimedArr) el
 internal fun tripKey(tripId: String, date: String) = "$tripId|$date"
 internal val RideLeg.key get() = tripKey(tripId, serviceDate)
 
+/** A through train can acquire a new trip id while you stay in your seat. Only its last leg is an exit. */
+internal fun Journey.exitIndex(start: Int): Int {
+    var i = start
+    while (i + 1 < legsCount && getLegs(i + 1).hasRide() && getLegs(i + 1).ride.stayOnBoard) i++
+    return i
+}
+
+internal val RideStep.cancelled: Boolean get() = leg.cancelled || live?.trip?.cancelled == true
+
+/** A skipped stop matters for this instruction only when boarding or alighting there. */
+internal fun TripModel.skipsEndpoint(r: RideStep): Boolean =
+    (!r.leg.stayOnBoard && r.leg.from.skipped) || (r.leg.to.skipped && journey.exitIndex(r.index) == r.index)
+
+internal fun TripModel.canAlight(r: RideStep): Boolean {
+    if (journey.exitIndex(r.index) != r.index) return false
+    var leg = r
+    while (true) {
+        if (leg.cancelled || skipsEndpoint(leg)) return false
+        if (!leg.leg.stayOnBoard) return true
+        leg = steps.getOrNull(leg.index - 1) as? RideStep ?: return true
+    }
+}
+
 /** A trip's answer from GetTrip and when it came (ms, phone clock). */
 internal data class LiveTrip(val trip: Trip, val at: Long)
 
