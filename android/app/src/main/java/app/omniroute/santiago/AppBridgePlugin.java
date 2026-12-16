@@ -59,7 +59,8 @@ public class AppBridgePlugin extends Plugin {
                 Intent chooser = Intent.createChooser(send, title == null || title.isEmpty() ? null : title);
                 // not this app itself (it takes shared text: a place, a journey's link)
                 if (Build.VERSION.SDK_INT >= 24) {
-                    chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[] { new ComponentName(activity, NativeActivity.class) });
+                    chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[] {
+                        new ComponentName(activity.getPackageName(), activity.getPackageName() + ".MainActivity") });
                 }
                 activity.startActivity(chooser);
                 call.resolve();
@@ -225,7 +226,7 @@ public class AppBridgePlugin extends Plugin {
 
     /** The shortcuts of res/xml/shortcuts.xml (Home, Work, Departures): the recent trips get the launcher's other room. */
     private static final int STATIC = 3;
-    /** The app's address on the web: a shortcut's link goes there, and NativeActivity.appLink() opens it in the app. */
+    /** The app's address on the web. The launcher alias also opens these shortcuts on older installs. */
     private static final String WEB = "https://justmycode37.github.io/Santiago-de-Claude/";
 
     /**
@@ -244,7 +245,8 @@ public class AppBridgePlugin extends Plugin {
                 org.json.JSONObject o = items.getJSONObject(i);
                 String id = o.optString("id"), label = o.optString("label").trim(), link = o.optString("link");
                 if (id.isEmpty() || label.isEmpty() || !link.startsWith("#go=recent&")) continue; // (only what the page opens this way)
-                Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(WEB + link), ctx, NativeActivity.class);
+                Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(WEB + link))
+                        .setClassName(ctx, ctx.getPackageName() + ".MainActivity");
                 list.add(new ShortcutInfoCompat.Builder(ctx, "recent-" + id)
                     .setShortLabel(clip(label, 25))
                     .setLongLabel(clip(label, 60))

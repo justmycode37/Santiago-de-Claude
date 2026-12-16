@@ -38,6 +38,7 @@ internal class SportsRepository(private val source: SportsSource, private val ke
     private val lists = HashMap<Sport, List<AreaInfo>>()
     private val areas = LinkedHashMap<String, Area>(8, .75f, true)
     private var links: Map<String, List<String>>? = null
+    private var maps: Map<String, List<PisteMap>>? = null
     private val lock = Mutex()
 
     suspend fun index(sport: Sport): List<AreaInfo>? = lock.withLock {
@@ -73,6 +74,14 @@ internal class SportsRepository(private val source: SportsSource, private val ke
         links ?: run {
             val text = source.read("ski/maps.json")
             (text?.let { withContext(Dispatchers.Default) { parsePisteMapLinks(it) } } ?: emptyMap()).also { links = it }
+        }
+    }
+
+    /** The operators' piste maps in full (pictures, sizes, control points), by area id (ski only). */
+    suspend fun pisteMapEntries(): Map<String, List<PisteMap>> = lock.withLock {
+        maps ?: run {
+            val text = source.read("ski/maps.json")
+            (text?.let { withContext(Dispatchers.Default) { parsePisteMaps(it) } } ?: emptyMap()).also { maps = it }
         }
     }
 

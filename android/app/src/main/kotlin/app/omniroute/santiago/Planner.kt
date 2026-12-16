@@ -1,0 +1,681 @@
+package app.omniroute.santiago
+
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.omniroute.santiago.incoming.Incoming
+import app.omniroute.santiago.incoming.SharedFields
+import app.omniroute.santiago.incoming.resolveIncoming
+import app.omniroute.santiago.journeys.initJourneyData
+import app.omniroute.santiago.journeys.mergeJourneyPage
+import app.omniroute.santiago.journeys.planJourneys
+import app.omniroute.santiago.journeys.preferredJourney
+import app.omniroute.santiago.journeys.sameAs
+import app.omniroute.santiago.kante.*
+import app.omniroute.santiago.map.*
+import app.omniroute.santiago.search.*
+import app.omniroute.santiago.sharing.*
+import app.omniroute.santiago.storage.*
+import app.omniroute.santiago.system.Fix
+import app.omniroute.santiago.system.hasLocation
+import app.omniroute.santiago.tracking.Follow
+import app.omniroute.santiago.tracking.FollowState
+import java.io.IOException
+import kante.v1.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+
+/** Sheet entries are separate from map state. Back from a vehicle, a platform or
+ * the station walk restores the preceding sheet without making a new plan. */
+internal sealed interface Panel {
+    data class Search(val start: Boolean, val role: String? = null) : Panel
+    data class Info(val place: Place) : Panel
+    data class Board(val station: Place, val platform: String? = null) : Panel
+    data class TripInfo(val request: TripRequest) : Panel
+    data class Station(val id: String, val from: String? = null, val to: String? = null,
+                       val fromSector: String? = null, val toSector: String? = null) : Panel
+    data class Addon(val id: String, val selected: Place? = null) : Panel
+    data object Results : Panel
+    data object Details : Panel
+    data object Nearby : Panel
+    data object Onboard : Panel
+    data object Time : Panel
+    data object Options : Panel
+    data object Settings : Panel
+    data object Saved : Panel
+    data object Language : Panel
+    data object Addons : Panel
+    data object Menu : Panel
+    data object Intro : Panel
+    data object FollowRide : Panel
+}
+
+internal enum class Locate { Center, Start, Nearby, Onboard }
+internal sealed interface Effect {
+    data class Message(val text: String) : Effect
+    data class Classic(val fragment: String = "") : Effect
+    data object AskLocation : Effect
+    data class Share(val description: String, val url: String) : Effect
+    data class Browse(val url: String) : Effect
+    data class Follow(val journey: Journey, val from: Place, val to: Place) : Effect
+    data class Reminder(val trip: SharedJourney, val depart: Int) : Effect
+}
+
+internal fun Coord.inSwitzerland(): Boolean = lon in 5.7..10.7 && lat in 45.6..48.0
+internal val Place.isStation: Boolean get() = kind == PlaceKind.PLACE_KIND_STATION || id.startsWith("st:")
+internal fun Quay.asPlace(): Place = Place.newBuilder().setId(stationId).setName(stationName)
+    .setKind(PlaceKind.PLACE_KIND_STATION).setIcon("station").setPos(pos).addAllModes(modesList).build()
+
+internal class Planner @JvmOverloads constructor(
+    app: Application,
+    val client: KanteClient = KanteClient(),
+) : AndroidViewModel(app) {
+    val storage = WebStorage(app)
+    val settings = Settings(storage)
+    val library = Library(storage)
+    private val events = Channel<Effect>(Channel.UNLIMITED)
+    val effects = events.receiveAsFlow()
+    fun send(effect: Effect) { events.trySend(effect) }
+    fun tell(text: String) = send(Effect.Message(text))
+    var ready by mutableStateOf(false)
+    var categories by mutableStateOf<List<Category>>(emptyList())
+    val stack = mutableStateListOf<Panel>()
+    val panel get() = stack.lastOrNull()
+    var sheetFraction by mutableFloatStateOf(.5f)
+    var origin by mutableStateOf<Place?>(null)
+    var destination by mutableStateOf<Place?>(null)
+    var onboard by mutableStateOf<OnboardRef?>(null)
+    var onLine by mutableStateOf("")
+    var time by mutableStateOf<Int?>(null)
+    var arriveBy by mutableStateOf(false)
+    var plan by mutableStateOf<PlanResponse?>(null)
+    var active by mutableStateOf<Journey?>(null)
+    var trip by mutableStateOf<Trip?>(null)
+    var loading by mutableStateOf(false)
+    var planError by mutableStateOf<String?>(null)
+    var plannedFrom by mutableStateOf<Place?>(null)
+    var plannedTo by mutableStateOf<Place?>(null)
+    var travelOptions by mutableStateOf<PlanOptions?>(null)
+    var highlightedLeg by mutableStateOf<Int?>(null)
+    var satellite by mutableStateOf(false)
+    var center by mutableStateOf(coord(46.948, 7.4474))
+    var zoom by mutableDoubleStateOf(13.0)
+    var bearing by mutableDoubleStateOf(0.0)
+    var tilt by mutableDoubleStateOf(0.0)
+    var bounds by mutableStateOf<BBox?>(null)
+    var mapReady by mutableStateOf(false)
+    var mapError by mutableStateOf<String?>(null)
+    var camera by mutableStateOf<MapCamera?>(null)
+    var pins by mutableStateOf<List<Place>>(emptyList())
+    var trails by mutableStateOf<List<MapTrail>>(emptyList())
+    var community by mutableStateOf<List<Place>>(emptyList())
+    var tapped by mutableStateOf<Coord?>(null)
+    var pinTarget by mutableStateOf<Boolean?>(null)
+    var pinRole by mutableStateOf<String?>(null)
+    var fix by mutableStateOf<Fix?>(null)
+    var heading by mutableStateOf<Float?>(null)
+    var lockPosition by mutableStateOf(false)
+    var faceForward by mutableStateOf(false)
+    var waitingFor by mutableStateOf<Locate?>(null)
+    var live by mutableStateOf<VehiclesResponse?>(null)
+    var liveError by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var category by mutableStateOf<Category?>(null)
+    var searchReply by mutableStateOf<SearchResults?>(null)
+    var searchArea by mutableStateOf<BBox?>(null)
+    var searchNear by mutableStateOf<Coord?>(null)
+    var searchBusy by mutableStateOf(false)
+    var searchAttempt by mutableIntStateOf(0)
+    var retryMap by mutableIntStateOf(0)
+    var reminderRevision by mutableIntStateOf(0)
+    private var moveId = 0L
+    private var planJob: Job? = null
+    private var pinJob: Job? = null
+    private var linkJob: Job? = null
+    private var locateTimeout: Job? = null
+    private var lastRequest: PlanRequest? = null
+    private var lastLocationWrite = 0L
+
+    init {
+        initJourneyData(app)
+        viewModelScope.launch {
+            categories = try { loadCategories(app) } catch (_: IOException) { emptyList() }
+        }
+    }
+
+    suspend fun initialize(context: Context) {
+        if (storage.needsImport && !storage.sync(context, false)) tell("Could not read earlier settings. They are still on this device.")
+        settings.load()
+        library.load()
+        if (ready) return
+        settings.startPoint()?.let { center = it; zoom = 15.0 }
+        move(center, zoom, animate = false)
+        if (!settings.onboarded) push(Panel.Intro)
+        ready = true
+    }
+
+    fun push(next: Panel) {
+        if (panel != next) stack.add(next)
+        sheetFraction = when (next) {
+            is Panel.Board, is Panel.TripInfo, Panel.Details -> .57f
+            Panel.FollowRide -> .32f
+            is Panel.Addon -> .53f
+            Panel.Results, Panel.Nearby, Panel.Onboard -> .52f
+            else -> .45f
+        }
+    }
+
+    fun back(): Boolean {
+        if (pinTarget != null) { pinTarget = null; pinRole = null; return true }
+        if (waitingFor != null) { waitingFor = null; locateTimeout?.cancel(); return true }
+        val old = panel ?: return false
+        if (old == Panel.Intro) settings.completeIntro()
+        stack.removeAt(stack.lastIndex)
+        when (old) {
+            Panel.Results -> clearResult()
+            Panel.Details -> highlightedLeg = null
+            is Panel.TripInfo -> trip = null
+            is Panel.Addon -> { trails = emptyList(); pins = emptyList(); tapped = null }
+            is Panel.Search -> { searchReply = null; pins = emptyList() }
+            is Panel.Info -> { pinJob?.cancel(); pins = emptyList() }
+            else -> Unit
+        }
+        if (panel is Panel.Search) pins = searchReply?.items.orEmpty()
+        if (old is Panel.TripInfo || old == Panel.Details || old is Panel.Station || old is Panel.Board) {
+            if (panel == Panel.Results || panel == Panel.Details) move(fit = true)
+            else if (panel is Panel.Board) move((panel as Panel.Board).station.pos, maxOf(zoom, 15.5))
+        }
+        sheetFraction = if (panel == Panel.FollowRide) .32f else .52f
+        return true
+    }
+
+    fun collapse() { sheetFraction = .12f }
+    fun expand() { sheetFraction = .61f }
+
+    fun clearResult() {
+        planJob?.cancel()
+        highlightedLeg = null
+        loading = false
+        planError = null
+        plan = null
+        active = null
+        plannedFrom = null
+        plannedTo = null
+        lastRequest = null
+    }
+
+    fun home() {
+        pinJob?.cancel()
+        linkJob?.cancel()
+        locateTimeout?.cancel()
+        waitingFor = null
+        clearResult()
+        trip = null
+        stack.clear()
+        pins = emptyList()
+        trails = emptyList()
+        tapped = null
+        pinTarget = null
+        pinRole = null
+    }
+
+    fun resetRoute() {
+        home()
+        destination = null
+        origin = null
+        onboard = null
+        time = null
+        arriveBy = false
+    }
+
+    fun move(point: Coord? = null, level: Double? = null, direction: Double? = null,
+             pitch: Double? = null, fit: Boolean = false, animate: Boolean = true) {
+        camera = MapCamera(++moveId, point, level, direction, pitch, fit, animate)
+    }
+
+    fun gesture() {
+        lockPosition = false
+        faceForward = false
+    }
+
+    fun position(next: Fix) {
+        fix = next
+        if (next.elapsed - lastLocationWrite > 45_000L || lastLocationWrite == 0L) {
+            settings.rememberLocation(next.point.lat, next.point.lon)
+            lastLocationWrite = next.elapsed
+        }
+        if (waitingFor != null) {
+            val reason = waitingFor!!
+            if (next.accuracy > 200 && next.ageMillis > 10_000) return
+            waitingFor = null
+            locateTimeout?.cancel()
+            locate(reason)
+        } else if (lockPosition && panel != Panel.FollowRide) {
+            move(next.point, direction = if (faceForward) (next.course ?: heading)?.toDouble() else null)
+        }
+    }
+
+    fun locate(reason: Locate) {
+        val last = fix?.takeIf { it.current }
+        if (last == null || !getApplication<Application>().hasLocation()) {
+            waitingFor = reason
+            if (!getApplication<Application>().hasLocation()) send(Effect.AskLocation)
+            else waitForLocation()
+            return
+        }
+        waitingFor = null
+        when (reason) {
+            Locate.Center -> {
+                faceForward = lockPosition && !faceForward
+                lockPosition = true
+                move(last.point, maxOf(zoom, 16.0), if (faceForward) (last.course ?: heading ?: 0f).toDouble() else 0.0)
+            }
+            Locate.Start -> {
+                origin = null
+                onboard = null
+                if (panel is Panel.Search) back()
+                if (destination != null) route() else move(last.point, 16.0)
+            }
+            Locate.Nearby -> { move(last.point, 15.5); push(Panel.Nearby) }
+            Locate.Onboard -> { move(last.point, 15.5); push(Panel.Onboard) }
+        }
+    }
+
+    fun waitForLocation() {
+        locateTimeout?.cancel()
+        locateTimeout = viewModelScope.launch {
+            delay(12_000)
+            if (waitingFor != null) locationDenied()
+        }
+    }
+
+    fun locationDenied() {
+        val reason = waitingFor
+        waitingFor = null
+        if (reason == Locate.Start && destination != null) search(true)
+        tell("Choose a starting point or enable location in Android settings.")
+    }
+
+    fun search(start: Boolean, text: String = "", role: String? = null) {
+        if (panel is Panel.Search) stack.removeAt(stack.lastIndex)
+        query = text.take(200)
+        category = null
+        searchArea = null
+        searchNear = fix?.takeIf { it.current && it.point.inSwitzerland() && metres(it.point, center) < 5000 }?.point ?: center
+        searchReply = null
+        searchBusy = false
+        pins = emptyList()
+        push(Panel.Search(start, role))
+    }
+
+    fun showCategory(c: Category) {
+        if (panel !is Panel.Search) search(false)
+        category = c
+        query = ""
+        searchReply = null
+        searchArea = null
+        if (settings.prefs.searchHistory) library.category(c.id, c.label)
+    }
+
+    suspend fun performSearch() {
+        val text = query.trim()
+        val cat = category ?: matchCategory(categories, text)
+        searchBusy = false
+        searchReply = null
+        if (cat == null && text.isBlank()) return
+        searchBusy = true
+        try {
+            if (category == null) delay(180)
+            val result = lookup(client, getApplication(), if (category == null && cat != null) "" else text,
+                searchNear ?: center, cat, searchArea)
+            currentCoroutineContext().ensureActive()
+            searchReply = result
+            pins = result.items
+        } finally { searchBusy = false }
+    }
+
+    fun choose(place: Place, start: Boolean = false, role: String? = null) {
+        if (role != null) {
+            if (!library.savePlace(place, role)) tell("Could not save this place.")
+            back()
+            return
+        }
+        if (settings.prefs.searchHistory) library.remember(place)
+        gesture()
+        val trail = trails
+        home()
+        if (start) {
+            origin = place
+            onboard = null
+        } else destination = place
+        move(place.pos, maxOf(zoom, 15.0))
+        if (destination != null) route()
+        trails = trail
+    }
+
+    fun toggleFavorite(place: Place) {
+        val existing = library.places.find { samePlace(it.place, place) }
+        if (existing == null) {
+            if (!library.savePlace(place, "fav")) tell("You can save up to 30 places.")
+        } else if (existing.role == "fav") library.removePlace(existing.id)
+        else push(Panel.Saved)
+    }
+
+    fun chooseOnMap(search: Panel.Search) {
+        back()
+        pinTarget = search.start
+        pinRole = search.role
+    }
+
+    fun placeTapped(place: Place) {
+        val selection = pinTarget
+        if (selection != null) {
+            val role = pinRole
+            pinTarget = null
+            pinRole = null
+            choose(place, selection, role)
+        } else if (place.id.startsWith("ev:") || place.id.startsWith("pl:")) {
+            val id = if (place.id.startsWith("ev:")) "events" else "places"
+            push(Panel.Addon(id, place))
+        } else show(place)
+    }
+
+    fun startFromHistory(saved: Recent) {
+        saved.category?.let { key ->
+            val match = categories.find { it.id == key || it.label == saved.label }
+            if (match != null) showCategory(match) else search(false, saved.label)
+            return
+        }
+        val place = saved.destination ?: return
+        val search = panel as? Panel.Search
+        if (saved.origin != null && search?.start == false && search.role == null) {
+            origin = saved.origin
+            onboard = null
+        }
+        choose(place, search?.start == true, search?.role)
+    }
+
+    fun swap() {
+        val to = destination ?: return
+        val from = origin ?: fix?.takeIf { it.current }?.let { coordinatePlace(it.point, "Your location") }
+        if (from == null) { search(true); return }
+        origin = to
+        destination = from
+        onboard = null
+        route()
+    }
+
+    fun show(place: Place, platform: String? = null) {
+        gesture()
+        if (place.hasPos()) move(place.pos, maxOf(zoom, 16.2))
+        if (place.isStation) push(Panel.Board(place, platform))
+        else { pins = listOf(place); push(Panel.Info(place)) }
+    }
+
+    fun station(id: String) {
+        viewModelScope.launch {
+            val stop = lookupStop(getApplication(), id)
+            if (stop != null) show(stop) else tell("Stop not found")
+        }
+    }
+
+    fun dropped(point: Coord, start: Boolean? = null) {
+        pinJob?.cancel()
+        gesture()
+        pinTarget = null
+        val pin = coordinatePlace(point, "Dropped pin", "%.5f, %.5f".format(java.util.Locale.ROOT, point.lat, point.lon))
+        if (start != null) {
+            val role = pinRole
+            pinRole = null
+            choose(pin, start, role)
+            return
+        }
+        if (panel is Panel.Info) back()
+        show(pin)
+        pinJob = viewModelScope.launch {
+            try {
+                val match = client.reverse(ReverseRequest.newBuilder().setPos(point).build())
+                if (panel == Panel.Info(pin) && match.name.isNotBlank()) {
+                    val exact = match.toBuilder().setPos(point).build()
+                    stack[stack.lastIndex] = Panel.Info(exact)
+                    pins = listOf(exact)
+                }
+            } catch (_: IOException) { /* a coordinate is usable on its own */ }
+        }
+    }
+
+    fun fromRide(ref: OnboardRef, label: String) {
+        home()
+        onboard = ref
+        onLine = label
+        origin = null
+        time = null
+        arriveBy = false
+        if (destination != null) route() else search(false)
+    }
+
+    fun ride(tripId: String, serviceDate: String) {
+        trip = null
+        push(Panel.TripInfo(TripRequest.newBuilder().setId(tripId).setDate(serviceDate).build()))
+    }
+
+    fun resumeDirections(state: FollowState) {
+        val request = Follow.replanRequest() ?: run { tell("Waiting for your location"); return }
+        fun PlaceRef.endpoint(label: String) = coordinatePlace(pos, name.ifBlank { label })
+            .toBuilder().setId(id).apply {
+                if (id.startsWith("st:")) kind = PlaceKind.PLACE_KIND_STATION
+            }.build()
+        origin = if (request.hasFrom()) request.from.endpoint("Your location") else null
+        onboard = if (request.hasOnboard()) request.onboard else null
+        onLine = if (request.hasOnboard()) state.journey.legsList.getOrNull(state.legIndex)?.ride?.line?.name.orEmpty() else ""
+        destination = request.to.endpoint(state.to)
+        time = null
+        arriveBy = false
+        route()
+    }
+
+    fun updateTime(seconds: Int?, arrive: Boolean) {
+        time = seconds
+        arriveBy = arrive && seconds != null
+        if (panel == Panel.Time) back()
+        if (destination != null) route()
+    }
+
+    fun route(shared: SharedJourney? = null, custom: PlanOptions? = null) {
+        val to = destination ?: run { search(false); return }
+        val from = origin ?: fix?.takeIf { it.current }?.let { coordinatePlace(it.point, "Your location") }
+        val ride = onboard
+        if (from == null && ride == null) { locate(Locate.Start); return }
+        val options = custom ?: settings.prefs.options()
+        val request = PlanRequest.newBuilder().apply {
+            if (ride != null) setOnboard(ride) else setFrom(requireNotNull(from).asRef())
+            setTo(to.asRef())
+            setOptions(options)
+            this@Planner.time?.let { setTime(it).setArriveBy(this@Planner.arriveBy) }
+        }.build()
+        home()
+        gesture()
+        plannedFrom = from
+        plannedTo = to
+        travelOptions = options
+        lastRequest = request
+        push(Panel.Results)
+        loading = true
+        if (settings.prefs.searchHistory && from != null && ride == null && shared == null) library.remember(to, from)
+        planJob = viewModelScope.launch {
+            val prefs = settings.prefs
+            try {
+                val keep = shared?.let { s -> { j: Journey -> matchesShare(j, s) } }
+                var result = client.planJourneys(request, prefs.lessOutside, keep)
+                var chosen = shared?.let { s -> result.journeysList.find { matchesShare(it, s) } }
+                if (shared != null && chosen == null && shared.rides.isNotBlank()) {
+                    val retry = request.toBuilder().setTime(request.time + if (request.arriveBy) 900 else -900)
+                    if (shared.hasOptions() && !prefs.needsStepFree && !prefs.noEscalators) retry.setOptions(shared.options)
+                    val other = try { client.planJourneys(retry.build(), prefs.lessOutside, keep) } catch (_: IOException) { null }
+                    chosen = other?.journeysList?.find { matchesShare(it, shared) }
+                    if (chosen != null && other != null) {
+                        lastRequest = retry.build()
+                        result = other
+                    } else tell("That connection is no longer available. Here are the alternatives.")
+                }
+                ensureActive()
+                plannedFrom = from ?: result.from
+                plan = result
+                val pick = chosen ?: preferredJourney(result, arriveBy, prefs.lessOutside, prefs.maxWalkMin.toFloat())
+                active = pick
+                if (pick == null) planError = "No connections found"
+                else {
+                    move(fit = true)
+                    if (chosen != null || (shared != null && shared.rides.isEmpty() && result.hasWalkOnly())) {
+                        details(chosen ?: result.walkOnly)
+                    }
+                }
+            } catch (e: IOException) {
+                planError = e.readable()
+            } finally { if (isActive) loading = false }
+        }
+    }
+
+    fun page(cursor: String) {
+        val current = plan ?: return
+        val request = lastRequest ?: return
+        if (cursor.isEmpty() || loading) return
+        loading = true
+        planJob = viewModelScope.launch {
+            try {
+                val next = client.planJourneys(request.toBuilder().setPage(cursor).build(), settings.prefs.lessOutside)
+                plan = mergeJourneyPage(current, next, cursor == current.earlier, active, settings.prefs.lessOutside)
+                active = plan?.journeysList?.firstOrNull { it.sameAs(active) } ?: active
+            } catch (e: IOException) { tell(e.readable()) }
+            finally { if (isActive) loading = false }
+        }
+    }
+
+    fun details(journey: Journey) {
+        active = journey
+        highlightedLeg = null
+        push(Panel.Details)
+        move(fit = true)
+    }
+
+    fun focusLeg(index: Int, step: Int? = null) {
+        val leg = active?.legsList?.getOrNull(index) ?: return
+        highlightedLeg = index
+        val point = if (leg.hasRide()) leg.ride.from.quay.pos else {
+            val vertex = step?.let { leg.walk.stepsList.getOrNull(it)?.from } ?: 0
+            decodePath(leg.walk.geometry).getOrNull(vertex)
+        }
+        if (point != null) { move(point, if (step != null) 18.0 else 16.0); collapse() }
+    }
+
+    fun shareRecord(): SharedJourney? {
+        val from = plannedFrom ?: return null
+        val to = plannedTo ?: return null
+        val journey = active ?: return null
+        return buildShare(from, to, journey, arriveBy, travelOptions ?: settings.prefs.options())
+    }
+
+    fun save() {
+        val share = shareRecord() ?: return
+        val j = active ?: return
+        val previous = library.findTrip(share)
+        if (previous == null) {
+            if (library.saveTrip(share, j.dep, j.arr)) tell("Journey saved")
+            else tell("Could not save this journey. You can keep up to 20 at a time.")
+        } else {
+            library.removeTrip(previous.id)
+            tell("Journey removed")
+        }
+    }
+
+    fun share() {
+        val share = shareRecord() ?: return
+        viewModelScope.launch {
+            val url = try {
+                val id = client.saveShare(share).id
+                if (id.matches(Regex("[a-zA-Z0-9]{10}"))) "https://kante.omniroute.app/s/$id" else shareLink(share)
+            } catch (_: IOException) { shareLink(share) }
+            send(Effect.Share(share.description, url))
+        }
+    }
+
+    fun openShared(share: SharedJourney) {
+        if (!share.hasFrom() || !share.hasTo() || share.at <= 0) { tell("Invalid journey link"); return }
+        origin = shareFrom(share)
+        destination = shareTo(share)
+        onboard = null
+        time = share.at
+        arriveBy = share.mode == TimeMode.TIME_MODE_ARRIVE
+        route(share)
+    }
+
+    fun openShareId(id: String) {
+        linkJob?.cancel()
+        linkJob = viewModelScope.launch {
+            try {
+                val shared = client.getShare(GetShareRequest.newBuilder().setId(id).build())
+                linkJob = null
+                openShared(shared)
+            } catch (e: IOException) { tell(e.readable()) }
+        }
+    }
+
+    fun cancelPendingLink() {
+        linkJob?.cancel()
+        linkJob = null
+    }
+
+    fun openPlace(fields: SharedFields, allowShortLinks: Boolean) {
+        linkJob?.cancel()
+        linkJob = viewModelScope.launch {
+            val resolved = resolveIncoming(client, fields.text.orEmpty(), fields.title, center,
+                fields.url, allowShortLinks)
+            ensureActive()
+            linkJob = null
+            when (resolved) {
+                is Incoming.Destination -> if (resolved.place.pos.inSwitzerland()) choose(resolved.place)
+                    else tell("Pins can only be placed in Switzerland.")
+                is Incoming.Query -> search(false, resolved.text)
+                null -> tell("No place found in what was shared.")
+            }
+        }
+    }
+
+    fun classic(fragment: String? = null) {
+        val target = fragment ?: shareRecord()?.let { "#" + shareLink(it).substringAfter("#") }.orEmpty()
+        send(Effect.Classic(target))
+    }
+
+    suspend fun vehicles(box: BBox) {
+        if (metres(box.southWest, box.northEast) > 119_000) return
+        while (currentCoroutineContext().isActive) {
+            try {
+                client.streamVehicles(StreamVehiclesRequest.newBuilder().setBbox(box).build()).collect {
+                    live = it
+                    liveError = false
+                }
+            } catch (_: IOException) {
+                // A full stream pool still allows one-shot reads.
+                repeat(4) {
+                    try {
+                        live = client.vehicles(VehiclesRequest.newBuilder().setBbox(box).build())
+                        liveError = false
+                    } catch (_: IOException) { liveError = true }
+                    delay(15_000)
+                }
+            }
+            delay(1500)
+        }
+    }
+}
+
+internal fun IOException.readable() = when ((this as? KanteException)?.code) {
+    3 -> "No connections found. Check the stops and travel options."
+    5 -> "This stop or journey is no longer available."
+    8 -> "The journey planner is busy. Try again in a moment."
+    11 -> "Choose a date within the current timetable."
+    else -> "Could not reach the journey planner. Check your connection."
+}

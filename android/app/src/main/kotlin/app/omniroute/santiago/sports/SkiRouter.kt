@@ -14,7 +14,7 @@ object SkiRouter {
     val GRADE_NAMES = listOf("novice", "easy", "intermediate", "advanced", "expert", "freeride")
 
     /** Slower on harder runs: shorter turns, more stops. */
-    private val PACE = doubleArrayOf(1.0, 1.0, .9, .75, .65, .6)
+    internal val PACE = doubleArrayOf(1.0, 1.0, .9, .75, .65, .6)
     private val LIFT_MS = mapOf(
         "chair_lift" to 4.0, "gondola" to 5.5, "cable_car" to 8.0, "mixed_lift" to 5.0, "funicular" to 6.0,
         "drag_lift" to 2.8, "t-bar" to 2.8, "j-bar" to 2.8, "platter" to 2.8, "rope_tow" to 2.0, "magic_carpet" to .6,
@@ -34,6 +34,8 @@ object SkiRouter {
         val max: Int = 3,
         /** Each lift's wait, s, by its index (Infinity: closed); null: DEFAULT_WAIT_S for all. */
         val waits: DoubleArray? = null,
+        /** Down on skis only: no lift ridden down (Ski down: riding down is what the journeys do already). */
+        val skisDown: Boolean = false,
     )
 
     /** A run's grade for routing: a missing difficulty counts as red, a connection (no difficulty, both ways) as blue. */
@@ -79,7 +81,7 @@ object SkiRouter {
             val m = l.line.lengthM()
             val ride = if (l.seconds > 0) l.seconds.toDouble() else m / (LIFT_MS[l.kind] ?: 4.0)
             out[a].add(Edge(b, ride + (if (l.joined) 0.0 else wait), m, 0.0, f, l.line.firstLon, l.line.firstLat, l.line.lastLon, l.line.lastLat, l.line))
-            if (l.kind in RIDE_DOWN) {
+            if (l.kind in RIDE_DOWN && !prefs.skisDown) {
                 val down = ride + (if (liftKey(l, l.line.lastLon, l.line.lastLat) in goneOn) 0.0 else wait)
                 out[b].add(Edge(a, down, m, 0.0, f, l.line.lastLon, l.line.lastLat, l.line.firstLon, l.line.firstLat, l.line, rev = true))
             }
@@ -173,13 +175,62 @@ object SkiRouter {
      * The routes to offer, easiest first: the quickest on blue runs only, then with red, black, expert runs, ski routes,
      * each only when it is at least a minute quicker than the one before and takes harder runs (else the easier one is as good).
      */
-    fun options(area: Area, from: LngLat, to: LngLat, kmh: Double, waits: DoubleArray? = null): List<Route> {
+    fun options(area: Area, from: LngLat, to: LngLat, kmh: Double, waits: DoubleArray? = null, skisDown: Boolean = false): List<Route> {
         val out = ArrayList<Route>()
         for (max in 1..5) {
-            val r = route(area, from, to, Prefs(kmh, max, waits)) ?: continue
+            val r = route(area, from, to, Prefs(kmh, max, waits, skisDown)) ?: continue
             val last = out.lastOrNull()
             if (last == null || (r.s < last.s - 60 && r.hardest != last.hardest)) out.add(r)
         }
         return out
+    }
+
+    /**
+     * The quickest time from each of `froms` to `to`, s (Infinity: no way), as route() finds it: one search back from the
+     * end for them all (a route() for each of an area's top stations is too slow for a list).
+     */
+    fun times(area: Area, froms: List<LngLat>, to: LngLat, prefs: Prefs): DoubleArray {
+        val g = graph(area, to.lon, to.lat, prefs)
+        val back = ArrayList<ArrayList<Edge>>(g.out.size)
+        repeat(g.out.size) { back.add(ArrayList(2)) }
+        for ((v, es) in g.out.withIndex()) for (e in es) back[e.to].add(Edge(v, e.s, e.m, e.dz, e.f, e.x1, e.y1, e.x0, e.y0))
+        val best = dijkstra(back, g.t).best
+        return DoubleArray(froms.size) { k ->
+            val from = froms[k]
+            val direct = distM(from, to)
+            var s = if (direct <= REACH_M) direct / WALK_MS else Double.POSITIVE_INFINITY
+            g.grid.within(from.lon, from.lat, REACH_M) { i, m -> s = minOf(s, m / WALK_MS + best[i]) }
+            s
+        }
+    }
+
+    /** Top stations this close are one (two lifts that meet there): the journeys to either get off at the same stop. */
+    internal const val STATION_M = 100.0
+
+    /** A top station and the time on skis from it. */
+    class Station(val at: LngLat, val s: Double)
+
+    /**
+     * Where to leave the journeys to a place on the slopes (Ski there): the top stations of the lifts the timetable runs
+     * (those that also ride down: cable cars, gondolas, funiculars; a lift drawn in pieces, each piece's top too; not one
+     * closed), the `n` quickest to `to` on skis, a station once.
+     */
+    fun stations(area: Area, to: LngLat, prefs: Prefs, n: Int = 3): List<Station> {
+        val tops = area.lifts.withIndex()
+            .filter { (f, l) -> l.kind in RIDE_DOWN && l.line.size > 1 && prefs.waits?.getOrNull(f) != Double.POSITIVE_INFINITY }
+            .map { LngLat(it.value.line.lastLon, it.value.line.lastLat) }
+        val s = times(area, tops, to, prefs)
+        val out = ArrayList<Station>()
+        for (i in tops.indices.sortedBy { s[it] }) {
+            if (out.size < n && s[i] < Double.POSITIVE_INFINITY && out.none { distM(it.at, tops[i]) < STATION_M }) out.add(Station(tops[i], s[i]))
+        }
+        return out
+    }
+
+    /** Whether a point is where the router walks to within REACH_M: a run's point or a lift's end. */
+    fun onSlopes(area: Area, at: LngLat): Boolean {
+        for (l in area.lifts) if (distM(l.line.firstLon, l.line.firstLat, at.lon, at.lat) <= REACH_M || distM(l.line.lastLon, l.line.lastLat, at.lon, at.lat) <= REACH_M) return true
+        for (t in area.tracks) for (i in 0 until t.line.size) if (distM(t.line.lon[i], t.line.lat[i], at.lon, at.lat) <= REACH_M) return true
+        return false
     }
 }

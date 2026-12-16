@@ -77,6 +77,9 @@ data class SportsMapTap(val id: Long, val at: Coord)
  * @param onFit the map should show this box (an area, a route, the picked run); the sheet's own height is in the map's bottom inset.
  * @param onEnds the start and the end of the route as places, for the map's pins; null for none.
  * @param onHeight the height the sheet settles at (peek, half or most of the box), for the map's bottom inset.
+ * @param trip a journey's way on skis or by bike to show (SportsTripPlanner): a new `id` opens it.
+ * @param deviceFix the device's latest fix (time, accuracy, speed), for measuring your speed when you have switched that on.
+ *   Better: feed every fix app-wide to `SportsSpeed.of(context, sport).take(fix)`, so it measures with the sheet closed too.
  */
 @Composable
 fun SportsSheet(
@@ -93,12 +96,24 @@ fun SportsSheet(
     onFit: (BBox) -> Unit = {},
     onEnds: (Place?, Place?) -> Unit = { _, _ -> },
     onHeight: (Dp) -> Unit = {},
+    deviceFix: SportsFix? = null,
+    trip: SportsTripRequest? = null,
 ) {
     val context = LocalContext.current
     val sport = if (bike) Sport.BIKE else Sport.SKI
     val scope = rememberCoroutineScope()
     val controller = remember(sport) {
-        SportsController(sport, SportsRepository.of(context), SportsStore.of(context), scope, if (bike) null else LiftRadar(LiftRadarFetcher()))
+        SportsController(
+            sport, SportsRepository.of(context), SportsStore.of(context), scope, if (bike) null else LiftRadar(LiftRadarFetcher()),
+            SportsSpeed.of(context, sport),
+        )
+    }
+    LaunchedEffect(deviceFix) { deviceFix?.let { controller.speed?.take(it) } }
+    LaunchedEffect(trip?.id) {
+        val t = trip ?: return@LaunchedEffect
+        // (the list of areas first: read from the app's files)
+        while (controller.indexState == Load.LOADING) kotlinx.coroutines.delay(20)
+        controller.openTrip(t)
     }
     DisposableEffect(controller) { onDispose { controller.closeArea() } }
     val links = LocalUriHandler.current

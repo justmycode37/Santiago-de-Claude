@@ -32,6 +32,8 @@ internal class SportsController(
     private val store: SportsStore,
     private val scope: CoroutineScope,
     private val radar: LiftRadar?,
+    /** Your measured speed ("Mine"); null: not offered. */
+    val speed: SportsSpeed? = null,
 ) {
     var areas by mutableStateOf<List<AreaInfo>>(emptyList()); private set
     var indexState by mutableStateOf(Load.LOADING); private set
@@ -61,6 +63,18 @@ internal class SportsController(
     var status by mutableStateOf<LiftStatus?>(null); private set
     var statusLoading by mutableStateOf(false); private set
     var pisteMap by mutableStateOf<List<String>>(emptyList()); private set
+
+    /** The operators' piste maps of the area open and of those holding you (boxes overlap), in full. */
+    private var pisteMapsAll by mutableStateOf<Map<String, List<PisteMap>>>(emptyMap())
+
+    /** "Mine" picked as the speed: the measured one is used while there is one. */
+    var useMine by mutableStateOf(speed != null && store.useMine(sport)); private set
+
+    /** Down on skis or by bike only, no lift ridden down: a journey's Ski down / Ride down (the journeys ride down already). */
+    var downOnly by mutableStateOf(false); private set
+
+    /** The area the route was found in (boxes overlap: not always the one open). */
+    var routedIn by mutableStateOf<AreaInfo?>(null); private set
 
     var fit by mutableStateOf<Fit?>(null); private set
     private var fitCounter = 0L
@@ -100,7 +114,7 @@ internal class SportsController(
         areaState = if (area == null) Load.LOADING else Load.READY
         tab = AreaTab.RUNS; grades = emptySet(); inQuery = ""; roads = false; picked = null
         planning = false; start = null; end = null; options = emptyList(); note = null; picking = null; status = null
-        pisteMap = emptyList()
+        pisteMap = emptyList(); routedIn = null; downOnly = false
         fit(GeoBox(info.west, info.south, info.east, info.north))
         areaJob = scope.launch {
             val loaded = repo.area(sport, info.id)
@@ -109,8 +123,12 @@ internal class SportsController(
             areaState = if (loaded == null) Load.FAILED else Load.READY
             if (loaded != null) {
                 fit(GeoBox(loaded.west, loaded.south, loaded.east, loaded.north))
-                if (sport == Sport.SKI) pisteMap = repo.pisteMaps()[info.id].orEmpty()
+                if (sport == Sport.SKI) {
+                    pisteMap = repo.pisteMaps()[info.id].orEmpty()
+                    pisteMapsAll = repo.pisteMapEntries()
+                }
                 if (liftStatusOn) readStatus(info, loaded)
+                if (planning) compute()
             }
         }
     }
@@ -147,7 +165,9 @@ internal class SportsController(
         }
     }
 
-    fun endpoint(p: Pick, asStart: Boolean): Endpoint? {
+    fun endpoint(p: Pick, asStart: Boolean): Endpoint? = endpointIn(p, asStart)?.copy(areaId = open?.id)
+
+    private fun endpointIn(p: Pick, asStart: Boolean): Endpoint? {
         val a = area ?: return null
         return when (p.type) {
             PickType.SPOT -> a.spots.getOrNull(p.index)?.let { Endpoint(it.name.ifEmpty { SportsText.spotKind(it.kind) }, LngLat(it.lon, it.lat), p) }
@@ -177,15 +197,31 @@ internal class SportsController(
         compute()
     }
 
+    /**
+     * A journey's way on skis or by bike (Ski down / Ride down, Ski there / Ride there): opens its area and the route from
+     * `from` to `to`, down only when asked. False when the area is not in the list (yet).
+     */
+    fun openTrip(r: SportsTripRequest): Boolean {
+        val info = areas.firstOrNull { it.id == r.areaId } ?: return false
+        if (open?.id != info.id) openArea(info)
+        planning = true; picking = null; picked = null
+        start = Endpoint(r.fromTitle, r.from, areaId = info.id)
+        end = Endpoint(r.toTitle, r.to, areaId = info.id)
+        downOnly = r.downOnly
+        compute()
+        return true
+    }
+
     fun endRoute() {
         routeJob?.cancel()
+        downOnly = false
         planning = false; options = emptyList(); note = null; picking = null; computing = false
     }
 
     fun yourPosition(): Endpoint? {
         val u = user ?: return null
         val info = open ?: return null
-        return if (info.contains(u.lon, u.lat, REACH_M)) Endpoint("Your position", u, null, you = true) else null
+        return if (info.contains(u.lon, u.lat, REACH_M)) Endpoint("Your position", u, null, you = true, areaId = info.id) else null
     }
 
     fun setEndpoint(side: Side, e: Endpoint?) {
@@ -206,14 +242,50 @@ internal class SportsController(
 
     fun setSkiSpeed(kmh: Double) {
         skiKmh = kmh
+        useMine = false; store.setUseMine(sport, false)
         store.setSkiKmh(kmh)
         compute()
     }
 
     fun setBikeSpeed(preset: Int) {
         bikePreset = preset
+        useMine = false; store.setUseMine(sport, false)
         store.setBikePreset(preset)
         compute()
+    }
+
+    /** The measured speed, km/h, while enough is measured; null otherwise (no "Mine" then). */
+    val mineKmh: Double? get() = speed?.kmh
+
+    /** Picks "Mine" (the measured speed) or one of the presets again. */
+    fun setMine(on: Boolean) {
+        useMine = on && speed != null
+        store.setUseMine(sport, useMine)
+        compute()
+    }
+
+    /** The ski speed in use: "Mine" while measured, else the one picked. */
+    val skiSpeedInUse: Double get() = (if (useMine) mineKmh else null) ?: skiKmh
+
+    /** The bike speed and climbing rate in use: "Mine" while measured (its climb, else the presets' ratio), else the preset. */
+    val bikeSpeedInUse: Pair<Double, Double>
+        get() {
+            val mine = if (useMine) speed?.kmh else null
+            if (mine != null) return mine to (speed?.climb ?: (mine * MtbRouter.CLIMB_PER_KMH))
+            val p = MtbRouter.PRESETS[bikePreset]
+            return p.kmh to p.climb
+        }
+
+    /**
+     * The piste map to show: of the areas holding you (boxes overlap) one that puts you on its picture, else the open area's
+     * first; and where you are on it (null: not on it). Only your position on the device is used: nothing is sent.
+     */
+    fun pisteMapToShow(): Pair<PisteMap, DoubleArray?>? {
+        val info = open ?: return null
+        val u = user
+        val ids = listOf(info.id) + (u?.let { areasHolding(areas, it).map { a -> a.id } }.orEmpty() - info.id)
+        val (_, m) = PisteMapMath.pick(pisteMapsAll, if (u != null && !info.contains(u.lon, u.lat, REACH_M)) listOf(info.id) else ids, u) ?: return null
+        return m to u?.let { PisteMapMath.onMap(m, it) }
     }
 
     fun setLiftStatus(on: Boolean) {
@@ -247,26 +319,48 @@ internal class SportsController(
         }
     }
 
-    /** Works the routes out again for the points, speed and lift status now. */
+    /**
+     * Works the routes out again for the points, speed and lift status now. Area boxes overlap: the route is looked for in
+     * every area holding the end (the one it was picked in first, then the nearest), those holding the start before the
+     * others, and the first with a way there is taken (pickArea).
+     */
     fun compute() {
         routeJob?.cancel()
         val a = area
         val s = start
         val e = end
+        val info = open
         if (!planning || a == null || s == null || e == null) {
             options = emptyList(); note = null; computing = false
             return
         }
         computing = true
-        val kmh = skiKmh
-        val bike = MtbRouter.PRESETS[bikePreset]
+        val kmh = skiSpeedInUse
+        val (bikeKmh, climb) = bikeSpeedInUse
         val st = status
+        val statusOn = liftStatusOn
+        val list = areas
+        val down = downOnly
         routeJob = scope.launch {
+            var lostAll = false
             val result = try {
-                withContext(Dispatchers.Default) {
-                    if (sport == Sport.SKI) SkiRouter.options(a, s.at, e.at, kmh, if (liftStatusOn) liftWaits(a, st) else null)
-                    else MtbRouter.options(a, s.at, e.at, bike.kmh, bike.climb)
+                val named = (areasHolding(list, e.at) + listOfNotNull(info)).distinctBy { it.id }
+                val tappedId = e.areaId ?: info?.id
+                val tapped = named.firstOrNull { it.id == tappedId }
+                val loaded = HashMap<String, Area>()
+                if (info != null) loaded[info.id] = a
+                for (x in named) if (x.id !in loaded) repo.area(sport, x.id)?.let { loaded[x.id] = it }
+                val (near, lost) = loadedThere(named, { it.id in loaded }, areasAt(named, loaded, e.at.lon, e.at.lat, REACH_M), tapped)
+                val picked = withContext(Dispatchers.Default) {
+                    pickArea(near, lost, s.takeIf { !it.you }, if (s.you) s.at else null) { x, from ->
+                        val ar = loaded[x.id]!!
+                        if (sport == Sport.SKI) SkiRouter.options(ar, from, e.at, kmh, if (statusOn && x.id == info?.id) liftWaits(ar, st) else null, down)
+                        else MtbRouter.options(ar, from, e.at, bikeKmh, climb, down)
+                    }
                 }
+                if (picked == null) lostAll = true
+                routedIn = picked?.area
+                picked?.options.orEmpty()
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
@@ -275,7 +369,7 @@ internal class SportsController(
             options = result
             chosen = 0
             computing = false
-            note = if (result.isEmpty()) noWayNote(a, s, e) else null
+            note = if (lostAll) "This area could not be read." else if (result.isEmpty()) noWayNote(a, s, e) else null
             boxOfLines(routeLines(sport, result, 0, false))?.let(::fit)
         }
     }
@@ -300,7 +394,7 @@ internal class SportsController(
         if (planning && side == null) return
         if (side != null) {
             val p = nearestFeature(a, at.lon, at.lat)
-            val e = p?.let { endpoint(it, side == Side.START) } ?: Endpoint("Point on the map", at)
+            val e = p?.let { endpoint(it, side == Side.START) } ?: Endpoint("Point on the map", at, areaId = open?.id)
             setEndpoint(side, e)
             return
         }

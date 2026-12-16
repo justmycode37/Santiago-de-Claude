@@ -1,0 +1,239 @@
+package app.omniroute.santiago
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import app.omniroute.santiago.incoming.sharedIn
+import app.omniroute.santiago.incoming.sharedInApprovedLink
+import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.fares.recordTrip
+import app.omniroute.santiago.sharing.readShareLink
+import app.omniroute.santiago.system.Position
+import app.omniroute.santiago.system.hasLocation
+import app.omniroute.santiago.tracking.Follow
+import app.omniroute.santiago.ui.SantiagoTheme
+import kotlinx.coroutines.launch
+import org.maplibre.android.MapLibre
+
+class NativeActivity : ComponentActivity() {
+    private val model by viewModels<Planner>()
+    private val position by lazy { Position(this, model::position) { angle -> model.heading = angle } }
+    private var pending: Effect? = null
+    private var switching = false
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (hasLocation()) position.start()
+        val next = pending
+        pending = null
+        if (next == Effect.AskLocation) {
+            if (hasLocation()) {
+                model.waitingFor?.let { model.locate(it) }
+            } else model.locationDenied()
+        } else if (next != null) deliver(next)
+    }
+
+    private val classic = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        lifecycleScope.launch {
+            model.initialize(this@NativeActivity)
+            switching = false
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        MapLibre.getInstance(applicationContext)
+        Follow.client = model.client
+        Follow.restore(this, startService = false)
+        setContent {
+            val user = model.settings
+            val dark = when (user.theme) {
+                "dark" -> true
+                "light" -> false
+                else -> isSystemInDarkTheme()
+            }
+            LaunchedEffect(dark) {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            SantiagoTheme(user.language, dark) { Santiago(model, dark) }
+        }
+
+        lifecycleScope.launch {
+            val first = !model.ready
+            if (first) model.initialize(this@NativeActivity)
+            if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                handleLink(intent)
+            }
+            if (first && model.panel == null && Follow.state.value != null) model.push(Panel.FollowRide)
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                model.effects.collect { action ->
+                    val required = buildList {
+                        if ((action is Effect.Follow || action == Effect.AskLocation) && !hasLocation()) {
+                            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            add(Manifest.permission.ACCESS_FINE_LOCATION)
+                        }
+                        if (Build.VERSION.SDK_INT >= 33 && (action is Effect.Reminder ||
+                            (action is Effect.Follow && model.settings.prefs.tripNotice)) && !canNotify()) {
+                            add(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                    if (required.isEmpty()) deliver(action)
+                    else if (pending == null) {
+                        pending = action
+                        permissions.launch(required.toTypedArray())
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Follow.setAppVisible(true)
+        if (Follow.state.value != null) Follow.restore(this)
+        if (model.ready) model.library.refreshTrips()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        position.start()
+    }
+
+    override fun onPause() {
+        position.stop()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        Follow.setAppVisible(false)
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (model.ready && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handleLink(intent)
+    }
+
+    private fun handleLink(source: Intent) {
+        model.cancelPendingLink()
+        if (source.action == "app.omniroute.santiago.FOLLOW") {
+            if (Follow.state.value != null) model.push(Panel.FollowRide)
+            return
+        }
+        if (JourneyAlarm.handles(source)) {
+            reminder()?.let(model::openShared)
+            return
+        }
+        if (source.getBooleanExtra(RemindPlugin.RESUME, false)) {
+            openClassic(Intent(this, WebActivity::class.java).putExtra(RemindPlugin.RESUME, true))
+            return
+        }
+        val local = WebActivity.localLink(source) ?: return
+        val hash = local.substringAfter('#', "")
+        val uri = Uri.parse("https://localhost/?$hash")
+        val go = uri.getQueryParameter("go")
+        val place = if (source.action == Intent.ACTION_SEND || source.data?.scheme.equals("geo", ignoreCase = true))
+            sharedIn(hash) else sharedInApprovedLink(source.dataString.orEmpty())
+        if (model.panel == Panel.Intro && hash.isNotBlank()) model.back()
+        when {
+            hash.matches(Regex("s=[a-zA-Z0-9]{10}")) -> model.openShareId(hash.drop(2))
+            hash.startsWith("r=") || hash.startsWith("journey=") -> {
+                val shared = runCatching { readShareLink("#$hash") }.getOrNull()
+                if (shared != null) model.openShared(shared) else model.tell("Invalid journey link")
+            }
+            go == "home" || go == "work" -> {
+                val place = model.library.places.find { it.role == go }
+                if (place == null) model.search(false, role = go) else model.choose(place.place)
+            }
+            go == "board" -> uri.getQueryParameter("id")?.let(model::station)
+            go == "recent" -> {
+                val id = uri.getQueryParameter("id")
+                val item = model.library.recents.find { it.id == id && it.destination != null }
+                if (item == null || !model.settings.prefs.searchHistory) model.search(false)
+                else {
+                    model.origin = item.origin
+                    model.onboard = null
+                    model.time = null
+                    model.arriveBy = false
+                    model.startFromHistory(item)
+                }
+            }
+            go == "departures" -> if (hasLocation()) model.locate(Locate.Nearby) else model.push(Panel.Nearby)
+            place != null -> model.openPlace(place, source.action == Intent.ACTION_SEND)
+            go == "share" -> model.tell("No place found in what was shared.")
+            hash.isNotEmpty() -> {
+                // Short map redirects, old shortcuts and web-only layers keep the original
+                // validated parser. Do not forward components, grants, flags or clip data.
+                val inner = Intent(this, WebActivity::class.java).setAction(source.action).setData(source.data)
+                    .putExtra(Intent.EXTRA_TEXT, source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(4000))
+                    .putExtra(Intent.EXTRA_SUBJECT, source.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.take(500))
+                openClassic(inner)
+            }
+        }
+    }
+
+    private fun openClassic(target: Intent) {
+        if (switching) return
+        switching = true
+        lifecycleScope.launch {
+            val synced = model.storage.sync(this@NativeActivity, true)
+            if (!synced) model.tell("Settings could not be synchronized. Saved data is still on this device.")
+            if (!isFinishing && !isDestroyed) classic.launch(target)
+        }
+    }
+
+    private fun deliver(effect: Effect) {
+        when (effect) {
+            is Effect.Message -> Toast.makeText(this, AppLocalization.message(effect.text), Toast.LENGTH_SHORT).show()
+            is Effect.Classic -> {
+                val target = Intent(this, WebActivity::class.java)
+                if (effect.fragment.startsWith("#")) target.setAction(Intent.ACTION_VIEW).setData(Uri.parse(SITE + effect.fragment))
+                openClassic(target)
+            }
+            Effect.AskLocation -> model.waitingFor?.let(model::locate)
+            is Effect.Browse -> {
+                val uri = Uri.parse(effect.url)
+                if (uri.scheme !in setOf("https", "http", "tel", "mailto", "geo")) return
+                val intent = Intent(if (uri.scheme == "tel") Intent.ACTION_DIAL else Intent.ACTION_VIEW, uri)
+                runCatching { startActivity(intent) }.onFailure { model.tell("No app can open this link") }
+            }
+            is Effect.Share -> {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, listOf(effect.description, effect.url).filter(String::isNotBlank).joinToString("\n"))
+                val chooser = Intent.createChooser(send, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+                    arrayOf(ComponentName(packageName, "$packageName.MainActivity")))
+                runCatching { startActivity(chooser) }.onFailure { model.tell("Sharing is unavailable") }
+            }
+            is Effect.Follow -> {
+                if (model.settings.addons["fares"] == true && model.settings.prefs.fareTracking)
+                    recordTrip(this, effect.journey, effect.from, effect.to)
+                Follow.start(this, effect.journey, effect.from.name, effect.to.name)
+                model.lockPosition = true
+                model.faceForward = true
+                model.push(Panel.FollowRide)
+            }
+            is Effect.Reminder -> {
+                model.tell(toggleReminder(effect))
+                model.reminderRevision++
+            }
+        }
+    }
+}

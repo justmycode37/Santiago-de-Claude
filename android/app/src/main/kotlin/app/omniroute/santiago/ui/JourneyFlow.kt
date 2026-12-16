@@ -1,0 +1,174 @@
+package app.omniroute.santiago.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import app.omniroute.santiago.*
+import app.omniroute.santiago.board.BoardSheet
+import app.omniroute.santiago.board.TripSheet
+import app.omniroute.santiago.journeys.*
+import app.omniroute.santiago.sharing.ticketUrl
+import app.omniroute.santiago.search.coordinatePlace
+import app.omniroute.santiago.stations.stationKey
+import app.omniroute.santiago.storage.samePlace
+import app.omniroute.santiago.tracking.*
+import kante.v1.*
+
+@Composable
+internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
+    val response = model.plan
+    val settings = model.settings
+    val prefs = settings.prefs
+    val origin = model.plannedFrom?.name ?: model.onLine
+    val destination = model.plannedTo?.name.orEmpty()
+    val error = model.planError
+    if (error != null || response == null) {
+        Column(modifier) {
+            TopBar(tr("Journeys"), { model.back() }, true)
+            if (model.loading) Pending("Finding connections…")
+            else {
+                Notice(error ?: "No connections found", "Try again") { model.route() }
+                Entry(tr("Travel options"), Icons.Rounded.Tune, onClick = { model.push(Panel.Options) })
+                Entry(tr("Date and time"), Icons.Rounded.Schedule, onClick = { model.push(Panel.Time) })
+            }
+        }
+    } else {
+        JourneyResults(response, model::details, modifier = modifier, selected = model.active, onPage = model::page,
+            loading = model.loading, lessOutside = prefs.lessOutside, arriveBy = model.arriveBy,
+            onLessOutside = { settings.update(prefs.copy(lessOutside = it)); model.route() },
+            onClose = { model.resetRoute() }, onOnboard = { model.push(Panel.Onboard) },
+            from = origin, to = destination, onFilters = { model.push(Panel.Options) },
+            onCollapse = { model.collapse(); model.move(fit = true) },
+            collapsed = model.sheetFraction <= .18f, onExpand = model::expand,
+            transferMarginS = model.travelOptions?.transferMarginS ?: 0)
+    }
+}
+
+@Composable
+internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val journey = model.active ?: return
+    val from = model.plannedFrom
+    val to = model.plannedTo
+    val settings = model.settings
+    val prefs = settings.prefs
+    val addons = settings.addons
+    val following = follow?.journey?.sameAs(journey) == true
+    val record = remember(from, to, journey, model.arriveBy, model.travelOptions) { model.shareRecord() }
+    val reminded = remember(record, model.reminderRevision) { record?.let { context.isReminderSet(it) } == true }
+    val saved = record != null && model.library.findTrip(record) != null
+    var more by remember { mutableStateOf(false) }
+    val actions = JourneyActions(
+        onFollow = if (following) {{
+            Follow.stop(context)
+            model.stack.removeAll { it == Panel.FollowRide }
+            model.gesture()
+        }} else if (from != null && to != null) {{ model.send(Effect.Follow(journey, from, to)) }} else null,
+        onShare = if (record != null) model::share else null,
+        onSave = if (record != null && record.rides.isNotBlank()) model::save else null,
+        onReminder = if (record != null) {{ model.send(Effect.Reminder(record, journey.dep)) }} else null,
+        onTickets = if (from != null && to != null) {{
+            model.send(Effect.Browse(ticketUrl(from, to, journey)))
+        }} else null,
+        onStation = { model.show(it.asPlace(), it.label.takeIf(String::isNotBlank)) },
+        onTrain = { model.ride(it.tripId, it.serviceDate) },
+        onLeg = { model.focusLeg(it) },
+        onStep = { leg, step -> model.focusLeg(leg, step) },
+        onAr = if (addons["ar"] == true) {{ model.push(Panel.Addon("ar")) }} else null,
+        onMore = { more = true },
+        onOverview = { model.highlightedLeg = null; model.move(fit = true) },
+        onStationWalk = if (addons["station-3d"] == true) { a, b ->
+            model.push(Panel.Station(a.stationId, a.label, b.label, a.sectors, b.sectors))
+        } else null,
+    )
+    JourneyDetails(journey, { model.back() }, modifier, actions, saved = saved, reminded = reminded,
+        lessOutside = prefs.lessOutside, from = from?.name ?: follow?.from.orEmpty(),
+        to = to?.name ?: follow?.to.orEmpty(), onCollapse = { model.collapse(); model.move(fit = true) },
+        following = following, stepFree = prefs.needsStepFree, collapsed = model.sheetFraction <= .18f,
+        onExpand = model::expand, transferMarginS = model.travelOptions?.transferMarginS ?: 0)
+    if (more) AlertDialog(onDismissRequest = { more = false }, title = { Text(tr("Journey")) },
+        text = {
+            Column {
+                if (addons["fares"] == true) Entry(tr("Fare optimizer"), Icons.Rounded.ConfirmationNumber,
+                    onClick = { more = false; model.push(Panel.Addon("fares")) })
+                Entry(tr("Travel options"), Icons.Rounded.Tune, onClick = { more = false; model.push(Panel.Options) })
+                Entry(tr("Date and time"), Icons.Rounded.Schedule, onClick = { more = false; model.push(Panel.Time) })
+                Entry(tr("Classic map"), Icons.Rounded.Layers, onClick = { more = false; model.classic() })
+            }
+        }, confirmButton = { TextButton({ more = false }) { Text(tr("Close")) } })
+}
+
+@Composable
+internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val station = panel.station
+    val available = model.settings.addons["station-3d"] == true
+    val key by produceState<String?>(null, station, available) {
+        value = if (available) stationKey(context, station.id) ?: stationKey(context, station.name) else null
+        context.widgetStop(station)
+    }
+    BoardSheet(client = model.client, station = station, onClose = { model.back() },
+        onTrip = { model.trip = null; model.push(Panel.TripInfo(it)) }, onDirections = { model.choose(it) },
+        onStation = model::station, onWidget = {
+            if (!context.pinBoard(station)) model.tell("Add the departures widget from your home screen.")
+        }, modifier = modifier, initialPlatform = panel.platform,
+        onModel = key?.let { id -> { model.push(Panel.Station(id, panel.platform)) } },
+        onFrom = { model.choose(station, true) }, onFavorite = { model.toggleFavorite(station) },
+        saved = model.library.places.any { samePlace(it.place, station) })
+}
+
+@Composable
+internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier = Modifier) {
+    TripSheet(client = model.client, request = panel.request, onClose = { model.back() },
+        onStation = { model.show(it.asPlace(), it.label.takeIf(String::isNotBlank)) },
+        onRide = { ref ->
+            val label = model.trip?.let { lineLabel(it.line) + " · " + it.headsign }.orEmpty()
+            model.fromRide(ref, label)
+        }, onLoaded = { trip ->
+            val move = model.trip?.tripId != trip.tripId
+            model.trip = trip
+            if (move) model.move(fit = true)
+        }, modifier = modifier)
+}
+
+@Composable
+internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    if (follow == null) {
+        LaunchedEffect(Unit) { if (Follow.state.value == null && model.panel == Panel.FollowRide) model.back() }
+        return
+    }
+    FollowSheet(follow, onStop = {
+        Follow.stop(context)
+        model.gesture()
+        model.back()
+    }, onRecenter = {
+        model.lockPosition = true
+        model.faceForward = true
+        model.move(follow.position, 17.0, follow.bearing?.toDouble())
+    }, onReroute = { model.resumeDirections(follow) }, onDetails = {
+        if (model.active?.sameAs(follow.journey) != true) {
+            val j = follow.journey
+            val a = j.legsList.firstOrNull()
+            val b = j.legsList.lastOrNull()
+            model.plannedFrom = if (a?.hasWalk() == true) coordinatePlace(a.walk.from.pos, follow.from)
+                else a?.ride?.from?.quay?.asPlace()
+            model.plannedTo = if (b?.hasWalk() == true) coordinatePlace(b.walk.to.pos, follow.to)
+                else b?.ride?.to?.quay?.asPlace()
+        }
+        model.details(follow.journey)
+    }, onAr = {
+        if (model.settings.addons["ar"] == true) model.push(Panel.Addon("ar"))
+        else model.push(Panel.Addons)
+    }, modifier = modifier,
+        onAcceptOffer = {
+            if (Follow.acceptRideOffer(context)) {
+                model.lockPosition = true
+                model.faceForward = true
+            } else model.tell("That connection is no longer available.")
+        }, onDismissOffer = Follow::dismissRideOffer)
+}

@@ -1,0 +1,356 @@
+package app.omniroute.santiago
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import app.omniroute.santiago.camera.CameraScreen
+import app.omniroute.santiago.community.CommunitySheet
+import app.omniroute.santiago.community.communityLayers
+import app.omniroute.santiago.community.communityPins
+import app.omniroute.santiago.fares.FaresScreen
+import app.omniroute.santiago.hiking.HikingSheet
+import app.omniroute.santiago.kante.*
+import app.omniroute.santiago.map.*
+import app.omniroute.santiago.search.SearchScreen
+import app.omniroute.santiago.sports.SportsMapTap
+import app.omniroute.santiago.sports.SportsSheet
+import app.omniroute.santiago.stations.StationScreen
+import app.omniroute.santiago.stations.StationPoint
+import app.omniroute.santiago.storage.paces
+import app.omniroute.santiago.tracking.Follow
+import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.ui.*
+import kante.v1.BBox
+import kante.v1.Coord
+import kante.v1.Place
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.log2
+
+@Composable
+internal fun Santiago(model: Planner, dark: Boolean) {
+    val panel = if (model.pinTarget == null) model.panel else null
+    val settings = model.settings
+    val prefs = settings.prefs
+    val follow by Follow.state.collectAsStateWithLifecycle()
+    val application = LocalContext.current.applicationContext
+    val shortcuts = remember(model.library.recents, model.library.places, prefs.searchHistory) {
+        if (prefs.searchHistory) recentTargets(model.library.recents, model.library.places) else emptyList()
+    }
+    LaunchedEffect(model.ready, shortcuts) {
+        if (model.ready) {
+            if (shortcuts.isNotEmpty()) delay(650)
+            withContext(Dispatchers.IO) { application.recentShortcuts(shortcuts) }
+        }
+    }
+    LaunchedEffect(model.ready, prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed) {
+        if (model.ready) Follow.preferences(prefs.tripNotice, prefs.alightBuzz, prefs.autoSpeed, application)
+    }
+    DisposableEffect(settings) {
+        Follow.onSpeed = { measured ->
+            val current = settings.prefs
+            if (current.autoSpeed && measured.isFinite())
+                settings.update(current.copy(walkKmh = Follow.presetFor(measured, current.walkKmh, paces)))
+        }
+        onDispose { Follow.onSpeed = {} }
+    }
+    BackHandler(enabled = model.panel != null || model.pinTarget != null || model.waitingFor != null) {
+        if (model.panel is Panel.Search && model.category != null && model.pinTarget == null) {
+            model.category = null
+            model.query = ""
+            model.pins = emptyList()
+        } else model.back()
+    }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        val full = Modifier.fillMaxSize().safeDrawingPadding()
+        when {
+            !model.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            panel is Panel.Station -> StationScreen(panel.id, panel.from, panel.to, prefs.needsStepFree,
+                onBack = { model.back() }, onOpenWeb = { model.classic() }, modifier = Modifier.fillMaxSize(),
+                fromSector = panel.fromSector, toSector = panel.toSector, fewerStairs = prefs.fewerStairs,
+                noEscalators = prefs.noEscalators, wheelchair = prefs.wheelchair, walkKmh = prefs.walkKmh,
+                day = model.active?.let { formatted(it.dep, "yyyy-MM-dd") }, firstPerson = prefs.firstPerson,
+                here = model.fix?.takeIf { it.current }?.let { StationPoint.Coordinate(it.point.lat, it.point.lon) },
+                hereAccuracy = model.fix?.accuracy?.toDouble())
+            panel is Panel.Addon && panel.id == "ar" -> CameraScreen(model.client, follow?.journey ?: model.active,
+                follow?.legIndex ?: model.highlightedLeg ?: 0, model.fix?.point, model.heading,
+                onStop = { model.back(); model.show(it) },
+                onTrip = { model.back(); model.trip = null; model.push(Panel.TripInfo(it)) },
+                onBack = { model.back() }, onWeb = { model.classic() }, modifier = Modifier.fillMaxSize(),
+                accuracyMeters = model.fix?.accuracy, positionAgeMillis = model.fix?.ageMillis)
+            panel is Panel.Addon && panel.id == "fares" -> FaresScreen(model.active, model.plannedFrom,
+                model.plannedTo, prefs.fareTracking, { settings.update(prefs.copy(fareTracking = it)) },
+                { model.back() }, { model.classic() }, Modifier.fillMaxSize())
+            panel == Panel.Intro -> Welcome(model, full)
+            panel == Panel.Addons -> AddonsScreen(model, full)
+            panel == Panel.Settings -> SettingsScreen(model, full)
+            panel == Panel.Saved -> SavedScreen(model, full)
+            panel == Panel.Options -> OptionsScreen(model, full)
+            panel == Panel.Language -> LanguageScreen(model, full)
+            panel is Panel.Search && model.category == null -> SearchScreen(model, panel, full)
+            else -> MapWorkspace(model, panel, follow, dark)
+        }
+    }
+}
+
+@Composable
+private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, dark: Boolean) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val prefs = model.settings.prefs
+    val addons = model.settings.addons
+    val addon = (panel as? Panel.Addon)?.id
+    val hiking = addon == "hiking"
+    val sports = addon == "ski" || addon == "mtb"
+    val community = addon == "events" || addon == "places"
+    val enteringPin = model.pinTarget != null
+    val guidance = follow?.takeIf { panel == Panel.FollowRide }
+    val fix = model.fix
+    val mapBounds = model.bounds
+    val live = prefs.liveVehicles && model.zoom >= 10.2 && !sports && !hiking
+    val home = panel == null && !enteringPin
+    val showBar = home || panel == Panel.Results
+    var barHeight by remember { mutableStateOf(104.dp) }
+    var sportsHeight by remember { mutableStateOf(0.dp) }
+    var mapTap by remember(addon) { mutableStateOf<SportsMapTap?>(null) }
+    var skiFrom by remember(addon) { mutableStateOf<Place?>(null) }
+    var skiTo by remember(addon) { mutableStateOf<Place?>(null) }
+    val overlayPins = remember(model.pins, model.community, community, sports, hiking) {
+        when {
+            hiking || sports -> emptyList()
+            community -> model.pins
+            else -> (model.pins + model.community).distinctBy { it.id.ifBlank { it.name } }
+        }
+    }
+
+    LaunchedEffect(live, mapBounds, lifecycle) {
+        if (!live || mapBounds == null) {
+            model.live = null
+            model.liveError = false
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            delay(300)
+            model.vehicles(mapBounds)
+        }
+    }
+    LaunchedEffect(mapBounds, community, addons, sports, hiking) {
+        if (community || sports || hiking) return@LaunchedEffect
+        delay(180)
+        val layers = communityLayers(context)
+        model.community = communityPins(context, model.center, mapBounds,
+            addons["events"] == true && layers.events, addons["places"] == true && layers.places)
+    }
+    LaunchedEffect(guidance?.position, guidance?.bearing, model.lockPosition, model.faceForward) {
+        if (guidance != null && model.lockPosition && guidance.position != null) {
+            model.move(guidance.position, if (guidance.onBoard) 15.5 else 17.5,
+                if (model.faceForward) guidance.bearing?.toDouble() else 0.0)
+        }
+    }
+
+    fun tapped(point: Coord) {
+        when {
+            enteringPin -> model.dropped(point, model.pinTarget)
+            sports -> mapTap = SportsMapTap((mapTap?.id ?: 0L) + 1, point)
+            panel is Panel.Info || panel is Panel.Board || panel == Panel.Menu || panel == Panel.Time -> model.back()
+            panel == Panel.Results || panel == Panel.Details ->
+                if (model.sheetFraction > .18f) model.collapse() else model.expand()
+            panel == null -> model.dropped(point)
+        }
+    }
+    fun select(place: Place) {
+        if (sports) tapped(place.pos) else model.placeTapped(place)
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val system = WindowInsets.safeDrawing.asPaddingValues()
+        val status = system.calculateTopPadding()
+        val navigation = system.calculateBottomPadding()
+        val usable = (maxHeight - status - navigation).coerceAtLeast(100.dp)
+        val compact = maxWidth > 650.dp && maxWidth > maxHeight
+        val top = when {
+            enteringPin -> 68.dp
+            showBar -> barHeight + 18.dp
+            else -> 0.dp
+        }
+        val sheet = when {
+            home -> 82.dp
+            sports -> sportsHeight
+            enteringPin -> 0.dp
+            panel == Panel.Results || panel == Panel.Details ->
+                if (model.sheetFraction <= .18f) 116.dp else (usable * model.sheetFraction).coerceAtLeast(124.dp)
+            else -> (usable * model.sheetFraction).coerceAtLeast(115.dp)
+        }.coerceAtMost(usable)
+        val bottom = sheet + navigation
+        val room = ((usable - sheet - top).value / 62f).toInt()
+        // Android Studio previews have no OpenGL context or native MapLibre library.
+        if (!LocalInspectionMode.current) key(model.retryMap) {
+            SantiagoMap(
+                modifier = Modifier.fillMaxSize(), dark = dark, satellite = model.satellite,
+                origin = if (sports) skiFrom else model.origin, destination = if (sports) skiTo else model.destination,
+                journey = if (sports || hiking) null else guidance?.journey ?: model.active,
+                trip = model.trip.takeIf { panel is Panel.TripInfo },
+                userLocation = guidance?.position ?: fix?.point, heading = guidance?.bearing ?: model.heading,
+                accuracy = guidance?.accuracyM ?: fix?.accuracy,
+                vehicles = if (live) model.live?.vehiclesList.orEmpty() else emptyList(),
+                places = overlayPins, camera = model.camera, topInset = status + top, bottomInset = bottom,
+                onTap = ::tapped, onPlace = ::select, onVehicle = { model.ride(it.tripId, it.serviceDate) },
+                onViewport = { box, zoom -> model.bounds = box; model.zoom = zoom },
+                onGesture = model::gesture, onFailure = { model.mapError = it },
+                onLongPress = { if (sports) tapped(it) else model.dropped(it, model.pinTarget) },
+                onMapReady = { model.mapReady = true; model.mapError = null },
+                onCameraChanged = { point, zoom, bearing, pitch ->
+                    model.center = point; model.zoom = zoom; model.bearing = bearing; model.tilt = pitch
+                },
+                trails = model.trails,
+                onPlatform = { stop, platform ->
+                    if (enteringPin || sports) select(stop) else model.show(stop, platform)
+                },
+                onPinMove = if (sports) null else { start, at -> model.dropped(at, start) },
+                vehicleTime = model.live?.t, rotateGestures = prefs.twoFingerTurn,
+                activeLeg = model.highlightedLeg, buildings = prefs.buildings3d, hiking = hiking,
+                stations3d = prefs.stations3dMap && addons["station-3d"] == true,
+            )
+        }
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            val floatingWidth = if (compact) 375.dp else 520.dp
+            if (showBar) PlannerBar(model, Modifier.align(if (compact) Alignment.TopStart else Alignment.TopCenter)
+                .padding(horizontal = 12.dp, vertical = 10.dp).widthIn(max = floatingWidth).fillMaxWidth()
+                .onSizeChanged { barHeight = with(density) { it.height.toDp() } })
+            if (home) QuickActions(model, follow, Modifier.align(Alignment.BottomCenter)
+                .padding(horizontal = 12.dp, vertical = 10.dp).widthIn(max = floatingWidth).fillMaxWidth())
+            if (enteringPin) Surface(modifier = Modifier.padding(12.dp).align(Alignment.TopCenter),
+                shape = RoundedCornerShape(25.dp), shadowElevation = 5.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ActionIcon(Icons.Rounded.Close, "Cancel") { model.back() }
+                    Text(tr(if (model.pinTarget == true) "Choose a starting point" else "Choose a destination"),
+                        modifier = Modifier.padding(end = 16.dp))
+                }
+            }
+            if (room > 0 && (!sports || room >= 2)) MapButtons(model, Modifier.align(Alignment.BottomEnd)
+                .padding(end = 14.dp, bottom = sheet + 14.dp), room.coerceAtMost(4))
+            val warning = when {
+                model.waitingFor != null -> "Waiting for your location"
+                model.mapError != null -> "Could not load the map. Check your connection."
+                live && model.liveError -> "Live vehicles are unavailable"
+                else -> null
+            }
+            if (warning != null && room > 0) Surface(Modifier.align(Alignment.TopCenter)
+                .padding(top = top + 5.dp, start = 16.dp, end = 16.dp),
+                shape = RoundedCornerShape(16.dp), shadowElevation = 5.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr(warning), Modifier.weight(1f, fill = false).padding(12.dp), maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    if (model.mapError != null) TextButton(onClick = {
+                        model.mapError = null
+                        model.retryMap++
+                        model.move(model.center, model.zoom, model.bearing, model.tilt, animate = false)
+                    }) { Text(tr("Retry")) }
+                    else if (model.waitingFor != null) ActionIcon(Icons.Rounded.Close, "Cancel") { model.back() }
+                }
+            }
+            if (sports) {
+                SportsSheet(addon == "mtb", model.center, mapBounds, { model.trails = it }, { model.choose(it) },
+                    { model.back() }, { model.classic() }, Modifier.fillMaxSize(), fix?.point, mapTap,
+                    onFit = { model.fitArea(it) }, onEnds = { a, b -> skiFrom = a; skiTo = b },
+                    onHeight = { sportsHeight = it })
+            } else if (panel != null) {
+                BottomPanel(model, panel, follow, usable,
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheet))
+            }
+        }
+    }
+}
+
+private fun Planner.fitArea(box: BBox) {
+    val sw = box.southWest
+    val ne = box.northEast
+    val span = maxOf(abs(ne.lat - sw.lat) * 1.55, abs(ne.lon - sw.lon), .0002)
+    move(coord((ne.lat + sw.lat) / 2, (ne.lon + sw.lon) / 2), log2(185.0 / span).coerceIn(6.0, 17.0),
+        direction = 0.0, pitch = 0.0)
+}
+
+@Composable
+private fun BottomPanel(model: Planner, panel: Panel, follow: FollowState?, height: Dp, modifier: Modifier) {
+    val pixels = with(LocalDensity.current) { height.toPx() }.coerceAtLeast(1f)
+    val fraction = model.sheetFraction
+    val isSmall = fraction < .35f
+    val drag = rememberDraggableState { delta ->
+        model.sheetFraction = (model.sheetFraction - delta / pixels).coerceIn(.12f, .97f)
+    }
+    Surface(modifier, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), shadowElevation = 11.dp) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(25.dp).draggable(drag, Orientation.Vertical, onDragStopped = { speed ->
+                model.sheetFraction = when {
+                    speed < -600f -> if (model.sheetFraction < .35f) .56f else .94f
+                    speed > 600f -> if (model.sheetFraction > .72f) .53f else .12f
+                    model.sheetFraction <= .19f -> .12f
+                    else -> model.sheetFraction
+                }
+            }).clickable(role = Role.Button, onClickLabel = tr(if (isSmall) "Expand" else "Collapse")) {
+                if (isSmall) model.expand() else model.collapse()
+            }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(39.dp, 5.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = .48f), CircleShape))
+            }
+            val content = Modifier.weight(1f).fillMaxWidth()
+            key(panel) {
+                when (panel) {
+                    Panel.Menu -> Menu(model, content)
+                    Panel.Nearby -> NearbySheet(model, content)
+                    Panel.Onboard -> OnboardSheet(model, content)
+                    Panel.Time -> TimeScreen(model, content)
+                    Panel.Results -> ResultsScreen(model, content)
+                    Panel.Details -> DetailScreen(model, follow, content)
+                    Panel.FollowRide -> Guidance(model, follow, content)
+                    is Panel.Info -> PlaceSheet(model, panel.place, content)
+                    is Panel.Board -> Board(model, panel, content)
+                    is Panel.TripInfo -> TripInfo(model, panel, content)
+                    is Panel.Search -> SearchScreen(model, panel, content)
+                    is Panel.Addon -> when (panel.id) {
+                        "station-3d" -> ModelList(model, content)
+                        "hiking" -> HikingSheet(model.center, model.bounds,
+                            onRoutes = {
+                                val first = model.trails.isEmpty()
+                                model.trails = it
+                                if (first && it.isNotEmpty()) model.move(fit = true)
+                            }, onDirections = { model.choose(it) }, onClose = { model.back() },
+                            onWeb = { model.classic() }, modifier = content, language = model.settings.language)
+                        "events", "places" -> CommunitySheet(panel.id == "events", model.center, model.bounds,
+                            onPlaces = { model.pins = it }, onDirections = { model.choose(it) },
+                            onClose = { model.back() }, onWeb = { model.classic() }, modifier = content,
+                            selected = panel.selected)
+                        else -> Unit
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+}

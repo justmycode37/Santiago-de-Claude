@@ -119,13 +119,19 @@ internal fun AreaScreen(
 ) {
     val info = c.open ?: return
     val area = c.area
+    var viewing by remember { mutableStateOf<Pair<PisteMap, DoubleArray?>?>(null) }
+    viewing?.let { (m, xy) -> PisteMapViewer(m, xy, onLink) { viewing = null } }
     Column(modifier) {
         val stats = if (area == null) "" else listOf(
             "${area.lifts.size} " + tr(if (area.lifts.size == 1) "lift" else "lifts"),
             SportsText.distance(area.gradedKm * 1000) + " " + tr(if (c.sport == Sport.SKI) "of runs" else "of trails"),
         ).joinToString(" · ")
         SheetHeader(info.shortName, stats, onBack = { c.closeArea() }) {
-            if (c.pisteMap.isNotEmpty()) TextButton(onClick = { onLink(c.pisteMap.first()) }) { Text(tr("Piste map")) }
+            if (c.pisteMap.isNotEmpty()) TextButton(onClick = {
+                // a picture with you on it, natively; else (a PDF or a page) the operator's own page
+                val m = c.pisteMapToShow()
+                if (m != null && m.first.placed) viewing = m else onLink(m?.first?.url ?: c.pisteMap.first())
+            }) { Text(tr("Piste map")) }
             if (area != null) TextButton(onClick = { c.beginRoute() }) { Text(tr("Route")) }
         }
         when (c.areaState) {
@@ -349,7 +355,7 @@ internal fun RouteScreen(c: SportsController, onDirections: (Endpoint) -> Unit, 
     var choose by remember { mutableStateOf<Side?>(null) }
     Column(modifier) {
         SheetHeader(
-            tr(if (sport == Sport.SKI) "Way on skis" else "Way by bike"), c.open?.shortName.orEmpty(), onBack = { c.back() },
+            tr(if (sport == Sport.SKI) "Way on skis" else "Way by bike"), (c.routedIn ?: c.open)?.shortName.orEmpty(), onBack = { c.back() },
         ) {}
         LazyColumn(Modifier.fillMaxSize()) {
             item { EndpointRow(c, Side.START, { choose = Side.START }) }
@@ -388,6 +394,7 @@ internal fun RouteScreen(c: SportsController, onDirections: (Endpoint) -> Unit, 
                 val r = c.options.getOrNull(c.chosen) ?: c.options.first()
                 item { Summary(c, r) }
                 item { SpeedRow(c) }
+                item { MeasureRow(c) }
                 item {
                     Text(
                         tr("Steps") + " · ${r.legs.size}", Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
@@ -467,22 +474,53 @@ private fun Summary(c: SportsController, r: Route) {
 
 @Composable
 private fun SpeedRow(c: SportsController) {
+    // "Mine" only while a speed is measured (-1 in the row)
+    val mine = c.mineKmh
+    val mineOn = c.useMine && mine != null
     if (c.sport == Sport.SKI) {
-        ChipRow(SkiRouter.SPEEDS.indices.toList()) { i ->
-            val kmh = SkiRouter.SPEEDS[i]
-            FilterChip(
-                selected = c.skiKmh == kmh, onClick = { c.setSkiSpeed(kmh) },
-                label = { Text(tr(listOf("Relaxed", "Steady", "Fast")[i]) + " " + kmhText(kmh)) },
-            )
+        ChipRow(SkiRouter.SPEEDS.indices.toList() + listOfNotNull(if (mine != null) -1 else null)) { i ->
+            if (i < 0) FilterChip(selected = mineOn, onClick = { c.setMine(true) }, label = { Text(tr("Mine") + " " + kmhText(mine!!)) })
+            else {
+                val kmh = SkiRouter.SPEEDS[i]
+                FilterChip(
+                    selected = !mineOn && c.skiKmh == kmh, onClick = { c.setSkiSpeed(kmh) },
+                    label = { Text(tr(listOf("Relaxed", "Steady", "Fast")[i]) + " " + kmhText(kmh)) },
+                )
+            }
         }
     } else {
-        ChipRow(MtbRouter.PRESETS.indices.toList()) { i ->
-            val p = MtbRouter.PRESETS[i]
-            FilterChip(
-                selected = c.bikePreset == i, onClick = { c.setBikeSpeed(i) },
-                label = { Text(tr(p.name) + " " + kmhText(p.kmh) + " · ${p.climb.roundToInt()} m/h") },
+        ChipRow(MtbRouter.PRESETS.indices.toList() + listOfNotNull(if (mine != null) -1 else null)) { i ->
+            if (i < 0) {
+                val (kmh, climb) = c.bikeSpeedInUse.takeIf { mineOn } ?: (mine!! to (c.speed?.climb ?: mine * MtbRouter.CLIMB_PER_KMH))
+                FilterChip(selected = mineOn, onClick = { c.setMine(true) }, label = { Text(tr("Mine") + " " + kmhText(kmh) + " · ${climb.roundToInt()} m/h") })
+            } else {
+                val p = MtbRouter.PRESETS[i]
+                FilterChip(
+                    selected = !mineOn && c.bikePreset == i, onClick = { c.setBikeSpeed(i) },
+                    label = { Text(tr(p.name) + " " + kmhText(p.kmh) + " · ${p.climb.roundToInt()} m/h") },
+                )
+            }
+        }
+    }
+}
+
+/** Measuring your speed: off until you switch it on; then "Mine" comes once enough is measured. */
+@Composable
+private fun MeasureRow(c: SportsController) {
+    val sp = c.speed ?: return
+    if (sp.tracking && c.mineKmh != null) return
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(tr("Measure my speed"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                tr(
+                    if (!sp.tracking) "From this device’s location, kept on it: a sum per day and kind of run, no track. “Mine” comes once you have skied or ridden enough."
+                    else "Measuring. “Mine” comes after about 10 minutes on the move.",
+                ),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Switch(checked = sp.tracking, onCheckedChange = { sp.setTracking(it) })
     }
 }
 

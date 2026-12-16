@@ -342,4 +342,22 @@ object MtbRouter {
         if (g.direct > REACH_M && merged.none { it.kind != LegKind.WALK && it.m > 0 }) return null
         return Route(search.best[g.t], merged.sumOf { it.m }, merged.sumOf { it.up }, merged.sumOf { it.down }, merged, hardest)
     }
+
+    /** The default speed (Steady) and the climbing rate a measured speed is paired with when no climbing is measured, m/h per km/h. */
+    const val DEFAULT_KMH = 16.0
+    const val CLIMB_PER_KMH = 37.5
+
+    /**
+     * Where to leave the journeys to a place in a bike area (Ride there): the top stations of the lifts the timetable runs
+     * (those that also ride down: cable cars, gondolas, funiculars; a lift drawn in pieces, each piece's top too) that carry
+     * bikes for sure (not `unconfirmed`), a station once.
+     */
+    fun stations(area: Area): List<LngLat> {
+        val out = ArrayList<LngLat>()
+        for (l in area.lifts) {
+            val top = LngLat(l.line.lastLon, l.line.lastLat)
+            if (l.kind in RIDE_DOWN && !l.unconfirmed && l.line.size > 1 && out.none { distM(it, top) < SkiRouter.STATION_M }) out.add(top)
+        }
+        return out
+    }
 }

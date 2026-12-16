@@ -7,8 +7,8 @@ import kotlin.math.roundToInt
 data class Pick(val type: PickType, val index: Int)
 enum class PickType { TRACK, LIFT, SPOT }
 
-/** Where a route starts or ends, and what to call it. */
-data class Endpoint(val title: String, val at: LngLat, val pick: Pick? = null, val you: Boolean = false)
+/** Where a route starts or ends, and what to call it; `areaId`, the area it was picked in (area boxes overlap). */
+data class Endpoint(val title: String, val at: LngLat, val pick: Pick? = null, val you: Boolean = false, val areaId: String? = null)
 
 /** A box of the map on screen. */
 data class GeoBox(val west: Double, val south: Double, val east: Double, val north: Double) {
