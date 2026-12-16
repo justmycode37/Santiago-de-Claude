@@ -208,28 +208,36 @@ function allowed() {
   return on() && navigator.onLine !== false && !!KANTE.base && O.connectionOk(c);
 }
 let busy = false;
+/** Counts the removals of everything (removeAll()): an answer to a request made before one is not kept. */
+let generation = 0;
 /** One round: what is due is asked, one after the other; what is no longer wanted or has expired goes. */
 async function round(): Promise<void> {
   if (busy) return;
   busy = true;
   try {
-    await loaded;
-    const want = targets();
+    // (the platform data first: it knows the stop nearest to you, which would otherwise be dropped as not wanted)
+    await Promise.all([loaded, platformsReady]);
+    const want = targets(), gen = generation;
     const put: KeptRecord[] = [];
-    if (allowed()) {
+    const online = allowed();
+    if (online) {
       for (const t of O.dueTargets(want, asked, Date.now())) {
-        if (document.hidden || !allowed()) break;
+        if (document.hidden || !allowed() || gen !== generation) break;
         asked.set(t.key, Date.now());
         try {
           const r = t.kind === 'stop' ? await askStop(t) : await askTrip(t);
-          if (r) { records.set(r.key, r); put.push(r); }
+          if (r && gen === generation && on()) { records.set(r.key, r); put.push(r); }
         } catch (e) {
           // the engine cannot be reached (or is off): the rest is not asked now; what is kept stays
           if (KANTE.failure(e) !== 'refused') break;
         }
       }
     }
-    tidy(new Set(want.map((t) => t.key)), put);
+    if (gen !== generation || !on()) return;
+    // (offline, the stop that was nearest stays: you moved on, but the new one could not be asked)
+    const wanted = new Set(want.map((t) => t.key));
+    if (!online) for (const r of records.values()) if (r.kind === 'stop' && r.near) wanted.add(r.key);
+    tidy(wanted, put);
   } finally { busy = false; }
 }
 /** Drops what is not wanted any more, has expired, or is over the size cap; writes what changed. */
@@ -242,6 +250,7 @@ function tidy(wanted: Set<string>, put: KeptRecord[] = []) {
 }
 /** Removes everything kept (Settings › Remove, or the switch turned off). */
 export async function removeAll(): Promise<void> {
+  generation++;
   const keys = [...records.keys()];
   records.clear();
   asked.clear();

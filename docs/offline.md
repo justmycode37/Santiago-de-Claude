@@ -12,7 +12,8 @@ for it and everything kept goes at once.
 - **Your stops** ([search-history.md](search-history.md#your-stops)): each starred stop's departures for the next
   3 hours (`WINDOW_S`), all lines (the pinned ones are picked from them when they are shown).
 - **The stop nearest to you**: the stop within 1 km of where you are, or of where you last were (`lastLocation`),
-  when it is not one of your stops. One stop only: when you move on, the old one goes.
+  when it is not one of your stops. One stop only: when you move on, the old one goes once the new one can be
+  asked (offline, the old one stays).
 - **Your saved journeys** ([search-history.md](search-history.md#saved-journeys)): the engine's connections from the
   journey's start to its end, leaving in the next 3 hours (what the trip's list would show now), at most 12.
 
