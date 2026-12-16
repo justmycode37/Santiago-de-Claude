@@ -46,6 +46,7 @@ fn meta_lines(m: &pb::Meta) -> Vec<(&'static str, String)> {
         ("realtime_updated_at", r.updated_at.map(|t| t.to_string()).unwrap_or_default()),
         ("realtime_error", one_line(r.error.as_deref().unwrap_or(""))),
         ("commit", m.commit.clone().unwrap_or_default()),
+        ("regions", m.regions.iter().map(|r| r.id.as_str()).collect::<Vec<_>>().join(",")),
         // (deploy.sh: a new release must list every one of them, `kante features`)
         ("features", m.features.join(",")),
     ]
@@ -134,11 +135,12 @@ mod tests {
             counts: Some(pb::Counts { trips: 5, ..Default::default() }),
             realtime: Some(pb::RealtimeMeta { enabled: true, error: Some("a\nb".into()), ..Default::default() }),
             features: vec!["match".into(), "walks-abroad".into()],
+            regions: vec![pb::Region { id: "ch".into(), ..Default::default() }, pb::Region { id: "de".into(), ..Default::default() }],
             ..Default::default()
         };
         let lines = meta_lines(&m);
         let get = |k: &str| lines.iter().find(|l| l.0 == k).map(|l| l.1.clone()).unwrap();
         assert_eq!((get("valid_to"), get("trips"), get("realtime_enabled"), get("realtime_error")), ("2026-12-12".into(), "5".into(), "1".into(), "a b".into()));
-        assert_eq!(get("features"), "match,walks-abroad");
+        assert_eq!((get("regions"), get("features")), ("ch,de".into(), "match,walks-abroad".into()));
     }
 }
