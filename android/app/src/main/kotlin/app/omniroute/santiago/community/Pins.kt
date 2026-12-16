@@ -1,5 +1,6 @@
 package app.omniroute.santiago.community
 
+import app.omniroute.santiago.i18n.TranslateRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -45,18 +46,19 @@ private fun Place.Builder.metersFrom(center: GeoBox?, lat: Double, lon: Double):
     return this
 }
 
-internal fun eventPlace(venue: Venue, center: GeoBox? = null): Place {
+internal fun eventPlace(venue: Venue, center: GeoBox? = null, words: Map<String, String> = emptyMap()): Place {
+    fun local(value: String) = TranslateRules.resolveTranslation(value, words) ?: value
     val top = venue.top
     val more = venue.events.size - 1
     val detail = buildString {
-        append(EventRules.shortWhen(top.whenText))
+        append(EventRules.shortWhen(local(top.whenText)))
         if (top.venue.isNotEmpty()) append(" · ").append(top.venue)
-        if (more > 0) append(" · +").append(more).append(if (more == 1) " more event" else " more events")
+        if (more > 0) append(" · +").append(more).append(" ").append(local(if (more == 1) "more event" else "more events"))
     }
     return Place.newBuilder()
         .setId(COMMUNITY_EVENT_PREFIX + top.id)
         .setKind(PlaceKind.PLACE_KIND_POI)
-        .setName(top.title)
+        .setName(local(top.title))
         .setDetail(detail)
         .setPos(coord(top.lat, top.lon))
         .setIcon(top.kind.key)
@@ -66,7 +68,8 @@ internal fun eventPlace(venue: Venue, center: GeoBox? = null): Place {
         .build()
 }
 
-internal fun eventPlace(event: CommunityEvent): Place = eventPlace(Venue(event.lon, event.lat, listOf(event)))
+internal fun eventPlace(event: CommunityEvent, words: Map<String, String> = emptyMap()): Place =
+    eventPlace(Venue(event.lon, event.lat, listOf(event)), words = words)
 
 internal fun placePlace(place: LocatedPlace, center: GeoBox? = null): Place {
     val row = place.row
@@ -122,7 +125,8 @@ internal object Pins {
      * The doors with events a map shows: those of the events for you inside the view, the most important first with some
      * room between them; none in view: the few nearest ones (like the web's "go to the nearest events").
      */
-    fun events(events: List<CommunityEvent>, centerLat: Double, centerLon: Double, view: GeoBox?, limit: Int = EVENT_PIN_LIMIT): List<Place> {
+    fun events(events: List<CommunityEvent>, centerLat: Double, centerLon: Double, view: GeoBox?, limit: Int = EVENT_PIN_LIMIT,
+               words: Map<String, String> = emptyMap()): List<Place> {
         if (events.isEmpty()) return emptyList()
         val around = view ?: GeoBox(centerLon, centerLat, centerLon, centerLat)
         val venues = venuesOf(events)
@@ -133,7 +137,7 @@ internal object Pins {
         } else {
             venues.sortedBy { metersBetween(centerLat, centerLon, it.lat, it.lon) }.take(6)
         }
-        return chosen.map { eventPlace(it, around) }
+        return chosen.map { eventPlace(it, around, words) }
     }
 
     /** The places of the groups switched on inside the view, higher ranks first with some room between them. */

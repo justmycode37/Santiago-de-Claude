@@ -36,9 +36,10 @@ internal class CommunityEngine(
     fun event(id: String): CommunityEvent? = allEvents().firstOrNull { it.id == id }
 
     /** The pins for the map: the events for you and/or the places of the groups switched on. */
-    fun pins(centerLat: Double, centerLon: Double, view: GeoBox?, events: Boolean, places: Boolean): List<Place> {
+    fun pins(centerLat: Double, centerLon: Double, view: GeoBox?, events: Boolean, places: Boolean,
+             words: Map<String, String> = emptyMap()): List<Place> {
         val out = ArrayList<Place>()
-        if (events) out += Pins.events(visibleEvents(), centerLat, centerLon, view)
+        if (events) out += Pins.events(visibleEvents(), centerLat, centerLon, view, words = words)
         if (places) out += Pins.places(this.places, settings.layers().placeGroups, centerLat, centerLon, view)
         return out
     }
@@ -77,10 +78,11 @@ internal class CommunityEngine(
  *
  * Pin ids start with [COMMUNITY_EVENT_PREFIX] ("ev:") or [COMMUNITY_PLACE_PREFIX] ("pl:").
  */
-suspend fun communityPins(context: Context, center: Coord, bounds: BBox?, events: Boolean, places: Boolean): List<Place> =
+suspend fun communityPins(context: Context, center: Coord, bounds: BBox?, events: Boolean, places: Boolean,
+                          words: Map<String, String> = emptyMap()): List<Place> =
     withContext(Dispatchers.Default) {
         if (!events && !places) return@withContext emptyList()
-        CommunityEngine.of(context).pins(center.lat, center.lon, bounds?.asBox(), events, places)
+        CommunityEngine.of(context).pins(center.lat, center.lon, bounds?.asBox(), events, places, words)
     }
 
 /**

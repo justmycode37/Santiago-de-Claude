@@ -185,7 +185,7 @@ private fun GalleryCard(event: CommunityEvent, onClick: () -> Unit) {
                 Modifier.align(Alignment.BottomStart).fillMaxWidth()
                     .background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                Text(event.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                Text(tr(event.title), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -210,8 +210,8 @@ private fun EventListItem(row: EventRow, onClick: () -> Unit) {
     ) {
         EventThumb(e)
         Column(Modifier.weight(1f)) {
-            Text(e.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text((if (e.areaOnly) tr("Town area") + " · " else "") + EventRules.shortWhen(e.whenText),
+            Text(tr(e.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text((if (e.areaOnly) tr("Town area") + " · " else "") + eventWhen(e.whenText),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(listOf(e.city, distanceText(row.meters)).filter { it.isNotEmpty() }.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -257,20 +257,20 @@ internal fun EventDetail(
         }
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
             Text(tr(event.kind.label), style = MaterialTheme.typography.labelLarge, color = accent.takeIf { it != Color(0xFFFFD34B) } ?: MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
-            Text(event.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
-            InfoRow({ Icon(Icons.Rounded.CalendarMonth, null, tint = MaterialTheme.colorScheme.primary) }, EventRules.shortWhen(event.whenText))
+            Text(tr(event.title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+            InfoRow({ Icon(Icons.Rounded.CalendarMonth, null, tint = MaterialTheme.colorScheme.primary) }, eventWhen(event.whenText))
             InfoRow(
                 { Icon(Icons.Rounded.Place, null, tint = MaterialTheme.colorScheme.primary) }, event.venue,
                 if (event.venue.lowercase().contains(event.city.lowercase())) null else event.city,
             )
-            InfoRow({ Icon(Icons.Rounded.ConfirmationNumber, null, tint = MaterialTheme.colorScheme.primary) }, event.cost, event.attendance)
+            InfoRow({ Icon(Icons.Rounded.ConfirmationNumber, null, tint = MaterialTheme.colorScheme.primary) }, tr(event.cost), tr(event.attendance))
             if (event.areaOnly) {
                 Text(tr("Only the town is known: the pin is in the town, not at the venue."), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
-            Text(event.about, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
+            Text(tr(event.about), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
             Text(tr("Who it’s for"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 2.dp))
-            Text(event.audience, style = MaterialTheme.typography.bodyLarge)
+            Text(tr(event.audience), style = MaterialTheme.typography.bodyLarge)
 
             if (atPin.size > 1) {
                 Text(tr("Events at this map pin"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
@@ -281,8 +281,8 @@ internal fun EventDetail(
                     ) {
                         KindBadge(other.kind, 28.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(other.title, style = MaterialTheme.typography.bodyMedium, fontWeight = if (other.id == event.id) FontWeight.Bold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(EventRules.shortWhen(other.whenText), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr(other.title), style = MaterialTheme.typography.bodyMedium, fontWeight = if (other.id == event.id) FontWeight.Bold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(eventWhen(other.whenText), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -311,3 +311,10 @@ internal fun EventDetail(
         }
     }
 }
+
+/**
+ * An event's "when" in the reader's language: the bundled dictionary has the organisers' English
+ * ("Weekdays from {1}"), numbers kept by [tr]; the year is dropped afterwards as before.
+ */
+@Composable
+internal fun eventWhen(english: String): String = EventRules.shortWhen(tr(english))

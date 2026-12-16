@@ -147,14 +147,25 @@ internal object EventRules {
     }
 
     /** Events that have every word of the query in their title, town, venue, kind, tags, text or audience. */
-    fun search(events: List<CommunityEvent>, query: String): List<CommunityEvent> {
+    fun search(events: List<CommunityEvent>, query: String, translated: Map<String, String> = emptyMap()): List<CommunityEvent> {
         val q = normalise(query)
         if (q.isEmpty()) return events
         val language = isLanguageQuery(query)
         val words = q.split(' ')
         return events.filter { event ->
             if (language && "language" in event.tags) return@filter true
-            words.all { event.haystack.contains(it) }
+            val local = translated[event.id].orEmpty()
+            words.all { event.haystack.contains(it) || local.contains(it) }
+        }
+    }
+
+    /** Add the words shown in the chosen language. The query never reaches a translator. */
+    fun translatedIndex(events: List<CommunityEvent>, words: Map<String, String>): Map<String, String> {
+        if (words.isEmpty()) return emptyMap()
+        return events.associate { e ->
+            val text = listOf(e.title, e.kind.label, e.about, e.audience, e.cost, e.attendance)
+                .mapNotNull { app.omniroute.santiago.i18n.TranslateRules.resolveTranslation(it, words) }
+            e.id to normalise(text.joinToString(" "))
         }
     }
 

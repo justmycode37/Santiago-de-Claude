@@ -263,7 +263,8 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 }
         }
     }
-    LaunchedEffect(mapBounds, community, addons, sports, hiking, overlays) {
+    val eventWords = if (overlays && addons["events"] == true) currentTranslationSnapshot().words else emptyMap()
+    LaunchedEffect(mapBounds, community, addons, sports, hiking, overlays, eventWords) {
         if (community || sports || hiking) return@LaunchedEffect
         if (!overlays || addons["events"] != true && addons["places"] != true) {
             model.community = emptyList()
@@ -272,7 +273,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         delay(180)
         val layers = communityLayers(context)
         model.community = communityPins(context, model.center, mapBounds,
-            addons["events"] == true && layers.events, addons["places"] == true && layers.places)
+            addons["events"] == true && layers.events, addons["places"] == true && layers.places, eventWords)
     }
     LaunchedEffect(guidance?.position, guidance?.bearing, model.lockPosition, model.faceForward) {
         if (guidance != null && model.lockPosition && guidance.position != null) {

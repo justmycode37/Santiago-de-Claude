@@ -63,6 +63,8 @@ Remove all confirmed trips from this device? || Alle bestätigten Reisen von die
 # Community events
 {1} event, nearest first || {1} Veranstaltung, die nächste zuerst || {1} événement, le plus proche d’abord || {1} evento, il più vicino per primo
 events, nearest first || Veranstaltungen, die nächsten zuerst || événements, les plus proches d’abord || eventi, i più vicini per primi
+more event || weitere Veranstaltung || autre événement || altro evento
+more events || weitere Veranstaltungen || autres événements || altri eventi
 Events at this map pin || Veranstaltungen an dieser Kartenmarkierung || Événements à ce repère de la carte || Eventi in questo punto della mappa
 Kind || Art || Type || Tipo
 Language courses and help for newcomers || Sprachkurse und Hilfe für Neuzugezogene || Cours de langue et aide pour les nouveaux arrivants || Corsi di lingua e aiuto per i nuovi arrivati

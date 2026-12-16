@@ -115,11 +115,18 @@ fun CommunitySheet(
     val centerLon = center.lon
     val box = remember(bounds) { bounds?.asBox() }
 
+    val eventWords = app.omniroute.santiago.ui.currentTranslationSnapshot().words
+    val translated by produceState<Map<String, String>>(emptyMap(), events, allEvents, eventWords) {
+        value = if (!events) emptyMap() else withContext(Dispatchers.Default) {
+            EventRules.translatedIndex(allEvents.orEmpty(), eventWords)
+        }
+    }
+
     // the events for you, searched and nearest first
-    val rows: List<EventRow> = remember(allEvents, filters, languageCategory, query, centerLat, centerLon) {
+    val rows: List<EventRow> = remember(allEvents, filters, languageCategory, query, centerLat, centerLon, translated) {
         val all = allEvents ?: return@remember emptyList()
         val effective = effectiveFilters(filters, languageCategory, query)
-        EventRules.search(EventRules.visible(all, effective, engine.now()), query)
+        EventRules.search(EventRules.visible(all, effective, engine.now()), query, translated)
             .map { EventRow(it, metersBetween(centerLat, centerLon, it.lat, it.lon)) }
             .sortedBy { it.meters }
     }
@@ -135,10 +142,10 @@ fun CommunitySheet(
     val tooWide = !events && box != null && box.width > MAX_PLACE_VIEW_DEG
 
     // what the map shows while the sheet is open
-    LaunchedEffect(events, centerLat, centerLon, box, rows, layers) {
+    LaunchedEffect(events, centerLat, centerLon, box, rows, layers, eventWords) {
         delay(200)
         val pins = withContext(Dispatchers.Default) {
-            if (events) Pins.events(rows.map { it.event }, centerLat, centerLon, box)
+            if (events) Pins.events(rows.map { it.event }, centerLat, centerLon, box, words = eventWords)
             else Pins.places(engine.places, layers.placeGroups, centerLat, centerLon, box)
         }
         pinCount = pins.size
@@ -194,8 +201,8 @@ fun CommunitySheet(
                         onSelect = { openEventId = it.id },
                         onBack = { openEventId = null },
                         onDirections = {
-                            val place = eventPlace(openEvent)
-                            onDirections(if (openEvent.areaOnly) place.toBuilder().setName("${openEvent.title} (${openEvent.city} $areaWord)").build() else place)
+                            val place = eventPlace(openEvent, eventWords)
+                            onDirections(if (openEvent.areaOnly) place.toBuilder().setName("${place.name} (${openEvent.city} $areaWord)").build() else place)
                         },
                         onOpenUrl = openUrl,
                     )
