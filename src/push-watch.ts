@@ -106,6 +106,20 @@ export const watchSig = (t: WatchTrip) => JSON.stringify([
   t.want, t.lang, t.want.leave ? Math.round(t.leaveBeforeS / 60) : 0,
 ]);
 
+/** What to do so that the engine watches what is wanted (one watch a subscription, so one for all the tabs of a
+ *  browser): `sig` the watch wanted now ('' none), `sent` the one this page asked for ('' none), `last` the one the
+ *  browser asked for last, in any tab (store.ts), `end` whether this is an end (the bell taken back, following
+ *  stopped, the journey closed, the setting switched off):
+ *  - 'watch': another trip, or something else wanted of it;
+ *  - 'unwatch': at an end, the watch this page asked for, while it is still the browser's;
+ *  - 'none': nothing else. Nothing wanted is no end by itself: a page just opened, another tab on the map, a reload
+ *    before the journey is planned again, another connection looked at while the bell is set for one; each leaves
+ *    the watch as it is (the engine ends it an hour after the trip at the latest). */
+export function watchStep(o: { sig: string; sent: string; last: string | null; end: boolean }): 'watch' | 'unwatch' | 'none' {
+  if (o.sig) return o.sig === o.sent ? 'none' : 'watch';
+  return o.end && !!o.sent && o.sent === o.last ? 'unwatch' : 'none';
+}
+
 /** base64url → bytes (the engine's VAPID key, for PushManager.subscribe()). */
 export function fromB64url(s: string): Uint8Array<ArrayBuffer> {
   const b64 = s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4);

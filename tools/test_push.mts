@@ -3,7 +3,7 @@
 // Offline; exit code 1 on any failure.
 //
 //   node tools/test_push.mts
-import { fromB64url, isIOS, pushOffer, sameKey, wanted, watchRequest, watchSig, type PushEnv, type WatchTrip } from '../src/push-watch.ts';
+import { fromB64url, isIOS, pushOffer, sameKey, wanted, watchRequest, watchSig, watchStep, type PushEnv, type WatchTrip } from '../src/push-watch.ts';
 import { pushNote, windowFor } from '../src/push-note.ts';
 
 let passed = 0, failed = 0;
@@ -52,6 +52,17 @@ check(watchRequest({ endpoint: sub.endpoint }, trip) === null, 'a subscription w
 check(watchSig(trip) === watchSig({ ...trip, rides: [{ ...trip.rides[0], dep: trip.rides[0].dep + 300, delayMin: 5, platform: '9' }] }), 'live times and platforms do not make another watch (the engine follows them)');
 check(watchSig(trip) !== watchSig({ ...trip, rides: [{ ...trip.rides[0], tripId: 'other' }] }), 'another ride does');
 check(watchSig(trip) !== watchSig({ ...trip, want: { leave: false, alight: true, changes: true } }), 'so does following it');
+
+// ---- when to ask, and when to take it back (one watch for all the tabs of a browser)
+const step = (sig: string, sent: string, last: string | null, end = false) => watchStep({ sig, sent, last, end });
+check(step('X', '', null) === 'watch' && step('Y', 'X', 'X') === 'watch', 'a trip wanted: asked for, again when it changes');
+check(step('X', 'X', 'Y') === 'none', 'asked for already by this page: not again on each redraw (no tug of war with another tab)');
+check(step('', '', 'X') === 'none', 'a page just opened, or another tab on the map: the watch stays');
+check(step('', 'X', 'X') === 'none', 'another connection looked at while the bell is set for one: the watch stays');
+check(step('', 'X', 'X', true) === 'unwatch', 'the bell taken back, following stopped, the journey closed: taken back');
+check(step('', 'X', 'Y', true) === 'none', 'another tab asked for another since: its watch stays');
+check(step('', '', 'X', true) === 'none', 'an end in a page that asked for nothing: nothing to take back');
+check(step('Y', 'X', 'X', true) === 'watch', 'an end with another trip wanted: that one replaces it');
 
 const key = fromB64url('BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8');
 check(key.length === 65 && key[0] === 4, 'the engine\'s key as the bytes subscribe() takes');
