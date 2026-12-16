@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Santiago</string>
+    <string name="title_activity_main">Santiago</string>
+    <string name="package_name">app.omniroute.santiago</string>
+    <string name="custom_url_scheme">app.omniroute.santiago</string>
+    <string name="shortcut_home">Home</string>
+    <string name="shortcut_home_long">Trip home</string>
+    <string name="shortcut_work">Work</string>
+    <string name="shortcut_work_long">Trip to work</string>
+    <string name="shortcut_departures">Departures</string>
+    <string name="shortcut_departures_long">Departures near you</string>
+    <!-- The departures widget (BoardWidget.java) -->
+    <string name="widget_name">Departures</string>
+    <string name="widget_description">The next departures of a stop</string>
+    <string name="widget_refresh">Ask for the departures again</string>
+    <string name="widget_loading">Loading departures…</string>
+</resources>

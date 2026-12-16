@@ -1,0 +1,46 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+// Reuse Kante's contract. Java options are applied to a build copy so the
+// server, web client and existing generated sources need no changes.
+plugins {
+    id 'java-library'
+}
+
+def versionProtobuf = '4.33.5'
+def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def platform = os.startsWith('windows') ? 'windows' : os.startsWith('mac') ? 'osx' : 'linux'
+def cpu = System.getProperty('os.arch') in ['aarch64', 'arm64'] && platform != 'windows' ? 'aarch_64' : 'x86_64'
+
+configurations { compilerBinary }
+dependencies {
+    api "com.google.protobuf:protobuf-javalite:${versionProtobuf}"
+    compilerBinary "com.google.protobuf:protoc:${versionProtobuf}:${platform}-${cpu}@exe"
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+def source = rootProject.file('../kante/proto/kante/v1/engine.proto')
+def generatedDir = layout.buildDirectory.dir('generated/kante')
+def protoc = configurations.compilerBinary
+def generate = tasks.register('generateEngine', Exec) {
+    inputs.file source
+    inputs.files protoc
+    outputs.dir generatedDir
+    doFirst {
+        def dir = temporaryDir
+        def target = generatedDir.get().asFile
+        target.deleteDir()
+        target.mkdirs()
+        def schema = new File(dir, 'engine.proto')
+        schema.setText(source.getText('UTF-8').replace('package kante.v1;',
+            'package kante.v1;\noption java_multiple_files = true;\noption java_outer_classname = "EngineProto";'), 'UTF-8')
+        def binary = new File(dir, platform == 'windows' ? 'protoc.exe' : 'protoc')
+        Files.copy(protoc.singleFile.toPath(), binary.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        binary.setExecutable(true)
+        commandLine binary, "--proto_path=${dir}", "--java_out=lite:${target}", 'engine.proto'
+    }
+}
+sourceSets.main.java.srcDir(generate)
