@@ -83,9 +83,7 @@ pub(crate) fn is_registry_id(id: &str) -> bool {
 }
 
 /// DELFI's twin of a stop: the id without `_G`.
-fn base_id(id: &str) -> &str {
-    id.strip_suffix("_G").unwrap_or(id)
-}
+fn base_id(id: &str) -> &str { id.strip_suffix("_G").unwrap_or(id) }
 
 /// What a `<id>_G` row is to the row `<id>`.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -108,81 +106,50 @@ fn twin_of(rows: &[StopRow], by_id: &FxHashMap<&str, u32>, r: usize) -> Twin {
     let Some(&b) = by_id.get(base_id(id)).filter(|_| base_id(id) != id) else { return Twin::Alone };
     let base = &rows[b as usize];
     // (a row without a place has none of its own to be apart with)
-    let d = if rows[r].pos.is_none() {
-        0.0
-    } else if base.pos.is_none() {
-        f32::INFINITY
-    } else {
-        rows[r].pos.dist_m(&base.pos)
-    };
-    if d <= TWIN_M {
-        if base.is_parent || base.no_call { Twin::AtBase } else { Twin::Of(b) }
-    } else if d <= TWIN_STATION_M && is_registry_id(base_id(id)) {
-        Twin::Near
-    } else {
-        Twin::Apart
-    }
+    let d = if rows[r].pos.is_none() { 0.0 } else if base.pos.is_none() { f32::INFINITY } else { rows[r].pos.dist_m(&base.pos) };
+    if d <= TWIN_M { if base.is_parent || base.no_call { Twin::AtBase } else { Twin::Of(b) } }
+    else if d <= TWIN_STATION_M && is_registry_id(base_id(id)) { Twin::Near }
+    else { Twin::Apart }
 }
 
 /// The stations and boarding points of a feed with registry ids. `prefix`: what ids that are no registry id get in
 /// front ("delfi:"; nothing for the first feed).
 pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, rep: &mut ImportReport) -> Local {
     let by_id: FxHashMap<&str, u32> = rows.iter().enumerate().map(|(i, r)| (r.id.as_str(), i as u32)).collect();
+    let twin: Vec<Twin> = (0..rows.len()).map(|r| twin_of(rows, &by_id, r)).collect();
     // the row that stands for each used row: itself, or the stop it is the twin of
-    let (mut canon, mut is_canon) = (vec![NONE; rows.len()], vec![false; rows.len()]);
-    let (mut twins, mut apart) = (0u64, 0u64);
+    let (mut canon, mut is_canon, mut twins, mut apart) = (vec![NONE; rows.len()], vec![false; rows.len()], 0u64, 0u64);
     for r in (0..rows.len()).filter(|&r| used[r]) {
         // (the row it is the twin of may be a twin itself: `<id>_G_G`)
         let mut c = r as u32;
         for _ in 0..4 {
-            match twin_of(rows, &by_id, c as usize) {
-                Twin::Of(b) => c = b,
-                _ => break,
-            }
+            if let Twin::Of(b) = twin[c as usize] { c = b; } else { break; }
         }
         twins += (c != r as u32) as u64;
-        apart += matches!(twin_of(rows, &by_id, r), Twin::Near | Twin::Apart) as u64;
-        canon[r] = c;
-        is_canon[c as usize] = true;
+        apart += matches!(twin[r], Twin::Near | Twin::Apart) as u64;
+        (canon[r], is_canon[c as usize]) = (c, true);
     }
     // the id a row's stop has: as delivered where the `_G` row is a stop of its own
-    let stop_id = |c: usize| match twin_of(rows, &by_id, c) {
-        Twin::Near | Twin::Apart => rows[c].id.as_str(),
-        _ => base_id(&rows[c].id),
-    };
+    let stop_id = |c: usize| if matches!(twin[c], Twin::Near | Twin::Apart) { rows[c].id.as_str() } else { base_id(&rows[c].id) };
 
     // ---- stations: the stops that share a key
     let mut groups: BTreeMap<String, (String, [u8; 2], Vec<u32>)> = BTreeMap::new();
     for c in (0..rows.len()).filter(|&c| is_canon[c]) {
-        let row = &rows[c];
-        let id = stop_id(c);
-        let (mut key, mut country) = match twin_of(rows, &by_id, c) {
-            Twin::Apart => (String::new(), [0, 0]),
-            _ => station_key_of(base_id(&row.id), 0),
-        };
-        if key.is_empty() && row.parent != NONE {
-            (key, country) = station_key_of(&rows[row.parent as usize].id, 0);
-        }
-        let sid = if !key.is_empty() {
-            key.clone()
-        } else if row.parent != NONE {
-            format!("{prefix}{}", rows[row.parent as usize].id)
-        } else {
-            format!("{prefix}{id}")
-        };
+        let (row, id) = (&rows[c], stop_id(c));
+        let (mut key, mut country) = if twin[c] == Twin::Apart { (String::new(), [0, 0]) } else { station_key_of(base_id(&row.id), 0) };
+        if key.is_empty() && row.parent != NONE { (key, country) = station_key_of(&rows[row.parent as usize].id, 0); }
+        let sid = if !key.is_empty() { key.clone() } else if row.parent != NONE { format!("{prefix}{}", rows[row.parent as usize].id) } else { format!("{prefix}{id}") };
         groups.entry(sid).or_insert_with(|| (key, country, Vec::new())).2.push(c as u32);
     }
 
     let mut local = Local { stations: Vec::with_capacity(groups.len()), stops: Vec::new(), stop_of_row: vec![NONE; rows.len()] };
-    let mut stop_of_canon = vec![NONE; rows.len()];
-    let (mut by_other_id, mut named_by_registry, mut tracks_over_code) = (0u64, 0u64, 0u64);
-    let (mut with_town, mut town_in_front, mut by_registry_name) = (0u64, 0u64, 0u64);
-    let mut registry_off = [0u64; 3];
+    let (mut stop_of_canon, mut registry_off) = (vec![NONE; rows.len()], [0u64; 3]);
+    let (mut by_other_id, mut named_by_registry, mut tracks_over_code, mut with_town, mut town_in_front, mut by_registry_name) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
     for (sid, (key, country, members)) in groups {
         // the row that is the station: the stop whose id is the key, else a member's parent
-        let own = (!key.is_empty()).then(|| by_id.get(key.as_str()).copied()).flatten();
-        let parent = members.iter().map(|&r| rows[r as usize].parent).find(|&p| p != NONE);
-        let head = own.or(parent).map(|r| &rows[r as usize]);
+        let head = (!key.is_empty()).then(|| by_id.get(key.as_str()).copied()).flatten()
+            .or_else(|| members.iter().map(|&r| rows[r as usize].parent).find(|&p| p != NONE))
+            .map(|r| &rows[r as usize]);
         let registry = (!key.is_empty()).then(|| reg.station(&key)).flatten();
         let name = match head {
             Some(h) if !h.name.is_empty() => h.name.clone(),
@@ -191,78 +158,59 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
                 let mut count: Vec<(&str, u32)> = Vec::new();
                 for &r in &members {
                     let n = rows[r as usize].name.as_str();
-                    match count.iter_mut().find(|c| c.0 == n) {
-                        Some(c) => c.1 += 1,
-                        None => count.push((n, 1)),
-                    }
+                    match count.iter_mut().find(|c| c.0 == n) { Some(c) => c.1 += 1, None => count.push((n, 1)) }
                 }
                 let best = count.iter().map(|c| c.1).max().unwrap_or(0);
-                let n = count.iter().find(|c| c.1 == best).map(|c| c.0).unwrap_or("");
-                match registry {
-                    Some((rn, _)) if n.is_empty() => rn.to_string(),
-                    _ => n.to_string(),
-                }
+                let n = count.iter().find(|c| c.1 == best).map_or("", |c| c.0);
+                if n.is_empty() { registry.map_or("", |r| r.0) } else { n }.to_string()
             }
         };
-        let pos = match (head.map(|h| h.pos).filter(|p| !p.is_none()), registry.and_then(|r| r.1)) {
-            (Some(p), _) | (None, Some(p)) => p,
-            (None, None) => {
-                let (lat, lon, n) = members.iter().map(|&r| rows[r as usize].pos).filter(|p| !p.is_none())
-                    .fold((0f64, 0f64, 0f64), |(la, lo, n), p| (la + p.lat_deg(), lo + p.lon_deg(), n + 1.0));
-                if n > 0.0 { LatLon::from_deg(lat / n, lon / n) } else { LatLon::NONE }
-            }
-        };
+        let pos = head.map(|h| h.pos).filter(|p| !p.is_none()).or_else(|| registry.and_then(|r| r.1)).unwrap_or_else(|| {
+            let (lat, lon, n) = members.iter().map(|&r| rows[r as usize].pos).filter(|p| !p.is_none())
+                .fold((0f64, 0f64, 0f64), |(la, lo, n), p| (la + p.lat_deg(), lo + p.lon_deg(), n + 1.0));
+            if n > 0.0 { LatLon::from_deg(lat / n, lon / n) } else { LatLon::NONE }
+        });
 
         let station = local.stations.len() as u32;
         let mut stops: Vec<(u32, LocalStop)> = Vec::with_capacity(members.len());
         for &mr in &members {
-            let row = &rows[mr as usize];
-            let id = stop_id(mr as usize);
+            let (row, id) = (&rows[mr as usize], stop_id(mr as usize));
             // (a `_G` row that is a stop of its own is not what the registry has under the id)
-            let registered = is_registry_id(id) && !matches!(twin_of(rows, &by_id, mr as usize), Twin::Near | Twin::Apart);
+            let registered = is_registry_id(id) && !matches!(twin[mr as usize], Twin::Near | Twin::Apart);
             let fields = id.split(':').count();
             let feed_pos = if row.pos.is_none() { pos } else { row.pos };
             // the registry's quay: by the id, else the station's one quay that ends alike and lies where the feed
             // says the stop is
-            let mut point = if registered { reg.point(id) } else { None };
+            let mut point = registered.then(|| reg.point(id)).flatten();
             if let Some(d) = point.and_then(|p| p.0).filter(|_| !row.pos.is_none()).map(|q| q.dist_m(&row.pos)) {
-                for (n, limit) in registry_off.iter_mut().zip([500.0, REGISTRY_FAR_M, 10_000.0]) {
-                    *n += (d > limit) as u64;
-                }
-                if d > REGISTRY_FAR_M {
-                    point = None;
-                }
+                for (n, limit) in registry_off.iter_mut().zip([500.0, REGISTRY_FAR_M, 10_000.0]) { *n += (d > limit) as u64; }
+                if d > REGISTRY_FAR_M { point = None; }
             }
             // (the registry's name of the track, where it has the quay under this very id)
             let track = point.and_then(|p| track_of(p.1));
             if point.is_none() && registered && fields >= 5 && !key.is_empty() {
-                let last = id.rsplit(':').next().unwrap_or("");
-                let near: Vec<_> = reg.quays_named(&key, last).into_iter().filter(|p| p.0.is_some_and(|q| !feed_pos.is_none() && q.dist_m(&feed_pos) <= SAME_QUAY_M)).collect();
-                if near.len() == 1 {
-                    point = Some(near[0]);
-                    by_other_id += 1;
-                }
+                let near: Vec<_> = reg.quays_named(&key, id.rsplit(':').next().unwrap_or("")).into_iter()
+                    .filter(|p| p.0.is_some_and(|q| !feed_pos.is_none() && q.dist_m(&feed_pos) <= SAME_QUAY_M)).collect();
+                if near.len() == 1 { point = Some(near[0]); by_other_id += 1; }
             }
-            let mut label = String::new();
             let code = sign_of(&row.code).unwrap_or(row.code.as_str());
-            if let Some(track) = track {
+            let label = if let Some(track) = track {
                 named_by_registry += 1;
-                if !code.is_empty() && code.trim_start_matches('0') != track.trim_start_matches('0') {
-                    tracks_over_code += 1;
-                }
-                label = track.to_string();
+                tracks_over_code += (!code.is_empty() && code.trim_start_matches('0') != track.trim_start_matches('0')) as u64;
+                track.into()
             } else if !row.code.is_empty() {
                 rep.stops_label_gtfs += 1;
-                label = code.to_string();
+                code.into()
             } else if let Some(sign) = point.and_then(|p| sign_of(p.1)) {
                 named_by_registry += 1;
-                label = sign.to_string();
-            }
+                sign.into()
+            } else {
+                String::new()
+            };
             let is_edge = !row.is_parent && (point.is_some() || (registered && fields >= 5) || !row.code.is_empty());
             let mut source = PosSource::Feed;
             let (stop_pos, precision) = if !is_edge {
-                rep.stops_precision_station += 1;
-                rep.stops_pos_gtfs += 1;
+                (rep.stops_precision_station += 1, rep.stops_pos_gtfs += 1);
                 (feed_pos, Precision::Station)
             } else {
                 let p = match point.and_then(|p| p.0) {
@@ -274,26 +222,18 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
                         rep.stops_atlas_vs_gtfs_over_50m += (moved > 50.0) as u64;
                         p
                     }
-                    None => {
-                        rep.stops_pos_gtfs += 1;
-                        feed_pos
-                    }
+                    None => { rep.stops_pos_gtfs += 1; feed_pos }
                 };
                 if !pos.is_none() && !p.is_none() && p.dist_m(&pos) > 1.0 {
-                    rep.stops_precision_edge += 1;
-                    (p, Precision::Edge)
+                    rep.stops_precision_edge += 1; (p, Precision::Edge)
                 } else {
-                    rep.stops_precision_edge_at_station += 1;
-                    (p, Precision::EdgeAtStation)
+                    rep.stops_precision_edge_at_station += 1; (p, Precision::EdgeAtStation)
                 }
             };
-            let gtfs_id = if registered { id.to_string() } else { format!("{prefix}{id}") };
-            let sloid = if registered { id.to_string() } else { String::new() };
+            let (gtfs_id, sloid) = if registered { (id.into(), id.into()) } else { (format!("{prefix}{id}"), String::new()) };
             stops.push((mr, LocalStop {
                 stop: Stop { gtfs_id, sloid, station: NONE, pos: stop_pos, label, sectors: String::new(), precision, compass: -1, access: QuayAccess::Unknown, modes: 0 },
-                source,
-                station,
-                level: row.level,
+                source, station, level: row.level,
             }));
         }
         stops.sort_by(|a, b| a.1.stop.gtfs_id.cmp(&b.1.stop.gtfs_id));
@@ -315,16 +255,10 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
         };
         local.stations.push(LocalStation { id: sid, key, country, name, written, town, pos, tracks });
     }
-    for r in (0..rows.len()).filter(|&r| used[r]) {
-        local.stop_of_row[r] = stop_of_canon[canon[r] as usize];
-    }
+    for r in (0..rows.len()).filter(|&r| used[r]) { local.stop_of_row[r] = stop_of_canon[canon[r] as usize]; }
     rep.atlas_boarding_points = reg.len() as u64;
-    if twins > 0 {
-        rep.notes.push(format!("{twins} stops are another's twin (`_G`): one stop each"));
-    }
-    if apart > 0 {
-        rep.notes.push(format!("{apart} `_G` stops share only the number with the stop of their id: stops of their own"));
-    }
+    if twins > 0 { rep.notes.push(format!("{twins} stops are another's twin (`_G`): one stop each")); }
+    if apart > 0 { rep.notes.push(format!("{apart} `_G` stops share only the number with the stop of their id: stops of their own")); }
     if with_town > 0 {
         let how = if by_registry_name > 0 { format!(" ({by_registry_name} of them by the registry's name of the station, which says it)") } else { String::new() };
         rep.notes.push(format!("{with_town} stations have a town; {town_in_front} names do not say it and are shown with it in front{how}"));
@@ -346,17 +280,12 @@ mod tests {
 
     #[test]
     fn german_stops() {
-        let mut rows = vec![
-            row("de:04011:13927", "Bremen Hbf", 53.0834, 8.8138, NONE, ""),
-            row("de:04011:13927_G", "Bremen Hbf", 53.0835, 8.8133, NONE, ""),
-            row("de:04011:13927:2:7", "Bremen Hbf", 53.08335, 8.81398, NONE, ""),
-            row("de:04011:13927:9:A", "Bremen Hbf", 53.0840, 8.8140, NONE, "A"),
-            row("000320", "Dorf, Mitte", 53.5, 8.5, NONE, ""),
-            row("8507000", "Halt", 53.6, 8.6, 6, ""),
-            row("de:01001:55", "Halt (Station)", 53.6, 8.6, NONE, ""),
-            row("NL:S:asn", "Assen", 53.0, 6.5, NONE, ""),
-            row("de:04011:99:1:1", "Unbenutzt", 53.0, 8.0, NONE, ""),
-        ];
+        let mut rows: Vec<StopRow> = [
+            ("de:04011:13927", "Bremen Hbf", 53.0834, 8.8138, NONE, ""), ("de:04011:13927_G", "Bremen Hbf", 53.0835, 8.8133, NONE, ""),
+            ("de:04011:13927:2:7", "Bremen Hbf", 53.08335, 8.81398, NONE, ""), ("de:04011:13927:9:A", "Bremen Hbf", 53.0840, 8.8140, NONE, "A"),
+            ("000320", "Dorf, Mitte", 53.5, 8.5, NONE, ""), ("8507000", "Halt", 53.6, 8.6, 6, ""),
+            ("de:01001:55", "Halt (Station)", 53.6, 8.6, NONE, ""), ("NL:S:asn", "Assen", 53.0, 6.5, NONE, ""), ("de:04011:99:1:1", "Unbenutzt", 53.0, 8.0, NONE, ""),
+        ].into_iter().map(|(id, n, la, lo, p, c)| row(id, n, la, lo, p, c)).collect();
         rows[6].is_parent = true;
         let used = [true, true, true, true, true, true, false, true, false];
         let zhv = Zhv::parse(
@@ -367,53 +296,31 @@ mod tests {
         ).unwrap();
         let l = resolve("delfi:", &rows, &used, &zhv, &mut ImportReport::default());
         assert_eq!(l.stations.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["de:01001:55", "de:04011:13927", "delfi:000320", "delfi:NL:S:asn"]);
-        // the twin is the stop it is the twin of
-        assert_eq!(l.stop_of_row[0], l.stop_of_row[1]);
-        // … but not when it is somewhere else and only has the number: a stop and a station of its own, under its
-        // id as delivered; and of the same station but no registry id when it is another stop near by
+        // the twin is the stop it is the twin of; not when far away (stop+station of its own) or another stop near by
+        assert_eq!((l.stop_of_row[0], l.stop_of_row[8]), (l.stop_of_row[1], NONE));
         let mut more = rows.clone();
-        more.extend([
-            row("000320_G", "Stadt, Markt", 50.0, 11.0, NONE, ""),
-            row("de:04011:13927:9:A_G", "Bremen Hbf (Nord)", 53.0890, 8.8140, NONE, ""),
-            row("de:04011:13927:2:7_G", "Anderswo", 51.0, 9.0, NONE, ""),
-        ]);
+        more.extend([row("000320_G", "Stadt, Markt", 50.0, 11.0, NONE, ""), row("de:04011:13927:9:A_G", "Bremen Hbf (Nord)", 53.0890, 8.8140, NONE, ""), row("de:04011:13927:2:7_G", "Anderswo", 51.0, 9.0, NONE, "")]);
         let mut used_more = used.to_vec();
         used_more.extend([true, true, true]);
         let m = resolve("delfi:", &more, &used_more, &zhv, &mut ImportReport::default());
-        let at = |r: usize| (
-            m.stops[m.stop_of_row[r] as usize].stop.gtfs_id.as_str(),
-            m.stops[m.stop_of_row[r] as usize].stop.sloid.as_str(),
-            m.stations[m.stops[m.stop_of_row[r] as usize].station as usize].id.as_str(),
-        );
+        let at = |r: usize| { let s = &m.stops[m.stop_of_row[r] as usize]; (s.stop.gtfs_id.as_str(), s.stop.sloid.as_str(), m.stations[s.station as usize].id.as_str()) };
         assert_eq!((at(4), at(9)), (("delfi:000320", "", "delfi:000320"), ("delfi:000320_G", "", "delfi:000320_G")));
-        assert_eq!(at(10), ("delfi:de:04011:13927:9:A_G", "", "de:04011:13927"));
-        assert_eq!(at(11), ("delfi:de:04011:13927:2:7_G", "", "delfi:de:04011:13927:2:7_G"));
+        assert_eq!((at(10), at(11)), (("delfi:de:04011:13927:9:A_G", "", "de:04011:13927"), ("delfi:de:04011:13927:2:7_G", "", "delfi:de:04011:13927:2:7_G")));
         assert_eq!((at(2).0, at(2).2), ("de:04011:13927:2:7", "de:04011:13927"));
         assert!(m.stops[m.stop_of_row[11] as usize].stop.pos.dist_m(&LatLon::from_deg(51.0, 9.0)) < 1.0);
-        assert_eq!(l.stop_of_row[8], NONE);
         let bremen = &l.stations[1];
-        assert_eq!((bremen.name.as_str(), bremen.key.as_str(), &bremen.country), ("Bremen Hbf", "de:04011:13927", b"de"));
-        assert_eq!(l.stops.iter().filter(|s| s.station == 1).count(), 3);
+        assert_eq!((bremen.name.as_str(), bremen.key.as_str(), &bremen.country, l.stops.iter().filter(|s| s.station == 1).count()), ("Bremen Hbf", "de:04011:13927", b"de", 3));
         let stop = |r: usize| &l.stops[l.stop_of_row[r] as usize];
-        // named at the level of the station: the station's point, no platform
+        // station-level, registry quay under another area, quay absent from registry, numeric id, parented numeric id
         assert_eq!((stop(0).stop.precision, stop(0).stop.label.as_str(), stop(0).source), (Precision::Station, "", PosSource::Feed));
-        // a quay the registry has under another area: its place and its sign
-        assert_eq!((stop(2).stop.precision, stop(2).stop.label.as_str(), stop(2).source), (Precision::Edge, "7", PosSource::ZhvQuay));
-        assert_eq!(stop(2).stop.sloid, "de:04011:13927:2:7");
-        // a quay the registry has not: the feed's place, the feed's platform
+        assert_eq!((stop(2).stop.precision, stop(2).stop.label.as_str(), stop(2).source, stop(2).stop.sloid.as_str()), (Precision::Edge, "7", PosSource::ZhvQuay, "de:04011:13927:2:7"));
         assert_eq!((stop(3).stop.precision, stop(3).stop.label.as_str(), stop(3).source), (Precision::Edge, "A", PosSource::Feed));
-        // a number: the feed's prefix, no registry id, its own station
-        assert_eq!((stop(4).stop.gtfs_id.as_str(), stop(4).stop.sloid.as_str(), stop(4).stop.precision), ("delfi:000320", "", Precision::Station));
-        // a number with a parent that has a key: the parent's station
-        assert_eq!(l.stations[stop(5).station as usize].id, "de:01001:55");
-        // the town in front of a name that does not say it; and none where there is no registry to say the town
+        assert_eq!((stop(4).stop.gtfs_id.as_str(), stop(4).stop.sloid.as_str(), stop(4).stop.precision, l.stations[stop(5).station as usize].id.as_str()), ("delfi:000320", "", Precision::Station, "de:01001:55"));
+        // the town in front of a name that does not say it; capitals are no registry id; none without registry
         assert_eq!((l.stations[0].name.as_str(), l.stations[0].written.as_str(), l.stations[0].town.as_str()), ("Flensburg Halt (Station)", "Halt (Station)", "Flensburg"));
-        assert_eq!((bremen.written.as_str(), bremen.town.as_str(), l.stations[2].town.as_str()), ("", "Bremen", ""));
-        // capitals are no registry id
-        assert_eq!((stop(7).stop.gtfs_id.as_str(), l.stations[3].country), ("delfi:NL:S:asn", [0, 0]));
+        assert_eq!((bremen.written.as_str(), bremen.town.as_str(), l.stations[2].town.as_str(), stop(7).stop.gtfs_id.as_str(), l.stations[3].country), ("", "Bremen", "", "delfi:NL:S:asn", [0, 0]));
         let l = resolve("delfi:", &rows, &used, &Zhv::default(), &mut ImportReport::default());
-        assert_eq!((l.stations[0].name.as_str(), l.stations[0].town.as_str()), ("Halt (Station)", ""));
         let s2 = &l.stops[l.stop_of_row[2] as usize];
-        assert_eq!((s2.stop.precision, s2.stop.label.as_str(), s2.source), (Precision::Edge, "", PosSource::Feed));
+        assert_eq!((l.stations[0].name.as_str(), l.stations[0].town.as_str(), s2.stop.precision, s2.stop.label.as_str(), s2.source), ("Halt (Station)", "", Precision::Edge, "", PosSource::Feed));
     }
 }

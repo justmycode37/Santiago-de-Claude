@@ -5,50 +5,38 @@ use super::cut::ByPair;
 use super::pairs::{PairStats, Rule};
 use kante_core::time::{self, Date};
 use kante_core::Mode;
+use std::collections::BTreeMap;
 use std::fmt;
 
 #[derive(Clone, Debug, Default)]
 pub struct FeedLine {
-    pub id: String,
-    pub name: String,
-    pub start: Date,
-    pub end: Date,
+    pub id: String, pub name: String, pub start: Date, pub end: Date,
     /// The feed's last day is before the day of the build.
     pub expired: bool,
     /// Stations and boarding points it brought (those it shares with a feed before it are that feed's).
-    pub stations: u64,
-    pub stops: u64,
+    pub stations: u64, pub stops: u64,
     /// Its stations that are stations of a feed before it: by key, override, name, calls.
     pub joined: [u64; 4],
     /// Trips as it gives them (with stop times; a frequency template counts once).
     pub trips_read: u64,
     /// Its stop times that name an entrance or a passage, not a stop: taken as calls at the station, and left out
     /// of their trips where there is none.
-    pub calls_at_station: u64,
-    pub calls_left_out: u64,
+    pub calls_at_station: u64, pub calls_left_out: u64,
     /// Its calls no vehicle can make (a stop 50 km off, a minute from the stops before and after), left out; the
     /// trips with fewer than two calls left, which are gone.
-    pub calls_impossible: u64,
-    pub trips_impossible: u64,
+    pub calls_impossible: u64, pub trips_impossible: u64,
     /// Trips of it in the timetable.
-    pub trips: u64,
-    pub patterns: u64,
+    pub trips: u64, pub patterns: u64,
     /// Of its trips: gone altogether (another feed's trips run them on all their days), cut (pieces left), kept
     /// whole on fewer days.
-    pub trips_gone: u64,
-    pub trips_cut: u64,
-    pub trips_fewer_days: u64,
-    pub pieces: u64,
+    pub trips_gone: u64, pub trips_cut: u64, pub trips_fewer_days: u64, pub pieces: u64,
     /// In-seat continuations from its blocks.
     pub block_links: u64,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Unjoined {
-    pub id: String,
-    pub name: String,
-    pub feed: String,
-    pub country: String,
+    pub id: String, pub name: String, pub feed: String, pub country: String,
     /// Train departures a day, over the feed's days.
     pub per_day: f64,
 }
@@ -63,41 +51,30 @@ pub struct InlandLine {
     pub feed: u8,
     pub operator: String,
     /// Patterns with a call inside, and their trips.
-    pub patterns: u64,
-    pub trips: u64,
+    pub patterns: u64, pub trips: u64,
     /// Of them, those with two calls inside or more: between those the trip offers no ride.
-    pub patterns_twice: u64,
-    pub trips_twice: u64,
+    pub patterns_twice: u64, pub trips_twice: u64,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct JoinReport {
-    pub feeds: Vec<FeedLine>,
-    pub warnings: Vec<String>,
-    pub stations: u64,
-    pub stops: u64,
-    pub station_aliases: u64,
+    pub feeds: Vec<FeedLine>, pub warnings: Vec<String>,
+    pub stations: u64, pub stops: u64, pub station_aliases: u64,
     /// Stations with a UIC number (`Station::didok`) by country, of those whose country another feed than the
     /// Swiss one owns.
     pub numbered: Vec<(String, u64, u64)>,
     /// Stations in a country one feed owns that another feed has and that did not meet the owner's: trains call
     /// there at least [`BUSY_PER_DAY`] times a day. The busiest first.
-    pub unjoined: Vec<Unjoined>,
-    pub unjoined_busy: u64,
+    pub unjoined: Vec<Unjoined>, pub unjoined_busy: u64,
     pub pairs: PairStats,
     /// (rule, feeds, mode) → pairs: joined, and left as they are.
-    pub joined: Vec<(String, u64)>,
-    pub unclean: Vec<(String, u64)>,
-    pub unclean_examples: Vec<String>,
-    pub conflicts: u64,
-    pub too_many_covers: u64,
+    pub joined: Vec<(String, u64)>, pub unclean: Vec<(String, u64)>, pub unclean_examples: Vec<String>,
+    pub conflicts: u64, pub too_many_covers: u64,
     /// Ends of a trip beyond what it shares with its pair that went to the other trip (it runs through them).
     pub ends_given: u64,
-    pub continuations: u64,
-    pub aliases: u64,
+    pub continuations: u64, pub aliases: u64,
     /// Calls that show the platform another feed's copy of the trip names (`Timetable::call_stops`).
-    pub call_stops: u64,
-    pub chain_links: u64,
+    pub call_stops: u64, pub chain_links: u64,
     /// Where other regions' trips call inside a region that keeps its inland rides: by region, feed and operator.
     pub inland: Vec<InlandLine>,
     pub secs: f64,
@@ -124,18 +101,14 @@ pub struct Limits {
 pub const LIMITS: Limits = Limits { unjoined_busy: 10, unclean_rail_per_mille: 30, rail_pairs_floor: 1000 };
 
 pub(crate) fn by_pair_lines(m: &ByPair, feed: &dyn Fn(u8) -> String) -> Vec<(String, u64)> {
-    m.iter()
-        .map(|(&(rule, a, b, mode), &n)| {
-            let mode = Mode::ALL.iter().find(|x| **x as u8 == mode).map_or("?", |x| x.as_str());
-            (format!("{} / {} by {}, {}", feed(a), feed(b), if rule == Rule::Number { "number" } else { "time" }, mode), n)
-        })
-        .collect()
+    m.iter().map(|(&(rule, a, b, mode), &n)| {
+        let mode = Mode::ALL.iter().find(|x| **x as u8 == mode).map_or("?", |x| x.as_str());
+        (format!("{} / {} by {}, {}", feed(a), feed(b), if rule == Rule::Number { "number" } else { "time" }, mode), n)
+    }).collect()
 }
 
 impl JoinReport {
-    fn rail_pairs(v: &[(String, u64)]) -> u64 {
-        v.iter().filter(|(k, _)| k.contains("by number")).map(|(_, n)| n).sum()
-    }
+    fn rail_pairs(v: &[(String, u64)]) -> u64 { v.iter().filter(|(k, _)| k.contains("by number")).map(|(_, n)| n).sum() }
 
     /// The report in a line, for the build's log.
     pub fn summary(&self) -> String {
@@ -147,22 +120,14 @@ impl JoinReport {
 
     /// An error when the join is worse than [`LIMITS`] allow: something changed in a feed (its ids, where it cuts
     /// its trains), or a station needs a line in the override file.
-    pub fn check(&self) -> anyhow::Result<()> {
-        self.check_against(&LIMITS)
-    }
+    pub fn check(&self) -> anyhow::Result<()> { self.check_against(&LIMITS) }
 
     /// [`JoinReport::check`] against limits of the caller's.
     pub fn check_against(&self, limits: &Limits) -> anyhow::Result<()> {
-        if self.feeds.len() < 2 {
-            return Ok(());
-        }
+        if self.feeds.len() < 2 { return Ok(()); }
         if self.unjoined_busy > limits.unjoined_busy {
-            anyhow::bail!(
-                "join: {} busy stations of one feed in another feed's country did not meet that feed's (limit {}); the first: {}",
-                self.unjoined_busy,
-                limits.unjoined_busy,
-                self.unjoined.iter().take(5).map(|u| format!("{} ({})", u.name, u.id)).collect::<Vec<_>>().join(", ")
-            );
+            let first = self.unjoined.iter().take(5).map(|u| format!("{} ({})", u.name, u.id)).collect::<Vec<_>>().join(", ");
+            anyhow::bail!("join: {} busy stations of one feed in another feed's country did not meet that feed's (limit {}); the first: {first}", self.unjoined_busy, limits.unjoined_busy);
         }
         let (joined, unclean) = (Self::rail_pairs(&self.joined), Self::rail_pairs(&self.unclean));
         if joined + unclean >= limits.rail_pairs_floor && unclean * 1000 > limits.unclean_rail_per_mille * (joined + unclean) {
@@ -174,11 +139,8 @@ impl JoinReport {
 
 impl fmt::Display for JoinReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "join report ({:.1} s)", self.secs)?;
-        writeln!(f, "timetable: {} stations, {} boarding points, {} station aliases", self.stations, self.stops, self.station_aliases)?;
-        for w in &self.warnings {
-            writeln!(f, "WARNING: {w}")?;
-        }
+        writeln!(f, "join report ({:.1} s)\ntimetable: {} stations, {} boarding points, {} station aliases", self.secs, self.stations, self.stops, self.station_aliases)?;
+        for w in &self.warnings { writeln!(f, "WARNING: {w}")?; }
         writeln!(f, "\nfeeds")?;
         for l in &self.feeds {
             writeln!(f, "  {} ({}): {} to {}{}", l.id, l.name, time::fmt_date(l.start), time::fmt_date(l.end), if l.expired { "  EXPIRED" } else { "" })?;
@@ -194,60 +156,38 @@ impl fmt::Display for JoinReport {
         }
         if !self.numbered.is_empty() {
             writeln!(f, "\nstations with a UIC number (of all stations with trains)")?;
-            for (c, with, all) in &self.numbered {
-                writeln!(f, "  {c}: {with} of {all}")?;
-            }
+            for (c, with, all) in &self.numbered { writeln!(f, "  {c}: {with} of {all}")?; }
         }
         let p = &self.pairs;
-        writeln!(f, "\nsame journeys")?;
-        writeln!(f, "  by number: {} candidates, {} without two calls at the same time, {} never on the same day", p.number_candidates, p.number_not_aligned, p.number_no_common_day)?;
+        writeln!(f, "\nsame journeys\n  by number: {} candidates, {} without two calls at the same time, {} never on the same day", p.number_candidates, p.number_not_aligned, p.number_no_common_day)?;
         writeln!(f, "  by time: {} candidates, {} not aligned, {} never on the same day, {} same line, {} by most of the way, {} turned down (another line)", p.time_candidates, p.time_not_aligned, p.time_no_common_day, p.time_same_line, p.time_by_stretch, p.time_other_line)?;
-        writeln!(f, "  joined")?;
-        for (k, n) in &self.joined {
-            writeln!(f, "    {k}: {n}")?;
+        for (title, rows) in [("  joined", &self.joined), ("  left as they are (the two do not begin or end where what they share does)", &self.unclean)] {
+            writeln!(f, "{title}")?;
+            for (k, n) in rows { writeln!(f, "    {k}: {n}")?; }
         }
-        writeln!(f, "  left as they are (the two do not begin or end where what they share does)")?;
-        for (k, n) in &self.unclean {
-            writeln!(f, "    {k}: {n}")?;
-        }
-        for e in &self.unclean_examples {
-            writeln!(f, "      e.g. {e}")?;
-        }
+        for e in &self.unclean_examples { writeln!(f, "      e.g. {e}")?; }
         writeln!(f, "  ends of a train only one feed calls at, within the other's run and gone to it: {}", self.ends_given)?;
         writeln!(f, "  covers dropped for a stretch already given away: {}; trips with too many covers: {}", self.conflicts, self.too_many_covers)?;
         writeln!(f, "  in-seat continuations at cuts: {}; trip aliases: {}; trains chained end to end: {}", self.continuations, self.aliases, self.chain_links)?;
         writeln!(f, "  calls with the platform the other feed's copy of the trip names: {}", self.call_stops)?;
-        if !self.inland.is_empty() {
-            let sum = |region: &str, feed: Option<u8>| {
-                self.inland
-                    .iter()
-                    .filter(|l| l.region == region && feed.is_none_or(|x| x == l.feed))
-                    .fold([0u64; 4], |a, l| [a[0] + l.trips, a[1] + l.patterns, a[2] + l.trips_twice, a[3] + l.patterns_twice])
-            };
-            let mut regions: Vec<&str> = self.inland.iter().map(|l| l.region.as_str()).collect();
-            regions.sort_unstable();
-            regions.dedup();
-            for r in regions {
-                let a = sum(r, None);
-                writeln!(f, "\nrides inside {r} are its own feeds' alone: trips of other feeds that call inside (and of them, those that call inside twice or more: no ride between those calls)")?;
-                writeln!(f, "  all: {} trips of {} patterns ({} of {})", a[0], a[1], a[2], a[3])?;
-                let mut feeds: Vec<u8> = self.inland.iter().filter(|l| l.region == r).map(|l| l.feed).collect();
-                feeds.sort_unstable();
-                feeds.dedup();
-                for x in feeds {
-                    let a = sum(r, Some(x));
-                    let name = self.feeds.get(x as usize).map_or("?", |l| l.id.as_str());
-                    writeln!(f, "  {name}: {} trips of {} patterns ({} of {})", a[0], a[1], a[2], a[3])?;
-                    for l in self.inland.iter().filter(|l| l.region == r && l.feed == x) {
-                        writeln!(f, "    {}: {} trips of {} patterns ({} of {})", if l.operator.is_empty() { "(no name)" } else { &l.operator }, l.trips, l.patterns, l.trips_twice, l.patterns_twice)?;
-                    }
+        let mut by_region: BTreeMap<&str, BTreeMap<u8, Vec<&InlandLine>>> = BTreeMap::new();
+        for l in &self.inland { by_region.entry(&l.region).or_default().entry(l.feed).or_default().push(l); }
+        let sum = |it: &[&InlandLine]| it.iter().fold([0u64; 4], |a, l| [a[0] + l.trips, a[1] + l.patterns, a[2] + l.trips_twice, a[3] + l.patterns_twice]);
+        for (r, by_feed) in by_region {
+            let a = by_feed.values().map(|v| sum(v)).fold([0u64; 4], |x, y| [x[0] + y[0], x[1] + y[1], x[2] + y[2], x[3] + y[3]]);
+            writeln!(f, "\nrides inside {r} are its own feeds' alone: trips of other feeds that call inside (and of them, those that call inside twice or more: no ride between those calls)")?;
+            writeln!(f, "  all: {} trips of {} patterns ({} of {})", a[0], a[1], a[2], a[3])?;
+            for (x, lines) in by_feed {
+                let a = sum(&lines);
+                let name = self.feeds.get(x as usize).map_or("?", |l| l.id.as_str());
+                writeln!(f, "  {name}: {} trips of {} patterns ({} of {})", a[0], a[1], a[2], a[3])?;
+                for l in lines {
+                    writeln!(f, "    {}: {} trips of {} patterns ({} of {})", if l.operator.is_empty() { "(no name)" } else { &l.operator }, l.trips, l.patterns, l.trips_twice, l.patterns_twice)?;
                 }
             }
         }
         writeln!(f, "\nstations left unjoined in another feed's country with {BUSY_PER_DAY} or more train departures a day: {}", self.unjoined_busy)?;
-        for u in &self.unjoined {
-            writeln!(f, "  {:7.1}  {}  {}  ({}, {})", u.per_day, u.id, u.name, u.feed, u.country)?;
-        }
+        for u in &self.unjoined { writeln!(f, "  {:7.1}  {}  {}  ({}, {})", u.per_day, u.id, u.name, u.feed, u.country)?; }
         Ok(())
     }
 }

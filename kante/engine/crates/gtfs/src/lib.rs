@@ -94,20 +94,13 @@ pub enum FeedKind {
 impl FeedKind {
     /// The importer of a feed of this format (`kante_core::region::FeedSource::format`).
     pub fn of_format(format: &str) -> Option<FeedKind> {
-        match format {
-            "gtfs-sloid" => Some(FeedKind::Swiss),
-            "gtfs-ifopt" => Some(FeedKind::Ifopt),
-            _ => None,
-        }
+        match format { "gtfs-sloid" => Some(Self::Swiss), "gtfs-ifopt" => Some(Self::Ifopt), _ => None }
     }
     /// The formats of station registry it reads (`kante_core::region::Source::format`): the folder of the atlas
     /// exports; zHV's archive or Austria's stop register (`registry::Zhv::load` tells the two apart), and an
     /// infrastructure manager's tracks and change times ([`infra::FORMAT`]).
     fn registries(self) -> &'static [&'static str] {
-        match self {
-            FeedKind::Swiss => &["atlas"],
-            FeedKind::Ifopt => &["zhv", "mvo-stops", infra::FORMAT],
-        }
+        match self { Self::Swiss => &["atlas"], Self::Ifopt => &["zhv", "mvo-stops", infra::FORMAT] }
     }
 }
 
@@ -138,36 +131,20 @@ pub struct FeedInput {
 
 /// A station registry of a feed (`kante_core::region::Source` of the region's `registries`).
 #[derive(Clone, Debug)]
-pub struct RegistryInput {
-    pub id: String,
-    pub format: String,
-    pub path: PathBuf,
-}
+pub struct RegistryInput { pub id: String, pub format: String, pub path: PathBuf }
 
 /// A list of line colours for a feed (`kante_core::region::ColourSource`; the formats: `colours.rs`).
 #[derive(Clone, Debug)]
-pub struct ColourInput {
-    pub id: String,
-    pub format: String,
-    pub path: PathBuf,
-}
+pub struct ColourInput { pub id: String, pub format: String, pub path: PathBuf }
 
 impl FeedInput {
     /// The table's feed `source`, its file at `zip`, and no registry yet.
     pub fn of(source: &kante_core::region::FeedSource, zip: PathBuf, min_headway_s: u32) -> anyhow::Result<FeedInput> {
         let Some(kind) = FeedKind::of_format(source.format) else { anyhow::bail!("feed {}: no importer reads the format {:?}", source.id, source.format) };
         Ok(FeedInput {
-            id: source.id.into(),
-            name: source.name.into(),
-            countries: source.countries.iter().map(|c| c.to_string()).collect(),
-            timezone: source.timezone.into(),
-            credit: source.credit.into(),
-            zip,
-            kind,
-            registries: Vec::new(),
-            min_headway_s,
-            infer_continuations: source.infer_continuations,
-            colours: Vec::new(),
+            id: source.id.into(), name: source.name.into(), countries: source.countries.iter().map(|c| (*c).into()).collect(),
+            timezone: source.timezone.into(), credit: source.credit.into(), zip, kind,
+            registries: Vec::new(), min_headway_s, infer_continuations: source.infer_continuations, colours: Vec::new(),
         })
     }
 }
@@ -208,17 +185,15 @@ pub fn feed_inputs(data: &Path, regions: &[&kante_core::region::Region], min_hea
                 } else {
                     let without = if listed.format == infra::FORMAT { "the feeds' own tracks and change times stay" } else { "its stops keep the feed's positions" };
                     let note = format!("registry {} ({}): not at {}; {without}", listed.id, region.id, listed.path);
-                    if !missing.contains(&note) {
-                        missing.push(note);
-                    }
+                    if !missing.contains(&note) { missing.push(note); }
                 }
             }
             for c in region.colours.iter().filter(|c| c.feed == source.id) {
                 let path = data.join(c.path);
-                if !path.exists() {
-                    missing.push(format!("line colours {} ({}): not at {}; its lines keep the feed's colours", c.id, region.id, c.path));
-                } else {
+                if path.exists() {
                     input.colours.push(ColourInput { id: c.id.into(), format: c.format.into(), path });
+                } else {
+                    missing.push(format!("line colours {} ({}): not at {}; its lines keep the feed's colours", c.id, region.id, c.path));
                 }
             }
             inputs.push(input);
@@ -257,19 +232,40 @@ pub fn stop_positions(gtfs_zip: &Path) -> anyhow::Result<Vec<kante_core::LatLon>
 }
 
 #[cfg(test)]
+pub(crate) mod testutil {
+    use std::path::{Path, PathBuf};
+
+    /// Temporary test directory removed automatically on drop.
+    pub(crate) struct TempDir(pub PathBuf);
+    impl TempDir {
+        pub fn new(tag: &str) -> Self {
+            let d = std::env::temp_dir().join(format!("kante-gtfs-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            Self(d)
+        }
+        pub fn write(&self, rel: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
+            let p = self.0.join(rel);
+            if let Some(parent) = p.parent() { std::fs::create_dir_all(parent).unwrap(); }
+            std::fs::write(&p, bytes).unwrap();
+            p
+        }
+        pub fn path(&self) -> &Path { &self.0 }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use kante_core::region;
 
     /// A data folder with the files `paths` (empty files: the inputs are only listed here).
-    fn data(tag: &str, paths: &[&str]) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("kante-feed-inputs-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        for p in paths {
-            let p = d.join(p);
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(p, b"").unwrap();
-        }
+    fn data(tag: &str, paths: &[&str]) -> testutil::TempDir {
+        let d = testutil::TempDir::new(tag);
+        for p in paths { d.write(p, b""); }
         d
     }
 
@@ -284,19 +280,18 @@ mod tests {
         let d = data("all", &all);
         for list in ["ch", "de", "at", "de,at", "at,de", "ch,de,at", "at,de,ch"] {
             let regions = region::parse(list).unwrap();
-            let (inputs, missing) = feed_inputs(&d, &regions, 300).unwrap();
+            let (inputs, missing) = feed_inputs(d.path(), &regions, 300).unwrap();
             assert_eq!(inputs.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), regions.iter().flat_map(|r| r.feeds.iter().map(|f| f.id)).collect::<Vec<_>>(), "{list}");
             assert!(missing.is_empty(), "{list}: {missing:?}");
             for i in &inputs {
                 let (r, src) = region::of_feed(&i.id).unwrap();
                 assert_eq!(Some(i.kind), FeedKind::of_format(src.format));
-                let want: Vec<_> = r.registries.iter().filter(|s| i.kind.registries().contains(&s.format)).map(|s| d.join(s.path)).collect();
+                let want: Vec<_> = r.registries.iter().filter(|s| i.kind.registries().contains(&s.format)).map(|s| d.path().join(s.path)).collect();
                 assert!(!want.is_empty(), "{list}: {} has no registry", i.id);
                 assert_eq!(i.registries.iter().map(|g| g.path.clone()).collect::<Vec<_>>(), want, "{list}: {}", i.id);
                 assert_eq!(i.colours.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), r.colours.iter().filter(|c| c.feed == i.id).map(|c| c.id).collect::<Vec<_>>(), "{list}: {}", i.id);
             }
         }
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// A required feed must be there; an optional one may be missing, said; and at least one must be there. Austria's
@@ -305,7 +300,7 @@ mod tests {
     fn required_and_optional_feeds() {
         let d2 = data("partial", &[region::AT.feeds[3].path]);
         for list in ["at", "de,at", "ch,at"] {
-            let got = feed_inputs(&d2, &region::parse(list).unwrap(), 300);
+            let got = feed_inputs(d2.path(), &region::parse(list).unwrap(), 300);
             if list == "at" {
                 let (inputs, missing) = got.unwrap();
                 assert_eq!(inputs.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), [region::AT.feeds[3].id]);
@@ -317,9 +312,6 @@ mod tests {
             }
         }
         let empty = data("empty", &[]);
-        assert!(feed_inputs(&empty, &region::parse("at").unwrap(), 300).unwrap_err().to_string().contains("no timetable feed"));
-        for dir in [d2, empty] {
-            let _ = std::fs::remove_dir_all(&dir);
-        }
+        assert!(feed_inputs(empty.path(), &region::parse("at").unwrap(), 300).unwrap_err().to_string().contains("no timetable feed"));
     }
 }

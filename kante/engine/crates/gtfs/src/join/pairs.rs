@@ -81,13 +81,9 @@ pub struct PairStats {
 
 impl PairStats {
     fn add(&mut self, o: &PairStats) {
-        for (a, b) in [
-            (&mut self.number_candidates, o.number_candidates), (&mut self.number_not_aligned, o.number_not_aligned), (&mut self.number_no_common_day, o.number_no_common_day),
-            (&mut self.time_candidates, o.time_candidates), (&mut self.time_not_aligned, o.time_not_aligned), (&mut self.time_no_common_day, o.time_no_common_day),
-            (&mut self.time_same_line, o.time_same_line), (&mut self.time_by_stretch, o.time_by_stretch), (&mut self.time_other_line, o.time_other_line),
-        ] {
-            *a += b;
-        }
+        self.number_candidates += o.number_candidates; self.number_not_aligned += o.number_not_aligned; self.number_no_common_day += o.number_no_common_day;
+        self.time_candidates += o.time_candidates; self.time_not_aligned += o.time_not_aligned; self.time_no_common_day += o.time_no_common_day;
+        self.time_same_line += o.time_same_line; self.time_by_stretch += o.time_by_stretch; self.time_other_line += o.time_other_line;
     }
 }
 
@@ -110,29 +106,19 @@ pub(crate) fn align_by(sa: &[u32], ta: (&[i32], i32), sb: &[u32], tb: (&[i32], i
     for (j, &s) in sb.iter().enumerate() {
         // the station itself first, then one that may be it
         'call: for exact in [true, false] {
-            if !exact && soft.is_none() {
-                break;
-            }
+            if !exact && soft.is_none() { break; }
             for i in next..sa.len() {
-                let tol = if exact {
-                    if sa[i] != s { continue; }
-                    tol
-                } else if sa[i] != s && soft.is_some_and(|near| near.contains(&(sa[i], s))) {
-                    SOFT_TOL.min(tol)
-                } else {
-                    continue;
-                };
+                let tol = if exact && sa[i] == s { tol }
+                    else if !exact && sa[i] != s && soft.is_some_and(|near| near.contains(&(sa[i], s))) { SOFT_TOL.min(tol) }
+                    else { continue };
                 // arrival against arrival, departure against departure: the closer of the two (a feed may give a
                 // stop one time where the other gives the wait)
-                let d_arr = (b0 + rb[2 * j]) - (a0 + ra[2 * i]);
-                let d_dep = (b0 + rb[2 * j + 1]) - (a0 + ra[2 * i + 1]);
+                let (d_arr, d_dep) = ((b0 + rb[2 * j]) - (a0 + ra[2 * i]), (b0 + rb[2 * j + 1]) - (a0 + ra[2 * i + 1]));
                 let kk = k.unwrap_or_else(|| (d_dep as f64 / DAY as f64).round() as i32);
                 let off = (d_arr - kk * DAY).abs().min((d_dep - kk * DAY).abs());
                 if (-1..=1).contains(&kk) && off <= tol {
-                    k = Some(kk);
+                    (k, dev, next) = (Some(kk), dev + off as u32, i + 1);
                     m.push((i as u16, j as u16));
-                    dev += off as u32;
-                    next = i + 1;
                     break 'call;
                 }
             }
@@ -147,23 +133,16 @@ pub(crate) fn common_days(b: &Builder, feeds: &[FeedCtx], p: &Pair) -> Vec<u64> 
     days_of(b, feeds, p.a).iter().zip(&other).map(|(x, y)| x & y).collect()
 }
 
-fn line_key(name: &str) -> String {
-    name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
-}
+fn line_key(name: &str) -> String { name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
 
 /// Whether two trips the time rule found are one journey and not two lines side by side: the same line by name,
 /// or at least four calls together that are most of the shorter one's.
 fn time_guard(feeds: &[FeedCtx], p: &Pair, st: &mut PairStats) -> bool {
-    let (na, nb) = (line_key(feeds[p.a.feed as usize].line_name(p.a.row)), line_key(feeds[p.b.feed as usize].line_name(p.b.row)));
-    if !na.is_empty() && na == nb {
-        st.time_same_line += 1;
-        return true;
-    }
-    let shorter = feeds[p.a.feed as usize].stations(p.a.row).len().min(feeds[p.b.feed as usize].stations(p.b.row).len());
-    if p.m.len() >= 4 && p.m.len() * 10 >= shorter * 6 {
-        st.time_by_stretch += 1;
-        return true;
-    }
+    let (fa, fb) = (&feeds[p.a.feed as usize], &feeds[p.b.feed as usize]);
+    let (na, nb) = (line_key(fa.line_name(p.a.row)), line_key(fb.line_name(p.b.row)));
+    if !na.is_empty() && na == nb { st.time_same_line += 1; return true; }
+    let shorter = fa.stations(p.a.row).len().min(fb.stations(p.b.row).len());
+    if p.m.len() >= 4 && p.m.len() * 10 >= shorter * 6 { st.time_by_stretch += 1; return true; }
     st.time_other_line += 1;
     false
 }
@@ -179,9 +158,7 @@ fn check(b: &Builder, feeds: &[FeedCtx], x: Tk, y: Tk, tol: i32, rule: Rule, sof
     let (fa, fb) = (&feeds[x.feed as usize], &feeds[y.feed as usize]);
     let (sa, sb) = (fa.stations(x.row), fb.stations(y.row));
     let found = align_by(sa, fa.times(x.row), sb, fb.times(y.row), tol, soft, if one { 1 } else { 2 }).filter(|(_, m, dev)| {
-        if m.len() > 1 {
-            return true;
-        }
+        if m.len() > 1 { return true; }
         let ((i, j), (la, lb)) = ((m[0].0 as usize, m[0].1 as usize), (sa.len() - 1, sb.len() - 1));
         *dev <= ONE_TOL as u32 && ((i == la && j != 0) || (i == 0 && j != lb) || (j == lb && i != 0) || (j == 0 && i != la))
     });
@@ -194,10 +171,7 @@ fn check(b: &Builder, feeds: &[FeedCtx], x: Tk, y: Tk, tol: i32, rule: Rule, sof
         *(if rule == Rule::Number { &mut st.number_no_common_day } else { &mut st.time_no_common_day }) += 1;
         return None;
     }
-    if rule == Rule::Time && !time_guard(feeds, &p, st) {
-        return None;
-    }
-    Some(p)
+    (rule != Rule::Time || time_guard(feeds, &p, st)).then_some(p)
 }
 
 /// Every pair of trips of two feeds that are the same journey. `later`: only pairs whose later feed is this one
@@ -208,42 +182,31 @@ pub(crate) fn find(b: &Builder, feeds: &[FeedCtx], later: Option<FeedIdx>, soft:
     let mut out = Vec::new();
 
     // ---- trains by number
-    let mut numbered: Vec<(u64, Tk)> = feeds
-        .iter()
+    let mut numbered: Vec<(u64, Tk)> = feeds.iter()
         .flat_map(|f| f.trips.num.iter().enumerate().filter(|(_, &n)| n != 0).map(move |(row, &n)| (n, Tk { feed: f.idx, row: row as u32 })))
         .collect();
     numbered.par_sort_unstable();
     // (sorted by feed within a number: more than one feed when the first and the last differ)
     let groups: Vec<&[(u64, Tk)]> = numbered.chunk_by(|a, b| a.0 == b.0).filter(|g| g[0].1.feed != g[g.len() - 1].1.feed).collect();
-    let found: Vec<(Vec<Pair>, PairStats)> = groups
-        .par_iter()
-        .map(|g| {
-            let (mut st, mut pairs) = (PairStats::default(), Vec::new());
-            let blooms: Vec<u64> = g.iter().map(|&(_, t)| bloom(feeds[t.feed as usize].stations(t.row))).collect();
-            for (xi, &(_, x)) in g.iter().enumerate() {
-                for (yi, &(_, y)) in g.iter().enumerate().skip(xi + 1) {
-                    if !wanted(x.feed, y.feed) || (soft.is_none() && blooms[xi] & blooms[yi] == 0) {
-                        continue;
-                    }
-                    st.number_candidates += 1;
-                    pairs.extend(check(b, feeds, x, y, RAIL_TOL, Rule::Number, soft, later.is_none(), &mut st));
-                }
+    let found: Vec<(Vec<Pair>, PairStats)> = groups.par_iter().map(|g| {
+        let (mut st, mut pairs) = (PairStats::default(), Vec::new());
+        let blooms: Vec<u64> = g.iter().map(|&(_, t)| bloom(feeds[t.feed as usize].stations(t.row))).collect();
+        for (xi, &(_, x)) in g.iter().enumerate() {
+            for (yi, &(_, y)) in g.iter().enumerate().skip(xi + 1) {
+                if !wanted(x.feed, y.feed) || (soft.is_none() && blooms[xi] & blooms[yi] == 0) { continue; }
+                st.number_candidates += 1;
+                pairs.extend(check(b, feeds, x, y, RAIL_TOL, Rule::Number, soft, later.is_none(), &mut st));
             }
-            (pairs, st)
-        })
-        .collect();
-    for (pairs, st) in found {
-        out.extend(pairs);
-        stats.add(&st);
-    }
+        }
+        (pairs, st)
+    }).collect();
+    for (pairs, st) in found { out.extend(pairs); stats.add(&st); }
 
     // ---- a train one feed has twice (DELFI takes it from two operators): the same number, calls and times
     if later.is_none() {
         for g in numbered.chunk_by(|a, b| a.0 == b.0 && a.1.feed == b.1.feed) {
             let f = &feeds[g[0].1.feed as usize];
-            if g.len() <= 1 || f.kind == crate::FeedKind::Swiss {
-                continue;
-            }
+            if g.len() <= 1 || f.kind == crate::FeedKind::Swiss { continue; }
             let mut same: FxHashMap<(i32, usize, u32), Vec<Tk>> = FxHashMap::default();
             for &(_, t) in g {
                 let s = f.stations(t.row);
@@ -271,78 +234,58 @@ pub(crate) fn find(b: &Builder, feeds: &[FeedCtx], later: Option<FeedIdx>, soft:
     for f in feeds {
         let bit = 1u32 << (f.idx as u32).min(31);
         for (row, _) in f.trips.mode.iter().enumerate().filter(|(_, &m)| m != UNUSABLE) {
-            for &s in f.stations(row as u32) {
-                mask[s as usize] |= bit;
-            }
+            for &s in f.stations(row as u32) { mask[s as usize] |= bit; }
         }
     }
     let shared = |s: u32| mask[s as usize].count_ones() >= 2 && later.is_none_or(|l| mask[s as usize] & (1 << (l as u32).min(31)) != 0);
-    // (station, feed, time of day, row, position)
+    // (station, feed, time of day, row)
     let mut calls: Vec<(u32, FeedIdx, i32, u32)> = Vec::new();
     for f in feeds {
         for (row, _) in f.trips.mode.iter().enumerate().filter(|(_, &m)| m != UNUSABLE) {
             let (rel, start) = f.times(row as u32);
-            for (pos, &s) in f.stations(row as u32).iter().enumerate() {
-                if shared(s) {
-                    calls.push((s, f.idx, (start + rel[2 * pos + 1]).rem_euclid(DAY), row as u32));
-                }
+            for (pos, &s) in f.stations(row as u32).iter().enumerate().filter(|&(_, &s)| shared(s)) {
+                calls.push((s, f.idx, (start + rel[2 * pos + 1]).rem_euclid(DAY), row as u32));
             }
         }
     }
     calls.par_sort_unstable();
     let blocks: Vec<&[(u32, FeedIdx, i32, u32)]> = calls.chunk_by(|a, b| a.0 == b.0).collect();
-    let meets: Vec<Vec<(Tk, Tk)>> = blocks
-        .par_iter()
-        .map(|blk| {
-            let mut out = Vec::new();
-            // the block's calls feed by feed, each sorted by time
-            let parts: Vec<&[(u32, FeedIdx, i32, u32)]> = blk.chunk_by(|a, b| a.1 == b.1).collect();
-            for (pi, pa) in parts.iter().enumerate() {
-                for pb in &parts[pi + 1..] {
-                    let (fa, fb) = (pa[0].1, pb[0].1);
-                    if !wanted(fa, fb) {
-                        continue;
-                    }
-                    let (ia, ib) = (&feeds[fa as usize].trips, &feeds[fb as usize].trips);
-                    for &(_, _, t, ra) in pa.iter() {
-                        let ma = ia.mode[ra as usize];
-                        for shift in [-DAY, 0, DAY] {
-                            let (lo, hi) = (t + shift - TIME_TOL, t + shift + TIME_TOL);
-                            if hi < 0 || lo >= DAY {
-                                continue;
-                            }
-                            let from = pb.partition_point(|c| c.2 < lo);
-                            for &(_, _, _, rb) in pb[from..].iter().take_while(|c| c.2 <= hi) {
-                                // trains with numbers are the number rule's
-                                if ib.mode[rb as usize] == ma && !(ma == RAIL && ia.num[ra as usize] != 0 && ib.num[rb as usize] != 0) {
-                                    out.push((Tk { feed: fa, row: ra }, Tk { feed: fb, row: rb }));
-                                }
+    let meets: Vec<Vec<(Tk, Tk)>> = blocks.par_iter().map(|blk| {
+        let mut out = Vec::new();
+        // the block's calls feed by feed, each sorted by time
+        let parts: Vec<&[(u32, FeedIdx, i32, u32)]> = blk.chunk_by(|a, b| a.1 == b.1).collect();
+        for (pi, pa) in parts.iter().enumerate() {
+            for pb in &parts[pi + 1..] {
+                let (fa, fb) = (pa[0].1, pb[0].1);
+                if !wanted(fa, fb) { continue; }
+                let (ia, ib) = (&feeds[fa as usize].trips, &feeds[fb as usize].trips);
+                for &(_, _, t, ra) in pa.iter() {
+                    let ma = ia.mode[ra as usize];
+                    for shift in [-DAY, 0, DAY] {
+                        let (lo, hi) = (t + shift - TIME_TOL, t + shift + TIME_TOL);
+                        if hi < 0 || lo >= DAY { continue; }
+                        let from = pb.partition_point(|c| c.2 < lo);
+                        for &(_, _, _, rb) in pb[from..].iter().take_while(|c| c.2 <= hi) {
+                            // trains with numbers are the number rule's
+                            if ib.mode[rb as usize] == ma && !(ma == RAIL && ia.num[ra as usize] != 0 && ib.num[rb as usize] != 0) {
+                                out.push((Tk { feed: fa, row: ra }, Tk { feed: fb, row: rb }));
                             }
                         }
                     }
                 }
             }
-            out
-        })
-        .collect();
+        }
+        out
+    }).collect();
     let mut count: FxHashMap<(Tk, Tk), u8> = FxHashMap::default();
-    for key in meets.into_iter().flatten() {
-        let c = count.entry(key).or_insert(0);
-        *c = c.saturating_add(1);
-    }
+    for key in meets.into_iter().flatten() { let c = count.entry(key).or_insert(0); *c = c.saturating_add(1); }
     let mut twice: Vec<(Tk, Tk)> = count.into_iter().filter(|&(key, n)| n >= 2 && !by_number.contains(&key)).map(|(k, _)| k).collect();
     twice.par_sort_unstable();
-    let found: Vec<(Option<Pair>, PairStats)> = twice
-        .par_iter()
-        .map(|&(x, y)| {
-            let mut st = PairStats { time_candidates: 1, ..Default::default() };
-            (check(b, feeds, x, y, TIME_TOL, Rule::Time, if later.is_none() { soft } else { None }, false, &mut st), st)
-        })
-        .collect();
-    for (pair, st) in found {
-        out.extend(pair);
-        stats.add(&st);
-    }
+    let found: Vec<(Option<Pair>, PairStats)> = twice.par_iter().map(|&(x, y)| {
+        let mut st = PairStats { time_candidates: 1, ..Default::default() };
+        (check(b, feeds, x, y, TIME_TOL, Rule::Time, if later.is_none() { soft } else { None }, false, &mut st), st)
+    }).collect();
+    for (pair, st) in found { out.extend(pair); stats.add(&st); }
     out.par_sort_unstable_by_key(|p| (p.a, p.b));
     out
 }
@@ -355,17 +298,13 @@ mod tests {
     fn alignment() {
         let align = |sa, ta, sb, tb, tol| align_by(sa, ta, sb, tb, tol, None, 2);
         // a: stations 1 2 3 4, b: 3 4 5 (same times at 3 and 4)
-        let ra = [0, 0, 600, 660, 1200, 1260, 1800, 1800];
-        let rb = [0, 0, 540, 600, 1200, 1200];
+        let (ra, rb) = ([0, 0, 600, 660, 1200, 1260, 1800, 1800], [0, 0, 540, 600, 1200, 1200]);
         assert_eq!(align(&[1, 2, 3, 4], (&ra, 36_000), &[3, 4, 5], (&rb, 37_260), 120), Some((0, vec![(2, 0), (3, 1)], 0)));
-        // the same run counted to the day before by b
+        // the same run counted to the day before by b; 5m apart (ok for rail, not time); 1 shared call; reversed
         assert_eq!(align(&[1, 2, 3, 4], (&ra, 600), &[3, 4, 5], (&rb, 1860 + DAY), 120).map(|(k, m, _)| (k, m.len())), Some((1, 2)));
-        // five minutes apart: not for the time rule, fine for trains by number
         assert!(align(&[1, 2, 3, 4], (&ra, 36_000), &[3, 4, 5], (&rb, 37_560), TIME_TOL).is_none());
         assert!(align(&[1, 2, 3, 4], (&ra, 36_000), &[3, 4, 5], (&rb, 37_560), RAIL_TOL).is_some());
-        // one shared call is a connection, not a duplicate
         assert!(align(&[1, 2, 3], (&ra[..6], 0), &[3, 5, 6], (&rb, 1200), 120).is_none());
-        // the other way round is not the same journey
         assert!(align(&[1, 2, 3, 4], (&ra, 36_000), &[4, 3], (&rb[..4], 37_260), 3600).is_none());
     }
 
@@ -374,12 +313,11 @@ mod tests {
         // a: 1 2 3; b: 9 2 3, where 9 is the bay in front of station 1
         let r = [0, 0, 600, 660, 1200, 1200];
         let near: Soft = [(1, 9), (9, 1)].into_iter().collect();
-        assert_eq!(align_by(&[1, 2, 3], (&r, 0), &[9, 2, 3], (&r, 0), 120, None, 2).unwrap().1, vec![(1, 1), (2, 2)]);
-        assert_eq!(align_by(&[1, 2, 3], (&r, 0), &[9, 2, 3], (&r, 0), 120, Some(&near), 2).unwrap().1, vec![(0, 0), (1, 1), (2, 2)]);
-        // … only at the same time: a minute apart it is the stop before
-        assert_eq!(align_by(&[1, 2, 3], (&r, 0), &[9, 2, 3], (&[0, 0, 660, 720, 1260, 1260], -60), 120, Some(&near), 2).unwrap().1, vec![(1, 1), (2, 2)]);
-        // the station itself comes before one that is only near: b calls at 2 where a calls at 1 and 2 in the same minute
+        assert_eq!(align_by(&[1, 2, 3], (&r, 0), &[9, 2, 3], (&r, 0), 120, None, 2).unwrap().1, [(1, 1), (2, 2)]);
+        assert_eq!(align_by(&[1, 2, 3], (&r, 0), &[9, 2, 3], (&r, 0), 120, Some(&near), 2).unwrap().1, [(0, 0), (1, 1), (2, 2)]);
+        // … only at the same time; exact station beats soft match
+        assert_eq!(align_by(&[1, 2, 3], (&r, 0), &[9, 2, 3], (&[0, 0, 660, 720, 1260, 1260], -60), 120, Some(&near), 2).unwrap().1, [(1, 1), (2, 2)]);
         let near: Soft = [(1, 2), (2, 1)].into_iter().collect();
-        assert_eq!(align_by(&[1, 2, 3], (&[0, 0, 0, 0, 600, 600], 0), &[2, 3], (&[0, 0, 600, 600], 0), 120, Some(&near), 2).unwrap().1, vec![(1, 0), (2, 1)]);
+        assert_eq!(align_by(&[1, 2, 3], (&[0, 0, 0, 0, 600, 600], 0), &[2, 3], (&[0, 0, 600, 600], 0), 120, Some(&near), 2).unwrap().1, [(1, 0), (2, 1)]);
     }
 }
