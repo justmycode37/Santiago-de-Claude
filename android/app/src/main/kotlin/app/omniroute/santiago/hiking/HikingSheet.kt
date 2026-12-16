@@ -122,7 +122,7 @@ fun HikingSheet(
     onRoutes: (List<MapTrail>) -> Unit,
     onDirections: (Place) -> Unit,
     onClose: () -> Unit,
-    onWeb: () -> Unit,
+    onWeb: (String?) -> Unit,
     modifier: Modifier = Modifier,
     language: String = "en",
     initialHikeId: String? = null,
@@ -153,7 +153,7 @@ internal fun HikingSheetContent(
     onRoutes: (List<MapTrail>) -> Unit,
     onDirections: (Place) -> Unit,
     onClose: () -> Unit,
-    onWeb: () -> Unit,
+    onWeb: (String?) -> Unit,
     repository: HikingRepository,
     store: HikeStore,
     language: String = "en",
@@ -468,7 +468,7 @@ internal fun HikingSheetContent(
                 currentOnRoutes(emptyList())
                 currentOnClose()
             },
-            onWeb = currentOnWeb,
+            onWeb = { currentOnWeb(activeHike.id) },
             onDirectionsStart = {
                 // Keep trail drawn on map while navigating to start (docs/hiking.md)
                 currentOnRoutes(toMapTrails(activeHike))
@@ -608,7 +608,7 @@ internal fun HikingSheetContent(
             },
             onRetryRoutes = { refreshNonce++ },
             onOpenHike = { id -> openRouteById(id) },
-            onWeb = currentOnWeb,
+            onWeb = { currentOnWeb(null) },
             onClose = {
                 currentOnRoutes(emptyList())
                 currentOnClose()

@@ -1,6 +1,7 @@
 package app.omniroute.santiago
 
 import android.Manifest
+import app.omniroute.santiago.compat.ClassicHandoff
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
@@ -193,10 +194,12 @@ class MainActivity : ComponentActivity() {
         val hash = local.substringAfter('#', "")
         val uri = Uri.parse("https://localhost/?$hash")
         val go = uri.getQueryParameter("go")
+        val screen = ClassicHandoff.screen(hash)
         val place = if (source.action == Intent.ACTION_SEND || source.data?.scheme.equals("geo", ignoreCase = true))
             sharedIn(hash) else sharedInApprovedLink(source.dataString.orEmpty())
         if (model.panel == Panel.Intro && hash.isNotBlank()) model.back()
         when {
+            screen != null -> model.openPanelLink(screen)
             hash.matches(Regex("s=[a-zA-Z0-9]{10}")) -> model.openShareId(hash.drop(2))
             hash.startsWith("r=") || hash.startsWith("journey=") -> {
                 val shared = runCatching { readShareLink("#$hash") }.getOrNull()

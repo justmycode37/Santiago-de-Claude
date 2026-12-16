@@ -6,6 +6,11 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.omniroute.santiago.board.BoardingCoaches
+import app.omniroute.santiago.community.CommunityEngine
+import app.omniroute.santiago.community.eventPlace
+import app.omniroute.santiago.compat.ClassicHandoff
+import app.omniroute.santiago.compat.ClassicTarget
+import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.incoming.Incoming
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
@@ -46,7 +51,7 @@ internal sealed interface Panel {
                        val fromSector: String? = null, val toSector: String? = null,
                        val boarding: BoardingCoaches? = null) : Panel
     data class Addon(val id: String, val selected: Place? = null, val sportsTrip: SportsTripRequest? = null,
-                     val transport: Journey? = null) : Panel
+                     val transport: Journey? = null, val hikeId: String? = null) : Panel
     data object Results : Panel
     data object Details : Panel
     data object Nearby : Panel
@@ -88,6 +93,7 @@ internal class Planner @JvmOverloads constructor(
     private val taskStore = TaskStore(app)
     val taskKey get() = taskStore.key
     var pendingPermission: Effect? = null
+    var offeredAddon by mutableStateOf<Panel.Addon?>(null)
     private val events = Channel<Effect>(Channel.UNLIMITED)
     val effects = events.receiveAsFlow()
     fun send(effect: Effect) { events.trySend(effect) }
@@ -861,6 +867,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun cancelPendingLink() {
+        offeredAddon = null
         linkJob?.cancel()
         linkJob = null
     }
@@ -878,6 +885,55 @@ internal class Planner @JvmOverloads constructor(
                 is Incoming.Query -> search(false, resolved.text)
                 null -> tell("No place found in what was shared.")
             }
+        }
+    }
+
+    fun openPanelLink(target: ClassicTarget) {
+        cancelPendingLink()
+        when (target) {
+            ClassicTarget.Settings -> push(Panel.Settings)
+            ClassicTarget.AddOns -> push(Panel.Addons)
+            ClassicTarget.Hikes -> offerOrShow(Panel.Addon("hiking"))
+            is ClassicTarget.Hike -> offerOrShow(Panel.Addon("hiking", hikeId = target.id))
+            is ClassicTarget.Event -> {
+                linkJob = viewModelScope.launch {
+                    val place = withContext(Dispatchers.IO) {
+                        CommunityEngine.of(getApplication()).event(target.id)?.let { eventPlace(it) }
+                    }
+                    if (place == null) tell("This event is no longer available")
+                    else offerOrShow(Panel.Addon("events", selected = place))
+                }
+            }
+            is ClassicTarget.Board -> station(target.uic)
+            is ClassicTarget.Destination -> choose(coordinatePlace(coord(target.lat, target.lon), target.name ?: "Dropped pin"))
+        }
+    }
+
+    private fun offerOrShow(next: Panel.Addon) {
+        if (settings.addons[next.id] != true) {
+            offeredAddon = next
+            return
+        }
+        push(next)
+        next.selected?.takeIf { it.hasPos() }?.let { move(it.pos, 15.5) }
+    }
+
+    fun acceptAddonLink() {
+        val target = offeredAddon ?: return
+        offeredAddon = null
+        settings.addon(target.id, true)
+        offerOrShow(target)
+    }
+
+    fun openClassicStation(id: String) {
+        viewModelScope.launch {
+            val uic = StationCatalog.uicOf(id) ?: runCatching {
+                val index = StationCatalog.index(getApplication())
+                val key = index.key(id)
+                index.byUic.entries.firstOrNull { it.value == key }?.key
+            }.getOrNull()
+            ensureActive()
+            classic(ClassicHandoff.fragment(ClassicHandoff.board(listOf(uic))))
         }
     }
 

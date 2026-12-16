@@ -34,6 +34,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.camera.CameraScreen
 import app.omniroute.santiago.community.CommunitySheet
+import app.omniroute.santiago.compat.ClassicHandoff
+import app.omniroute.santiago.compat.ClassicTarget
+import app.omniroute.santiago.storage.addonNames
 import app.omniroute.santiago.community.communityLayers
 import app.omniroute.santiago.community.communityPins
 import app.omniroute.santiago.fares.FaresScreen
@@ -95,6 +98,15 @@ internal fun Santiago(model: Planner, dark: Boolean) {
             model.pins = emptyList()
         } else model.back()
     }
+    model.offeredAddon?.let { next ->
+        AlertDialog(
+            onDismissRequest = { model.offeredAddon = null },
+            title = { Text(tr("Enable {1}?").replace("{1}", tr(addonNames.getValue(next.id)))) },
+            text = { Text(tr("This link opens with an add-on. You can turn it off later in Settings.")) },
+            confirmButton = { TextButton(model::acceptAddonLink) { Text(tr("Enable and open")) } },
+            dismissButton = { TextButton({ model.offeredAddon = null }) { Text(tr("Cancel")) } },
+        )
+    }
     val mapState = rememberSantiagoMapState()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val full = Modifier.fillMaxSize().safeDrawingPadding()
@@ -129,7 +141,7 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
     var scanning by remember(panel) { mutableStateOf(false) }
     var sign by remember(panel) { mutableStateOf<String?>(null) }
     StationScreen(panel.id, panel.from, panel.to, prefs.needsStepFree,
-        onBack = { model.back() }, onOpenWeb = { model.classic() }, modifier = Modifier.fillMaxSize(),
+        onBack = { model.back() }, onOpenWeb = { model.openClassicStation(panel.id) }, modifier = Modifier.fillMaxSize(),
         fromSector = panel.fromSector, toSector = panel.toSector, fewerStairs = prefs.fewerStairs,
         noEscalators = prefs.noEscalators, wheelchair = prefs.wheelchair, walkKmh = prefs.walkKmh,
         day = model.active?.let { formatted(it.dep, "yyyy-MM-dd") }, firstPerson = prefs.firstPerson,
@@ -387,10 +399,17 @@ private fun BottomPanel(model: Planner, panel: Panel, follow: FollowState?, heig
                                 model.trails = it
                                 if (first && it.isNotEmpty()) model.move(fit = true)
                             }, onDirections = { model.choose(it) }, onClose = { model.back() },
-                            onWeb = { model.classic() }, modifier = content, language = model.settings.language)
+                            onWeb = { id ->
+                                val target = id?.let { ClassicTarget.Hike(it) } ?: ClassicTarget.Hikes
+                                model.classic(ClassicHandoff.fragment(target))
+                            }, modifier = content, language = model.settings.language, initialHikeId = panel.hikeId)
                         "events", "places" -> CommunitySheet(panel.id == "events", model.center, model.bounds,
                             onPlaces = { model.pins = it }, onDirections = { model.choose(it) },
-                            onClose = { model.back() }, onWeb = { model.classic() }, modifier = content,
+                            onClose = { model.back() }, onWeb = { event, place ->
+                                val target = event?.let { ClassicTarget.Event(it) }
+                                    ?: place?.let { ClassicTarget.Destination(it.pos.lat, it.pos.lon, it.name) }
+                                model.classic(ClassicHandoff.fragment(target))
+                            }, modifier = content,
                             selected = panel.selected)
                         else -> Unit
                     }

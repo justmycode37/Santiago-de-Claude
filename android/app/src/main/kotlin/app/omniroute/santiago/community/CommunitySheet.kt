@@ -75,7 +75,7 @@ fun CommunitySheet(
     onPlaces: (List<Place>) -> Unit,
     onDirections: (Place) -> Unit,
     onClose: () -> Unit,
-    onWeb: () -> Unit,
+    onWeb: (eventId: String?, place: Place?) -> Unit,
     modifier: Modifier = Modifier,
     selected: Place? = null,
 ) {
@@ -163,7 +163,7 @@ fun CommunitySheet(
                     if (events) tr("Community events") else tr("Places on the map"),
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
                 )
-                TextButton(onWeb) { Text(tr("Web version")) }
+                TextButton({ onWeb(openEvent?.id, openPlace) }) { Text(tr("Web version")) }
                 IconButton(onClose) { Icon(Icons.Rounded.Close, tr("Close")) }
             }
 

@@ -1,0 +1,20 @@
+{
+  "_": "Fragments ClassicHandoff makes (ClassicHandoffTest checks them) and that the web reads (android/tools/test-classic-handoff.mjs).",
+  "cases": [
+    { "kind": "hikes", "fragment": "#hikes" },
+    { "kind": "hike", "id": "s:2.09", "fragment": "#hike/s%3A2.09" },
+    { "kind": "hike", "id": "g:lq3k9x2abcd", "fragment": "#hike/g%3Alq3k9x2abcd" },
+    { "kind": "event", "id": "speak-out-dinner", "fragment": "#event/speak-out-dinner" },
+    { "kind": "board", "uic": "8507000", "fragment": "#go=board&id=8507000" },
+    { "kind": "destination", "lat": 46.94809, "lon": 7.44744, "name": null,
+      "fragment": "#go=share&text=geo%3A46.948090%2C7.447440" },
+    { "kind": "destination", "lat": 47.37854, "lon": 8.54021, "name": "Café Zürich & Co",
+      "expectName": "Café Zürich & Co", "pinName": "Café Zürich & Co",
+      "fragment": "#go=share&title=Caf%C3%A9%20Z%C3%BCrich%20%26%20Co&text=geo%3A47.378540%2C8.540210" },
+    { "kind": "destination", "lat": 46.5, "lon": 7.9, "name": "Line\n#x=1&text=geo:0,0';alert(1)//",
+      "expectName": "Line #x=1&text=geo:0,0';alert(1)//",
+      "fragment": "#go=share&title=Line%20%23x%3D1%26text%3Dgeo%3A0%2C0%27%3Balert%281%29%2F%2F&text=geo%3A46.500000%2C7.900000" },
+    { "kind": "settings", "fragment": "#settings" },
+    { "kind": "addons", "fragment": "#settings/addons" }
+  ]
+}
