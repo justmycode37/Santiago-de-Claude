@@ -958,6 +958,8 @@ function liveTag(st: JourneyRideStep) {
   const p = hasForecast(st.s.from, 'dep') || hasForecast(st.s.to, 'arr');
   return h('span', 'live-tag ' + (p ? 'predicted' : 'timetable'), p ? h('i', 'live-dot') : kIcon('clock', 12), p ? 'Live times' : 'Timetable');
 }
+// The live tag and, when the ride is expected to be busy, its crowding beside it (a wrapper only for the two)
+const rideTags = (live: HTMLElement, crowd: HTMLElement | null) => (crowd ? h('span', 'ride-tags', live, crowd) : live);
 // The line and where it goes: a tap follows its vehicle on the map (vehicle-follow.ts), a second tap stops
 function rideLine(st: JourneyRideStep, i: number) {
   const j = st.s.line, on = followsRide(st.s);
@@ -1034,7 +1036,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
       // (one sentence for the translator; the line and where it goes as on the signs)
       goesOn.map((g) => h('div', 'quiet-line', h('span', null, 'Stay on board, it goes on as'), kBadge(g.line), kIcon('go', 12), nameSpan(g.to))),
       headway ? h('div', 'quiet-line', kIcon('clock', 14), headway) : null,
-      h('div', 'ride-sum', first.sum, h('span', 'ride-tags', liveTag(st), rideCrowdChip(s))),
+      h('div', 'ride-sum', first.sum, rideTags(liveTag(st), rideCrowdChip(s))),
       // the other ways to do this ride (one line, a tap lists them)
       aboard ? null : rideWays(st, i, !journey.steps.slice(i + 1).some((x) => x.type === 'ride'), renderBody))),
     ...first.rows);

@@ -3,7 +3,7 @@
 // requests few. Pure functions, offline. Exit code 1 on any failure.
 //
 //   node tools/test_journey_extras.mts
-import { FareTrouble, busiestRide, callCrowd, crowdWord, estimate, fareRequests, limiter, priceText, rideCrowd, rowPrice, ticketMoney } from '../src/journey-extras.ts';
+import { FareTrouble, busiestRide, callCrowd, crowdWord, estimate, fareRequests, limiter, rideCrowd, rowPrice, ticketMoney } from '../src/journey-extras.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -33,11 +33,9 @@ check(rowPrice({ fare: 51, halfFare: 25.5 }, false, 1) === null, 'a first class 
 check(rowPrice({ fare: 51, halfFare: null }, true, 2) === null && rowPrice({ fare: 51 }, false, 2)?.amount === 51, 'a rate the service did not give: none');
 check(rowPrice(null, false, 2) === null && rowPrice({ fare: NaN, halfFare: -1 }, false, 2) === null && rowPrice({ fare: NaN, halfFare: -1 }, true, 2) === null, 'no quote, or an amount that is not one: none');
 check(rowPrice({ fare: 0, halfFare: 0 }, false, 2)?.amount === 0, 'CHF 0 is a price');
-check(priceText(rowPrice(quote, true, 2)!) === 'CHF 25.50', 'the text of a price');
 const saved = { fare: 56, halfFare: 28 };
 check(estimate(saved, true, 2)?.amount === 28 && estimate(saved, false, 2)?.amount === 56, 'an estimate from the price saved for the route, at the traveller\'s rate');
 check(estimate(saved, false, 2)?.estimate === true && rowPrice(quote, false, 2)?.estimate === false, 'it is marked as an estimate');
-check(priceText(estimate(saved, true, 2)!) === '≈ CHF 28', 'and written with ≈');
 check(estimate(saved, false, 1) === null && estimate(null, false, 2) === null && estimate({ fare: 56, halfFare: null }, true, 2) === null, 'none for the first class, without a saved price, or without that rate');
 
 console.log('limiter');

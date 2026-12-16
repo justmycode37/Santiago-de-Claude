@@ -14,7 +14,7 @@ import { PRICING_HISTORY } from '../pricing-history.ts';
 export interface RowContext { cls: TicketClass; half: boolean }
 export const rowContext = (): RowContext => ({ cls: CLASS_KEY.get(), half: PRICING_HISTORY.profile().hasHalfFare === true });
 
-/** "Busy" / "Very busy" with an icon: the words say it, the colour only helps (tang, then red). Nothing when the
+/** "Busy" / "Very busy" with an icon: the words say it, the colour only helps (tang, then rose). Nothing when the
  *  forecast is for few people or there is none. `line`: the ride it is of, shown when a journey has more than one. */
 export function crowdChip(level: CrowdLevel, cls: TicketClass, line?: JourneyRide['line']): HTMLElement | null {
   const word = crowdWord(level);

@@ -12,7 +12,7 @@ import type { TicketClass } from './ticket-class.ts';
 /** 0: not known, then the forecast's levels: 1 few people, 2 some, 3 many. */
 export type CrowdLevel = 0 | 1 | 2 | 3;
 /** The calls of a ride, as far as the crowding reads them (a StopCall). */
-export interface CrowdCall { occupancy?: { first?: number; second?: number } | null; skipped?: boolean }
+export interface CrowdCall { occupancy?: { first?: number; second?: number } | null }
 
 /** How full the train is expected to be from this call on, in this class (0: no forecast). */
 export function callCrowd(call: CrowdCall | null | undefined, cls: TicketClass): CrowdLevel {
@@ -69,8 +69,6 @@ export function estimate(saved: TicketFare | null | undefined, halfFare: boolean
   const amount = cls === 2 ? saved?.[halfFare ? 'halfFare' : 'fare'] : null;
   return ticketAmount(amount) ? { amount, half: halfFare, cls, estimate: true } : null;
 }
-/** "CHF 20.80", "≈ CHF 20.80" for an estimate (the class is said beside it, by the row, when it is the first). */
-export const priceText = (p: RowPrice) => `${p.estimate ? '≈ ' : ''}${ticketMoney(p.amount)}`;
 
 // ---- Asking for a few at a time ----------------------------------------------------------------------------------
 
