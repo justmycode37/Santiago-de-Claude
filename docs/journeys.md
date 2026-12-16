@@ -480,6 +480,13 @@ name shows what stops there (the mode's icon), and a railway's whole stop is a S
 In the Android app, a long press on its icon offers the same as **Departures near you** (`#go=departures`, main.ts):
 it waits up to 5 s for your position, then opens the board (without one, the stop nearest to the map's centre).
 
+**On opening** (Settings › "Departures near you on opening", on by default; `openNearbyOnOpening()` in main.ts): a plain
+open of the app (no link, shortcut, shared place or resumed trip; the introduction done) whose location is already
+allowed (the Permissions API says `granted`: the app never asks for it for this) opens the same board of the stop
+within 600 m, once the first fix is there (5 s at most). It is the ordinary stop card, a layer of its own, so ✕ and Back
+close it as any other (docs/back.md), and it is not opened again that visit. Nothing opens, and nothing is said, if
+anything else is open by then (a search, a stop, a trip), if the fix is old or missing, offline, or no stop is that close.
+
 **A stop found by searching** has "Departures" at the end of its grey line ("Train · 96.0 km · Departures"): its board,
 without planning a trip there (a tap on the row still plans it). It goes by the stop's UIC number from the engine's id
 (`openBoardById()`), and for a stop found elsewhere by the stop nearest to it. Small, in the grey line, so the name
