@@ -36,7 +36,11 @@ impl Gb {
         self.g.geom.push(self.g.nodes[a as usize]);
         self.g.geom.push(self.g.nodes[b as usize]);
         let len = self.g.nodes[a as usize].dist_m(&self.g.nodes[b as usize]);
-        self.g.edges.push(WalkEdge { a, b, geom_off: off, geom_len: 2, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0, flags, len_dm: (len * 10.0).round() as u32, name: 0 });
+        let (len_dm, ov) = WalkEdge::pack_len_dm((len * 10.0).round() as u32);
+        if let Some(dm) = ov {
+            self.g.long_edge_len_dm.push([self.g.edges.len() as u32, dm]);
+        }
+        self.g.edges.push(WalkEdge { a, b, geom_off: off, name: 0, flags, len_dm, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 });
         self.g.edge_way.push(0);
         self.g.edges.len() as u32 - 1
     }
@@ -86,7 +90,7 @@ fn a_street_up_a_hill() {
     assert!(x.time_dm[1] < x.time_dm[0] / 4 && x.effort_dm[1] < 30, "{x:?}");
     assert!(x.steep_dm[0] > 0 && x.steep_dm[0] == x.steep_dm[1]);
     // the climb telescopes: up minus down is the height between the ends
-    assert!(slopes_fingerprint(&sl) != 0);
+    assert!(slopes_fingerprint(&Slopes::from_edges(&sl)) != 0);
 }
 
 #[test]

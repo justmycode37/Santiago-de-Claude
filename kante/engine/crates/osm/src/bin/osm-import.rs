@@ -31,7 +31,9 @@ fn mem_mb(g: &WalkGraph, x: &OsmExtract) -> (f64, f64) {
         + g.node_flags.len()
         + (g.adj_off.len() + g.adj.len()) * 4
         + g.edges.len() * size_of::<WalkEdge>()
-        + g.edge_way.len() * 8
+        + g.long_edge_len_dm.len() * size_of::<[u32; 2]>()
+        + g.edge_way.len() * 4
+        + g.way_ids.len() * 8
         + g.geom.len() * size_of::<LatLon>()
         + g.names.iter().map(|s| s.len() + 24).sum::<usize>();
     let xm = x.platforms.iter().map(|p| size_of::<OsmPlatform>() + p.edges.len() * 4 + p.name.len() + p.sloid.len() + p.refs.iter().map(|r| r.len() + 24).sum::<usize>()).sum::<usize>()

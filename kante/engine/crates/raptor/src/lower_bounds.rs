@@ -54,7 +54,7 @@
 
 use crate::{Query, Router};
 use kante_core::time::Secs;
-use kante_core::{walk_secs, Footpaths, LiveView, StopIdx, Timetable, TripIdx};
+use kante_core::{Footpaths, LiveView, StopIdx, Timetable, TripIdx};
 use rayon::prelude::*;
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -162,7 +162,7 @@ impl Graph {
 #[derive(Clone)]
 struct Walks {
     id: u64,
-    /// `Footpaths::to.len()` / `off.len()` when built.
+    /// `Footpaths::edges.len()` / `off.len()` when built.
     shape: (usize, usize),
     off: Vec<u32>,
     from: Vec<Node>,
@@ -174,10 +174,10 @@ impl Walks {
         let n_stops = g.st.len();
         let mut edges: Vec<(Node, Node, (u16, u16))> = Vec::new();
         for s in 0..fp.off.len().saturating_sub(1).min(n_stops) {
-            for e in fp.off[s] as usize..fp.off[s + 1] as usize {
-                let t = fp.to[e] as usize;
+            for e in fp.row(s as StopIdx) {
+                let t = e.to as usize;
                 if t < n_stops && g.st[s] != g.st[t] {
-                    edges.push((g.st[t], g.st[s], (fp.var_m[e], fp.fix_s[e])));
+                    edges.push((g.st[t], g.st[s], (e.var_m, e.fix_s)));
                 }
             }
         }
@@ -194,13 +194,13 @@ impl Walks {
             same
         });
         let (off, from, w) = csr(g.nodes(), &edges);
-        Walks { id: g.id, shape: (fp.to.len(), fp.off.len()), off, from, w }
+        Walks { id: g.id, shape: (fp.edges.len(), fp.off.len()), off, from, w }
     }
 
     /// Cached in the footpath set (built by the first query that uses it, or
     /// by [`Router::prepare_footpaths`]).
     fn get<'f>(g: &Graph, fp: &'f Footpaths) -> Cow<'f, Walks> {
-        let fresh = |w: &Walks| w.id == g.id && w.shape == (fp.to.len(), fp.off.len());
+        let fresh = |w: &Walks| w.id == g.id && w.shape == (fp.edges.len(), fp.off.len());
         match fp.derived.get_or_init(|| Box::new(Walks::new(g, fp))).downcast_ref::<Walks>() {
             Some(w) if fresh(w) => Cow::Borrowed(w),
             _ => Cow::Owned(Walks::new(g, fp)),
@@ -233,7 +233,7 @@ impl LiveFold {
             // (or nobody) gave it there say nothing about the ride past it.
             let mut prev: Option<usize> = None;
             for i in 0..n {
-                if l.skipped.get(i).copied().unwrap_or(false) {
+                if l.is_stop_skipped(i) {
                     continue;
                 }
                 if let Some(p) = prev {
@@ -327,15 +327,38 @@ impl Radix {
     }
 }
 
-/// Per-thread arrays of the distance search, reused across queries.
+/// Per-search backward Dijkstra scratch: query-anchored 64k flat window (`<= 512 kB`) + 4 kB pages.
+/// Entries are `(tentative_dist, stamp)`: `st` = tentative, `st + 1` = settled, `< st` = unvisited.
 #[derive(Default)]
 struct Work {
     stamp: u32,
-    /// (tentative distance, stamp) and settled stamp per node.
-    d: Vec<(Secs, u32)>,
-    done: Vec<u32>,
+    dist: crate::plan::Paged<(Secs, u32), 9, { 1 << 16 }, 256, true>,
     heap: Radix,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_BOUNDS }>,
+}
+
+impl Work {
+    fn start(&mut self, n_nodes: usize, anchor: usize) -> u32 {
+        let reset = self.dist.ensure(n_nodes, anchor, (INF, 0));
+        self.dist.trim();
+        if reset || self.stamp >= u32::MAX - 2 {
+            self.dist.fill((INF, 0));
+            self.stamp = 2;
+        } else {
+            self.stamp += 2;
+        }
+        self.heap.clear();
+        self.kept.set(self.heap_bytes());
+        self.stamp
+    }
+    fn finish(&mut self) {
+        self.dist.trim();
+        self.heap.clear();
+        self.kept.set(self.heap_bytes());
+    }
+    fn heap_bytes(&self) -> usize {
+        self.dist.heap_bytes() + self.heap.b.iter().map(|v| v.capacity() * std::mem::size_of::<(u32, Node)>()).sum::<usize>()
+    }
 }
 
 /// Working memory of the distance searches running at once ([`kante_core::pool`]).
@@ -381,24 +404,14 @@ impl<'a> TargetBounds<'a> {
         }
         self.walks = self.fp.map(|f| Walks::get(g, f));
         let n = g.nodes();
+        let anchor = self.q.egress.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0) as usize;
         let mut w = WORK.take();
-        if w.d.len() != n {
-            *w = Work { d: vec![(INF, 0); n], done: vec![0; n], ..Default::default() };
-            w.kept.set(n * (std::mem::size_of::<(Secs, u32)>() + 4));
-        }
-        w.stamp = w.stamp.wrapping_add(1);
-        if w.stamp == 0 {
-            w.d.fill((INF, 0));
-            w.done.fill(0);
-            w.stamp = 1;
-        }
-        w.heap.clear();
-        let st = w.stamp;
+        let st = w.start(n, anchor);
         for &(s, secs) in self.q.egress {
             if (s as usize) < g.st.len() && secs >= 0 {
                 let v = g.st[s as usize];
-                let e = &mut w.d[v as usize];
-                if e.1 != st || secs < e.0 {
+                let e = w.dist.get_mut(v, (INF, 0));
+                if e.1 < st || secs < e.0 {
                     *e = (secs, st);
                     w.heap.push(secs as u32, v);
                 }
@@ -433,7 +446,8 @@ impl<'a> TargetBounds<'a> {
             return false;
         }
         let need = best - t;
-        if self.lb(self.rt.lb_graph.st[s as usize], need) < need {
+        let Some(&v) = self.rt.lb_graph.st.get(s as usize) else { return false };
+        if self.lb(v, need) < need {
             return false;
         }
         #[cfg(feature = "stats")]
@@ -446,18 +460,26 @@ impl<'a> TargetBounds<'a> {
     /// A lower bound on the distance from `v`: exact, or at least `need`, or
     /// the frontier once the budget is spent.
     fn lb(&mut self, v: Node, need: Secs) -> Secs {
+        {
+            let w = self.w.as_deref().unwrap();
+            let cur_v = w.dist.get(v);
+            if cur_v.1 == w.stamp + 1 {
+                return cur_v.0;
+            }
+            if w.heap.len == 0 {
+                return INF;
+            }
+            // Monotone radix heap (`peek() >= last`): `last >= need` proves `dist(v) >= need` without peeking.
+            if w.heap.last as Secs >= need {
+                return w.heap.last as Secs;
+            }
+        }
         let (rt, walks, fold, speed, max_walk) = (self.rt, self.walks.as_deref(), self.fold.as_deref(), self.speed, self.q.max_walk);
         let w = self.w.as_deref_mut().unwrap();
-        let st = w.stamp;
-        if w.done[v as usize] == st {
-            return w.d[v as usize].0;
-        }
+        let (st, done_st) = (w.stamp, w.stamp + 1);
         #[cfg(feature = "stats")]
         let t0 = std::time::Instant::now();
         let r = loop {
-            if w.done[v as usize] == st {
-                break w.d[v as usize].0;
-            }
             let Some(k) = w.heap.peek() else { break INF };
             let k = k as Secs;
             if k >= need || self.budget < 0.0 {
@@ -465,21 +487,29 @@ impl<'a> TargetBounds<'a> {
             }
             self.budget -= 1.0;
             let x = w.heap.pop().unwrap().1;
-            if w.done[x as usize] == st || w.d[x as usize].0 != k {
-                continue;
+            {
+                let ex = w.dist.get_mut(x, (INF, 0));
+                if ex.1 == done_st || ex.0 != k {
+                    continue;
+                }
+                ex.1 = done_st;
             }
-            w.done[x as usize] = st;
             #[cfg(feature = "stats")]
             crate::plan::stats::add(20, 1);
-            let (d, heap) = (&mut w.d, &mut w.heap);
             for_each_in(rt, fold, walks, speed, max_walk, x, |u, c| {
                 let nd = k.saturating_add(c);
-                let e = &mut d[u as usize];
-                if nd != INF && (e.1 != st || nd < e.0) {
+                if nd == INF {
+                    return;
+                }
+                let e = w.dist.get_mut(u, (INF, 0));
+                if e.1 < st || (e.1 == st && nd < e.0) {
                     *e = (nd, st);
-                    heap.push(nd as u32, u);
+                    w.heap.push(nd as u32, u);
                 }
             });
+            if x == v {
+                break k;
+            }
         };
         #[cfg(feature = "stats")]
         crate::plan::stats::add(21, t0.elapsed().as_nanos() as u64);
@@ -489,7 +519,8 @@ impl<'a> TargetBounds<'a> {
 
 impl Drop for TargetBounds<'_> {
     fn drop(&mut self) {
-        if let Some(w) = self.w.take() {
+        if let Some(mut w) = self.w.take() {
+            w.finish();
             WORK.give(w);
         }
     }
@@ -511,7 +542,10 @@ fn for_each_in(rt: &Router, fold: Option<&LiveFold>, walks: Option<&Walks>, spee
     if let Some(wk) = walks {
         for e in wk.off[vi] as usize..wk.off[vi + 1] as usize {
             let (var, fix) = wk.w[e];
-            let w = walk_secs(var as f32, fix as f32, speed).ceil() as Secs;
+            if fix as Secs > max_walk {
+                continue;
+            }
+            let w = crate::plan::ceil_walk_secs(var, fix, speed);
             if w <= max_walk {
                 f(wk.from[e], w);
             }
@@ -643,12 +677,11 @@ mod tests {
                 if r >= 6 {
                     continue;
                 }
-                let mut l = TripLive { observed_pos: -1, ..Default::default() };
+                let mut l = TripLive::with_stops(n);
                 match r {
                     0 => l.cancelled = true,
                     1 => {
-                        l.skipped = vec![false; n];
-                        l.skipped[rng.below(n as u64) as usize] = true;
+                        l.set_skipped(rng.below(n as u64) as usize, true);
                     }
                     _ => {
                         // A random walk, kept so that the vehicle never arrives before it left.
@@ -657,8 +690,8 @@ mod tests {
                         for i in 0..n {
                             let a = (tt.arr(t, i) + x).max(last) - tt.arr(t, i);
                             let dep = (a + rng.range(-1, 3) * 60).max(a.min(0));
-                            l.arr_delay.push(a);
-                            l.dep_delay.push(dep);
+                            l.set_arr_delay(i, a);
+                            l.set_dep_delay(i, dep);
                             last = (tt.arr(t, i) + a).max(tt.dep(t, i) + dep);
                             x = a + rng.range(-8, 6) * 60;
                         }
@@ -666,10 +699,10 @@ mod tests {
                         // times: the search does not read them.
                         if n > 2 && rng.below(3) == 0 {
                             let i = rng.range(1, n as i32 - 2) as usize;
-                            l.skipped = vec![false; n];
-                            l.skipped[i] = true;
-                            let junk = [0, l.arr_delay[i], rng.range(-30, 60) * 60][rng.below(3) as usize];
-                            (l.arr_delay[i], l.dep_delay[i]) = (junk, junk);
+                            l.set_skipped(i, true);
+                            let junk = [0, l.arr_delay_at(i), rng.range(-30, 60) * 60][rng.below(3) as usize];
+                            l.set_arr_delay(i, junk);
+                            l.set_dep_delay(i, junk);
                         }
                     }
                 }
@@ -689,12 +722,11 @@ mod tests {
                         let (a0, d0) = live_at(tt, &live, d + dd, c.to, 0);
                         let deficit = arr - (a0.max(d0) + dd * DAY);
                         if deficit > 0 {
-                            let l = live.map.entry((d + dd, c.to)).or_insert_with(|| TripLive { observed_pos: -1, ..Default::default() });
-                            l.arr_delay.resize(nb, 0);
-                            l.dep_delay.resize(nb, 0);
+                            let l = live.map.entry((d + dd, c.to)).or_insert_with(|| TripLive::with_stops(nb));
+                            l.resize_stops(nb);
                             for i in 0..nb {
-                                l.arr_delay[i] += deficit;
-                                l.dep_delay[i] += deficit;
+                                l.set_arr_delay(i, l.arr_delay_at(i) + deficit);
+                                l.set_dep_delay(i, l.dep_delay_at(i) + deficit);
                             }
                             changed = true;
                         }
@@ -864,8 +896,7 @@ mod tests {
             vec![b.trip(pa, &[hm(7, 40), hm(8, 0)])]
         });
         let mut live = TestLive::default();
-        let l = live.map.entry((D0 + 3, trips[0])).or_default();
-        (l.arr_delay, l.dep_delay, l.observed_pos) = (vec![0, -300], vec![300, -300], -1);
+        live.map.insert((D0 + 3, trips[0]), TripLive::from_delays(&[0, -300], &[300, -300]));
         check_two_ways(&rt, o, d, Some(&live), hm(7, 55));
         // A view that cannot list its trips: planned without bounds, same result.
         check_two_ways(&rt, o, d, Some(&GlobalOnly(&live)), hm(7, 55));
@@ -886,8 +917,7 @@ mod tests {
                 vec![b.trip(pa, &[hm(7, 28), hm(7, 38), hm(7, 48)])]
             });
             let mut live = TestLive::default();
-            let l = live.map.entry((D0 + 3, trips[0])).or_default();
-            (l.arr_delay, l.dep_delay, l.skipped, l.observed_pos) = (vec![900, at_m, 120], vec![900, at_m, 120], vec![false, true, false], -1);
+            live.map.insert((D0 + 3, trips[0]), TripLive::from_delays(&[900, at_m, 120], &[900, at_m, 120]).with_skipped(&[false, true, false]));
             check_two_ways(&rt, o, d, Some(&live), hm(7, 50));
         }
     }

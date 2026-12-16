@@ -21,7 +21,7 @@ fn reach_and_walk(r: &WalkRouter, ix: &DoorIndex, from: &End, to: &End, p: &Walk
     (c, w, d)
 }
 fn kind(ix: &DoorIndex, j: &Join) -> Option<DoorKind> {
-    j.door.map(|d| ix.doors.doors[d as usize].kind)
+    j.door.map(|d| ix.doors.door_kind(d))
 }
 
 #[test]
@@ -683,7 +683,7 @@ fn door_pen(_ix: &DoorIndex, e: &End, door: u32) -> f32 {
 #[test]
 fn a_door_knows_whether_it_looks_onto_its_address_street() {
     let (_, ix) = corner(&[(10.0, 0.0, DoorKind::Yes, "Hauptstrasse 1"), (20.0, 10.0, DoorKind::Yes, "Hauptstrasse 1"), (20.0, 14.0, DoorKind::Yes, "Nebengasse 2")]);
-    let f: Vec<u8> = ix.doors.doors.iter().map(|d| d.faces).collect();
+    let f: Vec<u8> = (0..ix.doors.doors.len() as u32).map(|d| ix.doors.door_faces(d)).collect();
     assert_eq!(f, vec![DOOR_FACES_OWN, DOOR_FACES_OTHER, DOOR_FACES_OWN]);
 }
 
@@ -734,7 +734,7 @@ fn a_walk_along_a_road_is_drawn_at_its_edge_and_its_ends_stay() {
     let mut w = World::new();
     w.way((0.0, 0.0), (200.0, 0.0), 4, EdgeKind::Road, 0);
     let (ne, nn) = (w.g.edges.len(), w.g.nodes.len());
-    w.g.attrs = WalkAttrs { graph: 0, edge: vec![RC_MINOR; ne].into(), node: vec![0; nn].into(), hours: vec![], edge_hours: vec![], kerb: vec![0; ne].into() };
+    w.g.attrs = WalkAttrs { graph: 0, edge: vec![RC_MINOR; ne].into(), node: vec![0; nn].into(), hours: Default::default(), edge_hours: Default::default(), kerb: vec![0; ne].into() };
     let (r, ix) = w.finish();
     let near = |p: LatLon, x: f32, y: f32| p.dist_m(&pt(x, y)) < 0.05;
     // from a stop 6 m south of the road to a place 6 m south of it: along its south edge
@@ -765,7 +765,7 @@ fn a_road_too_narrow_for_its_edge_is_drawn_on_its_line_where_a_building_stands()
     w.way((0.0, 0.0), (200.0, 0.0), 4, EdgeKind::Road, 0);
     w.building(40.0, -12.0, 160.0, -1.5);
     let (ne, nn) = (w.g.edges.len(), w.g.nodes.len());
-    w.g.attrs = WalkAttrs { graph: 0, edge: vec![RC_MINOR; ne].into(), node: vec![0; nn].into(), hours: vec![], edge_hours: vec![], kerb: vec![0; ne].into() };
+    w.g.attrs = WalkAttrs { graph: 0, edge: vec![RC_MINOR; ne].into(), node: vec![0; nn].into(), hours: Default::default(), edge_hours: Default::default(), kerb: vec![0; ne].into() };
     let (r, ix) = w.finish();
     let from = stop(&r, 20.0, -6.0, &NORMAL);
     let to = End::place(&r, Some(&ix), pt(180.0, -6.0), &NORMAL);

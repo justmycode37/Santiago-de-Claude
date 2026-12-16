@@ -61,6 +61,22 @@ pub struct Built {
     pub stats: BuildStats,
 }
 
+/// Build-time edge with explicit `geom_len` and `u32` `len_dm` before [`try_finalize`] packs 24-byte [`WalkEdge`]s.
+#[derive(Clone, Copy, Debug)]
+pub struct BuildEdge {
+    pub a: u32,
+    pub b: u32,
+    pub geom_off: u32,
+    pub geom_len: u16,
+    pub kind: EdgeKind,
+    pub level_a: Level2,
+    pub level_b: Level2,
+    pub steps: u8,
+    pub flags: u16,
+    pub len_dm: u32,
+    pub name: u32,
+}
+
 /// CSR incidence lists.
 pub struct Csr {
     pub off: Vec<u32>,
@@ -69,21 +85,27 @@ pub struct Csr {
 
 impl Csr {
     pub fn new(n_nodes: usize, edges: &[WalkEdge]) -> Csr {
+        Self::from_ends(n_nodes, edges.iter().map(|e| (e.a, e.b)))
+    }
+    pub(crate) fn from_build(n_nodes: usize, edges: &[BuildEdge]) -> Csr {
+        Self::from_ends(n_nodes, edges.iter().map(|e| (e.a, e.b)))
+    }
+    fn from_ends(n_nodes: usize, ends: impl ExactSizeIterator<Item = (u32, u32)> + Clone) -> Csr {
         let mut off = vec![0u32; n_nodes + 1];
-        for e in edges {
-            off[e.a as usize + 1] += 1;
-            off[e.b as usize + 1] += 1;
+        for (a, b) in ends.clone() {
+            off[a as usize + 1] += 1;
+            off[b as usize + 1] += 1;
         }
         for i in 0..n_nodes {
             off[i + 1] += off[i];
         }
         let mut pos = off.clone();
-        let mut adj = vec![0u32; edges.len() * 2];
-        for (i, e) in edges.iter().enumerate() {
-            adj[pos[e.a as usize] as usize] = i as u32;
-            pos[e.a as usize] += 1;
-            adj[pos[e.b as usize] as usize] = i as u32;
-            pos[e.b as usize] += 1;
+        let mut adj = vec![0u32; ends.len() * 2];
+        for (i, (a, b)) in ends.enumerate() {
+            for u in [a as usize, b as usize] {
+                adj[pos[u] as usize] = i as u32;
+                pos[u] += 1;
+            }
         }
         Csr { off, adj }
     }
@@ -265,19 +287,57 @@ fn join_inside(b: &mut Builder, areas: &[AreaDef], outline: &[Vec<u32>], area_ed
     const OFF_GROUND: u16 = EF_TUNNEL | EF_BRIDGE;
     const RUNG_M: f64 = 20.0;
     let ground = |l: Level2| if l == LEVEL_NONE { 0 } else { l };
+    let cell = |p: LatLon| ((p.lat as i64) / 3000, (p.lon as i64) / 4000); // about 33 × 30 m
+    // Only index nodes that lie in a grid cell covered by at least one eligible area polygon.
+    let mut area_cells: FxHashSet<(i64, i64)> = FxHashSet::default();
+    for (ai, a) in areas.iter().enumerate() {
+        if outline[ai].is_empty() || a.class.kind == EdgeKind::Lift || a.rings.iter().map(Vec::len).sum::<usize>() > 6000 {
+            continue;
+        }
+        let (mut bb, mut any) = (BBox::empty(), false);
+        for r in &a.rings {
+            if r.iter().filter(|&&i| !coords[i as usize].is_none()).count() >= 3 {
+                for &i in r {
+                    let p = coords[i as usize];
+                    if !p.is_none() {
+                        bb.extend(&p);
+                        any = true;
+                    }
+                }
+            }
+        }
+        if !any || bb.max.dist_m(&bb.min) > 1000.0 {
+            continue;
+        }
+        let (c0, c1) = (cell(bb.min), cell(bb.max));
+        for cy in c0.0..=c1.0 {
+            for cx in c0.1..=c1.1 {
+                area_cells.insert((cy, cx));
+            }
+        }
+    }
+    if area_cells.is_empty() {
+        return 0;
+    }
     // per node: (floor, tunnel/bridge bits) of each non-area way ending or passing there
     let mut at: FxHashMap<u32, Vec<(Level2, u16)>> = FxHashMap::default();
     for e in &b.edges {
         if e.kind == EdgeKind::Lift || e.flags & EF_AREA != 0 {
             continue;
         }
-        at.entry(e.a).or_default().push((ground(e.level_a), e.flags & OFF_GROUND));
-        at.entry(e.b).or_default().push((ground(e.level_b), e.flags & OFF_GROUND));
+        for (n, lv) in [(e.a, e.level_a), (e.b, e.level_b)] {
+            if area_cells.contains(&cell(b.gpos[n as usize])) {
+                at.entry(n).or_default().push((ground(lv), e.flags & OFF_GROUND));
+            }
+        }
     }
-    let cell = |p: LatLon| ((p.lat as i64) / 3000, (p.lon as i64) / 4000); // about 33 × 30 m
+    drop(area_cells);
     let mut grid: FxHashMap<(i64, i64), Vec<u32>> = FxHashMap::default();
     for &n in at.keys() {
         grid.entry(cell(b.gpos[n as usize])).or_default().push(n);
+    }
+    for v in grid.values_mut() {
+        v.sort_unstable();
     }
     /// A point where an outline edge is cut: (edge, segment, t along it, position).
     type Cut = (u32, u32, f64, LatLon);
@@ -454,7 +514,7 @@ fn join_inside(b: &mut Builder, areas: &[AreaDef], outline: &[Vec<u32>], area_ed
             let geom_off = b.geom.len() as u32;
             b.geom.push(pa);
             b.geom.push(pb);
-            b.edges.push(WalkEdge {
+            b.edges.push(BuildEdge {
                 a: na,
                 b: nb,
                 geom_off,
@@ -482,7 +542,7 @@ pub(crate) struct Builder<'a> {
     pub(crate) gpos: Vec<LatLon>,
     pub(crate) gflags: Vec<u8>,
     pub(crate) gextra: Vec<u8>,
-    pub(crate) edges: Vec<WalkEdge>,
+    pub(crate) edges: Vec<BuildEdge>,
     pub(crate) edge_way: Vec<i64>,
     /// Way record that produced the edge (`NO_IDX` for synthetic edges).
     pub(crate) e_rec: Vec<u32>,
@@ -646,7 +706,7 @@ impl<'a> Builder<'a> {
             }
         }
         let name = self.name(&ways.names[w.name as usize]);
-        self.edges.push(WalkEdge {
+        self.edges.push(BuildEdge {
             a,
             b,
             geom_off,
@@ -944,7 +1004,44 @@ fn morton(p: LatLon) -> u64 {
     spread(x) | (spread(y) << 1)
 }
 
-pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, obstacles: Option<&Obstacles>, mut stats: BuildStats) -> Built {
+struct RawBuilt {
+    gpos: Vec<LatLon>,
+    gflags: Vec<u8>,
+    edges: Vec<BuildEdge>,
+    edge_way: Vec<i64>,
+    geom: Vec<LatLon>,
+    names: Vec<String>,
+    dead: Vec<bool>,
+    extract: OsmExtract,
+    stats: BuildStats,
+}
+
+pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, obstacles: Option<&Obstacles>, stats: BuildStats) -> Built {
+    finalize_raw(build_raw(rels, ways, nodes, bbox, obstacles, stats).expect("carriageway_geom exceeds u32 index limits")).expect("walk graph exceeds u32 index limits")
+}
+
+/// Like [`build`], freeing `rels`/`ways`/`nodes` before [`finalize_raw`] to reduce peak memory.
+pub(crate) fn build_owned(rels: Relations, ways: Ways, nodes: Nodes, bbox: Option<&BBox>, obstacles: Option<&Obstacles>, stats: BuildStats) -> anyhow::Result<Built> {
+    let raw = build_raw(&rels, &ways, &nodes, bbox, obstacles, stats)?;
+    drop((rels, ways, nodes));
+    finalize_raw(raw)
+}
+
+fn finalize_raw(raw: RawBuilt) -> anyhow::Result<Built> {
+    let RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, mut extract, stats } = raw;
+    let (graph, edge_map) = try_finalize(gpos, gflags, edges, edge_way, geom, names, &dead)?;
+    for p in extract.platforms.iter_mut() {
+        for e in p.edges.iter_mut() {
+            *e = edge_map[*e as usize];
+        }
+        p.edges.retain(|e| *e != NO_IDX);
+        p.edges.sort_unstable();
+        p.edges.dedup();
+    }
+    Ok(Built { graph, extract, stats })
+}
+
+fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, obstacles: Option<&Obstacles>, mut stats: BuildStats) -> anyhow::Result<RawBuilt> {
     let nn = nodes.coords.len();
     let coords = &nodes.coords;
     let recs = &ways.recs;
@@ -1091,7 +1188,7 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
             let geom_off = b.geom.len() as u32;
             b.geom.push(pa);
             b.geom.push(pb);
-            b.edges.push(WalkEdge {
+            b.edges.push(BuildEdge {
                 a: na,
                 b: nb,
                 geom_off,
@@ -1111,7 +1208,7 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
     }
 
     // ------------------------------------------------ 5. levels of multi-level ways
-    let adj = Csr::new(b.gpos.len(), &b.edges);
+    let adj = Csr::from_build(b.gpos.len(), &b.edges);
     b.orient_levels(&adj, &way_edges);
     drop(adj);
 
@@ -1132,7 +1229,7 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
         let joined = join_inside(&mut b, &areas, &outline, &area_edges, coords, obstacles);
         b.stats.inside_joins += joined;
     }
-    let adj = Csr::new(b.gpos.len(), &b.edges);
+    let adj = Csr::from_build(b.gpos.len(), &b.edges);
 
     // crossings described on the node rather than on the way
     for e in b.edges.iter_mut() {
@@ -1361,7 +1458,7 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
                 let geom_off = b.geom.len() as u32;
                 b.geom.push(pa);
                 b.geom.push(pb);
-                b.edges.push(WalkEdge {
+                b.edges.push(BuildEdge {
                     a: x.0,
                     b: y.0,
                     geom_off,
@@ -1578,40 +1675,51 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
                 })
             };
             let off_ground = w.class.roles & R_OFF_GROUND != 0;
+            let off_u32 = u32::try_from(off).map_err(|_| anyhow::anyhow!("carriageway_geom exceeds u32::MAX ({off})"))?;
             for (bit, kind) in [(R_CARR_ROAD, CarriagewayKind::Road), (R_CARR_TRAM, CarriagewayKind::TramTrack), (R_CARR_RAIL, CarriagewayKind::RailTrack)] {
                 if roles & bit != 0 {
-                    extract.carriageways.push(Carriageway { kind, geom_off: off as u32, geom_len: len as u16, name, off_ground });
+                    extract.carriageways.push(Carriageway { kind, geom_off: off_u32, geom_len: len as u16, name, off_ground });
                 }
             }
         }
     }
 
-    // ------------------------------------------------ 8. final numbering
     let Builder { gpos, gflags, edges, edge_way, geom, names, stats, dead, .. } = b;
-    let (graph, edge_map) = finalize(gpos, gflags, edges, edge_way, geom, names, &dead);
-    for p in extract.platforms.iter_mut() {
-        for e in p.edges.iter_mut() {
-            *e = edge_map[*e as usize];
-        }
-        p.edges.retain(|e| *e != NO_IDX);
-        p.edges.sort_unstable();
-        p.edges.dedup();
-    }
-    Built { graph, extract, stats }
+    Ok(RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, extract, stats })
 }
 
 /// Renumber nodes and edges along a Z-order curve (neighbours in space are
-/// neighbours in memory), drop unused nodes, build the adjacency lists.
+/// neighbours in memory), drop unused nodes, pack compact edges and way IDs.
 /// Returns the graph and the map old edge index → new edge index.
 pub fn finalize(
     gpos: Vec<LatLon>,
     gflags: Vec<u8>,
-    edges: Vec<WalkEdge>,
+    edges: Vec<BuildEdge>,
     edge_way: Vec<i64>,
     geom: Vec<LatLon>,
     names: Vec<String>,
     dead: &[bool],
 ) -> (WalkGraph, Vec<u32>) {
+    try_finalize(gpos, gflags, edges, edge_way, geom, names, dead).expect("walk graph exceeds u32 index limits")
+}
+
+/// Like [`finalize`], checking `u32` limits and dropping input buffers promptly to minimise peak memory.
+pub fn try_finalize(
+    gpos: Vec<LatLon>,
+    gflags: Vec<u8>,
+    edges: Vec<BuildEdge>,
+    edge_way: Vec<i64>,
+    geom: Vec<LatLon>,
+    names: Vec<String>,
+    dead: &[bool],
+) -> anyhow::Result<(WalkGraph, Vec<u32>)> {
+    anyhow::ensure!(
+        gpos.len() < u32::MAX as usize && edges.len() < u32::MAX as usize && edges.len().saturating_mul(2) <= u32::MAX as usize,
+        "walk graph exceeds u32 index limits"
+    );
+    let name_bytes: usize = names.iter().map(String::len).sum();
+    anyhow::ensure!(name_bytes <= u32::MAX as usize, "walk graph names ({name_bytes} bytes) exceed 4 GiB Strs limit");
+
     let mut used = vec![false; gpos.len()];
     for (i, e) in edges.iter().enumerate() {
         if !dead[i] {
@@ -1620,6 +1728,7 @@ pub fn finalize(
         }
     }
     let mut order: Vec<u32> = (0..gpos.len() as u32).filter(|&i| used[i as usize]).collect();
+    drop(used);
     order.par_sort_by_key(|&i| (morton(gpos[i as usize]), i));
     let mut new_of = vec![NO_IDX; gpos.len()];
     for (new, &old) in order.iter().enumerate() {
@@ -1627,29 +1736,68 @@ pub fn finalize(
     }
     let nodes: Vec<LatLon> = order.iter().map(|&i| gpos[i as usize]).collect();
     let node_flags: Vec<u8> = order.iter().map(|&i| gflags[i as usize]).collect();
+    drop((gpos, gflags, order));
 
     let mut eorder: Vec<u32> = (0..edges.len() as u32).filter(|&i| !dead[i as usize]).collect();
     eorder.par_sort_by_key(|&i| {
         let e = &edges[i as usize];
         (new_of[e.a as usize].min(new_of[e.b as usize]), i)
     });
+    let live_geom: usize = eorder.iter().map(|&old| edges[old as usize].geom_len as usize).sum();
+    anyhow::ensure!(live_geom <= u32::MAX as usize, "walk graph geometry ({live_geom} points) exceeds WalkEdge.geom_off u32 limit");
+
     let mut edge_map = vec![NO_IDX; edges.len()];
-    let mut out_edges: Vec<WalkEdge> = Vec::with_capacity(edges.len());
-    let mut out_way: Vec<i64> = Vec::with_capacity(edges.len());
-    let mut out_geom: Vec<LatLon> = Vec::with_capacity(geom.len());
+    let mut out_edges: Vec<WalkEdge> = Vec::with_capacity(eorder.len());
+    let mut long_edge_len_dm: Vec<[u32; 2]> = Vec::new();
+    let mut raw_ways: Vec<i64> = Vec::with_capacity(eorder.len());
+    let mut out_geom: Vec<LatLon> = Vec::with_capacity(live_geom);
     for (new, &old) in eorder.iter().enumerate() {
         edge_map[old as usize] = new as u32;
-        let mut e = edges[old as usize];
+        let e = edges[old as usize];
         let g = &geom[e.geom_off as usize..e.geom_off as usize + e.geom_len as usize];
-        e.geom_off = out_geom.len() as u32;
+        let geom_off = out_geom.len() as u32;
         out_geom.extend_from_slice(g);
-        e.a = new_of[e.a as usize];
-        e.b = new_of[e.b as usize];
-        out_edges.push(e);
-        out_way.push(edge_way[old as usize]);
+        let (len_dm, ov) = WalkEdge::pack_len_dm(e.len_dm);
+        if let Some(dm) = ov {
+            long_edge_len_dm.push([new as u32, dm]);
+        }
+        out_edges.push(WalkEdge {
+            a: new_of[e.a as usize],
+            b: new_of[e.b as usize],
+            geom_off,
+            name: e.name,
+            flags: e.flags,
+            len_dm,
+            kind: e.kind,
+            level_a: e.level_a,
+            level_b: e.level_b,
+            steps: e.steps,
+        });
+        raw_ways.push(edge_way[old as usize]);
     }
-    let csr = Csr::new(nodes.len(), &out_edges);
-    (WalkGraph { nodes: nodes.into(), node_flags: node_flags.into(), adj_off: csr.off.into(), adj: csr.adj.into(), edges: out_edges.into(), edge_way: out_way.into(), geom: out_geom.into(), names: names.into(), slopes: Default::default(), attrs: WalkAttrs::default() }, edge_map)
+    drop((edges, edge_way, geom, eorder, new_of));
+    // Pack unique non-zero OSM way IDs sorted ascending (`way_ids[0] = 0` for synthetic edges) so `edge_way` shrinks to `Arr<u32>`.
+    let mut way_ids: Vec<i64> = raw_ways.iter().copied().filter(|&w| w != 0).collect();
+    way_ids.par_sort_unstable();
+    way_ids.dedup();
+    way_ids.insert(0, 0);
+    anyhow::ensure!(way_ids.len() <= u32::MAX as usize, "unique OSM ways ({}) exceed u32::MAX", way_ids.len());
+    let out_way: Vec<u32> = raw_ways.par_iter().map(|&w| if w == 0 { 0 } else { way_ids[1..].binary_search(&w).unwrap() as u32 + 1 }).collect();
+    drop(raw_ways);
+    Ok((
+        WalkGraph {
+            nodes: nodes.into(),
+            node_flags: node_flags.into(),
+            edges: out_edges.into(),
+            long_edge_len_dm: long_edge_len_dm.into(),
+            edge_way: out_way.into(),
+            way_ids: way_ids.into(),
+            geom: out_geom.into(),
+            names: names.into(),
+            ..Default::default()
+        },
+        edge_map,
+    ))
 }
 
 #[cfg(test)]
@@ -1743,10 +1891,10 @@ mod tests {
         let g = &b.graph;
         assert_eq!(g.nodes.len(), 5);
         assert_eq!(g.edges.len(), 4);
-        let long = g.edges.iter().position(|e| e.geom_len == 3).unwrap();
-        assert!((g.edges[long].len_m() - 201.0).abs() < 0.5);
+        let long = (0..g.edges.len() as u32).find(|&e| g.edge_geom(e).len() == 3).unwrap() as usize;
+        assert!((g.edge_len_m(long as u32) - 201.0).abs() < 0.5);
         assert_eq!(g.edge_name(long as u32), "Weg");
-        assert_eq!(g.edge_way[long], 10);
+        assert_eq!(g.osm_way(long as u32), 10);
         assert_eq!(g.incident(at(g, 200.0, 0.0)[0]).len(), 4);
         let path = g.edges.iter().find(|e| e.kind == EdgeKind::Path).unwrap();
         assert!(path.flags & EF_ROUGH != 0);
@@ -1863,8 +2011,8 @@ mod tests {
         assert_eq!(g.edges.len(), 3);
         let lift = g.edges.iter().position(|e| e.kind == EdgeKind::Lift).unwrap();
         assert_eq!((g.edges[lift].level_a, g.edges[lift].level_b), (0, 2));
-        assert!((g.edges[lift].len_m() - 2.8).abs() < 0.2);
-        assert_eq!(g.edge_way[lift], 12);
+        assert!((g.edge_len_m(lift as u32) - 2.8).abs() < 0.2);
+        assert_eq!(g.osm_way(lift as u32), 12);
         assert_eq!(walk(g, (-200.0, 0.0), (202.0, 2.0), true).unwrap().lifts, 1);
     }
 
@@ -2014,7 +2162,7 @@ mod tests {
         );
         let g = &b.graph;
         let end = at(g, 50.0, 7.8);
-        assert!(end.iter().any(|&n| g.incident(n).iter().any(|&e| g.edges[e as usize].flags & EF_AREA != 0 && g.edges[e as usize].len_m() < 0.5)), "joined to the outline 0.2 m away");
+        assert!(end.iter().any(|&n| g.incident(n).iter().any(|&e| g.edges[e as usize].flags & EF_AREA != 0 && g.edge_len_m(e) < 0.5)), "joined to the outline 0.2 m away");
     }
 
     #[test]
@@ -2041,7 +2189,7 @@ mod tests {
         );
         let g = &b.graph;
         assert!(b.stats.inside_joins > 0);
-        let joined = |x: f64, y: f64| at(g, x, y).iter().any(|&n| g.incident(n).iter().any(|&e| g.edges[e as usize].flags & EF_AREA != 0 && g.edge_way[e as usize] == 10));
+        let joined = |x: f64, y: f64| at(g, x, y).iter().any(|&n| g.incident(n).iter().any(|&e| g.edges[e as usize].flags & EF_AREA != 0 && g.osm_way(e) == 10));
         assert!(joined(100.0, 5.0), "the head of the stairs is on the platform");
         assert!(!joined(110.0, 5.0), "the foot of the stairs is under it");
         // from the platform's far end to the passage: down the stairs in the middle, not round anything
@@ -2112,8 +2260,8 @@ mod tests {
         let diag: Vec<usize> = (0..g.edges.len()).filter(|&e| g.edges[e].flags & EF_AREA != 0).collect();
         assert_eq!(diag.len(), 1);
         let e = &g.edges[diag[0]];
-        assert!(e.kind == EdgeKind::Pedestrian && (e.len_m() - 141.4).abs() < 0.3 && e.geom_len == 2 && e.level_a == 0);
-        assert_eq!(g.edge_way[diag[0]], 10);
+        assert!(e.kind == EdgeKind::Pedestrian && (g.edge_len_m(diag[0] as u32) - 141.4).abs() < 0.3 && g.edge_geom(diag[0] as u32).len() == 2 && e.level_a == 0);
+        assert_eq!(g.osm_way(diag[0] as u32), 10);
         assert_eq!(g.edge_name(diag[0] as u32), "Platz");
         let r = walk(g, (-200.0, 0.0), (300.0, 100.0), false).unwrap();
         assert!((r.dist_m - 541.4).abs() < 1.0, "{}", r.dist_m);
@@ -2162,7 +2310,7 @@ mod tests {
         let n = b.extract.platforms.iter().find(|p| p.osm_type == 0).unwrap();
         assert_eq!((n.kind, n.osm_id, n.refs.clone(), n.uic_ref, n.modes), (PlatformKind::PlatformNode, 20, vec!["B".to_string()], 8500001, M_BUS));
         // the sidewalk was split where the connectors land and still measures 2.4 km
-        let side: f32 = g.edges.iter().filter(|e| e.kind == EdgeKind::Sidewalk).map(|e| e.len_m()).sum();
+        let side: f32 = g.edges.iter().enumerate().filter(|(_, e)| e.kind == EdgeKind::Sidewalk).map(|(i, _)| g.edge_len_m(i as u32)).sum();
         assert!((side - 2400.0).abs() < 1.0);
         let r = walk(g, (-1200.0, 0.0), (10.0, 5.0), false).unwrap();
         // sidewalk 1200 m, connector 2 m, then round the platform edge to the middle of its far side
@@ -2179,9 +2327,10 @@ mod tests {
         );
         let g = &b.graph;
         assert_eq!(b.stats.stitch_edges, 2);
-        for (i, e) in g.edges.iter().enumerate() {
-            if g.edge_way[i] == 0 {
-                assert!(e.len_m() < 2.5, "connector {} m long", e.len_m());
+        for (i, _) in g.edges.iter().enumerate() {
+            if g.osm_way(i as u32) == 0 {
+                let len = g.edge_len_m(i as u32);
+                assert!(len < 2.5, "connector {len} m long");
             }
         }
         assert!(!at(g, 0.0, 0.0).is_empty() && !at(g, 20.0, 0.0).is_empty(), "sidewalk cut beside each corner");
@@ -2217,7 +2366,7 @@ mod tests {
         b.gextra.extend([0, 0]);
         b.geom.extend([p, q]);
         let len_dm = (p.dist_m(&q) * 10.0).round() as u32;
-        b.edges.push(WalkEdge { a: 0, b: 1, geom_off: 0, geom_len: 2, kind: EdgeKind::Steps, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 40, flags: 0, len_dm, name: 0 });
+        b.edges.push(BuildEdge { a: 0, b: 1, geom_off: 0, geom_len: 2, kind: EdgeKind::Steps, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 40, flags: 0, len_dm, name: 0 });
         b.push_meta(10, 0, (0.0, 1.0), 0);
         b.split_edge(0, 0, f.ll((7.5, 0.0)));
         assert_eq!(b.edges.iter().map(|e| e.steps).collect::<Vec<_>>(), vec![10, 30]);

@@ -10,7 +10,9 @@ use kante_core::time::{self, Date, Secs};
 use kante_core::*;
 use kante_raptor::{Journey, Leg, Onboard, Query};
 use kante_walk::StepKind;
-use std::sync::Arc;
+use rayon::prelude::*;
+use rustc_hash::FxHashMap;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 pub fn profile_from(o: &model::PlanOptions) -> WalkProfile {
@@ -108,6 +110,82 @@ pub struct WalkEnd {
     pub end: End,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct WalkMemoKey {
+    kind: u8,
+    from: StopIdx,
+    to: StopIdx,
+    hills: u8,
+    limit: Option<u32>,
+}
+
+/// Per-plan memoization of `stop_end` and drawn `walk_leg_within` calls across picked journeys.
+#[derive(Default)]
+struct PlanMemo {
+    stops: parking_lot::Mutex<FxHashMap<StopIdx, Arc<OnceLock<WalkEnd>>>>,
+    walks: parking_lot::Mutex<FxHashMap<WalkMemoKey, Arc<OnceLock<model::WalkLeg>>>>,
+}
+
+impl PlanMemo {
+    fn stop_end(&self, app: &App, s: StopIdx) -> Arc<OnceLock<WalkEnd>> {
+        let cell = self.stops.lock().entry(s).or_insert_with(|| Arc::new(OnceLock::new())).clone();
+        cell.get_or_init(|| app.stop_end(s));
+        cell
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn walk_leg_within(&self, app: &App, kind: &'static str, a: &WalkEnd, b: &WalkEnd, dep: i64, arr: i64, profile: &WalkProfile, limit: Option<f32>) -> model::WalkLeg {
+        let kind_id = match kind {
+            "access" => 0,
+            "egress" => 1,
+            "transfer" => 2,
+            _ => return app.walk_leg_within(kind, a, b, dep, arr, profile, limit),
+        };
+        let key = WalkMemoKey {
+            kind: kind_id,
+            from: a.stop.unwrap_or(NONE),
+            to: b.stop.unwrap_or(NONE),
+            hills: profile.hills as u8,
+            limit: limit.map(f32::to_bits),
+        };
+        let cell = self.walks.lock().entry(key).or_insert_with(|| Arc::new(OnceLock::new())).clone();
+        let mut leg = cell.get_or_init(|| app.walk_leg_within(kind, a, b, dep, arr, profile, limit)).clone();
+        leg.dep = dep;
+        leg.arr = arr;
+        leg.duration_s = (arr - dep).max(0);
+        if leg.approximate {
+            if let Some(st) = leg.steps.first_mut() {
+                st.dur_s = leg.duration_s as u32;
+            }
+        }
+        leg
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn walk_ends(
+        memo: Option<&Self>,
+        app: &App,
+        kind: &'static str,
+        a: Result<&WalkEnd, StopIdx>,
+        b: Result<&WalkEnd, StopIdx>,
+        dep: i64,
+        arr: i64,
+        profile: &WalkProfile,
+        limit: Option<f32>,
+    ) -> model::WalkLeg {
+        if let Some(m) = memo {
+            let (ca, cb) = (a.err().map(|s| m.stop_end(app, s)), b.err().map(|s| m.stop_end(app, s)));
+            let wa = a.unwrap_or_else(|_| ca.as_ref().unwrap().get().unwrap());
+            let wb = b.unwrap_or_else(|_| cb.as_ref().unwrap().get().unwrap());
+            return m.walk_leg_within(app, kind, wa, wb, dep, arr, profile, limit);
+        }
+        let (ea, eb) = (a.err().map(|s| app.stop_end(s)), b.err().map(|s| app.stop_end(s)));
+        let wa = a.unwrap_or_else(|_| ea.as_ref().unwrap());
+        let wb = b.unwrap_or_else(|_| eb.as_ref().unwrap());
+        app.walk_leg_within(kind, wa, wb, dep, arr, profile, limit)
+    }
+}
+
 impl App {
     fn stop_end(&self, s: StopIdx) -> WalkEnd {
         let stop = &self.tt.stops[s as usize];
@@ -115,8 +193,8 @@ impl App {
         // A railway platform's registry point often lies on the track itself: a walk to it ends on the platform.
         let railish = Mode::Rail.bit() | Mode::Metro.bit() | Mode::RackRail.bit() | Mode::Funicular.bit();
         let end = match self.walk.as_ref() {
-            Some(w) => End::stop(w, self.doors.as_ref(), stop.pos, self.link(s).map(|l| l.snap), stop.modes & railish != 0),
-            None => End::exact(stop.pos, self.link(s).map(|l| l.snap)),
+            Some(w) => End::stop(w, self.doors.as_ref(), stop.pos, self.link(s).map(|l| l.snap()), stop.modes & railish != 0),
+            None => End::exact(stop.pos, self.link(s).map(|l| l.snap())),
         };
         WalkEnd { name: station.name.clone(), pos: stop.pos, stop: Some(s), end }
     }
@@ -128,9 +206,9 @@ impl App {
         Some(model::WalkDoor {
             lat: d.pos.lat_deg(),
             lon: d.pos.lon_deg(),
-            kind: d.kind.as_str(),
-            addr: (!addr.is_empty()).then(|| addr.to_string()),
-            wheelchair: match d.wheelchair {
+            kind: ix.doors.door_kind(door).as_str(),
+            addr: (!addr.is_empty()).then(|| addr.into_owned()),
+            wheelchair: match ix.doors.door_wheelchair(door) {
                 DOOR_WC_YES => Some("yes"),
                 DOOR_WC_NO => Some("no"),
                 DOOR_WC_LIMITED => Some("limited"),
@@ -317,7 +395,7 @@ impl App {
         let stops = tt.pattern_stops(pat);
         let flags = tt.pattern_flags(pat)[pos];
         let planned = stops[pos];
-        let actual = live.and_then(|l| l.quay.get(pos).copied()).filter(|&q| q != NONE && q != planned);
+        let actual = live.map(|l| l.quay_at(pos)).filter(|&q| q != NONE && q != planned);
         let n = stops.len();
         model::StopCall {
             seq: pos as u16,
@@ -410,9 +488,14 @@ impl App {
         flatter: bool,
         longest_walk: Secs,
         live: Option<&dyn LiveView>,
+        memo: Option<&PlanMemo>,
     ) -> model::Journey {
         let tt = &self.tt;
         let ux = |s: Secs| time::to_unix(date, s);
+        let walk_leg = |kind: &'static str, a: Result<&WalkEnd, StopIdx>, b: Result<&WalkEnd, StopIdx>, dep: i64, arr: i64| {
+            let limit = matches!(kind, "access" | "egress").then_some((arr - dep).max(0) as f32);
+            PlanMemo::walk_ends(memo, self, kind, a, b, dep, arr, profile, limit)
+        };
         let mut legs: Vec<JLeg> = Vec::with_capacity(j.legs.len());
         // the stops of each change (by its index in `legs`), to walk it another way below
         let mut changes: Vec<(usize, StopIdx, StopIdx)> = Vec::new();
@@ -434,7 +517,7 @@ impl App {
                     if arr - dep > longest_walk {
                         alerts.push(long_walk_alert(legs.len(), &format!("to {}", tt.stations[tt.stops[s as usize].station as usize].name), longest_walk));
                     }
-                    let mut w = self.walk_leg("access", from, &self.stop_end(s), ux(dep), ux(arr) - buf, profile);
+                    let mut w = walk_leg("access", Ok(from), Err(s), ux(dep), ux(arr) - buf);
                     // timed by the walk drawn (the stop search timed the cheapest way of all the candidates, the walk
                     // drawn may take another): a longer one takes the wait at the stop, and starts earlier only beyond it
                     if let Some(s) = w.drawn_s {
@@ -454,7 +537,7 @@ impl App {
                     if arr - dep > longest_walk {
                         alerts.push(long_walk_alert(legs.len(), &format!("from {}", tt.stations[tt.stops[s as usize].station as usize].name), longest_walk));
                     }
-                    let mut w = self.walk_leg("egress", &self.stop_end(s), to, ux(dep), ux(arr) - buf, profile);
+                    let mut w = walk_leg("egress", Err(s), Ok(to), ux(dep), ux(arr) - buf);
                     // timed by the walk drawn, in travel order (the stop search ran from the destination)
                     if let Some(s) = w.drawn_s {
                         w.duration_s = s;
@@ -463,7 +546,7 @@ impl App {
                     legs.push(JLeg::Walk(w));
                 }
                 Leg::Transfer { from: a, to: b, dep, arr, .. } => {
-                    let mut w = self.walk_leg("transfer", &self.stop_end(a), &self.stop_end(b), ux(dep), ux(arr), profile);
+                    let mut w = walk_leg("transfer", Err(a), Err(b), ux(dep), ux(arr));
                     w.official_min_s = tt.official_transfer(a, b);
                     changes.push((legs.len(), a, b));
                     legs.push(JLeg::Walk(w));
@@ -492,7 +575,7 @@ impl App {
             if let (Some(nd), Some(&(_, a, b))) = (next_dep, changes.iter().find(|c| c.0 == i)) {
                 if let JLeg::Walk(w) = &mut legs[i] {
                     let room = nd - prev_arr.unwrap_or(w.dep) - margin as i64;
-                    if let Some(other) = self.change_walk(w, a, b, room, margin as i64, profile, flatter, false) {
+                    if let Some(other) = self.change_walk(w, a, b, room, margin as i64, profile, flatter, false, memo) {
                         *w = other;
                     }
                 }
@@ -594,12 +677,12 @@ impl App {
     /// [`model::WalkLeg::flatter`] says by how much the walk is longer and climbs less. `own_time`: there is no
     /// footpath's time (PlanWalk asked for a change again): every walk is timed as drawn. `None`: walk it as it is.
     #[allow(clippy::too_many_arguments)]
-    fn change_walk(&self, w: &model::WalkLeg, a: StopIdx, b: StopIdx, room: i64, margin: i64, profile: &WalkProfile, flatter: bool, own_time: bool) -> Option<model::WalkLeg> {
+    fn change_walk(&self, w: &model::WalkLeg, a: StopIdx, b: StopIdx, room: i64, margin: i64, profile: &WalkProfile, flatter: bool, own_time: bool, memo: Option<&PlanMemo>) -> Option<model::WalkLeg> {
         if w.approximate || w.drawn_s.is_none() || self.walk.is_none() {
             return None;
         }
         let walk = |hills: HillsPref, limit: Option<f32>| {
-            let mut o = self.walk_leg_within("transfer", &self.stop_end(a), &self.stop_end(b), w.dep, w.arr, &WalkProfile { hills, ..*profile }, limit);
+            let mut o = PlanMemo::walk_ends(memo, self, "transfer", Err(a), Err(b), w.dep, w.arr, &WalkProfile { hills, ..*profile }, limit);
             o.official_min_s = w.official_min_s;
             // no footpath's time (a change asked again): each walk timed as drawn
             if let (true, Some(d)) = (own_time, o.drawn_s) {
@@ -658,25 +741,19 @@ impl App {
     /// when another leaves no earlier, arrives no later and needs no more
     /// changes.
     fn range(&self, base: &Query, from: Secs, total: Secs, chunks: i32) -> Vec<Journey> {
-        use rayon::prelude::*;
         let step = total / chunks;
-        let mut all: Vec<Journey> = (0..chunks)
+        let all: Vec<Journey> = (0..chunks)
             .into_par_iter()
             .flat_map_iter(|k| {
                 // Windows are closed on both ends; start each one a second
                 // after the previous one ended.
                 let start = from + k * step + (k > 0) as i32;
-                let q = Query { from: start, window: step - (k > 0) as i32, ..*base };
+                let end = if k + 1 == chunks { from + total } else { from + (k + 1) * step };
+                let q = Query { from: start, window: end - start, ..*base };
                 self.router.plan(&q)
             })
             .collect();
-        all.sort_by_key(|j| (j.dep, j.arr, j.transfers));
-        let dominated = |a: &Journey| all.iter().any(|b| b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers && (b.dep > a.dep || b.arr < a.arr || b.transfers < a.transfers));
-        let keep: Vec<bool> = all.iter().map(|j| !dominated(j)).collect();
-        let mut it = keep.into_iter();
-        all.retain(|_| it.next().unwrap_or(true));
-        all.dedup_by(|a, b| a.dep == b.dep && a.arr == b.arr && a.transfers == b.transfers);
-        all
+        pareto_merge(all)
     }
 
     fn direct_walk(&self, from: &WalkEnd, to: &WalkEnd, start: i64, profile: &WalkProfile) -> Option<model::Journey> {
@@ -740,13 +817,13 @@ impl App {
     }
 
     /// The stops within `reach` seconds' walk of `ep` (the traveller's longest walk, [`App::reach`]), and those
-    /// beyond it within `far` seconds, with the seconds the walk takes (none when `far` is no farther). Both searches
-    /// run at once.
+    /// beyond it within `far` seconds, with the seconds the walk takes (none when `far` is no farther). Both share
+    /// one doubt-0 walk pass up to `far` on cache miss.
     fn reach_and_beyond(&self, ep: &Endpoint, profile: &WalkProfile, reach: Secs, far: Secs, to_here: bool) -> (Arc<Reach>, Vec<(StopIdx, Secs)>) {
         if far <= reach {
             return (self.reach(ep, profile, reach, to_here), Vec::new());
         }
-        let (near, wide) = rayon::join(|| self.reach(ep, profile, reach, to_here), || self.reach(ep, profile, far, to_here));
+        let (near, wide) = self.reach_pair(ep, profile, reach, far, to_here);
         // (`near.stops` is sorted by stop)
         let beyond = wide.stops.iter().copied().filter(|&(s, _)| near.stops.binary_search_by_key(&s, |&(n, _)| n).is_err()).collect();
         (near, beyond)
@@ -864,14 +941,19 @@ impl App {
             // six that keep to the longest walk, and beside them up to six with a longer one
             let from_far = |j: &Journey| matches!(j.legs.last(), Some(Leg::Egress { from, .. }) if far_egress.iter().any(|&(f, _)| f == *from));
             let (mut near_n, mut long_n) = (0, 0);
-            let shown = journeys.iter().filter(|j| {
-                let n = if from_far(j) { &mut long_n } else { &mut near_n };
-                *n += 1;
-                *n <= 6
-            });
+            let shown: Vec<&Journey> = journeys
+                .iter()
+                .filter(|j| {
+                    let n = if from_far(j) { &mut long_n } else { &mut near_n };
+                    *n += 1;
+                    *n <= 6
+                })
+                .collect();
             let lw = Leeway { date: qdate, footpaths: query.footpaths, speed: profile.speed_mps, margin, modes: query.modes, live, access: &[], egress: &egress.stops };
+            let memo = PlanMemo::default();
             let mut out: Vec<model::Journey> = shown
-                .map(|j| self.with_leeway(j, &lw, |j| self.journey(j, qdate, &from_end, &to_end, None, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live)))
+                .par_iter()
+                .map(|j| self.with_leeway(j, &lw, |j| self.journey(j, qdate, &from_end, &to_end, None, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live, Some(&memo))))
                 .collect();
             keep_forward(&mut out);
             App::fold_other_ways(&mut out);
@@ -938,16 +1020,37 @@ impl App {
                     query.date = d;
                     // Look four hours ahead first; only a thin timetable
                     // (night, mountain lines) needs the long look.
-                    for (total, tail) in [(4 * 3600, 1800), (16 * 3600, 0)] {
-                        picked = search(&query, s, total, 4);
-                        // Options leaving in the last stretch may still be
-                        // beaten by something just outside the search. (Three within the longest walk: one with a
-                        // longer walk is no reason not to look for them further on.)
-                        let safe = picked.iter().filter(|j| j.dep <= s + total - tail).count();
-                        if picked.iter().filter(|j| j.dep <= s + total - tail && !is_long(j)).count() >= 3 || tail == 0 {
-                            picked.truncate(safe.max(1).min(picked.len()));
-                            break;
+                    let run_q = |wide: bool, from: Secs, total: Secs, chunks: i32| match wide {
+                        true => self.range(&Query { access: &access_wide, access_late: &access_late, egress: &egress_wide, ..query }, from, total, chunks),
+                        false => self.range(&query, from, total, chunks),
+                    };
+                    let (mut near_4h, mut wide_4h) = (None, None);
+                    picked = long_walk_search(&far_access, &far_egress, search_near, search_wide, |wide| {
+                        let r = run_q(wide, s, 4 * 3600, 4);
+                        if wide {
+                            wide_4h = Some(r.clone());
+                        } else {
+                            near_4h = Some(r.clone());
                         }
+                        r
+                    });
+                    // Options leaving in the last stretch may still be
+                    // beaten by something just outside the search. (Three within the longest walk: one with a
+                    // longer walk is no reason not to look for them further on.)
+                    let safe = picked.iter().filter(|j| j.dep <= s + 4 * 3600 - 1800).count();
+                    if picked.iter().filter(|j| j.dep <= s + 4 * 3600 - 1800 && !is_long(j)).count() >= 3 {
+                        picked.truncate(safe.max(1).min(picked.len()));
+                    } else {
+                        // Reuse the 4h search and scan only the remaining 12 hours, then Pareto-merge.
+                        picked = long_walk_search(&far_access, &far_egress, search_near, search_wide, |wide| {
+                            let mut all = if wide {
+                                wide_4h.clone().unwrap_or_default()
+                            } else {
+                                near_4h.clone().or_else(|| wide_4h.clone()).unwrap_or_default()
+                            };
+                            all.extend(run_q(wide, s + 4 * 3600 + 1, 12 * 3600 - 1, 3));
+                            pareto_merge(all)
+                        });
                     }
                     // Nothing leaves in sixteen hours (asked on Saturday evening, in a village whose bus does not
                     // run on Sundays): the first journeys after that, as far as two days from now. Sixteen hours
@@ -1014,10 +1117,11 @@ impl App {
         picked.extend(long);
         picked.sort_by_key(|j| (j.dep, j.arr, j.transfers));
         let lw = Leeway { date: qdate, footpaths: query.footpaths, speed: profile.speed_mps, margin, modes: query.modes, live, access: &access.stops, egress: &egress.stops };
+        let memo = PlanMemo::default();
         let mut journeys: Vec<model::Journey> = picked
-            .iter()
+            .par_iter()
             // each change at the best stop where it works, with the other ways
-            .map(|j| self.with_leeway(j, &lw, |j| self.journey(j, qdate, &from_end, &to_end, from_ep.station, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live)))
+            .map(|j| self.with_leeway(j, &lw, |j| self.journey(j, qdate, &from_end, &to_end, from_ep.station, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live, Some(&memo))))
             .collect();
         // a journey's last walk is timed by the walk drawn, in travel order (the stop search ran the other way): one
         // that then arrives after the time asked to arrive by is not one to take
@@ -1100,7 +1204,7 @@ impl App {
                 }
             }
             let margin = req.options.transfer_margin_s.clamp(0, 1800) as i64;
-            let mut out = self.change_walk(&w, sa, sb, room as i64, margin, &profile, req.options.flatter_changes, footpath.is_none()).unwrap_or(w);
+            let mut out = self.change_walk(&w, sa, sb, room as i64, margin, &profile, req.options.flatter_changes, footpath.is_none(), None).unwrap_or(w);
             out.kind = "direct";
             return Ok(out);
         }
@@ -1142,6 +1246,17 @@ fn walkable(a: &LatLon, b: &LatLon) -> Result<(), String> {
     }
 }
 
+/// Pareto-filter a union of range-search journeys over `(dep ↑, arr ↓, transfers ↓)`.
+fn pareto_merge(mut all: Vec<Journey>) -> Vec<Journey> {
+    all.sort_by_key(|j| (j.dep, j.arr, j.transfers));
+    let dominated = |a: &Journey| all.iter().any(|b| b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers && (b.dep > a.dep || b.arr < a.arr || b.transfers < a.transfers));
+    let keep: Vec<bool> = all.iter().map(|j| !dominated(j)).collect();
+    let mut it = keep.into_iter();
+    all.retain(|_| it.next().unwrap_or(true));
+    all.dedup_by(|a, b| a.dep == b.dep && a.arr == b.arr && a.transfers == b.transfers);
+    all
+}
+
 /// The journeys within the traveller's longest walk and, beside them, those worth a longer one. `search(false)`
 /// searches with the stops within the longest walk (worth doing: `near`); `search(true)` with those beyond it as
 /// well (`far_access`, `far_egress`: stop and seconds; worth doing: `wide`), handicapped by [`LONG_WALK_SAVES`]: a
@@ -1153,7 +1268,7 @@ fn walkable(a: &LatLon, b: &LatLon) -> Result<(), String> {
 /// most questions. Otherwise the journeys within the longest walk are searched on their own — one that a
 /// longer walk beats by half an hour is not in the first answer, and it is still what a traveller who keeps to
 /// their longest walk takes — and those through a far stop are added where they are worth it ([`with_long_walks`]).
-fn long_walk_search(far_access: &[(StopIdx, Secs)], far_egress: &[(StopIdx, Secs)], near: bool, wide: bool, search: impl Fn(bool) -> Vec<Journey>) -> Vec<Journey> {
+fn long_walk_search(far_access: &[(StopIdx, Secs)], far_egress: &[(StopIdx, Secs)], near: bool, wide: bool, mut search: impl FnMut(bool) -> Vec<Journey>) -> Vec<Journey> {
     if !wide {
         return if near { search(false) } else { Vec::new() };
     }
@@ -1644,5 +1759,80 @@ mod tests {
         // a flatter way drawn quicker than the quick one is not timed quicker than it
         let f = flatter_way(&quick, &change(120, 500, 2), 700, 60, 5).unwrap();
         assert_eq!(f.extra_s, 0);
+    }
+
+    #[test]
+    fn after_4h_to_16h_fallback_merges_pareto_and_covers_final_second() {
+        let d = time::from_unix(Moment::now().unix()).0;
+        let pos_a = LatLon::from_deg(47.0, 7.0);
+        let pos_b = LatLon::from_deg(47.2, 7.2);
+        let mk_stop = |id: &str, station: StationIdx, pos: LatLon| Stop {
+            gtfs_id: id.into(),
+            sloid: String::new(),
+            station,
+            pos,
+            label: "1".into(),
+            sectors: String::new(),
+            precision: Precision::Edge,
+            compass: -1,
+            access: QuayAccess::Unknown,
+            modes: Mode::Rail.bit(),
+        };
+        let mut tt = Timetable {
+            start_date: d - 1,
+            n_days: 5,
+            agencies: vec![Agency { gtfs_id: "11".into(), name: "SBB".into() }],
+            lines: vec![
+                Line { gtfs_route_id: "l0".into(), name: "RE 1".into(), category: "RE".into(), mode: Mode::Rail, route_type: 100, agency: 0 },
+                Line { gtfs_route_id: "l1".into(), name: "IC 1".into(), category: "IC".into(), mode: Mode::Rail, route_type: 100, agency: 0 },
+            ],
+            stations: vec![
+                Station { gtfs_id: "stA".into(), name: "A".into(), pos: pos_a, didok: 0, stops: vec![0], weight: 1, modes: Mode::Rail.bit() },
+                Station { gtfs_id: "stB".into(), name: "B".into(), pos: pos_b, didok: 0, stops: vec![1], weight: 1, modes: Mode::Rail.bit() },
+            ],
+            stops: vec![mk_stop("sA", 0, pos_a), mk_stop("sB", 1, pos_b)],
+            patterns: vec![
+                Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 },
+                Pattern { line: 1, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 3 },
+            ],
+            pattern_stops: vec![0, 1, 0, 1].into(),
+            pattern_flags: vec![0, 0, 0, 0].into(),
+            strings: ["", "B", "1", "slow-4h", "2", "fast-later", "3", "second-later", "4", "edge-16h"].into_iter().collect(),
+            service_words: 1,
+            service_bits: vec![u64::MAX].into(),
+            stop_pattern_off: vec![0, 2, 4].into(),
+            stop_patterns: vec![(0, 0), (1, 0), (0, 1), (1, 1)],
+            ..Timetable::default()
+        };
+        let trip = |pattern: PatternIdx, short_name: StrIdx, gtfs_id: StrIdx| Trip {
+            pattern,
+            service: 0,
+            headsign: 1,
+            short_name,
+            gtfs_id,
+            sjyid: 0,
+            headway_s: 0,
+            flags: 0,
+            pad: 0,
+        };
+        tt.trips = vec![trip(0, 2, 3), trip(1, 4, 5), trip(1, 6, 7), trip(1, 8, 9)].into();
+        // Trip 0 in 0..4h (07:30 -> 12:30, slow); Trip 1 in 4..16h (12:00 -> 12:20, dominates Trip 0);
+        // Trip 2 at 13:00 -> 13:30; Trip 3 at exact 16h boundary (23:00:00 -> 23:20:00), testing `range()` final chunk end.
+        tt.set_times(&[
+            7 * H + 30 * M, 7 * H + 30 * M, 12 * H + 30 * M, 12 * H + 30 * M,
+            12 * H, 12 * H, 12 * H + 20 * M, 12 * H + 20 * M,
+            13 * H, 13 * H, 13 * H + 30 * M, 13 * H + 30 * M,
+            23 * H, 23 * H, 23 * H + 20 * M, 23 * H + 20 * M,
+        ]);
+        let app = App::bare(tt);
+        let at = Moment::try_from(time::to_unix(d, 7 * H)).unwrap();
+        let pref = |id: &str| model::PlaceRef { id: Some(id.into()), ..Default::default() };
+        let res = app.plan(&model::PlanRequest { from: Some(pref("st:stA")), to: pref("st:stB"), onboard: None, time: Some(at), arrive_by: false, page: None, options: Default::default() }).unwrap();
+        let deps: Vec<i64> = res.journeys.iter().map(|j| j.dep).collect();
+        assert_eq!(
+            deps,
+            vec![time::to_unix(d, 12 * H), time::to_unix(d, 13 * H), time::to_unix(d, 23 * H)],
+            "4..16h fallback must dominate slower 0..4h journey and include exact 16h boundary"
+        );
     }
 }

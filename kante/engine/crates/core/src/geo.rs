@@ -117,7 +117,11 @@ impl BBox {
     pub fn around(c: LatLon, radius_m: f32) -> Self {
         let dlat = (radius_m as f64 / M_PER_DEG_LAT * 1e7) as i32;
         let dlon = (radius_m as f64 / (M_PER_DEG_LAT * c.lat_deg().to_radians().cos()) * 1e7) as i32;
-        BBox { min: LatLon { lat: c.lat - dlat, lon: c.lon - dlon }, max: LatLon { lat: c.lat + dlat, lon: c.lon + dlon } }
+        // Saturating: hostile requests near a pole can produce dlon = i32::MAX.
+        BBox {
+            min: LatLon { lat: c.lat.saturating_sub(dlat), lon: c.lon.saturating_sub(dlon) },
+            max: LatLon { lat: c.lat.saturating_add(dlat), lon: c.lon.saturating_add(dlon) },
+        }
     }
     #[inline]
     pub fn contains(&self, p: &LatLon) -> bool {
@@ -236,6 +240,17 @@ mod tests {
         let hole = [f.ll((4.0, 4.0)), f.ll((6.0, 4.0)), f.ll((6.0, 6.0)), f.ll((4.0, 6.0))];
         assert!(in_ring_deg(f.ll((2.0, 5.0)), &sq) && !in_ring_deg(f.ll((12.0, 5.0)), &sq));
         assert!(!in_rings_deg(f.ll((5.0, 5.0)), &[&sq[..], &hole[..]]) && in_rings_deg(f.ll((2.0, 5.0)), &[&sq[..], &hole[..]]));
+    }
+
+    #[test]
+    fn bbox_around_saturates_near_poles() {
+        for (lat, lon, r) in [(90.0, 180.0, 1000.0), (-90.0, -180.0, 1000.0), (89.9999, 179.0, 50_000.0), (46.8, 8.2, 1e12)] {
+            let c = LatLon::from_deg(lat, lon);
+            let b = BBox::around(c, r);
+            assert!(b.min.lat <= c.lat && c.lat <= b.max.lat, "lat bounds for ({lat}, {lon}, {r}): {b:?}");
+            assert!(b.min.lon <= c.lon && c.lon <= b.max.lon, "lon bounds for ({lat}, {lon}, {r}): {b:?}");
+            assert!(b.contains(&c));
+        }
     }
 }
 crate::flat_struct!(LatLon: i32, i32);

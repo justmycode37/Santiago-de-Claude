@@ -75,7 +75,7 @@ impl LiveSnapshot {
         self.trips.iter().map(|(&(d, t), l)| (d, t, l))
     }
     /// Platform texts `(position, planned, current)` of a trip where the live
-    /// platform differs from the plan; empty if none. `TripLive::quay` has the
+    /// platform differs from the plan; empty if none. `TripLive::quay_at` has the
     /// resolved boarding point where there is one.
     pub fn platform_changes(&self, date: Date, trip: TripIdx) -> &[(u16, String, String)] {
         self.changes.get(&(date, trip)).map(Vec::as_slice).unwrap_or(&[])
@@ -196,8 +196,8 @@ impl LiveSnapshotBuilder {
         };
         self.duplicates += 1;
         let new = &m.live;
-        let n = old.arr_delay.len();
-        if !m.own_timestamp || new.updated_at <= old.updated_at || new.arr_delay.len() != n || m.reported.len() != n {
+        let n = old.len();
+        if !m.own_timestamp || new.updated_at <= old.updated_at || new.len() != n || m.reported.len() != n {
             return Merge::Kept;
         }
         if new.cancelled != old.cancelled {
@@ -223,28 +223,33 @@ impl LiveSnapshotBuilder {
         for p in 0..n {
             let (sa, sd) = (times.get(2 * p) as i64, times.get(2 * p + 1) as i64);
             let r = m.reported[p];
+            let mut oa = old.arr_delay_at(p);
             if p >= first_arr {
                 // The report's arrival where it gives one, else the forecast there was;
                 // either way not before what comes before it.
-                let want = if r & REPORTED_ARR != 0 { new.arr_delay[p] } else { old.arr_delay[p] } as i64;
+                let want = if r & REPORTED_ARR != 0 { new.arr_delay_at(p) } else { oa } as i64;
                 let a = prev.map_or(want, |t| want.max(t - sa)) as i32;
-                changed |= a != old.arr_delay[p];
-                old.arr_delay[p] = a;
-            }
-            prev = Some(prev.map_or(sa + old.arr_delay[p] as i64, |t| t.max(sa + old.arr_delay[p] as i64)));
-            if p >= first_dep {
-                let want = if r & REPORTED_DEP != 0 { new.dep_delay[p] } else { old.dep_delay[p] } as i64;
-                let d = prev.map_or(want, |t| want.max(t - sd)) as i32;
-                changed |= d != old.dep_delay[p];
-                old.dep_delay[p] = d;
-            }
-            prev = Some(prev.map_or(sd + old.dep_delay[p] as i64, |t| t.max(sd + old.dep_delay[p] as i64)));
-            if p >= first_arr && r & REPORTED_SKIP != 0 {
-                if old.skipped.is_empty() {
-                    old.skipped = vec![false; n];
+                changed |= a != oa;
+                if a != oa {
+                    old.set_arr_delay(p, a);
+                    oa = a;
                 }
-                changed |= !old.skipped[p];
-                old.skipped[p] = true;
+            }
+            prev = Some(prev.map_or(sa + oa as i64, |t| t.max(sa + oa as i64)));
+            let mut od = old.dep_delay_at(p);
+            if p >= first_dep {
+                let want = if r & REPORTED_DEP != 0 { new.dep_delay_at(p) } else { od } as i64;
+                let d = prev.map_or(want, |t| want.max(t - sd)) as i32;
+                changed |= d != od;
+                if d != od {
+                    old.set_dep_delay(p, d);
+                    od = d;
+                }
+            }
+            prev = Some(prev.map_or(sd + od as i64, |t| t.max(sd + od as i64)));
+            if p >= first_arr && r & REPORTED_SKIP != 0 {
+                changed |= !old.is_stop_skipped(p);
+                old.set_skipped(p, true);
             }
             if r & (REPORTED_ARR | REPORTED_DEP) != 0 && (old.first_live < 0 || (p as i16) < old.first_live) {
                 old.first_live = p as i16;
@@ -328,8 +333,8 @@ impl LiveSnapshotBuilder {
                 continue;
             }
             let (delay, sources, updated_at, inaccurate) = match self.snap.trips.get(&(date, a)) {
-                Some(la) if la.cancelled || la.arr_delay.len() != n || la.is_skipped(n - 1) => continue,
-                Some(la) => (la.arr_delay[n - 1], la.sources, la.updated_at, la.inaccurate),
+                Some(la) if la.cancelled || la.len() != n || la.is_skipped(n - 1) => continue,
+                Some(la) => (la.arr_delay_at(n - 1), la.sources, la.updated_at, la.inaccurate),
                 None if tt.trip_active(a, date) => (0, 0, 0, false),
                 None => continue,
             };
@@ -363,17 +368,23 @@ impl LiveSnapshotBuilder {
                     // each other), and is left as it is; the router does not stay seated into it
                     Some(lb) if lb.observed_pos > 0 || (lb.observed_pos == 0 && lb.observed_kind & OBSERVED_DEP != 0) => false,
                     Some(lb) => {
-                        let m = lb.arr_delay.len().min(tb.len() / 2);
+                        let m = lb.len().min(tb.len() / 2);
                         let mut first_moved = None;
                         for p in 0..m {
-                            for (k, d) in [(0, &mut lb.arr_delay[p]), (1, &mut lb.dep_delay[p])] {
+                            for k in 0..2 {
                                 // (a measured arrival at the first stop stays)
                                 if p == 0 && k == 0 && lb.observed_pos == 0 {
                                     continue;
                                 }
-                                let at = tb.get(2 * p + k) as i64 + *d as i64;
+                                let d = if k == 0 { lb.arr_delay_at(p) } else { lb.dep_delay_at(p) };
+                                let at = tb.get(2 * p + k) as i64 + d as i64;
                                 if at < floor {
-                                    *d = (floor - tb.get(2 * p + k) as i64) as i32;
+                                    let nd = (floor - tb.get(2 * p + k) as i64) as i32;
+                                    if k == 0 {
+                                        lb.set_arr_delay(p, nd);
+                                    } else {
+                                        lb.set_dep_delay(p, nd);
+                                    }
                                     first_moved.get_or_insert(p as i16);
                                 }
                             }
@@ -389,16 +400,11 @@ impl LiveSnapshotBuilder {
                         let lag = (floor - dep0).max(0) as i32;
                         if lag > 0 {
                             let m = tb.len() / 2;
-                            let carried = TripLive {
-                                arr_delay: vec![lag; m],
-                                dep_delay: vec![lag; m],
-                                observed_pos: -1,
-                                first_live: 0,
-                                updated_at,
-                                sources,
-                                inaccurate,
-                                ..Default::default()
-                            };
+                            let mut carried = TripLive::uniform(m, lag);
+                            carried.first_live = 0;
+                            carried.updated_at = updated_at;
+                            carried.sources = sources;
+                            carried.inaccurate = inaccurate;
                             self.snap.trips.insert(key, carried);
                         }
                         lag > 0
@@ -423,8 +429,8 @@ impl LiveSnapshotBuilder {
                 continue;
             }
             let mut worst = 0;
-            for (p, &d) in l.dep_delay.iter().enumerate() {
-                if d > worst && !l.skipped.get(p).copied().unwrap_or(false) {
+            for (p, d) in l.dep_delays().enumerate() {
+                if d > worst && !l.is_stop_skipped(p) {
                     worst = d;
                 }
             }
@@ -582,9 +588,9 @@ mod tests {
 
         // The IC keeps SIRI's data: 5 min late out of Genève, track 5 in Bern.
         let ic = snap.trip(fri, ids.ic).unwrap();
-        assert_eq!(ic.dep_delay, vec![300, 300, 120, 120]);
-        assert_eq!(ic.arr_delay, vec![0, 300, 240, 120]);
-        assert_eq!(ic.quay, vec![NONE, NONE, ids.bern5, NONE]);
+        assert_eq!(ic.dep_delays().collect::<Vec<_>>(), vec![300, 300, 120, 120]);
+        assert_eq!(ic.arr_delays().collect::<Vec<_>>(), vec![0, 300, 240, 120]);
+        assert_eq!(ic.quay_changes(), &[(2, ids.bern5)]);
         assert_eq!(ic.observed_pos, 0);
         assert_eq!(snap.platform_changes(fri, ids.ic), &[(2, "7".to_string(), "5".to_string())]);
         assert!(snap.platform_changes(fri, ids.bus).is_empty());
@@ -596,8 +602,8 @@ mod tests {
 
         // The cancelled bus (2 h "late") does not count towards max_delay.
         let bus = snap.trip(fri, ids.bus).unwrap();
-        assert!(bus.cancelled && bus.dep_delay[0] == 7200);
-        assert_eq!(snap.trip(fri, ids.bus + 2).unwrap().dep_delay, vec![240, 240, 240]);
+        assert!(bus.cancelled && bus.dep_delay_at(0) == 7200);
+        assert_eq!(snap.trip(fri, ids.bus + 2).unwrap().dep_delays().collect::<Vec<_>>(), vec![240, 240, 240]);
         assert_eq!(snap.max_delay(), 300);
         assert!(snap.late_trips().is_empty());
         assert_eq!(snap.common_max_delay(), 300);
@@ -655,13 +661,13 @@ mod tests {
         b.add_gtfs_rt(&tt, &m, &ic_report(1_795_211_700)).unwrap();
         let snap = b.build();
         let ic = snap.trip(fri, ids.ic).unwrap();
-        assert_eq!(&ic.dep_delay[..3], &[300, 300, 360], "measured departure kept, Lausanne keeps SIRI's forecast");
-        assert_eq!(&ic.arr_delay[..3], &[0, 300, 420]);
+        assert_eq!(ic.dep_delays().take(3).collect::<Vec<_>>(), vec![300, 300, 360], "measured departure kept, Lausanne keeps SIRI's forecast");
+        assert_eq!(ic.arr_delays().take(3).collect::<Vec<_>>(), vec![0, 300, 420]);
         // The last stop: SIRI's forecast, but not before the later departure from Bern.
         let times = tt.trip_times(ids.ic);
-        assert!(times.get(6) as i64 + ic.arr_delay[3] as i64 >= times.get(5) as i64 + 360);
+        assert!(times.get(6) as i64 + ic.arr_delay_at(3) as i64 >= times.get(5) as i64 + 360);
         assert_eq!((ic.observed_pos, ic.observed_kind), (0, OBSERVED_DEP));
-        assert_eq!(ic.quay, vec![NONE, NONE, ids.bern5, NONE], "SIRI's platform change stays");
+        assert_eq!(ic.quay_changes(), &[(2, ids.bern5)], "SIRI's platform change stays");
         assert_eq!(snap.platform_changes(fri, ids.ic), &[(2, "7".to_string(), "5".to_string())]);
         assert_eq!(ic.sources, SOURCE_SIRI_ET | SOURCE_GTFS_RT);
         assert_eq!(ic.updated_at, 1_795_211_700);
@@ -672,7 +678,7 @@ mod tests {
         b.add_gtfs_rt(&tt, &m, &ic_report(1_795_211_600)).unwrap();
         let snap = b.build();
         let ic = snap.trip(fri, ids.ic).unwrap();
-        assert_eq!(ic.dep_delay, vec![300, 300, 120, 120]);
+        assert_eq!(ic.dep_delays().collect::<Vec<_>>(), vec![300, 300, 120, 120]);
         assert_eq!(ic.sources, SOURCE_SIRI_ET);
     }
 
@@ -681,19 +687,23 @@ mod tests {
         let (tt, ids) = bern();
         let fri = day("2026-11-20");
         let n = tt.pattern_stops(tt.trips[ids.ic as usize].pattern).len();
-        let mk = |arr: Vec<i32>, dep: Vec<i32>, at: i64| MatchedTrip {
-            date: fri,
-            trip: ids.ic,
-            live: TripLive { arr_delay: arr, dep_delay: dep, observed_pos: -1, updated_at: at, ..Default::default() },
-            platform_changes: vec![],
-            method: MatchMethod::TripId,
-            calls: n as u16,
-            aligned: n as u16,
-            on_schedule: n as u16,
-            implausible: 0,
-            own_timestamp: true,
-            first_reported: 0,
-            reported: vec![REPORTED_ARR | REPORTED_DEP; n],
+        let mk = |arr: Vec<i32>, dep: Vec<i32>, at: i64| {
+            let mut live = TripLive::from_delays(&arr, &dep);
+            live.updated_at = at;
+            MatchedTrip {
+                date: fri,
+                trip: ids.ic,
+                live,
+                platform_changes: vec![],
+                method: MatchMethod::TripId,
+                calls: n as u16,
+                aligned: n as u16,
+                on_schedule: n as u16,
+                implausible: 0,
+                own_timestamp: true,
+                first_reported: 0,
+                reported: vec![REPORTED_ARR | REPORTED_DEP; n],
+            }
         };
         let mut b = LiveSnapshotBuilder::new();
         let mut first = mk(vec![0, 600, 600, 600], vec![600, 600, 600, 600], 100);
@@ -705,11 +715,11 @@ mod tests {
         let snap = b.build();
         let ic = snap.trip(fri, ids.ic).unwrap();
         let times = tt.trip_times(ids.ic);
-        assert_eq!(ic.arr_delay[1], 600, "measured arrival stays");
-        let left = times.get(3) as i64 + ic.dep_delay[1] as i64;
+        assert_eq!(ic.arr_delay_at(1), 600, "measured arrival stays");
+        let left = times.get(3) as i64 + ic.dep_delay_at(1) as i64;
         assert!(left >= times.get(2) as i64 + 600, "departure from Lausanne not before the measured arrival");
         for p in 1..n {
-            assert!(times.get(2 * p) as i64 + ic.arr_delay[p] as i64 >= times.get(2 * p - 1) as i64 + ic.dep_delay[p - 1] as i64);
+            assert!(times.get(2 * p) as i64 + ic.arr_delay_at(p) as i64 >= times.get(2 * p - 1) as i64 + ic.dep_delay_at(p - 1) as i64);
         }
     }
 
@@ -718,19 +728,25 @@ mod tests {
         let (tt, ids) = bern();
         let fri = day("2026-11-20");
         let n = tt.pattern_stops(tt.trips[ids.ic as usize].pattern).len();
-        let mk = |arr: Vec<i32>, dep: Vec<i32>, reported: Vec<u8>, at: i64, cancelled: bool| MatchedTrip {
-            date: fri,
-            trip: ids.ic,
-            live: TripLive { arr_delay: arr, dep_delay: dep, observed_pos: -1, first_live: 0, updated_at: at, cancelled, ..Default::default() },
-            platform_changes: vec![],
-            method: MatchMethod::TripId,
-            calls: n as u16,
-            aligned: n as u16,
-            on_schedule: n as u16,
-            implausible: 0,
-            own_timestamp: true,
-            first_reported: 0,
-            reported,
+        let mk = |arr: Vec<i32>, dep: Vec<i32>, reported: Vec<u8>, at: i64, cancelled: bool| {
+            let mut live = TripLive::from_delays(&arr, &dep);
+            live.first_live = 0;
+            live.updated_at = at;
+            live.cancelled = cancelled;
+            MatchedTrip {
+                date: fri,
+                trip: ids.ic,
+                live,
+                platform_changes: vec![],
+                method: MatchMethod::TripId,
+                calls: n as u16,
+                aligned: n as u16,
+                on_schedule: n as u16,
+                implausible: 0,
+                own_timestamp: true,
+                first_reported: 0,
+                reported,
+            }
         };
         // Nothing measured yet; SIRI forecasts 2 min everywhere.
         let mut b = LiveSnapshotBuilder::new();
@@ -741,19 +757,19 @@ mod tests {
         dep_only[1] = REPORTED_DEP;
         assert_eq!(b.merge_forecasts(&tt, mk(vec![0; n], vec![300, 300, 0, 0], dep_only, 200, false)), Merge::Merged);
         let ic = b.snap.trips.get(&(fri, ids.ic)).unwrap().clone();
-        assert_eq!(ic.dep_delay[0], 300);
-        assert_eq!(ic.arr_delay[1], 120, "the report has no arrival there: SIRI's forecast stays");
+        assert_eq!(ic.dep_delay_at(0), 300);
+        assert_eq!(ic.arr_delay_at(1), 120, "the report has no arrival there: SIRI's forecast stays");
         let times = tt.trip_times(ids.ic);
         for p in 1..n {
-            assert!(times.get(2 * p) as i64 + ic.arr_delay[p] as i64 >= times.get(2 * p - 1) as i64 + ic.dep_delay[p - 1] as i64, "no time travel at {p}");
+            assert!(times.get(2 * p) as i64 + ic.arr_delay_at(p) as i64 >= times.get(2 * p - 1) as i64 + ic.dep_delay_at(p - 1) as i64, "no time travel at {p}");
         }
-        assert_eq!(ic.dep_delay[2], 120, "an event the report does not carry keeps SIRI's forecast");
+        assert_eq!(ic.dep_delay_at(2), 120, "an event the report does not carry keeps SIRI's forecast");
         // A newer cancellation applies; an older one does not.
         assert_eq!(b.merge_forecasts(&tt, mk(vec![0; n], vec![0; n], vec![0; n], 150, true)), Merge::Kept);
         assert!(!b.snap.trips.get(&(fri, ids.ic)).unwrap().cancelled);
         assert_eq!(b.merge_forecasts(&tt, mk(vec![0; n], vec![0; n], vec![0; n], 300, true)), Merge::Merged);
         let ic = b.snap.trips.get(&(fri, ids.ic)).unwrap();
-        assert!(ic.cancelled && ic.dep_delay[0] == 300);
+        assert!(ic.cancelled && ic.dep_delay_at(0) == 300);
     }
 
     #[test]
@@ -764,7 +780,7 @@ mod tests {
         let mk = |delay: i32, changes: Vec<(u16, String, String)>| MatchedTrip {
             date: fri,
             trip: ids.bus,
-            live: TripLive { arr_delay: vec![delay; n], dep_delay: vec![delay; n], observed_pos: -1, ..Default::default() },
+            live: TripLive::uniform(n, delay),
             platform_changes: changes,
             method: MatchMethod::JourneyId,
             calls: 3,
@@ -800,10 +816,12 @@ mod tests {
         let fri = day("2026-11-20");
         let mk = |trip: TripIdx, delay: i32, cancelled: bool| {
             let n = tt.pattern_stops(tt.trips[trip as usize].pattern).len();
+            let mut live = TripLive::uniform(n, delay);
+            live.cancelled = cancelled;
             MatchedTrip {
                 date: fri,
                 trip,
-                live: TripLive { arr_delay: vec![delay; n], dep_delay: vec![delay; n], cancelled, observed_pos: -1, ..Default::default() },
+                live,
                 platform_changes: Vec::new(),
                 method: MatchMethod::JourneyId,
                 calls: 3,
@@ -851,19 +869,24 @@ mod tests {
             kante_core::Continuation { from: ids.bus, to: ids.bus + 1, service: NONE },
             kante_core::Continuation { from: ids.bus + 1, to: ids.bus + 2, service: NONE },
         ].into();
-        let mk = |trip: TripIdx, arr: Vec<i32>, dep: Vec<i32>| MatchedTrip {
-            date: fri,
-            trip,
-            live: TripLive { arr_delay: arr, dep_delay: dep, observed_pos: -1, first_live: 0, sources: SOURCE_SIRI_ET, ..Default::default() },
-            platform_changes: Vec::new(),
-            method: MatchMethod::JourneyId,
-            calls: 3,
-            aligned: 3,
-            on_schedule: 3,
-            implausible: 0,
-            own_timestamp: true,
-            first_reported: 0,
-            reported: vec![REPORTED_ARR | REPORTED_DEP; 3],
+        let mk = |trip: TripIdx, arr: Vec<i32>, dep: Vec<i32>| {
+            let mut live = TripLive::from_delays(&arr, &dep);
+            live.first_live = 0;
+            live.sources = SOURCE_SIRI_ET;
+            MatchedTrip {
+                date: fri,
+                trip,
+                live,
+                platform_changes: Vec::new(),
+                method: MatchMethod::JourneyId,
+                calls: 3,
+                aligned: 3,
+                on_schedule: 3,
+                implausible: 0,
+                own_timestamp: true,
+                first_reported: 0,
+                reported: vec![REPORTED_ARR | REPORTED_DEP; 3],
+            }
         };
         // 20 minutes late: arrives 23:05, so the 23:00 run, without data of its own, leaves at 23:05 at the
         // earliest and is 5 minutes late all the way; the 23:30 run has its 15 minutes and is on time.
@@ -871,7 +894,7 @@ mod tests {
         b.push(mk(ids.bus, vec![1200; 3], vec![1200; 3]));
         let snap = b.build_indexed(&tt);
         let next = snap.trip(fri, ids.bus + 1).expect("the run it goes on as");
-        assert_eq!((next.dep_delay.clone(), next.arr_delay.clone(), next.first_live, next.observed_pos), (vec![300; 3], vec![300; 3], 0, -1));
+        assert_eq!((next.dep_delays().collect::<Vec<_>>(), next.arr_delays().collect::<Vec<_>>(), next.first_live, next.observed_pos), (vec![300; 3], vec![300; 3], 0, -1));
         assert!(snap.trip(fri, ids.bus + 2).is_none());
         // With data of its own that would leave earlier: moved to the arrival, the rest as reported.
         let mut b = LiveSnapshotBuilder::new();
@@ -879,8 +902,8 @@ mod tests {
         b.push(mk(ids.bus + 1, vec![60; 3], vec![60, 60, 60]));
         let snap = b.build_indexed(&tt);
         let next = snap.trip(fri, ids.bus + 1).unwrap();
-        assert_eq!(next.dep_delay, vec![300, 60, 60]);
-        assert_eq!(next.arr_delay, vec![300, 60, 60]);
+        assert_eq!(next.dep_delays().collect::<Vec<_>>(), vec![300, 60, 60]);
+        assert_eq!(next.arr_delays().collect::<Vec<_>>(), vec![300, 60, 60]);
         // On time: nothing is added.
         let mut b = LiveSnapshotBuilder::new();
         b.push(mk(ids.bus, vec![0; 3], vec![0; 3]));
@@ -890,8 +913,8 @@ mod tests {
         let mut b = LiveSnapshotBuilder::new();
         b.push(mk(ids.bus, vec![3000; 3], vec![3000; 3]));
         let snap = b.build_indexed(&tt);
-        assert_eq!(snap.trip(fri, ids.bus + 1).unwrap().dep_delay, vec![2100; 3]);
-        assert_eq!(snap.trip(fri, ids.bus + 2).unwrap().dep_delay, vec![1200; 3]);
+        assert_eq!(snap.trip(fri, ids.bus + 1).unwrap().dep_delays().collect::<Vec<_>>(), vec![2100; 3]);
+        assert_eq!(snap.trip(fri, ids.bus + 2).unwrap().dep_delays().collect::<Vec<_>>(), vec![1200; 3]);
     }
 
     #[test]
@@ -902,19 +925,24 @@ mod tests {
             kante_core::Continuation { from: ids.bus, to: ids.bus + 1, service: NONE },
             kante_core::Continuation { from: ids.bus + 1, to: ids.bus + 2, service: NONE },
         ].into();
-        let mk = |trip: TripIdx, delay: i32, skipped: Vec<bool>, observed_pos: i16| MatchedTrip {
-            date: fri,
-            trip,
-            live: TripLive { arr_delay: vec![delay; 3], dep_delay: vec![delay; 3], skipped, observed_pos, first_live: 0, ..Default::default() },
-            platform_changes: Vec::new(),
-            method: MatchMethod::JourneyId,
-            calls: 3,
-            aligned: 3,
-            on_schedule: 3,
-            implausible: 0,
-            own_timestamp: true,
-            first_reported: 0,
-            reported: vec![REPORTED_ARR | REPORTED_DEP; 3],
+        let mk = |trip: TripIdx, delay: i32, skipped: Vec<bool>, observed_pos: i16| {
+            let mut live = TripLive::uniform(3, delay).with_skipped(&skipped);
+            live.observed_pos = observed_pos;
+            live.first_live = 0;
+            MatchedTrip {
+                date: fri,
+                trip,
+                live,
+                platform_changes: Vec::new(),
+                method: MatchMethod::JourneyId,
+                calls: 3,
+                aligned: 3,
+                on_schedule: 3,
+                implausible: 0,
+                own_timestamp: true,
+                first_reported: 0,
+                reported: vec![REPORTED_ARR | REPORTED_DEP; 3],
+            }
         };
         // The trip before has no live data; the one it goes on as reports leaving 20 minutes early, before the
         // vehicle is due: not before the timetable's arrival.
@@ -922,19 +950,19 @@ mod tests {
         b.push(mk(ids.bus + 1, -1200, vec![], -1));
         let snap = b.build_indexed(&tt);
         let next = snap.trip(fri, ids.bus + 1).unwrap();
-        assert_eq!(next.dep_delay[0], -15 * 60, "not before 22:45, when the bus at 22:30 arrives");
+        assert_eq!(next.dep_delay_at(0), -15 * 60, "not before 22:45, when the bus at 22:30 arrives");
         // A continuation that skips its first stop today is not ridden on: left as it is.
         let mut b = LiveSnapshotBuilder::new();
         b.push(mk(ids.bus, 1200, vec![], -1));
         b.push(mk(ids.bus + 1, 60, vec![true, false, false], -1));
-        assert_eq!(b.build_indexed(&tt).trip(fri, ids.bus + 1).unwrap().dep_delay, vec![60; 3]);
+        assert_eq!(b.build_indexed(&tt).trip(fri, ids.bus + 1).unwrap().dep_delays().collect::<Vec<_>>(), vec![60; 3]);
         // Measured to have left its first stop: it went, and is left as it is (the router does not stay seated into it).
         let mut b = LiveSnapshotBuilder::new();
         b.push(mk(ids.bus, 1200, vec![], -1));
         let mut gone = mk(ids.bus + 1, 60, vec![], 0);
         gone.live.observed_kind = OBSERVED_DEP;
         b.push(gone);
-        assert_eq!(b.build_indexed(&tt).trip(fri, ids.bus + 1).unwrap().dep_delay, vec![60; 3]);
+        assert_eq!(b.build_indexed(&tt).trip(fri, ids.bus + 1).unwrap().dep_delays().collect::<Vec<_>>(), vec![60; 3]);
         // Arrived at its first stop, not yet left: the departure moves to the vehicle's arrival.
         let mut b = LiveSnapshotBuilder::new();
         b.push(mk(ids.bus, 1200, vec![], -1));
@@ -943,7 +971,7 @@ mod tests {
         there.live.first_live = 1;
         b.push(there);
         let next = b.build_indexed(&tt).trip(fri, ids.bus + 1).unwrap().clone();
-        assert_eq!((next.arr_delay[0], next.dep_delay[0], next.dep_delay[1], next.first_live), (60, 300, 60, 0));
+        assert_eq!((next.arr_delay_at(0), next.dep_delay_at(0), next.dep_delay_at(1), next.first_live), (60, 300, 60, 0));
     }
 
     #[test]
@@ -966,10 +994,12 @@ mod tests {
         tt.continuations = (0..5).map(|k| kante_core::Continuation { from: first + k, to: first + k + 1, service: NONE }).collect();
         let fri = day("2026-11-20");
         let mut sb = LiveSnapshotBuilder::new();
+        let mut live = TripLive::uniform(2, 7200);
+        live.first_live = 0;
         sb.push(MatchedTrip {
             date: fri,
             trip: first,
-            live: TripLive { arr_delay: vec![7200; 2], dep_delay: vec![7200; 2], observed_pos: -1, first_live: 0, ..Default::default() },
+            live,
             platform_changes: Vec::new(),
             method: MatchMethod::JourneyId,
             calls: 2,
@@ -983,7 +1013,7 @@ mod tests {
         let snap = sb.build_indexed(&tt);
         // each run eats 15 minutes of it: 105, 90, 75, 60, 45 minutes late
         for k in 1..6u32 {
-            assert_eq!(snap.trip(fri, first + k).unwrap().dep_delay[0], 7200 - 900 * k as i32, "run {k}");
+            assert_eq!(snap.trip(fri, first + k).unwrap().dep_delay_at(0), 7200 - 900 * k as i32, "run {k}");
         }
     }
 }

@@ -2,34 +2,41 @@
 //! fed by `kante-rt`) and the router (`kante-raptor`).
 
 use crate::time::{Date, Secs};
-use crate::timetable::{Mode, PatternIdx, StationIdx, StopIdx, Timetable, TripIdx};
+use crate::timetable::{Mode, PatternIdx, StationIdx, StopIdx, Timetable, TripIdx, NONE};
 
-/// Live state of one trip on one service date. Vectors are indexed by stop
-/// position in the trip's pattern and have `n_stops` entries unless noted.
+/// Sentinel in [`TripLive::delays`] meaning the exact `i32` delay lives in [`TripLiveExtra::delay_overflow`].
+const DELAY_OVERFLOW: i16 = i16::MIN;
+
+/// Sparse side-table for rare [`TripLive`] fields: skipped stops >= 64 (`word w` covers `64*(w+1)..64*(w+2)`),
+/// sorted `(pos, stop)` quay overrides (`stop != NONE`), and sorted `(slot, Secs)` overflow delays (`2*pos`=arr, `2*pos+1`=dep).
+#[derive(Clone, Debug, Default)]
+struct TripLiveExtra {
+    skipped_hi: Box<[u64]>,
+    quay: Box<[(u16, StopIdx)]>,
+    delay_overflow: Box<[(u32, Secs)]>,
+}
+
+/// Live state of one trip on one service date: interleaved `i16` `[arr, dep, ...]` delays, inline 64-stop `u64`
+/// skipped bitmask, and optional boxed [`TripLiveExtra`] side-table so typical trips fit in <= 56 B.
 #[derive(Clone, Debug, Default)]
 pub struct TripLive {
-    pub cancelled: bool,
-    /// Seconds to add to the scheduled arrival / departure (may be negative).
-    pub arr_delay: Vec<i32>,
-    pub dep_delay: Vec<i32>,
-    /// Stop positions not served today. Empty = all served.
-    pub skipped: Vec<bool>,
-    /// Boarding point actually used per position, `NONE` where unchanged.
-    /// Empty = no changes.
-    pub quay: Vec<StopIdx>,
+    delays: Box<[i16]>,
+    skipped_lo: u64,
+    /// Unix time the source last updated this trip.
+    pub updated_at: i64,
+    extra: Option<Box<TripLiveExtra>>,
     /// Last position for which a *measured* time was reported, -1 if none:
     /// everything after it is a forecast.
     pub observed_pos: i16,
-    /// What was measured at `observed_pos`: [`OBSERVED_ARR`] and/or
-    /// [`OBSERVED_DEP`]. A measured arrival alone does not mean the vehicle has left.
-    pub observed_kind: u8,
     /// First position with a time from the feed, -1 if none. Times before it
     /// are the timetable's, not live (see [`TripLive::is_live_at`]).
     pub first_live: i16,
-    /// Unix time the source last updated this trip.
-    pub updated_at: i64,
+    /// What was measured at `observed_pos`: [`OBSERVED_ARR`] and/or
+    /// [`OBSERVED_DEP`]. A measured arrival alone does not mean the vehicle has left.
+    pub observed_kind: u8,
     /// Feeds that contributed: [`SOURCE_SIRI_ET`] | [`SOURCE_GTFS_RT`].
     pub sources: u8,
+    pub cancelled: bool,
     /// The operator flags the forecast as unreliable (SIRI `PredictionInaccurate`).
     pub inaccurate: bool,
     /// The vehicle is in a traffic jam (SIRI `InCongestion`).
@@ -41,24 +48,255 @@ pub const OBSERVED_DEP: u8 = 2;
 pub const SOURCE_SIRI_ET: u8 = 1;
 pub const SOURCE_GTFS_RT: u8 = 2;
 
+fn edit_slice<T>(slot: &mut Box<[T]>, f: impl FnOnce(&mut Vec<T>)) {
+    let mut v = std::mem::take(slot).into_vec();
+    f(&mut v);
+    *slot = v.into_boxed_slice();
+}
+
+fn sparse_upsert<K: Ord, V>(slot: &mut Box<[(K, V)]>, key: K, val: V) {
+    match slot.binary_search_by(|(k, _)| k.cmp(&key)) {
+        Ok(i) => slot[i].1 = val,
+        Err(i) => edit_slice(slot, |v| v.insert(i, (key, val))),
+    }
+}
+
+fn sparse_remove<K: Ord, V>(slot: &mut Box<[(K, V)]>, key: &K) {
+    if let Ok(i) = slot.binary_search_by(|(k, _)| k.cmp(key)) {
+        edit_slice(slot, |v| {
+            v.remove(i);
+        });
+    }
+}
+
 impl TripLive {
+    /// Allocate zero delays for `n` stops (`observed_pos = -1`, `first_live = -1`).
+    pub fn with_stops(n: usize) -> Self {
+        Self { delays: vec![0i16; 2 * n].into_boxed_slice(), observed_pos: -1, first_live: -1, ..Default::default() }
+    }
+
+    /// Construct with uniform arrival/departure `delay` across `n` stops (`observed_pos = -1`, `first_live = -1`).
+    pub fn uniform(n: usize, delay: Secs) -> Self {
+        if delay > DELAY_OVERFLOW as Secs && delay <= i16::MAX as Secs {
+            return Self { delays: vec![delay as i16; 2 * n].into_boxed_slice(), observed_pos: -1, first_live: -1, ..Default::default() };
+        }
+        let mut l = Self::with_stops(n);
+        for p in 0..n {
+            l.set_arr_delay(p, delay);
+            l.set_dep_delay(p, delay);
+        }
+        l
+    }
+
+    /// Construct from per-stop arrival/departure delay slices (`observed_pos = -1`, `first_live = -1`).
+    pub fn from_delays(arr: &[Secs], dep: &[Secs]) -> Self {
+        let mut l = Self::with_stops(arr.len().max(dep.len()));
+        for (p, &d) in arr.iter().enumerate() {
+            l.set_arr_delay(p, d);
+        }
+        for (p, &d) in dep.iter().enumerate() {
+            l.set_dep_delay(p, d);
+        }
+        l
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.delays.len() / 2
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.delays.is_empty()
+    }
+
+    /// Resize the stop delay table to `n` positions, zero-filling any new entries.
+    pub fn resize_stops(&mut self, n: usize) {
+        let want = 2 * n;
+        if self.delays.len() == want {
+            return;
+        }
+        edit_slice(&mut self.delays, |v| v.resize(want, 0));
+        if let Some(e) = self.extra.as_deref_mut().filter(|e| !e.delay_overflow.is_empty() && want < u32::MAX as usize) {
+            edit_slice(&mut e.delay_overflow, |ov| ov.retain(|&(k, _)| (k as usize) < want));
+        }
+    }
+
+    #[inline]
+    fn delay_slot(&self, slot: usize) -> Secs {
+        let Some(&v) = self.delays.get(slot) else { return 0 };
+        if v != DELAY_OVERFLOW { v as Secs } else { self.delay_overflow_at(slot as u32) }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn delay_overflow_at(&self, slot: u32) -> Secs {
+        self.extra
+            .as_deref()
+            .and_then(|e| e.delay_overflow.binary_search_by_key(&slot, |&(k, _)| k).ok().map(|i| e.delay_overflow[i].1))
+            .unwrap_or(0)
+    }
+
+    fn set_delay_slot(&mut self, slot: usize, secs: Secs) {
+        if slot >= self.delays.len() {
+            self.resize_stops(slot / 2 + 1);
+        }
+        if secs > DELAY_OVERFLOW as Secs && secs <= i16::MAX as Secs {
+            if self.delays[slot] == DELAY_OVERFLOW {
+                if let Some(e) = self.extra.as_deref_mut() {
+                    sparse_remove(&mut e.delay_overflow, &(slot as u32));
+                }
+            }
+            self.delays[slot] = secs as i16;
+        } else {
+            self.delays[slot] = DELAY_OVERFLOW;
+            sparse_upsert(&mut self.extra.get_or_insert_with(Default::default).delay_overflow, slot as u32, secs);
+        }
+    }
+
     #[inline]
     pub fn arr_delay_at(&self, pos: usize) -> Secs {
-        self.arr_delay.get(pos).copied().unwrap_or(0)
+        self.delay_slot(2 * pos)
     }
+
     #[inline]
     pub fn dep_delay_at(&self, pos: usize) -> Secs {
-        self.dep_delay.get(pos).copied().unwrap_or(0)
+        self.delay_slot(2 * pos + 1)
     }
+
+    #[inline]
+    pub fn set_arr_delay(&mut self, pos: usize, secs: Secs) {
+        self.set_delay_slot(2 * pos, secs);
+    }
+
+    #[inline]
+    pub fn set_dep_delay(&mut self, pos: usize, secs: Secs) {
+        self.set_delay_slot(2 * pos + 1, secs);
+    }
+
+    #[inline]
+    pub fn arr_delays(&self) -> impl Iterator<Item = Secs> + '_ {
+        (0..self.len()).map(|p| self.arr_delay_at(p))
+    }
+
+    #[inline]
+    pub fn dep_delays(&self) -> impl Iterator<Item = Secs> + '_ {
+        (0..self.len()).map(|p| self.dep_delay_at(p))
+    }
+
     /// Whether the time at `pos` comes from the feed (reported, or carried
     /// on from an earlier report) rather than the timetable.
     #[inline]
     pub fn is_live_at(&self, pos: usize) -> bool {
         self.first_live >= 0 && pos >= self.first_live as usize
     }
+
+    /// Whether stop `pos` itself was marked skipped (ignoring whole-trip `cancelled`).
+    #[inline]
+    pub fn is_stop_skipped(&self, pos: usize) -> bool {
+        if pos < 64 { (self.skipped_lo >> pos) & 1 != 0 } else { self.is_stop_skipped_hi(pos) }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn is_stop_skipped_hi(&self, pos: usize) -> bool {
+        self.extra.as_deref().and_then(|e| e.skipped_hi.get((pos - 64) / 64)).is_some_and(|&bits| (bits >> (pos & 63)) & 1 != 0)
+    }
+
     #[inline]
     pub fn is_skipped(&self, pos: usize) -> bool {
-        self.cancelled || self.skipped.get(pos).copied().unwrap_or(false)
+        self.cancelled || self.is_stop_skipped(pos)
+    }
+
+    /// Mark or clear stop `pos` as skipped.
+    pub fn set_skipped(&mut self, pos: usize, skipped: bool) {
+        if pos < 64 {
+            if skipped {
+                self.skipped_lo |= 1u64 << pos;
+            } else {
+                self.skipped_lo &= !(1u64 << pos);
+            }
+            return;
+        }
+        let (w, bit) = ((pos - 64) / 64, 1u64 << (pos & 63));
+        if skipped {
+            let e = self.extra.get_or_insert_with(Default::default);
+            if w >= e.skipped_hi.len() {
+                edit_slice(&mut e.skipped_hi, |hi| hi.resize(w + 1, 0));
+            }
+            e.skipped_hi[w] |= bit;
+        } else if let Some(word) = self.extra.as_deref_mut().and_then(|e| e.skipped_hi.get_mut(w)) {
+            *word &= !bit;
+        }
+    }
+
+    pub fn with_skipped(mut self, skipped: &[bool]) -> Self {
+        for (p, &s) in skipped.iter().enumerate() {
+            if s {
+                self.set_skipped(p, true);
+            }
+        }
+        self
+    }
+
+    #[inline]
+    pub fn has_skipped(&self) -> bool {
+        self.skipped_lo != 0 || self.extra.as_deref().is_some_and(|e| e.skipped_hi.iter().any(|&w| w != 0))
+    }
+
+    /// Whether any stop position strictly after `pos` is marked skipped (ignoring `cancelled`).
+    #[inline]
+    pub fn any_skipped_after(&self, pos: usize) -> bool {
+        let next = pos + 1;
+        if next < 64 && (self.skipped_lo >> next) != 0 {
+            return true;
+        }
+        let Some(e) = self.extra.as_deref().filter(|e| !e.skipped_hi.is_empty()) else { return false };
+        let (start, first_w) = (next.saturating_sub(64), next.saturating_sub(64) / 64);
+        e.skipped_hi
+            .iter()
+            .enumerate()
+            .skip(first_w)
+            .any(|(w, &bits)| (if w == first_w { bits >> (start & 63) } else { bits }) != 0)
+    }
+
+    /// Overridden boarding point at `pos`, or [`NONE`] when unchanged.
+    #[inline]
+    pub fn quay_at(&self, pos: usize) -> StopIdx {
+        let (Some(e), Ok(p)) = (self.extra.as_deref(), u16::try_from(pos)) else { return NONE };
+        e.quay.binary_search_by_key(&p, |&(k, _)| k).map_or(NONE, |i| e.quay[i].1)
+    }
+
+    /// Set (or clear with [`NONE`]) the boarding-point override at `pos`.
+    pub fn set_quay(&mut self, pos: usize, stop: StopIdx) {
+        let Ok(p) = u16::try_from(pos) else { return };
+        if stop == NONE {
+            if let Some(e) = self.extra.as_deref_mut() {
+                sparse_remove(&mut e.quay, &p);
+            }
+        } else {
+            sparse_upsert(&mut self.extra.get_or_insert_with(Default::default).quay, p, stop);
+        }
+    }
+
+    pub fn with_quay(mut self, pos: usize, stop: StopIdx) -> Self {
+        self.set_quay(pos, stop);
+        self
+    }
+
+    #[inline]
+    pub fn skipped_count(&self) -> usize {
+        self.skipped_lo.count_ones() as usize + self.extra.as_deref().map_or(0, |e| e.skipped_hi.iter().map(|w| w.count_ones() as usize).sum())
+    }
+
+    #[inline]
+    pub fn quay_changes(&self) -> &[(u16, StopIdx)] {
+        self.extra.as_deref().map_or(&[], |e| &e.quay)
+    }
+
+    #[inline]
+    pub fn has_quay_changes(&self) -> bool {
+        !self.quay_changes().is_empty()
     }
 }
 
@@ -280,7 +518,7 @@ impl DelayIndex {
                 }
             };
             let e = &mut ix.dates[k];
-            let worst = l.dep_delay.iter().copied().max().unwrap_or(0).max(0);
+            let worst = l.dep_delays().max().unwrap_or(0).max(0);
             e.1 = e.1.max(worst);
             let Some(tt) = tt else { continue };
             if e.2.is_empty() {
@@ -313,5 +551,63 @@ impl DelayIndex {
             Some((_, max, pattern, stop)) => DelayBounds { max: *max, pattern, stop },
             None => DelayBounds::NONE,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trip_live_packed_layout_overflow_and_bitmask() {
+        assert_eq!(std::mem::size_of::<TripLive>(), 56, "TripLive size {}", std::mem::size_of::<TripLive>());
+        let mut l = TripLive::with_stops(130);
+        assert!(l.extra.is_none() && l.len() == 130 && !l.is_empty());
+        assert_eq!((l.observed_pos, l.first_live), (-1, -1));
+        l.set_arr_delay(0, -120);
+        l.set_dep_delay(0, 300);
+        l.set_arr_delay(129, 32767);
+        l.set_dep_delay(129, -32767);
+        assert!(l.extra.is_none());
+        assert_eq!((l.arr_delay_at(0), l.dep_delay_at(0), l.arr_delay_at(129), l.dep_delay_at(129)), (-120, 300, 32767, -32767));
+        assert_eq!((l.arr_delay_at(999), l.dep_delay_at(999)), (0, 0));
+
+        // Overflow delays (> i16::MAX or <= i16::MIN) round-trip losslessly and clear cleanly.
+        l.set_arr_delay(5, 60_000);
+        l.set_dep_delay(5, -60_000);
+        l.set_arr_delay(6, i16::MIN as i32);
+        assert_eq!((l.arr_delay_at(5), l.dep_delay_at(5), l.arr_delay_at(6)), (60_000, -60_000, i16::MIN as i32));
+        l.set_arr_delay(5, 42);
+        assert_eq!((l.arr_delay_at(5), l.dep_delay_at(5)), (42, -60_000));
+
+        // Skipped bitmask: low (<64) and high (>=64) stops + any_skipped_after + skipped_count.
+        assert!(!l.has_skipped() && !l.any_skipped_after(0) && l.skipped_count() == 0);
+        for p in [2, 64, 129] {
+            l.set_skipped(p, true);
+        }
+        assert!(l.has_skipped() && l.skipped_count() == 3);
+        assert!(l.is_stop_skipped(2) && !l.is_stop_skipped(3) && l.is_stop_skipped(64) && l.is_stop_skipped(129));
+        assert!(l.any_skipped_after(0) && l.any_skipped_after(2) && l.any_skipped_after(63) && l.any_skipped_after(64) && !l.any_skipped_after(129));
+        l.set_skipped(129, false);
+        assert!(!l.any_skipped_after(64) && l.skipped_count() == 2);
+
+        // Sparse quay overrides.
+        assert!(!l.has_quay_changes() && l.quay_at(10) == NONE);
+        l.set_quay(10, 77);
+        l.set_quay(2, 55);
+        assert!(l.has_quay_changes());
+        assert_eq!(l.quay_changes(), &[(2, 55), (10, 77)]);
+        assert_eq!((l.quay_at(2), l.quay_at(10), l.quay_at(3)), (55, 77, NONE));
+        l.set_quay(2, NONE);
+        assert_eq!((l.quay_at(2), l.quay_at(10)), (NONE, 77));
+
+        // Constructors and iterators.
+        let u = TripLive::uniform(3, 45_000);
+        assert_eq!(u.arr_delays().collect::<Vec<_>>(), vec![45_000; 3]);
+        assert_eq!(u.dep_delays().collect::<Vec<_>>(), vec![45_000; 3]);
+        let f = TripLive::from_delays(&[10, -20], &[30, 40]).with_skipped(&[false, true]).with_quay(1, 9);
+        assert_eq!(f.arr_delays().collect::<Vec<_>>(), vec![10, -20]);
+        assert_eq!(f.dep_delays().collect::<Vec<_>>(), vec![30, 40]);
+        assert!(!f.is_skipped(0) && f.is_skipped(1) && f.quay_at(1) == 9);
     }
 }
