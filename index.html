@@ -2339,6 +2339,7 @@
     /* Walking speed card: the slider, then "Adjust to how I walk" under a hairline; its privacy promise in full-strength text */
     .set-group > .set-pad { padding: 12px 16px; }
     .set-line { border-top: .5px solid var(--hair); }
+    .set-row.set-info { cursor: default; align-items: flex-start; } /* text only (Privacy): nothing to tap */
     .set-reset.set-line { border-radius: 0; }
     .set-reset.set-line:last-child { border-radius: 0 0 20px 20px; }
     .set-private { color: var(--bar-text); }
@@ -2763,6 +2764,17 @@
       <p class="set-foot" id="pricingStorageStatus" role="status" hidden></p>
       <p class="set-foot" id="searchHistoryStatus" role="status" hidden></p>
 
+      <h2 class="set-head" id="privacyHead">Privacy</h2>
+      <div class="set-group" role="group" aria-labelledby="privacyHead">
+        <div class="set-row set-info">
+          <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" /><path d="M8.3 8.3a5.2 5.2 0 0 0 0 7.4M15.7 8.3a5.2 5.2 0 0 1 0 7.4M5.4 5.4a9.3 9.3 0 0 0 0 13.2M18.6 5.4a9.3 9.3 0 0 1 0 13.2" /></svg></span>
+          <span class="set-text"><b>Sharing your trip live</b><small>Only when you tap Share live while following a journey. Anyone with the link sees the journey, where you are on it (walking, on which ride, the last stop passed) and when you arrive, with any delay; your rough position (within about 500 m) only if you switch it on. Never your name or exact location. It ends when you tap Stop sharing or close the journey, 30 minutes after you arrive, and after 12 hours at the latest; the server keeps it in memory only, and nothing once it has ended.</small></span>
+        </div>
+        <button class="set-reset set-line" id="liveShareStop" type="button" hidden>Stop sharing your trip</button>
+        <div class="set-row set-info set-line">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 15V3.5M12 3.5L8 7.5M12 3.5l4 4M5 12.5V20h14v-7.5" /></svg></span>
+          <span class="set-text"><b>Sharing a journey</b><small>Share sends the journey (its two ends, time, rides and description) to the journey planner's server, which keeps it under a short link for 400 days. Nothing about you goes with it.</small></span>
+        </div>
       </div>
 
       <h2 class="set-head" id="savedPlacesHead">Saved places</h2>
