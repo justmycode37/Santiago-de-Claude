@@ -1,12 +1,12 @@
 # Back, the address and reloads
 
-Anything that opens over the map is a **layer**, and every layer has a **history entry of its own**. That covers the search, a planned trip, one of its journeys, a step of it, following it, the time picker, a place list and card, a category, the menu, a popup on the map, waiting for a tap on the map (a pin, Home), Settings and its pages, the list of disruptions, the intro demo, the 3D station view, and the add-ons' event page, scan and fares dialog. So:
+Anything that opens over the map is a **layer**, and every layer has a **history entry of its own**. That covers the search, a planned trip, one of its journeys, a step of it, following it, the time picker, a place list and card, a category, the menu, a popup on the map, waiting for a tap on the map (a pin, Home), Settings and its pages, the list of disruptions, the intro demo, the 3D station view, the page of a trip shared live, and the add-ons' event page, scan and fares dialog. So:
 
 - **Back closes the top layer, one at a time.** At the bare map, Back leaves the app.
 - **A close button (✕, "back to the list", Escape, a tap on the map) leaves the same history as Back would have.** The page goes back in the history itself, so you never meet an entry for something already closed.
 - **Forward opens again** what the entry had, where that can be done (see [below](#what-reopens)).
 - **A reload keeps your place.** You get the same Settings page, event page or place card, and the same trip planned again with the same journey open. If you had pressed Start, it is followed again.
-- **The address says where you are**: `#settings`, `#settings/language`, `#settings/addons`, `#event/<id>`. While one journey is on show, the address is its shared link `#r=…` (the [shared-journey format](../src/shared-journey.ts), the same one Share sends). Copying the address therefore copies the journey.
+- **The address says where you are**: `#settings`, `#settings/language`, `#settings/addons`, `#event/<id>`. While one journey is on show, the address is its shared link `#r=…` (the [shared-journey format](../src/shared-journey.ts), the same one Share sends). Copying the address therefore copies the journey. A trip followed live keeps its link, `#live=<id>` ([live-share.md](live-share.md)).
 
 ## The mechanism
 
@@ -56,7 +56,7 @@ L.out();            // it gave way under layers that stay open: only its entry g
 
 For add-ons, `ctx.layer(kind, spec)` and `ctx.readAddress(rank, read)` do the same, and both are undone when the add-on is switched off ([extensions.md](extensions.md)): only its own layers go, and Settings over them stays. Add-ons start after the page does. Until `settle()`, a reload's layers and a link that belong to an add-on wait for it. A link to an add-on that is off opens Settings › Add-ons and offers to get it (`onUnclaimed`).
 
-The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#journey=`, `?kante`, `?dev`, `?intro`, `?ar…` and the manifest's `start_url`.
+The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#journey=` (and `#live=`), `?kante`, `?dev`, `?intro`, `?ar…` and the manifest's `start_url`.
 
 ## What reopens
 
@@ -70,7 +70,7 @@ The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#jou
 
 When the journey isn't offered any more, the trip's list opens with a note. A [saved journey](search-history.md#saved-journeys) opens the same way, as the trip with that journey open above its list. A trip planned from *Your location* waits up to 5 s for a fix.
 
-**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, scan and the fares dialog. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey.
+**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, scan, the fares dialog and the page of a trip shared live. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey.
 
 ## Android back preview
 

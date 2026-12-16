@@ -558,6 +558,9 @@ leads to the app at `#s=<id>`, which asks the engine for the journey and plans i
 by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
 description). Links from before (`#journey=`) still open.
 
+While a journey is followed, **Share live** sends a link that follows the trip instead: where the traveller is on it
+and when they arrive, live, until it ends ([live-share.md](live-share.md)).
+
 ## Where a trip starts: `planOrigin()` (`src/app/state.ts`), `startJourney()` (`src/app/pill.ts`)
 
 The start picked, else where you are, else the map's centre ("Map centre"). Two cases are not planned from the
