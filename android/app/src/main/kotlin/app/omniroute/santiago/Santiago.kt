@@ -408,12 +408,15 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
             if (sports) {
                 val selectedSport = panel
                 val next = selectedSport.transport
-                SportsSheet(addon == "mtb", model.center, mapBounds, { model.trails = it }, { model.choose(it) },
-                    { model.back() }, { model.classic() }, Modifier.fillMaxSize(), fix?.point, mapTap,
-                    onFit = { model.fitArea(it) }, onEnds = { a, b -> skiFrom = a; skiTo = b },
-                    onHeight = { sportsHeight = it }, trip = selectedSport.sportsTrip,
-                    onTransport = if (next == null) null else { { model.transportConnection(selectedSport) } },
-                    transportTime = next?.let { formatted(it.dep, "HH:mm") }.orEmpty())
+                key(selectedSport.sportsMemory) {
+                    SportsSheet(addon == "mtb", model.center, mapBounds, { model.trails = it }, model::sportDirections,
+                        { model.back() }, { model.classic() }, Modifier.fillMaxSize(), fix?.point, mapTap,
+                        onFit = { model.fitArea(it) }, onEnds = { a, b -> skiFrom = a; skiTo = b },
+                        onHeight = { sportsHeight = it }, trip = selectedSport.sportsTrip,
+                        onTransport = if (next == null) null else { { model.transportConnection(selectedSport) } },
+                        transportTime = next?.let { formatted(it.dep, "HH:mm") }.orEmpty(),
+                        memory = selectedSport.sportsMemory)
+                }
             } else if (panel != null && !exploring) {
                 BottomPanel(model, panel, follow, usable,
                     if (side) Modifier.align(Alignment.CenterStart).width(pane).fillMaxHeight()

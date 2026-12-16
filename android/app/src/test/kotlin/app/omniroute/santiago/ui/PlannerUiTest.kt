@@ -229,6 +229,65 @@ class PlannerUiTest {
         }
     }
 
+    @Test fun aTripToTheSlopesReturnsToTheSameAreaOverTheOriginalJourney() {
+        ui.runOnIdle { model.origin = bern; model.choose(zurich) }
+        awaitPlan()
+        val original = model.plan
+        val session = Panel.Addon("ski")
+        ui.runOnIdle {
+            model.settings.addon("ski", true)
+            model.push(session)
+            assertNotNull(session.sportsMemory)
+            model.sportDirections(bern)
+            assertEquals(Panel.Results, model.panel)
+        }
+        awaitPlan()
+        ui.runOnIdle { model.updateTime(1_800_000_000, false) }
+        awaitPlan()
+        ui.runOnIdle {
+            model.closeResults()
+            assertSame(session, model.panel)
+            assertEquals(zurich, model.destination)
+            assertEquals(original, model.plan)
+            assertNull(model.time)
+            model.back()
+            assertEquals(Panel.Results, model.panel)
+            assertEquals(original, model.plan)
+        }
+    }
+
+    @Test fun cancellingLocationOrPickingAManualStartKeepsTheBikeAreaButASeparateTripDoesNot() {
+        val session = Panel.Addon("mtb")
+        ui.runOnIdle {
+            model.settings.addon("mtb", true)
+            model.push(session)
+            model.sportDirections(zurich)
+            assertNotNull(model.waitingFor)
+            model.back()
+            assertSame(session, model.panel)
+            model.sportDirections(zurich)
+            model.locationDenied()
+            assertEquals(Panel.Search(true), model.panel)
+            model.back()
+            assertSame(session, model.panel)
+            model.sportDirections(zurich)
+            model.locationDenied()
+            model.choose(bern, start = true)
+        }
+        awaitPlan()
+        ui.runOnIdle {
+            model.back()
+            assertSame(session, model.panel)
+            assertNull(model.destination)
+            assertNull(model.origin)
+            model.origin = bern
+            model.sportDirections(zurich)
+            model.choose(bern)
+            model.back()
+            assertNull(model.panel)
+        }
+    }
+
     @Test fun missingFixUsesTheChosenMapCentreBeforeFlyingToTheDestination() {
         val chosen = coord(46.951, 7.442)
         ui.runOnIdle {

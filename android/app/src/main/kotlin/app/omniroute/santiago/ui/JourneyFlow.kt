@@ -59,7 +59,7 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                 loading = model.loading, lessOutside = prefs.lessOutside, arriveBy = model.arriveBy,
                 stepFree = prefs.needsStepFree,
                 onLessOutside = { settings.update(prefs.copy(lessOutside = it)); model.route() },
-                onClose = { model.resetRoute() }, onOnboard = { model.push(Panel.Onboard) },
+                onClose = model::closeResults, onOnboard = { model.push(Panel.Onboard) },
                 from = origin, to = destination, onFilters = { model.push(Panel.Options) },
                 onCollapse = { model.collapse(); model.move(fit = true) },
                 collapsed = model.sheetFraction <= .18f, onExpand = model::expand,

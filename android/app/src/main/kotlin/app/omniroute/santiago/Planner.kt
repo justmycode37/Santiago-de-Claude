@@ -26,6 +26,7 @@ import app.omniroute.santiago.map.*
 import app.omniroute.santiago.search.*
 import app.omniroute.santiago.sharing.*
 import app.omniroute.santiago.sports.SportsTripRequest
+import app.omniroute.santiago.sports.SportsSheetMemory
 import app.omniroute.santiago.storage.*
 import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.system.hasLocation
@@ -55,7 +56,10 @@ internal sealed interface Panel {
                        val fromQuay: Quay? = null, val toQuay: Quay? = null,
                        val fromPoint: StationPoint? = null, val toPoint: StationPoint? = null) : Panel
     data class Addon(val id: String, val selected: Place? = null, val sportsTrip: SportsTripRequest? = null,
-                     val transport: Journey? = null, val hikeId: String? = null) : Panel
+                     val transport: Journey? = null, val hikeId: String? = null) : Panel {
+        // One panel owns one in-memory route, independent of later visits to this add-on.
+        val sportsMemory = if (id == "ski" || id == "mtb") SportsSheetMemory() else null
+    }
     data object Results : Panel
     data object Details : Panel
     data object Nearby : Panel
@@ -255,7 +259,10 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun saveTask() {
-        if (!ready) return
+        if (ready) taskStore.schedule(snapshot())
+    }
+
+    private fun snapshot(): SessionSnapshot {
         val saved = SessionSnapshot.newBuilder().setKey(taskKey).setSavedAtMs(System.currentTimeMillis())
             .setCenter(center).setZoom(zoom).setBearing(bearing).setTilt(tilt)
             .setArriveBy(arriveBy).setSheetFraction(sheetFraction).setOnLine(onLine)
@@ -283,12 +290,12 @@ internal class Planner @JvmOverloads constructor(
                 highlightedLeg?.let(saved::setFocusedLeg)
             }
         }
-        taskStore.schedule(saved.build())
+        return saved.build()
     }
 
     fun discardTask() { taskStore.schedule(null) }
 
-    internal fun restoreTask(state: SessionSnapshot) {
+    internal fun restoreTask(state: SessionSnapshot, returningPanels: List<Panel>? = null) {
         if (state.hasCenter() && state.center.lat in -90.0..90.0 && state.center.lon in -180.0..180.0) {
             center = state.center
             zoom = state.zoom.takeIf { it in 1.0..23.0 } ?: 13.0
@@ -319,6 +326,13 @@ internal class Planner @JvmOverloads constructor(
                 if (System.currentTimeMillis() - lastRefreshMs > 75_000L && selection.legsList.any { it.hasRide() })
                     liveStaleAt = lastRefreshMs
             }
+        }
+        if (returningPanels != null) {
+            // Navigation inside this process retains the original panel objects.
+            // A change to routing settings takes effect when its results become visible.
+            stack.addAll(returningPanels.filterNot { it == Panel.FollowRide && Follow.state.value == null })
+            sheetFraction = state.sheetFraction
+            return
         }
         for (saved in state.pagesList.take(24)) {
             val page = saved.restorePage() ?: break
@@ -358,10 +372,16 @@ internal class Planner @JvmOverloads constructor(
         }
     }
 
-    fun back(): Boolean {
+    fun back(): Boolean = pop()
+
+    private fun pop(choosingStart: Boolean = false): Boolean {
         if (explorer.back()) return true
-        if (pinTarget != null) { pinTarget = null; pinRole = null; return true }
-        if (waitingFor != null) { waitingFor = null; locateTimeout?.cancel(); return true }
+        if (pinTarget != null || waitingFor != null) {
+            if (pinTarget != null) { pinTarget = null; pinRole = null }
+            else { waitingFor = null; locateTimeout?.cancel() }
+            if (panel == null) returnToSport()
+            return true
+        }
         val old = panel ?: return false
         if (old == Panel.Intro) settings.completeIntro()
         stack.removeAt(stack.lastIndex)
@@ -392,6 +412,8 @@ internal class Planner @JvmOverloads constructor(
             is Panel.Info -> { pinJob?.cancel(); pins = emptyList() }
             else -> Unit
         }
+        if (!choosingStart && (old == Panel.Results || old is Panel.Search && old.start && panel == null)
+            && returnToSport()) return true
         if (panel is Panel.Search) pins = searchReply?.items.orEmpty()
         (panel as? Panel.Info)?.let { pins = listOf(it.place) }
         if (old is Panel.TripInfo || old == Panel.Details || old is Panel.Station || old is Panel.Board) {
@@ -412,7 +434,7 @@ internal class Planner @JvmOverloads constructor(
         if (destination == null || editingGuidance) return
         // Hide the stale option immediately even if getting a fresh GPS fix
         // requires another permission request.
-        home()
+        clearForPlan(destination)
         route()
     }
 
@@ -421,7 +443,7 @@ internal class Planner @JvmOverloads constructor(
             (next.options() to next.lessOutside) != routingPreferences()
         settings.update(next)
         if (replan) {
-            home()
+            clearForPlan(destination)
             route()
         } else back()
     }
@@ -453,7 +475,43 @@ internal class Planner @JvmOverloads constructor(
         previousConnection = null
     }
 
+    private data class SportReturn(val to: Place, val state: SessionSnapshot, val panels: List<Panel>)
+    private var sportReturn: SportReturn? = null
+
+    /** A transport search from a ski or MTB card is temporary. Keep just one
+     * return point in this process, including the plan underneath a mountain connection. */
+    fun sportDirections(place: Place) {
+        val sport = panel as? Panel.Addon ?: return
+        if (sport.sportsMemory == null) return
+        val previous = SportReturn(place, snapshot(), stack.toList())
+        choose(place)
+        sportReturn = previous
+    }
+
+    private fun clearForPlan(to: Place?) {
+        val returning = sportReturn?.takeIf { to != null && samePlace(it.to, to) }
+        home()
+        sportReturn = returning
+    }
+
+    private fun returnToSport(): Boolean {
+        val previous = sportReturn ?: return false
+        val sport = previous.panels.last() as Panel.Addon
+        sportReturn = null
+        if (settings.addons[sport.id] != true) return false
+        home()
+        restoreTask(previous.state, previous.panels)
+        gesture()
+        move(center, zoom, bearing, tilt, animate = false)
+        return true
+    }
+
+    fun closeResults() {
+        if (sportReturn != null && panel == Panel.Results) back() else resetRoute()
+    }
+
     fun home() {
+        sportReturn = null
         explorer.close()
         if (stack.any { it is Panel.Addon && (it.id == "events" || it.id == "places") })
             settings.captureCommunitySettings(getApplication())
@@ -532,7 +590,7 @@ internal class Planner @JvmOverloads constructor(
             Locate.Start, is Locate.PlanStart -> {
                 origin = null
                 onboard = null
-                if (panel is Panel.Search) back()
+                if (panel is Panel.Search) pop(choosingStart = true)
                 if (destination != null) route() else move(last.point, 16.0)
             }
             Locate.Nearby -> { move(last.point, 15.5); push(Panel.Nearby) }
@@ -623,7 +681,7 @@ internal class Planner @JvmOverloads constructor(
         gesture()
         val keepHike = hikePins?.takeIf { it.includes(if (start) destination else place) }
         val trail = if (hikePins == null || keepHike != null) trails else emptyList()
-        home()
+        clearForPlan(if (start) destination else null)
         if (start) {
             origin = place
             onboard = null
@@ -643,7 +701,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun chooseOnMap(search: Panel.Search) {
-        back()
+        pop(choosingStart = search.start)
         pinTarget = search.start
         pinRole = search.role
     }
@@ -750,7 +808,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun fromRide(ref: OnboardRef, label: String) {
-        home()
+        clearForPlan(destination)
         onboard = ref
         onLine = label
         origin = null
@@ -827,7 +885,7 @@ internal class Planner @JvmOverloads constructor(
         // A later location fix or a change of options can trigger another plan to the same trailhead.
         val hike = hikePins?.takeIf { it.includes(to) }
         val routeLines = trails
-        home()
+        clearForPlan(to.takeIf { shared == null })
         if (hike != null) {
             hikePins = hike
             trails = routeLines

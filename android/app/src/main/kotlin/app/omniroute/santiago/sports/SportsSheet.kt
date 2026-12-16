@@ -81,6 +81,9 @@ data class SportsMapTap(val id: Long, val at: Coord)
  * @param trip a journey's way on skis or by bike to show (SportsTripPlanner): a new `id` opens it.
  * @param deviceFix the device's latest fix (time, accuracy, speed), for measuring your speed when you have switched that on.
  *   Better: feed every fix app-wide to `SportsSpeed.of(context, sport).take(fix)`, so it measures with the sheet closed too.
+ * @param memory what this panel keeps while it is away (a journey checked by transit, then Back): pass the same object each
+ *   time the same panel comes back, and the area, filters, pick, route and chosen alternative are shown again; a `trip`
+ *   already acted on is not opened again.
  */
 @Composable
 fun SportsSheet(
@@ -101,6 +104,7 @@ fun SportsSheet(
     trip: SportsTripRequest? = null,
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
+    memory: SportsSheetMemory? = null,
 ) {
     val context = LocalContext.current
     val sport = if (bike) Sport.BIKE else Sport.SKI
@@ -109,16 +113,24 @@ fun SportsSheet(
         SportsController(
             sport, SportsRepository.of(context), SportsStore.of(context), scope, if (bike) null else LiftRadar(LiftRadarFetcher()),
             SportsSpeed.of(context, sport),
-        )
+        ).also { c -> memory?.take(sport)?.let(c::restore) }
     }
+    val mem by rememberUpdatedState(memory)
     LaunchedEffect(deviceFix) { deviceFix?.let { controller.speed?.take(it) } }
     LaunchedEffect(trip?.id) {
         val t = trip ?: return@LaunchedEffect
+        // (already acted on before the sheet left and came back: what was chosen since stays)
+        if (mem?.tripId == t.id) return@LaunchedEffect
         // (the list of areas first: read from the app's files)
         while (controller.indexState == Load.LOADING) kotlinx.coroutines.delay(20)
-        controller.openTrip(t)
+        if (controller.openTrip(t)) mem?.tripId = t.id
     }
-    DisposableEffect(controller) { onDispose { controller.closeArea() } }
+    DisposableEffect(controller) {
+        onDispose {
+            mem?.saved = controller.snapshot()
+            controller.closeArea()
+        }
+    }
     val links = LocalUriHandler.current
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     val routes by rememberUpdatedState(onRoutes)
@@ -178,7 +190,7 @@ fun SportsSheet(
         val maxPx = with(density) { maxH.toPx() }
         val peekPx = with(density) { 132.dp.toPx() }.coerceAtMost(maxPx * .5f)
         val detents = remember(maxPx, peekPx) { floatArrayOf(peekPx, maxPx * .5f, maxPx * .92f) }
-        var detent by rememberSaveable { mutableIntStateOf(1) }
+        var detent by rememberSaveable { mutableIntStateOf(memory?.detent?.coerceIn(0, 2) ?: 1) }
         var heightPx by remember { mutableFloatStateOf(0f) }
         if (heightPx == 0f) heightPx = detents[detent.coerceIn(0, 2)]
         val limit = maxPx * .95f
@@ -189,7 +201,10 @@ fun SportsSheet(
                 animate(heightPx, detents[1]) { v, _ -> heightPx = v }
             }
         }
-        LaunchedEffect(detent, maxPx) { onHeight(with(density) { detents[detent.coerceIn(0, 2)].toDp() }) }
+        LaunchedEffect(detent, maxPx) {
+            mem?.detent = detent
+            onHeight(with(density) { detents[detent.coerceIn(0, 2)].toDp() })
+        }
         Surface(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(density) { heightPx.coerceIn(peekPx, limit).toDp() }).imePadding(),
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
