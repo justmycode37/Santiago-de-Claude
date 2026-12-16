@@ -32,6 +32,10 @@ console.log('on the journeys list');
   a = shownOnVisit(a!);
   check(due(a) && due(shownOnVisit(a)) && !due({ ...a, shown: MAX_VISITS }), 'unanswered, it is shown on up to three visits');
   check(!onList({ ...a, shown: MAX_VISITS }, false).show, 'then it is left alone');
+  // the third visit counts its showing (shown: 3): the list drawn again a few seconds later keeps the card being answered
+  const last = onList({ ...a, shown: MAX_VISITS - 1 }, false);
+  check(last.show && last.keep!.shown === MAX_VISITS && onList(last.keep, true).show, 'the last visit keeps its card until it is answered');
+  check(!onList(closed(last.keep!, 'done'), true).show, 'and not after');
 }
 
 console.log('answered and skipped');

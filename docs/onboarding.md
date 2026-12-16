@@ -23,7 +23,8 @@ Nothing in the introduction waits on the demo: it can be skipped, and a demo tha
    acts is playing; its button reads "Skip the demo" and becomes "Continue" on arrival. The back gesture also leads on.
 3. **Open the map**: the location prompt comes only now (the welcome page says it is next, where it will be asked).
 
-Finishing it (or skipping it) writes `onboarding` = `done` and `first-answers` = pending (below). Nothing else is kept.
+Finishing it (or skipping it) writes `onboarding` = `done` and, the first time, `first-answers` = pending (below).
+Nothing else is kept.
 
 ## The two questions, after the first journey search
 
@@ -31,22 +32,25 @@ Finishing it (or skipping it) writes `onboarding` = `done` and `first-answers` =
 `tools/test_first_answers.mts`). A small card above the journeys (the list to choose from, or the one journey when
 there is no list), once a journey has been searched:
 
-1. **Walking speed**: the five speeds of Settings (`walkKmh`) as one-tap chips, "Adjust to how I walk" (`autoSpeed`)
+1. **Walking speed**: the five speeds of Settings (`walkKmh`) as one-tap chips (pressed buttons in a group), "Adjust to how I walk" (`autoSpeed`)
    as a switch beside them, and Next. A tap on a speed answers and goes on.
 2. **Access needs**: `wheelchair`, `stepFree`, `fewerStairs`, `noEscalators`, `lowVision`, as toggles. A stricter need
    shows the milder ones as included, as in Settings. **Done** closes it; nothing switched on is a fine answer.
 
 **Skip** (both steps) closes it too. Every answer is written straight into the settings (`SETTINGS.set`), the same
-keys as when the questions were in the introduction, so nothing stored changed.
+keys as when the questions were in the introduction, so nothing stored changed. When the card closes and the answers
+changed how journeys are planned (speed, access needs), the journey on show is planned again, as when Settings closes;
+the focus goes on to the first journey.
 
 - **Who is asked**: only a device that has just finished the introduction (`first-answers` = `pending`, written by
-  `finish()`, also when it is shown again from Settings). A device that answered them in the introduction of the
+  `finish()` the first time; shown again from Settings, it leaves what was answered or skipped). A device that answered them in the introduction of the
   version before has no `first-answers` and is never asked; `?intro=0` and links that skip the introduction do not
   ask either.
 - **Not answered**: the card comes back on up to 3 visits (`MAX_VISITS`), then it is left alone; `done` and `skipped`
-  are final. The settings are always there to change.
-- The list is drawn again every few seconds, so the card is built from its step (kept in memory), and a tap keeps the
-  focus on the same chip.
+  are final. A visit that showed it keeps it until it is answered (also its last), and once closed it stays closed for
+  the visit even when storage cannot be written. Not while a journey is followed. The settings are always there.
+- The list is drawn again every few seconds (in German, French and Italian every time), so the card is built from its
+  step (kept in memory), and whatever part of it had the focus has it again after each drawing (`data-fa`).
 
 ## Files
 

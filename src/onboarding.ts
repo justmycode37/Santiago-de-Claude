@@ -632,8 +632,11 @@ function release() {
 }
 
 function finish() {
+  // the two questions come after the first journey search (first-answers.ts): asked for when the introduction is
+  // finished for the first time, not when it is shown again (what was answered or skipped then stays so)
+  const first = ONBOARDING_KEY.get() !== 'done';
   ONBOARDING_KEY.set('done');
-  ASKED_KEY.set(afterIntroduction()); // (the two questions come after the first journey search: first-answers.ts)
+  if (first && !ASKED_KEY.get()) ASKED_KEY.set(afterIntroduction());
   // ?intro has done its work: a reload shows the app
   try {
     const u = new URL(location.href);

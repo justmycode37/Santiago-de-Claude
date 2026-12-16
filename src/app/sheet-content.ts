@@ -45,7 +45,7 @@ import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { announce, focusOn } from '../announce.ts';
 import { LAYERS } from '../layers.ts';
-import { answersCard } from './first-answers-card.ts';
+import { answersCard, answersFocus, restoreAnswersFocus } from './first-answers-card.ts';
 import { rememberMode } from './time-picker.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
@@ -1137,7 +1137,9 @@ function renderBody() {
   if (!sheet.focus) jBody.style.paddingBottom = '';
   const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
   const top = sc.scrollTop;
+  const fa = answersFocus(); // (a chip of the questions' card had the focus: it has it again in the card drawn anew)
   jBody.replaceChildren(buildBody());
+  restoreAnswersFocus(fa);
   // the prices of the rows in sight are asked for (the fare service: journey-fares.ts); none when no list is on show
   observeRows(jBody, journey.list && journey.options ? journey.options : null);
   const fresh = journey.list && !!journey.options && journey.options !== bodyFor;

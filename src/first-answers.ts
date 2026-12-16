@@ -4,8 +4,8 @@
 //
 // The answers themselves go into the settings as before (walkKmh, autoSpeed, wheelchair, stepFree, fewerStairs,
 // noEscalators, lowVision: settings.ts). Only whether the card is still to be shown is kept here, under
-// `first-answers`: written `pending` when the introduction is finished (also when it is shown again from Settings),
-// so a device that used the app before this version, which answered them in the introduction, is never asked.
+// `first-answers`: written `pending` when the introduction is finished for the first time (not when it is shown again
+// from Settings: what was answered or skipped stays so), so a device that used the app before this version, which answered them in the introduction, is never asked.
 import { jsonKey } from './store.ts';
 
 /** pending: to be asked; done: answered; skipped: not wanted (the settings have them all the same). */
@@ -36,8 +36,10 @@ export const shownOnVisit = (a: Asked): Asked => ({ ...a, shown: a.shown + 1 });
 export const closed = (a: Asked, how: 'done' | 'skipped'): Asked => ({ ...a, state: how });
 
 /** The journeys' list is being drawn: whether the card goes in it, and what is kept for it. `counted`: this visit has
- *  counted its showing already. */
+ *  counted its showing already, so the card stays until it is answered, also when that showing was its last
+ *  (shown: MAX_VISITS) and the list is drawn again meanwhile. */
 export function onList(a: Asked | null, counted: boolean): { show: boolean; keep: Asked | null } {
+  if (counted) return { show: !!a && a.state === 'pending', keep: null };
   if (!due(a)) return { show: false, keep: null };
-  return { show: true, keep: counted ? null : shownOnVisit(a!) };
+  return { show: true, keep: shownOnVisit(a!) };
 }
