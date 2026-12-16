@@ -171,18 +171,11 @@ whose `GetMeta.features` list `reverse-poi` do the first step.
 
 ## Rebuilding
 
-The server maps two files in `data/built`. The `search-places` step builds `search-places.bin` from each
-selected region's extracts, registers, names and optional pictures. The `search` step builds `search.bin`
-from the timetable and that places cache. A timetable change rebuilds only the station file.
-`kante build --only search` also refreshes a missing or stale places file. Ship the two files together
-with their manifest. The server falls back to station names if the search cache is stale.
-
-Select regions with `--regions ch,de,at`. Switzerland and Liechtenstein share one index. Germany has
-one per state when files use Geofabrik names or the corresponding two-letter state codes. Austria has
-one national index. Keep each map area once, for example either a state or all its district extracts.
-Each index has its own lists for common prefixes. Bounded searches skip indexes whose data lie outside
-the requested box. A position without a box still allows a match in another country. The inputs per region are in
-[BUILD.md](BUILD.md), "Regions and the raw layout"; Germany and Austria below.
+The server maps `data/built/search-places.bin` (region extracts, registers, names, optional pictures) and `search.bin`
+(timetable + places cache); timetable changes rebuild only `search.bin`, `kante build --only search` refreshes stale
+places, and stale caches fall back to stations. `--regions ch,de,at` builds one index for CH+LI, one per DE state
+(Geofabrik/state code; avoid overlapping state + district extracts), and one for AT; bounded queries skip non-overlapping
+indexes while unbounded queries allow cross-border matches ([BUILD.md](BUILD.md)).
 
 The index also reads Wikidata's photos and logos,
 `raw/wikidata/pictures.tsv` (`scripts/fetch-data.sh --wikidata`). `kante wikidata-wanted` lists the Wikidata items
@@ -199,34 +192,10 @@ Without it the index is built as before, with OpenStreetMap's photos only.
 
 ## Germany and Austria
 
-Each region searches its own station/map vocabulary and merges results by query country/town/postcode and proximity
-(equal footing when no location is given):
-- **Stations**: searched by shown name, `NAME_OTHER_FEED`, and `NAME_AS_WRITTEN` + town (`Hbf` = `Hauptbahnhof`,
-  `Bf` = `Bahnhof`). Town queries rank the rail hub first; prominence uses fixed calibration (CH 2026 peak 16,134
-  weighted dep/day) so joining feeds does not rescale CH rankings.
-- **Spatial & addresses**: near a centre, nearest mapped points select local indexes while other regions contribute
-  matches within 25 km (or stations within 750 m of leading local stop); boxes filter per index. DE registers merge
-  with OSM points within 50 m (filling missing postcodes, preserving map number case, normalising `"Str."` and
-  municipal titles). Liechtenstein is separated from CH by a ~100 m OSM polygon (`search/src/country.rs`).
-
-### Measuring
-
-Generate source-sampled eval suites (keep outputs outside the repo) and run `dach-eval` / `station-eval`
-(`KANTE_EVAL_MISSES=1` prints misses; `compare` and `memory` subcommands compare two indexes):
-
-```sh
-uv run --no-project --python 3.12 --with osmium python -I tools/search-eval/dach.py de "$DE" \
-  "$OSM/berlin-latest.osm.pbf" "$OSM/bremen-latest.osm.pbf" "$OSM/freiburg-regbez-latest.osm.pbf" \
-  --gtfs "$RAW/de/gtfs/delfi.zip" --swiss "$RAW/gtfs/gtfs.zip"
-uv run --no-project --python 3.12 --with osmium python -I tools/search-eval/dach.py at "$AT" \
-  "$OSM/austria-latest.osm.pbf" --gtfs "$RAW/at/gtfs/mvo-rail.zip"
-cd kante/engine
-cargo run --locked --release -p kante-search --example dach-eval -- "$DE" \
-  "$OSM/berlin-latest.osm.pbf" "$OSM/bremen-latest.osm.pbf" "$OSM/freiburg-regbez-latest.osm.pbf"
-cargo run --locked --release -p kante-search --example dach-eval -- "$AT" "$OSM/austria-latest.osm.pbf"
-cargo build --locked --release -p kante-search --example station-eval
-```
-
-Baseline (Dec 2026, `search-v14`): `dach-eval` strict top-3 DE 422/450 (93.8%), AT 396/440 (90.0%); busiest stations
-first/top-3 DE 1,552/1,585 & 1,585/1,585, AT 458/458. Swiss `same.py` (373 Search / 300 Reverse): CH-only matches
-346/373 Search (27 deliberate improvements) & 300/300 Reverse; DACH matches 311/373 & 288/300 (border additions).
+Regions search their own vocabularies and merge by country/town/postcode and proximity (equal footing without location):
+- **Stations**: indexed by shown name, `NAME_OTHER_FEED`, and `NAME_AS_WRITTEN` + town (`Hbf` = `Hauptbahnhof`,
+  `Bf` = `Bahnhof`). Town queries rank the rail hub first; fixed prominence calibration (CH 2026 peak 16,134 weighted
+  dep/day) keeps CH rankings stable across joins.
+- **Spatial & addresses**: near a centre, nearest mapped points pick local indexes while other regions contribute within
+  25 km (stations <= 750 m of leading local stop); boxes filter per index. DE registers merge with OSM <= 50 m (filling
+  missing postcodes, keeping number case, normalising `"Str."`/municipal titles); LI uses a ~100 m polygon (`country.rs`).

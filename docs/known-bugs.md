@@ -94,31 +94,19 @@ says why not; each says by which commit.
 
 ## Germany and Austria
 
-Known gaps in the three-country planner ([regions.md](regions.md)); CH-only unaffected unless noted.
-
-- **Timetable & join ([JOIN.md](../kante/docs/JOIN.md))**:
-  - Some cross-border bus/on-demand pairs (300 m–1 km apart or needing a cut on a CH trip) and night trains cut outside DACH can show twice.
-  - Many AT rail calls (Salzburg, Innsbruck, etc.) and DE station-level calls (Hamburg, Köln, Frankfurt Hbf) lack platform codes.
-  - Line 49B and ~1,742 Wiener Linien trips are missing from MVO's Eastern Region set.
-  - DELFI stop-to-stop type-1 guarantees overruled by line-pair type-2 rows stay guaranteed (line-pair type-2 rows are not imported).
-  - 10 piece patterns (54 trips) have two calls inside CH on days the CH feed lacks; a vehicle leaving and re-entering CH can be boarded again as two rides.
-  - Liechtenstein search boundary is simplified to ~100 m (`search/src/country.rs`) rather than using `kante_core::region::Territory`.
-- **Live data**:
-  - Cancelling a losing alias stretch marks stops skipped rather than ending the ride on the winning trip (needs per-hop cancellation).
-  - Impossible calls dropped during DELFI import cannot be matched by call-numbered RT updates; carried platforms have no source field and `Due` still shows the trip's own stop.
-- **Routing**:
-  - Pattern scan keeps only the earliest vehicle even if a later one continues seated (`a_later_vehicle_goes_on_where_the_earlier_does_not`, ignored; also in `main`).
-  - `LmRow` `u16` 1 s landmark distances saturate at 18.2 h (4 s units + main SCC landmarks would fit DACH).
-  - Long cross-network plans (Zürich HB → Wien Hbf, 4 h window) take 530–685 ms single-threaded; `raptorindex.bin` build peaks at 5.2 GB heap.
-- **Search ([SEARCH.md](../kante/docs/SEARCH.md))**:
-  - `search-places` build peaks at 8.3 GB heap (11.6 GiB RSS); 33/1,585 busy DE station names rank 2nd/3rd when multiple stations share a name; country list is hardcoded in `search/src/country.rs`; Bavaria lacks official address registers; CH warm latency +~8% on combined index.
-- **Terrain, walks, links & shapes**:
-  - DE+AT `terrain.bin` is 2.4 GB of `f32` (lossless `i16` half-metres would be 1.5 GB); 3-country builds must include CH DEM URL; CH slopes from 3-country store differ in bytes from CH-only.
-  - `LatLon::xy()` still used in `link/src/doors.rs`, `osm/src/build.rs`, and 2 QA tools (17–19% east–west skew in north DE).
-  - 41 shape hops detour (> 5x straight + 6 km) because matcher caps time, not distance; `shapes-net`/`shapes`/`links` build heaps can be ~halved.
-- **Serving & deploying**:
-  - 3-country served set is 18 GB (CH grew 2.7 → 3.5 GB); `doors.bin` loads 67 MB on heap; cold build 74 min near 12 GB cap; 1 GB host needs lower `KANTE_PLAN_SLOTS` for 8 concurrent `Plan`s; `deploy/` is still CH-only; 4 Swiss border-walk side-of-street flips and `Vehicles` ordering diffs with DE/AT loaded.
-- **App**:
-  - DE/AT platform tiles lack inferred bearings, sector signs, and outlines; Swiss stops stay on `platforms.bin`; border views wait for tap before loading missing foreign tiles.
-  - Metro shares `tram` in `kindOfMode` (`src/vehicle-kind.ts`); needs its own kind/icon/word.
-  - Outside map ([map-terrain.md](map-terrain.md)): satellite lacks 3 plain-style icons and falls back to plain map silently where swisstopo has no photos; `glTexSubImage2D` offset warning on map↔satellite toggle (also in CH); ~215–240 ms first border-join frame at 4x CPU; no rock/scree, flat block buildings, sparse low zooms, border relief tiles go through main thread, untested on real phone.
+Known gaps in the three-country planner ([regions.md](regions.md)); CH-only unaffected unless noted:
+- **Timetable & join ([JOIN.md](../kante/docs/JOIN.md))**: some cross-border bus/night-train pairs duplicate; many AT/DE
+  station-level calls lack platform codes; MVO Eastern Region misses line 49B & ~1,742 Wiener Linien trips; DELFI
+  line-pair type-2 rows do not overrule stop type-1 guarantees; 10 piece patterns (54 trips) have two CH calls on days
+  CH lacks; LI search boundary is a ~100 m polygon rather than `Territory`.
+- **Live data**: cancelling a losing alias skips stops rather than ending on the winning trip; pruned DELFI calls miss
+  call-numbered RT updates; carried platforms have no source field and `Due` shows the trip's own stop.
+- **Routing & search**: pattern scan keeps earliest vehicle even if a later one stays seated (`main` too); long DACH
+  plans take 530–685 ms single-threaded; 33/1,585 busy DE stations rank 2nd/3rd; Bavaria lacks official address registers;
+  country list hardcoded in `search/src/country.rs`.
+- **Terrain, walks, shapes & serving**: 3-country builds require CH DEM URL (CH slopes differ in bytes from CH-only);
+  `LatLon::xy()` remains in `link/src/doors.rs`, `osm/src/build.rs`, and 2 QA tools; 41 shape hops detour (> 5× + 6 km);
+  `deploy/` is CH-only; 4 CH border-walk side-of-street flips & `Vehicles` ordering diffs with DE/AT loaded.
+- **App**: DE/AT tiles lack inferred bearings/sectors/outlines; CH stays on `platforms.bin`; metro shares `tram` in
+  `kindOfMode`; outside satellite silently falls back to plain map (`glTexSubImage2D` toggle warning); ~215–240 ms first
+  border-join at 4× CPU; flat block buildings, border relief via main thread, untested on real phone.

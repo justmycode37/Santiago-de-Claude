@@ -125,27 +125,17 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
 
 ## Several feeds in one timetable
 
-Multi-region builds (`TIMETABLE_SCHEMA = timetable-v10`; [BUILD.md](BUILD.md), [JOIN.md](JOIN.md)) are additive:
-CH-only keeps identical Swiss data with empty side arrays. Always read side arrays via `Timetable` accessors
-(`trip_feed`, `stop_feed`, `stop_source`, `station_feed`, `station_key`, `station_country`, `feed`, `aliases_of_*`,
-`trip_raw_id`, `station_town`, `station_alt_names`, `call_stops_of`, `stop_change_secs`, `stop_level`, `line_color`,
-`sector_points_of`), never by direct indexing.
-
-- **Feeds & ids**: `Timetable::feeds: Vec<Feed>` (Feed 0 = CH whenever loaded, keeping indices/ids; `FeedIdx = u8`).
-  Non-first feeds prefix trip/line/agency ids with `<feed>:` while keeping registry stop/station ids unprefixed.
-  `trip_aliases` & `station_aliases` preserve losing duplicate ids for RT and old links; cut segments carry
-  `TRIP_PIECE` and `<feed>:<id>#<from>-<to>`. `start_date`/`n_days` span all feeds; `feed_version` stays feed 0's.
-- **Side arrays**: `Trip::feed`, `stop_feed`, `station_feed`, `station_keys` (3-field DHID/IFOPT or SLOID),
-  `station_country`, `stop_source` (`Feed`/`Atlas`/`ZhvQuay`/`Osm`/`Override`), `stop_levels`, `station_towns`,
-  `station_names` (`NAME_OTHER_FEED`/`NAME_AS_WRITTEN`), `call_stops` (carried platforms), `stop_change_secs`,
-  `line_colors`, `sector_points`. Inland-ride region index occupies the upper 4 bits of `pattern_flags`
-  (`FLAG_INLAND_SHIFT`, `PATTERN_INLAND`) — always test the low 4 flag bits with masks, never whole-byte equality.
-- **Regions (`kante_core::region`)**: static table (`CH`, `DE`, `AT`) defining bounds, build inputs, `LiveSource`s,
-  features, credits, `search_policy`, and `inland`. `region::of_feed` determines active served regions.
-- **Cross-country geometry & caches**: use `kante_core::geo::conformal` for cross-country grids (true metres at
-  46.8° N; locally square 45°–56° N), `LocalFrame::new(origin)` for local ops (legacy `LatLon::xy()` skews 17–19% at
-  55° N), and `geo::grid::TiledGrid<T>` (sparse 8×8 mmap tiles). Startup avoids whole-network scans using
-  `walkislands.bin`, on-demand `WalkRouter::closed_among`, `shapes.bin` + `shapes-net.bin`, and `links-cache.bin`.
+Multi-region builds (`TIMETABLE_SCHEMA = timetable-v10`; [BUILD.md](BUILD.md), [JOIN.md](JOIN.md)) are additive (CH-only
+keeps empty side arrays). Read side arrays via `Timetable` accessors (`trip_feed`, `stop_feed`, `stop_source`,
+`station_feed`, `station_key`, `station_country`, `feed`, `aliases_of_*`, `trip_raw_id`, `station_town`,
+`station_alt_names`, `call_stops_of`, `stop_change_secs`, `stop_level`, `line_color`, `sector_points_of`), never directly.
+- **Feeds & side arrays**: `Timetable::feeds` (`FeedIdx = u8`, Feed 0 = CH); non-first feeds prefix trip/line/agency ids
+  `<feed>:` (registry stop ids stay unprefixed); `trip_aliases`/`station_aliases` keep losing ids; cut pieces use
+  `TRIP_PIECE` (`<feed>:<id>#<from>-<to>`); `pattern_flags` stores inland region index in upper 4 bits (`FLAG_INLAND_SHIFT`,
+  `PATTERN_INLAND` — always mask low 4 bits). Static `kante_core::region` (`CH`/`DE`/`AT`) defines inputs/features/credits.
+- **Cross-country geometry & startup**: use `geo::conformal` (46.8° N, locally square 45°–56° N), `LocalFrame::new`
+  (legacy `LatLon::xy()` skews 17–19% at 55° N), and `geo::grid::TiledGrid<T>` (sparse 8×8 mmap). Startup avoids full
+  scans via `walkislands.bin`, on-demand `WalkRouter::closed_among`, `shapes.bin` + `shapes-net.bin`, and `links-cache.bin`.
 
 ## Crate APIs
 
@@ -421,23 +411,13 @@ pub fn fetch(kind: FeedKind, api_key: &str) -> anyhow::Result<Vec<u8>>;
 
 ### kante-tiles
 
-The app's data that grows with the covered area, as static tiles (the contract: [docs/engine-contract.md](../../docs/engine-contract.md),
-"Platform tiles"). `kante_tiles::tile_of` computes a station's tile with the same operations, in the same order, as
-the app's `tileOf`, so the tile the app asks for a station is the one it is in. `platforms.rs` writes the
-`platforms` set (`pf1`): per station every boarding point a trip calls at; a station whose boarding points all say
-0° has no bearings (the registry's placeholder). Floors come from `links.bin` (a soft input: without it the tiles
-have none and another hash), else the feed's `level_id`.
-
-The build step `tiles` (`server/src/tiles.rs`, last) writes one store, `built/platforms.tiles` (`store.rs`):
-the magic `KTILES` 0x00 0x01; the tiles back to back, each raw, gzip 9 and brotli 11 (brotli's window sized to the
-tile); an index of 32 bytes a non-empty tile (`x`, `y` u32, `offset` u64, the three lengths u32, 4 zero bytes),
-sorted by x then y; a JSON head (kind, format, zoom, hash, bounds, counts); a trailer (index offset, tile count, head
-offset, head length, `KTILEEND`). It is written to a new file and renamed into place, holds one batch of tiles at a
-time, and is mapped by the server, which finds a tile by binary search: serving adds nothing to the heap.
-`Store::open` refuses a file whose magic, trailer or index does not add up. The hash covers `z`, `x`, `y`, length
-and bytes of each non-empty tile in grid order; no time and no hash-map order go in, so two builds of the same stops
-give the same path (`two_builds_give_the_same_bytes_and_path`). `tools/fixtures/platforms-12-2156-1443.pf1` is a
-real tile (Chur, Swiss build of December 2026) with every field, read by the app's tests.
+Static area tiles ([docs/engine-contract.md](../../docs/engine-contract.md), `platforms.rs`, `store.rs`).
+`kante_tiles::tile_of` matches the app's `tileOf` operation-for-operation. `platforms` (`pf1`) includes every called
+boarding point per station (all-0° stations drop bearings; floors from soft input `links.bin`, else feed `level_id`).
+`server/src/tiles.rs` writes `built/platforms.tiles` atomically: magic `KTILES\x00\x01`, tiles (raw + gzip 9 + brotli 11),
+sorted 32-byte index (`x,y,offset,3*len,0`), JSON head (kind/format/zoom/hash/bounds/counts), trailer (`KTILEEND`),
+mmap-served via binary search (zero heap). Deterministic hash over `(z,x,y,len,bytes)` in grid order;
+`tools/fixtures/platforms-12-2156-1443.pf1` is the Chur fixture for app tests.
 
 ## The build and its caches
 
