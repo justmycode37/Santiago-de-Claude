@@ -1413,6 +1413,12 @@ impl<'a> Engine<'a> {
         #[cfg(feature = "stats")]
         let t_seeds = std::time::Instant::now();
         for (n, &s) in acc.iter().enumerate() {
+            // (no via: one layer, as on main)
+            if self.nl == 1 {
+                let a = self.s.access[s as usize];
+                self.seeds_at(s, a, a - late[n], 0, false, &mut seeds);
+                continue;
+            }
             for (layer, extra, board) in self.start_layers(s, 0) {
                 if !board {
                     continue;

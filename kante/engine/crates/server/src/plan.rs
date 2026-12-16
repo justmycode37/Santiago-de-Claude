@@ -460,7 +460,8 @@ impl App {
                     }
                     // boarded after the stays at the vias the stop is at (the router's access ends that much before
                     // the ride): they are no slack
-                    if let Some(&Leg::Ride { dep: next, .. }) = j.legs.get(li + 1) {
+                    // (none without vias: no list kept then)
+                    if let Some(&Leg::Ride { dep: next, .. }) = j.legs.get(li + 1).filter(|_| !vias.is_empty()) {
                         via_stays.push((legs.len(), (next - arr).max(0) as i64));
                     }
                     legs.push(JLeg::Walk(w));
