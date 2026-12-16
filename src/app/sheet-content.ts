@@ -37,7 +37,9 @@ import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-journeys-ui.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
-import { followLayer, tripClosed, tripOpened } from './journey-nav.ts';
+import { followLayer, restoring, tripClosed, tripOpened } from './journey-nav.ts';
+import { keptTrip, onKept, timetableLabel } from './offline-timetables.ts';
+import type { KeptConn } from '../offline-timetables.ts';
 import { setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import * as reminders from './trip-reminders.ts';
@@ -621,9 +623,11 @@ async function timetableEnd(last: Journey | undefined) {
   if (!last || !meta?.validTo || swissDate(last.t0) < meta.validTo) return null;
   return dayLabel(fromSwiss(meta.validTo, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase());
 }
-// The countdowns in the rows ("Leaves in 6 min") move on with the clock
+// The countdowns in the rows ("Leaves in 6 min") move on with the clock; so does a saved journey's kept timetable
+// shown while its trip cannot be planned (a connection gone, the card gone with the last one: keptCard())
 export function refreshList() {
-  if (!journey.list || !journey.options) return;
+  const kept = !journey.conn && !!journey.dest && sheet.retry;
+  if (!(journey.list && journey.options) && !kept) return;
   const fresh = document.createElement('div');
   fresh.append(buildBody());
   if (fresh.innerHTML !== jBody.innerHTML) renderBody();
@@ -951,6 +955,28 @@ function copyCard(c: JourneyCopy) {
     h('span', null, h('b', null, r.arr), ' at ', nameSpan(r.to), r.toAt ? `, ${r.toAt}` : ''))));
   return h('div', 'jcopy', h('p', 'jcopy-head', `Your journey as it was at ${fmtTime(c.at)}`), list);
 }
+// A saved journey's trip that could not be planned (the engine cannot be reached): its next connections as the
+// timetable kept for offline use has them (offline-timetables.ts), those not gone yet, greyed and labelled with when
+// they were kept: the times and platforms as timetabled, nothing live
+function keptCard(k: { at: number; conns: KeptConn[] }) {
+  const list = h('ol', 'jcopy-list', k.conns.slice(0, 8).map((c) => {
+    const first = c.rides[0];
+    const lines = h('span', null, c.rides.map((r) => r.line).join(' · '));
+    lines.setAttribute('translate', 'no'); // (lines, as written)
+    // the platform: the word (the app's, translated as a word) and its name as written ("Platform" "7"), as the board has it
+    const pl = first.pl ? h('span', null, first.pl) : null;
+    pl?.setAttribute('translate', 'no');
+    return h('li', null, h('span', null, h('b', null, `${fmtTime(c.dep * 1000)} – ${fmtTime(c.arr * 1000)}`)),
+      h('span', null, lines, pl ? ' · ' : '', pl ? h('span', null, h('span', null, first.w), ' ', pl) : null));
+  }));
+  return h('div', 'jcopy jkept', h('p', 'jcopy-head', timetableLabel(k.at)), list);
+}
+/** The timetable kept for the trip on show, by its two ends (a saved journey's: the one a reload or the search opens
+ *  again, else the start picked). */
+function keptForTrip() {
+  const from = restoring()?.from.lngLat ?? searchState.tripStart?.lngLat;
+  return journey.dest && from ? keptTrip(from, journey.dest.lngLat) : null;
+}
 // Scheduled time; a delay follows as "+4 min" in the alarm colour
 function callTime(stop: StopCall, which: StopTime, strong?: boolean) {
   const t = planMs(stop, which) || planMs(stop, which === 'dep' ? 'arr' : 'dep');
@@ -1104,7 +1130,12 @@ function buildBody() {
       return frag;
     }
     if (sheet.msg === 'Finding a connection…') for (let k = 0; k < 4; k++) frag.append(h('div', 'skeleton'));
-    else if (journey.dest && sheet.retry) { const c = copyFor(journey.dest.title); if (c) frag.append(copyCard(c)); } // (planned again once it can be)
+    else if (journey.dest && sheet.retry) {
+      // (planned again once it can be; till then the copy of the journey reopened, else a saved journey's kept timetable)
+      const c = copyFor(journey.dest.title), k = c ? null : keptForTrip();
+      if (c) frag.append(copyCard(c));
+      else if (k) frag.append(keptCard(k));
+    }
     else if (journey.dest && !sheet.retry) { const ob = onboardCard(); if (ob) frag.append(ob); } // none from here: maybe from on board
     return frag;
   }
@@ -1239,6 +1270,9 @@ export function queueSheet(times?: boolean) {
 }
 
 export function start() {
+  // the timetable kept for offline use changed (read as the app starts, kept anew, removed): a saved journey's that is
+  // on show follows (the 5 s tick, pill.ts, has it follow the clock)
+  onKept(refreshList);
   // the trips or the travel profile changed, or whether trips are kept: the fare row follows
   PRICING_HISTORY.onChange(() => {
     refreshList(); // (the rows' prices follow Half Fare)

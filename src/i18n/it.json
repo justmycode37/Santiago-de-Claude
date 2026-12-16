@@ -2816,5 +2816,15 @@
 "All lines": "Tutte le linee",
 "Remove this stop from your stops?": "Rimuovere questa fermata dalle tue fermate?",
 "Stops you starred on a departure board, with their next departures in the search. Pin a line on the board to show only that one. Kept on this device.": "Le fermate che hai contrassegnato con la stella su un tabellone delle partenze, con le prossime partenze nella ricerca. Fissa una linea sul tabellone per mostrare solo quella. Salvate su questo dispositivo.",
-"This stop’s departures are not on the map.": "Le partenze di questa fermata non sono sulla mappa."
+"This stop’s departures are not on the map.": "Le partenze di questa fermata non sono sulla mappa.",
+"Offline": "Offline",
+"Keep timetables for offline use": "Salva gli orari per l’uso offline",
+"The next {1} hours at your stops, the stop nearest you and your saved journeys, for when there is no connection. Kept on this device only.": "Le prossime {1} ore alle tue fermate, alla fermata più vicina e per i tuoi viaggi salvati, per quando non c’è rete. Salvati solo su questo dispositivo.",
+"Remove kept timetables": "Rimuovi gli orari salvati",
+"Nothing kept yet.": "Ancora niente di salvato.",
+"Nothing is kept.": "Non viene salvato niente.",
+"Stops: {1} · Journeys: {2} · Until {3}": "Fermate: {1} · Viaggi: {2} · Fino alle {3}",
+"Remove the timetables kept for offline use? They are kept again the next time you are online, while the switch is on.": "Rimuovere gli orari salvati per l’uso offline? Finché l’opzione è attiva, vengono salvati di nuovo la prossima volta che sei online.",
+"Timetable from {1} — no live data": "Orario delle {1} – nessun dato in tempo reale",
+"They could not be saved on this device: kept until the app is closed.": "Non è stato possibile salvarli su questo dispositivo: restano disponibili fino alla chiusura dell’app."
 }
