@@ -193,8 +193,8 @@ impl App {
         // A railway platform's registry point often lies on the track itself: a walk to it ends on the platform.
         let railish = Mode::Rail.bit() | Mode::Metro.bit() | Mode::RackRail.bit() | Mode::Funicular.bit();
         let end = match self.walk.as_ref() {
-            Some(w) => End::stop(w, self.doors.as_ref(), stop.pos, self.link(s).map(|l| l.snap), stop.modes & railish != 0),
-            None => End::exact(stop.pos, self.link(s).map(|l| l.snap)),
+            Some(w) => End::stop(w, self.doors.as_ref(), stop.pos, self.link(s).map(|l| l.snap()), stop.modes & railish != 0),
+            None => End::exact(stop.pos, self.link(s).map(|l| l.snap())),
         };
         WalkEnd { name: station.name.clone(), pos: stop.pos, stop: Some(s), end }
     }
@@ -206,9 +206,9 @@ impl App {
         Some(model::WalkDoor {
             lat: d.pos.lat_deg(),
             lon: d.pos.lon_deg(),
-            kind: d.kind.as_str(),
-            addr: (!addr.is_empty()).then(|| addr.to_string()),
-            wheelchair: match d.wheelchair {
+            kind: ix.doors.door_kind(door).as_str(),
+            addr: (!addr.is_empty()).then(|| addr.into_owned()),
+            wheelchair: match ix.doors.door_wheelchair(door) {
                 DOOR_WC_YES => Some("yes"),
                 DOOR_WC_NO => Some("no"),
                 DOOR_WC_LIMITED => Some("limited"),

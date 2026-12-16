@@ -16,7 +16,7 @@ fn main() -> anyhow::Result<()> {
         for &ed in g.incident(n as u32) {
             let x = &g.edges[ed as usize];
             if x.kind == EdgeKind::Lift { e.1 += 1; e.2.push(format!("{}↔{}{}", lv(x.level_a), lv(x.level_b), if x.flags & EF_WHEELCHAIR_NO != 0 { " wc=no" } else { "" })); }
-            else { e.3.push(format!("{:?}@{} w{}", x.kind, lv(if x.a == n as u32 { x.level_a } else { x.level_b }), g.edge_way[ed as usize])); }
+            else { e.3.push(format!("{:?}@{} w{}", x.kind, lv(if x.a == n as u32 { x.level_a } else { x.level_b }), g.osm_way(ed))); }
         }
     }
     for ((lat, lon), (ports, lifts, mut ls, ways)) in seen {

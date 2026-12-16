@@ -162,7 +162,7 @@ impl Graph {
 #[derive(Clone)]
 struct Walks {
     id: u64,
-    /// `Footpaths::to.len()` / `off.len()` when built.
+    /// `Footpaths::edges.len()` / `off.len()` when built.
     shape: (usize, usize),
     off: Vec<u32>,
     from: Vec<Node>,
@@ -174,10 +174,10 @@ impl Walks {
         let n_stops = g.st.len();
         let mut edges: Vec<(Node, Node, (u16, u16))> = Vec::new();
         for s in 0..fp.off.len().saturating_sub(1).min(n_stops) {
-            for e in fp.off[s] as usize..fp.off[s + 1] as usize {
-                let t = fp.to[e] as usize;
+            for e in fp.row(s as StopIdx) {
+                let t = e.to as usize;
                 if t < n_stops && g.st[s] != g.st[t] {
-                    edges.push((g.st[t], g.st[s], (fp.var_m[e], fp.fix_s[e])));
+                    edges.push((g.st[t], g.st[s], (e.var_m, e.fix_s)));
                 }
             }
         }
@@ -194,13 +194,13 @@ impl Walks {
             same
         });
         let (off, from, w) = csr(g.nodes(), &edges);
-        Walks { id: g.id, shape: (fp.to.len(), fp.off.len()), off, from, w }
+        Walks { id: g.id, shape: (fp.edges.len(), fp.off.len()), off, from, w }
     }
 
     /// Cached in the footpath set (built by the first query that uses it, or
     /// by [`Router::prepare_footpaths`]).
     fn get<'f>(g: &Graph, fp: &'f Footpaths) -> Cow<'f, Walks> {
-        let fresh = |w: &Walks| w.id == g.id && w.shape == (fp.to.len(), fp.off.len());
+        let fresh = |w: &Walks| w.id == g.id && w.shape == (fp.edges.len(), fp.off.len());
         match fp.derived.get_or_init(|| Box::new(Walks::new(g, fp))).downcast_ref::<Walks>() {
             Some(w) if fresh(w) => Cow::Borrowed(w),
             _ => Cow::Owned(Walks::new(g, fp)),

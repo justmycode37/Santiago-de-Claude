@@ -48,11 +48,32 @@ pub struct LiveState {
     pub meta: model::RealtimeMeta,
 }
 
+/// Mapped stop links and their interned street/place names from `links.bin`.
+pub struct StopLinks {
+    pub links: kante_core::flat::Arr<FlatStopLink>,
+    pub side_strings: kante_core::flat::Strs,
+}
+
+impl StopLinks {
+    #[inline]
+    pub fn get(&self, s: StopIdx) -> Option<&FlatStopLink> {
+        self.links.get(s as usize).filter(|l| l.matched != LinkMatch::None)
+    }
+    #[inline]
+    pub fn side_street(&self, l: &FlatStopLink) -> &str {
+        self.side_strings.get(l.side_street as usize).unwrap_or("")
+    }
+    #[inline]
+    pub fn side_place(&self, l: &FlatStopLink) -> &str {
+        self.side_strings.get(l.side_place as usize).unwrap_or("")
+    }
+}
+
 pub struct App {
     pub tt: Arc<Timetable>,
     pub router: Router,
     pub walk: Option<WalkRouter>,
-    pub links: Option<Vec<StopLink>>,
+    pub links: Option<StopLinks>,
     pub fp_normal: Footpaths,
     pub fp_step_free: Footpaths,
     pub fp_few: Footpaths,
@@ -296,32 +317,6 @@ fn round7(v: f64) -> f64 {
     (v * 1e7).round() / 1e7
 }
 
-/// Merge the normal and step-free footpaths into the "fewer stairs" set: take
-/// the step-free walk wherever it costs at most ~35 % + 40 s more.
-fn merge_few(normal: &Footpaths, step_free: &Footpaths) -> Footpaths {
-    let n = normal.off.len().saturating_sub(1);
-    let mut out = Footpaths { off: Vec::with_capacity(n + 1).into(), ..Default::default() };
-    let t = |v: u16, f: u16| walk_secs(v as f32, f as f32, DEFAULT_SPEED_MPS);
-    for s in 0..n as u32 {
-        out.off.push(out.to.len() as u32);
-        for (to, v, f) in normal.from(s) {
-            let (mut bv, mut bf) = (v, f);
-            if s < step_free.off.len().saturating_sub(1) as u32 {
-                if let Some((sv, sf)) = step_free.get(s, to) {
-                    if t(sv, sf) <= t(v, f) * 1.35 + 40.0 {
-                        (bv, bf) = (sv, sf);
-                    }
-                }
-            }
-            out.to.push(to);
-            out.var_m.push(bv);
-            out.fix_s.push(bf);
-        }
-    }
-    out.off.push(out.to.len() as u32);
-    out
-}
-
 /// The slopes in `slopes.bin` when the manifest says they belong to the walk graph in `walkgraph.bin`, which `g` is
 /// (none when there are none, or they are stale: walks then timed as if flat).
 pub fn load_slopes(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<Slopes> {
@@ -443,11 +438,21 @@ impl App {
             ok
         });
 
-        let mut walk_bbox = BBox::empty();
+        let links = links.filter(|l| {
+            let ok = l.links.len() == tt.stops.len();
+            if !ok {
+                eprintln!("  links.bin does not fit the timetable's boarding points: ignoring it (run `kante build`)");
+            }
+            ok
+        });
+        let precomputed_bbox = links.as_ref().map(|l| l.walk_bbox).filter(|b| b.min.lat <= b.max.lat);
+        let mut walk_bbox = precomputed_bbox.unwrap_or_else(BBox::empty);
         let slopes_path = built.join(manifest::SLOPES);
         let mut walk = graph.map(|mut g| {
-            for n in g.nodes.iter().step_by(64) {
-                walk_bbox.extend(n);
+            if precomputed_bbox.is_none() {
+                for n in g.nodes.iter().step_by(64) {
+                    walk_bbox.extend(n);
+                }
             }
             let slopes = if slopes_ok && slopes_path.exists() { timed("slopes", || Ok(load_slopes(&m, &built, &g))).ok().flatten() } else { None };
             match slopes {
@@ -512,35 +517,34 @@ impl App {
             _ => None,
         };
 
-        let links = links.filter(|l| {
-            let ok = l.links.len() == tt.stops.len();
-            if !ok {
-                eprintln!("  links.bin does not fit the timetable's boarding points: ignoring it (run `kante build`)");
+        // A change takes the walk between the two boarding points, as the footpaths time it (and the seconds the
+        // traveller asks for on top). The timetable's own minimum change times are not used: they are one number
+        // for a whole station and every walker, sometimes more than this walk and sometimes less.
+        let (stop_links, fp_normal, fp_step_free, fp_few) = match links {
+            Some(l) if walk.is_some() => {
+                let few = if l.few.off.len() == tt.stops.len() + 1 {
+                    l.few
+                } else {
+                    kante_core::mem::step("footpaths for few changes", || Footpaths::merge_few(&l.normal, &l.step_free))
+                };
+                (Some(StopLinks { links: l.links, side_strings: l.side_strings }), l.normal, l.step_free, few)
             }
-            ok
-        });
-        let (stop_links, fp_normal, fp_step_free) = match links {
-            Some(l) if walk.is_some() => (Some(l.links), l.normal, l.step_free),
             _ => {
                 eprintln!("  no stop links: using straight-line footpaths (run `kante build`)");
                 let t = Instant::now();
                 let fp = kante_raptor::crowfly_footpaths(&tt, 400.0, 1.35);
                 eprintln!("  crow-fly footpaths: {} in {:.2}s", fp.len(), t.elapsed().as_secs_f32());
-                (None, fp.clone(), fp)
+                (None, fp.clone(), fp.clone(), fp)
             }
         };
         // a piece of the walking network no boarding point is on is an island: an end of a walk only there also takes
         // a line to the nearest way of the rest (kante_walk::ISLAND_M, kante_link::ends)
         if let (Some(w), Some(l)) = (walk.as_mut(), stop_links.as_ref()) {
             let t = Instant::now();
-            let edges: Vec<u32> = l.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap.edge).collect();
+            let edges: Vec<u32> = l.links.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap_edge).collect();
             kante_core::mem::step("islands", || w.set_stops(&edges));
             eprintln!("  islands of the walking network: {:.2}s", t.elapsed().as_secs_f32());
         }
-        // A change takes the walk between the two boarding points, as the footpaths time it (and the seconds the
-        // traveller asks for on top). The timetable's own minimum change times are not used: they are one number
-        // for a whole station and every walker, sometimes more than this walk and sometimes less.
-        let fp_few = kante_core::mem::step("footpaths for few changes", || merge_few(&fp_normal, &fp_step_free));
 
         // the ways vehicles take; only those made for this timetable
         let shapes_path = built.join(manifest::SHAPES);
@@ -709,8 +713,8 @@ impl App {
         }
     }
 
-    pub fn link(&self, s: StopIdx) -> Option<&StopLink> {
-        self.links.as_ref().map(|l| &l[s as usize]).filter(|l| l.matched != LinkMatch::None)
+    pub fn link(&self, s: StopIdx) -> Option<&FlatStopLink> {
+        self.links.as_ref().and_then(|l| l.get(s))
     }
 
     pub fn station_place(&self, st: StationIdx) -> model::Place {
@@ -763,26 +767,28 @@ impl App {
         };
         let link = self.link(s);
         let side = link.and_then(|l| {
-            let sd = &l.side;
-            if sd.side > 7 || sd.ref_kind > 2 || (noun == "track" && !stop.label.is_empty()) {
+            let links = self.links.as_ref()?;
+            if l.side_side > 7 || l.side_ref_kind > 2 || (noun == "track" && !stop.label.is_empty()) {
                 return None;
             }
-            let (of, generic) = match sd.ref_kind {
+            let (of, generic) = match l.side_ref_kind {
                 0 => ("road", "the road"),
                 1 => ("tram-track", "the tram tracks"),
                 _ => ("rail-track", "the tracks"),
             };
-            let word = SIDE_WORDS[sd.side as usize];
-            let text = if !sd.street.is_empty() {
-                format!("{word} side of {}", sd.street)
-            } else if !sd.place.is_empty() {
+            let word = SIDE_WORDS[l.side_side as usize];
+            let street = links.side_street(l);
+            let place = links.side_place(l);
+            let text = if !street.is_empty() {
+                format!("{word} side of {street}")
+            } else if !place.is_empty() {
                 // On an island or in a square: the side is of the lane or
                 // track right beside the stop, not of the whole street.
-                format!("on {}, {word} side of {generic}", sd.place)
+                format!("on {place}, {word} side of {generic}")
             } else {
                 format!("{word} side of {generic}")
             };
-            Some(model::QuaySide { street: if sd.street.is_empty() { sd.place.clone() } else { sd.street.clone() }, side: SIDE_CODES[sd.side as usize], of, text })
+            Some(model::QuaySide { street: if street.is_empty() { place.to_string() } else { street.to_string() }, side: SIDE_CODES[l.side_side as usize], of, text })
         });
         model::Quay {
             id: stop.gtfs_id.clone(),
@@ -1099,7 +1105,7 @@ impl App {
     fn reach_hours_from(&self, profile: &WalkProfile, near: &[StopIdx], end: &End, max_s: Secs) -> Vec<u32> {
         let Some(walk) = self.walk.as_ref() else { return Vec::new() };
         let froms: Vec<(Snap, f32, f32)> = end.joins.iter().map(|j| (j.snap, j.extra_m, j.pen_s)).collect();
-        let targets: Vec<Snap> = near.iter().filter_map(|&s| self.link(s).map(|l| l.snap)).collect();
+        let targets: Vec<Snap> = near.iter().filter_map(|&s| self.link(s).map(|l| l.snap())).collect();
         walk.hours_within(&froms, &targets, profile, max_s as f32)
     }
 
@@ -1120,7 +1126,7 @@ impl App {
             for (i, &s) in near.iter().enumerate() {
                 if let Some(l) = self.link(s) {
                     idx.push(i);
-                    targets.push(l.snap);
+                    targets.push(l.snap());
                 }
             }
             // the metres from the point to the network and from it to the stop are in `c`; a stop is reached when a
@@ -1154,7 +1160,7 @@ impl App {
         for (i, &s) in near_far.iter().enumerate() {
             let is_short = near_short.get(si) == Some(&s);
             if let Some(l) = self.link(s) {
-                let (snap, k) = (l.snap, targets_far.len());
+                let (snap, k) = (l.snap(), targets_far.len());
                 idx_far.push(i);
                 targets_far.push(snap);
                 if is_short {
@@ -1242,10 +1248,10 @@ fn finish_reach_from_raw0(
     let with_target = |c: WalkCost, t: &Snap| WalkCost { var_m: c.var_m + t.dist_m, fix_s: c.fix_s };
     let within = |c: WalkCost| walk_secs(c.var_m, c.fix_s, speed).ceil() <= limit_s;
     let mut out: Vec<Option<(WalkCost, usize)>> = vec![None; targets.len()];
-    let mut found = vec![false; targets.len()];
+    let mut won_by: Vec<Option<usize>> = vec![None; targets.len()];
     for (i, r) in raw0.iter().enumerate() {
         if let Some((k, c, _)) = *r {
-            found[i] = true;
+            won_by[i] = Some(k);
             let c = with_target(c, &targets[i]);
             if within(c) {
                 out[i] = Some((c, index0[k]));
@@ -1264,19 +1270,29 @@ fn finish_reach_from_raw0(
                 }
             }
         }
-        let pref: Vec<usize> = quick.iter().map(|q| q.0).filter(|&i| found[i]).collect();
+        let pref: Vec<usize> = quick.iter().map(|q| q.0).filter(|&i| won_by[i].is_some()).collect();
         let mut best: Vec<Option<(f32, WalkCost, usize)>> = vec![None; pref.len()];
         if !pref.is_empty() && src0.len() > 1 {
-            let sub_p: Vec<Snap> = pref.iter().map(|&i| targets[i]).collect();
             let mut ks: Vec<usize> = (0..src0.len()).collect();
             ks.sort_by(|&x, &y| src0[x].1.total_cmp(&src0[y].1).then(x.cmp(&y)));
             ks.truncate(PREFER_AT_MOST);
             ks.sort_unstable();
-            let runs: Vec<_> = ks.par_iter().map(|&k| walk.many_to_many_raw(std::slice::from_ref(&src0[k]), &sub_p, profile, max_s)).collect();
-            for (k, run) in ks.into_iter().zip(runs) {
-                for (j, r) in run.into_iter().enumerate() {
+            let runs: Vec<_> = ks
+                .par_iter()
+                .map(|&k| {
+                    let idxs: Vec<usize> = pref.iter().enumerate().filter(|&(_, &i)| won_by[i] != Some(k)).map(|(j, _)| j).collect();
+                    if idxs.is_empty() {
+                        return (idxs, Vec::new());
+                    }
+                    let sub_k: Vec<Snap> = idxs.iter().map(|&j| targets[pref[j]]).collect();
+                    let res = walk.many_to_many_raw(std::slice::from_ref(&src0[k]), &sub_k, profile, max_s);
+                    (idxs, res)
+                })
+                .collect();
+            for (k, (idxs, run)) in ks.into_iter().zip(runs) {
+                for (j, r) in idxs.into_iter().zip(run) {
                     if let Some((_, c, gen)) = r {
-                        let c = with_target(c, &sub_p[j]);
+                        let c = with_target(c, &targets[pref[j]]);
                         if within(c) && best[j].is_none_or(|b| gen < b.0) {
                             best[j] = Some((gen, c, k));
                         }

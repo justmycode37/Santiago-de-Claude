@@ -41,21 +41,25 @@ impl Gb {
         self.g.geom.push(self.g.nodes[b as usize]);
         let pts = &self.g.geom[off as usize..];
         let len: f32 = pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum();
+        let (len_dm, ov) = WalkEdge::pack_len_dm((len * 10.0).round() as u32);
+        let ei = self.g.edges.len() as u32;
+        if let Some(dm) = ov {
+            self.g.long_edge_len_dm.push([ei, dm]);
+        }
         self.g.edges.push(WalkEdge {
             a,
             b,
             geom_off: off,
-            geom_len: pts.len() as u16,
+            name: 0,
+            flags: 0,
+            len_dm,
             kind,
             level_a: LEVEL_NONE,
             level_b: LEVEL_NONE,
             steps: 0,
-            flags: 0,
-            len_dm: (len * 10.0).round() as u32,
-            name: 0,
         });
         self.g.edge_way.push(0);
-        self.g.edges.len() as u32 - 1
+        ei
     }
     pub fn e(&mut self, e: u32) -> &mut WalkEdge {
         &mut self.g.edges[e as usize]
@@ -82,7 +86,7 @@ impl Gb {
         e
     }
     pub fn way(&mut self, e: u32, id: i64) -> u32 {
-        self.g.edge_way[e as usize] = id;
+        self.g.edge_way[e as usize] = id as u32;
         e
     }
     /// Sets `EA_*` attributes of an edge (`walkattr.bin`).
@@ -102,9 +106,9 @@ impl Gb {
     pub fn hours(&mut self, e: u32, h: &str) -> u32 {
         self.ea(e, EA_HOURS);
         let i = self.g.attrs.hours.len() as u32;
-        self.g.attrs.hours.push(h.to_string());
-        self.g.attrs.edge_hours.push((e, i));
-        self.g.attrs.edge_hours.sort_unstable();
+        self.g.attrs.hours.push(h);
+        self.g.attrs.edge_hours.push([e, i]);
+        self.g.attrs.edge_hours.to_mut().sort_unstable();
         e
     }
     pub fn build(mut self) -> WalkRouter {
@@ -833,7 +837,7 @@ fn geometry_cut_inside_edges() {
     assert!(p.geometry[4].dist_m(&pt(60.0, 80.0)) < 0.02);
     assert_eq!(p.geometry[5], t.pos);
     let g = r.graph();
-    let want = g.edges[e0 as usize].len_m() * (1.0 - s.frac) + g.edges[e1 as usize].len_m() + g.edges[e2 as usize].len_m() * t.frac;
+    let want = g.edge_len_m(e0) * (1.0 - s.frac) + g.edge_len_m(e1) + g.edge_len_m(e2) * t.frac;
     assert!(close(p.dist_m, want, 0.05));
     // And backwards.
     let q = r.route(&t, &s, &NORMAL).unwrap();

@@ -760,7 +760,7 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
         // the street counts as the street goes), or by where it gets to when that is nearer.
         let turn_along = |from: &Snap, toward: f32| -> f32 {
             let Some(fr) = frame.as_ref() else { return 0.0 };
-            let len = (g.edges[from.edge as usize].len_dm as f32 / 10.0).max(0.1);
+            let len = g.edge_len_m(from.edge).max(0.1);
             let (f0, toward) = (from.frac.clamp(0.0, 1.0), toward.clamp(0.0, 1.0));
             let step = (TURN_BACK_NEAR_M + from.dist_m + 5.0) / len;
             let f1 = if (toward - f0).abs() <= step { toward } else { f0 + step.copysign(toward - f0) };

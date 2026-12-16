@@ -160,7 +160,7 @@ impl<'a> Ctx<'a> {
         Some(d)
     }
 
-    fn way(&self, p: &Piece) -> i64 {
+    fn way(&self, p: &Piece) -> u32 {
         self.g.edge_way.get(p.edge as usize).copied().unwrap_or(0)
     }
 

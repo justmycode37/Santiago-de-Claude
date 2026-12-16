@@ -966,8 +966,8 @@ impl Net {
                 special.push(n as u32);
             }
         }
-        let lifts: Vec<&WalkEdge> = g.edges.iter().filter(|ed| ed.kind == EdgeKind::Lift).collect();
-        for ed in &lifts {
+        let lifts: Vec<(u32, &WalkEdge)> = g.edges.iter().enumerate().filter(|(_, ed)| ed.kind == EdgeKind::Lift).map(|(e, ed)| (e as u32, ed)).collect();
+        for &(_, ed) in &lifts {
             special.push(ed.a);
             special.push(ed.b);
         }
@@ -978,14 +978,14 @@ impl Net {
         // most that, for at least one LIFT_S, whatever it does in between.
         let at = |n: u32| special.binary_search(&n).unwrap() as u32;
         let mut dsu = Dsu::new(special.len());
-        for ed in &lifts {
+        for &(_, ed) in &lifts {
             dsu.union(at(ed.a), at(ed.b));
         }
         // (lat min, lon min, lat max, lon max)
         let mut lift_box = vec![(i32::MAX, i32::MAX, i32::MIN, i32::MIN); special.len()];
-        for ed in &lifts {
+        for &(e, ed) in &lifts {
             let b = &mut lift_box[dsu.find(at(ed.a)) as usize];
-            for p in &g.geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize] {
+            for p in g.edge_geom(e) {
                 *b = (b.0.min(p.lat), b.1.min(p.lon), b.2.max(p.lat), b.3.max(p.lon));
             }
         }
@@ -1174,7 +1174,7 @@ impl Net {
         for (i, &e) in chain_edges.iter().enumerate() {
             let r = dsu.find(i as u32) as usize;
             let ed = &g.edges[e as usize];
-            chain_len[r] += ed.len_m();
+            chain_len[r] += g.edge_len_m(e);
             let mut f = ed.flags & (EF_SIGNALS | EF_MARKED);
             if ed.kind == EdgeKind::Crossing && (nflag(ed.a) | nflag(ed.b)) & NF_CROSSING_SIGNALS != 0 {
                 f |= EF_SIGNALS;
@@ -1221,8 +1221,9 @@ impl Net {
             if let Some(&ci) = chain_idx.get(&e) {
                 let r = dsu.find(ci) as usize;
                 flags |= chain_flags[r];
-                if chain_len[r] > ed.len_m() + 0.05 {
-                    share = ((ed.len_m() / chain_len[r]) * 65535.0).round().clamp(1.0, 65535.0) as u16;
+                let em = g.edge_len_m(e);
+                if chain_len[r] > em + 0.05 {
+                    share = ((em / chain_len[r]) * 65535.0).round().clamp(1.0, 65535.0) as u16;
                 }
             }
             let mut base = ed.kind as u8;
@@ -1272,7 +1273,7 @@ impl Net {
             }
             // Never shorter than the beeline between its ends: `len_dm` is
             // rounded to decimetres, and A* needs cost >= distance covered.
-            let len_m = ed.len_m().max(g.nodes[ed.a as usize].dist_m(&g.nodes[ed.b as usize]));
+            let len_m = g.edge_len_m(e).max(g.nodes[ed.a as usize].dist_m(&g.nodes[ed.b as usize]));
             let (ab, ba) = (ed.flags & EF_ONEWAY_BA == 0, ed.flags & EF_ONEWAY_AB == 0);
             let dir_bits = |fwd: bool, back: bool| if fwd { 0 } else { ARC_NO_FWD } | if back { 0 } else { ARC_NO_BACK };
             {
@@ -1312,8 +1313,8 @@ impl Net {
             join_off.push(u32::try_from(join_levels.len()).expect("join_levels exceeds u32::MAX"));
         }
         let (hours_str, eh_edge, eh_idx) = if has_attrs {
-            let (ee, ei): (Vec<_>, Vec<_>) = g.attrs.edge_hours.iter().copied().unzip();
-            (Strs::from(g.attrs.hours.clone()), ee, ei)
+            let (ee, ei): (Vec<_>, Vec<_>) = g.attrs.edge_hours.iter().map(|&[e, i]| (e, i)).unzip();
+            (g.attrs.hours.clone(), ee, ei)
         } else {
             (Strs::new(), Vec::new(), Vec::new())
         };
@@ -1677,10 +1678,11 @@ impl Net {
         let mut len: FxHashMap<u32, f32> = FxHashMap::default();
         let mut len_all: FxHashMap<u32, f32> = FxHashMap::default();
         for (e, ed) in g.edges.iter().enumerate() {
+            let em = g.edge_len_m(e as u32);
             if comp[e] != u32::MAX {
-                *len.entry(comp[e]).or_default() += ed.len_m();
+                *len.entry(comp[e]).or_default() += em;
             }
-            *len_all.entry(all.find(ed.a)).or_default() += ed.len_m();
+            *len_all.entry(all.find(ed.a)).or_default() += em;
         }
         (0..g.edges.len())
             .map(|e| {
@@ -1697,9 +1699,9 @@ impl Net {
         let mut keep: FxHashMap<u32, f32> = FxHashMap::default();
         match anchors {
             None => {
-                for (e, ed) in g.edges.iter().enumerate() {
-                    if comp[e] != u32::MAX {
-                        *keep.entry(comp[e]).or_default() += ed.len_m();
+                for (e, &c) in comp.iter().enumerate() {
+                    if c != u32::MAX {
+                        *keep.entry(c).or_default() += g.edge_len_m(e as u32);
                     }
                 }
                 keep.retain(|_, m| *m >= crate::ISLAND_M);

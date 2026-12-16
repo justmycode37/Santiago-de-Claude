@@ -62,11 +62,11 @@ fn describe_snap(r: &WalkRouter, what: &str, s: &Snap) {
         "  {what}: {:.1} m to edge {} (way {}, {:?}, levels {}/{}, {:.0} m long, at {:.2}) {}",
         s.dist_m,
         s.edge,
-        g.edge_way.get(s.edge as usize).copied().unwrap_or(0),
+        g.osm_way(s.edge),
         ed.kind,
         lvl(ed.level_a),
         lvl(ed.level_b),
-        ed.len_m(),
+        g.edge_len_m(s.edge),
         s.frac,
         g.edge_name(s.edge)
     );
@@ -102,8 +102,8 @@ fn print_edges(r: &WalkRouter, from: &Snap, to: &Snap, profile: &WalkProfile) {
         let (l0, l1) = if f0 <= f1 { (ed.level_a, ed.level_b) } else { (ed.level_b, ed.level_a) };
         println!(
             "      {:>6.1} m  way {:<11} {:<10} level {:>4}→{:<4} flags {:#06x} steps {:>2}  {}",
-            ed.len_m() * (f1 - f0).abs(),
-            g.edge_way.get(e as usize).copied().unwrap_or(0),
+            g.edge_len_m(e) * (f1 - f0).abs(),
+            g.osm_way(e),
             format!("{:?}", ed.kind),
             lvl(l0),
             lvl(l1),
@@ -441,7 +441,7 @@ fn check(r: &WalkRouter, center: LatLon, radius: f32) {
                 .map(|&e| {
                     let ed = &g.edges[e as usize];
                     let l = if ed.a == j.node { ed.level_a } else { ed.level_b };
-                    format!("{}:{:?}@{}", g.edge_way.get(e as usize).copied().unwrap_or(0), ed.kind, lvl(l))
+                    format!("{}:{:?}@{}", g.osm_way(e), ed.kind, lvl(l))
                 })
                 .collect();
             ways.sort();
@@ -460,7 +460,7 @@ fn check(r: &WalkRouter, center: LatLon, radius: f32) {
         let ed = &g.edges[e as usize];
         let p = g.nodes[ed.a as usize];
         if p.dist_m(&center) <= radius {
-            println!("  upside down  {:.6},{:.6}  way {} {:?} tagged {}→{}", p.lat_deg(), p.lon_deg(), g.edge_way.get(e as usize).copied().unwrap_or(0), ed.kind, lvl(ed.level_a), lvl(ed.level_b));
+            println!("  upside down  {:.6},{:.6}  way {} {:?} tagged {}→{}", p.lat_deg(), p.lon_deg(), g.osm_way(e), ed.kind, lvl(ed.level_a), lvl(ed.level_b));
         }
     }
 }
@@ -476,7 +476,7 @@ fn islands(r: &WalkRouter, center: LatLon, radius: f32) -> Result<()> {
     let mut len: HashMap<u32, f32> = HashMap::new();
     for (e, &c) in comp.iter().enumerate() {
         if c != u32::MAX {
-            *len.entry(c).or_default() += g.edges[e].len_m();
+            *len.entry(c).or_default() += g.edge_len_m(e as u32);
         }
     }
     let main = len.iter().max_by(|a, b| a.1.partial_cmp(b.1).unwrap()).map(|x| *x.0).unwrap_or(u32::MAX);
@@ -549,7 +549,7 @@ fn islands(r: &WalkRouter, center: LatLon, radius: f32) -> Result<()> {
         let (mut lat, mut lon) = (0f64, 0f64);
         for &e in edges {
             let ed = &g.edges[e as usize];
-            *kinds.entry(format!("{:?}", ed.kind)).or_default() += ed.len_m();
+            *kinds.entry(format!("{:?}", ed.kind)).or_default() += g.edge_len_m(e);
             nodes.extend([ed.a, ed.b]);
             lat += g.nodes[ed.a as usize].lat_deg();
             lon += g.nodes[ed.a as usize].lon_deg();

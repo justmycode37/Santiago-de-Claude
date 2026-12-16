@@ -210,8 +210,11 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
 
     // ---- bridges and tunnels: evenly between their ends; stairs: the height between their ends
     for (e, ed) in g.edges.iter().enumerate() {
+        if !matches!(classes[e], Class::Span | Class::Stairs) {
+            continue;
+        }
         let (ha, hb) = (hn[ed.a as usize], hn[ed.b as usize]);
-        let len = ed.len_m();
+        let len = g.edge_len_m(e as u32);
         match classes[e] {
             Class::Span => {
                 st.spans += 1;
@@ -354,7 +357,7 @@ fn span_dijkstra(g: &WalkGraph, classes: &[Class], local: &rustc_hash::FxHashMap
             let ed = &g.edges[e as usize];
             let v = ed.other(u);
             let Some(&iv) = local.get(&v) else { continue };
-            let nd = d + ed.len_m();
+            let nd = d + g.edge_len_m(e);
             if nd + 1e-3 < dist[iv] {
                 dist[iv] = nd;
                 heap.push(Reverse(((nd * 100.0) as u32, v)));

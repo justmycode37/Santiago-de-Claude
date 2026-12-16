@@ -1217,7 +1217,7 @@ impl<'a> Engine<'a> {
         let onward = k < self.rounds;
         let n_stops = self.s.n_stops;
         self.ready_stamp = self.next_stamp();
-        let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.to.as_slice(), fp.var_m.as_slice(), fp.fix_s.as_slice()));
+        let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.edges.as_slice()));
         let (speed, max_walk) = (self.speed, self.q.max_walk);
         for &(s, slot) in &improved {
             let si = slot as usize;
@@ -1231,14 +1231,12 @@ impl<'a> Engine<'a> {
             }
             let best = self.ready_star(k, slot);
             self.set_ready(k, s, slot, a, s, best);
-            if let Some((fp_off, fp_to, fp_var, fp_fix)) = fp_slices {
-                for e in fp_off[s as usize] as usize..fp_off[s as usize + 1] as usize {
-                    let to = fp_to[e];
-                    let fix_s = fp_fix[e];
-                    if to == s || to as usize >= n_stops || fix_s as Secs > max_walk {
+            if let Some((fp_off, fp_edges)) = fp_slices {
+                for &e in &fp_edges[fp_off[s as usize] as usize..fp_off[s as usize + 1] as usize] {
+                    if e.to == s || e.to as usize >= n_stops || e.fix_s as Secs > max_walk {
                         continue;
                     }
-                    let w = ceil_walk_secs(fp_var[e], fix_s, speed);
+                    let w = ceil_walk_secs(e.var_m, e.fix_s, speed);
                     if w > max_walk {
                         continue;
                     }
@@ -1247,10 +1245,10 @@ impl<'a> Engine<'a> {
                     if cand.saturating_add(self.min_egress) >= self.target_best[k + 1] {
                         continue;
                     }
-                    let to_slot = self.s.stop_slot.get(to);
+                    let to_slot = self.s.stop_slot.get(e.to);
                     let best = if to_slot != NONE { self.ready_star(k, to_slot) } else { INF };
                     if cand < best {
-                        self.set_ready(k, to, to_slot, cand, s, best);
+                        self.set_ready(k, e.to, to_slot, cand, s, best);
                     }
                 }
             }

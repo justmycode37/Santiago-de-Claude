@@ -178,11 +178,9 @@ pub fn footpaths(n_stops: usize, list: &[(StopIdx, StopIdx, u16, u16)]) -> Footp
     let mut l = list.to_vec();
     l.sort();
     let mut fp = Footpaths { off: vec![0; n_stops + 1].into(), ..Default::default() };
-    for &(from, to, v, f) in &l {
+    for &(from, to, var_m, fix_s) in &l {
         fp.off[from as usize + 1] += 1;
-        fp.to.push(to);
-        fp.var_m.push(v);
-        fp.fix_s.push(f);
+        fp.edges.push(FootpathEdge { to, var_m, fix_s });
     }
     for i in 0..n_stops {
         fp.off[i + 1] += fp.off[i];

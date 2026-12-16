@@ -275,9 +275,12 @@ pub fn run(args: &Args) -> Result<()> {
             let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
             // the attributes say which carriageways are busy (a door's way out across one counts more)
             graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
-            let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
+            let rails = {
+                let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
+                kante_link::doors::extract_ground_rails(&extract)
+            };
             let router = kante_walk::WalkRouter::new(Arc::new(graph));
-            let (doors, st) = kante_link::doors::build(&raw_b, &register, &router, &extract);
+            let (doors, st) = kante_link::doors::build_with_rails(&raw_b, &register, &router, rails);
             eprintln!(
                 "   {} addresses; {} doors from the register; {} doors, {} buildings ({} doors too far from any way, {} joined only through a building)",
                 register.len(),
@@ -287,7 +290,7 @@ pub fn run(args: &Args) -> Result<()> {
                 st.unattached,
                 st.through_only
             );
-            let facing = |f: u8| doors.doors.iter().filter(|d| d.faces == f).count();
+            let facing = |f: u8| (0..doors.doors.len() as u32).filter(|&d| doors.door_faces(d) == f).count();
             let crossing = doors.attach.iter().filter(|a| a.crosses().is_some()).count();
             eprintln!("   {} doors look onto their address's street, {} onto another; {} of {} ways out walk over a carriageway", facing(DOOR_FACES_OWN), facing(DOOR_FACES_OTHER), crossing, doors.attach.len());
             if st.register_doors < 1_000_000 && !without_register {
@@ -399,7 +402,7 @@ pub fn run(args: &Args) -> Result<()> {
             graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
             let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
             let router = kante_walk::WalkRouter::new(Arc::new(graph));
-            let links = kante_link::link(&tt, &router, &extract, &kante_link::LinkOptions { max_transfer_s: 720.0 });
+            let links = kante_link::link_from(&tt, &router, extract, &kante_link::LinkOptions { max_transfer_s: 720.0 });
             let linked = links.links.iter().filter(|l| l.matched != LinkMatch::None).count();
             eprintln!("   {} of {} boarding points attached, {} footpaths ({} step-free)", linked, links.links.len(), links.normal.len(), links.step_free.len());
             io::save(&links_path, LINKS_SCHEMA, &links)
