@@ -125,12 +125,7 @@ internal class StationLayer(
         val controller = map ?: return
         val camera = controller.cameraPosition
         if ((camera.zoom < 14.3 || camera.tilt <= 5.0) && walks.isEmpty()) return
-        val at = camera.target ?: return
-        val target = controller.projection.toScreenLocation(at)
-        val projection = MapProjection3d(
-            width, height, ratio.toDouble(), at.longitude, at.latitude,
-            camera.zoom, camera.bearing, camera.tilt, camera.fov, target.x.toDouble(), target.y.toDouble(),
-        )
+        val projection = controller.projection3d(camera, width, height, ratio) ?: return
         for (scene in shown) {
             scene.draw(canvas, projection, ratio, camera.zoom, camera.tilt, dark, hasRoute)
         }

@@ -73,7 +73,7 @@ private class Same(val x: Any) {
  * switched on): the area files the app has, then 1 to 3 plans to Kante, graph work on [Dispatchers.Default]. Not for "arrive
  * by", a ride you are on, nor while neither add-on is on. A failure of any part: no row, nothing shown.
  *
- * Tapped: `onSport` with the sports sheet's request (SportsSheet `trip =`), and `onJourney` with the journey the row names (from
+ * Tapped: `onConnection` with the sports sheet's request and the journey the row names (from
  * the valley stop, or to the top's stop): show it as the trip.
  */
 @Composable
@@ -83,8 +83,7 @@ fun SportsConnections(
     result: PlanResponse,
     ski: Boolean,
     bike: Boolean,
-    onSport: (SportsTripRequest) -> Unit,
-    onJourney: (Journey) -> Unit,
+    onConnection: (SportsTripRequest, Journey) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current.applicationContext
@@ -117,8 +116,7 @@ fun SportsConnections(
             val j = o.journeys.getOrNull(first.index) ?: result.walkOnly
             SportsConnectionRow(bk, SportsTripText.downTitle(bk, o.d.valley.name), SportsTripText.onWay(bk, o.d.moving) + tr(", then"),
                 j, SportsRows.upMin(arr), modifier) {
-                onSport(SportsTripPlanner.request(System.nanoTime(), bk, o.d, origin!!, result.from.name.ifBlank { you }))
-                onJourney(j)
+                onConnection(SportsTripPlanner.request(System.nanoTime(), bk, o.d, origin!!, result.from.name.ifBlank { you }), j)
             }
         }
         is Offer.There -> {
@@ -128,8 +126,7 @@ fun SportsConnections(
             val stop = b.conn.lastStop ?: return
             SportsConnectionRow(bk, SportsTripText.thereTitle(bk, stop.name), null, j, SportsRows.upMin(b.arriveMs), modifier,
                 after = tr(", then ") + SportsTripText.onWay(bk, b.moving).replaceFirstChar { it.lowercase() }) {
-                onSport(SportsTripPlanner.request(System.nanoTime(), bk, b.top, stop.at, stop.name, dest!!, result.to.name))
-                onJourney(j)
+                onConnection(SportsTripPlanner.request(System.nanoTime(), bk, b.top, stop.at, stop.name, dest!!, result.to.name), j)
             }
         }
         null -> Unit

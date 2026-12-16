@@ -126,6 +126,7 @@ object Follow {
         val app = appCtx
         val s = session
         if (s != null && app != null) {
+            if (old.tripNotice && !prefs.tripNotice) FollowNotifications.cancelTripAlerts(app)
             if (options != null) s.updateRouting(options)
             applyBackground(app)
             s.recompute()
@@ -501,6 +502,11 @@ object Follow {
         private var prev: FollowState? = null
         private var buzzedTurn = -1 to -1
         private val warned = HashSet<FollowNotice>()
+        private val changes = RideChanges()
+        private var previousNews: RideNews? = null
+        private var newsModel: TripModel? = null
+        private var watchChanges = false
+        private var newsAt = 0L
         private var offerSaid = ""
         private var noteKey = ""
         private var interval = -1L
@@ -844,6 +850,7 @@ object Follow {
             FollowAlarm.sync(app, alarmKey, schedule = !serviceOn && canAlert, force = forceAlarms) {
                 if (canAlert) TimetableAlerts.remaining(model, s.legIndex, false, now, translate) else emptyList()
             }
+            updateRideNews(s, now)
             if (visible || serviceOn) {
                 if (!quiet) events(s) else seed(s)
                 alertAtStop(s, now)
@@ -858,6 +865,21 @@ object Follow {
             warned += s.notices
             s.walk?.let { buzzedTurn = s.legIndex to it.stepIndex }
             offerSaid = s.rideOffer?.key.orEmpty()
+        }
+
+        private fun updateRideNews(s: FollowState, now: Long) {
+            val enabled = !visible && serviceOn && !s.arrived && prefs.tripNotice
+            if (newsModel === model && enabled == watchChanges && prev?.legIndex == s.legIndex &&
+                (previousNews == null || now - newsAt < 5_000L)) return
+            val first = newsModel == null
+            newsModel = model
+            watchChanges = enabled
+            newsAt = now
+            val news = changes.observe(model, s.legIndex, now, enabled, translate)
+            if (previousNews != news || (first && visible)) {
+                FollowNotifications.changes(app, news, now, silent = previousNews?.revision == news?.revision)
+                previousNews = news
+            }
         }
 
         private fun alertAtStop(s: FollowState, now: Long) {
@@ -890,14 +912,15 @@ object Follow {
             for (n in s.notices - warned) {
                 warned += n
                 if (n == FollowNotice.OTHER_VEHICLE) continue // only shown: it is a question, not an alarm
+                if (n == FollowNotice.CANCELLED || n == FollowNotice.STOP_SKIPPED) {
+                    // The background notification names all affected rides and follows corrections.
+                    if (visible && prefs.tripNotice) Haptics.play(app, Buzz.WARN)
+                    continue
+                }
+                if (!visible && !FollowPolicy.mayAlert(prefs)) continue
                 Haptics.play(app, Buzz.WARN)
                 if (!FollowPolicy.mayAlert(prefs)) continue
-                val title = when (n) {
-                    FollowNotice.CANCELLED -> tr("A ride is cancelled")
-                    FollowNotice.STOP_SKIPPED -> tr("This stop or journey is no longer available.")
-                    FollowNotice.CHANGE_TOO_TIGHT -> tr("Not enough time to change")
-                    else -> FollowText.title(s, tr)
-                }
+                val title = if (n == FollowNotice.CHANGE_TOO_TIGHT) tr("Not enough time to change") else FollowText.title(s, tr)
                 FollowNotifications.alert(app, title, tr("Replan from here?"))
             }
             // another vehicle found, with its journey: said once per vehicle

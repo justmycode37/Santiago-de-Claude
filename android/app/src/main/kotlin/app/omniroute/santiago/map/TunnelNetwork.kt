@@ -200,6 +200,17 @@ internal class TunnelNetwork(box: BBox, zoom: Double, lines: List<TransportLine>
         return below + 0.25 < surface
     }
 
+    /** A sampled carriage runs from (lat, lon) to the next such pair, without allocating a path. */
+    fun onTunnel(coordinates: DoubleArray, index: Int): Boolean {
+        if (!hasRailTunnels) return false
+        val x = (coordinates[index + 1] - lon) * kx
+        val y = (coordinates[index] - lat) * ky
+        val dx = (coordinates[index + 3] - coordinates[index + 1]) * kx
+        val dy = (coordinates[index + 2] - coordinates[index]) * ky
+        val length = hypot(dx, dy)
+        return length > 0.01 && under(x + dx / 2, y + dy / 2, dx / length, dy / length)
+    }
+
     /**
      * Preserve every original route vertex, adding only transitions. Sample at 5 m or closer
      * within the loaded area. Unknown track outside this area stays a normal solid line.

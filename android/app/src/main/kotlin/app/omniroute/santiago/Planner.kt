@@ -15,6 +15,7 @@ import app.omniroute.santiago.journeys.planJourneys
 import app.omniroute.santiago.journeys.preferredJourney
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.kante.*
+import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.search.*
 import app.omniroute.santiago.sharing.*
@@ -24,6 +25,7 @@ import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.transfers.refineTransfers
 import java.io.IOException
 import kante.v1.*
 import kotlinx.coroutines.*
@@ -35,12 +37,15 @@ import kotlinx.coroutines.flow.receiveAsFlow
 internal sealed interface Panel {
     data class Search(val start: Boolean, val role: String? = null) : Panel
     data class Info(val place: Place) : Panel
-    data class Board(val station: Place, val platform: String? = null) : Panel
+    data class Board(val station: Place, val platform: String? = null) : Panel {
+        var filter by mutableStateOf(platform)
+    }
     data class TripInfo(val request: TripRequest, val quayId: String? = null) : Panel
     data class Station(val id: String, val from: String? = null, val to: String? = null,
                        val fromSector: String? = null, val toSector: String? = null,
                        val boarding: BoardingCoaches? = null) : Panel
-    data class Addon(val id: String, val selected: Place? = null, val sportsTrip: SportsTripRequest? = null) : Panel
+    data class Addon(val id: String, val selected: Place? = null, val sportsTrip: SportsTripRequest? = null,
+                     val transport: Journey? = null) : Panel
     data object Results : Panel
     data object Details : Panel
     data object Nearby : Panel
@@ -95,6 +100,15 @@ internal class Planner @JvmOverloads constructor(
     var time by mutableStateOf<Int?>(null)
     var arriveBy by mutableStateOf(false)
     var plan by mutableStateOf<PlanResponse?>(null)
+    // Page-level work (e.g. finding nearby ski areas) depends on the original
+    // plan, never on the individual 30-second forecast updates.
+    var timetable by mutableStateOf<PlanResponse?>(null)
+        private set
+    var liveStaleAt by mutableStateOf<Long?>(null)
+        private set
+    var lastRefreshMs = 0L
+        private set
+    private var liveReader: PlanLive? = null
     var active by mutableStateOf<Journey?>(null)
     var trip by mutableStateOf<Trip?>(null)
     var loading by mutableStateOf(false)
@@ -140,6 +154,8 @@ internal class Planner @JvmOverloads constructor(
     private var linkJob: Job? = null
     private var locateTimeout: Job? = null
     private var lastRequest: PlanRequest? = null
+    val request get() = lastRequest
+    private var previousConnection: Triple<Journey?, Place?, Place?>? = null
     // A shared link may supply its own options. Compare the user's preferences
     // at planning time, not those link options, when returning from settings.
     private var plannedPreferences: Pair<PlanOptions, Boolean>? = null
@@ -156,6 +172,7 @@ internal class Planner @JvmOverloads constructor(
     suspend fun initialize(context: Context) {
         if (storage.needsImport && !storage.sync(context, false)) tell("Could not read earlier settings. They are still on this device.")
         settings.load()
+        app.omniroute.santiago.sports.SportsSpeed.refresh()
         settings.applyCommunitySettings(context)
         satellite = storage["mapView"] == "satellite"
         library.load()
@@ -189,7 +206,15 @@ internal class Planner @JvmOverloads constructor(
         stack.removeAt(stack.lastIndex)
         when (old) {
             Panel.Results -> clearResult()
-            Panel.Details -> highlightedLeg = null
+            Panel.Details -> {
+                highlightedLeg = null
+                if ((panel as? Panel.Addon)?.sportsTrip != null) {
+                    previousConnection?.let { (selected, a, b) ->
+                        active = selected; plannedFrom = a; plannedTo = b
+                    }
+                    previousConnection = null
+                }
+            }
             is Panel.TripInfo -> trip = null
             is Panel.Addon -> {
                 if (old.id == "events" || old.id == "places") settings.captureCommunitySettings(getApplication())
@@ -236,12 +261,17 @@ internal class Planner @JvmOverloads constructor(
         loading = false
         planError = null
         plan = null
+        timetable = null
+        liveStaleAt = null
+        lastRefreshMs = 0L
+        liveReader = null
         active = null
         plannedFrom = null
         plannedTo = null
         lastRequest = null
         travelOptions = null
         plannedPreferences = null
+        previousConnection = null
     }
 
     fun home() {
@@ -282,7 +312,7 @@ internal class Planner @JvmOverloads constructor(
 
     fun position(next: Fix) {
         fix = next
-        if (next.elapsed - lastLocationWrite > 45_000L || lastLocationWrite == 0L) {
+        if (ready && (next.elapsed - lastLocationWrite > 45_000L || lastLocationWrite == 0L)) {
             settings.rememberLocation(next.point.lat, next.point.lon)
             lastLocationWrite = next.elapsed
         }
@@ -589,7 +619,7 @@ internal class Planner @JvmOverloads constructor(
                 }
                 ensureActive()
                 plannedFrom = from ?: result.from
-                plan = result
+                setSchedule(result)
                 val pick = chosen ?: preferredJourney(result, arriveBy, prefs.lessOutside, prefs.maxWalkMin.toFloat())
                 active = pick
                 if (pick == null) planError = "No connections found"
@@ -614,7 +644,7 @@ internal class Planner @JvmOverloads constructor(
             try {
                 val next = client.planJourneys(request.toBuilder().setPage(cursor).build(), settings.prefs.lessOutside,
                     context = getApplication())
-                plan = mergeJourneyPage(current, next, cursor == current.earlier, active, settings.prefs.lessOutside)
+                setSchedule(mergeJourneyPage(current, next, cursor == current.earlier, active, settings.prefs.lessOutside))
                 active = plan?.journeysList?.firstOrNull { it.sameAs(active) } ?: active
             } catch (e: IOException) { tell(e.readable()) }
             finally { if (isActive) loading = false }
@@ -626,6 +656,56 @@ internal class Planner @JvmOverloads constructor(
         highlightedLeg = null
         push(Panel.Details)
         move(fit = true)
+    }
+
+    private fun setSchedule(result: PlanResponse, freshAt: Long = System.currentTimeMillis()) {
+        lastRefreshMs = freshAt
+        timetable = result
+        plan = result
+        liveReader = PlanLive(client::getTrip) { trip, options -> refineTransfers(getApplication(), trip, options) }
+        liveStaleAt = null
+    }
+
+    /** Only while a result or its details are visible. A request can finish
+     * after paging, a back gesture or a different selection. Never resurrect it. */
+    suspend fun refreshTimes(force: Boolean = false, now: Long = System.currentTimeMillis()) {
+        val selected = active ?: return
+        val reader = liveReader ?: return
+        val rows = plan
+        val visible = panel
+        if (loading || visible != Panel.Results && visible != Panel.Details) return
+        val result = reader.update(rows, selected, travelOptions ?: settings.prefs.options(),
+            now, alternatives = visible == Panel.Results, force = force)
+        currentCoroutineContext().ensureActive()
+        if (selected !== active || rows !== plan || reader !== liveReader || panel != visible || loading) return
+        if (result.count == 0) {
+            liveStaleAt = null
+            return
+        }
+        if (result.failed.isEmpty()) {
+            lastRefreshMs = now
+            liveStaleAt = null
+        } else if (now - lastRefreshMs > 75_000L) liveStaleAt = lastRefreshMs
+        plan = result.plan
+        active = result.selected
+    }
+
+    fun mountainConnection(trip: SportsTripRequest, journey: Journey) {
+        push(Panel.Addon(if (trip.bike) "mtb" else "ski", sportsTrip = trip, transport = journey))
+    }
+
+    fun transportConnection(panel: Panel.Addon) {
+        val journey = panel.transport ?: return
+        val route = panel.sportsTrip ?: return
+        previousConnection = Triple(active, plannedFrom, plannedTo)
+        if (route.downOnly) {
+            plannedFrom = journey.legsList.firstOrNull()?.takeIf { it.hasRide() }?.ride?.from?.quay?.asPlace()
+                ?: coordinatePlace(coord(route.to.lat, route.to.lon), route.toTitle)
+        } else {
+            plannedTo = journey.legsList.lastOrNull()?.takeIf { it.hasRide() }?.ride?.to?.quay?.asPlace()
+                ?: coordinatePlace(coord(route.from.lat, route.from.lon), route.fromTitle)
+        }
+        details(journey)
     }
 
     fun focusLeg(index: Int, step: Int? = null) {

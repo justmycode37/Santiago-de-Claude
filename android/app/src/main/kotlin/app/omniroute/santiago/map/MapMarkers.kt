@@ -29,8 +29,18 @@ import kotlin.math.hypot
 import kotlin.math.pow
 
 /** The moving layer stays out of the tile renderer and never invalidates a static map. */
-internal class MapMarkers(context: Context, private val scope: CoroutineScope) : View(context) {
+internal class MapMarkers(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val allowMeshes: Boolean,
+) : View(context) {
     var map: MapLibreMap? = null
+    var tunnels: TunnelNetwork? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            invalidate()
+        }
     var running = false
         set(value) {
             field = value
@@ -58,6 +68,7 @@ internal class MapMarkers(context: Context, private val scope: CoroutineScope) :
     private var moving = false
     private var data: MapFrame? = null
     private var fleet = VehicleDrawing(emptyList(), 0)
+    private var renderer: VehicleRenderer3d? = null
     private var load: Job? = null
 
     fun bind(frame: MapFrame) {
@@ -103,7 +114,10 @@ internal class MapMarkers(context: Context, private val scope: CoroutineScope) :
         val position = controller.cameraPosition
         val scale = dp * 2.0.pow(position.zoom) / 78271.51696
         val metres = (scale / cos(Math.toRadians(position.target?.latitude ?: 47.0))).toFloat()
-        val again = fleet.draw(canvas, controller, dp, metres, position.zoom, position.tilt, frame.dark)
+        val bodies = if (allowMeshes && canvas.isHardwareAccelerated && position.zoom >= 15 && position.tilt >= 3) {
+            renderer ?: VehicleRenderer3d(dp).also { renderer = it }
+        } else null
+        val again = fleet.draw(canvas, controller, dp, metres, position.zoom, position.tilt, frame.dark, bodies, tunnels)
 
         fun pinAt(place: Place?, start: Boolean) {
             if (place == null || !place.pos.usable()) return
@@ -175,6 +189,10 @@ internal class MapMarkers(context: Context, private val scope: CoroutineScope) :
         if (running && again && isShown) {
             postInvalidateDelayed(if (ValueAnimator.areAnimatorsEnabled()) 33L else 1000L)
         }
+    }
+
+    fun trimMeshes() {
+        renderer = null
     }
 
     /** A pin is grabbed above its geographic tip. Pan, pinch, tilt and long press pass through elsewhere. */

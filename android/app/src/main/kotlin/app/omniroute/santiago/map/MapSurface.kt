@@ -69,8 +69,9 @@ internal class MapSurface(
     private var resumed = false
     private var released = false
     private val mapView: MapView
-    private val markers = MapMarkers(context, scope)
-    private val stations = if (Build.VERSION.SDK_INT >= 29 && !lowMemoryDevice) {
+    private val allowMeshes = Build.VERSION.SDK_INT >= 29 && !lowMemoryDevice
+    private val markers = MapMarkers(context, scope, allowMeshes)
+    private val stations = if (allowMeshes) {
         StationLayer(context, scope, ::onStations)
     } else null
     private var roofMask: MultiPoint? = null
@@ -129,6 +130,7 @@ internal class MapSurface(
 
     fun bind(next: Lifecycle, data: MapFrame) {
         if (released) return
+        val fleetChanged = frame.vehicles.isEmpty() != data.vehicles.isEmpty()
         frame = data
         if (lifecycle !== next) {
             lifecycle?.removeObserver(this)
@@ -148,6 +150,7 @@ internal class MapSurface(
         refreshGeometry(data)
         updateOverlays()
         applyCamera()
+        if (fleetChanged) refreshTunnels()
     }
 
     private fun connect(controller: MapLibreMap) {
@@ -357,11 +360,14 @@ internal class MapSurface(
     }
 
     private fun refreshTunnels() {
-        if (released || !started || width <= 0 || height <= 0) return
+        if (released || !started || !resumed || width <= 0 || height <= 0 || tunnels == null) return
         val controller = map ?: return
         val loaded = style ?: return
-        val viewport = lastViewport ?: return
-        tunnels?.update(controller, loaded, viewport.first, viewport.second, width, height, frame.route.needsRails())
+        val position = controller.cameraPosition
+        val box = controller.projection.visibleRegion.latLngBounds.asBBox()
+        val trains = frame.route.needsRails() || (allowMeshes && position.tilt >= 3 && position.zoom >= 15 &&
+            frame.vehicles.any { it.line.mode.onRails() })
+        tunnels.update(controller, loaded, box, position.zoom, width, height, trains)
     }
 
     private fun onTunnels(roads: List<Coord>, tracks: TunnelNetwork?) {
@@ -372,6 +378,7 @@ internal class MapSurface(
         }
         if (tracks !== railTunnels) {
             railTunnels = tracks
+            markers.tunnels = tracks
             refreshRoute()
         }
     }
@@ -628,6 +635,7 @@ internal class MapSurface(
     override fun onLowMemory() {
         if (!released) {
             stations?.trim()
+            markers.trimMeshes()
             tunnels?.clear()
             mapView.onLowMemory()
         }
@@ -637,6 +645,7 @@ internal class MapSurface(
         if (!resumed) return
         // A full-screen panel may remove the view midway through a gesture, before idle.
         if (width > 0 && height > 0) map?.let { camera.save(it.cameraPosition) }
+        tunnels?.cancel()
         resumed = false
         markers.running = false
         mapView.onPause()

@@ -20,6 +20,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,6 +39,7 @@ import app.omniroute.santiago.community.communityPins
 import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
 import app.omniroute.santiago.kante.*
+import app.omniroute.santiago.live.RefreshVisiblePlan
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.search.SearchScreen
 import app.omniroute.santiago.sports.SportsMapTap
@@ -61,6 +65,7 @@ internal fun Santiago(model: Planner, dark: Boolean) {
     val settings = model.settings
     val prefs = settings.prefs
     val follow by Follow.state.collectAsStateWithLifecycle()
+    RefreshVisiblePlan(model, follow)
     val application = LocalContext.current.applicationContext
     val shortcuts = remember(model.library.recents, model.library.places, prefs.searchHistory) {
         if (prefs.searchHistory) recentTargets(model.library.recents, model.library.places) else emptyList()
@@ -130,7 +135,7 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         day = model.active?.let { formatted(it.dep, "yyyy-MM-dd") }, firstPerson = prefs.firstPerson,
         here = fix?.let { StationPoint.Coordinate(it.point.lat, it.point.lon) },
         hereAccuracy = fix?.accuracy?.toDouble(), onScanSign = { scanning = true },
-        signText = sign, onSignConsumed = { sign = null })
+        signText = sign, onSignConsumed = { sign = null }, boarding = panel.boarding)
 
     // Keep the indoor filter, selected platforms and the current walking step
     // alive while reviewing a sign. Neither the image nor OCR text is saved.
@@ -246,6 +251,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         if (!LocalInspectionMode.current) key(model.retryMap) {
             SantiagoMap(
                 state = mapState, selectedPlace = (panel as? Panel.Addon)?.selected ?: (panel as? Panel.Info)?.place,
+                platformStationId = (panel as? Panel.Board)?.station?.id, selectedPlatform = (panel as? Panel.Board)?.filter,
                 modifier = Modifier.fillMaxSize(), dark = dark, satellite = model.satellite,
                 origin = if (sports) skiFrom else model.origin, destination = if (sports) skiTo else model.destination,
                 journey = if (sports || hiking) null else guidance?.journey ?: model.active,
@@ -292,6 +298,8 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
             val warning = when {
                 model.waitingFor != null -> "Waiting for your location"
                 model.mapError != null -> "Could not load the map. Check your connection."
+                (panel == Panel.Results || panel == Panel.Details) && model.liveStaleAt != null ->
+                    tr("Last live update {1}").replace("{1}", formatted((model.liveStaleAt!! / 1000L).toInt(), "HH:mm"))
                 live && model.liveError -> "Live vehicles are unavailable"
                 else -> null
             }
@@ -299,7 +307,8 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 .padding(top = top + 5.dp, start = 16.dp, end = 16.dp),
                 shape = RoundedCornerShape(16.dp), shadowElevation = 5.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr(warning), Modifier.weight(1f, fill = false).padding(12.dp), maxLines = 2,
+                    Text(tr(warning), Modifier.weight(1f, fill = false).padding(12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 2,
                         overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     if (model.mapError != null) TextButton(onClick = {
                         model.mapError = null
@@ -310,10 +319,14 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 }
             }
             if (sports) {
+                val selectedSport = panel as Panel.Addon
+                val next = selectedSport.transport
                 SportsSheet(addon == "mtb", model.center, mapBounds, { model.trails = it }, { model.choose(it) },
                     { model.back() }, { model.classic() }, Modifier.fillMaxSize(), fix?.point, mapTap,
                     onFit = { model.fitArea(it) }, onEnds = { a, b -> skiFrom = a; skiTo = b },
-                    onHeight = { sportsHeight = it }, trip = (panel as? Panel.Addon)?.sportsTrip)
+                    onHeight = { sportsHeight = it }, trip = selectedSport.sportsTrip,
+                    onTransport = if (next == null) null else { { model.transportConnection(selectedSport) } },
+                    transportTime = next?.let { formatted(it.dep, "HH:mm") }.orEmpty())
             } else if (panel != null) {
                 BottomPanel(model, panel, follow, usable,
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheet))

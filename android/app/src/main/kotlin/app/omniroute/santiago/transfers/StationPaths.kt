@@ -56,22 +56,34 @@ internal class StationPaths(
         val a = from?.let { platform(it) ?: return null }
         val b = to?.let { platform(it) ?: return null }
         val key = byUic[b?.uic ?: a?.uic ?: return null] ?: return null
-        if (a != null && byUic[a.uic] != key || a != null && a == b) return null
+        if (a != null && (byUic[a.uic] != key || a == b)) return null
         // A position between stations is not an entrance. Do not route across
         // missing pieces by joining a faraway point to the closest graph edge.
         val start = if (a == null) original.from.pos.takeIf { original.from.hasPos() } ?: return null else null
         val finish = if (b == null) original.to.pos.takeIf { original.to.hasPos() } ?: return null else null
-        if (start != null && to != null && to.hasPos() && !start.near(to.pos) ||
-            finish != null && from != null && from.hasPos() && !finish.near(from.pos)) return null
+        val near = when {
+            start != null && to != null && to.hasPos() -> start.near(to.pos)
+            finish != null && from != null && from.hasPos() -> finish.near(from.pos)
+            else -> true
+        }
+        if (!near && !original.hasNetwork()) return null
         val model = load(key) ?: return null
         if (model.key != key) return null
         currentCoroutineContext().ensureActive()
-        val first = a?.let { Endpoint.Stop(it) } ?: model.position(requireNotNull(start), original, true)
-        val last = b?.let { Endpoint.Stop(it) } ?: model.position(requireNotNull(finish), original, false)
+        val join = if (a == null || b == null) StationEntrance.find(model, original, a == null, prefs) else null
+        // Do not drop a building entrance or turn an unverified stretch at
+        // the traveller's end into an apparently confirmed accessible route.
+        if (join == null && (!near || start != null && (original.approximate || original.hasApproxStart() ||
+                original.hasStartDoor()) || finish != null && (original.approximate || original.hasApproxEnd() ||
+                original.hasDoor() || original.noStepFreeDoor))) return null
+        val first = a?.let { Endpoint.Stop(it) } ?: join?.endpoint ?: model.position(requireNotNull(start), original, true)
+        val last = b?.let { Endpoint.Stop(it) } ?: join?.endpoint ?: model.position(requireNotNull(finish), original, false)
         val query = Query(key, first, last, prefs)
-        if (query in routes) return routes[query]
-        val result = resolve(model, query)
-        if (routes.size < 60) routes[query] = result
+        val result = if (query in routes) routes[query] else resolve(model, query).also {
+            if (routes.size < 60) routes[query] = it
+        }
+        if (join != null && result is StationPath)
+            return join.join(result.walk)?.let { StationPath(it, result.notice) }
         return result
     }
 
@@ -114,7 +126,7 @@ internal class StationPaths(
     private fun Endpoint.matches(stop: Station3D.Stop?, at: XYL): Boolean = when (this) {
         is Endpoint.Stop -> stop != null && stop.uic == ref.uic &&
             StationRouter.platformKey(stop.ref) == StationRouter.platformKey(ref.ref)
-        is Endpoint.Position -> (at.xy - xy).length <= 2.0 && (level == null || abs(at.level - level) < .01)
+        is Endpoint.Position -> (at.xy - xy).length <= 2.0 && abs(at.level - (level ?: 0.0)) < .01
         else -> false
     }
 }

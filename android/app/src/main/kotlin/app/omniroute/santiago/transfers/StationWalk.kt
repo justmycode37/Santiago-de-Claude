@@ -35,7 +35,7 @@ internal fun encodePath(points: List<Coord>): String = buildString {
     }
 }
 
-private fun StationRouter.Step.direction(): WalkStep {
+private fun StationRouter.Step.direction(metres: Int, duration: Int): WalkStep {
     val down = dir == "down" || (dir == null && toLevel < level)
     val type = when (kind) {
         StepKind.WALK -> if (from == 0) WalkStepKind.WALK_STEP_KIND_DEPART else WalkStepKind.WALK_STEP_KIND_WALK
@@ -46,8 +46,22 @@ private fun StationRouter.Step.direction(): WalkStep {
         StepKind.RAMP -> if (down) WalkStepKind.WALK_STEP_KIND_RAMP_DOWN else WalkStepKind.WALK_STEP_KIND_RAMP_UP
     }
     return WalkStep.newBuilder().setKind(type).setText(text).setFrom(from).setTo(to)
-        .setLevel(level.toFloat()).setToLevel(toLevel.toFloat()).setDistM(len).setDurS(seconds)
+        .setLevel(level.toFloat()).setToLevel(toLevel.toFloat()).setDistM(metres).setDurS(duration)
         .apply { place?.let { setName(it) } }.build()
+}
+
+/** Per-step metres and seconds are independently rounded by the router.
+ * Reconcile those rounding errors with its authoritative total, otherwise
+ * splitting and joining a street on every live update slowly changes it. */
+private fun List<StationRouter.Step>.distribute(total: Int, value: (StationRouter.Step) -> Int): IntArray {
+    val sum = sumOf(value)
+    var running = 0
+    var assigned = 0
+    return IntArray(size) { i ->
+        running += value(this[i])
+        val next = if (sum == 0) total else (running.toDouble() * total / sum).roundToInt()
+        (next - assigned).also { assigned = next }
+    }
 }
 
 /** Convert a complete station route into the same walk as the map, tracking
@@ -89,9 +103,11 @@ internal fun stationWalk(model: Station3D.Model, route: StationRouter.Route): Wa
     // Keep their directions, without inventing values for stairsUp/stairsDown.
     val escalators = route.steps.count { it.kind == StepKind.ESCALATOR }
     val stairs = route.steps.any { it.kind == StepKind.STAIRS }
+    val metres = route.steps.distribute(route.length) { it.len }
+    val seconds = route.steps.distribute(route.seconds) { it.seconds }
     return Walk.newBuilder().setGeometry(encodePath(coords))
         .addAllLevels(points.map { Floor.newBuilder().setLevel(it.level.toFloat()).build() })
-        .addAllSteps(route.steps.map { it.direction() })
+        .addAllSteps(route.steps.mapIndexed { i, step -> step.direction(metres[i], seconds[i]) })
         .setNetwork(Range.newBuilder().setFrom(0).setTo(points.lastIndex))
         .setDistanceM(route.length).setDurationS(route.seconds)
         .setClimbM(up.roundToInt()).setDescentM(down.roundToInt())

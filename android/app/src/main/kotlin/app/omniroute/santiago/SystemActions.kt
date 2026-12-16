@@ -112,7 +112,7 @@ class JourneyAlarm : BroadcastReceiver() {
         if (!context.canNotify()) return
         val manager = NotificationManagerCompat.from(context)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Departure reminders", NotificationManager.IMPORTANCE_HIGH))
-        val open = Intent(context, NativeActivity::class.java).setAction(OPEN_TRIP).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val open = Intent(context, MainActivity::class.java).setAction(OPEN_TRIP).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val target = PendingIntent.getActivity(context, BELL, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val body = trip.description.ifBlank { trip.from.title + " → " + trip.to.title }
         val notification = NotificationCompat.Builder(context, CHANNEL)

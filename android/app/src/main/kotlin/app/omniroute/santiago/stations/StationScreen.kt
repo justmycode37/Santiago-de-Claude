@@ -539,6 +539,16 @@ private fun StationViewport(state: StationViewState, scene: StationScene, palett
         }
         Column(Modifier.align(Alignment.TopStart).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             state.cue()?.let { CueSign(it) }
+            // at the end of the walk to your train's platform: which coach to board, where the model places it
+            val t = state.train
+            val r = state.route
+            val picks = t?.cars?.filter { it.coach?.recommended == true }.orEmpty()
+            if (t != null && r != null && picks.isNotEmpty() && state.step == r.steps.size - 1 &&
+                (state.to as? StationPoint.Platform)?.let { StationTrain.samePlatform(it.ref, t.ref) } == true) {
+                val nums = picks.mapNotNull { it.coach?.number }.joinToString(", ")
+                val secs = picks.flatMap { it.coach?.sectors.orEmpty() }.distinct().sorted().joinToString("–")
+                Note(listOfNotNull(if (nums.isNotEmpty()) trf("Your coach: {1}", nums) else null, if (secs.isNotEmpty()) trf("Sector {1}", secs) else null).joinToString(" · "))
+            }
             if (pov) {
                 Note(tr("First person: heights from the model; walls and rooms are schematic."))
             } else if (state.focusLevel != null || (state.currentStep != null && state.focus.second < 9999f)) {

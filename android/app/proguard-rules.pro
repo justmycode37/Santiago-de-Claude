@@ -6,6 +6,6 @@
 -keep class org.apache.cordova.** { *; }
 
 # Names looked up by the notification service or native libraries.
--keepnames class app.omniroute.santiago.NativeActivity
+-keepnames class app.omniroute.santiago.MainActivity
 -keep class ai.onnxruntime.** { *; }
 -keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }

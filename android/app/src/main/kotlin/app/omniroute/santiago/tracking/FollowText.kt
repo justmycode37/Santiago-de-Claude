@@ -21,7 +21,7 @@ internal object FollowText {
         "Get off, changes, a ride missed, off the route", "Stop", "Following your trip",
         "Trip in the background", "Keeps your position for the stop alert while the screen is off", "Update route", "No",
         "Looks like you are on",
-        "This stop or journey is no longer available.",
+        "This stop or journey is no longer available.", "Platform changed", "was",
     )
 
     private val zone: ZoneId = ZoneId.of("Europe/Zurich")

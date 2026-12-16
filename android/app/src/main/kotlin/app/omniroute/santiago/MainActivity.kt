@@ -25,18 +25,38 @@ import app.omniroute.santiago.fares.recordTrip
 import app.omniroute.santiago.sharing.readShareLink
 import app.omniroute.santiago.system.Position
 import app.omniroute.santiago.system.hasLocation
+import app.omniroute.santiago.sports.Sport
+import app.omniroute.santiago.sports.SportsSpeed
+import app.omniroute.santiago.sports.toSportsFix
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.SantiagoTheme
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
 
-class NativeActivity : ComponentActivity() {
+class MainActivity : ComponentActivity() {
     private val model by viewModels<Planner>()
-    private val position by lazy { Position(this, model::position) { angle -> model.heading = angle } }
+    private val position by lazy { Position(this, model::position, ::rawFix) { angle -> model.heading = angle } }
+    private fun rawFix(location: android.location.Location) {
+        Follow.onLocation(location)
+        if (!model.ready) return
+        for (sport in Sport.entries) {
+            if (model.settings.addons[sport.folder] != true) continue
+            val meter = SportsSpeed.of(this, sport)
+            if (meter.tracking) {
+                val fix = location.toSportsFix()
+                lifecycleScope.launch { meter.take(fix) }
+            }
+        }
+    }
+
+    private fun listenForLocation() {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            Follow.setActivityLocationActive(position.start())
+    }
     private var pending: Effect? = null
     private var switching = false
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (hasLocation()) position.start()
+        if (hasLocation()) listenForLocation()
         val next = pending
         pending = null
         if (next == Effect.AskLocation) {
@@ -48,7 +68,7 @@ class NativeActivity : ComponentActivity() {
 
     private val classic = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         lifecycleScope.launch {
-            model.initialize(this@NativeActivity)
+            model.initialize(this@MainActivity)
             switching = false
         }
     }
@@ -77,7 +97,7 @@ class NativeActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             val first = !model.ready
-            if (first) model.initialize(this@NativeActivity)
+            if (first) model.initialize(this@MainActivity)
             if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
                 handleLink(intent)
             }
@@ -114,11 +134,14 @@ class NativeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        position.start()
+        // onResume precedes dispatch of the lifecycle RESUMED event.
+        Follow.setActivityLocationActive(position.start())
     }
 
     override fun onPause() {
+        Follow.setActivityLocationActive(false)
         position.stop()
+        SportsSpeed.flush()
         super.onPause()
     }
 
@@ -180,8 +203,9 @@ class NativeActivity : ComponentActivity() {
         if (switching) return
         switching = true
         lifecycleScope.launch {
-            model.settings.captureCommunitySettings(this@NativeActivity)
-            val synced = model.storage.sync(this@NativeActivity, true)
+            SportsSpeed.flush()
+            model.settings.captureCommunitySettings(this@MainActivity)
+            val synced = model.storage.sync(this@MainActivity, true)
             if (!synced) model.tell("Settings could not be synchronized. Saved data is still on this device.")
             if (!isFinishing && !isDestroyed) classic.launch(target)
         }

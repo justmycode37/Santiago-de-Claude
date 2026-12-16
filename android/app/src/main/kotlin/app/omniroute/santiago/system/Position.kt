@@ -41,6 +41,7 @@ internal fun Context.hasLocation(): Boolean = listOf(
 internal class Position(
     private val context: Context,
     private val onFix: (Fix) -> Unit,
+    private val onRaw: (Location) -> Unit,
     private val onHeading: (Float) -> Unit,
 ) : LocationListener, SensorEventListener {
     private val manager = context.getSystemService(LocationManager::class.java)
@@ -55,21 +56,32 @@ internal class Position(
     private val axes = FloatArray(3)
 
     @android.annotation.SuppressLint("MissingPermission")
-    fun start() {
-        if (listening || !context.hasLocation()) return
+    fun start(): Boolean {
+        if (listening || !context.hasLocation()) return listening
+        val lm = manager ?: return false
         listening = true
-        val lm = manager ?: return
-        val providers = listOf("fused", LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+        val providers = buildList {
+            if (android.os.Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+        }
+        var subscribed = false
         for (provider in providers) {
             if (provider !in lm.allProviders) continue
-            runCatching {
+            val ok = runCatching {
+                if (!lm.isProviderEnabled(provider)) return@runCatching false
+                lm.requestLocationUpdates(provider, 1000L, 0f, this, Looper.getMainLooper())
                 lm.getLastKnownLocation(provider)?.let(::onLocationChanged)
-                lm.requestLocationUpdates(provider, 1500L, 2f, this, Looper.getMainLooper())
-            }
+                true
+            }.getOrDefault(false)
+            subscribed = subscribed || ok
+            if (ok && provider == "fused") break
         }
+        if (!subscribed) { listening = false; return false }
         val sensor = sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
             ?: sensors?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
         if (sensor != null) sensors?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
+        return true
     }
 
     fun stop() {
@@ -87,10 +99,11 @@ internal class Position(
             location.speed.takeIf { location.hasSpeed() })
         if (!next.current) return
         val prev = fix
-        if (prev != null && (next.elapsed < prev.elapsed ||
+        if (prev != null && (next.elapsed <= prev.elapsed ||
                 (next.elapsed - prev.elapsed < 12_000 && next.accuracy > prev.accuracy * 2 + 30))) return
         fix = next
         onFix(next)
+        onRaw(location)
     }
 
     override fun onProviderEnabled(provider: String) = Unit

@@ -58,6 +58,8 @@ class TunnelNetworkTest {
         assertEquals(-100.0, (parts[1].points.first().lon - 7.44) * kx, 5.0)
         assertTrue(path.all { at -> parts.any { at in it.points } })
         assertTrue(network.ride(listOf(p(0, -100), p(0, 100))).isEmpty())
+        assertTrue(network.onTunnel(doubleArrayOf(46.95, p(-25).lon, 46.95, p(0).lon), 0))
+        assertFalse(network.onTunnel(doubleArrayOf(46.95, p(170).lon, 46.95, p(195).lon), 0))
     }
 
     @Test fun parallelOpenRailOrMissingNeighbourPreventsFalsePortal() {

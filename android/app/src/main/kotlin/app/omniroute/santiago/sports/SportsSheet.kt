@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material.icons.rounded.DownhillSkiing
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,6 +99,8 @@ fun SportsSheet(
     onHeight: (Dp) -> Unit = {},
     deviceFix: SportsFix? = null,
     trip: SportsTripRequest? = null,
+    onTransport: (() -> Unit)? = null,
+    transportTime: String = "",
 ) {
     val context = LocalContext.current
     val sport = if (bike) Sport.BIKE else Sport.SKI
@@ -222,6 +225,10 @@ fun SportsSheet(
                     androidx.compose.material3.Text(
                         tr(if (bike) "Mountain biking" else "Ski areas"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                     )
+                    if (onTransport != null) androidx.compose.material3.TextButton(onClick = onTransport) {
+                        Icon(Icons.Rounded.Train, tr("Journey"))
+                        androidx.compose.material3.Text(transportTime)
+                    }
                     IconButton(onClick = onWeb) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, tr("Open the web version")) }
                     IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, tr("Close")) }
                 }

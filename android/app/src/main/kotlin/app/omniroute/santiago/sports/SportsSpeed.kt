@@ -89,6 +89,14 @@ class SportsSpeed internal constructor(
 
     companion object {
         private val shared = HashMap<Sport, SportsSpeed>()
+        fun flush() = synchronized(shared) { shared.values.forEach { it.save(force = true) } }
+        fun refresh() = synchronized(shared) {
+            for (meter in shared.values) {
+                meter.tracking = meter.store.tracking(meter.sport)
+                if (!meter.unsaved)
+                    meter.history = SpeedTrack.fromJson(meter.sport, meter.store.history(meter.sport))
+            }
+        }
 
         fun of(context: Context, sport: Sport): SportsSpeed = synchronized(shared) {
             shared.getOrPut(sport) { SportsSpeed(sport, SportsRepository.of(context), SportsStore.of(context)) }

@@ -448,7 +448,7 @@ public class BoardWidget extends AppWidgetProvider {
         Intent open = uic.matches("\\d{7}")
             ? new Intent(Intent.ACTION_VIEW, Uri.parse(WEB + "#go=board&id=" + uic))
             : new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        open.setClass(ctx, NativeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        open.setClass(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         rv.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_UPDATE_CURRENT | IMMUTABLE));
         Intent again = new Intent(ctx, BoardWidget.class).setAction(ACTION_REFRESH).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
         rv.setOnClickPendingIntent(R.id.w_refresh, PendingIntent.getBroadcast(ctx, id, again, PendingIntent.FLAG_UPDATE_CURRENT | IMMUTABLE));

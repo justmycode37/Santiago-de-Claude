@@ -117,7 +117,39 @@ class StationTransfersTest {
     @Test fun unsupportedWheelchairPathNeverReplacesTheEngineWalk() = runBlocking {
         // In the fixture the only route without steps has a slope marked too steep.
         val input = change()
-        assertSame(input, stations.refine(input, stepFree.toBuilder().setWheelchair(true).build()))
+        val options = stepFree.toBuilder().setWheelchair(true).build()
+        val result = stations.refine(input, options)
+        assertEquals(input.legsList, result.legsList)
+        val warning = result.alertsList.single()
+        assertEquals(AlertSeverity.ALERT_SEVERITY_WARNING, warning.severity)
+        assertTrue(warning.text.contains("No wheelchair route confirmed"))
+        assertSame(result, stations.refine(result, options))
+    }
+
+    @Test fun aClosedStopKeepsTheEnginePathWithTheStationNotice() = runBlocking {
+        val closed = model.copy(stops = model.stops.map {
+            if (it.ref == "3") it.copy(closed = Station3D.Closure(until = "2028-01-01", note = "Platform 3 is closed"))
+            else it
+        }, graph = model.graph.copy())
+        val original = change()
+        val result = StationTransfers(keys) { closed }.refine(original, plain)
+        assertEquals(original.legsList, result.legsList)
+        assertTrue(result.alertsList.single().text.contains("Platform 3 is closed"))
+    }
+
+    @Test fun delayedArrivalChangesUnmodelledMarginsAndKeepsEngineDirections() = runBlocking {
+        val old = change().toBuilder().setLegs(0, ride("first", 0, 596) {
+            setTo(to.toBuilder().setQuay(quay("3")))
+        }).build()
+        val router = StationTransfers(emptyMap()) { fail("no asset should be opened"); null }
+        val result = router.refine(old, stepFree)
+        val w = result.getLegs(1).walk
+        assertEquals(old.getLegs(1).walk.stepsList, w.stepsList)
+        assertEquals(T + 596, w.dep)
+        assertEquals(T + 608, w.arr)
+        assertEquals(-68, w.slackS)
+        assertTrue(result.missed)
+        assertSame(result, router.refine(result, stepFree))
     }
 
     @Test fun preferCatchableJourneyAfterLongerLiftWalk() = runBlocking {
@@ -242,6 +274,79 @@ class StationTransfersTest {
             setFrom(quay("1").end()).setTo(end.setPos(coord(46.949, 7.441)))
         }).build()
         assertSame(far, stations.refine(far, plain))
+    }
+
+    private val outside = coord(46.9475, 7.4391)
+
+    /** One complete street instruction reaches the known station entrance.
+     * The engine's original final stretch from there to platform 1 is 70 s. */
+    private fun street(incoming: Boolean, at: Coord = point(0), floor: Float = 0f): Journey {
+        val platform = quay("1")
+        val building = WalkPoint.newBuilder().setName("Museum").setPos(outside)
+        val vertices = listOf(outside, at, point(10)).let { if (incoming) it else it.reversed() }
+        val street = WalkStep.newBuilder().setText("Walk 110 m along Main Street").setName("Main Street")
+            .setDurS(90).setDistM(110).setKind(WalkStepKind.WALK_STEP_KIND_WALK)
+        val original = WalkStep.newBuilder().setText("Old platform route").setDurS(70).setDistM(93)
+            .setKind(WalkStepKind.WALK_STEP_KIND_WALK)
+        val leg = walk(if (incoming) 80 else 300, 160,
+            if (incoming) WalkKind.WALK_KIND_ACCESS else WalkKind.WALK_KIND_EGRESS) {
+            setFrom(if (incoming) building else platform.end())
+            setTo(if (incoming) platform.end() else building)
+            setDistanceM(203).setGeometry(encodePath(vertices)).setStepFree(true)
+            setNetwork(Range.newBuilder().setFrom(0).setTo(2))
+            addAllLevels(listOf(0f, floor, 0f).map { Floor.newBuilder().setLevel(it).build() })
+            addSteps((if (incoming) street else original).setFrom(0).setTo(1))
+            addSteps((if (incoming) original else street).setFrom(1).setTo(2))
+            addCovered(Covered.newBuilder().setFrom(0).setTo(2).setKind(CoverKind.COVER_KIND_PASSAGE))
+            val door = WalkDoor.newBuilder().setAddr("Main Street 3").setPos(outside)
+            if (incoming) setStartDoor(door) else setDoor(door)
+        }
+        return if (incoming) trip("access", leg, departure(platform, 0)) else trip("egress", arrival(platform), leg)
+    }
+
+    @Test fun entrancePreservesStreetDoorAndRoofWithStableIndices() = runBlocking {
+        val result = stations.refine(street(true), plain)
+        val w = result.getLegs(0).walk
+        assertEquals(90 + 59, w.durationS)
+        assertEquals(110 + 61, w.distanceM)
+        assertEquals(T + 240, w.arr)
+        assertEquals(T + 240 - w.durationS, result.dep)
+        val path = decodePath(w.geometry)
+        assertEquals(outside, path[0])
+        assertEquals(point(0), path[1])
+        assertEquals(point(10), path.last())
+        assertEquals(path.size, w.levelsCount)
+        assertEquals("Main Street 3", w.startDoor.addr)
+        assertEquals("Walk 110 m along Main Street", w.getSteps(0).text)
+        assertEquals("Take the stairs down to the underpass", w.getSteps(1).text)
+        assertEquals(1, w.getSteps(1).from)
+        assertEquals(1, w.getCovered(0).to)
+        assertSame(result, stations.refine(result, plain))
+    }
+
+    @Test fun exitPreservesFinalDestinationAndRebasesRoofAndInstructions() = runBlocking {
+        val result = stations.refine(street(false), plain)
+        val w = result.getLegs(1).walk
+        val path = decodePath(w.geometry)
+        assertTrue(path.size > 3)
+        assertEquals(point(10), path.first())
+        assertEquals(point(0), path[path.lastIndex - 1])
+        assertEquals(outside, path.last())
+        assertEquals("Main Street 3", w.door.addr)
+        assertEquals(path.lastIndex - 1, w.getCovered(0).from)
+        assertEquals(path.lastIndex, w.getCovered(0).to)
+        assertEquals(path.lastIndex, w.network.to)
+        assertEquals(path.lastIndex, w.stepsList.last().to)
+        assertEquals("Main Street", w.stepsList.last().name)
+        assertFalse(w.stepsList.any { it.text == "Old platform route" })
+        assertEquals(T + 300 + w.durationS, result.arr)
+        assertSame(result, stations.refine(result, plain))
+    }
+
+    @Test fun neverSpliceAcrossUnmappedDistanceOrAnotherFloor() = runBlocking {
+        for (input in listOf(street(true, floor = -1f), street(false, at = point(4)))) {
+            assertSame(input, stations.refine(input, plain))
+        }
     }
 
     @Test fun invalidGraphsMissingAssetsAndCancelledJobs() = runBlocking {

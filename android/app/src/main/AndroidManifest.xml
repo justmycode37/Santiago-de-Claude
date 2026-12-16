@@ -16,17 +16,12 @@
             android:exported="false"
             android:theme="@style/AppTheme.NoActionBar"
             android:launchMode="singleTop" />
+        <!-- Keep the original launch component and existing pinned shortcuts across updates. -->
         <activity
-            android:name=".NativeActivity"
+            android:name=".MainActivity"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/AppTheme.NoActionBar"
-            android:exported="false" />
-
-        <!-- Keep the launcher component and existing pinned shortcuts across updates. -->
-        <activity-alias
-            android:name=".MainActivity"
-            android:targetActivity=".NativeActivity"
             android:label="@string/title_activity_main"
             android:exported="true">
 
@@ -65,7 +60,7 @@
                 <data android:scheme="geo" />
             </intent-filter>
 
-        </activity-alias>
+        </activity>
 
         <service android:name=".tracking.FollowService" android:foregroundServiceType="location" android:exported="false" />
         <receiver android:name=".RemindReceiver" android:exported="false" />

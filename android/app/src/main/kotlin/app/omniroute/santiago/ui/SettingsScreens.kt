@@ -131,6 +131,13 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                 }
                 Entry(tr("Reset all settings"), Icons.Rounded.RestartAlt, onClick = { reset = true })
             }
+            if (settings.addons["ski"] == true || settings.addons["mtb"] == true) {
+                Section("Add-ons")
+                Group {
+                    if (settings.addons["ski"] == true) app.omniroute.santiago.sports.SportsSpeedSettings(false)
+                    if (settings.addons["mtb"] == true) app.omniroute.santiago.sports.SportsSpeedSettings(true)
+                }
+            }
             Section("About")
             Group {
                 Entry("Santiago", Icons.Rounded.Info, "Android · ${BuildConfig.VERSION_NAME}",

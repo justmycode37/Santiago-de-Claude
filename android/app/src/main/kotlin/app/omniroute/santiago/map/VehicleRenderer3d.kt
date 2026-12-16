@@ -1,0 +1,116 @@
+package app.omniroute.santiago.map
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Retained by the view across vehicle feed updates. Allocate only for visible bodies, cap the
+ * number in dense yards and keep a train's worth of space for the selected trip. Additional
+ * vehicles and low-memory devices continue to use the inexpensive flat renderer.
+ */
+internal class VehicleRenderer3d(private val density: Float) {
+    private val pool = arrayOfNulls<ProjectedCar>(108)
+    private val order = IntArray(pool.size)
+    private val mesh = VehicleMesh()
+    private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dashed = DashPathEffect(floatArrayOf(4f * density, 3f * density), 0f)
+    private var count = 0
+    private var plane = DoubleArray(28)
+    private var roof = FloatArray(plane.size)
+
+    fun begin() {
+        count = 0
+    }
+
+    /** Returns the projected hit radius, or 0 when the caller should use the flat renderer. */
+    fun add(
+        view: MapProjection3d, motion: VehicleMotion, color: Int, index: Int,
+        coordinates: DoubleArray, pixels: DoubleArray, scale: Float, zoom: Double,
+        canvasWidth: Int, canvasHeight: Int, tunnels: TunnelNetwork?,
+    ): Float {
+        val body = motion.body
+        val design = body.design ?: return 0f
+        val limit = if (motion.selected) pool.size else pool.size - 12
+        if (count + body.cars > limit || scale <= 0f) return 0f
+        val minimum = (5.0 + ((zoom - 15) * 1.5).coerceIn(0.0, 3.0)) * density
+        val width = max(body.width, minimum / scale)
+        val height = design.height * min(2.0, width / body.width)
+        if (plane.size < motion.len) {
+            plane = DoubleArray(motion.len)
+            roof = FloatArray(motion.len)
+        }
+
+        // Each joint is converted once even when the adjacent carriages turn a corner.
+        var radius = 0f
+        for (at in 0 until motion.len step 2) {
+            val east = view.east(coordinates[index + at + 1])
+            val north = view.north(coordinates[index + at])
+            plane[at] = east
+            plane[at + 1] = north
+            if (view.projectMetres(east, north, height, roof, at) < 0.0) return 0f
+            val lift = hypot(pixels[index + at] - roof[at], pixels[index + at + 1] - roof[at + 1])
+            radius = max(radius, ((width * scale + lift) * 0.5).toFloat())
+        }
+        val margin = 2 * radius + 6 * density
+        val before = count
+        for (i in 0 until body.cars) {
+            val front = 2 * (i + 1)
+            val rear = front + 2
+            val x = roof[front]
+            val y = roof[front + 1]
+            val u = roof[rear]
+            val v = roof[rear + 1]
+            if (max(x, u) < -margin || min(x, u) > canvasWidth + margin ||
+                max(y, v) < -margin || min(y, v) > canvasHeight + margin) continue
+            val length = hypot(x - u, y - v)
+            if (length < 0.5f || length > canvasWidth + canvasHeight) continue
+            val car = pool[count] ?: ProjectedCar().also { pool[count] = it }
+            if (!car.project(view, body, i, length.toDouble() / density, width, height,
+                    plane[rear], plane[rear + 1], plane[front], plane[front + 1])) continue
+            car.color = color
+            car.underground = tunnels != null && motion.vehicle.line.mode.onRails() &&
+                tunnels.onTunnel(coordinates, index + front)
+
+            // Back to front, including where two trains cross or curve around one another.
+            var slot = count
+            while (slot > 0 && pool[order[slot - 1]]!!.depth < car.depth) {
+                order[slot] = order[slot - 1]
+                slot--
+            }
+            order[slot] = count++
+        }
+        if (count == before) return 0f
+        // VehicleDrawing uses the same projected body centres for labels, rings and taps.
+        for (i in 0 until motion.len) pixels[index + i] = (pixels[index + i] + roof[i]) / 2
+        return radius
+    }
+
+    fun draw(canvas: Canvas, dark: Boolean, alpha: Int) {
+        val glass = if (dark) 0xff9fc3ea.toInt() else 0xff1c2a3d.toInt()
+        for (i in 0 until count) {
+            val car = pool[order[i]]!!
+            mesh.build(car, glass)
+            if (mesh.count == 0) continue
+            val opacity = if (car.underground) alpha / 2 else alpha
+            brush.style = Paint.Style.FILL
+            brush.color = Color.WHITE
+            brush.alpha = opacity
+            brush.pathEffect = null
+            canvas.drawVertices(Canvas.VertexMode.TRIANGLES, mesh.count, mesh.vertices, 0,
+                null, 0, mesh.colors, 0, null, 0, 0, brush)
+            if (mesh.lineCount == 0) continue
+            brush.style = Paint.Style.STROKE
+            brush.strokeWidth = density
+            brush.color = shadeVehicle(car.color, 0.55f)
+            brush.alpha = opacity
+            brush.strokeCap = Paint.Cap.ROUND
+            if (car.underground) brush.pathEffect = dashed
+            canvas.drawLines(mesh.lines, 0, mesh.lineCount, brush)
+        }
+    }
+}

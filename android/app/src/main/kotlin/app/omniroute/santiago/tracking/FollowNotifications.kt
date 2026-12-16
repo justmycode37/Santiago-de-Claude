@@ -16,11 +16,12 @@ internal object FollowNotifications {
     const val ONGOING_ID = 4101
     const val ALERT_ID = 4102
     private const val GET_OFF_ID = 4103
+    private const val CHANGE_ID = 4104
     private const val CHANNEL_LIVE = "follow-live"
     private const val CHANNEL_ALERT = "follow-alerts"
     private const val CHANNEL_QUIET = "follow-quiet"
     const val ACTION_FOLLOW = "app.omniroute.santiago.FOLLOW"
-    private const val ACTIVITY = "app.omniroute.santiago.NativeActivity"
+    private const val ACTIVITY = "app.omniroute.santiago.MainActivity"
 
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -155,10 +156,37 @@ internal object FollowNotifications {
         context.getSystemService(NotificationManager::class.java)?.cancel(GET_OFF_ID)
     }
 
-    fun cancelAlerts(context: Context) {
+    fun changes(context: Context, news: RideNews?, now: Long, silent: Boolean) {
+        if (news == null || news.untilMs <= now) {
+            context.getSystemService(NotificationManager::class.java)?.cancel(CHANGE_ID)
+            return
+        }
+        if (!allowed(context)) return
+        channels(context)
+        val n = Notification.Builder(context, CHANNEL_ALERT)
+            .setSmallIcon(R.drawable.ic_stat_bell)
+            .setContentTitle(news.title)
+            .setContentText(news.text)
+            .setStyle(Notification.BigTextStyle().bigText(news.text))
+            .setCategory(Notification.CATEGORY_NAVIGATION)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(silent)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+            .setTimeoutAfter(news.untilMs - now)
+            .build()
+        post(context, CHANGE_ID, n)
+    }
+
+    fun cancelTripAlerts(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         nm.cancel(ALERT_ID)
-        nm.cancel(GET_OFF_ID)
+        nm.cancel(CHANGE_ID)
+    }
+
+    fun cancelAlerts(context: Context) {
+        cancelTripAlerts(context)
+        cancelGetOff(context)
     }
 
     fun cancelAll(context: Context) {

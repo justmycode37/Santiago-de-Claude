@@ -88,6 +88,7 @@ internal class StationTransfers(
             if (leg.hasRide() && next != null && !next.stayOnBoard) {
                 val missing = Walk.newBuilder().setKind(WalkKind.WALK_KIND_TRANSFER).build()
                 val added = replace(missing, leg.ride.to, next.from, options) ?: continue
+                if (added.keepEnginePath) continue // No walk to retain here.
                 changes[out.size] = added
                 out.add(Leg.newBuilder().setWalk(added.walk).build())
             }

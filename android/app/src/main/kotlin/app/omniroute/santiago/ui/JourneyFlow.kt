@@ -14,6 +14,7 @@ import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.sharing.ticketUrl
 import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.stations.stationKey
+import app.omniroute.santiago.sports.SportsConnections
 import app.omniroute.santiago.storage.samePlace
 import app.omniroute.santiago.tracking.*
 import kante.v1.*
@@ -37,14 +38,23 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
             }
         }
     } else {
-        JourneyResults(response, model::details, modifier = modifier, selected = model.active, onPage = model::page,
-            loading = model.loading, lessOutside = prefs.lessOutside, arriveBy = model.arriveBy,
-            onLessOutside = { settings.update(prefs.copy(lessOutside = it)); model.route() },
-            onClose = { model.resetRoute() }, onOnboard = { model.push(Panel.Onboard) },
-            from = origin, to = destination, onFilters = { model.push(Panel.Options) },
-            onCollapse = { model.collapse(); model.move(fit = true) },
-            collapsed = model.sheetFraction <= .18f, onExpand = model::expand,
-            transferMarginS = model.travelOptions?.transferMarginS ?: 0)
+        Column(modifier) {
+            val ski = settings.addons["ski"] == true
+            val bike = settings.addons["mtb"] == true
+            val request = model.request
+            if ((ski || bike) && request != null && model.sheetFraction > .24f) {
+                SportsConnections(model.client, request, model.timetable ?: response, ski, bike, model::mountainConnection)
+            }
+            JourneyResults(response, model::details, modifier = Modifier.fillMaxWidth().weight(1f),
+                selected = model.active, onPage = model::page,
+                loading = model.loading, lessOutside = prefs.lessOutside, arriveBy = model.arriveBy,
+                onLessOutside = { settings.update(prefs.copy(lessOutside = it)); model.route() },
+                onClose = { model.resetRoute() }, onOnboard = { model.push(Panel.Onboard) },
+                from = origin, to = destination, onFilters = { model.push(Panel.Options) },
+                onCollapse = { model.collapse(); model.move(fit = true) },
+                collapsed = model.sheetFraction <= .18f, onExpand = model::expand,
+                transferMarginS = model.travelOptions?.transferMarginS ?: 0)
+        }
     }
 }
 
@@ -106,6 +116,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
 internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val station = panel.station
+    val initial = remember(panel) { panel.filter }
     val available = model.settings.addons["station-3d"] == true
     val key by produceState<String?>(null, station, available) {
         value = if (available) stationKey(context, station.id) ?: stationKey(context, station.name) else null
@@ -116,7 +127,8 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
         onTripAt = { request, quay -> model.trip = null; model.push(Panel.TripInfo(request, quay)) },
         onStation = model::station, onWidget = {
             if (!context.pinBoard(station)) model.tell("Add the departures widget from your home screen.")
-        }, modifier = modifier, initialPlatform = panel.platform,
+        }, modifier = modifier, initialPlatform = initial,
+        onPlatformChange = { panel.filter = it },
         onModel = key?.let { id -> { model.push(Panel.Station(id, panel.platform)) } },
         onModelAt = key?.let { id -> { from -> model.push(Panel.Station(id, from)) } },
         onFrom = { model.choose(station, true) }, onFavorite = { model.toggleFavorite(station) },

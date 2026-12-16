@@ -31,6 +31,7 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         val label = RectF()
         var show = false
         var halfWidth = 0f
+        var raised = false
     }
 
     private val coordinates = DoubleArray(motions.sumOf { it.len })
@@ -60,6 +61,8 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         zoom: Double,
         tilt: Double,
         dark: Boolean,
+        bodies: VehicleRenderer3d?,
+        tunnels: TunnelNetwork?,
     ): Boolean {
         val age = SystemClock.elapsedRealtime() - received
         drawn = false
@@ -70,24 +73,38 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         val alpha = if (age > 45_000) 135 else 255
         val lift = (sin(Math.toRadians(tilt)) * pxPerMetre * 2.7).toFloat().coerceAtMost(16 * density)
         val border = if (dark) ink else Color.WHITE
+        val view = if (bodies == null) null else
+            map.projection3d(map.cameraPosition, canvas.width, canvas.height, density)
+        bodies?.begin()
 
         for (item in pieces) {
             item.label.setEmpty()
             item.halfWidth = 0f
+            item.raised = false
             val index = item.offset
             val x = pixels[index].toFloat()
             val y = pixels[index + 1].toFloat()
             val margin = max(24 * density, pxPerMetre * item.motion.body.length.toFloat() * 0.55f)
             item.show = x in -margin..(canvas.width + margin) && y in -margin..(canvas.height + margin)
             if (!item.show) continue
-            if (item.motion.selected) {
-                brush.style = Paint.Style.STROKE
-                brush.strokeWidth = density * 3
-                brush.color = 0xff0a84ff.toInt()
-                canvas.drawCircle(x, y, 17 * density, brush)
-                brush.style = Paint.Style.FILL
+            if (zoom >= 15 && item.motion.hasDirection) {
+                if (view != null && bodies != null) {
+                    val color = if (dark) item.night else item.bg
+                    item.halfWidth = bodies.add(view, item.motion, color, index, coordinates, pixels,
+                        pxPerMetre, zoom, canvas.width, canvas.height, tunnels)
+                    item.raised = item.halfWidth > 0
+                }
+                if (!item.raised) drawCars(canvas, item, dark, density, pxPerMetre, lift, alpha)
             }
-            if (zoom >= 15 && item.motion.hasDirection) drawCars(canvas, item, dark, density, pxPerMetre, lift, alpha)
+        }
+        bodies?.draw(canvas, dark, alpha)
+        for (item in pieces) if (item.motion.selected && item.show) {
+            brush.style = Paint.Style.STROKE
+            brush.strokeWidth = density * 3
+            brush.color = 0xff0a84ff.toInt()
+            canvas.drawCircle(pixels[item.offset].toFloat(), pixels[item.offset + 1].toFloat(),
+                max(17 * density, item.halfWidth + 4 * density), brush)
+            brush.style = Paint.Style.FILL
         }
 
         // Selected vehicles and the frontmost labels have priority at busy stations.
@@ -102,7 +119,7 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
             val w = max(h, text.measureText(label) + density * 10)
             val x = pixels[item.offset].toFloat()
             val y = pixels[item.offset + 1].toFloat() -
-                if (item.halfWidth > 0) item.halfWidth + density * 11 + lift else 0f
+                if (item.halfWidth > 0) item.halfWidth + density * 11 + (if (item.raised) 0f else lift) else 0f
             val rect = item.label
             rect.set(x - w / 2, y - h / 2, x + w / 2, y + h / 2)
             if (used.any { RectF.intersects(it, rect) }) {
@@ -208,6 +225,7 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
                     distance = min(distance, hypot(ax - t * dx, ay - t * dy))
                 }
             }
+            distance = max(0f, distance - item.halfWidth)
             if (distance < closest) {
                 best = item.motion.vehicle
                 closest = distance
