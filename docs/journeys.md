@@ -649,7 +649,10 @@ says (first that applies; nothing otherwise):
 
 1. GA, and **every leg of every ride is known to be covered** (`gaCovers()`): "Covered by your GA". The footer's
    price is then "GA" instead of a CHF amount, and so is each row of the list ("GA", a screen reader hears "Covered by
-   your GA"); such a journey is not priced, so neither the rows nor the footer ask the fare service for it. Coverage is
+   your GA"); such a journey is not priced, so neither the rows nor the footer ask the fare service for it. With Trip
+   history on, the fares add-on's row says "GA" too, and shows no live or saved price (it gets `gaCovered()` and asks
+   the lazy `quote()` only while it is false); the GA switched off while the footer is open, the row asks then.
+   Coverage is
    claimed on positive evidence only, for each leg (a ride you stay seated in while it goes on as another trip has one
    per trip): every stop it calls at is a Swiss station (a UIC number 85xxxxx: a tram to Annemasse or Weil am Rhein, a
    Léman Express into France, a stop with no number is not); it names its operator; it is a train, tram, bus or metro,
@@ -716,6 +719,8 @@ only (nothing is known of the first), and it may have been a saver ticket's; the
 nothing else is estimated. No saved price, no estimate, no price on the row.
 
 `tools/test_ticket_options.mts` tests the networks of trips, the options, the GA's coverage and the profile's passes.
+`tools/test_fare_row_ga.mts` that a trip the GA covers is not sent to the fare service and shows no price, with Trip
+history off and on, and that switching the GA off while the footer is open asks then.
 `tools/test_journey_extras.mts` tests which ride is the busiest (per class, the last call not counting), the price at
 the rate and class, the estimate, the limiter and the requests (no answer against no price, trouble dropping the queue,
 once per list, a list gone ending its rows' requests); `tools/test_ride_occupancy.mts` that the crowding where a train

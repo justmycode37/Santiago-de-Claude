@@ -296,22 +296,26 @@ export function fareRow(hasTicket: boolean, more?: HTMLElement | null): (FareRow
     departure: iso(rides[0].from),
     rides: rides.map((ride) => [lineLabel(ride.line), stopName(ride.from), stopName(ride.to), iso(ride.from)]),
   };
-  const quote = hasTicket ? quoteTicket(conn) : Promise.resolve(null);
-  const theirs = SLOTS.render('journey.fare', (row) => row({ trip, hasTicket, quote }))[0];
+  // the fare service is asked only for a trip the GA does not cover (resolved first: a covered trip is not sent), and
+  // only once (the row's refresh() asks it when the GA is switched off while the footer is open)
+  let asked: Promise<TicketQuote | null> | null = null;
+  const quote = () => (asked ??= hasTicket ? quoteTicket(conn) : Promise.resolve(null));
+  const theirs = SLOTS.render('journey.fare', (row) => row({ trip, hasTicket, quote, gaCovered: gaOnShow }))[0];
   if (theirs) return theirs;
   if (!hasTicket) return null;
   const summary = h('span', 'ticket-fare-summary');
   summary.id = 'journeyFareSummary';
   let fare: TicketQuote | null = null;
   const show = () => {
-    // at the traveller's rate, in the class they ride in (as the journey's row: journey-row-extras.ts)
-    const price = rowPrice(fare, PRICING_HISTORY.profile().hasHalfFare === true, CLASS_KEY.get());
-    // a GA that covers the trip: no price (the fare service is not waited for), the GA said instead
+    // a GA that covers the trip: no price (the fare service is not asked), the GA said instead
     if (gaOnShow()) {
       summary.replaceChildren(h('span', 'ticket-fare-price', 'GA'), h('span', 'sr-only', ', '), h('span', 'ticket-fare-rate', 'Covered by your GA'));
       summary.title = '';
       return;
     }
+    if (!asked) quote().then((result) => { fare = result; if (result && summary.isConnected) show(); });
+    // at the traveller's rate, in the class they ride in (as the journey's row: journey-row-extras.ts)
+    const price = rowPrice(fare, PRICING_HISTORY.profile().hasHalfFare === true, CLASS_KEY.get());
     // no fare known: the ticket button is enough
     summary.replaceChildren(...(price ? [
       h('span', 'ticket-fare-price', ticketMoney(price.amount)),
@@ -321,6 +325,5 @@ export function fareRow(hasTicket: boolean, more?: HTMLElement | null): (FareRow
     summary.title = price ? (price.cls === 1 ? 'Standard first-class fare' : 'Standard second-class fare') : '';
   };
   show();
-  quote.then((result) => { fare = result; if (result && summary.isConnected) show(); });
   return { row: h('div', 'ticket-fare-row aside', more, summary), refresh: show, withMore: !!more };
 }
