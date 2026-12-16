@@ -24,7 +24,10 @@ and for how long:
 - their **rough position** only if they switch it on there (off every time the page opens fresh). It is rounded to
   0.005° (about 500 m) on the phone, and again by the engine whatever the phone sent. Never their exact position.
 
-Not shared: their name, their exact location, anything else on the phone.
+Not shared: their name, their exact location, anything else on the phone. A journey planned from **Your location**
+(or to it, the ends swapped) does not send that GPS fix as its start: the stop where its first ride is boarded stands
+in for it (the last ride's stop for a destination), and the one following finds the same rides from there; a walk
+only has no stop, and its start goes rounded to 0.005° (`liveEnds()`).
 
 **Share link** starts the share on the engine (`CreateLiveShare`) and hands the link to the phone's share sheet (else
 the clipboard). The link is the engine's page `https://<engine>/s/<id>` (12 characters; a shared journey's id has 10),
@@ -50,8 +53,9 @@ phone in a pocket with the app in the background sends nothing (the engine's arr
 ### When it ends
 
 - **Stop sharing** (`EndLiveShare`).
-- **The journey is closed**, or another one is shown (a Replan is a new journey: share again). After a reload the
-  journey comes back within seconds; with none on show for 2 minutes it is taken as closed.
+- **The journey is closed** (at once), or another one is shown (within 5 s; a Replan is a new journey: share again).
+  A journey is its rides and its destination, so two walks are two journeys. After a reload the journey comes back
+  within seconds; with none on show for 2 minutes it is taken as closed.
 - **30 minutes after the arrival**: the one the traveller reached (GPS, or the timetable without GPS), else the later
   of the expected arrival and now (a trip running late that still sends goes on).
 - **12 hours** after it started, at the latest.
@@ -62,7 +66,10 @@ The engine ends it by the same rules even when the phone stops sending, and keep
 ended.
 
 The id and secret token are kept on the device (`live-share` in [storage.md](storage.md)), so a reload of the
-journey goes on sharing. Only that token updates or ends the share.
+journey goes on sharing. Only that token updates or ends the share. **Other tabs** of the app see the same share (its
+chip, Settings' Stop sharing) but leave it alone: only the tab that started it, or shows its journey, sends updates
+and ends it when its journey is closed or not shown (`shareFate()`; which tab that is, `live-share-tab`, is kept for
+the tab, so its reload goes on). A share no tab shows any more ends by itself, as above.
 
 ## The one following
 
@@ -75,6 +82,10 @@ rides with their live vehicles. Above the journey's summary a card says:
 - on foot and where to, on board with the ride's line, the last stop passed and the next one, or arrived;
 - **Arrives 18:42, 3 min late** ("on time", "2 min early");
 - **Updated 1 min ago**.
+
+The card and dot are for that journey: shown while the trip is planned and on the journey found by its rides (after a
+reload too), not on another connection of the trip ("See available routes"); another destination is another trip,
+and it is no longer followed.
 
 A rose dot on the map marks the last stop passed on board, or the rough position when the traveller shared it (with a
 halo for its 500 m).
