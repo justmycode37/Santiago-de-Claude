@@ -192,10 +192,7 @@ fn input(zip: &Path, atlas: Option<&Path>, min_headway_s: u32) -> FeedInput {
     i.registries.extend(atlas.map(|p| kante_gtfs::RegistryInput { id: "atlas".into(), format: "atlas".into(), path: p.to_path_buf() }));
     i
 }
-
-fn import(zip: &Path) -> anyhow::Result<Timetable> {
-    import_feeds(&[input(zip, None, 300)], None).map(|i| i.timetable)
-}
+fn import(zip: &Path) -> anyhow::Result<Timetable> { import_feeds(&[input(zip, None, 300)], None).map(|i| i.timetable) }
 
 #[test]
 fn imports_synthetic_feed() {
@@ -219,26 +216,17 @@ fn imports_synthetic_feed() {
     assert_eq!(rep.services_only_in_calendar_dates, 1);
     assert_eq!(tt.feed_version, "v-test");
 
-    // ---- the feed table and the side arrays of a timetable of one feed, the Swiss one (kante/docs/ARCHITECTURE.md, "Several feeds in one timetable")
-    assert_eq!(tt.feeds.len(), 1);
-    assert_eq!((tt.feeds[0].id.as_str(), tt.feeds[0].version.as_str(), tt.feeds[0].timezone.as_str()), ("ch", "v-test", "Europe/Zurich"));
-    assert_eq!((tt.feeds[0].start_date, tt.feeds[0].end_date), (tt.start_date, tt.end_date()));
-    assert_eq!(tt.feeds[0].countries, ["ch", "li"]);
-    assert_eq!((tt.stop_feed.len(), tt.stop_source.len()), (tt.stops.len(), tt.stops.len()));
-    assert_eq!((tt.station_feed.len(), tt.station_country.len(), tt.station_keys.len()), (tt.stations.len(), tt.stations.len(), tt.stations.len()));
-    assert!(tt.trips.iter().all(|t| t.feed == 0) && tt.stop_feed.iter().all(|&f| f == 0) && tt.station_feed.iter().all(|&f| f == 0));
-    assert!(tt.trip_aliases.is_empty() && tt.station_aliases.is_empty());
-    // a station's key is the SLOID the feed gives its row (the rows "P1"…"P3" have it beside their id); "Lone" has
-    // neither a SLOID nor a number: no key, no country
-    let keys: Vec<(&str, &str, &str)> = (0..tt.stations.len() as StationIdx).map(|i| (tt.station_gtfs_id(i), tt.station_key(i), tt.station_country(i))).collect();
-    assert_eq!(keys, [("P1", "ch:1:sloid:1", "ch"), ("P2", "ch:1:sloid:2", "ch"), ("P3", "ch:1:sloid:3", "ch"), ("L1", "", "")]);
+    // ---- feed table and side arrays of a single Swiss feed (kante/docs/ARCHITECTURE.md)
+    assert_eq!((tt.feeds.len(), tt.feeds[0].id.as_str(), tt.feeds[0].version.as_str(), tt.feeds[0].timezone.as_str()), (1, "ch", "v-test", "Europe/Zurich"));
+    assert_eq!((tt.feeds[0].start_date, tt.feeds[0].end_date, &tt.feeds[0].countries), (tt.start_date, tt.end_date(), &vec!["ch".into(), "li".into()]));
+    assert_eq!((tt.stop_feed.len(), tt.stop_source.len(), tt.station_feed.len(), tt.station_country.len(), tt.station_keys.len()), (tt.stops.len(), tt.stops.len(), tt.stations.len(), tt.stations.len(), tt.stations.len()));
+    assert!(tt.trips.iter().all(|t| t.feed == 0) && tt.stop_feed.iter().all(|&f| f == 0) && tt.station_feed.iter().all(|&f| f == 0) && tt.trip_aliases.is_empty() && tt.station_aliases.is_empty());
+    // station key is its SLOID ("P1".."P3"); "Lone" has neither SLOID nor DiDok: no key, no country
+    assert_eq!((0..tt.stations.len() as StationIdx).map(|i| (tt.station_gtfs_id(i), tt.station_key(i), tt.station_country(i))).collect::<Vec<_>>(), [("P1", "ch:1:sloid:1", "ch"), ("P2", "ch:1:sloid:2", "ch"), ("P3", "ch:1:sloid:3", "ch"), ("L1", "", "")]);
+    // boarding-point position comes from Atlas or Feed; station-precision stop always from Feed
     for (i, s) in tt.stops.iter().enumerate() {
-        // a position of its own is the registry's; the stop's point is the feed's
         let src = tt.stop_source(i as u32);
-        assert!(src == PosSource::Atlas || src == PosSource::Feed, "{}", tt.stop_gtfs_id(i as u32));
-        if s.precision == Precision::Station {
-            assert_eq!(src, PosSource::Feed, "{}", tt.stop_gtfs_id(i as u32));
-        }
+        assert!(matches!(src, PosSource::Atlas | PosSource::Feed) && (s.precision != Precision::Station || src == PosSource::Feed), "{}", tt.stop_gtfs_id(i as u32));
     }
     assert!(tt.stop_source.contains(&PosSource::Atlas));
     assert_eq!((tt.start_date, tt.n_days), (parse_date("20260101").unwrap(), 31));
@@ -272,13 +260,10 @@ fn imports_synthetic_feed() {
     assert_eq!((tt.stop_label(gen_i), tt.stop_sectors(gen_i), tt.stop_sloid(gen_i)), ("5", "A-C", E15));
     assert_eq!(gen.pos, LatLon::from_deg(46.0030, 7.0020)); // centroid of sector points A, B, C
     assert_eq!(gen.precision, Precision::Edge);
-    // the registry's sector signs stay, on the first boarding point with the id they hang on (track 5's parts
-    // share it); the Swiss feed's lines have no colours
+    // sector signs stay on the first boarding point with their SLOID; Swiss feed lines have no colours
     let signs = |s| tt.sector_points_of(s).iter().map(|p| (p.name(), p.pos)).collect::<Vec<_>>();
-    let on = e15_i.min(gen_i);
-    assert_eq!(signs(on), [("A", LatLon::from_deg(46.0020, 7.0010)), ("B", LatLon::from_deg(46.0030, 7.0020)), ("C", LatLon::from_deg(46.0040, 7.0030)), ("D", LatLon::from_deg(46.0050, 7.0040))]);
-    assert_eq!((tt.sector_points.len(), signs(e15_i.max(gen_i)).len()), (4, 0));
-    assert!(tt.line_colors.is_empty() && tt.line_color(0) == (String::new(), String::new()));
+    assert_eq!(signs(e15_i.min(gen_i)), [("A", LatLon::from_deg(46.0020, 7.0010)), ("B", LatLon::from_deg(46.0030, 7.0020)), ("C", LatLon::from_deg(46.0040, 7.0030)), ("D", LatLon::from_deg(46.0050, 7.0040))]);
+    assert_eq!((tt.sector_points.len(), signs(e15_i.max(gen_i)).len(), tt.line_colors.is_empty(), tt.line_color(0)), (4, 0, true, (String::new(), String::new())));
     let s1_i = stop(S1);
     let s1 = &tt.stops[s1_i as usize];
     assert_eq!((tt.stop_label(s1_i), s1.precision, s1.compass, s1.access), ("", Precision::Station, -1, QuayAccess::Unknown));
@@ -379,23 +364,14 @@ fn imports_synthetic_feed() {
     assert_eq!(tt.official_transfers.len(), 2);
     assert_eq!((rep.transfers_type2_unknown_stop, rep.transfers_type2_not_a_stop, rep.transfers_type2_duplicates), (1, 1, 1));
     assert_eq!((rep.transfers_type2_trip_specific, rep.trip_specific_longer, rep.transfers_type1), (1, 1, 6));
-    // guaranteed connections: each row by the narrowest side it names; a trip as the timetable's trip, a route as
-    // its line
+    // guaranteed connections by narrowest side (stop pair, line, trip); type 3 row t3->t7 is narrower than stop-pair guarantee
     let line = |name: &str| (0..tt.lines.len() as LineIdx).find(|&i| tt.line_name(i) == name).unwrap();
     let g = |fs, ts, (from_scope, from), (to_scope, to)| Guarantee { from_stop: stop(fs), to_stop: stop(ts), from, to, from_scope, to_scope, pad: [0; 2] };
     use GuaranteeScope::*;
-    let mut want = vec![
-        g(S3, S3, (Stop, NONE), (Stop, NONE)),
-        g(B1, S3, (Line, line("S1")), (Line, line("10"))),
-        g(S3, S3, (Trip, t3), (Trip, t7)),
-    ];
+    let mut want = vec![g(S3, S3, (Stop, NONE), (Stop, NONE)), g(B1, S3, (Line, line("S1")), (Line, line("10"))), g(S3, S3, (Trip, t3), (Trip, t7))];
     want.sort_unstable_by_key(|g| g.key());
-    assert_eq!(tt.guarantees.to_vec(), want);
-    assert_eq!(tt.guarantees_from(stop(S3)).len(), 2);
-    assert_eq!((rep.guarantees_stop, rep.guarantees_line, rep.guarantees_trip), (1, 1, 1));
-    assert_eq!((rep.transfers_type1_unknown, rep.guarantees_not_in_timetable), (1, 2));
-    // the type 3 row between t3 and t7 at S3 is inside the stop pair's guaranteed row (and is the trip pair's own)
-    assert_eq!(rep.transfers_type1_narrower, 1);
+    assert_eq!((tt.guarantees.to_vec(), tt.guarantees_from(stop(S3)).len()), (want, 2));
+    assert_eq!((rep.guarantees_stop, rep.guarantees_line, rep.guarantees_trip, rep.transfers_type1_unknown, rep.guarantees_not_in_timetable, rep.transfers_type1_narrower), (1, 1, 1, 1, 2, 1));
 
     // ---- stop → patterns index
     let at_b1: Vec<StopPattern> = tt.stop_patterns(stop(B1)).to_vec();
@@ -452,39 +428,30 @@ fn imports_synthetic_feed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A line keeps the colour its feed gives it; else its feed's list gives it one: by operator and number, by where its
-/// rides go where the operator has several lines of the number, else the operator's; else it has none.
+/// Line colour precedence: feed `route_color`, then region list by operator+number+places, then operator fallback, else none.
 #[test]
 fn line_colours_from_the_lists() {
     let dir = temp_dir("colours");
     let zip = dir.join("gtfs.zip");
     // R2 (bus "10") coloured by the feed
-    let files: Vec<_> = feed()
-        .into_iter()
-        .map(|(n, body)| if n == "routes.txt" { (n, body.replacen("route_type\r\n", "route_type,route_color\r\n", 1).replacen("\"700\"", "\"700\",\"FF0000\"", 1)) } else { (n, body) })
-        .collect();
+    let files: Vec<_> = feed().into_iter().map(|(n, body)| if n == "routes.txt" { (n, body.replacen("route_type\r\n", "route_type,route_color\r\n", 1).replacen("\"700\"", "\"700\",\"FF0000\"", 1)) } else { (n, body) }).collect();
     write_zip(&zip, &files);
     let run = |list: &[u8]| {
         let path = dir.join("colours.tsv");
         std::fs::write(&path, list).unwrap();
-        let mut input = input(&zip, None, 300);
-        input.colours.push(ColourInput { id: "test".into(), format: "kante-colours".into(), path });
-        let imported = import_feeds(&[input], None).unwrap();
-        let tt = imported.timetable;
-        verify(&tt).unwrap();
-        let colour = |name: &str| tt.line_color((0..tt.lines.len() as LineIdx).find(|&i| tt.line_name(i) == name).unwrap()).0;
-        (colour("S1"), colour("10"), imported.reports.into_iter().next().unwrap())
+        let mut inp = input(&zip, None, 300);
+        inp.colours.push(ColourInput { id: "test".into(), format: "kante-colours".into(), path });
+        let imp = import_feeds(&[inp], None).unwrap();
+        verify(&imp.timetable).unwrap();
+        let col = |name: &str| imp.timetable.line_color((0..imp.timetable.lines.len() as LineIdx).find(|&i| imp.timetable.line_name(i) == name).unwrap()).0;
+        (col("S1"), col("10"), imp.reports.into_iter().next().unwrap())
     };
-    // S1's rides go to Gamma, and one to Alpha: the list's S1 to Gamma is the line's, and the ride to Alpha is counted
+    // S1 to Gamma matches list (ride to Alpha counted unlisted); split rides fall back to operator `*`; unknown line gets none
     let (s1, bus, rep) = run(b"# a list\ntest \"bahn\" ag\tS1\t00FF00\tGamma;Delta\ntest \"bahn\" ag\tS1\t0000FF\tOmega\ntest \"bahn\" ag\t10\t123456\n");
-    assert_eq!((s1.as_str(), bus.as_str()), ("00FF00", "FF0000"));
-    assert_eq!((rep.lines_own_colour, rep.lines_listed_colour.clone(), rep.lines_colour_split), (1, vec![("test".to_string(), 1)], 0));
+    assert_eq!((s1.as_str(), bus.as_str(), rep.lines_own_colour, rep.lines_listed_colour.clone(), rep.lines_colour_split), ("00FF00", "FF0000", 1, vec![("test".into(), 1)], 0));
     assert!(rep.rides_colour_unlisted >= 1, "{}", rep.rides_colour_unlisted);
-    // two lines of the number among its rides: the operator's colour; a number the list does not have: none
     let (s1, _, rep) = run(b"Test \"Bahn\" AG\tS1\t00FF00\tGamma\nTest \"Bahn\" AG\tS1\t0000FF\tAlpha\ntest \"bahn\" ag\t*\tABCDEF\n");
-    assert_eq!((s1.as_str(), rep.lines_colour_split), ("ABCDEF", 1));
-    let (s1, _, _) = run(b"test \"bahn\" ag\tS2\t00FF00\n");
-    assert_eq!(s1, "");
+    assert_eq!((s1.as_str(), rep.lines_colour_split, run(b"test \"bahn\" ag\tS2\t00FF00\n").0.as_str()), ("ABCDEF", 1, ""));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -91,13 +91,10 @@ impl Mapping {
         #[cfg(unix)]
         let _ = self.map.advise(memmap2::Advice::Random);
     }
-    /// Lets the system have back the pages of the file read so far: they are read again from the file when next
-    /// touched, as they were. For a long pass over files larger than the memory it is to take, a part at a time.
+    /// Advises the OS it may reclaim read-only mapped pages (`MADV_DONTNEED`); re-faulted identically on next access.
     pub fn release(&self) {
         #[cfg(unix)]
-        // SAFETY: the file is mapped shared and read only (`Mmap::map`) and is not changed while mapped (see `open`):
-        // a page let go is read again from the file, the same bytes. Nothing holds on to a page's address across this
-        // beyond the slices, which stay valid.
+        // SAFETY: shared read-only immutable mapping (`Mmap::map`); slices stay valid and re-read identical bytes.
         let _ = unsafe { self.map.unchecked_advise(memmap2::UncheckedAdvice::DontNeed) };
     }
 }
@@ -147,12 +144,8 @@ impl<T: Flat> Arr<T> {
             Repr::Mapped { ptr, len, .. } => unsafe { std::slice::from_raw_parts(*ptr, *len) },
         }
     }
-    /// [`Mapping::release`] of the file it is read from (all of it, its other arrays too); nothing for one owned.
-    pub fn release(&self) {
-        if let Repr::Mapped { map, .. } = &self.r {
-            map.release();
-        }
-    }
+    /// Calls [`Mapping::release`] on the backing file (no-op if owned).
+    pub fn release(&self) { if let Repr::Mapped { map, .. } = &self.r { map.release(); } }
     /// Whether it is read in place from a mapped file.
     pub fn is_mapped(&self) -> bool {
         matches!(self.r, Repr::Mapped { .. })

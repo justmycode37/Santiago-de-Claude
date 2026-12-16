@@ -120,16 +120,8 @@ pub struct EdgeSlope {
 }
 
 impl EdgeSlope {
-    /// True when the edge is completely flat (zero climb/descent and zero slope penalties in both directions).
-    #[inline]
-    pub fn is_flat(&self) -> bool {
-        self.up_dm == 0 && self.down_dm == 0 && self.time_dm == [0; 2] && self.effort_dm == [0; 2] && self.steep_dm == [0; 2]
-    }
-    /// True when either direction carries a non-zero slope time, effort or steepness penalty.
-    #[inline]
-    pub fn has_penalty(&self) -> bool {
-        self.time_dm != [0; 2] || self.effort_dm != [0; 2] || self.steep_dm != [0; 2]
-    }
+    #[inline] pub fn is_flat(&self) -> bool { self.up_dm == 0 && self.down_dm == 0 && !self.has_penalty() }
+    #[inline] pub fn has_penalty(&self) -> bool { self.time_dm != [0; 2] || self.effort_dm != [0; 2] || self.steep_dm != [0; 2] }
     /// (time, effort, steep) decimetres travelling from `b` to `a` when `rev`.
     #[inline]
     pub fn dir(&self, rev: bool) -> (u16, u16, u16) {
@@ -148,10 +140,8 @@ impl EdgeSlope {
     }
 }
 
-/// Sparse rank-indexed slopes of a walk graph (`slopes.bin`, [`SLOPES_SCHEMA`]), made by `kante build`
-/// from a terrain model: 1 bit per edge plus a 32-bit prefix popcount per 64-edge word, storing
-/// [`EdgeSlope`] only for non-flat edges (~70 % of DACH edges are flat). Provides O(1) edge lookup
-/// via [`Slopes::get`] and O(1) [`Slopes::sloped_count`] without faulting mapped pages.
+/// Sparse rank-indexed slopes (`slopes.bin`, [`SLOPES_SCHEMA`]): 1 bit/edge + 32-bit prefix popcount per 64-edge word,
+/// storing [`EdgeSlope`] only for non-flat edges (~30 % of DACH) for O(1) [`Slopes::get`] and [`Slopes::sloped_count`].
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Slopes {
     /// [`crate::graph_fingerprint`] of the graph the slopes belong to.
@@ -159,20 +149,16 @@ pub struct Slopes {
     /// The terrain model they come from: its file name, size and modification time (`kante build` makes the
     /// slopes again from another).
     pub source: String,
-    /// Total number of graph edges covered.
+    /// Edge count, precomputed count with `up_dm > 0 || down_dm > 0`, non-flat bitset, exclusive prefix popcount, and non-flat values.
     pub len: u32,
-    /// Number of edges with `up_dm > 0 || down_dm > 0`, precomputed for O(1) metadata queries.
     pub sloped: u32,
-    /// One bit per edge: bit `e & 63` of `bits[e >> 6]` is set iff edge `e` is non-flat.
     pub bits: crate::flat::Arr<u64>,
-    /// Exclusive prefix popcount before `bits[w]` (one `u32` per 64-edge word).
     pub rank: crate::flat::Arr<u32>,
-    /// Non-flat [`EdgeSlope`] entries in ascending edge order.
     pub vals: crate::flat::Arr<EdgeSlope>,
 }
 
 impl Slopes {
-    /// Compresses a dense per-edge slice into a [`Slopes`] table.
+    /// Compresses a dense per-edge slice into a sparse [`Slopes`] table.
     pub fn from_dense(graph: u64, source: String, edges: &[EdgeSlope]) -> Self {
         let (len, words) = (u32::try_from(edges.len()).expect("slope edge count exceeds u32::MAX"), edges.len().div_ceil(64));
         let (mut bits, mut rank, mut vals, mut sloped) = (Vec::with_capacity(words), Vec::with_capacity(words), Vec::new(), 0u32);
@@ -180,40 +166,28 @@ impl Slopes {
             rank.push(vals.len() as u32);
             let mut w = 0u64;
             for (b, s) in chunk.iter().enumerate().filter(|(_, s)| !s.is_flat()) {
-                w |= 1u64 << b;
-                vals.push(*s);
-                sloped += (s.up_dm > 0 || s.down_dm > 0) as u32;
+                w |= 1u64 << b; vals.push(*s); sloped += (s.up_dm > 0 || s.down_dm > 0) as u32;
             }
             bits.push(w);
         }
         Slopes { graph, source, len, sloped, bits: bits.into(), rank: rank.into(), vals: vals.into() }
     }
-
-    /// Compresses a dense per-edge slice with empty metadata (convenience for tests).
     pub fn from_edges(edges: &[EdgeSlope]) -> Self { Self::from_dense(0, String::new(), edges) }
     #[inline] pub fn len(&self) -> usize { self.len as usize }
     #[inline] pub fn is_empty(&self) -> bool { self.len == 0 }
-    /// Number of edges with non-zero climb or descent, in O(1).
     #[inline] pub fn sloped_count(&self) -> usize { self.sloped as usize }
-
-    /// The [`EdgeSlope`] of edge `e` (`EdgeSlope::default()` when flat or out of range), in O(1).
-    #[inline]
-    pub fn get(&self, e: usize) -> EdgeSlope {
+    /// [`EdgeSlope`] of edge `e` (`Default` when flat or out of range), in O(1).
+    #[inline] pub fn get(&self, e: usize) -> EdgeSlope {
         let (w, b) = (e >> 6, e & 63);
         let Some(&word) = self.bits.get(w).filter(|&&word| (word >> b) & 1 != 0) else { return EdgeSlope::default() };
         self.vals[self.rank[w] as usize + (word & ((1u64 << b) - 1)).count_ones() as usize]
     }
-
     /// Expands back to a dense per-edge vector.
     pub fn to_dense(&self) -> Vec<EdgeSlope> {
         let (mut out, mut vi) = (vec![EdgeSlope::default(); self.len()], 0usize);
         for (w, &word) in self.bits.iter().enumerate() {
             let mut rem = word;
-            while rem != 0 {
-                out[(w << 6) + rem.trailing_zeros() as usize] = self.vals[vi];
-                vi += 1;
-                rem &= rem - 1;
-            }
+            while rem != 0 { out[(w << 6) + rem.trailing_zeros() as usize] = self.vals[vi]; vi += 1; rem &= rem - 1; }
         }
         out
     }

@@ -247,62 +247,35 @@ fn worker(
         parse_chunk(buf, cols, trips, stops, &mut rows, &mut st);
         let idx = chunk.idx;
         drop(chunk);
-        if out.send((idx, rows)).is_err() {
-            // The reader gave up (a file out of order, an error elsewhere): stop quietly.
-            break;
-        }
+        // Stop quietly if the reader gave up (file out of order or error elsewhere).
+        if out.send((idx, rows)).is_err() { break; }
     }
     st
 }
 
-/// Parses the chunks the inflater sends with `n_workers` threads and hands the rows to `sink` in the file's order,
-/// a chunk at a time; `sink` answers whether to go on. Meanwhile `meanwhile` runs on this thread (the other files
-/// that need the trip table). Returns the counts, what `sink` became and what `meanwhile` gave.
-pub fn parse<S, M>(
-    rx: Receiver<Chunk>,
-    cols: &StCols,
-    trips: &FxHashMap<&[u8], u32>,
-    stops: &FxHashMap<&[u8], u32>,
-    n_workers: usize,
-    mut sink: S,
-    on_rows: fn(&mut S, &[StRow]) -> bool,
-    meanwhile: impl FnOnce() -> Result<M>,
-) -> Result<(StStats, S, M)>
-where
-    S: Send,
-{
+/// Parses inflater chunks with `n_workers` threads and feeds `sink` in file order while running `meanwhile` on this thread.
+pub fn parse<S: Send, M>(
+    rx: Receiver<Chunk>, cols: &StCols, trips: &FxHashMap<&[u8], u32>, stops: &FxHashMap<&[u8], u32>,
+    n_workers: usize, mut sink: S, on_rows: fn(&mut S, &[StRow]) -> bool, meanwhile: impl FnOnce() -> Result<M>,
+) -> Result<(StStats, S, M)> {
     let rx = Mutex::new(rx);
     std::thread::scope(|s| -> Result<(StStats, S, M)> {
         let (out_tx, out_rx) = sync_channel::<(usize, Vec<StRow>)>(2 * n_workers + 2);
-        let workers: Vec<_> = (0..n_workers)
-            .map(|_| {
-                let (out, rx) = (out_tx.clone(), &rx);
-                s.spawn(move || worker(rx, cols, trips, stops, out))
-            })
-            .collect();
+        let workers: Vec<_> = (0..n_workers).map(|_| { let (out, rx) = (out_tx.clone(), &rx); s.spawn(move || worker(rx, cols, trips, stops, out)) }).collect();
         drop(out_tx);
         let collector = s.spawn(move || {
-            let mut waiting: BTreeMap<usize, Vec<StRow>> = BTreeMap::new();
-            let mut next = 0;
-            let mut on = true;
+            let (mut waiting, mut next, mut on) = (BTreeMap::new(), 0, true);
             for (idx, rows) in out_rx {
                 waiting.insert(idx, rows);
-                while let Some(rows) = waiting.remove(&next) {
-                    next += 1;
-                    on = on && on_rows(&mut sink, &rows);
-                }
-                if !on {
-                    break;
-                }
+                while let Some(rows) = waiting.remove(&next) { next += 1; on = on && on_rows(&mut sink, &rows); }
+                if !on { break; }
             }
             sink
         });
         let m = meanwhile();
         let sink = collector.join().map_err(|_| anyhow!("stop_times.txt: reader thread panicked"))?;
         let mut stats = StStats::default();
-        for w in workers {
-            stats.add(&w.join().map_err(|_| anyhow!("stop_times.txt: parser thread panicked"))?);
-        }
+        for w in workers { stats.add(&w.join().map_err(|_| anyhow!("stop_times.txt: parser thread panicked"))?); }
         Ok((stats, sink, m?))
     })
 }

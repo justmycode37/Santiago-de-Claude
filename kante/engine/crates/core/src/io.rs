@@ -22,11 +22,7 @@ const MAGIC: &[u8; 8] = b"KANTE\0\0\x02";
 const END: &[u8; 8] = b"KANTEEND";
 const TRAILER: usize = 8 * 3 + 8;
 
-fn write_framed(
-    path: &Path,
-    schema: &str,
-    body: impl FnOnce(BufWriter<File>, u64) -> Result<(Box<dyn Write>, u64, Vec<u8>)>,
-) -> Result<()> {
+fn write_framed(path: &Path, schema: &str, body: impl FnOnce(BufWriter<File>, u64) -> Result<(Box<dyn Write>, u64, Vec<u8>)>) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -50,12 +46,10 @@ fn write_framed(
     Ok(())
 }
 
-/// Write `value` to `path` atomically (temp file + rename). `schema` is a caller-chosen version string; bump it
-/// whenever the struct layout changes.
+/// Write `value` to `path` atomically (temp file + rename); bump `schema` whenever the struct layout changes.
 pub fn save<T: Serialize>(path: &Path, schema: &str, value: &T) -> Result<()> {
     write_framed(path, schema, |w, pos| {
-        // (serialize_into, not serialize: that one serialises twice, the first time to measure, and would write the
-        // arrays twice)
+        // `serialize_into` (not `serialize`, which serialises twice and would duplicate arrays).
         let mut header = Vec::new();
         let (r, sink) = flat::with_sink(Sink { w: Box::new(w), pos }, || bincode::serialize_into(&mut header, value));
         r?;
@@ -63,16 +57,9 @@ pub fn save<T: Serialize>(path: &Path, schema: &str, value: &T) -> Result<()> {
     })
 }
 
-/// [`save`] for a value too large to hold, made a part at a time: its arrays, in the order the value serialises them,
-/// are copied from `arrays` (files of their items' raw bytes, `size` bytes an item), and `header` gives the value with
-/// each array as its place in the file, (offset, items): what an array serialises as when [`save`] writes it. The
-/// file is the one [`save`] writes for the value with those arrays, byte for byte; [`load`] reads it alike.
-pub fn save_from_files<H: Serialize>(
-    path: &Path,
-    schema: &str,
-    arrays: &[(&Path, usize)],
-    header: impl FnOnce(&[(u64, u64)]) -> H,
-) -> Result<()> {
+/// Streaming [`save`] for oversized values: copies raw item-byte files `arrays` (`(path, item_size)`) aligned in
+/// serialisation order and passes their `(offset, len)` placements to `header`; output is byte-identical to [`save`].
+pub fn save_from_files<H: Serialize>(path: &Path, schema: &str, arrays: &[(&Path, usize)], header: impl FnOnce(&[(u64, u64)]) -> H) -> Result<()> {
     write_framed(path, schema, |mut w, mut pos| {
         let mut placed = Vec::with_capacity(arrays.len());
         for &(file, size) in arrays {
@@ -80,14 +67,11 @@ pub fn save_from_files<H: Serialize>(
             w.write_all(&[0u8; flat::ALIGN as usize][..pad as usize])?;
             pos += pad;
             let n = std::io::copy(&mut File::open(file).with_context(|| format!("open {}", file.display()))?, &mut w)?;
-            if size == 0 || n % size as u64 != 0 {
-                bail!("{}: {n} bytes, not items of {size}", file.display());
-            }
+            if size == 0 || n % size as u64 != 0 { bail!("{}: {n} bytes, not items of {size}", file.display()); }
             placed.push((pos, n / size as u64));
             pos += n;
         }
-        let head = bincode::serialize(&header(&placed))?;
-        Ok((Box::new(w), pos, head))
+        Ok((Box::new(w), pos, bincode::serialize(&header(&placed))?))
     })
 }
 

@@ -101,29 +101,17 @@ fn main() -> Result<()> {
             let dir = data.as_ref().expect("checked");
             let regions = kante_core::region::parse(&regions).map_err(|e| anyhow!("--regions: {e}"))?;
             let (inputs, missing) = feed_inputs(dir, &regions, min_headway)?;
-            for m in &missing {
-                println!("WARNING: {m}");
-            }
-            for i in &inputs {
-                println!("feed {}: {}{}", i.id, i.zip.display(), i.registries.iter().map(|r| format!("  registry {}", r.path.display())).collect::<String>());
-            }
+            for m in &missing { println!("WARNING: {m}"); }
+            for i in &inputs { println!("feed {}: {}{}", i.id, i.zip.display(), i.registries.iter().map(|r| format!("  registry {}", r.path.display())).collect::<String>()); }
             let t = Instant::now();
             let mut imported = import_feeds(&inputs, today)?;
             println!("imported {} feeds in {:.1} s; peak RSS after import: {} MB", inputs.len(), t.elapsed().as_secs_f64(), peak_rss_mb().unwrap_or(0));
-            for (i, rep) in inputs.iter().zip(&imported.reports) {
-                println!("\n==== feed {} ====\n{rep}", i.id);
-            }
+            for (i, rep) in inputs.iter().zip(&imported.reports) { println!("\n==== feed {} ====\n{rep}", i.id); }
             println!("\n{}", imported.join);
-            if let Some(path) = &join_report {
-                std::fs::write(path, imported.join.to_string()).with_context(|| format!("write {}", path.display()))?;
-            }
-            if let Err(e) = imported.join.check() {
-                println!("JOIN CHECK FAILED: {e:#}");
-            }
+            if let Some(path) = &join_report { std::fs::write(path, imported.join.to_string()).with_context(|| format!("write {}", path.display()))?; }
+            if let Err(e) = imported.join.check() { println!("JOIN CHECK FAILED: {e:#}"); }
             let (sources, missing) = number_sources(dir, &regions);
-            for m in &missing {
-                println!("WARNING: {m}");
-            }
+            for m in &missing { println!("WARNING: {m}"); }
             let mut tt = imported.timetable;
             println!("{}", station_numbers(&mut tt, &sources)?);
             (tt, Some(imported.reports.remove(0)))
@@ -202,13 +190,7 @@ fn summary(tt: &Timetable, rep: Option<&ImportReport>, date: Date) {
         let written = tt.station_names.iter().filter(|n| n.kind == NAME_AS_WRITTEN).count();
         let mut named: Vec<StationIdx> = tt.station_names.iter().filter(|n| n.kind == NAME_OTHER_FEED).map(|n| n.station).collect();
         named.dedup();
-        println!(
-            "station names: {} stations with a town, {} shown with the town in front; {} names of other feeds at {} stations",
-            tt.station_towns.iter().filter(|t| !t.is_empty()).count(),
-            written,
-            tt.station_names.len() - written,
-            named.len()
-        );
+        println!("station names: {} stations with a town, {written} shown with the town in front; {} names of other feeds at {} stations", tt.station_towns.iter().filter(|t| !t.is_empty()).count(), tt.station_names.len() - written, named.len());
     }
     let max_trips = tt.patterns.iter().map(|p| p.n_trips).max().unwrap_or(0);
     let single = tt.patterns.iter().filter(|p| p.n_trips == 1).count();
@@ -335,19 +317,9 @@ fn bern(tt: &Timetable) {
         let labels: std::collections::BTreeSet<&str> = tt.station_stops(idx).iter().map(|&s| tt.stop_label(s)).collect();
         let want = ["21", "22", "23", "24", "49", "50"];
         println!("  check: tracks {:?} present: {}", want, want.iter().all(|w| labels.contains(w)));
-        for &si in tt.station_stops(idx) {
-            if tt.stop_gtfs_id(si).ends_with("_pf:5A-C") {
-                let s = &tt.stops[si as usize];
-                println!(
-                    "  check: {} -> label {:?} sectors {:?} at {:.6}, {:.6} ({:?})",
-                    tt.stop_gtfs_id(si),
-                    tt.stop_label(si),
-                    tt.stop_sectors(si),
-                    s.pos.lat_deg(),
-                    s.pos.lon_deg(),
-                    s.precision
-                );
-            }
+        for &si in tt.station_stops(idx).iter().filter(|&&si| tt.stop_gtfs_id(si).ends_with("_pf:5A-C")) {
+            let s = &tt.stops[si as usize];
+            println!("  check: {} -> label {:?} sectors {:?} at {:.6}, {:.6} ({:?})", tt.stop_gtfs_id(si), tt.stop_label(si), tt.stop_sectors(si), s.pos.lat_deg(), s.pos.lon_deg(), s.precision);
         }
     }
 }
