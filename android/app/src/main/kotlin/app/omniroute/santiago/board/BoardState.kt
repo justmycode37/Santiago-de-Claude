@@ -294,6 +294,13 @@ internal class BoardCache(
         return entry
     }
 
+    /** Every entry still within its TTL, keyed by the station id it was loaded for (expired ones are dropped). */
+    @Synchronized
+    fun fresh(nowMs: Long): Map<String, CachedBoard> {
+        entries.entries.removeAll { nowMs - it.value.atMs >= ttlMs }
+        return LinkedHashMap(entries)
+    }
+
     @Synchronized
     fun put(stationId: String, response: DeparturesResponse, rows: List<BoardRow>, nowMs: Long) {
         if (entries.size >= maxEntries && !entries.containsKey(stationId)) {

@@ -1,0 +1,215 @@
+package app.omniroute.santiago.board
+
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import kante.v1.DeparturesRequest
+import kante.v1.DeparturesResponse
+import kante.v1.Formation
+import kante.v1.FormationRequest
+import kante.v1.Trip
+import kante.v1.TripRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LiveLifecycleTest {
+    private val dispatcher = StandardTestDispatcher()
+
+    private class Owner : LifecycleOwner {
+        val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this)
+        override val lifecycle: Lifecycle get() = registry
+    }
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun TestScope.now() = testScheduler.currentTime
+
+    @Test
+    fun pollDelayIsTheRestOfTheIntervalOrZeroWhenStale() {
+        assertEquals(30_000L, livePollDelayMs(null, 100_000L, 30_000L))
+        assertEquals(20_000L, livePollDelayMs(90_000L, 100_000L, 30_000L))
+        assertEquals(0L, livePollDelayMs(60_000L, 100_000L, 30_000L))
+        // a clock that went back never waits longer than one interval
+        assertEquals(30_000L, livePollDelayMs(200_000L, 100_000L, 30_000L))
+    }
+
+    @Test
+    fun pollsStopWhenStoppedAndResumeAtOnceOnlyIfStale() = runTest(dispatcher) {
+        val owner = Owner()
+        var lastLoaded: Long? = now()
+        val polls = mutableListOf<Long>()
+        val job = launch {
+            owner.whileStarted {
+                runLivePolling(BOARD_REFRESH_MS, { now() }, { lastLoaded }) {
+                    polls += now(); lastLoaded = now()
+                }
+            }
+        }
+        owner.registry.currentState = Lifecycle.State.RESUMED
+        advanceTimeBy(61_000L); runCurrent()
+        assertEquals(listOf(30_000L, 60_000L), polls)
+
+        // hidden for five minutes: nothing is asked
+        owner.registry.currentState = Lifecycle.State.CREATED
+        advanceTimeBy(300_000L); runCurrent()
+        assertEquals(2, polls.size)
+
+        // back on screen with a stale board: updated at once, then every 30 s
+        owner.registry.currentState = Lifecycle.State.RESUMED
+        runCurrent()
+        assertEquals(361_000L, polls.last())
+        advanceTimeBy(30_000L); runCurrent()
+        assertEquals(391_000L, polls.last())
+
+        // hidden briefly: no extra update on return, the next one keeps its 30 s rhythm
+        owner.registry.currentState = Lifecycle.State.CREATED
+        advanceTimeBy(5_000L); runCurrent()
+        owner.registry.currentState = Lifecycle.State.STARTED
+        runCurrent()
+        assertEquals(4, polls.size)
+        advanceTimeBy(24_999L); runCurrent()
+        assertEquals(4, polls.size)
+        advanceTimeBy(2L); runCurrent()
+        assertEquals(421_000L, polls.last())
+        job.cancel()
+    }
+
+    @Test
+    fun aPollThatChangesNothingDoesNotSpin() = runTest(dispatcher) {
+        val owner = Owner()
+        var polls = 0
+        advanceTimeBy(BOARD_REFRESH_MS) // The test clock starts at zero, as does the cached answer.
+        val job = launch {
+            owner.whileStarted { runLivePolling(30_000L, { now() }, { 0L }) { polls++ } }
+        }
+        owner.registry.currentState = Lifecycle.State.STARTED
+        runCurrent()
+        assertEquals(1, polls) // stale at once
+        advanceTimeBy(90_001L); runCurrent()
+        assertEquals(4, polls)
+        job.cancel()
+    }
+
+    @Test
+    fun aRefreshCutShortByStopLeavesNoSpinnerAndPollingGoesOn() = runTest(dispatcher) {
+        val owner = Owner()
+        var state = BoardUiState(isLoading = false, allRows = listOf(row()), lastLoadedMs = 0L)
+        val gate = CompletableDeferred<Unit>()
+        var loads = 0
+        advanceTimeBy(BOARD_REFRESH_MS) // The cached rows must already be due for refresh.
+        suspend fun load() { // the shape of BoardSheet.loadBoard(silent = true)
+            state = state.copy(isRefreshing = true)
+            try {
+                loads++
+                if (loads == 1) gate.await()
+                state = state.copy(isRefreshing = false, lastLoadedMs = now())
+            } catch (ce: CancellationException) {
+                state = state.afterCancelledLoad()
+                throw ce
+            }
+        }
+        val job = launch {
+            owner.whileStarted {
+                runLivePolling(BOARD_REFRESH_MS, { now() }, { state.lastLoadedMs }) {
+                    if (!state.isLoading && !state.isRefreshing && state.error == null) load()
+                }
+            }
+        }
+        owner.registry.currentState = Lifecycle.State.STARTED
+        runCurrent()
+        assertEquals(1, loads)
+        assertTrue(state.isRefreshing)
+        owner.registry.currentState = Lifecycle.State.CREATED
+        runCurrent()
+        assertFalse(state.isRefreshing)
+        assertFalse(state.isLoading)
+        owner.registry.currentState = Lifecycle.State.STARTED
+        runCurrent()
+        assertEquals(2, loads)
+        assertEquals(now(), state.lastLoadedMs)
+        job.cancel()
+    }
+
+    @Test
+    fun cancelledLoadStateKeepsOnlyAFirstLoadSpinner() {
+        val refreshing = BoardUiState(isLoading = false, isRefreshing = true, allRows = listOf(row()))
+        assertFalse(refreshing.afterCancelledLoad().isRefreshing)
+        assertFalse(BoardUiState(isLoading = true, allRows = listOf(row())).afterCancelledLoad().isLoading)
+        assertTrue(BoardUiState(isLoading = true).afterCancelledLoad().isLoading)
+        val trip = TripUiState(isLoading = false, isRefreshing = true, trip = Trip.getDefaultInstance())
+        assertFalse(trip.afterCancelledLoad().isRefreshing)
+        assertFalse(trip.afterCancelledLoad().isLoading)
+    }
+
+    @Test
+    fun formationRetryBackoffStopsWithTheScreenAndRunsAgainOnReturn() = runTest(dispatcher) {
+        val owner = Owner()
+        var calls = 0
+        val source = object : BoardDataSource {
+            override suspend fun departures(request: DeparturesRequest): DeparturesResponse = error("unused")
+            override suspend fun getTrip(request: TripRequest): Trip = error("unused")
+            override suspend fun getFormation(request: FormationRequest): Formation {
+                calls++
+                throw RuntimeException("UNAVAILABLE")
+            }
+        }
+        val states = mutableListOf<FormationLoadState>()
+        var done: String? = null
+        val job = launch { // the shape of TripSheet's formation effect
+            owner.whileStarted {
+                if (done == "k") return@whileStarted
+                loadFormationWithFallback(
+                    dataSource = source, operator = "Schweizerische Bundesbahnen SBB", serviceDate = "2026-12-16",
+                    trainNumber = "1083", tripId = null, uic = null, depSec = null, publicSource = null,
+                    cache = FormationCache(), clockMs = { now() }, onState = { states += it },
+                )
+                done = "k"
+            }
+        }
+        owner.registry.currentState = Lifecycle.State.STARTED
+        runCurrent()
+        assertEquals(1, calls)
+        advanceTimeBy(2_001L); runCurrent()
+        assertEquals(2, calls) // first retry after 2 s
+        owner.registry.currentState = Lifecycle.State.CREATED
+        advanceTimeBy(600_000L); runCurrent()
+        assertEquals(2, calls) // no retries while hidden
+        assertEquals(FormationLoadState.Loading(retrying = true), states.last())
+
+        owner.registry.currentState = Lifecycle.State.STARTED
+        runCurrent()
+        assertEquals(3, calls) // cut short: asked again on return
+        advanceTimeBy(70_000L); runCurrent()
+        assertEquals(7, calls) // 1 + 4 retries, then it settles
+        assertEquals(FormationLoadState.Unavailable(FormationMissing.FAILED), states.last())
+        assertEquals("k", done)
+
+        owner.registry.currentState = Lifecycle.State.CREATED; runCurrent()
+        owner.registry.currentState = Lifecycle.State.STARTED; runCurrent()
+        assertEquals(7, calls) // a settled answer is not asked again
+        job.cancel()
+    }
+
+    private fun row() = toBoardRow(kante.v1.Departure.newBuilder().setTripId("t").setDep(1).build(), null)
+}

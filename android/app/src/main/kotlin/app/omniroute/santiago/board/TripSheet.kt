@@ -64,6 +64,8 @@ import kante.v1.Trip
 import kante.v1.TripRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
  * Bounded bottom-sheet trip detail view for [request], with live 30 s updates, smooth 5 s vehicle
@@ -134,6 +136,7 @@ fun TripSheet(
             )
             currentOnLoaded(loaded)
         } catch (ce: CancellationException) {
+            uiState = uiState.afterCancelledLoad()
             throw ce
         } catch (_: Throwable) {
             uiState = if (uiState.trip != null) {
@@ -157,27 +160,28 @@ fun TripSheet(
         loadTrip(silent = refreshTrigger > 0 && uiState.trip != null)
     }
 
-    // Periodic 30 s live updates while trip is active (stops automatically once trip has ended)
-    LaunchedEffect(requestKey) {
-        while (true) {
-            delay(TRIP_REFRESH_MS)
-            val currentTrip = uiState.trip
-            val currentPos = if (currentTrip != null && currentTrip.hasPosition()) {
-                advancePosition(currentTrip.position, currentTrip.callsList, EngineClock.nowMs() / 1000L)
-            } else {
-                null
+    // Live 30 s updates (until the trip has ended) and the 5 s progress tick, only while the screen is STARTED.
+    // Back on screen the tick catches up at once and the trip updates at once only if it is stale.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(requestKey, lifecycleOwner) {
+        lifecycleOwner.whileStarted {
+            launch {
+                while (true) {
+                    nowMs = System.currentTimeMillis()
+                    delay(TRIP_TICK_MS)
+                }
             }
-            if (currentTrip != null && !isTripEnded(currentTrip, currentPos) && !uiState.isRefreshing) {
-                loadTrip(silent = true)
+            runLivePolling(TRIP_REFRESH_MS, { System.currentTimeMillis() }, { uiState.lastLoadedMs }) {
+                val currentTrip = uiState.trip
+                val currentPos = if (currentTrip != null && currentTrip.hasPosition()) {
+                    advancePosition(currentTrip.position, currentTrip.callsList, EngineClock.nowMs() / 1000L)
+                } else {
+                    null
+                }
+                if (currentTrip != null && !isTripEnded(currentTrip, currentPos) && !uiState.isRefreshing) {
+                    loadTrip(silent = true)
+                }
             }
-        }
-    }
-
-    // 5 s local tick to advance vehicle progress and check staleness smoothly
-    LaunchedEffect(requestKey) {
-        while (true) {
-            delay(TRIP_TICK_MS)
-            nowMs = System.currentTimeMillis()
         }
     }
 
@@ -191,34 +195,45 @@ fun TripSheet(
             null
         }
     }
-    LaunchedEffect(formationIdentity, formationRetryTrigger) {
+    // The load and its retry backoff stop with the screen; back on screen a load cut short runs again (its finished
+    // answer stays: [formationDone] names the identity and retry it settled).
+    var formationDone by remember(requestKey) { mutableStateOf<String?>(null) }
+    LaunchedEffect(formationIdentity, formationRetryTrigger, lifecycleOwner) {
         if (formationIdentity == null || trip == null) {
             uiState = uiState.copy(formationState = FormationLoadState.Idle)
             return@LaunchedEffect
         }
-        // the stop shown first decides whether the engine's formation is enough (port of formationFor)
-        val shownCall = trip.callsList.firstOrNull { it.seq == uiState.selectedFormationSeq }
-        loadFormationWithFallback(
-            dataSource = dataSource,
-            operator = if (trip.hasLine()) trip.line.operator else null,
-            serviceDate = trip.serviceDate,
-            trainNumber = if (trip.hasNumber()) trip.number else null,
-            tripId = trip.tripId,
-            uic = shownCall?.takeIf { it.hasQuay() }?.quay?.let { uicOf(it.stationId, it.sloid) },
-            depSec = shownCall?.let(::callExpectedDepSec),
-            publicSource = publicSource,
-            forceRefresh = formationRetryTrigger > 0,
-            onState = { state -> uiState = uiState.copy(formationState = state) },
-        )
+        val loadKey = "$formationIdentity#$formationRetryTrigger"
+        lifecycleOwner.whileStarted {
+            if (formationDone == loadKey) return@whileStarted
+            // the stop shown first decides whether the engine's formation is enough (port of formationFor)
+            val shownCall = trip.callsList.firstOrNull { it.seq == uiState.selectedFormationSeq }
+            loadFormationWithFallback(
+                dataSource = dataSource,
+                operator = if (trip.hasLine()) trip.line.operator else null,
+                serviceDate = trip.serviceDate,
+                trainNumber = if (trip.hasNumber()) trip.number else null,
+                tripId = trip.tripId,
+                uic = shownCall?.takeIf { it.hasQuay() }?.quay?.let { uicOf(it.stationId, it.sloid) },
+                depSec = shownCall?.let(::callExpectedDepSec),
+                publicSource = publicSource,
+                forceRefresh = formationRetryTrigger > 0,
+                onState = { state -> uiState = uiState.copy(formationState = state) },
+            )
+            formationDone = loadKey
+        }
     }
 
     // a coach order not published yet is asked again once it is due (at most hourly, at least after 30 s)
-    LaunchedEffect(uiState.formationState) {
+    // (only while the screen is STARTED: a stopped app asks nothing; the wait starts again once back on screen)
+    LaunchedEffect(uiState.formationState, lifecycleOwner) {
         val pending = uiState.formationState as? FormationLoadState.Unavailable ?: return@LaunchedEffect
         if (pending.reason != FormationMissing.PENDING) return@LaunchedEffect
-        val wait = ((pending.availableFromMs ?: 0L) - EngineClock.nowMs()).coerceIn(30_000L, 3_600_000L)
-        delay(wait)
-        formationRetryTrigger++
+        lifecycleOwner.whileStarted {
+            val wait = ((pending.availableFromMs ?: 0L) - EngineClock.nowMs()).coerceIn(30_000L, 3_600_000L)
+            delay(wait)
+            formationRetryTrigger++
+        }
     }
 
     val nowSec = EngineClock.fromPhone(nowMs) / 1000L

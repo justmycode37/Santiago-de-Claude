@@ -61,6 +61,7 @@ import kante.v1.TripRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
  * Bounded bottom-sheet departure board for [station], with live 30 s refresh, 5 s departure expiry,
@@ -171,6 +172,7 @@ fun BoardSheet(
                 hasMoreServerPages = response.departuresList.size >= BOARD_SERVER_LIMIT / 2,
             )
         } catch (ce: CancellationException) {
+            uiState = uiState.afterCancelledLoad()
             throw ce
         } catch (_: Throwable) {
             val hadRows = uiState.allRows.isNotEmpty()
@@ -195,21 +197,22 @@ fun BoardSheet(
         loadBoard(silent = refreshTrigger > 0 && uiState.allRows.isNotEmpty())
     }
 
-    // Periodic 30 s live auto-refresh while sheet is open
-    LaunchedEffect(station.id) {
-        while (true) {
-            delay(BOARD_REFRESH_MS)
-            if (!uiState.isLoading && !uiState.isRefreshing && uiState.error == null) {
-                loadBoard(silent = true)
+    // Live 30 s refresh and 5 s expiry tick, only while the screen is STARTED: stopped/hidden apps poll nothing.
+    // Back on screen the tick catches up at once and the board updates at once only if it is stale.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(station.id, lifecycleOwner) {
+        lifecycleOwner.whileStarted {
+            launch {
+                while (true) {
+                    nowMs = System.currentTimeMillis()
+                    delay(BOARD_EXPIRE_TICK_MS)
+                }
             }
-        }
-    }
-
-    // 5 s expiry & countdown tick so departed vehicles drop smoothly between network polls
-    LaunchedEffect(station.id) {
-        while (true) {
-            delay(BOARD_EXPIRE_TICK_MS)
-            nowMs = System.currentTimeMillis()
+            runLivePolling(BOARD_REFRESH_MS, { System.currentTimeMillis() }, { uiState.lastLoadedMs }) {
+                if (!uiState.isLoading && !uiState.isRefreshing && uiState.error == null) {
+                    loadBoard(silent = true)
+                }
+            }
         }
     }
 

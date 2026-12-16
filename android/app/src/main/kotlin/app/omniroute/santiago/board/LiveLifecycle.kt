@@ -1,0 +1,50 @@
+package app.omniroute.santiago.board
+
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+
+/**
+ * Live updates of the board and trip sheets run only while the screen is STARTED (visible). Android keeps the
+ * composition alive when the app is stopped or hidden, so a bare `LaunchedEffect` loop would keep polling Kante in
+ * the background. [block] is cancelled on ON_STOP and started afresh on ON_START.
+ */
+internal suspend fun LifecycleOwner.whileStarted(block: suspend CoroutineScope.() -> Unit) =
+    repeatOnLifecycle(Lifecycle.State.STARTED, block)
+
+/**
+ * How long to wait before the next poll: the rest of [intervalMs] since [lastUpdateMs], 0 when that is already
+ * past (stale: update at once), the whole interval when nothing has been loaded yet (the first load is in flight).
+ */
+internal fun livePollDelayMs(lastUpdateMs: Long?, nowMs: Long, intervalMs: Long): Long =
+    if (lastUpdateMs == null) intervalMs else (intervalMs - (nowMs - lastUpdateMs)).coerceIn(0L, intervalMs)
+
+/**
+ * Polls every [intervalMs]. On (re)entry it updates at once only if the last update ([lastUpdateMs]) is stale,
+ * else it waits out the rest of the interval. A poll that does not move [lastUpdateMs] (skipped, or failed) still
+ * counts as an attempt, so a failing source is asked once per interval, never in a tight loop.
+ */
+internal suspend fun runLivePolling(
+    intervalMs: Long,
+    clockMs: () -> Long,
+    lastUpdateMs: () -> Long?,
+    poll: suspend () -> Unit,
+): Nothing {
+    var lastAttemptMs: Long? = null
+    while (true) {
+        val last = listOfNotNull(lastUpdateMs(), lastAttemptMs).maxOrNull()
+        delay(livePollDelayMs(last, clockMs(), intervalMs))
+        lastAttemptMs = clockMs()
+        poll()
+    }
+}
+
+/** A board load was cancelled (screen stopped, station changed): no spinner may stay on, or polls would stop. */
+internal fun BoardUiState.afterCancelledLoad(): BoardUiState =
+    copy(isRefreshing = false, isLoading = isLoading && allRows.isEmpty() && error == null)
+
+/** A trip load was cancelled: drop the refresh flag the 30 s poll waits on. */
+internal fun TripUiState.afterCancelledLoad(): TripUiState =
+    copy(isRefreshing = false, isLoading = isLoading && trip == null && error == null)
