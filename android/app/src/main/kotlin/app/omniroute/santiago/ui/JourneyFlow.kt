@@ -1,6 +1,8 @@
 package app.omniroute.santiago.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -29,11 +31,16 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
     val destination = model.plannedTo?.name.orEmpty()
     val error = model.planError
     if (error != null || response == null) {
-        Column(modifier) {
+        Column(modifier.verticalScroll(rememberScrollState())) {
             TopBar(tr("Journeys"), { model.back() }, true)
             if (model.loading) Pending("Finding connections…")
             else {
-                Notice(error ?: "No connections found", "Try again") { model.route() }
+                val asked = swissDate(model.time ?: (EngineClock.nowMs() / 1_000).toInt())
+                if (asked !in model.coverage) Notice(coverageText(model.coverage))
+                else Notice(error ?: "No connections found", "Try again") { model.route() }
+                if (model.time != null) {
+                    Entry(tr("Leave now"), Icons.Rounded.Schedule, onClick = { model.updateTime(null, false) })
+                }
                 Entry(tr("Travel options"), Icons.Rounded.Tune, onClick = { model.push(Panel.Options) })
                 Entry(tr("Date and time"), Icons.Rounded.Schedule, onClick = { model.push(Panel.Time) })
             }
@@ -123,6 +130,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         to = to?.name ?: follow?.to.orEmpty(), onCollapse = { model.collapse(); model.move(fit = true) },
         following = following, stepFree = prefs.needsStepFree, collapsed = model.sheetFraction <= .18f,
         onExpand = model::expand, transferMarginS = model.travelOptions?.transferMarginS ?: 0,
+        onOwnTiming = if (model.senderTiming) {{ model.route() }} else null,
         fare = {
             val enabled = addons["fares"] == true
             app.omniroute.santiago.fares.JourneyFare(journey, from, to, enabled && prefs.fareTracking,

@@ -79,6 +79,11 @@ internal fun Santiago(model: Planner, dark: Boolean) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = previous }
     }
+    app.omniroute.santiago.accessibility.LiveAnnouncements(when (panel) {
+        Panel.Details -> model.active
+        Panel.FollowRide -> follow?.journey
+        else -> null
+    })
     RefreshVisiblePlan(model, follow)
     val application = LocalContext.current.applicationContext
     val shortcuts = remember(model.library.recents, model.library.places, prefs.searchHistory) {

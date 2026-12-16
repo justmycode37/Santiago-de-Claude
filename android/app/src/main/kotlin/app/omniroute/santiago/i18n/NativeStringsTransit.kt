@@ -157,6 +157,30 @@ from || ab || dès || da
 Arrive || Ankunft || Arrivée || Arrivo
 Then || Dann || Ensuite || Poi
 Satellite || Satellit || Satellite || Satellite
+# Timetable range (journey planner), shared plans, fare history
+The timetable covers trips from {1} to {2}. || Der Fahrplan gilt für Fahrten von {1} bis {2}. || L’horaire couvre les trajets du {1} au {2}. || L’orario copre i viaggi dal {1} al {2}.
+The timetable ends on {1}. || Der Fahrplan endet am {1}. || L’horaire se termine le {1}. || L’orario termina il {1}.
+The timetable starts on {1}. || Der Fahrplan beginnt am {1}. || L’horaire commence le {1}. || L’orario inizia il {1}.
+No later journeys. The timetable ends on {1}. || Keine späteren Verbindungen. Der Fahrplan endet am {1}. || Aucun trajet plus tard. L’horaire se termine le {1}. || Nessun viaggio successivo. L’orario termina il {1}.
+No earlier journeys. The timetable starts on {1}. || Keine früheren Verbindungen. Der Fahrplan beginnt am {1}. || Aucun trajet plus tôt. L’horaire commence le {1}. || Nessun viaggio precedente. L’orario inizia il {1}.
+Leave now || Jetzt || Maintenant || Adesso
+Timed with the sender’s settings. Your walks and changes may take longer. || Mit den Einstellungen des Absenders berechnet. Deine Fusswege und Umstiege können länger dauern. || Calculé avec les réglages de l’expéditeur. Vos trajets à pied et correspondances peuvent être plus longs. || Calcolato con le impostazioni del mittente. I tuoi percorsi a piedi e i cambi potrebbero richiedere più tempo.
+Plan with my settings || Mit meinen Einstellungen planen || Planifier avec mes réglages || Pianifica con le mie impostazioni
+Save rides you confirm on this device for fare suggestions. || Bestätigte Fahrten für Tarifvorschläge auf diesem Gerät speichern. || Enregistrez sur cet appareil les trajets que vous confirmez pour obtenir des suggestions de tarifs. || Salva su questo dispositivo le corse confermate per i suggerimenti tariffari.
+Could not save this trip on this device || Diese Reise konnte nicht auf diesem Gerät gespeichert werden || Ce trajet n’a pas pu être enregistré sur cet appareil || Impossibile salvare questo viaggio su questo dispositivo
+Enter a price in CHF, such as {1}. || Preis in CHF eingeben, zum Beispiel {1}. || Saisissez un prix en CHF, par exemple {1}. || Inserisci un prezzo in CHF, ad esempio {1}.
+Walk to the destination || Zum Ziel gehen || Marcher jusqu’à la destination || Cammina fino alla destinazione
+# Spoken live ride changes (accessibility/LiveAnnouncementText.WORDS: filled with the ride name, platform and times afterwards)
+{1} is cancelled. || {1} fällt aus. || {1} : course supprimée. || {1}: corsa soppressa.
+{1} now leaves from platform {2}. || {1} fährt neu ab Gleis {2}. || {1} part désormais de la voie {2}. || {1} parte ora dal binario {2}.
+{1} now leaves from stand {2}. || {1} fährt neu ab Kante {2}. || {1} part désormais du quai {2}. || {1} parte ora dalla corsia {2}.
+{1} now leaves from pier {2}. || {1} fährt neu ab Steg {2}. || {1} part désormais de l’embarcadère {2}. || {1} parte ora dall’imbarcadero {2}.
+{1} is {2} min late, leaves at {3}. || {1} hat {2} min Verspätung und fährt um {3} ab. || {1} a {2} min de retard et part à {3}. || {1} ha {2} min di ritardo e parte alle {3}.
+{1} leaves {2} min early, at {3}. || {1} fährt {2} min früher ab, um {3}. || {1} part {2} min plus tôt, à {3}. || {1} parte {2} min prima, alle {3}.
+{1} is on time again, leaves at {2}. || {1} ist wieder pünktlich und fährt um {2} ab. || {1} est de nouveau à l’heure et part à {2}. || {1} è di nuovo in orario e parte alle {2}.
+# Station entrances (journey alerts)
+Entrance is not wheelchair accessible || Der Eingang ist nicht rollstuhlgängig || L’entrée n’est pas accessible en fauteuil roulant || L’ingresso non è accessibile in sedia a rotelle
+Wheelchair access is limited at this entrance || Der Rollstuhlzugang ist an diesem Eingang eingeschränkt || L’accès en fauteuil roulant est limité à cette entrée || L’accesso in sedia a rotelle è limitato a questo ingresso
 """
 
     /** Vehicle explorer, coach position on the platform, departure reminders and walk alerts. */
@@ -174,6 +198,12 @@ Departure || Abfahrt || Départ || Partenza
 No matching lines nearby || Keine passenden Linien in der Nähe || Aucune ligne correspondante à proximité || Nessuna linea corrispondente nelle vicinanze
 Trip could not be loaded. || Die Fahrt konnte nicht geladen werden. || Le trajet n’a pas pu être chargé. || Impossibile caricare la corsa.
 # Your coach on the platform
+Your coaches: {1} || Deine Wagen: {1} || Vos voitures : {1} || Le tue carrozze: {1}
+Show in 3D || In 3D zeigen || Afficher en 3D || Mostra in 3D
+Tap a coach to see it in 3D. || Tippe auf einen Wagen, um ihn in 3D zu sehen. || Touchez une voiture pour la voir en 3D. || Tocca una carrozza per vederla in 3D.
+Wait by the sector {1} sign. Exact door locations are unknown. || Warte beim Schild für Sektor {1}. Die genaue Türposition ist unbekannt. || Attendez près du panneau du secteur {1}. La position exacte des portes est inconnue. || Aspetta al cartello del settore {1}. La posizione esatta delle porte è sconosciuta.
+Wait by your sector sign. Exact door locations are unknown. || Warte beim Schild deines Sektors. Die genaue Türposition ist unbekannt. || Attendez près du panneau de votre secteur. La position exacte des portes est inconnue. || Aspetta al cartello del tuo settore. La posizione esatta delle porte è sconosciuta.
+Board in this sector. Exact door locations are unknown. || Steige in diesem Sektor ein. Die genaue Türposition ist unbekannt. || Montez dans ce secteur. La position exacte des portes est inconnue. || Sali in questo settore. La posizione esatta delle porte è sconosciuta.
 Show the train || Zug anzeigen || Afficher le train || Mostra il treno
 Your train · platform {1} || Dein Zug · Gleis {1} || Votre train · voie {1} || Il tuo treno · binario {1}
 Your coach: {1} || Dein Wagen: {1} || Votre voiture : {1} || La tua carrozza: {1}

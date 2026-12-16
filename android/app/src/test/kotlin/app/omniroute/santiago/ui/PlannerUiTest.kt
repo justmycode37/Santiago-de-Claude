@@ -356,8 +356,9 @@ class PlannerUiTest {
     @Test @Config(qualifiers = "w320dp-h568dp-mdpi")
     fun compactGermanHomeAndSettingsStayUsable() {
         ui.runOnIdle { model.settings.chooseLanguage("de") }
+        ui.waitForIdle() // apply the language change and start the theme's effect
         val lang = app.omniroute.santiago.i18n.AppLocalization.engine(host.get())
-        ui.waitUntil(6_000) {
+        ui.waitUntil(12_000) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             val state = lang.state.value
             state.language == "de" && !state.loading

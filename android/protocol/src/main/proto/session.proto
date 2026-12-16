@@ -33,6 +33,7 @@ message SessionSnapshot {
   double zoom = 21;
   double tilt = 22;
   double bearing = 23;
+  bool sender_timing = 24;
 }
 
 message SessionPage {

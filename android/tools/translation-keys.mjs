@@ -307,6 +307,9 @@ function addReturnStrings(body, out) {
       continue;
     }
     if (tok.type !== 'string' || tok.interpolated || !isAllowlistedUiKey(tok.value)) continue;
+    // A string straight after `->` is an arm's result, even when the next arm opens with strings of its own
+    // (`"chair_lift" -> "Chair lift"` followed by `"gondola", "mixed_lift" -> "Gondola"`).
+    if (isPunct(body[i - 1], '->')) { out.add(tok.value.trim()); continue; }
     // Skip `when` match arms on the left of `->`, e.g. `"chair_lift", "gondola" -> "Gondola"`
     let k = i + 1;
     while (k < body.length && (body[k].type === 'string' || (body[k].type === 'punct' && body[k].value === ','))) k++;
@@ -514,6 +517,22 @@ export function deriveWrapperSpecs(sources) {
   return out;
 }
 
+const DECLARATION_START = new Set(['val', 'var', 'fun', 'const', 'private', 'internal', 'public', 'class', 'object', 'enum', 'data', 'sealed', 'companion']);
+
+/** Tokens of the initialiser that starts after `tokens[eq]`: up to the next top-level declaration. */
+function initializerTokens(tokens, eq) {
+  const out = [];
+  let depth = 0;
+  for (let k = eq + 1; k < tokens.length; k++) {
+    const t = tokens[k];
+    if (isPunct(t, '(') || isPunct(t, '[') || isPunct(t, '{')) depth++;
+    else if (isPunct(t, ')') || isPunct(t, ']') || isPunct(t, '}')) { if (depth === 0) break; depth--; }
+    else if (depth === 0 && t.type === 'ident' && DECLARATION_START.has(t.value)) break;
+    out.push(t);
+  }
+  return out;
+}
+
 // `tr(PLATFORM_CHANGED)` in one file, `const val PLATFORM_CHANGED = "..."` in another.
 const CONSTANT_NAME_RE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
 
@@ -533,6 +552,16 @@ export function deriveTranslatedFields(sources, wrappers) {
         const name = referenceName(arg);
         if (name && (arg.length >= 2 || CONSTANT_NAME_RE.test(name))) fields.add(name);
       }
+    }
+    // `val WORDS = listOf(...) + Kind.entries.mapNotNull { it.word }`: the words are passed through `tr(it)` one by one.
+    for (let i = 0; i + 1 < tokens.length; i++) {
+      if (!isIdent(tokens[i], 'val') || !isIdent(tokens[i + 1]) || !STATIC_UI_VALS.has(tokens[i + 1].value)) continue;
+      let eq = i + 2;
+      while (eq < tokens.length && !isPunct(tokens[eq], '=')) eq++;
+      const init = initializerTokens(tokens, eq);
+      init.forEach((t, k) => {
+        if (isIdent(t, 'it') && isIdent(init[k + 1]) && !isPunct(init[k + 2], '(')) fields.add(init[k + 1].value);
+      });
     }
   }
   return fields;
@@ -699,6 +728,10 @@ export function extractKotlinTranslationLiterals(source, context = null) {
           const { args } = parseCallArguments(tokens, eq + 2);
           args.forEach(a => addPlainStrings(a, out));
         }
+        // `val WORDS = listOf(CANCELLED, PLATFORM)` with `const val CANCELLED = "..."` in the same file.
+        for (const t of initializerTokens(tokens, eq)) {
+          if (t.type === 'ident' && /^[A-Z][A-Z0-9_]+$/.test(t.value) && t.value !== name) referenced.add(t.value);
+        }
       } else if (STATIC_MAP_VALUE_VALS.has(name)) {
         let eq = i + 2;
         while (eq < tokens.length && !(tokens[eq].type === 'punct' && tokens[eq].value === '=')) eq++;
@@ -841,6 +874,8 @@ export function selfTest() {
     ['for destructuring of pairs', 'for ((id, name) in listOf("light" to "Light", "dark" to "Dark")) Text(tr(name))', ['Dark', 'Light']],
     ['list element by index', 'tr(listOf("Relaxed", "Steady")[i])', ['Relaxed', 'Steady']],
     ['AppLocalization.format only', 'AppLocalization.format("Walk to {1}", x); "%d items".format(n)', ['Walk to {1}']],
+    ['WORDS list resolves same-file constants', 'const val CANCELLED = "{1} is cancelled."\nconst val LATE = "{1} is late."\nconst val NOT_LISTED = "{1} is never said."\nval WORDS: List<String> = listOf(CANCELLED, LATE)', ['{1} is cancelled.', '{1} is late.']],
+    ['when result before the next arm\'s strings', 'fun liftKind(kind: String) = when (kind) {\n"chair_lift" -> "Chair lift"\n"gondola", "mixed_lift" -> "Gondola"\nelse -> "Lift"\n}\nText(tr(liftKind(k)))', ['Chair lift', 'Gondola', 'Lift']],
     ['identifiers stay out', 'tr(if (a) "Open" else "HH:mm"); tr("ic_stat_bell")', ['Open']],
   ];
   const failures = [];
@@ -859,6 +894,13 @@ export function selfTest() {
   if (JSON.stringify(wrapperUse) !== JSON.stringify(['Departures', 'Resume'])) failures.push('wrapper call: ' + JSON.stringify(wrapperUse));
   if (JSON.stringify(enumDecl) !== JSON.stringify(['Walk to platform B', 'You have arrived'])) failures.push('enum fields: ' + JSON.stringify(enumDecl));
   if (enumUse.length) failures.push('enum use: ' + JSON.stringify(enumUse));
+  // `RideKind.entries.mapNotNull { it.word }` in one file, `enum class RideKind(val word: String?)` in another.
+  const [wordsDecl, wordsEnum] = extractKotlinLiteralsFromSources([
+    'object Text { val WORDS: List<String> = listOf("Said once") + Kind.entries.mapNotNull { it.word } }',
+    'enum class Kind(val word: String?) { TRAIN(null), TRAM("Tram"), CABLE("Cable car") }',
+  ]);
+  if (JSON.stringify(wordsDecl) !== JSON.stringify(['Said once'])) failures.push('WORDS declaration: ' + JSON.stringify(wordsDecl));
+  if (JSON.stringify(wordsEnum) !== JSON.stringify(['Cable car', 'Tram'])) failures.push('WORDS enum words: ' + JSON.stringify(wordsEnum));
   // The allowlist gate itself.
   for (const bad of ['https://example.com', '#ff0000', 'ch:1:sloid:7000', 'IC 8', '620 m', 'snake_case_id', 'Hello $name']) {
     if (isAllowlistedUiKey(bad)) failures.push('allowlisted: ' + bad);

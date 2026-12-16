@@ -126,6 +126,28 @@ internal class Planner @JvmOverloads constructor(
     var trip by mutableStateOf<Trip?>(null)
     var loading by mutableStateOf(false)
     var planError by mutableStateOf<String?>(null)
+    var senderTiming by mutableStateOf(false)
+        private set
+    var coverage by mutableStateOf(TimetableWindow.unknown)
+        private set
+    private var coverageJob: Job? = null
+    private var nextCoverageCheck = 0L
+
+    /** Metadata is optional. Do not delay a working timetable search when it is unavailable. */
+    fun refreshCoverage(): Job? {
+        coverageJob?.takeIf { it.isActive }?.let { return it }
+        if (android.os.SystemClock.elapsedRealtime() < nextCoverageCheck) return null
+        return viewModelScope.launch {
+            try {
+                val window = withTimeoutOrNull(4_000) { TimetableWindow.parse(client.getMeta()) }
+                if (window != null) coverage = window
+                nextCoverageCheck = android.os.SystemClock.elapsedRealtime() +
+                    if (window == null || window == TimetableWindow.unknown) 60_000L else 3_600_000L
+            } catch (_: IOException) {
+                nextCoverageCheck = android.os.SystemClock.elapsedRealtime() + 60_000L
+            }
+        }.also { coverageJob = it }
+    }
     var plannedFrom by mutableStateOf<Place?>(null)
     var plannedTo by mutableStateOf<Place?>(null)
     var travelOptions by mutableStateOf<PlanOptions?>(null)
@@ -228,6 +250,7 @@ internal class Planner @JvmOverloads constructor(
                 (connection?.second ?: plannedFrom)?.let(saved::setPlannedFrom)
                 (connection?.third ?: plannedTo)?.let(saved::setPlannedTo)
                 lastRequest?.let(saved::setRequest)
+                saved.senderTiming = senderTiming
                 plannedPreferences?.let { (options, outside) ->
                     saved.setRoutingPreferences(options).setLessOutside(outside)
                 }
@@ -262,6 +285,7 @@ internal class Planner @JvmOverloads constructor(
                 plannedFrom = if (state.hasPlannedFrom()) state.plannedFrom else result.from
                 plannedTo = if (state.hasPlannedTo()) state.plannedTo else result.to
                 lastRequest = state.request.takeIf { state.hasRequest() }
+                senderTiming = state.senderTiming
                 travelOptions = lastRequest?.options ?: settings.prefs.options()
                 plannedPreferences = if (state.hasRoutingPreferences()) state.routingPreferences to state.lessOutside
                     else routingPreferences()
@@ -366,6 +390,7 @@ internal class Planner @JvmOverloads constructor(
         highlightedLeg = null
         loading = false
         planError = null
+        senderTiming = false
         plan = null
         timetable = null
         liveStaleAt = null
@@ -717,6 +742,7 @@ internal class Planner @JvmOverloads constructor(
         plannedPreferences = routingPreferences()
         lastRequest = request
         push(Panel.Results)
+        if (time != null) refreshCoverage()
         loading = true
         if (settings.prefs.searchHistory && from != null && ride == null && shared == null) library.remember(to, from)
         planJob = viewModelScope.launch {
@@ -734,6 +760,7 @@ internal class Planner @JvmOverloads constructor(
                     chosen = other?.journeysList?.find { matchesShare(it, shared) }
                     if (chosen != null && other != null) {
                         lastRequest = retry.build()
+                        senderTiming = retry.options != request.options
                         travelOptions = retry.options
                         result = other
                     } else tell("That connection is no longer available. Here are the alternatives.")
@@ -743,7 +770,10 @@ internal class Planner @JvmOverloads constructor(
                 setSchedule(result)
                 val pick = chosen ?: preferredJourney(result, arriveBy, prefs.lessOutside, prefs.maxWalkMin.toFloat())
                 active = pick
-                if (pick == null) planError = "No connections found"
+                if (pick == null) {
+                    planError = "No connections found"
+                    refreshCoverage()
+                }
                 else {
                     move(fit = true)
                     if (chosen != null || (shared != null && shared.rides.isEmpty() && result.hasWalkOnly())) {
@@ -765,7 +795,21 @@ internal class Planner @JvmOverloads constructor(
             try {
                 val next = client.planJourneys(request.toBuilder().setPage(cursor).build(), settings.prefs.lessOutside,
                     context = getApplication())
-                setSchedule(mergeJourneyPage(current, next, cursor == current.earlier, active, settings.prefs.lessOutside))
+                val earlier = cursor == current.earlier
+                var merged = mergeJourneyPage(current, next, earlier, active, settings.prefs.lessOutside)
+                if (merged.journeysList.all { j -> current.journeysList.any { it.sameAs(j) } }) {
+                    withTimeoutOrNull(1_500) { refreshCoverage()?.join() }
+                    ensureActive()
+                    coverage.boundary(current, merged, earlier)?.let { day ->
+                        val result = merged.toBuilder()
+                        if (earlier) result.clearEarlier() else result.clearLater()
+                        merged = result.build()
+                        val pattern = if (earlier) "No earlier journeys. The timetable starts on {1}."
+                            else "No later journeys. The timetable ends on {1}."
+                        tell(app.omniroute.santiago.i18n.AppLocalization.format(pattern, day.toString()))
+                    }
+                }
+                setSchedule(merged)
                 active = plan?.journeysList?.firstOrNull { it.sameAs(active) } ?: active
             } catch (e: IOException) { tell(e.readable()) }
             finally { if (isActive) loading = false }

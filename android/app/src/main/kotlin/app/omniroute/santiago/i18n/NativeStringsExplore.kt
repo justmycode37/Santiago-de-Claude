@@ -225,6 +225,50 @@ away || entfernt || de distance || di distanza
 lift || Bahn || remontée || impianto
 of runs || Pisten || de pistes || di piste
 of trails || Trails || de sentiers || di sentieri
+# Sport place actions, lift kinds, grades and places in ski and bike areas
+Bike route || Veloroute || Itinéraire à vélo || Itinerario in bici
+Ski from here || Ab hier Ski fahren || Skier d’ici || Scia da qui
+Ride from here || Ab hier fahren || Rouler d’ici || Pedala da qui
+Point on the map || Punkt auf der Karte || Point sur la carte || Punto sulla mappa
+The start and the end are the same place. || Start und Ziel sind derselbe Ort. || Le départ et l’arrivée sont au même endroit. || Partenza e arrivo sono lo stesso luogo.
+No way on skis between these two points on the runs and lifts that are open. Pick points on or near a run or a lift. || Zwischen diesen beiden Punkten gibt es auf den offenen Pisten und Bahnen keinen Weg auf Ski. Wähle Punkte auf oder nahe einer Piste oder Bahn. || Aucun chemin à ski entre ces deux points sur les pistes et remontées ouvertes. Choisissez des points sur ou près d’une piste ou d’une remontée. || Nessun percorso con gli sci tra questi due punti sulle piste e sugli impianti aperti. Scegli punti sopra o vicino a una pista o a un impianto.
+No way by bike between these two points on the trails and lifts. Pick points on or near a trail or a lift. || Zwischen diesen beiden Punkten gibt es auf den Trails und Bahnen keinen Weg mit dem Velo. Wähle Punkte auf oder nahe einem Trail oder einer Bahn. || Aucun chemin à vélo entre ces deux points sur les sentiers et remontées. Choisissez des points sur ou près d’un sentier ou d’une remontée. || Nessun percorso in bici tra questi due punti sui sentieri e sugli impianti. Scegli punti sopra o vicino a un sentiero o a un impianto.
+Lift status: infosnow via LiftRadar (CC BY 4.0) || Bahnstatus: infosnow über LiftRadar (CC BY 4.0) || État des remontées : infosnow via LiftRadar (CC BY 4.0) || Stato degli impianti: infosnow tramite LiftRadar (CC BY 4.0)
+Chair lift || Sessellift || Télésiège || Seggiovia
+Gondola || Gondelbahn || Télécabine || Cabinovia
+Drag lift || Schlepplift || Téléski || Skilift
+Button lift || Tellerlift || Téléski à perche || Skilift a piattello
+T-bar || Bügellift || Téléski à archets || Skilift a T
+Rope tow || Seillift || Fil-neige || Skilift a fune
+Beginners’ run || Anfängerpiste || Piste pour débutants || Pista per principianti
+Blue run || Blaue Piste || Piste bleue || Pista blu
+Red run || Rote Piste || Piste rouge || Pista rossa
+Black run || Schwarze Piste || Piste noire || Pista nera
+Easy || Leicht || Facile || Facile
+Intermediate || Mittel || Intermédiaire || Intermedio
+Difficult || Schwierig || Difficile || Difficile
+Expert || Experte || Expert || Esperto
+Blue runs || Blaue Pisten || Pistes bleues || Piste blu
+With red || Mit roten Pisten || Avec pistes rouges || Con piste rosse
+With black || Mit schwarzen Pisten || Avec pistes noires || Con piste nere
+Café || Café || Café || Caffè
+Bar || Bar || Bar || Bar
+Snack bar || Snackbar || Snack-bar || Snack bar
+Mountain hut || Berghütte || Cabane de montagne || Rifugio
+Bike shop || Velogeschäft || Magasin de vélos || Negozio di biciclette
+# Hiking: notices and track names
+Hiking routes and your GPX tracks || Wanderrouten und deine GPX-Tracks || Itinéraires de randonnée et vos traces GPX || Percorsi escursionistici e le tue tracce GPX
+Start of hike || Beginn der Wanderung || Début de la randonnée || Inizio dell’escursione
+End of hike || Ende der Wanderung || Fin de la randonnée || Fine dell’escursione
+That file is too big for a hike. || Diese Datei ist für eine Wanderung zu gross. || Ce fichier est trop volumineux pour une randonnée. || Questo file è troppo grande per un’escursione.
+No track found in that file. || In dieser Datei wurde keine Strecke gefunden. || Aucune trace trouvée dans ce fichier. || Nessuna traccia trovata in questo file.
+No room for more hikes on this device. Delete one of yours to import another. || Auf diesem Gerät ist kein Platz für weitere Wanderungen. Lösche eine eigene, um eine andere zu importieren. || Plus de place pour d’autres randonnées sur cet appareil. Supprimez-en une pour en importer une autre. || Non c’è più spazio per altre escursioni su questo dispositivo. Eliminane una per importarne un’altra.
+Not enough room on this device to keep it: it is here until you close the app. || Auf diesem Gerät ist nicht genug Platz, um sie zu behalten: Sie bleibt, bis du die App schliesst. || Pas assez de place sur cet appareil pour la conserver : elle reste jusqu’à la fermeture de l’application. || Spazio insufficiente su questo dispositivo per conservarla: resta finché non chiudi l’app.
+Could not save that on this device. || Das konnte nicht auf diesem Gerät gespeichert werden. || Impossible de l’enregistrer sur cet appareil. || Impossibile salvarlo su questo dispositivo.
+Could not delete it on this device. || Auf diesem Gerät konnte es nicht gelöscht werden. || Impossible de le supprimer sur cet appareil. || Impossibile eliminarlo su questo dispositivo.
+Could not export GPX file. || Die GPX-Datei konnte nicht exportiert werden. || Le fichier GPX n’a pas pu être exporté. || Impossibile esportare il file GPX.
+Could not open file saver. || Die Dateispeicherung konnte nicht geöffnet werden. || Impossible d’ouvrir l’enregistrement de fichier. || Impossibile aprire il salvataggio dei file.
+Could not open file picker. || Die Dateiauswahl konnte nicht geöffnet werden. || Impossible d’ouvrir le sélecteur de fichiers. || Impossibile aprire il selettore di file.
 """
 
     /** 3D terrain view, opening hours and place photos. */

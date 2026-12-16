@@ -73,6 +73,7 @@ fun JourneyDetails(
     onExpand: (() -> Unit)? = null,
     transferMarginS: Int = 0,
     fare: (@Composable () -> Unit)? = null,
+    onOwnTiming: (() -> Unit)? = null,
 ) {
     val parts = remember(journey) { journey.parts() }
     val changes = remember(parts) { transfers(parts) }
@@ -169,6 +170,11 @@ fun JourneyDetails(
                         Icon(Icons.Default.MoreHoriz, tr("More"))
                     }
                 }
+            }
+            if (onOwnTiming != null) item(key = "sender-timing") {
+                app.omniroute.santiago.ui.Notice(
+                    "Timed with the sender’s settings. Your walks and changes may take longer.",
+                    "Plan with my settings", onOwnTiming)
             }
             item(key = "summary") {
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),

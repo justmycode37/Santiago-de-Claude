@@ -21,14 +21,27 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
+internal fun coverageText(coverage: TimetableWindow): String = when {
+    coverage.first != null && coverage.last != null ->
+        tr("The timetable covers trips from {1} to {2}.").replace("{1}", coverage.first.toString())
+            .replace("{2}", coverage.last.toString())
+    coverage.last != null -> tr("The timetable ends on {1}.").replace("{1}", coverage.last.toString())
+    coverage.first != null -> tr("The timetable starts on {1}.").replace("{1}", coverage.first.toString())
+    else -> ""
+}
+
+@Composable
 internal fun TimeScreen(model: Planner, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val coverage = model.coverage
+    if (!androidx.compose.ui.platform.LocalInspectionMode.current) LaunchedEffect(model) { model.refreshCoverage() }
     val initial = remember { model.time?.let { Instant.ofEpochSecond(it.toLong()).atZone(swissZone) }
         ?: Instant.ofEpochMilli(EngineClock.nowMs()).atZone(swissZone) }
     var date by remember { mutableStateOf(initial.toLocalDate()) }
@@ -51,14 +64,19 @@ internal fun TimeScreen(model: Planner, modifier: Modifier = Modifier) {
         }
         Entry(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)), Icons.Rounded.CalendarMonth, onClick = {
             DatePickerDialog(context, { _, y, m, d -> date = LocalDate.of(y, m + 1, d) },
-                date.year, date.monthValue - 1, date.dayOfMonth).show()
+                date.year, date.monthValue - 1, date.dayOfMonth).apply {
+                // DatePicker uses the device's local midnight for each displayed calendar day.
+                val zone = ZoneId.systemDefault()
+                coverage.first?.let { datePicker.minDate = it.atStartOfDay(zone).toInstant().toEpochMilli() }
+                coverage.last?.let { datePicker.maxDate = it.atStartOfDay(zone).toInstant().toEpochMilli() }
+            }.show()
         })
         Entry(timeString, Icons.Rounded.Schedule, tr("Swiss time"), {
             TimePickerDialog(context, { _, h, m -> time = LocalTime.of(h, m) }, time.hour, time.minute, true).show()
         }) {
             for (change in listOf(-15, 15)) {
-                OutlinedButton(onClick = {
-                    val changed = selection.plusMinutes(change.toLong())
+                val changed = selection.plusMinutes(change.toLong())
+                OutlinedButton(enabled = changed.toLocalDate() in coverage, onClick = {
                     date = changed.toLocalDate()
                     time = changed.toLocalTime()
                 }, contentPadding = PaddingValues(10.dp, 4.dp)) { Text(if (change > 0) "+15" else "−15") }
@@ -67,13 +85,14 @@ internal fun TimeScreen(model: Planner, modifier: Modifier = Modifier) {
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (i in 0..1) {
                 val day = today.plusDays(i.toLong())
-                FilterChip(selected = date == day, onClick = { date = day },
+                FilterChip(selected = date == day, enabled = day in coverage, onClick = { date = day },
                     label = { Text(tr(if (i == 0) "Today" else "Tomorrow")) })
             }
         }
+        if (date !in coverage) Notice(coverageText(coverage))
         Button(onClick = { model.updateTime(selection.toEpochSecond().toInt(), arrival) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            enabled = selection.toEpochSecond() in 1..Int.MAX_VALUE.toLong()) {
+            enabled = date in coverage && selection.toEpochSecond() in 1..Int.MAX_VALUE.toLong()) {
             Text(tr(if (model.destination != null) "Show journey" else "Done"))
         }
     }
