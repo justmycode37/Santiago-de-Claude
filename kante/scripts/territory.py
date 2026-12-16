@@ -1,34 +1,18 @@
 #!/usr/bin/env python3
-"""Writes a region's territory file (kante-core's `region/<id>.territory`) from swisstopo's swissBOUNDARIES3D.
+"""Writes a region's territory file (kante-core `region/<id>.territory`) from swisstopo swissBOUNDARIES3D.
 
     python3 -I territory.py swissboundaries3d_<edition>_2056_5728.shp.zip ch.territory [CH LI]
 
-The archive is swisstopo's (open data, "Source: Federal Office of Topography swisstopo"):
-https://data.geo.admin.ch/ch.swisstopo.swissboundaries3d/swissboundaries3d_2026-01/swissboundaries3d_2026-01_2056_5728.shp.zip
-Its layer TLM_LANDESGEBIET holds the national territories as polygons: Switzerland (with Büsingen and Campione
-d'Italia as holes) and Liechtenstein. Every vertex is kept; the coordinates go from LV95 to WGS84 with swisstopo's
-approximate formulas (about a metre, as kante-core's `swiss::lv95_to_wgs84`).
-
-The file (little-endian), read by `kante_core::region::Territory`:
-
-    "KTERR1\\0\\0"
-    u32 countries
-    per country:  2 bytes ISO code, lowercase ("ch") · u16 rings
-                  per ring:  u32 points · points × (i32 lat, i32 lon), degrees × 1e7, not closed
-                  (a point is in the country when it is inside an odd number of its rings)
-
-Only the standard library; the archive is read as data (nothing in it is run).
+Binary format (little-endian, read by kante_core::region::Territory):
+  "KTERR1\\0\\0" | u32 countries | per country: 2B lowercase ISO, u16 rings, per ring: u32 points, (i32 latE7, i32 lonE7)
 """
-import struct
-import sys
-import zipfile
+import struct, sys, zipfile
 
 LAYER = "swissBOUNDARIES3D_1_5_TLM_LANDESGEBIET"
 
 
 def lv95_to_wgs84(e, n):
-    y = (e - 2_600_000.0) / 1e6
-    x = (n - 1_200_000.0) / 1e6
+    y, x = (e - 2_600_000.0) / 1e6, (n - 1_200_000.0) / 1e6
     lon = 2.6779094 + 4.728982 * y + 0.791484 * y * x + 0.1306 * y * x * x - 0.0436 * y**3
     lat = 16.9023892 + 3.238272 * x - 0.270978 * y * y - 0.002528 * x * x - 0.0447 * y * y * x - 0.0140 * x**3
     return lat * 100 / 36, lon * 100 / 36
@@ -51,12 +35,10 @@ def dbf_rows(b):
 
 
 def shp_polygons(b):
-    """The records' rings, each a list of (E, N)."""
     out, p = [], 100
     while p < len(b):
         (words,) = struct.unpack(">I", b[p + 4 : p + 8])
-        rec = b[p + 8 : p + 8 + 2 * words]
-        p += 8 + 2 * words
+        rec, p = b[p + 8 : p + 8 + 2 * words], p + 8 + 2 * words
         (kind,) = struct.unpack("<I", rec[:4])
         if kind not in (5, 15, 25):
             raise SystemExit(f"shape type {kind}: not a polygon layer")
@@ -68,16 +50,10 @@ def shp_polygons(b):
     return out
 
 
-def area_km2(ring):
-    n = len(ring)
-    return abs(sum(ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1] for i in range(n))) / 2e6
-
-
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
-    archive, out = sys.argv[1], sys.argv[2]
-    want = [c.upper() for c in sys.argv[3:]] or ["CH", "LI"]
+    archive, out, want = sys.argv[1], sys.argv[2], [c.upper() for c in sys.argv[3:]] or ["CH", "LI"]
     z = zipfile.ZipFile(archive)
     rows, shapes = dbf_rows(z.read(LAYER + ".dbf")), shp_polygons(z.read(LAYER + ".shp"))
     if len(rows) != len(shapes):
@@ -90,8 +66,7 @@ def main():
         rings = by_code[code]
         body += code.lower().encode("ascii") + struct.pack("<H", len(rings))
         for ring in rings:
-            if ring[0] == ring[-1]:
-                ring = ring[:-1]
+            ring = ring[:-1] if ring[0] == ring[-1] else ring
             pts = []
             for e, n in ring:
                 lat, lon = lv95_to_wgs84(e, n)
@@ -100,10 +75,9 @@ def main():
                     pts.append(q)
             if len(pts) > 1 and pts[0] == pts[-1]:
                 pts.pop()
-            body += struct.pack("<I", len(pts))
-            for q in pts:
-                body += struct.pack("<ii", *q)
-            print(f"{code}: ring of {len(pts)} points, {area_km2(ring):.3f} km2")
+            body += struct.pack("<I", len(pts)) + b"".join(struct.pack("<ii", *q) for q in pts)
+            area = abs(sum(ring[i][0] * ring[(i + 1) % len(ring)][1] - ring[(i + 1) % len(ring)][0] * ring[i][1] for i in range(len(ring)))) / 2e6
+            print(f"{code}: ring of {len(pts)} points, {area:.3f} km2")
     with open(out, "wb") as f:
         f.write(body)
     print(f"wrote {out}: {len(body)} bytes")

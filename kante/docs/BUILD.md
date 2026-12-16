@@ -1,126 +1,69 @@
 # Building more than Switzerland
 
-How to fetch and build an engine for Switzerland, Germany and Austria together, or any selection of them. What the
-regions are and where their data comes from: [docs/regions.md](../../docs/regions.md). How the feeds become one
-timetable: [JOIN.md](JOIN.md).
+Fetch and build Kante for Switzerland, Germany, and Austria (or any subset). Sources:
+[docs/regions.md](../../docs/regions.md). Feed joining: [JOIN.md](JOIN.md).
 
-## In one command
+## Quick start
 
-In `kante/`, with the engine built (`cd engine && cargo build --release -p kante-server`):
+In `kante/`, with the binary built (`cd engine && cargo build --release -p kante-server`):
 
 ```sh
 KANTE_REGIONS=ch,de,at KANTE_REQUIRE_REGIONS=1 scripts/fetch-data.sh
-scripts/fetch-data.sh --elevation        # optional: hills; with KANTE_REGIONS set, every region's terrain URL
-scripts/fetch-data.sh --border           # optional: the cut maps of the countries around
+scripts/fetch-data.sh --elevation        # optional: DEM URLs for all KANTE_REGIONS
+scripts/fetch-data.sh --border           # optional: clipped OSM maps of neighbouring countries
 engine/target/release/kante build --data data --regions ch,de,at
 engine/target/release/kante serve --data data --port 8080 --app none
 ```
 
-`kante serve` needs no option: it covers the regions whose feeds its timetable holds (`region::of_feed`).
+`kante serve` auto-detects active regions from `timetable.bin` (`region::of_feed`). Region selection (`--regions`,
+else `KANTE_REGIONS`, else `ch`) is always ordered as in `region.rs` (`ch, de, at`). `kante regions --regions ch,de,at`
+prints every expected input path per step.
 
-## Selecting regions
+## Region table & raw layout
 
-`kante build --regions ch,de,at`, else the variable `KANTE_REGIONS`, else `ch`. The order is always the table's
-(ch, de, at), whatever is typed. A step reads, records and credits the selected regions' inputs and nothing else,
-Switzerland like any other: changing the selection changes those steps' recorded inputs, so they run again on the
-same data. `kante regions --regions ch,de,at` prints every input of every step and where it is expected.
+`kante_core::region` (`region.rs`) maps each region's input lists to build steps via `manifest::region_inputs`:
+- `feeds` (`gtfs-sloid` / `gtfs-ifopt`) & `registries` -> `timetable`
+- `extracts` (OSM) -> `osm`, `doors`, `shapes-net`, `search-places`, `holidays`
+- `registers` -> `doors`, `search-places` (`--without-register` makes them optional)
+- `terrain` -> `elevation`; `search` -> `search-places`; `calendar` -> `holidays`; `fares` -> `fares`
+- `live` & `occupancy` -> read at runtime by `kante serve` (reloaded on file change)
 
-## Regions and the raw layout
+Switzerland keeps its legacy paths under `data/raw/`; other regions use `data/raw/<region>/<kind>/…`:
 
-The region table (`kante_core::region`: `region.rs`, one file a region in `region/`) holds, per region, lists of
-inputs. Each list is read by certain build steps:
-
-| List | Read by the step |
+| Under `data/raw/` | Contents |
 |---|---|
-| `feeds` (a feed's `format` names its importer: `gtfs-sloid` stops by SLOID with ATLAS, `gtfs-ifopt` stops by DHID/IFOPT with a stop register) | `timetable` |
-| `registries` (zHV, the Austrian stop register, ATLAS) | `timetable` |
-| `live` | the running engine |
-| `extracts` (OpenStreetMap) | `osm`, `doors`, `shapes-net`, `search-places`, `holidays` (the region's own, not the border cuts) |
-| `registers` (address registers) | `doors`, `search-places` |
-| `terrain` | `elevation` |
-| `search` (Wikidata pictures and the like) | `search-places` |
-| `calendar` (OpenHolidays: public and school holidays) | `holidays` |
-| `fares` (a network's stops with their fare zones; read by the zone tariff of the region's `fare_networks` that names it) | `fares` |
-| `occupancy` (how full trips are: Switzerland's forecast, MVV's bus loads) | none: the running engine (`occupancy.rs`), again when a file changes |
+| `de/gtfs/delfi.zip`, `de/registry/{zhv.zip,openstation.xml.gz,ibnr.tsv}` | Germany timetable, stop & station registries |
+| `de/osm/germany-latest.osm.pbf`, `de/register/<state>.zip` | Germany OSM & 15 states' house coordinates |
+| `de/fares/mvv`, `de/occupancy/mvv-regionalbus` | MVV fare zones & regional bus loads (+ `SOURCE`, optional) |
+| `at/gtfs/mvo-*.zip`, `at/registry/{mvo-stops.csv.zip,oebb-infra.zip,ibnr.tsv}` | Austria 9 MVO sets, stop registry & ÖBB-Infra NeTEx |
+| `at/osm/austria-latest.osm.pbf`, `at/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip` | Austria OSM & BEV address register |
+| `{de,at}/dem/URL`, `{de,at}/search/pictures.tsv` | Mapterhorn PMTiles URL & Wikidata pictures (optional) |
+| `[de/|at/]calendar/openholidays` | OpenHolidays country folders + `SOURCE` (optional) |
 
-**To add an input, add a line to the region's list.** `manifest::region_inputs` (the one place that maps lists to
-steps) then counts it as an input of those steps, the step reads it by its `format`, and `kante regions` prints it.
-`required` says whether a build of that region stops without it (`--without-register` lifts that for registers);
-an optional input that is missing is said and skipped. A build needs one usable feed at least.
+## Fetching & checking
 
-Paths: Switzerland's stay where they always were (`raw/gtfs/gtfs.zip`, `raw/atlas`, `raw/osm/…`, `raw/register/…`,
-`raw/dem/…`, `raw/localities/…`, `raw/names/…`, `raw/wikidata/…`). Every other region's are
-`raw/<region>/<kind>/…`, the kinds being `gtfs`, `registry`, `osm`, `register`, `dem`, `search`, `calendar` and `fares`; a path may be a
-folder, read as its files. A test holds the table to this.
+- `scripts/fetch-data.sh` fetches CH then runs `scripts/fetch/<region>.sh` per extra region (`scripts/fetch/README.md`).
+  Existing files are kept unless `--refresh` (or a feed expires within 14 days). `--elevation` and `--wikidata` run on
+  demand. Austria MVO needs host credentials (`KANTE_MVO_TOKEN`, `KANTE_MVO_USER`+`KANTE_MVO_PASSWORD`, or
+  `data/secrets/mvo.json`, git-ignored) with an accepted data licence (else HTTP 451). `--border` clips surrounding
+  countries (FR, Benelux, DK, PL, CZ, SK, HU, SI, IT; [CROSS-BORDER.md](CROSS-BORDER.md)).
+- `kante build --only timetable` builds `built/timetable.bin` + `built/join-report.txt` (fails on expired feeds or
+  exceeded `JoinReport::check` limits). Standalone import:
+  `gtfs-import --data DIR --regions ch,de,at --out FILE`.
 
-| Under `data/raw/` | What |
-|---|---|
-| `de/gtfs/delfi.zip`, `de/registry/zhv.zip` | Germany's timetable and stop register |
-| `de/osm/germany-latest.osm.pbf` | Germany's map |
-| `de/register/<state>.zip` | the states' house coordinates (`bb`, `be`, `bw`, `hb`, `he`, `hh`, `mv`, `nw`, `rp`, `sh`, `sl`, `sn`, `st`) |
-| `at/gtfs/mvo-rail.zip`, `mvo-vor.zip`, … `mvo-linz.zip` | Austria's nine timetable sets |
-| `at/registry/mvo-stops.csv.zip` | Austria's stop register |
-| `at/registry/oebb-infra.zip` | ÖBB-Infrastruktur's tracks and change times, a file a timetable year (optional) |
-| `at/osm/austria-latest.osm.pbf` | Austria's map |
-| `at/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip` | BEV's address register |
-| `de/dem/URL`, `at/dem/URL` | the terrain tiles' URL; the build keeps the heights it read in `terrain.bin` beside it |
-| `de/search/pictures.tsv`, `at/search/pictures.tsv` | Wikidata pictures (optional) |
-| `calendar/openholidays`, `de/calendar/openholidays`, `at/calendar/openholidays` | OpenHolidays' folders of the regions' countries and `SOURCE` (optional) |
-| `de/fares/mvv` | MVV's stops with their fare zones (one CSV) and `SOURCE` (optional) |
-| `de/occupancy/mvv-regionalbus` | MVV's regional buses' loads (one CSV) and `SOURCE`, read by the running engine (optional) |
+## Bounded-memory invariants
 
-## Fetching
+Three-country whole-map builds run within 12 GB RAM without seam differences:
+- **`osm`** runs one whole-map out-of-core pass (indexed `osm/src/pbf.rs`, streamed way refs, mmap graph before
+  `walkattr`) so platform stitching, lifts, and level orientation have no spatial seams.
+- **`doors`** (`link/src/doors.rs` `build_tiled_from`) tiles buildings (~2M/tile, 500 m overlap covering 80 m attach +
+  8 m register match) and streams register addresses (`RegisterTiles`), matching whole-map builds byte-for-byte
+  (`build_tiled_matches_whole_build_byte_for_byte`). All cache indices are guarded `u32` (< 7% used on DACH).
 
-`KANTE_REGIONS=ch,de,at scripts/fetch-data.sh` fetches Switzerland's inputs, then runs `scripts/fetch/<region>.sh`
-for each further region in a shell of its own. A file that is there is kept (`--refresh` asks its source again); a
-feed that runs out within two weeks is fetched again by itself. A failing region is a warning, or an error with
-`KANTE_REQUIRE_REGIONS=1`. `scripts/fetch/README.md` has the rules for a region's part. Asked for by name only:
-the terrain (`--elevation`) and Wikidata's pictures (`--wikidata`, needs the engine built).
+## Build footprint (16 threads, WSL, 14 Dec 2026)
 
-**Austria's account.** The national timetable needs an account on data.mobilitaetsverbuende.at that has accepted
-the portal's data licence once (until then the portal answers 451). The host gives it as `KANTE_MVO_TOKEN`, or
-`KANTE_MVO_USER` and `KANTE_MVO_PASSWORD`, or `data/secrets/mvo.json` (`data/` is git-ignored). It never goes into
-the repository. Without it the fetch says so and leaves Austria's timetable out.
-
-**Border maps.** With Germany or Austria selected, `--border` fetches the countries around those (France, Benelux,
-Denmark, Poland, Czechia, Slovakia, Hungary, Slovenia, Italy; Geofabrik's finest parts where there are) instead of
-the German and Austrian parts Switzerland alone needs, and cuts them to the stops' surroundings
-([CROSS-BORDER.md](CROSS-BORDER.md)).
-
-## Building and checking the timetable
-
-`kante build --only timetable` runs the join alone: on the files of 14 December 2026, 11 feeds in about 25 s and
-3 GB of memory, 5.3 million trips, `built/timetable.bin` of about 640 MB. It writes `built/join-report.txt` and
-fails when the report is past its limits or a feed's last day has passed ([JOIN.md](JOIN.md), "The report and its
-limits"). `gtfs-import --data DIR --regions ch,de,at --out FILE` does the same by hand; `--train N --date D` prints
-every train with that number on that day, call by call; `--check timetable.bin --inland OPERATOR|all` prints the
-patterns with calls inside a region that keeps its rides ([JOIN.md](JOIN.md), "Rides inside a region").
-
-## The map in bounded memory
-
-The map steps run whole-map for all three countries within a 12 GB cap, with results that do not depend on how the
-map is cut. Two choices hold that, and a change must keep them:
-
-- **`osm` is one whole-map pass, out of core**: an indexed PBF reader (`osm/src/pbf.rs`: each pass reads only its
-  own blob range), way references streamed through a temporary file, the obstacle buildings and `join_inside`
-  limited to the areas that need them, and the graph saved and mapped again before `walkattr`. Building the walk
-  graph in spatial parts was rejected: platform stitching, fragment pruning, stacked lifts and level orientation
-  would all differ at the seams.
-- **`doors` runs in spatial tiles** (`link/src/doors.rs`, `build_tiled_from`): buildings are written into tiles of
-  at most about 2 million with a 500 m overlap, and each building belongs to the tile that holds the first point of
-  its outer ring. Every door's inputs (80 m attach radius, register addresses within 8 m) lie inside that overlap,
-  so the tiles give byte for byte what one whole run gives (`build_tiled_matches_whole_build_byte_for_byte`;
-  checked on Switzerland with 1, 41 and 126 tiles). Register addresses go into the tiles as they are read
-  (`register_tiles::RegisterTiles`), never as one list.
-
-Every index into these caches is a `u32` with an explicit guard; all of Germany, Austria and Switzerland use
-under 7 % of any of them.
-
-## Time, memory and disk
-
-A cold three-country build (16 threads, WSL, 14 December 2026): about 74 minutes, peak resident memory 11.5 GB
-under a 12 GB cap. A timetable change alone (timetable, ttindex, links with its cache, raptorindex, shapes,
-search, tiles) takes about 9 minutes.
+Cold build ~74 min (peak 11.5 GB RSS under 12 GB cap); timetable-only rebuild ~9 min; served set 18 GB (20.4 GB with
+build-only caches; ~50 MB private RSS at startup). Remaining work: [known-bugs.md](../../docs/known-bugs.md).
 
 | Step | Time | Peak memory | Output |
 |---|---:|---:|---|
@@ -129,13 +72,9 @@ search, tiles) takes about 9 minutes.
 | `doors` | 7 min | 10.9 GB | `doors.bin` 4.0 GB |
 | `walkindex` | 17 s | 11.8 GB | `walkindex.bin` 4.2 GB |
 | `shapes-net` (build only) | 13 min | 7.2 GB heap | `shapes-net.bin` 2.4 GB |
-| `shapes` | 40 min cold, 3.5 min after a timetable change | 6.5 GB heap | `shapes.bin` 353 MB |
+| `shapes` | 40 min cold / 3.5 min warm | 6.5 GB heap | `shapes.bin` 353 MB |
 | `search-places` | 4.5 min | 12.0 GB | `search-places.bin` 1.8 GB |
 | `raptorindex` | 13 s | 4.3 GB heap | `raptorindex.bin` 2.1 GB |
-| `tiles` | 10 s | 150 MB | `platforms.tiles` 92 MB, 14,206 tiles |
-| `holidays` | 38 s (Windows, 4 threads) | 140 MB | `holidays.bin` 2.1 MB: 52 areas, 1150 × 950 cells |
-| `fares` | under 0.1 s | 10 MB heap | `fares.bin` 340 kB: MVV's 9,627 stops (only with a zone file) |
-
-What is served is 18 GB (`built/` 20.4 GB with the build-only caches). The served engine starts in under a second
-with about 50 MB of private memory; the rest is mapped from the files. What is left to cut is in
-[known-bugs.md](../../docs/known-bugs.md), "Germany and Austria".
+| `tiles` | 10 s | 150 MB | `platforms.tiles` 92 MB (14,206 tiles) |
+| `holidays` | 38 s (4 threads) | 140 MB | `holidays.bin` 2.1 MB (52 areas, 1150×950) |
+| `fares` | < 0.1 s | 10 MB heap | `fares.bin` 340 kB (9,627 MVV stops) |

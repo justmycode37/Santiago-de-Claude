@@ -48,7 +48,7 @@
 #                                to the folder beside $KANTE_RAW (data/occupancy)
 #   - Public and school holidays OpenHolidays (github.com/openpotato/openholidaysapi.data, ODbL; optional: a place's
 #                                opening hours on a holiday), of Switzerland and Liechtenstein in raw/calendar/openholidays
-#                                (scripts/fetch/calendar.sh; each further region's part fetches its own)
+#                                (scripts/fetch/lib.sh; each further region's part fetches its own)
 #   - Wikidata pictures          www.wikidata.org (optional, --wikidata only: the photos and brand logos the
 #                                search index shows; raw/wikidata/pictures.tsv, see scripts/wikidata.py)
 #   - Line colours               not fetched: this repository's tools/line-colors.tsv, put to raw/colours/ch-lines.tsv
@@ -483,12 +483,12 @@ dem_ok() { # a little-endian BigTIFF of at least 5 GB
   [[ -s $1 ]] && [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' \n') == 49492b00 ]] && (( $(stat -c %s "$1") > 5000000000 ))
 }
 # --elevation is every region's terrain: with KANTE_REGIONS naming more, first theirs (the URL of the terrain tiles,
-# $RAW/<region>/dem/URL, as each region's part writes it with its other inputs: scripts/fetch/registers-terrain.sh),
+# $RAW/<region>/dem/URL, as each region's part writes it with its other inputs: scripts/fetch/lib.sh),
 # then Switzerland's below
 if (( only_elevation )); then
   for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
     [[ $region == ch ]] && continue
-    (set -euo pipefail; REGION=$region; REGION_RAW=$RAW/$region; source scripts/fetch/registers-terrain.sh; dem_tiles)
+    (set -euo pipefail; REGION=$region; REGION_RAW=$RAW/$region; source scripts/fetch/lib.sh; dem_tiles)
   done
 fi
 if (( only_elevation )) && [[ -z ${KANTE_DEM_FILE:-} ]]; then
@@ -655,8 +655,8 @@ if [[ ${KANTE_REGIONS:-ch} == ch ]]; then border; fi
 register
 occupancy || true
 search_inputs
-# public and school holidays of Switzerland and Liechtenstein (scripts/fetch/calendar.sh)
-source scripts/fetch/calendar.sh
+# public and school holidays of Switzerland and Liechtenstein (scripts/fetch/lib.sh)
+source scripts/fetch/lib.sh
 calendar "$RAW"/calendar/openholidays ch li
 
 line_colours

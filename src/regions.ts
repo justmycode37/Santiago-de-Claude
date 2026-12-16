@@ -64,6 +64,11 @@ interface MetaRegion {
 
 const deg = (c: MetaCoord | undefined, k: 'latE7' | 'lonE7') => (c?.[k] ?? NaN) / 1e7;
 const boxOk = (b: Bounds) => b.flat().every(Number.isFinite) && b[0][0] < b[1][0] && b[0][1] < b[1][1];
+const str = (x: unknown) => (typeof x === 'string' ? x : '');
+const strs = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []);
+const normFeed = (f: { id?: unknown; name?: unknown; version?: unknown; validFrom?: unknown; validTo?: unknown }, live: boolean): RegionFeed => ({
+  id: f.id as string, name: str(f.name) || (f.id as string), version: str(f.version), validFrom: str(f.validFrom), validTo: str(f.validTo), live,
+});
 
 export function regionsOfMeta(meta: { regions?: readonly MetaRegion[] } | null | undefined): Region[] | null {
   const out: Region[] = [];
@@ -74,87 +79,42 @@ export function regionsOfMeta(meta: { regions?: readonly MetaRegion[] } | null |
     ];
     if (!r.id || !boxOk(bounds)) continue;
     out.push({
-      id: r.id,
-      name: r.name || r.id,
-      countries: [...(r.countries ?? [])],
-      bounds,
-      validFrom: r.validFrom || '',
-      validTo: r.validTo || '',
-      features: new Set(r.features ?? []),
-      attribution: [...(r.attribution ?? [])],
-      feeds: (r.feeds ?? [])
-        .filter((f) => f.id)
-        .map((f) => ({
-          id: f.id!,
-          name: f.name || f.id!,
-          version: f.version || '',
-          validFrom: f.validFrom || '',
-          validTo: f.validTo || '',
-          live: f.realtime != null,
-        })),
-      fareNetworks: [...(r.fareNetworks ?? [])],
+      id: r.id, name: r.name || r.id, countries: [...(r.countries ?? [])], bounds,
+      validFrom: r.validFrom || '', validTo: r.validTo || '', features: new Set(r.features ?? []),
+      attribution: [...(r.attribution ?? [])], fareNetworks: [...(r.fareNetworks ?? [])],
+      feeds: (r.feeds ?? []).filter((f) => f.id).map((f) => normFeed(f, f.realtime != null)),
     });
   }
   return out.length ? out : null;
 }
 
-interface StoredRegion {
-  id: string;
-  name: string;
-  countries: string[];
-  bounds: [[number, number], [number, number]];
-  validFrom: string;
-  validTo: string;
-  features: string[];
-  attribution: string[];
-  feeds: RegionFeed[];
-  fareNetworks: string[];
-}
+type StoredRegion = Omit<Region, 'countries' | 'bounds' | 'features' | 'attribution' | 'feeds' | 'fareNetworks'> & {
+  countries: string[]; bounds: [[number, number], [number, number]]; features: string[];
+  attribution: string[]; feeds: RegionFeed[]; fareNetworks: string[];
+};
 
 export function toStored(list: readonly Region[]): StoredRegion[] {
   return list.map((r) => ({
-    id: r.id,
-    name: r.name,
-    countries: [...r.countries],
+    id: r.id, name: r.name, countries: [...r.countries],
     bounds: [[r.bounds[0][0], r.bounds[0][1]], [r.bounds[1][0], r.bounds[1][1]]],
-    validFrom: r.validFrom,
-    validTo: r.validTo,
-    features: [...r.features],
-    attribution: [...r.attribution],
-    feeds: r.feeds.map((f) => ({ ...f })),
-    fareNetworks: [...r.fareNetworks],
+    validFrom: r.validFrom, validTo: r.validTo, features: [...r.features],
+    attribution: [...r.attribution], feeds: r.feeds.map((f) => ({ ...f })), fareNetworks: [...r.fareNetworks],
   }));
 }
 
 export function fromStored(v: unknown): Region[] | null {
   if (!Array.isArray(v) || !v.length) return null;
   const out: Region[] = [];
-  const strs = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []);
-  const str = (x: unknown) => (typeof x === 'string' ? x : '');
   for (const r of v as Partial<StoredRegion>[]) {
     const b = r?.bounds;
     if (!r || typeof r.id !== 'string' || !r.id || !Array.isArray(b) || b.length !== 2) return null;
     if (!b.every((c) => Array.isArray(c) && c.length === 2) || !boxOk(b)) return null;
     out.push({
-      id: r.id,
-      name: str(r.name) || r.id,
-      countries: strs(r.countries),
+      id: r.id, name: str(r.name) || r.id, countries: strs(r.countries),
       bounds: [[b[0][0], b[0][1]], [b[1][0], b[1][1]]],
-      validFrom: str(r.validFrom),
-      validTo: str(r.validTo),
-      features: new Set(strs(r.features)),
-      attribution: strs(r.attribution),
-      feeds: (Array.isArray(r.feeds) ? r.feeds : [])
-        .filter((f) => f && typeof f.id === 'string' && f.id)
-        .map((f) => ({
-          id: f.id,
-          name: str(f.name) || f.id,
-          version: str(f.version),
-          validFrom: str(f.validFrom),
-          validTo: str(f.validTo),
-          live: f.live === true,
-        })),
-      fareNetworks: strs(r.fareNetworks),
+      validFrom: str(r.validFrom), validTo: str(r.validTo), features: new Set(strs(r.features)),
+      attribution: strs(r.attribution), fareNetworks: strs(r.fareNetworks),
+      feeds: (Array.isArray(r.feeds) ? r.feeds : []).filter((f) => f && typeof f.id === 'string' && f.id).map((f) => normFeed(f, f.live === true)),
     });
   }
   return out;

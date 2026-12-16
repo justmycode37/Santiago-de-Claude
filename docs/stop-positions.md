@@ -106,67 +106,19 @@ Estimated directions do about as well as official ones (88 % vs 85 % on this sma
 
 ## Platforms from the engine's tiles
 
-`platforms.bin` is Switzerland's. For other countries the engine writes its stations and boarding points as static
-tiles ([engine-contract.md](engine-contract.md), "Platform tiles"). The app reads platforms through a
-`PlatformSource` (`src/platform-tiles.ts`: `covers`, `station`, `stationNow`, `area`, `areaNow`, `onLoaded`; a
-station is always whole), of which there are two:
+For non-Swiss regions (and Swiss stops missing from `platforms.bin`, or if the file fails to load), the app reads
+static `pf1` tiles ([engine-contract.md](engine-contract.md)) via `PlatformSource` in `src/platform-tiles.ts`
+(`filePlatformSource` + `tilePlatformSource`, coordinated by `src/app/platforms.ts` via `sourceFor`).
 
-| Source | Module | Covers |
-|---|---|---|
-| the Swiss file | `src/platform-tiles.ts` (`filePlatformSource`) over `platforms.bin` | a station with a Swiss UIC number; once loaded, one it has |
-| the engine's tiles | `src/platform-tiles.ts` | any place inside the set the meta lists |
-
-`src/app/platforms.ts` holds both (`platformSources()`, `platformSourceOf()`, `platformsOf()`, `platformsNow()`)
-and asks the first that covers a station (`sourceFor`). **An engine that lists no tiles gives the file alone**, and
-the app does what it always did. **With tiles listed, the file comes first**: a Swiss stop the file has is the
-file's, the tiles are for every other station (abroad, and Swiss stops newer than the file). The tiles cannot stand
-in for the file yet: they have only ATLAS's own bearings (half the file's are guessed from the road), they split a
-track into the parts trains stop at, they leave out stops no trip calls at, and the sector signs, tram marks, Scan,
-AR and the 3D stations go by the file's stops. If the file cannot be loaded, the tiles serve the Swiss stops too.
-
-- **A view the file draws asks for no tile**: where a stop of the file is on the screen (or, before the file has
-  come, inside Switzerland's region), the tiles are not asked with the view, so a Swiss first load fetches and holds
-  what it did without tiles. They are asked when something wants a station the file has not: a tap on a stop beyond
-  the border, a board by key, the stops nearest a place. A view without a stop of the file asks for its tiles at
-  once (the view cut at 4 km from its centre, plus half a view around).
-- **One dot per track** (`dotEdges()`): a track the timetable has in sector parts (the same label, sectors "A-C",
-  "D-F") is one dot, the part without sectors, else the first; it stands for all its parts. Edges of one name that
-  are no parts of each other (a bay "A" on either side of a street) stay a dot each.
-- **Names as the timetable writes them**: a departure's boarding point is matched to a tile's edge by the engine's
-  id, else by its label as written ("41/42" is not "41"), only then by `platformKey` (`edgeNamed()`;
-  `src/engine-departures.ts`). A journey takes its boarding point's place from the engine's `Quay.pos` (the sector
-  part's own), not from a tile.
-- **Precision**: a `STATION` point is not an edge; an `EDGE_AT_STATION` edge is not drawn (its label is on each
-  departure). A station with no edge is one unlabelled dot at its own place. Floor absent means unknown; 0 is street
-  level.
-- **A board by key** (`openBoardById(key, at)`): a Swiss number from the file; another station from the tile of
-  `at`; one without a known place, or that no tile has, from the engine's answer for that station
-  (`KANTE_BOARD.station()` in `src/engine-departures.ts`: one `Departures` request that is also the board).
-
-`tools/test_platforms.mts` tests both sources, `sourceFor`, the tile reader against the real tile
-`tools/fixtures/platforms-12-2156-1443.pf1` (Chur: 97 stations, 233 boarding points, 182 edges, Chur's 19 boarding
-points as 12 dots) and the tile cache's rules.
-
-## A station outside Switzerland
-
-A station the app has no Swiss number for is known by the engine's id (`stopKeyOf()`), and every view shows what the
-engine says of it at the precision it says it. Nothing is made up: no platform, sector or floor the engine did not
-give.
-
-| The engine knows | Card and map | Journey |
-|---|---|---|
-| boarding points with places of their own (`EDGE`) | a labelled dot per platform | "Pl. 1"; the walk leads to the platform |
-| platforms named and placed at the station (`EDGE_AT_STATION`) | one dot for the station; each departure says its platform | "Pl. 7"; the walk leads to the station |
-| the station alone (`STATION`) | one unlabelled dot; the card says "Station" | the station's name only; "Platform or bay unknown" |
-
-Swiss services are asked only where both the station's region and the trip's feed have them: coach order and
-crowding need `feedHas(ride.feed, …)`, so a German train boarded in Bern asks no Swiss coach order. The 3D stations,
-Scan and AR go by Swiss numbers and ask nothing for a foreign station.
-
-## The word for a boarding point
-
-`platformWordOf()` (`src/platform-word.ts`) names a boarding point by what the engine says it is (`Quay.noun`): a
-track is a "Platform", a bay a "Bay", a pier a "Pier", in every country. Only where the engine gives no such noun
-does the kind of vehicle decide, as before. Everything that writes the word goes through it: a journey's stops,
-what is copied, said and notified, a walk's sign, a board's rows. A platform tapped on the map is named by its stop's
-kind until its departures have come (the file and the tiles have no noun). `tools/test_platforms.mts` tests it.
+- **File-first precedence**: `platforms.bin` comes first for Swiss UICs (it still supplies inferred road bearings,
+  sector signs, tram marks, Scan/AR/3D stops). Views covered by the file request no tiles automatically so Swiss first
+  load is unchanged; tiles load on demand (tap, board by key, or views without file stops, clamped to 4 km + 50% margin).
+- **Dots & matching**: `dotEdges()` collapses sector parts of one track into one dot carrying all boarding-point `ids`;
+  non-sector duplicates stay separate. Departures match tile edges by `id`, then exact `label` (`"41/42"` != `"41"`),
+  then `platformKey` (`edgeNamed()`). Journeys use `Quay.pos` directly. `openBoardById()` falls back to
+  `KANTE_BOARD.station()` when no tile/file has the station. Tested by `tools/test_platforms.mts` (incl. Chur `pf1` fixture).
+- **Precision outside Switzerland**: `EDGE` -> labelled platform dot & platform walk; `EDGE_AT_STATION` -> station dot
+  with platform on each departure; `STATION` -> unlabelled station dot ("Platform or bay unknown"). Swiss-only services
+  (formation/occupancy) gate on `feedHas(ride.feed, …)`.
+- **Boarding-point word (`src/platform-word.ts`)**: `platformWordOf()` uses `Quay.noun` (`TRACK` -> Platform, `BAY` ->
+  Bay, `PIER` -> Pier), falling back to vehicle kind only when unspecified.

@@ -52,18 +52,14 @@ const [kx, ky] = tileOf(EDGE['Kreuzlingen/Konstanz'], 14);
 const [ox, oy] = tileOf(OUT.Berlin, 14);
 const [mx, my] = tileOf(OUT['München'], 14);
 
-assert.strictEqual(tileSide(15, bx * 2 + 1, by * 2), 'in', 'Bern zoom-15 child tile inside');
-assert.strictEqual(tileSide(18, bx * 16 + 5, by * 16 + 9), 'in', 'Bern zoom-18 child tile inside');
-assert.strictEqual(tileSide(13, bx >> 1, by >> 1), 'in', 'Bern zoom-13 tile inside');
-assert.strictEqual(tileSide(11, bx >> 3, by >> 3), 'in', 'Bern zoom-11 tile inside');
-assert.strictEqual(tileSide(6, 33, 22), 'edge', 'coarse zoom-6 Switzerland tile is edge');
-assert.strictEqual(tileSide(3, 4, 2), 'edge', 'coarse zoom-3 Switzerland tile is edge');
-assert.strictEqual(tileSide(0, 0, 0), 'edge', 'zoom-0 world tile is edge');
-assert.strictEqual(tileSide(12, kx >> 2, ky >> 2), 'edge', 'Konstanz zoom-12 tile is edge');
-assert.strictEqual(tileSide(10, kx >> 4, ky >> 4), 'edge', 'Konstanz zoom-10 tile is edge');
-assert.strictEqual(tileSide(6, 34, 21), 'out', 'Berlin zoom-6 tile is outside');
-assert.strictEqual(tileSide(8, 137, 83), 'out', 'Berlin zoom-8 tile is outside');
-assert.strictEqual(tileSide(10, 550, 335), 'out', 'Berlin zoom-10 tile is outside');
+for (const [z, x, y, want, msg] of [
+  [15, bx * 2 + 1, by * 2, 'in', 'Bern zoom-15 child tile inside'], [18, bx * 16 + 5, by * 16 + 9, 'in', 'Bern zoom-18 child tile inside'],
+  [13, bx >> 1, by >> 1, 'in', 'Bern zoom-13 tile inside'], [11, bx >> 3, by >> 3, 'in', 'Bern zoom-11 tile inside'],
+  [6, 33, 22, 'edge', 'coarse zoom-6 Switzerland tile is edge'], [3, 4, 2, 'edge', 'coarse zoom-3 Switzerland tile is edge'],
+  [0, 0, 0, 'edge', 'zoom-0 world tile is edge'], [12, kx >> 2, ky >> 2, 'edge', 'Konstanz zoom-12 tile is edge'],
+  [10, kx >> 4, ky >> 4, 'edge', 'Konstanz zoom-10 tile is edge'], [6, 34, 21, 'out', 'Berlin zoom-6 tile is outside'],
+  [8, 137, 83, 'out', 'Berlin zoom-8 tile is outside'], [10, 550, 335, 'out', 'Berlin zoom-10 tile is outside'],
+] as const) assert.strictEqual(tileSide(z, x, y), want, msg);
 
 {
   const [x0, y0, x1, y1] = swissTileBox(12);
@@ -104,21 +100,19 @@ assert.strictEqual(tileSide(10, 550, 335), 'out', 'Berlin zoom-10 tile is outsid
   assert.strictEqual(made.rings[0].length, 8, 'outer square ring has 8 coords');
   assert.strictEqual(made.rings[0][0], -128, 'outer ring keeps negative buffer coord');
   assert.strictEqual(made.rings[1][0], hole[0][0], 'hole ring starts at expected vertex');
-  assert.strictEqual(inRings(made.rings, 500, 500), true, 'point inside outer ring');
-  assert.strictEqual(inRings(made.rings, -50, 10), true, 'point inside negative buffer area');
-  assert.strictEqual(inRings(made.rings, 1500, 1500), false, 'point inside hole excluded');
-  assert.strictEqual(inRings(made.rings, 3700, 3700), false, 'DE polygon excluded');
-  assert.strictEqual(inRings(made.rings, 3200, 100), false, 'point outside polygons excluded');
+  for (const [x, y, want, msg] of [
+    [500, 500, true, 'point inside outer ring'], [-50, 10, true, 'point inside negative buffer area'],
+    [1500, 1500, false, 'point inside hole excluded'], [3700, 3700, false, 'DE polygon excluded'], [3200, 100, false, 'point outside polygons excluded'],
+  ] as const) assert.strictEqual(inRings(made.rings, x, y), want, msg);
   assert.strictEqual(tileRings(new Uint8Array(0), 'administrative_unit', 'iso_a2', new Set(['CH'])).rings.length, 0, 'empty tile yields no rings');
 
   const malformed = new Uint8Array([0x1a, 0x09, 0x0a, 0x01, 0x78, 0x12, 0x04, 0x12, 0x01, 0x00, 0x03]);
   assert.deepStrictEqual(tileRings(malformed, 'x', 'k', new Set(['v'])).rings, [], 'malformed tags bytes return no rings without throwing');
 
-  assert.strictEqual(inSwissData(IN.Bern), true, 'Bern in Swiss data');
-  assert.strictEqual(inSwissData(IN.Vaduz), true, 'Vaduz in Swiss data');
-  assert.strictEqual(inSwissData(OUT.Berlin), false, 'Berlin outside Swiss data');
-  assert.strictEqual(inSwissData(OUT.Wien), false, 'Wien outside Swiss data');
-  assert.strictEqual(inSwissData(EDGE['Kreuzlingen/Konstanz']), null, 'border returns null before tile load');
+  for (const [ll, want, msg] of [
+    [IN.Bern, true, 'Bern in Swiss data'], [IN.Vaduz, true, 'Vaduz in Swiss data'], [OUT.Berlin, false, 'Berlin outside Swiss data'],
+    [OUT.Wien, false, 'Wien outside Swiss data'], [EDGE['Kreuzlingen/Konstanz'], null, 'border returns null before tile load'],
+  ] as const) assert.strictEqual(inSwissData(ll), want, msg);
 }
 
 // ---- partsOutside line clipping ----
@@ -153,35 +147,27 @@ const half = [[-128, -128, 2048, -128, 2048, 4224, -128, 4224]];
     return (h.inside ? 'swiss' : '') + (h.beyond ? '+outside' : '');
   };
 
-  assert.strictEqual(box(IN.Bern, 4, 14), true, 'allInside: Bern 4 km z14');
-  assert.strictEqual(box(IN['Zürich HB'], 4, 14.7), true, 'allInside: Zürich HB 4 km z14.7');
-  assert.strictEqual(box(IN.Luzern, 4, 16), true, 'allInside: Luzern 4 km z16');
-  assert.strictEqual(box(IN.Sion, 3, 15), true, 'allInside: Sion 3 km z15');
-  assert.strictEqual(box(IN.Bern, 20, 11), true, 'allInside: Bern 20 km z11');
-  assert.strictEqual(box(IN.Bern, 120, 8), false, 'allInside: Bern 120 km z8 crosses border');
-  assert.strictEqual(box(EDGE['Kreuzlingen/Konstanz'], 2, 15), false, 'allInside: Konstanz');
-  assert.strictEqual(box(EDGE['Basel Badischer Bahnhof'], 2, 15), false, 'allInside: Basel Bad Bf');
-  assert.strictEqual(box([6.143, 46.205], 4, 14), false, 'allInside: Geneva');
-  assert.strictEqual(box(OUT.Berlin, 2, 15), false, 'allInside: Berlin');
-  assert.strictEqual(box(OUT.Innsbruck, 2, 15), false, 'allInside: Innsbruck');
-  assert.strictEqual(box(IN['Zürich HB'], 30, 10), false, 'allInside: Zürich 30 km reaches Rhine');
-  assert.strictEqual(box(IN['Zürich HB'], 8, 12), true, 'allInside: Zürich 8 km z12 stays inside');
+  for (const [ll, km, z, want, msg] of [
+    [IN.Bern, 4, 14, true, 'allInside: Bern 4 km z14'], [IN['Zürich HB'], 4, 14.7, true, 'allInside: Zürich HB 4 km z14.7'],
+    [IN.Luzern, 4, 16, true, 'allInside: Luzern 4 km z16'], [IN.Sion, 3, 15, true, 'allInside: Sion 3 km z15'],
+    [IN.Bern, 20, 11, true, 'allInside: Bern 20 km z11'], [IN.Bern, 120, 8, false, 'allInside: Bern 120 km z8 crosses border'],
+    [EDGE['Kreuzlingen/Konstanz'], 2, 15, false, 'allInside: Konstanz'], [EDGE['Basel Badischer Bahnhof'], 2, 15, false, 'allInside: Basel Bad Bf'],
+    [[6.143, 46.205] as [number, number], 4, 14, false, 'allInside: Geneva'], [OUT.Berlin, 2, 15, false, 'allInside: Berlin'],
+    [OUT.Innsbruck, 2, 15, false, 'allInside: Innsbruck'], [IN['Zürich HB'], 30, 10, false, 'allInside: Zürich 30 km reaches Rhine'],
+    [IN['Zürich HB'], 8, 12, true, 'allInside: Zürich 8 km z12 stays inside'],
+  ] as const) assert.strictEqual(box(ll, km, z), want, msg);
   assert.strictEqual(allInside(-170, -80, 170, 80, 14), false, 'allInside: world box');
   assert.strictEqual(allInside(8, 47, 7, 46, 14), false, 'allInside: inverted box');
 
-  assert.strictEqual(view(IN.Bern, 2), 'swiss', 'sidesIn: Bern 2 km');
-  assert.strictEqual(view(IN['Zürich HB'], 2), 'swiss', 'sidesIn: Zürich 2 km');
-  assert.strictEqual(view(IN.Luzern, 2), 'swiss', 'sidesIn: Luzern 2 km');
-  assert.strictEqual(view(IN.Sion, 2), 'swiss', 'sidesIn: Sion 2 km');
-  assert.strictEqual(view(IN.Bern, 30), 'swiss', 'sidesIn: Bern 30 km');
-  assert.strictEqual(view(IN.Luzern, 40), 'swiss', 'sidesIn: Luzern 40 km');
-  assert.strictEqual(view(OUT.Berlin, 2), '+outside', 'sidesIn: Berlin 2 km');
-  assert.strictEqual(view(OUT.Innsbruck, 2), '+outside', 'sidesIn: Innsbruck 2 km');
-  assert.strictEqual(view(OUT.Berlin, 40), '+outside', 'sidesIn: Berlin 40 km');
-  assert.strictEqual(view(EDGE['Kreuzlingen/Konstanz'], 2), 'swiss+outside', 'sidesIn: Konstanz 2 km');
-  assert.strictEqual(view(EDGE['Basel Badischer Bahnhof'], 2), 'swiss+outside', 'sidesIn: Basel 2 km');
-  assert.strictEqual(view(IN.Bern, 150), 'swiss+outside', 'sidesIn: Bern 150 km');
-  assert.strictEqual(view(OUT.Berlin, 700), 'swiss+outside', 'sidesIn: Berlin 700 km');
+  for (const [ll, km, want, msg] of [
+    [IN.Bern, 2, 'swiss', 'sidesIn: Bern 2 km'], [IN['Zürich HB'], 2, 'swiss', 'sidesIn: Zürich 2 km'],
+    [IN.Luzern, 2, 'swiss', 'sidesIn: Luzern 2 km'], [IN.Sion, 2, 'swiss', 'sidesIn: Sion 2 km'],
+    [IN.Bern, 30, 'swiss', 'sidesIn: Bern 30 km'], [IN.Luzern, 40, 'swiss', 'sidesIn: Luzern 40 km'],
+    [OUT.Berlin, 2, '+outside', 'sidesIn: Berlin 2 km'], [OUT.Innsbruck, 2, '+outside', 'sidesIn: Innsbruck 2 km'],
+    [OUT.Berlin, 40, '+outside', 'sidesIn: Berlin 40 km'], [EDGE['Kreuzlingen/Konstanz'], 2, 'swiss+outside', 'sidesIn: Konstanz 2 km'],
+    [EDGE['Basel Badischer Bahnhof'], 2, 'swiss+outside', 'sidesIn: Basel 2 km'],
+    [IN.Bern, 150, 'swiss+outside', 'sidesIn: Bern 150 km'], [OUT.Berlin, 700, 'swiss+outside', 'sidesIn: Berlin 700 km'],
+  ] as const) assert.strictEqual(view(ll, km), want, msg);
   for (const [name, ll] of Object.entries(IN)) assert.strictEqual(box(ll, 0.75, 15), view(ll, 0.75) === 'swiss', `${name}: allInside matches sidesIn`);
   assert.deepStrictEqual(sidesIn(-170, -80, 170, 80), { inside: true, beyond: true }, 'world box attributes both');
   assert.deepStrictEqual(sidesIn(8, 47, 7, 46), { inside: true, beyond: true }, 'inverted box attributes both');
@@ -195,24 +181,25 @@ const PH = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/curr
 {
   let more = true;
   const ask = baseRequests(() => more);
-  assert.strictEqual(ask(`${V}/14/${bx}/${by}.pbf`, 'Tile'), undefined, 'inside base tile untouched');
-  assert.strictEqual(ask(`${R}/13/${bx >> 1}/${by >> 1}.pbf`, 'Tile'), undefined, 'inside relief tile untouched');
-  assert.strictEqual(ask(`${PH}/16/${bx * 4}/${by * 4}.jpeg`, 'Tile'), undefined, 'inside photo tile untouched');
+  for (const [u, kind, msg] of [
+    [`${V}/14/${bx}/${by}.pbf`, 'Tile', 'inside base tile untouched'], [`${R}/13/${bx >> 1}/${by >> 1}.pbf`, 'Tile', 'inside relief tile untouched'],
+    [`${PH}/16/${bx * 4}/${by * 4}.jpeg`, 'Tile', 'inside photo tile untouched'], [`${PH}/14/${kx}/${ky}.jpeg`, 'Tile', 'border photo tile untouched'],
+    [`${V}/14/${kx}/${ky}.pbf`, 'Source', 'non-Tile resource untouched'],
+    ['https://vectortiles.geo.admin.ch/fonts/Frutiger%20Neue%20Regular/0-255.pbf', 'Glyphs', 'glyphs untouched'],
+    ['https://tiles.mapterhorn.com/14/8802/5373.webp', 'Tile', 'terrain tile untouched'],
+    [`https://tiles.openfreemap.org/planet/x/14/${ox}/${oy}.pbf`, 'Tile', 'OpenFreeMap tile untouched'],
+  ] as const) assert.strictEqual(ask(u, kind), undefined, msg);
   assert.strictEqual(ask(`${V}/14/${kx}/${ky}.pbf`, 'Tile')?.url, `swissbase://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/${kx}/${ky}.pbf`, 'border base tile rewritten');
   assert.strictEqual(ask(`${V}/14/${mx}/${my}.pbf`, 'Tile')?.url.startsWith('swissbase://'), true, 'outside base tile rewritten');
   assert.strictEqual(ask(`${R}/14/${ox}/${oy}.pbf`, 'Tile')?.url.startsWith('swissbase://'), true, 'outside relief tile rewritten');
-  assert.strictEqual(ask(`${PH}/14/${kx}/${ky}.jpeg`, 'Tile'), undefined, 'border photo tile untouched');
   assert.strictEqual(ask(`${PH}/14/${ox}/${oy}.jpeg`, 'Tile')?.url, `swissphoto://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/14/${ox}/${oy}.jpeg`, 'outside photo tile exact URL');
   assert.strictEqual(ask(`${PH}/5/16/11.jpeg`, 'Tile')?.url.startsWith('swissphoto://'), true, 'coarse photo tile rewritten');
-  assert.strictEqual(ask(`${V}/14/${kx}/${ky}.pbf`, 'Source'), undefined, 'non-Tile resource untouched');
-  assert.strictEqual(ask('https://vectortiles.geo.admin.ch/fonts/Frutiger%20Neue%20Regular/0-255.pbf', 'Glyphs'), undefined, 'glyphs untouched');
-  assert.strictEqual(ask('https://tiles.mapterhorn.com/14/8802/5373.webp', 'Tile'), undefined, 'terrain tile untouched');
-  assert.strictEqual(ask(`https://tiles.openfreemap.org/planet/x/14/${ox}/${oy}.pbf`, 'Tile'), undefined, 'OpenFreeMap tile untouched');
 
   more = false;
-  assert.strictEqual(ask(`${V}/14/${kx}/${ky}.pbf`, 'Tile'), undefined, 'Swiss-only: border base untouched');
-  assert.strictEqual(ask(`${PH}/14/${ox}/${oy}.jpeg`, 'Tile'), undefined, 'Swiss-only: outside photo untouched');
-  assert.strictEqual(ask(`${V}/14/${ox}/${oy}.pbf`, 'Tile'), undefined, 'Swiss-only: outside base untouched');
+  for (const [u, msg] of [
+    [`${V}/14/${kx}/${ky}.pbf`, 'Swiss-only: border base untouched'], [`${PH}/14/${ox}/${oy}.jpeg`, 'Swiss-only: outside photo untouched'],
+    [`${V}/14/${ox}/${oy}.pbf`, 'Swiss-only: outside base untouched'],
+  ] as const) assert.strictEqual(ask(u, 'Tile'), undefined, msg);
 }
 
 {
@@ -376,13 +363,13 @@ const PH = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/curr
   assert.strictEqual((satOut.layers[0] as Any).paint['background-color'], '#999', 'satellite without base keeps background');
   assert.deepStrictEqual(satWhole.sources.photos, sat.sources.photos, 'photos source untouched');
 
-  assert.strictEqual(swissId('out_road_fill'), 'road_fill', 'swissId strips out_');
-  assert.strictEqual(swissId('road_fill'), 'road_fill', 'swissId keeps swisstopo id');
-  assert.strictEqual(swissId('outline'), 'outline', 'swissId keeps outline');
-  assert.strictEqual(hiddenInDark('out_hillshade_light'), true, 'out_hillshade_light hidden in dark');
-  assert.strictEqual(hiddenInDark('out_contour_line'), true, 'out_contour_line hidden in dark');
-  assert.strictEqual(hiddenInDark('out_water'), false, 'out_water visible in dark');
-  assert.strictEqual(hiddenInDark(SWISS_GROUND), false, 'SWISS_GROUND visible in dark');
+  for (const [id, want, msg] of [
+    ['out_road_fill', 'road_fill', 'swissId strips out_'], ['road_fill', 'road_fill', 'swissId keeps swisstopo id'], ['outline', 'outline', 'swissId keeps outline'],
+  ] as const) assert.strictEqual(swissId(id), want, msg);
+  for (const [id, want, msg] of [
+    ['out_hillshade_light', true, 'out_hillshade_light hidden in dark'], ['out_contour_line', true, 'out_contour_line hidden in dark'],
+    ['out_water', false, 'out_water visible in dark'], [SWISS_GROUND, false, 'SWISS_GROUND visible in dark'],
+  ] as const) assert.strictEqual(hiddenInDark(id), want, msg);
   assert.strictEqual(L(SWISS_GROUND, dark).paint['fill-color'], L('background', dark).paint['background-color'], 'dark SWISS_GROUND matches dark background');
   assert.notStrictEqual(L(SWISS_GROUND, dark).paint['fill-color'], '#f8f8f8', 'dark SWISS_GROUND darkened');
   for (const id of ['water', 'road_casing', 'road_fill', 'building', 'place_city', 'poi_stop']) {
@@ -426,17 +413,16 @@ const PH = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/curr
   assert.strictEqual(swissOnly(), true, 'default state is Swiss-only');
   assert.strictEqual(regions().length, 1, 'default has 1 Swiss region');
   assert.deepStrictEqual(coverageBounds(), [[5.7, 45.6], [10.7, 48]], 'default Swiss bounds');
-  assert.strictEqual(inCoverage(IN.Bern), true, 'Bern in default coverage');
-  assert.strictEqual(inCoverage(IN.Vaduz), true, 'Vaduz in default coverage');
-  assert.strictEqual(inCoverage(OUT.Berlin), false, 'Berlin outside default coverage');
-  assert.strictEqual(inCoverage(OUT.Wien), false, 'Wien outside default coverage');
-  assert.strictEqual(inCoverage(PARIS), false, 'Paris outside default coverage');
+  for (const [ll, want, msg] of [
+    [IN.Bern, true, 'Bern in default coverage'], [IN.Vaduz, true, 'Vaduz in default coverage'],
+    [OUT.Berlin, false, 'Berlin outside default coverage'], [OUT.Wien, false, 'Wien outside default coverage'], [PARIS, false, 'Paris outside default coverage'],
+  ] as const) assert.strictEqual(inCoverage(ll), want, msg);
   assert.deepStrictEqual(mapLimits(), { maxBounds: [[4.5, 44.9], [12.2, 48.6]], minZoom: 6 }, 'default Swiss mapLimits');
   assert.strictEqual(cleanLocation(IN.Bern), IN.Bern, 'cleanLocation accepts Bern');
-  assert.strictEqual(cleanLocation(OUT.Berlin), null, 'cleanLocation rejects Berlin in Swiss-only');
-  assert.strictEqual(cleanLocation([7.4]), null, 'cleanLocation rejects 1-element array');
-  assert.strictEqual(cleanLocation('x'), null, 'cleanLocation rejects string');
-  assert.strictEqual(cleanLocation([NaN, 47]), null, 'cleanLocation rejects NaN');
+  for (const [v, msg] of [
+    [OUT.Berlin, 'cleanLocation rejects Berlin in Swiss-only'], [[7.4], 'cleanLocation rejects 1-element array'],
+    ['x', 'cleanLocation rejects string'], [[NaN, 47], 'cleanLocation rejects NaN'],
+  ] as const) assert.strictEqual(cleanLocation(v), null, msg);
 
   const mkReg = (id: string, w: number, s: number, e: number, n: number) => ({
     id, name: id, countries: [id], features: ['walk'],

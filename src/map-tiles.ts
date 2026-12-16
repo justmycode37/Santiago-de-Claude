@@ -103,6 +103,11 @@ function keepBorder(key: string, rings: Promise<Rings | null>): Promise<Rings | 
   return rings;
 }
 
+const mercXY = (ll: readonly [number, number], z: number): [number, number] => {
+  const n = 2 ** z, s = Math.sin((ll[1] * Math.PI) / 180);
+  return [((ll[0] + 180) / 360) * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n];
+};
+
 /**
  * Whether a place is in swisstopo's data: there its base map is the one drawn, and what the outside source has is
  * not. Away from the border by the table (src/map-border.ts); in a tile on the border by swisstopo's polygons, when
@@ -112,10 +117,7 @@ export function inSwissData(ll: readonly [number, number]): boolean | null {
   const [x, y] = tileOf(ll as [number, number], BORDER_ZOOM);
   const side = tileSide(BORDER_ZOOM, x, y);
   if (side !== 'edge') return side === 'in';
-  const n = 2 ** BORDER_ZOOM;
-  const s = Math.sin((ll[1] * Math.PI) / 180);
-  const wx = ((ll[0] + 180) / 360) * n;
-  const wy = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n;
+  const [wx, wy] = mercXY(ll, BORDER_ZOOM);
   // (the tile of the border table's zoom, then the coarser ones it lies in)
   for (let z = BORDER_ZOOM, f = 1; z >= 0; z--, f *= 2) {
     const r = bordersNow.get(`${z}/${x >> (BORDER_ZOOM - z)}/${y >> (BORDER_ZOOM - z)}`);
@@ -212,10 +214,9 @@ async function photoTile(url: string, signal?: AbortSignal): Promise<Tile> {
 }
 
 export function partsOutside(pts: LngLat[], rings: number[][], extent: number, z: number, x: number, y: number): LngLat[][] {
-  const n = 2 ** z;
   const inside = (p: LngLat) => {
-    const s = Math.sin((p[1] * Math.PI) / 180);
-    return inRings(rings, (((p[0] + 180) / 360) * n - x) * extent, ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n - y) * extent);
+    const [wx, wy] = mercXY(p, z);
+    return inRings(rings, (wx - x) * extent, (wy - y) * extent);
   };
   const crossing = (a: LngLat, b: LngLat, aIn: boolean): LngLat => {
     let lo = a, hi = b;

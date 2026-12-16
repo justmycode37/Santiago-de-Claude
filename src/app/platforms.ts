@@ -186,50 +186,32 @@ function tilesWait(view: number[]): boolean {
 function showPlatformsIfNeeded() {
   const set = tileSet;
   if ((!dots && !set) || map.getZoom() < PLATFORM_MIN_ZOOM - 1.5) return;
-  const b = map.getBounds();
-  const c = map.getCenter();
-  const cx = Math.round(c.lng * 1e5);
-  const cy = Math.round(c.lat * 1e5);
+  const b = map.getBounds(), c = map.getCenter(), cx = Math.round(c.lng * 1e5), cy = Math.round(c.lat * 1e5);
+  const clampedView = (reach: number) => [
+    Math.max(b.getWest() * 1e5, cx - reach), Math.max(b.getSouth() * 1e5, cy - reach),
+    Math.min(b.getEast() * 1e5, cx + reach), Math.min(b.getNorth() * 1e5, cy + reach),
+  ];
   let changed = false;
   if (dots) {
     // the view, but not further than DOT_REACH from its centre (a tilted map sees to the horizon)
-    const view = [
-      Math.max(b.getWest() * 1e5, cx - DOT_REACH),
-      Math.max(b.getSouth() * 1e5, cy - DOT_REACH),
-      Math.min(b.getEast() * 1e5, cx + DOT_REACH),
-      Math.min(b.getNorth() * 1e5, cy + DOT_REACH),
-    ];
+    const view = clampedView(DOT_REACH);
     if (!(dotArea && within(view, dotArea))) {
       const w = view[2] - view[0], h = view[3] - view[1];
       // beyond the view even where the view is cut at DOT_REACH, so the next frame of a tilted map is still inside it
-      const area = dotArea = [
-        Math.max(view[0] - 2 * w, cx - 2 * DOT_REACH),
-        Math.max(view[1] - 2 * h, cy - 2 * DOT_REACH),
-        Math.min(view[2] + 2 * w, cx + 2 * DOT_REACH),
-        Math.min(view[3] + 2 * h, cy + 2 * DOT_REACH),
-      ];
-      const pack = dots;
-      const { stopOf } = packPlaces(pack);
+      const area = dotArea = [Math.max(view[0] - 2 * w, cx - 2 * DOT_REACH), Math.max(view[1] - 2 * h, cy - 2 * DOT_REACH),
+        Math.min(view[2] + 2 * w, cx + 2 * DOT_REACH), Math.min(view[3] + 2 * h, cy + 2 * DOT_REACH)];
+      const pack = dots, { stopOf } = packPlaces(pack);
       // in the order of the data, which is the order dots in the same place are drawn in
-      fileDots = [];
-      for (const e of edgesIn(pack, area)) {
+      fileDots = edgesIn(pack, area).map((e) => {
         const s = stopOf[e];
-        fileDots.push({
-          type: 'Feature',
-          properties: { id: String(pack.uic[s]), i: e - pack.first[s], ref: pack.refNames[pack.ref[e]] },
-          geometry: { type: 'Point', coordinates: [pack.x[e] / 1e5, pack.y[e] / 1e5] },
-        });
-      }
+        return { type: 'Feature', properties: { id: String(pack.uic[s]), i: e - pack.first[s], ref: pack.refNames[pack.ref[e]] },
+          geometry: { type: 'Point', coordinates: [pack.x[e] / 1e5, pack.y[e] / 1e5] } };
+      });
       changed = true;
     }
   }
   if (set) {
-    const view = [
-      Math.max(b.getWest() * 1e5, cx - TILE_REACH),
-      Math.max(b.getSouth() * 1e5, cy - TILE_REACH),
-      Math.min(b.getEast() * 1e5, cx + TILE_REACH),
-      Math.min(b.getNorth() * 1e5, cy + TILE_REACH),
-    ];
+    const view = clampedView(TILE_REACH);
     if (!(tileArea && within(view, tileArea)) && !(tileAsked && within(view, tileAsked)) && !(tileHeld && within(view, tileHeld))) {
       const w = view[2] - view[0], h = view[3] - view[1];
       const area = [view[0] - w / 2, view[1] - h / 2, view[2] + w / 2, view[3] + h / 2];
@@ -242,37 +224,23 @@ function showPlatformsIfNeeded() {
       } else {
         const { stations, complete } = TILES.areaNow(box);
         // not all there: asked for (the tiles the map has left are let go), and drawn when they have come (TILES.onLoaded)
-        if (complete) {
-          tileArea = area;
-          tileAsked = tileHeld = null;
-        } else if (held) {
-          tileArea = null;
-          tileHeld = area;
-        } else {
-          tileArea = null;
-          tileAsked = area;
-          tileHeld = null;
+        tileArea = complete ? area : null;
+        tileHeld = !complete && held ? area : null;
+        tileAsked = !complete && !held ? area : null;
+        if (tileAsked === area) {
           // (one that did not come, the connection gone: asked again by the next move after a while, not by every frame)
-          void TILES.area(box).then(() => {
-            if (tileAsked === area) setTimeout(() => { if (tileAsked === area) tileAsked = null; }, 16000);
-          });
+          void TILES.area(box).then(() => { if (tileAsked === area) setTimeout(() => { if (tileAsked === area) tileAsked = null; }, 16000); });
         }
         const next: PlatformDot[] = [];
         for (const st of stations) {
           if (!ofTiles(st)) continue; // (a Swiss stop of the file: its dots are the file's)
-          const id = stopKeyOf(st.id);
-          const stop = tileStop(st);
+          const id = stopKeyOf(st.id), stop = tileStop(st);
           // (a station of which no edge has a place of its own: its own point, the station as a whole)
-          if (!stop.edges.length) {
-            next.push({ type: 'Feature', properties: { id, ref: '', t: 1 }, geometry: { type: 'Point', coordinates: [st.ll[0], st.ll[1]] } });
-          }
+          if (!stop.edges.length) next.push({ type: 'Feature', properties: { id, ref: '', t: 1 }, geometry: { type: 'Point', coordinates: [st.ll[0], st.ll[1]] } });
           stop.edges.forEach((e, i) => next.push({ type: 'Feature', properties: { id, i, ref: e.ref, t: 1 }, geometry: { type: 'Point', coordinates: e.ll } }));
         }
         // (none before and none now, as in a view the file draws alone: the map is not handed the same dots again)
-        if ((next.length || tileDots.length) && (complete || next.length !== tileDots.length)) {
-          tileDots = next;
-          changed = true;
-        }
+        if ((next.length || tileDots.length) && (complete || next.length !== tileDots.length)) { tileDots = next; changed = true; }
       }
     }
   } else if (tileDots.length) {

@@ -73,30 +73,26 @@ if (dumpArg > 0) {
   assert.strictEqual(told, 1, 'identical region update does not re-notify');
   assert.strictEqual(regions().length, 3, 'three active regions');
   assert.deepStrictEqual(coverageBounds(), [[5.7, 45.6], [17.2, 55.1]], 'combined DACH bounds');
-  assert.strictEqual(inCoverage([13.4, 52.5]), true, 'Berlin covered');
-  assert.strictEqual(inCoverage([16.37, 48.2]), true, 'Wien covered');
-  assert.strictEqual(inCoverage([7.44, 46.95]), true, 'Bern covered');
-  assert.strictEqual(inCoverage([2.35, 48.85]), false, 'Paris uncovered');
-  assert.strictEqual(inCoverage([12.5, 41.9]), false, 'Rome uncovered');
-  assert.strictEqual(regionsAt([13.4, 52.5])[0]?.id, 'de', 'Berlin -> DE');
-  assert.strictEqual(regionsAt([16.37, 48.2])[0]?.id, 'at', 'Wien -> AT');
-  assert.strictEqual(regionsAt([7.44, 46.95])[0]?.id, 'ch', 'Bern -> CH');
+  for (const [ll, want, msg] of [
+    [[13.4, 52.5], true, 'Berlin covered'], [[16.37, 48.2], true, 'Wien covered'], [[7.44, 46.95], true, 'Bern covered'],
+    [[2.35, 48.85], false, 'Paris uncovered'], [[12.5, 41.9], false, 'Rome uncovered'],
+  ] as const) assert.strictEqual(inCoverage(ll), want, msg);
+  for (const [ll, want, msg] of [
+    [[13.4, 52.5], 'de', 'Berlin -> DE'], [[16.37, 48.2], 'at', 'Wien -> AT'], [[7.44, 46.95], 'ch', 'Bern -> CH'],
+  ] as const) assert.strictEqual(regionsAt(ll)[0]?.id, want, msg);
   assert.deepStrictEqual(regionsAt([9.6, 47.5]).map((r) => r.id), ['ch', 'de', 'at'], 'border overlap CH first');
 
-  assert.strictEqual(regionOfFeed('')?.id, 'ch', 'empty feed -> first region');
-  assert.strictEqual(regionOfFeed('delfi')?.id, 'de', 'delfi -> DE');
-  assert.strictEqual(regionOfFeed('wl')?.id, 'at', 'wl -> AT');
-  assert.strictEqual(regionOfFeed('nope'), null, 'unknown feed -> null');
-  assert.strictEqual(feedHas('', 'formation'), true, 'CH feed has formation');
-  assert.strictEqual(feedHas('delfi', 'formation'), false, 'delfi lacks formation');
-  assert.strictEqual(feedHas('delfi', 'live'), true, 'delfi has live');
-  assert.strictEqual(feedHas('oebb', 'live'), false, 'oebb lacks live');
-  assert.strictEqual(feedHas('nope', 'live'), false, 'unknown feed has no features');
+  for (const [f, want, msg] of [
+    ['', 'ch', 'empty feed -> first region'], ['delfi', 'de', 'delfi -> DE'], ['wl', 'at', 'wl -> AT'], ['nope', undefined, 'unknown feed -> null'],
+  ] as const) assert.strictEqual(regionOfFeed(f)?.id, want, msg);
+  for (const [f, feat, want, msg] of [
+    ['', 'formation', true, 'CH feed has formation'], ['delfi', 'formation', false, 'delfi lacks formation'],
+    ['delfi', 'live', true, 'delfi has live'], ['oebb', 'live', false, 'oebb lacks live'], ['nope', 'live', false, 'unknown feed has no features'],
+  ] as const) assert.strictEqual(feedHas(f, feat), want, msg);
 
-  assert.strictEqual(regionOfCountry('li')?.id, 'ch', 'LI -> CH');
-  assert.strictEqual(regionOfCountry('de')?.id, 'de', 'DE -> DE');
-  assert.strictEqual(regionOfCountry('fr'), null, 'FR -> null');
-  assert.strictEqual(regionOfCountry(null), null, 'null country -> null');
+  for (const [c, want, msg] of [
+    ['li', 'ch', 'LI -> CH'], ['de', 'de', 'DE -> DE'], ['fr', undefined, 'FR -> null'], [null, undefined, 'null country -> null'],
+  ] as const) assert.strictEqual(regionOfCountry(c)?.id, want, msg);
   assert.strictEqual(regionOfCountry('at')?.name, 'Austria', 'AT region name');
   assert.deepStrictEqual(creditLines(), ['A', 'OSM', 'B', 'C'], 'credit lines deduplicated');
   assert.strictEqual(regions()[1].features.has('a-new-one'), true, 'unknown future feature kept');
@@ -125,12 +121,11 @@ if (dumpArg > 0) {
 
 // ---- stop-resolve.ts ----
 {
-  assert.deepStrictEqual(nameWords('Berlin Hbf'), ['berlin', 'haupt', 'bahnhof'], 'expands Hbf');
-  assert.deepStrictEqual(nameWords('S+U Berlin Hauptbahnhof'), ['s', 'u', 'berlin', 'haupt', 'bahnhof'], 'splits S+U');
-  assert.deepStrictEqual(nameWords('Ostbf'), ['ost', 'bahnhof'], 'expands -bf');
-  assert.deepStrictEqual(nameWords('Königstraße'), ['konig', 'strasse'], 'folds umlaut and ß');
-  assert.deepStrictEqual(nameWords('Königstr.'), ['konig', 'strasse'], 'expands -str.');
-  assert.deepStrictEqual(nameWords('Marienplatz'), ['marienplatz'], 'keeps plain name');
+  for (const [s, want, msg] of [
+    ['Berlin Hbf', ['berlin', 'haupt', 'bahnhof'], 'expands Hbf'], ['S+U Berlin Hauptbahnhof', ['s', 'u', 'berlin', 'haupt', 'bahnhof'], 'splits S+U'],
+    ['Ostbf', ['ost', 'bahnhof'], 'expands -bf'], ['Königstraße', ['konig', 'strasse'], 'folds umlaut and ß'],
+    ['Königstr.', ['konig', 'strasse'], 'expands -str.'], ['Marienplatz', ['marienplatz'], 'keeps plain name'],
+  ] as const) assert.deepStrictEqual(nameWords(s), want, msg);
 
   for (const [a, b] of [
     ['Berlin Hauptbahnhof', 'S+U Berlin Hauptbahnhof'], ['Hauptbahnhof', 'Berlin, Hauptbahnhof'],
@@ -190,11 +185,13 @@ if (dumpArg > 0) {
   assert.strictEqual(pickStation(sym, konstanz)?.id, 'st:de:08335:6554', 'Konstanz railway symbol picks Bahnhof');
   assert.strictEqual(pickStation({ name: 'Bahnhof', ll: [9.17699, 47.65935], cls: 'bus', sub: 'bus_stop' }, konstanz)?.id, 'st:Parentch:1:sloid:1101535', 'Konstanz bus symbol picks bus stop');
   assert.strictEqual(pickStation({ name: 'Hafen', ll: [9.1786, 47.6602] }, konstanz)?.id, 'st:de:08335:11301', 'Konstanz Hafen picks pier');
-  assert.strictEqual(sameName('Konstanz', 'Konstanz Bahnhof', true), true, 'rail mode treats Bahnhof suffix optional');
-  assert.strictEqual(sameName('Lindau-Insel', 'Lindau Inselbahnhof', true), true, 'rail mode matches Inselbahnhof');
-  assert.strictEqual(sameName('Bahnhof', 'Hauptbahnhof', true), false, 'Bahnhof != Hauptbahnhof');
-  assert.strictEqual(sameName('Konstanz', 'Kreuzlingen Bahnhof', true), false, 'different town never matches');
-  assert.strictEqual(sameName('Bahnhof', 'Konstanz, Bahnhof', true), true, 'town prefix matches in rail mode');
+  for (const [a, b, want, msg] of [
+    ['Konstanz', 'Konstanz Bahnhof', true, 'rail mode treats Bahnhof suffix optional'],
+    ['Lindau-Insel', 'Lindau Inselbahnhof', true, 'rail mode matches Inselbahnhof'],
+    ['Bahnhof', 'Hauptbahnhof', false, 'Bahnhof != Hauptbahnhof'],
+    ['Konstanz', 'Kreuzlingen Bahnhof', false, 'different town never matches'],
+    ['Bahnhof', 'Konstanz, Bahnhof', true, 'town prefix matches in rail mode'],
+  ] as const) assert.strictEqual(sameName(a, b, true), want, msg);
 
   const twoKinds = [S('tram', 'Hauptbahnhof', at(10, 0), [TRAM, BUS]), S('rail', 'Berlin Hauptbahnhof', at(150, 0), [RAIL])];
   assert.strictEqual(pickStation({ ...hbf, name: 'Hauptbahnhof', sub: 'halt' }, twoKinds)?.id, 'rail', 'halt prefers rail over nearer tram');
@@ -250,14 +247,12 @@ if (dumpArg > 0) {
     assert.strictEqual(w.label, r[3], `DACH label ${r[2]}/${r[1]}${r[5] != null ? ` (${r[5]})` : ''}`);
     assert.strictEqual(w.kind, r[4], `DACH kind ${r[2]}/${r[1]}`);
   }
-  assert.strictEqual(lineLabel({ category: 'IC', number: 'IC' }), 'IC', 'category written once');
-  assert.strictEqual(lineLabel({ category: 'ic', number: 'IC 5' }), 'IC 5', 'case-insensitive prefix');
-  assert.strictEqual(lineLabel({ category: 'R', number: 'RE5' }), 'R RE5', 'R + RE5');
-  assert.strictEqual(lineLabel({ category: 'S', number: 'SEV' }), 'SSEV', 'S + SEV');
-  assert.strictEqual(lineLabel({ category: 'B', number: '?' }), 'B', 'unknown number dropped');
-  assert.strictEqual(lineLabel({ category: '', number: '12' }), '12', 'number without category');
-  assert.strictEqual(lineLabel({}), '', 'empty line object');
-  assert.strictEqual(lineLabel({ category: 'R', number: 'FEX', label: 'FEX' }), 'FEX', 'explicit label wins');
+  for (const [input, want, msg] of [
+    [{ category: 'IC', number: 'IC' }, 'IC', 'category written once'], [{ category: 'ic', number: 'IC 5' }, 'IC 5', 'case-insensitive prefix'],
+    [{ category: 'R', number: 'RE5' }, 'R RE5', 'R + RE5'], [{ category: 'S', number: 'SEV' }, 'SSEV', 'S + SEV'],
+    [{ category: 'B', number: '?' }, 'B', 'unknown number dropped'], [{ category: '', number: '12' }, '12', 'number without category'],
+    [{}, '', 'empty line object'], [{ category: 'R', number: 'FEX', label: 'FEX' }, 'FEX', 'explicit label wins'],
+  ] as const) assert.strictEqual(lineLabel(input), want, msg);
 }
 
 // ---- holidays.ts & opening-hours.ts ----
@@ -298,40 +293,31 @@ if (dumpArg > 0) {
   assert.strictEqual(readHolidays({ ...wire, grid: undefined }), null, 'missing grid -> exact null');
   useHolidays(hol);
 
-  assert.deepStrictEqual(holidayAreasAt([8.54, 47.38]), [0], 'Zürich -> ZH');
-  assert.deepStrictEqual(holidayAreasAt([8.95, 46]), [1], 'Lugano -> TI');
-  assert.deepStrictEqual(holidayAreasAt([11.575, 48.137]), [2], 'München -> BY');
-  assert.deepStrictEqual(holidayAreasAt([12.5, 50.5]), [2, 3], 'border -> BY + SN');
-  assert.deepStrictEqual(holidayAreasAt([10.5, 49.5]), [0, 1, 2, 3], 'empty cell -> all areas');
-  assert.deepStrictEqual(holidayAreasAt([20, 60]), [0, 1, 2, 3], 'off-grid -> all areas');
-  assert.deepStrictEqual(holidayAreasAt(), [0, 1, 2, 3], 'no coord -> all areas');
+  const ZH: LngLat = [8.54, 47.38], TI: LngLat = [8.95, 46], BY: LngLat = [11.575, 48.137], SN: LngLat = [13.737, 51.05], BD: LngLat = [12.5, 50.5];
+  for (const [ll, want, msg] of [
+    [ZH, [0], 'Zürich -> ZH'], [TI, [1], 'Lugano -> TI'], [BY, [2], 'München -> BY'], [BD, [2, 3], 'border -> BY + SN'],
+    [[10.5, 49.5] as LngLat, [0, 1, 2, 3], 'empty cell -> all areas'], [[20, 60] as LngLat, [0, 1, 2, 3], 'off-grid -> all areas'],
+    [undefined, [0, 1, 2, 3], 'no coord -> all areas'],
+  ] as const) assert.deepStrictEqual(holidayAreasAt(ll), want, msg);
 
   const hk = (iso: string, ll?: LngLat, sch = false) => holidayKind(day(iso), holidayAreasAt(ll), sch);
-  assert.strictEqual(hk('2026-10-31', [13.737, 51.05]), 'all', 'Reformation Day in Dresden');
-  assert.strictEqual(hk('2026-10-31', [11.575, 48.137]), '', 'Reformation Day not in München');
-  assert.strictEqual(hk('2026-10-31', [12.5, 50.5]), 'some', 'Reformation Day on BY/SN border');
-  assert.strictEqual(hk('2026-06-04', [11.575, 48.137]), 'all', 'Corpus Christi in Bavaria');
-  assert.strictEqual(hk('2026-06-04', [13.737, 51.05]), 'some', 'Corpus Christi in parts of Saxony');
-  assert.strictEqual(hk('2026-08-15', [11.575, 48.137]), 'some', 'Assumption in parts of Bavaria');
-  assert.strictEqual(hk('2026-08-01', [8.54, 47.38]), 'all', '1 August in Zürich');
-  assert.strictEqual(hk('2026-08-01'), 'some', '1 August without place');
-  assert.strictEqual(hk('2026-05-01', [8.54, 47.38]), 'all', '1 May in Zürich');
-  assert.strictEqual(hk('2026-05-01', [8.95, 46]), '', '1 May not in Ticino');
-  assert.strictEqual(hk('2026-11-25', [8.54, 47.38]), '', 'ordinary day');
-  assert.strictEqual(hk('2028-01-03', [8.54, 47.38]), 'some', 'out-of-range year');
-  assert.strictEqual(hk('2026-08-10', [11.575, 48.137], true), 'all', 'school holiday Bavaria');
-  assert.strictEqual(hk('2026-08-10', [13.737, 51.05], true), 'some', 'partial school holiday Saxony');
-  assert.strictEqual(hk('2026-09-20', [11.575, 48.137], true), '', 'non-school-holiday Bavaria');
+  for (const [iso, ll, sch, want, msg] of [
+    ['2026-10-31', SN, false, 'all', 'Reformation Day in Dresden'], ['2026-10-31', BY, false, '', 'Reformation Day not in München'],
+    ['2026-10-31', BD, false, 'some', 'Reformation Day on BY/SN border'], ['2026-06-04', BY, false, 'all', 'Corpus Christi in Bavaria'],
+    ['2026-06-04', SN, false, 'some', 'Corpus Christi in parts of Saxony'], ['2026-08-15', BY, false, 'some', 'Assumption in parts of Bavaria'],
+    ['2026-08-01', ZH, false, 'all', '1 August in Zürich'], ['2026-08-01', undefined, false, 'some', '1 August without place'],
+    ['2026-05-01', ZH, false, 'all', '1 May in Zürich'], ['2026-05-01', TI, false, '', '1 May not in Ticino'],
+    ['2026-11-25', ZH, false, '', 'ordinary day'], ['2028-01-03', ZH, false, 'some', 'out-of-range year'],
+    ['2026-08-10', BY, true, 'all', 'school holiday Bavaria'], ['2026-08-10', SN, true, 'some', 'partial school holiday Saxony'],
+    ['2026-09-20', BY, true, '', 'non-school-holiday Bavaria'],
+  ] as const) assert.strictEqual(hk(iso, ll, sch), want, msg);
 
   const oh = 'Mo-Sa 08:00-20:00; PH off';
-  const refD = new Date('2026-10-31T10:00:00Z');
-  const labD = new Date('2026-05-01T10:00:00Z');
-  assert.strictEqual(openState(oh, refD, [13.737, 51.05])?.open, false, 'Dresden closed on Reformation Day');
-  assert.strictEqual(openState(oh, refD, [11.575, 48.137])?.open, true, 'München open on Reformation Day');
-  assert.strictEqual(openState(oh, refD, [12.5, 50.5]), null, 'BY/SN border uncertain');
-  assert.strictEqual(openState(oh, labD, [8.54, 47.38])?.open, false, 'Zürich closed 1 May');
-  assert.strictEqual(openState(oh, labD, [8.95, 46])?.open, true, 'Lugano open 1 May');
-  assert.strictEqual(openState(oh, labD), null, 'no location uncertain 1 May');
+  const refD = new Date('2026-10-31T10:00:00Z'), labD = new Date('2026-05-01T10:00:00Z');
+  for (const [d, ll, want, msg] of [
+    [refD, SN, false, 'Dresden closed on Reformation Day'], [refD, BY, true, 'München open on Reformation Day'], [refD, BD, null, 'BY/SN border uncertain'],
+    [labD, ZH, false, 'Zürich closed 1 May'], [labD, TI, true, 'Lugano open 1 May'], [labD, undefined, null, 'no location uncertain 1 May'],
+  ] as const) assert.strictEqual(want === null ? openState(oh, d, ll) : openState(oh, d, ll)?.open, want, msg);
 }
 
 // ---- de-variants.ts ----
@@ -381,12 +367,14 @@ if (dumpArg > 0) {
   assert.strictEqual(gfix('Die Straße zur Bucht', 'de-CH'), 'Die Strasse zur Kante', 'Google fix de-CH');
   assert.strictEqual(gfix('Die Straße zur Bucht', 'de-DE'), 'Die Straße zur Steig', 'Google fix de-DE');
   assert.strictEqual(gfix('Fahrkarte', 'de-AT'), 'Fahrkarte', 'Google fix de-AT');
-  assert.strictEqual(stopWordsIn('Der IC 8 fährt jetzt ab Gleis {2}.', 'de-DE', 'at'), 'Der IC 8 fährt jetzt ab Bahnsteig {2}.', 'stopWordsIn AT');
-  assert.strictEqual(stopWordsIn('Zu Kante {1} gehen', 'de-CH', 'de'), 'Zu Steig {1} gehen', 'stopWordsIn DE');
-  assert.strictEqual(stopWordsIn('Zu Steig {1} gehen', 'de-AT', 'ch'), 'Zu Kante {1} gehen', 'stopWordsIn CH');
-  assert.strictEqual(stopWordsIn('Ab Gleis {1}', 'de-CH', 'li'), 'Ab Gleis {1}', 'stopWordsIn LI');
-  assert.strictEqual(stopWordsIn('Gleisbau {1}, Gleis 3', 'de-DE', 'at'), 'Gleisbau {1}, Gleis 3', 'stopWordsIn only masked');
-  assert.strictEqual(stopWordsIn('Ab Gleis {1}', 'de-DE', null), 'Ab Gleis {1}', 'stopWordsIn null country');
+  for (const [s, v, c, want, msg] of [
+    ['Der IC 8 fährt jetzt ab Gleis {2}.', 'de-DE', 'at', 'Der IC 8 fährt jetzt ab Bahnsteig {2}.', 'stopWordsIn AT'],
+    ['Zu Kante {1} gehen', 'de-CH', 'de', 'Zu Steig {1} gehen', 'stopWordsIn DE'],
+    ['Zu Steig {1} gehen', 'de-AT', 'ch', 'Zu Kante {1} gehen', 'stopWordsIn CH'],
+    ['Ab Gleis {1}', 'de-CH', 'li', 'Ab Gleis {1}', 'stopWordsIn LI'],
+    ['Gleisbau {1}, Gleis 3', 'de-DE', 'at', 'Gleisbau {1}, Gleis 3', 'stopWordsIn only masked'],
+    ['Ab Gleis {1}', 'de-DE', null, 'Ab Gleis {1}', 'stopWordsIn null country'],
+  ] as const) assert.strictEqual(stopWordsIn(s, v, c), want, msg);
 }
 
 console.log('dach core: ok');

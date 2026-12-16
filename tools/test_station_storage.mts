@@ -32,39 +32,33 @@ const WIEN_ID = 'st:at:49:1349';
     assert.strictEqual(stationId(raw), WIEN_ID, `AT spelling ${JSON.stringify(raw)} -> Wien`);
   }
   for (const x of [BERN_ID, 'st:8507000', 8507000, 'ch:1:sloid:7000']) assert.strictEqual(uicOf(x), '8507000', `uicOf(${JSON.stringify(x)})`);
-  assert.strictEqual(registryKeyOf('st:8507000'), 'ch:1:sloid:7000', 'registryKeyOf Swiss UIC');
-  assert.strictEqual(countryOf(8507000), 'ch', 'countryOf Swiss UIC');
-  assert.strictEqual(stationOfUic('8507000'), BERN_ID, 'stationOfUic string');
-  assert.strictEqual(stationOfUic(8507000), BERN_ID, 'stationOfUic number');
-  assert.strictEqual(stationOfUic('8014584'), null, 'stationOfUic foreign -> exact null');
-  assert.strictEqual(stationOfUic('x'), null, 'stationOfUic non-numeric -> exact null');
-  assert.strictEqual(stationOfUic(null), null, 'stationOfUic null -> exact null');
+  for (const [v, want, msg] of [
+    ['8507000', BERN_ID, 'stationOfUic string'], [8507000, BERN_ID, 'stationOfUic number'],
+    ['8014584', null, 'stationOfUic foreign -> exact null'], ['x', null, 'stationOfUic non-numeric -> exact null'], [null, null, 'stationOfUic null -> exact null'],
+  ] as const) assert.strictEqual(stationOfUic(v), want, msg);
 
-  assert.strictEqual(sameStation('st:8507000', BERN_ID), true, 'sameStation Bern UIC vs engine id');
-  assert.strictEqual(sameStation(8507000, 'ch:1:sloid:7000'), true, 'sameStation Bern number vs sloid');
-  assert.strictEqual(sameStation(BERN_ID, 'st:Parentch:1:sloid:7001'), false, 'sameStation distinct');
-  assert.strictEqual(sameStation(null, null), false, 'sameStation(null, null)');
-  assert.strictEqual(sameStation('x', 'x'), false, 'sameStation invalid ids');
+  for (const [a, b, want, msg] of [
+    ['st:8507000', BERN_ID, true, 'sameStation Bern UIC vs engine id'], [8507000, 'ch:1:sloid:7000', true, 'sameStation Bern number vs sloid'],
+    [BERN_ID, 'st:Parentch:1:sloid:7001', false, 'sameStation distinct'], [null, null, false, 'sameStation(null, null)'], ['x', 'x', false, 'sameStation invalid ids'],
+  ] as const) assert.strictEqual(sameStation(a, b), want, msg);
 
-  assert.strictEqual(uicOf(BERLIN_ID), null, 'uicOf Berlin null');
-  assert.strictEqual(uicOf(WIEN_ID), null, 'uicOf Wien null');
-  assert.strictEqual(countryOf(BERLIN_ID), 'de', 'countryOf Berlin');
-  assert.strictEqual(countryOf('at:49:1349:0:1'), 'at', 'countryOf Austrian quay');
-  assert.strictEqual(registryKeyOf(BERLIN_ID), 'de:11000:900003201', 'registryKeyOf Berlin');
-  assert.strictEqual(registryKeyOf('at:49:1349:0:1'), 'at:49:1349', 'registryKeyOf Austrian quay');
-
-  assert.strictEqual(stationId('st:Parent8014584'), 'st:Parent8014584', 'Konstanz-Petershausen engine id');
-  assert.strictEqual(stationId('8014584'), 'st:Parent8014584', 'Konstanz-Petershausen bare UIC');
-  assert.strictEqual(stationId('st:8014584'), 'st:Parent8014584', 'Konstanz-Petershausen st: UIC');
-  assert.strictEqual(countryOf('8014584'), 'de', 'DE country from 80* UIC');
-  assert.strictEqual(countryOf('st:Parent8101236'), 'at', 'AT country from 81* UIC');
-  assert.strictEqual(countryOf(8727100), 'fr', 'FR country from 87* UIC');
-  assert.strictEqual(countryOf(8300046), 'it', 'IT country from 83* UIC');
-  assert.strictEqual(uicOf('8014584'), null, 'foreign UIC uicOf -> exact null');
-  assert.strictEqual(registryKeyOf('8014584'), null, 'foreign UIC registryKeyOf -> exact null');
-  assert.strictEqual(stationId('st:someFeedsOwnId_17'), 'st:someFeedsOwnId_17', 'opaque engine id kept');
-  assert.strictEqual(countryOf('st:someFeedsOwnId_17'), null, 'opaque engine id country -> exact null');
-  assert.strictEqual(registryKeyOf('st:someFeedsOwnId_17'), null, 'opaque engine id registryKey -> exact null');
+  for (const [v, want, msg] of [
+    [BERLIN_ID, null, 'uicOf Berlin null'], [WIEN_ID, null, 'uicOf Wien null'], ['8014584', null, 'foreign UIC uicOf -> exact null'],
+  ] as const) assert.strictEqual(uicOf(v), want, msg);
+  for (const [v, want, msg] of [
+    [8507000, 'ch', 'countryOf Swiss UIC'], [BERLIN_ID, 'de', 'countryOf Berlin'], ['at:49:1349:0:1', 'at', 'countryOf Austrian quay'],
+    ['8014584', 'de', 'DE country from 80* UIC'], ['st:Parent8101236', 'at', 'AT country from 81* UIC'],
+    [8727100, 'fr', 'FR country from 87* UIC'], [8300046, 'it', 'IT country from 83* UIC'], ['st:someFeedsOwnId_17', null, 'opaque engine id country -> exact null'],
+  ] as const) assert.strictEqual(countryOf(v), want, msg);
+  for (const [v, want, msg] of [
+    ['st:8507000', 'ch:1:sloid:7000', 'registryKeyOf Swiss UIC'], [BERLIN_ID, 'de:11000:900003201', 'registryKeyOf Berlin'],
+    ['at:49:1349:0:1', 'at:49:1349', 'registryKeyOf Austrian quay'], ['8014584', null, 'foreign UIC registryKeyOf -> exact null'],
+    ['st:someFeedsOwnId_17', null, 'opaque engine id registryKey -> exact null'],
+  ] as const) assert.strictEqual(registryKeyOf(v), want, msg);
+  for (const [v, want, msg] of [
+    ['st:Parent8014584', 'st:Parent8014584', 'Konstanz-Petershausen engine id'], ['8014584', 'st:Parent8014584', 'Konstanz-Petershausen bare UIC'],
+    ['st:8014584', 'st:Parent8014584', 'Konstanz-Petershausen st: UIC'], ['st:someFeedsOwnId_17', 'st:someFeedsOwnId_17', 'opaque engine id kept'],
+  ] as const) assert.strictEqual(stationId(v), want, msg);
 
   assert.deepStrictEqual(spellingsOf('8507000'), [BERN_ID, 'st:8507000', '8507000'], 'spellingsOf Swiss UIC');
   assert.deepStrictEqual(spellingsOf(BERLIN_ID), [BERLIN_ID], 'spellingsOf German id');
@@ -92,34 +86,27 @@ const WIEN_ID = 'st:at:49:1349';
     assert.strictEqual(isStation(raw), false, `isStation rejects ${JSON.stringify(raw)}`);
   }
   for (const x of [BERN_ID, 'st:test', 8507000, BERLIN_ID]) assert.strictEqual(isStation(x), true, `isStation(${JSON.stringify(x)})`);
-  assert.strictEqual(isStationId(BERN_ID), true, 'isStationId Bern');
-  assert.strictEqual(isStationId(BERLIN_ID), true, 'isStationId Berlin');
-  assert.strictEqual(isStationId('st:ch:1:sloid:91187'), true, 'isStationId Swiss non-parent');
-  assert.strictEqual(isStationId('ch:1:sloid:7000'), false, 'isStationId bare sloid');
-  assert.strictEqual(isStationId('addr:1'), false, 'isStationId addr');
-  assert.strictEqual(isStationId('st:'), false, 'isStationId empty st:');
-  assert.strictEqual(isStationId(undefined), false, 'isStationId undefined');
+  for (const [v, want, msg] of [
+    [BERN_ID, true, 'isStationId Bern'], [BERLIN_ID, true, 'isStationId Berlin'], ['st:ch:1:sloid:91187', true, 'isStationId Swiss non-parent'],
+    ['ch:1:sloid:7000', false, 'isStationId bare sloid'], ['addr:1', false, 'isStationId addr'], ['st:', false, 'isStationId empty st:'], [undefined, false, 'isStationId undefined'],
+  ] as const) assert.strictEqual(isStationId(v), want, msg);
 
   for (const x of [BERN_ID, 'st:8507000', '8507000']) assert.strictEqual(stopKeyOf(x), '8507000', `stopKeyOf(${JSON.stringify(x)})`);
-  assert.strictEqual(stopKeyOf('st:ch:1:sloid:91187'), '8591187', 'stopKeyOf Swiss non-parent');
-  assert.strictEqual(stopKeyOf(BERLIN_ID), BERLIN_ID, 'stopKeyOf Berlin');
-  assert.strictEqual(stopKeyOf('st:Parent8014586'), 'st:Parent8014586', 'stopKeyOf Konstanz');
-  assert.strictEqual(stopKeyOf('st:Parentch:1:sloid:1101535'), 'st:Parentch:1:sloid:1101535', 'stopKeyOf 6-digit sloid');
-  assert.strictEqual(stopKeyOf(null), '', 'stopKeyOf null');
-  assert.strictEqual(stopKeyOf(''), '', 'stopKeyOf empty');
-  assert.strictEqual(stopKeyOf('x1'), 'x1', 'stopKeyOf unknown key kept');
+  for (const [v, want, msg] of [
+    ['st:ch:1:sloid:91187', '8591187', 'stopKeyOf Swiss non-parent'], [BERLIN_ID, BERLIN_ID, 'stopKeyOf Berlin'],
+    ['st:Parent8014586', 'st:Parent8014586', 'stopKeyOf Konstanz'], ['st:Parentch:1:sloid:1101535', 'st:Parentch:1:sloid:1101535', 'stopKeyOf 6-digit sloid'],
+    [null, '', 'stopKeyOf null'], ['', '', 'stopKeyOf empty'], ['x1', 'x1', 'stopKeyOf unknown key kept'],
+  ] as const) assert.strictEqual(stopKeyOf(v), want, msg);
   for (const id of [BERN_ID, BERLIN_ID, WIEN_ID, 'st:Parent8014586']) {
     assert.strictEqual(sameStation(stopKeyOf(id), id), true, `stopKeyOf round-trip ${id}`);
     assert.strictEqual(engineIdsOf(stopKeyOf(id))[0], id, `engineIdsOf(stopKeyOf(${id}))[0]`);
   }
-  assert.deepStrictEqual(engineIdsOf('8507000'), [BERN_ID, 'st:ch:1:sloid:7000'], 'engineIdsOf Swiss string UIC');
-  assert.deepStrictEqual(engineIdsOf(8507000), [BERN_ID, 'st:ch:1:sloid:7000'], 'engineIdsOf Swiss number UIC');
-  assert.deepStrictEqual(engineIdsOf(BERLIN_ID), [BERLIN_ID], 'engineIdsOf Berlin');
-  assert.deepStrictEqual(engineIdsOf('st:Parent8014586'), ['st:Parent8014586'], 'engineIdsOf Konstanz');
-  assert.deepStrictEqual(engineIdsOf('st:ch:1:sloid:91187'), ['st:ch:1:sloid:91187'], 'engineIdsOf Swiss non-parent');
-  assert.deepStrictEqual(engineIdsOf(''), [], 'engineIdsOf empty');
-  assert.deepStrictEqual(engineIdsOf('addr:1'), [], 'engineIdsOf address');
-  assert.deepStrictEqual(engineIdsOf(null), [], 'engineIdsOf null');
+  for (const [v, want, msg] of [
+    ['8507000', [BERN_ID, 'st:ch:1:sloid:7000'], 'engineIdsOf Swiss string UIC'], [8507000, [BERN_ID, 'st:ch:1:sloid:7000'], 'engineIdsOf Swiss number UIC'],
+    [BERLIN_ID, [BERLIN_ID], 'engineIdsOf Berlin'], ['st:Parent8014586', ['st:Parent8014586'], 'engineIdsOf Konstanz'],
+    ['st:ch:1:sloid:91187', ['st:ch:1:sloid:91187'], 'engineIdsOf Swiss non-parent'], ['', [], 'engineIdsOf empty'],
+    ['addr:1', [], 'engineIdsOf address'], [null, [], 'engineIdsOf null'],
+  ] as const) assert.deepStrictEqual(engineIdsOf(v), want, msg);
 }
 
 // ---- stored forms compatibility ----
