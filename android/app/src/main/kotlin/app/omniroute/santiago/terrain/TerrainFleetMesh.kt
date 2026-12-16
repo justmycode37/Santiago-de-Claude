@@ -1,5 +1,9 @@
 package app.omniroute.santiago.terrain
 
+import app.omniroute.santiago.bridges.DeckIndex
+import app.omniroute.santiago.bridges.metres
+import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.map.vehicleWindow
 import app.omniroute.santiago.map.Body
 import app.omniroute.santiago.map.VEHICLE_DIM_MS
 import app.omniroute.santiago.map.VEHICLE_EXPIRE_MS
@@ -13,6 +17,8 @@ import app.omniroute.santiago.kante.lon
 import kante.v1.Mode
 import kante.v1.Vehicle
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.round
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -30,6 +36,17 @@ internal object TerrainFleetRules {
         zoom < 16.0 -> 2600.0
         zoom < 17.0 -> 1500.0
         else -> 900.0
+    }
+
+    /** Keep the subscription stable while dragging within a few city blocks or orbiting. */
+    fun area(cam: TerrainCamera, frame: WorldFrame): kante.v1.BBox? {
+        if (!visible(cam)) return null
+        val r = radius(cam.zoom)
+        val step = frame.z(r * 0.5, 0.0)
+        val lat = frame.lat(round(cam.targetY / step) * step)
+        val lon = frame.lon(round(cam.targetX / step) * step)
+        if (lat !in 45.3..48.3 || lon !in 5.3..11.0) return null
+        return vehicleWindow(coord(lat, lon), r * 1.65)
     }
 
     fun maxVehicles(lowMemory: Boolean) = if (lowMemory) 40 else 120
@@ -177,6 +194,7 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
         entries: List<FleetEntry>, frame: WorldFrame, cam: TerrainCamera, matrix: FloatArray,
         height: (lon: Double, lat: Double, rail: Boolean) -> Double?, engineNow: Double, nowMs: Long, carLimit: Int = maxCars,
         underground: ((lon: Double, lat: Double) -> Boolean)? = null,
+        decks: DeckIndex? = null,
     ): Boolean {
         triangleVertices = 0
         lineVertices = 0
@@ -209,7 +227,7 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
             val cy = frame.y(j[0])
             val stretch = Mercator.stretch(j[0])
             if (hypot(cx - cam.targetX, cy - cam.targetY) > radius * 1.25 * stretch) continue
-            if (!joints(entry, frame, height)) continue
+            if (!joints(entry, frame, height, decks)) continue
             val width = run {
                 val minimum = 3.0 * cam.unitsPerDp / stretch
                 max(body.width, minimum)
@@ -246,10 +264,12 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
     }
 
     /** World positions of the joints; a joint over unloaded land borrows its neighbours' height. */
-    private fun joints(entry: FleetEntry, frame: WorldFrame, height: (Double, Double, Boolean) -> Double?): Boolean {
+    private fun joints(entry: FleetEntry, frame: WorldFrame, height: (Double, Double, Boolean) -> Double?, decks: DeckIndex?): Boolean {
         val n = entry.motion.body.cars + 1
         if (n > wx.size) return false
         val j = entry.joints
+        val mode = entry.motion.vehicle.line.mode
+        val onDeck = decks != null && (entry.rail || mode == Mode.MODE_BUS || mode == Mode.MODE_ON_DEMAND)
         var known = 0
         var sum = 0.0
         for (i in 0 until n) {
@@ -258,7 +278,17 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
             if (!lat.isFinite() || !lon.isFinite()) return false
             wx[i] = frame.x(lon)
             wy[i] = frame.y(lat)
-            val h = height(lon, lat, entry.rail)?.takeIf { it.isFinite() }
+            // Match the direction of this part of the train, including on curved approaches.
+            // A boat passing under a road bridge must never climb onto its deck.
+            val deck = if (onDeck && n > 1) {
+                val a = 2 + 2 * max(i - 1, 0)
+                val b = 2 + 2 * min(i + 1, n - 1)
+                val dx = (j[a + 1] - j[b + 1]) * cos(Math.toRadians(lat))
+                val dy = j[a] - j[b]
+                if (dx == 0.0 && dy == 0.0) null else
+                    decks.metres(lon, lat, entry.rail, Math.toDegrees(atan2(dx, dy)))
+            } else null
+            val h = deck ?: height(lon, lat, entry.rail)?.takeIf { it.isFinite() }
             if (h != null) {
                 wz[i] = frame.z(h, wy[i])
                 sum += wz[i]

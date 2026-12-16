@@ -5,6 +5,7 @@ import app.omniroute.santiago.bridges.BridgeGround
 import app.omniroute.santiago.bridges.BridgeMesh
 import app.omniroute.santiago.bridges.BridgeScene
 import app.omniroute.santiago.bridges.BridgeSource
+import app.omniroute.santiago.bridges.DeckIndex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +91,8 @@ internal class BridgeLayer(
     private var job: Job? = null
     private var revision = 0
     private var solids: List<TerrainSolid> = emptyList()
+    @Volatile var decks: DeckIndex? = null
+        private set
 
     @Synchronized
     fun want(camera: TerrainCamera, demZoom: Int, demVersion: Int, compact: Boolean): List<TerrainSolid> {
@@ -100,6 +103,7 @@ internal class BridgeLayer(
         wanted = window
         if (window == null || current?.overlaps(window) != true || (compact && current?.compact == false)) {
             solids = emptyList()
+            decks = null
             current = null
         }
         if (window == null || current == window) return solids
@@ -108,12 +112,14 @@ internal class BridgeLayer(
             val x = window.x
             val y = window.y
             val r = window.radius
+            var index: DeckIndex? = null
             val meshes = try {
                 builder.meshes(frame.lon(x - r), frame.lat(y - r), frame.lon(x + r), frame.lat(y + r),
                     BridgeGround { lon, lat -> ground(frame.x(lon), frame.y(lat), demZoom) }, bridgeFrame,
                     nearLon = frame.lon(x), nearLat = frame.lat(y),
                     maxBridges = if (compact) 100 else 300,
-                    maxBytes = if (compact) 768L * 1024 else 3L * 1024 * 1024)
+                    maxBytes = if (compact) 768L * 1024 else 3L * 1024 * 1024,
+                    onDeckIndex = { index = it })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -126,6 +132,7 @@ internal class BridgeLayer(
                 if (revision != version) return@launch
                 current = window
                 solids = prepared
+                decks = index
             }
             requestRender()
         }

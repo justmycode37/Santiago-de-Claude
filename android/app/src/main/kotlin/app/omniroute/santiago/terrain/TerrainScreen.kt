@@ -94,6 +94,12 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.MapTrail
 import app.omniroute.santiago.ui.tr
+import app.omniroute.santiago.map.VEHICLE_DIM_MS
+import app.omniroute.santiago.map.VEHICLE_EXPIRE_MS
+import kante.v1.BBox
+import kante.v1.VehiclesResponse
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.delay
 import kante.v1.Coord
 import kante.v1.Journey
 import kotlinx.coroutines.Dispatchers
@@ -163,6 +169,8 @@ fun TerrainScreen(
     onCameraChange: ((center: Coord, zoom: Double, bearing: Double) -> Unit)? = null,
     buildings: Boolean = true,
     onBoard: Boolean = false,
+    traffic: VehiclesResponse? = null,
+    onTrafficBounds: ((BBox?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -223,7 +231,18 @@ fun TerrainScreen(
         }
     }
     LaunchedEffect(paths) { scene.paths = paths }
+    val window = if (onTrafficBounds != null && error == null && glOk) TerrainFleetRules.area(camera, frame) else null
+    LaunchedEffect(window, onTrafficBounds != null) { onTrafficBounds?.invoke(window) }
+    // Repaint even a parked fleet on a lost connection so it dims, then disappears.
+    LaunchedEffect(traffic, window != null) {
+        if (window == null || traffic == null) return@LaunchedEffect
+        delay(VEHICLE_DIM_MS + 100)
+        scene.requestRender()
+        delay(VEHICLE_EXPIRE_MS - VEHICLE_DIM_MS)
+        scene.requestRender()
+    }
     SideEffect {
+        scene.traffic = traffic.takeIf { window != null }
         scene.buildings = buildings
         scene.buildingsSaver = dataSaver || onBoard
         scene.camera = camera
@@ -320,11 +339,19 @@ fun TerrainScreen(
                     setRenderer(TerrainRenderer(scene) { msg -> post { error = msg } })
                     renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
                     scene.requestRender = { requestRender() }
+                    // One outstanding frame at most. Keep the surface idle when all rides stop.
+                    val posted = AtomicBoolean()
+                    val next = Runnable { posted.set(false); scene.requestRender() }
+                    scene.requestMotionFrame = {
+                        if (posted.compareAndSet(false, true)) {
+                            if (!postDelayed(next, if (scene.lowMemory) 65L else 32L)) posted.set(false)
+                        }
+                    }
                     view = this
                 }
             },
             modifier = Modifier.fillMaxSize(),
-            onRelease = { it.onPause(); scene.requestRender = {} },
+            onRelease = { it.onPause(); scene.requestRender = {}; scene.requestMotionFrame = {} },
         )
 
         val viewDescription = tr("3D terrain view. Drag to move, pinch to zoom, twist to turn, drag two fingers up or down to tilt.")

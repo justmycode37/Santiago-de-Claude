@@ -85,6 +85,7 @@ internal class TerrainFleet(
         vehicles: List<kante.v1.Vehicle>, engineTime: Int?, frame: WorldFrame, camera: TerrainCamera, matrix: FloatArray,
         height: (lon: Double, lat: Double, rail: Boolean) -> Double?, nowMs: Long, lowMemory: Boolean,
         underground: ((lon: Double, lat: Double) -> Boolean)? = null,
+        decks: app.omniroute.santiago.bridges.DeckIndex? = null,
     ): Boolean {
         if (vehicles.isEmpty() || !TerrainFleetRules.visible(camera)) return false
         return try {
@@ -96,7 +97,7 @@ internal class TerrainFleet(
             val cap = TerrainFleetRules.maxCars(lowMemory)
             val mesh = geometry?.takeIf { it.maxCars == cap } ?: TerrainFleetGeometry(cap).also { geometry = it }
             val animating = mesh.build(entries, frame, camera, matrix, height, engineNow(), nowMs,
-                underground = underground)
+                underground = underground, decks = decks)
             if (mesh.triangleVertices == 0) return animating
             if (!ensureGl()) return false
             render(mesh, matrix)

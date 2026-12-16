@@ -201,10 +201,12 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
     val fix = model.fix
     val mapBounds = model.bounds
     val exploring = model.explorer.active
-    val trafficBounds = model.explorer.queryBounds(mapBounds)
+    var terrainBounds by remember(model.terrainOpen) { mutableStateOf<BBox?>(null) }
+    val trafficBounds = if (model.terrainOpen) terrainBounds else model.explorer.queryBounds(mapBounds)
     val overlays = model.settings.overlays && model.destination == null && model.zoom >= 12.5 &&
         !enteringPin && panel != Panel.FollowRide && panel !is Panel.Search
-    val live = exploring || (prefs.liveVehicles && model.zoom >= 10.2 && !sports && !hiking)
+    val live = if (model.terrainOpen) prefs.liveVehicles && terrainBounds != null
+        else exploring || (prefs.liveVehicles && model.zoom >= 10.2 && !sports && !hiking)
     val home = panel == null && !enteringPin
     val showBar = home || panel == Panel.Results || exploring
     var barHeight by remember { mutableStateOf(104.dp) }
@@ -307,7 +309,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 trip = model.trip.takeIf { panel is Panel.TripInfo },
                 userLocation = guidance?.position ?: fix?.point, heading = guidance?.bearing ?: model.heading,
                 accuracy = guidance?.accuracyM ?: fix?.accuracy,
-                vehicles = if (live) model.live?.vehiclesList.orEmpty() else emptyList(),
+                vehicles = if (live && !model.terrainOpen) model.live?.vehiclesList.orEmpty() else emptyList(),
                 places = overlayPins, camera = model.camera, topInset = status + top, bottomInset = bottom,
                 onTap = ::tapped, onPlace = ::select, onVehicle = { if (!enteringPin) model.inspectVehicle(it) },
                 onViewport = { box, zoom -> model.bounds = box; model.zoom = zoom },
@@ -401,6 +403,8 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                     onBack = { model.terrainOpen = false }, modifier = Modifier.fillMaxSize(),
                     initialPitch = model.tilt.takeIf { it > 10.0 } ?: 55.0,
                     buildings = prefs.buildings3d, onBoard = guidance?.onBoard == true,
+                    traffic = if (live) model.live else null,
+                    onTrafficBounds = if (prefs.liveVehicles) { area -> terrainBounds = area } else null,
                     onSatelliteChange = model::selectMap,
                     onCameraChange = { point, zoom, heading ->
                         model.move(point, zoom, heading, model.tilt, animate = false)

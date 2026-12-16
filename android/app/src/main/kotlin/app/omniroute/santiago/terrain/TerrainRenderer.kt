@@ -7,6 +7,7 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.os.SystemClock
+import kante.v1.VehiclesResponse
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,8 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
     @Volatile var paths: List<TerrainPath> = emptyList()
         set(value) { field = value; pathsVersion.incrementAndGet() }
     @Volatile var requestRender: () -> Unit = {}
+    @Volatile var requestMotionFrame: () -> Unit = {}
+    @Volatile var traffic: VehiclesResponse? = null
 
     val pathsVersion = AtomicInteger()
     val demVersion = AtomicInteger()
@@ -111,6 +114,8 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
 
     fun close() {
         requestRender = {}
+        requestMotionFrame = {}
+        traffic = null
         elevation.close()
         imagery.close()
         buildingSource.close()
@@ -180,6 +185,7 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
     private var uLine = IntArray(0)
     private var uSky = -1
     private val buildingDraw = BuildingDraw()
+    private val fleet = TerrainFleet()
     private var buildingTrim = false
     private var recentCamera: TerrainCamera? = null
     private var movingUntil = 0L
@@ -189,6 +195,7 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         // A new context: every handle of the old one is gone. CPU-side data stays.
         tiles.clear()
         buildingDraw.onSurfaceCreated()
+        fleet.onSurfaceCreated()
         grayTexture = 0; ibo = 0; iboGrid = -1; lineVbo = 0; linePaths = -1; lineDem = -1; skyVbo = 0
         failed = false
         terrainProgram = program(TerrainShaders.TERRAIN_VERTEX, TerrainShaders.TERRAIN_FRAGMENT, listOf("aPos", "aUv", "aNormal"))
@@ -372,6 +379,13 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
 
         if (drawBuildings(cam, zd, coverage, view)) pending = true
+        scene.traffic?.let { traffic ->
+            val frame = scene.frame
+            val moving = fleet.draw(traffic.vehiclesList, traffic.t, frame, cam, matrix,
+                height = { lon, lat, _ -> scene.heights.metres(frame.x(lon), frame.y(lat), zd) },
+                nowMs = SystemClock.elapsedRealtime(), lowMemory = scene.lowMemory, decks = scene.bridges.decks)
+            if (moving && !pending && !animating) scene.requestMotionFrame()
+        }
         drawLines(cam, zd, coverage)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         evict(keys.toHashSet())

@@ -1,6 +1,10 @@
 package app.omniroute.santiago.terrain
 
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.bridges.RealBridge
+import app.omniroute.santiago.bridges.DeckIndex
+import app.omniroute.santiago.bridges.DeckProfile
+import app.omniroute.santiago.map.contains
 import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.Vehicle
@@ -30,6 +34,35 @@ class TerrainFleetTest {
         TerrainFleetMotions().update(v.toList(), 130, 47.3715, 8.54, 900.0, 120, received)
 
     private val flat: (Double, Double, Boolean) -> Double? = { _, _, _ -> ground }
+
+    @Test fun streamWindowIsStableOnRotationAndStopsOnZoomOut() {
+        val cam = camera()
+        val a = requireNotNull(TerrainFleetRules.area(cam, frame))
+        assertTrue(a.contains(coord(47.3715, 8.54)))
+        assertEquals(a, TerrainFleetRules.area(cam.rotateBy(87.0).panBy(1.0, 1.0), frame))
+        assertEquals(null, TerrainFleetRules.area(camera(zoom = 14.99), frame))
+        assertEquals(null, TerrainFleetRules.area(camera(pitch = 0.0), frame))
+        assertFalse(a == TerrainFleetRules.area(camera(lat = 47.39), frame))
+    }
+
+    @Test fun roadBridgeLiftsABusButNotTheBoatBeneathItOrACrossingBus() {
+        val cam = camera()
+        fun street(along: Boolean): DeckIndex {
+            val lon = if (along) doubleArrayOf(8.54, 8.54) else doubleArrayOf(8.539, 8.541)
+            val lat = if (along) doubleArrayOf(47.37, 47.373) else doubleArrayOf(47.3715, 47.3715)
+            val b = RealBridge(1, "road", null, lon, lat, doubleArrayOf(414.0, 414.0), doubleArrayOf(0.0, 334.0))
+            return DeckIndex.Builder().apply { add(b, DeckProfile(false, false, false) { 414.0 }) }.build()
+        }
+        fun lowest(mode: Mode, along: Boolean): Double {
+            val mesh = TerrainFleetGeometry()
+            mesh.build(entries(vehicle(mode)), frame, cam, matrix(cam), flat, 130.0, 1000, decks = street(along))
+            assertTrue(mesh.triangleVertices > 0)
+            return (0 until mesh.triangleVertices).minOf { mesh.triangles[it * TerrainFleetGeometry.STRIDE + 2] }.toDouble()
+        }
+        assertEquals(frame.z(414.0, cam.targetY), lowest(Mode.MODE_BUS, true), 0.06)
+        assertEquals(frame.z(ground, cam.targetY), lowest(Mode.MODE_BUS, false), 0.06)
+        assertEquals(frame.z(ground, cam.targetY), lowest(Mode.MODE_BOAT, true), 0.06)
+    }
 
     @Test fun showsBodiesOnlyInACloseTiltedView() {
         assertTrue(TerrainFleetRules.visible(camera()))
