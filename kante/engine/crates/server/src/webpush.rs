@@ -128,11 +128,37 @@ impl Vapid {
     }
 }
 
-/// `https://host[:port]` of an https address (a push service's origin: the token's audience).
-fn origin(url: &str) -> Option<String> {
-    let rest = url.strip_prefix("https://")?;
-    let host = rest.split(['/', '?', '#']).next()?;
-    (!host.is_empty() && !host.contains('@')).then(|| format!("https://{}", host.to_ascii_lowercase()))
+/// The host of an https address, lower case, if it is one a message may be posted to: parsed as a URI (`http::Uri`),
+/// https, no user name or password, no port but 443, a host of DNS labels (letters, digits, '-' inside; no IP
+/// address, no empty label).
+fn host_of(url: &str) -> Option<String> {
+    let uri: axum::http::Uri = url.parse().ok()?;
+    if uri.scheme_str() != Some("https") {
+        return None;
+    }
+    let auth = uri.authority()?;
+    let host = auth.host().to_ascii_lowercase();
+    // (the authority as written: "host" or "host:443", nothing else; '@' is a user, any other port is not the service's)
+    let written = auth.as_str().to_ascii_lowercase();
+    if written != host && written != format!("{host}:443") {
+        return None;
+    }
+    let label = |l: &str| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    let labels: Vec<&str> = host.split('.').collect();
+    // (the last label a name, not a number: no IP address)
+    let named = labels.last().is_some_and(|l| l.bytes().any(|b| b.is_ascii_alphabetic()));
+    (host.len() <= 253 && labels.len() >= 2 && named && labels.iter().all(|l| label(l))).then_some(host)
+}
+
+/// `https://host` of a push service's address (the VAPID token's audience, and all that is logged of an address:
+/// its path and query are the subscription's secret).
+pub fn origin(url: &str) -> Option<String> {
+    host_of(url).map(|h| format!("https://{h}"))
+}
+
+/// Whether `host` is one of PUSH_HOSTS or a host under one.
+fn known(host: &str) -> bool {
+    PUSH_HOSTS.iter().any(|h| host == *h || host.strip_suffix(h).is_some_and(|sub| sub.ends_with('.')))
 }
 
 /// A browser's push subscription (PushSubscription: its endpoint, and its keys as `getKey()` gives them, base64url).
@@ -152,9 +178,8 @@ impl Subscription {
         if self.endpoint.len() > 1024 || self.endpoint.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Some("endpoint is not an address");
         }
-        let Some(origin) = origin(&self.endpoint) else { return Some("endpoint must be an https address") };
-        let host = origin["https://".len()..].split(':').next().unwrap_or("");
-        if !PUSH_HOSTS.iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))) {
+        let Some(host) = host_of(&self.endpoint) else { return Some("endpoint must be an https address (no user, no port)") };
+        if !known(&host) {
             return Some("endpoint is not a known push service");
         }
         if B64.decode(self.p256dh.trim_end_matches('=')).map_or(true, |k| k.len() != 65 || k[0] != 4) {
@@ -360,6 +385,7 @@ mod tests {
         assert!(v.verify(t));
         let claims: serde_json::Value = serde_json::from_slice(&b(t.split('.').nth(1).unwrap())).unwrap();
         assert_eq!(claims["aud"], "https://fcm.googleapis.com");
+        assert_eq!(origin("https://Web.Push.Apple.com:443/QGx?token=secret").as_deref(), Some("https://web.push.apple.com"), "the origin alone: no path, no query");
         assert_eq!(claims["exp"], 1_800_000_000 + TOKEN_S);
         assert_eq!(claims["sub"], "mailto:ops@example.org");
         // the same token for the same push service while it has more than an hour left; a new one after
@@ -376,7 +402,24 @@ mod tests {
         for endpoint in ["https://web.push.apple.com/QGx", "https://updates.push.services.mozilla.com/wpush/v2/gA", "https://wns2-par02p.notify.windows.com/w/?token=x"] {
             assert_eq!(Subscription { endpoint: endpoint.into(), ..ok.clone() }.problem(), None, "{endpoint}");
         }
-        for endpoint in ["http://fcm.googleapis.com/x", "https://evil.example/fcm.googleapis.com", "https://fcm.googleapis.com.evil.example/x", "https://127.0.0.1/x", "https://user@fcm.googleapis.com/x", "https://xfcm.googleapis.com/x"] {
+        assert_eq!(Subscription { endpoint: "https://FCM.googleapis.com:443/fcm/send/abc".into(), ..ok.clone() }.problem(), None, "the default port");
+        for endpoint in [
+            "http://fcm.googleapis.com/x",
+            "https://evil.example/fcm.googleapis.com",
+            "https://fcm.googleapis.com.evil.example/x",
+            "https://127.0.0.1/x",
+            "https://user@fcm.googleapis.com/x",
+            "https://user:pw@fcm.googleapis.com/x",
+            "https://xfcm.googleapis.com/x",
+            "https://fcm.googleapis.com:8443/x",
+            "https://fcm.googleapis.com:/x",
+            "https://a..fcm.googleapis.com/x",
+            "https://.fcm.googleapis.com/x",
+            "https://-a.fcm.googleapis.com/x",
+            "https://a_b.fcm.googleapis.com/x",
+            "https://[::1]/fcm.googleapis.com",
+            "fcm.googleapis.com/x",
+        ] {
             assert!(Subscription { endpoint: endpoint.into(), ..ok.clone() }.problem().is_some(), "{endpoint}");
         }
         assert!(Subscription { auth: "AAAA".into(), ..ok.clone() }.problem().is_some());
