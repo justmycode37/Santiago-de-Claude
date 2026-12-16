@@ -12,17 +12,10 @@ impl Hasher128 {
     #[inline]
     pub fn u64(&mut self, v: u64) {
         self.0 = (self.0 ^ v).wrapping_mul(0x0000_0100_0000_01b3);
-        let z = v.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        self.1 = (self.1 ^ z.rotate_left(17)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        self.1 = (self.1 ^ v.wrapping_add(0x9e37_79b9_7f4a_7c15).rotate_left(17)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     }
-    #[inline]
-    pub fn u32(&mut self, v: u32) {
-        self.u64(v as u64);
-    }
-    #[inline]
-    pub fn i32(&mut self, v: i32) {
-        self.u64(v as u32 as u64);
-    }
+    #[inline] pub fn u32(&mut self, v: u32) { self.u64(v as u64); }
+    #[inline] pub fn i32(&mut self, v: i32) { self.u64(v as u32 as u64); }
     /// The length, then the bytes eight at a time.
     #[inline]
     pub fn bytes(&mut self, b: &[u8]) {
@@ -31,17 +24,12 @@ impl Hasher128 {
             self.u64(c.iter().fold(0u64, |acc, &b| (acc << 8) | b as u64));
         }
     }
-    #[inline]
-    pub fn str(&mut self, s: &str) {
-        self.bytes(s.as_bytes());
-    }
+    #[inline] pub fn str(&mut self, s: &str) { self.bytes(s.as_bytes()); }
     #[inline]
     pub fn finish(self) -> [u64; 2] {
         let mix = |mut x: u64| {
-            x ^= x >> 30;
-            x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            x ^= x >> 27;
-            x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
+            x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
             x ^ (x >> 31)
         };
         [mix(self.0), mix(self.1)]
@@ -54,15 +42,11 @@ mod tests {
 
     #[test]
     fn the_same_input_gives_the_same_hash() {
-        let h = |f: &dyn Fn(&mut Hasher128)| {
-            let mut h = Hasher128::new(7);
-            f(&mut h);
-            h.finish()
-        };
-        assert_eq!(h(&|h| h.str("Bern")), h(&|h| h.bytes(b"Bern")));
-        assert_ne!(h(&|h| h.str("Bern")), h(&|h| h.str("Bern ")));
+        let h = |f: fn(&mut Hasher128)| { let mut h = Hasher128::new(7); f(&mut h); h.finish() };
+        assert_eq!(h(|h| h.str("Bern")), h(|h| h.bytes(b"Bern")));
+        assert_ne!(h(|h| h.str("Bern")), h(|h| h.str("Bern ")));
         // the length is hashed: chunks that fold to the same word differ by it
-        assert_ne!(h(&|h| h.bytes(&[0])), h(&|h| h.bytes(&[0, 0])));
+        assert_ne!(h(|h| h.bytes(&[0])), h(|h| h.bytes(&[0, 0])));
         assert_ne!(Hasher128::new(1).finish(), Hasher128::new(2).finish());
     }
 }

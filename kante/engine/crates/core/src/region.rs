@@ -233,6 +233,21 @@ pub struct LiveSource {
     pub off_env: &'static str,
 }
 
+impl LiveSource {
+    #[allow(clippy::too_many_arguments)]
+    const fn new(
+        id: &'static str, feed: &'static str, format: &'static str, url: &'static str, credit: &'static str,
+        key: &'static [(&'static str, &'static str)], poll: (u32, u32, u32), check_version: bool,
+        envs: [&'static str; 3],
+    ) -> Self {
+        Self {
+            id, feed, format, url, credit, key,
+            poll: PollLimits { interval_s: poll.0, min_interval_s: poll.1, per_day: poll.2 },
+            check_version, replay_env: envs[0], url_env: envs[1], off_env: envs[2],
+        }
+    }
+}
+
 /// The polling limits of a live source ([`LiveSource::poll`]): what its publisher allows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PollLimits {
@@ -245,15 +260,11 @@ pub struct PollLimits {
 }
 
 /// Every live source of the table, in its order: what the bits of `TripLive::sources` stand for ([`live_bit`]).
-pub fn live_sources() -> impl Iterator<Item = &'static LiveSource> {
-    ALL.iter().flat_map(|r| r.live.iter())
-}
+pub fn live_sources() -> impl Iterator<Item = &'static LiveSource> { ALL.iter().flat_map(|r| r.live.iter()) }
 
 /// The bit of `TripLive::sources` that says live source `id` reported (its place in [`live_sources`]): the Swiss
 /// SIRI-ET 1 (`SOURCE_SIRI_ET`), the Swiss GTFS-RT 2 (`SOURCE_GTFS_RT`), then the others. `0`: no such source.
-pub fn live_bit(id: &str) -> u8 {
-    live_sources().position(|l| l.id == id).filter(|&i| i < 8).map_or(0, |i| 1 << i)
-}
+pub fn live_bit(id: &str) -> u8 { live_sources().position(|l| l.id == id).filter(|&i| i < 8).map_or(0, |i| 1 << i) }
 
 /// What a region can have (`Region::features`, and per region in the API's `Meta.regions[].features`): the engine
 /// lists one for a region when the region can have it *and* the data for it is loaded. The app hides what a region
@@ -307,15 +318,13 @@ pub struct SearchPolicy {
 
 impl SearchPolicy {
     pub const DEFAULT: Self = Self {
-        streets_by_postcode: false,
-        house_merge_m: 100.,
-        map_number_spelling: false,
-        unnamed_services: false,
-        postcode_digits: None,
-        municipal_titles: false,
-        allow_register_failure: false,
-        file_groups: &[],
-        large_map_cuts: &[],
+        streets_by_postcode: false, house_merge_m: 100., map_number_spelling: false, unnamed_services: false,
+        postcode_digits: None, municipal_titles: false, allow_register_failure: false, file_groups: &[], large_map_cuts: &[],
+    };
+
+    /// Shared baseline for Germany and Austria's register-backed place indexes.
+    const DACH: Self = Self {
+        streets_by_postcode: true, house_merge_m: 50., map_number_spelling: true, unnamed_services: true, ..Self::DEFAULT
     };
 }
 
@@ -377,18 +386,19 @@ pub struct Region {
 }
 
 impl Region {
+    const EMPTY: Self = Self {
+        id: "", name: "", countries: &[], bounds: [0.0; 4], feeds: &[], colours: &[], registries: &[], live: &[],
+        extracts: &[], registers: &[], terrain: &[], search: &[], calendar: &[], fares: &[], fare_networks: &[],
+        occupancy: &[], search_policy: SearchPolicy::DEFAULT, inland: None, features: &[], credits: &[],
+    };
+
     /// Its raw inputs beside the feeds, by kind: "registry", "extract", "register", "terrain", "search", "calendar",
     /// "fares", "occupancy".
     pub fn sources(&self) -> [(&'static str, &'static [Source]); 8] {
         [
-            ("registry", self.registries),
-            ("extract", self.extracts),
-            ("register", self.registers),
-            ("terrain", self.terrain),
-            ("search", self.search),
-            ("calendar", self.calendar),
-            ("fares", self.fares),
-            ("occupancy", self.occupancy),
+            ("registry", self.registries), ("extract", self.extracts), ("register", self.registers),
+            ("terrain", self.terrain), ("search", self.search), ("calendar", self.calendar),
+            ("fares", self.fares), ("occupancy", self.occupancy),
         ]
     }
 
@@ -403,9 +413,7 @@ impl Region {
     /// Every credit line of it, each once, in the table's order.
     pub fn credit_lines(&self) -> Vec<&'static str> {
         dedup_credits(
-            self.credits
-                .iter()
-                .copied()
+            self.credits.iter().copied()
                 .chain(self.feeds.iter().map(|f| f.credit))
                 .chain(self.colours.iter().map(|c| c.credit))
                 .chain(self.live.iter().map(|l| l.credit))
@@ -416,11 +424,7 @@ impl Region {
 
 fn dedup_credits(it: impl Iterator<Item = &'static str>) -> Vec<&'static str> {
     let mut out = Vec::new();
-    for c in it {
-        if !c.is_empty() && !out.contains(&c) {
-            out.push(c);
-        }
-    }
+    for c in it { if !c.is_empty() && !out.contains(&c) { out.push(c); } }
     out
 }
 
@@ -431,9 +435,7 @@ pub const DEFAULT: &str = "ch";
 /// The environment variable that names the regions when `--regions` does not.
 pub const ENV: &str = "KANTE_REGIONS";
 
-pub fn by_id(id: &str) -> Option<&'static Region> {
-    ALL.iter().copied().find(|r| r.id == id)
-}
+pub fn by_id(id: &str) -> Option<&'static Region> { ALL.iter().copied().find(|r| r.id == id) }
 
 /// The regions a list names ("ch,de,at"; spaces and empty items are passed over), in the table's order, each once.
 pub fn parse(list: &str) -> Result<Vec<&'static Region>, String> {
@@ -441,9 +443,7 @@ pub fn parse(list: &str) -> Result<Vec<&'static Region>, String> {
     if let Some(bad) = ids.iter().find(|id| by_id(id).is_none()) {
         return Err(format!("no region {bad:?} (regions: {})", ALL.iter().map(|r| r.id).collect::<Vec<_>>().join(", ")));
     }
-    if ids.is_empty() {
-        return Err("no region named".to_string());
-    }
+    if ids.is_empty() { return Err("no region named".to_string()); }
     Ok(ALL.iter().copied().filter(|r| ids.contains(&r.id)).collect())
 }
 
@@ -456,10 +456,7 @@ pub fn select(option: Option<&str>) -> Result<Vec<&'static Region>, String> {
 /// The number a region's territory has in the timetable ([`Region::inland`]; `kante_core::inland_of`): its place in
 /// [`ALL`], from 1; 0 for a region without the rule. Fifteen at most (a test holds the table to that).
 pub fn inland_code(region: &Region) -> u8 {
-    match (region.inland, ALL.iter().position(|r| r.id == region.id)) {
-        (Some(_), Some(i)) => i as u8 + 1,
-        _ => 0,
-    }
+    match (region.inland, ALL.iter().position(|r| r.id == region.id)) { (Some(_), Some(i)) => i as u8 + 1, _ => 0 }
 }
 
 /// The region and the table's line of a timetable feed.
@@ -468,15 +465,11 @@ pub fn of_feed(feed_id: &str) -> Option<(&'static Region, &'static FeedSource)> 
 }
 
 /// The region a country belongs to ("li": Switzerland's).
-pub fn of_country(code: &str) -> Option<&'static Region> {
-    ALL.iter().copied().find(|r| r.countries.contains(&code))
-}
+pub fn of_country(code: &str) -> Option<&'static Region> { ALL.iter().copied().find(|r| r.countries.contains(&code)) }
 
 /// Every credit line of `regions`, each once, in the table's order: what an engine built for them gives as a
 /// whole.
-pub fn credit_lines(regions: &[&Region]) -> Vec<&'static str> {
-    dedup_credits(regions.iter().flat_map(|r| r.credit_lines()))
-}
+pub fn credit_lines(regions: &[&Region]) -> Vec<&'static str> { dedup_credits(regions.iter().flat_map(|r| r.credit_lines())) }
 
 // ------------------------------------------------------------------ territory
 
@@ -490,9 +483,9 @@ const BANDS: usize = 4096;
 /// A region's box ([`Region::bounds`]) overlaps its neighbours', a stop's registry id says who numbers the
 /// stop (the Swiss registry numbers thousands of stops abroad, coaches' stops have no registry id at all), and a
 /// stop's feed says who publishes it. None of them says on whose ground the stop stands; the border does. A region
-/// that needs to know ([`Region::inland`]) carries it: a file beside the region's list, made by
-/// `kante/scripts/territory.py` from the national survey's data (Switzerland and Liechtenstein: swisstopo's
-/// swissBOUNDARIES3D, every vertex of it; Büsingen and Campione d'Italia are holes in Switzerland's ring).
+/// that needs to know ([`Region::inland`]) carries it: a file beside the region's list, made from the national
+/// survey's data (Switzerland and Liechtenstein: swisstopo's swissBOUNDARIES3D, every vertex of it; Büsingen and
+/// Campione d'Italia are holes in Switzerland's ring).
 ///
 /// The file, little-endian: `"KTERR1\0\0"`, `u32` countries; per country its ISO code (2 bytes, lowercase) and
 /// `u16` rings; per ring `u32` points and the points (`i32` latitude, `i32` longitude, degrees × 1e7; not closed).
@@ -513,37 +506,21 @@ struct Country {
 }
 
 impl Territory {
-    pub const fn new(raw: &'static [u8]) -> Territory {
-        Territory { raw, countries: OnceLock::new() }
-    }
-
+    pub const fn new(raw: &'static [u8]) -> Territory { Territory { raw, countries: OnceLock::new() } }
     fn countries(&self) -> &[Country] {
-        self.countries
-            .get_or_init(|| parse_territory(self.raw).expect("the checked-in territory file parses (a test holds it to that)"))
+        self.countries.get_or_init(|| parse_territory(self.raw).expect("the checked-in territory file parses (a test holds it to that)"))
     }
-
     /// The country `p` stands in ("ch", "li"), `None` outside all of the territory's.
     pub fn country(&self, p: LatLon) -> Option<[u8; 2]> {
-        if p.is_none() {
-            return None;
-        }
-        self.countries().iter().find(|c| c.contains(p)).map(|c| c.code)
+        (!p.is_none()).then(|| self.countries().iter().find(|c| c.contains(p)).map(|c| c.code)).flatten()
     }
-
-    pub fn contains(&self, p: LatLon) -> bool {
-        self.country(p).is_some()
-    }
-
+    pub fn contains(&self, p: LatLon) -> bool { self.country(p).is_some() }
     /// Its countries' codes, in the file's order.
-    pub fn codes(&self) -> Vec<[u8; 2]> {
-        self.countries().iter().map(|c| c.code).collect()
-    }
+    pub fn codes(&self) -> Vec<[u8; 2]> { self.countries().iter().map(|c| c.code).collect() }
 }
 
 impl std::fmt::Debug for Territory {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Territory({} bytes)", self.raw.len())
-    }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Territory({} bytes)", self.raw.len()) }
 }
 
 impl Country {
@@ -554,17 +531,11 @@ impl Country {
 
     fn contains(&self, p: LatLon) -> bool {
         let [s, w, n, e] = self.bounds;
-        if p.lat < s || p.lat > n || p.lon < w || p.lon > e {
-            return false;
-        }
-        let (lat, lon) = (p.lat_deg(), p.lon_deg());
-        let b = self.band(p.lat);
-        let mut inside = false;
+        if p.lat < s || p.lat > n || p.lon < w || p.lon > e { return false; }
+        let ((lat, lon), b, mut inside) = ((p.lat_deg(), p.lon_deg()), self.band(p.lat), false);
         for &[alat, alon, blat, blon] in &self.edges[self.off[b] as usize..self.off[b + 1] as usize] {
             // (even-odd: the edges a ray to the east crosses; an end on the ray's latitude counts for the edge above)
-            if (alat > lat) != (blat > lat) && lon < alon + (lat - alat) / (blat - alat) * (blon - alon) {
-                inside = !inside;
-            }
+            if (alat > lat) != (blat > lat) && lon < alon + (lat - alat) / (blat - alat) * (blon - alon) { inside = !inside; }
         }
         inside
     }
@@ -577,59 +548,43 @@ fn parse_territory(raw: &[u8]) -> Result<Vec<Country>, String> {
         at += n;
         Ok(s)
     };
-    let u32_le = |b: &[u8]| u32::from_le_bytes(b.try_into().expect("4 bytes"));
-    let i32_le = |b: &[u8]| i32::from_le_bytes(b.try_into().expect("4 bytes"));
-    if take(8)? != TERR_MAGIC {
-        return Err("not a territory file".to_string());
-    }
-    let n_countries = u32_le(take(4)?);
+    let (u32_le, i32_le) = (|b: &[u8]| u32::from_le_bytes(b.try_into().expect("4 bytes")), |b: &[u8]| i32::from_le_bytes(b.try_into().expect("4 bytes")));
+    if take(8)? != TERR_MAGIC { return Err("not a territory file".into()); }
     let mut out = Vec::new();
-    for _ in 0..n_countries {
+    for _ in 0..u32_le(take(4)?) {
         let head = take(4)?;
         let (code, n_rings) = ([head[0], head[1]], u16::from_le_bytes([head[2], head[3]]));
         if !code.iter().all(u8::is_ascii_lowercase) || n_rings == 0 {
             return Err(format!("country {:?} with {n_rings} rings", String::from_utf8_lossy(&code)));
         }
-        let mut rings: Vec<Vec<(i32, i32)>> = Vec::new();
+        let (mut rings, mut bounds) = (Vec::with_capacity(n_rings as usize), [i32::MAX, i32::MAX, i32::MIN, i32::MIN]);
         for _ in 0..n_rings {
             let n = u32_le(take(4)?) as usize;
-            if n < 3 {
-                return Err(format!("a ring of {n} points"));
-            }
-            rings.push(take(8 * n)?.as_chunks::<8>().0.iter().map(|c| (i32_le(&c[..4]), i32_le(&c[4..]))).collect());
+            if n < 3 { return Err(format!("a ring of {n} points")); }
+            rings.push(take(8 * n)?.as_chunks::<8>().0.iter().map(|c| {
+                let (la, lo) = (i32_le(&c[..4]), i32_le(&c[4..]));
+                bounds = [bounds[0].min(la), bounds[1].min(lo), bounds[2].max(la), bounds[3].max(lo)];
+                (la, lo)
+            }).collect::<Vec<_>>());
         }
-        let mut bounds = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
-        for &(la, lo) in rings.iter().flatten() {
-            bounds = [bounds[0].min(la), bounds[1].min(lo), bounds[2].max(la), bounds[3].max(lo)];
-        }
-        let mut c = Country { code, bounds, off: vec![0; BANDS + 1], edges: Vec::new() };
+        let (mut c, mut banded) = (Country { code, bounds, off: vec![0; BANDS + 1], edges: Vec::new() }, Vec::new());
         // every edge into every band its latitudes span
-        let mut banded: Vec<(u32, [f64; 4])> = Vec::new();
         for ring in &rings {
             for (i, &a) in ring.iter().enumerate() {
                 let b = ring[(i + 1) % ring.len()];
-                if a.0 == b.0 {
-                    continue; // along the ray: crosses nothing
-                }
-                let edge = [a.0 as f64 * 1e-7, a.1 as f64 * 1e-7, b.0 as f64 * 1e-7, b.1 as f64 * 1e-7];
-                for band in c.band(a.0.min(b.0))..=c.band(a.0.max(b.0)) {
-                    banded.push((band as u32, edge));
+                if a.0 != b.0 { // horizontal edges along the ray cross nothing
+                    let edge = [a.0 as f64 * 1e-7, a.1 as f64 * 1e-7, b.0 as f64 * 1e-7, b.1 as f64 * 1e-7];
+                    banded.extend((c.band(a.0.min(b.0))..=c.band(a.0.max(b.0))).map(|band| (band as u32, edge)));
                 }
             }
         }
         banded.sort_by_key(|e| e.0);
-        for &(band, _) in &banded {
-            c.off[band as usize + 1] += 1;
-        }
-        for b in 0..BANDS {
-            c.off[b + 1] += c.off[b];
-        }
+        for &(band, _) in &banded { c.off[band as usize + 1] += 1; }
+        for b in 0..BANDS { c.off[b + 1] += c.off[b]; }
         c.edges = banded.into_iter().map(|e| e.1).collect();
         out.push(c);
     }
-    if at != raw.len() {
-        return Err(format!("{} bytes after the last country", raw.len() - at));
-    }
+    if at != raw.len() { return Err(format!("{} bytes after the last country", raw.len() - at)); }
     Ok(out)
 }
 
@@ -643,20 +598,12 @@ const fn req_src(id: &'static str, path: &'static str, format: &'static str, cre
 }
 const fn mvo(id: &'static str, name: &'static str, path: &'static str) -> FeedSource {
     FeedSource {
-        id,
-        name,
-        path,
-        format: "gtfs-ifopt",
-        required: false,
-        countries: &["at"],
-        timezone: "Europe/Vienna",
-        credit: MVO_CREDIT,
-        infer_continuations: true,
+        id, name, path, format: "gtfs-ifopt", required: false,
+        countries: &["at"], timezone: "Europe/Vienna", credit: MVO_CREDIT, infer_continuations: true,
     }
 }
 
-/// The ground of Switzerland and of Liechtenstein: swisstopo's swissBOUNDARIES3D, edition 2026-01, every vertex
-/// (`kante/scripts/territory.py` wrote the file).
+/// The ground of Switzerland and of Liechtenstein: swisstopo's swissBOUNDARIES3D, edition 2026-01, every vertex.
 static CH_TERRITORY: Territory = Territory::new(include_bytes!("region/ch.territory"));
 /// As the terms of use ask ("Datenquelle: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at", read
 /// on 14 December 2026 at the address the catalogue gives for every data set).
@@ -671,13 +618,8 @@ pub static CH: Region = Region {
     countries: &["ch", "li"],
     bounds: [5.7, 45.6, 10.7, 48.0],
     feeds: &[FeedSource {
-        id: "ch",
-        name: "opentransportdata.swiss",
-        path: "raw/gtfs/gtfs.zip",
-        format: "gtfs-sloid",
-        required: true,
-        countries: &["ch", "li"],
-        timezone: "Europe/Zurich",
+        id: "ch", name: "opentransportdata.swiss", path: "raw/gtfs/gtfs.zip", format: "gtfs-sloid",
+        required: true, countries: &["ch", "li"], timezone: "Europe/Zurich",
         credit: "Timetable and real-time data: opentransportdata.swiss",
         // (its transfers.txt states them all)
         infer_continuations: false,
@@ -689,34 +631,12 @@ pub static CH: Region = Region {
     registries: &[src("atlas", "raw/atlas", "atlas", "")],
     // (each source states its address, key variables and polling limits; the key values are the host's)
     live: &[
-        LiveSource {
-            id: "siri-et",
-            feed: "ch",
-            format: "siri-et",
-            url: "https://api.opentransportdata.swiss/la/siri-et",
-            credit: "",
-            key: &[("KANTE_OTD_KEY", "siri-et")],
-            // 2 requests a minute and 3,000 a day: one a minute (1,440 a day) leaves room for restarts and retries
-            poll: PollLimits { interval_s: 60, min_interval_s: 30, per_day: 3000 },
-            check_version: false,
-            replay_env: "KANTE_RT_FILE",
-            url_env: "",
-            off_env: "",
-        },
-        LiveSource {
-            id: "gtfs-rt",
-            feed: "ch",
-            format: "gtfs-rt",
-            url: "https://api.opentransportdata.swiss/la/gtfs-rt",
-            credit: "",
-            key: &[("KANTE_OTD_GTFS_RT_KEY", "gtfs-rt"), ("KANTE_OTD_KEY", "siri-et")],
-            // regenerated every 30 s; 32 s keeps to both documented limits
-            poll: PollLimits { interval_s: 32, min_interval_s: 30, per_day: 2800 },
-            check_version: true,
-            replay_env: "KANTE_RT_GTFS_FILE",
-            url_env: "",
-            off_env: "",
-        },
+        // 2 requests a minute and 3,000 a day: one a minute (1,440 a day) leaves room for restarts and retries
+        LiveSource::new("siri-et", "ch", "siri-et", "https://api.opentransportdata.swiss/la/siri-et", "",
+            &[("KANTE_OTD_KEY", "siri-et")], (60, 30, 3000), false, ["KANTE_RT_FILE", "", ""]),
+        // regenerated every 30 s; 32 s keeps to both documented limits
+        LiveSource::new("gtfs-rt", "ch", "gtfs-rt", "https://api.opentransportdata.swiss/la/gtfs-rt", "",
+            &[("KANTE_OTD_GTFS_RT_KEY", "gtfs-rt"), ("KANTE_OTD_KEY", "siri-et")], (32, 30, 2800), true, ["KANTE_RT_GTFS_FILE", "", ""]),
     ],
     extracts: &[
         src("switzerland", "raw/osm/switzerland-latest.osm.pbf", "pbf", ""),
@@ -737,7 +657,6 @@ pub static CH: Region = Region {
     ],
     // the cantons' and Liechtenstein's public and school holidays (`ch/`, `li/`; scripts/fetch-data.sh)
     calendar: &[src("openholidays", "raw/calendar/openholidays", "openholidays", HOLIDAYS_CREDIT)],
-    fares: &[],
     // opentransportdata.swiss's occupancy forecast, its daily ZIP (scripts/fetch-data.sh --occupancy; on a host,
     // deploy/refresh-data.sh every day); credited with the timetable
     occupancy: &[src("forecast", "occupancy/occupancy.zip", "otd-occupancy", "")],
@@ -749,6 +668,7 @@ pub static CH: Region = Region {
         feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH,
     ],
     credits: &["Timetable and real-time data: opentransportdata.swiss", OSM_CREDIT, "Base map and heights: © swisstopo"],
+    ..Region::EMPTY
 };
 
 /// Munich's network (Münchner Verkehrs- und Tarifverbund): its single ticket by the rings it pays, M in the middle
@@ -777,31 +697,22 @@ const MVV: FareNetwork = FareNetwork {
         // 5 from M-5 or 7 zones)
         prices: &[
             PriceList {
-                from: "2026-01-01",
-                source: "MVV-Tickets Preisübersicht, gültig ab 1. Januar 2026 (Stand 08.05.2026)",
+                from: "2026-01-01", source: "MVV-Tickets Preisübersicht, gültig ab 1. Januar 2026 (Stand 08.05.2026)",
                 cents: &[270, 420, 640, 860, 1070, 1290, 1510, 1680, 1870, 2040, 2220, 2380, 2550, 2710],
-                hours: &[(1, 2), (3, 3), (7, 5)],
-                short: Some(210),
+                hours: &[(1, 2), (3, 3), (7, 5)], short: Some(210),
             },
             PriceList {
-                from: "2027-01-01",
-                source: "MVV-Tickets Preisübersicht, gültig ab 1. Januar 2027 (Stand 18.09.2026)",
+                from: "2027-01-01", source: "MVV-Tickets Preisübersicht, gültig ab 1. Januar 2027 (Stand 18.09.2026)",
                 cents: &[270, 420, 640, 860, 1070, 1290, 1510, 1680, 1890, 2100, 2310, 2520, 2730, 2940],
-                hours: &[(1, 2), (3, 3), (7, 5)],
-                short: Some(210),
+                hours: &[(1, 2), (3, 3), (7, 5)], short: Some(210),
             },
         ],
         // "Kurzstrecke" (mvv-muenchen.de/tickets-abos-preise/einzelfahrkarte/): at most 4 stops after boarding, at
         // most 2 of them by S-Bahn, U-Bahn, ExpressBus or regional train, changes allowed within that, an hour from
         // validation; outside Munich every bus ride within a municipality's bounds, whatever its stops or zones
         short_trip: Some(ShortTrip {
-            product: "short trip",
-            stops: 4,
-            fast_stops: 2,
-            fast_modes: &[Mode::Rail, Mode::Metro],
-            fast_lines: &["X"],
-            minutes: 60,
-            town_bus_except: Some(&["München"]),
+            product: "short trip", stops: 4, fast_stops: 2, fast_modes: &[Mode::Rail, Mode::Metro],
+            fast_lines: &["X"], minutes: 60, town_bus_except: Some(&["München"]),
         }),
         // "Tarifzone M für das Stadtgebiet von München und einige angrenzende Umlandgemeinden" (MVV-Gemeinschaftstarif
         // 2026, Teil B 1.2 (1)): a station of the city missing from the file is in M; 471 of the city's 1,151 stops
@@ -819,16 +730,10 @@ pub static DE: Region = Region {
     countries: &["de"],
     bounds: [5.8, 47.2, 15.1, 55.1],
     feeds: &[FeedSource {
-        id: "delfi",
-        name: "DELFI e.V.",
-        path: "raw/de/gtfs/delfi.zip",
-        format: "gtfs-ifopt",
         // (the region's one feed: an engine built for Germany without it would not be one)
-        required: true,
-        countries: &["de"],
-        timezone: "Europe/Berlin",
-        credit: "Timetable: DELFI e.V. (CC BY 4.0)",
-        infer_continuations: true,
+        id: "delfi", name: "DELFI e.V.", path: "raw/de/gtfs/delfi.zip", format: "gtfs-ifopt",
+        required: true, countries: &["de"], timezone: "Europe/Berlin",
+        credit: "Timetable: DELFI e.V. (CC BY 4.0)", infer_continuations: true,
     }],
     // DELFI colours few of its lines (806 of 30,857 routes in December 2026); Träwelling's list, keyed by DELFI's
     // agency ids, many more (docs/regions.md, "Germany")
@@ -842,20 +747,10 @@ pub static DE: Region = Region {
         src("openstation", "raw/de/registry/openstation.xml.gz", "netex-openstation", ""),
         src("ibnr", "raw/de/registry/ibnr.tsv", "wikidata-ibnr", ""),
     ],
-    live: &[LiveSource {
-        id: "delfi-rt",
-        feed: "delfi",
-        format: "gtfs-rt",
-        url: "https://germany.motis-project.org/gtfsrt",
-        credit: "Real-time data: DELFI e.V. (CC BY-SA 4.0)",
-        key: &[],
-        // a keyless community mirror: politely
-        poll: PollLimits { interval_s: 60, min_interval_s: 30, per_day: 1800 },
-        check_version: false,
-        replay_env: "KANTE_RT_DELFI_FILE",
-        url_env: "KANTE_RT_DELFI_URL",
-        off_env: "KANTE_RT_DELFI",
-    }],
+    // a keyless community mirror: politely
+    live: &[LiveSource::new("delfi-rt", "delfi", "gtfs-rt", "https://germany.motis-project.org/gtfsrt",
+        "Real-time data: DELFI e.V. (CC BY-SA 4.0)", &[], (60, 30, 1800), false,
+        ["KANTE_RT_DELFI_FILE", "KANTE_RT_DELFI_URL", "KANTE_RT_DELFI"])],
     // Geofabrik's extract of Germany, whole (scripts/fetch/de.sh fetches it)
     extracts: &[src("osm", "raw/de/osm/germany-latest.osm.pbf", "pbf", "")],
     // a folder of the states' house coordinates, a zip a state named by its code (bb, be, bw, hb, he, hh,
@@ -864,43 +759,29 @@ pub static DE: Region = Region {
     // (docs/regions.md, "Germany"). North Rhine-Westphalia's and Berlin's are dl-de/zero-2-0 and Hesse's free of
     // licence; the others ask to be named.
     registers: &[src(
-        "hauskoordinaten",
-        "raw/de/register",
-        "de-register",
+        "hauskoordinaten", "raw/de/register", "de-register",
         "Addresses: © GeoBasis-DE / LGL BW, LVermGeo RP, GeoSN, LVermGeo LSA, LGV HH, GeoInformation Bremen, LAiV MV, LVermGeo SH, LGB, LVGL, LGLN (2026) (dl-de/by-2-0, CC BY 4.0); © GDI-Th (CC BY 4.0)",
     )],
     // Mapterhorn's Terrarium tiles: the file holds the archive's URL; the heights the walks read are kept beside it
     // (terrain.bin; kante_elevation::step)
     terrain: &[src("mapterhorn", "raw/de/dem/URL", "pmtiles-terrarium-url", "Heights: Mapterhorn, from the states' terrain models (© GeoBasis-DE)")],
     search_policy: SearchPolicy {
-        streets_by_postcode: true,
-        house_merge_m: 50.,
-        map_number_spelling: true,
-        unnamed_services: true,
         postcode_digits: Some(5),
         municipal_titles: true,
-        allow_register_failure: false,
         file_groups: &[
             ("DE-BW", &["bw", "baden-wuerttemberg", "freiburg-regbez", "karlsruhe-regbez", "stuttgart-regbez", "tuebingen-regbez"]),
             ("DE-BY", &["by", "bayern", "oberbayern", "niederbayern", "oberpfalz", "oberfranken", "mittelfranken", "unterfranken", "schwaben"]),
             ("DE-BE", &["be", "berlin", "HKO_EPSG25833"]),
-            ("DE-BB", &["bb", "brandenburg"]),
-            ("DE-HB", &["hb", "bremen"]),
-            ("DE-HH", &["hh", "hamburg"]),
-            ("DE-HE", &["he", "hessen"]),
-            ("DE-MV", &["mv", "mecklenburg-vorpommern"]),
-            ("DE-NI", &["ni", "niedersachsen"]),
+            ("DE-BB", &["bb", "brandenburg"]), ("DE-HB", &["hb", "bremen"]), ("DE-HH", &["hh", "hamburg"]),
+            ("DE-HE", &["he", "hessen"]), ("DE-MV", &["mv", "mecklenburg-vorpommern"]), ("DE-NI", &["ni", "niedersachsen"]),
             ("DE-NW", &["nw", "nordrhein-westfalen", "nrw", "gebref_EPSG25832_ASCII", "arnsberg-regbez", "detmold-regbez", "duesseldorf-regbez", "koeln-regbez", "muenster-regbez"]),
-            ("DE-RP", &["rp", "rheinland-pfalz"]),
-            ("DE-SL", &["sl", "saarland"]),
-            ("DE-SN", &["sn", "sachsen"]),
-            ("DE-ST", &["st", "sachsen-anhalt"]),
-            ("DE-SH", &["sh", "schleswig-holstein"]),
-            ("DE-TH", &["th", "thueringen"]),
+            ("DE-RP", &["rp", "rheinland-pfalz"]), ("DE-SL", &["sl", "saarland"]), ("DE-SN", &["sn", "sachsen"]),
+            ("DE-ST", &["st", "sachsen-anhalt"]), ("DE-SH", &["sh", "schleswig-holstein"]), ("DE-TH", &["th", "thueringen"]),
         ],
         // The national extract has more addresses along the Rhine and Ruhr.
         // Preserve these boundaries and their order for existing address ids.
         large_map_cuts: &[[10.0, 49.6], [180., 49.6], [8.0, 51.2], [8.0, 52.0], [11.5, 52.0], [180., 52.0], [10.8, 90.]],
+        ..SearchPolicy::DACH
     },
     search: &[src("pictures", "raw/de/search/pictures.tsv", "wikidata-pictures", "")],
     // the states' public and school holidays (`de/`; scripts/fetch/de.sh)
@@ -914,12 +795,12 @@ pub static DE: Region = Region {
     occupancy: &[src("mvv-regionalbus", "raw/de/occupancy/mvv-regionalbus", "mvv-load", "Occupancy of regional buses: Münchner Verkehrs- und Tarifverbund GmbH (MVV), CC BY 4.0")],
     // no coach order (docs/regions.md, "What each region has"); occupancy on MVV's regional buses, a fare inside its
     // network
-    inland: None,
     features: &[
         feature::LIVE, feature::PLATFORMS, feature::OCCUPANCY, feature::FARE,
         feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH,
     ],
     credits: &[OSM_CREDIT],
+    ..Region::EMPTY
 };
 
 /// Austria. The sources are in docs/regions.md.
@@ -962,31 +843,19 @@ pub static AT: Region = Region {
         src("oebb-infra", "raw/at/registry/oebb-infra.zip", "netex-oebb-infra", "Tracks and change times: Data source: ÖBB-Infrastruktur AG (CC BY 3.0 AT)"),
         src("ibnr", "raw/at/registry/ibnr.tsv", "wikidata-ibnr", ""),
     ],
-    // no open live data for Austria
-    live: &[],
     // Geofabrik's extract of Austria, whole (scripts/fetch/at.sh fetches it)
     extracts: &[src("osm", "raw/at/osm/austria-latest.osm.pbf", "pbf", "")],
     registers: &[src("bev", "raw/at/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip", "at-bev", "Addresses: © BEV (CC BY 4.0)")],
     // Mapterhorn's Terrarium tiles, as Germany's (kante_elevation::step)
     terrain: &[src("mapterhorn", "raw/at/dem/URL", "pmtiles-terrarium-url", "Heights: Mapterhorn, from BEV's and the states' terrain models (CC BY 4.0)")],
-    search_policy: SearchPolicy {
-        streets_by_postcode: true,
-        house_merge_m: 50.,
-        map_number_spelling: true,
-        unnamed_services: true,
-        postcode_digits: Some(4),
-        ..SearchPolicy::DEFAULT
-    },
+    search_policy: SearchPolicy { postcode_digits: Some(4), ..SearchPolicy::DACH },
     search: &[src("pictures", "raw/at/search/pictures.tsv", "wikidata-pictures", "")],
     // the states' public and school holidays (`at/`; scripts/fetch/at.sh)
     calendar: &[src("openholidays", "raw/at/calendar/openholidays", "openholidays", HOLIDAYS_CREDIT)],
-    fares: &[],
-    occupancy: &[],
-    fare_networks: &[],
     // no live data, no coach order, no occupancy, no fare for a journey (docs/regions.md, "What each region has")
-    inland: None,
     features: &[feature::PLATFORMS, feature::WALK, feature::ADDRESSES, feature::HILLS, feature::SEARCH],
     credits: &[OSM_CREDIT],
+    ..Region::EMPTY
 };
 
 #[cfg(test)]
@@ -995,27 +864,35 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn the_default_is_one_region_of_the_table() {
-        let r = parse(DEFAULT).unwrap();
-        assert_eq!(r.iter().map(|r| r.id).collect::<Vec<_>>(), [DEFAULT]);
-        assert_eq!(of_country("li").map(|r| r.id), Some("ch"));
-        assert_eq!(of_country("fr").map(|r| r.id), None);
-    }
-
-    #[test]
-    fn regions_come_in_the_tables_order() {
+    fn parse_order_and_credits() {
         let ids = |l: &str| parse(l).map(|v| v.iter().map(|r| r.id).collect::<Vec<_>>());
+        assert_eq!(ids(DEFAULT).unwrap(), [DEFAULT]);
+        assert_eq!((of_country("li").map(|r| r.id), of_country("fr").map(|r| r.id)), (Some("ch"), None));
         assert_eq!(ids("at, ch,de,ch").unwrap(), ["ch", "de", "at"]);
         assert_eq!(ids("de").unwrap(), ["de"]);
+        assert_eq!(ids("at,de").unwrap(), ids("de,at").unwrap());
         assert!(ids("ch,fr").unwrap_err().contains("\"fr\""));
         assert!(ids(" , ").is_err());
-        assert_eq!(ids("at,de").unwrap(), ids("de,at").unwrap());
+
+        assert_eq!(
+            CH.credit_lines(),
+            ["Timetable and real-time data: opentransportdata.swiss", OSM_CREDIT, "Base map and heights: © swisstopo", HOLIDAYS_CREDIT]
+        );
+        assert!(ALL.iter().all(|r| r.calendar.len() == 1 && r.calendar[0].format == "openholidays" && r.calendar[0].credit == HOLIDAYS_CREDIT));
+        assert_eq!(credit_lines(&[&CH]), CH.credit_lines());
+        let de_at = credit_lines(&[&DE, &AT]);
+        assert!(de_at.iter().all(|c| !c.contains("swiss")), "{de_at:?}");
+        assert_eq!(de_at.iter().filter(|c| c.contains("OpenStreetMap") && **c != HOLIDAYS_CREDIT).count(), 1);
+        assert_eq!(de_at.iter().filter(|c| **c == HOLIDAYS_CREDIT).count(), 1);
+        assert!(de_at.iter().any(|c| c.contains("DELFI")) && de_at.iter().any(|c| c.contains("BEV")));
+        let all = credit_lines(ALL);
+        assert_eq!(all[..4], CH.credit_lines()[..]);
+        assert!(de_at.iter().all(|c| all.contains(c)));
     }
 
-    /// Each live source has a bit of its own, the Swiss ones those `TripLive::sources` has always given them; each
-    /// reports on a feed of its own region, in a format the engine reads, within its publisher's limits.
+    /// Ids, paths, live sources, and zone tariffs are well-formed and unique across the table.
     #[test]
-    fn live_sources_are_well_formed() {
+    fn table_live_and_tariffs_well_formed() {
         assert_eq!((live_bit("siri-et"), live_bit("gtfs-rt"), live_bit("delfi-rt"), live_bit("nope")), (crate::SOURCE_SIRI_ET, crate::SOURCE_GTFS_RT, 4, 0));
         let lids: Vec<&str> = live_sources().map(|l| l.id).collect();
         assert!(lids.len() <= 8);
@@ -1025,24 +902,15 @@ mod tests {
             assert!(["siri-et", "gtfs-rt"].contains(&l.format) && l.url.starts_with("https://"), "{}", l.id);
             assert!(l.poll.interval_s >= l.poll.min_interval_s && l.poll.min_interval_s >= 30 && l.poll.per_day > 0, "{}", l.id);
         }
-        // the feed that states its continuations is not given more
         assert!(!CH.feeds[0].infer_continuations && DE.feeds[0].infer_continuations && AT.feeds.iter().all(|f| f.infer_continuations));
-    }
 
-    /// Ids are unique, and a path belongs to one region: under `raw/<region>/`, or (Switzerland's) straight under
-    /// `raw/` and in no region's folder; Switzerland's occupancy forecast, which the running engine reads, under
-    /// `occupancy/`.
-    #[test]
-    fn the_table_is_well_formed() {
-        let mut feeds = HashSet::new();
-        let mut paths = HashSet::new();
+        let (mut feeds, mut paths, mut fare_ids) = (HashSet::new(), HashSet::new(), HashSet::new());
         for r in ALL {
             assert!(r.bounds[0] < r.bounds[2] && r.bounds[1] < r.bounds[3], "{}", r.id);
             assert!(inland_code(r) <= 15 && (inland_code(r) != 0) == r.inland.is_some(), "{}", r.id);
             assert!(of_country(r.countries[0]).is_some_and(|o| o.id == r.id), "{}", r.id);
             for f in r.feeds {
-                assert!(["gtfs-sloid", "gtfs-ifopt"].contains(&f.format), "{}: {}", f.id, f.format);
-                assert!(feeds.insert(f.id), "feed {} twice", f.id);
+                assert!(["gtfs-sloid", "gtfs-ifopt"].contains(&f.format) && feeds.insert(f.id), "{}: {}", f.id, f.format);
                 assert!(f.id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'), "{}", f.id);
                 assert_eq!(of_feed(f.id).map(|(x, _)| x.id), Some(r.id));
             }
@@ -1050,9 +918,8 @@ mod tests {
                 assert!(r.feeds.iter().any(|f| f.id == l.feed), "{}: live feed {} of no timetable feed", r.id, l.id);
             }
             for c in r.colours {
-                assert!(r.feeds.iter().any(|f| f.id == c.feed), "{}: colours {} of no timetable feed", r.id, c.id);
+                assert!(r.feeds.iter().any(|f| f.id == c.feed) && !c.path.is_empty(), "{}: {}", r.id, c.id);
                 assert!(["kante-colours", "traewelling", "gtfs-routes"].contains(&c.format), "{}: {}", c.id, c.format);
-                assert!(!c.path.is_empty(), "{}", c.id);
             }
             for p in r.feeds.iter().map(|f| f.path).chain(r.colours.iter().map(|c| c.path)).chain(r.sources().into_iter().flat_map(|(_, v)| v.iter().map(|s| s.path))) {
                 assert!(paths.insert(p), "{p} twice");
@@ -1062,15 +929,6 @@ mod tests {
                     && !ALL.iter().any(|o| p.starts_with(&format!("raw/{}/", o.id)));
                 assert!(p.starts_with(&own) || flat, "{p} is not under {own}");
             }
-        }
-    }
-
-    /// A tariff's stops are one of its region's fare sources; its price lists are in order, each with a price a zone
-    /// count and the hours for the fewest; its rings are named once.
-    #[test]
-    fn tariffs_are_well_formed() {
-        let mut fare_ids = HashSet::new();
-        for r in ALL {
             for n in r.fare_networks {
                 assert!(fare_ids.insert(n.id), "fare network {} twice", n.id);
             }
@@ -1084,98 +942,52 @@ mod tests {
                 for p in t.prices {
                     assert!(!p.cents.is_empty() && p.cents.windows(2).all(|w| w[0] <= w[1]), "{} {}", n.id, p.from);
                     assert!(p.hours.first().is_some_and(|h| h.0 <= 1) && p.hours.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 <= w[1].1), "{} {}", n.id, p.from);
-                    // a short trip is priced by every list where there is one, and costs less than a zone
                     assert_eq!(p.short.is_some(), t.short_trip.is_some(), "{} {}: short trip", n.id, p.from);
                     assert!(p.short.is_none_or(|c| c < p.cents[0]), "{} {}", n.id, p.from);
                 }
                 for a in t.areas {
-                    assert!(t.rings.contains(&a.ring) && a.or_border.iter().all(|z| t.rings.contains(z) && z != &a.ring), "{}", n.id);
-                    assert!(a.stations.ends_with(':') && !a.place.is_empty(), "{}", n.id);
+                    assert!(t.rings.contains(&a.ring) && a.or_border.iter().all(|z| t.rings.contains(z) && z != &a.ring) && a.stations.ends_with(':') && !a.place.is_empty(), "{}", n.id);
                 }
                 if let Some(s) = &t.short_trip {
                     assert!(s.fast_stops <= s.stops && s.minutes > 0 && !s.product.is_empty(), "{}", n.id);
                 }
             }
         }
-        // Switzerland's fare is the outside service's, as it always was; Germany's MVV the engine's
         assert!(matches!(CH.fare_networks, [FareNetwork { pricing: Pricing::Service { .. }, .. }]));
         assert_eq!(DE.zone_tariffs().map(|(n, _)| n.id).collect::<Vec<_>>(), ["mvv"]);
     }
 
+    /// The checked-in territory file parses, matches Switzerland/Liechtenstein, and classifies border stops.
     #[test]
-    fn credits_once_each() {
-        assert_eq!(
-            CH.credit_lines(),
-            [
-                "Timetable and real-time data: opentransportdata.swiss",
-                "Walking network: © OpenStreetMap contributors (ODbL)",
-                "Base map and heights: © swisstopo",
-                HOLIDAYS_CREDIT,
-            ]
-        );
-        // one calendar a region, each a folder of OpenHolidays' countries
-        assert!(ALL.iter().all(|r| r.calendar.len() == 1 && r.calendar[0].format == "openholidays" && r.calendar[0].credit == HOLIDAYS_CREDIT));
-        // an engine's credits are its regions', whichever they are: no line of a region it was not built for
-        assert_eq!(credit_lines(&[&CH]), CH.credit_lines());
-        let de_at = credit_lines(&[&DE, &AT]);
-        assert!(de_at.iter().all(|c| !c.contains("swiss")), "{de_at:?}");
-        // (the map's credit once; the holidays' names the map's boundaries in its own line)
-        assert_eq!(de_at.iter().filter(|c| c.contains("OpenStreetMap") && **c != HOLIDAYS_CREDIT).count(), 1);
-        assert_eq!(de_at.iter().filter(|c| **c == HOLIDAYS_CREDIT).count(), 1);
-        assert!(de_at.iter().any(|c| c.contains("DELFI")) && de_at.iter().any(|c| c.contains("BEV")));
-        let all = credit_lines(ALL);
-        assert_eq!(all[..4], CH.credit_lines()[..]);
-        assert!(de_at.iter().all(|c| all.contains(c)));
-    }
-
-    #[test]
-    fn the_file_parses_and_names_the_regions_countries() {
+    fn territory_parse_and_border_stops() {
         let t = CH.inland.expect("a territory");
         let codes: Vec<String> = t.codes().iter().map(|c| String::from_utf8_lossy(c).into_owned()).collect();
         assert_eq!(codes, CH.countries);
         assert!(parse_territory(&t.raw[..t.raw.len() - 1]).is_err());
         assert!(parse_territory(b"KTERR1\0\0\x01\0\0\0").is_err());
-    }
-
-    /// On whose ground the stops at the border stand.
-    #[test]
-    fn stops_at_the_border() {
-        let t = CH.inland.expect("a territory");
         assert_eq!(t.country(LatLon::NONE), None);
-        for &(lat, lon, want) in &[
-            // inside Switzerland
-            (46.9480, 7.4474, Some(*b"ch")), // Bern
-            (47.380855, 8.537436, Some(*b"ch")), // the coaches' "Zurich Bus Station" (no registry id)
-            (47.545929, 7.588816, Some(*b"ch")), // "Basel SBB (Meret Oppenheim-Street)"
-            (47.567309, 7.606916, Some(*b"ch")), // Basel Badischer Bahnhof: German railway, Swiss ground
-            (47.581254, 7.592148, Some(*b"ch")), // Basel, Kleinhüningen
-            (47.652550, 9.169077, Some(*b"ch")), // Kreuzlingen
-            (47.654892, 9.173335, Some(*b"ch")), // Kreuzlingen, Hauptzoll: 54 m from Konstanz
-            (47.698284, 8.632756, Some(*b"ch")), // Schaffhausen
-            (47.745627, 8.702169, Some(*b"ch")), // Thayngen
-            (47.541610, 7.948842, Some(*b"ch")), // Stein-Säckingen
-            (45.832170, 9.031446, Some(*b"ch")), // Chiasso
-            (46.053252, 6.949879, Some(*b"ch")), // Le Châtelard-Frontière
-            (46.232723, 6.112038, Some(*b"ch")), // Genève-Aéroport
-            (47.168414, 9.478637, Some(*b"ch")), // Buchs SG, across the Rhine
-            // Liechtenstein, the region's other country
-            (47.139365, 9.511041, Some(*b"li")), // the coaches' "Vaduz (Rheinparkstadion)", 160 m from the Rhine
-            (47.168292, 9.507796, Some(*b"li")), // Schaan-Vaduz (an Austrian number, 8101243)
-            // outside
-            (47.658752, 9.177315, None), // Konstanz
-            (47.696150, 8.687697, None), // Büsingen am Hochrhein: Germany, with Switzerland all round
-            (45.969394, 8.970603, None), // Campione d'Italia
-            (46.215819, 10.165677, None), // Tirano: a Swiss number (ch:1:sloid:9369), Italian ground
-            (47.654886, 8.575372, None), // Jestetten: a Swiss number, German ground
-            (47.5990, 7.5320, None), // EuroAirport: France
-            (47.593965, 7.608416, None), // Weil am Rhein
-            (47.621371, 8.219522, None), // Waldshut
-            (47.240979, 9.604104, None), // Feldkirch
-            (47.503003, 9.739624, None), // Bregenz
-            (46.199344, 6.236401, None), // Annemasse
-            (48.1400, 11.5580, None), // München
-        ] {
-            assert_eq!(t.country(LatLon::from_deg(lat, lon)), want, "{lat},{lon}");
+
+        // Bern, Zurich Bus Station, Basel SBB, Basel Bad Bf, Kleinhüningen, Kreuzlingen, Hauptzoll,
+        // Schaffhausen, Thayngen, Stein-Säckingen, Chiasso, Le Châtelard-Frontière, Genève-Aéroport, Buchs SG
+        let ch = [
+            (46.9480, 7.4474), (47.380855, 8.537436), (47.545929, 7.588816), (47.567309, 7.606916),
+            (47.581254, 7.592148), (47.652550, 9.169077), (47.654892, 9.173335), (47.698284, 8.632756),
+            (47.745627, 8.702169), (47.541610, 7.948842), (45.832170, 9.031446), (46.053252, 6.949879),
+            (46.232723, 6.112038), (47.168414, 9.478637),
+        ];
+        // Vaduz (Rheinparkstadion), Schaan-Vaduz
+        let li = [(47.139365, 9.511041), (47.168292, 9.507796)];
+        // Konstanz, Büsingen, Campione d'Italia, Tirano, Jestetten, EuroAirport, Weil am Rhein, Waldshut,
+        // Feldkirch, Bregenz, Annemasse, München
+        let out = [
+            (47.658752, 9.177315), (47.696150, 8.687697), (45.969394, 8.970603), (46.215819, 10.165677),
+            (47.654886, 8.575372), (47.5990, 7.5320), (47.593965, 7.608416), (47.621371, 8.219522),
+            (47.240979, 9.604104), (47.503003, 9.739624), (46.199344, 6.236401), (48.1400, 11.5580),
+        ];
+        for (pts, want) in [(&ch[..], Some(*b"ch")), (&li[..], Some(*b"li")), (&out[..], None)] {
+            for &(lat, lon) in pts {
+                assert_eq!(t.country(LatLon::from_deg(lat, lon)), want, "{lat},{lon}");
+            }
         }
     }
 }

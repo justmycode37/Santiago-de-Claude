@@ -156,11 +156,7 @@ impl WalkEdge {
     /// into [`WalkGraph::long_edge_len_dm`].
     #[inline]
     pub const fn pack_len_dm(dm: u32) -> (u16, Option<u32>) {
-        if dm < EDGE_LEN_OVERFLOW as u32 {
-            (dm as u16, None)
-        } else {
-            (EDGE_LEN_OVERFLOW, Some(dm))
-        }
+        if dm < EDGE_LEN_OVERFLOW as u32 { (dm as u16, None) } else { (EDGE_LEN_OVERFLOW, Some(dm)) }
     }
     #[inline]
     pub fn len_m(&self) -> f32 {
@@ -181,17 +177,9 @@ impl WalkEdge {
 #[doc(hidden)]
 #[derive(Default)]
 pub struct LazyAdj(std::sync::OnceLock<(Vec<u32>, Vec<u32>)>);
-
-impl Clone for LazyAdj {
-    fn clone(&self) -> Self {
-        LazyAdj::default()
-    }
-}
-
+impl Clone for LazyAdj { fn clone(&self) -> Self { LazyAdj::default() } }
 impl std::fmt::Debug for LazyAdj {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("LazyAdj(..)")
-    }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("LazyAdj(..)") }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -237,33 +225,19 @@ impl WalkGraph {
     #[inline]
     pub fn edge_geom(&self, e: u32) -> &[LatLon] {
         let i = e as usize;
-        let lo = self.edges[i].geom_off as usize;
-        let hi = self.edges.get(i + 1).map_or(self.geom.len(), |n| n.geom_off as usize);
-        &self.geom[lo..hi]
+        &self.geom[self.edges[i].geom_off as usize..self.edges.get(i + 1).map_or(self.geom.len(), |n| n.geom_off as usize)]
     }
     /// Exact horizontal length of edge `e` in decimetres (resolving overflow edges >= 6.55 km).
     #[inline]
     pub fn edge_len_dm(&self, e: u32) -> u32 {
-        let d = self.edges[e as usize].len_dm;
-        if d != EDGE_LEN_OVERFLOW {
-            d as u32
-        } else {
-            self.long_edge_len_dm_slow(e)
-        }
+        match self.edges[e as usize].len_dm { EDGE_LEN_OVERFLOW => self.long_edge_len_dm_slow(e), d => d as u32 }
     }
-    #[cold]
-    #[inline(never)]
+    #[cold] #[inline(never)]
     fn long_edge_len_dm_slow(&self, e: u32) -> u32 {
-        match self.long_edge_len_dm.binary_search_by_key(&e, |x| x[0]) {
-            Ok(i) => self.long_edge_len_dm[i][1],
-            Err(_) => EDGE_LEN_OVERFLOW as u32,
-        }
+        self.long_edge_len_dm.binary_search_by_key(&e, |x| x[0]).map_or(EDGE_LEN_OVERFLOW as u32, |i| self.long_edge_len_dm[i][1])
     }
     /// Exact horizontal length of edge `e` in metres.
-    #[inline]
-    pub fn edge_len_m(&self, e: u32) -> f32 {
-        self.edge_len_dm(e) as f32 * 0.1
-    }
+    #[inline] pub fn edge_len_m(&self, e: u32) -> f32 { self.edge_len_dm(e) as f32 * 0.1 }
     #[inline]
     pub fn incident(&self, n: u32) -> &[u32] {
         if self.adj_off.len() == self.nodes.len() + 1 {
@@ -272,20 +246,11 @@ impl WalkGraph {
         let (off, adj) = self.lazy_adj.0.get_or_init(|| {
             let nn = self.nodes.len();
             let mut off = vec![0u32; nn + 1];
-            for ed in self.edges.iter() {
-                off[ed.a as usize + 1] += 1;
-                off[ed.b as usize + 1] += 1;
-            }
-            for i in 1..=nn {
-                off[i] += off[i - 1];
-            }
-            let mut adj = vec![0u32; off[nn] as usize];
-            let mut cur = off.clone();
+            for ed in self.edges.iter() { off[ed.a as usize + 1] += 1; off[ed.b as usize + 1] += 1; }
+            for i in 1..=nn { off[i] += off[i - 1]; }
+            let (mut adj, mut cur) = (vec![0u32; off[nn] as usize], off.clone());
             for (e, ed) in self.edges.iter().enumerate() {
-                adj[cur[ed.a as usize] as usize] = e as u32;
-                cur[ed.a as usize] += 1;
-                adj[cur[ed.b as usize] as usize] = e as u32;
-                cur[ed.b as usize] += 1;
+                for u in [ed.a as usize, ed.b as usize] { adj[cur[u] as usize] = e as u32; cur[u] += 1; }
             }
             (off, adj)
         });
@@ -295,13 +260,7 @@ impl WalkGraph {
     #[inline]
     pub fn osm_way(&self, e: u32) -> i64 {
         let w = self.edge_way.get(e as usize).copied().unwrap_or(0) as usize;
-        if w == 0 {
-            0
-        } else if w < self.way_ids.len() {
-            self.way_ids[w]
-        } else {
-            w as i64
-        }
+        if w == 0 { 0 } else { self.way_ids.get(w).copied().unwrap_or(w as i64) }
     }
     #[inline]
     pub fn edge_name(&self, e: u32) -> &str {
@@ -700,28 +659,19 @@ impl Footpaths {
     /// the step-free walk wherever it costs at most ~35 % + 40 s more.
     /// Both input rows are sorted by target stop, so each stop merges in linear O(deg) time.
     pub fn merge_few(normal: &Footpaths, step_free: &Footpaths) -> Footpaths {
-        let n = normal.off.len().saturating_sub(1);
-        let sf_n = step_free.off.len().saturating_sub(1);
-        let mut off = Vec::with_capacity(n + 1);
-        let mut edges = Vec::with_capacity(normal.edges.len());
-        let t = |v: u16, f: u16| walk_secs(v as f32, f as f32, DEFAULT_SPEED_MPS);
+        let (n, sf_n) = (normal.off.len().saturating_sub(1), step_free.off.len().saturating_sub(1));
+        let (mut off, mut edges) = (Vec::with_capacity(n + 1), Vec::with_capacity(normal.edges.len()));
+        let t = |e: FootpathEdge| walk_secs(e.var_m as f32, e.fix_s as f32, DEFAULT_SPEED_MPS);
         for s in 0..n {
             off.push(edges.len() as u32);
-            let nr = normal.row(s as StopIdx);
-            let sr = if s < sf_n { step_free.row(s as StopIdx) } else { &[] };
-            let mut j = 0usize;
-            for &ne in nr {
-                let mut chosen = ne;
-                while j < sr.len() && sr[j].to < ne.to {
-                    j += 1;
-                }
-                if j < sr.len() && sr[j].to == ne.to {
+            let (sr, mut j) = (if s < sf_n { step_free.row(s as StopIdx) } else { &[] }, 0);
+            for &ne in normal.row(s as StopIdx) {
+                while j < sr.len() && sr[j].to < ne.to { j += 1; }
+                let chosen = if j < sr.len() && sr[j].to == ne.to {
                     let se = sr[j];
-                    if t(se.var_m, se.fix_s) <= t(chosen.var_m, chosen.fix_s) * 1.35 + 40.0 {
-                        chosen = se;
-                    }
                     j += 1;
-                }
+                    if t(se) <= t(ne) * 1.35 + 40.0 { se } else { ne }
+                } else { ne };
                 edges.push(chosen);
             }
         }
@@ -756,15 +706,9 @@ pub struct LinkData {
 impl Default for LinkData {
     fn default() -> Self {
         LinkData {
-            links: Arr::default(),
-            side_strings: Strs::default(),
-            normal: Footpaths::default(),
-            step_free: Footpaths::default(),
-            few: Footpaths::default(),
-            graph: 0,
-            timetable: 0,
-            slopes: 0,
-            walk_bbox: crate::geo::BBox::empty(),
+            links: Arr::default(), side_strings: Strs::default(), normal: Footpaths::default(),
+            step_free: Footpaths::default(), few: Footpaths::default(),
+            graph: 0, timetable: 0, slopes: 0, walk_bbox: crate::geo::BBox::empty(),
         }
     }
 }
@@ -772,70 +716,36 @@ impl Default for LinkData {
 impl LinkData {
     /// Packs owned [`StopLink`]s into flat mapped arrays with deduplicated side strings.
     pub fn pack_links(links: &[StopLink]) -> (Arr<FlatStopLink>, Strs) {
-        let mut strings = Strs::new();
+        let (mut strings, mut seen) = (Strs::new(), rustc_hash::FxHashMap::<String, StrIdx>::default());
         strings.push("");
-        let mut seen: rustc_hash::FxHashMap<String, StrIdx> = rustc_hash::FxHashMap::default();
         let mut intern = |s: &str| -> StrIdx {
-            if s.is_empty() {
-                return 0;
-            }
-            if let Some(&i) = seen.get(s) {
-                return i;
-            }
+            if s.is_empty() { return 0; }
+            if let Some(&i) = seen.get(s) { return i; }
             let i = strings.len() as StrIdx;
             strings.push(s);
             seen.insert(s.to_string(), i);
             i
         };
-        let mut out = Vec::with_capacity(links.len());
-        for l in links {
-            out.push(FlatStopLink {
-                osm_id: l.osm_id,
-                snap_edge: l.snap.edge,
-                snap_frac: l.snap.frac,
-                snap_pos: l.snap.pos,
-                snap_dist_m: l.snap.dist_m,
-                side_street: intern(&l.side.street),
-                side_place: intern(&l.side.place),
-                side_dist_m: l.side.dist_m,
-                side_line_bearing: l.side.line_bearing,
-                matched: l.matched,
-                level: l.level,
-                osm_type: l.osm_type,
-                side_side: l.side.side,
-                side_ref_kind: l.side.ref_kind,
-                pad: 0,
-            });
-        }
+        let out: Vec<_> = links.iter().map(|l| FlatStopLink {
+            osm_id: l.osm_id, snap_edge: l.snap.edge, snap_frac: l.snap.frac, snap_pos: l.snap.pos, snap_dist_m: l.snap.dist_m,
+            side_street: intern(&l.side.street), side_place: intern(&l.side.place), side_dist_m: l.side.dist_m,
+            side_line_bearing: l.side.line_bearing, matched: l.matched, level: l.level, osm_type: l.osm_type,
+            side_side: l.side.side, side_ref_kind: l.side.ref_kind, pad: 0,
+        }).collect();
         (out.into(), strings)
     }
 
-    #[inline]
-    pub fn side_street(&self, l: &FlatStopLink) -> &str {
-        self.side_strings.get(l.side_street as usize).unwrap_or("")
-    }
-
-    #[inline]
-    pub fn side_place(&self, l: &FlatStopLink) -> &str {
-        self.side_strings.get(l.side_place as usize).unwrap_or("")
-    }
+    #[inline] pub fn side_street(&self, l: &FlatStopLink) -> &str { self.side_strings.get(l.side_street as usize).unwrap_or("") }
+    #[inline] pub fn side_place(&self, l: &FlatStopLink) -> &str { self.side_strings.get(l.side_place as usize).unwrap_or("") }
 
     /// Reconstructs an owned [`StopLink`] for stop `s` (for inspection tools and tests).
     pub fn stop_link(&self, s: StopIdx) -> StopLink {
         let l = &self.links[s as usize];
         StopLink {
-            matched: l.matched,
-            snap: l.snap(),
-            level: l.level,
-            osm_id: l.osm_id,
-            osm_type: l.osm_type,
+            matched: l.matched, snap: l.snap(), level: l.level, osm_id: l.osm_id, osm_type: l.osm_type,
             side: SideInfo {
-                street: self.side_street(l).to_string(),
-                place: self.side_place(l).to_string(),
-                side: l.side_side,
-                ref_kind: l.side_ref_kind,
-                dist_m: l.side_dist_m,
-                line_bearing: l.side_line_bearing,
+                street: self.side_street(l).into(), place: self.side_place(l).into(),
+                side: l.side_side, ref_kind: l.side_ref_kind, dist_m: l.side_dist_m, line_bearing: l.side_line_bearing,
             },
         }
     }
@@ -871,17 +781,9 @@ impl DoorKind {
     #[inline]
     pub const fn from_u8(v: u8) -> Self {
         match v {
-            0 => DoorKind::Main,
-            1 => DoorKind::Yes,
-            2 => DoorKind::Shop,
-            3 => DoorKind::Home,
-            4 => DoorKind::Staircase,
-            5 => DoorKind::Service,
-            6 => DoorKind::Exit,
-            7 => DoorKind::Emergency,
-            8 => DoorKind::Garage,
-            9 => DoorKind::Private,
-            _ => DoorKind::Address,
+            0 => Self::Main, 1 => Self::Yes, 2 => Self::Shop, 3 => Self::Home, 4 => Self::Staircase,
+            5 => Self::Service, 6 => Self::Exit, 7 => Self::Emergency, 8 => Self::Garage, 9 => Self::Private,
+            _ => Self::Address,
         }
     }
     /// How much worse than the best door this kind is, in metres of walking
@@ -1135,12 +1037,8 @@ impl Doors {
     /// Encodes one door address into `out`, interning its street prefix into `streets`.
     /// Reconstructs the exact input byte-for-byte in [`Doors::addr_of`].
     pub fn encode_addr(addr: &str, streets: &mut Strs, street_ix: &mut rustc_hash::FxHashMap<String, u32>, out: &mut Vec<u8>) {
-        if addr.is_empty() {
-            return;
-        }
-        if streets.is_empty() {
-            streets.push("");
-        }
+        if addr.is_empty() { return; }
+        if streets.is_empty() { streets.push(""); }
         // Split `"Street Name 12, 12a"` -> `("Street Name", "12, 12a")`, or bare `"Street Name"` -> `("Street Name", "")`.
         let head_end = addr.find(", ").unwrap_or(addr.len());
         let (street, rest) = match addr[..head_end].rfind(' ') {
@@ -1148,7 +1046,7 @@ impl Doors {
             _ if head_end == addr.len() => (addr, ""),
             _ => ("", addr),
         };
-        let sid = if street.is_empty() {
+        let mut v = if street.is_empty() {
             0u32
         } else if let Some(&id) = street_ix.get(street) {
             id
@@ -1159,71 +1057,36 @@ impl Doors {
             id
         };
         // LEB128 varint for street index (1–3 bytes for all of DACH).
-        let mut v = sid;
-        loop {
-            let b = (v & 0x7f) as u8;
-            v >>= 7;
-            if v == 0 {
-                out.push(b);
-                break;
-            }
-            out.push(b | 0x80);
-        }
+        while v >= 0x80 { out.push((v as u8 & 0x7f) | 0x80); v >>= 7; }
+        out.push(v as u8);
         out.extend_from_slice(rest.as_bytes());
     }
     #[inline]
     pub fn addr_of(&self, d: u32) -> std::borrow::Cow<'_, str> {
         let i = d as usize;
-        let lo = self.doors[i].addr_off as usize;
-        let hi = self.doors.get(i + 1).map_or(self.addr.len(), |n| n.addr_off as usize);
-        if lo >= hi {
-            return std::borrow::Cow::Borrowed("");
-        }
+        let (lo, hi) = (self.doors[i].addr_off as usize, self.doors.get(i + 1).map_or(self.addr.len(), |n| n.addr_off as usize));
+        if lo >= hi { return std::borrow::Cow::Borrowed(""); }
         let bytes = &self.addr[lo..hi];
         let (mut sid, mut shift, mut pos) = (0u32, 0u32, 0usize);
         while pos < bytes.len() {
             let b = bytes[pos];
             pos += 1;
             sid |= ((b & 0x7f) as u32) << shift;
-            if b & 0x80 == 0 {
-                break;
-            }
+            if b & 0x80 == 0 { break; }
             shift += 7;
         }
         let rest = std::str::from_utf8(&bytes[pos..]).unwrap_or("");
-        if sid == 0 {
-            std::borrow::Cow::Borrowed(rest)
-        } else {
-            let street = self.streets.get(sid as usize).unwrap_or("");
-            if rest.is_empty() {
-                std::borrow::Cow::Borrowed(street)
-            } else {
-                let mut s = String::with_capacity(street.len() + 1 + rest.len());
-                s.push_str(street);
-                s.push(' ');
-                s.push_str(rest);
-                std::borrow::Cow::Owned(s)
-            }
-        }
+        if sid == 0 { return std::borrow::Cow::Borrowed(rest); }
+        let street = self.streets.get(sid as usize).unwrap_or("");
+        if rest.is_empty() { std::borrow::Cow::Borrowed(street) } else { std::borrow::Cow::Owned(format!("{street} {rest}")) }
     }
-    #[inline]
-    pub fn door_kind(&self, d: u32) -> DoorKind {
-        DoorKind::from_u8(self.door_flags[d as usize] & 0x0f)
-    }
-    #[inline]
-    pub fn door_wheelchair(&self, d: u32) -> u8 {
-        (self.door_flags[d as usize] >> 4) & 0x03
-    }
-    #[inline]
-    pub fn door_faces(&self, d: u32) -> u8 {
-        (self.door_flags[d as usize] >> 6) & 0x03
-    }
+    #[inline] pub fn door_kind(&self, d: u32) -> DoorKind { DoorKind::from_u8(self.door_flags[d as usize] & 0x0f) }
+    #[inline] pub fn door_wheelchair(&self, d: u32) -> u8 { (self.door_flags[d as usize] >> 4) & 0x03 }
+    #[inline] pub fn door_faces(&self, d: u32) -> u8 { (self.door_flags[d as usize] >> 6) & 0x03 }
     #[inline]
     pub fn attach_of(&self, d: u32) -> &[DoorAttach] {
         let i = d as usize;
-        let lo = self.doors[i].attach_off as usize;
-        let hi = self.doors.get(i + 1).map_or(self.attach.len(), |n| n.attach_off as usize);
-        &self.attach[lo..hi]
+        &self.attach[self.doors[i].attach_off as usize..self.doors.get(i + 1).map_or(self.attach.len(), |n| n.attach_off as usize)]
     }
 }
 
@@ -1233,10 +1096,7 @@ mod tests {
 
     #[test]
     fn compact_record_sizes_and_roundtrips() {
-        assert_eq!(std::mem::size_of::<WalkEdge>(), 24);
-        assert_eq!(std::mem::size_of::<Door>(), 16);
-        assert_eq!(std::mem::size_of::<FootpathEdge>(), 8);
-
+        assert_eq!((std::mem::size_of::<WalkEdge>(), std::mem::size_of::<Door>(), std::mem::size_of::<FootpathEdge>()), (24, 16, 8));
         // Door flags roundtrip across all kinds, wheelchair and faces values
         for k in 0..=10u8 {
             let kind = DoorKind::from_u8(k);
@@ -1247,23 +1107,15 @@ mod tests {
                 }
             }
         }
-
         // WalkGraph::edge_len_dm overflow and edge_geom slicing
-        let (short_dm, short_ov) = WalkEdge::pack_len_dm(1234);
-        assert_eq!((short_dm, short_ov), (1234, None));
-        let (long_dm, long_ov) = WalkEdge::pack_len_dm(90_000);
-        assert_eq!((long_dm, long_ov), (EDGE_LEN_OVERFLOW, Some(90_000)));
-        let p = |lat| LatLon { lat, lon: 0 };
+        assert_eq!((WalkEdge::pack_len_dm(1234), WalkEdge::pack_len_dm(90_000)), ((1234, None), (EDGE_LEN_OVERFLOW, Some(90_000))));
+        let (p, mk) = (|lat| LatLon { lat, lon: 0 }, |a, b, geom_off, len_dm, kind| WalkEdge { a, b, geom_off, name: 0, flags: 0, len_dm, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 });
         let g = WalkGraph {
-            edges: vec![
-                WalkEdge { a: 0, b: 1, geom_off: 0, name: 0, flags: 0, len_dm: short_dm, kind: EdgeKind::Footway, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 },
-                WalkEdge { a: 1, b: 2, geom_off: 2, name: 0, flags: 0, len_dm: long_dm, kind: EdgeKind::Path, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 },
-            ].into(),
+            edges: vec![mk(0, 1, 0, 1234, EdgeKind::Footway), mk(1, 2, 2, EDGE_LEN_OVERFLOW, EdgeKind::Path)].into(),
             long_edge_len_dm: vec![[1, 90_000]].into(),
             geom: vec![p(0), p(1), p(1), p(2), p(3)].into(),
             ..Default::default()
         };
-        assert_eq!((g.edge_len_dm(0), g.edge_len_dm(1)), (1234, 90_000));
-        assert_eq!((g.edge_geom(0).len(), g.edge_geom(1).len()), (2, 3));
+        assert_eq!((g.edge_len_dm(0), g.edge_len_dm(1), g.edge_geom(0).len(), g.edge_geom(1).len()), (1234, 90_000, 2, 3));
     }
 }

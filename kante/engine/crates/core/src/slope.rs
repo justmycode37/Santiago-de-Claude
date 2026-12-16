@@ -174,23 +174,15 @@ pub struct Slopes {
 impl Slopes {
     /// Compresses a dense per-edge slice into a [`Slopes`] table.
     pub fn from_dense(graph: u64, source: String, edges: &[EdgeSlope]) -> Self {
-        let len = u32::try_from(edges.len()).expect("slope edge count exceeds u32::MAX");
-        let words = edges.len().div_ceil(64);
-        let mut bits = Vec::with_capacity(words);
-        let mut rank = Vec::with_capacity(words);
-        let mut vals = Vec::new();
-        let mut sloped = 0u32;
+        let (len, words) = (u32::try_from(edges.len()).expect("slope edge count exceeds u32::MAX"), edges.len().div_ceil(64));
+        let (mut bits, mut rank, mut vals, mut sloped) = (Vec::with_capacity(words), Vec::with_capacity(words), Vec::new(), 0u32);
         for chunk in edges.chunks(64) {
             rank.push(vals.len() as u32);
             let mut w = 0u64;
-            for (b, s) in chunk.iter().enumerate() {
-                if !s.is_flat() {
-                    w |= 1u64 << b;
-                    vals.push(*s);
-                    if s.up_dm > 0 || s.down_dm > 0 {
-                        sloped += 1;
-                    }
-                }
+            for (b, s) in chunk.iter().enumerate().filter(|(_, s)| !s.is_flat()) {
+                w |= 1u64 << b;
+                vals.push(*s);
+                sloped += (s.up_dm > 0 || s.down_dm > 0) as u32;
             }
             bits.push(w);
         }
@@ -198,50 +190,27 @@ impl Slopes {
     }
 
     /// Compresses a dense per-edge slice with empty metadata (convenience for tests).
-    pub fn from_edges(edges: &[EdgeSlope]) -> Self {
-        Self::from_dense(0, String::new(), edges)
-    }
-
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.len as usize
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
+    pub fn from_edges(edges: &[EdgeSlope]) -> Self { Self::from_dense(0, String::new(), edges) }
+    #[inline] pub fn len(&self) -> usize { self.len as usize }
+    #[inline] pub fn is_empty(&self) -> bool { self.len == 0 }
     /// Number of edges with non-zero climb or descent, in O(1).
-    #[inline]
-    pub fn sloped_count(&self) -> usize {
-        self.sloped as usize
-    }
+    #[inline] pub fn sloped_count(&self) -> usize { self.sloped as usize }
 
     /// The [`EdgeSlope`] of edge `e` (`EdgeSlope::default()` when flat or out of range), in O(1).
     #[inline]
     pub fn get(&self, e: usize) -> EdgeSlope {
-        let w = e >> 6;
-        let Some(&word) = self.bits.get(w) else { return EdgeSlope::default() };
-        let b = e & 63;
-        if (word >> b) & 1 == 0 {
-            return EdgeSlope::default();
-        }
-        let mask = (1u64 << b) - 1;
-        let idx = self.rank[w] as usize + (word & mask).count_ones() as usize;
-        self.vals[idx]
+        let (w, b) = (e >> 6, e & 63);
+        let Some(&word) = self.bits.get(w).filter(|&&word| (word >> b) & 1 != 0) else { return EdgeSlope::default() };
+        self.vals[self.rank[w] as usize + (word & ((1u64 << b) - 1)).count_ones() as usize]
     }
 
     /// Expands back to a dense per-edge vector.
     pub fn to_dense(&self) -> Vec<EdgeSlope> {
-        let mut out = vec![EdgeSlope::default(); self.len()];
-        let mut vi = 0usize;
+        let (mut out, mut vi) = (vec![EdgeSlope::default(); self.len()], 0usize);
         for (w, &word) in self.bits.iter().enumerate() {
             let mut rem = word;
-            let base = w << 6;
             while rem != 0 {
-                let b = rem.trailing_zeros() as usize;
-                out[base + b] = self.vals[vi];
+                out[(w << 6) + rem.trailing_zeros() as usize] = self.vals[vi];
                 vi += 1;
                 rem &= rem - 1;
             }
@@ -252,17 +221,11 @@ impl Slopes {
 
 /// What a set of slopes is, for the caches made from it ([`crate::LinkData::slopes`]): 0 for none.
 pub fn slopes_fingerprint(s: &Slopes) -> u64 {
-    if s.is_empty() {
-        return 0;
-    }
+    if s.is_empty() { return 0; }
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |v: u64| {
-        h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
-    };
+    let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
     mix(s.len as u64);
-    for &w in &s.bits {
-        mix(w);
-    }
+    for &w in &s.bits { mix(w); }
     for e in &s.vals {
         mix(((e.up_dm as u64) << 48) | ((e.down_dm as u64) << 32) | ((e.time_dm[0] as u64) << 16) | e.time_dm[1] as u64);
         mix(((e.effort_dm[0] as u64) << 48) | ((e.effort_dm[1] as u64) << 32) | ((e.steep_dm[0] as u64) << 16) | e.steep_dm[1] as u64);
@@ -305,16 +268,11 @@ mod tests {
         let mut dense = vec![EdgeSlope::default(); 200];
         dense[0] = EdgeSlope { up_dm: 12, down_dm: 3, time_dm: [5, 0], effort_dm: [10, 0], steep_dm: [0, 0] };
         dense[63] = EdgeSlope { up_dm: 0, down_dm: 8, time_dm: [0, 4], effort_dm: [0, 7], steep_dm: [1, 1] };
-        dense[64] = EdgeSlope { up_dm: 2, down_dm: 0, time_dm: [0, 0], effort_dm: [0, 0], steep_dm: [0, 0] };
-        dense[199] = EdgeSlope { up_dm: 0, down_dm: 0, time_dm: [1, 0], effort_dm: [0, 0], steep_dm: [0, 0] };
+        dense[64] = EdgeSlope { up_dm: 2, ..Default::default() };
+        dense[199] = EdgeSlope { time_dm: [1, 0], ..Default::default() };
         let sp = Slopes::from_dense(42, "dem".into(), &dense);
-        assert_eq!(sp.len(), 200);
-        assert_eq!(sp.vals.len(), 4);
-        assert_eq!(sp.sloped_count(), 3);
-        for (i, &expected) in dense.iter().enumerate() {
-            assert_eq!(sp.get(i), expected, "mismatch at edge {i}");
-        }
-        assert_eq!(sp.get(200), EdgeSlope::default());
+        assert_eq!((sp.len(), sp.vals.len(), sp.sloped_count(), sp.get(200)), (200, 4, 3, EdgeSlope::default()));
+        for (i, &expected) in dense.iter().enumerate() { assert_eq!(sp.get(i), expected, "mismatch at edge {i}"); }
         assert_eq!(sp.to_dense(), dense);
     }
 }

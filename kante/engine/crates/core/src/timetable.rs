@@ -56,7 +56,6 @@ impl Mode {
     pub fn bit(self) -> u16 {
         1 << (self as u8)
     }
-
     pub fn as_str(self) -> &'static str {
         match self {
             Mode::Rail => "rail",
@@ -72,7 +71,6 @@ impl Mode {
             Mode::Other => "other",
         }
     }
-
     pub const ALL: [Mode; 11] = [
         Mode::Rail,
         Mode::Tram,
@@ -104,11 +102,7 @@ pub enum Precision {
 impl Precision {
     /// The word for it, as the API's answers and tiles say it.
     pub fn as_str(self) -> &'static str {
-        match self {
-            Precision::Edge => "edge",
-            Precision::EdgeAtStation => "edge-at-station",
-            Precision::Station => "station",
-        }
+        match self { Self::Edge => "edge", Self::EdgeAtStation => "edge-at-station", Self::Station => "station" }
     }
 }
 
@@ -135,14 +129,7 @@ pub enum PosSource {
 
 impl PosSource {
     pub fn as_str(self) -> &'static str {
-        match self {
-            PosSource::Unknown => "",
-            PosSource::Feed => "feed",
-            PosSource::Atlas => "atlas",
-            PosSource::ZhvQuay => "zhv",
-            PosSource::Osm => "osm",
-            PosSource::Override => "override",
-        }
+        match self { Self::Unknown => "", Self::Feed => "feed", Self::Atlas => "atlas", Self::ZhvQuay => "zhv", Self::Osm => "osm", Self::Override => "override" }
     }
 }
 
@@ -477,38 +464,31 @@ impl<'a> Times<'a> {
     pub fn len(&self) -> usize {
         self.rel.len()
     }
-
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.rel.is_empty()
     }
-
     /// Value `i` (`2 * pos` the arrival at position `pos`, `2 * pos + 1` the departure).
     #[inline]
     pub fn get(&self, i: usize) -> Secs {
         self.rel[i] + self.start
     }
-
     #[inline]
     pub fn arr(&self, pos: usize) -> Secs {
         self.get(2 * pos)
     }
-
     #[inline]
     pub fn dep(&self, pos: usize) -> Secs {
         self.get(2 * pos + 1)
     }
-
     #[inline]
     pub fn last(&self) -> Option<Secs> {
         self.rel.last().map(|&t| t + self.start)
     }
-
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = Secs> + ExactSizeIterator + 'a {
         let start = self.start;
         self.rel.iter().map(move |&t| t + start)
     }
-
     pub fn to_vec(&self) -> Vec<Secs> {
         self.iter().collect()
     }
@@ -737,30 +717,16 @@ impl Timetable {
         self.meta_strings.get(i as usize).unwrap_or("")
     }
 
-    /// The sector signs on boarding point `s` ([`Timetable::sector_points`]).
-    pub fn sector_points_of(&self, s: StopIdx) -> &[SectorPoint] {
-        range_by(&self.sector_points, s, |p| p.stop)
-    }
-
     /// The floor boarding point `s` is on as its feed says it (0 the street, -1 one below), `None` where the feed
     /// says nothing ([`Timetable::stop_levels`]).
     pub fn stop_level(&self, s: StopIdx) -> Option<f32> {
-        self.stop_levels
-            .get(s as usize)
-            .filter(|l| **l != crate::walk::LEVEL_NONE)
-            .map(|l| *l as f32 * 0.5)
+        self.stop_levels.get(s as usize).filter(|&&l| l != crate::walk::LEVEL_NONE).map(|&l| l as f32 * 0.5)
     }
 
     /// A line's colour and the colour of text on it, each as `RRGGBB` or empty where it has none
     /// ([`Timetable::line_colors`]).
     pub fn line_color(&self, l: LineIdx) -> (String, String) {
-        let hex = |c: &[u8]| {
-            if c[0] == 0 {
-                String::new()
-            } else {
-                format!("{:02X}{:02X}{:02X}", c[1], c[2], c[3])
-            }
-        };
+        let hex = |c: &[u8]| if c[0] == 0 { String::new() } else { format!("{:02X}{:02X}{:02X}", c[1], c[2], c[3]) };
         self.line_colors.get(l as usize).map_or_else(Default::default, |c| (hex(&c[..4]), hex(&c[4..])))
     }
 
@@ -778,36 +744,22 @@ impl Timetable {
     }
 
     #[inline]
-    pub fn station_gtfs_id(&self, st: StationIdx) -> &str {
-        self.meta_str(self.stations[st as usize].gtfs_id)
-    }
-
-    #[inline]
-    pub fn station_name(&self, st: StationIdx) -> &str {
-        self.meta_str(self.stations[st as usize].name)
-    }
-
-    #[inline]
     pub fn station_stops(&self, st: StationIdx) -> &[StopIdx] {
         let i = st as usize;
-        if i + 1 >= self.station_stops_off.len() {
-            return &[];
-        }
+        if i + 1 >= self.station_stops_off.len() { return &[]; }
         &self.station_stops[self.station_stops_off[i] as usize..self.station_stops_off[i + 1] as usize]
     }
 
     /// Sets [`Timetable::station_stops_off`] and [`Timetable::station_stops`] from per-station stop lists.
     pub fn set_station_stops(&mut self, per_station: &[Vec<StopIdx>]) {
         let mut off = Vec::with_capacity(per_station.len() + 1);
-        let total: usize = per_station.iter().map(Vec::len).sum();
-        let mut flat = Vec::with_capacity(total);
+        let mut flat = Vec::with_capacity(per_station.iter().map(Vec::len).sum());
         for v in per_station {
             off.push(flat.len() as u32);
             flat.extend_from_slice(v);
         }
         off.push(flat.len() as u32);
-        self.station_stops_off = off.into();
-        self.station_stops = flat.into();
+        (self.station_stops_off, self.station_stops) = (off.into(), flat.into());
     }
 
     /// Rebuilds [`Timetable::station_stops_off`] and [`Timetable::station_stops`] from `stops[i].station`.
@@ -815,68 +767,17 @@ impl Timetable {
         let n = self.stations.len();
         let mut counts = vec![0u32; n + 1];
         for s in &self.stops {
-            if (s.station as usize) < n {
-                counts[s.station as usize + 1] += 1;
-            }
+            if (s.station as usize) < n { counts[s.station as usize + 1] += 1; }
         }
-        for i in 0..n {
-            counts[i + 1] += counts[i];
-        }
-        let mut cur = counts.clone();
-        let mut flat = vec![0u32; counts[n] as usize];
+        for i in 0..n { counts[i + 1] += counts[i]; }
+        let (mut cur, mut flat) = (counts.clone(), vec![0u32; counts[n] as usize]);
         for (i, s) in self.stops.iter().enumerate() {
             if (s.station as usize) < n {
                 flat[cur[s.station as usize] as usize] = i as StopIdx;
                 cur[s.station as usize] += 1;
             }
         }
-        self.station_stops_off = counts.into();
-        self.station_stops = flat.into();
-    }
-
-    #[inline]
-    pub fn stop_gtfs_id(&self, s: StopIdx) -> &str {
-        self.meta_str(self.stops[s as usize].gtfs_id)
-    }
-
-    #[inline]
-    pub fn stop_sloid(&self, s: StopIdx) -> &str {
-        self.meta_str(self.stops[s as usize].sloid)
-    }
-
-    #[inline]
-    pub fn stop_label(&self, s: StopIdx) -> &str {
-        self.meta_str(self.stops[s as usize].label)
-    }
-
-    #[inline]
-    pub fn stop_sectors(&self, s: StopIdx) -> &str {
-        self.meta_str(self.stops[s as usize].sectors)
-    }
-
-    #[inline]
-    pub fn line_gtfs_id(&self, l: LineIdx) -> &str {
-        self.meta_str(self.lines[l as usize].gtfs_route_id)
-    }
-
-    #[inline]
-    pub fn line_name(&self, l: LineIdx) -> &str {
-        self.meta_str(self.lines[l as usize].name)
-    }
-
-    #[inline]
-    pub fn line_category(&self, l: LineIdx) -> &str {
-        self.meta_str(self.lines[l as usize].category)
-    }
-
-    #[inline]
-    pub fn agency_gtfs_id(&self, a: u32) -> &str {
-        self.agencies.get(a as usize).map_or("", |ag| self.meta_str(ag.gtfs_id))
-    }
-
-    #[inline]
-    pub fn agency_name(&self, a: u32) -> &str {
-        self.agencies.get(a as usize).map_or("", |ag| self.meta_str(ag.name))
+        (self.station_stops_off, self.station_stops) = (counts.into(), flat.into());
     }
 
     #[inline]
@@ -1025,11 +926,6 @@ impl Timetable {
         range_by(&self.continuations, t, |c| c.from)
     }
 
-    /// The guaranteed connections from stop `s` ([`Guarantee`]).
-    pub fn guarantees_from(&self, s: StopIdx) -> &[Guarantee] {
-        range_by(&self.guarantees, s, |g| g.from_stop)
-    }
-
     /// Official minimum transfer time between two stops, if the feed has one.
     pub fn official_transfer(&self, from: StopIdx, to: StopIdx) -> Option<u16> {
         self.official_transfers
@@ -1076,31 +972,7 @@ impl Timetable {
 
     /// The id a trip (or a line, an agency, a stop without a registry id) of feed `feed` has in the timetable.
     pub fn feed_scoped_id(feed: FeedIdx, feed_id: &str, raw: &str) -> String {
-        if feed == 0 {
-            raw.to_string()
-        } else {
-            format!("{feed_id}:{raw}")
-        }
-    }
-
-    #[inline]
-    pub fn stop_feed(&self, s: StopIdx) -> FeedIdx {
-        self.stop_feed.get(s as usize).copied().unwrap_or(0)
-    }
-
-    #[inline]
-    pub fn stop_source(&self, s: StopIdx) -> PosSource {
-        self.stop_source.get(s as usize).copied().unwrap_or_default()
-    }
-
-    #[inline]
-    pub fn station_feed(&self, st: StationIdx) -> FeedIdx {
-        self.station_feed.get(st as usize).copied().unwrap_or(0)
-    }
-
-    /// The station's key in its country's registry, "" where it has none.
-    pub fn station_key(&self, st: StationIdx) -> &str {
-        self.station_keys.get(st as usize).unwrap_or("")
+        if feed == 0 { raw.to_string() } else { format!("{feed_id}:{raw}") }
     }
 
     /// The station's country ("ch", "de"), "" where not known.
@@ -1111,48 +983,74 @@ impl Timetable {
         }
     }
 
-    /// The ids of losing duplicates that mean trip `t`.
-    pub fn aliases_of_trip(&self, t: TripIdx) -> &[TripAlias] {
-        range_by(&self.trip_aliases, t, |a| a.trip)
-    }
-
-    /// The other ids of station `st`.
-    pub fn aliases_of_station(&self, st: StationIdx) -> &[StationAlias] {
-        range_by(&self.station_aliases, st, |a| a.station)
-    }
-
-    /// The other names of station `st` ([`StationName`]); the name itself is [`Timetable::str`] of `name`.
-    pub fn station_alt_names(&self, st: StationIdx) -> &[StationName] {
-        range_by(&self.station_names, st, |n| n.station)
-    }
-
-    /// The town station `st` is in, "" where none is known ([`Timetable::station_towns`]).
-    pub fn station_town(&self, st: StationIdx) -> &str {
-        self.station_towns.get(st as usize).unwrap_or("")
-    }
-
-    /// The platforms other feeds name at calls of trip `t` ([`Timetable::call_stops`]).
-    pub fn call_stops_of(&self, t: TripIdx) -> &[CallStop] {
-        range_by(&self.call_stops, t, |c| c.trip)
-    }
-
     /// The platform another feed names at position `pos` of trip `t` when it runs on service day `date`.
     pub fn call_stop_on(&self, t: TripIdx, pos: usize, date: Date) -> Option<&CallStop> {
         self.call_stops_of(t)
             .iter()
             .find(|c| c.pos as usize == pos && (c.service == NONE || self.service_active(c.service, date)))
     }
+}
 
-    /// The least seconds a change at stop `s` takes from arriving to leaving, 0 where the footpaths say it
-    /// ([`Timetable::stop_change_secs`]).
-    pub fn stop_change_secs(&self, s: StopIdx) -> u16 {
-        self.stop_change_secs.get(s as usize).copied().unwrap_or(0)
-    }
+macro_rules! meta_str_getters {
+    ($($fn:ident($idx:ty) => $arr:ident.$field:ident),* $(,)?) => {
+        impl Timetable {
+            $(#[inline] pub fn $fn(&self, i: $idx) -> &str { self.meta_str(self.$arr[i as usize].$field) })*
+        }
+    };
+}
+meta_str_getters!(
+    station_gtfs_id(StationIdx) => stations.gtfs_id, station_name(StationIdx) => stations.name,
+    stop_gtfs_id(StopIdx) => stops.gtfs_id, stop_sloid(StopIdx) => stops.sloid,
+    stop_label(StopIdx) => stops.label, stop_sectors(StopIdx) => stops.sectors,
+    line_gtfs_id(LineIdx) => lines.gtfs_route_id, line_name(LineIdx) => lines.name, line_category(LineIdx) => lines.category,
+);
 
-    /// Station `st`'s railway station number, 0 where none is known ([`Timetable::station_numbers`]).
-    pub fn station_number(&self, st: StationIdx) -> u32 {
-        self.station_numbers.get(st as usize).copied().unwrap_or(0)
-    }
+macro_rules! opt_getters {
+    (
+        agency: [$($afn:ident => $afield:ident),* $(,)?];
+        copy: [$($(#[$cdoc:meta])* $cfn:ident($cidx:ty) -> $cty:ty => $carr:ident),* $(,)?];
+        strs: [$($(#[$sdoc:meta])* $sfn:ident($sidx:ty) => $sarr:ident),* $(,)?];
+        range: [$($(#[$rdoc:meta])* $rfn:ident($ridx:ty) -> $rty:ty => $rarr:ident.$rkey:ident),* $(,)?];
+    ) => {
+        impl Timetable {
+            $(#[inline] pub fn $afn(&self, a: u32) -> &str { self.agencies.get(a as usize).map_or("", |ag| self.meta_str(ag.$afield)) })*
+            $($(#[$cdoc])* #[inline] pub fn $cfn(&self, i: $cidx) -> $cty { self.$carr.get(i as usize).copied().unwrap_or_default() })*
+            $($(#[$sdoc])* pub fn $sfn(&self, i: $sidx) -> &str { self.$sarr.get(i as usize).unwrap_or("") })*
+            $($(#[$rdoc])* pub fn $rfn(&self, k: $ridx) -> &[$rty] { range_by(&self.$rarr, k, |x| x.$rkey) })*
+        }
+    };
+}
+opt_getters! {
+    agency: [agency_gtfs_id => gtfs_id, agency_name => name];
+    copy: [
+        stop_feed(StopIdx) -> FeedIdx => stop_feed,
+        stop_source(StopIdx) -> PosSource => stop_source,
+        station_feed(StationIdx) -> FeedIdx => station_feed,
+        /// The least seconds a change at stop `s` takes from arriving to leaving, 0 where the footpaths say it ([`Timetable::stop_change_secs`]).
+        stop_change_secs(StopIdx) -> u16 => stop_change_secs,
+        /// Station `st`'s railway station number, 0 where none is known ([`Timetable::station_numbers`]).
+        station_number(StationIdx) -> u32 => station_numbers,
+    ];
+    strs: [
+        /// The station's key in its country's registry, "" where it has none.
+        station_key(StationIdx) => station_keys,
+        /// The town station `st` is in, "" where none is known ([`Timetable::station_towns`]).
+        station_town(StationIdx) => station_towns,
+    ];
+    range: [
+        /// The sector signs on boarding point `s` ([`Timetable::sector_points`]).
+        sector_points_of(StopIdx) -> SectorPoint => sector_points.stop,
+        /// The guaranteed connections from stop `s` ([`Guarantee`]).
+        guarantees_from(StopIdx) -> Guarantee => guarantees.from_stop,
+        /// The ids of losing duplicates that mean trip `t`.
+        aliases_of_trip(TripIdx) -> TripAlias => trip_aliases.trip,
+        /// The other ids of station `st`.
+        aliases_of_station(StationIdx) -> StationAlias => station_aliases.station,
+        /// The other names of station `st` ([`StationName`]); the name itself is [`Timetable::str`] of `name`.
+        station_alt_names(StationIdx) -> StationName => station_names.station,
+        /// The platforms other feeds name at calls of trip `t` ([`Timetable::call_stops`]).
+        call_stops_of(TripIdx) -> CallStop => call_stops.trip,
+    ];
 }
 
 /// The run of `s` (sorted by `f`) whose key is `k`. Kept as two plain searches: `continuations_from` sits in the
@@ -1196,25 +1094,9 @@ pub fn uic_country(uic: u32) -> [u8; 2] {
         return [0, 0];
     }
     *match uic / 100_000 {
-        51 => b"pl",
-        54 => b"cz",
-        55 => b"hu",
-        56 => b"sk",
-        70 => b"gb",
-        71 => b"es",
-        74 => b"se",
-        76 => b"no",
-        78 => b"hr",
-        79 => b"si",
-        80 => b"de",
-        81 => b"at",
-        82 => b"lu",
-        83 => b"it",
-        84 => b"nl",
-        85 => b"ch",
-        86 => b"dk",
-        87 => b"fr",
-        88 => b"be",
+        51 => b"pl", 54 => b"cz", 55 => b"hu", 56 => b"sk", 70 => b"gb", 71 => b"es",
+        74 => b"se", 76 => b"no", 78 => b"hr", 79 => b"si", 80 => b"de", 81 => b"at",
+        82 => b"lu", 83 => b"it", 84 => b"nl", 85 => b"ch", 86 => b"dk", 87 => b"fr", 88 => b"be",
         _ => return [0, 0],
     }
 }
@@ -1247,81 +1129,41 @@ mod tests {
 
     #[test]
     fn station_keys_from_ids() {
+        // DELFI (kante/docs/JOIN.md): "_G" twin is the station; area may be empty; non-DHID ids have no key.
         let cases = [
-            ("Parentch:1:sloid:7000", 8507000, "ch:1:sloid:7000", "ch"),
-            ("ch:1:sloid:7000:1:2", 0, "ch:1:sloid:7000", "ch"),
-            ("ch:1:sloid:1234", 8501234, "ch:1:sloid:1234", "ch"),
-            ("ch:1:sloid:91187_gen:missingSLOID_pf:1", 0, "ch:1:sloid:91187", "ch"),
-            ("Parent8014584", 8014584, "", "de"),
-            ("8101236", 8101236, "", "at"),
-            ("x", 0, "", ""),
-            ("de:11000:900003201:2:8", 0, "de:11000:900003201", "de"),
-            ("de:11000:900003201", 0, "de:11000:900003201", "de"),
-            ("Pat:49:1349", 0, "at:49:1349", "at"),
-            ("at:49:1349:0:1", 0, "at:49:1349", "at"),
-            ("de:11000", 0, "", ""),
-            // DELFI (kante/docs/JOIN.md, "Stops and stations of a feed with registry ids"): the "_G" twin of a
-            // station is the station; an area may be empty; ids that are no DHID (numbers, typos) have no key
-            ("de:06412:10_G", 0, "de:06412:10", "de"),
-            ("de:06412:10_G_G", 0, "de:06412:10", "de"),
-            ("de:08111:6115::3", 0, "de:08111:6115", "de"),
-            ("000000000012", 0, "", ""),
-            ("cz_55206:", 0, "", ""),
-            ("p:1:2", 0, "", ""),
-            ("NL:1:2", 0, "", ""),
+            ("Parentch:1:sloid:7000", 8507000, "ch:1:sloid:7000", "ch"), ("ch:1:sloid:7000:1:2", 0, "ch:1:sloid:7000", "ch"),
+            ("ch:1:sloid:1234", 8501234, "ch:1:sloid:1234", "ch"), ("ch:1:sloid:91187_gen:missingSLOID_pf:1", 0, "ch:1:sloid:91187", "ch"),
+            ("Parent8014584", 8014584, "", "de"), ("8101236", 8101236, "", "at"), ("x", 0, "", ""),
+            ("de:11000:900003201:2:8", 0, "de:11000:900003201", "de"), ("de:11000:900003201", 0, "de:11000:900003201", "de"),
+            ("Pat:49:1349", 0, "at:49:1349", "at"), ("at:49:1349:0:1", 0, "at:49:1349", "at"), ("de:11000", 0, "", ""),
+            ("de:06412:10_G", 0, "de:06412:10", "de"), ("de:06412:10_G_G", 0, "de:06412:10", "de"),
+            ("de:08111:6115::3", 0, "de:08111:6115", "de"), ("000000000012", 0, "", ""),
+            ("cz_55206:", 0, "", ""), ("p:1:2", 0, "", ""), ("NL:1:2", 0, "", ""),
         ];
         for (id, didok, want_k, want_c) in cases {
             let (k, c) = station_key_of(id, didok);
-            assert_eq!(
-                (k.as_str(), String::from_utf8_lossy(&c).trim_matches('\0')),
-                (want_k, want_c),
-                "{id}"
-            );
+            assert_eq!((k.as_str(), String::from_utf8_lossy(&c).trim_matches('\0')), (want_k, want_c), "{id}");
         }
     }
 
     #[test]
-    fn a_timetable_without_a_feed_table_answers_as_one_feed() {
+    fn feeds_aliases_and_trip_layout() {
         let mut tt = Timetable { strings: ["", "t1", "delfi:77"].into_iter().collect(), ..Default::default() };
-        tt.trips = vec![
-            Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, headway_s: 0, flags: 0, feed: 0 },
-            Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 2, sjyid: 0, headway_s: 0, flags: 0, feed: 1 },
-        ]
-        .into();
-        assert_eq!((tt.stop_feed(3), tt.station_feed(3), tt.station_key(3), tt.station_country(3)), (0, 0, "", ""));
-        assert_eq!(tt.stop_source(3), PosSource::Unknown);
+        let trip = |gtfs_id, feed| Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id, sjyid: 0, headway_s: 0, flags: 0, feed };
+        tt.trips = vec![trip(1, 0), trip(2, 1)].into();
+        assert_eq!((tt.stop_feed(3), tt.station_feed(3), tt.station_key(3), tt.station_country(3), tt.stop_source(3)), (0, 0, "", "", PosSource::Unknown));
         assert!(tt.feed(0).is_none() && tt.aliases_of_trip(0).is_empty() && tt.aliases_of_station(0).is_empty());
-        // no feed table: the id as it is
-        assert_eq!(tt.trip_raw_id(1), "delfi:77");
+        assert_eq!(tt.trip_raw_id(1), "delfi:77"); // no feed table: id as-is
         tt.feeds = vec![Feed { id: "ch".into(), ..Default::default() }, Feed { id: "delfi".into(), ..Default::default() }];
-        assert_eq!((tt.trip_raw_id(0), tt.trip_raw_id(1)), ("t1", "77"));
-        assert_eq!(Timetable::feed_scoped_id(1, "delfi", "77"), "delfi:77");
-        assert_eq!(Timetable::feed_scoped_id(0, "ch", "t1"), "t1");
-        assert_eq!(tt.feed_by_id("delfi"), Some(1));
+        assert_eq!((tt.trip_raw_id(0), tt.trip_raw_id(1), tt.feed_by_id("delfi")), ("t1", "77", Some(1)));
+        assert_eq!((Timetable::feed_scoped_id(1, "delfi", "77"), Timetable::feed_scoped_id(0, "ch", "t1")), ("delfi:77".into(), "t1".into()));
         tt.station_country = vec![*b"ch", [0, 0]].into();
         tt.station_keys = ["ch:1:sloid:7000", ""].into_iter().collect();
-        assert_eq!(
-            (tt.station_country(0), tt.station_country(1), tt.station_key(0), tt.station_key(1)),
-            ("ch", "", "ch:1:sloid:7000", "")
-        );
-        tt.trip_aliases = vec![TripAlias {
-            id: 2,
-            trip: 0,
-            service: NONE,
-            from: 0,
-            to: TripAlias::WHOLE,
-            feed: 1,
-            days: 0,
-            pad: [0; 2],
-        }]
-        .into();
-        assert_eq!(tt.aliases_of_trip(0).len(), 1);
-        assert!(tt.aliases_of_trip(1).is_empty());
-    }
+        assert_eq!((tt.station_country(0), tt.station_country(1), tt.station_key(0), tt.station_key(1)), ("ch", "", "ch:1:sloid:7000", ""));
+        tt.trip_aliases = vec![TripAlias { id: 2, trip: 0, service: NONE, from: 0, to: TripAlias::WHOLE, feed: 1, days: 0, pad: [0; 2] }].into();
+        assert_eq!((tt.aliases_of_trip(0).len(), tt.aliases_of_trip(1).len()), (1, 0));
 
-    /// The record's bytes are what they were before `pad` became `feed`: a cache's trips read as they did.
-    #[test]
-    fn a_trip_of_the_first_feed_has_the_bytes_it_had() {
+        // The record's bytes are what they were before `pad` became `feed`: a cache's trips read as they did.
         let t = Trip { pattern: 1, service: 2, headsign: 3, short_name: 4, gtfs_id: 5, sjyid: 6, headway_s: 7, flags: 8, feed: 0 };
         assert_eq!(std::mem::size_of::<Trip>(), 28);
         // SAFETY: Trip is Flat (no padding).
