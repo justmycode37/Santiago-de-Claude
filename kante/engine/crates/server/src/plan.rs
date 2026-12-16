@@ -1016,11 +1016,15 @@ impl App {
         let egress_wide: Vec<(StopIdx, Secs)> = egress.stops.iter().copied().chain(far_egress.iter().map(|&(s, secs)| (s, secs + LONG_WALK_SAVES))).collect();
         // (stops nothing calls at these days are no stops to arrive at: no search then, which would look through
         // two days of the whole timetable for a way there)
-        // The least stays at the vias together. Through them every search runs from each date that can find one of its
-        // journeys (`by_day`), and the days looked at reach as far; without, as ever, those around the time asked.
+        // The least stays at the vias together. Through vias (with a stay or none: the ride to one may be a long one
+        // too) every search runs from each date that can find one of its journeys (`by_day`), and the days looked at
+        // reach as far; without, as ever, those around the time asked.
         let stays: Secs = via.iter().map(|v| v.stay).sum();
-        let latest = if stays > 0 { self.last_time() + live.map_or(0, |l| l.max_delay().max(0)) } else { 0 };
-        let days = |from: i64, to: i64| if stays > 0 { served_days(from, to, latest) } else { served_days(asked.unix(), asked.unix(), 0) };
+        let through = !via.is_empty();
+        let latest = if through { self.last_time() + live.map_or(0, |l| l.max_delay().max(0)) } else { 0 };
+        // (without: one day's conversion, as on main)
+        let plain_day = asked.service_time().0;
+        let days = |from: i64, to: i64| if through { served_days(from, to, latest) } else { plain_day - 1..=plain_day + 2 };
         // (a straight walk from the last via, within the longest walk or beyond it, is as a stop served then)
         let to_served = |days: &std::ops::RangeInclusive<Date>| (self.served(&egress.stops, days) || last_walk.is_some_and(|w| w <= reach), self.served(&far_egress, days) || last_walk.is_some_and(|w| w > reach));
 
@@ -1057,7 +1061,7 @@ impl App {
             };
             let at = t.min(arr_live(next));
             let (qdate, qsecs) = time::from_unix(at);
-            // (through stays: the rides after the trip, for sixteen hours on, as a search from a time first looks)
+            // (through vias: the rides after the trip, for sixteen hours on, as a search from a time first looks)
             let ahead = 16 * 3600;
             let (to_near, to_far) = to_served(&days(at, at + ahead as i64));
             query.date = qdate;
@@ -1065,7 +1069,7 @@ impl App {
             query.onboard = Some(Onboard { trip, date: tdate, next_pos: next as u16 });
             let journeys = long_walk_search(&[], &far_egress, &far_via, to_near, to_far || (to_near && via_far), |wide| {
                 let q = if wide { Query { egress: &egress_wide, via: &via_wide, ..query } } else { query };
-                if stays > 0 { by_day(&q, qsecs, ahead, latest, |q| self.router.plan(q)) } else { self.router.plan(&q) }
+                if through { by_day(&q, qsecs, ahead, latest, |q| self.router.plan(q)) } else { self.router.plan(&q) }
             });
             let stops = tt.pattern_stops(tt.trips[trip as usize].pattern);
             let here = &tt.stops[stops[next] as usize];
@@ -1149,7 +1153,7 @@ impl App {
         let search = |q: &Query, from: Secs, total: Secs, chunks: i32| {
             long_walk_search(&far_access, &far_egress, &far_via, search_near, search_wide, |wide| {
                 let q = if wide { Query { access: &access_wide, access_late: &access_late, egress: &egress_wide, via: &via_wide, ..*q } } else { *q };
-                if stays > 0 { by_day(&q, from, total, latest, |q| self.range(q, q.from, total, chunks)) } else { self.range(&q, from, total, chunks) }
+                if through { by_day(&q, from, total, latest, |q| self.range(q, q.from, total, chunks)) } else { self.range(&q, from, total, chunks) }
             })
         };
 
@@ -1441,7 +1445,7 @@ fn with_long_walks(near: Vec<Journey>, long: Vec<Journey>) -> Vec<Journey> {
 }
 
 /// The days the searches for a journey leaving from `from` to `to` (unix) can reach: from the day before the one (or
-/// through stays the first whose trips can still run then, [`first_day`]) to two days after the other.
+/// through vias the first whose trips can still run then, [`first_day`]) to two days after the other.
 fn served_days(from: i64, to: i64, latest: Secs) -> std::ops::RangeInclusive<Date> {
     first_day(from, latest).min(time::from_unix(from).0 - 1)..=time::from_unix(to).0 + 2
 }
@@ -1456,7 +1460,7 @@ fn first_day(from: i64, latest: Secs) -> Date {
     d
 }
 
-/// The dates to search from for journeys through vias with stays that leave from `from` to `to` (unix). A query knows
+/// The dates to search from for journeys through vias that leave from `from` to `to` (unix). A query knows
 /// the services of the day before its date, of its date and of the day after. So the journeys whose first service day
 /// is `d` are found from `d + 1`, with rides of `d` to `d + 2`; and `d` is at the latest the day of `to`, at the
 /// earliest the first whose trips can still run at `from` ([`first_day`]).
@@ -1468,7 +1472,7 @@ fn via_dates(from: i64, to: i64, latest: Secs) -> std::ops::RangeInclusive<Date>
     first_day(from, latest) + 1..=time::from_unix(to).0 + 1
 }
 
-/// The journeys `search` finds through vias with stays for departures from `from` to `from + total` (seconds of
+/// The journeys `search` finds through vias for departures from `from` to `from + total` (seconds of
 /// `q.date`): those from every date that can find one of them ([`via_dates`]) together, their times counted from
 /// `q.date`. `latest`: see [`via_dates`]. `search` is given the query from each date, its `from` the departures' first.
 fn by_day(q: &Query, from: Secs, total: Secs, latest: Secs, search: impl Fn(&Query) -> Vec<Journey>) -> Vec<Journey> {
