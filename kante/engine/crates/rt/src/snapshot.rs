@@ -12,7 +12,6 @@ use kante_core::time::{self, Date, Secs};
 use kante_core::{DelayBounds, DelayIndex, DerivedSlot, ExtraTrip, FeedIdx, LiveView, Timetable, TripIdx, TripLive, NONE, OBSERVED_DEP};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use std::sync::Arc;
 
 /// Hasher for `(Date, TripIdx)` keys: the router looks trips up on its hot
 /// path, where SipHash would cost more than the rest of the lookup.
@@ -51,7 +50,7 @@ type Map<V> = HashMap<Key, V, BuildHasherDefault<KeyHasher>>;
 /// Live state of all matched trips at one point in time.
 #[derive(Default)]
 pub struct LiveSnapshot {
-    trips: Map<Arc<TripLive>>,
+    trips: Map<TripLive>,
     /// `(position, planned, current)` platform texts per trip, for display.
     changes: Map<Vec<(u16, String, String)>>,
     max_delay: Secs,
@@ -80,7 +79,7 @@ impl LiveSnapshot {
         self.trips.is_empty()
     }
     pub fn iter(&self) -> impl Iterator<Item = (Date, TripIdx, &TripLive)> {
-        self.trips.iter().map(|(&(d, t), l)| (d, t, l.as_ref()))
+        self.trips.iter().map(|(&(d, t), l)| (d, t, l))
     }
     pub fn bounds(&self) -> &DelayIndex {
         &self.bounds
@@ -113,7 +112,7 @@ impl LiveSnapshot {
 impl LiveView for LiveSnapshot {
     #[inline]
     fn trip(&self, date: Date, trip: TripIdx) -> Option<&TripLive> {
-        self.trips.get(&(date, trip)).map(Arc::as_ref)
+        self.trips.get(&(date, trip))
     }
     #[inline]
     fn max_delay(&self) -> Secs {
@@ -130,92 +129,12 @@ impl LiveView for LiveSnapshot {
     }
     fn for_each_trip(&self, f: &mut dyn FnMut(Date, TripIdx, &TripLive)) -> bool {
         for (&(d, t), l) in &self.trips {
-            f(d, t, l.as_ref());
+            f(d, t, l);
         }
         true
     }
     fn derived(&self) -> Option<&DerivedSlot> {
         Some(&self.derived)
-    }
-}
-
-/// A matched trip whose `TripLive` payload is shared across polls via `Arc` so unchanged
-/// entities incur zero vector clones when a feed refreshes.
-#[derive(Clone, Debug)]
-pub struct SharedMatched {
-    pub trip: TripIdx,
-    pub date: Date,
-    pub live: Arc<TripLive>,
-    pub platform_changes: Vec<(u16, String, String)>,
-    pub reported: Vec<u8>,
-    pub own_timestamp: bool,
-}
-
-impl From<MatchedTrip> for SharedMatched {
-    fn from(m: MatchedTrip) -> Self {
-        SharedMatched {
-            trip: m.trip,
-            date: m.date,
-            live: Arc::new(m.live),
-            platform_changes: m.platform_changes,
-            reported: m.reported,
-            own_timestamp: m.own_timestamp,
-        }
-    }
-}
-
-/// Statistics for one GTFS-RT poll.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct IncrementalStats {
-    pub entities: usize,
-    pub reused: usize,
-    pub decoded: usize,
-    pub matched: usize,
-}
-
-/// Stateless GTFS-RT ingestion wrapper: parses and matches each poll directly without keeping a
-/// duplicate per-entity hash cache in private RAM.
-#[derive(Default)]
-pub struct IncrementalGtfsCache;
-
-impl IncrementalGtfsCache {
-    /// Parse and match a GTFS-RT document of live source `source` (its bit, [`kante_core::region::live_bit`]),
-    /// reporting on timetable feed `feed`. Returns `(meta, the trips combined per trip and date, stats)`.
-    pub fn ingest(
-        &mut self,
-        bytes: &[u8],
-        tt: &Timetable,
-        matcher: &Matcher,
-        feed: FeedIdx,
-        source: u8,
-        check_feed_version: bool,
-    ) -> anyhow::Result<(FeedMeta, Vec<SharedMatched>, IncrementalStats)> {
-        let mut out = Vec::with_capacity(1024);
-        let mut scratch = Vec::with_capacity(4);
-        let mut stats = IncrementalStats::default();
-        let mut warned = false;
-
-        // (the header comes first, wherever the document has it)
-        let meta = crate::gtfsrt::parse_gtfs_rt_with_meta(bytes, |m, mut j| {
-            let other_version = check_feed_version && !m.feed_version.is_empty() && m.feed_version != tt.feed_version;
-            if other_version {
-                if !warned {
-                    eprintln!("live: gtfs-rt refers to timetable {} but {} is loaded; matching without its trip ids", m.feed_version, tt.feed_version);
-                    warned = true;
-                }
-                j.trip_id.clear();
-            }
-            stats.entities += 1;
-            stats.decoded += 1;
-            scratch.clear();
-            let _ = matcher.match_journey(tt, feed, &j, &mut scratch);
-            stats.matched += scratch.len();
-            for mut matched in scratch.drain(..) {
-                matched.live.sources = source;
-                out.push(SharedMatched::from(matched));
-            }
-        })?;
-        Ok((meta, combine_per_trip(tt, out), stats))
     }
 }
 
@@ -227,8 +146,8 @@ fn first_unobserved(obs: i16, kind: u8) -> (usize, usize) {
 
 /// One source's reports, one per trip and date: where several of its updates reach one trip (two ids of trips the
 /// join made one, each for its stretch; an update and a cancellation), they are combined event by event
-/// ([`combine`]). Single reports stay as they are (shared).
-pub fn combine_per_trip(tt: &Timetable, reports: Vec<SharedMatched>) -> Vec<SharedMatched> {
+/// ([`combine`]). Single reports stay as they are.
+pub fn combine_per_trip(tt: &Timetable, reports: Vec<MatchedTrip>) -> Vec<MatchedTrip> {
     let mut at: HashMap<Key, usize, BuildHasherDefault<KeyHasher>> = HashMap::with_capacity_and_hasher(reports.len(), Default::default());
     let mut out = Vec::with_capacity(reports.len());
     for m in reports {
@@ -250,10 +169,10 @@ pub fn combine_per_trip(tt: &Timetable, reports: Vec<SharedMatched>) -> Vec<Shar
 /// stay). Cancelled as the report updated later says; on a tie, cancelled where either is. Measured: the further
 /// one; live from the earlier of the two; the boarding point and the platform change of a call, the report's whose
 /// time is taken there.
-pub fn combine(tt: &Timetable, a: &SharedMatched, b: &SharedMatched) -> SharedMatched {
-    let (la, lb) = (a.live.as_ref(), b.live.as_ref());
-    let n = la.arr_delay.len();
-    if lb.arr_delay.len() != n || a.reported.len() != n || b.reported.len() != n {
+pub fn combine(tt: &Timetable, a: &MatchedTrip, b: &MatchedTrip) -> MatchedTrip {
+    let (la, lb) = (&a.live, &b.live);
+    let n = la.len();
+    if lb.len() != n || a.reported.len() != n || b.reported.len() != n {
         return b.clone();
     }
     let b_newer = lb.updated_at >= la.updated_at;
@@ -273,23 +192,18 @@ pub fn combine(tt: &Timetable, a: &SharedMatched, b: &SharedMatched) -> SharedMa
         (x, y) if y < 0 => x,
         (x, y) => x.min(y),
     };
-    let mut live = TripLive {
-        cancelled: if b_newer { lb.cancelled } else { la.cancelled },
-        arr_delay: vec![0; n],
-        dep_delay: vec![0; n],
-        observed_pos: obs_pos,
-        observed_kind: obs_kind,
-        first_live,
-        updated_at: la.updated_at.max(lb.updated_at),
-        sources: la.sources | lb.sources,
-        inaccurate: la.inaccurate || lb.inaccurate,
-        congestion: la.congestion || lb.congestion,
-        ..Default::default()
-    };
+    let mut live = TripLive::with_stops(n);
+    live.cancelled = if b_newer { lb.cancelled } else { la.cancelled };
+    live.observed_pos = obs_pos;
+    live.observed_kind = obs_kind;
+    live.first_live = first_live;
+    live.updated_at = la.updated_at.max(lb.updated_at);
+    live.sources = la.sources | lb.sources;
+    live.inaccurate = la.inaccurate || lb.inaccurate;
+    live.congestion = la.congestion || lb.congestion;
+
     let (mut last_a, mut last_b) = (-1i32, -1i32);
     let mut reported = vec![0u8; n];
-    let mut skipped = vec![false; n];
-    let mut quay = vec![NONE; n];
     let mut from_b = vec![false; n];
     for p in 0..n {
         if a.reported[p] != 0 {
@@ -304,11 +218,16 @@ pub fn combine(tt: &Timetable, a: &SharedMatched, b: &SharedMatched) -> SharedMa
         let src_arr = take(REPORTED_ARR);
         let src_dep = take(REPORTED_DEP);
         let src_skip = take(REPORTED_SKIP);
-        live.arr_delay[p] = if src_arr { lb.arr_delay[p] } else { la.arr_delay[p] };
-        live.dep_delay[p] = if src_dep { lb.dep_delay[p] } else { la.dep_delay[p] };
-        skipped[p] = (if src_skip { lb } else { la }).skipped.get(p).copied().unwrap_or(false);
+        live.set_arr_delay(p, if src_arr { lb.arr_delay_at(p) } else { la.arr_delay_at(p) });
+        live.set_dep_delay(p, if src_dep { lb.dep_delay_at(p) } else { la.dep_delay_at(p) });
+        if (if src_skip { lb } else { la }).is_stop_skipped(p) {
+            live.set_skipped(p, true);
+        }
         from_b[p] = if pick(p, REPORTED_DEP).is_some() { src_dep } else { src_arr };
-        quay[p] = (if from_b[p] { lb } else { la }).quay.get(p).copied().unwrap_or(NONE);
+        let q = (if from_b[p] { lb } else { la }).quay_at(p);
+        if q != NONE {
+            live.set_quay(p, q);
+        }
         reported[p] = a.reported[p] | b.reported[p];
     }
     // no call before the one before it; a measured time is never moved
@@ -317,37 +236,42 @@ pub fn combine(tt: &Timetable, a: &SharedMatched, b: &SharedMatched) -> SharedMa
     let mut prev: Option<i64> = None;
     for p in 0..n.min(times.len() / 2) {
         let (sa, sd) = (times.get(2 * p) as i64, times.get(2 * p + 1) as i64);
+        let mut ad = live.arr_delay_at(p);
         if p >= first_arr {
             if let Some(t) = prev {
-                live.arr_delay[p] = (live.arr_delay[p] as i64).max(t - sa) as i32;
+                ad = (ad as i64).max(t - sa) as i32;
+                live.set_arr_delay(p, ad);
             }
         }
-        prev = Some(prev.map_or(sa + live.arr_delay[p] as i64, |t| t.max(sa + live.arr_delay[p] as i64)));
+        prev = Some(prev.map_or(sa + ad as i64, |t| t.max(sa + ad as i64)));
+        let mut dd = live.dep_delay_at(p);
         if p >= first_dep {
             if let Some(t) = prev {
-                live.dep_delay[p] = (live.dep_delay[p] as i64).max(t - sd) as i32;
+                dd = (dd as i64).max(t - sd) as i32;
+                live.set_dep_delay(p, dd);
             }
         }
-        prev = Some(prev.map_or(sd + live.dep_delay[p] as i64, |t| t.max(sd + live.dep_delay[p] as i64)));
-    }
-    if skipped.iter().any(|&s| s) {
-        live.skipped = skipped;
-    }
-    if quay.iter().any(|&q| q != NONE) {
-        live.quay = quay;
+        prev = Some(prev.map_or(sd + dd as i64, |t| t.max(sd + dd as i64)));
     }
     let platform_changes = from_b
         .iter()
         .enumerate()
         .flat_map(|(p, &b_side)| (if b_side { b } else { a }).platform_changes.iter().filter(move |c| c.0 as usize == p).cloned())
         .collect();
-    SharedMatched {
+    let keep = if b_newer { b } else { a };
+    MatchedTrip {
         trip: a.trip,
         date: a.date,
-        live: Arc::new(live),
+        live,
         platform_changes,
+        method: keep.method,
+        calls: a.calls.max(b.calls),
+        aligned: a.aligned.max(b.aligned),
+        on_schedule: a.on_schedule.max(b.on_schedule),
+        implausible: a.implausible.saturating_add(b.implausible),
+        own_timestamp: keep.own_timestamp,
+        first_reported: a.first_reported.min(b.first_reported),
         reported,
-        own_timestamp: if b_newer { b.own_timestamp } else { a.own_timestamp },
     }
 }
 
@@ -359,7 +283,7 @@ pub struct SourceReports<'a> {
     /// replace, the others' are merged over them.
     pub primary: bool,
     /// Per trip and date one ([`combine_per_trip`]).
-    pub trips: &'a [SharedMatched],
+    pub trips: &'a [MatchedTrip],
     pub extras: &'a [ExtraTrip],
 }
 
@@ -392,26 +316,13 @@ impl LiveSnapshotBuilder {
         } else {
             self.snap.changes.insert(key, m.platform_changes);
         }
-        if self.snap.trips.insert(key, Arc::new(m.live)).is_some() {
-            self.duplicates += 1;
-        }
-    }
-
-    /// Add a shared matched trip without cloning its `TripLive` vectors (only increments `Arc`).
-    pub fn push_shared(&mut self, m: &SharedMatched) {
-        let key = (m.date, m.trip);
-        if m.platform_changes.is_empty() {
-            self.snap.changes.remove(&key);
-        } else {
-            self.snap.changes.insert(key, m.platform_changes.clone());
-        }
-        if self.snap.trips.insert(key, m.live.clone()).is_some() {
+        if self.snap.trips.insert(key, m.live).is_some() {
             self.duplicates += 1;
         }
     }
 
     /// Add a trip unless it already has live data. Returns whether it was added.
-    pub fn push_shared_if_absent(&mut self, m: &SharedMatched) -> bool {
+    pub fn push_if_absent(&mut self, m: &MatchedTrip) -> bool {
         let key = (m.date, m.trip);
         if self.snap.trips.contains_key(&key) {
             self.duplicates += 1;
@@ -425,7 +336,7 @@ impl LiveSnapshotBuilder {
     }
 
     /// Add what a live source reported. A trip's own feed's sources come first: their reports replace (the primary
-    /// source's) or are merged over what is there ([`Self::merge_shared_forecasts`]), and both replace what another
+    /// source's) or are merged over what is there ([`Self::merge_forecasts`]), and both replace what another
     /// feed's source said of the trip. Another feed's source (it reports the trip through an id the join kept for
     /// it, [`kante_core::TripAlias`]) only fills a trip no source has reported yet: the trip's own feed knows its
     /// calls, platforms and cancellations first-hand. The order the sources are added in does not change this; the
@@ -434,7 +345,7 @@ impl LiveSnapshotBuilder {
         for m in src.trips {
             let key = (m.date, m.trip);
             if tt.trip_feed(m.trip) != src.feed {
-                if self.push_shared_if_absent(m) {
+                if self.push_if_absent(m) {
                     self.foreign.insert(key);
                 }
                 continue;
@@ -444,81 +355,13 @@ impl LiveSnapshotBuilder {
                 self.snap.changes.remove(&key);
             }
             if src.primary {
-                self.push_shared(m);
+                self.push(m.clone());
             } else {
-                self.merge_shared_forecasts(tt, m);
+                self.merge_forecasts(tt, m);
             }
         }
         for e in src.extras {
             self.push_extra(e.clone());
-        }
-    }
-
-    /// Like [`Self::merge_forecasts`] on a [`SharedMatched`], avoiding cloning `TripLive` when added.
-    pub fn merge_shared_forecasts(&mut self, tt: &Timetable, m: &SharedMatched) -> Merge {
-        let key = (m.date, m.trip);
-        let Some(old_arc) = self.snap.trips.get_mut(&key) else {
-            if !m.platform_changes.is_empty() {
-                self.snap.changes.insert(key, m.platform_changes.clone());
-            }
-            self.snap.trips.insert(key, m.live.clone());
-            return Merge::Added;
-        };
-        self.duplicates += 1;
-        let (new, n) = (m.live.as_ref(), old_arc.arr_delay.len());
-        if !m.own_timestamp || new.updated_at <= old_arc.updated_at || new.arr_delay.len() != n || m.reported.len() != n {
-            return Merge::Kept;
-        }
-        if new.cancelled != old_arc.cancelled {
-            let old = Arc::make_mut(old_arc);
-            (old.cancelled, old.updated_at, old.sources) = (new.cancelled, new.updated_at, old.sources | new.sources);
-            return Merge::Merged;
-        }
-        if old_arc.cancelled || m.reported.iter().all(|&r| r == 0) {
-            return Merge::Kept;
-        }
-        let old = Arc::make_mut(old_arc);
-        old.updated_at = new.updated_at;
-        old.sources |= new.sources;
-        let (first_arr, first_dep) = first_unobserved(old.observed_pos, old.observed_kind);
-        let times = tt.trip_times(m.trip);
-        // Never earlier than what was measured or forecast before it: no time travel.
-        let mut prev: Option<i64> = None;
-        let mut changed = false;
-        for p in 0..n {
-            let (sa, sd) = (times.get(2 * p) as i64, times.get(2 * p + 1) as i64);
-            let r = m.reported[p];
-            if p >= first_arr {
-                // The report's arrival where it gives one, else the forecast there was;
-                // either way not before what comes before it.
-                let want = if r & REPORTED_ARR != 0 { new.arr_delay[p] } else { old.arr_delay[p] } as i64;
-                let a = prev.map_or(want, |t| want.max(t - sa)) as i32;
-                changed |= a != old.arr_delay[p];
-                old.arr_delay[p] = a;
-            }
-            prev = Some(prev.map_or(sa + old.arr_delay[p] as i64, |t| t.max(sa + old.arr_delay[p] as i64)));
-            if p >= first_dep {
-                let want = if r & REPORTED_DEP != 0 { new.dep_delay[p] } else { old.dep_delay[p] } as i64;
-                let d = prev.map_or(want, |t| want.max(t - sd)) as i32;
-                changed |= d != old.dep_delay[p];
-                old.dep_delay[p] = d;
-            }
-            prev = Some(prev.map_or(sd + old.dep_delay[p] as i64, |t| t.max(sd + old.dep_delay[p] as i64)));
-            if p >= first_arr && r & REPORTED_SKIP != 0 {
-                if old.skipped.is_empty() {
-                    old.skipped = vec![false; n];
-                }
-                changed |= !old.skipped[p];
-                old.skipped[p] = true;
-            }
-            if r & (REPORTED_ARR | REPORTED_DEP) != 0 && (old.first_live < 0 || (p as i16) < old.first_live) {
-                old.first_live = p as i16;
-            }
-        }
-        if changed {
-            Merge::Merged
-        } else {
-            Merge::Kept
         }
     }
 
@@ -531,8 +374,76 @@ impl LiveSnapshotBuilder {
     ///   an arrival, a departure, a skipped stop, or the cancellation of the
     ///   whole trip. Measured times and platform changes already there stay,
     ///   and nothing is taken from the delays the matcher carried over.
-    pub fn merge_forecasts(&mut self, tt: &Timetable, m: MatchedTrip) -> Merge {
-        self.merge_shared_forecasts(tt, &SharedMatched::from(m))
+    pub fn merge_forecasts(&mut self, tt: &Timetable, m: &MatchedTrip) -> Merge {
+        let key = (m.date, m.trip);
+        let Some(old) = self.snap.trips.get_mut(&key) else {
+            if !m.platform_changes.is_empty() {
+                self.snap.changes.insert(key, m.platform_changes.clone());
+            }
+            self.snap.trips.insert(key, m.live.clone());
+            return Merge::Added;
+        };
+        self.duplicates += 1;
+        let (new, n) = (&m.live, old.len());
+        if !m.own_timestamp || new.updated_at <= old.updated_at || new.len() != n || m.reported.len() != n {
+            return Merge::Kept;
+        }
+        if new.cancelled != old.cancelled {
+            (old.cancelled, old.updated_at, old.sources) = (new.cancelled, new.updated_at, old.sources | new.sources);
+            return Merge::Merged;
+        }
+        if old.cancelled || m.reported.iter().all(|&r| r == 0) {
+            return Merge::Kept;
+        }
+        old.updated_at = new.updated_at;
+        old.sources |= new.sources;
+        let (first_arr, first_dep) = first_unobserved(old.observed_pos, old.observed_kind);
+        let times = tt.trip_times(m.trip);
+        // Never earlier than what was measured or forecast before it: no time travel.
+        let mut prev: Option<i64> = None;
+        let mut changed = false;
+        for p in 0..n {
+            let (sa, sd) = (times.get(2 * p) as i64, times.get(2 * p + 1) as i64);
+            let r = m.reported[p];
+            let mut oa = old.arr_delay_at(p);
+            if p >= first_arr {
+                // The report's arrival where it gives one, else the forecast there was;
+                // either way not before what comes before it.
+                let want = if r & REPORTED_ARR != 0 { new.arr_delay_at(p) } else { oa } as i64;
+                let a = prev.map_or(want, |t| want.max(t - sa)) as i32;
+                if a != oa {
+                    changed = true;
+                    old.set_arr_delay(p, a);
+                    oa = a;
+                }
+            }
+            prev = Some(prev.map_or(sa + oa as i64, |t| t.max(sa + oa as i64)));
+            let mut od = old.dep_delay_at(p);
+            if p >= first_dep {
+                let want = if r & REPORTED_DEP != 0 { new.dep_delay_at(p) } else { od } as i64;
+                let d = prev.map_or(want, |t| want.max(t - sd)) as i32;
+                if d != od {
+                    changed = true;
+                    old.set_dep_delay(p, d);
+                    od = d;
+                }
+            }
+            prev = Some(prev.map_or(sd + od as i64, |t| t.max(sd + od as i64)));
+            if p >= first_arr && r & REPORTED_SKIP != 0 {
+                if !old.is_stop_skipped(p) {
+                    changed = true;
+                    old.set_skipped(p, true);
+                }
+            }
+            if r & (REPORTED_ARR | REPORTED_DEP) != 0 && (old.first_live < 0 || (p as i16) < old.first_live) {
+                old.first_live = p as i16;
+            }
+        }
+        if changed {
+            Merge::Merged
+        } else {
+            Merge::Kept
+        }
     }
 
     /// Add a journey that is not in the timetable, replacing an earlier report of it.
@@ -607,8 +518,8 @@ impl LiveSnapshotBuilder {
                 continue;
             }
             let (delay, sources, updated_at, inaccurate) = match self.snap.trips.get(&(date, a)) {
-                Some(la) if la.cancelled || la.arr_delay.len() != n || la.is_skipped(n - 1) => continue,
-                Some(la) => (la.arr_delay[n - 1], la.sources, la.updated_at, la.inaccurate),
+                Some(la) if la.cancelled || la.len() != n || la.is_skipped(n - 1) => continue,
+                Some(la) => (la.arr_delay_at(n - 1), la.sources, la.updated_at, la.inaccurate),
                 None if tt.trip_active(a, date) => (0, 0, 0, false),
                 None => continue,
             };
@@ -643,29 +554,29 @@ impl LiveSnapshotBuilder {
                     Some(lb) if lb.observed_pos > 0 || (lb.observed_pos == 0 && lb.observed_kind & OBSERVED_DEP != 0) => false,
                     // nothing before the floor: nothing to move
                     Some(lb)
-                        if !(0..lb.arr_delay.len().min(tb.len() / 2)).any(|p| {
-                            let a_hit = !(p == 0 && lb.observed_pos == 0) && (tb.get(2 * p) as i64 + lb.arr_delay[p] as i64) < floor;
-                            let d_hit = (tb.get(2 * p + 1) as i64 + lb.dep_delay[p] as i64) < floor;
+                        if !(0..lb.len().min(tb.len() / 2)).any(|p| {
+                            let a_hit = !(p == 0 && lb.observed_pos == 0) && (tb.get(2 * p) as i64 + lb.arr_delay_at(p) as i64) < floor;
+                            let d_hit = (tb.get(2 * p + 1) as i64 + lb.dep_delay_at(p) as i64) < floor;
                             a_hit || d_hit
                         }) =>
                     {
                         false
                     }
-                    Some(lb_arc) => {
-                        let lb = Arc::make_mut(lb_arc);
-                        let m = lb.arr_delay.len().min(tb.len() / 2);
+                    Some(lb) => {
+                        let m = lb.len().min(tb.len() / 2);
                         let mut first_moved = None;
                         for p in 0..m {
-                            for (k, d) in [(0, &mut lb.arr_delay[p]), (1, &mut lb.dep_delay[p])] {
-                                // (a measured arrival at the first stop stays)
-                                if p == 0 && k == 0 && lb.observed_pos == 0 {
-                                    continue;
-                                }
-                                let at = tb.get(2 * p + k) as i64 + *d as i64;
+                            if !(p == 0 && lb.observed_pos == 0) {
+                                let at = tb.get(2 * p) as i64 + lb.arr_delay_at(p) as i64;
                                 if at < floor {
-                                    *d = (floor - tb.get(2 * p + k) as i64) as i32;
+                                    lb.set_arr_delay(p, (floor - tb.get(2 * p) as i64) as i32);
                                     first_moved.get_or_insert(p as i16);
                                 }
+                            }
+                            let at = tb.get(2 * p + 1) as i64 + lb.dep_delay_at(p) as i64;
+                            if at < floor {
+                                lb.set_dep_delay(p, (floor - tb.get(2 * p + 1) as i64) as i32);
+                                first_moved.get_or_insert(p as i16);
                             }
                         }
                         if let Some(p) = first_moved {
@@ -678,18 +589,12 @@ impl LiveSnapshotBuilder {
                     None => {
                         let lag = (floor - dep0).max(0) as i32;
                         if lag > 0 {
-                            let m = tb.len() / 2;
-                            let carried = TripLive {
-                                arr_delay: vec![lag; m],
-                                dep_delay: vec![lag; m],
-                                observed_pos: -1,
-                                first_live: 0,
-                                updated_at,
-                                sources,
-                                inaccurate,
-                                ..Default::default()
-                            };
-                            self.snap.trips.insert(key, Arc::new(carried));
+                            let mut carried = TripLive::uniform(tb.len() / 2, lag);
+                            carried.first_live = 0;
+                            carried.updated_at = updated_at;
+                            carried.sources = sources;
+                            carried.inaccurate = inaccurate;
+                            self.snap.trips.insert(key, carried);
                         }
                         lag > 0
                     }
@@ -713,8 +618,8 @@ impl LiveSnapshotBuilder {
                 continue;
             }
             let mut worst = 0;
-            for (p, &d) in l.dep_delay.iter().enumerate() {
-                if d > worst && !l.skipped.get(p).copied().unwrap_or(false) {
+            for (p, d) in l.dep_delays().enumerate() {
+                if d > worst && !l.is_stop_skipped(p) {
                     worst = d;
                 }
             }
@@ -729,7 +634,7 @@ impl LiveSnapshotBuilder {
         self.snap.max_delay = max;
         self.snap.common_max_delay = common;
         self.snap.late = late;
-        self.snap.bounds = DelayIndex::build(tt, self.snap.trips.iter().map(|(&(d, t), l)| (d, t, l.as_ref())));
+        self.snap.bounds = DelayIndex::build(tt, self.snap.trips.iter().map(|(&(d, t), l)| (d, t, l)));
         self.snap
     }
 }
@@ -770,22 +675,32 @@ pub fn feed_of_source(tt: &Timetable, source: &LiveSource) -> anyhow::Result<Fee
 
 /// Match the journeys of one SIRI-ET document (gzip or plain) of live source `source` on timetable feed `feed`:
 /// the trips (combined per trip and date), the extra journeys, the document's meta and what was matched how.
-pub fn match_siri_et<R: std::io::BufRead>(tt: &Timetable, matcher: &Matcher, feed: FeedIdx, source: u8, r: R) -> anyhow::Result<(FeedMeta, Vec<SharedMatched>, Vec<ExtraTrip>, MatchCounts)> {
+pub fn match_siri_et<R: std::io::BufRead>(tt: &Timetable, matcher: &Matcher, feed: FeedIdx, source: u8, r: R) -> anyhow::Result<(FeedMeta, Vec<MatchedTrip>, Vec<ExtraTrip>, MatchCounts)> {
     let (mut trips, mut extras, mut counts) = (Vec::new(), Vec::new(), MatchCounts::default());
     let meta = crate::siri::parse_siri_et_auto(r, |j| match_one(tt, matcher, feed, source, &j, true, &mut trips, &mut extras, &mut counts))?;
     Ok((meta, combine_per_trip(tt, trips), extras, counts))
 }
 
-/// [`match_siri_et`] for a GTFS-RT document (without the incremental cache: [`IncrementalGtfsCache::ingest`] matches
-/// the same way).
-pub fn match_gtfs_rt(tt: &Timetable, matcher: &Matcher, feed: FeedIdx, source: u8, bytes: &[u8]) -> anyhow::Result<(FeedMeta, Vec<SharedMatched>, MatchCounts)> {
+/// [`match_siri_et`] for a GTFS-RT document. When `check_feed_version` is set and the document's
+/// `feed_version` differs from `tt.feed_version`, trip ids are cleared so matching falls back to stops/times.
+pub fn match_gtfs_rt(tt: &Timetable, matcher: &Matcher, feed: FeedIdx, source: u8, bytes: &[u8], check_feed_version: bool) -> anyhow::Result<(FeedMeta, Vec<MatchedTrip>, MatchCounts)> {
     let (mut trips, mut counts) = (Vec::new(), MatchCounts::default());
-    let meta = crate::gtfsrt::parse_gtfs_rt(bytes, |j| match_one(tt, matcher, feed, source, &j, false, &mut trips, &mut Vec::new(), &mut counts))?;
+    let mut warned = false;
+    let meta = crate::gtfsrt::parse_gtfs_rt_with_meta(bytes, |m, mut j| {
+        if check_feed_version && !m.feed_version.is_empty() && m.feed_version != tt.feed_version {
+            if !warned {
+                eprintln!("live: gtfs-rt refers to timetable {} but {} is loaded; matching without its trip ids", m.feed_version, tt.feed_version);
+                warned = true;
+            }
+            j.trip_id.clear();
+        }
+        match_one(tt, matcher, feed, source, &j, false, &mut trips, &mut Vec::new(), &mut counts);
+    })?;
     Ok((meta, combine_per_trip(tt, trips), counts))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn match_one(tt: &Timetable, matcher: &Matcher, feed: FeedIdx, source: u8, j: &RtJourney, extras_too: bool, trips: &mut Vec<SharedMatched>, extras: &mut Vec<ExtraTrip>, counts: &mut MatchCounts) {
+fn match_one(tt: &Timetable, matcher: &Matcher, feed: FeedIdx, source: u8, j: &RtJourney, extras_too: bool, trips: &mut Vec<MatchedTrip>, extras: &mut Vec<ExtraTrip>, counts: &mut MatchCounts) {
     counts.journeys += 1;
     let mut found = Vec::with_capacity(2);
     match matcher.match_journey(tt, feed, j, &mut found) {
@@ -797,7 +712,7 @@ fn match_one(tt: &Timetable, matcher: &Matcher, feed: FeedIdx, source: u8, j: &R
             }
             for mut m in found {
                 m.live.sources = source;
-                trips.push(SharedMatched::from(m));
+                trips.push(m);
             }
         }
         Err(_) => {
@@ -829,7 +744,7 @@ impl LiveSnapshotBuilder {
     /// the primary source's, see [`LiveSnapshotBuilder::merge_forecasts`]).
     pub fn add_gtfs_rt(&mut self, tt: &Timetable, matcher: &Matcher, source: &LiveSource, bytes: &[u8]) -> anyhow::Result<MatchCounts> {
         let feed = feed_of_source(tt, source)?;
-        let (meta, trips, counts) = match_gtfs_rt(tt, matcher, feed, kante_core::region::live_bit(source.id), bytes)?;
+        let (meta, trips, counts) = match_gtfs_rt(tt, matcher, feed, kante_core::region::live_bit(source.id), bytes, source.check_version)?;
         self.add_source(tt, &SourceReports { feed, primary: false, trips: &trips, extras: &[] });
         self.feed(meta);
         Ok(counts)
@@ -896,9 +811,9 @@ mod tests {
 
         // The IC keeps SIRI's data: 5 min late out of Genève, track 5 in Bern.
         let ic = snap.trip(fri, ids.ic).unwrap();
-        assert_eq!(ic.dep_delay, vec![300, 300, 120, 120]);
-        assert_eq!(ic.arr_delay, vec![0, 300, 240, 120]);
-        assert_eq!(ic.quay, vec![NONE, NONE, ids.bern5, NONE]);
+        assert_eq!(ic.dep_delays().collect::<Vec<_>>(), vec![300, 300, 120, 120]);
+        assert_eq!(ic.arr_delays().collect::<Vec<_>>(), vec![0, 300, 240, 120]);
+        assert_eq!((0..4).map(|p| ic.quay_at(p)).collect::<Vec<_>>(), vec![NONE, NONE, ids.bern5, NONE]);
         assert_eq!(ic.observed_pos, 0);
         assert_eq!(snap.platform_changes(fri, ids.ic), &[(2, "7".to_string(), "5".to_string())]);
         assert!(snap.platform_changes(fri, ids.bus).is_empty());
@@ -910,8 +825,8 @@ mod tests {
 
         // The cancelled bus (2 h "late") does not count towards max_delay.
         let bus = snap.trip(fri, ids.bus).unwrap();
-        assert!(bus.cancelled && bus.dep_delay[0] == 7200);
-        assert_eq!(snap.trip(fri, ids.bus + 2).unwrap().dep_delay, vec![240, 240, 240]);
+        assert!(bus.cancelled && bus.dep_delay_at(0) == 7200);
+        assert_eq!(snap.trip(fri, ids.bus + 2).unwrap().dep_delays().collect::<Vec<_>>(), vec![240, 240, 240]);
         assert_eq!(snap.max_delay(), 300);
         assert!(snap.late_trips().is_empty());
         assert_eq!(snap.common_max_delay(), 300);
@@ -969,13 +884,13 @@ mod tests {
         b.add_gtfs_rt(&tt, &m, &CH.live[1], &ic_report(1_795_211_700)).unwrap();
         let snap = b.build();
         let ic = snap.trip(fri, ids.ic).unwrap();
-        assert_eq!(&ic.dep_delay[..3], &[300, 300, 360], "measured departure kept, Lausanne keeps SIRI's forecast");
-        assert_eq!(&ic.arr_delay[..3], &[0, 300, 420]);
+        assert_eq!(&ic.dep_delays().collect::<Vec<_>>()[..3], &[300, 300, 360], "measured departure kept, Lausanne keeps SIRI's forecast");
+        assert_eq!(&ic.arr_delays().collect::<Vec<_>>()[..3], &[0, 300, 420]);
         // The last stop: SIRI's forecast, but not before the later departure from Bern.
         let times = tt.trip_times(ids.ic);
-        assert!(times.get(6) as i64 + ic.arr_delay[3] as i64 >= times.get(5) as i64 + 360);
+        assert!(times.get(6) as i64 + ic.arr_delay_at(3) as i64 >= times.get(5) as i64 + 360);
         assert_eq!((ic.observed_pos, ic.observed_kind), (0, OBSERVED_DEP));
-        assert_eq!(ic.quay, vec![NONE, NONE, ids.bern5, NONE], "SIRI's platform change stays");
+        assert_eq!((0..4).map(|p| ic.quay_at(p)).collect::<Vec<_>>(), vec![NONE, NONE, ids.bern5, NONE], "SIRI's platform change stays");
         assert_eq!(snap.platform_changes(fri, ids.ic), &[(2, "7".to_string(), "5".to_string())]);
         assert_eq!(ic.sources, SOURCE_SIRI_ET | SOURCE_GTFS_RT);
         assert_eq!(ic.updated_at, 1_795_211_700);
@@ -986,7 +901,7 @@ mod tests {
         b.add_gtfs_rt(&tt, &m, &CH.live[1], &ic_report(1_795_211_600)).unwrap();
         let snap = b.build();
         let ic = snap.trip(fri, ids.ic).unwrap();
-        assert_eq!(ic.dep_delay, vec![300, 300, 120, 120]);
+        assert_eq!(ic.dep_delays().collect::<Vec<_>>(), vec![300, 300, 120, 120]);
         assert_eq!(ic.sources, SOURCE_SIRI_ET);
     }
 
@@ -995,35 +910,39 @@ mod tests {
         let (tt, ids) = bern();
         let fri = day("2026-11-20");
         let n = tt.pattern_stops(tt.trips[ids.ic as usize].pattern).len();
-        let mk = |arr: Vec<i32>, dep: Vec<i32>, at: i64| MatchedTrip {
-            date: fri,
-            trip: ids.ic,
-            live: TripLive { arr_delay: arr, dep_delay: dep, observed_pos: -1, updated_at: at, ..Default::default() },
-            platform_changes: vec![],
-            method: MatchMethod::TripId,
-            calls: n as u16,
-            aligned: n as u16,
-            on_schedule: n as u16,
-            implausible: 0,
-            own_timestamp: true,
-            first_reported: 0,
-            reported: vec![REPORTED_ARR | REPORTED_DEP; n],
+        let mk = |arr: &[i32], dep: &[i32], at: i64| {
+            let mut live = TripLive::from_delays(arr, dep);
+            live.updated_at = at;
+            MatchedTrip {
+                date: fri,
+                trip: ids.ic,
+                live,
+                platform_changes: vec![],
+                method: MatchMethod::TripId,
+                calls: n as u16,
+                aligned: n as u16,
+                on_schedule: n as u16,
+                implausible: 0,
+                own_timestamp: true,
+                first_reported: 0,
+                reported: vec![REPORTED_ARR | REPORTED_DEP; n],
+            }
         };
         let mut b = LiveSnapshotBuilder::new();
-        let mut first = mk(vec![0, 600, 600, 600], vec![600, 600, 600, 600], 100);
+        let mut first = mk(&[0, 600, 600, 600], &[600, 600, 600, 600], 100);
         first.live.observed_pos = 1;
         first.live.observed_kind = kante_core::OBSERVED_ARR;
         b.push(first);
         // A newer report that would have the train leave Lausanne before it arrived there.
-        assert_eq!(b.merge_forecasts(&tt, mk(vec![0, 0, 0, 0], vec![0, -60_000, 0, 0], 200)), Merge::Merged);
+        assert_eq!(b.merge_forecasts(&tt, &mk(&[0, 0, 0, 0], &[0, -60_000, 0, 0], 200)), Merge::Merged);
         let snap = b.build();
         let ic = snap.trip(fri, ids.ic).unwrap();
         let times = tt.trip_times(ids.ic);
-        assert_eq!(ic.arr_delay[1], 600, "measured arrival stays");
-        let left = times.get(3) as i64 + ic.dep_delay[1] as i64;
+        assert_eq!(ic.arr_delay_at(1), 600, "measured arrival stays");
+        let left = times.get(3) as i64 + ic.dep_delay_at(1) as i64;
         assert!(left >= times.get(2) as i64 + 600, "departure from Lausanne not before the measured arrival");
         for p in 1..n {
-            assert!(times.get(2 * p) as i64 + ic.arr_delay[p] as i64 >= times.get(2 * p - 1) as i64 + ic.dep_delay[p - 1] as i64);
+            assert!(times.get(2 * p) as i64 + ic.arr_delay_at(p) as i64 >= times.get(2 * p - 1) as i64 + ic.dep_delay_at(p - 1) as i64);
         }
     }
 
@@ -1032,42 +951,48 @@ mod tests {
         let (tt, ids) = bern();
         let fri = day("2026-11-20");
         let n = tt.pattern_stops(tt.trips[ids.ic as usize].pattern).len();
-        let mk = |arr: Vec<i32>, dep: Vec<i32>, reported: Vec<u8>, at: i64, cancelled: bool| MatchedTrip {
-            date: fri,
-            trip: ids.ic,
-            live: TripLive { arr_delay: arr, dep_delay: dep, observed_pos: -1, first_live: 0, updated_at: at, cancelled, ..Default::default() },
-            platform_changes: vec![],
-            method: MatchMethod::TripId,
-            calls: n as u16,
-            aligned: n as u16,
-            on_schedule: n as u16,
-            implausible: 0,
-            own_timestamp: true,
-            first_reported: 0,
-            reported,
+        let mk = |arr: &[i32], dep: &[i32], reported: Vec<u8>, at: i64, cancelled: bool| {
+            let mut live = TripLive::from_delays(arr, dep);
+            live.first_live = 0;
+            live.updated_at = at;
+            live.cancelled = cancelled;
+            MatchedTrip {
+                date: fri,
+                trip: ids.ic,
+                live,
+                platform_changes: vec![],
+                method: MatchMethod::TripId,
+                calls: n as u16,
+                aligned: n as u16,
+                on_schedule: n as u16,
+                implausible: 0,
+                own_timestamp: true,
+                first_reported: 0,
+                reported,
+            }
         };
         // Nothing measured yet; SIRI forecasts 2 min everywhere.
         let mut b = LiveSnapshotBuilder::new();
-        b.push(mk(vec![120; n], vec![120; n], vec![3; n], 100, false));
+        b.push(mk(&vec![120; n], &vec![120; n], vec![3; n], 100, false));
         // A newer departure-only report from the first stop on (also: no overflow at the first stop).
         let mut dep_only = vec![0u8; n];
         dep_only[0] = REPORTED_DEP;
         dep_only[1] = REPORTED_DEP;
-        assert_eq!(b.merge_forecasts(&tt, mk(vec![0; n], vec![300, 300, 0, 0], dep_only, 200, false)), Merge::Merged);
+        assert_eq!(b.merge_forecasts(&tt, &mk(&vec![0; n], &[300, 300, 0, 0], dep_only, 200, false)), Merge::Merged);
         let ic = b.snap.trips.get(&(fri, ids.ic)).unwrap().clone();
-        assert_eq!(ic.dep_delay[0], 300);
-        assert_eq!(ic.arr_delay[1], 120, "the report has no arrival there: SIRI's forecast stays");
+        assert_eq!(ic.dep_delay_at(0), 300);
+        assert_eq!(ic.arr_delay_at(1), 120, "the report has no arrival there: SIRI's forecast stays");
         let times = tt.trip_times(ids.ic);
         for p in 1..n {
-            assert!(times.get(2 * p) as i64 + ic.arr_delay[p] as i64 >= times.get(2 * p - 1) as i64 + ic.dep_delay[p - 1] as i64, "no time travel at {p}");
+            assert!(times.get(2 * p) as i64 + ic.arr_delay_at(p) as i64 >= times.get(2 * p - 1) as i64 + ic.dep_delay_at(p - 1) as i64, "no time travel at {p}");
         }
-        assert_eq!(ic.dep_delay[2], 120, "an event the report does not carry keeps SIRI's forecast");
+        assert_eq!(ic.dep_delay_at(2), 120, "an event the report does not carry keeps SIRI's forecast");
         // A newer cancellation applies; an older one does not.
-        assert_eq!(b.merge_forecasts(&tt, mk(vec![0; n], vec![0; n], vec![0; n], 150, true)), Merge::Kept);
+        assert_eq!(b.merge_forecasts(&tt, &mk(&vec![0; n], &vec![0; n], vec![0; n], 150, true)), Merge::Kept);
         assert!(!b.snap.trips.get(&(fri, ids.ic)).unwrap().cancelled);
-        assert_eq!(b.merge_forecasts(&tt, mk(vec![0; n], vec![0; n], vec![0; n], 300, true)), Merge::Merged);
+        assert_eq!(b.merge_forecasts(&tt, &mk(&vec![0; n], &vec![0; n], vec![0; n], 300, true)), Merge::Merged);
         let ic = b.snap.trips.get(&(fri, ids.ic)).unwrap();
-        assert!(ic.cancelled && ic.dep_delay[0] == 300);
+        assert!(ic.cancelled && ic.dep_delay_at(0) == 300);
     }
 
     #[test]
@@ -1078,7 +1003,7 @@ mod tests {
         let mk = |delay: i32, changes: Vec<(u16, String, String)>| MatchedTrip {
             date: fri,
             trip: ids.bus,
-            live: TripLive { arr_delay: vec![delay; n], dep_delay: vec![delay; n], observed_pos: -1, ..Default::default() },
+            live: TripLive::uniform(n, delay),
             platform_changes: changes,
             method: MatchMethod::JourneyId,
             calls: 3,
@@ -1091,7 +1016,7 @@ mod tests {
         };
         let mut b = LiveSnapshotBuilder::with_capacity(4);
         b.push(mk(60, vec![(0, "A".into(), "C".into())]));
-        assert!(!b.push_shared_if_absent(&mk(600, vec![]).into()));
+        assert!(!b.push_if_absent(&mk(600, vec![])));
         b.push(mk(-30, vec![]));
         b.push(MatchedTrip { trip: ids.ic, ..mk(9000, vec![]) });
         b.push(MatchedTrip { trip: ids.night, ..mk(1200, vec![]) });
@@ -1114,10 +1039,12 @@ mod tests {
         let fri = day("2026-11-20");
         let mk = |trip: TripIdx, delay: i32, cancelled: bool| {
             let n = tt.pattern_stops(tt.trips[trip as usize].pattern).len();
+            let mut live = TripLive::uniform(n, delay);
+            live.cancelled = cancelled;
             MatchedTrip {
                 date: fri,
                 trip,
-                live: TripLive { arr_delay: vec![delay; n], dep_delay: vec![delay; n], cancelled, observed_pos: -1, ..Default::default() },
+                live,
                 platform_changes: Vec::new(),
                 method: MatchMethod::JourneyId,
                 calls: 3,
@@ -1165,47 +1092,52 @@ mod tests {
             kante_core::Continuation { from: ids.bus, to: ids.bus + 1, service: NONE },
             kante_core::Continuation { from: ids.bus + 1, to: ids.bus + 2, service: NONE },
         ].into();
-        let mk = |trip: TripIdx, arr: Vec<i32>, dep: Vec<i32>| MatchedTrip {
-            date: fri,
-            trip,
-            live: TripLive { arr_delay: arr, dep_delay: dep, observed_pos: -1, first_live: 0, sources: SOURCE_SIRI_ET, ..Default::default() },
-            platform_changes: Vec::new(),
-            method: MatchMethod::JourneyId,
-            calls: 3,
-            aligned: 3,
-            on_schedule: 3,
-            implausible: 0,
-            own_timestamp: true,
-            first_reported: 0,
-            reported: vec![REPORTED_ARR | REPORTED_DEP; 3],
+        let mk = |trip: TripIdx, arr: &[i32], dep: &[i32]| {
+            let mut live = TripLive::from_delays(arr, dep);
+            live.first_live = 0;
+            live.sources = SOURCE_SIRI_ET;
+            MatchedTrip {
+                date: fri,
+                trip,
+                live,
+                platform_changes: Vec::new(),
+                method: MatchMethod::JourneyId,
+                calls: 3,
+                aligned: 3,
+                on_schedule: 3,
+                implausible: 0,
+                own_timestamp: true,
+                first_reported: 0,
+                reported: vec![REPORTED_ARR | REPORTED_DEP; 3],
+            }
         };
         // 20 minutes late: arrives 23:05, so the 23:00 run, without data of its own, leaves at 23:05 at the
         // earliest and is 5 minutes late all the way; the 23:30 run has its 15 minutes and is on time.
         let mut b = LiveSnapshotBuilder::new();
-        b.push(mk(ids.bus, vec![1200; 3], vec![1200; 3]));
+        b.push(mk(ids.bus, &[1200; 3], &[1200; 3]));
         let snap = b.build_indexed(&tt);
         let next = snap.trip(fri, ids.bus + 1).expect("the run it goes on as");
-        assert_eq!((next.dep_delay.clone(), next.arr_delay.clone(), next.first_live, next.observed_pos), (vec![300; 3], vec![300; 3], 0, -1));
+        assert_eq!((next.dep_delays().collect::<Vec<_>>(), next.arr_delays().collect::<Vec<_>>(), next.first_live, next.observed_pos), (vec![300; 3], vec![300; 3], 0, -1));
         assert!(snap.trip(fri, ids.bus + 2).is_none());
         // With data of its own that would leave earlier: moved to the arrival, the rest as reported.
         let mut b = LiveSnapshotBuilder::new();
-        b.push(mk(ids.bus, vec![1200; 3], vec![1200; 3]));
-        b.push(mk(ids.bus + 1, vec![60; 3], vec![60, 60, 60]));
+        b.push(mk(ids.bus, &[1200; 3], &[1200; 3]));
+        b.push(mk(ids.bus + 1, &[60; 3], &[60, 60, 60]));
         let snap = b.build_indexed(&tt);
         let next = snap.trip(fri, ids.bus + 1).unwrap();
-        assert_eq!(next.dep_delay, vec![300, 60, 60]);
-        assert_eq!(next.arr_delay, vec![300, 60, 60]);
+        assert_eq!(next.dep_delays().collect::<Vec<_>>(), vec![300, 60, 60]);
+        assert_eq!(next.arr_delays().collect::<Vec<_>>(), vec![300, 60, 60]);
         // On time: nothing is added.
         let mut b = LiveSnapshotBuilder::new();
-        b.push(mk(ids.bus, vec![0; 3], vec![0; 3]));
+        b.push(mk(ids.bus, &[0; 3], &[0; 3]));
         assert!(b.build_indexed(&tt).trip(fri, ids.bus + 1).is_none());
         // 50 minutes late: along the chain (arrives 23:35 → the 23:00 run is 35 min late, arrives 23:50 → the
         // 23:30 run is 20 min late).
         let mut b = LiveSnapshotBuilder::new();
-        b.push(mk(ids.bus, vec![3000; 3], vec![3000; 3]));
+        b.push(mk(ids.bus, &[3000; 3], &[3000; 3]));
         let snap = b.build_indexed(&tt);
-        assert_eq!(snap.trip(fri, ids.bus + 1).unwrap().dep_delay, vec![2100; 3]);
-        assert_eq!(snap.trip(fri, ids.bus + 2).unwrap().dep_delay, vec![1200; 3]);
+        assert_eq!(snap.trip(fri, ids.bus + 1).unwrap().dep_delays().collect::<Vec<_>>(), vec![2100; 3]);
+        assert_eq!(snap.trip(fri, ids.bus + 2).unwrap().dep_delays().collect::<Vec<_>>(), vec![1200; 3]);
     }
 
     #[test]
@@ -1216,48 +1148,53 @@ mod tests {
             kante_core::Continuation { from: ids.bus, to: ids.bus + 1, service: NONE },
             kante_core::Continuation { from: ids.bus + 1, to: ids.bus + 2, service: NONE },
         ].into();
-        let mk = |trip: TripIdx, delay: i32, skipped: Vec<bool>, observed_pos: i16| MatchedTrip {
-            date: fri,
-            trip,
-            live: TripLive { arr_delay: vec![delay; 3], dep_delay: vec![delay; 3], skipped, observed_pos, first_live: 0, ..Default::default() },
-            platform_changes: Vec::new(),
-            method: MatchMethod::JourneyId,
-            calls: 3,
-            aligned: 3,
-            on_schedule: 3,
-            implausible: 0,
-            own_timestamp: true,
-            first_reported: 0,
-            reported: vec![REPORTED_ARR | REPORTED_DEP; 3],
+        let mk = |trip: TripIdx, delay: i32, skipped: &[bool], observed_pos: i16| {
+            let mut live = TripLive::uniform(3, delay).with_skipped(skipped);
+            live.observed_pos = observed_pos;
+            live.first_live = 0;
+            MatchedTrip {
+                date: fri,
+                trip,
+                live,
+                platform_changes: Vec::new(),
+                method: MatchMethod::JourneyId,
+                calls: 3,
+                aligned: 3,
+                on_schedule: 3,
+                implausible: 0,
+                own_timestamp: true,
+                first_reported: 0,
+                reported: vec![REPORTED_ARR | REPORTED_DEP; 3],
+            }
         };
         // The trip before has no live data; the one it goes on as reports leaving 20 minutes early, before the
         // vehicle is due: not before the timetable's arrival.
         let mut b = LiveSnapshotBuilder::new();
-        b.push(mk(ids.bus + 1, -1200, vec![], -1));
+        b.push(mk(ids.bus + 1, -1200, &[], -1));
         let snap = b.build_indexed(&tt);
         let next = snap.trip(fri, ids.bus + 1).unwrap();
-        assert_eq!(next.dep_delay[0], -15 * 60, "not before 22:45, when the bus at 22:30 arrives");
+        assert_eq!(next.dep_delay_at(0), -15 * 60, "not before 22:45, when the bus at 22:30 arrives");
         // A continuation that skips its first stop today is not ridden on: left as it is.
         let mut b = LiveSnapshotBuilder::new();
-        b.push(mk(ids.bus, 1200, vec![], -1));
-        b.push(mk(ids.bus + 1, 60, vec![true, false, false], -1));
-        assert_eq!(b.build_indexed(&tt).trip(fri, ids.bus + 1).unwrap().dep_delay, vec![60; 3]);
+        b.push(mk(ids.bus, 1200, &[], -1));
+        b.push(mk(ids.bus + 1, 60, &[true, false, false], -1));
+        assert_eq!(b.build_indexed(&tt).trip(fri, ids.bus + 1).unwrap().dep_delays().collect::<Vec<_>>(), vec![60; 3]);
         // Measured to have left its first stop: it went, and is left as it is (the router does not stay seated into it).
         let mut b = LiveSnapshotBuilder::new();
-        b.push(mk(ids.bus, 1200, vec![], -1));
-        let mut gone = mk(ids.bus + 1, 60, vec![], 0);
+        b.push(mk(ids.bus, 1200, &[], -1));
+        let mut gone = mk(ids.bus + 1, 60, &[], 0);
         gone.live.observed_kind = OBSERVED_DEP;
         b.push(gone);
-        assert_eq!(b.build_indexed(&tt).trip(fri, ids.bus + 1).unwrap().dep_delay, vec![60; 3]);
+        assert_eq!(b.build_indexed(&tt).trip(fri, ids.bus + 1).unwrap().dep_delays().collect::<Vec<_>>(), vec![60; 3]);
         // Arrived at its first stop, not yet left: the departure moves to the vehicle's arrival.
         let mut b = LiveSnapshotBuilder::new();
-        b.push(mk(ids.bus, 1200, vec![], -1));
-        let mut there = mk(ids.bus + 1, 60, vec![], 0);
+        b.push(mk(ids.bus, 1200, &[], -1));
+        let mut there = mk(ids.bus + 1, 60, &[], 0);
         there.live.observed_kind = kante_core::OBSERVED_ARR;
         there.live.first_live = 1;
         b.push(there);
         let next = b.build_indexed(&tt).trip(fri, ids.bus + 1).unwrap().clone();
-        assert_eq!((next.arr_delay[0], next.dep_delay[0], next.dep_delay[1], next.first_live), (60, 300, 60, 0));
+        assert_eq!((next.arr_delay_at(0), next.dep_delay_at(0), next.dep_delay_at(1), next.first_live), (60, 300, 60, 0));
     }
 
     #[test]
@@ -1280,10 +1217,12 @@ mod tests {
         tt.continuations = (0..5).map(|k| kante_core::Continuation { from: first + k, to: first + k + 1, service: NONE }).collect();
         let fri = day("2026-11-20");
         let mut sb = LiveSnapshotBuilder::new();
+        let mut live = TripLive::uniform(2, 7200);
+        live.first_live = 0;
         sb.push(MatchedTrip {
             date: fri,
             trip: first,
-            live: TripLive { arr_delay: vec![7200; 2], dep_delay: vec![7200; 2], observed_pos: -1, first_live: 0, ..Default::default() },
+            live,
             platform_changes: Vec::new(),
             method: MatchMethod::JourneyId,
             calls: 2,
@@ -1297,7 +1236,7 @@ mod tests {
         let snap = sb.build_indexed(&tt);
         // each run eats 15 minutes of it: 105, 90, 75, 60, 45 minutes late
         for k in 1..6u32 {
-            assert_eq!(snap.trip(fri, first + k).unwrap().dep_delay[0], 7200 - 900 * k as i32, "run {k}");
+            assert_eq!(snap.trip(fri, first + k).unwrap().dep_delay_at(0), 7200 - 900 * k as i32, "run {k}");
         }
     }
 
@@ -1374,20 +1313,15 @@ mod tests {
         assert_eq!(matcher.station_of_ref(&tt, 1, "de:99999:9999:0:8500010"), None);
 
         let delfi = kante_core::region::live_bit("delfi-rt");
-        let mut cache = IncrementalGtfsCache::default();
-        let (_, m1, s1) = cache
-            .ingest(&delfi_doc(1_797_250_000, &[("3515666694", &[("de:08311:1001:0:2", 180)]), ("3599999999", &[("de:08311:1001:9:9", 300)])]), &tt, &matcher, 1, delfi, false)
-            .unwrap();
-        assert_eq!((s1.entities, s1.reused, s1.decoded, s1.matched), (2, 0, 2, 2));
+        let (_, m1, c1) = match_gtfs_rt(&tt, &matcher, 1, delfi, &delfi_doc(1_797_250_000, &[("3515666694", &[("de:08311:1001:0:2", 180)]), ("3599999999", &[("de:08311:1001:9:9", 300)])]), false).unwrap();
+        assert_eq!((c1.journeys, c1.matched()), (2, 2));
         assert!(m1.iter().all(|m| m.live.sources == delfi), "the reporting source travels with the overlay");
-        assert_eq!(m1.iter().find(|m| m.trip == t_de).unwrap().live.dep_delay, vec![180, 180]);
-        assert_eq!(m1.iter().find(|m| m.trip == t_ch).unwrap().live.dep_delay, vec![0, 300, 300]);
+        assert_eq!(m1.iter().find(|m| m.trip == t_de).unwrap().live.dep_delays().collect::<Vec<_>>(), vec![180, 180]);
+        assert_eq!(m1.iter().find(|m| m.trip == t_ch).unwrap().live.dep_delays().collect::<Vec<_>>(), vec![0, 300, 300]);
         // Second poll with updated alias delay
-        let (_, m2, s2) = cache
-            .ingest(&delfi_doc(1_797_250_000, &[("3515666694", &[("de:08311:1001:0:2", 180)]), ("3599999999", &[("de:08311:1001:9:9", 420)])]), &tt, &matcher, 1, delfi, false)
-            .unwrap();
-        assert_eq!((s2.entities, s2.decoded, s2.matched), (2, 2, 2));
-        assert_eq!(m2.iter().find(|m| m.trip == t_ch).unwrap().live.dep_delay, vec![0, 420, 420]);
+        let (_, m2, c2) = match_gtfs_rt(&tt, &matcher, 1, delfi, &delfi_doc(1_797_250_000, &[("3515666694", &[("de:08311:1001:0:2", 180)]), ("3599999999", &[("de:08311:1001:9:9", 420)])]), false).unwrap();
+        assert_eq!((c2.journeys, c2.matched()), (2, 2));
+        assert_eq!(m2.iter().find(|m| m.trip == t_ch).unwrap().live.dep_delays().collect::<Vec<_>>(), vec![0, 420, 420]);
     }
 
     /// An update without a time of its own is as current as the document it is in.
@@ -1396,9 +1330,8 @@ mod tests {
         let (tt, _, t_de) = basel_karlsruhe();
         let matcher = Matcher::new(&tt);
         let one_doc = |ts| delfi_doc(ts, &[("3515666694", &[("de:08311:1001:0:2", 180)])]);
-        let mut cache_ts = IncrementalGtfsCache::default();
-        let (_, u1, _) = cache_ts.ingest(&one_doc(1_797_250_000), &tt, &matcher, 1, 4, false).unwrap();
-        let (_, u2, _) = cache_ts.ingest(&one_doc(1_797_250_600), &tt, &matcher, 1, 4, false).unwrap();
+        let (_, u1, _) = match_gtfs_rt(&tt, &matcher, 1, 4, &one_doc(1_797_250_000), false).unwrap();
+        let (_, u2, _) = match_gtfs_rt(&tt, &matcher, 1, 4, &one_doc(1_797_250_600), false).unwrap();
         let a = u1.iter().find(|m| m.trip == t_de).unwrap();
         let b = u2.iter().find(|m| m.trip == t_de).unwrap();
         assert_eq!((a.live.updated_at, b.live.updated_at), (1_797_250_000, 1_797_250_600));
@@ -1419,10 +1352,10 @@ mod tests {
         let u1 = ("3588888888", &[("ch:1:sloid:10:0:1", 120)][..]);
         let u2 = ("3599999999", &[("de:08311:1001:9:9", 600)][..]);
         for order in [[u1, u2], [u2, u1]] {
-            let (_, m, _) = IncrementalGtfsCache::default().ingest(&delfi_doc(1_797_250_000, &order), &tt, &matcher, 1, 4, false).unwrap();
+            let (_, m, _) = match_gtfs_rt(&tt, &matcher, 1, 4, &delfi_doc(1_797_250_000, &order), false).unwrap();
             let on: Vec<_> = m.iter().filter(|m| m.trip == t_ch).collect();
             assert_eq!(on.len(), 1, "one report per trip and date");
-            assert_eq!(&on[0].live.dep_delay[..], &[120, 600, 600], "Basel from the first, Freiburg on from the second");
+            assert_eq!(on[0].live.dep_delays().collect::<Vec<_>>(), vec![120, 600, 600], "Basel from the first, Freiburg on from the second");
         }
     }
 
@@ -1436,7 +1369,12 @@ mod tests {
         let d = day("2026-12-14");
         let rep = |trip: TripIdx, delay: i32, cancelled: bool, sources: u8| {
             let n = if trip == t_ch { 3 } else { 2 };
-            SharedMatched::from(mk_matched(d, trip, n, TripLive { arr_delay: vec![delay; n], dep_delay: vec![delay; n], cancelled, observed_pos: -1, first_live: 0, sources, updated_at: 1, ..Default::default() }))
+            let mut live = TripLive::uniform(n, delay);
+            live.cancelled = cancelled;
+            live.first_live = 0;
+            live.sources = sources;
+            live.updated_at = 1;
+            mk_matched(d, trip, n, live)
         };
         // the Swiss source says the German trip runs 60 s late (an id of it it knows), Germany's that it is cancelled
         let ch = [rep(t_de, 60, false, SOURCE_SIRI_ET)];
@@ -1451,7 +1389,7 @@ mod tests {
             let snap = b.build_indexed(&tt);
             let dt = snap.trip(d, t_de).unwrap();
             assert!(dt.cancelled && dt.sources == 4, "Germany's own report of its trip");
-            assert_eq!(snap.trip(d, t_ch).unwrap().dep_delay[0], 900, "Germany's report fills the Swiss trip nobody else reports");
+            assert_eq!(snap.trip(d, t_ch).unwrap().dep_delay_at(0), 900, "Germany's report fills the Swiss trip nobody else reports");
         }
         // The Swiss trip, due at 11:45, goes on as the German one, due to leave at 12:00: an hour late, the German
         // trip (no data of its own) leaves 45 minutes late; over Germany's own source as well as Switzerland's.
@@ -1461,13 +1399,13 @@ mod tests {
         b.add_source(&tt, &SourceReports { feed: 1, primary: false, trips: &[], extras: &[] });
         let snap = b.build_indexed(&tt);
         let carried = snap.trip(d, t_de).expect("carried into the German trip");
-        assert_eq!((carried.dep_delay[0], carried.sources), (2700, SOURCE_SIRI_ET));
+        assert_eq!((carried.dep_delay_at(0), carried.sources), (2700, SOURCE_SIRI_ET));
 
         // Germany reports its own trip as cancelled: nothing is carried into it
         let mut b = LiveSnapshotBuilder::new();
         b.add_source(&tt, &SourceReports { feed: 0, primary: true, trips: &[rep(t_ch, 3600, false, SOURCE_SIRI_ET)], extras: &[] });
         b.add_source(&tt, &SourceReports { feed: 1, primary: false, trips: &[rep(t_de, 0, true, 4)], extras: &[] });
         let snap = b.build_indexed(&tt);
-        assert!(snap.trip(d, t_de).unwrap().cancelled && snap.trip(d, t_de).unwrap().dep_delay[0] == 0);
+        assert!(snap.trip(d, t_de).unwrap().cancelled && snap.trip(d, t_de).unwrap().dep_delay_at(0) == 0);
     }
 }

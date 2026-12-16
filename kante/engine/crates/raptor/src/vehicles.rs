@@ -220,10 +220,7 @@ mod tests {
 
         // Live: dep_delay = 0 everywhere, but terminus arr_delay = +20 min (arr_delay > dep_delay!).
         let mut live = TestLive::default();
-        live.map.insert(
-            (D0, trip),
-            TripLive { arr_delay: vec![0, 1200], dep_delay: vec![0, 0], observed_pos: -1, ..Default::default() },
-        );
+        live.map.insert((D0, trip), TripLive::from_delays(&[0, 1200], &[0, 0]));
         // At 08:30 (15 min past scheduled end, still 5 min before live arrival at 08:35), must be found!
         assert_eq!(
             rt.vehicles(&all, D0, hm(8, 30), Some(&live)),
@@ -232,10 +229,7 @@ mod tests {
 
         // Live: running 10 min early (more than EARLY_SLACK = 5 min!) -> departing at 07:55, arriving 08:05.
         let mut early_live = TestLive::default();
-        early_live.map.insert(
-            (D0, trip),
-            TripLive { arr_delay: vec![-600, -600], dep_delay: vec![-600, -600], observed_pos: -1, ..Default::default() },
-        );
+        early_live.map.insert((D0, trip), TripLive::uniform(2, -600));
         assert_eq!(
             rt.vehicles(&all, D0, hm(7, 50), Some(&early_live)),
             vec![VehicleSeg { trip, date: D0, pos: 0, dwell: true, dep: hm(7, 55), arr: hm(8, 5) }]

@@ -13,7 +13,7 @@ use crate::model::{FeedStatus, RealtimeMeta};
 use crate::state::App;
 use kante_core::region::{self, LiveSource};
 use kante_core::{ExtraTrip, FeedIdx, LiveView, Timetable};
-use kante_rt::{FeedKind, FeedMeta, Fetcher, IncrementalGtfsCache, LiveSnapshot, LiveSnapshotBuilder, Matcher, PollPolicy, Poller, SharedMatched, SourceReports};
+use kante_rt::{FeedKind, FeedMeta, Fetcher, LiveSnapshot, LiveSnapshotBuilder, MatchedTrip, Matcher, PollPolicy, Poller, SourceReports};
 use rustc_hash::FxHashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -38,7 +38,7 @@ struct ConfiguredSource {
 /// What one live source contributed at its last successful poll.
 struct SourceState {
     src: ConfiguredSource,
-    trips: Vec<SharedMatched>,
+    trips: Vec<MatchedTrip>,
     extras: Vec<ExtraTrip>,
     meta: Option<FeedMeta>,
     journeys: usize,
@@ -146,17 +146,17 @@ fn configured_sources(app: &App) -> Vec<ConfiguredSource> {
     out
 }
 
-/// Parse one document of `src` (streaming; its incremental cache for GTFS-RT) and publish a new snapshot.
-fn ingest(app: &App, matcher: &Matcher, gtfs_cache: &mut IncrementalGtfsCache, src: &ConfiguredSource, bytes: &[u8]) {
+/// Parse one document of `src` (streaming) and publish a new snapshot.
+fn ingest(app: &App, matcher: &Matcher, src: &ConfiguredSource, bytes: &[u8]) {
     let t = Instant::now();
     let tt = &app.tt;
     let parsed = match src.kind {
-        FeedKind::SiriEt => kante_rt::match_siri_et(tt, matcher, src.feed, src.bit, bytes).map(|(m, tr, ex, c)| (m, tr, ex, c.journeys, None)),
-        FeedKind::GtfsRt => gtfs_cache.ingest(bytes, tt, matcher, src.feed, src.bit, src.def.check_version).map(|(m, tr, s)| (m, tr, Vec::new(), s.entities, Some(s))),
+        FeedKind::SiriEt => kante_rt::match_siri_et(tt, matcher, src.feed, src.bit, bytes).map(|(m, tr, ex, c)| (m, tr, ex, c.journeys)),
+        FeedKind::GtfsRt => kante_rt::match_gtfs_rt(tt, matcher, src.feed, src.bit, bytes, src.def.check_version).map(|(m, tr, c)| (m, tr, Vec::new(), c.journeys)),
     };
     let mut feeds = app.feeds.lock();
     let st = feeds.source_mut(src);
-    let (meta, trips, extras, journeys, inc) = match parsed {
+    let (meta, trips, extras, journeys) = match parsed {
         Ok(p) => p,
         Err(e) => {
             eprintln!("live: {}: parse failed: {e:#}", src.def.id);
@@ -167,9 +167,9 @@ fn ingest(app: &App, matcher: &Matcher, gtfs_cache: &mut IncrementalGtfsCache, s
     };
     let mb = bytes.len() as f32 / 1e6;
     let dt = t.elapsed().as_secs_f32();
-    match inc {
-        Some(s) => eprintln!("live: {}: {} trips from {journeys} journeys (reused {}, decoded {}), {mb:.1} MB in {dt:.2}s", src.def.id, trips.len(), s.reused, s.decoded),
-        None => eprintln!("live: {}: {} trips from {journeys} journeys, {} extra, {mb:.1} MB in {dt:.2}s", src.def.id, trips.len(), extras.len()),
+    match src.kind {
+        FeedKind::GtfsRt => eprintln!("live: {}: {} trips from {journeys} journeys, {mb:.1} MB in {dt:.2}s", src.def.id, trips.len()),
+        FeedKind::SiriEt => eprintln!("live: {}: {} trips from {journeys} journeys, {} extra, {mb:.1} MB in {dt:.2}s", src.def.id, trips.len(), extras.len()),
     }
     let now = now_unix();
     st.ok_at = Some(now);
@@ -329,7 +329,6 @@ fn poll(app: Arc<App>, src: ConfiguredSource) {
         .name(format!("live-{}", src.def.id))
         .spawn(move || {
             let matcher = Matcher::with_index(app.idx.clone(), Default::default());
-            let mut gtfs_cache = IncrementalGtfsCache::default();
             let fetcher = Fetcher::new();
             let mut poller = Poller::new(src.kind, src.policy);
             let stop = AtomicBool::new(false);
@@ -338,7 +337,7 @@ fn poll(app: Arc<App>, src: ConfiguredSource) {
                 &src.url,
                 src.key.as_deref(),
                 &stop,
-                |bytes| ingest(&app, &matcher, &mut gtfs_cache, &src, &bytes),
+                |bytes| ingest(&app, &matcher, &src, &bytes),
                 |e| failed(&app, &src, e.to_string()),
             );
         })
@@ -369,10 +368,8 @@ pub fn start(app: Arc<App>) {
             let matcher = Matcher::with_index(app.idx.clone(), Default::default());
             for src in &read {
                 let path = src.replay.as_deref().unwrap_or_default();
-                // (each source its own cache: one source's entities are not another's)
-                let mut gtfs_cache = IncrementalGtfsCache::default();
                 match std::fs::read(path) {
-                    Ok(bytes) => ingest(&app, &matcher, &mut gtfs_cache, src, &bytes),
+                    Ok(bytes) => ingest(&app, &matcher, src, &bytes),
                     Err(e) => eprintln!("live: cannot read {path}: {e}"),
                 }
             }

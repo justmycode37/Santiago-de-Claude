@@ -243,11 +243,9 @@ pub fn footpaths(n_stops: usize, list: &[(StopIdx, StopIdx, u16, u16)]) -> Footp
     let mut l = list.to_vec();
     l.sort();
     let mut fp = Footpaths { off: vec![0; n_stops + 1].into(), ..Default::default() };
-    for &(from, to, v, f) in &l {
+    for &(from, to, var_m, fix_s) in &l {
         fp.off[from as usize + 1] += 1;
-        fp.to.push(to);
-        fp.var_m.push(v);
-        fp.fix_s.push(f);
+        fp.edges.push(kante_core::FootpathEdge { to, var_m, fix_s });
     }
     for i in 0..n_stops {
         fp.off[i + 1] += fp.off[i];
@@ -266,9 +264,13 @@ pub struct TestLive {
 impl TestLive {
     /// Delay the whole trip by `secs` from position `from_pos` on.
     pub fn delay(&mut self, date: Date, trip: TripIdx, n_stops: usize, from_pos: usize, secs: i32) -> &mut Self {
-        let l = self.map.entry((date, trip)).or_default();
-        l.arr_delay = (0..n_stops).map(|i| if i >= from_pos { secs } else { 0 }).collect();
-        l.dep_delay = l.arr_delay.clone();
+        let l = self.map.entry((date, trip)).or_insert_with(|| TripLive::with_stops(n_stops));
+        l.resize_stops(n_stops);
+        for i in 0..n_stops {
+            let d = if i >= from_pos { secs } else { 0 };
+            l.set_arr_delay(i, d);
+            l.set_dep_delay(i, d);
+        }
         l.observed_pos = -1;
         self
     }
@@ -281,10 +283,8 @@ impl TestLive {
         self.bounds = Some(DelayIndex::build(Some(tt), self.map.iter().map(|(&(d, t), l)| (d, t, l))));
         self
     }
-    pub fn skip(&mut self, date: Date, trip: TripIdx, n_stops: usize, pos: usize) -> &mut Self {
-        let l = self.map.entry((date, trip)).or_default();
-        l.skipped.resize(n_stops, false);
-        l.skipped[pos] = true;
+    pub fn skip(&mut self, date: Date, trip: TripIdx, _n_stops: usize, pos: usize) -> &mut Self {
+        self.map.entry((date, trip)).or_default().set_skipped(pos, true);
         self
     }
 }
@@ -294,7 +294,7 @@ impl LiveView for TestLive {
         self.map.get(&(date, trip))
     }
     fn max_delay(&self) -> Secs {
-        self.map.values().flat_map(|l| l.dep_delay.iter().copied()).max().unwrap_or(0).max(0)
+        self.map.values().flat_map(|l| l.dep_delays()).max().unwrap_or(0).max(0)
     }
     fn for_each_trip(&self, f: &mut dyn FnMut(Date, TripIdx, &TripLive)) -> bool {
         for (&(d, t), l) in &self.map {

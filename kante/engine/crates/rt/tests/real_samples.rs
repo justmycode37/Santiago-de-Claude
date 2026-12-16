@@ -127,12 +127,12 @@ fn samples_match_the_timetable() {
         let stops = tt.pattern_stops(tt.trips[m.trip as usize].pattern);
         let (p, planned, current) = m.platform_changes.iter().find(|c| tt.station_name(tt.stops[stops[c.0 as usize] as usize].station) == "Bern").unwrap();
         assert_eq!((planned.as_str(), current.as_str()), (from, to));
-        let quay = m.live.quay[*p as usize];
+        let quay = m.live.quay_at(*p as usize);
         assert_ne!(quay, NONE);
         assert_eq!(tt.stop_label(quay), to);
         assert_eq!(tt.stops[quay as usize].station, tt.stops[stops[*p as usize] as usize].station);
         let live = snap.trip(m.date, m.trip).unwrap();
-        assert_eq!(live.quay[*p as usize], quay, "SIRI-ET's platform survives the GTFS-RT merge");
+        assert_eq!(live.quay_at(*p as usize), quay, "SIRI-ET's platform survives the GTFS-RT merge");
         assert_eq!(snap.platform_changes(m.date, m.trip).len(), m.platform_changes.len());
     }
 

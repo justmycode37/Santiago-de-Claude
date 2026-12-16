@@ -39,7 +39,7 @@ impl PatDelays {
             let Some(trip) = tt.trips.get(t as usize) else { return };
             let mut late = 0;
             let mut early = 0;
-            for &d in l.arr_delay.iter().chain(&l.dep_delay) {
+            for d in l.arr_delays().chain(l.dep_delays()) {
                 late = late.max(d);
                 early = early.max(-d);
             }

@@ -555,7 +555,9 @@ pub fn check(g: &WalkGraph, x: &OsmExtract) -> Vec<String> {
         if e.a == e.b {
             bad.push(format!("edge {i}: self loop"));
         }
-        if e.geom_len < 2 || e.geom_off as usize + e.geom_len as usize > g.geom.len() {
+        let geom_lo = e.geom_off as usize;
+        let geom_hi = g.edges.get(i + 1).map_or(g.geom.len(), |n| n.geom_off as usize);
+        if geom_hi < geom_lo + 2 || geom_hi > g.geom.len() {
             bad.push(format!("edge {i}: bad geometry range"));
             continue;
         }
@@ -564,8 +566,9 @@ pub fn check(g: &WalkGraph, x: &OsmExtract) -> Vec<String> {
             bad.push(format!("edge {i}: geometry does not start/end at its nodes"));
         }
         let len: f32 = kante_core::geo::polyline::length_m(geom);
-        if (len - e.len_m()).abs() > 0.2 + len * 0.001 {
-            bad.push(format!("edge {i}: len_dm {} but geometry is {len:.1} m", e.len_dm));
+        let edge_m = g.edge_len_m(i as u32);
+        if (len - edge_m).abs() > 0.2 + len * 0.001 {
+            bad.push(format!("edge {i}: len_dm {} but geometry is {len:.1} m", g.edge_len_dm(i as u32)));
         }
         if e.name as usize >= g.names.len() {
             bad.push(format!("edge {i}: name out of range"));

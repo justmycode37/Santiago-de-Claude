@@ -13,7 +13,7 @@
 //! | `doors`     | its extracts and address registers, `--walk-bbox`, `--without-register` | the three above | `doors.bin` |
 //! | `elevation` | its terrain models                      | `walkgraph.bin`                     | `slopes.bin` (none without heights), `terrain.json` |
 //! | `walkindex` |                                         | `walkgraph.bin`, `walkattr.bin`, `slopes.bin` | `walkindex.bin` |
-//! | `links`     |                                         | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin`, `walkislands.bin` (+ incremental `links-cache.bin`) |
+//! | `links`     |                                         | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin`, `walkislands.bin` |
 //! | `raptorindex` |                                       | `timetable.bin`, `links.bin`        | `raptorindex.bin` |
 //! | `shapes-net` | its extracts                           |                                     | `shapes-net.bin`: rail/road network for shape matching |
 //! | `shapes`    |                                         | `timetable.bin`, `shapes-net.bin`   | `shapes.bin`: each pattern's way on rails and roads |
@@ -317,7 +317,7 @@ pub fn run(args: &Args) -> Result<()> {
             // the attributes say which carriageways are busy (a door's way out across one counts more)
             graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
             let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
-            let (ix, st) = kante_link::doors::build_tiled_from(&mut tiles, &mut register, &graph, &extract)?;
+            let (ix, st) = kante_link::doors::build_tiled_from(&mut tiles, &mut register, &graph, extract)?;
             let doors = &ix.doors;
             eprintln!(
                 "   {} addresses; {} doors from the register; {} doors, {} buildings ({} doors too far from any way, {} joined only through a building)",
@@ -328,7 +328,7 @@ pub fn run(args: &Args) -> Result<()> {
                 st.unattached,
                 st.through_only
             );
-            let facing = |f: u8| doors.doors.iter().filter(|d| d.faces == f).count();
+            let facing = |f: u8| doors.door_flags.iter().filter(|&&fl| (fl >> 6) == f).count();
             let crossing = doors.attach.iter().filter(|a| a.crosses().is_some()).count();
             eprintln!("   {} doors look onto their address's street, {} onto another; {} of {} ways out walk over a carriageway", facing(DOOR_FACES_OWN), facing(DOOR_FACES_OTHER), crossing, doors.attach.len());
             if !required.is_empty() && st.register_doors < 1_000_000 && !without_register {
@@ -383,7 +383,7 @@ pub fn run(args: &Args) -> Result<()> {
             );
             // (the graph is mapped: its pages let go as they are read, as in the step)
             let fp = kante_core::graph_fingerprint_with(&graph, &|| graph.nodes.release());
-            io::save(&slopes_path, SLOPES_SCHEMA, &Slopes { graph: fp, source: out.source, edges: out.edges.into() })
+            io::save(&slopes_path, SLOPES_SCHEMA, &Slopes::from_dense(fp, out.source, &out.edges))
         })?;
     }
 
@@ -400,8 +400,6 @@ pub fn run(args: &Args) -> Result<()> {
 
     // the links refer to the graph's edges and the timetable's stops, and their footpaths are timed with the slopes
     if b.wanted("links") {
-        let force = b.force;
-        let links_cache_path = built.join("links-cache.bin");
         let islands_path = built.join(manifest::WALKISLANDS);
         b.run("links", |m| {
             let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
@@ -413,8 +411,8 @@ pub fn run(args: &Args) -> Result<()> {
                 .then(|| io::load::<kante_walk::WalkIndex>(&built.join(manifest::WALKINDEX), kante_walk::WALKINDEX_SCHEMA).ok())
                 .flatten().and_then(|ix| kante_walk::WalkRouter::with_index(graph.clone(), ix))
                 .unwrap_or_else(|| kante_walk::WalkRouter::new(graph));
-            let s = kante_link::build_links_files(&tt, &router, &extract_path, &kante_link::LinkOptions { max_transfer_s: 720.0 }, &links_path, &islands_path, &links_cache_path, force)?;
-            eprintln!("   {} of {} boarding points attached, {} footpaths ({} step-free); cache: {}/{} links reused, {}/{} stop footpaths reused", s.linked_stops, s.total_stops, s.normal_footpaths, s.step_free_footpaths, s.stats.reused_links, s.total_stops, s.stats.reused_footpaths, s.total_stops);
+            let s = kante_link::build_links_files(&tt, &router, &extract_path, &kante_link::LinkOptions { max_transfer_s: 720.0 }, &links_path, &islands_path)?;
+            eprintln!("   {} of {} boarding points attached, {} footpaths ({} step-free)", s.linked_stops, s.total_stops, s.normal_footpaths, s.step_free_footpaths);
             Ok(())
         })?;
     }

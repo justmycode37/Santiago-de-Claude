@@ -33,9 +33,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const SLOPES_SCHEMA: &str = "slopes-v1";
-/// Schema tag for sparse [`SparseSlopes`] files (1-bit/edge rank bitset + non-flat entries only).
-pub const SLOPES_SPARSE_SCHEMA: &str = "slopes-v2";
+pub const SLOPES_SCHEMA: &str = "slopes-v2";
 
 /// How much a walker minds hills (route choice only; walking time always counts them).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -150,36 +148,16 @@ impl EdgeSlope {
     }
 }
 
-/// The slopes of every edge of a walk graph (`slopes.bin`), made by `kante build` from a terrain model.
+/// Sparse rank-indexed slopes of a walk graph (`slopes.bin`, [`SLOPES_SCHEMA`]), made by `kante build`
+/// from a terrain model: 1 bit per edge plus a 32-bit prefix popcount per 64-edge word, storing
+/// [`EdgeSlope`] only for non-flat edges (~70 % of DACH edges are flat). Provides O(1) edge lookup
+/// via [`Slopes::get`] and O(1) [`Slopes::sloped_count`] without faulting mapped pages.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Slopes {
     /// [`crate::graph_fingerprint`] of the graph the slopes belong to.
     pub graph: u64,
     /// The terrain model they come from: its file name, size and modification time (`kante build` makes the
     /// slopes again from another).
-    pub source: String,
-    /// One per edge of the graph.
-    pub edges: crate::flat::Arr<EdgeSlope>,
-}
-
-impl Slopes {
-    /// Number of edges with non-zero climb or descent.
-    pub fn sloped_count(&self) -> usize {
-        self.edges.iter().filter(|s| s.up_dm > 0 || s.down_dm > 0).count()
-    }
-    /// Packs into a sparse rank-indexed representation storing only non-flat edges.
-    pub fn to_sparse(&self) -> SparseSlopes {
-        SparseSlopes::from_dense(self.graph, self.source.clone(), &self.edges)
-    }
-}
-
-/// Sparse rank-indexed slopes (`SLOPES_SPARSE_SCHEMA`): 1 bit per edge plus a 32-bit prefix popcount per 64-edge
-/// word, storing [`EdgeSlope`] only for non-flat edges (~70 % of DACH edges are flat). Provides O(1) edge lookup
-/// via [`SparseSlopes::get`] and O(1) [`SparseSlopes::sloped_count`] without touching the mapped pages.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct SparseSlopes {
-    /// [`crate::graph_fingerprint`] of the graph the slopes belong to.
-    pub graph: u64,
     pub source: String,
     /// Total number of graph edges covered.
     pub len: u32,
@@ -193,8 +171,8 @@ pub struct SparseSlopes {
     pub vals: crate::flat::Arr<EdgeSlope>,
 }
 
-impl SparseSlopes {
-    /// Compresses a dense per-edge slice into a [`SparseSlopes`] table.
+impl Slopes {
+    /// Compresses a dense per-edge slice into a [`Slopes`] table.
     pub fn from_dense(graph: u64, source: String, edges: &[EdgeSlope]) -> Self {
         let len = u32::try_from(edges.len()).expect("slope edge count exceeds u32::MAX");
         let words = edges.len().div_ceil(64);
@@ -216,7 +194,12 @@ impl SparseSlopes {
             }
             bits.push(w);
         }
-        SparseSlopes { graph, source, len, sloped, bits: bits.into(), rank: rank.into(), vals: vals.into() }
+        Slopes { graph, source, len, sloped, bits: bits.into(), rank: rank.into(), vals: vals.into() }
+    }
+
+    /// Compresses a dense per-edge slice with empty metadata (convenience for tests).
+    pub fn from_edges(edges: &[EdgeSlope]) -> Self {
+        Self::from_dense(0, String::new(), edges)
     }
 
     #[inline]
@@ -268,7 +251,7 @@ impl SparseSlopes {
 }
 
 /// What a set of slopes is, for the caches made from it ([`crate::LinkData::slopes`]): 0 for none.
-pub fn slopes_fingerprint(s: &[EdgeSlope]) -> u64 {
+pub fn slopes_fingerprint(s: &Slopes) -> u64 {
     if s.is_empty() {
         return 0;
     }
@@ -276,8 +259,11 @@ pub fn slopes_fingerprint(s: &[EdgeSlope]) -> u64 {
     let mut mix = |v: u64| {
         h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
     };
-    mix(s.len() as u64);
-    for e in s {
+    mix(s.len as u64);
+    for &w in &s.bits {
+        mix(w);
+    }
+    for e in &s.vals {
         mix(((e.up_dm as u64) << 48) | ((e.down_dm as u64) << 32) | ((e.time_dm[0] as u64) << 16) | e.time_dm[1] as u64);
         mix(((e.effort_dm[0] as u64) << 48) | ((e.effort_dm[1] as u64) << 32) | ((e.steep_dm[0] as u64) << 16) | e.steep_dm[1] as u64);
     }
@@ -321,7 +307,7 @@ mod tests {
         dense[63] = EdgeSlope { up_dm: 0, down_dm: 8, time_dm: [0, 4], effort_dm: [0, 7], steep_dm: [1, 1] };
         dense[64] = EdgeSlope { up_dm: 2, down_dm: 0, time_dm: [0, 0], effort_dm: [0, 0], steep_dm: [0, 0] };
         dense[199] = EdgeSlope { up_dm: 0, down_dm: 0, time_dm: [1, 0], effort_dm: [0, 0], steep_dm: [0, 0] };
-        let sp = SparseSlopes::from_dense(42, "dem".into(), &dense);
+        let sp = Slopes::from_dense(42, "dem".into(), &dense);
         assert_eq!(sp.len(), 200);
         assert_eq!(sp.vals.len(), 4);
         assert_eq!(sp.sloped_count(), 3);

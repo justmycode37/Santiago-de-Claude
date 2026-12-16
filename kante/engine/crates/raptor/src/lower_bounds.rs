@@ -149,12 +149,12 @@ pub(crate) fn fp_fingerprint(fp: &Footpaths) -> u64 {
         *h ^= *h >> 32;
     };
     mix(&mut h, fp.off.len() as u64);
-    mix(&mut h, fp.to.len() as u64);
+    mix(&mut h, fp.edges.len() as u64);
     for &x in fp.off.as_slice() {
         mix(&mut h, x as u64);
     }
-    for i in 0..fp.to.len() {
-        let packed = ((fp.to[i] as u64) << 32) | ((fp.var_m[i] as u64) << 16) | (fp.fix_s[i] as u64);
+    for &e in fp.edges.as_slice() {
+        let packed = ((e.to as u64) << 32) | ((e.var_m as u64) << 16) | (e.fix_s as u64);
         mix(&mut h, packed);
     }
     h
@@ -179,10 +179,10 @@ fn build_walk_csr(st: &[Node], n_stations: usize, fp: &Footpaths) -> WalkCsr {
     let n_stops = st.len();
     let mut edges: Vec<(Node, Node, [u16; 2])> = Vec::new();
     for s in 0..fp.off.len().saturating_sub(1).min(n_stops) {
-        for e in fp.off[s] as usize..fp.off[s + 1] as usize {
-            let t = fp.to[e] as usize;
+        for &fe in fp.row(s as StopIdx) {
+            let t = fe.to as usize;
             if t < n_stops && st[s] != st[t] {
-                edges.push((st[t], st[s], [fp.var_m[e], fp.fix_s[e]]));
+                edges.push((st[t], st[s], [fe.var_m, fe.fix_s]));
             }
         }
     }
@@ -445,7 +445,7 @@ pub(crate) fn build_graph_and_landmarks(
         if fp.off.len() != st.len() + 1 {
             continue;
         }
-        let key = (fp.off.len() as u64, fp.to.len() as u64, fp_fingerprint(fp));
+        let key = (fp.off.len() as u64, fp.edges.len() as u64, fp_fingerprint(fp));
         if !keys.contains(&key) {
             keys.push(key);
             unique_fps.push(fp);
@@ -502,7 +502,7 @@ enum CachedWalks {
 }
 
 fn find_mapped_walks(rt: &Router, fp: &Footpaths) -> Option<usize> {
-    let (off_len, to_len) = (fp.off.len() as u64, fp.to.len() as u64);
+    let (off_len, to_len) = (fp.off.len() as u64, fp.edges.len() as u64);
     if !rt.ix.lb_walks.iter().any(|mw| mw.fp_off_len == off_len && mw.fp_to_len == to_len) {
         return None;
     }
@@ -515,7 +515,7 @@ fn build_owned_walks(rt: &Router, fp: &Footpaths) -> MappedWalks {
     let (max_speed_to, max_speed_from) = walk_alt_max_speeds(&rt.ix.lm, &off, &from, &w, false);
     MappedWalks {
         fp_off_len: fp.off.len() as u64,
-        fp_to_len: fp.to.len() as u64,
+        fp_to_len: fp.edges.len() as u64,
         fp_hash: 0,
         off: off.into(),
         from: from.into(),
@@ -526,7 +526,7 @@ fn build_owned_walks(rt: &Router, fp: &Footpaths) -> MappedWalks {
 }
 
 fn get_walks<'a>(rt: &'a Router, fp: &'a Footpaths) -> Cow<'a, MappedWalks> {
-    let shape = (fp.to.len(), fp.off.len());
+    let shape = (fp.edges.len(), fp.off.len());
     let cached = fp.derived.get_or_init(|| match find_mapped_walks(rt, fp) {
         Some(idx) => Box::new(CachedWalks::Mapped { id: rt.lb_id, shape, idx }),
         None => Box::new(CachedWalks::Owned { id: rt.lb_id, mw: build_owned_walks(rt, fp) }),
@@ -573,7 +573,7 @@ impl LiveFold {
             // (or nobody) gave it there say nothing about the ride past it.
             let mut prev: Option<usize> = None;
             for i in 0..n {
-                if l.skipped.get(i).copied().unwrap_or(false) {
+                if l.is_stop_skipped(i) {
                     continue;
                 }
                 if let Some(p) = prev {
@@ -1208,12 +1208,11 @@ mod tests {
                 if r >= 6 {
                     continue;
                 }
-                let mut l = TripLive { observed_pos: -1, ..Default::default() };
+                let mut l = TripLive::with_stops(n);
                 match r {
                     0 => l.cancelled = true,
                     1 => {
-                        l.skipped = vec![false; n];
-                        l.skipped[rng.below(n as u64) as usize] = true;
+                        l.set_skipped(rng.below(n as u64) as usize, true);
                     }
                     _ => {
                         // A random walk, kept so that the vehicle never arrives before it left.
@@ -1222,8 +1221,8 @@ mod tests {
                         for i in 0..n {
                             let a = (tt.arr(t, i) + x).max(last) - tt.arr(t, i);
                             let dep = (a + rng.range(-1, 3) * 60).max(a.min(0));
-                            l.arr_delay.push(a);
-                            l.dep_delay.push(dep);
+                            l.set_arr_delay(i, a);
+                            l.set_dep_delay(i, dep);
                             last = (tt.arr(t, i) + a).max(tt.dep(t, i) + dep);
                             x = a + rng.range(-8, 6) * 60;
                         }
@@ -1231,10 +1230,10 @@ mod tests {
                         // times: the search does not read them.
                         if n > 2 && rng.below(3) == 0 {
                             let i = rng.range(1, n as i32 - 2) as usize;
-                            l.skipped = vec![false; n];
-                            l.skipped[i] = true;
-                            let junk = [0, l.arr_delay[i], rng.range(-30, 60) * 60][rng.below(3) as usize];
-                            (l.arr_delay[i], l.dep_delay[i]) = (junk, junk);
+                            l.set_skipped(i, true);
+                            let junk = [0, l.arr_delay_at(i), rng.range(-30, 60) * 60][rng.below(3) as usize];
+                            l.set_arr_delay(i, junk);
+                            l.set_dep_delay(i, junk);
                         }
                     }
                 }
@@ -1254,12 +1253,11 @@ mod tests {
                         let (a0, d0) = live_at(tt, &live, d + dd, c.to, 0);
                         let deficit = arr - (a0.max(d0) + dd * DAY);
                         if deficit > 0 {
-                            let l = live.map.entry((d + dd, c.to)).or_insert_with(|| TripLive { observed_pos: -1, ..Default::default() });
-                            l.arr_delay.resize(nb, 0);
-                            l.dep_delay.resize(nb, 0);
+                            let l = live.map.entry((d + dd, c.to)).or_insert_with(|| TripLive::with_stops(nb));
+                            l.resize_stops(nb);
                             for i in 0..nb {
-                                l.arr_delay[i] += deficit;
-                                l.dep_delay[i] += deficit;
+                                l.set_arr_delay(i, l.arr_delay_at(i) + deficit);
+                                l.set_dep_delay(i, l.dep_delay_at(i) + deficit);
                             }
                             changed = true;
                         }
@@ -1429,8 +1427,7 @@ mod tests {
             vec![b.trip(pa, &[hm(7, 40), hm(8, 0)])]
         });
         let mut live = TestLive::default();
-        let l = live.map.entry((D0 + 3, trips[0])).or_default();
-        (l.arr_delay, l.dep_delay, l.observed_pos) = (vec![0, -300], vec![300, -300], -1);
+        live.map.insert((D0 + 3, trips[0]), TripLive::from_delays(&[0, -300], &[300, -300]));
         check_two_ways(&rt, o, d, Some(&live), hm(7, 55));
         // A view that cannot list its trips: planned without bounds, same result.
         check_two_ways(&rt, o, d, Some(&GlobalOnly(&live)), hm(7, 55));
@@ -1451,8 +1448,7 @@ mod tests {
                 vec![b.trip(pa, &[hm(7, 28), hm(7, 38), hm(7, 48)])]
             });
             let mut live = TestLive::default();
-            let l = live.map.entry((D0 + 3, trips[0])).or_default();
-            (l.arr_delay, l.dep_delay, l.skipped, l.observed_pos) = (vec![900, at_m, 120], vec![900, at_m, 120], vec![false, true, false], -1);
+            live.map.insert((D0 + 3, trips[0]), TripLive::from_delays(&[900, at_m, 120], &[900, at_m, 120]).with_skipped(&[false, true, false]));
             check_two_ways(&rt, o, d, Some(&live), hm(7, 50));
         }
     }
@@ -1629,7 +1625,7 @@ mod tests {
             ad[i] = -600;
             dd[i] = -600;
         }
-        live.map.insert((D0 + 3, trip_id), TripLive { arr_delay: ad, dep_delay: dd, observed_pos: -1, ..Default::default() });
+        live.map.insert((D0 + 3, trip_id), TripLive::from_delays(&ad, &dd));
         q.live = Some(&live);
         let mut tb_live = super::TargetBounds::new(&rt, &q, Some(&live), Some(&fp), q.walk_speed);
         tb_live.start();

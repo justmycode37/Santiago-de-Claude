@@ -18,7 +18,7 @@ use anyhow::{bail, Context, Result};
 use kante_core::time::{self, Date};
 use kante_core::{FeedIdx, LiveView, Timetable, NONE, TIMETABLE_SCHEMA};
 use kante_rt::{
-    combine_per_trip, parse_gtfs_rt, parse_siri_et_auto, FeedMeta, LiveSnapshotBuilder, MatchMethod, MatchedTrip, Matcher, RtJourney, SharedMatched, SourceReports, Unmatched,
+    combine_per_trip, parse_gtfs_rt, parse_siri_et_auto, FeedMeta, LiveSnapshotBuilder, MatchMethod, MatchedTrip, Matcher, RtJourney, SourceReports, Unmatched,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -323,7 +323,7 @@ fn match_stats(tt: &Timetable, m: &Matcher, feed: FeedIdx, js: &[RtJourney], res
     for (j, r) in js.iter().zip(results) {
         let Ok(x) = r else { continue };
         named += j.calls.iter().filter(|c| !c.platform.is_empty() && !c.extra_call).count();
-        let quay_at = |p: u16| x.live.quay.get(p as usize).copied().unwrap_or(NONE);
+        let quay_at = |p: u16| x.live.quay_at(p as usize);
         let mut any = false;
         for (p, planned, _) in &x.platform_changes {
             any = true;
@@ -337,12 +337,12 @@ fn match_stats(tt: &Timetable, m: &Matcher, feed: FeedIdx, js: &[RtJourney], res
             }
         }
         let stops = tt.pattern_stops(tt.trips[x.trip as usize].pattern);
-        plan_named += stops.iter().enumerate().filter(|(p, &s)| !tt.stop_label(s).is_empty() && x.live.arr_delay.len() > *p).count();
+        plan_named += stops.iter().enumerate().filter(|(p, &s)| !tt.stop_label(s).is_empty() && x.live.len() > *p).count();
         let mut silent = 0;
-        for (p, &q) in x.live.quay.iter().enumerate() {
-            if q != NONE && !x.platform_changes.iter().any(|c| c.0 as usize == p) {
+        for &(p, _) in x.live.quay_changes() {
+            if !x.platform_changes.iter().any(|c| c.0 == p) {
                 silent += 1;
-                refined += (tt.stops[stops[p] as usize].precision == kante_core::Precision::Station) as usize;
+                refined += (tt.stops[stops[p as usize] as usize].precision == kante_core::Precision::Station) as usize;
             }
         }
         by_ref += silent;
@@ -366,7 +366,7 @@ fn match_stats(tt: &Timetable, m: &Matcher, feed: FeedIdx, js: &[RtJourney], res
         let stops = tt.pattern_stops(tt.trips[x.trip as usize].pattern);
         for (p, planned, current) in &x.platform_changes {
             let s = &tt.stops[stops[*p as usize] as usize];
-            let q = x.live.quay.get(*p as usize).copied().unwrap_or(NONE);
+            let q = x.live.quay_at(*p as usize);
             let kind = match (planned.is_empty(), q != NONE) {
                 (false, true) => 0,
                 (false, false) => 1,
@@ -407,8 +407,9 @@ fn match_stats(tt: &Timetable, m: &Matcher, feed: FeedIdx, js: &[RtJourney], res
     for (j, r) in js.iter().zip(results) {
         let Ok(x) = r else { continue };
         let stops = tt.pattern_stops(tt.trips[x.trip as usize].pattern);
-        for (p, &q) in x.live.quay.iter().enumerate() {
-            if q == NONE || tt.stops[stops[p] as usize].precision == kante_core::Precision::Station {
+        for &(p, q) in x.live.quay_changes() {
+            let p = p as usize;
+            if tt.stops[stops[p] as usize].precision == kante_core::Precision::Station {
                 continue;
             }
             let e = ref_ops.entry(operator_key(j)).or_default();
@@ -435,17 +436,18 @@ fn match_stats(tt: &Timetable, m: &Matcher, feed: FeedIdx, js: &[RtJourney], res
         if x.live.cancelled {
             continue;
         }
-        let max = x.live.dep_delay.iter().copied().max().unwrap_or(0);
-        let min = x.live.dep_delay.iter().chain(&x.live.arr_delay).copied().min().unwrap_or(0);
+        let max = x.live.dep_delays().max().unwrap_or(0);
+        let min = x.live.dep_delays().chain(x.live.arr_delays()).min().unwrap_or(0);
         d1h += (max >= 3600) as usize;
         d3h += (max >= 10_800) as usize;
         neg10 += (min <= -600) as usize;
         // a live time before the one at the stop before it: the router would ride back in time
         let times = tt.trip_times(x.trip);
-        let at = |e: usize| times.get(e) as i64 + if e.is_multiple_of(2) { x.live.arr_delay[e / 2] } else { x.live.dep_delay[e / 2] } as i64;
-        backwards += (1..2 * x.live.arr_delay.len()).any(|e| at(e) < at(e - 1)) as usize;
+        let at = |e: usize| times.get(e) as i64 + if e.is_multiple_of(2) { x.live.arr_delay_at(e / 2) } else { x.live.dep_delay_at(e / 2) } as i64;
+        backwards += (1..2 * x.live.len()).any(|e| at(e) < at(e - 1)) as usize;
         if max >= 3600 || min <= -600 {
-            big.push((if max >= 3600 { max } else { min }, format!("{} line {} → {} [{}] monitored {} dep delays {:?}", j.journey_ref, j.line_name, j.destination, j.operator_ref, j.monitored, &x.live.dep_delay[..x.live.dep_delay.len().min(6)])));
+            let head: Vec<i32> = x.live.dep_delays().take(6).collect();
+            big.push((if max >= 3600 { max } else { min }, format!("{} line {} → {} [{}] monitored {} dep delays {:?}", j.journey_ref, j.line_name, j.destination, j.operator_ref, j.monitored, head)));
         }
     }
     big.sort_by_key(|b| -(b.0.abs()));
@@ -538,7 +540,7 @@ fn board(tt: &Timetable, station_name: &str, js: &[RtJourney], results: &[Result
             }
             let planned = format!("{}{}", tt.stop_label(s), tt.stop_sectors(s));
             let change = x.platform_changes.iter().find(|c| c.0 as usize == p);
-            let quay = x.live.quay.get(p).copied().unwrap_or(NONE);
+            let quay = x.live.quay_at(p);
             let platform = match change {
                 Some((_, a, b)) => format!(
                     "{} → {}{}",
@@ -600,7 +602,7 @@ fn why(tt: &Timetable, m: &Matcher, feed: FeedIdx, js: &[RtJourney], needle: &st
                 for x in &found {
                     println!(
                         "    MATCHED {:?} trip {} ({}) on {} aligned {}/{} on schedule {}; delays dep {:?}; changes {:?}",
-                        x.method, x.trip, tt.trip_gtfs_id(x.trip), time::fmt_date(x.date), x.aligned, x.calls, x.on_schedule, x.live.dep_delay, x.platform_changes
+                        x.method, x.trip, tt.trip_gtfs_id(x.trip), time::fmt_date(x.date), x.aligned, x.calls, x.on_schedule, x.live.dep_delays().collect::<Vec<_>>(), x.platform_changes
                     )
                 }
             }
@@ -742,8 +744,8 @@ fn main() -> Result<()> {
             best = best.min(t.elapsed().as_secs_f64());
             let observed = snap.iter().filter(|(_, _, l)| l.observed_pos >= 0).count();
             let cancelled = snap.iter().filter(|(_, _, l)| l.cancelled).count();
-            let skipped: usize = snap.iter().map(|(_, _, l)| l.skipped.iter().filter(|&&s| s).count()).sum();
-            let quays: usize = snap.iter().map(|(_, _, l)| l.quay.iter().filter(|&&q| q != NONE).count()).sum();
+            let skipped: usize = snap.iter().map(|(_, _, l)| l.skipped_count()).sum();
+            let quays: usize = snap.iter().map(|(_, _, l)| l.quay_changes().len()).sum();
             snap_info = format!(
                 "{} trips ({} journeys matched, {} hit a trip that already had data); with a measured position {}, cancelled {}, skipped stops {}, changed boarding points {}, max_delay {} s ({} trips ≥ 15 min late; max of the rest {} s)",
                 snap.len(),
@@ -818,7 +820,7 @@ fn main() -> Result<()> {
                 println!("    SIRI-ET matched by {:?}: {} compared, {} the same trip and day ({})", method, n, same, pct(*same, *n));
             }
         }
-        let trips = combine_per_trip(tt, results.into_iter().flatten().map(SharedMatched::from).collect());
+        let trips = combine_per_trip(tt, results.into_iter().flatten().collect());
         combined.add_source(tt, &SourceReports { feed, primary: siri, trips: &trips, extras: &[] });
         combined.feed(meta);
     }

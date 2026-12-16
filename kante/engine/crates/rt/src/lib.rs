@@ -58,5 +58,5 @@ pub use matcher::{MatchMethod, MatchOptions, MatchedTrip, Matcher, Unmatched, RE
 pub use model::{FeedKind, FeedMeta, RtCall, RtJourney};
 pub use siri::{parse_siri_et, parse_siri_et_auto, parse_siri_et_gz};
 pub use snapshot::{
-    combine_per_trip, feed_of_source, match_gtfs_rt, match_siri_et, IncrementalGtfsCache, IncrementalStats, LiveSnapshot, LiveSnapshotBuilder, MatchCounts, Merge, SharedMatched, SourceReports, LATE_THRESHOLD,
+    combine_per_trip, feed_of_source, match_gtfs_rt, match_siri_et, LiveSnapshot, LiveSnapshotBuilder, MatchCounts, Merge, SourceReports, LATE_THRESHOLD,
 };

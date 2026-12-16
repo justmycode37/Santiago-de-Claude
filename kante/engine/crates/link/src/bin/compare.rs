@@ -493,7 +493,7 @@ fn geo(data: &Path) -> Result<()> {
         }
         for di in ix.doors.doors_of(bl) {
             let d = &ix.doors.doors[di as usize];
-            doors.push(serde_json::json!([(d.pos.lon_deg() * 1e6).round() / 1e6, (d.pos.lat_deg() * 1e6).round() / 1e6, d.kind.as_str(), d.faces]));
+            doors.push(serde_json::json!([(d.pos.lon_deg() * 1e6).round() / 1e6, (d.pos.lat_deg() * 1e6).round() / 1e6, ix.doors.door_kind(di).as_str(), ix.doors.door_faces(di)]));
         }
     }
     writeln!(out, "{}", serde_json::json!({ "key": f[0], "edges": edges, "crossings": crossings, "doors": doors, "buildings": outlines }))?;
@@ -629,7 +629,7 @@ fn doors(data: &Path, n: usize, seed: u64) -> Result<()> {
             sub += 1;
         }
         if k < n {
-            writeln!(out, "{:.6},{:.6} {} {:?} line {:.1} m, through {}", door.pos.lat_deg(), door.pos.lon_deg(), d.addr_of(i), door.kind, a.dist_m(), if own_hit { "its own building" } else { "another" })?;
+            writeln!(out, "{:.6},{:.6} {} {:?} line {:.1} m, through {}", door.pos.lat_deg(), door.pos.lon_deg(), d.addr_of(i), d.door_kind(i), a.dist_m(), if own_hit { "its own building" } else { "another" })?;
         }
     }
     writeln!(out, "of {m}: through its own building {own}, only through another {other}; sub-addresses (\"5.1\") {sub}")?;
@@ -962,7 +962,7 @@ fn footpaths(a_dir: &Path, b_dir: &Path) -> Result<()> {
     let (fa, fb) = (load(a_dir)?, load(b_dir)?);
     let by_id: FxHashMap<&str, u32> = (0..tt.stops.len()).map(|i| (tt.stop_gtfs_id(i as StopIdx), i as u32)).collect();
     let secs = |f: &Footpaths, a: u32, b: u32| -> Option<f32> {
-        (f.off[a as usize] as usize..f.off[a as usize + 1] as usize).find(|&k| f.to[k] == b).map(|k| walk_secs(f.var_m[k] as f32, f.fix_s[k] as f32, 1.3))
+        f.get(a, b).map(|(v, fx)| walk_secs(v as f32, fx as f32, 1.3))
     };
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
@@ -1076,7 +1076,7 @@ fn edges(graph: &Path, lat: f64, lon: f64, r: f32) -> Result<()> {
         let geom = g.edge_geom(e as u32);
         if geom.iter().any(|q| q.dist_m(&p) <= r) {
             let (a, b) = (g.nodes[ed.a as usize], g.nodes[ed.b as usize]);
-            writeln!(out, "{e} {:?} way {} levels {}/{} flags {:#x} {:.1} m  {:.6},{:.6} -> {:.6},{:.6} (nodes {} {}, node flags {:#x} {:#x})", ed.kind, g.edge_way[e], ed.level_a, ed.level_b, ed.flags, ed.len_dm as f32 / 10.0, a.lat_deg(), a.lon_deg(), b.lat_deg(), b.lon_deg(), ed.a, ed.b, g.node_flags[ed.a as usize], g.node_flags[ed.b as usize])?;
+            writeln!(out, "{e} {:?} way {} levels {}/{} flags {:#x} {:.1} m  {:.6},{:.6} -> {:.6},{:.6} (nodes {} {}, node flags {:#x} {:#x})", ed.kind, g.edge_way[e], ed.level_a, ed.level_b, ed.flags, g.edge_len_m(e as u32), a.lat_deg(), a.lon_deg(), b.lat_deg(), b.lon_deg(), ed.a, ed.b, g.node_flags[ed.a as usize], g.node_flags[ed.b as usize])?;
         }
     }
     Ok(())

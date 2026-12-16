@@ -423,8 +423,8 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
     // ---- per edge
     // the areas an edge lies in (its points a quarter, half and three quarters along: its ends may lie on the
     // area's outline) that matter to it
-    let areas_of = |e: &WalkEdge| -> Vec<u32> {
-        let geom = &g.geom[e.geom_off as usize..e.geom_off as usize + e.geom_len as usize];
+    let areas_of = |ei: u32, e: &WalkEdge| -> Vec<u32> {
+        let geom = g.edge_geom(ei);
         let cum = polyline::cum_m(geom);
         let along = |f: f32| polyline::point_at(geom, &cum, f * cum[cum.len() - 1]);
         let pts = [along(0.25), along(0.5), along(0.75)];
@@ -460,7 +460,7 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
                 bits |= EA_FAVOURED;
             }
             let mut by_area = false;
-            for a in areas_of(e) {
+            for a in areas_of(i as u32, e) {
                 let a = &areas[a as usize];
                 if a.kind == AreaKind::Park && matches!(e.kind, EdgeKind::Footway | EdgeKind::Path | EdgeKind::Pedestrian) {
                     bits |= EA_FAVOURED;

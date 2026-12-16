@@ -1988,18 +1988,22 @@ fn random_live(rng: &mut Rng, tt: &Timetable, dates: &[Date]) -> TestLive {
                 }
                 4 | 5 => {
                     // Different at every position, sometimes catching up.
-                    let l = live.map.entry((date, t)).or_default();
+                    let mut l = TripLive::with_stops(n);
                     // Runs take at least 2 min: catching up by 2 min a stop keeps times in order.
                     let mut d = rng.range(-EARLY_SLACK / 60, 10) * 60;
-                    for _ in 0..n {
-                        l.arr_delay.push(d);
-                        l.dep_delay.push(d + rng.range(0, 1) * 60);
+                    for i in 0..n {
+                        l.set_arr_delay(i, d);
+                        l.set_dep_delay(i, d + rng.range(0, 1) * 60);
                         d = (d + rng.range(-2, 4) * 60).max(-EARLY_SLACK);
                     }
-                    l.observed_pos = -1;
                     if rng.below(3) == 0 {
-                        l.skipped = (0..n).map(|_| rng.below(4) == 0).collect();
+                        for i in 0..n {
+                            if rng.below(4) == 0 {
+                                l.set_skipped(i, true);
+                            }
+                        }
                     }
+                    live.map.insert((date, t), l);
                 }
                 _ => {}
             }
