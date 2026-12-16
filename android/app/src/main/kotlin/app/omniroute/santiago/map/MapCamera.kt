@@ -1,0 +1,113 @@
+package app.omniroute.santiago.map
+
+import android.animation.ValueAnimator
+import android.os.Bundle
+import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
+import kante.v1.BBox
+import kante.v1.Coord
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+internal fun Coord.latLng() = LatLng(lat, lon)
+internal fun LatLng.coord() = coord(latitude, longitude)
+internal fun LatLngBounds.asBBox(): BBox = BBox.newBuilder()
+    .setSouthWest(southWest.coord()).setNorthEast(northEast.coord()).build()
+
+/** A cache margin means street-level boarding points don't flash during a short pan. */
+internal fun BBox.buffered(): BBox {
+    val dx = (northEast.lon - southWest.lon).coerceIn(0.002, 0.05)
+    val dy = (northEast.lat - southWest.lat).coerceIn(0.002, 0.05)
+    return BBox.newBuilder()
+        .setSouthWest(coord(southWest.lat - dy, southWest.lon - dx))
+        .setNorthEast(coord(northEast.lat + dy, northEast.lon + dx))
+        .build()
+}
+
+internal fun BBox.covers(other: BBox) =
+    southWest.lon <= other.southWest.lon && southWest.lat <= other.southWest.lat &&
+        northEast.lon >= other.northEast.lon && northEast.lat >= other.northEast.lat
+
+/** In landscape, always leave a usable window even when a sheet occupies most of the screen. */
+internal fun cameraInsets(
+    width: Int,
+    height: Int,
+    density: Float,
+    top: Float,
+    bottom: Float,
+): IntArray {
+    val left = min(width * 0.2f, 32f * density)
+    val head = max(0f, top + 40f) * density
+    val foot = max(0f, bottom + 32f) * density
+    val scale = min(1f, height * 0.78f / max(1f, head + foot))
+    return intArrayOf(left.roundToInt(), (head * scale).roundToInt(), left.roundToInt(), (foot * scale).roundToInt())
+}
+
+internal class CameraState(private val saved: Bundle) {
+    fun initial(): CameraPosition = CameraPosition.Builder()
+        .target(LatLng(saved.getDouble("lat", 46.9480), saved.getDouble("lon", 7.4474)))
+        .zoom(saved.getDouble("zoom", 13.0))
+        .tilt(saved.getDouble("pitch", 0.0))
+        .bearing(saved.getDouble("bearing", 0.0))
+        .build()
+
+    fun save(position: CameraPosition) {
+        val target = position.target ?: return
+        saved.putDouble("lat", target.latitude)
+        saved.putDouble("lon", target.longitude)
+        saved.putDouble("zoom", position.zoom)
+        saved.putDouble("pitch", position.tilt)
+        saved.putDouble("bearing", position.bearing)
+    }
+
+    fun pending(request: MapCamera) = !saved.containsKey("command") || request.id != saved.getLong("command")
+
+    fun apply(
+        map: MapLibreMap,
+        command: MapCamera,
+        area: Bounds,
+        padding: IntArray,
+    ) {
+        val now = map.cameraPosition
+        val target = command.target?.takeIf { it.usable() }
+        if (command.fit && area.empty && target == null) return
+        val bearing = command.bearing?.takeIf { it.isFinite() }?.rem(360.0)
+        val tilt = command.tilt?.takeIf { it.isFinite() }?.coerceIn(0.0, 60.0)
+        val fit = if (command.fit && !area.empty && (area.east - area.west + area.north - area.south) > 0.00005) {
+            val bounds = LatLngBounds.from(area.north, area.east, area.south, area.west)
+            map.getCameraForLatLngBounds(bounds, padding, bearing ?: 0.0, tilt ?: 0.0)
+        } else null
+
+        val position = CameraPosition.Builder(fit ?: now).apply {
+            if (fit != null) {
+                zoom(fit.zoom.coerceIn(6.0, 18.0))
+            } else if (target != null || command.fit) {
+                target((target ?: area.center).latLng())
+                if (command.fit) zoom(16.2)
+                padding(DoubleArray(padding.size) { padding[it].toDouble() })
+            }
+            command.zoom?.takeIf { it.isFinite() }?.let { zoom(it.coerceIn(6.0, 20.0)) }
+            if (bearing != null) bearing(bearing)
+            if (tilt != null) tilt(tilt)
+        }.build()
+        saved.putLong("command", command.id)
+        val change = CameraUpdateFactory.newCameraPosition(position)
+        if (command.animate && ValueAnimator.areAnimatorsEnabled()) {
+            map.easeCamera(change, if (command.fit) 480 else 340)
+        } else map.moveCamera(change)
+    }
+
+    fun togglePitch(map: MapLibreMap) {
+        val current = map.cameraPosition
+        val pitch = if (current.tilt > 22.5) 0.0 else 45.0
+        val update = CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(current).tilt(pitch).build())
+        if (ValueAnimator.areAnimatorsEnabled()) map.easeCamera(update, 250) else map.moveCamera(update)
+    }
+}

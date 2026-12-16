@@ -1,0 +1,326 @@
+package app.omniroute.santiago.map
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Cache
+import okhttp3.CacheControl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** swisstopo supplies a single light style. The night palette follows src/map-style.ts. */
+internal enum class BaseMap(val styleName: String) {
+    DAY("lightbasemap"), NIGHT("lightbasemap"), AERIAL("imagerybasemap");
+
+    val url get() = "https://vectortiles.geo.admin.ch/styles/ch.swisstopo.$styleName.vt/style.json"
+}
+
+internal const val ROUTE = "santiago-route"
+internal const val TRAILS = "santiago-trails"
+internal const val PLACES = "santiago-places"
+internal const val PLATFORMS = "santiago-platforms"
+internal const val BUILDINGS = "santiago-buildings"
+internal const val HIKING = "santiago-wanderland"
+internal const val HIKING_CREDIT = "© FEDRO + canton"
+internal const val HIKING_URL = "https://www.astra.admin.ch/astra/en/home.html"
+
+internal object MapStyles {
+    private var http: OkHttpClient? = null
+    private val prepared = mutableMapOf<BaseMap, String>()
+
+    @Synchronized private fun client(context: Context) = http ?: OkHttpClient.Builder()
+        .cache(Cache(File(context.cacheDir, "swisstopo-styles"), 4L * 1024 * 1024))
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
+        .build().also { http = it }
+
+    suspend fun load(context: Context, theme: BaseMap): String {
+        synchronized(prepared) { prepared[theme]?.let { return it } }
+        val raw = withContext(Dispatchers.IO) {
+            val client = client(context)
+            fun read(policy: CacheControl): String {
+                val request = Request.Builder().url(theme.url).cacheControl(policy).build()
+                return client.newCall(request).execute().use {
+                    if (!it.isSuccessful) throw IOException("Map style HTTP ${it.code}")
+                    val body = it.body ?: throw IOException("Empty map style")
+                    if (body.source().request(2L * 1024 * 1024)) throw IOException("Invalid map style")
+                    body.string()
+                }
+            }
+            try {
+                read(CacheControl.Builder().maxStale(12, TimeUnit.HOURS).build())
+            } catch (e: IOException) {
+                // Even after a long offline period the previously visited area should open.
+                try { read(CacheControl.FORCE_CACHE) } catch (_: IOException) { throw e }
+            }
+        }
+        return withContext(Dispatchers.Default) {
+            prepare(raw, theme).also { synchronized(prepared) { prepared[theme] = it } }
+        }
+    }
+
+    /**
+     * Put all overlays in the style before handing it to MapLibre. Replacing the style recreates
+     * every source as a unit, with the vehicle and location canvas independent of the swap.
+     */
+    fun prepare(raw: String, theme: BaseMap): String {
+        val style = JSONObject(raw)
+        require(style.getInt("version") == 8)
+        listOf("center", "zoom", "bearing", "pitch").forEach { style.remove(it) }
+        val sources = style.getJSONObject("sources")
+        // These two TileJSONs are shared by the light and dark map, and base by satellite too.
+        // Inlining v1.0.0 gives the renderer one connection and cache key per tile, like tilejson.ts.
+        for (id in listOf("base", "relief")) {
+            val src = sources.optJSONObject("${id}_v1.0.0") ?: continue
+            val base = "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.$id.vt/v1.0.0/"
+            if (src.optString("url") != base + "tiles.json") continue
+            src.remove("url")
+            src.put("tiles", JSONArray().put(base + "{z}/{x}/{y}.pbf"))
+                .put("minzoom", 0).put("maxzoom", 14)
+                .put("bounds", JSONArray("[3.57,44.18,13.66,48.88]")).put("attribution", "© swisstopo")
+        }
+        for (name in listOf(ROUTE, TRAILS, PLACES, PLATFORMS)) {
+            sources.put(name, JSONObject("""{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}"""))
+        }
+        // ch.astra.wanderland, WMTS matrix set 3857_18. Inline XYZ tiles avoid any
+        // metadata request while this optional layer is hidden. The service uses 256 px PNGs.
+        sources.put(HIKING, JSONObject("""
+            {"type":"raster","scheme":"xyz","tileSize":256,"minzoom":0,"maxzoom":18,
+             "bounds":[5.140242,45.398181,11.47757,48.230651],"attribution":"$HIKING_CREDIT",
+             "tiles":["https://wmts.geo.admin.ch/1.0.0/ch.astra.wanderland/default/current/3857/{z}/{x}/{y}.png"]}
+        """))
+        val dark = theme == BaseMap.NIGHT
+        val baseLayers = style.getJSONArray("layers")
+        val merged = JSONArray()
+        var inserted = false
+        fun insertLines() {
+            if (inserted) return
+            inserted = true
+            if (sources.has("base_v1.0.0")) merged.put(buildingsLayer(dark))
+            merged.append(routeLines(dark))
+        }
+        for (i in 0 until baseLayers.length()) {
+            val layer = baseLayers.getJSONObject(i)
+            if (dark) nightLayer(layer)
+            if (layer.getString("type") == "symbol") insertLines()
+            merged.put(layer)
+        }
+        insertLines()
+        merged.append(mapSymbols(dark))
+        style.put("layers", merged)
+        return style.toString()
+    }
+
+    private fun JSONArray.append(json: String) {
+        val layers = JSONArray(json)
+        for (i in 0 until layers.length()) put(layers.getJSONObject(i))
+    }
+
+    // The swisstopo vector tiles carry individual render heights. Only extrude where supplied.
+    // This layer is switched on for pitched cameras. The footprint map stays at ground level.
+    private fun buildingsLayer(dark: Boolean) = JSONObject("""
+        {"id":"$BUILDINGS","source":"base_v1.0.0","source-layer":"building","type":"fill-extrusion",
+         "minzoom":14.3,"filter":["has","render_height"],"layout":{"visibility":"none"},
+         "paint":{"fill-extrusion-color":"${if (dark) "#65758d" else "#d4d9e2"}",
+                  "fill-extrusion-height":["get","render_height"],
+                  "fill-extrusion-base":["coalesce",["get","render_min_height"],0],
+                  "fill-extrusion-opacity":0.78}}
+    """)
+
+    private const val round = """"layout":{"line-cap":"round","line-join":"round"}"""
+    private fun routeLines(dark: Boolean): String {
+        val casing = if (dark) "#0b0d10" else "#ffffff"
+        return """
+        [
+          {"id":"$HIKING","type":"raster","source":"$HIKING","layout":{"visibility":"none"},
+           "paint":{"raster-opacity":0.6,"raster-fade-duration":150}},
+          {"id":"trail-outline","type":"line","source":"$TRAILS",$round,
+           "filter":["==",["get","dashed"],false],
+           "paint":{"line-width":7,"line-color":"$casing","line-opacity":0.93}},
+          {"id":"trail-line","type":"line","source":"$TRAILS",$round,
+           "filter":["==",["get","dashed"],false],
+           "paint":{"line-width":4,"line-color":["get","color"]}},
+          {"id":"trail-dashed","type":"line","source":"$TRAILS","filter":["==",["get","dashed"],true],
+           "paint":{"line-width":4,"line-color":["get","color"],"line-dasharray":[1.4,1]}},
+          {"id":"ride-casing","type":"line","source":"$ROUTE",$round,"filter":["==","kind","ride"],
+           "paint":{"line-color":"$casing","line-width":["interpolate",["linear"],["zoom"],10,5,17,10],"line-opacity":["get","opacity"]}},
+          {"id":"ride-line","type":"line","source":"$ROUTE",$round,"filter":["==","kind","ride"],
+           "paint":{"line-color":["get","color"],"line-width":["interpolate",["linear"],["zoom"],10,3,17,6],
+                    "line-opacity":["get","opacity"]}},
+          {"id":"walk-casing","type":"line","source":"$ROUTE",$round,"filter":["in","kind","walk","underpass"],
+           "paint":{"line-color":"#14161a","line-width":["interpolate",["linear"],["zoom"],10,5,17,10.5],
+                    "line-opacity":["*",0.75,["get","opacity"]]}},
+          {"id":"walk-line","type":"line","source":"$ROUTE",$round,"filter":["==","kind","walk"],
+           "paint":{"line-color":"#ffd34b","line-width":["interpolate",["linear"],["zoom"],10,3.5,17,8],"line-opacity":["get","opacity"]}},
+          {"id":"walk-underpass","type":"line","source":"$ROUTE","filter":["==","kind","underpass"],
+           "paint":{"line-color":"#ffe199","line-width":["interpolate",["linear"],["zoom"],10,3.5,17,8],
+                    "line-dasharray":[2.5,0.85],"line-opacity":["get","opacity"]}},
+          {"id":"walk-guess","type":"line","source":"$ROUTE","filter":["==","kind","guess"],
+           "paint":{"line-color":"#ffd34b","line-width":["interpolate",["linear"],["zoom"],10,3.5,17,8],
+                    "line-dasharray":[1,1.2],"line-opacity":["get","opacity"]}},
+          {"id":"walk-covered","type":"line","source":"$ROUTE","minzoom":15,"filter":["==","kind","covered"],
+           "paint":{"line-color":"#14161a","line-width":["interpolate",["linear"],["zoom"],10,1,17,2.2],
+                    "line-dasharray":[2,2],"line-opacity":["*",0.8,["get","opacity"]]}}
+        ]
+        """
+    }
+
+    private fun mapSymbols(dark: Boolean): String {
+        val ink = if (dark) "#f2f3f5" else "#14161a"
+        val paper = if (dark) "#14161a" else "#ffffff"
+        return """
+        [
+          {"id":"platform-dot","type":"circle","source":"$PLATFORMS","minzoom":17,
+           "paint":{"circle-color":"#ffffff","circle-stroke-color":"#808994","circle-stroke-width":0.45,
+                    "circle-radius":["interpolate",["linear"],["zoom"],17,["case",["==",["get","ref"],""],4,7],19,["case",["==",["get","ref"],""],6,11]],
+                    "circle-opacity":["interpolate",["linear"],["zoom"],17,0,17.4,1]}},
+          {"id":"platform-ref","type":"symbol","source":"$PLATFORMS","minzoom":17,"filter":["!=","ref",""],
+           "layout":{"text-field":["get","ref"],"text-font":["Frutiger Neue Bold"],
+                     "text-size":["interpolate",["linear"],["zoom"],17,10,19,14],"text-offset":[0,0.135],
+                     "text-ignore-placement":true,"text-padding":0},
+           "paint":{"text-color":"#1c1c1e","text-halo-color":"#1c1c1e","text-halo-width":0.35,
+                    "text-opacity":["interpolate",["linear"],["zoom"],17,0,17.4,1]}},
+          {"id":"walk-arrows","type":"symbol","source":"$ROUTE","minzoom":14.5,"filter":["in","kind","walk","underpass"],
+           "layout":{"symbol-placement":"line","symbol-spacing":["interpolate",["linear"],["zoom"],14.5,18,18,30],
+                     "icon-image":"santiago-walk-arrow","icon-rotation-alignment":"map",
+                     "icon-allow-overlap":true,"icon-ignore-placement":true,"icon-padding":0,
+                     "icon-size":["interpolate",["linear"],["zoom"],14.5,0.6,17,1]},
+           "paint":{"icon-opacity":["get","opacity"]}},
+          {"id":"route-stops","type":"circle","source":"$ROUTE","filter":["==","kind","stop"],
+           "paint":{"circle-color":"$paper","circle-stroke-color":["get","color"],
+                    "circle-stroke-width":["case",["get","end"],3,2],
+                    "circle-radius":["interpolate",["linear"],["zoom"],9,["case",["get","end"],3,0],13,["case",["get","end"],5,2.5],17,["case",["get","end"],7,4.5]],
+                    "circle-opacity":["get","opacity"],"circle-stroke-opacity":["get","opacity"]}},
+          {"id":"route-portal","type":"symbol","source":"$ROUTE","minzoom":14,"filter":["==","kind","portal"],
+           "layout":{"icon-image":"santiago-portal","icon-padding":2},"paint":{"icon-opacity":["get","opacity"]}},
+          {"id":"route-door","type":"circle","source":"$ROUTE","minzoom":15,"filter":["==","kind","door"],
+           "paint":{"circle-color":"#ffd34b","circle-stroke-color":"#14161a","circle-stroke-width":2.5,
+                    "circle-radius":["interpolate",["linear"],["zoom"],15,3.5,18,7],
+                    "circle-opacity":["get","opacity"],"circle-stroke-opacity":["get","opacity"]}},
+          {"id":"route-platform","type":"symbol","source":"$ROUTE","minzoom":13,"filter":["==","kind","sign"],
+           "layout":{"text-field":["get","label"],"text-font":["Frutiger Neue Bold"],"text-size":13,"text-anchor":"left",
+                     "text-offset":[0.95,0],"text-allow-overlap":true,"text-ignore-placement":true},
+           "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":2.75,"text-opacity":["get","opacity"]}},
+          {"id":"route-level","type":"symbol","source":"$ROUTE","minzoom":16,"filter":["==","kind","level"],
+           "layout":{"text-field":["get","label"],"text-font":["Frutiger Neue Bold"],"text-size":12,"text-anchor":"bottom",
+                     "text-offset":[0,-0.5],"text-ignore-placement":true},
+           "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":2.5,"text-opacity":["get","opacity"]}},
+          {"id":"place-dot","type":"circle","source":"$PLACES",
+           "paint":{"circle-radius":12,"circle-color":["get","color"],"circle-stroke-color":"#ffffff","circle-stroke-width":2}},
+          {"id":"place-number","type":"symbol","source":"$PLACES",
+           "layout":{"text-field":["get","rank"],"text-font":["Frutiger Neue Bold"],"text-size":13,"text-offset":[0,0.08],
+                     "text-ignore-placement":true,"text-allow-overlap":true},"paint":{"text-color":"#ffffff"}},
+          {"id":"place-name","type":"symbol","source":"$PLACES",
+           "layout":{"text-field":["get","name"],"text-font":["Frutiger Neue Bold"],"text-anchor":"top","text-size":12,
+                     "text-offset":[0,1.45],"text-max-width":11,"text-padding":4},
+           "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":2}}
+        ]
+        """
+    }
+}
+
+private val hideAtNight = Regex("^(hillshade|scree|hachure|pattern_landcover|contour_line)")
+private val roadFill = Regex("(^|_)fill$")
+private val roadCasing = Regex("road_casing|tunnel_road|pedestrian|footway|parking")
+private enum class Hue { GROUND, FILL, CASING, TEXT, HALO }
+
+private fun nightLayer(layer: JSONObject) {
+    val id = layer.getString("id")
+    if (hideAtNight.containsMatchIn(id)) {
+        layer.put("layout", (layer.optJSONObject("layout") ?: JSONObject()).put("visibility", "none"))
+        return
+    }
+    val paint = layer.optJSONObject("paint") ?: return
+    val tone = when {
+        roadFill.containsMatchIn(id) && layer.optString("type") == "line" -> Hue.FILL
+        roadCasing.containsMatchIn(id) -> Hue.CASING
+        else -> Hue.GROUND
+    }
+    for (key in paint.keys().asSequence().toList()) {
+        if (!key.endsWith("-color")) continue
+        val role = when (key) {
+            "text-halo-color", "icon-halo-color" -> Hue.HALO
+            "text-color", "icon-color" -> Hue.TEXT
+            else -> tone
+        }
+        paint.put(key, remap(paint.get(key), role))
+    }
+    // The atlas uses white shields, so keep dark lettering on them.
+    if (id == "road_number") paint.put("text-color", "#14161A").put("text-halo-width", 0)
+}
+
+private fun remap(v: Any, role: Hue): Any = when (v) {
+    is JSONArray -> v.apply { for (i in 0 until length()) put(i, remap(get(i), role)) }
+    is JSONObject -> v.apply { for (key in keys().asSequence().toList()) put(key, remap(get(key), role)) }
+    is String -> darkColor(v, role) ?: v
+    else -> v
+}
+
+private val cssArgs = Regex("[\\s,/]+")
+private fun darkColor(color: String, role: Hue): String? {
+    val value = color.trim().lowercase()
+    val h: Double
+    val s: Double
+    val l: Double
+    val alpha: Double
+    if (value.startsWith("hsl")) {
+        val parts = value.substringAfter('(').substringBefore(')').split(cssArgs)
+        h = parts.getOrNull(0)?.toDoubleOrNull() ?: return null
+        s = (parts.getOrNull(1)?.removeSuffix("%")?.toDoubleOrNull() ?: return null) / 100
+        l = (parts.getOrNull(2)?.removeSuffix("%")?.toDoubleOrNull() ?: return null) / 100
+        alpha = parts.getOrNull(3)?.toDoubleOrNull() ?: 1.0
+    } else {
+        val rgb = when {
+            value.startsWith("#") -> {
+                val hex = value.drop(1).let { if (it.length in 3..4) it.map { ch -> "$ch$ch" }.joinToString("") else it }
+                if (hex.length != 6 && hex.length != 8) return null
+                val bytes = hex.chunked(2).map { (it.toIntOrNull(16) ?: return null) / 255.0 }
+                alpha = bytes.getOrNull(3) ?: 1.0
+                bytes
+            }
+            value.startsWith("rgb") -> {
+                val parts = value.substringAfter('(').substringBefore(')').split(cssArgs)
+                if (parts.size < 3) return null
+                alpha = parts.getOrNull(3)?.toDoubleOrNull() ?: 1.0
+                parts.take(3).map { (it.toDoubleOrNull() ?: return null) / 255 }
+            }
+            else -> return null
+        }
+        val (r, g, b) = rgb
+        val hi = maxOf(r, g, b)
+        val lo = minOf(r, g, b)
+        val d = hi - lo
+        l = (lo + hi) / 2
+        s = if (d == 0.0) 0.0 else d / (1 - abs(2 * l - 1))
+        h = 60 * when {
+            d == 0.0 -> 0.0
+            hi == r -> (g - b) / d + if (g < b) 6 else 0
+            hi == g -> (b - r) / d + 2
+            else -> (r - g) / d + 4
+        }
+    }
+    val grey = s < 0.1
+    val hue = if (grey || role == Hue.HALO) 222.0 else h
+    val (sat, light) = when (role) {
+        Hue.GROUND -> if (grey) 0.2 to 0.075 + (1 - l) * 0.5 else 0.55 * s to 0.08 + (1 - l) * 0.62
+        Hue.FILL -> (if (grey) 0.16 else s * 0.5) to 0.2 + l * 0.12
+        Hue.CASING -> (if (grey) 0.18 else s * 0.5) to 0.1 + (1 - l) * 0.12
+        Hue.TEXT -> (if (grey) 0.12 else s * 0.7) to min(0.86, 0.5 + (1 - l) * 0.4)
+        Hue.HALO -> 0.25 to 0.08
+    }
+    fun channel(n: Int): Int {
+        val k = (n + hue / 30 + 12) % 12
+        val adjusted = light - sat * min(light, 1 - light) * max(-1.0, minOf(k - 3, 9 - k, 1.0))
+        return (adjusted * 255).roundToInt().coerceIn(0, 255)
+    }
+    return "rgba(${channel(0)},${channel(8)},${channel(4)},$alpha)"
+}

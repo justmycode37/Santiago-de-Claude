@@ -1,0 +1,218 @@
+package app.omniroute.santiago.map
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PointF
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.SystemClock
+import kante.v1.Vehicle
+import org.maplibre.android.maps.MapLibreMap
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Project the whole fleet once per frame. At street zoom the joints are sampled separately,
+ * so a train follows bends and its hit area is its actual footprint rather than one icon.
+ */
+internal class VehicleDrawing(motions: List<VehicleMotion>, private val received: Long) {
+    private class Drawn(val motion: VehicleMotion, val offset: Int) {
+        val bg = Color.parseColor(motion.colors.bg)
+        val fg = Color.parseColor(motion.colors.fg)
+        val day = Color.parseColor(motion.colors.line)
+        val night = Color.parseColor(motion.colors.dline)
+        val full = if (motion.vehicle.headsign.isBlank()) motion.label
+            else motion.label + "  " + motion.vehicle.headsign.take(22)
+        val label = RectF()
+        var show = false
+        var halfWidth = 0f
+    }
+
+    private val coordinates = DoubleArray(motions.sumOf { it.len })
+    private val pixels = DoubleArray(coordinates.size)
+    private var drawn = false
+    private val pieces = buildList {
+        var index = 0
+        for (motion in motions.sortedBy { it.selected }) {
+            add(Drawn(motion, index))
+            index += motion.len
+        }
+    }
+    private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    private val used = ArrayList<RectF>()
+    private val shadow = 0x550a1220
+    private val ink = 0xff14161a.toInt()
+
+    fun draw(
+        canvas: Canvas,
+        map: MapLibreMap,
+        density: Float,
+        pxPerMetre: Float,
+        zoom: Double,
+        tilt: Double,
+        dark: Boolean,
+    ): Boolean {
+        val age = SystemClock.elapsedRealtime() - received
+        drawn = false
+        if (pieces.isEmpty() || age > 120_000) return false
+        val seconds = age / 1000.0
+        for (item in pieces) item.motion.sample(seconds, coordinates, item.offset)
+        map.projection.toScreenLocations(coordinates, pixels)
+        val alpha = if (age > 45_000) 135 else 255
+        val lift = (sin(Math.toRadians(tilt)) * pxPerMetre * 2.7).toFloat().coerceAtMost(16 * density)
+        val border = if (dark) ink else Color.WHITE
+
+        for (item in pieces) {
+            item.label.setEmpty()
+            item.halfWidth = 0f
+            val index = item.offset
+            val x = pixels[index].toFloat()
+            val y = pixels[index + 1].toFloat()
+            val margin = max(24 * density, pxPerMetre * item.motion.body.length.toFloat() * 0.55f)
+            item.show = x in -margin..(canvas.width + margin) && y in -margin..(canvas.height + margin)
+            if (!item.show) continue
+            if (item.motion.selected) {
+                brush.style = Paint.Style.STROKE
+                brush.strokeWidth = density * 3
+                brush.color = 0xff0a84ff.toInt()
+                canvas.drawCircle(x, y, 17 * density, brush)
+                brush.style = Paint.Style.FILL
+            }
+            if (zoom >= 15 && item.motion.hasDirection) drawCars(canvas, item, dark, density, pxPerMetre, lift, alpha)
+        }
+
+        // Selected vehicles and the frontmost labels have priority at busy stations.
+        used.clear()
+        text.textSize = 11.5f * density
+        val h = 18 * density
+        val baseline = -(text.ascent() + text.descent()) / 2
+        for (i in pieces.indices.reversed()) {
+            val item = pieces[i]
+            if (!item.show || (!item.motion.selected && item.halfWidth > 0f && zoom < 16)) continue
+            val label = if (zoom >= 17) item.full else item.motion.label
+            val w = max(h, text.measureText(label) + density * 10)
+            val x = pixels[item.offset].toFloat()
+            val y = pixels[item.offset + 1].toFloat() -
+                if (item.halfWidth > 0) item.halfWidth + density * 11 + lift else 0f
+            val rect = item.label
+            rect.set(x - w / 2, y - h / 2, x + w / 2, y + h / 2)
+            if (used.any { RectF.intersects(it, rect) }) {
+                rect.setEmpty()
+                continue
+            }
+            used.add(rect)
+            brush.style = Paint.Style.STROKE
+            brush.strokeWidth = 3f * density
+            brush.color = border
+            brush.alpha = alpha
+            canvas.drawRoundRect(rect, 6 * density, 6 * density, brush)
+            brush.style = Paint.Style.FILL
+            brush.color = item.bg
+            brush.alpha = alpha
+            canvas.drawRoundRect(rect, 6 * density, 6 * density, brush)
+            text.color = item.fg
+            text.alpha = alpha
+            canvas.drawText(label, x, y + baseline, text)
+        }
+        drawn = true
+        return true
+    }
+
+    private fun drawCars(
+        canvas: Canvas,
+        item: Drawn,
+        dark: Boolean,
+        dp: Float,
+        pxPerMetre: Float,
+        lift: Float,
+        alpha: Int,
+    ) {
+        val cars = item.motion.body.cars
+        val color = if (dark) item.night else item.day
+        val half = max(1.4f * dp, pxPerMetre * item.motion.body.width.toFloat() / 2)
+        val trim = min(0.85f * dp, pxPerMetre * 0.35f)
+        for (car in 0 until cars) {
+            val n = item.offset + 2 + car * 2
+            val x = pixels[n].toFloat()
+            val y = pixels[n + 1].toFloat()
+            val rx = pixels[n + 2].toFloat() - x
+            val ry = pixels[n + 3].toFloat() - y
+            val length = hypot(rx, ry)
+            if (!length.isFinite() || length < 0.5f || length > canvas.width + canvas.height) continue
+            val end = length - trim
+            if (end <= trim) continue
+            item.halfWidth = half
+            val angle = Math.toDegrees(atan2(ry, rx).toDouble()).toFloat()
+            val save = canvas.save()
+            canvas.translate(x, y)
+            canvas.rotate(angle)
+            brush.color = shadow
+            brush.style = Paint.Style.FILL
+            canvas.drawRoundRect(0f, -half - dp, length, half + dp, half, half, brush)
+            if (lift > 0.75f * dp) {
+                canvas.rotate(-angle)
+                canvas.translate(0f, -lift)
+                canvas.rotate(angle)
+            }
+            brush.color = if (dark) ink else Color.WHITE
+            brush.alpha = alpha
+            canvas.drawRoundRect(0f, -half, length, half, half * 0.55f, half * 0.55f, brush)
+            brush.color = color
+            brush.alpha = alpha
+            val roof = half * 0.83f
+            canvas.drawRoundRect(trim, -roof, end, roof, roof * 0.5f, roof * 0.5f, brush)
+            if (length > 5f * dp) {
+                val gap = min(length * 0.15f, dp * 3)
+                brush.color = if (item.bg == Color.WHITE) 0xffeceff5.toInt() else 0xffd4dde4.toInt()
+                brush.alpha = alpha
+                canvas.drawRoundRect(gap, -half * 0.5f, length - gap, half * 0.5f, dp, dp, brush)
+                if (car == 0) {
+                    brush.color = ink
+                    brush.alpha = alpha
+                    canvas.drawRoundRect(trim, -roof * 0.75f, gap * 1.3f, roof * 0.75f, dp, dp, brush)
+                }
+            }
+            canvas.restoreToCount(save)
+        }
+    }
+
+    fun hit(point: PointF, dp: Float): Vehicle? {
+        if (!drawn) return null
+        var best: Vehicle? = null
+        var closest = 15f * dp
+        for (i in pieces.indices.reversed()) {
+            val item = pieces[i]
+            if (!item.show) continue
+            if (!item.label.isEmpty && item.label.contains(point.x, point.y)) return item.motion.vehicle
+            if (item.halfWidth == 0f && item.label.isEmpty()) continue
+            val index = item.offset
+            var distance = hypot(point.x - pixels[index].toFloat(), point.y - pixels[index + 1].toFloat())
+            if (item.halfWidth > 0f) {
+                for (n in (index + 2) until index + item.motion.len - 2 step 2) {
+                    val dx = (pixels[n + 2] - pixels[n]).toFloat()
+                    val dy = (pixels[n + 3] - pixels[n + 1]).toFloat()
+                    val len2 = dx * dx + dy * dy
+                    if (abs(len2) < 0.01f) continue
+                    val ax = point.x - pixels[n].toFloat()
+                    val ay = point.y - pixels[n + 1].toFloat()
+                    val t = ((ax * dx + ay * dy) / len2).coerceIn(0f, 1f)
+                    distance = min(distance, hypot(ax - t * dx, ay - t * dy))
+                }
+            }
+            if (distance < closest) {
+                best = item.motion.vehicle
+                closest = distance
+            }
+        }
+        return best
+    }
+}

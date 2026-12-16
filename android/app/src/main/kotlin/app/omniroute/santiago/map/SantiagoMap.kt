@@ -1,0 +1,206 @@
+package app.omniroute.santiago.map
+
+import android.os.Bundle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.ui.tr
+import kante.v1.BBox
+import kante.v1.Coord
+import kante.v1.Journey
+import kante.v1.Place
+import kante.v1.Trip
+import kante.v1.Vehicle
+
+/** Give each camera operation a new id. New GPS fixes, trip data and recompositions never reset a pan. */
+data class MapCamera(
+    val id: Long,
+    val target: Coord? = null,
+    val zoom: Double? = null,
+    val bearing: Double? = null,
+    val tilt: Double? = null,
+    val fit: Boolean = false,
+    val animate: Boolean = true,
+)
+
+/**
+ * Native swisstopo map. The caller owns observation and permissions, including the vehicle
+ * stream for the box returned by onViewport. Insets are the space covered by the planner and
+ * sheet; pins and route fits target the remaining area. onPinMove receives true for the start.
+ */
+@Composable
+fun SantiagoMap(
+    modifier: Modifier = Modifier,
+    dark: Boolean = false,
+    satellite: Boolean = false,
+    origin: Place? = null,
+    destination: Place? = null,
+    journey: Journey? = null,
+    trip: Trip? = null,
+    userLocation: Coord? = null,
+    heading: Float? = null,
+    vehicles: List<Vehicle> = emptyList(),
+    places: List<Place> = emptyList(),
+    camera: MapCamera? = null,
+    topInset: Dp = 100.dp,
+    bottomInset: Dp = 0.dp,
+    onTap: (Coord) -> Unit = {},
+    onPlace: (Place) -> Unit = {},
+    onVehicle: (Vehicle) -> Unit = {},
+    onViewport: (BBox, Double) -> Unit = { _, _ -> },
+    onGesture: () -> Unit = {},
+    onFailure: (String) -> Unit = {},
+    onLongPress: (Coord) -> Unit = onTap,
+    onMapReady: () -> Unit = {},
+    onCameraChanged: (Coord, Double, Double, Double) -> Unit = { _, _, _, _ -> },
+    trails: List<MapTrail> = emptyList(),
+    onPlatform: (Place, String) -> Unit = { stop, _ -> onPlace(stop) },
+    onPinMove: ((Boolean, Coord) -> Unit)? = null,
+    vehicleTime: Int? = null,
+    rotateGestures: Boolean = true,
+    activeLeg: Int? = null,
+    buildings: Boolean = true,
+    accuracy: Float? = null,
+    showAttribution: Boolean = true,
+    hiking: Boolean = false,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val snapshot = rememberSaveable { Bundle() }
+    val description = tr("Map")
+    val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"), tr("Stop"))
+    val frame = MapFrame(
+        dark, satellite, origin, destination, RouteInput(journey, trip, dark, activeLeg, labels),
+        userLocation, heading, vehicles, places, camera, topInset, bottomInset, trails, vehicleTime,
+        rotateGestures, buildings, hiking, accuracy, tr("Could not load the map. Check your connection."),
+        onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
+        onCameraChanged, onPlatform, onPinMove,
+    )
+    Box(modifier) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize().semantics { contentDescription = description },
+            factory = { MapSurface(it, snapshot, frame) },
+            onReset = null,
+            onRelease = { it.release() },
+            update = { it.bind(lifecycle, frame) },
+        )
+        if (showAttribution) {
+            val systemBottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+            MapAttribution(
+                Modifier.align(Alignment.BottomStart)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+                    .padding(start = 10.dp, bottom = maxOf(systemBottom, bottomInset)),
+                dark || satellite, hiking,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MapAttribution(modifier: Modifier, dark: Boolean, hiking: Boolean) {
+    var show by rememberSaveable { mutableStateOf(false) }
+    val links = LocalUriHandler.current
+    Box(
+        modifier.heightIn(min = 40.dp).clickable(role = Role.Button) { show = true },
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        Text(
+            text = "© swisstopo · © OpenStreetMap" + if (hiking) "\n$HIKING_CREDIT · Wanderland" else "",
+            color = if (dark) Color.White else Color(0xff30333a),
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            modifier = Modifier.padding(bottom = 6.dp).background(
+                if (dark) Color(0xcc14161a) else Color(0xd9ffffff),
+                RoundedCornerShape(8.dp),
+            ).padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+    }
+    if (show) AlertDialog(
+        onDismissRequest = { show = false },
+        title = { Text(tr("Map")) },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                for ((name, link) in listOf(
+                    "© swisstopo" to "https://www.swisstopo.admin.ch/",
+                    "© OpenStreetMap contributors" to "https://www.openstreetmap.org/copyright",
+                    "opentransportdata.swiss" to "https://opentransportdata.swiss/",
+                    "MapLibre Native" to "https://maplibre.org/",
+                )) {
+                    TextButton(onClick = { runCatching { links.openUri(link) } }) { Text(name) }
+                }
+                if (hiking) TextButton(onClick = { runCatching { links.openUri(HIKING_URL) } }) {
+                    Text("$HIKING_CREDIT · Wanderland")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { show = false }) { Text(tr("Close")) } },
+    )
+}
+
+internal class MapFrame(
+    val dark: Boolean,
+    val satellite: Boolean,
+    val origin: Place?,
+    val destination: Place?,
+    val route: RouteInput,
+    val userLocation: Coord?,
+    val heading: Float?,
+    val vehicles: List<Vehicle>,
+    val places: List<Place>,
+    val camera: MapCamera?,
+    val topInset: Dp,
+    val bottomInset: Dp,
+    val trails: List<MapTrail>,
+    val vehicleTime: Int?,
+    val rotateGestures: Boolean,
+    val buildings: Boolean,
+    val hiking: Boolean,
+    val accuracy: Float?,
+    val error: String,
+    val onTap: (Coord) -> Unit,
+    val onPlace: (Place) -> Unit,
+    val onVehicle: (Vehicle) -> Unit,
+    val onViewport: (BBox, Double) -> Unit,
+    val onGesture: () -> Unit,
+    val onFailure: (String) -> Unit,
+    val onLongPress: (Coord) -> Unit,
+    val onMapReady: () -> Unit,
+    val onCameraChanged: (Coord, Double, Double, Double) -> Unit,
+    val onPlatform: (Place, String) -> Unit,
+    val onPinMove: ((Boolean, Coord) -> Unit)?,
+) {
+    val theme = when {
+        satellite -> BaseMap.AERIAL
+        dark -> BaseMap.NIGHT
+        else -> BaseMap.DAY
+    }
+}
