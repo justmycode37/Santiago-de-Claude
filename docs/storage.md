@@ -60,6 +60,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `saved-places-v1` | `saved-places.ts` | Home, Work and starred places (`storedList`) |
 | `saved-journeys-v1` | `saved-journeys.ts` | Journeys you saved (`storedList`) |
 | `favourite-stops-v1` | `favourite-stops.ts` | Stops you starred on a board, in your order, with the lines pinned at each (`storedList`) |
+| `offline-timetables` | `app/offline-timetables.ts` | Shared by the app's tabs for the [timetables kept for offline use](offline.md#in-several-tabs): when each stop or journey was last asked (`asked`, key → ms), how many times all was removed (`removed`) and how many times a tab changed what is kept (`kept`). Times of targets no longer kept go |
 | `journey-copy` | `app/journey-copy.ts` | The journey on show as text (each ride's times, line, stops and platforms), made as the page goes out of sight; shown when it is opened again and cannot be planned (no connection); gone when the journey is closed |
 | `resume` | `app/resume.ts` | The Android app: the layers open (a journey, followed or not…) and when, to open them again after Android ended the app in the background and started it again (`?resume=1`) |
 | `reminders` | `app/trip-reminders.ts` | The Android app's reminders that are set: the bell's (its trip, time and text) and your stops' notification ids, so the app started again by Android can still take them back |
