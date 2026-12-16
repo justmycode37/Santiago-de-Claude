@@ -23,6 +23,8 @@ import kotlin.math.abs
 import kotlin.math.max
 
 private const val TAG = "TerrainView"
+private const val GL_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE
+private const val GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF
 
 /** What the screen shows besides the picture: loading progress and the camera actually drawn. */
 internal data class TerrainFrameInfo(
@@ -75,7 +77,8 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
     val info: StateFlow<TerrainFrameInfo> = _info
     fun publish(value: TerrainFrameInfo) { _info.value = value }
 
-    val radius get() = if (lowMemory) 2 else 3
+    /** Imagery tiles drawn at most: the old 5×5 and 7×7 squares, now spent on what the view shows. */
+    val tileBudget get() = if (lowMemory) 25 else 49
     val grid get() = if (lowMemory) 16 else 32
     val imageryMaxZoom get() = if (lowMemory) 16 else 18
     val gpuTileCap get() = if (lowMemory) 30 else 64
@@ -140,6 +143,9 @@ private class LineDraw(val first: Int, val count: Int, val color: Int, val dashe
 internal class TerrainRenderer(private val scene: TerrainScene, private val onError: (String) -> Unit) : GLSurfaceView.Renderer {
     private var terrainProgram = 0
     private var lineProgram = 0
+    private var skyProgram = 0
+    private var skyVbo = 0
+    private var anisotropy = 1f
     private var failed = false
     private var width = 1
     private var height = 1
@@ -159,24 +165,37 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
     private val matrix = FloatArray(16)
     private var uTerrain = IntArray(0)
     private var uLine = IntArray(0)
+    private var uSky = -1
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // A new context: every handle of the old one is gone. CPU-side data stays.
         tiles.clear()
-        grayTexture = 0; ibo = 0; iboGrid = -1; lineVbo = 0; linePaths = -1; lineDem = -1
+        grayTexture = 0; ibo = 0; iboGrid = -1; lineVbo = 0; linePaths = -1; lineDem = -1; skyVbo = 0
         failed = false
         terrainProgram = program(TerrainShaders.TERRAIN_VERTEX, TerrainShaders.TERRAIN_FRAGMENT, listOf("aPos", "aUv", "aNormal"))
         lineProgram = program(TerrainShaders.LINE_VERTEX, TerrainShaders.LINE_FRAGMENT, listOf("aPos", "aDir", "aSide", "aDist"))
+        skyProgram = program(TerrainShaders.SKY_VERTEX, TerrainShaders.SKY_FRAGMENT, listOf("aPos"))
         if (failed) return
         uTerrain = intArrayOf(
             loc(terrainProgram, "uMvp"), loc(terrainProgram, "uFogCenter"), loc(terrainProgram, "uFogRange"),
-            loc(terrainProgram, "uLight"), loc(terrainProgram, "uShade"), loc(terrainProgram, "uTex"), loc(terrainProgram, "uSky"),
+            loc(terrainProgram, "uLight"), loc(terrainProgram, "uShade"), loc(terrainProgram, "uTex"), loc(terrainProgram, "uView"),
         )
         uLine = intArrayOf(
             loc(lineProgram, "uMvp"), loc(lineProgram, "uHalfWidth"), loc(lineProgram, "uLift"),
-            loc(lineProgram, "uColor"), loc(lineProgram, "uDash"),
+            loc(lineProgram, "uColor"), loc(lineProgram, "uDash"), loc(lineProgram, "uFogCenter"), loc(lineProgram, "uFogRange"),
         )
-        grayTexture = solidTexture(0xFFB9BBB6.toInt())
+        uSky = loc(skyProgram, "uView")
+        skyVbo = buffer(0, TerrainShaders.SKY_QUAD)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        // Tilted ground is seen at a slant; without anisotropic filtering its imagery and labels go soft.
+        anisotropy = 1f
+        if (GLES20.glGetString(GLES20.GL_EXTENSIONS).orEmpty().contains("GL_EXT_texture_filter_anisotropic")) {
+            val m = FloatArray(1)
+            GLES20.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, m, 0)
+            anisotropy = m[0].coerceIn(1f, if (scene.lowMemory) 2f else 4f)
+        }
+        // Land without imagery (outside the map's coverage, or failed): plain, hill-shaded and pale, never a flat grey slab.
+        grayTexture = solidTexture(0xFFE4E5DF.toInt())
     }
 
     private fun loc(program: Int, name: String) = GLES20.glGetUniformLocation(program, name)
@@ -201,12 +220,12 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val sky = 0xFFDCE6EF.toInt()
-        GLES20.glClearColor(((sky shr 16) and 255) / 255f, ((sky shr 8) and 255) / 255f, (sky and 255) / 255f, 1f)
+        // Close to the haze at the horizon, for the moment before the sky is drawn or if it cannot be.
+        GLES20.glClearColor(0.86f, 0.89f, 0.92f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         if (failed) return
         try {
-            draw(sky)
+            draw()
         } catch (e: RuntimeException) {
             failed = true
             Log.w(TAG, "Terrain frame failed", e)
@@ -214,7 +233,7 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         }
     }
 
-    private fun draw(sky: Int) {
+    private fun draw() {
         frameCount++
         val retry = scene.retryVersion.get()
         if (retry != retrySeen) {
@@ -241,7 +260,8 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         val cam = requested.copy(targetZ = if (groundZ.isNaN()) 0.0 else groundZ)
             .clearOfGround(hDp) { x, y -> heights.worldZ(x, y, zd) }
 
-        val wantedTiles = TileMath.around(frame, cam.targetX, cam.targetY, zi, scene.radius, cam.bearingDeg, cam.pitchDeg)
+        val coverage = ViewCoverage.tiles(frame, cam, width, height, density, zi, scene.tileBudget)
+        val wantedTiles = coverage.tiles
         val keys = wantedTiles.map { TileKey(layer, it) }
         val coarse = wantedTiles.map { TileKey(TerrainLayer.ELEVATION, it.parent(max(0, zd - 3))) }.distinct()
         val fine = wantedTiles.map { TileKey(TerrainLayer.ELEVATION, it.parent(zd)) }.distinct()
@@ -288,20 +308,21 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
 
         val mvp = cam.viewProjection(width, height, density)
         for (i in 0..15) matrix[i] = mvp[i].toFloat()
+        val view = TerrainShaders.view(cam.pitchDeg, height)
+        drawSky(view)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
         GLES20.glDepthMask(true)
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glUseProgram(terrainProgram)
         GLES20.glUniformMatrix4fv(uTerrain[0], 1, false, matrix, 0)
-        val (fx, fy) = TileMath.squareCenter(cam.targetX, cam.targetY, zi, scene.radius, cam.bearingDeg, cam.pitchDeg)
-        val tileSize = TileMath.size(zi)
-        GLES20.glUniform2f(uTerrain[1], (fx).toFloat(), (fy).toFloat())
-        GLES20.glUniform2f(uTerrain[2], (tileSize * (scene.radius - 0.4)).toFloat(), (tileSize * (scene.radius + 0.5)).toFloat())
+        GLES20.glUniform2f(uTerrain[1], coverage.centerX.toFloat(), coverage.centerY.toFloat())
+        GLES20.glUniform2f(uTerrain[2], coverage.hazeStart.toFloat(), coverage.hazeEnd.toFloat())
         GLES20.glUniform3f(uTerrain[3], -0.45f, 0.55f, 0.70f)
-        GLES20.glUniform1f(uTerrain[4], if (scene.satellite) 0.25f else 0.6f)
+        val imageryShade = if (scene.satellite) 0.25f else 0.6f
+        GLES20.glUniform1f(uTerrain[4], imageryShade)
         GLES20.glUniform1i(uTerrain[5], 0)
-        GLES20.glUniform3f(uTerrain[6], ((sky shr 16) and 255) / 255f, ((sky shr 8) and 255) / 255f, (sky and 255) / 255f)
+        GLES20.glUniform4f(uTerrain[6], view[0], view[1], view[2], view[3])
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
         var drawn = 0
@@ -314,6 +335,8 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
                 tiles[key.copy(layer = other)]?.takeIf { it.texture != 0 && !it.gray }?.let { texture = it.texture }
             }
             if (texture == 0) continue
+            // Imagery carries its own shading; plain land needs the full hill shade to read as relief.
+            GLES20.glUniform1f(uTerrain[4], if (texture == grayTexture) 1f else imageryShade)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, t.vbo)
             val stride = TileMesh.STRIDE * 4
@@ -329,7 +352,7 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         GLES20.glDisableVertexAttribArray(2)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
 
-        drawLines(cam, zd)
+        drawLines(cam, zd, coverage)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         evict(keys.toHashSet())
         if (GLES20.glGetError() == GLES20.GL_OUT_OF_MEMORY) scene.reduce()
@@ -345,7 +368,25 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         if (pending || animating) scene.requestRender()
     }
 
-    private fun drawLines(cam: TerrainCamera, zd: Int) {
+    /** The sky and haze behind everything; it writes no depth. */
+    private fun drawSky(view: FloatArray) {
+        if (skyVbo == 0) return
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthMask(false)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        // Arrays left on by the line pass would otherwise still point into another buffer.
+        for (i in 1..3) GLES20.glDisableVertexAttribArray(i)
+        GLES20.glUseProgram(skyProgram)
+        GLES20.glUniform4f(uSky, view[0], view[1], view[2], view[3])
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skyVbo)
+        GLES20.glEnableVertexAttribArray(0)
+        GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 8, 0)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES20.glDepthMask(true)
+    }
+
+    private fun drawLines(cam: TerrainCamera, zd: Int, coverage: Coverage) {
         val paths = scene.paths
         val pv = scene.pathsVersion.get()
         val dv = scene.demVersion.get()
@@ -359,6 +400,8 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         if (lines.isEmpty() || lineVbo == 0) return
         GLES20.glUseProgram(lineProgram)
         GLES20.glUniformMatrix4fv(uLine[0], 1, false, matrix, 0)
+        GLES20.glUniform2f(uLine[5], coverage.centerX.toFloat(), coverage.centerY.toFloat())
+        GLES20.glUniform2f(uLine[6], coverage.hazeStart.toFloat(), coverage.hazeEnd.toFloat())
         val perDp = cam.unitsPerDp
         GLES20.glUniform1f(uLine[2], (perDp * 1.5 + 1.0).toFloat())
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, lineVbo)
@@ -464,6 +507,7 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        if (anisotropy > 1f) GLES20.glTexParameterf(GLES20.GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, anisotropy)
         try {
             if (!bitmap.isRecycled) GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
             GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)

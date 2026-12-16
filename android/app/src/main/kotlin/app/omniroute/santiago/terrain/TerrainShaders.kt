@@ -1,10 +1,42 @@
 package app.omniroute.santiago.terrain
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
 
 /** GLSL ES 1.00 sources; checked with glslangValidator on the host (see TerrainShaderTest). */
 internal object TerrainShaders {
+    /**
+     * The sky and the haze the land fades into, the same colour at a pixel whether drawn behind the
+     * land or mixed into it, so the far edge of the loaded tiles never shows. From the screen row and
+     * uView = (sin pitch, cos pitch, tan half field of view, viewport height in px): k is the tangent of
+     * the ray's angle above the horizon. Pale haze at the horizon, light blue above, bluish grey below.
+     */
+    const val HAZE = """
+uniform vec4 uView;
+vec3 haze() {
+    float t = (gl_FragCoord.y / uView.w * 2.0 - 1.0) * uView.z;
+    float k = (t * uView.x - uView.y) / max(abs(uView.x + t * uView.y), 0.001);
+    vec3 horizon = vec3(0.905, 0.930, 0.950);
+    vec3 below = mix(horizon, vec3(0.800, 0.845, 0.880), smoothstep(0.0, 0.9, -k));
+    vec3 above = mix(horizon, vec3(0.600, 0.745, 0.890), smoothstep(0.0, 0.6, k));
+    return mix(below, above, step(0.0, k));
+}
+"""
+
+    const val SKY_VERTEX = """
+attribute vec2 aPos;
+void main() {
+    gl_Position = vec4(aPos, 1.0, 1.0);
+}
+"""
+
+    const val SKY_FRAGMENT = "precision mediump float;\n" + HAZE + """
+void main() {
+    gl_FragColor = vec4(haze(), 1.0);
+}
+"""
+
     const val TERRAIN_VERTEX = """
 uniform mat4 uMvp;
 uniform vec2 uFogCenter;
@@ -19,24 +51,21 @@ varying float vFog;
 varying float vLight;
 void main() {
     vUv = aUv;
-    float d = length(aPos.xy - uFogCenter);
-    vFog = clamp((d - uFogRange.x) / max(uFogRange.y - uFogRange.x, 1.0), 0.0, 1.0);
+    vFog = smoothstep(uFogRange.x, uFogRange.y, length(aPos.xy - uFogCenter));
     float lambert = max(dot(normalize(aNormal), uLight), 0.0);
     vLight = mix(1.0, 0.55 + 0.6 * lambert, uShade);
     gl_Position = uMvp * vec4(aPos, 1.0);
 }
 """
 
-    const val TERRAIN_FRAGMENT = """
-precision mediump float;
+    const val TERRAIN_FRAGMENT = "precision mediump float;\n" + HAZE + """
 uniform sampler2D uTex;
-uniform vec3 uSky;
 varying vec2 vUv;
 varying float vFog;
 varying float vLight;
 void main() {
     vec3 c = texture2D(uTex, vUv).rgb * vLight;
-    gl_FragColor = vec4(mix(c, uSky, vFog * vFog), 1.0);
+    gl_FragColor = vec4(mix(c, haze(), vFog), 1.0);
 }
 """
 
@@ -44,18 +73,22 @@ void main() {
 uniform mat4 uMvp;
 uniform float uHalfWidth;
 uniform float uLift;
+uniform vec2 uFogCenter;
+uniform vec2 uFogRange;
 attribute vec3 aPos;
 attribute vec2 aDir;
 attribute float aSide;
 attribute float aDist;
 varying float vSide;
 varying float vDist;
+varying float vFog;
 void main() {
     vec3 p = aPos;
     p.xy += vec2(-aDir.y, aDir.x) * aSide * uHalfWidth;
     p.z += uLift;
     vSide = aSide;
     vDist = aDist;
+    vFog = smoothstep(uFogRange.x, uFogRange.y, length(aPos.xy - uFogCenter));
     gl_Position = uMvp * vec4(p, 1.0);
 }
 """
@@ -66,12 +99,30 @@ uniform vec4 uColor;
 uniform float uDash;
 varying float vSide;
 varying float vDist;
+varying float vFog;
 void main() {
     if (uDash > 0.0 && mod(vDist, uDash) > uDash * 0.6) discard;
     float edge = 1.0 - smoothstep(0.7, 1.0, abs(vSide));
-    gl_FragColor = vec4(uColor.rgb, uColor.a * edge);
+    // Faded in the haze like the land, but never gone: the route stays readable past the drawn tiles.
+    gl_FragColor = vec4(uColor.rgb, uColor.a * edge * (1.0 - 0.65 * vFog));
 }
 """
+
+    /** The sky's full-screen quad as a triangle strip. */
+    val SKY_QUAD = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
+
+    /** [HAZE]'s uView for a camera; pure so it can be tested against the camera's geometry. */
+    fun view(pitchDeg: Double, heightPx: Int): FloatArray {
+        val p = Math.toRadians(pitchDeg)
+        return floatArrayOf(kotlin.math.sin(p).toFloat(), kotlin.math.cos(p).toFloat(),
+            kotlin.math.tan(Math.toRadians(FIELD_OF_VIEW_DEG / 2)).toFloat(), max(1, heightPx).toFloat())
+    }
+
+    /** CPU twin of [HAZE]'s k: tangent of the ray's angle above the horizon at a GL pixel row (0 = bottom). */
+    fun elevationTan(view: FloatArray, fragY: Double): Double {
+        val t = (fragY / view[3] * 2.0 - 1.0) * view[2]
+        return (t * view[0] - view[1]) / max(abs(view[0] + t * view[1]), 0.001)
+    }
 }
 
 /** The few GL calls needed to build a program, so the error path can be tested without a GPU. */

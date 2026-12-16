@@ -56,7 +56,10 @@ class TerrainShaderTest {
     @Test fun shadersDeclareWhatTheRendererBinds() {
         for (a in listOf("aPos", "aUv", "aNormal")) assertTrue(TerrainShaders.TERRAIN_VERTEX.contains("attribute") && TerrainShaders.TERRAIN_VERTEX.contains(a))
         for (u in listOf("uMvp", "uFogCenter", "uFogRange", "uLight", "uShade")) assertTrue(u, TerrainShaders.TERRAIN_VERTEX.contains(u))
-        for (u in listOf("uTex", "uSky")) assertTrue(u, TerrainShaders.TERRAIN_FRAGMENT.contains(u))
+        for (u in listOf("uTex", "uView", "haze()")) assertTrue(u, TerrainShaders.TERRAIN_FRAGMENT.contains(u))
+        for (u in listOf("uFogCenter", "uFogRange")) assertTrue(u, TerrainShaders.LINE_VERTEX.contains(u))
+        assertTrue(TerrainShaders.SKY_FRAGMENT.contains("precision mediump float") && TerrainShaders.SKY_FRAGMENT.contains("uView"))
+        assertTrue(TerrainShaders.SKY_VERTEX.contains("aPos"))
         for (u in listOf("uMvp", "uHalfWidth", "uLift", "aDir", "aSide", "aDist")) assertTrue(u, TerrainShaders.LINE_VERTEX.contains(u))
         for (u in listOf("uColor", "uDash")) assertTrue(u, TerrainShaders.LINE_FRAGMENT.contains(u))
         // GLSL ES 1.00 fragment shaders must choose a float precision.

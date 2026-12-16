@@ -218,15 +218,39 @@ internal object Drape {
 
 internal const val RIBBON_STRIDE = 7
 
-/** Length and real height figures of a route from the loaded elevation; null figures where heights are missing. */
-internal data class RouteStats(val metres: Double, val minM: Double?, val maxM: Double?, val ascentM: Double?, val descentM: Double?)
+/**
+ * Length and real height figures of a route from the loaded elevation; null figures where they
+ * cannot be told honestly. [approximate]: some part is a straight-line guess between stops or doors.
+ * [demZoom]: the coarsest elevation zoom any height came from.
+ */
+internal data class RouteStats(
+    val metres: Double,
+    val minM: Double?,
+    val maxM: Double?,
+    val ascentM: Double?,
+    val descentM: Double?,
+    val approximate: Boolean = false,
+    val demZoom: Int? = null,
+)
 
 internal object RouteFigures {
+    /** Coarser elevation than this smooths climbs away; ascent and descent are then not claimed. */
+    const val MIN_CLIMB_ZOOM = 11
+
+    /** Coarser elevation than this misses peaks and valley floors; lowest and highest are then not claimed. */
+    const val MIN_RANGE_ZOOM = 9
+
+    /** As [measure], for heights of unknown (taken as full) resolution. */
+    fun stats(paths: List<TerrainPath>, heightAt: (Double, Double) -> Double?, threshold: Double = 3.0, samplesPerKm: Double = 50.0): RouteStats? =
+        measure(paths, { la, lo -> heightAt(la, lo)?.let { HeightSample(it, 99) } }, threshold, samplesPerKm)
+
     /**
-     * Ascent and descent with a hysteresis of [threshold] metres so DEM noise does not add up. Reported
-     * only when every sampled point had a height.
+     * Ascent and descent with a hysteresis of [threshold] metres so DEM noise does not add up. Heights
+     * come only from walks and trails, which follow the ground: rides run through tunnels and over
+     * bridges, so the land surface above them is not their height. Height figures need every sampled
+     * point to have a height, fine enough for what they claim.
      */
-    fun stats(paths: List<TerrainPath>, heightAt: (Double, Double) -> Double?, threshold: Double = 3.0, samplesPerKm: Double = 50.0): RouteStats? {
+    fun measure(paths: List<TerrainPath>, sampleAt: (Double, Double) -> HeightSample?, threshold: Double = 3.0, samplesPerKm: Double = 50.0): RouteStats? {
         if (paths.isEmpty()) return null
         var metres = 0.0
         var lo = Double.POSITIVE_INFINITY
@@ -234,9 +258,12 @@ internal object RouteFigures {
         var up = 0.0
         var down = 0.0
         var complete = true
+        var coarsest = Int.MAX_VALUE
+        var surface = false
         for (p in paths) {
-            val len = TerrainRoutes.length(p)
-            metres += len
+            metres += TerrainRoutes.length(p)
+            if (p.kind == TerrainPath.Kind.RIDE) continue
+            surface = true
             var ref: Double? = null
             val step = 1000.0 / samplesPerKm
             for (i in 0 until p.size) {
@@ -245,8 +272,10 @@ internal object RouteFigures {
                     val t = k / pieces.toDouble()
                     val la = if (i == 0) p.lats[0] else p.lats[i - 1] + (p.lats[i] - p.lats[i - 1]) * t
                     val lo2 = if (i == 0) p.lons[0] else p.lons[i - 1] + (p.lons[i] - p.lons[i - 1]) * t
-                    val h = heightAt(la, lo2)
-                    if (h == null) { complete = false; continue }
+                    val sample = sampleAt(la, lo2)
+                    if (sample == null) { complete = false; continue }
+                    val h = sample.metres
+                    coarsest = min(coarsest, sample.zoom)
                     lo = min(lo, h); hi = max(hi, h)
                     val r = ref
                     if (r == null) ref = h
@@ -255,13 +284,17 @@ internal object RouteFigures {
                 }
             }
         }
-        val known = lo <= hi
+        val known = surface && complete && lo <= hi
+        val range = known && coarsest >= MIN_RANGE_ZOOM
+        val climb = known && coarsest >= MIN_CLIMB_ZOOM
         return RouteStats(
             metres,
-            if (known) lo else null,
-            if (known) hi else null,
-            if (complete && known) up else null,
-            if (complete && known) down else null,
+            if (range) lo else null,
+            if (range) hi else null,
+            if (climb) up else null,
+            if (climb) down else null,
+            approximate = paths.any { it.dashed && it.kind != TerrainPath.Kind.TRAIL },
+            demZoom = if (coarsest == Int.MAX_VALUE) null else coarsest,
         )
     }
 }

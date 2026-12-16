@@ -137,9 +137,41 @@ class TerrainRoutesTest {
         assertEquals(999.0, s.minM!!, 2.0)
         assertTrue(s.metres in 1500.0..1560.0)
         val partial = RouteFigures.stats(listOf(path), { _, lon -> if (lon < 8.01) 500.0 else null })!!
+        // Half the route unknown: no figure claims to describe all of it.
         assertNull(partial.ascentM)
-        assertEquals(500.0, partial.maxM!!, 0.0)
+        assertNull(partial.maxM)
         assertNull(RouteFigures.stats(emptyList(), { _, _ -> 0.0 }))
+    }
+
+    @Test fun ridesGiveLengthButNoHeights() {
+        // A ride through a tunnel under a 2000 m ridge: the surface above it is not its height.
+        val ride = TerrainRoutes.path(listOf(coord(46.5, 8.0), coord(46.5, 8.05)), 0, false, 6f, TerrainPath.Kind.RIDE)!!
+        val walk = TerrainRoutes.path(listOf(coord(46.5, 8.05), coord(46.5, 8.051)), 0, false, 4f, TerrainPath.Kind.WALK)!!
+        val ridge = { _: Double, lon: Double -> HeightSample(if (lon < 8.05) 500 + 1500 * kotlin.math.sin((lon - 8.0) / 0.05 * Math.PI) else 500.0, 13) }
+        val onlyRide = RouteFigures.measure(listOf(ride), ridge)!!
+        assertTrue(onlyRide.metres > 3000)
+        assertNull(onlyRide.ascentM); assertNull(onlyRide.maxM)
+        val both = RouteFigures.measure(listOf(ride, walk), ridge)!!
+        assertEquals(500.0, both.maxM!!, 1e-6)
+        assertEquals(0.0, both.ascentM!!, 1e-6)
+        assertTrue(!both.approximate)
+    }
+
+    @Test fun coarseElevationClaimsNoClimbAndGuessesAreMarked() {
+        val walk = TerrainRoutes.path(listOf(coord(46.5, 8.0), coord(46.5, 8.02)), 0, true, 4f, TerrainPath.Kind.WALK)!!
+        val slope = { z: Int -> { _: Double, lon: Double -> HeightSample(1000 + (lon - 8.0) * 5000, z) } }
+        val fine = RouteFigures.measure(listOf(walk), slope(12))!!
+        assertEquals(100.0, fine.ascentM!!, 4.0)
+        assertTrue(fine.approximate)
+        assertEquals(12, fine.demZoom)
+        val mid = RouteFigures.measure(listOf(walk), slope(10))!!
+        assertNull(mid.ascentM)
+        assertEquals(1000.0, mid.minM!!, 1.0)
+        val coarse = RouteFigures.measure(listOf(walk), slope(7))!!
+        assertNull(coarse.minM); assertNull(coarse.ascentM)
+        // A dashed trail is a style, not a guess.
+        val trail = TerrainRoutes.path(listOf(coord(46.5, 8.0), coord(46.5, 8.02)), 0, true, 5f, TerrainPath.Kind.TRAIL)!!
+        assertTrue(!RouteFigures.measure(listOf(trail), slope(12))!!.approximate)
     }
 
     @Test fun extentsCoverPathsAndExtras() {

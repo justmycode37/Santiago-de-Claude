@@ -1,5 +1,6 @@
 package app.omniroute.santiago.stations
 
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -211,11 +212,11 @@ object StationTrain {
         }
         fun dir(s: Double): XY { val i = seg(s); val d = e[i + 1] - e[i]; return d * (1.0 / (len(d).takeIf { it > 0 } ?: 1.0)) }
         val side = if (len(mean) > 0.3) mean * (-1.0 / len(mean)) else dir(acc.last() / 2).let { XY(-it.y, it.x) }
-        val byName = edge.secs.associateBy { it.name.uppercase() }
+        val byName = edge.secs.associateBy { sectorKey(it.name) }
         val secs = edge.secs.map { Sector(it.name, it.s0, it.s1, at(it.s0), at(it.s1), at((it.s0 + it.s1) / 2)) }
         val lo = edge.secs.minOf { it.s0 }; val hi = edge.secs.maxOf { it.s1 }
         fun span(names: List<String>): Pair<Double, Double>? {
-            val ss = names.mapNotNull { byName[it.trim().uppercase()] }
+            val ss = names.mapNotNull { byName[sectorKey(it)] }
             return if (ss.isEmpty()) null else Pair(ss.minOf { it.s0 }, ss.maxOf { it.s1 })
         }
         val list = coaches.orEmpty()
@@ -252,17 +253,20 @@ object StationTrain {
 
     /** The sector to walk to for the recommended coaches: the middle one of [pickSectors] that the model has, else null. */
     fun targetSector(model: Station3D.Model, ref: String, pickSectors: List<String>): String? {
-        val known = sectorNames(model, ref).map { it.uppercase() }.toSet()
-        val have = pickSectors.filter { it.trim().uppercase() in known }
+        val names = sectorNames(model, ref)
+        val known = names.associateBy { sectorKey(it) }
+        // the model's own spelling, in the order the picks give
+        val have = pickSectors.mapNotNull { known[sectorKey(it)] }.distinct()
         if (have.isEmpty()) return null
         return have[(have.size - 1) / 2]
     }
 
     /** Coaches drawn as boxes along the track, the recommended ones in the way's colour, with a nose at either end of the train. */
-    fun mesh(model: Station3D.Model, t: Layout, C: StationPalette): MeshData {
+    fun mesh(model: Station3D.Model, t: Layout, C: StationPalette, selected: Int? = null, focusSector: String? = null): MeshData {
         val m = MeshBuilder(1 shl 10)
         m.levels(t.level)
         val h = model.z(t.level)
+        sectorMarks(m, t, h, C, focusSector)
         val body = if (luminance(C.background) < 0.4) 0xFFB8BCC4.toInt() else 0xFF5F6670.toInt()
         val closedC = if (luminance(C.background) < 0.4) 0xFF5A5D63.toInt() else 0xFFA4A7AC.toInt()
         for (car in t.cars) {
@@ -273,7 +277,8 @@ object StationTrain {
             val gap = 0.5
             val a = car.a + u * gap; val b = car.b - u * gap
             val c = car.coach
-            m.color(when { c?.closed == true -> closedC; c?.recommended == true -> C.route; else -> body }, 1f)
+            val picked = selected != null && car.index == selected && c != null
+            m.color(when { picked -> SELECTED; c?.closed == true -> closedC; c?.recommended == true -> C.route; else -> body }, 1f)
             val hw = 1.45
             val ring = listOf(a + n * hw, b + n * hw, b - n * hw, a - n * hw)
             val noseA = car.noseA; val noseB = car.noseB
@@ -311,7 +316,7 @@ object StationTrain {
     }
 
     /** Labels: each sector's letter at the platform edge, and the coach numbers over the train. */
-    fun labels(model: Station3D.Model, t: Layout): List<SceneLabel> {
+    fun labels(model: Station3D.Model, t: Layout, selected: Int? = null): List<SceneLabel> {
         val h = model.z(t.level)
         val out = ArrayList<SceneLabel>()
         for (s in t.sectors) if (s.name.isNotEmpty()) {
@@ -321,9 +326,176 @@ object StationTrain {
         for (c in t.cars) {
             val num = c.coach?.number ?: continue
             val p = (c.a + c.b) * 0.5
-            out.add(SceneLabel(num.toString(), if (c.coach.recommended) "coach-pick" else "coach", p.x, h + 4.4, -p.y, t.level))
+            val kind = when { selected != null && c.index == selected -> "coach-selected"; c.coach.recommended -> "coach-pick"; else -> "coach" }
+            out.add(SceneLabel(num.toString(), kind, p.x, h + 4.4, -p.y, t.level))
         }
         return out
+    }
+
+    /** The selected coach's colour (an amber that reads on light and dark grounds, apart from the way's colour). */
+    private const val SELECTED = 0xFFE8A317.toInt()
+
+    /**
+     * Thin bars across the platform's edge strip where one sector meets the next, and the sector in focus shaded: the
+     * sectors' own ends from the model, nothing else. The strip's distance from the track is schematic (like the labels').
+     */
+    private fun sectorMarks(m: MeshBuilder, t: Layout, h: Double, C: StationPalette, focus: String?) {
+        if (t.sectors.isEmpty()) return
+        val near = if (t.offTrack) 0.2 else 1.8
+        val far = near + 1.4
+        val top = h + 0.04
+        fun quad(a: XY, b: XY) {
+            val ring = listOf(a + t.side * near, b + t.side * near, b + t.side * far, a + t.side * far)
+            m.flat(ring, top); m.flat(ring.asReversed(), top)
+        }
+        val key = focus?.let { sectorKey(it) }
+        t.sectors.firstOrNull { key != null && sectorKey(it.name) == key }?.let { s ->
+            m.color(C.route, 1f); quad(s.a, s.b)
+        }
+        m.color(if (luminance(C.background) < 0.4) 0xFFE6E6E6.toInt() else 0xFF30343A.toInt(), 1f)
+        val ends = t.sectors.flatMap { listOf(it.s0, it.s1) }.distinctBy { (it * 10).roundToInt() }
+        for (s in ends) {
+            val sec = t.sectors.firstOrNull { abs(it.s0 - s) < 0.05 } ?: t.sectors.first { abs(it.s1 - s) < 0.05 }
+            val p = if (abs(sec.s0 - s) < 0.05) sec.a else sec.b
+            val d = (sec.b - sec.a).let { it * (1.0 / (len(it).takeIf { l -> l > 0 } ?: 1.0)) }
+            quad(p - d * 0.2, p + d * 0.2)
+        }
+    }
+
+    /**
+     * A sector's name as it is matched ("E", " e ", "Sektor E", "Sector E", "7E" all give "E"); the name itself when it
+     * is not of that form. Formations and models spell the same sector differently; a guess at a different sector never
+     * comes of it (a name that is not one letter or letters keeps its digits).
+     */
+    fun sectorKey(name: String): String {
+        var n = name.trim().uppercase()
+        for (w in listOf("SEKTOR", "SECTOR", "SECTEUR", "SETTORE", "SEC.", "SEKT.")) if (n.startsWith(w)) { n = n.removePrefix(w).trim(); break }
+        val m = Regex("^[0-9]+\\s*([A-Z]{1,2})$").matchEntire(n)
+        if (m != null) n = m.groupValues[1]
+        return n
+    }
+
+    /** Whether a coach's sectors include [sector] (by [sectorKey]). */
+    fun coachIn(c: Coach, sector: String): Boolean = sectorKey(sector).let { k -> c.sectors.any { sectorKey(it) == k } }
+
+    /**
+     * What to say at the end of the walk to the train: the coaches to board in the sector walked to. [numbers] the coach
+     * numbers (front to back along the platform), [sectors] the sectors they stand in, in platform order; [inSector] when
+     * they are the recommended coaches of that very sector.
+     */
+    data class BoardingCue(val numbers: List<Int>, val sectors: List<String>, val inSector: Boolean)
+
+    /**
+     * The coaches to board for a walk that ends in [sector] (null: no sector chosen): the recommended coaches in that
+     * sector; when none is recommended there, the open coaches standing in it; else all recommended coaches. Null when the
+     * layout has no coaches to name.
+     */
+    fun boardingCue(t: Layout, sector: String?): BoardingCue? {
+        val withCoach = t.cars.filter { it.coach != null }
+        if (withCoach.isEmpty()) return null
+        val order = t.sectors.map { sectorKey(it.name) }
+        fun sorted(names: Collection<String>): List<String> {
+            val byKey = names.associateBy { sectorKey(it) }
+            val known = order.filter { it in byKey }.map { t.sectors[order.indexOf(it)].name }
+            return known + byKey.keys.filter { it !in order }.sorted().map { byKey.getValue(it) }
+        }
+        val picks = withCoach.filter { it.coach!!.recommended && !it.coach.closed }
+        if (sector != null) {
+            val here = picks.filter { coachIn(it.coach!!, sector) }
+            if (here.isNotEmpty()) return BoardingCue(here.mapNotNull { it.coach!!.number }, listOf(canonical(t, sector)), true)
+            val open = withCoach.filter { !it.coach!!.closed && coachIn(it.coach, sector) }
+            if (open.isNotEmpty() && picks.isEmpty()) return BoardingCue(open.mapNotNull { it.coach!!.number }, listOf(canonical(t, sector)), false)
+        }
+        if (picks.isEmpty()) return null
+        return BoardingCue(picks.mapNotNull { it.coach!!.number }, sorted(picks.flatMap { it.coach!!.sectors }.distinctBy { sectorKey(it) }), false)
+    }
+
+    private fun canonical(t: Layout, sector: String): String =
+        t.sectors.firstOrNull { sectorKey(it.name) == sectorKey(sector) }?.name ?: sector.trim()
+
+    /** "C–H" for sectors that follow each other along the platform, else "C, E". */
+    fun sectorRange(t: Layout, names: List<String>): String {
+        if (names.size <= 1) return names.joinToString()
+        val order = t.sectors.map { sectorKey(it.name) }
+        val idx = names.map { order.indexOf(sectorKey(it)) }
+        val consecutive = idx.all { it >= 0 } && idx.zipWithNext().all { (a, b) -> b == a + 1 }
+        return if (consecutive) names.first() + "–" + names.last() else names.joinToString(", ")
+    }
+
+    /**
+     * What a view of the train should show: [points] in plan (the coaches in focus, their stretch of platform and its
+     * labels), [look] the unit direction to look in plan (from the platform towards the track, slanted along the train
+     * towards the focus), [cars] the coaches in focus.
+     */
+    data class Focus(val points: List<XY>, val look: XY, val cars: List<Car>)
+
+    /**
+     * The coach with [coachIndex] (its index in the coaches given), else the coaches standing in [sector] (the
+     * recommended ones there first), else the recommended coaches, else the whole train. Null without cars.
+     */
+    fun focus(t: Layout, sector: String? = null, coachIndex: Int? = null): Focus? {
+        if (t.cars.isEmpty()) return null
+        val key = sector?.let { sectorKey(it) }
+        val sec = key?.let { k -> t.sectors.firstOrNull { sectorKey(it.name) == k } }
+        val one = coachIndex?.let { i -> t.cars.firstOrNull { it.index == i && it.coach != null } }
+        val inSec = sec?.let { s -> t.cars.filter { min(it.s1, s.s1) - max(it.s0, s.s0) > 1.0 } }.orEmpty()
+        val picksIn = inSec.filter { it.coach?.recommended == true }
+        val rec = t.cars.filter { it.coach?.recommended == true }
+        val cars = when {
+            one != null -> listOf(one)
+            picksIn.isNotEmpty() -> picksIn
+            inSec.isNotEmpty() -> inSec
+            rec.isNotEmpty() -> rec
+            else -> t.cars
+        }
+        val first = cars.minBy { it.s0 }; val last = cars.maxBy { it.s1 }
+        val along = (last.b - first.a).let { d -> d * (1.0 / (len(d).takeIf { it > 0 } ?: 1.0)) }
+            .takeIf { len(last.b - first.a) > 0.5 } ?: (first.b - first.a).let { it * (1.0 / (len(it).takeIf { l -> l > 0 } ?: 1.0)) }
+        // a little of the neighbours either side (a third of a coach), the platform strip with the sector signs
+        val pad = along * (COACH_M / 3)
+        val a = first.a - pad; val b = last.b + pad
+        val pts = ArrayList<XY>()
+        for (p in listOf(a, b)) { pts.add(p - t.side * 2.0); pts.add(p + t.side * 6.0) }
+        sec?.let { pts.add(it.mid + t.side * 3.2) }
+        // look from the platform at the train, slanted 35° along it towards the focus from the platform's middle
+        val lo = t.sectors.minOfOrNull { it.s0 } ?: t.cars.first().s0
+        val hi = t.sectors.maxOfOrNull { it.s1 } ?: t.cars.last().s1
+        val sgn = if ((first.s0 + last.s1) / 2 >= (lo + hi) / 2) 1.0 else -1.0
+        val ang = Math.toRadians(35.0)
+        val v = t.side * -kotlin.math.cos(ang) + along * (sgn * kotlin.math.sin(ang))
+        return Focus(pts, v * (1.0 / (len(v).takeIf { it > 0 } ?: 1.0)), cars)
+    }
+
+    /**
+     * The coach a ray from the view meets first (its body, from 0.4 to 3.6 m over the platform's level, 2.9 m wide, as
+     * [mesh] draws it), or null. [stretch]: the view's upward stretch. Coaches without a known coach are not offered.
+     */
+    fun carAt(model: Station3D.Model, t: Layout, ray: StationPick.Ray, stretch: Double): Pair<Car, Double>? {
+        val h = model.z(t.level)
+        var best: Pair<Car, Double>? = null
+        for (car in t.cars) {
+            if (car.coach == null) continue
+            val d = car.b - car.a
+            val l = len(d)
+            if (l < 0.5) continue
+            val u = d * (1.0 / l); val n = XY(-u.y, u.x)
+            // the ray in plan (x, y = −z) and height (y / stretch), relative to the coach's end a
+            val ox = ray.ox - car.a.x; val oy = -ray.oz - car.a.y; val oh = ray.oy / stretch
+            val dx = ray.dx; val dy = -ray.dz; val dh = ray.dy / stretch
+            var t0 = 0.0; var t1 = Double.POSITIVE_INFINITY
+            fun slab(o: Double, dir: Double, lo: Double, hi: Double): Boolean {
+                if (abs(dir) < 1e-12) return o in lo..hi
+                var a = (lo - o) / dir; var b = (hi - o) / dir
+                if (a > b) { val x = a; a = b; b = x }
+                t0 = max(t0, a); t1 = min(t1, b)
+                return t0 <= t1
+            }
+            val ok = slab(ox * u.x + oy * u.y, dx * u.x + dy * u.y, 0.0, l) &&
+                slab(ox * n.x + oy * n.y, dx * n.x + dy * n.y, -1.45, 1.45) &&
+                slab(oh, dh, h + 0.4, h + 3.6)
+            if (ok && (best == null || t0 < best.second)) best = Pair(car, t0)
+        }
+        return best
     }
 
     private fun luminance(argb: Int): Double {

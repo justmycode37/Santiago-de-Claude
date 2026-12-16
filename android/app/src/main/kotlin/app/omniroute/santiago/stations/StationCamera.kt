@@ -1,5 +1,6 @@
 package app.omniroute.santiago.stations
 
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -116,6 +117,52 @@ data class StationCamera(
             if (cw <= 1e-4f) return null
             val nx = cx / cw; val ny = cy / cw; val nz = cz / cw
             return floatArrayOf((nx + 1) / 2 * width, (1 - ny) / 2 * height, (nz + 1) / 2)
+        }
+
+        /**
+         * A camera that fills the view with a box of world points (as [framing]) at this yaw and pitch, fitted to the
+         * box's corners rather than the sphere round it: the box's projection reaches [margin] (a share of the half view)
+         * from the nearer pair of edges and is centred. [bottomShare]: a share of the view's height kept free at the
+         * bottom (for cards over the view).
+         */
+        fun fitting(box: DoubleArray, aspect: Double, yaw: Double, pitch: Double, fovDeg: Double = 45.0, margin: Double = 0.1, bottomShare: Double = 0.0): StationCamera {
+            val cx = (box[0] + box[3]) / 2; val cy = (box[1] + box[4]) / 2; val cz = (box[2] + box[5]) / 2
+            val w = 1000f; val h = (1000 / aspect.coerceIn(0.1, 10.0)).toFloat()
+            val lim = 1 - margin.coerceIn(0.0, 0.45)
+            val bottom = -1 + 2 * bottomShare.coerceIn(0.0, 0.5)
+            fun extents(c: StationCamera): DoubleArray? {
+                val m = c.viewProjection(w, h)
+                var x0 = 1e9; var x1 = -1e9; var y0 = 1e9; var y1 = -1e9
+                for (i in 0 until 8) {
+                    val x = if (i and 1 == 0) box[0] else box[3]
+                    val y = if (i and 2 == 0) box[1] else box[4]
+                    val z = if (i and 4 == 0) box[2] else box[5]
+                    val p = project(m, x.toFloat(), y.toFloat(), z.toFloat(), w, h) ?: return null
+                    val nx = p[0] / w * 2 - 1; val ny = 1 - p[1] / h * 2
+                    x0 = min(x0, nx.toDouble()); x1 = max(x1, nx.toDouble()); y0 = min(y0, ny.toDouble()); y1 = max(y1, ny.toDouble())
+                }
+                return doubleArrayOf(x0, x1, y0, y1)
+            }
+            fun fits(e: DoubleArray?) = e != null && e[0] >= -lim && e[1] <= lim && e[2] >= bottom + (1 - lim) && e[3] <= lim
+            var c = StationCamera(cx, cy, cz, 300.0, yaw, pitch, fovDeg)
+            val half = tan(Math.toRadians(fovDeg) / 2)
+            fun nearest(c: StationCamera): StationCamera {
+                var lo = 1.0; var hi = 20000.0
+                repeat(40) {
+                    val mid = sqrt(lo * hi)
+                    if (fits(extents(c.copy(distance = mid)))) hi = mid else lo = mid
+                }
+                return c.copy(distance = hi)
+            }
+            for (i in 0 until 4) {
+                c = nearest(c)
+                // centre the box's projection in the free part of the view: pan by the offset, in metres at the target
+                val e = extents(c) ?: break
+                val mx = (e[0] + e[1]) / 2; val my = (e[2] + e[3]) / 2 - (bottom + 1) / 2
+                if (abs(mx) < 0.01 && abs(my) < 0.01) return c.clamped()
+                c = c.panned(mx * c.distance * half * aspect, my * c.distance * half / max(0.2, sin(pitch)))
+            }
+            return nearest(c).clamped()
         }
 
         /** A camera that shows a box of world points (minX, minY, minZ, maxX, maxY, maxZ) whole, keeping yaw and pitch. */

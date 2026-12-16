@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,13 +73,16 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -94,6 +99,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.log2
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 private const val SWISS_LAT = 46.8182
@@ -163,6 +169,17 @@ fun TerrainScreen(
     val paths = remember(trails, journey) { TerrainRoutes.trails(trails) + TerrainRoutes.journey(journey) }
     val user = remember(userLocation) { userLocation?.latLon() }
     val latestCamera by rememberUpdatedState(camera)
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
+    var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    var autoFitDone by remember { mutableStateOf(false) }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val composeDensity = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val system = WindowInsets.safeDrawing
+    val sysLeft = system.getLeft(composeDensity, layoutDirection)
+    val sysTop = system.getTop(composeDensity)
+    val sysRight = system.getRight(composeDensity, layoutDirection)
+    val sysBottom = system.getBottom(composeDensity)
     val leave by rememberUpdatedState(onCameraChange)
 
     fun exit() {
@@ -220,12 +237,45 @@ fun TerrainScreen(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    /** Where the route may be drawn: clear of the system bars, buttons, the figures card and the marker labels. */
+    fun safeInsets(): SafeInsets {
+        val d = density.toDouble()
+        val w = viewSize.width / d
+        val h = viewSize.height / d
+        val controls = if (landscape) 2 * 48.0 + 6.0 else 48.0
+        val left = sysLeft / d + 8 + 24
+        val top = sysTop / d + 8 + 48 + 32
+        val right = sysRight / d + 8 + controls + 24
+        val bottom = sysBottom / d + 8 + 12
+        // The card grows once the route figures are in; leave room for that from the start.
+        val cardW = cardSize.width / d + 12
+        val cardH = max(cardSize.height / d, 170.0) + 12
+        val above = max(0.0, w - left - right) * max(0.0, h - top - bottom - cardH)
+        val beside = max(0.0, w - left - cardW - right) * max(0.0, h - top - bottom)
+        return if (above >= beside) SafeInsets(left, top, right, bottom + cardH) else SafeInsets(left + cardW, top, right, bottom)
+    }
+
+    fun routePoints(): Pair<DoubleArray, DoubleArray> {
+        val xs = ArrayList<Double>()
+        val ys = ArrayList<Double>()
+        for (p in paths) for (i in 0 until p.size) { xs += frame.x(p.lons[i]); ys += frame.y(p.lats[i]) }
+        return xs.toDoubleArray() to ys.toDoubleArray()
+    }
+
     fun fit() {
-        val ext = TerrainRoutes.extents(frame, paths, listOfNotNull(user)) ?: return
-        val w = info.widthPx / density.toDouble()
-        val h = info.heightPx / density.toDouble()
-        val z = TerrainScale.fitZoom(ext[2] - ext[0], ext[3] - ext[1], w, h, camera.pitchDeg)
-        camera = camera.copy(targetX = (ext[0] + ext[2]) / 2, targetY = (ext[1] + ext[3]) / 2, zoom = z)
+        if (viewSize.width <= 0 || viewSize.height <= 0) return
+        val (xs, ys) = routePoints()
+        CameraFit.fit(camera, xs, ys, viewSize.width, viewSize.height, density, safeInsets())?.let { camera = it }
+    }
+
+    // On opening: keep the camera the map handed over when the whole route is already in the clear,
+    // otherwise fit the route once (same tilt and heading) so no end hides behind a button or the card.
+    LaunchedEffect(viewSize, cardSize.height > 0, paths) {
+        if (autoFitDone || paths.isEmpty() || viewSize.width <= 0 || viewSize.height <= 0 || cardSize.height <= 0) return@LaunchedEffect
+        autoFitDone = true
+        val (xs, ys) = routePoints()
+        val (sx, sy) = CameraFit.sample(xs, ys)
+        if (!CameraFit.fits(camera, sx, sy, viewSize.width, viewSize.height, density, safeInsets())) fit()
     }
 
     fun centerOnUser() {
@@ -233,7 +283,7 @@ fun TerrainScreen(
         camera = camera.withTarget(frame.x(lo), frame.y(la)).let { if (it.zoom < 14.0) it.copy(zoom = 14.0) else it }
     }
 
-    Box(modifier.fillMaxSize().background(Color(0xFFDCE6EF))) {
+    Box(modifier.fillMaxSize().background(Color(0xFFDCE6EF)).onSizeChanged { viewSize = it }) {
         val message = error ?: if (!glOk) tr("3D view needs OpenGL ES 2, which this device does not offer.") else null
         if (message != null) {
             Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -327,7 +377,6 @@ fun TerrainScreen(
 
         Markers(scene, info, density, paths, user)
 
-        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
             FilledTonalButton(onClick = ::exit, modifier = Modifier.align(Alignment.TopStart)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
@@ -367,15 +416,8 @@ fun TerrainScreen(
                     }
                 } else controls.forEach { ControlButton(it) }
             }
-            Readouts(scene, info, camera, paths, user, density, sat, Modifier.align(Alignment.BottomStart))
-            Text(
-                TERRAIN_CREDIT,
-                fontSize = 10.sp,
-                color = Color(0xFF30343B),
-                modifier = Modifier.align(Alignment.BottomEnd)
-                    .background(Color(0xCCFFFFFF), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-            )
+            // The credit lives in the card, so the two can never overlap on a narrow screen.
+            Readouts(scene, info, camera, paths, user, density, sat, Modifier.align(Alignment.BottomStart).onSizeChanged { cardSize = it })
         }
     }
 }
@@ -403,8 +445,9 @@ private fun Markers(scene: TerrainScene, info: TerrainFrameInfo, density: Float,
     fun at(lat: Double, lon: Double): Offset? {
         val x = frame.x(lon)
         val y = frame.y(lat)
-        val h = scene.heights.metres(x, y, 13, 13) ?: return null
-        val p = proj.project(x, y, frame.z(h, y)) ?: return null
+        // Before its elevation loads (or beyond the drawn land) a point sits at the target's level, so an end stays marked.
+        val z = scene.heights.metres(x, y, 13, 13)?.let { frame.z(it, y) } ?: cam.targetZ
+        val p = proj.project(x, y, z) ?: return null
         return Offset(p[0].toFloat(), p[1].toFloat())
     }
     val marks = buildList {
@@ -453,7 +496,7 @@ private fun Readouts(
     var stats by remember { mutableStateOf<RouteStats?>(null) }
     LaunchedEffect(paths, info.loading == 0, scene.demVersion.get() / 8) {
         stats = withContext(Dispatchers.Default) {
-            RouteFigures.stats(paths, { la, lo -> scene.heights.metres(frame.x(lo), frame.y(la), 13, 13) })
+            RouteFigures.measure(paths, { la, lo -> scene.heights.sample(frame.x(lo), frame.y(la), 13, 13) })
         }
     }
     val heading = (camera.bearingDeg.roundToInt() % 360)
@@ -465,7 +508,8 @@ private fun Readouts(
             if (user != null) Text("${tr("Your position")}: ${youHeight?.let(::metres) ?: "–"}", style = style)
             Text("${tr("Tilt")} ${camera.pitchDeg.roundToInt()}° · ${tr("Heading")} $heading° ${tr(cardinal)}", style = style)
             stats?.let { s ->
-                Text("${tr("Route")}: ${TerrainScale.distanceLabel(s.metres.coerceAtLeast(0.0))}", style = style)
+                val approx = if (s.approximate) "≈ " else ""
+                Text("${tr("Route")}: $approx${TerrainScale.distanceLabel(s.metres.coerceAtLeast(0.0))}", style = style)
                 if (s.ascentM != null && s.descentM != null) Text("↑ ${metres(s.ascentM)}  ↓ ${metres(s.descentM)}", style = style)
                 if (s.minM != null && s.maxM != null) Text("${tr("Lowest")} ${metres(s.minM)} · ${tr("Highest")} ${metres(s.maxM)}", style = style)
             }
@@ -489,6 +533,7 @@ private fun Readouts(
                 }
             }
             Text(if (satellite) tr("SWISSIMAGE aerial images") else tr("National map"), style = style, color = Color(0xFF5A6270))
+            Text(TERRAIN_CREDIT, fontSize = 10.sp, lineHeight = 12.sp, color = Color(0xFF5A6270))
         }
     }
 }

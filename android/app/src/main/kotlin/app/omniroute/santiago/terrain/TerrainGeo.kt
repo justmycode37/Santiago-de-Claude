@@ -100,7 +100,7 @@ internal object TileMath {
     fun size(z: Int) = EARTH_CIRCUMFERENCE / (1 shl z)
 
     /**
-     * The imagery tiles to draw: a square of (2·radius+1)² tiles at [z] around the camera target,
+     * A square of (2·radius+1)² tiles (the fallback when the view has no ground footprint) at [z] around the camera target,
      * pushed forward when tilted so fewer tiles lie behind the camera. Nearest first.
      */
     fun around(frame: WorldFrame, centerX: Double, centerY: Double, z: Int, radius: Int, bearingDeg: Double, pitchDeg: Double): List<TileXY> {
@@ -121,12 +121,6 @@ internal object TileMath {
         return out.sortedBy { (it.x + 0.5 - tx).let { d -> d * d } + (it.y + 0.5 - ty).let { d -> d * d } }
     }
 
-    /** The point the drawn square is centred on, for fading its edge into the sky. */
-    fun squareCenter(centerX: Double, centerY: Double, z: Int, radius: Int, bearingDeg: Double, pitchDeg: Double): Pair<Double, Double> {
-        val forward = radius * 0.55 * sin(pitchDeg.coerceIn(0.0, 90.0) * PI / 180.0) * size(z)
-        val b = bearingDeg * PI / 180.0
-        return (centerX + sin(b) * forward) to (centerY + cos(b) * forward)
-    }
 }
 
 /** Decoded elevation: [size]² real heights in metres, pixel-centre sampled, row 0 at the north edge. */
@@ -190,6 +184,8 @@ internal object Terrarium {
     }
 }
 
+internal data class HeightSample(val metres: Double, val zoom: Int)
+
 /** Finds the best loaded height at a world point: the finest of [maxZoom] down to [maxZoom] − [fallback]. */
 internal class HeightField(val frame: WorldFrame, private val lookup: (TileXY) -> DemTile?) {
     fun metres(worldX: Double, worldY: Double, maxZoom: Int, fallback: Int = 5): Double? {
@@ -201,6 +197,20 @@ internal class HeightField(val frame: WorldFrame, private val lookup: (TileXY) -
             val dem = lookup(t) ?: continue
             val n = (1 shl z).toDouble()
             return dem.sample(x01 * n - t.x, y01 * n - t.y)
+        }
+        return null
+    }
+
+    /** Like [metres], also telling which elevation zoom answered, so figures can say how fine their data was. */
+    fun sample(worldX: Double, worldY: Double, maxZoom: Int, fallback: Int = 5): HeightSample? {
+        val x01 = frame.x01(worldX)
+        val y01 = frame.y01(worldY)
+        if (x01 !in 0.0..1.0 || y01 !in 0.0..1.0) return null
+        for (z in maxZoom downTo max(0, maxZoom - fallback)) {
+            val t = TileMath.tile(x01, y01, z)
+            val dem = lookup(t) ?: continue
+            val n = (1 shl z).toDouble()
+            return HeightSample(dem.sample(x01 * n - t.x, y01 * n - t.y), z)
         }
         return null
     }

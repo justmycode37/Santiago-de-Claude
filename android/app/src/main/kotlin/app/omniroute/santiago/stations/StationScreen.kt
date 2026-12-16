@@ -7,6 +7,8 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -103,6 +106,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -227,6 +232,7 @@ fun StationScreen(
         val b = boarding
         val ref = b?.let { boardingRef(m, it) }
         state.train = if (b != null && ref != null) StationTrain.layout(m, ref, b.coaches.map { it.toTrainCoach() }, b.sectors) else null
+        state.selectedCoach = null
         if (b == null || ref == null || boardingRouted) return@LaunchedEffect
         boardingRouted = true
         val sector = StationTrain.targetSector(m, ref, b.pickSectors)
@@ -363,7 +369,9 @@ private fun StationViewport(state: StationViewState, scene: StationScene, palett
 
     // meshes to the renderer
     LaunchedEffect(scene) { renderer.scene = scene; view?.requestRender() }
-    LaunchedEffect(state.train, palette) { renderer.train = state.train?.let { StationTrain.mesh(model, it, palette) }; view?.requestRender() }
+    LaunchedEffect(state.train, palette, state.selectedCoach, state.trainSector) {
+        renderer.train = state.train?.let { StationTrain.mesh(model, it, palette, state.selectedCoach, state.trainSector) }; view?.requestRender()
+    }
     LaunchedEffect(palette) { renderer.walker = StationGeometry.walkerMesh(palette); renderer.here = StationGeometry.hereMesh(palette); view?.requestRender() }
     LaunchedEffect(state.route, state.step, palette, state.pov) {
         val r = state.route
@@ -475,7 +483,7 @@ private fun StationViewport(state: StationViewState, scene: StationScene, palett
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { o -> if (!state.playing) state.tap(o.x, o.y, size.width.toFloat(), size.height.toFloat()) },
-                        onDoubleTap = { if (!state.pov) state.frameTick++ },
+                        onDoubleTap = { if (!state.pov) state.reframe() },
                     )
                 }
                 .pointerInput(Unit) {
@@ -532,8 +540,11 @@ private fun StationViewport(state: StationViewState, scene: StationScene, palett
                 FilledTonalIconButton(onClick = { state.camera = state.camera.copy(distance = state.camera.distance * 1.4).clamped() }) {
                     Icon(Icons.Filled.Remove, contentDescription = tr("Zoom out"))
                 }
-                FilledTonalIconButton(onClick = { state.frameTick++ }) {
+                FilledTonalIconButton(onClick = { state.showWholeStation() }) {
                     Icon(Icons.Filled.CenterFocusStrong, contentDescription = tr("Show the whole station"))
+                }
+                if (state.train?.cars?.isNotEmpty() == true) FilledTonalIconButton(onClick = { state.showTrain() }) {
+                    Icon(Icons.Filled.Train, contentDescription = tr("Show the train"))
                 }
             }
         }
@@ -542,13 +553,9 @@ private fun StationViewport(state: StationViewState, scene: StationScene, palett
             // at the end of the walk to your train's platform: which coach to board, where the model places it
             val t = state.train
             val r = state.route
-            val picks = t?.cars?.filter { it.coach?.recommended == true }.orEmpty()
-            if (t != null && r != null && picks.isNotEmpty() && state.step == r.steps.size - 1 &&
-                (state.to as? StationPoint.Platform)?.let { StationTrain.samePlatform(it.ref, t.ref) } == true) {
-                val nums = picks.mapNotNull { it.coach?.number }.joinToString(", ")
-                val secs = picks.flatMap { it.coach?.sectors.orEmpty() }.distinct().sorted().joinToString("–")
-                Note(listOfNotNull(if (nums.isNotEmpty()) trf("Your coach: {1}", nums) else null, if (secs.isNotEmpty()) trf("Sector {1}", secs) else null).joinToString(" · "))
-            }
+            val atTrain = t != null && (state.to as? StationPoint.Platform)?.let { StationTrain.samePlatform(it.ref, t.ref) } == true
+            val cue = if (t != null && atTrain) StationTrain.boardingCue(t, state.trainSector) else null
+            if (t != null && cue != null && ((r != null && state.step == r.steps.size - 1) || r == null)) BoardingCueSign(t, cue)
             if (pov) {
                 Note(tr("First person: heights from the model; walls and rooms are schematic."))
             } else if (state.focusLevel != null || (state.currentStep != null && state.focus.second < 9999f)) {
@@ -557,6 +564,11 @@ private fun StationViewport(state: StationViewState, scene: StationScene, palett
         }
         if (state.tapped != null || state.tappedAt != null)
             TappedPlatform(state, state.tapped.orEmpty(), uic, Modifier.align(Alignment.BottomCenter), onPlacedHere)
+        else if (!pov) state.selectedCoach?.let { i ->
+            val t = state.train
+            val car = t?.cars?.firstOrNull { it.index == i && it.coach != null }
+            if (t != null && car != null) SelectedCoachCard(state, t, car, uic, Modifier.align(Alignment.BottomCenter))
+        }
     }
 }
 
@@ -644,6 +656,77 @@ private fun TappedPlatform(state: StationViewState, refs: List<String>, uic: Str
     }
 }
 
+/**
+ * At your train's platform: the coaches to board and the sector, as the formation gives them. Where they stop within the
+ * sector is not known, so the sign says to wait by the sector sign rather than at a door.
+ */
+@Composable
+private fun BoardingCueSign(t: StationTrain.Layout, cue: StationTrain.BoardingCue) {
+    val scheme = MaterialTheme.colorScheme
+    val nums = cue.numbers.joinToString(", ")
+    val secs = StationTrain.sectorRange(t, cue.sectors)
+    val head = listOfNotNull(
+        if (nums.isNotEmpty()) (if (cue.numbers.size == 1) trf("Your coach: {1}", nums) else trf("Your coaches: {1}", nums)) else null,
+        if (secs.isNotEmpty()) trf("Sector {1}", secs) else null,
+    ).joinToString(" · ")
+    Column(
+        Modifier.background(scheme.primaryContainer, MaterialTheme.shapes.medium).padding(horizontal = 10.dp, vertical = 6.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Train, contentDescription = null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(head, color = scheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        }
+        Text(
+            if (cue.inSector) trf("Wait by the sector {1} sign. Exact door locations are unknown.", secs)
+            else tr("Wait by your sector sign. Exact door locations are unknown."),
+            color = scheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+/** A coach of your train chosen in the view or the list: what the formation says of it, and the walk to its sector. */
+@Composable
+private fun SelectedCoachCard(state: StationViewState, t: StationTrain.Layout, car: StationTrain.Car, uic: String?, modifier: Modifier) {
+    val c = car.coach ?: return
+    val scheme = MaterialTheme.colorScheme
+    val model = state.loaded?.model
+    val secs = c.sectors
+    val cls = when (c.travelClass) { 1 -> trf("Class {1}", "1"); 2 -> trf("Class {1}", "2"); 12 -> trf("Class {1}", "1/2"); else -> null }
+    val facts = listOfNotNull(
+        cls, if (secs.isNotEmpty()) trf("Sector {1}", StationTrain.sectorRange(t, secs)) else null,
+        if (c.wheelchair) tr("Wheelchair space") else null, if (c.bike) tr("Bikes") else null,
+        if (c.closed) tr("Closed") else null, if (c.recommended) tr("Recommended") else null,
+    )
+    // the coach's own sector the model has (the middle one of a coach over two); the walk keeps your step-free settings
+    val target = model?.let { m -> StationTrain.targetSector(m, t.ref, secs) }
+    val to = state.to
+    val there = to is StationPoint.Platform && StationTrain.samePlatform(to.ref, t.ref) && to.sector != null &&
+        StationTrain.sectorKey(to.sector) == target?.let { StationTrain.sectorKey(it) }
+    Card(modifier.fillMaxWidth().padding(10.dp), colors = CardDefaults.cardColors(containerColor = scheme.surface)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Train, contentDescription = null, tint = Color(0xFFE8A317), modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(c.number?.let { trf("Coach {1}", it) } ?: tr("Coach"), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f).semantics { heading() })
+                IconButton(onClick = { state.selectedCoach = null }) { Icon(Icons.Filled.Close, contentDescription = tr("Close")) }
+            }
+            if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+            Text(tr("Board in this sector. Exact door locations are unknown."), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (target != null && !there) TextButton(onClick = { state.setEnds(state.from, StationPoint.Platform(t.ref, uic, target)) }) {
+                    Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(trf("Walk to sector {1}", target))
+                }
+                TextButton(onClick = { state.selectedCoach?.let { state.showCoach(it) } }) { Text(tr("Show in 3D")) }
+            }
+        }
+    }
+}
+
 /** The web view's see-through hole: 9 m round the line from the eye to the step at hand (or the walker). */
 private const val XRAY_R = 9f
 private const val CHASE_D = 80.0
@@ -693,12 +776,11 @@ private fun framingFor(state: StationViewState, scene: StationScene, model: Stat
     val s = state.stretch.toDouble()
     val aspect = size.width.toDouble() / max(1, size.height)
     val c = state.camera
-    state.train?.takeIf { state.frameOnTrain && it.cars.isNotEmpty() }?.let { t ->
-        val h = model.z(t.level) * s
-        var x0 = Double.POSITIVE_INFINITY; var z0 = Double.POSITIVE_INFINITY; var x1 = Double.NEGATIVE_INFINITY; var z1 = Double.NEGATIVE_INFINITY
-        for (c in t.cars) for (p in listOf(c.a, c.b)) { x0 = min(x0, p.x); x1 = max(x1, p.x); z0 = min(z0, -p.y); z1 = max(z1, -p.y) }
-        return StationCamera.framing(doubleArrayOf(x0 - 6, h, z0 - 6, x1 + 6, h + 4 * s, z1 + 6), aspect, c.yaw, c.pitch.coerceIn(0.55, 1.2))
+    if (state.frameWhole) {
+        val b = scene.box
+        return StationCamera.fitting(doubleArrayOf(b[0], b[1] * s, b[2], b[3], b[4] * s, b[5]), aspect, c.yaw, c.pitch.coerceIn(0.55, 1.2), margin = FRAME_MARGIN)
     }
+    trainFraming(state, model, aspect)?.let { return it }
     val r = state.route
     val pts: List<XYL>? = r?.let { route ->
         val st = state.currentStep
@@ -716,7 +798,34 @@ private fun framingFor(state: StationViewState, scene: StationScene, model: Stat
         val b = scene.box
         doubleArrayOf(b[0], b[1] * s, b[2], b[3], b[4] * s, b[5])
     }
-    return StationCamera.framing(box, aspect, c.yaw, c.pitch.coerceIn(0.55, 1.2))
+    return StationCamera.fitting(box, aspect, c.yaw, c.pitch.coerceIn(0.55, 1.2), margin = FRAME_MARGIN)
+}
+
+/** A share of the half view kept free round what is framed (the camera buttons, the cue sign). */
+private const val FRAME_MARGIN = 0.14
+
+/**
+ * The view of your train, when it is what is at hand: asked for (Show the train, a coach chosen), opened for boarding
+ * without a walk yet, or the walk's last step at the train's platform. Looks from the platform at the coaches of the
+ * sector walked to (or the one chosen), slanted towards them, close enough for the sector and coach labels.
+ */
+internal fun trainFraming(state: StationViewState, model: Station3D.Model, aspect: Double): StationCamera? {
+    val t = state.train?.takeIf { it.cars.isNotEmpty() } ?: return null
+    val r = state.route
+    val atTrain = (state.to as? StationPoint.Platform)?.let { StationTrain.samePlatform(it.ref, t.ref) } == true
+    val lastStep = r != null && state.step == r.steps.size - 1 && atTrain && state.trainSector != null
+    val opening = r == null && atTrain
+    if (!state.frameOnTrain && !lastStep && !opening) return null
+    val f = StationTrain.focus(t, state.trainSector, state.selectedCoach.takeIf { state.frameOnTrain }) ?: return null
+    val s = state.stretch.toDouble()
+    val h = model.z(t.level) * s
+    var x0 = Double.POSITIVE_INFINITY; var z0 = Double.POSITIVE_INFINITY; var x1 = Double.NEGATIVE_INFINITY; var z1 = Double.NEGATIVE_INFINITY
+    for (p in f.points) { x0 = min(x0, p.x); x1 = max(x1, p.x); z0 = min(z0, -p.y); z1 = max(z1, -p.y) }
+    // up to the coach labels over the roofs
+    val box = doubleArrayOf(x0, h, z0, x1, h + 5.0 * s, z1)
+    // a coach chosen: its card covers the bottom of the view
+    val bottom = if (state.selectedCoach != null && state.frameOnTrain) 0.3 else 0.0
+    return StationCamera.fitting(box, aspect, atan2(-f.look.x, f.look.y), 0.62, margin = FRAME_MARGIN, bottomShare = bottom)
 }
 
 /** Names over the view: platforms always, ways out and places nearer, shops close up; never two on top of each other. */
@@ -731,21 +840,27 @@ private fun LabelOverlay(state: StationViewState, scene: StationScene, palette: 
             "entrance" to TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scheme.onTertiaryContainer),
             "place" to TextStyle(fontSize = 12.sp, color = scheme.onSurface),
             "room" to TextStyle(fontSize = 11.sp, color = scheme.onSurfaceVariant),
-            "sector" to TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = scheme.onSecondaryContainer),
-            "coach" to TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = scheme.inverseOnSurface),
-            "coach-pick" to TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = scheme.onError),
+            "sector" to TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = scheme.onSecondaryContainer),
+            "coach" to TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = scheme.inverseOnSurface),
+            "coach-pick" to TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = scheme.onPrimary),
+            "coach-selected" to TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.Black),
         )
     }
     val backs = remember(scheme) {
         mapOf("platform" to scheme.primaryContainer, "entrance" to scheme.tertiaryContainer, "place" to scheme.surface.copy(alpha = 0.85f), "room" to scheme.surface.copy(alpha = 0.75f),
-            "sector" to scheme.secondaryContainer, "coach" to scheme.inverseSurface, "coach-pick" to scheme.error)
+            "sector" to scheme.secondaryContainer, "coach" to scheme.inverseSurface, "coach-pick" to scheme.primary,
+            "coach-selected" to Color(0xFFE8A317))
     }
     val model = state.loaded?.model
     val train = state.train
-    val ordered = remember(scene, train, model) {
-        val prio = mapOf("platform" to 0, "coach-pick" to 1, "sector" to 2, "entrance" to 3, "coach" to 4, "place" to 5, "room" to 6)
-        val extra = if (train != null && model != null) StationTrain.labels(model, train) else emptyList()
-        (scene.labels + extra).sortedBy { prio[it.kind] ?: 7 }
+    val selected = state.selectedCoach
+    val ordered = remember(scene, train, model, selected) {
+        // with your train: its coaches and sectors before the platform names (which then give way where they would cover them)
+        val prio = if (train != null && train.cars.isNotEmpty())
+            mapOf("coach-selected" to 0, "coach-pick" to 1, "sector" to 2, "platform" to 3, "coach" to 4, "entrance" to 5, "place" to 6, "room" to 7)
+        else mapOf("platform" to 0, "coach-pick" to 1, "sector" to 2, "entrance" to 3, "coach" to 4, "place" to 5, "room" to 6)
+        val extra = if (train != null && model != null) StationTrain.labels(model, train, selected) else emptyList()
+        (scene.labels + extra).sortedBy { prio[it.kind] ?: 8 }
     }
     val layouts = remember(scene, styles) { HashMap<String, TextLayoutResult>() }
     val pad = with(density) { 4.dp.toPx() }
@@ -768,7 +883,7 @@ private fun LabelOverlay(state: StationViewState, scene: StationScene, palette: 
             } else {
                 if (l.level > hi + 0.01) continue
                 if (l.level < lo - 0.01 && l.kind != "platform") continue
-                val far = when (l.kind) { "platform" -> 1e9; "entrance" -> 900.0; "place", "sector", "coach-pick" -> 500.0; "coach" -> 260.0; else -> 160.0 }
+                val far = when (l.kind) { "platform" -> 1e9; "entrance" -> 900.0; "place", "sector", "coach-pick", "coach-selected" -> 500.0; "coach" -> 260.0; else -> 160.0 }
                 if (cam.distance > far) continue
             }
             val p = StationCamera.project(m, l.x.toFloat(), (l.y * stretch).toFloat(), l.z.toFloat(), w, h) ?: continue
@@ -796,7 +911,8 @@ private fun StationPanel(
     val scheme = MaterialTheme.colorScheme
     val model = state.loaded?.model
     Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        // the system's navigation bar (edge to edge) stays clear of the panel's buttons
+        Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
             // ends
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -1015,7 +1131,10 @@ private fun BoardingCard(state: StationViewState, b: BoardingCoaches, uic: Strin
         }
         if (b.coaches.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                b.coaches.forEach { c -> CoachChip(c) }
+                b.coaches.forEachIndexed { i, c ->
+                    val placed = train?.cars?.any { it.index == i } == true
+                    CoachChip(c, selected = state.selectedCoach == i, onClick = if (placed) ({ state.showCoach(i) }) else null)
+                }
             }
         }
         val target = ref?.let { StationTrain.targetSector(model, it, b.pickSectors) }
@@ -1033,16 +1152,17 @@ private fun BoardingCard(state: StationViewState, b: BoardingCoaches, uic: Strin
             train == null -> tr("The station's model has no sectors for this platform: the train is not drawn.")
             train.cars.isEmpty() -> tr("Where the train stops on the platform is not known.")
             train.offTrack -> tr("Drawn along the sectors: the track is not in the model here.")
-            else -> tr("Placed by the sectors; coach lengths are typical.")
+            else -> tr("Placed by the sectors; coach lengths are typical.") + " " + tr("Tap a coach to see it in 3D.")
         }
         Text(note, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun CoachChip(c: app.omniroute.santiago.board.BoardingCoach) {
+private fun CoachChip(c: app.omniroute.santiago.board.BoardingCoach, selected: Boolean = false, onClick: (() -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
     val back = when { c.closed -> scheme.surfaceVariant; c.recommended -> scheme.primary; else -> scheme.secondaryContainer }
+    val showWord = tr("Show in 3D")
     val fore = when { c.closed -> scheme.onSurfaceVariant; c.recommended -> scheme.onPrimary; else -> scheme.onSecondaryContainer }
     val cls = when (c.travelClass) { 1 -> "1"; 2 -> "2"; 12 -> "1/2"; else -> null }
     val desc = buildList {
@@ -1054,9 +1174,15 @@ private fun CoachChip(c: app.omniroute.santiago.board.BoardingCoach) {
         if (c.closed) add(tr("Closed"))
         if (c.recommended) add(tr("Recommended"))
     }.joinToString(", ")
+    val shape = MaterialTheme.shapes.small
     Column(
-        Modifier.background(back, MaterialTheme.shapes.small).padding(horizontal = 6.dp, vertical = 3.dp)
-            .semantics(mergeDescendants = true) { contentDescription = desc },
+        Modifier.then(if (selected) Modifier.border(2.dp, Color(0xFFE8A317), shape) else Modifier)
+            .background(back, shape)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = showWord, role = Role.Button, onClick = onClick) else Modifier)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .semantics(mergeDescendants = true) { contentDescription = desc; if (selected) this.selected = true },
+        verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

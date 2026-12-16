@@ -93,13 +93,54 @@ internal class StationViewState(
     /** The next framing shows the train rather than the way (cleared by a step or a new walk). */
     var frameOnTrain by mutableStateOf(false)
 
-    /** Frames your train at its platform. */
+    /** The coach chosen (a chip or a tap on it in the view): its index in the formation's coaches, or null. */
+    var selectedCoach by mutableStateOf<Int?>(null)
+    /** The next framing shows the whole station (the button of that name), whatever is at hand. */
+    var frameWhole by mutableStateOf(false)
+
+    /** Frames your train at its platform: the sector walked to, else the recommended coaches, else the whole train. */
     fun showTrain() {
         if (train?.cars.isNullOrEmpty()) return
         if (pov) setFirstPerson(false)
+        selectedCoach = null
+        frameWhole = false
         frameOnTrain = true
         frameTick++
     }
+
+    /** Frames the coach with [index] (in the formation's coaches) where the model places it, and selects it; false when it is not placed. */
+    fun showCoach(index: Int): Boolean {
+        val t = train ?: return false
+        if (t.cars.none { it.index == index && it.coach != null }) { selectedCoach = index; return false }
+        if (pov) setFirstPerson(false)
+        selectedCoach = index
+        frameWhole = false
+        frameOnTrain = true
+        frameTick++
+        return true
+    }
+
+    /** Frames the whole station (not the walk or the train). */
+    fun showWholeStation() {
+        if (pov) setFirstPerson(false)
+        frameOnTrain = false
+        frameWhole = true
+        frameTick++
+    }
+
+    /** Re-frames what is at hand (a double tap): the train when it was in view, else the step or the way. */
+    fun reframe() {
+        frameWhole = false
+        frameTick++
+    }
+
+    /** The sector the walk ends in at your train's platform, or null. */
+    val trainSector: String?
+        get() {
+            val t = train ?: return null
+            val p = to as? StationPoint.Platform ?: return null
+            return p.sector?.takeIf { StationTrain.samePlatform(p.ref, t.ref) }
+        }
     /** What the view could not do (a shader the device does not compile); an English key, shown translated. */
     var glError by mutableStateOf<String?>(null)
     /** The view has drawn its first frame. */
@@ -167,6 +208,7 @@ internal class StationViewState(
     fun computeRoute() {
         pause()
         frameOnTrain = false
+        frameWhole = false
         val m = loaded?.model
         val a = from
         val b = to
@@ -210,6 +252,7 @@ internal class StationViewState(
         val r = route ?: return
         hereTracker.manual(nowMs)
         frameOnTrain = false
+        frameWhole = false
         if (pov) { povJump(i ?: 0); return }
         step = i?.coerceIn(0, r.steps.size - 1)
         playTime = clock?.timeOfStep(step ?: 0) ?: 0.0
@@ -272,6 +315,14 @@ internal class StationViewState(
         val m = loaded?.model ?: return false
         val ray = StationPick.ray(camera, px, py, w, h)
         val hit = StationPick.platform(m, ray, stretch.toDouble(), focus.second.toDouble())
+        // a coach of your train in front of the platform: its details (the walk's ends stay as they are)
+        val t = train
+        val car = if (t != null && t.level <= focus.second + 0.01) StationTrain.carAt(m, t, ray, stretch.toDouble()) else null
+        if (car != null && (hit == null || car.second <= hit.distance + 0.5)) {
+            tapped = null; tappedAt = null
+            selectedCoach = car.first.index
+            return true
+        }
         val refs = hit?.let { StationPick.choosable(m, it) }.orEmpty()
         val surface = if (pov) null else StationPick.surface(m, ray, stretch.toDouble(), focus.second.toDouble())
         // the nearer of the two wins the place for "I am here"; a platform behind a floor still offers its refs
