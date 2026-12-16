@@ -101,6 +101,15 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         onAr = if (addons["ar"] == true) {{ model.push(Panel.Addon("ar")) }} else null,
         onMore = { more = true },
         onOverview = { model.highlightedLeg = null; model.move(fit = true) },
+        boarding = rememberBoardingFormationSource(model.client, wheelchair = prefs.wheelchair),
+        onPlatform3D = if (addons["station-3d"] == true) { quay, train ->
+            model.push(Panel.Station(quay.stationId, to = quay.label.takeIf(String::isNotBlank),
+                toSector = train?.pickSectors?.firstOrNull(), boarding = train, toQuay = quay))
+        } else null,
+        onStationWalkBoarding = if (addons["station-3d"] == true) { a, b, train ->
+            model.push(Panel.Station(a.stationId, a.label, b.label, a.sectors,
+                train?.pickSectors?.firstOrNull() ?: b.sectors, boarding = train, fromQuay = a, toQuay = b))
+        } else null,
         onStationRoute = if (addons["station-3d"] == true) { id, a, b ->
             model.push(Panel.Station(id, fromPoint = a, toPoint = b))
         } else null,
@@ -113,7 +122,12 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         lessOutside = prefs.lessOutside, from = from?.name ?: follow?.from.orEmpty(),
         to = to?.name ?: follow?.to.orEmpty(), onCollapse = { model.collapse(); model.move(fit = true) },
         following = following, stepFree = prefs.needsStepFree, collapsed = model.sheetFraction <= .18f,
-        onExpand = model::expand, transferMarginS = model.travelOptions?.transferMarginS ?: 0)
+        onExpand = model::expand, transferMarginS = model.travelOptions?.transferMarginS ?: 0,
+        fare = {
+            val enabled = addons["fares"] == true
+            app.omniroute.santiago.fares.JourneyFare(journey, from, to, enabled && prefs.fareTracking,
+                onSuggestions = if (enabled) {{ model.push(Panel.Addon("fares")) }} else null)
+        })
     if (more) AlertDialog(onDismissRequest = { more = false }, title = { Text(tr("Journey")) },
         text = {
             Column {

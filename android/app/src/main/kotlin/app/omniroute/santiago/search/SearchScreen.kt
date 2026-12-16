@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.*
+import app.omniroute.santiago.community.CommunityLaunch
 import app.omniroute.santiago.community.searchCommunity
 import app.omniroute.santiago.storage.*
 import app.omniroute.santiago.ui.*
@@ -64,9 +65,18 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         if (cat != null || search.start || search.role != null || results?.category != null) emptyList()
         else suggestCategories(model.categories, query)
     }
+    val addons = model.settings.addons
+    // an add-on's own category for what was typed ("wandern" → Hikes, "Deutschkurs" → Language courses); not when
+    // a trip's start or a home or work is being picked: those need a place
+    val endpoint = search.start || search.role != null
+    val addonTyped = remember(addons, query, cat, endpoint) { if (cat != null || endpoint) null else addonForText(addons, query) }
+    val hour = remember(empty) { swissHour(System.currentTimeMillis()) }
+    val forYou = remember(model.categories, addons, prefs.newcomer, hour, endpoint) {
+        val all = categoriesForYou(model.categories, addons, prefs.newcomer, hour)
+        if (!endpoint) all else ForYou(all.first.filterIsInstance<ExploreItem.Places>(), all.rest)
+    }
     val listCategory = cat ?: results?.category
     val manyPlaces = cat == null && results?.category == null && shownResults.count { it.kind == PlaceKind.PLACE_KIND_POI } >= 2
-    val addons = model.settings.addons
     val nearby by produceState<List<Place>>(emptyList(), query, cat, addons) {
         value = emptyList()
         if (query.trim().length >= 3 && cat == null && (addons["events"] == true || addons["places"] == true)) {
@@ -76,6 +86,18 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         }
     }
 
+    /** An add-on's category: its sheet, on the map (the language courses: the events sheet showing them). */
+    fun openAddon(item: ExploreItem.Addon) {
+        keyboard?.hide()
+        SearchFill.clear()
+        if (item == LANGUAGE_COURSES) CommunityLaunch.openLanguageCourses() else CommunityLaunch.clear()
+        model.back()
+        model.push(Panel.Addon(item.addon))
+    }
+    fun explore(item: ExploreItem) = when (item) {
+        is ExploreItem.Places -> model.showCategory(item.category)
+        is ExploreItem.Addon -> openAddon(item)
+    }
     fun choose(place: Place) { SearchFill.clear(); model.choose(place, search.start, search.role) }
     fun setText(value: String) {
         val clipped = value.take(200)
@@ -100,6 +122,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         val top = shownResults.firstOrNull()
         when {
             saved.isNotEmpty() -> choose(saved.first().place)
+            addonTyped != null && addonTyped.namedBy(query) -> openAddon(addonTyped)
             top != null && (shownResults.size == 1 || nameFit(top.name, query) == 0) -> choose(top)
             typedHistory.isNotEmpty() -> model.startFromHistory(typedHistory.first())
         }
@@ -235,25 +258,25 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                         }
                     }
                 }
-                if (model.categories.isNotEmpty()) {
+                if (forYou.all.isNotEmpty()) {
                     item {
                         Section("Explore") {
-                            TextButton(onClick = { allCategories = !allCategories }) {
+                            if (forYou.rest.isNotEmpty()) TextButton(onClick = { allCategories = !allCategories }) {
                                 Text(tr(if (allCategories) "Show less" else "Show all"))
                             }
                         }
                     }
-                    val shown = if (allCategories) model.categories else model.categories.take(8)
+                    val shown = if (allCategories) forYou.all else forYou.first
                     items(shown.chunked(2)) { pair ->
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (item in pair) {
-                                Surface(onClick = { model.showCategory(item) }, modifier = Modifier.weight(1f),
+                                Surface(onClick = { explore(item) }, modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                                     Row(Modifier.heightIn(min = 52.dp).padding(10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Icon(categoryIcon(item.label), null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Icon(exploreIcon(item), null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
                                         Text(tr(item.label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                     }
                                 }
@@ -289,6 +312,10 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                         }
                     }
                 }
+                if (addonTyped != null) item(key = addonTyped.key) {
+                    Entry(tr(addonTyped.label), addonIcon(addonTyped.addon), tr(addonTyped.subtitle),
+                        onClick = { openAddon(addonTyped) })
+                }
                 if (suggested.isNotEmpty()) {
                     items(suggested, key = { "cat:" + it.id }) { c ->
                         Entry(tr(c.label), categoryIcon(c.label), tr("The best ones in this area"),
@@ -299,7 +326,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                     Notice("Offline. Showing stops saved on this device.", "Retry") { model.searchAttempt++ }
                 }
                 if (!model.searchBusy && results != null && shownResults.isEmpty() && nearby.isEmpty() && saved.isEmpty() &&
-                    typedHistory.isEmpty() && !results.offline) item {
+                    typedHistory.isEmpty() && addonTyped == null && !results.offline) item {
                     Notice("No results found", "Choose on map") { model.chooseOnMap(search) }
                 }
                 items(shownResults) { place ->
@@ -317,6 +344,11 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
             }
         }
     }
+}
+
+private fun exploreIcon(item: ExploreItem) = when (item) {
+    is ExploreItem.Places -> categoryIcon(item.label)
+    is ExploreItem.Addon -> addonIcon(item.addon)
 }
 
 private fun savedIcon(role: String) = when (role) {

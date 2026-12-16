@@ -199,6 +199,14 @@ object SportsTrips {
     fun swissDay(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZURICH).toLocalDate().toString()
 }
 
+/**
+ * What a [SportsTripRequest] asks the sheet for: a journey's way ([JOURNEY]: both ends given), or a place of an ordinary place
+ * card or a long press (src/extensions/ski/index.ts, mtb/index.ts: "Ski route", "Ski here" / "Ride here" and the start-here
+ * buttons): the route [TO_PLACE] it (from you, when you are in the area, else the start is picked next), or [FROM_PLACE] it
+ * (the end is picked next).
+ */
+enum class TripRole { JOURNEY, TO_PLACE, FROM_PLACE }
+
 /** A journey's way on skis or by bike for the sports sheet to open (its `trip` parameter): a new `id` each time. */
 data class SportsTripRequest(
     val id: Long,
@@ -210,4 +218,21 @@ data class SportsTripRequest(
     val toTitle: String,
     /** Ski down / Ride down: no lift ridden down. */
     val downOnly: Boolean,
-)
+    /** A place's route instead of a journey's way: then `from` and `to` are both the place and `areaId` may be empty (the sheet picks the area). */
+    val role: TripRole = TripRole.JOURNEY,
+) {
+    companion object {
+        private val ids = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+
+        /** A new id for a request made here (never the same twice). */
+        fun nextId(): Long = ids.incrementAndGet()
+
+        /** The way to a place of an ordinary place card or a long press: from you if you are in the area, else a start to pick. */
+        fun toPlace(bike: Boolean, at: LngLat, title: String, areaId: String = "", id: Long = nextId()) =
+            SportsTripRequest(id, bike, areaId, at, title, at, title, downOnly = false, role = TripRole.TO_PLACE)
+
+        /** The way from a place of an ordinary place card or a long press: the end is picked next. */
+        fun fromPlace(bike: Boolean, at: LngLat, title: String, areaId: String = "", id: Long = nextId()) =
+            SportsTripRequest(id, bike, areaId, at, title, at, title, downOnly = false, role = TripRole.FROM_PLACE)
+    }
+}

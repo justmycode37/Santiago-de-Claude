@@ -281,7 +281,9 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
         }
         if (!change.missingPath && wait != null && wait.seconds >= 120) Text(waitMessage(wait),
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        if (!change.missingPath && !samePoint && actions.onStationWalk != null) {
+        val walkBoarding = actions.onStationWalkBoarding
+        val boardingCoaches = LocalBoardingStrips.current?.coaches
+        if (!change.missingPath && !samePoint && (actions.onStationWalk != null || walkBoarding != null)) {
             val context = LocalContext.current.applicationContext
             var supported by remember(before, after) { mutableStateOf(false) }
             LaunchedEffect(context, before, after) {
@@ -293,7 +295,10 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
                     false
                 }
             }
-            if (supported) AssistChip(onClick = { actions.onStationWalk.invoke(before, after) },
+            if (supported) AssistChip(onClick = {
+                    if (walkBoarding != null) walkBoarding(before, after, boardingCoaches?.get(change.after.index))
+                    else actions.onStationWalk?.invoke(before, after)
+                },
                 label = { Text(tr("3D view")) },
                 leadingIcon = { Icon(Icons.Default.ViewInAr, null, Modifier.size(17.dp)) })
         }

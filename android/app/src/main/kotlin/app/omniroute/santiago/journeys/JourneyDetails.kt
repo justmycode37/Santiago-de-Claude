@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertKind
@@ -45,6 +46,13 @@ data class JourneyActions(
     val onOverview: (() -> Unit)? = null,
     val onFollowVehicle: ((RideLeg) -> Unit)? = null,
     val onStationRoute: ((String, StationPoint, StationPoint) -> Unit)? = null,
+    /** Coach order and crowding at each train's boarding stop, inline in the ride. Null: not shown. */
+    val boarding: BoardingFormationSource? = null,
+    /** Opens the station 3D view at a boarding platform with the coaches the ride's strip shows (null: none known). */
+    val onPlatform3D: ((Quay, BoardingCoaches?) -> Unit)? = null,
+    /** Like [onStationWalk], with the coaches of the train boarded after the change (null: none known); used in
+     *  place of it when set. */
+    val onStationWalkBoarding: ((Quay, Quay, BoardingCoaches?) -> Unit)? = null,
 )
 
 @Composable
@@ -64,6 +72,7 @@ fun JourneyDetails(
     collapsed: Boolean = false,
     onExpand: (() -> Unit)? = null,
     transferMarginS: Int = 0,
+    fare: (@Composable () -> Unit)? = null,
 ) {
     val parts = remember(journey) { journey.parts() }
     val changes = remember(parts) { transfers(parts) }
@@ -101,6 +110,10 @@ fun JourneyDetails(
         onExpand?.invoke()
     }
 
+    val coachMap = rememberBoardingCoachMap(journey.id)
+    val strips = remember(collapsed, coachMap) { BoardingStrips(active = !collapsed, coaches = coachMap) }
+
+    CompositionLocalProvider(LocalBoardingStrips provides strips) {
     Column(modifier.fillMaxWidth()) {
         if (collapsed && focusedLeg >= 0 && focusedLeg in previewLegs(parts)) {
             StepPreview(journey, parts, focusedLeg, focusedStep, preview, overview, onExpand)
@@ -212,6 +225,9 @@ fun JourneyDetails(
                     }
                 }
             }
+            if (fare != null && rides.isNotEmpty()) item(key = "fare") {
+                fare()
+            }
             if (journey.walkS > 0 && rides.isNotEmpty() && !journey.unknownWalk) item(key = "walking") {
                 HorizontalDivider(color = colors.outlineVariant)
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -223,5 +239,6 @@ fun JourneyDetails(
                 }
             }
         }
+    }
     }
 }

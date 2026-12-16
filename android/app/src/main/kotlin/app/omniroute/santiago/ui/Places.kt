@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -27,6 +28,10 @@ import app.omniroute.santiago.map.lookupStop
 import app.omniroute.santiago.map.nearestStops
 import app.omniroute.santiago.places.*
 import app.omniroute.santiago.search.*
+import app.omniroute.santiago.sports.LngLat
+import app.omniroute.santiago.sports.PlaceAction
+import app.omniroute.santiago.sports.SportsPlaceActions
+import app.omniroute.santiago.sports.SportsRepository
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.storage.*
 import java.io.IOException
@@ -56,6 +61,18 @@ internal fun PlaceSheet(model: Planner, place: Place, modifier: Modifier = Modif
         here != null -> metres(here, place.pos).roundToInt()
         place.hasDistM() -> place.distM
         else -> null
+    }
+    // ski and bike buttons (src/extensions/ski, mtb): only for the add-ons switched on, a place in their areas, and not while a
+    // start or a saved place is being picked
+    val ski = model.settings.addons["ski"] == true
+    val bike = model.settings.addons["mtb"] == true
+    val pin = remember(place.pos) { place.kind == PlaceKind.PLACE_KIND_COORD } // (still a pin when its address is found)
+    val tripStart = model.origin?.takeIf { it.hasPos() }?.pos?.let { LngLat(it.lon, it.lat) }
+    val you = here?.let { LngLat(it.lon, it.lat) }
+    val picking = step != null
+    val sports by produceState<List<PlaceAction>>(emptyList(), place.pos, pin, ski, bike, picking, tripStart, you) {
+        value = if (picking || !place.hasPos() || !(ski || bike)) emptyList()
+        else SportsPlaceActions.forPlace(SportsRepository.of(context), ski, bike, LngLat(place.pos.lon, place.pos.lat), pin, tripStart, you)
     }
     val photo = remember(info) { placePhoto(info.image, info.logo) }
     var photoShown by rememberSaveable(place.id, place.name) { mutableStateOf(false) }
@@ -95,6 +112,15 @@ internal fun PlaceSheet(model: Planner, place: Place, modifier: Modifier = Modif
                 Icon(Icons.Rounded.TripOrigin, null, Modifier.size(17.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(tr(if (step?.start == true) "Directions" else "Start here"), maxLines = 1)
+            }
+            for (action in sports) OutlinedButton({
+                model.push(Panel.Addon(action.addon, sportsTrip = action.request(LngLat(place.pos.lon, place.pos.lat),
+                    place.name.ifBlank { "Dropped pin" })))
+            }) {
+                if (action.bike) Icon(Icons.AutoMirrored.Rounded.DirectionsBike, null, Modifier.size(17.dp))
+                else Icon(Icons.Rounded.DownhillSkiing, null, Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(tr(action.label), maxLines = 1)
             }
             if (phone != null) OutlinedButton({ model.send(Effect.Browse(phone)) }) {
                 Icon(Icons.Rounded.Call, null, Modifier.size(17.dp))

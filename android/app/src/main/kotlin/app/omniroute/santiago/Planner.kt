@@ -131,6 +131,7 @@ internal class Planner @JvmOverloads constructor(
     var travelOptions by mutableStateOf<PlanOptions?>(null)
     var highlightedLeg by mutableStateOf<Int?>(null)
     var satellite by mutableStateOf(false)
+    var terrainOpen by mutableStateOf(false)
     var center by mutableStateOf(coord(46.948, 7.4474))
     var zoom by mutableDoubleStateOf(13.0)
     var bearing by mutableDoubleStateOf(0.0)
@@ -285,6 +286,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun push(next: Panel) {
+        terrainOpen = false
         explorer.close()
         if (next is Panel.Addon && next.id in setOf("events", "places")) settings.toggleOverlays(true)
         if (panel != next) stack.add(next)
@@ -328,6 +330,7 @@ internal class Planner @JvmOverloads constructor(
             else -> Unit
         }
         if (panel is Panel.Search) pins = searchReply?.items.orEmpty()
+        (panel as? Panel.Info)?.let { pins = listOf(it.place) }
         if (old is Panel.TripInfo || old == Panel.Details || old is Panel.Station || old is Panel.Board) {
             if (panel == Panel.Results || panel == Panel.Details) move(fit = true)
             else if (panel is Panel.Board) move((panel as Panel.Board).station.pos, maxOf(zoom, 15.5))
@@ -680,6 +683,12 @@ internal class Planner @JvmOverloads constructor(
         if (seconds != null) settings.rememberTimeMode(arrive)
         if (panel == Panel.Time) back()
         if (destination != null) route()
+    }
+
+    fun openTerrain() {
+        if (panel == Panel.Menu) back()
+        gesture()
+        terrainOpen = true
     }
 
     fun selectMap(satellite: Boolean) {

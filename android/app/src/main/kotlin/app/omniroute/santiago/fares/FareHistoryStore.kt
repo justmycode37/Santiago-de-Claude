@@ -122,7 +122,14 @@ internal class FareHistoryStore(
             val targetFare = if (preserveExistingFaresWhenBlank && cleanedFare == null) existing.fare else cleanedFare
             val targetHalf = if (preserveExistingFaresWhenBlank && cleanedHalf == null) existing.halfFare else cleanedHalf
             val targetSections = existing.sections.ifEmpty { extracted.sections }
-            if (existing.fare == targetFare && existing.halfFare == targetHalf && existing.sections == targetSections) {
+            if (existing.fare == targetFare && existing.halfFare == targetHalf) {
+                // The same fares: "Trip already saved", as on the web. A record saved before without its public
+                // timetable sections gets them, so later lookups from Trip history can price it.
+                if (existing.sections != targetSections) {
+                    val backfilled = current.toMutableList()
+                    backfilled[existingIndex] = existing.copy(sections = targetSections)
+                    if (!writeTrips(backfilled)) return ConfirmOutcome.UNAVAILABLE
+                }
                 return ConfirmOutcome.DUPLICATE
             }
             val updated = current.toMutableList()

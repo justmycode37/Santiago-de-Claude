@@ -79,6 +79,9 @@ internal class SportsController(
     var fit by mutableStateOf<Fit?>(null); private set
     private var fitCounter = 0L
     private var user: LngLat? = null
+
+    /** A route to a place asked with no position of yours in the area yet: your first fix in it is the start (as the web add-ons do). */
+    private var startFromYou = false
     private var routeJob: Job? = null
     private var areaJob: Job? = null
 
@@ -101,6 +104,11 @@ internal class SportsController(
 
     fun updateUser(at: LngLat?) {
         user = at
+        if (startFromYou && planning && start == null && end != null && picking == Side.START) {
+            val you = yourPosition() ?: return
+            startFromYou = false
+            setEndpoint(Side.START, you)
+        }
     }
 
     val ends get() = Ends(start, end)
@@ -109,6 +117,7 @@ internal class SportsController(
 
     fun openArea(info: AreaInfo) {
         areaJob?.cancel(); routeJob?.cancel()
+        startFromYou = false
         open = info
         area = repo.cached(sport, info.id)
         areaState = if (area == null) Load.LOADING else Load.READY
@@ -135,6 +144,7 @@ internal class SportsController(
 
     fun closeArea() {
         areaJob?.cancel(); routeJob?.cancel()
+        startFromYou = false
         open = null; area = null; planning = false; start = null; end = null; options = emptyList(); picked = null
         picking = null; note = null; computing = false; status = null; pisteMap = emptyList()
     }
@@ -198,22 +208,44 @@ internal class SportsController(
     }
 
     /**
-     * A journey's way on skis or by bike (Ski down / Ride down, Ski there / Ride there): opens its area and the route from
-     * `from` to `to`, down only when asked. False when the area is not in the list (yet).
+     * A journey's way on skis or by bike (Ski down / Ride down, Ski there / Ride there), or the way to or from a place (a place
+     * card's "Ski route", a long press's "Ski here" / "Ride from here"): opens its area and the route, down only when asked.
+     * A place's route starts from you when you are in the area (else the start is picked next); from a place, the end is picked
+     * next. False when the area is not in the list (yet).
      */
     fun openTrip(r: SportsTripRequest): Boolean {
-        val info = areas.firstOrNull { it.id == r.areaId } ?: return false
+        val info = areas.firstOrNull { it.id == r.areaId } ?: (if (r.role == TripRole.JOURNEY) null else areaOfPlace(r.to)) ?: return false
         if (open?.id != info.id) openArea(info)
+        routeJob?.cancel()
+        startFromYou = false
         planning = true; picking = null; picked = null
-        start = Endpoint(r.fromTitle, r.from, areaId = info.id)
-        end = Endpoint(r.toTitle, r.to, areaId = info.id)
-        downOnly = r.downOnly
-        compute()
+        when (r.role) {
+            TripRole.JOURNEY -> {
+                start = Endpoint(r.fromTitle, r.from, areaId = info.id)
+                end = Endpoint(r.toTitle, r.to, areaId = info.id)
+                downOnly = r.downOnly
+                compute()
+            }
+            TripRole.TO_PLACE -> {
+                start = null; downOnly = false; options = emptyList(); note = null
+                beginRoute(to = Endpoint(r.toTitle, r.to, areaId = info.id))
+                startFromYou = start == null
+            }
+            TripRole.FROM_PLACE -> {
+                end = null; downOnly = false; options = emptyList(); note = null
+                beginRoute(from = Endpoint(r.fromTitle, r.from, areaId = info.id))
+            }
+        }
         return true
     }
 
+    /** The area a place's route is planned in: of those holding it (boxes overlap), the one whose runs and lifts are nearest, of those loaded. */
+    private fun areaOfPlace(at: LngLat): AreaInfo? =
+        areasAt(areasHolding(areas, at), repo.loaded(sport), at.lon, at.lat, REACH_M).firstOrNull()
+
     fun endRoute() {
         routeJob?.cancel()
+        startFromYou = false
         downOnly = false
         planning = false; options = emptyList(); note = null; picking = null; computing = false
     }
@@ -225,6 +257,7 @@ internal class SportsController(
     }
 
     fun setEndpoint(side: Side, e: Endpoint?) {
+        startFromYou = false
         if (side == Side.START) start = e else end = e
         picking = null
         compute()

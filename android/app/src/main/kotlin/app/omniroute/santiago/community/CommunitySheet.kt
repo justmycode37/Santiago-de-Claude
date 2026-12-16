@@ -66,6 +66,9 @@ private const val FIRST_ROWS = 30
  * @param onDirections "Directions" of an event or a place
  * @param onWeb the web version of the screen (for what is not native yet)
  * @param selected a pin the person tapped on the map ("ev:…" or "pl:…"): the sheet opens on it
+ * @param newcomer Settings › "New to Switzerland" (null: the sheet keeps its own saved switch); a change from outside
+ *   is taken over by the sheet's "Events for you"
+ * @param onNewcomer the sheet's own "New to Switzerland" switch was changed: for the app's settings
  */
 @Composable
 fun CommunitySheet(
@@ -78,6 +81,8 @@ fun CommunitySheet(
     onWeb: (eventId: String?, place: Place?) -> Unit,
     modifier: Modifier = Modifier,
     selected: Place? = null,
+    newcomer: Boolean? = null,
+    onNewcomer: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val engine = remember(context) { CommunityEngine.of(context) }
@@ -90,6 +95,8 @@ fun CommunitySheet(
     var visible by rememberSaveable { mutableStateOf(FIRST_ROWS) }
     var openEventId by rememberSaveable { mutableStateOf<String?>(null) }
     var openPlace by remember { mutableStateOf<Place?>(null) }
+    // the search's "Language courses" category: every language course, for as long as this sheet is open (not saved)
+    var languageCategory by rememberSaveable { mutableStateOf(events && CommunityLaunch.takeLanguageCourses()) }
 
     val allEvents by produceState<List<CommunityEvent>?>(null, engine) { value = withContext(Dispatchers.IO) { engine.allEvents() } }
     val credits by produceState("© OpenStreetMap contributors (ODbL 1.0)", engine) {
@@ -109,9 +116,9 @@ fun CommunitySheet(
     val box = remember(bounds) { bounds?.asBox() }
 
     // the events for you, searched and nearest first
-    val rows: List<EventRow> = remember(allEvents, filters, query, centerLat, centerLon) {
+    val rows: List<EventRow> = remember(allEvents, filters, languageCategory, query, centerLat, centerLon) {
         val all = allEvents ?: return@remember emptyList()
-        val effective = if (EventRules.isLanguageQuery(query)) filters.copy(languageCourses = true) else filters
+        val effective = effectiveFilters(filters, languageCategory, query)
         EventRules.search(EventRules.visible(all, effective, engine.now()), query)
             .map { EventRow(it, metersBetween(centerLat, centerLon, it.lat, it.lon)) }
             .sortedBy { it.meters }
@@ -138,7 +145,19 @@ fun CommunitySheet(
         onPlaces(pins)
     }
 
-    fun saveFilters(next: EventFilters) { filters = next; visible = FIRST_ROWS; engine.settings.setFilters(next) }
+    fun saveFilters(next: EventFilters) {
+        val (save, stays) = changeWhileCategory(filters, next, languageCategory)
+        val newcomerChanged = save.newcomer != filters.newcomer
+        languageCategory = stays
+        filters = save; visible = FIRST_ROWS; engine.settings.setFilters(save)
+        if (newcomerChanged) onNewcomer(save.newcomer)
+    }
+    // "New to Switzerland" changed in the app's settings while the sheet is open (or before it took its filters)
+    LaunchedEffect(newcomer) {
+        if (newcomer != null && newcomer != filters.newcomer) {
+            filters = filters.copy(newcomer = newcomer); visible = FIRST_ROWS; engine.settings.setFilters(filters)
+        }
+    }
     fun saveLayers(next: CommunityLayers) { layers = next; engine.settings.setLayers(next) }
 
     val openEvent = openEventId?.let { id -> allEvents?.firstOrNull { it.id == id } }
@@ -205,7 +224,7 @@ fun CommunitySheet(
                         rows = rows, total = rows.size, loaded = allEvents != null,
                         gallery = rows.asSequence().map { it.event }.filter { it.image != null }.take(12).toList(),
                         query = query, onQuery = { query = it; visible = FIRST_ROWS },
-                        filters = filters, onFilters = ::saveFilters,
+                        filters = effectiveFilters(filters, languageCategory, ""), onFilters = ::saveFilters,
                         layerOn = layers.events, onLayer = { saveLayers(layers.with(EVENTS_GROUP, it)) },
                         visibleCount = visible, onMore = { visible += FIRST_ROWS }, onOpen = { openEventId = it.id },
                     )

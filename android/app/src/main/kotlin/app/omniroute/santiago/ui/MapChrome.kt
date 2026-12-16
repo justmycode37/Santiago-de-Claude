@@ -16,6 +16,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,26 +116,52 @@ internal fun PlannerBar(model: Planner, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DockItem(icon: ImageVector, title: String, modifier: Modifier = Modifier, click: () -> Unit) {
-    Column(modifier.clickable(role = Role.Button, onClick = click).heightIn(min = 58.dp).padding(vertical = 7.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
-        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(tr(title), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun DockItem(icon: ImageVector, title: String, stacked: Boolean, modifier: Modifier, click: () -> Unit) {
+    val target = modifier.clickable(role = Role.Button, onClick = click)
+    val label = MaterialTheme.typography.labelMedium
+    if (stacked) {
+        Row(target.heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(title, style = label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    } else {
+        Column(target.heightIn(min = 58.dp).padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+            Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(title, style = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
 @Composable
 internal fun QuickActions(model: Planner, follow: FollowState?, modifier: Modifier = Modifier) {
+    val names = listOf(tr("Departures"), tr("Time"), tr("Saved"), if (follow == null) tr("Add-ons") else tr("Resume"))
+    val label = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
     Surface(modifier, shape = RoundedCornerShape(25.dp), shadowElevation = 5.dp) {
-        Row(Modifier.padding(horizontal = 5.dp)) {
-            DockItem(Icons.Rounded.DepartureBoard, "Departures", Modifier.weight(1f)) { model.push(Panel.Nearby) }
-            DockItem(Icons.Rounded.Schedule, "Time", Modifier.weight(1f)) { model.push(Panel.Time) }
-            DockItem(Icons.Rounded.BookmarkBorder, "Saved", Modifier.weight(1f)) { model.push(Panel.Saved) }
-            if (follow != null) DockItem(Icons.Rounded.Navigation, "Resume", Modifier.weight(1f)) {
-                model.lockPosition = true
-                model.push(Panel.FollowRide)
-            } else DockItem(Icons.Rounded.Extension, "Add-ons", Modifier.weight(1f)) { model.push(Panel.Addons) }
+        BoxWithConstraints(Modifier.padding(horizontal = 5.dp)) {
+            val widths = with(LocalDensity.current) {
+                names.map { maxOf(48.dp.toPx(), measurer.measure(it, label, maxLines = 1).size.width + 12.dp.toPx()) }
+            }
+            val stacked = widths.sum() > constraints.maxWidth
+            val share = ((constraints.maxWidth - widths.sum()) / 4f).coerceAtLeast(0f)
+            Column {
+                for (row in 0..(if (stacked) 1 else 0)) Row(verticalAlignment = Alignment.CenterVertically) {
+                    fun cell(i: Int) = Modifier.weight(if (stacked) 1f else widths[i] + share)
+                    if (row == 0) {
+                        DockItem(Icons.Rounded.DepartureBoard, names[0], stacked, cell(0)) { model.push(Panel.Nearby) }
+                        DockItem(Icons.Rounded.Schedule, names[1], stacked, cell(1)) { model.push(Panel.Time) }
+                    }
+                    if (!stacked || row == 1) {
+                        DockItem(Icons.Rounded.BookmarkBorder, names[2], stacked, cell(2)) { model.push(Panel.Saved) }
+                        if (follow != null) DockItem(Icons.Rounded.Navigation, names[3], stacked, cell(3)) {
+                            model.lockPosition = true
+                            model.push(Panel.FollowRide)
+                        } else DockItem(Icons.Rounded.Extension, names[3], stacked, cell(3)) { model.push(Panel.Addons) }
+                    }
+                }
+            }
         }
     }
 }
@@ -143,6 +171,7 @@ internal fun MapButtons(model: Planner, modifier: Modifier = Modifier, room: Int
     val palette = MaterialTheme.colorScheme
     val extras = model.settings.addons
     val follow = model.panel == Panel.FollowRide
+    val trail = (model.panel as? Panel.Addon)?.id in setOf("hiking", "mtb", "ski")
     Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (room > 2 && abs(model.bearing) > 2 && abs(model.bearing) < 358) {
             Surface(onClick = { model.faceForward = false; model.move(direction = 0.0) },
@@ -154,11 +183,14 @@ internal fun MapButtons(model: Planner, modifier: Modifier = Modifier, room: Int
         }
         if (room > 1) Surface(shape = RoundedCornerShape(24.dp), shadowElevation = 4.dp) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (room >= 3 && extras["ar"] == true) {
+                if (trail) {
+                    ActionIcon(Icons.Rounded.Terrain, "3D terrain") { model.openTerrain() }
+                    HorizontalDivider(Modifier.width(25.dp))
+                } else if (room >= 4 && extras["ar"] == true) {
                     ActionIcon(Icons.Rounded.PhotoCamera, "Camera") { model.push(Panel.Addon("ar")) }
                     HorizontalDivider(Modifier.width(25.dp))
                 }
-                if (room >= 3) {
+                if (room >= 3 && !trail) {
                     IconButton(onClick = {
                         model.gesture()
                         model.move(level = if (model.tilt < 10) maxOf(model.zoom, 15.0) else null,
@@ -204,6 +236,7 @@ internal fun Menu(model: Planner, modifier: Modifier = Modifier) {
                         Icon(Icons.Rounded.Train, null, Modifier.size(18.dp))
                     })
             }
+            Entry(tr("3D terrain"), Icons.Rounded.Terrain, onClick = model::openTerrain)
             val events = settings.addons["events"] == true
             val places = settings.addons["places"] == true
             if (events || places) {

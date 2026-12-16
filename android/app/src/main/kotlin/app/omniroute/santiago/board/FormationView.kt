@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.ui.tr
 import kante.v1.Occupancy
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TrainFormationCard(
     formationState: FormationLoadState,
@@ -64,6 +67,14 @@ internal fun TrainFormationCard(
     onToggleWheelchair: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Inline in a journey's ride (no outer margin, tighter padding); the sheet keeps the default. */
+    compact: Boolean = false,
+    /** The crowding forecast is still being asked for (the public station board). */
+    crowdLoading: Boolean = false,
+    /** The crowding forecast could not be asked for (no answer): not the same as none for this train. */
+    crowdFailed: Boolean = false,
+    /** Asks for the forecast again after [crowdFailed]; null: no button. */
+    onRetryCrowd: (() -> Unit)? = null,
 ) {
     val palette = rememberBoardPalette()
     val coaches = stopView.coaches ?: stopView.unplacedCoaches
@@ -81,19 +92,21 @@ internal fun TrainFormationCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(14.dp),
+            .padding(horizontal = if (compact) 0.dp else 16.dp, vertical = if (compact) 2.dp else 6.dp),
+        shape = RoundedCornerShape(if (compact) 10.dp else 14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(if (compact) 10.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
         ) {
             // Single-line quiet state when neither formation nor crowding is published for this train.
             if (!isLoading &&
                 coaches == null &&
                 !hasOccupancy &&
+                !crowdLoading &&
+                !crowdFailed &&
                 stopView.sectors.isEmpty() &&
                 !isFailed &&
                 pending == null
@@ -182,9 +195,10 @@ internal fun TrainFormationCard(
             if (coaches != null) {
                 val pickResult = coachesFor(coaches, selectedClass, wheelchairRequired)
 
-                Row(
+                // (wraps at large text sizes instead of pushing chips off screen)
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     FilterChip(
                         selected = selectedClass == 1,
@@ -296,6 +310,23 @@ internal fun TrainFormationCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OccupancyMeter(occupancy = occupancy, compact = false)
+                }
+            } else if (crowdFailed || (crowdLoading && !isLoading)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = tr(if (crowdLoading) "Loading crowding…" else "Crowding couldn’t be loaded"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // (one button at a time: the coach order's own retry already asks for both)
+                    if (!crowdLoading && onRetryCrowd != null && !isFailed && pending == null) {
+                        TextButton(onClick = onRetryCrowd) { Text(text = tr("Try again")) }
+                    }
                 }
             } else if (!isLoading) {
                 Text(

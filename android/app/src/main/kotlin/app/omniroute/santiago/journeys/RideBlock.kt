@@ -286,10 +286,15 @@ private fun RideSection(
             if (part.cancelled) Notice(tr("Cancelled"), severe = true)
             if (previous == null && !onboard) BoardingFacts(part.first, stepFree)
             RideLine(part.first, part.index, actions)
+            // (the strip shows the boarding stop's forecast itself)
+            val boardable = remember(part) { part.boardingTrain() != null }
+            val strip = previous == null && !onboard && actions.boarding != null && boardable
+            if (strip) BoardingStrip(part, actions)
+            val crowd = part.from.hasOccupancy() && !strip
             // Through trains can change line or headsign. Offer one follow
             // action for the first leg and keep each line's details and map.
             val onVehicle = actions.onFollowVehicle?.takeIf { follow && part.first.tripId.isNotBlank() }
-            if (onVehicle != null || part.from.hasOccupancy()) {
+            if (onVehicle != null || crowd) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     itemVerticalAlignment = Alignment.CenterVertically) {
                     if (onVehicle != null) {
@@ -300,7 +305,7 @@ private fun RideSection(
                             Text(tr("Follow vehicle"), Modifier.weight(1f, fill = false))
                         }
                     }
-                    if (part.from.hasOccupancy()) OccupancySummary(part.from.occupancy)
+                    if (crowd) OccupancySummary(part.from.occupancy)
                 }
             }
             val headway = legs.firstOrNull { it.headwayS > 0 }?.headwayS

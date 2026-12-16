@@ -48,6 +48,12 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                 Entry(tr("Saved places"), Icons.Rounded.Star, onClick = { model.push(Panel.Saved) })
                 Entry(tr("Add-ons"), Icons.Rounded.Extension, onClick = { model.push(Panel.Addons) })
             }
+            Group {
+                app.omniroute.santiago.fares.HalfFareSetting()
+                Toggle("New to Switzerland", prefs.newcomer, icon = Icons.Rounded.Explore) {
+                    settings.update(prefs.copy(newcomer = it))
+                }
+            }
             Section("Map")
             Group {
                 Toggle("Live vehicles", prefs.liveVehicles, "Show trains, buses and trams moving on the map.") {
@@ -80,7 +86,7 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                 if (model.library.recents.isNotEmpty())
                     Entry(tr("Clear search history"), Icons.Rounded.History, onClick = { clear = true })
                 if (settings.addons["fares"] == true) {
-                    Toggle("Trip history", prefs.fareTracking, "Keep station pairs on this device for the fare optimizer.") {
+                    Toggle("Trip history", prefs.fareTracking, "Save rides you confirm on this device for fare suggestions.") {
                         settings.update(prefs.copy(fareTracking = it))
                     }
                 }

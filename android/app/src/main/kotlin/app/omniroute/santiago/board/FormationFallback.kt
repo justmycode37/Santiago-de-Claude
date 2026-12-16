@@ -611,19 +611,37 @@ internal suspend fun loadStationboardOccupancy(
     crowdCache: PublicAnswerCache<Occupancy> = SharedPublicCaches.crowds,
     noneCache: PublicAnswerCache<Boolean> = SharedPublicCaches.noCrowd,
     clockMs: () -> Long = { System.currentTimeMillis() },
-): Occupancy? {
+): Occupancy? = loadStationboardCrowd(
+    publicSource, uic, depSec, trainNumber, lineLabel, platformRef, crowdCache, noneCache, clockMs,
+).occupancy
+
+/** A station-board forecast, or why there is none: [failed] the board could not be asked (try again), else none. */
+internal data class StationboardCrowd(val occupancy: Occupancy?, val failed: Boolean)
+
+/** [loadStationboardOccupancy] that tells a failed ask (`crowdFailed` on the web) from no forecast for the train. */
+internal suspend fun loadStationboardCrowd(
+    publicSource: PublicTrainSource,
+    uic: String,
+    depSec: Long,
+    trainNumber: String?,
+    lineLabel: String?,
+    platformRef: String?,
+    crowdCache: PublicAnswerCache<Occupancy> = SharedPublicCaches.crowds,
+    noneCache: PublicAnswerCache<Boolean> = SharedPublicCaches.noCrowd,
+    clockMs: () -> Long = { System.currentTimeMillis() },
+): StationboardCrowd {
     val key = "$uic|$depSec|${trainNumber.orEmpty()}|${lineLabel.orEmpty()}"
     val now = clockMs()
-    crowdCache.get(key, now)?.let { return it }
-    if (noneCache.get(key, now) == true) return null
+    crowdCache.get(key, now)?.let { return StationboardCrowd(it, failed = false) }
+    if (noneCache.get(key, now) == true) return StationboardCrowd(null, failed = false)
     val board = try {
         publicSource.stationboard(uic, depSec)
     } catch (ce: kotlinx.coroutines.CancellationException) {
         throw ce
     } catch (_: Throwable) {
         null
-    } ?: return null
+    } ?: return StationboardCrowd(null, failed = true)
     val hit = matchStationboardOccupancy(board, trainNumber, depSec, lineLabel, platformRef)
     if (hit != null) crowdCache.put(key, hit, FORMATION_CACHE_TTL_MS, clockMs()) else noneCache.put(key, true, FORMATION_CACHE_TTL_MS, clockMs())
-    return hit
+    return StationboardCrowd(hit, failed = false)
 }

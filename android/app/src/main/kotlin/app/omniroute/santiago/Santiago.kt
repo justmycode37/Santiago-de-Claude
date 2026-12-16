@@ -55,6 +55,7 @@ import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.ui.*
 import app.omniroute.santiago.intro.Introduction
 import app.omniroute.santiago.transfers.stationPoint
+import app.omniroute.santiago.terrain.TerrainScreen
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
@@ -70,6 +71,14 @@ internal fun Santiago(model: Planner, dark: Boolean) {
     val settings = model.settings
     val prefs = settings.prefs
     val follow by Follow.state.collectAsStateWithLifecycle()
+    // The window manager honors this flag only while the activity is visible.
+    // A second Activity (for example the classic map) keeps its own policy.
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (follow != null) DisposableEffect(view) {
+        val previous = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = previous }
+    }
     RefreshVisiblePlan(model, follow)
     val application = LocalContext.current.applicationContext
     val shortcuts = remember(model.library.recents, model.library.places, prefs.searchHistory) {
@@ -188,6 +197,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
     val home = panel == null && !enteringPin
     val showBar = home || panel == Panel.Results || exploring
     var barHeight by remember { mutableStateOf(104.dp) }
+    var dockHeight by remember { mutableStateOf(82.dp) }
     var sportsHeight by remember { mutableStateOf(0.dp) }
     var mapTap by remember(addon) { mutableStateOf<SportsMapTap?>(null) }
     var skiFrom by remember(addon) { mutableStateOf<Place?>(null) }
@@ -251,14 +261,20 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         val navigation = system.calculateBottomPadding()
         val usable = (maxHeight - status - navigation).coerceAtLeast(100.dp)
         val compact = maxWidth > 650.dp && maxWidth > maxHeight
+        // In landscape keep the list beside the map. Reducing the map's viewport also
+        // makes route fitting, taps and viewport searches use only the visible region.
+        val side = compact && !enteringPin && !exploring && panel != null && !sports && model.sheetFraction > .18f
+        val pane = if (side) minOf(maxWidth * .46f, 425.dp) else 0.dp
+        val inset = if (side) pane + system.calculateStartPadding(androidx.compose.ui.platform.LocalLayoutDirection.current)
+            else 0.dp
         val top = when {
             enteringPin -> 68.dp
             showBar -> barHeight + 18.dp
             else -> 0.dp
         }
         val sheet = when {
-            exploring -> 0.dp
-            home -> 82.dp
+            exploring || side -> 0.dp
+            home -> dockHeight
             sports -> sportsHeight
             enteringPin -> 0.dp
             panel == Panel.Results || panel == Panel.Details ->
@@ -272,7 +288,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
             SantiagoMap(
                 state = mapState, explorer = model.explorer, selectedPlace = (panel as? Panel.Addon)?.selected ?: (panel as? Panel.Info)?.place,
                 platformStationId = (panel as? Panel.Board)?.station?.id, selectedPlatform = (panel as? Panel.Board)?.filter,
-                modifier = Modifier.fillMaxSize(), dark = dark, satellite = model.satellite,
+                modifier = Modifier.padding(start = inset).fillMaxSize(), dark = dark, satellite = model.satellite,
                 origin = if (sports) skiFrom else model.origin, destination = if (sports) skiTo else model.destination,
                 journey = if (sports || hiking) null else guidance?.journey ?: model.active,
                 trip = model.trip.takeIf { panel is Panel.TripInfo },
@@ -300,13 +316,14 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         }
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             val floatingWidth = if (compact) 375.dp else 520.dp
-            val bar = Modifier.align(if (compact) Alignment.TopStart else Alignment.TopCenter)
+            val bar = Modifier.align(if (compact) Alignment.TopStart else Alignment.TopCenter).padding(start = pane)
                 .padding(horizontal = 12.dp, vertical = 10.dp).widthIn(max = floatingWidth).fillMaxWidth()
                 .onSizeChanged { barHeight = with(density) { it.height.toDp() } }
             if (exploring) VehicleExplorerCard(model.explorer, model.client, model.live, model.center, mapBounds,
                 fix?.takeIf { it.current }?.point, model::ride, { model.show(it) }, bar)
             else if (showBar) PlannerBar(model, bar)
             if (home && !exploring) QuickActions(model, follow, Modifier.align(Alignment.BottomCenter)
+                .onSizeChanged { dockHeight = with(density) { it.height.toDp() } }
                 .padding(horizontal = 12.dp, vertical = 10.dp).widthIn(max = floatingWidth).fillMaxWidth())
             if (enteringPin) Surface(modifier = Modifier.padding(12.dp).align(Alignment.TopCenter),
                 shape = RoundedCornerShape(25.dp), shadowElevation = 5.dp) {
@@ -328,7 +345,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 else -> null
             }
             if (warning != null && room > 0) Surface(Modifier.align(Alignment.TopCenter)
-                .padding(top = top + 5.dp, start = 16.dp, end = 16.dp),
+                .padding(top = top + 5.dp, start = pane + 16.dp, end = 16.dp),
                 shape = RoundedCornerShape(16.dp), shadowElevation = 5.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr(warning), Modifier.weight(1f, fill = false).padding(12.dp)
@@ -355,7 +372,25 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                     transportTime = next?.let { formatted(it.dep, "HH:mm") }.orEmpty())
             } else if (panel != null && !exploring) {
                 BottomPanel(model, panel, follow, usable,
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheet))
+                    if (side) Modifier.align(Alignment.CenterStart).width(pane).fillMaxHeight()
+                    else Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheet))
+            }
+        }
+        // Retain the map and the open sport or hiking sheet so their selected trail survives.
+        // A separate window also keeps the two OpenGL surfaces from occluding one another.
+        if (model.terrainOpen && !LocalInspectionMode.current) {
+            Dialog(onDismissRequest = { model.terrainOpen = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false, dismissOnClickOutside = false)) {
+                TerrainScreen(model.center, model.zoom, model.bearing, model.satellite,
+                    model.trails, if (sports || hiking) null else guidance?.journey ?: model.active,
+                    guidance?.position ?: fix?.takeIf { it.current }?.point,
+                    onBack = { model.terrainOpen = false }, modifier = Modifier.fillMaxSize(),
+                    initialPitch = model.tilt.takeIf { it > 10.0 } ?: 55.0,
+                    onSatelliteChange = model::selectMap,
+                    onCameraChange = { point, zoom, heading ->
+                        model.move(point, zoom, heading, model.tilt, animate = false)
+                    })
             }
         }
     }
@@ -424,7 +459,8 @@ private fun BottomPanel(model: Planner, panel: Panel, follow: FollowState?, heig
                                     ?: place?.let { ClassicTarget.Destination(it.pos.lat, it.pos.lon, it.name) }
                                 model.classic(ClassicHandoff.fragment(target))
                             }, modifier = content,
-                            selected = panel.selected)
+                            selected = panel.selected, newcomer = model.settings.prefs.newcomer,
+                            onNewcomer = { model.settings.update(model.settings.prefs.copy(newcomer = it)) })
                         else -> Unit
                     }
                     else -> Unit

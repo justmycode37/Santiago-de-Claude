@@ -230,6 +230,7 @@ of trails || Trails || de sentiers || di sentieri
     /** 3D terrain view, opening hours and place photos. */
     const val TERRAIN: String = """
 # 3D terrain
+3D terrain || 3D-Gelände || Relief en 3D || Terreno 3D
 3D terrain view. Drag to move, pinch to zoom, twist to turn, drag two fingers up or down to tilt. || 3D-Geländeansicht. Zum Verschieben ziehen, zum Zoomen die Finger zusammenziehen, zum Drehen mit zwei Fingern drehen, zum Neigen zwei Finger nach oben oder unten ziehen. || Vue 3D du terrain. Faites glisser pour déplacer, pincez pour zoomer, tournez pour pivoter, faites glisser deux doigts vers le haut ou le bas pour incliner. || Vista 3D del terreno. Trascina per spostare, pizzica per lo zoom, ruota per girare, trascina due dita in su o in giù per inclinare.
 3D view needs OpenGL ES {1}, which this device does not offer. || Die 3D-Ansicht braucht OpenGL ES {1}, das dieses Gerät nicht bietet. || La vue 3D nécessite OpenGL ES {1}, que cet appareil ne prend pas en charge. || La vista 3D richiede OpenGL ES {1}, che questo dispositivo non supporta.
 The 3D terrain view could not start. || Die 3D-Geländeansicht konnte nicht starten. || La vue 3D du terrain n’a pas pu démarrer. || Impossibile avviare la vista 3D del terreno.

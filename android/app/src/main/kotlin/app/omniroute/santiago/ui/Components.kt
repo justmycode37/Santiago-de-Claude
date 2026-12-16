@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,8 +101,10 @@ internal fun Entry(
 @Composable
 internal fun Toggle(title: String, enabled: Boolean, detail: String = "", icon: ImageVector? = null,
                     onChange: (Boolean) -> Unit) {
-    Entry(tr(title), icon, tr(detail), { onChange(!enabled) }) {
-        Switch(enabled, onCheckedChange = null)
+    Box(Modifier.toggleable(value = enabled, role = Role.Switch, onValueChange = onChange)) {
+        Entry(tr(title), icon, tr(detail)) {
+            Switch(enabled, onCheckedChange = null)
+        }
     }
 }
 
