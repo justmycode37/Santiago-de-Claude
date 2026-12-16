@@ -105,7 +105,7 @@ private fun MergeInput.combine(key: String, local: String, web: String): String 
         val defaults = if (key == "app-settings" && lastLocal == null) Preferences().encode() else null
         edits.keys().forEach { field ->
             // During a failed first launch native initially read defaults.
-            if (defaults == null || !defaults.has(field) || defaults.opt(field).toString() != edits.opt(field).toString())
+            if (defaults == null || !defaults.has(field) || defaults.opt(field)?.toString() != edits.opt(field)?.toString())
                 previous.put(field, edits.get(field))
         }
         previous.toString()

@@ -86,6 +86,22 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         }
     }
 
+    // swisstopo while the engine is out: asked only after the tap, for the typed text alone; forgotten when it changes
+    val language = model.settings.language
+    var swisstopoAsked by remember(query, model.searchArea, model.searchAttempt, language, cat) { mutableStateOf(0) }
+    val swisstopo by produceState<SwisstopoState>(SwisstopoState.Idle, swisstopoAsked, query, model.searchArea) {
+        if (swisstopoAsked == 0) { value = SwisstopoState.Idle; return@produceState }
+        value = SwisstopoState.Busy
+        value = try {
+            SwisstopoState.Done(searchSwisstopo(query, language, model.searchArea)
+                .filter { p -> shownResults.none { samePlace(it, p) } })
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            SwisstopoState.Failed
+        }
+    }
+
     /** An add-on's category: its sheet, on the map (the language courses: the events sheet showing them). */
     fun openAddon(item: ExploreItem.Addon) {
         keyboard?.hide()
@@ -306,7 +322,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                 if (typedHistory.isNotEmpty()) {
                     items(typedHistory, key = { "recent:" + it.id }) { rec ->
                         val to = rec.destination
-                        Entry(to?.name ?: tr(rec.label), Icons.Rounded.History, to?.detail.orEmpty(),
+                        Entry(to?.displayName() ?: tr(rec.label), Icons.Rounded.History, to?.detail.orEmpty(),
                             onClick = { model.startFromHistory(rec) }) {
                             if (to != null) FillIcon { fill(to) }
                         }
@@ -322,8 +338,21 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                             onClick = { keyboard?.hide(); SearchFill.clear(); model.showCategory(c) })
                     }
                 }
-                if (results?.offline == true) item {
-                    Notice("Offline. Showing stops saved on this device.", "Retry") { model.searchAttempt++ }
+                if (results?.offline == true) item(key = "outage") {
+                    Notice(if (listCategory != null) "Search is unavailable. Showing only places of this kind saved on this device."
+                        else "Search is unavailable. Showing only stops and map places saved on this device.", "Retry") {
+                        model.searchAttempt++
+                    }
+                }
+                if (results?.offline == true && results.swisstopo && listCategory == null) item(key = "swisstopo") {
+                    SwisstopoOffer(swisstopo) { swisstopoAsked++ }
+                }
+                val fromSwisstopo = (swisstopo as? SwisstopoState.Done)?.items.orEmpty()
+                if (fromSwisstopo.isNotEmpty()) {
+                    item { Section("From swisstopo") }
+                    items(fromSwisstopo, key = { "swisstopo:" + it.id }) { place ->
+                        ResultRow(place, choose = { choose(place) }, inspect = { model.show(place) }, fill = { fill(place) })
+                    }
                 }
                 if (!model.searchBusy && results != null && shownResults.isEmpty() && nearby.isEmpty() && saved.isEmpty() &&
                     typedHistory.isEmpty() && addonTyped == null && !results.offline) item {
@@ -368,9 +397,35 @@ private fun ResultRow(place: Place, choose: () -> Unit, inspect: () -> Unit, fil
         if (place.detail.isNotBlank() && place.detail != place.name) add(place.detail)
         if (place.hasDistM()) add(distanceLabel(place.distM))
     }.joinToString(" \u00b7 ")
-    Entry(place.name, placeIcon(place), description, choose) {
+    Entry(place.displayName(), placeIcon(place), description, choose) {
         if (fill != null) FillIcon(fill)
         ActionIcon(if (place.isStation) Icons.Rounded.DepartureBoard else Icons.Rounded.Info,
             if (place.isStation) "Departures" else "Details", true, inspect)
+    }
+}
+
+internal sealed interface SwisstopoState {
+    data object Idle : SwisstopoState
+    data object Busy : SwisstopoState
+    data object Failed : SwisstopoState
+    data class Done(val items: List<Place>) : SwisstopoState
+}
+
+/** "Search with swisstopo": what goes out, said before the tap. */
+@Composable
+private fun SwisstopoOffer(state: SwisstopoState, ask: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        when (state) {
+            SwisstopoState.Busy -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            is SwisstopoState.Done -> if (state.items.isEmpty()) Muted(tr("swisstopo found nothing for this text."))
+            else -> OutlinedButton(onClick = ask) {
+                Icon(Icons.Rounded.Search, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr(if (state == SwisstopoState.Failed) "Try swisstopo again" else "Search with swisstopo"))
+            }
+        }
+        if (state !is SwisstopoState.Done) Muted(tr(if (state == SwisstopoState.Failed) "swisstopo did not answer."
+            else "Only the text you typed is sent to swisstopo (geo.admin.ch). Not your location, saved places or history."))
     }
 }

@@ -536,7 +536,8 @@ internal class Planner @JvmOverloads constructor(
         query = text.take(200)
         category = null
         searchArea = null
-        searchNear = fix?.takeIf { it.current && it.point.inSwitzerland() && metres(it.point, center) < 5000 }?.point ?: center
+        searchNear = searchOrigin(center, bounds, fix?.takeIf { it.current }?.point, origin,
+            pickingDestination = !start && role == null)
         searchReply = null
         searchBusy = false
         pins = emptyList()
@@ -555,10 +556,10 @@ internal class Planner @JvmOverloads constructor(
     suspend fun performSearch() {
         val text = query.trim()
         val cat = category ?: matchCategory(categories, text)
-        searchBusy = false
-        searchReply = null
-        if (cat == null && text.isBlank()) return
-        searchBusy = true
+        searchReply = if (cat == null) searchReply?.narrowed(text, searchArea) else null
+        pins = searchReply?.items.orEmpty()
+        searchBusy = cat != null || text.isNotBlank()
+        if (!searchBusy) return
         try {
             if (category == null) delay(180)
             val result = lookup(client, getApplication(), if (category == null && cat != null) "" else text,

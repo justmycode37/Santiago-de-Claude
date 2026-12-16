@@ -4,10 +4,8 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import kante.v1.BBox
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
+import app.omniroute.santiago.network.boundedText
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -15,16 +13,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import okhttp3.ResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
 
 /** Remote data source for Switzerland's signed hiking trails and terrain elevation profiles. */
@@ -177,7 +171,7 @@ class SwisstopoHikingApi(
             .header("User-Agent", USER_AGENT)
             .get()
             .build()
-        return executeBounded(request, maxBytes)
+        return client.boundedText(request, maxBytes)
     }
 
     private suspend fun executePost(url: String, body: RequestBody, maxBytes: Long): String {
@@ -187,36 +181,8 @@ class SwisstopoHikingApi(
             .header("User-Agent", USER_AGENT)
             .post(body)
             .build()
-        return executeBounded(request, maxBytes)
+        return client.boundedText(request, maxBytes)
     }
-
-    private suspend fun executeBounded(request: Request, maxBytes: Long): String =
-        withContext(Dispatchers.IO) {
-            suspendCancellableCoroutine { cont ->
-                val call = client.newCall(request)
-                cont.invokeOnCancellation { call.cancel() }
-                call.enqueue(object : Callback {
-                    override fun onFailure(call: Call, e: IOException) {
-                        if (cont.isActive) cont.resumeWithException(e)
-                    }
-
-                    override fun onResponse(call: Call, response: Response) {
-                        try {
-                            response.use { res ->
-                                if (!res.isSuccessful) {
-                                    throw IOException("swisstopo HTTP ${res.code}")
-                                }
-                                val body = res.body ?: throw IOException("Empty swisstopo response")
-                                val text = readBoundedBodyUtf8(body, maxBytes)
-                                if (cont.isActive) cont.resume(text)
-                            }
-                        } catch (t: Throwable) {
-                            if (cont.isActive) cont.resumeWithException(t)
-                        }
-                    }
-                })
-            }
-        }
 
     companion object {
         const val DEFAULT_BASE_URL = "https://api3.geo.admin.ch/rest/services"
@@ -247,18 +213,6 @@ internal fun isValidFeatureId(featureId: String): Boolean = FEATURE_ID_RE.matche
 
 private fun JSONObject.optCleanString(key: String): String =
     if (isNull(key)) "" else optString(key, "")
-
-private fun readBoundedBodyUtf8(body: ResponseBody, maxBytes: Long): String {
-    val contentLength = body.contentLength()
-    if (contentLength > maxBytes) {
-        throw IOException("Response exceeds limit ($contentLength > $maxBytes bytes)")
-    }
-    val bytes = body.byteStream().use { input ->
-        readBoundedBytes(input, maxBytes)
-            ?: throw IOException("Response exceeds limit ($maxBytes bytes)")
-    }
-    return String(bytes, Charsets.UTF_8)
-}
 
 /** Build the URL-encoded body string for swisstopo `profile.json` (LV95, at most 300 points). */
 internal fun buildProfileFormEncodedString(points: List<HikePoint>): String {

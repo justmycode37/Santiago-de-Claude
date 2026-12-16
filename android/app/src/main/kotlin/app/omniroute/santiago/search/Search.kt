@@ -1,6 +1,7 @@
 package app.omniroute.santiago.search
 
 import android.content.Context
+import app.omniroute.santiago.community.searchCommunity
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.findStops
@@ -70,7 +71,11 @@ internal fun swissGrid(text: String): Place? {
 
 internal data class SearchResults(
     val items: List<Place>,
+    /** The engine did not answer: [items] are only what this device has (its stops, its bundled map places). */
     val offline: Boolean = false,
+    /** While [offline]: the typed text is one swisstopo can answer (an address, town, postcode, mountain, lake), so the
+     * screen offers "Search with swisstopo". Nothing is sent until that is tapped. */
+    val swisstopo: Boolean = false,
     /** The kind of place the text named ("restaurants in Bern", "nächste Apotheke"), when the list is of one. */
     val category: Category? = null,
     /** "restaurants in Bern": the place the list is around. */
@@ -126,7 +131,9 @@ internal suspend fun lookup(
     } catch (e: CancellationException) {
         throw e
     } catch (_: java.io.IOException) {
-        SearchResults(emptyList(), offline = true, category = category)
+        // only the bundled map places that are this kind of place: none (not a guess) when the bundle has no such kind
+        val bundled = bundledPlaces(context, bundleWord(category), center, area, 40)
+        SearchResults(bundledOfKind(category, bundled), offline = true, category = category)
     }
 
     var offline = false
@@ -165,9 +172,58 @@ internal suspend fun lookup(
     val results = answers.toMutableList()
     if (asked.isNotBlank() && !address &&
         (offline || answers.size < 8 || answers.none { it.kind == PlaceKind.PLACE_KIND_STATION })) {
-        for (stop in findStops(context, asked, center)) if (results.none { samePlace(it, stop) }) results.add(stop)
+        for (stop in findStops(context, asked, center)) {
+            if (area != null && !area.holds(stop)) continue
+            if (results.none { samePlace(it, stop) }) results.add(stop)
+        }
     }
-    return SearchResults(rankResults(filled, results, here), offline)
+    if (offline && asked.isNotBlank()) {
+        // the bundled map places near here whose label, name or address has the words; a kind of place typed ("restaurants", "Apotheke"): only bundled places of that kind
+        val (plain, _) = stripNear(asked)
+        val kind = categories.firstOrNull { it.allWords().contains(plain) || folded(it.label) == plain }
+        val bundled = if (kind != null) bundledOfKind(kind, bundledPlaces(context, bundleWord(kind), center, area, 20))
+            else bundledPlaces(context, asked, center, area, 12)
+        for (p in bundled) if (results.none { samePlace(it, p) }) results.add(p)
+    }
+    return SearchResults(rankResults(filled, results, here), offline,
+        swisstopo = offline && swisstopoCanAnswer(text, categories))
+}
+
+/** The bundled map places (public/map-places, on the device) matching [text] near [center], not the events. */
+private suspend fun bundledPlaces(context: Context, text: String, center: Coord, area: BBox?, limit: Int): List<Place> = try {
+    searchCommunity(context, text, center, limit).filter { !it.id.startsWith("ev:") && (area == null || area.holds(it)) }
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    emptyList()
+}
+
+private fun stemmed(word: String) = word.split(' ').joinToString(" ") { w ->
+    when {
+        w.length > 4 && w.endsWith("ies") -> w.dropLast(3) + "y"
+        w.length > 3 && w.endsWith("s") && !w.endsWith("ss") -> w.dropLast(1)
+        else -> w
+    }
+}
+
+/** A bundled place's category as words to compare: "Cash machine (ATM)" → "cash machine". */
+private fun bundleLabel(label: String) = stemmed(folded(label.replace(Regex("\\(.*?\\)"), "")).trim())
+
+/** What the bundle is searched with for a category: its label in the singular ("Restaurants" → "restaurant"). */
+internal fun bundleWord(category: Category) = stemmed(folded(category.label))
+
+/** Of the bundled places, those whose own category is [category] (its label or one of its words, singular or plural;
+ * "Public toilet" for "Toilets", a customer toilet only when asked): a list of a kind the bundle does not have stays
+ * empty, never filled with something else. */
+internal fun bundledOfKind(category: Category, places: List<Place>): List<Place> {
+    val names = (category.allWords() + folded(category.label)).map(::stemmed).toSet()
+    val customerAsked = names.any { it.contains("customer") }
+    return places.filter { p ->
+        if (!p.hasPos() || p.category.isBlank()) return@filter false
+        val label = bundleLabel(p.category)
+        if (label.startsWith("customer ") && !customerAsked) return@filter false
+        label in names || label.substringAfterLast(' ') in names && label.substringBeforeLast(' ') in setOf("public")
+    }
 }
 
 internal fun distanceLabel(metres: Int): String = when {

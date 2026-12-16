@@ -181,6 +181,15 @@ Walk to the destination || Zum Ziel gehen || Marcher jusqu’à la destination |
 # Station entrances (journey alerts)
 Entrance is not wheelchair accessible || Der Eingang ist nicht rollstuhlgängig || L’entrée n’est pas accessible en fauteuil roulant || L’ingresso non è accessibile in sedia a rotelle
 Wheelchair access is limited at this entrance || Der Rollstuhlzugang ist an diesem Eingang eingeschränkt || L’accès en fauteuil roulant est limité à cette entrée || L’accesso in sedia a rotelle è limitato a questo ingresso
+# Search outage and swisstopo fallback (search/SearchScreen)
+Search is unavailable. Showing only stops and map places saved on this device. || Die Suche ist nicht verfügbar. Es werden nur auf diesem Gerät gespeicherte Haltestellen und Kartenorte angezeigt. || La recherche est indisponible. Seuls les arrêts et lieux de la carte enregistrés sur cet appareil sont affichés. || La ricerca non è disponibile. Vengono mostrate solo le fermate e i luoghi della mappa salvati su questo dispositivo.
+Search is unavailable. Showing only places of this kind saved on this device. || Die Suche ist nicht verfügbar. Es werden nur auf diesem Gerät gespeicherte Orte dieser Art angezeigt. || La recherche est indisponible. Seuls les lieux de ce type enregistrés sur cet appareil sont affichés. || La ricerca non è disponibile. Vengono mostrati solo i luoghi di questo tipo salvati su questo dispositivo.
+Search with swisstopo || Mit swisstopo suchen || Rechercher avec swisstopo || Cerca con swisstopo
+Try swisstopo again || swisstopo erneut versuchen || Réessayer avec swisstopo || Riprova con swisstopo
+swisstopo did not answer. || swisstopo hat nicht geantwortet. || swisstopo n’a pas répondu. || swisstopo non ha risposto.
+swisstopo found nothing for this text. || swisstopo hat zu diesem Text nichts gefunden. || swisstopo n’a rien trouvé pour ce texte. || swisstopo non ha trovato nulla per questo testo.
+From swisstopo || Von swisstopo || Depuis swisstopo || Da swisstopo
+Only the text you typed is sent to swisstopo (geo.admin.ch). Not your location, saved places or history. || Nur der eingegebene Text wird an swisstopo (geo.admin.ch) gesendet. Nicht dein Standort, gespeicherte Orte oder Verlauf. || Seul le texte saisi est envoyé à swisstopo (geo.admin.ch). Ni votre position, ni vos lieux enregistrés, ni votre historique. || Solo il testo digitato viene inviato a swisstopo (geo.admin.ch). Non la tua posizione, i luoghi salvati o la cronologia.
 """
 
     /** Vehicle explorer, coach position on the platform, departure reminders and walk alerts. */
