@@ -24,10 +24,11 @@ import { LAST_LOCATION_KEY } from './map.ts';
 import { userLngLat } from './location.ts';
 import { PLATFORMS, nearestStops, platformsReady } from './platforms.ts';
 import { platformWord } from './live-vehicles.ts';
+import { jsonKey } from '../store.ts';
 import type { LngLat } from '../geo.ts';
 import {
   OFFLINE_TIMETABLES as O, WINDOW_S, clean, stopKey, tripKey, upcomingConns, upcomingDeps,
-  type KeptBoard, type KeptConn, type KeptDep, type KeptRecord, type KeptTrip, type Target,
+  type KeptBoard, type KeptConn, type KeptDep, type KeptRecord, type KeptTrip, type Shared, type Target,
 } from '../offline-timetables.ts';
 
 /** The nearest stop is kept only within this distance of where you last were (m). */
@@ -36,59 +37,146 @@ const NEAR_M = 1000;
 const LOOK_MS = 5 * 60e3;
 
 // ---- On the device: IndexedDB, mirrored in memory (the readers below are synchronous) ----
+const STORE = 'timetables';
 const records = new Map<string, KeptRecord>();
-/** When each target was last asked (Date.now()), answered or not: in memory, seeded from what is kept. */
-const asked = new Map<string, number>();
+/** Shared by the app's tabs (src/store.ts; Shared in src/offline-timetables.ts): when each target was last asked, so
+ *  that two tabs do not ask the same; the removals, so that what one removes another does not keep again; and a count
+ *  of changes, so that the others read what is kept again. */
+const SHARED = jsonKey<Shared>('offline-timetables', { clean: O.cleanShared, default: () => ({ removed: 0, kept: 0, asked: {} }) });
+/** When each target was last asked (Date.now()), in this tab: seeded from what is kept, and what storage could not
+ *  keep (blocked, full). askedMap() takes the later of this and the shared one. */
+const askedHere = new Map<string, number>();
+/** The removals this tab has taken in (SHARED.removed as it last saw it), and the changes of the others it has read. */
+let removedSeen = SHARED.get().removed, keptSeen = SHARED.get().kept;
+/** Counts the removals taken in, here or in another tab: an answer to a request made before one is not kept. */
+let generation = 0;
+/** Counts the changes this tab made to what it holds: a read of IndexedDB that began before one is made again. */
+let localChanges = 0;
+/** Whether what is kept may still be kept: no removal since `gen` (here, or in another tab, whose storage event may
+ *  not have come yet), and the switch on. */
+const current = (gen: number) => gen === generation && SHARED.get().removed === removedSeen && on();
+/** The last write to IndexedDB failed (full, blocked, closed): what is kept is kept for this visit only. Settings says so. */
+let unsaved = false;
+
 let dbP: Promise<IDBDatabase | null> | null = null;
 function db(): Promise<IDBDatabase | null> {
-  dbP ||= new Promise((resolve) => {
+  if (dbP) return dbP;
+  const p: Promise<IDBDatabase | null> = new Promise((resolve) => {
+    let settled = false;
+    // (a failure: opened again when next needed, not never again this visit; an answer after one, the handle let go)
+    const settle = (d: IDBDatabase | null) => {
+      if (settled) { d?.close(); return; }
+      settled = true;
+      if (!d) queueMicrotask(() => { if (dbP === p) dbP = null; });
+      resolve(d);
+    };
     try {
       const req = indexedDB.open('santiago-offline', 1);
-      req.onupgradeneeded = () => { req.result.createObjectStore('timetables', { keyPath: 'key' }); };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-      req.onblocked = () => resolve(null);
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'key' }); };
+      req.onsuccess = () => {
+        const d = req.result;
+        // another version of the page wants it (a newer app in another tab), or the browser closed it (storage cleared,
+        // a disk error): let go of it, and opened again when next needed
+        const forget = () => { if (dbP === p) dbP = null; };
+        d.onversionchange = () => { d.close(); forget(); };
+        d.onclose = forget;
+        settle(d);
+      };
+      req.onerror = () => settle(null);
+      req.onblocked = () => settle(null);
     } catch { resolve(null); } // (no IndexedDB: a private window in some browsers; kept for this visit only)
   });
-  return dbP;
+  dbP = p;
+  return p;
 }
-/** Puts and deletes records, in one transaction; quietly nothing when the database cannot be had. */
-async function write(put: KeptRecord[], del: string[]): Promise<void> {
+/** One transaction on the store: whether it completed (false: no database, or it failed or was aborted, full). Not
+ *  when `gen` is given and a removal came meanwhile. */
+async function inStore(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => void, gen?: number): Promise<boolean> {
   const d = await db();
-  if (!d || (!put.length && !del.length)) return;
-  await new Promise<void>((done) => {
+  if (!d || (gen !== undefined && !current(gen))) return false;
+  return new Promise<boolean>((done) => {
     try {
-      const tx = d.transaction('timetables', 'readwrite');
-      const store = tx.objectStore('timetables');
-      for (const r of put) store.put(r);
-      for (const k of del) store.delete(k);
-      tx.oncomplete = tx.onerror = tx.onabort = () => done();
-    } catch { done(); }
+      const tx = d.transaction(STORE, mode);
+      fn(tx.objectStore(STORE));
+      tx.oncomplete = () => done(true);
+      tx.onerror = tx.onabort = () => done(false);
+    } catch {
+      // (closed under it without a word: opened again next time)
+      dbP = null;
+      done(false);
+    }
   });
 }
-/** What is kept, read once as the app starts (and after another tab may have changed it: never mind, it is asked
- *  again in its turn). */
-async function read(): Promise<void> {
-  const d = await db();
-  if (!d) return;
-  const all = await new Promise<unknown[]>((done) => {
-    try {
-      const req = d.transaction('timetables').objectStore('timetables').getAll();
-      req.onsuccess = () => done(req.result as unknown[]);
-      req.onerror = () => done([]);
-    } catch { done([]); }
-  });
-  const bad: string[] = [];
-  for (const v of all) {
-    const r = clean(v);
-    if (!r) { const k = (v as { key?: unknown })?.key; if (typeof k === 'string') bad.push(k); continue; }
-    records.set(r.key, r);
-    // (asked then, by the wall clock: due again REFRESH_MS after it)
-    asked.set(r.key, Date.now() - Math.max(0, nowMs() - r.at));
+/** Puts and deletes records, in one transaction, unless a removal came since `gen`. Whether it could; the other tabs
+ *  are told to read what is kept again. */
+async function write(put: KeptRecord[], del: string[], gen: number): Promise<boolean> {
+  if (!put.length && !del.length) return true;
+  const ok = await inStore('readwrite', (store) => {
+    for (const r of put) store.put(r);
+    for (const k of del) store.delete(k);
+  }, gen);
+  if (ok) {
+    const sh = SHARED.get();
+    if (sh.removed === removedSeen && SHARED.set({ ...sh, kept: sh.kept + 1 })) keptSeen = sh.kept + 1;
   }
-  if (bad.length) void write([], bad);
+  return ok;
+}
+/** What is kept, read as the app starts, and again when another tab changed it: what is held in memory becomes what
+ *  IndexedDB has. Not when a removal comes meanwhile, nor with the switch off; read again when this tab changed what
+ *  it holds meanwhile. Those who listen hear of it when it changed what is held. */
+async function read(): Promise<void> {
+  for (;;) {
+    const gen = generation, changes = localChanges;
+    if (!on()) return;
+    const d = await db();
+    if (!d) return;
+    const all = await new Promise<unknown[]>((done) => {
+      try {
+        const req = d.transaction(STORE).objectStore(STORE).getAll();
+        req.onsuccess = () => done(req.result as unknown[]);
+        req.onerror = () => done([]);
+      } catch { dbP = null; done([]); }
+    });
+    if (!current(gen)) return;
+    if (changes !== localChanges) continue;
+    const before = [...records.values()].map((r) => `${r.key}@${r.at}`).sort().join();
+    const bad: string[] = [];
+    records.clear();
+    for (const v of all) {
+      const r = clean(v);
+      if (!r) { const k = (v as { key?: unknown })?.key; if (typeof k === 'string') bad.push(k); continue; }
+      records.set(r.key, r);
+      // (asked then, by the wall clock: due again REFRESH_MS after it; one asked "later" than now, never)
+      const t = O.askedFrom(r, nowMs(), Date.now());
+      if (t > (askedHere.get(r.key) ?? 0)) askedHere.set(r.key, t);
+    }
+    if (bad.length) void write([], bad, gen);
+    if ([...records.values()].map((r) => `${r.key}@${r.at}`).sort().join() !== before) changed();
+    return;
+  }
 }
 const loaded = typeof indexedDB === 'undefined' ? Promise.resolve() : read();
+
+/** When each target was last asked (Date.now()): the later of this tab's and the one the tabs share. */
+function askedMap(): Map<string, number> {
+  const m = new Map(askedHere);
+  for (const [k, t] of Object.entries(SHARED.get().asked)) m.set(k, Math.max(m.get(k) ?? 0, t));
+  return m;
+}
+/** `key` is asked now: for this tab, and for the others (which then do not ask it too). */
+function markAsked(key: string, t: number) {
+  askedHere.set(key, t);
+  const sh = SHARED.get();
+  if (sh.removed === removedSeen) SHARED.set({ ...sh, asked: { ...sh.asked, [key]: t } });
+}
+/** What is no longer a target (unstarred, removed, no longer the nearest) is forgotten as asked: asked again at once
+ *  should it come back. Written only when that changes anything. */
+function forgetAsked(keep: ReadonlySet<string>) {
+  for (const k of [...askedHere.keys()]) if (!keep.has(k)) askedHere.delete(k);
+  const sh = SHARED.get();
+  const left = Object.entries(sh.asked).filter(([k]) => keep.has(k));
+  if (left.length !== Object.keys(sh.asked).length && sh.removed === removedSeen) SHARED.set({ ...sh, asked: Object.fromEntries(left) });
+}
 
 // ---- Who hears of a change (Settings' line, an open board or list) ----
 const listeners = new Set<() => void>();
@@ -211,63 +299,86 @@ function allowed() {
   const c = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   return on() && navigator.onLine !== false && !!KANTE.base && O.connectionOk(c);
 }
-let busy = false;
-/** Counts the removals of everything (removeAll()): an answer to a request made before one is not kept. */
-let generation = 0;
-/** One round: what is due is asked, one after the other; what is no longer wanted or has expired goes. */
+/** A round is at work; `again`: something asked for one meanwhile (a stop starred, a journey saved, back online), and
+ *  it goes round once more when it is done. */
+let busy = false, again = false;
+/** Rounds, one at a time: what is due is asked, and what is no longer wanted or has expired goes. */
 async function round(): Promise<void> {
-  if (busy) return;
+  if (busy) { again = true; return; }
   busy = true;
   try {
     // (the platform data first: it knows the stop nearest to you, which would otherwise be dropped as not wanted)
     await Promise.all([loaded, platformsReady]);
-    const want = targets(), gen = generation;
-    const put: KeptRecord[] = [];
-    const online = allowed();
-    if (online) {
-      for (const t of O.dueTargets(want, asked, Date.now())) {
-        if (document.hidden || !allowed() || gen !== generation) break;
-        asked.set(t.key, Date.now());
-        try {
-          const r = t.kind === 'stop' ? await askStop(t) : await askTrip(t);
-          if (r && gen === generation && on()) { records.set(r.key, r); put.push(r); }
-        } catch (e) {
-          // the engine cannot be reached (or is off): the rest is not asked now; what is kept stays
-          if (KANTE.failure(e) !== 'refused') break;
-        }
-      }
+    do { again = false; await once(); } while (again);
+  } finally { busy = false; again = false; }
+}
+/** One round. The targets are read again before each request and before what is kept is tidied: a stop unstarred or
+ *  a journey removed meanwhile is neither asked nor kept. */
+async function once(): Promise<void> {
+  const gen = generation;
+  const put: KeptRecord[] = [];
+  for (;;) {
+    if (document.hidden || !allowed() || !current(gen)) break;
+    const t = O.dueTargets(targets(), askedMap(), Date.now())[0];
+    if (!t) break;
+    markAsked(t.key, Date.now());
+    try {
+      const r = t.kind === 'stop' ? await askStop(t) : await askTrip(t);
+      if (r && current(gen) && targets().some((x) => x.key === r.key)) { records.set(r.key, r); put.push(r); localChanges++; }
+    } catch (e) {
+      // the engine cannot be reached (or is off): the rest is not asked now; what is kept stays
+      if (KANTE.failure(e) !== 'refused') break;
     }
-    if (gen !== generation || !on()) return;
-    // (offline, the stop that was nearest stays: you moved on, but the new one could not be asked)
-    const wanted = new Set(want.map((t) => t.key));
-    if (!online) for (const r of records.values()) if (r.kind === 'stop' && r.near) wanted.add(r.key);
-    tidy(wanted, put);
-  } finally { busy = false; }
+  }
+  if (current(gen)) tidy(put, gen);
 }
-/** Drops what is not wanted any more, has expired, or is over the size cap; writes what changed. */
-function tidy(wanted: Set<string>, put: KeptRecord[] = []) {
-  const { keep, drop } = O.prune([...records.values()], wanted, nowMs());
-  for (const k of drop) { records.delete(k); asked.delete(k); }
+/** Drops what is not wanted any more, has expired, or is over the size cap, and writes what changed; nothing written
+ *  nor told when nothing did. The stop that was the nearest stays until the one nearest now is kept (wantedKeys()). */
+function tidy(put: KeptRecord[], gen: number) {
+  const want = targets();
+  forgetAsked(new Set(want.map((t) => t.key)));
+  const { keep, drop } = O.prune([...records.values()], O.wantedKeys(want, records.values()), nowMs());
+  for (const k of drop) records.delete(k);
   const kept = new Set(keep.map((r) => r.key));
-  void write(put.filter((r) => kept.has(r.key)), drop);
-  if (put.length || drop.length) changed();
+  const puts = put.filter((r) => kept.has(r.key));
+  if (!puts.length && !drop.length) return;
+  localChanges++;
+  changed();
+  // (what could not be put is held for this visit only: Settings says so, until a write succeeds again)
+  void write(puts, drop, gen).then((ok) => {
+    if (!puts.length || !current(gen) || unsaved === !ok) return;
+    unsaved = !ok;
+    changed();
+  });
 }
-/** Removes everything kept (Settings › Remove, or the switch turned off). */
+/** Forgets what this tab holds (memory only). */
+function forget() {
+  const had = records.size > 0;
+  records.clear();
+  askedHere.clear();
+  localChanges++;
+  return had;
+}
+/** Removes everything kept (Settings › Remove, or the switch turned off), in every tab. */
 export async function removeAll(): Promise<void> {
   generation++;
-  const keys = [...records.keys()];
-  records.clear();
-  asked.clear();
+  const sh = SHARED.get();
+  SHARED.set({ removed: sh.removed + 1, kept: sh.kept, asked: {} });
+  removedSeen = SHARED.get().removed; // (storage blocked: as it is, and only this tab is concerned)
+  forget();
+  // (the first read may still be at work: what it brings back is left out, as it began before the removal; once more
+  // after it all the same)
   await loaded;
-  const d = await db();
-  if (d) await new Promise<void>((done) => {
-    try {
-      const tx = d.transaction('timetables', 'readwrite');
-      tx.objectStore('timetables').clear();
-      tx.oncomplete = tx.onerror = tx.onabort = () => done();
-    } catch { done(); }
-  });
-  if (keys.length) changed();
+  forget();
+  if (!await inStore('readwrite', (store) => store.clear()) && typeof indexedDB !== 'undefined') {
+    // (the clear could not be made: the whole database goes instead; the other tabs let go of theirs, onversionchange)
+    const d = await (dbP ?? Promise.resolve(null));
+    d?.close();
+    dbP = null;
+    try { indexedDB.deleteDatabase('santiago-offline'); } catch { /* none to delete */ }
+  }
+  unsaved = false; // (nothing held: nothing to say)
+  changed();
 }
 
 // ---- Settings › Offline ----
@@ -279,7 +390,12 @@ function renderSettings() {
   if (!setStatus || !setClear) return;
   const s = O.summary(records.values(), nowMs());
   const none = !s.stops && !s.journeys;
-  setStatus.textContent = none ? (on() ? 'Nothing kept yet.' : 'Nothing is kept.') : `Stops: ${s.stops} · Journeys: ${s.journeys} · Until ${fmtTime(s.until)}`;
+  const line = document.createElement('span');
+  line.textContent = none ? (on() ? 'Nothing kept yet.' : 'Nothing is kept.') : `Stops: ${s.stops} · Journeys: ${s.journeys} · Until ${fmtTime(s.until)}`;
+  // (the device would not keep them: full, or its storage blocked; a sentence of its own, translated whole)
+  const lost = document.createElement('span');
+  lost.textContent = 'They could not be saved on this device: kept until the app is closed.';
+  setStatus.replaceChildren(...(unsaved && !none ? [line, ' ', lost] : [line]));
   setClear.hidden = none;
 }
 
@@ -313,4 +429,20 @@ export function start() {
   });
   onKept(renderSettings);
   SETTINGS.onOpen(renderSettings);
+  // Another tab removed everything: what this one holds goes too, and what it is asking is not kept. Another tab kept
+  // something, or let it go: read again.
+  SHARED.onChange((elsewhere) => {
+    if (!elsewhere) return;
+    const sh = SHARED.get();
+    if (sh.removed !== removedSeen) {
+      removedSeen = sh.removed;
+      keptSeen = sh.kept;
+      generation++;
+      if (forget()) changed();
+      void read();
+    } else if (sh.kept !== keptSeen) {
+      keptSeen = sh.kept;
+      void read();
+    }
+  });
 }

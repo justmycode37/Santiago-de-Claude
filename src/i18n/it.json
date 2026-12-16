@@ -2808,5 +2808,6 @@
 "Nothing is kept.": "Non viene salvato niente.",
 "Stops: {1} · Journeys: {2} · Until {3}": "Fermate: {1} · Viaggi: {2} · Fino alle {3}",
 "Remove the timetables kept for offline use? They are kept again the next time you are online, while the switch is on.": "Rimuovere gli orari salvati per l’uso offline? Finché l’opzione è attiva, vengono salvati di nuovo la prossima volta che sei online.",
-"Timetable from {1} — no live data": "Orario delle {1} – nessun dato in tempo reale"
+"Timetable from {1} — no live data": "Orario delle {1} – nessun dato in tempo reale",
+"They could not be saved on this device: kept until the app is closed.": "Non è stato possibile salvarli su questo dispositivo: restano disponibili fino alla chiusura dell’app."
 }

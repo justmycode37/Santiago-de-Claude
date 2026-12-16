@@ -245,9 +245,10 @@ export function wantedKeys(targets: Target[], records: Iterable<KeptRecord>): Se
  *  goes: its `at`; 0 (never) when that is later than now (the clock set back, or a ?clock= of the past). */
 export const askedFrom = (r: KeptRecord, nowMs: number, wallMs: number) => (r.at <= nowMs ? wallMs - (nowMs - r.at) : 0);
 
-// ---- Shared by the app's tabs (one localStorage key): when each target was last asked, and how many times all was
-//      removed (a tab's answer to a request made before a removal is not kept) ----
-export interface Shared { removed: number; asked: Record<string, number> }
+// ---- Shared by the app's tabs (one localStorage key): when each target was last asked (Date.now()), how many times
+//      all was removed (a tab's answer to a request made before a removal is not kept, and the other tabs forget what
+//      they hold), and how many times a tab changed what is kept (the others read it again) ----
+export interface Shared { removed: number; kept: number; asked: Record<string, number> }
 /** The shared value as read, checked: entries not right left out. */
 export function cleanShared(v: unknown): Shared | undefined {
   const o = v as Record<string, unknown> | null;
@@ -258,7 +259,8 @@ export function cleanShared(v: unknown): Shared | undefined {
       if (k && str(k, 80) && typeof t === 'number' && Number.isFinite(t) && t > 0) asked[k] = t;
     }
   }
-  return { removed: o.removed as number, asked };
+  const kept = Number.isSafeInteger(o.kept) && (o.kept as number) >= 0 ? o.kept as number : 0;
+  return { removed: o.removed as number, kept, asked };
 }
 
 export const OFFLINE_TIMETABLES = { clean, cleanShared, connSpan, keepDeps, keepConns, upcomingDeps, upcomingConns, expired, due, dueTargets, connectionOk, prune, summary, tripBetween, uniqueTargets, wantedKeys, askedFrom };

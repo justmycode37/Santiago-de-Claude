@@ -138,6 +138,7 @@ console.log('what the tabs share');
   const c = O.cleanShared({ removed: 2, asked: { 'stop:1': T0, 'trip:x': 'no' } });
   check(!!c && !('trip:x' in c.asked), 'an entry not right left out');
   check(O.cleanShared({ removed: -1, asked: {} }) === undefined && O.cleanShared(null) === undefined, 'not one without the removals counted');
+  check(O.cleanShared({ removed: 1, asked: {} })?.kept === 0 && O.cleanShared({ removed: 1, kept: 4, asked: {} })?.kept === 4, 'the changes counted; none said: 0');
 }
 
 console.log('reading what was kept');
