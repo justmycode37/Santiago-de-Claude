@@ -111,7 +111,7 @@ pub fn valid_id(id: &str) -> bool {
     id.len() == ID_LEN && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-fn new_id() -> std::io::Result<String> {
+pub(crate) fn new_id() -> std::io::Result<String> {
     let mut id = String::with_capacity(ID_LEN);
     let mut buf = [0u8; 32];
     while id.len() < ID_LEN {
