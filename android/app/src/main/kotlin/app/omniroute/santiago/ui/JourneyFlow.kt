@@ -81,7 +81,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val record = remember(from, to, journey, model.arriveBy, model.travelOptions) { model.shareRecord() }
     val now = journeyNow()
     val clock by EngineClock.offsetMs.collectAsState()
-    val reminded = remember(record, model.reminderRevision, now) { record?.let { context.isReminderSet(it) } == true }
+    val reminded = remember(record, journey, model.reminderRevision, now) { record?.let { context.isReminderSet(it, journey) } == true }
     LaunchedEffect(record, journey, clock) {
         if (record != null) {
             val changed = context.syncDeparture(record, journey) {

@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
     private val classic = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         lifecycleScope.launch {
             model.initialize(this@MainActivity)
+            model.reminderRevision++
             switching = false
         }
     }

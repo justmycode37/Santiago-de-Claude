@@ -298,6 +298,7 @@ public class RemindPlugin extends Plugin {
             AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
             PendingIntent old = PendingIntent.getBroadcast(ctx, id, alarmIntent(ctx, id), PendingIntent.FLAG_NO_CREATE | IMMUTABLE);
             if (old != null) { am.cancel(old); old.cancel(); }
+            DepartureBridge.classicEdited(ctx, id, true);
             RemindReceiver.showNotification(ctx, id, title, body);
             JSObject r = new JSObject();
             r.put("exact", true);
@@ -312,6 +313,7 @@ public class RemindPlugin extends Plugin {
         if (Build.VERSION.SDK_INT < 23) am.setExact(AlarmManager.RTC_WAKEUP, at, pi); // (Android 5: no Doze yet)
         else if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        DepartureBridge.classicEdited(ctx, id, true);
         JSObject r = new JSObject();
         r.put("exact", exact);
         call.resolve(r);
@@ -334,6 +336,7 @@ public class RemindPlugin extends Plugin {
             pi.cancel();
         }
         NotificationManagerCompat.from(ctx).cancel(id);
+        DepartureBridge.classicEdited(ctx, id, false);
         call.resolve();
     }
 }

@@ -5,6 +5,11 @@ import android.app.AlarmManager
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
+import app.omniroute.santiago.storage.WebStorage
+import app.omniroute.santiago.storage.sharedKeys
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
@@ -144,6 +149,92 @@ class DepartureReminderTest {
         assertTrue(plan().toBuilder().setLegs(1, ride("train", start + 240, start + 480) {
             setCancelled(true)
         }).build().boardingCancelled())
+    }
+
+    private fun classicBell(fire: Long) {
+        val intent = RemindPlugin.alarmIntent(app, 1)
+        val pi = requireNotNull(PendingIntent.getBroadcast(app, 1, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        app.getSystemService(AlarmManager::class.java)!!.set(AlarmManager.RTC_WAKEUP, fire, pi)
+        DepartureBridge.classicEdited(app, 1, replacing = true)
+    }
+
+    private fun classicJson(fire: Long) = JSONObject()
+        .put("leave", JSONObject().put("trip", "Bern|train@20270115|From")
+            .put("fireAt", fire).put("at", fire + 60_000))
+        .put("stops", org.json.JSONArray().put(103).put(105)).toString()
+
+    @Test fun enteringClassicPreservesStopAlarmsAndACancelInEitherViewTakesTheBellBack() = runBlocking {
+        val storage = WebStorage(app)
+        val keys: Map<String, String?> = sharedKeys.associateWith { null }
+        val root = JSONObject().put("stops", org.json.JSONArray().put(102)).put("laterKey", 9)
+        app.toggleReminder(Effect.Reminder(a, plan()))
+        val bell = requireNotNull(app.keptDeparture())
+        var snapshot = keys + (DepartureBridge.KEY to root.toString())
+        assertTrue(storage.reconcile(snapshot, true) { snapshot = snapshot + it; true })
+        val published = JSONObject(snapshot.getValue(DepartureBridge.KEY)!!)
+        val leave = published.getJSONObject("leave")
+        assertEquals("Bern|train@20270115|From", leave.getString("trip"))
+        assertEquals(bell.fireMs, leave.getLong("fireAt"))
+        assertEquals(bell.leaveMs, leave.getLong("at"))
+        assertEquals(102, published.getJSONArray("stops").getInt(0))
+        assertEquals(9, published.getInt("laterKey"))
+        assertFalse(published.toString().contains("Lausanne"))
+        assertEquals(1, alarms.scheduledAlarms.size)
+        DepartureBridge.classicEdited(app, 102, replacing = false)
+        assertTrue(app.isReminderSet(a, plan()))
+        DepartureBridge.classicEdited(app, 1, replacing = false)
+        assertFalse(app.isReminderSet(a, plan()))
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+    }
+
+    @Test fun anOldClassicCancelCannotAffectANewNativeBell() {
+        app.toggleReminder(Effect.Reminder(a, plan()))
+        DepartureBridge.exported(app)
+        app.toggleReminder(Effect.Reminder(b, plan(120)))
+        DepartureBridge.classicEdited(app, 1, replacing = false)
+        assertTrue(app.isReminderSet(b))
+        assertTrue(app.forgetDeparture())
+        val root = requireNotNull(DepartureBridge.patch(app, classicJson(0))[DepartureBridge.KEY])
+        assertTrue(JSONObject(root).isNull("leave"))
+        assertEquals(2, JSONObject(root).getJSONArray("stops").length())
+    }
+
+    @Test fun aPendingClassicBellIsVisibleAndCanBeCancelledOnReturnWithoutArmingDuplicates() = runBlocking {
+        val storage = WebStorage(app)
+        val fire = departureFor(a, plan()).fireMs
+        val snapshot: Map<String, String?> = sharedKeys.associateWith { null as String? } +
+            (DepartureBridge.KEY to classicJson(fire))
+        assertTrue(storage.reconcile(snapshot, false) { error("read only") })
+        assertFalse(app.isReminderSet(a, plan()))
+        app.toggleReminder(Effect.Reminder(b, plan()))
+        classicBell(fire)
+        assertFalse(app.isReminderSet(b))
+        assertTrue(storage.reconcile(snapshot, false) { error("read only") })
+        assertTrue(app.isReminderSet(a, plan()))
+        assertFalse(app.isReminderSet(b, plan()))
+        assertFalse(app.syncDeparture(a, plan()))
+        assertEquals(1, alarms.scheduledAlarms.size)
+        assertFalse(app.forgetDeparture("Bern", otherDestinations = true))
+        assertEquals("Reminder cancelled", app.toggleReminder(Effect.Reminder(a, plan())))
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        assertFalse(app.isReminderSet(a, plan()))
+    }
+
+    @Test fun movingAClassicBellInNativeReplacesRatherThanDuplicatingIt() {
+        val fire = departureFor(a, plan()).fireMs
+        classicBell(fire)
+        DepartureBridge.returned(app, classicJson(fire))
+        assertTrue(app.syncDeparture(a, plan(120)))
+        assertEquals(fire + 120_000, app.keptDeparture()?.fireMs)
+        assertFalse(DepartureBridge.matches(app, a, plan()))
+        assertEquals(1, alarms.scheduledAlarms.size)
+        assertTrue(DepartureBridge.patch(app, "{broken").isEmpty())
+    }
+
+    @Test fun aWalkUsesItsDepartureTimeInTheClassicKey() {
+        val at = departureFor(a, plan()).leaveMs
+        assertEquals("Bern|$at|", DepartureBridge.classicId(a.toBuilder().clearRides().build(), at, ""))
     }
 
     @Test fun unavailableNotificationsDoNotLeaveAnAlarmAndInexactSchedulingIsDisclosed() {

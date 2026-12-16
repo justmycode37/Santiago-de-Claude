@@ -26,7 +26,8 @@ internal val sharedKeys = standardKeys + extensionKeys
  * `ext:mtb:history2` is absent, so it is read (never written) at the boundary. */
 internal const val LEGACY_MTB_HISTORY = "ext:mtb:history"
 internal val legacyKeys = setOf(LEGACY_MTB_HISTORY)
-internal val readKeys = sharedKeys + legacyKeys
+// Only the leave entry is mirrored by DepartureBridge. The stop alerts stay with Classic.
+internal val readKeys = sharedKeys + legacyKeys + app.omniroute.santiago.DepartureBridge.KEY
 
 /** What Classic shows for each shared key: a missing `history2` falls back to
  * the first version's MTB history, migrated exactly as `mtb/track.ts` does. */

@@ -1,6 +1,7 @@
 package app.omniroute.santiago.storage
 
 import android.content.Context
+import app.omniroute.santiago.DepartureBridge
 import android.content.SharedPreferences
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -13,6 +14,7 @@ import org.json.JSONObject
 /** The only calls to the old WebView origin are the first upgrade import and
  * crossing the Classic boundary. Native launches after that do not need it. */
 internal class WebStorage(context: Context) {
+    private val app = context.applicationContext
     private val prefs = context.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
     private val extras = ExtensionStorage(context.applicationContext)
     private val syncLock = Mutex()
@@ -95,7 +97,11 @@ internal class WebStorage(context: Context) {
         // first version's rides again after a native delete.
         val legacyCleanup = if (patch.containsKey("ext:mtb:history2") && patch["ext:mtb:history2"] == null &&
             snapshot[LEGACY_MTB_HISTORY] != null) mapOf(LEGACY_MTB_HISTORY to null) else emptyMap()
-        if (patch.isNotEmpty() && !commit(patch + legacyCleanup)) return false
+        val reminders = snapshot[DepartureBridge.KEY]
+        val departure = if (enteringWeb) DepartureBridge.patch(app, reminders) else emptyMap()
+        val changes = patch + legacyCleanup + departure
+        if (changes.isNotEmpty() && !commit(changes)) return false
+        if (enteringWeb) DepartureBridge.exported(app) else DepartureBridge.returned(app, reminders)
         return withContext(Dispatchers.IO) {
             // Some settings share one backing value (MTB speed and climb).
             // Check for intervening writes before applying any changes.
@@ -142,7 +148,7 @@ internal class WebStorage(context: Context) {
     }
 
     private companion object {
-        const val VERSION = 3
+        const val VERSION = 4
         const val MAX_AUTOMATIC_RETRIES = 3
         // Per version: an update that can read more must try again.
         const val FAILURES = "importFailures:$VERSION"
