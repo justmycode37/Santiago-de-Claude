@@ -1551,6 +1551,9 @@ message WatchedRide {
   // Its departure and arrival as shown (Unix seconds): what the engine goes by for a trip it has no live data of.
   uint32 dep = 11;
   uint32 arr = 12;
+  // You are on board already as it starts: the vehicle goes on as this trip from the ride before (RideLeg's
+  // stay_on_board). Its departure is no news, and the ride before gets no "your stop next".
+  bool seated = 13;
 }
 
 message WatchTripRequest {

@@ -1647,7 +1647,7 @@ class WatchTripResponse(_message.Message):
     def __init__(self, id: _Optional[str] = ..., expires_at: _Optional[int] = ...) -> None: ...
 
 class WatchedRide(_message.Message):
-    __slots__ = ["arr", "delay_min", "dep", "from_name", "from_seq", "line", "noun", "platform", "service_date", "to_name", "to_seq", "trip_id"]
+    __slots__ = ["arr", "delay_min", "dep", "from_name", "from_seq", "line", "noun", "platform", "seated", "service_date", "to_name", "to_seq", "trip_id"]
     ARR_FIELD_NUMBER: _ClassVar[int]
     DELAY_MIN_FIELD_NUMBER: _ClassVar[int]
     DEP_FIELD_NUMBER: _ClassVar[int]
@@ -1656,6 +1656,7 @@ class WatchedRide(_message.Message):
     LINE_FIELD_NUMBER: _ClassVar[int]
     NOUN_FIELD_NUMBER: _ClassVar[int]
     PLATFORM_FIELD_NUMBER: _ClassVar[int]
+    SEATED_FIELD_NUMBER: _ClassVar[int]
     SERVICE_DATE_FIELD_NUMBER: _ClassVar[int]
     TO_NAME_FIELD_NUMBER: _ClassVar[int]
     TO_SEQ_FIELD_NUMBER: _ClassVar[int]
@@ -1668,11 +1669,12 @@ class WatchedRide(_message.Message):
     line: str
     noun: QuayNoun
     platform: str
+    seated: bool
     service_date: str
     to_name: str
     to_seq: int
     trip_id: str
-    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., from_seq: _Optional[int] = ..., to_seq: _Optional[int] = ..., line: _Optional[str] = ..., from_name: _Optional[str] = ..., to_name: _Optional[str] = ..., platform: _Optional[str] = ..., noun: _Optional[_Union[QuayNoun, str]] = ..., delay_min: _Optional[int] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ...) -> None: ...
+    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., from_seq: _Optional[int] = ..., to_seq: _Optional[int] = ..., line: _Optional[str] = ..., from_name: _Optional[str] = ..., to_name: _Optional[str] = ..., platform: _Optional[str] = ..., noun: _Optional[_Union[QuayNoun, str]] = ..., delay_min: _Optional[int] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., seated: bool = ...) -> None: ...
 
 class Mode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []

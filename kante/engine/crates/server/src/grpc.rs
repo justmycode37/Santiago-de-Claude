@@ -404,6 +404,7 @@ fn watch_ask(r: pb::WatchTripRequest) -> Result<push::Ask, Status> {
                 arr: i64::from(w.arr),
                 plat: w.platform,
                 delay: w.delay_min,
+                seated: w.seated,
                 cancel_said: false,
                 alight_said: false,
             })

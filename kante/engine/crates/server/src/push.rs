@@ -80,6 +80,9 @@ pub struct Ride {
     pub plat: String,
     /// The departure's delay last shown or said, minutes.
     pub delay: i32,
+    /// On board already as it starts (the vehicle goes on as this trip from the ride before).
+    #[serde(default)]
+    pub seated: bool,
     #[serde(default)]
     pub cancel_said: bool,
     #[serde(default)]
@@ -324,8 +327,11 @@ pub fn check(w: &mut Watch, nows: &[RideNow], now: i64) -> Vec<Note> {
             }
         }
     }
-    for (r, n) in w.rides.iter_mut().zip(nows) {
+    // (stayed on board into the next ride: not your stop)
+    let through: Vec<bool> = (0..w.rides.len()).map(|i| w.rides.get(i + 1).is_some_and(|r| r.seated)).collect();
+    for ((r, n), through) in w.rides.iter_mut().zip(nows).zip(through) {
         let ahead = now < n.dep + AHEAD_S;
+        let departs = ahead && !r.seated; // (its departure is news: not one stayed on board into)
         if w.changes {
             if n.cancelled {
                 if ahead && !r.cancel_said {
@@ -334,7 +340,7 @@ pub fn check(w: &mut Watch, nows: &[RideNow], now: i64) -> Vec<Note> {
                 }
             } else {
                 r.cancel_said = false; // (taken back: nothing is said, but a new cancellation is news again)
-                if ahead && !n.plat.is_empty() {
+                if departs && !n.plat.is_empty() {
                     if !r.plat.is_empty() && n.plat != r.plat {
                         let i = r.noun as usize;
                         let body = fill(wd.plat_body, &[("what", &what(r, n)), ("noun", wd.nouns[i]), ("new", &n.plat), ("old", &r.plat)]);
@@ -342,7 +348,7 @@ pub fn check(w: &mut Watch, nows: &[RideNow], now: i64) -> Vec<Note> {
                     }
                     r.plat = n.plat.clone();
                 }
-                if ahead && n.delay_min >= w.delay_min as i32 && n.delay_min >= r.delay + DELAY_STEP {
+                if departs && n.delay_min >= w.delay_min as i32 && n.delay_min >= r.delay + DELAY_STEP {
                     r.delay = n.delay_min;
                     let title = fill(wd.late_title, &[("n", &n.delay_min.to_string())]);
                     notes.push(Note { rank: 2, title, body: fill(wd.late_body, &[("what", &what(r, n)), ("new", &hm(n.dep))]), ttl: ttl_until(n.dep, now) });
@@ -351,7 +357,7 @@ pub fn check(w: &mut Watch, nows: &[RideNow], now: i64) -> Vec<Note> {
                 }
             }
         }
-        if w.alight && !r.alight_said && !n.cancelled {
+        if w.alight && !through && !r.alight_said && !n.cancelled {
             let at = n.before.unwrap_or(n.arr - ALIGHT_LEAD_S).max(n.dep);
             if now >= at {
                 r.alight_said = true;
@@ -681,6 +687,7 @@ mod tests {
             arr,
             plat: "7".into(),
             delay: 0,
+            seated: false,
             cancel_said: false,
             alight_said: false,
         }
@@ -798,6 +805,19 @@ mod tests {
         let a = on_time(&w.rides[0]);
         assert!(check(&mut w, &[RideNow { cancelled: true, ..a.clone() }], T0 + AHEAD_S + 1).is_empty());
         assert!(check(&mut w, &[RideNow { plat: "1".into(), ..a }], T0 + AHEAD_S + 1).is_empty());
+    }
+
+    #[test]
+    fn a_ride_stayed_on_board_into_is_neither_a_departure_nor_a_stop() {
+        let mut w = watch(vec![ride(T0, T0 + 1800), Ride { seated: true, line: "IR 16".into(), from_seq: 0, to_seq: 4, ..ride(T0 + 1860, T0 + 3600) }]);
+        w.leave_before_s = None;
+        let (a, b) = (on_time(&w.rides[0]), on_time(&w.rides[1]));
+        // where the first ends you stay on: no "your stop next" there, only before the second's end
+        assert!(check(&mut w, &[a.clone(), b.clone()], T0 + 1800 - 30).is_empty());
+        assert!(check(&mut w, &[a.clone(), RideNow { plat: "3".into(), delay_min: 9, dep: b.dep + 540, ..b.clone() }], T0 + 1800).is_empty(), "its departure is no news");
+        // but its cancellation is
+        assert_eq!(titles(&check(&mut w, &[a.clone(), RideNow { cancelled: true, ..b.clone() }], T0 + 1810)), ["Ride cancelled"]);
+        assert_eq!(titles(&check(&mut w, &[a, b], T0 + 3000)), ["Next: Zürich HB"]);
     }
 
     #[test]

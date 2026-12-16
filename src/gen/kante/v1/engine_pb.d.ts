@@ -4419,6 +4419,14 @@ export declare type WatchedRide = Message<"kante.v1.WatchedRide"> & {
    * @generated from field: uint32 arr = 12;
    */
   arr: number;
+
+  /**
+   * You are on board already as it starts: the vehicle goes on as this trip from the ride before (RideLeg's
+   * stay_on_board). Its departure is no news, and the ride before gets no "your stop next".
+   *
+   * @generated from field: bool seated = 13;
+   */
+  seated: boolean;
 };
 
 /**
