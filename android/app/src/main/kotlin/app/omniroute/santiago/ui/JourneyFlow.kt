@@ -14,6 +14,7 @@ import app.omniroute.santiago.board.BoardSheet
 import app.omniroute.santiago.board.TripSheet
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.ticketUrl
 import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.stations.stationKey
@@ -84,16 +85,35 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     LaunchedEffect(record, journey, clock) {
         if (record != null && context.syncDeparture(record, journey)) model.reminderRevision++
     }
-    val saved = record != null && model.library.findTrip(record) != null
+    val bookmark = remember(record, journey, model.senderTiming) {
+        record?.let { bookmarkFor(it, journey, model.senderTiming) }
+    }
+    val saved = bookmark != null && model.library.findTrip(bookmark.share) != null
     var more by remember { mutableStateOf(false) }
+    var replace by remember(from, to) { mutableStateOf(false) }
+    if (replace && from != null && to != null) {
+        AlertDialog(
+            onDismissRequest = { replace = false },
+            title = { Text(tr("Start following this journey?")) },
+            text = { Text(tr("Directions and alerts for your current journey will stop.")) },
+            confirmButton = { TextButton(onClick = {
+                replace = false
+                model.send(Effect.Follow(journey, from, to))
+            }) { Text(tr("Start")) } },
+            dismissButton = { TextButton(onClick = { replace = false }) { Text(tr("Cancel")) } },
+        )
+    }
     val actions = JourneyActions(
         onFollow = if (following) {{
             Follow.stop(context)
             model.stack.removeAll { it == Panel.FollowRide }
             model.gesture()
-        }} else if (from != null && to != null) {{ model.send(Effect.Follow(journey, from, to)) }} else null,
+        }} else if (from != null && to != null) {{
+            if (follow != null && !follow.arrived) replace = true
+            else model.send(Effect.Follow(journey, from, to))
+        }} else null,
         onShare = if (record != null) model::share else null,
-        onSave = if (record != null && record.rides.isNotBlank()) model::save else null,
+        onSave = if (bookmark != null) model::save else null,
         onReminder = if (record != null && !following && (reminded ||
             journey.dep - now > 180L && !journey.cancelled && !journey.missed))
             {{ model.send(Effect.Reminder(record, journey)) }} else null,

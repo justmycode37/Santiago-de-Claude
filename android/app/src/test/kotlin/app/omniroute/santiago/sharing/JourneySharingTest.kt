@@ -808,6 +808,73 @@ class JourneySharingTest {
         assertEquals("", ticketUrl(fromHome, toMuseum, foreignJourney))
     }
 
+    private val privateStart = Place.newBuilder().setName("Your location").setDetail("12 m · GPS")
+        .setKind(PlaceKind.PLACE_KIND_COORD).setPos(coord(46.942111, 7.422222)).build()
+    private val boarding = coord(46.949, 7.439)
+    private val target = Place.newBuilder().setName("Zürich HB").setId("st:Parentch:1:sloid:3000")
+        .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(47.377, 8.540)).build()
+    private val exampleDep = Instant.parse("2026-12-16T14:31:00Z").epochSecond.toInt()
+    private fun testJourney(quayPos: Boolean = true): Journey {
+        val train = rideLeg("t1", "2026-12-16", Mode.MODE_RAIL, "IC", "1",
+            "Bern", "st:Parentch:1:sloid:7000", 4, exampleDep, "Zürich HB",
+            target.id, 5, exampleDep + 3360)
+        val stop = train.ride.from.toBuilder().setDep(exampleDep + 120)
+        if (quayPos) stop.setQuay(stop.quay.toBuilder().setPos(boarding))
+        return Journey.newBuilder().setDep(exampleDep - 600).setArr(exampleDep + 3360)
+            .addLegs(Leg.newBuilder().setWalk(Walk.newBuilder()
+                .setKind(WalkKind.WALK_KIND_ACCESS).setDep(exampleDep - 600).setArr(exampleDep - 180)
+                .setFrom(WalkPoint.newBuilder().setPos(privateStart.pos))))
+            .addLegs(train.toBuilder().setRide(train.ride.toBuilder().setFrom(stop)))
+            .build()
+    }
+
+    @Test fun bookmarkUsesBoardingStationAndScheduledTimeWithoutPersistingGps() {
+        val journey = testJourney()
+        val settings = PlanOptions.newBuilder().setWalkSpeed(1.15f).build()
+        val original = buildShare(privateStart, target, journey, false, settings)
+        val saved = requireNotNull(bookmarkFor(original, journey, false))
+        assertEquals("Bern", saved.share.from.title)
+        assertEquals("st:Parentch:1:sloid:7000", saved.share.from.kanteId)
+        assertEquals(boarding, saved.share.from.pos)
+        assertEquals(PlaceKind.PLACE_KIND_STATION, shareFrom(saved.share).kind)
+        assertEquals(exampleDep - 60, saved.share.at)
+        assertEquals(exampleDep + 120, saved.dep)
+        assertEquals(journey.arr, saved.arr)
+        assertTrue(saved.share.description.startsWith("15:33 – "))
+        assertFalse(saved.share.hasOptions())
+        val text = shareJson(saved.share).toString()
+        assertFalse(text.contains("GPS") || text.contains("46.942111") || text.contains("7.422222"))
+        assertEquals(original.from.pos, privateStart.pos)
+        assertTrue(original.hasOptions())
+        val elsewhere = privateStart.toBuilder().setName("Map centre").setPos(coord(46.96, 7.46)).build()
+        val second = buildShare(elsewhere, target, journey, false, settings)
+        assertEquals(saved, bookmarkFor(second, journey, false))
+    }
+
+    @Test fun arrivalBookmarkAndSenderPaceArePreservedAndExplicitStartStaysPut() {
+        val journey = testJourney()
+        val options = PlanOptions.newBuilder().setWalkSpeed(1.25f).build()
+        val arrival = buildShare(privateStart, target, journey, true, options)
+        val saved = requireNotNull(bookmarkFor(arrival, journey, true))
+        assertEquals(journey.arr, saved.share.at)
+        assertEquals(options, saved.share.options)
+        val explicit = buildShare(privateStart.toBuilder().setName("Dropped pin").build(),
+            target, journey, false, options)
+        val kept = requireNotNull(bookmarkFor(explicit, journey, false))
+        assertEquals(explicit.from, kept.share.from)
+        assertEquals(journey.dep, kept.dep)
+        assertEquals(journey.dep, kept.share.at)
+    }
+
+    @Test fun aMissingBoardingPointCannotCauseTheGpsFixToBePersistedInstead() {
+        val journey = testJourney(quayPos = false)
+        val share = buildShare(privateStart, target, journey, false, PlanOptions.getDefaultInstance())
+        assertNull(bookmarkFor(share, journey, false))
+        val walk = journey.getLegs(0).walk.toBuilder().setTo(WalkPoint.newBuilder().setPos(boarding))
+        val withEnd = journey.toBuilder().setLegs(0, Leg.newBuilder().setWalk(walk)).build()
+        assertEquals(boarding, bookmarkFor(share, withEnd, false)?.share?.from?.pos)
+    }
+
     private fun rideLeg(
         tripId: String,
         date: String,

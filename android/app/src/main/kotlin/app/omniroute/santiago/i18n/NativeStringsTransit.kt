@@ -197,6 +197,8 @@ Last stop || Letzter Halt || Dernier arrêt || Ultima fermata
 Departure || Abfahrt || Départ || Partenza
 No matching lines nearby || Keine passenden Linien in der Nähe || Aucune ligne correspondante à proximité || Nessuna linea corrispondente nelle vicinanze
 Trip could not be loaded. || Die Fahrt konnte nicht geladen werden. || Le trajet n’a pas pu être chargé. || Impossibile caricare la corsa.
+Start following this journey? || Dieser Verbindung folgen? || Suivre ce trajet ? || Seguire questo viaggio?
+Directions and alerts for your current journey will stop. || Die Wegführung und die Hinweise für deine aktuelle Reise enden. || Le guidage et les alertes de votre trajet actuel s’arrêteront. || Le indicazioni e gli avvisi per il viaggio attuale termineranno.
 # Your coach on the platform
 Your coaches: {1} || Deine Wagen: {1} || Vos voitures : {1} || Le tue carrozze: {1}
 Show in 3D || In 3D zeigen || Afficher en 3D || Mostra in 3D

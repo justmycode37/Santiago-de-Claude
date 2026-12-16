@@ -165,6 +165,44 @@ fun buildShare(
     return builder.build()
 }
 
+/** The saved copy can start at a different time from the route the user shares or follows. */
+internal data class JourneyBookmark(val share: SharedJourney, val dep: Int, val arr: Int)
+
+/**
+ * Keep a connection from the first boarding station when the start was a live fix
+ * or the map centre. Storing that fix under "Your location" would both persist a
+ * private coordinate and mislead the user when opening the journey elsewhere.
+ * See saved-journeys-ui.ts toKeep. An explicit user-chosen start is preserved.
+ */
+internal fun bookmarkFor(share: SharedJourney, journey: Journey, senderTiming: Boolean): JourneyBookmark? {
+    if (share.rides.isBlank()) return null
+    val saved = share.toBuilder()
+    if (!senderTiming) saved.clearOptions()
+    var departure = journey.dep
+    if (share.from.title == "Your location" || share.from.title == "Map centre") {
+        val index = journey.legsList.indexOfFirst { it.hasRide() }
+        if (index < 0) return null
+        val call = journey.getLegs(index).ride.from
+        val station = call.quay
+        val start = when {
+            station.hasPos() -> station.pos
+            index > 0 && journey.getLegs(index - 1).walk.to.hasPos() -> journey.getLegs(index - 1).walk.to.pos
+            else -> return null
+        }
+        val name = sanitizeSingleLine(station.stationName).ifBlank { return null }
+        saved.from = buildShareEnd(name, null, start, station.stationId.takeIf { it.startsWith("st:") })
+        departure = callExpectedDepSec(call)?.toInt() ?: return null
+        if (share.mode != TimeMode.TIME_MODE_ARRIVE) {
+            // Leave the engine a minute to board, even if the forecast is later.
+            val scheduled = if (call.hasAimedDep() && call.aimedDep != 0) call.aimedDep else departure
+            if (Integer.toUnsignedLong(scheduled) <= 60L) return null
+            saved.at = scheduled - 60
+        }
+        saved.description = share.description.replaceFirst(Regex("^\\S+"), formatSwissHm(Integer.toUnsignedLong(departure)))
+    }
+    return JourneyBookmark(saved.build(), departure, journey.arr)
+}
+
 /**
  * Serializes [share] to a [JSONObject] compatible with web `saved-journeys-v1` `.j` and `#journey=` JSON,
  * emitting only web-standard field names (`from`, `to`, `title`, `subtitle`, `lngLat`, `kanteId`,

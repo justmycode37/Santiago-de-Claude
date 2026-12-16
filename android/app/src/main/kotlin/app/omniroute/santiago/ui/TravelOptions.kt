@@ -183,7 +183,7 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
         Surface(shadowElevation = 3.dp) {
             Button(onClick = { model.applyTravelPreferences(draft) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp)) {
-                Text(tr(if (model.destination != null && draft != original) "Show journey" else "Done"))
+                Text(tr(if (model.destination != null && !model.editingGuidance && draft != original) "Show journey" else "Done"))
             }
         }
     }

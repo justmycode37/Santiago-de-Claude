@@ -105,6 +105,9 @@ internal class Planner @JvmOverloads constructor(
     var categories by mutableStateOf<List<Category>>(emptyList())
     val stack = mutableStateListOf<Panel>()
     val panel get() = stack.lastOrNull()
+    // A second search can sit on top of an ongoing trip. Only the options for the
+    // followed journey itself must avoid discarding the guidance screen.
+    val editingGuidance get() = stack.lastIndexOf(Panel.FollowRide) > stack.lastIndexOf(Panel.Results)
     var sheetFraction by mutableFloatStateOf(.5f)
     var origin by mutableStateOf<Place?>(null)
     var destination by mutableStateOf<Place?>(null)
@@ -313,7 +316,16 @@ internal class Planner @JvmOverloads constructor(
         terrainOpen = false
         explorer.close()
         if (next is Panel.Addon && next.id in setOf("events", "places")) settings.toggleOverlays(true)
-        if (panel != next) stack.add(next)
+        val top = panel
+        // A widget resolves its stop from the offline catalogue, while a board already
+        // on screen may use the engine's richer Place message for the same station.
+        if (next is Panel.Board && top is Panel.Board && next.platform == top.platform &&
+            (samePlace(top.station, next.station) || (uicOf(next.station.id) != null &&
+                uicOf(next.station.id) == uicOf(top.station.id)))) return
+        if (top != next) {
+            if (next == Panel.FollowRide) stack.removeAll { it == Panel.FollowRide }
+            stack.add(next)
+        }
         sheetFraction = when (next) {
             is Panel.Board, is Panel.TripInfo, Panel.Details -> .57f
             Panel.FollowRide -> .32f
@@ -359,6 +371,10 @@ internal class Planner @JvmOverloads constructor(
             if (panel == Panel.Results || panel == Panel.Details) move(fit = true)
             else if (panel is Panel.Board) move((panel as Panel.Board).station.pos, maxOf(zoom, 15.5))
         }
+        if (panel == Panel.FollowRide && old == Panel.Results) {
+            lockPosition = true
+            faceForward = true
+        }
         sheetFraction = if (panel == Panel.FollowRide) .32f else .52f
         if (old == Panel.Settings || panel == Panel.Results || panel == Panel.Details) refreshChangedPreferences()
         return true
@@ -366,7 +382,7 @@ internal class Planner @JvmOverloads constructor(
 
     private fun refreshChangedPreferences() {
         if (plannedPreferences == null || plannedPreferences == routingPreferences()) return
-        if (destination == null || Panel.FollowRide in stack) return
+        if (destination == null || editingGuidance) return
         // Hide the stale option immediately even if getting a fresh GPS fix
         // requires another permission request.
         home()
@@ -374,7 +390,8 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun applyTravelPreferences(next: Preferences) {
-        val replan = destination != null && (next.options() to next.lessOutside) != routingPreferences()
+        val replan = destination != null && !editingGuidance &&
+            (next.options() to next.lessOutside) != routingPreferences()
         settings.update(next)
         if (replan) {
             home()
@@ -749,7 +766,7 @@ internal class Planner @JvmOverloads constructor(
         travelOptions = options
         plannedPreferences = routingPreferences()
         lastRequest = request
-        push(Panel.Results)
+        showResults(Follow.state.value != null)
         if (time != null) refreshCoverage()
         loading = true
         if (settings.prefs.searchHistory && from != null && ride == null && shared == null) library.remember(to, from)
@@ -792,6 +809,12 @@ internal class Planner @JvmOverloads constructor(
                 planError = e.readable()
             } finally { if (isActive) loading = false }
         }
+    }
+
+    /** Back from a link, shortcut or reroute returns to ongoing navigation. */
+    internal fun showResults(whileFollowing: Boolean) {
+        if (whileFollowing) push(Panel.FollowRide)
+        push(Panel.Results)
     }
 
     fun page(cursor: String) {
@@ -906,11 +929,11 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun save() {
-        val share = shareRecord() ?: return
-        val j = active ?: return
-        val previous = library.findTrip(share)
+        val record = shareRecord() ?: return
+        val bookmark = bookmarkFor(record, active ?: return, senderTiming) ?: return
+        val previous = library.findTrip(bookmark.share)
         if (previous == null) {
-            if (library.saveTrip(share, j.dep, j.arr)) tell("Journey saved")
+            if (library.saveTrip(bookmark.share, bookmark.dep, bookmark.arr)) tell("Journey saved")
             else tell("Could not save this journey. You can keep up to 20 at a time.")
         } else {
             library.removeTrip(previous.id)

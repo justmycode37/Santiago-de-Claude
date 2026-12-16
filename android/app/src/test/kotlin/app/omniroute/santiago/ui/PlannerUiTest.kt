@@ -190,6 +190,45 @@ class PlannerUiTest {
         assertFalse(requests.last().options.wheelchair)
     }
 
+    @Test fun reopeningTheWidgetStationPreservesTheBoardAndItsPlatform() {
+        ui.runOnIdle {
+            model.push(Panel.Nearby)
+            model.show(bern)
+            val open = model.panel as Panel.Board
+            open.filter = "7"
+            // A lookup through the widget uses a different Place message.
+            model.show(bern.toBuilder().setDetail("Bern, station").build())
+            assertSame(open, model.panel)
+            assertEquals("7", (model.panel as Panel.Board).filter)
+            model.back()
+            assertEquals(Panel.Nearby, model.panel)
+            model.home()
+        }
+    }
+
+    @Test fun aTemporaryPlanReturnsToGuidanceAndEditingGuidanceKeepsTheTrip() {
+        ui.runOnIdle {
+            model.origin = bern
+            model.destination = zurich
+            model.showResults(whileFollowing = true)
+            assertEquals(listOf(Panel.FollowRide, Panel.Results), model.stack.toList())
+            assertFalse(model.editingGuidance)
+            model.back()
+            assertEquals(Panel.FollowRide, model.panel)
+            assertTrue(model.lockPosition && model.faceForward)
+            model.push(Panel.Details)
+            model.push(Panel.Options)
+            assertTrue(model.editingGuidance)
+            model.applyTravelPreferences(model.settings.prefs.copy(wheelchair = true))
+            assertEquals(listOf(Panel.FollowRide, Panel.Details), model.stack.toList())
+            assertTrue(model.settings.prefs.wheelchair)
+            assertTrue(requests.isEmpty())
+            model.push(Panel.FollowRide)
+            assertEquals(1, model.stack.count { it == Panel.FollowRide })
+            model.home()
+        }
+    }
+
     @Test fun shortcutsDiscardOldTimeStartAndOpenRoleEditor() {
         ui.runOnIdle {
             model.library.savePlace(zurich, "work")
