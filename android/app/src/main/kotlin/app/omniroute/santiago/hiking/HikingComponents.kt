@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -492,22 +494,20 @@ internal fun ElevationProfileChart(
                 // Y-axis max / min labels
                 Column(
                     modifier = Modifier
-                        .width(46.dp)
-                        .height(82.dp),
+                        .widthIn(min = 46.dp)
+                        .heightIn(min = 82.dp),
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.End,
                 ) {
                     Text(
                         text = "${hi.roundToInt()} m",
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                     Text(
                         text = "${lo.roundToInt()} m",
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )

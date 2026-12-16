@@ -18,7 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import app.omniroute.santiago.i18n.languageTagOf
+import app.omniroute.santiago.ui.currentTranslationSnapshot
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -156,7 +157,7 @@ internal fun dayLabel(day: LocalDate, today: LocalDate): String {
         today -> tr("Today")
         today.plusDays(1) -> tr("Tomorrow")
         else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "EEE d MMM" else "EEE d MMM yyyy",
-            LocalConfiguration.current.locales[0]))
+            java.util.Locale.forLanguageTag(languageTagOf(currentTranslationSnapshot().language))))
     }
 }
 

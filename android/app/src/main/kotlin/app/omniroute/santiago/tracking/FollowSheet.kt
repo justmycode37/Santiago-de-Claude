@@ -96,6 +96,7 @@ fun FollowSheet(
     onAcceptOffer: () -> Unit = {},
     /** "No": Follow.dismissRideOffer(). */
     onDismissOffer: () -> Unit = {},
+    accessNotice: @Composable () -> Unit = {},
 ) {
     val w = words()
     val offset by EngineClock.offsetMs.collectAsState()
@@ -142,6 +143,7 @@ fun FollowSheet(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
         )
         StatusLine(state, now)
+        if (!state.arrived) accessNotice()
 
         val offer = state.rideOffer
         if (offer != null && !state.arrived) OfferCard(offer, onAcceptOffer, onDismissOffer)

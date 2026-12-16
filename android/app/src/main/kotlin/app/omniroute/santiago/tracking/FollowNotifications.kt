@@ -21,8 +21,8 @@ internal object FollowNotifications {
     private const val GET_OFF_ID = 4103
     private const val CHANGE_ID = 4104
     private const val TIMETABLE_ID = 4105
-    private const val CHANNEL_LIVE = "follow-live"
-    private const val CHANNEL_ALERT = "follow-alerts"
+    internal const val CHANNEL_LIVE = "follow-live"
+    internal const val CHANNEL_ALERT = "follow-alerts"
     private const val CHANNEL_QUIET = "follow-quiet"
     const val ACTION_FOLLOW = "app.omniroute.santiago.FOLLOW"
     private const val ACTIVITY = "app.omniroute.santiago.MainActivity"

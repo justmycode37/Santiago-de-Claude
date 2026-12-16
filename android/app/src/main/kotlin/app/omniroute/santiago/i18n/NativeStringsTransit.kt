@@ -164,6 +164,9 @@ The timetable starts on {1}. || Der Fahrplan beginnt am {1}. || L’horaire comm
 No later journeys. The timetable ends on {1}. || Keine späteren Verbindungen. Der Fahrplan endet am {1}. || Aucun trajet plus tard. L’horaire se termine le {1}. || Nessun viaggio successivo. L’orario termina il {1}.
 No earlier journeys. The timetable starts on {1}. || Keine früheren Verbindungen. Der Fahrplan beginnt am {1}. || Aucun trajet plus tôt. L’horaire commence le {1}. || Nessun viaggio precedente. L’orario inizia il {1}.
 Leave now || Jetzt || Maintenant || Adesso
+Location and trip notifications are off. Guidance uses the timetable. || Standort und Reisemeldungen sind ausgeschaltet. Die Navigation folgt dem Fahrplan. || La localisation et les notifications de trajet sont désactivées. Le guidage suit l’horaire. || La posizione e le notifiche di viaggio sono disattivate. La navigazione segue l’orario.
+Location is off. Guidance uses the timetable. || Der Standort ist ausgeschaltet. Die Navigation folgt dem Fahrplan. || La localisation est désactivée. Le guidage suit l’horaire. || La posizione è disattivata. La navigazione segue l’orario.
+Android is blocking trip notifications. || Android blockiert die Reisemeldungen. || Android bloque les notifications de trajet. || Android blocca le notifiche di viaggio.
 Stop guidance || Navigation beenden || Arrêter le guidage || Termina la navigazione
 Timed with the sender’s settings. Your walks and changes may take longer. || Mit den Einstellungen des Absenders berechnet. Deine Fusswege und Umstiege können länger dauern. || Calculé avec les réglages de l’expéditeur. Vos trajets à pied et correspondances peuvent être plus longs. || Calcolato con le impostazioni del mittente. I tuoi percorsi a piedi e i cambi potrebbero richiedere più tempo.
 Plan with my settings || Mit meinen Einstellungen planen || Planifier avec mes réglages || Pianifica con le mie impostazioni
@@ -243,6 +246,7 @@ Leave now for {1} at {2} from {3} || Jetzt aufbrechen: {1} um {2} ab {3} || Part
 {1} at {2} from {3} || {1} um {2} ab {3} || {1} à {2} depuis {3} || {1} alle {2} da {3}
 Update route || Route aktualisieren || Actualiser l’itinéraire || Aggiorna percorso
 No || Nein || Non || No
+Reminder cancelled because boarding is no longer possible. || Erinnerung gelöscht, weil der Einstieg nicht mehr möglich ist. || Rappel annulé car vous ne pouvez plus monter à cet arrêt. || Promemoria annullato perché non è più possibile salire a questa fermata.
 This connection is no longer available || Diese Verbindung ist nicht mehr verfügbar || Ce trajet n’est plus disponible || Questo viaggio non è più disponibile
 # Changes between rides (journey alerts from transfers/: shown whole with tr(alert.text))
 Then stops at {1} || Hält danach in {1} || S’arrête ensuite à {1} || Si ferma poi a {1}

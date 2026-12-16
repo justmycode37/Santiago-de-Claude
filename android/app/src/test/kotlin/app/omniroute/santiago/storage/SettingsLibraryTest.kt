@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.hiking.FileHikeStore
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsStore
+import app.omniroute.santiago.kante.coord
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -73,6 +74,31 @@ class SettingsLibraryTest {
         val kept = db.json("saved-journeys-v1").getJSONArray("items")
         assertEquals(1, kept.length())
         assertEquals("newer", kept.getJSONObject(0).getString("id"))
+    }
+
+    @Test fun aDelayedJourneyExtendsItsExpiryWithoutChangingWhatWasBooked() {
+        val db = WebStorage(app)
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val library = Library(db).apply { load() }
+        val journey = kante.v1.SharedJourney.newBuilder()
+            .setFrom(kante.v1.ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.95, 7.44)))
+            .setTo(kante.v1.ShareEnd.newBuilder().setTitle("Biel").setPos(coord(47.13, 7.24)))
+            .setMode(kante.v1.TimeMode.TIME_MODE_DEPART).setAt(now + 60)
+            .setRides("train|20270115|1|4").build()
+        val arrival = now + 2400
+        assertTrue(library.saveTrip(journey, now + 90, arrival))
+        val entry = requireNotNull(library.findTrip(journey))
+        library.extendTrip("not-this-journey", arrival + 7200)
+        assertEquals(entry, library.findTrip(journey))
+        library.extendTrip(entry.id, arrival + 3000)
+        library.extendTrip(entry.id, arrival + 60)
+        val reloaded = Library(db)
+        reloaded.refreshTrips((arrival + 7200L) * 1000)
+        assertEquals(entry.copy(arr = arrival + 3000), reloaded.findTrip(journey))
+        reloaded.refreshTrips((arrival + 10200L) * 1000)
+        assertNull(reloaded.findTrip(journey))
+        reloaded.extendTrip(entry.id, arrival + 6000)
+        assertTrue(reloaded.trips.isEmpty())
     }
 
     @Test fun legacyMtbHistoryIsImportedOnceAndNotWrittenBack() = runBlocking {

@@ -109,6 +109,43 @@ class DepartureReminderTest {
         assertNull(app.keptDeparture())
     }
 
+    @Test fun aMissedTransferOrCancelledLaterRideKeepsTheBellAndUpdatesItsTime() {
+        app.toggleReminder(Effect.Reminder(a, plan()))
+        val original = requireNotNull(app.keptDeparture())
+        val missed = plan(120).toBuilder().addAlerts(kante.v1.JourneyAlert.newBuilder()
+            .setKind(AlertKind.ALERT_KIND_MISSED_CONNECTION).setLeg(2)).build()
+        assertTrue(app.syncDeparture(a, missed) { fail("still boarding") })
+        val later = requireNotNull(app.keptDeparture())
+        assertEquals(original.fireMs + 120_000L, later.fireMs)
+        val noBus = missed.toBuilder()
+            .setLegs(2, ride("bus", start + 770, start + 850) { setCancelled(true) })
+            .addAlerts(kante.v1.JourneyAlert.newBuilder().setKind(AlertKind.ALERT_KIND_CANCELLED).setLeg(2)).build()
+        assertFalse(app.syncDeparture(a, noBus) { fail("wrong ride") })
+        assertFalse(noBus.toBuilder().addAlerts(kante.v1.JourneyAlert.newBuilder()
+            .setKind(AlertKind.ALERT_KIND_CANCELLED)).build().boardingCancelled())
+        assertEquals(later.token, app.keptDeparture()?.token)
+        assertEquals(1, alarms.scheduledAlarms.size)
+    }
+
+    @Test fun lossOfTheBoardingCallCancelsOnceAndExplainsWhy() {
+        app.toggleReminder(Effect.Reminder(a, plan()))
+        val skipped = plan().toBuilder()
+            .setLegs(1, ride("train", start + 240, start + 480) {
+                setFrom(from.toBuilder().setSkipped(true))
+            }).build()
+        var notices = 0
+        assertTrue(app.syncDeparture(a, skipped) { notices++ })
+        assertFalse(app.syncDeparture(a, skipped) { notices++ })
+        assertEquals(1, notices)
+        assertNull(app.keptDeparture())
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        assertTrue(plan().toBuilder().addAlerts(kante.v1.JourneyAlert.newBuilder()
+            .setKind(AlertKind.ALERT_KIND_CANCELLED).setLeg(1)).build().boardingCancelled())
+        assertTrue(plan().toBuilder().setLegs(1, ride("train", start + 240, start + 480) {
+            setCancelled(true)
+        }).build().boardingCancelled())
+    }
+
     @Test fun unavailableNotificationsDoNotLeaveAnAlarmAndInexactSchedulingIsDisclosed() {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         assertEquals("Allow notifications to receive a reminder", app.toggleReminder(Effect.Reminder(a, plan())))

@@ -13,6 +13,10 @@ import android.util.Log
 class FollowAlarm : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
+        if (action in RECOVER) {
+            recover(context.applicationContext)
+            return
+        }
         if (action.startsWith(STOP)) {
             Follow.stopIfCurrent(context, action.removePrefix(STOP))
             return
@@ -32,8 +36,35 @@ class FollowAlarm : BroadcastReceiver() {
         private const val ACTION = "app.omniroute.santiago.tracking.ALIGHT."
         private const val STOP = "app.omniroute.santiago.tracking.STOP."
         private const val PREFS = "santiago.follow.alarms"
+        private const val STANDBY = "standby"
         private var current: StopAlarmBook? = null
         private var retryAt = 0L
+
+        /** Alarms are gone after a reboot (and may be after an update); an exact-alarm grant upgrades inexact ones. */
+        val RECOVER = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+        )
+
+        /** Tests: behave like a receiver in a fresh process. */
+        fun forgetProcess() { current = null; retryAt = 0L }
+
+        /**
+         * Re-arms the saved bookings from storage alone: no service, location, network or notification. Only for the
+         * saved, unfinished trip with get-off alerts on and no service in this process. Returns the alarms set.
+         */
+        fun recover(app: Context, now: Long = System.currentTimeMillis()): Int {
+            val old = book(app)
+            if (old.session.isEmpty() || !Follow.mayDeliverAlarm(app, old.session)) return 0
+            val next = old.recover(now)
+            if (next != old) save(app, next)
+            val manager = app.getSystemService(AlarmManager::class.java) ?: return 0
+            old.pending.forEach { (id, before) -> if (next.pending[id] != before) cancel(app, manager, before) }
+            retryAt = 0L
+            next.pending.values.forEach { schedule(app, manager, it) }
+            return next.pending.size
+        }
 
         /** No service start is needed for a Stop action, including on a cold timetable-only trip. */
         fun stopIntent(context: Context, key: String): PendingIntent = PendingIntent.getBroadcast(
@@ -50,6 +81,8 @@ class FollowAlarm : BroadcastReceiver() {
                 pending = pending.associateBy { it.alert.id },
                 consumed = store.getStringSet("consumed", null).orEmpty().mapNotNull { it.toIntOrNull() }.toSet(),
                 showing = store.getInt("showing", -1).takeIf { it >= TimetableAlerts.STOP_ID },
+                standby = store.getStringSet("standby", null).orEmpty().mapNotNull { StopBooking.decode(it)?.alert }
+                    .sortedBy { it.id },
             ).also { current = it }
         }
 
@@ -61,6 +94,7 @@ class FollowAlarm : BroadcastReceiver() {
                     .putStringSet("pending", next.pending.values.mapTo(HashSet()) { it.encode() })
                     .putStringSet("consumed", next.consumed.mapTo(HashSet()) { it.toString() })
                     .putInt("showing", next.showing ?: -1)
+                    .putStringSet("standby", next.standby.mapTo(HashSet()) { StopBooking(it, STANDBY).encode() })
             }
             editor.apply()
         }
@@ -74,7 +108,7 @@ class FollowAlarm : BroadcastReceiver() {
             remaining: () -> List<TimedAlert>,
         ) {
             val old = book(app)
-            if (old.session == key && !schedule && old.pending.isEmpty() && old.showing == null) return
+            // While a service runs, the alerts are still kept (standby) so a reboot that ends it can re-arm them.
             val next = old.reconcile(key, remaining(), schedule)
             val retry = retryAt != 0L && SystemClock.elapsedRealtime() >= retryAt
             if (next == old && !force && !retry) return

@@ -71,7 +71,15 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
-        <receiver android:name=".tracking.FollowAlarm" android:exported="false" />
+        <!-- Get-off alarms (tracking/TRACKING.md): re-armed from storage after a reboot, an update or an exact-alarm
+             grant, for the saved trip only; it starts nothing else. -->
+        <receiver android:name=".tracking.FollowAlarm" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- The departures widget: a stop's next departures on the home screen. Not exported: Android's widget
              service and this app's own PendingIntents still reach it; other apps cannot point it at another stop
              or engine, or keep it asking. -->

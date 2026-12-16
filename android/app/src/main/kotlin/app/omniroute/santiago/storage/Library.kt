@@ -194,6 +194,13 @@ internal class Library(private val storage: WebStorage) {
         return true
     }
 
+    /** Keep the bookmark until two hours after the latest known arrival (saved-journeys.ts). */
+    fun extendTrip(id: String, arrival: Int) {
+        val old = trips.find { it.id == id } ?: return
+        if (arrival <= old.arr) return
+        saveTrips(trips.map { if (it.id == id) it.copy(arr = arrival) else it })
+    }
+
     fun removeTrip(id: String) = saveTrips(trips.filterNot { it.id == id })
 
     private fun saveTrips(updated: List<SavedTrip>) {

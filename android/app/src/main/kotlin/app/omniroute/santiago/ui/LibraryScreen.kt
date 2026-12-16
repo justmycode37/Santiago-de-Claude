@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.*
 import app.omniroute.santiago.storage.*
+import app.omniroute.santiago.i18n.languageTagOf
 import app.omniroute.santiago.sharing.shareFrom
 import app.omniroute.santiago.sharing.shareTo
 import java.time.Instant
@@ -20,8 +21,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 internal val swissZone: ZoneId = ZoneId.of("Europe/Zurich")
+internal fun formatSwissDate(time: Int, pattern: String, language: String): String =
+    Instant.ofEpochSecond(time.toLong()).atZone(swissZone)
+        .format(DateTimeFormatter.ofPattern(pattern, Locale.forLanguageTag(languageTagOf(language))))
+
+@Composable
 internal fun formatted(time: Int, pattern: String): String =
-    Instant.ofEpochSecond(time.toLong()).atZone(swissZone).format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
+    formatSwissDate(time, pattern, currentTranslationSnapshot().language)
 
 @Composable
 internal fun TripEntry(trip: SavedTrip, open: () -> Unit, remove: (() -> Unit)? = null) {

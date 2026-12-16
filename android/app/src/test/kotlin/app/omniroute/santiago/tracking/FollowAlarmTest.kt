@@ -84,6 +84,32 @@ class FollowAlarmTest {
         assertNull(replacement.due(booking.token, alert.atMs))
     }
 
+    @Test fun serviceEraStandbyRecoversOnceWithAFreshTokenAndKeepsClaims() {
+        val other = alert.copy(id = alert.id + 1, atMs = alert.atMs + 600_000, untilMs = alert.untilMs + 600_000)
+        val service = initial.reconcile("one", listOf(other, alert), false)
+        assertTrue(service.pending.isEmpty())
+        assertEquals(listOf(alert, other), service.standby)
+        val claimed = service.consume(alert.id, show = false)!!
+        assertEquals(listOf(other), claimed.standby)
+        val booted = claimed.recover(alert.atMs)
+        assertTrue(booted.standby.isEmpty())
+        assertEquals(setOf(other.id), booted.pending.keys)
+        assertEquals(setOf(alert.id), booted.consumed)
+        assertNull(booted.due(booking.token, alert.atMs))
+        val token = booted.pending.getValue(other.id).token
+        assertEquals(other, booted.due(token, other.atMs))
+        assertEquals(booted, booted.recover(alert.atMs))
+        assertTrue(initial.reconcile("one", listOf(alert), true).standby.isEmpty())
+    }
+
+    @Test fun recoveryDropsExpiredBookingsAndAnEmptySession() {
+        assertSame(booking, initial.recover(alert.untilMs - 1).pending.getValue(alert.id))
+        assertTrue(initial.recover(alert.untilMs).pending.isEmpty())
+        val standby = initial.reconcile("one", listOf(alert), false)
+        assertTrue(standby.recover(alert.untilMs).pending.isEmpty())
+        assertEquals(StopAlarmBook(), StopAlarmBook(pending = initial.pending).recover(alert.atMs))
+    }
+
     @Test fun distinctLegsHaveIndependentClaims() {
         val other = alert.copy(id = alert.id + 1)
         val scheduled = initial.reconcile("one", listOf(alert, other), true)

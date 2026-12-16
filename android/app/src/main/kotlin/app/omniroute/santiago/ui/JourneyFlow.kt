@@ -83,12 +83,21 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val clock by EngineClock.offsetMs.collectAsState()
     val reminded = remember(record, model.reminderRevision, now) { record?.let { context.isReminderSet(it) } == true }
     LaunchedEffect(record, journey, clock) {
-        if (record != null && context.syncDeparture(record, journey)) model.reminderRevision++
+        if (record != null) {
+            val changed = context.syncDeparture(record, journey) {
+                model.tell("Reminder cancelled because boarding is no longer possible.")
+            }
+            if (changed) model.reminderRevision++
+        }
     }
     val bookmark = remember(record, journey, model.senderTiming) {
         record?.let { bookmarkFor(it, journey, model.senderTiming) }
     }
-    val saved = bookmark != null && model.library.findTrip(bookmark.share) != null
+    val savedTrip = bookmark?.let { model.library.findTrip(it.share) }
+    val saved = savedTrip != null
+    LaunchedEffect(savedTrip?.id, bookmark?.arr) {
+        if (savedTrip != null) model.library.extendTrip(savedTrip.id, bookmark.arr)
+    }
     var more by remember { mutableStateOf(false) }
     var replace by remember(from, to) { mutableStateOf(false) }
     if (replace && from != null && to != null) {
@@ -253,5 +262,7 @@ internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier =
                 model.lockPosition = true
                 model.faceForward = true
             } else model.tell("That connection is no longer available.")
-        }, onDismissOffer = Follow::dismissRideOffer)
+        }, onDismissOffer = Follow::dismissRideOffer,
+        accessNotice = { GuidanceAccess(model.settings.prefs.tripNotice, model.settings.prefs.alightBuzz) },
+    )
 }

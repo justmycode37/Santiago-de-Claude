@@ -20,6 +20,7 @@ import app.omniroute.santiago.journeys.missed
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
 import java.util.UUID
+import kante.v1.AlertKind
 import kante.v1.Journey
 import kante.v1.SharedJourney
 import kotlin.math.abs
@@ -77,7 +78,7 @@ internal fun departureFor(trip: SharedJourney, journey: Journey): DepartureBell 
     val ride = legs.firstOrNull { it.hasRide() }?.ride
     val walk = first?.hasWalk() == true
     val board = ride?.from?.departure ?: 0
-    val leave = if (walk) first?.walk?.dep ?: 0 else board
+    val leave = if (walk) first.walk.dep else board
     val leaveMs = (leave.takeIf { it > 0 } ?: journey.dep) * 1000L
     return DepartureBell(trip, leaveMs, EngineClock.onPhone(leaveMs - LEAD_MS),
         ride?.let { lineLabel(it.line).ifBlank { it.headsign } }.orEmpty(),
@@ -183,7 +184,7 @@ internal fun Context.toggleReminder(action: Effect.Reminder): String {
     }
     val item = departureFor(action.trip, action.journey)
     if (item.fireMs <= System.currentTimeMillis()) return "This trip leaves in less than a minute"
-    if (action.journey.cancelled || action.journey.missed) return "This connection is no longer available"
+    if (action.journey.cancelled || action.journey.missed || action.journey.boardingCancelled()) return "This connection is no longer available"
     val time = swissTime(((item.leaveMs - LEAD_MS) / 1000).toInt())
     return when (setBell(item, keptDeparture())) {
         Delivery.EXACT -> "Reminder set for $time"
@@ -193,11 +194,31 @@ internal fun Context.toggleReminder(action: Effect.Reminder): String {
     }
 }
 
-internal fun Context.syncDeparture(trip: SharedJourney, journey: Journey): Boolean {
+/** A bell is for leaving in time to board. A later transfer may change without losing it. */
+internal fun Journey.boardingCancelled(): Boolean {
+    val first = legsList.indexOfFirst { it.hasRide() }
+    if (first >= 0) {
+        val boarding = getLegs(first).ride
+        if (boarding.cancelled || boarding.from.skipped) return true
+    }
+    return alertsList.any { alert ->
+        alert.kind == AlertKind.ALERT_KIND_CANCELLED &&
+            if (alert.hasLeg()) alert.leg == first
+            else legsList.none { it.hasRide() && it.ride.cancelled }
+    }
+}
+
+internal fun Context.syncDeparture(
+    trip: SharedJourney, journey: Journey, onCancelled: () -> Unit = {},
+): Boolean {
     val previous = keptDeparture() ?: return false
     if (previous.delivered || !sameDeparture(previous.trip, trip)) return false
     val now = System.currentTimeMillis()
-    if (journey.cancelled || journey.missed) return forgetDeparture()
+    if (journey.boardingCancelled()) {
+        val removed = forgetDeparture()
+        if (removed) onCancelled()
+        return removed
+    }
     if (previous.fireMs <= now) return false
     val item = departureFor(trip, journey)
     if (!previous.changed(item)) return false

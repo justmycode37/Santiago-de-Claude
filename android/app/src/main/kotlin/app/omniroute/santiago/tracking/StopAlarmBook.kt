@@ -34,6 +34,8 @@ internal data class StopAlarmBook(
     val pending: Map<Int, StopBooking> = emptyMap(),
     val consumed: Set<Int> = emptySet(),
     val showing: Int? = null,
+    /** Alerts kept, unscheduled, while a service follows the trip: re-armed by [recover] if it vanished (reboot). */
+    val standby: List<TimedAlert> = emptyList(),
 ) {
     fun reconcile(key: String, valid: List<TimedAlert>, schedule: Boolean): StopAlarmBook {
         val old = if (key == session) this else StopAlarmBook(key)
@@ -44,7 +46,11 @@ internal data class StopAlarmBook(
                 put(alert.id, prior ?: StopBooking(alert))
             }
         }
-        return old.copy(pending = planned, showing = old.showing?.takeIf { id -> valid.any { it.id == id } })
+        return old.copy(
+            pending = planned,
+            showing = old.showing?.takeIf { id -> valid.any { it.id == id } },
+            standby = if (schedule) emptyList() else valid.filter { it.id !in old.consumed }.sortedBy { it.id },
+        )
     }
 
     /** Recheck wall time at delivery. Inexact alarms can run many minutes late. */
@@ -53,6 +59,21 @@ internal data class StopAlarmBook(
 
     fun consume(id: Int, show: Boolean): StopAlarmBook? {
         if (id in consumed) return null
-        return copy(pending = pending - id, consumed = consumed + id, showing = if (show) id else null)
+        return copy(
+            pending = pending - id, consumed = consumed + id, showing = if (show) id else null,
+            standby = standby.filter { it.id != id },
+        )
+    }
+
+    /**
+     * After a reboot, an update or an exact-alarm grant: the bookings still worth an alarm. Expired and claimed ones go;
+     * a standby alert (its service is gone) becomes a booking with a fresh token. Claims are kept.
+     */
+    fun recover(now: Long): StopAlarmBook {
+        if (session.isEmpty()) return StopAlarmBook()
+        val kept = pending.filterValues { it.alert.id !in consumed && now < it.alert.untilMs }
+        val restored = standby.filter { it.id !in consumed && it.id !in kept && now < it.untilMs }
+            .associate { it.id to StopBooking(it) }
+        return copy(pending = kept + restored, standby = emptyList())
     }
 }
