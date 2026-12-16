@@ -289,8 +289,8 @@ border_regions() {
     for r in "${BORDER_REGIONS[@]}"; do
       [[ ($regions == *,at,* && $r == austria) || ($regions == *,de,* && $r == germany/*) ]] || echo "$r"
     done
-    [[ $regions == *,de,* ]] && printf '%s\n' "${BORDER_REGIONS_DE[@]}"
-    [[ $regions == *,at,* ]] && printf '%s\n' "${BORDER_REGIONS_AT[@]}"
+    if [[ $regions == *,de,* ]]; then printf '%s\n' "${BORDER_REGIONS_DE[@]}"; fi
+    if [[ $regions == *,at,* ]]; then printf '%s\n' "${BORDER_REGIONS_AT[@]}"; fi
   } | awk '!seen[$0]++'
 }
 liechtenstein() {

@@ -42,9 +42,9 @@ const DAY = 864e5, tile = (z: number, x: number, y: number) => `https://tiles.op
 const SWISS = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/8540/5721.pbf';
 
 {
-  const t = tile(14, 8801, 5372), first = await ask(t), stored = kept('vector-out').get(t)!;
+  const t = tile(14, 8801, 5372), first = await ask(t), stored = kept('vector-out').get(t)!, req1 = asked.length;
   asked = []; const second = await ask(t); now += 13 * DAY; await ask(t); const reqsAt13 = asked.length; now += 2 * DAY; const old = await ask(t);
-  checkEq([[first.handled, true, 'first handled'], [first.res?.status, 200, 'status 200'], [kept('vector-out').has(t), true, 'in vector-out'], [kept('vector').has(t), false, 'not in vector'], [stored.headers.has('content-encoding'), false, 'unzipped'], [stored.headers.has('content-length'), false, 'no content-length'], [Number(stored.headers.get('x-stored-at')), now - 15 * DAY, 'x-stored-at'], [second.text, first.text, 'cached hit'], [reqsAt13, 0, 'fresh 13d'], [old.text, first.text, 'stale at 15d'], [await bodyOf('vector-out', t) !== first.text, true, 'refresh replaced']]);
+  checkEq([[first.handled, true, 'first handled'], [first.res?.status, 200, 'status 200'], [req1, 1, '1 req'], [kept('vector-out').has(t), true, 'in vector-out'], [kept('vector').has(t), false, 'not in vector'], [stored.headers.has('content-encoding'), false, 'unzipped'], [stored.headers.has('content-length'), false, 'no content-length'], [Number(stored.headers.get('x-stored-at')), now - 15 * DAY, 'x-stored-at'], [second.text, first.text, 'cached hit'], [reqsAt13, 0, 'fresh 13d'], [old.text, first.text, 'stale at 15d'], [await bodyOf('vector-out', t) !== first.text, true, 'refresh replaced']]);
   assert.deepStrictEqual(asked, [t], '14d background revalidation');
 }
 {
