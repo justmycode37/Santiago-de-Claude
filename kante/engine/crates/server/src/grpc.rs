@@ -985,6 +985,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_ride_of_two_days_ago_past_48_00_is_found_after_the_second_midnight() {
+        // `t1` today at 48:10 (00:10 the day after tomorrow) to `b` by 48:20, 10 min there, `t2` that day at 02:00:
+        // asked for until it leaves, also past the second midnight
+        let today: Date = time::from_unix(now_unix()).0;
+        let s = bern_b_c_on([2890, 2900, 120, 140], [0b10, 0b1000]);
+        let want = vec![(time::to_unix(today, 2890 * 60), time::to_unix(today + 2, 140 * 60))];
+        for at in [time::to_unix(today + 2, 0) - 301, time::to_unix(today + 2, 9 * 60), time::to_unix(today + 2, 10 * 60 - 1)] {
+            assert_eq!(dep_arr(&s, through_b(at, &[600])).await, want, "{at}");
+        }
+    }
+
+    #[tokio::test]
     async fn two_via_places_in_a_row_within_a_walk_are_refused() {
         let today: Date = time::from_unix(now_unix()).0;
         let s = bern_b_c_on([540, 555, 615, 630], [2, 2]);

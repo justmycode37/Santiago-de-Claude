@@ -935,17 +935,19 @@ impl App {
         if via_ep.iter().any(|v| same(v, &to_ep) || matches!(&from_ep, Some(Ok(e)) if same(v, e))) {
             return Err("a via station or place is an end of the journey".into());
         }
-        // and the stops near each via: walked from to it as to a destination, and to from it as from a start
-        let (((egress, far_egress), access), via_reach) = rayon::join(
-            || match &from_ep {
-                Some(Ok(ep)) => {
-                    let (e, a) = rayon::join(|| self.reach_and_beyond(&to_ep, &profile, reach, far, true), || self.reach_and_beyond(ep, &profile, reach, far, false));
-                    (e, Some(a))
-                }
-                _ => (self.reach_and_beyond(&to_ep, &profile, reach, far, true), None),
-            },
-            || via_ep.iter().map(|ep| rayon::join(|| self.reach_and_beyond(ep, &profile, reach, far, true), || self.reach_and_beyond(ep, &profile, reach, far, false))).collect::<Vec<_>>(),
-        );
+        let ends = || match &from_ep {
+            Some(Ok(ep)) => {
+                let (e, a) = rayon::join(|| self.reach_and_beyond(&to_ep, &profile, reach, far, true), || self.reach_and_beyond(ep, &profile, reach, far, false));
+                (e, Some(a))
+            }
+            _ => (self.reach_and_beyond(&to_ep, &profile, reach, far, true), None),
+        };
+        // and the stops near each via: walked from to it as to a destination, and to from it as from a start (without
+        // vias no join: a plain plan's ends are searched as ever, with no work handed to another thread)
+        let (((egress, far_egress), access), via_reach) = match via_ep.is_empty() {
+            true => (ends(), Vec::new()),
+            false => rayon::join(ends, || via_ep.iter().map(|ep| rayon::join(|| self.reach_and_beyond(ep, &profile, reach, far, true), || self.reach_and_beyond(ep, &profile, reach, far, false))).collect::<Vec<_>>()),
+        };
         let to_end = WalkEnd { name: to_ep.place.name.clone(), pos: to_ep.pos, stop: None, end: egress.end.clone() };
         let via_ends: Vec<ViaEnd> = via_ep
             .iter()
@@ -970,10 +972,13 @@ impl App {
             (Some(Ok(ep)), Some((a, _))) => Some(WalkEnd { name: ep.place.name.clone(), pos: ep.pos, stop: None, end: a.end.clone() }),
             _ => None,
         };
-        let (first_walk, last_walk) = rayon::join(
-            || start_end.as_ref().zip(via_ends.first()).and_then(|(f, v)| self.walk_between(f, &v.to, &profile, far)),
-            || via_ends.last().and_then(|v| self.walk_between(&v.from, &to_end, &profile, far)),
-        );
+        let (first_walk, last_walk) = match via_ends.is_empty() {
+            true => (None, None),
+            false => rayon::join(
+                || start_end.as_ref().zip(via_ends.first()).and_then(|(f, v)| self.walk_between(f, &v.to, &profile, far)),
+                || via_ends.last().and_then(|v| self.walk_between(&v.from, &to_end, &profile, far)),
+            ),
+        };
         // (the destination walked to straight from the last via is reached as from a stop near it)
         if egress.stops.is_empty() && far_egress.is_empty() && last_walk.is_none() {
             return Err(NO_STOP.into());
@@ -1014,7 +1019,7 @@ impl App {
         // journeys (`by_day`), and the days looked at reach as far; without, as ever, those around the time asked.
         let stays: Secs = via.iter().map(|v| v.stay).sum();
         let latest = if stays > 0 { self.last_time() + live.map_or(0, |l| l.max_delay().max(0)) } else { 0 };
-        let days = |from: i64, to: i64| if stays > 0 { served_days(from, to) } else { served_days(asked.unix(), asked.unix()) };
+        let days = |from: i64, to: i64| if stays > 0 { served_days(from, to, latest) } else { served_days(asked.unix(), asked.unix(), 0) };
         // (a straight walk from the last via, within the longest walk or beyond it, is as a stop served then)
         let to_served = |days: &std::ops::RangeInclusive<Date>| (self.served(&egress.stops, days) || last_walk.is_some_and(|w| w <= reach), self.served(&far_egress, days) || last_walk.is_some_and(|w| w > reach));
 
@@ -1434,25 +1439,32 @@ fn with_long_walks(near: Vec<Journey>, long: Vec<Journey>) -> Vec<Journey> {
     all
 }
 
-/// The days the searches for a journey leaving from `from` to `to` (unix) can reach: from the day before the one to two
-/// days after the other.
-fn served_days(from: i64, to: i64) -> std::ops::RangeInclusive<Date> {
-    time::from_unix(from).0 - 1..=time::from_unix(to).0 + 2
+/// The days the searches for a journey leaving from `from` to `to` (unix) can reach: from the day before the one (or
+/// through stays the first whose trips can still run then, [`first_day`]) to two days after the other.
+fn served_days(from: i64, to: i64, latest: Secs) -> std::ops::RangeInclusive<Date> {
+    first_day(from, latest).min(time::from_unix(from).0 - 1)..=time::from_unix(to).0 + 2
+}
+
+/// The first service day one of whose trips can still run at `from` (unix): `latest` is the timetable's last stop time
+/// and the longest delay, from the start of the service day (34:05 is 10:05 on the day after, 48:10 00:10 two days on).
+fn first_day(from: i64, latest: Secs) -> Date {
+    let mut d = time::from_unix(from).0;
+    while from <= time::to_unix(d - 1, latest) {
+        d -= 1;
+    }
+    d
 }
 
 /// The dates to search from for journeys through vias with stays that leave from `from` to `to` (unix). A query knows
 /// the services of the day before its date, of its date and of the day after. So the journeys whose first service day
 /// is `d` are found from `d + 1`, with rides of `d` to `d + 2`; and `d` is at the latest the day of `to`, at the
-/// earliest the day before `from`'s, as without a stay, while one of its trips can still run (`latest`, the
-/// timetable's last stop time and the longest delay, from the start of the service day: 34:05 is 10:05 on the day after).
+/// earliest the first whose trips can still run at `from` ([`first_day`]).
 // shortcut: a journey with rides of more than three service days is not found: the last one's begins 72 h after the
 // first one's, so a ride at 25:00 needs two days to get there, one at 45:00 only a stay of 12 h and as long a wait. Nor
 // is one of three whose first ride is of the day after `to`'s (past midnight, after a walk or a stay at the start).
 // Upgrade to a router that knows more days when such journeys are asked for.
 fn via_dates(from: i64, to: i64, latest: Secs) -> std::ops::RangeInclusive<Date> {
-    let day = time::from_unix(from).0;
-    let first = if from <= time::to_unix(day - 1, latest) { day - 1 } else { day };
-    first + 1..=time::from_unix(to).0 + 1
+    first_day(from, latest) + 1..=time::from_unix(to).0 + 1
 }
 
 /// The journeys `search` finds through vias with stays for departures from `from` to `from + total` (seconds of
@@ -1757,7 +1769,18 @@ mod tests {
         assert_eq!(via_dates(t, t + 4 * 3600, 34 * H - 1), mon + 1..=mon + 1);
         // into Tuesday: those whose first ride is Tuesday's from Wednesday as well
         assert_eq!(via_dates(t, t + 16 * 3600, 30 * H), mon + 1..=mon + 2);
-        assert_eq!(served_days(t, t + 16 * 3600), mon - 1..=mon + 3);
+        assert_eq!(served_days(t, t + 16 * 3600, 30 * H), mon - 1..=mon + 3);
+        // Wednesday 00:09: a trip of Monday at 48:10 still runs (Wednesday 00:10), so from Tuesday too, which knows
+        // Monday; and on 28 March 2027 at 00:09 (the clocks went forward on Sunday) one of Saturday at 47:10
+        let wed = time::to_unix(mon + 2, 9 * 60);
+        assert_eq!(first_day(wed, 48 * H + 600), mon);
+        assert_eq!(via_dates(wed, wed + 3600, 48 * H + 600), mon + 1..=mon + 3);
+        assert_eq!(served_days(wed, wed, 48 * H + 600), mon..=mon + 4);
+        assert_eq!(first_day(wed, 48 * H + 539), mon + 1);
+        let (sat, mon_dst) = (time::date_from_ymd(2027, 3, 27).unwrap(), time::date_from_ymd(2027, 3, 29).unwrap());
+        let at = time::to_unix(mon_dst, 9 * 60);
+        assert_eq!(first_day(at, 47 * H + 600), sat);
+        assert_eq!(served_days(at, at, 0), mon_dst - 1..=mon_dst + 2);
     }
 
     #[test]
