@@ -1133,7 +1133,7 @@ function renderBody() {
   const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
   const top = sc.scrollTop;
   jBody.replaceChildren(buildBody());
-  // the prices of the rows in sight are asked for (the fare service: journey-actions.ts); none when no list is on show
+  // the prices of the rows in sight are asked for (the fare service: journey-fares.ts); none when no list is on show
   observeRows(jBody, journey.list && journey.options ? journey.options : null);
   const fresh = journey.list && !!journey.options && journey.options !== bodyFor;
   if (journey.list) bodyFor = journey.options;

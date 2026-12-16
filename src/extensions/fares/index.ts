@@ -5,9 +5,8 @@
 // new is kept; what was kept stays, and Settings › Tickets and travelcards can clear it.
 
 import { h, kBtn } from '../../app/sheet.ts';
-import { ticketAmount, ticketMoney } from '../../app/journey-actions.ts';
 import { PRICING_HISTORY, keepTripsWhen, type TicketFare } from '../../pricing-history.ts';
-import { rowPrice, type TicketQuote } from '../../journey-extras.ts';
+import { rowPrice, ticketAmount, ticketMoney, type TicketQuote } from '../../journey-extras.ts';
 import { CLASS_KEY } from '../../ticket-class.ts';
 import { SETTINGS } from '../../settings.ts';
 import type { FareRow, FareRowArgs } from '../slots.ts';

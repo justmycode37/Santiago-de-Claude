@@ -19,7 +19,7 @@ import { fmtDist } from '../util.ts';
 import { distKm, lengthKm } from '../geo.ts';
 import { platformOf, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, refreshList } from './sheet-content.ts';
-import { setRowList } from './journey-actions.ts';
+import { setRowList } from './journey-fares.ts';
 import { cancelSheetDrag, sheetOverSearch } from './sheet.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';

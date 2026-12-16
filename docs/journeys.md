@@ -609,7 +609,7 @@ offered again this visit (another start or time to the same place, offline, show
 ## The fare
 
 The fare in the journey's footer comes from transport.opendata.ch's fare service (`POST /v1/fare`,
-`src/app/journey-actions.ts`), the only call the app makes there. That service prices a connection of its own
+`src/app/journey-fares.ts`), the only call the app makes there. That service prices a connection of its own
 timetable and names operators its own way ("SBB" where the engine says "Schweizerische Bundesbahnen SBB"), so the
 engine's rides are first found among its connections by their stops and times; only an exact match is priced.
 Without an answer the footer shows no price and the SBB ticket link still works.
@@ -649,7 +649,7 @@ list of many rows does not become many requests:
   no estimate is shown for it. No price is shown for a row not asked about, and none while it waits for its answer.
 - the answer that comes in draws that row's line again, not the list (the focus stays where it is).
 
-`fareRequests()` (`src/journey-extras.ts`) keeps all this apart from the page; `journey-actions.ts` gives it the
+`fareRequests()` (`src/journey-extras.ts`) keeps all this apart from the page; `journey-fares.ts` gives it the
 request and `journey-row-extras.ts` the rows.
 
 The footer's price is the row's: in the class you travel in ("· 1st class" when it is the first). The fare optimizer's

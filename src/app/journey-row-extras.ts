@@ -1,12 +1,12 @@
 // ---- What a row of the list of journeys says besides its times: how full its busiest ride is expected to be, and
 //      what it costs; and the crowding of each ride in the journey's details. The logic is journey-extras.ts; this draws
-//      it and asks for the prices of the rows in sight (journey-actions.ts: wantFare). docs/journeys.md ("On every
+//      it and asks for the prices of the rows in sight (journey-fares.ts: wantFare). docs/journeys.md ("On every
 //      row"). ----
 import type { Journey, JourneyRide } from '../engine-journey.ts';
 import { h, kBadge, kIcon, kSaid, kSeen } from './sheet.ts';
 import { isRide, stopName } from './journey-steps.ts';
 import { busiestRide, crowdWord, estimate, rideCrowd, rowPrice, ticketMoney, type CrowdLevel, type RowPrice } from '../journey-extras.ts';
-import { quotedFare, setRowList, wantFare } from './journey-actions.ts';
+import { quotedFare, setRowList, wantFare } from './journey-fares.ts';
 import { CLASS_KEY, type TicketClass } from '../ticket-class.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 
@@ -73,7 +73,7 @@ function priceCame(root: ParentNode, conn: Journey) {
 }
 /** The rows of the list drawn in `root` ask for their prices as they come into sight (the ones there already, at
  *  once). `list`: the list of journeys they are of; null when no list is on screen (the journey's details, a walk, the
- *  journey closed): what the rows asked then ends (journey-actions.ts setRowList). A list drawn again watches its rows
+ *  journey closed): what the rows asked then ends (journey-fares.ts setRowList). A list drawn again watches its rows
  *  anew; the same list asks nothing twice. */
 export function observeRows(root: ParentNode, list: object | null) {
   seen?.disconnect();
