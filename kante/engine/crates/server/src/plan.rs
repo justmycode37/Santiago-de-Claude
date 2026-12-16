@@ -969,14 +969,14 @@ impl App {
         }
         // Straight on foot from the start to the first via and from the last to the destination, timed as the walk is
         // drawn: not through the stop nearest to both (two points 5 min apart are not 15 min each from it).
-        let start_end = match (&from_ep, &access) {
-            (Some(Ok(ep)), Some((a, _))) => Some(WalkEnd { name: ep.place.name.clone(), pos: ep.pos, stop: None, end: a.end.clone() }),
-            _ => None,
-        };
+        // (the start's end made only through vias: a plain plan clones nothing for it)
         let (first_walk, last_walk) = match via_ends.is_empty() {
             true => (None, None),
             false => rayon::join(
-                || start_end.as_ref().zip(via_ends.first()).and_then(|(f, v)| self.walk_between(f, &v.to, &profile, far)),
+                || match (&from_ep, &access, via_ends.first()) {
+                    (Some(Ok(ep)), Some((a, _)), Some(v)) => self.walk_between(&WalkEnd { name: ep.place.name.clone(), pos: ep.pos, stop: None, end: a.end.clone() }, &v.to, &profile, far),
+                    _ => None,
+                },
                 || via_ends.last().and_then(|v| self.walk_between(&v.from, &to_end, &profile, far)),
             ),
         };
@@ -1776,7 +1776,7 @@ mod tests {
         assert_eq!(via_dates(t, t + 16 * 3600, 30 * H), mon + 1..=mon + 2);
         assert_eq!(served_days(t, t + 16 * 3600, 30 * H), mon - 1..=mon + 3);
         // Wednesday 00:09: a trip of Monday at 48:10 still runs (Wednesday 00:10), so from Tuesday too, which knows
-        // Monday; and on 28 March 2027 at 00:09 (the clocks went forward on Sunday) one of Saturday at 47:10
+        // Monday; and on Monday 29 March 2027 at 00:09 (the clocks went forward on Sunday) one of Saturday at 47:10
         let wed = time::to_unix(mon + 2, 9 * 60);
         assert_eq!(first_day(wed, 48 * H + 600), mon);
         assert_eq!(via_dates(wed, wed + 3600, 48 * H + 600), mon + 1..=mon + 3);
