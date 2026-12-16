@@ -1360,6 +1360,8 @@
 "Dark mode": "Mode sombre",
 "Live vehicles": "Véhicules en temps réel",
 "Show nearby vehicles when zoomed in.": "Afficher les véhicules proches lors d’un zoom avant.",
+"Departures near you on opening": "Départs près de vous à l’ouverture",
+"When the app opens and already knows where you are, show the next departures of the stop nearest to you.": "À l’ouverture de l’app, si votre position est connue, afficher les prochains départs de l’arrêt le plus proche.",
 "Positions use stop times, not GPS.": "Les positions se basent sur les heures d’arrêt, pas sur le GPS.",
 "3D stations when tilted": "Gares en 3D lors de l’inclinaison",
 "Train stations as outlines, outside and in, and your walk at its floors. Off: the tilted map shows the route as the flat map does.": "Gares sous forme de contours, à l’extérieur et à l’intérieur, et votre parcours à ses étages. Désactivé : la carte inclinée montre l’itinéraire comme la carte plate.",
