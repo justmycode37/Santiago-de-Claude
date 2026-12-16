@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -73,7 +74,7 @@ internal class TileLoader<T : Any>(
             val wanted = keys.toHashSet()
             val stale = jobs.keys.filter { it !in wanted }
             for (k in stale) jobs.remove(k)?.cancel()
-            for (k in keys) {
+            for (k in keys.distinct()) {
                 if (k in ready || k in jobs || k in failed || k in absent) continue
                 start += k
             }
@@ -84,6 +85,7 @@ internal class TileLoader<T : Any>(
     }
 
     private suspend fun load(key: TileKey) {
+        val owner = checkNotNull(currentCoroutineContext()[Job])
         var attempt = 0
         try {
             while (true) {
@@ -97,37 +99,45 @@ internal class TileLoader<T : Any>(
                 when (result) {
                     is Fetched.Bytes -> {
                         val value = try { decode(key, result.data) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
-                        finish(key, value)
+                        finish(key, owner, value)
                         return
                     }
                     Fetched.Absent -> {
-                        synchronized(this) { jobs.remove(key); absent += key }
+                        synchronized(this) {
+                            if (jobs[key] !== owner) return
+                            jobs.remove(key)
+                            absent += key
+                        }
                         onChange()
                         return
                     }
                     null -> {
                         attempt++
-                        if (attempt >= attempts) { finish(key, null); return }
+                        if (attempt >= attempts) { finish(key, owner, null); return }
                         delay(backoff(attempt))
                     }
                 }
             }
         } catch (e: CancellationException) {
-            synchronized(this) { if (jobs[key]?.isActive != true) jobs.remove(key) }
+            synchronized(this) { if (jobs[key] === owner) jobs.remove(key) }
             throw e
         }
     }
 
-    private fun finish(key: TileKey, value: T?) {
+    private fun finish(key: TileKey, owner: Job, value: T?) {
         var evicted: List<T> = emptyList()
         var orphan: T? = null
         synchronized(this) {
-            jobs.remove(key)
-            if (closed) orphan = value
-            else if (value == null) failed += key
+            // Decoding is synchronous. If the view moved away and came back mid-decode,
+            // its newer job owns this key, even if the old request completed successfully.
+            if (closed || jobs[key] !== owner) orphan = value
             else {
-                ready[key] = value
-                evicted = trim()
+                jobs.remove(key)
+                if (value == null) failed += key
+                else {
+                    ready[key] = value
+                    evicted = trim()
+                }
             }
         }
         orphan?.let(onEvict)
@@ -174,8 +184,9 @@ internal class TileLoader<T : Any>(
         val all: List<T>
         synchronized(this) {
             closed = true
-            jobs.values.forEach { it.cancel() }
+            val running = jobs.values.toList()
             jobs.clear()
+            running.forEach { it.cancel() }
             all = ready.values.toList()
             ready.clear()
         }

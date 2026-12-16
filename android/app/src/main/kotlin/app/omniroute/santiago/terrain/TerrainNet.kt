@@ -29,6 +29,42 @@ internal class TerrainNet(cacheDir: File, cacheBytes: Long) {
         try { read(key, CacheControl.FORCE_CACHE) } catch (_: IOException) { throw e }
     }
 
+    /**
+     * A swissBUILDINGS3D file (BuildingLayer): the same cache and client. 403, 404 and 204 mean no file there (an empty
+     * cell), not a failure.
+     */
+    suspend fun fetchBuildings(url: String, maxBytes: Int): Fetched = try {
+        readUrl(url, maxBytes, CacheControl.Builder().maxStale(30, TimeUnit.DAYS).build())
+    } catch (e: IOException) {
+        try { readUrl(url, maxBytes, CacheControl.FORCE_CACHE) } catch (_: IOException) { throw e }
+    }
+
+    private suspend fun readUrl(url: String, maxBytes: Int, policy: CacheControl): Fetched = suspendCancellableCoroutine { cont ->
+        val call = client.newCall(Request.Builder().url(url).cacheControl(policy).build())
+        cont.invokeOnCancellation { io.execute { call.cancel() } }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) { if (cont.isActive) cont.resumeWithException(e) }
+            override fun onResponse(call: Call, response: Response) {
+                val result = try {
+                    response.use {
+                        if (it.code == 403 || it.code == 404 || it.code == 204) Fetched.Absent else {
+                            if (!it.isSuccessful) throw IOException("Buildings HTTP ${it.code}")
+                            val body = it.body ?: throw IOException("Empty buildings file")
+                            if (body.contentLength() > maxBytes) throw IOException("Buildings file too large")
+                            val source = body.source()
+                            if (source.request(maxBytes + 1L)) throw IOException("Buildings file too large")
+                            Fetched.Bytes(source.buffer.readByteArray())
+                        }
+                    }
+                } catch (e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                    return
+                }
+                if (cont.isActive) cont.resume(result)
+            }
+        })
+    }
+
     private suspend fun read(key: TileKey, policy: CacheControl): Fetched = suspendCancellableCoroutine { cont ->
         val request = Request.Builder().url(key.url).cacheControl(policy).build()
         val call = client.newCall(request)

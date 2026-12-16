@@ -61,7 +61,8 @@ class TerrainTilesTest {
         until { loader.get(key(1)) != null && loader.get(key(2)) != null }
         loader.get(key(1)) // touch 1, so 2 is the oldest
         loader.want(listOf(key(3)))
-        until { loader.get(key(3)) != null }
+        // finish() publishes the cache entry, then calls onEvict outside its lock.
+        until { loader.get(key(3)) != null && evicted.isNotEmpty() }
         assertEquals(listOf("t2"), evicted.toList())
         loader.want(listOf(key(1), key(3)))
         delay(50)
@@ -70,6 +71,38 @@ class TerrainTilesTest {
         assertNull(loader.get(key(1)))
         loader.close()
         assertTrue(evicted.contains("t3"))
+    }
+
+    @Test fun aCancelledDecodeCannotOverwriteItsReplacementAfterAPanBack() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val discarded = Collections.synchronizedList(ArrayList<Int>())
+        val order = AtomicInteger()
+        val loader = TileLoader(scope, 2, 4,
+            fetch = { Fetched.Bytes(byteArrayOf(order.incrementAndGet().toByte())) },
+            decode = { _, bytes ->
+                if (bytes.first() == 1.toByte()) {
+                    entered.complete(Unit)
+                    check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                }
+                bytes.first().toInt()
+            }, onEvict = { discarded += it })
+        try {
+            loader.want(listOf(key(1), key(1)))
+            withTimeout(3000) { entered.await() }
+            loader.want(emptyList())
+            loader.want(listOf(key(1)))
+            until { loader.get(key(1)) == 2 }
+            release.countDown()
+            until { 1 in discarded }
+            assertEquals(2, loader.get(key(1)))
+            assertEquals(2, order.get())
+            assertEquals(listOf(1), discarded.toList())
+            assertFalse(loader.isLoading(key(1)))
+        } finally {
+            release.countDown()
+            loader.close()
+        }
     }
 
     @Test fun absentTilesAreNotRetried() = runBlocking {

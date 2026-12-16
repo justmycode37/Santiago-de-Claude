@@ -73,6 +73,14 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
     )
     val heights = HeightField(frame) { elevation.get(TileKey(TerrainLayer.ELEVATION, it)) }
 
+    /** swissBUILDINGS3D in close, tilted views (BuildingLayer.kt); on by default, as on the web. */
+    @Volatile var buildings = true
+    /** Fewer building cells (the web app's data saver: 300 m round the middle). */
+    @Volatile var buildingsSaver = false
+    /** Other solids drawn with the buildings' look (a hook for bridges; empty here). */
+    @Volatile var solids: List<TerrainSolid> = emptyList()
+    val buildingSource = BuildingSource(scope, net::fetchBuildings, frame, { this.lowMemory }, { requestRender() })
+
     private val _info = MutableStateFlow(TerrainFrameInfo())
     val info: StateFlow<TerrainFrameInfo> = _info
     fun publish(value: TerrainFrameInfo) { _info.value = value }
@@ -88,6 +96,7 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
         lowMemory = true
         elevation.resize(16)
         imagery.resize(8)
+        buildingSource.trim()
         requestRender()
     }
 
@@ -95,12 +104,14 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
         retryVersion.incrementAndGet()
         elevation.retryFailed()
         imagery.retryFailed()
+        buildingSource.retryFailed()
     }
 
     fun close() {
         requestRender = {}
         elevation.close()
         imagery.close()
+        buildingSource.close()
         scope.cancel()
     }
 }
@@ -166,10 +177,13 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
     private var uTerrain = IntArray(0)
     private var uLine = IntArray(0)
     private var uSky = -1
+    private val buildingDraw = BuildingDraw()
+    private var buildingTrim = false
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // A new context: every handle of the old one is gone. CPU-side data stays.
         tiles.clear()
+        buildingDraw.onSurfaceCreated()
         grayTexture = 0; ibo = 0; iboGrid = -1; lineVbo = 0; linePaths = -1; lineDem = -1; skyVbo = 0
         failed = false
         terrainProgram = program(TerrainShaders.TERRAIN_VERTEX, TerrainShaders.TERRAIN_FRAGMENT, listOf("aPos", "aUv", "aNormal"))
@@ -352,10 +366,11 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         GLES20.glDisableVertexAttribArray(2)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
 
+        if (drawBuildings(cam, zd, coverage, view)) pending = true
         drawLines(cam, zd, coverage)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         evict(keys.toHashSet())
-        if (GLES20.glGetError() == GLES20.GL_OUT_OF_MEMORY) scene.reduce()
+        if (GLES20.glGetError() == GLES20.GL_OUT_OF_MEMORY) { scene.reduce(); buildingTrim = true }
 
         val st = scene.imagery.status()
         val ds = scene.elevation.status()
@@ -366,6 +381,39 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
             noElevation = ds.loading == 0 && drawn == 0 && ground == null,
         ))
         if (pending || animating) scene.requestRender()
+    }
+
+    /**
+     * swissBUILDINGS3D round the middle of the view, after the land (depth on) and before the lines. A building
+     * stands only once its cell is decoded and the land under it loaded; until then the land alone is drawn.
+     */
+    private fun drawBuildings(cam: TerrainCamera, zd: Int, coverage: Coverage, view: FloatArray): Boolean {
+        val source = scene.buildingSource
+        if (buildingTrim) { buildingTrim = false; buildingDraw.trim() }
+        val visibility = if (scene.buildings) BuildingRules.visibility(cam.zoom, cam.pitchDeg) else 0f
+        val frame = scene.frame
+        val radius = BuildingCells.radius(cam.zoom, scene.buildingsSaver)
+        val cells = if (visibility > 0f) source.want(frame.lon(cam.targetX), frame.lat(cam.targetY), radius) else emptyList()
+        val radiusWorld = frame.z(radius, cam.targetY).toFloat()
+        val dem = scene.demVersion.get()
+        val now = SystemClock.uptimeMillis()
+        val heights = scene.heights
+        for (d in cells) {
+            // Again when finer land arrives, but not more than every 1.5 s a cell.
+            if (d.demVersion != dem && !d.grounding && (d.vertices == null || now - d.groundedAt > 1500)) {
+                source.ground(d, dem) { x, y -> heights.metres(x, y, zd) }
+            }
+        }
+        val solids = scene.solids
+        if (cells.isEmpty() && solids.isEmpty()) return false
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthMask(true)
+        return buildingDraw.draw(
+            cells, solids, matrix, view,
+            coverage.centerX.toFloat(), coverage.centerY.toFloat(), coverage.hazeStart.toFloat(), coverage.hazeEnd.toFloat(),
+            cam.targetX.toFloat(), cam.targetY.toFloat(), radiusWorld,
+            visibility, scene.satellite, BuildingRules.maxTriangles(scene.lowMemory), BuildingRules.gpuBudget(scene.lowMemory), now,
+        )
     }
 
     /** The sky and haze behind everything; it writes no depth. */
