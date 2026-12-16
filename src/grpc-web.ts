@@ -12,6 +12,7 @@ export const CODE = {
   InvalidArgument: 3,
   NotFound: 5,
   OutOfRange: 11,
+  PermissionDenied: 7,
   ResourceExhausted: 8,
   Unavailable: 14,
   Unimplemented: 12,

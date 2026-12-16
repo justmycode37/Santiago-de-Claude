@@ -25,6 +25,7 @@ import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
 import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink, ticketMore } from './journey-actions.ts';
+import { liveBarState, liveCard, liveShareButton, liveShown } from './live-share-ui.ts';
 import { copyFor, planChanged, type JourneyCopy } from './journey-copy.ts';
 import { observeRows, rideCrowdChip, rowContext, rowExtras, watchRow, type RowContext } from './journey-row-extras.ts';
 import { CLASS_KEY } from '../ticket-class.ts';
@@ -1109,9 +1110,12 @@ function footNote() {
   return h('p', 'foot-note', `Total walking: ${kDur(mins * 60)}${dist ? ` (${fmtDist(dist)})` : ''}`);
 }
 function buildBody() {
+  liveShown(); // (the dot of a trip followed live, for the journey now drawn: live-share-ui.ts)
   if (journey.list && journey.options) return listBody();
   const frag = document.createDocumentFragment();
   const shared = journey.shared;
+  const live = liveCard(); // (a trip followed live from a '#live=' link: live-share-ui.ts)
+  if (live) frag.append(live);
   if (shared) {
     frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), h('span', null, journey.conn ? journeyHeadline() : shared.description || sharedWhen(shared)),
       shared.to.subtitle ? h('span', null, shared.to.subtitle) : null,
@@ -1212,14 +1216,15 @@ function showChosen(raised = false) {
   setTimeout(() => showChosen(true), 360); // (the sheet's move: .32 s)
 }
 // what the footer was drawn for: it is drawn again only when one of these changed (or an add-on came or went)
-let ticketFoot: { conn: Journey; tracking: boolean; following: boolean; slots: number; bar: HTMLElement; refresh?: () => void } | null = null;
+let ticketFoot: { conn: Journey; tracking: boolean; following: boolean; live: string; slots: number; bar: HTMLElement; refresh?: () => void } | null = null;
 export function renderFoot() {
   if (!journey.conn || journey.list) { jFoot.replaceChildren(); ticketFoot = null; return; }
   const tracking = SETTINGS.prefs().fareTracking;
   const following = document.body.classList.contains('following');
   const slots = SLOTS.version;
+  const live = liveBarState(); // (the chip, the button once the engine's meta says it has live sharing, or none)
   if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === tracking && ticketFoot.following === following
-    && ticketFoot.slots === slots && ticketFoot.bar.isConnected) { refreshSave(); return; } // (live times change the journey in place)
+    && ticketFoot.live === live && ticketFoot.slots === slots && ticketFoot.bar.isConnected) { refreshSave(); return; } // (live times change the journey in place)
   const ticket = ticketLink();
   const more = ticket ? ticketMore() : null; // (beside the fare, in its line)
   const pricing = fareRow(!!ticket, more);
@@ -1233,6 +1238,7 @@ export function renderFoot() {
     ...SLOTS.render('journey.actions', (action) => action()), // the add-ons' buttons (the AR camera, one for the whole trip)
     ticket,
     kBtn('round-btn', 'Share journey', shareJourney, kIcon('share', 18)),
+    liveShareButton(following), // "Share live" while following, the "Sharing live" chip while shared (live-share-ui.ts)
     saveButton(), // (saved-journeys-ui.ts)
     pricing && !pricing.form ? pricing.row : null,
     // (the add-on's fare row does not hold it: a line of its own)
@@ -1244,7 +1250,7 @@ export function renderFoot() {
     ? [...old.querySelectorAll('button, a')].indexOf(document.activeElement) : -1;
   const turned = !!ticketFoot && ticketFoot.following !== following;
   jFoot.replaceChildren(bar, ...(pricing?.form ? [pricing.row, pricing.form] : []));
-  ticketFoot = { conn: journey.conn, tracking, following, slots, bar, refresh: pricing?.refresh };
+  ticketFoot = { conn: journey.conn, tracking, following, live, slots, bar, refresh: pricing?.refresh };
   if (focused >= 0 && (!document.activeElement || document.activeElement === document.body)) {
     const all = bar.querySelectorAll<HTMLElement>('button, a');
     all[turned ? 0 : Math.min(focused, all.length - 1)]?.focus({ preventScroll: true });

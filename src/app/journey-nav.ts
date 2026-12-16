@@ -25,6 +25,8 @@ import { chosenOnboard, optionCount, showOptions, showPicked } from './sheet-con
 import { journey, ownEnds, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import type { JourneyQuery } from './time-picker.ts';
 import { copyGone, copyLoaded, reopening } from './journey-copy.ts';
+import { liveJourneyClosed, unwatchLive, watchLive } from './live-share-ui.ts';
+import { liveShareId } from '../live-share.ts';
 
 /** What a plan's history entry keeps: enough to plan the same trip again. */
 interface PlanData {
@@ -88,6 +90,8 @@ export function planClosed() {
   wanted = null;
   link = '';
   copyGone(); // (the copy kept of its journey: journey-copy.ts)
+  unwatchLive(); // (a trip followed live: live-share-ui.ts)
+  liveJourneyClosed(); // (and one shared live from here ends at once)
   planLayer.closed();
 }
 /** A journey of the list opened (a row tapped). */
@@ -133,6 +137,9 @@ function reopenPlan(d: PlanData) {
 function replan(d: PlanData) {
   const to = d.to!;
   link = d.shared ? d.link || '' : '';
+  // (a trip followed live: followed again, asked at once: live-share-ui.ts)
+  const live = link ? liveShareId('#' + link) : null;
+  if (live) watchLive(live, null);
   reopening(to.title); // (offline, the copy kept of its journey is shown: journey-copy.ts)
   searchState.tripStart = d.from || null;
   setField('from', d.from ? d.from.title : '');
@@ -218,6 +225,28 @@ export function openSaved(s: SharedJourney) {
 // A shared journey's link: '#s=<id>' (the engine keeps it: asked for, and opened when it comes, unless the trip has
 // been closed or another opened meanwhile), or the journey in the link itself ('#r=', '#journey=')
 function openLink(hash: string): boolean {
+  const live = liveShareId(hash);
+  if (live) {
+    // A trip shared live (live-share-ui.ts): its journey opened as a shared one, and followed while it is open
+    const req = journey.req;
+    const stale = () => !planLayer.isOpen() || journey.req !== req || !!journey.dest;
+    KANTE.liveGet(live).then((share) => {
+      if (stale()) return;
+      const shared = sharedFromRecord(share.journey);
+      if (!shared) { planLayer.closed(); showToast('This live trip could not be read.'); return; }
+      open(shared);
+      if (journey.dest) watchLive(live, share);
+    }, (e) => {
+      if (stale()) return;
+      planLayer.closed();
+      const why = KANTE.failure(e);
+      showToast(why === 'refused' ? 'This trip is not shared live any more.'
+        : why === 'off' ? 'The journey planner is switched off, so the live trip cannot be opened.'
+        : 'The live trip could not be loaded. Check your internet connection and open the link again.', 6000);
+    });
+    link = hash.slice(1);
+    return true;
+  }
   const id = shareId(hash);
   if (id) {
     const req = journey.req;
@@ -250,9 +279,9 @@ function openLink(hash: string): boolean {
   }
 }
 /** Whether the address names a shared journey (main.ts: then nothing else is opened at start). */
-export const linkInAddress = () => /^#(s|r|journey)=/.test(location.hash);
+export const linkInAddress = () => /^#(s|r|journey|live)=/.test(location.hash);
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
-  LAYERS.readAddress(0, (url) => (/^#(s|r|journey)=/.test(url.hash) ? [{ k: 'plan', part: { d: { link: url.hash } satisfies PlanData, h: url.hash.slice(1) } }] : []));
+  LAYERS.readAddress(0, (url) => (/^#(s|r|journey|live)=/.test(url.hash) ? [{ k: 'plan', part: { d: { link: url.hash } satisfies PlanData, h: url.hash.slice(1) } }] : []));
 }

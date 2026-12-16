@@ -28,6 +28,7 @@ mod profiles;
 mod plan;
 mod probe;
 mod shares;
+mod liveshares;
 mod situations;
 mod state;
 mod warm;

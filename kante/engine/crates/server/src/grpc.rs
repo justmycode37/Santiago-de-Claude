@@ -6,7 +6,8 @@ use crate::moment::Moment;
 use crate::pb::{self, engine_server::Engine};
 use crate::shares::{self, Shares};
 use crate::state::App;
-use crate::{formation, liveapi, situations, wire};
+use crate::moment::now_unix;
+use crate::{formation, liveapi, liveshares, situations, wire};
 use kante_core::time;
 use axum::http::StatusCode;
 use std::pin::Pin;
@@ -95,6 +96,13 @@ macro_rules! no_floats {
     ($($t:ident),*) => { $(impl Finite for pb::$t {})* };
 }
 no_floats!(MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest, FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest, SituationsRequest);
+no_floats!(UpdateLiveShareRequest, EndLiveShareRequest, GetLiveShareRequest);
+
+impl Finite for pb::CreateLiveShareRequest {
+    fn finite(&mut self) {
+        self.journey.finite();
+    }
+}
 
 impl Finite for pb::PlanOptions {
     fn finite(&mut self) {
@@ -359,12 +367,75 @@ impl Engine for Service {
             None => Err(Status::not_found("no such shared journey")),
         }
     }
+
+    // ---- live trip sharing (liveshares.rs)
+
+    async fn create_live_share(&self, r: Request<pb::CreateLiveShareRequest>) -> Result<Response<pb::CreateLiveShareResponse>, Status> {
+        let client = shares::client(&r.metadata().clone().into_headers());
+        let r = r.into_inner();
+        let journey = r.journey.ok_or_else(|| Status::invalid_argument("journey is required"))?.try_into().map_err(Status::invalid_argument)?;
+        let progress = r.progress.ok_or_else(|| Status::invalid_argument("progress is required"))?;
+        let (id, token, ends_at) = self.shares.live.create(journey, progress, &client, now_unix()).map_err(live_refused)?;
+        ok(pb::CreateLiveShareResponse { id, token, app: shares::app_of(&self.shares).to_string(), ends_at: ts(ends_at) })
+    }
+
+    async fn update_live_share(&self, r: Request<pb::UpdateLiveShareRequest>) -> Result<Response<pb::UpdateLiveShareResponse>, Status> {
+        let r = r.into_inner();
+        let progress = r.progress.ok_or_else(|| Status::invalid_argument("progress is required"))?;
+        let ends_at = self.shares.live.update(&r.id, &r.token, progress, now_unix()).map_err(live_refused)?;
+        ok(pb::UpdateLiveShareResponse { ends_at: ts(ends_at) })
+    }
+
+    async fn end_live_share(&self, r: Request<pb::EndLiveShareRequest>) -> Result<Response<pb::EndLiveShareResponse>, Status> {
+        let r = r.into_inner();
+        self.shares.live.end(&r.id, &r.token, now_unix()).map_err(live_refused)?;
+        ok(pb::EndLiveShareResponse {})
+    }
+
+    async fn get_live_share(&self, r: Request<pb::GetLiveShareRequest>) -> Result<Response<pb::LiveShare>, Status> {
+        let id = r.into_inner().id;
+        let now = now_unix();
+        let v = self.shares.live.view(&id, now).ok_or_else(|| Status::not_found("no such live share"))?;
+        // the arrival by the engine's own live times, worked out again at most every 20 s however many follow
+        let mut eta = v.eta;
+        if v.stale && !v.ended {
+            eta = liveshares::last_leg(&v.journey.rides).and_then(|(trip, day, alight)| {
+                let t = api::trip_of(&self.app, trip, &day, None).ok()?;
+                liveshares::eta_from(&t.calls, t.cancelled, alight, v.progress.tail_s)
+            });
+            self.shares.live.set_eta(&id, eta, now);
+        }
+        ok(pb::LiveShare {
+            journey: Some(v.journey.into()),
+            progress: Some(v.progress),
+            started_at: ts(v.started),
+            updated_at: ts(v.updated),
+            ended: v.ended,
+            ends_at: ts(v.ends_at),
+            eta: if v.ended { None } else { eta },
+        })
+    }
+}
+
+/// A Unix time as the API carries one.
+fn ts(t: i64) -> u32 {
+    u32::try_from(t.max(0)).unwrap_or(u32::MAX)
+}
+
+fn live_refused(r: liveshares::Refusal) -> Status {
+    use liveshares::Refusal;
+    match r {
+        Refusal::Invalid(msg) => Status::invalid_argument(msg),
+        Refusal::Denied => Status::permission_denied("not this live share's token"),
+        Refusal::NotFound => Status::not_found("no such live share"),
+        Refusal::Ended => Status::failed_precondition("the live share has ended"),
+        Refusal::TooMany(msg) => Status::resource_exhausted(msg),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::moment::now_unix;
     use kante_core::geo::LatLon;
     use kante_core::time::{self, Date};
     use kante_core::*;
@@ -728,6 +799,10 @@ mod tests {
             ("SharedJourney", decoded::<pb::SharedJourney>),
             ("GetShareRequest", decoded::<pb::GetShareRequest>),
             ("SituationsRequest", decoded::<pb::SituationsRequest>),
+            ("CreateLiveShareRequest", decoded::<pb::CreateLiveShareRequest>),
+            ("UpdateLiveShareRequest", decoded::<pb::UpdateLiveShareRequest>),
+            ("EndLiveShareRequest", decoded::<pb::EndLiveShareRequest>),
+            ("GetLiveShareRequest", decoded::<pb::GetLiveShareRequest>),
         ]);
         let mut checked = 0;
         for method in &file.service[0].method {
@@ -746,6 +821,36 @@ mod tests {
         }
         // PlanOptions (2) in four requests, PlaceRef.heading in five places, a walk's limit, Due's and Identify's
         assert!(checked >= 17, "only {checked} floats found in the requests");
+    }
+
+    /// What the app does with a live share: start it, update it, read it as its link does, end it.
+    #[tokio::test]
+    async fn a_live_share_is_updated_by_its_token_only_and_read_by_anyone() {
+        let s = svc();
+        let now = now_unix() as u32;
+        let progress = |arr: u32| pb::LiveProgress { phase: pb::LivePhase::OnBoard as i32, last_stop: "Olten".into(), arr, aimed_arr: arr, tail_s: 60, ..Default::default() };
+        let refused = s.create_live_share(Request::new(pb::CreateLiveShareRequest { journey: Some(shared(now)), progress: None })).await.unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+        let made = s
+            .create_live_share(Request::new(pb::CreateLiveShareRequest { journey: Some(shared(now)), progress: Some(progress(now + 3_600)) }))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(made.ends_at, now + 3_600 + 1_800);
+        let get = || s.get_live_share(Request::new(pb::GetLiveShareRequest { id: made.id.clone() }));
+        let seen = get().await.unwrap().into_inner();
+        assert_eq!(seen.journey.as_ref().and_then(|j| j.to.as_ref()).map(|e| e.title.as_str()), Some("Zürich HB"));
+        assert_eq!(seen.progress.as_ref().map(|p| p.last_stop.as_str()), Some("Olten"));
+        assert!(!seen.ended && seen.eta.is_none(), "no arrival of its own for a trip the engine does not have");
+        // too soon, the wrong token
+        let again = pb::UpdateLiveShareRequest { id: made.id.clone(), token: made.token.clone(), progress: Some(progress(now + 3_700)) };
+        assert_eq!(s.update_live_share(Request::new(again)).await.unwrap_err().code(), tonic::Code::ResourceExhausted);
+        let wrong = pb::EndLiveShareRequest { id: made.id.clone(), token: "x".repeat(32) };
+        assert_eq!(s.end_live_share(Request::new(wrong)).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+        s.end_live_share(Request::new(pb::EndLiveShareRequest { id: made.id.clone(), token: made.token.clone() })).await.unwrap();
+        assert!(get().await.unwrap().into_inner().ended);
+        let none = s.get_live_share(Request::new(pb::GetLiveShareRequest { id: "000000000000".into() })).await.unwrap_err();
+        assert_eq!(none.code(), tonic::Code::NotFound);
     }
 
     fn shared(now: u32) -> pb::SharedJourney {

@@ -245,7 +245,7 @@ async function share() {
   }
 }
 // The clipboard, else (no Clipboard API: a page not served over HTTPS) the old way, a selected text and 'copy'
-async function copyText(text: string) {
+export async function copyText(text: string) {
   if (navigator.clipboard) return navigator.clipboard.writeText(text);
   const was = document.activeElement as HTMLElement | null;
   const ta = document.createElement('textarea');
