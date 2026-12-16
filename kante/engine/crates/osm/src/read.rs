@@ -312,16 +312,12 @@ pub fn read_ways_set(pbfs: &PbfSet, rels: &Relations) -> Result<Ways> {
     out.names.push(String::new());
     let mut name_ix: FxHashMap<String, u32> = FxHashMap::default();
     let (refs_tmp, refs_file) = TempFile::new("wayrefs")?;
-    let mut refs_w = BufWriter::with_capacity(4 << 20, refs_file);
-    let mut total_refs: usize = 0;
+    let (mut refs_w, mut total_refs) = (BufWriter::with_capacity(4 << 20, refs_file), 0usize);
 
     let mut push_ch = |ch: WayChunk| -> Result<()> {
         out.n_ways += ch.n;
-        let next_total = total_refs.checked_add(ch.refs.len()).ok_or_else(|| anyhow::anyhow!("way node count overflow"))?;
-        anyhow::ensure!(next_total < u32::MAX as usize, "too many way nodes ({next_total} >= u32::MAX)");
-        let ro = total_refs as u32;
-        let po = u32::try_from(out.plats.len()).map_err(|_| anyhow::anyhow!("too many platform ways"))?;
-        let lo = u32::try_from(out.lift_levels.len()).map_err(|_| anyhow::anyhow!("too many lift ways"))?;
+        let next_total = total_refs.checked_add(ch.refs.len()).filter(|&n| n < u32::MAX as usize).ok_or_else(|| anyhow::anyhow!("too many way nodes"))?;
+        let (ro, po, lo) = (total_refs as u32, u32::try_from(out.plats.len()).map_err(|_| anyhow::anyhow!("too many platform ways"))?, u32::try_from(out.lift_levels.len()).map_err(|_| anyhow::anyhow!("too many lift ways"))?);
         write_i64s(&mut refs_w, &ch.refs)?;
         total_refs = next_total;
         let WayChunk { recs, names, plats, lift_levels, .. } = ch;
@@ -429,17 +425,10 @@ struct NodeChunk {
 /// Merge-style lookup into the sorted needed-id table: node ids ascend within
 /// a block, so the cursor usually only moves forward a few slots; a binary
 /// search re-syncs after a jump or any disorder.
-pub(crate) struct Lookup<'a> {
-    pub(crate) ids: &'a [i64],
-    pub(crate) cur: usize,
-    pub(crate) last: i64,
-}
+pub(crate) struct Lookup<'a> { pub(crate) ids: &'a [i64], pub(crate) cur: usize, pub(crate) last: i64 }
 
 impl<'a> Lookup<'a> {
-    #[inline]
-    pub(crate) fn new(ids: &'a [i64]) -> Self {
-        Lookup { ids, cur: usize::MAX, last: i64::MIN }
-    }
+    #[inline] pub(crate) fn new(ids: &'a [i64]) -> Self { Lookup { ids, cur: usize::MAX, last: i64::MIN } }
 
     #[inline]
     pub(crate) fn find(&mut self, id: i64) -> Option<usize> {
@@ -502,12 +491,10 @@ fn one_node<'a>(
 }
 
 pub fn read_nodes<P: AsRef<Path>>(pbfs: &[P], node_ids: &[i64], bbox: Option<&BBox>) -> Result<Nodes> {
-    let mut empty = Vec::new();
-    read_nodes_inner(&PbfSet::open(pbfs)?, Some(node_ids), &mut empty, bbox)
+    read_nodes_inner(&PbfSet::open(pbfs)?, Some(node_ids), &mut Vec::new(), bbox)
 }
 
-/// Like [`read_nodes`], but frees `node_ids` immediately after scanning the PBFs
-/// before converting the coordinate table to `Vec<LatLon>` (leaving `node_ids` intact on error).
+/// Like [`read_nodes`], freeing `node_ids` after scanning PBFs before unpacking `Vec<LatLon>` (left intact on error).
 pub(crate) fn read_nodes_taking(pbfs: &PbfSet, node_ids: &mut Vec<i64>, bbox: Option<&BBox>) -> Result<Nodes> {
     read_nodes_inner(pbfs, None, node_ids, bbox)
 }
@@ -515,9 +502,7 @@ pub(crate) fn read_nodes_taking(pbfs: &PbfSet, node_ids: &mut Vec<i64>, bbox: Op
 fn read_nodes_inner(pbfs: &PbfSet, borrowed: Option<&[i64]>, owned: &mut Vec<i64>, bbox: Option<&BBox>) -> Result<Nodes> {
     let node_ids: &[i64] = borrowed.unwrap_or(owned.as_slice());
     let coords: Vec<AtomicU64> = (0..node_ids.len()).into_par_iter().map(|_| AtomicU64::new(UNSET)).collect();
-    let mut tags = Vec::new();
-    let mut stops = Vec::new();
-    let mut n_nodes = 0u64;
+    let (mut tags, mut stops, mut n_nodes) = (Vec::new(), Vec::new(), 0u64);
     let read = |block: &PrimitiveBlock| {
         let mut ch = NodeChunk { tags: Vec::new(), stops: Vec::new(), n: 0 };
         let mut lk = Lookup { ids: node_ids, cur: usize::MAX, last: i64::MIN };
@@ -531,22 +516,11 @@ fn read_nodes_inner(pbfs: &PbfSet, borrowed: Option<&[i64]>, owned: &mut Vec<i64
         }
         (ch.n > 0).then_some(ch)
     };
-    pbfs.for_each_batch(
-        Section::Nodes,
-        |_, b: Vec<NodeChunk>| {
-            for ch in b {
-                n_nodes += ch.n;
-                tags.extend(ch.tags);
-                stops.extend(ch.stops);
-            }
-            Ok(())
-        },
-        read,
-    )?;
-    if borrowed.is_none() {
-        // Free the node-id lookup table before allocating the unpacked LatLon vector.
-        *owned = Vec::new();
-    }
+    pbfs.for_each_batch(Section::Nodes, |_, b: Vec<NodeChunk>| {
+        for ch in b { n_nodes += ch.n; tags.extend(ch.tags); stops.extend(ch.stops); }
+        Ok(())
+    }, read)?;
+    if borrowed.is_none() { *owned = Vec::new(); } // free node-id table before allocating unpacked LatLon vec
     tags.sort_by_key(|t: &NodeTag| t.idx);
     tags.dedup_by_key(|t| t.idx);
     stops.sort_by_key(|s: &StopNode| s.id);

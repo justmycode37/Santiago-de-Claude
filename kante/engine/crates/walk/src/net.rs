@@ -457,20 +457,13 @@ impl CostTable {
             }
         }
     }
-    /// Sets the walk's time in O(1) without scanning the network's opening hours;
-    /// individual entries are evaluated lazily only when an arc with `ARC_HOURS` is touched.
+    /// Sets the walk's time in O(1) without scanning opening hours; entries are evaluated lazily on `ARC_HOURS` arcs.
     pub fn set_time(&mut self, _net: &Net, at: Option<WalkTime>) {
         let at = if !rules::is_on(rules::HOURS) { None } else { at };
-        if self.at != at {
-            self.at = at;
-            self.closed_cache.get_mut().clear();
-        }
+        if self.at != at { self.at = at; self.closed_cache.get_mut().clear(); }
     }
     /// Clears cached time/hours state (e.g. when switching networks).
-    pub fn clear_time(&mut self) {
-        self.at = None;
-        self.closed_cache.get_mut().clear();
-    }
+    pub fn clear_time(&mut self) { self.at = None; self.closed_cache.get_mut().clear(); }
     /// Is the arc's way closed at the walk's time?
     #[inline]
     pub fn is_closed(&self, net: &Net, a: &Arc) -> bool {
@@ -527,11 +520,8 @@ impl CostTable {
     /// (generalised seconds, extra `var_m` metres) of a whole arc's slopes; `(0.0, 0.0)` for flat arcs.
     #[inline]
     pub fn slope_costs(&self, g: &WalkGraph, a: &Arc) -> (f32, f32) {
-        if a.head_block & ARC_SLOPED == 0 {
-            return (0.0, 0.0);
-        }
-        let s = g.slopes.get(a.edge() as usize);
-        let i = (a.rev() as usize) ^ self.slope_dir;
+        if a.head_block & ARC_SLOPED == 0 { return (0.0, 0.0); }
+        let (s, i) = (g.slopes.get(a.edge() as usize), (a.rev() as usize) ^ self.slope_dir);
         let t = s.time_dm[i] as f32;
         (t * self.k_slope[0] + s.effort_dm[i] as f32 * self.k_slope[1] + s.steep_dm[i] as f32 * self.k_slope[2], t * 0.1)
     }
@@ -563,9 +553,8 @@ pub(crate) struct Net {
     pub orig: Arr<u32>,
     pub arc_off: Arr<u32>,
     pub arcs: Arr<Arc>,
-    /// Routing end nodes of the edges that touch a lift or level join, sorted ascending by edge id.
-    pub remap_edge: Arr<u32>,
-    pub remap_ends: Arr<[u32; 2]>,
+    /// Routing end nodes of edges touching a lift or level join, sorted ascending by edge id.
+    pub remap_edge: Arr<u32>, pub remap_ends: Arr<[u32; 2]>,
     /// Longest reach of a lift: slack for the A* bound inside lifts.
     pub lift_slack_m: f32,
     /// How far each lift that can beat walking reaches sideways (metres): what it can save against the A* bound.
@@ -575,10 +564,7 @@ pub(crate) struct Net {
     /// twins); virtual nodes below it are floors of a [`LevelJoin`].
     pub lift_from: u32,
     /// Nodes where ways of different floors meet without a connector, stored flat for in-place mmap.
-    pub join_node: Arr<u32>,
-    pub join_kind: Arr<u8>,
-    pub join_off: Arr<u32>,
-    pub join_levels: Arr<Level2>,
+    pub join_node: Arr<u32>, pub join_kind: Arr<u8>, pub join_off: Arr<u32>, pub join_levels: Arr<Level2>,
     /// Lazily materialised [`LevelJoin`] slice for diagnostics (never populated in the server).
     #[serde(skip)]
     joins_cache: OnceLock<Vec<LevelJoin>>,
@@ -592,8 +578,7 @@ pub(crate) struct Net {
     /// Raw opening-hours entries (`oh:…` / `no:…`), read in place from `walkindex.bin`.
     pub hours_str: Strs,
     /// Edges with opening hours, ascending by edge id, with their index into `hours_str`.
-    pub eh_edge: Arr<u32>,
-    pub eh_idx: Arr<u32>,
+    pub eh_edge: Arr<u32>, pub eh_idx: Arr<u32>,
     /// Lazily parsed opening hours by index into `hours_str` (only parsed when touched).
     #[serde(skip)]
     parsed_hours: RwLock<FxHashMap<u32, Option<Hours>>>,
@@ -662,45 +647,26 @@ impl Net {
     }
     /// Evaluates whether opening-hours entry `idx` is closed at `t`, lazily parsing and caching the entry.
     pub fn hour_closed_at(&self, idx: u32, t: WalkTime) -> bool {
-        if let Ok(m) = self.parsed_hours.read() {
-            if let Some(h) = m.get(&idx) {
-                return h.as_ref().is_some_and(|x| x.closed_at(t));
-            }
-        }
+        if let Ok(m) = self.parsed_hours.read() { if let Some(h) = m.get(&idx) { return h.as_ref().is_some_and(|x| x.closed_at(t)); } }
         let parsed = self.hours_str.get(idx as usize).and_then(parse_hours_entry);
         let closed = parsed.as_ref().is_some_and(|x| x.closed_at(t));
-        if let Ok(mut m) = self.parsed_hours.write() {
-            m.entry(idx).or_insert(parsed);
-        }
+        if let Ok(mut m) = self.parsed_hours.write() { m.entry(idx).or_insert(parsed); }
         closed
     }
-
-    /// Which of the given opening-hours indices (`ways`, ascending) are closed at `at` (ascending).
-    /// Evaluates only `ways`, never scanning the rest of the network.
+    /// Which of `ways` (ascending opening-hours indices) are closed at `at` (ascending), without scanning the rest.
     pub fn closed_among(&self, ways: &[u32], at: Option<WalkTime>) -> Vec<u32> {
         let Some(t) = at.filter(|_| rules::is_on(rules::HOURS)) else { return Vec::new() };
         ways.iter().copied().filter(|&i| self.hour_closed_at(i, t)).collect()
     }
-
     /// Index into `hours_str` of an edge's opening hours.
-    #[inline]
-    pub fn hours_of(&self, e: u32) -> Option<u32> {
-        self.eh_edge.binary_search(&e).ok().map(|i| self.eh_idx[i])
-    }
-
+    #[inline] pub fn hours_of(&self, e: u32) -> Option<u32> { self.eh_edge.binary_search(&e).ok().map(|i| self.eh_idx[i]) }
     /// Whether the network has any ways with opening hours.
-    #[inline]
-    pub fn has_hours(&self) -> bool { !self.hours_str.is_empty() }
-
+    #[inline] pub fn has_hours(&self) -> bool { !self.hours_str.is_empty() }
     /// Materialised [`LevelJoin`] slice (cached lazily; never allocated unless called).
     pub fn level_joins(&self) -> &[LevelJoin] {
         const KINDS: [LevelJoinKind; 3] = [LevelJoinKind::Levels, LevelJoinKind::StreetOverTunnel, LevelJoinKind::StreetUnderBridge];
         self.joins_cache.get_or_init(|| {
-            (0..self.join_node.len()).map(|i| LevelJoin {
-                node: self.join_node[i],
-                kind: KINDS[(self.join_kind[i] as usize).min(2)],
-                levels: self.join_levels[self.join_off[i] as usize..self.join_off[i + 1] as usize].to_vec(),
-            }).collect()
+            (0..self.join_node.len()).map(|i| LevelJoin { node: self.join_node[i], kind: KINDS[(self.join_kind[i] as usize).min(2)], levels: self.join_levels[self.join_off[i] as usize..self.join_off[i + 1] as usize].to_vec() }).collect()
         })
     }
 
@@ -723,28 +689,22 @@ impl Net {
     }
 }
 
-/// Borrowed or build-temporary CSR adjacency of a [`WalkGraph`] so [`Net::build`] works without
-/// `WalkGraph::adj` on disk and drops its temporary CSR before allocating the routing arcs.
-enum TempAdj<'a> {
-    Borrowed { off: &'a [u32], adj: &'a [u32] },
-    Owned { off: Vec<u32>, adj: Vec<u32> },
-}
+/// Borrowed or build-temporary CSR adjacency of a [`WalkGraph`] so [`Net::build`] works without `WalkGraph::adj` on disk.
+enum TempAdj<'a> { Borrowed(&'a [u32], &'a [u32]), Owned(Vec<u32>, Vec<u32>) }
 
 impl<'a> TempAdj<'a> {
     fn of(g: &'a WalkGraph) -> Self {
-        if g.adj_off.len() == g.nodes.len() + 1 { return TempAdj::Borrowed { off: g.adj_off.as_slice(), adj: g.adj.as_slice() }; }
+        if g.adj_off.len() == g.nodes.len() + 1 { return TempAdj::Borrowed(g.adj_off.as_slice(), g.adj.as_slice()); }
         let (n, mut off) = (g.nodes.len(), vec![0u32; g.nodes.len() + 1]);
         for ed in g.edges.iter() { off[ed.a as usize + 1] += 1; off[ed.b as usize + 1] += 1; }
         for i in 1..=n { off[i] += off[i - 1]; }
         let (mut adj, mut cur) = (vec![0u32; off[n] as usize], off.clone());
-        for (e, ed) in g.edges.iter().enumerate() {
-            for u in [ed.a as usize, ed.b as usize] { adj[cur[u] as usize] = e as u32; cur[u] += 1; }
-        }
-        TempAdj::Owned { off, adj }
+        for (e, ed) in g.edges.iter().enumerate() { for u in [ed.a as usize, ed.b as usize] { adj[cur[u] as usize] = e as u32; cur[u] += 1; } }
+        TempAdj::Owned(off, adj)
     }
     #[inline]
     fn incident(&self, n: u32) -> &[u32] {
-        let (off, adj) = match self { TempAdj::Borrowed { off, adj } => (*off, *adj), TempAdj::Owned { off, adj } => (off.as_slice(), adj.as_slice()) };
+        let (off, adj) = match self { TempAdj::Borrowed(o, a) => (*o, *a), TempAdj::Owned(o, a) => (o.as_slice(), a.as_slice()) };
         &adj[off[n as usize] as usize..off[n as usize + 1] as usize]
     }
 }
@@ -915,23 +875,9 @@ pub(crate) fn lvl0(l: Level2) -> Level2 {
 
 impl Net {
     pub fn build(g: &WalkGraph) -> Net {
-        let n0 = u32::try_from(g.nodes.len()).expect("walk graph node count exceeds u32::MAX");
-        assert!(g.nodes.len() < u32::MAX as usize, "walk graph node count reaches NO_NODE sentinel (u32::MAX)");
-        assert!(
-            g.edges.len() < (u32::MAX / 2) as usize,
-            "walk graph has {} edges, exceeding directed-edge u32 limit ({})",
-            g.edges.len(),
-            u32::MAX / 2
-        );
-        assert!(
-            g.geom.len() <= u32::MAX as usize,
-            "walk graph geometry has {} points, exceeding WalkEdge.geom_off u32 limit",
-            g.geom.len()
-        );
-        assert!(
-            g.attrs.hours.len() < u32::MAX as usize,
-            "walk graph opening-hours table exceeds u32::MAX entries"
-        );
+        let n0 = u32::try_from(g.nodes.len()).ok().filter(|&v| v < NO_NODE).expect("walk graph node count exceeds u32::MAX - 1");
+        assert!(g.edges.len() < (u32::MAX / 2) as usize, "walk graph has {} edges, exceeding directed-edge u32 limit", g.edges.len());
+        assert!(g.geom.len() <= u32::MAX as usize && g.attrs.hours.len() < u32::MAX as usize, "walk graph geom/hours exceed u32 limits");
         let adj = TempAdj::of(g);
         let flipped = upside_down(g, &adj);
         let is_flipped = |e: u32| flipped.binary_search(&e).is_ok();
@@ -1222,9 +1168,7 @@ impl Net {
                     grp |= ARC_HOURS;
                 }
             }
-            if has_slopes && g.slopes.get(e as usize).has_penalty() {
-                grp |= ARC_SLOPED;
-            }
+            if has_slopes && g.slopes.get(e as usize).has_penalty() { grp |= ARC_SLOPED; }
             if flags & EF_WHEELCHAIR_NO != 0 {
                 base |= C_WC_BLOCK;
             }
@@ -1279,7 +1223,6 @@ impl Net {
         let mut remap_pairs: Vec<(u32, [u32; 2])> = remap.into_iter().collect();
         remap_pairs.sort_unstable_by_key(|x| x.0);
         let (remap_edge, remap_ends): (Vec<_>, Vec<_>) = remap_pairs.into_iter().unzip();
-
         let (mut join_node, mut join_kind, mut join_off, mut join_levels) = (Vec::with_capacity(joins.len()), Vec::with_capacity(joins.len()), Vec::with_capacity(joins.len() + 1), Vec::new());
         join_off.push(0u32);
         for j in joins {
@@ -1288,37 +1231,18 @@ impl Net {
             join_levels.extend_from_slice(&j.levels);
             join_off.push(u32::try_from(join_levels.len()).expect("join_levels exceeds u32::MAX"));
         }
-
         let (hours_str, eh_edge, eh_idx) = if has_attrs {
             let (ee, ei): (Vec<_>, Vec<_>) = g.attrs.edge_hours.iter().map(|&[e, i]| (e, i)).unzip();
             (g.attrs.hours.clone(), ee, ei)
         } else { (Strs::new(), Vec::new(), Vec::new()) };
 
         let mut net = Net {
-            id: 0,
-            n0,
-            n,
-            orig: orig.into(),
-            arc_off: arc_off.into(),
-            arcs: arcs.into(),
-            remap_edge: remap_edge.into(),
-            remap_ends: remap_ends.into(),
-            lift_slack_m,
-            lift_reach_m: lift_reach_m.into(),
-            n_lift_nodes: special.len() as u32,
-            lift_from,
-            join_node: join_node.into(),
-            join_kind: join_kind.into(),
-            join_off: join_off.into(),
-            join_levels: join_levels.into(),
-            joins_cache: OnceLock::new(),
-            flipped: flipped.into(),
-            jun: Junctions::default(),
-            ns: n,
-            hours_str,
-            eh_edge: eh_edge.into(),
-            eh_idx: eh_idx.into(),
-            parsed_hours: RwLock::new(FxHashMap::default()),
+            id: 0, n0, n, orig: orig.into(), arc_off: arc_off.into(), arcs: arcs.into(),
+            remap_edge: remap_edge.into(), remap_ends: remap_ends.into(), lift_slack_m, lift_reach_m: lift_reach_m.into(),
+            n_lift_nodes: special.len() as u32, lift_from, join_node: join_node.into(), join_kind: join_kind.into(),
+            join_off: join_off.into(), join_levels: join_levels.into(), joins_cache: OnceLock::new(),
+            flipped: flipped.into(), jun: Junctions::default(), ns: n, hours_str, eh_edge: eh_edge.into(),
+            eh_idx: eh_idx.into(), parsed_hours: RwLock::new(FxHashMap::default()),
         };
         net.build_junctions(g);
         net.adopt();
@@ -1370,9 +1294,7 @@ impl Net {
         let slot = |e: u32| self.arcs[r.clone()].iter().position(|a| a.edge() == e);
         let (Some(k), Some(i)) = (slot(e_in), slot(e_out)) else { return (0.0, 0.0, false) };
         let deg = r.len();
-        let part = |on: u32| {
-            Junctions::tri_idx(deg, k, i).map_or(0, |idx| self.node_matrix(g, u, on).map_or(0, |m| m[idx]))
-        };
+        let part = |on: u32| Junctions::tri_idx(deg, k, i).map_or(0, |idx| self.node_matrix(g, u, on).map_or(0, |m| m[idx]));
         let (t, c) = (part(rules::TURNS), part(rules::CROSS));
         let blocked = c == TRANS_BLOCKED;
         (t as f32 * TRANS_UNIT_S, if blocked { 0.0 } else { c as f32 * TRANS_UNIT_S }, blocked)
@@ -1524,41 +1446,24 @@ impl Net {
         self.arc_off[node as usize] as usize..self.arc_off[node as usize + 1] as usize
     }
 
-    /// Calls `f` for every graph edge incident to graph node `node`, including edges remapped onto virtual
-    /// floor/lift copies of `node`, without touching `WalkGraph::adj`. Stops early if `f` returns `true`.
+    /// Visits every graph edge incident to `node` (including edges on virtual floor/lift copies) without `WalkGraph::adj`.
     pub fn visit_incident_edges(&self, node: u32, mut f: impl FnMut(u32) -> bool) -> bool {
-        if node >= self.n {
-            return false;
-        }
+        if node >= self.n { return false; }
         let mut has_virt = false;
         for a in &self.arcs[self.out(node)] {
             let e = a.edge();
-            if e == NO_EDGE {
-                has_virt = true;
-            } else if f(e) {
-                return true;
-            }
+            if e == NO_EDGE { has_virt = true; } else if f(e) { return true; }
         }
-        if !has_virt {
-            return false;
-        }
-        // Visit virtual copies of `node` reachable via virtual arcs (level joins and lift twins).
-        let mut seen = [node; 16];
-        let mut n_seen = 1usize;
-        let mut qi = 0usize;
+        if !has_virt { return false; }
+        let (mut seen, mut n_seen, mut qi) = ([node; 16], 1usize, 0usize);
         while qi < n_seen {
             let u = seen[qi];
             qi += 1;
             for a in &self.arcs[self.out(u)] {
                 let e = a.edge();
                 if e == NO_EDGE {
-                    if self.orig_node(a.head) == node && n_seen < seen.len() && !seen[..n_seen].contains(&a.head) {
-                        seen[n_seen] = a.head;
-                        n_seen += 1;
-                    }
-                } else if u != node && f(e) {
-                    return true;
-                }
+                    if self.orig_node(a.head) == node && n_seen < seen.len() && !seen[..n_seen].contains(&a.head) { seen[n_seen] = a.head; n_seen += 1; }
+                } else if u != node && f(e) { return true; }
             }
         }
         false
@@ -1599,50 +1504,23 @@ impl Net {
         for u in 0..self.n {
             for a in &self.arcs[self.out(u)] {
                 let e = a.edge();
-                if e == NO_EDGE {
-                    if table.usable[a.cls as usize] {
-                        dsu.union(u, a.head);
-                    }
-                    continue;
-                }
+                if e == NO_EDGE { if table.usable[a.cls as usize] { dsu.union(u, a.head); } continue; }
                 let eu = e as usize;
-                if !a.rev() {
-                    e_ia[eu] = u;
-                    if table.through(a) {
-                        eflags[eu] |= 1;
-                    }
-                } else {
-                    e_ib[eu] = u;
-                    if table.through(a) {
-                        eflags[eu] |= 2;
-                    }
-                }
-                if table.usable[a.cls as usize] {
-                    eflags[eu] |= 4;
-                }
+                if !a.rev() { e_ia[eu] = u; if table.through(a) { eflags[eu] |= 1; } }
+                else { e_ib[eu] = u; if table.through(a) { eflags[eu] |= 2; } }
+                if table.usable[a.cls as usize] { eflags[eu] |= 4; }
             }
         }
         for (e, ed) in g.edges.iter().enumerate() {
-            let (f, b) = (eflags[e] & 1 != 0, eflags[e] & 2 != 0);
-            let oneway = ed.flags & (EF_ONEWAY_AB | EF_ONEWAY_BA) != 0;
-            if (f && b) || (oneway && (f || b)) {
-                dsu.union(e_ia[e], e_ib[e]);
-            }
+            let (f, b, oneway) = (eflags[e] & 1 != 0, eflags[e] & 2 != 0, ed.flags & (EF_ONEWAY_AB | EF_ONEWAY_BA) != 0);
+            if (f && b) || (oneway && (f || b)) { dsu.union(e_ia[e], e_ib[e]); }
         }
         let check_barrier = table.head_mask & ARC_BARRIER != 0;
         let open = |n: u32| !check_barrier || g.node_flags.get(self.orig_node(n) as usize).copied().unwrap_or(0) & NF_NO_WHEELCHAIR == 0;
         // Reuse `e_ia` in place to hold each edge's component id (avoids a second `ne * 4` byte allocation).
         for e in 0..ne {
             let (a, b) = (e_ia[e], e_ib[e]);
-            e_ia[e] = if eflags[e] & 4 == 0 {
-                u32::MAX
-            } else if open(a) {
-                dsu.find(a)
-            } else if open(b) {
-                dsu.find(b)
-            } else {
-                u32::MAX - 1 - e as u32
-            };
+            e_ia[e] = if eflags[e] & 4 == 0 { u32::MAX } else if open(a) { dsu.find(a) } else if open(b) { dsu.find(b) } else { u32::MAX - 1 - e as u32 };
         }
         e_ia
     }
@@ -1681,9 +1559,9 @@ impl Net {
         let mut keep: FxHashMap<u32, f32> = FxHashMap::default();
         match anchors {
             None => {
-                for e in 0..g.edges.len() {
-                    if comp[e] != u32::MAX {
-                        *keep.entry(comp[e]).or_default() += g.edge_len_m(e as u32);
+                for (e, &c) in comp.iter().enumerate() {
+                    if c != u32::MAX {
+                        *keep.entry(c).or_default() += g.edge_len_m(e as u32);
                     }
                 }
                 keep.retain(|_, m| *m >= crate::ISLAND_M);

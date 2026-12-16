@@ -170,13 +170,9 @@ pub struct WalkIndex {
     islands: index::Crumbs,
 }
 
-/// Precomputed stop-anchored islands of a [`WalkGraph`], kept in `walkislands.bin` and read in place
-/// so server start-up does not run `islands()` over the whole walk graph.
+/// Precomputed stop-anchored islands of a [`WalkGraph`] (`walkislands.bin`), read in place at server start.
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct WalkIslands {
-    edges: u64,
-    bits: index::Crumbs,
-}
+pub struct WalkIslands { edges: u64, bits: index::Crumbs }
 
 pub struct WalkRouter {
     graph: Arc<WalkGraph>,
@@ -378,16 +374,11 @@ impl WalkRouter {
     /// (`walkindex.bin`, [`WALKINDEX_SCHEMA`]) and read back in place with [`WalkRouter::with_index`].
     /// Runs phases sequentially and releases mapped graph pages between them to keep build peak RSS bounded.
     pub fn index(graph: &WalkGraph) -> WalkIndex {
-        let grid = index::Grid::build(graph);
-        graph.edges.release();
-        graph.geom.release();
-        let net = net::Net::build(graph);
-        graph.edges.release();
-        graph.geom.release();
-        let crumbs = index::Crumbs::from_flags(net.step_free_crumbs(graph).into_iter());
-        graph.edges.release();
-        let islands = index::Crumbs::from_flags(net.islands(graph, None).into_iter());
-        graph.edges.release();
+        let release = || { graph.edges.release(); graph.geom.release(); };
+        let grid = index::Grid::build(graph); release();
+        let net = net::Net::build(graph); release();
+        let crumbs = index::Crumbs::from_flags(net.step_free_crumbs(graph).into_iter()); graph.edges.release();
+        let islands = index::Crumbs::from_flags(net.islands(graph, None).into_iter()); graph.edges.release();
         WalkIndex { nodes: graph.nodes.len() as u64, edges: graph.edges.len() as u64, grid, net, crumbs, islands }
     }
 
@@ -407,9 +398,7 @@ impl WalkRouter {
         &self.graph
     }
 
-    pub fn snap_grid(&self) -> &SnapGrid {
-        &self.grid
-    }
+    pub fn snap_grid(&self) -> &SnapGrid { &self.grid }
 
     /// Nearest point on an allowed edge within `opts.max_dist_m`.
     pub fn snap(&self, p: LatLon, opts: &SnapOptions) -> Option<Snap> {
@@ -430,18 +419,13 @@ impl WalkRouter {
         self.islands = index::Crumbs::from_flags(self.net.islands(&self.graph, Some(edges)).into_iter());
     }
 
-    /// Computes the stop-anchored [`WalkIslands`] bitset (1 bit per edge) to be saved to `walkislands.bin`
-    /// by `kante build` and loaded in place via [`WalkRouter::set_islands`].
+    /// Precomputed stop-anchored [`WalkIslands`] bitset (1 bit/edge) saved to `walkislands.bin` and loaded via [`Self::set_islands`].
     pub fn islands_for_stops(&self, edges: &[u32]) -> WalkIslands {
         WalkIslands { edges: self.graph.edges.len() as u64, bits: index::Crumbs::from_flags(self.net.islands(&self.graph, Some(edges)).into_iter()) }
     }
-
-    /// Replaces the router's islands with a precomputed [`WalkIslands`] (read in place from `walkislands.bin`,
-    /// O(1) time and zero heap allocation). Returns `false` without changing anything if the edge count does not match.
+    /// Replaces islands with a precomputed [`WalkIslands`] in O(1) without heap allocation; returns `false` on edge-count mismatch.
     pub fn set_islands(&mut self, islands: WalkIslands) -> bool {
-        if islands.edges != self.graph.edges.len() as u64 {
-            return false;
-        }
+        if islands.edges != self.graph.edges.len() as u64 { return false; }
         self.islands = islands.bits;
         true
     }
@@ -541,11 +525,8 @@ impl WalkRouter {
         Some((i, j, path::build(self, &f[i].0, &t[j].0, profile, &legs), secs))
     }
 
-    /// Which of `ways` (opening-hours indices, ascending, as returned by [`WalkRouter::hours_within`]) are
-    /// closed at `at` (ascending). Evaluates only `ways` without scanning the rest of the network.
-    pub fn closed_among(&self, ways: &[u32], at: Option<WalkTime>) -> Vec<u32> {
-        self.net.closed_among(ways, at)
-    }
+    /// Which of `ways` (ascending opening-hours indices) are closed at `at`, without scanning the rest.
+    pub fn closed_among(&self, ways: &[u32], at: Option<WalkTime>) -> Vec<u32> { self.net.closed_among(ways, at) }
 
     /// The ways with opening hours (indices, ascending, as [`WalkRouter::closed_among`] takes them) that
     /// [`WalkRouter::many_to_many_raw`] from `froms` (or any of them) to `targets` (or any of them) within `max_time_s`

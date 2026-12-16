@@ -20,35 +20,17 @@ pub const TERRAIN_SCHEMA: &str = "terrain-v1";
 const B: u32 = 8;
 
 /// Block index type stored in [`BlockStore::blocks`] (`u32` for LV95, `u64` for web-mercator).
-pub trait BlockId: Flat + Ord {
-    fn from_block(b: u64) -> Self;
-}
-impl BlockId for u32 {
-    #[inline] fn from_block(b: u64) -> Self { b as u32 }
-}
-impl BlockId for u64 {
-    #[inline] fn from_block(b: u64) -> Self { b }
-}
+pub trait BlockId: Flat + Ord { fn from_block(b: u64) -> Self; }
+impl BlockId for u32 { #[inline] fn from_block(b: u64) -> Self { b as u32 } }
+impl BlockId for u64 { #[inline] fn from_block(b: u64) -> Self { b } }
 
 /// How pixel heights in metres are encoded in [`BlockStore::values`].
-pub trait StoredHeight: Flat {
-    fn encode(v: f32) -> Self;
-    fn decode(self) -> f32;
-}
-impl StoredHeight for f32 {
-    #[inline] fn encode(v: f32) -> Self { v }
-    #[inline] fn decode(self) -> f32 { self }
-}
-/// Half-metres (0.5 m resolution, covering `-16,383.5 m..=+16,383.5 m`, lossless on 0.5 m DEMs; `i16::MIN` = NaN).
+pub trait StoredHeight: Flat { fn encode(v: f32) -> Self; fn decode(self) -> f32; }
+impl StoredHeight for f32 { #[inline] fn encode(v: f32) -> Self { v } #[inline] fn decode(self) -> f32 { self } }
+/// Half-metres (0.5 m resolution, `-16383.5..=+16383.5 m`, lossless on 0.5 m DEMs; `i16::MIN` = NaN).
 impl StoredHeight for i16 {
-    #[inline]
-    fn encode(v: f32) -> Self {
-        if !v.is_finite() { i16::MIN } else { (v * 2.0).round().clamp((i16::MIN + 1) as f32, i16::MAX as f32) as i16 }
-    }
-    #[inline]
-    fn decode(self) -> f32 {
-        if self == i16::MIN { f32::NAN } else { self as f32 * 0.5 }
-    }
+    #[inline] fn encode(v: f32) -> Self { if !v.is_finite() { i16::MIN } else { (v * 2.0).round().clamp((i16::MIN + 1) as f32, i16::MAX as f32) as i16 } }
+    #[inline] fn decode(self) -> f32 { if self == i16::MIN { f32::NAN } else { self as f32 * 0.5 } }
 }
 
 /// Pixel grid stored in a [`BlockStore`].
@@ -63,10 +45,7 @@ impl HeightGrid for Grid {
 
 /// Heights of some pixels of a terrain model, packed in sparse 8 × 8 blocks.
 #[derive(Default, Serialize, Deserialize)]
-#[serde(bound(
-    serialize = "G: Serialize, B: Serialize, V: Serialize",
-    deserialize = "G: serde::de::DeserializeOwned, B: serde::de::DeserializeOwned, V: serde::de::DeserializeOwned"
-))]
+#[serde(bound(serialize = "G: Serialize, B: Serialize, V: Serialize", deserialize = "G: serde::de::DeserializeOwned, B: serde::de::DeserializeOwned, V: serde::de::DeserializeOwned"))]
 pub struct BlockStore<G, B: Flat, V: Flat> {
     /// The model's identity (`Dem::identity` or `Tiles::identity`).
     pub source: String,
@@ -83,10 +62,7 @@ pub struct BlockStore<G, B: Flat, V: Flat> {
 pub type Store = BlockStore<Grid, u32, f32>;
 
 /// A pixel as one number, in the order of the store: its block, then its bit.
-#[inline]
-pub(crate) fn key(g: &Grid, col: u32, row: u32) -> u64 {
-    block_key(g.width.div_ceil(B) as u64, col, row)
-}
+#[inline] pub(crate) fn key(g: &Grid, col: u32, row: u32) -> u64 { block_key(g.width.div_ceil(B) as u64, col, row) }
 
 impl<G, B: BlockId, V: StoredHeight> BlockStore<G, B, V> {
     /// Pixels kept.
@@ -106,13 +82,7 @@ impl<G, B: BlockId, V: StoredHeight> BlockStore<G, B, V> {
     }
 
     /// The value of pixel (column, row), when kept.
-    #[inline]
-    pub fn get(&self, col: u32, row: u32) -> Option<f32>
-    where
-        G: HeightGrid,
-    {
-        self.get_key(self.grid.pixel_key(col, row))
-    }
+    #[inline] pub fn get(&self, col: u32, row: u32) -> Option<f32> where G: HeightGrid { self.get_key(self.grid.pixel_key(col, row)) }
 
     /// From pixels as ascending keys and their heights in metres.
     pub(crate) fn from_keys(source: String, grid: G, keys: impl Iterator<Item = (u64, f32)>) -> Self {
@@ -131,23 +101,15 @@ impl<G, B: BlockId, V: StoredHeight> BlockStore<G, B, V> {
     }
 
     /// The store kept, when it is of the model `(source, grid)` (or none is given).
-    pub(crate) fn usable<'a>(old: Option<&'a Self>, model: Option<(&str, &G)>) -> Option<&'a Self>
-    where
-        G: PartialEq,
-    {
+    pub(crate) fn usable<'a>(old: Option<&'a Self>, model: Option<(&str, &G)>) -> Option<&'a Self> where G: PartialEq {
         old.filter(|o| model.is_none_or(|(id, g)| o.source == id && &o.grid == g))
     }
 }
 
 impl<G: HeightGrid, B: BlockId, V: StoredHeight> Terrain for BlockStore<G, B, V> {
-    fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
-        pts.par_iter().map(|p| self.grid.height_at(p, |c, r| self.get(c, r).unwrap_or(f32::NAN))).collect()
-    }
-
+    fn heights(&self, pts: &[LatLon]) -> Vec<f32> { pts.par_iter().map(|p| self.grid.height_at(p, |c, r| self.get(c, r).unwrap_or(f32::NAN))).collect() }
     /// Lets the pages of its file read so far go ([`kante_core::flat::Mapping::release`]).
-    fn release(&self) {
-        self.values.release();
-    }
+    fn release(&self) { self.values.release(); }
 }
 
 /// The pixels of a model laid out as `grid` that the slopes of `g`'s edges read ([`crate::build`]), as keys.
@@ -199,15 +161,7 @@ pub(crate) fn fill(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Resu
         anyhow::bail!("no terrain model, and no heights kept from one");
     };
     let source = dem.map(|d| d.identity()).or(old.map(|o| o.source.clone())).unwrap_or_default();
-    let f = fill_keys(
-        keys,
-        grid.width.div_ceil(B) as u64,
-        old.map(|o| move |k| o.get_key(k)),
-        |c, r| grid.tile_of(c, r),
-        TILES_AT_ONCE,
-        dem.map(|d| move |batch: &[u32]| d.read_tiles(batch)),
-        |tile, c, r| tile.v.get(((r % grid.tile_h) * tile.w + c % grid.tile_w) as usize).copied(),
-    );
+    let f = fill_keys(keys, grid.width.div_ceil(B) as u64, old.map(|o| move |k| o.get_key(k)), |c, r| grid.tile_of(c, r), TILES_AT_ONCE, dem.map(|d| move |batch: &[u32]| d.read_tiles(batch)), |tile, c, r| tile.v.get(((r % grid.tile_h) * tile.w + c % grid.tile_w) as usize).copied());
     Ok((source, grid, f))
 }
 

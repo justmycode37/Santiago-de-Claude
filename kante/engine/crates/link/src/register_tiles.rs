@@ -1,10 +1,6 @@
-//! The address registers' points, sorted into the doors step's tiles ([`kante_osm::buildings::TileSpec`]) as they are
-//! read, each tile's kept in a temporary file: the doors step then holds one tile's addresses at a time, not every
-//! register at once (Germany's states and Austria together are some 25 million addresses, about 1.5 GB as
-//! [`Address`]es). An address goes to every tile whose padded bounds hold it, as `doors::build_tiled` sorted them
-//! before, and each tile's come back in the order they were added: the doors are the same as from the whole list.
-//!
-//! A record: lat, lon (i32, 1e-7°), the label's length (u32), the label (UTF-8), little-endian.
+//! Address register points partitioned into door-build tiles ([`kante_osm::buildings::TileSpec`]) on disk so
+//! the doors step holds one tile at a time instead of ~25M addresses (~1.5 GB). Preserves insertion order per tile.
+//! Record format (LE): `lat: i32, lon: i32` (1e-7°), `len: u32`, UTF-8 label bytes.
 
 use crate::register::Address;
 use anyhow::{Context, Result};
@@ -17,33 +13,18 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, Write};
 
-struct Tile {
-    tmp: TempFile,
-    w: BufWriter<File>,
-    bytes: u64,
-    count: usize,
-}
+struct Tile { tmp: TempFile, w: BufWriter<File>, bytes: u64, count: usize }
 
-pub struct RegisterTiles {
-    spec: TileSpec,
-    keys: FxHashSet<(i32, i32)>,
-    tiles: BTreeMap<(i32, i32), Tile>,
-    added: usize,
-    touched: Vec<(i32, i32)>,
-}
+pub struct RegisterTiles { spec: TileSpec, keys: FxHashSet<(i32, i32)>, tiles: BTreeMap<(i32, i32), Tile>, added: usize, touched: Vec<(i32, i32)> }
 
-/// Where [`RegisterTiles`] stood: [`RegisterTiles::rollback`] goes back to it.
-pub struct Mark {
-    added: usize,
-    tiles: Vec<((i32, i32), u64, usize)>,
-}
+/// Snapshot for [`RegisterTiles::rollback`].
+pub struct Mark { added: usize, tiles: Vec<((i32, i32), u64, usize)> }
 
 impl RegisterTiles {
-    /// Tiles `keys` (the buildings' tiles) of `spec`: an address in none of them is left out.
+    /// Tiles `keys` (the buildings' tiles) of `spec`; addresses outside all keys are ignored.
     pub fn new(spec: TileSpec, keys: &[(i32, i32)]) -> RegisterTiles {
         RegisterTiles { spec, keys: keys.iter().copied().collect(), tiles: BTreeMap::new(), added: 0, touched: Vec::new() }
     }
-
     /// Addresses added (each once, however many tiles hold it).
     pub fn len(&self) -> usize { self.added }
     pub fn is_empty(&self) -> bool { self.added == 0 }
@@ -60,22 +41,17 @@ impl RegisterTiles {
                     e.insert(Tile { tmp, w: BufWriter::with_capacity(64 << 10, f), bytes: 0, count: 0 })
                 }
             };
-            let mut h = [0u8; 12];
-            h[0..4].copy_from_slice(&pos.lat.to_le_bytes());
-            h[4..8].copy_from_slice(&pos.lon.to_le_bytes());
-            h[8..12].copy_from_slice(&(label.len() as u32).to_le_bytes());
-            t.w.write_all(&h)?;
+            let ([a0, a1, a2, a3], [b0, b1, b2, b3], [l0, l1, l2, l3]) = (pos.lat.to_le_bytes(), pos.lon.to_le_bytes(), (label.len() as u32).to_le_bytes());
+            t.w.write_all(&[a0, a1, a2, a3, b0, b1, b2, b3, l0, l1, l2, l3])?;
             t.w.write_all(label.as_bytes())?;
             (t.bytes, t.count) = (t.bytes + 12 + label.len() as u64, t.count + 1);
         }
         Ok(())
     }
 
-    pub fn mark(&self) -> Mark {
-        Mark { added: self.added, tiles: self.tiles.iter().map(|(k, t)| (*k, t.bytes, t.count)).collect() }
-    }
+    pub fn mark(&self) -> Mark { Mark { added: self.added, tiles: self.tiles.iter().map(|(k, t)| (*k, t.bytes, t.count)).collect() } }
 
-    /// Drops what was added after `m` (a register that failed part of the way through and is left out).
+    /// Drops what was added after `m` (when a register fails mid-read).
     pub fn rollback(&mut self, m: &Mark) -> Result<()> {
         self.added = m.added;
         let keep: BTreeMap<(i32, i32), (u64, usize)> = m.tiles.iter().map(|(k, b, c)| (*k, (*b, *c))).collect();
@@ -90,7 +66,7 @@ impl RegisterTiles {
         Ok(())
     }
 
-    /// Tile `key`'s addresses, in the order they were added; its file is removed.
+    /// Tile `key`'s addresses in insertion order; removes its temp file.
     pub fn take(&mut self, key: (i32, i32)) -> Result<Vec<Address>> {
         let Some(Tile { tmp, w, count, .. }) = self.tiles.remove(&key) else { return Ok(Vec::new()) };
         drop(w.into_inner().map_err(|e| e.into_error())?);
@@ -112,8 +88,7 @@ mod tests {
 
     #[test]
     fn addresses_come_back_by_tile_in_order_and_a_rollback_drops_the_rest() {
-        // tiles of 1° × 1° with a pad of 0.01°: (47.5, 8.5) is in tile (8, 47) only, (47.995, 8.5) in (8, 47) and
-        // (8, 48); tile (9, 47) is not one of the buildings' tiles
+        // 1° × 1° tiles with 0.01° pad: (47.5, 8.5) in (8,47), (47.995, 8.5) in (8,47)&(8,48), (9,47) excluded
         let mut t = RegisterTiles::new(TileSpec { size: Some((10_000_000, 10_000_000)), pad: (100_000, 100_000) }, &[(8, 47), (8, 48)]);
         for (lat, lon, l) in [(47.5, 8.5, "Hauptstrasse 1"), (47.995, 8.5, "Grenzweg 2"), (47.5, 9.5, "Anderswo 3")] { t.add(LatLon::from_deg(lat, lon), l).unwrap(); }
         let m = t.mark();

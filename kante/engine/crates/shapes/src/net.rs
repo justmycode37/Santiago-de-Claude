@@ -7,7 +7,7 @@
 //! ([`LatLon::dist_m`], [`LocalFrame`]), and the spatial grid uses conformal cells ([`conformal`]). Only the build
 //! uses this: the server loads the finished paths ([`crate::Shapes`]), not the network.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use kante_core::flat::{Arr, Strs};
 use kante_core::geo::grid::{raster_seg, TiledGrid};
 use kante_core::geo::{conformal, LatLon};
@@ -96,81 +96,58 @@ pub struct Net {
     /// Content fingerprint of this network (ties cached shapes to this map).
     pub fp: u64,
     /// Junction positions, WGS84.
-    pub node_pos: Arr<LatLon>,
-    pub ea: Arr<u32>,
-    pub eb: Arr<u32>,
+    pub node_pos: Arr<LatLon>, pub ea: Arr<u32>, pub eb: Arr<u32>,
     /// True metres.
-    pub e_len: Arr<f32>,
-    pub e_class: Arr<u8>,
-    pub e_flags: Arr<u8>,
+    pub e_len: Arr<f32>, pub e_class: Arr<u8>, pub e_flags: Arr<u8>,
     /// The way record the edge is a piece of.
     pub e_way: Arr<u32>,
     /// Edge `e`'s polyline is `pts[e_geom[e]..e_geom[e + 1]]`, from `ea` to `eb`.
-    pub e_geom: Arr<u32>,
-    pub pts: Arr<LatLon>,
+    pub e_geom: Arr<u32>, pub pts: Arr<LatLon>,
     /// Directed edges (`e * 2 + dir`, dir 0 = from a to b) leaving each node.
-    pub adj_off: Arr<u32>,
-    pub adj: Arr<u32>,
+    pub adj_off: Arr<u32>, pub adj: Arr<u32>,
     /// Per way record: index into `tracks` of its `railway:track_ref`, or [`NO_TRACK`].
-    pub way_track: Arr<u32>,
-    pub tracks: Strs,
+    pub way_track: Arr<u32>, pub tracks: Strs,
     /// Per way record: the kinds of route relation it is a member of.
     pub way_kinds: Arr<u8>,
     /// Per route relation: OSM id, kind bitmask (`RK_*`), normalised line ref.
-    pub rel_id: Arr<i64>,
-    pub rel_kind: Arr<u8>,
-    pub rel_ref: Strs,
+    pub rel_id: Arr<i64>, pub rel_kind: Arr<u8>, pub rel_ref: Strs,
     /// Relation `r`'s member ways, in member order: `rel_mem[rel_mem_off[r]..rel_mem_off[r + 1]]` (way records).
-    pub rel_mem_off: Arr<u32>,
-    pub rel_mem: Arr<u32>,
+    pub rel_mem_off: Arr<u32>, pub rel_mem: Arr<u32>,
     /// Per way record: `[relation, position in its member list]`, `way_rel[way_rel_off[w]..way_rel_off[w + 1]]`.
-    pub way_rel_off: Arr<u32>,
-    pub way_rel: Arr<[u32; 2]>,
+    pub way_rel_off: Arr<u32>, pub way_rel: Arr<[u32; 2]>,
     pub grid: Grid,
 }
 
-/// Saves a [`Net`] to `shapes-net.bin` (flat arrays read in place).
+/// Saves / loads [`Net`] in `shapes-net.bin` (flat arrays mapped in place).
 pub fn save(path: &Path, net: &Net) -> Result<()> { kante_core::io::save(path, SHAPES_NET_SCHEMA, net) }
-
-/// Loads a cached [`Net`] from `shapes-net.bin`, mapping its arrays in place.
 pub fn load_cache(path: &Path) -> Result<Net> { kante_core::io::load(path, SHAPES_NET_SCHEMA) }
 
 fn net_fingerprint(n: &Net) -> u64 {
     let mut h = kante_core::hash::Hasher128::new(0x5348_4150);
-    for v in [n.node_pos.len(), n.ea.len(), n.pts.len(), n.way_track.len(), n.rel_id.len(), n.rel_mem.len()] { h.u64(v as u64); }
+    for v in [n.node_pos.len(), n.ea.len(), n.pts.len(), n.way_track.len(), n.rel_id.len(), n.rel_mem.len(), n.tracks.len(), n.rel_ref.len()] { h.u64(v as u64); }
     for (i, (&a, &b)) in n.ea.iter().zip(n.eb.iter()).enumerate() {
         h.u64(((a as u64) << 32) | b as u64);
         h.u64(((n.e_way[i] as u64) << 16) | ((n.e_class[i] as u64) << 8) | n.e_flags[i] as u64);
     }
-    for &o in &n.e_geom { h.u32(o); }
+    for &x in n.e_geom.iter().chain(&n.way_track).chain(&n.rel_mem_off).chain(&n.rel_mem) { h.u32(x); }
     for p in &n.pts { h.u64(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64); }
-    for &t in &n.way_track { h.u32(t); }
-    h.u64(n.tracks.len() as u64);
-    for i in 0..n.tracks.len() { h.str(&n.tracks[i]); }
     for (i, &id) in n.rel_id.iter().enumerate() { h.u64(id as u64); h.u64(n.rel_kind[i] as u64); }
-    h.u64(n.rel_ref.len() as u64);
-    for i in 0..n.rel_ref.len() { h.str(&n.rel_ref[i]); }
-    for &o in &n.rel_mem_off { h.u32(o); }
-    for &m in &n.rel_mem { h.u32(m); }
+    for s in [&n.tracks, &n.rel_ref] { for i in 0..s.len() { h.str(&s[i]); } }
     let [lo, hi] = h.finish();
     lo ^ hi
 }
 
-/// Fixed cell size for the shapes spatial grid (100 conformal metres, `8 × 8` tiles = 800 m).
 const GRID_CELL_M: f64 = 100.0;
 const GRID_EPS: f64 = 0.2;
 
-/// Segments by fixed 100 conformal-metre cells in a sparse two-level [`TiledGrid`].
-/// Only populated `8 × 8` tiles are stored, so the grid does not grow dense with the bounding box.
+/// Segments by fixed 100 conformal-metre cells in a sparse two-level [`TiledGrid`] (8×8 tiles).
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Grid { pub tiled: TiledGrid<[u32; 2]> }
 
 impl Grid {
     pub fn build(ne: usize, e_geom: &[u32], pts: &[LatLon]) -> Grid {
         if ne == 0 || pts.is_empty() { return Grid { tiled: TiledGrid::empty(GRID_CELL_M) }; }
-        // Two-pass batched build: count entries first so `entries` is allocated once at exact
-        // capacity, then rasterise in bounded batches so per-batch chunks are freed eagerly
-        // instead of holding all chunks and `entries` in memory simultaneously.
+        // Two-pass batched build: count exact capacity first, then rasterise in 262k-edge batches.
         fn raster_edge(e: usize, e_geom: &[u32], pts: &[LatLon], tmp: &mut Vec<u64>, mut emit: impl FnMut(&[u64], u32)) {
             let g = &pts[e_geom[e] as usize..e_geom[e + 1] as usize];
             for s in 0..g.len().saturating_sub(1) {
@@ -182,25 +159,19 @@ impl Grid {
             }
         }
         const BATCH: usize = 262_144;
-        let total: usize = (0..ne).into_par_iter().chunks(4096).map(|es| {
-            let (mut count, mut tmp) = (0usize, Vec::new());
-            for e in es { raster_edge(e, e_geom, pts, &mut tmp, |ks, _| count += ks.len()); }
-            count
-        }).sum();
+        let total: usize = (0..ne).into_par_iter().chunks(4096).map(|es| { let (mut c, mut tmp) = (0usize, Vec::new()); for e in es { raster_edge(e, e_geom, pts, &mut tmp, |ks, _| c += ks.len()); } c }).sum();
         let mut entries: Vec<(u64, [u32; 2])> = Vec::with_capacity(total);
         for start in (0..ne).step_by(BATCH) {
-            let chunks: Vec<Vec<(u64, [u32; 2])>> = (start..(start + BATCH).min(ne)).into_par_iter().chunks(4096).map(|es| {
+            for ch in (start..(start + BATCH).min(ne)).into_par_iter().chunks(4096).map(|es| {
                 let (mut out, mut tmp) = (Vec::with_capacity(es.len() * 3), Vec::new());
                 for e in es { raster_edge(e, e_geom, pts, &mut tmp, |ks, s| out.extend(ks.iter().map(|&k| (k, [e as u32, s])))); }
                 out
-            }).collect();
-            for ch in chunks { entries.extend(ch); }
+            }).collect::<Vec<_>>() { entries.extend(ch); }
         }
         entries.par_sort_unstable();
         Grid { tiled: TiledGrid::from_sorted_packed(GRID_CELL_M, entries) }
     }
-
-    /// Every (edge, segment) in the cells around `p` within `r` true metres (a segment may come more than once).
+    /// Every (edge, segment) in cells around `p` within `r` true metres.
     pub fn around(&self, p: LatLon, r: f32, mut f: impl FnMut(u32, u32)) {
         if self.tiled.is_empty() { return; }
         let ((px, py), rc) = (conformal::xy(p), conformal::radius_bound(p, r as f64) + 1.0);
@@ -570,9 +541,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     })?;
     let ways = first_file_ways(ways.into_iter().enumerate().flat_map(|(f, file)| file.into_iter().flatten().map(move |w| (f, w))).collect());
     drop(member_kinds);
-    if ways.len() >= u32::MAX as usize {
-        bail!("shapes network has {} ways, exceeding u32::MAX", ways.len());
-    }
+    anyhow::ensure!(ways.len() < u32::MAX as usize, "shapes network has {} ways, exceeding u32::MAX", ways.len());
     eprintln!("   {} way records ({:.1}s)", ways.len(), t0.elapsed().as_secs_f32());
 
     // 3. nodes
@@ -580,9 +549,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     ids.par_sort_unstable();
     ids.dedup();
     let n = ids.len();
-    if n >= u32::MAX as usize {
-        bail!("shapes network has {n} unique OSM nodes, exceeding u32::MAX");
-    }
+    anyhow::ensure!(n < u32::MAX as usize, "shapes network has {n} unique OSM nodes, exceeding u32::MAX");
     let ids_ref = &ids;
     let found = for_each_block(pbfs, |block| {
         let mut v = Vec::new();
@@ -693,21 +660,9 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         }
     }
     drop(idx);
-    drop(pos);
-    drop(uses);
-    drop(node_of);
-    drop(track_ix);
-    let ne = ea.len();
-    let nn = node_pos.len();
-    if ne >= (u32::MAX / 2) as usize {
-        bail!("shapes network has {ne} edges, exceeding directed-edge u32 limit ({})", u32::MAX / 2);
-    }
-    if nn >= u32::MAX as usize {
-        bail!("shapes network has {nn} junctions, exceeding u32::MAX");
-    }
-    if pts.len() > u32::MAX as usize {
-        bail!("shapes network has {} geometry points, exceeding u32::MAX", pts.len());
-    }
+    drop((pos, uses, node_of, track_ix));
+    let (ne, nn) = (ea.len(), node_pos.len());
+    anyhow::ensure!(ne < (u32::MAX / 2) as usize && nn < u32::MAX as usize && pts.len() <= u32::MAX as usize, "shapes network exceeds u32 limits ({nn} junctions, {ne} edges, {} pts)", pts.len());
 
     let mut adj_off = vec![0u32; nn + 1];
     for e in 0..ne {
@@ -770,10 +725,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
             fill[w as usize] += 1;
         }
     }
-    drop(ways);
-    drop(rels);
-    drop(way_ids);
-    drop(fill);
+    drop((ways, rels, way_ids, fill));
 
     // the sparse tiled grid over segments (conformal coordinates)
     let grid = Grid::build(ne, &e_geom, &pts);
@@ -934,27 +886,20 @@ mod first_file_tests {
 
     #[test]
     fn nodes_where_the_first_file_puts_them() {
-        let p1 = LatLon::from_deg(47.0, 8.0);
-        let p2 = LatLon::from_deg(47.1, 8.1);
-        let p9 = LatLon::from_deg(48.0, 9.0);
+        let (p1, p2, p9) = (LatLon::from_deg(47.0, 8.0), LatLon::from_deg(47.1, 8.1), LatLon::from_deg(48.0, 9.0));
         let pos = first_file_pos(3, [(1, p1), (2, p2), (1, p9)]);
-        assert_eq!(pos[1], p1);
-        assert_eq!(pos[2], p2);
-        assert!(pos[0].is_none());
+        assert!(pos[1] == p1 && pos[2] == p2 && pos[0].is_none());
     }
 
     #[test]
     fn net_fingerprint_covers_tracks_relations_and_way_mapping() {
-        let pts = [[0.0, 0.0], [100.0, 0.0], [200.0, 0.0]];
-        let b = F_FWD | F_BWD;
+        let (pts, b) = ([[0.0, 0.0], [100.0, 0.0], [200.0, 0.0]], F_FWD | F_BWD);
         let base = from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![0])]).fp;
-        for (fp, msg) in [
-            (from_parts(&pts, &[(RAIL, b, "2", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![0])]).fp, "tracks/way_track change must change fp"),
-            (from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S2", vec![0])]).fp, "rel_ref change must change fp"),
-            (from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAM, "S1", vec![0])]).fp, "rel_kind change must change fp"),
-            (from_parts(&pts, &[(RAIL, b, "1", vec![0, 1, 2])], &[(RK_TRAIN, "S1", vec![])]).fp, "rel_mem change must change fp"),
+        for (tr, rk, rf, mem, msg) in [
+            ("2", RK_TRAIN, "S1", vec![0], "tracks/way_track"), ("1", RK_TRAIN, "S2", vec![0], "rel_ref"),
+            ("1", RK_TRAM, "S1", vec![0], "rel_kind"), ("1", RK_TRAIN, "S1", vec![], "rel_mem"),
         ] {
-            assert_ne!(base, fp, "{msg}");
+            assert_ne!(base, from_parts(&pts, &[(RAIL, b, tr, vec![0, 1, 2])], &[(rk, rf, mem)]).fp, "{msg} change must change fp");
         }
         // Two separate ways sharing junction 1 vs one way split at 1 (different e_way).
         let two = from_parts(&pts, &[(RAIL, b, "1", vec![0, 1]), (RAIL, b, "1", vec![1, 2])], &[(RK_TRAIN, "S1", vec![0, 1])]).fp;

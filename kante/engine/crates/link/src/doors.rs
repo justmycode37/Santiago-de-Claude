@@ -183,35 +183,21 @@ impl BoxGrid {
 
 pub(crate) type P = (f32, f32);
 
-/// Reusable per-call scratch for decoding packed building rings and running [`through_one_building`]
-/// without per-building heap allocations.
+/// Reusable per-call scratch for decoding packed building rings and running [`through_one_building`] without per-building heap allocations.
 #[derive(Default)]
-struct RingScratch {
-    rings: Vec<Vec<P>>,
-    ts: Vec<f32>,
-    samples: Vec<f32>,
-    pieces: Vec<(bool, bool)>,
-}
+struct RingScratch { rings: Vec<Vec<P>>, ts: Vec<f32>, samples: Vec<f32>, pieces: Vec<(bool, bool)> }
 
 impl RingScratch {
     /// Decodes packed rings `(origin, packed)` into `frame`, returning `(n_rings, outer_aabb)`.
     fn decode(&mut self, origin: LatLon, packed: &[[i16; 2]], frame: &LocalFrame) -> (usize, [f32; 4]) {
-        let mut n = 0usize;
-        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        let (mut n, mut x0, mut y0, mut x1, mut y1) = (0usize, f32::MAX, f32::MAX, f32::MIN, f32::MIN);
         for ring in packed.split(|d| *d == RING_BREAK) {
-            if n == self.rings.len() {
-                self.rings.push(Vec::with_capacity(ring.len()));
-            }
+            if n == self.rings.len() { self.rings.push(Vec::with_capacity(ring.len())); }
             let buf = &mut self.rings[n];
             buf.clear();
             for d in ring {
                 let p = frame.xy32(LatLon { lat: origin.lat + d[0] as i32 * 10, lon: origin.lon + d[1] as i32 * 10 });
-                if n == 0 {
-                    x0 = x0.min(p.0);
-                    y0 = y0.min(p.1);
-                    x1 = x1.max(p.0);
-                    y1 = y1.max(p.1);
-                }
+                if n == 0 { (x0, y0, x1, y1) = (x0.min(p.0), y0.min(p.1), x1.max(p.0), y1.max(p.1)); }
                 buf.push(p);
             }
             n += 1;
@@ -223,76 +209,51 @@ impl RingScratch {
 /// Core single-building test for [`through_building`], reusing scratch vectors and rejecting disjoint AABBs upfront.
 fn through_one_building(p: P, q: P, len: f32, limit: f32, rings: &[Vec<P>], aabb: Option<[f32; 4]>, ts: &mut Vec<f32>, samples: &mut Vec<f32>, pieces: &mut Vec<(bool, bool)>) -> bool {
     if let Some([bx0, by0, bx1, by1]) = aabb {
-        let (sx0, sy0) = (p.0.min(q.0) - 0.35, p.1.min(q.1) - 0.35);
-        let (sx1, sy1) = (p.0.max(q.0) + 0.35, p.1.max(q.1) + 0.35);
-        if bx1 < sx0 || bx0 > sx1 || by1 < sy0 || by0 > sy1 {
-            return false;
-        }
+        if bx1 < p.0.min(q.0) - 0.35 || bx0 > p.0.max(q.0) + 0.35 || by1 < p.1.min(q.1) - 0.35 || by0 > p.1.max(q.1) + 0.35 { return false; }
     }
     ts.clear();
-    ts.push(0.0);
-    ts.push(1.0);
+    ts.extend([0.0, 1.0]);
     for r in rings {
         for i in 0..r.len() {
-            if let Some(t) = planar::hit(p, q, r[i], r[(i + 1) % r.len()]) {
-                ts.push(t.clamp(0.0, 1.0));
-            }
+            if let Some(t) = planar::hit(p, q, r[i], r[(i + 1) % r.len()]) { ts.push(t.clamp(0.0, 1.0)); }
         }
     }
     ts.sort_by(f32::total_cmp);
     let (pin, qin) = (planar::in_rings(p, rings), planar::in_rings(q, rings));
     let (pon, qon) = (planar::rings_dist(p, rings) < 0.3, planar::rings_dist(q, rings) < 0.3);
-    // the pieces between the outline's crossings: (inside the building, clearly outside it), judged at points
-    // every 25 cm along each (its deepest point counts: a line that skims along a wall a little inside it, or
-    // leaves the building from a point inside, is inside), leaving out the half metre next to an end on the
-    // outline (a door a few centimetres off it)
+    // Pieces between crossings: (inside, clearly outside), sampled every 25 cm (5 cm near an outline end),
+    // skipping the 0.5 m next to an end on the outline (a door a few cm off it).
     pieces.clear();
     for w in ts.windows(2) {
         let (a, b) = (w[0], w[1].min(limit));
-        if (b - a) * len < 0.05 {
-            continue;
-        }
+        if (b - a) * len < 0.05 { continue; }
         let m = (a + b) / 2.0;
         let mid = (p.0 + (q.0 - p.0) * m, p.1 + (q.1 - p.1) * m);
         let inn = planar::in_rings(mid, rings);
-        // the middle more than 20 cm from the outline (and not next to a door): that decides it
+        // Middle > 20 cm from outline and not near a door decides it immediately.
         let near_door = (pon && m * len < 0.5) || (qon && (1.0 - m) * len < 0.5);
-        if !near_door && planar::rings_dist(mid, rings) > 0.2 {
-            pieces.push((inn, !inn));
-            continue;
-        }
-        // else points every 25 cm, every 5 cm within 60 cm of an end on the outline (a door)
+        if !near_door && planar::rings_dist(mid, rings) > 0.2 { pieces.push((inn, !inn)); continue; }
         samples.clear();
         let steps = (((b - a) * len) / 0.25).ceil().max(1.0) as usize;
         samples.extend((0..=steps).map(|k| a + (b - a) * k as f32 / steps as f32));
         for end in [(0.0f32, pon), (1.0, qon)].into_iter().filter(|e| e.1).map(|e| e.0) {
             for k in 0..=12 {
                 let t = if end == 0.0 { k as f32 * 0.05 / len } else { 1.0 - k as f32 * 0.05 / len };
-                if t >= a && t <= b {
-                    samples.push(t);
-                }
+                if t >= a && t <= b { samples.push(t); }
             }
         }
         let mut deep = 0f32;
         for &t in samples.iter() {
             let x = (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
-            if planar::in_rings(x, rings) != inn {
-                continue;
-            }
+            if planar::in_rings(x, rings) != inn { continue; }
             let d = planar::rings_dist(x, rings);
-            // next to an end on the outline (a door a few centimetres off it), only as deep as that end may be
-            if d <= 0.25 && ((pon && t * len < 0.5) || (qon && (1.0 - t) * len < 0.5)) {
-                continue;
-            }
+            if d <= 0.25 && ((pon && t * len < 0.5) || (qon && (1.0 - t) * len < 0.5)) { continue; }
             deep = deep.max(d);
         }
         pieces.push((inn && deep > 0.2, !inn && deep > 0.2));
     }
-    // a line that stays in the building (both ends in it or on its outline, not both on it, and never out of
-    // it): not through it. Out of it and back in (across the open side of a U, a courtyard) it is.
-    if (pin || pon) && (qin || qon) && !(pon && qon) && !pieces.iter().any(|x| x.1) {
-        return false;
-    }
+    // Line staying in the building (both ends in/on, not both on, never outside): not through it.
+    if (pin || pon) && (qin || qon) && !(pon && qon) && !pieces.iter().any(|x| x.1) { return false; }
     pieces.iter().any(|x| x.0)
 }
 
@@ -328,21 +289,20 @@ fn outer_conformal_box(origin: LatLon, packed: &[[i16; 2]]) -> [f64; 4] {
     [x0, y0, x1, y1]
 }
 
-/// Tile buildings indexed by conformal 50-unit cells; rings are decoded on the fly in an exact [`LocalFrame`]
-/// so build peak memory stays low and metric checks have zero latitude distortion across DACH.
-struct Plan<'a> {
-    recs: &'a [TileRecord],
-    grid: BoxGrid,
+fn seg_cbox(a: LatLon, b: LatLon) -> [f64; 4] {
+    let ((ax, ay), (bx, by), pad) = (conformal::xy(a), conformal::xy(b), conformal::radius_bound(a, 1.0));
+    [ax.min(bx) - pad, ay.min(by) - pad, ax.max(bx) + pad, ay.max(by) + pad]
 }
+
+/// Tile buildings indexed by conformal 50-unit cells; rings decoded on the fly in an exact [`LocalFrame`].
+struct Plan<'a> { recs: &'a [TileRecord], grid: BoxGrid }
 
 impl<'a> Plan<'a> {
     fn from_tile(recs: &'a [TileRecord]) -> Self {
         let mut grid = BoxGrid::default();
         for (i, rec) in recs.iter().enumerate() {
             let [x0, y0, x1, y1] = outer_conformal_box(rec.origin, &rec.packed_ring);
-            if x0 <= x1 {
-                grid.insert(i as u32, x0, y0, x1, y1);
-            }
+            if x0 <= x1 { grid.insert(i as u32, x0, y0, x1, y1); }
         }
         Plan { recs, grid }
     }
@@ -350,47 +310,31 @@ impl<'a> Plan<'a> {
         let (cx, cy) = conformal::xy(pos);
         self.grid.around(cx, cy, conformal::radius_bound(pos, 0.5), scratch);
         let frame = LocalFrame::new(pos);
-        let p = (0.0f32, 0.0f32);
-        for &b in scratch.iter() {
-            if b == own {
-                continue;
-            }
+        scratch.iter().any(|&b| {
+            if b == own { return false; }
             let rec = &self.recs[b as usize];
             let (nr, [bx0, by0, bx1, by1]) = rs.decode(rec.origin, &rec.packed_ring, &frame);
-            if nr > 0 && bx0 <= 0.0 && bx1 >= 0.0 && by0 <= 0.0 && by1 >= 0.0 && planar::in_rings(p, &rs.rings[..nr]) {
-                return true;
-            }
-        }
-        false
+            nr > 0 && bx0 <= 0.0 && bx1 >= 0.0 && by0 <= 0.0 && by1 >= 0.0 && planar::in_rings((0.0, 0.0), &rs.rings[..nr])
+        })
     }
     fn through(&self, a: LatLon, b: LatLon, arcade_m: f32, scratch: &mut Vec<u32>, rs: &mut RingScratch) -> bool {
         let frame = LocalFrame::new(a);
         let (p, q) = ((0.0f32, 0.0f32), frame.xy32(b));
         let len = (q.0 * q.0 + q.1 * q.1).sqrt();
-        if len < 0.4 {
-            return false;
-        }
-        let (ax, ay) = conformal::xy(a);
-        let (bx, by) = conformal::xy(b);
-        let pad = conformal::radius_bound(a, 1.0);
-        self.grid.for_box(ax.min(bx) - pad, ay.min(by) - pad, ax.max(bx) + pad, ay.max(by) + pad, scratch);
+        if len < 0.4 { return false; }
+        let [x0, y0, x1, y1] = seg_cbox(a, b);
+        self.grid.for_box(x0, y0, x1, y1, scratch);
         let limit = (1.0 - arcade_m / len).max(0.0);
-        for &bi in scratch.iter() {
+        scratch.iter().any(|&bi| {
             let rec = &self.recs[bi as usize];
             let (nr, aabb) = rs.decode(rec.origin, &rec.packed_ring, &frame);
-            if nr > 0 && through_one_building(p, q, len, limit, &rs.rings[..nr], Some(aabb), &mut rs.ts, &mut rs.samples, &mut rs.pieces) {
-                return true;
-            }
-        }
-        false
+            nr > 0 && through_one_building(p, q, len, limit, &rs.rings[..nr], Some(aabb), &mut rs.ts, &mut rs.samples, &mut rs.pieces)
+        })
     }
 }
 
 /// Railway tracks on the ground, segment by segment, for the "never across the tracks" rule.
-struct Rails {
-    segs: Vec<[LatLon; 2]>,
-    grid: BoxGrid,
-}
+struct Rails { segs: Vec<[LatLon; 2]>, grid: BoxGrid }
 
 impl Rails {
     fn from_segs(segs: Vec<[LatLon; 2]>) -> Self {
@@ -403,19 +347,12 @@ impl Rails {
     }
     /// Does a–b touch or cross a track on the ground, however short it is?
     fn cuts(&self, a: LatLon, b: LatLon, scratch: &mut Vec<u32>) -> bool {
-        let (ax, ay) = conformal::xy(a);
-        let (bx, by) = conformal::xy(b);
-        let pad = conformal::radius_bound(a, 1.0);
-        self.grid.for_box(ax.min(bx) - pad, ay.min(by) - pad, ax.max(bx) + pad, ay.max(by) + pad, scratch);
-        if scratch.is_empty() {
-            return false;
-        }
+        let [x0, y0, x1, y1] = seg_cbox(a, b);
+        self.grid.for_box(x0, y0, x1, y1, scratch);
+        if scratch.is_empty() { return false; }
         let frame = LocalFrame::new(a);
         let (p, q) = ((0.0f32, 0.0f32), frame.xy32(b));
-        scratch.iter().any(|&s| {
-            let r = self.segs[s as usize];
-            planar::hit(p, q, frame.xy32(r[0]), frame.xy32(r[1])).is_some()
-        })
+        scratch.iter().any(|&s| { let r = self.segs[s as usize]; planar::hit(p, q, frame.xy32(r[0]), frame.xy32(r[1])).is_some() })
     }
 }
 
@@ -424,12 +361,9 @@ fn facade_points(plan: &Plan<'_>, b: u32, q_ll: LatLon, scratch: &mut Vec<u32>, 
     let rec = &plan.recs[b as usize];
     let frame = LocalFrame::new(rec.origin);
     let (nr, _) = rs.decode(rec.origin, &rec.packed_ring, &frame);
-    if nr == 0 {
-        return Vec::new();
-    }
-    let own_rings: Vec<Vec<P>> = rs.rings[..nr].to_vec();
+    if nr == 0 { return Vec::new(); }
+    let (own_rings, q) = (rs.rings[..nr].to_vec(), frame.xy32(q_ll));
     let ring = &own_rings[0];
-    let q = frame.xy32(q_ll);
     let n = ring.len();
     let mut opts: Vec<(f32, P, P, P)> = Vec::new();
     for i in 0..n {
@@ -540,68 +474,45 @@ struct FinishedDoor { pos: LatLon, kind: DoorKind, wheelchair: u8, faces: u8, ad
 struct FinishedBuilding { seq: u32, origin: LatLon, packed_ring: Vec<[i16; 2]>, doors: Vec<FinishedDoor> }
 
 fn write_finished(w: &mut impl Write, rec: &TileRecord, ds: &[usize], doors: &[DoorTmp], facing: &[u8], attach: &[Vec<DoorAttach>]) -> Result<()> {
-    let mut h = [0u8; 14];
-    h[0..4].copy_from_slice(&rec.seq.to_le_bytes());
-    h[4..8].copy_from_slice(&rec.origin.lat.to_le_bytes());
-    h[8..12].copy_from_slice(&rec.origin.lon.to_le_bytes());
-    h[12..14].copy_from_slice(&u16::try_from(rec.packed_ring.len()).context("ring exceeds u16::MAX")?.to_le_bytes());
-    w.write_all(&h)?;
-    for &[x, y] in &rec.packed_ring {
-        let ([x0, x1], [y0, y1]) = (x.to_le_bytes(), y.to_le_bytes());
-        w.write_all(&[x0, x1, y0, y1])?;
-    }
+    let ([s0, s1, s2, s3], [la0, la1, la2, la3], [lo0, lo1, lo2, lo3], [r0, r1]) = (rec.seq.to_le_bytes(), rec.origin.lat.to_le_bytes(), rec.origin.lon.to_le_bytes(), u16::try_from(rec.packed_ring.len()).context("ring exceeds u16::MAX")?.to_le_bytes());
+    w.write_all(&[s0, s1, s2, s3, la0, la1, la2, la3, lo0, lo1, lo2, lo3, r0, r1])?;
+    for &[x, y] in &rec.packed_ring { let ([x0, x1], [y0, y1]) = (x.to_le_bytes(), y.to_le_bytes()); w.write_all(&[x0, x1, y0, y1])?; }
     w.write_all(&u16::try_from(ds.len()).context("building doors exceed u16::MAX")?.to_le_bytes())?;
     for &i in ds {
         let (d, a) = (&doors[i], &attach[i]);
         let addr = &d.addr[..d.addr.floor_char_boundary(u16::MAX as usize)];
-        let mut dh = [0u8; 14];
-        dh[0..4].copy_from_slice(&d.pos.lat.to_le_bytes());
-        dh[4..8].copy_from_slice(&d.pos.lon.to_le_bytes());
-        dh[8..12].copy_from_slice(&[d.kind as u8, d.wheelchair, facing[i], u8::try_from(a.len()).context("attach exceeds u8::MAX")?]);
-        dh[12..14].copy_from_slice(&(addr.len() as u16).to_le_bytes());
-        w.write_all(&dh)?;
+        let ([la0, la1, la2, la3], [lo0, lo1, lo2, lo3], [al0, al1]) = (d.pos.lat.to_le_bytes(), d.pos.lon.to_le_bytes(), (addr.len() as u16).to_le_bytes());
+        w.write_all(&[la0, la1, la2, la3, lo0, lo1, lo2, lo3, d.kind as u8, d.wheelchair, facing[i], u8::try_from(a.len()).context("attach exceeds u8::MAX")?, al0, al1])?;
         w.write_all(addr.as_bytes())?;
-        for x in a {
-            let mut ab = [0u8; 8];
-            ab[0..4].copy_from_slice(&x.edge.to_le_bytes());
-            ab[4..6].copy_from_slice(&x.frac_q.to_le_bytes());
-            ab[6..8].copy_from_slice(&x.dist_dm.to_le_bytes());
-            w.write_all(&ab)?;
-        }
+        for x in a { let ([e0, e1, e2, e3], [f0, f1], [d0, d1]) = (x.edge.to_le_bytes(), x.frac_q.to_le_bytes(), x.dist_dm.to_le_bytes()); w.write_all(&[e0, e1, e2, e3, f0, f1, d0, d1])?; }
     }
     Ok(())
 }
 
 fn read_finished(r: &mut impl Read) -> Result<Option<FinishedBuilding>> {
-    let (mut h, mut filled) = ([0u8; 14], 0);
+    let (mut h, mut filled, mut db) = ([0u8; 14], 0, [0u8; 2]);
     while filled < 14 {
         let n = r.read(&mut h[filled..14])?;
-        if n == 0 {
-            if filled == 0 { return Ok(None); }
-            anyhow::bail!("truncated finished doors tile file");
-        }
+        if n == 0 { return if filled == 0 { Ok(None) } else { anyhow::bail!("truncated finished doors tile file") }; }
         filled += n;
     }
-    let mut rbuf = vec![0u8; u16::from_le_bytes(h[12..14].try_into().unwrap()) as usize * 4];
+    let mut rbuf = vec![0u8; u16::from_le_bytes([h[12], h[13]]) as usize * 4];
     r.read_exact(&mut rbuf)?;
     let packed_ring = rbuf.as_chunks::<4>().0.iter().map(|c| [i16::from_le_bytes([c[0], c[1]]), i16::from_le_bytes([c[2], c[3]])]).collect();
-    let mut db = [0u8; 2];
     r.read_exact(&mut db)?;
-    let mut doors = Vec::with_capacity(u16::from_le_bytes(db) as usize);
-    for _ in 0..u16::from_le_bytes(db) {
+    let doors = (0..u16::from_le_bytes(db)).map(|_| -> Result<FinishedDoor> {
         let mut dh = [0u8; 14];
         r.read_exact(&mut dh)?;
-        let (mut sbuf, mut abuf) = (vec![0u8; u16::from_le_bytes(dh[12..14].try_into().unwrap()) as usize], vec![0u8; dh[11] as usize * 8]);
+        let (mut sbuf, mut abuf) = (vec![0u8; u16::from_le_bytes([dh[12], dh[13]]) as usize], vec![0u8; dh[11] as usize * 8]);
         r.read_exact(&mut sbuf)?;
         r.read_exact(&mut abuf)?;
         let attach = abuf.as_chunks::<8>().0.iter().map(|c| DoorAttach { edge: u32::from_le_bytes([c[0], c[1], c[2], c[3]]), frac_q: u16::from_le_bytes([c[4], c[5]]), dist_dm: u16::from_le_bytes([c[6], c[7]]) }).collect();
-        doors.push(FinishedDoor { pos: LatLon { lat: i32::from_le_bytes(dh[0..4].try_into().unwrap()), lon: i32::from_le_bytes(dh[4..8].try_into().unwrap()) }, kind: door_kind_from_u8(dh[8]), wheelchair: dh[9], faces: dh[10], addr: String::from_utf8(sbuf).unwrap_or_default(), attach });
-    }
+        Ok(FinishedDoor { pos: LatLon { lat: i32::from_le_bytes(dh[0..4].try_into().unwrap()), lon: i32::from_le_bytes(dh[4..8].try_into().unwrap()) }, kind: door_kind_from_u8(dh[8]), wheelchair: dh[9], faces: dh[10], addr: String::from_utf8(sbuf).unwrap_or_default(), attach })
+    }).collect::<Result<_>>()?;
     Ok(Some(FinishedBuilding { seq: u32::from_le_bytes(h[0..4].try_into().unwrap()), origin: LatLon { lat: i32::from_le_bytes(h[4..8].try_into().unwrap()), lon: i32::from_le_bytes(h[8..12].try_into().unwrap()) }, packed_ring, doors }))
 }
 
-/// Builds [`DoorIndex`] tile by tile over a mapped [`WalkGraph`] and merges the tiles back
-/// into global `(rel, way, inner)` building order, keeping memory bounded on all of DACH.
+/// Builds [`DoorIndex`] tile by tile over a mapped [`WalkGraph`] and merges back into global `(rel, way, inner)` order.
 pub fn build_tiled(tiles: &mut BuildingTiles, register: &[Address], graph: &WalkGraph, extract: &OsmExtract) -> Result<(DoorIndex, DoorStats)> {
     let mut reg = crate::register_tiles::RegisterTiles::new(tiles.spec, &tiles.tile_keys());
     for a in register { reg.add(a.pos, &a.label)?; }
@@ -609,11 +520,8 @@ pub fn build_tiled(tiles: &mut BuildingTiles, register: &[Address], graph: &Walk
 }
 
 fn extract_ground_rails(extract: &OsmExtract) -> Vec<[LatLon; 2]> {
-    let mut all_rails: Vec<[LatLon; 2]> = Vec::new();
-    for c in extract.carriageways.iter().filter(|c| c.kind == CarriagewayKind::RailTrack && !c.off_ground) {
-        all_rails.extend(extract.carriageway_geom[c.geom_off as usize..c.geom_off as usize + c.geom_len as usize].windows(2).map(|w| [w[0], w[1]]));
-    }
-    all_rails
+    extract.carriageways.iter().filter(|c| c.kind == CarriagewayKind::RailTrack && !c.off_ground)
+        .flat_map(|c| extract.carriageway_geom[c.geom_off as usize..c.geom_off as usize + c.geom_len as usize].windows(2).map(|w| [w[0], w[1]])).collect()
 }
 
 fn build_tile(tk: (i32, i32), recs: Vec<TileRecord>, edges: Vec<u32>, rails_segs: Vec<[LatLon; 2]>, reg: Vec<Address>, graph: &WalkGraph, st: &mut DoorStats) -> Result<TempFile> {
@@ -638,7 +546,7 @@ fn build_tile(tk: (i32, i32), recs: Vec<TileRecord>, edges: Vec<u32>, rails_segs
         for &b in scratch.iter() {
             let rec = &recs[b as usize];
             let (nr, [bx0, by0, bx1, by1]) = rs.decode(rec.origin, &rec.packed_ring, &frame);
-            // Fast AABB rejection: if the outer ring's AABB is > 8 m from q, skip rings_dist.
+            // Fast AABB rejection: skip rings_dist if outer AABB is > 8 m from q.
             let (dx, dy) = (0.0f32.max(bx0).max(-bx1), 0.0f32.max(by0).max(-by1));
             if nr == 0 || dx * dx + dy * dy > 64.0 { continue; }
             let r = &rs.rings[..nr];
@@ -682,9 +590,8 @@ fn build_tile(tk: (i32, i32), recs: Vec<TileRecord>, edges: Vec<u32>, rails_segs
     Ok(tmp)
 }
 
-/// [`build_tiled`] with the register addresses already sorted into the tiles as they were read
-/// ([`crate::register_tiles`]): one tile's addresses held at a time. Takes `extract` by value so
-/// its ~650–880 MB heap allocation is freed immediately after extracting the ground rail segments.
+/// [`build_tiled`] with pre-tiled register addresses ([`crate::register_tiles`]). Takes `extract` by value so
+/// its ~650–880 MB heap allocation is freed immediately after extracting ground rail segments.
 pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::register_tiles::RegisterTiles, graph: &WalkGraph, extract: OsmExtract) -> Result<(DoorIndex, DoorStats)> {
     let all_rails = extract_ground_rails(&extract);
     drop(extract);
@@ -693,10 +600,7 @@ pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::registe
 
 fn build_tiled_rails(tiles: &mut BuildingTiles, register: &mut crate::register_tiles::RegisterTiles, graph: &WalkGraph, all_rails: Vec<[LatLon; 2]>) -> Result<(DoorIndex, DoorStats)> {
     let (spec, tile_keys) = (tiles.spec, tiles.tile_keys());
-    // Bucket walk edges and ground rails into tiles in one pass each (the register addresses are
-    // in theirs already).
-    // Overlap padding for edges/rails around each tile's owned buildings: building radius + 100 m
-    // (spec.pad is already > 550 m, plus 120 m margin here).
+    // Bucket walk edges and ground rails into tiles (overlap padding = spec.pad + 120 m margin).
     let mut tile_edges: BTreeMap<(i32, i32), Vec<u32>> = tile_keys.iter().map(|&k| (k, Vec::new())).collect();
     let mut tile_rails: BTreeMap<(i32, i32), Vec<[LatLon; 2]>> = tile_keys.iter().map(|&k| (k, Vec::new())).collect();
     if spec.size.is_none() {
@@ -705,31 +609,21 @@ fn build_tiled_rails(tiles: &mut BuildingTiles, register: &mut crate::register_t
     } else {
         let edge_spec = TileSpec { size: spec.size, pad: (spec.pad.0 + 15_000, spec.pad.1 + 25_000) };
         let mut touched = Vec::new();
-        for ei in 0..graph.edges.len() as u32 {
+        let mut bucket = |pts: &[LatLon], push: &mut dyn FnMut((i32, i32))| {
             let mut bb = BBox::empty();
-            for p in graph.edge_geom(ei) { bb.extend(p); }
+            for p in pts { bb.extend(p); }
             edge_spec.touched_by(&bb, &mut touched);
-            for &tk in &touched { if let Some(v) = tile_edges.get_mut(&tk) { v.push(ei); } }
-        }
+            for &tk in &touched { push(tk); }
+        };
+        for ei in 0..graph.edges.len() as u32 { bucket(graph.edge_geom(ei), &mut |tk| if let Some(v) = tile_edges.get_mut(&tk) { v.push(ei); }); }
         graph.edges.release();
         graph.geom.release();
-        for &r in &all_rails {
-            let mut bb = BBox::empty();
-            bb.extend(&r[0]);
-            bb.extend(&r[1]);
-            edge_spec.touched_by(&bb, &mut touched);
-            for &tk in &touched {
-                if let Some(v) = tile_rails.get_mut(&tk) {
-                    v.push(r);
-                }
-            }
-        }
+        for &r in &all_rails { bucket(&r, &mut |tk| if let Some(v) = tile_rails.get_mut(&tk) { v.push(r); }); }
     }
     let (mut st, mut out_files) = (DoorStats::default(), Vec::with_capacity(tile_keys.len()));
     // Process one spatial tile at a time and release mapped graph pages after each tile so peak RSS stays bounded.
     for tk in tile_keys {
-        // (register addresses within the pad of a tile seam are in both tiles; only the owner tile
-        // of the winning building emits a door)
+        // Seam register addresses appear in both tiles; only the owner tile of the winning building emits a door.
         let (recs, edges, rails_segs, reg) = (tiles.take_tile(tk)?, tile_edges.remove(&tk).unwrap_or_default(), tile_rails.remove(&tk).unwrap_or_default(), register.take(tk)?);
         if !recs.is_empty() { out_files.push(build_tile(tk, recs, edges, rails_segs, reg, graph, &mut st)?); }
         graph.edges.release();
@@ -737,49 +631,35 @@ fn build_tiled_rails(tiles: &mut BuildingTiles, register: &mut crate::register_t
     }
 
     // ---- k-way merge all tile outputs back into global `seq` order directly into `Doors`
-    let (mut out, mut grid_entries) = (Doors { graph: graph_fingerprint(graph), ..Doors::default() }, Vec::new());
-    let mut street_ix: FxHashMap<String, u32> = FxHashMap::default();
-    let mut addr_buf: Vec<u8> = Vec::new();
-    {
-        let (mut readers, mut cur, mut heap) = (Vec::with_capacity(out_files.len()), Vec::with_capacity(out_files.len()), BinaryHeap::new());
-        for (i, tmp) in out_files.iter().enumerate() {
-            let mut r = BufReader::with_capacity(256 << 10, File::open(tmp.path())?);
-            let first = read_finished(&mut r)?;
-            if let Some(ref b) = first { heap.push(Reverse((b.seq, i))); }
-            readers.push(r);
-            cur.push(first);
-        }
-        while let Some(Reverse((_, fi))) = heap.pop() {
-            let fb = cur[fi].take().unwrap();
-            if let Some(next) = read_finished(&mut readers[fi])? {
-                heap.push(Reverse((next.seq, fi)));
-                cur[fi] = Some(next);
-            }
-            let b_idx = u32::try_from(out.buildings.len()).context("Doors::buildings exceeds u32::MAX")?;
-            let (ring_off, door_off) = (u32::try_from(out.ring.len()).context("Doors::ring exceeds u32::MAX")?, u32::try_from(out.doors.len()).context("Doors::doors exceeds u32::MAX")?);
-            // Record conformal spatial grid cells of the outer ring without allocating rings_of().
-            let bb = outer_conformal_box(fb.origin, &fb.packed_ring);
-            if bb[0] <= bb[2] {
-                push_box_cells(CELL, 2500, bb, b_idx, &mut grid_entries);
-            }
-            out.buildings.push(DoorBuilding { origin: fb.origin, ring_off, door_off });
-            out.ring.extend_from_slice(&fb.packed_ring);
-            for d in fb.doors {
-                let addr = &d.addr[..d.addr.floor_char_boundary(u16::MAX as usize)];
-                let addr_off = u32::try_from(addr_buf.len()).context("Doors::addr exceeds 4 GiB")?;
-                let attach_off = u32::try_from(out.attach.len()).context("Doors::attach exceeds u32::MAX")?;
-                out.doors.push(Door {
-                    pos: d.pos,
-                    addr_off,
-                    attach_off,
-                });
-                out.door_flags.push(pack_door_flags(d.kind, d.wheelchair, d.faces));
-                Doors::encode_addr(addr, &mut out.streets, &mut street_ix, &mut addr_buf);
-                out.attach.extend_from_slice(&d.attach);
-            }
+    let (mut out, mut grid_entries, mut street_ix, mut addr_buf) = (Doors { graph: graph_fingerprint(graph), ..Doors::default() }, Vec::new(), FxHashMap::default(), Vec::new());
+    let (mut readers, mut cur, mut heap) = (Vec::with_capacity(out_files.len()), Vec::with_capacity(out_files.len()), BinaryHeap::new());
+    for (i, tmp) in out_files.iter().enumerate() {
+        let mut r = BufReader::with_capacity(256 << 10, File::open(tmp.path())?);
+        let first = read_finished(&mut r)?;
+        if let Some(ref b) = first { heap.push(Reverse((b.seq, i))); }
+        readers.push(r);
+        cur.push(first);
+    }
+    while let Some(Reverse((_, fi))) = heap.pop() {
+        let fb = cur[fi].take().unwrap();
+        if let Some(next) = read_finished(&mut readers[fi])? { heap.push(Reverse((next.seq, fi))); cur[fi] = Some(next); }
+        let b_idx = u32::try_from(out.buildings.len()).context("Doors::buildings exceeds u32::MAX")?;
+        let (ring_off, door_off) = (u32::try_from(out.ring.len()).context("Doors::ring exceeds u32::MAX")?, u32::try_from(out.doors.len()).context("Doors::doors exceeds u32::MAX")?);
+        // Record conformal spatial grid cells of the outer ring without allocating rings_of().
+        let bb = outer_conformal_box(fb.origin, &fb.packed_ring);
+        if bb[0] <= bb[2] { push_box_cells(CELL, 2500, bb, b_idx, &mut grid_entries); }
+        out.buildings.push(DoorBuilding { origin: fb.origin, ring_off, door_off });
+        out.ring.extend_from_slice(&fb.packed_ring);
+        for d in fb.doors {
+            let addr = &d.addr[..d.addr.floor_char_boundary(u16::MAX as usize)];
+            let (addr_off, attach_off) = (u32::try_from(addr_buf.len()).context("Doors::addr exceeds 4 GiB")?, u32::try_from(out.attach.len()).context("Doors::attach exceeds u32::MAX")?);
+            out.doors.push(Door { pos: d.pos, addr_off, attach_off });
+            out.door_flags.push(pack_door_flags(d.kind, d.wheelchair, d.faces));
+            Doors::encode_addr(addr, &mut out.streets, &mut street_ix, &mut addr_buf);
+            out.attach.extend_from_slice(&d.attach);
         }
     }
-    drop((out_files, street_ix));
+    drop((readers, out_files, street_ix));
     out.addr = addr_buf.into();
     out.rails = all_rails.into();
     let register_doors = out.door_flags.iter().filter(|&&f| DoorKind::from_u8(f & 0x0f) == DoorKind::Address).count();
@@ -791,22 +671,14 @@ fn build_tiled_rails(tiles: &mut BuildingTiles, register: &mut crate::register_t
         push_box_cells(CELL, 2500, [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)], i as u32, &mut rail_entries);
     }
     rail_entries.par_sort_unstable();
-    let rail_grid = TiledGrid::from_sorted_packed(CELL, rail_entries);
-    Ok((DoorIndex { doors: out, grid, rail_grid, register_doors }, st))
+    Ok((DoorIndex { doors: out, grid, rail_grid: TiledGrid::from_sorted_packed(CELL, rail_entries), register_doors }, st))
 }
 
 #[inline]
 fn push_box_cells(size: f64, max_cells: i64, [x0, y0, x1, y1]: [f64; 4], item: u32, out: &mut Vec<(u64, u32)>) {
-    if kante_core::geo::grid::box_cell_count(size, x0, y0, x1, y1) > max_cells {
-        return;
-    }
-    let (a, b) = cell_of(size, x0, y0);
-    let (c, d) = cell_of(size, x1, y1);
-    for cx in a..=c {
-        for cy in b..=d {
-            out.push((pack_cell_key(cx, cy), item));
-        }
-    }
+    if kante_core::geo::grid::box_cell_count(size, x0, y0, x1, y1) > max_cells { return; }
+    let ((a, b), (c, d)) = (cell_of(size, x0, y0), cell_of(size, x1, y1));
+    for cx in a..=c { for cy in b..=d { out.push((pack_cell_key(cx, cy), item)); } }
 }
 
 // ---------------------------------------------------------------- the index
@@ -834,19 +706,12 @@ pub struct DoorIndex {
 impl DoorIndex {
     /// Does the straight line a → b touch or cross a railway track on the ground, however short it is?
     pub fn crosses_track(&self, a: LatLon, b: LatLon) -> bool {
-        let (ax, ay) = conformal::xy(a);
-        let (bx, by) = conformal::xy(b);
-        let pad = conformal::radius_bound(a, 1.0);
-        let cands = in_box(&self.rail_grid, ax.min(bx) - pad, ay.min(by) - pad, ax.max(bx) + pad, ay.max(by) + pad);
-        if cands.is_empty() {
-            return false;
-        }
+        let [x0, y0, x1, y1] = seg_cbox(a, b);
+        let cands = in_box(&self.rail_grid, x0, y0, x1, y1);
+        if cands.is_empty() { return false; }
         let frame = LocalFrame::new(a);
         let (p, q) = ((0.0f32, 0.0f32), frame.xy32(b));
-        cands.into_iter().any(|s| {
-            let r = self.doors.rails[s as usize];
-            planar::hit(p, q, frame.xy32(r[0]), frame.xy32(r[1])).is_some()
-        })
+        cands.into_iter().any(|s| { let r = self.doors.rails[s as usize]; planar::hit(p, q, frame.xy32(r[0]), frame.xy32(r[1])).is_some() })
     }
     /// Was this index made for this graph?
     pub fn fits(&self, g: &WalkGraph) -> bool {
@@ -862,11 +727,8 @@ impl DoorIndex {
     pub fn buildings_at(&self, p: LatLon) -> Vec<u32> {
         let (cx, cy) = conformal::xy(p);
         let mut cand = in_box(&self.grid, cx, cy, cx, cy);
-        if cand.is_empty() {
-            return cand;
-        }
-        let frame = LocalFrame::new(p);
-        let mut rs = RingScratch::default();
+        if cand.is_empty() { return cand; }
+        let (frame, mut rs) = (LocalFrame::new(p), RingScratch::default());
         cand.retain(|&b| {
             let (origin, packed) = self.doors.ring_slice(b);
             let (nr, [bx0, by0, bx1, by1]) = rs.decode(origin, packed, &frame);
@@ -876,10 +738,8 @@ impl DoorIndex {
     }
     /// The buildings whose box is near the straight line a → b.
     pub fn buildings_near(&self, a: LatLon, b: LatLon) -> Vec<u32> {
-        let (ax, ay) = conformal::xy(a);
-        let (bx, by) = conformal::xy(b);
-        let pad = conformal::radius_bound(a, 1.0);
-        in_box(&self.grid, ax.min(bx) - pad, ay.min(by) - pad, ax.max(bx) + pad, ay.max(by) + pad)
+        let [x0, y0, x1, y1] = seg_cbox(a, b);
+        in_box(&self.grid, x0, y0, x1, y1)
     }
     /// Does the straight line a → b run through a building ([`through_building`])?
     pub fn through(&self, a: LatLon, b: LatLon, arcade_m: f32) -> bool {
@@ -891,9 +751,7 @@ impl DoorIndex {
     pub fn leaves(&self, a: LatLon, q: LatLon, b: u32) -> bool {
         let frame = LocalFrame::new(a);
         let (p, q) = ((0.0f32, 0.0f32), frame.xy32(q));
-        let len = (q.0 * q.0 + q.1 * q.1).sqrt().max(1e-3);
-        let (origin, packed) = self.doors.ring_slice(b);
-        let mut rs = RingScratch::default();
+        let (len, (origin, packed), mut rs) = ((q.0 * q.0 + q.1 * q.1).sqrt().max(1e-3), self.doors.ring_slice(b), RingScratch::default());
         let (nr, _) = rs.decode(origin, packed, &frame);
         let rings = &rs.rings[..nr];
         let steps = (len / 0.05).ceil() as usize;
@@ -902,32 +760,20 @@ impl DoorIndex {
             !planar::in_rings(x, rings) && planar::rings_dist(x, rings) > 0.3
         })
     }
-    /// [`DoorIndex::through`], leaving building `skip` out. Streams buildings one-by-one into a reusable
-    /// scratch buffer with AABB rejection and immediate short-circuit on hit.
+    /// [`DoorIndex::through`], leaving building `skip` out. Streams buildings with AABB rejection and short-circuit.
     pub fn through_except(&self, a: LatLon, b: LatLon, arcade_m: f32, skip: u32) -> bool {
         let frame = LocalFrame::new(a);
         let (p, q) = ((0.0f32, 0.0f32), frame.xy32(b));
         let len = (q.0 * q.0 + q.1 * q.1).sqrt();
-        if len < 0.4 {
-            return false;
-        }
+        if len < 0.4 { return false; }
         let near = self.buildings_near(a, b);
-        if near.is_empty() {
-            return false;
-        }
-        let limit = (1.0 - arcade_m / len).max(0.0);
-        let mut rs = RingScratch::default();
-        for &bi in &near {
-            if bi == skip {
-                continue;
-            }
+        if near.is_empty() { return false; }
+        let (limit, mut rs) = ((1.0 - arcade_m / len).max(0.0), RingScratch::default());
+        near.into_iter().filter(|&bi| bi != skip).any(|bi| {
             let (origin, packed) = self.doors.ring_slice(bi);
             let (nr, aabb) = rs.decode(origin, packed, &frame);
-            if nr > 0 && through_one_building(p, q, len, limit, &rs.rings[..nr], Some(aabb), &mut rs.ts, &mut rs.samples, &mut rs.pieces) {
-                return true;
-            }
-        }
-        false
+            nr > 0 && through_one_building(p, q, len, limit, &rs.rings[..nr], Some(aabb), &mut rs.ts, &mut rs.samples, &mut rs.pieces)
+        })
     }
     /// Megabytes held: (outlines, doors, ways out, addresses, grid).
     pub fn breakdown_mb(&self) -> [f32; 5] {
@@ -1090,7 +936,7 @@ mod tests {
 
     #[test]
     fn build_tiled_and_flensburg_latitude() {
-        // Place buildings, mapped doors, register addresses, streets and rails straddling a tight tile seam.
+        // Buildings, mapped doors, register addresses, streets and rails straddling a tight tile seam.
         let mut w = World::new();
         w.way((-150.0, -4.0), (150.0, -4.0), 8, EdgeKind::Sidewalk, 0);
         w.way((-150.0, 26.0), (150.0, 26.0), 8, EdgeKind::RoadBusy, 0);
@@ -1103,12 +949,11 @@ mod tests {
         w.building(40.0, 40.0, 60.0, 55.0);
         let (router, extract, raw) = w.router();
         let reg = [Address { pos: pt(2.0, 10.0), label: "Seamstrasse 1".into() }, Address { pos: pt(50.0, 45.0), label: "Bahnweg 9".into() }];
-        let (whole_ix, whole_st) = build_tiled(&mut BuildingTiles::from_raw(&raw, TileSpec::whole()).unwrap(), &reg, router.graph(), &extract).unwrap();
-        // Tiny ~50 m tiles with 250 m overlap so the seam cuts right between and across buildings.
+        let (whole_ix, ws) = build_tiled(&mut BuildingTiles::from_raw(&raw, TileSpec::whole()).unwrap(), &reg, router.graph(), &extract).unwrap();
         let mut tiles = BuildingTiles::from_raw(&raw, TileSpec { size: Some((5_000, 7_000)), pad: (25_000, 35_000) }).unwrap();
         assert!(tiles.tile_keys().len() >= 2, "expected buildings to span multiple tiles");
-        let (tiled_ix, tiled_st) = build_tiled(&mut tiles, &reg, router.graph(), &extract).unwrap();
-        assert_eq!((tiled_st.buildings, tiled_st.osm_doors, tiled_st.register_doors, tiled_st.unattached, tiled_st.through_only), (whole_st.buildings, whole_st.osm_doors, whole_st.register_doors, whole_st.unattached, whole_st.through_only));
+        let (tiled_ix, ts) = build_tiled(&mut tiles, &reg, router.graph(), &extract).unwrap();
+        assert_eq!((ts.buildings, ts.osm_doors, ts.register_doors, ts.unattached, ts.through_only), (ws.buildings, ws.osm_doors, ws.register_doors, ws.unattached, ws.through_only));
         let dir = std::env::temp_dir().join(format!("kante-doors-tiled-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (pw, pt_) = (dir.join("whole.bin"), dir.join("tiled.bin"));
@@ -1116,28 +961,17 @@ mod tests {
         kante_core::io::save(&pt_, DOORS_SCHEMA, &tiled_ix).unwrap();
         assert_eq!(std::fs::read(&pt_).unwrap(), std::fs::read(&pw).unwrap());
         std::fs::remove_dir_all(&dir).ok();
-
         // At 55°N, legacy LatLon::xy() stretched east-west by ~19%, shifting a 4.5 m arcade past 5.0 m.
         let frame = LocalFrame::new(LatLon::from_deg(55.0, 9.43));
         let ll = |x: f64, y: f64| frame.ll((x, y));
         let (p0, p1) = (ll(-20.0, -4.0), ll(40.0, -4.0));
-        let g = WalkGraph {
-            nodes: vec![p0, p1].into(), node_flags: vec![0, 0].into(), geom: vec![p0, p1].into(),
-            edges: vec![WalkEdge { a: 0, b: 1, geom_off: 0, name: 0, flags: 0, len_dm: (p0.dist_m(&p1) * 10.0).round() as u16, kind: EdgeKind::Sidewalk, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 }].into(),
-            edge_way: vec![1].into(), names: [""].into_iter().collect(), ..Default::default()
-        };
+        let g = WalkGraph { nodes: vec![p0, p1].into(), node_flags: vec![0, 0].into(), geom: vec![p0, p1].into(), edges: vec![WalkEdge { a: 0, b: 1, geom_off: 0, name: 0, flags: 0, len_dm: (p0.dist_m(&p1) * 10.0).round() as u16, kind: EdgeKind::Sidewalk, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 }].into(), edge_way: vec![1].into(), names: [""].into_iter().collect(), ..Default::default() };
         let b = kante_osm::buildings::BuildingsRaw {
             buildings: vec![kante_osm::buildings::BuildingRaw { outer: vec![ll(0.0, 0.0), ll(20.0, 0.0), ll(20.0, 12.0), ll(0.0, 12.0)], holes: vec![] }],
-            entrances: vec![
-                kante_osm::buildings::EntranceRaw { pos: ll(10.0, 0.0), building: 0, kind: DoorKind::Main, wheelchair: DOOR_WC_YES, addr: "Holm 12, 12a".into() },
-                kante_osm::buildings::EntranceRaw { pos: ll(14.0, 0.0), building: 0, kind: DoorKind::Shop, wheelchair: DOOR_WC_UNKNOWN, addr: "Holm 14".into() },
-            ],
+            entrances: vec![kante_osm::buildings::EntranceRaw { pos: ll(10.0, 0.0), building: 0, kind: DoorKind::Main, wheelchair: DOOR_WC_YES, addr: "Holm 12, 12a".into() }, kante_osm::buildings::EntranceRaw { pos: ll(14.0, 0.0), building: 0, kind: DoorKind::Shop, wheelchair: DOOR_WC_UNKNOWN, addr: "Holm 14".into() }],
         };
         let (ix, _) = build_tiled(&mut BuildingTiles::from_raw(&b, TileSpec::whole()).unwrap(), &[], &g, &OsmExtract::default()).unwrap();
-        assert_eq!(ix.buildings_at(ll(10.0, 6.0)), vec![0]);
-        assert!(!ix.through(ll(0.0, 6.0), ll(4.5, 6.0), 5.0), "4.5 m east-west inside building fits 5 m arcade at 55°N");
-        assert!(ix.through(ll(-2.0, 6.0), ll(22.0, 6.0), 0.0), "east-west chord runs through building at 55°N");
-        // Street interning round-trips exact addresses and deduplicates "Holm".
+        assert!(ix.buildings_at(ll(10.0, 6.0)) == vec![0] && !ix.through(ll(0.0, 6.0), ll(4.5, 6.0), 5.0) && ix.through(ll(-2.0, 6.0), ll(22.0, 6.0), 0.0));
         assert_eq!((ix.doors.addr_of(0), ix.doors.addr_of(1), ix.doors.streets.len()), ("Holm 12, 12a".into(), "Holm 14".into(), 2));
     }
 }

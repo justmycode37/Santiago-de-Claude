@@ -136,9 +136,7 @@ fn profile(h: &[f32], run: f32, clamped: &mut usize) -> EdgeSlope {
 }
 
 /// Whether the edge's slope is read along it from the terrain (an edge on the ground: [`samples`]).
-pub(crate) fn on_ground(ed: &WalkEdge) -> bool {
-    class_of(ed) == Class::Ground
-}
+pub(crate) fn on_ground(ed: &WalkEdge) -> bool { class_of(ed) == Class::Ground }
 
 /// The points an edge on the ground is read at: evenly along it, at most [`SAMPLE_M`] apart, its ends (its nodes)
 /// not among them; appended to `out`. Gives its length and the number of steps between them.
@@ -148,42 +146,29 @@ pub(crate) fn samples(g: &WalkGraph, e: u32, out: &mut Vec<LatLon>) -> (f32, usi
     let len = cum.last().copied().unwrap_or(0.0);
     // evenly spaced, so that smoothing keeps an even grade even
     let steps = ((len / SAMPLE_M).ceil() as usize).max(1);
-    for k in 1..steps {
-        out.push(polyline::point_at(pts, &cum, len * k as f32 / steps as f32));
-    }
+    for k in 1..steps { out.push(polyline::point_at(pts, &cum, len * k as f32 / steps as f32)); }
     (len, steps)
 }
 
-/// Points asked of the terrain at once.
+/// Points asked of the terrain at once; edges gone through between letting mapped pages go.
 const POINTS_AT_ONCE: usize = 1 << 22;
-/// Edges gone through between letting the pages read go, where a pass reads all of them.
 const EDGES_AT_ONCE: usize = 1 << 20;
 
-/// The heights of `pts`, asked a part at a time, `release` after each (the pages of the mapped files read let go).
+/// The heights of `pts`, asked a part at a time, `release` after each (letting mapped pages go).
 pub(crate) fn heights_in_parts(terrain: &dyn Terrain, pts: &[LatLon], release: &dyn Fn()) -> Vec<f32> {
     let mut h = Vec::with_capacity(pts.len());
-    for part in pts.chunks(POINTS_AT_ONCE) {
-        h.extend(terrain.heights(part));
-        release();
-    }
+    for part in pts.chunks(POINTS_AT_ONCE) { h.extend(terrain.heights(part)); release(); }
     h
 }
 
 /// The slopes of every edge of `g`.
-pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStats) {
-    build_with(g, terrain, &|| {})
-}
+pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStats) { build_with(g, terrain, &|| {}) }
 
-/// [`build`], calling `release` whenever a part of the graph is done: the pages of the mapped files read (the graph's,
-/// the terrain's) can be let go, so that what the pass holds does not grow with the map. (The graph's nodes and edges
-/// are in space-filling-curve order: a part of them is a part of the map.)
+/// [`build`], calling `release` whenever a part of the graph is done so mapped pages stay bounded
+/// (nodes and edges are in space-filling-curve order).
 pub fn build_with(g: &WalkGraph, terrain: &dyn Terrain, release: &dyn Fn()) -> (Vec<EdgeSlope>, SlopeStats) {
-    let mut st = SlopeStats::default();
-    let mut classes: Vec<Class> = Vec::with_capacity(g.edges.len());
-    for part in g.edges.chunks(EDGES_AT_ONCE) {
-        classes.extend(part.iter().map(class_of));
-        release();
-    }
+    let (mut st, mut classes) = (SlopeStats::default(), Vec::with_capacity(g.edges.len()));
+    for part in g.edges.chunks(EDGES_AT_ONCE) { classes.extend(part.iter().map(class_of)); release(); }
     let n = g.nodes.len();
 
     // ---- node heights: from the terrain where a node touches the ground, interpolated on bridges and in tunnels
@@ -195,9 +180,7 @@ pub fn build_with(g: &WalkGraph, terrain: &dyn Terrain, release: &dyn Fn()) -> (
             anchor[ed.a as usize] = true;
             anchor[ed.b as usize] = true;
         }
-        if e % EDGES_AT_ONCE == EDGES_AT_ONCE - 1 {
-            release();
-        }
+        if e % EDGES_AT_ONCE == EDGES_AT_ONCE - 1 { release(); }
     }
     let span_ok = interpolate_spans(g, &classes, &anchor, &mut hn, release);
 
@@ -209,21 +192,13 @@ pub fn build_with(g: &WalkGraph, terrain: &dyn Terrain, release: &dyn Fn()) -> (
     loop {
         chunk.clear();
         while next < classes.len() && chunk.len() < 400_000 {
-            if classes[next] == Class::Ground {
-                chunk.push(next as u32);
-            }
+            if classes[next] == Class::Ground { chunk.push(next as u32); }
             next += 1;
         }
-        if chunk.is_empty() {
-            break;
-        }
+        if chunk.is_empty() { break; }
         // per edge: (length, number of steps, offset of its interior samples)
         let (mut plan, mut sample_pts) = (Vec::with_capacity(chunk.len()), Vec::new());
-        for &e in &chunk {
-            let off = sample_pts.len();
-            let (len, steps) = samples(g, e, &mut sample_pts);
-            plan.push((len, steps, off));
-        }
+        for &e in &chunk { let off = sample_pts.len(); let (len, steps) = samples(g, e, &mut sample_pts); plan.push((len, steps, off)); }
         let hs = terrain.heights(&sample_pts);
         let res: Vec<(EdgeSlope, usize)> = chunk
             .par_iter()
@@ -264,9 +239,7 @@ pub fn build_with(g: &WalkGraph, terrain: &dyn Terrain, release: &dyn Fn()) -> (
 
     // ---- bridges and tunnels: evenly between their ends; stairs: the height between their ends
     for (e, ed) in g.edges.iter().enumerate() {
-        if e % EDGES_AT_ONCE == EDGES_AT_ONCE - 1 {
-            release();
-        }
+        if e % EDGES_AT_ONCE == EDGES_AT_ONCE - 1 { release(); }
         if !matches!(classes[e], Class::Span | Class::Stairs) {
             continue;
         }
@@ -327,26 +300,14 @@ fn interpolate_spans(g: &WalkGraph, classes: &[Class], anchor: &[bool], hn: &mut
     let spans: Vec<u32> = (0..g.edges.len() as u32).filter(|&e| classes[e as usize] == Class::Span).collect();
     // their ends, read once (they are all over the graph: the pages read let go a part at a time)
     let mut ends: Vec<(u32, u32)> = Vec::with_capacity(spans.len());
-    for part in spans.chunks(1 << 16) {
-        ends.extend(part.iter().map(|&e| (g.edges[e as usize].a, g.edges[e as usize].b)));
-        release();
-    }
-    for &(a, b) in &ends {
-        dsu.union(a, b);
-    }
+    for part in spans.chunks(1 << 16) { ends.extend(part.iter().map(|&e| (g.edges[e as usize].a, g.edges[e as usize].b))); release(); }
+    for &(a, b) in &ends { dsu.union(a, b); }
     // nodes of each component
     let mut comp: rustc_hash::FxHashMap<u32, Vec<u32>> = rustc_hash::FxHashMap::default();
-    for &(a, b) in &ends {
-        for v in [a, b] {
-            comp.entry(dsu.find(v)).or_default().push(v);
-        }
-    }
-    let mut anchored_root: rustc_hash::FxHashSet<u32> = rustc_hash::FxHashSet::default();
-    let mut new_h: Vec<(u32, f32)> = Vec::new();
+    for &(a, b) in &ends { for v in [a, b] { comp.entry(dsu.find(v)).or_default().push(v); } }
+    let (mut anchored_root, mut new_h) = (rustc_hash::FxHashSet::default(), Vec::new());
     for (i, (root, mut nodes)) in comp.into_iter().enumerate() {
-        if i % 4096 == 4095 {
-            release();
-        }
+        if i % 4096 == 4095 { release(); }
         nodes.sort_unstable();
         nodes.dedup();
         let anchors: Vec<u32> = nodes.iter().copied().filter(|&v| anchor[v as usize] && hn[v as usize].is_finite()).collect();
