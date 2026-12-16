@@ -1274,6 +1274,21 @@
     .kj .obcard.chosen .jrow { background: none; }
     .kj .ob-link { display: block; min-height: 44px; margin: 8px auto 0; padding: 12px 16px; line-height: 20px; font-size: 14px; color: var(--ink-2); text-decoration: underline; }
 
+    /* The introduction's two questions (src/app/first-answers-card.ts): a card above the journeys, after the first search */
+    .kj .fa-card { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; padding: 14px 16px 8px; border-radius: 16px; background: var(--card); }
+    .kj .fa-step, .kj .fa-lead { font-size: 14px; color: var(--ink-2); }
+    .kj .fa-q { font-size: 17px; line-height: 1.25; }
+    .kj .fa-q:focus { outline: none; }
+    .kj .fa-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+    .kj .fa-chip { min-height: 44px; padding: 10px 16px; line-height: 1.25; border-radius: 22px; background: var(--tonal); color: var(--ink); font-size: 15px; font-weight: 600; text-align: left; }
+    .kj .fa-chip:active { background: var(--tonal-2); }
+    .kj .fa-chip[aria-pressed="true"] { background: var(--user-blue); color: #fff; }
+    .kj .fa-chip:disabled { opacity: .7; }
+    .kj .fa-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; }
+    .kj .fa-done, .kj .fa-skip { min-height: 44px; padding: 10px 14px; line-height: 1.25; border-radius: 22px; font-size: 15px; font-weight: 700; color: var(--accent-ink); }
+    .kj .fa-done:active, .kj .fa-skip:active { background: var(--tonal); }
+    .kj .fa-skip { color: var(--ink-2); font-weight: 600; }
+
     /* journey header */
     .kj .jhead-times { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; }
     .kj .jhead-times b { font-size: 18px; line-height: 1.333; font-variant-numeric: tabular-nums; }
@@ -1476,6 +1491,8 @@
     .kj .jcopy-list { list-style: none; margin: 0; padding: 0; }
     .kj .jcopy-list li { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
     .kj .jcopy-list li + li { border-top: 1px solid var(--line); }
+    /* a saved journey's timetable kept for offline use (offline-timetables.ts): greyed, as data not live */
+    .kj .jkept .jcopy-list { color: var(--ink-2); }
     /* the ways to see a walk step: "3D view" (the station in 3D, station-view.js), and others that join the row */
     .kj .step-views { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 8px; }
     .kj .step-views:empty { display: none; }
@@ -1706,6 +1723,10 @@
     .pf-name small { display: block; font-size: 13px; color: var(--bar-secondary); }
     .pf-note { margin: 8px 0 0; font-size: 13px; color: var(--bar-secondary); }
     .pf-note:empty { display: none; }
+    /* the timetable kept for offline use (offline-timetables.ts): greyed, as data not live; its label in the same grey */
+    .pf-offline .pf-row { cursor: default; }
+    .pf-offline .pf-row :is(time, .pf-to, .pf-pl) { color: var(--bar-secondary); }
+    .pf-offline .pf-row:active { opacity: 1; }
     .pf-list { list-style: none; margin: 8px 0 0; padding: 0; }
     .pf-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hair); }
     /* (a departure: a tap follows its vehicle on the map; the whole row, edge to edge, so the rows leave no gap) */
@@ -2776,6 +2797,17 @@
         <p class="set-foot">Stops you starred on a departure board, with their next departures in the search. Pin a line on the board to show only that one. Kept on this device.</p>
         <p class="set-foot" id="favStopsStatus" role="status" hidden></p>
       </div>
+
+      <h2 class="set-head" id="offlineHead">Offline</h2>
+      <div class="set-group" role="group" aria-labelledby="offlineHead">
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h3M8 17h6"/></svg></span>
+          <span class="set-text"><b id="offlineT">Keep timetables for offline use</b><small id="offlineD">The next 3 hours at your stops, the stop nearest you and your saved journeys, for when there is no connection. Kept on this device only.</small></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="offlineTimetables" aria-labelledby="offlineT" aria-describedby="offlineD offlineKept" />
+        </label>
+        <button class="set-reset" id="offlineClear" type="button" hidden>Remove kept timetables</button>
+      </div>
+      <p class="set-foot" id="offlineKept" role="status"></p>
 
       <h2 class="set-head" id="setAccessHead">Walking and accessibility</h2>
       <div class="set-group" role="group" aria-labelledby="setAccessHead">

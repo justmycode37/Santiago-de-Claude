@@ -49,7 +49,8 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `timeMode` | `app/time-picker.ts` | `arr` when the time sheet was last used for an arrival. Reset removes it |
 | `app-language` | `translate.ts` | The app's language |
 | `app-translations` | `translate.ts` | Translations fetched, of one language |
-| `onboarding` | `onboarding.ts` | `started`, then `done` (written first by `inline/first-visit.ts`) |
+| `onboarding` | `onboarding.ts` | `started`, then `done` (written first by `inline/first-visit.ts`, which also writes an empty `app-extensions` for a new device: `first-visit-rule.ts`) |
+| `first-answers` | `first-answers.ts` | `{ v: 1, state: pending \| done \| skipped, shown }`: whether the walking speed and access needs card is still to be shown after the first journey search. Reset leaves it |
 | `lastLocation` | `app/map.ts` | `[lng, lat]` where you were, to open the map there |
 | `mapView` | `app/map-view.ts` | `map` or `satellite` |
 | `eventsOn` | `app/overlays.ts` | `1` while the events and places button is on |
@@ -60,16 +61,25 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `saved-places-v1` | `saved-places.ts` | Home, Work and starred places (`storedList`) |
 | `saved-journeys-v1` | `saved-journeys.ts` | Journeys you saved (`storedList`) |
 | `favourite-stops-v1` | `favourite-stops.ts` | Stops you starred on a board, in your order, with the lines pinned at each (`storedList`) |
+| `offline-timetables` | `app/offline-timetables.ts` | Shared by the app's tabs for the [timetables kept for offline use](offline.md#in-several-tabs): when each stop or journey was last asked (`asked`, key → ms), how many times all was removed (`removed`) and how many times a tab changed what is kept (`kept`). Times of targets no longer kept go |
 | `journey-copy` | `app/journey-copy.ts` | The journey on show as text (each ride's times, line, stops and platforms), made as the page goes out of sight; shown when it is opened again and cannot be planned (no connection); gone when the journey is closed |
 | `resume` | `app/resume.ts` | The Android app: the layers open (a journey, followed or not…) and when, to open them again after Android ended the app in the background and started it again (`?resume=1`) |
 | `reminders` | `app/trip-reminders.ts` | The Android app's reminders that are set: the bell's (its trip, time and text) and your stops' notification ids, so the app started again by Android can still take them back |
 | `pricing-trip-history-v1`, `pricing-profile-v1` | `pricing-history.ts` | Trips kept for the fare suggestions; the travel profile (Half Fare, GA, a regional pass's network) |
 | `stv-sheet` | `station-view.ts` | The 3D station view's card size |
 | `stv-class` | `ticket-class.ts` | The class you travel in (1st or 2nd): the 3D view's coach plan, and the crowding and price of the journey list |
-| `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off |
+| `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off; empty for a new device from its first load |
+| `suggestions` | `extensions/suggest.ts` | Add-on suggestions: `{ v: 1, notes: { <id>: { until?, never?, x? } }, planned }`: Not now (until when), Never, ✕ pressed, journeys planned. Reset leaves it |
 | `ext:<id>:<key>` | `extensions/host.ts` | An add-on's own (`ctx.storage`) |
 | `arOff`, `arDebug`, `arRes`, `arDet` | `extensions/ar/index.ts` | Field-test switches set from the address (`?ar=0`, …) |
 | `clock` (session) | `clock.ts` | The simulated clock, for the tab |
 | `reloaded-for <file>` (session) | `inline/updated.ts` | The page reloaded once because that file was gone |
 
-The ghost mesh cache of the tilted map is in IndexedDB, not here.
+## IndexedDB
+
+What is too large or too many for `localStorage` is in IndexedDB, outside the store:
+
+| Database | Module | What |
+| --- | --- | --- |
+| `santiago-glass` | `app/ghost-build.ts` | The ghost mesh cache of the tilted map |
+| `santiago-offline` (store `timetables`, keyed by `key`) | `app/offline-timetables.ts` | [Timetables kept for offline use](offline.md): one record per stop (`stop:<uic>`: its departures for the next 3 hours as timetabled) and per saved journey (`trip:<id>`: its next connections), each with when it was asked (`at`). Checked as it is read (`clean()` in `src/offline-timetables.ts`); what is not right is deleted. Records go once all they hold has left, 6 h after they were asked, when their stop or journey goes, or past about 512 kB in all (the oldest first); Settings › Offline › Remove, or the switch off, clears the store. On the device only |

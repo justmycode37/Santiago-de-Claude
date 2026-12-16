@@ -10,6 +10,8 @@ export const ONBOARDING = 'onboarding';
 export const SETTINGS = 'app-settings';
 /** The event choices from before the settings had them; read once, into the settings (settings-store.ts). */
 export const EVENT_PREFERENCES = 'event-preferences';
+/** The installed add-ons, on or off (extensions/host.ts). A device that has it kept keeps exactly what it has. */
+export const EXTENSIONS = 'app-extensions';
 /** The language the app is shown in (translate.ts). */
 export const LANGUAGE = 'app-language';
 /** Where the map was last centred on you (app/map.ts). */

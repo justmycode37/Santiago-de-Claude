@@ -22,6 +22,7 @@ the dummy trips.
 
 Back, the address and reloads (every layer over the map has a history entry of its own) are in [back.md](back.md).
 What the app keeps in the browser (`localStorage`, `sessionStorage`) goes through `src/store.ts`: see [storage.md](storage.md).
+The timetables kept for when there is no connection (IndexedDB) are in [offline.md](offline.md).
 
 Developer mode also runs the app at another time ("Test: another time"): a Swiss date and time, from which the
 clock runs on in that tab. `?clock=2026-11-23T08:00` in the address does the same, `?clock=off` ends it, and so

@@ -146,6 +146,8 @@ neither "Clear search history", "Clear" in the search list nor "Reset all settin
   sheet's own message and Try again (which looks for the same journey again); engine off or the day not in the
   timetable: only the sheet's message; no connection at all for the trip: only "No public transport connection
   found". With "Less outside" on it is also looked for among the journeys that walk less ([less-outside.md](less-outside.md)).
+- **Offline**: its next connections are kept on the device while you are online; opened when its trip cannot be
+  planned, the sheet shows them under its message, greyed, "Timetable from 14:02 — no live data" ([offline.md](offline.md)).
 - **Gone by itself** 2 h after it arrives (`KEEP_AFTER_S`): there on the way, a delay included, and just after. Gone
   ones are left out when read and dropped at the next change. Late, it is kept until 2 h after it arrives now, but
   only while that journey is on show: its bookmark moves `arr` later as live times come in. A delay learnt with the
@@ -188,6 +190,8 @@ neither "Clear search history", "Clear" in the search list nor "Reset all settin
   answer, the last times stay, greyed, with their age ("2 min ago", first, so that it is never what is cut) once
   older than 90 s; with all of them gone by it says "Departures could not be loaded." with the age; a stop never
   answered says it in grey. Never a toast. Kept in memory only: after a reload they are asked again.
+- **Offline**: with the engine out of reach, once those times are old or gone by, the stop's timetable kept for
+  offline use takes their place, greyed, "Timetable from 14:02 — no live data" ([offline.md](offline.md)).
 - **Settings › Your stops** (shown while any is kept): in your order, with what each shows ("All lines" or its pinned
   lines), Move up, Move down, Remove (asks first). New ones go last. At most 12 stops (`MAX_STOPS`; a 13th is refused
   with a toast) and 8 pinned lines at a stop.

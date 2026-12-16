@@ -13,6 +13,7 @@
 // these: an add-on that waits or failed starts again at the next start-up, or as soon as what it waited for is there.
 import { SLOTS } from './slots.ts';
 import { defineKey, textKey } from '../store.ts';
+import { EXTENSIONS as EXTENSIONS_NAME } from '../storage-names.ts';
 import type { ExtensionContext, ExtensionManifest, ExtensionModule } from './api.ts';
 import type { KANTE } from '../engine.ts';
 import type { LAYERS } from '../layers.ts';
@@ -33,7 +34,8 @@ export type KanteUseState = 'on' | 'missing' | 'unknown' | 'off';
 /** What the host needs of the page (index.ts) or of a test. */
 export interface HostDeps {
   catalog: ExtensionManifest[];
-  /** A device that has used the app before (it keeps the features it had when they became add-ons). */
+  /** A device from before the add-ons, with no choice kept yet (it keeps the features it had when they became
+   *  add-ons); a new one starts with none. first-visit-rule.ts. */
   existingDevice: () => boolean;
   kante: typeof KANTE;
   /** `fn` is called whenever the engine's GetMeta answers; returns its remover. */
@@ -50,7 +52,7 @@ export interface HostDeps {
 interface Saved { v: 1; on: Record<string, boolean> }
 /** The installed add-ons: { v: 1, on: { [id]: true | false } } (true = switched on); null: none saved yet (or not
  *  readable). Blocked storage (private mode): choices last for this visit. */
-export const EXTENSIONS_KEY = defineKey<Saved | null>('app-extensions', {
+export const EXTENSIONS_KEY = defineKey<Saved | null>(EXTENSIONS_NAME, {
   parse(raw) {
     const v = JSON.parse(raw || 'null');
     if (!v || v.v !== 1 || !v.on || typeof v.on !== 'object') return undefined;
