@@ -9,7 +9,7 @@ Sources are under `android/app/src/main`. The key ones are `kotlin/.../compat/Cl
 | Task | Native | Classic or different |
 | --- | --- | --- |
 | Plan a trip, time, options, alternatives | Yes. Same walking, accessibility, mode and hill options as the web settings | Classic opens the current journey when asked |
-| Search places, categories, coordinates, Swiss grid | The engine ranks the main results. If it fails, the app searches local stations and bundled amenities. You can then choose to send the search text to swisstopo. | Classic also uses Photon and OSM for engines missing particular capabilities ([external-services.md](external-services.md)) |
+| Search places, categories, coordinates, Swiss grid | The engine ranks the main results. German, French and Italian labels for place types are resolved locally, preserving names and addresses. If the engine fails, the app searches local stations and bundled amenities. You can then choose to send the search text to swisstopo. | Classic also uses Photon and OSM for engines missing particular capabilities ([external-services.md](external-services.md)) |
 | Departures at a stop, coaches, crowding | Yes, with transport.opendata.ch as a fallback where the engine has none | "Show it in the web app" on a station opens that stop's board in Classic |
 | Follow a trip, get-off alert, lock screen notice | Yes, `FollowService` and `FollowAlarm` | Classic uses `RemindPlugin` for its own get-off alerts and trip notification |
 | Departure reminder (bell) | Yes. The bell follows changes to the first boarding call and survives a later missed transfer. | The two views share a single pending departure alarm through `DepartureBridge`. Its notification returns to the view that scheduled it. |
@@ -21,8 +21,8 @@ Sources are under `android/app/src/main`. The key ones are `kotlin/.../compat/Cl
 | Saved places, saved trips, history | Yes, shared with Classic through storage sync | See settings and history below |
 | Share a trip or place, receive a share | Yes | A fragment native does not know goes to Classic |
 | Fares and trip history | The journey shows a 2nd-class quote when available. Half Fare is in Settings. With the fare add-on, only confirmed journeys enter the fare history. | No web address, see routes |
-| Hiking, events | Yes, add-ons | Both have a web address, see routes |
-| Places on the map, ski, MTB | Yes, add-ons | No web address, see routes |
+| Hiking, events | Hiking includes imported GPX files and an interactive height profile. Event search matches original and translated words using the on-device catalogue. | Both have a web address, see routes |
+| Places on the map, ski, MTB | Add-ons. Ski and bike routes keep the selected area and alternative across a public transport lookup in the same session. The piste viewer can zoom and reset the operator’s image on supported maps. | No dedicated web address, see routes |
 | Language | English, German, French and Italian work offline, including structured walking directions. Other languages use Google Translate after consent. | Native only sends allowlisted app text. Unrecognized dynamic sentences can stay in English. |
 | Widget, launcher shortcuts | The departures widget follows the app language for German, French, Italian and English. Home, Work and Departures use the Android language. Recent trips use your labels. | Shortcuts open `#go=` links |
 | Introduction and demo | Yes | Classic has its own onboarding |
@@ -37,7 +37,7 @@ Sources are under `android/app/src/main`. The key ones are `kotlin/.../compat/Cl
 | `#settings`, `#settings/addons`, `#hikes`, `#hike/<id>`, `#event/<id>` | Native panel. An add-on that is off is offered first |
 | `#s=<10 characters>`, `#r=…`, `#journey=…` | Native shared journey. A bad one says "Invalid journey link" |
 | `#go=home`, `#go=work`, `#go=recent` | Native shortcut trip |
-| `#go=board&id=<UIC>`, `#go=departures` | Native stop board, or nearby departures |
+| `#go=board&id=<UIC>`, `#go=departures` | Native stop board. Departures opens the nearest board within 1 km. It waits up to five seconds for a permitted location fix, then uses the map centre. The dock opens the list directly. |
 | `#go=share…`, `geo:`, shared text | Native place and trip. Outside Switzerland the pin is refused |
 | Any other non-empty fragment | Classic, with the validated parser |
 | Reminder with resume flag | Classic, reopening what was open |
@@ -50,7 +50,7 @@ Native to Classic uses only addresses the web already reads. `ClassicHandoff.fra
 ## Settings, history and upgrade safety
 
 - Android 8.0 (API 26) or later is required. An update keeps the package name and launcher component. Check the certificate and version code against your earlier APK before installing ([BUILD.md](../android/tools/BUILD.md)). Keep the old app installed so its data remains available.
-- Native keeps its data in its own preferences and does not read Classic on every start. `WebStorage.needsImport` reads Classic's local storage once per bridge version in an empty WebView with network blocked and no file access. That read changes nothing on the web side.
+- Native keeps its data in its own preferences and does not read Classic on every start. `WebStorage.needsImport` reads Classic's local storage once per bridge version in an empty WebView with network blocked and no file access. That read changes nothing on the web side. On first use the app waits for [asynchronous WebView startup](https://developer.android.com/develop/ui/views/layout/webapps/optimize-webview-startup) before creating the storage view. A slow handoff to Classic shows progress and can be cancelled.
 - Shared keys are saved places, saved trips, search history, settings, language, theme, onboarding, add-on switches, last location, map view, time mode and events settings. Add-on records cover fares, hikes, ski and MTB ([storage.md](storage.md)).
 - On entering Classic, native exports only fields it changed. On return it reads again and merges. A side that did not change gives way. Items merge by id and a new Home or Work never replaces an old one. A deletion on one side stays deleted. Settings keep fields native does not know.
 - A failed import is retried a limited number of times per bridge version and nothing is removed on either side. Entering and leaving Classic tries again.
@@ -98,31 +98,35 @@ Checked items were exercised during development on a dedicated Android 17 (API 3
 x86_64 emulator with host graphics. They do not establish physical-device performance,
 sensor accuracy or alarm delivery in Doze.
 
-- [ ] Fresh install, the introduction and first search work
+- [x] On an empty Android 17 profile, skip the demo, select Brisk and fewer stairs, search for Bern, deny location and plan from Thun manually. The live RE 1 and S1 appeared.
 - [x] Update over the earlier 0.2.500805 wrapper retained Bern, the 5.5 km/h walking speed and fewer-stairs preference
 - [x] Open a native saved train in Classic and change the newcomer setting there. Returning to native shows the new setting
 - [x] Plan and save Bern to Zürich HB, see delay and platform change, open the coach order and view the train in Bern’s 3D model
 - [x] Compare the 297 m, four-minute walk from Bern to platform 8 against the same connection in Classic. Read the French underpass directions, select coach 5 in 3D, play the walk from platform 12 and check the arrival cue for sector C
 - [x] Open a `geo:` link, plan a walk and compare the instructions with the French notification
 - [x] Scrub the ViaBerna profile and keep its trail visible while routing to the end
+- [x] From Saas Fee, look up public transport to Belmont. Back restored the selected restaurant. Repeat for the 11-minute Spielboden route and check it stays selected. Zoom, drag and reset the operator’s piste map
+- [x] Open the Speak-Out dinner from a link and switch to Classic. Confirm the same event and address, return to the native card and find it with “repas Zurich” when no filters exclude it
 - [x] View 3D buildings, an arch bridge and moving traffic in map and aerial views in Bern
-- [ ] Add a place in native, open Classic and see it. Change a setting in Classic and see it on return
-- [ ] Delete a place in native, enter and leave Classic, and check it stays deleted
+- [x] Save Thun Panorama in native and find it beside Bern in Classic. Verify a Classic setting change on return to native
+- [x] Delete Thun Panorama in native, check that Classic shows only Bern in the favorites row, and return to find only Bern in native
 - [ ] Open each add-on from the menu, then use its "Web version" button and press Back
-- [ ] Open a shared journey link, a `geo:` link and a shared Google Maps link
-- [ ] Use a `#hike/<id>` link with the hiking add-on off and on
-- [ ] Use the three launcher shortcuts and a recent trip shortcut
+- [x] Open a shared 19:00 Bern–Zürich `#r=` link, a `geo:` link and a Google Maps URL for Kunsthaus Zürich via the app’s share target. Links targeted the app directly. Browser defaults are separate.
+- [x] Open `#hike/s%3A2.09` with Hiking off and accept the offer. Check the Laupen–Bern stage in both views, then open the link with Hiking on
+- [x] Check Android’s registered shortcuts, open the Home and Work pickers, get the live Bern, Hauptbahnhof board and reopen Bern–Belmont through the recent-trip shortcut URI
+- [ ] Launch each shortcut from an actual icon menu. The emulator’s launcher exposed only system actions, so the URI tests above targeted the app directly.
 - [x] Place the widget, refresh it and open the departures board. Switch between German and French
 - [x] Follow IC 1 with location enabled and stop guidance from the system notification
 - [x] Revoke location and notifications during a trip. Restore the trip after process termination, see the warning, restore approximate location and open notification settings from guidance
-- [ ] Follow a trip with the trip notification turned off
+- [x] Turn off the trip notification with get-off alerts on. Check the generic service notice, turn both off and check the notice and stop alarm disappear, then restore both and check one alarm returns
 - [x] With the app in the background, receive one French IC 81 reminder at the scheduled time and tap it to reopen the correct trip, live delay and platform
 - [x] Check that a native departure bell survived an emulator reboot and a signed APK update. Moving the same trip to Classic left one pending alarm, and cancelling it there cleared it on return
-- [ ] Follow a trip with the screen off and check the get-off alert
+- [x] Follow IC 1 with the screen asleep for almost eight minutes. Android recorded one get-off alert for Zürich HB at 18:25:18.014, booked for 18:25:18. The notification was in French and no stop alarm remained. This checks screen sleep on a powered emulator, not deep Doze on a phone.
 - [x] Switch from precise to approximate location through Android settings and check that guidance recovers without requiring precise access
 - [x] Turn on airplane mode and turn off Wi-Fi during IC 1 guidance, keep the itinerary and the time of the last live answer, then recover live times on reconnection
 - [x] Change the font scale, enable dark mode and replay the introduction
-- [ ] Rotate the device with a map or journey open
+- [x] Rotate the Bern–Zürich results with IC 81 selected. Both pins and the whole route are visible below the landscape search fields. Rotate back and check that the 19:00 selection remains.
 - [ ] Check 3D terrain, 3D stations and the AR camera on a device without Vulkan
-- [ ] Switch language to a bundled one and to one that needs Google Translate
-- [ ] Switch search history off, clear it and check the shortcuts
+- [x] Change bundled languages. Search for Spanish, check that the app asks for consent to Google Translate and cancel. English stays selected.
+- [ ] Verify live machine translation with an opted-in non-bundled language
+- [x] Turn off search history and check that the two recent shortcuts disappear. Clear history, turn it back on and visit Classic. Both views retain Bern and two bookmarked trains. The three built-in shortcuts remain.
