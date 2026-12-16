@@ -62,9 +62,10 @@ pub struct Feeds {
     gtfs: FeedState,
     /// SIRI-SX: `journeys` counts its situations, `matched` those tied to a station or line.
     sx: FeedState,
-    /// Operator id (`ch:1:sboid:…`) → GTFS agency id, from SIRI-ET's journeys (their `OperatorRef` and `LineRef`
-    /// `ch:1:Line:<agency>:…`), for tying SIRI-SX's lines to the timetable's.
-    operators: std::collections::HashMap<String, String>,
+    /// Operator id (`ch:1:sboid:…`) → the GTFS agency ids of its lines (one operator can run lines under several),
+    /// from SIRI-ET's journeys (their `OperatorRef` and `LineRef` `ch:1:Line:<agency>:…`), for tying SIRI-SX's lines
+    /// to the timetable's.
+    operators: kante_rt::OperatorAgencies,
 }
 
 impl Feeds {
@@ -102,12 +103,15 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
     let mut trips = Vec::with_capacity(8192);
     let mut extras = Vec::new();
     let mut journeys = 0usize;
-    let mut operators: std::collections::HashMap<String, String> = Default::default();
+    let mut operators = kante_rt::OperatorAgencies::new();
     let mut sink = |j: kante_rt::RtJourney| {
         journeys += 1;
-        if kind == FeedKind::SiriEt && !j.operator_ref.is_empty() && !operators.contains_key(&j.operator_ref) {
+        if kind == FeedKind::SiriEt && !j.operator_ref.is_empty() {
             if let Some(a) = kante_rt::situations::agency_of_line_ref(&j.line_ref) {
-                operators.insert(j.operator_ref.clone(), a.to_string());
+                let known = operators.entry(j.operator_ref.clone()).or_default();
+                if !known.iter().any(|k| k == a) {
+                    known.push(a.to_string());
+                }
             }
         }
         match matcher.apply(tt, &j) {
@@ -151,7 +155,14 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
         FeedKind::SiriSx => unreachable!("ingest_sx"),
     };
     let mut feeds = app.feeds.lock();
-    feeds.operators.extend(operators);
+    for (op, agencies) in operators {
+        let known = feeds.operators.entry(op).or_default();
+        for a in agencies {
+            if !known.contains(&a) {
+                known.push(a);
+            }
+        }
+    }
     let st = feeds.of(kind);
     st.enabled = true;
     match parsed {
@@ -175,32 +186,38 @@ fn ingest(app: &App, matcher: &Matcher, kind: FeedKind, bytes: &[u8]) {
         Err(e) => {
             eprintln!("live: {}: parse failed: {e:#}", kind.as_str());
             st.error = Some(format!("parse: {e:#}"));
+            refresh_meta(app, &feeds);
             return;
         }
     }
     publish(app, &feeds);
 }
 
-/// Parse a SIRI-SX document, tie its situations to the timetable and swap them in.
-fn ingest_sx(app: &App, bytes: &[u8]) {
+/// Parse a SIRI-SX document, tie its situations to the timetable and swap them in. A document that is not a
+/// delivery, or says it failed (an error answered with HTTP 200), is a parse error: the situations already there stay
+/// until they expire, rather than becoming "none".
+pub(crate) fn ingest_sx(app: &App, bytes: &[u8]) {
     let t = Instant::now();
-    let parsed = kante_rt::parse_siri_sx_auto(bytes);
-    let mut feeds = app.feeds.lock();
-    let st = &mut feeds.sx;
-    st.enabled = true;
-    let (meta, all) = match parsed {
+    let (meta, all) = match kante_rt::parse_siri_sx_auto(bytes) {
         Ok(v) => v,
         Err(e) => {
             eprintln!("live: siri-sx: parse failed: {e:#}");
-            st.error = Some(format!("parse: {e:#}"));
+            let mut feeds = app.feeds.lock();
+            feeds.sx.enabled = true;
+            feeds.sx.error = Some(format!("parse: {e:#}"));
+            refresh_meta(app, &feeds);
             return;
         }
     };
+    // (tied to the timetable outside the feeds' lock, which the other feeds' polls wait on)
+    let operators = app.feeds.lock().operators.clone();
     let keys = app.situation_keys.get_or_init(|| kante_rt::SituationKeys::new(&app.tt));
-    let idx = kante_rt::SituationIndex::build(&app.tt, keys, &feeds.operators, meta.timestamp, all);
+    let idx = kante_rt::SituationIndex::build(&app.tt, keys, &operators, meta.timestamp, all);
     let placed = idx.items.iter().filter(|r| r.placed()).count();
     eprintln!("live: siri-sx: {} situations, {placed} tied to a station or line, {:.1} MB in {:.2}s", idx.items.len(), bytes.len() as f32 / 1e6, t.elapsed().as_secs_f32());
+    let mut feeds = app.feeds.lock();
     let st = &mut feeds.sx;
+    st.enabled = true;
     st.journeys = idx.items.len();
     // (`matched` is the trips' count: kept apart, one per situation tied to something, for the status)
     st.trips.clear();
@@ -210,9 +227,14 @@ fn ingest_sx(app: &App, bytes: &[u8]) {
     st.expired = false;
     st.placed = placed;
     *app.situations.write() = Some(Arc::new(idx));
+    refresh_meta(app, &feeds);
+}
+
+/// The live meta again from the feeds' state, the trips' counts kept (a feed's status changed, not its trips).
+fn refresh_meta(app: &App, feeds: &Feeds) {
     let mut live = app.live.write();
     let (u, t, x) = (live.meta.updated_at, live.meta.trips, live.meta.extras);
-    live.meta = meta_of(&feeds, u, t, x);
+    live.meta = meta_of(feeds, u, t, x);
 }
 
 /// Build the snapshot from both feeds' last state and swap it in.
@@ -296,9 +318,7 @@ fn failed(app: &App, kind: FeedKind, e: String) {
     eprintln!("live: {}: fetch failed: {e}", kind.as_str());
     let mut feeds = app.feeds.lock();
     feeds.of(kind).error = Some(e);
-    let mut live = app.live.write();
-    let (u, t, x) = (live.meta.updated_at, live.meta.trips, live.meta.extras);
-    live.meta = meta_of(&feeds, u, t, x);
+    refresh_meta(app, &feeds);
 }
 
 /// A feed that has not been fetched for this long is dropped from the snapshot: its delays are
@@ -322,9 +342,7 @@ fn expire(app: Arc<App>) {
                 feeds.sx.journeys = 0;
                 feeds.sx.trips.clear();
                 feeds.sx.expired = true;
-                let mut live = app.live.write();
-                let (u, t, x) = (live.meta.updated_at, live.meta.trips, live.meta.extras);
-                live.meta = meta_of(feeds, u, t, x);
+                refresh_meta(&app, feeds);
             }
             for (name, f) in [("siri-et", &mut feeds.siri), ("gtfs-rt", &mut feeds.gtfs)] {
                 if !f.expired && f.ok_at.is_some_and(|t| now - t > EXPIRE_S) {

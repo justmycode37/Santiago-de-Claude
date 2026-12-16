@@ -73,6 +73,10 @@ fn whole(app: &App, r: &Resolved, lang: &str) -> pb::Situation {
 
 /// `Situations`.
 pub fn query(app: &App, r: pb::SituationsRequest) -> Result<pb::SituationsResponse, String> {
+    let bbox = match r.bbox {
+        Some(pb::BBox { south_west: Some(sw), north_east: Some(ne) }) => Some([sw.lon(), sw.lat(), ne.lon(), ne.lat()]),
+        _ => None,
+    };
     let now = Moment::now().unix();
     let from = r.from.map_or(now, i64::from);
     let to = r.to.map_or(from, i64::from);
@@ -97,19 +101,14 @@ pub fn query(app: &App, r: pb::SituationsRequest) -> Result<pb::SituationsRespon
     // the lines calling at those stations, for situations that name a line and no station
     let lines_here: Vec<Vec<LineIdx>> = stations.iter().map(|&st| keys.lines_at(&app.tt, st)).collect();
     let names: Vec<String> = r.lines.iter().map(|l| kante_rt::situations::norm_line(l)).filter(|l| !l.is_empty()).collect();
-    let bbox = match r.bbox {
-        Some(pb::BBox { south_west: Some(sw), north_east: Some(ne) }) => Some([sw.lon(), sw.lat(), ne.lon(), ne.lat()]),
-        _ => None,
-    };
     let any_filter = !stations.is_empty() || !names.is_empty() || bbox.is_some();
     let situations = idx
         .active(from, to)
-        .into_iter()
         .filter(|s| {
             !any_filter
                 || stations.iter().zip(&lines_here).any(|(&st, here)| s.at_station(st, here))
                 || s.line_names.iter().any(|n| names.contains(n))
-                || bbox.is_some_and(|b| s.in_box(b))
+                || bbox.is_some_and(|b| s.in_area(&app.tt, keys, b))
         })
         .take(limit)
         .map(|s| whole(app, s, &lang))
@@ -122,12 +121,15 @@ pub fn on_departures(app: &App, d: &mut pb::DeparturesResponse, t: i64, lang: &s
     let Some((idx, keys)) = index(app) else { return };
     let Some(st) = d.station.as_ref().and_then(|p| liveapi::station_of(app, &p.id)) else { return };
     let here = keys.lines_at(&app.tt, st);
-    d.situations = idx.active(t, t + BOARD_AHEAD_S).into_iter().filter(|s| s.at_station(st, &here)).map(|s| short(s, lang)).collect();
+    d.situations = idx.at_station(st, &here, t, t + BOARD_AHEAD_S).into_iter().map(|s| short(s, lang)).collect();
 }
 
-/// The station of a boarding point the API gave.
+/// The station of a boarding point the API gave: by its station's id, else by its own.
 fn station_of_quay(app: &App, q: Option<&pb::Quay>) -> Option<StationIdx> {
     let q = q?;
+    if let Some(st) = (!q.station_id.is_empty()).then(|| liveapi::station_of(app, &q.station_id)).flatten() {
+        return Some(st);
+    }
     let s = app.quays_of(&q.id).first().copied().or_else(|| app.quays_of(&q.sloid).first().copied())?;
     Some(app.tt.stops[s as usize].station)
 }
@@ -146,7 +148,7 @@ pub fn on_plan(app: &App, p: &mut pb::PlanResponse, lang: &str) {
             let line = app.router.find_trip(&r.trip_id).map(|t| app.tt.patterns[app.tt.trips[t as usize].pattern as usize].line);
             let dep = r.from.as_ref().and_then(|c| c.dep.or(c.arr)).map_or(0, i64::from);
             let arr = r.to.as_ref().and_then(|c| c.arr.or(c.dep)).map_or(dep, i64::from);
-            r.situations = idx.active(dep, arr.max(dep)).into_iter().filter(|s| s.on_ride(board, alight, &passed, line)).map(|s| short(s, lang)).collect();
+            r.situations = idx.on_ride(board, alight, &passed, line, dep, arr.max(dep)).into_iter().map(|s| short(s, lang)).collect();
         }
     }
 }
@@ -201,7 +203,7 @@ mod tests {
         let app = App::bare(tt);
         let keys = app.situation_keys.get_or_init(|| SituationKeys::new(&app.tt));
         let (meta, all) = kante_rt::parse_siri_sx(SAMPLE).unwrap();
-        let ops = [("ch:1:sboid:100001".to_string(), "11".to_string())].into();
+        let ops = [("ch:1:sboid:100001".to_string(), vec!["11".to_string()])].into();
         let idx = SituationIndex::build(&app.tt, keys, &ops, meta.timestamp, all);
         *app.situations.write() = Some(Arc::new(idx));
         app
@@ -233,7 +235,11 @@ mod tests {
         assert_eq!(ids(ask(pb::SituationsRequest { lines: vec!["S1".into()], ..Default::default() })), ["ch:1:sstid:100001:works-bern-thun"], "S1 = S 1");
         let thun = pb::BBox { south_west: Some(pb::Coord { lat_e7: 467_000_000, lon_e7: 76_000_000 }), north_east: Some(pb::Coord { lat_e7: 468_000_000, lon_e7: 77_000_000 }) };
         assert_eq!(ids(ask(pb::SituationsRequest { bbox: Some(thun), ..Default::default() })), ["ch:1:sstid:100001:works-bern-thun"]);
+        // between Bern and Thun: in the box around both, but neither is there
+        let between = pb::BBox { south_west: Some(pb::Coord { lat_e7: 468_000_000, lon_e7: 75_000_000 }), north_east: Some(pb::Coord { lat_e7: 469_000_000, lon_e7: 75_800_000 }) };
+        assert!(ask(pb::SituationsRequest { bbox: Some(between), ..Default::default() }).situations.is_empty());
         assert!(query(&app, pb::SituationsRequest { stations: vec!["nowhere".into()], ..Default::default() }).is_err());
+
         // a window in November: the one that was over then
         let nov = query(&app, pb::SituationsRequest { from: Some(1_793_491_200), to: Some(1_793_577_600), ..Default::default() }).unwrap();
         assert_eq!(ids(nov), ["ch:1:sstid:100001:over"]);
@@ -267,7 +273,33 @@ mod tests {
                 _ => vec![],
             })
             .collect();
-        // the bus: its line's strike, and the works at Bern where it ends; the train: the works
-        assert_eq!(per_leg, [vec!["ch:1:sstid:100001:works-bern-thun".to_string(), "ch:1:sstid:100602:strike-101".into()], vec!["ch:1:sstid:100001:works-bern-thun".to_string()]]);
+        // the bus: its line's strike, not the S1's works though it ends at Bern; the train: the works
+        assert_eq!(per_leg, [vec!["ch:1:sstid:100602:strike-101".to_string()], vec!["ch:1:sstid:100001:works-bern-thun".to_string()]]);
+        // a quay known by its station's id alone
+        let mut p = pb::PlanResponse { journeys: vec![pb::Journey { legs: vec![ride("trip-s1", "x", "y")], ..Default::default() }], ..Default::default() };
+        if let Some(pb::leg::Kind::Ride(r)) = &mut p.journeys[0].legs[0].kind {
+            r.from.as_mut().unwrap().quay.as_mut().unwrap().station_id = "st:Parentch:1:sloid:7000".into();
+            r.to.as_mut().unwrap().quay.as_mut().unwrap().station_id = "8507100".into();
+        }
+        on_plan(&app, &mut p, "de");
+        let Some(pb::leg::Kind::Ride(r)) = &p.journeys[0].legs[0].kind else { panic!() };
+        assert_eq!(r.situations.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["ch:1:sstid:100001:works-bern-thun"]);
+    }
+
+    #[test]
+    fn a_failed_answer_keeps_the_alerts_there_are() {
+        let app = app();
+        crate::live::ingest_sx(&app, SAMPLE);
+        let before = app.situations.read().clone().unwrap();
+        assert_eq!(before.items.len(), 3);
+        // HTTP 200 with an error document: an error in the feed's status, the alerts kept (until they expire)
+        crate::live::ingest_sx(&app, b"<Siri><ServiceDelivery><SituationExchangeDelivery><Status>false</Status></SituationExchangeDelivery></ServiceDelivery></Siri>");
+        assert!(Arc::ptr_eq(&before, app.situations.read().as_ref().unwrap()), "not replaced by none");
+        let meta = app.live.read().meta.clone();
+        let sx = meta.feeds.iter().find(|f| f.name == "siri-sx").unwrap();
+        assert!(sx.error.as_deref().is_some_and(|e| e.contains("Status false")), "{:?}", sx.error);
+        assert_eq!(sx.journeys, Some(3), "still the last document's");
+        crate::live::ingest_sx(&app, b"<html>Bad gateway</html>");
+        assert!(Arc::ptr_eq(&before, app.situations.read().as_ref().unwrap()));
     }
 }
