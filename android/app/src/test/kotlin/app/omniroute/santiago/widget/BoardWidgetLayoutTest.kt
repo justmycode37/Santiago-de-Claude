@@ -4,6 +4,8 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.LayoutInflater
 import android.view.View
 import android.view.View.MeasureSpec
@@ -20,6 +22,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -142,6 +145,26 @@ class BoardWidgetLayoutTest {
         for (part in listOf(R.id.w_time0, R.id.w_line0, R.id.w_note0, R.id.w_plat1)) {
             assertEquals(View.TEXT_DIRECTION_LTR, root.v(part).textDirection)
         }
+    }
+
+    /** Use the real preview layout to regenerate the legacy launcher image with -PsantiagoScreens. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [35], qualifiers = "en-rUS-notnight-xhdpi")
+    fun legacyPickerPreview() {
+        val view = LayoutInflater.from(app).inflate(R.layout.widget_board_preview, null)
+        val width = (widgetW * app.resources.displayMetrics.density).toInt()
+        view.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val height = view.measuredHeight
+        view.layout(0, 0, width, height)
+        assertTrue(height in (width / 3)..width)
+        assertTrue(view.v(R.id.w_name).width > 0)
+        val dest = System.getProperty("santiago.uiDir")?.let(::File) ?: return
+        dest.mkdirs()
+        val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(image))
+        File(dest, "board_preview.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun thePreviewShowsFixedExamplesFromStringsInTheAppsOwnLanguages() {

@@ -6,12 +6,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
-import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.camera.core.ImageProxy
+import androidx.exifinterface.media.ExifInterface
 import app.omniroute.santiago.map.Platforms
 import java.io.Closeable
 import java.util.concurrent.Executor
