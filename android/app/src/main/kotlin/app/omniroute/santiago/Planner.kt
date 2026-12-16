@@ -15,6 +15,7 @@ import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.incoming.Incoming
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
+import app.omniroute.santiago.journeys.JourneyData
 import app.omniroute.santiago.journeys.initJourneyData
 import app.omniroute.santiago.journeys.mergeJourneyPage
 import app.omniroute.santiago.journeys.planJourneys
@@ -228,6 +229,9 @@ internal class Planner @JvmOverloads constructor(
     private var plannedPreferences: Pair<PlanOptions, Boolean>? = null
     private fun routingPreferences() = settings.prefs.options() to settings.prefs.lessOutside
     private var lastLocationWrite = 0L
+    /** The pick on screen was made with less outside before the shelter table was read.
+     * Only this automatic pick may give way, once, to the sheltered one when the table arrives. */
+    private var provisionalPick = false
 
     init {
         initJourneyData(app)
@@ -288,6 +292,7 @@ internal class Planner @JvmOverloads constructor(
                     saved.setRoutingPreferences(options).setLessOutside(outside)
                 }
                 highlightedLeg?.let(saved::setFocusedLeg)
+                if (provisionalPick && connection == null) saved.provisionalPick = true
             }
         }
         return saved.build()
@@ -315,6 +320,7 @@ internal class Planner @JvmOverloads constructor(
             if (selection != null) {
                 setSchedule(result, state.freshAtMs)
                 active = selection
+                provisionalPick = state.provisionalPick
                 plannedFrom = if (state.hasPlannedFrom()) state.plannedFrom else result.from
                 plannedTo = if (state.hasPlannedTo()) state.plannedTo else result.to
                 lastRequest = state.request.takeIf { state.hasRequest() }
@@ -398,7 +404,7 @@ internal class Planner @JvmOverloads constructor(
                 highlightedLeg = null
                 if ((panel as? Panel.Addon)?.sportsTrip != null) {
                     previousConnection?.let { (selected, a, b) ->
-                        active = selected; plannedFrom = a; plannedTo = b
+                        active = selected; plannedFrom = a; plannedTo = b; provisionalPick = false
                     }
                     previousConnection = null
                 }
@@ -467,6 +473,7 @@ internal class Planner @JvmOverloads constructor(
         lastRefreshMs = 0L
         liveReader = null
         active = null
+        provisionalPick = false
         plannedFrom = null
         plannedTo = null
         lastRequest = null
@@ -547,6 +554,7 @@ internal class Planner @JvmOverloads constructor(
 
     fun mapGesture() {
         mapChosen = true
+        provisionalPick = false
         gesture()
     }
 
@@ -897,6 +905,7 @@ internal class Planner @JvmOverloads constructor(
         travelOptions = options
         plannedPreferences = routingPreferences()
         lastRequest = request
+        provisionalPick = false
         showResults(Follow.state.value != null)
         if (time != null) refreshCoverage()
         loading = true
@@ -924,8 +933,10 @@ internal class Planner @JvmOverloads constructor(
                 ensureActive()
                 plannedFrom = from ?: result.from
                 setSchedule(result)
+                val waitingForShelters = prefs.lessOutside && JourneyData.knownShelters == null
                 val pick = chosen ?: preferredJourney(result, arriveBy, prefs.lessOutside, prefs.maxWalkMin.toFloat())
                 active = pick
+                provisionalPick = chosen == null && pick != null && waitingForShelters
                 if (pick == null) {
                     planError = "No connections found"
                     refreshCoverage()
@@ -952,6 +963,7 @@ internal class Planner @JvmOverloads constructor(
         val current = plan ?: return
         val request = lastRequest ?: return
         if (cursor.isEmpty() || loading) return
+        provisionalPick = false
         loading = true
         planJob = viewModelScope.launch {
             try {
@@ -980,9 +992,25 @@ internal class Planner @JvmOverloads constructor(
 
     fun details(journey: Journey) {
         active = journey
+        provisionalPick = false
         highlightedLeg = null
         push(Panel.Details)
         move(fit = true)
+    }
+
+    /** Once the shelter table is read, replaces a provisional automatic pick with the sheltered one,
+     * but only while that same plan, with the preferences it was made with, is still the list on screen. */
+    internal fun adoptShelteredPick() {
+        if (!provisionalPick || loading) return
+        val result = plan ?: return
+        val request = lastRequest ?: return
+        val current = active ?: return
+        provisionalPick = false
+        val better = shelteredReplacement(result, request, current, plannedPreferences, routingPreferences(),
+            onResults = panel == Panel.Results && previousConnection == null) ?: return
+        active = better
+        highlightedLeg = null
+        if (!mapChosen) move(fit = true)
     }
 
     private fun setSchedule(result: PlanResponse, freshAt: Long = System.currentTimeMillis()) {
@@ -1213,4 +1241,15 @@ internal fun IOException.readable() = when ((this as? KanteException)?.code) {
     8 -> "The journey planner is busy. Try again in a moment."
     11 -> "Choose a date within the current timetable."
     else -> "Could not reach the journey planner. Check your connection."
+}
+
+/** The journey that should replace an automatic pick made before the shelter table was read, or null to keep it:
+ * when less outside was off for that plan, the preferences changed since, or the list is no longer on screen. */
+internal fun shelteredReplacement(
+    plan: PlanResponse, request: PlanRequest, current: Journey,
+    planned: Pair<PlanOptions, Boolean>?, now: Pair<PlanOptions, Boolean>, onResults: Boolean,
+): Journey? {
+    if (!onResults || planned == null || !planned.second || planned != now || JourneyData.knownShelters == null) return null
+    val maxWalk = if (request.options.hasMaxWalkMin()) request.options.maxWalkMin else 20f
+    return preferredJourney(plan, request.hasTime() && request.arriveBy, true, maxWalk)?.takeUnless { it.sameAs(current) }
 }

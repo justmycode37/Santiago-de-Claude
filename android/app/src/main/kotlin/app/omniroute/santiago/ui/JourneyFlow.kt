@@ -47,6 +47,14 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
             }
         }
     } else {
+        // Observe readiness while the list is actually visible. On restoration
+        // the table may already be loaded before the saved plan is installed.
+        if (prefs.lessOutside) {
+            val shelters by JourneyData.shelterLoad.collectAsState()
+            if (!model.loading && shelters is ShelterLoad.Ready) {
+                LaunchedEffect(response) { model.adoptShelteredPick() }
+            }
+        }
         Column(modifier) {
             val ski = settings.addons["ski"] == true
             val bike = settings.addons["mtb"] == true

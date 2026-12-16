@@ -34,6 +34,8 @@ message SessionSnapshot {
   double tilt = 22;
   double bearing = 23;
   bool sender_timing = 24;
+  // The selection is an automatic less-outside pick made before the shelter table was read.
+  bool provisional_pick = 25;
 }
 
 message SessionPage {
