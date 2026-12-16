@@ -1,53 +1,29 @@
-// The introduction for a first visit: a welcome page, the demo (a short journey: a walk, a tram ride, a walk),
-// then two short questions that set existing settings (walking speed, access needs), then the map.
+// The introduction for a first visit: a welcome page and the demo (a short journey: a walk, a tram ride, a walk), then
+// the map. The two short questions that set existing settings (walking speed, access needs) are no longer in it: they
+// come after the first journey search (app/first-answers-card.ts), and finishing the introduction only asks for them.
 // Whether it shows is decided in the <head> of index.html (localStorage 'onboarding', ?intro), which also holds back
 // the location prompt until it is over. Settings › "Show the introduction again" opens it once more.
-// Nothing is kept here: every answer goes straight into settings.ts (SETTINGS).
+// Nothing is kept here but that the introduction is done (and that the two questions are to come: first-answers.ts).
 import * as maplibregl from 'maplibre-gl';
-import { SETTINGS, type Settings } from './settings.ts';
+import { SETTINGS } from './settings.ts';
+import { ASKED_KEY, afterIntroduction } from './first-answers.ts';
 import { LAYERS } from './layers.ts';
 import { STYLES, STYLE_URL, makeDarkStyle, roadNumberPlate } from './map-style.ts';
 import { textKey } from './store.ts';
 import { ONBOARDING } from './storage-names.ts';
 import { stationFrame } from './geo.ts';
 import { cumLength, nearestOnLine, pointAtLength } from './geom2d.ts';
-/** The access needs asked for: switches of the settings page. */
-type NeedKey = 'wheelchair' | 'stepFree' | 'fewerStairs' | 'noEscalators' | 'lowVision';
-interface Need { key: NeedKey; color: string; title: string; note: string; icon: string }
 /** What the demo reports while it runs, and how it ended. */
 type Act = 1 | 2 | 3;
 type DemoState = Act | 'arrived' | 'error';
 type DemoEnd = 'finished' | 'skipped' | 'unavailable';
 interface Demo { over: Promise<DemoEnd>; close(): void; /** Reduced motion: on to the next act; false when there is none. */ next(): boolean }
-type PageName = 'welcome' | 'demo' | 'speed' | 'access';
+type PageName = 'welcome' | 'demo';
 
 /** 'started' until the introduction has been finished, then 'done' (set first in the <head>: src/inline/first-visit.ts). */
 export const ONBOARDING_KEY = textKey(ONBOARDING);
 const html = document.documentElement;
 const reducedMotion = () => !!((window.matchMedia as typeof matchMedia | undefined) && matchMedia('(prefers-reduced-motion: reduce)').matches);
-
-// The five stops of the walking speed slider (settings.ts), each with a word on what it is like
-const SPEED_NOTES = ['A careful pace, or with small children', 'A stroll', 'The pace timetables assume', 'Walking with a purpose', 'Almost a jog'];
-const SPEEDS = SETTINGS.speedPresets.map((s, i, all) => ({ label: s.label, kmh: s.kmh, note: all.length === SPEED_NOTES.length ? SPEED_NOTES[i] : '' }));
-// Access needs → the switches of the settings page (same keys, icons and colours)
-const NEEDS: Need[] = [
-  { key: 'wheelchair', color: 'navy', title: 'I use a wheelchair', note: 'Step-free routes that also avoid barriers a wheelchair can’t pass.',
-    icon: '<circle cx="10" cy="4.5" r="1.7" fill="currentColor" stroke="none" /><path d="M10 8v6h5.5l2.5 5M10 10.8h4.5M7.3 12.2a5 5 0 1 0 5.9 7" />' },
-  { key: 'stepFree', color: 'sun', title: 'I can’t take stairs or escalators', note: 'For example with a pushchair, a walking aid or heavy luggage.',
-    icon: '<path d="M3 18.5h18V9.5z" />' },
-  { key: 'fewerStairs', color: 'tang', title: 'Stairs are hard for me', note: 'Takes a lift or ramp when the detour is small.',
-    icon: '<path d="M4 20h5v-5h5v-5h5V5" />' },
-  { key: 'noEscalators', color: 'rose', title: 'I avoid escalators', note: '',
-    icon: '<path d="M3 15.5h4.5L15 7h6M3 20h6.5L17 11.5h4" />' },
-  { key: 'lowVision', color: 'rose', title: 'I’m blind or have low vision', note: 'Events and groups for you, with the Community events add-on. Doesn’t change routes yet.',
-    icon: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" />' },
-];
-// A stricter need includes the milder ones (settings.ts, effective()): those show as on and can't be switched off
-const impliedBy: Partial<Record<NeedKey, (p: Settings) => boolean>> = {
-  stepFree: (p) => p.wheelchair,
-  fewerStairs: (p) => p.stepFree,
-  noEscalators: (p) => p.stepFree,
-};
 
 // ---------- The demo: the one seam to the showcase ----------
 // A short journey in Bern, played by itself in three acts on a tilted map of its own (docs/onboarding.md):
@@ -502,30 +478,17 @@ const ART = `
       <rect class="a-line" x="184" y="92" width="26" height="22" rx="7" /><text class="a-bay-t" x="197" y="109">9</text>
     </svg>`;
 
-const speedRows = SPEEDS.map((s, i) => `
-        <label class="set-row">
-          <span class="set-text"><b id="obSpeedT${i}">${s.label}</b>${s.note ? `<small id="obSpeedD${i}">${s.note}</small>` : ''}</span>
-          <span class="ob-kmh" id="obSpeedK${i}">${s.kmh} km/h</span>
-          <input class="ob-pick" type="radio" name="obSpeed" value="${s.kmh}" aria-labelledby="obSpeedT${i}" aria-describedby="obSpeedK${i}${s.note ? ` obSpeedD${i}` : ''}" />
-        </label>`).join('');
-
-const needRows = NEEDS.map((n) => `
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--${n.color})${n.color === 'sun' ? ';--f:#344D77' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24">${n.icon}</svg></span>
-          <span class="set-text"><b id="obNeedT-${n.key}">${n.title}</b>${n.note ? `<small id="obNeedD-${n.key}">${n.note}</small>` : ''}</span>
-          <input class="switch" type="checkbox" role="switch" data-need="${n.key}" aria-labelledby="obNeedT-${n.key}"${n.note ? ` aria-describedby="obNeedD-${n.key}"` : ''} />
-        </label>`).join('');
-
 const MARKUP = `
     <div class="ob-page ob-welcome" data-page="welcome" hidden>
       <div class="ob-scroll"><div class="ob-inner">
         ${ART}
         <h1 id="obT-welcome" tabindex="-1">Want to see what the app can do for you?</h1>
         <p class="ob-lead">Walk to the tram, ride one stop and walk to Bern main station, guided by the app. About half a minute.</p>
+        <p class="set-foot" id="obGeoNote" hidden>Next, your browser asks for your location, to show where you are and start journeys there.</p>
       </div></div>
       <div class="ob-actions">
         <button class="ob-btn primary" type="button" data-go="demo">Yes, show me</button>
-        <button class="ob-btn quiet" type="button" data-go="speed">Skip demo</button>
+        <button class="ob-btn quiet" type="button" data-go="done">Skip demo</button>
       </div>
     </div>
 
@@ -537,42 +500,6 @@ const MARKUP = `
         <button class="ob-btn soft" id="obSkip" type="button">Skip the demo</button>
       </div>
       <p class="ob-sr" id="obDemoSay" role="status"></p>
-    </div>
-
-    <div class="ob-page" data-page="speed" hidden>
-      <div class="ob-scroll"><div class="ob-inner">
-        <p class="ob-step">Question 1 of 2</p>
-        <h1 id="obT-speed" tabindex="-1">How fast do you walk?</h1>
-        <p class="ob-lead">Used for every walk. Not sure? Leave it on Normal.</p>
-        <div class="set-group" role="radiogroup" aria-labelledby="obT-speed">${speedRows}
-        </div>
-        <div class="set-group" id="obAutoGroup" hidden>
-          <label class="set-row">
-            <span class="set-text"><b id="obAutoT">Adjust to how I walk</b><small id="obAutoD">Measures your pace and sets the speed for you. Stays on this device.</small></span>
-            <input class="switch" type="checkbox" role="switch" id="obAuto" aria-labelledby="obAutoT" aria-describedby="obAutoD" />
-          </label>
-        </div>
-      </div></div>
-      <div class="ob-actions">
-        <button class="ob-btn primary" type="button" data-go="access">Continue</button>
-        <button class="ob-btn quiet" type="button" data-go="welcome">Back</button>
-      </div>
-    </div>
-
-    <div class="ob-page" data-page="access" hidden>
-      <div class="ob-scroll"><div class="ob-inner">
-        <p class="ob-step">Question 2 of 2</p>
-        <h1 id="obT-access" tabindex="-1">Is there anything the app should plan around?</h1>
-        <p class="ob-lead">Switch on what applies to you.</p>
-        <div class="set-group" role="group" aria-labelledby="obT-access">${needRows}
-        </div>
-        <p class="set-foot">Stays on this device. Change it anytime in Settings.</p>
-        <p class="set-foot" id="obGeoNote" hidden>Next, your browser asks for your location, to show where you are and start journeys there.</p>
-      </div></div>
-      <div class="ob-actions">
-        <button class="ob-btn primary" type="button" data-go="done">Open the map</button>
-        <button class="ob-btn quiet" type="button" data-go="speed">Back</button>
-      </div>
     </div>`;
 
 let el: HTMLElement | null = null;        // the layer, built on first use
@@ -610,30 +537,6 @@ function build() {
     if (b) go(b.dataset.go as PageName | 'done');
     else if ((e.target as HTMLElement).closest('#obSkip') && demo && !demo.next()) demo.close();
   });
-  el.addEventListener('change', (e) => {
-    const t = e.target as HTMLInputElement;
-    if (t.name === 'obSpeed') SETTINGS.set({ walkKmh: +t.value });
-    else if (t.dataset.need) SETTINGS.set({ [t.dataset.need]: t.checked });
-    else if (t.id === 'obAuto') SETTINGS.set({ autoSpeed: t.checked });
-  });
-}
-
-// The answers as the settings have them now
-function render() {
-  if (!el) return;
-  const p = SETTINGS.prefs();
-  let best = 0;
-  SPEEDS.forEach((s, i) => { if (Math.abs(s.kmh - p.walkKmh) < Math.abs(SPEEDS[best].kmh - p.walkKmh)) best = i; });
-  el.querySelectorAll<HTMLInputElement>('input[name="obSpeed"]').forEach((input, i) => { input.checked = i === best; });
-  el.querySelectorAll<HTMLInputElement>('input[data-need]').forEach((input) => {
-    const k = input.dataset.need as NeedKey;
-    input.checked = !!p[k];
-    input.disabled = impliedBy[k] ? !!impliedBy[k](p) : false;
-  });
-  // "Adjust to how I walk" exists once the walking-speed-auto branch is in
-  const auto = 'autoSpeed' in p;
-  $('#obAutoGroup').hidden = !auto;
-  if (auto) $<HTMLInputElement>('#obAuto').checked = !!p.autoSpeed;
 }
 
 function setInert() {
@@ -664,7 +567,6 @@ function page(name: PageName) {
 function go(name: PageName | 'done') {
   if (name === 'demo') return runDemo();
   if (name === 'done') return finish();
-  render();
   page(name);
 }
 
@@ -681,13 +583,13 @@ function runDemo() {
     if (typeof state === 'number') { say.textContent = ACT_SAYS[state]; return; }
     skip.textContent = 'Continue';
     skip.className = 'ob-btn primary go';
-    say.textContent = state === 'error' ? 'The demo can’t be shown here. Continue to the questions.' : 'You have arrived at the main station. Continue to the questions.';
+    say.textContent = state === 'error' ? 'The demo can’t be shown here. Continue to the map.' : 'You have arrived at the main station. Continue to the map.';
     if (state === 'arrived' || state === 'error') skip.focus({ preventScroll: true });
   });
   mine.over.then(() => {
     if (demo !== mine) return;
     demo = null;
-    if (isOpen) go('speed');
+    if (isOpen) go('done');
   });
 }
 
@@ -730,7 +632,11 @@ function release() {
 }
 
 function finish() {
+  // the two questions come after the first journey search (first-answers.ts): asked for when the introduction is
+  // finished for the first time, not when it is shown again (what was answered or skipped then stays so)
+  const first = ONBOARDING_KEY.get() !== 'done';
   ONBOARDING_KEY.set('done');
+  if (first && !ASKED_KEY.get()) ASKED_KEY.set(afterIntroduction());
   // ?intro has done its work: a reload shows the app
   try {
     const u = new URL(location.href);
@@ -768,6 +674,4 @@ if (resetGroup) {
   b.addEventListener('click', () => { replay = true; SETTINGS.close(); });
   SETTINGS.onClose(() => { if (replay) { replay = false; open(); } });
 }
-SETTINGS.onChange(render);
-
 if (html.dataset.onboarding) open();

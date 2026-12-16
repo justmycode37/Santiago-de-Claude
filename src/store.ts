@@ -70,6 +70,12 @@ function backend(area: Area): Backend | null {
   try { return (area === 'local' ? page.localStorage : page.sessionStorage) ?? null; } catch { return null; } // a sandbox can throw on the getter
 }
 
+/** The text kept under `name` as it is, for a rule that reads several keys by name (first-visit-rule.ts); null when
+ *  nothing is kept or storage cannot be read. A module's own keys are read through their Key objects. */
+export function readRaw(name: string, area: Area = 'local'): string | null {
+  try { return backend(area)?.getItem(name) ?? null; } catch { return null; }
+}
+
 // ---- Who listens ----
 const listeners: Record<Area, Map<string, Set<KeyListener>>> = { local: new Map(), session: new Map() };
 function notify(area: Area, name: string | null, elsewhere: boolean) {

@@ -14,8 +14,10 @@ import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
 import { LAYERS } from '../layers.ts';
 import type { ExtensionManifest } from './api.ts';
-import { ONBOARDING_KEY } from '../onboarding.ts';
+import { hadFeaturesBefore } from '../first-visit-rule.ts';
+import { readRaw } from '../store.ts';
 import { askedFor, startWhen } from './start-time.ts';
+import { startSuggestions } from './suggest-ui.ts';
 
 // The add-ons this version of the app has, in the order the Add-ons page lists them. A new add-on is a folder of
 // src/extensions/ with its manifest.ts and index.ts (docs/extensions.md), and one line here.
@@ -65,8 +67,9 @@ let webgl: boolean | null = null;
 
 export const EXTENSIONS = createHost({
   catalog: [...CATALOG],
-  // a device the introduction was done on (or skipped because it had used the app before: src/inline/first-visit.ts)
-  existingDevice: () => ONBOARDING_KEY.get() === 'done',
+  // a device from before the add-ons, which keeps the features it had (first-visit-rule.ts): a new one has already
+  // kept its empty choice, from the <head> (src/inline/first-visit.ts), and starts lean
+  existingDevice: () => hadFeaturesBefore((k) => readRaw(k)),
   kante: KANTE,
   onKanteMeta: (fn) => KANTE.onMeta(fn),
   device: {
@@ -111,7 +114,7 @@ export function startExtensions(firstView: Promise<void>): void {
   // or of its entry before a reload, that is still not theirs is given up
   const settle = () => { const left = LAYERS.settle(); if (left) offerLinkOwner(left); };
   const begin = () => {
-    EXTENSIONS.start().then(settle);
+    EXTENSIONS.start().then(settle).then(() => startSuggestions(EXTENSIONS)); // (with what is installed known)
     setTimeout(settle, 20000);
   };
   EXTENSIONS.onChange(resumeLink);
