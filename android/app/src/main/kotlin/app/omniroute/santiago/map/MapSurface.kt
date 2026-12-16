@@ -192,6 +192,7 @@ internal class MapSurface(
         controller.addOnCameraMoveStartedListener { reason ->
             tunnels?.cancel()
             if (!released && reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                camera.keepManualView()
                 frame.onGesture()
             }
         }
@@ -510,7 +511,10 @@ internal class MapSurface(
     private fun applyCamera() {
         val controller = map ?: return
         val command = frame.camera ?: return
-        if (!started || released || width <= 0 || height <= 0 || !camera.pending(command)) return
+        if (!started || released || width <= 0 || height <= 0) return
+        val resizing = !camera.pending(command)
+        if (resizing && (vehicleCamera.active || frame.explorer?.active == true ||
+                !camera.needsRefit(command, width, height, frame.topInset.value))) return
         val bounds = Bounds()
         if (command.fit) {
             if (shapeJobs.isNotEmpty()) return
@@ -536,7 +540,8 @@ internal class MapSurface(
                 vehicleCamera.finish(controller, width, height, handoff = true)
             } else vehicleCamera.postpone()
         }
-        camera.apply(controller, command, bounds, insets)
+        camera.apply(controller, if (resizing) command.copy(animate = false) else command,
+            bounds, insets, width, height, frame.topInset.value)
     }
 
     private val vehicleTick = object : Runnable {
@@ -655,6 +660,7 @@ internal class MapSurface(
                 MotionEvent.ACTION_MOVE -> if (hypot(e.x - x, e.y - y) > slop) drag = true
                 MotionEvent.ACTION_UP -> if (!drag && e.eventTime - e.downTime < 300) post {
                     if (!released && started) {
+                        camera.keepManualView()
                         frame.onGesture()
                         vehicleCamera.postpone()
                         map?.let { camera.togglePitch(it) }

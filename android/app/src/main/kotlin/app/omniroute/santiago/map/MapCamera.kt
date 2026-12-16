@@ -110,11 +110,36 @@ internal class CameraState(private val saved: Bundle) {
 
     fun pending(request: MapCamera) = !saved.containsKey("command") || request.id != saved.getLong("command")
 
+    /** An automatic fit belongs to the space it was computed for. Refit it on rotation, split
+     * screen or a remeasured search bar, but never as the bottom sheet is being dragged. */
+    fun needsRefit(command: MapCamera, width: Int, height: Int, top: Float): Boolean =
+        command.fit && !pending(command) && saved.containsKey("fitWidth") &&
+            (saved.getInt("fitWidth") != width || saved.getInt("fitHeight") != height ||
+                saved.getFloat("fitTop") != top)
+
+    fun record(command: MapCamera, width: Int, height: Int, top: Float) {
+        saved.putLong("command", command.id)
+        if (command.fit) {
+            saved.putInt("fitWidth", width)
+            saved.putInt("fitHeight", height)
+            saved.putFloat("fitTop", top)
+        } else keepManualView()
+    }
+
+    fun keepManualView() {
+        saved.remove("fitWidth")
+        saved.remove("fitHeight")
+        saved.remove("fitTop")
+    }
+
     fun apply(
         map: MapLibreMap,
         command: MapCamera,
         area: Bounds,
         padding: IntArray,
+        width: Int,
+        height: Int,
+        top: Float,
     ) {
         val now = map.cameraPosition
         val target = command.target?.takeIf { it.usable() }
@@ -138,7 +163,7 @@ internal class CameraState(private val saved: Bundle) {
             if (bearing != null) bearing(bearing)
             if (tilt != null) tilt(tilt)
         }.build()
-        saved.putLong("command", command.id)
+        record(command, width, height, top)
         val change = CameraUpdateFactory.newCameraPosition(position)
         if (command.animate && ValueAnimator.areAnimatorsEnabled()) {
             map.easeCamera(change, if (command.fit) 480 else 340)

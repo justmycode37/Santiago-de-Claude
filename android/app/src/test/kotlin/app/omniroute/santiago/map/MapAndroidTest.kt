@@ -99,6 +99,28 @@ class MapAndroidTest {
         assertTrue(stale.followPoint(vehicle.key, 0.0) == null)
     }
 
+    @Test fun routeFitUsesTheResizedMapAndMeasuredBarUntilThePassengerMovesIt() {
+        val snapshot = Bundle()
+        val fit = MapCamera(17, fit = true)
+        val initial = CameraState(snapshot)
+        initial.record(fit, 1080, 2400, 167f)
+        val rotated = CameraState(snapshot)
+        assertFalse(rotated.pending(fit))
+        assertFalse(rotated.needsRefit(fit, 1080, 2400, 167f))
+        assertTrue(rotated.needsRefit(fit, 1160, 1080, 145f))
+        rotated.record(fit, 1160, 1080, 145f)
+        assertTrue(rotated.needsRefit(fit, 1160, 1080, 185f))
+        rotated.record(fit, 1160, 1080, 185f)
+        assertFalse(rotated.needsRefit(fit, 1160, 1080, 185f))
+        rotated.keepManualView()
+        val portrait = CameraState(snapshot)
+        assertFalse(portrait.needsRefit(fit, 1080, 2400, 167f))
+        assertTrue(portrait.pending(fit.copy(id = 18)))
+        val point = MapCamera(19, zoom = 17.0)
+        portrait.record(point, 1080, 2400, 167f)
+        assertFalse(portrait.needsRefit(point, 1160, 1080, 145f))
+    }
+
     @Test fun cameraSurvivesAPanelAndAParcelWithoutRepeatingAnOldCommand() {
         val snapshot = Bundle().apply { putLong("command", 21L) }
         val insets = doubleArrayOf(70.0, 250.0, 70.0, 850.0)
