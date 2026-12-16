@@ -25,7 +25,8 @@ if [[ -n $meta ]]; then
   fi
   echo "engine:   up, timetable $(field valid_from) to $(field valid_to), $(field trips) trips"
   echo "live:     $live"
-  # (a release from before `features=` in `kante probe --meta` prints none)
+  # (a release from before `regions=` / `features=` in `kante probe --meta` prints none)
+  [[ -n $(field regions) ]] && echo "regions:  $(field regions | tr ',' ' ')"
   [[ -n $(field features) ]] && echo "features: $(field features | tr ',' ' ')"
 else
   echo "engine:   not answering on port $PORT"

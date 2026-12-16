@@ -3,12 +3,17 @@
 # this is best, because the watcher builds and runs whatever is on main. Safe to run again.
 #
 #   KANTE_BRANCH=main deploy/install.sh
+#   KANTE_REGIONS=ch,de,at deploy/install.sh
 #
 # Needs: git, curl, cc, python3, flock, and Rust (https://rustup.rs); python3-protobuf for the optional due archive.
 set -euo pipefail
 ROOT=$HOME/kante-host
+branch_arg=${KANTE_BRANCH:-} regions_arg=${KANTE_REGIONS:-}
+# shellcheck disable=SC1091
+if [[ -f $ROOT/config.env ]]; then set -a; . "$ROOT/config.env"; set +a; fi
 REPO_URL=${KANTE_REPO:-https://github.com/justmycode37/Santiago-de-Claude}
-BRANCH=${KANTE_BRANCH:-main}
+BRANCH=${branch_arg:-${KANTE_BRANCH:-main}}
+REGIONS=${regions_arg:-${KANTE_REGIONS:-ch}}
 export PATH="$HOME/.cargo/bin:$PATH"
 
 for c in git curl cc python3 flock cargo; do
@@ -17,7 +22,12 @@ done
 
 mkdir -p "$ROOT"/{raw,secrets,releases,state,bin,profiles,shares}
 chmod 700 "$ROOT/secrets"
-[[ $BRANCH == main ]] || echo "KANTE_BRANCH=$BRANCH" > "$ROOT/config.env"
+if [[ $BRANCH != main ]] && ! grep -q '^KANTE_BRANCH=' "$ROOT/config.env" 2>/dev/null; then
+  echo "KANTE_BRANCH=$BRANCH" >> "$ROOT/config.env"
+fi
+if [[ $REGIONS != ch ]] && ! grep -q '^KANTE_REGIONS=' "$ROOT/config.env" 2>/dev/null; then
+  echo "KANTE_REGIONS=$REGIONS" >> "$ROOT/config.env"
+fi
 [[ -d $ROOT/repo/.git ]] || git clone --quiet --branch "$BRANCH" "$REPO_URL" "$ROOT/repo"
 
 if [[ ! -x $ROOT/bin/cloudflared ]]; then
@@ -26,8 +36,13 @@ if [[ ! -x $ROOT/bin/cloudflared ]]; then
   mv "$ROOT/bin/cloudflared.part" "$ROOT/bin/cloudflared"
 fi
 
-KANTE_RAW=$ROOT/raw "$ROOT/repo/kante/scripts/fetch-data.sh"
-[[ -s $ROOT/secrets/otd.json ]] || echo "note: no $ROOT/secrets/otd.json, so the engine will run without live data"
+KANTE_RAW=$ROOT/raw KANTE_SECRETS=$ROOT/secrets KANTE_REGIONS=$REGIONS "$ROOT/repo/kante/scripts/fetch-data.sh"
+if [[ ",$REGIONS," == *,ch,* && ! -s $ROOT/secrets/otd.json ]]; then
+  echo "note: no $ROOT/secrets/otd.json, so the engine will run without Swiss live data"
+fi
+if [[ ",$REGIONS," == *,at,* && ! -s $ROOT/secrets/mvo.json && -z ${KANTE_MVO_TOKEN:-} && ( -z ${KANTE_MVO_USER:-} || -z ${KANTE_MVO_PASSWORD:-} ) ]]; then
+  echo "note: no $ROOT/secrets/mvo.json (or KANTE_MVO_*), so Austria's timetable cannot be fetched (see deploy/README.md)"
+fi
 # Learned travel times are optional: built by the first run of kante-data (deploy/refresh-data.sh).
 
 mkdir -p "$HOME/.config/systemd/user"

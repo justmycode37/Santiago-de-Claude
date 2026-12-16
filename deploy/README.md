@@ -84,8 +84,8 @@ A commit is tried once. If its build fails, the running engine stays as it is an
 tried. A deploy that is killed instead (its unit's time limit, a reboot) leaves a marker
 (`~/kante-host/state/attempt`): the next run removes the release folder it left half built and tries the commit
 again, once; one killed after switching to the new release has the engine restarted and checked, and goes back to
-the release before if it is not healthy. The deploy unit may run 4 hours (a first build that fetches every input),
-the data unit 6. The deploy and data services run with `OOMScoreAdjust=900`, so when memory runs out the kernel kills a
+the release before if it is not healthy. The deploy unit may run 8 hours (a first build that fetches every input,
+including Germany/Austria), the data unit 10. The deploy and data services run with `OOMScoreAdjust=900`, so when memory runs out the kernel kills a
 build, not the engine. The two newest releases are kept; the caches of the older one are packed with xz (a third of
 their size) while no engine runs from it, and unpacked when a deploy goes back to it. A deploy takes about 2 minutes on a
 12-core machine, and the engine is down for a few seconds at the restart.
@@ -141,8 +141,25 @@ sudo journalctl _SYSTEMD_USER_UNIT=kante-engine.service -f       # engine log
 `deploy.sh` copies a changed one to `~/.config/systemd/user/` and reloads systemd (a new time limit also holds for a
 run in progress). A running tunnel does not: after changing `tunnel.sh`, restart `kante-tunnel`.
 
-To watch another branch or use another port, put `KANTE_BRANCH=…` or `KANTE_PORT=…` in
-`~/kante-host/config.env`.
+To watch another branch, use another port, or enable Germany and Austria, edit `~/kante-host/config.env` (`KANTE_BRANCH=…`, `KANTE_PORT=…`, `KANTE_REGIONS=ch,de,at`).
+
+## Regions (Germany and Austria)
+
+By default the host builds and serves Switzerland alone (`KANTE_REGIONS=ch`). Any subset of `ch,de,at` works (`ch`, `ch,de`, `ch,at`, `ch,de,at`; see [kante/docs/BUILD.md](../kante/docs/BUILD.md) and [docs/regions.md](../docs/regions.md)).
+
+To enable all three countries on an existing host (or pass `KANTE_REGIONS=ch,de,at` to `install.sh` on a fresh one):
+
+1. **Austria credentials (`at`)**: create an account on [data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at), accept *"Datenlizenz Mobilitätsverbünde Österreich"*, and write `~/kante-host/secrets/mvo.json` (mode `600`) as `{"user": "…", "password": "…"}` (or `{"token": "…"}`; alternatively set `KANTE_MVO_USER`/`KANTE_MVO_PASSWORD` or `KANTE_MVO_TOKEN` in `config.env`). Germany (`de`) needs no keys (DELFI GTFS, zHV, 15 states' address registers, MVV fares/occupancy, and MOTIS GTFS-RT live data are open; set `KANTE_RT_DELFI=0` to disable German live data).
+2. **Enable regions and rebuild**:
+
+```sh
+echo 'KANTE_REGIONS=ch,de,at' >> ~/kante-host/config.env
+~/kante-host/repo/deploy/deploy.sh --force
+```
+
+`deploy.sh` fetches any missing DE/AT raw inputs into `~/kante-host/raw/{de,at}`, builds with `--regions ch,de,at`, and verifies all enabled regions before switching. `refresh-data.sh` keeps DE/AT timetables, registers, MVV fares/loads, calendars, terrain URLs (`{de,at}/dem/URL`), and Wikidata pictures fresh automatically.
+
+- **RAM & disk (`ch,de,at`)**: <= 12 GB peak RAM during a cold build (~75 min cold, ~9 min timetable-only warm rebuild); `kante serve` mmaps the built caches (~50 MB RSS). Each unpacked release is ~18 GB (~6 GB packed with `xz`) plus ~10–15 GB of raw inputs — plan at least 60 GB free disk for raw data, the running release, the packed previous release, and a release being built.
 
 The downloaded data is not refreshed by itself. To refresh it, run
 `KANTE_RAW=~/kante-host/raw ~/kante-host/repo/kante/scripts/fetch-data.sh --refresh`, then

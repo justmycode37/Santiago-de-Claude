@@ -20,7 +20,9 @@ for k, v in [("valid_from", m.get("validFrom")), ("valid_to", m.get("validTo")),
              ("trips", c.get("trips", 0)), ("doors", c.get("doors", 0)), ("register_doors", c.get("registerDoors", 0)),
              ("sloped_edges", c.get("slopedEdges", 0)), ("realtime_enabled", int(bool(r.get("enabled")))),
              ("realtime_trips", r.get("trips") or 0), ("realtime_updated_at", r.get("updatedAt") or ""),
-             ("realtime_error", r.get("error")), ("commit", m.get("commit")), ("features", ",".join(m.get("features") or []))]:
+             ("realtime_error", r.get("error")), ("commit", m.get("commit")),
+             ("regions", ",".join(x.get("id", "") for x in (m.get("regions") or []) if x.get("id"))),
+             ("features", ",".join(m.get("features") or []))]:
     print("%s=%s" % (k, " ".join(str("" if v is None else v).splitlines())))' 2>/dev/null
   fi
 }

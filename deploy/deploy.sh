@@ -19,13 +19,14 @@ ROOT=$HOME/kante-host
 log() { echo "deploy: $*"; }
 
 build_release() { # build_release <commit> <release dir>
-  local commit=$1 rel=$2
+  local commit=$1 rel=$2 regions=${KANTE_REGIONS:-ch} region_args=()
   # the engine names the commit in its meta. It runs on the machine that builds it, so it may use all of this
   # CPU's instructions (target-cpu=native: wider SIMD in the hot loops), unless RUSTFLAGS says otherwise.
   (cd kante/engine && KANTE_COMMIT=$commit CARGO_TARGET_DIR="$ROOT/target" RUSTFLAGS="${RUSTFLAGS:--C target-cpu=native}" cargo build --release --locked -p kante-server)
-  mkdir -p "$rel/data"
+  mkdir -p "$rel/data" "$ROOT/raw" "$ROOT/secrets"
   cp "$ROOT/target/release/kante" "$rel/kante"
   echo "$commit" > "$rel/COMMIT"
+  echo "$regions" > "$rel/REGIONS"
   ln -s "$ROOT/raw" "$rel/data/raw"
   ln -s "$ROOT/secrets" "$rel/data/secrets"
   mkdir -p "$ROOT/profiles" "$ROOT/shares" "$ROOT/occupancy" "$ROOT/engine-state"
@@ -35,19 +36,42 @@ build_release() { # build_release <commit> <release dir>
   ln -s "$ROOT/shares" "$rel/data/shares" # shared journeys (shares.rs): their short links outlive the release
   # which timetable this release was built from (refresh-data.sh compares it with the one in force)
   cp "$ROOT/raw/gtfs/DATASET" "$rel/DATASET" 2>/dev/null || true
+  region_data "$rel/kante"
   register
   occupancy
   search_data
   colour_lists
   border_maps "$rel/kante"
   wikidata "$rel"
-  "$rel/kante" build --data "$rel/data"
+  [[ $regions == ch ]] || region_args=(--regions "$regions")
+  "$rel/kante" build --data "$rel/data" "${region_args[@]}"
+}
+
+# Non-CH regions named in KANTE_REGIONS (e.g. de, at): fetched when a region's timetable or map is missing (such as
+# after enabling KANTE_REGIONS=ch,de,at in config.env). Refreshing inputs already on disk is left to refresh-data.sh.
+region_data() { # region_data <the release's kante>
+  local regions=${KANTE_REGIONS:-ch} r f has_gtfs has_osm need=0
+  [[ $regions == ch ]] && return 0
+  grep -q 'KANTE_REGIONS' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  for r in $(tr ',' ' ' <<<"$regions"); do
+    [[ $r == ch ]] && continue
+    has_gtfs=0 has_osm=0
+    for f in "$ROOT/raw/$r"/gtfs/*.zip; do [[ -s $f ]] && has_gtfs=1 && break; done
+    for f in "$ROOT/raw/$r"/osm/*.osm.pbf; do [[ -s $f ]] && has_osm=1 && break; done
+    if (( ! has_gtfs || ! has_osm )); then need=1; break; fi
+  done
+  (( need )) || return 0
+  log "fetching missing data for regions ($regions)"
+  KANTE_RAW=$ROOT/raw KANTE_SECRETS=$ROOT/secrets KANTE_OCCUPANCY=$ROOT/occupancy KANTE_BIN=$1 \
+    KANTE_REGIONS=$regions KANTE_REQUIRE_REGIONS=1 KANTE_REQUIRE_BORDER=1 \
+    KANTE_BORDER_MAX_SECONDS=${KANTE_BORDER_MAX_SECONDS:-1200} kante/scripts/fetch-data.sh
 }
 
 # The occupancy forecast (how full trains are expected to be): an input added after the host was set up, read by the
 # running engine (not the build). Fetched when it is missing; refresh-data.sh fetches it again every day. Without one
 # the engine has no forecast, and the app asks transport.opendata.ch as before.
 occupancy() {
+  [[ ",${KANTE_REGIONS:-ch}," == *,ch,* ]] || return 0
   [[ -s $ROOT/occupancy/occupancy.zip ]] && return 0
   # a checkout whose fetch-data.sh cannot fetch it (one from before it): nothing to do
   grep -q -- '--occupancy' kante/scripts/fetch-data.sh 2>/dev/null || return 0
@@ -62,10 +86,11 @@ occupancy() {
 # cuts there are stay); the cut being impossible (no binary, no timetable: KANTE_REQUIRE_BORDER) or any other failure
 # of the script is: the build fails, and the running engine keeps its maps.
 border_maps() { # border_maps <the release's kante>
-  local rc=0
+  local rc=0 max=${KANTE_BORDER_MAX_SECONDS:-1200}
   # a checkout whose fetch-data.sh knows no such maps (one from before them): nothing to do
   grep -q '^border()' kante/scripts/fetch-data.sh 2>/dev/null || return 0
-  KANTE_RAW=$ROOT/raw KANTE_BIN=$1 KANTE_REQUIRE_BORDER=1 KANTE_BORDER_MAX_SECONDS=${KANTE_BORDER_MAX_SECONDS:-1200} timeout 1800 kante/scripts/fetch-data.sh --border || rc=$?
+  KANTE_RAW=$ROOT/raw KANTE_BIN=$1 KANTE_REGIONS=${KANTE_REGIONS:-ch} KANTE_REQUIRE_BORDER=1 \
+    KANTE_BORDER_MAX_SECONDS=$max timeout $(( max + 600 )) kante/scripts/fetch-data.sh --border || rc=$?
   if (( rc == 124 )); then
     log "warning: the maps of the countries around could not all be fetched in time; building with those there are"
   elif (( rc )); then
@@ -84,13 +109,22 @@ border_maps() { # border_maps <the release's kante>
 # KANTE_WIKIDATA_UA in config.env (a User-Agent with a contact) lets it ask faster (kante/scripts/wikidata.py).
 # Never a reason to stop the build.
 wikidata() { # wikidata <release dir>
-  local had=0
+  local regions=${KANTE_REGIONS:-ch} max=${KANTE_WIKIDATA_MAX_SECONDS:-600} n=0 r f had=0 have=0
   # a checkout whose fetch-data.sh knows no Wikidata (one from before it): nothing to do
   grep -q -- '--wikidata' kante/scripts/fetch-data.sh 2>/dev/null || return 0
-  [[ -s $ROOT/raw/wikidata/pictures.tsv ]] && had=1
-  KANTE_RAW=$ROOT/raw KANTE_BIN=$1/kante KANTE_WIKIDATA_UA=${KANTE_WIKIDATA_UA:-} KANTE_WIKIDATA_NEW_ONLY=1 \
-    KANTE_WIKIDATA_MAX_SECONDS=${KANTE_WIKIDATA_MAX_SECONDS:-600} timeout 900 kante/scripts/fetch-data.sh --wikidata || true
-  if [[ -s $ROOT/raw/wikidata/pictures.tsv ]]; then (( had )) || log "fetched Wikidata's pictures"
+  for r in $(tr ',' ' ' <<<"$regions"); do
+    n=$((n + 1))
+    f=$ROOT/raw/wikidata/pictures.tsv; [[ $r == ch ]] || f=$ROOT/raw/$r/search/pictures.tsv
+    [[ -s $f ]] && had=1
+  done
+  KANTE_RAW=$ROOT/raw KANTE_BIN=$1/kante KANTE_REGIONS=$regions KANTE_WIKIDATA_UA=${KANTE_WIKIDATA_UA:-} \
+    KANTE_WIKIDATA_NEW_ONLY=1 KANTE_WIKIDATA_MAX_SECONDS=$max timeout $(( n * max + 300 )) \
+    kante/scripts/fetch-data.sh --wikidata || true
+  for r in $(tr ',' ' ' <<<"$regions"); do
+    f=$ROOT/raw/wikidata/pictures.tsv; [[ $r == ch ]] || f=$ROOT/raw/$r/search/pictures.tsv
+    [[ -s $f ]] && have=1
+  done
+  if (( have )); then (( had )) || log "fetched Wikidata's pictures"
   else log "warning: no Wikidata pictures: the search index has OpenStreetMap's photos only"; fi
   return 0
 }
@@ -100,6 +134,7 @@ wikidata() { # wikidata <release dir>
 # only if valid. If none can be had, the build goes on, with a warning: whether an engine builds without it is the
 # engine's to say.
 register() {
+  [[ ",${KANTE_REGIONS:-ch}," == *,ch,* ]] || return 0
   local reg=$ROOT/raw/register/adr.csv.zip tmp
   # a checkout whose fetch-data.sh knows no register (one from before it): nothing to do
   grep -q '^register_ok()' kante/scripts/fetch-data.sh 2>/dev/null || return 0
@@ -139,6 +174,7 @@ colour_lists() {
 # fetched when missing (fetch-data.sh checks each before it replaces the file there is). Optional: the build goes on
 # without them.
 search_data() {
+  [[ ",${KANTE_REGIONS:-ch}," == *,ch,* ]] || return 0
   # a checkout whose fetch-data.sh knows none (one from before them): nothing to do
   grep -q -- '--search' kante/scripts/fetch-data.sh 2>/dev/null || return 0
   [[ -s $ROOT/raw/localities/plz.csv.zip && -s $ROOT/raw/names/swissnames3d.csv.zip ]] && return 0
@@ -220,15 +256,27 @@ features_kept() { # features_kept <release dir> <commit>
   return 1
 }
 
-healthy() { # the engine answers, has a timetable that is valid today, and a search index
-  local i m trips valid_to results
+healthy() { # healthy [regions]: the engine answers, has a valid timetable, its expected regions, and a search index
+  local want=${1:-${KANTE_REGIONS:-ch}} i m trips valid_to regions r q results ok
   for i in $(seq 1 90); do
     m=$(meta || true)
     trips=$(meta_field trips <<<"$m")
     valid_to=$(meta_field valid_to <<<"$m")
     if (( ${trips:-0} > 0 )) && [[ -n $valid_to && ! $valid_to < $(date +%F) ]]; then
-      results=$(engine_search Bern | meta_field results || true)
-      (( ${results:-0} > 0 )) && return 0
+      ok=1
+      regions=$(meta_field regions <<<"$m")
+      for r in $(tr ',' ' ' <<<"$want"); do
+        if [[ -n $regions && ",$regions," != *",$r,"* ]]; then ok=0; break; fi
+        case $r in
+          ch) q=Bern ;;
+          de) q=Berlin ;;
+          at) q=Wien ;;
+          *) continue ;;
+        esac
+        results=$(engine_search "$q" | meta_field results || true)
+        if (( ${results:-0} <= 0 )); then ok=0; break; fi
+      done
+      (( ok )) && return 0
     fi
     # it keeps dying at start: no point in waiting
     if (( $(systemctl --user show kante-engine.service -p NRestarts --value) > 2 )); then return 1; fi
@@ -350,7 +398,7 @@ doors_note() { # buildings' doors: about 2.9 million, 2.7 million of them from t
 
 live_note() { # not a reason to go back (the key may be missing or the feed down), but worth a line in the log
   local i
-  [[ -s $ROOT/secrets/otd.json ]] || return 0
+  [[ -s $ROOT/secrets/otd.json ]] || [[ $(meta | meta_field realtime_enabled || true) == 1 ]] || return 0
   for i in $(seq 1 18); do
     local trips
     trips=$(meta | meta_field realtime_trips || true)
@@ -425,7 +473,7 @@ recover_attempt() { # recover_attempt <origin's commit>
   if [[ $phase == switch && -n $rel && $rel == "$cur" ]]; then
     log "the deploy of ${commit:0:7} was cut short after switching to it: restarting the engine to check it"
     systemctl --user restart kante-engine.service || true
-    if healthy; then
+    if healthy "$(cat "$rel/REGIONS" 2>/dev/null || echo "${KANTE_REGIONS:-ch}")"; then
       echo "$tree" > "$ROOT/state/tree"
       log "${commit:0:7} is live"
       end_attempt
@@ -440,7 +488,7 @@ recover_attempt() { # recover_attempt <origin's commit>
       unpack_release "$prev" || true
       [[ $cur == "$prev" ]] || ln -sfn "$prev" "$ROOT/current"
       systemctl --user restart kante-engine.service || true
-      if healthy; then log "went back to $(basename "$prev")"; else log "went back to $(basename "$prev"), but it does not answer either"; fi
+      if healthy "$(cat "$prev/REGIONS" 2>/dev/null || echo ch)"; then log "went back to $(basename "$prev")"; else log "went back to $(basename "$prev"), but it does not answer either"; fi
       [[ -n $rel ]] && rm -rf "$rel"
     elif [[ -n $rel ]]; then
       rm -f "$rel/COMMIT" "$ROOT/state/tree" # kept, with none to go back to: the next commit builds (roll_back)
@@ -477,7 +525,7 @@ roll_back() { # roll_back <release> <release before>
     unpack_release "$prev" || true
     ln -sfn "$prev" "$ROOT/current"
     systemctl --user restart kante-engine.service
-    if healthy; then
+    if healthy "$(cat "$prev/REGIONS" 2>/dev/null || echo ch)"; then
       log "went back to $(basename "$prev")"
     else
       log "went back to $(basename "$prev"), but it does not answer either"
@@ -499,6 +547,8 @@ main() {
   if [[ -f $ROOT/config.env ]]; then set -a; . "$ROOT/config.env"; set +a; fi
   BRANCH=${KANTE_BRANCH:-main}
   PORT=${KANTE_PORT:-8080}
+  REGIONS=${KANTE_REGIONS:-ch}
+  export KANTE_REGIONS=$REGIONS
   export PATH="$HOME/.cargo/bin:$PATH"
   mkdir -p "$ROOT/state" "$ROOT/releases"
   exec 9>"$ROOT/state/lock"
@@ -532,9 +582,12 @@ main() {
   # Nothing to build when the engine and the API schema it is built from (kante/proto/kante; not the README or the
   # code generation settings beside it) are those of the release that runs (its COMMIT), or of the last one built
   tree=$(git rev-parse "$new:kante/engine")-$(git rev-parse -q --verify "$new:kante/proto/kante" || true)
+  [[ $REGIONS == ch ]] || tree+=-$REGIONS
   cur=$(cat "$ROOT/state/tree" 2>/dev/null || true)
   built=$(cat "$ROOT/current/COMMIT" 2>/dev/null || true)
-  if (( ! force && ! retry )) && { [[ $tree == "$cur" ]] || { [[ -n $built ]] && git cat-file -e "$built^{commit}" 2>/dev/null \
+  local cur_regions
+  cur_regions=$(cat "$ROOT/current/REGIONS" 2>/dev/null || echo ch)
+  if (( ! force && ! retry )) && [[ $REGIONS == "$cur_regions" ]] && { [[ $tree == "$cur" ]] || { [[ -n $built ]] && git cat-file -e "$built^{commit}" 2>/dev/null \
       && git diff --quiet "$built" "$new" -- kante/engine kante/proto/kante; }; }; then
     log "${new:0:7}: kante/engine and kante/proto/kante are unchanged, nothing to build"
     echo "$new" > "$ROOT/state/seen"
@@ -568,7 +621,7 @@ main() {
   attempt_write "$new" "$rel" "$prev" "$tree" $(( retry ? 2 : 1 )) switch
   ln -sfn "$rel" "$ROOT/current"
   systemctl --user restart kante-engine.service
-  if healthy; then
+  if healthy "$REGIONS"; then
     echo "$tree" > "$ROOT/state/tree"
     end_attempt
     log "${new:0:7} is live"

@@ -39,6 +39,9 @@ repo=$ROOT/repo
 # shellcheck disable=SC1091
 if [[ -f $ROOT/config.env ]]; then set -a; . "$ROOT/config.env"; set +a; fi
 PORT=${KANTE_PORT:-8080}
+REGIONS=${KANTE_REGIONS:-ch}
+export KANTE_REGIONS=$REGIONS
+has_region() { [[ ",$REGIONS," == *",$1,"* ]]; }
 failed=0  # a release failed this run
 started=$(date +%s)
 
@@ -59,8 +62,10 @@ release() {
 if (( now )) || [[ $dow == 1 ]]; then
   if grep -q -- '--wikidata' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null && [[ -x $ROOT/current/kante ]]; then
     log "fetching Wikidata's pictures"
-    KANTE_RAW=$ROOT/raw KANTE_BIN=$ROOT/current/kante KANTE_WIKIDATA_UA=${KANTE_WIKIDATA_UA:-} KANTE_WIKIDATA_MAX_SECONDS=1800 \
-      timeout 2400 "$repo/kante/scripts/fetch-data.sh" --wikidata || log "Wikidata's pictures could not be fetched; keeping the ones there are"
+    wd_max=${KANTE_WIKIDATA_MAX_SECONDS:-1800}; wd_n=$(tr ',' '\n' <<<"$REGIONS" | grep -c .)
+    KANTE_RAW=$ROOT/raw KANTE_BIN=$ROOT/current/kante KANTE_REGIONS=$REGIONS KANTE_WIKIDATA_UA=${KANTE_WIKIDATA_UA:-} \
+      KANTE_WIKIDATA_MAX_SECONDS=$wd_max timeout $(( wd_n * wd_max + 600 )) "$repo/kante/scripts/fetch-data.sh" --wikidata \
+      || log "Wikidata's pictures could not be fetched; keeping the ones there are"
   fi
 fi
 
@@ -87,14 +92,15 @@ import csv, io, sys, zipfile
 r = next(csv.DictReader(io.TextIOWrapper(zipfile.ZipFile(sys.argv[1]).open("feed_info.txt"), encoding="utf-8-sig")))
 d = r["feed_end_date"]; print(f"{d[:4]}-{d[4:6]}-{d[6:]}")' "$ROOT/raw/gtfs/gtfs.zip" 2>/dev/null || true
 }
-if (( now )) || [[ $dow == 1 || $dow == 4 || $running != "$want" ]] || (( short )); then
-  log "fetching the timetable ($want, running: ${running:-unknown}, until ${ends:-unknown}) and the map"
+if (( now )) || [[ $dow == 1 || $dow == 4 ]] || { has_region ch && [[ $running != "$want" ]]; } || (( short )); then
+  log "fetching the timetable ($want, regions: $REGIONS, running: ${running:-unknown}, until ${ends:-unknown}) and the map"
   # (the running release's binary cuts the countries around, about once a month: fetch-data.sh border())
   # (KANTE_REQUIRE_BORDER: here they must be cut, fetch-data.sh border(); a warning on a development machine)
   # (its occupancy forecast into $ROOT/occupancy, where the engine reads it: then not fetched again below)
-  if KANTE_RAW=$ROOT/raw KANTE_OCCUPANCY=$ROOT/occupancy KANTE_BIN=$ROOT/current/kante KANTE_REQUIRE_BORDER=1 "$repo/kante/scripts/fetch-data.sh" --refresh; then
+  if KANTE_RAW=$ROOT/raw KANTE_SECRETS=$ROOT/secrets KANTE_OCCUPANCY=$ROOT/occupancy KANTE_BIN=$ROOT/current/kante \
+      KANTE_REGIONS=$REGIONS KANTE_REQUIRE_BORDER=1 "$repo/kante/scripts/fetch-data.sh" --refresh; then
     got=$(raw_ends)
-    if (( ! now )) && [[ $dow != 1 && $dow != 4 && $running == "$want" && ! ${got:-0} > $ends ]]; then
+    if (( ! now )) && [[ $dow != 1 && $dow != 4 ]] && { ! has_region ch || [[ $running == "$want" ]]; } && [[ ! ${got:-0} > $ends ]]; then
       # only here for the next year, which could not be joined again: no release (and no restart) for nothing new
       log "the timetable still ends ${got:-on a day that cannot be read} (the next year not joined); trying again tomorrow"
     else
@@ -113,14 +119,26 @@ url=$ROOT/raw/dem/URL
 sloped() { engine_meta | meta_field sloped_edges | grep . || echo unknown; }
 if grep -q -- 'dem/URL' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
   # one the build could not read was dropped: named again after a week (the marker's time), not every night
-  if [[ ! -s $url ]] && ! [[ -n $(find "$url.rejected" -mtime -7 2>/dev/null) ]]; then
-    rm -f "$url.rejected"
+  need_dem=0
+  for r in $(tr ',' ' ' <<<"$REGIONS"); do
+    u=$url; [[ $r == ch ]] || u=$ROOT/raw/$r/dem/URL
+    if [[ ! -s $u ]] && ! [[ -n $(find "$u.rejected" -mtime -7 2>/dev/null) ]]; then
+      rm -f "$u.rejected"
+      need_dem=1
+    fi
+  done
+  if (( need_dem )); then
     log "naming the terrain model's URL"
-    KANTE_RAW=$ROOT/raw timeout 300 "$repo/kante/scripts/fetch-data.sh" --elevation || log "the terrain model does not answer; trying again tomorrow"
+    KANTE_RAW=$ROOT/raw KANTE_REGIONS=$REGIONS timeout 300 "$repo/kante/scripts/fetch-data.sh" --elevation || log "the terrain model does not answer; trying again tomorrow"
   fi
+  have_dem=0
+  for r in $(tr ',' ' ' <<<"$REGIONS"); do
+    u=$url; [[ $r == ch ]] || u=$ROOT/raw/$r/dem/URL
+    [[ -s $u ]] && have_dem=1
+  done
   # the model is named and the running engine has no slopes: a release with it, unless a release failed tonight (a
   # release that failed is not tried again right after)
-  if [[ -s $url || -s $dem ]] && [[ $(sloped) == 0 ]] && (( ! failed )); then
+  if { (( have_dem )) || { has_region ch && [[ -s $dem ]]; }; } && [[ $(sloped) == 0 ]] && (( ! failed )); then
     log "the running engine has no slopes: building a release with the terrain model"
     if release; then
       # running, and still no slopes: the build could not read it (`kante build` says why in the deploy log).
@@ -128,21 +146,25 @@ if grep -q -- 'dem/URL' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
       # week, not tomorrow
       if [[ $(sloped) == 0 ]]; then
         log "the engine built with the terrain model has no slopes: dropping it, naming it again in a week"
-        rm -f "$url" "$dem" && touch "$url.rejected" || true
+        for r in $(tr ',' ' ' <<<"$REGIONS"); do
+          u=$url; [[ $r == ch ]] || u=$ROOT/raw/$r/dem/URL
+          rm -f "$u" && touch "$u.rejected" || true
+        done
+        has_region ch && rm -f "$dem" || true
       fi
     else
       log "the release with the terrain model failed; the running engine is untouched"
     fi
   fi
   # the heights the walks read are kept and the running engine has slopes: the model's file is not needed any more
-  if [[ -e $dem && -s $ROOT/raw/dem/terrain.bin && -s $url ]] && [[ $(sloped) =~ ^[1-9] ]]; then
+  if has_region ch && [[ -e $dem && -s $ROOT/raw/dem/terrain.bin && -s $url ]] && [[ $(sloped) =~ ^[1-9] ]]; then
     log "the heights the walks read are kept (raw/dem/terrain.bin): removing $dem (10 GB)"
     rm -f "$dem" "$dem.part" "$dem.part.etag" "$dem.rejected"
   fi
 fi
 
 # --- learned travel and dwell times
-if (( now )) || [[ $dow == 1 ]] || [[ ! -s $ROOT/profiles/hop.csv.gz ]]; then
+if has_region ch && { (( now )) || [[ $dow == 1 ]] || [[ ! -s $ROOT/profiles/hop.csv.gz ]]; }; then
   log "rebuilding the travel-time profiles"
   mkdir -p "$ROOT/profiles" "$ROOT/ist-daten"
   out=$ROOT/ist-daten/out
@@ -162,14 +184,16 @@ fi
 
 # --- occupancy forecast (published daily; optional: the app asks transport.opendata.ch while the engine has none). Not
 # fetched again (140 MB) when this run already did, with the timetable (fetch-data.sh --refresh) or a release.
-occ=$ROOT/occupancy/occupancy.zip
-if [[ -s $occ ]] && (( $(stat -c %Y "$occ" 2>/dev/null || echo 0) >= started )); then
-  log "occupancy forecast fetched this run already"
-elif grep -q -- '--occupancy' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
-  mkdir -p "$ROOT/occupancy"
-  if KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 "$repo/kante/scripts/fetch-data.sh" --occupancy; then
-    log "occupancy forecast updated"
-  else
-    log "occupancy forecast download failed; keeping the one there is"
+if has_region ch; then
+  occ=$ROOT/occupancy/occupancy.zip
+  if [[ -s $occ ]] && (( $(stat -c %Y "$occ" 2>/dev/null || echo 0) >= started )); then
+    log "occupancy forecast fetched this run already"
+  elif grep -q -- '--occupancy' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
+    mkdir -p "$ROOT/occupancy"
+    if KANTE_OCCUPANCY=$ROOT/occupancy KANTE_REGIONS=$REGIONS timeout 1200 "$repo/kante/scripts/fetch-data.sh" --occupancy; then
+      log "occupancy forecast updated"
+    else
+      log "occupancy forecast download failed; keeping the one there is"
+    fi
   fi
 fi
