@@ -23,6 +23,7 @@ import { loadPlaces } from './map-places.ts';
 import { renderHistory, renderTypedHistory } from './search-history-ui.ts';
 import { renderShortcuts, settingRole, starButton } from './saved-places-ui.ts';
 import { renderSavedJourneys } from './saved-journeys-ui.ts';
+import { renderFavouriteStops } from './favourite-stops-ui.ts';
 import { PlaceSearch, splitOpenNow, type PlaceBbox } from '../places.ts';
 import { load, reloadNote } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
@@ -433,7 +434,7 @@ function row(icon: { color: string; fg?: string; svg: string }, r: SearchResult)
 }
 
 /** Nothing typed in a field: what the list offers. Sections are added here in this order; each is skipped when it
- *  has nothing to show: your saved places first, your saved journeys, then your recent and frequent searches, then
+ *  has nothing to show: your saved places first, your saved journeys, your stops, then your recent and frequent searches, then
  *  the categories. */
 function renderEmptyQuery() {
   const focused = document.activeElement === inputs[searchState.field];
@@ -441,6 +442,8 @@ function renderEmptyQuery() {
   if (focused) renderShortcuts(searchState.field);
   // where to: your saved journeys (saved-journeys-ui.ts)
   if (focused) renderSavedJourneys(searchState.field);
+  // where to: your stops, each with its next departures (favourite-stops-ui.ts)
+  if (focused) renderFavouriteStops(searchState.field);
   // your recent and frequent searches (search-history-ui.ts)
   if (focused) renderHistory(searchState.field);
   // where to (not where from, not while a trip is on show, not while setting Home): the categories

@@ -609,6 +609,13 @@
     }
     .results .hist-clear::after { content: ""; position: absolute; inset: -11px -16px -10px -4px; } /* the header's height (44 px), to the list's edge */
     .results .hist-clear.armed { color: var(--pin-red); }
+    /* Your stops (favourite-stops-ui.ts): the next departures under a stop's name; an answer that is not fresh in the grey */
+    /* (up to three departures and the age of an answer that is not fresh: wrapped between them, each in one piece, the
+       age first so that it is never what is cut) */
+    .results .subtitle:has(> .fav-deps) { white-space: normal; overflow: visible; text-overflow: clip; }
+    .results .fav-deps > span { white-space: nowrap; }
+    .results .fav-deps b { font-weight: 600; color: var(--bar-text); }
+    .results .fav-deps.stale, .results .fav-deps.stale b { color: var(--bar-secondary); }
     /* Your saved places (saved-places-ui.ts): one row of chips when nothing is typed, a star beside each result */
     .results li.saved-row { display: block; padding: 8px 0 4px; cursor: default; }
     .results li.saved-row:active { background: none; }
@@ -1628,7 +1635,25 @@
     .pf-widget svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .pf-widget:active { opacity: .6; }
     .pf-widget:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }
-    .pf-widget + .pf-close { margin-left: 4px; }
+    /* (your stops: the star in the card's head, and a pin beside each departure of a kept stop; favourite-stops-ui.ts,
+       board-favourites.ts). The star is the first of the buttons at the head's end, the widget's the next */
+    .pf-fav, .pf-pin { flex: none; position: relative; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 22px; background: none; color: var(--bar-text); cursor: pointer; }
+    .pf-fav { margin-left: auto; background: color-mix(in srgb, var(--bar-text) 9%, transparent); }
+    .pf-fav ~ .pf-widget { margin-left: 0; }
+    /* (the card is 320 px: the buttons of its head are 36 px, the 44 px to tap reaching 4 px beyond them, as the pin's
+       does; a name left ~110 px, not ~86, with the star, the widget and ✕) */
+    .pf-head > .pf-fav, .pf-head > .pf-widget { position: relative; width: 36px; height: 36px; border-radius: 18px; }
+    .pf-head > .pf-fav::after, .pf-head > .pf-widget::after, .pf-pin::after { content: ""; position: absolute; inset: -4px; }
+    /* (a departure's pin: 32 px beside the row, in the room of its gap, the 44 px to tap beyond it) */
+    .pf-pin { width: 32px; margin-left: -4px; }
+    .pf-pin::after { inset: 0 -6px; }
+    .pf-fav svg, .pf-pin svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .pf-fav[aria-pressed="true"], .pf-pin[aria-pressed="true"] { color: var(--accent-ink); }
+    .pf-fav[aria-pressed="true"] svg, .pf-pin[aria-pressed="true"] svg { fill: currentColor; }
+    .pf-pin { color: var(--bar-secondary); }
+    .pf-pin[aria-pressed="true"] { color: var(--accent-ink); }
+    .pf-fav:active, .pf-pin:active { opacity: .6; }
+    .pf-fav:focus-visible, .pf-pin:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }
     /* (one row scrolled sideways, like Android's chips: wrapped, three of them pushed the departures half a card down) */
     .pf-near { display: flex; align-items: center; gap: 6px; margin: 8px -14px 0; padding: 0 14px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; font-size: 13px; color: var(--bar-secondary); }
     .pf-near::-webkit-scrollbar { display: none; }
@@ -2194,11 +2219,12 @@
     /* a name too long for the row beside its buttons (at 360 px, "Schweizeri…"): the buttons go under it, at the right */
     .set-row.saved-place { flex-wrap: wrap; row-gap: 0; }
     .saved-place .set-text { flex: 1 1 auto; max-width: calc(100% - 42px); } /* (beside its icon, 32 + 10 px) */
-    .saved-acts { display: flex; gap: 2px; margin-left: auto; }
+    .saved-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
     .set-mini { flex: none; min-width: 44px; min-height: 44px; border: 0; background: none; padding: 0 10px; font: inherit; font-size: 15px; color: var(--accent-ink); cursor: pointer; }
     .set-mini:last-child { margin-right: -10px; } /* (its text where it was, at the row's inset) */
     .set-mini:active { opacity: .55; }
     .set-mini[hidden] { display: none; }
+    .set-mini:disabled { opacity: .3; cursor: default; }
     .saved-rename { width: 100%; min-height: 44px; box-sizing: border-box; padding: 4px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: var(--pressed); color: inherit; font: inherit; font-size: 17px; }
     .saved-rename:focus { outline: 2px solid var(--user-blue); outline-offset: 0; }
     details.set-foot > summary { display: list-item; min-height: 44px; padding: 13px 0; margin: -13px 0; box-sizing: border-box; cursor: pointer; }
@@ -2624,6 +2650,13 @@
       <div class="set-group" role="group" aria-labelledby="savedPlacesHead" id="savedPlacesList"></div>
       <p class="set-foot">Home, Work and the places you star. Kept on this device; clearing the search history keeps them.</p>
       <p class="set-foot" id="savedPlacesStatus" role="status" hidden></p>
+
+      <div id="favStops" hidden>
+        <h2 class="set-head" id="favStopsHead">Your stops</h2>
+        <div class="set-group" role="group" aria-labelledby="favStopsHead" id="favStopsList"></div>
+        <p class="set-foot">Stops you starred on a departure board, with their next departures in the search. Pin a line on the board to show only that one. Kept on this device.</p>
+        <p class="set-foot" id="favStopsStatus" role="status" hidden></p>
+      </div>
 
       <h2 class="set-head" id="setAccessHead">Walking and accessibility</h2>
       <div class="set-group" role="group" aria-labelledby="setAccessHead">
