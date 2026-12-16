@@ -44,6 +44,8 @@ import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '..
 import { announce, focusOn } from '../announce.ts';
 import { LAYERS } from '../layers.ts';
 import { rememberMode } from './time-picker.ts';
+import { sxBanner, sxRowLine } from './disruptions-ui.ts';
+import { journeySx, mergeSx } from '../disruptions.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -415,6 +417,8 @@ function optionRow(conn: Journey, now: number) {
       h('span', 'jrow-mid', act,
         h('span', 'jrow-chg' + (notes.flag ? ' ' + notes.flag : ''), changes.filter(Boolean).map((t) => (typeof t === 'string' ? h('span', null, t) : t))))),
     notes.alert ? h('span', 'jrow-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', 'trunc', notes.alert.text)) : null,
+    // the operators' alerts on its rides (works, a strike, a closure): the most severe one (docs/disruptions.md)
+    sxRowLine(journeySx(conn.legs)),
     out ? h('span', 'jrow-out', kIcon('temp', 15), `${Math.round(out.secs / 60)} min outside`) : null);
   if (conn === journey.conn) row.setAttribute('aria-current', 'true'); // the one drawn on the map
   return row;
@@ -964,6 +968,15 @@ function rideLine(st: JourneyRideStep, i: number) {
   b.dataset.followStep = String(i);
   return b;
 }
+/** The operators' alerts on a ride (its stops and its line, as the engine put them on its legs): a banner, a tap
+ *  opens their whole text (docs/disruptions.md); null without any. */
+function rideSx(st: JourneyRideStep, i: number) {
+  const legs = st.s.legs;
+  const stations = new Set<string>();
+  for (const l of legs) for (const c of [l.from, ...l.intermediate, l.to]) if (c?.quay?.stationId) stations.add(c.quay.stationId);
+  const lines = [...new Set(legs.map((l) => l.line?.name || '').filter(Boolean))];
+  return sxBanner(mergeSx(legs.map((l) => l.situations)), { stations: [...stations], lines }, `ride:${i}:${legs[0]?.tripId || ''}`);
+}
 function rideBlock(st: JourneyRideStep, i: number) {
   const s = st.s, j = s.line, mode = modeOf(j.category);
   const list = s.stops;
@@ -1022,6 +1035,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
   li.append(h('div', 'tl-row', h('span', 'tl-time'), h('span', 'tl-rail ride'),
     h('div', 'tl-main',
       cancelled ? h('div', 'spare missed', kIcon('alert', 15), h('b', null, 'Cancelled')) : null,
+      rideSx(st, i),
       aboard ? null : standCard(st, i),
       aboard ? null : boardingStrip(st),
       rideLine(st, i),

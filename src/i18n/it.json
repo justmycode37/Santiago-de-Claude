@@ -2774,5 +2774,20 @@
 "This journey is over, so it can’t be saved any more.": "Questo viaggio è finito e non si può più salvare.",
 "Could not change your saved journeys on this device.": "Impossibile modificare i viaggi salvati su questo dispositivo.",
 "Saved journeys": "Viaggi salvati",
-"Show fewer": "Mostra meno"
+"Show fewer": "Mostra meno",
+"Disruptions": "Perturbazioni",
+"Disruption": "Perturbazione",
+"Disruption:": "Perturbazione:",
+", and {1} more": ", e altre {1}",
+"Near you": "Nelle vicinanze",
+"Map area": "Area della mappa",
+"Where": "Dove",
+"Loading disruptions…": "Caricamento delle perturbazioni…",
+"Disruptions are not available right now.": "Le informazioni sulle perturbazioni non sono disponibili al momento.",
+"No disruptions near you.": "Nessuna perturbazione nelle vicinanze.",
+"No disruptions in this area.": "Nessuna perturbazione in quest'area.",
+"Disruptions could not be loaded.": "Non è stato possibile caricare le perturbazioni.",
+"Until": "Fino al",
+"From": "Dal",
+"Until further notice": "Fino a nuovo avviso"
 }

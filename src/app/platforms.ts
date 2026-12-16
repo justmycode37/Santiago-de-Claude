@@ -22,6 +22,7 @@ import { LAYERS, popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { showToast } from '../toast.ts';
 import { boardSeen, widgetButton } from './board-widget.ts';
+import { sxBanner } from './disruptions-ui.ts';
 import { viewChosen } from './location.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
@@ -289,7 +290,9 @@ export async function openPlatform(f: PlatformTap) {
   // (the departures asked again and not answered, with no connection: since when they are)
   const stale = mk('p', 'pf-note pf-stale');
   const box = mk('div', 'pf-box');
-  box.append(head, note, list, stale);
+  // (the operators' alerts at this stop, under its name: drawn by drawSx() once the departures come)
+  const sx = mk('div', 'pf-sx');
+  box.append(head, sx, note, list, stale);
   // Directions: a trip to this stop, as a place's card has (map-places.ts); then the other ways to see this platform,
   // from the add-ons (in a station with a 3D model: the 3D view)
   const acts = mk('div', 'pf-acts');
@@ -475,12 +478,26 @@ export async function openPlatform(f: PlatformTap) {
     li.append(later);
     return li;
   };
+  // The alerts the engine gave with the departures (docs/disruptions.md): a banner, drawn again only when they change
+  // (an opened one stays open, its focus kept). True: the card changed.
+  let sxShown = '';
+  const drawSx = (): boolean => {
+    const got = KANTE_BOARD!.alerts(f.properties.id);
+    const sig = got ? got.refs.map((r) => `${r.id} ${r.severity} ${r.summary}`).join('|') : '';
+    if (sig === sxShown) return false;
+    sxShown = sig;
+    const had = sx.contains(document.activeElement);
+    const banner = got && sxBanner(got.refs, { stations: [got.station] }, 'board:' + f.properties.id);
+    sx.replaceChildren(...(banner ? [banner] : []));
+    if (had) banner?.querySelector<HTMLElement>('.sx-toggle')?.focus({ preventScroll: true });
+    return true;
+  };
   const load = async () => {
     box.querySelector('.pf-retry')?.remove();
     // the board of this stop as loaded in the last minute: at once, while it is asked afresh
     const recent = KANTE_BOARD!.recent(f.properties.id, st!, f.properties.i);
     drawn = '';
-    if (recent) { draw(recent); platformPopup.setLngLat(edge.ll); } // (re-fit to the taller card)
+    if (recent) { draw(recent); drawSx(); platformPopup.setLngLat(edge.ll); } // (re-fit to the taller card)
     else {
       note.textContent = 'Loading departures…';
       list.replaceChildren();
@@ -492,6 +509,7 @@ export async function openPlatform(f: PlatformTap) {
       askedAt = nowMs();
       stale.textContent = '';
       draw(all);
+      drawSx();
       if (whole) boardSeen(String(f.properties.id), st!);
     } catch (e) {
       if (req !== popup.req || !platformPopup.isOpen()) return;
@@ -528,6 +546,7 @@ export async function openPlatform(f: PlatformTap) {
       askedAt = nowMs();
       stale.textContent = '';
       redrawn = draw(all);
+      if (drawSx()) redrawn = true;
     } catch {
       if (req !== popup.req || !platformPopup.isOpen() || !drawn) return;
       stale.textContent = navigator.onLine === false ? `No connection · departures as of ${fmtTime(askedAt)}` : '';

@@ -2591,5 +2591,20 @@
 "This journey is over, so it can’t be saved any more.": "Diese Verbindung ist vorbei und kann nicht mehr gespeichert werden.",
 "Could not change your saved journeys on this device.": "Gespeicherte Verbindungen konnten auf diesem Gerät nicht geändert werden.",
 "Saved journeys": "Gespeicherte Verbindungen",
-"Show fewer": "Weniger anzeigen"
+"Show fewer": "Weniger anzeigen",
+"Disruptions": "Störungen",
+"Disruption": "Störung",
+"Disruption:": "Störung:",
+", and {1} more": " und {1} weitere",
+"Near you": "In der Nähe",
+"Map area": "Kartenausschnitt",
+"Where": "Wo",
+"Loading disruptions…": "Störungen werden geladen…",
+"Disruptions are not available right now.": "Störungsmeldungen sind im Moment nicht verfügbar.",
+"No disruptions near you.": "Keine Störungen in der Nähe.",
+"No disruptions in this area.": "Keine Störungen in diesem Kartenausschnitt.",
+"Disruptions could not be loaded.": "Störungen konnten nicht geladen werden.",
+"Until": "Bis",
+"From": "Ab",
+"Until further notice": "Bis auf Weiteres"
 }
