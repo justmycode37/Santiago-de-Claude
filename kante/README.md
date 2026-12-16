@@ -51,8 +51,9 @@ is open). What `Search` finds and returns (places with their icon, cuisine, hour
 
 Live data needs a free key from [opentransportdata.swiss](https://api-manager.opentransportdata.swiss/),
 subscribed to SIRI-ET and, for fresher forecasts, GTFS-RT. Put it in `data/secrets/otd.json` as
-`{"siri-et": "…", "gtfs-rt": "…"}` (or the environment variables `KANTE_OTD_KEY` and `KANTE_OTD_GTFS_RT_KEY`);
-without a GTFS-RT key the SIRI-ET one is tried for both. `data/` is git-ignored: never commit the key. Without
+`{"siri-et": "…", "gtfs-rt": "…", "siri-sx": "…"}` (or the environment variables `KANTE_OTD_KEY`, `KANTE_OTD_GTFS_RT_KEY`
+and `KANTE_OTD_SX_KEY`); without a GTFS-RT or SIRI-SX key the SIRI-ET one is tried for them. SIRI-SX gives the
+operators' service alerts (`Situations`). `data/` is git-ignored: never commit the key. Without
 a key the engine runs on the timetable alone. `"formation"` (or `KANTE_OTD_FORMATION_KEY`), a key subscribed to the
 Train Formation Service, opens `GetFormation` (a train's coaches, passed on from the
 service; see `../docs/train-formation.md`).

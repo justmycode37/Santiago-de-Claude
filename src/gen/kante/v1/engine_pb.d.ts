@@ -931,6 +931,13 @@ export declare type DeparturesRequest = Message<"kante.v1.DeparturesRequest"> & 
    * @generated from field: optional uint32 top_up = 5;
    */
   topUp?: number | undefined;
+
+  /**
+   * The language of `situations`' summaries: "de", "fr", "it" or "en" (default and fallback German).
+   *
+   * @generated from field: optional string lang = 6;
+   */
+  lang?: string | undefined;
 };
 
 /**
@@ -1098,6 +1105,14 @@ export declare type DeparturesResponse = Message<"kante.v1.DeparturesResponse"> 
    * @generated from field: repeated kante.v1.QuayDepartures top_ups = 5;
    */
   topUps: QuayDepartures[];
+
+  /**
+   * The service alerts valid in the hour from `time` that name the station, or (naming no station) a line calling
+   * there, most severe first. Empty without the SIRI-SX feed (meta feature "situations").
+   *
+   * @generated from field: repeated kante.v1.SituationRef situations = 6;
+   */
+  situations: SituationRef[];
 };
 
 /**
@@ -2617,6 +2632,13 @@ export declare type PlanRequest = Message<"kante.v1.PlanRequest"> & {
    * @generated from field: optional string page = 7;
    */
   page?: string | undefined;
+
+  /**
+   * The language of the rides' `situations`: "de", "fr", "it" or "en" (default and fallback German).
+   *
+   * @generated from field: optional string lang = 8;
+   */
+  lang?: string | undefined;
 };
 
 /**
@@ -2929,6 +2951,15 @@ export declare type RideLeg = Message<"kante.v1.RideLeg"> & {
    * @generated from field: kante.v1.Bikes bikes = 22;
    */
   bikes: Bikes;
+
+  /**
+   * The service alerts valid during the ride: naming no line, those of the station it is boarded or left at; naming
+   * lines, those of its line (and naming stations too, one it boards at, leaves at or passes). Most severe first.
+   * Empty without the SIRI-SX feed.
+   *
+   * @generated from field: repeated kante.v1.SituationRef situations = 23;
+   */
+  situations: SituationRef[];
 };
 
 /**
@@ -3633,6 +3664,281 @@ export declare type ReachStop = Message<"kante.v1.ReachStop"> & {
 export declare const ReachStopSchema: GenMessage<ReachStop>;
 
 /**
+ * A service alert in short, as departures and rides carry it: `Situations` with its id's station or line gives it
+ * whole.
+ *
+ * @generated from message kante.v1.SituationRef
+ */
+export declare type SituationRef = Message<"kante.v1.SituationRef"> & {
+  /**
+   * SIRI-SX's SituationNumber, "ch:1:sstid:100001:…".
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: kante.v1.SituationSeverity severity = 2;
+   */
+  severity: SituationSeverity;
+
+  /**
+   * In the language asked for, else German, else the one it has.
+   *
+   * @generated from field: string summary = 3;
+   */
+  summary: string;
+
+  /**
+   * SIRI-SX's Version: a situation's texts change with it (the app keeps those it asked for by id and version).
+   *
+   * @generated from field: uint32 version = 4;
+   */
+  version: number;
+};
+
+/**
+ * Describes the message kante.v1.SituationRef.
+ * Use `create(SituationRefSchema)` to create a new message.
+ */
+export declare const SituationRefSchema: GenMessage<SituationRef>;
+
+/**
+ * When a situation is valid; `end` absent: until further notice.
+ *
+ * @generated from message kante.v1.ValidityPeriod
+ */
+export declare type ValidityPeriod = Message<"kante.v1.ValidityPeriod"> & {
+  /**
+   * @generated from field: optional uint32 start = 1;
+   */
+  start?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 end = 2;
+   */
+  end?: number | undefined;
+};
+
+/**
+ * Describes the message kante.v1.ValidityPeriod.
+ * Use `create(ValidityPeriodSchema)` to create a new message.
+ */
+export declare const ValidityPeriodSchema: GenMessage<ValidityPeriod>;
+
+/**
+ * @generated from message kante.v1.SituationsRequest
+ */
+export declare type SituationsRequest = Message<"kante.v1.SituationsRequest"> & {
+  /**
+   * Situations naming any of these stations (engine id or UIC number), or a line calling at one when they name no
+   * station; …
+   *
+   * @generated from field: repeated string stations = 1;
+   */
+  stations: string[];
+
+  /**
+   * … or any of these lines, by name as shown ("S1", "IC 8", "10"); …
+   *
+   * @generated from field: repeated string lines = 2;
+   */
+  lines: string[];
+
+  /**
+   * … or with a station in this box (their own stations; naming none, those of the lines they name). Both corners,
+   * south-west below and left of north-east, else INVALID_ARGUMENT. None of the three: all.
+   *
+   * @generated from field: kante.v1.BBox bbox = 3;
+   */
+  bbox?: BBox | undefined;
+
+  /**
+   * Valid at some moment from `from` to `to`; default now (both).
+   *
+   * @generated from field: optional uint32 from = 4;
+   */
+  from?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 to = 5;
+   */
+  to?: number | undefined;
+
+  /**
+   * "de", "fr", "it" or "en": the texts' language (default and fallback German).
+   *
+   * @generated from field: optional string lang = 6;
+   */
+  lang?: string | undefined;
+
+  /**
+   * 1…200; default 50.
+   *
+   * @generated from field: optional uint32 limit = 7;
+   */
+  limit?: number | undefined;
+
+  /**
+   * These situations by id (a `SituationRef`'s, to show it whole), whenever they are valid: `stations`, `lines`,
+   * `bbox`, `from` and `to` are then not looked at. An id the engine has no more is left out.
+   *
+   * @generated from field: repeated string ids = 8;
+   */
+  ids: string[];
+};
+
+/**
+ * Describes the message kante.v1.SituationsRequest.
+ * Use `create(SituationsRequestSchema)` to create a new message.
+ */
+export declare const SituationsRequestSchema: GenMessage<SituationsRequest>;
+
+/**
+ * @generated from message kante.v1.SituationsResponse
+ */
+export declare type SituationsResponse = Message<"kante.v1.SituationsResponse"> & {
+  /**
+   * Most severe first, then by priority.
+   *
+   * @generated from field: repeated kante.v1.Situation situations = 1;
+   */
+  situations: Situation[];
+
+  /**
+   * The engine has the alerts (a SIRI-SX document that is not too old): false means "not known", not "none".
+   *
+   * @generated from field: bool available = 2;
+   */
+  available: boolean;
+
+  /**
+   * The feed's time of its last document.
+   *
+   * @generated from field: optional uint32 updated_at = 3;
+   */
+  updatedAt?: number | undefined;
+};
+
+/**
+ * Describes the message kante.v1.SituationsResponse.
+ * Use `create(SituationsResponseSchema)` to create a new message.
+ */
+export declare const SituationsResponseSchema: GenMessage<SituationsResponse>;
+
+/**
+ * @generated from message kante.v1.Situation
+ */
+export declare type Situation = Message<"kante.v1.Situation"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: kante.v1.SituationSeverity severity = 2;
+   */
+  severity: SituationSeverity;
+
+  /**
+   * The texts, in `lang` where the feed has them: a line, and what there is of the rest (each may be empty).
+   *
+   * @generated from field: string summary = 3;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: string description = 4;
+   */
+  description: string;
+
+  /**
+   * @generated from field: string reason = 5;
+   */
+  reason: string;
+
+  /**
+   * @generated from field: string consequence = 6;
+   */
+  consequence: string;
+
+  /**
+   * @generated from field: string recommendation = 7;
+   */
+  recommendation: string;
+
+  /**
+   * @generated from field: string duration = 8;
+   */
+  duration: string;
+
+  /**
+   * The language of the texts ("de" when the one asked for is missing).
+   *
+   * @generated from field: string lang = 9;
+   */
+  lang: string;
+
+  /**
+   * @generated from field: repeated kante.v1.ValidityPeriod periods = 10;
+   */
+  periods: ValidityPeriod[];
+
+  /**
+   * The stations it names, as engine ids, and their names in the same order.
+   *
+   * @generated from field: repeated string station_ids = 11;
+   */
+  stationIds: string[];
+
+  /**
+   * @generated from field: repeated string station_names = 12;
+   */
+  stationNames: string[];
+
+  /**
+   * The lines it names, as published ("S1", "101").
+   *
+   * @generated from field: repeated string lines = 13;
+   */
+  lines: string[];
+
+  /**
+   * SIRI's AlertCause ("constructionWork", "industrialAction", …).
+   *
+   * @generated from field: string cause = 14;
+   */
+  cause: string;
+
+  /**
+   * Planned (works) rather than unforeseen (a breakdown).
+   *
+   * @generated from field: bool planned = 15;
+   */
+  planned: boolean;
+
+  /**
+   * 1 (highest) … 10, as the operator set it.
+   *
+   * @generated from field: optional uint32 priority = 16;
+   */
+  priority?: number | undefined;
+
+  /**
+   * SIRI-SX's Version (as `SituationRef.version`).
+   *
+   * @generated from field: uint32 version = 17;
+   */
+  version: number;
+};
+
+/**
+ * Describes the message kante.v1.Situation.
+ * Use `create(SituationSchema)` to create a new message.
+ */
+export declare const SituationSchema: GenMessage<Situation>;
+
+/**
  * @generated from message kante.v1.MetaRequest
  */
 export declare type MetaRequest = Message<"kante.v1.MetaRequest"> & {
@@ -3679,7 +3985,9 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
 
   /**
    * The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
-   * "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
+   * "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up",
+   * "situations" (`Situations`, and alerts on departures and rides: whether the engine has the feed is
+   * `SituationsResponse.available` and RealtimeMeta's FEED_SIRI_SX), and, only when their data loaded, "search-tags", "reverse-poi",
    * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
    * for them (src/extensions/api.ts).
    *
@@ -5124,6 +5432,48 @@ export enum ReachVia {
 export declare const ReachViaSchema: GenEnum<ReachVia>;
 
 /**
+ * SIRI's severity of a situation, least to most.
+ *
+ * @generated from enum kante.v1.SituationSeverity
+ */
+export enum SituationSeverity {
+  /**
+   * @generated from enum value: SITUATION_SEVERITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: SITUATION_SEVERITY_NO_IMPACT = 1;
+   */
+  NO_IMPACT = 1,
+
+  /**
+   * @generated from enum value: SITUATION_SEVERITY_SLIGHT = 2;
+   */
+  SLIGHT = 2,
+
+  /**
+   * @generated from enum value: SITUATION_SEVERITY_NORMAL = 3;
+   */
+  NORMAL = 3,
+
+  /**
+   * @generated from enum value: SITUATION_SEVERITY_SEVERE = 4;
+   */
+  SEVERE = 4,
+
+  /**
+   * @generated from enum value: SITUATION_SEVERITY_VERY_SEVERE = 5;
+   */
+  VERY_SEVERE = 5,
+}
+
+/**
+ * Describes the enum kante.v1.SituationSeverity.
+ */
+export declare const SituationSeveritySchema: GenEnum<SituationSeverity>;
+
+/**
  * @generated from enum kante.v1.Feed
  */
 export enum Feed {
@@ -5141,6 +5491,13 @@ export enum Feed {
    * @generated from enum value: FEED_GTFS_RT = 2;
    */
   GTFS_RT = 2,
+
+  /**
+   * The service alerts (`Situations`): `journeys` counts its situations, `matched` those tied to a station or line.
+   *
+   * @generated from enum value: FEED_SIRI_SX = 3;
+   */
+  SIRI_SX = 3,
 }
 
 /**
@@ -5322,6 +5679,17 @@ export declare const Engine: GenService<{
     methodKind: "unary";
     input: typeof MatchRequestSchema;
     output: typeof MatchResponseSchema;
+  },
+  /**
+   * The operators' service alerts (SIRI-SX: works, strikes, closures, replacement buses) valid now or in a window, of
+   * some stations, lines or a box (meta feature "situations"; kante/docs/LIVE-API.md).
+   *
+   * @generated from rpc kante.v1.Engine.Situations
+   */
+  situations: {
+    methodKind: "unary";
+    input: typeof SituationsRequestSchema;
+    output: typeof SituationsResponseSchema;
   },
   /**
    * Keeps a shared journey under a short id (the app's Share button).

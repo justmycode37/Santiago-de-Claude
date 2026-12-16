@@ -98,6 +98,11 @@ pub struct App {
     pub reaches: parking_lot::Mutex<ReachCache>,
     /// How many walk edges have a slope (GetMeta), counted when first asked: counting reads every edge's slope.
     pub sloped_edges: std::sync::OnceLock<usize>,
+    /// The service alerts of the last SIRI-SX document, tied to the timetable (`live.rs`, `situations.rs`); none
+    /// without the feed, or once it has not answered for a while.
+    pub situations: RwLock<Option<Arc<kante_rt::SituationIndex>>>,
+    /// The timetable's stations and lines as the alerts are tied to them, made at the first SIRI-SX document.
+    pub situation_keys: std::sync::OnceLock<kante_rt::SituationKeys>,
 }
 
 /// One permit per core: CPU-bound requests beyond that only queue up.
@@ -644,6 +649,8 @@ impl App {
             shapes,
             reaches: Default::default(),
             sloped_edges: Default::default(),
+            situations: Default::default(),
+            situation_keys: Default::default(),
         })
     }
 
@@ -682,6 +689,8 @@ impl App {
             shapes: None,
             reaches: Default::default(),
             sloped_edges: Default::default(),
+            situations: Default::default(),
+            situation_keys: Default::default(),
             tt,
         }
     }

@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A small SIRI-SX document in the shape of opentransportdata.swiss's /la/siri-sx (Swiss profile of SIRI-SX 2.1,
+     "realization guide SIRI-SX öV Schweiz"), written by hand for the tests of kante-rt's situations.rs: eight
+     situations: one closed, one over, one a draft, one given again in an older version, and one (a lift) closed in its
+     later version. The texts as the portal gives them: several perspectives and a TextualContent per size (S, M, L)
+     in one action, languages with their region (de-CH). The stops and lines are those of the tests' small timetable. -->
+<Siri xmlns="http://www.siri.org.uk/siri" version="2.1">
+  <ServiceDelivery>
+    <ResponseTimestamp>2026-12-16T09:30:00+01:00</ResponseTimestamp>
+    <ProducerRef>ch:1:EventPublisher</ProducerRef>
+    <SituationExchangeDelivery version="2.1">
+      <ResponseTimestamp>2026-12-16T09:30:00+01:00</ResponseTimestamp>
+      <Situations>
+        <PtSituationElement>
+          <CreationTime>2026-12-10T08:00:00+01:00</CreationTime>
+          <ParticipantRef>ch:1:sboid:100001</ParticipantRef>
+          <SituationNumber>ch:1:sstid:100001:works-bern-thun</SituationNumber>
+          <Version>3</Version>
+          <Source><SourceType>directReport</SourceType></Source>
+          <Progress>open</Progress>
+          <ValidityPeriod>
+            <StartTime>2026-12-15T22:00:00+01:00</StartTime>
+            <EndTime>2026-12-21T05:00:00+01:00</EndTime>
+          </ValidityPeriod>
+          <AlertCause>constructionWork</AlertCause>
+          <Priority>2</Priority>
+          <ScopeType>line</ScopeType>
+          <Planned>true</Planned>
+          <Language>de</Language>
+          <PublishingActions>
+            <PublishingAction>
+              <PublishAtScope><ScopeType>stopPlace</ScopeType></PublishAtScope>
+              <PassengerInformationAction>
+                <ActionRef>ch:1:sstid:100001:works-bern-thun:stop</ActionRef>
+                <RecordedAtTime>2026-12-10T08:00:00+01:00</RecordedAtTime>
+                <Perspective>stopPoint</Perspective>
+                <TextualContent>
+                  <TextualContentSize>L</TextualContentSize>
+                  <SummaryContent><SummaryText xml:lang="de-CH">Bern–Thun: Ersatzbusse ab Gleis 7</SummaryText></SummaryContent>
+                </TextualContent>
+              </PassengerInformationAction>
+            </PublishingAction>
+            <PublishingAction>
+              <PublishAtScope><ScopeType>general</ScopeType></PublishAtScope>
+              <PassengerInformationAction>
+                <ActionRef>ch:1:sstid:100001:works-bern-thun:general</ActionRef>
+                <RecordedAtTime>2026-12-10T08:00:00+01:00</RecordedAtTime>
+                <!-- (one action for several perspectives, general first: VDV 736) -->
+                <Perspective>general</Perspective>
+                <Perspective>vehicleJourney</Perspective>
+                <!-- one TextualContent per size, the large one first -->
+                <TextualContent>
+                  <TextualContentSize>L</TextualContentSize>
+                  <SummaryContent>
+                    <SummaryText xml:lang="de-CH">Bern – Thun: Bauarbeiten, Ersatzbusse</SummaryText>
+                    <SummaryText xml:lang="fr-CH">Berne – Thoune : travaux, bus de remplacement</SummaryText>
+                    <SummaryText xml:lang="it-CH">Berna – Thun: lavori, bus sostitutivi</SummaryText>
+                    <SummaryText xml:lang="en">Bern – Thun: engineering works, replacement buses</SummaryText>
+                  </SummaryContent>
+                  <ReasonContent><ReasonText xml:lang="de-CH">Grund: Bauarbeiten.</ReasonText><ReasonText xml:lang="en">Reason: engineering works.</ReasonText></ReasonContent>
+                  <DescriptionContent>
+                    <DescriptionText xml:lang="de-CH">Zwischen Bern und Thun verkehren nachts keine Züge der Linie S1.</DescriptionText>
+                    <DescriptionText xml:lang="en">No S1 trains run between Bern and Thun at night &amp; at weekends.</DescriptionText>
+                  </DescriptionContent>
+                  <ConsequenceContent><ConsequenceText xml:lang="de-CH">Ersatzbusse fahren ab Bern, Bahnhof.</ConsequenceText><ConsequenceText xml:lang="en">Replacement buses leave from Bern, Bahnhof.</ConsequenceText></ConsequenceContent>
+                  <RecommendationContent><RecommendationText xml:lang="en">Allow 20 more minutes.</RecommendationText></RecommendationContent>
+                  <DurationContent><DurationText xml:lang="en">Until 21 December.</DurationText></DurationContent>
+                </TextualContent>
+                <TextualContent>
+                  <TextualContentSize>M</TextualContentSize>
+                  <SummaryContent>
+                    <SummaryText xml:lang="de-CH">Bern–Thun: Ersatzbusse</SummaryText>
+                    <SummaryText xml:lang="en">Bern–Thun: buses</SummaryText>
+                  </SummaryContent>
+                  <DescriptionContent><DescriptionText xml:lang="en">No S1 at night.</DescriptionText></DescriptionContent>
+                </TextualContent>
+                <TextualContent>
+                  <TextualContentSize>S</TextualContentSize>
+                  <SummaryContent>
+                    <SummaryText xml:lang="de-CH">Ersatzbusse</SummaryText>
+                    <SummaryText xml:lang="rm">Bus da substituziun</SummaryText>
+                  </SummaryContent>
+                </TextualContent>
+              </PassengerInformationAction>
+            </PublishingAction>
+          </PublishingActions>
+          <Affects>
+            <Operators><AffectedOperator><OperatorRef>ch:1:sboid:100001</OperatorRef></AffectedOperator></Operators>
+            <Networks>
+              <AffectedNetwork>
+                <AffectedLine>
+                  <AffectedOperator><OperatorRef>ch:1:sboid:100001</OperatorRef></AffectedOperator>
+                  <LineRef>ch:1:slnid:1000001</LineRef>
+                  <PublishedLineName>S 1</PublishedLineName>
+                </AffectedLine>
+              </AffectedNetwork>
+            </Networks>
+            <StopPlaces>
+              <AffectedStopPlace><StopPlaceRef>ch:1:sloid:7000</StopPlaceRef><PlaceName>Bern</PlaceName></AffectedStopPlace>
+            </StopPlaces>
+            <StopPoints>
+              <AffectedStopPoint><StopPointRef>ch:1:sloid:7100:1:1</StopPointRef><StopPointName>Thun</StopPointName></AffectedStopPoint>
+            </StopPoints>
+          </Affects>
+          <Consequences>
+            <Consequence>
+              <Period><StartTime>2026-12-15T22:00:00+01:00</StartTime></Period>
+              <Condition>replacementTransport</Condition>
+              <Severity>severe</Severity>
+            </Consequence>
+          </Consequences>
+        </PtSituationElement>
+        <PtSituationElement>
+          <CreationTime>2026-12-16T06:00:00+01:00</CreationTime>
+          <SituationNumber>ch:1:sstid:100602:strike-101</SituationNumber>
+          <Version>1</Version>
+          <Progress>open</Progress>
+          <ValidityPeriod><StartTime>2026-12-16T05:00:00+01:00</StartTime></ValidityPeriod>
+          <AlertCause>industrialAction</AlertCause>
+          <Severity>slight</Severity>
+          <Summary xml:lang="de">Linie 101: Streik</Summary>
+          <Summary xml:lang="fr">Ligne 101 : grève</Summary>
+          <Description xml:lang="de">Auf der Linie 101 fallen einzelne Kurse aus.</Description>
+          <Affects>
+            <Networks>
+              <AffectedNetwork>
+                <AffectedLine><LineRef>ch:1:Line:801:101</LineRef></AffectedLine>
+              </AffectedNetwork>
+            </Networks>
+            <VehicleJourneys>
+              <AffectedVehicleJourney>
+                <FramedVehicleJourneyRef><DataFrameRef>2026-12-16</DataFrameRef><DatedVehicleJourneyRef>ch:1:sjyid:100602:4711</DatedVehicleJourneyRef></FramedVehicleJourneyRef>
+                <Operator><OperatorRef>ch:1:sboid:100602</OperatorRef></Operator>
+                <PublishedLineName>N 1</PublishedLineName>
+              </AffectedVehicleJourney>
+            </VehicleJourneys>
+          </Affects>
+        </PtSituationElement>
+        <PtSituationElement>
+          <CreationTime>2026-12-01T06:00:00+01:00</CreationTime>
+          <SituationNumber>ch:1:sstid:100001:closed</SituationNumber>
+          <Version>2</Version>
+          <Progress>closed</Progress>
+          <ValidityPeriod><StartTime>2026-12-01T05:00:00+01:00</StartTime></ValidityPeriod>
+          <Summary xml:lang="de">Erledigt</Summary>
+          <Affects><StopPlaces><AffectedStopPlace><StopPlaceRef>ch:1:sloid:7000</StopPlaceRef></AffectedStopPlace></StopPlaces></Affects>
+        </PtSituationElement>
+        <PtSituationElement>
+          <SituationNumber>ch:1:sstid:100001:over</SituationNumber>
+          <Version>1</Version>
+          <ValidityPeriod><StartTime>2026-11-01T05:00:00+01:00</StartTime><EndTime>2026-11-02T05:00:00+01:00</EndTime></ValidityPeriod>
+          <Severity>verySevere</Severity>
+          <Summary xml:lang="de">Vorbei</Summary>
+          <Affects><StopPoints><AffectedStopPoint><StopPointRef>8507000</StopPointRef></AffectedStopPoint></StopPoints></Affects>
+        </PtSituationElement>
+        <PtSituationElement>
+          <SituationNumber>ch:1:sstid:100001:works-bern-thun</SituationNumber>
+          <Version>2</Version>
+          <Progress>open</Progress>
+          <Summary xml:lang="de">Ältere Fassung</Summary>
+        </PtSituationElement>
+        <PtSituationElement>
+          <SituationNumber>ch:1:sstid:100001:draft</SituationNumber>
+          <Version>1</Version>
+          <Progress>draft</Progress>
+          <Summary xml:lang="de">Entwurf</Summary>
+          <Affects><StopPlaces><AffectedStopPlace><StopPlaceRef>ch:1:sloid:7000</StopPlaceRef></AffectedStopPlace></StopPlaces></Affects>
+        </PtSituationElement>
+        <PtSituationElement>
+          <SituationNumber>ch:1:sstid:100001:lift</SituationNumber>
+          <Version>1</Version>
+          <Progress>open</Progress>
+          <Summary xml:lang="de">Lift Gleis 7 ausser Betrieb</Summary>
+        </PtSituationElement>
+        <PtSituationElement>
+          <SituationNumber>ch:1:sstid:100001:lift</SituationNumber>
+          <Version>2</Version>
+          <Progress>closed</Progress>
+          <Summary xml:lang="de">Lift Gleis 7 wieder in Betrieb</Summary>
+        </PtSituationElement>
+      </Situations>
+    </SituationExchangeDelivery>
+  </ServiceDelivery>
+</Siri>

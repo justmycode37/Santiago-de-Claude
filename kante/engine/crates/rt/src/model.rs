@@ -100,7 +100,7 @@ pub struct FeedMeta {
     /// Unix seconds: SIRI `ServiceDelivery/ResponseTimestamp`, GTFS-RT `FeedHeader.timestamp`.
     pub timestamp: i64,
     pub journeys: usize,
-    /// `"siri-et"` or `"gtfs-rt"`.
+    /// `"siri-et"`, `"gtfs-rt"` or `"siri-sx"`.
     pub source: &'static str,
     /// GTFS-RT `FeedHeader.feed_version` (the static GTFS version the ids
     /// refer to). Empty for SIRI-ET, which has no such field.
@@ -111,6 +111,8 @@ pub struct FeedMeta {
 pub enum FeedKind {
     SiriEt,
     GtfsRt,
+    /// The service alerts (situations); not trips' times (`situations.rs`).
+    SiriSx,
 }
 
 impl FeedKind {
@@ -118,6 +120,7 @@ impl FeedKind {
         match self {
             FeedKind::SiriEt => "siri-et",
             FeedKind::GtfsRt => "gtfs-rt",
+            FeedKind::SiriSx => "siri-sx",
         }
     }
     /// Path below the API base URL.
@@ -125,6 +128,7 @@ impl FeedKind {
         match self {
             FeedKind::SiriEt => "/la/siri-et",
             FeedKind::GtfsRt => "/la/gtfs-rt",
+            FeedKind::SiriSx => "/la/siri-sx",
         }
     }
 }
