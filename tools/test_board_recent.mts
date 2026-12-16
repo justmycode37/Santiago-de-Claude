@@ -37,6 +37,7 @@ type Board = { tripId: string; edges: number[]; label: string; cancelled: boolea
 const { KANTE_BOARD }: { KANTE_BOARD: {
   load(uic: number, stop: typeof st, edge?: number | null): Promise<Board>;
   recent(uic: number, stop: typeof st, edge?: number | null): Board | null;
+  recentAt(uic: number, edge?: number | null): number | null;
 } } = await import(new URL('../src/engine-departures.ts', import.meta.url).href);
 const titles = (b: { tripId: string }[] | null) => (b ? b.map((d) => d.tripId).join(' ') : null);
 
@@ -52,8 +53,17 @@ assert.equal(KANTE_BOARD.recent(8500002, st, 0), null, 'another stop: none');
 assert.equal(asked, 0, 'recent() asks the engine nothing');
 
 const real = Date.now;
+// when it was asked: the real time of the answer, not the time it is looked at (a caller shows the age by it)
+const answered = KANTE_BOARD.recentAt(8500001, 0)!;
+assert.ok(answered <= real() && real() - answered < 5000, 'recentAt(): when the board was asked');
+assert.equal(KANTE_BOARD.recentAt(8500002, 0), null, 'another stop: none');
+Date.now = () => real() + 45000;
+try {
+  assert.equal(KANTE_BOARD.recentAt(8500001, 0), answered, '45 s later it is still the time it was asked');
+} finally { Date.now = real; }
 Date.now = () => real() + 61000;
 try {
+  assert.equal(KANTE_BOARD.recentAt(8500001, 0), null, 'a minute later: none');
   assert.equal(KANTE_BOARD.recent(8500001, st, 0), null, 'a minute later: none');
   assert.equal(KANTE_BOARD.recent(8500001, st, 1), null, 'for no edge');
 } finally { Date.now = real; }

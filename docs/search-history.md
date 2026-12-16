@@ -181,11 +181,13 @@ neither "Clear search history", "Clear" in the search list nor "Reset all settin
   stop with its next 3 departures as countdowns ("9 in 3 min · 10 in 7 min", the clock time from an hour on; none
   that has left or is cancelled). Three rows, then "Show all". A tap opens the stop's board, × removes it.
 - **Fresh while seen**: one engine request per stop, the same board the card asks for (`KANTE_BOARD.load()`; a board
-  loaded in the last minute is used as it is), asked again no sooner than an open board asks (30 s), one stop after
-  the other, only for the rows on show while the page is visible and the list open; back online or shown again, what
-  is due is asked at once. The countdowns are counted again every 10 s without the engine. When the engine does not
-  answer, the last times stay, greyed, with their age ("2 min ago") once older than 90 s; a stop never answered says
-  "Departures could not be loaded." in grey. Never a toast. Kept in memory only: after a reload they are asked again.
+  loaded in the last minute seeds a stop never answered, with the time it was really asked), asked again no sooner
+  than an open board asks (30 s after its last ask), one stop after the other, only for the rows on show while the
+  page is visible and the list open (stops shown meanwhile, "Show all", are taken in the same round; stops no longer
+  shown are not asked); back online or shown again, what is due is asked at once, nothing more. The countdowns are counted again every 10 s without the engine. When the engine does not
+  answer, the last times stay, greyed, with their age ("2 min ago", first, so that it is never what is cut) once
+  older than 90 s; with all of them gone by it says "Departures could not be loaded." with the age; a stop never
+  answered says it in grey. Never a toast. Kept in memory only: after a reload they are asked again.
 - **Settings › Your stops** (shown while any is kept): in your order, with what each shows ("All lines" or its pinned
   lines), Move up, Move down, Remove (asks first). New ones go last. At most 12 stops (`MAX_STOPS`; a 13th is refused
   with a toast) and 8 pinned lines at a stop.

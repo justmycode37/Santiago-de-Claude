@@ -83,6 +83,11 @@ console.log('how often to ask, when to grey');
 check(F.due(0, NOW) && !F.due(NOW - 10e3, NOW) && F.due(NOW - F.REFRESH_MS, NOW) && F.due(NOW + 5e3, NOW), 'asked again after the board’s own 30 s, at once when never asked or the clock went back');
 check(!F.stale(NOW - 60e3, NOW) && F.stale(NOW - F.STALE_MS - 1, NOW), 'an answer is greyed once it is older than a minute and a half');
 
+// a board seen 50 s ago, taken in as it is, is due 30 s after it was asked: 10 s later; and "back online" asks nothing more
+// for a stop asked 5 s ago (the same check as at any tick)
+check(!F.due(NOW - 50e3, NOW - 50e3 + 20e3) && F.due(NOW - 50e3, NOW - 50e3 + F.REFRESH_MS), 'a board taken in with the time it was asked is due 30 s after that');
+check(!F.due(NOW - 5e3, NOW) && !F.due(NOW - 5e3, NOW + 1), 'a stop asked 5 s ago is not asked again because the connection came back');
+
 console.log('storage');
 const s = fresh();
 F.add(BERN, T0);
