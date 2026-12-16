@@ -325,7 +325,10 @@ impl BandSource for Lv95Src {
         d.map(|d| d.grid).or(store::usable(self.old.as_ref(), d).map(|o| o.grid)).unwrap_or(self.init_grid)
     }
     fn rows(g: Grid) -> Rows { Rows::new(g.width, g.height, g.width.div_ceil(8) as u64, g.tile_h, g.px) }
-    fn pos(g: Grid, p: &LatLon) -> (f64, f64) { g.pixel(crate::dem::wgs84_to_lv95(p).0, crate::dem::wgs84_to_lv95(p).1) }
+    fn pos(g: Grid, p: &LatLon) -> (f64, f64) {
+        let (e, n) = crate::dem::wgs84_to_lv95(p);
+        g.pixel(e, n)
+    }
     fn keys_in(&self, g: Grid, within: Range<u64>, pts: &[LatLon]) -> Vec<u64> {
         let c = Collect { keys: Mutex::new(Vec::new()), within, map: |p: &LatLon| g.pixels_at(crate::dem::wgs84_to_lv95(p)).map(|px| px.map(|(c, r)| store::key(&g, c, r))) };
         c.heights(pts);

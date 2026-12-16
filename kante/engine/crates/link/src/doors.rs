@@ -546,7 +546,10 @@ fn write_finished(w: &mut impl Write, rec: &TileRecord, ds: &[usize], doors: &[D
     h[8..12].copy_from_slice(&rec.origin.lon.to_le_bytes());
     h[12..14].copy_from_slice(&u16::try_from(rec.packed_ring.len()).context("ring exceeds u16::MAX")?.to_le_bytes());
     w.write_all(&h)?;
-    for &[x, y] in &rec.packed_ring { w.write_all(&[x.to_le_bytes(), y.to_le_bytes()].concat())?; }
+    for &[x, y] in &rec.packed_ring {
+        let ([x0, x1], [y0, y1]) = (x.to_le_bytes(), y.to_le_bytes());
+        w.write_all(&[x0, x1, y0, y1])?;
+    }
     w.write_all(&u16::try_from(ds.len()).context("building doors exceed u16::MAX")?.to_le_bytes())?;
     for &i in ds {
         let (d, a) = (&doors[i], &attach[i]);

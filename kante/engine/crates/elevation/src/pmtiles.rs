@@ -250,9 +250,9 @@ pub(crate) mod tests {
         gz.finish().unwrap()
     }
 
-    /// An archive of `tiles` ((z, x, y), bytes), with its directory split into leaves of `per_leaf` entries.
     pub(crate) type TileEntry = ((u8, u32, u32), Vec<u8>);
 
+    /// An archive of `tiles` ((z, x, y), bytes), with its directory split into leaves of `per_leaf` entries.
     pub(crate) fn archive(tiles: &[TileEntry], tile_type: u8, per_leaf: usize) -> Vec<u8> {
         let mut t: Vec<_> = tiles.iter().map(|((z, x, y), b)| (tile_id(*z, *x, *y), b)).collect();
         t.sort_by_key(|x| x.0);
