@@ -20,6 +20,7 @@ use kante_core::swiss::{lv95_to_wgs84, split_csv, LV95_E, LV95_N};
 use kante_core::region::{Region, SearchPolicy};
 use kante_core::{BBox, LatLon};
 use rustc_hash::{FxHashMap, FxHasher};
+use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use std::io::{BufReader, Read};
 use std::path::Path;
@@ -46,7 +47,7 @@ impl Default for Official {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(crate) struct OffAddr {
     pub street: u32,
     pub hn: u32,
@@ -59,7 +60,7 @@ pub(crate) struct OffAddr {
     pub pos: LatLon,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(crate) struct OffLocality {
     pub name: u32,
     pub pc: u32,
@@ -72,7 +73,7 @@ pub(crate) struct OffLocality {
     pub share: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(crate) struct OffName {
     pub name: u32,
     /// Its other names (languages), space separated.
@@ -254,6 +255,29 @@ fn hash64(s: &str) -> u64 {
 }
 
 impl Official {
+    const SPILL_SCHEMA: &str = "search-off-v1";
+
+    /// Spill this partition's official inputs to a temporary file (without its string-interning hash map).
+    pub fn save_spill(&self, path: &Path) -> Result<()> {
+        kante_core::io::save(path, Self::SPILL_SCHEMA, &(self.bounds, self.state, &self.strs, &self.addrs, &self.localities, &self.names, &self.sources))
+    }
+
+    /// Read back an [`Official`] partition spilled by [`Self::save_spill`].
+    pub fn load_spill(path: &Path, region: &'static Region) -> Result<Self> {
+        type Stored = (Option<BBox>, u32, Vec<Box<str>>, Vec<OffAddr>, Vec<OffLocality>, Vec<OffName>, Vec<String>);
+        let (bounds, state, strs, addrs, localities, names, src_names): Stored = kante_core::io::load(path, Self::SPILL_SCHEMA)?;
+        let sources = src_names
+            .iter()
+            .filter_map(|s| match s.as_str() {
+                "register" => Some("register"),
+                "localities" => Some("localities"),
+                "names" => Some("names"),
+                _ => None,
+            })
+            .collect();
+        Ok(Official { region: Some(region), bounds, state, strs, ids: FxHashMap::default(), addrs, localities, names, sources })
+    }
+
     /// Use the same source conventions for a regional map and its registers.
     pub fn for_region(region: &'static Region, bounds: BBox) -> Self { Self { region: Some(region), bounds: Some(bounds), ..Self::default() } }
     pub(crate) fn policy(&self) -> &SearchPolicy { self.region.map_or(&SearchPolicy::DEFAULT, |r| &r.search_policy) }

@@ -40,8 +40,10 @@ pub(crate) struct More {
     pub u_strs: Pool,
     /// Category label: an index into `SearchIndex::cats`.
     pub u_cat: Arr<u16>,
-    pub u_loc: Arr<u32>,
+    pub u_loc: Arr<u16>,
+    /// Deduplicated encoded [`PoiInfo`] strings (id 0 is empty), indexed by `u_info_id`.
     pub u_info: Pool,
+    pub u_info_id: Arr<u32>,
     pub u_prom: Arr<u8>,
     pub u_tag: Arr<u16>,
     // ---- the tag index: tag t's places are `t_off[t]..t_off[t + 1]`, by latitude ----
@@ -57,7 +59,8 @@ impl More {
             + self.prom.len()
             + self.tag.len() * 2
             + self.u_code.len() * 8
-            + (self.u_lat.len() + self.u_lon.len() + self.u_loc.len()) * 4
+            + (self.u_lat.len() + self.u_lon.len() + self.u_info_id.len()) * 4
+            + self.u_loc.len() * 2
             + self.u_strs.heap()
             + self.u_info.heap()
             + self.u_cat.len() * 2
@@ -67,11 +70,11 @@ impl More {
     }
 }
 
-/// The locality of the house nearest to `p`, within about a kilometre (`NONE` when there is none).
-fn nearest_house_loc(ix: &SearchIndex, p: LatLon) -> u32 {
-    let n_houses = ix.h_lat.len() as u32;
+/// The locality of the house nearest to `p`, within about a kilometre (`LOC_NONE` when there is none).
+fn nearest_house_loc(ix: &SearchIndex, p: LatLon) -> u16 {
+    let n_houses = ix.h_dpos.len() as u32;
     let (cx, cy) = ix.fine.xy(p);
-    let mut best = (f32::MAX, NONE);
+    let mut best = (f32::MAX, LOC_NONE);
     for r in 0..=6i32 {
         for dy in -r..=r {
             for dx in -r..=r {
@@ -81,7 +84,7 @@ fn nearest_house_loc(ix: &SearchIndex, p: LatLon) -> u32 {
                 for &it in ix.fine.cell(cx + dx, cy + dy) {
                     if it < n_houses {
                         let h = it as usize;
-                        let d = p.dist_m(&LatLon { lat: ix.h_lat[h], lon: ix.h_lon[h] });
+                        let d = p.dist_m(&ix.house_pos(h));
                         if d < best.0 {
                             best = (d, ix.h_loc[h]);
                         }
@@ -90,7 +93,7 @@ fn nearest_house_loc(ix: &SearchIndex, p: LatLon) -> u32 {
             }
         }
         // the next ring is at least r cells (≈ 150 m each) away
-        if best.1 != NONE && best.0 < r as f32 * 140.0 {
+        if best.1 != LOC_NONE && best.0 < r as f32 * 140.0 {
             break;
         }
     }
@@ -128,7 +131,7 @@ pub(crate) fn attach<'r>(ix: &mut SearchIndex, raw: &'r RawData, log: &mut dyn F
     let mut prom = vec![0u8; n];
     let mut own = vec![NO_TAG as u32; n];
     for r in 0..n {
-        let info = PoiInfo::decode(ix.poi_info.str(r)).unwrap_or_default();
+        let info = ix.poi_info_at(r).unwrap_or_default();
         let Some(&pi) = by_code.get(&ix.poi_code[r]) else {
             prom[r] = cats::prominence(&info, 0);
             continue;
@@ -151,9 +154,10 @@ pub(crate) fn attach<'r>(ix: &mut SearchIndex, raw: &'r RawData, log: &mut dyn F
     let mut extra: Vec<u32> = (0..raw.extra.len() as u32).filter(|&i| !raw.extra[i as usize].pos.is_none()).collect();
     extra.sort_by_key(|&i| raw.extra[i as usize].code);
     extra.dedup_by_key(|i| raw.extra[*i as usize].code);
-    let mut m = More { u_strs: Pool::new(), u_info: Pool::new(), ..More::default() };
+    let mut m = More { u_strs: Pool::new(), ..More::default() };
+    let mut info_interner = PoiInfoInterner::new(&ix.poi_logos);
     let mut cat_ids: FxHashMap<String, u16> = ix.cats.iter().enumerate().map(|(i, c)| (c.clone(), i as u16)).collect();
-    let locs: Vec<u32> = {
+    let locs: Vec<u16> = {
         use rayon::prelude::*;
         let ix = &*ix;
         extra.par_iter().map(|&i| nearest_house_loc(ix, raw.extra[i as usize].pos)).collect()
@@ -188,7 +192,7 @@ pub(crate) fn attach<'r>(ix: &mut SearchIndex, raw: &'r RawData, log: &mut dyn F
         m.u_cat.push(cat);
         m.u_loc.push(locs[k]);
         let info = raw.s(p.info);
-        m.u_info.push(info.as_bytes());
+        m.u_info_id.push(info_interner.intern(info, &mut ix.poi_logos));
         m.u_prom.push(cats::prominence(&PoiInfo::decode(info).unwrap_or_default(), p.n_tags as u32));
         let mut first = NO_TAG as u32;
         for (k, t) in raw.s(p.tags).split(' ').filter(|t| !t.is_empty()).enumerate() {
@@ -202,6 +206,7 @@ pub(crate) fn attach<'r>(ix: &mut SearchIndex, raw: &'r RawData, log: &mut dyn F
         u_own.push(first);
     }
 
+    m.u_info = info_interner.infos;
     // Tags sorted by name; the index by tag, then latitude.
     let mut order: Vec<u32> = (0..names.len() as u32).collect();
     order.sort_by(|&a, &b| names[a as usize].cmp(names[b as usize]));
@@ -321,7 +326,7 @@ impl SearchIndex {
             score,
             icon: cats::icon(label, cats::CLASS_POI).into(),
             category: label.to_string(),
-            info: PoiInfo::decode(m.u_info.str(u)).map(Box::new),
+            info: m.u_info_id.get(u).copied().filter(|&id| id != 0).and_then(|id| PoiInfo::decode_with_logos(m.u_info.str(id as usize), Some(&self.poi_logos))).map(Box::new),
             prominence: Some(m.u_prom[u]),
             tag: self.tag_name(m.u_tag[u]).to_string(),
         }

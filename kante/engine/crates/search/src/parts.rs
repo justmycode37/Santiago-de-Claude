@@ -13,7 +13,7 @@ use serde::{ser::{Error, SerializeSeq}, Serialize, Serializer};
 use std::path::Path;
 
 pub const PLACES_FILE: &str = "search-places.bin";
-pub const PLACES_SCHEMA: &str = "search-places-v5";
+pub const PLACES_SCHEMA: &str = "search-places-v6";
 
 struct Regions<F>(usize, std::cell::RefCell<F>);
 
@@ -96,10 +96,16 @@ pub(crate) struct Region {
 impl SearchIndex {
     fn footprint(&self) -> BBox {
         let mut b = BBox::empty();
-        for (lats, lons) in [(&self.lat, &self.lon), (&self.h_lat, &self.h_lon), (&self.sp_lat, &self.sp_lon), (&self.more.u_lat, &self.more.u_lon)] {
-            for (&lat, &lon) in lats.iter().zip(lons.iter()) {
-                let p = LatLon { lat, lon };
-                if !p.is_none() && self.bounds.is_none_or(|area| area.contains(&p)) { b.extend(&p); }
+        let mut add = |p: LatLon| {
+            if !p.is_none() && self.bounds.is_none_or(|area| area.contains(&p)) { b.extend(&p); }
+        };
+        for (lats, lons) in [(&self.lat, &self.lon), (&self.sp_lat, &self.sp_lon), (&self.more.u_lat, &self.more.u_lon)] {
+            for (&lat, &lon) in lats.iter().zip(lons.iter()) { add(LatLon { lat, lon }); }
+        }
+        for (s, &d) in self.street_doc.iter().enumerate() {
+            let base = if d != crate::NONE { LatLon { lat: self.lat[d as usize], lon: self.lon[d as usize] } } else { LatLon::NONE };
+            for h in self.house_off[s] as usize..self.house_off[s + 1] as usize {
+                add(self.house_pos_on(h, base));
             }
         }
         b
@@ -166,6 +172,22 @@ impl Region {
             }
         }
         nearest
+    }
+
+    /// Lower bound on the distance in metres from `p` to this region's geographic footprint (`0` if unbounded).
+    pub fn bbox_distance(&self, index: &SearchIndex, p: LatLon) -> f32 {
+        let mut best = f32::INFINITY;
+        let mut any_bounded = false;
+        for &id in &self.parts {
+            let ix = index.part(id);
+            if ix.split { continue; }
+            let Some(b) = ix.bounds else { return 0.0; };
+            if b.min.lat > b.max.lat || b.min.lon > b.max.lon { continue; }
+            any_bounded = true;
+            let clamped = LatLon { lat: p.lat.clamp(b.min.lat, b.max.lat), lon: p.lon.clamp(b.min.lon, b.max.lon) };
+            best = best.min(p.dist_m(&clamped));
+        }
+        if any_bounded { best } else { 0.0 }
     }
 
     /// Mark locality words together so "St. Gallen" and "Weil am Rhein"

@@ -1,8 +1,8 @@
 //! Behaviour of the geocoder on a small hand-made world.
 
-use kante_core::region::{AT, CH, DE};
-use kante_core::{LatLon, Station, Timetable};
-use kante_search::{build_from_raw, Hit, HitKind, PoiInfo, RawData, SearchIndex, CLASS_NATURE, CLASS_PLACE_MAJOR, CLASS_PLACE_MINOR, CLASS_POI};
+use kante_core::region::{Region, AT, CH, DE};
+use kante_core::{BBox, Feed, LatLon, Station, Timetable};
+use kante_search::{build_from_raw, build_from_raw_with, load, save_stations, Hit, HitKind, Official, PoiInfo, RawData, SearchIndex, CLASS_NATURE, CLASS_PLACE_MAJOR, CLASS_PLACE_MINOR, CLASS_POI, PLACES_FILE};
 
 fn ll(lat: f64, lon: f64) -> LatLon {
     LatLon::from_deg(lat, lon)
@@ -764,12 +764,12 @@ fn a_towns_main_station_before_its_other_stops_nearer_the_map() {
 fn with_split<R>(name: &str, count: usize, make: impl FnMut(usize) -> anyhow::Result<SearchIndex>, f: impl FnOnce(&std::path::Path) -> R) -> R {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    kante_search::save_places(&dir.join(kante_search::PLACES_FILE), count, make).unwrap();
+    kante_search::save_places(&dir.join(PLACES_FILE), count, make).unwrap();
     let out = f(&dir);
     // only the places and the stations file are left: no part or temporary file stays behind
     let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     left.sort();
-    assert_eq!(left, [kante_search::PLACES_FILE, "search.bin"]);
+    assert_eq!(left, [PLACES_FILE, "search.bin"]);
     for name in left {
         std::fs::remove_file(dir.join(name)).unwrap();
     }
@@ -777,9 +777,18 @@ fn with_split<R>(name: &str, count: usize, make: impl FnMut(usize) -> anyhow::Re
     out
 }
 
+fn build_region(region: &'static Region, bbox: BBox, raw: RawData) -> SearchIndex {
+    build_from_raw_with(&Timetable::default(), raw, &Official::for_region(region, bbox), &mut |_| {})
+}
+
+fn load_split(dir: &std::path::Path, tt: &Timetable) -> SearchIndex {
+    let st = dir.join("search.bin");
+    save_stations(&st, tt).unwrap();
+    load(&st).unwrap()
+}
+
 #[test]
 fn dach_names_and_addresses() {
-    use kante_search::{build_from_raw_with, Official};
     let tt = tt_with_stations("", &[
         ("de:11000:1", "Berlin Hbf", 52.525, 13.369, 50, true),
         ("de:09162:2", "München Hbf (tief)", 48.14, 11.56, 50, true),
@@ -787,7 +796,7 @@ fn dach_names_and_addresses() {
         ("de:123:4", "Neustadt Bf", 51.1, 13.7, 50, true),
         ("at:123:4", "Neustadt Bhf", 47.8, 16.2, 50, true),
     ]);
-    let mut off = Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 55., 16.));
+    let mut off = Official::for_region(&DE, BBox::from_deg(47., 5., 55., 16.));
     let dresden = ll(51.05, 13.73);
     off.add_address("Große Straße", "2", "01067", "Dresden", "Dresden", "DE-SN", dresden);
     let ix = build_from_raw_with(&tt, RawData::default(), &off, &mut |_| {});
@@ -825,43 +834,34 @@ fn common_street_still_finds_the_last_village() {
 
 #[test]
 fn different_postcodes_keep_same_named_streets_apart() {
-    use kante_search::{build_from_raw_with, Official};
     let mut raw = RawData::default();
     let p = ll(53.080, 8.804);
     raw.add_addr("Hauptstraße", "4", "28195", "Neustadt", p);
     raw.add_addr("Hauptstraße", "4", "01099", "Neustadt", ll(51.07, 13.75));
-    let off = Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 55., 16.));
-    let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
+    let ix = build_region(&DE, BBox::from_deg(47., 5., 55., 16.), raw);
     assert_eq!(ix.search("Hauptstr. 4 01099", Some(p), 1)[0].detail, "01099 Neustadt");
 }
 
 #[test]
 fn house_merge_radius_is_independent_of_postcode_splitting_and_country() {
-    use kante_core::region::{Region, SearchPolicy};
-    use kante_search::{build_from_raw_with, Official};
-    static SMALL_RADIUS: Region = Region {
-        search_policy: SearchPolicy { house_merge_m: 50., ..SearchPolicy::DEFAULT },
-        ..CH
-    };
+    use kante_core::region::SearchPolicy;
+    static SMALL_RADIUS: Region = Region { search_policy: SearchPolicy { house_merge_m: 50., ..SearchPolicy::DEFAULT }, ..CH };
     // Two points on one street, about 67 metres apart.
     for (region, expected) in [(&CH, 1), (&SMALL_RADIUS, 2)] {
         let p = ll(47.0, 8.0);
         let mut raw = RawData::default();
         raw.add_addr("Dorfstrasse", "3", "6000", "Dorf", p);
         raw.add_addr("Dorfstrasse", "3", "6000", "Dorf", ll(47.0006, 8.0));
-        let off = Official::for_region(region, kante_core::BBox::around(p, 500.));
-        let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
-        assert_eq!(ix.stats().houses, expected);
+        assert_eq!(build_region(region, BBox::around(p, 500.), raw).stats().houses, expected);
     }
 }
 
 #[test]
 fn house_coordinates_without_postcodes_keep_osm_postcode() {
-    use kante_search::{build_from_raw_with, Official};
     let mut raw = RawData::default();
     let p = ll(51.22, 6.77);
     raw.add_addr("Hauptstraße", "4", "40213", "Düsseldorf", p);
-    let mut off = Official::for_region(&DE, kante_core::BBox::around(p, 500.));
+    let mut off = Official::for_region(&DE, BBox::around(p, 500.));
     off.add_address("Hauptstraße", "4", "", "Düsseldorf", "", "DE-NW", ll(51.2201, 6.77));
     let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
     assert_eq!(ix.stats().houses, 1);
@@ -870,33 +870,28 @@ fn house_coordinates_without_postcodes_keep_osm_postcode() {
 
 #[test]
 fn short_street_without_postcode_keeps_map_number_and_loses_administrative_title() {
-    use kante_search::{build_from_raw_with, Official};
-    let mut off = Official::for_region(&DE, kante_core::BBox::from_deg(47., 5., 56., 16.));
+    let mut off = Official::for_region(&DE, BBox::from_deg(47., 5., 56., 16.));
     let pos = ll(54.08, 12.13);
     off.add_address("Gartenstr.", "5A", "", "Rostock, Hansestadt", "Rostock, Hansestadt", "DE-MV", pos);
     let mut raw = RawData::default();
     raw.add_addr("Gartenstraße", "5a", "18055", "Rostock", ll(54.0801, 12.13));
     let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
     let hit = &ix.search("Gartenstr. 5A 18055", None, 1)[0];
-    assert_eq!(ix.stats().houses, 1);
-    assert_eq!(hit.pos, pos);
-    assert_eq!(hit.detail, "18055 Rostock");
+    assert_eq!((ix.stats().houses, hit.pos, hit.detail.as_str()), (1, pos, "18055 Rostock"));
     assert!(hit.name.ends_with(" 5a"));
 }
 
 #[test]
 fn ranges_and_staircases_are_one_house_number() {
-    use kante_search::{build_from_raw_with, Official};
     let mut raw = RawData::default();
     let p = ll(48.22, 16.42);
     for hn in ["19", "19 - 21", "19-21/7"] {
         raw.add_addr("Dorfstraße", hn, "1220", "Wien", p);
     }
-    let off = Official::for_region(&AT, kante_core::BBox::around(p, 500.));
-    let ix = build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {});
-    assert_eq!(ix.search("Dorfstr. 19-21/7 1220", None, 1)[0].name, "Dorfstraße 19-21/7");
-    assert_eq!(ix.search("Dorfstr. 19–21 1220", None, 1)[0].name, "Dorfstraße 19 - 21");
-    assert_eq!(ix.search("Dorfstr. 19 1220", None, 1)[0].name, "Dorfstraße 19");
+    let ix = build_region(&AT, BBox::around(p, 500.), raw);
+    for (q, want) in [("Dorfstr. 19-21/7 1220", "Dorfstraße 19-21/7"), ("Dorfstr. 19–21 1220", "Dorfstraße 19 - 21"), ("Dorfstr. 19 1220", "Dorfstraße 19")] {
+        assert_eq!(ix.search(q, None, 1)[0].name, want, "{q}");
+    }
 }
 
 #[test]
@@ -909,15 +904,11 @@ fn regional_station_names_work_without_maps() {
         ("at:49:2", "Praterbrücke", 48.203, 16.435, 100, false),
         ("at:49:3", "Deißenhofergasse", 48.158, 16.279, 100, false),
     ]);
-    tt.feeds.push(kante_core::Feed { countries: vec!["at".into(), "de".into()], ..Default::default() });
+    tt.feeds.push(Feed { countries: vec!["at".into(), "de".into()], ..Default::default() });
     let ix = kante_search::build(&tt, &[], None).unwrap();
     for (q, i) in [
-        ("Cologne Hauptbahnhof", 0),
-        ("Koeln Busbahnhof", 1),
-        ("Personenbahnhof Rostock", 2),
-        ("Vienna Hbf", 3),
-        ("Prtaerbrücke", 4),
-        ("Deßienhofergasse", 5),
+        ("Cologne Hauptbahnhof", 0), ("Koeln Busbahnhof", 1), ("Personenbahnhof Rostock", 2),
+        ("Vienna Hbf", 3), ("Prtaerbrücke", 4), ("Deßienhofergasse", 5),
     ] {
         assert_eq!(ix.search(q, None, 1)[0].station, Some(i), "{q}");
     }
@@ -928,19 +919,13 @@ fn regional_station_names_work_without_maps() {
 #[test]
 fn station_abbreviations_do_not_depend_on_the_loaded_feeds() {
     assert_eq!(first(&world(), "Bern Bf").name, "Bern, Bahnhof");
-    let tt = tt_with_stations("", &[
-        ("ch:1", "Zürich HB", 47.37, 8.54, 16_000, true),
-        ("ch:2", "Stuttgart Hbf", 48.78, 9.18, 100, true),
-    ]);
+    let tt = tt_with_stations("", &[("ch:1", "Zürich HB", 47.37, 8.54, 16_000, true), ("ch:2", "Stuttgart Hbf", 48.78, 9.18, 100, true)]);
     assert_eq!(first(&build_from_raw(&tt, &RawData::default()), "Stuttgart Hauptbahnhof").station, Some(1));
 }
 
 #[test]
 fn a_town_stop_only_lifts_its_own_rail_hub() {
-    let tt = tt_with_stations("", &[
-        ("de:1", "Neustadt, Ort", 50.463, 12.334, 800, false),
-        ("de:2", "Neustadt Hauptbahnhof", 49.350, 8.141, 1200, true),
-    ]);
+    let tt = tt_with_stations("", &[("de:1", "Neustadt, Ort", 50.463, 12.334, 800, false), ("de:2", "Neustadt Hauptbahnhof", 49.350, 8.141, 1200, true)]);
     let ix = kante_search::build(&tt, &[], None).unwrap();
     assert_eq!(ix.search("Neustadt", Some(ll(50.463, 12.334)), 1)[0].id, "st:de:1");
     assert_eq!(ix.search("Neustadt", Some(ll(49.350, 8.141)), 1)[0].id, "st:de:2");
@@ -959,26 +944,22 @@ fn an_unlocated_category_prefers_the_service_to_a_namesake() {
 
 #[test]
 fn split_cache_roundtrip_and_timetable_refresh() {
-    use kante_search::{build_from_raw_with, load, save_stations, Official, PLACES_FILE};
-    let at = ll(48.2, 16.37);
-    let de = ll(52.51, 13.4);
+    let (at, de) = (ll(48.2, 16.37), ll(52.51, 13.4));
     with_split("parts", 2, |i| {
         let (region, pos, pc, state) = if i == 0 { (&DE, de, "10115", "DE-BE") } else { (&AT, at, "1010", "AT-9") };
         let mut raw = RawData::default();
         raw.add_poi("Stern", "", "Pharmacy", 40, CLASS_POI, pc, "Neustadt", pos, 4 + 4 * i as u64);
         raw.add_poi_tags("amenity:pharmacy", 10);
-        let mut off = Official::for_region(region, kante_core::BBox::around(pos, 10000.));
+        let mut off = Official::for_region(region, BBox::around(pos, 10000.));
         off.add_address("Dorfstraße", "5", pc, "Neustadt", "", state, ll(pos.lat_deg() + 0.001, pos.lon_deg()));
         Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
     }, |dir| {
         let original = std::fs::read(dir.join(PLACES_FILE)).unwrap();
-        let st = dir.join("search.bin");
         for name in ["Altstadt", "Altstadt Hbf"] {
-            save_stations(&st, &tt_with_stations("", &[("de:1:2", name, 52.51, 13.4, 100, true)])).unwrap();
-            let ix = load(&st).unwrap();
+            let ix = load_split(dir, &tt_with_stations("", &[("de:1:2", name, 52.51, 13.4, 100, true)]));
             assert_eq!(ix.search("Altstadt", None, 1)[0].name, name);
             assert!(ix.covers("de") && ix.covers("at") && !ix.covers("ch"));
-            assert!(ix.search_within("Stern", None, Some(kante_core::BBox::around(ll(47., 8.), 500.)), 3).is_empty());
+            assert!(ix.search_within("Stern", None, Some(BBox::around(ll(47., 8.), 500.)), 3).is_empty());
             assert_eq!(ix.search("Stern Österreich", None, 1)[0].pos, at);
             assert_eq!(ix.search("Stern Deutschland", None, 1)[0].pos, de);
             for pos in [de, at] {
@@ -995,9 +976,7 @@ fn split_cache_roundtrip_and_timetable_refresh() {
 
 #[test]
 fn a_swiss_street_survives_five_thousand_german_namesakes() {
-    use kante_search::{build_from_raw_with, load, save_stations, Official};
-    let ch = ll(47.37, 8.54);
-    let bremen = ll(53.076, 8.807);
+    let (ch, bremen) = (ll(47.37, 8.54), ll(53.076, 8.807));
     with_split("common", 2, |i| {
         let mut raw = RawData::default();
         let region = if i == 0 {
@@ -1011,18 +990,14 @@ fn a_swiss_street_survives_five_thousand_german_namesakes() {
             raw.add_addr("Bahnhofstraße", "3", "28195", "Bremen", bremen);
             &DE
         };
-        let off = Official::for_region(region, kante_core::BBox::from_deg(45., 5., 56., 16.));
-        Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
+        Ok(build_region(region, BBox::from_deg(45., 5., 56., 16.), raw))
     }, |dir| {
-        let st = dir.join("search.bin");
-        save_stations(&st, &Timetable::default()).unwrap();
-        let ix = load(&st).unwrap();
+        let ix = load_split(dir, &Timetable::default());
         for p in [ch, bremen] {
             for q in ["bahnhofstrasse", "bahnhofstr. 3"] {
                 let hits = ix.search(q, Some(p), 3);
                 assert!(hits.iter().any(|h| h.pos == p), "{q}: {hits:?}");
-                let area = kante_core::BBox::around(p, 2000.);
-                assert_eq!(ix.search_within(q, Some(p), Some(area), 3)[0].pos, p);
+                assert_eq!(ix.search_within(q, Some(p), Some(BBox::around(p, 2000.)), 3)[0].pos, p);
             }
         }
     });
@@ -1030,7 +1005,6 @@ fn a_swiss_street_survives_five_thousand_german_namesakes() {
 
 #[test]
 fn an_address_uses_the_town_even_when_the_street_also_names_a_town() {
-    use kante_search::{build_from_raw_with, load, save_stations, Official};
     // Multiple regions have a town called Berg and the street Am Berg.
     // The nearest one has a town beginning with the requested name.
     let near = ll(47.4, 8.5);
@@ -1041,12 +1015,9 @@ fn an_address_uses_the_town_even_when_the_street_also_names_a_town() {
         raw.add_addr("Am Berg", "7", pc, if i == 5 { "Sonnenau" } else { "Sonnenauwald" }, p);
         raw.add_addr("Andere Straße", "3", pc, "Berg", ll(p.lat_deg() + 0.001, 8.5));
         raw.add_addr("Andere Straße", "4", pc, "Sonnenau", ll(p.lat_deg() + 0.002, 8.5));
-        let off = Official::for_region(region, kante_core::BBox::around(p, 1000.));
-        Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
+        Ok(build_region(region, BBox::around(p, 1000.), raw))
     }, |dir| {
-        let st = dir.join("search.bin");
-        save_stations(&st, &Timetable::default()).unwrap();
-        let ix = load(&st).unwrap();
+        let ix = load_split(dir, &Timetable::default());
         for q in ["Am Berg 7 Sonnenau", "Sonnenau Am Berg 7"] {
             for at in [None, Some(near)] {
                 assert_eq!(ix.search(q, at, 3)[0].detail, "77777 Sonnenau", "{q} {at:?}");
@@ -1057,32 +1028,24 @@ fn an_address_uses_the_town_even_when_the_street_also_names_a_town() {
 
 #[test]
 fn platform_numbers_find_the_same_station_in_single_and_joined_indexes() {
-    use kante_core::Feed;
-    use kante_search::{load, save_stations};
     let places = || {
         let mut raw = RawData::default();
         raw.add_addr("Wankdorfstrasse", "1", "3014", "Bern", ll(46.965, 7.46));
         raw
     };
     with_split("platform", 1, |_| Ok(build_from_raw(&Timetable::default(), &places())), |dir| {
-        let rows = [
-            ("ch:1", "Bern Wankdorf", 46.9678, 7.4655, 3400, true),
-            ("de:2", "Berlin Hbf", 52.52, 13.37, 300, true),
-        ];
+        let rows = [("ch:1", "Bern Wankdorf", 46.9678, 7.4655, 3400, true), ("de:2", "Berlin Hbf", 52.52, 13.37, 300, true)];
         let check = |ix: &SearchIndex| {
             for q in ["Bern Wankdorf, Gleis 1", "Bern Wankdorf Gl. 1", "Bern Wankdorf train station platform 1"] {
-                let hits = ix.search(q, None, 10);
-                assert_eq!(hits.iter().map(|h| h.station).collect::<Vec<_>>(), [Some(0)], "{q}");
+                assert_eq!(ix.search(q, None, 10).iter().map(|h| h.station).collect::<Vec<_>>(), [Some(0)], "{q}");
             }
             assert_eq!(first(ix, "Wankdorfstrasse 1 Bern").kind, HitKind::Address);
         };
-        let st = dir.join("search.bin");
         for n in 1..=2 {
             let mut tt = tt_with_stations("", &rows[..n]);
             tt.feeds = ["ch", "delfi"][..n].iter().map(|id| Feed { id: (*id).into(), ..Default::default() }).collect();
             tt.station_feed = vec![0, 1][..n].to_vec().into();
-            save_stations(&st, &tt).unwrap();
-            check(&load(&st).unwrap());
+            check(&load_split(dir, &tt));
             check(&build_from_raw(&tt, &places()));
         }
     });
@@ -1090,29 +1053,22 @@ fn platform_numbers_find_the_same_station_in_single_and_joined_indexes() {
 
 #[test]
 fn joined_stations_keep_the_owner_and_match_the_other_name_and_town() {
-    use kante_core::{Feed, StationName, NAME_OTHER_FEED};
-    use kante_search::{load, save_stations};
+    use kante_core::{StationName, NAME_OTHER_FEED};
     with_split("feed-names", 1, |_| Ok(SearchIndex::default()), |dir| {
-        let st = dir.join("search.bin");
         let mut tt = tt_with_stations("", &[
-            ("ch:1", "Bern", 46.95, 7.4, 1000, true),
-            ("de:2", "Hauptbahnhof", 48.784, 9.18, 300, true),
-            ("de:3", "S+U Berlin Hauptbahnhof", 52.52, 13.37, 100, true),
-            ("de:4", "Berlin Hbf Nord", 52.52, 13.37, 120, true),
+            ("ch:1", "Bern", 46.95, 7.4, 1000, true), ("de:2", "Hauptbahnhof", 48.784, 9.18, 300, true),
+            ("de:3", "S+U Berlin Hauptbahnhof", 52.52, 13.37, 100, true), ("de:4", "Berlin Hbf Nord", 52.52, 13.37, 120, true),
         ]);
-        tt.feeds = vec![
-            Feed { id: "ch".into(), countries: vec!["ch".into()], ..Default::default() },
-            Feed { id: "delfi".into(), countries: vec!["de".into()], ..Default::default() },
-        ];
+        tt.feeds = vec![Feed { id: "ch".into(), countries: vec!["ch".into()], ..Default::default() }, Feed { id: "delfi".into(), countries: vec!["de".into()], ..Default::default() }];
         tt.station_feed = vec![0, 1, 1, 1].into();
         tt.station_towns = ["", "Stuttgart", "Berlin", "Berlin"].into_iter().collect();
-        tt.strings.push("Berlin Hbf");
-        tt.strings.push("Lehrter Bahnhof");
+        for s in ["Berlin Hbf", "Lehrter Bahnhof"] {
+            tt.strings.push(s);
+        }
         for name in 0..2 {
             tt.station_names.push(StationName { name, station: 2, kind: NAME_OTHER_FEED, feed: 0, pad: [0; 2] });
         }
-        save_stations(&st, &tt).unwrap();
-        let ix = load(&st).unwrap();
+        let ix = load_split(dir, &tt);
         for q in ["Stuttgart Hbf", "Hbf Stuttgart", "Hauptbahnhof Stuttgart"] {
             assert_eq!(first(&ix, q).station, Some(1), "{q}");
         }
@@ -1122,33 +1078,22 @@ fn joined_stations_keep_the_owner_and_match_the_other_name_and_town() {
             assert_eq!(ix.resolve(&h.id).unwrap().station, Some(2));
         }
         assert_eq!(ix.search("Hauptbahnhof", Some(ll(48.78, 9.18)), 1)[0].station, Some(1));
-        assert_eq!(first(&ix, "Bern").station, Some(0));
-        assert_eq!(first(&ix, "Bern Gleis 2").station, Some(0));
-        assert_eq!(first(&ix, "Bern train station platform 2").station, Some(0));
-        assert_eq!(first(&ix, "Berlin Hbf 1").station, Some(2));
+        for (q, st) in [("Bern", 0), ("Bern Gleis 2", 0), ("Bern train station platform 2", 0), ("Berlin Hbf 1", 2)] {
+            assert_eq!(first(&ix, q).station, Some(st), "{q}");
+        }
     });
 }
 
 #[test]
 fn unrelated_foreign_departures_do_not_rescale_swiss_stations() {
-    use kante_core::Feed;
-    use kante_search::{load, save_stations};
     with_split("weights", 1, |_| Ok(SearchIndex::default()), |dir| {
-        let st = dir.join("search.bin");
         let mut rows = [
-            ("ch:1", "Ortsplatz West", 47.2, 8.5, 100, true),
-            ("ch:2", "Ortsplatz Nord", 47.3, 8.5, 100, true),
-            ("ch:3", "Knoten", 47.4, 8.5, 1000, true),
-            ("de:4", "Hafen", 53.5, 10.0, 50000, true),
+            ("ch:1", "Ortsplatz West", 47.2, 8.5, 100, true), ("ch:2", "Ortsplatz Nord", 47.3, 8.5, 100, true),
+            ("ch:3", "Knoten", 47.4, 8.5, 1000, true), ("de:4", "Hafen", 53.5, 10.0, 50000, true),
         ];
-        let ranked = |tt: &Timetable| {
-            save_stations(&st, tt).unwrap();
-            load(&st).unwrap().search("Ortsplatz", None, 2).into_iter().map(|h| (h.station, h.score)).collect::<Vec<_>>()
-        };
+        let ranked = |tt: &Timetable| load_split(dir, tt).search("Ortsplatz", None, 2).into_iter().map(|h| (h.station, h.score)).collect::<Vec<_>>();
         let before = ranked(&tt_with_stations("", &rows[..3]));
-        assert_eq!(before.len(), 2);
-        assert_eq!(before[0].0, Some(0));
-        assert_eq!(before[1], (Some(1), before[0].1));
+        assert_eq!((before.len(), before[0].0, before[1]), (2, Some(0), (Some(1), before[0].1)));
         // Joining also adds departures at a Swiss hub.
         rows[2].4 += 500;
         let mut joined = tt_with_stations("", &rows);
@@ -1160,10 +1105,7 @@ fn unrelated_foreign_departures_do_not_rescale_swiss_stations() {
 
 #[test]
 fn both_sides_of_a_border_find_the_rail_hub_regardless_of_feed_order() {
-    use kante_core::{BBox, Feed};
-    use kante_search::{build_from_raw_with, load, save_stations, Official};
-    let a = ll(47.659, 9.177);
-    let b = ll(47.652, 9.169);
+    let (a, b) = (ll(47.659, 9.177), ll(47.652, 9.169));
     let mut tied = None;
     for swap in [false, true] {
         with_split("border", 2, |i| {
@@ -1173,29 +1115,20 @@ fn both_sides_of_a_border_find_the_rail_hub_regardless_of_feed_order() {
             if region.id == DE.id {
                 raw.add_addr("Kirchplatz", "5", "78462", "Seeburg", pos);
             }
-            let off = Official::for_region(region, BBox::around(a, 5000.));
-            Ok(build_from_raw_with(&Timetable::default(), raw, &off, &mut |_| {}))
+            Ok(build_region(region, BBox::around(a, 5000.), raw))
         }, |dir| {
             let mut tt = tt_with_stations("", &[
-                ("ch:1", "Grenzdorf, Bahnhof", b.lat_deg(), b.lon_deg(), 1500, false),
-                ("de:2", "Grenzdorf Bahnhof", a.lat_deg(), a.lon_deg(), 500, true),
-                ("de:3", "Seeburg Bahnhof", a.lat_deg(), a.lon_deg(), 500, true),
-                ("ch:4", "Main train station", b.lat_deg(), b.lon_deg(), 8000, false),
-                ("ch:5", "Seestadt", b.lat_deg(), b.lon_deg(), 250, true),
-                ("de:6", "Seestern", a.lat_deg(), a.lon_deg(), 3500, true),
+                ("ch:1", "Grenzdorf, Bahnhof", b.lat_deg(), b.lon_deg(), 1500, false), ("de:2", "Grenzdorf Bahnhof", a.lat_deg(), a.lon_deg(), 500, true),
+                ("de:3", "Seeburg Bahnhof", a.lat_deg(), a.lon_deg(), 500, true), ("ch:4", "Main train station", b.lat_deg(), b.lon_deg(), 8000, false),
+                ("ch:5", "Seestadt", b.lat_deg(), b.lon_deg(), 250, true), ("de:6", "Seestern", a.lat_deg(), a.lon_deg(), 3500, true),
             ]);
-            tt.feeds = vec![
-                Feed { id: "ch".into(), countries: vec!["ch".into()], ..Default::default() },
-                Feed { id: "delfi".into(), countries: vec!["de".into()], ..Default::default() },
-            ];
+            tt.feeds = vec![Feed { id: "ch".into(), countries: vec!["ch".into()], ..Default::default() }, Feed { id: "delfi".into(), countries: vec!["de".into()], ..Default::default() }];
             if swap {
                 tt.feeds.reverse();
             }
             let (ch, de) = (swap as u8, !swap as u8);
             tt.station_feed = vec![ch, de, de, ch, ch, de].into();
-            let st = dir.join("search.bin");
-            save_stations(&st, &tt).unwrap();
-            let ix = load(&st).unwrap();
+            let ix = load_split(dir, &tt);
             for c in [Some(a), Some(b), None] {
                 assert_eq!(ix.search("Grenzdorf", c, 6)[0].id, "st:de:2");
             }
@@ -1206,8 +1139,7 @@ fn both_sides_of_a_border_find_the_rail_hub_regardless_of_feed_order() {
             assert_eq!(order.len(), 2);
             assert_eq!(tied.get_or_insert(order.clone()), &order);
             for (pos, pc) in [(a, "78462"), (b, "8000")] {
-                let hits = ix.search("Marktgasse 1 Grenzdorf", Some(pos), 2);
-                assert!(hits[0].detail.contains(pc));
+                assert!(ix.search("Marktgasse 1 Grenzdorf", Some(pos), 2)[0].detail.contains(pc));
                 assert_eq!(ix.search_within("Marktgasse 1", None, Some(BBox::around(pos, 200.)), 1)[0].pos, pos);
             }
             assert_eq!(ix.search("Marktgasse 1 78462", Some(b), 1)[0].pos, a);
@@ -1215,4 +1147,38 @@ fn both_sides_of_a_border_find_the_rail_hub_regardless_of_feed_order() {
             assert_eq!(ix.search("Marktgasse 1 Grenzdorf Deutschland", Some(b), 1)[0].pos, a);
         });
     }
+}
+
+#[test]
+fn house_delta_encoding_and_poi_info_interning_roundtrip() {
+    // Two houses on one street: #1 near the street centroid (i16 delta), #99 far away (>500 m outlier table).
+    let (h1, h99) = (ll(46.9480, 7.4400), ll(46.9590, 7.4520));
+    let (p1, p2) = (ll(46.9482, 7.4405), ll(46.9485, 7.4410));
+    let mut raw = RawData::default();
+    raw.add_addr("Langgasse", "1", "3011", "Bern", h1);
+    raw.add_addr("Langgasse", "2", "3011", "Bern", ll(46.9481, 7.4401));
+    raw.add_addr("Langgasse", "99", "3011", "Bern", h99);
+    // Repeated PoiInfo + brand logo across two named POIs and two unnamed tag POIs.
+    let info = PoiInfo { website: "https://migros.ch".into(), phone: "+41 58 570 00 00".into(), opening_hours: "Mo-Sa 07:30-20:00".into(), logo: "https://upload.wikimedia.org/migros.svg".into(), ..Default::default() };
+    for (i, (name, pos)) in [("Migros A", p1), ("Migros B", p2), ("", ll(46.9486, 7.4412)), ("", ll(46.9487, 7.4414))].into_iter().enumerate() {
+        raw.add_poi(name, "", "Supermarket", 30, CLASS_POI, "3011", "Bern", pos, 100 + 4 * i as u64);
+        raw.add_poi_tags("shop:supermarket", 20);
+        raw.add_poi_info(&info, "");
+    }
+    with_split("compact-enc", 1, |_| Ok(build_from_raw(&Timetable::default(), &raw)), |dir| {
+        let ix = load_split(dir, &Timetable::default());
+        for (q, want) in [("Langgasse 1", h1), ("Langgasse 99", h99)] {
+            let h = &ix.search(q, None, 1)[0];
+            assert_eq!(h.pos, want, "{q} exact LatLon survives delta/outlier encoding");
+            assert_eq!(ix.resolve(&h.id).unwrap().pos, want, "{q} resolve");
+            assert_eq!(ix.reverse(want).unwrap().pos, want, "{q} reverse");
+        }
+        for (q, want_pos) in [("Migros A", p1), ("Migros B", p2)] {
+            let h = &ix.search(q, None, 1)[0];
+            assert_eq!(h.pos, want_pos, "{q}");
+            assert_eq!(h.info.as_deref(), Some(&info), "{q} interned PoiInfo + logo");
+        }
+        let tagged = ix.search_tags(&["shop:supermarket"], "", ll(46.9486, 7.4412), None, 200., 5);
+        assert!(tagged.iter().filter(|h| h.name.is_empty()).all(|h| h.info.as_deref() == Some(&info)), "unnamed tag POIs share interned PoiInfo + logo");
+    });
 }
