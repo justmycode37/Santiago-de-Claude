@@ -2562,5 +2562,14 @@
 "Point your camera at the stop to find your platform and vehicle.": "Pointez la caméra vers l’arrêt pour trouver votre voie et votre véhicule.",
 "New here? Want to see events and language courses near you?": "Nouveau ici ? Voulez-vous voir les événements et cours de langue près de chez vous ?",
 "The add-on is on. Settings › Add-ons switches it off.": "L’extension est activée. Vous pouvez la désactiver sous Réglages › Extensions.",
-"The add-on could not be downloaded.": "L’extension n’a pas pu être téléchargée."
+"The add-on could not be downloaded.": "L’extension n’a pas pu être téléchargée.",
+"How fast do you walk?": "À quelle vitesse marchez-vous ?",
+"Used for every walk. Not sure? Leave it on Normal.": "Vaut pour chaque trajet à pied. Pas sûr ? Laissez sur « Normal ».",
+"Question {1} of {2}": "Question {1} sur {2}",
+"Is there anything the app should plan around?": "L’application doit-elle tenir compte de quelque chose ?",
+"Switch on what applies to you. Nothing? Press Done.": "Activez ce qui vous concerne. Rien ? Appuyez sur « Terminé ».",
+"Skip": "Passer",
+"Two questions about you": "Deux questions sur vous",
+"Saved. Change it anytime in Settings.": "Enregistré. Vous pouvez le modifier à tout moment dans les réglages.",
+"Skipped. You can set this in Settings.": "Passé. Vous pouvez le régler dans les réglages."
 }

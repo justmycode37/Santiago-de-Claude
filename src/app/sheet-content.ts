@@ -43,6 +43,7 @@ import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { announce, focusOn } from '../announce.ts';
 import { LAYERS } from '../layers.ts';
+import { answersCard } from './first-answers-card.ts';
 import { rememberMode } from './time-picker.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
@@ -510,6 +511,8 @@ function listHead() {
 }
 function listBody() {
   const o = journey.options!, now = nowMs(), frag = document.createDocumentFragment();
+  const fa = answersCard(); // (the introduction's two questions, after the first journey search)
+  if (fa) frag.append(fa);
   const ob = onboardCard();
   if (ob) frag.append(ob);
   if (journey.tab === 'walk' && o.walk) {
@@ -1092,6 +1095,8 @@ function buildBody() {
   // one journey only (no list to choose from, where the card is): the card above it; the journey from on board is the
   // one, with a way to say it is the wrong vehicle
   if (optionCount() < 2) {
+    const fa = answersCard(); // (one journey and no list: the questions here)
+    if (fa) frag.append(fa);
     if (!isOnboard(journey.conn) || onboardState().kind !== 'chosen') { const ob = onboardCard(); if (ob) frag.append(ob); }
     else if (canOnboard()) frag.append(kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
   }
