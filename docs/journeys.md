@@ -613,3 +613,45 @@ The fare in the journey's footer comes from transport.opendata.ch's fare service
 timetable and names operators its own way ("SBB" where the engine says "Schweizerische Bundesbahnen SBB"), so the
 engine's rides are first found among its connections by their stops and times; only an exact match is priced.
 Without an answer the footer shows no price and the SBB ticket link still works.
+
+## On every row: how full, and the price (`src/journey-extras.ts`, `src/app/journey-row-extras.ts`)
+
+Each row of the list has a line under its third (the platform, the countdown and the changes) with up to two things.
+It wraps one under the other on a narrow row or with larger text, and is not there when it has nothing to say.
+
+**How full.** The engine's plan already carries the forecast: every call of a train ride has `occupancy`
+(opentransportdata.swiss, per class: low, medium, high, from that stop to the next; [train-formation.md](train-formation.md)
+has the source), so nothing is fetched for it, and it is the figure the 3D view shows. A ride is as full as the
+fullest call you ride on from (the boarding stop up to the one before you get off: the last call's figure is for after you
+left), a journey as its busiest ride, in the class of **the class you travel in** (`stv-class`, `src/ticket-class.ts`:
+chosen in the 3D view, 2nd by default). *Busy* is the medium forecast and *Very busy* the high one, each with an icon
+(words first, colour only helps: tang, then red; a screen reader hears "Busy, expected"). Few people and no forecast (a
+bus or tram, a train the dataset does not cover, an engine without the "occupancy" feature) say nothing. With more than
+one ride, the line's badge says which. The same chip sits by each ride's times in the journey's details. A trip's live
+answer that carries no forecast keeps the plan's. The transport.opendata.ch station board that fills the 3D view
+in for trains the engine has no forecast for is not asked for the rows: one request a ride was more than a list is worth.
+
+**The price.** The fare service's second-class price of the journey (the first class's when you travel in it, "· 1st"),
+at the traveller's rate: Half Fare when the switch in Settings › Tickets and travelcards is on, else the full fare, with
+the rate said ("CHF 25.50 · Half Fare"). There is no setting for owning a GA, so the rows do not say "GA". It is the
+same request as the footer's (one per journey, kept: the footer reads the row's answer and the reverse), and so that a
+list of many rows does not become many requests:
+
+- a row is asked about only once it is on screen (an `IntersectionObserver`, 80 px early); rows that left or were
+  cancelled are not asked;
+- at most two journeys are asked about at once (`limiter()`, each is a `connections` request, then a `fare` one);
+- a new list (another trip planned) ends the old one's requests and forgets those not started; the footer's
+  request is never held behind the rows';
+- after a 429, a server error or no connection the rows leave the service alone for a minute (half a minute for no
+  connection), then try again as rows come into sight; no price is shown for a row not asked about, and none while it is
+  waiting for its answer (the line comes in with it).
+
+When the service has no exact match (as the footer, no price), the row shows an **estimate** if the traveller has one of
+their own for the route: the fare optimizer's trip history (Settings › Tickets and travelcards, while the add-on and its
+Trip history are on) keeps the prices of trips confirmed with the same first stop and last stop; the latest of them,
+for the rate asked, is shown as "≈ CHF 28" (a screen reader says "about"). It is the price paid before, second class
+only (nothing is known of the first), and it may have been a saver ticket's; the app has no fare tables of its own, so
+nothing else is estimated. No saved price, no estimate, no price on the row.
+
+`tools/test_journey_extras.mts` tests which ride is the busiest (per class, the last call not counting), the price at
+the rate and class, the estimate and the limiter.
