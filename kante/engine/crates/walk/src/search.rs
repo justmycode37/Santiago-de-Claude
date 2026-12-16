@@ -79,19 +79,12 @@ const S_H: usize = 7;
 const SEED_FWD: u32 = u32::MAX;
 const SEED_BACK: u32 = u32::MAX - 1;
 
-/// The blocks of the search states, stored in a flat contiguous pool of [`PAGE`]-entry slices addressed through a
-/// page directory (`dir`): a search touches only the states near its start, avoiding a full-graph allocation while
-/// keeping page accesses free of per-page `Box` indirection and heap fragmentation. Unallocated pages read as zeros.
+/// Flat contiguous pool of [`PAGE`]-entry state slices addressed through `dir` (no per-page `Box` indirection).
 pub(crate) struct Pages {
-    /// Logical page -> slot index in `pool`, or `NO_NODE` if unallocated.
     dir: Vec<u32>,
-    /// Contiguous backing storage of `slot_page.len() * PAGE` state blocks.
     pool: Vec<[u32; 8]>,
-    /// Logical page index owning each slot in `pool`.
     slot_page: Vec<u32>,
-    /// Last search generation (`Scratch::gen`) that wrote each slot.
     slot_used: Vec<u32>,
-    /// The search running.
     gen: u32,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_WALK }>,
 }
@@ -106,52 +99,36 @@ const KEEP_PAGES: usize = 256;
 static ZERO: [u32; 8] = [0; 8];
 
 impl Pages {
-    fn live(&self) -> usize {
-        self.slot_page.len()
-    }
-    fn fit(&mut self, states: usize) {
-        let n = states.div_ceil(PAGE);
-        if self.dir.len() < n {
-            self.dir.resize(n, NO_NODE);
-        }
-    }
+    fn live(&self) -> usize { self.slot_page.len() }
+    fn fit(&mut self, states: usize) { let n = states.div_ceil(PAGE); if self.dir.len() < n { self.dir.resize(n, NO_NODE); } }
     fn clear(&mut self) {
-        for &p in &self.slot_page {
-            self.dir[p as usize] = NO_NODE;
-        }
+        for &p in &self.slot_page { self.dir[p as usize] = NO_NODE; }
         self.slot_page.clear();
         self.slot_used.clear();
         self.pool.clear();
         self.pool.shrink_to(0);
         self.kept.set(0);
     }
-    /// Before search `gen`: past [`KEEP_PAGES`], the pages the search before did not write are compacted away.
+    /// Before search `gen`: past [`KEEP_PAGES`], pages not written by the previous search are compacted away.
     fn start(&mut self, gen: u32) {
         if self.slot_page.len() > KEEP_PAGES {
-            let prev = self.gen;
-            let mut dst = 0usize;
+            let (prev, mut dst) = (self.gen, 0usize);
             for src in 0..self.slot_page.len() {
                 let p = self.slot_page[src] as usize;
                 if self.slot_used[src] == prev {
                     if dst != src {
-                        let (s0, d0) = (src << PAGE_BITS, dst << PAGE_BITS);
-                        self.pool.copy_within(s0..s0 + PAGE, d0);
-                        self.slot_page[dst] = p as u32;
-                        self.slot_used[dst] = prev;
-                        self.dir[p] = dst as u32;
+                        let s0 = src << PAGE_BITS;
+                        self.pool.copy_within(s0..s0 + PAGE, dst << PAGE_BITS);
+                        (self.slot_page[dst], self.slot_used[dst], self.dir[p]) = (p as u32, prev, dst as u32);
                     }
                     dst += 1;
-                } else {
-                    self.dir[p] = NO_NODE;
-                }
+                } else { self.dir[p] = NO_NODE; }
             }
             self.slot_page.truncate(dst);
             self.slot_used.truncate(dst);
             self.pool.truncate(dst << PAGE_BITS);
             let keep_cap = dst.max(KEEP_PAGES) << PAGE_BITS;
-            if self.pool.capacity() > keep_cap * 2 {
-                self.pool.shrink_to(keep_cap);
-            }
+            if self.pool.capacity() > keep_cap * 2 { self.pool.shrink_to(keep_cap); }
             self.kept.set(self.pool.len() * 32);
         }
         self.gen = gen;
@@ -174,11 +151,7 @@ impl std::ops::Index<usize> for Pages {
     #[inline]
     fn index(&self, i: usize) -> &[u32; 8] {
         let slot = self.dir[i >> PAGE_BITS];
-        if slot == NO_NODE {
-            &ZERO
-        } else {
-            &self.pool[(slot as usize) << PAGE_BITS | (i & (PAGE - 1))]
-        }
+        if slot == NO_NODE { &ZERO } else { &self.pool[(slot as usize) << PAGE_BITS | (i & (PAGE - 1))] }
     }
 }
 
@@ -187,9 +160,7 @@ impl std::ops::IndexMut<usize> for Pages {
     fn index_mut(&mut self, i: usize) -> &mut [u32; 8] {
         let p = i >> PAGE_BITS;
         let mut slot = self.dir[p];
-        if slot == NO_NODE {
-            slot = self.alloc_page(p);
-        }
+        if slot == NO_NODE { slot = self.alloc_page(p); }
         self.slot_used[slot as usize] = self.gen;
         &mut self.pool[(slot as usize) << PAGE_BITS | (i & (PAGE - 1))]
     }
@@ -378,53 +349,28 @@ pub(crate) fn hours_within(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)],
     }
     SCRATCH.with(|s| {
         s.begin(net, profile, false);
-        let gen = s.gen;
-        let speed = profile.speed_mps.max(0.05);
-        let extra = if net.jun.is_empty() { 0.0 } else { crate::net::TRANS_SLACK_S };
-        // (the bound of many_to_many_mode)
+        let (gen, speed, extra) = (s.gen, profile.speed_mps.max(0.05), if net.jun.is_empty() { 0.0 } else { crate::net::TRANS_SLACK_S });
         let bound = max_time_s * bound_slack(profile) + extra + froms.iter().map(|f| f.1 / speed + f.2).fold(0.0, f32::max);
         for (f, _, _) in froms {
-            if f.edge as usize >= g.edges.len() {
-                continue;
-            }
+            if f.edge as usize >= g.edges.len() { continue; }
             let ea = net.edge_arcs(g, f.edge);
-            for v in [ea.ia, ea.ib] {
-                if v != NO_NODE {
-                    let sv = &mut s.st[v as usize];
-                    if sv[S_STAMP] != gen {
-                        sv[S_STAMP] = gen;
-                        sv[S_DIST] = 0.0f32.to_bits();
-                        s.heap.push(0.0, v);
-                    }
-                }
+            for v in [ea.ia, ea.ib].into_iter().filter(|&v| v != NO_NODE) {
+                let sv = &mut s.st[v as usize];
+                if sv[S_STAMP] != gen { sv[S_STAMP] = gen; sv[S_DIST] = 0.0f32.to_bits(); s.heap.push(0.0, v); }
             }
         }
-        let t = &s.table;
-        let st = &mut s.st;
-        let heap = &mut s.heap;
+        let (t, st, heap) = (&s.table, &mut s.st, &mut s.heap);
         while let Some((d, u)) = heap.pop() {
-            if d > bound {
-                break;
-            }
-            if d > f32::from_bits(st[u as usize][S_DIST]) {
-                continue; // stale
-            }
+            if d > bound { break; }
+            if d > f32::from_bits(st[u as usize][S_DIST]) { continue; }
             for a in &net.arcs[net.out(u)] {
-                if a.head_block & crate::net::ARC_HOURS != 0 {
-                    out.extend(net.hours_of(a.edge()));
-                }
+                if a.head_block & crate::net::ARC_HOURS != 0 { out.extend(net.hours_of(a.edge())); }
                 let gm = t.gen_m[crate::net::gen_index(a)];
-                if !gm.is_finite() {
-                    continue;
-                }
+                if !gm.is_finite() { continue; }
                 let nd = d + a.len_m * gm + a.share as f32 * t.gen_c[a.cls as usize];
                 if nd <= bound {
                     let sv = &mut st[a.head as usize];
-                    if sv[S_STAMP] != gen || nd < f32::from_bits(sv[S_DIST]) {
-                        sv[S_STAMP] = gen;
-                        sv[S_DIST] = nd.to_bits();
-                        heap.push(nd, a.head);
-                    }
+                    if sv[S_STAMP] != gen || nd < f32::from_bits(sv[S_DIST]) { sv[S_STAMP] = gen; sv[S_DIST] = nd.to_bits(); heap.push(nd, a.head); }
                 }
             }
         }
@@ -568,13 +514,7 @@ pub(crate) fn many_to_many_mode(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f
                 if a.head_block & t.head_mask != 0 {
                     continue;
                 }
-                let tc = match row {
-                    Some(row) => match t.trans(net.jun.units_row(row, i)) {
-                        Some(tc) => tc,
-                        None => continue,
-                    },
-                    None => 0.0,
-                };
+                let Some(tc) = (match row { Some(row) => t.trans(net.jun.units_row(row, i)), None => Some(0.0) }) else { continue };
                 let c = a.cls as usize;
                 let sh = a.share as f32;
                 let (sg, sv_s) = t.slope_costs(g, a);
@@ -918,16 +858,8 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
             if st[v as usize][S_MARK] == gen {
                 for &(node, slot, k, c, fwd) in &fins {
                     if node == v {
-                        let tc = match row {
-                            Some(row) => match t.trans(net.jun.units_row(row, slot)) {
-                                Some(tc) => tc,
-                                None => continue,
-                            },
-                            None => 0.0,
-                        };
-                        if d + tc + c < best.0 {
-                            best = (d + tc + c, if fwd { 1 } else { 2 }, 0, k, u);
-                        }
+                        let Some(tc) = (match row { Some(row) => t.trans(net.jun.units_row(row, slot)), None => Some(0.0) }) else { continue };
+                        if d + tc + c < best.0 { best = (d + tc + c, if fwd { 1 } else { 2 }, 0, k, u); }
                     }
                 }
             }
@@ -943,13 +875,7 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
                 if a.head_block & t.head_mask != 0 {
                     continue;
                 }
-                let tc = match row {
-                    Some(row) => match t.trans(net.jun.units_row(row, i)) {
-                        Some(tc) => tc,
-                        None => continue,
-                    },
-                    None => 0.0,
-                };
+                let Some(tc) = (match row { Some(row) => t.trans(net.jun.units_row(row, i)), None => Some(0.0) }) else { continue };
                 let c = a.cls as usize;
                 let sh = a.share as f32;
                 let turn = from_here.map_or(0.0, |(f, p)| TurnFrame::cost(p, place(f, a.head)));

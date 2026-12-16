@@ -237,13 +237,9 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
 
     // ---- ways: the walkable ways' own attributes; closed areas with hours, and the relations' member ways
     let ways_in_graph_owned: Vec<i64>;
-    let ways_in_graph: &[i64] = if g.way_ids.len() > 1 {
-        &g.way_ids[1..]
-    } else {
+    let ways_in_graph: &[i64] = if g.way_ids.len() > 1 { &g.way_ids[1..] } else {
         let mut v: Vec<i64> = (0..g.edges.len() as u32).map(|e| g.osm_way(e)).filter(|&w| w != 0).collect();
-        v.par_sort_unstable();
-        v.dedup();
-        v.shrink_to_fit();
+        v.par_sort_unstable(); v.dedup(); v.shrink_to_fit();
         ways_in_graph_owned = v;
         &ways_in_graph_owned
     };
@@ -257,7 +253,7 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
     }
     let read_ways = |block: &osmpbf::PrimitiveBlock| {
         let mut out = WayOut { attrs: Vec::new(), kerb: Vec::new(), pieces: Vec::new() };
-        let mut lk = Lookup::new(&ways_in_graph);
+        let mut lk = Lookup::new(ways_in_graph);
         for grp in block.groups() {
             for w in grp.ways() {
                 let rels = member_of.get(&w.id());
@@ -326,36 +322,18 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
     ids.dedup();
     let coords: Vec<AtomicU64> = (0..ids.len()).into_par_iter().map(|_| AtomicU64::new(u64::MAX)).collect();
     let mut no_cross: Vec<(i32, i32)> = Vec::new();
-    pbfs.for_each_batch(
-        Section::Nodes,
-        |_, b| {
-            for v in b {
-                no_cross.extend(v);
-            }
-            Ok(())
-        },
-        |block| {
-            fn one<'a>(id: i64, lat: i32, lon: i32, mut tags: impl Iterator<Item = (&'a str, &'a str)>, lk: &mut Lookup, coords: &[AtomicU64], out: &mut Vec<(i32, i32)>) {
-                if let Some(i) = lk.find(id) {
-                    let _ = coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed);
-                }
-                if tags.any(|t| t == ("crossing", "no")) {
-                    out.push((lat, lon));
-                }
-            }
-            let mut out = Vec::new();
-            let mut lk = Lookup::new(&ids);
-            for g in block.groups() {
-                for n in g.dense_nodes() {
-                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, &mut out);
-                }
-                for n in g.nodes() {
-                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, &mut out);
-                }
-            }
-            (!out.is_empty()).then_some(out)
-        },
-    )?;
+    pbfs.for_each_batch(Section::Nodes, |_, b| { b.into_iter().for_each(|v| no_cross.extend(v)); Ok(()) }, |block| {
+        fn one<'a>(id: i64, lat: i32, lon: i32, mut tags: impl Iterator<Item = (&'a str, &'a str)>, lk: &mut Lookup, coords: &[AtomicU64], out: &mut Vec<(i32, i32)>) {
+            if let Some(i) = lk.find(id) { let _ = coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed); }
+            if tags.any(|t| t == ("crossing", "no")) { out.push((lat, lon)); }
+        }
+        let (mut out, mut lk) = (Vec::new(), Lookup::new(&ids));
+        for g in block.groups() {
+            for n in g.dense_nodes() { one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, &mut out); }
+            for n in g.nodes() { one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, &mut out); }
+        }
+        (!out.is_empty()).then_some(out)
+    })?;
     let pos = |id: i64| match ids.binary_search(&id) {
         Ok(i) => {
             let v = coords[i].load(Ordering::Relaxed);
@@ -496,12 +474,9 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
     let mut h_order: Vec<u32> = (0..hours.len() as u32).collect();
     h_order.sort_unstable_by(|&a, &b| hours[a as usize].cmp(&hours[b as usize]));
     let mut h_remap = vec![0u32; hours.len()];
-    for (new_i, &old_i) in h_order.iter().enumerate() {
-        h_remap[old_i as usize] = new_i as u32;
-    }
+    for (new_i, &old_i) in h_order.iter().enumerate() { h_remap[old_i as usize] = new_i as u32; }
     let hours: kante_core::flat::Strs = h_order.into_iter().map(|i| hours[i as usize].as_str()).collect();
-    let mut edge_hours: Vec<[u32; 2]> = Vec::new();
-    let mut edge_bits: Vec<u8> = Vec::with_capacity(per.len());
+    let (mut edge_hours, mut edge_bits) = (Vec::new(), Vec::with_capacity(per.len()));
     for (i, &(bits, h, by_area)) in per.iter().enumerate() {
         edge_bits.push(bits);
         if h != u32::MAX {

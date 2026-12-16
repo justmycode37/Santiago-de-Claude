@@ -112,16 +112,7 @@ pub struct ClipStats {
 
 /// The data blocks of `idx` in `section` in file order, `f` run on a batch of them at a time in parallel.
 fn blocks<T: Send>(idx: &PbfIndex, section: Section, mut each: impl FnMut(T) -> Result<()>, f: impl Fn(&PrimitiveBlock) -> T + Sync + Send) -> Result<()> {
-    idx.for_each_batch(
-        section,
-        |batch| {
-            for x in batch {
-                each(x)?;
-            }
-            Ok(())
-        },
-        |block| Some(f(block)),
-    )
+    idx.for_each_batch(section, |batch| { for x in batch { each(x)?; } Ok(()) }, |block| Some(f(block)))
 }
 
 fn mtype(t: &RelMemberType) -> u8 {
@@ -151,9 +142,7 @@ pub fn clip(pbf: &Path, discs: &Discs, out: &Path) -> Result<ClipStats> {
 }
 
 /// Cuts `pbf` down to `bbox`, keeping every used way and multipolygon touching `bbox` whole.
-pub fn clip_bbox(pbf: &Path, bbox: &kante_core::geo::BBox, out: &Path) -> Result<ClipStats> {
-    clip_where(pbf, |p| bbox.contains(p), out)
-}
+pub fn clip_bbox(pbf: &Path, bbox: &kante_core::geo::BBox, out: &Path) -> Result<ClipStats> { clip_where(pbf, |p| bbox.contains(p), out) }
 
 /// Cuts `pbf` down to nodes matching `contains`, keeping used ways and multipolygons whole.
 pub fn clip_where(pbf: &Path, contains: impl Fn(&LatLon) -> bool + Sync, out: &Path) -> Result<ClipStats> {
@@ -726,18 +715,13 @@ mod tests {
         let write_var = |name: &str, is_new: bool| {
             let (mut b, dy) = (BlockWriter::default(), if is_new { 0 } else { -20_000 });
             for (id, lat, lon, ts) in [
-                // Road way 10 (~300 m, above crumb pruning): nodes 1..=2
                 (1, 470_000_000, 90_000_000, &[][..]), (2, 470_000_000, 90_040_000, &[]),
-                // Footway 11 inside park (~250 m): nodes 3..=4
                 (3, 470_005_000, 90_005_000, &[]), (4, 470_005_000, 90_035_000, &[]),
-                // Park multipolygon outer ring: nodes 20..=23 (in `new` encloses footway 11; in `old` shifted south)
                 (20, 470_002_000 + dy, 90_002_000, &[]), (21, 470_002_000 + dy, 90_038_000, &[]),
                 (22, 470_008_000 + dy, 90_038_000, &[]), (23, 470_008_000 + dy, 90_002_000, &[]),
-                // Building way 200: nodes 30..=33 (node 30 shifted and different entrance tag in `old`)
                 (30, if is_new { 470_010_000 } else { 470_012_000 }, 90_010_000, &[("entrance", if is_new { "main" } else { "service" })]),
                 (31, 470_010_000, 90_012_000, &[]), (32, 470_012_000, 90_012_000, &[]), (33, 470_012_000, 90_010_000, &[]),
             ] { b.node(id, lat, lon, ts.iter().copied()); }
-            // Way 10: road with different sidewalk/kerb/hours in new vs old
             let w10: &[(&str, &str)] = if is_new { &[("highway", "residential"), ("sidewalk", "left")] } else { &[("highway", "residential"), ("sidewalk:right", "separate"), ("opening_hours", "08:00-18:00")] };
             b.way(10, [1, 2].into_iter(), w10.iter().copied());
             b.way(11, [3, 4].into_iter(), [("highway", "path")].into_iter());
@@ -757,26 +741,16 @@ mod tests {
             let e10 = (0..g.edges.len()).position(|e| g.osm_way(e as u32) == 10).expect("road way 10");
             let e11 = (0..g.edges.len()).position(|e| g.osm_way(e as u32) == 11).expect("path way 11");
             if is_new {
-                assert_eq!(attrs.edge[e10] & EA_SIDEWALK_SEPARATE, 0, "new file has no separate sidewalk");
-                assert_ne!(attrs.kerb[e10] & KB_LEFT, 0, "new file has sidewalk=left");
-                assert_eq!(attrs.kerb[e10] & KB_RIGHT, 0, "old file's sidewalk=right must not overwrite");
-                assert_ne!(attrs.edge[e11] & EA_HOURS, 0, "new file's park covers path 11");
-                assert_eq!(attrs.hours.iter().collect::<Vec<_>>(), vec!["oh:06:00-22:00"]);
+                assert_eq!((attrs.edge[e10] & EA_SIDEWALK_SEPARATE, attrs.kerb[e10] & KB_RIGHT), (0, 0), "old tags must not overwrite new");
+                assert!(attrs.kerb[e10] & KB_LEFT != 0 && attrs.edge[e11] & EA_HOURS != 0 && attrs.hours.iter().collect::<Vec<_>>() == vec!["oh:06:00-22:00"]);
             } else {
-                assert_ne!(attrs.edge[e10] & EA_SIDEWALK_SEPARATE, 0, "old file has separate sidewalk");
-                assert_eq!(attrs.edge[e11] & EA_HOURS, 0, "old file's shifted park does not cover path 11");
-                assert!(attrs.hours.iter().any(|h| h == "oh:08:00-18:00"));
+                assert!(attrs.edge[e10] & EA_SIDEWALK_SEPARATE != 0 && attrs.edge[e11] & EA_HOURS == 0 && attrs.hours.iter().any(|h| h == "oh:08:00-18:00"));
             }
-            let want_lat = if is_new { 470_010_000 } else { 470_012_000 };
-            let want_kind = if is_new { DoorKind::Main } else { DoorKind::Service };
+            let (want_lat, want_kind) = if is_new { (470_010_000, DoorKind::Main) } else { (470_012_000, DoorKind::Service) };
             let near = crate::buildings::import_buildings_near_boxes(&set, &[kante_core::geo::BBox { min: LatLon { lat: 470_009_000, lon: 90_009_000 }, max: LatLon { lat: 470_013_000, lon: 90_013_000 } }], None).unwrap();
-            assert_eq!(near.buildings.len(), 1);
-            assert_eq!(near.buildings[0].outer[0].lat, want_lat, "import_buildings_near_boxes first file wins");
+            assert_eq!((near.buildings.len(), near.buildings[0].outer[0].lat), (1, want_lat), "import_buildings_near_boxes first file wins");
             let recs = crate::buildings::extract_building_tiles(&set, None, crate::buildings::TileSpec::whole()).unwrap().take_tile((0, 0)).unwrap();
-            assert_eq!(recs.len(), 1);
-            assert_eq!(recs[0].origin.lat, want_lat, "extract_building_tiles first file wins on coords");
-            assert_eq!(recs[0].entrances.len(), 1);
-            assert_eq!(recs[0].entrances[0].kind, want_kind, "extract_building_tiles first file wins on entrance");
+            assert_eq!((recs.len(), recs[0].origin.lat, recs[0].entrances.len(), recs[0].entrances[0].kind), (1, want_lat, 1, want_kind), "extract_building_tiles first file wins");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
