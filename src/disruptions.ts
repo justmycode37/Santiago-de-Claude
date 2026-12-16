@@ -29,15 +29,16 @@ export function mergeSx(lists: readonly (readonly SituationRef[] | null | undefi
 export const journeySx = (legs: readonly Leg[]): SituationRef[] =>
   mergeSx(legs.map((l) => (l.kind.case === 'ride' ? l.kind.value.situations : null)));
 
-/** When an alert holds, as seen at `nowMs`: the period it is in ("until" its end, or `open` without one), else the
- *  next one ("from" its start); null when none is known (no periods: always). Times in ms. */
-export type SxWhen = { word: 'Until' | 'From'; at: number } | { word: 'Until further notice' } | null;
+/** When an alert holds, as seen at `nowMs`: the period it is in ("valid until" its end, or "until further notice"
+ *  without one), else the next one ("valid from" its start); null when none is known (no periods: always). Times in
+ *  ms. (The words are the translation's keys, and read before "Today", "Tomorrow" and a date alike.) */
+export type SxWhen = { word: 'Valid until' | 'Valid from'; at: number } | { word: 'Until further notice' } | null;
 export function sxWhen(periods: readonly Pick<ValidityPeriod, 'start' | 'end'>[], nowMs: number): SxWhen {
   const now = nowMs / 1000;
   const on = periods.find((p) => (p.start == null || p.start <= now) && (p.end == null || p.end >= now));
-  if (on) return on.end != null ? { word: 'Until', at: on.end * 1000 } : periods.length ? { word: 'Until further notice' } : null;
+  if (on) return on.end != null ? { word: 'Valid until', at: on.end * 1000 } : periods.length ? { word: 'Until further notice' } : null;
   const next = periods.filter((p) => p.start != null && p.start > now).sort((a, b) => a.start! - b.start!)[0];
-  return next ? { word: 'From', at: next.start! * 1000 } : null;
+  return next ? { word: 'Valid from', at: next.start! * 1000 } : null;
 }
 
 /** The box "near you" asks for: `km` around a point, [west, south, east, north] in degrees. */

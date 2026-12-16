@@ -37,10 +37,10 @@ console.log('when it holds');
 const t = (iso: string) => Date.parse(iso) / 1000;
 const now = Date.parse('2026-12-16T09:00:00Z');
 const period = (start?: number, end?: number) => create(ValidityPeriodSchema, { start, end });
-check(same(sxWhen([period(t('2026-12-15T21:00:00Z'), t('2026-12-21T04:00:00Z'))], now), { word: 'Until', at: Date.parse('2026-12-21T04:00:00Z') }), 'in a period: until its end');
+check(same(sxWhen([period(t('2026-12-15T21:00:00Z'), t('2026-12-21T04:00:00Z'))], now), { word: 'Valid until', at: Date.parse('2026-12-21T04:00:00Z') }), 'in a period: until its end');
 check(same(sxWhen([period(t('2026-12-16T04:00:00Z'))], now), { word: 'Until further notice' }), 'in an open-ended period: until further notice');
 check(same(sxWhen([period(t('2026-12-01T00:00:00Z'), t('2026-12-02T00:00:00Z')), period(t('2026-12-18T21:00:00Z'), t('2026-12-19T04:00:00Z'))], now),
-  { word: 'From', at: Date.parse('2026-12-18T21:00:00Z') }), 'between periods: from the next one');
+  { word: 'Valid from', at: Date.parse('2026-12-18T21:00:00Z') }), 'between periods: from the next one');
 check(sxWhen([], now) === null, 'no period: nothing said');
 
 console.log('near you, and the text');
