@@ -8,7 +8,8 @@
 // an open board asks (REFRESH_MS), one stop after the other, and only for the stops on show while the page is visible
 // and the list open. The countdowns are counted again from what was asked every 10 s, without the engine. With no
 // connection or an engine that does not answer, the last times stay, greyed, with their age; a stop never answered
-// shows that in grey too. Never a toast.
+// shows that in grey too. Once those are old or gone by, the timetable kept for offline use (offline-timetables.ts)
+// takes their place, greyed, with "Timetable from HH:MM — no live data". Never a toast.
 import { inputs, list, type SearchIcon, type TripField } from './search.ts';
 import { onTap, render } from './search-pins.ts';
 import { head, listRow } from './search-history-ui.ts';
@@ -23,6 +24,7 @@ import { showToast } from '../toast.ts';
 import { nowMs } from '../now.ts';
 import { KANTE_BOARD } from '../engine-departures.ts';
 import { FAV_STOPS, due, minutesTo, pick, stale, type FavDep, type FavStop } from '../favourite-stops.ts';
+import { asBoardDeparture, keptBoard, onKept, timetableLabel } from './offline-timetables.ts';
 
 /** Rows in the search list before "Show all". */
 const SHOWN = 3;
@@ -48,8 +50,22 @@ function paint(id: string) {
   const s = shown.get(id);
   if (!s) return;
   const c = live.get(id), now = nowMs();
-  const rows = c ? pick(s.stop, c.rows, now) : [];
+  let rows = c ? pick(s.stop, c.rows, now) : [];
   const old = !!c && c.at > 0 && stale(c.at, Date.now());
+  // The engine did not answer the last time it was asked, and what it said before is old or gone by: the timetable
+  // kept for offline use (offline-timetables.ts), when there is one, labelled with when it was kept
+  const failing = !!c && c.tried > c.at;
+  const keptNow = failing && (old || !rows.length) ? keptBoard(id) : null;
+  const kept = keptNow ? pick(s.stop, keptNow.deps.map((d) => favDep(asBoardDeparture(d))), now) : [];
+  if (keptNow && kept.length) {
+    rows = kept;
+    const sig = `kept${keptNow.at}|` + rows.map((d) => `${d.line}|${minutesTo(d.time, now)}`).join(',');
+    if (s.el.dataset.sig === sig) return;
+    s.el.dataset.sig = sig;
+    s.el.classList.add('stale');
+    s.el.replaceChildren(words(timetableLabel(keptNow.at), 'fav-age'), ' · ', ...deps(rows, now));
+    return;
+  }
   // (the same words again: left as they are, so that the list does not change under a finger or a screen reader)
   const sig = !c ? 'load' : !c.at ? 'none' : rows.map((d) => `${d.line}|${minutesTo(d.time, now)}`).join(',') + (old ? `|old${Math.floor((Date.now() - c.at) / 60000)}` : '') + (rows.length ? '' : 'empty');
   if (s.el.dataset.sig === sig) return;
@@ -60,7 +76,12 @@ function paint(id: string) {
   const ago = old ? [words(`${Math.max(1, Math.floor((Date.now() - c.at) / 60000))} min ago`, 'fav-age'), ' · '] : [];
   // (old, and all it knew has gone by: it does not know whether there are none, it could not ask)
   if (!rows.length) { s.el.replaceChildren(...ago, words(old ? 'Departures could not be loaded.' : 'No departures in the next hours.')); return; }
-  const out: (Node | string)[] = [...ago]; // (the age first: where the line is cut or wraps, it is the last to go)
+  // (the age first: where the line is cut or wraps, it is the last to go)
+  s.el.replaceChildren(...ago, ...deps(rows, now));
+}
+/** The departures as countdowns: "9 in 3 min · 10 in 7 min". */
+function deps(rows: FavDep[], now: number): (Node | string)[] {
+  const out: (Node | string)[] = [];
   rows.forEach((d, i) => {
     if (i) out.push(' · ');
     const min = minutesTo(d.time, now);
@@ -72,7 +93,7 @@ function paint(id: string) {
     dep.append(line, ' ', min >= 60 ? name(fmtTime(d.time)) : words(min < 1 ? 'Now' : `in ${min} min`));
     out.push(dep);
   });
-  s.el.replaceChildren(...out);
+  return out;
 }
 const paintAll = () => { for (const id of shown.keys()) paint(id); };
 
@@ -260,4 +281,6 @@ export function start() {
   });
   // back online: only what is due is asked, as at any tick (a connection that comes and goes does not make it more)
   addEventListener('online', () => { if (shown.size) watch(); });
+  // the timetable kept for offline use changed (kept anew, removed): drawn again from it where it is shown
+  onKept(paintAll);
 }
