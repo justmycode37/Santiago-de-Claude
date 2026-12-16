@@ -292,7 +292,7 @@ const IT: Words = Words {
     next_title: "Prossima fermata: {stop}",
     next_body: "Scendere a {stop} ({line}, arrivo {time})",
     cancel_title: "Corsa soppressa",
-    cancel_body: "{what}: corsa soppressa. Apra l’app per un altro collegamento.",
+    cancel_body: "{what}: corsa soppressa. Apri l’app per un altro collegamento.",
     plat_title: ["Cambio di binario", "Cambio d’imbarcadero", "Cambio di corsia"],
     nouns: ["Binario", "Imbarcadero", "Corsia"],
     plat_body: "{what}: {noun} {new} invece di {old}.",
