@@ -143,16 +143,37 @@ private val KINDS: Map<String, Triple<String, String, String>> = mapOf(
     "Cemetery" to Triple("Friedhof", "Cimetière", "Cimitero"),
 )
 
+// Classic saved station subtitles as a comma-separated list of MODE_WORD values.
+private val STATION_MODES = mapOf(
+    "Train" to Triple("Zug", "Train", "Treno"),
+    "Metro" to Triple("Metro", "Métro", "Metropolitana"),
+    "Tram" to Triple("Tram", "Tram", "Tram"),
+    "Bus" to Triple("Bus", "Bus", "Bus"),
+    "Boat" to Triple("Schiff", "Bateau", "Battello"),
+    "Funicular" to Triple("Standseilbahn", "Funiculaire", "Funicolare"),
+    "Cable car" to Triple("Seilbahn", "Téléphérique", "Funivia"),
+    "Rack railway" to Triple("Zahnradbahn", "Train à crémaillère", "Ferrovia a cremagliera"),
+    "Lift" to Triple("Lift", "Ascenseur", "Ascensore"),
+    "Ferry" to Triple("Fähre", "Bac", "Traghetto"),
+)
+
 /** [kind] in [language] ("de", "fr", "it"; region suffixes allowed), or [kind] itself for English and anything unknown. */
 internal fun localizedPlaceKind(kind: String, language: String): String {
-    val k = kind.trim()
-    val row = KINDS[k] ?: return kind
-    return when (language.lowercase(Locale.ROOT).substringBefore('-').substringBefore('_')) {
-        "de" -> row.first
-        "fr" -> row.second
-        "it" -> row.third
-        else -> kind
+    val lang = language.lowercase(Locale.ROOT).substringBefore('-').substringBefore('_')
+    if (lang != "de" && lang != "fr" && lang != "it") return kind
+    fun Triple<String, String, String>.word() = when (lang) {
+        "de" -> first
+        "fr" -> second
+        else -> third
     }
+    val k = kind.trim()
+    KINDS[k]?.let { return it.word() }
+    STATION_MODES[k]?.let { return it.word() }
+    if (',' !in k) return kind
+    // A street address may also contain commas. Only translate a complete list of modes.
+    val modes = k.split(", ")
+    if (modes.any { it !in STATION_MODES }) return kind
+    return modes.joinToString(", ") { STATION_MODES.getValue(it).word() }
 }
 
 /** A detail line ("Museum · Thun", "Town") with only a known kind at its start localized; the rest kept as it is. */

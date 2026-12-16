@@ -16,6 +16,16 @@ class PlaceKindsTest {
         assertEquals("Museo · Lugano", localizedPlaceDetail("Museum · Lugano", "it"))
     }
 
+    @Test fun stationSubtitlesFromClassicKeepTheirPlaceAndDistance() {
+        assertEquals("Treno", localizedPlaceDetail("Train", "it"))
+        assertEquals("Metropolitana, Bus · 78.5 km", localizedPlaceDetail("Metro, Bus · 78.5 km", "it-CH"))
+        assertEquals("Zug, Schiff · Lausanne", localizedPlaceDetail("Train, Boat · Lausanne", "de"))
+        assertEquals("Métro, Funiculaire", localizedPlaceDetail("Metro, Funicular", "fr"))
+        assertEquals("Train, Lausanne", localizedPlaceDetail("Train, Lausanne", "it"))
+        assertEquals("Train, Metro", localizedPlaceDetail("Train, Metro", "es"))
+        assertEquals("Rue du Train, 4", localizedPlaceDetail("Rue du Train, 4", "de"))
+    }
+
     @Test fun restaurantIsNotADiningCar() {
         assertEquals("Restaurant · Bahnhofstrasse 1, Bern", localizedPlaceDetail("Restaurant · Bahnhofstrasse 1, Bern", "de"))
         assertEquals("Ristorante · Bahnhofstrasse 1, Bern", localizedPlaceDetail("Restaurant · Bahnhofstrasse 1, Bern", "it"))

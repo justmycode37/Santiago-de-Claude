@@ -74,7 +74,7 @@ Native to Classic uses only addresses the web already reads. `ClassicHandoff.fra
 - Classic's WebView grants location to its own origin as soon as coarse permission exists.
 - A position goes to the engine only inside a request, such as a trip start. Live vehicles are asked for by map area.
 - Fare lookup sends station ids and scheduled times. A place share carries a name and a pin only. Cleartext HTTP is off.
-- Sign recognition runs on the phone. Up to five confirmed live sign readings are eligible for the next station view for two minutes. The indoor tracker requires a recent, accurate fix near that station to use them. It can compare a line and destination against cached departures. Neither camera frames nor sign text are uploaded by this flow.
+- Sign recognition runs on the phone. The camera loads ONNX Runtime when processing frames. Its automatic telemetry provider is removed and telemetry is disabled on the runtime environment. Up to five confirmed live sign readings are eligible for the next station view for two minutes. The indoor tracker requires a recent, accurate fix near that station to use them. It can compare a line and destination against cached departures. Neither camera frames nor sign text are uploaded by this flow.
 
 ## Data sources
 
@@ -100,6 +100,7 @@ sensor accuracy or alarm delivery in Doze.
 
 - [x] On an empty Android 17 profile, skip the demo, select Brisk and fewer stairs, search for Bern, deny location and plan from Thun manually. The live RE 1 and S1 appeared.
 - [x] Update over the earlier 0.2.500805 wrapper retained Bern, the 5.5 km/h walking speed and fewer-stairs preference
+- [x] A separate direct upgrade from 0.2.500805 retained Italian, Lausanne, 4 km/h and wheelchair routing. Android kept the original installation time and application ID. The app opened the map without repeating the introduction.
 - [x] Open a native saved train in Classic and change the newcomer setting there. Returning to native shows the new setting
 - [x] Plan and save Bern to Zürich HB, see delay and platform change, open the coach order and view the train in Bern’s 3D model
 - [x] Compare the 297 m, four-minute walk from Bern to platform 8 against the same connection in Classic. Read the French underpass directions, select coach 5 in 3D, play the walk from platform 12 and check the arrival cue for sector C
@@ -126,7 +127,8 @@ sensor accuracy or alarm delivery in Doze.
 - [x] Turn on airplane mode and turn off Wi-Fi during IC 1 guidance, keep the itinerary and the time of the last live answer, then recover live times on reconnection
 - [x] Change the font scale, enable dark mode and replay the introduction
 - [x] Rotate the Bern–Zürich results with IC 81 selected. Both pins and the whole route are visible below the landscape search fields. Rotate back and check that the 19:00 selection remains.
-- [ ] Check 3D terrain, 3D stations and the AR camera on a device without Vulkan
+- [x] Enable the AR camera after updating, allow access once and check that the on-device vehicle detector processes emulator camera frames. Verify that the saved Lausanne station displays “Treno” in Italian.
+- [ ] Check 3D terrain, 3D stations and the AR camera on a physical device without Vulkan
 - [x] Change bundled languages. Search for Spanish, check that the app asks for consent to Google Translate and cancel. English stays selected.
 - [ ] Verify live machine translation with an opted-in non-bundled language
 - [x] Turn off search history and check that the two recent shortcuts disappear. Clear history, turn it back on and visit Classic. Both views retain Bern and two bookmarked trains. The three built-in shortcuts remain.
