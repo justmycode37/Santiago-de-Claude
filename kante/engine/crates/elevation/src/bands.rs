@@ -39,15 +39,6 @@ pub(crate) fn block_unkey(across: u64, k: u64) -> (u32, u32) {
     (((b % across) as u32) * 8 + bit % 8, ((b / across) as u32) * 8 + bit / 8)
 }
 
-/// Look up pixel key `k` in a sparse 8×8 block store given the block's array index `i`.
-#[inline]
-pub(crate) fn block_get(i: Option<usize>, masks: &[u64], first: &[u32], values: &[f32], k: u64) -> Option<f32> {
-    let i = i?;
-    let m = masks[i];
-    let bit = k & 63;
-    (m >> bit & 1 == 1).then(|| values[first[i] as usize + (m & ((1u64 << bit) - 1)).count_ones() as usize])
-}
-
 /// Collects the pixels the heights asked for read (those of them in `within`).
 pub(crate) struct Collect<F> {
     pub keys: Mutex<Vec<u64>>,
@@ -340,13 +331,15 @@ pub(crate) struct Parts {
     w: Option<[BufWriter<File>; 4]>,
     /// Bytes of a block's number: 4 (the Swiss store's are `u32`) or 8.
     block_bytes: usize,
+    /// When true, heights are written as `i16` half-metres (2 bytes); otherwise `f32` metres (4 bytes).
+    half_metres: bool,
     /// The block being written: its number and which of its pixels are kept.
     block: Option<(u64, u64)>,
     values: u64,
 }
 
 impl Parts {
-    pub fn new(store: &Path, block_bytes: usize) -> Result<Parts> {
+    pub fn new(store: &Path, block_bytes: usize, half_metres: bool) -> Result<Parts> {
         if let Some(dir) = store.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -360,7 +353,7 @@ impl Parts {
             Ok(BufWriter::with_capacity(1 << 20, f))
         };
         let w = [open(&paths[0])?, open(&paths[1])?, open(&paths[2])?, open(&paths[3])?];
-        Ok(Parts { paths, w: Some(w), block_bytes, block: None, values: 0 })
+        Ok(Parts { paths, w: Some(w), block_bytes, half_metres, block: None, values: 0 })
     }
 
     /// Pixel `k` (after those written before) and its height.
@@ -376,7 +369,12 @@ impl Parts {
             self.block = Some((b, 0));
         }
         self.block.as_mut().expect("begun").1 |= 1 << (k & 63);
-        self.w.as_mut().expect("open")[3].write_all(&v.to_ne_bytes())?;
+        let vw = &mut self.w.as_mut().expect("open")[3];
+        if self.half_metres {
+            vw.write_all(&<i16 as crate::store::StoredHeight>::encode(v).to_ne_bytes())?;
+        } else {
+            vw.write_all(&v.to_ne_bytes())?;
+        }
         self.values += 1;
         Ok(())
     }
@@ -410,7 +408,8 @@ impl Parts {
             w.flush()?;
         }
         let p = &self.paths;
-        io::save_from_files(path, schema, &[(&p[0], self.block_bytes), (&p[1], 8), (&p[2], 4), (&p[3], 4)], |at| {
+        let value_bytes = if self.half_metres { 2 } else { 4 };
+        io::save_from_files(path, schema, &[(&p[0], self.block_bytes), (&p[1], 8), (&p[2], 4), (&p[3], value_bytes)], |at| {
             Head { source, grid, blocks: at[0], masks: at[1], first: at[2], values: at[3] }
         })
     }

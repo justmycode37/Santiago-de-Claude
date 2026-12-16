@@ -265,6 +265,7 @@ fn run_bands<S: BandSource>(
     graph: &WalkGraph,
     kept: &Path,
     block_bytes: usize,
+    half_metres: bool,
     area: &Area,
     log: &mut dyn FnMut(String),
 ) -> Result<(Sums, Parts, S::Grid)> {
@@ -274,7 +275,7 @@ fn run_bands<S: BandSource>(
     'model: loop {
         let grid = src.grid();
         let bands = Bands::new(graph, S::rows(grid), |p| S::pos(grid, p), area, || graph.nodes.release());
-        let mut parts = Parts::new(kept, block_bytes)?;
+        let mut parts = Parts::new(kept, block_bytes, half_metres)?;
         let mut sums = Sums::default();
         for b in 0..bands.len() {
             let keys = bands.keys(graph, b, |within, pts| src.keys_in(grid, within, pts));
@@ -406,7 +407,7 @@ fn lv95(
         },
     };
     let mut src = Lv95Src { old: old.as_ref(), local: local.as_ref(), remote, url, init_grid };
-    let (sums, parts, grid) = run_bands(&mut src, graph, terrain_path, 4, &Area::Everywhere, log)?;
+    let (sums, parts, grid) = run_bands(&mut src, graph, terrain_path, 4, false, &Area::Everywhere, log)?;
     let dem = local.as_ref().or(src.remote.as_ref());
     let source = dem.map(|d| d.identity()).or(store::usable(old.as_ref(), dem).map(|o| o.source.clone())).unwrap_or_default();
     log(format!(
@@ -535,7 +536,7 @@ fn terrarium(
         None
     };
     let mut src = MercSrc { old: old.as_ref(), tiles, before, area, open };
-    let (sums, parts, grid) = run_bands(&mut src, graph, kept_path, 8, area, log)?;
+    let (sums, parts, grid) = run_bands(&mut src, graph, kept_path, 8, true, area, log)?;
     let tiles = src.tiles.take();
     drop(src);
     let source = tiles

@@ -368,3 +368,49 @@ fn hop_max_pops_scales_for_long_dach_hops() {
     assert_eq!(m.hops, m2.hops);
     assert_eq!(m.pts, m2.pts);
 }
+
+/// The detour length cap rejects pathological multi-kilometre loops (even along a discounted route relation)
+/// while preserving normal curved or serpentine tracks.
+#[test]
+fn detour_cap_rejects_huge_loops_and_keeps_curved_tracks() {
+    let (ox, oy) = (1000.0, 1000.0);
+    // Case 1: Stops A=(0,0) and B=(1000,0) (straight = 1 km, cap = 5*1 + 6 = 11 km), connected via a
+    // multi-edge smooth ~14 km U-loop (every junction bend < 60°, well within Rail's 100° turn limit,
+    // and along the pattern's own route relation so ON_LINE = 0.4 would pass the time budget without
+    // the metre cap).
+    let loop_pts = vec![
+        [ox, oy],
+        [ox, oy + 3000.0],
+        [ox - 1500.0, oy + 5000.0],
+        [ox + 500.0, oy + 6200.0],
+        [ox + 2500.0, oy + 5000.0],
+        [ox + 1000.0, oy + 3000.0],
+        [ox + 1000.0, oy],
+    ];
+    let loop_net = from_parts(
+        &loop_pts,
+        &[
+            (RAIL, BOTH, "", vec![0, 1, 2]),
+            (RAIL, BOTH, "", vec![2, 3, 4]),
+            (RAIL, BOTH, "", vec![4, 5, 6]),
+        ],
+        &[(RK_TRAIN, "RE1", vec![0, 1, 2])],
+    );
+    let m_loop = run(&loop_net, Mode::Rail, "RE1", &[stop(ox, oy + 100.0, ""), stop(ox + 1000.0, oy + 100.0, "")]);
+    assert_eq!(m_loop.hops, vec![HOP_STRAIGHT], "14 km loop on a 1 km hop must be rejected by detour cap");
+
+    // Case 2: Stops A=(0,0) and B=(2000,0) (straight = 2 km, cap = 5*2 + 6 = 16 km), connected by a smooth
+    // curved/serpentine track ~4.5 km long (2.25x straight line): must stay matched on the network.
+    let curve_pts = vec![
+        [ox, oy],
+        [ox + 400.0, oy + 1100.0],
+        [ox + 1000.0, oy + 1600.0],
+        [ox + 1600.0, oy + 1100.0],
+        [ox + 2000.0, oy],
+    ];
+    let curve_net = from_parts(&curve_pts, &[(RAIL, BOTH, "", vec![0, 1, 2, 3, 4])], &[(RK_TRAIN, "RE1", vec![0])]);
+    let m_curve = run(&curve_net, Mode::Rail, "RE1", &[stop(ox, oy, ""), stop(ox + 2000.0, oy, "")]);
+    assert_eq!(m_curve.hops, vec![HOP_LINE], "normal 2.25x curved track must be preserved");
+    let len_m: f32 = m_curve.pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum();
+    assert!(len_m > 3500.0 && len_m < 5000.0, "expected curved track length ~4 km, got {len_m} m");
+}

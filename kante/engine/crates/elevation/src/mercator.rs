@@ -6,18 +6,17 @@
 //! Terrarium: height = R × 256 + G + B / 256 − 32768 metres (exact in an `f32`). Pixels are areas: the centre of
 //! pixel (c, r) of the world at zoom z is at ((c + ½) / W, (r + ½) / W) of the world's width W = tile × 2^z.
 
-use crate::bands::{block_get, block_key, block_unkey, fill_keys, Filled};
-use crate::dem::Terrain;
+use crate::bands::{block_key, block_unkey, fill_keys, Filled};
 use crate::pmtiles::{Archive, Bytes, TILE_PNG, TILE_WEBP};
+use crate::store::{BlockStore, HeightGrid};
 use anyhow::{bail, Context, Result};
-use kante_core::flat::Arr;
 use kante_core::LatLon;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-pub const MERC_SCHEMA: &str = "terrain-merc-v1";
+pub const MERC_SCHEMA: &str = "terrain-merc-v2";
 /// Tiles fetched at once (each a range request of some 200–400 kB).
 const FETCH_THREADS: usize = 6;
 /// Tiles decoded at once (1 MB each as heights).
@@ -66,14 +65,10 @@ impl MercGrid {
     /// Bilinear between the four pixels around `p` (the valid ones where some are missing).
     pub fn height(&self, p: &LatLon, value: impl Fn(u32, u32) -> f32) -> f32 {
         let (x, y) = self.pixel(p);
-        let Some(px) = self.corners((x, y)) else {
-            return f32::NAN;
-        };
-        let fx = (x - x.floor()) as f32;
-        let fy = (y - y.floor()) as f32;
+        let Some(px) = self.corners((x, y)) else { return f32::NAN };
+        let (fx, fy) = ((x - x.floor()) as f32, (y - y.floor()) as f32);
         let w = [(1.0 - fx) * (1.0 - fy), fx * (1.0 - fy), (1.0 - fx) * fy, fx * fy];
-        let mut s = 0f32;
-        let mut ws = 0f32;
+        let (mut s, mut ws) = (0f32, 0f32);
         for (p, w) in px.into_iter().zip(w) {
             let h = value(p.0, p.1);
             if crate::dem::valid(h) {
@@ -211,70 +206,25 @@ impl Tiles {
     }
 }
 
-/// Heights of some pixels of a [`MercGrid`] model.
-#[derive(Default, Serialize, Deserialize)]
-pub struct MercStore {
-    /// The model's [`Tiles::identity`].
-    pub source: String,
-    pub grid: MercGrid,
-    /// Blocks with pixels kept ([`MercGrid::key`] >> 6), ascending; which of their pixels are kept; where the first
-    /// one's value is in `values`.
-    blocks: Arr<u64>,
-    masks: Arr<u64>,
-    first: Arr<u32>,
-    values: Arr<f32>,
-}
-
-impl MercStore {
-    pub fn len(&self) -> usize {
-        self.values.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.values.is_empty()
-    }
-
+impl HeightGrid for MercGrid {
     #[inline]
-    fn get_key(&self, k: u64) -> Option<f32> {
-        block_get(self.blocks.binary_search(&(k >> 6)).ok(), &self.masks, &self.first, &self.values, k)
+    fn pixel_key(&self, col: u32, row: u32) -> u64 {
+        self.key(col, row)
     }
-
     #[inline]
-    pub fn get(&self, col: u32, row: u32) -> Option<f32> {
-        self.get_key(self.grid.key(col, row))
-    }
-
-    #[cfg(test)]
-    fn from_keys(source: String, grid: MercGrid, keys: impl Iterator<Item = (u64, f32)>) -> MercStore {
-        let mut s = MercStore { source, grid, ..Default::default() };
-        for (k, v) in keys {
-            let b = k >> 6;
-            if s.blocks.last() != Some(&b) {
-                s.blocks.push(b);
-                s.masks.push(0);
-                s.first.push(s.values.len() as u32);
-            }
-            *s.masks.last_mut().expect("pushed") |= 1 << (k & 63);
-            s.values.push(v);
-        }
-        s
+    fn height_at(&self, p: &LatLon, value: impl Fn(u32, u32) -> f32) -> f32 {
+        self.height(p, value)
     }
 }
 
-impl Terrain for MercStore {
-    fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
-        pts.par_iter().map(|p| self.grid.height(p, |c, r| self.get(c, r).unwrap_or(f32::NAN))).collect()
-    }
-
-    /// Lets the pages of its file read so far go ([`kante_core::flat::Mapping::release`]).
-    fn release(&self) {
-        self.values.release();
-    }
-}
+/// Heights of some pixels of a [`MercGrid`] model, stored as `i16` half-metres (0.5 m resolution,
+/// covering `-16,383.5 m..=+16,383.5 m`, `i16::MIN` = NaN, lossless on DE/AT Terrarium heights).
+pub type MercStore = BlockStore<MercGrid, u64, i16>;
 
 /// The store kept, when it is of the model `tiles` are (or there are none).
 pub(crate) fn usable<'a>(old: Option<&'a MercStore>, tiles: Option<&Tiles>) -> Option<&'a MercStore> {
-    old.filter(|o| tiles.is_none_or(|t| o.source == t.identity() && o.grid == t.grid))
+    let id = tiles.map(|t| (t.identity(), t.grid));
+    BlockStore::usable(old, id.as_ref().map(|(s, g)| (s.as_str(), g)))
 }
 
 /// The heights of pixels `keys` (ascending): from `old` when it is of the same model, the others read from `tiles`.
@@ -304,6 +254,7 @@ pub(crate) fn fill(keys: &[u64], old: Option<&MercStore>, tiles: Option<&Tiles>)
 pub(crate) mod tests {
     use super::*;
     use crate::bands::Collect;
+    use crate::dem::Terrain;
 
     /// A store of exactly the pixels `keys` (ascending): from `old` when it is of the same model, the others read from
     /// `tiles`.
@@ -350,7 +301,8 @@ pub(crate) mod tests {
     #[test]
     fn heights_from_an_archive_and_from_the_store_agree() {
         let size = 16;
-        let f = |tx: u32, ty: u32| move |c: u32, r: u32| 400.0 + (tx * size + c - 16_000) as f32 * 0.25 + (ty * size + r - 11_200) as f32 * 1.5 + 0.0078125;
+        // Multiples of 0.5 m (like real DE/AT Terrarium heights) roundtrip bit-for-bit in `i16` half-metres.
+        let f = |tx: u32, ty: u32| move |c: u32, r: u32| 400.0 + (tx * size + c - 16_000) as f32 * 0.5 + (ty * size + r - 11_200) as f32 * 1.5;
         let tiles: Vec<_> = [(1000, 700), (1001, 700), (1000, 701)]
             .iter()
             .map(|&(x, y)| ((11u8, x, y), webp(size, f(x, y))))
@@ -396,5 +348,16 @@ pub(crate) mod tests {
         // kept again from the store, nothing read
         let (_, m2, ch2) = make(&keys, Some(&store), Some(&t)).unwrap();
         assert_eq!((m2.kept, m2.read, ch2), (store.len(), 0, false));
+        // Negative heights, high altitudes, sub-half-metre rounding (<= 0.25 m), NaN sentinel, and Terrarium nodata.
+        let samples = [(0u32, -430.5f32), (1, 0.0), (2, 8848.5), (3, 512.37), (4, f32::NAN), (5, -32768.0)];
+        let mut sk: Vec<_> = samples.iter().map(|&(c, h)| (g.key(c, 0), h)).collect();
+        sk.sort_by_key(|x| x.0);
+        let s = MercStore::from_keys("test".into(), g, sk.into_iter());
+        assert_eq!(s.get(0, 0), Some(-430.5));
+        assert_eq!(s.get(1, 0), Some(0.0));
+        assert_eq!(s.get(2, 0), Some(8848.5));
+        assert!((s.get(3, 0).unwrap() - 512.37).abs() <= 0.25);
+        assert!(s.get(4, 0).unwrap().is_nan(), "NaN must round-trip as NaN, not sea-level 0.0");
+        assert!(!crate::dem::valid(s.get(5, 0).unwrap()), "Terrarium nodata -32768.0 must stay invalid");
     }
 }
