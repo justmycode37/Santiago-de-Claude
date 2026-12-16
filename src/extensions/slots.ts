@@ -8,7 +8,7 @@ import type { JourneyStep } from '../app/journey-steps.ts';
 import type { SearchCategory } from '../app/categories.ts';
 import type { MapGroupKey } from '../map-layers.ts';
 import type { Theme } from '../theme.ts';
-import type { TicketFare } from '../pricing-history.ts';
+import type { TicketQuote } from '../journey-extras.ts';
 import type { Fix } from '../gps-filter.ts';
 import type { Journey, JourneyOptions } from '../engine-journey.ts';
 import type { JourneyDest, JourneyOrigin } from '../app/state.ts';
@@ -28,8 +28,9 @@ export interface PlatformViewArgs {
 export interface JourneyPlanned { req: number; steps: JourneyStep[] }
 /** The trip as the fare row prices it (app/journey-actions.ts). */
 export interface FareTrip { from: string; to: string; departure: string | null; rides: (string | null)[][] }
-/** What the journey's fare row gets: the trip, whether there is a ticket link, and the fare service's quote. */
-export interface FareRowArgs { trip: FareTrip; hasTicket: boolean; quote: Promise<TicketFare | null> }
+/** What the journey's fare row gets: the trip, whether there is a ticket link, and the fare service's quote (second
+ *  class, and the first's when it priced it). */
+export interface FareRowArgs { trip: FareTrip; hasTicket: boolean; quote: Promise<TicketQuote | null> }
 /** The trip whose journeys the list shows (sheet-content.ts listBody()): the plan's start and end, its time, and the
  *  journeys on offer (one object for as long as the list is that plan's). */
 export interface JourneyTrip { origin: JourneyOrigin; dest: JourneyDest; query: JourneyQuery; options: JourneyOptions }

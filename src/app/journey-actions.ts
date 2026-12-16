@@ -17,7 +17,8 @@ import { journey, searchState, sheet, tracking } from './state.ts';
 import { linkPage, shareRecord, sharedJourneyUrl, shortShareUrl, type SharedJourney } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
 import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
-import { FareTrouble, fareRequests, ticketAmount, ticketMoney, type TicketQuote } from '../journey-extras.ts';
+import { FareTrouble, fareRequests, rowPrice, ticketAmount, ticketMoney, type TicketQuote } from '../journey-extras.ts';
+import { CLASS_KEY } from '../ticket-class.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 import { followOpened, stepLayer } from './journey-nav.ts';
@@ -369,15 +370,15 @@ export function fareRow(hasTicket: boolean): FareRow | null {
   summary.id = 'journeyFareSummary';
   let fare: TicketQuote | null = null;
   const show = () => {
-    const reduced = PRICING_HISTORY.profile().hasHalfFare === true;
-    const amount = fare?.[reduced ? 'halfFare' : 'fare'];
+    // at the traveller's rate, in the class they ride in (as the journey's row: journey-row-extras.ts)
+    const price = rowPrice(fare, PRICING_HISTORY.profile().hasHalfFare === true, CLASS_KEY.get());
     // no fare known: the ticket button is enough
-    summary.replaceChildren(...(ticketAmount(amount) ? [
-      h('span', 'ticket-fare-price', ticketMoney(amount)),
+    summary.replaceChildren(...(price ? [
+      h('span', 'ticket-fare-price', ticketMoney(price.amount)),
       h('span', 'sr-only', ', '), // (read "CHF 20.80, Full fare", not "CHF 20.80Full fare")
-      h('span', 'ticket-fare-rate', reduced ? 'Half Fare' : 'Full fare', h('span', 'ticket-fare-class', ' · 2nd class')),
+      h('span', 'ticket-fare-rate', price.half ? 'Half Fare' : 'Full fare', h('span', 'ticket-fare-class', price.cls === 1 ? ' · 1st class' : ' · 2nd class')),
     ] : []));
-    summary.title = ticketAmount(amount) ? 'Standard second-class fare' : '';
+    summary.title = price ? (price.cls === 1 ? 'Standard first-class fare' : 'Standard second-class fare') : '';
   };
   show();
   quote.then((result) => { fare = result; if (result && summary.isConnected) show(); });

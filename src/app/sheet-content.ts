@@ -27,6 +27,7 @@ import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, k
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
 import { copyFor, planChanged, type JourneyCopy } from './journey-copy.ts';
 import { observeRows, rideCrowdChip, rowContext, rowExtras, watchRow, type RowContext } from './journey-row-extras.ts';
+import { CLASS_KEY } from '../ticket-class.ts';
 import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, startJourney, tripKey, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, refineJourney, rowSteps } from './routing.ts';
@@ -1227,6 +1228,15 @@ export function start() {
     if (!ticketFoot?.bar.isConnected) return;
     renderFoot();
     ticketFoot?.refresh?.();
+  });
+  // the class travelled in changed (the 3D view's choice): the rows' crowding and prices, a ride's crowding and the
+  // fare row follow
+  CLASS_KEY.onChange(() => {
+    if (journey.list) refreshList();
+    else if (journey.conn) {
+      queueSheet();
+      if (ticketFoot?.bar.isConnected) ticketFoot.refresh?.();
+    }
   });
   // an add-on came or went: its buttons come or go in the journey on show
   SLOTS.onChange(['journey.stepViews', 'journey.actions', 'journey.fare', 'journey.optionRows', 'journey.ends', 'journey.span'], () => { if (journey.conn) queueSheet(true); });
