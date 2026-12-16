@@ -414,6 +414,10 @@ console.log('5. on the walk on to a stop with no platform number: the live line 
   const live = shown('.jhead-act .jrow-act').join(' | ');
   check(S.tracking.track?.i === 1 && live.includes(STOP) && / m /.test(live), `it counts the metres to the stop, by its name (${live})`);
   noStop('counted to');
+  // (index.html .live-lead: a flex row with gaps, the words and the name one item of it beside the badge)
+  const lead = journeyEl.querySelectorAll('.jhead-act .live-lead');
+  check(lead.length === 1 && lead[0].childNodes.length === 2 && lead[0].childNodes[0].textContent.includes(STOP),
+    `the metres and the stop one item beside the badge (${lead.map((e) => e.childNodes.length).join()} items)`);
   check(live.includes(`${tr('{1} m to').replace('{1} ', '')} ${STOP}`), '"{1} m to" from the app\'s own German, the name after it');
 }
 

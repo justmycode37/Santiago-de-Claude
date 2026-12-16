@@ -136,7 +136,8 @@ export function liveParts(now: number): LiveLine | null {
     const r = st.nextRide;
     // (a place's name as written: never sent to the page's translation, translate.ts NAMES)
     if (st.final || !r) return { kind: 'gps', parts: st.toName ? [`${fmtDist(left)} to `, h('b', 'stop-name', st.toName)] : [`${fmtDist(left)} to your destination`] };
-    const where = boardIn(r, left < 30 ? 'At ' : `${fmtDist(left)} to `, ' ·');
+    // (the words and the name one item beside the badge: index.html .live-lead, a flex row with gaps)
+    const where = h('span', null, boardIn(r, left < 30 ? 'At ' : `${fmtDist(left)} to `, ' ·'));
     const hr = left >= 30 ? hurry(left, r, now, st.reroute && st.reroute.sPerM, stayS) : null;
     return { kind: 'gps', rest: hr ? hr.text : '', restLevel: hr && hr.level,
       parts: [h('span', 'live-lead', where, kBadge(r.s.line)), ` ${leaves(r.t0!, now, r.s)}`, lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };

@@ -320,10 +320,10 @@ function viaThere(steps: JourneyStep[], a: { i: number; end: boolean }, p: { i: 
   const km = p.kmIn != null ? stepKm(steps[a.i]) : 0; // (a step with no line to follow says nothing of where you are on it)
   return km > 0 && p.kmIn! >= km - 0.03;
 }
-/** Whether `p` (journeyProgress()) is past the via: its change over, the ride boarded there moved off it (as the live
- *  line counts the stops: 30 m on), the ride or the walk that takes you there over and the stay there too (the walk
- *  on from it waiting for it: now), or, passed seated, its stop reached (within 30 m). A journey that does not go
- *  through it is not past it. */
+/** Whether `p` (where GPS has you on the trip: tracking.ts viaForReplan(), the live line's own) is past the via: its
+ *  change over, the ride boarded there moved off it (as the live line counts the stops: 30 m on), the ride or the walk
+ *  that takes you there over and the stay there too (the walk on from it waiting for it: now), or, passed seated, its
+ *  stop reached (within 30 m). A journey that does not go through it is not past it. */
 export function viaBehind(steps: JourneyStep[], station: string | undefined, p: { i: number; kmIn: number } | null, now = nowMs()): boolean {
   const v = viaStep(steps, station);
   if (!v || !p) return false;

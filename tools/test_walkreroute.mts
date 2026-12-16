@@ -805,9 +805,9 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
 }
 
 {
-  console.log('the live line on the walk to a via station with no line to follow: the stay counted once GPS has you near it');
-  // walk (no line) to the station st:a, there at T+10, a 30 min stay, the ride from it at T+45; GPS 20 m from the station
-  // at T+100+20: the walk's "end" says nothing (no line), being within 30 m of it does (as a Replan counts it)
+  console.log('the live line on the walk to a via station, short of the walk\'s end: the stay counted once GPS has you near it');
+  // a 100 m walk to the station st:a (20 m past the walk's end), there at T+10, a 30 min stay, the ride from it at T+45;
+  // GPS at T+20, 40 m short of the walk's end (not there by the walk), 20 m from the station: there (as a Replan counts it)
   const T = 1_800_000_000_000 + 100 * 60000, MIN = 60000, here = at(0, 0), station = at(0, 20);
   const ride = { type: 'ride', s: { stops: [{ quay: { stationId: 'st:a' } }, { quay: { stationId: 'st:b' } }], from: { quay: { stationId: 'st:a' }, dep: (T + 45 * MIN) / 1000 },
     to: { quay: { stationId: 'st:b' } }, line: { name: 'S1' }, legs: [] }, t0: T + 45 * MIN, t1: T + 60 * MIN, path: [] };

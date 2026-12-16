@@ -528,13 +528,13 @@ export function journeyProgress(): TripPlace | null {
   }
   return journey.steps.length ? timeProgress() : null;
 }
+/** Whether `here` is at the via: within 30 m of it (a sign you are there: journey-steps.ts viaThere()). */
+export const nearVia = (here: LngLat | null | undefined) => !!here && !!journey.via && distKm(here, journey.via.lngLat) < 0.03;
 /** The via a trip planned again from where you are goes through (a Replan: live-line.ts replan(); a journey from on
  *  board: pill.ts): viaAhead() from where GPS following you has you on the trip (off the route, or maybe off it: where
  *  a fix within its reach last had you), never the timetable's guess; GPS not on the trip (a picked start not left):
  *  journey.via as it is, nothing to go by. `reached`: at a via place (not a station), its stay running (viaReached()):
  *  a trip from there cannot go through it, the engine takes no via place where a trip starts. `onBoard`: for viaOnBoard(). */
-/** Whether `here` is at the via: within 30 m of it (a sign you are there: journey-steps.ts viaThere()). */
-export const nearVia = (here: LngLat | null | undefined) => !!here && !!journey.via && distKm(here, journey.via.lngLat) < 0.03;
 export function viaForReplan(onBoard = false): { via: JourneyVia | null; reached: boolean } {
   const v = journey.via;
   // (a picked start counts only until GPS follows you on the trip: tracking.track; a Replan then plans from you)
