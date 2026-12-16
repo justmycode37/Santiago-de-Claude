@@ -1,5 +1,7 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.i18n.instructionText
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -258,7 +260,7 @@ private fun JourneyOption(
                 }
             }
             if (journey.longWalk) Notice(tr("Longer than your maximum walk"))
-            if (alert != null) Notice(tr(alert.text), alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
+            if (alert != null) Notice(instructionText(alert.text), alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
             if (access != null && !(access.issue.uncertain && alert?.stationWarning == true)) {
                 val message = listOf(tr(access.issue.message), access.stop).filter { it.isNotBlank() }.joinToString(" · ")
                 Notice(message, severe = access.issue.severe)

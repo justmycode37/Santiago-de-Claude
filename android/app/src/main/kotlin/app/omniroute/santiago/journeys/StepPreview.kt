@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.ui.tr
+import app.omniroute.santiago.i18n.instructionText
 import kante.v1.Journey
 import kante.v1.WalkStep
 
@@ -86,4 +87,4 @@ internal fun StepPreview(
 
 @Composable
 internal fun stepLabel(step: WalkStep): String =
-    tr(step.text.ifBlank { step.name.ifBlank { distance(step.distM) } })
+    if (step.text.isBlank()) step.name.ifBlank { distance(step.distM) } else instructionText(step.text)

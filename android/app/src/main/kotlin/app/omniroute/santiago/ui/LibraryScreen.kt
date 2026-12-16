@@ -12,6 +12,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.*
 import app.omniroute.santiago.storage.*
+import app.omniroute.santiago.sharing.shareFrom
+import app.omniroute.santiago.sharing.shareTo
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -23,7 +25,7 @@ internal fun formatted(time: Int, pattern: String): String =
 
 @Composable
 internal fun TripEntry(trip: SavedTrip, open: () -> Unit, remove: (() -> Unit)? = null) {
-    val label = trip.share.from.title + " → " + trip.share.to.title
+    val label = shareFrom(trip.share).displayName() + " → " + shareTo(trip.share).displayName()
     Entry(label, Icons.Rounded.Bookmark, formatted(trip.dep, "EEE d MMM · HH:mm") + " – " +
         formatted(trip.arr, "HH:mm"), open) {
         if (remove != null) ActionIcon(Icons.Rounded.DeleteOutline, "Remove", action = remove)
@@ -83,7 +85,7 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
                 Section("Search history")
                 Group {
                     for (entry in library.recents) {
-                        val name = listOfNotNull(entry.origin?.name, entry.destination?.name).joinToString(" → ")
+                        val name = listOfNotNull(entry.origin?.displayName(), entry.destination?.displayName()).joinToString(" → ")
                         Entry(name.ifBlank { tr(entry.label) }, Icons.Rounded.History, onClick = {
                             model.startFromHistory(entry)
                         }) {
@@ -125,7 +127,7 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
     }
     remove?.let { trip ->
         AlertDialog(onDismissRequest = { remove = null }, title = { Text(tr("Remove this journey?")) },
-            text = { Text(trip.share.from.title + " → " + trip.share.to.title) },
+            text = { Text(shareFrom(trip.share).displayName() + " → " + shareTo(trip.share).displayName()) },
             confirmButton = {
                 TextButton({ library.removeTrip(trip.id); remove = null }) { Text(tr("Remove")) }
             }, dismissButton = { TextButton({ remove = null }) { Text(tr("Cancel")) } })

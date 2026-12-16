@@ -25,6 +25,21 @@ import app.omniroute.santiago.isStation
 import app.omniroute.santiago.search.distanceLabel
 import kante.v1.Mode
 import kante.v1.Place
+import kante.v1.PlaceKind
+
+/** Coordinate placeholders stay stable in saved journeys and links. Only their display text changes. */
+@Composable
+internal fun Place.displayName(): String {
+    if (kind != PlaceKind.PLACE_KIND_COORD || id.isNotBlank()) return name
+    return when (name) {
+        "Your location" -> tr("Your location")
+        "Dropped pin" -> tr("Dropped pin")
+        "Map centre" -> tr("Map centre")
+        "Start of hike" -> tr("Start of hike")
+        "End of hike" -> tr("End of hike")
+        else -> name
+    }
+}
 
 @Composable
 internal fun ActionIcon(icon: ImageVector, label: String, active: Boolean = false, action: () -> Unit) {
@@ -176,7 +191,7 @@ internal fun PlaceRow(place: Place, choose: () -> Unit, inspect: (() -> Unit)? =
         if (place.detail.isNotBlank() && place.detail != place.name) add(place.detail)
         if (place.hasDistM()) add(distanceLabel(place.distM))
     }.joinToString(" · ")
-    Entry(alias ?: place.name, icon, description, choose) {
+    Entry(alias ?: place.displayName(), icon, description, choose) {
         if (inspect != null) ActionIcon(if (place.isStation) Icons.Rounded.DepartureBoard else Icons.Rounded.Info,
             if (place.isStation) "Departures" else "Details", true, inspect)
     }

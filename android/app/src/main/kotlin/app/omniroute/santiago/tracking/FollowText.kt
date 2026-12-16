@@ -124,7 +124,7 @@ internal object FollowText {
     }
 
     /** The notification's text: the next thing, its time, and how live that is. */
-    fun body(s: FollowState, now: Long, tr: (String) -> String, standalone: Boolean = false): String {
+    fun body(s: FollowState, now: Long, tr: (String) -> String, standalone: Boolean = false, language: String = "en"): String {
         val parts = ArrayList<String>()
         val leg = s.journey.legsList.getOrNull(s.legIndex)
         when {
@@ -147,7 +147,10 @@ internal object FollowText {
                 if (leg.walk.directionsUnavailable && s.journey.alertsList.any {
                         it.hasLeg() && it.leg == s.legIndex && it.text == PLATFORM_CHANGED
                     }) parts += tr(PLATFORM_CHANGED)
-                s.walk?.let { g -> parts += if (g.distanceM in 1 until g.leftM) "${distance(g.distanceM)}: ${g.text}" else g.text }
+                s.walk?.let { g ->
+                    val direction = app.omniroute.santiago.i18n.instructionTranslation(g.text, language) ?: tr(g.text)
+                    parts += if (g.distanceM in 1 until g.leftM) "${distance(g.distanceM)}: $direction" else direction
+                }
                 val next = s.journey.legsList.drop(s.legIndex + 1).firstOrNull { it.hasRide() }?.ride
                 if (next != null && s.nextDepMs != null) {
                     val q = quay(next.from.quay, tr)

@@ -1,5 +1,7 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.i18n.instructionText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -122,7 +124,7 @@ internal fun WalkBlock(
     if (walk.directionsUnavailable) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
             Notice(tr("Walking directions unavailable"))
-            for (alert in warnings) Notice(tr(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
+            for (alert in warnings) Notice(instructionText(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
         }
         return
     }
@@ -169,8 +171,8 @@ internal fun WalkBlock(
         }
         for (alert in warnings) {
             if (alert.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE) {
-                Notice(tr(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
-            } else Text(tr(alert.text), style = MaterialTheme.typography.bodySmall, color = muted)
+                Notice(instructionText(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
+            } else Text(instructionText(alert.text), style = MaterialTheme.typography.bodySmall, color = muted)
         }
         if (walk.hasFlatter() && walk.flatter.lessClimbM > 0) Text(
             tr("There is time for a flatter way:") + " −" + walk.flatter.lessClimbM + " m · +" + duration(walk.flatter.extraS),

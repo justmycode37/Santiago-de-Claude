@@ -1,5 +1,7 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.i18n.AppLocalization
+
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -97,7 +99,7 @@ internal object FollowNotifications {
             .setContentIntent(openApp(context))
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, tr("Stop"), stopIntent(context)).build())
         if (s == null) return b.setContentTitle(tr("Following your trip")).build()
-        val body = FollowText.body(s, now, tr, standalone)
+        val body = FollowText.body(s, now, tr, standalone, AppLocalization.language)
         if (standalone) b.setTimeoutAfter(FollowText.standaloneLifetime(s, now) ?: 1L)
         b.setContentTitle(FollowText.title(s, tr)).setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))

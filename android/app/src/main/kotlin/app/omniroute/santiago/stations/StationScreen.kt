@@ -132,6 +132,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.indoor.IndoorStatus
 import app.omniroute.santiago.indoor.rememberIndoorStation
+import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
 import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
@@ -461,7 +462,7 @@ private fun StationViewport(state: StationViewState, scene: StationScene, palett
     val pov = state.pov
     val description = buildString {
         append(tr("3D view of")).append(' ').append(model.name).append(". ")
-        state.currentStep?.let { append(tr(it.text)).append(". ") }
+        state.currentStep?.let { append(trStep(it.text)).append(". ") }
         append(if (pov) tr("Drag to look round.") else tr("Drag to turn, pinch to zoom") + ". " + tr("Tap a platform to start or end the walk there.") + " " + tr("Tap where you are to place yourself."))
     }
     Box(Modifier.fillMaxSize().onSizeChanged { size = it }) {
@@ -750,6 +751,16 @@ private fun xrayPoint(state: StationViewState, model: Station3D.Model): FloatArr
     return floatArrayOf((sx / n).toFloat(), (top * s).toFloat(), (-sy / n).toFloat())
 }
 
+/**
+ * A step, notice or label the station router built in English: the offline de/fr/it templates first
+ * ([translateStationStep]), then the dictionary. Reads the active language, so it recomposes when it changes.
+ */
+@Composable
+internal fun trStep(english: String): String {
+    val language = currentTranslationSnapshot().language
+    return translateStationStep(english, language) ?: tr(english)
+}
+
 /** A translated text with its {1}, {2} … filled in (the web app's dictionary form). */
 @Composable
 internal fun trf(english: String, vararg args: Any): String {
@@ -1010,7 +1021,7 @@ private fun RouteCard(state: StationViewState, r: StationRouter.Route) {
             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Warning, contentDescription = null, tint = scheme.onErrorContainer)
                 Spacer(Modifier.width(8.dp))
-                Text(tr(it), color = scheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
+                Text(trStep(it), color = scheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -1042,7 +1053,7 @@ private fun RouteCard(state: StationViewState, r: StationRouter.Route) {
         }
     }
     if (state.step == null) r.fromAssumed?.let {
-        Text(tr("Starts") + " " + tr(it.text), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        Text(tr("Starts") + " " + trStep(it.text), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
     }
     // the step at hand
     val cur = state.currentStep
@@ -1051,7 +1062,7 @@ private fun RouteCard(state: StationViewState, r: StationRouter.Route) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
             if (cur != null) {
-                Text(tr(cur.text), style = MaterialTheme.typography.titleMedium)
+                Text(trStep(cur.text), style = MaterialTheme.typography.titleMedium)
                 val meta = listOfNotNull(if (cur.len > 0) "${cur.len} m" else null, if (cur.seconds > 0) fmtDuration(cur.seconds) else null,
                     trf("Step {1} of {2}", (state.step ?: 0) + 1, r.steps.size)).joinToString(" · ")
                 Text(meta, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
@@ -1090,7 +1101,7 @@ private fun RouteCard(state: StationViewState, r: StationRouter.Route) {
             itemsIndexed(r.steps) { i, s ->
                 val selected = state.step == i
                 val stepWord = trf("Step {1}", i + 1)
-                val stepText = tr(s.text)
+                val stepText = trStep(s.text)
                 Row(
                     Modifier.fillMaxWidth()
                         .background(if (selected) scheme.secondaryContainer else Color.Transparent, MaterialTheme.shapes.small)

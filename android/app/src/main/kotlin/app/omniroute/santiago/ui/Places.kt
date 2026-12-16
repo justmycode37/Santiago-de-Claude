@@ -82,7 +82,7 @@ internal fun PlaceSheet(model: Planner, place: Place, modifier: Modifier = Modif
     val website = remember(info.website) { websiteUrl(info.website) }
     val phone = remember(info.phone) { phoneUri(info.phone) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-        TopBar(place.name, { model.back() }, true) {
+        TopBar(place.displayName(), { model.back() }, true) {
             ActionIcon(if (saved != null) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                 if (saved == null) "Save place" else "Saved", saved != null) { model.toggleFavorite(place) }
             ActionIcon(Icons.Rounded.Share, "Share") {

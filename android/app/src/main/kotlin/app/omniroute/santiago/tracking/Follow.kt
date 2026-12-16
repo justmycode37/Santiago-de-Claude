@@ -1,5 +1,7 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.i18n.AppLocalization
+
 import android.content.Context
 import android.content.Intent
 import android.location.Location
@@ -1086,7 +1088,7 @@ object Follow {
                 }
             }
             val tr = Follow.translate
-            val key = FollowText.title(s, tr) + "|" + FollowText.body(s, now, tr, standalone) + "|" + (s.tripProgress * 50).toInt() +
+            val key = FollowText.title(s, tr) + "|" + FollowText.body(s, now, tr, standalone, AppLocalization.language) + "|" + (s.tripProgress * 50).toInt() +
                 "|" + FollowText.target(s, now) + "|" + (if (!standalone) FollowText.chip(s, now, tr) else "") +
                 "|" + s.upcoming + "|" + standalone
             if (key == noteKey) return

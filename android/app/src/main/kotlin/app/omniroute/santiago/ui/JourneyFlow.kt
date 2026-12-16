@@ -28,8 +28,8 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
     val response = model.plan
     val settings = model.settings
     val prefs = settings.prefs
-    val origin = model.plannedFrom?.name ?: model.onLine
-    val destination = model.plannedTo?.name.orEmpty()
+    val origin = model.plannedFrom?.displayName() ?: model.onLine
+    val destination = model.plannedTo?.displayName().orEmpty()
     val error = model.planError
     if (error != null || response == null) {
         Column(modifier.verticalScroll(rememberScrollState())) {
@@ -146,8 +146,8 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         } else null,
     )
     JourneyDetails(journey, { model.back() }, modifier, actions, saved = saved, reminded = reminded,
-        lessOutside = prefs.lessOutside, from = from?.name ?: follow?.from.orEmpty(),
-        to = to?.name ?: follow?.to.orEmpty(), onCollapse = { model.collapse(); model.move(fit = true) },
+        lessOutside = prefs.lessOutside, from = from?.displayName() ?: follow?.from.orEmpty(),
+        to = to?.displayName() ?: follow?.to.orEmpty(), onCollapse = { model.collapse(); model.move(fit = true) },
         following = following, stepFree = prefs.needsStepFree, collapsed = model.sheetFraction <= .18f,
         onExpand = model::expand, transferMarginS = model.travelOptions?.transferMarginS ?: 0,
         onOwnTiming = if (model.senderTiming) {{ model.route() }} else null,

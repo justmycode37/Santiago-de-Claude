@@ -48,8 +48,8 @@ private fun EndField(placeholder: String, value: String?, start: Boolean, modifi
 
 @Composable
 internal fun PlannerBar(model: Planner, modifier: Modifier = Modifier) {
-    val start = model.onboard?.let { model.onLine.ifEmpty { tr("On board") } } ?: model.origin?.name
-    val end = model.destination?.name
+    val start = model.onboard?.let { model.onLine.ifEmpty { tr("On board") } } ?: model.origin?.displayName()
+    val end = model.destination?.displayName()
     val colors = MaterialTheme.colorScheme
     val compact = model.settings.prefs.alternativeSettings && start == null && end == null
     Surface(modifier, shape = RoundedCornerShape(24.dp), shadowElevation = 6.dp) {

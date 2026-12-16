@@ -59,6 +59,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.ui.tr
+import app.omniroute.santiago.i18n.instructionText
+import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.Leg
@@ -124,7 +126,7 @@ fun FollowSheet(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val body = FollowText.body(state, now, w)
+                val body = FollowText.body(state, now, w, language = currentTranslationSnapshot().language)
                 if (body.isNotEmpty()) Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -254,9 +256,9 @@ private fun WalkCard(g: WalkGuidance) {
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
-                Text(g.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(instructionText(g.text), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 g.then?.let {
-                    Text("${tr("Then")}: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Text("${tr("Then")}: ${instructionText(it)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
             Text(FollowText.distance(g.leftM), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)

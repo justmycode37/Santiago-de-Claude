@@ -1,5 +1,7 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.i18n.instructionText
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -198,8 +200,8 @@ fun JourneyDetails(
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     alerts.top.forEach {
                         if (it.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE) {
-                            Notice(tr(it.text), it.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
-                        } else Text(tr(it.text), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            Notice(instructionText(it.text), it.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
+                        } else Text(instructionText(it.text), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
                 HorizontalDivider(color = colors.outlineVariant)
