@@ -17,18 +17,11 @@ pub fn open(path: &Path) -> Result<Archive> {
     ZipArchive::new(BufReader::with_capacity(1 << 20, f)).with_context(|| format!("{}: not a readable zip archive", path.display()))
 }
 
-/// The archive's name for the table `name` ("stops.txt"): the member of that name, else the one member of that
-/// name inside a folder (ÖBB's archive holds its tables in `GTFS_Fahrplan_2026/`). `None` when there is none, or
-/// more than one folder has one.
+/// Archive member path for `name` ("stops.txt"): exact match, or unique `<dir>/<name>` (e.g. ÖBB's `GTFS_Fahrplan_2026/`).
 pub fn member(ar: &Archive, name: &str) -> Option<String> {
-    if ar.index_for_name(name).is_some() {
-        return Some(name.to_string());
-    }
+    if ar.index_for_name(name).is_some() { return Some(name.to_string()); }
     let mut found = ar.file_names().flatten().filter(|n| n.strip_suffix(name).is_some_and(|dir| dir.ends_with('/')));
-    match (found.next(), found.next()) {
-        (Some(n), None) => Some(n.into_owned()),
-        _ => None,
-    }
+    match (found.next(), found.next()) { (Some(n), None) => Some(n.into_owned()), _ => None }
 }
 
 pub fn has(ar: &Archive, name: &str) -> bool {

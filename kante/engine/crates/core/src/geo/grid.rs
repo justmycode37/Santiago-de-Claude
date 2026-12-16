@@ -115,8 +115,7 @@ impl<T: Copy> CellGrid<T> {
         for (k, v) in cells {
             keys.push([k.0, k.1]);
             items.extend_from_slice(&v);
-            let len = u32::try_from(items.len()).expect("FrozenGrid items exceed u32::MAX");
-            off.push(len);
+            off.push(u32::try_from(items.len()).expect("FrozenGrid items exceed u32::MAX"));
         }
         FrozenGrid { size: self.size, keys: keys.into(), off: off.into(), items: items.into() }
     }
@@ -135,19 +134,14 @@ pub struct FrozenGrid<T: Flat> {
 }
 
 impl<T: Flat> FrozenGrid<T> {
-    /// Builds a [`FrozenGrid`] from `([cx, cy], item)` entries already sorted ascending by
-    /// `[cx, cy]` (and in the desired item order within each cell). Avoids the per-cell hash-map
-    /// allocation overhead of [`CellGrid::freeze`] on tens of millions of items.
+    /// Builds a [`FrozenGrid`] directly from `([cx, cy], item)` sorted ascending by `[cx, cy]`, avoiding `CellGrid` hash-map overhead.
     pub fn from_sorted_cells(size: f64, entries: Vec<([i32; 2], T)>) -> Self {
         assert!(size > 0.0 && size.is_finite(), "cell size must be positive and finite");
         let (mut keys, mut off, mut items, mut i) = (Vec::new(), vec![0u32], Vec::with_capacity(entries.len()), 0);
         while i < entries.len() {
             let k = entries[i].0;
             keys.push(k);
-            while i < entries.len() && entries[i].0 == k {
-                items.push(entries[i].1);
-                i += 1;
-            }
+            while i < entries.len() && entries[i].0 == k { items.push(entries[i].1); i += 1; }
             off.push(u32::try_from(items.len()).expect("FrozenGrid items exceed u32::MAX"));
         }
         FrozenGrid { size, keys: keys.into(), off: off.into(), items: items.into() }
@@ -189,14 +183,12 @@ impl<T: Flat> FrozenGrid<T> {
     }
 }
 
-/// Tile side length in cells (`8 × 8 = 64` cells per tile) for [`TiledGrid`].
+/// Tile dimensions (`8 x 8 = 64` cells per tile) for [`TiledGrid`].
 pub const TILE_SHIFT: u32 = 3;
 pub const TILE_DIM: i32 = 1 << TILE_SHIFT;
 pub const TILE_CELLS: usize = (TILE_DIM * TILE_DIM) as usize;
 
-/// Packs cell `(cx, cy)` into a `u64` sort key ordered by `(ty, tx, ly, lx)` where
-/// `(tx, ty) = (cx >> TILE_SHIFT, cy >> TILE_SHIFT)`.
-/// Supports tile coordinates in `[-2^23, 2^23 - 1]` (±8.3M tiles).
+/// Packs `(cx, cy)` into a `u64` ordered by `(ty, tx, ly, lx)` (supports tile coords in `[-2^23, 2^23 - 1]`).
 #[inline]
 pub fn pack_cell_key(cx: i32, cy: i32) -> u64 {
     const BIAS: i64 = 1 << 23;
@@ -206,12 +198,10 @@ pub fn pack_cell_key(cx: i32, cy: i32) -> u64 {
     ((ty as u64) << 30) | ((tx as u64) << 6) | lc
 }
 
-/// Segments spanning more than this in latitude (~1.1 km) are subdivided during
-/// conformal rasterisation so chord curvature stays well below `0.1` conformal units.
+/// Subdivide segments spanning > ~1.1 km latitude so conformal chord curvature stays < 0.1 units.
 const MAX_SEG_DLAT: i32 = 100_000;
 
-/// Appends packed [`TiledGrid`] cell keys touched by segment `a`–`b` (in conformal coordinates
-/// with cell size `cell` and raster margin `eps`). Output may contain duplicates.
+/// Appends packed [`TiledGrid`] cell keys touched by segment `a`–`b` (conformal coords, cell size `cell`, margin `eps`; may repeat).
 pub fn raster_seg(cell: f64, eps: f64, a: LatLon, b: LatLon, out: &mut Vec<u64>) {
     if (a.lat as i64 - b.lat as i64).abs() > MAX_SEG_DLAT as i64 {
         let mid = LatLon { lat: ((a.lat as i64 + b.lat as i64) / 2) as i32, lon: ((a.lon as i64 + b.lon as i64) / 2) as i32 };
@@ -220,33 +210,25 @@ pub fn raster_seg(cell: f64, eps: f64, a: LatLon, b: LatLon, out: &mut Vec<u64>)
         return;
     }
     let ((ax, ay), (bx, by)) = (conformal::xy(a), conformal::xy(b));
-    let (cx0, cy0) = cell_of(cell, ax.min(bx) - eps, ay.min(by) - eps);
-    let (cx1, cy1) = cell_of(cell, ax.max(bx) + eps, ay.max(by) + eps);
-    // An east-west (or zero-length) segment has no slope: it lies within eps of every row it touches.
+    let ((cx0, cy0), (cx1, cy1)) = (cell_of(cell, ax.min(bx) - eps, ay.min(by) - eps), cell_of(cell, ax.max(bx) + eps, ay.max(by) + eps));
     if cx0 == cx1 || cy0 == cy1 || ay == by {
         for cy in cy0..=cy1 { for cx in cx0..=cx1 { out.push(pack_cell_key(cx, cy)); } }
         return;
     }
-    // Row by row: the x-extent of the segment inside the row's slab.
     let ((ymin, ymax), slope) = ((ay.min(by), ay.max(by)), (bx - ax) / (by - ay));
     for cy in cy0..=cy1 {
         let (ylo, yhi) = ((cy as f64 * cell - eps).max(ymin), ((cy + 1) as f64 * cell + eps).min(ymax));
         let (xa, xb) = (ax + (ylo - ay) * slope, ax + (yhi - ay) * slope);
-        let lo = cell_of(cell, xa.min(xb) - eps, ylo).0.max(cx0);
-        let hi = cell_of(cell, xa.max(xb) + eps, yhi).0.min(cx1);
+        let (lo, hi) = (cell_of(cell, xa.min(xb) - eps, ylo).0.max(cx0), cell_of(cell, xa.max(xb) + eps, yhi).0.min(cx1));
         for cx in lo..=hi { out.push(pack_cell_key(cx, cy)); }
     }
 }
 
-/// Appends packed [`TiledGrid`] cell keys touched by a polyline `pts` (may contain duplicates).
+/// Appends packed [`TiledGrid`] cell keys touched by polyline `pts` (may repeat).
 pub fn raster_poly(cell: f64, eps: f64, pts: &[LatLon], out: &mut Vec<u64>) {
     match pts {
         [] => {}
-        &[p] => {
-            let (ax, ay) = conformal::xy(p);
-            let (cx, cy) = cell_of(cell, ax, ay);
-            out.push(pack_cell_key(cx, cy));
-        }
+        &[p] => { let (ax, ay) = conformal::xy(p); let (cx, cy) = cell_of(cell, ax, ay); out.push(pack_cell_key(cx, cy)); }
         _ => for w in pts.windows(2) { raster_seg(cell, eps, w[0], w[1], out); },
     }
 }
@@ -257,43 +239,22 @@ fn unpack_cell_key(key: u64) -> (i32, i32, usize) {
     (((key >> 30) & 0xFF_FFFF) as i32 - BIAS, ((key >> 6) & 0xFF_FFFF) as i32 - BIAS, (key & ((TILE_CELLS - 1) as u64)) as usize)
 }
 
-/// Two-level sparse tiled grid (`8 × 8` cells per populated tile) stored in flat [`Arr`]s
-/// and read in place from a mapped cache file.
-///
-/// Tiles are grouped by tile row (`ty`, north–south) and sorted by `tx` (east–west) within
-/// each row, so queries in one region only fault in that region's pages (no dense bounding-box
-/// array and no global binary search across distant countries). `tile_base` is `u64`, so the
-/// total entry count never hits `u32::MAX`.
+/// Two-level sparse `8 x 8` tiled grid stored in mapped [`Arr`]s (grouped by tile row `ty`, sorted by `tx`, `u64` `tile_base`).
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(bound(serialize = "T: serde::Serialize", deserialize = "T: serde::Deserialize<'de>"))]
 pub struct TiledGrid<T: Flat> {
     cell: f64,
-    /// Inclusive bounds of populated cells (`min_cx > max_cx` when empty).
-    min_cx: i32,
-    max_cx: i32,
-    min_cy: i32,
-    max_cy: i32,
-    /// Sorted distinct populated tile rows `ty`.
-    row_y: Arr<i32>,
-    /// Row `r`'s tiles live at `tile_x[row_off[r] .. row_off[r + 1]]`.
-    row_off: Arr<u32>,
-    /// Sorted `tx` within each row.
-    tile_x: Arr<i32>,
-    /// Starting index of tile `t`'s items in `items`.
-    tile_base: Arr<u64>,
-    /// Per tile `t`, [`TILE_CELLS`] cumulative end offsets relative to `tile_base[t]`.
-    cell_off: Arr<u32>,
+    min_cx: i32, max_cx: i32, min_cy: i32, max_cy: i32, // inclusive populated bounds (`min > max` when empty)
+    row_y: Arr<i32>,     // distinct populated tile rows `ty`
+    row_off: Arr<u32>,   // CSR offsets into `tile_x`
+    tile_x: Arr<i32>,    // sorted `tx` per row
+    tile_base: Arr<u64>, // starting index in `items` per tile
+    cell_off: Arr<u32>,  // `TILE_CELLS` cumulative end offsets per tile relative to `tile_base`
     items: Arr<T>,
 }
 
-/// Cursor caching the last tile looked up in a [`TiledGrid`], avoiding repeated
-/// binary searches across cells in the same `8 × 8` tile.
-pub struct TileCursor<'a, T: Flat> {
-    grid: &'a TiledGrid<T>,
-    last_tx: i32,
-    last_ty: i32,
-    last_tile: Option<usize>,
-}
+/// Cursor caching the last tile lookup in a [`TiledGrid`] across adjacent cells in the same `8 x 8` tile.
+pub struct TileCursor<'a, T: Flat> { grid: &'a TiledGrid<T>, last_tx: i32, last_ty: i32, last_tile: Option<usize> }
 
 impl<'a, T: Flat> TileCursor<'a, T> {
     #[inline]
@@ -312,8 +273,7 @@ impl<T: Flat> TiledGrid<T> {
         TiledGrid { cell, min_cx: i32::MAX, max_cx: i32::MIN, min_cy: i32::MAX, max_cy: i32::MIN, row_y: Arr::new(), row_off: Arr::new(), tile_x: Arr::new(), tile_base: Arr::new(), cell_off: Arr::new(), items: Arr::new() }
     }
 
-    /// Builds a [`TiledGrid`] from `(pack_cell_key(cx, cy), item)` entries already sorted
-    /// ascending by key (callers with `rayon` can sort in parallel first).
+    /// Builds a [`TiledGrid`] from `(pack_cell_key(cx, cy), item)` entries sorted ascending by key.
     pub fn from_sorted_packed(cell: f64, entries: Vec<(u64, T)>) -> Self {
         assert!(cell > 0.0 && cell.is_finite(), "cell size must be positive and finite");
         if entries.is_empty() { return Self::empty(cell); }
@@ -338,21 +298,13 @@ impl<T: Flat> TiledGrid<T> {
                     i += 1;
                 }
                 let mut acc = 0u32;
-                for c in counts {
-                    acc = acc.checked_add(c).expect("TiledGrid single-tile item count exceeds u32::MAX");
-                    cell_off.push(acc);
-                }
+                for c in counts { acc = acc.checked_add(c).expect("TiledGrid single-tile item count exceeds u32::MAX"); cell_off.push(acc); }
             }
         }
         row_off.push(u32::try_from(tile_x.len()).expect("TiledGrid tile count exceeds u32::MAX"));
-        TiledGrid {
-            cell, min_cx, max_cx, min_cy, max_cy,
-            row_y: row_y.into(), row_off: row_off.into(), tile_x: tile_x.into(),
-            tile_base: tile_base.into(), cell_off: cell_off.into(), items: items.into(),
-        }
+        TiledGrid { cell, min_cx, max_cx, min_cy, max_cy, row_y: row_y.into(), row_off: row_off.into(), tile_x: tile_x.into(), tile_base: tile_base.into(), cell_off: cell_off.into(), items: items.into() }
     }
 
-    /// Builds a [`TiledGrid`] from unsorted `((cx, cy), item)` entries.
     pub fn build(cell: f64, entries: impl IntoIterator<Item = ((i32, i32), T)>) -> Self {
         let mut packed: Vec<(u64, T)> = entries.into_iter().map(|((cx, cy), v)| (pack_cell_key(cx, cy), v)).collect();
         packed.sort_unstable_by_key(|x| x.0);
@@ -361,34 +313,26 @@ impl<T: Flat> TiledGrid<T> {
 
     #[inline] pub fn cell_size(&self) -> f64 { self.cell }
     #[inline] pub fn is_empty(&self) -> bool { self.items.is_empty() }
-    /// Number of populated `8 × 8` tiles.
     #[inline] pub fn tiles(&self) -> usize { self.tile_x.len() }
-    /// Number of cells across populated tiles (`tiles * 64`).
     #[inline] pub fn cells(&self) -> usize { self.cell_off.len() }
     #[inline] pub fn entries(&self) -> usize { self.items.len() }
-    /// Inclusive `(min_cx, max_cx, min_cy, max_cy)` of populated cells (`min > max` when empty).
     #[inline] pub fn bounds(&self) -> (i32, i32, i32, i32) { (self.min_cx, self.max_cx, self.min_cy, self.max_cy) }
     #[inline] pub fn cell_of(&self, x: f64, y: f64) -> (i32, i32) { cell_of(self.cell, x, y) }
     #[inline] pub fn cursor(&self) -> TileCursor<'_, T> { TileCursor { grid: self, last_tx: i32::MIN, last_ty: i32::MIN, last_tile: None } }
-    #[inline]
-    pub fn find_tile(&self, tx: i32, ty: i32) -> Option<usize> {
+    #[inline] pub fn find_tile(&self, tx: i32, ty: i32) -> Option<usize> {
         let r = self.row_y.binary_search(&ty).ok()?;
         let (lo, hi) = (self.row_off[r] as usize, self.row_off[r + 1] as usize);
         self.tile_x[lo..hi].binary_search(&tx).ok().map(|k| lo + k)
     }
-    #[inline]
-    pub fn tile_cell(&self, t: usize, lx: usize, ly: usize) -> &[T] {
-        let (lc, base) = ((ly << TILE_SHIFT) | lx, self.tile_base[t] as usize);
-        let off_i = t * TILE_CELLS + lc;
+    #[inline] pub fn tile_cell(&self, t: usize, lx: usize, ly: usize) -> &[T] {
+        let ((lc, base), off_i) = (((ly << TILE_SHIFT) | lx, self.tile_base[t] as usize), t * TILE_CELLS + ((ly << TILE_SHIFT) | lx));
         let start = if lc == 0 { 0 } else { self.cell_off[off_i - 1] as usize };
         &self.items[base + start..base + self.cell_off[off_i] as usize]
     }
-    #[inline]
-    pub fn cell(&self, cx: i32, cy: i32) -> &[T] {
-        self.find_tile(cx >> TILE_SHIFT, cy >> TILE_SHIFT)
-            .map_or(&[], |t| self.tile_cell(t, (cx & (TILE_DIM - 1)) as usize, (cy & (TILE_DIM - 1)) as usize))
+    #[inline] pub fn cell(&self, cx: i32, cy: i32) -> &[T] {
+        self.find_tile(cx >> TILE_SHIFT, cy >> TILE_SHIFT).map_or(&[], |t| self.tile_cell(t, (cx & (TILE_DIM - 1)) as usize, (cy & (TILE_DIM - 1)) as usize))
     }
-    /// Visits every populated cell inside `cx0..=cx1, cy0..=cy1`, skipping empty rows and tiles in O(1).
+    /// Visits every populated cell inside `cx0..=cx1, cy0..=cy1`, skipping empty rows and tiles.
     pub fn for_cell_box(&self, cx0: i32, cy0: i32, cx1: i32, cy1: i32, mut f: impl FnMut(i32, i32, &[T])) {
         if self.items.is_empty() || cx0 > cx1 || cy0 > cy1 || cx1 < self.min_cx || cx0 > self.max_cx || cy1 < self.min_cy || cy0 > self.max_cy { return; }
         let ((cx0, cx1), (cy0, cy1)) = ((cx0.max(self.min_cx), cx1.min(self.max_cx)), (cy0.max(self.min_cy), cy1.min(self.max_cy)));
@@ -401,27 +345,21 @@ impl<T: Flat> TiledGrid<T> {
             for t in lo + self.tile_x[lo..hi].partition_point(|&x| x < tx0)..hi {
                 let tx = self.tile_x[t];
                 if tx > tx1 { break; }
-                let base_cx = tx << TILE_SHIFT;
-                let (lx0, lx1) = ((cx0 - base_cx).max(0) as usize, (cx1 - base_cx).min(TILE_DIM - 1) as usize);
-                for ly in ly0..=ly1 {
-                    for lx in lx0..=lx1 {
-                        let slice = self.tile_cell(t, lx, ly);
-                        if !slice.is_empty() { f(base_cx | lx as i32, base_cy | ly as i32, slice); }
-                    }
-                }
+                let (base_cx, lx0, lx1) = (tx << TILE_SHIFT, (cx0 - (tx << TILE_SHIFT)).max(0) as usize, (cx1 - (tx << TILE_SHIFT)).min(TILE_DIM - 1) as usize);
+                for ly in ly0..=ly1 { for lx in lx0..=lx1 {
+                    let slice = self.tile_cell(t, lx, ly);
+                    if !slice.is_empty() { f(base_cx | lx as i32, base_cy | ly as i32, slice); }
+                }}
             }
         }
     }
-    /// Visits every item in cells covering `[x0..=x1] × [y0..=y1]`.
     pub fn for_box(&self, x0: f64, y0: f64, x1: f64, y1: f64, mut f: impl FnMut(T)) {
         let (cx0, cy0, cx1, cy1) = span(self.cell, x0, y0, x1, y1);
         self.for_cell_box(cx0, cy0, cx1, cy1, |_, _, items| items.iter().for_each(|&x| f(x)));
     }
-    /// Total bytes of the grid arrays (in RAM or mapped).
     pub fn byte_size(&self) -> usize {
         (self.row_y.len() + self.row_off.len() + self.tile_x.len() + self.cell_off.len()) * 4
-            + self.tile_base.len() * 8
-            + self.items.len() * std::mem::size_of::<T>()
+            + self.tile_base.len() * 8 + self.items.len() * std::mem::size_of::<T>()
     }
     pub fn heap_bytes(&self) -> usize {
         self.row_y.heap_bytes() + self.row_off.heap_bytes() + self.tile_x.heap_bytes()

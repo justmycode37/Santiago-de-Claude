@@ -1,8 +1,5 @@
-//! Two small hand-written feeds, a Swiss one and a German one, that share stations and journeys: every rule of
-//! the join (kante/docs/JOIN.md) on a case small enough to read.
-//!
-//! The Swiss feed runs to Singen and Radolfzell; the German one has the same stations under its own ids, the same
-//! trains under its own trip ids, and a bus the Swiss feed has too.
+//! Small hand-written Swiss and German feeds sharing stations and journeys, exercising every rule of the join
+//! (`kante/docs/JOIN.md`): Swiss runs to Singen/Radolfzell; German has the same stations, trains, and bus under its own ids.
 
 use kante_core::time::parse_date;
 use kante_core::*;
@@ -17,11 +14,9 @@ fn q(rows: &[&[&str]], cols: usize) -> String {
 
 /// Concise declarative GTFS fixture builder: combines `trips.txt` and `stop_times.txt` per trip and writes a zip.
 struct MiniFeed { files: Vec<(&'static str, String)>, stop_cols: usize }
-
 impl MiniFeed {
     fn new(id: &str, ver: &str, ag: (&str, &str, &str), rhead: &str, routes: &[&[&str]], shead: &str, end: &str, wk: bool) -> Self {
-        let mut cal = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\r\n".to_string()
-            + &q(&[&["DAILY", "1", "1", "1", "1", "1", "1", "1", "20260101", end]], 0);
+        let mut cal = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\r\n".to_string() + &q(&[&["DAILY", "1", "1", "1", "1", "1", "1", "1", "20260101", end]], 0);
         if wk { cal += &q(&[&["WK", "1", "1", "1", "1", "1", "0", "0", "20260101", end]], 0); }
         Self {
             stop_cols: shead.bytes().filter(|&b| b == b',').count() + 1,
@@ -38,7 +33,7 @@ impl MiniFeed {
     fn replace(mut self, file: &str, from: &str, to: &str) -> Self { let f = self.file(file); *f = f.replace(from, to); self }
     fn add_file(mut self, name: &'static str, head: &str, rows: &[&[&str]]) -> Self { self.files.push((name, head.to_string() + &q(rows, 0))); self }
     fn stops(mut self, rows: &[&[&str]]) -> Self { let c = self.stop_cols; self.file("stops.txt").push_str(&q(rows, c)); self }
-    /// Append Swiss parent+quay pairs; `coords` is `"lat,lon[/clat,clon]"`, `sp` is `""` (abroad) or `"sloid[|plat]"`.
+    /// Append Swiss parent+quay pairs (`coords`: `"lat,lon[/clat,clon]"`, `sp`: `""` abroad or `"sloid[|plat]"`).
     fn ch_stops(mut self, specs: &[(&str, &str, &str, &str)]) -> Self {
         let out = self.file("stops.txt");
         for &(didok, name, coords, sp) in specs {
@@ -52,7 +47,7 @@ impl MiniFeed {
         }
         self
     }
-    /// Add trips and calls (`id` may be `"id/block"`; calls are `"HH:MM[-HH:MM]@stop, ..."`, `@s:` expands to `ch:1:sloid:`).
+    /// Add trips and calls (`id` may be `"id/block"`; calls are `"HH:MM[-HH:MM]@stop, ..."`, `@s:` -> `ch:1:sloid:`).
     fn trips(mut self, list: &[(&str, &str, &str, &str, &str)]) -> Self {
         for &(route, svc, id_blk, short, calls) in list {
             let (id, block) = id_blk.split_once('/').unwrap_or((id_blk, ""));
@@ -70,10 +65,7 @@ impl MiniFeed {
     fn write_zip(&self, path: &Path) {
         let mut w = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        for (name, body) in &self.files {
-            w.start_file(*name, opts).unwrap();
-            w.write_all(body.as_bytes()).unwrap();
-        }
+        for (name, body) in &self.files { w.start_file(*name, opts).unwrap(); w.write_all(body.as_bytes()).unwrap(); }
         w.finish().unwrap();
     }
 }
@@ -101,7 +93,7 @@ fn swiss() -> MiniFeed {
         &[&["IC", "11", "IC", "", "IC", "102"], &["S6", "11", "S6", "", "S", "109"], &["B33", "11", "33", "", "B", "700"]], CH_STOPS, "20260228", true)
         .ch_stops(&[
             ("8503000", "Zürich HB", "47.3780,8.5400/47.3781,8.5401", "3000:1:7|7"), ("8503424", "Schaffhausen", "47.6980,8.6330/47.6981,8.6331", "3424:1:2|2"),
-            // abroad: the station and nothing more; then the bus
+            // abroad: station only; then the cross-border bus stops
             ("8014281", "Singen (Hohentwiel)", "47.7585,8.8400", ""), ("8014300", "Radolfzell", "47.7350,8.9690", ""),
             ("8590100", "Schaffhausen, Bushof", "47.6975,8.6320", "90100:0:1|A"), ("8090201", "Bietingen, Zoll", "47.7300,8.7200", ""), ("8090202", "Singen, Busbahnhof", "47.7590,8.8410", ""),
         ])
@@ -143,7 +135,7 @@ fn swiss_ec() -> MiniFeed {
         .ch_stops(&[
             ("8503000", "Zürich HB", "47.3780,8.5400/47.3781,8.5401", "3000:1:7|7"), ("8506302", "St. Gallen", "47.4233,9.3695/47.4233,9.3696", "6302:1:2|2"),
             ("8102301", "Bregenz", "47.5030,9.7400", ""), ("8003693", "Lindau Reutin (D)", "47.5531,9.7042", ""),
-            // the bus stop in front of the station: a station of its own, 90 m from the trains'
+            // bus stop in front of station: separate station, 90 m from trains
             ("8589001", "St. Gallen, Bahnhof", "47.4226,9.3701", "89001:0:1|A"), ("8589002", "Xdorf", "47.4400,9.4000", "89002:0:1"), ("8589003", "Ydorf", "47.4500,9.4300", "89003:0:1"),
         ])
         .trips(&[
@@ -152,8 +144,7 @@ fn swiss_ec() -> MiniFeed {
         ])
 }
 
-/// … and as DELFI has it: Zürich–St. Margrethen, St. Margrethen–Lindau (twice, one with platform), Lindau–München;
-/// its bus leaves from St. Gallen station itself.
+/// DELFI's EC 197: Zürich–St. Margrethen, St. Margrethen–Lindau (twice, one with platform), Lindau–München; bus from St. Gallen.
 fn german_ec() -> MiniFeed {
     MiniFeed::new("delfi", "delfi", ("DB-x", "DB-x", "Europe/Zurich"), ROUTES_PLAIN, &[&["EC", "DB-x", "EC", "", "102"], &["B151", "DB-x", "151", "", "3"]], DE_STOPS, "20260131", false)
         .stops(&[
@@ -173,10 +164,7 @@ fn german_ec() -> MiniFeed {
 fn feed_input(dir: &Path, id: &str, c: &str, feed: &MiniFeed, kind: FeedKind) -> FeedInput {
     let zip = dir.join(format!("{id}.zip"));
     feed.write_zip(&zip);
-    FeedInput {
-        id: id.into(), name: id.into(), countries: vec![c.into()], timezone: "Europe/Zurich".into(), credit: String::new(),
-        zip, kind, registries: Vec::new(), min_headway_s: 300, infer_continuations: kind == FeedKind::Ifopt, colours: Vec::new(),
-    }
+    FeedInput { id: id.into(), name: id.into(), countries: vec![c.into()], timezone: "Europe/Zurich".into(), credit: String::new(), zip, kind, registries: Vec::new(), min_headway_s: 300, infer_continuations: kind == FeedKind::Ifopt, colours: Vec::new() }
 }
 
 fn run_join(name: &str, ch: &MiniFeed, de: &MiniFeed, today: Option<&str>, zhv: Option<&str>) -> (Imported, Timetable) {
@@ -233,46 +221,42 @@ impl<'a> View<'a> {
 
 #[test]
 fn the_swiss_feed_stays_as_it_is() {
-    let (imp, alone) = base();
-    let (tt, v, va) = (&imp.timetable, View(&imp.timetable), View(alone));
-    // its stations, stops, patterns and trips are the first ones, in the same order, under the same ids
-    assert!(tt.stations.len() > alone.stations.len() && tt.trips.len() > alone.trips.len());
+    let ((imp, alone), (tt, v, va)) = (base(), (&base().0.timetable, View(&base().0.timetable), View(&base().1)));
+    // Swiss stations, stops, patterns and trips stay first, in order, under identical ids
+    assert!(tt.stations.len() > alone.stations.len() && tt.trips.len() > alone.trips.len() && !imp.join.feeds.is_empty());
     for (i, s) in alone.stations.iter().enumerate() { let u = i as u32; assert_eq!((tt.stations[i].didok, &tt.station_stops(u)[..alone.station_stops(u).len()]), (s.didok, alone.station_stops(u)), "station {u}"); }
     for (i, s) in alone.stops.iter().enumerate() { let n = i as u32; assert_eq!((tt.stop_gtfs_id(n), tt.stops[i].station, tt.stop_label(n)), (alone.stop_gtfs_id(n), s.station, alone.stop_label(n)), "stop {i}"); }
     for p in 0..alone.patterns.len() as u32 { let (a, b) = (&tt.patterns[p as usize], &alone.patterns[p as usize]); assert_eq!((tt.pattern_stops(p), a.trips_off, a.n_trips), (alone.pattern_stops(p), b.trips_off, b.n_trips), "pattern {p}"); }
     for t in 0..alone.trips.len() as u32 { assert_eq!((tt.trip_gtfs_id(t), v.times(t), v.calls(t).len(), tt.trip_feed(t), v.days(t)), (alone.trip_gtfs_id(t), va.times(t), va.calls(t).len(), 0, va.days(t))); }
     assert_eq!((tt.feeds.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), &tt.feeds[1].countries), (vec!["ch", "delfi"], &vec!["de".into()]));
-    // a feed alone has no feed table to speak of and no join
-    assert!(alone.trip_aliases.is_empty() && alone.station_aliases.is_empty() && alone.line_colors.is_empty() && alone.stop_levels.is_empty());
-    assert!(alone.station_names.is_empty() && alone.station_towns.is_empty() && alone.call_stops.is_empty() && alone.stop_change_secs.is_empty());
+    // a single feed alone has no aliases, colours, levels, alt names, towns, call stops, or change times
+    assert!(alone.trip_aliases.is_empty() && alone.station_aliases.is_empty() && alone.line_colors.is_empty() && alone.stop_levels.is_empty() && alone.station_names.is_empty() && alone.station_towns.is_empty() && alone.call_stops.is_empty() && alone.stop_change_secs.is_empty());
 }
 
 #[test]
 fn stations_are_joined_by_key_name_and_calls() {
     let (imp, alone) = base();
     let (tt, v, va) = (&imp.timetable, View(&imp.timetable), View(alone));
-    // key: Schaffhausen stays Swiss; name: Singen joins at Swiss idx, Germany's record, Swiss id aliases it
+    // key: Schaffhausen stays Swiss; name: Singen joins at Swiss idx with Germany's record and Swiss didok/alias
     let ((sh, sh_s), (singen, si_s)) = (v.station("Schaffhausen"), v.station("Singen (Hohentwiel)"));
     assert_eq!((sh_s.didok, tt.station_gtfs_id(sh), tt.station_key(sh), tt.station_feed(sh)), (8503424, "Parent8503424", "ch:1:sloid:3424", 0));
-    assert_eq!((singen, tt.station_gtfs_id(singen), tt.station_key(singen), tt.station_country(singen), tt.station_feed(singen)), (va.station("Singen (Hohentwiel)").0, "de:08335:1000", "de:08335:1000", "de", 1));
-    assert_eq!(si_s.didok, 8014281, "the number only the Swiss feed gives stays");
+    assert_eq!((singen, si_s.didok, tt.station_gtfs_id(singen), tt.station_key(singen), tt.station_country(singen), tt.station_feed(singen)), (va.station("Singen (Hohentwiel)").0, 8014281, "de:08335:1000", "de:08335:1000", "de", 1));
     assert_eq!(tt.aliases_of_station(singen).iter().map(|a| (tt.str(a.id), a.feed)).collect::<Vec<_>>(), [("Parent8014281", 0)]);
     let stops: Vec<_> = tt.station_stops(singen).iter().map(|&p| (tt.stop_gtfs_id(p), tt.stop_label(p), tt.stops[p as usize].precision)).collect();
     assert!(stops.contains(&("8014281", "", Precision::Station)) && stops.contains(&("de:08335:1000:1:3", "3", Precision::Edge)), "{stops:?}");
-    // calls: "Bietingen, Zoll" and "Bietingen Zollamt" at the same minute, 40 m apart; Swiss name stays as alt name
-    assert!((0..tt.stations.len() as u32).all(|s| tt.station_name(s) != "Bietingen, Zoll"));
+    // calls: "Bietingen, Zoll" joins "Bietingen Zollamt" (40 m, same minute) and keeps Swiss name as alt name
     let (b, bs) = v.station("Bietingen Zollamt");
+    assert!((0..tt.stations.len() as u32).all(|s| tt.station_name(s) != "Bietingen, Zoll"));
     assert_eq!((b, bs.didok, v.alt_names(b)), (va.station("Bietingen, Zoll").0, 8090201, vec![("Bietingen, Zoll", 0, NAME_OTHER_FEED)]));
     assert!(v.alt_names(sh).is_empty() && v.alt_names(singen).is_empty() && tt.station_towns.is_empty(), "no registry, no towns");
     // station-wide change times (300 s rail, 180 s other); platforms & Switzerland use footpaths (0)
     for (id, want) in [("8014281", 300), ("de:08335:5001", 180), ("de:08335:1000:1:3", 0), ("ch:1:sloid:3424:1:2", 0)] { assert_eq!(tt.stop_change_secs(v.stop_idx(id)), want, "{id}"); }
-    assert_eq!(tt.stop_change_secs.len(), tt.stops.len());
-    assert!(v.station("Stuttgart Hbf").0 as usize >= alone.stations.len());
+    assert_eq!((tt.stop_change_secs.len(), v.station("Stuttgart Hbf").0 as usize >= alone.stations.len()), (tt.stops.len(), true));
     assert_eq!((imp.join.feeds[1].joined, imp.join.feeds[1].stations, imp.join.unjoined_busy), ([2, 0, 3, 1], 2, 0), "by key/override/name/calls; Konstanz & Stuttgart");
 }
 
-/// Base join matrix: cut trains (IC 480), Swiss trips winning in Germany (S6 600), days one feed runs (Wed/Feb),
-/// bus pair without numbers + impossible/entrance calls + line colours & stop levels, and middle-only overlaps (IC 800).
+/// Base join matrix: cut trains (IC 480), Swiss winning in Germany (S6 600), single-feed days (Wed/Feb),
+/// unnumbered bus + impossible/entrance calls + line colours & stop levels, and middle-only overlaps (IC 800).
 #[test]
 fn base_trips_cuts_days_bus_and_middle() {
     let imp = &base().0;
@@ -293,10 +277,8 @@ fn base_trips_cuts_days_bus_and_middle() {
     }
     // piece metadata & exact times (never mixed across feeds); Swiss S6 600 replaces Germany's first leg
     let (p480, w480, p600, dbus) = (v.trip("delfi:d480#1-2"), v.trip("delfi:d480"), v.trip("delfi:d600#1-2"), v.trip("delfi:dbus"));
-    assert!(v.no_trip("delfi:d600#0-1"));
-    assert_eq!((tt.trip_feed(p480), tt.trip_raw_id(p480), tt.trips[p480 as usize].flags & TRIP_PIECE, tt.trips[w480 as usize].flags & TRIP_PIECE, v.pat_label(p480, 0)), (1, "d480", TRIP_PIECE, 0, "3"));
-    assert_eq!((v.times(p480), v.times(p600)), (vec![hm(8, 55), hm(8, 58), hm(10, 30), hm(10, 30)], vec![hm(10, 10), hm(10, 11), hm(10, 30), hm(10, 30)]));
-    assert_eq!(v.times(dbus), [hm(9, 0), hm(9, 0), hm(9, 21), hm(9, 21), hm(9, 36), hm(9, 36)], "times are one feed's, never mixed");
+    assert_eq!((v.no_trip("delfi:d600#0-1"), tt.trip_feed(p480), tt.trip_raw_id(p480), tt.trips[p480 as usize].flags & TRIP_PIECE, tt.trips[w480 as usize].flags & TRIP_PIECE, v.pat_label(p480, 0)), (true, 1, "d480", TRIP_PIECE, 0, "3"));
+    assert_eq!((v.times(p480), v.times(p600), v.times(dbus)), (vec![hm(8, 55), hm(8, 58), hm(10, 30), hm(10, 30)], vec![hm(10, 10), hm(10, 11), hm(10, 30), hm(10, 30)], vec![hm(9, 0), hm(9, 0), hm(9, 21), hm(9, 21), hm(9, 36), hm(9, 36)]), "times are one feed's, never mixed");
     for (date, want) in [
         (MON, &["c480", "c600", "c800", "cbus", "delfi:d480#1-2", "delfi:d600#1-2", "delfi:d800"][..]),
         (SAT, &["c480", "c600", "c800", "delfi:d600#1-2", "delfi:d800", "delfi:dbus"]),
@@ -314,13 +296,10 @@ fn base_trips_cuts_days_bus_and_middle() {
     assert_eq!((l.trips_read, l.trips_gone, l.trips_cut, l.pieces, l.trips_fewer_days, l.calls_left_out, l.calls_at_station, l.calls_impossible, l.trips_impossible), (4, 0, 2, 2, 1, 1, 0, 1, 0));
     assert_eq!(imp.join.unclean, [("ch / delfi by number, rail".to_string(), 1)]);
     for (key, n) in [("ch / delfi by time, bus", 1), ("ch / delfi by number, rail", 2)] { assert_eq!(imp.join.joined.iter().find(|(k, _)| k == key).map(|x| x.1), Some(n), "{:?}", imp.join.joined); }
-    assert!(imp.join.check().is_ok());
-    let err = imp.join.check_against(&Limits { rail_pairs_floor: 1, ..LIMITS }).unwrap_err().to_string();
-    assert!(err.contains("1 of 3 pairs of trains"), "{err}");
+    assert!(imp.join.check().is_ok() && imp.join.check_against(&Limits { rail_pairs_floor: 1, ..LIMITS }).unwrap_err().to_string().contains("1 of 3 pairs of trains"));
 }
 
-/// The Swiss feed's trains name no platform in Germany. DELFI's copies of them, which are gone, did: their word goes
-/// with the Swiss trip's call, on the days they ran.
+/// Dropped German copies lend their platform to Swiss calls in Germany on the days they ran.
 #[test]
 fn the_other_feeds_platform_at_a_call() {
     let imp = &base().0;
@@ -329,25 +308,22 @@ fn the_other_feeds_platform_at_a_call() {
         ("c600", 0, MON, Some(("3", 1))), ("c600", 1, MON, Some(("1", 1))), ("c600", 0, "2026-02-02", None),
         ("c480", 2, MON, Some(("3", 1))), ("c480", 2, SAT, None), ("c480", 1, MON, None),
     ] { assert_eq!(tt.call_stop_on(v.trip(id), pos, parse_date(date).unwrap()).map(|x| (tt.stop_label(x.stop), x.feed)), want, "{id}@{pos} {date}"); }
-    // the trip's own stop stays what it was, and nothing is said of a call in Switzerland
+    // trip's own stop stays unlabelled and only German calls receive overrides
     for c in tt.call_stops.iter() {
         let own = tt.pattern_stops(tt.trips[c.trip as usize].pattern)[c.pos as usize];
-        assert!(tt.stop_label(own).is_empty() && tt.stops[own as usize].station == tt.stops[c.stop as usize].station);
-        assert_eq!((tt.trip_feed(c.trip), &tt.station_country[tt.stops[own as usize].station as usize]), (0, b"de"));
+        assert!(tt.stop_label(own).is_empty() && tt.stops[own as usize].station == tt.stops[c.stop as usize].station && (tt.trip_feed(c.trip), &tt.station_country[tt.stops[own as usize].station as usize]) == (0, b"de"));
     }
     assert_eq!(imp.join.call_stops, tt.call_stops.len() as u64);
 }
 
-/// Germany's feed counts IC 480 to the day before (times past 24:00): its live data names that day, and the alias
-/// says how many days later the Swiss trip that stands for it counts the run.
+/// Germany's feed counts IC 480 to the day before (times >= 24:00): alias records day shift for live matching.
 #[test]
 fn a_train_one_feed_counts_to_the_day_before() {
     let de = german().replace("trips.txt", "\"IC\",\"WK\",\"d480\"", "\"IC\",\"DAILY\",\"d480\"").replace("stop_times.txt", "\"d480\",\"08:", "\"d480\",\"32:")
         .replace("stop_times.txt", "32:55:00\",\"08:58:00", "32:55:00\",\"32:58:00").replace("stop_times.txt", "\"d480\",\"10:30:00\",\"10:30:00", "\"d480\",\"34:30:00\",\"34:30:00");
     let tt = run_join("daybefore", &swiss(), &de, None, None).0.timetable;
-    let v = View(&tt);
+    let (v, shifted) = (View(&tt), |t| tt.aliases_of_trip(t).iter().map(|a| (tt.str(a.id), a.from, a.to, a.days)).collect::<Vec<_>>());
     let (c, piece) = (v.trip("c480"), v.trip("delfi:d480#1-2"));
-    let shifted = |t| tt.aliases_of_trip(t).iter().map(|a| (tt.str(a.id), a.from, a.to, a.days)).collect::<Vec<_>>();
     assert_eq!((shifted(c), shifted(piece)), (vec![("d480", 1, TripAlias::WHOLE, 1)], vec![("d480", 0, TripAlias::WHOLE, 0)]));
     let a = tt.aliases_of_trip(c)[0];
     assert!((a.service == NONE || tt.service_active(a.service, parse_date(MON).unwrap())) && v.runs(c, MON) && v.runs(piece, "2026-01-04"));
@@ -355,17 +331,14 @@ fn a_train_one_feed_counts_to_the_day_before() {
 
 #[test]
 fn an_expired_feed_is_named() {
-    // on 10 February Germany's feed ended ten days ago; its trips stay in the timetable; in January nothing expired
+    // on 10 Feb Germany's feed expired (trips still kept); in January nothing expired
     let ((imp, _), (valid, _)) = (run_join("expired", &swiss(), &german(), Some("2026-02-10"), None), run_join("valid", &swiss(), &german(), Some("2026-01-20"), None));
     let end = parse_date("2026-01-31").unwrap();
-    assert_eq!(imp.join.feeds.iter().map(|f| (f.id.as_str(), f.expired)).collect::<Vec<_>>(), [("ch", false), ("delfi", true)]);
-    assert_eq!((imp.join.feeds[1].end, imp.timetable.feeds[1].end_date, imp.join.warnings.len()), (end, end, 1));
-    assert!(imp.join.warnings[0].contains("delfi") && imp.join.warnings[0].contains("2026-01-31"), "{}", imp.join.warnings[0]);
-    assert!(imp.join.feeds[1].trips > 0 && format!("{}", imp.join).contains("EXPIRED") && valid.join.warnings.is_empty() && valid.join.feeds.iter().all(|f| !f.expired));
+    assert_eq!((imp.join.feeds.iter().map(|f| (f.id.as_str(), f.expired)).collect::<Vec<_>>(), imp.join.feeds[1].end, imp.timetable.feeds[1].end_date, imp.join.warnings.len()), (vec![("ch", false), ("delfi", true)], end, end, 1));
+    assert!(imp.join.warnings[0].contains("delfi") && imp.join.warnings[0].contains("2026-01-31") && imp.join.feeds[1].trips > 0 && format!("{}", imp.join).contains("EXPIRED") && valid.join.warnings.is_empty() && valid.join.feeds.iter().all(|f| !f.expired));
 }
 
-/// The registry says which town a stop is in: a name that leaves the town out is shown with it, found by what the
-/// feed writes and by what the other feed calls the station.
+/// Registry municipality is prepended when omitted from stop name, keeping written & other-feed names as alts.
 #[test]
 fn a_town_in_front_of_a_name() {
     let mut ch = swiss_ec().replace("stops.txt", "\"Xdorf\"", "\"Xdorf, Mitte\"").ch_stops(&[("8000261", "München Hbf", "48.1403,11.5585", "")]);
@@ -375,9 +348,8 @@ fn a_town_in_front_of_a_name() {
         \"S\";\"de:09162:6\";\"\";\"Hauptbahnhof\";\"48,1402\";\"11,5586\";\"09162000\";\"München\"\n\
         \"S\";\"de:09776:1\";\"\";\"Lindau-Reutin\";\"47,5529\";\"9,7040\";\"09776116\";\"Lindau (Bodensee)\"\n\
         \"S\";\"de:08999:2\";\"\";\"Xdorf, Mitte\";\"47,4401\";\"9,4001\";\"08999001\";\"Ystadt\"\n";
-    let (imp, _) = run_join("town", &ch, &de, None, Some(zhv));
-    let (tt, v) = (&imp.timetable, View(&imp.timetable));
-    // town prepended where omitted; preserved where present; village joined by written name; none outside registry
+    let tt = run_join("town", &ch, &de, None, Some(zhv)).0.timetable;
+    let v = View(&tt);
     for (name, didok, gtfs_id, town, alts) in [
         ("München Hauptbahnhof", Some(8000261), Some("de:09162:6"), "München", vec![("München Hbf", 0, NAME_OTHER_FEED), ("Hauptbahnhof", 1, NAME_AS_WRITTEN)]),
         ("Lindau-Reutin", None, None, "Lindau (Bodensee)", vec![("Lindau Reutin (D)", 0, NAME_OTHER_FEED)]),
@@ -389,8 +361,8 @@ fn a_town_in_front_of_a_name() {
     assert_eq!((tt.station_town(v.station("Zürich HB").0), tt.station_town(v.station("Bregenz").0), tt.station_towns.len()), ("", "", tt.stations.len()));
 }
 
-/// EC 197 matrix: train cut where the other feed does not call (St. Margrethen), duplicate train inside one feed
-/// (dB2 with platform wins over dB1), and stations at one place (Lindau-Reutin joined; St. Gallen bus stop separate).
+/// EC 197 matrix: cut where other feed skips (St. Margrethen), in-feed duplicate (dB2 with platform wins over dB1),
+/// and stations at one place (Lindau-Reutin joined; St. Gallen bus stop separate).
 #[test]
 fn ec_cut_duplicate_and_one_place() {
     let (imp, w) = (base_ec(), TripAlias::WHOLE);
@@ -411,40 +383,32 @@ fn ec_cut_duplicate_and_one_place() {
     for gone in ["delfi:dA", "delfi:dB1", "delfi:dB1#1-2", "delfi:dB2", "delfi:dB2#0-1", "delfi:dbus"] { assert!(v.no_trip(gone), "expected {gone} to be absent"); }
     assert!((0..tt.stations.len() as u32).all(|s| tt.station_name(s) != "St. Margrethen SG" || tt.station_stops(s).iter().all(|&p| tt.stop_patterns(p).is_empty())));
     let (lindau, s) = v.station("Lindau-Reutin");
-    assert_eq!((s.didok, tt.station_feed(lindau)), (8003693, 1));
-    assert_ne!(v.station("St. Gallen, Bahnhof").0, v.station("St. Gallen").0);
-    assert_eq!((imp.join.ends_given, imp.join.feeds[1].trips_gone, imp.join.feeds[1].joined), (3, 2, [2, 0, 4, 0]), "ends_given; dA+dB1 gone; joined counts");
+    assert_eq!((s.didok, tt.station_feed(lindau), v.station("St. Gallen, Bahnhof").0 != v.station("St. Gallen").0), (8003693, 1, true));
+    assert_eq!((imp.join.ends_given, imp.join.feeds[1].trips_gone, imp.join.feeds[1].joined, imp.join.unclean.is_empty()), (3, 2, [2, 0, 4, 0], true));
     assert_eq!(imp.join.joined.iter().find(|(k, _)| k == "delfi / delfi by number, rail").map(|x| x.1), Some(1), "{:?}", imp.join.joined);
-    assert!(imp.join.unclean.is_empty(), "{:?}", imp.join.unclean);
 }
 
-/// Two feeds end one bus at two stops of one station, minutes apart: one bus. Two buses that come from two villages
-/// and run the last stops together: two.
+/// Bus ending at nearby stop of same place (3 min apart) merges into one; converging buses from distinct origins stay two.
 #[test]
 fn a_bus_two_feeds_end_at_two_stops_of_one_place() {
     let ch = swiss_ec()
         .ch_stops(&[("8589010", "Wdorf, Post", "47.5000,9.5000", "89010:0:1"), ("8589011", "Wdorf, Mitte", "47.5050,9.5050", "89011:0:1"), ("8589012", "Wdorf, Bahnhof", "47.5100,9.5100", "89012:0:1"), ("8589013", "Vdorf", "47.5300,9.5000", "89013:0:1")])
         .trips(&[("B151", "DAILY", "cw1", "", "10:00@s:89010:0:1, 10:05@s:89011:0:1, 10:10@s:89012:0:1"), ("B151", "DAILY", "cw2", "", "11:00@s:89013:0:1, 11:05@s:89010:0:1, 11:10@s:89011:0:1")]);
-    let de = german_ec()
-        // 110 m from the Swiss feed's "Wdorf, Bahnhof"
+    let de = german_ec() // Wdorf Busbahnhof is 110 m from Swiss "Wdorf, Bahnhof"
         .stops(&[&["de:08999:10", "Wdorf, Post", "47.5001", "9.5001"], &["de:08999:11", "Wdorf, Mitte", "47.5051", "9.5051"], &["de:08999:12", "Wdorf Busbahnhof", "47.5110", "9.5100"], &["de:08999:14", "Udorf", "47.4800", "9.5200"]])
         .trips(&[("B151", "DAILY", "dw1", "", "10:00@de:08999:10, 10:05@de:08999:11, 10:13@de:08999:12"), ("B151", "DAILY", "dw2", "", "11:00@de:08999:14, 11:05@de:08999:10, 11:10@de:08999:11")]);
     let (imp, _) = run_join("bus-ends", &ch, &de, None, None);
     let (v, c) = (View(&imp.timetable), View(&imp.timetable).trip("cw1"));
-    // DELFI's bus is the Swiss feed's to its end (3 min later, another stop); Vdorf/Udorf buses stay separate
     assert_eq!((v.calls(c), v.no_trip("delfi:dw1"), v.no_trip("delfi:dw1#2-3"), v.aliases(c)), (vec!["Wdorf, Post", "Wdorf, Mitte", "Wdorf, Bahnhof"], true, true, vec![("dw1", 0, TripAlias::WHOLE)]));
-    assert_eq!((v.calls(v.trip("cw2"))[0], v.calls(v.trip("delfi:dw2"))[0], imp.join.unclean.clone()), ("Vdorf", "Udorf", vec![("ch / delfi by time, bus".into(), 1)]));
-    assert_eq!(imp.join.ends_given, 4, "the train's three, and the bus's end");
+    assert_eq!((v.calls(v.trip("cw2"))[0], v.calls(v.trip("delfi:dw2"))[0], imp.join.unclean.clone(), imp.join.ends_given), ("Vdorf", "Udorf", vec![("ch / delfi by time, bus".into(), 1)], 4));
 }
 
-/// Switzerland keeps the rides inside it for its own feed's trips (`Region::inland`): the calls of Germany's trips
-/// that stand on Swiss ground say so, and those of the Swiss feed's trips a traveller stays seated through with one
-/// of Germany's (a seated ride is judged whole); nothing else in the timetable does. Ground is the country's
-/// outline, not the stop's id or its feed.
+/// `Region::inland`: German calls on Swiss ground (by country polygon, not stop id/feed) and Swiss trips seated
+/// through with a German piece carry Swiss inland code; nothing else does.
 #[test]
 fn another_feeds_calls_inside_switzerland() {
     let mut de = german().stops(&[
-        // DELFI's own stops in Switzerland (no country in id); Büsingen (Germany, Swiss number); border station
+        // DELFI stops in Switzerland (no country in id); Büsingen (DE exclave with CH id); border station
         &["000320001", "Zurich Bus Station", "47.380855", "8.537436"], &["000320002", "Basel SBB (Meret Oppenheim-Street)", "47.545929", "7.588816"],
         &["ch:1:sloid:1101300", "Büsingen, Kirche", "47.696150", "8.687697"], &["de:08335:7777", "Grenzhalt", "47.6864445", "8.6634604", "1"],
         &["de:08335:7777:1:1", "Grenzhalt", "47.6864445", "8.6634604", "", "de:08335:7777", "1"], &["de:08335:7777:1:2", "Grenzhalt", "47.6863598", "8.6638377", "", "de:08335:7777", "2"],
@@ -459,30 +423,26 @@ fn another_feeds_calls_inside_switzerland() {
     let (tt, v) = (&imp.timetable, View(&imp.timetable));
     let info = |t: TripIdx| (tt.patterns[tt.trips[t as usize].pattern as usize].marks & PATTERN_INLAND != 0, tt.pattern_flags(tt.trips[t as usize].pattern).iter().map(|&f| inland_of(f)).collect::<Vec<_>>());
     let all_offered = |t: TripIdx, n: usize| { let p = tt.trips[t as usize].pattern; (0..n).all(|i| (i + 1..n).all(|j| tt.ride_offered(p, i, j))) };
-    // coach: Konstanz, Büsingen (DE), Zürich & Basel (CH: region 1), Stuttgart; only Zürich->Basel is refused
+    // coach: Konstanz, Büsingen (DE), Zürich & Basel (CH=1), Stuttgart -> only Zürich->Basel refused
     let (coach, c480) = (v.trip("delfi:dflix"), v.trip("c480"));
-    assert_eq!((v.calls(coach), info(coach), region::inland_code(region::parse("ch").unwrap()[0])),
-        (vec!["Konstanz", "Büsingen, Kirche", "Zurich Bus Station", "Basel SBB (Meret Oppenheim-Street)", "Stuttgart Hbf"], (true, vec![0, 0, 1, 1, 0]), 1));
+    assert_eq!((v.calls(coach), info(coach), region::inland_code(region::parse("ch").unwrap()[0])), (vec!["Konstanz", "Büsingen, Kirche", "Zurich Bus Station", "Basel SBB (Meret Oppenheim-Street)", "Stuttgart Hbf"], (true, vec![0, 0, 1, 1, 0]), 1));
     let p = tt.trips[coach as usize].pattern;
     assert_eq!((0..5).flat_map(|i| (i + 1..5).map(move |j| (i, j))).filter(|&(i, j)| !tt.ride_offered(p, i, j)).collect::<Vec<_>>(), [(2, 3)], "Zürich to Basel, and nothing else");
     // border tracks share their station's side; single-call DE trips offer every ride; piece beyond border has none
-    assert_eq!((v.calls(v.trip("delfi:dgr2")), info(v.trip("delfi:dgr1")).1, info(v.trip("delfi:dgr2")).1, info(v.trip("delfi:d480#1-2"))),
-        (vec!["Konstanz", "Grenzhalt", "Zurich Bus Station"], vec![0, 1, 1], vec![0, 1, 1], (false, vec![0, 0])));
+    assert_eq!((v.calls(v.trip("delfi:dgr2")), info(v.trip("delfi:dgr1")).1, info(v.trip("delfi:dgr2")).1, info(v.trip("delfi:d480#1-2"))), (vec!["Konstanz", "Grenzhalt", "Zurich Bus Station"], vec![0, 1, 1], vec![0, 1, 1], (false, vec![0, 0])));
     for (id, idx) in [("delfi:d800", 1), ("delfi:d480", 0), ("delfi:dbus", 0)] {
         let (t, (m, nums)) = (v.trip(id), info(v.trip(id)));
         assert!(m && nums.iter().filter(|&&n| n == 1).count() == 1 && nums[idx] == 1 && all_offered(t, nums.len()), "{id}: {nums:?}");
     }
-    // Swiss IC 480 seated with Germany's piece gets the number; other Swiss trips do not
+    // Swiss IC 480 seated with Germany's piece gets inland code; other Swiss trips do not
     assert_eq!((tt.continuations_from(c480).iter().map(|x| x.to).collect::<Vec<_>>(), info(c480)), (vec![v.trip("delfi:d480#1-2")], (true, vec![1, 1, 0])));
     assert!(all_offered(c480, 3) && !tt.trip_foreign_to(c480, 1) && tt.trip_foreign_to(coach, 1));
     for t in (0..tt.trips.len() as u32).filter(|&t| tt.trip_feed(t) == 0 && tt.trips[t as usize].pattern != tt.trips[c480 as usize].pattern) { assert_eq!(info(t), (false, vec![0; v.calls(t).len()]), "{}", tt.trip_gtfs_id(t)); }
     assert_eq!(imp.join.inland.iter().map(|l| (l.region.as_str(), l.operator.as_str(), l.trips, l.trips_twice)).collect::<Vec<_>>(), [("ch", "DB Fernverkehr", 6, 3)]);
-    assert!(imp.join.to_string().contains("rides inside ch are its own feeds' alone"), "{}", imp.join);
-    assert!(alone.patterns.iter().all(|p| p.marks == 0) && alone.pattern_flags.iter().all(|&f| inland_of(f) == 0));
+    assert!(imp.join.to_string().contains("rides inside ch are its own feeds' alone") && alone.patterns.iter().all(|p| p.marks == 0) && alone.pattern_flags.iter().all(|&f| inland_of(f) == 0));
 }
 
-/// Single-feed continuations: inferred train chains (even alone), sorted order when mixed with blocks, and a block
-/// linking each trip only to its next departure of the day.
+/// Single-feed continuations: inferred train chains (even alone), sorted order mixed with blocks, and next-departure block linking.
 #[test]
 fn alone_continuations_and_blocks() {
     let imp = alone_of("alone-chain", &german_ec());
@@ -491,8 +451,7 @@ fn alone_continuations_and_blocks() {
     // sorted by `from` for binary search when chained trains precede block trips
     let de = german_ec().replace("trips.txt", "\"dbus\",\"\",\"\",\"\"", "\"dbus\",\"\",\"\",\"K9\"").trips(&[("B151", "DAILY", "dbus2/K9", "", "09:40@de:08999:4, 09:50@de:08999:3")]);
     let v = View(&alone_of("alone-sorted", &de).timetable);
-    assert_eq!((v.next_on(v.trip("dbus"), MON), v.next_on(v.trip("dA"), MON)), (vec!["dbus2"], vec!["dB1", "dB2"]));
-    assert!(v.trip("dA") < v.trip("dbus"), "the chained train before the block, by trip");
+    assert_eq!((v.next_on(v.trip("dbus"), MON), v.next_on(v.trip("dA"), MON), v.trip("dA") < v.trip("dbus")), (vec!["dbus2"], vec!["dB1", "dB2"], true));
     // block: y2 leaves after y1 every day x1 runs; z1 runs weekdays alone so Sat goes on as z2
     let blk = MiniFeed::new("delfi", "delfi", ("DB-x", "DB-x", "Europe/Zurich"), ROUTES_PLAIN, &[&["B151", "DB-x", "151", "", "3"]], DE_STOPS, "20260131", true)
         .stops(&[&["de:08999:2", "Xdorf", "47.4401", "9.4001"], &["de:08999:3", "Ydorf", "47.4501", "9.4301"], &["de:08999:4", "Zdorf", "47.4600", "9.4600"], &["de:08999:5", "Wdorf", "47.4700", "9.4900"]])

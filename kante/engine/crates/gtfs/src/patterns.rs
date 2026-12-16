@@ -62,120 +62,68 @@ pub struct NormStats {
     pub trips_no_times: u64,
 }
 
-/// Fill empty times and make times non-decreasing along a trip (`r`: all its rows, in order). False when not a
-/// single row carries a time: the trip is to be dropped.
+/// Fill empty times and make times non-decreasing along a trip (`r`: all its rows, in order). False when no row carries a time (trip dropped).
 pub fn normalise_trip(r: &mut [StRow], st: &mut NormStats) -> bool {
     let mut gaps = false;
     for x in r.iter_mut() {
-        match (x.arr == MISSING, x.dep == MISSING) {
-            (true, false) => {
-                x.arr = x.dep;
-                st.interpolated += 1;
-            }
-            (false, true) => {
-                x.dep = x.arr;
-                st.interpolated += 1;
-            }
-            (true, true) => gaps = true,
-            _ => {}
-        }
+        if x.arr == MISSING && x.dep == MISSING { gaps = true; continue; }
+        if x.arr == MISSING { x.arr = x.dep; st.interpolated += 1; } else if x.dep == MISSING { x.dep = x.arr; st.interpolated += 1; }
     }
     if gaps {
         let known: Vec<usize> = (0..r.len()).filter(|&i| r[i].arr != MISSING).collect();
-        if known.is_empty() {
-            st.trips_no_times += 1;
-            return false;
-        }
-        for i in 0..known[0] {
-            let v = r[known[0]].arr;
-            r[i].arr = v;
-            r[i].dep = v;
-            st.interpolated += 1;
-        }
-        for i in known[known.len() - 1] + 1..r.len() {
-            let v = r[known[known.len() - 1]].dep;
-            r[i].arr = v;
-            r[i].dep = v;
-            st.interpolated += 1;
-        }
+        if known.is_empty() { st.trips_no_times += 1; return false; }
+        let (first, last) = (known[0], *known.last().unwrap());
+        let (v0, v1) = (r[first].arr, r[last].dep);
+        for x in &mut r[..first] { x.arr = v0; x.dep = v0; st.interpolated += 1; }
+        for x in &mut r[last + 1..] { x.arr = v1; x.dep = v1; st.interpolated += 1; }
         for w in known.windows(2) {
             let (a, b) = (w[0], w[1]);
             let (ta, tb) = (r[a].dep as i64, r[b].arr.max(r[a].dep) as i64);
-            for k in a + 1..b {
-                let v = (ta + (tb - ta) * (k - a) as i64 / (b - a) as i64) as i32;
-                r[k].arr = v;
-                r[k].dep = v;
-                st.interpolated += 1;
-            }
+            for (off, x) in r[a + 1..b].iter_mut().enumerate() { let v = (ta + (tb - ta) * (off + 1) as i64 / (b - a) as i64) as i32; x.arr = v; x.dep = v; st.interpolated += 1; }
         }
     }
     let mut prev = i32::MIN;
     for x in r.iter_mut() {
         let mut moved = false;
-        if x.arr < prev {
-            x.arr = prev;
-            moved = true;
-        }
-        if x.dep < x.arr {
-            x.dep = x.arr;
-            moved = true;
-        }
+        if x.arr < prev { x.arr = prev; moved = true; }
+        if x.dep < x.arr { x.dep = x.arr; moved = true; }
         st.clamped += moved as u64;
         prev = x.dep;
     }
     true
 }
 
-/// One trip of the output: a run that starts at `start`.
-///
-/// For the trips of a feed as it is, a unit is a trip row (`sub` 0), or one departure of a frequency template (the
-/// template shifted: `shift`). Where the join cut a trip (`crate::join`), a unit is one of its pieces (`sub` its
-/// number, from 1).
+/// One output trip starting at `start`: a trip row (`sub` 0), a shifted frequency departure (`shift`), or a join piece (`sub >= 1`).
 #[derive(Clone, Copy, Debug)]
 pub struct Unit {
-    /// The trip row it is made from: its line, its texts.
+    /// Source trip row (line, texts) and piece number (`0` for whole trip).
     pub src: u32,
-    /// Which piece of the trip row, 0 for the trip itself.
     pub sub: u32,
-    /// Its sequence and its running times (`Runs::seqs`, `Runs::rels`).
+    /// Stop sequence and relative running times (`Runs::seqs`, `Runs::rels`).
     pub seq: u32,
     pub rel: u32,
-    /// Its first arrival.
+    /// First arrival, and frequency shift from template (0 otherwise).
     pub start: i32,
-    /// How far a frequency instance is from its template; 0 otherwise.
     pub shift: i32,
-    /// The line (route row) it runs on.
+    /// Route row and timetable service index.
     pub line: u32,
-    /// The days it runs (a service of the timetable being made).
     pub service: u32,
     /// Real headway in seconds for frequency instances, else 0.
     pub headway: u16,
     pub freq: bool,
 }
 
-/// The order of two units in time: by first departure, then by every arrival and departure in turn.
+/// Order two units in time: by first departure, then every arrival and departure in turn.
 fn time_cmp(r: &Runs, x: &Unit, y: &Unit) -> Ordering {
-    if x.rel == y.rel {
-        return x.start.cmp(&y.start);
-    }
+    if x.rel == y.rel { return x.start.cmp(&y.start); }
     let (a, b) = (r.rels.get(x.rel), r.rels.get(y.rel));
-    (x.start + a[1]).cmp(&(y.start + b[1])).then_with(|| {
-        for (p, q) in a.iter().zip(b) {
-            let o = (x.start + p).cmp(&(y.start + q));
-            if o != Ordering::Equal {
-                return o;
-            }
-        }
-        Ordering::Equal
-    })
+    (x.start + a[1]).cmp(&(y.start + b[1])).then_with(|| a.iter().zip(b).map(|(p, q)| (x.start + p).cmp(&(y.start + q))).find(|&o| o != Ordering::Equal).unwrap_or(Ordering::Equal))
 }
 
 /// `a` is nowhere later than `b`.
 #[inline]
 fn not_after(r: &Runs, a: &Unit, b: &Unit) -> bool {
-    if a.rel == b.rel {
-        return a.start <= b.start;
-    }
+    if a.rel == b.rel { return a.start <= b.start; }
     r.rels.get(a.rel).iter().zip(r.rels.get(b.rel)).all(|(p, q)| a.start + p <= b.start + q)
 }
 
@@ -188,12 +136,7 @@ pub fn build_patterns(r: &Runs, mut units: Vec<Unit>) -> (Vec<Vec<Unit>>, usize)
     if units.is_empty() {
         return (Vec::new(), 0);
     }
-    units.par_sort_unstable_by(|x, y| {
-        (x.line, x.seq)
-            .cmp(&(y.line, y.seq))
-            .then_with(|| time_cmp(r, x, y))
-            .then_with(|| (x.src, x.sub, x.shift).cmp(&(y.src, y.sub, y.shift)))
-    });
+    units.par_sort_unstable_by(|x, y| (x.line, x.seq).cmp(&(y.line, y.seq)).then_with(|| time_cmp(r, x, y)).then_with(|| (x.src, x.sub, x.shift).cmp(&(y.src, y.sub, y.shift))));
 
     let mut bounds = vec![0usize];
     for i in 1..units.len() {
@@ -279,18 +222,7 @@ mod tests {
         add(5, [100, 200, 300], 0);
         let (r, _, _) = c.finish().unwrap();
         let line = [0, 0, 0, 0, 0, 1];
-        let unit = |src: u32, shift: i32| Unit {
-            src,
-            sub: 0,
-            seq: r.seq[src as usize],
-            rel: r.rel[src as usize],
-            start: r.start[src as usize] + shift,
-            shift,
-            line: line[src as usize],
-            service: 0,
-            headway: 0,
-            freq: shift != 0,
-        };
+        let unit = |src: u32, shift: i32| Unit { src, sub: 0, seq: r.seq[src as usize], rel: r.rel[src as usize], start: r.start[src as usize] + shift, shift, line: line[src as usize], service: 0, headway: 0, freq: shift != 0 };
         let (pats, keys) = build_patterns(&r, (0..6).rev().map(|s| unit(s, 0)).collect());
         assert_eq!(keys, 3);
         let got: Vec<Vec<u32>> = pats.iter().map(|c| c.iter().map(|i| i.src).collect()).collect();
