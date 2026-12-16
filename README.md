@@ -72,6 +72,7 @@ Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a lo
 
 ## Other components
 
+- [Android app](android/README.md) — Native journey planner, the bundled Classic map and [feature coverage](docs/android-parity.md).
 - [`kante/`](kante/README.md) & [`deploy/`](deploy/README.md) — Rust journey planner and live-tracking engine ([live API docs](kante/docs/LIVE-API.md)) and server deployment setup.
 - [`docs/`](docs/places-data.md) — Detailed documentation for place and amenity datasets.
 - [`archive/`](archive/README.md) — Earlier experiments, benchmarks, research notes, the pitch film and slides, with links to older snapshots.

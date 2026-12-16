@@ -6,6 +6,32 @@ vehicles stand on the land as bodies, go under it in tunnels, as a journey's rid
 in 3D. Road tunnels have an icon at
 each end, flat or tilted.
 
+## Native Android viewer
+
+On Android the main MapLibre map and the **3D terrain** viewer are separate. Use the mountain
+button to take the current camera, a journey or an outdoor trail into the viewer. Back returns
+to the map with the same centre, zoom and bearing. The main map uses extruded vector features.
+The viewer uses OpenGL ES 2 and draws the swisstopo National Map or SWISSIMAGE over
+Mapterhorn heights at their real scale. No route geometry is sent to the tile services.
+
+At a close zoom and a tilt above 3°, the viewer reads the same swissBUILDINGS3D cells
+as the web renderer when **Buildings in 3D** is enabled. It decodes the positions and
+triangles locally, groups connected pieces and sets them on the downloaded terrain.
+An unsupported cell is omitted. The download radius shrinks on a slow connection, with
+Android Data Saver, on a followed ride and while the camera moves. The viewer limits
+how much it uploads each frame. A low-memory device uses smaller tile and geometry budgets.
+
+Bridges use the shared `public/bridges` tiles included in the APK. Decks keep the source
+heights where they clear the ground. Ends within 3 m of the ground are treated as landings.
+Piers, arches, trusses and cables are schematic. The viewer keeps parallel decks separate.
+At close zoom it animates live vehicles using the same motion data as the main map.
+Road and rail vehicles use a matching deck within 8 m and 45° of their heading. Ambiguous
+crossings and partially loaded decks fall back to terrain height. The main map uses
+translucent station models. The indoor station viewer is a separate screen. See
+[Android parity](android-parity.md) for switching to Classic.
+
+The following sections describe the web renderer.
+
 ## Terrain and a fast tilt (`src/app/terrain.ts`)
 
 - **Elevation:** [Mapterhorn](https://mapterhorn.com/attribution)'s open terrain tiles (Terrarium, WebP, 512 px). In

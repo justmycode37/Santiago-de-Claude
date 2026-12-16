@@ -210,7 +210,8 @@ zoom" overrides it.
 
 ### Larger font sizes
 
-The Android app hands Android's font size to its WebView as text zoom (the wrapper's `MainActivity`): the text
+The [native Android app](../android/README.md) uses Compose and the system font scale. In Classic,
+`WebActivity` applies the Android font size as WebView text zoom. The text
 grows, but `px` and `em` lengths do not, so a column sized for "05:04" cut it to "05:0" at 200 %. `ch` and `lh`
 grow with the text, by the font that has loaded (not to the pixel). `src/inline/text-zoom.ts` puts the zoom on the
 page's root as `--tz` (2 at 200 %), measured on a 16 px probe (a desktop browser's larger default font size, which
