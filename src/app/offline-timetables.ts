@@ -23,6 +23,7 @@ import { lineLabel, fmtTime } from './journey-steps.ts';
 import { LAST_LOCATION_KEY } from './map.ts';
 import { userLngLat } from './location.ts';
 import { PLATFORMS, nearestStops, platformsReady } from './platforms.ts';
+import { platformWord } from './live-vehicles.ts';
 import type { LngLat } from '../geo.ts';
 import {
   OFFLINE_TIMETABLES as O, WINDOW_S, clean, stopKey, tripKey, upcomingConns, upcomingDeps,
@@ -174,7 +175,10 @@ function keptConns(res: PlanResponse): KeptConn[] {
     const first = rides[0].from, end = rides[rides.length - 1].to;
     const dep = first?.aimedDep ?? first?.dep, arr = end?.aimedArr ?? end?.arr;
     if (!dep || !arr) continue;
-    out.push({ dep, arr, rides: rides.map((r) => ({ line: lineLabel(KanteJourney.line(r.line, r.headsign)), pl: r.from?.plannedLabel || r.from?.quay?.label || '' })) });
+    out.push({ dep, arr, rides: rides.map((r) => {
+      const line = KanteJourney.line(r.line, r.headsign), pl = r.from?.plannedLabel || r.from?.quay?.label || '';
+      return { line: lineLabel(line), pl: pl ? `${platformWord(line)} ${pl}` : '' };
+    }) });
   }
   return out;
 }

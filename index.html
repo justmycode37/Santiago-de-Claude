@@ -1439,6 +1439,8 @@
     .kj .jcopy-list { list-style: none; margin: 0; padding: 0; }
     .kj .jcopy-list li { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
     .kj .jcopy-list li + li { border-top: 1px solid var(--line); }
+    /* a saved journey's timetable kept for offline use (offline-timetables.ts): greyed, as data not live */
+    .kj .jkept .jcopy-list { color: var(--ink-2); }
     /* the ways to see a walk step: "3D view" (the station in 3D, station-view.js), and others that join the row */
     .kj .step-views { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 8px; }
     .kj .step-views:empty { display: none; }

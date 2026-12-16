@@ -45,7 +45,8 @@ export interface KeptDep {
   day?: string;
   seq?: number;
 }
-/** A ride of a kept connection: its line as the badges read it, and the timetabled boarding point. */
+/** A ride of a kept connection: its line as the badges read it, and where it leaves from as timetabled, written out
+ *  ("Platform 7", "Stand B"; '' when the engine names none). */
 export interface KeptRide { line: string; pl: string }
 /** A connection as it is kept: its first ride's timetabled departure and its last ride's timetabled arrival (Unix s),
  *  and its rides. */
@@ -89,7 +90,7 @@ function cleanDep(v: unknown): KeptDep | null {
 function cleanConn(v: unknown): KeptConn | null {
   const o = v as Record<string, unknown> | null;
   if (!o || typeof o !== 'object' || !secs(o.dep) || !secs(o.arr) || (o.arr as number) < (o.dep as number) || !Array.isArray(o.rides)) return null;
-  const rides = o.rides.slice(0, 12).filter((r): r is KeptRide => !!r && typeof r === 'object' && str(r.line, 20) && !!r.line && str(r.pl, 20));
+  const rides = o.rides.slice(0, 12).filter((r): r is KeptRide => !!r && typeof r === 'object' && str(r.line, 20) && !!r.line && str(r.pl, 40));
   return rides.length ? { dep: o.dep, arr: o.arr, rides: rides.map((r) => ({ line: r.line, pl: r.pl })) } : null;
 }
 /** A record as read from storage, checked; null when it is not right (it is then dropped). */
