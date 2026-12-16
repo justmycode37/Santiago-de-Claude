@@ -2633,5 +2633,12 @@
 "All lines": "Alle Linien",
 "Remove this stop from your stops?": "Diese Haltestelle aus Ihren Haltestellen entfernen?",
 "Stops you starred on a departure board, with their next departures in the search. Pin a line on the board to show only that one. Kept on this device.": "Haltestellen, die Sie auf einer Abfahrtstafel mit Stern markiert haben, mit ihren nächsten Abfahrten in der Suche. Heften Sie eine Linie auf der Tafel an, um nur diese zu zeigen. Auf diesem Gerät gespeichert.",
-"This stop’s departures are not on the map.": "Die Abfahrten dieser Haltestelle sind nicht auf der Karte."
+"This stop’s departures are not on the map.": "Die Abfahrten dieser Haltestelle sind nicht auf der Karte.",
+"Notifications while you travel": "Mitteilungen unterwegs",
+"While you follow a trip: when your stop is next, and if a ride is cancelled, changes platform or leaves late. Sent by the app’s server, also with the screen off.": "Während Sie einer Reise folgen: wenn Ihre Haltestelle die nächste ist, und wenn eine Fahrt ausfällt, das Gleis wechselt oder später fährt. Vom Server der App gesendet, auch bei ausgeschaltetem Bildschirm.",
+"On iPhone, notifications need Santiago on the Home Screen: tap Share, then “Add to Home Screen”, and open it from there (iOS {1} or later).": "Auf dem iPhone brauchen Mitteilungen Santiago auf dem Home-Bildschirm: Tippen Sie auf «Teilen», dann auf «Zum Home-Bildschirm», und öffnen Sie es von dort (iOS {1} oder neuer).",
+"Notifications need iOS {1} or later.": "Mitteilungen brauchen iOS {1} oder neuer.",
+"Notifications are blocked for this site: allow them in the browser’s settings.": "Mitteilungen sind für diese Website blockiert: Erlauben Sie sie in den Einstellungen des Browsers.",
+"Notifications are off: nothing will be sent.": "Mitteilungen sind aus: Es wird nichts gesendet.",
+"Notifications could not be switched on. Try again later.": "Mitteilungen konnten nicht eingeschaltet werden. Versuchen Sie es später erneut."
 }

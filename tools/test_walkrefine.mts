@@ -182,6 +182,7 @@ fake('live-vehicles.ts', { vehShowsTrip: () => false, platformOf: (s: FakeStop) 
   levelShort: (l: number) => (l < 0 ? '−' + -l : String(l)), platformWord: () => 'Platform', splitPlatform: (p: string) => ({ num: p || '', sectors: '' }) });
 fake('sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing, refreshList: () => { page.listDrawn++; } });
 fake('sheet.ts', { cancelSheetDrag: nothing, sheetOverSearch: nothing });
+fake('web-push.ts', { offered: () => false, bellSet: () => false, sync: nothing, bellOff: nothing, plannedTo: nothing, toggleBell: async () => {}, explain: nothing, start: nothing });
 fake('station-walk.ts', { s3Plan: () => page.plan, s3Prefs: () => ({}) });
 fake('pill.ts', { updateProgress: nothing, updatePillTimes: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });

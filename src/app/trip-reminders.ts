@@ -1,5 +1,6 @@
 // ---- Reminders on the phone that come with its screen off or the app out of sight (the Android app's Remind plugin:
-//      an alarm, then a notification). A browser cannot wake a page at a set time, so there none is offered.
+//      an alarm, then a notification). A browser cannot wake a page at a set time: there the engine sends them by Web
+//      Push instead (web-push.ts: the bell, and while you follow a trip your stop and the changes), where it can.
 //      - Leave: the bell beside "Leave in 12 min" in the journey's head. A notification a minute before it is time to
 //        go, moved as the live times move the trip while the app is open; gone with the journey, or once you press
 //        Start.
@@ -18,6 +19,7 @@ import { journey, tracking } from './state.ts';
 import { fmtTime, journeyEnd, journeyStart, lineLabel, stopName, type JourneyRideStep } from './journey-steps.ts';
 import { categoryMode } from '../line-colors.ts';
 import { LAYERS } from '../layers.ts';
+import * as webPush from './web-push.ts';
 
 interface RemindPlugin {
   /** ask: false, the permission to notify is not asked for (refused instead; not in the first Android apps that
@@ -56,14 +58,14 @@ const following = () => document.body.classList.contains('following');
 const rides = () => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride');
 /** The trip, as it stays while live times move it: where it goes, and its first ride as that one departure (the
  *  timetable's trip on its day: the same line an hour later is another), or for a trip on foot when it starts. */
-function tripId(): string | null {
+export function tripId(): string | null {
   const c = journey.conn;
   if (!c) return null;
   const ride = rides()[0], leg = ride?.s.legs[0];
   return [journey.dest?.title ?? '', leg ? `${leg.tripId}@${leg.serviceDate}` : String(c.t0), ride ? stopName(ride.s.from) : ''].join('|');
 }
 /** When to leave: when the first walk starts, or the first ride leaves. */
-function leaveTime(): number | null {
+export function leaveTime(): number | null {
   const first = journey.steps[0], ride = rides()[0];
   return (first && first.type === 'walk' ? first.t0 : ride?.t0) ?? null;
 }
@@ -106,18 +108,20 @@ const keep = () => { KEPT.set({ leave, stops: stopsSet }); };
  *  or set, until it is time to leave). */
 export function offerLeave(now = nowMs()): boolean {
   const at = leaveTime();
-  if (!canRemind() || !journey.conn || at == null) return false;
+  if ((!canRemind() && !webPush.offered()) || !journey.conn || at == null) return false;
   return at - now > OFFER_AHEAD || (leaveSet() && at > now);
 }
-export const leaveSet = () => !!leave && leave.trip === tripId();
+export const leaveSet = () => (canRemind() ? !!leave && leave.trip === tripId() : webPush.bellSet());
 
 /** A tap's reminder under way (Android may be asking for the permission to notify): another tap waits for it; and
  *  taken back meanwhile (the journey closed, Start pressed: gen moves on), it is not kept. */
 let busy = false, gen = 0;
-/** The bell: on, or off again. 'refused': Android does not let the app notify (not allowed, or turned off). */
-export async function toggleLeave(): Promise<'refused' | void> {
+/** The bell: on, or off again. 'refused': Android does not let the app notify (not allowed, or turned off); in a
+ *  browser, why it could not be switched on (web-push.ts). */
+export async function toggleLeave(): Promise<'refused' | webPush.PushRefusal | void> {
   const p = plugin();
-  if (!p || busy) return;
+  if (busy) return;
+  if (!p) { busy = true; try { return await webPush.toggleBell(); } finally { busy = false; } }
   if (leaveSet()) { cancelLeave(); return; }
   const at = leaveTime(), trip = tripId();
   if (at == null || !trip) return;
@@ -140,7 +144,8 @@ export async function toggleLeave(): Promise<'refused' | void> {
  *  Another trip on show leaves it as it is (it goes with the journey, another one planned, or Start). */
 export function syncLeave() {
   const p = plugin();
-  if (!leave || !p || leave.trip !== tripId()) return;
+  if (!p) { void webPush.sync(); return; } // (the engine follows the live times itself: only another trip, or none, is news)
+  if (!leave || leave.trip !== tripId()) return;
   const at = leaveTime(), now = nowMs();
   // (come already: not again; Android would give one set in the past at once)
   if (at == null || leave.at - LEAVE_LEAD <= now) return;
@@ -157,11 +162,13 @@ export function syncLeave() {
  *  journey is closed. */
 export function plannedTo(dest: string) {
   if (leave && leave.trip.split('|')[0] !== dest) cancelLeave();
+  webPush.plannedTo(dest);
 }
 
 /** The bell's reminder taken back (one being set too). */
 export function cancelLeave() {
   gen++;
+  webPush.bellOff();
   if (!leave) return;
   leave = null;
   keep();
@@ -335,6 +342,7 @@ let asked = false;
  *  be answered; the bell asks too). */
 export function startedFollowing() {
   cancelLeave();
+  void webPush.sync(); // (in a browser: your stop and the changes, with the setting on)
   pendingStopAck = false;
   const p = plugin(), prefs = SETTINGS.prefs();
   if (p && !prefs.tripNotice) void p.clearOngoing?.().catch(() => {});
@@ -345,6 +353,7 @@ export function startedFollowing() {
 }
 /** The journey closed, or no longer followed: its reminders go. */
 export function cancelReminders(alsoLeave = true) {
+  void webPush.sync(); // (in a browser: the engine's watch goes with following, or the journey)
   cancelStops();
   clearOngoing();
   seen.clear();

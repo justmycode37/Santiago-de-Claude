@@ -60,6 +60,9 @@ export interface Settings {
   alightBuzz: boolean;
   /** The Android app: while you follow a trip, a quiet notification with its next step (trip-reminders.ts). */
   tripNotice: boolean;
+  /** A browser: while you follow a trip, the engine sends your stop and the changes by Web Push (app/web-push.ts). Off
+   *  until switched on, which asks for the browser's permission. */
+  webPush: boolean;
   // Events: show the ones for…
   newcomer: boolean;
   lowVision: boolean;
@@ -117,6 +120,7 @@ export const DEFAULTS: Settings = {
   // a buzz as your stop comes next, while you follow the trip
   alightBuzz: true,
   tripNotice: true,
+  webPush: false,
   // Events
   newcomer: false,
   lowVision: false,

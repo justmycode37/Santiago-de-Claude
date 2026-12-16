@@ -50,6 +50,7 @@ import { recentOf } from './recent-shortcuts.ts';
 import { boardOf, nearbyBoards } from './app/board-widget.ts';
 import { openRecent } from './app/search-history-ui.ts';
 import * as tripReminders from './app/trip-reminders.ts';
+import * as webPush from './app/web-push.ts';
 import * as journeyCopy from './app/journey-copy.ts';
 import { sharedIn, withoutShare } from './shared-place.ts';
 import * as savedJourneys from './app/saved-journeys-ui.ts';
@@ -96,6 +97,7 @@ liveVehicles.start();
 sheet.start();
 sheetContent.start();
 tripReminders.start();
+webPush.start();
 journeyCopy.start();
 // the trip's notification's "Stop following" (the Android app: trip-reminders.ts): as Back from following
 addEventListener('app:stop-following', () => { if (followLayer.isOpen()) followLayer.close(); });

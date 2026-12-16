@@ -41,6 +41,7 @@ import { followLayer, tripClosed, tripOpened } from './journey-nav.ts';
 import { setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import * as reminders from './trip-reminders.ts';
+import { explain as explainPush } from './web-push.ts';
 import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { announce, focusOn } from '../announce.ts';
@@ -675,6 +676,7 @@ function buildHead(): HTMLDivElement {
     ? withAct(kBtn('round-btn bell' + (set ? ' on' : ''), set ? 'Reminder set: cancel it' : 'Remind me when to leave', () => {
       void reminders.toggleLeave().then((r) => {
         if (r === 'refused') showToast('Notifications are off for this app: allow them in Android’s settings to be reminded.', 8000, appSettingsAction());
+        else if (r) explainPush(r); // (a browser: why it could not be set, web-push.ts)
         renderHead(true);
       });
     }, kIcon('bell', 18)), 'bell')
