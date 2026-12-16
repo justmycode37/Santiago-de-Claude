@@ -55,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.ui.Sun
 import app.omniroute.santiago.ui.tr
+import app.omniroute.santiago.tracking.FollowText
+import app.omniroute.santiago.tracking.arrMs
+import app.omniroute.santiago.tracking.depMs
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -94,6 +97,8 @@ private fun runStatus(guide: Guidance, board: DepartureBoard?, seconds: Long): P
     val run = board?.planned
     val schedule = if (ride.from.hasDep()) time(ride.from.dep) else ""
     if (ride.cancelled || run?.cancelled == true) return tr("Cancelled today") to CameraRed
+    if (guide.unavailable || run != null && run.hasServesTo() && !run.servesTo)
+        return tr("This stop or journey is no longer available.") to CameraRed
     if (guide.missed || run?.state == DueState.DUE_STATE_DEPARTED) return (schedule + " " + tr("· has left")) to CameraRed
     if (run == null) {
         return (if (board == null) cameraText("{1} · live times unavailable", schedule)
@@ -210,7 +215,9 @@ internal fun GuidancePanel(
                             Direction(fix, target, heading, reduceMotion)
                             Column(Modifier.weight(1f)) {
                                 Text(status.first, color = status.second, style = MaterialTheme.typography.labelLarge)
-                                MainLabel(ride.line.name + " → " + ride.headsign)
+                                val line = run?.line?.name?.takeIf { it.isNotBlank() } ?: ride.line.name
+                                val destination = run?.headsign?.takeIf { it.isNotBlank() } ?: ride.headsign
+                                MainLabel(line + " → " + destination)
                                 Row(Modifier.clickable(role = Role.Button) { onStop(quay.place()) }.padding(vertical = 3.dp)) {
                                     Text(listOf(quay.stationName, label).filter { it.isNotBlank() }.joinToString(" · "),
                                         color = if (changed) Sun else Color.White, fontWeight = FontWeight.SemiBold,
@@ -221,11 +228,15 @@ internal fun GuidancePanel(
                                 Icon(Icons.Outlined.DirectionsBus, tr("Trip"), tint = Sun)
                             }
                         }
-                        if (changed && label.isNotEmpty()) Hint(tr("· leaves from {1} today").replace("{1}", label), Sun)
+                        val available = run?.takeIf { !guide.cannotBoard && !it.cancelled && it.pickup && it.hasDep() &&
+                            (!it.hasServesTo() || it.servesTo) && it.state != DueState.DUE_STATE_DEPARTED }
+                        if (guide.walkUnavailable) Hint(tr("Walking directions unavailable"), Sun)
+                        if (available != null && changed && label.isNotEmpty())
+                            Hint(tr("· leaves from {1} today").replace("{1}", label), Sun)
                         if (result?.evidence == StopEvidence.CONFLICT) Hint(tr("Check location") + " · " + result.place.name, Sun)
                         else if (result != null && result.place.id == quay.stationId) {
-                            sideLine(result, run)?.let { Hint(it) }
-                        } else if (result?.evidence == StopEvidence.SIGN) {
+                            sideLine(result, available)?.let { Hint(it) }
+                        } else if (result?.evidence == StopEvidence.SIGN && !guide.cannotBoard && (run == null || available != null)) {
                             Hint(cameraText("Your {1} leaves from {2}, not from this stop.", ride.line.name, quay.stationName), Sun)
                         }
                     } else Hint(tr("Looking for it…"))
@@ -233,13 +244,20 @@ internal fun GuidancePanel(
                         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onTrip(ride.request()) },
                             verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Hint(cameraText("On board · get off at {1}", guide.destination), Sun)
-                                val arrival = if (ride.to.hasArr()) time(ride.to.arr) else ""
-                                MainLabel(listOf(ride.line.name, arrival, guide.remaining.toString() + " " +
-                                    tr(if (guide.remaining == 1) "stop" else "stops")).filter { it.isNotBlank() }.joinToString(" · "))
-                                guide.next?.let { next ->
-                                    Hint(cameraText("Next stop: {1} · {2}", next.quay.stationName,
-                                        if (next.hasArr()) time(next.arr) else ""))
+                                if (guide.unavailable) {
+                                    Hint(tr("This stop or journey is no longer available."), CameraRed)
+                                    MainLabel(listOf(ride.line.name, ride.headsign).filter { it.isNotBlank() }.joinToString(" · "))
+                                } else {
+                                    Hint(cameraText("On board · get off at {1}", guide.destination), Sun)
+                                    val arrival = guide.exit?.arrMs()?.let(FollowText::clock).orEmpty()
+                                    MainLabel(listOf(ride.line.name, arrival, guide.remaining.toString() + " " +
+                                        tr(if (guide.remaining == 1) "stop" else "stops")).filter { it.isNotBlank() }.joinToString(" · "))
+                                    guide.next?.let { next ->
+                                        val at = (next.arrMs() ?: next.depMs())?.let(FollowText::clock)
+                                        Hint(if (at == null) tr("Next stop") + " · " + next.quay.stationName
+                                            else cameraText("Next stop: {1} · {2}", next.quay.stationName, at))
+                                    }
+                                    if (guide.through) Hint(tr("Stay on board") + " · " + ride.to.quay.stationName, Sun)
                                 }
                             }
                             Icon(Icons.AutoMirrored.Outlined.ArrowForward, tr("Trip"), tint = Sun)
@@ -250,7 +268,7 @@ internal fun GuidancePanel(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Direction(fix, target, heading, reduceMotion)
                         Column(Modifier.weight(1f)) {
-                            Hint(tr("Walk"), Sun)
+                            Hint(if (guide.walkUnavailable) tr("Walking directions unavailable") else tr("Walk"), Sun)
                             MainLabel(guide.destination.ifBlank { tr("Your destination") })
                         }
                     }

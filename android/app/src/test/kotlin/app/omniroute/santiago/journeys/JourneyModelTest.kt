@@ -7,8 +7,12 @@ import kante.v1.JourneyAlert
 import kante.v1.OtherRide
 import kante.v1.OtherWalk
 import kante.v1.OtherWay
+import kante.v1.QuayAccess
+import kante.v1.WalkDoor
 import kante.v1.WalkStep
 import kante.v1.WalkKind
+import kante.v1.WalkStepKind
+import kante.v1.Wheelchair
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
@@ -86,13 +90,108 @@ class JourneyModelTest {
     }
 
     @Test fun unknownPathsAndStairsNeverClaimStepFreeAccess() {
-        val path = walk(0, 120) { setStepFree(true) }.walk
+        val path = walk(0, 120) { setStepFree(true).addSteps(WalkStep.newBuilder().setText("Walk straight")) }.walk
         assertTrue(path.confirmedStepFree)
+        assertFalse(path.toBuilder().clearSteps().build().confirmedStepFree)
         assertFalse(path.toBuilder().setNoStepFreeDoor(true).build().confirmedStepFree)
         assertFalse(path.toBuilder().setApproximate(true).build().confirmedStepFree)
         assertFalse(path.toBuilder().setApproxStart(1).build().confirmedStepFree)
         assertFalse(path.toBuilder().setUnmappedLevelChanges(1).build().confirmedStepFree)
         assertFalse(path.toBuilder().setStairsDown(1).build().confirmedStepFree)
+        assertFalse(path.toBuilder().addSteps(WalkStep.newBuilder()
+            .setKind(WalkStepKind.WALK_STEP_KIND_ESCALATOR_UP)).build().confirmedStepFree)
+        assertFalse(path.toBuilder().setClosedM(10).build().confirmedStepFree)
+    }
+
+    @Test fun accessNoticeSeparatesUnknownAccessFromHelpAndKnownBarriers() {
+        fun board(access: QuayAccess, onboard: Boolean = false) = ride("test", 180, 300) {
+            setOnboard(onboard)
+            setFrom(from.toBuilder().setQuay(from.quay.toBuilder().setAccess(access)))
+        }
+        val free = board(QuayAccess.QUAY_ACCESS_AUTONOMOUS)
+        val unknown = board(QuayAccess.QUAY_ACCESS_UNSPECIFIED)
+        val book = board(QuayAccess.QUAY_ACCESS_ASSISTED_ON_NOTICE)
+        val assisted = board(QuayAccess.QUAY_ACCESS_ASSISTED)
+        val barrier = board(QuayAccess.QUAY_ACCESS_NOT_ACCESSIBLE)
+        val guessed = walk(0, 120, WalkKind.WALK_KIND_ACCESS) { setApproximate(true) }
+        val stairs = walk(0, 120, WalkKind.WALK_KIND_ACCESS) { setStairsDown(3) }
+        assertNull(trip("free", free).parts().accessNotice())
+        assertNull(trip("riding", board(QuayAccess.QUAY_ACCESS_ASSISTED, true)).parts().accessNotice())
+        assertEquals(AccessNotice(AccessIssue.BOARDING_UNKNOWN, "From"), trip("unknown", unknown).parts().accessNotice())
+        assertEquals(AccessIssue.WALK_UNKNOWN, trip("guess", guessed, unknown).parts().accessNotice()?.issue)
+        assertEquals(AccessIssue.BOOK, trip("book", guessed, book).parts().accessNotice()?.issue)
+        assertEquals(AccessIssue.STAFF, trip("staff", assisted).parts().accessNotice()?.issue)
+        assertEquals(AccessIssue.STEPS, trip("stairs", stairs, book).parts().accessNotice()?.issue)
+        assertEquals(AccessIssue.INACCESSIBLE, trip("blocked", guessed, barrier).parts().accessNotice()?.issue)
+        assertTrue(AccessIssue.BOARDING_UNKNOWN.uncertain)
+        assertFalse(AccessIssue.BOARDING_UNKNOWN.severe)
+        assertTrue(AccessIssue.STEPS.severe)
+    }
+
+    @Test fun aStepFreePathDoesNotConfirmAnInaccessibleDoor() {
+        val lobby = walk(0, 90, WalkKind.WALK_KIND_ACCESS) {
+            setGeometry("street").setStepFree(true)
+            setStartDoor(WalkDoor.newBuilder().setWheelchair(Wheelchair.WHEELCHAIR_LIMITED))
+        }
+        val destination = walk(0, 90, WalkKind.WALK_KIND_EGRESS) {
+            setGeometry("street").setStepFree(true)
+            setDoor(WalkDoor.newBuilder().setWheelchair(Wheelchair.WHEELCHAIR_NO))
+        }
+        assertFalse(lobby.walk.confirmedStepFree)
+        assertFalse(destination.walk.confirmedStepFree)
+        assertEquals(AccessIssue.DOOR_LIMITED, trip("start", lobby).parts().accessNotice()?.issue)
+        assertEquals(AccessIssue.DOOR_BLOCKED, trip("end", destination).parts().accessNotice()?.issue)
+        assertFalse(AccessIssue.DOOR_LIMITED.severe)
+        assertTrue(AccessIssue.DOOR_BLOCKED.severe)
+    }
+
+    @Test fun livePreviewKeepsItsPlaceOnlyWhileTheSamePathIsAvailable() {
+        fun parts(start: Int, geometry: String?) = trip("preview",
+            ride("a", 0, start),
+            walk(start, 60) {
+                if (geometry == null) setApproximate(true).clearDistanceM()
+                else setGeometry(geometry)
+            },
+            ride("b", 900, 1300),
+        ).parts()
+        val old = parts(300, "pathA")
+        val missing = parts(330, null)
+        assertEquals(listOf(0, 1, 2), previewLegs(old))
+        assertEquals(listOf(0, 2), previewLegs(missing))
+        assertEquals(previewPaths(old), previewPaths(parts(330, "pathA")))
+        assertNotEquals(previewPaths(old), previewPaths(parts(330, "pathB")))
+        assertNotEquals(previewPaths(old), previewPaths(missing))
+    }
+
+    @Test fun boardingCueUsesTheFirstServedStopAndNeverAnObsoleteBearing() {
+        val input = ride("line", 0, 720) {
+            setTowards("First").setBearing(350f)
+            addIntermediate(testCall("First", 2, 100, 90))
+            addIntermediate(testCall("Second", 3, 250, 240))
+        }.ride
+        assertEquals(BoardingDirection("First", 350f), input.boardingDirection())
+        assertEquals("north", compassName(350f))
+        assertEquals("south-west", compassName(235f))
+        val skipped = input.toBuilder().setIntermediate(0, input.getIntermediate(0).toBuilder().setSkipped(true)).build()
+        assertEquals(BoardingDirection("Second", null), skipped.boardingDirection())
+        assertNull(input.toBuilder().setCancelled(true).build().boardingDirection())
+        assertNull(input.toBuilder().setOnboard(true).build().boardingDirection())
+    }
+
+    @Test fun throughServiceGroupsOnlyTheSameLineAndKeepsOriginalLegIndices() {
+        val journey = trip("through", walk(0, 45, WalkKind.WALK_KIND_ACCESS),
+            ride("first", 60, 180) { setHeadsign("Town"); addIntermediate(testCall("First", 2, 120, 110)) },
+            ride("continue", 200, 360) { setStayOnBoard(true).setHeadsign("Town") },
+            ride("turn", 380, 540) { setStayOnBoard(true).setHeadsign("Station")
+                addIntermediate(testCall("Last", 2, 420, 410)) })
+        val part = journey.parts().filterIsInstance<Part.Ride>().single()
+        val sections = part.sections()
+        assertEquals(listOf(1, 3), sections.map { it.index })
+        assertEquals(listOf("first", "continue"), sections.first().legs.map { it.tripId })
+        assertEquals(listOf("First", "From"), sections.first().intermediate().map { it.quay.stationName })
+        assertEquals(T + 180, sections.first().intermediate().last().arrival)
+        assertEquals(listOf("Last"), sections.last().intermediate().map { it.quay.stationName })
+        assertTrue(transfers(journey.parts()).isEmpty())
     }
 
     @Test fun alertsAreSpokenOnceAtTheCorrectStep() {

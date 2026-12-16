@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.transfers.directionsUnavailable
+import app.omniroute.santiago.transfers.stationWarning
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
@@ -55,6 +56,7 @@ fun JourneyResults(
     collapsed: Boolean = false,
     onExpand: (() -> Unit)? = null,
     transferMarginS: Int = 0,
+    stepFree: Boolean = false,
 ) {
     val chosen = selected ?: remember(plan, arriveBy, lessOutside) { preferredJourney(plan, arriveBy, lessOutside) }
     val walk = if (plan.hasWalkOnly()) plan.walkOnly else null
@@ -137,7 +139,7 @@ fun JourneyResults(
                             style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                     }
                 }
-                JourneyOption(item, item.sameAs(chosen), lessOutside, now, transferMarginS) { onSelect(item) }
+                JourneyOption(item, item.sameAs(chosen), lessOutside, now, transferMarginS, stepFree) { onSelect(item) }
             }
             if (later) item(key = "later") {
                 PageButton(earlier = false, loading = loading) { onPage.invoke(plan.later) }
@@ -185,7 +187,8 @@ internal fun departureMessage(journey: Journey, now: Long): String {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun JourneyOption(
-    journey: Journey, shown: Boolean, lessOutside: Boolean, now: Long, transferMarginS: Int, onClick: () -> Unit,
+    journey: Journey, shown: Boolean, lessOutside: Boolean, now: Long, transferMarginS: Int,
+    stepFree: Boolean, onClick: () -> Unit,
 ) {
     val parts = remember(journey) { journey.parts() }
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
@@ -202,6 +205,7 @@ private fun JourneyOption(
         else -> ""
     }
     val alert = remember(journey) { journey.rowAlert(first?.index) }
+    val access = remember(parts, stepFree) { if (stepFree) parts.accessNotice() else null }
 
     Surface(
         onClick = onClick,
@@ -255,6 +259,10 @@ private fun JourneyOption(
             }
             if (journey.longWalk) Notice(tr("Longer than your maximum walk"))
             if (alert != null) Notice(tr(alert.text), alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
+            if (access != null && !(access.issue.uncertain && alert?.stationWarning == true)) {
+                val message = listOf(tr(access.issue.message), access.stop).filter { it.isNotBlank() }.joinToString(" · ")
+                Notice(message, severe = access.issue.severe)
+            }
             if (outside != null) Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(Icons.Default.Umbrella, null, Modifier.size(15.dp), tint = colors.primary)

@@ -87,11 +87,12 @@ internal object NearbyTrips {
     fun candidateOf(trip: Trip): RideDetect.Candidate? {
         val calls = trip.callsList
         if (calls.size < 2 || trip.cancelled) return null
-        var path = if (trip.path.isNotEmpty()) decodeLL(trip.path) else emptyList()
+        var path = if (trip.path.isNotEmpty()) runCatching { decodeLL(trip.path) }.getOrNull().orEmpty() else emptyList()
         val kms: DoubleArray
-        if (trip.pathAtCount == calls.size && path.size > 1) {
+        if (trip.pathAtCount == calls.size && path.size > 1 && trip.pathAtList.all { it in path.indices } &&
+            trip.pathAtList.zipWithNext().all { (a, b) -> a <= b }) {
             val cum = Geo.cumKm(path)
-            kms = DoubleArray(calls.size) { cum[min(trip.getPathAt(it), cum.size - 1)] }
+            kms = DoubleArray(calls.size) { cum[trip.getPathAt(it)] }
         } else {
             path = calls.filter { it.quay.hasPos() }.map { it.quay.pos.ll() }
             if (path.size < 2) return null
@@ -173,13 +174,23 @@ internal class OtherVehicleDetector {
             seen = null
             return Check(moving = true, settled = true, decision = local).also { last = it }
         }
-        val plannedKeys = planned.map { it.key }.toSet()
-        val others = if (nearOk) near.filter { it.key !in plannedKeys } else emptyList()
+        // A planned journey only covers the portion where you meant to ride. Its complete live trip
+        // can still explain later fixes if you stayed on past your stop. A through train changing its
+        // trip id is a planned continuation, so that boundary must not prompt an alternative.
+        val plannedKeys = planned.associateBy { it.key }
+        val others = if (nearOk) near.filter { candidate ->
+            val mine = plannedKeys[candidate.key] ?: return@filter true
+            !mine.continues && (candidate.stops.lastOrNull()?.seq ?: 0) > (mine.stops.lastOrNull()?.seq ?: Int.MAX_VALUE)
+        } else emptyList()
         val d = if (nearOk && crowded) RideDetect.Decision.Unsure else RideDetect.decide(fixes, planned + others, now)
         val hit = d is RideDetect.Decision.Unsure || (d is RideDetect.Decision.Ride && !blocked(d.cand.key, now))
         val (s, sure) = RideDetect.confirm(seen, d, at)
         seen = s
-        val proposal = if (sure && d is RideDetect.Decision.Ride && !blocked(d.cand.key, now)) Proposal(d.cand, d.match) else null
+        val proposal = if (sure && d is RideDetect.Decision.Ride && !blocked(d.cand.key, now)) {
+            val intendedExit = plannedKeys[d.cand.key]?.stops?.lastOrNull()?.seq
+            if (intendedExit == null || (d.match.lastSeq >= intendedExit && d.match.nextSeq != null)) Proposal(d.cand, d.match)
+            else null
+        } else null
         return Check(moving = true, decision = d, proposal = proposal, hit = hit).also { last = it.copy(proposal = null) }
     }
 

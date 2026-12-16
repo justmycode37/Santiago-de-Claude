@@ -44,7 +44,7 @@ internal fun sameDeparture(a: SharedJourney, b: SharedJourney): Boolean {
     return first(a.rides) == first(b.rides)
 }
 
-internal data class Departure(
+internal data class DepartureBell(
     val trip: SharedJourney,
     val leaveMs: Long, // Timetable clock, independent of the phone's time zone and clock skew.
     val fireMs: Long, // The actual wall-clock instant Android should ring.
@@ -65,13 +65,13 @@ internal data class Departure(
         )
     }
 
-    fun changed(next: Departure) = abs(fireMs - next.fireMs) >= MOVE_MS ||
+    fun changed(next: DepartureBell) = abs(fireMs - next.fireMs) >= MOVE_MS ||
         board / 60 != next.board / 60 || line != next.line || stop != next.stop || walk != next.walk
 
     fun due(now: Long) = !delivered && now - fireMs in -2_000L..LEAD_MS
 }
 
-internal fun departureFor(trip: SharedJourney, journey: Journey): Departure {
+internal fun departureFor(trip: SharedJourney, journey: Journey): DepartureBell {
     val legs = journey.legsList
     val first = legs.firstOrNull()
     val ride = legs.firstOrNull { it.hasRide() }?.ride
@@ -79,7 +79,7 @@ internal fun departureFor(trip: SharedJourney, journey: Journey): Departure {
     val board = ride?.from?.departure ?: 0
     val leave = if (walk) first?.walk?.dep ?: 0 else board
     val leaveMs = (leave.takeIf { it > 0 } ?: journey.dep) * 1000L
-    return Departure(trip, leaveMs, EngineClock.onPhone(leaveMs - LEAD_MS),
+    return DepartureBell(trip, leaveMs, EngineClock.onPhone(leaveMs - LEAD_MS),
         ride?.let { lineLabel(it.line).ifBlank { it.headsign } }.orEmpty(),
         ride?.from?.quay?.stationName?.ifBlank { trip.from.title }.orEmpty(),
         board, walk, UUID.randomUUID().toString())
@@ -87,7 +87,7 @@ internal fun departureFor(trip: SharedJourney, journey: Journey): Departure {
 
 private val Context.bellPrefs get() = getSharedPreferences(TRIP, Context.MODE_PRIVATE)
 
-internal fun Context.keptDeparture(now: Long = System.currentTimeMillis()): Departure? {
+internal fun Context.keptDeparture(now: Long = System.currentTimeMillis()): DepartureBell? {
     val prefs = bellPrefs
     val token = prefs.getString("token", null) ?: return null
     val fire = prefs.getLong("fire", 0)
@@ -98,12 +98,12 @@ internal fun Context.keptDeparture(now: Long = System.currentTimeMillis()): Depa
     val encoded = prefs.getString("journey", null) ?: return null
     val trip = runCatching { SharedJourney.parseFrom(Base64.decode(encoded, Base64.NO_WRAP)) }.getOrNull()
         ?: return null
-    return Departure(trip, prefs.getLong("leave", 0), fire, prefs.getString("line", "").orEmpty(),
+    return DepartureBell(trip, prefs.getLong("leave", 0), fire, prefs.getString("line", "").orEmpty(),
         prefs.getString("stop", "").orEmpty(), prefs.getInt("board", 0),
         prefs.getBoolean("walk", false), token, prefs.getBoolean("delivered", false))
 }
 
-private fun Context.keep(item: Departure) {
+private fun Context.keep(item: DepartureBell) {
     bellPrefs.edit().clear().putLong("fire", item.fireMs).putLong("leave", item.leaveMs)
         .putString("token", item.token).putInt("board", item.board).putString("line", item.line)
         .putString("stop", item.stop).putBoolean("walk", item.walk).putBoolean("delivered", item.delivered)
@@ -117,7 +117,7 @@ internal fun Context.isReminderSet(trip: SharedJourney): Boolean {
 
 // Make each Intent's identity unique. An already-dispatched old Intent must never read the
 // replacement trip. No place names or directions need to travel in either PendingIntent.
-internal fun Departure.intent(context: Context, open: Boolean = false) =
+internal fun DepartureBell.intent(context: Context, open: Boolean = false) =
     Intent(context, if (open) MainActivity::class.java else JourneyAlarm::class.java)
         .setAction(if (open) OPEN_TRIP else ALARM)
         .setData(Uri.fromParts("santiago-reminder", token, null))
@@ -128,7 +128,7 @@ internal fun Context.departureForTap(source: Intent): SharedJourney? {
     return saved.trip.takeIf { saved.delivered && source.data == saved.intent(this, true).data }
 }
 
-private fun Context.cancelBell(saved: Departure) {
+private fun Context.cancelBell(saved: DepartureBell) {
     PendingIntent.getBroadcast(this, BELL, saved.intent(this),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE)?.let {
         getSystemService(AlarmManager::class.java)?.cancel(it)
@@ -148,7 +148,7 @@ internal fun Context.forgetDeparture(destination: String? = null, otherDestinati
 
 private enum class Delivery { EXACT, APPROXIMATE, DISABLED, FAILED }
 
-private fun Context.setBell(next: Departure, previous: Departure?): Delivery {
+private fun Context.setBell(next: DepartureBell, previous: DepartureBell?): Delivery {
     val manager = getSystemService(AlarmManager::class.java) ?: return Delivery.FAILED
     val notices = NotificationManagerCompat.from(this)
     if (!canNotify() || notices.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE)

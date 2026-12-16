@@ -21,18 +21,18 @@ internal class FollowRouting(val options: PlanOptions) {
     // Store the message itself. Optional false/zero and repeated fields are meaningful to Kante.
     fun encode(): String = Base64.getEncoder().encodeToString(options.toByteArray())
 
-    private fun plan(journey: Journey, to: String, now: Long): PlanRequest.Builder? {
+    private fun plan(journey: Journey, now: Long): PlanRequest.Builder? {
         val last = journey.legsList.lastOrNull() ?: return null
         val destination = PlaceRef.newBuilder()
         when {
-            last.hasWalk() && last.walk.to.hasPos() ->
-                destination.setPos(last.walk.to.pos).setName(last.walk.to.name.ifEmpty { to })
+            // A destination can be locally named "Home" or "Work". The engine only needs
+            // coordinates and station ids. The planner keeps displaying the session's name.
+            last.hasWalk() && last.walk.to.hasPos() -> destination.setPos(last.walk.to.pos)
             last.hasRide() -> {
                 val q = last.ride.to.quay
                 if (!q.hasPos() && q.stationId.isEmpty()) return null
                 if (q.hasPos()) destination.setPos(q.pos)
                 if (q.stationId.isNotEmpty()) destination.setId(q.stationId)
-                destination.setName(q.stationName.ifEmpty { to })
             }
             else -> return null
         }
@@ -40,7 +40,7 @@ internal class FollowRouting(val options: PlanOptions) {
     }
 
     fun replan(state: FollowState, lastFix: Coord?, now: Long): PlanRequest? {
-        val b = plan(state.journey, state.to, now) ?: return null
+        val b = plan(state.journey, now) ?: return null
         val leg = state.journey.legsList.getOrNull(state.legIndex)
         if (leg != null && leg.hasRide() && !leg.ride.cancelled && state.onBoard && !state.offRoute && state.missedLeg == null) {
             b.setOnboard(OnboardRef.newBuilder().setTripId(leg.ride.tripId).setServiceDate(leg.ride.serviceDate))
@@ -51,10 +51,15 @@ internal class FollowRouting(val options: PlanOptions) {
         return b.build()
     }
 
-    fun fromVehicle(journey: Journey, to: String, trip: Trip, nextSeq: Int?, now: Long): PlanRequest? =
-        plan(journey, to, now)?.setOnboard(
+    fun fromVehicle(journey: Journey, trip: Trip, nextSeq: Int?, now: Long): PlanRequest? =
+        plan(journey, now)?.setOnboard(
             OnboardRef.newBuilder().setTripId(trip.tripId).setServiceDate(trip.serviceDate)
-                .apply { nextSeq?.let { setNextSeq(it) } }
+                .apply {
+                    // A delayed response can name a stop already passed. Omit the hint and let Kante
+                    // choose the next one whenever its call is missing, skipped or no longer ahead.
+                    val call = trip.callsList.firstOrNull { it.seq == nextSeq && !it.skipped }
+                    if (call != null && (call.arrMs() ?: call.depMs() ?: 0L) >= now - 60_000L) setNextSeq(call.seq)
+                }
         )?.build()
 
     fun walk(a: WalkRerouter.Ask, now: Long): WalkRequest =

@@ -2,6 +2,7 @@ package app.omniroute.santiago.camera
 
 import app.omniroute.santiago.kante.coord
 import kante.v1.Due
+import kante.v1.DueResponse
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.Mode
@@ -66,6 +67,7 @@ class CameraGuidanceTest {
         val req = dueRequest(ride, start, null)!!
         assertEquals(q.stationId, req.station)
         assertEquals(destination.stationId, req.to)
+        assertFalse(dueRequest(ride, start, null, through = true)!!.hasTo())
         assertEquals(300, req.before)
         assertEquals(900, req.after)
         assertEquals(80, req.limit)
@@ -113,5 +115,79 @@ class CameraGuidanceTest {
         val uncertain = roadSide(Mode.MODE_BUS, edges, fix.copy(accuracy = 18f), null, null)!!
         assertFalse(uncertain.certain)
         assertNull(uncertain.here)
+    }
+
+    private val terminal = StopCall.newBuilder().setQuay(destination.toBuilder().setStationName("Thun")
+        .setStationId("8507002").setPos(coord(46.90, 7.50))).setArr(11_000).build()
+    private val continuation = ride.toBuilder().setTripId("second").setStayOnBoard(true)
+        .setFrom(to.toBuilder().setDep(10_640)).setTo(terminal).build()
+    private fun through(next: kante.v1.RideLeg = continuation) = route.toBuilder().setArr(11_000)
+        .addLegs(Leg.newBuilder().setRide(next)).build()
+
+    @Test fun throughServiceKeepsTheSameExitAcrossBothServiceNumbers() {
+        val tracking = CameraGuidance(through())
+        val first = tracking.current(0, null, null, 10_250_000)
+        assertEquals(CameraPhase.RIDE, first.phase)
+        assertEquals("Thun", first.destination)
+        assertEquals(terminal, first.exit)
+        assertEquals(to, first.next)
+        assertEquals(2, first.remaining)
+        assertTrue(first.through)
+        assertFalse(first.unavailable)
+        val dwell = tracking.current(0, null, null, 10_620_000)
+        assertEquals(terminal, dwell.next)
+        assertEquals(1, dwell.remaining)
+        val second = tracking.current(1, null, null, 10_649_000)
+        assertEquals(CameraPhase.RIDE, second.phase)
+        assertEquals(terminal, second.next)
+        assertEquals("Thun", second.destination)
+        assertFalse(second.through)
+    }
+
+    @Test fun skippedExitOrCancelledContinuationCannotPointToBoardingOrPromptAlighting() {
+        val closed = continuation.toBuilder().setTo(terminal.toBuilder().setSkipped(true)).build()
+        val cancelled = continuation.toBuilder().setCancelled(true).build()
+        for (invalid in listOf(closed, cancelled)) {
+            val tracker = CameraGuidance(through(invalid))
+            val waiting = tracker.current(0, null, null, 9_990_000)
+            assertTrue(waiting.cannotBoard)
+            assertNull(waiting.aimAt(null, emptyList()))
+            assertNull(waiting.aimAt(run, emptyList()))
+            assertTrue(tracker.current(0, null, null, 10_200_000).unavailable)
+        }
+        val guide = Guidance(CameraPhase.BOARD, ride, target = start)
+        assertNull(guide.aimAt(run.toBuilder().setServesTo(false).build(), emptyList()))
+    }
+
+    @Test fun aLookalikeEndingAtTheServiceBoundaryCannotConfirmTheThroughVehicle() {
+        val name = Display(run.line.name, run.headsign)
+        val another = run.toBuilder().setTripId("other").build()
+        val matching = DueResponse.newBuilder().setComplete(true).addDue(run)
+        assertTrue(DepartureBoard(matching.build(), 0, ride, through = true).canBoard(name))
+        val noDropoffQuery = DueResponse.newBuilder().setComplete(true).addDue(run.toBuilder().clearServesTo()).build()
+        assertTrue(DepartureBoard(noDropoffQuery, 0, ride, through = true).canBoard(name))
+        val both = matching.addDue(another).build()
+        assertTrue(DepartureBoard(both, 0, ride).canBoard(name))
+        assertFalse(DepartureBoard(both, 0, ride, through = true).canBoard(name))
+        val closed = ride.toBuilder().setFrom(from.toBuilder().setSkipped(true)).build()
+        assertFalse(DepartureBoard(both, 0, closed).canBoard(name))
+    }
+
+    @Test fun aLoopBindsTheRightDepartureEvenWhenItVisitsTheStationTwice() {
+        val first = run.toBuilder().setSeq(0).setQuayLabel("A")
+        val second = run.toBuilder().setSeq(8).setQuayLabel("C").build()
+        val departures = DueResponse.newBuilder().addDue(first).addDue(second).setComplete(true).build()
+        val repeat = ride.toBuilder().setFrom(from.toBuilder().setSeq(8)).build()
+        assertEquals(second, DepartureBoard(departures, 0, repeat).planned)
+    }
+
+    @Test fun unknownWalkKeepsItsWarningInsteadOfGivingAStraightArrow() {
+        val walk = Walk.newBuilder().setApproximate(true).setFrom(WalkPoint.newBuilder().setPos(end))
+            .setTo(WalkPoint.newBuilder().setName("Library").setPos(coord(46.962, 7.451)))
+            .setDep(10_600).setArr(10_750).setDurationS(150).setKind(WalkKind.WALK_KIND_EGRESS)
+        val plan = route.toBuilder().addLegs(Leg.newBuilder().setWalk(walk)).build()
+        val guide = CameraGuidance(plan).current(0, null, null, 10_620_000)
+        assertTrue(guide.walkUnavailable)
+        assertNull(guide.aimAt(null, emptyList()))
     }
 }

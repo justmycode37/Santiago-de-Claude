@@ -10,6 +10,7 @@ import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.PlanOptions
 import kante.v1.PlanResponse
+import kante.v1.QuayPrecision
 import kante.v1.StopCall
 import kante.v1.Walk
 import kante.v1.WalkKind
@@ -28,11 +29,16 @@ import kotlinx.coroutines.withContext
 suspend fun refineTransfers(context: Context, plan: PlanResponse, options: PlanOptions): PlanResponse =
     withContext(Dispatchers.Default) { stationTransfers(context).refine(plan, options) }
 
-/** Re-apply after updating a journey's live ride calls, including their quays. */
+/**
+ * Re-apply after updating a journey's live ride calls, including their quays.
+ * Tracking passes the active leg as [firstLeg] and disables [allowInsert]
+ * so that completed walks and the indices used by reminders stay stable.
+ */
 suspend fun refineTransfers(
     context: Context, journey: Journey, options: PlanOptions, client: KanteClient? = null,
+    allowInsert: Boolean = true, firstLeg: Int = 0,
 ): Journey = withContext(Dispatchers.Default) {
-    stationTransfers(context, client, liveOnly = true).refine(journey, options)
+    stationTransfers(context, client, liveOnly = true).refine(journey, options, allowInsert, firstLeg)
 }
 
 internal suspend fun stationTransfers(
@@ -73,16 +79,23 @@ internal class StationTransfers(
         return updated?.build() ?: plan
     }
 
-    suspend fun refine(journey: Journey, options: PlanOptions): Journey {
+    suspend fun refine(
+        journey: Journey, options: PlanOptions, allowInsert: Boolean = true, firstLeg: Int = 0,
+    ): Journey {
         val legs = journey.legsList
+        if (firstLeg >= legs.size) return journey
         val out = ArrayList<Leg>(legs.size)
         val indices = IntArray(legs.size)
         val changes = mutableMapOf<Int, TimedWalk>()
         for ((i, leg) in legs.withIndex()) {
             currentCoroutineContext().ensureActive()
+            indices[i] = out.size
+            if (i < firstLeg) {
+                out.add(leg)
+                continue
+            }
             val previous = legs.getOrNull(i - 1)?.takeIf { it.hasRide() }?.ride?.to
             val next = legs.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride
-            indices[i] = out.size
             val timed = if (leg.hasWalk() && next?.stayOnBoard != true) {
                 replace(leg.walk, previous, next?.from, options)
             } else null
@@ -93,7 +106,7 @@ internal class StationTransfers(
 
             // Kante can omit a zero-metre change. Live platform moves can
             // turn that gap into a real walk, even at the same map position.
-            if (leg.hasRide() && next != null && !next.stayOnBoard) {
+            if (allowInsert && leg.hasRide() && next != null && !next.stayOnBoard) {
                 val missing = Walk.newBuilder().setKind(WalkKind.WALK_KIND_TRANSFER).build()
                 val added = replace(missing, leg.ride.to, next.from, options) ?: continue
                 if (added.keepEnginePath) continue // No walk to retain here.
@@ -124,6 +137,18 @@ internal class StationTransfers(
         }
         currentCoroutineContext().ensureActive()
         if (path is StationPath) path.timed(original, before, after, options)?.let { return it }
+        if (canRequest && !underway) {
+            // Prefer the measured indoor route. If an old platform has
+            // disappeared, a new, complete Kante route is also acceptable.
+            if (path is StationApproach) {
+                streets.connect(path, original, before, after, options)
+                    ?.timed(original, before, after, options)?.let { return it }
+            }
+            if (moved && path !is StationWarning) {
+                streets.connect(null, original, before, after, options)
+                    ?.timed(original, before, after, options)?.let { return it }
+            }
+        }
         if (moved) {
             // A straight line between new end points is only a hint. Never
             // advise the old stairs, platform or arrival time as a known fact.
@@ -150,9 +175,12 @@ internal fun WalkPoint.changed(call: StopCall?): Boolean {
     if (!hasQuay()) return call.hasPlannedLabel() && call.plannedLabel != call.quay.label
     val next = call.quay
     fun differs(a: String, b: String) = a.isNotBlank() && b.isNotBlank() && a != b
+    val bayMoved = quay.label.isBlank() && next.label.isBlank() && quay.hasPos() && next.hasPos() &&
+        quay.precision == QuayPrecision.QUAY_PRECISION_EDGE && next.precision == QuayPrecision.QUAY_PRECISION_EDGE &&
+        !quay.pos.withinMetres(next.pos, 3.0)
     return quay.label != next.label || differs(quay.stationId, next.stationId) ||
-        differs(quay.id, next.id) || differs(quay.sloid, next.sloid) || quay.sectors != next.sectors ||
-        (quay.hasLevel() && next.hasLevel() && quay.level != next.level)
+        differs(quay.id, next.id) || differs(quay.sloid, next.sloid) || differs(quay.sectors, next.sectors) ||
+        (quay.hasLevel() && next.hasLevel() && quay.level != next.level) || bayMoved
 }
 
 internal const val PLATFORM_CHANGED = "Platform changed. Check the station signs for the new walking route."

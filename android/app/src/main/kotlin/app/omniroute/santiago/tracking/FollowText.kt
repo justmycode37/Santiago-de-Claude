@@ -1,6 +1,8 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.transfers.PLATFORM_CHANGED
+import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.Quay
 import kante.v1.QuayNoun
 import kante.v1.RideLeg
@@ -22,6 +24,7 @@ internal object FollowText {
         "Trip in the background", "Keeps your position for the stop alert while the screen is off", "Update route", "No",
         "Looks like you are on",
         "This stop or journey is no longer available.", "Platform changed", "was",
+        "Walking directions unavailable", PLATFORM_CHANGED,
     )
 
     private val zone: ZoneId = ZoneId.of("Europe/Zurich")
@@ -63,7 +66,7 @@ internal object FollowText {
         if (i != null) {
             val end = j.exitIndex(i)
             val exit = j.getLegs(end).ride
-            if ((i..end).any { j.getLegs(it).ride.cancelled } || exit.to.skipped || j.getLegs(i).ride.from.skipped) return null
+            if (!j.availableRide(i)) return null
             return if (s.onBoard) {
                 if (i == end) s.legEndMs ?: exit.to.arrMs() else exit.to.arrMs()
             } else s.nextDepMs ?: j.getLegs(i).ride.from.depMs()
@@ -99,15 +102,16 @@ internal object FollowText {
             leg == null -> s.to
             leg.hasRide() -> {
                 val r = leg.ride
+                if (!s.journey.availableRide(s.legIndex)) return tr("This stop or journey is no longer available.")
                 if (s.onBoard) {
                     val exit = s.journey.getLegs(s.journey.exitIndex(s.legIndex)).ride
-                    if (exit.to.skipped || exit.cancelled) tr("This stop or journey is no longer available.")
-                    else if (s.getOffNext) "${tr("Get off at the next stop")} · ${exit.to.quay.stationName}"
+                    if (s.getOffNext) "${tr("Get off at the next stop")} · ${exit.to.quay.stationName}"
                     else "${line(r)} ${tr("to")} ${r.headsign} · ${tr("get off at")} ${exit.to.quay.stationName}"
                 } else "${line(r)} ${tr("to")} ${r.headsign}"
             }
             else -> {
                 val w = leg.walk
+                if (w.directionsUnavailable) return tr("Walking directions unavailable")
                 val next = s.journey.legsList.drop(s.legIndex + 1).firstOrNull { it.hasRide() }?.ride
                 when {
                     next != null && s.legIndex > 0 && s.journey.legsList[s.legIndex - 1].hasRide() ->
@@ -128,6 +132,7 @@ internal object FollowText {
             s.offRoute -> parts += tr("Replan from here?")
             s.missedLeg != null -> parts += tr("Replan from here?")
             leg == null -> {}
+            leg.hasRide() && !s.journey.availableRide(s.legIndex) -> parts += tr("Replan from here?")
             leg.hasRide() && s.onBoard -> {
                 s.nextStop?.let { n -> parts += "${tr("Next")}: $n" + (s.nextStopAtMs?.let { " ${clock(it)}" } ?: "") }
                 s.stopsToGo?.let { if (it > 1) parts += "$it ${tr("stops")}" }
@@ -139,6 +144,9 @@ internal object FollowText {
                 if (!standalone) s.nextDepMs?.let { parts += inMinutes(it, now, tr) }
             }
             else -> {
+                if (leg.walk.directionsUnavailable && s.journey.alertsList.any {
+                        it.hasLeg() && it.leg == s.legIndex && it.text == PLATFORM_CHANGED
+                    }) parts += tr(PLATFORM_CHANGED)
                 s.walk?.let { g -> parts += if (g.distanceM in 1 until g.leftM) "${distance(g.distanceM)}: ${g.text}" else g.text }
                 val next = s.journey.legsList.drop(s.legIndex + 1).firstOrNull { it.hasRide() }?.ride
                 if (next != null && s.nextDepMs != null) {

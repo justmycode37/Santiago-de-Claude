@@ -11,7 +11,10 @@ import kotlin.math.min
  */
 internal object RideDetect {
     data class Stop(val seq: Int, val km: Double, val arr: Long?, val dep: Long?) // times: unix s
-    data class Candidate(val key: String, val planned: Boolean, val live: Boolean, val path: List<LL>, val stops: List<Stop>) {
+    data class Candidate(
+        val key: String, val planned: Boolean, val live: Boolean, val path: List<LL>, val stops: List<Stop>,
+        val continues: Boolean = false,
+    ) {
         val cum: DoubleArray by lazy { Geo.cumKm(path) }
     }
     data class Match(val key: String, val score: Double, val boardSeq: Int, val lastSeq: Int, val nextSeq: Int?, val km: Double)
@@ -225,6 +228,7 @@ internal object RideDetect {
     fun candidates(m: TripModel): List<Candidate> = m.rides.map { r ->
         Candidate(
             key = r.leg.key, planned = true, live = r.live != null || r.stops.any { it.live }, path = r.line,
+            continues = m.journey.exitIndex(r.index) != r.index,
             stops = r.stops.mapIndexed { k, c -> Stop(c.seq, r.stopKm[k], c.arrMs()?.div(1000), c.depMs()?.div(1000)) },
         )
     }

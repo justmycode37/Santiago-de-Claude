@@ -30,11 +30,6 @@ class FollowService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            Follow.stop(applicationContext)
-            stopSelf()
-            return START_NOT_STICKY
-        }
         // restarted after process death: the trip from storage, if it is still on
         Follow.restore(applicationContext, startService = false)
         val mode = Follow.backgroundMode(this)
@@ -89,7 +84,6 @@ class FollowService : Service() {
     }
 
     companion object {
-        const val ACTION_STOP = "app.omniroute.santiago.tracking.STOP"
         private const val TAG = "FollowService"
 
         @Volatile

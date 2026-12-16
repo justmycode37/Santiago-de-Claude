@@ -3,6 +3,7 @@ package app.omniroute.santiago.tracking
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Leg
@@ -50,11 +51,19 @@ internal fun Journey.exitIndex(start: Int): Int {
     return i
 }
 
+/** Can this sequence still be boarded and exited? An intermediate through stop is not an exit. */
+internal fun Journey.availableRide(start: Int): Boolean {
+    val first = legsList.getOrNull(start)?.takeIf { it.hasRide() }?.ride ?: return false
+    if (!first.onboard && !first.stayOnBoard && first.from.skipped) return false
+    val end = exitIndex(start)
+    return !getLegs(end).ride.to.skipped && (start..end).none { getLegs(it).ride.cancelled }
+}
+
 internal val RideStep.cancelled: Boolean get() = leg.cancelled || live?.trip?.cancelled == true
 
 /** A skipped stop matters for this instruction only when boarding or alighting there. */
 internal fun TripModel.skipsEndpoint(r: RideStep): Boolean =
-    (!r.leg.stayOnBoard && r.leg.from.skipped) || (r.leg.to.skipped && journey.exitIndex(r.index) == r.index)
+    (!r.leg.stayOnBoard && !r.leg.onboard && r.leg.from.skipped) || (r.leg.to.skipped && journey.exitIndex(r.index) == r.index)
 
 internal fun TripModel.canAlight(r: RideStep): Boolean {
     if (journey.exitIndex(r.index) != r.index) return false
@@ -285,7 +294,8 @@ internal fun buildModel(
                 }
                 else -> { t0 = plannedDep; t1 = secs(w.arr).takeIf { it > 0 } ?: (t0 + durMs) }
             }
-            if (re != null) t1 = max(t0, re.etaMs)
+            val eta = re?.etaMs?.takeUnless { w.directionsUnavailable }
+            if (eta != null) t1 = max(t0, eta)
             val walkMs = t1 - t0
             // at a change you wait on the platform until the next ride leaves
             if (prev != null && next != null) next.t0?.let { t1 = max(t1, it) }
@@ -294,7 +304,7 @@ internal fun buildModel(
                 index = i, walk = w, line = line, cum = cum, walkedPoints = o, routed = routed, guessed = guessed,
                 t0 = t0, t1 = t1, walkMs = walkMs, nextRide = next?.index,
                 final = next == null && (w.kind == WalkKind.WALK_KIND_EGRESS || w.kind == WalkKind.WALK_KIND_DIRECT || prev != null),
-                etaMs = re?.etaMs,
+                etaMs = eta,
             )
         }
     }

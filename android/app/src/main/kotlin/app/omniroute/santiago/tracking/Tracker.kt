@@ -74,6 +74,17 @@ internal class Tracker {
         jump = null
     }
 
+    /** A future transfer changing must not reset current GPS progress or erase an off-route warning. */
+    fun lineChanged(m: TripModel, first: Int, fix: Fix?, now: Long) {
+        val t = track ?: return
+        jump = null
+        if (t.snap.i < first) {
+            track = t.copy(version = m.version)
+        } else {
+            update(m, fix?.takeIf { now - it.t in 0L until FIX_STALE_MS }, now)
+        }
+    }
+
     /** Restores arrival after process death. */
     fun markArrived() { arrivedFor = true }
 
@@ -134,12 +145,12 @@ internal class Tracker {
         val wasOff = was?.off == true
         var offCount = if (near > tol) (was?.offCount ?: 0) + (if (fresh) 1 else 0) else 0
         val offAt = if (near > tol) (if ((was?.offCount ?: 0) > 0) was?.offAt else null) ?: fix.t else null
-        val backCount = if (wasOff && near <= tol) (was!!.backCount + if (fresh) 1 else 0) else 0
-        if (wasOff && near <= tol && backCount < (if (poor) 2 else 1)) offCount = was!!.offCount
+        val backCount = if (wasOff && near <= tol) (was.backCount + if (fresh) 1 else 0) else 0
+        if (wasOff && near <= tol && backCount < (if (poor) 2 else 1)) offCount = was.offCount
         val offNow = if (poor) offCount >= 3 && fix.t - (offAt ?: fix.t) >= OFF_POOR_MS else offCount >= 2
         val held = hold(s, fresh, fix.t, tol)
         var t = Track(
-            snap = s, version = m.version, offCount = offCount, offAt = offAt ?: if (wasOff) was?.offAt else null,
+            snap = s, version = m.version, offCount = offCount, offAt = offAt ?: if (wasOff) was.offAt else null,
             backCount = backCount, off = (offNow || (wasOff && offCount > 0)) && !held, onRoute = onRoute,
             arrived = false, missed = null,
         )

@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.ui.tr
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.Leg
 import kante.v1.Mode
 import kante.v1.RideLeg
@@ -273,7 +274,9 @@ private fun RideCard(r: RideLeg, state: FollowState, now: Long) {
                 Spacer(Modifier.width(8.dp))
                 Text(r.headsign, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (state.onBoard) {
+            if (!state.journey.availableRide(state.legIndex)) {
+                Text(tr("This stop or journey is no longer available."), color = MaterialTheme.colorScheme.error)
+            } else if (state.onBoard) {
                 state.nextStop?.let { n ->
                     Text(
                         "${tr("Next stop")}: $n" + (state.nextStopAtMs?.let { " · ${FollowText.clock(it)}" } ?: ""),
@@ -284,8 +287,7 @@ private fun RideCard(r: RideLeg, state: FollowState, now: Long) {
                 val togo = state.stopsToGo
                 val exit = state.journey.getLegs(state.journey.exitIndex(state.legIndex)).ride
                 Text(
-                    if (exit.to.skipped || exit.cancelled) tr("This stop or journey is no longer available.")
-                    else if (state.getOffNext) tr("Get off at the next stop")
+                    if (state.getOffNext) tr("Get off at the next stop")
                     else "${tr("Get off at")} ${exit.to.quay.stationName}" + (togo?.let { " · $it ${tr("stops")}" } ?: ""),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (state.getOffNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -296,7 +298,7 @@ private fun RideCard(r: RideLeg, state: FollowState, now: Long) {
                     listOfNotNull(r.from.quay.stationName, q.ifEmpty { null }).joinToString(" · "),
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                if (r.from.hasPlannedLabel()) Text(
+                if (r.from.hasPlannedLabel() && r.from.plannedLabel != r.from.quay.label) Text(
                     "${tr("Platform changed")} (${tr("was")} ${r.from.plannedLabel})",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
@@ -348,7 +350,8 @@ private fun LegRow(l: Leg, i: Int, state: FollowState, @Suppress("UNUSED_PARAMET
             }
             val mins = (wk.durationS + 59) / 60
             Text(
-                "${tr("Walk")} $mins ${tr("min")}" + (if (wk.distanceM > 0) " · ${FollowText.distance(wk.distanceM)}" else ""),
+                if (wk.directionsUnavailable) tr("Walking directions unavailable")
+                else "${tr("Walk")} $mins ${tr("min")}" + (if (wk.distanceM > 0) " · ${FollowText.distance(wk.distanceM)}" else ""),
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
                 color = (if (current) c.onPrimaryContainer else c.onSurfaceVariant).copy(alpha = alpha),

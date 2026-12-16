@@ -1,71 +1,38 @@
-# Android tracking (package `app.omniroute.santiago.tracking`)
+# Android journey tracking
 
-Ports of `src/app/tracking.ts`, `src/gps-filter.ts`, `src/app/walk-reroute.ts`, `src/app/ride-detect.ts`,
-`src/app/pill.ts` (another vehicle than planned), `src/walk-pace.ts` and the reminder rules of
-`src/app/trip-reminders.ts`. Everything runs on the main thread; the pure parts have JVM tests in `src/test`.
+`Follow.state` is the single source for the current leg, instructions, alerts and map progress. It combines the live timetable with GPS fixes from the visible activity or the location service. Session state changes on the main thread. Network and station routing work runs off it.
 
-## What reads what
+## Starting and restoring
 
-| File | Part |
-| --- | --- |
-| `GpsFilter.kt` | Coarse-fix filter (blend, gate, agree, gap). The tracker follows `filtered()`; ride detection and the pace meter read the phone's own fixes. |
-| `OtherVehicle.kt` | `NearbyTrips` (Vehicles box, pick by way and heading, `candidateOf(Trip)`), `OtherVehicleDetector` (two answers 15 s apart, dismissed / failed trips, `sensible()`, `best()`). |
-| `WalkPace.kt` | `PaceMeter` (fixes → walked stretches), `PaceBook` (day, s, m only; median by duration), `PaceStops` (slider hysteresis). |
-| `FollowPrefs.kt` | `FollowPrefs`, `BackgroundMode`, `FollowPolicy`, `TimetableAlerts`. |
-| `ForegroundLocation.kt` | The app's own location updates while on screen, when no service runs. |
-| `Follow.kt` | Wiring: session, live loop, offer, preferences, pace, service policy. |
+Pass the selected journey's `PlanOptions` to `Follow.start`. Pass the current settings to `Follow.preferences(tripNotice, alightBuzz, autoSpeed, context, options)` at launch and whenever they change. Each saved trip includes its own serialized options. Toggling notifications preserves them. Changing routing preferences cancels outstanding route requests and invalidates their answers, including requests made before changing a setting back.
 
-## Settings: `Follow.preferences(tripNotice, alightBuzz, autoSpeed, context = null)`
+Call `Follow.restore(context, startService = false)` during activity creation and start the service from the foreground. The service also calls restore after process death. A session key ties the saved journey to its alarms and Stop action, so a previous notification cannot stop a newer trip.
 
-Call it at start and on every change (pass a `Context` at least once; it is kept for a service the system restarts).
-Defaults when never called: `tripNotice` and `alightBuzz` on, `autoSpeed` off, as before.
+## Location and background work
 
-* `tripNotice`: the trip as the ongoing notification, and the change alerts (off route, missed, cancelled, arrived).
-* `alightBuzz`: the get-off buzz and its alert.
-* `autoSpeed`: the walking pace is measured from the fixes; `Follow.onSpeed(kmh)` reports the usual pace once there
-  are 3 stretches and 8 min of walking, again when it moves by more than 0.05 km/h, and once after start/restore/turning on.
-  Map it with `Follow.presetFor(usualKmh, currentKmh, presets)`. Only day, seconds and metres are kept; turning it off deletes them.
+* Forward foreground location fixes to `Follow.onLocation`. Call `Follow.setActivityLocationActive` when the activity takes over or releases its subscription and `Follow.setAppVisible` as visibility changes.
+* The service subscribes only when needed. With precise location it uses high accuracy near transfers and while walking. Long rides and distant departures need fewer updates. `FixPolicy` rejects stale or out-of-order samples and protects a recent precise fix against a coarse replacement.
+* `GpsFilter` steadies fixes for the tracker. Ride detection and optional walking pace learning use the original accepted samples. `PaceBook` stores only day, seconds and metres. Turning off learning clears it. `Follow.onSpeed` reports a pace after at least three stretches totalling eight minutes.
 
-### Foreground service and `tripNotice` off
+| Trip notification | Get-off alert | With location permission |
+| --- | --- | --- |
+| On | Either | A foreground service shows trip progress and change alerts. Eligible Android 16 devices can promote the ongoing notification. |
+| Off | On | The service shows a quiet, private notification with a Stop action and no trip details. |
+| Off | Off | Location updates stop when the activity leaves the screen. |
 
-Android needs a visible notification for as long as a foreground service runs, and an app cannot hide it. So the setting
-decides what the service is for, not whether Android's rule holds:
+When location is unavailable or Android refuses the service, the trip follows the timetable. Live requests pause when both the activity and service are inactive. If enabled, a standalone notification counts down to the next event and expires automatically.
 
-| tripNotice | alightBuzz | Mode | What runs |
-| --- | --- | --- | --- |
-| on | any | `NOTICE` | Service; its notification is the live trip (unchanged). |
-| off | on | `QUIET` | Service only for the get-off alert with the screen off; notification at lowest importance, secret on the lock screen, one fixed line "Following your trip" + Stop. No trip content, never updated, no change alerts. |
-| off | off | `NONE` | **No foreground service.** GPS only while the app is on screen (`ForegroundLocation`, started and stopped by `Follow` itself); with the screen off the timetable places you. |
+## Live updates and rerouting
 
-No location permission is `NONE` too. `FollowService` always calls `startForeground` first (also when it stops at once).
-For `NONE` (and a service Android refused) the app can book the get-off alerts itself with `Follow.timetableAlerts()`
-(`TimedAlert(id, atMs, title, body)`, 2 min before each ride still ahead reaches its stop; alightBuzz only): replace its
-alarms when the app goes out of sight and when the live times change.
+* `EngineClock` converts between transit time and the phone clock. An offset change rebases stored fixes and estimates, clears stale vehicle matches and updates Android alarm times.
+* `FollowTransfers` hides stale walking instructions as soon as a boarding point changes. It reroutes with current accessibility options, preserving completed legs, walked paths and the indices used by alarms. If no suitable route is available, the app points to the station signs.
+* `WalkRerouter` confirms a departure from a known path over multiple fixes. It requests a new path from the current position, including heading, destination quay and remaining time. It retains the covered part of the walk.
+* `OtherVehicleDetector` compares recent fixes with the planned route and nearby vehicles. Two matches at least 15 seconds apart can trigger a plan from aboard the detected vehicle. This also covers riding past an intended stop. A through train changing trip number keeps its original exit. An accepted offer replaces the session. Declining mutes that vehicle for the rest of the trip.
 
-## Another vehicle than planned
+## Get-off alerts
 
-While moving like a vehicle (RideDetect), the phone's fixes are matched against the planned rides. If a planned ride fits
-(< 40 s), nothing more is asked. Otherwise `Vehicles` (box of 2 min travel, 0.9–3 km) and `GetTrip` (≤ 6 trips, cached
-1 min, at most every 20 s, slower while nothing fits; only with the app on screen or the service on) give candidates. The
-same trip named twice, ≥ 15 s of fixes apart, makes `Plan(onboard = trip, next stop)` to the destination; a sensible
-answer (not 30 min later than the trip followed, no get-off-and-ride-back) becomes `FollowState.rideOffer`.
+`FollowAlarm` schedules timetable alarms when the service cannot run. It uses the last known arrival, normally two minutes in advance and never before the ride starts. Without exact alarm access, delivery can be delayed. The receiver checks the current session, a per-booking token, the setting and the expiry time. The timetable alarm and live GPS alert share one persisted claim per exit. Both stop when tracking ends.
 
-* `Follow.acceptRideOffer(context)` follows that journey (replaces the session). `Follow.dismissRideOffer()` leaves
-  that vehicle alone for the rest of the trip. The offer lapses after 90 s without the fixes fitting its vehicle.
-* No fit at all for 20 s still gives `FollowNotice.OTHER_VEHICLE` ("replan from here"), unless an offer is showing.
-* `FollowSheet(..., onAcceptOffer = { Follow.acceptRideOffer(ctx) }, onDismissOffer = { Follow.dismissRideOffer() })`.
+## Tests
 
-## Reliability changes
-
-* `restore()` no longer drops a journey without times at once (only 6 h after it began); it kept `end = 0` before.
-* A fix older than one already seen (a last-known location delivered late) is ignored; a zero `elapsedRealtimeNanos` counts as now.
-* `FollowService` stops after `startForeground`, not before; `replanRequest()` falls back to the last fix when the state has no position.
-* Words to translate (added to `FollowText.WORDS`): "Trip in the background", "Keeps your position for the stop alert while
-  the screen is off", "Update route", "No", "Looks like you are on".
-
-## Not covered
-
-No device or emulator run: the service/notification policy, `ForegroundLocation`, the live `Vehicles`/`Plan` calls and the
-Compose offer card in `FollowSheet.kt` (not compiled outside Gradle) are only reviewed. `android/build/track-extra/check.sh`
-compiles the package (Follow, service, notifications, foreground location against `android.jar`) and runs all tracking
-unit tests without Gradle (102 at the time of writing). The GPS filter was checked against `src/gps-filter.ts` on one coarse-GPS track (identical estimates).
+The tracking tests cover GPS traces, walking speed, ride matching, stale responses, station changes, routing options and reminder timing. `FollowAndroidTest` runs the Android alarm, receiver, restoration and notification paths in Robolectric. Device checks still matter for real GPS reception, battery management, haptics and whether a particular Android build promotes the live notification.

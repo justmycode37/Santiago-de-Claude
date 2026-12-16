@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.WalkStepKind
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -21,7 +22,9 @@ data class WalkGuidance(
  * its own geometry, which follows the part already walked on a rerouted walk.
  */
 internal fun walkGuidance(st: FootStep, kmIn: Double): WalkGuidance? {
-    if (st.line.size < 2) return null
+    // An unavailable transfer can still have both platform coordinates. The straight segment
+    // between them is only a drawing fallback and must never become a walking instruction.
+    if (st.walk.directionsUnavailable || st.line.size < 2) return null
     val o = st.walkedPoints
     val steps = st.walk.stepsList
     val leftM = max(0.0, (st.lengthKm - kmIn) * 1000).roundToInt()

@@ -1,5 +1,7 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.transfers.directionsUnavailable
+import kante.v1.StopCall
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -21,6 +23,35 @@ internal data class Extras(
 
 /** A fix older than this no longer says where you are (ms). */
 internal const val FIX_STALE_MS = 120_000L
+
+internal data class StopsAhead(val next: StopCall?, val remaining: Int, val exit: StopCall, val available: Boolean)
+
+/** One stop count for Follow and the camera. Stay aboard when the service number changes and
+ * keep the actual exit visible while pulling into the platform. A plan made on board can start
+ * at a stop we have not reached yet. Include that stop until arrival, without prompting boarding.
+ */
+internal fun TripModel.stopsAhead(current: RideStep, kmIn: Double, gps: Boolean, now: Long): StopsAhead {
+    val end = journey.exitIndex(current.index)
+    val exit = steps[end] as RideStep
+    var next: StopCall? = null
+    var count = 0
+    for (j in current.index..end) {
+        val ride = steps[j] as RideStep
+        val approaching = j == 0 && ride.leg.onboard && (ride.leg.from.arrMs() ?: 0) > now
+        for (k in (if (approaching) 0 else 1) until ride.stops.size) {
+            val stop = ride.stops[k]
+            if (stop.skipped) continue
+            if (j == current.index && k > 0 && !(j == end && k == ride.stops.lastIndex)) {
+                val at = stop.arrMs() ?: stop.depMs()
+                val passed = if (!gps && at != null) now >= at else ride.stopKm[k] <= kmIn + 0.03
+                if (passed) continue
+            }
+            if (next == null) next = stop
+            count++
+        }
+    }
+    return StopsAhead(next, count, exit.leg.to, canAlight(exit))
+}
 
 /** The state shown, from the model, the tracker and the newest fix. Pure. */
 internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: Extras): FollowState {
@@ -66,26 +97,22 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
     var guidance: WalkGuidance? = null
     when (step) {
         is RideStep -> {
-            onBoard = if (t != null && gps) boarded || (step.t0 != null && now >= step.t0!! && kmIn > 0.05)
-            else step.t0 != null && step.t1 != null && now >= step.t0!! && now < step.t1!!
+            val continuing = m.journey.exitIndex(i) > i
+            val acrossBoundary = continuing && step.t1?.let { now >= it } == true &&
+                m.steps.getOrNull(i + 1)?.t0?.let { now < it } == true
+            onBoard = when {
+                step.leg.onboard && step.index == 0 && step.t1?.let { now < it } == true -> true
+                step.leg.stayOnBoard && !arrived && t?.off != true && t?.missed == null -> true
+                acrossBoundary && t == null -> true
+                t != null && gps -> boarded || (step.t0 != null && now >= step.t0!! && kmIn > 0.05)
+                else -> step.t0 != null && step.t1 != null && now >= step.t0!! && now < step.t1!!
+            }
             vehicleKm(step, now)?.let { vehicle = Geo.pointAtKm(step.line, step.cum, it) }
             if (onBoard) {
-                // Skip closed stops, count through the train changing its number, and never signal an exit
-                // merely because the first trip id ends. Keep the last stop while pulling into the platform.
-                var count = 0
-                val exit = m.journey.exitIndex(i)
-                for (j in i..exit) {
-                    val ride = m.steps[j] as RideStep
-                    for (k in 1 until ride.stops.size) {
-                        val stop = ride.stops[k]
-                        if (stop.skipped || (j == i && k != ride.stops.lastIndex && ride.stopKm[k] <= kmIn + 0.03)) continue
-                        if (count++ == 0) {
-                            nextStop = stopName(stop)
-                            nextStopAt = stop.arrMs() ?: stop.depMs()
-                        }
-                    }
-                }
-                stopsToGo = count
+                val ahead = m.stopsAhead(step, kmIn, gps, now)
+                nextStop = ahead.next?.let(::stopName)
+                nextStopAt = ahead.next?.let { it.arrMs() ?: it.depMs() }
+                stopsToGo = ahead.remaining
             } else {
                 nextStop = stopName(step.stops.first())
                 nextStopAt = step.t0
@@ -98,6 +125,7 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
             next?.let { r -> vehicleKm(r, now)?.let { vehicle = Geo.pointAtKm(r.line, r.cum, it) } }
             val leftM = max(0.0, (step.lengthKm - kmIn) * 1000)
             legEnd = when {
+                step.walk.directionsUnavailable -> null
                 step.etaMs != null -> step.etaMs
                 t != null && gps -> {
                     val sPerM = if (step.walk.distanceM > 0) step.walk.durationS.toDouble() / step.walk.distanceM else 1 / 1.3
@@ -131,7 +159,7 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
         accuracyM = freshFix?.acc?.toFloat(),
         legProgress = if (arrived) 1f else if (len > 0) (kmIn / len).toFloat().coerceIn(0f, 1f) else if (step?.t1?.let { now >= it } == true) 1f else 0f,
         tripProgress = if (arrived) 1f else if (m.total > 0) ((m.km0.getOrElse(i) { 0.0 } + kmIn) / m.total).toFloat().coerceIn(0f, 1f) else 0f,
-        upcoming = !gps && !arrived && (m.first?.let { now < it - 60_000 } ?: false),
+        upcoming = !gps && !onBoard && !arrived && (m.first?.let { now < it - 60_000 } ?: false),
         arrived = arrived,
         offRoute = t?.off == true,
         rerouting = x.rerouting,
@@ -145,7 +173,7 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
             step is RideStep && m.canAlight(step),
         legEndMs = legEnd,
         nextDepMs = nextDep,
-        arrivalMs = m.end,
+        arrivalMs = m.end?.takeUnless { (m.steps.lastOrNull() as? FootStep)?.walk?.directionsUnavailable == true },
         walk = guidance,
         liveAtMs = x.liveAt,
         liveStale = x.offline || (x.liveAt != null && now - x.liveAt > 75_000),
@@ -158,6 +186,7 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
 
 /** A change the live times leave no time for: the walk ends after the next ride leaves. */
 internal fun tooTight(m: TripModel, s: FootStep): Boolean {
+    if (s.walk.directionsUnavailable) return false
     val r = s.nextRide?.let { m.steps[it] as? RideStep } ?: return false
     val dep = r.t0 ?: return false
     val prev = m.steps.subList(0, s.index).lastOrNull { it is RideStep } ?: return false

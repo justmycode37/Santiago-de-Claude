@@ -13,7 +13,7 @@ import org.junit.Test
  * These are recorded OCR results, so this exercises decisions, not camera or model performance.
  */
 class BernReplayTest {
-    private val root = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+    private val root = generateSequence(File(".").canonicalFile) { it.parentFile }
         .map { File(it, "tools/display-bench") }.first { it.isDirectory }
 
     @Test fun developmentPasses() = replay("data", minimumFound = 65, minimumNegatives = 340)

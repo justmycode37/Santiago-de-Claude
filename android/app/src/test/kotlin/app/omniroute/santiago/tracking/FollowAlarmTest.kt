@@ -109,9 +109,19 @@ class FollowAlarmTest {
         assertFalse(state.getOffNext)
         assertTrue(FollowText.title(state) { it }.contains("Delta"))
         assertEquals(start + 1600_000, FollowText.target(state, now))
+        val dwell = describe(through, Tracker(), null, start + 935_000, Extras())
+        assertTrue(dwell.onBoard)
+        assertFalse(dwell.getOffNext)
+        assertEquals("Beta", dwell.nextStop)
+        assertEquals(2, dwell.stopsToGo)
+        assertEquals(start + 1600_000, FollowText.target(dwell, start + 935_000))
         val cancelled = TestTrips.journey(TestTrips.ride().toBuilder().setCancelled(true).build()).toBuilder()
             .removeLegs(2).addLegs(Leg.newBuilder().setRide(next)).build()
         assertTrue(TimetableAlerts.stopAlerts(TestTrips.model(cancelled), 0, false, start).isEmpty())
+        val change = describe(TestTrips.model(cancelled), Tracker(), null, now, Extras())
+        assertEquals("This stop or journey is no longer available.", FollowText.title(change) { it })
+        assertFalse(FollowText.body(change, now, { it }).contains("Next:"))
+        assertNull(FollowText.target(change, now))
     }
 
     @Test fun skippedDestinationSuppressesAlightAndChipAndRaisesANotice() {

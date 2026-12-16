@@ -16,6 +16,7 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationFixture
+import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationScript
 import kante.v1.*
 import kotlinx.coroutines.CancellationException
@@ -187,6 +188,7 @@ class StationTransfersTest {
         assertEquals("A", path.to.quay.label)
         assertEquals(bus, path.to.quay.stationId)
         assertNotEquals(first.getLegs(1).walk.geometry, path.geometry)
+        assertFalse(path.hasOfficialMinS())
         assertEquals("Bay A", path.stepsList.last().text)
         assertEquals(500 - path.durationS, path.slackS)
         assertFalse(result.missed)
@@ -227,12 +229,80 @@ class StationTransfersTest {
         assertSame(wrongUic, stations.refine(wrongUic, plain))
     }
 
+    @Test fun viewerReceivesEachBoardingPointsOwnUicAndSector() {
+        val train = quay("1", rail, "B")
+        val other = quay("A", bus)
+        assertEquals(StationPoint.Platform("1", rail, "B"), train.stationPoint())
+        assertEquals(StationPoint.Platform("A", bus, null), other.stationPoint())
+        assertTrue(model.hasEndpoint(train))
+        assertTrue(model.hasEndpoint(other))
+        assertFalse(model.hasEndpoint(quay("A", rail)))
+        assertFalse(model.hasEndpoint(quay("A", "9999999")))
+        assertFalse(model.hasEndpoint(quay("ZZ", bus)))
+    }
+
+    @Test fun unnumberedBayNeedsAnUnambiguousTimetablePointOnTheRightFloor() = runBlocking {
+        val measured = model.stops.single { it.ref == "A" }.let { it.copy(ref = "", at = it.xy) }
+        val stops = model.stops.filterNot { it.ref == "A" } + measured
+        val unnumbered = model.copy(stops = stops, graph = model.graph.copy())
+        val router = StationTransfers(keys) { unnumbered }
+        val bay = quay("", bus).toBuilder().setPos(point(1)).setLevel(0f)
+            .setPrecision(QuayPrecision.QUAY_PRECISION_EDGE).build()
+        assertTrue(unnumbered.hasEndpoint(bay))
+        assertEquals(0.0, (bay.stationPoint() as StationPoint.Coordinate).level)
+        val noFloor = bay.toBuilder().clearLevel().build().stationPoint() as StationPoint.Coordinate
+        assertNull(noFloor.level)
+        assertEquals(bay.stationName, noFloor.label)
+        assertNull(bay.toBuilder().setPrecision(QuayPrecision.QUAY_PRECISION_STATION).build().stationPoint())
+        val input = change(b = bay)
+        val result = router.refine(input, plain)
+        val w = result.getLegs(1).walk
+        assertTrue(w.durationS > 12 && !w.approximate)
+        assertEquals(point(1), decodePath(w.geometry).last())
+        assertEquals(bay, w.to.quay)
+        assertSame(result, router.refine(result, plain))
+        for (unknown in listOf(
+            bay.toBuilder().setLevel(1f), bay.toBuilder().setPos(point(0)),
+            bay.toBuilder().setPrecision(QuayPrecision.QUAY_PRECISION_STATION),
+            bay.toBuilder().setStationId(rail),
+        )) {
+            val old = change(b = unknown.build())
+            assertSame(old, router.refine(old, plain))
+        }
+        val ambiguous = unnumbered.copy(stops = stops + measured.copy(node = 0))
+        assertFalse(ambiguous.hasEndpoint(bay))
+        assertSame(input, StationTransfers(keys) { ambiguous }.refine(input, plain))
+        val relocation = result.toBuilder().setLegs(2, departure(bay.toBuilder().setPos(point(0)).build())).build()
+        val moved = router.refine(relocation, plain)
+        assertTrue(moved.getLegs(1).walk.directionsUnavailable)
+        assertEquals(point(0), moved.getLegs(1).walk.to.pos)
+    }
+
     @Test fun actualSectorChangesDurationAndDirection() = runBlocking {
         val b = stations.refine(change(b = quay("1", sector = "B")), plain)
         val c = stations.refine(change(b = quay("1", sector = "C")), plain)
         assertEquals(57, b.walkS)
         assertEquals(73, c.walkS)
         assertEquals("Platform 1, sector C", c.getLegs(1).walk.stepsList.last().text)
+    }
+
+    @Test fun changingSectorsOnTheSamePlatformCanStillRequireAWalk() = runBlocking {
+        val start = quay("1", sector = "A")
+        val end = quay("1", sector = "C")
+        val result = stations.refine(change(start, end, gap = 30), plain)
+        val w = result.getLegs(1).walk
+        assertEquals(80, w.distanceM)
+        assertTrue(result.missed)
+        assertFalse(w.hasStairs)
+        assertEquals("Platform 1, sector C", w.stepsList.last().text)
+    }
+
+    @Test fun walkNotesSayWhenAPlatformSectorIsNotKnown() = runBlocking {
+        val unknown = stations.refine(change(b = quay("1", sector = "Z")), plain)
+        assertTrue(unknown.alertsList.any { "exact platform sector" in it.text })
+        val assumed = stations.refine(change(a = quay("1"), b = quay("3")), plain)
+        assertTrue(assumed.alertsList.any { "measured from" in it.text && "sector" in it.text })
+        assertSame(assumed, stations.refine(assumed, plain))
     }
 
     @Test fun anOmittedPlatformTransferIsInsertedWithoutDroppingOrMisplacingAlerts() = runBlocking {
@@ -248,6 +318,17 @@ class StationTransfersTest {
         assertSame(through, stations.refine(through, plain))
     }
 
+    @Test fun activeTrackingPreservesIndicesAndAlreadyWalkedLegs() = runBlocking {
+        val direct = trip("no-walk", arrival(quay("3")), departure(quay("1")))
+        assertSame(direct, stations.refine(direct, plain, allowInsert = false))
+        val old = change()
+        assertSame(old, stations.refine(old, plain, allowInsert = false, firstLeg = 2))
+        val active = stations.refine(old, plain, allowInsert = false, firstLeg = 1)
+        assertEquals(50, active.getLegs(1).walk.durationS)
+        assertEquals(old.getLegs(0), active.getLegs(0))
+        assertEquals(old.legsCount, active.legsCount)
+    }
+
     @Test fun useKnownEntranceAndRetainTimeAtFirstPlatform() = runBlocking {
         val square = WalkPoint.newBuilder().setName("Station square").setPos(point(0))
         val input = trip("access", walk(140, 100, WalkKind.WALK_KIND_ACCESS) {
@@ -259,6 +340,26 @@ class StationTransfersTest {
         assertEquals(60, output.getLegs(0).walk.slackS)
         assertEquals(output.arr - output.dep, output.durationS)
         assertEquals(point(0), decodePath(output.getLegs(0).walk.geometry).first())
+        val section = requireNotNull(model.stationSection(output.getLegs(0).walk))
+        assertEquals("Station square", (section.from as StationPoint.Coordinate).label)
+        assertEquals(StationPoint.Platform("1", rail), section.to)
+    }
+
+    @Test fun aPinOverAnIndoorPathWithoutAFloorIsNotAStationEntrance() = runBlocking {
+        fun from(level: Float?) = trip("access", walk(140, 100, WalkKind.WALK_KIND_ACCESS) {
+            setFrom(WalkPoint.newBuilder().setName("Inside").setPos(point(9))).setTo(quay("1").end())
+            if (level != null) {
+                setGeometry(encodePath(listOf(point(9), point(10))))
+                addLevels(Floor.newBuilder().setLevel(level))
+                addLevels(Floor.newBuilder().setLevel(0f))
+            }
+        }, departure(quay("1"), 0))
+        val unknown = from(null)
+        assertSame(unknown, stations.refine(unknown, plain))
+        val absent = from(8f)
+        assertSame(absent, stations.refine(absent, plain))
+        val known = from(0f)
+        assertNotSame(known, stations.refine(known, plain))
     }
 
     @Test fun lastWalkAffectsJourneyArrivalButUnmappedExitStaysAsPlanned() = runBlocking {
@@ -321,6 +422,8 @@ class StationTransfersTest {
         assertEquals("Take the stairs down to the underpass", w.getSteps(1).text)
         assertEquals(1, w.getSteps(1).from)
         assertEquals(1, w.getCovered(0).to)
+        assertEquals(StationSection(rail, StationPoint.Entrance("Station square"), StationPoint.Platform("1", rail)),
+            model.stationSection(w))
         assertSame(result, stations.refine(result, plain))
     }
 
@@ -340,12 +443,15 @@ class StationTransfersTest {
         assertEquals("Main Street", w.stepsList.last().name)
         assertFalse(w.stepsList.any { it.text == "Old platform route" })
         assertEquals(T + 300 + w.durationS, result.arr)
+        assertEquals(StationSection(rail, StationPoint.Platform("1", rail), StationPoint.Entrance("Station square")),
+            model.stationSection(w))
         assertSame(result, stations.refine(result, plain))
     }
 
     @Test fun neverSpliceAcrossUnmappedDistanceOrAnotherFloor() = runBlocking {
         for (input in listOf(street(true, floor = -1f), street(false, at = point(4)))) {
             assertSame(input, stations.refine(input, plain))
+            assertNull(model.stationSection(input.legsList.first { it.hasWalk() }.walk))
         }
     }
 

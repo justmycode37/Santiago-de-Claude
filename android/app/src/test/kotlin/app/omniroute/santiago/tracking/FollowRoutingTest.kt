@@ -43,7 +43,7 @@ class FollowRoutingTest {
         assertEquals(TestTrips.ride().tripId, aboard.onboard.tripId)
         assertEquals(TestTrips.ride().serviceDate, aboard.onboard.serviceDate)
         assertEquals(TestTrips.dest.coord(), aboard.to.pos)
-        assertEquals("Home", aboard.to.name)
+        assertFalse(aboard.to.hasName())
         assertEquals((now / 1000).toInt(), aboard.time)
         val off = routing.replan(state.copy(offRoute = true), null, now)!!
         assertEquals(options, off.options)
@@ -53,14 +53,19 @@ class FollowRoutingTest {
     }
 
     @Test fun alternativeRideKeepsNextStopDestinationAndSettings() {
-        val trip = Trip.newBuilder().setTripId("other").setServiceDate("20270115").build()
-        val request = routing.fromVehicle(journey.toBuilder().removeLegs(2).build(), "Home", trip, 5, now)!!
+        val trip = Trip.newBuilder().setTripId("other").setServiceDate("20270115").addCalls(TestTrips.ride().to).build()
+        val request = routing.fromVehicle(journey.toBuilder().removeLegs(2).build(), trip, 5, now)!!
         assertEquals(options, request.options)
         assertEquals("other", request.onboard.tripId)
         assertEquals("20270115", request.onboard.serviceDate)
         assertEquals(5, request.onboard.nextSeq)
         assertEquals("st:Gamma", request.to.id)
-        assertFalse(routing.fromVehicle(journey, "", trip, null, now)!!.onboard.hasNextSeq())
+        assertFalse(request.to.hasName())
+        assertFalse(routing.fromVehicle(journey, trip, null, now)!!.onboard.hasNextSeq())
+        assertFalse(routing.fromVehicle(journey, trip, 4, now)!!.onboard.hasNextSeq())
+        assertFalse(routing.fromVehicle(journey, trip, 5, now + 400_000)!!.onboard.hasNextSeq())
+        val skipped = trip.toBuilder().setCalls(0, trip.getCalls(0).toBuilder().setSkipped(true)).build()
+        assertFalse(routing.fromVehicle(journey, skipped, 5, now)!!.onboard.hasNextSeq())
     }
 
     @Test fun walkingDetourKeepsPlatformCourseDeadlineAndSettings() {

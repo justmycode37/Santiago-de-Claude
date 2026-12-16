@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -118,8 +119,8 @@ private fun StopRow(
 }
 
 @Composable
-private fun BoardingFacts(call: StopCall, stepFree: Boolean) {
-    val quay = call.quay
+private fun BoardingFacts(leg: RideLeg, stepFree: Boolean) {
+    val quay = leg.from.quay
     val notes = listOfNotNull(
         quay.sectors.takeIf { it.isNotBlank() }?.let { tr("Sectors") + " " + it },
         if (quay.hasLevel() && quay.level != 0f) phrase("Level {1}", formatLevel(quay.level)) else null,
@@ -127,6 +128,18 @@ private fun BoardingFacts(call: StopCall, stepFree: Boolean) {
     )
     if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val direction = remember(leg) { leg.boardingDirection() }
+    if (direction != null) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (direction.bearing != null) {
+                Icon(Icons.Default.Navigation, phrase("Leaves towards the {1}", tr(compassName(direction.bearing))),
+                    Modifier.size(15.dp).rotate(direction.bearing), tint = MaterialTheme.colorScheme.primary)
+            }
+            Text(phrase("Then stops at {1}", direction.stop), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     if (quay.precision == QuayPrecision.QUAY_PRECISION_STATION && quay.label.isBlank())
         Text(tr("Platform or bay unknown. Map pin shows the stop."), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -186,25 +199,64 @@ private fun RideLine(leg: RideLeg, index: Int, actions: JourneyActions) {
     }
 }
 
+internal data class BoardingDirection(val stop: String, val bearing: Float?)
+
+/** A stop beyond the boarding point helps distinguish opposite platforms.
+ * If the next call is skipped, its old compass bearing no longer applies. */
+internal fun RideLeg.boardingDirection(): BoardingDirection? {
+    if (cancelled || from.skipped || onboard) return null
+    val skipped = (intermediateList.firstOrNull() ?: to).skipped
+    val name = towards.takeIf { !skipped && it.isNotBlank() }
+        ?: intermediateList.firstOrNull { !it.skipped }?.quay?.stationName
+        ?: to.takeIf { !it.skipped }?.quay?.stationName ?: return null
+    if (name.isBlank()) return null
+    val heading = bearing.takeIf { !skipped && hasBearing() && it.isFinite() }?.let { (it % 360f + 360f) % 360f }
+    return BoardingDirection(name, heading)
+}
+
+private val compass = listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
+internal fun compassName(degrees: Float) = compass[(degrees / 45f).roundToInt().mod(8)]
+
 private fun RideLeg.changesLineFrom(previous: RideLeg) =
     lineLabel(line) != lineLabel(previous.line) || headsign != previous.headsign
 
+/** A vehicle can continue under another name. Give each line its own
+ * expandable stops without adding a transfer or duplicating the join. */
+internal fun Part.Ride.sections(): List<Part.Ride> = buildList {
+    var start = 0
+    for (n in 1..legs.size) {
+        if (n == legs.size || legs[n].changesLineFrom(legs[n - 1])) {
+            add(Part.Ride(index + start, legs.subList(start, n)))
+            start = n
+        }
+    }
+}
+
 @Composable
 internal fun RideBlock(part: Part.Ride, next: Part.Ride?, actions: JourneyActions, stepFree: Boolean) {
+    val sections = remember(part) { part.sections() }
+    for ((i, section) in sections.withIndex()) {
+        RideSection(section, sections.getOrNull(i - 1)?.to, next, actions, stepFree,
+            follow = i == 0 && !part.cancelled, showAlternatives = part.legs.size == 1)
+    }
+    val last = part.legs.last()
+    StopRow(part.to, lineColors(last.line, last.headsign).stroke(darkSheet), Node.END, actions)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RideSection(
+    part: Part.Ride, previous: StopCall?, next: Part.Ride?, actions: JourneyActions,
+    stepFree: Boolean, follow: Boolean, showAlternatives: Boolean,
+) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var expanded by rememberSaveable(part.first.tripId, part.index) { mutableStateOf(false) }
     val legs = part.legs
     val stops = remember(part) { part.intermediate() }
-    // A change of line on the same vehicle is always visible. If this is the only intermediate
-    // stop, there is nothing more for the disclosure to show.
-    val expandable = remember(part) {
-        legs.any { leg -> leg.intermediateList.any { !it.skipped } } ||
-            legs.zipWithNext().any { (a, b) -> !b.from.skipped && !b.changesLineFrom(a) }
-    }
     val paint = lineColors(part.first.line, part.first.headsign).stroke(darkSheet)
     val live = part.from.delay(true) != null || part.to.delay(false) != null
     val onboard = part.first.onboard
-    val start = part.from.departure
+    val start = previous?.arrival ?: part.from.departure
     val end = part.to.arrival
     val length = if (start != null && end != null) duration(end - start) else ""
     val stopLabel = if (stops.isEmpty()) phrase("Non-stop · {1}", length) else {
@@ -219,13 +271,38 @@ internal fun RideBlock(part: Part.Ride, next: Part.Ride?, actions: JourneyAction
         }
     }
 
-    StopRow(part.from, paint, Node.START, actions, onboard)
+    if (previous == null) StopRow(part.from, paint, Node.START, actions, onboard)
+    else {
+        val open = actions.onStation?.takeIf { part.from.hasQuay() && !part.from.skipped }
+        RailRow(paint, Node.STOP, previous, click = open?.let { { it(part.from.quay) } }) {
+            val name = part.from.quay.stationName
+            val title = tr("Stay on board") + if (part.from.skipped || name.isBlank()) "" else " · " + name
+            Text(title, Modifier.heightIn(min = 48.dp).wrapContentHeight().padding(vertical = 6.dp),
+                style = MaterialTheme.typography.labelLarge)
+        }
+    }
     RailRow(paint) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (part.cancelled) Notice(tr("Cancelled"), severe = true)
-            if (!onboard) BoardingFacts(part.from, stepFree)
+            if (previous == null && !onboard) BoardingFacts(part.first, stepFree)
             RideLine(part.first, part.index, actions)
-            if (part.from.hasOccupancy()) OccupancySummary(part.from.occupancy)
+            // Through trains can change line or headsign. Offer one follow
+            // action for the first leg and keep each line's details and map.
+            val onVehicle = actions.onFollowVehicle?.takeIf { follow && part.first.tripId.isNotBlank() }
+            if (onVehicle != null || part.from.hasOccupancy()) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (onVehicle != null) {
+                        TextButton(onClick = { onVehicle(part.first) }, modifier = Modifier.heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
+                            Icon(Icons.Default.GpsFixed, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr("Follow vehicle"), Modifier.weight(1f, fill = false))
+                        }
+                    }
+                    if (part.from.hasOccupancy()) OccupancySummary(part.from.occupancy)
+                }
+            }
             val headway = legs.firstOrNull { it.headwayS > 0 }?.headwayS
             if (headway != null) {
                 Text(phrase("Runs about every {1}; times are approximate", duration(headway)),
@@ -238,7 +315,7 @@ internal fun RideBlock(part: Part.Ride, next: Part.Ride?, actions: JourneyAction
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (expandable) {
+                if (stops.isNotEmpty()) {
                     Disclosure(expanded, { expanded = !expanded }, Modifier.weight(1f)) {
                         Text(stopLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
@@ -249,28 +326,10 @@ internal fun RideBlock(part: Part.Ride, next: Part.Ride?, actions: JourneyAction
                 Text(tr(if (live) "Live times" else "Timetable"), style = MaterialTheme.typography.labelSmall,
                     color = if (live) liveColor else muted)
             }
-            if (legs.size == 1 && !onboard && part.first.otherWaysCount > 0) {
+            if (showAlternatives && !onboard && part.first.otherWaysCount > 0) {
                 OtherWays(part.first, next?.from?.departure)
             }
         }
     }
-    var previous = part.first
-    legs.forEachIndexed { n, leg ->
-        val color = lineColors(leg.line, leg.headsign).stroke(darkSheet)
-        if (n > 0) {
-            if (leg.changesLineFrom(previous)) {
-                RailRow(color, Node.STOP, previous.to) {
-                    Text(tr("Stay on board") + " · " + leg.from.quay.stationName,
-                        Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
-                    RideLine(leg, part.index + n, actions)
-                }
-            } else if (expanded && !leg.from.skipped) StopRow(leg.from, color, Node.STOP, actions)
-        }
-        if (expanded) for (call in leg.intermediateList) {
-            if (!call.skipped) StopRow(call, color, Node.STOP, actions)
-        }
-        previous = leg
-    }
-    val last = legs.last()
-    StopRow(part.to, lineColors(last.line, last.headsign).stroke(darkSheet), Node.END, actions)
+    if (expanded) for (call in stops) StopRow(call, paint, Node.STOP, actions)
 }

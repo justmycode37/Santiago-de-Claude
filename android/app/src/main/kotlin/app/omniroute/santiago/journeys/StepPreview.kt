@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.ui.tr
 import kante.v1.Journey
 import kante.v1.WalkStep
@@ -22,10 +23,18 @@ import kante.v1.WalkStep
 /** Select the visible legs for preview without losing the raw indices used by the map. */
 internal fun previewLegs(parts: List<Part>): List<Int> = buildList {
     for (part in parts) when (part) {
-        is Part.Foot -> add(part.index)
+        is Part.Foot -> if (!part.walk.directionsUnavailable) add(part.index)
         is Part.Ride -> for (i in part.legs.indices) add(part.index + i)
     }
 }
+
+/** A delay can keep the current direction selected. A new path or a withdrawn
+ * transfer must not reuse an index into the old set of directions. */
+internal fun previewPaths(parts: List<Part>): List<Pair<Int, String?>> =
+    parts.mapNotNull { part ->
+        if (part is Part.Foot) part.index to part.walk.geometry.takeUnless { part.walk.directionsUnavailable }
+        else null
+    }
 
 @Composable
 internal fun StepPreview(

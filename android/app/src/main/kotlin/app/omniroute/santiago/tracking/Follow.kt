@@ -11,6 +11,8 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.KanteException
+import app.omniroute.santiago.transfers.directionsUnavailable
+import app.omniroute.santiago.transfers.refineTransfers
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.PlanOptions
@@ -119,6 +121,7 @@ object Follow {
     ) {
         context?.let { loadPrefs(it.applicationContext) }
         val old = prefs
+        val changedRouting = options != null && options != routingDefaults
         prefs = FollowPrefs(tripNotice, alightBuzz, autoSpeed)
         if (options != null) routingDefaults = options
         prefsLoaded = true
@@ -129,7 +132,9 @@ object Follow {
         val s = session
         if (s != null && app != null) {
             if (old.tripNotice && !prefs.tripNotice) FollowNotifications.cancelTripAlerts(app)
-            if (options != null) s.updateRouting(options)
+            // A shared journey may have its own preferences. Keep them on process restore and when
+            // only notification switches change, until the user changes actual routing settings.
+            if (changedRouting) s.updateRouting(options)
             applyBackground(app)
             s.recompute()
         }
@@ -507,6 +512,11 @@ object Follow {
         private var tickJob: Job? = null
         private var nearbyJob: Job? = null
         private var walkJob: Job? = null
+        private var transferJob: Job? = null
+        private var transfersDue = false
+        // Only in memory, for the path finder. Persist and show the safe journey while it works.
+        private val movedWalks = mutableMapOf<Int, Leg>()
+        private val walked = mutableSetOf<Int>()
         private var offerJob: Job? = null
         private var closed = false
 
@@ -546,6 +556,7 @@ object Follow {
             val next = routing.updated(options)
             if (routing === next) return
             invalidatePlans(next)
+            refreshTransfers()
             save(app, this)
         }
 
@@ -558,6 +569,7 @@ object Follow {
             detector.routingChanged()
             walkJob?.cancel()
             walkJob = null
+            transferJob?.cancel()
             rerouter.reset()
         }
 
@@ -609,6 +621,7 @@ object Follow {
                 nearbyJob?.cancel()
                 offerJob?.cancel()
                 walkJob?.cancel()
+                transferJob?.cancel()
                 rerouter.reset()
                 return
             }
@@ -616,6 +629,7 @@ object Follow {
                 tickJob = scope.launch { while (isActive) { delay(tickMs()); recompute() } }
             }
             if (liveJob?.isActive != true) liveJob = scope.launch { liveLoop() }
+            if (transfersDue && transferJob?.isActive != true) refreshTransfers()
         }
 
         fun lastFixCoord() = fix?.takeIf { timetableNow() - it.t in 0L until FIX_STALE_MS }?.ll?.coord()
@@ -648,8 +662,12 @@ object Follow {
                 rerouter.takeAsk()?.let(::reroute)
                 // a rerouted walk: when you get to its end, from here at the engine's pace
                 tracker.track?.let { t ->
+                    val st = model.steps[t.snap.i] as? FootStep ?: return@let
+                    if (!st.routed) return@let
+                    if (!t.snap.guess && !t.off && t.snap.kmIn > 0.010 && t.snap.d <= max(12.0, f.acc)) {
+                        walked += t.snap.i
+                    }
                     val r = reroutes[t.snap.i] ?: return@let
-                    val st = model.steps[t.snap.i]
                     val eta = f.t + ((st.lengthKm - t.snap.kmIn) * 1000 * r.sPerM * 1000).toLong()
                     if (abs(eta - r.etaMs) > 20_000) {
                         reroutes[t.snap.i] = r.copy(etaMs = eta)
@@ -767,10 +785,11 @@ object Follow {
             val key = p.cand.key
             val trip = tripCache[key]?.first ?: return
             val snapshot = routing
-            val req = snapshot.fromVehicle(journey, to, trip, p.match.nextSeq, now) ?: return
+            val req = snapshot.fromVehicle(journey, trip, p.match.nextSeq, now) ?: return
             offerJob = scope.launch {
                 try {
-                    val j = OtherVehicleDetector.best(kante().plan(req))
+                    val plan = refineTransfers(app, kante().plan(req), snapshot.options)
+                    val j = OnboardJourney.pick(plan, trip, p.match.lastSeq)
                     if (closed || routing !== snapshot || tracker.arrivedForGood) return@launch
                     val at = timetableNow()
                     val planned = model.rides.map { it.leg.key }.toSet()
@@ -780,7 +799,7 @@ object Follow {
                     }
                     // (moved on meanwhile: not seen on it for a while, or you said no)
                     val n = named
-                    if (n == null || n.first != key || at - n.second > 20_000 || detector.isDismissed(key)) return@launch
+                    if (n == null || n.first != key || at - n.second !in 0..20_000L || detector.isDismissed(key)) return@launch
                     val nextName = p.match.nextSeq?.let { sq -> trip.callsList.firstOrNull { it.seq == sq }?.quay?.stationName }
                     offer = RideOffer(
                         key = key, tripId = trip.tripId, serviceDate = trip.serviceDate,
@@ -853,10 +872,68 @@ object Follow {
             }
             if (anyOk) { liveAt = at; offline = false }
             val previous = journey
-            rebuild(geometry = false)
-            if (previous !== journey) save(app, this)
+            val source = applyTrips(previous, trips)
+            if (previous !== source) {
+                val first = prev?.legIndex ?: 0
+                val safe = FollowTransfers.hideMoved(source, first, routing.options)
+                if (safe !== source) for (i in first until source.legsCount) {
+                    if (source.getLegs(i) != safe.getLegs(i)) movedWalks.putIfAbsent(i, source.getLegs(i))
+                }
+                publishJourney(safe)
+            } else rebuild(geometry = false)
             recompute()
+            if (previous !== source || (anyOk && transfersDue && transferJob?.isActive != true)) refreshTransfers()
             return anyOk
+        }
+
+        /**
+         * Live platform changes can affect a walk before or after a ride. Route from the original
+         * endpoints, including the current preferences. Never insert a leg or replace a walked path.
+         * If tracking advances while waiting for the answer, discard it and retry for later walks.
+         */
+        private fun refreshTransfers() {
+            transferJob?.cancel()
+            val expected = journey
+            val active = prev?.legIndex ?: 0
+            val first = if (active in walked) active + 1 else active
+            movedWalks.keys.removeAll { it < first || it in walked }
+            transfersDue = !closed && prev?.arrived != true && expected.legsList.drop(first).any { it.hasWalk() }
+            if (!transfersDue || (!visible && !serviceOn)) return
+            val source = if (movedWalks.isEmpty()) expected else expected.toBuilder().apply {
+                movedWalks.forEach { (i, original) -> setLegs(i, original) }
+            }.build()
+            val snapshot = routing
+            transferJob = scope.launch {
+                val result = try {
+                    refineTransfers(app, source, snapshot.options, kante(), allowInsert = false, firstLeg = first)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    return@launch // No known path. Keep the explicit warning until the next refresh.
+                }
+                if (closed || !isActive || routing !== snapshot || journey !== expected || prev?.arrived == true) return@launch
+                if (!FollowTransfers.canApply(expected, result, prev?.legIndex ?: 0, walked)) return@launch
+                transfersDue = false
+                movedWalks.keys.removeAll { !result.getLegs(it).walk.directionsUnavailable }
+                if (result != expected) {
+                    publishJourney(result)
+                    recompute()
+                }
+            }
+        }
+
+        private fun publishJourney(next: Journey) {
+            val changed = FollowTransfers.firstPathChange(journey, next)
+            val active = prev?.legIndex ?: 0
+            if (journey.getLegs(active).hasWalk() && journey.getLegs(active) != next.getLegs(active)) {
+                walkJob?.cancel()
+                walkJob = null
+                rerouter.reset()
+            }
+            journey = next
+            rebuild(geometry = changed != null)
+            if (changed != null) tracker.lineChanged(model, changed, fix, timetableNow())
+            save(app, this)
         }
 
         private fun reroute(a: WalkRerouter.Ask) {
@@ -884,6 +961,8 @@ object Follow {
             val old = journey.legsList[i].walk
             val leg = Leg.newBuilder().setWalk(w.toBuilder().setKind(old.kind).setDep(old.dep)).build()
             journey = journey.toBuilder().setLegs(i, leg).build()
+            walked += i
+            movedWalks.remove(i)
             reroutes[i] = r
             rebuild(geometry = true)
             val st = model.steps[i] as? FootStep ?: return
@@ -893,6 +972,7 @@ object Follow {
             val kmIn = st.cum[st.walkedPoints] + near.km
             tracker.rebase(model, Snap(i, kmIn, model.km0[i] + kmIn, near.d, near.d))
             save(app, this)
+            if (transfersDue) refreshTransfers()
         }
 
         fun recompute(quiet: Boolean = false, forceAlarms: Boolean = false) {

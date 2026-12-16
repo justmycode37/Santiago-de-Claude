@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
@@ -42,6 +43,8 @@ data class JourneyActions(
     val onMore: (() -> Unit)? = null,
     val onStationWalk: ((Quay, Quay) -> Unit)? = null,
     val onOverview: (() -> Unit)? = null,
+    val onFollowVehicle: ((RideLeg) -> Unit)? = null,
+    val onStationRoute: ((String, StationPoint, StationPoint) -> Unit)? = null,
 )
 
 @Composable
@@ -76,8 +79,9 @@ fun JourneyDetails(
         (if (rides.isEmpty()) tr("On foot") else changeLabel(rides.size - 1))
     val colors = MaterialTheme.colorScheme
     val alerts = remember(journey, transferMarginS) { journey.detailAlerts(parts, changes, transferMarginS) }
-    var focusedLeg by rememberSaveable(journey.id) { mutableIntStateOf(-1) }
-    var focusedStep by rememberSaveable(journey.id) { mutableIntStateOf(-1) }
+    val paths = remember(parts) { previewPaths(parts) }
+    var focusedLeg by rememberSaveable(journey.id, journey.legsCount, paths) { mutableIntStateOf(-1) }
+    var focusedStep by rememberSaveable(journey.id, journey.legsCount, paths) { mutableIntStateOf(-1) }
     val preview = actions.copy(
         onLeg = actions.onLeg?.let { show -> { index ->
             focusedLeg = index
@@ -98,7 +102,7 @@ fun JourneyDetails(
     }
 
     Column(modifier.fillMaxWidth()) {
-        if (collapsed && focusedLeg in 0 until journey.legsCount) {
+        if (collapsed && focusedLeg >= 0 && focusedLeg in previewLegs(parts)) {
             StepPreview(journey, parts, focusedLeg, focusedStep, preview, overview, onExpand)
         } else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {

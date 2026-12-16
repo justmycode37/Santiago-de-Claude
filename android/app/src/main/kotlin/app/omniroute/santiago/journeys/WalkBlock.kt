@@ -20,8 +20,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import app.omniroute.santiago.stations.stationKey
+import app.omniroute.santiago.transfers.canViewTransfer
 import app.omniroute.santiago.transfers.directionsUnavailable
+import app.omniroute.santiago.transfers.StationSection
+import app.omniroute.santiago.transfers.stationSection
 import app.omniroute.santiago.transfers.stationWarning
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertSeverity
@@ -37,12 +39,15 @@ internal fun formatLevel(level: Float): String =
     if (level % 1f == 0f) level.toInt().toString() else level.toString()
 
 internal val Walk.uncertain: Boolean get() = approximate || hasApproxStart() || hasApproxEnd() ||
-    unmappedLevelChanges > 0 || noStepFreeDoor
+    unmappedLevelChanges > 0 || noStepFreeDoor || distanceM > 0 && geometry.isEmpty() && stepsCount == 0
 internal val Walk.hasStairs: Boolean get() = stairsUp > 0 || stairsDown > 0 || stepsList.any {
     it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_UP || it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN
 }
+internal val Walk.hasEscalators: Boolean get() = escalators > 0 || stepsList.any {
+    it.kind == WalkStepKind.WALK_STEP_KIND_ESCALATOR_UP || it.kind == WalkStepKind.WALK_STEP_KIND_ESCALATOR_DOWN
+}
 internal val Walk.confirmedStepFree: Boolean get() =
-    stepFree && !uncertain && !hasStairs && escalators == 0 && closedM == 0
+    stepFree && !uncertain && !hasStairs && !hasEscalators && closedM == 0 && doorAccessIssue == null
 
 @Composable
 private fun walkFeatures(walk: Walk, stepFree: Boolean, stationWarning: Boolean): String {
@@ -53,7 +58,7 @@ private fun walkFeatures(walk: Walk, stepFree: Boolean, stationWarning: Boolean)
     if (walk.stairsUp > 0) items.add(phrase(if (walk.stairsUp == 1) "{1} step up" else "{1} steps up", walk.stairsUp))
     if (walk.stairsDown > 0) items.add(phrase(if (walk.stairsDown == 1) "{1} step down" else "{1} steps down", walk.stairsDown))
     if (walk.stairsUp == 0 && walk.stairsDown == 0 && walk.hasStairs) items.add(tr("Stairs"))
-    if (walk.escalators > 0) items.add(if (walk.escalators == 1) tr("an escalator") else phrase("{1} escalators", walk.escalators))
+    if (walk.hasEscalators) items.add(if (walk.escalators <= 1) tr("an escalator") else phrase("{1} escalators", walk.escalators))
     if (walk.lifts > 0) items.add(if (walk.lifts == 1) tr("Lift") else phrase("{1} lifts", walk.lifts))
     if (!stationWarning && walk.confirmedStepFree && (stepFree || walk.lifts > 0)) items.add(tr("Step-free"))
     return items.joinToString(" · ")
@@ -152,11 +157,15 @@ internal fun WalkBlock(
         if (long) Notice(tr("Longer than your maximum walk"))
         if (walk.approximate) Notice(tr("— the walk is estimated").removePrefix("— "))
         if (walk.closedM > 0) Notice(tr("Closed") + " · " + distance(walk.closedM), severe = true)
-        if (stepFree && (walk.hasStairs || walk.escalators > 0)) {
+        val doorIssue = walk.doorAccessIssue
+        if (stepFree && doorIssue != null) Notice(tr(doorIssue.message), severe = doorIssue.severe)
+        if (stepFree && (walk.hasStairs || walk.hasEscalators)) {
             Notice(tr("This walk includes stairs or escalators"), severe = true)
-        } else if (stepFree && walk.uncertain) {
+        } else if (stepFree && walk.uncertain && doorIssue == null) {
             Notice(tr(if (walk.noStepFreeDoor) "No step-free entrance is mapped for this building"
                 else "Step-free access not checked: part of this walk is not mapped"))
+        } else if (stepFree && !walk.stepFree && doorIssue == null && warnings.none { it.stationWarning }) {
+            Notice(tr("Step-free access could not be confirmed"))
         }
         for (alert in warnings) {
             if (alert.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE) {
@@ -171,6 +180,26 @@ internal fun WalkBlock(
             if (early >= 60) Text(phrase("Leave by {1} {2}", swissTime(walk.dep),
                 phrase("to be there {1} early", duration(early / 60 * 60))),
                 style = MaterialTheme.typography.bodySmall, color = muted)
+        }
+        if (!transfer && !direct && actions.onStationRoute != null) {
+            val context = LocalContext.current.applicationContext
+            var section by remember(walk) { mutableStateOf<StationSection?>(null) }
+            LaunchedEffect(context, walk) {
+                section = try {
+                    stationSection(context, walk)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            section?.let { route ->
+                AssistChip(
+                    onClick = { actions.onStationRoute.invoke(route.id, route.from, route.to) },
+                    label = { Text(tr("3D view")) },
+                    leadingIcon = { Icon(Icons.Default.ViewInAr, null, Modifier.size(17.dp)) },
+                )
+            }
         }
         if (walk.stepsCount > 0) {
             Disclosure(expanded, { expanded = !expanded }, Modifier.fillMaxWidth()) {
@@ -206,12 +235,20 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
     val before = change.before.to.quay
     val after = change.after.from.quay
     val sameStation = before.stationId.isNotEmpty() && before.stationId == after.stationId
-    val samePoint = sameStation && before.id.isNotEmpty() && before.id == after.id && before.label == after.label
+    val samePlatform = sameStation && before.label.isNotBlank() && before.label == after.label
+    val sectorChange = samePlatform && before.sectors.isNotBlank() && after.sectors.isNotBlank() &&
+        before.sectors != after.sectors
+    val samePoint = !change.missingPath && samePlatform && before.id.isNotEmpty() && before.id == after.id && !sectorChange
     val title = when {
+        sectorChange -> platformName(before) + " · " + tr("Sectors") + " " + before.sectors + " → " + after.sectors
         samePoint -> tr("Change at the same platform")
         sameStation && before.label.isNotEmpty() && after.label.isNotEmpty() ->
             platformName(before) + " → " + platformName(after)
-        else -> tr("Change") + " → " + after.stationName
+        else -> {
+            val target = listOf(after.stationName, platformName(after, compact = true))
+                .filter { it.isNotBlank() }.joinToString(" · ")
+            tr("Change") + if (target.isBlank()) "" else " → " + target
+        }
     }
     val slack = change.spare
     val estimate = change.walks.any { it.walk.approximate }
@@ -219,7 +256,9 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
     val spare = when {
         slack < 0 && estimate -> phrase("Change may be missed — about {1} min short", maxOf(1, (-slack / 60.0).roundToInt()))
         slack < 0 -> phrase("Missed change — {1} too late", exactDuration(-slack))
-        else -> phrase(if (estimate) "About {1} to spare" else "{1} to spare", exactDuration(slack))
+        estimate && slack < 60 -> tr("Less than a minute to spare")
+        estimate -> phrase("About {1} to spare", duration(slack / 60 * 60))
+        else -> phrase("{1} to spare", exactDuration(slack))
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -242,12 +281,12 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
         }
         if (!change.missingPath && wait != null && wait.seconds >= 120) Text(waitMessage(wait),
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        if (!change.missingPath && sameStation && !samePoint && actions.onStationWalk != null &&
-            before.label.isNotEmpty() && after.label.isNotEmpty()) {
+        if (!change.missingPath && !samePoint && actions.onStationWalk != null) {
             val context = LocalContext.current.applicationContext
-            val supported by produceState(false, before.stationId) {
-                value = try {
-                    stationKey(context, before.stationId) != null
+            var supported by remember(before, after) { mutableStateOf(false) }
+            LaunchedEffect(context, before, after) {
+                supported = try {
+                    canViewTransfer(context, before, after)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

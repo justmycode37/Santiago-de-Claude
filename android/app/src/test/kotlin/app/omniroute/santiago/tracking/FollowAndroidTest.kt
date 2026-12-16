@@ -129,6 +129,16 @@ class FollowAndroidTest {
         assertEquals(1, alarms.scheduledAlarms.size)
     }
 
+    @Test fun notificationOnlyChangesKeepCustomRouteOptions() {
+        val chosen = options.toBuilder().setWalkSpeed(1.3f).build()
+        Follow.start(app, journey(), "Alpha", "Gamma", options = chosen)
+        Follow.preferences(false, true, false, app, options)
+        assertEquals(chosen, Follow.replanRequest()?.options)
+        val updated = options.toBuilder().setTransferMarginS(180).build()
+        Follow.preferences(false, true, false, app, updated)
+        assertEquals(updated, Follow.replanRequest()?.options)
+    }
+
     @Test fun preAndroid16OngoingCountdownAndQuietServiceProtectTripDetails() {
         val j = journey()
         Follow.start(app, j, "Alpha", "Gamma")

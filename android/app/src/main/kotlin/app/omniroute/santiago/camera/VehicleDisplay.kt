@@ -11,14 +11,15 @@ internal const val BOARD_TTL = 40_000L
 
 private fun Due.display() = Display(line.name, headsign)
 private fun Due.isRun(ride: RideLeg) = tripId.isNotBlank() && tripId == ride.tripId &&
-    serviceDate.isNotBlank() && serviceDate == ride.serviceDate
+    serviceDate.isNotBlank() && serviceDate == ride.serviceDate && seq == ride.from.seq
 
-/** The run banner is bound by trip and service day. Display matching is a separate question. */
+/** Bind a departure to the right visit on a loop, even when the trip and day match twice. */
 internal class DepartureBoard(
     val response: DueResponse,
     val receivedAt: Long,
     val ride: RideLeg?,
     val stationId: String? = ride?.from?.quay?.stationId,
+    private val through: Boolean = false,
 ) {
     val planned = ride?.let { r -> response.dueList.firstOrNull { it.isRun(r) } }
     val expected = ride?.let { r ->
@@ -34,10 +35,14 @@ internal class DepartureBoard(
     /** Include departed runs. The vehicle visible outside may already be marked departed by the timetable. */
     fun canBoard(display: Display): Boolean {
         val target = ride ?: return false
-        if (!complete || target.cancelled || planned?.cancelled == true || expected?.same(display) != true) return false
+        if (!complete || target.cancelled || target.from.skipped || (!through && target.to.skipped) ||
+            planned?.cancelled == true || expected?.same(display) != true) return false
         val same = runs.filter { it.second.same(display) }
         return same.isNotEmpty() && same.all { (run, _) ->
-            run.pickup && run.hasDep() && (if (run.hasServesTo()) run.servesTo else run.isRun(target))
+            // Due serves_to only covers this trip id. A lookalike terminating at the service
+            // boundary cannot stand in for the vehicle that continues with you still aboard.
+            run.pickup && run.hasDep() && (!through || run.isRun(target)) &&
+                (if (run.hasServesTo()) run.servesTo else run.isRun(target))
         }
     }
 

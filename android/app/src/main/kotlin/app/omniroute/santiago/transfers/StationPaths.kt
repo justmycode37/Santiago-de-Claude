@@ -4,10 +4,8 @@ import app.omniroute.santiago.journeys.swissDate
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.Station3D
-import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationRouter.Endpoint
-import app.omniroute.santiago.stations.StationRouter.StopRef
 import app.omniroute.santiago.stations.XYL
 import app.omniroute.santiago.stations.route
 import kante.v1.Coord
@@ -43,7 +41,8 @@ internal class StationPaths(
     private val byUic: Map<String, String>,
     private val load: suspend (String) -> Station3D.Model?,
 ) {
-    private data class Query(val key: String, val from: Endpoint, val to: Endpoint, val prefs: StationRouter.Prefs)
+    private data class End(val point: Endpoint, val unnumberedUic: String? = null)
+    private data class Query(val key: String, val from: End, val to: End, val prefs: StationRouter.Prefs)
 
     // A single response often lists the same change on several departures.
     // Scope this to that batch, so a GPS location is never kept in a global cache.
@@ -58,21 +57,28 @@ internal class StationPaths(
     ): StationDecision? {
         val from = before?.quay
         val to = after?.quay
-        val ka = from?.uic()?.let(byUic::get)
-        val kb = to?.uic()?.let(byUic::get)
+        val ka = from?.stationUic()?.let(byUic::get)
+        val kb = to?.stationUic()?.let(byUic::get)
         val key = kb ?: ka ?: return null
-        val a = if (ka == key) platform(from ?: return null) ?: return null else null
-        val b = if (kb == key) platform(to ?: return null) ?: return null else null
-        if (a == b) return null
+        val a = from?.takeIf { ka == key }
+        val b = to?.takeIf { kb == key }
+        val start = a?.stationRef()?.let { End(Endpoint.Stop(it)) }
+        val finish = b?.stationRef()?.let { End(Endpoint.Stop(it)) }
         // A platform pair occurs repeatedly in a batch. A cache hit avoids
         // even loading the model, which may already have been evicted.
-        if (a != null && b != null) {
-            val query = Query(key, Endpoint.Stop(a), Endpoint.Stop(b), prefs)
-            if (query in routes) return routes[query]
-            val model = load(key)?.takeIf { it.key == key } ?: return null
-            currentCoroutineContext().ensureActive()
-            return route(model, query)
+        if (start != null && finish != null) {
+            if (start == finish) return null
+            val known = Query(key, start, finish, prefs)
+            if (known in routes) return routes[known]
         }
+        if (a == null && from?.hasPos() != true && !original.from.hasPos() ||
+            b == null && to?.hasPos() != true && !original.to.hasPos()) return null
+        val model = load(key)?.takeIf { it.key == key } ?: return null
+        currentCoroutineContext().ensureActive()
+        val first = start ?: a?.let { model.unnumbered(it) ?: return null }
+        val last = finish ?: b?.let { model.unnumbered(it) ?: return null }
+        if (first == last) return null
+        if (first != null && last != null) return route(model, Query(key, first, last, prefs))
 
         // Of the two ends, exactly one lies outside this model. It is a
         // place or a stop on a separate network, e.g. the bus down the road.
@@ -85,10 +91,7 @@ internal class StationPaths(
         val stop = if (incoming) to else from
         val near = stop?.hasPos() != true || point.near(stop.pos)
         if (!near && !original.hasNetwork() && !allowStreet) return null
-        val model = load(key)?.takeIf { it.key == key } ?: return null
-        currentCoroutineContext().ensureActive()
-        fun via(entry: Endpoint) = route(model, Query(key,
-            a?.let { Endpoint.Stop(it) } ?: entry, b?.let { Endpoint.Stop(it) } ?: entry, prefs))
+        fun via(entry: Endpoint) = route(model, Query(key, first ?: End(entry), last ?: End(entry), prefs))
 
         // Preserve existing, complete directions ending at a known entrance.
         val join = if (outerMoved) null else StationEntrance.find(model, original, incoming, prefs)
@@ -105,8 +108,9 @@ internal class StationPaths(
         val exact = !original.approximate && if (incoming)
             !original.hasApproxStart() && !original.hasStartDoor()
         else !original.hasApproxEnd() && !original.hasDoor() && !original.noStepFreeDoor
+        val day = prefs.day ?: StationRouter.today()
         if (call == null && near && exact && !outer.hasQuay()) {
-            via(model.position(point, original, incoming))?.let { return it }
+            model.position(point, original, incoming, day)?.let { via(it) }?.let { return it }
         }
         if (!allowStreet) return warning
 
@@ -114,12 +118,11 @@ internal class StationPaths(
         // entrance with a real graph node. If it cannot be reached under this
         // profile, try the next closest before falling back to the old walk.
         val at = model.toLocal(point.lat, point.lon)
-        val day = prefs.day ?: StationRouter.today()
         val entries = model.entrances.asSequence().filter { e ->
             val node = model.graph.nodes.getOrNull(e.node) ?: return@filter false
             e.level == 0.0 && node.level == 0.0 && (node.xy - e.xy).length <= 2.0 &&
                 e.closed?.active(day) != true
-        }.sortedBy { (it.xy - at).length }.distinctBy { it.node }.take(3)
+        }.sortedBy { (it.xy - at).length }.distinctBy { it.node }
         for (entry in entries) {
             currentCoroutineContext().ensureActive()
             when (val result = via(Endpoint.Node(entry.node))) {
@@ -137,11 +140,15 @@ internal class StationPaths(
         }
 
     private fun resolve(model: Station3D.Model, query: Query): StationDecision? {
-        val route = StationRouter.route(model, query.from, query.to, query.prefs) ?: return null
+        val route = StationRouter.route(model, query.from.point, query.to.point, query.prefs) ?: return null
         // An incomplete route can end before the actual platform, so read
         // its warning before requiring both graph endpoints to be present.
         if (route.incomplete || route.throughClosed || route.closed.any { it.what == "stop" || it.what == "entrance" }) {
-            return StationWarning(route.notice ?: "A closure affects this station walk.")
+            // A route notice can describe a partial path through closed
+            // space. Only its closure facts apply to the engine walk kept.
+            val facts = route.closed.mapNotNull { it.note?.takeIf(String::isNotBlank) }
+                .distinct().take(2).joinToString(" ")
+            return StationWarning(facts.ifBlank { "A closure affects this station walk." })
         }
         if (route.relaxed.isNotEmpty()) return StationWarning(when {
             query.prefs.wheelchair -> "No wheelchair route confirmed in the station model. Check the suggested walk."
@@ -152,32 +159,53 @@ internal class StationPaths(
             !query.from.matches(model, route.fromStop, route.points.first()) ||
             !query.to.matches(model, route.toStop, route.points.last())) return null
         val walk = stationWalk(model, route) ?: return null
-        return StationPath(walk, route.notice)
+        val timing = when {
+            query.from.point.requiresSector() && route.fromSectors.isNullOrEmpty() ||
+                query.to.point.requiresSector() && route.toSectors.isNullOrEmpty() ->
+                "The exact platform sector is not mapped. Allow extra time on the platform."
+            route.fromAssumed?.sector != null -> "Walking time is measured ${route.fromAssumed.text}."
+            else -> null
+        }
+        val notice = listOfNotNull(route.notice, timing).joinToString(" ").ifBlank { null }
+        return StationPath(walk, notice)
     }
 
-    private fun Quay.uic() = StationCatalog.uicOf(stationId) ?: StationCatalog.uicOf(sloid) ?: StationCatalog.uicOf(id)
-
-    private fun platform(q: Quay): StopRef? {
-        val uic = q.uic() ?: return null
-        if (StationRouter.platformKey(q.label).isEmpty()) return null
-        return StopRef(uic, q.label, q.sectors.takeIf { it.isNotBlank() })
+    private fun Station3D.Model.unnumbered(q: Quay): End? {
+        val bay = unnumberedStop(q) ?: return null
+        return End(Endpoint.Position(requireNotNull(bay.at), bay.level), bay.uic)
     }
+
+    private fun Endpoint.requiresSector() = this is Endpoint.Stop && !ref.sector.isNullOrBlank()
 
     private fun Coord.near(other: Coord) = abs(lat - other.lat) < 0.01 && abs(lon - other.lon) < 0.015
 
-    private fun Station3D.Model.position(point: Coord, walk: Walk, start: Boolean): Endpoint.Position {
+    private fun Station3D.Model.position(point: Coord, walk: Walk, start: Boolean, day: String): Endpoint? {
         val floor = if (start) walk.levelsList.firstOrNull() else walk.levelsList.lastOrNull()
-        return Endpoint.Position(toLocal(point.lat, point.lon), floor?.takeIf { it.hasLevel() }?.level?.toDouble())
+        val at = toLocal(point.lat, point.lon)
+        if (floor != null && floor.hasLevel()) {
+            val level = levels.firstOrNull { abs(it.id - floor.level) < .01 } ?: return null
+            return Endpoint.Position(at, level.id)
+        }
+        // An address pin could be above an underpass or below a platform.
+        // With no floor information, only start at a surveyed street entrance.
+        val entrance = entrances.firstOrNull { e ->
+            val node = graph.nodes.getOrNull(e.node) ?: return@firstOrNull false
+            e.level == 0.0 && node.level == e.level && e.closed?.active(day) != true &&
+                (e.xy - at).length <= 2.0 && (node.xy - at).length <= 2.0
+        } ?: return null
+        return Endpoint.Node(entrance.node)
     }
 
     // StationRouter also supports an approximate search in the 3D explorer.
     // For a timed transfer use only a verified platform or a position within
     // the web planner's 2 m join tolerance, on its actual floor if supplied.
-    private fun Endpoint.matches(model: Station3D.Model, stop: Station3D.Stop?, at: XYL): Boolean = when (this) {
-        is Endpoint.Stop -> stop != null && stop.uic == ref.uic &&
-            StationRouter.platformKey(stop.ref) == StationRouter.platformKey(ref.ref)
-        is Endpoint.Position -> (at.xy - xy).length <= 2.0 && abs(at.level - (level ?: 0.0)) < .01
-        is Endpoint.Node -> model.graph.nodes.getOrNull(index)?.let {
+    private fun End.matches(model: Station3D.Model, stop: Station3D.Stop?, at: XYL): Boolean = when (point) {
+        is Endpoint.Stop -> stop != null && stop.uic == point.ref.uic &&
+            StationRouter.platformKey(stop.ref) == StationRouter.platformKey(point.ref.ref)
+        is Endpoint.Position -> if (unnumberedUic != null)
+            stop?.uic == unnumberedUic && stop.ref.isEmpty() && stop.at == point.xy && stop.level == point.level
+        else (at.xy - point.xy).length <= 2.0 && point.level?.let { abs(at.level - it) < .01 } == true
+        is Endpoint.Node -> model.graph.nodes.getOrNull(point.index)?.let {
             at.level == it.level && (at.xy - it.xy).length < .05
         } == true
         else -> false

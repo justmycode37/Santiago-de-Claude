@@ -18,12 +18,13 @@ import kotlin.math.abs
  * the correct floor. No new street segment is inferred or sent for routing.
  */
 internal class StationEntrance private constructor(
-    val endpoint: StationRouter.Endpoint.Position,
+    val endpoint: StationRouter.Endpoint.Node,
     val section: StreetSection,
 ) {
     companion object {
         fun find(
             model: Station3D.Model, walk: Walk, incoming: Boolean, prefs: StationRouter.Prefs,
+            forViewer: Boolean = false,
         ): StationEntrance? {
             if (walk.stepsCount < 2 || walk.approximate || walk.hasApproxStart() || walk.hasApproxEnd() ||
                 walk.unmappedLevelChanges > 0 || walk.closedM > 0 || !walk.hasNetwork() ||
@@ -49,8 +50,8 @@ internal class StationEntrance private constructor(
                 val retained = if (incoming) steps.take(i) else steps.drop(i)
                 // Street-only steps carry over. A second indoor section or a
                 // separate change of floor needs its original complete path.
-                if (retained.any { it.kind !in streetKinds }) continue
-                return StationEntrance(StationRouter.Endpoint.Position(at, entrance.level),
+                if (!forViewer && retained.any { it.kind !in streetKinds }) continue
+                return StationEntrance(StationRouter.Endpoint.Node(entrance.node),
                     StreetSection(walk, points, incoming, cut, retained))
             }
             return null

@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.map.Platforms
 import app.omniroute.santiago.map.platformIndex
 import app.omniroute.santiago.ui.tr
@@ -230,7 +231,7 @@ fun CameraScreen(
             (ride == null || it.place.id == ride.from.quay.stationId || it.evidence == StopEvidence.CONFLICT)
     }
     val arrowTarget = guide.aimAt(run, edges)
-    val atStop = guide.atBoardingStop(fix, arrowTarget ?: guide.target)
+    val atStop = !guide.cannotBoard && guide.atBoardingStop(fix, arrowTarget ?: guide.target)
     val labels = result?.takeIf {
         detect && elapsed - it.at < 1_200 && pose?.movedFrom(it.pose) != true && it.board === fresh
     }?.vehicles.orEmpty().mapNotNull {
@@ -307,7 +308,7 @@ fun CameraScreen(
                 GuidancePanel(
                     guide = guide, board = fresh, sign = sign, vehicles = labels,
                     fix = fix, heading = pose?.heading, target = arrowTarget, still = still != null,
-                    scanningVehicles = detect && guide.phase == CameraPhase.SCAN, seconds = System.currentTimeMillis() / 1000,
+                    scanningVehicles = detect && guide.phase == CameraPhase.SCAN, seconds = EngineClock.nowMs() / 1000,
                     busy = loadingPhoto || (live && !controls.ready) || (guide.scanning && result == null),
                     lowLight = result?.dark == true && !controls.torch, identifying = identifying,
                     contrast = contrast, reduceMotion = reduceMotion, onStop = onStop, onTrip = onTrip,
@@ -374,7 +375,7 @@ private fun rememberGuidance(
         if (!resumed) return@LaunchedEffect
         val tracker = follower ?: withContext(Dispatchers.Default) { CameraGuidance(journey) }.also { follower = it }
         while (isActive) {
-            val now = System.currentTimeMillis()
+            val now = EngineClock.nowMs()
             val point = position
             val timestamp = measuredAt?.let { now - (SystemClock.elapsedRealtime() - it) }
             guide = withContext(Dispatchers.Default) { tracker.current(first, point, timestamp, now) }
@@ -395,14 +396,15 @@ private fun rememberBoard(
     val ride = guide.boarding
     val point by rememberUpdatedState(fix?.position)
     val canAsk = ride != null || signId != null || (guide.phase == CameraPhase.SCAN && fix != null)
-    var board by remember(ride, signId, active, canAsk) { mutableStateOf<DepartureBoard?>(null) }
-    LaunchedEffect(client, ride, signId, active, canAsk) {
+    var board by remember(ride, guide.through, signId, active, canAsk) { mutableStateOf<DepartureBoard?>(null) }
+    LaunchedEffect(client, ride, guide.through, signId, active, canAsk) {
         if (!active || !canAsk) return@LaunchedEffect
         while (isActive) {
-            val request = dueRequest(ride, point, signId) ?: break
+            val request = dueRequest(ride, point, signId, guide.through) ?: break
             try {
                 val result = client.due(request)
-                board = DepartureBoard(result, SystemClock.elapsedRealtime(), ride, ride?.from?.quay?.stationId ?: signId)
+                board = DepartureBoard(result, SystemClock.elapsedRealtime(), ride, ride?.from?.quay?.stationId ?: signId,
+                    through = guide.through)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
