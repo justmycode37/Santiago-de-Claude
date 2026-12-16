@@ -89,7 +89,6 @@ function current(): WatchTrip | null {
     rides, want,
     leaveBeforeS: at != null ? Math.max(0, rides[0].dep - at / 1000) : 0,
     lang: KANTE?.sxLang() || 'en',
-    destination: journey.dest?.title ?? '',
     // (the address while one journey is on show is its link: back.md)
     link: location.hash.startsWith('#r=') ? location.hash : '',
   };

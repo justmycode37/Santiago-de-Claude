@@ -38,7 +38,7 @@ check(wanted({ ...base, following: true, setting: true, bell: true, over: true }
 const trip: WatchTrip = {
   rides: [{ tripId: '1.TA.91-8', serviceDate: '2027-01-15', fromSeq: 3, toSeq: 9, line: 'IC 8', fromName: 'Bern', toName: 'Zürich HB',
     platform: '7', noun: 3, delayMin: 1.2, dep: 1_800_001_800.4, arr: 1_800_005_400, seated: false }],
-  leaveBeforeS: 540.6, want: { leave: true, alight: false, changes: false }, lang: 'de', destination: 'Zürich, Bellevue', link: '#r=d1~abc',
+  leaveBeforeS: 540.6, want: { leave: true, alight: false, changes: false }, lang: 'de', link: '#r=d1~abc',
 };
 const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: { p256dh: 'BCVx', auth: 'BTBZ' } };
 const req = watchRequest(sub, trip)!;
@@ -47,7 +47,7 @@ check(req.leaveBeforeS === 541 && req.rides[0].dep === 1_800_001_800 && req.ride
 check(req.link === '#r=d1~abc' && req.lang === 'de' && req.rides[0].noun === 3, 'the journey\'s link, the language, the platform\'s noun');
 check(watchRequest(sub, { ...trip, want: { leave: false, alight: true, changes: true } })!.leaveBeforeS === undefined, 'no bell: no reminder to leave');
 check(watchRequest(sub, { ...trip, link: 'https://evil.example/' })!.link === '', 'only a link within the app');
-check(watchRequest(sub, { ...trip, destination: 'A\u0007B' })!.destination === 'A B', 'no control characters');
+check(watchRequest(sub, { ...trip, rides: [{ ...trip.rides[0], toName: 'A\u0007B' }] })!.rides[0].toName === 'A B', 'no control characters');
 check(watchRequest({ endpoint: sub.endpoint }, trip) === null, 'a subscription without keys: nothing to ask');
 check(watchSig(trip) === watchSig({ ...trip, rides: [{ ...trip.rides[0], dep: trip.rides[0].dep + 300, delayMin: 5, platform: '9' }] }), 'live times and platforms do not make another watch (the engine follows them)');
 check(watchSig(trip) !== watchSig({ ...trip, rides: [{ ...trip.rides[0], tripId: 'other' }] }), 'another ride does');

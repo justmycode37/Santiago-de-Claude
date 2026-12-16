@@ -4489,13 +4489,6 @@ export declare type WatchTripRequest = Message<"kante.v1.WatchTripRequest"> & {
   lang: string;
 
   /**
-   * Where the trip goes, as the app shows it: the notifications' title while under way.
-   *
-   * @generated from field: string destination = 8;
-   */
-  destination: string;
-
-  /**
    * What a tap on a notification opens, after the app's own address: "#r=…" (the journey's link). At most 2 kB.
    *
    * @generated from field: string link = 9;

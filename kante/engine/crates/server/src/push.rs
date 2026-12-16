@@ -107,7 +107,6 @@ pub struct Watch {
     pub changes: bool,
     pub delay_min: u32,
     pub lang: Lang,
-    pub dest: String,
     pub link: String,
     pub created: i64,
     pub expires: i64,
@@ -488,7 +487,6 @@ pub struct Ask {
     pub changes: bool,
     pub delay_min: Option<u32>,
     pub lang: String,
-    pub dest: String,
     pub link: String,
 }
 
@@ -531,8 +529,8 @@ pub fn checked(a: Ask, now: i64) -> Result<Watch, Refused> {
     if a.leave_before_s.is_some_and(|s| s > 3 * 3_600) {
         return Err(Invalid("leave_before_s"));
     }
-    if !text_ok(&a.dest, 200) || a.link.len() > 2_000 || !(a.link.is_empty() || a.link.starts_with('#')) || a.link.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return Err(Invalid("destination or link"));
+    if a.link.len() > 2_000 || !(a.link.is_empty() || a.link.starts_with('#')) || a.link.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(Invalid("link"));
     }
     let last = a.rides.last().map_or(now, |r| r.arr);
     let mut rides = a.rides;
@@ -550,7 +548,6 @@ pub fn checked(a: Ask, now: i64) -> Result<Watch, Refused> {
         changes: a.changes,
         delay_min: a.delay_min.filter(|&m| m > 0).unwrap_or(DEFAULT_DELAY_MIN).min(60),
         lang: Lang::of(&a.lang),
-        dest: a.dest,
         link: a.link,
         created: now,
         expires: (last + AFTER_S).min(now + LONGEST_S),
@@ -806,7 +803,7 @@ mod tests {
     }
 
     fn ask(rides: Vec<Ride>) -> Ask {
-        Ask { sub: sub(), rides, leave_before_s: Some(600), alight: true, changes: true, delay_min: None, lang: "en".into(), dest: "Zürich, Bellevue".into(), link: "#r=abc".into() }
+        Ask { sub: sub(), rides, leave_before_s: Some(600), alight: true, changes: true, delay_min: None, lang: "en".into(), link: "#r=abc".into() }
     }
 
     fn watch(rides: Vec<Ride>) -> Watch {

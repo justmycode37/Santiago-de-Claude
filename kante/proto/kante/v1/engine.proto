@@ -1572,8 +1572,9 @@ message WatchTripRequest {
   optional uint32 delay_min = 6;
   // The language of the notifications: "en", "de", "fr" or "it" (anything else: English).
   string lang = 7;
-  // Where the trip goes, as the app shows it: the notifications' title while under way.
-  string destination = 8;
+  // (8 was the destination's name, which no notification used: not sent, so not kept.)
+  reserved 8;
+  reserved "destination";
   // What a tap on a notification opens, after the app's own address: "#r=…" (the journey's link). At most 2 kB.
   string link = 9;
 }

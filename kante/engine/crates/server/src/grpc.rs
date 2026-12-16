@@ -418,7 +418,6 @@ fn watch_ask(r: pb::WatchTripRequest) -> Result<push::Ask, Status> {
         changes: r.changes,
         delay_min: r.delay_min,
         lang: r.lang,
-        dest: r.destination,
         link: r.link,
     })
 }

@@ -1617,11 +1617,10 @@ class WalkStep(_message.Message):
     def __init__(self, kind: _Optional[_Union[WalkStepKind, str]] = ..., text: _Optional[str] = ..., dist_m: _Optional[int] = ..., dur_s: _Optional[int] = ..., name: _Optional[str] = ..., level: _Optional[float] = ..., to_level: _Optional[float] = ..., to: _Optional[int] = ..., **kwargs) -> None: ...
 
 class WatchTripRequest(_message.Message):
-    __slots__ = ["alight", "changes", "delay_min", "destination", "lang", "leave_before_s", "link", "rides", "subscription"]
+    __slots__ = ["alight", "changes", "delay_min", "lang", "leave_before_s", "link", "rides", "subscription"]
     ALIGHT_FIELD_NUMBER: _ClassVar[int]
     CHANGES_FIELD_NUMBER: _ClassVar[int]
     DELAY_MIN_FIELD_NUMBER: _ClassVar[int]
-    DESTINATION_FIELD_NUMBER: _ClassVar[int]
     LANG_FIELD_NUMBER: _ClassVar[int]
     LEAVE_BEFORE_S_FIELD_NUMBER: _ClassVar[int]
     LINK_FIELD_NUMBER: _ClassVar[int]
@@ -1630,13 +1629,12 @@ class WatchTripRequest(_message.Message):
     alight: bool
     changes: bool
     delay_min: int
-    destination: str
     lang: str
     leave_before_s: int
     link: str
     rides: _containers.RepeatedCompositeFieldContainer[WatchedRide]
     subscription: PushSubscription
-    def __init__(self, subscription: _Optional[_Union[PushSubscription, _Mapping]] = ..., rides: _Optional[_Iterable[_Union[WatchedRide, _Mapping]]] = ..., leave_before_s: _Optional[int] = ..., alight: bool = ..., changes: bool = ..., delay_min: _Optional[int] = ..., lang: _Optional[str] = ..., destination: _Optional[str] = ..., link: _Optional[str] = ...) -> None: ...
+    def __init__(self, subscription: _Optional[_Union[PushSubscription, _Mapping]] = ..., rides: _Optional[_Iterable[_Union[WatchedRide, _Mapping]]] = ..., leave_before_s: _Optional[int] = ..., alight: bool = ..., changes: bool = ..., delay_min: _Optional[int] = ..., lang: _Optional[str] = ..., link: _Optional[str] = ...) -> None: ...
 
 class WatchTripResponse(_message.Message):
     __slots__ = ["expires_at", "id"]

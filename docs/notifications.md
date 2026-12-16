@@ -38,7 +38,7 @@ While the clock is simulated (developer tools) nothing is offered: the engine fo
 - **what**: each ride (trip id, service day, where it is boarded and left, the line and stop names the app shows, the
   word for the platform, the times and platform as the app last saw them), whether to remind to leave and how long
   before, whether to say "your stop next", whether to say changes and from how many minutes late (5), the language
-  of the notifications (the app's: English, German, French or Italian), the destination's name, and the page's
+  of the notifications (the app's: English, German, French or Italian), and the page's
   address for the journey (`#r=…`, so a tap opens it);
 - **ended**: following stops, the bell is taken back, the journey closes or the trip is over: `UnwatchTrip`.
 
@@ -75,7 +75,7 @@ What leaves the phone for the engine, and what the engine keeps:
   - the push subscription: an address at the browser's push service (Google's, Mozilla's, Apple's or Microsoft's)
     and the two keys that encrypt messages for it. The address is long and random; it names no person, but it is
     what lets anyone holding it send to that browser, so it is not logged and not returned by any call;
-  - the rides of the one trip watched, with the words above (line, stop names, platform word, destination) and the
+  - the rides of the one trip watched, with the words above (line, stop names, platform word) and the
     page's address for the journey;
   - what has been said (the last delay and platform, whether the reminder went out), so nothing is said twice;
   - when the watch was made and when it ends.

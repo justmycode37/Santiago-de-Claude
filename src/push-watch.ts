@@ -72,7 +72,6 @@ export interface WatchTrip {
   want: Want;
   /** 'de', 'fr', 'it' or 'en'. */
   lang: string;
-  destination: string;
   /** What a tap on a notification opens: the journey's link ('#r=…'), or '' for the app. */
   link: string;
 }
@@ -94,18 +93,17 @@ export function watchRequest(sub: SubJSON, t: WatchTrip) {
     alight: t.want.alight,
     changes: t.want.changes,
     lang: t.lang,
-    destination: clip(t.destination),
     link: t.link.startsWith('#') && t.link.length <= 2000 ? t.link : '',
   };
 }
 /** Words as the engine takes them: no control characters, 200 at most. */
 const clip = (s: string) => s.replace(/\p{Cc}/gu, ' ').slice(0, 200);
 
-/** What makes a watch another one: its rides (trips and stops), what is wanted, the language and the destination;
+/** What makes a watch another one: its rides (trips and stops), what is wanted and the language;
  *  not the live times, which the engine follows itself. */
 export const watchSig = (t: WatchTrip) => JSON.stringify([
   t.rides.map((r) => [r.tripId, r.serviceDate, r.fromSeq, r.toSeq, r.seated]),
-  t.want, t.lang, t.destination, t.want.leave ? Math.round(t.leaveBeforeS / 60) : 0,
+  t.want, t.lang, t.want.leave ? Math.round(t.leaveBeforeS / 60) : 0,
 ]);
 
 /** base64url → bytes (the engine's VAPID key, for PushManager.subscribe()). */
