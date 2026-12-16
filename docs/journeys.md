@@ -617,6 +617,64 @@ timetable and names operators its own way ("SBB" where the engine says "Schweize
 engine's rides are first found among its connections by their stops and times; only an exact match is priced.
 Without an answer the footer shows no price and the SBB ticket link still works.
 
+## The ticket link and more ways to buy (`src/ticket-options.ts`, `src/app/ticket-chooser.ts`)
+
+**Get ticket** is unchanged: SBB's page for this exact connection (`journey-actions.ts` `sbbTicketUrl()`). Beside the
+fare, at the start of its line, **More ways to buy** opens a sheet (a modal `<dialog>`, a layer of the Back stack,
+rows of at least 56 px) with the ways to pay that Swiss travellers use, the SBB link first:
+
+| Option | Shown | Where it goes | The trip is sent? |
+|---|---|---|---|
+| SBB | always | the same deep link as the button | yes: the first and last stop (name and id) and the departure, as before |
+| the trip's fare network | only when the whole trip lies in one (below) | the network's own ticket page or app page (list in `NETWORKS`) | no |
+| FAIRTIQ | always | fairtiq.com's "how it works" page, which has the store buttons | no |
+| EasyRide | always | SBB's EasyRide page (the check-in feature of the SBB app) | no |
+
+None of the other three documents a link that carries a trip, so none is built: they open the service's page or the
+app's store buttons, and the sheet says so ("Only the SBB link carries the trip"). The links were checked by hand on
+2026-12-16 (the pages exist and say what the label says); the ones not on sbb.ch are in
+[external-services.md](external-services.md#outbound-ticket-links). Libero's own site did not answer from the machine it
+was checked on, so its option opens SBB's page of the Libero network. No link is a made-up URL scheme.
+
+**Which fare network.** The app has no zone or network data: a stop of the engine's plan has a position, not a
+network. `NETWORKS` describes each of ten (ZVV, Libero, TNW, Unireso/Léman Pass, Arcobaleno, Ostwind, Passepartout,
+Frimobil, Mobilis, Engadin) by a few rectangles that lie *inside* its area, drawn to leave the edges out. A trip is in a
+network only when **every stop of every ride** is a Swiss station (a UIC number 85xxxxx) with a position, and in that
+network's rectangles and in no other's; otherwise nothing is claimed and the option is not offered. So a trip near an
+edge (Zug, Thun, Flamatt, Payerne's neighbours…), across two networks or over the border is in none. The rectangles
+give up some of each network's interior to stay off the borders and the neighbours: the French and Italian towns
+around Geneva, Basel and the Mendrisiotto (Annemasse, Ferney-Voltaire, Saint-Louis, Weil am Rhein, Arcisate, Porto
+Ceresio…), the French shore of Lake Geneva and Valais' (Thonon, Évian, Le Bouveret, Vouvry), and the next network's
+towns (Sins, Merlischachen, Laupen, Gümmenen, Preda, Bivio) are in none. This is an approximation of the networks' maps, not of
+their zone plans; it only chooses a link, never a price. `tools/test_ticket_options.mts` checks places in each
+network, the edge and border towns that must be in none, and that the rectangles never overlap.
+
+**Which pass covers the trip.** Settings › Personal preferences has the Half Fare Travelcard (as before), a **GA
+Travelcard** switch and a **Regional travelcard** choice (None or one of the networks). They are kept in the travel
+profile (`pricing-profile-v1`: `hasGA`, `regionalPass`; `src/pricing-history.ts`), on this device only. What the sheet
+says (first that applies; nothing otherwise):
+
+1. GA, and **every leg of every ride is known to be covered** (`gaCovers()`): "Covered by your GA". The footer's
+   price is then "GA" instead of a CHF amount, and so is each row of the list ("GA", a screen reader hears "Covered by
+   your GA"); such a journey is not priced, so neither the rows nor the footer ask the fare service for it. With Trip
+   history on, the fares add-on's row says "GA" too, and shows no live or saved price (it gets `gaCovered()` and asks
+   the lazy `quote()` only while it is false); the GA switched off while the footer is open, the row asks then.
+   Coverage is
+   claimed on positive evidence only, for each leg (a ride you stay seated in while it goes on as another trip has one
+   per trip): every stop it calls at is a Swiss station (a UIC number 85xxxxx: a tram to Annemasse or Weil am Rhein, a
+   Léman Express into France, a stop with no number is not); it names its operator; it is a train, tram, bus or metro,
+   or a boat of a lake company on which the GA is valid (ZSG, SGV, BLS, CGN, URh, SBS, SNL, Lago Maggiore, Bielersee,
+   Neuchâtel and Morat; any other boat is priced); and its operator is none of the foreign companies (by their register
+   names: "Société Nationale des Chemins de fer Français", "Österreichische Bundesbahnen", "SBB GmbH", SWEG, Südbaden
+   Bus, Distribus, TAC Annemasse…) and mountain railways and buses outside the GA (Jungfrau, Gornergrat, the Zermatt
+   e-bus, Pilatus, Rigi, Titlis, Schilthorn, Stoos, Brienz Rothorn, Monte Generoso, Glion–Rochers-de-Naye…). A cable
+   car or funicular is never claimed. When anything is unsure the traveller sees the normal price.
+2. A regional pass of the network the trip lies in: "ZVV · In the network of your regional travelcard: check that your
+   zones cover it". The app has no zone plan, so it cannot say the zones cover the trip, and does not.
+3. A Half Fare Travelcard: "Half Fare price" (the footer shows the amount; the sheet only names the rate).
+
+Switching a pass redraws the list and the footer at once (`PRICING_HISTORY.onChange`); Reset all settings clears them.
+
 ## On every row: how full, and the price (`src/journey-extras.ts`, `src/app/journey-row-extras.ts`)
 
 Each row of the list has a line under its third (the platform, the countdown and the changes) with up to two things.
@@ -637,7 +695,9 @@ in for trains the engine has no forecast for is not asked for the rows: one requ
 
 **The price.** The fare service's second-class price of the journey (the first class's when you travel in it, "· 1st"),
 at the traveller's rate: Half Fare when the switch in Settings › Tickets and travelcards is on, else the full fare, with
-the rate said ("CHF 25.50 · Half Fare"). There is no setting for owning a GA, so the rows do not say "GA". It is the
+the rate said ("CHF 25.50 · Half Fare"). With a **GA** (Settings › Personal preferences) a journey it covers says
+"GA" instead of an amount ([above](#the-ticket-link-and-more-ways-to-buy-srcticket-optionsts-srcappticket-chooserts)),
+and is not priced. It is the
 same request as the footer's (one per journey, kept: the footer reads the row's answer and the reverse), and so that a
 list of many rows does not become many requests:
 
@@ -665,6 +725,9 @@ for the rate asked, is shown as "≈ CHF 28" (a screen reader says "about"). It 
 only (nothing is known of the first), and it may have been a saver ticket's; the app has no fare tables of its own, so
 nothing else is estimated. No saved price, no estimate, no price on the row.
 
+`tools/test_ticket_options.mts` tests the networks of trips, the options, the GA's coverage and the profile's passes.
+`tools/test_fare_row_ga.mts` that a trip the GA covers is not sent to the fare service and shows no price, with Trip
+history off and on, and that switching the GA off while the footer is open asks then.
 `tools/test_journey_extras.mts` tests which ride is the busiest (per class, the last call not counting), the price at
 the rate and class, the estimate, the limiter and the requests (no answer against no price, trouble dropping the queue,
 once per list, a list gone ending its rows' requests); `tools/test_ride_occupancy.mts` that the crowding where a train

@@ -54,5 +54,15 @@ test('distances stay as written: no "{1} m" to translate ("620 mois")', () => {
   for (const l of LANGS) for (const en of ['{1} m', '{1} km', '{1} min']) assert(!dicts[l][en] || dicts[l][en] === en, `${l} ${en} → ${dicts[l][en]}`);
 });
 
+// Codes and units (translate.ts unitsOnly(), the same test here) are never sent to Google; the app's own words are asked
+// for them, so an entry for one that is not written the same changes it on the page. Only these do (GA, SBB: the Swiss
+// French and Italian names); another is a choice to make here.
+const UNITS = /(?<![\p{L}])(?:m|km|min|h|s|CHF|kg|kWh|km\/h)(?![\p{L}])/gu;
+const unitsOnly = (masked: string) => !/\p{L}/u.test(masked.replace(/\{\d+\}/g, '').replace(UNITS, '')) || /^[\p{Lu}\d{}\s·/-]{1,8}$/u.test(masked);
+test('codes the own words translate: GA → AG, SBB → CFF / FFS, and no other', () => {
+  const changed = LANGS.flatMap((l) => Object.entries(dicts[l]).filter(([en, t]) => unitsOnly(en) && t !== en).map(([en, t]) => `${l} ${en}→${t}`));
+  assert(changed.sort().join() === ['fr GA→AG', 'fr SBB→CFF', 'it GA→AG', 'it SBB→FFS'].join(), changed.join(', '));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

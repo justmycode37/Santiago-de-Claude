@@ -66,7 +66,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `resume` | `app/resume.ts` | The Android app: the layers open (a journey, followed or not…) and when, to open them again after Android ended the app in the background and started it again (`?resume=1`) |
 | `live-share` | `app/live-share-ui.ts` | The trip shared live from this device: the engine's id and secret token (which update and end it), the link, the journey's rides, whether the rough position goes along, when it started and ends; gone when it ends ([live-share.md](live-share.md)) |
 | `reminders` | `app/trip-reminders.ts` | The Android app's reminders that are set: the bell's (its trip, time and text) and your stops' notification ids, so the app started again by Android can still take them back |
-| `pricing-trip-history-v1`, `pricing-profile-v1` | `pricing-history.ts` | Trips kept for the fare suggestions; the travel profile (Half Fare) |
+| `pricing-trip-history-v1`, `pricing-profile-v1` | `pricing-history.ts` | Trips kept for the fare suggestions; the travel profile (Half Fare, GA, a regional pass's network) |
 | `stv-sheet` | `station-view.ts` | The 3D station view's card size |
 | `stv-class` | `ticket-class.ts` | The class you travel in (1st or 2nd): the 3D view's coach plan, and the crowding and price of the journey list |
 | `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off; empty for a new device from its first load |

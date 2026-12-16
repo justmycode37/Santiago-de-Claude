@@ -1331,8 +1331,32 @@
     .kj .actionbar .ticket-fare-row.aside { flex: 1 0 100%; order: 1; justify-content: flex-end; margin: 0; padding: 0 4px; min-height: 0; }
     .kj .actionbar .ticket-fare-row.aside .ticket-fare-summary { flex-wrap: nowrap; gap: 8px; font-size: 13px; line-height: 18px; white-space: nowrap; }
     .kj .actionbar .ticket-fare-row.aside .ticket-fare-price { font-size: 15px; }
+    /* larger text: the price and its words wrap rather than run off a narrow line ("GA Durch Ihr GA abgedeckt") */
+    :root:is(.big-text, [data-big-text]) .kj .actionbar .ticket-fare-row.aside .ticket-fare-summary { flex-wrap: wrap; row-gap: 0; min-width: 0; max-width: 100%; white-space: normal; line-height: 1.35; }
     .kj .actionbar .ticket-fare-class { display: none; } /* "· 2nd class": the standard fare; the row of its own says it (Trip history on) */
     .kj a.pill-btn { text-decoration: none; }
+    /* "More ways to buy" (app/ticket-chooser.ts): a text button at the start of the fare's line, 44 px high; the price keeps
+       the end. On a narrow line or with larger text the two wrap, the price under */
+    .kj .actionbar .ticket-fare-row.aside:has(.ticket-more) { flex-wrap: wrap; gap: 0 12px; }
+    .kj .ticket-more { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-inline-end: auto; padding: 0 6px; border: 0; background: transparent; color: var(--accent-ink); font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
+    .tk-dialog { box-sizing: border-box; width: min(440px, calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--hair); border-radius: 24px; background: var(--sheet-bg); color: var(--bar-text); box-shadow: var(--shadow); font: inherit; }
+    .tk-dialog::backdrop { background: rgba(0, 0, 0, .5); }
+    .tk-shell { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
+    .tk-head, .tk-cover, .tk-foot { flex: none; } /* (the list scrolls; the title, the pass's line and the note keep their size) */
+    .tk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 18px; border-bottom: 1px solid var(--hair); }
+    .tk-head h2 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
+    .tk-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+    .tk-cover { margin: 12px 16px 0; padding: 10px 12px; border-radius: 12px; background: var(--row-bg); font-size: 14px; font-weight: 600; line-height: 1.35; }
+    .tk-cover.ga, .tk-cover.regional, .tk-cover.half { color: var(--accent-ink); }
+    .tk-list { display: grid; align-content: start; gap: 8px; min-height: 0; padding: 12px 16px; overflow: auto; overscroll-behavior: contain; }
+    .tk-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 8px 14px; border: 1px solid var(--hair); border-radius: 14px; background: var(--row-bg); color: inherit; text-decoration: none; }
+    .tk-opt:first-child { border-color: var(--accent-ink); } /* SBB's: this connection, ready to buy */
+    .tk-opt-text { display: grid; gap: 1px; min-width: 0; }
+    .tk-opt b { font-size: 16px; }
+    .tk-opt small { color: var(--bar-secondary); font-size: 13px; line-height: 1.3; }
+    .tk-opt svg { flex: none; color: var(--accent-ink); }
+    .tk-foot { margin: 0; padding: 0 18px 16px; color: var(--bar-secondary); font-size: 12.5px; line-height: 1.4; }
+    .tk-close:focus-visible, .tk-opt:focus-visible, .ticket-more:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
     .kj .pill-btn.ticket .tk-short { display: none; }
     /* beside Save (saved-journeys-ui.ts), "Ticket" at any width: "Acquista il biglietto" would push Save to a row of its own */
     .kj .actionbar:has(.save-journey) .pill-btn.ticket .tk-long { display: none; }
@@ -2769,6 +2793,16 @@
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M3 10h18M6 15h4"/></svg></span>
           <span class="set-text"><b id="halfFareTitle">Half Fare Travelcard</b><small id="halfFareHelp">Show reduced prices on journeys.</small></span>
           <input class="switch" type="checkbox" role="switch" id="pricingHalfFare" aria-labelledby="halfFareTitle" aria-describedby="halfFareHelp" />
+        </label>
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M7 15l2-6 2 6M7.8 13h2.4M16.5 9.2h-2.2a1.6 1.6 0 0 0-1.6 1.6v2.4a1.6 1.6 0 0 0 1.6 1.6h2.2v-2h-1.6"/></svg></span>
+          <span class="set-text"><b id="gaTitle">GA Travelcard</b><small id="gaHelp">Journeys it covers show “GA” instead of a price.</small></span>
+          <input class="switch" type="checkbox" role="switch" id="pricingGA" aria-labelledby="gaTitle" aria-describedby="gaHelp" />
+        </label>
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M6 15l3-6M10 15l3-6M14 15l3-6"/></svg></span>
+          <span class="set-text"><b id="regionalTitle">Regional travelcard</b><small id="regionalHelp">Which fare network, to see when a trip lies in it.</small></span>
+          <select class="set-pick" id="pricingRegional" aria-labelledby="regionalTitle" aria-describedby="regionalHelp"><option value="">None</option></select>
         </label>
         <label class="set-row">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" /></svg></span>

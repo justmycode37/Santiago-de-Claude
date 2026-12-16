@@ -9,7 +9,7 @@ import { journeyProgress, type TimedPlace } from './tracking.ts';
 import { followCam, pauseFollowCam } from './follow-cam.ts';
 import { stopFollowing } from './vehicle-follow.ts';
 import { askForCompass } from './heading.ts';
-import { h, kIcon, setDetent, sheetDetent } from './sheet.ts';
+import { h, kBtn, kIcon, setDetent, sheetDetent } from './sheet.ts';
 import { renderSheet, walkDirections } from './sheet-content.ts';
 import { fitCoords, fitJourney, goToStep, mapPadding } from './pill.ts';
 import { lengthKm } from '../geo.ts';
@@ -19,7 +19,10 @@ import { KANTE } from '../engine.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { rowPrice, ticketAmount, ticketMoney, type TicketQuote } from '../journey-extras.ts';
 import { quoteTicket, swissTicketTime } from './journey-fares.ts';
+import { rideFacts } from './journey-row-extras.ts';
 import { CLASS_KEY } from '../ticket-class.ts';
+import { coverage, gaCovers, networkOf, swissStation, ticketOptions, type LonLat, type Passes } from '../ticket-options.ts';
+import { openTicketChooser } from './ticket-chooser.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 import { followOpened, stepLayer } from './journey-nav.ts';
@@ -148,6 +151,41 @@ export function ticketLink() {
   a.setAttribute('aria-label', 'Get a ticket for this journey on sbb.ch');
   return a;
 }
+// "More ways to buy": the ways to buy a ticket besides SBB's page, and which pass of the traveller's covers the trip.
+// What the journey on show gives them: its rides' modes and operators, and every stop of every ride that has a position
+// (the fare network is the one all of them lie in: ticket-options.ts). The choices and what to say are there.
+const passesHeld = (): Passes => {
+  const p = PRICING_HISTORY.profile();
+  return { ga: p.hasGA === true, halfFare: p.hasHalfFare === true, regional: p.regionalPass ?? null };
+};
+function ticketFacts() {
+  const rides = journey.steps.filter((st) => st.type === 'ride');
+  const facts = rides.flatMap((st) => rideFacts(st.s));
+  const points: LonLat[] = rides.flatMap((st) => st.stops.map((p): LonLat => [p[0], p[1]]));
+  // (a ride's stop without a position is left out of `stops`: then not all of the ride is known, and no network is
+  // claimed; nor for a trip with a stop that is not a Swiss station: a network's rectangles are drawn for Switzerland)
+  const known = rides.every((st) => st.stops.length === st.s.stops.length && st.s.stops.every((c) => swissStation(stopUic(c))));
+  return { facts, network: known ? networkOf(points) : null };
+}
+/** Whether the GA the traveller holds covers the journey on show (its footer shows "GA" for a price). */
+export const gaOnShow = () => passesHeld().ga === true && gaCovers(ticketFacts().facts);
+/** "More ways to buy" for the footer: a button for the sheet of choices (SBB first, as the link is), the passes'
+ *  words in it. null: nothing to buy. */
+export function ticketMore(): HTMLElement | null {
+  const options = ticketOptions(sbbTicketUrl(), ticketFacts().network);
+  if (!options.length) return null;
+  const button = kBtn('ticket-more', null, () => {
+    const { facts, network } = ticketFacts();
+    openTicketChooser({
+      options: ticketOptions(sbbTicketUrl(), network),
+      coverage: coverage(passesHeld(), facts, network),
+      trigger: button,
+    });
+  }, 'More ways to buy', kIcon('down', 14));
+  button.setAttribute('aria-haspopup', 'dialog');
+  return button;
+}
+
 // "14:05 – 15:10 · IC 8 → Tram 6": the journey on show, in a line
 export function journeyHeadline() {
   const lines = journey.steps.filter((st) => st.type === 'ride').map(st => lineLabel(st.s.line)).join(' → ');
@@ -248,7 +286,7 @@ async function shareUrl(shared: SharedJourney) {
 //      confirmed into the trip history, saved prices, the fare suggestions. ----
 /** The fare row of the journey's footer: an add-on's ('journey.fare') when one answers, else the fare service's price
  *  of the trip at the traveller's rate (with a ticket link only: the price of what the link sells). null: no row. */
-export function fareRow(hasTicket: boolean): FareRow | null {
+export function fareRow(hasTicket: boolean, more?: HTMLElement | null): (FareRow & { withMore?: boolean }) | null {
   const conn = journey.conn;
   const rides = journey.steps.filter((step) => step.type === 'ride').map((step) => step.s);
   if (!conn || !rides.length) return null;
@@ -259,14 +297,24 @@ export function fareRow(hasTicket: boolean): FareRow | null {
     departure: iso(rides[0].from),
     rides: rides.map((ride) => [lineLabel(ride.line), stopName(ride.from), stopName(ride.to), iso(ride.from)]),
   };
-  const quote = hasTicket ? quoteTicket(conn) : Promise.resolve(null);
-  const theirs = SLOTS.render('journey.fare', (row) => row({ trip, hasTicket, quote }))[0];
+  // the fare service is asked only for a trip the GA does not cover (resolved first: a covered trip is not sent), and
+  // only once (the row's refresh() asks it when the GA is switched off while the footer is open)
+  let asked: Promise<TicketQuote | null> | null = null;
+  const quote = () => (asked ??= hasTicket ? quoteTicket(conn) : Promise.resolve(null));
+  const theirs = SLOTS.render('journey.fare', (row) => row({ trip, hasTicket, quote, gaCovered: gaOnShow }))[0];
   if (theirs) return theirs;
   if (!hasTicket) return null;
   const summary = h('span', 'ticket-fare-summary');
   summary.id = 'journeyFareSummary';
   let fare: TicketQuote | null = null;
   const show = () => {
+    // a GA that covers the trip: no price (the fare service is not asked), the GA said instead
+    if (gaOnShow()) {
+      summary.replaceChildren(h('span', 'ticket-fare-price', 'GA'), h('span', 'sr-only', ', '), h('span', 'ticket-fare-rate', 'Covered by your GA'));
+      summary.title = '';
+      return;
+    }
+    if (!asked) quote().then((result) => { fare = result; if (result && summary.isConnected) show(); });
     // at the traveller's rate, in the class they ride in (as the journey's row: journey-row-extras.ts)
     const price = rowPrice(fare, PRICING_HISTORY.profile().hasHalfFare === true, CLASS_KEY.get());
     // no fare known: the ticket button is enough
@@ -278,6 +326,5 @@ export function fareRow(hasTicket: boolean): FareRow | null {
     summary.title = price ? (price.cls === 1 ? 'Standard first-class fare' : 'Standard second-class fare') : '';
   };
   show();
-  quote.then((result) => { fare = result; if (result && summary.isConnected) show(); });
-  return { row: h('div', 'ticket-fare-row aside', summary), refresh: show };
+  return { row: h('div', 'ticket-fare-row aside', more, summary), refresh: show, withMore: !!more };
 }

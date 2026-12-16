@@ -24,7 +24,7 @@ import { fmtDist } from '../util.ts';
 import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
 import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
-import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
+import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink, ticketMore } from './journey-actions.ts';
 import { liveCard, liveShareButton, sharingLive } from './live-share-ui.ts';
 import { copyFor, planChanged, type JourneyCopy } from './journey-copy.ts';
 import { observeRows, rideCrowdChip, rowContext, rowExtras, watchRow, type RowContext } from './journey-row-extras.ts';
@@ -1225,7 +1225,8 @@ export function renderFoot() {
   if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === tracking && ticketFoot.following === following
     && ticketFoot.live === live && ticketFoot.slots === slots && ticketFoot.bar.isConnected) { refreshSave(); return; } // (live times change the journey in place)
   const ticket = ticketLink();
-  const pricing = fareRow(!!ticket);
+  const more = ticket ? ticketMore() : null; // (beside the fare, in its line)
+  const pricing = fareRow(!!ticket, more);
   // the fare sits at the end of the bar; an add-on's fare row with a form (the fare optimizer) is a row of its own
   const bar = h('div', 'actionbar',
     // under way: Stop in Start's place (as Back: the journey as it was before Start; only Back and × did it), and
@@ -1238,7 +1239,9 @@ export function renderFoot() {
     kBtn('round-btn', 'Share journey', shareJourney, kIcon('share', 18)),
     liveShareButton(following), // "Share live" while following, the "Sharing live" chip while shared (live-share-ui.ts)
     saveButton(), // (saved-journeys-ui.ts)
-    pricing && !pricing.form ? pricing.row : null);
+    pricing && !pricing.form ? pricing.row : null,
+    // (the add-on's fare row does not hold it: a line of its own)
+    more && !pricing?.withMore ? h('div', 'ticket-fare-row aside', more) : null);
   // the focus on a button of the bar drawn afresh (Start or Stop pressed, by a keyboard or TalkBack): on the new
   // bar's first (Stop for Start, Start for Stop), else on the button in its place, not lost to the page
   const old = ticketFoot?.bar.isConnected ? ticketFoot.bar : null;
