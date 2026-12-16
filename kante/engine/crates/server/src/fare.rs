@@ -28,26 +28,16 @@ pub struct Priced {
 /// The journey's price: `Ok(Ok(_))`; `Ok(Err(why))` where no tariff prices it (a trip not known or not running that
 /// day, a trip or a station no tariff takes); `Err` for a request that is not a journey.
 pub fn quote(app: &App, asked: &[Asked]) -> Result<Result<Priced, String>, String> {
-    if asked.is_empty() || asked.len() > MAX_RIDES {
-        return Err(format!("from 1 to {MAX_RIDES} rides, not {}", asked.len()));
-    }
+    if asked.is_empty() || asked.len() > MAX_RIDES { return Err(format!("from 1 to {MAX_RIDES} rides, not {}", asked.len())); }
     let tt = &app.tt;
     let mut legs = Vec::with_capacity(asked.len());
     for a in asked {
         let date = time::parse_date(a.date).ok_or_else(|| format!("date {:?}: not YYYY-MM-DD", a.date))?;
-        if a.from >= a.to {
-            return Err(format!("trip {}: from_seq {} is not before to_seq {}", a.trip, a.from, a.to));
-        }
-        let Some(trip) = app.router.find_trip(a.trip) else {
-            return Ok(Err(format!("unknown trip {}", a.trip)));
-        };
-        if !tt.trip_active(trip, date) {
-            return Ok(Err(format!("trip {} does not run on {}", a.trip, a.date)));
-        }
+        if a.from >= a.to { return Err(format!("trip {}: from_seq {} is not before to_seq {}", a.trip, a.from, a.to)); }
+        let Some(trip) = app.router.find_trip(a.trip) else { return Ok(Err(format!("unknown trip {}", a.trip))) };
+        if !tt.trip_active(trip, date) { return Ok(Err(format!("trip {} does not run on {}", a.trip, a.date))); }
         let n = tt.pattern_stops(tt.trips[trip as usize].pattern).len();
-        if a.to as usize >= n {
-            return Err(format!("trip {} has {n} calls, not {}", a.trip, a.to + 1));
-        }
+        if a.to as usize >= n { return Err(format!("trip {} has {n} calls, not {}", a.trip, a.to + 1)); }
         legs.push((trip, date, a.from as usize, a.to as usize));
     }
     let rides: Vec<Ride> = legs.iter().map(|&(trip, _, from, to)| {

@@ -51,31 +51,20 @@ struct SourceState {
 
 impl SourceState {
     fn new(src: ConfiguredSource) -> Self {
-        SourceState { src, trips: Vec::new(), extras: Vec::new(), meta: None, journeys: 0, ok_at: None, error: None, expired: false }
+        Self { src, trips: Vec::new(), extras: Vec::new(), meta: None, journeys: 0, ok_at: None, error: None, expired: false }
     }
-
     /// The source's data is in use: it answered, and its data is not so old that it was dropped.
-    fn live(&self) -> bool {
-        self.ok_at.is_some() && !self.expired
-    }
-
-    fn current_at(&self) -> Option<i64> {
-        current_at(self.ok_at, self.meta.as_ref().map(|m| m.timestamp))
-    }
+    fn live(&self) -> bool { self.ok_at.is_some() && !self.expired }
+    fn current_at(&self) -> Option<i64> { current_at(self.ok_at, self.meta.as_ref().map(|m| m.timestamp)) }
 }
 
 /// The live sources in use and the snapshot made of them.
 #[derive(Default)]
-pub struct Feeds {
-    sources: Vec<SourceState>,
-    snapshot: Option<Arc<LiveSnapshot>>,
-}
+pub struct Feeds { sources: Vec<SourceState>, snapshot: Option<Arc<LiveSnapshot>> }
 
 impl Feeds {
     fn source_mut(&mut self, src: &ConfiguredSource) -> &mut SourceState {
-        if let Some(i) = self.sources.iter().position(|s| s.src.def.id == src.def.id) {
-            return &mut self.sources[i];
-        }
+        if let Some(i) = self.sources.iter().position(|s| s.src.def.id == src.def.id) { return &mut self.sources[i]; }
         self.sources.push(SourceState::new(src.clone()));
         self.sources.last_mut().unwrap()
     }
@@ -90,10 +79,7 @@ fn now_unix() -> i64 {
 /// engine: of `liveInfo` (`stale`), of a board's completeness and of dropping a source's data ([`EXPIRE_S`]).
 pub fn current_at(polled_at: Option<i64>, document_at: Option<i64>) -> Option<i64> {
     let polled = polled_at?;
-    Some(match document_at {
-        Some(d) if d > 0 => polled.min(d),
-        _ => polled,
-    })
+    Some(document_at.filter(|&d| d > 0).map_or(polled, |d| polled.min(d)))
 }
 
 pub(crate) fn secret(app: &App, env: &str, name: &str) -> Option<String> {
@@ -108,11 +94,7 @@ pub(crate) fn secret(app: &App, env: &str, name: &str) -> Option<String> {
 }
 
 fn feed_kind_of(format: &str) -> Option<FeedKind> {
-    match format {
-        "siri-et" => Some(FeedKind::SiriEt),
-        "gtfs-rt" => Some(FeedKind::GtfsRt),
-        _ => None,
-    }
+    match format { "siri-et" => Some(FeedKind::SiriEt), "gtfs-rt" => Some(FeedKind::GtfsRt), _ => None }
 }
 
 /// The live sources of the loaded feeds, as the region table defines them: a source that needs a key and has none
@@ -122,34 +104,20 @@ fn configured_sources(app: &App) -> Vec<ConfiguredSource> {
     let mut out = Vec::new();
     for l in region::live_sources() {
         let (Some(feed), Some(kind)) = (app.tt.feed_by_id(l.feed), feed_kind_of(l.format)) else { continue };
-        if env(l.off_env).is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("false")) {
-            eprintln!("live: {}: switched off by {}", l.id, l.off_env);
-            continue;
-        }
-        let replay = env(l.replay_env);
-        let key = l.key.iter().find_map(|(var, field)| secret(app, var, field));
+        if env(l.off_env).is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("false")) { eprintln!("live: {}: switched off by {}", l.id, l.off_env); continue; }
+        let (replay, key) = (env(l.replay_env), l.key.iter().find_map(|(var, field)| secret(app, var, field)));
         if !l.key.is_empty() && key.is_none() && replay.is_none() {
             eprintln!("live: {}: no key ({} or data/secrets/otd.json) — not read", l.id, l.key.iter().map(|k| k.0).collect::<Vec<_>>().join(", "));
             continue;
         }
-        out.push(ConfiguredSource {
-            def: l,
-            feed,
-            kind,
-            url: env(l.url_env).unwrap_or_else(|| l.url.to_string()),
-            key,
-            policy: PollPolicy::of(&l.poll),
-            bit: region::live_bit(l.id),
-            replay,
-        });
+        out.push(ConfiguredSource { def: l, feed, kind, url: env(l.url_env).unwrap_or_else(|| l.url.to_string()), key, policy: PollPolicy::of(&l.poll), bit: region::live_bit(l.id), replay });
     }
     out
 }
 
 /// Parse one document of `src` (streaming) and publish a new snapshot.
 fn ingest(app: &App, matcher: &Matcher, src: &ConfiguredSource, bytes: &[u8]) {
-    let t = Instant::now();
-    let tt = &app.tt;
+    let (t, tt) = (Instant::now(), &app.tt);
     let parsed = match src.kind {
         FeedKind::SiriEt => kante_rt::match_siri_et(tt, matcher, src.feed, src.bit, bytes).map(|(m, tr, ex, c)| (m, tr, ex, c.journeys)),
         FeedKind::GtfsRt => kante_rt::match_gtfs_rt(tt, matcher, src.feed, src.bit, bytes, src.def.check_version).map(|(m, tr, c)| (m, tr, Vec::new(), c.journeys)),
@@ -158,35 +126,23 @@ fn ingest(app: &App, matcher: &Matcher, src: &ConfiguredSource, bytes: &[u8]) {
     let st = feeds.source_mut(src);
     let (meta, trips, extras, journeys) = match parsed {
         Ok(p) => p,
-        Err(e) => {
-            eprintln!("live: {}: parse failed: {e:#}", src.def.id);
-            st.error = Some(format!("parse: {e:#}"));
-            publish(app, &mut feeds, false);
-            return;
-        }
+        Err(e) => { eprintln!("live: {}: parse failed: {e:#}", src.def.id); st.error = Some(format!("parse: {e:#}")); publish(app, &mut feeds, false); return; }
     };
-    let mb = bytes.len() as f32 / 1e6;
-    let dt = t.elapsed().as_secs_f32();
+    let (mb, dt) = (bytes.len() as f32 / 1e6, t.elapsed().as_secs_f32());
     match src.kind {
         FeedKind::GtfsRt => eprintln!("live: {}: {} trips from {journeys} journeys, {mb:.1} MB in {dt:.2}s", src.def.id, trips.len()),
         FeedKind::SiriEt => eprintln!("live: {}: {} trips from {journeys} journeys, {} extra, {mb:.1} MB in {dt:.2}s", src.def.id, trips.len(), extras.len()),
     }
     let now = now_unix();
-    st.ok_at = Some(now);
-    st.meta = Some(meta);
-    st.journeys = journeys;
+    (st.ok_at, st.meta, st.journeys) = (Some(now), Some(meta), journeys);
     // a document that is already too old to plan with is not taken (the source serves a frozen one)
     if st.current_at().is_some_and(|c| now - c > EXPIRE_S) {
         eprintln!("live: {}: its document is {} min old: not used", src.def.id, (now - st.current_at().unwrap_or(now)) / 60);
         st.trips.clear();
         st.extras.clear();
-        st.expired = true;
-        st.error = Some(format!("its document is more than {} min old", EXPIRE_S / 60));
+        (st.expired, st.error) = (true, Some(format!("its document is more than {} min old", EXPIRE_S / 60)));
     } else {
-        st.trips = trips;
-        st.extras = extras;
-        st.expired = false;
-        st.error = None;
+        (st.trips, st.extras, st.expired, st.error) = (trips, extras, false, None);
     }
     publish(app, &mut feeds, true);
 }
@@ -194,16 +150,12 @@ fn ingest(app: &App, matcher: &Matcher, src: &ConfiguredSource, bytes: &[u8]) {
 /// One snapshot of what every source in use reported: the primary sources (SIRI-ET) before the others.
 fn snapshot_of(tt: &Timetable, sources: &[SourceState]) -> Option<Arc<LiveSnapshot>> {
     let live: Vec<&SourceState> = sources.iter().filter(|s| s.live()).collect();
-    if live.is_empty() {
-        return None;
-    }
+    if live.is_empty() { return None; }
     let primary = |s: &&&SourceState| s.src.kind == FeedKind::SiriEt;
     let mut b = LiveSnapshotBuilder::with_capacity(live.iter().map(|s| s.trips.len()).sum::<usize>() + 1024);
     for s in live.iter().filter(primary).chain(live.iter().filter(|s| !primary(s))) {
         b.add_source(tt, &SourceReports { feed: s.src.feed, primary: s.src.kind == FeedKind::SiriEt, trips: &s.trips, extras: &s.extras });
-        if let Some(meta) = &s.meta {
-            b.feed(meta.clone());
-        }
+        if let Some(meta) = &s.meta { b.feed(meta.clone()); }
     }
     Some(Arc::new(b.build_indexed(tt)))
 }
@@ -211,30 +163,21 @@ fn snapshot_of(tt: &Timetable, sources: &[SourceState]) -> Option<Arc<LiveSnapsh
 /// Publish the snapshot (made anew when `data` changed) and the metadata into `app.live`.
 fn publish(app: &App, feeds: &mut Feeds, data: bool) {
     let tt = &app.tt;
-    if data {
-        feeds.snapshot = snapshot_of(tt, &feeds.sources);
-    }
+    if data { feeds.snapshot = snapshot_of(tt, &feeds.sources); }
     let snap = feeds.snapshot.as_deref();
     let mut by_feed = FxHashMap::default();
     for (f, feed) in tt.feeds.iter().enumerate() {
         let of: Vec<&SourceState> = feeds.sources.iter().filter(|s| s.src.feed as usize == f).collect();
-        if !of.is_empty() {
-            by_feed.insert(feed.id.clone(), meta_of(tt, &of, snap, Some(f as FeedIdx)));
-        }
+        if !of.is_empty() { by_feed.insert(feed.id.clone(), meta_of(tt, &of, snap, Some(f as FeedIdx))); }
     }
     let meta = meta_of(tt, &feeds.sources.iter().collect::<Vec<_>>(), snap, None);
     let view = feeds.snapshot.clone().map(|s| s as Arc<dyn LiveView>);
     {
         let mut live = app.live.write();
-        live.meta = meta;
-        live.by_feed = by_feed;
-        if data {
-            live.view = view;
-        }
+        (live.meta, live.by_feed) = (meta, by_feed);
+        if data { live.view = view; }
     }
-    if data {
-        app.bump_live();
-    }
+    if data { app.bump_live(); }
 }
 
 fn dropped_error(f: &SourceState) -> Option<String> {
@@ -242,26 +185,15 @@ fn dropped_error(f: &SourceState) -> Option<String> {
 }
 
 fn status(f: &SourceState) -> FeedStatus {
-    FeedStatus {
-        name: f.src.kind.as_str(),
-        source: f.src.def.id,
-        updated_at: f.meta.as_ref().map(|m| m.timestamp),
-        // when it last answered, also after its data was dropped
-        polled_at: f.ok_at,
-        journeys: f.live().then_some(f.journeys),
-        matched: f.live().then_some(f.trips.len()),
-        error: dropped_error(f),
-    }
+    // polled_at: when it last answered, also after its data was dropped
+    FeedStatus { name: f.src.kind.as_str(), source: f.src.def.id, updated_at: f.meta.as_ref().map(|m| m.timestamp), polled_at: f.ok_at, journeys: f.live().then_some(f.journeys), matched: f.live().then_some(f.trips.len()), error: dropped_error(f) }
 }
 
 /// The metadata of `sources`: of timetable feed `feed`'s, or of all (`None`).
 fn meta_of(tt: &Timetable, sources: &[&SourceState], snap: Option<&LiveSnapshot>, feed: Option<FeedIdx>) -> RealtimeMeta {
     let live = |kind: FeedKind| sources.iter().any(|s| s.src.kind == kind && s.live());
     let source = match (live(FeedKind::SiriEt), live(FeedKind::GtfsRt)) {
-        (true, true) => Some("siri-et+gtfs-rt".to_string()),
-        (true, false) => Some("siri-et".to_string()),
-        (false, true) => Some("gtfs-rt".to_string()),
-        (false, false) => None,
+        (true, true) => Some("siri-et+gtfs-rt".into()), (true, false) => Some("siri-et".into()), (false, true) => Some("gtfs-rt".into()), (false, false) => None,
     };
     let in_use: Vec<&&SourceState> = sources.iter().filter(|s| s.live()).collect();
     let (updated_at, trips, extras) = match (snap, in_use.is_empty()) {
@@ -272,15 +204,7 @@ fn meta_of(tt: &Timetable, sources: &[&SourceState], snap: Option<&LiveSnapshot>
         ),
         _ => (None, None, None),
     };
-    RealtimeMeta {
-        enabled: !sources.is_empty(),
-        source,
-        updated_at,
-        trips,
-        extras,
-        error: sources.iter().filter(|f| !f.live()).find_map(|f| dropped_error(f)),
-        feeds: sources.iter().map(|s| status(s)).collect(),
-    }
+    RealtimeMeta { enabled: !sources.is_empty(), source, updated_at, trips, extras, error: sources.iter().filter(|f| !f.live()).find_map(|f| dropped_error(f)), feeds: sources.iter().map(|s| status(s)).collect() }
 }
 
 fn failed(app: &App, src: &ConfiguredSource, e: String) {
@@ -316,32 +240,18 @@ fn drop_old(feeds: &mut Feeds, now: i64) -> bool {
             eprintln!("live: {}: no current data for {} min, dropping it until a current document comes", f.src.def.id, EXPIRE_S / 60);
             f.trips.clear();
             f.extras.clear();
-            f.journeys = 0;
-            f.expired = true;
-            any = true;
+            (f.journeys, f.expired, any) = (0, true, true);
         }
     }
     any
 }
 
 fn poll(app: Arc<App>, src: ConfiguredSource) {
-    std::thread::Builder::new()
-        .name(format!("live-{}", src.def.id))
-        .spawn(move || {
-            let matcher = Matcher::with_index(app.idx.clone(), Default::default());
-            let fetcher = Fetcher::new();
-            let mut poller = Poller::new(src.kind, src.policy);
-            let stop = AtomicBool::new(false);
-            poller.run(
-                &fetcher,
-                &src.url,
-                src.key.as_deref(),
-                &stop,
-                |bytes| ingest(&app, &matcher, &src, &bytes),
-                |e| failed(&app, &src, e.to_string()),
-            );
-        })
-        .expect("spawn live thread");
+    std::thread::Builder::new().name(format!("live-{}", src.def.id)).spawn(move || {
+        let (matcher, fetcher, stop) = (Matcher::with_index(app.idx.clone(), Default::default()), Fetcher::new(), AtomicBool::new(false));
+        let mut poller = Poller::new(src.kind, src.policy);
+        poller.run(&fetcher, &src.url, src.key.as_deref(), &stop, |bytes| ingest(&app, &matcher, &src, &bytes), |e| failed(&app, &src, e.to_string()));
+    }).expect("spawn live thread");
 }
 
 pub fn start(app: Arc<App>) {
@@ -350,17 +260,12 @@ pub fn start(app: Arc<App>) {
         return;
     }
     let sources = configured_sources(&app);
-    if sources.is_empty() {
-        eprintln!("live: no live source to read — running on the timetable only");
-        return;
-    }
+    if sources.is_empty() { eprintln!("live: no live source to read — running on the timetable only"); return; }
     let replays: Vec<ConfiguredSource> = sources.iter().filter(|s| s.replay.is_some()).cloned().collect();
     let read = if replays.is_empty() { sources } else { replays };
     {
         let mut feeds = app.feeds.lock();
-        for s in &read {
-            feeds.source_mut(s);
-        }
+        for s in &read { feeds.source_mut(s); }
         publish(&app, &mut feeds, false);
     }
     if read.iter().any(|s| s.replay.is_some()) {
@@ -368,18 +273,13 @@ pub fn start(app: Arc<App>) {
             let matcher = Matcher::with_index(app.idx.clone(), Default::default());
             for src in &read {
                 let path = src.replay.as_deref().unwrap_or_default();
-                match std::fs::read(path) {
-                    Ok(bytes) => ingest(&app, &matcher, src, &bytes),
-                    Err(e) => eprintln!("live: cannot read {path}: {e}"),
-                }
+                match std::fs::read(path) { Ok(bytes) => ingest(&app, &matcher, src, &bytes), Err(e) => eprintln!("live: cannot read {path}: {e}") }
             }
         });
         return;
     }
     expire(app.clone());
-    for src in read {
-        poll(app.clone(), src);
-    }
+    for src in read { poll(app.clone(), src); }
 }
 
 #[cfg(test)]

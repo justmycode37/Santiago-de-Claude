@@ -294,24 +294,13 @@ impl Engine for Service {
 
     async fn get_fare(&self, r: Request<pb::FareRequest>) -> Result<Response<pb::FareResponse>, Status> {
         let r = r.into_inner();
-        if self.app.fares.is_none() {
-            return Err(Status::failed_precondition("no fares.bin: `kante build` makes it from the regions' fare zones"));
-        }
+        if self.app.fares.is_none() { return Err(Status::failed_precondition("no fares.bin: `kante build` makes it from the regions' fare zones")); }
         let asked: Vec<fare::Asked> = r.rides.iter().map(|x| fare::Asked { trip: &x.trip_id, date: &x.date, from: x.from_seq, to: x.to_seq }).collect();
         match fare::quote(&self.app, &asked) {
             Err(msg) => Err(Status::invalid_argument(msg)),
             Ok(Err(reason)) => Ok(Response::new(pb::FareResponse { fare: None, reason })),
             Ok(Ok(p)) => Ok(Response::new(pb::FareResponse {
-                fare: Some(pb::Fare {
-                    network: p.network.id.into(),
-                    network_name: p.network.name.into(),
-                    product: p.quote.product.into(),
-                    amount: p.quote.cents,
-                    currency: p.tariff.currency.into(),
-                    zones: p.quote.zones,
-                    zone_count: p.quote.zone_count,
-                    price_source: p.quote.list.source.into(),
-                }),
+                fare: Some(pb::Fare { network: p.network.id.into(), network_name: p.network.name.into(), product: p.quote.product.into(), amount: p.quote.cents, currency: p.tariff.currency.into(), zones: p.quote.zones, zone_count: p.quote.zone_count, price_source: p.quote.list.source.into() }),
                 reason: String::new(),
             })),
         }
@@ -381,27 +370,16 @@ impl Engine for Service {
 /// as runs.
 fn holidays_of(h: &kante_core::holidays::Holidays, from: i32, to: i32) -> pb::Holidays {
     use kante_core::holidays::{Kind, Span};
-    let first = if from == 0 { h.first } else { from.max(h.first) };
-    let last = if to == 0 { h.last } else { to.min(h.last) };
-    let spans = |v: &[Span]| {
-        v.iter()
-            .filter(|s| s.to >= first && s.from <= last)
-            .map(|s| pb::HolidaySpan { from_day: s.from.max(first), to_day: s.to.min(last), part: s.kind == Kind::Part })
-            .collect()
-    };
+    let (first, last) = (if from == 0 { h.first } else { from.max(h.first) }, if to == 0 { h.last } else { to.min(h.last) });
+    let spans = |v: &[Span]| v.iter().filter(|s| s.to >= first && s.from <= last).map(|s| pb::HolidaySpan { from_day: s.from.max(first), to_day: s.to.min(last), part: s.kind == Kind::Part }).collect();
     let mut runs: Vec<u32> = Vec::new();
     for &c in &h.grid.cells {
-        match runs.len() {
-            n if n >= 2 && runs[n - 2] == c as u32 => runs[n - 1] += 1,
-            _ => runs.extend([c as u32, 1]),
-        }
+        match runs.len() { n if n >= 2 && runs[n - 2] == c as u32 => runs[n - 1] += 1, _ => runs.extend([c as u32, 1]) }
     }
     pb::Holidays {
-        first_day: first,
-        last_day: last,
+        first_day: first, last_day: last, source: h.source.clone(),
         areas: h.areas.iter().map(|a| pb::HolidayArea { code: a.code.clone(), country: a.country.clone(), name: a.name.clone(), public: spans(&a.public), school: spans(&a.school) }).collect(),
         grid: Some(pb::HolidayGrid { west: h.grid.west, south: h.grid.south, step: h.grid.step, cols: h.grid.cols, rows: h.grid.rows, runs, sets: h.sets.iter().map(|s| pb::HolidaySet { areas: s.iter().map(|&a| a as u32).collect() }).collect() }),
-        source: h.source.clone(),
     }
 }
 

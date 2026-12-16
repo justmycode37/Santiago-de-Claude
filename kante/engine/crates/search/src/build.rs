@@ -1141,25 +1141,13 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     ix.h_dpos = Arr::with_capacity(houses.len());
     for (hi, h) in houses.iter().enumerate() {
         let d = ix.street_doc[h.street as usize];
-        let encoded = if d != NONE {
-            let di = d as usize;
-            let dlat = h.pos.lat as i64 - ix.lat[di] as i64;
-            let dlon = h.pos.lon as i64 - ix.lon[di] as i64;
-            if (HOUSE_POS_OUTLIER as i64 + 1..=i16::MAX as i64).contains(&dlat) && (i16::MIN as i64..=i16::MAX as i64).contains(&dlon) {
-                Some([dlat as i16, dlon as i16])
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        match encoded {
+        let dp = (d != NONE).then(|| {
+            let (dlat, dlon) = (h.pos.lat as i64 - ix.lat[d as usize] as i64, h.pos.lon as i64 - ix.lon[d as usize] as i64);
+            ((HOUSE_POS_OUTLIER as i64 + 1..=i16::MAX as i64).contains(&dlat) && (i16::MIN as i64..=i16::MAX as i64).contains(&dlon)).then_some([dlat as i16, dlon as i16])
+        }).flatten();
+        match dp {
             Some(dp) => ix.h_dpos.push(dp),
-            None => {
-                ix.h_dpos.push([HOUSE_POS_OUTLIER, 0]);
-                ix.h_ov_idx.push(hi as u32);
-                ix.h_ov_pos.push(h.pos);
-            }
+            None => { ix.h_dpos.push([HOUSE_POS_OUTLIER, 0]); ix.h_ov_idx.push(hi as u32); ix.h_ov_pos.push(h.pos); }
         }
     }
     ix.h_hn = houses.iter().map(|h| h.hn).collect();
