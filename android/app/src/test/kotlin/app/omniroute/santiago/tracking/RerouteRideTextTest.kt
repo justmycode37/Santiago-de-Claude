@@ -153,6 +153,14 @@ class DirectionsAndTextTest {
         assertEquals(111.0, g.leftM.toDouble(), 2.0)
     }
 
+    @Test fun lastWalkUsesTheRequestedNameEvenWhenTheNearestDoorHasAnotherName() {
+        val s = describe(m, Tracker(), null, (T + 930) * 1000, Extras(to = "Bundesplatz"))
+        assertEquals("Walk to Bundesplatz", FollowText.title(s) { it })
+        assertEquals("Walk to Bundesplatz", s.walk?.text)
+        assertTrue(FollowText.body(s, (T + 930) * 1000, { it }, language = "fr").contains("Marcher jusqu’à Bundesplatz"))
+        assertFalse(FollowText.body(s, (T + 930) * 1000, { it }, includeStep = false).contains("Bundesplatz"))
+    }
+
     @Test fun notificationWords() {
         val s = describe(m, Tracker(), null, (T + 700) * 1000, Extras(to = "Home"))
         assertEquals("Get off at the next stop · Gamma", FollowText.title(s, { it }))

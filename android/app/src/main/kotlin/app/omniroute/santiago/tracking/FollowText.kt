@@ -117,14 +117,14 @@ internal object FollowText {
                     next != null && s.legIndex > 0 && s.journey.legsList[s.legIndex - 1].hasRide() ->
                         "${tr("Change at")} ${next.from.quay.stationName}"
                     next != null -> "${tr("Walk to")} ${next.from.quay.stationName}"
-                    else -> "${tr("Walk to")} ${w.to.name.ifEmpty { s.to }}"
+                    else -> "${tr("Walk to")} ${s.to.ifBlank { w.to.name }}"
                 }
             }
         }
     }
 
     /** The notification's text: the next thing, its time, and how live that is. */
-    fun body(s: FollowState, now: Long, tr: (String) -> String, standalone: Boolean = false, language: String = "en"): String {
+    fun body(s: FollowState, now: Long, tr: (String) -> String, standalone: Boolean = false, language: String = "en", includeStep: Boolean = true): String {
         val parts = ArrayList<String>()
         val leg = s.journey.legsList.getOrNull(s.legIndex)
         when {
@@ -147,7 +147,7 @@ internal object FollowText {
                 if (leg.walk.directionsUnavailable && s.journey.alertsList.any {
                         it.hasLeg() && it.leg == s.legIndex && it.text == PLATFORM_CHANGED
                     }) parts += tr(PLATFORM_CHANGED)
-                s.walk?.let { g ->
+                s.walk?.takeIf { includeStep }?.let { g ->
                     val direction = app.omniroute.santiago.i18n.instructionTranslation(g.text, language) ?: tr(g.text)
                     parts += if (g.distanceM in 1 until g.leftM) "${distance(g.distanceM)}: $direction" else direction
                 }

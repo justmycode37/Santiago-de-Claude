@@ -133,7 +133,10 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
                 }
                 else -> step.t0?.let { it + step.walkMs }
             }
-            if (!arrived && (t == null || !t.snap.guess)) guidance = walkGuidance(step, kmIn)
+            if (!arrived && (t == null || !t.snap.guess)) {
+                // The engine can name the nearest entrance instead of the pin the user chose.
+                guidance = walkGuidance(step, kmIn, x.to.takeIf { step.index == m.steps.lastIndex })
+            }
         }
         null -> {}
     }
