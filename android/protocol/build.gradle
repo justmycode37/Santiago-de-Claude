@@ -23,10 +23,12 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 def source = rootProject.file('../kante/proto/kante/v1/engine.proto')
+def session = file('src/main/proto/session.proto')
 def generatedDir = layout.buildDirectory.dir('generated/kante')
 def protoc = configurations.compilerBinary
 def generate = tasks.register('generateEngine', Exec) {
     inputs.file source
+    inputs.file session
     inputs.files protoc
     outputs.dir generatedDir
     doFirst {
@@ -39,8 +41,9 @@ def generate = tasks.register('generateEngine', Exec) {
             'package kante.v1;\noption java_multiple_files = true;\noption java_outer_classname = "EngineProto";'), 'UTF-8')
         def binary = new File(dir, platform == 'windows' ? 'protoc.exe' : 'protoc')
         Files.copy(protoc.singleFile.toPath(), binary.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        Files.copy(session.toPath(), new File(dir, 'session.proto').toPath(), StandardCopyOption.REPLACE_EXISTING)
         binary.setExecutable(true)
-        commandLine binary, "--proto_path=${dir}", "--java_out=lite:${target}", 'engine.proto'
+        commandLine binary, "--proto_path=${dir}", "--java_out=lite:${target}", 'engine.proto', 'session.proto'
     }
 }
 sourceSets.main.java.srcDir(generate)

@@ -31,6 +31,7 @@ import kante.v1.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import santiago.android.v1.SessionSnapshot
 
 /** Sheet entries are separate from map state. Back from a vehicle, a platform or
  * the station walk restores the preceding sheet without making a new plan. */
@@ -84,6 +85,9 @@ internal class Planner @JvmOverloads constructor(
     val storage = WebStorage(app)
     val settings = Settings(storage)
     val library = Library(storage)
+    private val taskStore = TaskStore(app)
+    val taskKey get() = taskStore.key
+    var pendingPermission: Effect? = null
     private val events = Channel<Effect>(Channel.UNLIMITED)
     val effects = events.receiveAsFlow()
     fun send(effect: Effect) { events.trySend(effect) }
@@ -169,7 +173,7 @@ internal class Planner @JvmOverloads constructor(
         }
     }
 
-    suspend fun initialize(context: Context) {
+    suspend fun initialize(context: Context, restoreKey: String? = null) {
         if (storage.needsImport && !storage.sync(context, false)) tell("Could not read earlier settings. They are still on this device.")
         settings.load()
         app.omniroute.santiago.sports.SportsSpeed.refresh()
@@ -181,9 +185,90 @@ internal class Planner @JvmOverloads constructor(
             return
         }
         settings.startPoint()?.let { center = it; zoom = 15.0 }
-        move(center, zoom, animate = false)
-        if (!settings.onboarded) push(Panel.Intro)
+        val state = taskStore.restore(restoreKey)
+        if (state != null && settings.onboarded) restoreTask(state)
+        if (camera == null) move(center, zoom, bearing, tilt, animate = false)
+        if (!settings.onboarded && panel == null) push(Panel.Intro)
         ready = true
+    }
+
+    fun saveTask() {
+        if (!ready) return
+        val saved = SessionSnapshot.newBuilder().setKey(taskKey).setSavedAtMs(System.currentTimeMillis())
+            .setCenter(center).setZoom(zoom).setBearing(bearing).setTilt(tilt)
+            .setArriveBy(arriveBy).setSheetFraction(sheetFraction).setOnLine(onLine)
+        origin?.let(saved::setOrigin)
+        destination?.let(saved::setDestination)
+        onboard?.let(saved::setOnboard)
+        time?.let(saved::setTime)
+        // Stop at the first temporary screen. Back must return to the actual
+        // preceding connection, never to an unrelated add-on or camera.
+        for (page in stack.take(24)) saved.addPages(page.savePage() ?: break)
+        val result = plan
+        val connection = previousConnection
+        val selected = connection?.first ?: active
+        if (result != null && selected != null) {
+            val index = result.journeysList.indexOfFirst { it.sameAs(selected) }
+            if (index >= 0 || result.hasWalkOnly() && result.walkOnly.sameAs(selected)) {
+                saved.setPlan(result).setSelection(index).setFreshAtMs(lastRefreshMs)
+                (connection?.second ?: plannedFrom)?.let(saved::setPlannedFrom)
+                (connection?.third ?: plannedTo)?.let(saved::setPlannedTo)
+                lastRequest?.let(saved::setRequest)
+                plannedPreferences?.let { (options, outside) ->
+                    saved.setRoutingPreferences(options).setLessOutside(outside)
+                }
+                highlightedLeg?.let(saved::setFocusedLeg)
+            }
+        }
+        taskStore.schedule(saved.build())
+    }
+
+    fun discardTask() { taskStore.schedule(null) }
+
+    internal fun restoreTask(state: SessionSnapshot) {
+        if (state.hasCenter() && state.center.lat in -90.0..90.0 && state.center.lon in -180.0..180.0) {
+            center = state.center
+            zoom = state.zoom.takeIf { it in 1.0..23.0 } ?: 13.0
+            bearing = state.bearing.takeIf { it.isFinite() } ?: 0.0
+            tilt = state.tilt.takeIf { it in 0.0..85.0 } ?: 0.0
+        }
+        origin = state.origin.takeIf { state.hasOrigin() }
+        destination = state.destination.takeIf { state.hasDestination() }
+        onboard = state.onboard.takeIf { state.hasOnboard() }
+        onLine = state.onLine
+        time = state.time.takeIf { state.hasTime() }
+        arriveBy = time != null && state.arriveBy
+        if (state.hasPlan() && state.hasSelection()) {
+            val result = state.plan
+            val selection = if (state.selection == -1 && result.hasWalkOnly()) result.walkOnly
+                else result.journeysList.getOrNull(state.selection)
+            if (selection != null) {
+                setSchedule(result, state.freshAtMs)
+                active = selection
+                plannedFrom = if (state.hasPlannedFrom()) state.plannedFrom else result.from
+                plannedTo = if (state.hasPlannedTo()) state.plannedTo else result.to
+                lastRequest = state.request.takeIf { state.hasRequest() }
+                travelOptions = lastRequest?.options ?: settings.prefs.options()
+                plannedPreferences = if (state.hasRoutingPreferences()) state.routingPreferences to state.lessOutside
+                    else routingPreferences()
+                highlightedLeg = state.focusedLeg.takeIf { state.hasFocusedLeg() && it in 0 until selection.legsCount }
+                if (System.currentTimeMillis() - lastRefreshMs > 75_000L && selection.legsList.any { it.hasRide() })
+                    liveStaleAt = lastRefreshMs
+            }
+        }
+        for (saved in state.pagesList.take(24)) {
+            val page = saved.restorePage() ?: break
+            if (page == Panel.FollowRide && Follow.state.value == null) continue
+            if (page == Panel.Results && plan == null) {
+                if (destination != null && (origin != null || onboard != null)) route()
+                break
+            }
+            if (page == Panel.Details && active == null) continue
+            if (page is Panel.Info) pins = listOf(page.place)
+            push(page)
+        }
+        sheetFraction = state.sheetFraction.takeIf { it in .1f..1f } ?: .5f
+        refreshChangedPreferences()
     }
 
     fun push(next: Panel) {
@@ -662,7 +747,7 @@ internal class Planner @JvmOverloads constructor(
         lastRefreshMs = freshAt
         timetable = result
         plan = result
-        liveReader = PlanLive(client::getTrip) { trip, options -> refineTransfers(getApplication(), trip, options) }
+        liveReader = PlanLive(client::getTrip) { trip, options -> refineTransfers(getApplication(), trip, options, client) }
         liveStaleAt = null
     }
 
@@ -675,7 +760,7 @@ internal class Planner @JvmOverloads constructor(
         val visible = panel
         if (loading || visible != Panel.Results && visible != Panel.Details) return
         val result = reader.update(rows, selected, travelOptions ?: settings.prefs.options(),
-            now, alternatives = visible == Panel.Results, force = force)
+            EngineClock.fromPhone(now), alternatives = visible == Panel.Results, force = force)
         currentCoroutineContext().ensureActive()
         if (selected !== active || rows !== plan || reader !== liveReader || panel != visible || loading) return
         if (result.count == 0) {

@@ -1,6 +1,5 @@
 package app.omniroute.santiago.ui
 
-import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -10,6 +9,7 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -22,6 +22,7 @@ import app.omniroute.santiago.incoming.placeShareUrl
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.map.lookupStop
 import app.omniroute.santiago.map.nearestStops
+import app.omniroute.santiago.places.*
 import app.omniroute.santiago.search.*
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.storage.*
@@ -42,8 +43,22 @@ internal fun PlaceSheet(model: Planner, place: Place, modifier: Modifier = Modif
     val step = model.stack.filterIsInstance<Panel.Search>().lastOrNull()
     val context = LocalContext.current
     val stops by produceState<List<Place>>(emptyList(), place) {
-        value = nearestStops(context, place.pos, 4).filter { !it.hasDistM() || it.distM < 2000 }
+        value = stopsNear(place, nearestStops(context, place.pos, 6))
     }
+    val split = remember(place) { kindAndAddress(place.name, place.category, place.detail) }
+    // from you when your position is current, else from where the search was made
+    val here = model.fix?.takeIf { it.current }?.point
+    val distance = when {
+        place.kind == PlaceKind.PLACE_KIND_COORD -> null
+        here != null -> metres(here, place.pos).roundToInt()
+        place.hasDistM() -> place.distM
+        else -> null
+    }
+    val photo = remember(info) { placePhoto(info.image, info.logo) }
+    var photoShown by rememberSaveable(place.id, place.name) { mutableStateOf(false) }
+    val open = remember(info.openingHours) { openState(info.openingHours) }
+    val website = remember(info.website) { websiteUrl(info.website) }
+    val phone = remember(info.phone) { phoneUri(info.phone) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
         TopBar(place.name, { model.back() }, true) {
             ActionIcon(if (saved != null) Icons.Rounded.Star else Icons.Rounded.StarOutline,
@@ -52,9 +67,13 @@ internal fun PlaceSheet(model: Planner, place: Place, modifier: Modifier = Modif
                 placeShareUrl(place)?.let { model.send(Effect.Share(place.name, it)) }
             }
         }
-        val detail = listOf(place.detail, info.cuisine, info.diet, info.stars.takeIf(String::isNotBlank)?.let { "$it ★" }.orEmpty())
-            .filter { it.isNotBlank() && it != place.name }.distinct().joinToString(" · ")
-        Muted(detail.ifBlank { position }, Modifier.padding(horizontal = 18.dp))
+        val summary = summaryLine(place.name, split.kind, info.cuisine, info.diet, info.stars,
+            distance?.let(::placeDistance).orEmpty())
+        val line = summary.ifBlank { if (split.address.isBlank() && open == null) position else "" }
+        if (line.isNotBlank()) Muted(line, Modifier.padding(horizontal = 18.dp))
+        if (open != null) OpenLine(open, Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
+        if (photo != null) PlacePhotoView(photo, photoShown, { photoShown = true },
+            Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ model.choose(place, step?.start == true, step?.role) }) {
@@ -64,30 +83,37 @@ internal fun PlaceSheet(model: Planner, place: Place, modifier: Modifier = Modif
                     step?.role != null -> "Save"
                     step?.start == true -> "Start here"
                     else -> "Directions"
-                }))
+                }), maxLines = 1)
             }
-            OutlinedButton({ model.choose(place, step?.start != true) }) {
-                Text(tr(if (step?.start == true) "Directions" else "Start here"))
+            // (choosing a saved role's place: one button, as the role says where it goes)
+            if (step?.role == null) OutlinedButton({ model.choose(place, step?.start != true) }) {
+                Icon(Icons.Rounded.TripOrigin, null, Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(tr(if (step?.start == true) "Directions" else "Start here"), maxLines = 1)
             }
-            if (info.website.startsWith("https://") || info.website.startsWith("http://")) {
-                OutlinedButton({ model.send(Effect.Browse(info.website)) }) { Text(tr("Website")) }
+            if (phone != null) OutlinedButton({ model.send(Effect.Browse(phone)) }) {
+                Icon(Icons.Rounded.Call, null, Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(tr("Call"), maxLines = 1)
             }
-            if (info.phone.isNotBlank()) OutlinedButton({
-                model.send(Effect.Browse("tel:" + Uri.encode(info.phone)))
-            }) { Text(tr("Call")) }
+            if (website != null) OutlinedButton({ model.send(Effect.Browse(website)) }) {
+                Icon(Icons.Rounded.Language, null, Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(tr("Website"), maxLines = 1)
+            }
         }
-        if (info.openingHours.isNotBlank()) Entry(tr("Opening hours"), Icons.Rounded.Schedule, info.openingHours)
-        if (info.wheelchair.isNotBlank()) Entry(tr("Wheelchair"), Icons.Rounded.Accessible, tr(when (info.wheelchair) {
-            "yes" -> "Accessible"
-            "limited" -> "Limited access"
-            "no" -> "Not accessible"
-            else -> "Unknown"
-        }))
+        if (split.address.isNotBlank()) Entry(split.address, Icons.Rounded.Place)
+        if (info.openingHours.isNotBlank()) HoursEntry(info.openingHours, open)
+        if (phone != null) Entry(phoneText(info.phone), Icons.Rounded.Call, onClick = { model.send(Effect.Browse(phone)) })
+        if (website != null) Entry(websiteHost(website), Icons.Rounded.Language,
+            onClick = { model.send(Effect.Browse(website)) })
+        wheelchairLabel(info.wheelchair)?.let { Entry(tr("Wheelchair"), Icons.Rounded.Accessible, tr(it)) }
         if (stops.isNotEmpty()) {
             Section("Nearby stops")
             stops.forEach { p -> PlaceRow(p, { model.show(p) }) }
         }
-        if (place.hasInfo()) Muted("© OpenStreetMap", Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        if (place.hasInfo() || place.kind == PlaceKind.PLACE_KIND_POI)
+            Muted(attributionLine(photo, photoShown), Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
     }
 }
 
@@ -120,15 +146,8 @@ internal fun vehicleAround(at: Coord): BBox = BBox.newBuilder()
     .setSouthWest(coord(at.lat - .0095, at.lon - .014))
     .setNorthEast(coord(at.lat + .0095, at.lon + .014)).build()
 
-internal fun nearbyVehicles(data: List<Vehicle>, center: Coord): List<Pair<Vehicle, Int>> = data.mapNotNull {
-    val point = if (it.hasPoint()) it.point else if (it.hasFrom() && it.hasTo()) {
-        val progress = it.frac.coerceIn(0f, 1f)
-        coord(it.from.lat + (it.to.lat - it.from.lat) * progress, it.from.lon + (it.to.lon - it.from.lon) * progress)
-    } else return@mapNotNull null
-    val distance = metres(center, point)
-    if (!distance.isFinite() || distance > 1200) return@mapNotNull null
-    it to distance.roundToInt()
-}.sortedBy { it.second }.take(50)
+internal fun nearbyVehicles(data: List<Vehicle>, center: Coord): List<Pair<Vehicle, Int>> =
+    ridableVehicles(data, { (lat, lon) -> metres(center, coord(lat, lon)) })
 
 @Composable
 internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
@@ -148,8 +167,9 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
             delay(12_000)
         }
     }
+    val term = folded(filter.trim())
     val vehicles = data.orEmpty().filter { (v, _) ->
-        folded(v.line.name + " " + v.headsign + " " + v.nextStop).contains(folded(filter))
+        vehicleMatches(folded(v.line.name + " " + v.headsign + " " + v.nextStop), term)
     }
     Column(modifier) {
         TopBar(tr("Already on board?"), { model.back() }, true) {
@@ -160,6 +180,8 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp))
         if (failed) Notice("Could not load live vehicles.", "Retry") { attempt++ }
         if (data == null && !failed) Pending("Finding vehicles…")
+        else if (data == null) Unit
+        else if (vehicles.isEmpty() && term.isNotEmpty() && data!!.isNotEmpty()) Notice("No results found")
         else if (vehicles.isEmpty()) Notice("No vehicles found nearby. Move the map or use your location.")
         else LazyColumn(Modifier.fillMaxWidth()) {
             item { Section("Vehicles near the map centre") }
@@ -167,7 +189,7 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
                 Row(Modifier.fillMaxWidth().clickable {
                     val ref = OnboardRef.newBuilder().setTripId(vehicle.tripId).setServiceDate(vehicle.serviceDate)
                         .setNextSeq(vehicle.nextSeq).build()
-                    model.fromRide(ref, vehicle.line.name + " · " + vehicle.headsign)
+                    model.fromRide(ref, rideLabel(vehicle.line.name, vehicle.headsign))
                 }.padding(start = 14.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LineBadge(vehicle.line, vehicle.headsign)

@@ -53,7 +53,11 @@ class MainActivity : ComponentActivity() {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
             Follow.setActivityLocationActive(position.start())
     }
-    private var pending: Effect? = null
+    private var pending: Effect?
+        get() = model.pendingPermission
+        set(value) { model.pendingPermission = value }
+    private var queuedIntent: Intent? = null
+    private var restoringKey: String? = null
     private var switching = false
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (hasLocation()) listenForLocation()
@@ -75,6 +79,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        restoringKey = savedInstanceState?.getString(TASK_KEY)
         enableEdgeToEdge()
         MapLibre.getInstance(applicationContext)
         Follow.client = model.client
@@ -97,9 +102,11 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             val first = !model.ready
-            if (first) model.initialize(this@MainActivity)
-            if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
-                handleLink(intent)
+            if (first) model.initialize(this@MainActivity, restoringKey)
+            val incoming = queuedIntent ?: intent.takeIf { savedInstanceState == null }
+            queuedIntent = null
+            if (incoming != null && incoming.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                handleLink(incoming)
             }
             if (first && model.panel == null && Follow.state.value != null) model.push(Panel.FollowRide)
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -139,10 +146,21 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        model.saveTask()
         Follow.setActivityLocationActive(false)
         position.stop()
         SportsSpeed.flush()
         super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(TASK_KEY, if (model.ready) model.taskKey else restoringKey)
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) model.discardTask()
+        super.onDestroy()
     }
 
     override fun onStop() {
@@ -153,7 +171,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (model.ready && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handleLink(intent)
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (model.ready) handleLink(intent) else queuedIntent = intent
     }
 
     private fun handleLink(source: Intent) {
@@ -247,5 +266,9 @@ class MainActivity : ComponentActivity() {
                 model.reminderRevision++
             }
         }
+    }
+
+    private companion object {
+        const val TASK_KEY = "santiago.task"
     }
 }

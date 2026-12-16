@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package santiago.android.v1;
+
+import "engine.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ResumeProto";
+
+// Private, short-lived Android task state. This message is never an RPC.
+// The task's Bundle holds only a random key, not geometry or search text.
+message SessionSnapshot {
+  string key = 1;
+  int64 saved_at_ms = 2;
+  kante.v1.Place origin = 3;
+  kante.v1.Place destination = 4;
+  kante.v1.OnboardRef onboard = 5;
+  string on_line = 6;
+  optional uint32 time = 7;
+  bool arrive_by = 8;
+  kante.v1.Place planned_from = 9;
+  kante.v1.Place planned_to = 10;
+  kante.v1.PlanRequest request = 11;
+  kante.v1.PlanResponse plan = 12;
+  optional sint32 selection = 13; // -1 for walk-only, otherwise a journey index
+  int64 fresh_at_ms = 14;
+  kante.v1.PlanOptions routing_preferences = 15;
+  bool less_outside = 16;
+  float sheet_fraction = 17;
+  repeated SessionPage pages = 18;
+  optional int32 focused_leg = 19;
+  kante.v1.Coord center = 20;
+  double zoom = 21;
+  double tilt = 22;
+  double bearing = 23;
+}
+
+message SessionPage {
+  enum Type {
+    UNSPECIFIED = 0;
+    RESULTS = 1;
+    DETAILS = 2;
+    FOLLOW = 3;
+    SETTINGS = 4;
+    LANGUAGE = 5;
+    ADDONS = 6;
+    SAVED = 7;
+    BOARD = 8;
+    TRIP = 9;
+    MENU = 10;
+    PLACE = 11;
+    TIME = 12;
+    OPTIONS = 13;
+  }
+  Type type = 1;
+  kante.v1.Place place = 2;
+  kante.v1.TripRequest trip = 3;
+  string platform = 4;
+}
