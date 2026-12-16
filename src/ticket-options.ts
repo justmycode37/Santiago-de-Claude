@@ -105,23 +105,59 @@ export function ticketOptions(sbbUrl: string | null, network: TicketNetwork | nu
 
 // ---- Which pass covers the trip -----------------------------------------------------------------------------------
 
-/** What the coverage reads of a ride: its mode word (modeWord() of kante-api.ts: 'rail', 'bus', 'cableway'…) and the
- *  names of its line and operator. */
-export interface RideFacts { mode: string; operator?: string | null; line?: string | null }
+/** What the coverage reads of one leg of a ride (a ride the traveller stays seated in while the vehicle goes on as
+ *  another trip has a leg for each trip): its mode word (modeWord() of kante-api.ts: 'rail', 'bus', 'cableway'…), the
+ *  names of its line and operator (as the timetable's register writes them), and the UIC number of every stop it
+ *  calls at, boarding and alighting included (journey-steps.ts stopUic(): '' for a stop that has none). */
+export interface RideFacts { mode: string; operator?: string | null; line?: string | null; stations?: readonly string[] }
 /** What the traveller says they hold (Settings › Personal preferences; pricing-history.ts profile). */
 export interface Passes { ga?: boolean; halfFare?: boolean; regional?: string | null }
 
-// The GA is valid on trains, trams and buses of Switzerland's public transport, and not on boats, mountain and cable
-// railways, which only reduce it or are outside it, nor beyond the border. A ride is claimed as covered only when its
-// mode is one of the first; and not when its operator or line names one of the foreign or mountain operators below
-// (the engine names an operator by its register's name, "SBB GmbH" for the German side of Lake Constance). Short by
-// design: a name not listed here is claimed, so the list is the cases known to cost something.
+/** A station of Switzerland's: a UIC number of the Swiss register (85xxxxx, as engine.ts uicOf() gives it for a Swiss
+ *  stop id). Anything else, a foreign station's number or none at all, is not. */
+export const swissStation = (uic: string | null | undefined) => /^85\d{5}$/.test(String(uic ?? ''));
+
+// The GA is valid on Switzerland's trains, trams and buses, and on most of its lake boats; not on the mountain and
+// cable railways, which only reduce it or are outside it, nor beyond the border. Coverage is claimed only on positive
+// evidence, never because nothing speaks against it: every leg of every ride
+//  - calls at Swiss stations only (each stop a Swiss UIC number: a tram to Annemasse or Weil am Rhein, a Léman Express
+//    into France, a boat to Évian is not covered as a whole, and a stop without a number is not known to be Swiss);
+//  - names its operator (a leg without one is not claimed);
+//  - is a train, tram, bus or metro, or a boat of one of the lake companies below; and
+//  - is not of an operator below whose rides are outside the GA: foreign railways and bus companies (by their names
+//    in the register, which writes them out: "Société Nationale des Chemins de fer Français", "Österreichische
+//    Bundesbahnen"; "SBB GmbH" is SBB's German company on the German side of Lake Constance), and the mountain
+//    railways and buses that only reduce it.
+// The station test is what keeps trips abroad out; the names catch a foreign operator's ride between two Swiss-numbered
+// stops and the mountain lines. Both lists err towards showing a price ("unknown" is "not covered").
 const GA_MODES = new Set(['rail', 'tram', 'bus', 'metro']);
-const NOT_GA = /(^|[^\p{L}])(DB|SNCF|ÖBB|Trenitalia|TILO|Trenord|SBB GmbH|Deutsche Bahn|Flixbus|Jungfrau\p{L}*|Gornergrat\p{L}*|Pilatus\p{L}*|Rigi\p{L}*|Titlis\p{L}*|Schilthorn\p{L}*|Stoos\p{L}*|Schynige\p{L}*|Wengernalp\p{L}*)(?![\p{L}])/iu;
-/** Whether the GA covers every ride (the claim "Covered by your GA"): false for none, and for any ride that is not a
- *  train, tram or bus, or is a foreign or mountain operator's. */
+const NOT_GA = new RegExp([
+  // foreign railways and bus companies: short names as words, register names as written
+  String.raw`(^|[^\p{L}])(DB|SNCF|ÖBB|TILO|VHB|SBB GmbH)(?![\p{L}])`,
+  'Deutsche Bahn', 'DB Regio', 'Société Nationale des Chemins de fer', 'Österreichische Bundesbahnen', 'Trenitalia', 'Trenord',
+  'SWEG', 'Südbaden ?Bus', 'Verkehrsverbund Vorarlberg', 'Verkehrsverbund Hegau', 'fplan bod', 'Distribus',
+  "agglomération d'Annemasse", 'TAC Mobilit', 'Thonon', 'Évian', 'Evian', 'SIBRA', 'RDT ?Ain', 'Flixbus',
+  // mountain railways and buses outside the GA (or only reduced on it)
+  'Jungfrau', 'Wengernalp', 'Schynige', 'Gornergrat', 'Elektrobus Zermatt', 'Pilatus', 'Rigi', 'Titlis', 'Schilthorn',
+  'Stoos', 'Rothorn', 'Generoso', String.raw`\(?MTGN\)?`, 'Rochers-de-Naye',
+].join('|'), 'iu');
+// Lake boats of companies on which the GA is valid (the Swiss stops of their lakes: a crossing to a foreign port fails
+// the station test above). Any other boat is priced.
+const GA_BOATS = new RegExp([
+  'Zürichsee[- ]?Schiff', '\\bZSG\\b', 'Vierwaldstättersee', '\\bSGV\\b', String.raw`\bBLS\b.*(Schiff|bateau)`,
+  'Navigation sur le lac Léman', '\\bCGN\\b', 'Untersee und Rhein', '\\bURh\\b', 'Schweizerische Bodensee', '\\bSBS\\b',
+  'Navigazione del Lago di Lugano', '\\bSNL\\b', 'Lago Maggiore', 'Bielersee', 'lacs de Neuchâtel et Morat',
+].join('|'), 'iu');
+const legCovered = (r: RideFacts) => {
+  const operator = (r.operator || '').trim();
+  if (!operator || !r.stations?.length || !r.stations.every(swissStation)) return false;
+  if (NOT_GA.test(`${operator} ${r.line || ''}`)) return false;
+  return GA_MODES.has(r.mode) || (r.mode === 'boat' && GA_BOATS.test(operator));
+};
+/** Whether the GA covers every leg of every ride (the claim "Covered by your GA"): false for none, and for any leg that
+ *  is not known to be covered (see above). */
 export function gaCovers(rides: readonly RideFacts[]): boolean {
-  return rides.length > 0 && rides.every((r) => GA_MODES.has(r.mode) && !NOT_GA.test(`${r.operator || ''} ${r.line || ''}`));
+  return rides.length > 0 && rides.every(legCovered);
 }
 
 /** `name`: the network, for a regional pass (said before the text). */

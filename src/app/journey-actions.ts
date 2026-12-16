@@ -160,7 +160,7 @@ const passesHeld = (): Passes => {
 };
 function ticketFacts() {
   const rides = journey.steps.filter((st) => st.type === 'ride');
-  const facts = rides.map((st) => rideFacts(st.s));
+  const facts = rides.flatMap((st) => rideFacts(st.s));
   const points: LonLat[] = rides.flatMap((st) => st.stops.map((p): LonLat => [p[0], p[1]]));
   // (a ride's stop without a position is left out of `stops`: then not all of the ride is known, and no network is claimed)
   const known = rides.every((st) => st.stops.length === st.s.stops.length);

@@ -4,7 +4,7 @@
 //      row"). ----
 import type { Journey, JourneyRide } from '../engine-journey.ts';
 import { h, kBadge, kIcon, kSaid, kSeen } from './sheet.ts';
-import { isRide, stopName } from './journey-steps.ts';
+import { isRide, stopName, stopUic } from './journey-steps.ts';
 import { busiestRide, crowdWord, estimate, rideCrowd, rowPrice, ticketMoney, type CrowdLevel, type RowPrice } from '../journey-extras.ts';
 import { quotedFare, setRowList, wantFare } from './journey-fares.ts';
 import { CLASS_KEY, type TicketClass } from '../ticket-class.ts';
@@ -15,11 +15,18 @@ import { modeWord } from '../kante-api.ts';
 /** What the rows of one drawing of the list share: the class and the rate they are for. */
 export interface RowContext { cls: TicketClass; half: boolean; /** Holds a GA (Settings): the journeys it covers show "GA" for a price. */ ga: boolean }
 export const rowContext = (): RowContext => ({ cls: CLASS_KEY.get(), half: PRICING_HISTORY.profile().hasHalfFare === true, ga: PRICING_HISTORY.profile().hasGA === true });
-/** What the GA's coverage reads of a ride (ticket-options.ts gaCovers): the mode of its first leg's line (a ride that goes
- *  on as another trip is one vehicle), the line's operator and name. */
-export const rideFacts = (ride: JourneyRide): RideFacts => ({ mode: modeWord(ride.legs[0]?.line?.mode), operator: ride.line.operator, line: ride.line.name });
+/** What the GA's coverage reads of a ride (ticket-options.ts gaCovers): one entry for each of its legs, every trip of
+ *  it (a ride the traveller stays seated in can go on as another trip, of another line, mode or operator, over the
+ *  border): the leg's mode, line and operator, and the stations of every stop it calls at, from where it is boarded to
+ *  where it is left. */
+export const rideFacts = (ride: JourneyRide): RideFacts[] => ride.legs.map((leg) => ({
+  mode: modeWord(leg.line?.mode),
+  operator: leg.line?.operator,
+  line: leg.line?.name,
+  stations: [leg.from, ...leg.intermediate, leg.to].map((c) => (c ? stopUic(c) : '')),
+}));
 /** The traveller's GA covers every ride of the journey: its row says "GA" and asks for no price. */
-const gaCovered = (conn: Journey, x: RowContext) => x.ga && gaCovers(conn.parts.filter(isRide).map(rideFacts));
+const gaCovered = (conn: Journey, x: RowContext) => x.ga && gaCovers(conn.parts.filter(isRide).flatMap(rideFacts));
 
 /** "Busy" / "Very busy" with an icon: the words say it, the colour only helps (tang, then rose). Nothing when the
  *  forecast is for few people or there is none. `line`: the ride it is of, shown when a journey has more than one. */

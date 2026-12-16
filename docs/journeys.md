@@ -647,14 +647,18 @@ Travelcard** switch and a **Regional travelcard** choice (None or one of the net
 profile (`pricing-profile-v1`: `hasGA`, `regionalPass`; `src/pricing-history.ts`), on this device only. What the sheet
 says (first that applies; nothing otherwise):
 
-1. GA, and **every ride is a train, tram or bus** that is not a foreign operator's or a mountain railway's
-   (`gaCovers()`): "Covered by your GA". The footer's price is then "GA" instead of a CHF amount, and so is each row
-   of the list ("GA", a screen reader hears "Covered by your GA"); such a journey is not priced, so the rows do not ask
-   the fare service for it. A boat, a cable car or funicular, a ride by DB, SNCF, ÖBB, Trenitalia, TILO, Trenord,
-   "SBB GmbH" or the Jungfrau, Gornergrat, Pilatus, Rigi, Titlis, Schilthorn, Stoos, Schynige Platte and Wengernalp
-   railways is not claimed (the traveller sees the normal price). The list is short on purpose: a name not on it is
-   claimed, so it names the cases known to cost something. A foreign stop on a Swiss operator's line (a border
-   stop) is not detected.
+1. GA, and **every leg of every ride is known to be covered** (`gaCovers()`): "Covered by your GA". The footer's
+   price is then "GA" instead of a CHF amount, and so is each row of the list ("GA", a screen reader hears "Covered by
+   your GA"); such a journey is not priced, so neither the rows nor the footer ask the fare service for it. Coverage is
+   claimed on positive evidence only, for each leg (a ride you stay seated in while it goes on as another trip has one
+   per trip): every stop it calls at is a Swiss station (a UIC number 85xxxxx: a tram to Annemasse or Weil am Rhein, a
+   Léman Express into France, a stop with no number is not); it names its operator; it is a train, tram, bus or metro,
+   or a boat of a lake company on which the GA is valid (ZSG, SGV, BLS, CGN, URh, SBS, SNL, Lago Maggiore, Bielersee,
+   Neuchâtel and Morat; any other boat is priced); and its operator is none of the foreign companies (by their register
+   names: "Société Nationale des Chemins de fer Français", "Österreichische Bundesbahnen", "SBB GmbH", SWEG, Südbaden
+   Bus, Distribus, TAC Annemasse…) and mountain railways and buses outside the GA (Jungfrau, Gornergrat, the Zermatt
+   e-bus, Pilatus, Rigi, Titlis, Schilthorn, Stoos, Brienz Rothorn, Monte Generoso, Glion–Rochers-de-Naye…). A cable
+   car or funicular is never claimed. When anything is unsure the traveller sees the normal price.
 2. A regional pass of the network the trip lies in: "ZVV · In the network of your regional travelcard: check that your
    zones cover it". The app has no zone plan, so it cannot say the zones cover the trip, and does not.
 3. A Half Fare Travelcard: "Half Fare price" (the footer shows the amount; the sheet only names the rate).

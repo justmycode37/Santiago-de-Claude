@@ -5,7 +5,7 @@
 //   node tools/test_ticket_options.mts
 import { PRICING_HISTORY } from '../src/pricing-history.ts';
 import { useBackend } from '../src/store.ts';
-import { NETWORKS, coverage, gaCovers, networkById, networkOf, ticketOptions, type LonLat } from '../src/ticket-options.ts';
+import { NETWORKS, coverage, gaCovers, networkById, networkOf, swissStation, ticketOptions, type LonLat } from '../src/ticket-options.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -55,19 +55,45 @@ check(ticketOptions(null, networkById('zvv')!).length === 0, 'no SBB link (a wal
 check(zvv.slice(1).every((o) => /^https:\/\//.test(o.url) && !o.url.includes('Z%C3%BCrich') && !o.url.includes('?')), 'the others carry nothing of the trip');
 
 console.log('the GA');
-const rail = { mode: 'rail', operator: 'Schweizerische Bundesbahnen SBB', line: 'IC 8' }, bus = { mode: 'bus', operator: 'PostAuto Schweiz AG', line: '71' };
-check(gaCovers([rail, bus]) && gaCovers([{ mode: 'tram' }]), 'trains, trams and buses are covered');
-check(!gaCovers([]) && !gaCovers([rail, { mode: 'cableway' }]) && !gaCovers([rail, { mode: 'boat' }]), 'none, a cable car or a boat: not claimed');
-check(!gaCovers([{ mode: 'rail', operator: 'SBB GmbH' }]) && !gaCovers([{ mode: 'rail', operator: 'Deutsche Bahn' }]) && !gaCovers([{ mode: 'rail', operator: 'ÖBB' }]), 'a foreign operator: not claimed');
-check(!gaCovers([{ mode: 'rail', operator: 'Jungfraubahnen' }]) && !gaCovers([{ mode: 'rail', operator: 'Gornergrat Bahn' }]), 'a mountain railway that costs: not claimed');
-check(gaCovers([{ mode: 'rail', operator: 'Berner Oberland-Bahnen' }]) && gaCovers([{ mode: 'bus', operator: 'DBL' }]), 'a name that only contains one of those letters is not one');
+// Swiss stations by their UIC numbers (Bern, Zürich HB, Genève, Basel SBB, Zermatt, Luzern), foreign ones as the
+// engine names a stop it has no Swiss number for
+const CH = ['8507000', '8503000'], GE = ['8501008', '8587057'], BS = ['8500010', '8589000'];
+const ANNEMASSE = 'st:Parentfr:Annemasse', WEIL = '8014441';
+const rail = { mode: 'rail', operator: 'Schweizerische Bundesbahnen SBB', line: 'IC 8', stations: CH };
+const bus = { mode: 'bus', operator: 'PostAuto AG', line: '71', stations: ['8507000', '8507100'] };
+check(gaCovers([rail, bus]) && gaCovers([{ mode: 'tram', operator: 'Verkehrsbetriebe Zürich', stations: ['8591000', '8591001'] }]), 'trains, trams and buses between Swiss stations are covered');
+check(!gaCovers([]) && !gaCovers([rail, { ...bus, mode: 'cableway' }]), 'none, or a cable car: not claimed');
+check(!gaCovers([{ mode: 'tram', operator: 'Transports Publics Genevois', line: '17', stations: [...GE, ANNEMASSE] }]), 'TPG tram 17 on to Annemasse: not claimed');
+check(!gaCovers([{ mode: 'tram', operator: 'Basler Verkehrsbetriebe', line: '8', stations: [...BS, WEIL] }]), 'BVB tram 8 on to Weil am Rhein: not claimed');
+check(!gaCovers([{ mode: 'rail', operator: 'Schweizerische Bundesbahnen SBB', line: 'SL1', stations: ['8501008', '8774500'] }]), 'the Léman Express into France: not claimed');
+check(!gaCovers([rail, { ...rail, line: 'S1', stations: ['8503000', ''] }]) && !gaCovers([{ ...rail, stations: [] }]) && !gaCovers([{ mode: 'rail', operator: 'Schweizerische Bundesbahnen SBB' }]), 'a stop without a Swiss number, or no stops: not claimed');
+check(!gaCovers([{ ...rail, operator: '' }]) && !gaCovers([{ ...rail, operator: null }]) && !gaCovers([{ ...rail, operator: '  ' }]), 'no operator: not claimed');
+// (a ride you stay seated in that goes on as another trip: each of its legs, the first one covered)
+check(!gaCovers([rail, { mode: 'rail', operator: 'Société Nationale des Chemins de fer Français', line: 'TER', stations: CH }]), 'a later leg of a foreign operator: not claimed');
+const foreign = ['SBB GmbH', 'SBB GmbH (Grenzverkehr)', 'Deutsche Bahn', 'DB Regio AG Baden-Württemberg', 'ÖBB', 'Österreichische Bundesbahnen',
+  'Société Nationale des Chemins de fer Français', 'SWEG Südwestdeutsche Landesverkehrs-GmbH', 'SüdbadenBus', 'Verkehrsverbund Vorarlberg',
+  'Verkehrsverbund Hegau-Bodensee', 'Fplan VHB SBP', 'Distribus', "Transports Publics de l'agglomération d'Annemasse", 'TAC Mobilités (Annemasse Agglo)',
+  "Réseau de transports de l'agglomération de Thonon", 'SIBRA', 'RDTAin', 'Trenitalia', 'Trenord'];
+check(foreign.every((operator) => !gaCovers([{ mode: 'bus', operator, stations: CH }])), 'a foreign operator, by its register name: not claimed');
+const mountain = ['Jungfraubahnen', 'Gornergrat Bahn', 'Elektrobus Zermatt', 'Montreux-Vevey-Riviera (MTGN)', 'MVR mtgn Glion–Rochers-de-Naye',
+  'Brienz Rothorn Bahn', 'Ferrovia Monte Generoso', 'Pilatus-Bahnen', 'Rigi Bahnen'];
+check(mountain.every((operator) => !gaCovers([{ mode: 'rail', operator, stations: ['8505000', '8505001'] }])), 'a mountain railway or bus that costs (the Zermatt e-bus too): not claimed');
+check(gaCovers([{ ...rail, operator: 'Berner Oberland-Bahnen' }]) && gaCovers([{ ...bus, operator: 'DBL' }]), 'a name that only contains one of those letters is not one');
+console.log('the GA on the lakes');
+const boat = (operator: string) => [{ mode: 'boat', operator, stations: ['8503651', '8503652'] }];
+check(['Zürichsee-Schifffahrtsgesellschaft', 'Schifffahrtsgesellschaft des Vierwaldstättersees', 'BLS Schifffahrt AG',
+  'Compagnie Générale de Navigation sur le lac Léman', 'Schweiz. Schifffahrtsgesellschaft Untersee und Rhein AG', 'Schweizerische Bodensee Schifffahrt SBS',
+  'Società Navigazione del Lago di Lugano', 'Navigazione Lago Maggiore', 'Bielersee-Schifffahrts-Gesellschaft AG'].every((o) => gaCovers(boat(o))), 'the lake companies on which it is valid: covered');
+check(!gaCovers(boat('Stoll Schifffahrten AG')) && !gaCovers(boat('')) && !gaCovers(boat('Evian')), 'any other boat: priced');
+check(!gaCovers([{ mode: 'boat', operator: 'Compagnie Générale de Navigation sur le lac Léman', stations: ['8501121', 'st:Parentfr:Evian'] }]), 'a crossing to a French port: priced');
+check(swissStation('8507000') && !swissStation('8014441') && !swissStation('') && !swissStation(null) && !swissStation('85070001'), 'a Swiss station is a UIC number 85xxxxx');
 
 console.log('what to say of the passes');
 const zv = networkById('zvv')!;
 check(coverage({ ga: true }, [rail], null)?.text === 'Covered by your GA', 'a GA: covered');
 check(coverage({ ga: true, halfFare: true }, [rail], zv)?.kind === 'ga', 'a GA before the others');
-check(coverage({ ga: true }, [rail, { mode: 'cableway' }], null) === null, 'a GA that does not cover every ride, and nothing else held: nothing');
-check(coverage({ ga: true, halfFare: true }, [rail, { mode: 'boat' }], null)?.kind === 'half', 'a GA that does not cover it, with a Half Fare: the Half Fare price');
+check(coverage({ ga: true }, [rail, { ...rail, mode: 'cableway' }], null) === null, 'a GA that does not cover every ride, and nothing else held: nothing');
+check(coverage({ ga: true, halfFare: true }, [rail, { ...rail, mode: 'boat', operator: 'Stoll Schifffahrten AG' }], null)?.kind === 'half', 'a GA that does not cover it, with a Half Fare: the Half Fare price');
 check(coverage({ regional: 'zvv' }, [rail], zv)?.kind === 'regional' && coverage({ regional: 'zvv' }, [rail], zv)!.name === 'ZVV' && /zones/.test(coverage({ regional: 'zvv' }, [rail], zv)!.text), 'a ZVV pass on a trip in the ZVV: in its network, check the zones (no claim of cover)');
 check(coverage({ regional: 'zvv' }, [rail], networkById('libero')!) === null && coverage({ regional: 'zvv' }, [rail], null) === null, 'a ZVV pass elsewhere, or where the network is not known: nothing');
 check(coverage({ halfFare: true }, [rail], null)?.text === 'Half Fare price', 'a Half Fare: the Half Fare price');
