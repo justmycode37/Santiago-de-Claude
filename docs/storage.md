@@ -49,7 +49,8 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `timeMode` | `app/time-picker.ts` | `arr` when the time sheet was last used for an arrival. Reset removes it |
 | `app-language` | `translate.ts` | The app's language |
 | `app-translations` | `translate.ts` | Translations fetched, of one language |
-| `onboarding` | `onboarding.ts` | `started`, then `done` (written first by `inline/first-visit.ts`) |
+| `onboarding` | `onboarding.ts` | `started`, then `done` (written first by `inline/first-visit.ts`, which also writes an empty `app-extensions` for a new device: `first-visit-rule.ts`) |
+| `first-answers` | `first-answers.ts` | `{ v: 1, state: pending \| done \| skipped, shown }`: whether the walking speed and access needs card is still to be shown after the first journey search. Reset leaves it |
 | `lastLocation` | `app/map.ts` | `[lng, lat]` where you were, to open the map there |
 | `mapView` | `app/map-view.ts` | `map` or `satellite` |
 | `eventsOn` | `app/overlays.ts` | `1` while the events and places button is on |
@@ -67,7 +68,8 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `pricing-trip-history-v1`, `pricing-profile-v1` | `pricing-history.ts` | Trips kept for the fare suggestions; the travel profile (Half Fare) |
 | `stv-sheet` | `station-view.ts` | The 3D station view's card size |
 | `stv-class` | `ticket-class.ts` | The class you travel in (1st or 2nd): the 3D view's coach plan, and the crowding and price of the journey list |
-| `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off |
+| `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off; empty for a new device from its first load |
+| `suggestions` | `extensions/suggest.ts` | Add-on suggestions: `{ v: 1, notes: { <id>: { until?, never?, x? } }, planned }`: Not now (until when), Never, ✕ pressed, journeys planned. Reset leaves it |
 | `ext:<id>:<key>` | `extensions/host.ts` | An add-on's own (`ctx.storage`) |
 | `arOff`, `arDebug`, `arRes`, `arDet` | `extensions/ar/index.ts` | Field-test switches set from the address (`?ar=0`, …) |
 | `clock` (session) | `clock.ts` | The simulated clock, for the tab |

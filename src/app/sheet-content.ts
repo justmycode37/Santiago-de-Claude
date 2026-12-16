@@ -47,6 +47,7 @@ import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { announce, focusOn } from '../announce.ts';
 import { LAYERS } from '../layers.ts';
+import { answersCard, answersFocus, restoreAnswersFocus } from './first-answers-card.ts';
 import { rememberMode } from './time-picker.ts';
 import { sxBanner, sxRowLine } from './disruptions-ui.ts';
 import { journeySx, mergeSx } from '../disruptions.ts';
@@ -521,6 +522,8 @@ function listHead() {
 }
 function listBody() {
   const o = journey.options!, now = nowMs(), frag = document.createDocumentFragment();
+  const fa = answersCard(); // (the introduction's two questions, after the first journey search)
+  if (fa) frag.append(fa);
   const ob = onboardCard();
   if (ob) frag.append(ob);
   if (journey.tab === 'walk' && o.walk) {
@@ -1142,6 +1145,8 @@ function buildBody() {
   // one journey only (no list to choose from, where the card is): the card above it; the journey from on board is the
   // one, with a way to say it is the wrong vehicle
   if (optionCount() < 2) {
+    const fa = answersCard(); // (one journey and no list: the questions here)
+    if (fa) frag.append(fa);
     if (!isOnboard(journey.conn) || onboardState().kind !== 'chosen') { const ob = onboardCard(); if (ob) frag.append(ob); }
     else if (canOnboard()) frag.append(kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
   }
@@ -1174,10 +1179,12 @@ function renderBody() {
   if (!sheet.focus) jBody.style.paddingBottom = '';
   const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
   const top = sc.scrollTop;
+  const fa = answersFocus(); // (a chip of the questions' card had the focus: it has it again in the card drawn anew)
   // a button of the body that says what it does (a ride's alerts: data-act "sx:…") keeps the focus as the body is
   // drawn anew, on the same button in the new one
   const was = document.activeElement instanceof HTMLElement && jBody.contains(document.activeElement) ? document.activeElement.dataset.act : undefined;
   jBody.replaceChildren(buildBody());
+  restoreAnswersFocus(fa);
   // the prices of the rows in sight are asked for (the fare service: journey-fares.ts); none when no list is on show
   observeRows(jBody, journey.list && journey.options ? journey.options : null);
   if (was) jBody.querySelector<HTMLButtonElement>(`[data-act="${CSS.escape(was)}"]`)?.focus({ preventScroll: true });

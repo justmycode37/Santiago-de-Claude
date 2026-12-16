@@ -265,6 +265,12 @@ function showUnder(stay = false) {
   if (u && u.req === popup.req && platformPopup.isOpen()) u.show(stay);
 }
 LAYERS.onChange(() => { if (under && LAYERS.top() === 'popup') showUnder(); });
+// Who hears that a stop's board opened, and on which stop (the add-on suggestions: extensions/suggest-ui.ts). Read
+// only: unlike an item of the 'platform.views' slot, adding one does not change the board (the slot's onChange below
+// closes a board that is open, for its buttons to be drawn anew).
+const boardOpened: ((uic: string) => void)[] = [];
+/** `fn` is called with the stop's id each time a board of a stop has opened. */
+export function onBoardOpened(fn: (uic: string) => void): void { boardOpened.push(fn); }
 export async function openPlatform(f: PlatformTap) {
   popup.place = null;
   // a board hidden under a vehicle followed from it: another stop's board takes its place, and the following ends
@@ -321,6 +327,7 @@ export async function openPlatform(f: PlatformTap) {
   acts.append(directionsButton(String(f.properties.id), st!), ...SLOTS.render('platform.views', (view) => view(views)));
   box.append(acts);
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
+  boardOpened.forEach((fn) => { try { fn(views.uic); } catch (e) { console.error(e); } });
   // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges)
   let drawn = '';
   let askedAt = nowMs(); // (when the departures shown were answered: refresh() below)
