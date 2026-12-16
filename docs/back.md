@@ -1,6 +1,6 @@
 # Back, the address and reloads
 
-Anything that opens over the map is a **layer**, and every layer has a **history entry of its own**. That covers the search, a planned trip, one of its journeys, a step of it, following it, the time picker, a place list and card, a category, the menu, a popup on the map, waiting for a tap on the map (a pin, Home), Settings and its pages, the intro demo, the 3D station view, and the add-ons' event page, scan and fares dialog. So:
+Anything that opens over the map is a **layer**, and every layer has a **history entry of its own**. That covers the search, a planned trip, one of its journeys, a step of it, following it, the time picker, a place list and card, a category, the menu, a popup on the map, waiting for a tap on the map (a pin, Home), Settings and its pages, the intro demo, the 3D station view, the journey's ticket sheet (More ways to buy), and the add-ons' event page, scan and fares dialog. So:
 
 - **Back closes the top layer, one at a time.** At the bare map, Back leaves the app.
 - **A close button (✕, "back to the list", Escape, a tap on the map) leaves the same history as Back would have.** The page goes back in the history itself, so you never meet an entry for something already closed.
@@ -70,7 +70,7 @@ The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#jou
 
 When the journey isn't offered any more, the trip's list opens with a note. A [saved journey](search-history.md#saved-journeys) opens the same way, as the trip with that journey open above its list. A trip planned from *Your location* waits up to 5 s for a fix.
 
-**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, scan and the fares dialog. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey.
+**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, the ticket sheet (`tickets`, within `plan`), scan and the fares dialog. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey.
 
 ## Android back preview
 
