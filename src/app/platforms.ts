@@ -605,6 +605,25 @@ export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<
   await openStopBoard(ids[0], ids);
   return true;
 }
+/** The board of the stop nearest to `ll` within `reachM`, opened only once its departures are in and while `wanted()`
+ *  still holds (asked again after each wait): the app opening on the departures near you (main.ts). Quietly: no stop
+ *  that close, no connection, the engine down, or anything else opened or asked for meanwhile, and it opens nothing
+ *  and says nothing (the board's own "could not be loaded" and Try again are for a board you asked for). Asking does
+ *  not count as a newer ask (boardAsks): one you make meanwhile wins over it, not the other way round. */
+export async function openNearestBoardQuietly(ll: LngLat, reachM: number, wanted: () => boolean): Promise<boolean> {
+  const asks = boardAsks, req = popup.req;
+  const still = () => asks === boardAsks && req === popup.req && wanted();
+  startPlatforms();
+  await platformsReady;
+  if (!still()) return false;
+  const first = nearestStops(ll, 1, reachM)[0];
+  const st = first ? PLATFORMS.get(first) : null;
+  if (!first || !st || !KANTE_BOARD) return false;
+  try { await KANTE_BOARD.load(first, st, null); } catch { return false; } // (kept as the stop's recent board: drawn at once)
+  if (!still()) return false;
+  await openStopBoard(first, [first, ...nearestStops(ll, 1 + OTHERS).filter((o) => o !== first)].slice(0, 1 + OTHERS));
+  return true;
+}
 /** A stop's card by its UIC number, with the stops near it to switch to (the Android app's departures widget:
  *  '#go=board&id=…', main.ts). False for a stop the map does not have; true too when something newer came first
  *  while the platform data loaded (no "not on the map" for it). */

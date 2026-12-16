@@ -18,9 +18,12 @@ check('Settings', () => assert.equal(plainOpen('#settings', ''), false));
 check('a place shared to the app', () => assert.equal(plainOpen('', '?text=geo:47.3769,8.5417'), false));
 check('a demonstration walk', () => assert.equal(plainOpen('', '?walk=zurich-hb'), false));
 check('a trip resumed', () => assert.equal(plainOpen('', '?resume=1'), false));
+check('a new visit', () => assert.equal(plainOpen('', '', 'navigate'), true));
+check('a reload (a board closed before it stays closed)', () => assert.equal(plainOpen('', '', 'reload'), false));
+check('Back into the page', () => assert.equal(plainOpen('', '', 'back_forward'), false));
 
 console.log('whether the board opens');
-const ok: NearbyState = { enabled: true, introDone: true, layerOpen: false, permission: 'granted', located: true, online: true };
+const ok: NearbyState = { enabled: true, introDone: true, layerOpen: false, permission: 'granted', located: true, online: true, engineUp: true, touched: false };
 check('all in place', () => assert.equal(shouldShowNearby(ok), true));
 for (const [name, change] of [
   ['the switch is off', { enabled: false }],
@@ -28,6 +31,8 @@ for (const [name, change] of [
   ['something is open (a search typed, a stop tapped)', { layerOpen: true }],
   ['location is not allowed yet (it would have to ask)', { permission: 'prompt' }],
   ['location is refused', { permission: 'denied' }],
+  ['the engine is down or switched off (only an error card)', { engineUp: false }],
+  ['you tapped, typed or moved the map meanwhile', { touched: true }],
   ['the browser cannot tell', { permission: null }],
   ['no fix came', { located: false }],
   ['offline', { online: false }],

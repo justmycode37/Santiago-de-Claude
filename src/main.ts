@@ -132,7 +132,8 @@ if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') 
 // shortcut or a '#go=share&…' is read instead of it.
 let shortcutAt = 0, shortcutHash = '';
 // A plain open (no link, shortcut, shared place or ?walk=) is the one that may show the departures near you
-const openedPlain = plainOpen(window.location.hash, window.location.search);
+const openedPlain = plainOpen(window.location.hash, window.location.search,
+  (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type ?? null);
 LAYERS.readAddress(10, (url) => {
   const role = savedPlaces.shortcutOf(url.hash);
   const recentId = role ? null : recentOf(url.hash); // (a recent place or trip on the Android app's icon)
@@ -161,6 +162,7 @@ LAYERS.readAddress(10, (url) => {
 // Warm deep links from the Android wrapper (MainActivity.onNewIntent): replace open layers cleanly via LAYERS
 // without pushing extra WebView history entries or colliding with an in-flight popstate.
 window.__openAppLink = (hash: string) => {
+  nearbyTouched = true; // (an app link wins over the board opening by itself)
   if (!hash || hash === '#') return;
   shortcutHash = '';
   shortcutAt = 0;
@@ -222,18 +224,45 @@ function cacheMap() {
 }
 
 // Departures near you on opening (Settings › "Departures near you on opening", docs/journeys.md; the decisions are
-// nearby-open.ts): a plain, cold open of the app, location already allowed, shows the board of the stop nearest to you,
-// as the app icon's Departures does. Once a visit, and only if nothing else is open when the fix has come (a search
-// typed, a stop tapped, a trip).
+// nearby-open.ts): a plain, new visit, location already allowed, shows the board of the stop nearest to you, as the app
+// icon's Departures does. Once a visit. Anything you do while it waits wins and ends it: a tap, a key, the map moved by
+// hand, an app link, a layer opened (also one closed again); so does a layer open as it would come. It waits at most
+// five seconds for a usable fix (a stale or coarse first one is waited past), and opens only once the departures are
+// in: offline, with the engine down or no stop that close, nothing opens and nothing is said.
+let nearbyTouched = false;
 async function openNearbyOnOpening() {
   if (!openedPlain || LAYERS.top() || !SETTINGS.prefs().nearbyOnOpen || ONBOARDING_KEY.get() !== 'done' || document.documentElement.dataset.onboarding) return;
   const permission = await navigator.permissions?.query({ name: 'geolocation' }).then((p) => p.state, () => null) ?? null;
-  if (permission !== 'granted') return; // (the first check before waiting: without the allowance there is nothing to wait for)
-  await Promise.all([mapView.firstView, location.whenLocated(5000)]);
-  const at = location.userLngLat;
-  if (!at || !shouldShowNearby({
+  if (permission !== 'granted' || !KANTE?.available()) return; // (without the allowance or the engine there is nothing to wait for)
+  const touch = () => { nearbyTouched = true; };
+  const kinds = ['pointerdown', 'keydown', 'wheel'] as const;
+  for (const k of kinds) addEventListener(k, touch, { capture: true, passive: true });
+  const offLayers = LAYERS.onChange(() => { if (LAYERS.top()) touch(); });
+  const wanted = () => shouldShowNearby({
     enabled: SETTINGS.prefs().nearbyOnOpen, introDone: ONBOARDING_KEY.get() === 'done' && !document.documentElement.dataset.onboarding,
-    layerOpen: !!LAYERS.top(), permission, located: location.gpsOn(), online: navigator.onLine,
-  })) return;
-  void platforms.openNearestBoard(at, NEARBY_OPEN_M).catch(() => {}); // (no stop that close: nothing, and no message)
+    layerOpen: !!LAYERS.top(), touched: nearbyTouched || document.body.classList.contains('plan-open'), permission,
+    located: true, online: navigator.onLine, engineUp: !!KANTE?.available(),
+  });
+  try {
+    const at = await usableFix(5000);
+    await mapView.firstView;
+    if (!at || !wanted()) return;
+    await platforms.openNearestBoardQuietly(at, NEARBY_OPEN_M, wanted);
+  } catch { /* (nothing opens, and nothing is said) */ } finally {
+    for (const k of kinds) removeEventListener(k, touch, { capture: true });
+    offLayers?.();
+  }
+}
+/** Where you are once a usable fix has come (location.gpsOn(): recent, and closer than 400 m), within `ms`; null when
+ *  none did. Its own wait: location.whenLocated() resolves on any first fix (a cached or coarse one too) and, run out,
+ *  would tell a trip planned later that no fix is coming. */
+function usableFix(ms: number): Promise<LngLat | null> {
+  if (location.gpsOn()) return Promise.resolve(location.userLngLat);
+  return new Promise((ok) => {
+    let done = false;
+    const end = (at: LngLat | null) => { if (done) return; done = true; clearTimeout(timer); off(); ok(at); };
+    const timer = setTimeout(() => end(location.gpsOn() ? location.userLngLat : null), ms);
+    // (a fix's listeners hear it before it is taken: whether it counts, after)
+    const off = location.onFix(() => setTimeout(() => { if (location.gpsOn()) end(location.userLngLat); }, 0));
+  });
 }

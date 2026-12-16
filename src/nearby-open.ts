@@ -6,8 +6,11 @@ import { sharedIn } from './shared-place.ts';
 export const NEARBY_OPEN_M = 600;
 
 /** A plain open of the app: no link, shortcut or shared place in the address, no demonstration walk, no trip resumed
- *  (the Android app started again, '?resume=1'). Taken from the address as the page was opened with it. */
-export function plainOpen(hash: string, search: string): boolean {
+ *  (the Android app started again, '?resume=1'), and a new visit: not a reload or Back into the page, which come back
+ *  to what was on screen (a board closed before a reload stays closed). Taken from the address as the page was opened
+ *  with it, and the browser's navigation type (PerformanceNavigationTiming.type; none when it cannot tell). */
+export function plainOpen(hash: string, search: string, navigation?: string | null): boolean {
+  if (navigation === 'reload' || navigation === 'back_forward') return false;
   if (hash && hash !== '#') return false;
   if (sharedIn(hash, search)) return false;
   const q = new URLSearchParams(search);
@@ -27,9 +30,14 @@ export interface NearbyState {
   /** A recent, usable GPS fix inside Switzerland (location.ts gpsOn()). */
   located: boolean;
   online: boolean;
+  /** The engine answers (KANTE.available()): down or switched off, there would only be an error card to show. */
+  engineUp: boolean;
+  /** You did something meanwhile: tapped, typed, moved the map, or an app link came. That wins, even when it left
+   *  nothing open (a search opened and closed again). */
+  touched: boolean;
 }
 
 /** Whether the nearest stop's board opens now. Location is never asked for here: only an allowance already given. */
 export function shouldShowNearby(s: NearbyState): boolean {
-  return s.enabled && s.introDone && !s.layerOpen && s.permission === 'granted' && s.located && s.online;
+  return s.enabled && s.introDone && !s.layerOpen && !s.touched && s.permission === 'granted' && s.located && s.online && s.engineUp;
 }
