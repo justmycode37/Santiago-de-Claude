@@ -351,9 +351,9 @@ platform takes them from there rather than asking each quay by itself (`src/engi
 engine without the feature ignores the field, and the app asks the quays as before.
 
 `situations`: the operators' alerts for the station and the lines on the board, in force within the hour from
-`time` (`SituationRef`: id, severity, summary in `lang`; see [`Situations`](#situations--the-operators-service-alerts)).
-Each ride leg of `Plan` (`lang` there too) has its own: those of its boarding, alighting and passed stations, and of
-its line. Empty without the feed; an older engine has no such field.
+`time` (`SituationRef`: id, severity, summary in `lang`, version; see [`Situations`](#situations--the-operators-service-alerts)).
+Each ride leg of `Plan` (`lang` there too) has its own: those naming no line, of its boarding or alighting station;
+those naming lines, of its line (and where they name stations too, one it boards at, leaves at or passes). Empty without the feed; an older engine has no such field.
 
 ## `Situations` — the operators' service alerts
 
@@ -365,17 +365,20 @@ limit of its own for it, so the engine keeps to SIRI-ET's). Parsed in `rt/src/si
 SituationsRequest { stations: ["8507000"]  lines: ["S1"]  bbox { … }  from: 1797411600  to: 1797415200  lang: "fr"  limit: 50 }
 ```
 
-- `stations` (engine ids or UIC numbers), `lines` (names as shown, e.g. `IC 8`, `S1`, `31`) and `bbox` are OR'd;
-  none of them: all situations. An unknown station is INVALID_ARGUMENT.
+- `stations` (engine ids or UIC numbers), `lines` (names as shown, e.g. `IC 8`, `S1`, `31`) and `bbox` (a station of
+  the situation in it; naming none, a station of its lines) are OR'd; none of them: all situations. An unknown
+  station, or a box missing a corner or upside down, is INVALID_ARGUMENT.
+- `ids`: these situations (`SituationRef.id`), whenever they hold; the filters and the window are then not looked at.
+  How the app gets the whole text of alerts a board or a ride carried.
 - `from` / `to`: the window a situation must be in force in (default now, and `to` = `from`); at most 400 days.
 - `lang`: `de`, `fr`, `it` or `en`; a situation without it falls back to German, then its first language. The
   answer's `lang` says which one each came in.
 - `limit`: default 50, at most 200. Most severe first, then by priority, then id.
 
 `SituationsResponse`: `situations`, `available` (false: the engine has no alerts, no feed or none yet; not "no
-disruptions") and `updated_at` (the feed document's time). Each `Situation`: `id`, `severity`
-(`SITUATION_SEVERITY_…`: `UNKNOWN`, `NO_IMPACT`, `SLIGHT`, `NORMAL`, `SEVERE`, `VERY_SEVERE`; a consequence's raises
-the situation's), `summary`, `description`, `reason`, `consequence`, `recommendation`, `duration` (each may be
+disruptions") and `updated_at` (the feed document's time). Each `Situation`: `id`, `version` (SIRI-SX's; the texts
+change with it), `severity` (`SITUATION_SEVERITY_…`: `UNSPECIFIED` (not given), `NO_IMPACT`, `SLIGHT`, `NORMAL`,
+`SEVERE`, `VERY_SEVERE`; a consequence's raises the situation's), `summary`, `description`, `reason`, `consequence`, `recommendation`, `duration` (each may be
 empty), `periods` (`start`, `end`; no `end`: until further notice), `station_ids` / `station_names`, `lines`,
 `cause`, `planned` and `priority`.
 
@@ -383,8 +386,10 @@ How a situation finds its stations and lines: a stop ref by its SLOID number (`c
 number or the timetable's stop id; a line by `ch:1:Line:<agency>:<name>`, or by its name and operator (`sboid`),
 which SIRI-ET's journeys tie to the timetable's agency; a line named without a known operator only where it calls at
 the situation's stations. `GetMeta` lists the feature `situations` whether or not the feed is set up; the feed's
-status is `FEED_SIRI_SX` in `realtime.feeds` (`journeys`: how many situations were placed). Its data is dropped
-after 30 minutes without an answer, like the other feeds'.
+status is `FEED_SIRI_SX` in `realtime.feeds` (`journeys`: how many situations the last document has, `matched`: how
+many of them are tied to a station or line). An answer that is no SIRI-SX delivery, or whose delivery says `Status`
+false, is an error in that status and keeps the situations there were. Its data is dropped after 30 minutes
+without an answer, like the other feeds'.
 
 ## `Due` — what is about to stop here (for the camera)
 

@@ -2953,8 +2953,9 @@ export declare type RideLeg = Message<"kante.v1.RideLeg"> & {
   bikes: Bikes;
 
   /**
-   * The service alerts valid during the ride that name the station it is boarded or left at, or its line (where they
-   * name no station, or one the ride passes), most severe first. Empty without the SIRI-SX feed.
+   * The service alerts valid during the ride: naming no line, those of the station it is boarded or left at; naming
+   * lines, those of its line (and naming stations too, one it boards at, leaves at or passes). Most severe first.
+   * Empty without the SIRI-SX feed.
    *
    * @generated from field: repeated kante.v1.SituationRef situations = 23;
    */
@@ -3687,6 +3688,13 @@ export declare type SituationRef = Message<"kante.v1.SituationRef"> & {
    * @generated from field: string summary = 3;
    */
   summary: string;
+
+  /**
+   * SIRI-SX's Version: a situation's texts change with it (the app keeps those it asked for by id and version).
+   *
+   * @generated from field: uint32 version = 4;
+   */
+  version: number;
 };
 
 /**
@@ -3738,7 +3746,8 @@ export declare type SituationsRequest = Message<"kante.v1.SituationsRequest"> & 
   lines: string[];
 
   /**
-   * … or reaching into this box (their stations, and the stations of the lines they name). None of the three: all.
+   * … or with a station in this box (their own stations; naming none, those of the lines they name). Both corners,
+   * south-west below and left of north-east, else INVALID_ARGUMENT. None of the three: all.
    *
    * @generated from field: kante.v1.BBox bbox = 3;
    */
@@ -3769,6 +3778,14 @@ export declare type SituationsRequest = Message<"kante.v1.SituationsRequest"> & 
    * @generated from field: optional uint32 limit = 7;
    */
   limit?: number | undefined;
+
+  /**
+   * These situations by id (a `SituationRef`'s, to show it whole), whenever they are valid: `stations`, `lines`,
+   * `bbox`, `from` and `to` are then not looked at. An id the engine has no more is left out.
+   *
+   * @generated from field: repeated string ids = 8;
+   */
+  ids: string[];
 };
 
 /**
@@ -3906,6 +3923,13 @@ export declare type Situation = Message<"kante.v1.Situation"> & {
    * @generated from field: optional uint32 priority = 16;
    */
   priority?: number | undefined;
+
+  /**
+   * SIRI-SX's Version (as `SituationRef.version`).
+   *
+   * @generated from field: uint32 version = 17;
+   */
+  version: number;
 };
 
 /**

@@ -13,20 +13,30 @@ reads, ties to its stations and lines, and hands to the app. The engine side is 
   engine keeps to SIRI-ET's (at least 30 s apart, at most 1500 a day) and backs off as for the other feeds. The key:
   `KANTE_OTD_SX_KEY`, else `"siri-sx"` in `otd.json`, else the SIRI-ET key. `KANTE_RT_SX_FILE=<file>` loads a saved
   document instead (offline, tests: `kante/engine/crates/rt/testdata/siri-sx.xml`).
-- **Parsing** (`rt/src/situations.rs`, `parse_siri_sx`). Each `PtSituationElement` that is not `closed`: its id and
-  version, validity periods, severity (the situation's, raised by a consequence's), priority, cause, planned, the
-  stops it affects (`StopPointRef`, `StopPlaceRef` under `Affects`, its consequences' too) and the lines (`LineRef`,
-  `PublishedLineName`, with their operator). Its texts per language come from the `PassengerInformationAction`
-  meant for everyone, large texts first (summary, reason, description, consequence, recommendation, duration), else
-  from SIRI 2.0's own `Summary` / `Description` / `Detail` / `Advice`.
+- **Parsing** (`rt/src/situations.rs`, `parse_siri_sx`). Each `PtSituationElement` published and not `closed` (a
+  `draft` or `pendingApproval` is left out; a number given twice counts in its highest version, and is left out when
+  that one is closed): its id and version, validity periods, severity (the situation's, raised by a consequence's),
+  priority, cause, planned, the stops it affects (`StopPointRef`, `StopPlaceRef` under `Affects`, its consequences'
+  too) and the lines (`AffectedLine` and `AffectedVehicleJourney`: `LineRef`, `PublishedLineName`, with their
+  operator). Its texts per language (`de-CH` read as `de`) come from the `PassengerInformationAction` with the
+  `general` perspective among its `Perspective`s, which holds one `TextualContent` per size (S, M, L): the summary of
+  the largest that has one in that language, the rest (reason, description, consequence, recommendation, duration)
+  of the largest that has any, never sizes mixed; else SIRI 2.0's own `Summary` / `Description` / `Detail` /
+  `Advice`. An answer without a `SituationExchangeDelivery`, or whose delivery says `Status` false, is an error:
+  the situations already there stay (until they expire) and the feed's status says why.
 - **Matching** (`SituationKeys`, `SituationIndex`). A stop ref becomes a station by its SLOID number
   (`ch:1:sloid:7000[:…]`), its UIC/didok number or the timetable's own stop id. A line by its name and agency:
-  `ch:1:Line:<agency>:<name>` names it outright; an `slnid` with an `sboid` operator is matched through the agency
-  learned from SIRI-ET's journeys (`OperatorRef` → the timetable's agency); a line named with no operator known is
-  taken only where it calls at the situation's stations. Each situation keeps its stations, lines and their bounding
-  box. The index is rebuilt with each answer and dropped 30 minutes after the feed stops answering.
-- **API.** `Situations` (filter by stations, lines or a bbox, at a time or window, in a language); `Departures` and
-  each ride of `Plan` carry the situations that apply as `SituationRef` (id, severity, summary). An engine without
+  `ch:1:Line:<agency>:<name>` names it outright; an `slnid` with an `sboid` operator is matched through the agencies
+  learned from SIRI-ET's journeys (`OperatorRef` → the timetable's agencies; the line's own operator, the
+  situation's only for a line naming none); a line named with no operator known is taken only where it calls at the
+  situation's stations. Each situation keeps its stations, lines and the box around its stations (naming none: its
+  lines'). A ride gets a situation naming no line when it is boarded or left at one of its stations, and one naming
+  lines only when on one of them (and, naming stations too, boarding, leaving or passing one). An area gets those
+  with a station in it (their box only first). The index is sorted once and indexed by station and line; it is
+  rebuilt with each answer and dropped 30 minutes after the feed stops answering.
+- **API.** `Situations` (filter by stations, lines or a bbox, at a time or window, in a language; or by `ids`,
+  whenever they hold); `Departures` and each ride of `Plan` carry the situations that apply as `SituationRef` (id,
+  severity, summary, version). An engine without
   the feed gives none, and `SituationsResponse.available` is false. `GetMeta` lists the feature `situations` always
   (the deploy compares feature lists without live data); the feed's status is `FEED_SIRI_SX` in `realtime.feeds`.
 

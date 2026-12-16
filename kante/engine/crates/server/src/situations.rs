@@ -39,7 +39,7 @@ fn index(app: &App) -> Option<(Arc<SituationIndex>, &SituationKeys)> {
 
 fn short(r: &Resolved, lang: &str) -> pb::SituationRef {
     let s = &r.situation;
-    pb::SituationRef { id: s.id.clone(), severity: severity(s.severity), summary: s.text(lang).map(|t| t.summary.clone()).unwrap_or_default() }
+    pb::SituationRef { id: s.id.clone(), severity: severity(s.severity), summary: s.text(lang).map(|t| t.summary.clone()).unwrap_or_default(), version: s.version }
 }
 
 fn whole(app: &App, r: &Resolved, lang: &str) -> pb::Situation {
@@ -68,14 +68,18 @@ fn whole(app: &App, r: &Resolved, lang: &str) -> pb::Situation {
         cause: s.cause.clone(),
         planned: s.planned,
         priority: (s.priority > 0).then_some(u32::from(s.priority)),
+        version: s.version,
     }
 }
 
 /// `Situations`.
 pub fn query(app: &App, r: pb::SituationsRequest) -> Result<pb::SituationsResponse, String> {
     let bbox = match r.bbox {
-        Some(pb::BBox { south_west: Some(sw), north_east: Some(ne) }) => Some([sw.lon(), sw.lat(), ne.lon(), ne.lat()]),
-        _ => None,
+        None => None,
+        Some(pb::BBox { south_west: Some(sw), north_east: Some(ne) }) if sw.lon() <= ne.lon() && sw.lat() <= ne.lat() => {
+            Some([sw.lon(), sw.lat(), ne.lon(), ne.lat()])
+        }
+        Some(_) => return Err("bbox needs both corners, south_west below and left of north_east".into()),
     };
     let now = Moment::now().unix();
     let from = r.from.map_or(now, i64::from);
@@ -91,6 +95,11 @@ pub fn query(app: &App, r: pb::SituationsRequest) -> Result<pb::SituationsRespon
     let Some((idx, keys)) = index(app) else {
         return Ok(pb::SituationsResponse { situations: vec![], available: false, updated_at: None });
     };
+    // by id: these, whenever they hold (the whole text of alerts a board or a ride carried)
+    if !r.ids.is_empty() {
+        let situations = idx.items.iter().filter(|s| r.ids.contains(&s.situation.id)).take(limit).map(|s| whole(app, s, &lang)).collect();
+        return Ok(pb::SituationsResponse { situations, available: true, updated_at: ts(idx.timestamp) });
+    }
     let mut stations: Vec<StationIdx> = Vec::new();
     for s in &r.stations {
         match liveapi::station_of(app, s).or_else(|| keys.station_of(s)) {
@@ -227,6 +236,7 @@ mod tests {
         assert_eq!(w.lines, ["S 1"]);
         assert_eq!(w.severity, pb::SituationSeverity::Severe as i32);
         assert_eq!(w.periods[0].end, Some(1_797_825_600));
+        assert_eq!(w.version, 3);
 
         let ids = |r: pb::SituationsResponse| r.situations.into_iter().map(|s| s.id).collect::<Vec<_>>();
         // Thun: only the works; Brückfeld: the strike, through bus 101 calling there
@@ -239,7 +249,18 @@ mod tests {
         let between = pb::BBox { south_west: Some(pb::Coord { lat_e7: 468_000_000, lon_e7: 75_000_000 }), north_east: Some(pb::Coord { lat_e7: 469_000_000, lon_e7: 75_800_000 }) };
         assert!(ask(pb::SituationsRequest { bbox: Some(between), ..Default::default() }).situations.is_empty());
         assert!(query(&app, pb::SituationsRequest { stations: vec!["nowhere".into()], ..Default::default() }).is_err());
-
+        // a box with a corner missing, or upside down: refused, not "everything"
+        let half = pb::BBox { south_west: Some(pb::Coord { lat_e7: 467_000_000, lon_e7: 76_000_000 }), north_east: None };
+        assert!(query(&app, pb::SituationsRequest { bbox: Some(half), ..Default::default() }).is_err());
+        let flipped = pb::BBox { south_west: thun.north_east, north_east: thun.south_west };
+        assert!(query(&app, pb::SituationsRequest { bbox: Some(flipped), ..Default::default() }).is_err());
+        // by id, whenever they hold: the works from the board, and the one over (an id it has not: left out)
+        let got = ask(pb::SituationsRequest {
+            ids: vec!["ch:1:sstid:100001:over".into(), "ch:1:sstid:100001:works-bern-thun".into(), "gone".into()],
+            stations: vec!["8590001".into()],
+            ..Default::default()
+        });
+        assert_eq!(ids(got), ["ch:1:sstid:100001:over", "ch:1:sstid:100001:works-bern-thun"], "most severe first; the station not looked at");
         // a window in November: the one that was over then
         let nov = query(&app, pb::SituationsRequest { from: Some(1_793_491_200), to: Some(1_793_577_600), ..Default::default() }).unwrap();
         assert_eq!(ids(nov), ["ch:1:sstid:100001:over"]);
@@ -253,8 +274,8 @@ mod tests {
         let app = app();
         let mut d = pb::DeparturesResponse { station: Some(app.station_place(0).into()), ..Default::default() };
         on_departures(&app, &mut d, T as i64, "fr");
-        let got: Vec<(&str, &str)> = d.situations.iter().map(|s| (s.id.as_str(), s.summary.as_str())).collect();
-        assert_eq!(got, [("ch:1:sstid:100001:works-bern-thun", "Berne – Thoune : travaux, bus de remplacement"), ("ch:1:sstid:100602:strike-101", "Ligne 101 : grève")]);
+        let got: Vec<(&str, &str, u32)> = d.situations.iter().map(|s| (s.id.as_str(), s.summary.as_str(), s.version)).collect();
+        assert_eq!(got, [("ch:1:sstid:100001:works-bern-thun", "Berne – Thoune : travaux, bus de remplacement", 3), ("ch:1:sstid:100602:strike-101", "Ligne 101 : grève", 1)]);
 
         let call = |quay: &str, t: u32| pb::StopCall { quay: Some(pb::Quay { id: quay.into(), ..Default::default() }), dep: Some(t), arr: Some(t), ..Default::default() };
         let ride = |trip: &str, from: &str, to: &str| pb::Leg {

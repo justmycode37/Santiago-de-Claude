@@ -1244,7 +1244,7 @@ class SharedJourney(_message.Message):
     def __init__(self, to: _Optional[_Union[ShareEnd, _Mapping]] = ..., mode: _Optional[_Union[TimeMode, str]] = ..., at: _Optional[int] = ..., rides: _Optional[str] = ..., description: _Optional[str] = ..., options: _Optional[_Union[PlanOptions, _Mapping]] = ..., core: _Optional[str] = ..., **kwargs) -> None: ...
 
 class Situation(_message.Message):
-    __slots__ = ["cause", "consequence", "description", "duration", "id", "lang", "lines", "periods", "planned", "priority", "reason", "recommendation", "severity", "station_ids", "station_names", "summary"]
+    __slots__ = ["cause", "consequence", "description", "duration", "id", "lang", "lines", "periods", "planned", "priority", "reason", "recommendation", "severity", "station_ids", "station_names", "summary", "version"]
     CAUSE_FIELD_NUMBER: _ClassVar[int]
     CONSEQUENCE_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
@@ -1261,6 +1261,7 @@ class Situation(_message.Message):
     STATION_IDS_FIELD_NUMBER: _ClassVar[int]
     STATION_NAMES_FIELD_NUMBER: _ClassVar[int]
     SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
     cause: str
     consequence: str
     description: str
@@ -1277,34 +1278,39 @@ class Situation(_message.Message):
     station_ids: _containers.RepeatedScalarFieldContainer[str]
     station_names: _containers.RepeatedScalarFieldContainer[str]
     summary: str
-    def __init__(self, id: _Optional[str] = ..., severity: _Optional[_Union[SituationSeverity, str]] = ..., summary: _Optional[str] = ..., description: _Optional[str] = ..., reason: _Optional[str] = ..., consequence: _Optional[str] = ..., recommendation: _Optional[str] = ..., duration: _Optional[str] = ..., lang: _Optional[str] = ..., periods: _Optional[_Iterable[_Union[ValidityPeriod, _Mapping]]] = ..., station_ids: _Optional[_Iterable[str]] = ..., station_names: _Optional[_Iterable[str]] = ..., lines: _Optional[_Iterable[str]] = ..., cause: _Optional[str] = ..., planned: bool = ..., priority: _Optional[int] = ...) -> None: ...
+    version: int
+    def __init__(self, id: _Optional[str] = ..., severity: _Optional[_Union[SituationSeverity, str]] = ..., summary: _Optional[str] = ..., description: _Optional[str] = ..., reason: _Optional[str] = ..., consequence: _Optional[str] = ..., recommendation: _Optional[str] = ..., duration: _Optional[str] = ..., lang: _Optional[str] = ..., periods: _Optional[_Iterable[_Union[ValidityPeriod, _Mapping]]] = ..., station_ids: _Optional[_Iterable[str]] = ..., station_names: _Optional[_Iterable[str]] = ..., lines: _Optional[_Iterable[str]] = ..., cause: _Optional[str] = ..., planned: bool = ..., priority: _Optional[int] = ..., version: _Optional[int] = ...) -> None: ...
 
 class SituationRef(_message.Message):
-    __slots__ = ["id", "severity", "summary"]
+    __slots__ = ["id", "severity", "summary", "version"]
     ID_FIELD_NUMBER: _ClassVar[int]
     SEVERITY_FIELD_NUMBER: _ClassVar[int]
     SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
     id: str
     severity: SituationSeverity
     summary: str
-    def __init__(self, id: _Optional[str] = ..., severity: _Optional[_Union[SituationSeverity, str]] = ..., summary: _Optional[str] = ...) -> None: ...
+    version: int
+    def __init__(self, id: _Optional[str] = ..., severity: _Optional[_Union[SituationSeverity, str]] = ..., summary: _Optional[str] = ..., version: _Optional[int] = ...) -> None: ...
 
 class SituationsRequest(_message.Message):
-    __slots__ = ["bbox", "lang", "limit", "lines", "stations", "to"]
+    __slots__ = ["bbox", "ids", "lang", "limit", "lines", "stations", "to"]
     BBOX_FIELD_NUMBER: _ClassVar[int]
     FROM_FIELD_NUMBER: _ClassVar[int]
+    IDS_FIELD_NUMBER: _ClassVar[int]
     LANG_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
     LINES_FIELD_NUMBER: _ClassVar[int]
     STATIONS_FIELD_NUMBER: _ClassVar[int]
     TO_FIELD_NUMBER: _ClassVar[int]
     bbox: BBox
+    ids: _containers.RepeatedScalarFieldContainer[str]
     lang: str
     limit: int
     lines: _containers.RepeatedScalarFieldContainer[str]
     stations: _containers.RepeatedScalarFieldContainer[str]
     to: int
-    def __init__(self, stations: _Optional[_Iterable[str]] = ..., lines: _Optional[_Iterable[str]] = ..., bbox: _Optional[_Union[BBox, _Mapping]] = ..., to: _Optional[int] = ..., lang: _Optional[str] = ..., limit: _Optional[int] = ..., **kwargs) -> None: ...
+    def __init__(self, stations: _Optional[_Iterable[str]] = ..., lines: _Optional[_Iterable[str]] = ..., bbox: _Optional[_Union[BBox, _Mapping]] = ..., to: _Optional[int] = ..., lang: _Optional[str] = ..., limit: _Optional[int] = ..., ids: _Optional[_Iterable[str]] = ..., **kwargs) -> None: ...
 
 class SituationsResponse(_message.Message):
     __slots__ = ["available", "situations", "updated_at"]
