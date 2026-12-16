@@ -135,7 +135,7 @@ impl Region {
             phrase.clear(); phrase.push_str(toks.get(i));
             for j in i + 1..n {
                 phrase.push(' '); phrase.push_str(toks.get(j));
-                if self.parts.iter().any(|&id| index.part(id).has_city(&phrase)) { mask |= ((1u8 << (j - i + 1)) - 1) << i; }
+                if self.parts.iter().any(|&id| index.part(id).has_city(&phrase)) { for k in i..=j { mask |= 1 << k; } }
             }
         }
         mask
