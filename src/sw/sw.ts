@@ -30,6 +30,7 @@
 // The browser may still clear all of it (Safari does after some weeks without a visit): it is only a speed-up.
 
 /// <reference lib="webworker" />
+import { pushNote, windowFor } from '../push-note.ts';
 declare const self: ServiceWorkerGlobalScope;
 
 /** Raise to start over with empty caches (the old ones are deleted when this worker takes over). */
@@ -494,3 +495,26 @@ async function trim(cache: Cache, keep: number, spare?: Set<string>): Promise<vo
   const keys = (await cache.keys()).filter((k) => !spare?.has(k.url));
   for (const k of keys.slice(0, Math.max(0, keys.length - keep))) await cache.delete(k);
 }
+
+// ---- Notifications from the engine (Web Push: docs/notifications.md). The engine follows a trip for this browser
+//      (src/app/web-push.ts asked it to) and sends what is due: time to leave, your stop next, a ride cancelled, on
+//      another platform or late. Each message is shown, also with the app in sight (a site whose push shows nothing may
+//      lose it), under the trip's tag, so a newer one replaces the one before. A tap brings the app forward, or opens
+//      it at the trip. ----
+self.addEventListener('push', (event) => {
+  const actions = ((self as unknown as { Notification?: { maxActions?: number } }).Notification?.maxActions ?? 0) > 0;
+  const note = pushNote(event.data?.text(), self.registration.scope, actions, self.navigator.language);
+  event.waitUntil(self.registration.showNotification(note.title, note.options as NotificationOptions));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const scope = self.registration.scope;
+  const url = (event.notification.data as { url?: string } | null)?.url || scope;
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const i = windowFor(wins.map((w) => w.url), url, scope);
+    // (a window of the app: brought forward as it is, following the trip; none: the app opened at the trip)
+    if (i >= 0) await wins[i].focus().catch(() => null);
+    else await self.clients.openWindow(url).catch(() => null);
+  })());
+});
