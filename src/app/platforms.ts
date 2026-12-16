@@ -248,6 +248,9 @@ platformPopup.on('open', () => requestAnimationFrame(function fit() {
   const dy = r.top < top ? r.top - top : r.bottom > innerHeight - m ? Math.min(r.bottom - innerHeight + m, r.top - top) : 0;
   if (dx || dy) map.panBy([dx, dy]);
 }));
+const CLOSE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+// Escape closes a stop's board on top, as it does the other cards
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && LAYERS.top() === 'popup' && platformPopup.isOpen() && platformPopup.getElement()?.querySelector('.pf-close')) closeBoard(); });
 /** The card closed, and one still loading not opened: a stop's board, a place's card (map-places.ts). */
 export function closeBoard() { popup.req++; popup.place = null; under = null; platformPopup.remove(); }
 // A departure followed from a board (followFromBoard()): the board stays open under the vehicle's layer, hidden, and is
@@ -290,6 +293,14 @@ export async function openPlatform(f: PlatformTap) {
   // (the Android app: a whole stop's departures as a widget on the home screen, board-widget.ts)
   const widget = whole ? widgetButton(String(f.properties.id), st!, () => last) : null;
   if (widget) head.append(widget);
+  // ✕: the board closes in one tap, also where the empty map cannot be reached (a screen reader, a keyboard) or Back
+  // would leave the app (Chrome skips the map's entry until the page is first tapped: a board that opened by itself)
+  const close = mk('button', 'pf-widget pf-close') as HTMLButtonElement;
+  close.type = 'button';
+  close.innerHTML = CLOSE_SVG;
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', (e) => { e.stopPropagation(); closeBoard(); });
+  head.append(close);
   const note = mk('p', 'pf-note', 'Loading departures…');
   const list = mk('ul', 'pf-list');
   // (the departures asked again and not answered, with no connection: since when they are)
@@ -609,6 +620,25 @@ export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<
   if (!first) return false;
   const ids = [first, ...nearestStops(ll, 1 + OTHERS).filter((o) => o !== first)].slice(0, 1 + OTHERS);
   await openStopBoard(ids[0], ids);
+  return true;
+}
+/** The board of the stop nearest to `ll` within `reachM`, opened only once its departures are in and while `wanted()`
+ *  still holds (asked again after each wait): the app opening on the departures near you (main.ts). Quietly: no stop
+ *  that close, no connection, the engine down, or anything else opened or asked for meanwhile, and it opens nothing
+ *  and says nothing (the board's own "could not be loaded" and Try again are for a board you asked for). Asking does
+ *  not count as a newer ask (boardAsks): one you make meanwhile wins over it, not the other way round. */
+export async function openNearestBoardQuietly(ll: LngLat, reachM: number, wanted: () => boolean): Promise<boolean> {
+  const asks = boardAsks, req = popup.req;
+  const still = () => asks === boardAsks && req === popup.req && wanted();
+  startPlatforms();
+  await platformsReady;
+  if (!still()) return false;
+  const first = nearestStops(ll, 1, reachM)[0];
+  const st = first ? PLATFORMS.get(first) : null;
+  if (!first || !st || !KANTE_BOARD) return false;
+  try { await KANTE_BOARD.load(first, st, null); } catch { return false; } // (kept as the stop's recent board: drawn at once)
+  if (!still()) return false;
+  await openStopBoard(first, [first, ...nearestStops(ll, 1 + OTHERS).filter((o) => o !== first)].slice(0, 1 + OTHERS));
   return true;
 }
 /** A stop's card by its UIC number, with the stops near it to switch to (the Android app's departures widget:
