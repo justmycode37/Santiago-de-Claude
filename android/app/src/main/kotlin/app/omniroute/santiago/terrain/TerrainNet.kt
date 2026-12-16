@@ -2,6 +2,8 @@ package app.omniroute.santiago.terrain
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Cache
 import okhttp3.CacheControl
@@ -18,13 +20,7 @@ import kotlin.coroutines.resumeWithException
 
 /** Tile downloads over OkHttp with a disk cache, so revisits and a lost GL context reload without network. */
 internal class TerrainNet(cacheDir: File, cacheBytes: Long) {
-    private val client = OkHttpClient.Builder()
-        .cache(Cache(File(cacheDir, "terrain-tiles"), cacheBytes))
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
+    private val client = tiles(cacheDir, cacheBytes)
 
     suspend fun fetch(key: TileKey): Fetched = try {
         read(key, CacheControl.Builder().maxStale(7, TimeUnit.DAYS).build())
@@ -36,7 +32,7 @@ internal class TerrainNet(cacheDir: File, cacheBytes: Long) {
     private suspend fun read(key: TileKey, policy: CacheControl): Fetched = suspendCancellableCoroutine { cont ->
         val request = Request.Builder().url(key.url).cacheControl(policy).build()
         val call = client.newCall(request)
-        cont.invokeOnCancellation { call.cancel() }
+        cont.invokeOnCancellation { io.execute { call.cancel() } }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 if (cont.isActive) cont.resumeWithException(e)
@@ -54,13 +50,22 @@ internal class TerrainNet(cacheDir: File, cacheBytes: Long) {
         })
     }
 
-    fun close() {
-        client.dispatcher.cancelAll()
-        client.connectionPool.evictAll()
-        runCatching { client.cache?.close() }
-    }
-
     companion object {
+        // The terrain screen can be opened again before a TLS close finishes.
+        // Reuse the pool and cache for the process lifetime. Each scene cancels
+        // only its own requests when its coroutine scope is disposed.
+        private val io = Dispatchers.IO.asExecutor()
+        private var shared: OkHttpClient? = null
+
+        @Synchronized private fun tiles(cacheDir: File, cacheBytes: Long): OkHttpClient =
+            shared ?: OkHttpClient.Builder()
+                .cache(Cache(File(cacheDir, "terrain-tiles"), cacheBytes))
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .callTimeout(25, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .build().also { shared = it }
+
         /** 400/404/204: the service has no tile there (outside its coverage), so do not retry. */
         fun accept(key: TileKey, response: Response): Fetched {
             if (response.code == 204 || response.code == 400 || response.code == 404) return Fetched.Absent

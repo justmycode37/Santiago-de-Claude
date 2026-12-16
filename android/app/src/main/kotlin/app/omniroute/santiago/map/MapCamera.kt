@@ -35,7 +35,18 @@ internal fun BBox.covers(other: BBox) =
     southWest.lon <= other.southWest.lon && southWest.lat <= other.southWest.lat &&
         northEast.lon >= other.northEast.lon && northEast.lat >= other.northEast.lat
 
-/** In landscape, always leave a usable window even when a sheet occupies most of the screen. */
+/** Room above a fitted point for the head of a start or end pin (dp). */
+internal const val FIT_MARGIN_TOP = 40f
+/** Room below a fitted point for the swisstopo credit chip, which sits on the bottom panel and is
+ * up to two lines (about 36dp) tall, plus a gap (dp). */
+internal const val FIT_MARGIN_BOTTOM = 48f
+internal const val FIT_MARGIN_SIDE = 32f
+
+/**
+ * The panels (top, bottom) are covered by UI, so a fitted point must stay clear of them. When
+ * space runs short the margins shrink first. Only when the panels alone take more than 78% of
+ * the height (landscape with a tall sheet) are the panels themselves scaled down.
+ */
 internal fun cameraInsets(
     width: Int,
     height: Int,
@@ -43,11 +54,23 @@ internal fun cameraInsets(
     top: Float,
     bottom: Float,
 ): IntArray {
-    val left = min(width * 0.2f, 32f * density)
-    val head = max(0f, top + 40f) * density
-    val foot = max(0f, bottom + 32f) * density
-    val scale = min(1f, height * 0.78f / max(1f, head + foot))
-    return intArrayOf(left.roundToInt(), (head * scale).roundToInt(), left.roundToInt(), (foot * scale).roundToInt())
+    val left = min(width * 0.2f, FIT_MARGIN_SIDE * density)
+    val panelTop = max(0f, top) * density
+    val panelBottom = max(0f, bottom) * density
+    val panels = panelTop + panelBottom
+    val head: Float
+    val foot: Float
+    if (panels <= height * 0.78f) {
+        val margins = (FIT_MARGIN_TOP + FIT_MARGIN_BOTTOM) * density
+        val keep = ((height * 0.86f - panels) / margins).coerceIn(0f, 1f)
+        head = panelTop + FIT_MARGIN_TOP * density * keep
+        foot = panelBottom + FIT_MARGIN_BOTTOM * density * keep
+    } else {
+        val scale = height * 0.78f / panels
+        head = panelTop * scale
+        foot = panelBottom * scale
+    }
+    return intArrayOf(left.roundToInt(), head.roundToInt(), left.roundToInt(), foot.roundToInt())
 }
 
 /** Saved target coordinates are relative to the padded map centre. Restore the same alignment

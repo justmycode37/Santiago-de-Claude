@@ -99,7 +99,6 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
         elevation.close()
         imagery.close()
         scope.cancel()
-        net.close()
     }
 }
 

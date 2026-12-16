@@ -28,6 +28,7 @@ only data names (the map style's, Scan's photos) are listed in the table below b
 |---|---|---|---|
 | Kante engine `kante.omniroute.app` (ours, Cloudflare tunnel) | journeys, walks, live, departures, search, formation | `src/engine.ts` | **Keep**: the core |
 | swisstopo vector tiles `vectortiles.geo.admin.ch` | base map, satellite, road/rail lines for live vehicles | `src/map-style.ts`, `src/app/live-vehicles.ts` | **Keep** |
+| swisstopo `wmts.geo.admin.ch` (native Android terrain view) | National Map (`ch.swisstopo.pixelkarte-farbe`) or aerial imagery (`ch.swisstopo.swissimage`) draped over Mapterhorn elevation tiles | `android/app/src/main/kotlin/app/omniroute/santiago/terrain/` | Only while the terrain view is open. Tile indices describe the viewed area. Routes and the position marker are drawn on the device. |
 | Mapterhorn `tiles.mapterhorn.com` | terrain for the tilted map | `src/app/terrain.ts` | **Keep**: swisstopo has no terrain tile set to switch to (its style has no DEM source; `ch.swisstopo.terrain.3d` answers 404) |
 | swisstopo 3D Tiles `3d.geo.admin.ch` (swissBUILDINGS3D) | every building in 3D on the tilted map (Settings › *Buildings in 3D*) | `src/building-tiles.ts`, `src/app/buildings.ts` | **Keep**: swisstopo's own data, open to any origin; the service worker keeps up to 1,200 cells for 30 days ([map-terrain.md](map-terrain.md), "Buildings in 3D") |
 | Google Translate `translate.googleapis.com` (`client=gtx`) | UI in 249 languages | `src/translate.ts` | **Keep**, but it is an undocumented endpoint with no guarantee |

@@ -84,7 +84,9 @@ dependencies {
     implementation 'androidx.core:core-splashscreen:1.0.1'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
-    implementation 'org.maplibre.gl:android-sdk:13.8.0'
+    // The default renderer aborts on its render thread when the device lacks Vulkan.
+    // Use the GLES variant for the same hardware coverage as station and terrain views.
+    implementation 'org.maplibre.gl:android-sdk-opengl:13.8.0'
     implementation 'androidx.camera:camera-core:1.7.0'
     implementation 'androidx.camera:camera-camera2:1.7.0'
     implementation 'androidx.camera:camera-lifecycle:1.7.0'

@@ -109,6 +109,71 @@ class MapStylesTest {
         assertFalse(satellite.layers().containsKey(RELIEF))
     }
 
+    // Upstream lightbasemap v1.26.0 labels: point text from "name:latin", sized by expressions,
+    // drawn from the swisstopo fontstacks. prepare() must hand these to MapLibre untouched.
+    private val labelled = """
+        {"version":8,"glyphs":"https://vectortiles.geo.admin.ch/fonts/{fontstack}/{range}.pbf",
+         "sprite":"https://vectortiles.geo.admin.ch/styles/ch.swisstopo.lightbasemap.vt/v1.26.0/sprite/sprite",
+         "sources":{"base_v1.0.0":{"type":"vector","url":"https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/tiles.json"}},
+         "layers":[
+           {"id":"ground","type":"background","paint":{"background-color":"#fff"}},
+           {"id":"place_town_village","type":"symbol","source":"base_v1.0.0","source-layer":"place",
+            "minzoom":6.0,"maxzoom":16.0,"filter":["in","class","town","village"],
+            "layout":{"text-font":["match",["get","class"],"town",["literal",["Frutiger Neue Condensed Bold"]],
+                                   ["literal",["Frutiger Neue Condensed Medium"]]],
+                      "text-field":["get","name:latin"],"visibility":"visible","icon-image":"circle_dark_grey_8"},
+            "paint":{"text-color":"rgba(64, 64, 64, 1)","text-opacity":1}},
+           {"id":"place_country","type":"symbol","source":"base_v1.0.0","source-layer":"place",
+            "layout":{"text-font":["Frutiger Neue Condensed Regular"],"text-field":"{name:latin}"},
+            "paint":{"text-color":"rgba(145, 70, 145, 0.9)"}}
+         ]}
+    """.trimIndent()
+
+    @Test fun swisstopoLabelsKeepTheirGlyphsFontsAndFields() {
+        val upstream = JSONObject(labelled).layers()
+        for (theme in BaseMap.entries) {
+            val style = JSONObject(MapStyles.prepare(labelled, theme))
+            assertEquals("https://vectortiles.geo.admin.ch/fonts/{fontstack}/{range}.pbf", style.getString("glyphs"))
+            assertTrue(style.getString("sprite").endsWith("/sprite/sprite"))
+            val layers = style.layers()
+            for (id in listOf("place_town_village", "place_country")) {
+                val before = upstream.getValue(id)
+                val after = layers.getValue(id)
+                for (key in listOf("source", "source-layer")) assertEquals(before.getString(key), after.getString(key))
+                assertEquals(before.optJSONArray("filter")?.toString(), after.optJSONArray("filter")?.toString())
+                assertEquals(before.optDouble("minzoom"), after.optDouble("minzoom"), 0.0)
+                val (was, now) = before.getJSONObject("layout") to after.getJSONObject("layout")
+                for (key in listOf("text-font", "text-field")) assertEquals(was.get(key).toString(), now.get(key).toString())
+                assertEquals(was.optString("visibility", "visible"), now.optString("visibility", "visible"))
+                assertTrue(after.getJSONObject("paint").has("text-color"))
+            }
+            // App overlay labels request a fontstack the swisstopo glyph server serves.
+            val fonts = layers.values.filter { it.getString("type") == "symbol" }
+                .mapNotNull { it.optJSONObject("layout")?.optJSONArray("text-font") }
+                .filter { it.length() == 1 }.map { it.getString(0) }.toSet()
+            assertTrue(fonts.all { it.startsWith("Frutiger Neue ") })
+        }
+    }
+
+    @Test fun routeFitKeepsEndpointsClearOfPanelsAndCredit() {
+        // Pixel-like portrait phone, planner header and a tall result sheet (Bern-Zurich screenshot).
+        val density = 2.625f
+        val (top, bottom) = 170f to 480f
+        val insets = cameraInsets(1080, 2400, density, top, bottom)
+        // The fitted origin sits above the panel by at least the credit chip (two lines, about 36dp).
+        assertTrue(insets[3] >= ((bottom + 36f) * density).toInt())
+        assertTrue(insets[1] >= ((top + 24f) * density).toInt())
+        assertTrue(insets[1] + insets[3] <= 2400 * 0.86f + 1)
+        // Margins shrink before the panels: a point is never fitted under the sheet while the sheet fits.
+        for (sheet in listOf(0f, 200f, 500f, 560f, 600f)) {
+            val fitted = cameraInsets(1080, 2400, density, top, sheet)
+            if ((top + sheet) * density <= 2400 * 0.78f) {
+                assertTrue(fitted[3] >= (sheet * density).toInt())
+                assertTrue(fitted[1] >= (top * density).toInt())
+            }
+        }
+    }
+
     @Test fun restoredPaddingKeepsTheTargetAlignedAndFitsTheNewWindow() {
         val portrait = doubleArrayOf(64.0, 250.0, 64.0, 720.0)
         assertArrayEquals(portrait, restoredInsets(portrait, 1080, 1920), 0.0001)
@@ -121,7 +186,7 @@ class MapStylesTest {
     }
 
     @Test fun landscapeAndTallSheetsAlwaysLeaveRoomForTheCamera() {
-        assertArrayEquals(intArrayOf(64, 280, 64, 424), cameraInsets(720, 1600, 2f, 100f, 180f))
+        assertArrayEquals(intArrayOf(64, 280, 64, 456), cameraInsets(720, 1600, 2f, 100f, 180f))
         val cramped = cameraInsets(360, 320, 3f, 200f, 500f)
         assertTrue(cramped[1] + cramped[3] <= 250)
         assertTrue(cramped[0] + cramped[2] < 360)
