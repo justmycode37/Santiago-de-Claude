@@ -175,16 +175,8 @@ fn wall_clock() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-/// How current each live source is ([`crate::live::current_at`], the one freshness of the engine), taken once for a
-/// request: live data is judged by the sources that reported it (`TripLive::sources`), a board by those too and by
-/// the sources of the feeds whose runs are on it.
-pub struct Fresh {
-    now: i64,
-    /// Per bit of `TripLive::sources` ([`kante_core::region::live_bit`]): when its source was last current.
-    at: [Option<i64>; 8],
-    /// Per timetable feed: the bits of its live sources.
-    of_feed: Vec<u8>,
-}
+/// Freshness of each live source ([`crate::live::current_at`]), snapshotted once per request to judge trip and board freshness.
+pub struct Fresh { now: i64, at: [Option<i64>; 8], of_feed: Vec<u8> }
 
 impl Fresh {
     pub fn load(app: &App) -> Self {
@@ -198,11 +190,9 @@ impl Fresh {
         Self { now: wall_clock(), at, of_feed }
     }
     fn current(&self, i: usize) -> bool { self.at[i].is_some_and(|t| self.now - t <= STALE_S) }
-    /// One of the sources `bits` is current.
+    /// One of `bits` is current / every bit in non-empty `bits` is current / live source bits for `feed`.
     pub fn any(&self, bits: u8) -> bool { (0..8).any(|i| bits & (1 << i) != 0 && self.current(i)) }
-    /// There are sources `bits`, and every one is current.
     pub fn all(&self, bits: u8) -> bool { bits != 0 && (0..8).all(|i| bits & (1 << i) == 0 || self.current(i)) }
-    /// The live sources of timetable feed `feed`.
     pub fn of_feed(&self, feed: FeedIdx) -> u8 { self.of_feed.get(feed as usize).copied().unwrap_or(0) }
 }
 
@@ -614,21 +604,14 @@ pub struct DueQuery {
     pub to: Option<StationIdx>,
 }
 
-/// Every live source a board depends on is current: those of the feeds whose runs are on it (when it is empty, of
-/// the feeds of the stations of `stops`), and those that reported its runs. A feed without a live source is never
-/// complete. Judged per source, so an outage in one country (Germany's DELFI) does not mark another's boards
-/// (Switzerland's, even at joined stations) incomplete, unless that source reported a run on it.
+/// Every live source a board depends on is current (runs' feeds, else `stops`'s station feeds, plus reporting sources); a feed without live sources is never complete.
 fn board_complete(app: &App, fresh: &Fresh, board: &[(FeedIdx, u8)], stops: &[StopIdx]) -> bool {
     let tt = &app.tt;
     let feeds: Vec<FeedIdx> = if !board.is_empty() { board.iter().map(|b| b.0).collect() }
         else if !stops.is_empty() { stops.iter().map(|&s| tt.station_feed(tt.stops[s as usize].station)).collect() }
         else { (0..tt.feeds.len() as FeedIdx).collect() };
     let mut need = 0u8;
-    for f in feeds {
-        let b = fresh.of_feed(f);
-        if b == 0 { return false; }
-        need |= b;
-    }
+    for f in feeds { let b = fresh.of_feed(f); if b == 0 { return false; } need |= b; }
     fresh.all(board.iter().fold(need, |a, &(_, s)| a | s))
 }
 
@@ -644,18 +627,11 @@ fn calls_after(calls: impl Iterator<Item = (StationIdx, bool, bool)>, to: Statio
 /// How far past the window a forecast is still looked at: the profiles can bring a call forward into it.
 const PROFILE_MARGIN_S: i64 = 600;
 
-/// How early a live trip may run compared to its scheduled arrival when scanning pattern columns
-/// (matches `kante_raptor::EARLY_SLACK`).
+/// Early slack for live arrival scans (matches `kante_raptor::EARLY_SLACK`) and binary search on FIFO arrival column.
 const ARRIVAL_EARLY_SLACK: i64 = 300;
-
-/// Binary search the first `k` in `0..n` whose scheduled arrival at `(pat.trips_off + k, pos)` is `>= target`.
-#[inline]
-fn first_arrival_ge(tt: &Timetable, trips_off: TripIdx, n: u32, pos: usize, target: Secs) -> u32 {
+#[inline] fn first_arrival_ge(tt: &Timetable, trips_off: TripIdx, n: u32, pos: usize, target: Secs) -> u32 {
     let (mut lo, mut hi) = (0u32, n);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if tt.arr(trips_off + mid, pos) < target { lo = mid + 1; } else { hi = mid; }
-    }
+    while lo < hi { let mid = lo + (hi - lo) / 2; if tt.arr(trips_off + mid, pos) < target { lo = mid + 1; } else { hi = mid; } }
     lo
 }
 
@@ -711,11 +687,7 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::Du
         }
         out.push(trip_item(&run, e.trip, pos, Some(e.live_dep - e.dep)));
     }
-    // Vehicles that arrive here without being returned by `departures` above: terminating runs,
-    // set-down-only calls (`FLAG_NO_PICKUP`), and long-dwell through runs whose arrival is in the
-    // window while their departure falls past `win_hi`. Answered directly from the queried stations'
-    // own `stop_patterns` (FIFO-sorted arrival columns) across the service dates spanning the window,
-    // so work depends only on patterns calling here — never on the size of the whole network.
+    // Arrivals omitted by `departures` (terminating, set-down-only `FLAG_NO_PICKUP`, long-dwell) scanned directly via `stop_patterns` FIFO arrival columns.
     if !all.is_empty() && tt.n_days > 0 {
         let ((d_lo, _), (d_hi, _), tt_end) = (time::from_unix(win_lo), time::from_unix(win_hi), tt.end_date());
         let (max_delay, early) = (live.map_or(0, |l| l.max_delay().max(0)), if live.is_some() { ARRIVAL_EARLY_SLACK } else { 0 });
@@ -724,17 +696,14 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::Du
         for &s in &all {
             for sp in tt.stop_patterns(s) {
                 let (pos, pat) = (sp.pos as usize, &tt.patterns[sp.pattern as usize]);
-                // Position 0 has no arrival (`Run::of_trip` sets `calls[0].arr = None`).
-                if pos == 0 || pat.n_trips == 0 { continue; }
+                if pos == 0 || pat.n_trips == 0 { continue; } // pos 0 has no arrival
                 let (first_arr, last_arr) = (tt.arr(pat.trips_off, pos), tt.arr(pat.trips_off + pat.n_trips - 1, pos));
                 for &(tdate, day_start, bounds) in &service_days {
                     let pat_delay = bounds.pattern(sp.pattern).map_or(0, |b| b.min(max_delay)) as i64;
-                    let sched_lo = (win_lo - day_start - pat_delay).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
-                    let sched_hi = (win_hi - day_start + early).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
+                    let (sched_lo, sched_hi) = ((win_lo - day_start - pat_delay).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs, (win_hi - day_start + early).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs);
                     if last_arr < sched_lo || first_arr > sched_hi { continue; }
                     for k in first_arrival_ge(tt, pat.trips_off, pat.n_trips, pos, sched_lo)..pat.n_trips {
-                        let trip = pat.trips_off + k;
-                        let sched_arr = tt.arr(trip, pos);
+                        let (trip, sched_arr) = (pat.trips_off + k, tt.arr(pat.trips_off + k, pos));
                         if sched_arr > sched_hi { break; }
                         if !tt.trip_active(trip, tdate) { continue; }
                         let tl = live.and_then(|l| l.trip(tdate, trip));
@@ -1290,15 +1259,17 @@ mod tests {
         model::RealtimeMeta { enabled: true, feeds: sources.iter().map(|&(source, polled_at, updated_at)| model::FeedStatus { name: "gtfs-rt", source, updated_at, polled_at, journeys: None, matched: None, error: None }).collect(), ..Default::default() }
     }
 
+    /// Per-source freshness/completeness and direct `stop_patterns` arrival scanning (terminating, set-down-only, delayed, platform-changed).
     #[test]
-    fn due_completeness_and_freshness_are_judged_per_source() {
+    fn due_completeness_freshness_and_direct_arrivals() {
+        use crate::state::testutil::{matched, Tt};
         let (app, now) = (crate::state::testutil::dach_app("oebb"), wall_clock());
         let (siri, gtfs, delfi) = (SOURCE_SIRI_ET, SOURCE_GTFS_RT, kante_core::region::live_bit("delfi-rt"));
         let (fresh_at, stale_at) = ((Some(now - 5), Some(now - 10)), (Some(now - STALE_S - 120), Some(now - STALE_S - 120)));
         let set = |ch: (Option<i64>, Option<i64>), de: (Option<i64>, Option<i64>)| {
-            let mut live = app.live.write();
-            live.by_feed.insert("ch".into(), meta(&[("siri-et", ch.0, ch.1), ("gtfs-rt", ch.0, ch.1)]));
-            live.by_feed.insert("delfi".into(), meta(&[("delfi-rt", de.0, de.1)]));
+            let mut l = app.live.write();
+            l.by_feed.insert("ch".into(), meta(&[("siri-et", ch.0, ch.1), ("gtfs-rt", ch.0, ch.1)]));
+            l.by_feed.insert("delfi".into(), meta(&[("delfi-rt", de.0, de.1)]));
         };
         let mut b = kante_rt::LiveSnapshotBuilder::new();
         b.feed(kante_rt::FeedMeta { timestamp: now - 10, journeys: 1, source: "siri-et", feed_version: String::new() });
@@ -1307,67 +1278,41 @@ mod tests {
         let q = |stop| DueQuery { stops: vec![stop], t: now, before: 60, after: 600, limit: 20, to: None };
         let facts = |sources| LiveFacts { live: true, observed_pos: -1, sources, ..Default::default() };
 
-        // Switzerland current, Germany not, Austria without a live source
+        // CH current, DE stale, AT no live source; then flipped; then frozen document.
         set(fresh_at, stale_at);
         let f = Fresh::load(&app);
-        for (board, stops, ok, msg) in [(&[][..], &[0][..], true, "a German outage does not mark Swiss boards incomplete"), (&[], &[1], false, "it marks German boards incomplete"), (&[], &[2], false, "current Swiss sources do not make an Austrian board complete"), (&[], &[0, 1], false, "Swiss and German stops need both"), (&[(0, siri)][..], &[0, 1], true, "a joined station's board of Swiss runs alone stays complete"), (&[(0, siri | delfi)][..], &[0, 1], false, "unless DELFI reported one of its runs")] {
+        for (board, stops, ok, msg) in [(&[][..], &[0][..], true, "DE outage spares CH"), (&[], &[1], false, "DE incomplete"), (&[], &[2], false, "AT incomplete"), (&[], &[0, 1], false, "CH+DE need both"), (&[(0, siri)][..], &[0, 1], true, "joined CH-only board complete"), (&[(0, siri | delfi)][..], &[0, 1], false, "DELFI run makes joined board incomplete")] {
             assert_eq!(board_complete(&app, &f, board, stops), ok, "{msg}");
         }
         assert_eq!((due_in(&app, Some(snap.as_ref()), &q(0)).complete, due_in(&app, Some(snap.as_ref()), &q(1)).complete, due_in(&app, Some(snap.as_ref()), &q(2)).complete), (true, false, false));
-        // live data is as current as the source that reported it, whoever's trip it is
         assert_eq!((live_info(&facts(siri), &f, now).state, live_info(&facts(delfi), &f, now).state, live_info(&facts(gtfs | delfi), &f, now).state, live_info(&facts(delfi), &f, now).source), ("predicted", "stale", "predicted", Some("gtfs-rt")));
-
-        // Switzerland not current, Germany current
         set(stale_at, fresh_at);
         let f = Fresh::load(&app);
-        assert_eq!((board_complete(&app, &f, &[], &[0]), board_complete(&app, &f, &[], &[1]), board_complete(&app, &f, &[(1, delfi | siri)], &[1])), (false, true, false), "a German board with a run the Swiss source reported");
+        assert_eq!((board_complete(&app, &f, &[], &[0]), board_complete(&app, &f, &[], &[1]), board_complete(&app, &f, &[(1, delfi | siri)], &[1])), (false, true, false));
         assert_eq!((live_info(&facts(delfi), &f, now).state, due_in(&app, Some(snap.as_ref()), &q(1)).complete, due_in(&app, Some(snap.as_ref()), &q(0)).complete), ("predicted", true, false));
-
-        // a source that answers with a frozen document is not current, for display and boards alike
         set((Some(now - 5), Some(now - STALE_S - 60)), fresh_at);
         let f = Fresh::load(&app);
         assert_eq!((board_complete(&app, &f, &[], &[0]), live_info(&facts(siri), &f, now).state), (false, "stale"));
-    }
 
-    #[test]
-    fn due_finds_terminating_setdown_changed_platform_and_delayed_arrivals_directly() {
-        use crate::state::testutil::{matched, Tt};
+        // Direct stop_patterns arrival scan: terminating, set-down-only, delayed, cancelled, and platform-changed arrivals.
         let (date, mut tb) = (20_005 as Date, Tt::new(20_000, 30, &["ch"]));
-        // Stations A (stop 0), B (stops 1 = track 1, 2 = track 2), C (stop 3).
-        let (st_a, st_b, st_c) = (tb.station("stA", "A", 47.0, 7.0, 8500001, 0), tb.station("stB", "B", 47.1, 7.1, 8500002, 0), tb.station("stC", "C", 47.2, 7.2, 8500003, 0));
-        let (s0, s1, _s2, s3) = (tb.stop(st_a, "s0", "1", 47.0, 7.0, 0), tb.stop(st_b, "s1", "1", 47.1, 7.1, 0), tb.stop(st_b, "s2", "2", 47.1, 7.101, 0), tb.stop(st_c, "s3", "1", 47.2, 7.2, 0));
-        let (ag, ts) = (tb.agency("11", "SBB"), time::service_day_start_unix(date) + 36000);
-        let ln = tb.line(ag, "IC 1", "IC", Mode::Rail);
-        // Pattern 0: A(0) -> B-track1(1) (terminates at B track 1; trips FIFO by time):
-        // trip 0 ("late-term"): arr 09:50 +900s -> 10:05; trip 1 ("on-time-term"): 10:02; trip 2 ("plat-change"): -> track 2; trip 3 ("cancelled-term"): cancelled.
-        let p0 = tb.pattern(ln, &[s0, s1], &[]);
-        for (id, short, dep_a, arr_b) in [("late-term", "100", 34800, 35400), ("on-time-term", "101", 35520, 36120), ("plat-change", "102", 35640, 36240), ("cancelled-term", "103", 35760, 36360)] {
-            tb.add_trip(p0, id, short, "B", &[dep_a, dep_a, arr_b, arr_b], 0);
-        }
-        // Pattern 1: A(0) -> B-track1(1, FLAG_NO_PICKUP) -> C(3) (set-down-only at B track 1, arr 10:03)
-        tb.trip(ln, &[s0, s1, s3], &[0, FLAG_NO_PICKUP, 0], "setdown-only", "104", "C", &[35580, 35580, 36180, 36240, 37000, 37000], 0);
-        let app = App::bare(tb.finish());
-        // Live overlay: trip 0 delayed +900s, trip 2 changed platform 1 -> 2, trip 3 cancelled.
-        let mut sb = kante_rt::LiveSnapshotBuilder::new();
-        sb.feed(kante_rt::FeedMeta { timestamp: ts, journeys: 3, source: "siri-et", feed_version: String::new() });
-        let mk = |arr: &[i32], dep: &[i32], canc: bool| {
-            let mut l = TripLive::from_delays(arr, dep);
-            (l.updated_at, l.sources, l.first_live, l.cancelled) = (ts, SOURCE_SIRI_ET, 0, canc);
-            l
+        let [s0, s1, _s2, s3] = {
+            let (st_a, st_b, st_c) = (tb.station("stA", "A", 47.0, 7.0, 8500001, 0), tb.station("stB", "B", 47.1, 7.1, 8500002, 0), tb.station("stC", "C", 47.2, 7.2, 8500003, 0));
+            [tb.stop(st_a, "s0", "1", 47.0, 7.0, 0), tb.stop(st_b, "s1", "1", 47.1, 7.1, 0), tb.stop(st_b, "s2", "2", 47.1, 7.101, 0), tb.stop(st_c, "s3", "1", 47.2, 7.2, 0)]
         };
-        sb.push(matched(date, 0, mk(&[0, 900], &[0, 900], false)));
-        sb.push(matched(date, 2, mk(&[0, 0], &[0, 0], false).with_quay(1, 2)));
-        sb.push(matched(date, 3, mk(&[0, 0], &[0, 0], true)));
+        let (ag, ts) = (tb.agency("11", "SBB"), time::service_day_start_unix(date) + 36000);
+        let ln = tb.line(ag, "IC 1", "IC", Mode::Rail); let p0 = tb.pattern(ln, &[s0, s1], &[]);
+        for (id, short, dep_a, arr_b) in [("late-term", "100", 34800, 35400), ("on-time-term", "101", 35520, 36120), ("plat-change", "102", 35640, 36240), ("cancelled-term", "103", 35760, 36360)] { tb.add_trip(p0, id, short, "B", &[dep_a, dep_a, arr_b, arr_b], 0); }
+        tb.trip(ln, &[s0, s1, s3], &[0, FLAG_NO_PICKUP, 0], "setdown-only", "104", "C", &[35580, 35580, 36180, 36240, 37000, 37000], 0);
+        let (app, mut sb) = (App::bare(tb.finish()), kante_rt::LiveSnapshotBuilder::new());
+        sb.feed(kante_rt::FeedMeta { timestamp: ts, journeys: 3, source: "siri-et", feed_version: String::new() });
+        let mk = |arr: &[i32], dep: &[i32], canc: bool| { let mut l = TripLive::from_delays(arr, dep); (l.updated_at, l.sources, l.first_live, l.cancelled) = (ts, SOURCE_SIRI_ET, 0, canc); l };
+        sb.push(matched(date, 0, mk(&[0, 900], &[0, 900], false))); sb.push(matched(date, 2, mk(&[0, 0], &[0, 0], false).with_quay(1, 2))); sb.push(matched(date, 3, mk(&[0, 0], &[0, 0], true)));
         let snap = sb.build_indexed(&app.tt);
-
-        // Query track 1 (stop 1) around 10:00 (36000), window [09:59, 10:10]
         let r1 = due_in(&app, Some(&snap), &DueQuery { stops: vec![1], t: ts, before: 60, after: 600, limit: 30, to: None });
-        assert_eq!(r1.due.iter().map(|d| d.trip_id.as_str()).collect::<Vec<_>>(), ["on-time-term", "setdown-only", "late-term"], "expected on-time terminus, set-down-only, and delayed terminus on track 1; plat-change moved away, cancelled excluded");
-        assert!(!r1.due[1].pickup, "set-down-only call has pickup=false");
-        // Query track 2 (stop 2) — has no scheduled patterns at all, yet receives trip 2 via live platform change!
+        assert_eq!((r1.due.iter().map(|d| d.trip_id.as_str()).collect::<Vec<_>>(), r1.due[1].pickup), (vec!["on-time-term", "setdown-only", "late-term"], false), "on-time terminus, set-down-only (pickup=false), and delayed terminus on track 1");
         let r2 = due_in(&app, Some(&snap), &DueQuery { stops: vec![2], t: ts, before: 60, after: 600, limit: 30, to: None });
-        assert_eq!(r2.due.iter().map(|d| d.trip_id.as_str()).collect::<Vec<_>>(), ["plat-change"], "changed platform brings terminating train onto queried quay");
-        assert_eq!(r2.due[0].planned_label.as_deref(), Some("1"));
+        assert_eq!((r2.due.iter().map(|d| d.trip_id.as_str()).collect::<Vec<_>>(), r2.due[0].planned_label.as_deref()), (vec!["plat-change"], Some("1")), "changed platform brings terminating train onto queried quay");
     }
 
     #[test]

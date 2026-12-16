@@ -202,31 +202,12 @@ pub(crate) const CANTONS: &[(&str, &str)] = &[
     ("ZG", "Zug Zoug Zugo"),
     ("ZH", "Zürich Zurich Zurigo"),
     // ISO 3166-2. Keep the country prefix in the key (BE, NW and SH are also cantons).
-    ("DE-BW", "BW Baden-Württemberg"),
-    ("DE-BY", "BY Bayern Bavaria"),
-    ("DE-BE", "BE Berlin"),
-    ("DE-BB", "BB Brandenburg"),
-    ("DE-HB", "HB Bremen"),
-    ("DE-HH", "HH Hamburg"),
-    ("DE-HE", "HE Hessen Hesse"),
-    ("DE-MV", "MV Mecklenburg-Vorpommern"),
-    ("DE-NI", "NI Niedersachsen"),
-    ("DE-NW", "NW NRW Nordrhein-Westfalen"),
-    ("DE-RP", "RP Rheinland-Pfalz"),
-    ("DE-SL", "SL Saarland"),
-    ("DE-SN", "SN Sachsen Saxony"),
-    ("DE-ST", "ST Sachsen-Anhalt"),
-    ("DE-SH", "SH Schleswig-Holstein"),
-    ("DE-TH", "TH Thüringen Thuringia"),
-    ("AT-1", "Burgenland"),
-    ("AT-2", "Kärnten Carinthia"),
-    ("AT-3", "NÖ Niederösterreich"),
-    ("AT-4", "OÖ Oberösterreich"),
-    ("AT-5", "Salzburg"),
-    ("AT-6", "Stmk Steiermark Styria"),
-    ("AT-7", "Tirol Tyrol"),
-    ("AT-8", "Vbg Vorarlberg"),
-    ("AT-9", "Wien Vienna"),
+    ("DE-BW", "BW Baden-Württemberg"), ("DE-BY", "BY Bayern Bavaria"), ("DE-BE", "BE Berlin"), ("DE-BB", "BB Brandenburg"),
+    ("DE-HB", "HB Bremen"), ("DE-HH", "HH Hamburg"), ("DE-HE", "HE Hessen Hesse"), ("DE-MV", "MV Mecklenburg-Vorpommern"),
+    ("DE-NI", "NI Niedersachsen"), ("DE-NW", "NW NRW Nordrhein-Westfalen"), ("DE-RP", "RP Rheinland-Pfalz"), ("DE-SL", "SL Saarland"),
+    ("DE-SN", "SN Sachsen Saxony"), ("DE-ST", "ST Sachsen-Anhalt"), ("DE-SH", "SH Schleswig-Holstein"), ("DE-TH", "TH Thüringen Thuringia"),
+    ("AT-1", "Burgenland"), ("AT-2", "Kärnten Carinthia"), ("AT-3", "NÖ Niederösterreich"), ("AT-4", "OÖ Oberösterreich"),
+    ("AT-5", "Salzburg"), ("AT-6", "Stmk Steiermark Styria"), ("AT-7", "Tirol Tyrol"), ("AT-8", "Vbg Vorarlberg"), ("AT-9", "Wien Vienna"),
 ];
 
 /// The names of a canton by its code ("" for one that is not).
@@ -256,28 +237,17 @@ fn hash64(s: &str) -> u64 {
 
 impl Official {
     const SPILL_SCHEMA: &str = "search-off-v1";
-
     /// Spill this partition's official inputs to a temporary file (without its string-interning hash map).
     pub fn save_spill(&self, path: &Path) -> Result<()> {
         kante_core::io::save(path, Self::SPILL_SCHEMA, &(self.bounds, self.state, &self.strs, &self.addrs, &self.localities, &self.names, &self.sources))
     }
-
     /// Read back an [`Official`] partition spilled by [`Self::save_spill`].
     pub fn load_spill(path: &Path, region: &'static Region) -> Result<Self> {
         type Stored = (Option<BBox>, u32, Vec<Box<str>>, Vec<OffAddr>, Vec<OffLocality>, Vec<OffName>, Vec<String>);
         let (bounds, state, strs, addrs, localities, names, src_names): Stored = kante_core::io::load(path, Self::SPILL_SCHEMA)?;
-        let sources = src_names
-            .iter()
-            .filter_map(|s| match s.as_str() {
-                "register" => Some("register"),
-                "localities" => Some("localities"),
-                "names" => Some("names"),
-                _ => None,
-            })
-            .collect();
+        let sources = src_names.iter().filter_map(|s| match s.as_str() { "register" => Some("register"), "localities" => Some("localities"), "names" => Some("names"), _ => None }).collect();
         Ok(Official { region: Some(region), bounds, state, strs, ids: FxHashMap::default(), addrs, localities, names, sources })
     }
-
     /// Use the same source conventions for a regional map and its registers.
     pub fn for_region(region: &'static Region, bounds: BBox) -> Self { Self { region: Some(region), bounds: Some(bounds), ..Self::default() } }
     pub(crate) fn policy(&self) -> &SearchPolicy { self.region.map_or(&SearchPolicy::DEFAULT, |r| &r.search_policy) }
@@ -307,11 +277,8 @@ impl Official {
         if street.trim().is_empty() || number.trim().is_empty() || pos.is_none() {
             return;
         }
-        // zHV and HK-DE sometimes append an administrative title to a
-        // German municipality, e.g. "Kiel, Landeshauptstadt".
-        let (locality, municipality) = if self.policy().municipal_titles {
-            (locality.split_once(',').map_or(locality, |(t, _)| t), municipality.split_once(',').map_or(municipality, |(t, _)| t))
-        } else { (locality, municipality) };
+        // zHV and HK-DE may append an administrative title ("Kiel, Landeshauptstadt").
+        let (locality, municipality) = if self.policy().municipal_titles { (locality.split_once(',').map_or(locality, |p| p.0), municipality.split_once(',').map_or(municipality, |p| p.0)) } else { (locality, municipality) };
         let a = OffAddr {
             street: self.put(street),
             hn: self.put(number),
@@ -325,10 +292,7 @@ impl Official {
     }
 
     /// Keep directory points and names in their owning map partition.
-    pub fn retain_places(&mut self, owns: impl Fn(LatLon) -> bool) {
-        self.localities.retain(|l| owns(l.pos));
-        self.names.retain(|n| owns(n.pos));
-    }
+    pub fn retain_places(&mut self, owns: impl Fn(LatLon) -> bool) { self.localities.retain(|l| owns(l.pos)); self.names.retain(|n| owns(n.pos)); }
 
     /// Say that the register was read whole (its addresses count: the "search-register" feature).
     pub fn register_loaded(&mut self) {
@@ -506,18 +470,15 @@ pub(crate) fn match_key(name: &str) -> String {
     t.join(" ")
 }
 
-/// In the absence of a postcode directory, group complete addresses by postcode and
-/// locality. The point is their mean. Keep leading zeroes and country in the id.
+/// Without a postcode directory, group complete addresses by postcode and locality (mean point, keeping leading zeroes and country in the id).
 pub(crate) fn postcodes(raw: &mut RawData, off: &Official) {
     let Some((region, digits)) = off.region.and_then(|r| r.search_policy.postcode_digits.map(|d| (r, d))) else { return };
     let country = region.countries.first().copied().unwrap_or(region.id).to_ascii_uppercase();
     let mut groups = FxHashMap::default();
-    let osm = raw.addrs.iter().map(|a| (raw.s(a.postcode), raw.s(a.city), a.pos));
-    let reg = off.addrs.iter().map(|a| (off.s(a.pc), off.s(a.loc), a.pos));
-    for (pc, city, p) in reg.chain(osm) {
+    for (pc, city, p) in off.addrs.iter().map(|a| (off.s(a.pc), off.s(a.loc), a.pos)).chain(raw.addrs.iter().map(|a| (raw.s(a.postcode), raw.s(a.city), a.pos))) {
         if pc.len() != digits || !pc.bytes().all(|c| c.is_ascii_digit()) || city.is_empty() || p.is_none() { continue; }
-        let (lat, lon, n) = groups.entry((pc, city)).or_insert((0i64, 0i64, 0i64));
-        (*lat, *lon, *n) = (*lat + i64::from(p.lat), *lon + i64::from(p.lon), *n + 1);
+        let e = groups.entry((pc, city)).or_insert((0i64, 0i64, 0i64));
+        *e = (e.0 + i64::from(p.lat), e.1 + i64::from(p.lon), e.2 + 1);
     }
     let mut centres: Vec<_> = groups.into_iter().map(|((pc, city), (lat, lon, n))| (pc.to_owned(), city.to_owned(), LatLon { lat: (lat / n) as i32, lon: (lon / n) as i32 })).collect();
     centres.sort_unstable_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));

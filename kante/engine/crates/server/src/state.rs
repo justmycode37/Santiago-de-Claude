@@ -32,10 +32,8 @@ pub struct LiveState {
     /// Per timetable feed id (`"ch"`, `"delfi"`, ...) live metadata.
     pub by_feed: FxHashMap<String, model::RealtimeMeta>,
 }
-
 /// Zero-copy adapter letting `kante-raptor::Router` query precomputed shape bounds in `shapes.bin` in place.
 struct ShapesBounds(Arc<kante_shapes::Shapes>);
-
 impl kante_raptor::ShapeBounds for ShapesBounds {
     #[inline] fn pattern_box(&self, p: PatternIdx) -> Option<BBox> { self.0.pattern_bbox_of(p) }
     #[inline] fn hop_hits(&self, p: PatternIdx, pos: usize, bbox: &BBox) -> bool { self.0.hop_hits_bbox(p, pos, bbox) }
@@ -72,22 +70,17 @@ pub struct App {
     pub profiles: crate::profiles::Shared,
     /// The occupancy forecast (empty until it is loaded, and without the file).
     pub occupancy: crate::occupancy::Shared,
-    /// The regions' public and school holidays and where each holds (`holidays.bin`; None without it).
+    /// Regions' holidays (`holidays.bin`) and zone fare tables (`fares.bin`); None if absent.
     pub holidays: Option<kante_core::holidays::Holidays>,
-    /// The stops' fare zones of the regions' tariffs (`fares.bin`; None without it): GetFare.
     pub fares: Option<kante_core::fares::Fares>,
     pub walk_bbox: BBox,
     /// The walking network was built with maps of the countries around (`raw/osm/border`): walks abroad and across
     /// the border have ways (GetMeta "walks-abroad").
     pub walks_abroad: bool,
-    /// Regions whose own OSM extracts went into the loaded `walkgraph.bin` (from `manifest.json`).
+    /// Regions covered by loaded `walkgraph.bin`, `doors.bin`, non-flat `terrain.json` slopes, and usable `platforms.tiles`.
     pub walk_regions: Vec<&'static str>,
-    /// Regions whose address registers went into the loaded `doors.bin` (from `manifest.json`).
     pub door_regions: Vec<&'static str>,
-    /// Regions the loaded slopes give heights in: those the elevation step's report (`terrain.json`, written with
-    /// `slopes.bin`) does not time flat.
     pub hill_regions: Vec<String>,
-    /// `platforms.tiles` is usable: made from the loaded timetable, every station of it with a place in a tile.
     pub platform_tiles: bool,
     pub data_dir: PathBuf,
     /// Buildings and their doors (`doors.bin`), for walks that start in or end at one.
@@ -279,12 +272,10 @@ pub fn modes_list(mask: u16) -> Vec<&'static str> {
     MODE_ORDER.iter().filter(|m| mask & m.bit() != 0).map(|m| m.as_str()).collect()
 }
 
-/// Whether a station's id says its railway number (`Quay.station_number` is then left out): a Swiss station's
-/// SLOID (`Parentch:1:sloid:7000` is 8507000) or the number itself (`Parent8014584`, as the Swiss feed has the
-/// stations abroad). A German or Austrian registry key (`de:06412:10`) does not.
+/// Whether a station id already encodes its railway number (CH SLOID or 7-digit UIC, so `Quay.station_number` is omitted).
 pub fn id_says_number(id: &str) -> bool {
-    let body = id.strip_prefix("Parent").unwrap_or(id);
-    body.starts_with("ch:1:sloid:") || (body.len() == 7 && body.bytes().all(|b| b.is_ascii_digit()))
+    let b = id.strip_prefix("Parent").unwrap_or(id);
+    b.starts_with("ch:1:sloid:") || (b.len() == 7 && b.bytes().all(|c| c.is_ascii_digit()))
 }
 
 pub fn level_f(l: Level2) -> Option<f32> {
@@ -346,10 +337,8 @@ impl App {
         // Which caches still belong to the timetable and walk graph there, by the manifest `kante build` keeps
         // (manifest.rs): those that do not are not read at all.
         let m = Manifest::read(&built);
-        // What `kante build` wrote, by its manifest (manifest.rs): a cache that is there must be usable, else the
-        // engine does not start; one that is not there leaves its part out. The timetable and its indexes are
-        // always needed; without a walk graph the engine runs on the timetable alone (straight-line footpaths), and
-        // with one the caches made from it are needed too.
+        // `kante build`'s manifest: any existing cache must be usable (else refuse to start); missing optional caches leave their part out.
+        // Timetable + indexes are required; without a walk graph we fall back to straight-line footpaths, with one its derived caches are required.
         let need = |file: &str| match m.check_file(file) { Check::Stale(why) => bail!("{why}: run `kante build --data {}`", data_dir.display()), _ => Ok(()) };
         let there = |file: &str| -> Result<bool> { let ex = built.join(file).exists(); if ex { need(file)?; } Ok(ex) };
         for file in [manifest::TIMETABLE, manifest::TTINDEX, manifest::RAPTORINDEX] { need(file)?; }
@@ -358,21 +347,13 @@ impl App {
             for file in [manifest::WALKATTR, manifest::WALKINDEX, manifest::LINKS, manifest::WALKISLANDS, manifest::SLOPES] { need(file)?; }
             if let Check::Usable(_) = m.check_file(manifest::LINKS) { eprintln!("  links.bin was timed with other slopes: changes keep those times until `kante build` runs"); }
         }
-        let (search_ok, doors_ok, shapes_ok, platform_tiles, holidays_ok, fares_ok) = (
-            there(manifest::SEARCH)?, walking && there(manifest::DOORS)?, there(manifest::SHAPES)?,
-            there(manifest::PLATFORM_TILES)?, there(manifest::HOLIDAYS)?, there(manifest::FARES)?,
-        );
+        let (search_ok, doors_ok, shapes_ok, platform_tiles, holidays_ok, fares_ok) = (there(manifest::SEARCH)?, walking && there(manifest::DOORS)?, there(manifest::SHAPES)?, there(manifest::PLATFORM_TILES)?, there(manifest::HOLIDAYS)?, there(manifest::FARES)?);
 
         // The big caches are independent: load them side by side.
         let (tt, (walk_parts, search)) = join2(
             || timed("timetable", || io::load::<Timetable>(&built.join(manifest::TIMETABLE), TIMETABLE_SCHEMA)),
             || join2(
-                || -> Result<Option<(WalkGraph, LinkData)>> {
-                    if !walking { return Ok(None); }
-                    let graph = timed("walk graph", || io::load::<WalkGraph>(&built.join(manifest::WALKGRAPH), WALKGRAPH_SCHEMA))?;
-                    let links = timed("links", || io::load::<LinkData>(&built.join(manifest::LINKS), LINKS_SCHEMA))?;
-                    Ok(Some((graph, links)))
-                },
+                || walking.then(|| Ok::<_, anyhow::Error>((timed("walk graph", || io::load::<WalkGraph>(&built.join(manifest::WALKGRAPH), WALKGRAPH_SCHEMA))?, timed("links", || io::load::<LinkData>(&built.join(manifest::LINKS), LINKS_SCHEMA))?))).transpose(),
                 || search_ok.then(|| timed("search index", || kante_search::load(&built.join(manifest::SEARCH)))).transpose(),
             ),
         );
@@ -394,29 +375,21 @@ impl App {
                 let ix = io::load::<kante_walk::WalkIndex>(&built.join(manifest::WALKINDEX), kante_walk::WALKINDEX_SCHEMA)?;
                 let mut r = kante_core::mem::step("walk index (walkindex.bin)", || WalkRouter::with_index(g.clone(), ix)).ok_or_else(|| unfit("walkindex.bin"))?;
                 let st = r.index_stats();
-                eprintln!("  walk index: {:.2}s ({} junctions with turns or crossings, {} search states, {} MB)", t.elapsed().as_secs_f32(), st.junctions, st.search_states, st.net_bytes / 1_000_000);
-                // a piece of the walking network no boarding point is on is an island: an end of a walk only there
-                // also takes a line to the nearest way of the rest (kante_walk::ISLAND_M, kante_link::ends)
-                let islands = io::load::<kante_walk::WalkIslands>(&built.join(manifest::WALKISLANDS), kante_walk::WALKISLANDS_SCHEMA)?;
-                if !r.set_islands(islands) { return Err(unfit("walkislands.bin")); }
+                eprintln!("  walk index: {:.2}s ({} junctions, {} search states, {} MB)", t.elapsed().as_secs_f32(), st.junctions, st.search_states, st.net_bytes / 1_000_000);
+                // Walk islands (components with no boarding point) take a straight line to the rest (kante_walk::ISLAND_M).
+                if !r.set_islands(io::load(&built.join(manifest::WALKISLANDS), kante_walk::WALKISLANDS_SCHEMA)?) { return Err(unfit("walkislands.bin")); }
                 (Some(r), l.walk_bbox, Some(StopLinks { links: l.links, side_strings: l.side_strings }), l.normal, l.step_free, l.few)
             }
             None => {
                 eprintln!("  no walk graph: the timetable alone, with straight-line footpaths (`kante build` makes the walking network)");
-                let t = Instant::now();
-                let fp = kante_raptor::crowfly_footpaths(&tt, 400.0, 1.35);
+                let (t, fp) = (Instant::now(), kante_raptor::crowfly_footpaths(&tt, 400.0, 1.35));
                 eprintln!("  crow-fly footpaths: {} in {:.2}s", fp.len(), t.elapsed().as_secs_f32());
                 (None, BBox::from_deg(0.0, 0.0, 0.0, 0.0), None, fp.clone(), fp.clone(), fp)
             }
         };
-        // Doors refer to edges of the graph they were built with: the manifest says they belong to the graph loaded.
+        // Doors refer to edges of the loaded walk graph; shapes/holidays/fares/ttindex/raptorindex belong to this timetable.
         let doors = doors_ok.then(|| timed("doors", || io::load::<kante_link::doors::DoorIndex>(&built.join(manifest::DOORS), DOORS_SCHEMA))).transpose()?;
-        if let Some(ix) = &doors {
-            let m = ix.breakdown_mb();
-            eprintln!("  door index: {} buildings, {} doors, {} MB (outlines {:.0}, doors {:.0}, ways out {:.0}, addresses {:.0}, grid {:.0})", ix.doors.buildings.len(), ix.doors.doors.len(), ix.heap_bytes() >> 20, m[0], m[1], m[2], m[3], m[4]);
-        }
-
-        // the ways vehicles take; only those made for this timetable
+        if let Some(ix) = &doors { let m = ix.breakdown_mb(); eprintln!("  door index: {} buildings, {} doors, {} MB (outlines {:.0}, doors {:.0}, ways out {:.0}, addresses {:.0}, grid {:.0})", ix.doors.buildings.len(), ix.doors.doors.len(), ix.heap_bytes() >> 20, m[0], m[1], m[2], m[3], m[4]); }
         let shapes = shapes_ok.then(|| timed("shapes", || io::load::<kante_shapes::Shapes>(&built.join(manifest::SHAPES), kante_shapes::SHAPES_SCHEMA))).transpose()?.map(Arc::new);
         if shapes.as_ref().is_some_and(|sh| sh.pattern_shape.len() != tt.patterns.len()) { return Err(unfit("shapes.bin")); }
         if shapes.is_none() { eprintln!("  no shapes.bin: vehicles move in straight lines between stops (`kante build` makes it)"); }
@@ -424,17 +397,12 @@ impl App {
         let fares = fares_ok.then(|| timed("fares", || io::load(&built.join(manifest::FARES), kante_core::fares::FARES_SCHEMA))).transpose()?;
         let idx = Arc::new(timed("timetable index", || io::load::<TimetableIndex>(&built.join(manifest::TTINDEX), TTINDEX_SCHEMA))?);
         if !idx.fits(&tt) { return Err(unfit("ttindex.bin")); }
-
         let t = Instant::now();
         let ix = io::load::<kante_raptor::RaptorIndex>(&built.join(manifest::RAPTORINDEX), kante_raptor::RAPTORINDEX_SCHEMA)?;
         let router = kante_core::mem::step("router (raptorindex.bin)", || Router::with_index(tt.clone(), ix)).ok_or_else(|| unfit("raptorindex.bin"))?;
         router.set_id_index(idx.clone());
-        if let Some(sh) = &shapes {
-            // The boxes are in shapes.bin (kante build writes them): read in place, nothing scanned at start.
-            router.set_shape_bounds(Arc::new(ShapesBounds(sh.clone())));
-        }
-        // Day tables, lower-bound graph and per-footpath graphs initialise lazily on first query
-        // so server start does no whole-network pass before listening.
+        if let Some(sh) = &shapes { router.set_shape_bounds(Arc::new(ShapesBounds(sh.clone()))); } // precomputed boxes in shapes.bin
+        // Day tables, lower-bound graph and per-footpath graphs initialise lazily on first query.
         eprintln!("  router: {:.2}s", t.elapsed().as_secs_f32());
 
         eprintln!(
@@ -450,18 +418,13 @@ impl App {
 
         // what the caches were made from, by the manifest: the regions each covers
         let regions = kante_core::region::ALL;
-        let built_with = |file: &str, f: &dyn Fn(&'static kante_core::region::Region) -> Vec<&'static str>| -> Vec<&'static str> {
-            regions.iter().filter(|r| m.built_with_any(file, f(r).into_iter())).map(|r| r.id).collect()
-        };
+        let built_with = |file: &str, f: &dyn Fn(&'static kante_core::region::Region) -> Vec<&'static str>| regions.iter().filter(|r| m.built_with_any(file, f(r).into_iter())).map(|r| r.id).collect();
         let walks_abroad = walk.is_some() && regions.iter().flat_map(|r| r.extracts).filter(|s| s.format == manifest::CUTS).any(|s| m.built_with(manifest::WALKGRAPH, s.path, ".osm.pbf"));
         let walk_regions = if walk.is_some() { built_with(manifest::WALKGRAPH, &|r| r.extracts.iter().filter(|s| s.format != manifest::CUTS).map(|s| s.path).collect()) } else { Vec::new() };
         let door_regions = if doors.as_ref().is_some_and(|d| d.register_doors > 0) { built_with(manifest::DOORS, &|r| r.registers.iter().map(|s| s.path).collect()) } else { Vec::new() };
         let hill_regions = if walk.as_ref().is_some_and(|w| !w.graph().slopes.is_empty()) {
-            let report: kante_elevation::step::Report = serde_json::from_slice(&std::fs::read(built.join(manifest::TERRAIN_REPORT))?).map_err(|_| unfit(manifest::TERRAIN_REPORT))?;
-            report.regions.into_iter().filter(|r| !r.flat && r.nodes > 0).map(|r| r.id).collect()
-        } else {
-            Vec::new()
-        };
+            serde_json::from_slice::<kante_elevation::step::Report>(&std::fs::read(built.join(manifest::TERRAIN_REPORT))?).map_err(|_| unfit(manifest::TERRAIN_REPORT))?.regions.into_iter().filter(|r| !r.flat && r.nodes > 0).map(|r| r.id).collect()
+        } else { Vec::new() };
         Ok(App {
             tt,
             idx,
@@ -539,9 +502,8 @@ impl App {
         }
     }
 
-    /// Look up a station by its canonical GTFS id (or station alias id).
+    /// Look up a station by canonical/alias GTFS id, or a stop by exact GTFS id.
     #[inline] pub fn station_by_id(&self, id: &str) -> Option<StationIdx> { self.idx.find_station(&self.tt, id) }
-    /// Look up a stop by its exact GTFS id.
     #[inline] pub fn stop_by_id(&self, id: &str) -> Option<StopIdx> { self.idx.find_stop(&self.tt, id) }
 
     /// The quays a `quay=` parameter names: an engine quay id, or an ATLAS SLOID (all the
@@ -551,30 +513,13 @@ impl App {
         if !sloids.is_empty() { return sloids; }
         self.stop_by_id(id).map(|s| vec![s]).unwrap_or_default()
     }
-
-    /// Feed id for API answers (`Trip.feed`, `RideLeg.feed`, `Departure.feed`): empty for the
-    /// engine's first feed (Swiss answers stay byte-for-byte identical), else `Feed::id`.
-    #[inline]
-    pub fn api_feed(&self, trip: TripIdx) -> String {
-        match self.tt.trip_feed(trip) { 0 => String::new(), f => self.tt.feed(f).map(|x| x.id.clone()).unwrap_or_default() }
-    }
-
-    /// Resolve an API `feed` string (from [`Self::api_feed`]) back to its timetable `Feed::id`.
-    #[inline]
-    pub fn resolve_api_feed<'a>(&'a self, api_feed: &'a str) -> Option<&'a str> {
-        if api_feed.is_empty() { self.tt.feed(0).map(|f| f.id.as_str()) } else { Some(api_feed) }
-    }
-
-    /// Whether a feed of the loaded timetable belongs to a region that can have `feature` (`kante_core::region::feature`; the region table's `features`).
+    /// API feed id (`""` for first feed so Swiss responses stay byte-identical), and reverse lookup to `Feed::id`.
+    #[inline] pub fn api_feed(&self, trip: TripIdx) -> String { match self.tt.trip_feed(trip) { 0 => String::new(), f => self.tt.feed(f).map(|x| x.id.clone()).unwrap_or_default() } }
+    #[inline] pub fn resolve_api_feed<'a>(&'a self, api_feed: &'a str) -> Option<&'a str> { if api_feed.is_empty() { self.tt.feed(0).map(|f| f.id.as_str()) } else { Some(api_feed) } }
+    /// Whether any feed (or `feed`) belongs to a region with `feature` (`kante_core::region::feature`).
     pub fn any_feed_has(&self, feature: &str) -> bool { (0..self.tt.feeds.len()).any(|f| self.feed_has(f as FeedIdx, feature)) }
-    /// Whether timetable feed `feed` belongs to a region that can have `feature`: the occupancy forecast and the coach order are asked only for trips of such feeds.
-    pub fn feed_has(&self, feed: FeedIdx, feature: &str) -> bool {
-        self.tt.feed(feed).and_then(|f| kante_core::region::of_feed(&f.id)).is_some_and(|(r, _)| r.features.contains(&feature))
-    }
-
-    /// Whether a `Departures` response had live data for the feeds of its own departures (or, when the
-    /// board is empty, the canonical owner feed of `station`). Joined foreign stops on a station (e.g. a
-    /// German stop joined into Zürich HB or Wien Hbf) do not flip a board whose departures have no live feed.
+    pub fn feed_has(&self, feed: FeedIdx, feature: &str) -> bool { self.tt.feed(feed).and_then(|f| kante_core::region::of_feed(&f.id)).is_some_and(|(r, _)| r.features.contains(&feature)) }
+    /// Whether a `Departures` response had live data for its own departures' feeds (or `station`'s owner feed when empty).
     pub fn departures_realtime(&self, departures: &[model::Departure], top_ups: &[(String, Vec<model::Departure>)], station: StationIdx) -> bool {
         let live = self.live.read();
         let feed_live = |id: &str| live.by_feed.get(id).is_some_and(|m| m.updated_at.is_some());
@@ -843,46 +788,38 @@ impl App {
         r
     }
 
-    /// Searches both `reach` and `far` (`far > reach`) for `ep`, sharing `reach_ends`, opening-hours
-    /// discovery, and the primary doubt-0 Dijkstra pass up to `far` when both miss the cache.
+    /// Searches both `reach` and `far` (`far > reach`) for `ep`, sharing `reach_ends`, opening-hours discovery, and doubt-0 Dijkstra on miss.
     pub fn reach_pair(&self, ep: &Endpoint, profile: &WalkProfile, reach: Secs, far: Secs, to_here: bool) -> (Arc<Reach>, Arc<Reach>) {
         if far <= reach { let r = self.reach(ep, profile, reach, to_here); return (r.clone(), r); }
-        let (k_near, k_far) = (reach_key(ep, profile, reach, to_here), reach_key(ep, profile, far, to_here));
-        let (d_near, d_far) = { let c = self.reaches.lock(); (c.deps(&k_near), c.deps(&k_far)) };
+        let (kn, kf) = (reach_key(ep, profile, reach, to_here), reach_key(ep, profile, far, to_here));
+        let (dn, df) = { let c = self.reaches.lock(); (c.deps(&kn), c.deps(&kf)) };
         let get = |k: &ReachKey, d: &Option<Arc<[u32]>>| d.as_deref().and_then(|d| self.reaches.lock().get(k, &self.closed_ways(d, profile), Some(d)));
-        match (get(&k_near, &d_near), get(&k_far, &d_far)) {
-            (Some(rn), Some(rf)) => (rn, rf),
-            (Some(rn), None) => (rn, self.reach(ep, profile, far, to_here)),
-            (None, Some(rf)) => (self.reach(ep, profile, reach, to_here), rf),
+        match (get(&kn, &dn), get(&kf, &df)) {
+            (Some(rn), Some(rf)) => (rn, rf), (Some(rn), None) => (rn, self.reach(ep, profile, far, to_here)), (None, Some(rf)) => (self.reach(ep, profile, reach, to_here), rf),
             (None, None) => {
-                let (rn, rf, deps_n, deps_f) = self.compute_reach_pair(ep, profile, reach, far, to_here, d_near, d_far);
-                let (cn, cf) = (self.closed_ways(&deps_n, profile), self.closed_ways(&deps_f, profile));
+                let (rn, rf, dn, df) = self.compute_reach_pair(ep, profile, reach, far, to_here, dn, df);
+                let (cn, cf) = (self.closed_ways(&dn, profile), self.closed_ways(&df, profile));
                 let mut c = self.reaches.lock();
-                c.put_deps(k_near.clone(), deps_n); c.put_deps(k_far.clone(), deps_f);
-                c.put(k_near, cn, rn.clone()); c.put(k_far, cf, rf.clone());
+                c.put_deps(kn.clone(), dn); c.put_deps(kf.clone(), df); c.put(kn, cn, rn.clone()); c.put(kf, cf, rf.clone());
                 (rn, rf)
             }
         }
     }
 
-    /// Searches ahead [`App::reach`] of `ep` at `profile`'s time, unless an answer searched ahead holds then (the
-    /// ways its search can meet open and closed as they are). Was it searched?
+    /// Searches ahead [`App::reach`] of `ep` at `profile`'s time unless already warm; returns whether searched.
     pub fn warm_end(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> bool {
         let Some(walk) = self.walk.as_ref() else { return false };
         let key = reach_key(ep, profile, max_s, to_here);
-        let deps = self.reaches.lock().deps(&key);
-        if let Some(d) = &deps {
-            let closed: Arc<[u32]> = walk.closed_among(d, profile.at).into();
+        if let Some(d) = self.reaches.lock().deps(&key) {
+            let closed: Arc<[u32]> = walk.closed_among(&d, profile.at).into();
             if self.reaches.lock().warm_for(&key, &closed) { return false; }
-            let r = Arc::new(self.reach_now(ep, profile, max_s, to_here));
-            self.reaches.lock().put_warm(key, closed, d.clone(), r);
+            self.reaches.lock().put_warm(key, closed, d, Arc::new(self.reach_now(ep, profile, max_s, to_here)));
             return true;
         }
         let (search, best, near, end) = self.reach_ends(ep, profile, max_s, to_here);
         let (r, found) = rayon::join(|| self.reach_now_from(ep, &search, best, &near, &end, max_s), || self.reach_hours_from(&search, &near, &end, max_s));
         let deps: Arc<[u32]> = found.into();
-        let closed: Arc<[u32]> = walk.closed_among(&deps, profile.at).into();
-        self.reaches.lock().put_warm(key, closed, deps, Arc::new(Reach { end, ..r }));
+        self.reaches.lock().put_warm(key, walk.closed_among(&deps, profile.at).into(), deps, Arc::new(Reach { end, ..r }));
         true
     }
 
@@ -890,40 +827,27 @@ impl App {
     pub fn warm_pair(&self, ep: &Endpoint, profile: &WalkProfile, reach: Secs, far: Secs, to_here: bool) -> usize {
         if far <= reach { return self.warm_end(ep, profile, reach, to_here) as usize; }
         let Some(walk) = self.walk.as_ref() else { return 0 };
-        let (k_near, k_far) = (reach_key(ep, profile, reach, to_here), reach_key(ep, profile, far, to_here));
-        let (d_near, d_far) = { let c = self.reaches.lock(); (c.deps(&k_near), c.deps(&k_far)) };
-        let is_warm = |k: &ReachKey, d: &Option<Arc<[u32]>>| d.as_deref().is_some_and(|d| self.reaches.lock().warm_for(k, &walk.closed_among(d, profile.at)));
-        match (is_warm(&k_near, &d_near), is_warm(&k_far, &d_far)) {
-            (true, true) => 0,
-            (true, false) => self.warm_end(ep, profile, far, to_here) as usize,
-            (false, true) => self.warm_end(ep, profile, reach, to_here) as usize,
+        let (kn, kf) = (reach_key(ep, profile, reach, to_here), reach_key(ep, profile, far, to_here));
+        let (dn, df) = { let c = self.reaches.lock(); (c.deps(&kn), c.deps(&kf)) };
+        let warm = |k: &ReachKey, d: &Option<Arc<[u32]>>| d.as_deref().is_some_and(|d| self.reaches.lock().warm_for(k, &walk.closed_among(d, profile.at)));
+        match (warm(&kn, &dn), warm(&kf, &df)) {
+            (true, true) => 0, (true, false) => self.warm_end(ep, profile, far, to_here) as usize, (false, true) => self.warm_end(ep, profile, reach, to_here) as usize,
             (false, false) => {
-                let (rn, rf, deps_n, deps_f) = self.compute_reach_pair(ep, profile, reach, far, to_here, d_near, d_far);
-                let (cn, cf) = (walk.closed_among(&deps_n, profile.at).into(), walk.closed_among(&deps_f, profile.at).into());
-                let mut c = self.reaches.lock();
-                c.put_warm(k_near, cn, deps_n, rn); c.put_warm(k_far, cf, deps_f, rf);
-                2
+                let (rn, rf, dn, df) = self.compute_reach_pair(ep, profile, reach, far, to_here, dn, df);
+                let (cn, cf) = (walk.closed_among(&dn, profile.at).into(), walk.closed_among(&df, profile.at).into());
+                let mut c = self.reaches.lock(); c.put_warm(kn, cn, dn, rn); c.put_warm(kf, cf, df, rf); 2
             }
         }
     }
 
-    fn closed_ways(&self, deps: &[u32], profile: &WalkProfile) -> Arc<[u32]> {
-        self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_among(deps, profile.at).into())
-    }
+    fn closed_ways(&self, deps: &[u32], profile: &WalkProfile) -> Arc<[u32]> { self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_among(deps, profile.at).into()) }
 
-    #[allow(clippy::too_many_arguments)]
-    fn compute_reach_pair(
-        &self, ep: &Endpoint, profile: &WalkProfile, reach: Secs, far: Secs, to_here: bool,
-        d_near: Option<Arc<[u32]>>, d_far: Option<Arc<[u32]>>,
-    ) -> (Arc<Reach>, Arc<Reach>, Arc<[u32]>, Arc<[u32]>) {
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn compute_reach_pair(&self, ep: &Endpoint, profile: &WalkProfile, reach: Secs, far: Secs, to_here: bool, dn: Option<Arc<[u32]>>, df: Option<Arc<[u32]>>) -> (Arc<Reach>, Arc<Reach>, Arc<[u32]>, Arc<[u32]>) {
         let (search, best, near_far, end) = self.reach_ends(ep, profile, far, to_here);
-        let ((rn, rf), found) = rayon::join(
-            || self.reach_now_pair(ep, &search, best, &near_far, &end, reach, far),
-            || (d_near.is_none() || d_far.is_none()).then(|| self.reach_hours_from(&search, &near_far, &end, far)),
-        );
+        let ((rn, rf), found) = rayon::join(|| self.reach_now_pair(ep, &search, best, &near_far, &end, reach, far), || (dn.is_none() || df.is_none()).then(|| self.reach_hours_from(&search, &near_far, &end, far)));
         let found: Option<Arc<[u32]>> = found.map(Into::into);
-        let (deps_n, deps_f) = (d_near.or_else(|| found.clone()).unwrap_or_else(|| Arc::from([])), d_far.or(found).unwrap_or_else(|| Arc::from([])));
-        (Arc::new(Reach { end: end.clone(), ..rn }), Arc::new(Reach { end, ..rf }), deps_n, deps_f)
+        (Arc::new(Reach { end: end.clone(), ..rn }), Arc::new(Reach { end, ..rf }), dn.or_else(|| found.clone()).unwrap_or_else(|| Arc::from([])), df.or(found).unwrap_or_else(|| Arc::from([])))
     }
 
     /// What [`App::reach_now`] searches from and to: the walker as it searches (against the direction of travel to
@@ -1000,39 +924,34 @@ impl App {
         self.finish_reach(ep, profile, best, near, end, &idx, costs, max_s)
     }
 
-    /// Unified `reach_now` for both `reach` and `far` (`far > reach`): runs one `many_to_many_raw`
-    /// Dijkstra up to `far` for the primary doubt level and derives both `reach` and `far` results
-    /// while preserving exact doubt-tier and per-candidate fallback semantics.
+    /// Unified `reach_now` for `reach` and `far` (`far > reach`): one `many_to_many_raw` pass for `doubts[0]`, preserving doubt tiers and fallback.
     #[allow(clippy::too_many_arguments)]
     fn reach_now_pair(&self, ep: &Endpoint, profile: &WalkProfile, best: FxHashMap<StopIdx, Secs>, near_far: &[StopIdx], end: &End, reach: Secs, far: Secs) -> (Reach, Reach) {
-        let radius_near = reach as f32 * profile.speed_mps;
-        let near_short: Vec<StopIdx> = near_far.iter().copied().filter(|&s| self.tt.stops[s as usize].pos.dist_m(&ep.pos) <= radius_near).collect();
+        let near_short: Vec<StopIdx> = near_far.iter().copied().filter(|&s| self.tt.stops[s as usize].pos.dist_m(&ep.pos) <= reach as f32 * profile.speed_mps).collect();
         let Some(walk) = self.walk.as_ref().filter(|_| !end.joins.is_empty()) else {
             return (self.finish_reach(ep, profile, best.clone(), &near_short, end, &[], Vec::new(), reach), self.finish_reach(ep, profile, best, near_far, end, &[], Vec::new(), far));
         };
-        let (mut idx_far, mut targets_far) = (Vec::with_capacity(near_far.len()), Vec::with_capacity(near_far.len()));
-        let (mut idx_short, mut targets_short, mut short_in_far) = (Vec::with_capacity(near_short.len()), Vec::with_capacity(near_short.len()), Vec::with_capacity(near_short.len()));
-        let mut si = 0usize;
+        let (mut idx_f, mut tgt_f, mut idx_s, mut tgt_s, mut s_in_f, mut si) = (Vec::with_capacity(near_far.len()), Vec::with_capacity(near_far.len()), Vec::with_capacity(near_short.len()), Vec::with_capacity(near_short.len()), Vec::with_capacity(near_short.len()), 0usize);
         for (i, &s) in near_far.iter().enumerate() {
-            let is_short = near_short.get(si) == Some(&s);
+            let is_s = near_short.get(si) == Some(&s);
             if let Some(l) = self.link(s) {
-                let (snap, k) = (l.snap(), targets_far.len());
-                idx_far.push(i); targets_far.push(snap);
-                if is_short { idx_short.push(si); targets_short.push(snap); short_in_far.push(k); }
+                let (snap, k) = (l.snap(), tgt_f.len());
+                idx_f.push(i); tgt_f.push(snap);
+                if is_s { idx_s.push(si); tgt_s.push(snap); s_in_f.push(k); }
             }
-            si += is_short as usize;
+            si += is_s as usize;
         }
         let mut doubts: Vec<u8> = end.joins.iter().map(|j| j.doubt).collect();
         doubts.sort_unstable(); doubts.dedup();
         let index0: Vec<usize> = (0..end.joins.len()).filter(|&k| end.joins[k].doubt == doubts[0]).collect();
         let src0: Vec<(Snap, f32, f32)> = index0.iter().map(|&k| (end.joins[k].snap, end.joins[k].extra_m, end.joins[k].pen_s)).collect();
-        let raw0_far = walk.many_to_many_raw(&src0, &targets_far, profile, far as f32);
-        let raw0_short: Vec<_> = short_in_far.iter().map(|&k| raw0_far[k]).collect();
-        let (costs_short, costs_far) = rayon::join(
-            || finish_reach_from_raw0(walk, end, &doubts, &index0, &src0, &targets_short, &raw0_short, profile, reach as f32, (reach - ACCESS_BUFFER_S).max(0) as f32),
-            || finish_reach_from_raw0(walk, end, &doubts, &index0, &src0, &targets_far, &raw0_far, profile, far as f32, (far - ACCESS_BUFFER_S).max(0) as f32),
+        let raw0_f = walk.many_to_many_raw(&src0, &tgt_f, profile, far as f32);
+        let raw0_s: Vec<_> = s_in_f.iter().map(|&k| raw0_f[k]).collect();
+        let (cs, cf) = rayon::join(
+            || finish_reach_from_raw0(walk, end, &doubts, &index0, &src0, &tgt_s, &raw0_s, profile, reach as f32, (reach - ACCESS_BUFFER_S).max(0) as f32),
+            || finish_reach_from_raw0(walk, end, &doubts, &index0, &src0, &tgt_f, &raw0_f, profile, far as f32, (far - ACCESS_BUFFER_S).max(0) as f32),
         );
-        (self.finish_reach(ep, profile, best.clone(), &near_short, end, &idx_short, costs_short, reach), self.finish_reach(ep, profile, best, near_far, end, &idx_far, costs_far, far))
+        (self.finish_reach(ep, profile, best.clone(), &near_short, end, &idx_s, cs, reach), self.finish_reach(ep, profile, best, near_far, end, &idx_f, cf, far))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1075,61 +994,35 @@ impl App {
     }
 }
 
-/// Complete [`ends::reach_costs`] starting from an already-computed `many_to_many_raw` pass for `doubts[0]`.
+    /// Complete [`ends::reach_costs`] starting from an already-computed `many_to_many_raw` pass for `doubts[0]`.
 #[allow(clippy::too_many_arguments)]
-fn finish_reach_from_raw0(
-    walk: &WalkRouter, end: &End, doubts: &[u8], index0: &[usize], src0: &[(Snap, f32, f32)],
-    targets: &[Snap], raw0: &[Option<(usize, WalkCost, f32)>], profile: &WalkProfile, max_s: f32, limit_s: f32,
-) -> Vec<Option<(WalkCost, usize)>> {
+fn finish_reach_from_raw0(walk: &WalkRouter, end: &End, doubts: &[u8], index0: &[usize], src0: &[(Snap, f32, f32)], targets: &[Snap], raw0: &[Option<(usize, WalkCost, f32)>], profile: &WalkProfile, max_s: f32, limit_s: f32) -> Vec<Option<(WalkCost, usize)>> {
     use rayon::prelude::*;
-    const PREFER_AT_MOST: usize = 8;
-    let speed = profile.speed_mps.max(0.05);
+    let (speed, mut out, mut found) = (profile.speed_mps.max(0.05), vec![None; targets.len()], vec![false; targets.len()]);
     let with_target = |c: WalkCost, t: &Snap| WalkCost { var_m: c.var_m + t.dist_m, fix_s: c.fix_s };
     let within = |c: WalkCost| walk_secs(c.var_m, c.fix_s, speed).ceil() <= limit_s;
-    let (mut out, mut found) = (vec![None; targets.len()], vec![false; targets.len()]);
-    for (i, r) in raw0.iter().enumerate() {
-        if let Some((k, c, _)) = *r {
-            found[i] = true;
-            let c = with_target(c, &targets[i]);
-            if within(c) { out[i] = Some((c, index0[k])); }
-        }
-    }
+    for (i, r) in raw0.iter().enumerate() { if let Some((k, c, _)) = *r { found[i] = true; let c = with_target(c, &targets[i]); if within(c) { out[i] = Some((c, index0[k])); } } }
     let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
     if !left.is_empty() {
         let sub: Vec<Snap> = left.iter().map(|&i| targets[i]).collect();
-        let quick: Vec<(usize, WalkCost, usize)> = walk.quickest_many(src0, &sub, profile, limit_s).into_iter().enumerate()
-            .filter_map(|(j, r)| { let (k, c) = r?; let c = with_target(c, &sub[j]); within(c).then_some((left[j], c, k)) }).collect();
+        let quick: Vec<_> = walk.quickest_many(src0, &sub, profile, limit_s).into_iter().enumerate().filter_map(|(j, r)| { let (k, c) = r?; let c = with_target(c, &sub[j]); within(c).then_some((left[j], c, k)) }).collect();
         let pref: Vec<usize> = quick.iter().map(|q| q.0).filter(|&i| found[i]).collect();
         let mut best: Vec<Option<(f32, WalkCost, usize)>> = vec![None; pref.len()];
         if !pref.is_empty() && src0.len() > 1 {
-            let sub_p: Vec<Snap> = pref.iter().map(|&i| targets[i]).collect();
-            let mut ks: Vec<usize> = (0..src0.len()).collect();
-            ks.sort_by(|&x, &y| src0[x].1.total_cmp(&src0[y].1).then(x.cmp(&y)));
-            ks.truncate(PREFER_AT_MOST); ks.sort_unstable();
-            let runs: Vec<_> = ks.par_iter().map(|&k| walk.many_to_many_raw(std::slice::from_ref(&src0[k]), &sub_p, profile, max_s)).collect();
-            for (k, run) in ks.into_iter().zip(runs) {
-                for (j, r) in run.into_iter().enumerate() {
-                    if let Some((_, c, gen)) = r {
-                        let c = with_target(c, &sub_p[j]);
-                        if within(c) && best[j].is_none_or(|b| gen < b.0) { best[j] = Some((gen, c, k)); }
-                    }
-                }
+            let (sub_p, mut ks): (Vec<Snap>, Vec<usize>) = (pref.iter().map(|&i| targets[i]).collect(), (0..src0.len()).collect());
+            ks.sort_by(|&x, &y| src0[x].1.total_cmp(&src0[y].1).then(x.cmp(&y))); ks.truncate(8); ks.sort_unstable();
+            for (k, run) in ks.par_iter().map(|&k| (k, walk.many_to_many_raw(std::slice::from_ref(&src0[k]), &sub_p, profile, max_s))).collect::<Vec<_>>() {
+                for (j, r) in run.into_iter().enumerate() { if let Some((_, c, gen)) = r { let c = with_target(c, &sub_p[j]); if within(c) && best[j].is_none_or(|b| gen < b.0) { best[j] = Some((gen, c, k)); } } }
             }
         }
-        for (i, c, k) in quick {
-            let (c, k) = pref.iter().position(|&p| p == i).and_then(|j| best[j]).map_or((c, k), |b| (b.1, b.2));
-            out[i] = Some((c, index0[k]));
-        }
+        for (i, c, k) in quick { let (c, k) = pref.iter().position(|&p| p == i).and_then(|j| best[j]).map_or((c, k), |b| (b.1, b.2)); out[i] = Some((c, index0[k])); }
     }
     for &lv in &doubts[1..] {
         let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
         if left.is_empty() { break; }
         let lv_index: Vec<usize> = (0..end.joins.len()).filter(|&k| end.joins[k].doubt == lv).collect();
-        let lv_end = End { joins: lv_index.iter().map(|&k| end.joins[k]).collect(), ..end.clone() };
-        let sub: Vec<Snap> = left.iter().map(|&i| targets[i]).collect();
-        for (j, r) in ends::reach_costs(walk, &lv_end, &sub, profile, max_s, limit_s).into_iter().enumerate() {
-            out[left[j]] = r.map(|(c, k)| (c, lv_index[k]));
-        }
+        let (lv_end, sub) = (End { joins: lv_index.iter().map(|&k| end.joins[k]).collect(), ..end.clone() }, left.iter().map(|&i| targets[i]).collect::<Vec<_>>());
+        for (j, r) in ends::reach_costs(walk, &lv_end, &sub, profile, max_s, limit_s).into_iter().enumerate() { out[left[j]] = r.map(|(c, k)| (c, lv_index[k])); }
     }
     out
 }
@@ -1145,45 +1038,29 @@ pub(crate) mod testutil {
         pub fn new(tag: &str) -> Self {
             static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let d = std::env::temp_dir().join(format!("kante-srv-{tag}-{}-{}", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-            let _ = std::fs::remove_dir_all(&d);
-            std::fs::create_dir_all(&d).unwrap();
-            Dir(d)
+            let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); Dir(d)
         }
     }
-    impl Drop for Dir {
-        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
-    }
+    impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
 
     pub struct Tt { pub tt: Timetable }
     impl Tt {
         pub fn new(start: Date, days: u16, feeds: &[&str]) -> Self {
-            let mut tt = Timetable { start_date: start, n_days: days as u32, service_words: 1, service_bits: vec![u64::MAX].into(), ..Default::default() };
-            tt.push_meta_str(""); tt.strings.push("");
-            tt.feeds = feeds.iter().map(|&id| Feed { id: id.into(), name: id.into(), start_date: start, end_date: start + days as i32 - 1, ..Default::default() }).collect();
-            Tt { tt }
+            let mut tt = Timetable { start_date: start, n_days: days as u32, service_words: 1, service_bits: vec![u64::MAX].into(), feeds: feeds.iter().map(|&id| Feed { id: id.into(), name: id.into(), start_date: start, end_date: start + days as i32 - 1, ..Default::default() }).collect(), ..Default::default() };
+            tt.push_meta_str(""); tt.strings.push(""); Tt { tt }
         }
         pub fn station(&mut self, id: &str, name: &str, lat: f64, lon: f64, didok: u32, feed: u8) -> StationIdx {
             let (gi, nm) = (self.tt.push_meta_str(id), self.tt.push_meta_str(name));
             self.tt.stations.push(Station { gtfs_id: gi, name: nm, pos: LatLon::from_deg(lat, lon), didok, weight: 1, modes: Mode::Rail.bit(), pad: 0 });
-            self.tt.station_feed.push(feed);
-            self.tt.stations.len() as u32 - 1
+            self.tt.station_feed.push(feed); self.tt.stations.len() as u32 - 1
         }
         pub fn stop(&mut self, st: StationIdx, id: &str, label: &str, lat: f64, lon: f64, feed: u8) -> StopIdx {
             let (gi, lb) = (self.tt.push_meta_str(id), self.tt.push_meta_str(label));
             self.tt.stops.push(Stop { gtfs_id: gi, sloid: 0, station: st, pos: LatLon::from_deg(lat, lon), label: lb, sectors: 0, compass: -1, modes: Mode::Rail.bit(), precision: Precision::Edge, access: QuayAccess::Unknown, pad: [0; 2] });
-            self.tt.stop_feed.push(feed);
-            self.tt.stops.len() as u32 - 1
+            self.tt.stop_feed.push(feed); self.tt.stops.len() as u32 - 1
         }
-        pub fn agency(&mut self, id: &str, name: &str) -> u32 {
-            let (gi, nm) = (self.tt.push_meta_str(id), self.tt.push_meta_str(name));
-            self.tt.agencies.push(Agency { gtfs_id: gi, name: nm });
-            self.tt.agencies.len() as u32 - 1
-        }
-        pub fn line(&mut self, agency: u32, name: &str, cat: &str, mode: Mode) -> LineIdx {
-            let (r, n, c) = (self.tt.push_meta_str(name), self.tt.push_meta_str(name), self.tt.push_meta_str(cat));
-            self.tt.lines.push(Line { gtfs_route_id: r, agency, name: n, category: c, route_type: if mode == Mode::Bus { 3 } else { 100 }, mode, pad: 0 });
-            self.tt.lines.len() as u32 - 1
-        }
+        pub fn agency(&mut self, id: &str, name: &str) -> u32 { let (gi, nm) = (self.tt.push_meta_str(id), self.tt.push_meta_str(name)); self.tt.agencies.push(Agency { gtfs_id: gi, name: nm }); self.tt.agencies.len() as u32 - 1 }
+        pub fn line(&mut self, agency: u32, name: &str, cat: &str, mode: Mode) -> LineIdx { let (r, n, c) = (self.tt.push_meta_str(name), self.tt.push_meta_str(name), self.tt.push_meta_str(cat)); self.tt.lines.push(Line { gtfs_route_id: r, agency, name: n, category: c, route_type: if mode == Mode::Bus { 3 } else { 100 }, mode, pad: 0 }); self.tt.lines.len() as u32 - 1 }
         pub fn pattern(&mut self, line: LineIdx, stops: &[StopIdx], flags: &[u8]) -> PatternIdx {
             let pat = self.tt.patterns.len() as u32;
             self.tt.patterns.push(Pattern { line, stops_off: self.tt.pattern_stops.len() as u32, n_stops: stops.len() as u16, trips_off: self.tt.trips.len() as u32, n_trips: 0, marks: 0 });
@@ -1191,47 +1068,28 @@ pub(crate) mod testutil {
             pat
         }
         pub fn add_trip(&mut self, pat: PatternIdx, id: &str, short: &str, head: &str, times: &[i32], feed: u8) -> TripIdx {
-            let tid = self.tt.trips.len() as u32;
-            let mut si = |s: &str| { let i = self.tt.strings.len() as u32; self.tt.strings.push(s); i };
+            let (tid, mut si) = (self.tt.trips.len() as u32, |s: &str| { let i = self.tt.strings.len() as u32; self.tt.strings.push(s); i });
             let (hs, sn, gi) = (si(head), si(short), si(id));
             self.tt.trips.push(Trip { pattern: pat, service: 0, headsign: hs, short_name: sn, gtfs_id: gi, sjyid: 0, flags: 0, feed, headway_s: 0 });
-            self.tt.patterns.to_mut()[pat as usize].n_trips += 1;
-            for &t in times { self.tt.times.push(t); }
-            tid
+            self.tt.patterns.to_mut()[pat as usize].n_trips += 1; for &t in times { self.tt.times.push(t); } tid
         }
         #[allow(clippy::too_many_arguments)]
-        pub fn trip(&mut self, line: LineIdx, stops: &[StopIdx], flags: &[u8], id: &str, short: &str, head: &str, times: &[i32], feed: u8) -> TripIdx {
-            let pat = self.pattern(line, stops, flags);
-            self.add_trip(pat, id, short, head, times, feed)
-        }
+        pub fn trip(&mut self, line: LineIdx, stops: &[StopIdx], flags: &[u8], id: &str, short: &str, head: &str, times: &[i32], feed: u8) -> TripIdx { let pat = self.pattern(line, stops, flags); self.add_trip(pat, id, short, head, times, feed) }
         pub fn finish(mut self) -> Timetable {
             self.tt.rebuild_station_stops();
             let mut ps = vec![vec![]; self.tt.stops.len()];
-            for (p, pat) in self.tt.patterns.iter().enumerate() {
-                for k in 0..pat.n_stops as usize { ps[self.tt.pattern_stops[pat.stops_off as usize + k] as usize].push(StopPattern::new(p as u32, k as u16)); }
-            }
-            for v in ps {
-                self.tt.stop_pattern_off.push(self.tt.stop_patterns.len() as u32);
-                for sp in v { self.tt.stop_patterns.push(sp); }
-            }
+            for (p, pat) in self.tt.patterns.iter().enumerate() { for k in 0..pat.n_stops as usize { ps[self.tt.pattern_stops[pat.stops_off as usize + k] as usize].push(StopPattern::new(p as u32, k as u16)); } }
+            for v in ps { self.tt.stop_pattern_off.push(self.tt.stop_patterns.len() as u32); for sp in v { self.tt.stop_patterns.push(sp); } }
             self.tt.stop_pattern_off.push(self.tt.stop_patterns.len() as u32);
-            let all = std::mem::take(&mut self.tt.times).to_vec();
-            if !all.is_empty() { self.tt.set_times(&all); }
-            self.tt
+            let all = std::mem::take(&mut self.tt.times).to_vec(); if !all.is_empty() { self.tt.set_times(&all); } self.tt
         }
     }
     pub fn dach_app(at_feed: &str) -> super::App {
         let mut b = Tt::new(20_000, 30, &["ch", "delfi", at_feed]);
-        for (f, (id, name, lat, lon)) in [("Parentch:1:sloid:7000", "Bern", 46.9488, 7.4391), ("de:11000:900003201", "Berlin Hbf", 52.525, 13.369), ("at:49:1349", "Wien Hbf", 48.185, 16.376)].into_iter().enumerate() {
-            let st = b.station(id, name, lat, lon, 0, f as u8);
-            b.stop(st, &format!("{id}:1"), "", lat, lon, f as u8);
-        }
+        for (f, (id, name, lat, lon)) in [("Parentch:1:sloid:7000", "Bern", 46.9488, 7.4391), ("de:11000:900003201", "Berlin Hbf", 52.525, 13.369), ("at:49:1349", "Wien Hbf", 48.185, 16.376)].into_iter().enumerate() { let st = b.station(id, name, lat, lon, 0, f as u8); b.stop(st, &format!("{id}:1"), "", lat, lon, f as u8); }
         super::App::bare(b.finish())
     }
-    pub fn matched(date: Date, trip: TripIdx, live: TripLive) -> kante_rt::MatchedTrip {
-        let n = live.len();
-        kante_rt::MatchedTrip { date, trip, live, platform_changes: vec![], method: kante_rt::MatchMethod::TripId, calls: n as u16, aligned: n as u16, on_schedule: n as u16, implausible: 0, own_timestamp: false, first_reported: 0, reported: vec![3; n] }
-    }
+    pub fn matched(date: Date, trip: TripIdx, live: TripLive) -> kante_rt::MatchedTrip { let n = live.len(); kante_rt::MatchedTrip { date, trip, live, platform_changes: vec![], method: kante_rt::MatchMethod::TripId, calls: n as u16, aligned: n as u16, on_schedule: n as u16, implausible: 0, own_timestamp: false, first_reported: 0, reported: vec![3; n] } }
 }
 
 #[cfg(test)]
@@ -1249,12 +1107,8 @@ mod tests {
 
     #[test]
     fn which_ids_say_their_number() {
-        for id in ["Parentch:1:sloid:7000", "ch:1:sloid:91187", "Parent8014584", "8507000"] {
-            assert!(id_says_number(id), "{id}");
-        }
-        for id in ["de:06412:10", "at:49:1349", "Pat:49:1349", "Parent123", ""] {
-            assert!(!id_says_number(id), "{id}");
-        }
+        for id in ["Parentch:1:sloid:7000", "ch:1:sloid:91187", "Parent8014584", "8507000"] { assert!(id_says_number(id), "{id}"); }
+        for id in ["de:06412:10", "at:49:1349", "Pat:49:1349", "Parent123", ""] { assert!(!id_says_number(id), "{id}"); }
     }
 
     #[test]

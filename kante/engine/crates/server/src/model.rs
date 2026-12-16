@@ -527,36 +527,18 @@ pub struct MetaResponse {
     /// release into a folder of its own, also the same commit again when the data is refreshed); null if the
     /// executable's path cannot be read.
     pub release: Option<String>,
-    /// The regions this engine covers (`kante_core::region`): those whose feeds its timetable was made from.
+    /// Covered regions (`kante_core::region`) whose feeds this timetable includes.
     pub regions: Vec<Region>,
 }
 
-/// One region the engine covers (`Meta.regions`).
+/// One covered region (`Meta.regions`; `bounds` is `[w, s, e, n]`, `fare_networks` lists loaded zone tariffs).
 pub struct Region {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub countries: Vec<&'static str>,
-    /// west, south, east, north
-    pub bounds: [f64; 4],
-    /// The earliest first day to the latest last day of its loaded feeds; empty with none loaded.
-    pub valid_from: String,
-    pub valid_to: String,
-    pub features: Vec<&'static str>,
-    pub attribution: Vec<String>,
-    pub feeds: Vec<FeedInfo>,
-    /// The tariffs of zones it has loaded (GetFare), by id.
-    pub fare_networks: Vec<&'static str>,
+    pub id: &'static str, pub name: &'static str, pub countries: Vec<&'static str>, pub bounds: [f64; 4],
+    pub valid_from: String, pub valid_to: String, pub features: Vec<&'static str>, pub attribution: Vec<String>,
+    pub feeds: Vec<FeedInfo>, pub fare_networks: Vec<&'static str>,
 }
 
-pub struct FeedInfo {
-    pub id: String,
-    pub name: String,
-    pub version: String,
-    pub valid_from: String,
-    pub valid_to: String,
-    /// None: the feed has no live data.
-    pub realtime: Option<RealtimeMeta>,
-}
+pub struct FeedInfo { pub id: String, pub name: String, pub version: String, pub valid_from: String, pub valid_to: String, pub realtime: Option<RealtimeMeta> }
 
 #[derive(Clone, Default)]
 pub struct RealtimeMeta {

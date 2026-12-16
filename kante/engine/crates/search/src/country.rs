@@ -11,21 +11,14 @@ use std::sync::OnceLock;
 pub enum Country {
     Switzerland,
     Liechtenstein,
-    Germany,
-    Austria,
+    Germany, Austria,
 }
 
 /// What people type for each country, in the languages of the two (and English). Not the abbreviations ("CH",
 /// "FL", "LI"), which are also parts of names and addresses.
 const WORDS: &[(&str, Country)] = &[
-    ("deutschland", Country::Germany),
-    ("germany", Country::Germany),
-    ("allemagne", Country::Germany),
-    ("germania", Country::Germany),
-    ("tudestga", Country::Germany),
-    ("osterreich", Country::Austria),
-    ("austria", Country::Austria),
-    ("autriche", Country::Austria),
+    ("deutschland", Country::Germany), ("germany", Country::Germany), ("allemagne", Country::Germany), ("germania", Country::Germany),
+    ("tudestga", Country::Germany), ("osterreich", Country::Austria), ("austria", Country::Austria), ("autriche", Country::Austria),
     ("schweiz", Country::Switzerland),
     ("suisse", Country::Switzerland),
     ("svizzera", Country::Switzerland),
@@ -94,28 +87,18 @@ pub fn in_liechtenstein(p: LatLon) -> bool {
 }
 
 const STATION_CODES: &[&str] = &["", "ch", "li", "de", "at"];
-
-pub fn station_bits(code: &str) -> u16 {
-    (STATION_CODES.iter().position(|&c| c == code).unwrap_or(0) as u16) << 8
-}
-
+pub fn station_bits(code: &str) -> u16 { (STATION_CODES.iter().position(|&c| c == code).unwrap_or(0) as u16) << 8 }
 impl Country {
     /// Its ISO 3166-1 alpha-2 code, lowercase: what `kante_core::region` names countries by.
-    pub fn code(self) -> &'static str {
-        match self { Country::Switzerland => "ch", Country::Liechtenstein => "li", Country::Germany => "de", Country::Austria => "at" }
-    }
+    pub fn code(self) -> &'static str { match self { Self::Switzerland => "ch", Self::Liechtenstein => "li", Self::Germany => "de", Self::Austria => "at" } }
 }
-
 pub(crate) fn from_code(code: &str) -> Option<Country> {
     match code { "at" | "AT" => Some(Country::Austria), "de" | "DE" => Some(Country::Germany), "li" | "LI" => Some(Country::Liechtenstein), "ch" | "CH" => Some(Country::Switzerland), _ => None }
 }
-
 pub fn region(region: Option<Country>, station: Option<(u16, &str)>, p: LatLon) -> Option<Country> {
-    // The Austrian railway's UIC series 81 includes Schaan-Vaduz and
-    // other stations physically in Liechtenstein.
+    // Austrian UIC 81 includes Schaan-Vaduz and other stations physically in Liechtenstein.
     if in_liechtenstein(p) { return Some(Country::Liechtenstein); }
-    let code = station.and_then(|(bits, id)| match bits >> 8 { 0 => id.split_once(':').map(|(p, _)| p), i => STATION_CODES.get(i as usize).copied() });
-    code.and_then(from_code).or(region)
+    station.and_then(|(bits, id)| match bits >> 8 { 0 => id.split_once(':').map(|(p, _)| p), i => STATION_CODES.get(i as usize).copied() }).and_then(from_code).or(region)
 }
 
 #[cfg(test)]
@@ -140,10 +123,7 @@ mod tests {
         assert_eq!(named("schweiz", false), Some(Country::Switzerland));
         assert_eq!(named("schwe", false), None);
         assert_eq!(named("bern", true), None);
-        assert_eq!(
-            region(None, Some((station_bits("at"), "Parent8101243")), ll(47.168292, 9.5077959)),
-            Some(Country::Liechtenstein)
-        );
+        assert_eq!(region(None, Some((station_bits("at"), "Parent8101243")), ll(47.168292, 9.5077959)), Some(Country::Liechtenstein));
         assert_eq!(region(None, Some((station_bits("de"), "Parent8014584")), ll(47.61, 7.66)), Some(Country::Germany));
     }
 }

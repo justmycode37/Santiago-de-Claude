@@ -99,27 +99,14 @@ fn main() -> Result<()> {
     }
 }
 
-/// The regions an engine would be built for (`--regions`, else `KANTE_REGIONS`, else Switzerland alone:
-/// `kante_core::region`) and where each of their raw inputs is expected under the data directory, one a line:
-/// `region<TAB>kind<TAB>id<TAB>path`. For people and for scripts (kante/scripts/fetch/): the table is in the code.
+/// Print selected regions' expected inputs under `<data>` as `region<TAB>kind<TAB>id<TAB>path` (for humans & `kante/scripts/fetch/`).
 fn regions(args: &Args) -> Result<()> {
     use kante_core::region;
-    let regions = region::select(args.get("regions")).map_err(|e| anyhow::anyhow!("--regions / {}: {e}", region::ENV))?;
-    for r in regions {
-        for f in r.feeds {
-            println!("{}\tfeed\t{}\t{}", r.id, f.id, f.path);
-        }
-        for c in r.colours {
-            println!("{}\tcolours\t{}\t{}", r.id, c.id, c.path);
-        }
-        for (name, list) in r.sources() {
-            for s in list {
-                println!("{}\t{name}\t{}\t{}", r.id, s.id, s.path);
-            }
-        }
-        for l in r.live {
-            println!("{}\tlive\t{}\t{}", r.id, l.id, l.url);
-        }
+    for r in region::select(args.get("regions")).map_err(|e| anyhow::anyhow!("--regions / {}: {e}", region::ENV))? {
+        for f in r.feeds { println!("{}\tfeed\t{}\t{}", r.id, f.id, f.path); }
+        for c in r.colours { println!("{}\tcolours\t{}\t{}", r.id, c.id, c.path); }
+        for (name, list) in r.sources() { for s in list { println!("{}\t{name}\t{}\t{}", r.id, s.id, s.path); } }
+        for l in r.live { println!("{}\tlive\t{}\t{}", r.id, l.id, l.url); }
     }
     Ok(())
 }
