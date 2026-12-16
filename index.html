@@ -2202,6 +2202,8 @@
     .sx-list .sx-item.warn { box-shadow: inset 4px 0 0 var(--warn); }
     /* Live trip sharing (src/app/live-share-ui.ts): the page that says what is shared (an .sx-page), the bar's chip, the
        card of the one following, and the traveller's dot on the map. Rose is "live" here; its text is --alert. */
+    .ls-page { --sp-off: rgba(120,120,128,.16); } /* (the switch's track when off: as in Settings, .set-page) */
+    :root[data-theme="dark"] .ls-page { --sp-off: rgba(120,120,128,.32); }
     .ls-page .ls-state { margin: 8px 0 0; color: var(--alert); font-size: 15px; font-weight: 600; }
     .ls-page .ls-p { margin: 12px 0 0; font-size: 15px; line-height: 1.45; }
     .ls-page .ls-list { margin: 8px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.45; }
@@ -2211,7 +2213,7 @@
     .ls-page .set-text { display: grid; gap: 2px; flex: 1; }
     .ls-page .set-text small { color: var(--bar-secondary); font-size: 13px; }
     .ls-acts { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; }
-    .ls-btn { min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+    .ls-btn { min-height: 48px; padding: 10px 20px; border: 0; border-radius: 24px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
     .ls-btn.primary { background: var(--user-blue); color: #fff; }
     .ls-btn.stop { background: color-mix(in srgb, var(--rose) 16%, transparent); color: var(--alert); }
     .ls-btn:disabled { opacity: .5; cursor: default; }
