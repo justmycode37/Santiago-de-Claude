@@ -13,7 +13,6 @@ import { KANTE } from '../engine.ts';
 import { CLOCK, nowMs } from '../now.ts';
 import { SETTINGS } from '../settings.ts';
 import { textKey } from '../store.ts';
-import { sharedJourneyUrl } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
 import { categoryMode } from '../line-colors.ts';
 import { QuayNoun } from '../kante-api.ts';
@@ -24,7 +23,6 @@ import {
 import { journey, tracking } from './state.ts';
 import { journeyEnd, lineLabel, stopName, type JourneyRideStep } from './journey-steps.ts';
 import { canRemind, leaveTime, tripId } from './trip-reminders.ts';
-import { shownJourney } from './journey-actions.ts';
 
 /** The trip the bell is set for (tripId()), kept for a reload: the engine keeps its watch meanwhile. */
 const BELL = textKey('web-bell');
@@ -79,12 +77,10 @@ function watchRides(): WatchRide[] {
   }
   return out.slice(0, 8);
 }
-/** The journey's link, as its history entry has it (journey-nav.ts): what a tap on a notification opens. Made from
- *  the journey, not read from the address, which is another while Settings or a step is open. */
-function linkOf(): string {
-  const s = shownJourney();
-  return s ? new URL(sharedJourneyUrl(location.href, s)).hash : '';
-}
+/** The journey's link ('#r=…'), as its history entry has it (journey-nav.ts): what a tap on a notification opens.
+ *  Made from the journey, not read from the address, which is another while Settings or a step is open. Given by
+ *  main.ts (start()), so that this module does not bring the journey's actions with it. */
+let linkOf: () => string = () => '';
 /** What the engine is to watch now, or null for nothing. */
 function current(): WatchTrip | null {
   if (!offered() || !journey.conn) return null;
@@ -234,7 +230,8 @@ export function plannedTo(dest: string) {
   if (b && b.split('|')[0] !== dest) bellOff();
 }
 
-export function start() {
+export function start(journeyLink: () => string) {
+  linkOf = journeyLink;
   // the setting is a tap too: it asks, and goes off again when it cannot be had
   SETTINGS.onChange((patch, by) => {
     if (!('webPush' in patch)) return;
