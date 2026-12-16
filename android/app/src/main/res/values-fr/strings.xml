@@ -13,4 +13,5 @@
     <string name="widget_description">Les prochains départs d’un arrêt</string>
     <string name="widget_refresh">Redemander les départs</string>
     <string name="widget_loading">Chargement des départs…</string>
+    <string name="widget_preview_status">À 05:00</string>
 </resources>

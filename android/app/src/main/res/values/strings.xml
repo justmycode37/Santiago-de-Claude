@@ -15,4 +15,28 @@
     <string name="widget_description">The next departures of a stop</string>
     <string name="widget_refresh">Ask for the departures again</string>
     <string name="widget_loading">Loading departures…</string>
+    <!-- What the launcher's widget list shows (widget_board_preview.xml): made-up departures of Bern; the status says "At 05:00" in the phone's language, the rest is what a stop's own data looks like and stays as it is -->
+    <string name="widget_preview_stop" translatable="false">Bern</string>
+    <string name="widget_preview_time0" translatable="false">05:02</string>
+    <string name="widget_preview_line0" translatable="false">S3</string>
+    <string name="widget_preview_dest0" translatable="false">Biel/Bienne</string>
+    <string name="widget_preview_plat0" translatable="false">12</string>
+    <string name="widget_preview_time1" translatable="false">05:04</string>
+    <string name="widget_preview_line1" translatable="false">IR 15</string>
+    <string name="widget_preview_dest1" translatable="false">Genève-Aéroport</string>
+    <string name="widget_preview_note1" translatable="false">+2′</string>
+    <string name="widget_preview_plat1" translatable="false">8</string>
+    <string name="widget_preview_time2" translatable="false">05:10</string>
+    <string name="widget_preview_line2" translatable="false">S1</string>
+    <string name="widget_preview_dest2" translatable="false">Fribourg/Freiburg</string>
+    <string name="widget_preview_plat2" translatable="false">3</string>
+    <string name="widget_preview_time3" translatable="false">05:11</string>
+    <string name="widget_preview_line3" translatable="false">S8</string>
+    <string name="widget_preview_dest3" translatable="false">Solothurn</string>
+    <string name="widget_preview_plat3" translatable="false">21</string>
+    <string name="widget_preview_time4" translatable="false">05:15</string>
+    <string name="widget_preview_line4" translatable="false">IC 1</string>
+    <string name="widget_preview_dest4" translatable="false">St. Gallen</string>
+    <string name="widget_preview_plat4" translatable="false">6</string>
+    <string name="widget_preview_status">At 05:00</string>
 </resources>

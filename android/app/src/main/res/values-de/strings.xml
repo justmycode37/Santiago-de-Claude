@@ -13,4 +13,5 @@
     <string name="widget_description">Die nächsten Abfahrten einer Haltestelle</string>
     <string name="widget_refresh">Abfahrten erneut abfragen</string>
     <string name="widget_loading">Abfahrten werden geladen…</string>
+    <string name="widget_preview_status">Stand 05:00</string>
 </resources>

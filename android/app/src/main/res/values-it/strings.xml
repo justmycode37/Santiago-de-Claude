@@ -13,4 +13,5 @@
     <string name="widget_description">Le prossime partenze di una fermata</string>
     <string name="widget_refresh">Richiedi di nuovo le partenze</string>
     <string name="widget_loading">Caricamento delle partenze…</string>
+    <string name="widget_preview_status">Alle 05:00</string>
 </resources>

@@ -9,7 +9,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
-import android.os.Build;
 import android.os.SystemClock;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -80,7 +79,7 @@ public class BoardWidget extends AppWidgetProvider {
     /** The platform of a departure whose platform changed today, in the page's warning colour (its own view, with
      *  its colour in the layout: a colour set from here would stay that of the mode it was set in, light or dark). */
     private static final int[] PLATX = { R.id.w_platx0, R.id.w_platx1, R.id.w_platx2, R.id.w_platx3, R.id.w_platx4, R.id.w_platx5, R.id.w_platx6, R.id.w_platx7 };
-    private static final int IMMUTABLE = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
+    private static final int IMMUTABLE = PendingIntent.FLAG_IMMUTABLE;
 
     static SharedPreferences prefs(Context ctx) { return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
 
