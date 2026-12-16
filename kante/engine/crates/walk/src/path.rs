@@ -347,7 +347,7 @@ pub(crate) fn build(r: &WalkRouter, from: &Snap, to: &Snap, profile: &WalkProfil
     let lifts = runs(&|c| *c == Cat::Lift);
     let escalators = runs(&|c| matches!(c, Cat::Escalator(_) | Cat::Walkway));
 
-    let steps = steps::build(g, &geometry, &levels, &pieces);
+    let steps = steps::build(g, &r.net, &geometry, &levels, &pieces);
     let mut covered: Vec<(u32, u32, Cover)> = Vec::new();
     for p in pieces.iter().filter(|p| p.edge != NO_EDGE && p.v1 > p.v0) {
         let Some(c) = Cover::of(p.kind, p.flags) else { continue };

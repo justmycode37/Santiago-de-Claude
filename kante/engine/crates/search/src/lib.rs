@@ -119,11 +119,13 @@ pub use official::{Official, PlaceStats};
 pub use osm::RawData;
 pub use pictures::Pictures;
 
-/// Schema tag of the index file ([`save`], [`load`]). `search-v5`: tokens drop decomposed marks and fold more letters (ý ž š ł ẞ, č ř …)
+/// Schema tag of the index file ([`save`], [`load`]). `search-v6`: compacts locality ids to `u16`,
+/// delta-encodes house coordinates from their street (with sorted outlier fallback), and interns `PoiInfo`
+/// records and brand logos. `search-v5`: tokens drop decomposed marks and fold more letters (ý ž š ł ẞ, č ř …)
 /// (`core::text::normalize`), and a stop's town-token count matches its deduplicated tokens. `search-v4`: the official
 /// inputs it was built with (`sources`), and what `tags.rs` adds (places by kind, prominence, tags). An index of an older layout is not read:
 /// a new schema makes `kante build` build the search step again.
-pub const SEARCH_SCHEMA: &str = "search-v5";
+pub const SEARCH_SCHEMA: &str = "search-v6";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HitKind {
@@ -233,7 +235,7 @@ impl PoiInfo {
         let mut s = String::new();
         for (i, f) in self.fields().iter().enumerate() {
             if i > 0 {
-                s.push('');
+                s.push('\x1f');
             }
             s.extend(f.chars().map(|c| if c.is_control() { ' ' } else { c }));
         }
@@ -242,24 +244,87 @@ impl PoiInfo {
 
     /// (One from an index of the older layout has the first nine fields: the others are empty.)
     pub(crate) fn decode(s: &str) -> Option<PoiInfo> {
+        Self::decode_with_logos(s, None)
+    }
+
+    /// Decode an interned `PoiInfo` string whose logo field stores an index into `logos`.
+    pub(crate) fn decode_with_logos(s: &str, logos: Option<&Pool>) -> Option<PoiInfo> {
         if s.is_empty() {
             return None;
         }
-        let mut f = s.split('').map(str::to_string);
+        let mut f = s.split('\x1f').map(str::to_string);
         let mut next = || f.next().unwrap_or_default();
-        Some(PoiInfo {
-            cuisine: next(),
-            diet: next(),
-            opening_hours: next(),
-            website: next(),
-            phone: next(),
-            image: next(),
-            wikidata: next(),
-            brand_wikidata: next(),
-            stars: next(),
-            wheelchair: next(),
-            logo: next(),
-        })
+        let cuisine = next();
+        let diet = next();
+        let opening_hours = next();
+        let website = next();
+        let phone = next();
+        let image = next();
+        let wikidata = next();
+        let brand_wikidata = next();
+        let stars = next();
+        let wheelchair = next();
+        let raw_logo = next();
+        let logo = match (logos, raw_logo.is_empty()) {
+            (Some(pool), false) => raw_logo.parse::<usize>().ok().filter(|&i| i < pool.len()).map_or(raw_logo, |i| pool.str(i).to_string()),
+            _ => raw_logo,
+        };
+        Some(PoiInfo { cuisine, diet, opening_hours, website, phone, image, wikidata, brand_wikidata, stars, wheelchair, logo })
+    }
+}
+
+/// Deduplicates encoded `PoiInfo` records and interns repeated brand logo URLs into a shared pool.
+pub(crate) struct PoiInfoInterner {
+    logo_ids: rustc_hash::FxHashMap<Box<str>, u32>,
+    info_ids: rustc_hash::FxHashMap<Box<str>, u32>,
+    pub(crate) infos: Pool,
+}
+
+impl PoiInfoInterner {
+    pub(crate) fn new(logos: &Pool) -> Self {
+        let mut logo_ids = rustc_hash::FxHashMap::default();
+        for i in 0..logos.len() {
+            logo_ids.insert(logos.str(i).into(), i as u32);
+        }
+        let mut infos = Pool::new();
+        infos.push(b"");
+        let mut info_ids = rustc_hash::FxHashMap::default();
+        info_ids.insert("".into(), 0);
+        Self { logo_ids, info_ids, infos }
+    }
+
+    /// Intern `raw` (a `\x1f`-separated `PoiInfo`), replacing any logo URL with its index in `logos`
+    /// and stripping trailing empty fields. Empty records always map to id 0.
+    pub(crate) fn intern(&mut self, raw: &str, logos: &mut Pool) -> u32 {
+        if raw.is_empty() {
+            return 0;
+        }
+        let mut parts = [""; PoiInfo::FIELDS];
+        for (slot, val) in parts.iter_mut().zip(raw.split('\x1f')) {
+            *slot = val;
+        }
+        let logo_buf;
+        if !parts[10].is_empty() {
+            let lid = self.logo_ids.get(parts[10]).copied().unwrap_or_else(|| {
+                let id = logos.len() as u32;
+                logos.push(parts[10].as_bytes());
+                self.logo_ids.insert(parts[10].into(), id);
+                id
+            });
+            logo_buf = lid.to_string();
+            parts[10] = &logo_buf;
+        }
+        let Some(last) = parts.iter().rposition(|p| !p.is_empty()) else {
+            return 0;
+        };
+        let compact = parts[..=last].join("\x1f");
+        if let Some(&id) = self.info_ids.get(compact.as_str()) {
+            return id;
+        }
+        let id = self.infos.len() as u32;
+        self.infos.push(compact.as_bytes());
+        self.info_ids.insert(compact.into_boxed_str(), id);
+        id
     }
 }
 
@@ -285,6 +350,9 @@ pub(crate) const POST_MASK: u32 = !(SOLE | KEYWORD);
 /// Typed length from which a prefix may match a category keyword.
 pub(crate) const KEYWORD_MIN_PREFIX: usize = 5;
 pub(crate) const NONE: u32 = u32::MAX;
+pub(crate) const LOC_NONE: u16 = u16::MAX;
+/// Sentinel `dlat` in `SearchIndex::h_dpos` for houses farther than ±32767e-7° from their street.
+pub(crate) const HOUSE_POS_OUTLIER: i16 = i16::MIN;
 
 /// A prefix whose name postings exceed this gets a precomputed top list.
 pub(crate) const HEAVY_MIN: usize = 6000;
@@ -419,7 +487,7 @@ pub struct SearchIndex {
     pub(crate) cat: Arr<u16>,
     pub(crate) lat: Arr<i32>,
     pub(crate) lon: Arr<i32>,
-    pub(crate) loc: Arr<u32>,
+    pub(crate) loc: Arr<u16>,
     /// Station: `StationIdx`. Place: index into `poi_code`. Street: street number.
     pub(crate) ext: Arr<u32>,
     /// Display name, for places optionally followed by 0x1f and a street address.
@@ -450,17 +518,23 @@ pub struct SearchIndex {
     // ---- places ----
     pub(crate) poi_code: Arr<u64>,
     pub(crate) poi_doc: Arr<u32>,
-    /// Per place, in `poi_code` order: its [`PoiInfo`], encoded ("" for most).
+    /// Deduplicated encoded [`PoiInfo`] strings (id 0 is empty), indexed by `poi_info_id`.
     pub(crate) poi_info: Pool,
+    /// Per place, in `poi_code` order: index into `poi_info`.
+    pub(crate) poi_info_id: Arr<u32>,
+    /// Interned brand logo URLs referenced by `poi_info` and `more.u_info`.
+    pub(crate) poi_logos: Pool,
 
     // ---- streets and houses ----
     pub(crate) street_doc: Arr<u32>,
     /// Houses of street `s` are `house_off[s]..house_off[s+1]`, sorted by number.
     pub(crate) house_off: Arr<u32>,
-    pub(crate) h_lat: Arr<i32>,
-    pub(crate) h_lon: Arr<i32>,
+    /// House position delta `[dlat, dlon]` from its street's document position (`HOUSE_POS_OUTLIER` -> `h_ov_*`).
+    pub(crate) h_dpos: Arr<[i16; 2]>,
+    pub(crate) h_ov_idx: Arr<u32>,
+    pub(crate) h_ov_pos: Arr<LatLon>,
     pub(crate) h_hn: Arr<u32>,
-    pub(crate) h_loc: Arr<u32>,
+    pub(crate) h_loc: Arr<u16>,
     /// House-number pool sorted by (leading integer, key): ids compare like numbers.
     pub(crate) hn_int: Arr<u32>,
     pub(crate) hn_raw: Pool,
@@ -600,7 +674,7 @@ impl SearchIndex {
             + self.cat.len() * 2
             + i4(&self.lat)
             + i4(&self.lon)
-            + v4(&self.loc)
+            + self.loc.len() * 2
             + v4(&self.ext)
             + self.strs.heap()
             + self.locs.heap()
@@ -621,12 +695,15 @@ impl SearchIndex {
             + self.poi_code.len() * 8
             + v4(&self.poi_doc)
             + self.poi_info.heap()
+            + v4(&self.poi_info_id)
+            + self.poi_logos.heap()
             + v4(&self.street_doc)
             + v4(&self.house_off)
-            + i4(&self.h_lat)
-            + i4(&self.h_lon)
+            + self.h_dpos.len() * 4
+            + v4(&self.h_ov_idx)
+            + self.h_ov_pos.len() * 8
             + v4(&self.h_hn)
-            + v4(&self.h_loc)
+            + self.h_loc.len() * 2
             + v4(&self.hn_int)
             + self.hn_raw.heap()
             + self.hn_key.heap()
@@ -640,7 +717,7 @@ impl SearchIndex {
             stations: self.kind.iter().filter(|&&k| k == KIND_STATION).count(),
             places: self.poi_code.len(),
             streets: self.street_doc.len(),
-            houses: self.h_lat.len(),
+            houses: self.h_dpos.len(),
             tokens: self.vocab.len(),
             localities: self.locs.len(),
             street_points: self.sp_lat.len(),
@@ -677,5 +754,95 @@ impl SearchIndex {
     pub fn doc_name(&self, i: usize) -> &str {
         let s = self.strs.str(i);
         s.split('\x1f').next().unwrap_or("")
+    }
+
+    #[inline]
+    pub(crate) fn house_pos_on(&self, h: usize, base: LatLon) -> LatLon {
+        let [dlat, dlon] = self.h_dpos[h];
+        if dlat != HOUSE_POS_OUTLIER {
+            LatLon { lat: base.lat + dlat as i32, lon: base.lon + dlon as i32 }
+        } else {
+            let i = self.h_ov_idx.binary_search(&(h as u32)).expect("house outlier missing");
+            self.h_ov_pos[i]
+        }
+    }
+
+    #[inline]
+    pub(crate) fn house_pos(&self, h: usize) -> LatLon {
+        let [dlat, dlon] = self.h_dpos[h];
+        if dlat == HOUSE_POS_OUTLIER {
+            let i = self.h_ov_idx.binary_search(&(h as u32)).expect("house outlier missing");
+            return self.h_ov_pos[i];
+        }
+        let street = self.house_off.partition_point(|&o| o <= h as u32) - 1;
+        let d = self.street_doc[street] as usize;
+        LatLon { lat: self.lat[d] + dlat as i32, lon: self.lon[d] + dlon as i32 }
+    }
+
+    #[inline]
+    pub(crate) fn poi_info_at(&self, rank: usize) -> Option<PoiInfo> {
+        let id = *self.poi_info_id.get(rank)? as usize;
+        (id != 0).then(|| PoiInfo::decode_with_logos(self.poi_info.str(id), Some(&self.poi_logos))).flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_house_deltas_outliers_and_interned_poi_info_roundtrip() {
+        let ll = LatLon::from_deg;
+        // h1 & h2 fit within i16 delta from the street position; h99 is ~1.5 km away (> ±32767e-7°), hitting the outlier table.
+        let (h1, h2, h99) = (ll(46.9480, 7.4400), ll(46.9481, 7.4401), ll(46.9590, 7.4520));
+        // Keep u1 and u2 > 25 m apart so tag-search deduplication preserves both unnamed entries.
+        let (p1, p2, u1, u2) = (ll(46.9482, 7.4405), ll(46.9485, 7.4410), ll(46.9486, 7.4412), ll(46.9490, 7.4418));
+        let mut raw = RawData::default();
+        raw.add_addr("Langgasse", "1", "3011", "Bern", h1);
+        raw.add_addr("Langgasse", "2", "3011", "Bern", h2);
+        raw.add_addr("Langgasse", "99", "3011", "Bern", h99);
+        let info = PoiInfo {
+            website: "https://migros.ch".into(),
+            phone: "+41 58 570 00 00".into(),
+            opening_hours: "Mo-Sa 07:30-20:00".into(),
+            logo: "https://upload.wikimedia.org/migros.svg".into(),
+            ..Default::default()
+        };
+        for (i, (name, pos)) in [("Migros A", p1), ("Migros B", p2)].into_iter().enumerate() {
+            raw.add_poi(name, "", "Supermarket", 30, CLASS_POI, "3011", "Bern", pos, 100 + 4 * i as u64);
+            raw.add_poi_tags("shop:supermarket", 20);
+            raw.add_poi_info(&info, "");
+        }
+        for (i, pos) in [u1, u2].into_iter().enumerate() {
+            raw.add_tag_only("", "Migros", "Supermarket", "shop:supermarket", "", "", pos, 200 + 4 * i as u64, &info);
+        }
+
+        let built = build_from_raw(&Timetable::default(), &raw);
+        let path = std::env::temp_dir().join(format!("kante-search-compact-{}.bin", std::process::id()));
+        save(&path, &built).unwrap();
+        let ix = load(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        assert!(!ix.h_ov_idx.is_empty(), "far house should use outlier table");
+        assert_eq!(ix.h_ov_idx.len(), ix.h_ov_pos.len());
+        assert_eq!(ix.poi_logos.len(), 1, "shared brand logo interned once across named and tag-only POIs");
+        assert_eq!(ix.poi_info.len(), 2, "empty + 1 deduplicated PoiInfo record");
+        assert_eq!(ix.more.u_info.len(), 2, "empty + 1 deduplicated tag-only PoiInfo record");
+
+        for (q, want) in [("Langgasse 1", h1), ("Langgasse 99", h99)] {
+            let h = &ix.search(q, None, 1)[0];
+            assert_eq!((h.pos, ix.resolve(&h.id).unwrap().pos, ix.reverse(want).unwrap().pos), (want, want, want), "{q}");
+            assert_eq!(h.detail, "3011 Bern", "{q}");
+        }
+        for (q, want_pos) in [("Migros A", p1), ("Migros B", p2)] {
+            let h = &ix.search(q, None, 1)[0];
+            assert_eq!((h.pos, h.info.as_deref()), (want_pos, Some(&info)), "{q}");
+        }
+        let tag_hits = ix.search_tags(&["shop:supermarket"], "", u1, None, 200.0, 10);
+        let extra_hits: Vec<_> = tag_hits.iter().filter(|h| h.id == "poi:200" || h.id == "poi:204").collect();
+        assert_eq!(extra_hits.len(), 2);
+        for h in extra_hits {
+            assert_eq!(h.info.as_deref(), Some(&info));
+        }
     }
 }

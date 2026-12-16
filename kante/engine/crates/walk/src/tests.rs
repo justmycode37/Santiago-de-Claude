@@ -2060,3 +2060,20 @@ fn index_read_in_place_routes_as_built() {
     assert!(found > 20);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn tied_distance_snaps_order_by_edge_id_and_compact_arc_size() {
+    assert_eq!(std::mem::size_of::<crate::net::Arc>(), 20);
+    // Tied-distance snaps at a shared junction node order canonically by ascending edge id.
+    let mut b = Gb::new();
+    let c = b.node(0.0, 0.0);
+    let es: Vec<u32> = [(0.0, 120.0), (120.0, 0.0), (-120.0, 0.0), (100.0, 100.0)]
+        .map(|(x, y)| {
+            let n = b.node(x, y);
+            b.edge(c, n, EdgeKind::Footway)
+        })
+        .into();
+    let cands = b.build().snap_candidates(pt(0.0, -10.0), &SnapOptions { max_dist_m: 80.0, level: None, profile: None, exclude_kinds: 0 }, 4);
+    assert_eq!(cands.iter().map(|s| s.edge).collect::<Vec<_>>(), es, "tied-distance snaps must order by ascending edge id: {cands:?}");
+    assert!(cands.windows(2).all(|w| w[0].dist_m == w[1].dist_m));
+}

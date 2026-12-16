@@ -79,17 +79,13 @@ const S_H: usize = 7;
 const SEED_FWD: u32 = u32::MAX;
 const SEED_BACK: u32 = u32::MAX - 1;
 
-/// The blocks of the search states, in pages of [`PAGE`] allocated when first written: a search touches the states
-/// near its start only, and the routing network has some 8.6 million (one per node and per arc into a junction), so a
-/// block for each would hold 270 MB per thread for good. A page never written reads as zeros (no label), as does one
-/// let go: its labels were of searches before, which read as none.
+/// Flat contiguous pool of [`PAGE`]-entry state slices addressed through `dir` (no per-page `Box` indirection).
 pub(crate) struct Pages {
-    pages: Vec<Option<Box<[[u32; 8]; PAGE]>>>,
-    /// Per page, the search (`Scratch::gen`) that last wrote it.
-    used: Vec<u32>,
-    /// The search running.
+    dir: Vec<u32>,
+    pool: Vec<[u32; 8]>,
+    slot_page: Vec<u32>,
+    slot_used: Vec<u32>,
     gen: u32,
-    live: usize,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_WALK }>,
 }
 
@@ -103,30 +99,63 @@ const KEEP_PAGES: usize = 256;
 static ZERO: [u32; 8] = [0; 8];
 
 impl Pages {
+    fn live(&self) -> usize {
+        self.slot_page.len()
+    }
     fn fit(&mut self, states: usize) {
         let n = states.div_ceil(PAGE);
-        if self.pages.len() < n {
-            self.pages.resize_with(n, || None);
-            self.used.resize(n, 0);
+        if self.dir.len() < n {
+            self.dir.resize(n, NO_NODE);
         }
     }
     fn clear(&mut self) {
-        self.pages.iter_mut().for_each(|p| *p = None);
-        self.used.fill(0);
-        self.live = 0;
+        for &p in &self.slot_page {
+            self.dir[p as usize] = NO_NODE;
+        }
+        self.slot_page.clear();
+        self.slot_used.clear();
+        self.pool.clear();
+        self.pool.shrink_to(0);
         self.kept.set(0);
     }
-    /// Before search `gen`: past [`KEEP_PAGES`], the pages the search before did not write go.
+    /// Before search `gen`: past [`KEEP_PAGES`], pages not written by the previous search are compacted away.
     fn start(&mut self, gen: u32) {
-        if self.live > KEEP_PAGES {
-            for (p, &u) in self.pages.iter_mut().zip(&self.used) {
-                if u != self.gen && p.take().is_some() {
-                    self.live -= 1;
+        if self.slot_page.len() > KEEP_PAGES {
+            let (prev, mut dst) = (self.gen, 0usize);
+            for src in 0..self.slot_page.len() {
+                let p = self.slot_page[src] as usize;
+                if self.slot_used[src] == prev {
+                    if dst != src {
+                        let s0 = src << PAGE_BITS;
+                        self.pool.copy_within(s0..s0 + PAGE, dst << PAGE_BITS);
+                        (self.slot_page[dst], self.slot_used[dst], self.dir[p]) = (p as u32, prev, dst as u32);
+                    }
+                    dst += 1;
+                } else {
+                    self.dir[p] = NO_NODE;
                 }
             }
-            self.kept.set(self.live * PAGE * 32);
+            self.slot_page.truncate(dst);
+            self.slot_used.truncate(dst);
+            self.pool.truncate(dst << PAGE_BITS);
+            let keep_cap = dst.max(KEEP_PAGES) << PAGE_BITS;
+            if self.pool.capacity() > keep_cap * 2 {
+                self.pool.shrink_to(keep_cap);
+            }
+            self.kept.set(self.pool.len() * 32);
         }
         self.gen = gen;
+    }
+    #[cold]
+    #[inline(never)]
+    fn alloc_page(&mut self, p: usize) -> u32 {
+        let slot = self.slot_page.len() as u32;
+        self.slot_page.push(p as u32);
+        self.slot_used.push(self.gen);
+        self.pool.resize(self.pool.len() + PAGE, [0u32; 8]);
+        self.dir[p] = slot;
+        self.kept.set(self.pool.len() * 32);
+        slot
     }
 }
 
@@ -134,9 +163,11 @@ impl std::ops::Index<usize> for Pages {
     type Output = [u32; 8];
     #[inline]
     fn index(&self, i: usize) -> &[u32; 8] {
-        match &self.pages[i >> PAGE_BITS] {
-            Some(p) => &p[i & (PAGE - 1)],
-            None => &ZERO,
+        let slot = self.dir[i >> PAGE_BITS];
+        if slot == NO_NODE {
+            &ZERO
+        } else {
+            &self.pool[(slot as usize) << PAGE_BITS | (i & (PAGE - 1))]
         }
     }
 }
@@ -144,14 +175,13 @@ impl std::ops::Index<usize> for Pages {
 impl std::ops::IndexMut<usize> for Pages {
     #[inline]
     fn index_mut(&mut self, i: usize) -> &mut [u32; 8] {
-        self.used[i >> PAGE_BITS] = self.gen;
-        let p = &mut self.pages[i >> PAGE_BITS];
-        if p.is_none() {
-            *p = Some(Box::new([[0u32; 8]; PAGE]));
-            self.live += 1;
-            self.kept.set(self.live * PAGE * 32);
+        let p = i >> PAGE_BITS;
+        let mut slot = self.dir[p];
+        if slot == NO_NODE {
+            slot = self.alloc_page(p);
         }
-        &mut p.as_mut().unwrap()[i & (PAGE - 1)]
+        self.slot_used[slot as usize] = self.gen;
+        &mut self.pool[(slot as usize) << PAGE_BITS | (i & (PAGE - 1))]
     }
 }
 
@@ -184,12 +214,11 @@ impl Scratch {
             // blocks of another network hold its node numbers where a stamp may be read (`S_MARK`), and its hours
             self.st.clear();
             self.gen = 0;
-            self.table.closed_for = None;
-            self.table.closed.clear();
+            self.table.clear_time();
             self.net = net.id;
         }
         self.st.fit(net.ns as usize);
-        if self.gen >= u32::MAX - 2 || self.st.live > MAX_PAGES {
+        if self.gen >= u32::MAX - 2 || self.st.live() > MAX_PAGES {
             self.st.clear();
             self.gen = 0;
         }
@@ -213,7 +242,7 @@ impl Scratch {
 static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(|| Scratch {
     net: u64::MAX,
     gen: 0,
-    st: Pages { pages: Vec::new(), used: Vec::new(), gen: 0, live: 0, kept: Default::default() },
+    st: Pages { dir: Vec::new(), pool: Vec::new(), slot_page: Vec::new(), slot_used: Vec::new(), gen: 0, kept: Default::default() },
     heap: Heap { v: Vec::new() },
     table: CostTable::new(),
     table_for: None,
@@ -308,7 +337,7 @@ fn seed_with(g: &WalkGraph, net: &Net, s: &mut Scratch, from: &Snap, h: impl Fn(
         if !s.table.through(a) {
             continue;
         }
-        let (gc, var, fix) = s.table.arc(net, a, scale);
+        let (gc, var, fix) = s.table.arc(g, net, a, scale);
         if !gc.is_finite() {
             continue;
         }
@@ -320,7 +349,7 @@ fn seed_with(g: &WalkGraph, net: &Net, s: &mut Scratch, from: &Snap, h: impl Fn(
     true
 }
 
-/// The opening hours (indices into [`Net::hours`], ascending) that a search by generalised cost from `froms` to
+/// The opening hours (indices into [`Net::hours_str`], ascending) that a search by generalised cost from `froms` to
 /// `targets` within `max_time_s` ([`many_to_many_mode`], not by the time walked) can meet, whatever the time: so two
 /// such searches at times when these are alike open and closed have the same answer. Those of the sources' and the
 /// targets' own edges, and of every arc out of a node that some walk from a source reaches within the search's bound
@@ -329,57 +358,61 @@ fn seed_with(g: &WalkGraph, net: &Net, s: &mut Scratch, from: &Snap, h: impl Fn(
 /// other node than these and looks at no other arc's hours.
 pub(crate) fn hours_within(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)], targets: &[Snap], profile: &WalkProfile, max_time_s: f32) -> Vec<u32> {
     let mut out: Vec<u32> = Vec::new();
-    if net.hours.is_empty() || targets.is_empty() || froms.is_empty() || max_time_s.is_nan() || max_time_s < 0.0 {
+    if !net.has_hours() || targets.is_empty() || froms.is_empty() || max_time_s.is_nan() || max_time_s < 0.0 {
         return out;
     }
-    let mut t = CostTable::new();
-    t.fill(profile);
-    let speed = profile.speed_mps.max(0.05);
-    let extra = if net.jun.node.is_empty() { 0.0 } else { crate::net::TRANS_SLACK_S };
-    // (the bound of many_to_many_mode)
-    let bound = max_time_s * bound_slack(profile) + extra + froms.iter().map(|f| f.1 / speed + f.2).fold(0.0, f32::max);
-    let mut dist: rustc_hash::FxHashMap<u32, f32> = rustc_hash::FxHashMap::default();
-    // (a non-negative f32's bits order as the number does)
-    let mut heap: std::collections::BinaryHeap<std::cmp::Reverse<(u32, u32)>> = std::collections::BinaryHeap::new();
     for e in froms.iter().map(|f| f.0.edge).chain(targets.iter().map(|t| t.edge)) {
         if (e as usize) < g.edges.len() {
             out.extend(net.hours_of(e));
         }
     }
-    for (f, _, _) in froms {
-        if f.edge as usize >= g.edges.len() {
-            continue;
-        }
-        let ea = net.edge_arcs(g, f.edge);
-        for v in [ea.ia, ea.ib] {
-            if v != NO_NODE && dist.insert(v, 0.0).is_none() {
-                heap.push(std::cmp::Reverse((0, v)));
-            }
-        }
-    }
-    while let Some(std::cmp::Reverse((bits, u))) = heap.pop() {
-        let d = f32::from_bits(bits);
-        if d > bound {
-            break;
-        }
-        if dist.get(&u).is_some_and(|&x| d > x) {
-            continue; // stale
-        }
-        for a in &net.arcs[net.out(u)] {
-            if a.head_block & crate::net::ARC_HOURS != 0 {
-                out.extend(net.hours_of(a.edge()));
-            }
-            let gm = t.gen_m[crate::net::gen_index(a)];
-            if !gm.is_finite() {
+    SCRATCH.with(|s| {
+        s.begin(net, profile, false);
+        let (gen, speed, extra) = (s.gen, profile.speed_mps.max(0.05), if net.jun.is_empty() { 0.0 } else { crate::net::TRANS_SLACK_S });
+        // (the bound of many_to_many_mode)
+        let bound = max_time_s * bound_slack(profile) + extra + froms.iter().map(|f| f.1 / speed + f.2).fold(0.0, f32::max);
+        for (f, _, _) in froms {
+            if f.edge as usize >= g.edges.len() {
                 continue;
             }
-            let nd = d + a.len_m * gm + a.share as f32 * t.gen_c[a.cls as usize];
-            if nd <= bound && dist.get(&a.head).is_none_or(|&x| nd < x) {
-                dist.insert(a.head, nd);
-                heap.push(std::cmp::Reverse((nd.to_bits(), a.head)));
+            let ea = net.edge_arcs(g, f.edge);
+            for v in [ea.ia, ea.ib].into_iter().filter(|&v| v != NO_NODE) {
+                let sv = &mut s.st[v as usize];
+                if sv[S_STAMP] != gen {
+                    sv[S_STAMP] = gen;
+                    sv[S_DIST] = 0.0f32.to_bits();
+                    s.heap.push(0.0, v);
+                }
             }
         }
-    }
+        let (t, st, heap) = (&s.table, &mut s.st, &mut s.heap);
+        while let Some((d, u)) = heap.pop() {
+            if d > bound {
+                break;
+            }
+            if d > f32::from_bits(st[u as usize][S_DIST]) {
+                continue; // stale
+            }
+            for a in &net.arcs[net.out(u)] {
+                if a.head_block & crate::net::ARC_HOURS != 0 {
+                    out.extend(net.hours_of(a.edge()));
+                }
+                let gm = t.gen_m[crate::net::gen_index(a)];
+                if !gm.is_finite() {
+                    continue;
+                }
+                let nd = d + a.len_m * gm + a.share as f32 * t.gen_c[a.cls as usize];
+                if nd <= bound {
+                    let sv = &mut st[a.head as usize];
+                    if sv[S_STAMP] != gen || nd < f32::from_bits(sv[S_DIST]) {
+                        sv[S_STAMP] = gen;
+                        sv[S_DIST] = nd.to_bits();
+                        heap.push(nd, a.head);
+                    }
+                }
+            }
+        }
+    });
     out.sort_unstable();
     out.dedup();
     out
@@ -459,7 +492,7 @@ pub(crate) fn many_to_many_mode(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f
         // a source's offset (its metres to the network, and its route-choice penalty) may not eat into the bound: the
         // walk from it is bounded as one from a source without them (as one_to_many adds those metres only after)
         let slack = if walked { 1.0 } else { bound_slack(profile) };
-        let extra = if walked || net.jun.node.is_empty() { 0.0 } else { crate::net::TRANS_SLACK_S };
+        let extra = if walked || net.jun.is_empty() { 0.0 } else { crate::net::TRANS_SLACK_S };
         let bound = max_time_s * slack + extra + froms.iter().map(|f| f.1 / speed + f.2).fold(0.0, f32::max);
 
         // Mark the nodes from which a target can be finished (on the node's own block).
@@ -513,15 +546,22 @@ pub(crate) fn many_to_many_mode(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f
                 continue;
             }
             let (var, fix) = (f32::from_bits(su[S_VAR]), f32::from_bits(su[S_FIX]));
+            let row = if u >= n { net.jun.row(v, u) } else { None };
             let r = net.out(v);
             for (i, a) in net.arcs[r].iter().enumerate() {
                 if a.head_block & t.head_mask != 0 {
                     continue;
                 }
-                let Some(tc) = leave(net, t, u, v, i) else { continue };
+                let Some(tc) = (match row {
+                    Some(row) => t.trans(net.jun.units_row(row, i)),
+                    None => Some(0.0),
+                }) else {
+                    continue;
+                };
                 let c = a.cls as usize;
                 let sh = a.share as f32;
-                let nd = d + tc + a.len_m * t.gen_per_m(net, a) + sh * t.gen_c[c] + t.slope_gen(a);
+                let (sg, sv_s) = t.slope_costs(g, a);
+                let nd = d + tc + a.len_m * t.gen_per_m(net, a) + sh * t.gen_c[c] + sg;
                 if !(nd <= bound) {
                     continue;
                 }
@@ -529,7 +569,7 @@ pub(crate) fn many_to_many_mode(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f
                 if sv[S_STAMP] != gen || nd < f32::from_bits(sv[S_DIST]) {
                     sv[S_STAMP] = gen;
                     sv[S_DIST] = nd.to_bits();
-                    sv[S_VAR] = (var + a.len_m * t.var_m[c] + t.slope_var(a)).to_bits();
+                    sv[S_VAR] = (var + a.len_m * t.var_m[c] + sv_s).to_bits();
                     sv[S_FIX] = (fix + a.len_m * t.fix_m[c] + sh * t.fix_c[c]).to_bits();
                     sv[S_H] = su[S_H];
                     if a.state >= n {
@@ -553,7 +593,7 @@ pub(crate) fn many_to_many_mode(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f
                     continue;
                 }
                 let a = &net.arcs[arc as usize];
-                let (gc, var, fix) = t.arc(net, a, scale);
+                let (gc, var, fix) = t.arc(g, net, a, scale);
                 if !gc.is_finite() {
                     continue;
                 }
@@ -578,7 +618,7 @@ pub(crate) fn many_to_many_mode(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f
                 let src = net.edge_arcs(g, from.edge);
                 let (arc, scale) = if ft >= fs { (src.fwd, ft - fs) } else { (src.back, fs - ft) };
                 if arc != NO_NODE {
-                    let (gc, var, fix) = t.arc(net, &net.arcs[arc as usize], scale);
+                    let (gc, var, fix) = t.arc(g, net, &net.arcs[arc as usize], scale);
                     let gc = gc + var0 / speed + pen;
                     if gc < best.0 {
                         best = (gc, var + var0, fix, k);
@@ -779,10 +819,10 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
                 _ => 0.0,
             };
             if dst.fwd != NO_NODE {
-                fins.push((dst.ia, dst.fwd as usize - net.out(dst.ia).start, k, s.table.arc(net, &net.arcs[dst.fwd as usize], ft).0 + off(t) + turn(dst.ia), true));
+                fins.push((dst.ia, dst.fwd as usize - net.out(dst.ia).start, k, s.table.arc(g, net, &net.arcs[dst.fwd as usize], ft).0 + off(t) + turn(dst.ia), true));
             }
             if dst.back != NO_NODE {
-                fins.push((dst.ib, dst.back as usize - net.out(dst.ib).start, k, s.table.arc(net, &net.arcs[dst.back as usize], 1.0 - ft).0 + off(t) + turn(dst.ib), false));
+                fins.push((dst.ib, dst.back as usize - net.out(dst.ib).start, k, s.table.arc(g, net, &net.arcs[dst.back as usize], 1.0 - ft).0 + off(t) + turn(dst.ib), false));
             }
         }
         fins.retain(|f| f.3.is_finite());
@@ -802,7 +842,7 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
                 let src = net.edge_arcs(g, f.0.edge);
                 let (arc, scale) = if ft >= fs { (src.fwd, ft - fs) } else { (src.back, fs - ft) };
                 if arc != NO_NODE {
-                    let (gc, _, _) = s.table.arc(net, &net.arcs[arc as usize], scale);
+                    let (gc, _, _) = s.table.arc(g, net, &net.arcs[arc as usize], scale);
                     let c = gc + off(f) + off(t) + turn_along(&f.0, ft);
                     if gc.is_finite() && c < best.0 {
                         best = (c, 0, i, k, NO_NODE);
@@ -857,13 +897,18 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
                 continue; // stale
             }
             let v = node_of(st, n, u);
+            let row = if u >= n { net.jun.row(v, u) } else { None };
             if st[v as usize][S_MARK] == gen {
                 for &(node, slot, k, c, fwd) in &fins {
                     if node == v {
-                        if let Some(tc) = leave(net, t, u, v, slot) {
-                            if d + tc + c < best.0 {
-                                best = (d + tc + c, if fwd { 1 } else { 2 }, 0, k, u);
-                            }
+                        let Some(tc) = (match row {
+                            Some(row) => t.trans(net.jun.units_row(row, slot)),
+                            None => Some(0.0),
+                        }) else {
+                            continue;
+                        };
+                        if d + tc + c < best.0 {
+                            best = (d + tc + c, if fwd { 1 } else { 2 }, 0, k, u);
                         }
                     }
                 }
@@ -880,11 +925,17 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
                 if a.head_block & t.head_mask != 0 {
                     continue;
                 }
-                let Some(tc) = leave(net, t, u, v, i) else { continue };
+                let Some(tc) = (match row {
+                    Some(row) => t.trans(net.jun.units_row(row, i)),
+                    None => Some(0.0),
+                }) else {
+                    continue;
+                };
                 let c = a.cls as usize;
                 let sh = a.share as f32;
                 let turn = from_here.map_or(0.0, |(f, p)| TurnFrame::cost(p, place(f, a.head)));
-                let nd = d + tc + a.len_m * t.gen_per_m(net, a) + sh * t.gen_c[c] + t.slope_gen(a) + turn;
+                let (sg, sv_s) = t.slope_costs(g, a);
+                let nd = d + tc + a.len_m * t.gen_per_m(net, a) + sh * t.gen_c[c] + sg + turn;
                 if !(nd < best.0) {
                     continue;
                 }
@@ -896,7 +947,7 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
                         sv[S_H] = h(a.head).to_bits();
                     }
                     sv[S_DIST] = nd.to_bits();
-                    sv[S_VAR] = (var + a.len_m * t.var_m[c] + t.slope_var(a)).to_bits();
+                    sv[S_VAR] = (var + a.len_m * t.var_m[c] + sv_s).to_bits();
                     sv[S_FIX] = (fix + a.len_m * t.fix_m[c] + sh * t.fix_c[c]).to_bits();
                     sv[S_PARC] = (base + i) as u32;
                     sv[S_PNODE] = u;
@@ -913,7 +964,7 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
 
         // ---- unpack
         let leg_of = |arc: &Arc, f0: f32, f1: f32, end_node: u32| -> Leg {
-            let (_, var_m, fix_s) = t.arc(net, arc, (f1 - f0).abs());
+            let (_, var_m, fix_s) = t.arc(g, net, arc, (f1 - f0).abs());
             let len_m = arc.len_m * (f1 - f0).abs();
             let closed_m = if t.is_closed(net, arc) { len_m } else { 0.0 };
             Leg { edge: arc.edge(), f0, f1, cls: arc.cls, len_m, var_m, fix_s, end_node, closed_m }

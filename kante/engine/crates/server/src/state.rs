@@ -10,7 +10,7 @@ use kante_core::time::Secs;
 use kante_core::*;
 use kante_raptor::Router;
 use kante_search::SearchIndex;
-use kante_walk::WalkRouter;
+use kante_walk::{WalkCost, WalkRouter};
 use parking_lot::RwLock;
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
@@ -934,11 +934,17 @@ impl App {
         if let Some(r) = deps.as_ref().and_then(|d| self.reaches.lock().get(&key, &closed, Some(d))) {
             return r;
         }
-        // searched; the first time, the ways it can meet are found beside it (a search of their own, a fifth as long),
-        // for when it is asked at another time: the next page of journeys
+        // searched; the first time, compute `reach_ends` once and share it across both searches
         let (r, found) = match deps {
             Some(_) => (self.reach_now(ep, profile, max_s, to_here), None),
-            None => rayon::join(|| self.reach_now(ep, profile, max_s, to_here), || Some(self.reach_hours(ep, profile, max_s, to_here))),
+            None => {
+                let (search, best, near, end) = self.reach_ends(ep, profile, max_s, to_here);
+                let (r, found) = rayon::join(
+                    || self.reach_now_from(ep, &search, best, &near, &end, max_s),
+                    || self.reach_hours_from(&search, &near, &end, max_s),
+                );
+                (Reach { end, ..r }, Some(found))
+            }
         };
         let r = Arc::new(r);
         let mut c = self.reaches.lock();
@@ -947,6 +953,39 @@ impl App {
         }
         c.put(key, closed, r.clone());
         r
+    }
+
+    /// Searches both `reach` and `far` (`far > reach`) for `ep`, sharing `reach_ends`, opening-hours
+    /// discovery, and the primary doubt-0 Dijkstra pass up to `far` when both miss the cache.
+    pub fn reach_pair(&self, ep: &Endpoint, profile: &WalkProfile, reach: Secs, far: Secs, to_here: bool) -> (Arc<Reach>, Arc<Reach>) {
+        if far <= reach {
+            let r = self.reach(ep, profile, reach, to_here);
+            return (r.clone(), r);
+        }
+        let (k_near, k_far) = (reach_key(ep, profile, reach, to_here), reach_key(ep, profile, far, to_here));
+        let closed = self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_ways(profile.at));
+        let (hit_n, hit_f, d_near, d_far) = {
+            let mut c = self.reaches.lock();
+            let dn = c.deps(&k_near);
+            let df = c.deps(&k_far);
+            let hn = c.get(&k_near, &closed, dn.as_deref());
+            let hf = c.get(&k_far, &closed, df.as_deref());
+            (hn, hf, dn, df)
+        };
+        match (hit_n, hit_f) {
+            (Some(rn), Some(rf)) => (rn, rf),
+            (Some(rn), None) => (rn, self.reach(ep, profile, far, to_here)),
+            (None, Some(rf)) => (self.reach(ep, profile, reach, to_here), rf),
+            (None, None) => {
+                let (rn, rf, deps_n, deps_f) = self.compute_reach_pair(ep, profile, reach, far, to_here, d_near, d_far);
+                let mut c = self.reaches.lock();
+                c.put_deps(k_near.clone(), deps_n);
+                c.put_deps(k_far.clone(), deps_f);
+                c.put(k_near, closed.clone(), rn.clone());
+                c.put(k_far, closed, rf.clone());
+                (rn, rf)
+            }
+        }
     }
 
     /// Searches ahead [`App::reach`] of `ep` at `profile`'s time, unless an answer searched ahead holds then (the
@@ -962,10 +1001,68 @@ impl App {
             }
             c.deps(&key)
         };
-        let deps = deps.unwrap_or_else(|| self.reach_hours(ep, profile, max_s, to_here).into());
-        let r = Arc::new(self.reach_now(ep, profile, max_s, to_here));
+        let (r, deps) = match deps {
+            Some(d) => (Arc::new(self.reach_now(ep, profile, max_s, to_here)), d),
+            None => {
+                let (search, best, near, end) = self.reach_ends(ep, profile, max_s, to_here);
+                let (r, found) = rayon::join(
+                    || self.reach_now_from(ep, &search, best, &near, &end, max_s),
+                    || self.reach_hours_from(&search, &near, &end, max_s),
+                );
+                (Arc::new(Reach { end, ..r }), found.into())
+            }
+        };
         self.reaches.lock().put_warm(key, closed, deps, r);
         true
+    }
+
+    /// Warms both `reach` and `far` for `ep` in one unified doubt-0 walk pass when both need warming.
+    pub fn warm_pair(&self, ep: &Endpoint, profile: &WalkProfile, reach: Secs, far: Secs, to_here: bool) -> usize {
+        if far <= reach {
+            return self.warm_end(ep, profile, reach, to_here) as usize;
+        }
+        let Some(walk) = self.walk.as_ref() else { return 0 };
+        let (k_near, k_far) = (reach_key(ep, profile, reach, to_here), reach_key(ep, profile, far, to_here));
+        let closed = walk.closed_ways(profile.at);
+        let (warm_n, warm_f, d_near, d_far) = {
+            let c = self.reaches.lock();
+            (c.warm_for(&k_near, &closed), c.warm_for(&k_far, &closed), c.deps(&k_near), c.deps(&k_far))
+        };
+        match (warm_n, warm_f) {
+            (true, true) => 0,
+            (true, false) => self.warm_end(ep, profile, far, to_here) as usize,
+            (false, true) => self.warm_end(ep, profile, reach, to_here) as usize,
+            (false, false) => {
+                let (rn, rf, deps_n, deps_f) = self.compute_reach_pair(ep, profile, reach, far, to_here, d_near, d_far);
+                let mut c = self.reaches.lock();
+                c.put_warm(k_near, closed.clone(), deps_n, rn);
+                c.put_warm(k_far, closed, deps_f, rf);
+                2
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn compute_reach_pair(
+        &self,
+        ep: &Endpoint,
+        profile: &WalkProfile,
+        reach: Secs,
+        far: Secs,
+        to_here: bool,
+        d_near: Option<Arc<[u32]>>,
+        d_far: Option<Arc<[u32]>>,
+    ) -> (Arc<Reach>, Arc<Reach>, Arc<[u32]>, Arc<[u32]>) {
+        let (search, best, near_far, end) = self.reach_ends(ep, profile, far, to_here);
+        let need_deps = d_near.is_none() || d_far.is_none();
+        let ((rn, rf), found) = rayon::join(
+            || self.reach_now_pair(ep, &search, best, &near_far, &end, reach, far),
+            || need_deps.then(|| self.reach_hours_from(&search, &near_far, &end, far)),
+        );
+        let found: Option<Arc<[u32]>> = found.map(Into::into);
+        let deps_n = d_near.or_else(|| found.clone()).unwrap_or_else(|| Arc::from([]));
+        let deps_f = d_far.or(found).unwrap_or_else(|| Arc::from([]));
+        (Arc::new(Reach { end: end.clone(), ..rn }), Arc::new(Reach { end, ..rf }), deps_n, deps_f)
     }
 
     /// What [`App::reach_now`] searches from and to: the walker as it searches (against the direction of travel to
@@ -1003,24 +1100,27 @@ impl App {
 
     /// The ways with opening hours [`App::reach_now`] can meet, at any time ([`WalkRouter::hours_within`]): from all
     /// of its ways onto the network to all of the stops it walks to, as far as its longest walk.
-    fn reach_hours(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Vec<u32> {
+    fn reach_hours_from(&self, profile: &WalkProfile, near: &[StopIdx], end: &End, max_s: Secs) -> Vec<u32> {
         let Some(walk) = self.walk.as_ref() else { return Vec::new() };
-        let (profile, _, near, end) = self.reach_ends(ep, profile, max_s, to_here);
         let froms: Vec<(Snap, f32, f32)> = end.joins.iter().map(|j| (j.snap, j.extra_m, j.pen_s)).collect();
         let targets: Vec<Snap> = near.iter().filter_map(|&s| self.link(s).map(|l| l.snap)).collect();
-        walk.hours_within(&froms, &targets, &profile, max_s as f32)
+        walk.hours_within(&froms, &targets, profile, max_s as f32)
     }
 
     /// [`App::reach`], searched.
     fn reach_now(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Reach {
-        let (search, mut best, near, end) = self.reach_ends(ep, profile, max_s, to_here);
-        let profile = &search;
-        let speed = profile.speed_mps;
-        let mut via: FxHashMap<StopIdx, &'static str> = best.keys().map(|&s| (s, "station")).collect();
-        let mut routed: Vec<bool> = vec![false; near.len()];
-        if let (Some(walk), false) = (self.walk.as_ref(), end.joins.is_empty()) {
-            let mut idx = Vec::with_capacity(near.len());
-            let mut targets = Vec::with_capacity(near.len());
+        let (search, best, near, end) = self.reach_ends(ep, profile, max_s, to_here);
+        let r = self.reach_now_from(ep, &search, best, &near, &end, max_s);
+        Reach { end, ..r }
+    }
+
+    /// Finish a [`Reach`] from precomputed `reach_ends` (returns `end: End::default()`, filled by caller).
+    fn reach_now_from(&self, ep: &Endpoint, profile: &WalkProfile, best: FxHashMap<StopIdx, Secs>, near: &[StopIdx], end: &End, max_s: Secs) -> Reach {
+        let mut idx = Vec::new();
+        let mut targets = Vec::new();
+        let costs = if let (Some(walk), false) = (self.walk.as_ref(), end.joins.is_empty()) {
+            idx.reserve(near.len());
+            targets.reserve(near.len());
             for (i, &s) in near.iter().enumerate() {
                 if let Some(l) = self.link(s) {
                     idx.push(i);
@@ -1032,16 +1132,73 @@ impl App {
             let limit = (max_s - ACCESS_BUFFER_S).max(0) as f32;
             // a line through a building, onto another floor or across unmapped ground only for the stops no other
             // reaches in time (ends::reach_costs); a step-free walker's journey that takes one says so (plan.rs)
-            let costs = ends::reach_costs(walk, &end, &targets, profile, max_s as f32, limit);
-            for (k, c) in costs.into_iter().enumerate() {
-                let i = idx[k];
-                if let Some((c, j)) = c {
-                    let secs = walk_secs(c.var_m, c.fix_s, speed).ceil() as Secs + ACCESS_BUFFER_S;
-                    routed[i] = true;
-                    if secs <= max_s {
-                        best.insert(near[i], secs);
-                        via.insert(near[i], if end.joins[j].door.is_some() { "door" } else { "point" });
-                    }
+            ends::reach_costs(walk, end, &targets, profile, max_s as f32, limit)
+        } else {
+            Vec::new()
+        };
+        self.finish_reach(ep, profile, best, near, end, &idx, costs, max_s)
+    }
+
+    /// Unified `reach_now` for both `reach` and `far` (`far > reach`): runs one `many_to_many_raw`
+    /// Dijkstra up to `far` for the primary doubt level and derives both `reach` and `far` results
+    /// while preserving exact doubt-tier and per-candidate fallback semantics.
+    #[allow(clippy::too_many_arguments)]
+    fn reach_now_pair(&self, ep: &Endpoint, profile: &WalkProfile, best: FxHashMap<StopIdx, Secs>, near_far: &[StopIdx], end: &End, reach: Secs, far: Secs) -> (Reach, Reach) {
+        let radius_near = reach as f32 * profile.speed_mps;
+        let near_short: Vec<StopIdx> = near_far.iter().copied().filter(|&s| self.tt.stops[s as usize].pos.dist_m(&ep.pos) <= radius_near).collect();
+        let Some(walk) = self.walk.as_ref().filter(|_| !end.joins.is_empty()) else {
+            return (
+                self.finish_reach(ep, profile, best.clone(), &near_short, end, &[], Vec::new(), reach),
+                self.finish_reach(ep, profile, best, near_far, end, &[], Vec::new(), far),
+            );
+        };
+        let (mut idx_far, mut targets_far) = (Vec::with_capacity(near_far.len()), Vec::with_capacity(near_far.len()));
+        let (mut idx_short, mut targets_short, mut short_in_far) = (Vec::with_capacity(near_short.len()), Vec::with_capacity(near_short.len()), Vec::with_capacity(near_short.len()));
+        let mut si = 0usize;
+        for (i, &s) in near_far.iter().enumerate() {
+            let is_short = near_short.get(si) == Some(&s);
+            if let Some(l) = self.link(s) {
+                let (snap, k) = (l.snap, targets_far.len());
+                idx_far.push(i);
+                targets_far.push(snap);
+                if is_short {
+                    idx_short.push(si);
+                    targets_short.push(snap);
+                    short_in_far.push(k);
+                }
+            }
+            si += is_short as usize;
+        }
+        let mut doubts: Vec<u8> = end.joins.iter().map(|j| j.doubt).collect();
+        doubts.sort_unstable();
+        doubts.dedup();
+        let index0: Vec<usize> = (0..end.joins.len()).filter(|&k| end.joins[k].doubt == doubts[0]).collect();
+        let src0: Vec<(Snap, f32, f32)> = index0.iter().map(|&k| (end.joins[k].snap, end.joins[k].extra_m, end.joins[k].pen_s)).collect();
+        let raw0_far = walk.many_to_many_raw(&src0, &targets_far, profile, far as f32);
+        let raw0_short: Vec<_> = short_in_far.iter().map(|&k| raw0_far[k]).collect();
+        let (costs_short, costs_far) = rayon::join(
+            || finish_reach_from_raw0(walk, end, &doubts, &index0, &src0, &targets_short, &raw0_short, profile, reach as f32, (reach - ACCESS_BUFFER_S).max(0) as f32),
+            || finish_reach_from_raw0(walk, end, &doubts, &index0, &src0, &targets_far, &raw0_far, profile, far as f32, (far - ACCESS_BUFFER_S).max(0) as f32),
+        );
+        (
+            self.finish_reach(ep, profile, best.clone(), &near_short, end, &idx_short, costs_short, reach),
+            self.finish_reach(ep, profile, best, near_far, end, &idx_far, costs_far, far),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_reach(&self, ep: &Endpoint, profile: &WalkProfile, mut best: FxHashMap<StopIdx, Secs>, near: &[StopIdx], end: &End, idx: &[usize], costs: Vec<Option<(WalkCost, usize)>>, max_s: Secs) -> Reach {
+        let speed = profile.speed_mps;
+        let mut via: FxHashMap<StopIdx, &'static str> = best.keys().map(|&s| (s, "station")).collect();
+        let mut routed: Vec<bool> = vec![false; near.len()];
+        for (k, c) in costs.into_iter().enumerate() {
+            let i = idx[k];
+            if let Some((c, j)) = c {
+                let secs = walk_secs(c.var_m, c.fix_s, speed).ceil() as Secs + ACCESS_BUFFER_S;
+                routed[i] = true;
+                if secs <= max_s {
+                    best.insert(near[i], secs);
+                    via.insert(near[i], if end.joins[j].door.is_some() { "door" } else { "point" });
                 }
             }
         }
@@ -1065,8 +1222,91 @@ impl App {
         }
         let mut stops: Vec<(StopIdx, Secs)> = best.into_iter().collect();
         stops.sort_unstable();
-        Reach { stops, end, via }
+        Reach { stops, end: End::default(), via }
     }
+}
+
+/// Complete [`ends::reach_costs`] starting from an already-computed `many_to_many_raw` pass for `doubts[0]`.
+#[allow(clippy::too_many_arguments)]
+fn finish_reach_from_raw0(
+    walk: &WalkRouter,
+    end: &End,
+    doubts: &[u8],
+    index0: &[usize],
+    src0: &[(Snap, f32, f32)],
+    targets: &[Snap],
+    raw0: &[Option<(usize, WalkCost, f32)>],
+    profile: &WalkProfile,
+    max_s: f32,
+    limit_s: f32,
+) -> Vec<Option<(WalkCost, usize)>> {
+    use rayon::prelude::*;
+    const PREFER_AT_MOST: usize = 8;
+    let speed = profile.speed_mps.max(0.05);
+    let with_target = |c: WalkCost, t: &Snap| WalkCost { var_m: c.var_m + t.dist_m, fix_s: c.fix_s };
+    let within = |c: WalkCost| walk_secs(c.var_m, c.fix_s, speed).ceil() <= limit_s;
+    let mut out: Vec<Option<(WalkCost, usize)>> = vec![None; targets.len()];
+    let mut found = vec![false; targets.len()];
+    for (i, r) in raw0.iter().enumerate() {
+        if let Some((k, c, _)) = *r {
+            found[i] = true;
+            let c = with_target(c, &targets[i]);
+            if within(c) {
+                out[i] = Some((c, index0[k]));
+            }
+        }
+    }
+    let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
+    if !left.is_empty() {
+        let sub: Vec<Snap> = left.iter().map(|&i| targets[i]).collect();
+        let mut quick: Vec<(usize, WalkCost, usize)> = Vec::new();
+        for (j, r) in walk.quickest_many(src0, &sub, profile, limit_s).into_iter().enumerate() {
+            if let Some((k, c)) = r {
+                let c = with_target(c, &sub[j]);
+                if within(c) {
+                    quick.push((left[j], c, k));
+                }
+            }
+        }
+        let pref: Vec<usize> = quick.iter().map(|q| q.0).filter(|&i| found[i]).collect();
+        let mut best: Vec<Option<(f32, WalkCost, usize)>> = vec![None; pref.len()];
+        if !pref.is_empty() && src0.len() > 1 {
+            let sub_p: Vec<Snap> = pref.iter().map(|&i| targets[i]).collect();
+            let mut ks: Vec<usize> = (0..src0.len()).collect();
+            ks.sort_by(|&x, &y| src0[x].1.total_cmp(&src0[y].1).then(x.cmp(&y)));
+            ks.truncate(PREFER_AT_MOST);
+            ks.sort_unstable();
+            let runs: Vec<_> = ks.par_iter().map(|&k| walk.many_to_many_raw(std::slice::from_ref(&src0[k]), &sub_p, profile, max_s)).collect();
+            for (k, run) in ks.into_iter().zip(runs) {
+                for (j, r) in run.into_iter().enumerate() {
+                    if let Some((_, c, gen)) = r {
+                        let c = with_target(c, &sub_p[j]);
+                        if within(c) && best[j].is_none_or(|b| gen < b.0) {
+                            best[j] = Some((gen, c, k));
+                        }
+                    }
+                }
+            }
+        }
+        for (i, c, k) in quick {
+            let chosen = pref.iter().position(|&p| p == i).and_then(|j| best[j]).map(|b| (b.1, b.2));
+            let (c, k) = chosen.unwrap_or((c, k));
+            out[i] = Some((c, index0[k]));
+        }
+    }
+    for &lv in &doubts[1..] {
+        let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
+        if left.is_empty() {
+            break;
+        }
+        let lv_index: Vec<usize> = (0..end.joins.len()).filter(|&k| end.joins[k].doubt == lv).collect();
+        let lv_end = End { joins: lv_index.iter().map(|&k| end.joins[k]).collect(), ..end.clone() };
+        let sub: Vec<Snap> = left.iter().map(|&i| targets[i]).collect();
+        for (j, r) in ends::reach_costs(walk, &lv_end, &sub, profile, max_s, limit_s).into_iter().enumerate() {
+            out[left[j]] = r.map(|(c, k)| (c, lv_index[k]));
+        }
+    }
+    out
 }
 
 #[cfg(test)]

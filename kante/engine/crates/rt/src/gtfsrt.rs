@@ -230,36 +230,36 @@ pub fn parse_gtfs_rt(bytes: &[u8], mut sink: impl FnMut(RtJourney)) -> Result<Fe
         Cow::Borrowed(bytes)
     };
     let mut meta = FeedMeta { source: "gtfs-rt", ..Default::default() };
+    // Parse FeedHeader first wherever it sits in the message so every entity sees document timestamp / feed_version.
     let mut pb = Pb::new(&bytes);
     while let Some((f, v)) = pb.next()? {
-        match (f, v) {
-            (1, Val::Bytes(m)) => {
-                let mut h = Pb::new(m);
-                while let Some((f, v)) = h.next()? {
-                    match (f, v) {
-                        (3, Val::Varint(x)) => meta.timestamp = x as i64,
-                        (4, Val::Bytes(s)) => meta.feed_version = string(s),
-                        _ => {}
-                    }
+        if let (1, Val::Bytes(m)) = (f, v) {
+            let mut h = Pb::new(m);
+            while let Some((f, v)) = h.next()? {
+                match (f, v) {
+                    (3, Val::Varint(x)) => meta.timestamp = x as i64,
+                    (4, Val::Bytes(s)) => meta.feed_version = string(s),
+                    _ => {}
                 }
             }
-            (2, Val::Bytes(m)) => {
-                let mut e = Pb::new(m);
-                let mut deleted = false;
-                let mut journey = None;
-                while let Some((f, v)) = e.next()? {
-                    match (f, v) {
-                        (2, Val::Varint(x)) => deleted = x != 0,
-                        (3, Val::Bytes(tu)) => journey = Some(trip_update(tu, meta.timestamp)?),
-                        _ => {}
-                    }
-                }
-                if let (Some(j), false) = (journey, deleted) {
-                    meta.journeys += 1;
-                    sink(j);
+        }
+    }
+    let mut pb = Pb::new(&bytes);
+    while let Some((f, v)) = pb.next()? {
+        if let (2, Val::Bytes(m)) = (f, v) {
+            let (mut e, mut deleted, mut raw_tu) = (Pb::new(m), false, None);
+            while let Some((f, v)) = e.next()? {
+                match (f, v) {
+                    (2, Val::Varint(x)) => deleted = x != 0,
+                    (3, Val::Bytes(tu)) => raw_tu = Some(tu),
+                    _ => {}
                 }
             }
-            _ => {}
+            // Defer TripUpdate decode until `!deleted` so deleted entities are skipped without decoding.
+            if let (Some(tu), false) = (raw_tu, deleted) {
+                meta.journeys += 1;
+                sink(trip_update(tu, meta.timestamp)?);
+            }
         }
     }
     Ok(meta)
@@ -400,6 +400,27 @@ mod tests {
 
         let j = &js[2];
         assert!(j.cancelled && j.journey_ref.is_empty() && j.calls.is_empty());
+    }
+
+    /// Header placed after entities still supplies document timestamp and feed_version to every entity.
+    #[test]
+    fn the_header_after_the_entities() {
+        let (f, head) = (feed(), header(1_795_211_721, "20261118"));
+        let mut late = f[head.len()..].to_vec();
+        late.extend(&head);
+        let (meta, js) = parse(&late);
+        assert_eq!((meta.timestamp, meta.journeys, meta.feed_version.as_str()), (1_795_211_721, 3, "20261118"));
+        assert!(js.iter().all(|j| j.recorded_at == 1_795_211_721));
+    }
+
+    /// Deleted entities are skipped without decoding their `trip_update` payload (even if `is_deleted` comes last).
+    #[test]
+    fn deleted_entity_skips_trip_update_decode() {
+        let mut f = header(1_795_211_721, "20261118");
+        f.extend(msg(2, &[s(1, "del"), msg(3, &[vec![0xff, 0xff]]), i(2, 1)]));
+        let (meta, js) = parse(&f);
+        assert_eq!(meta.journeys, 0);
+        assert!(js.is_empty());
     }
 
     #[test]
