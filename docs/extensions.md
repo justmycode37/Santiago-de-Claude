@@ -61,9 +61,12 @@ src/extensions/
   at once when the address asks for more than the map (a link, a layer open before a reload) and on the first touch
   or key press, so what is opened next has their buttons.
 - **What is saved**: `app-extensions` in localStorage, `{ v: 1, on: { <id>: true | false } }` (installed; on or off).
-  The first start on a device writes it: a device that had used the app before the add-ons (`onboarding` is `done`)
-  gets all of them, so nobody loses a feature; a new device gets none until it picks them. An add-on's own settings
-  stay in the app's settings (`app-settings`) or under `ext:<id>:<key>` (`ctx.storage`), and stay when it is removed.
+  A new device has it written empty by the first-visit script in the `<head>` (`src/inline/first-visit.ts`), at its
+  very first load: it starts [lean](#lean-by-default) and nothing is downloaded. Without it (a device from before the
+  add-ons existed: `onboarding` is `done`, or settings, language, location or theme are kept) the first start writes
+  all of them, so nobody loses a feature. A device that has it kept is never given or denied add-ons by any of this.
+  An add-on's own settings stay in the app's settings (`app-settings`) or under `ext:<id>:<key>` (`ctx.storage`), and
+  stay when it is removed.
 - **Links**: a manifest's `links` (`'#event/'`) are page addresses it answers; while it is not on, opening one says
   which add-on it needs and opens Settings › Add-ons.
 - **Back**: whatever an add-on opens over the map is a layer of the page's one Back stack: `ctx.layer(kind, spec)`
@@ -71,6 +74,48 @@ src/extensions/
   a reload. Both go away when the add-on is switched off ([back.md](back.md)).
 - **Other add-ons**: `ctx.isOn(id)` says whether another add-on is on and running now (with both on, the ski and bike
   rows keep to their season: [ski.md](ski.md)).
+
+## Lean by default
+
+A new device starts with the core: where you are, when it leaves, how you get there. No add-on is installed, so none
+of their code or data is downloaded (events alone are ~600 kB), and what else
+could bury the core is already off or out of the way: live vehicles on the map are off (`liveVehicles`; a journey shows
+its own vehicle), the 3D stations and buildings of the tilted map draw only once the map is tilted (a double tap), and
+Settings › Events and places has only events, toilets and water on, which draw nothing until the add-ons that own
+them are on. The departures of the nearest stop (`nearbyOnOpen`) are core and stay.
+
+Who counts as new is `src/first-visit-rule.ts` (tested in `tools/test_lean.mts`): the first load of a device with none
+of `app-settings`, `app-language`, `lastLocation`, `theme`, `event-preferences` and no `onboarding`. The rule is the
+one place that decides it, for the `<head>` script and for the host's first start. (Before, the host asked "is the
+introduction done?" at its first start, which comes after the first map view: a new visitor who got through the
+introduction first was given every add-on.)
+
+### Suggestions
+
+Where an add-on fits what you are doing, one small card offers it: **Get** (the host's `install()`: downloads,
+installs, switches on), **Not now**, **Never**, ✕. `suggest.ts` has the rules and what is kept (no page, tested in
+`tools/test_suggest.mts`), `suggest-ui.ts` the card (`suggest.css`) and where each context is seen; core contributes to
+`journey.planned` and `platform.views` for it as an add-on would, and `startSuggestions()` runs once the add-ons have
+started.
+
+| Add-on | Offered when |
+| --- | --- |
+| 3D stations | a planned journey changes in a modelled station, or the board of one opens |
+| Ski areas | the map is at zoom 13 or closer in a ski area (`ski/areas.json`), December to April |
+| Mountain biking | the same in a bike area (`mtb/areas.json`), May to November |
+| Hiking | Enter is pressed in the search with a hike word (hike, trail, Wanderung, randonnée, sentiero…) |
+| Fare optimizer | after 4 journeys planned (each destination counts once in a row) |
+| AR camera | a trip is followed on a phone (coarse pointer; needs a camera) with 6 minutes or more before the next ride |
+| Community events | "New to Switzerland" is switched on |
+
+- At most **one a visit**, and none on the visit the introduction was shown on, while it is open, or at a critical
+  moment of a followed trip (on a ride, or a ride leaving in under 6 minutes). Never for an add-on that is installed
+  (on or off) or that this device cannot run.
+- **Not now** leaves that add-on alone for 2 weeks. **Never** stops it for good. The ✕ is Not now the first time and
+  Never the second; a card left alone for 20 seconds counts as a ✕. The card stays while a finger or the focus is on it.
+- Kept in `suggestions` (`{ v: 1, notes: { <id>: { until?, never?, x? } }, planned }`; `planned` counts journeys for
+  the fare optimizer). Reset all settings leaves it.
+- Settings › Add-ons still lists everything, and switches or removes what Get installed.
 
 ## The Kante engine
 
@@ -114,4 +159,5 @@ failed. `src/lazy.ts` also takes an HTML answer for a script as a 404, for serve
    that owns that place draw `SLOTS.render(name, …)` (and draw again on `SLOTS.onChange(name, …)`).
 
 `npm test` runs `tools/test_extensions.mts` (the host: Get, off and on, failures, switching off while starting, what
-the device and the engine must have, storage that throws).
+the device and the engine must have, storage that throws), `tools/test_lean.mts` (who is a new device) and
+`tools/test_suggest.mts` (the suggestions).

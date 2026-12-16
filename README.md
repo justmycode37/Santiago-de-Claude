@@ -17,7 +17,7 @@ A Swiss community event map and public transport journey planner. Team project f
 - **Events & amenities** (add-ons): Shows community events alongside public toilets, amenities and local places (restaurants, shops, benches, …) across Switzerland ([details](docs/places-data.md#on-the-map)).
 - **Hiking** (add-on): Switzerland's signed hiking routes (SchweizMobil via swisstopo) and your own GPX hikes, each with its trail on the map, distance, climb, walking time and height profile, and the journey to its start ([details](docs/hiking.md)).
 - **AR camera** (add-on): one **AR** button per journey that travels with you: it finds the stop and vehicle of your next ride, says where to get off, and points the last walk to the door, using sign OCR, vehicle display reading, GPS and compass (requires HTTPS on phones). Details: [docs/ar.md](docs/ar.md), [docs/scan.md](docs/scan.md).
-- **First-visit introduction**: A welcome page, a short demo journey on the map and two questions (walking speed, access needs) before the map; details and status in [docs/onboarding.md](docs/onboarding.md).
+- **First-visit introduction**: A welcome page and a short demo journey on the map, then the map; a new device starts with no add-ons (they are suggested where they fit) and is asked its walking speed and access needs after its first journey search; details and status in [docs/onboarding.md](docs/onboarding.md).
 - **Multilingual UI**: Settings › **Language** translates the interface into any of Google Translate's 249 languages; German, French and Italian use the app's own Swiss wording.
 
 ## Getting started
