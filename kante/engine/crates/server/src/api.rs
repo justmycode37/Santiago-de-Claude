@@ -67,6 +67,10 @@ pub fn features(app: &App) -> Vec<&'static str> {
     if sources.iter().any(|s| s == "pictures") {
         f.push("search-pictures");
     }
+    // Web Push: the engine has a VAPID key (push.rs; `kante vapid`)
+    if app.push_key.get().is_some() {
+        f.push("push");
+    }
     f
 }
 
@@ -92,6 +96,7 @@ pub fn meta_of(app: &App) -> model::MetaResponse {
         attribution: vec!["Timetable and real-time data: opentransportdata.swiss", "Walking network: © OpenStreetMap contributors (ODbL)", "Base map and heights: © swisstopo"],
         commit: BUILD_COMMIT,
         release: release(),
+        push_key: app.push_key.get().cloned(),
     }
 }
 

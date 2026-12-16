@@ -106,6 +106,9 @@ fn main() -> Result<()> {
 fn features(args: &Args) -> Result<()> {
     let app = state::App::load(&args.data_dir())?;
     occupancy::load_now(&app);
+    if let Some(v) = push::vapid_of(&args.data_dir()) {
+        let _ = app.push_key.set(v.public_key().to_string());
+    }
     println!("features={}", api::features(&app).join(","));
     Ok(())
 }
@@ -162,7 +165,14 @@ const IDLE_SCRATCH_S: u64 = 60;
 
 fn serve(args: &Args) -> Result<()> {
     let data = args.data_dir();
-    let app = Arc::new(state::App::load(&data)?);
+    let app = state::App::load(&data)?;
+    // Web Push (push.rs): with the engine's VAPID key, GetMeta lists "push" and its key
+    let push = push::Push::open(&data);
+    if let Some(k) = push.key() {
+        let _ = app.push_key.set(k.to_string());
+    }
+    let app = Arc::new(app);
+    push.start(app.clone());
     live::start(app.clone());
     profiles::start(app.clone());
     occupancy::start(app.clone());
@@ -206,7 +216,7 @@ fn serve(args: &Args) -> Result<()> {
         use tower_http::services::ServeDir;
         let stopping = app.shutdown.clone();
         // The API (kante/proto) over gRPC and gRPC-Web (browsers), on the same address as the app's files
-        let grpc = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
+        let grpc = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone(), push)).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
         let mut router = shares::routes(shares).merge(grpc).merge(gone_json_api());
         if app_dir.join("index.html").exists() {
             // Single-page app: an unknown page address falls back to index.html, but a missing file (a script, a

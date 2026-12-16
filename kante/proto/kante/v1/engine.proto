@@ -71,6 +71,14 @@ service Engine {
   rpc SaveShare(SharedJourney) returns (SaveShareResponse);
   // A kept shared journey, as it was sent (NOT_FOUND: none, or no more).
   rpc GetShare(GetShareRequest) returns (SharedJourney);
+
+  // Web Push (meta feature "push", with Meta.push_key; docs/notifications.md): the engine watches a trip for a browser
+  // and sends it notifications: time to leave, your stop next, a delay, a platform change, a cancellation. One trip per
+  // subscription: watching another replaces it. FAILED_PRECONDITION without the feature, RESOURCE_EXHAUSTED when the
+  // engine watches as many as it may.
+  rpc WatchTrip(WatchTripRequest) returns (WatchTripResponse);
+  // The subscription's watch taken back (following ended, the bell off); OK when there is none.
+  rpc UnwatchTrip(UnwatchTripRequest) returns (UnwatchTripResponse);
 }
 
 // ------------------------------------------------------------------ common
@@ -1411,7 +1419,8 @@ message Meta {
   // "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up",
   // "situations" (`Situations`, and alerts on departures and rides: whether the engine has the feed is
   // `SituationsResponse.available` and RealtimeMeta's FEED_SIRI_SX), and, only when their data loaded, "search-tags", "reverse-poi",
-  // "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
+  // "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare", "push" (WatchTrip; its key
+  // is `push_key`)): names, as add-ons and the app ask
   // for them (src/extensions/api.ts).
   repeated string features = 6;
   Counts counts = 7;
@@ -1420,6 +1429,9 @@ message Meta {
   optional string commit = 9;
   // The release this process runs from: the name of the folder its executable is in.
   optional string release = 10;
+  // The engine's VAPID public key (base64url, an uncompressed P-256 point): what a browser subscribes to push messages
+  // with (PushManager.subscribe's applicationServerKey). Absent when the engine sends none (no "push" feature).
+  optional string push_key = 11;
 }
 
 enum Feed {
@@ -1508,3 +1520,71 @@ message SaveShareResponse {
 message GetShareRequest {
   string id = 1;
 }
+
+// ------------------------------------------------------------------ push notifications
+
+// A browser's push subscription, as its PushSubscription gives it: the endpoint, and the keys getKey('p256dh') and
+// getKey('auth') in base64url. Only the browsers' own push services are taken (docs/notifications.md).
+message PushSubscription {
+  string endpoint = 1;
+  string p256dh = 2;
+  string auth = 3;
+}
+
+// One ride of the watched trip, as the app shows it.
+message WatchedRide {
+  string trip_id = 1;
+  // The operating day, "2026-11-21".
+  string service_date = 2;
+  // The calls where it is boarded and left (StopCall.seq).
+  uint32 from_seq = 3;
+  uint32 to_seq = 4;
+  // The words of the notifications: the line ("IC 6"), the stops where it is boarded and left.
+  string line = 5;
+  string from_name = 6;
+  string to_name = 7;
+  // The platform (or bay, pier) shown where it is boarded, and which of them it is: a change from it is news.
+  string platform = 8;
+  QuayNoun noun = 9;
+  // The departure's delay shown, minutes: a delay that grows from it is news.
+  int32 delay_min = 10;
+  // Its departure and arrival as shown (Unix seconds): what the engine goes by for a trip it has no live data of.
+  uint32 dep = 11;
+  uint32 arr = 12;
+}
+
+message WatchTripRequest {
+  PushSubscription subscription = 1;
+  // At least one, at most 8, in order.
+  repeated WatchedRide rides = 2;
+  // The bell: "time to leave" this many seconds before the first ride leaves (the walk to it), a minute early.
+  // Absent: no reminder to leave.
+  optional uint32 leave_before_s = 3;
+  // "Your stop next" as each ride leaves the stop before the one it is left at (two minutes before it arrives when
+  // there is none between).
+  bool alight = 4;
+  // A ride cancelled, leaving from another platform, or leaving `delay_min` minutes late or more.
+  bool changes = 5;
+  // How late a departure is said (default 5 minutes).
+  optional uint32 delay_min = 6;
+  // The language of the notifications: "en", "de", "fr" or "it" (anything else: English).
+  string lang = 7;
+  // Where the trip goes, as the app shows it: the notifications' title while under way.
+  string destination = 8;
+  // What a tap on a notification opens, after the app's own address: "#r=…" (the journey's link). At most 2 kB.
+  string link = 9;
+}
+
+message WatchTripResponse {
+  // The watch's id: each message names it (its notifications replace each other).
+  string id = 1;
+  // When the engine stops watching by itself (Unix seconds): an hour after the last ride arrives.
+  uint32 expires_at = 2;
+}
+
+message UnwatchTripRequest {
+  // The subscription's endpoint (only who has it can take its watch back).
+  string endpoint = 1;
+}
+
+message UnwatchTripResponse {}

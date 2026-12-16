@@ -513,6 +513,8 @@ pub struct MetaResponse {
     /// release into a folder of its own, also the same commit again when the data is refreshed); null if the
     /// executable's path cannot be read.
     pub release: Option<String>,
+    /// The VAPID public key browsers subscribe to push messages with; None without Web Push (`push.rs`).
+    pub push_key: Option<String>,
 }
 
 #[derive(Clone, Default)]
