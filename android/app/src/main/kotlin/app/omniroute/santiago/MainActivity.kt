@@ -17,12 +17,13 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.incoming.sharedIn
 import app.omniroute.santiago.incoming.sharedInApprovedLink
 import app.omniroute.santiago.i18n.AppLocalization
-import app.omniroute.santiago.fares.recordTrip
 import app.omniroute.santiago.sharing.readShareLink
 import app.omniroute.santiago.system.Position
 import app.omniroute.santiago.system.hasLocation
@@ -34,7 +35,9 @@ import app.omniroute.santiago.ui.SantiagoTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private val model by viewModels<Planner>()
+    private val model by viewModels<Planner> {
+        viewModelFactory { initializer { Planner(application) } }
+    }
     private val position by lazy { Position(this, model::position, ::rawFix) { angle -> model.heading = angle } }
     private fun rawFix(location: android.location.Location) {
         Follow.onLocation(location)
@@ -256,8 +259,6 @@ class MainActivity : ComponentActivity() {
                 runCatching { startActivity(chooser) }.onFailure { model.tell("Sharing is unavailable") }
             }
             is Effect.Follow -> {
-                if (model.settings.addons["fares"] == true && model.settings.prefs.fareTracking)
-                    recordTrip(this, effect.journey, effect.from, effect.to)
                 if (forgetDeparture()) model.reminderRevision++
                 Follow.start(this, effect.journey, effect.from.name, effect.to.name,
                     model.travelOptions ?: model.settings.prefs.options())

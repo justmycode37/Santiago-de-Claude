@@ -74,7 +74,7 @@ internal object ClassicStorage {
           try {
             if (location.origin !== 'https://localhost') return null;
             window.before = Object.create(null);
-            for (const key of ${JSONArray(sharedKeys)}) before[key] = localStorage.getItem(key);
+            for (const key of ${JSONArray(readKeys)}) before[key] = localStorage.getItem(key);
             window.wire = JSON.stringify(before);
             window.patch = '';
             return wire.length;
@@ -87,19 +87,30 @@ internal object ClassicStorage {
         val buffer = StringBuilder(size)
         while (buffer.length < size) {
             val i = buffer.length
-            val encoded = js("({part:wire.slice($i,${i + CHUNK})})") ?: return null
+            // Never end a part inside a surrogate pair: WebView's result
+            // conversion would turn each half into U+FFFD and corrupt emoji
+            // in place names, hike names or notes.
+            val encoded = js(chunkScript(i)) ?: return null
             val part = JSONObject(encoded).getString("part")
             if (part.isEmpty()) return null
             buffer.append(part)
         }
         return withContext(Dispatchers.Default) {
             val obj = JSONObject(buffer.toString())
-            sharedKeys.associateWith { key ->
+            readKeys.filter { it in sharedKeys || obj.has(it) }.associateWith { key ->
                 require(obj.has(key))
                 if (obj.isNull(key)) null else obj.getString(key)
             }
         }
     }
+
+    internal fun chunkScript(start: Int) = """
+        (() => {
+          let end = Math.min($start + $CHUNK, wire.length);
+          if (end < wire.length && end > $start + 1 && (wire.charCodeAt(end - 1) & 0xFC00) === 0xD800) end--;
+          return {part: wire.slice($start, end)};
+        })()
+    """.trimIndent()
 
     // Test and commit in the same JavaScript turn. A full quota or an edit in
     // another WebView must leave the old records in place. Removing all edited
@@ -125,7 +136,7 @@ internal object ClassicStorage {
     """.trimIndent()
 
     private suspend fun WebView.writePatch(patch: Map<String, String?>): Boolean {
-        require(sharedKeys.containsAll(patch.keys))
+        require(readKeys.containsAll(patch.keys))
         val text = withContext(Dispatchers.Default) {
             JSONObject().apply { patch.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }.toString()
         }

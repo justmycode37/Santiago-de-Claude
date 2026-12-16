@@ -37,11 +37,19 @@ internal class SportsStore(private val prefs: SharedPreferences?) {
     fun setUseMine(sport: Sport, on: Boolean) = setBool("${sport.folder}.mine", on)
 
     /** What was measured, as JSON (SpeedTrack.toJson): sums per day and kind, no track. */
-    fun history(sport: Sport): String? = prefs?.getString("${sport.folder}.history", null) ?: memory["${sport.folder}.history"] as? String
+    fun history(sport: Sport): String? {
+        val key = "${sport.folder}.history"
+        // Another screen can delete a measurement. With persisted storage, a missing
+        // entry is authoritative and must not resurrect a value from an older instance.
+        return if (prefs != null) prefs.getString(key, null) else memory[key] as? String
+    }
 
     fun setHistory(sport: Sport, json: String?) {
-        if (json == null) memory.remove("${sport.folder}.history") else memory["${sport.folder}.history"] = json
-        prefs?.edit()?.apply { if (json == null) remove("${sport.folder}.history") else putString("${sport.folder}.history", json) }?.apply()
+        if (prefs == null) {
+            if (json == null) memory.remove("${sport.folder}.history") else memory["${sport.folder}.history"] = json
+            return
+        }
+        prefs.edit().apply { if (json == null) remove("${sport.folder}.history") else putString("${sport.folder}.history", json) }.apply()
     }
 
     private fun bool(key: String): Boolean = prefs?.getBoolean(key, false) ?: (memory[key] as? Boolean ?: false)

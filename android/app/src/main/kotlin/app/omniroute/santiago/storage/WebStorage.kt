@@ -16,14 +16,24 @@ internal class WebStorage(context: Context) {
     private val prefs = context.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
     private val extras = ExtensionStorage(context.applicationContext)
     private val syncLock = Mutex()
+    // Held only around in-memory preference edits, so a native write on the
+    // main thread can never fall between the re-check and the commit of an
+    // import running on the IO pool.
+    private val writeLock = Any()
 
-    val needsImport get() = prefs.getInt("bridgeVersion", 0) != VERSION || prefs.getBoolean("visiting", false)
+    /** A record that keeps failing (for example an oversized add-on file) must
+     * not cost a WebView and an error on every launch. Leaving Classic again,
+     * or the next app version, retries it. Nothing is removed on either side. */
+    val needsImport get() = (prefs.getInt("bridgeVersion", 0) != VERSION || prefs.getBoolean("visiting", false)) &&
+        prefs.getInt(FAILURES, 0) < MAX_AUTOMATIC_RETRIES
     operator fun get(key: String): String? = prefs.getString(key, null)
 
     operator fun set(key: String, value: String?) {
         require(key in standardKeys)
-        if (get(key) == value) return
-        prefs.edit().putString(key, value).putBoolean("changed:$key", true).apply()
+        synchronized(writeLock) {
+            if (get(key) == value) return
+            prefs.edit().putString(key, value).putBoolean("changed:$key", true).apply()
+        }
     }
 
     fun json(key: String) = get(key)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
@@ -32,7 +42,7 @@ internal class WebStorage(context: Context) {
         syncLock.withLock {
             // If launching Classic succeeds but the import/export fails, returning
             // must still retry the read, including after process death.
-            if (enteringWeb) prefs.edit().putBoolean("visiting", true).apply()
+            if (enteringWeb) prefs.edit().putBoolean("visiting", true).remove(FAILURES).apply()
             try {
                 ClassicStorage.exchange(context) { web, commit -> reconcile(web, enteringWeb, commit) }
             } catch (e: CancellationException) {
@@ -54,11 +64,12 @@ internal class WebStorage(context: Context) {
      * fix, saved place or settings change cannot be replaced by a stale read.
      */
     internal suspend fun reconcile(
-        web: Map<String, String?>,
+        snapshot: Map<String, String?>,
         enteringWeb: Boolean,
         commit: suspend (Map<String, String?>) -> Boolean,
     ): Boolean {
-        if (!web.keys.containsAll(sharedKeys)) return false
+        if (!snapshot.keys.containsAll(sharedKeys)) return false
+        val web = classicView(snapshot)
         var complete = true
         val resolved = withContext(Dispatchers.IO) {
             sharedKeys.mapNotNull { key ->
@@ -80,39 +91,60 @@ internal class WebStorage(context: Context) {
             }
         }
         val patch = if (enteringWeb) resolved.filter { it.export }.associate { it.key to it.after } else emptyMap()
-        if (patch.isNotEmpty() && !commit(patch)) return false
+        // Classic clears both MTB history keys. Otherwise it would show the
+        // first version's rides again after a native delete.
+        val legacyCleanup = if (patch.containsKey("ext:mtb:history2") && patch["ext:mtb:history2"] == null &&
+            snapshot[LEGACY_MTB_HISTORY] != null) mapOf(LEGACY_MTB_HISTORY to null) else emptyMap()
+        if (patch.isNotEmpty() && !commit(patch + legacyCleanup)) return false
         return withContext(Dispatchers.IO) {
-            val edit = prefs.edit()
             // Some settings share one backing value (MTB speed and climb).
             // Check for intervening writes before applying any changes.
             val safe = resolved.filter { item ->
-                val same = runCatching { read(item.key) == item.before }.getOrDefault(false)
-                if (!same) complete = false
-                same
+                item.key in standardKeys || runCatching { read(item.key) == item.before }.getOrDefault(false)
+                    .also { if (!it) complete = false }
             }
-            for ((key, before, next, export) in safe) {
+            // Add-on stores are separate files: write them first. If the
+            // process dies here, their changed fingerprint makes the next
+            // run keep (and, if needed, export) the value just written.
+            val stored = HashMap<String, String?>()
+            for ((key, before, next) in safe) {
+                if (key !in extensionKeys) continue
                 try {
-                    if (before != next && key in extensionKeys) extras.write(key, next)
+                    if (before != next) extras.write(key, next)
+                    stored[key] = extras.read(key)
                 } catch (_: Exception) {
                     complete = false
-                    continue
                 }
-                if (key in standardKeys) {
-                    if (before != get(key)) continue
-                    if (before != next) edit.putString(key, next)
-                }
-                val webValue = if (key in patch) next else web[key]
-                edit.putString("classic:$key", webValue.fingerprint())
-                val stored = if (key in extensionKeys) extras.read(key) else next
-                edit.putString("local:$key", stored.fingerprint())
-                if (export && key !in patch) edit.putBoolean("changed:$key", true)
-                else edit.remove("changed:$key")
             }
-            edit.putBoolean("visiting", enteringWeb || !complete)
-            if (complete) edit.putInt("bridgeVersion", VERSION)
-            edit.commit() && complete
+            synchronized(writeLock) {
+                val edit = prefs.edit()
+                for ((key, before, next, export) in safe) {
+                    if (key in extensionKeys && key !in stored) continue
+                    if (key in standardKeys) {
+                        if (before != get(key)) {
+                            complete = false
+                            continue
+                        }
+                        if (before != next) edit.putString(key, next)
+                    }
+                    val webValue = if (key in patch) next else web[key]
+                    edit.putString("classic:$key", webValue.fingerprint())
+                    edit.putString("local:$key", (if (key in extensionKeys) stored[key] else next).fingerprint())
+                    if (export && key !in patch) edit.putBoolean("changed:$key", true)
+                    else edit.remove("changed:$key")
+                }
+                edit.putBoolean("visiting", enteringWeb || !complete)
+                if (complete) edit.putInt("bridgeVersion", VERSION).remove(FAILURES)
+                else if (!enteringWeb) edit.putInt(FAILURES, prefs.getInt(FAILURES, 0) + 1)
+                edit.commit() && complete
+            }
         }
     }
 
-    private companion object { const val VERSION = 3 }
+    private companion object {
+        const val VERSION = 3
+        const val MAX_AUTOMATIC_RETRIES = 3
+        // Per version: an update that can read more must try again.
+        const val FAILURES = "importFailures:$VERSION"
+    }
 }

@@ -1,0 +1,115 @@
+package app.omniroute.santiago.storage
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.hiking.FileHikeStore
+import app.omniroute.santiago.sports.Sport
+import app.omniroute.santiago.sports.SportsStore
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SettingsLibraryTest {
+    private val app: Context get() = ApplicationProvider.getApplicationContext()
+    private val base get() = sharedKeys.associateWith { null as String? }
+    private val places = """{"v":1,"items":[{"id":"h1","role":"home","t":1,"p":{"title":"Home","ll":[7.44,46.95]}}]}"""
+
+    @Test fun resetKeepsLibraryLanguageIntroAndAddonsButClearsSettings() {
+        val db = WebStorage(app)
+        db["saved-places-v1"] = places
+        db["onboarding"] = "done"
+        db["app-language"] = "de"
+        db["theme"] = "dark"
+        db["timeMode"] = "arr"
+        db["app-extensions"] = """{"v":1,"on":{"ski":true}}"""
+        db["app-settings"] = Preferences(wheelchair = true, walkKmh = 3.0).encode().toString()
+        val settings = Settings(db).apply { load() }
+        assertTrue(settings.prefs.wheelchair)
+        settings.reset()
+        assertEquals(Preferences(), settings.prefs)
+        assertEquals(places, db["saved-places-v1"])
+        assertEquals("done", db["onboarding"])
+        assertEquals("de", db["app-language"])
+        assertNull(db["theme"])
+        assertNull(db["timeMode"])
+        val reloaded = Settings(db).apply { load() }
+        assertTrue(reloaded.onboarded)
+        assertEquals(mapOf("ski" to true), reloaded.addons)
+        assertEquals(Preferences(), reloaded.prefs)
+        assertEquals(1, Library(db).apply { load() }.places.size)
+    }
+
+    @Test fun startedIntroStaysUnfinishedAndOldEventTagsCarryOver() {
+        val db = WebStorage(app)
+        db["onboarding"] = "started"
+        db["lastLocation"] = "[7.44,46.95]"
+        assertFalse(Settings(db).apply { load() }.onboarded)
+        db["onboarding"] = null
+        db["event-preferences"] = """["women","language","junk"]"""
+        val settings = Settings(db).apply { load() }
+        assertTrue(settings.onboarded)
+        assertTrue(settings.prefs.women && settings.prefs.newcomer)
+        assertFalse(settings.prefs.lowVision)
+        // Once settings exist, the old tags are not read again (as on the web).
+        db["app-settings"] = Preferences().encode().toString()
+        assertFalse(Settings(db).apply { load() }.prefs.women)
+    }
+
+    @Test fun unreadableUpcomingJourneysSurviveEditsOfOtherJourneys() {
+        val db = WebStorage(app)
+        val future = System.currentTimeMillis() / 1000 + 86_400
+        db["saved-journeys-v1"] = JSONObject().put("v", 1).put("items", org.json.JSONArray()
+            .put(JSONObject().put("id", "newer").put("j", JSONObject().put("format", 9)).put("dep", future).put("arr", future))
+            .put(JSONObject().put("id", "gone").put("j", JSONObject()).put("dep", 1).put("arr", 2))).toString()
+        val library = Library(db).apply { load() }
+        assertTrue(library.trips.isEmpty())
+        library.removeTrip("missing")
+        val kept = db.json("saved-journeys-v1").getJSONArray("items")
+        assertEquals(1, kept.length())
+        assertEquals("newer", kept.getJSONObject(0).getString("id"))
+    }
+
+    @Test fun legacyMtbHistoryIsImportedOnceAndNotWrittenBack() = runBlocking {
+        val db = WebStorage(app)
+        val legacy = """{"2026-07-01":{"down2:-10":{"s":60,"m":300,"dz":-30,"top":25}}}"""
+        val web = base + (LEGACY_MTB_HISTORY to legacy)
+        assertTrue(db.reconcile(web, false) { error("read only") })
+        val history = JSONObject(SportsStore.of(app).history(Sport.BIKE)!!)
+        assertTrue(history.getJSONObject("2026-07-01").has("down2:-10"))
+        var sent: Map<String, String?>? = null
+        assertTrue(db.reconcile(web, true) { sent = it; true })
+        assertNull(sent)
+        // Deleting the rides natively clears both keys, so they cannot return.
+        SportsStore.of(app).setHistory(Sport.BIKE, null)
+        assertTrue(db.reconcile(web, true) { sent = it; true })
+        assertEquals(mapOf("ext:mtb:history2" to null, LEGACY_MTB_HISTORY to null), sent)
+    }
+
+    @Test fun oneMalformedHikeDoesNotBlockTheOthers() = runBlocking {
+        val db = WebStorage(app)
+        val hikes = """[{"name":"Bern","stretch":"","id":"g:b1","points":[[7.4,46.9],[7.5,47.1]]},
+            {"name":"Broken","stretch":"","id":"g:x","points":[[999,999]]}]"""
+        assertTrue(db.reconcile(base + (HIKES_KEY to hikes), false) { error("read only") })
+        assertEquals(listOf("Bern"), FileHikeStore(app).load().map { it.name })
+        assertFalse(db.needsImport)
+    }
+
+    @Test fun permanentlyUnreadableRecordStopsCostingEveryLaunchButKeepsTheRest() = runBlocking {
+        val db = WebStorage(app)
+        val web = base + mapOf(HIKES_KEY to "[{\"id\"", "app-language" to "fr")
+        repeat(3) {
+            assertTrue(db.needsImport)
+            assertFalse(db.reconcile(web, false) { error("read only") })
+        }
+        assertFalse(db.needsImport)
+        assertEquals("fr", db["app-language"])
+        // The Classic value was only read, never cleared, so a later visit retries it.
+        assertTrue(FileHikeStore(app).load().isEmpty())
+    }
+}

@@ -135,14 +135,26 @@ internal class Library(private val storage: WebStorage) {
         refreshTrips()
     }
 
+    // Upcoming journeys this version cannot read (for example one saved by a
+    // newer Classic). They are not shown, but saving or removing another
+    // journey must not erase them from the shared list.
+    private var unreadTrips: List<JSONObject> = emptyList()
+
     fun refreshTrips(now: Long = EngineClock.nowMs()) {
+        val unread = mutableListOf<JSONObject>()
         trips = items(tripsKey).mapNotNull { o ->
             val end = o.optInt("arr")
             if (end.toLong() + 7200 <= now / 1000) return@mapNotNull null
             val share = o.optJSONObject("j")?.let { runCatching { parseShareJson(it) }.getOrNull() }
-                ?: return@mapNotNull null
+            if (share == null) {
+                if (o.optString("id").isNotBlank() && o.has("j")) unread += o
+                return@mapNotNull null
+            }
             SavedTrip(o.optString("id"), share, o.optInt("dep"), end, o.optLong("t"))
-        }.distinctBy { it.id }.sortedBy { it.dep }.take(20)
+        }.distinctBy { it.id }.sortedBy { it.dep }.take(MAX_TRIPS)
+        val shown = trips.mapTo(mutableSetOf()) { it.id }
+        unreadTrips = unread.distinctBy { it.optString("id") }.filter { it.optString("id") !in shown }
+            .take((MAX_TRIPS - trips.size).coerceAtLeast(0))
     }
 
     fun savePlace(place: Place, role: String, name: String = ""): Boolean {
@@ -176,7 +188,7 @@ internal class Library(private val storage: WebStorage) {
 
     fun saveTrip(share: SharedJourney, dep: Int, arr: Int): Boolean {
         refreshTrips()
-        if (share.rides.isEmpty() || trips.size >= 20 || arr.toLong() + 7200 <= EngineClock.nowMs() / 1000 ||
+        if (share.rides.isEmpty() || trips.size + unreadTrips.size >= MAX_TRIPS || arr.toLong() + 7200 <= EngineClock.nowMs() / 1000 ||
             findTrip(share) != null) return false
         saveTrips(trips + SavedTrip(newId(), share, dep, arr, System.currentTimeMillis()))
         return true
@@ -189,7 +201,7 @@ internal class Library(private val storage: WebStorage) {
         write(tripsKey, trips.map {
             JSONObject().put("id", it.id).put("j", shareJson(it.share))
                 .put("dep", it.dep).put("arr", it.arr).put("t", it.time)
-        })
+        } + unreadTrips)
     }
 
     fun remember(place: Place, origin: Place? = null) {
@@ -233,5 +245,6 @@ internal class Library(private val storage: WebStorage) {
 
     companion object {
         val roles = listOf("home", "work", "fav")
+        const val MAX_TRIPS = 20
     }
 }

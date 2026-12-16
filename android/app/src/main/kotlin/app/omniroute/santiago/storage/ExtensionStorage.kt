@@ -66,8 +66,12 @@ internal class ExtensionStorage(private val context: Context) {
             }
             HIKES_KEY -> {
                 require(raw == null || raw.length <= KEEP_CHARS)
+                // Classic drops a hike that is not whole and shows the rest.
+                // Do the same instead of rejecting every GPX in the list, but
+                // never treat unreadable text as an empty list.
+                val count = raw?.let { JSONArray(it).length() } ?: 0
                 val hikes = raw?.let(::parseHikesJson).orEmpty()
-                require(raw == null || hikes.size == JSONArray(raw).length())
+                require(count == 0 || hikes.isNotEmpty())
                 if (FileHikeStore(context).saveAll(hikes) != StorageWriteResult.Saved)
                     throw IOException("Could not store imported hikes")
             }

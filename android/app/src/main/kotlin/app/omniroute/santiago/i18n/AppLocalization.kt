@@ -583,14 +583,16 @@ object AppLocalization {
     private const val SHARED_LANG_KEY = "app-language"
 
     private val lock = Any()
-    @Volatile private var engineInstance: TranslationEngine? = null
+    private data class AppEngine(val context: Context, val engine: TranslationEngine)
+    @Volatile private var activeApp: AppEngine? = null
+    private val engineInstance get() = activeApp?.engine
 
     /** Returns or creates the process-wide [TranslationEngine], binding [Follow.translate] automatically. */
     fun engine(context: Context): TranslationEngine {
-        engineInstance?.let { return it }
+        val app = context.applicationContext
+        activeApp?.takeIf { it.context === app }?.let { return it.engine }
         return synchronized(lock) {
-            engineInstance ?: run {
-                val app = context.applicationContext
+            activeApp?.takeIf { it.context === app }?.engine ?: run {
                 val created = TranslationEngine(
                     assets = AndroidAssetSource(app),
                     store = SharedPrefsTranslationStore(app.getSharedPreferences(I18N_PREFS, Context.MODE_PRIVATE)),
@@ -600,7 +602,7 @@ object AppLocalization {
                     ?.takeIf { it.length in 2..16 }
                     ?: "en"
                 created.setLanguage(savedLang)
-                engineInstance = created
+                activeApp = AppEngine(app, created)
                 Follow.translate = ::translate
                 created
             }
