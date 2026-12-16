@@ -22,6 +22,8 @@ import { LAYERS, popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { showToast } from '../toast.ts';
 import { boardSeen, widgetButton } from './board-widget.ts';
+import { paintStar, pinButton, pinState, starButton } from './board-favourites.ts';
+import { FAV_STOPS, type FavStop } from '../favourite-stops.ts';
 import { viewChosen } from './location.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
@@ -284,6 +286,10 @@ export async function openPlatform(f: PlatformTap) {
   name.append(mk('b', null, st!.name), mk('small', null, kind));
   const head = mk('div', 'pf-head');
   head.append(dot, name);
+  // (your stops: the star keeps the stop; once it is kept, each departure has a pin for its line, board-favourites.ts;
+  // a change of either, here or in another tab, is heard below)
+  const star = starButton(String(f.properties.id), st!);
+  head.append(star);
   // (the Android app: a whole stop's departures as a widget on the home screen, board-widget.ts)
   const widget = whole ? widgetButton(String(f.properties.id), st!, () => last) : null;
   if (widget) head.append(widget);
@@ -320,6 +326,8 @@ export async function openPlatform(f: PlatformTap) {
   const movedAway = (d: BoardDeparture) => !!edgeKey && changed(d) && platformKey(d.plannedLabel) === edgeKey && !d.edges.includes(f.properties.i!);
   // how many rows: 6, and 6 more with each "Later departures" (the board holds the next hour or more)
   let limit = BOARD_ROWS, last: BoardDeparture[] = [];
+  // the stop as kept, read once for each drawing (the 5 s tick draws too): pins come from it, not from storage per row
+  let favNow: FavStop | null = null;
   const rowOf = (d: BoardDeparture, place: string) => {
     const li = mk('li');
     // a tap on a departure: its vehicle on the map, where it is now (vehicle-follow.ts)
@@ -343,6 +351,8 @@ export async function openPlatform(f: PlatformTap) {
     }
     row.addEventListener('click', (e) => { e.stopPropagation(); keepUnder(row); followFromBoard(d); });
     li.append(row);
+    const pin = pinButton(String(f.properties.id), favNow, d, row);
+    if (pin) li.append(pin);
     return li;
   };
   // (the board hidden under the vehicle followed, and how it comes back: the map where it was, the departures asked
@@ -367,6 +377,7 @@ export async function openPlatform(f: PlatformTap) {
   // true: the board has changed (its card may be taller or shorter now)
   const draw = (board: BoardDeparture[]): boolean => {
     last = board;
+    favNow = FAV_STOPS.get(String(f.properties.id));
     const all = board.filter((d) => d.time >= nowMs()); // (one that has left goes, while the card stays open too)
     const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!) || movedAway(d));
     const pool = here.length ? here : all, rows = pool.slice(0, limit);
@@ -374,7 +385,7 @@ export async function openPlatform(f: PlatformTap) {
     // each row's platform: on the board of a whole stop or of other platforms, and where it is not the one tapped
     const placeOf = (d: BoardDeparture) => (d.label && (whole || !here.length || platformKey(d.label) !== edgeKey || changed(d)) ? d.label : '');
     // (the same rows again, as the board asked afresh mostly is: left as they are)
-    const sigs = rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), changed(d)].join(' '));
+    const sigs = rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), changed(d), pinState(favNow, d)].join(' '));
     const sig = text + sigs.join('|') + (pool.length > limit ? '+' : '');
     if (sig === drawn) return false;
     drawn = sig;
@@ -384,6 +395,7 @@ export async function openPlatform(f: PlatformTap) {
     const active = list.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const buttons = () => [...list.querySelectorAll<HTMLElement>('button')];
     const activeAt = active ? buttons().indexOf(active) : -1;
+    const activePin = !!active?.classList.contains('pf-pin'); // (a pin pressed redraws its row: the focus stays on its pin)
     const activeKey = active && ([...shown].find(([, r]) => r.li.contains(active))?.[0] ?? (active.closest('.pf-later') ? 'later' : null));
     const next = new Map<string, { li: HTMLElement; sig: string }>();
     const lis = rows.map((d, i) => {
@@ -400,7 +412,7 @@ export async function openPlatform(f: PlatformTap) {
     for (const c of [...list.children]) if (!lis.includes(c as HTMLElement)) c.remove();
     lis.forEach((li, i) => { if (list.children[i] !== li) list.insertBefore(li, list.children[i] ?? null); });
     if (active && document.activeElement !== active) {
-      const again = activeKey === 'later' ? list.querySelector<HTMLElement>('.pf-later-btn') : activeKey && next.get(activeKey)?.li.querySelector('button');
+      const again = activeKey === 'later' ? list.querySelector<HTMLElement>('.pf-later-btn') : activeKey && next.get(activeKey)?.li.querySelector<HTMLElement>(activePin ? '.pf-pin' : 'button');
       const all = buttons();
       (again || all[Math.min(activeAt, all.length - 1)])?.focus({ preventScroll: true });
     }
@@ -553,7 +565,16 @@ export async function openPlatform(f: PlatformTap) {
     if (!document.hidden && drawn && draw(last)) { platformPopup.setLngLat(edge.ll); keepOnScreen(false); }
   }, 5000);
   const timer = window.setInterval(refresh, REFRESH_MS);
+  // (the stop starred or a line pinned in another tab, or from the search's list: the star and the pins follow)
+  const offFav = FAV_STOPS.KEY.onChange(() => {
+    if (req !== popup.req || !platformPopup.isOpen()) return;
+    paintStar(star, String(f.properties.id));
+    if (!drawn) return; // (no departures on show yet: the first answer draws them with the pins)
+    drawn = '';
+    if (draw(last)) { platformPopup.setLngLat(edge.ll); keepOnScreen(false); }
+  });
   const stop = () => {
+    offFav();
     clearInterval(tick);
     clearInterval(timer);
     document.removeEventListener('visibilitychange', onShow);

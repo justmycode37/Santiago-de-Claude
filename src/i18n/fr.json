@@ -2535,5 +2535,21 @@
 "Very busy": "Très fréquenté",
 "expected": "prévu",
 "in 1st class": "en 1re classe",
-"about": "environ"
+"about": "environ",
+"Your stops": "Mes arrêts",
+"Remove from your stops": "Retirer de mes arrêts",
+"Save this stop": "Enregistrer cet arrêt",
+"Stop saved. Find it in the search.": "Arrêt enregistré. Vous le retrouvez dans la recherche.",
+"You can save up to {1} stops. Remove one in Settings.": "Vous pouvez enregistrer jusqu’à {1} arrêts. Supprimez-en un dans les réglages.",
+"Could not change your stops on this device.": "Vos arrêts n’ont pas pu être modifiés sur cet appareil.",
+"Pin this line to your stop": "Épingler cette ligne à l’arrêt",
+"Unpin this line": "Ne plus épingler cette ligne",
+"You can pin up to {1} lines at a stop.": "Vous pouvez épingler jusqu’à {1} lignes par arrêt.",
+"Pinned. Your stop shows only pinned lines in the search.": "Épinglée. Votre arrêt n’affiche que les lignes épinglées dans la recherche.",
+"Move up": "Monter",
+"Move down": "Descendre",
+"All lines": "Toutes les lignes",
+"Remove this stop from your stops?": "Retirer cet arrêt de vos arrêts?",
+"Stops you starred on a departure board, with their next departures in the search. Pin a line on the board to show only that one. Kept on this device.": "Les arrêts que vous avez marqués d’une étoile sur un tableau des départs, avec leurs prochains départs dans la recherche. Épinglez une ligne sur le tableau pour n’afficher qu’elle. Enregistrés sur cet appareil.",
+"This stop’s departures are not on the map.": "Les départs de cet arrêt ne sont pas sur la carte."
 }
