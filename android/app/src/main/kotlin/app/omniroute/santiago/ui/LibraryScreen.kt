@@ -1,5 +1,6 @@
 package app.omniroute.santiago.ui
 
+import app.omniroute.santiago.places.localizedPlaceDetail
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -70,7 +71,7 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
             items(library.places.filter { it.role == "fav" }) { record ->
                 Group {
                     Entry(record.label, Icons.Rounded.Star, record.place.name.takeIf { it != record.label }
-                        ?: record.place.detail, { model.choose(record.place, origin) }) {
+                        ?: localizedPlaceDetail(record.place.detail, currentTranslationSnapshot().language), { model.choose(record.place, origin) }) {
                         ActionIcon(Icons.Rounded.Edit, "Edit") { edit = record }
                     }
                 }

@@ -89,7 +89,7 @@ internal fun PlaceSheet(model: Planner, place: Place, modifier: Modifier = Modif
                 placeShareUrl(place)?.let { model.send(Effect.Share(place.name, it)) }
             }
         }
-        val summary = summaryLine(place.name, split.kind, info.cuisine, info.diet, info.stars,
+        val summary = summaryLine(place.name, localizedPlaceKind(split.kind, currentTranslationSnapshot().language), info.cuisine, info.diet, info.stars,
             distance?.let(::placeDistance).orEmpty())
         val line = summary.ifBlank { if (split.address.isBlank() && open == null) position else "" }
         if (line.isNotBlank()) Muted(line, Modifier.padding(horizontal = 18.dp))

@@ -29,6 +29,7 @@ import app.omniroute.santiago.community.CommunityLaunch
 import app.omniroute.santiago.community.searchCommunity
 import app.omniroute.santiago.storage.*
 import app.omniroute.santiago.ui.*
+import app.omniroute.santiago.places.localizedPlaceDetail
 import androidx.compose.ui.platform.LocalContext
 import kante.v1.Place
 import kante.v1.PlaceKind
@@ -266,7 +267,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                                     to != null -> to.name
                                     else -> tr(rec.label)
                                 }, if (rec.origin != null) Icons.Rounded.Route else Icons.Rounded.History,
-                                    if (rec.origin == null) to?.detail.orEmpty() else "",
+                                    if (rec.origin == null) localizedPlaceDetail(to?.detail.orEmpty(), language) else "",
                                     onClick = { model.startFromHistory(rec) }) {
                                     ActionIcon(Icons.Rounded.Close, "Remove") { library.forget(rec.id) }
                                 }
@@ -322,7 +323,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
                 if (typedHistory.isNotEmpty()) {
                     items(typedHistory, key = { "recent:" + it.id }) { rec ->
                         val to = rec.destination
-                        Entry(to?.displayName() ?: tr(rec.label), Icons.Rounded.History, to?.detail.orEmpty(),
+                        Entry(to?.displayName() ?: tr(rec.label), Icons.Rounded.History, localizedPlaceDetail(to?.detail.orEmpty(), language),
                             onClick = { model.startFromHistory(rec) }) {
                             if (to != null) FillIcon { fill(to) }
                         }
@@ -393,8 +394,9 @@ private fun FillIcon(action: () -> Unit) = ActionIcon(Icons.Rounded.NorthWest, "
 /** A result: its name, kind, distance, and on the right ↖ and the departures or details. */
 @Composable
 private fun ResultRow(place: Place, choose: () -> Unit, inspect: () -> Unit, fill: (() -> Unit)?) {
+    val language = currentTranslationSnapshot().language
     val description = buildList {
-        if (place.detail.isNotBlank() && place.detail != place.name) add(place.detail)
+        if (place.detail.isNotBlank() && place.detail != place.name) add(localizedPlaceDetail(place.detail, language))
         if (place.hasDistM()) add(distanceLabel(place.distM))
     }.joinToString(" \u00b7 ")
     Entry(place.displayName(), placeIcon(place), description, choose) {
