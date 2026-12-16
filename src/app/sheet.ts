@@ -53,6 +53,7 @@ const KICON = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   nav: '<path d="M12 3l7 17-7-4-7 4z" fill="currentColor"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  crowd: '<circle cx="9" cy="8" r="2.6"/><path d="M4 19c0-3.2 2.2-5 5-5s5 1.8 5 5"/><circle cx="17" cy="9" r="2.1"/><path d="M16.2 14.2c2.5-.2 4.3 1.4 4.3 4.3"/>',
   walk: '<circle cx="13" cy="4.5" r="1.7" fill="currentColor"/><path d="M9.5 21l2.2-6.2-2.4-2.6L10.6 8l3 3 3 .8M10.6 8L7.8 9.4 7 12.6M11.7 14.8l3.2 2.4.9 3.8"/>',
   tram: '<rect x="6" y="5.5" width="12" height="11.5" rx="3"/><path d="M6 11.5h12M9.5 20.5l1-3.5M14.5 20.5l-1-3.5M12 5.5V3M9 3h6"/><path d="M9.5 14.2h.01M14.5 14.2h.01" stroke-width="2.6"/>',
   bus: '<rect x="5" y="4" width="14" height="13" rx="3"/><path d="M5 11h14M8 17v2.5M16 17v2.5"/><path d="M8.6 14h.01M15.4 14h.01" stroke-width="2.6"/>',
