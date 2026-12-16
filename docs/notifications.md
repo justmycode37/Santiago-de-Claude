@@ -58,7 +58,8 @@ The engine says (`check` in `push.rs`):
   less the walk there).
 - **Get off next**: when the stop before yours is left, or 2 minutes before arriving on a ride with no stop
   between. Not for a ride you stay on board into the next (`WatchedRide.seated`).
-- **Cancelled**: a ride still ahead (until 2 minutes after its departure) is cancelled.
+- **Cancelled**: a ride still ahead (until 2 minutes after its departure) is cancelled. With the bell alone (not
+  following), the first ride's cancellation is said, instead of the reminder to leave for it.
 - **Another platform**: a ride not yet left departs from another platform than the one last said.
 - **Late**: a ride not yet left is late by the threshold or more; said again once the delay has grown by 2 minutes.
 

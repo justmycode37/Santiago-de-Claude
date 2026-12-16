@@ -358,6 +358,16 @@ pub fn check(w: &mut Watch, nows: &[RideNow], now: i64) -> Vec<Note> {
             }
         }
     }
+    // the bell alone (not following with the changes on): the first ride cancelled is said too, instead of the
+    // reminder to leave for it
+    if let (false, Some(_), false, Some(r0), Some(n0)) = (w.changes, w.leave_before_s, w.leave_said, w.rides.first_mut(), nows.first()) {
+        if !n0.cancelled {
+            r0.cancel_said = false;
+        } else if now < n0.dep + AHEAD_S && !r0.cancel_said {
+            r0.cancel_said = true;
+            notes.push(Note { rank: 4, title: wd.cancel_title.into(), body: fill(wd.cancel_body, &[("what", &what(r0, n0))]), ttl: ttl_until(n0.dep + AHEAD_S, now) });
+        }
+    }
     // (stayed on board into the next ride: not your stop)
     let through: Vec<bool> = (0..w.rides.len()).map(|i| w.rides.get(i + 1).is_some_and(|r| r.seated)).collect();
     for ((r, n), through) in w.rides.iter_mut().zip(nows).zip(through) {
@@ -892,6 +902,19 @@ mod tests {
         let a = on_time(&w.rides[0]);
         assert!(check(&mut w, &[RideNow { cancelled: true, ..a.clone() }], T0 + AHEAD_S + 1).is_empty());
         assert!(check(&mut w, &[RideNow { plat: "1".into(), ..a }], T0 + AHEAD_S + 1).is_empty());
+    }
+
+    #[test]
+    fn with_the_bell_alone_the_first_ride_cancelled_is_said() {
+        let mut w = checked(Ask { alight: false, changes: false, ..ask(vec![ride(T0 + 1800, T0 + 5400), ride(T0 + 6000, T0 + 7200)]) }, T0).unwrap();
+        let (a, b) = (on_time(&w.rides[0]), on_time(&w.rides[1]));
+        assert!(check(&mut w, &[a.clone(), RideNow { cancelled: true, ..b.clone() }], T0).is_empty(), "a later ride's is no news to the bell");
+        let gone = RideNow { cancelled: true, ..a.clone() };
+        let got = check(&mut w, &[gone.clone(), b.clone()], T0 + 15);
+        assert_eq!(titles(&got), ["Ride cancelled"]);
+        assert!(check(&mut w, &[gone.clone(), b.clone()], T0 + 1800 - 660).is_empty(), "once, and no reminder to leave for it");
+        // lifted: the reminder comes as before
+        assert_eq!(titles(&check(&mut w, &[a, b], T0 + 1800 - 660)), ["Time to leave"]);
     }
 
     #[test]
