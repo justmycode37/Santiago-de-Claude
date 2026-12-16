@@ -71,7 +71,15 @@ internal sealed interface Panel {
     data object FollowRide : Panel
 }
 
-internal enum class Locate { Center, Start, Nearby, Onboard }
+internal sealed interface Locate {
+    data object Center : Locate
+    data object Start : Locate
+    data object Nearby : Locate
+    data object Onboard : Locate
+    // Capture this before flying to a destination. Never substitute a map point
+    // for an explicit tap on "Your location".
+    data class PlanStart(val mapCentre: Coord?) : Locate
+}
 internal sealed interface Effect {
     data class Message(val text: String) : Effect
     data class Classic(val fragment: String = "") : Effect
@@ -178,6 +186,7 @@ internal class Planner @JvmOverloads constructor(
     var lockPosition by mutableStateOf(false)
     var faceForward by mutableStateOf(false)
     var waitingFor by mutableStateOf<Locate?>(null)
+    private var mapChosen = false
     val explorer = VehicleExplorer()
     val recentSigns = RecentStationSigns()
     private var clearSigns: Job? = null
@@ -474,7 +483,13 @@ internal class Planner @JvmOverloads constructor(
 
     fun move(point: Coord? = null, level: Double? = null, direction: Double? = null,
              pitch: Double? = null, fit: Boolean = false, animate: Boolean = true) {
+        if (point != null || fit) mapChosen = false
         camera = MapCamera(++moveId, point, level, direction, pitch, fit, animate)
+    }
+
+    fun mapGesture() {
+        mapChosen = true
+        gesture()
     }
 
     fun gesture() {
@@ -514,7 +529,7 @@ internal class Planner @JvmOverloads constructor(
                 lockPosition = true
                 move(last.point, maxOf(zoom, 16.0), if (faceForward) (last.course ?: heading ?: 0f).toDouble() else 0.0)
             }
-            Locate.Start -> {
+            Locate.Start, is Locate.PlanStart -> {
                 origin = null
                 onboard = null
                 if (panel is Panel.Search) back()
@@ -528,7 +543,7 @@ internal class Planner @JvmOverloads constructor(
     fun waitForLocation() {
         locateTimeout?.cancel()
         locateTimeout = viewModelScope.launch {
-            delay(12_000)
+            delay(if (waitingFor is Locate.PlanStart) 5_000 else 12_000)
             if (waitingFor != null) {
                 val app = getApplication<Application>()
                 val lm = app.getSystemService(android.location.LocationManager::class.java)
@@ -541,14 +556,24 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun locationDenied(timedOut: Boolean = false) {
-        val reason = waitingFor
+        val reason = waitingFor ?: return
         waitingFor = null
-        if (reason == Locate.Start && destination != null) search(true)
+        if (destination != null && (reason is Locate.PlanStart || reason == Locate.Start)) {
+            if (reason is Locate.PlanStart && reason.mapCentre != null) {
+                origin = coordinatePlace(reason.mapCentre, "Map centre")
+                route()
+                return
+            }
+            search(true)
+        }
         tell(if (timedOut) "No location fix yet. Try again outdoors or choose a starting point."
             else "Choose a starting point or enable location in Android settings.")
     }
 
     fun search(start: Boolean, text: String = "", role: String? = null) {
+        // A late fix must not dismiss an endpoint the passenger is choosing.
+        waitingFor = null
+        locateTimeout?.cancel()
         if (panel is Panel.Search) stack.removeAt(stack.lastIndex)
         query = text.take(200)
         category = null
@@ -603,8 +628,8 @@ internal class Planner @JvmOverloads constructor(
             origin = place
             onboard = null
         } else destination = place
-        move(place.pos, maxOf(zoom, 15.0))
         if (destination != null) route()
+        move(place.pos, maxOf(zoom, 15.0))
         trails = trail
         hikePins = keepHike?.copy(cursor = null)
     }
@@ -671,7 +696,14 @@ internal class Planner @JvmOverloads constructor(
     fun swap() {
         val to = destination ?: return
         val from = origin ?: fix?.takeIf { it.current }?.let { coordinatePlace(it.point, "Your location") }
-        if (from == null) { search(true); return }
+        if (from == null) {
+            home()
+            origin = to
+            onboard = null
+            destination = null
+            search(false)
+            return
+        }
         origin = to
         destination = from
         onboard = null
@@ -776,7 +808,15 @@ internal class Planner @JvmOverloads constructor(
         val to = destination ?: run { search(false); return }
         val from = origin ?: fix?.takeIf { it.current }?.let { coordinatePlace(it.point, "Your location") }
         val ride = onboard
-        if (from == null && ride == null) { locate(Locate.Start); return }
+        if (from == null && ride == null) {
+            // Only a viewport the passenger actually moved can stand in for a missing
+            // fix. Do not start a trip from the launch view, a region or the destination.
+            val fallback = center.takeIf {
+                mapChosen && zoom >= 11.0 && to.hasPos() && metres(it, to.pos) >= 200.0
+            }
+            locate(Locate.PlanStart(fallback))
+            return
+        }
         val options = custom ?: settings.prefs.options()
         val request = PlanRequest.newBuilder().apply {
             if (ride != null) setOnboard(ride) else setFrom(requireNotNull(from).asOriginRef())

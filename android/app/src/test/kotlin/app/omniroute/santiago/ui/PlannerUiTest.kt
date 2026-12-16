@@ -229,6 +229,70 @@ class PlannerUiTest {
         }
     }
 
+    @Test fun missingFixUsesTheChosenMapCentreBeforeFlyingToTheDestination() {
+        val chosen = coord(46.951, 7.442)
+        ui.runOnIdle {
+            model.center = chosen
+            model.zoom = 14.0
+            model.mapGesture()
+            model.choose(zurich)
+            assertEquals(Locate.PlanStart(chosen), model.waitingFor)
+            model.center = zurich.pos
+            model.locationDenied(timedOut = true)
+            assertEquals("Map centre", model.origin?.name)
+        }
+        awaitPlan()
+        assertEquals(chosen, requests.last().from.pos)
+        assertFalse(requests.last().from.hasName())
+        assertEquals(zurich.id, requests.last().to.id)
+    }
+
+    @Test fun missingFixNeverUsesTheDefaultViewARegionOrTheDestination() {
+        ui.runOnIdle {
+            for ((point, level, moved) in listOf(
+                Triple(bern.pos, 13.0, false), Triple(bern.pos, 10.9, true),
+                Triple(coord(47.3783, 8.5402), 16.0, true),
+            )) {
+                model.resetRoute()
+                model.center = point
+                model.zoom = level
+                if (moved) model.mapGesture()
+                model.choose(zurich)
+                assertEquals(Locate.PlanStart(null), model.waitingFor)
+                model.locationDenied()
+                assertEquals(Panel.Search(true), model.panel)
+                assertNull(model.origin)
+                assertEquals(zurich, model.destination)
+            }
+            model.back()
+            model.swap()
+            assertEquals(zurich, model.origin)
+            assertNull(model.destination)
+            assertEquals(Panel.Search(false), model.panel)
+            assertTrue(requests.isEmpty())
+        }
+    }
+
+    @Test fun explicitLocationAndManualStartNeverUseAFallbackMapPoint() {
+        ui.runOnIdle {
+            model.destination = zurich
+            model.center = bern.pos
+            model.mapGesture()
+            model.locate(Locate.Start)
+            model.locationDenied()
+            assertEquals(Panel.Search(true), model.panel)
+            assertNull(model.origin)
+            model.back()
+            model.route()
+            assertNotNull(model.waitingFor)
+            model.search(true, "Luzern")
+            assertNull(model.waitingFor)
+            model.locationDenied()
+            assertEquals("Luzern", model.query)
+            assertTrue(requests.isEmpty())
+        }
+    }
+
     @Test fun shortcutsDiscardOldTimeStartAndOpenRoleEditor() {
         ui.runOnIdle {
             model.library.savePlace(zurich, "work")

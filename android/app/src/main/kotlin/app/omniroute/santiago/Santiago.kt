@@ -342,7 +342,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 places = overlayPins, camera = model.camera, topInset = status + top, bottomInset = bottom,
                 onTap = ::tapped, onPlace = ::select, onVehicle = { if (!enteringPin) model.inspectVehicle(it) },
                 onViewport = { box, zoom -> model.bounds = box; model.zoom = zoom },
-                onGesture = model::gesture, onFailure = { model.mapError = it },
+                onGesture = model::mapGesture, onFailure = { model.mapError = it },
                 onLongPress = { if (sports) tapped(it) else model.dropped(it, model.pinTarget) },
                 onMapReady = { model.mapReady = true; model.mapError = null },
                 onCameraChanged = { point, zoom, bearing, pitch ->
