@@ -66,7 +66,7 @@ internal fun TripModel.canAlight(r: RideStep): Boolean {
     }
 }
 
-/** A trip's answer from GetTrip and when it came (ms, phone clock). */
+/** A trip's answer from GetTrip and when it came (ms, timetable clock). */
 internal data class LiveTrip(val trip: Trip, val at: Long)
 
 /** A walk rerouted from where you were: the part already walked (not snapped onto again) and when you get to its end. */

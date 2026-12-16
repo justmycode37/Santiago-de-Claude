@@ -299,7 +299,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 model.waitingFor != null -> "Waiting for your location"
                 model.mapError != null -> "Could not load the map. Check your connection."
                 (panel == Panel.Results || panel == Panel.Details) && model.liveStaleAt != null ->
-                    tr("Last live update {1}").replace("{1}", formatted((model.liveStaleAt!! / 1000L).toInt(), "HH:mm"))
+                    tr("Last live update {1}").replace("{1}", formatted((EngineClock.fromPhone(model.liveStaleAt!!) / 1000L).toInt(), "HH:mm"))
                 live && model.liveError -> "Live vehicles are unavailable"
                 else -> null
             }

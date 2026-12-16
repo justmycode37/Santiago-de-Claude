@@ -14,6 +14,7 @@ import kante.v1.Coord
 import kante.v1.PlanOptions
 import kante.v1.Quay
 import kante.v1.Stairs
+import kante.v1.StopCall
 import kante.v1.Walk
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -31,6 +32,7 @@ internal fun PlanOptions.stationPrefs(departure: Int) = StationRouter.Prefs(
 internal sealed interface StationDecision
 internal data class StationPath(val walk: Walk, val notice: String? = null) : StationDecision
 internal data class StationWarning(val text: String) : StationDecision
+internal data class StationApproach(val inside: StationPath, val incoming: Boolean) : StationDecision
 
 /**
  * Resolve the *current* boarding points from the rides on either side of a
@@ -49,43 +51,90 @@ internal class StationPaths(
 
     suspend fun find(
         original: Walk,
-        from: Quay?,
-        to: Quay?,
+        before: StopCall?,
+        after: StopCall?,
         prefs: StationRouter.Prefs,
+        allowStreet: Boolean,
     ): StationDecision? {
-        val a = from?.let { platform(it) ?: return null }
-        val b = to?.let { platform(it) ?: return null }
-        val key = byUic[b?.uic ?: a?.uic ?: return null] ?: return null
-        if (a != null && (byUic[a.uic] != key || a == b)) return null
-        // A position between stations is not an entrance. Do not route across
-        // missing pieces by joining a faraway point to the closest graph edge.
-        val start = if (a == null) original.from.pos.takeIf { original.from.hasPos() } ?: return null else null
-        val finish = if (b == null) original.to.pos.takeIf { original.to.hasPos() } ?: return null else null
-        val near = when {
-            start != null && to != null && to.hasPos() -> start.near(to.pos)
-            finish != null && from != null && from.hasPos() -> finish.near(from.pos)
-            else -> true
+        val from = before?.quay
+        val to = after?.quay
+        val ka = from?.uic()?.let(byUic::get)
+        val kb = to?.uic()?.let(byUic::get)
+        val key = kb ?: ka ?: return null
+        val a = if (ka == key) platform(from ?: return null) ?: return null else null
+        val b = if (kb == key) platform(to ?: return null) ?: return null else null
+        if (a == b) return null
+        // A platform pair occurs repeatedly in a batch. A cache hit avoids
+        // even loading the model, which may already have been evicted.
+        if (a != null && b != null) {
+            val query = Query(key, Endpoint.Stop(a), Endpoint.Stop(b), prefs)
+            if (query in routes) return routes[query]
+            val model = load(key)?.takeIf { it.key == key } ?: return null
+            currentCoroutineContext().ensureActive()
+            return route(model, query)
         }
-        if (!near && !original.hasNetwork()) return null
-        val model = load(key) ?: return null
-        if (model.key != key) return null
+
+        // Of the two ends, exactly one lies outside this model. It is a
+        // place or a stop on a separate network, e.g. the bus down the road.
+        val incoming = a == null
+        val outer = if (incoming) original.from else original.to
+        val call = if (incoming) before else after
+        val outerMoved = outer.changed(call)
+        val point = call?.quay?.takeIf { it.hasPos() }?.pos
+            ?: outer.pos.takeIf { outer.hasPos() && !outerMoved } ?: return null
+        val stop = if (incoming) to else from
+        val near = stop?.hasPos() != true || point.near(stop.pos)
+        if (!near && !original.hasNetwork() && !allowStreet) return null
+        val model = load(key)?.takeIf { it.key == key } ?: return null
         currentCoroutineContext().ensureActive()
-        val join = if (a == null || b == null) StationEntrance.find(model, original, a == null, prefs) else null
-        // Do not drop a building entrance or turn an unverified stretch at
-        // the traveller's end into an apparently confirmed accessible route.
-        if (join == null && (!near || start != null && (original.approximate || original.hasApproxStart() ||
-                original.hasStartDoor()) || finish != null && (original.approximate || original.hasApproxEnd() ||
-                original.hasDoor() || original.noStepFreeDoor))) return null
-        val first = a?.let { Endpoint.Stop(it) } ?: join?.endpoint ?: model.position(requireNotNull(start), original, true)
-        val last = b?.let { Endpoint.Stop(it) } ?: join?.endpoint ?: model.position(requireNotNull(finish), original, false)
-        val query = Query(key, first, last, prefs)
-        val result = if (query in routes) routes[query] else resolve(model, query).also {
+        fun via(entry: Endpoint) = route(model, Query(key,
+            a?.let { Endpoint.Stop(it) } ?: entry, b?.let { Endpoint.Stop(it) } ?: entry, prefs))
+
+        // Preserve existing, complete directions ending at a known entrance.
+        val join = if (outerMoved) null else StationEntrance.find(model, original, incoming, prefs)
+        var warning: StationWarning? = null
+        if (join != null) {
+            when (val result = via(join.endpoint)) {
+                is StationPath -> join.section.join(result.walk)?.let { return StationPath(it, result.notice) }
+                is StationWarning -> warning = result
+                else -> Unit
+            }
+        }
+        // A position already on a mapped indoor path needs no outside link.
+        // Never snap places with doors, guessed ends, or other platforms.
+        val exact = !original.approximate && if (incoming)
+            !original.hasApproxStart() && !original.hasStartDoor()
+        else !original.hasApproxEnd() && !original.hasDoor() && !original.noStepFreeDoor
+        if (call == null && near && exact && !outer.hasQuay()) {
+            via(model.position(point, original, incoming))?.let { return it }
+        }
+        if (!allowStreet) return warning
+
+        // PlanWalk's exact point is at street level. Pick a surveyed, open
+        // entrance with a real graph node. If it cannot be reached under this
+        // profile, try the next closest before falling back to the old walk.
+        val at = model.toLocal(point.lat, point.lon)
+        val day = prefs.day ?: StationRouter.today()
+        val entries = model.entrances.asSequence().filter { e ->
+            val node = model.graph.nodes.getOrNull(e.node) ?: return@filter false
+            e.level == 0.0 && node.level == 0.0 && (node.xy - e.xy).length <= 2.0 &&
+                e.closed?.active(day) != true
+        }.sortedBy { (it.xy - at).length }.distinctBy { it.node }.take(3)
+        for (entry in entries) {
+            currentCoroutineContext().ensureActive()
+            when (val result = via(Endpoint.Node(entry.node))) {
+                is StationPath -> return StationApproach(result, incoming)
+                is StationWarning -> if (warning == null) warning = result
+                else -> Unit
+            }
+        }
+        return warning
+    }
+
+    private fun route(model: Station3D.Model, query: Query): StationDecision? =
+        if (query in routes) routes[query] else resolve(model, query).also {
             if (routes.size < 60) routes[query] = it
         }
-        if (join != null && result is StationPath)
-            return join.join(result.walk)?.let { StationPath(it, result.notice) }
-        return result
-    }
 
     private fun resolve(model: Station3D.Model, query: Query): StationDecision? {
         val route = StationRouter.route(model, query.from, query.to, query.prefs) ?: return null
@@ -100,15 +149,16 @@ internal class StationPaths(
             else -> "The station model has no route without escalators. Check the suggested walk."
         })
         if (route.points.isEmpty() ||
-            !query.from.matches(route.fromStop, route.points.first()) ||
-            !query.to.matches(route.toStop, route.points.last())) return null
+            !query.from.matches(model, route.fromStop, route.points.first()) ||
+            !query.to.matches(model, route.toStop, route.points.last())) return null
         val walk = stationWalk(model, route) ?: return null
         return StationPath(walk, route.notice)
     }
 
+    private fun Quay.uic() = StationCatalog.uicOf(stationId) ?: StationCatalog.uicOf(sloid) ?: StationCatalog.uicOf(id)
+
     private fun platform(q: Quay): StopRef? {
-        val uic = StationCatalog.uicOf(q.stationId) ?: StationCatalog.uicOf(q.sloid)
-            ?: StationCatalog.uicOf(q.id) ?: return null
+        val uic = q.uic() ?: return null
         if (StationRouter.platformKey(q.label).isEmpty()) return null
         return StopRef(uic, q.label, q.sectors.takeIf { it.isNotBlank() })
     }
@@ -123,10 +173,13 @@ internal class StationPaths(
     // StationRouter also supports an approximate search in the 3D explorer.
     // For a timed transfer use only a verified platform or a position within
     // the web planner's 2 m join tolerance, on its actual floor if supplied.
-    private fun Endpoint.matches(stop: Station3D.Stop?, at: XYL): Boolean = when (this) {
+    private fun Endpoint.matches(model: Station3D.Model, stop: Station3D.Stop?, at: XYL): Boolean = when (this) {
         is Endpoint.Stop -> stop != null && stop.uic == ref.uic &&
             StationRouter.platformKey(stop.ref) == StationRouter.platformKey(ref.ref)
         is Endpoint.Position -> (at.xy - xy).length <= 2.0 && abs(at.level - (level ?: 0.0)) < .01
+        is Endpoint.Node -> model.graph.nodes.getOrNull(index)?.let {
+            at.level == it.level && (at.xy - it.xy).length < .05
+        } == true
         else -> false
     }
 }

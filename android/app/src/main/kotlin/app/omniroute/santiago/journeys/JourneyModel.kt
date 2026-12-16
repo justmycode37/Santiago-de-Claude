@@ -69,6 +69,7 @@ internal val Journey.cancelled: Boolean get() = legsList.any { it.hasRide() && i
 internal val Journey.missed: Boolean get() =
     alertsList.any { it.kind == AlertKind.ALERT_KIND_MISSED_CONNECTION }
 internal val Journey.longWalk: Boolean get() = alertsList.any { it.kind == AlertKind.ALERT_KIND_LONG_WALK }
+internal val Journey.unknownWalk: Boolean get() = legsList.any { it.hasWalk() && it.walk.directionsUnavailable }
 
 /** Groups through trains the same way as engine-journey.ts. Indices always point into the
  * original Journey.legs, including after a through train or a transfer of zero metres. */

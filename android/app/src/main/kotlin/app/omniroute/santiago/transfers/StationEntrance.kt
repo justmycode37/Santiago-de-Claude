@@ -19,11 +19,7 @@ import kotlin.math.abs
  */
 internal class StationEntrance private constructor(
     val endpoint: StationRouter.Endpoint.Position,
-    private val original: Walk,
-    private val points: List<Coord>,
-    private val incoming: Boolean,
-    private val cut: Int,
-    private val street: List<WalkStep>,
+    val section: StreetSection,
 ) {
     companion object {
         fun find(
@@ -55,7 +51,7 @@ internal class StationEntrance private constructor(
                 // separate change of floor needs its original complete path.
                 if (retained.any { it.kind !in streetKinds }) continue
                 return StationEntrance(StationRouter.Endpoint.Position(at, entrance.level),
-                    walk, points, incoming, cut, retained)
+                    StreetSection(walk, points, incoming, cut, retained))
             }
             return null
         }
@@ -63,13 +59,29 @@ internal class StationEntrance private constructor(
         private val streetKinds = setOf(WalkStepKind.WALK_STEP_KIND_DEPART, WalkStepKind.WALK_STEP_KIND_WALK,
             WalkStepKind.WALK_STEP_KIND_CROSS, WalkStepKind.WALK_STEP_KIND_ARRIVE)
     }
+}
+
+/** A verified prefix or suffix of the original walk, or all of a fresh
+ * street walk requested to a known entrance using PlanWalk. */
+internal class StreetSection(
+    private val original: Walk,
+    private val points: List<Coord>,
+    private val incoming: Boolean,
+    private val cut: Int,
+    private val street: List<WalkStep>,
+) {
+    private val complete = if (incoming) cut == points.lastIndex else cut == 0
 
     fun join(inside: Walk): Walk? {
         val route = decodePath(inside.geometry)
         if (route.size < 2) return null
         // Keep the street's own time and distance, including any short link
         // through a door. Only remove the old directions inside the station.
-        val removed = if (incoming) original.stepsList.drop(street.size) else original.stepsList.dropLast(street.size)
+        val removed = when {
+            complete -> emptyList()
+            incoming -> original.stepsList.drop(street.size)
+            else -> original.stepsList.dropLast(street.size)
+        }
         val metres = original.distanceM - removed.sumOf { it.distM }
         val seconds = original.durationS - removed.sumOf { it.durS }
         if (metres <= 0 || seconds <= 0 || street.none { it.distM > 0 }) return null
@@ -83,24 +95,40 @@ internal class StationEntrance private constructor(
             .setDurationS(inside.durationS + seconds).setDistanceM(inside.distanceM + metres)
             .setStepFree(inside.stepFree && original.stepFree)
             .clearLevels().addAllLevels(levels).setNetwork(graph).clearSteps()
+        if (complete) {
+            out.setStairsUp(original.stairsUp).setStairsDown(original.stairsDown)
+                .setLifts(original.lifts + inside.lifts).setEscalators(original.escalators + inside.escalators)
+        }
         // Terrain totals cannot be apportioned between the two old sections.
         // Reporting only the station's climb as the total would be misleading.
         out.clearClimbM().clearDescentM()
         if (incoming) {
-            out.addAllSteps(street)
+            if (original.hasStartDoor()) out.setStartDoor(original.startDoor)
+            for (step in street) {
+                if (step.kind == WalkStepKind.WALK_STEP_KIND_ARRIVE) {
+                    // The exact entrance can lie just beyond the last mapped
+                    // street vertex. Keep the link, but the journey continues.
+                    if (step.from != step.to) out.addSteps(step.toBuilder()
+                        .setKind(WalkStepKind.WALK_STEP_KIND_WALK).setText("Walk to the station entrance"))
+                } else out.addSteps(step)
+            }
             for (step in inside.stepsList) {
                 val shifted = step.shifted(cut)
                 if (step.kind == WalkStepKind.WALK_STEP_KIND_DEPART) shifted.setKind(WalkStepKind.WALK_STEP_KIND_WALK)
                 out.addSteps(shifted)
             }
         } else {
+            if (original.hasDoor()) out.setDoor(original.door)
+            out.setNoStepFreeDoor(original.noStepFreeDoor)
             out.addAllSteps(inside.stepsList.filterNot { it.kind == WalkStepKind.WALK_STEP_KIND_ARRIVE })
             for ((i, step) in street.withIndex()) {
                 val shifted = step.shifted(offset)
                 // Turning angles at the exit depended on the old approach.
-                if (i == 0 && step.kind == WalkStepKind.WALK_STEP_KIND_WALK) {
+                if (i == 0 && (step.kind == WalkStepKind.WALK_STEP_KIND_WALK ||
+                        step.kind == WalkStepKind.WALK_STEP_KIND_DEPART)) {
                     val along = if (step.name.isBlank()) "" else " along " + step.name
-                    shifted.setText("Walk " + step.distM + " m" + along)
+                    shifted.setKind(WalkStepKind.WALK_STEP_KIND_WALK)
+                        .setText(if (step.distM == 0) "Continue" + along else "Walk " + step.distM + " m" + along)
                 }
                 out.addSteps(shifted)
             }

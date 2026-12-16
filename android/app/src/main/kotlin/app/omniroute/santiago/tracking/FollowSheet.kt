@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
-import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsBoat
 import androidx.compose.material.icons.filled.DirectionsBus
@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.ui.tr
+import app.omniroute.santiago.kante.EngineClock
 import kante.v1.Leg
 import kante.v1.Mode
 import kante.v1.RideLeg
@@ -92,8 +94,9 @@ fun FollowSheet(
     onDismissOffer: () -> Unit = {},
 ) {
     val w = words()
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) { delay(15_000); value = System.currentTimeMillis() }
+    val offset by EngineClock.offsetMs.collectAsState()
+    val now by produceState(EngineClock.nowMs(), offset) {
+        while (true) { value = EngineClock.nowMs(); delay(15_000) }
     }
     val legs = state.journey.legsList
     val leg = legs.getOrNull(state.legIndex)
@@ -143,7 +146,7 @@ fun FollowSheet(
                 Icon(Icons.Filled.MyLocation, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Recenter"))
             }
             if (!needsReroute) OutlinedButton(onClick = onReroute) {
-                Icon(Icons.Filled.AltRoute, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Reroute"))
+                Icon(Icons.AutoMirrored.Filled.AltRoute, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Reroute"))
             }
             OutlinedButton(onClick = onAr) {
                 Icon(Icons.Filled.ViewInAr, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("AR"))
@@ -222,7 +225,7 @@ private fun OfferCard(o: RideOffer, onAccept: () -> Unit, onDismiss: () -> Unit)
     Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.AltRoute, null, tint = on)
+                Icon(Icons.AutoMirrored.Filled.AltRoute, null, tint = on)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("${tr("Looks like you are on")} ${o.line} ${tr("to")} ${o.headsign}", color = on, style = MaterialTheme.typography.bodyMedium)

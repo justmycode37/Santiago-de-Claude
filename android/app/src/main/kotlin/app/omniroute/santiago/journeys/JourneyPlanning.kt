@@ -34,7 +34,7 @@ suspend fun KanteClient.planJourneys(
         val raw = plan(request)
         // Apply station times before pruning. Otherwise an impossible short
         // transfer could displace an alternative that can actually be made.
-        val stations = context?.let { stationTransfers(it) }
+        val stations = context?.let { stationTransfers(it, this@planJourneys) }
         suspend fun timed(plan: PlanResponse) = stations?.refine(plan, request.options) ?: plan
         val answer = timed(raw)
         val closer = extra?.await()?.let { timed(it) }

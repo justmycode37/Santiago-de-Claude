@@ -1,5 +1,6 @@
 package app.omniroute.santiago.storage
 
+import app.omniroute.santiago.kante.EngineClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -134,7 +135,7 @@ internal class Library(private val storage: WebStorage) {
         refreshTrips()
     }
 
-    fun refreshTrips(now: Long = System.currentTimeMillis()) {
+    fun refreshTrips(now: Long = EngineClock.nowMs()) {
         trips = items(tripsKey).mapNotNull { o ->
             val end = o.optInt("arr")
             if (end.toLong() + 7200 <= now / 1000) return@mapNotNull null
@@ -175,7 +176,7 @@ internal class Library(private val storage: WebStorage) {
 
     fun saveTrip(share: SharedJourney, dep: Int, arr: Int): Boolean {
         refreshTrips()
-        if (share.rides.isEmpty() || trips.size >= 20 || arr.toLong() + 7200 <= System.currentTimeMillis() / 1000 ||
+        if (share.rides.isEmpty() || trips.size >= 20 || arr.toLong() + 7200 <= EngineClock.nowMs() / 1000 ||
             findTrip(share) != null) return false
         saveTrips(trips + SavedTrip(newId(), share, dep, arr, System.currentTimeMillis()))
         return true

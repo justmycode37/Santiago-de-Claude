@@ -21,6 +21,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import kotlin.math.abs
+
+private const val PRODUCTION_ENGINE = "https://kante.omniroute.app"
+
+internal fun usesEngineClock(baseUrl: String, customHttp: Boolean): Boolean =
+    !customHttp && baseUrl.trimEnd('/') == PRODUCTION_ENGINE
 
 /**
  * Native client for kante/proto/kante/v1/engine.proto. The public endpoint speaks binary
@@ -28,12 +34,14 @@ import okhttp3.Response
  * cache responses. The engine address is app configuration, never a value from a shared link.
  */
 class KanteClient(
-    baseUrl: String = "https://kante.omniroute.app",
-    http: OkHttpClient = OkHttpClient(),
+    baseUrl: String = PRODUCTION_ENGINE,
+    http: OkHttpClient? = null,
 ) {
+    // A custom URL, trust configuration or interceptor must never set the shared transit clock.
+    private val syncClock = usesEngineClock(baseUrl, customHttp = http != null)
     private val service = baseUrl.trimEnd('/').toHttpUrl().newBuilder()
         .addPathSegment("kante.v1.Engine").build()
-    private val client = http.newBuilder()
+    private val client = (http ?: OkHttpClient()).newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .cookieJar(CookieJar.NO_COOKIES)
@@ -108,7 +116,27 @@ class KanteClient(
 
             override fun onResponse(call: Call, response: Response) {
                 try {
-                    response.use { it.readGrpc(parser, streaming) { item -> trySendBlocking(item).isSuccess } }
+                    response.use { reply ->
+                        val trusted = syncClock && reply.handshake != null && reply.cacheResponse == null &&
+                            reply.networkResponse?.request?.url == request.url && reply.request.url == request.url
+                        val came = if (trusted) EngineClock.elapsedMs() else 0L
+                        val date = if (trusted) reply.headers.getDate("Date")?.time else null
+                        var first = true
+                        reply.readGrpc(parser, streaming) { item ->
+                            // Only decoded frames (a successful final status for unary calls) can set
+                            // time. A vehicle stream supplies a new timestamp on each snapshot.
+                            if (trusted && !call.isCanceled()) {
+                                if (first && date != null) EngineClock.note(date, came)
+                                first = false
+                                val at = if (streaming) EngineClock.elapsedMs() else came
+                                val t = liveTimestamp(message, item)
+                                if (t != null && (date == null || abs(t - date - (at - came)) <= 60_000L)) {
+                                    EngineClock.note(t, at)
+                                }
+                            }
+                            trySendBlocking(item).isSuccess
+                        }
+                    }
                     close()
                 } catch (e: IOException) {
                     close(KanteException.from(e))

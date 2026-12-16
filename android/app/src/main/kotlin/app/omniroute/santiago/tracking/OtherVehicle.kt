@@ -137,7 +137,10 @@ internal class OtherVehicleDetector {
     private val failed = HashMap<String, Long>()
 
     /** Forget what was seen (a new trip, or the fixes were lost). */
-    fun reset() { seen = null; lastAt = 0; last = Check(); dismissed.clear(); failed.clear() }
+    fun reset() { clockChanged(); dismissed.clear() }
+
+    /** Observation timestamps belonged to the old clock. User dismissals remain intentional. */
+    fun clockChanged() { seen = null; lastAt = 0; last = Check(); failed.clear() }
 
     /** You said no: leave that vehicle alone for the rest of the trip. */
     fun dismiss(key: String) { dismissed += key }

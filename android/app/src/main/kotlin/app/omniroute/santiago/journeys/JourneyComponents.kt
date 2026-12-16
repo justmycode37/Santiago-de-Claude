@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.ui.tr
 import kante.v1.Journey
 import kante.v1.Line
@@ -38,6 +40,7 @@ import kante.v1.Quay
 import kante.v1.QuayNoun
 import kante.v1.StopCall
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 // Route labels and place names stay untouched. Resolve the web dictionary's numbered templates
 // before putting the time, station or count into the translated sentence.
@@ -51,11 +54,13 @@ internal fun phrase(pattern: String, vararg args: Any): String {
 @Composable
 internal fun journeyNow(): Long {
     val owner = LocalLifecycleOwner.current
-    val now by produceState(System.currentTimeMillis() / 1000L, owner) {
+    val now by produceState(EngineClock.nowS().toLong(), owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                value = System.currentTimeMillis() / 1000L
-                delay(15_000)
+            EngineClock.offsetMs.collectLatest {
+                while (true) {
+                    value = EngineClock.nowS().toLong()
+                    delay(15_000)
+                }
             }
         }
     }
@@ -193,7 +198,9 @@ internal fun Disclosure(open: Boolean, toggle: () -> Unit, modifier: Modifier = 
 @Composable
 internal fun PartChain(parts: List<Part>, modifier: Modifier = Modifier) {
     val hasRide = parts.any { it is Part.Ride }
-    val shown = parts.filter { it is Part.Ride || !hasRide || (it is Part.Foot && it.walk.durationS >= 210) }
+    val shown = parts.filter {
+        it is Part.Ride || !hasRide || (it is Part.Foot && it.walk.durationS >= 210 && !it.walk.directionsUnavailable)
+    }
     val visible = if (shown.size > 7) 6 else shown.size
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         for (i in 0 until visible) {

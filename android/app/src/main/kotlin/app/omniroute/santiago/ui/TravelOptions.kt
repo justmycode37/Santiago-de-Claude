@@ -1,5 +1,6 @@
 package app.omniroute.santiago.ui
 
+import app.omniroute.santiago.kante.EngineClock
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.*
@@ -29,11 +30,11 @@ import kotlin.math.roundToInt
 internal fun TimeScreen(model: Planner, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val initial = remember { model.time?.let { Instant.ofEpochSecond(it.toLong()).atZone(swissZone) }
-        ?: ZonedDateTime.now(swissZone) }
+        ?: Instant.ofEpochMilli(EngineClock.nowMs()).atZone(swissZone) }
     var date by remember { mutableStateOf(initial.toLocalDate()) }
     var time by remember { mutableStateOf(initial.toLocalTime().withNano(0).withSecond(0)) }
     var arrival by remember { mutableStateOf(if (model.time != null) model.arriveBy else model.settings.lastArriveBy) }
-    val today = LocalDate.now(swissZone)
+    val today = Instant.ofEpochMilli(EngineClock.nowMs()).atZone(swissZone).toLocalDate()
     val selection = ZonedDateTime.of(date, time, swissZone)
     val timeString = time.format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))
 

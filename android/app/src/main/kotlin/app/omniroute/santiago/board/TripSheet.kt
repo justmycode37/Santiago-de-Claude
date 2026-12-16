@@ -1,5 +1,6 @@
 package app.omniroute.santiago.board
 
+import app.omniroute.santiago.kante.EngineClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -161,7 +162,7 @@ fun TripSheet(
             delay(TRIP_REFRESH_MS)
             val currentTrip = uiState.trip
             val currentPos = if (currentTrip != null && currentTrip.hasPosition()) {
-                advancePosition(currentTrip.position, currentTrip.callsList, System.currentTimeMillis() / 1000L)
+                advancePosition(currentTrip.position, currentTrip.callsList, EngineClock.nowMs() / 1000L)
             } else {
                 null
             }
@@ -214,12 +215,12 @@ fun TripSheet(
     LaunchedEffect(uiState.formationState) {
         val pending = uiState.formationState as? FormationLoadState.Unavailable ?: return@LaunchedEffect
         if (pending.reason != FormationMissing.PENDING) return@LaunchedEffect
-        val wait = ((pending.availableFromMs ?: 0L) - System.currentTimeMillis()).coerceIn(30_000L, 3_600_000L)
+        val wait = ((pending.availableFromMs ?: 0L) - EngineClock.nowMs()).coerceIn(30_000L, 3_600_000L)
         delay(wait)
         formationRetryTrigger++
     }
 
-    val nowSec = nowMs / 1000L
+    val nowSec = EngineClock.fromPhone(nowMs) / 1000L
     val advancedPos = remember(trip, nowSec) {
         if (trip != null && trip.hasPosition()) {
             advancePosition(trip.position, trip.callsList, nowSec)
@@ -279,7 +280,7 @@ fun TripSheet(
 
         if (isStale && trip != null && uiState.lastLoadedMs != null) {
             StaleNoticeBanner(
-                message = "${tr("Last live update")} ${formatSwissTimeMs(uiState.lastLoadedMs!!)}",
+                message = "${tr("Last live update")} ${formatSwissTimeMs(EngineClock.fromPhone(uiState.lastLoadedMs!!))}",
                 onRetry = { refreshTrigger++ },
             )
         }

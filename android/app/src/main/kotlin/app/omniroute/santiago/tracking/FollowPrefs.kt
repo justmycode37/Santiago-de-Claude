@@ -60,7 +60,11 @@ data class TimedAlert(
     val title: String,
     val body: String,
     val untilMs: Long = atMs + TimetableAlerts.STOP_LEAD_MS,
-)
+) {
+    /** Persist actual device alarm times so a receiver after process death needs no clock sample. */
+    internal fun onPhone(offsetMs: Long) = if (offsetMs == 0L) this else
+        copy(atMs = atMs - offsetMs, untilMs = untilMs - offsetMs)
+}
 
 internal object TimetableAlerts {
     const val STOP_ID = 100

@@ -87,6 +87,17 @@ class KanteClientTest {
         assertEquals("Zürich +A+B", error.message)
     }
 
+    @Test fun injectedHttpCannotMoveTheProductionClockEvenAtTheDefaultUrl() = runBlocking {
+        val offset = EngineClock.offsetMs.value
+        val future = VehiclesResponse.newBuilder().setT(1_893_456_000).build()
+        val custom = http.newBuilder().addInterceptor {
+            response(it.request(), data(future) + ok).header("Date", "Tue, 01 Jan 2030 00:00:00 GMT").build()
+        }.build()
+        val request = VehiclesRequest.getDefaultInstance()
+        assertEquals(future, KanteClient(http = custom).vehicles(request))
+        assertEquals(offset, EngineClock.offsetMs.value)
+    }
+
     @Test fun saveShareIsOneShotAndGetShareReadsTheFullJourney() = runBlocking {
         val share = SharedJourney.newBuilder()
             .setFrom(ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.9488, 7.4391)))

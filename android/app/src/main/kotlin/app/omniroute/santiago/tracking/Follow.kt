@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.KanteException
@@ -83,6 +84,7 @@ object Follow {
     var onSpeed: (Double) -> Unit = {}
 
     private var session: Session? = null
+    internal val currentKey: String? get() = session?.alarmKey
     private var serviceOn = false
     /** The service was refused or went: the app's own location updates take over while it is on screen. */
     private var serviceFailed = false
@@ -269,6 +271,13 @@ object Follow {
         FollowNotifications.cancelAll(app)
     }
 
+    /** A Stop action belonging to an earlier journey must never end the new one. */
+    internal fun stopIfCurrent(context: Context, key: String) {
+        if (key.isBlank()) return
+        val active = currentKey ?: context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("alarmKey", null)
+        if (active == key) stop(context)
+    }
+
     /**
      * Picks up a trip kept from before process death (call from the activity's onCreate; the service calls it when the
      * system restarts it). A trip that is over is cleared, with any notification left of it. With `startService` and
@@ -294,9 +303,9 @@ object Follow {
                 arrived = p.getBoolean("arrived", false), options = FollowRouting.decode(p.getString("options", null)),
                 alarmKey = p.getString("alarmKey", null) ?: UUID.randomUUID().toString(),
             )
-            val now = System.currentTimeMillis()
             // over: 30 min after its end. A journey without times (nothing to say when it ends) is let go 6 h after it began.
-            val over = s.model.end?.let { now > it + 30 * 60_000 } ?: (started > 0 && now > started + 6 * 3_600_000L)
+            val over = s.model.end?.let { EngineClock.nowMs() > it + 30 * 60_000 }
+                ?: (started > 0 && System.currentTimeMillis() > started + 6 * 3_600_000L)
             if (over) { s.close(); stop(app); return }
             session = s
             if (!p.contains("alarmKey")) save(app, s)
@@ -359,7 +368,7 @@ object Follow {
     fun replanRequest(): PlanRequest? {
         val s = session ?: return null
         val st = mutable.value ?: return null
-        return s.routing.replan(st, s.lastFixCoord(), System.currentTimeMillis())
+        return s.routing.replan(st, s.lastFixCoord(), EngineClock.nowMs())
     }
 
     // ---------------------------------------------------------------- another vehicle than planned
@@ -370,7 +379,7 @@ object Follow {
     /** "Update route": follows the journey from on board the vehicle you are on. false: no offer (it went stale). */
     fun acceptRideOffer(context: Context): Boolean {
         val s = session ?: return false
-        val o = s.offer?.takeIf { System.currentTimeMillis() - it.heldAtMs in 0..OFFER_KEEP_MS } ?: return false
+        val o = s.offer?.takeIf { EngineClock.nowMs() - it.heldAtMs in 0..OFFER_KEEP_MS } ?: return false
         val from = o.journey.legsList.firstOrNull { it.hasRide() }?.ride?.from?.quay?.stationName?.takeIf { it.isNotEmpty() } ?: s.from
         start(context, o.journey, from, s.to, s.routing.options)
         return true
@@ -380,11 +389,12 @@ object Follow {
     fun dismissRideOffer() { session?.dismissOffer() }
 
     /** Future get-off alerts by the most recent live timetable. [FollowAlarm] books them automatically. */
-    fun timetableAlerts(now: Long = System.currentTimeMillis()): List<TimedAlert> {
+    fun timetableAlerts(now: Long = EngineClock.nowMs()): List<TimedAlert> {
         val s = session ?: return emptyList()
         val st = mutable.value ?: return emptyList()
         if (!prefs.alightBuzz || st.offRoute || st.missedLeg != null) return emptyList()
         return TimetableAlerts.stopAlerts(s.model, st.legIndex, st.arrived, now, translate)
+            .map { it.onPhone(EngineClock.offsetMs.value) }
     }
 
     /** A cold alarm receiver validates the saved session without opening the trip or starting a service. */
@@ -402,10 +412,16 @@ object Follow {
         if (visible && activityLocationActive) return 0
         val s = session ?: return 0
         val st = mutable.value ?: return 1000
-        return FixPolicy.intervalMs(st, s.model.first, System.currentTimeMillis(), visible)
+        return FixPolicy.intervalMs(st, s.model.first, EngineClock.nowMs(), visible)
     }
 
-    internal fun serviceStarted() { serviceOn = true; serviceFailed = false; session?.wake(); syncForeground() }
+    internal fun serviceStarted() {
+        serviceOn = true
+        serviceFailed = false
+        appCtx?.let(FollowNotifications::cancelTimetable)
+        session?.wake()
+        syncForeground()
+    }
 
     internal fun serviceStopped(service: FollowService) {
         if (FollowService.running != null && FollowService.running !== service) return
@@ -425,6 +441,7 @@ object Follow {
         } catch (e: Exception) {
             Log.w(TAG, "could not start the location service", e)
             serviceFailed = true
+            session?.wake()
         }
     }
 
@@ -465,6 +482,9 @@ object Follow {
         var routing = FollowRouting(options ?: routingDefaults ?: PlanOptions.getDefaultInstance())
             private set
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        // A session changes time base on the main thread, alongside all cached timestamps.
+        private var clockOffset = EngineClock.offsetMs.value
+        private fun timetableNow() = System.currentTimeMillis() + clockOffset
         val trips = HashMap<String, LiveTrip>()
         val reroutes = HashMap<Int, Reroute>()
         private val lines = HashMap<String, List<LL>>()
@@ -482,7 +502,7 @@ object Follow {
         private var noneSince = 0L
         private var otherVehicle = false
         private var lastDetect = 0L
-        private var arrivedAt: Long? = if (arrived) System.currentTimeMillis() else null
+        private var arrivedAt: Long? = if (arrived) EngineClock.elapsedMs() else null
         private var liveJob: Job? = null
         private var tickJob: Job? = null
         private var nearbyJob: Job? = null
@@ -513,6 +533,7 @@ object Follow {
 
         fun begin() {
             recompute(quiet = true, forceAlarms = true)
+            scope.launch { EngineClock.offsetMs.collect { if (it != clockOffset) clockChanged(it) } }
             syncJobs()
         }
 
@@ -524,6 +545,11 @@ object Follow {
         fun updateRouting(options: PlanOptions) {
             val next = routing.updated(options)
             if (routing === next) return
+            invalidatePlans(next)
+            save(app, this)
+        }
+
+        private fun invalidatePlans(next: FollowRouting) {
             routing = next
             // Invalidate first. Cancellation can resume a coroutine immediately on the main thread.
             offerJob?.cancel()
@@ -533,7 +559,40 @@ object Follow {
             walkJob?.cancel()
             walkJob = null
             rerouter.reset()
-            save(app, this)
+        }
+
+        /** Rebase measurements together. No sample from the old time base can imply a sudden jump
+         * in speed, an old vehicle proposal, or an alarm for a departure that just moved. */
+        private fun clockChanged(offset: Long) {
+            if (closed) return
+            val oldNow = timetableNow()
+            val shift = offset - clockOffset
+            clockOffset = offset
+            invalidatePlans(FollowRouting(routing.options))
+            nearbyJob?.cancel()
+            detector.clockChanged()
+            near.ok = false
+            near.next = 0L
+            named = null
+            clearVehicleState()
+            lastDetect = 0L
+            rawFixes.clear()
+            filter.reset()
+            val arrived = tracker.arrivedForGood
+            tracker.reset()
+            if (arrived) tracker.markArrived()
+            liveAt = liveAt?.plus(shift)
+            trips.replaceAll { _, live -> live.copy(at = live.at + shift) }
+            reroutes.replaceAll { _, r -> r.copy(etaMs = r.etaMs + shift) }
+            rebuild(geometry = false)
+            val now = timetableNow()
+            fix = fix?.let { it.copy(t = it.t + shift) }?.takeIf { now - it.t in 0L until FIX_STALE_MS }
+            fix?.let { tracker.update(model, it, now) }
+            noteKey = ""
+            newsModel = null
+            if (model.live(now) != model.live(oldNow)) liveJob?.cancel()
+            recompute(quiet = true, forceAlarms = true)
+            syncJobs()
         }
 
         /** Reconcile the service and timetable fallback before pausing or resuming live work. */
@@ -559,10 +618,10 @@ object Follow {
             if (liveJob?.isActive != true) liveJob = scope.launch { liveLoop() }
         }
 
-        fun lastFixCoord() = fix?.takeIf { System.currentTimeMillis() - it.t < FIX_STALE_MS }?.ll?.coord()
+        fun lastFixCoord() = fix?.takeIf { timetableNow() - it.t in 0L until FIX_STALE_MS }?.ll?.coord()
 
         private fun tickMs(): Long {
-            val now = System.currentTimeMillis()
+            val now = timetableNow()
             val f = fix
             return when {
                 (model.first ?: now) - now > 30 * 60_000 -> 60_000
@@ -571,9 +630,10 @@ object Follow {
             }
         }
 
-        fun onFix(raw: Fix) {
+        fun onFix(sample: Fix) {
             if (closed) return
-            val now = System.currentTimeMillis()
+            val now = timetableNow()
+            val raw = if (clockOffset == 0L) sample else sample.copy(t = sample.t + clockOffset)
             if (!FixPolicy.accept(rawFixes.lastOrNull(), raw, now)) return
             if (rawFixes.lastOrNull()?.t == raw.t) rawFixes.removeLast()
             rawFixes.addLast(raw)
@@ -598,7 +658,7 @@ object Follow {
                 }
             }
             if (now - lastDetect >= 5000) { lastDetect = now; detectRide(now) }
-            if (tracker.arrivedForGood && arrivedAt == null) { arrivedAt = now; save(app, this) }
+            if (tracker.arrivedForGood && arrivedAt == null) { arrivedAt = EngineClock.elapsedMs(); save(app, this) }
             recompute()
         }
 
@@ -654,7 +714,7 @@ object Follow {
 
         /** The vehicles around you and their trips, asked at most every 20 s (less often while none of them fits). */
         private fun lookAround(fixes: List<Fix>, now: Long) {
-            if (near.busy || now < near.next || (!serviceOn && !visible) || offline) return
+            if (near.busy || EngineClock.elapsedMs() < near.next || (!serviceOn && !visible) || offline) return
             val win = RideDetect.recentFixes(fixes, now)
             val z = win.lastOrNull() ?: return
             near.idle = if (near.hit) 0 else near.idle + 1
@@ -672,12 +732,12 @@ object Follow {
                     near.cands = cands
                     near.crowded = picked.crowded || got.size != picked.picks.size || cands.size != got.size
                     near.ok = true
-                    near.next = System.currentTimeMillis() + 20_000L * (1 + min(2, near.idle))
+                    near.next = EngineClock.elapsedMs() + 20_000L * (1 + min(2, near.idle))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     near.ok = false
-                    near.next = System.currentTimeMillis() + 30_000
+                    near.next = EngineClock.elapsedMs() + 30_000
                 } finally {
                     near.busy = false
                 }
@@ -687,12 +747,12 @@ object Follow {
         /** A trip from the engine, from the cache when it was asked for in the last minute. */
         private suspend fun tripOf(id: String, date: String): Trip? {
             val key = tripKey(id, date)
-            val now = System.currentTimeMillis()
+            val now = EngineClock.elapsedMs()
             tripCache.entries.removeAll { now - it.value.second > 60_000 }
             tripCache[key]?.let { return it.first }
             return try {
                 val t = kante().getTrip(TripRequest.newBuilder().setId(id).setDate(date).build())
-                tripCache[key] = t to System.currentTimeMillis()
+                tripCache[key] = t to EngineClock.elapsedMs()
                 while (tripCache.size > 30) tripCache.remove(tripCache.keys.first())
                 t
             } catch (e: CancellationException) {
@@ -712,7 +772,7 @@ object Follow {
                 try {
                     val j = OtherVehicleDetector.best(kante().plan(req))
                     if (closed || routing !== snapshot || tracker.arrivedForGood) return@launch
-                    val at = System.currentTimeMillis()
+                    val at = timetableNow()
                     val planned = model.rides.map { it.leg.key }.toSet()
                     if (j == null || !OtherVehicleDetector.sensible(j, p.match, key, planned, model.end, at)) {
                         detector.failed(key, at + 120_000)
@@ -731,7 +791,7 @@ object Follow {
                     throw e
                 } catch (e: Exception) {
                     if (!closed && routing === snapshot) {
-                        detector.failed(key, System.currentTimeMillis() + (if (e is KanteException && e.refused) 120_000L else 30_000L))
+                        detector.failed(key, timetableNow() + (if (e is KanteException && e.refused) 120_000L else 30_000L))
                     }
                 } finally {
                     if (!closed && routing === snapshot) recompute()
@@ -749,10 +809,10 @@ object Follow {
 
         private suspend fun liveLoop() {
             while (currentCoroutineContext().isActive && !closed) {
-                val now = System.currentTimeMillis()
+                val now = timetableNow()
                 val first = model.first ?: now
                 val end = model.end ?: first
-                if (now > end + 30 * 60_000 || (arrivedAt?.let { now - it > 10 * 60_000 } == true)) { Follow.stop(app); return }
+                if (now > end + 30 * 60_000 || (arrivedAt?.let { EngineClock.elapsedMs() - it > 10 * 60_000 } == true)) { Follow.stop(app); return }
                 if (!model.live(now)) { delay(min(5 * 60_000L, max(30_000L, first - 30 * 60_000 - now))); continue }
                 if (!serviceOn && !visible) { delay(30_000); continue }
                 val ok = refresh(now)
@@ -787,7 +847,7 @@ object Follow {
                 }
             }.awaitAll() }
             if (closed) return false
-            val at = System.currentTimeMillis()
+            val at = timetableNow()
             answers.forEachIndexed { k, trip ->
                 if (trip != null) { trips[ask[k].leg.key] = LiveTrip(trip, at); anyOk = true }
             }
@@ -801,20 +861,20 @@ object Follow {
 
         private fun reroute(a: WalkRerouter.Ask) {
             val snapshot = routing
-            val req = snapshot.walk(a, System.currentTimeMillis())
+            val req = snapshot.walk(a, timetableNow())
             walkJob?.cancel()
             walkJob = scope.launch {
                 try {
                     val w = kante().planWalk(req)
                     if (closed || routing !== snapshot) return@launch
-                    val r = rerouter.answered(a, w, model, tracker.track, fix, System.currentTimeMillis())
+                    val r = rerouter.answered(a, w, model, tracker.track, fix, timetableNow())
                     if (r != null) applyReroute(a.step, w, r)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: KanteException) {
-                    if (!closed && routing === snapshot) rerouter.failed(a, e.refused, System.currentTimeMillis())
+                    if (!closed && routing === snapshot) rerouter.failed(a, e.refused, timetableNow())
                 } catch (e: Exception) {
-                    if (!closed && routing === snapshot) rerouter.failed(a, false, System.currentTimeMillis())
+                    if (!closed && routing === snapshot) rerouter.failed(a, false, timetableNow())
                 }
                 if (!closed && routing === snapshot) recompute()
             }
@@ -837,18 +897,19 @@ object Follow {
 
         fun recompute(quiet: Boolean = false, forceAlarms: Boolean = false) {
             if (closed) return
-            val now = System.currentTimeMillis()
+            val now = timetableNow()
             if (offer?.let { now - it.heldAtMs !in 0..OFFER_KEEP_MS } == true) offer = null
             val s = describe(model, tracker, fix, now, Extras(
                 from = from, to = to, startedAt = startedAt, rerouting = rerouter.asking, liveAt = liveAt,
                 offline = offline, otherVehicle = otherVehicle, arrived = tracker.arrivedForGood, rideOffer = offer,
             ))
-            if (s.arrived && arrivedAt == null) arrivedAt = now
+            if (s.arrived && arrivedAt == null) arrivedAt = EngineClock.elapsedMs()
             if (!s.arrived && !tracker.arrivedForGood) arrivedAt = null
             mutable.value = s
             val canAlert = prefs.alightBuzz && !s.arrived && !s.offRoute && s.missedLeg == null
             FollowAlarm.sync(app, alarmKey, schedule = !serviceOn && canAlert, force = forceAlarms) {
-                if (canAlert) TimetableAlerts.remaining(model, s.legIndex, false, now, translate) else emptyList()
+                if (canAlert) TimetableAlerts.remaining(model, s.legIndex, false, now, translate).map { it.onPhone(clockOffset) }
+                else emptyList()
             }
             updateRideNews(s, now)
             if (visible || serviceOn) {
@@ -933,14 +994,24 @@ object Follow {
         }
 
         private fun notify(s: FollowState, now: Long) {
-            if (!serviceOn) return
-            if (!Follow.prefs.tripNotice) return // the quiet notification of the service says nothing of the trip and is never changed
+            if (!prefs.tripNotice) { noteKey = ""; return }
+            val standalone = !serviceOn
+            if (standalone) {
+                // On the normal service path avoid briefly posting both notifications during startup.
+                if (!serviceFailed && backgroundMode(app) != BackgroundMode.NONE) return
+                if (FollowText.standaloneLifetime(s, now) == null) {
+                    if (noteKey.isNotEmpty()) FollowNotifications.cancelTimetable(app)
+                    noteKey = ""
+                    return
+                }
+            }
             val tr = Follow.translate
-            val key = FollowText.title(s, tr) + "|" + FollowText.body(s, now, tr) + "|" + (s.tripProgress * 50).toInt() +
-                "|" + FollowText.target(s, now) + "|" + FollowText.chip(s, now, tr) + "|" + s.upcoming
+            val key = FollowText.title(s, tr) + "|" + FollowText.body(s, now, tr, standalone) + "|" + (s.tripProgress * 50).toInt() +
+                "|" + FollowText.target(s, now) + "|" + (if (!standalone) FollowText.chip(s, now, tr) else "") +
+                "|" + s.upcoming + "|" + standalone
             if (key == noteKey) return
             noteKey = key
-            FollowNotifications.update(app, s)
+            if (standalone) FollowNotifications.timetable(app, s, now) else FollowNotifications.update(app, s)
         }
     }
 

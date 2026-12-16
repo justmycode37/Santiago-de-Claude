@@ -354,7 +354,7 @@ class StationTransfersTest {
         for (loader in listOf<suspend (String) -> Station3D.Model?>(
             { null }, { throw IOException() }, { model.copy(levels = emptyList()) },
             { model.copy(levels = model.levels.filterNot { it.id < 0.0 }) }, { model.copy(key = "other") },
-        )) assertSame(original, StationTransfers(keys, loader).refine(original, plain))
+        )) assertSame(original, StationTransfers(keys, load = loader).refine(original, plain))
         assertThrows(CancellationException::class.java) {
             runBlocking { StationTransfers(keys) { throw CancellationException() }.refine(original, plain) }
         }

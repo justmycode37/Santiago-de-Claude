@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.kante.EngineClock
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.PlanOptions
@@ -39,8 +40,8 @@ class FollowAndroidTest {
     private val options = PlanOptions.newBuilder().setWheelchair(true).setStairs(Stairs.STAIRS_NEVER)
         .setEscalators(false).setWalkSpeed(0.8f).setMaxTransfers(0).build()
 
-    private fun journey(): Journey {
-        val ride = TestTrips.ride(now / 1000 - TestTrips.T)
+    private fun journey(laterSeconds: Long = 0L): Journey {
+        val ride = TestTrips.ride(now / 1000 - TestTrips.T + laterSeconds)
         return Journey.newBuilder().setId("test").setDep(ride.from.dep).setArr(ride.to.arr)
             .addLegs(Leg.newBuilder().setRide(ride)).build()
     }
@@ -66,7 +67,7 @@ class FollowAndroidTest {
         Follow.start(app, journey(), "Alpha", "Gamma")
         val alarm = alarms.scheduledAlarms.single()
         assertEquals(Follow.timetableAlerts().single().atMs, alarm.triggerAtMs)
-        assertEquals(AlarmManager.RTC_WAKEUP, alarm.type)
+        assertEquals(AlarmManager.RTC_WAKEUP, alarm.getType())
         assertEquals(0L, alarm.windowLengthMs)
         assertTrue(alarm.isAllowWhileIdle)
         assertEquals(FollowAlarm::class.java.name, broadcast().component?.className)
@@ -145,5 +146,64 @@ class FollowAndroidTest {
         assertNull(quiet.extras.getCharSequence(Notification.EXTRA_TEXT))
         assertFalse(quiet.extras.getBoolean("android.requestPromotedOngoing"))
         assertEquals(1, quiet.actions.size)
+    }
+
+    @Test fun timetableCountdownExpiresAndAnOldStopActionCannotEndANewJourney() {
+        Follow.start(app, journey(), "Alpha", "Gamma")
+        val first = notifications.activeNotifications.single().notification
+        assertTrue(first.timeoutAfter in 350_000L..360_000L)
+        assertTrue(first.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        val old = Intent(shadowOf(first.actions.single().actionIntent).savedIntent)
+        Follow.start(app, journey(), "Alpha", "New trip")
+        val second = notifications.activeNotifications.single().notification
+        val current = Intent(shadowOf(second.actions.single().actionIntent).savedIntent)
+        assertFalse(old.action == current.action)
+        FollowAlarm().onReceive(app, old)
+        assertEquals("New trip", Follow.state.value?.to)
+        FollowAlarm().onReceive(app, current)
+        assertNull(Follow.state.value)
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        assertTrue(notifications.activeNotifications.isEmpty())
+    }
+
+    @Test fun serviceTakeoverCancelsFallbackAndLosingItRestoresOneAlarm() {
+        // Outside the live polling window. No transport request is sent by the service loop.
+        Follow.start(app, journey(laterSeconds = 7200), "Alpha", "Gamma")
+        val previous = broadcast().action
+        try {
+            Follow.serviceStarted()
+            assertTrue(alarms.scheduledAlarms.isEmpty())
+        } finally {
+            Follow.serviceStopped(FollowService())
+        }
+        assertEquals(1, alarms.scheduledAlarms.size)
+        assertFalse(previous == broadcast().action)
+        Follow.preferences(false, true, false, app)
+        assertTrue(notifications.activeNotifications.none { it.notification.channelId == "follow-live" && it.id != FollowNotifications.ONGOING_ID })
+    }
+
+    @Test fun correctedTransitTimeMovesRealAlarmsAndCountdownBackToPhoneTime() {
+        Follow.start(app, journey(), "Alpha", "Gamma")
+        val planned = alarms.scheduledAlarms.single().triggerAtMs
+        val action = broadcast().action
+        val offset = 90_000L
+        try {
+            EngineClock.note(now + offset, EngineClock.elapsedMs())
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            val correction = EngineClock.offsetMs.value
+            assertTrue(correction in 89_000L..91_000L)
+            assertEquals(planned - correction, alarms.scheduledAlarms.single().triggerAtMs)
+            assertFalse(action == broadcast().action)
+            val state = Follow.state.value!!
+            val n = FollowNotifications.ongoing(app, state)
+            assertEquals(state.nextDepMs!! - correction, n.`when`)
+            val request = Follow.replanRequest()!!
+            assertTrue(kotlin.math.abs(request.time - EngineClock.nowS()) <= 1)
+            assertEquals(options, request.options)
+        } finally {
+            // The default estimator deliberately retains the fastest of the last twenty samples.
+            repeat(20) { EngineClock.note(now, EngineClock.elapsedMs()) }
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
     }
 }

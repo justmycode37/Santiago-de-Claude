@@ -81,6 +81,14 @@ internal object FollowText {
         }
     }
 
+    /** Without a service the OS can run the countdown, but cannot advance to a new instruction. */
+    fun standaloneLifetime(s: FollowState, now: Long): Long? {
+        if (s.arrived) return null
+        val ends = s.arrivalMs?.plus(10 * 60_000L) ?: Long.MAX_VALUE
+        val next = target(s, now)?.plus(60_000L) ?: (now + 5 * 60_000L)
+        return (minOf(ends, next) - now).takeIf { it > 0 }
+    }
+
     /** The notification's title: what to do now. */
     fun title(s: FollowState, tr: (String) -> String): String {
         val leg = s.journey.legsList.getOrNull(s.legIndex)
@@ -112,7 +120,7 @@ internal object FollowText {
     }
 
     /** The notification's text: the next thing, its time, and how live that is. */
-    fun body(s: FollowState, now: Long, tr: (String) -> String): String {
+    fun body(s: FollowState, now: Long, tr: (String) -> String, standalone: Boolean = false): String {
         val parts = ArrayList<String>()
         val leg = s.journey.legsList.getOrNull(s.legIndex)
         when {
@@ -128,7 +136,7 @@ internal object FollowText {
                 val r = leg.ride
                 val q = quay(r.from.quay, tr)
                 parts += listOfNotNull(s.nextDepMs?.let { "${tr("Leaves")} ${clock(it)}" }, q.ifEmpty { null }).joinToString(" · ")
-                s.nextDepMs?.let { parts += inMinutes(it, now, tr) }
+                if (!standalone) s.nextDepMs?.let { parts += inMinutes(it, now, tr) }
             }
             else -> {
                 s.walk?.let { g -> parts += if (g.distanceM in 1 until g.leftM) "${distance(g.distanceM)}: ${g.text}" else g.text }

@@ -66,7 +66,7 @@ fun JourneyDetails(
     val changes = remember(parts) { transfers(parts) }
     val transferAt = remember(changes) { changes.associateBy { it.key } }
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
-    val outdoor = remember(journey, lessOutside) { if (lessOutside) exposure(journey) else null }
+    val outdoor = remember(journey, lessOutside) { if (lessOutside && !journey.unknownWalk) exposure(journey) else null }
     val now = journeyNow()
     val ended = now > journey.arr + 120
     val canStart = !ended && !journey.cancelled && !journey.missed && changes.none { it.missed }
@@ -162,7 +162,9 @@ fun JourneyDetails(
                     PartChain(parts)
                     val startDay = swissDate(journey.dep)
                     val endDay = swissDate(journey.arr)
-                    val date = if (startDay == endDay) dayLabel(startDay) else dayLabel(startDay) + " → " + dayLabel(endDay)
+                    val today = swissDate(now.toInt())
+                    val date = if (startDay == endDay) dayLabel(startDay, today)
+                        else dayLabel(startDay, today) + " → " + dayLabel(endDay, today)
                     val status = when {
                         ended -> tr("This journey has ended")
                         now > journey.dep && !journey.cancelled -> ""
@@ -206,7 +208,7 @@ fun JourneyDetails(
                     }
                 }
             }
-            if (journey.walkS > 0 && rides.isNotEmpty()) item(key = "walking") {
+            if (journey.walkS > 0 && rides.isNotEmpty() && !journey.unknownWalk) item(key = "walking") {
                 HorizontalDivider(color = colors.outlineVariant)
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

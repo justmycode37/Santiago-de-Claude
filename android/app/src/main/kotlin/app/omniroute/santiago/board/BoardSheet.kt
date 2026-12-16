@@ -1,5 +1,6 @@
 package app.omniroute.santiago.board
 
+import app.omniroute.santiago.kante.EngineClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,7 +106,7 @@ fun BoardSheet(
         if (!silent) {
             val cached = SharedBoardCache.instance.get(station.id, System.currentTimeMillis())
             if (cached != null) {
-                val activeCached = cached.rows.filter { it.depSec >= System.currentTimeMillis() / 1000L - 30L }
+                val activeCached = cached.rows.filter { it.depSec >= EngineClock.nowMs() / 1000L - 30L }
                 if (activeCached.isNotEmpty()) {
                     val res = cached.response
                     val resolved = if (res.hasStation()) res.station else station
@@ -216,7 +217,7 @@ fun BoardSheet(
     val activeStation = uiState.resolvedStation ?: station
     val primaryMode = activeStation.modesList.firstOrNull { it != Mode.MODE_UNSPECIFIED }
         ?: uiState.allRows.firstOrNull()?.line?.mode
-    val nowSec = nowMs / 1000L
+    val nowSec = EngineClock.fromPhone(nowMs) / 1000L
     val filtered = remember(uiState.allRows, nowSec, uiState.selectedPlatformKey, uiState.wheelchairOnly) {
         filterVisibleRows(
             rows = uiState.allRows,
@@ -416,7 +417,7 @@ fun BoardSheet(
 
         // Stale / offline warning banner (keeps existing rows visible)
         if (isDataStale && uiState.allRows.isNotEmpty()) {
-            val stamp = formatSwissTimeMs(uiState.staleSinceMs ?: uiState.lastLoadedMs ?: nowMs)
+            val stamp = formatSwissTimeMs(EngineClock.fromPhone(uiState.staleSinceMs ?: uiState.lastLoadedMs ?: nowMs))
             StaleNoticeBanner(
                 message = "${tr("Last live update")} $stamp",
                 onRetry = { refreshTrigger++ },

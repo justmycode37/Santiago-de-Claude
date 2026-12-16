@@ -3,6 +3,7 @@ package app.omniroute.santiago.transfers
 import android.content.Context
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
+import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationCatalog
 import kante.v1.Journey
@@ -28,12 +29,18 @@ suspend fun refineTransfers(context: Context, plan: PlanResponse, options: PlanO
     withContext(Dispatchers.Default) { stationTransfers(context).refine(plan, options) }
 
 /** Re-apply after updating a journey's live ride calls, including their quays. */
-suspend fun refineTransfers(context: Context, journey: Journey, options: PlanOptions): Journey =
-    withContext(Dispatchers.Default) { stationTransfers(context).refine(journey, options) }
+suspend fun refineTransfers(
+    context: Context, journey: Journey, options: PlanOptions, client: KanteClient? = null,
+): Journey = withContext(Dispatchers.Default) {
+    stationTransfers(context, client, liveOnly = true).refine(journey, options)
+}
 
-internal suspend fun stationTransfers(context: Context): StationTransfers {
+internal suspend fun stationTransfers(
+    context: Context, client: KanteClient? = null, liveOnly: Boolean = false,
+): StationTransfers {
     val models = optionalModel { StationCatalog.index(context).byUic }.orEmpty()
-    return StationTransfers(models) { key -> StationCatalog.load(context, key).model }
+    val streets = client?.let { StreetRequests(liveOnly, request = it::planWalk) }
+    return StationTransfers(models, streets) { key -> StationCatalog.load(context, key).model }
 }
 
 // Missing or unreadable optional station assets must not lose a plan. A
@@ -49,6 +56,7 @@ private suspend inline fun <T> optionalModel(block: () -> T): T? = try {
 
 internal class StationTransfers(
     byUic: Map<String, String>,
+    private val streets: StreetRequests? = null,
     load: suspend (String) -> Station3D.Model?,
 ) {
     private val paths = StationPaths(byUic, load)
@@ -109,12 +117,14 @@ internal class StationTransfers(
         // with a new start partway through this walk. Keep it from there.
         val underway = before != null && original.from.hasPos() && !original.from.hasQuay()
         val start = before?.arrival ?: original.dep
+        val moved = !underway && original.from.changed(before) || original.to.changed(after)
+        val canRequest = streets != null && (!streets.liveOnly || moved)
         val path = if (underway) null else optionalModel {
-            paths.find(original, before?.quay, after?.quay, options.stationPrefs(start))
+            paths.find(original, before, after, options.stationPrefs(start), canRequest)
         }
         currentCoroutineContext().ensureActive()
         if (path is StationPath) path.timed(original, before, after, options)?.let { return it }
-        if (original.from.changed(before) || original.to.changed(after)) {
+        if (moved) {
             // A straight line between new end points is only a hint. Never
             // advise the old stairs, platform or arrival time as a known fact.
             val unknown = Walk.newBuilder().setApproximate(true).setDurationS(original.durationS.coerceAtLeast(0)).build()
@@ -133,12 +143,15 @@ internal class StationTransfers(
     }
 }
 
-private fun WalkPoint.changed(call: StopCall?): Boolean {
-    if (call == null || !hasQuay()) return false
+internal fun WalkPoint.changed(call: StopCall?): Boolean {
+    if (call == null) return false
+    // A walk without its own quay can still carry turn-by-turn directions
+    // to the timetabled platform. Trust an explicit change on the ride.
+    if (!hasQuay()) return call.hasPlannedLabel() && call.plannedLabel != call.quay.label
     val next = call.quay
     fun differs(a: String, b: String) = a.isNotBlank() && b.isNotBlank() && a != b
     return quay.label != next.label || differs(quay.stationId, next.stationId) ||
-        differs(quay.id, next.id) || differs(quay.sloid, next.sloid) || differs(quay.sectors, next.sectors) ||
+        differs(quay.id, next.id) || differs(quay.sloid, next.sloid) || quay.sectors != next.sectors ||
         (quay.hasLevel() && next.hasLevel() && quay.level != next.level)
 }
 

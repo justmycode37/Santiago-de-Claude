@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
@@ -72,6 +73,7 @@ fun JourneyResults(
     val earlier = onPage != null && plan.earlier.isNotEmpty()
     val later = onPage != null && plan.later.isNotEmpty()
     val now = journeyNow()
+    val today = swissDate(now.toInt())
     val colors = MaterialTheme.colorScheme
 
     // Start at a later chosen connection for an "arrive by" search. LazyColumn keeps the visible
@@ -130,8 +132,8 @@ fun JourneyResults(
             }) { i, item ->
                 val day = swissDate(item.dep)
                 if (i == 0 || swissDate(options[i - 1].dep) != day) {
-                    if (day != LocalDate.now(swissZone) || i > 0) {
-                        Text(dayLabel(day), Modifier.padding(start = 6.dp, top = 6.dp, bottom = 8.dp).semantics { heading() },
+                    if (day != today || i > 0) {
+                        Text(dayLabel(day, today), Modifier.padding(start = 6.dp, top = 6.dp, bottom = 8.dp).semantics { heading() },
                             style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                     }
                 }
@@ -145,8 +147,7 @@ fun JourneyResults(
 }
 
 @Composable
-internal fun dayLabel(day: LocalDate): String {
-    val today = LocalDate.now(swissZone)
+internal fun dayLabel(day: LocalDate, today: LocalDate): String {
     return when (day) {
         today -> tr("Today")
         today.plusDays(1) -> tr("Tomorrow")
@@ -169,6 +170,7 @@ internal fun departureMessage(journey: Journey, now: Long): String {
     val leg = journey.legsList.firstOrNull() ?: return ""
     if (journey.cancelled) return tr("Cancelled")
     if (leg.hasRide() && leg.ride.onboard) return tr("On board")
+    if (leg.hasWalk() && leg.walk.directionsUnavailable) return ""
     val walk = leg.hasWalk()
     val departure = if (leg.hasRide()) leg.ride.from.departure ?: journey.dep else journey.dep
     val seconds = departure - now
@@ -189,7 +191,7 @@ private fun JourneyOption(
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
     val first = rides.firstOrNull()
     val changes = remember(parts) { transfers(parts) }
-    val outside = remember(journey, lessOutside) { if (lessOutside) exposure(journey) else null }
+    val outside = remember(journey, lessOutside) { if (lessOutside && !journey.unknownWalk) exposure(journey) else null }
     val colors = MaterialTheme.colorScheme
     val active = departureMessage(journey, now)
     val delay = first?.from?.delay(true)

@@ -12,7 +12,12 @@ import android.util.Log
 /** Explicit, non-exported receiver for get-off alerts while the location service cannot run. */
 class FollowAlarm : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val action = intent.action?.takeIf { it.startsWith(ACTION) } ?: return
+        val action = intent.action ?: return
+        if (action.startsWith(STOP)) {
+            Follow.stopIfCurrent(context, action.removePrefix(STOP))
+            return
+        }
+        if (!action.startsWith(ACTION)) return
         val now = System.currentTimeMillis()
         val old = book(context)
         val alert = old.due(action.removePrefix(ACTION), now) ?: return
@@ -25,9 +30,16 @@ class FollowAlarm : BroadcastReceiver() {
 
     internal companion object {
         private const val ACTION = "app.omniroute.santiago.tracking.ALIGHT."
+        private const val STOP = "app.omniroute.santiago.tracking.STOP."
         private const val PREFS = "santiago.follow.alarms"
         private var current: StopAlarmBook? = null
         private var retryAt = 0L
+
+        /** No service start is needed for a Stop action, including on a cold timetable-only trip. */
+        fun stopIntent(context: Context, key: String): PendingIntent = PendingIntent.getBroadcast(
+            context, FollowNotifications.ONGOING_ID + 1, Intent(context, FollowAlarm::class.java).setAction(STOP + key),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
 
         private fun book(app: Context): StopAlarmBook {
             current?.let { return it }

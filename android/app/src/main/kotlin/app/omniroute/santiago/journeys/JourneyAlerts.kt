@@ -1,5 +1,6 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.transfers.stationWarning
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.Journey
@@ -13,7 +14,7 @@ private val alreadyOnRow = setOf(AlertKind.ALERT_KIND_CANCELLED, AlertKind.ALERT
 internal fun Journey.rowAlert(firstRide: Int?): JourneyAlert? = alertsList.asSequence().filter { alert ->
     val walk = if (alert.hasLeg()) legsList.getOrNull(alert.leg)?.takeIf { it.hasWalk() }?.walk else null
     alert.text.isNotBlank() && alert.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE &&
-        alert.kind !in alreadyOnRow && (walk == null || walk.kind == WalkKind.WALK_KIND_TRANSFER) &&
+        alert.kind !in alreadyOnRow && (walk == null || walk.kind == WalkKind.WALK_KIND_TRANSFER || alert.stationWarning) &&
         !(alert.kind == AlertKind.ALERT_KIND_PLATFORM_CHANGE && alert.hasLeg() && alert.leg == firstRide)
 }.maxByOrNull { it.severityValue }
 

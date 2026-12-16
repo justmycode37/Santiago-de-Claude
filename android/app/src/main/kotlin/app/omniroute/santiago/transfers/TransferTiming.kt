@@ -8,15 +8,15 @@ import kante.v1.Journey
 import kante.v1.JourneyAlert
 import kante.v1.Leg
 import kante.v1.PlanOptions
-import kante.v1.Quay
 import kante.v1.StopCall
 import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WalkPoint
 
-private fun Quay.point(old: WalkPoint): WalkPoint = old.toBuilder().setQuay(this)
-    .setName(stationName.ifBlank { old.name }).apply {
-        if (this@point.hasPos()) setPos(this@point.pos)
+private fun StopCall.point(old: WalkPoint): WalkPoint = old.toBuilder().setQuay(quay)
+    .setName(quay.stationName.ifBlank { old.name }).apply {
+        if (this@point.quay.hasPos()) setPos(this@point.quay.pos)
+        else if (old.changed(this@point)) clearPos()
     }.build()
 
 internal data class TimedWalk(
@@ -33,25 +33,27 @@ internal fun StationPath.timed(
 ): TimedWalk? {
     val unknown = walk.directionsUnavailable
     val start = when {
-        before == null -> original.arr - walk.durationS
+        before == null -> if (unknown) original.dep else original.arr - walk.durationS
         before.arrival != null -> requireNotNull(before.arrival)
         unknown -> original.dep
         else -> return null
     }
     val departure = after?.departure
     if (!unknown && (start <= 0 || after != null && departure == null)) return null
-    if (start > Int.MAX_VALUE - walk.durationS) return null
+    if (walk.durationS < 0 || start > Int.MAX_VALUE - walk.durationS) return null
     val end = start + walk.durationS
     val spare = departure?.minus(end)
     val transfer = original.kind == WalkKind.WALK_KIND_TRANSFER
     val result = walk.toBuilder().setKind(original.kind).setDep(start).setArr(end)
-        .setFrom(before?.quay?.point(original.from) ?: original.from)
-        .setTo(after?.quay?.point(original.to) ?: original.to)
+        .setFrom(before?.point(original.from) ?: original.from)
+        .setTo(after?.point(original.to) ?: original.to)
     if (!unknown && spare != null)
         result.setSlackS(spare - if (transfer) options.transferMarginS else 0)
-    if (!unknown && original.hasOfficialMinS()) result.setOfficialMinS(original.officialMinS)
-    if (before == null && original.hasStartDoor()) result.setStartDoor(original.startDoor)
-    if (after == null) {
+    // The published minimum belongs to the old pair of boarding points.
+    if (!unknown && original.hasOfficialMinS() && !original.from.changed(before) && !original.to.changed(after))
+        result.setOfficialMinS(original.officialMinS)
+    if (!unknown && before == null && original.hasStartDoor() && !walk.hasStartDoor()) result.setStartDoor(original.startDoor)
+    if (!unknown && after == null && !walk.hasDoor()) {
         if (original.hasDoor()) result.setDoor(original.door)
         result.setNoStepFreeDoor(original.noStepFreeDoor)
     }
@@ -59,6 +61,10 @@ internal fun StationPath.timed(
 }
 
 private const val MODEL_NOTE = "Station route: "
+
+internal val JourneyAlert.stationWarning: Boolean get() =
+    kind == AlertKind.ALERT_KIND_OTHER && severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE &&
+        (text.startsWith(MODEL_NOTE) || text == PLATFORM_CHANGED)
 
 private fun JourneyAlert.superseded(change: TimedWalk): Boolean = when (kind) {
     AlertKind.ALERT_KIND_TIGHT_CHANGE, AlertKind.ALERT_KIND_MISSED_CONNECTION ->
@@ -121,9 +127,10 @@ internal fun Journey.retimed(
     for ((index, timed) in changes) out.addAllAlerts(timed.alerts(index, options))
     val begin = changes[0]?.walk?.dep ?: dep
     val end = changes[legs.lastIndex]?.walk?.arr ?: arr
-    if (end < begin) return this
-    out.setDep(begin).setArr(end).setDurationS(end - begin)
-        .setWalkM(legs.sumOf { if (it.hasWalk()) it.walk.distanceM else 0 })
+    // A bad observation may put arrival before departure. Retain the old
+    // overall times in that case, but still remove any obsolete directions.
+    if (end >= begin) out.setDep(begin).setArr(end).setDurationS(end - begin)
+    out.setWalkM(legs.sumOf { if (it.hasWalk()) it.walk.distanceM else 0 })
         .setWalkS(legs.sumOf { if (it.hasWalk()) it.walk.durationS else 0 })
     val result = out.build()
     return if (result == this) this else result
