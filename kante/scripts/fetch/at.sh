@@ -34,10 +34,18 @@ compgen -G "$REGION_RAW/gtfs/*.zip" > /dev/null || missing_inputs="timetable (no
 ibnr_part Q40 "$REGION_RAW/registry/ibnr.tsv"
 # ÖBB-Infrastruktur's tracks and least change times at its stations (data.oebb.at, the data set of EU regulation
 # 2024/490, "Infrastrukturdaten (NeTEx)"; CC BY 3.0 AT, "Datenquelle: ÖBB-Infrastruktur AG"; the portal's terms
-# allow automated downloads that do not burden it). A file a timetable year, 0.5 MB, under an address of its own:
-# the next year's is put here when ÖBB publishes it (early December). A failed download keeps the file there is;
-# without one the feeds' own tracks and change times stay.
-OEBB_INFRA_URL=${OEBB_INFRA_URL:-https://data.oebb.at/dam/jcr:5c717674-5c35-4267-98fe-663f1e6f7e47/NETEX_2026_2027.zip}
+# allow automated downloads that do not burden it). A file a timetable year, 0.5 MB, under an address of its own: the
+# newest the data set's page links (NETEX_<year>_<year>.zip; the next year's appears in early December), looked up
+# first; OEBB_INFRA_URL names one instead. A failed lookup or download keeps the file there is; without one the
+# feeds' own tracks and change times stay.
+OEBB_INFRA_PAGE=https://data.oebb.at/de/datensaetze~datenbereitstellung_delegierte_verordnung_eu_2024-490~
+oebb_infra_url() {
+  [[ -n ${OEBB_INFRA_URL:-} ]] && { echo "$OEBB_INFRA_URL"; return; }
+  curl -fsSL --retry 3 --max-time 60 -A "$UA" "$OEBB_INFRA_PAGE" | python3 -I -c '
+import re, sys
+found = sorted((m[1], m[0]) for m in re.finditer(r"/dam/jcr:[0-9a-f-]+/NETEX_(\d{4})_\d{4}\.zip", sys.stdin.read()))
+print("https://data.oebb.at" + found[-1][1]) if found else sys.exit(1)'
+}
 oebb_infra_ok() { # a zip with the service frame, its platform edges and connections
   python3 -I -c '
 import sys, zipfile
@@ -48,7 +56,7 @@ doc = z.read(names[0])
 if doc.count(b"<ScheduledStopPoint ") < 1000 or doc.count(b"<SiteConnection ") < 1000: print("  fewer than 1000 platform edges or connections", file=sys.stderr); sys.exit(1)
 ' "$1"
 }
-if ! fetch "$OEBB_INFRA_URL" "$REGION_RAW/registry/oebb-infra.zip" oebb_infra_ok 300; then
+if ! { url=$(oebb_infra_url) && fetch "$url" "$REGION_RAW/registry/oebb-infra.zip" oebb_infra_ok 300; }; then
   if [[ -s $REGION_RAW/registry/oebb-infra.zip ]]; then echo "keep  $REGION_RAW/registry/oebb-infra.zip (could not fetch a new one)"; else echo "warning: no ÖBB-Infrastruktur tracks and change times; the feeds' own stay" >&2; fi
 fi
 

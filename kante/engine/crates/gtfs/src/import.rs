@@ -1738,7 +1738,7 @@ impl Builder {
              change times: {} between two stops ({} over a feed's own: {} longer, {} equal, {} shorter; {} new), {} of the file's pairs at a track no train calls at{}",
             named[0], named[1], named[2], named[3], not_trains,
             given.len(), replaced, over[0], over[1], over[2], given.len() as u64 - replaced, unknown,
-            if infra.conflicts > 0 { format!("; {} pairs the file gives two times (the longest kept)", infra.conflicts) } else { String::new() }
+            if infra.conflicts > 0 { format!("; {} of its connections give a pair another time than one before (the longest kept)", infra.conflicts) } else { String::new() }
         )
     }
 

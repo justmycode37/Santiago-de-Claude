@@ -98,11 +98,13 @@ not reachable (bahn.de blocks automated clients; DB's API marketplace needs an a
   quay's label, over the set's own code, as zHV's tracks are in Germany. In December 2026 that is 2,002 stops
   (1,448 had no label; at the railways' set's quays, which carry about half of its calls, a track was known at
   32 % of them before, about 80 % with it); 16 disagree with the set's code ("g1", "A", and a few real ones),
-  counted in the import's report. The 12 stops under a track's id where only buses call (such as Ternitz's bus bays) keep
-  their own. Its change times are the official ones of those stops, over the sets' own (`transfers.txt` type 2),
-  longer or shorter: 3,834 between two stops, 1,386 of them over a set's own (844 longer, 468 equal, 74 shorter);
-  4 pairs given twice keep the longer. The router times a change by the walk, as everywhere; the official time is what the journey says
-  about a tight change and the change time of a stop that stands for a whole station (kante/docs/JOIN.md). The file
+  counted in the import's report. The 12 stops under a track's id where only buses call (such as Ternitz's bus
+  bays) keep their own. Its change times are the official ones of those stops, over the sets' own (`transfers.txt`
+  type 2), longer or shorter: 3,834 between two stops, 1,386 of them over a set's own (844 longer, 468 equal, 74
+  shorter); where two of its connections give a pair different times (2 do), the longer counts. The router times a
+  change by the walk, as everywhere; the official time is what the journey says about a tight change and the change
+  time of a stop that stands for a whole station (kante/docs/JOIN.md). The fetch takes the newest file the data
+  set's page links (each year's has an address of its own). The file
   holds for one timetable year: one that holds for none of the timetable's days is not read, one that has run out
   is said. Its site frame (step-free use of stations and platforms, lifts, ticket offices, car parks) is not read:
   ÖBB's step-free access is using the platform on one's own, not boarding the vehicle that the app's "step-free

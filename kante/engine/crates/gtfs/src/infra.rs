@@ -36,7 +36,7 @@ pub(crate) struct Infra {
     pub changes: Vec<(String, String, u16)>,
     /// The days it holds for, first and last.
     pub valid: Option<(Date, Date)>,
-    /// Pairs the file gives two different times (the longest is kept).
+    /// Connections that give a pair another time than one before them (the longest is kept).
     pub conflicts: u32,
     /// Platform edges whose name says no track.
     pub unnamed: u32,
@@ -58,17 +58,18 @@ fn track_of_name(name: &str) -> Option<(&str, &str)> {
 
 /// `PT3M`, `PT90S`, `PT1M30S`: seconds.
 fn duration_s(s: &str) -> Option<u32> {
-    let mut rest = s.trim().strip_prefix("PT")?;
+    let mut rest = s.trim().strip_prefix("PT").filter(|r| !r.is_empty())?;
     let mut secs = 0u32;
     while !rest.is_empty() {
         let at = rest.find(|c: char| !c.is_ascii_digit())?;
         let n: u32 = rest[..at].parse().ok()?;
-        secs += n * match rest.as_bytes()[at] {
+        let unit = match rest.as_bytes()[at] {
             b'H' => 3600,
             b'M' => 60,
             b'S' => 1,
             _ => return None,
         };
+        secs = secs.checked_add(n.checked_mul(unit)?)?;
         rest = &rest[at + 1..];
     }
     Some(secs)
@@ -124,22 +125,23 @@ pub(crate) fn parse<R: BufRead>(r: R) -> Result<Infra> {
                     },
                     Some("FromDate") if in_validity => first = [first, day_of(&text)].into_iter().flatten().min(),
                     Some("ToDate") if in_validity => last = [last, day_of(&text)].into_iter().flatten().max(),
-                    Some("DefaultDuration") => secs = duration_s(&text),
-                    Some("BothWays") => both = text.trim() == "true",
+                    Some("DefaultDuration") if n >= 3 && path[n - 2] == "WalkTransferDuration" && path[n - 3] == "SiteConnection" => secs = duration_s(&text),
+                    Some("BothWays") if n >= 2 && path[n - 2] == "SiteConnection" => both = text.trim() == "true",
                     Some("SiteConnection") => {
                         if let (false, false, Some(s)) = (from.is_empty(), to.is_empty(), secs) {
                             let s = s.min(u16::MAX as u32) as u16;
+                            // (whether the file gave the pair another time before)
                             let mut put = |a: &str, b: &str| {
                                 let e = pairs.entry((a.to_string(), b.to_string())).or_insert(s);
-                                if *e != s {
-                                    out.conflicts += 1;
-                                    *e = (*e).max(s);
-                                }
+                                let other = *e != s;
+                                *e = (*e).max(s);
+                                other
                             };
-                            put(&from, &to);
+                            let mut other = put(&from, &to);
                             if both && from != to {
-                                put(&to, &from);
+                                other |= put(&to, &from);
                             }
+                            out.conflicts += other as u32;
                         }
                     }
                     _ => {}
@@ -185,6 +187,7 @@ mod tests {
         assert_eq!(track_of_name("Graz Gösting"), None);
         assert_eq!(track_of_name("Absdorf G"), None);
         assert_eq!((duration_s("PT3M"), duration_s("PT1M30S"), duration_s("PT90S"), duration_s("P1D")), (Some(180), Some(90), Some(90), None));
+        assert_eq!((duration_s("PT"), duration_s("PT4294967295H"), duration_s("PT3")), (None, None, None));
     }
 
     const DOC: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -217,7 +220,8 @@ mod tests {
         assert_eq!((c("at:43:3004:0:1", "at:43:3004:0:5"), c("at:43:3004:0:5", "at:43:3004:0:1")), (Some(300), Some(300)));
         assert_eq!(c("at:43:3004:0:1", "at:43:3004:0:1"), Some(120));
         assert_eq!((c("at:46:1:0:1", "at:43:3004:0:1"), c("at:43:3004:0:1", "at:46:1:0:1")), (Some(240), None));
-        assert_eq!((i.changes.len(), i.conflicts), (4, 2));
+        // (connection b says another time than a: one connection that contradicts another)
+        assert_eq!((i.changes.len(), i.conflicts), (4, 1));
         assert_eq!(i.valid, Some((time::parse_date("20261213").unwrap(), time::parse_date("20271211").unwrap())));
     }
 }
