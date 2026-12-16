@@ -154,18 +154,22 @@ internal fun NearbySheet(model: Planner, modifier: Modifier = Modifier) {
     var stations by remember { mutableStateOf<List<Place>?>(null) }
     LaunchedEffect(model.center) {
         delay(200)
-        stations = nearestStops(context, model.center, 30)
+        stations = nearestStops(context, model.center, 30).filter { it.withinBoardRange() }
     }
     Column(modifier) {
         TopBar(tr("Nearby departures"), { model.back() }, true) {
             ActionIcon(Icons.Rounded.MyLocation, "Your location") { model.locate(Locate.Nearby) }
             ActionIcon(Icons.Rounded.Search, "Search stops") { model.search(false) }
         }
+        val stops = stations
         when {
-            stations == null -> Pending("Finding stops…")
-            stations!!.isEmpty() -> Notice("No stops found", "Search places") { model.search(false) }
+            stops == null || (stops.isEmpty() && model.findingBoard) -> Pending("Finding stops…")
+            stops.isEmpty() -> Notice("No stops found", "Search stops") { model.search(false) }
             else -> LazyColumn {
-                items(stations.orEmpty()) { station ->
+                if (model.findingBoard) item {
+                    Muted(tr("Waiting for your location"), Modifier.padding(horizontal = 18.dp))
+                }
+                items(stops) { station ->
                     PlaceRow(station, { model.show(station) }, { model.show(station) })
                 }
             }

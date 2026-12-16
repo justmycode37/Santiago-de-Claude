@@ -54,6 +54,14 @@ class PlaceFactsTest {
     private fun coord(lat: Double, lon: Double) = app.omniroute.santiago.kante.coord(lat, lon)
     private fun stop(id: String, name: String, dist: Int) = Place.newBuilder().setId(id).setName(name).setDistM(dist).build()
 
+    @Test fun departuresRequireAKnownPlatformDistanceWithinOneKilometre() {
+        assertTrue(stop("1", "At the stop", 0).withinBoardRange())
+        assertTrue(stop("2", "On the boundary", 1_000).withinBoardRange())
+        assertFalse(stop("3", "Too far", 1_001).withinBoardRange())
+        assertFalse(stop("4", "Other end of the country", 180_000).withinBoardRange())
+        assertFalse(Place.getDefaultInstance().withinBoardRange())
+    }
+
     @Test fun stopsNearLeaveThePlaceOut() {
         val station = Place.newBuilder().setId("8507000").setName("Bern").build()
         val got = stopsNear(station, listOf(stop("8507000", "Bern", 0), stop("2", "Bern, Bahnhof", 120),

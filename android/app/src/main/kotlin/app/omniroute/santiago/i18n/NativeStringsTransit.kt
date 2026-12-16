@@ -20,6 +20,9 @@ home || Zuhause || domicile || casa
 Search stops || Haltestellen suchen || Rechercher des arrêts || Cerca fermate
 Line, direction or next stop || Linie, Richtung oder nächste Haltestelle || Ligne, direction ou prochain arrêt || Linea, direzione o prossima fermata
 Nearby departures || Abfahrten in der Nähe || Départs à proximité || Partenze nelle vicinanze
+Showing departures near the map centre. || Abfahrten in der Nähe der Kartenmitte. || Départs à proximité du centre de la carte. || Partenze vicino al centro della mappa.
+No stop within {1} km of you. || Keine Haltestelle im Umkreis von {1} km um deinen Standort. || Aucun arrêt à moins de {1} km de vous. || Nessuna fermata entro {1} km dalla tua posizione.
+No stop within {1} km of the map’s centre. || Keine Haltestelle im Umkreis von {1} km um die Kartenmitte. || Aucun arrêt à moins de {1} km du centre de la carte. || Nessuna fermata entro {1} km dal centro della mappa.
 Nearby stops || Haltestellen in der Nähe || Arrêts à proximité || Fermate nelle vicinanze
 Finding stops… || Haltestellen werden gesucht… || Recherche des arrêts… || Ricerca delle fermate…
 No stops found || Keine Haltestellen gefunden || Aucun arrêt trouvé || Nessuna fermata trovata

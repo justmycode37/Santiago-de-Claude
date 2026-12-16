@@ -245,7 +245,7 @@ class MainActivity : ComponentActivity() {
             }
             go == "home" || go == "work" || go == "recent" -> model.launchShortcut(go, uri.getQueryParameter("id"))
             go == "board" -> uri.getQueryParameter("id")?.let(model::station)
-            go == "departures" -> if (hasLocation()) model.locate(Locate.Nearby) else model.push(Panel.Nearby)
+            go == "departures" -> model.launchDepartures()
             place != null -> model.openPlace(place, source.action == Intent.ACTION_SEND)
             go == "share" -> model.tell("No place found in what was shared.")
             hash.isNotEmpty() -> {

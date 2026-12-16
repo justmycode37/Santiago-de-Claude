@@ -8,6 +8,9 @@ import kotlin.math.roundToInt
 
 // The sheets' lists that are not search: the stops near a place, and the vehicles you may be riding.
 
+/** Match the one-kilometre ATLAS platform radius used for nearby departures on the web. */
+internal fun Place.withinBoardRange() = hasDistM() && distM in 0..1_000
+
 /** The stops to list under a place: not the place itself (a station's own card), within 2 km, nearest first. */
 internal fun stopsNear(place: Place, stops: List<Place>, limit: Int = 4): List<Place> = stops
     .filter { !it.hasDistM() || it.distM < 2000 }

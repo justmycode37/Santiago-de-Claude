@@ -1,6 +1,8 @@
 package app.omniroute.santiago.ui
 
+import android.Manifest
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
@@ -14,6 +16,7 @@ import app.omniroute.santiago.compat.ClassicTarget
 import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.system.Fix
 import com.google.protobuf.MessageLite
 import java.io.File
 import java.time.LocalDate
@@ -349,6 +352,58 @@ class PlannerUiTest {
             model.locationDenied()
             assertEquals("Luzern", model.query)
             assertTrue(requests.isEmpty())
+        }
+    }
+
+    private fun awaitNearest() {
+        ui.waitUntil(12_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            !model.findingBoard
+        }
+    }
+
+    @Test fun departuresUsesTheMapWithoutPermissionAndKeepsNearbyAlternatives() {
+        ui.runOnIdle {
+            model.center = bern.pos
+            model.search(false, role = "work")
+            model.launchDepartures()
+        }
+        awaitNearest()
+        ui.runOnIdle {
+            val selected = (model.panel as Panel.Board).station
+            assertTrue(selected.name.startsWith("Bern"))
+            assertTrue(selected.hasDistM() && selected.distM <= 1_000)
+            model.back()
+            assertEquals(Panel.Nearby, model.panel)
+            assertNull(model.waitingFor)
+        }
+    }
+
+    @Test fun departuresAcceptsAFreshFixUnlessAnotherActionWins() {
+        org.robolectric.Shadows.shadowOf(host.get().application).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+        ui.runOnIdle {
+            model.center = bern.pos
+            model.launchDepartures()
+            assertTrue(model.findingBoard)
+            model.position(Fix(zurich.pos, 20f, SystemClock.elapsedRealtime(), null, null))
+        }
+        awaitNearest()
+        ui.runOnIdle {
+            assertTrue((model.panel as Panel.Board).station.name.startsWith("Zürich"))
+            model.back()
+            model.fix = null
+            model.launchDepartures()
+            assertTrue(model.findingBoard)
+            model.search(false)
+            assertFalse(model.findingBoard)
+            model.position(Fix(zurich.pos, 20f, SystemClock.elapsedRealtime(), null, null))
+            assertEquals(Panel.Search(false), model.panel)
+            model.back()
+            model.fix = null
+            model.launchDepartures()
+            model.mapGesture()
+            assertFalse(model.findingBoard)
+            assertEquals(Panel.Nearby, model.panel)
         }
     }
 

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.NO_MAP_RUNTIME
 import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.storage.sharedKeys
@@ -94,8 +95,10 @@ class LauncherTest {
         ui.runOnIdle { assertEquals(Panel.Saved, model.panel) }
         host.newIntent(link("go=home"))
         await { (model.panel as? Panel.Search)?.role == "home" }
+        // No permission and a map centre in the lake. Leave the stop list available.
+        ui.runOnIdle { model.center = coord(46.445, 6.57) }
         host.newIntent(link("go=departures"))
-        await { model.panel == Panel.Nearby }
+        await { model.panel == Panel.Nearby && !model.findingBoard }
     }
 
     @Test fun coldSettingLinksAreHandledOnceAndUnsupportedHostsAreIgnored() {

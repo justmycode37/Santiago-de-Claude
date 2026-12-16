@@ -24,6 +24,7 @@ import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.map.*
+import app.omniroute.santiago.places.withinBoardRange
 import app.omniroute.santiago.search.*
 import app.omniroute.santiago.sharing.*
 import app.omniroute.santiago.sports.SportsTripRequest
@@ -39,6 +40,8 @@ import kante.v1.*
 import app.omniroute.santiago.indoor.RecentStationSigns
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import santiago.android.v1.SessionSnapshot
 
@@ -220,6 +223,8 @@ internal class Planner @JvmOverloads constructor(
     private var planJob: Job? = null
     private var pinJob: Job? = null
     private var linkJob: Job? = null
+    private var nearestBoardJob by mutableStateOf<Job?>(null)
+    val findingBoard get() = nearestBoardJob != null
     private var locateTimeout: Job? = null
     private var lastRequest: PlanRequest? = null
     val request get() = lastRequest
@@ -356,6 +361,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun push(next: Panel) {
+        cancelNearestBoard()
         terrainOpen = false
         explorer.close()
         if (next is Panel.Addon && next.id in setOf("events", "places")) settings.toggleOverlays(true)
@@ -381,6 +387,7 @@ internal class Planner @JvmOverloads constructor(
     fun back(): Boolean = pop()
 
     private fun pop(choosingStart: Boolean = false): Boolean {
+        cancelNearestBoard()
         if (explorer.back()) return true
         if (pinTarget != null || waitingFor != null) {
             if (pinTarget != null) { pinTarget = null; pinRole = null }
@@ -518,6 +525,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun home() {
+        cancelNearestBoard()
         sportReturn = null
         explorer.close()
         if (stack.any { it is Panel.Addon && (it.id == "events" || it.id == "places") })
@@ -553,6 +561,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun mapGesture() {
+        cancelNearestBoard()
         mapChosen = true
         provisionalPick = false
         gesture()
@@ -581,6 +590,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun locate(reason: Locate) {
+        cancelNearestBoard()
         val last = fix?.takeIf { it.current }
         if (last == null || !getApplication<Application>().hasLocation()) {
             waitingFor = reason
@@ -742,6 +752,42 @@ internal class Planner @JvmOverloads constructor(
             arriveBy = false
         }
         choose(place, search?.start == true, search?.role)
+    }
+
+    private fun cancelNearestBoard() {
+        nearestBoardJob?.cancel()
+        nearestBoardJob = null
+    }
+
+    /** The launcher shortcut opens a board, unlike the dock's list. Show that list first so
+     * Back, a map gesture or choosing another stop can always take precedence over a late fix. */
+    fun launchDepartures() {
+        waitingFor = null
+        locateTimeout?.cancel()
+        pinTarget = null
+        pinRole = null
+        push(Panel.Nearby)
+        val app = getApplication<Application>()
+        val fallback = center
+        val task = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val here = if (app.hasLocation()) withTimeoutOrNull(5_000) {
+                snapshotFlow { fix?.takeIf { it.current }?.point }.filterNotNull().first()
+            } else null
+            val at = here ?: fallback
+            val closest = nearestStops(app, at, 1).firstOrNull()
+            ensureActive()
+            nearestBoardJob = null
+            if (panel != Panel.Nearby) return@launch
+            if (closest != null && closest.withinBoardRange()) {
+                show(closest)
+                if (here == null) tell("Showing departures near the map centre.")
+            } else if (here != null) {
+                move(here, 15.5)
+                tell("No stop within 1 km of you.")
+            } else tell("No stop within 1 km of the map’s centre.")
+        }
+        nearestBoardJob = task
+        task.start()
     }
 
     fun launchShortcut(key: String, id: String? = null) {
@@ -1133,6 +1179,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun cancelPendingLink() {
+        cancelNearestBoard()
         offeredAddon = null
         linkJob?.cancel()
         linkJob = null
