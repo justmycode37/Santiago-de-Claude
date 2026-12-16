@@ -6,7 +6,7 @@
 import { mk } from '../dom.ts';
 import { showToast } from '../toast.ts';
 import { lineLabel } from './journey-steps.ts';
-import { FAV_STOPS, MAX_LINES, MAX_STOPS, type FavDep, type FavLine } from '../favourite-stops.ts';
+import { FAV_STOPS, MAX_LINES, MAX_STOPS, sameLine, type FavDep, type FavLine, type FavStop } from '../favourite-stops.ts';
 import type { BoardDeparture } from '../engine-departures.ts';
 
 const CANT = 'Could not change your stops on this device.';
@@ -17,8 +17,13 @@ const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 5.5 
 export const favDep = (d: BoardDeparture): FavDep => ({ time: d.time, line: lineLabel(d.shown), to: d.headsign || d.towards || '', cancelled: !!d.cancelled });
 const lineOf = (d: BoardDeparture): FavLine => { const f = favDep(d); return { line: f.line, to: f.to }; };
 /** Whether a departure's line is pinned at its stop (null: the stop is not kept, so nothing can be pinned): for the
- *  board's rows, which are drawn again when it changes. */
-export const pinState = (uic: string, d: BoardDeparture): boolean | null => (FAV_STOPS.has(uic) ? FAV_STOPS.hasLine(uic, lineOf(d)) : null);
+ *  board's rows, which are drawn again when it changes. `fav`: the stop as kept, read once for a whole drawing (not
+ *  from storage for each row). */
+export const pinState = (fav: FavStop | null, d: BoardDeparture): boolean | null => {
+  if (!fav) return null;
+  const l = lineOf(d);
+  return !!fav.lines?.some((x) => sameLine(x, l));
+};
 
 // ---- The star ----
 /** The star as it is now: filled when the stop is kept. Its label says what a tap does; aria-pressed what it is. */
@@ -48,8 +53,8 @@ export function starButton(uic: string, st: { name: string; mode: string }): HTM
 let ids = 0;
 /** The pin for a departure's row (null while the stop is not kept). `row` is the departure's own button: the pin's
  *  name for a screen reader is "Pin this line to your stop", then the departure's own words ("12:41 9 Wabern"). */
-export function pinButton(uic: string, d: BoardDeparture, row: HTMLElement): HTMLButtonElement | null {
-  const on = pinState(uic, d);
+export function pinButton(uic: string, fav: FavStop | null, d: BoardDeparture, row: HTMLElement): HTMLButtonElement | null {
+  const on = pinState(fav, d);
   if (on === null) return null;
   const b = mk('button', 'pf-pin');
   b.type = 'button';
