@@ -1331,6 +1331,8 @@
     .kj .actionbar .ticket-fare-row.aside { flex: 1 0 100%; order: 1; justify-content: flex-end; margin: 0; padding: 0 4px; min-height: 0; }
     .kj .actionbar .ticket-fare-row.aside .ticket-fare-summary { flex-wrap: nowrap; gap: 8px; font-size: 13px; line-height: 18px; white-space: nowrap; }
     .kj .actionbar .ticket-fare-row.aside .ticket-fare-price { font-size: 15px; }
+    /* larger text: the price and its words wrap rather than run off a narrow line ("GA Durch Ihr GA abgedeckt") */
+    :root:is(.big-text, [data-big-text]) .kj .actionbar .ticket-fare-row.aside .ticket-fare-summary { flex-wrap: wrap; row-gap: 0; min-width: 0; max-width: 100%; white-space: normal; line-height: 1.35; }
     .kj .actionbar .ticket-fare-class { display: none; } /* "· 2nd class": the standard fare; the row of its own says it (Trip history on) */
     .kj a.pill-btn { text-decoration: none; }
     /* "More ways to buy" (app/ticket-chooser.ts): a text button at the start of the fare's line, 44 px high; the price keeps
@@ -1340,12 +1342,13 @@
     .tk-dialog { box-sizing: border-box; width: min(440px, calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--hair); border-radius: 24px; background: var(--sheet-bg); color: var(--bar-text); box-shadow: var(--shadow); font: inherit; }
     .tk-dialog::backdrop { background: rgba(0, 0, 0, .5); }
     .tk-shell { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
+    .tk-head, .tk-cover, .tk-foot { flex: none; } /* (the list scrolls; the title, the pass's line and the note keep their size) */
     .tk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 18px; border-bottom: 1px solid var(--hair); }
     .tk-head h2 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
     .tk-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
     .tk-cover { margin: 12px 16px 0; padding: 10px 12px; border-radius: 12px; background: var(--row-bg); font-size: 14px; font-weight: 600; line-height: 1.35; }
     .tk-cover.ga, .tk-cover.regional, .tk-cover.half { color: var(--accent-ink); }
-    .tk-list { display: grid; gap: 8px; padding: 12px 16px; overflow: auto; overscroll-behavior: contain; }
+    .tk-list { display: grid; align-content: start; gap: 8px; min-height: 0; padding: 12px 16px; overflow: auto; overscroll-behavior: contain; }
     .tk-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 8px 14px; border: 1px solid var(--hair); border-radius: 14px; background: var(--row-bg); color: inherit; text-decoration: none; }
     .tk-opt:first-child { border-color: var(--accent-ink); } /* SBB's: this connection, ready to buy */
     .tk-opt-text { display: grid; gap: 1px; min-width: 0; }
