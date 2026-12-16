@@ -26,6 +26,7 @@ import { cap, compassWord, levelShort } from './live-vehicles.ts';
 import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
 import { copyFor, planChanged, type JourneyCopy } from './journey-copy.ts';
+import { observeRows, rideCrowdChip, rowContext, rowExtras, watchRow, type RowContext } from './journey-row-extras.ts';
 import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, startJourney, tripKey, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, refineJourney, rowSteps } from './routing.ts';
@@ -343,7 +344,7 @@ const connSecs = (c: Journey) => { const s = spanOf(c, connStart(c), connEnd(c))
 
 // A ride of the journey is cancelled: as planned, or by the trip's live data (the journey shown polls it)
 export const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && s.legs.some((l, n) => l.cancelled || rideTrip(s, n, true)?.cancelled));
-function optionRow(conn: Journey, now: number) {
+function optionRow(conn: Journey, now: number, x: RowContext) {
   const rides = conn.parts.filter(isRide), first = rides[0];
   const steps = stepsOf(conn), span = spanOf(conn, startOf(steps, conn), endOf(steps, conn)), t0 = span.t0, t1 = Math.max(span.t1, t0 + 60000);
   // line 1: every vehicle's badge, with the walks between them, and how long it all takes
@@ -414,9 +415,12 @@ function optionRow(conn: Journey, now: number) {
     h('span', 'jrow-l3', h('span', 'jrow-plat', first ? kPlat(quayOf({ s: first }, 'dep')) : null),
       h('span', 'jrow-mid', act,
         h('span', 'jrow-chg' + (notes.flag ? ' ' + notes.flag : ''), changes.filter(Boolean).map((t) => (typeof t === 'string' ? h('span', null, t) : t))))),
+    // (how full the busiest ride is expected to be, and the price: a line of their own, wrapping, when there is one)
+    rowExtras(conn, x),
     notes.alert ? h('span', 'jrow-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', 'trunc', notes.alert.text)) : null,
     out ? h('span', 'jrow-out', kIcon('temp', 15), `${Math.round(out.secs / 60)} min outside`) : null);
   if (conn === journey.conn) row.setAttribute('aria-current', 'true'); // the one drawn on the map
+  watchRow(row, conn);
   return row;
 }
 function walkCard(conn: Journey) {
@@ -465,7 +469,7 @@ function onboardCard(): HTMLElement | null {
       ...(st.why !== 'noroute' ? [h('ul', 'ob-picks', walkRow())] : []));
   } else {
     card.classList.add('chosen');
-    card.append(optionRow(st.conn, nowMs()), kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
+    card.append(optionRow(st.conn, nowMs(), rowContext(journey.options ?? st.conn, refreshSoon)), kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
   }
   return card;
 }
@@ -530,9 +534,10 @@ function listBody() {
   if (o.earlier) frag.append(more('earlier'));
   const ol = h('ol', 'journeys');
   let lastDay = 'Today';
+  const x = rowContext(o, refreshSoon);
   o.list.forEach((conn) => {
     const day = dayLabel(conn.t0);
-    ol.append(h('li', null, day !== lastDay ? h('div', 'day-sep', day) : null, optionRow(conn, now)));
+    ol.append(h('li', null, day !== lastDay ? h('div', 'day-sep', day) : null, optionRow(conn, now, x)));
     lastDay = day;
   });
   frag.append(ol);
@@ -610,6 +615,12 @@ async function timetableEnd(last: Journey | undefined) {
   const meta = last ? await KANTE.ready().catch(() => null) : null;
   if (!last || !meta?.validTo || swissDate(last.t0) < meta.validTo) return null;
   return dayLabel(fromSwiss(meta.validTo, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase());
+}
+// A price has come in for a row: the list is drawn again (once for those that come together)
+let listQueued = 0;
+function refreshSoon() {
+  if (listQueued) return;
+  listQueued = requestAnimationFrame(() => { listQueued = 0; refreshList(); });
 }
 // The countdowns in the rows ("Leaves in 6 min") move on with the clock
 export function refreshList() {
@@ -1028,7 +1039,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
       // (one sentence for the translator; the line and where it goes as on the signs)
       goesOn.map((g) => h('div', 'quiet-line', h('span', null, 'Stay on board, it goes on as'), kBadge(g.line), kIcon('go', 12), nameSpan(g.to))),
       headway ? h('div', 'quiet-line', kIcon('clock', 14), headway) : null,
-      h('div', 'ride-sum', first.sum, liveTag(st)),
+      h('div', 'ride-sum', first.sum, h('span', 'ride-tags', liveTag(st), rideCrowdChip(s))),
       // the other ways to do this ride (one line, a tap lists them)
       aboard ? null : rideWays(st, i, !journey.steps.slice(i + 1).some((x) => x.type === 'ride'), renderBody))),
     ...first.rows);
@@ -1125,6 +1136,8 @@ function renderBody() {
   const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
   const top = sc.scrollTop;
   jBody.replaceChildren(buildBody());
+  // the prices of the rows in sight are asked for (the fare service: journey-actions.ts)
+  observeRows(jBody, journey.list && journey.options ? rowContext(journey.options, refreshSoon) : null);
   const fresh = journey.list && !!journey.options && journey.options !== bodyFor;
   if (journey.list) bodyFor = journey.options;
   sc.scrollTop = fresh ? 0 : top;
@@ -1216,6 +1229,7 @@ export function queueSheet(times?: boolean) {
 export function start() {
   // the trips or the travel profile changed, or whether trips are kept: the fare row follows
   PRICING_HISTORY.onChange(() => {
+    refreshList(); // (the rows' prices follow Half Fare)
     if (!ticketFoot?.bar.isConnected) return;
     renderFoot();
     ticketFoot?.refresh?.();

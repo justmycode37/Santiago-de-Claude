@@ -2530,5 +2530,10 @@
 "This journey is over, so it can’t be saved any more.": "Ce trajet est terminé et ne peut plus être enregistré.",
 "Could not change your saved journeys on this device.": "Vos trajets enregistrés n’ont pas pu être modifiés sur cet appareil.",
 "Saved journeys": "Trajets enregistrés",
-"Show fewer": "Afficher moins"
+"Show fewer": "Afficher moins",
+"Busy": "Assez fréquenté",
+"Very busy": "Très fréquenté",
+"expected": "prévu",
+"in 1st class": "en 1re classe",
+"about": "environ"
 }
