@@ -10,16 +10,8 @@
 // public holidays ('Sa,PH -1 day 07:30-17:00') are: their own line on the card, and their hours on the day before
 // (after) a holiday there.
 //
-// Public holidays ('PH off', 'Su,PH 10:00-17:00') are those of the canton or state the place is in, by its position
-// (src/holidays.ts, where the caller passes it; without, those of every area the engine knows). The PH rule is used on
-// a day that is a holiday in the whole of the place's areas; on one that is a holiday in part of them only (some
-// municipalities, a cell on a border), or while the holidays are not known, nothing is said (null) unless the place
-// keeps that weekday's hours on holidays anyway; every other day follows the week. Where the value can be read two
-// ways (a weekday named again after the holidays, hours past midnight into a holiday), nothing is said either.
-// The school holidays are the area's the same way: their hours on a day in the school holidays of the whole of the
-// place's areas, nothing said on one in part of them, or on one that is also a public holiday where both name other
-// hours than the week. weekLines() writes the week out ('Monday: 08:00–18:30', 'Public holidays: Closed', 'Monday in
-// school holidays: 09:00–12:00') for the card, from the same rules.
+// Public & school holidays (PH, SH, PH ±1 day) use per-area calendars (src/holidays.ts); returns null when partial/ambiguous/unloaded.
+// weekLines() formats weekday, PH, and differing SH lines ('Monday in school holidays: 09:00–12:00') for the card.
 
 import { nowMs } from './now.ts';
 import { swissWallDate } from './swiss-time.ts';
@@ -174,9 +166,7 @@ function spansOn(hours: Hours, date: Date, areas: number[] | null): Span[] | nul
 
 const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
-/** Open or closed at `now` (its UTC fields are read: swissWallDate(); left out: the wall clock now of Switzerland,
- *  Germany and Austria, one zone, whatever zone the phone is set to), or null. `where`: the place, whose holidays
- *  are its canton's or state's (src/holidays.ts); left out: every area's. */
+/** Open or closed at `now` (CH/DE/AT wall clock via swissWallDate) using per-area holidays at `where`, or null. */
 export function openState(value: string | null | undefined, now = swissWallDate(nowMs()), where?: LngLat | null): OpenState | null {
   const hours = parsed(value);
   if (!hours) return null;

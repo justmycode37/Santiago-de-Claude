@@ -10,10 +10,7 @@ import { tileLat, tileLng } from './geo.ts';
 /** A line of a tile: its class, whether it runs in a tunnel or on a bridge, whether it is one way (a road), its points [lon, lat]. */
 export interface TileLine { cls: string; tunnel: boolean; bridge: boolean; oneway: boolean; pts: LngLat[] }
 
-// ---- protocol buffers, read by hand: varints, lengths, skipping ----
-// For the two formats the page reads before (or without) the API's generated code: the engine's platform tiles
-// (src/platform-tiles.ts) and the base map's vector tiles. Every read is checked against the end of what is read:
-// bytes cut short, or a length that runs past them, throw instead of being read as if they were there.
+// ---- bounds-checked protobuf reader (shared by platform-tiles.ts and MVT decoders; throws on truncation) ----
 const cutShort = () => new Error('pbf: cut short');
 export class Pbf {
   buf: Uint8Array; pos: number; end: number;
@@ -34,7 +31,6 @@ export class Pbf {
     throw new Error('pbf: a number too long');
   }
   tag(): [field: number, wire: number] | null { if (this.pos >= this.end) return null; const t = this.varint(); return [Math.floor(t / 8), t & 7]; }
-  /** Walk every field in this message until end; return true from `fn` if consumed, else the field is skipped. */
   read(fn: (field: number, wire: number) => boolean | void) { for (let t = this.tag(); t; t = this.tag()) if (!fn(t[0], t[1])) this.skip(t[1]); }
   sub(): Pbf { const n = this.varint(); if (this.pos + n > this.end) throw cutShort(); const r = new Pbf(this.buf, this.pos, this.pos + n); this.pos += n; return r; }
   private take(n: number): number { if (this.pos + n > this.end) throw cutShort(); return (this.pos += n) - n; }
@@ -43,10 +39,8 @@ export class Pbf {
   float(): number { return this.data().getFloat32(this.take(4), true); }
   double(): number { return this.data().getFloat64(this.take(8), true); }
   skip(wire: number) {
-    if (wire === 0) this.varint();
-    else if (wire === 1) this.take(8);
-    else if (wire === 2) this.sub();
-    else if (wire === 5) this.take(4);
+    if (wire === 0) this.varint(); else if (wire === 1) this.take(8);
+    else if (wire === 2) this.sub(); else if (wire === 5) this.take(4);
     else throw new Error('pbf: wire type ' + wire);
   }
   string(): string { const r = this.sub(); return utf8(r.buf, r.pos, r.end); }
@@ -170,18 +164,12 @@ function clipSeg(a: [number, number], b: [number, number], [x0, y0, x1, y1]: [nu
   return [[a[0] + dx * t0, a[1] + dy * t0], [a[0] + dx * t1, a[1] + dy * t1]];
 }
 
-/** The rings of the polygons of layer `layer` whose property `key` is one of `values`, in the tile's own units (the
- *  layer's `extent` a tile side; a tile's polygons reach a little beyond it), each ring flat: x0, y0, x1, y1, …
- *  For the base map's border (swisstopo's tiles carry the polygons of Switzerland and Liechtenstein, in its layer
- *  `administrative_unit`: src/map-tiles.ts). */
+/** Flat [x0,y0,...] polygon rings in tile units for features in `layer` where property `key` is in `values`. */
 export function tileRings(buf: Uint8Array, layer: string, key: string, values: Set<string>): { extent: number; rings: number[][] } {
-  const rings: number[][] = [], p = new Pbf(buf);
-  let extent = 4096;
+  const rings: number[][] = [], p = new Pbf(buf); let extent = 4096;
   p.read((lf, lw) => {
     if (lf !== 3 || lw !== 2) return;
-    const lp = p.sub();
-    let name = '';
-    const keys: string[] = [], vals: (string | number | boolean | null)[] = [], feats: Pbf[] = [];
+    const lp = p.sub(), keys: string[] = [], vals: (string | number | boolean | null)[] = [], feats: Pbf[] = []; let name = '';
     lp.read((f, w) => {
       if (f === 1) { name = lp.string(); if (name !== layer) lp.pos = lp.end; return true; }
       if (f === 2 && w === 2) { feats.push(lp.sub()); return true; }
@@ -194,30 +182,25 @@ export function tileRings(buf: Uint8Array, layer: string, key: string, values: S
     for (const fp of feats) {
       let type = 0, wanted = false, gp: Pbf | null = null;
       fp.read((f, w) => {
-        if (f === 2 && w === 2) {
-          const te = fp.varint() + fp.pos;
-          while (fp.pos < te) { const k = fp.varint(), v = vals[fp.varint()]; if (k === kKey && values.has(String(v))) wanted = true; }
-          return true;
-        }
+        if (f === 2 && w === 2) { const te = fp.varint() + fp.pos; while (fp.pos < te) { const k = fp.varint(), v = vals[fp.varint()]; if (k === kKey && values.has(String(v))) wanted = true; } return true; }
         if (f === 3) { type = fp.varint(); return true; }
         if (f === 4 && w === 2) { gp = fp.sub(); return true; }
       });
       if (type !== 3 || !gp || !wanted) continue;
       let cx = 0, cy = 0, cmd = 0, cnt = 0, ring: number[] = [];
-      const g = gp as Pbf;
+      const g = gp as Pbf, pushRing = () => { if (ring.length >= 6) rings.push(ring); ring = []; };
       while (g.pos < g.end) {
-        if (!cnt) { const c = g.varint(); cmd = c & 7; cnt = c >> 3; if (cmd === 7) { if (ring.length >= 6) rings.push(ring); ring = []; cnt = 0; continue; } }
+        if (!cnt) { const c = g.varint(); cmd = c & 7; cnt = c >> 3; if (cmd === 7) { pushRing(); cnt = 0; continue; } }
         cnt--; cx += zigzag(g.varint()); cy += zigzag(g.varint());
-        if (cmd === 1 && ring.length) { if (ring.length >= 6) rings.push(ring); ring = []; }
+        if (cmd === 1 && ring.length) pushRing();
         ring.push(cx, cy);
       }
-      if (ring.length >= 6) rings.push(ring);
+      pushRing();
     }
     return true;
   });
   return { extent, rings };
 }
-
 /** Even-odd point-in-rings test (holes invert). */
 export function inRings(rings: number[][], x: number, y: number): boolean {
   let inside = false;
@@ -227,33 +210,17 @@ export function inRings(rings: number[][], x: number, y: number): boolean {
   }
   return inside;
 }
-
-/** The layers of a tile whose lines and polygons are names or stand up from the map (a road's name along it, a lake's,
- *  a building): what a fill laid over the ground does not hide. */
-const NAMED_SHAPES = new Set(['transportation_name', 'water_name', 'building']);
-/**
- * A tile without what lies inside `rings` (in units of `extent` a tile side: tileRings()) and would show through a
- * fill laid over them: every point (a name, an icon, a house number), and the lines and polygons of NAMED_SHAPES, by a
- * point of theirs (a line's middle vertex, a polygon's first). Everything else is kept as it is: the tile's bytes, with
- * those features left out. For the tiles of the base map outside Switzerland that cross the border (src/map-tiles.ts):
- * swisstopo's map lies over them inside it, and its own names are there.
- */
+const NAMED_SHAPES = new Set(['transportation_name', 'water_name', 'building']); // non-point layers visible above swiss_ground fill
+/** Strip MVT points and NAMED_SHAPES features falling inside CH/LI `rings` so outside border tiles don't bleed over swisstopo. */
 export function withoutInside(tile: Uint8Array, rings: number[][], extent: number): Uint8Array {
   if (!rings.length) return tile;
-  const p = new Pbf(tile), parts: Uint8Array[] = [];
-  let kept = 0, changed = false;
+  const p = new Pbf(tile), parts: Uint8Array[] = []; let kept = 0, changed = false;
   while (p.pos < p.end) {
-    const start = p.pos, t = p.tag()!;
-    if (t[0] !== 3 || t[1] !== 2) { p.skip(t[1]); continue; }
-    const lp = p.sub(), end = p.pos, fields: [from: number, to: number, feat: Pbf | null][] = [];
-    let name = '', own = 4096;
+    const start = p.pos, t = p.tag()!; if (t[0] !== 3 || t[1] !== 2) { p.skip(t[1]); continue; }
+    const lp = p.sub(), end = p.pos, fields: [from: number, to: number, feat: Pbf | null][] = []; let name = '', own = 4096;
     while (lp.pos < lp.end) {
-      const at = lp.pos, [f, w] = lp.tag()!;
-      let feat: Pbf | null = null;
-      if (f === 1) name = lp.string();
-      else if (f === 5) own = lp.varint();
-      else if (f === 2 && w === 2) feat = lp.sub();
-      else lp.skip(w);
+      const at = lp.pos, [f, w] = lp.tag()!; let feat: Pbf | null = null;
+      if (f === 1) name = lp.string(); else if (f === 5) own = lp.varint(); else if (f === 2 && w === 2) feat = lp.sub(); else lp.skip(w);
       fields.push([at, lp.pos, feat]);
     }
     const shapes = NAMED_SHAPES.has(name), scale = extent / own, drop = new Set<number>();
@@ -262,36 +229,25 @@ export function withoutInside(tile: Uint8Array, rings: number[][], extent: numbe
       let type = 0, gp: Pbf | null = null;
       fp.read((f, w) => { if (f === 3) { type = fp.varint(); return true; } if (f === 4 && w === 2) { gp = fp.sub(); return true; } });
       if (!gp || !(type === 1 || (shapes && (type === 2 || type === 3)))) return;
-      const g = gp as Pbf, xs: number[] = [], ys: number[] = [];
-      let cx = 0, cy = 0, cmd = 0, cnt = 0;
+      const g = gp as Pbf, xs: number[] = [], ys: number[] = []; let cx = 0, cy = 0, cmd = 0, cnt = 0;
       while (g.pos < g.end) {
         if (!cnt) { const c = g.varint(); cmd = c & 7; cnt = c >> 3; if (cmd === 7 || (cmd === 1 && xs.length)) break; }
-        cnt--; cx += zigzag(g.varint()); cy += zigzag(g.varint()); xs.push(cx); ys.push(cy);
-        if (type !== 2) break;
+        cnt--; cx += zigzag(g.varint()); cy += zigzag(g.varint()); xs.push(cx); ys.push(cy); if (type !== 2) break;
       }
-      if (xs.length && inRings(rings, xs[type === 2 ? xs.length >> 1 : 0] * scale, ys[type === 2 ? xs.length >> 1 : 0] * scale)) drop.add(i);
+      const k = type === 2 ? xs.length >> 1 : 0;
+      if (xs.length && inRings(rings, xs[k] * scale, ys[k] * scale)) drop.add(i);
     });
     if (!drop.size) continue;
-    changed = true;
-    parts.push(tile.subarray(kept, start));
-    const keep = fields.filter((_, i) => !drop.has(i));
-    let size = 0;
-    for (const [from, to] of keep) size += to - from;
-    const head = [0x1a];
-    for (let n = size; ; n = Math.floor(n / 128)) { if (n > 127) head.push((n & 127) | 128); else { head.push(n); break; } }
+    changed = true; parts.push(tile.subarray(kept, start));
+    const keep = fields.filter((_, i) => !drop.has(i)), head = [0x1a];
+    for (let n = keep.reduce((s, [a, b]) => s + b - a, 0); ; n = Math.floor(n / 128)) { if (n > 127) head.push((n & 127) | 128); else { head.push(n); break; } }
     parts.push(Uint8Array.from(head));
-    for (let i = 0; i < keep.length;) {
-      let j = i;
-      while (j + 1 < keep.length && keep[j + 1][0] === keep[j][1]) j++;
-      parts.push(tile.subarray(keep[i][0], keep[j][1]));
-      i = j + 1;
-    }
+    for (let i = 0; i < keep.length;) { let j = i; while (j + 1 < keep.length && keep[j + 1][0] === keep[j][1]) j++; parts.push(tile.subarray(keep[i][0], keep[j][1])); i = j + 1; }
     kept = end;
   }
   if (!changed) return tile;
   parts.push(tile.subarray(kept));
-  const out = new Uint8Array(parts.reduce((s, b) => s + b.length, 0));
-  let at = 0;
+  const out = new Uint8Array(parts.reduce((s, b) => s + b.length, 0)); let at = 0;
   for (const part of parts) { out.set(part, at); at += part.length; }
   return out;
 }

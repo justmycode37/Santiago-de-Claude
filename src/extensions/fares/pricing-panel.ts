@@ -323,9 +323,7 @@ function offerLink(offer: FareOffer) {
   return link;
 }
 
-/** Germany and Austria: what the confirmed trips in euros of the last 30 days cost, and the passes that would have
- *  paid off (src/passes.ts passAdvice). No price is known per journey there: this rests on the prices entered, and
- *  says so. null: no such trip. */
+/** DE/AT 30-day euro pass comparison card (user-entered fares, src/passes.ts passAdvice), or null if no EUR trips. */
 function euroAdvice(trips: readonly SavedPricingTrip[], now = new Date()): HTMLElement | null {
   const { year, month, day } = Object.fromEntries(swissDate.formatToParts(now).map(({ type, value }) => [type, value]));
   const today = `${year}-${month}-${day}`, days = new Set<string>(), d = new Date(`${today}T00:00:00Z`);

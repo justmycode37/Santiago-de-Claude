@@ -6,20 +6,16 @@
 #   scripts/fetch-data.sh --register   only the building address register, if it is not there yet
 #   scripts/fetch-data.sh --search     only the search's place directories, if they are missing or old
 #   scripts/fetch-data.sh --elevation  only the terrain model: its URL (raw/dem/URL; KANTE_DEM_FILE=1: the 10 GB file),
-#                                      if it is not there yet; with KANTE_REGIONS, also each further region's terrain
-#                                      tiles' URL (raw/<region>/dem/URL)
+#                                      if it is not there yet (with KANTE_REGIONS: also raw/<region>/dem/URL)
 #   scripts/fetch-data.sh --occupancy  only the occupancy forecast, always (it is published daily)
 #   scripts/fetch-data.sh --border     only Liechtenstein's map and the countries around, where missing or a month old
 #                                      (KANTE_REQUIRE_BORDER=1, the engine's host: no binary or timetable to cut them
 #                                      with is an error, not a warning; also with --refresh and no option)
-#   scripts/fetch-data.sh --colours    only Switzerland's line colours: this repository's list put where the build reads it
-#   scripts/fetch-data.sh --wikidata   only Wikidata's photos and logos for the search index, for each region
-#                                      KANTE_REGIONS names: those not fetched yet or a month old (needs the engine
-#                                      built: KANTE_BIN, else engine/target/release/kante; KANTE_WIKIDATA_NEW_ONLY=1:
-#                                      only those not fetched yet)
-#
-#   KANTE_REGIONS=ch,de,at scripts/fetch-data.sh [--refresh]   also the inputs of the regions named beside
-#                                      Switzerland, each by its part scripts/fetch/<region>.sh (scripts/fetch/README.md)
+#   scripts/fetch-data.sh --colours    only Switzerland's line colours (tools/line-colors.tsv -> raw/colours/ch-lines.tsv)
+#   scripts/fetch-data.sh --wikidata   only Wikidata's photos and logos for the search index: those not fetched yet or
+#                                      a month old, for each region in KANTE_REGIONS (needs KANTE_BIN or release kante;
+#                                      KANTE_WIKIDATA_NEW_ONLY=1: only those not fetched yet)
+#   KANTE_REGIONS=ch,de,at scripts/fetch-data.sh [--refresh]  also fetch non-CH regions via scripts/fetch/<region>.sh
 #
 # Sources (all open, no key needed):
 #   - National GTFS timetable   opentransportdata.swiss (updated Mon + Thu; the
@@ -46,12 +42,9 @@
 #                                input of `kante build`: the engine reads <data>/occupancy/occupancy.zip while it runs
 #                                (kante/engine/crates/server/src/occupancy.rs), so it goes to $KANTE_OCCUPANCY, else
 #                                to the folder beside $KANTE_RAW (data/occupancy)
-#   - Public and school holidays OpenHolidays (github.com/openpotato/openholidaysapi.data, ODbL; optional: a place's
-#                                opening hours on a holiday), of Switzerland and Liechtenstein in raw/calendar/openholidays
-#                                (scripts/fetch/lib.sh; each further region's part fetches its own)
-#   - Wikidata pictures          www.wikidata.org (optional, --wikidata only: the photos and brand logos the
-#                                search index shows; raw/wikidata/pictures.tsv, see scripts/wikidata.py)
-#   - Line colours               not fetched: this repository's tools/line-colors.tsv, put to raw/colours/ch-lines.tsv
+#   - Public and school holidays OpenHolidays (ODbL, raw/calendar/openholidays; scripts/fetch/lib.sh)
+#   - Wikidata pictures          www.wikidata.org (optional, --wikidata only: raw/wikidata/pictures.tsv, scripts/wikidata.py)
+#   - Line colours               tools/line-colors.tsv -> raw/colours/ch-lines.tsv
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -110,23 +103,14 @@ fetch() { # fetch <url> <dest> [check [max seconds]]: check is a command run on 
   mv "$dest.part" "$dest"
 }
 
-# Switzerland's line colours (docs/line-colours.md): the list tools/build-line-colors.mts makes, kept in this
-# repository (tools/line-colors.tsv), put where the timetable step reads it (`kante regions`). Copied only when it
-# differs from the one there: the build makes the timetable again after a new list, as after any changed input.
+# Switzerland's line colours (docs/line-colours.md): copy tools/line-colors.tsv -> raw/colours/ch-lines.tsv when changed
 line_colours() {
   local list=../tools/line-colors.tsv dest=$RAW/colours/ch-lines.tsv
-  if [[ ! -s $list ]]; then
-    echo "warning: no $list: Switzerland's lines keep the colours there are at $dest" >&2
-    return 0
-  fi
+  if [[ ! -s $list ]]; then echo "warning: no $list: Switzerland's lines keep the colours there are at $dest" >&2; return 0; fi
   if cmp -s "$list" "$dest"; then echo "have  $dest"; return 0; fi
-  mkdir -p "$(dirname "$dest")"
-  cp "$list" "$dest.part" && mv "$dest.part" "$dest" && echo "put   $dest"
+  mkdir -p "$(dirname "$dest")" && cp "$list" "$dest.part" && mv "$dest.part" "$dest" && echo "put   $dest"
 }
-if (( only_colours )); then
-  line_colours
-  exit 0
-fi
+if (( only_colours )); then line_colours; exit 0; fi
 
 # The official building address register (~140 MB): an entrance point per building address. Optional: without it
 # the engine knows OpenStreetMap's doors only; a failed download keeps the file there is.
@@ -296,32 +280,14 @@ BORDER_REGIONS=(
   france/centre
   germany/saarland
 )
-# With Germany or Austria a region of its own (KANTE_REGIONS: its map is whole, raw/de/osm/germany-latest.osm.pbf or raw/at/osm/austria-latest.osm.pbf), its
-# parts leave the list above and the countries round it join it: those whose stops its timetable calls at
-# (kante/docs/BUILD.md, "Fetching"). Whole countries where Geofabrik has no parts of them (0.3–1.3 GB each to download).
-BORDER_REGIONS_DE=(
-  france/nord-pas-de-calais                   # Lille, and the trains to Brussels and Paris
-  belgium                                     # Aachen's side: Liège, Brussels
-  netherlands                                 # Venlo, Enschede, Arnhem, Groningen; Amsterdam
-  denmark                                     # Flensburg's side: Padborg; Copenhagen
-  poland/zachodniopomorskie                   # Szczecin, Świnoujście
-  poland/lubuskie                             # Słubice, Kostrzyn
-  poland/dolnoslaskie                         # Zgorzelec, Wrocław
-  czech-republic                              # Děčín, Cheb; Praha
-)
-BORDER_REGIONS_AT=(
-  czech-republic                              # Břeclav, České Budějovice
-  slovakia                                    # Bratislava
-  hungary                                     # Hegyeshalom, Sopron; Budapest
-  slovenia                                    # Maribor, Jesenice; Ljubljana
-)
-border_regions() { # the list for KANTE_REGIONS: Switzerland alone, the one above as it is
+# Extra border regions when DE or AT is in KANTE_REGIONS (replacing germany/* or austria, which are whole maps)
+BORDER_REGIONS_DE=(france/nord-pas-de-calais belgium netherlands denmark poland/zachodniopomorskie poland/lubuskie poland/dolnoslaskie czech-republic)
+BORDER_REGIONS_AT=(czech-republic slovakia hungary slovenia)
+border_regions() {
   local regions=",${KANTE_REGIONS:-ch}," r
   {
     for r in "${BORDER_REGIONS[@]}"; do
-      [[ $regions == *,at,* && $r == austria ]] && continue
-      [[ $regions == *,de,* && $r == germany/* ]] && continue
-      echo "$r"
+      [[ ($regions == *,at,* && $r == austria) || ($regions == *,de,* && $r == germany/*) ]] || echo "$r"
     done
     if [[ $regions == *,de,* ]]; then printf '%s\n' "${BORDER_REGIONS_DE[@]}"; fi
     if [[ $regions == *,at,* ]]; then printf '%s\n' "${BORDER_REGIONS_AT[@]}"; fi
@@ -345,30 +311,22 @@ cannot_cut() {
   echo "warning: $1: walks abroad have no ways" >&2
   return 0
 }
-border_cut() { # border_cut <kante> <regions> <in> <out> <timetable>…: Switzerland alone, as it always was cut
-  local bin=$1 regions=$2 in=$3 out=$4
-  shift 4
+border_cut() { # border_cut <kante> <regions> <in> <out> <timetable>…
+  local bin=$1 regions=$2 in=$3 out=$4; shift 4
   if [[ $regions == ch ]]; then "$bin" clip --gtfs "$1" --in "$in" --out "$out"
   else "$bin" clip --regions "$regions" --gtfs "$(IFS=,; echo "$*")" --in "$in" --out "$out"; fi
 }
 border() {
-  local bin=${KANTE_BIN:-} tmp r name out lockfd f
-  local regions=${KANTE_REGIONS:-ch} list=() by=("$RAW"/gtfs/gtfs.zip)
+  local bin=${KANTE_BIN:-} tmp r name out lockfd f regions=${KANTE_REGIONS:-ch} list=() by=("$RAW"/gtfs/gtfs.zip)
   mapfile -t list < <(border_regions)
-  # With further regions the cuts are made round their timetables' stops too (`kante clip --regions`), and a cut
-  # made for other regions than today's is made again (raw/osm/.border-for/<name> says for which; none: Switzerland
-  # alone), also when it is young. A cut that is no longer in the list is removed: its land is a region's now.
+  # With further regions, include their GTFS in `kante clip --regions`, drop obsolete cuts, and track regions in .border-for/<name>
   if [[ $regions != ch ]]; then
-    for r in $(tr ',' ' ' <<<"$regions"); do
-      for f in "$RAW/$r"/gtfs/*.zip; do [[ ! -s $f ]] || by+=("$f"); done
-    done
+    for r in ${regions//,/ }; do for f in "$RAW/$r"/gtfs/*.zip; do [[ ! -s $f ]] || by+=("$f"); done; done
   fi
   for f in "$RAW"/osm/border/*.osm.pbf; do
-    [[ -e $f ]] || continue
-    name=$(basename "$f" .osm.pbf)
+    [[ -e $f ]] || continue; name=$(basename "$f" .osm.pbf)
     if ! printf '%s\n' "${list[@]##*/}" | grep -qxF "$name"; then
-      echo "drop  $f (not a country around $regions)"
-      rm -f "$f" "$RAW/osm/.border-for/$name"
+      echo "drop  $f (not a country around $regions)"; rm -f "$f" "$RAW/osm/.border-for/$name"
     fi
   done
   [[ -n $bin ]] || bin=$(command -v kante || true)
@@ -449,20 +407,13 @@ if (( only_wikidata )); then
     echo "warning: no engine at $bin to list the Wikidata items (cargo build --release, or KANTE_BIN): no pictures fetched" >&2
     exit 0
   fi
-  data=$(dirname "$RAW")
-  list=$(mktemp)
-  trap 'rm -f "$list"' EXIT
+  data=$(dirname "$RAW"); list=$(mktemp); trap 'rm -f "$list"' EXIT
   for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
     cache=$("$bin" regions --regions "$region" | awk -F'\t' '$2 == "search" && $3 == "pictures" { print $4 }')
-    if [[ -z $cache ]]; then continue; fi
-    cache=$data/$cache
-    # one fetch of a file at a time (deploy.sh and refresh-data.sh may both ask; they share it and its .part)
-    mkdir -p "$(dirname "$cache")"
-    exec {lockfd}>"$(dirname "$cache")/.lock"
+    [[ -n $cache ]] || continue; cache=$data/$cache
+    mkdir -p "$(dirname "$cache")"; exec {lockfd}>"$(dirname "$cache")/.lock"
     if command -v flock >/dev/null && ! flock -w 3600 "$lockfd"; then
-      echo "warning: another fetch of $cache is still running" >&2
-      exec {lockfd}>&-
-      continue
+      echo "warning: another fetch of $cache is still running" >&2; exec {lockfd}>&-; continue
     fi
     if ! "$bin" wikidata-wanted --data "$data" --regions "$region" > "$list"; then
       echo "warning: $bin could not list the Wikidata items of $region (no map?): no pictures fetched for it" >&2
@@ -482,13 +433,10 @@ DEM_URL=https://data.geo.admin.ch/ch.swisstopo.swissaltiregio/swissaltiregio/swi
 dem_ok() { # a little-endian BigTIFF of at least 5 GB
   [[ -s $1 ]] && [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' \n') == 49492b00 ]] && (( $(stat -c %s "$1") > 5000000000 ))
 }
-# --elevation is every region's terrain: with KANTE_REGIONS naming more, first theirs (the URL of the terrain tiles,
-# $RAW/<region>/dem/URL, as each region's part writes it with its other inputs: scripts/fetch/lib.sh),
-# then Switzerland's below
+# --elevation: fetch non-CH regions' terrain tile URLs (raw/<region>/dem/URL) before Switzerland's below
 if (( only_elevation )); then
   for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
-    [[ $region == ch ]] && continue
-    (set -euo pipefail; REGION=$region; REGION_RAW=$RAW/$region; source scripts/fetch/lib.sh; dem_tiles)
+    [[ $region == ch ]] || (set -euo pipefail; REGION=$region; REGION_RAW=$RAW/$region; source scripts/fetch/lib.sh; dem_tiles)
   done
 fi
 if (( only_elevation )) && [[ -z ${KANTE_DEM_FILE:-} ]]; then
@@ -661,29 +609,17 @@ calendar "$RAW"/calendar/openholidays ch li
 
 line_colours
 
-# Further regions: those KANTE_REGIONS names, as `kante build` reads it ("ch,de,at"; Switzerland alone when it is not
-# set: nothing more is fetched then). Each region's inputs are fetched by its own part, scripts/fetch/<region>.sh
-# (scripts/fetch/README.md), run here in a shell of its own with fetch(), young(), $RAW, $UA and $refresh: it writes
-# under $RAW/<region>/, where the engine's region table expects each file (`kante regions`). A part that fails is a
-# warning, and the script's failure only with KANTE_REQUIRE_REGIONS=1: Switzerland's data does not wait for another
-# country's server.
+# Further regions in KANTE_REGIONS via scripts/fetch/<region>.sh (warns unless KANTE_REQUIRE_REGIONS=1)
 regions_failed=0
 for region in $(tr ',' ' ' <<<"${KANTE_REGIONS:-ch}"); do
-  [[ $region == ch ]] && continue
-  part=scripts/fetch/$region.sh
-  if [[ ! -f $part ]]; then
-    echo "warning: no $part: nothing fetched for region $region" >&2
-    regions_failed=1
+  [[ $region == ch ]] && continue; part=scripts/fetch/$region.sh
+  if [[ ! -f $part ]]; then echo "warning: no $part: nothing fetched for region $region" >&2; regions_failed=1
   elif ! (set -euo pipefail; REGION=$region; REGION_RAW=$RAW/$region; source "$part"); then
-    echo "warning: $part failed: region $region keeps the inputs there are" >&2
-    regions_failed=1
+    echo "warning: $part failed: region $region keeps the inputs there are" >&2; regions_failed=1
   fi
 done
-if [[ ${KANTE_REGIONS:-ch} != ch ]]; then border; fi
-if (( regions_failed )) && [[ ${KANTE_REQUIRE_REGIONS:-0} == 1 ]]; then
-  echo "error: a region's inputs could not be fetched (KANTE_REQUIRE_REGIONS=1)" >&2
-  exit 1
-fi
+[[ ${KANTE_REGIONS:-ch} == ch ]] || border
+if (( regions_failed )) && [[ ${KANTE_REQUIRE_REGIONS:-0} == 1 ]]; then echo "error: a region's inputs could not be fetched (KANTE_REQUIRE_REGIONS=1)" >&2; exit 1; fi
 
 echo
 echo "Raw data ready in $RAW."
