@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
 
 /** CameraX and the file picker share this reader on a single worker. No frame leaves the phone. */
 internal class VisionModels(private val asset: (String) -> ByteArray) : Closeable {
-    private val env = OrtEnvironment.getEnvironment()
+    private val env = OrtEnvironment.getEnvironment().apply { setTelemetry(false) }
     private val options = OrtSession.SessionOptions().apply {
         setIntraOpNumThreads(2)
         setInterOpNumThreads(1)

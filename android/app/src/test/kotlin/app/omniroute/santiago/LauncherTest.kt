@@ -83,6 +83,11 @@ class LauncherTest {
     private fun link(hash: String) = Intent(Intent.ACTION_VIEW, Uri.parse("$SITE#$hash"))
         .setClass(app, MainActivity::class.java)
 
+    @Test fun startupDoesNotRegisterTheOnnxTelemetryProvider() {
+        val authority = "${app.packageName}.onnxruntime_telemetry_initializer"
+        assertNull(app.packageManager.resolveContentProvider(authority, 0))
+    }
+
     @Test fun upgradeKeepsPreferencesAndNoMapRuntimeDoesNotBlockSearchOrTimetables() {
         launch(mapOf("app-settings" to """{"walkKmh":4.7,"wheelchair":true}""", "theme" to "dark"))
         await { model.mapError == NO_MAP_RUNTIME }
