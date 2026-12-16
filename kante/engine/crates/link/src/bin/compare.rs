@@ -723,8 +723,8 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
         }
         let covered = pts.iter().all(|p| tagged.iter().any(|&f| gb.edge_geom(f).iter().any(|q| q.lat == p.lat && q.lon == p.lon)));
         let one = tagged.iter().any(|&f| pts.iter().all(|p| gb.edge_geom(f).iter().any(|q| q.lat == p.lat && q.lon == p.lon)));
-        let len: f32 = tagged.iter().map(|&f| gb.edges[f as usize].len_m()).sum();
-        if covered && (one || (len - ea.len_m()).abs() < 0.5 + 0.01 * ea.len_m()) {
+        let len: f32 = tagged.iter().map(|&f| gb.edge_len_m(f)).sum();
+        if covered && (one || (len - ga.edge_len_m(e)).abs() < 0.5 + 0.01 * ga.edge_len_m(e)) {
             return None;
         }
         // split differently: B joins the edge's two ends along edges of the same way, kind and tags
@@ -818,7 +818,7 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
                     for &(e, f0, f1) in &edges {
                         let ed = &ga.edges[e as usize];
                         let (pa, pb) = (ga.nodes[ed.a as usize], ga.nodes[ed.b as usize]);
-                        eprintln!("A edge {e} {:?} way {} flags {:#x} levels {}/{} {:.1} m [{f0:.2}..{f1:.2}] {:.6},{:.6} -> {:.6},{:.6}: in B {:?}", ed.kind, ga.edge_way[e as usize], ed.flags, ed.level_a, ed.level_b, ed.len_m(), pa.lat_deg(), pa.lon_deg(), pb.lat_deg(), pb.lon_deg(), b_has(e));
+                        eprintln!("A edge {e} {:?} way {} flags {:#x} levels {}/{} {:.1} m [{f0:.2}..{f1:.2}] {:.6},{:.6} -> {:.6},{:.6}: in B {:?}", ed.kind, ga.edge_way[e as usize], ed.flags, ed.level_a, ed.level_b, ga.edge_len_m(e), pa.lat_deg(), pa.lon_deg(), pb.lat_deg(), pb.lon_deg(), b_has(e));
                     }
                     eprintln!("A snap {:?}\nB snap {:?}", snap, snap_b);
                     if let (Some(sb), Some(pb)) = (snap_b, rb.route(&snap_b.unwrap(), &b_link.snap, &prof)) {

@@ -470,28 +470,20 @@ fn write_tile_record(w: &mut impl Write, owned: bool, seq: u32, origin: LatLon, 
 fn read_tile_record(r: &mut impl Read) -> Result<TileRecord> {
     let mut h = [0u8; 15];
     r.read_exact(&mut h)?;
-    let origin = LatLon { lat: i32::from_le_bytes(h[5..9].try_into().unwrap()), lon: i32::from_le_bytes(h[9..13].try_into().unwrap()) };
-    let rlen = u16::from_le_bytes(h[13..15].try_into().unwrap()) as usize;
-    let mut rbuf = vec![0u8; rlen * 4];
+    let mut rbuf = vec![0u8; u16::from_le_bytes(h[13..15].try_into().unwrap()) as usize * 4];
     r.read_exact(&mut rbuf)?;
     let packed_ring = rbuf.as_chunks::<4>().0.iter().map(|c| [i16::from_le_bytes([c[0], c[1]]), i16::from_le_bytes([c[2], c[3]])]).collect();
     let mut eb = [0u8; 2];
     r.read_exact(&mut eb)?;
-    let elen = u16::from_le_bytes(eb) as usize;
-    let mut entrances = Vec::with_capacity(elen);
-    for _ in 0..elen {
+    let mut entrances = Vec::with_capacity(u16::from_le_bytes(eb) as usize);
+    for _ in 0..u16::from_le_bytes(eb) {
         let mut eh = [0u8; 12];
         r.read_exact(&mut eh)?;
         let mut ab = vec![0u8; u16::from_le_bytes(eh[10..12].try_into().unwrap()) as usize];
         r.read_exact(&mut ab)?;
-        entrances.push(TileEntrance {
-            pos: LatLon { lat: i32::from_le_bytes(eh[0..4].try_into().unwrap()), lon: i32::from_le_bytes(eh[4..8].try_into().unwrap()) },
-            kind: door_kind_from_u8(eh[8]),
-            wheelchair: eh[9],
-            addr: String::from_utf8(ab).unwrap_or_default(),
-        });
+        entrances.push(TileEntrance { pos: LatLon { lat: i32::from_le_bytes(eh[0..4].try_into().unwrap()), lon: i32::from_le_bytes(eh[4..8].try_into().unwrap()) }, kind: door_kind_from_u8(eh[8]), wheelchair: eh[9], addr: String::from_utf8(ab).unwrap_or_default() });
     }
-    Ok(TileRecord { owned: h[0] != 0, seq: u32::from_le_bytes(h[1..5].try_into().unwrap()), origin, packed_ring, entrances })
+    Ok(TileRecord { owned: h[0] != 0, seq: u32::from_le_bytes(h[1..5].try_into().unwrap()), origin: LatLon { lat: i32::from_le_bytes(h[5..9].try_into().unwrap()), lon: i32::from_le_bytes(h[9..13].try_into().unwrap()) }, packed_ring, entrances })
 }
 
 fn write_way_piece(w: &mut impl Write, way_id: i64, refs: &[i64]) -> Result<()> {
@@ -501,20 +493,16 @@ fn write_way_piece(w: &mut impl Write, way_id: i64, refs: &[i64]) -> Result<()> 
 }
 
 fn read_way_piece(r: &mut impl Read, out: &mut Vec<i64>) -> Result<Option<i64>> {
-    let mut h = [0u8; 12];
-    let mut filled = 0;
+    let (mut h, mut filled) = ([0u8; 12], 0);
     while filled < 12 {
         let n = r.read(&mut h[filled..12])?;
         if n == 0 {
-            if filled == 0 {
-                return Ok(None);
-            }
+            if filled == 0 { return Ok(None); }
             anyhow::bail!("truncated building way piece file");
         }
         filled += n;
     }
-    let n = u32::from_le_bytes(h[8..12].try_into().unwrap()) as usize;
-    let mut buf = vec![0u8; n * 8];
+    let mut buf = vec![0u8; u32::from_le_bytes(h[8..12].try_into().unwrap()) as usize * 8];
     r.read_exact(&mut buf)?;
     out.clear();
     out.extend(buf.as_chunks::<8>().0.iter().copied().map(i64::from_le_bytes));
@@ -573,18 +561,13 @@ pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec
         if !file_sorted[fi] {
             let mut items: Vec<(i64, Vec<i64>)> = Vec::new();
             {
-                let mut r = BufReader::with_capacity(2 << 20, File::open(way_tmps[fi].path())?);
-                let mut tmp_refs = Vec::new();
-                while let Some(wid) = read_way_piece(&mut r, &mut tmp_refs)? {
-                    items.push((wid, tmp_refs.clone()));
-                }
+                let (mut r, mut tmp_refs) = (BufReader::with_capacity(2 << 20, File::open(way_tmps[fi].path())?), Vec::new());
+                while let Some(wid) = read_way_piece(&mut r, &mut tmp_refs)? { items.push((wid, tmp_refs.clone())); }
             }
             items.sort_by_key(|x| x.0);
             items.dedup_by_key(|x| x.0);
             let mut w = BufWriter::with_capacity(2 << 20, File::create(way_tmps[fi].path())?);
-            for (wid, refs) in items {
-                write_way_piece(&mut w, wid, &refs)?;
-            }
+            for (wid, refs) in items { write_way_piece(&mut w, wid, &refs)?; }
             w.flush()?;
         }
     }
@@ -596,88 +579,45 @@ pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec
     // ---- 4. one node pass: resolve coordinates and collect mapped entrances
     let coords: Vec<AtomicU64> = (0..ids.len()).into_par_iter().map(|_| AtomicU64::new(u64::MAX)).collect();
     let mut entrances: Vec<EntranceNode> = Vec::new();
-    pbfs.for_each_batch(
-        Section::Nodes,
-        |_, b: Vec<Vec<EntranceNode>>| {
-            for e in b {
-                entrances.extend(e);
+    pbfs.for_each_batch(Section::Nodes, |_, b: Vec<Vec<EntranceNode>>| { b.into_iter().for_each(|e| entrances.extend(e)); Ok(()) }, |block| {
+        fn one<'a>(id: i64, lat: i32, lon: i32, tags: impl Iterator<Item = (&'a str, &'a str)>, lk: &mut Lookup, coords: &[AtomicU64], ents: &mut Vec<EntranceNode>) {
+            let Some(i) = lk.find(id) else { return };
+            // First file wins on a shared node id (matching read.rs).
+            if coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed).is_err() { return; }
+            let (mut entrance, mut door, mut access, mut wc, mut street, mut number) = ("", "", "", "", "", "");
+            for (k, v) in tags {
+                match k { "entrance" => entrance = v, "door" => door = v, "access" => access = v, "wheelchair" => wc = v, "addr:street" | "addr:place" if street.is_empty() => street = v, "addr:housenumber" => number = v, _ => {} }
             }
-            Ok(())
-        },
-        |block| {
-            fn one<'a>(id: i64, lat: i32, lon: i32, tags: impl Iterator<Item = (&'a str, &'a str)>, lk: &mut Lookup, coords: &[AtomicU64], ents: &mut Vec<EntranceNode>) {
-                let Some(i) = lk.find(id) else { return };
-                // First file wins on a shared node id (matching read.rs).
-                if coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed).is_err() {
-                    return;
-                }
-                let (mut entrance, mut door, mut access, mut wc, mut street, mut number) = ("", "", "", "", "", "");
-                for (k, v) in tags {
-                    match k {
-                        "entrance" => entrance = v,
-                        "door" => door = v,
-                        "access" => access = v,
-                        "wheelchair" => wc = v,
-                        "addr:street" | "addr:place" if street.is_empty() => street = v,
-                        "addr:housenumber" => number = v,
-                        _ => {}
-                    }
-                }
-                if let Some(kind) = door_kind(entrance, door, access) {
-                    let w = match wc {
-                        "yes" | "designated" => DOOR_WC_YES,
-                        "no" => DOOR_WC_NO,
-                        "limited" => DOOR_WC_LIMITED,
-                        _ => DOOR_WC_UNKNOWN,
-                    };
-                    let addr = [street, number].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
-                    ents.push((id, LatLon { lat, lon }, kind, w, addr));
-                }
+            if let Some(kind) = door_kind(entrance, door, access) {
+                let w = match wc { "yes" | "designated" => DOOR_WC_YES, "no" => DOOR_WC_NO, "limited" => DOOR_WC_LIMITED, _ => DOOR_WC_UNKNOWN };
+                let addr = [street, number].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+                ents.push((id, LatLon { lat, lon }, kind, w, addr));
             }
-            let mut ents = Vec::new();
-            let mut lk = Lookup::new(&ids);
-            for g in block.groups() {
-                for n in g.dense_nodes() {
-                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, &mut ents);
-                }
-                for n in g.nodes() {
-                    one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, &mut ents);
-                }
-            }
-            (!ents.is_empty()).then_some(ents)
-        },
-    )?;
+        }
+        let (mut ents, mut lk) = (Vec::new(), Lookup::new(&ids));
+        for g in block.groups() {
+            for n in g.dense_nodes() { one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, &mut ents); }
+            for n in g.nodes() { one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &mut lk, &coords, &mut ents); }
+        }
+        (!ents.is_empty()).then_some(ents)
+    })?;
     entrances.sort_by_key(|e| e.0);
     entrances.dedup_by_key(|e| e.0);
     let entrance_idx: FxHashMap<i64, u32> = entrances.iter().enumerate().map(|(i, e)| (e.0, i as u32)).collect();
     let mut entrance_claimed = vec![false; entrances.len()];
-    let pos_of = |id: i64| {
-        ids.binary_search(&id)
-            .ok()
-            .map(|i| coords[i].load(Ordering::Relaxed))
-            .filter(|&v| v != u64::MAX)
-            .map_or(LatLon::NONE, |v| LatLon { lat: (v >> 32) as u32 as i32, lon: v as u32 as i32 })
-    };
+    let pos_of = |id: i64| ids.binary_search(&id).ok().map(|i| coords[i].load(Ordering::Relaxed)).filter(|&v| v != u64::MAX).map_or(LatLon::NONE, |v| LatLon { lat: (v >> 32) as u32 as i32, lon: v as u32 as i32 });
 
     // ---- 5. assemble in exact (rel, way, inner) order and spill into spatial tiles
-    let mut sp = TileSpiller::new(spec);
-    let mut raw_seq = 0u32;
-    let mut claimed_ents = Vec::new();
+    let (mut sp, mut raw_seq, mut claimed_ents) = (TileSpiller::new(spec), 0u32, Vec::new());
     let mut emit_building = |outer_ids: &[i64], hole_ids: &[Vec<i64>]| -> Result<()> {
-        if outer_ids.len() < 3 {
-            return Ok(());
-        }
+        if outer_ids.len() < 3 { return Ok(()); }
         let mut outer = Vec::with_capacity(outer_ids.len());
         for &id in outer_ids {
             let p = pos_of(id);
-            if p.is_none() {
-                return Ok(());
-            }
+            if p.is_none() { return Ok(()); }
             outer.push(p);
         }
-        if bbox.is_some_and(|b| !outer.iter().any(|p| b.contains(p))) {
-            return Ok(());
-        }
+        if bbox.is_some_and(|b| !outer.iter().any(|p| b.contains(p))) { return Ok(()); }
         let holes: Vec<Vec<LatLon>> = hole_ids.iter().map(|h| h.iter().map(|&id| pos_of(id)).collect()).collect();
         // Claim mapped entrances in exact assemble() order BEFORE pack_rings filtering.
         let seq = raw_seq;
@@ -685,24 +625,13 @@ pub fn extract_building_tiles(pbfs: &PbfSet, bbox: Option<&BBox>, spec: TileSpec
         claimed_ents.clear();
         for &id in outer_ids.iter().chain(hole_ids.iter().flatten()) {
             if let Some(&ei) = entrance_idx.get(&id) {
-                if !entrance_claimed[ei as usize] {
-                    entrance_claimed[ei as usize] = true;
-                    claimed_ents.push(ei);
-                }
+                if !entrance_claimed[ei as usize] { entrance_claimed[ei as usize] = true; claimed_ents.push(ei); }
             }
         }
         claimed_ents.sort_unstable();
         let rings: Vec<&[LatLon]> = std::iter::once(outer.as_slice()).chain(holes.iter().map(Vec::as_slice)).collect();
-        let Some(packed) = Doors::pack_rings(outer[0], &rings).filter(|r| r.len() <= u16::MAX as usize && claimed_ents.len() <= u16::MAX as usize) else {
-            return Ok(());
-        };
-        let ents: Vec<TileEntrance> = claimed_ents
-            .iter()
-            .map(|&ei| {
-                let (_, pos, kind, wheelchair, ref addr) = entrances[ei as usize];
-                TileEntrance { pos, kind, wheelchair, addr: addr.clone() }
-            })
-            .collect();
+        let Some(packed) = Doors::pack_rings(outer[0], &rings).filter(|r| r.len() <= u16::MAX as usize && claimed_ents.len() <= u16::MAX as usize) else { return Ok(()) };
+        let ents: Vec<TileEntrance> = claimed_ents.iter().map(|&ei| { let (_, pos, kind, wheelchair, ref addr) = entrances[ei as usize]; TileEntrance { pos, kind, wheelchair, addr: addr.clone() } }).collect();
         sp.emit(seq, &outer, &packed, &ents)
     };
 

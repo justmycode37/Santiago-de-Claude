@@ -738,6 +738,7 @@ dependencies = [
  "kante-osm",
  "kante-walk",
  "osmpbf",
+ "quick-xml",
  "rayon",
  "rustc-hash",
  "serde",

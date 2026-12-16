@@ -77,8 +77,9 @@ pub fn report(g: &WalkGraph, x: &OsmExtract, bbox: Option<&BBox>, list_platforms
     for &ei in &sel {
         let e = &g.edges[ei as usize];
         let k = e.kind as usize;
+        let len = g.edge_len_m(ei) as f64;
         n_kind[k] += 1;
-        m_kind[k] += e.len_m() as f64;
+        m_kind[k] += len;
         if e.flags & EF_AREA != 0 {
             area_e += 1;
         }
@@ -100,7 +101,7 @@ pub fn report(g: &WalkGraph, x: &OsmExtract, bbox: Option<&BBox>, list_platforms
         let key = (e.level_a.min(e.level_b) as i16, e.level_a.max(e.level_b) as i16);
         let h = lv_hist.entry(key).or_insert((0, 0.0));
         h.0 += 1;
-        h.1 += e.len_m() as f64;
+        h.1 += len;
         match e.kind {
             EdgeKind::Escalator => {
                 match (e.flags & EF_ONEWAY_AB != 0, e.flags & EF_ONEWAY_BA != 0) {
@@ -128,7 +129,7 @@ pub fn report(g: &WalkGraph, x: &OsmExtract, bbox: Option<&BBox>, list_platforms
     let conn: Vec<f32> = sel
         .iter()
         .filter(|&&e| g.edge_way[e as usize] == 0 && g.edges[e as usize].kind == EdgeKind::Footway)
-        .map(|&e| g.edges[e as usize].len_m())
+        .map(|&e| g.edge_len_m(e))
         .collect();
     let total_m: f64 = m_kind.iter().sum();
     let _ = writeln!(s, "edges {}  length {:.1} km", sel.len(), total_m / 1000.0);
@@ -262,11 +263,12 @@ pub fn connectivity(g: &WalkGraph, c: &Components, bbox: Option<&BBox>, list: us
                 continue;
             }
         }
+        let len = g.edge_len_m(ei as u32) as f64;
         total += 1;
-        total_m += e.len_m() as f64;
+        total_m += len;
         let p = per.entry(c.comp[e.a as usize]).or_insert((0, 0.0, ei as u32));
         p.0 += 1;
-        p.1 += e.len_m() as f64;
+        p.1 += len;
     }
     let (me, mm, _) = per.get(&main).copied().unwrap_or((0, 0.0, 0));
     let _ = writeln!(
@@ -356,7 +358,7 @@ pub fn snap(g: &WalkGraph, p: LatLon, level: Option<Level2>, step_free: bool, on
             let seg = w[0].dist_m(&w[1]);
             let (t, d) = project_on_segment(&p, &w[0], &w[1]);
             if best.map(|b| d < b.2).unwrap_or(true) {
-                let len = e.len_m().max(0.01);
+                let len = g.edge_len_m(ei as u32).max(0.01);
                 best = Some((ei as u32, ((done + t * seg) / len).clamp(0.0, 1.0), d));
             }
             done += seg;
@@ -414,13 +416,14 @@ pub fn route(g: &WalkGraph, from: (u32, f32, f32), to: (u32, f32, f32), step_fre
     let can = |e: &WalkEdge, from_a: bool| -> bool {
         usable(e, step_free) && !(from_a && e.flags & EF_ONEWAY_BA != 0) && !(!from_a && e.flags & EF_ONEWAY_AB != 0)
     };
+    let (fe_len, te_len) = (g.edge_len_m(from.0), g.edge_len_m(to.0));
     // leave the start edge towards a or b
     if can(fe, false) {
-        dist[fe.a as usize] = fe.len_m() * from.1;
+        dist[fe.a as usize] = fe_len * from.1;
         heap.push(QItem(dist[fe.a as usize], fe.a));
     }
     if can(fe, true) {
-        let d = fe.len_m() * (1.0 - from.1);
+        let d = fe_len * (1.0 - from.1);
         if d < dist[fe.b as usize] {
             dist[fe.b as usize] = d;
             heap.push(QItem(d, fe.b));
@@ -431,7 +434,7 @@ pub fn route(g: &WalkGraph, from: (u32, f32, f32), to: (u32, f32, f32), step_fre
     if from.0 == to.0 {
         let forward = to.1 >= from.1;
         if can(fe, forward) {
-            best = fe.len_m() * (to.1 - from.1).abs();
+            best = fe_len * (to.1 - from.1).abs();
         }
     }
     while let Some(QItem(d, u)) = heap.pop() {
@@ -444,12 +447,12 @@ pub fn route(g: &WalkGraph, from: (u32, f32, f32), to: (u32, f32, f32), step_fre
         if step_free && g.node_flags[u as usize] & NF_NO_WHEELCHAIR != 0 {
             continue;
         }
-        if u == te.a && can(te, true) && d + te.len_m() * to.1 < best {
-            best = d + te.len_m() * to.1;
+        if u == te.a && can(te, true) && d + te_len * to.1 < best {
+            best = d + te_len * to.1;
             best_end = u;
         }
-        if u == te.b && can(te, false) && d + te.len_m() * (1.0 - to.1) < best {
-            best = d + te.len_m() * (1.0 - to.1);
+        if u == te.b && can(te, false) && d + te_len * (1.0 - to.1) < best {
+            best = d + te_len * (1.0 - to.1);
             best_end = u;
         }
         for &ei in g.incident(u) {
@@ -459,7 +462,7 @@ pub fn route(g: &WalkGraph, from: (u32, f32, f32), to: (u32, f32, f32), step_fre
                 continue;
             }
             let v = if from_a { e.b } else { e.a };
-            let nd = d + e.len_m();
+            let nd = d + g.edge_len_m(ei);
             if nd < dist[v as usize] {
                 dist[v as usize] = nd;
                 prev[v as usize] = ei;
@@ -474,15 +477,15 @@ pub fn route(g: &WalkGraph, from: (u32, f32, f32), to: (u32, f32, f32), step_fre
     if best_end == u32::MAX {
         chain.push((from.0, best));
     } else {
-        chain.push((to.0, if best_end == te.a { te.len_m() * to.1 } else { te.len_m() * (1.0 - to.1) }));
+        chain.push((to.0, if best_end == te.a { te_len * to.1 } else { te_len * (1.0 - to.1) }));
         let mut u = best_end;
         while prev[u as usize] != u32::MAX {
             let ei = prev[u as usize];
             let e = &g.edges[ei as usize];
-            chain.push((ei, e.len_m()));
+            chain.push((ei, g.edge_len_m(ei)));
             u = e.other(u);
         }
-        chain.push((from.0, if u == fe.a { fe.len_m() * from.1 } else { fe.len_m() * (1.0 - from.1) }));
+        chain.push((from.0, if u == fe.a { fe_len * from.1 } else { fe_len * (1.0 - from.1) }));
     }
     chain.reverse();
     let mut r = TestRoute { dist_m: best, snap_from_m: from.2, snap_to_m: to.2, lifts: 0, steps: 0, escalators: 0, legs: Vec::new() };

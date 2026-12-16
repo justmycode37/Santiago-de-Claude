@@ -511,7 +511,7 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
         }
         if bits & EA_SIDEWALK_SEPARATE != 0 {
             st.separate_edges += 1;
-            st.separate_m += g.edges[i].len_m() as f64;
+            st.separate_m += g.edge_len_m(i as u32) as f64;
         }
         st.car_only_edges += (bits & EA_CAR_ONLY != 0) as usize;
         st.favoured_edges += (bits & EA_FAVOURED != 0) as usize;

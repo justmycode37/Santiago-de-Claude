@@ -624,60 +624,31 @@ pub(crate) struct Junctions {
 
 /// Precomputed junction row handle hoisted outside the outgoing-arc loop in searches.
 #[derive(Clone, Copy)]
-pub(crate) struct JunRow {
-    off: usize,
-    deg: usize,
-    k: usize,
-}
+pub(crate) struct JunRow { off: usize, deg: usize, k: usize }
 
 impl Junctions {
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.base.len()
-    }
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.base.is_empty()
-    }
+    #[inline] pub fn len(&self) -> usize { self.base.len() }
+    #[inline] pub fn is_empty(&self) -> bool { self.base.is_empty() }
     #[inline]
     pub fn of(&self, node: u32) -> Option<usize> {
-        match self.of.get(node as usize) {
-            Some(&j) if j != NO_NODE => Some(j as usize),
-            _ => None,
-        }
+        match self.of.get(node as usize) { Some(&j) if j != NO_NODE => Some(j as usize), _ => None }
     }
     /// Upper-triangle index for unordered pair `(k, i)` in a `deg × deg` symmetric matrix with zero diagonal.
     #[inline]
     pub fn tri_idx(deg: usize, k: usize, i: usize) -> Option<usize> {
-        if k == i {
-            return None;
-        }
+        if k == i { return None; }
         let (lo, hi) = if k < i { (k, i) } else { (i, k) };
         Some(lo * (2 * deg - lo - 1) / 2 + (hi - lo - 1))
     }
     #[inline]
     pub fn row(&self, node: u32, state: u32) -> Option<JunRow> {
         let j = self.of(node)?;
-        Some(JunRow {
-            off: self.off[j] as usize,
-            deg: self.deg[j] as usize,
-            k: (state - self.base[j]) as usize,
-        })
+        Some(JunRow { off: self.off[j] as usize, deg: self.deg[j] as usize, k: (state - self.base[j]) as usize })
     }
     #[inline]
-    pub fn units_row(&self, row: JunRow, i: usize) -> u8 {
-        match Self::tri_idx(row.deg, row.k, i) {
-            Some(idx) => self.cost[row.off + idx],
-            None => 0,
-        }
-    }
+    pub fn units_row(&self, row: JunRow, i: usize) -> u8 { Self::tri_idx(row.deg, row.k, i).map_or(0, |idx| self.cost[row.off + idx]) }
     #[inline]
-    pub fn units(&self, j: usize, k: usize, i: usize) -> u8 {
-        match Self::tri_idx(self.deg[j] as usize, k, i) {
-            Some(idx) => self.cost[self.off[j] as usize + idx],
-            None => 0,
-        }
-    }
+    pub fn units(&self, j: usize, k: usize, i: usize) -> u8 { Self::tri_idx(self.deg[j] as usize, k, i).map_or(0, |idx| self.cost[self.off[j] as usize + idx]) }
 }
 
 impl Net {
@@ -761,34 +732,19 @@ enum TempAdj<'a> {
 
 impl<'a> TempAdj<'a> {
     fn of(g: &'a WalkGraph) -> Self {
-        if g.adj_off.len() == g.nodes.len() + 1 {
-            return TempAdj::Borrowed { off: g.adj_off.as_slice(), adj: g.adj.as_slice() };
-        }
-        let n = g.nodes.len();
-        let mut off = vec![0u32; n + 1];
-        for ed in g.edges.iter() {
-            off[ed.a as usize + 1] += 1;
-            off[ed.b as usize + 1] += 1;
-        }
-        for i in 1..=n {
-            off[i] += off[i - 1];
-        }
-        let mut adj = vec![0u32; off[n] as usize];
-        let mut cur = off.clone();
+        if g.adj_off.len() == g.nodes.len() + 1 { return TempAdj::Borrowed { off: g.adj_off.as_slice(), adj: g.adj.as_slice() }; }
+        let (n, mut off) = (g.nodes.len(), vec![0u32; g.nodes.len() + 1]);
+        for ed in g.edges.iter() { off[ed.a as usize + 1] += 1; off[ed.b as usize + 1] += 1; }
+        for i in 1..=n { off[i] += off[i - 1]; }
+        let (mut adj, mut cur) = (vec![0u32; off[n] as usize], off.clone());
         for (e, ed) in g.edges.iter().enumerate() {
-            adj[cur[ed.a as usize] as usize] = e as u32;
-            cur[ed.a as usize] += 1;
-            adj[cur[ed.b as usize] as usize] = e as u32;
-            cur[ed.b as usize] += 1;
+            for u in [ed.a as usize, ed.b as usize] { adj[cur[u] as usize] = e as u32; cur[u] += 1; }
         }
         TempAdj::Owned { off, adj }
     }
     #[inline]
     fn incident(&self, n: u32) -> &[u32] {
-        let (off, adj) = match self {
-            TempAdj::Borrowed { off, adj } => (*off, *adj),
-            TempAdj::Owned { off, adj } => (off.as_slice(), adj.as_slice()),
-        };
+        let (off, adj) = match self { TempAdj::Borrowed { off, adj } => (*off, *adj), TempAdj::Owned { off, adj } => (off.as_slice(), adj.as_slice()) };
         &adj[off[n as usize] as usize..off[n as usize + 1] as usize]
     }
 }
