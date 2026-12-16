@@ -57,6 +57,7 @@ DUE_STATE_DEPARTED: DueState
 DUE_STATE_UNSPECIFIED: DueState
 FEED_GTFS_RT: Feed
 FEED_SIRI_ET: Feed
+FEED_SIRI_SX: Feed
 FEED_UNSPECIFIED: Feed
 HILLS_AVOID: Hills
 HILLS_IGNORE: Hills
@@ -137,6 +138,12 @@ SIDE_OF_RAIL_TRACK: SideOf
 SIDE_OF_ROAD: SideOf
 SIDE_OF_TRAM_TRACK: SideOf
 SIDE_OF_UNSPECIFIED: SideOf
+SITUATION_SEVERITY_NORMAL: SituationSeverity
+SITUATION_SEVERITY_NO_IMPACT: SituationSeverity
+SITUATION_SEVERITY_SEVERE: SituationSeverity
+SITUATION_SEVERITY_SLIGHT: SituationSeverity
+SITUATION_SEVERITY_UNSPECIFIED: SituationSeverity
+SITUATION_SEVERITY_VERY_SEVERE: SituationSeverity
 STAIRS_AVOID: Stairs
 STAIRS_NEVER: Stairs
 STAIRS_OK: Stairs
@@ -261,32 +268,36 @@ class Departure(_message.Message):
     def __init__(self, line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., seq: _Optional[int] = ..., dep: _Optional[int] = ..., aimed_dep: _Optional[int] = ..., live: bool = ..., cancelled: bool = ..., quay_id: _Optional[str] = ..., planned_label: _Optional[str] = ..., towards: _Optional[str] = ..., bearing: _Optional[float] = ..., headway_s: _Optional[int] = ...) -> None: ...
 
 class DeparturesRequest(_message.Message):
-    __slots__ = ["limit", "quay", "station", "time", "top_up"]
+    __slots__ = ["lang", "limit", "quay", "station", "time", "top_up"]
+    LANG_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
     QUAY_FIELD_NUMBER: _ClassVar[int]
     STATION_FIELD_NUMBER: _ClassVar[int]
     TIME_FIELD_NUMBER: _ClassVar[int]
     TOP_UP_FIELD_NUMBER: _ClassVar[int]
+    lang: str
     limit: int
     quay: str
     station: str
     time: int
     top_up: int
-    def __init__(self, station: _Optional[str] = ..., quay: _Optional[str] = ..., time: _Optional[int] = ..., limit: _Optional[int] = ..., top_up: _Optional[int] = ...) -> None: ...
+    def __init__(self, station: _Optional[str] = ..., quay: _Optional[str] = ..., time: _Optional[int] = ..., limit: _Optional[int] = ..., top_up: _Optional[int] = ..., lang: _Optional[str] = ...) -> None: ...
 
 class DeparturesResponse(_message.Message):
-    __slots__ = ["departures", "quays", "realtime", "station", "top_ups"]
+    __slots__ = ["departures", "quays", "realtime", "situations", "station", "top_ups"]
     DEPARTURES_FIELD_NUMBER: _ClassVar[int]
     QUAYS_FIELD_NUMBER: _ClassVar[int]
     REALTIME_FIELD_NUMBER: _ClassVar[int]
+    SITUATIONS_FIELD_NUMBER: _ClassVar[int]
     STATION_FIELD_NUMBER: _ClassVar[int]
     TOP_UPS_FIELD_NUMBER: _ClassVar[int]
     departures: _containers.RepeatedCompositeFieldContainer[Departure]
     quays: _containers.RepeatedCompositeFieldContainer[Quay]
     realtime: bool
+    situations: _containers.RepeatedCompositeFieldContainer[SituationRef]
     station: Place
     top_ups: _containers.RepeatedCompositeFieldContainer[QuayDepartures]
-    def __init__(self, station: _Optional[_Union[Place, _Mapping]] = ..., quays: _Optional[_Iterable[_Union[Quay, _Mapping]]] = ..., departures: _Optional[_Iterable[_Union[Departure, _Mapping]]] = ..., realtime: bool = ..., top_ups: _Optional[_Iterable[_Union[QuayDepartures, _Mapping]]] = ...) -> None: ...
+    def __init__(self, station: _Optional[_Union[Place, _Mapping]] = ..., quays: _Optional[_Iterable[_Union[Quay, _Mapping]]] = ..., departures: _Optional[_Iterable[_Union[Departure, _Mapping]]] = ..., realtime: bool = ..., top_ups: _Optional[_Iterable[_Union[QuayDepartures, _Mapping]]] = ..., situations: _Optional[_Iterable[_Union[SituationRef, _Mapping]]] = ...) -> None: ...
 
 class DownstreamStop(_message.Message):
     __slots__ = ["arr", "quay_id", "seq", "station"]
@@ -924,21 +935,23 @@ class PlanOptions(_message.Message):
     def __init__(self, walk_speed: _Optional[float] = ..., stairs: _Optional[_Union[Stairs, str]] = ..., escalators: bool = ..., wheelchair: bool = ..., hills: _Optional[_Union[Hills, str]] = ..., flatter_changes: bool = ..., transfer_margin_s: _Optional[int] = ..., max_walk_min: _Optional[float] = ..., modes: _Optional[_Iterable[_Union[Mode, str]]] = ..., max_transfers: _Optional[int] = ...) -> None: ...
 
 class PlanRequest(_message.Message):
-    __slots__ = ["arrive_by", "onboard", "options", "page", "time", "to"]
+    __slots__ = ["arrive_by", "lang", "onboard", "options", "page", "time", "to"]
     ARRIVE_BY_FIELD_NUMBER: _ClassVar[int]
     FROM_FIELD_NUMBER: _ClassVar[int]
+    LANG_FIELD_NUMBER: _ClassVar[int]
     ONBOARD_FIELD_NUMBER: _ClassVar[int]
     OPTIONS_FIELD_NUMBER: _ClassVar[int]
     PAGE_FIELD_NUMBER: _ClassVar[int]
     TIME_FIELD_NUMBER: _ClassVar[int]
     TO_FIELD_NUMBER: _ClassVar[int]
     arrive_by: bool
+    lang: str
     onboard: OnboardRef
     options: PlanOptions
     page: str
     time: int
     to: PlaceRef
-    def __init__(self, onboard: _Optional[_Union[OnboardRef, _Mapping]] = ..., to: _Optional[_Union[PlaceRef, _Mapping]] = ..., time: _Optional[int] = ..., arrive_by: bool = ..., options: _Optional[_Union[PlanOptions, _Mapping]] = ..., page: _Optional[str] = ..., **kwargs) -> None: ...
+    def __init__(self, onboard: _Optional[_Union[OnboardRef, _Mapping]] = ..., to: _Optional[_Union[PlaceRef, _Mapping]] = ..., time: _Optional[int] = ..., arrive_by: bool = ..., options: _Optional[_Union[PlanOptions, _Mapping]] = ..., page: _Optional[str] = ..., lang: _Optional[str] = ..., **kwargs) -> None: ...
 
 class PlanResponse(_message.Message):
     __slots__ = ["earlier", "journeys", "later", "realtime", "to", "took_ms", "walk_only"]
@@ -1119,7 +1132,7 @@ class ReverseRequest(_message.Message):
     def __init__(self, pos: _Optional[_Union[Coord, _Mapping]] = ...) -> None: ...
 
 class RideLeg(_message.Message):
-    __slots__ = ["bearing", "bikes", "cancelled", "change_stops", "geometry", "headsign", "headway_s", "intermediate", "line", "live", "number", "onboard", "other_ways", "path", "path_at", "service_date", "stay_on_board", "straight_hops", "to", "towards", "trip_id"]
+    __slots__ = ["bearing", "bikes", "cancelled", "change_stops", "geometry", "headsign", "headway_s", "intermediate", "line", "live", "number", "onboard", "other_ways", "path", "path_at", "service_date", "situations", "stay_on_board", "straight_hops", "to", "towards", "trip_id"]
     BEARING_FIELD_NUMBER: _ClassVar[int]
     BIKES_FIELD_NUMBER: _ClassVar[int]
     CANCELLED_FIELD_NUMBER: _ClassVar[int]
@@ -1137,6 +1150,7 @@ class RideLeg(_message.Message):
     PATH_AT_FIELD_NUMBER: _ClassVar[int]
     PATH_FIELD_NUMBER: _ClassVar[int]
     SERVICE_DATE_FIELD_NUMBER: _ClassVar[int]
+    SITUATIONS_FIELD_NUMBER: _ClassVar[int]
     STAY_ON_BOARD_FIELD_NUMBER: _ClassVar[int]
     STRAIGHT_HOPS_FIELD_NUMBER: _ClassVar[int]
     TOWARDS_FIELD_NUMBER: _ClassVar[int]
@@ -1158,12 +1172,13 @@ class RideLeg(_message.Message):
     path: str
     path_at: _containers.RepeatedScalarFieldContainer[int]
     service_date: str
+    situations: _containers.RepeatedCompositeFieldContainer[SituationRef]
     stay_on_board: bool
     straight_hops: _containers.RepeatedScalarFieldContainer[int]
     to: StopCall
     towards: str
     trip_id: str
-    def __init__(self, line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., to: _Optional[_Union[StopCall, _Mapping]] = ..., intermediate: _Optional[_Iterable[_Union[StopCall, _Mapping]]] = ..., geometry: _Optional[str] = ..., path: _Optional[str] = ..., path_at: _Optional[_Iterable[int]] = ..., straight_hops: _Optional[_Iterable[int]] = ..., stay_on_board: bool = ..., onboard: bool = ..., headway_s: _Optional[int] = ..., cancelled: bool = ..., live: _Optional[_Union[LiveState, str]] = ..., towards: _Optional[str] = ..., bearing: _Optional[float] = ..., other_ways: _Optional[_Iterable[_Union[OtherWay, _Mapping]]] = ..., change_stops: _Optional[_Iterable[_Union[ChangeStop, _Mapping]]] = ..., bikes: _Optional[_Union[Bikes, str]] = ..., **kwargs) -> None: ...
+    def __init__(self, line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., to: _Optional[_Union[StopCall, _Mapping]] = ..., intermediate: _Optional[_Iterable[_Union[StopCall, _Mapping]]] = ..., geometry: _Optional[str] = ..., path: _Optional[str] = ..., path_at: _Optional[_Iterable[int]] = ..., straight_hops: _Optional[_Iterable[int]] = ..., stay_on_board: bool = ..., onboard: bool = ..., headway_s: _Optional[int] = ..., cancelled: bool = ..., live: _Optional[_Union[LiveState, str]] = ..., towards: _Optional[str] = ..., bearing: _Optional[float] = ..., other_ways: _Optional[_Iterable[_Union[OtherWay, _Mapping]]] = ..., change_stops: _Optional[_Iterable[_Union[ChangeStop, _Mapping]]] = ..., bikes: _Optional[_Union[Bikes, str]] = ..., situations: _Optional[_Iterable[_Union[SituationRef, _Mapping]]] = ..., **kwargs) -> None: ...
 
 class SaveShareResponse(_message.Message):
     __slots__ = ["app", "id"]
@@ -1227,6 +1242,79 @@ class SharedJourney(_message.Message):
     rides: str
     to: ShareEnd
     def __init__(self, to: _Optional[_Union[ShareEnd, _Mapping]] = ..., mode: _Optional[_Union[TimeMode, str]] = ..., at: _Optional[int] = ..., rides: _Optional[str] = ..., description: _Optional[str] = ..., options: _Optional[_Union[PlanOptions, _Mapping]] = ..., core: _Optional[str] = ..., **kwargs) -> None: ...
+
+class Situation(_message.Message):
+    __slots__ = ["cause", "consequence", "description", "duration", "id", "lang", "lines", "periods", "planned", "priority", "reason", "recommendation", "severity", "station_ids", "station_names", "summary"]
+    CAUSE_FIELD_NUMBER: _ClassVar[int]
+    CONSEQUENCE_FIELD_NUMBER: _ClassVar[int]
+    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    DURATION_FIELD_NUMBER: _ClassVar[int]
+    ID_FIELD_NUMBER: _ClassVar[int]
+    LANG_FIELD_NUMBER: _ClassVar[int]
+    LINES_FIELD_NUMBER: _ClassVar[int]
+    PERIODS_FIELD_NUMBER: _ClassVar[int]
+    PLANNED_FIELD_NUMBER: _ClassVar[int]
+    PRIORITY_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    RECOMMENDATION_FIELD_NUMBER: _ClassVar[int]
+    SEVERITY_FIELD_NUMBER: _ClassVar[int]
+    STATION_IDS_FIELD_NUMBER: _ClassVar[int]
+    STATION_NAMES_FIELD_NUMBER: _ClassVar[int]
+    SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    cause: str
+    consequence: str
+    description: str
+    duration: str
+    id: str
+    lang: str
+    lines: _containers.RepeatedScalarFieldContainer[str]
+    periods: _containers.RepeatedCompositeFieldContainer[ValidityPeriod]
+    planned: bool
+    priority: int
+    reason: str
+    recommendation: str
+    severity: SituationSeverity
+    station_ids: _containers.RepeatedScalarFieldContainer[str]
+    station_names: _containers.RepeatedScalarFieldContainer[str]
+    summary: str
+    def __init__(self, id: _Optional[str] = ..., severity: _Optional[_Union[SituationSeverity, str]] = ..., summary: _Optional[str] = ..., description: _Optional[str] = ..., reason: _Optional[str] = ..., consequence: _Optional[str] = ..., recommendation: _Optional[str] = ..., duration: _Optional[str] = ..., lang: _Optional[str] = ..., periods: _Optional[_Iterable[_Union[ValidityPeriod, _Mapping]]] = ..., station_ids: _Optional[_Iterable[str]] = ..., station_names: _Optional[_Iterable[str]] = ..., lines: _Optional[_Iterable[str]] = ..., cause: _Optional[str] = ..., planned: bool = ..., priority: _Optional[int] = ...) -> None: ...
+
+class SituationRef(_message.Message):
+    __slots__ = ["id", "severity", "summary"]
+    ID_FIELD_NUMBER: _ClassVar[int]
+    SEVERITY_FIELD_NUMBER: _ClassVar[int]
+    SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    severity: SituationSeverity
+    summary: str
+    def __init__(self, id: _Optional[str] = ..., severity: _Optional[_Union[SituationSeverity, str]] = ..., summary: _Optional[str] = ...) -> None: ...
+
+class SituationsRequest(_message.Message):
+    __slots__ = ["bbox", "lang", "limit", "lines", "stations", "to"]
+    BBOX_FIELD_NUMBER: _ClassVar[int]
+    FROM_FIELD_NUMBER: _ClassVar[int]
+    LANG_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_FIELD_NUMBER: _ClassVar[int]
+    LINES_FIELD_NUMBER: _ClassVar[int]
+    STATIONS_FIELD_NUMBER: _ClassVar[int]
+    TO_FIELD_NUMBER: _ClassVar[int]
+    bbox: BBox
+    lang: str
+    limit: int
+    lines: _containers.RepeatedScalarFieldContainer[str]
+    stations: _containers.RepeatedScalarFieldContainer[str]
+    to: int
+    def __init__(self, stations: _Optional[_Iterable[str]] = ..., lines: _Optional[_Iterable[str]] = ..., bbox: _Optional[_Union[BBox, _Mapping]] = ..., to: _Optional[int] = ..., lang: _Optional[str] = ..., limit: _Optional[int] = ..., **kwargs) -> None: ...
+
+class SituationsResponse(_message.Message):
+    __slots__ = ["available", "situations", "updated_at"]
+    AVAILABLE_FIELD_NUMBER: _ClassVar[int]
+    SITUATIONS_FIELD_NUMBER: _ClassVar[int]
+    UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
+    available: bool
+    situations: _containers.RepeatedCompositeFieldContainer[Situation]
+    updated_at: int
+    def __init__(self, situations: _Optional[_Iterable[_Union[Situation, _Mapping]]] = ..., available: bool = ..., updated_at: _Optional[int] = ...) -> None: ...
 
 class Span(_message.Message):
     __slots__ = ["end", "start"]
@@ -1313,6 +1401,14 @@ class TripRequest(_message.Message):
     id: str
     t: int
     def __init__(self, id: _Optional[str] = ..., date: _Optional[str] = ..., t: _Optional[int] = ...) -> None: ...
+
+class ValidityPeriod(_message.Message):
+    __slots__ = ["end", "start"]
+    END_FIELD_NUMBER: _ClassVar[int]
+    START_FIELD_NUMBER: _ClassVar[int]
+    end: int
+    start: int
+    def __init__(self, start: _Optional[int] = ..., end: _Optional[int] = ...) -> None: ...
 
 class Vehicle(_message.Message):
     __slots__ = ["arr", "basis", "behind", "dep", "extra", "frac", "heading", "headsign", "line", "live", "live_info", "next_seq", "next_stop", "onward", "point", "service_date", "to", "trip_id", "way"]
@@ -1574,6 +1670,9 @@ class CoverKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
 
 class ReachVia(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = []
+
+class SituationSeverity(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
 
 class Feed(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
