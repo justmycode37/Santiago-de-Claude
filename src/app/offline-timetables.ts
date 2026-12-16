@@ -36,6 +36,15 @@ const NEAR_M = 1000;
 /** While the page is shown, what is due is looked for this often (each target is asked at most every REFRESH_MS). */
 const LOOK_MS = 5 * 60e3;
 
+// ---- Who hears of a change (Settings' line, an open board or list) ----
+const listeners = new Set<() => void>();
+/** `fn` is called after what is kept changed. Returns what stops it. */
+export function onKept(fn: () => void): () => void { listeners.add(fn); return () => listeners.delete(fn); }
+const changed = () => { for (const fn of [...listeners]) { try { fn(); } catch (e) { console.error(e); } } };
+
+/** Whether the switch is on (Settings › Offline). */
+const on = () => SETTINGS.prefs().offlineTimetables;
+
 // ---- On the device: IndexedDB, mirrored in memory (the readers below are synchronous) ----
 const STORE = 'timetables';
 const records = new Map<string, KeptRecord>();
@@ -178,14 +187,7 @@ function forgetAsked(keep: ReadonlySet<string>) {
   if (left.length !== Object.keys(sh.asked).length && sh.removed === removedSeen) SHARED.set({ ...sh, asked: Object.fromEntries(left) });
 }
 
-// ---- Who hears of a change (Settings' line, an open board or list) ----
-const listeners = new Set<() => void>();
-/** `fn` is called after what is kept changed. Returns what stops it. */
-export function onKept(fn: () => void): () => void { listeners.add(fn); return () => listeners.delete(fn); }
-const changed = () => { for (const fn of [...listeners]) { try { fn(); } catch (e) { console.error(e); } } };
-
 // ---- Reading: what is kept and still to come ----
-const on = () => SETTINGS.prefs().offlineTimetables;
 /** The label of what is kept, asked at `at` (ms). */
 export const timetableLabel = (at: number) => `Timetable from ${fmtTime(at)} — no live data`;
 /** A stop's kept departures still to come (none: null): when they were asked, and the departures. */

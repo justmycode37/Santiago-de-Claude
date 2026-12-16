@@ -38,7 +38,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-journeys-ui.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 import { followLayer, restoring, tripClosed, tripOpened } from './journey-nav.ts';
-import { keptTrip, timetableLabel } from './offline-timetables.ts';
+import { keptTrip, onKept, timetableLabel } from './offline-timetables.ts';
 import type { KeptConn } from '../offline-timetables.ts';
 import { setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
@@ -619,9 +619,11 @@ async function timetableEnd(last: Journey | undefined) {
   if (!last || !meta?.validTo || swissDate(last.t0) < meta.validTo) return null;
   return dayLabel(fromSwiss(meta.validTo, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase());
 }
-// The countdowns in the rows ("Leaves in 6 min") move on with the clock
+// The countdowns in the rows ("Leaves in 6 min") move on with the clock; so does a saved journey's kept timetable
+// shown while its trip cannot be planned (a connection gone, the card gone with the last one: keptCard())
 export function refreshList() {
-  if (!journey.list || !journey.options) return;
+  const kept = !journey.conn && !!journey.dest && sheet.retry;
+  if (!(journey.list && journey.options) && !kept) return;
   const fresh = document.createElement('div');
   fresh.append(buildBody());
   if (fresh.innerHTML !== jBody.innerHTML) renderBody();
@@ -1253,6 +1255,9 @@ export function queueSheet(times?: boolean) {
 }
 
 export function start() {
+  // the timetable kept for offline use changed (read as the app starts, kept anew, removed): a saved journey's that is
+  // on show follows (the 5 s tick, pill.ts, has it follow the clock)
+  onKept(refreshList);
   // the trips or the travel profile changed, or whether trips are kept: the fare row follows
   PRICING_HISTORY.onChange(() => {
     refreshList(); // (the rows' prices follow Half Fare)
