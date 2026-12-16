@@ -1,0 +1,66 @@
+package app.omniroute.santiago.community
+
+import java.net.URI
+
+/** A line of a place's card: "Address", "Opening hours"… with a link when it is one (tel:, https:). */
+internal data class PlaceLine(val label: String, val value: String, val link: String? = null)
+
+/** What a place's card shows (src/app/map-places.ts openPlace). */
+internal data class PlaceCard(
+    val title: String,
+    /** The kind of place, under a name; null when the title is the kind itself. */
+    val subtitle: String?,
+    val label: String,
+    val group: String,
+    val glyph: String,
+    val lon: Double,
+    val lat: Double,
+    val tags: List<String>,
+    val lines: List<PlaceLine>,
+    val source: String,
+)
+
+private val wheelchair = mapOf("yes" to "Wheelchair accessible", "limited" to "Partly wheelchair accessible", "no" to "Not wheelchair accessible")
+private val access = mapOf(
+    "customers" to "Customers only", "private" to "Private", "permit" to "Permit needed", "key" to "Key needed",
+    "permissive" to "Open to the public", "wheelchair" to "Wheelchair users only", "unsure" to "May be closed or locked",
+)
+
+internal fun placeCard(place: LocatedPlace, source: String): PlaceCard {
+    val row = place.row
+    fun s(key: String) = row.text(key)
+    val title = row.name ?: place.category.label
+    val tags = ArrayList<String>()
+    when (s("f")) {
+        "no" -> tags += "Free"
+        "yes" -> tags += s("pr")?.let { "Fee $it" } ?: "Fee"
+        "mixed" -> tags += "Partly free"
+    }
+    val w = s("w")
+    val tw = s("tw")
+    if (w != null || (tw != null && tw != "yes")) wheelchair[w ?: tw]?.let { tags += it }
+    if (tw == "yes") tags += "Wheelchair toilet"
+    if (tw == "no" && w != null && w != "no") tags += "No wheelchair toilet"
+    if (row.flag("e")) tags += "Eurokey"
+    if (row.flag("c")) tags += "Baby changing"
+    s("k")?.let { access[it] }?.let { tags += it }
+
+    val lines = ArrayList<PlaceLine>()
+    s("a")?.let { lines += PlaceLine("Address", it) }
+    s("h")?.let { lines += if (it == "24/7") PlaceLine("Open", "Day and night") else PlaceLine("Opening hours", it) }
+    val feeText = s("ft") ?: if (s("f") == "mixed" && s("pr") != null) "${s("pr")} for some of the toilets" else null
+    feeText?.let { lines += PlaceLine("Fee", it) }
+    s("l")?.let { lines += PlaceLine("Floor", it) }
+    s("d")?.let { lines += PlaceLine("About", it) }
+    s("o")?.let { lines += PlaceLine("Run by", it) }
+    s("p")?.let { lines += PlaceLine("Phone", it, "tel:" + it.replace(Regex("[^\\d+]"), "")) }
+    s("u")?.let { url ->
+        val host = runCatching { URI(url).host?.removePrefix("www.") }.getOrNull() ?: url
+        lines += PlaceLine("Website", host, url.takeIf { it.startsWith("http://") || it.startsWith("https://") })
+    }
+    return PlaceCard(
+        title = title, subtitle = if (row.name != null) place.category.label else null, label = place.category.label,
+        group = place.category.group, glyph = place.category.glyph, lon = row.lon, lat = row.lat,
+        tags = tags, lines = lines, source = source,
+    )
+}

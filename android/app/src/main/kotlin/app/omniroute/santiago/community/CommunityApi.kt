@@ -1,0 +1,127 @@
+package app.omniroute.santiago.community
+
+import android.content.Context
+import kante.v1.BBox
+import kante.v1.Coord
+import kante.v1.Place
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * The offline data behind the community screens: the events (public/…/community/events.json, made by
+ * android/tools/community.mjs), the place tiles (public/map-places/) and the saved switches. One per app; its files are
+ * read on a background thread the first time they are asked for.
+ */
+internal class CommunityEngine(
+    private val assets: AssetSource,
+    val settings: CommunitySettings,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    val places = PlaceStore(assets)
+
+    @Volatile private var loaded: List<CommunityEvent>? = null
+
+    /** Every event, past ones included; empty when the file is missing (the bundle step was not run). */
+    @Synchronized
+    fun allEvents(): List<CommunityEvent> =
+        loaded ?: runCatching { parseEvents(assets.text(EVENTS_FILE)) }.getOrDefault(emptyList()).also { loaded = it }
+
+    fun now(): Long = clock()
+
+    fun visibleEvents(filters: EventFilters = settings.filters()): List<CommunityEvent> =
+        EventRules.visible(allEvents(), filters, clock())
+
+    fun event(id: String): CommunityEvent? = allEvents().firstOrNull { it.id == id }
+
+    /** The pins for the map: the events for you and/or the places of the groups switched on. */
+    fun pins(centerLat: Double, centerLon: Double, view: GeoBox?, events: Boolean, places: Boolean): List<Place> {
+        val out = ArrayList<Place>()
+        if (events) out += Pins.events(visibleEvents(), centerLat, centerLon, view)
+        if (places) out += Pins.places(this.places, settings.layers().placeGroups, centerLat, centerLon, view)
+        return out
+    }
+
+    fun search(query: String, centerLat: Double, centerLon: Double, limit: Int): List<Place> {
+        if (query.isBlank()) return emptyList()
+        // an event still on, found by its words (the filters of "Events for you" do not hide what you search for)
+        val events = EventRules.search(allEvents().filter { EventRules.matches(it, emptyList(), clock()) }, query)
+            .sortedBy { metersBetween(centerLat, centerLon, it.lat, it.lon) }
+            .take(limit).map { eventPlace(it).toBuilder().setDistM(metersBetween(centerLat, centerLon, it.lat, it.lon).toInt()).build() }
+        val found = Pins.searchPlaces(places, query, centerLat, centerLon, limit)
+        return (events.take((limit + 1) / 2) + found).distinctBy { it.id }.take(limit)
+    }
+
+    companion object {
+        const val EVENTS_FILE = "community/events.json"
+
+        @Volatile private var shared: CommunityEngine? = null
+
+        fun of(context: Context): CommunityEngine = shared ?: synchronized(this) {
+            val app = context.applicationContext // (the engine outlives any one screen)
+            shared ?: CommunityEngine(
+                AssetSource { path -> app.assets.open(path) },
+                CommunitySettings(PrefsValues(app)),
+            ).also { shared = it }
+        }
+    }
+}
+
+/**
+ * The pins for the native map while the community sheet is closed: the community events for you (the filters saved by the
+ * sheet) when [events] is on, the places of the groups switched on in the sheet when [places] is on.
+ * Read from the app's own files, never from the network. [bounds] is what the map shows now; null = a few hundred metres
+ * around [center]. Places are left out while the view is wider than about zoom 12.5 (as on the web map); events then show
+ * the most important venues in view, or the nearest few when none is.
+ *
+ * Pin ids start with [COMMUNITY_EVENT_PREFIX] ("ev:") or [COMMUNITY_PLACE_PREFIX] ("pl:").
+ */
+suspend fun communityPins(context: Context, center: Coord, bounds: BBox?, events: Boolean, places: Boolean): List<Place> =
+    withContext(Dispatchers.Default) {
+        if (!events && !places) return@withContext emptyList()
+        CommunityEngine.of(context).pins(center.lat, center.lon, bounds?.asBox(), events, places)
+    }
+
+/**
+ * Offline search of the community events (words of title, town, venue, kind and text; "deutschkurs" finds the language
+ * courses) and of places near [center] ("wc", "apotheke", "drinking water"), as pins. Nothing leaves the device.
+ */
+suspend fun searchCommunity(context: Context, query: String, center: Coord, limit: Int = 12): List<Place> =
+    withContext(Dispatchers.Default) { CommunityEngine.of(context).search(query, center.lat, center.lon, limit.coerceIn(1, 40)) }
+
+/** The map groups switched on, saved on the device (its own preferences file, "community_layers"). */
+fun communityLayers(context: Context): CommunityLayers = CommunityEngine.of(context).settings.layers()
+
+/** Switches a map group on or off ("events", "toilets", "water", "health"… see [communityGroupKeys]). */
+fun setCommunityLayer(context: Context, key: String, on: Boolean) {
+    val settings = CommunityEngine.of(context).settings
+    settings.setLayers(settings.layers().with(key, on))
+}
+
+/** The keys of the groups the sheet can switch, "events" first. */
+fun communityGroupKeys(): List<String> = PlaceCatalog.groups.map { it.key }
+
+/** The saved "Events for you" and kind filters. */
+fun communityEventFilters(context: Context): EventFilters = CommunityEngine.of(context).settings.filters()
+
+fun setCommunityEventFilters(context: Context, filters: EventFilters) = CommunityEngine.of(context).settings.setFilters(filters)
+
+/** How a community pin is drawn: the circle's colour and the glyph on it (ARGB, SVG path data on a 24×24 grid). */
+data class CommunityPinStyle(val fill: Long, val ink: Long, val glyph: String, val label: String)
+
+/** The colour and glyph of a pin made by this package; null for any other place. */
+fun communityPinStyle(place: Place): CommunityPinStyle? {
+    if (place.id.startsWith(COMMUNITY_EVENT_PREFIX)) {
+        val kind = EventKind.of(place.icon) ?: return null
+        return CommunityPinStyle(kind.fill, kind.ink, kind.glyph, kind.label)
+    }
+    val ref = parsePlaceId(place.id) ?: return null
+    val group = PlaceCatalog.groups.firstOrNull { it.key == ref.group } ?: return null
+    val (fill, ink) = PlaceCatalog.colors[group.color] ?: return null
+    return CommunityPinStyle(fill, ink, PlaceCatalog.glyphs[place.icon] ?: PlaceCatalog.glyphs.getValue(group.glyph), place.category.ifEmpty { group.label })
+}
+
+/** Is this one of the pins [communityPins] makes? */
+fun isCommunityPin(place: Place): Boolean =
+    place.id.startsWith(COMMUNITY_EVENT_PREFIX) || place.id.startsWith(COMMUNITY_PLACE_PREFIX)

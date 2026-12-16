@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { LINE_COLOR_DATA } from '../../src/line-color-data.ts';
+import { bundleCommunity } from './community.mjs';
 
 const android = fileURLToPath(new URL('../', import.meta.url));
 const root = path.resolve(android, '..');
@@ -32,7 +35,19 @@ fs.writeFileSync(path.join(output, 'index.html'), html.replace('<head>', '<head>
 fs.writeFileSync(path.join(output, 'config.js'), "window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude/' };\n");
 fs.writeFileSync(path.join(output, 'version.js'), 'window.BUILD = ' +
   JSON.stringify({ commit, committed, repo: 'justmycode37/Santiago-de-Claude' }) + ';\n');
-const source = fs.readFileSync(path.join(root, 'src/line-color-data.ts'), 'utf8');
-const colors = JSON.parse(source.slice(source.indexOf(' = {') + 3).trim().replace(/,\s*};$/, '}'));
-fs.writeFileSync(path.join(assets, 'line-colors.json'), JSON.stringify(colors));
+fs.writeFileSync(path.join(assets, 'line-colors.json'), JSON.stringify(LINE_COLOR_DATA));
+// Only evaluate the data literals from the checkout. These browser modules
+// initialise the DOM at import time and cannot be loaded directly in Node.
+function dataLiteral(file, declaration) {
+  const source = fs.readFileSync(path.join(root, 'src', file), 'utf8');
+  const match = source.match(declaration);
+  if (!match) throw new Error('Missing Android data in ' + file);
+  return vm.runInNewContext('(' + match[1] + ')', {}, { timeout: 1000 });
+}
+const categories = dataLiteral('places.ts', /export const CATEGORIES = (\[[\s\S]*?\n\]);/);
+const languages = dataLiteral('translate.ts', /const LANGS: Record<string, string> = (\{[\s\S]*?\});/);
+fs.writeFileSync(path.join(assets, 'categories.json'),
+  JSON.stringify(categories.map(({ label, words, tags, names }) => ({ label, words, tags, names: names?.source }))));
+fs.writeFileSync(path.join(assets, 'languages.json'), JSON.stringify(languages));
+bundleCommunity(root, assets);
 console.log('Prepared Android assets from ' + commit.slice(0, 8));
