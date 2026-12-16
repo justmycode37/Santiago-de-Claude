@@ -155,12 +155,20 @@ mod tests {
         assert_eq!((p.count(), p.owner(LatLon::from_deg(13.999, 0.)), p.owner(LatLon::from_deg(14., 0.))), (2, 0, 1));
         let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("missing-data");
         assert_eq!(parts(&missing, &[&OTHER]).unwrap()[0].read(&missing, None).unwrap().len(), 1);
-        // Multi-partition spill cleans up its temporary directory on drop.
+        // Multi-partition spill inside `save_places` (nested `flat::with_sink` / `with_source`) saves, reloads, and cleans up.
         let tmp = crate::state::testutil::Dir::new("search-spill");
-        let mut it = p.read(&tmp.0, Some(&tmp.0)).unwrap();
-        assert!(it.len() == 2 && it.next().unwrap().is_some() && it.next().unwrap().is_some() && it.next().unwrap().is_none());
-        drop(it);
-        assert_eq!(std::fs::read_dir(&tmp.0).unwrap().count(), 0, "spill directory cleaned up on drop");
+        let (places_out, search_out) = (tmp.0.join(kante_search::PLACES_FILE), tmp.0.join("search.bin"));
+        let mut pending = Partitions::default();
+        kante_search::save_places(&places_out, p.count(), |i| {
+            if i == 0 { pending = p.read(&tmp.0, Some(&tmp.0))?; assert_eq!(pending.len(), 2); }
+            let (raw, off) = pending.next()?.unwrap();
+            Ok(kante_search::build_from_map(&Timetable::default(), raw, &p.maps, &off, None, &mut |_| {}))
+        }).unwrap();
+        assert!(pending.next().unwrap().is_none());
+        drop(pending);
+        assert!(places_out.is_file() && std::fs::read_dir(&tmp.0).unwrap().count() == 1, "only search-places.bin left");
+        kante_search::save_stations(&search_out, &Timetable::default()).unwrap();
+        kante_search::load(&search_out).unwrap();
         // Stable DE address ids at fixed-point map boundaries.
         let mut de = Part::new(&DE, "");
         de.cuts = cuts(&DE, 4_902_536_754); assert_eq!(de.count(), 8);
