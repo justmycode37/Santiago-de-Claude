@@ -351,7 +351,7 @@ fn footpaths(c: &Ctx) {
     let tt = &c.tt;
     for (name, fp) in [("normal", &c.data.normal), ("step-free", &c.data.step_free)] {
         let n = tt.stops.len();
-        let bytes = fp.off.len() * 4 + fp.to.len() * 4 + fp.var_m.len() * 2 + fp.fix_s.len() * 2;
+        let bytes = fp.off.len() * 4 + fp.edges.len() * std::mem::size_of::<FootpathEdge>();
         let mut counts: Vec<usize> = (0..n as u32).map(|s| fp.from(s).count()).collect();
         let with = counts.iter().filter(|c| **c > 0).count();
         counts.sort_unstable();

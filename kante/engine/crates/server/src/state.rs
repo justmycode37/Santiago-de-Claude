@@ -114,8 +114,6 @@ pub struct App {
     pub shapes: Option<Arc<kante_shapes::Shapes>>,
     /// The last stop searches' answers ([`App::reach`]).
     pub reaches: parking_lot::Mutex<ReachCache>,
-    /// How many walk edges have a slope (GetMeta), counted when first asked: counting reads every edge's slope.
-    pub sloped_edges: std::sync::OnceLock<usize>,
 }
 
 /// One permit per core: CPU-bound requests beyond that only queue up.
@@ -326,10 +324,10 @@ fn round7(v: f64) -> f64 {
 
 /// The slopes in `slopes.bin` when the manifest says they belong to the walk graph in `walkgraph.bin`, which `g` is
 /// (none when there are none, or they are stale: walks then timed as if flat).
-pub fn load_slopes(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<kante_core::flat::Arr<EdgeSlope>> {
+pub fn load_slopes(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<Slopes> {
     m.id_of(manifest::SLOPES)?;
     let s = io::load::<Slopes>(&built.join(manifest::SLOPES), SLOPES_SCHEMA).ok()?;
-    (s.edges.len() == g.edges.len()).then_some(s.edges)
+    (s.len() == g.edges.len()).then_some(s)
 }
 
 /// The attributes in `walkattr.bin` when the manifest says they belong to the walk graph in `walkgraph.bin`, which
@@ -560,7 +558,6 @@ impl App {
             doors,
             shapes,
             reaches: Default::default(),
-            sloped_edges: Default::default(),
         })
     }
 
@@ -601,7 +598,6 @@ impl App {
             doors: None,
             shapes: None,
             reaches: Default::default(),
-            sloped_edges: Default::default(),
             idx,
             tt,
         }
@@ -1394,9 +1390,22 @@ pub(crate) mod testutil {
         }
         super::App::bare(b.finish())
     }
-    pub fn shared(date: Date, trip: TripIdx, live: TripLive) -> kante_rt::SharedMatched {
-        let n = live.arr_delay.len();
-        kante_rt::SharedMatched { date, trip, live: std::sync::Arc::new(live), platform_changes: vec![], reported: vec![3; n], own_timestamp: false }
+    pub fn matched(date: Date, trip: TripIdx, live: TripLive) -> kante_rt::MatchedTrip {
+        let n = live.len();
+        kante_rt::MatchedTrip {
+            date,
+            trip,
+            live,
+            platform_changes: vec![],
+            method: kante_rt::MatchMethod::TripId,
+            calls: n as u16,
+            aligned: n as u16,
+            on_schedule: n as u16,
+            implausible: 0,
+            own_timestamp: false,
+            first_reported: 0,
+            reported: vec![3; n],
+        }
     }
 }
 

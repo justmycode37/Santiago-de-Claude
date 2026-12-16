@@ -122,9 +122,8 @@ impl Grid {
         let eps = (CELL_M * 1e-3).max(RASTER_MIN_EPS);
         let (mut out, mut tmp) = (Vec::with_capacity(es.len() * 2), Vec::new());
         for e in es {
-            let ed = &g.edges[e as usize];
             tmp.clear();
-            raster_poly(CELL_M, eps, &g.geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize], &mut tmp);
+            raster_poly(CELL_M, eps, g.edge_geom(e), &mut tmp);
             tmp.sort_unstable();
             tmp.dedup();
             out.extend(tmp.iter().map(|&k| (k, e)));
@@ -233,7 +232,7 @@ impl Grid {
                             if !edge_allowed(e, ed, opts, crumbs) || skip.is_some_and(|s| s.contains(e)) {
                                 continue;
                             }
-                            if let Some(s) = project(g, e, ed, &frame, bound) {
+                            if let Some(s) = project(g, e, &frame, bound) {
                                 if out.iter().any(|o| o.edge == e) {
                                     continue;
                                 }
@@ -282,8 +281,8 @@ impl Grid {
 
 /// Project `p` onto edge `e`; `None` if farther than `bound` metres.
 #[inline]
-fn project(g: &WalkGraph, e: u32, ed: &WalkEdge, frame: &LocalFrame, bound: f32) -> Option<Snap> {
-    let pts = &g.geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize];
+fn project(g: &WalkGraph, e: u32, frame: &LocalFrame, bound: f32) -> Option<Snap> {
+    let pts = g.edge_geom(e);
     let first = pts.first()?;
     let rel = |q: &LatLon| frame.xy32(*q);
     let (mut ax, mut ay) = rel(first);

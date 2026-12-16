@@ -181,9 +181,9 @@ impl App {
         Some(model::WalkDoor {
             lat: d.pos.lat_deg(),
             lon: d.pos.lon_deg(),
-            kind: d.kind.as_str(),
+            kind: ix.doors.door_kind(door).as_str(),
             addr: (!addr.is_empty()).then(|| addr.to_string()),
-            wheelchair: match d.wheelchair {
+            wheelchair: match ix.doors.door_wheelchair(door) {
                 DOOR_WC_YES => Some("yes"),
                 DOOR_WC_NO => Some("no"),
                 DOOR_WC_LIMITED => Some("limited"),
@@ -379,7 +379,7 @@ impl App {
         let stops = tt.pattern_stops(pat);
         let flags = tt.pattern_flags(pat)[pos];
         let planned = stops[pos];
-        let actual = live.and_then(|l| l.quay.get(pos).copied()).filter(|&q| q != NONE && q != planned);
+        let actual = live.map(|l| l.quay_at(pos)).filter(|&q| q != NONE && q != planned);
         let n = stops.len();
         model::StopCall {
             seq: pos as u16,
@@ -1820,7 +1820,7 @@ mod tests {
     /// must answer `realtime: false` (matching `main` without live data), while a German plan answers `realtime: true`.
     #[test]
     fn swiss_plan_is_not_realtime_when_only_german_live_feed_is_active() {
-        use crate::state::testutil::{shared, Tt};
+        use crate::state::testutil::{matched, Tt};
         let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
         let d = time::from_unix(now_s).0;
         let (dep_s, arr_s) = (10 * 3600, 11 * 3600);
@@ -1845,7 +1845,11 @@ mod tests {
             let mut b = kante_rt::LiveSnapshotBuilder::new();
             b.feed(kante_rt::FeedMeta { timestamp: now_s, journeys: trip.is_some() as usize, source: src, feed_version: String::new() });
             if let Some(t) = trip {
-                b.push_shared(&shared(d, t, TripLive { arr_delay: vec![0, 120], dep_delay: vec![120, 120], observed_pos: -1, updated_at: now_s, sources: SOURCE_GTFS_RT, ..TripLive::default() }));
+                let mut l = TripLive::from_delays(&[0, 120], &[120, 120]);
+                l.updated_at = now_s;
+                l.sources = SOURCE_GTFS_RT;
+                l.first_live = 0;
+                b.push(matched(d, t, l));
             }
             let meta = model::RealtimeMeta { enabled: true, source: Some(src.into()), updated_at: Some(now_s), trips: Some(trip.is_some() as usize), extras: Some(0), ..Default::default() };
             let mut live = app.live.write();

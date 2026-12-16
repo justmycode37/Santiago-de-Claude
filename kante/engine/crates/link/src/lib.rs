@@ -146,16 +146,6 @@ fn mem_log(tag: &str) {
     }
 }
 
-/// Counts of computed work in [`build_links_files`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct IncrementalStats {
-    pub total_stops: usize,
-    pub reused_links: usize,
-    pub computed_links: usize,
-    pub reused_footpaths: usize,
-    pub computed_footpaths: usize,
-}
-
 pub struct LinkOptions {
     /// Footpaths are computed up to this walking time at `DEFAULT_SPEED_MPS`.
     pub max_transfer_s: f32,
@@ -1132,25 +1122,19 @@ fn assemble_link_data(
 ) -> LinkData {
     let n = tt.stops.len();
     let mut normal_off = Vec::with_capacity(n + 1);
-    let mut normal_to = Vec::with_capacity(spill.total_norm);
-    let mut normal_var = Vec::with_capacity(spill.total_norm);
-    let mut normal_fix = Vec::with_capacity(spill.total_norm);
+    let mut normal_edges = Vec::with_capacity(spill.total_norm);
 
     let mut sf_off = Vec::with_capacity(n + 1);
-    let mut sf_to = Vec::with_capacity(spill.total_sf);
-    let mut sf_var = Vec::with_capacity(spill.total_sf);
-    let mut sf_fix = Vec::with_capacity(spill.total_sf);
+    let mut sf_edges = Vec::with_capacity(spill.total_sf);
 
     let mut few_off = Vec::with_capacity(n + 1);
-    let mut few_to = Vec::with_capacity(spill.total_norm);
-    let mut few_var = Vec::with_capacity(spill.total_norm);
-    let mut few_fix = Vec::with_capacity(spill.total_norm);
+    let mut few_edges = Vec::with_capacity(spill.total_norm);
 
     let t_secs = |v: u16, f: u16| walk_secs(v as f32, f as f32, DEFAULT_SPEED_MPS);
     for rec in &spill.recs {
-        normal_off.push(u32::try_from(normal_to.len()).expect("Footpaths.normal exceeds u32::MAX entries"));
-        sf_off.push(u32::try_from(sf_to.len()).expect("Footpaths.step_free exceeds u32::MAX entries"));
-        few_off.push(u32::try_from(few_to.len()).expect("Footpaths.few exceeds u32::MAX entries"));
+        normal_off.push(u32::try_from(normal_edges.len()).expect("Footpaths.normal exceeds u32::MAX entries"));
+        sf_off.push(u32::try_from(sf_edges.len()).expect("Footpaths.step_free exceeds u32::MAX entries"));
+        few_off.push(u32::try_from(few_edges.len()).expect("Footpaths.few exceeds u32::MAX entries"));
 
         let nl = rec.norm_len as usize;
         let sl = rec.sf_len as usize;
@@ -1162,40 +1146,35 @@ fn assemble_link_data(
         let norm_slice = &spill_bytes[norm_off_b..sf_off_b];
         let sf_slice = &spill_bytes[sf_off_b..sf_off_b + sl * 8];
 
-        let sf_start = sf_to.len();
+        let sf_start = sf_edges.len();
         for j in 0..sl {
-            let (to, v, f) = decode_entry(sf_slice, j);
-            sf_to.push(to);
-            sf_var.push(v);
-            sf_fix.push(f);
+            let (to, var_m, fix_s) = decode_entry(sf_slice, j);
+            sf_edges.push(FootpathEdge { to, var_m, fix_s });
         }
-        let sf_end = sf_to.len();
+        let sf_end = sf_edges.len();
         // Both normal and step-free rows are sorted ascending by target stop: merge in linear O(deg) time.
         let mut sj = sf_start;
         for j in 0..nl {
-            let (to, v, f) = decode_entry(norm_slice, j);
-            normal_to.push(to);
-            normal_var.push(v);
-            normal_fix.push(f);
-            let (mut bv, mut bf) = (v, f);
-            while sj < sf_end && sf_to[sj] < to {
+            let (to, var_m, fix_s) = decode_entry(norm_slice, j);
+            let ne = FootpathEdge { to, var_m, fix_s };
+            normal_edges.push(ne);
+            let mut chosen = ne;
+            while sj < sf_end && sf_edges[sj].to < to {
                 sj += 1;
             }
-            if sj < sf_end && sf_to[sj] == to {
-                let (sv, sf) = (sf_var[sj], sf_fix[sj]);
-                if t_secs(sv, sf) <= t_secs(v, f) * 1.35 + 40.0 {
-                    (bv, bf) = (sv, sf);
+            if sj < sf_end && sf_edges[sj].to == to {
+                let se = sf_edges[sj];
+                if t_secs(se.var_m, se.fix_s) <= t_secs(var_m, fix_s) * 1.35 + 40.0 {
+                    chosen = se;
                 }
                 sj += 1;
             }
-            few_to.push(to);
-            few_var.push(bv);
-            few_fix.push(bf);
+            few_edges.push(chosen);
         }
     }
-    normal_off.push(u32::try_from(normal_to.len()).expect("Footpaths.normal exceeds u32::MAX entries"));
-    sf_off.push(u32::try_from(sf_to.len()).expect("Footpaths.step_free exceeds u32::MAX entries"));
-    few_off.push(u32::try_from(few_to.len()).expect("Footpaths.few exceeds u32::MAX entries"));
+    normal_off.push(u32::try_from(normal_edges.len()).expect("Footpaths.normal exceeds u32::MAX entries"));
+    sf_off.push(u32::try_from(sf_edges.len()).expect("Footpaths.step_free exceeds u32::MAX entries"));
+    few_off.push(u32::try_from(few_edges.len()).expect("Footpaths.few exceeds u32::MAX entries"));
 
     let mut walk_bbox = BBox::empty();
     for p in graph.nodes.iter().step_by(64) {
@@ -1204,9 +1183,9 @@ fn assemble_link_data(
     LinkData {
         links: flat_links,
         side_strings,
-        normal: Footpaths { off: normal_off.into(), to: normal_to.into(), var_m: normal_var.into(), fix_s: normal_fix.into(), derived: Default::default() },
-        step_free: Footpaths { off: sf_off.into(), to: sf_to.into(), var_m: sf_var.into(), fix_s: sf_fix.into(), derived: Default::default() },
-        few: Footpaths { off: few_off.into(), to: few_to.into(), var_m: few_var.into(), fix_s: few_fix.into(), derived: Default::default() },
+        normal: Footpaths { off: normal_off.into(), edges: normal_edges.into(), derived: Default::default() },
+        step_free: Footpaths { off: sf_off.into(), edges: sf_edges.into(), derived: Default::default() },
+        few: Footpaths { off: few_off.into(), edges: few_edges.into(), derived: Default::default() },
         graph: graph_fp,
         timetable: tt.stops_fingerprint(),
         slopes: slopes_fp,
@@ -1221,7 +1200,6 @@ pub struct BuildLinksSummary {
     pub linked_stops: usize,
     pub normal_footpaths: usize,
     pub step_free_footpaths: usize,
-    pub stats: IncrementalStats,
 }
 
 /// Memory-bounded build of `links.bin` and `walkislands.bin`.
@@ -1230,7 +1208,6 @@ pub struct BuildLinksSummary {
 /// (footpaths in spatial batches spilled to a temporary file, with walk search scratch trimmed after
 /// each batch), then assembles and writes `links.bin` and `walkislands.bin` sequentially so none of
 /// their working sets overlap in memory.
-#[allow(clippy::too_many_arguments)]
 pub fn build_links_files(
     tt: &Timetable,
     router: &WalkRouter,
@@ -1238,8 +1215,6 @@ pub fn build_links_files(
     opts: &LinkOptions,
     links_path: &Path,
     islands_path: &Path,
-    _cache_path: &Path,
-    _force: bool,
 ) -> anyhow::Result<BuildLinksSummary> {
     assert!(tt.stops.len() < u32::MAX as usize, "timetable stop count exceeds u32::MAX");
     let graph = router.graph();
@@ -1306,13 +1281,6 @@ pub fn build_links_files(
         linked_stops,
         normal_footpaths: spill.total_norm,
         step_free_footpaths: spill.total_sf,
-        stats: IncrementalStats {
-            total_stops: n,
-            reused_links: 0,
-            computed_links: n,
-            reused_footpaths: 0,
-            computed_footpaths: n,
-        },
     })
 }
 
@@ -1444,7 +1412,7 @@ mod tests {
             let off = self.g.geom.len() as u32;
             let (pa, pb) = (self.g.nodes[a as usize], self.g.nodes[b as usize]);
             self.g.geom.extend([pa, pb]);
-            self.g.edges.push(WalkEdge { a, b, geom_off: off, geom_len: 2, kind, level_a: level, level_b: level, steps: 0, flags: 0, len_dm: (pa.dist_m(&pb) * 10.0).round() as u32, name: 0 });
+            self.g.edges.push(WalkEdge { a, b, geom_off: off, name: 0, flags: 0, len_dm: (pa.dist_m(&pb) * 10.0).round() as u16, kind, level_a: level, level_b: level, steps: 0 });
             self.g.edge_way.push(self.g.edges.len() as u32);
             self.g.edges.len() as u32 - 1
         }
@@ -1675,10 +1643,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let extract_p = dir.join("osm-extract.bin");
         kante_core::io::save(&extract_p, EXTRACT_SCHEMA, &w.x).unwrap();
-        let (p_links, p_islands, p_cache) = (dir.join("links.bin"), dir.join("walkislands.bin"), dir.join("links-cache.bin"));
+        let (p_links, p_islands) = (dir.join("links.bin"), dir.join("walkislands.bin"));
 
-        let s = build_links_files(&w.tt, &router, &extract_p, &opts, &p_links, &p_islands, &p_cache, false).unwrap();
-        assert_eq!((s.total_stops, s.stats.computed_links, s.stats.computed_footpaths), (5, 5, 5));
+        let s = build_links_files(&w.tt, &router, &extract_p, &opts, &p_links, &p_islands).unwrap();
+        assert_eq!((s.total_stops, s.linked_stops), (5, 5));
         assert!(p_islands.exists(), "walkislands.bin must be written");
 
         let mem_links = link(&w.tt, &router, &w.x, &opts);

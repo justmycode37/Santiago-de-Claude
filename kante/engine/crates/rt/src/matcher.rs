@@ -642,11 +642,8 @@ impl Matcher {
                     // On a partial stretch, scope cancellation to the aliased stretch only.
                     if j.cancelled && (lo > 0 || hi < n) {
                         m.live.cancelled = false;
-                        if m.live.skipped.is_empty() {
-                            m.live.skipped = vec![false; n];
-                        }
                         for p in lo..hi {
-                            m.live.skipped[p] = true;
+                            m.live.set_skipped(p, true);
                             m.reported[p] |= REPORTED_SKIP;
                         }
                     }
@@ -927,20 +924,11 @@ impl Matcher {
         let times = tt.trip_times(trip);
         let base = time::service_day_start_unix(cand.date);
         let n = stops.len();
-        let mut live = TripLive {
-            cancelled: j.cancelled,
-            arr_delay: vec![0; n],
-            dep_delay: vec![0; n],
-            skipped: Vec::new(),
-            quay: Vec::new(),
-            observed_pos: -1,
-            observed_kind: 0,
-            first_live: -1,
-            updated_at: j.recorded_at,
-            sources: 0,
-            inaccurate: j.prediction_inaccurate,
-            congestion: j.in_congestion,
-        };
+        let mut live = TripLive::with_stops(n);
+        live.cancelled = j.cancelled;
+        live.updated_at = j.recorded_at;
+        live.inaccurate = j.prediction_inaccurate;
+        live.congestion = j.in_congestion;
         let mut changes = Vec::new();
         let mut implausible = 0u16;
         let plausible = -self.options.max_early..=self.options.max_delay;
@@ -955,10 +943,7 @@ impl Matcher {
             }
             let c = &rt_calls[cand.pos_call[p] as usize];
             if c.cancelled {
-                if live.skipped.is_empty() {
-                    live.skipped = vec![false; n];
-                }
-                live.skipped[p] = true;
+                live.set_skipped(p, true);
             } else if !c.no_data {
                 let mut take = |actual: Option<i64>, expected: Option<i64>, rel: Option<i32>, aimed: Option<i64>, sched: i64| {
                     let (t, measured) = match (actual, expected, rel) {
@@ -1046,15 +1031,15 @@ impl Matcher {
             at[e] = at[e].max(at[e - 1]);
         }
         for p in 0..n {
-            live.arr_delay[p] = (at[2 * p] - sched(p, 0)) as i32;
-            live.dep_delay[p] = (at[2 * p + 1] - sched(p, 1)) as i32;
-            if live.skipped.get(p).copied().unwrap_or(false) {
+            live.set_arr_delay(p, (at[2 * p] - sched(p, 0)) as i32);
+            live.set_dep_delay(p, (at[2 * p + 1] - sched(p, 1)) as i32);
+            if live.is_stop_skipped(p) {
                 reported[p] |= REPORTED_SKIP;
             }
         }
         // Where the times before the first report moved to fit it, they are live from there on (the answers show
         // a time as live only from `first_live`, and must show what the router uses).
-        let moved = (0..first_reported.min(n as u16) as usize).find(|&p| (p > 0 && live.arr_delay[p] != 0) || (p + 1 < n && live.dep_delay[p] != 0));
+        let moved = (0..first_reported.min(n as u16) as usize).find(|&p| (p > 0 && live.arr_delay_at(p) != 0) || (p + 1 < n && live.dep_delay_at(p) != 0));
         live.first_live = match (moved, first_reported) {
             (Some(p), _) => p as i16,
             (None, u16::MAX) => -1,
@@ -1067,10 +1052,7 @@ impl Matcher {
                 if !c.cancelled && !j.cancelled {
                     if let Some((stop, planned, current)) = self.platform_change(tt, sc, stops[p], c) {
                         if stop != NONE {
-                            if live.quay.is_empty() {
-                                live.quay = vec![NONE; n];
-                            }
-                            live.quay[p] = stop;
+                            live.set_quay(p, stop);
                         }
                         if !same_platform(&planned, &current) {
                             changes.push((p as u16, planned, current));
@@ -1419,7 +1401,7 @@ mod tests {
         let aj = RtJourney { trip_id: "D480".into(), operating_day: "2026-11-19".into(), calls: vec![c], ..Default::default() };
         let mut out = Vec::new();
         m.match_journey(&tt, 1, &aj, &mut out).unwrap();
-        assert_eq!((out.len(), out[0].trip, out[0].date, out[0].live.dep_delay[0]), (1, t_ch, day("2026-11-20"), 300));
+        assert_eq!((out.len(), out[0].trip, out[0].date, out[0].live.dep_delay_at(0)), (1, t_ch, day("2026-11-20"), 300));
         // the day the feed names is not the kept trip's
         out.clear();
         assert!(m.match_journey(&tt, 1, &RtJourney { operating_day: "2026-11-20".into(), ..aj }, &mut out).is_err());
@@ -1434,11 +1416,11 @@ mod tests {
         assert_eq!((got.trip, got.date, got.method), (ids.ic, day("2026-11-20"), MatchMethod::JourneyId));
         assert_eq!((got.calls, got.aligned, got.on_schedule), (4, 4, 4));
         let l = &got.live;
-        assert!(!l.cancelled && l.skipped.is_empty() && l.quay.is_empty());
+        assert!(!l.cancelled && !l.has_skipped() && !l.has_quay_changes());
         // Actual where recorded, expected otherwise; the last stop has no
         // forecast and inherits the delay of the departure before it.
-        assert_eq!(l.dep_delay, vec![72, 270, 60, 60]);
-        assert_eq!(l.arr_delay, vec![0, 180, 180, 60]);
+        assert_eq!(l.dep_delays().collect::<Vec<_>>(), vec![72, 270, 60, 60]);
+        assert_eq!(l.arr_delays().collect::<Vec<_>>(), vec![0, 180, 180, 60]);
         assert_eq!(l.observed_pos, 1);
         assert_eq!(l.observed_kind, kante_core::OBSERVED_ARR | kante_core::OBSERVED_DEP);
         assert_eq!(l.updated_at, 1_795_211_640);
@@ -1452,27 +1434,27 @@ mod tests {
         let mut j = ic733();
         j.calls[2].platform = "5".into();
         let got = m.apply(&tt, &j).unwrap();
-        assert_eq!(got.live.quay, vec![NONE, NONE, ids.bern5, NONE]);
+        assert_eq!((0..4).map(|p| got.live.quay_at(p)).collect::<Vec<_>>(), vec![NONE, NONE, ids.bern5, NONE]);
         assert_eq!(got.platform_changes, vec![(2, "7".to_string(), "5".to_string())]);
 
         // A name the station does not have stays textual.
         j.calls[2].platform = "49".into();
         let got = m.apply(&tt, &j).unwrap();
-        assert!(got.live.quay.is_empty());
+        assert!(!got.live.has_quay_changes());
         assert_eq!(got.platform_changes, vec![(2, "7".to_string(), "49".to_string())]);
 
         // Track and sectors: "12D-F" picks that sector variant, not 12A-C.
         j.calls[2].platform = "12D-F".into();
         let got = m.apply(&tt, &j).unwrap();
-        assert_eq!(got.live.quay[2], ids.bern12df);
+        assert_eq!(got.live.quay_at(2), ids.bern12df);
         assert_eq!(got.platform_changes, vec![(2, "7".to_string(), "12D-F".to_string())]);
         j.calls[2].platform = "12".into();
-        assert_eq!(m.apply(&tt, &j).unwrap().live.quay[2], ids.bern12ac);
+        assert_eq!(m.apply(&tt, &j).unwrap().live.quay_at(2), ids.bern12ac);
 
         // Same track with sectors appended is no change.
         j.calls[2].platform = "7A".into();
         let got = m.apply(&tt, &j).unwrap();
-        assert!(got.live.quay.is_empty() && got.platform_changes.is_empty());
+        assert!(!got.live.has_quay_changes() && got.platform_changes.is_empty());
     }
 
     #[test]
@@ -1491,13 +1473,13 @@ mod tests {
         };
         // The planned bay by reference: confirmed, even if the operator calls it "1".
         let got = bus("ch:1:sloid:76646:0:1", "1");
-        assert!(got.live.quay.is_empty() && got.platform_changes.is_empty());
+        assert!(!got.live.has_quay_changes() && got.platform_changes.is_empty());
         // Another bay by reference, without and with a name.
         let got = bus("ch:1:sloid:76646:0:3", "");
-        assert_eq!(got.live.quay, vec![ids.bay_c, NONE, NONE]);
+        assert_eq!((0..3).map(|p| got.live.quay_at(p)).collect::<Vec<_>>(), vec![ids.bay_c, NONE, NONE]);
         assert_eq!(got.platform_changes, vec![(0, "A".to_string(), "C".to_string())]);
         let got = bus("ch:1:sloid:76646:0:3", "Kante C");
-        assert_eq!(got.live.quay[0], ids.bay_c);
+        assert_eq!(got.live.quay_at(0), ids.bay_c);
         assert_eq!(got.platform_changes, vec![(0, "A".to_string(), "Kante C".to_string())]);
         let cautious = Matcher::with_options(&tt, MatchOptions { trust_stop_refs: false, ..Default::default() });
         let mut j = RtJourney {
@@ -1506,14 +1488,14 @@ mod tests {
             calls: vec![call("ch:1:sloid:76646:0:3", "", "2026-11-20T23:00:00")],
             ..Default::default()
         };
-        assert!(cautious.apply(&tt, &j).unwrap().live.quay.is_empty());
+        assert!(!cautious.apply(&tt, &j).unwrap().live.has_quay_changes());
         j.calls[0].platform = "C".into();
-        assert_eq!(cautious.apply(&tt, &j).unwrap().live.quay[0], ids.bay_c);
+        assert_eq!(cautious.apply(&tt, &j).unwrap().live.quay_at(0), ids.bay_c);
         // Stop-level reference: the name decides.
         let got = bus("ch:1:sloid:76646", "C");
-        assert_eq!(got.live.quay[0], ids.bay_c);
+        assert_eq!(got.live.quay_at(0), ids.bay_c);
         let got = bus("ch:1:sloid:76646", "Kante A");
-        assert!(got.live.quay.is_empty() && got.platform_changes.is_empty());
+        assert!(!got.live.has_quay_changes() && got.platform_changes.is_empty());
 
         // A stop without a label in the plan: the feed's name is passed on as text.
         let mut j = RtJourney {
@@ -1524,7 +1506,7 @@ mod tests {
         };
         j.calls[1].platform = "B".into();
         let got = m.apply(&tt, &j).unwrap();
-        assert!(got.live.quay.is_empty());
+        assert!(!got.live.has_quay_changes());
         assert_eq!(got.platform_changes, vec![(1, String::new(), "B".to_string())]);
 
         assert!(same_platform("41/42", "42") && same_platform("43", "43/44") && !same_platform("41/42", "43"));
@@ -1554,11 +1536,11 @@ mod tests {
         assert_eq!(got.trip, ids.ic);
         assert_eq!((got.calls, got.aligned), (5, 4));
         let l = &got.live;
-        assert_eq!(l.skipped, vec![false, true, false, false]);
+        assert_eq!((0..4).map(|p| l.is_stop_skipped(p)).collect::<Vec<_>>(), vec![false, true, false, false]);
         assert!(l.is_skipped(1) && !l.is_skipped(2));
         // 72 s late leaving Genève, carried all the way.
-        assert_eq!(l.dep_delay, vec![72, 72, 72, 72]);
-        assert_eq!(l.arr_delay, vec![0, 72, 72, 72]);
+        assert_eq!(l.dep_delays().collect::<Vec<_>>(), vec![72, 72, 72, 72]);
+        assert_eq!(l.arr_delays().collect::<Vec<_>>(), vec![0, 72, 72, 72]);
         assert_eq!(l.observed_pos, 0);
 
         // Whole journey cancelled.
@@ -1571,7 +1553,7 @@ mod tests {
         j.calls.clear();
         let got = m.apply(&tt, &j).unwrap();
         assert_eq!((got.trip, got.live.cancelled, got.calls), (ids.ic, true, 0));
-        assert_eq!(got.live.dep_delay, vec![0; 4]);
+        assert_eq!(got.live.dep_delays().collect::<Vec<_>>(), vec![0; 4]);
     }
 
     #[test]
@@ -1586,18 +1568,18 @@ mod tests {
         j.calls[2].expected_arr = t("2026-11-20T23:24:30");
         j.calls[2].expected_dep = None;
         let got = m.apply(&tt, &j).unwrap();
-        assert_eq!(got.live.arr_delay[2], -90);
-        assert_eq!(got.live.dep_delay[2], 0);
-        assert_eq!(got.live.arr_delay[3], -90);
+        assert_eq!(got.live.arr_delay_at(2), -90);
+        assert_eq!(got.live.dep_delay_at(2), 0);
+        assert_eq!(got.live.arr_delay_at(3), -90);
 
         // A forecast that would arrive before the previous departure is no forecast: the delay measured is carried.
         j.calls[1].actual_dep = t("2026-11-20T23:22:00");
         j.calls[2].expected_arr = t("2026-11-20T23:20:00");
         let got = m.apply(&tt, &j).unwrap();
         // Lausanne left at 23:22 → Bern (66 minutes on) cannot be reached at 23:20.
-        assert_eq!(got.live.dep_delay[1], 62 * 60);
-        assert_eq!(got.live.arr_delay[2], 62 * 60);
-        assert_eq!(got.live.dep_delay[2], 62 * 60);
+        assert_eq!(got.live.dep_delay_at(1), 62 * 60);
+        assert_eq!(got.live.arr_delay_at(2), 62 * 60);
+        assert_eq!(got.live.dep_delay_at(2), 62 * 60);
         assert_eq!(got.implausible, 1);
     }
 
@@ -1605,8 +1587,8 @@ mod tests {
     fn assert_no_time_travel(tt: &Timetable, got: &MatchedTrip) {
         let times = tt.trip_times(got.trip);
         let mut prev = i64::MIN;
-        for p in 0..got.live.arr_delay.len() {
-            for (k, d) in [(0, got.live.arr_delay[p]), (1, got.live.dep_delay[p])] {
+        for p in 0..got.live.len() {
+            for (k, d) in [(0, got.live.arr_delay_at(p)), (1, got.live.dep_delay_at(p))] {
                 let at = times.get(2 * p + k) as i64 + d as i64;
                 assert!(at >= prev, "position {p} ({}) at {at} before {prev}: {:?}", ["arr", "dep"][k], got.live);
                 prev = at;
@@ -1628,7 +1610,7 @@ mod tests {
         let got = m.apply(&tt, &j).unwrap();
         assert_eq!(got.implausible, 4);
         // Only Genève's departure is left, carried on.
-        assert_eq!(got.live.dep_delay, vec![72, 72, 72, 72]);
+        assert_eq!(got.live.dep_delays().collect::<Vec<_>>(), vec![72, 72, 72, 72]);
         assert_eq!(got.live.observed_pos, 0);
         assert_no_time_travel(&tt, &got);
 
@@ -1645,7 +1627,7 @@ mod tests {
         j.calls[2].expected_dep = t("2026-11-20T23:12:00");
         let got = m.apply(&tt, &j).unwrap();
         assert_eq!(got.implausible, 0);
-        assert_eq!(&got.live.dep_delay[..3], &[72, -1200, -1200]);
+        assert_eq!(&got.live.dep_delays().collect::<Vec<_>>()[..3], &[72, -1200, -1200]);
         assert_no_time_travel(&tt, &got);
     }
 
@@ -1664,7 +1646,7 @@ mod tests {
         let got = m.apply(&tt, &j).unwrap();
         // Lausanne's and Bern's times are early beyond belief, or frozen; Zürich's forecast stands.
         assert_eq!(got.implausible, 4);
-        assert_eq!(got.live.arr_delay[3], 120);
+        assert_eq!(got.live.arr_delay_at(3), 120);
         assert_eq!(got.live.observed_pos, 0);
         assert_no_time_travel(&tt, &got);
 
@@ -1716,7 +1698,7 @@ mod tests {
         j.calls[1].actual_dep = t("2026-11-20T22:24:00");
         let got = m.apply(&tt, &j).unwrap();
         assert_no_time_travel(&tt, &got);
-        assert_eq!((got.live.arr_delay[1], got.live.dep_delay[1]), (420, 300));
+        assert_eq!((got.live.arr_delay_at(1), got.live.dep_delay_at(1)), (420, 300));
 
         // A departure guessed later than the next time the feed reports is pulled down to it (the tram that
         // "left" Rentenanstalt at 21:17 and reached Bürkliplatz at 20:48), and the answers show it as live.
@@ -1734,9 +1716,9 @@ mod tests {
         let got = m.apply(&tt, &j).unwrap();
         assert_eq!(got.trip, ids.bus);
         assert_no_time_travel(&tt, &got);
-        assert_eq!(got.live.dep_delay[0], -60);
-        assert_eq!(got.live.arr_delay[1], -300);
-        assert_eq!(got.live.dep_delay[1], 0, "never early on a guess");
+        assert_eq!(got.live.dep_delay_at(0), -60);
+        assert_eq!(got.live.arr_delay_at(1), -300);
+        assert_eq!(got.live.dep_delay_at(1), 0, "never early on a guess");
         assert_eq!(got.live.first_live, 0);
         assert_eq!(got.first_reported, 1);
     }
@@ -1764,9 +1746,9 @@ mod tests {
         let got = m.explain(&tt, &j).unwrap();
         assert_eq!((got.trip, got.method), (ids.bus + 1, MatchMethod::Fallback));
         assert_eq!((got.aligned, got.on_schedule), (3, 3));
-        assert_eq!(got.live.dep_delay, vec![150, 150, 150]);
+        assert_eq!(got.live.dep_delays().collect::<Vec<_>>(), vec![150, 150, 150]);
         // The bay changed from A to C.
-        assert_eq!(got.live.quay, vec![ids.bay_c, NONE, NONE]);
+        assert_eq!((0..3).map(|p| got.live.quay_at(p)).collect::<Vec<_>>(), vec![ids.bay_c, NONE, NONE]);
         assert_eq!(got.platform_changes, vec![(0, "A".to_string(), "C".to_string())]);
 
         // Another line name with only part of the run fitting is not accepted …
@@ -1812,7 +1794,7 @@ mod tests {
         let got = m.explain(&tt, &j).unwrap();
         assert_eq!((got.trip, got.method), (ids.ic, MatchMethod::JourneyId));
         assert_eq!((got.calls, got.aligned, got.on_schedule), (5, 4, 4));
-        assert_eq!(got.live.dep_delay, vec![72, 270, 60, 60]);
+        assert_eq!(got.live.dep_delays().collect::<Vec<_>>(), vec![72, 270, 60, 60]);
 
         // A real extra call at a station the trip also serves later, at
         // another time, is not mistaken for the scheduled stop.
@@ -1823,7 +1805,7 @@ mod tests {
         j.calls.insert(1, extra);
         let got = m.apply(&tt, &j).unwrap();
         assert_eq!((got.calls, got.aligned), (5, 4));
-        assert_eq!(got.live.dep_delay, vec![72, 270, 60, 60]);
+        assert_eq!(got.live.dep_delays().collect::<Vec<_>>(), vec![72, 270, 60, 60]);
     }
 
     #[test]
@@ -1839,14 +1821,14 @@ mod tests {
         let got = m.apply(&tt, &j).unwrap();
         assert_eq!(got.implausible, 3);
         // Only Genève's measured departure is left; it is carried forward.
-        assert_eq!(got.live.dep_delay, vec![72, 72, 72, 72]);
-        assert_eq!(got.live.arr_delay, vec![0, 72, 72, 72]);
+        assert_eq!(got.live.dep_delays().collect::<Vec<_>>(), vec![72, 72, 72, 72]);
+        assert_eq!(got.live.arr_delays().collect::<Vec<_>>(), vec![0, 72, 72, 72]);
         assert_eq!(got.live.observed_pos, 0);
 
         // 2.5 h late is rare but real.
         j.calls[2].expected_dep = t("2026-11-21T02:02:00");
         let got = m.apply(&tt, &j).unwrap();
-        assert_eq!(got.live.dep_delay[2], 9000);
+        assert_eq!(got.live.dep_delay_at(2), 9000);
     }
 
     #[test]
@@ -1885,7 +1867,7 @@ mod tests {
         j.calls[0].actual_dep = t("2026-11-20T21:41:30");
         let got = m.apply(&tt, &j).unwrap();
         assert_eq!(got.trip, ids.ic);
-        assert_eq!(got.live.dep_delay[0], -30, "kept as measured, not raised to the timetable");
+        assert_eq!(got.live.dep_delay_at(0), -30, "kept as measured, not raised to the timetable");
         assert_eq!(got.reported[0] & REPORTED_DEP, REPORTED_DEP);
         assert_eq!(got.live.first_live, 0);
     }
@@ -1909,8 +1891,8 @@ mod tests {
         j.calls.insert(2, est);
         let got = m.apply(&tt, &j).unwrap();
         assert_eq!((got.trip, got.calls, got.aligned), (ids.ic, 4, 4));
-        assert_eq!(got.live.arr_delay[1], 180);
-        assert_eq!(got.live.dep_delay[1], 180);
+        assert_eq!(got.live.arr_delay_at(1), 180);
+        assert_eq!(got.live.dep_delay_at(1), 180);
         assert_eq!(got.live.observed_pos, 1);
         assert_eq!(got.live.observed_kind, kante_core::OBSERVED_ARR, "arrived, not yet left");
         assert_eq!(got.platform_changes, vec![(1, "5".to_string(), "6".to_string())]);
@@ -1932,7 +1914,7 @@ mod tests {
         j.calls[1].expected_arr = t("2026-11-21T00:33:00");
         let got = m.explain(&tt, &j).unwrap();
         assert_eq!((got.trip, got.date, got.method), (ids.night, day("2026-11-20"), MatchMethod::JourneyId));
-        assert_eq!(got.live.arr_delay, vec![0, 120]);
+        assert_eq!(got.live.arr_delays().collect::<Vec<_>>(), vec![0, 120]);
 
         // A feed that stamps the calendar date instead still lands on Friday's trip.
         j.operating_day = "2026-11-21".into();
@@ -1971,11 +1953,11 @@ mod tests {
         let got = m.explain(&tt, &js[0]).unwrap();
         assert_eq!((got.trip, got.date, got.method), (ids.ic, day("2026-11-20"), MatchMethod::TripId));
         let l = &got.live;
-        assert_eq!(l.skipped, vec![false, true, false, false]);
+        assert_eq!((0..4).map(|p| l.is_stop_skipped(p)).collect::<Vec<_>>(), vec![false, true, false, false]);
         // Zürich reports only its arrival (96 s); that is the newest knowledge there.
-        assert_eq!(l.dep_delay, vec![66, 66, 180, 96]);
-        assert_eq!(l.arr_delay, vec![0, 66, 120, 96]);
-        assert_eq!(l.quay, vec![NONE, NONE, ids.bern5, NONE]);
+        assert_eq!(l.dep_delays().collect::<Vec<_>>(), vec![66, 66, 180, 96]);
+        assert_eq!(l.arr_delays().collect::<Vec<_>>(), vec![0, 66, 120, 96]);
+        assert_eq!((0..4).map(|p| l.quay_at(p)).collect::<Vec<_>>(), vec![NONE, NONE, ids.bern5, NONE]);
         assert_eq!(got.platform_changes, vec![(2, "7".to_string(), "5".to_string())]);
         assert_eq!((l.observed_pos, l.updated_at), (-1, 1_795_211_721));
 

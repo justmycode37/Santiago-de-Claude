@@ -655,7 +655,15 @@ fn read_finished(r: &mut impl Read) -> Result<Option<FinishedBuilding>> {
 pub fn build_tiled(tiles: &mut BuildingTiles, register: &[Address], graph: &WalkGraph, extract: &OsmExtract) -> Result<(DoorIndex, DoorStats)> {
     let mut reg = crate::register_tiles::RegisterTiles::new(tiles.spec, &tiles.tile_keys());
     for a in register { reg.add(a.pos, &a.label)?; }
-    build_tiled_from(tiles, &mut reg, graph, extract)
+    build_tiled_rails(tiles, &mut reg, graph, extract_ground_rails(extract))
+}
+
+fn extract_ground_rails(extract: &OsmExtract) -> Vec<[LatLon; 2]> {
+    let mut all_rails: Vec<[LatLon; 2]> = Vec::new();
+    for c in extract.carriageways.iter().filter(|c| c.kind == CarriagewayKind::RailTrack && !c.off_ground) {
+        all_rails.extend(extract.carriageway_geom[c.geom_off as usize..c.geom_off as usize + c.geom_len as usize].windows(2).map(|w| [w[0], w[1]]));
+    }
+    all_rails
 }
 
 fn build_tile(tk: (i32, i32), recs: Vec<TileRecord>, edges: Vec<u32>, rails_segs: Vec<[LatLon; 2]>, reg: Vec<Address>, graph: &WalkGraph, st: &mut DoorStats) -> Result<TempFile> {
@@ -747,14 +755,16 @@ fn build_tile(tk: (i32, i32), recs: Vec<TileRecord>, edges: Vec<u32>, rails_segs
 }
 
 /// [`build_tiled`] with the register addresses already sorted into the tiles as they were read
-/// ([`crate::register_tiles`]): one tile's addresses held at a time.
-pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::register_tiles::RegisterTiles, graph: &WalkGraph, extract: &OsmExtract) -> Result<(DoorIndex, DoorStats)> {
+/// ([`crate::register_tiles`]): one tile's addresses held at a time. Takes `extract` by value so
+/// its ~650–880 MB heap allocation is freed immediately after extracting the ground rail segments.
+pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::register_tiles::RegisterTiles, graph: &WalkGraph, extract: OsmExtract) -> Result<(DoorIndex, DoorStats)> {
+    let all_rails = extract_ground_rails(&extract);
+    drop(extract);
+    build_tiled_rails(tiles, register, graph, all_rails)
+}
+
+fn build_tiled_rails(tiles: &mut BuildingTiles, register: &mut crate::register_tiles::RegisterTiles, graph: &WalkGraph, all_rails: Vec<[LatLon; 2]>) -> Result<(DoorIndex, DoorStats)> {
     let (spec, tile_keys) = (tiles.spec, tiles.tile_keys());
-    // Extract ground railway segments once (~24 MB on DACH).
-    let mut all_rails: Vec<[LatLon; 2]> = Vec::new();
-    for c in extract.carriageways.iter().filter(|c| c.kind == CarriagewayKind::RailTrack && !c.off_ground) {
-        all_rails.extend(extract.carriageway_geom[c.geom_off as usize..c.geom_off as usize + c.geom_len as usize].windows(2).map(|w| [w[0], w[1]]));
-    }
     // Bucket walk edges and ground rails into tiles in one pass each (the register addresses are
     // in theirs already).
     // Overlap padding for edges/rails around each tile's owned buildings: building radius + 100 m
@@ -767,11 +777,11 @@ pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::registe
     } else {
         let edge_spec = TileSpec { size: spec.size, pad: (spec.pad.0 + 15_000, spec.pad.1 + 25_000) };
         let mut touched = Vec::new();
-        for (ei, ed) in graph.edges.iter().enumerate() {
+        for ei in 0..graph.edges.len() as u32 {
             let mut bb = BBox::empty();
-            for p in &graph.geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize] { bb.extend(p); }
+            for p in graph.edge_geom(ei) { bb.extend(p); }
             edge_spec.touched_by(&bb, &mut touched);
-            for &tk in &touched { if let Some(v) = tile_edges.get_mut(&tk) { v.push(ei as u32); } }
+            for &tk in &touched { if let Some(v) = tile_edges.get_mut(&tk) { v.push(ei); } }
         }
         graph.edges.release();
         graph.geom.release();
@@ -834,11 +844,8 @@ pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::registe
                     pos: d.pos,
                     addr_off,
                     attach_off,
-                    kind: d.kind,
-                    wheelchair: d.wheelchair,
-                    faces: d.faces,
-                    pad: 0,
                 });
+                out.door_flags.push(pack_door_flags(d.kind, d.wheelchair, d.faces));
                 Doors::encode_addr(addr, &mut out.streets, &mut street_ix, &mut addr_buf);
                 out.attach.extend_from_slice(&d.attach);
             }
@@ -847,7 +854,7 @@ pub fn build_tiled_from(tiles: &mut BuildingTiles, register: &mut crate::registe
     drop((out_files, street_ix));
     out.addr = addr_buf.into();
     out.rails = all_rails.into();
-    let register_doors = out.doors.iter().filter(|d| d.kind == DoorKind::Address).count();
+    let register_doors = out.door_flags.iter().filter(|&&f| DoorKind::from_u8(f & 0x0f) == DoorKind::Address).count();
     grid_entries.par_sort_unstable();
     let grid = TiledGrid::from_sorted_packed(CELL, grid_entries);
     let mut rail_entries = Vec::with_capacity(out.rails.len() * 2);
@@ -1202,7 +1209,7 @@ mod tests {
         let off = g.geom.len() as u32;
         g.geom.extend([g.nodes[n0 as usize], g.nodes[n1 as usize]]);
         let len = g.nodes[n0 as usize].dist_m(&g.nodes[n1 as usize]);
-        g.edges.push(WalkEdge { a: n0, b: n1, geom_off: off, geom_len: 2, kind: EdgeKind::Sidewalk, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0, flags: 0, len_dm: (len * 10.0).round() as u32, name: 0 });
+        g.edges.push(WalkEdge { a: n0, b: n1, geom_off: off, name: 0, flags: 0, len_dm: (len * 10.0).round() as u16, kind: EdgeKind::Sidewalk, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 });
         g.edge_way.push(1);
         let mut b = kante_osm::buildings::BuildingsRaw::default();
         b.buildings.push(kante_osm::buildings::BuildingRaw { outer: vec![ll(0.0, 0.0), ll(20.0, 0.0), ll(20.0, 12.0), ll(0.0, 12.0)], holes: vec![] });

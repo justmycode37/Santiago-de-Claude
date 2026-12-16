@@ -53,7 +53,9 @@ fn recorded_documents_match_per_feed() {
             cancelled += out.iter().filter(|m| m.live.cancelled).count();
             if let Some(d) = dump.as_mut() {
                 for m in &out {
-                    writeln!(d, "{feed_id}\t{}\t{}\t{}\t{}\t{:?}\t{}\t{:?}\t{:?}", j.trip_id, j.operating_day, m.date, tt.trip_gtfs_id(m.trip), m.method, m.live.cancelled, m.live.dep_delay, m.live.skipped).unwrap();
+                    let deps: Vec<_> = m.live.dep_delays().collect();
+                    let skipped: Vec<_> = if m.live.has_skipped() { (0..m.live.len()).map(|p| m.live.is_stop_skipped(p)).collect() } else { Vec::new() };
+                    writeln!(d, "{feed_id}\t{}\t{}\t{}\t{}\t{:?}\t{}\t{:?}\t{:?}", j.trip_id, j.operating_day, m.date, tt.trip_gtfs_id(m.trip), m.method, m.live.cancelled, deps, skipped).unwrap();
                 }
                 if out.is_empty() {
                     writeln!(d, "{feed_id}\t{}\t{}\tunmatched", j.trip_id, j.operating_day).unwrap();

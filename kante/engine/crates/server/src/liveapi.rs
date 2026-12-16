@@ -104,7 +104,7 @@ impl Run {
         let n = stops.len();
         let calls = (0..n)
             .map(|p| {
-                let changed = tl.and_then(|l| l.quay.get(p).copied()).filter(|&q| q != NONE && q != stops[p]);
+                let changed = tl.map(|l| l.quay_at(p)).filter(|&q| q != NONE && q != stops[p]);
                 RunCall {
                     stop: changed.unwrap_or(stops[p]),
                     arr: (p > 0).then(|| time::to_unix(date, tt.arr(trip, p) + tl.map(|l| l.arr_delay_at(p)).unwrap_or(0))),
@@ -790,7 +790,7 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::Du
                         if tl.is_some_and(|l| l.cancelled) {
                             continue;
                         }
-                        let actual_stop = tl.and_then(|l| l.quay.get(pos).copied()).filter(|&q| q != NONE).unwrap_or(s);
+                        let actual_stop = tl.map(|l| l.quay_at(pos)).filter(|&q| q != NONE).unwrap_or(s);
                         if !in_set(actual_stop) {
                             continue;
                         }
@@ -1406,7 +1406,7 @@ mod tests {
 
     #[test]
     fn due_finds_terminating_setdown_changed_platform_and_delayed_arrivals_directly() {
-        use crate::state::testutil::{shared, Tt};
+        use crate::state::testutil::{matched, Tt};
         let date: Date = 20_005;
         let day_start = time::service_day_start_unix(date);
         let mut tb = Tt::new(20_000, 30, &["ch"]);
@@ -1432,10 +1432,18 @@ mod tests {
         let mut sb = kante_rt::LiveSnapshotBuilder::new();
         let ts = day_start + 36000;
         sb.feed(kante_rt::FeedMeta { timestamp: ts, journeys: 3, source: "siri-et", feed_version: String::new() });
-        let base = TripLive { arr_delay: vec![0, 0], dep_delay: vec![0, 0], observed_pos: -1, updated_at: ts, sources: SOURCE_SIRI_ET, first_live: 0, ..Default::default() };
-        sb.push_shared(&shared(date, 0, TripLive { arr_delay: vec![0, 900], dep_delay: vec![0, 900], ..base.clone() }));
-        sb.push_shared(&shared(date, 2, TripLive { quay: vec![NONE, 2], ..base.clone() }));
-        sb.push_shared(&shared(date, 3, TripLive { cancelled: true, ..base }));
+        let mk = |arr: &[i32], dep: &[i32]| {
+            let mut l = TripLive::from_delays(arr, dep);
+            l.updated_at = ts;
+            l.sources = SOURCE_SIRI_ET;
+            l.first_live = 0;
+            l
+        };
+        sb.push(matched(date, 0, mk(&[0, 900], &[0, 900])));
+        sb.push(matched(date, 2, mk(&[0, 0], &[0, 0]).with_quay(1, 2)));
+        let mut canc = mk(&[0, 0], &[0, 0]);
+        canc.cancelled = true;
+        sb.push(matched(date, 3, canc));
         let snap = sb.build_indexed(&app.tt);
 
         // Query track 1 (stop 1) around 10:00 (36000), window [09:59, 10:10]

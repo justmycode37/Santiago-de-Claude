@@ -262,11 +262,11 @@ fn class1(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
         if loose == 0 {
             continue;
         }
-        let len: f64 = c.edges.iter().map(|&e| g.edges[e as usize].len_m() as f64).sum();
+        let len: f64 = c.edges.iter().map(|&e| g.edge_len_m(e) as f64).sum();
         if len < MIN_RUN_M {
             continue;
         }
-        let best = *c.edges.iter().max_by_key(|&&e| g.edges[e as usize].len_dm).unwrap();
+        let best = *c.edges.iter().max_by_key(|&&e| g.edge_len_dm(e)).unwrap();
         if !in_bbox(bb, edge_mid(g, best)) {
             continue;
         }
@@ -288,10 +288,10 @@ fn class1(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
     let mut best: Vec<u32> = vec![u32::MAX; n];
     for (i, e) in g.edges.iter().enumerate() {
         let r = dsu.find(e.a) as usize;
-        len[r] += e.len_m() as f64;
+        len[r] += g.edge_len_m(i as u32) as f64;
         if e.kind == EdgeKind::Sidewalk {
             sw[r] += 1;
-            if best[r] == u32::MAX || g.edges[best[r] as usize].len_dm < e.len_dm {
+            if best[r] == u32::MAX || g.edge_len_dm(best[r]) < g.edge_len_dm(i as u32) {
                 best[r] = i as u32;
             }
         }
@@ -677,7 +677,7 @@ mod tests {
             geom.push(pos[a as usize]);
             geom.push(pos[b as usize]);
             let len = pos[a as usize].dist_m(&pos[b as usize]);
-            edges.push(WalkEdge { a, b, geom_off: off, geom_len: 2, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0, flags, len_dm: (len * 10.0) as u32, name });
+            edges.push(WalkEdge { a, b, geom_off: off, name, flags, len_dm: (len * 10.0) as u16, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 });
         }
         let csr = Csr::new(nodes.len(), &edges);
         let mut g = WalkGraph {

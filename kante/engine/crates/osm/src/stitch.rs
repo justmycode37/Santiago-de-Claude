@@ -300,7 +300,7 @@ pub(crate) fn stitch_round(b: &mut Builder, ways: &Ways, keep: &[bool]) -> u64 {
         let geom_off = b.geom.len() as u32;
         b.geom.push(pa);
         b.geom.push(pb);
-        b.edges.push(WalkEdge {
+        b.edges.push(crate::build::BuildEdge {
             a: from,
             b: to,
             geom_off,

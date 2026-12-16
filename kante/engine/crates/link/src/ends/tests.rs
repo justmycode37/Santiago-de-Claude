@@ -21,7 +21,7 @@ fn reach_and_walk(r: &WalkRouter, ix: &DoorIndex, from: &End, to: &End, p: &Walk
     (c, w, d)
 }
 fn kind(ix: &DoorIndex, j: &Join) -> Option<DoorKind> {
-    j.door.map(|d| ix.doors.doors[d as usize].kind)
+    j.door.map(|d| ix.doors.door_kind(d))
 }
 
 #[test]
@@ -683,7 +683,7 @@ fn door_pen(_ix: &DoorIndex, e: &End, door: u32) -> f32 {
 #[test]
 fn a_door_knows_whether_it_looks_onto_its_address_street() {
     let (_, ix) = corner(&[(10.0, 0.0, DoorKind::Yes, "Hauptstrasse 1"), (20.0, 10.0, DoorKind::Yes, "Hauptstrasse 1"), (20.0, 14.0, DoorKind::Yes, "Nebengasse 2")]);
-    let f: Vec<u8> = ix.doors.doors.iter().map(|d| d.faces).collect();
+    let f: Vec<u8> = (0..ix.doors.doors.len() as u32).map(|d| ix.doors.door_faces(d)).collect();
     assert_eq!(f, vec![DOOR_FACES_OWN, DOOR_FACES_OTHER, DOOR_FACES_OWN]);
 }
 

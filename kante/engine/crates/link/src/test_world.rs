@@ -43,7 +43,7 @@ impl World {
         let (pa, pb) = (self.g.nodes[a as usize], self.g.nodes[b as usize]);
         self.g.geom.extend([pa, pb]);
         let steps = if kind == EdgeKind::Steps { 10 } else { 0 };
-        self.g.edges.push(WalkEdge { a, b, geom_off: off, geom_len: 2, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps, flags, len_dm: (pa.dist_m(&pb) * 10.0).round() as u32, name: 0 });
+        self.g.edges.push(WalkEdge { a, b, geom_off: off, name: 0, flags, len_dm: (pa.dist_m(&pb) * 10.0).round() as u16, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps });
         self.g.edge_way.push(self.g.edges.len() as u32);
         self.g.edges.len() as u32 - 1
     }

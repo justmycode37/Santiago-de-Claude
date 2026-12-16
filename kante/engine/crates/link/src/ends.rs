@@ -327,18 +327,19 @@ impl End {
             let wanted = addr.filter(|a| prefs && !a.is_empty() && d.doors_of(b).any(|di| addr_holds(&d.addr_of(di), a)));
             for di in d.doors_of(b) {
                 let door = &d.doors[di as usize];
-                if strict && door.wheelchair == DOOR_WC_NO {
+                let (dkind, dwc, dfaces) = (d.door_kind(di), d.door_wheelchair(di), d.door_faces(di));
+                if strict && dwc == DOOR_WC_NO {
                     barred += 1;
                     continue;
                 }
                 open += 1;
                 // a step-free walker prefers a door known to be step-free
-                let mut kind_m = door.kind.penalty_m() + if strict && door.wheelchair != DOOR_WC_YES { 5.0 } else { 0.0 };
+                let mut kind_m = dkind.penalty_m() + if strict && dwc != DOOR_WC_YES { 5.0 } else { 0.0 };
                 if prefs {
-                    if matches!(door.kind, DoorKind::Yes | DoorKind::Shop | DoorKind::Home | DoorKind::Staircase) {
+                    if matches!(dkind, DoorKind::Yes | DoorKind::Shop | DoorKind::Home | DoorKind::Staircase) {
                         kind_m += DOOR_NOT_MAIN_M;
                     }
-                    if door.faces == DOOR_FACES_OTHER {
+                    if dfaces == DOOR_FACES_OTHER {
                         kind_m += DOOR_OTHER_STREET_M;
                     }
                     if wanted.is_some_and(|a| !addr_holds(&d.addr_of(di), a)) {
@@ -717,7 +718,7 @@ pub fn draw(doors: Option<&DoorIndex>, a: &End, b: &End, w: &Walk) -> Drawn {
     let wall = w.from.wall || w.to.wall;
     let unsure = w.from.unsure || w.to.unsure;
     // through a door that is not step-free, for any walker
-    let barred = |j: &Join| j.door.and_then(|d| doors.map(|ix| ix.doors.doors[d as usize].wheelchair == DOOR_WC_NO)).unwrap_or(false);
+    let barred = |j: &Join| j.door.and_then(|d| doors.map(|ix| ix.doors.door_wheelchair(d) == DOOR_WC_NO)).unwrap_or(false);
     // a walk with a guessed end is never step-free, whatever the guess
     let guessed = approx_start.is_some() || approx_end.is_some();
     let step_free = p.stairs_up == 0 && p.stairs_down == 0 && p.escalators == 0 && p.unmapped_level_changes == 0 && !unsure && !guessed && !barred(&w.from) && !barred(&w.to) && !a.no_step_free_door && !b.no_step_free_door;

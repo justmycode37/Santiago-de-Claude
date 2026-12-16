@@ -43,14 +43,13 @@ pub fn crowfly_footpaths(tt: &Timetable, max_m: f32, detour: f32) -> Footpaths {
         })
         .collect();
     let total: usize = lists.iter().map(Vec::len).sum();
-    let mut fp = Footpaths { off: Vec::with_capacity(n + 1).into(), to: Vec::with_capacity(total).into(), var_m: Vec::with_capacity(total).into(), fix_s: vec![0; total].into(), ..Default::default() };
+    let mut fp = Footpaths { off: Vec::with_capacity(n + 1).into(), edges: Vec::with_capacity(total).into(), ..Default::default() };
     fp.off.push(0);
     for l in &lists {
-        for &(to, v) in l {
-            fp.to.push(to);
-            fp.var_m.push(v);
+        for &(to, var_m) in l {
+            fp.edges.push(kante_core::FootpathEdge { to, var_m, fix_s: 0 });
         }
-        fp.off.push(fp.to.len() as u32);
+        fp.off.push(fp.edges.len() as u32);
     }
     fp
 }
@@ -76,9 +75,9 @@ mod tests {
         tt.stops.to_mut()[c as usize].pos = LatLon::from_deg(lat, lon0 + dlon);
 
         let fp = crowfly_footpaths(&tt, 400.0, 1.0);
-        assert_eq!(&fp.to[fp.off[a as usize] as usize..fp.off[a as usize + 1] as usize], &[c]);
-        assert_eq!(&fp.to[fp.off[c as usize] as usize..fp.off[c as usize + 1] as usize], &[a]);
-        let d = fp.var_m[fp.off[a as usize] as usize];
+        assert_eq!(fp.row(a).iter().map(|e| e.to).collect::<Vec<_>>(), vec![c]);
+        assert_eq!(fp.row(c).iter().map(|e| e.to).collect::<Vec<_>>(), vec![a]);
+        let d = fp.row(a)[0].var_m;
         assert!((388..=392).contains(&d), "unexpected distance {d} m");
     }
 }

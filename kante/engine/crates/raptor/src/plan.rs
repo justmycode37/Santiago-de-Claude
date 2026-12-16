@@ -620,7 +620,7 @@ impl Cur<'_> {
     fn skipped(&self, i: usize) -> bool {
         match self.live {
             // The traveller sits in the on-board trip: a cancellation flag cannot apply to it.
-            Some(l) if self.onboard => l.skipped.get(i).copied().unwrap_or(false),
+            Some(l) if self.onboard => l.is_stop_skipped(i),
             Some(l) => l.is_skipped(i),
             None => false,
         }
@@ -1405,7 +1405,7 @@ impl<'a> Engine<'a> {
     /// Does this trip leave out a stop after position `i` today?
     #[inline]
     fn skips_after(c: &Cur<'a>, i: usize) -> bool {
-        c.live.is_some_and(|l| l.skipped.iter().skip(i + 1).any(|&x| x))
+        c.live.is_some_and(|l| l.any_skipped_after(i))
     }
 
     /// The earliest trip normally stands for all later trips of its pattern.
@@ -2022,7 +2022,7 @@ impl<'a> Engine<'a> {
         let onward = k < self.rounds;
         let n_stops = self.s.n_stops;
         self.ready_stamp = self.next_stamp();
-        let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.to.as_slice(), fp.var_m.as_slice(), fp.fix_s.as_slice()));
+        let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.edges.as_slice()));
         let speed = self.speed;
         let max_walk = self.q.max_walk;
         for &(s, slot) in &improved {
@@ -2047,17 +2047,19 @@ impl<'a> Engine<'a> {
             };
             let best = self.ready_star(k, slot);
             self.set_ready(k, s, slot, self_ready, s, best);
-            if let Some((fp_off, fp_to, fp_var, fp_fix)) = fp_slices {
-                for e in fp_off[s as usize] as usize..fp_off[s as usize + 1] as usize {
-                    let to = fp_to[e];
+            if let Some((fp_off, fp_edges)) = fp_slices {
+                let lo = fp_off[s as usize] as usize;
+                let hi = fp_off[s as usize + 1] as usize;
+                for &fe in &fp_edges[lo..hi] {
+                    let to = fe.to;
                     if to == s || to as usize >= n_stops {
                         continue;
                     }
-                    let fix = fp_fix[e];
+                    let fix = fe.fix_s;
                     if fix as Secs > max_walk {
                         continue;
                     }
-                    let w = ceil_walk_secs(fp_var[e], fix, speed);
+                    let w = ceil_walk_secs(fe.var_m, fix, speed);
                     if w > max_walk {
                         continue;
                     }
