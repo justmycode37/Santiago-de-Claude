@@ -25,7 +25,7 @@ import { chosenOnboard, optionCount, showOptions, showPicked } from './sheet-con
 import { journey, ownEnds, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import type { JourneyQuery } from './time-picker.ts';
 import { copyGone, copyLoaded, reopening } from './journey-copy.ts';
-import { unwatchLive, watchLive } from './live-share-ui.ts';
+import { liveJourneyClosed, unwatchLive, watchLive } from './live-share-ui.ts';
 import { liveShareId } from '../live-share.ts';
 
 /** What a plan's history entry keeps: enough to plan the same trip again. */
@@ -91,6 +91,7 @@ export function planClosed() {
   link = '';
   copyGone(); // (the copy kept of its journey: journey-copy.ts)
   unwatchLive(); // (a trip followed live: live-share-ui.ts)
+  liveJourneyClosed(); // (and one shared live from here ends at once)
   planLayer.closed();
 }
 /** A journey of the list opened (a row tapped). */

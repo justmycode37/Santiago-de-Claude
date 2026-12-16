@@ -17,15 +17,15 @@ import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { KANTE } from '../engine.ts';
 import { CODE } from '../grpc-web.ts';
-import { jsonKey } from '../store.ts';
+import { jsonKey, textKey } from '../store.ts';
 import { showToast } from '../toast.ts';
 import { announce, focusOn } from '../announce.ts';
 import { LAYERS } from '../layers.ts';
 import { nowMs } from '../now.ts';
-import { LivePhase, ll, type LiveShare } from '../kante-api.ts';
-import { linkPage, shareRecord } from '../shared-journey.ts';
+import { LivePhase, ll, type LiveShare, type StopCall } from '../kante-api.ts';
+import { linkPage, makesRides, shareRecord } from '../shared-journey.ts';
 import {
-  MAX_LIFE_MS, POLL_MS, agoText, compactProgress, etaOf, etaText, liveEnd, liveShareUrl, sentOf, shouldSend,
+  POLL_MS, agoText, compactProgress, etaOf, etaText, liveEnd, liveEnds, liveShareUrl, sentOf, shareFate, shouldSend, tripKey,
   type LiveProgressInit, type LiveSent, type LiveWhere,
 } from '../live-share.ts';
 import { ridesOf } from '../engine-journey.ts';
@@ -33,34 +33,44 @@ import { fmtTime, journeyEnd, stopName, type JourneyRideStep } from './journey-s
 import { journeyProgress, stopKms, type TimedPlace } from './tracking.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { h, kBadge, kBtn, kIcon } from './sheet.ts';
-import { journeyDescription, shownJourney } from './journey-actions.ts';
+import { copyText, journeyDescription, shownJourney } from './journey-actions.ts';
 import { journey, tracking } from './state.ts';
 
 // ---------------------------------------------------------------- the traveller's share
 
-/** A live share started on this device: the engine's id and token, the link, which journey (its rides), whether the
- *  rough position goes along, when it started and ends (ms), and when the traveller arrived (ms). */
-interface Kept { id: string; token: string; url: string; rides: string; near: boolean; started: number; endsAt: number; arrived?: number }
+/** A live share started on this device: the engine's id and token, the link, which journey (tripKey(): its rides and
+ *  destination), whether the rough position goes along, when it started and ends (ms), and when the traveller
+ *  arrived (ms). */
+interface Kept { id: string; token: string; url: string; trip: string; near: boolean; started: number; endsAt: number; arrived?: number }
 const LIVE_KEY = jsonKey<Kept | null>('live-share', {
   clean: (v) => {
     const k = v as Kept | null;
     if (!k || typeof k !== 'object') return undefined;
     const text = (s: unknown) => typeof s === 'string' && s.length < 3000;
-    return /^[0-9A-Za-z]{12}$/.test(String(k.id)) && /^[0-9A-Za-z]{32}$/.test(String(k.token)) && text(k.url) && text(k.rides)
+    return /^[0-9A-Za-z]{12}$/.test(String(k.id)) && /^[0-9A-Za-z]{32}$/.test(String(k.token)) && text(k.url) && text(k.trip)
       && Number.isFinite(k.started) && Number.isFinite(k.endsAt) ? { ...k, near: k.near === true } : undefined;
   },
   default: () => null,
 });
+/** The id of the share this tab shares (it started it, or has shown its journey), kept for the tab: a reload of it
+ *  goes on sharing, and ends the share when its journey does not come back; another tab only mirrors it. */
+const TAB_KEY = textKey('live-share-tab', { area: 'session' });
 let kept: Kept | null = LIVE_KEY.get();
+let mine = !!kept && TAB_KEY.get() === kept.id;
 let lastSent: LiveSent | null = null;
 let sending = false;
 let retryAt = 0;
 let ticker: number | undefined;
-/** When the journey shared was last on show (ms): a reload brings it back after a few seconds. */
+/** When the journey shared was last on show in this tab (ms): a reload brings it back after a few seconds. */
 let seenAt = Date.now();
 
+/** The journey on show, as a share names it (null: none). */
+const shownTrip = () => (journey.conn ? tripKey(ridesOf(journey.conn), journey.dest) : null);
 /** Whether the journey on show is being shared live from this device. */
-export const sharingLive = () => !!kept && !!journey.conn && ridesOf(journey.conn) === kept.rides;
+export const sharingLive = () => !!kept && kept.trip === shownTrip();
+/** What the action bar shows of live sharing: the chip, the button (an engine that has it: its meta), or nothing
+ *  (sheet-content.ts renderFoot() draws the bar again when it changes). */
+export const liveBarState = () => (sharingLive() ? 'on' : KANTE.has('live-share') ? 'can' : '');
 
 /** The journey's action bar: "Share live" while following, or the "Sharing live" chip while it is shared. */
 export function liveShareButton(following: boolean): HTMLElement | null {
@@ -70,7 +80,7 @@ export function liveShareButton(following: boolean): HTMLElement | null {
     b.setAttribute('aria-haspopup', 'dialog');
     return b;
   }
-  if (!following || !KANTE.has('live-share') || !journey.conn) return null; // (an engine that has it: its meta)
+  if (!following || !KANTE.has('live-share') || !journey.conn) return null;
   const b = kBtn('round-btn', 'Share live', () => openPage(), kIcon('live', 18));
   b.dataset.act = 'live';
   b.setAttribute('aria-haspopup', 'dialog');
@@ -86,7 +96,7 @@ function whereNow(): LiveWhere | null {
   const base = {
     arrMs: end, aimedArrMs: conn.t1 ?? null,
     tailMs: lastRide && lastRide.t1 != null ? Math.max(0, end - lastRide.t1) : 0,
-    near: gpsOn() ? userLngLat : null,
+    near: gpsOn() ? userLngLat : null, // (sent only with the switch on, and then rounded: compactProgress())
   };
   const dest = journey.dest?.title || '';
   if (tracking.track?.arrived || tracking.arrivedAt === steps) return { ...base, phase: 'arrived', ride: rides.length };
@@ -100,16 +110,30 @@ function whereNow(): LiveWhere | null {
     const kms = stopKms(st);
     let j = 0;
     for (let k = 0; k < kms.length; k++) if (kms[k] <= p.kmIn + 0.03) j = k;
-    const at = st.stopIdx[j] ?? 0, call = st.s.stops[at] || st.s.from, next = st.s.stops[at + 1] || st.s.to;
-    return { ...base, phase: 'onboard', ride, lastStopIndex: at, lastStop: stopName(call), nextStop: stopName(next) };
+    const at = st.stopIdx[j] ?? 0, call = st.s.stops[at] || st.s.from;
+    // (at the ride's last stop, where it is left: no next one on it)
+    const next = at + 1 < st.s.stops.length ? st.s.stops[at + 1] : null;
+    return { ...base, phase: 'onboard', ride, lastStopIndex: at, lastStop: stopName(call), nextStop: next ? stopName(next) : '' };
   }
   const next = st.type === 'ride' ? st : rides[ride];
   return { ...base, phase: 'walking', ride, nextStop: next ? stopName(next.s.from) : dest };
 }
 
+/** The journey on show as a live share sends it: never the traveller's own position as one of its ends (liveEnds()). */
+function liveJourney() {
+  const shown = shownJourney();
+  if (!shown) return null;
+  const rides = journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride');
+  const stop = (c: StopCall | undefined) => (c ? { title: stopName(c), lngLat: ll(c.quay?.pos) } : null);
+  const ends = liveEnds(shown.from, shown.to, { from: !!journey.origin?.you }, stop(rides[0]?.s.from), stop(rides[rides.length - 1]?.s.to));
+  return { ...shown, ...ends, description: journeyDescription() };
+}
+
 function keep(k: Kept | null) {
   kept = k;
   LIVE_KEY.set(k);
+  mine = !!k;
+  if (k) TAB_KEY.set(k.id);
   lastSent = null;
   retryAt = 0;
   clearInterval(ticker);
@@ -122,11 +146,12 @@ function keep(k: Kept | null) {
 /** The action bar again (its button or chip). */
 let redrawBar = () => {};
 
-/** Starts sharing the journey on show: the link to the share sheet. */
+/** Starts sharing the journey on show: the link to the share sheet. A share of another journey still kept (switched
+ *  to this one within the 5 s before it is noticed) is ended first: one at a time. */
 async function startSharing(near: boolean) {
-  const where = whereNow(), shown = shownJourney();
-  if (!where || !shown) return;
-  const shared = { ...shown, description: journeyDescription() };
+  const where = whereNow(), shared = liveJourney(), trip = shownTrip();
+  if (!where || !shared || !trip) return;
+  if (kept && kept.trip !== trip) endQuietly();
   const progress = compactProgress(where, near);
   shareBtn.disabled = true;
   try {
@@ -134,7 +159,8 @@ async function startSharing(near: boolean) {
     const page = linkPage(location.href, window.APP_CONFIG && window.APP_CONFIG.appUrl);
     const url = liveShareUrl(page, KANTE.fromLink ? '' : res.app, KANTE.base, res.id);
     const now = Date.now();
-    keep({ id: res.id, token: res.token, url, rides: shared.rides, near, started: now, endsAt: res.endsAt ? res.endsAt * 1000 : liveEnd(now, where.arrMs, null, now) });
+    if (kept) endQuietly(); // (another started meanwhile, in another tab)
+    keep({ id: res.id, token: res.token, url, trip, near, started: now, endsAt: res.endsAt ? res.endsAt * 1000 : liveEnd(now, where.arrMs, null, now) });
     lastSent = sentOf(progress, now);
     showToast('Sharing your trip live');
     await sendLink();
@@ -145,14 +171,29 @@ async function startSharing(near: boolean) {
     shareBtn.disabled = false;
   }
 }
-/** The link to the phone's share sheet, else to the clipboard. */
+/** Ends the share kept without a word (another is started in its place). */
+function endQuietly() {
+  const k = kept;
+  if (!k) return;
+  keep(null);
+  KANTE.liveEnd(k.id, k.token).catch(() => { /* it ends by itself all the same */ });
+}
+/** `text` in the app's language, for what leaves the page (the share sheet's title): at once when the app's own words
+ *  have it, else the English after 300 ms (the tap's leave to open the share sheet does not last). */
+function sayNow(text: string): Promise<string> {
+  const say = window.APP_LANG?.say;
+  if (!say) return Promise.resolve(text);
+  return new Promise((done) => { say(text, done); setTimeout(() => done(text), 300); });
+}
+/** The link to the phone's share sheet, else to the clipboard (journey-actions.ts copyText(): also without HTTPS). */
 async function sendLink() {
-  if (!kept) return;
-  const title = 'Follow my trip live';
+  const k = kept;
+  if (!k) return;
+  const title = await sayNow('Follow my trip live');
   const text = `${journey.from} → ${journey.dest?.title || ''}`;
   try {
-    if (navigator.share) await navigator.share({ title, text, url: kept.url });
-    else { await navigator.clipboard.writeText(`${title}: ${text}\n${kept.url}`); showToast('Link copied'); }
+    if (navigator.share) await navigator.share({ title, text, url: k.url });
+    else { await copyText(`${title}: ${text}\n${k.url}`); showToast('Link copied'); }
   } catch (e) {
     const name = (e as Error).name;
     if (name === 'AbortError' || name === 'InvalidStateError') return;
@@ -168,18 +209,25 @@ function stopSharing(told: boolean, why = 'Live sharing stopped') {
   showToast(why);
   announce(why);
 }
+/** The journey is closed (journey-nav.ts planClosed(), from endJourney()): the share of it ends at once, in the tab
+ *  that shares it; its page goes with it. */
+export function liveJourneyClosed() {
+  if (pageOpen()) showPage(false); // (the layer's own close has done it, as a rule: never left over an inert page)
+  if (kept && mine) stopSharing(true, 'Live sharing stopped: this journey is closed');
+}
 
 /** Every 5 s while a share is on: is it still on, and is there something to send. */
 function tick() {
   const k = kept;
   if (!k) return;
   const now = Date.now();
-  if (now >= k.endsAt || now >= k.started + MAX_LIFE_MS) { stopSharing(false, 'Live sharing ended'); return; }
-  const shown = journey.conn ? ridesOf(journey.conn) : null;
-  if (shown === k.rides) seenAt = now;
-  // another journey on show, or none for a while (closed; a reload has brought it back by then): the trip has ended
-  else if (shown || now - seenAt > 120_000) { stopSharing(true, 'Live sharing stopped: this journey is closed'); return; }
-  if (shown !== k.rides || sending || now < retryAt || document.visibilityState === 'hidden') return;
+  const fate = shareFate(k, shownTrip(), mine, seenAt, now);
+  if (fate === 'over') { stopSharing(false, 'Live sharing ended'); return; }
+  if (fate === 'closed') { stopSharing(true, 'Live sharing stopped: this journey is closed'); return; }
+  if (fate !== 'on') return;
+  seenAt = now;
+  if (!mine) { mine = true; TAB_KEY.set(k.id); } // (its journey on show here: this tab shares it now)
+  if (sending || now < retryAt || document.visibilityState === 'hidden') return;
   const where = whereNow();
   if (!where) return;
   if (where.phase === 'arrived' && !k.arrived) { kept = { ...k, arrived: now }; LIVE_KEY.set(kept); }
@@ -187,9 +235,11 @@ function tick() {
   if (!shouldSend(lastSent, p, now)) return;
   sending = true;
   KANTE.liveUpdate({ id: k.id, token: k.token, progress: p }).then((res) => {
+    if (kept?.id !== k.id) return; // (stopped meanwhile, or another started: not this one's to change)
     lastSent = sentOf(p, now);
-    if (kept && kept.id === k.id && res.endsAt) { kept = { ...kept, endsAt: res.endsAt * 1000 }; LIVE_KEY.set(kept); }
+    if (res.endsAt) { kept = { ...kept, endsAt: res.endsAt * 1000 }; LIVE_KEY.set(kept); }
   }, (e) => {
+    if (kept?.id !== k.id) return;
     const code = (e as { code?: number }).code;
     // gone (the engine restarted), not ours, ended there: it is over; too soon: next time
     if (code === CODE.NotFound || code === CODE.PermissionDenied || code === CODE.FailedPrecondition) stopSharing(false, 'Live sharing has stopped');
@@ -220,7 +270,7 @@ const nearRow = h('label', 'set-row ls-near',
 (nearRow.querySelector('b') as HTMLElement).id = 'lsNearT';
 (nearRow.querySelector('small') as HTMLElement).id = 'lsNearD';
 const shareBtn = kBtn('ls-btn primary', null, () => {
-  if (kept) void sendLink();
+  if (sharingLive()) void sendLink();
   else void startSharing(nearSwitch.checked);
 }, 'Share link');
 const stopBtn = kBtn('ls-btn stop', null, () => { stopSharing(true); pageLayer.close(); }, 'Stop sharing');
@@ -245,15 +295,17 @@ function svgClose() {
   return t.content.firstChild as SVGSVGElement;
 }
 const pageOpen = () => page.classList.contains('open');
+/** The page for the journey on show: its share's state when it is shared, else what Share link would start (a
+ *  share kept of another journey is not this one's). */
 function fillPage() {
-  const on = !!kept;
-  title.textContent = on ? 'Sharing your trip live' : 'Share your trip live';
-  state.textContent = on ? `Ends by itself at ${fmtTime(kept!.endsAt)} at the latest` : '';
-  state.hidden = !on;
-  nearSwitch.checked = on ? kept!.near : nearSwitch.checked;
+  const on = sharingLive(), k = on ? kept! : null;
+  title.textContent = k ? 'Sharing your trip live' : 'Share your trip live';
+  state.textContent = k ? `Ends by itself at ${fmtTime(k.endsAt)} at the latest` : '';
+  state.hidden = !k;
+  if (k) nearSwitch.checked = k.near;
   nearItem.textContent = nearSwitch.checked ? 'Your rough position, within about 500 m' : 'Not your position: switched off below';
-  shareBtn.textContent = on ? 'Send the link again' : 'Share link';
-  stopBtn.hidden = !on;
+  shareBtn.textContent = k ? 'Send the link again' : 'Share link';
+  stopBtn.hidden = !k;
 }
 // While it is up, the rest of the page is inert (as under the Disruptions page: disruptions-ui.ts)
 let madeInert: HTMLElement[] = [];
@@ -268,8 +320,11 @@ function showPage(on: boolean) {
   page.setAttribute('aria-hidden', String(!on));
   if (!on) document.querySelector<HTMLElement>('#jFoot [data-act="live"]')?.focus({ preventScroll: true });
 }
-const pageLayer = LAYERS.kind('liveshare', { close: () => showPage(false), within: ['plan'] });
+// (a layer of its own over the whole page, not of the plan's sheet: whatever closes the layers under it, the address
+// bar, a shortcut or Back past the trip, closes it too, and the page under it is never left inert)
+const pageLayer = LAYERS.kind('liveshare', { close: () => showPage(false) });
 function openPage() {
+  if (!sharingLive()) nearSwitch.checked = false; // (off every time it opens fresh)
   fillPage();
   showPage(true);
   pageLayer.open();
@@ -281,6 +336,7 @@ function openPage() {
 /** The share being followed from a '#live=' link, as the engine last gave it, and when (ms). */
 let watching: { id: string; share: LiveShare | null; at: number; gone: boolean } | null = null;
 let pollTimer: number | undefined;
+let polling = false;
 const dotEl = h('div', 'live-share-dot');
 dotEl.setAttribute('aria-hidden', 'true'); // (the card says where)
 const dot = new maplibregl.Marker({ element: dotEl });
@@ -290,10 +346,12 @@ let redraw = () => {};
 /** A '#live=' link's share has come (journey-nav.ts): it is followed until the trip is closed. null: not asked yet
  *  (the trip planned again by a reload): asked at once. */
 export function watchLive(id: string, share: LiveShare | null) {
+  clearTimeout(pollTimer);
   watching = { id, share, at: Date.now(), gone: false };
   if (!share) { void poll(); return; }
   schedule();
-  placeDot();
+  liveShown();
+  redraw(); // (its card, over the journey drawn before it came)
 }
 /** The trip is closed (journey-nav.ts planClosed()). */
 export function unwatchLive() {
@@ -301,16 +359,33 @@ export function unwatchLive() {
   clearTimeout(pollTimer);
   dot.remove();
 }
+/** Whether a followed share is over: ended, or gone from the engine. */
+const over = (w: NonNullable<typeof watching>) => w.gone || !!w.share?.ended;
+/** Whether the trip on show is the one followed. Its journey is found again by its rides (also after a reload, when it
+ *  is not shown as a shared one any more); another connection of the trip ("See available routes") shows neither
+ *  card nor dot; another destination is another trip, and the share is no longer followed. */
+function followed(): boolean {
+  const w = watching;
+  if (!w) return false;
+  const j = w.share?.journey, to = j?.to, dest = journey.dest;
+  if (dest && to && (dest.title !== to.title || Math.abs(dest.lngLat[0] - ll(to.pos)[0]) + Math.abs(dest.lngLat[1] - ll(to.pos)[1]) > 0.001)) {
+    unwatchLive();
+    return false;
+  }
+  const conn = journey.conn;
+  if (!conn) return !journey.list; // (the trip being planned: its journey still to come)
+  return !!j && !journey.list && (makesRides(ridesOf(conn), j.rides) || (!!j.core && makesRides(ridesOf(conn), j.core)));
+}
 function schedule() {
   clearTimeout(pollTimer);
-  if (!watching || watching.gone || watching.share?.ended || document.visibilityState === 'hidden') return;
+  if (!watching || over(watching) || document.visibilityState === 'hidden') return;
   pollTimer = window.setTimeout(poll, POLL_MS);
 }
 async function poll() {
   const w = watching;
-  if (!w) return;
-  // (another trip planned meanwhile, not the shared one: no longer followed)
-  if (journey.dest && !journey.shared) { unwatchLive(); return; }
+  if (!w || polling) return;
+  clearTimeout(pollTimer);
+  polling = true;
   try {
     const share = await KANTE.liveGet(w.id);
     if (watching !== w) return;
@@ -321,8 +396,11 @@ async function poll() {
   } catch (e) {
     if (watching !== w) return;
     if ((e as { code?: number }).code === CODE.NotFound) { w.gone = true; announce('Trip ended'); }
+  } finally {
+    polling = false;
   }
-  placeDot();
+  if (watching !== w) return;
+  liveShown();
   redraw();
   schedule();
 }
@@ -330,9 +408,12 @@ async function poll() {
 /** The ride step of the journey on show that the traveller is on (by its place among the rides). */
 const rideStep = (k: number) => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride')[k] || null;
 
-function placeDot() {
-  const p = watching?.share?.progress;
-  if (!p || watching?.share?.ended || watching?.gone) { dot.remove(); return; }
+/** The dot on the map for the journey now on show (sheet-content.ts buildBody(): whenever the trip's sheet is drawn,
+ *  so it comes with the journey's steps): the last stop passed, or the rough position; none for another journey. */
+export function liveShown() {
+  const w = watching;
+  const p = w?.share?.progress;
+  if (!w || !p || over(w) || !followed()) { dot.remove(); return; }
   let at: LngLat | null = null;
   if (p.near) at = ll(p.near);
   else if (p.phase === LivePhase.ON_BOARD && p.lastStopIndex != null) {
@@ -349,13 +430,13 @@ function placeDot() {
 /** The card at the top of the followed journey's sheet (sheet-content.ts buildBody()); null when none is followed. */
 export function liveCard(): HTMLElement | null {
   const w = watching;
-  if (!w || !journey.shared) return null;
+  if (!w || !journey.dest || !followed()) return null;
   const s = w.share, p = s?.progress;
-  const over = w.gone || !!s?.ended;
+  const ended = over(w);
   const nowS = nowMs() / 1000;
-  const head = h('div', 'live-card-top', over ? null : h('span', 'live-dot', ''), h('strong', null, over ? 'Trip ended' : 'Live trip'));
+  const head = h('div', 'live-card-top', ended ? null : h('span', 'live-dot', ''), h('strong', null, ended ? 'Trip ended' : 'Live trip'));
   const lines: (HTMLElement | null)[] = [];
-  if (over) lines.push(h('p', null, w.gone ? 'This trip is not shared live any more.' : 'The traveller stopped sharing, or the trip is over.'));
+  if (ended) lines.push(h('p', null, w.gone ? 'This trip is not shared live any more.' : 'The traveller stopped sharing, or the trip is over.'));
   else if (p) {
     if (p.phase === LivePhase.ARRIVED) lines.push(h('p', 'live-where', h('b', null, 'Arrived')));
     else if (p.phase === LivePhase.ON_BOARD) {
@@ -375,7 +456,7 @@ export function liveCard(): HTMLElement | null {
     }
     lines.push(h('p', 'live-ago', agoText(s!.updatedAt, nowS)));
   }
-  return h('div', 'live-card' + (over ? ' over' : ''), head, ...lines);
+  return h('div', 'live-card' + (ended ? ' over' : ''), head, ...lines);
 }
 const named = (text: string) => { const b = h('b', null, text); b.setAttribute('translate', 'no'); return b; };
 
@@ -395,7 +476,7 @@ export function start(queue: () => void, whole: () => void, bar: () => void) {
   showPage(false);
   page.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); pageLayer.close(); } });
   nearSwitch.addEventListener('change', () => {
-    if (kept && kept.near !== nearSwitch.checked) { kept = { ...kept, near: nearSwitch.checked }; LIVE_KEY.set(kept); lastSent = null; }
+    if (sharingLive() && kept!.near !== nearSwitch.checked) { kept = { ...kept!, near: nearSwitch.checked }; LIVE_KEY.set(kept); lastSent = null; }
     fillPage();
   });
   document.getElementById('liveShareStop')?.addEventListener('click', () => stopSharing(true));
@@ -403,18 +484,24 @@ export function start(queue: () => void, whole: () => void, bar: () => void) {
   if (kept) ticker = window.setInterval(tick, 5000); // (a reload: the journey comes back, and sharing goes on)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') { clearTimeout(pollTimer); return; }
-    if (watching) void poll(); // (in sight again: at once)
+    if (watching && !over(watching)) void poll(); // (in sight again: at once)
     if (kept) tick();
   });
-  // (another tab stopped it, or started one)
+  // Another tab stopped it, started one, or changed it: this tab mirrors it (its page, its bar), and shares it only
+  // once it shows its journey (tick()); ending it is left to the tab that shares it
   LIVE_KEY.onChange((elsewhere) => {
     if (!elsewhere) return;
-    kept = LIVE_KEY.get();
+    const k = LIVE_KEY.get();
+    if (!k || k.id !== kept?.id) { mine = false; lastSent = null; retryAt = 0; }
+    kept = k;
     clearInterval(ticker);
     ticker = kept ? window.setInterval(tick, 5000) : undefined;
     stopRow();
+    if (pageOpen()) fillPage();
     redrawBar();
   });
+  // the engine's meta came after the journey was followed: its "Share live" button
+  KANTE.onMeta(() => redrawBar());
   // the "updated 1 min ago" of the card moves on between two answers
-  window.setInterval(() => { if (watching && document.visibilityState === 'visible') redraw(); }, 30_000);
+  window.setInterval(() => { if (watching && !over(watching) && document.visibilityState === 'visible') redraw(); }, 30_000);
 }
