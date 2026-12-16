@@ -1,6 +1,6 @@
 # Back, the address and reloads
 
-Anything that opens over the map is a **layer**, and every layer has a **history entry of its own**. That covers the search, a planned trip, one of its journeys, a step of it, following it, the time picker, a place list and card, a category, the menu, a popup on the map, waiting for a tap on the map (a pin, Home), Settings and its pages, the intro demo, the 3D station view, the journey's ticket sheet (More ways to buy), and the add-ons' event page, scan and fares dialog. So:
+Anything that opens over the map is a **layer**, and every layer has a **history entry of its own**. That covers the search, a planned trip, one of its journeys, a step of it, following it, the time picker, a place list and card, a category, the menu, a popup on the map, waiting for a tap on the map (a pin, Home), Settings and its pages, the list of disruptions, the intro demo, the 3D station view, the journey's ticket sheet (More ways to buy), and the add-ons' event page, scan and fares dialog. So:
 
 - **Back closes the top layer, one at a time.** At the bare map, Back leaves the app.
 - **A close button (✕, "back to the list", Escape, a tap on the map) leaves the same history as Back would have.** The page goes back in the history itself, so you never meet an entry for something already closed.

@@ -366,6 +366,8 @@ impl From<model::DeparturesResponse> for pb::DeparturesResponse {
             departures: r.departures.into_iter().map(Into::into).collect(),
             realtime: r.realtime,
             top_ups: r.top_ups.into_iter().map(|(quay_id, d)| pb::QuayDepartures { quay_id, departures: d.into_iter().map(Into::into).collect() }).collect(),
+            // (put on by situations.rs)
+            situations: Vec::new(),
         }
     }
 }
@@ -727,6 +729,8 @@ impl From<model::RideLeg> for pb::RideLeg {
                 .map(|c| pb::ChangeStop { alight: Some(c.alight.into()), board: Some(c.board.into()), walk_s: secs(c.walk_s), spare_s: secs(c.spare_s), planned: c.planned })
                 .collect(),
             bikes: r.bikes.into(),
+            // (put on by situations.rs)
+            situations: Vec::new(),
         }
     }
 }
@@ -804,6 +808,7 @@ impl From<model::FeedStatus> for pb::FeedStatus {
             name: (match f.name {
                 "siri-et" => F::SiriEt,
                 "gtfs-rt" => F::GtfsRt,
+                "siri-sx" => F::SiriSx,
                 _ => F::Unspecified,
             }) as i32,
             updated_at: f.updated_at.map(ts),

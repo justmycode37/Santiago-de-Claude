@@ -46,6 +46,8 @@ import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '..
 import { announce, focusOn } from '../announce.ts';
 import { LAYERS } from '../layers.ts';
 import { rememberMode } from './time-picker.ts';
+import { sxBanner, sxRowLine } from './disruptions-ui.ts';
+import { journeySx, mergeSx } from '../disruptions.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -419,6 +421,8 @@ function optionRow(conn: Journey, now: number, x: RowContext) {
     // (how full the busiest ride is expected to be, and the price: a line of their own, wrapping, when there is one)
     rowExtras(conn, x),
     notes.alert ? h('span', 'jrow-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', 'trunc', notes.alert.text)) : null,
+    // the operators' alerts on its rides (works, a strike, a closure): the most severe one (docs/disruptions.md)
+    sxRowLine(journeySx(conn.legs)),
     out ? h('span', 'jrow-out', kIcon('temp', 15), `${Math.round(out.secs / 60)} min outside`) : null);
   if (conn === journey.conn) row.setAttribute('aria-current', 'true'); // the one drawn on the map
   watchRow(row, conn);
@@ -972,6 +976,12 @@ function rideLine(st: JourneyRideStep, i: number) {
   b.dataset.followStep = String(i);
   return b;
 }
+/** The operators' alerts on a ride (its stops and its line, as the engine put them on its legs): a banner, a tap
+ *  opens their whole text (docs/disruptions.md); null without any. */
+function rideSx(st: JourneyRideStep, i: number) {
+  const legs = st.s.legs;
+  return sxBanner(mergeSx(legs.map((l) => l.situations)), `ride:${i}:${legs[0]?.tripId || ''}`);
+}
 function rideBlock(st: JourneyRideStep, i: number) {
   const s = st.s, j = s.line, mode = modeOf(j.category);
   const list = s.stops;
@@ -1030,6 +1040,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
   li.append(h('div', 'tl-row', h('span', 'tl-time'), h('span', 'tl-rail ride'),
     h('div', 'tl-main',
       cancelled ? h('div', 'spare missed', kIcon('alert', 15), h('b', null, 'Cancelled')) : null,
+      rideSx(st, i),
       aboard ? null : standCard(st, i),
       aboard ? null : boardingStrip(st),
       rideLine(st, i),
@@ -1132,9 +1143,13 @@ function renderBody() {
   if (!sheet.focus) jBody.style.paddingBottom = '';
   const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
   const top = sc.scrollTop;
+  // a button of the body that says what it does (a ride's alerts: data-act "sx:…") keeps the focus as the body is
+  // drawn anew, on the same button in the new one
+  const was = document.activeElement instanceof HTMLElement && jBody.contains(document.activeElement) ? document.activeElement.dataset.act : undefined;
   jBody.replaceChildren(buildBody());
   // the prices of the rows in sight are asked for (the fare service: journey-fares.ts); none when no list is on show
   observeRows(jBody, journey.list && journey.options ? journey.options : null);
+  if (was) jBody.querySelector<HTMLButtonElement>(`[data-act="${CSS.escape(was)}"]`)?.focus({ preventScroll: true });
   const fresh = journey.list && !!journey.options && journey.options !== bodyFor;
   if (journey.list) bodyFor = journey.options;
   sc.scrollTop = fresh ? 0 : top;

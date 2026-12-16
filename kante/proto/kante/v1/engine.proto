@@ -63,6 +63,10 @@ service Engine {
   // Which trip a ride planned elsewhere is.
   rpc Match(MatchRequest) returns (MatchResponse);
 
+  // The operators' service alerts (SIRI-SX: works, strikes, closures, replacement buses) valid now or in a window, of
+  // some stations, lines or a box (meta feature "situations"; kante/docs/LIVE-API.md).
+  rpc Situations(SituationsRequest) returns (SituationsResponse);
+
   // Keeps a shared journey under a short id (the app's Share button).
   rpc SaveShare(SharedJourney) returns (SaveShareResponse);
   // A kept shared journey, as it was sent (NOT_FOUND: none, or no more).
@@ -449,6 +453,8 @@ message DeparturesRequest {
   // them (`DeparturesResponse.top_ups`). 1…10 (the app asks for 6). An engine without the meta feature
   // "departures-top-up" ignores it.
   optional uint32 top_up = 5;
+  // The language of `situations`' summaries: "de", "fr", "it" or "en" (default and fallback German).
+  optional string lang = 6;
 }
 
 // A quay's own next departures (`DeparturesRequest.top_up`), less those already in the station's.
@@ -492,6 +498,9 @@ message DeparturesResponse {
   bool realtime = 4;
   // Asked with `top_up`: one for each quay it applies to, in the order of `quays`.
   repeated QuayDepartures top_ups = 5;
+  // The service alerts valid in the hour from `time` that name the station, or (naming no station) a line calling
+  // there, most severe first. Empty without the SIRI-SX feed (meta feature "situations").
+  repeated SituationRef situations = 6;
 }
 
 message TripRequest {
@@ -934,6 +943,8 @@ message PlanRequest {
   PlanOptions options = 6;
   // A page of earlier or later journeys: an answer's `earlier` or `later`.
   optional string page = 7;
+  // The language of the rides' `situations`: "de", "fr", "it" or "en" (default and fallback German).
+  optional string lang = 8;
 }
 
 message PlanResponse {
@@ -1028,6 +1039,10 @@ message RideLeg {
   repeated ChangeStop change_stops = 21;
   // Bikes on it, as the timetable marks the whole trip.
   Bikes bikes = 22;
+  // The service alerts valid during the ride: naming no line, those of the station it is boarded or left at; naming
+  // lines, those of its line (and naming stations too, one it boards at, leaves at or passes). Most severe first.
+  // Empty without the SIRI-SX feed.
+  repeated SituationRef situations = 23;
 }
 
 enum Bikes {
@@ -1292,6 +1307,94 @@ message ReachStop {
   ReachVia via = 3;
 }
 
+// ------------------------------------------------------------------ service alerts
+
+// SIRI's severity of a situation, least to most.
+enum SituationSeverity {
+  SITUATION_SEVERITY_UNSPECIFIED = 0;
+  SITUATION_SEVERITY_NO_IMPACT = 1;
+  SITUATION_SEVERITY_SLIGHT = 2;
+  SITUATION_SEVERITY_NORMAL = 3;
+  SITUATION_SEVERITY_SEVERE = 4;
+  SITUATION_SEVERITY_VERY_SEVERE = 5;
+}
+
+// A service alert in short, as departures and rides carry it: `Situations` with its id's station or line gives it
+// whole.
+message SituationRef {
+  // SIRI-SX's SituationNumber, "ch:1:sstid:100001:…".
+  string id = 1;
+  SituationSeverity severity = 2;
+  // In the language asked for, else German, else the one it has.
+  string summary = 3;
+  // SIRI-SX's Version: a situation's texts change with it (the app keeps those it asked for by id and version).
+  uint32 version = 4;
+}
+
+// When a situation is valid; `end` absent: until further notice.
+message ValidityPeriod {
+  optional uint32 start = 1;
+  optional uint32 end = 2;
+}
+
+message SituationsRequest {
+  // Situations naming any of these stations (engine id or UIC number), or a line calling at one when they name no
+  // station; …
+  repeated string stations = 1;
+  // … or any of these lines, by name as shown ("S1", "IC 8", "10"); …
+  repeated string lines = 2;
+  // … or with a station in this box (their own stations; naming none, those of the lines they name). Both corners,
+  // south-west below and left of north-east, else INVALID_ARGUMENT. None of the three: all.
+  BBox bbox = 3;
+  // Valid at some moment from `from` to `to`; default now (both).
+  optional uint32 from = 4;
+  optional uint32 to = 5;
+  // "de", "fr", "it" or "en": the texts' language (default and fallback German).
+  optional string lang = 6;
+  // 1…200; default 50.
+  optional uint32 limit = 7;
+  // These situations by id (a `SituationRef`'s, to show it whole), whenever they are valid: `stations`, `lines`,
+  // `bbox`, `from` and `to` are then not looked at. An id the engine has no more is left out.
+  repeated string ids = 8;
+}
+
+message SituationsResponse {
+  // Most severe first, then by priority.
+  repeated Situation situations = 1;
+  // The engine has the alerts (a SIRI-SX document that is not too old): false means "not known", not "none".
+  bool available = 2;
+  // The feed's time of its last document.
+  optional uint32 updated_at = 3;
+}
+
+message Situation {
+  string id = 1;
+  SituationSeverity severity = 2;
+  // The texts, in `lang` where the feed has them: a line, and what there is of the rest (each may be empty).
+  string summary = 3;
+  string description = 4;
+  string reason = 5;
+  string consequence = 6;
+  string recommendation = 7;
+  string duration = 8;
+  // The language of the texts ("de" when the one asked for is missing).
+  string lang = 9;
+  repeated ValidityPeriod periods = 10;
+  // The stations it names, as engine ids, and their names in the same order.
+  repeated string station_ids = 11;
+  repeated string station_names = 12;
+  // The lines it names, as published ("S1", "101").
+  repeated string lines = 13;
+  // SIRI's AlertCause ("constructionWork", "industrialAction", …).
+  string cause = 14;
+  // Planned (works) rather than unforeseen (a breakdown).
+  bool planned = 15;
+  // 1 (highest) … 10, as the operator set it.
+  optional uint32 priority = 16;
+  // SIRI-SX's Version (as `SituationRef.version`).
+  uint32 version = 17;
+}
+
 // ------------------------------------------------------------------ the engine
 
 message MetaRequest {}
@@ -1305,7 +1408,9 @@ message Meta {
   BBox walk_bbox = 4;
   RealtimeMeta realtime = 5;
   // The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
-  // "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
+  // "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up",
+  // "situations" (`Situations`, and alerts on departures and rides: whether the engine has the feed is
+  // `SituationsResponse.available` and RealtimeMeta's FEED_SIRI_SX), and, only when their data loaded, "search-tags", "reverse-poi",
   // "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
   // for them (src/extensions/api.ts).
   repeated string features = 6;
@@ -1321,6 +1426,8 @@ enum Feed {
   FEED_UNSPECIFIED = 0;
   FEED_SIRI_ET = 1;
   FEED_GTFS_RT = 2;
+  // The service alerts (`Situations`): `journeys` counts its situations, `matched` those tied to a station or line.
+  FEED_SIRI_SX = 3;
 }
 
 message RealtimeMeta {
