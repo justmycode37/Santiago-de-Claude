@@ -37,6 +37,22 @@ check(is([SPOTS.fribourg, SPOTS.bulle, SPOTS.payerne], 'frimobil'), 'Fribourg, B
 check(is([SPOTS.stmoritz, SPOTS.samedan], 'engadin'), 'St. Moritz – Samedan is the Engadin');
 check(is([SPOTS.zuerich, SPOTS.bern], null) && is([SPOTS.zuerich, SPOTS.baden], null), 'a trip in two networks, or one that leaves the network, is in none');
 check(is([SPOTS.zug], null) && is([SPOTS.thun], null) && is([SPOTS.flamatt], null) && is([SPOTS.chatel], null) && is([SPOTS.konstanz], null), 'places at an edge, or outside, are in none (not claimed)');
+// the towns at an edge that a rectangle used to take: over the border, or the next network's
+const EDGES: [string, LonLat][] = [
+  ['Annemasse', at(46.193, 6.236)], ['Gaillard', at(46.185, 6.207)], ['Ferney-Voltaire', at(46.256, 6.108)], ['Saint-Julien-en-Genevois', at(46.144, 6.081)],
+  ['Chens-sur-Léman', at(46.324, 6.273)], ['Yvoire', at(46.37, 6.326)], ['Thonon-les-Bains', at(46.371, 6.479)], ['Évian-les-Bains', at(46.401, 6.59)],
+  ['Le Bouveret', at(46.383, 6.857)], ['Vouvry', at(46.337, 6.889)], ['Divonne-les-Bains', at(46.357, 6.14)], ['Jougne', at(46.763, 6.394)],
+  ['Saint-Louis', at(47.59, 7.56)], ['EuroAirport', at(47.6, 7.529)], ['Weil am Rhein', at(47.595, 7.62)], ['Grenzach-Wyhlen', at(47.545, 7.67)],
+  ['Hégenheim', at(47.561, 7.523)], ['Leymen', at(47.497, 7.483)],
+  ['Arcisate', at(45.86, 8.87)], ['Porto Ceresio', at(45.905, 8.9)], ['Lavena Ponte Tresa', at(45.96, 8.86)], ['Maslianico', at(45.843, 9.046)],
+  ['Oria (Valsolda)', at(46.035, 9.04)], ['Curiglia', at(46.06, 8.8)],
+  ['Sins', at(47.19, 8.39)], ['Merlischachen', at(47.067, 8.4)], ['Küssnacht', at(47.085, 8.44)],
+  ['Laupen', at(46.904, 7.24)], ['Gümmenen', at(46.944, 7.24)], ['Albligen', at(46.853, 7.265)],
+  ['Preda', at(46.588, 9.774)], ['Bivio', at(46.469, 9.651)], ['Julierpass', at(46.472, 9.73)],
+];
+const claimed = EDGES.filter(([, p]) => networkOf([p]) !== null).map(([name, p]) => `${name} (${networkOf([p])!.id})`);
+check(claimed.length === 0, `the towns over the border, and the next network's, are in none ${claimed.join(', ')}`);
+check(is([SPOTS.geneve, EDGES[0][1]], null) && is([SPOTS.basel, EDGES[14][1]], null), 'a trip on from Geneva to Annemasse, or from Basel to Weil am Rhein: none');
 check(is([], null) && is([[NaN, 47]], null) && is([SPOTS.zuerich, [8.5, NaN]], null), 'no points, or one that is not a position: none');
 // the rectangles must not overlap, or a point could be two networks' (networkOf would then name none of them)
 const overlap = (a: (typeof NETWORKS)[number], b: (typeof NETWORKS)[number]) => a.boxes.some((p) => b.boxes.some((q) => p.s <= q.n && q.s <= p.n && p.w <= q.e && q.w <= p.e));

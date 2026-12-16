@@ -21,7 +21,7 @@ import { rowPrice, ticketAmount, ticketMoney, type TicketQuote } from '../journe
 import { quoteTicket, swissTicketTime } from './journey-fares.ts';
 import { rideFacts } from './journey-row-extras.ts';
 import { CLASS_KEY } from '../ticket-class.ts';
-import { coverage, gaCovers, networkOf, ticketOptions, type LonLat, type Passes } from '../ticket-options.ts';
+import { coverage, gaCovers, networkOf, swissStation, ticketOptions, type LonLat, type Passes } from '../ticket-options.ts';
 import { openTicketChooser } from './ticket-chooser.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
@@ -162,8 +162,9 @@ function ticketFacts() {
   const rides = journey.steps.filter((st) => st.type === 'ride');
   const facts = rides.flatMap((st) => rideFacts(st.s));
   const points: LonLat[] = rides.flatMap((st) => st.stops.map((p): LonLat => [p[0], p[1]]));
-  // (a ride's stop without a position is left out of `stops`: then not all of the ride is known, and no network is claimed)
-  const known = rides.every((st) => st.stops.length === st.s.stops.length);
+  // (a ride's stop without a position is left out of `stops`: then not all of the ride is known, and no network is
+  // claimed; nor for a trip with a stop that is not a Swiss station: a network's rectangles are drawn for Switzerland)
+  const known = rides.every((st) => st.stops.length === st.s.stops.length && st.s.stops.every((c) => swissStation(stopUic(c))));
   return { facts, network: known ? networkOf(points) : null };
 }
 /** Whether the GA the traveller holds covers the journey on show (its footer shows "GA" for a price). */

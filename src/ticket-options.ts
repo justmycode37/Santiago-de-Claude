@@ -9,8 +9,10 @@ export type LonLat = readonly [number, number];
 // ---- The fare networks (Tarifverbünde) ---------------------------------------------------------------------------
 // The app has no zone or network data of its own: a stop of the engine's plan says where it is, not which fare network
 // it is in. So a network is described here by a few rectangles that lie INSIDE its area (south, north, west, east, in
-// degrees), drawn to leave the edges out: a trip is "in" a network only when every stop of every ride is in one of that
-// network's rectangles, and no other network's. A trip near a network's edge, or one that crosses into the next, is in
+// degrees), drawn to leave the edges out: a trip is "in" a network only when every stop of every ride is a Swiss
+// station (the caller's test: swissStation(), below) and in one of that network's rectangles, and no other network's.
+// The edges given up include the towns over the border and the next network's (tools/test_ticket_options.mts names
+// them). A trip near a network's edge, or one that crosses into the next, is in
 // none, and the chooser says nothing about it (unsure: not claimed). The rectangles are a rough reading of the
 // networks' maps, not their zone plans; they only choose which link to offer, never a price.
 interface Box { s: number; n: number; w: number; e: number }
@@ -35,28 +37,39 @@ export const NETWORKS: readonly TicketNetwork[] = [
   { id: 'libero', name: 'Libero', boxes: [{ s: 46.85, n: 47.22, w: 7.32, e: 7.65 }, { s: 47.04, n: 47.22, w: 7.2, e: 7.32 }],
     url: 'https://www.sbb.ch/en/offers/libero-fare-network', opens: 'The Libero fare network on sbb.ch' },
   // Basel and its agglomeration, Liestal and the Birs valley down to Laufen
-  { id: 'tnw', name: 'TNW', boxes: [{ s: 47.42, n: 47.6, w: 7.45, e: 7.75 }],
+  // (two rectangles that stay off the border: Saint-Louis, the EuroAirport, Weil am Rhein, Grenzach-Wyhlen, Hégenheim
+  // and Leymen are outside, and so are Allschwil, Riehen and Laufen)
+  { id: 'tnw', name: 'TNW', boxes: [{ s: 47.53, n: 47.575, w: 7.565, e: 7.635 }, { s: 47.42, n: 47.53, w: 7.53, e: 7.75 }],
     url: 'https://www.tnw.ch/en/service/abos-tickets-kaufen/ticket-app', opens: 'TNW Tickets app' },
-  // the canton of Geneva (the Léman Pass extends it over the border: the same page)
-  { id: 'unireso', name: 'Unireso', boxes: [{ s: 46.12, n: 46.3, w: 6, e: 6.28 }],
+  // the canton of Geneva: the city, the airport, Carouge, Lancy and Onex, and the right bank up to Versoix (the Léman
+  // Pass extends it over the border: the same page). Annemasse, Gaillard, Ferney-Voltaire, Saint-Julien, Meyrin and
+  // Chêne-Bourg are outside
+  { id: 'unireso', name: 'Unireso', boxes: [{ s: 46.17, n: 46.24, w: 6.09, e: 6.195 }, { s: 46.24, n: 46.29, w: 6.14, e: 6.2 }],
     url: 'https://www.tpg.ch/en/tpg-plus-app-your-mobility-assistant', opens: 'tpg+ app (Unireso and Léman Pass)' },
-  // Ticino from Biasca to Chiasso, Locarno to Lugano (Luino and the Misox are left out)
-  { id: 'arcobaleno', name: 'Arcobaleno', boxes: [{ s: 45.84, n: 46.4, w: 8.78, e: 9.1 }],
+  // Ticino from Biasca to Balerna, Locarno to Lugano and Mendrisio (Luino, the Misox, Chiasso, Ponte Tresa, Arcisate,
+  // Porto Ceresio, the Val Veddasca and the Valsolda are left out)
+  { id: 'arcobaleno', name: 'Arcobaleno', boxes: [{ s: 46.12, n: 46.4, w: 8.78, e: 9.1 }, { s: 46, n: 46.12, w: 8.85, e: 9.02 }, { s: 45.84, n: 46, w: 8.935, e: 9.03 }],
     url: 'https://arcobaleno.ch/app', opens: 'Arcobaleno app' },
   // St. Gallen, the Rhine valley down to the lake, Thurgau's east
   { id: 'ostwind', name: 'Ostwind', boxes: [{ s: 47.36, n: 47.58, w: 8.97, e: 9.58 }],
     url: 'https://www.ostwind.ch/en/about/services/apps/', opens: 'OSTWIND ticket apps' },
-  // Lucerne, Obwalden and Nidwalden
-  { id: 'passepartout', name: 'Passepartout', boxes: [{ s: 46.8, n: 47.2, w: 8.05, e: 8.43 }],
+  // Lucerne, Obwalden and Nidwalden (Küssnacht and Merlischachen, Sins and Sursee are left out)
+  { id: 'passepartout', name: 'Passepartout', boxes: [{ s: 46.8, n: 47.04, w: 8.05, e: 8.43 }, { s: 47.04, n: 47.06, w: 8.05, e: 8.39 }, { s: 47.06, n: 47.16, w: 8.05, e: 8.36 }],
     url: 'https://passepartout.ch/', opens: 'Passepartout tickets' },
-  // the canton of Fribourg and the Broye
-  { id: 'frimobil', name: 'Frimobil', boxes: [{ s: 46.56, n: 46.95, w: 6.85, e: 7.28 }],
+  // the canton of Fribourg and the Broye (not Bern's Laupen and Gümmenen, nor Flamatt, Schmitten and Albligen)
+  { id: 'frimobil', name: 'Frimobil', boxes: [{ s: 46.56, n: 46.87, w: 6.85, e: 7.25 }, { s: 46.87, n: 46.95, w: 6.85, e: 7.2 }],
     url: 'https://frimobil.ch/', opens: 'Frimobil tickets' },
-  // Vaud, from Nyon to the Riviera and the Jura foot (not Châtel-St-Denis, nor Payerne: Frimobil's)
-  { id: 'mobilis', name: 'Mobilis', boxes: [{ s: 46.31, n: 46.5, w: 6.2, e: 7 }, { s: 46.5, n: 46.78, w: 6.2, e: 6.84 }],
+  // Vaud, from Coppet and Nyon to the Riviera, Aigle and the Jura foot. Not Châtel-St-Denis, nor Payerne (Frimobil's);
+  // not the lake's French shore (Chens, Yvoire, Thonon, Évian), nor Valais' (Le Bouveret, Vouvry), nor Divonne and
+  // Jougne over the Jura border
+  { id: 'mobilis', name: 'Mobilis', boxes: [
+    { s: 46.31, n: 46.37, w: 6.17, e: 6.24 }, { s: 46.37, n: 46.5, w: 6.17, e: 6.28 }, // Coppet, Nyon, Gland
+    { s: 46.43, n: 46.68, w: 6.28, e: 6.84 }, { s: 46.68, n: 46.78, w: 6.45, e: 6.84 }, // Rolle to Vevey, Morges, Lausanne, Orbe
+    { s: 46.43, n: 46.5, w: 6.84, e: 6.905 }, { s: 46.31, n: 46.5, w: 6.905, e: 7 }, // La Tour-de-Peilz, Clarens; Montreux to Aigle
+  ],
     url: 'https://www.mobilis-vaud.ch/en/billets/', opens: 'Mobilis tickets' },
-  // the Upper Engadin, Maloja to S-chanf
-  { id: 'engadin', name: 'Engadin', boxes: [{ s: 46.38, n: 46.63, w: 9.65, e: 9.99 }],
+  // the Upper Engadin, Maloja to S-chanf (not Bivio and the Julier, nor Preda and the Albula)
+  { id: 'engadin', name: 'Engadin', boxes: [{ s: 46.38, n: 46.44, w: 9.67, e: 9.95 }, { s: 46.44, n: 46.56, w: 9.76, e: 9.95 }, { s: 46.56, n: 46.63, w: 9.86, e: 9.99 }],
     url: 'https://engadinbus.ch/einzelbillette', opens: 'Engadin Bus tickets' },
 ];
 const byId = new Map(NETWORKS.map((n) => [n.id, n]));

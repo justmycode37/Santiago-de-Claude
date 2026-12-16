@@ -636,11 +636,15 @@ was checked on, so its option opens SBB's page of the Libero network. No link is
 **Which fare network.** The app has no zone or network data: a stop of the engine's plan has a position, not a
 network. `NETWORKS` describes each of ten (ZVV, Libero, TNW, Unireso/Léman Pass, Arcobaleno, Ostwind, Passepartout,
 Frimobil, Mobilis, Engadin) by a few rectangles that lie *inside* its area, drawn to leave the edges out. A trip is in a
-network only when **every stop of every ride** is in that network's rectangles and in no other's, and every stop has a
-position; otherwise nothing is claimed and the option is not offered. So a trip near an edge (Zug, Thun, Flamatt,
-Payerne's neighbours…) or across two networks is in none. This is an approximation of the networks' maps, not of
+network only when **every stop of every ride** is a Swiss station (a UIC number 85xxxxx) with a position, and in that
+network's rectangles and in no other's; otherwise nothing is claimed and the option is not offered. So a trip near an
+edge (Zug, Thun, Flamatt, Payerne's neighbours…), across two networks or over the border is in none. The rectangles
+give up some of each network's interior to stay off the borders and the neighbours: the French and Italian towns
+around Geneva, Basel and the Mendrisiotto (Annemasse, Ferney-Voltaire, Saint-Louis, Weil am Rhein, Arcisate, Porto
+Ceresio…), the French shore of Lake Geneva and Valais' (Thonon, Évian, Le Bouveret, Vouvry), and the next network's
+towns (Sins, Merlischachen, Laupen, Gümmenen, Preda, Bivio) are in none. This is an approximation of the networks' maps, not of
 their zone plans; it only chooses a link, never a price. `tools/test_ticket_options.mts` checks places in each
-network, the edge places that must be in none, and that the rectangles never overlap.
+network, the edge and border towns that must be in none, and that the rectangles never overlap.
 
 **Which pass covers the trip.** Settings › Personal preferences has the Half Fare Travelcard (as before), a **GA
 Travelcard** switch and a **Regional travelcard** choice (None or one of the networks). They are kept in the travel
