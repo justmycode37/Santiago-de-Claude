@@ -222,7 +222,8 @@ impl Compactor {
             _ => {}
         }
         let start = rows[0].arr;
-        (self.calls.clear(), self.rel.clear());
+        self.calls.clear();
+        self.rel.clear();
         for r in rows.iter() {
             self.calls.push(call(r.stop, r.flags()));
             self.rel.extend([r.arr - start, r.dep - start]);

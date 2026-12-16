@@ -82,8 +82,11 @@ impl Seg {
 
 /// What a trip is on a set of its days.
 #[derive(Clone, Debug)]
-pub(crate) struct Group { pub days: Vec<u64>, /// The whole trip, in order.
-    pub segs: Vec<Seg> }
+pub(crate) struct Group {
+    pub days: Vec<u64>,
+    /// The whole trip, in order.
+    pub segs: Vec<Seg>,
+}
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Cut { pub covers: Vec<Cover>, pub groups: Vec<Group> }
@@ -387,7 +390,8 @@ impl<'a> Resolver<'a> {
         for (t, cut) in self.sorted_cuts() {
             for g in &cut.groups {
                 for w in g.segs.windows(2) {
-                    (before.clear(), after.clear());
+                    before.clear();
+                    after.clear();
                     for (seg, start, found) in [(w[0], false, &mut before), (w[1], true, &mut after)] { self.resolve_seg(t, cut, seg, &g.days, start, 0, found); }
                     for (ta, da, ka) in &before {
                         for (tb, db, kb) in &after {
@@ -447,7 +451,8 @@ impl<'a> Resolver<'a> {
                     }
                 }
             }
-            (own.sort_unstable(), own.dedup());
+            own.sort_unstable();
+            own.dedup();
             out.extend(own.into_iter().filter(|&p| p != NONE).map(|p| (t, p, 0, TripAlias::WHOLE, None, 0)));
             // (a run is joined within a day or two of where each feed puts it: `pairs` tries -1, 0 and 1 a pair)
             out.extend(held.into_iter().map(|((trip, from, to, k), days)| (t, trip, from, to, Some(days), k.clamp(i8::MIN as i32, i8::MAX as i32) as i8)));

@@ -210,7 +210,8 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
             let is_edge = !row.is_parent && (point.is_some() || (registered && fields >= 5) || !row.code.is_empty());
             let mut source = PosSource::Feed;
             let (stop_pos, precision) = if !is_edge {
-                (rep.stops_precision_station += 1, rep.stops_pos_gtfs += 1);
+                rep.stops_precision_station += 1;
+                rep.stops_pos_gtfs += 1;
                 (feed_pos, Precision::Station)
             } else {
                 let p = match point.and_then(|p| p.0) {

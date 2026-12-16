@@ -796,7 +796,12 @@ fn sloid_is_edge(sloid: &str) -> bool {
 }
 
 /// What `build_stops` knows beside the stops and stations themselves (the timetable's side arrays).
-struct StopSides { sources: Vec<PosSource>, keys: Vec<(String, [u8; 2])> }
+struct StopSides {
+    /// Per stop: where its position comes from.
+    sources: Vec<PosSource>,
+    /// Per station: its registry key and its country.
+    keys: Vec<(String, [u8; 2])>,
+}
 
 /// A station's registry key and country (`Timetable::station_keys`, `station_country`): from the SLOID the feed gives
 /// its row, else from its id (`Parentch:1:sloid:7000`), else, for a Swiss DiDok number, the SLOID that number is
@@ -969,19 +974,23 @@ fn flatten(agencies: Vec<Agency>, listed_agencies: usize, lines: Vec<Line>, stat
     strs.push("");
     let mut intern = |s: &str| -> StrIdx {
         if s.is_empty() { return 0; }
-        *map.entry(s.to_string()).or_insert_with(|| { let i = strs.len() as StrIdx; strs.push(s); i })
+        if let Some(&i) = map.get(s) { return i; }
+        let i = strs.len() as StrIdx;
+        strs.push(s);
+        map.insert(s.to_string(), i);
+        i
     };
-    for a in &agencies[..listed_agencies.min(agencies.len())] { (intern(&a.gtfs_id), intern(&a.name)); }
+    for a in &agencies[..listed_agencies.min(agencies.len())] { intern(&a.gtfs_id); intern(&a.name); }
     for l in &lines {
         if l.agency as usize >= listed_agencies {
-            if let Some(a) = agencies.get(l.agency as usize) { (intern(&a.gtfs_id), intern(&a.name)); }
+            if let Some(a) = agencies.get(l.agency as usize) { intern(&a.gtfs_id); intern(&a.name); }
         }
         for t in [&l.gtfs_route_id, &l.name, &l.category] { intern(t); }
     }
     let mut seen = vec![false; stations.len()];
     for s in &stops {
         let st = s.station as usize;
-        if !std::mem::replace(&mut seen[st], true) { (intern(&stations[st].gtfs_id), intern(&stations[st].name)); }
+        if !std::mem::replace(&mut seen[st], true) { intern(&stations[st].gtfs_id); intern(&stations[st].name); }
         for t in [&s.gtfs_id, &s.sloid, &s.label, &s.sectors] { intern(t); }
     }
     // every text is in the pool now, but for what nothing refers to (an agency without routes)
@@ -1352,7 +1361,9 @@ impl Builder {
         let (n_out, n_pstops) = (self.trips.len() + chains.iter().map(Vec::len).sum::<usize>(), self.pattern_stops.len() + chains.iter().map(|c| runs.seqs.get(c[0].seq).len()).sum::<usize>());
         if n_out >= u32::MAX as usize || n_pstops >= u32::MAX as usize { bail!("timetable too large: {n_out} trips, {n_pstops} pattern stops"); }
         let first_pat = self.pats.len() as u32;
-        (self.pats.reserve(chains.len()), self.trips.reserve(n_out - self.trips.len()), self.trip_times.reserve(n_out - self.trips.len()));
+        self.pats.reserve(chains.len());
+        self.trips.reserve(n_out - self.trips.len());
+        self.trip_times.reserve(n_out - self.trips.len());
         let mut added = Added { final_of_src: vec![NONE; data.trip_rows.len()], final_of_piece: vec![NONE; pieces.len()] };
         // where each of the feed's running times is in `times`, once it is there
         let (mut rel_off, trips_buf) = (vec![NONE; runs.rels.len()], data.trips_buf.as_slice());
@@ -1360,7 +1371,10 @@ impl Builder {
         for c in &chains {
             let (calls, p) = (runs.seqs.get(c[0].seq), self.pats.len() as u32);
             self.pats.push(Pattern { line: line_base + c[0].line, stops_off: self.pattern_stops.len() as u32, n_stops: calls.len() as u16, trips_off: self.trips.len() as u32, n_trips: c.len() as u32, marks: 0 });
-            for &cl in calls { (self.pattern_stops.push(stop_of_row[call_stop(cl) as usize]), self.pattern_flags.push(call_flags(cl))); }
+            for &cl in calls {
+                self.pattern_stops.push(stop_of_row[call_stop(cl) as usize]);
+                self.pattern_flags.push(call_flags(cl));
+            }
             for u in c {
                 let rel = runs.rels.get(u.rel);
                 if rel_off[u.rel as usize] == NONE {
@@ -1429,7 +1443,8 @@ impl Builder {
                 Some(_) => rep.trip_specific_longer += 1,
             }
             *secs_hist.entry(secs).or_default() += 1;
-            (from.clear(), to.clear());
+            from.clear();
+            to.clear();
             if ta != NONE { ends.starts(ta, &mut from); }
             if tb != NONE { ends.starts(tb, &mut to); }
             if let (Some(fa), Some(fb)) = (from.first().map(|x| x.0), to.first().map(|x| x.0)) {
@@ -1444,8 +1459,10 @@ impl Builder {
         let (mut continuations, mut notes, mut examples) = (Vec::with_capacity(raw_tf.continuations.len()), Vec::new(), [0usize; 3]);
         let rows = raw_tf.continuations.iter().map(|&(a, b, svc, f, t)| (a, b, if svc == NONE { NONE } else { svc + svc_base }, f, t));
         for (a, b, svc, from_stop, to_stop) in rows.chain(extra.iter().map(|&(a, b, svc)| (a, b, svc, NONE, NONE))) {
-            (from.clear(), to.clear());
-            (ends.ends(a, &mut from), ends.starts(b, &mut to));
+            from.clear();
+            to.clear();
+            ends.ends(a, &mut from);
+            ends.starts(b, &mut to);
             if from.is_empty() || to.is_empty() { rep.continuations_unknown_trip += 1; continue; } // dropped trip or frequency template
             for (a, sa_days) in &from {
                 for (b, sb_days) in &to {
@@ -1487,7 +1504,9 @@ impl Builder {
                 rep.continuations_wait_over_1h += (wait > 3600) as u64;
             }
         }
-        (rep.notes.append(&mut notes), self.official.append(&mut official), self.continuations.append(&mut continuations));
+        rep.notes.append(&mut notes);
+        self.official.append(&mut official);
+        self.continuations.append(&mut continuations);
     }
 
     /// What an infrastructure manager says of its tracks ([`crate::infra`]), on the stops of the joined timetable
@@ -1557,9 +1576,11 @@ impl Builder {
                 GuaranteeScope::Line => lines_of.get(data.lines[id as usize].gtfs_route_id.as_str()).cloned().unwrap_or_default(),
                 GuaranteeScope::Trip => {
                     found.clear();
-                    (ends.starts(id, &mut found), ends.ends(id, &mut found));
+                    ends.starts(id, &mut found);
+                    ends.ends(id, &mut found);
                     let mut t: Vec<u32> = found.iter().map(|x| x.0).filter(|&t| b.trip_stops(t).contains(&at)).collect();
-                    (t.sort_unstable(), t.dedup());
+                    t.sort_unstable();
+                    t.dedup();
                     t
                 }
             }
@@ -1745,7 +1766,8 @@ impl Builder {
                         side[at] = ruled.iter().find(|x| x.2.contains(pos)).map_or(0, |x| x.0);
                     }
                     if side[at] != 0 && numbered & 1 << side[at] != 0 {
-                        (self.pattern_flags[i] |= side[at] << FLAG_INLAND_SHIFT, self.pats[p].marks |= PATTERN_INLAND);
+                        self.pattern_flags[i] |= side[at] << FLAG_INLAND_SHIFT;
+                        self.pats[p].marks |= PATTERN_INLAND;
                         calls[side[at] as usize] += (side[at] != own) as u16;
                     }
                 }
@@ -1826,7 +1848,8 @@ impl Builder {
                 let n = pat.n_stops as usize;
                 for i in 0..n {
                     let s = self.pattern_stops[pat.stops_off as usize + i] as usize;
-                    (self.stops[s].modes |= bit, counts[s + 1] += 1);
+                    self.stops[s].modes |= bit;
+                    counts[s + 1] += 1;
                     if i + 1 < n && self.pattern_flags[pat.stops_off as usize + i] & FLAG_NO_PICKUP == 0 { stop_weight[f][s] += w * days as f64; }
                 }
             }
@@ -1850,11 +1873,16 @@ impl Builder {
         // Sorted as `Timetable` documents them, which its lookups search by (`continuations_from` by `from`): each
         // feed's own are, but two feeds may name the same pair of stops, and the join's continuations at its cuts
         // and the trains chained end to end come after them, also with one feed alone.
-        (self.official.par_sort_unstable_by_key(|o| (o.from, o.to, o.secs)), self.official.dedup_by_key(|o| (o.from, o.to)));
-        (self.guarantees.sort_unstable_by_key(|g| g.key()), self.guarantees.dedup_by_key(|g| g.key()));
-        (self.continuations.par_sort_unstable_by_key(|c| (c.from, c.to, c.service)), self.continuations.dedup_by_key(|c| (c.from, c.to, c.service)));
-        (self.trip_aliases.sort_unstable_by_key(|a| (a.trip, a.feed, a.from, a.to, a.service, a.id, a.days)), self.trip_aliases.dedup());
-        (self.station_aliases.sort_unstable_by_key(|a| (a.station, a.feed, a.id)), self.station_aliases.dedup());
+        self.official.par_sort_unstable_by_key(|o| (o.from, o.to, o.secs));
+        self.official.dedup_by_key(|o| (o.from, o.to));
+        self.guarantees.sort_unstable_by_key(|g| g.key());
+        self.guarantees.dedup_by_key(|g| g.key());
+        self.continuations.par_sort_unstable_by_key(|c| (c.from, c.to, c.service));
+        self.continuations.dedup_by_key(|c| (c.from, c.to, c.service));
+        self.trip_aliases.sort_unstable_by_key(|a| (a.trip, a.feed, a.from, a.to, a.service, a.id, a.days));
+        self.trip_aliases.dedup();
+        self.station_aliases.sort_unstable_by_key(|a| (a.station, a.feed, a.id));
+        self.station_aliases.dedup();
         let mut stop_levels = if self.stop_levels.is_empty() { Vec::new() } else { vec![LEVEL_NONE; self.stops.len()] };
         for &(s, l) in &self.stop_levels { stop_levels[s as usize] = l; }
         let (stop_change_secs, how) = self.change_secs();
@@ -1991,10 +2019,12 @@ fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
         if s == NONE as usize || s >= far.len() { continue; }
         let (rows, all) = (&data.stop_rows, data.runs.calls(t));
         if !*far[s].get_or_insert_with(|| all.windows(2).any(|w| impossible(rows[call_stop(w[0]) as usize].pos, rows[call_stop(w[1]) as usize].pos, 0))) { continue; }
-        (pos.clear(), pos.extend(all.iter().map(|&c| rows[call_stop(c) as usize].pos)));
+        pos.clear();
+        pos.extend(all.iter().map(|&c| rows[call_stop(c) as usize].pos));
         let (times, start) = data.runs.times(t);
         let Some(keep) = possible_calls(&pos, times) else { continue };
-        (rep.calls_impossible += (all.len() - keep.len()) as u64, rep.trips_with_impossible_calls += 1);
+        rep.calls_impossible += (all.len() - keep.len()) as u64;
+        rep.trips_with_impossible_calls += 1;
         for i in (0..all.len()).filter(|i| !keep.contains(i)) {
             let sr = call_stop(all[i]) as usize;
             touched[sr] = true;
@@ -2003,10 +2033,18 @@ fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
                 rep.impossible_examples.push(format!("{} \"{}\", {:.0} km from \"{}\"", rows[sr].id, rows[sr].name, rows[sr].pos.dist_m(&near.pos) / 1000.0, near.name));
             }
         }
-        if keep.len() < 2 { (rep.trips_impossible += 1, data.runs.set(t, None)); continue; }
+        if keep.len() < 2 {
+            rep.trips_impossible += 1;
+            data.runs.set(t, None);
+            continue;
+        }
         let first = times[2 * keep[0]];
-        (calls.clear(), rel.clear());
-        for &i in &keep { (calls.push(all[i]), rel.extend([times[2 * i] - first, times[2 * i + 1] - first])); }
+        calls.clear();
+        rel.clear();
+        for &i in &keep {
+            calls.push(all[i]);
+            rel.extend([times[2 * i] - first, times[2 * i + 1] - first]);
+        }
         data.runs.set(t, Some((&calls, &rel, start + first)));
     }
     if rep.calls_impossible == 0 { return; }
@@ -2018,7 +2056,10 @@ fn drop_impossible_calls(data: &mut FeedData, rep: &mut ImportReport) {
             for &c in data.runs.calls(t) { still[call_stop(c) as usize] = true; }
         }
     }
-    for r in (0..touched.len()).filter(|&r| touched[r] && !still[r]) { (data.used[r] = false, rep.stops_only_impossible += 1); }
+    for r in (0..touched.len()).filter(|&r| touched[r] && !still[r]) {
+        data.used[r] = false;
+        rep.stops_only_impossible += 1;
+    }
 }
 
 /// Trains of a feed whose routes are named by something else than what the trains are (ÖBB: route "A11", trips

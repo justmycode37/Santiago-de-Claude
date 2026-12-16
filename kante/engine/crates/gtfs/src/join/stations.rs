@@ -278,7 +278,10 @@ pub(crate) fn by_place(b: &Builder, places: &Places, own: Owners, local: &Local,
         (e.pos.dist_m(&ls.pos) <= RAIL_PLACE_M && !overrides.differ.contains(&(ls.id.clone(), e.gtfs_id.clone()))).then_some((st, l - n_there))
     }).collect();
     let (mut n_st, mut n_l): (FxHashMap<u32, u32>, FxHashMap<u32, u32>) = Default::default();
-    for &(st, l) in &close { (*n_st.entry(st).or_default() += 1, *n_l.entry(l).or_default() += 1); }
+    for &(st, l) in &close {
+        *n_st.entry(st).or_default() += 1;
+        *n_l.entry(l).or_default() += 1;
+    }
     close.sort_unstable();
     let mut made = 0;
     for (st, l) in close.into_iter().filter(|(st, l)| n_st[st] == 1 && n_l[l] == 1) {
@@ -347,8 +350,10 @@ pub(crate) fn place(b: &mut Builder, places: &mut Places, f: FeedIdx, owns: &[Ve
                 let st = b.stations.len() as u32;
                 station_of_local.push(st);
                 b.stations.push(Station { gtfs_id: ls.id.clone(), name: ls.name.clone(), pos: ls.pos, didok: 0, stops: Vec::new(), weight: 0, modes: 0 });
-                (b.station_feed.push(f), b.station_keys.push((ls.key.clone(), ls.country)));
-                (b.set_town(st, &ls.town, true), b.add_name(st, f, NAME_AS_WRITTEN, &ls.written));
+                b.station_feed.push(f);
+                b.station_keys.push((ls.key.clone(), ls.country));
+                b.set_town(st, &ls.town, true);
+                b.add_name(st, f, NAME_AS_WRITTEN, &ls.written);
             }
             Some((st, h)) => {
                 how[h as usize] += 1;
@@ -358,13 +363,16 @@ pub(crate) fn place(b: &mut Builder, places: &mut Places, f: FeedIdx, owns: &[Ve
                 let other_id = if take_over {
                     // the feed's own country: its record is the station's from now on
                     let (old, old_name) = (std::mem::replace(&mut b.stations[s].gtfs_id, ls.id.clone()), std::mem::replace(&mut b.stations[s].name, ls.name.clone()));
-                    (b.add_name(st, theirs, NAME_OTHER_FEED, &old_name), b.add_name(st, f, NAME_AS_WRITTEN, &ls.written));
+                    b.add_name(st, theirs, NAME_OTHER_FEED, &old_name);
+                    b.add_name(st, f, NAME_AS_WRITTEN, &ls.written);
                     if !ls.pos.is_none() { b.stations[s].pos = ls.pos; }
-                    (b.station_keys[s] = (ls.key.clone(), ls.country), b.station_feed[s] = f);
+                    b.station_keys[s] = (ls.key.clone(), ls.country);
+                    b.station_feed[s] = f;
                     (old, theirs)
                 } else {
                     if b.station_keys[s].0.is_empty() && !ls.key.is_empty() { b.station_keys[s] = (ls.key.clone(), ls.country); }
-                    (b.add_name(st, f, NAME_OTHER_FEED, &ls.name), b.add_name(st, f, NAME_OTHER_FEED, &ls.written));
+                    b.add_name(st, f, NAME_OTHER_FEED, &ls.name);
+                    b.add_name(st, f, NAME_OTHER_FEED, &ls.written);
                     (ls.id.clone(), f)
                 };
                 b.set_town(st, &ls.town, take_over);
@@ -386,7 +394,10 @@ pub(crate) fn place(b: &mut Builder, places: &mut Places, f: FeedIdx, owns: &[Ve
             Some(&s) if is_registry_id(&ls.stop.gtfs_id) => stop_of_local.push(s),
             _ => {
                 let s = b.stops.len() as u32;
-                (stop_of_local.push(s), b.stations[station as usize].stops.push(s), b.stop_feed.push(f), b.stop_source.push(ls.source));
+                stop_of_local.push(s);
+                b.stations[station as usize].stops.push(s);
+                b.stop_feed.push(f);
+                b.stop_source.push(ls.source);
                 if ls.level != LEVEL_NONE { b.stop_levels.push((s, ls.level)); }
                 b.stops.push(Stop { station, ..ls.stop });
             }

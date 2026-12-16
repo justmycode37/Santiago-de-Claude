@@ -93,8 +93,10 @@ impl TripIndex {
     /// The stops' stations have changed (a feed's stations while they are joined): lays the sequences out again.
     pub fn set_stations(&mut self, data: &FeedData, station_of_row: &[u32]) {
         let seqs = &data.runs.seqs;
-        (self.seq_off.clear(), self.seq_st.clear());
-        (self.seq_off.reserve(seqs.len() + 1), self.seq_st.reserve(seqs.values()));
+        self.seq_off.clear();
+        self.seq_st.clear();
+        self.seq_off.reserve(seqs.len() + 1);
+        self.seq_st.reserve(seqs.values());
         self.seq_off.push(0);
         for s in 0..seqs.len() as u32 {
             self.seq_st.extend(seqs.get(s).iter().map(|&c| station_of_row[call_stop(c) as usize]));

@@ -64,7 +64,9 @@ pub(crate) fn put_unique(map: &mut FxHashMap<String, u32>, key: String, val: u32
 struct Spec {
     file: &'static str, sep: u8, id: &'static str, name: &'static str, lat: &'static str, lon: &'static str,
     kind_col: Option<&'static str>, is_quay: bool, town: Option<&'static str>, code: Option<&'static str>,
-    modes: Option<&'static str>, prefix: &'static str, required: &'static [&'static str],
+    modes: Option<&'static str>, prefix: &'static str,
+    /// The columns the file must have, checked first and in this order: a file lacking several is named by the first.
+    required: &'static [&'static str],
 }
 
 const ZHV_SPEC: Spec = Spec { file: "zHV", sep: b';', id: "DHID", name: "Name", lat: "Latitude", lon: "Longitude", kind_col: Some("Type"), is_quay: false, town: Some("Municipality"), code: Some("MunicipalityCode"), modes: None, prefix: "", required: &["Type", "DHID", "Name", "Latitude", "Longitude"] };

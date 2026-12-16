@@ -70,7 +70,10 @@ impl MiniFeed {
     fn write_zip(&self, path: &Path) {
         let mut w = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        for (name, body) in &self.files { (w.start_file(*name, opts).unwrap(), w.write_all(body.as_bytes()).unwrap()); }
+        for (name, body) in &self.files {
+            w.start_file(*name, opts).unwrap();
+            w.write_all(body.as_bytes()).unwrap();
+        }
         w.finish().unwrap();
     }
 }
