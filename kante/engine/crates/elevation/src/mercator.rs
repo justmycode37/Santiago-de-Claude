@@ -218,7 +218,7 @@ impl HeightGrid for MercGrid {
 }
 
 /// Heights of some pixels of a [`MercGrid`] model, stored as `i16` half-metres (0.5 m resolution,
-/// covering `-16,384 m..=+16,383.5 m`, lossless on DE/AT Terrarium heights).
+/// covering `-16,383.5 m..=+16,383.5 m`, `i16::MIN` = NaN, lossless on DE/AT Terrarium heights).
 pub type MercStore = BlockStore<MercGrid, u64, i16>;
 
 /// The store kept, when it is of the model `tiles` are (or there are none).
@@ -348,8 +348,8 @@ pub(crate) mod tests {
         // kept again from the store, nothing read
         let (_, m2, ch2) = make(&keys, Some(&store), Some(&t)).unwrap();
         assert_eq!((m2.kept, m2.read, ch2), (store.len(), 0, false));
-        // Negative heights, high altitudes, and sub-half-metre rounding (<= 0.25 m error).
-        let samples = [(0u32, -430.5f32), (1, 0.0), (2, 8848.5), (3, 512.37)];
+        // Negative heights, high altitudes, sub-half-metre rounding (<= 0.25 m), NaN sentinel, and Terrarium nodata.
+        let samples = [(0u32, -430.5f32), (1, 0.0), (2, 8848.5), (3, 512.37), (4, f32::NAN), (5, -32768.0)];
         let mut sk: Vec<_> = samples.iter().map(|&(c, h)| (g.key(c, 0), h)).collect();
         sk.sort_by_key(|x| x.0);
         let s = MercStore::from_keys("test".into(), g, sk.into_iter());
@@ -357,5 +357,7 @@ pub(crate) mod tests {
         assert_eq!(s.get(1, 0), Some(0.0));
         assert_eq!(s.get(2, 0), Some(8848.5));
         assert!((s.get(3, 0).unwrap() - 512.37).abs() <= 0.25);
+        assert!(s.get(4, 0).unwrap().is_nan(), "NaN must round-trip as NaN, not sea-level 0.0");
+        assert!(!crate::dem::valid(s.get(5, 0).unwrap()), "Terrarium nodata -32768.0 must stay invalid");
     }
 }

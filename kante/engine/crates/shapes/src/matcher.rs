@@ -304,9 +304,9 @@ const PAGE: usize = 1 << PAGE_BITS;
 /// Drop excess pages past 256 (~6 MB per thread) between hops so build scratch stays small at DACH scale.
 const KEEP_PAGES: usize = 256;
 /// Maximum driven hop length (`DETOUR_FACTOR * straight_m + DETOUR_BASE_M`): prevents pathological multi-kilometre
-/// loops (even on discounted route-relation ways) while preserving urban turnarounds and Alpine spirals.
-const DETOUR_FACTOR: f32 = 3.0;
-const DETOUR_BASE_M: f32 = 3000.0;
+/// loops (even on discounted route-relation ways) while preserving urban turnarounds, Alpine spirals, and lake ferries.
+const DETOUR_FACTOR: f32 = 5.0;
+const DETOUR_BASE_M: f32 = 6000.0;
 
 /// Undirected connected components of usable edges for a profile's class bitmask.
 /// Allows `hop()` to skip A* immediately when no source and target candidate share a component,

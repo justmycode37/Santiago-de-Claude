@@ -39,10 +39,16 @@ impl StoredHeight for f32 {
     #[inline] fn encode(v: f32) -> Self { v }
     #[inline] fn decode(self) -> f32 { self }
 }
-/// Half-metres (0.5 m resolution, covering `-16,384 m..=+16,383.5 m`, lossless on 0.5 m DEMs).
+/// Half-metres (0.5 m resolution, covering `-16,383.5 m..=+16,383.5 m`, lossless on 0.5 m DEMs; `i16::MIN` = NaN).
 impl StoredHeight for i16 {
-    #[inline] fn encode(v: f32) -> Self { (v * 2.0).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16 }
-    #[inline] fn decode(self) -> f32 { self as f32 * 0.5 }
+    #[inline]
+    fn encode(v: f32) -> Self {
+        if !v.is_finite() { i16::MIN } else { (v * 2.0).round().clamp((i16::MIN + 1) as f32, i16::MAX as f32) as i16 }
+    }
+    #[inline]
+    fn decode(self) -> f32 {
+        if self == i16::MIN { f32::NAN } else { self as f32 * 0.5 }
+    }
 }
 
 /// Pixel grid stored in a [`BlockStore`].

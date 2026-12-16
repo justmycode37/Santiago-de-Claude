@@ -374,7 +374,7 @@ fn hop_max_pops_scales_for_long_dach_hops() {
 #[test]
 fn detour_cap_rejects_huge_loops_and_keeps_curved_tracks() {
     let (ox, oy) = (1000.0, 1000.0);
-    // Case 1: Stops A=(0,0) and B=(1000,0) (straight = 1 km, cap = 3*1 + 3 = 6 km), connected via a
+    // Case 1: Stops A=(0,0) and B=(1000,0) (straight = 1 km, cap = 5*1 + 6 = 11 km), connected via a
     // multi-edge smooth ~14 km U-loop (every junction bend < 60°, well within Rail's 100° turn limit,
     // and along the pattern's own route relation so ON_LINE = 0.4 would pass the time budget without
     // the metre cap).
@@ -399,7 +399,7 @@ fn detour_cap_rejects_huge_loops_and_keeps_curved_tracks() {
     let m_loop = run(&loop_net, Mode::Rail, "RE1", &[stop(ox, oy + 100.0, ""), stop(ox + 1000.0, oy + 100.0, "")]);
     assert_eq!(m_loop.hops, vec![HOP_STRAIGHT], "14 km loop on a 1 km hop must be rejected by detour cap");
 
-    // Case 2: Stops A=(0,0) and B=(2000,0) (straight = 2 km, cap = 3*2 + 3 = 9 km), connected by a smooth
+    // Case 2: Stops A=(0,0) and B=(2000,0) (straight = 2 km, cap = 5*2 + 6 = 16 km), connected by a smooth
     // curved/serpentine track ~4.5 km long (2.25x straight line): must stay matched on the network.
     let curve_pts = vec![
         [ox, oy],

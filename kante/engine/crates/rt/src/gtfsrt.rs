@@ -253,17 +253,17 @@ pub(crate) fn parse_gtfs_rt_with_meta(bytes: &[u8], mut sink: impl FnMut(&FeedMe
     let mut pb = Pb::new(&bytes);
     while let Some((f, v)) = pb.next()? {
         if let (2, Val::Bytes(m)) = (f, v) {
-            let (mut e, mut deleted, mut journey) = (Pb::new(m), false, None);
+            let (mut e, mut deleted, mut raw_tu) = (Pb::new(m), false, None);
             while let Some((f, v)) = e.next()? {
                 match (f, v) {
                     (2, Val::Varint(x)) => deleted = x != 0,
-                    (3, Val::Bytes(tu)) => journey = Some(trip_update(tu, meta.timestamp)?),
+                    (3, Val::Bytes(tu)) => raw_tu = Some(tu),
                     _ => {}
                 }
             }
-            if let (Some(j), false) = (journey, deleted) {
+            if let (Some(tu), false) = (raw_tu, deleted) {
                 meta.journeys += 1;
-                sink(&meta, j);
+                sink(&meta, trip_update(tu, meta.timestamp)?);
             }
         }
     }
