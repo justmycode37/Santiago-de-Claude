@@ -1,0 +1,177 @@
+package app.omniroute.santiago.tracking
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.Application
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.util.Base64
+import androidx.test.core.app.ApplicationProvider
+import kante.v1.Journey
+import kante.v1.Leg
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlarmManager
+
+/**
+ * Stop alerts while the location service runs (its tick can sleep with the CPU) and after the system restarts it:
+ * the alarm stays booked, wakes a live session, and the live alert and the alarm share one claim per exit.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class FollowContinuityTest {
+    private val app: Application get() = ApplicationProvider.getApplicationContext()
+    private val alarms get() = shadowOf(app.getSystemService(AlarmManager::class.java)!!)
+    private val notifications get() = app.getSystemService(NotificationManager::class.java)!!
+    private val saved get() = app.getSharedPreferences("santiago.follow", Context.MODE_PRIVATE)
+    private val now get() = System.currentTimeMillis()
+    private val getOff get() = notifications.activeNotifications.filter { it.id == FollowNotifications.GET_OFF_ID }
+
+    /** One ride; -800 puts you on board with the exit about 100 s away, inside the two-minute alert window. */
+    private fun journey(laterSeconds: Long = 0L): Journey {
+        val ride = TestTrips.ride(now / 1000 - TestTrips.T + laterSeconds)
+        return Journey.newBuilder().setId("test").setDep(ride.from.dep).setArr(ride.to.arr)
+            .addLegs(Leg.newBuilder().setRide(ride)).build()
+    }
+
+    @Before fun setUp() {
+        shadowOf(app).denyPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+        )
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        ShadowAlarmManager.setAutoSchedule(false)
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        FollowAlarm.forgetProcess()
+        Follow.setAppVisible(false)
+        Follow.preferences(true, true, false, app)
+    }
+
+    @After fun tearDown() {
+        FollowService.running?.onDestroy()
+        FollowService.running = null
+        Follow.serviceStopped(FollowService())
+        Follow.setAppVisible(false)
+        Follow.stop(app)
+        FollowAlarm.forgetProcess()
+        ShadowAlarmManager.setAutoSchedule(true)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun broadcast() = Intent(shadowOf(requireNotNull(alarms.scheduledAlarms.single().operation)).savedIntent)
+
+    private fun saveTrip(arrived: Boolean) {
+        val j = journey()
+        saved.edit().putString("journey", Base64.encodeToString(j.toByteArray(), Base64.NO_WRAP))
+            .putLong("startedAt", now).putString("alarmKey", "restart-key").putBoolean("arrived", arrived).commit()
+    }
+
+    private fun restartedService(): Pair<FollowService, Int> {
+        val service = Robolectric.buildService(FollowService::class.java).create().get()
+        return service to service.onStartCommand(null, 0, 1)
+    }
+
+    @Test fun theLiveAlertAndTheAlarmShareOneClaimWhileTheServiceRuns() {
+        Follow.start(app, journey(laterSeconds = -800), "Alpha", "Gamma")
+        // No service and off screen: only the booking stands for the exit.
+        assertTrue(getOff.isEmpty())
+        val delivery = broadcast()
+        Follow.serviceStarted()
+        // The live session alerts once (off screen: as a notification) and cancels the alarm it beat.
+        assertEquals(1, getOff.size)
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        notifications.cancel(FollowNotifications.GET_OFF_ID)
+        FollowAlarm().onReceive(app, delivery)
+        assertTrue(getOff.isEmpty())
+        // a cold process, as after process death, refuses it from storage too
+        FollowAlarm.forgetProcess()
+        FollowAlarm().onReceive(app, delivery)
+        assertTrue(getOff.isEmpty())
+    }
+
+    @Test fun anAlarmWakesALiveSessionWhoseRulesDecide() {
+        Follow.start(app, journey(laterSeconds = 7200), "Alpha", "Gamma")
+        Follow.serviceStarted()
+        val planned = Follow.timetableAlerts().single()
+        assertEquals(planned.atMs, alarms.scheduledAlarms.single().triggerAtMs)
+        // A booking that the live state does not back (you are not on board yet), as if the tick had slept through a
+        // change: the alarm wakes the session, which re-books the real exit and alerts nothing.
+        val key = saved.getString("alarmKey", null)!!
+        FollowAlarm.sync(app, key, schedule = true) { listOf(planned.copy(atMs = now - 1_000, untilMs = now + 60_000)) }
+        FollowAlarm().onReceive(app, broadcast())
+        assertTrue(getOff.isEmpty())
+        assertEquals(planned.atMs, alarms.scheduledAlarms.single().triggerAtMs)
+    }
+
+    @Test fun withoutALiveSessionTheReceiverDeliversOnceAndTheServiceStaysQuiet() {
+        Follow.start(app, journey(laterSeconds = -800), "Alpha", "Gamma")
+        FollowAlarm().onReceive(app, broadcast())
+        assertEquals(1, getOff.size)
+        notifications.cancel(FollowNotifications.GET_OFF_ID)
+        Follow.serviceStarted()
+        Follow.setAppVisible(true)
+        assertTrue(getOff.isEmpty())
+    }
+
+    @Test fun onScreenTheGetOffAlertStaysInTheAppWithNoNotificationOrAlarm() {
+        Follow.setAppVisible(true)
+        Follow.start(app, journey(laterSeconds = -800), "Alpha", "Gamma")
+        assertTrue(getOff.isEmpty())
+        assertTrue(alarms.scheduledAlarms.isEmpty()) // claimed by the live alert (a haptic only, on screen)
+    }
+
+    @Test fun turningTheAlertOffCancelsTheBookingEvenWithTheService() {
+        Follow.start(app, journey(laterSeconds = 7200), "Alpha", "Gamma")
+        Follow.serviceStarted()
+        assertEquals(1, alarms.scheduledAlarms.size)
+        Follow.preferences(true, false, false, app)
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        Follow.preferences(true, true, false, app)
+        assertEquals(1, alarms.scheduledAlarms.size)
+        Follow.stop(app)
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+    }
+
+    @Test fun aStickyRestartForAFinishedTripStopsWithoutLocation() {
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        saveTrip(arrived = true)
+        val (service, result) = restartedService()
+        assertEquals(Service.START_NOT_STICKY, result)
+        assertNull(FollowService.running)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+    }
+
+    @Test fun aStickyRestartThatCannotLocateInTheBackgroundStopsAndLeavesTheStopAlarm() {
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        saveTrip(arrived = false)
+        val (service, result) = restartedService()
+        assertEquals(Service.START_NOT_STICKY, result)
+        assertNull(FollowService.running)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        val action = broadcast().action
+        service.onDestroy()
+        assertEquals(action, broadcast().action)
+    }
+
+    @Test fun aStickyRestartWithBackgroundLocationFollowsOnAndKeepsTheAlarm() {
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        saveTrip(arrived = false)
+        val (service, result) = restartedService()
+        assertEquals(Service.START_STICKY, result)
+        assertSame(service, FollowService.running)
+        assertEquals(1, alarms.scheduledAlarms.size)
+    }
+}

@@ -176,18 +176,22 @@ class FollowAndroidTest {
         assertTrue(notifications.activeNotifications.isEmpty())
     }
 
-    @Test fun serviceTakeoverCancelsFallbackAndLosingItRestoresOneAlarm() {
+    @Test fun serviceTakeoverKeepsTheFallbackBookingAndLosingItKeepsExactlyOneAlarm() {
         // Outside the live polling window. No transport request is sent by the service loop.
         Follow.start(app, journey(laterSeconds = 7200), "Alpha", "Gamma")
         val previous = broadcast().action
+        val at = alarms.scheduledAlarms.single().triggerAtMs
         try {
             Follow.serviceStarted()
-            assertTrue(alarms.scheduledAlarms.isEmpty())
+            // The service's main-thread tick can sleep with the CPU: the wake-up alarm stays booked, unchanged.
+            assertEquals(1, alarms.scheduledAlarms.size)
+            assertEquals(previous, broadcast().action)
+            assertEquals(at, alarms.scheduledAlarms.single().triggerAtMs)
         } finally {
             Follow.serviceStopped(FollowService())
         }
         assertEquals(1, alarms.scheduledAlarms.size)
-        assertFalse(previous == broadcast().action)
+        assertEquals(previous, broadcast().action)
         Follow.preferences(false, true, false, app)
         assertTrue(notifications.activeNotifications.none { it.notification.channelId == "follow-live" && it.id != FollowNotifications.ONGOING_ID })
     }

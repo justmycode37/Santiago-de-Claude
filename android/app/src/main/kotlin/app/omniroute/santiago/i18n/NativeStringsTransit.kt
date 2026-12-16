@@ -69,6 +69,7 @@ Skipped || Ausgelassen || Non desservi || Saltata
 # Following a trip
 A ride on this journey is cancelled. || Eine Fahrt dieser Verbindung fällt aus. || Un trajet de cette correspondance est supprimé. || Una corsa di questo viaggio è soppressa.
 By the live timetable || Nach dem Live-Fahrplan || D’après l’horaire en direct || In base all’orario in tempo reale
+Using planned times || Nach Fahrplan || D’après les horaires prévus || In base all’orario previsto
 Details || Details || Détails || Dettagli
 Following by GPS || Begleitung per GPS || Suivi par GPS || Seguito tramite GPS
 Live || Live || En direct || In tempo reale

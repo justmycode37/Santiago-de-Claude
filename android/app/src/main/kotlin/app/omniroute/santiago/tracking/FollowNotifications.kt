@@ -18,7 +18,7 @@ import app.omniroute.santiago.kante.EngineClock
 internal object FollowNotifications {
     const val ONGOING_ID = 4101
     const val ALERT_ID = 4102
-    private const val GET_OFF_ID = 4103
+    internal const val GET_OFF_ID = 4103
     private const val CHANGE_ID = 4104
     private const val TIMETABLE_ID = 4105
     internal const val CHANNEL_LIVE = "follow-live"

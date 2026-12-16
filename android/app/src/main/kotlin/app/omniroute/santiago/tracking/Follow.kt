@@ -5,11 +5,11 @@ import app.omniroute.santiago.i18n.AppLocalization
 import android.content.Context
 import android.content.Intent
 import android.location.Location
-import android.net.ConnectivityManager
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.KanteException
@@ -36,6 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -404,14 +405,33 @@ object Follow {
             .map { it.onPhone(EngineClock.offsetMs.value) }
     }
 
-    /** A cold alarm receiver validates the saved session without opening the trip or starting a service. */
+    /**
+     * A cold alarm receiver validates the saved session without opening the trip or starting a service. A session that
+     * is live in this process answers through [wakeForAlarm] first, so this is only the timetable-only path.
+     */
     internal fun mayDeliverAlarm(context: Context, key: String): Boolean {
         val app = context.applicationContext
         loadPrefs(app)
-        if (key.isEmpty() || !prefs.alightBuzz || serviceOn || FollowService.running != null) return false
+        if (key.isEmpty() || !prefs.alightBuzz) return false
         val p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return p.getString("alarmKey", null) == key && p.contains("journey") && !p.getBoolean("arrived", false)
     }
+
+    /**
+     * A stop alarm fired for [key] while its session runs live in this process (on screen or with the service). The
+     * main-thread tick may have slept with the CPU, so the session re-evaluates now: the live rules (current leg,
+     * off route, missed, arrived, setting) decide, and the live alert shares the booking's claim, so at most one
+     * alert per exit. false: no live session for [key]; the receiver delivers from the booking.
+     */
+    internal fun wakeForAlarm(key: String): Boolean {
+        val s = session ?: return false
+        if (key.isEmpty() || s.alarmKey != key || (!visible && !serviceOn)) return false
+        s.wake()
+        return true
+    }
+
+    /** A trip that still wants the location service: one is followed and it is not over. */
+    internal fun followsUnfinishedTrip(): Boolean = session?.tracker?.arrivedForGood == false
 
     // ---------------------------------------------------------------- the service
 
@@ -828,14 +848,21 @@ object Follow {
             model = buildModel(journey, trips, reroutes, version, decode)
         }
 
-        private suspend fun liveLoop() {
+        // A lost route cancels the current request. Reconnection bypasses the
+        // failure backoff. The trip still expires on time while disconnected.
+        private suspend fun liveLoop() = networkAvailability(app).collectLatest { connected ->
+            val unavailable = !connected
+            if (offline != unavailable && !closed) {
+                offline = unavailable
+                recompute()
+            }
             while (currentCoroutineContext().isActive && !closed) {
                 val now = timetableNow()
                 val first = model.first ?: now
                 val end = model.end ?: first
-                if (now > end + 30 * 60_000 || (arrivedAt?.let { EngineClock.elapsedMs() - it > 10 * 60_000 } == true)) { Follow.stop(app); return }
+                if (now > end + 30 * 60_000 || (arrivedAt?.let { EngineClock.elapsedMs() - it > 10 * 60_000 } == true)) { Follow.stop(app); return@collectLatest }
                 if (!model.live(now)) { delay(min(5 * 60_000L, max(30_000L, first - 30 * 60_000 - now))); continue }
-                if (!serviceOn && !visible) { delay(30_000); continue }
+                if (!connected || !serviceOn && !visible) { delay(30_000); continue }
                 val ok = refresh(now)
                 delay(if (ok) 30_000 else 60_000)
             }
@@ -843,9 +870,6 @@ object Follow {
 
         /** Each ride still to come (within the next 90 min) or under way, asked of GetTrip. */
         private suspend fun refresh(now: Long): Boolean {
-            offline = runCatching {
-                app.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null
-            }.getOrDefault(false)
             val ask = model.rides.filter { r ->
                 val t1 = r.t1 ?: Long.MAX_VALUE
                 val t0 = r.t0 ?: 0
@@ -989,7 +1013,9 @@ object Follow {
             if (!s.arrived && !tracker.arrivedForGood) arrivedAt = null
             mutable.value = s
             val canAlert = prefs.alightBuzz && !s.arrived && !s.offRoute && s.missedLeg == null
-            FollowAlarm.sync(app, alarmKey, schedule = !serviceOn && canAlert, force = forceAlarms) {
+            // Booked even while the service runs: its main-thread tick can sleep with the CPU, and an RTC_WAKEUP alarm
+            // wakes the session (FollowAlarm -> wakeForAlarm). The live alert and the alarm share one claim per exit.
+            FollowAlarm.sync(app, alarmKey, schedule = canAlert, force = forceAlarms) {
                 if (canAlert) TimetableAlerts.remaining(model, s.legIndex, false, now, translate).map { it.onPhone(clockOffset) }
                 else emptyList()
             }

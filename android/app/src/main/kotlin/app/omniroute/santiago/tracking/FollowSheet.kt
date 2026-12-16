@@ -182,13 +182,19 @@ fun FollowSheet(
     }
 }
 
+internal fun FollowState.hasFreshTimes(): Boolean = liveAtMs != null && !offline && !liveStale
+
 @Composable
 private fun StatusLine(state: FollowState, now: Long) {
     val parts = ArrayList<String>()
-    parts += if (state.gps) tr("Following by GPS") else tr("By the live timetable")
+    parts += when {
+        state.gps -> tr("Following by GPS")
+        state.hasFreshTimes() -> tr("By the live timetable")
+        else -> tr("Using planned times")
+    }
     if (state.gps) state.accuracyM?.let { parts += "± ${it.toInt()} m" }
     if (state.rerouting) parts += tr("Rerouting…")
-    state.liveAtMs?.let { if (!state.liveStale) parts += "${tr("Live")} ${FollowText.clock(it)}" }
+    state.liveAtMs?.let { if (state.hasFreshTimes()) parts += "${tr("Live")} ${FollowText.clock(it)}" }
     if (state.upcoming) state.journey.legsList.firstOrNull()?.let { l ->
         val t = if (l.hasRide()) l.ride.from.depMs() else secs(l.walk.dep)
         t?.let { parts += "${tr("Starts")} ${FollowText.clock(it)}" }

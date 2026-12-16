@@ -9,7 +9,10 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 
-/** Explicit, non-exported receiver for get-off alerts while the location service cannot run. */
+/**
+ * Explicit, non-exported receiver for get-off alerts. Booked whether or not the location service runs: with a live
+ * session in this process the alarm only wakes it (the live rules decide); otherwise it delivers from the booking.
+ */
 class FollowAlarm : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
@@ -23,8 +26,12 @@ class FollowAlarm : BroadcastReceiver() {
         }
         if (!action.startsWith(ACTION)) return
         val now = System.currentTimeMillis()
+        val token = action.removePrefix(ACTION)
         val old = book(context)
-        val alert = old.due(action.removePrefix(ACTION), now) ?: return
+        // A replaced or claimed booking wakes nothing.
+        if (old.pending.values.none { it.token == token } || token.isEmpty()) return
+        if (Follow.wakeForAlarm(old.session)) return
+        val alert = old.due(token, now) ?: return
         if (!Follow.mayDeliverAlarm(context, old.session)) return
         val next = old.consume(alert.id, show = true) ?: return
         // The receiver and Follow both run on the main thread. Claim before posting, even on a cold start.
@@ -52,7 +59,8 @@ class FollowAlarm : BroadcastReceiver() {
 
         /**
          * Re-arms the saved bookings from storage alone: no service, location, network or notification. Only for the
-         * saved, unfinished trip with get-off alerts on and no service in this process. Returns the alarms set.
+         * saved, unfinished trip with get-off alerts on. Legacy standby alerts (kept unscheduled by older versions while a
+         * service ran) become fresh bookings. Returns the alarms set.
          */
         fun recover(app: Context, now: Long = System.currentTimeMillis()): Int {
             val old = book(app)
@@ -108,7 +116,8 @@ class FollowAlarm : BroadcastReceiver() {
             remaining: () -> List<TimedAlert>,
         ) {
             val old = book(app)
-            // While a service runs, the alerts are still kept (standby) so a reboot that ends it can re-arm them.
+            // Unscheduled alerts (schedule = false) are kept as a standby that a reboot can re-arm; Follow now books
+            // them even while a service runs, so a standby is normally only a legacy record.
             val next = old.reconcile(key, remaining(), schedule)
             val retry = retryAt != 0L && SystemClock.elapsedRealtime() >= retryAt
             if (next == old && !force && !retry) return

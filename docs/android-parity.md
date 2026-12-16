@@ -102,6 +102,7 @@ sensor accuracy or alarm delivery in Doze.
 - [x] Update over the earlier 0.2.500805 wrapper retained Bern, the 5.5 km/h walking speed and fewer-stairs preference
 - [x] Open a native saved train in Classic and change the newcomer setting there. Returning to native shows the new setting
 - [x] Plan and save Bern to Zürich HB, see delay and platform change, open the coach order and view the train in Bern’s 3D model
+- [x] Compare the 297 m, four-minute walk from Bern to platform 8 against the same connection in Classic. Read the French underpass directions, select coach 5 in 3D, play the walk from platform 12 and check the arrival cue for sector C
 - [x] Open a `geo:` link, plan a walk and compare the instructions with the French notification
 - [x] Scrub the ViaBerna profile and keep its trail visible while routing to the end
 - [x] View 3D buildings, an arch bridge and moving traffic in map and aerial views in Bern
@@ -113,12 +114,13 @@ sensor accuracy or alarm delivery in Doze.
 - [ ] Use the three launcher shortcuts and a recent trip shortcut
 - [x] Place the widget, refresh it and open the departures board. Switch between German and French
 - [x] Follow IC 1 with location enabled and stop guidance from the system notification
-- [ ] Follow a trip with location denied, then with notices off
+- [x] Revoke location and notifications during a trip. Restore the trip after process termination, see the warning, restore approximate location and open notification settings from guidance
+- [ ] Follow a trip with the trip notification turned off
 - [x] With the app in the background, receive one French IC 81 reminder at the scheduled time and tap it to reopen the correct trip, live delay and platform
-- [ ] Set a departure bell, restart the phone and check it
+- [x] Check that a native departure bell survived an emulator reboot and a signed APK update. Moving the same trip to Classic left one pending alarm, and cancelling it there cleared it on return
 - [ ] Follow a trip with the screen off and check the get-off alert
-- [ ] Switch between precise and approximate location
-- [ ] Turn on airplane mode in the middle of a trip, then back
+- [x] Switch from precise to approximate location through Android settings and check that guidance recovers without requiring precise access
+- [x] Turn on airplane mode and turn off Wi-Fi during IC 1 guidance, keep the itinerary and the time of the last live answer, then recover live times on reconnection
 - [x] Change the font scale, enable dark mode and replay the introduction
 - [ ] Rotate the device with a map or journey open
 - [ ] Check 3D terrain, 3D stations and the AR camera on a device without Vulkan
