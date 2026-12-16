@@ -609,6 +609,9 @@
     }
     .results .hist-clear::after { content: ""; position: absolute; inset: -11px -16px -10px -4px; } /* the header's height (44 px), to the list's edge */
     .results .hist-clear.armed { color: var(--pin-red); }
+    /* Your stops (favourite-stops-ui.ts): the next departures under a stop's name; an answer that is not fresh in the grey */
+    .results .fav-deps b { font-weight: 600; color: var(--bar-text); }
+    .results .fav-deps.stale, .results .fav-deps.stale b { color: var(--bar-secondary); }
     /* Your saved places (saved-places-ui.ts): one row of chips when nothing is typed, a star beside each result */
     .results li.saved-row { display: block; padding: 8px 0 4px; cursor: default; }
     .results li.saved-row:active { background: none; }
@@ -1628,6 +1631,18 @@
     .pf-widget svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .pf-widget:active { opacity: .6; }
     .pf-widget:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }
+    /* (your stops: the star in the card's head, and a pin beside each departure of a kept stop; favourite-stops-ui.ts,
+       board-favourites.ts). The star is the first of the buttons at the head's end, the widget's the next */
+    .pf-fav, .pf-pin { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 22px; background: none; color: var(--bar-text); cursor: pointer; }
+    .pf-fav { margin-left: auto; background: color-mix(in srgb, var(--bar-text) 9%, transparent); }
+    .pf-fav + .pf-widget { margin-left: 0; }
+    .pf-fav svg, .pf-pin svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .pf-fav[aria-pressed="true"], .pf-pin[aria-pressed="true"] { color: var(--accent-ink); }
+    .pf-fav[aria-pressed="true"] svg, .pf-pin[aria-pressed="true"] svg { fill: currentColor; }
+    .pf-pin { color: var(--bar-secondary); }
+    .pf-pin[aria-pressed="true"] { color: var(--accent-ink); }
+    .pf-fav:active, .pf-pin:active { opacity: .6; }
+    .pf-fav:focus-visible, .pf-pin:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }
     /* (one row scrolled sideways, like Android's chips: wrapped, three of them pushed the departures half a card down) */
     .pf-near { display: flex; align-items: center; gap: 6px; margin: 8px -14px 0; padding: 0 14px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; font-size: 13px; color: var(--bar-secondary); }
     .pf-near::-webkit-scrollbar { display: none; }
@@ -2198,6 +2213,7 @@
     .set-mini:last-child { margin-right: -10px; } /* (its text where it was, at the row's inset) */
     .set-mini:active { opacity: .55; }
     .set-mini[hidden] { display: none; }
+    .set-mini:disabled { opacity: .3; cursor: default; }
     .saved-rename { width: 100%; min-height: 44px; box-sizing: border-box; padding: 4px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: var(--pressed); color: inherit; font: inherit; font-size: 17px; }
     .saved-rename:focus { outline: 2px solid var(--user-blue); outline-offset: 0; }
     details.set-foot > summary { display: list-item; min-height: 44px; padding: 13px 0; margin: -13px 0; box-sizing: border-box; cursor: pointer; }
@@ -2623,6 +2639,13 @@
       <div class="set-group" role="group" aria-labelledby="savedPlacesHead" id="savedPlacesList"></div>
       <p class="set-foot">Home, Work and the places you star. Kept on this device; clearing the search history keeps them.</p>
       <p class="set-foot" id="savedPlacesStatus" role="status" hidden></p>
+
+      <div id="favStops" hidden>
+        <h2 class="set-head" id="favStopsHead">Your stops</h2>
+        <div class="set-group" role="group" aria-labelledby="favStopsHead" id="favStopsList"></div>
+        <p class="set-foot">Stops you starred on a departure board, with their next departures in the search. Pin a line on the board to show only that one. Kept on this device.</p>
+        <p class="set-foot" id="favStopsStatus" role="status" hidden></p>
+      </div>
 
       <h2 class="set-head" id="setAccessHead">Walking and accessibility</h2>
       <div class="set-group" role="group" aria-labelledby="setAccessHead">
