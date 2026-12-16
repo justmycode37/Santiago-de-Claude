@@ -263,14 +263,12 @@ def ask_sparql(query, tries=5):
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 body = r.read()
-                if r.headers.get("Content-Encoding") == "gzip":
-                    body = gzip.decompress(body)
-                return json.loads(body)
+                return json.loads(gzip.decompress(body) if r.headers.get("Content-Encoding") == "gzip" else body)
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503, 504) or attempt + 1 == tries:
                 raise
             try:
-                wait = int(e.headers.get("Retry-After") or 0) or None
+                wait = int(e.headers.get("Retry-After") or "") or None
             except ValueError:
                 wait = None
         except (urllib.error.URLError, TimeoutError, ConnectionError):
@@ -298,22 +296,14 @@ def ibnr_rows(answer):
     items = {}
     for b in (answer.get("results") or {}).get("bindings") or []:
         q = (b.get("item") or {}).get("value", "").rsplit("/", 1)[-1]
-        if not is_qid(q):
-            continue
-        it = items.setdefault(q, {"numbers": set(), "at": None, "name": ""})
-        n = ((b.get("ibnr") or {}).get("value") or "").strip()
-        it["numbers"].add(n)
-        it["at"] = it["at"] or point((b.get("coord") or {}).get("value"))
-        it["name"] = it["name"] or clean((b.get("name") or {}).get("value"))
-    rows = []
-    for q in sorted(items, key=lambda q: int(q[1:])):
-        it = items[q]
-        if len(it["numbers"]) != 1 or not it["at"] or not it["name"]:
-            continue
-        (n,) = it["numbers"]
-        if len(n) == 7 and n.isascii() and n.isdigit():
-            rows.append((q, n, it["at"][0], it["at"][1], it["name"]))
-    return rows
+        if is_qid(q):
+            it = items.setdefault(q, [set(), None, ""])
+            it[0].add(((b.get("ibnr") or {}).get("value") or "").strip())
+            it[1] = it[1] or point((b.get("coord") or {}).get("value"))
+            it[2] = it[2] or clean((b.get("name") or {}).get("value"))
+    return [(q, n, at[0], at[1], name) for q in sorted(items, key=lambda q: int(q[1:]))
+            for nums, at, name in [items[q]] if len(nums) == 1 and at and name
+            for (n,) in [nums] if len(n) == 7 and n.isascii() and n.isdigit()]
 
 
 def run_ibnr(country, lang, path, fetch=ask_sparql, min_rows=100, log=print):
@@ -328,9 +318,7 @@ def run_ibnr(country, lang, path, fetch=ask_sparql, min_rows=100, log=print):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = path + ".part"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(IBNR_HEADER + "\n")
-        for r in rows:
-            f.write("%s\t%s\t%.7f\t%.7f\t%s\n" % r)
+        f.write(IBNR_HEADER + "\n" + "".join("%s\t%s\t%.7f\t%.7f\t%s\n" % r for r in rows))
     os.replace(tmp, path)
     log("wikidata: %d station numbers for %s in %s" % (len(rows), country, path))
     return 0

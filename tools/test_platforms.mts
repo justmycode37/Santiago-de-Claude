@@ -1,9 +1,9 @@
 // Tests for platform tiles (src/platform-tiles.ts), platformKey (src/util.ts), and boarding-point words (src/platform-word.ts).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { create, toBinary } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf';
 import { BinaryWriter } from '@bufbuild/protobuf/wire';
-import { MetaSchema, PlatformTileSchema } from '../src/gen/kante/v1/engine_pb.js';
+import { MetaSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { QuayNoun, QuayPrecision as PRECISION } from '../src/gen/kante/v1/engine_api.js';
 import {
   PLATFORM_TILE_FORMAT, anyEdgeIn, dotEdges, edgeNamed, edgesIn, filePlatformSource, modeOf, platformTileStations,
@@ -17,146 +17,73 @@ import { categoryMode } from '../src/line-colors.ts';
 import { stationId, uicOf, type StationId } from '../src/station-id.ts';
 import { platformKey } from '../src/util.ts';
 import type { VehicleKind } from '../src/vehicle-kind.ts';
+import { BERLIN_ST as BERLIN, DORF_ST as DORF, checkDeep, checkEq, checkFn, checkFnN, encodeTile, pbCoord, tick, type InEdge, type InStation } from './dach-test-helpers.mts';
 
 const sid = (s: string) => s as StationId;
-const pbCoord = ([lon, lat]: readonly [number, number]) => ({ latE7: Math.round(lat * 1e7), lonE7: Math.round(lon * 1e7) });
-
-type InEdge = { id?: string; sloid?: string; label?: string; sectors?: string; pos: readonly [number, number]; bearing?: number; level?: number; precision?: number; source?: string; modes?: number[] };
-type InStation = { id: string; name?: string; pos: readonly [number, number]; modes?: number[]; edges?: InEdge[] };
-
-function encodeTile(stations: InStation[]): Uint8Array {
-  return toBinary(PlatformTileSchema, create(PlatformTileSchema, {
-    stations: stations.map((s) => ({
-      id: s.id, name: s.name ?? '', pos: pbCoord(s.pos), modes: s.modes ?? [],
-      edges: (s.edges ?? []).map((e) => ({
-        id: e.id ?? '', sloid: e.sloid ?? '', label: e.label ?? '', sectors: e.sectors ?? '', pos: pbCoord(e.pos),
-        bearing: e.bearing, level: e.level, precision: e.precision ?? 0, source: e.source ?? '', modes: e.modes ?? [],
-      })),
-    })),
-  }));
-}
 
 // ---- grid, addressing, meta, sourceFor ----
 {
-  const bernTile = tileOf([7.4391, 46.9488], 12);
-  for (const [ll, z, want, msg] of [
-    [[7.4391, 46.9488], 12, { z: 12, x: 2132, y: 1441 }, 'Bern at zoom 12'],
-    [[13.3695, 52.5251], 12, { z: 12, x: 2200, y: 1343 }, 'Berlin Hbf at zoom 12'],
-    [[0, 0], 0, { z: 0, x: 0, y: 0 }, 'zoom 0 origin'],
-    [[180, -89], 3, { z: 3, x: 7, y: 7 }, 'south-east edge clamped'],
-    [[-180, 89], 3, { z: 3, x: 0, y: 0 }, 'north-west edge clamped'],
-  ] as const) assert.deepStrictEqual(tileOf(ll, z), want, msg);
-
-  const bb = tileBox(bernTile);
-  assert.ok(bb[0] <= 7.4391 && 7.4391 < bb[2] && bb[1] <= 46.9488 && 46.9488 < bb[3], 'tile box holds point');
-  assert.deepStrictEqual(tileOf([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], 12), bernTile, 'tile box midpoint maps back');
-
-  const inside: Box = [bb[0] + 0.03, bb[1] + 0.02, bb[2] - 0.03, bb[3] - 0.02];
-  assert.deepStrictEqual(tilesOfBox(inside, 12), [bernTile], 'box well inside a tile: that tile only');
-  const atEdge: Box = [bb[0] + 0.001, bb[1] + 0.02, bb[0] + 0.01, bb[3] - 0.02];
-  assert.deepStrictEqual(tilesOfBox(atEdge, 12), [{ z: 12, x: bernTile.x - 1, y: bernTile.y }, bernTile], 'box near edge includes neighbour');
-  assert.deepStrictEqual(tilesOfBox(atEdge, 12, 0), [bernTile], 'without reach: only the tile itself');
-  assert.strictEqual(tilesOfBox([7.3, 46.9, 7.6, 47.0], 12, 0).length, 12, 'Bern view without reach: 4x3 tiles');
-  assert.strictEqual(tilesOfBox([7.3, 46.9, 7.6, 47.0], 12).length, 15, 'Bern view with reach: +1 west column');
-
+  const bernTile = tileOf([7.4391, 46.9488], 12), bb = tileBox(bernTile);
+  const inside: Box = [bb[0] + 0.03, bb[1] + 0.02, bb[2] - 0.03, bb[3] - 0.02], atEdge: Box = [bb[0] + 0.001, bb[1] + 0.02, bb[0] + 0.01, bb[3] - 0.02];
   const set: TileSetInfo = { kind: 'platforms', path: '/tiles/platforms/5f3a9c0e1b7d4a26', zoom: 12, format: PLATFORM_TILE_FORMAT, bounds: null };
-  assert.strictEqual(tileUrl('https://kante.example', set, bernTile), 'https://kante.example/tiles/platforms/5f3a9c0e1b7d4a26/12/2132/1441.pf1', 'tile URL');
-  assert.deepStrictEqual(tileOfStation([7.4391, 46.9488], set), bernTile, 'station maps to tile of its own position');
-
   const meta = (tiles: object[]) => create(MetaSchema, { tiles } as object);
-  const listed = platformTiles(meta([
-    { kind: 'places', path: '/tiles/places/aa', zoom: 10, format: 'pl1' },
-    { kind: 'platforms', path: set.path, zoom: 12, format: PLATFORM_TILE_FORMAT, bounds: { southWest: pbCoord([5.7, 45.6]), northEast: pbCoord([17.2, 55.1]) } },
-  ]));
-  assert.deepStrictEqual(listed, { ...set, bounds: [5.7, 45.6, 17.2, 55.1] }, 'platformTiles picks pf1 set');
-  for (const [m, msg] of [
-    [meta([]), 'empty meta tile list returns null'], [null, 'null meta returns null'],
-    [meta([{ kind: 'platforms', path: '/tiles/platforms/aa', zoom: 12, format: 'pf2' }]), 'pf2 rejected'],
-    [meta([{ kind: 'platforms', path: 'https://elsewhere.example/x', zoom: 12, format: 'pf1' }]), 'external URL rejected'],
-    [meta([{ kind: 'platforms', path: '/tiles/x/', zoom: 12, format: 'pf1' }]), 'trailing slash rejected'],
-  ] as const) assert.strictEqual(platformTiles(m), null, msg);
-
   const fake = (kind: PlatformSource['kind'], covers: PlatformSource['covers']): PlatformSource => ({
-    kind, covers, station: async () => null, stationNow: () => undefined,
-    area: async (): Promise<SourceStation[]> => [], areaNow: () => ({ stations: [], complete: false }), onLoaded: () => () => {},
+    kind, covers, station: async () => null, stationNow: () => undefined, area: async () => [], areaNow: () => ({ stations: [], complete: false }), onLoaded: () => () => {},
   });
-  const file = fake('file', (id) => uicOf(id) !== null);
-  const tiles = fake('tiles', (_id, ll) => !!ll && ll[0] >= 5.7 && ll[0] <= 17.2 && ll[1] >= 45.6 && ll[1] <= 55.1);
-  const bern = stationId('8507000') as StationId;
-  const berlin = stationId('de:11000:900003201') as StationId;
-  for (const [srcs, id, ll, want, msg] of [
-    [[file], bern, null, 'file', 'file alone covers Bern'],
-    [[file], berlin, [13.37, 52.53], undefined, 'file alone does not cover Berlin'],
-    [[tiles, file], bern, [7.44, 46.95], 'tiles', 'tiles first picks tiles for Bern'],
-    [[tiles, file], berlin, [13.37, 52.53], 'tiles', 'tiles first picks tiles for Berlin'],
-    [[tiles, file], bern, null, 'file', 'Swiss station without coords falls back to file'],
-  ] as const) assert.strictEqual(sourceFor(srcs, id, ll)?.kind, want, msg);
+  const file = fake('file', (id) => uicOf(id) !== null), tiles = fake('tiles', (_id, ll) => !!ll && ll[0] >= 5.7 && ll[0] <= 17.2 && ll[1] >= 45.6 && ll[1] <= 55.1);
+  const bern = stationId('8507000')!, berlin = stationId('de:11000:900003201')!;
+  checkFnN(tileOf, [
+    [[[7.4391, 46.9488], 12], { z: 12, x: 2132, y: 1441 }], [[[13.3695, 52.5251], 12], { z: 12, x: 2200, y: 1343 }],
+    [[[0, 0], 0], { z: 0, x: 0, y: 0 }], [[[180, -89], 3], { z: 3, x: 7, y: 7 }], [[[-180, 89], 3], { z: 3, x: 0, y: 0 }],
+    [[[(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], 12], bernTile],
+  ], 'tileOf');
+  checkFn(platformTiles, [
+    [meta([{ kind: 'places', path: '/tiles/places/aa', zoom: 10, format: 'pl1' }, { kind: 'platforms', path: set.path, zoom: 12, format: PLATFORM_TILE_FORMAT, bounds: { southWest: pbCoord([5.7, 45.6]), northEast: pbCoord([17.2, 55.1]) } }]), { ...set, bounds: [5.7, 45.6, 17.2, 55.1] }],
+    [meta([]), null], [null, null], [meta([{ kind: 'platforms', path: '/tiles/platforms/aa', zoom: 12, format: 'pf2' }]), null],
+    [meta([{ kind: 'platforms', path: 'https://elsewhere.example/x', zoom: 12, format: 'pf1' }]), null], [meta([{ kind: 'platforms', path: '/tiles/x/', zoom: 12, format: 'pf1' }]), null],
+  ], 'platformTiles');
+  checkFnN((s: PlatformSource[], id: StationId, ll: [number, number] | null) => sourceFor(s, id, ll)?.kind, [
+    [[[file], bern, null], 'file'], [[[file], berlin, [13.37, 52.53]], undefined], [[[tiles, file], bern, [7.44, 46.95]], 'tiles'],
+    [[[tiles, file], berlin, [13.37, 52.53]], 'tiles'], [[[tiles, file], bern, null], 'file'],
+  ], 'sourceFor');
+  checkDeep([
+    [tilesOfBox(inside, 12), [bernTile], 'box inside tile'], [tilesOfBox(atEdge, 12), [{ z: 12, x: bernTile.x - 1, y: bernTile.y }, bernTile], 'box near edge includes neighbour'],
+    [tilesOfBox(atEdge, 12, 0), [bernTile], 'zero reach'], [tileOfStation([7.4391, 46.9488], set), bernTile, 'station maps to tile'],
+  ]);
+  checkEq([
+    [bb[0] <= 7.4391 && 7.4391 < bb[2] && bb[1] <= 46.9488 && 46.9488 < bb[3], true, 'tile box holds point'],
+    [tilesOfBox([7.3, 46.9, 7.6, 47.0], 12, 0).length, 12, 'Bern 4x3 without reach'], [tilesOfBox([7.3, 46.9, 7.6, 47.0], 12).length, 15, 'Bern +1 col with reach'],
+    [tileUrl('https://kante.example', set, bernTile), 'https://kante.example/tiles/platforms/5f3a9c0e1b7d4a26/12/2132/1441.pf1', 'tile URL'],
+  ]);
 }
 
 // ---- pf1 decoder, independent wire encoding, unknown fields, unpacked modes, truncation ----
-const BERLIN: InStation = {
-  id: 'st:de:11000:900003201', name: 'S+U Berlin Hauptbahnhof', pos: [13.369545, 52.525592], modes: [1, 4, 2, 3],
-  edges: [
-    { id: 'de:11000:900003201:2:8', sloid: 'de:11000:900003201:2:8', label: '8', sectors: 'AB', pos: [13.36892, 52.52493], bearing: 91.5, level: -2, precision: PRECISION.EDGE, source: 'zhv' },
-    { id: 'de:11000:900003201:1:50', sloid: 'de:11000:900003201:1:50', label: '', pos: [13.3701, 52.5262], precision: PRECISION.EDGE, source: 'osm' },
-    { id: 'delfi:900003201:x', label: '13', pos: [13.369545, 52.525592], precision: PRECISION.EDGE_AT_STATION, source: 'feed' },
-    { id: 'de:11000:900003201', pos: [13.369545, 52.525592], precision: PRECISION.STATION },
-  ],
-};
-const DORF: InStation = {
-  id: 'st:de:08335:6554', name: 'Dorf, Rathaus', pos: [9.01, 47.71], modes: [3],
-  edges: [{ id: 'de:08335:6554', pos: [9.01, 47.71], precision: PRECISION.STATION }],
-};
-
 {
-  const bytes = encodeTile([BERLIN, DORF]);
-  const raw = readPlatformTile(bytes);
-  assert.strictEqual(raw.length, 2, 'two raw stations decoded');
-  assert.deepStrictEqual(raw[0].modes, [1, 4, 2, 3], 'Berlin station modes');
-  assert.ok(Math.abs(raw[0].pos[0] - 13.369545) < 1e-7 && Math.abs(raw[0].pos[1] - 52.525592) < 1e-7, 'pos accurate to 1e-7');
-  for (const [got, want, msg] of [
-    [raw[0].id, BERLIN.id, 'Berlin station id'], [raw[0].name, BERLIN.name, 'Berlin station name'],
-    [raw[0].edges.length, 4, 'Berlin raw edge count includes station stop'],
-    [raw[0].edges[0].label, '8', 'raw edge label'], [raw[0].edges[0].sectors, 'AB', 'raw edge sectors'],
-    [raw[0].edges[0].sloid, 'de:11000:900003201:2:8', 'raw edge sloid'], [raw[0].edges[0].bearing, 91.5, 'raw edge bearing'],
-    [raw[0].edges[0].level, -2, 'raw edge level'], [raw[0].edges[0].precision, 1, 'raw edge precision'],
-    [raw[0].edges[0].source, 'zhv', 'raw edge source'], [raw[0].edges[1].bearing, null, 'omitted bearing stays null'],
-    [raw[0].edges[1].level, null, 'omitted level stays null'], [raw[0].edges[1].label, '', 'omitted label stays empty'],
-  ] as const) assert.strictEqual(got, want, msg);
-
-  const [berlin, dorf] = platformTileStations(bytes);
-  assert.strictEqual(berlin.mode, 'train', 'Berlin mode');
-  assert.strictEqual(dorf.mode, 'bus', 'Dorf mode');
-  for (const [ms, want, msg] of [
-    [[], 'bus', 'empty modes default to bus'], [[5, 3], 'boat', 'ferry mode maps to boat'],
-    [[7], 'cable', 'cable mode maps to cable'], [[2, 3], 'tram', 'tram mode maps to tram'],
-  ] as const) assert.strictEqual(modeOf(ms), want, msg);
-  assert.deepStrictEqual(berlin.edges.map((e) => e.ref), ['8', '', '13'], 'station stop excluded from edges');
-  assert.strictEqual(berlin.edges[2].placed, false, 'EDGE_AT_STATION marks placed=false');
-  assert.strictEqual(berlin.edges[0].placed, undefined, 'EDGE leaves placed undefined');
-  assert.deepStrictEqual(berlin.edges[0], {
-    ref: '8', key: '8', bearing: 91.5, level: -2, ll: berlin.edges[0].ll,
-    id: 'de:11000:900003201:2:8', registry: 'de:11000:900003201:2:8', source: 'zhv', sectors: 'AB',
-  }, 'converted first edge shape');
-  assert.strictEqual(dorf.edges.length, 0, 'station-only stop has no edges');
-  assert.deepStrictEqual(dorf.ll, [9.01, 47.71], 'station-only stop keeps its coordinates');
-  assert.strictEqual(platformTileStations(encodeTile([{ id: '', pos: [1, 1] }, { id: 'x', pos: [1, 1] }])).length, 0, 'invalid ids skipped');
-  assert.strictEqual(platformTileStations(new Uint8Array()).length, 0, 'empty tile yields no stations');
-
-  const wireCoord = (ll: readonly [number, number]) =>
-    new BinaryWriter().tag(1, 5).sfixed32(Math.round(ll[1] * 1e7)).tag(2, 5).sfixed32(Math.round(ll[0] * 1e7)).finish();
+  const bytes = encodeTile([BERLIN, DORF]), raw = readPlatformTile(bytes), [berlin, dorf] = platformTileStations(bytes);
+  checkFn(modeOf, [[[], 'bus'], [[5, 3], 'boat'], [[7], 'cable'], [[2, 3], 'tram']], 'modeOf');
+  checkEq([
+    [raw.length, 2, '2 raw stations'], [raw[0].id, BERLIN.id, 'Berlin id'], [raw[0].name, BERLIN.name, 'Berlin name'], [raw[0].edges.length, 4, 'raw edges incl station'],
+    [Math.abs(raw[0].pos[0] - 13.369545) < 1e-7 && Math.abs(raw[0].pos[1] - 52.525592) < 1e-7, true, 'pos accurate to 1e-7'],
+    [raw[0].edges[1].bearing, null, 'omitted bearing'], [raw[0].edges[1].level, null, 'omitted level'], [raw[0].edges[1].label, '', 'omitted label'],
+    [berlin.mode, 'train', 'Berlin mode'], [dorf.mode, 'bus', 'Dorf mode'], [berlin.edges[2].placed, false, 'EDGE_AT_STATION placed=false'],
+    [berlin.edges[0].placed, undefined, 'EDGE placed undefined'], [dorf.edges.length, 0, 'station-only 0 edges'],
+    [platformTileStations(encodeTile([{ id: '', pos: [1, 1] }, { id: 'x', pos: [1, 1] }])).length, 0, 'invalid ids skipped'],
+    [platformTileStations(new Uint8Array()).length, 0, 'empty tile'],
+  ]);
+  checkDeep([
+    [raw[0].modes, [1, 4, 2, 3], 'Berlin modes'],
+    [raw[0].edges[0], { id: 'de:11000:900003201:2:8', sloid: 'de:11000:900003201:2:8', label: '8', sectors: 'AB', pos: raw[0].edges[0].pos, bearing: 91.5, level: -2, precision: 1, source: 'zhv', modes: [] }, 'raw edge 0'],
+    [berlin.edges.map((e) => e.ref), ['8', '', '13'], 'station stop excluded'], [dorf.ll, [9.01, 47.71], 'station-only coords'],
+    [berlin.edges[0], { ref: '8', key: '8', bearing: 91.5, level: -2, ll: berlin.edges[0].ll, id: 'de:11000:900003201:2:8', registry: 'de:11000:900003201:2:8', source: 'zhv', sectors: 'AB' }, 'converted edge 0'],
+  ]);
+  const wireCoord = (ll: readonly [number, number]) => new BinaryWriter().tag(1, 5).sfixed32(Math.round(ll[1] * 1e7)).tag(2, 5).sfixed32(Math.round(ll[0] * 1e7)).finish();
   const wireEdge = (e: InEdge, extra = false) => {
     const w = new BinaryWriter().tag(1, 2).string(e.id ?? '');
-    if (e.sloid) w.tag(2, 2).string(e.sloid);
-    if (e.label) w.tag(3, 2).string(e.label);
-    if (e.sectors) w.tag(4, 2).string(e.sectors);
+    if (e.sloid) w.tag(2, 2).string(e.sloid); if (e.label) w.tag(3, 2).string(e.label); if (e.sectors) w.tag(4, 2).string(e.sectors);
     w.tag(5, 2).bytes(wireCoord(e.pos));
-    if (e.bearing != null) w.tag(6, 5).float(e.bearing);
-    if (e.level != null) w.tag(7, 5).float(e.level);
-    w.tag(8, 0).int32(e.precision ?? 0);
-    if (e.source) w.tag(9, 2).string(e.source);
-    if (extra) w.tag(20, 2).string('later').tag(21, 0).uint64(1n << 40n).tag(22, 1).double(1.5).tag(23, 5).fixed32(7);
-    return w.finish();
+    if (e.bearing != null) w.tag(6, 5).float(e.bearing); if (e.level != null) w.tag(7, 5).float(e.level);
+    w.tag(8, 0).int32(e.precision ?? 0); if (e.source) w.tag(9, 2).string(e.source);
+    return (extra ? w.tag(20, 2).string('later').tag(21, 0).uint64(1n << 40n).tag(22, 1).double(1.5).tag(23, 5).fixed32(7) : w).finish();
   };
   const wireStation = (s: InStation, extra = false, packed = true) => {
     const w = new BinaryWriter().tag(1, 2).string(s.id).tag(2, 2).string(s.name ?? '').tag(3, 2).bytes(wireCoord(s.pos));
@@ -165,402 +92,212 @@ const DORF: InStation = {
     for (const e of s.edges ?? []) w.tag(5, 2).bytes(wireEdge(e, extra));
     return (extra ? w.tag(30, 2).string('more') : w).finish();
   };
-  const wireTile = (extra: boolean, packed = true) =>
-    new BinaryWriter().tag(1, 2).bytes(wireStation(BERLIN, extra, packed)).tag(1, 2).bytes(wireStation(DORF, extra, packed)).finish();
-
-  assert.ok(Buffer.from(wireTile(false)).equals(Buffer.from(bytes)), 'independent BinaryWriter matches byte for byte');
-  assert.deepStrictEqual(platformTileStations(wireTile(true)), platformTileStations(bytes), 'unknown fields 20-23 on edges and 30 on stations skipped');
-  assert.deepStrictEqual(platformTileStations(wireTile(false, false)), platformTileStations(bytes), 'unpacked repeated modes match packed');
-  for (const cut of [1, 7, 40, bytes.length - 1]) {
-    assert.throws(() => readPlatformTile(bytes.subarray(0, cut)), `truncated tile at ${cut} bytes throws`);
-  }
+  const wireTile = (extra: boolean, packed = true) => new BinaryWriter().tag(1, 2).bytes(wireStation(BERLIN, extra, packed)).tag(1, 2).bytes(wireStation(DORF, extra, packed)).finish();
+  assert.ok(Buffer.from(wireTile(false)).equals(Buffer.from(bytes)), 'BinaryWriter matches byte for byte');
+  checkDeep([[platformTileStations(wireTile(true)), platformTileStations(bytes), 'unknown fields skipped'], [platformTileStations(wireTile(false, false)), platformTileStations(bytes), 'unpacked modes match packed']]);
+  for (const cut of [1, 7, 40, bytes.length - 1]) assert.throws(() => readPlatformTile(bytes.subarray(0, cut)), `truncated at ${cut} throws`);
 }
 
 // ---- tilePlatformSource ----
 const SET: TileSetInfo = { kind: 'platforms', path: '/tiles/platforms/aaaa000011112222', zoom: 12, format: PLATFORM_TILE_FORMAT, bounds: [5.7, 45.6, 17.2, 55.1] };
-const ENGINE = 'https://kante.example';
-const atUrl = (set: TileSetInfo, ll: readonly [number, number]) => tileUrl('', set, tileOf(ll, set.zoom));
-const BERLIN_TILE = atUrl(SET, BERLIN.pos);
-const DORF_TILE = atUrl(SET, DORF.pos);
+const ENGINE = 'https://kante.example', atUrl = (set: TileSetInfo, ll: readonly [number, number]) => tileUrl('', set, tileOf(ll, set.zoom));
+const BERLIN_TILE = atUrl(SET, BERLIN.pos), DORF_TILE = atUrl(SET, DORF.pos);
+const toRes = (v: Uint8Array | null | number | undefined) => v == null ? { status: 204, ok: true, arrayBuffer: async () => new ArrayBuffer(0) }
+  : typeof v === 'number' ? { status: v, ok: false, arrayBuffer: async () => new ArrayBuffer(0) }
+    : { status: 200, ok: true, arrayBuffer: async () => v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) as ArrayBuffer };
 
-function fakeEngine(
-  files: Record<string, Uint8Array | null | number | 'slow' | 'down'>,
-  { tiles, others, ...opts }: Partial<TileSourceHost> & { tiles?: TileSetInfo | null; others?: 'slow' } = {},
-) {
-  const asked: string[] = [];
-  const aborted: string[] = [];
-  const slow = new Map<string, () => void>();
-  let set: TileSetInfo | null = tiles === undefined ? SET : tiles;
-  let refreshed = 0;
-  const host: TileSourceHost = {
-    engine: () => ENGINE,
-    set: () => set,
-    refresh: async () => { refreshed++; return set; },
+function fakeEngine(files: Record<string, Uint8Array | null | number | 'slow' | 'down'>, { tiles, others, ...opts }: Partial<TileSourceHost> & { tiles?: TileSetInfo | null; others?: 'slow' } = {}) {
+  const asked: string[] = [], aborted: string[] = [], slow = new Map<string, () => void>();
+  let set: TileSetInfo | null = tiles === undefined ? SET : tiles, refreshed = 0;
+  const src = tilePlatformSource({
+    engine: () => ENGINE, set: () => set, refresh: async () => (++refreshed, set),
     fetch: (url, { signal }) => new Promise((ok, no) => {
-      const p = url.replace(ENGINE, '');
-      asked.push(p);
-      const f = files[p] ?? others;
-      const answer = (v: Uint8Array | null | number | undefined) => ok(
-        v == null ? { status: 204, ok: true, arrayBuffer: async () => new ArrayBuffer(0) }
-          : typeof v === 'number' ? { status: v, ok: false, arrayBuffer: async () => new ArrayBuffer(0) }
-            : { status: 200, ok: true, arrayBuffer: async () => v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) as ArrayBuffer },
-      );
-      signal.addEventListener('abort', () => { aborted.push(p); no(new Error('aborted')); });
-      if (f === 'down') no(new TypeError('Failed to fetch'));
-      else if (f === 'slow') slow.set(p, () => answer(null));
-      else answer(f);
+      const p = url.replace(ENGINE, ''), f = files[p] ?? others;
+      asked.push(p); signal.addEventListener('abort', () => { aborted.push(p); no(new Error('aborted')); });
+      if (f === 'down') no(new TypeError('Failed to fetch')); else if (f === 'slow') slow.set(p, () => ok(toRes(null))); else ok(toRes(f));
     }),
     ...opts,
-  };
-  return { src: tilePlatformSource(host), asked, aborted, slow, setSet: (s: TileSetInfo | null) => { set = s; }, refreshed: () => refreshed };
+  });
+  return { src, asked, aborted, slow, setSet: (s: TileSetInfo | null) => { set = s; }, refreshed: () => refreshed };
 }
 
 {
   const e = fakeEngine({ [BERLIN_TILE]: encodeTile([BERLIN]), [DORF_TILE]: encodeTile([DORF]) });
-  assert.strictEqual(e.src.covers(sid(BERLIN.id), BERLIN.pos), true, 'covers station inside bounds');
-  assert.strictEqual(e.src.covers(sid(BERLIN.id), null), false, 'does not cover station without coords');
-  assert.strictEqual(e.src.covers(sid('st:x'), [2.35, 48.86]), false, 'does not cover Paris outside bounds');
-  assert.strictEqual(e.src.stationNow(sid(BERLIN.id), BERLIN.pos), undefined, 'unloaded stationNow is undefined');
-  assert.strictEqual(e.asked.length, 0, 'stationNow triggers no request');
-
-  const st = await e.src.station(sid(BERLIN.id), BERLIN.pos);
-  assert.strictEqual(st?.name, BERLIN.name, 'fetched Berlin station name');
-  assert.strictEqual(st?.edges.length, 3, 'fetched Berlin edge count');
-  assert.deepStrictEqual(e.asked, [BERLIN_TILE], 'one request for Berlin tile');
-  assert.strictEqual(await e.src.station(sid(BERLIN.id), BERLIN.pos), st, 'repeat lookup returns cached object');
-  assert.strictEqual(e.src.stationNow(sid(BERLIN.id), null), st, 'loaded station found without coords');
-  assert.strictEqual(e.asked.length, 1, 'repeat lookup triggers no second request');
-
-  assert.strictEqual(await e.src.station(sid('st:de:11000:1'), BERLIN.pos), null, 'missing station in loaded tile is null');
-  assert.strictEqual(e.src.stationNow(sid('st:de:11000:1'), BERLIN.pos), null, 'missing station in loaded tile is null synchronously');
-  assert.strictEqual(e.asked.length, 1, 'missing station triggers no extra request');
-  assert.strictEqual(await e.src.station(sid('st:de:11000:2'), [13.9, 52.9]), null, '204 empty tile returns null');
-  assert.strictEqual(e.asked.length, 2, '204 empty tile fetched once');
-  assert.strictEqual(await e.src.station(sid('st:de:11000:3'), [13.9, 52.9]), null, 'cached 204 tile returns null');
-  assert.strictEqual(e.asked.length, 2, 'cached 204 tile is not re-fetched');
-
-  const d = await e.src.station(sid(DORF.id), DORF.pos);
-  assert.strictEqual(d?.edges.length, 0, 'station-only stop has 0 edges');
-  assert.deepStrictEqual(d?.ll, DORF.pos, 'station-only stop keeps coordinates');
-  const kept = e.src.loaded();
-  assert.strictEqual(e.asked.length, 3, 'three tiles fetched total');
-  assert.strictEqual(kept.length, 2, 'two stations cached');
-  assert.strictEqual(kept.reduce((n, s) => n + s.edges.length, 0), 3, 'three edges cached across loaded stations');
+  checkEq([
+    [e.src.covers(sid(BERLIN.id), BERLIN.pos), true, 'covers inside'], [e.src.covers(sid(BERLIN.id), null), false, 'no coords'],
+    [e.src.covers(sid('st:x'), [2.35, 48.86]), false, 'outside bounds'], [e.src.stationNow(sid(BERLIN.id), BERLIN.pos), undefined, 'unloaded stationNow'], [e.asked.length, 0, 'no req'],
+  ]);
+  const st = await e.src.station(sid(BERLIN.id), BERLIN.pos), st2 = await e.src.station(sid(BERLIN.id), BERLIN.pos);
+  const miss = await e.src.station(sid('st:de:11000:1'), BERLIN.pos), empty1 = await e.src.station(sid('st:de:11000:2'), [13.9, 52.9]);
+  const empty2 = await e.src.station(sid('st:de:11000:3'), [13.9, 52.9]), d = await e.src.station(sid(DORF.id), DORF.pos), kept = e.src.loaded();
+  checkEq([
+    [st?.name, BERLIN.name, 'Berlin name'], [st?.edges.length, 3, 'Berlin edges'], [st2, st, 'repeat cached'],
+    [e.src.stationNow(sid(BERLIN.id), null), st, 'stationNow no coords'], [miss, null, 'missing station'], [e.src.stationNow(sid('st:de:11000:1'), BERLIN.pos), null, 'missing stationNow'],
+    [empty1, null, '204 empty'], [empty2, null, 'cached 204'], [d?.edges.length, 0, 'station-only 0 edges'], [e.asked.length, 3, '3 tiles fetched'],
+    [kept.length, 2, '2 cached'], [kept.reduce((n, s) => n + s.edges.length, 0), 3, '3 edges cached'],
+  ]);
+  assert.deepStrictEqual(d?.ll, DORF.pos, 'station-only coords');
 }
 
 {
-  const b = tileBox(tileOf(BERLIN.pos, 12));
-  const box: Box = [BERLIN.pos[0] - 0.004, BERLIN.pos[1] - 0.002, BERLIN.pos[0] + 0.004, BERLIN.pos[1] + 0.002];
+  const b = tileBox(tileOf(BERLIN.pos, 12)), box: Box = [BERLIN.pos[0] - 0.004, BERLIN.pos[1] - 0.002, BERLIN.pos[0] + 0.004, BERLIN.pos[1] + 0.002];
   const far: InStation = { id: 'st:de:11000:77', name: 'Far', pos: [b[0] + 0.001, b[1] + 0.001], modes: [3], edges: [{ id: 'q', label: 'A', pos: [b[0] + 0.001, b[1] + 0.001], precision: 1 }] };
   const e = fakeEngine({ [BERLIN_TILE]: encodeTile([BERLIN, far]) });
-  let told = 0;
-  e.src.onLoaded(() => told++);
-  assert.deepStrictEqual(e.src.areaNow(box), { stations: [], complete: false }, 'unloaded areaNow is incomplete');
-  assert.strictEqual(e.asked.length, 0, 'areaNow makes no request');
-
-  const got = await e.src.area(box);
-  assert.deepStrictEqual(got.map((s) => s.id), [BERLIN.id], 'area returns only stations with an edge inside box');
-  assert.ok(e.asked.includes(BERLIN_TILE) && e.asked.length >= 1 && e.asked.length <= 4, 'area fetches touching tiles');
-  await new Promise((r) => setTimeout(r, 0));
-  assert.ok(told >= 1, 'onLoaded listener notified');
-  assert.strictEqual(e.src.areaNow(box).complete, true, 'areaNow complete after load');
-  assert.strictEqual(e.src.areaNow(box).stations.length, 1, 'areaNow returns loaded station');
-  const before = e.asked.length;
-  await e.src.area(box);
-  assert.strictEqual(e.asked.length, before, 'same area again makes no request');
-  assert.strictEqual((await e.src.area([5, 45, 18, 55])).length, 0, 'country-sized box returns empty');
-  assert.strictEqual(e.asked.length, before, 'country-sized box fetches no tiles');
+  let told = 0; e.src.onLoaded(() => told++);
+  assert.deepStrictEqual(e.src.areaNow(box), { stations: [], complete: false }, 'unloaded areaNow');
+  const got = await e.src.area(box); await tick();
+  const before = e.asked.length; await e.src.area(box);
+  const huge = await e.src.area([5, 45, 18, 55]);
+  assert.deepStrictEqual(got.map((s) => s.id), [BERLIN.id], 'area returns stations inside box');
+  checkEq([
+    [e.asked.includes(BERLIN_TILE) && e.asked.length <= 4, true, 'area fetches touching tiles'], [told >= 1, true, 'onLoaded'],
+    [e.src.areaNow(box).complete, true, 'areaNow complete'], [e.src.areaNow(box).stations.length, 1, 'areaNow station'],
+    [huge.length, 0, 'country box empty'], [e.asked.length, before, 'repeat & huge make no reqs'],
+  ]);
 }
 
 {
-  const a: Box = [13.36, 52.52, 13.38, 52.53];
-  const b: Box = [11.55, 48.13, 11.57, 48.15];
-  const e = fakeEngine({}, { others: 'slow' });
-  const first = e.src.area(a);
-  await new Promise((r) => setTimeout(r, 0));
-  const askedA = [...e.asked];
-  const held = e.src.station(sid(BERLIN.id), BERLIN.pos);
-  const second = e.src.area(b);
-  await new Promise((r) => setTimeout(r, 0));
+  const a: Box = [13.36, 52.52, 13.38, 52.53], b: Box = [11.55, 48.13, 11.57, 48.15], e = fakeEngine({}, { others: 'slow' });
+  const first = e.src.area(a); await tick();
+  const askedA = [...e.asked], held = e.src.station(sid(BERLIN.id), BERLIN.pos), second = e.src.area(b); await tick();
   const askedB = e.asked.filter((k) => !askedA.includes(k));
-  assert.ok(askedA.length > 1 && askedA.every((k) => k === BERLIN_TILE || e.aborted.includes(k)), 'tiles left behind are aborted');
-  assert.ok(askedB.length >= 1 && !askedB.some((k) => e.aborted.includes(k)), 'tiles of new viewport continue');
   for (const k of askedB) e.slow.get(k)?.();
-  await second;
-  assert.strictEqual(e.aborted.includes(BERLIN_TILE), false, 'held station tile is not aborted');
-  e.slow.get(BERLIN_TILE)?.();
-  assert.strictEqual(await held, null, 'held station resolves once tile arrives');
-  assert.strictEqual((await first).length, 0, 'aborted area resolves cleanly');
-  const n = e.asked.length;
-  void e.src.area(a);
-  await new Promise((r) => setTimeout(r, 0));
-  assert.ok(e.asked.length > n && e.asked.slice(n).every((k) => e.aborted.includes(k)), 'aborted tiles re-requested immediately (not backed off)');
-
-  const e2 = fakeEngine({ [BERLIN_TILE]: 'slow' });
-  const stop = new AbortController();
+  await second; e.slow.get(BERLIN_TILE)?.();
+  const n = e.asked.length; void e.src.area(a); await tick();
+  const e2 = fakeEngine({ [BERLIN_TILE]: 'slow' }), stop = new AbortController();
   const gone = e2.src.station(sid(BERLIN.id), BERLIN.pos, stop.signal).catch(() => 'cancelled');
-  await new Promise((r) => setTimeout(r, 0));
-  stop.abort();
-  assert.strictEqual(await gone, 'cancelled', 'station request aborts on caller signal');
-  assert.deepStrictEqual(e2.aborted, [BERLIN_TILE], 'underlying tile fetch aborted');
+  await tick(); stop.abort();
+  checkEq([
+    [askedA.length > 1 && askedA.every((k) => k === BERLIN_TILE || e.aborted.includes(k)), true, 'left-behind aborted'],
+    [askedB.length >= 1 && !askedB.some((k) => e.aborted.includes(k)), true, 'new viewport continues'],
+    [e.aborted.includes(BERLIN_TILE), false, 'held tile not aborted'], [await held, null, 'held resolves'],
+    [(await first).length, 0, 'aborted area empty'], [e.asked.length > n && e.asked.slice(n).every((k) => e.aborted.includes(k)), true, 'aborted re-requested'],
+    [await gone, 'cancelled', 'caller signal aborts'],
+  ]);
+  assert.deepStrictEqual(e2.aborted, [BERLIN_TILE], 'underlying fetch aborted');
 }
 
 {
-  const files: Record<string, Uint8Array> = {};
-  const places: [number, number][] = [];
-  for (let i = 0; i < 12; i++) {
-    const ll: [number, number] = [8 + i * 0.2, 50];
-    places.push(ll);
-    files[atUrl(SET, ll)] = encodeTile([{ id: 'st:de:1:' + i, name: 'S' + i, pos: ll, modes: [3], edges: [{ id: 'q' + i, pos: ll, precision: 1 }] }]);
-  }
+  const files: Record<string, Uint8Array> = {}, places: [number, number][] = Array.from({ length: 12 }, (_, i) => [8 + i * 0.2, 50]);
+  places.forEach((ll, i) => { files[atUrl(SET, ll)] = encodeTile([{ id: 'st:de:1:' + i, name: 'S' + i, pos: ll, modes: [3], edges: [{ id: 'q' + i, pos: ll, precision: 1 }] }]); });
   const e = fakeEngine(files, { keep: 4 });
   for (const [i, ll] of places.entries()) await e.src.station(sid('st:de:1:' + i), ll);
-  assert.strictEqual(e.src.loaded().length, 4, 'twelve tiles loaded, four kept');
-  assert.notStrictEqual(e.src.stationNow(sid('st:de:1:11'), null), undefined, 'newest station stays cached');
-  assert.strictEqual(e.src.stationNow(sid('st:de:1:0'), null), undefined, 'oldest station evicted');
-  await e.src.station(sid('st:de:1:8'), places[8]);
-  await e.src.station(sid('st:de:1:0'), places[0]);
-  assert.notStrictEqual(e.src.stationNow(sid('st:de:1:8'), null), undefined, 'recently reused tile stays cached');
-  assert.strictEqual(e.src.stationNow(sid('st:de:1:9'), null), undefined, 'least recently used tile evicted');
-  assert.strictEqual(e.asked.length, 13, 'evicted tile triggers request 13 when asked again');
-
-  const box: Box = [places[0][0] - 0.001, 49.999, places[0][0] + 0.001, 50.001];
-  const shown = (await e.src.area(box)).length;
+  checkEq([[e.src.loaded().length, 4, '4 kept'], [e.src.stationNow(sid('st:de:1:11'), null) !== undefined, true, 'newest kept'], [e.src.stationNow(sid('st:de:1:0'), null), undefined, 'oldest evicted']]);
+  await e.src.station(sid('st:de:1:8'), places[8]); await e.src.station(sid('st:de:1:0'), places[0]);
+  checkEq([[e.src.stationNow(sid('st:de:1:8'), null) !== undefined, true, 'reused kept'], [e.src.stationNow(sid('st:de:1:9'), null), undefined, 'LRU evicted'], [e.asked.length, 13, 'req 13']]);
+  const box: Box = [places[0][0] - 0.001, 49.999, places[0][0] + 0.001, 50.001], shown = (await e.src.area(box)).length;
   for (const [i, ll] of places.entries()) if (i > 0) await e.src.station(sid('st:de:1:' + i), ll);
-  assert.strictEqual(shown, 1, 'active viewport area loaded 1 station');
-  assert.strictEqual(e.src.areaNow(box).complete, true, 'active viewport tiles never evicted');
-  assert.ok(e.src.loaded().length <= 8, 'cache stays bounded alongside pinned viewport');
+  checkEq([[shown, 1, 'viewport loaded 1'], [e.src.areaNow(box).complete, true, 'viewport never evicted'], [e.src.loaded().length <= 8, true, 'cache bounded']]);
 }
 
 {
   const NEW: TileSetInfo = { ...SET, path: '/tiles/platforms/bbbb000011112222' };
   let n = 0;
-  const e = fakeEngine(
-    { [BERLIN_TILE]: 404, [DORF_TILE]: 404, [atUrl(NEW, BERLIN.pos)]: encodeTile([BERLIN]), [atUrl(NEW, DORF.pos)]: encodeTile([DORF]) },
-    { refresh: async () => { n++; e.setSet(NEW); return NEW; } },
-  );
+  const e = fakeEngine({ [BERLIN_TILE]: 404, [DORF_TILE]: 404, [atUrl(NEW, BERLIN.pos)]: encodeTile([BERLIN]), [atUrl(NEW, DORF.pos)]: encodeTile([DORF]) }, { refresh: async () => (++n, e.setSet(NEW), NEW) });
   const [a, b] = await Promise.all([e.src.station(sid(BERLIN.id), BERLIN.pos), e.src.station(sid(DORF.id), DORF.pos)]);
-  assert.strictEqual(a?.id, BERLIN.id, 'Berlin recovered after path rotation');
-  assert.strictEqual(b?.id, DORF.id, 'Dorf recovered after path rotation');
-  assert.strictEqual(n, 1, 'meta refreshed once for concurrent 404s');
-  assert.deepStrictEqual(e.asked.slice().sort(), [BERLIN_TILE, DORF_TILE, atUrl(NEW, BERLIN.pos), atUrl(NEW, DORF.pos)].sort(), 'each tile asked once under old and new path');
-
+  checkEq([[a?.id, BERLIN.id, 'Berlin recovered'], [b?.id, DORF.id, 'Dorf recovered'], [n, 1, 'refreshed once']]);
+  assert.deepStrictEqual(e.asked.slice().sort(), [BERLIN_TILE, DORF_TILE, atUrl(NEW, BERLIN.pos), atUrl(NEW, DORF.pos)].sort(), 'asked old & new');
   const e2 = fakeEngine({ [BERLIN_TILE]: 404 });
-  await assert.rejects(() => e2.src.station(sid(BERLIN.id), BERLIN.pos), 'persistent 404 fails');
-  await assert.rejects(() => e2.src.station(sid(BERLIN.id), BERLIN.pos), 'backed-off 404 fails immediately');
-  assert.strictEqual(e2.asked.length, 1, 'persistent 404 not re-fetched during backoff');
-  assert.strictEqual(e2.refreshed(), 1, 'meta refreshed once on 404');
-  assert.strictEqual(e2.src.stationNow(sid(BERLIN.id), BERLIN.pos), undefined, 'failed tile not cached as empty');
-
+  await assert.rejects(() => e2.src.station(sid(BERLIN.id), BERLIN.pos), '404 fails');
+  await assert.rejects(() => e2.src.station(sid(BERLIN.id), BERLIN.pos), 'backed-off fails');
+  checkEq([[e2.asked.length, 1, 'backoff no refetch'], [e2.refreshed(), 1, 'refreshed once'], [e2.src.stationNow(sid(BERLIN.id), BERLIN.pos), undefined, 'failed not cached']]);
   const e3 = fakeEngine({ [BERLIN_TILE]: 'down', [DORF_TILE]: encodeTile([DORF]) });
-  await assert.rejects(() => e3.src.station(sid(BERLIN.id), BERLIN.pos), 'network failure rejects station');
-  assert.strictEqual((await e3.src.area([DORF.pos[0] - 0.001, DORF.pos[1] - 0.001, DORF.pos[0] + 0.001, DORF.pos[1] + 0.001])).length, 1, 'area returns loaded subset');
-
+  await assert.rejects(() => e3.src.station(sid(BERLIN.id), BERLIN.pos), 'down rejects');
+  assert.strictEqual((await e3.src.area([DORF.pos[0] - 0.001, DORF.pos[1] - 0.001, DORF.pos[0] + 0.001, DORF.pos[1] + 0.001])).length, 1, 'area loaded subset');
   const e4 = fakeEngine({ [BERLIN_TILE]: new Uint8Array([0x0a, 0x7f, 1, 2]) });
-  await assert.rejects(() => e4.src.station(sid(BERLIN.id), BERLIN.pos), 'corrupt tile rejects');
-  assert.strictEqual(e4.src.loaded().length, 0, 'corrupt tile not cached');
-
-  for (const [label, opts] of [['no set listed', { tiles: null }], ['unsupported pf2', { tiles: { ...SET, format: 'pf2' } }], ['missing engine', { engine: () => '' }]] as const) {
+  await assert.rejects(() => e4.src.station(sid(BERLIN.id), BERLIN.pos), 'corrupt rejects');
+  assert.strictEqual(e4.src.loaded().length, 0, 'corrupt not cached');
+  for (const [label, opts] of [['no set', { tiles: null }], ['pf2', { tiles: { ...SET, format: 'pf2' } }], ['no engine', { engine: () => '' }]] as const) {
     const ex = fakeEngine({}, opts);
-    assert.strictEqual(ex.src.covers(sid(BERLIN.id), BERLIN.pos), false, `${label}: covers false`);
-    assert.strictEqual(await ex.src.station(sid(BERLIN.id), BERLIN.pos), null, `${label}: station null`);
-    assert.deepStrictEqual(await ex.src.area([13.3, 52.5, 13.4, 52.6]), [], `${label}: area empty`);
-    assert.strictEqual(ex.asked.length, 0, `${label}: no requests`);
+    checkEq([[ex.src.covers(sid(BERLIN.id), BERLIN.pos), false, `${label}: covers`], [await ex.src.station(sid(BERLIN.id), BERLIN.pos), null, `${label}: station`], [(await ex.src.area([13.3, 52.5, 13.4, 52.6])).length, 0, `${label}: area`], [ex.asked.length, 0, `${label}: no reqs`]]);
   }
-
-  const both = encodeTile([BERLIN, { ...DORF, pos: BERLIN.pos }]);
-  const fetchOf = (tileBytes: Uint8Array): TileSourceHost['fetch'] => async () => ({
-    status: 200, ok: true, arrayBuffer: async () => tileBytes.buffer.slice(tileBytes.byteOffset, tileBytes.byteOffset + tileBytes.byteLength) as ArrayBuffer,
-  });
-  const box: Box = [BERLIN.pos[0] - 0.01, BERLIN.pos[1] - 0.01, BERLIN.pos[0] + 0.01, BERLIN.pos[1] + 0.01];
+  const both = encodeTile([BERLIN, { ...DORF, pos: BERLIN.pos }]), box: Box = [BERLIN.pos[0] - 0.01, BERLIN.pos[1] - 0.01, BERLIN.pos[0] + 0.01, BERLIN.pos[1] + 0.01];
   let fetched = 0;
-  const picky = fakeEngine({}, { fetch: (url, o) => { fetched++; return fetchOf(both)!(url, o); }, take: (st) => st.id !== BERLIN.id }).src;
-  const got = await picky.area(box);
-  assert.deepStrictEqual([...new Set(got.map((s) => s.id))], [DORF.id], 'take filter excludes Berlin from area');
-  assert.strictEqual(await picky.station(sid(BERLIN.id), BERLIN.pos), null, 'take filter excludes Berlin from station()');
-  assert.strictEqual(picky.stationNow(sid(BERLIN.id), BERLIN.pos), null, 'take filter excludes Berlin from stationNow()');
-  const fetchedBefore = fetched;
-  await picky.area(box);
-  assert.strictEqual(picky.areaNow(box).complete, true, 'filtered tile still marks area complete');
-  assert.strictEqual(fetched, fetchedBefore, 'filtered tile not re-fetched');
+  const picky = fakeEngine({}, { fetch: async () => (++fetched, toRes(both)), take: (st) => st.id !== BERLIN.id }).src;
+  const got = await picky.area(box), fetchedBefore = fetched; await picky.area(box);
+  assert.deepStrictEqual([...new Set(got.map((s) => s.id))], [DORF.id], 'take excludes Berlin');
+  checkEq([[await picky.station(sid(BERLIN.id), BERLIN.pos), null, 'take station()'], [picky.stationNow(sid(BERLIN.id), BERLIN.pos), null, 'take stationNow()'], [picky.areaNow(box).complete, true, 'filtered complete'], [fetched, fetchedBefore, 'not re-fetched']]);
 }
 
 // ---- Swiss file as a source ----
 {
-  const data = {
-    date: '2026-12-01',
-    stops: {
-      '8503000': ['Zürich HB', 't', [[853910, 4737790, '3', 300], [853920, 4737800, '4', 300, -1]]],
-      '8507000': ['Bern', 't', [[743902, 4694909, '2', 90], [743913, 4694883, '', null]]],
-      '8591187': ['Zürich, Hallenbad Oerlikon', 'b', [[854361, 4742289, 'A', 10]]],
-    },
-  } as unknown as PlatformData;
-  const pack = unpackPlatforms(packPlatforms(data))!;
-  const index = new PlatformIndex();
-  let loaded: typeof pack | null = null;
-  let started = 0;
-  let done!: () => void;
-  const ready = new Promise<void>((r) => { done = r; });
-  const src = filePlatformSource({ index, pack: () => loaded, start: () => { started++; }, ready });
-  const bern = stationId(8507000)!;
-  const berlinId = stationId('de:11000:900003201')!;
-  const newStop = sid('st:Parentch:1:sloid:99999');
-
-  for (const [id, ll, want, msg] of [
-    [bern, null, true, 'file covers Swiss sloid before load'], [sid('st:8507000'), null, true, 'file covers Swiss UIC id'],
-    [berlinId, [13.37, 52.53], false, 'file does not cover German station'], [sid('st:Parent8014586'), null, false, 'file does not cover German UIC'],
-    [newStop, null, true, 'before load, file claims any Swiss number'],
-  ] as const) assert.strictEqual(src.covers(id, ll), want, msg);
-  assert.strictEqual(src.stationNow(bern, null), undefined, 'before load, stationNow is undefined');
-  assert.deepStrictEqual(src.areaNow([7, 46, 8, 47]), { stations: [], complete: false }, 'before load, areaNow incomplete');
-  assert.strictEqual(started, 0, 'inspection before load starts nothing');
-
-  const asked = src.station(bern, null);
-  assert.strictEqual(started, 1, 'station() starts lazy file load');
-  let told = 0;
-  src.onLoaded(() => told++);
-  index.load(pack);
-  loaded = pack;
-  done();
-  const st = await asked;
-
-  for (const [got, want, msg] of [
-    [st?.id, 'st:Parentch:1:sloid:7000', 'file source canonical Swiss id'], [st?.name, 'Bern', 'file source station name'],
-    [st?.mode, 'train', 'file source station mode'], [st?.edges.length, 2, 'file source edge count'],
-    [st?.edges[0].ref, '2', 'file source edge ref'], [st?.edges[0].bearing, 90, 'file source edge bearing'],
-    [st?.edges, index.get('8507000')!.edges, 'edges share identity with PlatformIndex'],
-    [src.stationNow(bern, null), st, 'stationNow returns cached SourceStation'],
-    [told, 1, 'onLoaded fires once when file resolves'], [src.stationNow(newStop, null), null, 'unknown Swiss stop returns null after load'],
-    [await src.station(berlinId, null), null, 'German stop returns null from file'],
-  ] as const) assert.strictEqual(got, want, msg);
-  assert.ok(Math.abs(st!.ll[0] - 7.439075) < 1e-6, 'station centre is midpoint of edges');
-
-  const zh = await src.area([8.5, 47.3, 8.6, 47.5]);
-  assert.deepStrictEqual(zh.map((s) => s.name), ['Zürich HB', 'Zürich, Hallenbad Oerlikon'], 'area returns stops in file order');
-  assert.strictEqual(src.areaNow([8.5, 47.3, 8.6, 47.5]).complete, true, 'areaNow complete after load');
-  assert.deepStrictEqual(edgesIn(pack, [743000, 4694000, 744000, 4695000]), [2, 3], 'edgesIn Bern indices');
-  for (const [box, want, msg] of [
-    [[743000, 4694000, 744000, 4695000], true, 'anyEdgeIn Bern'],
-    [[1336000, 5252000, 1338000, 5253000], false, 'anyEdgeIn not Berlin'],
-    [[743000, 4695000, 744000, 4696000], false, 'anyEdgeIn not adjacent cell'],
-  ] as const) assert.strictEqual(anyEdgeIn(pack, box), want, msg);
-
-  const tiles = fakeEngine({}).src;
-  assert.strictEqual(src.covers(newStop, null), false, 'after load, file stops claiming missing Swiss stop');
-  for (const [srcs, id, ll, want, msg] of [
-    [[src], bern, [7.44, 46.95], 'file', 'file alone serves Bern'],
-    [[src], berlinId, [13.37, 52.53], undefined, 'file alone returns null for Berlin'],
-    [[src, tiles], bern, [7.44, 46.95], 'file', 'file wins over tiles for Bern'],
-    [[src, tiles], bern, null, 'file', 'file serves Bern without coords'],
-    [[src, tiles], stationId(8503000)!, [8.54, 47.38], 'file', 'file serves Zürich HB'],
-    [[src, tiles], berlinId, [13.37, 52.53], 'tiles', 'tiles serve Berlin'],
-    [[src, tiles], sid('st:Parent8014586'), [9.177, 47.659], 'tiles', 'tiles serve Konstanz'],
-    [[src, tiles], newStop, [7.5, 46.9], 'tiles', 'newer Swiss stop falls through to tiles'],
-    [[src], newStop, [7.5, 46.9], undefined, 'newer Swiss stop has no source without tiles'],
-  ] as const) assert.strictEqual(sourceFor(srcs, id, ll)?.kind, want, msg);
+  const data = { date: '2026-12-01', stops: { '8503000': ['Zürich HB', 't', [[853910, 4737790, '3', 300], [853920, 4737800, '4', 300, -1]]], '8507000': ['Bern', 't', [[743902, 4694909, '2', 90], [743913, 4694883, '', null]]], '8591187': ['Zürich, Hallenbad Oerlikon', 'b', [[854361, 4742289, 'A', 10]]] } } as unknown as PlatformData;
+  const pack = unpackPlatforms(packPlatforms(data))!, index = new PlatformIndex();
+  let loaded: typeof pack | null = null, started = 0, told = 0, done!: () => void;
+  const src = filePlatformSource({ index, pack: () => loaded, start: () => { started++; }, ready: new Promise<void>((r) => { done = r; }) });
+  const bern = stationId(8507000)!, berlinId = stationId('de:11000:900003201')!, newStop = sid('st:Parentch:1:sloid:99999');
+  checkFnN((id: StationId, ll: [number, number] | null) => src.covers(id, ll), [[[bern, null], true], [[sid('st:8507000'), null], true], [[berlinId, [13.37, 52.53]], false], [[sid('st:Parent8014586'), null], false], [[newStop, null], true]], 'file.covers before load');
+  checkEq([[src.stationNow(bern, null), undefined, 'stationNow before load'], [started, 0, 'no load started']]);
+  assert.deepStrictEqual(src.areaNow([7, 46, 8, 47]), { stations: [], complete: false }, 'areaNow incomplete');
+  const asked = src.station(bern, null); src.onLoaded(() => told++); index.load(pack); loaded = pack; done();
+  const st = await asked, tiles = fakeEngine({}).src;
+  checkEq([
+    [started, 1, 'lazy load'], [st?.id, 'st:Parentch:1:sloid:7000', 'Swiss id'], [st?.name, 'Bern', 'name'], [st?.mode, 'train', 'mode'],
+    [st?.edges.length, 2, 'edge count'], [st?.edges[0].ref, '2', 'edge ref'], [st?.edges[0].bearing, 90, 'bearing'],
+    [st?.edges, index.get('8507000')!.edges, 'edges identity'], [src.stationNow(bern, null), st, 'stationNow cached'], [told, 1, 'onLoaded'],
+    [src.stationNow(newStop, null), null, 'unknown Swiss'], [await src.station(berlinId, null), null, 'DE null'],
+    [Math.abs(st!.ll[0] - 7.439075) < 1e-6, true, 'centre midpoint'], [src.areaNow([8.5, 47.3, 8.6, 47.5]).complete, true, 'areaNow complete'], [src.covers(newStop, null), false, 'stops claiming missing'],
+  ]);
+  checkFn((b: [number, number, number, number]) => anyEdgeIn(pack, b), [[[743000, 4694000, 744000, 4695000], true], [[1336000, 5252000, 1338000, 5253000], false], [[743000, 4695000, 744000, 4696000], false]], 'anyEdgeIn');
+  checkFnN((s: PlatformSource[], id: StationId, ll: [number, number] | null) => sourceFor(s, id, ll)?.kind, [
+    [[[src], bern, [7.44, 46.95]], 'file'], [[[src], berlinId, [13.37, 52.53]], undefined], [[[src, tiles], bern, [7.44, 46.95]], 'file'],
+    [[[src, tiles], bern, null], 'file'], [[[src, tiles], stationId(8503000)!, [8.54, 47.38]], 'file'], [[[src, tiles], berlinId, [13.37, 52.53]], 'tiles'],
+    [[[src, tiles], sid('st:Parent8014586'), [9.177, 47.659]], 'tiles'], [[[src, tiles], newStop, [7.5, 46.9]], 'tiles'], [[[src], newStop, [7.5, 46.9]], undefined],
+  ], 'sourceFor');
+  checkDeep([[(await src.area([8.5, 47.3, 8.6, 47.5])).map((s) => s.name), ['Zürich HB', 'Zürich, Hallenbad Oerlikon'], 'area order'], [edgesIn(pack, [743000, 4694000, 744000, 4695000]), [2, 3], 'edgesIn Bern']]);
 }
 
 // ---- dotEdges, edgeNamed, edge modes, Chur fixture ----
 {
-  const P = (label: string, sectors: string, lng: number, extra: Partial<InEdge> = {}): InEdge =>
-    ({ id: `q:${label}:${sectors}`, label, sectors, pos: [lng, 47.05], precision: PRECISION.EDGE, ...extra });
+  const P = (label: string, sectors: string, lng: number, extra: Partial<InEdge> = {}): InEdge => ({ id: `q:${label}:${sectors}`, label, sectors, pos: [lng, 47.05], precision: PRECISION.EDGE, ...extra });
   const [st] = platformTileStations(encodeTile([{
     id: 'st:x:1', name: 'X', pos: [8.31, 47.05], modes: [1],
-    edges: [
-      P('3', 'B', 8.3101), P('3', '', 8.31), P('3', 'B-D', 8.3102), P('4', 'AB', 8.311), P('4', 'CD', 8.3111),
-      P('41/42', '', 8.312), P('41', '', 8.313), P('A', '', 8.314, { id: 'a1' }), P('A', '', 8.315, { id: 'a2' }),
-      P('', '', 8.316, { id: 'n1' }), P('', '', 8.3161, { id: 'n2' }), P('18', '', 8.31, { precision: PRECISION.EDGE_AT_STATION }),
-      { id: 'whole', pos: [8.31, 47.05], precision: PRECISION.STATION },
-    ],
+    edges: [P('3', 'B', 8.3101), P('3', '', 8.31), P('3', 'B-D', 8.3102), P('4', 'AB', 8.311), P('4', 'CD', 8.3111), P('41/42', '', 8.312), P('41', '', 8.313), P('A', '', 8.314, { id: 'a1' }), P('A', '', 8.315, { id: 'a2' }), P('', '', 8.316, { id: 'n1' }), P('', '', 8.3161, { id: 'n2' }), P('18', '', 8.31, { precision: PRECISION.EDGE_AT_STATION }), { id: 'whole', pos: [8.31, 47.05], precision: PRECISION.STATION }],
   }]));
-  const dots = dotEdges(st.edges);
-  assert.deepStrictEqual(dots.map((d) => [d.edge.ref, d.edge.sectors ?? '']), [['3', ''], ['4', 'AB'], ['41/42', ''], ['41', ''], ['A', ''], ['A', ''], ['', ''], ['', '']], 'one dot per track in order');
-  assert.deepStrictEqual(dots[0].ids, ['q:3:B', 'q:3:', 'q:3:B-D'], 'track 3 dot holds all sector ids');
-  assert.deepStrictEqual(dots[1].ids, ['q:4:AB', 'q:4:CD'], 'track 4 dot holds both sector ids');
-  assert.strictEqual(dots[0].edge.ll[0], 8.31, 'track 3 dot placed at whole track');
-  assert.strictEqual(dots.filter((d) => d.edge.ref === 'A').length, 2, 'non-sector duplicate ref A gets two dots');
-  assert.strictEqual(dots.filter((d) => !d.edge.ref).length, 2, 'unnamed edges each get a dot');
-  assert.strictEqual(dots.some((d) => d.edge.ref === '18'), false, 'EDGE_AT_STATION track 18 produces no dot');
-  assert.strictEqual(st.edges.some((e) => e.ref === '18' && e.placed === false), true, 'track 18 keeps placed === false');
-
-  for (const [name, want, msg] of [
-    ['41/42', 'q:41/42:', 'exact match for 41/42'], ['41', 'q:41:', 'exact match for 41 distinct from 41/42'],
-    [' 41/42 ', 'q:41/42:', 'trimmed exact match for 41/42'], ['3', 'q:3:', 'track 3 resolves to whole track over sector'],
-    ['Gleis 3', 'q:3:', 'key fallback matches Gleis 3'], ['4', 'q:4:AB', 'track 4 resolves to first sector'],
-  ] as const) assert.strictEqual(edgeNamed(st, name)?.id, want, msg);
-  assert.strictEqual(edgeNamed(st, '18'), null, 'unplaced track 18 returns exact null');
-  assert.strictEqual(edgeNamed(st, '99'), null, 'unknown track 99 returns exact null');
-
-  const [withModes] = readPlatformTile(encodeTile([{ id: 'st:x:2', pos: [8, 47], edges: [{ id: 'm', pos: [8, 47], modes: [1, 4] }] }]));
-  assert.deepStrictEqual(withModes.edges[0].modes, [1, 4], 'edge own modes (field 10) decoded');
-
-  const churBytes = new Uint8Array(fs.readFileSync(new URL('./fixtures/platforms-12-2156-1443.pf1', import.meta.url)));
-  const churRaw = readPlatformTile(churBytes);
-  const churStations = platformTileStations(churBytes);
+  const dots = dotEdges(st.edges), churBytes = new Uint8Array(fs.readFileSync(new URL('./fixtures/platforms-12-2156-1443.pf1', import.meta.url)));
+  const churRaw = readPlatformTile(churBytes), churStations = platformTileStations(churBytes);
   const countEdges = (f: (e: (typeof churRaw)[0]['edges'][0]) => unknown) => churRaw.reduce((n, s) => n + s.edges.filter(f).length, 0);
-  const chur = churStations.find((s) => s.id === 'st:Parentch:1:sloid:9000')!;
-  const churDots = dotEdges(chur.edges);
-  for (const [got, want, msg] of [
-    [churRaw.length, 97, 'Chur tile has 97 stations'], [countEdges(() => true), 233, 'Chur tile has 233 raw boarding points'],
-    [churStations.reduce((n, s) => n + s.edges.length, 0), 182, 'Chur tile has 182 converted edges'],
-    [countEdges((e) => e.sectors), 7, 'Chur tile has 7 sector parts'], [countEdges((e) => e.level != null), 29, 'Chur tile has 29 edges with floor level'],
-    [countEdges((e) => e.bearing != null), 96, 'Chur tile has 96 edges with bearing'],
-    [countEdges((e) => e.sloid), 233, 'all 233 Chur boarding points have sloid'], [countEdges((e) => e.modes.length), 233, 'all 233 Chur boarding points have modes'],
-    [chur.name, 'Chur', 'Chur station name'], [chur.mode, 'train', 'Chur station mode'], [chur.edges.length, 19, 'Chur has 19 edges'],
-    [chur.edges[0].id, 'ch:1:sloid:9000:1:1', 'Chur first edge id'], [chur.edges[0].ref, '1', 'Chur first edge ref'],
-    [chur.edges[0].registry, 'ch:1:sloid:9000:1:1', 'Chur first edge registry'], [chur.edges[0].source, 'atlas', 'Chur first edge source'],
-    [churDots.every((d) => !d.edge.sectors), true, 'no Chur dot is sector-only'],
-    [churDots.find((d) => d.edge.ref === '11')!.ids.length, 4, 'Chur track 11 covers 4 sector parts'],
-    [edgeNamed(chur, '12')?.id, 'ch:1:sloid:9000:6:12', 'Chur track 12 resolves to whole track'],
-    [new Set(churRaw.flatMap((s) => s.edges.map((e) => e.precision))).size, 3, 'Chur exercises all 3 precisions'],
-    [churStations.some((s) => !s.edges.length), true, 'Chur includes 0-edge stations'],
-    [churStations.some((s) => s.mode === 'bus'), true, 'Chur includes bus stations'],
-    [churStations.some((s) => s.mode === 'cable'), true, 'Chur includes cable stations'],
-  ] as const) assert.strictEqual(got, want, msg);
-  assert.deepStrictEqual(churDots.map((d) => d.edge.ref), ['1', '2', '4', '5', '7', '8', '10', '9', '11', '12', '13', '14'], 'Chur 12 track dots');
+  const chur = churStations.find((s) => s.id === 'st:Parentch:1:sloid:9000')!, churDots = dotEdges(chur.edges);
+  const [withModes] = readPlatformTile(encodeTile([{ id: 'st:x:2', pos: [8, 47], edges: [{ id: 'm', pos: [8, 47], modes: [1, 4] }] }]));
+  checkFn((name: string) => edgeNamed(st, name)?.id ?? null, [['41/42', 'q:41/42:'], ['41', 'q:41:'], [' 41/42 ', 'q:41/42:'], ['3', 'q:3:'], ['Gleis 3', 'q:3:'], ['4', 'q:4:AB'], ['18', null], ['99', null]], 'edgeNamed');
+  checkDeep([
+    [dots.map((d) => [d.edge.ref, d.edge.sectors ?? '']), [['3', ''], ['4', 'AB'], ['41/42', ''], ['41', ''], ['A', ''], ['A', ''], ['', ''], ['', '']], 'one dot per track'],
+    [dots[0].ids, ['q:3:B', 'q:3:', 'q:3:B-D'], 'track 3 sector ids'], [dots[1].ids, ['q:4:AB', 'q:4:CD'], 'track 4 sector ids'],
+    [withModes.edges[0].modes, [1, 4], 'edge own modes'], [churDots.map((d) => d.edge.ref), ['1', '2', '4', '5', '7', '8', '10', '9', '11', '12', '13', '14'], 'Chur 12 dots'],
+    [[churRaw.length, countEdges(() => true), churStations.reduce((n, s) => n + s.edges.length, 0), countEdges((e) => e.sectors), countEdges((e) => e.level != null), countEdges((e) => e.bearing != null), countEdges((e) => e.sloid), countEdges((e) => e.modes.length)], [97, 233, 182, 7, 29, 96, 233, 233], 'Chur counts'],
+    [[chur.name, chur.mode, chur.edges.length, chur.edges[0].id, chur.edges[0].ref, chur.edges[0].registry, chur.edges[0].source], ['Chur', 'train', 19, 'ch:1:sloid:9000:1:1', '1', 'ch:1:sloid:9000:1:1', 'atlas'], 'Chur first edge'],
+  ]);
+  checkEq([
+    [dots[0].edge.ll[0], 8.31, 'track 3 at whole track'], [dots.filter((d) => d.edge.ref === 'A').length, 2, 'two A dots'], [dots.filter((d) => !d.edge.ref).length, 2, 'two unnamed'],
+    [dots.some((d) => d.edge.ref === '18'), false, 'unplaced 18 omitted'], [st.edges.some((e) => e.ref === '18' && e.placed === false), true, '18 placed=false'],
+    [churDots.every((d) => !d.edge.sectors), true, 'no Chur sector-only'], [churDots.find((d) => d.edge.ref === '11')!.ids.length, 4, 'Chur 11 has 4 sectors'],
+    [edgeNamed(chur, '12')?.id, 'ch:1:sloid:9000:6:12', 'Chur 12'], [new Set(churRaw.flatMap((s) => s.edges.map((e) => e.precision))).size, 3, '3 precisions'],
+    [churStations.some((s) => !s.edges.length) && churStations.some((s) => s.mode === 'bus') && churStations.some((s) => s.mode === 'cable'), true, 'Chur covers 0-edge/bus/cable'],
+  ]);
 }
 
 // ---- platformKey & platformWordOf ----
 {
-  const keyCases: readonly [string, string][] = [
-    ['', ''], ['7A-D', '7'], ['Kante H', 'H'], ['K1', 'K1'], ['–', ''], ['Gleis 12', '12'], ['Gl. 3', '3'], ['Perron 2', '2'],
-    ['Voie 4', '4'], ['Binario 5', '5'], ['Steg 1', '1'], ['Bahnsteig 5', '5'], ['Bstg. 3', '3'], ['Bstg 3', '3'],
-    ['Steig B', 'B'], ['Bussteig 4', '4'], ['Steig 12a', '12'], ['Steigerweg', 'STEIGERWEG'],
-  ];
-  for (const [ref, want] of keyCases) assert.strictEqual(platformKey(ref), want, `platformKey(${JSON.stringify(ref)})`);
-
+  checkFn(platformKey, [
+    ['', ''], ['7A-D', '7'], ['Kante H', 'H'], ['K1', 'K1'], ['–', ''], ['Gleis 12', '12'], ['Gl. 3', '3'], ['Perron 2', '2'], ['Voie 4', '4'],
+    ['Binario 5', '5'], ['Steg 1', '1'], ['Bahnsteig 5', '5'], ['Bstg. 3', '3'], ['Bstg 3', '3'], ['Steig B', 'B'], ['Bussteig 4', '4'], ['Steig 12a', '12'], ['Steigerweg', 'STEIGERWEG'],
+  ], 'platformKey');
   const BY_KIND: Record<VehicleKind, string> = { train: 'Platform', cable: 'Platform', boat: 'Pier', tram: 'Bay', bus: 'Bay' };
   for (const kind of Object.keys(BY_KIND) as VehicleKind[]) {
-    assert.strictEqual(kindWord(kind), BY_KIND[kind], `kindWord(${kind})`);
-    assert.strictEqual(platformWordOf({ noun: QuayNoun.TRACK }, kind).word, 'Platform', `TRACK -> Platform (${kind})`);
-    assert.strictEqual(platformWordOf({ noun: QuayNoun.BAY }, kind).word, 'Bay', `BAY -> Bay (${kind})`);
-    assert.strictEqual(platformWordOf({ noun: QuayNoun.PIER }, kind).word, 'Pier', `PIER -> Pier (${kind})`);
-    for (const [label, quay] of [['null', null], ['undefined', undefined], ['empty', {}], ['UNSPECIFIED', { noun: QuayNoun.UNSPECIFIED }], ['STOP', { noun: QuayNoun.STOP }], ['EDGE', { noun: QuayNoun.EDGE }]] as const) {
-      assert.strictEqual(platformWordOf(quay, kind).word, BY_KIND[kind], `${label} falls back to kindWord(${kind})`);
-    }
+    checkEq([[kindWord(kind), BY_KIND[kind], `kindWord(${kind})`], [platformWordOf({ noun: QuayNoun.TRACK }, kind).word, 'Platform', `TRACK(${kind})`], [platformWordOf({ noun: QuayNoun.BAY }, kind).word, 'Bay', `BAY(${kind})`], [platformWordOf({ noun: QuayNoun.PIER }, kind).word, 'Pier', `PIER(${kind})`]]);
+    for (const q of [null, undefined, {}, { noun: QuayNoun.UNSPECIFIED }, { noun: QuayNoun.STOP }, { noun: QuayNoun.EDGE }]) assert.strictEqual(platformWordOf(q, kind).word, BY_KIND[kind], `fallback(${kind})`);
   }
-  const seenCases: readonly [string, string, QuayNoun, string, string][] = [
-    ['Wien Hbf U1', 'U', QuayNoun.TRACK, 'Platform', 'Bay'], ['München Marienplatz U6', 'U', QuayNoun.TRACK, 'Platform', 'Bay'],
-    ['Renens VD M1', 'M', QuayNoun.TRACK, 'Platform', 'Bay'], ['Zürich Hegibachplatz tram 4/5', 'T', QuayNoun.TRACK, 'Platform', 'Bay'],
-    ['Bern Zytglogge tram 6', 'T', QuayNoun.BAY, 'Bay', 'Bay'], ['Zürich Stadelhofen tram 4', 'T', QuayNoun.BAY, 'Bay', 'Bay'],
-    ['Berlin Hbf RE 1', 'RE', QuayNoun.TRACK, 'Platform', 'Platform'], ['Basel Bad Bf RE 7', 'RE', QuayNoun.TRACK, 'Platform', 'Platform'],
-    ['Zürich Bürkliplatz boat', 'BAT', QuayNoun.PIER, 'Pier', 'Pier'], ['Konstanz Bahnhof Swiss train', 'S', QuayNoun.STOP, 'Platform', 'Platform'],
-    ['Bern Bahnhof bus 10', 'B', QuayNoun.BAY, 'Bay', 'Bay'],
-  ];
-  for (const [where, category, noun, word, before] of seenCases) {
-    const mode = categoryMode(category);
-    assert.strictEqual(platformWordOf({ noun }, mode).word, word, `${where}: quay word`);
-    assert.strictEqual(kindWord(mode), before, `${where}: category-only word`);
-  }
-  for (const [q, kind, ov, want, msg] of [
-    [{ noun: QuayNoun.TRACK, stationId: 'st:Parentch:1:sloid:7000' }, 'train', undefined, 'ch', 'Swiss stationId country'],
-    [{ noun: QuayNoun.TRACK, stationId: 'st:de:11000:900003201' }, 'train', undefined, 'de', 'German stationId country'],
-    [{ noun: QuayNoun.BAY, stationId: 'st:at:49:1349' }, 'bus', undefined, 'at', 'Austrian bus stationId country'],
-    [{ noun: QuayNoun.BAY, sloid: 'ch:1:sloid:7000:1:1' }, 'bus', undefined, 'ch', 'Swiss bus sloid country'],
-    [{ noun: QuayNoun.TRACK }, 'train', undefined, null, 'missing station/sloid gives null country'],
-    [null, 'train', undefined, null, 'null quay gives null country'],
-    [{ noun: QuayNoun.TRACK }, 'train', 'at', 'at', 'caller country override'],
-  ] as const) assert.strictEqual(platformWordOf(q, kind, ov).country, want, msg);
+  for (const [where, cat, noun, word, before] of [
+    ['Wien U1', 'U', QuayNoun.TRACK, 'Platform', 'Bay'], ['München U6', 'U', QuayNoun.TRACK, 'Platform', 'Bay'], ['Renens M1', 'M', QuayNoun.TRACK, 'Platform', 'Bay'],
+    ['Zürich tram 4/5', 'T', QuayNoun.TRACK, 'Platform', 'Bay'], ['Bern tram 6', 'T', QuayNoun.BAY, 'Bay', 'Bay'], ['Zürich tram 4', 'T', QuayNoun.BAY, 'Bay', 'Bay'],
+    ['Berlin RE 1', 'RE', QuayNoun.TRACK, 'Platform', 'Platform'], ['Basel Bad RE 7', 'RE', QuayNoun.TRACK, 'Platform', 'Platform'],
+    ['Zürich boat', 'BAT', QuayNoun.PIER, 'Pier', 'Pier'], ['Konstanz S', 'S', QuayNoun.STOP, 'Platform', 'Platform'], ['Bern bus 10', 'B', QuayNoun.BAY, 'Bay', 'Bay'],
+  ] as const) { const m = categoryMode(cat); checkEq([[platformWordOf({ noun }, m).word, word, `${where}: quay`], [kindWord(m), before, `${where}: kind`]]); }
+  checkFnN((q: Parameters<typeof platformWordOf>[0], k: VehicleKind, ov?: string | null) => platformWordOf(q, k, ov).country, [
+    [[{ noun: QuayNoun.TRACK, stationId: 'st:Parentch:1:sloid:7000' }, 'train'], 'ch'], [[{ noun: QuayNoun.TRACK, stationId: 'st:de:11000:900003201' }, 'train'], 'de'],
+    [[{ noun: QuayNoun.BAY, stationId: 'st:at:49:1349' }, 'bus'], 'at'], [[{ noun: QuayNoun.BAY, sloid: 'ch:1:sloid:7000:1:1' }, 'bus'], 'ch'],
+    [[{ noun: QuayNoun.TRACK }, 'train'], null], [[null, 'train'], null], [[{ noun: QuayNoun.TRACK }, 'train', 'at'], 'at'],
+  ], 'platformWordOf.country');
 }
 
 console.log('platforms: ok');

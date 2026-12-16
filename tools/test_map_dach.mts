@@ -9,272 +9,140 @@ import { OUTSIDE_PREFIX, hiddenInDark, makeDarkStyle, swissId } from '../src/map
 import { coverageBounds, inCoverage, mapLimits, metaRegions, onRegions, regions, swissOnly } from '../src/regions.ts';
 import { cleanLocation } from '../src/map-start.ts';
 import { tileOf } from '../src/geo.ts';
-
-function varint(n: number): number[] {
-  const out: number[] = [];
-  while (n > 127) { out.push((n & 127) | 128); n = Math.floor(n / 128); }
-  out.push(n);
-  return out;
-}
-const field = (f: number, bytes: number[]) => [...varint((f << 3) | 2), ...varint(bytes.length), ...bytes];
-const str = (s: string) => [...new TextEncoder().encode(s)];
-const zigzag = (n: number) => (n << 1) ^ (n >> 31);
-function geom(pts: [number, number][], close: boolean, from: [number, number] = [0, 0]): number[] {
-  const out = [...varint((1 << 3) | 1), ...varint(zigzag(pts[0][0] - from[0])), ...varint(zigzag(pts[0][1] - from[1]))];
-  if (pts.length > 1) out.push(...varint(((pts.length - 1) << 3) | 2));
-  for (let i = 1; i < pts.length; i++) out.push(...varint(zigzag(pts[i][0] - pts[i - 1][0])), ...varint(zigzag(pts[i][1] - pts[i - 1][1])));
-  return close ? [...out, ...varint((1 << 3) | 7)] : out;
-}
+import { checkDeep, checkEq, checkFn, checkFnN, mkReg, mvtField as field, mvtGeom as geom, mvtStr as str, mvtVarint as varint } from './dach-test-helpers.mts';
 
 // ---- map border, zooms, allInside, sidesIn, baseRequests, outsideTiles ----
-const IN: Record<string, [number, number]> = {
-  Bern: [7.4474, 46.948], 'Zürich HB': [8.5402, 47.3782], Luzern: [8.31, 47.05], Vaduz: [9.521, 47.141],
-  Lausanne: [6.63, 46.52], Chur: [9.53, 46.85], Bellinzona: [9.02, 46.19], Sion: [7.36, 46.23], Winterthur: [8.72, 47.5],
-};
-const OUT: Record<string, [number, number]> = {
-  Berlin: [13.405, 52.52], Wien: [16.373, 48.208], 'München': [11.575, 48.137], Hamburg: [9.993, 53.551],
-  Innsbruck: [11.4, 47.26], 'Freiburg im Breisgau': [7.85, 47.995], Stuttgart: [9.18, 48.78], Milano: [9.19, 45.46],
-  Lyon: [4.83, 45.76], Friedrichshafen: [9.48, 47.65], Dornbirn: [9.74, 47.41], Como: [9.085, 45.81], Annecy: [6.13, 45.9], Singen: [8.84, 47.76],
-};
-const EDGE: Record<string, [number, number]> = {
-  'Kreuzlingen/Konstanz': [9.173, 47.657], 'Basel Badischer Bahnhof': [7.607, 47.567], Chiasso: [9.03, 45.832],
-  'Büsingen (German enclave)': [8.69, 47.697], "Campione d'Italia (Italian enclave)": [8.971, 45.968],
-  'St. Margrethen': [9.63, 47.452], 'Le Locle–Col-des-Roches': [6.72, 47.05],
-};
+const IN: Record<string, [number, number]> = { Bern: [7.4474, 46.948], 'Zürich HB': [8.5402, 47.3782], Luzern: [8.31, 47.05], Vaduz: [9.521, 47.141], Lausanne: [6.63, 46.52], Chur: [9.53, 46.85], Bellinzona: [9.02, 46.19], Sion: [7.36, 46.23], Winterthur: [8.72, 47.5] };
+const OUT: Record<string, [number, number]> = { Berlin: [13.405, 52.52], Wien: [16.373, 48.208], 'München': [11.575, 48.137], Hamburg: [9.993, 53.551], Innsbruck: [11.4, 47.26], 'Freiburg im Breisgau': [7.85, 47.995], Stuttgart: [9.18, 48.78], Milano: [9.19, 45.46], Lyon: [4.83, 45.76], Friedrichshafen: [9.48, 47.65], Dornbirn: [9.74, 47.41], Como: [9.085, 45.81], Annecy: [6.13, 45.9], Singen: [8.84, 47.76] };
+const EDGE: Record<string, [number, number]> = { 'Kreuzlingen/Konstanz': [9.173, 47.657], 'Basel Badischer Bahnhof': [7.607, 47.567], Chiasso: [9.03, 45.832], 'Büsingen (German enclave)': [8.69, 47.697], "Campione d'Italia (Italian enclave)": [8.971, 45.968], 'St. Margrethen': [9.63, 47.452], 'Le Locle–Col-des-Roches': [6.72, 47.05] };
 const PARIS: [number, number] = [2.35, 48.86];
 
-for (const [name, ll] of Object.entries(IN)) assert.strictEqual(sideAt(ll), 'in', `${name} is inside`);
-for (const [name, ll] of Object.entries(OUT)) assert.strictEqual(sideAt(ll), 'out', `${name} is outside`);
-for (const [name, ll] of Object.entries(EDGE)) assert.strictEqual(sideAt(ll), 'edge', `${name} is on the border`);
-
-const [bx, by] = tileOf(IN.Bern, 14);
-const [kx, ky] = tileOf(EDGE['Kreuzlingen/Konstanz'], 14);
-const [ox, oy] = tileOf(OUT.Berlin, 14);
-const [mx, my] = tileOf(OUT['München'], 14);
-
-for (const [z, x, y, want, msg] of [
-  [15, bx * 2 + 1, by * 2, 'in', 'Bern zoom-15 child tile inside'], [18, bx * 16 + 5, by * 16 + 9, 'in', 'Bern zoom-18 child tile inside'],
-  [13, bx >> 1, by >> 1, 'in', 'Bern zoom-13 tile inside'], [11, bx >> 3, by >> 3, 'in', 'Bern zoom-11 tile inside'],
-  [6, 33, 22, 'edge', 'coarse zoom-6 Switzerland tile is edge'], [3, 4, 2, 'edge', 'coarse zoom-3 Switzerland tile is edge'],
-  [0, 0, 0, 'edge', 'zoom-0 world tile is edge'], [12, kx >> 2, ky >> 2, 'edge', 'Konstanz zoom-12 tile is edge'],
-  [10, kx >> 4, ky >> 4, 'edge', 'Konstanz zoom-10 tile is edge'], [6, 34, 21, 'out', 'Berlin zoom-6 tile is outside'],
-  [8, 137, 83, 'out', 'Berlin zoom-8 tile is outside'], [10, 550, 335, 'out', 'Berlin zoom-10 tile is outside'],
-] as const) assert.strictEqual(tileSide(z, x, y), want, msg);
-
+for (const [side, pts] of [['in', IN], ['out', OUT], ['edge', EDGE]] as const) for (const [name, ll] of Object.entries(pts)) assert.strictEqual(sideAt(ll), side, `${name} is ${side}`);
+const [bx, by] = tileOf(IN.Bern, 14), [kx, ky] = tileOf(EDGE['Kreuzlingen/Konstanz'], 14), [ox, oy] = tileOf(OUT.Berlin, 14), [mx, my] = tileOf(OUT['München'], 14);
+const [x0, y0, x1, y1] = swissTileBox(12);
+checkFnN(tileSide, [
+  [[15, bx * 2 + 1, by * 2], 'in'], [[18, bx * 16 + 5, by * 16 + 9], 'in'], [[13, bx >> 1, by >> 1], 'in'], [[11, bx >> 3, by >> 3], 'in'],
+  [[6, 33, 22], 'edge'], [[3, 4, 2], 'edge'], [[0, 0, 0], 'edge'], [[12, kx >> 2, ky >> 2], 'edge'], [[10, kx >> 4, ky >> 4], 'edge'],
+  [[6, 34, 21], 'out'], [[8, 137, 83], 'out'], [[10, 550, 335], 'out'], [[12, x0 - 1, y0], 'out'], [[12, x1 + 1, y1], 'out'], [[14, 0, 0], 'out'],
+], 'tileSide');
 {
-  const [x0, y0, x1, y1] = swissTileBox(12);
   let wrong = 0;
   const sides = { in: 0, out: 0, edge: 0 };
-  for (let x = x0 - 1; x <= x1 + 1; x++) {
-    for (let y = y0 - 1; y <= y1 + 1; y++) {
-      const kids = new Set<string>();
-      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) kids.add(tileSide(14, x * 4 + i, y * 4 + j));
-      const want = kids.size > 1 ? 'edge' : [...kids][0];
-      const got = tileSide(12, x, y);
-      sides[got]++;
-      if (got !== want) wrong++;
-    }
+  for (let x = x0 - 1; x <= x1 + 1; x++) for (let y = y0 - 1; y <= y1 + 1; y++) {
+    const kids = new Set<string>();
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) kids.add(tileSide(14, x * 4 + i, y * 4 + j));
+    const got = tileSide(12, x, y);
+    sides[got]++;
+    if (got !== (kids.size > 1 ? 'edge' : [...kids][0])) wrong++;
   }
-  assert.strictEqual(wrong, 0, 'every zoom-12 tile matches its 16 zoom-14 children');
-  assert.ok(sides.in > 600 && sides.edge > 150 && sides.out > 100, 'zoom-12 side counts');
-  assert.strictEqual(tileSide(12, x0 - 1, y0), 'out', 'west of Swiss box is outside');
-  assert.strictEqual(tileSide(12, x1 + 1, y1), 'out', 'east of Swiss box is outside');
-  assert.strictEqual(tileSide(14, 0, 0), 'out', 'origin tile outside table is outside');
+  checkEq([[wrong, 0, 'z12 matches 16 z14 children'], [sides.in > 600 && sides.edge > 150 && sides.out > 100, true, 'z12 side counts']]);
 }
 
 // ---- tileRings, inRings, malformed MVT bytes, inSwissData ----
 {
-  const sq = (a: number, b: number): [number, number][] => [[a, a], [b, a], [b, b], [a, b]];
-  const hole = sq(1000, 2000).reverse();
+  const sq = (a: number, b: number): [number, number][] => [[a, a], [b, a], [b, b], [a, b]], hole = sq(1000, 2000).reverse();
   const fPoly = (v: number, g: number[]) => field(2, [...field(2, [0, v]), 0x18, 3, ...field(4, g)]);
   const otherLayer = field(3, [...field(1, str('water')), ...fPoly(0, geom(sq(0, 10), true)), ...field(3, str('iso_a2')), ...field(4, field(1, str('CH')))]);
-  const adminLayer = field(3, [
-    ...field(1, str('administrative_unit')),
-    ...fPoly(0, [...geom(sq(-128, 3000), true), ...geom(hole, true, [-128, 3000])]),
-    ...fPoly(1, geom(sq(3500, 4000), true)),
-    ...field(3, str('iso_a2')), ...field(4, field(1, str('CH'))), ...field(4, field(1, str('DE'))), 0x28, ...varint(4096),
-  ]);
+  const adminLayer = field(3, [...field(1, str('administrative_unit')), ...fPoly(0, [...geom(sq(-128, 3000), true), ...geom(hole, true, [-128, 3000])]), ...fPoly(1, geom(sq(3500, 4000), true)), ...field(3, str('iso_a2')), ...field(4, field(1, str('CH'))), ...field(4, field(1, str('DE'))), 0x28, ...varint(4096)]);
   const made = tileRings(new Uint8Array([...otherLayer, ...adminLayer]), 'administrative_unit', 'iso_a2', new Set(['CH', 'LI']));
-  assert.strictEqual(made.extent, 4096, 'tileRings reads layer extent');
-  assert.strictEqual(made.rings.length, 2, 'tileRings extracts outer ring and hole');
-  assert.strictEqual(made.rings[0].length, 8, 'outer square ring has 8 coords');
-  assert.strictEqual(made.rings[0][0], -128, 'outer ring keeps negative buffer coord');
-  assert.strictEqual(made.rings[1][0], hole[0][0], 'hole ring starts at expected vertex');
-  for (const [x, y, want, msg] of [
-    [500, 500, true, 'point inside outer ring'], [-50, 10, true, 'point inside negative buffer area'],
-    [1500, 1500, false, 'point inside hole excluded'], [3700, 3700, false, 'DE polygon excluded'], [3200, 100, false, 'point outside polygons excluded'],
-  ] as const) assert.strictEqual(inRings(made.rings, x, y), want, msg);
-  assert.strictEqual(tileRings(new Uint8Array(0), 'administrative_unit', 'iso_a2', new Set(['CH'])).rings.length, 0, 'empty tile yields no rings');
-
-  const malformed = new Uint8Array([0x1a, 0x09, 0x0a, 0x01, 0x78, 0x12, 0x04, 0x12, 0x01, 0x00, 0x03]);
-  assert.deepStrictEqual(tileRings(malformed, 'x', 'k', new Set(['v'])).rings, [], 'malformed tags bytes return no rings without throwing');
-
-  for (const [ll, want, msg] of [
-    [IN.Bern, true, 'Bern in Swiss data'], [IN.Vaduz, true, 'Vaduz in Swiss data'], [OUT.Berlin, false, 'Berlin outside Swiss data'],
-    [OUT.Wien, false, 'Wien outside Swiss data'], [EDGE['Kreuzlingen/Konstanz'], null, 'border returns null before tile load'],
-  ] as const) assert.strictEqual(inSwissData(ll), want, msg);
+  checkFnN((x: number, y: number) => inRings(made.rings, x, y), [[[500, 500], true], [[-50, 10], true], [[1500, 1500], false], [[3700, 3700], false], [[3200, 100], false]], 'inRings');
+  checkFn(inSwissData, [[IN.Bern, true], [IN.Vaduz, true], [OUT.Berlin, false], [OUT.Wien, false], [EDGE['Kreuzlingen/Konstanz'], null]], 'inSwissData');
+  checkEq([
+    [made.extent, 4096, 'extent'], [made.rings.length, 2, 'outer + hole'], [made.rings[0].length, 8, '8 coords'], [made.rings[0][0], -128, 'buffer coord'], [made.rings[1][0], hole[0][0], 'hole start'],
+    [tileRings(new Uint8Array(0), 'administrative_unit', 'iso_a2', new Set(['CH'])).rings.length, 0, 'empty tile'],
+    [tileRings(new Uint8Array([0x1a, 0x09, 0x0a, 0x01, 0x78, 0x12, 0x04, 0x12, 0x01, 0x00, 0x03]), 'x', 'k', new Set(['v'])).rings.length, 0, 'malformed tags'],
+  ]);
 }
 
 // ---- partsOutside line clipping ----
 const half = [[-128, -128, 2048, -128, 2048, 4224, -128, 4224]];
 {
-  const parts = (pts: [number, number][]) => partsOutside(pts, half, 4096, 0, 0, 0);
-  const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
-
-  assert.strictEqual(parts([[-50, 10], [-20, 10], [-5, 12]]).length, 0, 'line wholly inside yields no parts');
-  assert.deepStrictEqual(parts([[5, 10], [20, 10], [50, 12]]), [[[5, 10], [20, 10], [50, 12]]], 'line wholly outside kept');
-  const out = parts([[-30, 10], [-10, 10], [10, 10], [30, 10]]);
-  assert.strictEqual(out.length, 1, 'exiting line yields one part');
-  assert.strictEqual(out[0].length, 3, 'exiting line has 3 vertices');
-  assert.ok(near(out[0][0][0], 0) && near(out[0][0][1], 10), 'exiting line starts on border');
-  assert.strictEqual(out[0][2][0], 30, 'exiting line keeps outside endpoint');
-
-  const back = parts([[30, 10], [10, 10], [-10, 10], [-30, 20], [-10, 30], [10, 30], [40, 30]]);
-  assert.strictEqual(back.length, 2, 're-exiting line yields two parts');
-  assert.strictEqual(back[0].length, 3, 'first clipped section has 3 vertices');
-  assert.ok(near(back[0].at(-1)![0], 0), 'first section ends on border');
-  assert.strictEqual(back[1].length, 3, 'second clipped section has 3 vertices');
-  assert.ok(near(back[1][0][0], 0) && near(back[1][0][1], 30), 'second section starts on border');
-  assert.strictEqual(parts([[10, 10]]).length, 0, 'single point yields no parts');
-  assert.strictEqual(parts([]).length, 0, 'empty line yields no parts');
+  const parts = (pts: [number, number][]) => partsOutside(pts, half, 4096, 0, 0, 0), near = (a: number, b: number) => Math.abs(a - b) < 0.01;
+  const out = parts([[-30, 10], [-10, 10], [10, 10], [30, 10]]), back = parts([[30, 10], [10, 10], [-10, 10], [-30, 20], [-10, 30], [10, 30], [40, 30]]);
+  assert.deepStrictEqual(parts([[5, 10], [20, 10], [50, 12]]), [[[5, 10], [20, 10], [50, 12]]], 'wholly outside kept');
+  checkEq([
+    [parts([[-50, 10], [-20, 10], [-5, 12]]).length, 0, 'wholly inside'], [out.length, 1, 'exiting 1 part'], [out[0].length, 3, 'exiting 3 verts'],
+    [near(out[0][0][0], 0) && near(out[0][0][1], 10), true, 'exiting starts on border'], [out[0][2][0], 30, 'exiting keeps endpoint'],
+    [back.length, 2, 're-exiting 2 parts'], [back[0].length, 3, 'part 1 verts'], [near(back[0].at(-1)![0], 0), true, 'part 1 ends on border'],
+    [back[1].length, 3, 'part 2 verts'], [near(back[1][0][0], 0) && near(back[1][0][1], 30), true, 'part 2 starts on border'],
+    [parts([[10, 10]]).length, 0, 'single point'], [parts([]).length, 0, 'empty line'],
+  ]);
 }
 
 // ---- allInside & sidesIn views ----
 {
   const box = (ll: [number, number], km: number, z: number) => allInside(ll[0] - km / 75, ll[1] - km / 111, ll[0] + km / 75, ll[1] + km / 111, z);
-  const view = (ll: [number, number], km: number) => {
-    const h = sidesIn(ll[0] - km / 75, ll[1] - km / 111, ll[0] + km / 75, ll[1] + km / 111);
-    return (h.inside ? 'swiss' : '') + (h.beyond ? '+outside' : '');
-  };
-
-  for (const [ll, km, z, want, msg] of [
-    [IN.Bern, 4, 14, true, 'allInside: Bern 4 km z14'], [IN['Zürich HB'], 4, 14.7, true, 'allInside: Zürich HB 4 km z14.7'],
-    [IN.Luzern, 4, 16, true, 'allInside: Luzern 4 km z16'], [IN.Sion, 3, 15, true, 'allInside: Sion 3 km z15'],
-    [IN.Bern, 20, 11, true, 'allInside: Bern 20 km z11'], [IN.Bern, 120, 8, false, 'allInside: Bern 120 km z8 crosses border'],
-    [EDGE['Kreuzlingen/Konstanz'], 2, 15, false, 'allInside: Konstanz'], [EDGE['Basel Badischer Bahnhof'], 2, 15, false, 'allInside: Basel Bad Bf'],
-    [[6.143, 46.205] as [number, number], 4, 14, false, 'allInside: Geneva'], [OUT.Berlin, 2, 15, false, 'allInside: Berlin'],
-    [OUT.Innsbruck, 2, 15, false, 'allInside: Innsbruck'], [IN['Zürich HB'], 30, 10, false, 'allInside: Zürich 30 km reaches Rhine'],
-    [IN['Zürich HB'], 8, 12, true, 'allInside: Zürich 8 km z12 stays inside'],
-  ] as const) assert.strictEqual(box(ll, km, z), want, msg);
-  assert.strictEqual(allInside(-170, -80, 170, 80, 14), false, 'allInside: world box');
-  assert.strictEqual(allInside(8, 47, 7, 46, 14), false, 'allInside: inverted box');
-
-  for (const [ll, km, want, msg] of [
-    [IN.Bern, 2, 'swiss', 'sidesIn: Bern 2 km'], [IN['Zürich HB'], 2, 'swiss', 'sidesIn: Zürich 2 km'],
-    [IN.Luzern, 2, 'swiss', 'sidesIn: Luzern 2 km'], [IN.Sion, 2, 'swiss', 'sidesIn: Sion 2 km'],
-    [IN.Bern, 30, 'swiss', 'sidesIn: Bern 30 km'], [IN.Luzern, 40, 'swiss', 'sidesIn: Luzern 40 km'],
-    [OUT.Berlin, 2, '+outside', 'sidesIn: Berlin 2 km'], [OUT.Innsbruck, 2, '+outside', 'sidesIn: Innsbruck 2 km'],
-    [OUT.Berlin, 40, '+outside', 'sidesIn: Berlin 40 km'], [EDGE['Kreuzlingen/Konstanz'], 2, 'swiss+outside', 'sidesIn: Konstanz 2 km'],
-    [EDGE['Basel Badischer Bahnhof'], 2, 'swiss+outside', 'sidesIn: Basel 2 km'],
-    [IN.Bern, 150, 'swiss+outside', 'sidesIn: Bern 150 km'], [OUT.Berlin, 700, 'swiss+outside', 'sidesIn: Berlin 700 km'],
-  ] as const) assert.strictEqual(view(ll, km), want, msg);
+  const view = (ll: [number, number], km: number) => { const h = sidesIn(ll[0] - km / 75, ll[1] - km / 111, ll[0] + km / 75, ll[1] + km / 111); return (h.inside ? 'swiss' : '') + (h.beyond ? '+outside' : ''); };
+  checkFnN(box, [
+    [[IN.Bern, 4, 14], true], [[IN['Zürich HB'], 4, 14.7], true], [[IN.Luzern, 4, 16], true], [[IN.Sion, 3, 15], true], [[IN.Bern, 20, 11], true],
+    [[IN.Bern, 120, 8], false], [[EDGE['Kreuzlingen/Konstanz'], 2, 15], false], [[EDGE['Basel Badischer Bahnhof'], 2, 15], false],
+    [[[6.143, 46.205], 4, 14], false], [[OUT.Berlin, 2, 15], false], [[OUT.Innsbruck, 2, 15], false], [[IN['Zürich HB'], 30, 10], false], [[IN['Zürich HB'], 8, 12], true],
+  ], 'allInside');
+  checkFnN(view, [
+    [[IN.Bern, 2], 'swiss'], [[IN['Zürich HB'], 2], 'swiss'], [[IN.Luzern, 2], 'swiss'], [[IN.Sion, 2], 'swiss'], [[IN.Bern, 30], 'swiss'], [[IN.Luzern, 40], 'swiss'],
+    [[OUT.Berlin, 2], '+outside'], [[OUT.Innsbruck, 2], '+outside'], [[OUT.Berlin, 40], '+outside'], [[EDGE['Kreuzlingen/Konstanz'], 2], 'swiss+outside'],
+    [[EDGE['Basel Badischer Bahnhof'], 2], 'swiss+outside'], [[IN.Bern, 150], 'swiss+outside'], [[OUT.Berlin, 700], 'swiss+outside'],
+  ], 'sidesIn');
   for (const [name, ll] of Object.entries(IN)) assert.strictEqual(box(ll, 0.75, 15), view(ll, 0.75) === 'swiss', `${name}: allInside matches sidesIn`);
-  assert.deepStrictEqual(sidesIn(-170, -80, 170, 80), { inside: true, beyond: true }, 'world box attributes both');
-  assert.deepStrictEqual(sidesIn(8, 47, 7, 46), { inside: true, beyond: true }, 'inverted box attributes both');
-  assert.deepStrictEqual(sidesIn(-30, 40, -20, 45), { inside: false, beyond: true }, 'Atlantic attributes outside only');
+  checkEq([[allInside(-170, -80, 170, 80, 14), false, 'world box'], [allInside(8, 47, 7, 46, 14), false, 'inverted box']]);
+  checkDeep([[sidesIn(-170, -80, 170, 80), { inside: true, beyond: true }, 'world'], [sidesIn(8, 47, 7, 46), { inside: true, beyond: true }, 'inverted'], [sidesIn(-30, 40, -20, 45), { inside: false, beyond: true }, 'Atlantic']]);
 }
 
 // ---- baseRequests & outsideTiles ----
-const V = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0';
-const R = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.relief.vt/v1.0.0';
-const PH = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857';
+const V = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0', R = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.relief.vt/v1.0.0', PH = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857';
 {
   let more = true;
   const ask = baseRequests(() => more);
-  for (const [u, kind, msg] of [
-    [`${V}/14/${bx}/${by}.pbf`, 'Tile', 'inside base tile untouched'], [`${R}/13/${bx >> 1}/${by >> 1}.pbf`, 'Tile', 'inside relief tile untouched'],
-    [`${PH}/16/${bx * 4}/${by * 4}.jpeg`, 'Tile', 'inside photo tile untouched'], [`${PH}/14/${kx}/${ky}.jpeg`, 'Tile', 'border photo tile untouched'],
-    [`${V}/14/${kx}/${ky}.pbf`, 'Source', 'non-Tile resource untouched'],
-    ['https://vectortiles.geo.admin.ch/fonts/Frutiger%20Neue%20Regular/0-255.pbf', 'Glyphs', 'glyphs untouched'],
-    ['https://tiles.mapterhorn.com/14/8802/5373.webp', 'Tile', 'terrain tile untouched'],
-    [`https://tiles.openfreemap.org/planet/x/14/${ox}/${oy}.pbf`, 'Tile', 'OpenFreeMap tile untouched'],
-  ] as const) assert.strictEqual(ask(u, kind), undefined, msg);
-  assert.strictEqual(ask(`${V}/14/${kx}/${ky}.pbf`, 'Tile')?.url, `swissbase://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/${kx}/${ky}.pbf`, 'border base tile rewritten');
-  assert.strictEqual(ask(`${V}/14/${mx}/${my}.pbf`, 'Tile')?.url.startsWith('swissbase://'), true, 'outside base tile rewritten');
-  assert.strictEqual(ask(`${R}/14/${ox}/${oy}.pbf`, 'Tile')?.url.startsWith('swissbase://'), true, 'outside relief tile rewritten');
-  assert.strictEqual(ask(`${PH}/14/${ox}/${oy}.jpeg`, 'Tile')?.url, `swissphoto://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/14/${ox}/${oy}.jpeg`, 'outside photo tile exact URL');
-  assert.strictEqual(ask(`${PH}/5/16/11.jpeg`, 'Tile')?.url.startsWith('swissphoto://'), true, 'coarse photo tile rewritten');
-
+  checkFnN(ask, [
+    [[`${V}/14/${bx}/${by}.pbf`, 'Tile'], undefined], [[`${R}/13/${bx >> 1}/${by >> 1}.pbf`, 'Tile'], undefined], [[`${PH}/16/${bx * 4}/${by * 4}.jpeg`, 'Tile'], undefined],
+    [[`${PH}/14/${kx}/${ky}.jpeg`, 'Tile'], undefined], [[`${V}/14/${kx}/${ky}.pbf`, 'Source'], undefined], [['https://vectortiles.geo.admin.ch/fonts/Frutiger%20Neue%20Regular/0-255.pbf', 'Glyphs'], undefined],
+    [['https://tiles.mapterhorn.com/14/8802/5373.webp', 'Tile'], undefined], [[`https://tiles.openfreemap.org/planet/x/14/${ox}/${oy}.pbf`, 'Tile'], undefined],
+  ], 'baseRequests untouched');
+  checkEq([
+    [ask(`${V}/14/${kx}/${ky}.pbf`, 'Tile')?.url, `swissbase://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/${kx}/${ky}.pbf`, 'border base rewritten'],
+    [ask(`${V}/14/${mx}/${my}.pbf`, 'Tile')?.url.startsWith('swissbase://'), true, 'outside base rewritten'],
+    [ask(`${R}/14/${ox}/${oy}.pbf`, 'Tile')?.url.startsWith('swissbase://'), true, 'outside relief rewritten'],
+    [ask(`${PH}/14/${ox}/${oy}.jpeg`, 'Tile')?.url, `swissphoto://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/14/${ox}/${oy}.jpeg`, 'outside photo exact URL'],
+    [ask(`${PH}/5/16/11.jpeg`, 'Tile')?.url.startsWith('swissphoto://'), true, 'coarse photo rewritten'],
+  ]);
   more = false;
-  for (const [u, msg] of [
-    [`${V}/14/${kx}/${ky}.pbf`, 'Swiss-only: border base untouched'], [`${PH}/14/${ox}/${oy}.jpeg`, 'Swiss-only: outside photo untouched'],
-    [`${V}/14/${ox}/${oy}.pbf`, 'Swiss-only: outside base untouched'],
-  ] as const) assert.strictEqual(ask(u, 'Tile'), undefined, msg);
+  checkFn((u: string) => ask(u, 'Tile'), [[`${V}/14/${kx}/${ky}.pbf`, undefined], [`${PH}/14/${ox}/${oy}.jpeg`, undefined], [`${V}/14/${ox}/${oy}.pbf`, undefined]], 'Swiss-only baseRequests');
 }
 
 {
-  const realFetch = globalThis.fetch;
-  const realNow = Date.now;
-  let up = false;
-  let now = 1e12;
-  let given = 0;
-  const asked: string[] = [];
+  const realFetch = globalThis.fetch, realNow = Date.now, asked: string[] = [];
+  let up = false, now = 1e12, given = 0;
   Date.now = () => now;
-  globalThis.fetch = ((u: string) => {
-    asked.push(String(u));
-    return up ? Promise.resolve(new Response(JSON.stringify({ tiles: ['https://tiles.example/planet/week1/{z}/{x}/{y}.pbf'] }))) : Promise.reject(new TypeError('Failed to fetch'));
-  }) as typeof fetch;
-
+  globalThis.fetch = ((u: string) => (asked.push(String(u)), up ? Promise.resolve(new Response(JSON.stringify({ tiles: ['https://tiles.example/planet/week1/{z}/{x}/{y}.pbf'] }))) : Promise.reject(new TypeError('Failed to fetch')))) as typeof fetch;
   const err = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as Error);
-  assert.ok(await err(outsideTiles()), 'initial TileJSON failure rejects');
-  assert.strictEqual(asked.length, 1, 'initial failure made 1 request');
-  assert.ok(await err(outsideTiles()), 'immediate retry rejects from backoff');
-  assert.ok(await err(outsideTiles()), 'second retry rejects from backoff');
-  assert.strictEqual(asked.length, 1, 'backoff prevents extra requests');
-  now += OUTSIDE_RETRY_MS - 1;
-  assert.ok(await err(outsideTiles()), 'still rejected before backoff ends');
-  assert.strictEqual(asked.length, 1, 'no request before backoff elapses');
-  now += 2;
-  assert.ok(await err(outsideTiles()), 'retry after backoff still fails while down');
-  assert.strictEqual(asked.length, 2, 'retry triggers second request');
-  up = true;
-  now += OUTSIDE_RETRY_MS + 1;
-  const url1 = await outsideTiles();
-  assert.strictEqual(url1, 'https://tiles.example/planet/week1/{z}/{x}/{y}.pbf', 'TileJSON resolves when up');
-  assert.strictEqual(asked.length, 3, 'successful fetch is request 3');
-  assert.strictEqual(await outsideTiles(), url1, 'cached URL returned');
-  assert.strictEqual(await outsideTiles(), url1, 'second cached call matches');
-  assert.strictEqual(asked.length, 3, 'cached calls make no extra requests');
-  const againUrl = await outsideTiles(true);
-  assert.ok(againUrl.includes('week1'), 'forced refresh returns tile template');
-  assert.strictEqual(asked.length, 4, 'forced refresh is request 4');
-  assert.ok(asked[3].endsWith('?again'), 'forced refresh appends ?again');
-
+  assert.ok(await err(outsideTiles()) && await err(outsideTiles()) && await err(outsideTiles()), 'initial + backoff failures reject');
+  now += OUTSIDE_RETRY_MS - 1; assert.ok(await err(outsideTiles()) && asked.length === 1, 'no request before backoff elapses');
+  now += 2; assert.ok(await err(outsideTiles()) && (asked.length as number) === 2, 'retry after backoff');
+  up = true; now += OUTSIDE_RETRY_MS + 1;
+  const url1 = await outsideTiles(), c1 = await outsideTiles(), c2 = await outsideTiles(), againUrl = await outsideTiles(true);
+  checkEq([[url1, 'https://tiles.example/planet/week1/{z}/{x}/{y}.pbf', 'TileJSON resolves'], [c1, url1, 'cached 1'], [c2, url1, 'cached 2'], [againUrl.includes('week1'), true, 'forced refresh'], [asked.length, 4, '4 requests'], [asked[3].endsWith('?again'), true, '?again appended']]);
   mock.timers.enable({ apis: ['setTimeout'] });
-  globalThis.fetch = ((u: string, init?: RequestInit) => {
-    asked.push(String(u));
-    return new Promise((_, fail) => init?.signal?.addEventListener('abort', () => { given++; fail(new DOMException('aborted', 'AbortError')); }));
-  }) as typeof fetch;
+  globalThis.fetch = ((u: string, init?: RequestInit) => (asked.push(String(u)), new Promise((_, fail) => init?.signal?.addEventListener('abort', () => { given++; fail(new DOMException('aborted', 'AbortError')); })))) as typeof fetch;
   now += OUTSIDE_RETRY_MS + 1;
   const hanging = err(outsideTiles(true));
-  mock.timers.tick(OUTSIDE_ADDRESS_WAIT_MS - 1);
-  assert.strictEqual(given, 0, 'not aborted before timeout');
+  mock.timers.tick(OUTSIDE_ADDRESS_WAIT_MS - 1); assert.strictEqual(given, 0, 'not aborted before timeout');
   mock.timers.tick(2);
   const gave = await hanging;
-  assert.ok(gave, 'hanging request fails after timeout');
-  assert.strictEqual(given, 1, 'aborted once at timeout');
-  assert.notStrictEqual(gave.name, 'AbortError', 'timeout error is not AbortError');
-  assert.ok(await err(outsideTiles()), 'timeout engages backoff');
-  assert.strictEqual(asked.length, 5, 'backed-off call makes no extra request');
-  mock.timers.reset();
-  globalThis.fetch = realFetch;
-  Date.now = realNow;
+  checkEq([[!!gave, true, 'fails after timeout'], [given, 1, 'aborted once'], [gave?.name !== 'AbortError', true, 'not AbortError'], [!!(await err(outsideTiles())), true, 'backoff engaged'], [asked.length, 5, 'no extra req during backoff']]);
+  mock.timers.reset(); globalThis.fetch = realFetch; Date.now = realNow;
 }
 
 // ---- outside style, satellite, dark mode, MVT withoutInside ----
 {
-  type Style = maplibregl.StyleSpecification;
-  type Any = Record<string, any>;
+  type Style = maplibregl.StyleSpecification; type Any = Record<string, any>;
   const BASE = 'base_v1.0.0';
   const style = {
     version: 8, glyphs: 'https://vectortiles.geo.admin.ch/fonts/{fontstack}/{range}.pbf', sprite: 'https://vectortiles.geo.admin.ch/styles/x/sprite/sprite',
     sources: { [BASE]: { type: 'vector', tiles: [`${V}/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14 }, relief: { type: 'vector', tiles: [`${R}/{z}/{x}/{y}.pbf`], maxzoom: 12 } },
     layers: [
-      { id: 'background', type: 'background', paint: { 'background-color': '#f8f8f8' } },
-      { id: 'hillshade_light', type: 'fill', source: 'relief', 'source-layer': 'hillshade', paint: { 'fill-color': '#fff' } },
+      { id: 'background', type: 'background', paint: { 'background-color': '#f8f8f8' } }, { id: 'hillshade_light', type: 'fill', source: 'relief', 'source-layer': 'hillshade', paint: { 'fill-color': '#fff' } },
       { id: 'landcover', type: 'fill', source: BASE, 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['forest', 'grass']]], paint: { 'fill-color': '#dfe8d5' } },
-      { id: 'contour_line', type: 'line', source: BASE, 'source-layer': 'contour_line', paint: { 'line-color': '#ccc' } },
-      { id: 'hazard', type: 'fill', source: BASE, 'source-layer': 'landuse', paint: { 'fill-color': '#f00' } },
+      { id: 'contour_line', type: 'line', source: BASE, 'source-layer': 'contour_line', paint: { 'line-color': '#ccc' } }, { id: 'hazard', type: 'fill', source: BASE, 'source-layer': 'landuse', paint: { 'fill-color': '#f00' } },
       { id: 'water', type: 'fill', source: BASE, 'source-layer': 'water', paint: { 'fill-color': '#d1dde9' } },
       { id: 'road_casing', type: 'line', source: BASE, 'source-layer': 'transportation', filter: ['all', ['in', 'class', 'motorway', 'primary'], ['!=', 'brunnel', 'tunnel']], paint: { 'line-color': '#bbb' } },
       { id: 'road_fill', type: 'line', source: BASE, 'source-layer': 'transportation', filter: ['all', ['==', ['get', 'class'], 'motorway'], ['<=', ['get', 'is_route'], 6]], paint: { 'line-color': '#fff' } },
@@ -285,185 +153,91 @@ const PH = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/curr
       { id: 'place_city', type: 'symbol', source: BASE, 'source-layer': 'place', layout: { 'text-field': ['get', 'name'], 'text-size': ['step', ['get', 'population'], 12, 50000, 16] }, paint: { 'text-color': '#222', 'text-halo-color': '#fff' } },
     ],
   } as unknown as Style;
-
-  const before = JSON.stringify(style);
-  const whole = withOutside(style);
-  const ids = whole.layers.map((l) => l.id);
-  const L = (id: string, s = whole) => s.layers.find((l) => l.id === id) as Any;
-
-  assert.strictEqual(JSON.stringify(style), before, 'withOutside does not mutate input');
-  assert.strictEqual(swissSource(style), BASE, 'swissSource identifies base source');
-  assert.deepStrictEqual(whole.sources[BASE], style.sources[BASE], 'base source preserved');
-  assert.deepStrictEqual(whole.sources.relief, style.sources.relief, 'relief source preserved');
-  assert.strictEqual(Object.keys(whole.sources).length, 3, 'one outside source added');
-  const out = whole.sources[OUTSIDE_SOURCE] as Any;
-  assert.strictEqual(out.type, 'vector', 'outside source type is vector');
-  assert.deepStrictEqual(out.tiles, [`${OUTSIDE_SCHEME}://{z}/{x}/{y}`], 'outside source uses custom scheme');
-  assert.strictEqual(out.maxzoom, OUTSIDE.maxzoom, 'outside source maxzoom');
-  assert.strictEqual(whole.glyphs, style.glyphs, 'glyphs unchanged');
-  assert.strictEqual(whole.sprite, style.sprite, 'sprite unchanged');
-
-  assert.deepStrictEqual(ids, [
-    'background', 'out_landcover', 'out_water', 'out_road_casing', 'out_road_fill', 'out_building', SWISS_GROUND,
-    'hillshade_light', 'landcover', 'contour_line', 'hazard', 'water', 'road_casing', 'road_fill', 'building',
-    'out_road_number', 'out_lake_name', 'out_poi_stop', 'out_place_city', 'road_number', 'poi_stop', 'lake_name', 'place_city',
-  ], 'withOutside layer ordering');
-  assert.ok(ids.indexOf('out_poi_stop') > ids.indexOf('out_lake_name') && ids.indexOf('poi_stop') < ids.indexOf('lake_name'), 'outside stop labels ordered after water names');
-  assert.strictEqual(ids.includes('out_contour_line'), false, 'no outside contour_line');
-  assert.strictEqual(ids.includes('out_hazard'), false, 'no outside hazard');
-  assert.strictEqual(ids.includes('out_hillshade_light'), false, 'no outside hillshade_light');
-  assert.deepStrictEqual(whole.layers.filter((l) => !l.id.startsWith(OUTSIDE_PREFIX) && l.id !== SWISS_GROUND), style.layers, 'swisstopo layers preserved');
-  assert.strictEqual(whole.layers.filter((l) => l.id.startsWith(OUTSIDE_PREFIX)).every((l) => (l as Any).source === OUTSIDE_SOURCE), true, 'all outside layers use OUTSIDE_SOURCE');
-
-  const mask = L(SWISS_GROUND);
-  assert.strictEqual(mask.type, 'fill', 'SWISS_GROUND is fill');
-  assert.strictEqual(mask.source, BASE, 'SWISS_GROUND uses base source');
-  assert.strictEqual(mask['source-layer'], 'administrative_unit', 'SWISS_GROUND uses administrative_unit');
-  assert.deepStrictEqual(mask.filter, ['in', 'iso_a2', 'CH', 'LI'], 'SWISS_GROUND covers CH and LI');
-  assert.strictEqual(mask.paint['fill-color'], '#f8f8f8', 'SWISS_GROUND matches background');
-  assert.strictEqual(mask.paint['fill-antialias'], false, 'SWISS_GROUND disables fill-antialias');
-
-  assert.ok(JSON.stringify(L('out_landcover').filter).includes('"forest","grass","wood","garden","village_green"'), 'out_landcover classes');
-  assert.strictEqual(JSON.stringify(L('out_road_fill')).includes('is_route'), false, 'out_road_fill drops is_route');
-  assert.ok(JSON.stringify(L('out_road_fill').filter).includes('"motorway","trunk"'), 'out_road_fill includes trunk');
-  const roadFillLast = L('out_road_fill').filter.at(-1) as Any;
-  assert.deepStrictEqual(roadFillLast, ['!', ['in', ['get', 'class'], ['literal', roadFillLast[1][2][1]]]], 'out_road_fill expression filter excludes construction');
-  assert.ok(roadFillLast[1][2][1].includes('motorway_construction'), 'out_road_fill excludes motorway_construction');
-  const roadCasingLast = L('out_road_casing').filter.at(-1) as Any;
-  assert.strictEqual(roadCasingLast[0], '!in', 'legacy road_casing stays !in');
-  assert.strictEqual(roadCasingLast[1], 'class', 'legacy road_casing checks class');
-  assert.ok(roadCasingLast.includes('primary_construction'), 'legacy road_casing excludes primary_construction');
-  assert.strictEqual(L('out_road_casing').filter.length, 4, 'legacy road_casing filter length');
-
-  assert.ok(JSON.stringify(L('out_poi_stop').filter).includes('["station","subway","tram_stop"]'), 'out_poi_stop transit subclasses');
-  assert.deepStrictEqual(L('out_poi_stop').filter.at(-1), ['!=', ['get', 'class'], 'castle'], 'out_poi_stop excludes castles');
-  assert.deepStrictEqual(L('out_poi_stop').layout['symbol-sort-key'], ['match', ['get', 'class'], ['railway', 'bus'], 0, 1], 'out_poi_stop sort key');
-  assert.strictEqual('symbol-sort-key' in L('poi_stop').layout, false, 'poi_stop has no sort key');
-  assert.deepStrictEqual(L('out_poi_stop').layout['text-field'], ['step', ['zoom'], '', 14, ['get', 'name']], 'out_poi_stop hides text below z14');
-  assert.deepStrictEqual(L('poi_stop').layout['text-field'], ['get', 'name'], 'poi_stop text-field unchanged');
-  assert.strictEqual(JSON.stringify(L('out_place_city')).includes('population'), false, 'out_place_city drops population');
-  assert.ok(JSON.stringify(L('out_place_city')).includes('"rank"'), 'out_place_city uses rank');
-  assert.deepStrictEqual(outsideStopLayers(whole), ['out_poi_stop'], 'outsideStopLayers finds out_poi_stop');
-  assert.strictEqual(outsideStopLayers(style).length, 0, 'outsideStopLayers empty on plain style');
-  assert.strictEqual(withOutside(whole), whole, 'withOutside idempotent');
-  const none = { version: 8, sources: {}, layers: [{ id: 'background', type: 'background' }] } as unknown as Style;
-  assert.strictEqual(withOutside(none), none, 'withOutside no-op without swisstopo source');
-
-  const sat = structuredClone(style) as Any;
+  const before = JSON.stringify(style), whole = withOutside(style), ids = whole.layers.map((l) => l.id), L = (id: string, s = whole) => s.layers.find((l) => l.id === id) as Any;
+  const out = whole.sources[OUTSIDE_SOURCE] as Any, mask = L(SWISS_GROUND), roadFillLast = L('out_road_fill').filter.at(-1) as Any, roadCasingLast = L('out_road_casing').filter.at(-1) as Any;
+  const none = { version: 8, sources: {}, layers: [{ id: 'background', type: 'background' }] } as unknown as Style, sat = structuredClone(style) as Any;
   sat.sources.photos = { type: 'raster', tiles: [`${PH}/{z}/{x}/{y}.jpeg`] };
   sat.layers = [{ id: 'background', type: 'background', paint: { 'background-color': '#999' } }, { id: 'photos', type: 'raster', source: 'photos' }, ...sat.layers.slice(6)];
-  const satOut = withOutside(sat as Style);
-  const satWhole = withOutside(sat as Style, whole);
-  const dark = makeDarkStyle(whole);
-  assert.deepStrictEqual(satOut.layers.map((l) => l.id), ['background', 'out_road_casing', 'out_road_fill', 'out_building', 'photos', 'road_casing', 'road_fill', 'building', 'out_road_number', 'out_lake_name', 'out_poi_stop', 'out_place_city', 'road_number', 'poi_stop', 'lake_name', 'place_city'], 'satellite without plain base');
-  assert.deepStrictEqual(satWhole.layers.map((l) => l.id), ['background', 'out_landcover', 'out_water', 'out_road_casing', 'out_road_fill', 'out_building', 'photos', 'road_casing', 'road_fill', 'building', 'out_road_number', 'out_lake_name', 'out_poi_stop', 'out_place_city', 'road_number', 'poi_stop', 'lake_name', 'place_city'], 'satellite with plain base');
-  assert.deepStrictEqual(L('out_water', satWhole), L('out_water'), 'satellite adopts light out_water');
-  assert.deepStrictEqual(L('out_water', withOutside(sat as Style, dark)), L('out_water', dark), 'satellite adopts dark out_water');
-  assert.strictEqual((satWhole.layers[0] as Any).paint['background-color'], '#f8f8f8', 'satellite adopts plain background');
-  assert.strictEqual((satOut.layers[0] as Any).paint['background-color'], '#999', 'satellite without base keeps background');
-  assert.deepStrictEqual(satWhole.sources.photos, sat.sources.photos, 'photos source untouched');
+  const satOut = withOutside(sat as Style), satWhole = withOutside(sat as Style, whole), dark = makeDarkStyle(whole);
 
-  for (const [id, want, msg] of [
-    ['out_road_fill', 'road_fill', 'swissId strips out_'], ['road_fill', 'road_fill', 'swissId keeps swisstopo id'], ['outline', 'outline', 'swissId keeps outline'],
-  ] as const) assert.strictEqual(swissId(id), want, msg);
-  for (const [id, want, msg] of [
-    ['out_hillshade_light', true, 'out_hillshade_light hidden in dark'], ['out_contour_line', true, 'out_contour_line hidden in dark'],
-    ['out_water', false, 'out_water visible in dark'], [SWISS_GROUND, false, 'SWISS_GROUND visible in dark'],
-  ] as const) assert.strictEqual(hiddenInDark(id), want, msg);
-  assert.strictEqual(L(SWISS_GROUND, dark).paint['fill-color'], L('background', dark).paint['background-color'], 'dark SWISS_GROUND matches dark background');
-  assert.notStrictEqual(L(SWISS_GROUND, dark).paint['fill-color'], '#f8f8f8', 'dark SWISS_GROUND darkened');
+  checkFn(swissId, [['out_road_fill', 'road_fill'], ['road_fill', 'road_fill'], ['outline', 'outline']], 'swissId');
+  checkFn(hiddenInDark, [['out_hillshade_light', true], ['out_contour_line', true], ['out_water', false], [SWISS_GROUND, false]], 'hiddenInDark');
+  checkEq([
+    [JSON.stringify(style), before, 'does not mutate input'], [swissSource(style), BASE, 'swissSource'], [Object.keys(whole.sources).length, 3, '3 sources'],
+    [out.type, 'vector', 'outside vector'], [out.maxzoom, OUTSIDE.maxzoom, 'outside maxzoom'], [whole.glyphs, style.glyphs, 'glyphs'], [whole.sprite, style.sprite, 'sprite'],
+    [ids.indexOf('out_poi_stop') > ids.indexOf('out_lake_name') && ids.indexOf('poi_stop') < ids.indexOf('lake_name'), true, 'stop labels after water names'],
+    [ids.includes('out_contour_line') || ids.includes('out_hazard') || ids.includes('out_hillshade_light'), false, 'skipped layers omitted'],
+    [whole.layers.filter((l) => l.id.startsWith(OUTSIDE_PREFIX)).every((l) => (l as Any).source === OUTSIDE_SOURCE), true, 'all outside use OUTSIDE_SOURCE'],
+    [JSON.stringify(L('out_landcover').filter).includes('"forest","grass","wood","garden","village_green"'), true, 'out_landcover classes'],
+    [JSON.stringify(L('out_road_fill')).includes('is_route'), false, 'drops is_route'], [JSON.stringify(L('out_road_fill').filter).includes('"motorway","trunk"'), true, 'includes trunk'],
+    [roadFillLast[1][2][1].includes('motorway_construction'), true, 'excludes motorway_construction'],
+    [roadCasingLast[0] === '!in' && roadCasingLast[1] === 'class' && roadCasingLast.includes('primary_construction') && L('out_road_casing').filter.length === 4, true, 'legacy road_casing'],
+    [JSON.stringify(L('out_poi_stop').filter).includes('["station","subway","tram_stop"]'), true, 'transit subclasses'], ['symbol-sort-key' in L('poi_stop').layout, false, 'poi_stop no sort key'],
+    [!JSON.stringify(L('out_place_city')).includes('population') && JSON.stringify(L('out_place_city')).includes('"rank"'), true, 'place_city uses rank'],
+    [outsideStopLayers(style).length, 0, 'plain style no outside stops'], [withOutside(whole), whole, 'idempotent'], [withOutside(none), none, 'no-op without swisstopo'],
+    [(satWhole.layers[0] as Any).paint['background-color'], '#f8f8f8', 'sat adopts background'], [(satOut.layers[0] as Any).paint['background-color'], '#999', 'sat keeps background'],
+    [L(SWISS_GROUND, dark).paint['fill-color'], L('background', dark).paint['background-color'], 'dark SWISS_GROUND matches bg'], [L(SWISS_GROUND, dark).paint['fill-color'] !== '#f8f8f8', true, 'darkened'],
+    [L('out_road_number', dark).layout['icon-image'], 'rn|{ref_length}|dark', 'dark out road_number'], [L('road_number', dark).layout['icon-image'], 'rn|{ref_length}|dark', 'dark in road_number'],
+  ]);
+  checkDeep([
+    [whole.sources[BASE], style.sources[BASE], 'base source'], [whole.sources.relief, style.sources.relief, 'relief source'], [out.tiles, [`${OUTSIDE_SCHEME}://{z}/{x}/{y}`], 'outside tiles'],
+    [ids, ['background', 'out_landcover', 'out_water', 'out_road_casing', 'out_road_fill', 'out_building', SWISS_GROUND, 'hillshade_light', 'landcover', 'contour_line', 'hazard', 'water', 'road_casing', 'road_fill', 'building', 'out_road_number', 'out_lake_name', 'out_poi_stop', 'out_place_city', 'road_number', 'poi_stop', 'lake_name', 'place_city'], 'layer order'],
+    [whole.layers.filter((l) => !l.id.startsWith(OUTSIDE_PREFIX) && l.id !== SWISS_GROUND), style.layers, 'swisstopo preserved'],
+    [[mask.type, mask.source, mask['source-layer'], mask.filter, mask.paint], ['fill', BASE, 'administrative_unit', ['in', 'iso_a2', 'CH', 'LI'], { 'fill-color': '#f8f8f8', 'fill-antialias': false }], 'SWISS_GROUND'],
+    [roadFillLast, ['!', ['in', ['get', 'class'], ['literal', roadFillLast[1][2][1]]]], 'out_road_fill expr'],
+    [L('out_poi_stop').filter.at(-1), ['!=', ['get', 'class'], 'castle'], 'excludes castles'],
+    [L('out_poi_stop').layout['symbol-sort-key'], ['match', ['get', 'class'], ['railway', 'bus'], 0, 1], 'sort key'],
+    [L('out_poi_stop').layout['text-field'], ['step', ['zoom'], '', 14, ['get', 'name']], 'hides text <z14'], [L('poi_stop').layout['text-field'], ['get', 'name'], 'poi_stop text-field'],
+    [outsideStopLayers(whole), ['out_poi_stop'], 'outsideStopLayers'], [satWhole.sources.photos, sat.sources.photos, 'photos source'],
+    [satOut.layers.map((l) => l.id), ['background', 'out_road_casing', 'out_road_fill', 'out_building', 'photos', 'road_casing', 'road_fill', 'building', 'out_road_number', 'out_lake_name', 'out_poi_stop', 'out_place_city', 'road_number', 'poi_stop', 'lake_name', 'place_city'], 'sat without base'],
+    [satWhole.layers.map((l) => l.id), ['background', 'out_landcover', 'out_water', 'out_road_casing', 'out_road_fill', 'out_building', 'photos', 'road_casing', 'road_fill', 'building', 'out_road_number', 'out_lake_name', 'out_poi_stop', 'out_place_city', 'road_number', 'poi_stop', 'lake_name', 'place_city'], 'sat with base'],
+    [L('out_water', satWhole), L('out_water'), 'sat light water'], [L('out_water', withOutside(sat as Style, dark)), L('out_water', dark), 'sat dark water'],
+  ]);
   for (const id of ['water', 'road_casing', 'road_fill', 'building', 'place_city', 'poi_stop']) {
-    assert.deepStrictEqual(L('out_' + id, dark).paint, L(id, dark).paint, `dark paint matches inside/outside for ${id}`);
+    assert.deepStrictEqual(L('out_' + id, dark).paint, L(id, dark).paint, `dark paint matches for ${id}`);
     assert.notDeepStrictEqual(L(id, dark).paint, L(id).paint, `dark paint differs from light for ${id}`);
   }
-  assert.strictEqual(L('out_road_number', dark).layout['icon-image'], 'rn|{ref_length}|dark', 'dark outside road_number plate');
-  assert.strictEqual(L('road_number', dark).layout['icon-image'], 'rn|{ref_length}|dark', 'dark inside road_number plate');
 }
 
 // ---- MVT withoutInside ----
 {
   const feat = (t: 1 | 2 | 3, pts: [number, number][], id: number) => field(2, [0x08, ...varint(id), ...field(2, [0, 0]), 0x18, t, ...field(4, geom(pts, t === 3))]);
   const lyr = (name: string, fs: number[][], ext = 4096) => field(3, [...field(1, str(name)), ...fs.flat(), ...field(3, str('k')), ...field(4, field(1, str('v'))), 0x28, ...varint(ext), 0x78, 2]);
-  const ptIn: [number, number] = [500, 500];
-  const ptOut: [number, number] = [3000, 500];
-  const box50 = (p: [number, number]): [number, number][] => [p, [p[0] + 50, p[1]], [p[0] + 50, p[1] + 50], [p[0], p[1] + 50]];
-  const rdIn: [number, number][] = [[100, 100], [1000, 100], [3900, 100]];
-  const rdOut: [number, number][] = [[100, 200], [3000, 200], [3900, 200]];
-  const ls = {
-    tr: lyr('transportation', [feat(2, rdIn, 1), feat(2, rdOut, 2)]), wa: lyr('water', [feat(3, box50(ptIn), 3)]),
-    poi: lyr('poi', [feat(1, [ptIn], 4), feat(1, [ptOut], 5), feat(1, [[1000, 3000]], 6)]), pl: lyr('place', [feat(1, [ptIn], 7)]),
-    tn: lyr('transportation_name', [feat(2, rdIn, 8), feat(2, rdOut, 9)]), bl: lyr('building', [feat(3, box50(ptIn), 10), feat(3, box50(ptOut), 11)]),
-    hn: lyr('housenumber', [feat(1, [[1000, 1000]], 12), feat(1, [[6000, 1000]], 13)], 8192),
-  };
-  const tile = new Uint8Array(Object.values(ls).flat());
-  const want = new Uint8Array([
-    ...ls.tr, ...ls.wa, ...lyr('poi', [feat(1, [ptOut], 5)]), ...lyr('place', []),
-    ...lyr('transportation_name', [feat(2, rdOut, 9)]), ...lyr('building', [feat(3, box50(ptOut), 11)]), ...lyr('housenumber', [feat(1, [[6000, 1000]], 13)], 8192),
-  ]);
+  const ptIn: [number, number] = [500, 500], ptOut: [number, number] = [3000, 500], box50 = (p: [number, number]): [number, number][] => [p, [p[0] + 50, p[1]], [p[0] + 50, p[1] + 50], [p[0], p[1] + 50]];
+  const rdIn: [number, number][] = [[100, 100], [1000, 100], [3900, 100]], rdOut: [number, number][] = [[100, 200], [3000, 200], [3900, 200]];
+  const ls = { tr: lyr('transportation', [feat(2, rdIn, 1), feat(2, rdOut, 2)]), wa: lyr('water', [feat(3, box50(ptIn), 3)]), poi: lyr('poi', [feat(1, [ptIn], 4), feat(1, [ptOut], 5), feat(1, [[1000, 3000]], 6)]), pl: lyr('place', [feat(1, [ptIn], 7)]), tn: lyr('transportation_name', [feat(2, rdIn, 8), feat(2, rdOut, 9)]), bl: lyr('building', [feat(3, box50(ptIn), 10), feat(3, box50(ptOut), 11)]), hn: lyr('housenumber', [feat(1, [[1000, 1000]], 12), feat(1, [[6000, 1000]], 13)], 8192) };
+  const tile = new Uint8Array(Object.values(ls).flat()), want = new Uint8Array([...ls.tr, ...ls.wa, ...lyr('poi', [feat(1, [ptOut], 5)]), ...lyr('place', []), ...lyr('transportation_name', [feat(2, rdOut, 9)]), ...lyr('building', [feat(3, box50(ptOut), 11)]), ...lyr('housenumber', [feat(1, [[6000, 1000]], 13)], 8192)]);
   const cut = withoutInside(tile, half, 4096);
-  assert.deepStrictEqual([...cut], [...want], 'withoutInside strips inside labels/buildings');
-  assert.strictEqual(withoutInside(tile, [], 4096), tile, 'withoutInside with no rings returns input');
-  assert.strictEqual(withoutInside(new Uint8Array([...ls.tr, ...ls.wa]), half, 4096).length, ls.tr.length + ls.wa.length, 'unclipped layers preserved');
-  assert.deepStrictEqual([...withoutInside(want, half, 4096)], [...want], 'withoutInside idempotent');
-  assert.strictEqual(tileRings(cut, 'building', 'k', new Set(['v'])).rings.length, 1, 'clipped tile remains readable MVT');
+  checkDeep([[[...cut], [...want], 'withoutInside strips inside'], [[...withoutInside(want, half, 4096)], [...want], 'idempotent']]);
+  checkEq([[withoutInside(tile, [], 4096), tile, 'no rings'], [withoutInside(new Uint8Array([...ls.tr, ...ls.wa]), half, 4096).length, ls.tr.length + ls.wa.length, 'unclipped preserved'], [tileRings(cut, 'building', 'k', new Set(['v'])).rings.length, 1, 'readable MVT']]);
 }
 
 // ---- map regions & map-start cleanLocation ----
 {
-  assert.strictEqual(swissOnly(), true, 'default state is Swiss-only');
-  assert.strictEqual(regions().length, 1, 'default has 1 Swiss region');
-  assert.deepStrictEqual(coverageBounds(), [[5.7, 45.6], [10.7, 48]], 'default Swiss bounds');
-  for (const [ll, want, msg] of [
-    [IN.Bern, true, 'Bern in default coverage'], [IN.Vaduz, true, 'Vaduz in default coverage'],
-    [OUT.Berlin, false, 'Berlin outside default coverage'], [OUT.Wien, false, 'Wien outside default coverage'], [PARIS, false, 'Paris outside default coverage'],
-  ] as const) assert.strictEqual(inCoverage(ll), want, msg);
-  assert.deepStrictEqual(mapLimits(), { maxBounds: [[4.5, 44.9], [12.2, 48.6]], minZoom: 6 }, 'default Swiss mapLimits');
-  assert.strictEqual(cleanLocation(IN.Bern), IN.Bern, 'cleanLocation accepts Bern');
-  for (const [v, msg] of [
-    [OUT.Berlin, 'cleanLocation rejects Berlin in Swiss-only'], [[7.4], 'cleanLocation rejects 1-element array'],
-    ['x', 'cleanLocation rejects string'], [[NaN, 47], 'cleanLocation rejects NaN'],
-  ] as const) assert.strictEqual(cleanLocation(v), null, msg);
+  checkFn(inCoverage, [[IN.Bern, true], [IN.Vaduz, true], [OUT.Berlin, false], [OUT.Wien, false], [PARIS, false]], 'default inCoverage');
+  checkFn(cleanLocation, [[IN.Bern, IN.Bern], [OUT.Berlin, null], [[7.4], null], ['x', null], [[NaN, 47], null]], 'default cleanLocation');
+  checkEq([[swissOnly(), true, 'Swiss-only'], [regions().length, 1, '1 region']]);
+  checkDeep([[coverageBounds(), [[5.7, 45.6], [10.7, 48]], 'Swiss bounds'], [mapLimits(), { maxBounds: [[4.5, 44.9], [12.2, 48.6]], minZoom: 6 }, 'Swiss mapLimits']]);
 
-  const mkReg = (id: string, w: number, s: number, e: number, n: number) => ({
-    id, name: id, countries: [id], features: ['walk'],
-    bounds: { southWest: { lonE7: Math.round(w * 1e7), latE7: Math.round(s * 1e7) }, northEast: { lonE7: Math.round(e * 1e7), latE7: Math.round(n * 1e7) } },
-  });
   let heard = 0;
   const stop = onRegions(() => heard++);
   metaRegions({ regions: [mkReg('ch', 5.7, 45.6, 10.7, 48), mkReg('by', 9, 47.3, 13.8, 50.6)] });
-  assert.strictEqual(heard, 1, 'onRegions notified on CH+BY');
-  assert.strictEqual(swissOnly(), false, 'CH+BY is not Swiss-only');
-  assert.deepStrictEqual(regions().map((r) => r.id), ['ch', 'by'], 'regions updated to CH+BY');
-  assert.deepStrictEqual(regions()[1].bounds, [[9, 47.3], [13.8, 50.6]], 'Bavaria bounds preserved');
-  assert.strictEqual(inCoverage(OUT['München']), true, 'Munich inside CH+BY');
-  assert.strictEqual(inCoverage(OUT.Berlin), false, 'Berlin outside CH+BY');
-  assert.deepStrictEqual(coverageBounds(), [[5.7, 45.6], [13.8, 50.6]], 'combined CH+BY bounds');
-
-  metaRegions({ regions: [] });
-  assert.strictEqual(heard, 2, 'empty meta notifies listener');
-  assert.strictEqual(swissOnly(), true, 'empty meta resets to Swiss-only');
-  assert.strictEqual(regions().length, 1, 'empty meta leaves 1 Swiss region');
-  metaRegions(null);
-  assert.strictEqual(heard, 2, 'null meta does not re-notify');
-  assert.strictEqual(swissOnly(), true, 'null meta keeps Swiss-only');
-  stop();
+  checkEq([[heard, 1, 'notified CH+BY'], [swissOnly(), false, 'not Swiss-only'], [inCoverage(OUT['München']), true, 'Munich in CH+BY'], [inCoverage(OUT.Berlin), false, 'Berlin out of CH+BY']]);
+  checkDeep([[regions().map((r) => r.id), ['ch', 'by'], 'CH+BY ids'], [regions()[1].bounds, [[9, 47.3], [13.8, 50.6]], 'BY bounds'], [coverageBounds(), [[5.7, 45.6], [13.8, 50.6]], 'CH+BY bounds']]);
+  metaRegions({ regions: [] }); metaRegions(null); stop();
+  checkEq([[heard, 2, 'empty notifies once, null ignores'], [swissOnly(), true, 'back to Swiss-only'], [regions().length, 1, '1 region']]);
 
   metaRegions({ regions: [mkReg('ch', 5.7, 45.6, 10.7, 48), mkReg('de', 5.8, 47.2, 15.1, 55.1), mkReg('at', 9.5, 46.3, 17.2, 49.1)] });
-  for (const [name, ll] of [['Bern', IN.Bern], ['Vaduz', IN.Vaduz], ['Berlin', OUT.Berlin], ['Wien', OUT.Wien], ['Hamburg', OUT.Hamburg], ['München', OUT['München']], ['Innsbruck', OUT.Innsbruck]] as const) {
-    assert.strictEqual(inCoverage(ll), true, `${name} in DACH coverage`);
-  }
-  assert.strictEqual(inCoverage(PARIS), false, 'Paris outside DACH');
-  assert.strictEqual(cleanLocation(OUT.Berlin), OUT.Berlin, 'cleanLocation accepts Berlin in DACH');
-  assert.strictEqual(cleanLocation(OUT.Wien), OUT.Wien, 'cleanLocation accepts Wien in DACH');
-  const [[w, s], [e, n]] = coverageBounds();
-  const dach = mapLimits();
-  assert.deepStrictEqual([w, s, e, n], [5.7, 45.6, 17.2, 55.1], 'DACH combined bounds');
-  assert.ok(dach.maxBounds[0][0] < w && dach.maxBounds[0][1] < s && dach.maxBounds[1][0] > e && dach.maxBounds[1][1] > n, 'DACH maxBounds margins on all 4 sides');
-  const widthPx = ((e - w) / 360) * 512 * 2 ** dach.minZoom;
-  assert.ok(dach.minZoom < 6 && widthPx <= 360 && widthPx > 180, 'DACH fits phone width at minZoom');
+  checkFn(inCoverage, [[IN.Bern, true], [IN.Vaduz, true], [OUT.Berlin, true], [OUT.Wien, true], [OUT.Hamburg, true], [OUT['München'], true], [OUT.Innsbruck, true], [PARIS, false]], 'DACH inCoverage');
+  const [[w, s], [e, n]] = coverageBounds(), dach = mapLimits(), widthPx = ((e - w) / 360) * 512 * 2 ** dach.minZoom;
+  assert.deepStrictEqual([w, s, e, n], [5.7, 45.6, 17.2, 55.1], 'DACH bounds');
+  checkEq([
+    [cleanLocation(OUT.Berlin), OUT.Berlin, 'Berlin cleanLocation'], [cleanLocation(OUT.Wien), OUT.Wien, 'Wien cleanLocation'],
+    [dach.maxBounds[0][0] < w && dach.maxBounds[0][1] < s && dach.maxBounds[1][0] > e && dach.maxBounds[1][1] > n, true, 'DACH maxBounds margins'],
+    [dach.minZoom < 6 && widthPx <= 360 && widthPx > 180, true, 'DACH minZoom phone width'],
+  ]);
   metaRegions({ regions: [] });
-  assert.strictEqual(swissOnly(), true, 'reset to Swiss-only');
-  assert.strictEqual(mapLimits().minZoom, 6, 'reset restores minZoom 6');
+  checkEq([[swissOnly(), true, 'reset Swiss-only'], [mapLimits().minZoom, 6, 'reset minZoom 6']]);
 }
 
 console.log('map-dach: ok');

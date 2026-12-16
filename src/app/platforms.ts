@@ -36,7 +36,7 @@ import { SAME_SPOT_M, pickStation, stopSearch, type NamedStop } from '../stop-re
 import { OUTSIDE_PREFIX } from '../map-style.ts';
 import { inCoverage, regionOfCountry, regionsAt } from '../regions.ts';
 import { PlaceKind, coord, ll as llOf } from '../kante-api.ts';
-import { distM } from '../geo.ts';
+import { boxAround, distM } from '../geo.ts';
 
 /** The properties of a dot on the map (source 'platforms'): the stop's key (its UIC number; of a station without one
  *  the engine's id: src/station-id.ts stopKeyOf()), the edge's index and name. t: 1 on a dot of the engine's tiles
@@ -78,15 +78,12 @@ let tileSet: TileSetInfo | null = null;
 let fileGone = false;
 const fileFirst = () => !fileGone;
 const FILE = filePlatformSource({
-  index: PLATFORMS,
-  pack: () => dots,
-  start: () => startPlatforms(),
+  index: PLATFORMS, pack: () => dots, start: () => startPlatforms(),
   // (deferred: platformsReady is declared further down, and filePlatformSource() waits on this at once)
   ready: new Promise<void>((ok) => queueMicrotask(() => platformsReady.then(ok))),
 });
 const TILES = tilePlatformSource({
-  engine: () => (KANTE && KANTE.base) || null,
-  set: () => tileSet,
+  engine: () => (KANTE && KANTE.base) || null, set: () => tileSet,
   // (a path that is gone: the engine has another build. Its meta says where the tiles are now; engineMeta() takes it)
   refresh: async () => { await KANTE.ready(true).catch(() => null); return tileSet; },
   // (once the file is here, a tile's stations that the file has are not kept: they are never read from a tile)
@@ -100,10 +97,7 @@ const tilesAt = (lng: number, lat: number) =>
   !!tileSet && (!tileSet.bounds || (lng >= tileSet.bounds[0] && lng <= tileSet.bounds[2] && lat >= tileSet.bounds[1] && lat <= tileSet.bounds[3]));
 
 export function platformsNow(id: StationId, at: LngLat | null): SourceStation | null {
-  for (const s of platformSources()) {
-    const st = s.covers(id, at) ? s.stationNow(id, at) : null;
-    if (st) return st;
-  }
+  for (const s of platformSources()) { const st = s.covers(id, at) ? s.stationNow(id, at) : null; if (st) return st; }
   return null;
 }
 
@@ -113,49 +107,32 @@ export function platformsNow(id: StationId, at: LngLat | null): SourceStation | 
 function engineMeta(meta: Parameters<typeof platformTiles>[0]) {
   const next = platformTiles(meta);
   if ((next?.path ?? '') === (tileSet?.path ?? '')) return;
-  TILES.clear();
-  tilesSeen = false;
-  tileSet = next;
-  tileArea = tileAsked = tileHeld = null;
+  TILES.clear(); tilesSeen = false; tileSet = next; tileArea = tileAsked = tileHeld = null;
   showPlatformsIfNeeded();
 }
 
-const tileStops = new WeakMap<SourceStation, PlatformStop>();
-const madeStops = new Map<string, PlatformStop>();
-
+const tileStops = new WeakMap<SourceStation, PlatformStop>(), madeStops = new Map<string, PlatformStop>();
 /** A station of the engine's tiles as its card reads it: its edges that have a place of their own (one the feed names
  *  but places at the station is said on each departure, and not put on the map as if its place were known), a track
  *  the timetable has in its sector parts as one edge (dotEdges(): `ids`, every boarding point it stands for). */
 function tileStop(st: SourceStation): PlatformStop {
   let s = tileStops.get(st);
-  if (!s) {
-    tileStops.set(st, s = {
-      name: st.name,
-      mode: st.mode,
-      ll: st.ll as LngLat,
-      edges: dotEdges(st.edges).map(({ edge: e, ids }) => ({
-        ref: e.ref, key: e.key, bearing: e.bearing, level: e.level, ll: e.ll as LngLat, id: e.id, ids,
-      })),
-    });
-  }
+  if (!s) tileStops.set(st, s = {
+    name: st.name, mode: st.mode, ll: st.ll as LngLat,
+    edges: dotEdges(st.edges).map(({ edge: e, ids }) => ({ ref: e.ref, key: e.key, bearing: e.bearing, level: e.level, ll: e.ll as LngLat, id: e.id, ids })),
+  });
   return s;
 }
 
 function stopOf(ref: StopRef): PlatformStop | undefined {
   if (!ref.t) return PLATFORMS.get(ref.id);
-  for (const id of KANTE ? engineIdsOf(ref.id) : []) {
-    const st = TILES.stationNow(id as StationId, null);
-    if (st) return tileStop(st);
-  }
+  for (const id of KANTE ? engineIdsOf(ref.id) : []) { const st = TILES.stationNow(id as StationId, null); if (st) return tileStop(st); }
   return madeStops.get(ref.id);
 }
 
-let fileDots: PlatformDot[] = [];
-let tileDots: PlatformDot[] = [];
-let tileArea: number[] | null = null;
-/** The area whose tiles are asked for and have not all come: while the view stays inside it, a moving map does
- *  nothing more about them (what comes is drawn then: TILES.onLoaded). */
-let tileAsked: number[] | null = null;
+let fileDots: PlatformDot[] = [], tileDots: PlatformDot[] = [];
+/** tileArea: loaded; tileAsked: in-flight (moving map ignores until TILES.onLoaded); tileHeld: skipped where the file draws. */
+let tileArea: number[] | null = null, tileAsked: number[] | null = null, tileHeld: number[] | null = null;
 // Where the file draws the view (a stop of the file is on the screen: Switzerland), the engine's tiles are not asked
 // for with the view at all, so that a Swiss view costs what it cost without tiles: nothing fetched, nothing read,
 // nothing held (docs/stop-positions.md, "Platforms from the engine's tiles"; asked for with the view, a tile shared a slow line with the map and the
@@ -163,8 +140,6 @@ let tileAsked: number[] | null = null;
 // behind). They are asked for there when something asks for a station the file has not (a tap on a stop of the map,
 // a board by key, the stops nearest to a place), and what has been loaded is drawn. Where the file has nothing on
 // the screen, the tiles are all there is, and are asked for at once.
-/** The area whose tiles are not asked for (the file draws there); null: none. */
-let tileHeld: number[] | null = null;
 /** Whether any tile of the set has been loaded (then a view the file draws shows what the tiles have there too). */
 let tilesSeen = false;
 /** The tiles' dots are asked for this far from the view's centre at most (0.04°, ~4 km: a few tiles, however far a
@@ -176,8 +151,7 @@ function tilesWait(view: number[]): boolean {
   if (!fileFirst()) return false;
   if (!dots) {
     // the file is still to come: it is waited for where it has its stops, Switzerland's region
-    const c = map.getCenter();
-    const home = regionOfCountry('ch');
+    const c = map.getCenter(), home = regionOfCountry('ch');
     return !!home && regionsAt([c.lng, c.lat]).includes(home);
   }
   return anyEdgeIn(dots, view); // (nothing of the file on the screen: abroad, however near)
@@ -748,13 +722,6 @@ function fileStopsNear(ll: LngLat, n: number, reachM: number): { id: string; d: 
   const reach = (Math.min(reachM, NEAREST_M) / 1.113) ** 2; // (1e-5° ≈ 1.113 m)
   return [...near].filter(([, d]) => d <= reach).sort((a, b) => a[1] - b[1]).slice(0, n).map(([s, d]) => ({ id: String(pack.uic[s]), d: Math.sqrt(d) * 1.113 }));
 }
-/** The box that reaches m metres from a place. */
-function boxAround(ll: LngLat, m: number): Box {
-  const dLat = m / 111_320;
-  const dLng = dLat / Math.max(0.2, Math.cos((ll[1] * Math.PI) / 180));
-  return [ll[0] - dLng, ll[1] - dLat, ll[0] + dLng, ll[1] + dLat];
-}
-
 /** What is known of the stops around a place, loaded: the engine's tiles there, where it has any, and the file. The
  *  file is not waited for where the tiles have come and show no Swiss stop near (a place abroad: the file has nothing
  *  to say there). */
@@ -765,8 +732,7 @@ async function stopsNear(ll: LngLat) {
     const now = TILES.areaNow(box);
     if (now.complete && (!fileFirst() || !now.stations.some((st) => uicOf(st.id) !== null))) return;
   }
-  startPlatforms();
-  await platformsReady;
+  startPlatforms(); await platformsReady;
 }
 
 function nearStops(ll: LngLat, n: number, reachM = NEAREST_M): StopRef[] {
@@ -775,8 +741,7 @@ function nearStops(ll: LngLat, n: number, reachM = NEAREST_M): StopRef[] {
   if (tilesAt(ll[0], ll[1])) {
     for (const st of TILES.areaNow(boxAround(ll, NEAREST_M)).stations) {
       if (!ofTiles(st)) continue;
-      const s = tileStop(st);
-      const d = s.edges.length ? Math.min(...s.edges.map((e) => distM(ll, e.ll))) : distM(ll, st.ll as LngLat);
+      const s = tileStop(st), d = s.edges.length ? Math.min(...s.edges.map((e) => distM(ll, e.ll))) : distM(ll, st.ll as LngLat);
       if (d <= reach) found.push({ ref: { id: stopKeyOf(st.id), t: 1 }, d });
     }
   }
@@ -806,15 +771,12 @@ export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<
  *  tiles) as the engine's answer for it describes it (one request, which is its board too). False for a stop none of
  *  them has; true too when something newer came first while it loaded (no "not on the map" for it). */
 export async function openBoardById(id: string, at?: LngLat | null): Promise<boolean> {
-  const ask = ++boardAsks;
-  const req = popup.req;
-  const lost = () => ask !== boardAsks || req !== popup.req;
+  const ask = ++boardAsks, req = popup.req, lost = () => ask !== boardAsks || req !== popup.req;
   const openWithNear = (ref: StopRef, centre: LngLat) =>
     openStopBoard(ref, [ref, ...nearStops(centre, 1 + OTHERS).filter((o) => o.id !== ref.id)].slice(0, 1 + OTHERS));
   const fromFile = async (): Promise<boolean | null> => {
     if (isStationId(id)) return false;
-    startPlatforms();
-    await platformsReady;
+    startPlatforms(); await platformsReady;
     if (lost()) return null;
     const st = PLATFORMS.get(id);
     if (!st) return false;
@@ -825,22 +787,16 @@ export async function openBoardById(id: string, at?: LngLat | null): Promise<boo
   const fromTiles = async (place: LngLat | null | undefined): Promise<boolean | null> => {
     if (!place || !Number.isFinite(place[0]) || !Number.isFinite(place[1]) || !KANTE || !tilesAt(place[0], place[1])) return false;
     let found: SourceStation | null = null;
-    for (const eid of engineIdsOf(id)) {
-      found = await TILES.station(eid as StationId, place).catch(() => null);
-      if (found || lost()) break;
-    }
+    for (const eid of engineIdsOf(id)) { found = await TILES.station(eid as StationId, place).catch(() => null); if (found || lost()) break; }
     if (lost()) return null;
     if (!found || !ofTiles(found)) return false;
-    const ref: StopRef = { id: stopKeyOf(found.id), t: 1 };
-    const centre = stopCentre(tileStop(found));
+    const ref: StopRef = { id: stopKeyOf(found.id), t: 1 }, centre = stopCentre(tileStop(found));
     await stopsNear(centre);
     if (lost()) return null;
     await openWithNear(ref, centre);
     return true;
   };
-  for (const from of fileFirst() ? [fromFile, () => fromTiles(at)] : [() => fromTiles(at), fromFile]) {
-    if ((await from()) !== false) return true;
-  }
+  for (const from of fileFirst() ? [fromFile, () => fromTiles(at)] : [() => fromTiles(at), fromFile]) if ((await from()) !== false) return true;
   // a station the file has not (no Swiss number; a Swiss one of an engine with tiles, by its number alone): what the
   // engine says of it, which is where it is too, for its tile
   if ((!isStationId(id) && !tileSet) || !KANTE_BOARD) return false;
@@ -897,32 +853,20 @@ async function openBaseStop(s: { uic: string; ll: LngLat }) {
  *  place the engine's timetable does not reach, as its meta says, is not asked for. No station of that name there:
  *  the stop the platforms have at that very spot, if any. */
 async function openOutsideStop(s: NamedStop & { ll: LngLat }) {
-  const req = ++popup.req;
-  const none = () => { if (req === popup.req) showToast('No departures known for this stop.'); };
+  const req = ++popup.req, none = () => { if (req === popup.req) showToast('No departures known for this stop.'); };
   if (!KANTE || !KANTE.base || !inCoverage(s.ll)) { none(); return; }
   const ask = stopSearch(s);
   let hit: { id: string; name: string; ll: LngLat } | null = null;
   try {
-    const res = await KANTE.search({
-      q: ask.q,
-      near: coord(ask.near),
-      limit: ask.limit,
-      within: { southWest: coord([ask.box[0], ask.box[1]]), northEast: coord([ask.box[2], ask.box[3]]) },
-    }, { quiet: true });
-    hit = pickStation(
-      s,
-      res.results.filter((p) => p.kind === PlaceKind.STATION && p.pos && isStationId(p.id))
-        .map((p) => ({ id: p.id, name: p.name, ll: llOf(p.pos), modes: p.modes })),
-    );
+    const res = await KANTE.search({ q: ask.q, near: coord(ask.near), limit: ask.limit, within: { southWest: coord([ask.box[0], ask.box[1]]), northEast: coord([ask.box[2], ask.box[3]]) } }, { quiet: true });
+    hit = pickStation(s, res.results.filter((p) => p.kind === PlaceKind.STATION && p.pos && isStationId(p.id)).map((p) => ({ id: p.id, name: p.name, ll: llOf(p.pos), modes: p.modes })));
   } catch (e) {
     const why = engineFailure(e);
     if (req === popup.req) showToast(why ? engineMessage(why, 'Departures') : 'No departures known for this stop.');
     return;
   }
   if (req !== popup.req) return;
-  const ok = hit
-    ? await openBoardById(stopKeyOf(hit.id), hit.ll)
-    : tilesAt(s.ll[0], s.ll[1]) && await openNearestBoard(s.ll, SAME_SPOT_M);
+  const ok = hit ? await openBoardById(stopKeyOf(hit.id), hit.ll) : tilesAt(s.ll[0], s.ll[1]) && await openNearestBoard(s.ll, SAME_SPOT_M);
   if (!ok) none();
 }
 async function openStopBoard(ref: StopRef, near: StopRef[]) {
