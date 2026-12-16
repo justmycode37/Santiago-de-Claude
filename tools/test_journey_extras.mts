@@ -3,7 +3,7 @@
 // requests few. Pure functions, offline. Exit code 1 on any failure.
 //
 //   node tools/test_journey_extras.mts
-import { busiestRide, callCrowd, crowdWord, estimate, limiter, priceText, rideCrowd, rowPrice, ticketMoney } from '../src/journey-extras.ts';
+import { FareTrouble, busiestRide, callCrowd, crowdWord, estimate, fareRequests, limiter, priceText, rideCrowd, rowPrice, ticketMoney } from '../src/journey-extras.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -58,6 +58,103 @@ console.log('limiter');
   check(finished === 3 && got.slice(3).every((v) => v === undefined), 'those dropped settle with nothing');
   const failing = limiter(1);
   check((await failing.run(() => Promise.reject(new Error('x')))) === undefined && (await failing.run(async () => 7)) === 7, 'a task that fails does not stop the ones after it');
+}
+
+console.log('the fare service\'s requests');
+{
+  // a made-up service: each request waits for the test to answer it (a price, null for none, or an error)
+  type Key = { id: string };
+  let clock = 1000;
+  const calls: { key: Key; signal: AbortSignal; answer: (v: number | null) => void; fail: (e: unknown) => void }[] = [];
+  const fetchQuote = (key: Key, signal: AbortSignal) => new Promise<number | null>((answer, fail) => {
+    calls.push({ key, signal, answer, fail });
+    signal.addEventListener('abort', () => fail(new DOMException('ended', 'AbortError')));
+  });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const keys = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
+  const [a, b, c, d, e] = keys;
+  const fares = fareRequests<Key, number>(fetchQuote, { max: 2, now: () => clock });
+  const list = {}, done: string[] = [];
+  const want = (k: Key, of: object = list, wanted = () => true) => fares.want(k, of, wanted, () => done.push(k.id));
+
+  fares.setList(list);
+  keys.forEach((k) => want(k));
+  check(calls.length === 2 && fares.size === 5, 'two asked at a time, the others wait');
+  keys.forEach((k) => want(k));
+  check(fares.size === 5, 'a row seen again is not queued again (once per list)');
+  calls[0].answer(51);
+  calls[1].answer(null);
+  await settle();
+  check(fares.answer(a) === 51 && fares.answer(b) === null && done.join() === 'a,b', 'a price and a clean "none" are kept, and the rows told');
+  check(calls.length === 4, 'the next two go');
+  want(a); want(b);
+  check(calls.length === 4 && fares.size === 3, 'an answered journey is not asked again');
+  // the service is overloaded: c fails, d's answer still counts, e (waiting) is dropped
+  calls[2].fail(new FareTrouble(60_000));
+  await settle();
+  check(fares.answer(c) === undefined, 'no answer (trouble) is not kept as "no price"');
+  check(fares.size === 1 && calls.length === 4, 'trouble drops what was waiting');
+  calls[3].answer(20);
+  await settle();
+  check(fares.answer(d) === 20, 'a request already under way still counts');
+  want(c); want(e);
+  check(calls.length === 4 && fares.size === 0, 'nothing is asked while the service is left alone');
+  check((await fares.ask(c)) === null && calls.length === 4, 'not by the footer either (nothing, and not kept)');
+  clock += 60_001;
+  want(c); want(e);
+  check(calls.length === 6 && calls[4].key === c && calls[5].key === e, 'afterwards the rows dropped ask again');
+  calls[4].fail(new TypeError('Failed to fetch'));
+  calls[5].answer(null);
+  await settle();
+  check(fares.answer(c) === undefined && fares.answer(e) === null, 'any other failure (offline, a timeout) is no answer too');
+  clock += 30_001;
+
+  // the footer and the row share the request
+  const f = { id: 'f' }, g = { id: 'g' }, k = { id: 'k' };
+  want(f);
+  const footer = fares.ask(f);
+  check(calls.length === 7 && calls[6].key === f, 'the footer of a journey whose row asked: the same request');
+  // another list (or none): what the rows asked ends, unless the footer has it
+  want(g); want(k);
+  check(calls.length === 8 && fares.size === 3, 'g asked, k waits');
+  fares.setList(null);
+  check(calls[7].signal.aborted && !calls[6].signal.aborted, 'no list: the rows\' requests end, not the one the footer has');
+  check(fares.size === 2, 'and what waited is dropped');
+  calls[6].answer(43);
+  check((await footer) === 43 && fares.answer(f) === 43, 'the footer gets its price');
+  await settle();
+  check(fares.answer(g) === undefined, 'an ended request is not kept');
+  const before = calls.length;
+  fares.ask(g);
+  check(calls.length === before + 1 && !calls[before].signal.aborted, 'the footer of a journey whose row was ended asks anew');
+  calls[before].answer(9);
+  await settle();
+  // keep: the journey whose details open keeps the row's request
+  const list2 = {}, m = { id: 'm' }, n = { id: 'n' };
+  fares.setList(list2);
+  want(m, list2); want(n, list2);
+  const [cm, cn] = calls.slice(-2);
+  fares.setList(null, m);
+  check(!cm.signal.aborted && cn.signal.aborted, 'the journey being opened keeps its request');
+  cm.answer(12);
+  await settle();
+  check(fares.answer(m) === 12, 'and its answer is kept for the footer');
+  check(done.includes('m') === false, 'a row of a list gone is not told');
+  want({ id: 'x' }, list2);
+  check(fares.size === 0, 'a row of a list no longer on screen asks nothing');
+
+  // a row that went out of sight before its turn
+  const list3 = {}, p = { id: 'p' }, q = { id: 'q' }, r = { id: 'r' };
+  let rInSight = false;
+  fares.setList(list3);
+  want(p, list3); want(q, list3); want(r, list3, () => rInSight);
+  const asked = calls.length;
+  calls[asked - 1].answer(1);
+  await settle();
+  check(calls.length === asked, 'a row out of sight when its turn comes is not asked');
+  rInSight = true;
+  want(r, list3, () => rInSight);
+  check(calls.length === asked + 1 && calls[asked].key === r, 'it asks when it is back in sight');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

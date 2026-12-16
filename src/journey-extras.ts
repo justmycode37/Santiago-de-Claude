@@ -95,3 +95,97 @@ export function limiter(max: number) {
     get size() { return running + queue.length; },
   };
 }
+
+// ---- The prices of a list's rows: one request per journey, few at a time, none while the service is in trouble ----
+
+/** The fare service did not answer (overloaded, out of reach, too slow, a reply that was not its own): not "no price".
+ *  It is left alone for `quietMs`, and the journey is asked about again later. */
+export class FareTrouble extends Error {
+  readonly quietMs: number;
+  constructor(quietMs = 30_000) { super('fare service unavailable'); this.quietMs = quietMs; }
+}
+
+/** What the rows and the journey's footer ask of the fare service, kept apart from the page: `fetchQuote` asks for one
+ *  journey (its answer, null for no price, or it throws: FareTrouble or any other error, which count as no answer).
+ *  - ask(): the one request of a journey, shared by its row and its footer; the answer is kept, and asking again
+ *    returns it. No answer (trouble, or a row's request ended) is not kept: the next ask asks again. While the service
+ *    is in trouble nothing new is asked (null, not kept).
+ *  - setList(): the list on screen (null: none). Another one ends what the rows of the earlier one asked, except the
+ *    journey `keep` (the one whose details open: its footer has the same request).
+ *  - want(): a row of the list on screen wants its price: queued once per list, at most `max` at a time; when its
+ *    turn comes it is asked only if the list is still the same, the service not in trouble and `wanted()` still says
+ *    so (the row in sight). `done()` when the answer is there.
+ *  Trouble also drops what was waiting, and those rows may ask again (once the service is left alone no more). */
+export function fareRequests<K extends object, A>(fetchQuote: (key: K, signal: AbortSignal) => Promise<A | null>,
+  { max = 2, now = Date.now }: { max?: number; now?: () => number } = {}) {
+  const pending = new Map<K, Promise<A | null>>();
+  const answers = new WeakMap<K, A | null>();
+  /** The requests a row started, which another list ends (a footer's is not among them). */
+  const ending = new Map<K, AbortController>();
+  const queue = limiter(max);
+  let quietUntil = 0, list: object | null = null, gen = 0, asked = new WeakSet<K>();
+  const quiet = () => now() < quietUntil;
+  function trouble(ms: number) {
+    quietUntil = Math.max(quietUntil, now() + ms);
+    queue.drop();
+    asked = new WeakSet(); // (the rows dropped may ask again)
+  }
+  function ask(key: K, row = false): Promise<A | null> {
+    const open = pending.get(key);
+    if (open) {
+      if (!row) ending.delete(key); // (the footer has it too: no list ends it now)
+      return open;
+    }
+    if (answers.has(key)) return Promise.resolve(answers.get(key)!);
+    if (quiet()) return Promise.resolve(null);
+    const control = new AbortController();
+    const request = fetchQuote(key, control.signal).then((answer) => {
+      answers.set(key, answer);
+      return answer;
+    }, (error) => {
+      if (!control.signal.aborted) trouble(error instanceof FareTrouble ? error.quietMs : 30_000);
+      return null;
+    }).finally(() => {
+      if (pending.get(key) === request) pending.delete(key);
+      if (ending.get(key) === control) ending.delete(key);
+    });
+    pending.set(key, request);
+    if (row) ending.set(key, control);
+    return request;
+  }
+  function setList(next: object | null, keep?: K | null) {
+    if (next === list) return;
+    list = next;
+    gen++;
+    queue.drop();
+    asked = new WeakSet();
+    for (const [key, control] of [...ending]) {
+      if (key === keep) continue;
+      ending.delete(key);
+      pending.delete(key); // (now, so that a footer opened next asks anew)
+      control.abort();
+    }
+  }
+  function want(key: K, of: object, wanted: () => boolean, done: () => void) {
+    if (of !== list || answers.has(key) || asked.has(key) || quiet()) return;
+    asked.add(key);
+    const at = gen, mine = asked;
+    const answered = () => { if (at === gen && answers.has(key)) done(); };
+    const open = pending.get(key);
+    if (open) { void open.then(answered); return; }
+    void queue.run(() => {
+      if (at !== gen || quiet() || answers.has(key) || !wanted()) {
+        mine.delete(key); // (it may ask again when it is back in sight)
+        return Promise.resolve(null);
+      }
+      return ask(key, true);
+    }).then(answered);
+  }
+  return {
+    ask, setList, want,
+    /** The answer kept for a journey: null for no price, undefined while there is none. */
+    answer: (key: K) => answers.get(key),
+    /** Asked or waiting (tests). */
+    get size() { return queue.size; },
+  };
+}
