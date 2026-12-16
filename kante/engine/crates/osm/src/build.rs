@@ -1726,7 +1726,7 @@ pub fn try_finalize(
 
     let mut edge_map = vec![NO_IDX; edges.len()];
     let mut out_edges: Vec<WalkEdge> = Vec::with_capacity(eorder.len());
-    let mut out_way: Vec<i64> = Vec::with_capacity(eorder.len());
+    let mut raw_ways: Vec<i64> = Vec::with_capacity(eorder.len());
     let mut out_geom: Vec<LatLon> = Vec::with_capacity(live_geom);
     for (new, &old) in eorder.iter().enumerate() {
         edge_map[old as usize] = new as u32;
@@ -1737,22 +1737,32 @@ pub fn try_finalize(
         e.a = new_of[e.a as usize];
         e.b = new_of[e.b as usize];
         out_edges.push(e);
-        out_way.push(edge_way[old as usize]);
+        raw_ways.push(edge_way[old as usize]);
     }
     drop((edges, edge_way, geom, eorder, new_of));
 
-    let csr = Csr::new(nodes.len(), &out_edges);
+    // Pack unique non-zero OSM way IDs sorted ascending (way_ids[0] = 0 for synthetic edges),
+    // so edge_way shrinks from Arr<i64> to Arr<u32> while way_ids stays unfaulted at serve time.
+    let mut way_ids: Vec<i64> = raw_ways.iter().copied().filter(|&w| w != 0).collect();
+    way_ids.par_sort_unstable();
+    way_ids.dedup();
+    way_ids.insert(0, 0);
+    anyhow::ensure!(way_ids.len() <= u32::MAX as usize, "unique OSM ways ({}) exceed u32::MAX", way_ids.len());
+    let out_way: Vec<u32> = raw_ways
+        .par_iter()
+        .map(|&w| if w == 0 { 0 } else { way_ids[1..].binary_search(&w).unwrap() as u32 + 1 })
+        .collect();
+    drop(raw_ways);
+
     let graph = WalkGraph {
         nodes: nodes.into(),
         node_flags: node_flags.into(),
-        adj_off: csr.off.into(),
-        adj: csr.adj.into(),
         edges: out_edges.into(),
         edge_way: out_way.into(),
+        way_ids: way_ids.into(),
         geom: out_geom.into(),
         names: names.into(),
-        slopes: Default::default(),
-        attrs: WalkAttrs::default(),
+        ..Default::default()
     };
     Ok((graph, edge_map))
 }
@@ -1851,7 +1861,7 @@ mod tests {
         let long = g.edges.iter().position(|e| e.geom_len == 3).unwrap();
         assert!((g.edges[long].len_m() - 201.0).abs() < 0.5);
         assert_eq!(g.edge_name(long as u32), "Weg");
-        assert_eq!(g.edge_way[long], 10);
+        assert_eq!(g.osm_way(long as u32), 10);
         assert_eq!(g.incident(at(g, 200.0, 0.0)[0]).len(), 4);
         let path = g.edges.iter().find(|e| e.kind == EdgeKind::Path).unwrap();
         assert!(path.flags & EF_ROUGH != 0);
@@ -1969,7 +1979,7 @@ mod tests {
         let lift = g.edges.iter().position(|e| e.kind == EdgeKind::Lift).unwrap();
         assert_eq!((g.edges[lift].level_a, g.edges[lift].level_b), (0, 2));
         assert!((g.edges[lift].len_m() - 2.8).abs() < 0.2);
-        assert_eq!(g.edge_way[lift], 12);
+        assert_eq!(g.osm_way(lift as u32), 12);
         assert_eq!(walk(g, (-200.0, 0.0), (202.0, 2.0), true).unwrap().lifts, 1);
     }
 
@@ -2146,7 +2156,7 @@ mod tests {
         );
         let g = &b.graph;
         assert!(b.stats.inside_joins > 0);
-        let joined = |x: f64, y: f64| at(g, x, y).iter().any(|&n| g.incident(n).iter().any(|&e| g.edges[e as usize].flags & EF_AREA != 0 && g.edge_way[e as usize] == 10));
+        let joined = |x: f64, y: f64| at(g, x, y).iter().any(|&n| g.incident(n).iter().any(|&e| g.edges[e as usize].flags & EF_AREA != 0 && g.osm_way(e) == 10));
         assert!(joined(100.0, 5.0), "the head of the stairs is on the platform");
         assert!(!joined(110.0, 5.0), "the foot of the stairs is under it");
         // from the platform's far end to the passage: down the stairs in the middle, not round anything
@@ -2218,7 +2228,7 @@ mod tests {
         assert_eq!(diag.len(), 1);
         let e = &g.edges[diag[0]];
         assert!(e.kind == EdgeKind::Pedestrian && (e.len_m() - 141.4).abs() < 0.3 && e.geom_len == 2 && e.level_a == 0);
-        assert_eq!(g.edge_way[diag[0]], 10);
+        assert_eq!(g.osm_way(diag[0] as u32), 10);
         assert_eq!(g.edge_name(diag[0] as u32), "Platz");
         let r = walk(g, (-200.0, 0.0), (300.0, 100.0), false).unwrap();
         assert!((r.dist_m - 541.4).abs() < 1.0, "{}", r.dist_m);

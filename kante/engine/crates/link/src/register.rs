@@ -468,52 +468,64 @@ struct DeAddr<'a> {
     district: &'a str,
 }
 
-/// Hands `a` to `f` as a [`Row`] if it has a number and lies in Germany; whether it did.
-fn emit_de(a: &DeAddr, number: &mut String, f: &mut dyn FnMut(&Row)) -> bool {
-    let mut e = a.east;
-    if e > 10_000_000.0 {
-        // "32370279.838": the zone first
-        e -= a.zone as f64 * 1_000_000.0;
+/// Shared state for emitting German addresses from any state parser into `Row` callbacks.
+struct DeEmitter<'a> {
+    num: String,
+    valid: usize,
+    f: &'a mut dyn FnMut(&Row),
+}
+
+impl<'a> DeEmitter<'a> {
+    fn new(f: &'a mut dyn FnMut(&Row)) -> Self {
+        Self { num: String::new(), valid: 0, f }
     }
-    let pos = Crs::EtrsUtm(a.zone).to_wgs84(e, a.north);
-    if !in_spec(Kind::HkDe.spec(), pos) {
-        return false;
+
+    /// Hands `a` to the callback as a [`Row`] if it has a number and lies in Germany.
+    fn emit(&mut self, a: &DeAddr) {
+        let mut e = a.east;
+        if e > 10_000_000.0 {
+            // "32370279.838": the zone first
+            e -= a.zone as f64 * 1_000_000.0;
+        }
+        let pos = Crs::EtrsUtm(a.zone).to_wgs84(e, a.north);
+        if !in_spec(Kind::HkDe.spec(), pos) {
+            return;
+        }
+        let hnr = a.hnr.trim();
+        if hnr.is_empty() || a.street.trim().is_empty() {
+            return;
+        }
+        // the addition after the number: a letter joined ("16a"), a sub-number after a slash ("13/1", Baden-Württemberg's
+        // way of numbering the buildings behind one), a fraction or a bracket after a space ("32 1/2", "13 (134)")
+        let addition = a.addition.trim();
+        self.num.clear();
+        self.num.push_str(hnr);
+        if addition.starts_with(|c: char| c.is_ascii_digit() || c == '(') {
+            self.num.push(if addition.bytes().all(|b| b.is_ascii_digit()) { '/' } else { ' ' });
+        }
+        self.num.push_str(addition);
+        let postcode = Some(a.postcode.trim()).filter(|s| s.len() == 5 && s.bytes().all(|b| b.is_ascii_digit())).unwrap_or("");
+        let locality = Some(a.locality.trim()).filter(|s| !s.is_empty()).unwrap_or(a.municipality.trim());
+        (self.f)(&Row {
+            pos,
+            street: a.street.trim(),
+            number: &self.num,
+            postcode,
+            locality,
+            municipality: a.municipality.trim(),
+            canton: "",
+            district: a.district.trim(),
+            state: a.state,
+            country: "DE",
+        });
+        self.valid += 1;
     }
-    let hnr = a.hnr.trim();
-    if hnr.is_empty() || a.street.trim().is_empty() {
-        return false;
-    }
-    // the addition after the number: a letter joined ("16a"), a sub-number after a slash ("13/1", Baden-Württemberg's
-    // way of numbering the buildings behind one), a fraction or a bracket after a space ("32 1/2", "13 (134)")
-    let addition = a.addition.trim();
-    number.clear();
-    number.push_str(hnr);
-    if addition.starts_with(|c: char| c.is_ascii_digit() || c == '(') {
-        number.push(if addition.bytes().all(|b| b.is_ascii_digit()) { '/' } else { ' ' });
-    }
-    number.push_str(addition);
-    let postcode = Some(a.postcode.trim()).filter(|s| s.len() == 5 && s.bytes().all(|b| b.is_ascii_digit())).unwrap_or("");
-    let locality = Some(a.locality.trim()).filter(|s| !s.is_empty()).unwrap_or(a.municipality.trim());
-    f(&Row {
-        pos,
-        street: a.street.trim(),
-        number,
-        postcode,
-        locality,
-        municipality: a.municipality.trim(),
-        canton: "",
-        district: a.district.trim(),
-        state: a.state,
-        country: "DE",
-    });
-    true
 }
 
 fn read_de_text(r: impl Read, f: &mut dyn FnMut(&Row)) -> Result<usize> {
     let mut r = BufReader::with_capacity(1 << 20, r);
     let mut v = Vec::new();
-    let mut num = String::new();
-    let mut valid = 0usize;
+    let mut out = DeEmitter::new(f);
     let mut sep = None;
     each_line(&mut r, |line| {
         // The separator of an HK-DE text: `;`, or `,` (Hesse) where a line has no `;` to speak of.
@@ -529,7 +541,7 @@ fn read_de_text(r: impl Read, f: &mut dyn FnMut(&Row)) -> Result<usize> {
             if let (Some(state), Some(zone), Some(east), Some(north)) = (state, zone, east, north) {
                 let municipality = if matches!(state, "DE-BE" | "DE-HH") { &v[4] } else { &v[10] };
                 let at = |i: usize| v.get(i).map_or("", String::as_str);
-                let a = DeAddr {
+                out.emit(&DeAddr {
                     state,
                     zone,
                     east,
@@ -541,13 +553,12 @@ fn read_de_text(r: impl Read, f: &mut dyn FnMut(&Row)) -> Result<usize> {
                     municipality,
                     locality: at(21),
                     district: &v[12],
-                };
-                valid += emit_de(&a, &mut num, f) as usize;
+                });
             }
         }
         Ok(())
     })?;
-    Ok(valid)
+    Ok(out.valid)
 }
 
 /// A dBASE table's fields: name (lower case), offset in the record, width.
@@ -608,13 +619,16 @@ fn read_de_shapefile<R: Read + Seek>(z: &mut zip::ZipArchive<R>, zone: u8, f: &m
     if dbf.records != points.len() {
         bail!("{} points but {} rows", points.len(), dbf.records);
     }
+    const REQ: [&str; 6] = ["lan", "stn", "hnr", "adz", "plz", "onm"];
     let field = |n: &str| dbf.fields.iter().find(|(name, ..)| name == n).map(|&(_, o, w)| (o, w));
-    let need = |n: &str| field(n).with_context(|| format!("no field {n}"));
-    let (lan, stn, hnr, adz, plz, onm) = (need("lan")?, need("stn")?, need("hnr")?, need("adz")?, need("plz")?, need("onm")?);
+    let mut cols = [(0usize, 0usize); 6];
+    for (dst, name) in cols.iter_mut().zip(REQ) {
+        *dst = field(name).with_context(|| format!("no field {name}"))?;
+    }
+    let [lan, stn, hnr, adz, plz, onm] = cols;
     let ott = field("ott");
     let mut rec = vec![0u8; dbf.record_len];
-    let mut num = String::new();
-    let mut valid = 0usize;
+    let mut out = DeEmitter::new(f);
     for p in points {
         r.read_exact(&mut rec)?;
         let Some((east, north)) = p else { continue };
@@ -623,7 +637,7 @@ fn read_de_shapefile<R: Read + Seek>(z: &mut zip::ZipArchive<R>, zone: u8, f: &m
         }
         let s = |(o, w): (usize, usize)| std::str::from_utf8(&rec[o..o + w]).unwrap_or("").trim();
         let Some(state) = de_state(s(lan)) else { continue };
-        let a = DeAddr {
+        out.emit(&DeAddr {
             state,
             zone,
             east,
@@ -635,80 +649,68 @@ fn read_de_shapefile<R: Read + Seek>(z: &mut zip::ZipArchive<R>, zone: u8, f: &m
             municipality: s(onm),
             locality: s(onm),
             district: ott.map(s).filter(|d| d.bytes().any(|b| !b.is_ascii_digit())).unwrap_or(""),
-        };
-        valid += emit_de(&a, &mut num, f) as usize;
+        });
     }
-    Ok(valid)
+    Ok(out.valid)
 }
 
-/// The text of `<tag>…</tag>` in `line`, entities decoded; `<tag/>` is empty.
-fn element(line: &str, tag: &str) -> Option<String> {
-    let open = format!("<{tag}>");
-    if line.contains(&format!("<{tag}/>")) {
-        return Some(String::new());
+/// ETRS89 / UTM zone parsed from an `srsName` attribute (32 or 33, else 0).
+fn parse_utm_zone(srs: &str) -> u8 {
+    if srs.ends_with("25832") {
+        32
+    } else if srs.ends_with("25833") {
+        33
+    } else {
+        0
     }
-    let from = line.find(&open)? + open.len();
-    let to = from + line[from..].find("</")?;
-    Some(line[from..to].replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"))
 }
 
-/// Hamburg's GML: the elements of an `fme:adressen` gathered line by line, handed on at its end.
+/// Hamburg's GML: streams `fme:adressen` features through the shared XML reader.
 fn read_hh_gml(r: impl Read, f: &mut dyn FnMut(&Row)) -> Result<usize> {
-    let mut r = BufReader::with_capacity(1 << 20, r);
-    #[derive(Default)]
-    struct HhAddr {
-        street: String,
-        hnr: String,
-        addition: String,
-        postcode: String,
-        locality: String,
-        pos: Option<(f64, f64)>,
-    }
-    let mut a = HhAddr::default();
-    let mut num = String::new();
-    let mut valid = 0usize;
+    const TAGS: [&str; 6] = ["strname", "hausnr", "zusatz", "plz", "portsname", "pos"];
+    let mut vals: [String; 6] = std::array::from_fn(|_| String::new());
+    let mut want: Option<usize> = None;
     let mut zone = 32u8;
-    each_line(&mut r, |line| {
-        let line = line.trim();
-        if line.contains("srsName=\"EPSG:25833\"") {
-            zone = 33;
-        } else if line.contains("srsName=\"EPSG:25832\"") {
-            zone = 32;
+    let mut out = DeEmitter::new(f);
+    xml_walk(r, |t| match t {
+        Tok::Open(local, tag, empty) => {
+            if let Some(srs) = xml_attr(tag, "srsName") {
+                let z = parse_utm_zone(srs);
+                if z != 0 {
+                    zone = z;
+                }
+            }
+            want = (!empty).then(|| TAGS.iter().position(|&n| n == local)).flatten();
         }
-        if let Some(s) = element(line, "fme:strname") {
-            a.street = s;
-        } else if let Some(s) = element(line, "fme:hausnr") {
-            a.hnr = s;
-        } else if let Some(s) = element(line, "fme:zusatz") {
-            a.addition = s;
-        } else if let Some(s) = element(line, "fme:plz") {
-            a.postcode = s;
-        } else if let Some(s) = element(line, "fme:portsname") {
-            a.locality = s;
-        } else if let Some(s) = element(line, "gml:pos") {
-            a.pos = parse_pos(&s);
-        } else if line.starts_with("</fme:adressen>") {
-            if let Some((east, north)) = a.pos {
-                let x = DeAddr {
+        Tok::Text(s) => {
+            if let Some(i) = want.take() {
+                vals[i] = xml_unescape(s).into_owned();
+            }
+        }
+        Tok::Close("adressen") => {
+            if let Some((east, north)) = parse_pos(&vals[5]) {
+                out.emit(&DeAddr {
                     state: "DE-HH",
                     zone,
                     east,
                     north,
-                    street: &a.street,
-                    hnr: &a.hnr,
-                    addition: &a.addition,
-                    postcode: &a.postcode,
+                    street: &vals[0],
+                    hnr: &vals[1],
+                    addition: &vals[2],
+                    postcode: &vals[3],
                     municipality: "Hamburg",
-                    locality: &a.locality,
+                    locality: &vals[4],
                     district: "",
-                };
-                valid += emit_de(&x, &mut num, f) as usize;
+                });
             }
-            a = HhAddr::default();
+            for v in &mut vals {
+                v.clear();
+            }
+            want = None;
         }
-        Ok(())
+        Tok::Close(_) => want = None,
     })?;
-    Ok(valid)
+    Ok(out.valid)
 }
 
 // ---- Streaming XML reader for INSPIRE AD 4.0 GML
@@ -829,30 +831,34 @@ fn parse_pos(s: &str) -> Option<(f64, f64)> {
     Some((it.next()?.ok()?, it.next()?.ok()?))
 }
 
-/// What INSPIRE addresses point at, by id: street names, administrative units (their level, 1 to 6, and name), places
-/// and postcodes.
+/// What INSPIRE addresses point at, by id: street names, places, postcodes (`text[0..3]`), and
+/// administrative units (`units`: level 1..=6 and name).
 #[derive(Default)]
 struct InspireNames {
-    streets: FxHashMap<u64, String>,
+    text: [FxHashMap<u64, String>; 3],
     units: FxHashMap<u64, (u8, String)>,
-    areas: FxHashMap<u64, String>,
-    postcodes: FxHashMap<u64, String>,
+}
+
+impl InspireNames {
+    fn get(&self, kind: usize, h: Option<u64>) -> &str {
+        h.and_then(|h| self.text[kind].get(&h)).map_or("", String::as_str)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum InspireKind {
-    Street,
-    Unit,
-    Area,
-    Postcode,
+    Street = 0,
+    Area = 1,
+    Postcode = 2,
+    Unit = 3,
 }
 
 fn inspire_kind(local: &str) -> Option<InspireKind> {
     Some(match local {
         "ThoroughfareName" => InspireKind::Street,
-        "AdminUnitName" => InspireKind::Unit,
         "AddressAreaName" => InspireKind::Area,
         "PostalDescriptor" => InspireKind::Postcode,
+        "AdminUnitName" => InspireKind::Unit,
         _ => return None,
     })
 }
@@ -863,19 +869,13 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
     let mut names = InspireNames::default();
     for &mi in members {
         let mut feature: Option<InspireKind> = None;
-        let mut id = 0u64;
-        let mut level = 0u8;
-        let mut name: Option<String> = None;
-        let mut want = false;
+        let (mut id, mut level, mut name, mut want) = (0u64, 0u8, None::<String>, false);
         xml_walk(z.by_index(mi)?, |t| {
             let wanted = std::mem::take(&mut want);
             match t {
                 Tok::Open(local, tag, empty) => {
                     if let (Some(k), Some(i)) = (inspire_kind(local), xml_attr(tag, "gml:id")) {
-                        feature = Some(k);
-                        id = fnv1a(i);
-                        level = 0;
-                        name = None;
+                        (feature, id, level, name) = (Some(k), fnv1a(i), 0, None);
                         return;
                     }
                     let Some(k) = feature else { return };
@@ -895,19 +895,10 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
                 Tok::Close(local) => {
                     let Some(k) = feature.filter(|&k| inspire_kind(local) == Some(k)) else { return };
                     if let Some(s) = name.take() {
-                        match k {
-                            InspireKind::Street => {
-                                names.streets.insert(id, s);
-                            }
-                            InspireKind::Unit => {
-                                names.units.insert(id, (level, s));
-                            }
-                            InspireKind::Area => {
-                                names.areas.insert(id, s);
-                            }
-                            InspireKind::Postcode => {
-                                names.postcodes.insert(id, s);
-                            }
+                        if k == InspireKind::Unit {
+                            names.units.insert(id, (level, s));
+                        } else {
+                            names.text[k as usize].insert(id, s);
                         }
                     }
                     feature = None;
@@ -917,6 +908,14 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
         })?;
     }
 
+    #[derive(Clone, Copy, Default)]
+    enum DesigKind {
+        #[default]
+        Other,
+        Number,
+        Ext,
+        Ext2,
+    }
     #[derive(Default)]
     struct InspireAddr {
         id: u64,
@@ -924,14 +923,12 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
         hnr: String,
         extension: String,
         second: String,
-        street: Option<u64>,
-        area: Option<u64>,
-        postcode: Option<u64>,
+        refs: [Option<u64>; 3],
         /// the units pointed at, with the state their key begins with
         units: Vec<(u64, Option<&'static str>)>,
         in_designator: bool,
         designator: String,
-        kind: String,
+        kind: DesigKind,
     }
     #[derive(Clone, Copy, PartialEq)]
     enum Want {
@@ -942,8 +939,7 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
 
     // The second pass: the addresses, each handed to `f` once (`seen`: the ids read in this zip).
     let mut seen = FxHashSet::default();
-    let mut valid = 0usize;
-    let mut num = String::new();
+    let mut out = DeEmitter::new(f);
     for &mi in members {
         let mut a = InspireAddr::default();
         let mut inside = false;
@@ -955,13 +951,7 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
                 Tok::Open(local, tag, empty) => {
                     // the CRS where it is named (the point, or the whole collection): ETRS89 / UTM 32 or 33, others not read
                     if let Some(srs) = xml_attr(tag, "srsName") {
-                        zone = if srs.ends_with("25832") {
-                            32
-                        } else if srs.ends_with("25833") {
-                            33
-                        } else {
-                            0
-                        };
+                        zone = parse_utm_zone(srs);
                     }
                     if local == "Address" {
                         if let Some(i) = xml_attr(tag, "gml:id") {
@@ -978,26 +968,27 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
                         "LocatorDesignator" => {
                             a.in_designator = true;
                             a.designator.clear();
-                            a.kind.clear();
+                            a.kind = DesigKind::Other;
                         }
                         "designator" if a.in_designator => want = Want::Designator,
                         // ".../LocatorDesignatorTypeValue/addressNumber"
                         "type" if a.in_designator => {
-                            a.kind = xml_attr(tag, "xlink:href").map(href_id).unwrap_or("").to_string();
+                            a.kind = match xml_attr(tag, "xlink:href").map(href_id) {
+                                Some("addressNumber") => DesigKind::Number,
+                                Some("addressNumberExtension") => DesigKind::Ext,
+                                Some("addressNumber2ndExtension") => DesigKind::Ext2,
+                                _ => DesigKind::Other,
+                            };
                         }
                         "component" => {
                             let Some(target) = xml_attr(tag, "xlink:href").map(href_id) else { return };
                             let h = fnv1a(target);
-                            if names.streets.contains_key(&h) {
-                                a.street = Some(h);
+                            if let Some(k) = (0..3).find(|&k| names.text[k].contains_key(&h)) {
+                                a.refs[k] = Some(h);
                             } else if names.units.contains_key(&h) {
                                 // the AdV's ids: "AdminUnitName_<key>", the key's first two digits the state's
                                 let key = target.rsplit('_').next().unwrap_or("");
                                 a.units.push((h, key.get(..2).and_then(de_state)));
-                            } else if names.areas.contains_key(&h) {
-                                a.area = Some(h);
-                            } else if names.postcodes.contains_key(&h) {
-                                a.postcode = Some(h);
                             }
                         }
                         _ => {}
@@ -1010,11 +1001,11 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
                 },
                 Tok::Close("LocatorDesignator") if inside => {
                     let d = std::mem::take(&mut a.designator);
-                    match a.kind.as_str() {
-                        "addressNumber" => a.hnr = d,
-                        "addressNumberExtension" => a.extension = d,
-                        "addressNumber2ndExtension" => a.second = d,
-                        _ => {}
+                    match a.kind {
+                        DesigKind::Number => a.hnr = d,
+                        DesigKind::Ext => a.extension = d,
+                        DesigKind::Ext2 => a.second = d,
+                        DesigKind::Other => {}
                     }
                     a.in_designator = false;
                 }
@@ -1026,30 +1017,26 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
                     }
                     let Some(state) = a.units.iter().find_map(|u| u.1) else { return };
                     let municipality = a.units.iter().filter_map(|u| names.units.get(&u.0)).max_by_key(|u| u.0).map_or("", |u| u.1.as_str());
-                    fn get(m: &FxHashMap<u64, String>, h: Option<u64>) -> &str {
-                        h.and_then(|h| m.get(&h)).map_or("", String::as_str)
-                    }
                     a.extension.push_str(&a.second);
-                    let addr = DeAddr {
+                    out.emit(&DeAddr {
                         state,
                         zone,
                         east,
                         north,
-                        street: get(&names.streets, a.street),
+                        street: names.get(InspireKind::Street as usize, a.refs[0]),
                         hnr: &a.hnr,
                         addition: &a.extension,
-                        postcode: get(&names.postcodes, a.postcode),
+                        postcode: names.get(InspireKind::Postcode as usize, a.refs[2]),
                         municipality,
                         locality: "",
-                        district: get(&names.areas, a.area),
-                    };
-                    valid += emit_de(&addr, &mut num, f) as usize;
+                        district: names.get(InspireKind::Area as usize, a.refs[1]),
+                    });
                 }
                 Tok::Close(_) => {}
             }
         })?;
     }
-    Ok(valid)
+    Ok(out.valid)
 }
 
 /// The UTM zone a shapefile's `.prj` names (32 where it says none or cannot be read).
@@ -1176,30 +1163,49 @@ mod tests {
             ("ADRESSE.csv", adresse.as_bytes()),
         ]);
         std::fs::write(&path, bytes).unwrap();
-        let mut got = Vec::new();
-        let r = for_each_of(Kind::Bev, &path, None, |r| {
-            got.push((r.street.to_string(), r.number.to_string(), r.postcode.to_string(), r.locality.to_string(), r.municipality.to_string(), r.district.to_string(), r.state.to_string(), r.pos));
-        });
+        let mut got: Vec<Got> = Vec::new();
+        let r = for_each_of(Kind::Bev, &path, None, |r| got.push(r.into()));
         // too few rows to be the register
         assert!(r.is_err());
         assert_eq!(got.len(), 3);
-        assert_eq!((got[0].0.as_str(), got[0].1.as_str(), got[0].2.as_str(), got[0].3.as_str(), got[0].4.as_str()), ("Untere Kirchberggasse", "5", "7000", "Eisenstadt", "Eisenstadt"));
-        assert_eq!((got[0].5.as_str(), got[0].6.as_str()), ("Kleinhöflein im Burgenland", "AT-1"));
-        assert_eq!(got[1].1, "7");
-        assert_eq!((got[2].0.as_str(), got[2].6.as_str()), ("Innsbruck", "AT-7"));
+        assert_eq!((got[0].street.as_str(), got[0].number.as_str(), got[0].postcode.as_str(), got[0].locality.as_str(), got[0].municipality.as_str()), ("Untere Kirchberggasse", "5", "7000", "Eisenstadt", "Eisenstadt"));
+        assert_eq!((got[0].district.as_str(), got[0].state.as_str()), ("Kleinhöflein im Burgenland", "AT-1"));
+        assert_eq!(got[1].number, "7");
+        assert_eq!((got[2].street.as_str(), got[2].state.as_str()), ("Innsbruck", "AT-7"));
         // EPSG:31254 −70 000, 240 000 as PROJ gives it (kante_core::proj's tests)
-        assert!(got[2].7.dist_m(&LatLon::from_deg(47.295065934, 9.407537440)) < 0.05);
+        assert!(got[2].pos.dist_m(&LatLon::from_deg(47.295065934, 9.407537440)) < 0.05);
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    type DeOut = (String, String, String, String, String, String, String, LatLon);
+    struct Got {
+        street: String,
+        number: String,
+        postcode: String,
+        locality: String,
+        municipality: String,
+        district: String,
+        state: String,
+        pos: LatLon,
+    }
 
-    fn de_rows(text: &str) -> Vec<DeOut> {
+    impl From<&Row<'_>> for Got {
+        fn from(r: &Row<'_>) -> Self {
+            Self {
+                street: r.street.into(),
+                number: r.number.into(),
+                postcode: r.postcode.into(),
+                locality: r.locality.into(),
+                municipality: r.municipality.into(),
+                district: r.district.into(),
+                state: r.state.into(),
+                pos: r.pos,
+            }
+        }
+    }
+
+    fn de_rows(text: &str) -> Vec<Got> {
         let mut out = Vec::new();
-        read_de_text(text.as_bytes(), &mut |r: &Row| {
-            out.push((r.street.into(), r.number.into(), r.postcode.into(), r.municipality.into(), r.locality.into(), r.district.into(), r.state.into(), r.pos));
-        })
-        .unwrap();
+        read_de_text(text.as_bytes(), &mut |r: &Row| out.push(r.into())).unwrap();
         out
     }
 
@@ -1212,25 +1218,25 @@ mod tests {
         let no_number = "N;x;A;05;NRW;9;;11;;000;Bochum;0000;;1;Weg;;;32;370473.340;5703695.059";
         let r = de_rows(&[nrw, be, zone_first, no_number].join("\r\n"));
         assert_eq!(r.len(), 3);
-        assert_eq!((r[0].0.as_str(), r[0].1.as_str(), r[0].2.as_str(), r[0].3.as_str(), r[0].6.as_str()), ("Wilhelm-Leithe-Weg", "76a", "", "Bochum", "DE-NW"));
-        assert_eq!((r[1].0.as_str(), r[1].2.as_str(), r[1].3.as_str(), r[1].5.as_str(), r[1].6.as_str()), ("Pauline-Staegemann-Straße", "10249", "Berlin", "Friedrichshain", "DE-BE"));
+        assert_eq!((r[0].street.as_str(), r[0].number.as_str(), r[0].postcode.as_str(), r[0].municipality.as_str(), r[0].state.as_str()), ("Wilhelm-Leithe-Weg", "76a", "", "Bochum", "DE-NW"));
+        assert_eq!((r[1].street.as_str(), r[1].postcode.as_str(), r[1].municipality.as_str(), r[1].district.as_str(), r[1].state.as_str()), ("Pauline-Staegemann-Straße", "10249", "Berlin", "Friedrichshain", "DE-BE"));
         // EPSG:25833 and 25832 as PROJ gives them (kante_core::proj's tests)
-        assert!(r[1].7.dist_m(&LatLon::from_deg(52.525401438, 13.421796143)) < 0.05);
-        assert!(r[2].7.dist_m(&LatLon::from_deg(51.484274860, 7.131745305)) < 0.05);
+        assert!(r[1].pos.dist_m(&LatLon::from_deg(52.525401438, 13.421796143)) < 0.05);
+        assert!(r[2].pos.dist_m(&LatLon::from_deg(51.484274860, 7.131745305)) < 0.05);
 
         // a header line; the postal locality where the state gives it
         let sn = "nba;oid;qua;landschl;land;regbezschl;regbez;kreisschl;kreis;gmdschl;gmd;ottschl;ott;strschl;str;hnr;adz;zone;ostwert;nordwert;postplz;postonm;postonmzus;postott\r\n\
                   N;DESNALK0133000dU;A;14;Freistaat Sachsen;5;NUTS 2-Region Chemnitz;11;Kreisfreie Stadt Chemnitz;000;Stadt Chemnitz;0010;Zentrum;01570;Straße der Nationen;112;;33;354330.303;5634651.954;09111;Chemnitz;Sachs;Zentrum";
         let r = de_rows(sn);
         assert_eq!(r.len(), 1);
-        assert_eq!((r[0].2.as_str(), r[0].3.as_str(), r[0].4.as_str(), r[0].6.as_str()), ("09111", "Stadt Chemnitz", "Chemnitz", "DE-SN"));
+        assert_eq!((r[0].postcode.as_str(), r[0].municipality.as_str(), r[0].locality.as_str(), r[0].state.as_str()), ("09111", "Stadt Chemnitz", "Chemnitz", "DE-SN"));
 
         // Hesse: commas and quotes
         let he = "nba,oid,qua,landschl,land,regbezschl,regbez,kreissch,kreis,gmdschl,gmd,ottschl,ott,strschl,str,hnr,adz,zone,ostwert,nordwert\r\n\
                   N,DEHE06180000xaUk,A,\"06\",Hessen,\"6\",Kassel,\"11\",Kreisfreie Stadt Kassel,\"000\",Kassel,\"1530\",Kassel,\"00022\",Akazienweg,\"3\",A,\"32\",\"534215.816\",\"5685098.32\"";
         let r = de_rows(he);
         assert_eq!(r.len(), 1);
-        assert_eq!((r[0].0.as_str(), r[0].1.as_str(), r[0].3.as_str(), r[0].6.as_str()), ("Akazienweg", "3A", "Kassel", "DE-HE"));
+        assert_eq!((r[0].street.as_str(), r[0].number.as_str(), r[0].municipality.as_str(), r[0].state.as_str()), ("Akazienweg", "3A", "Kassel", "DE-HE"));
     }
 
     #[test]
@@ -1251,7 +1257,7 @@ mod tests {
             bw("A", "Jakobstraße", "156", "/158"),
         ]
         .join("\n");
-        let numbers: Vec<String> = de_rows(&text).into_iter().map(|r| format!("{} {}", r.0, r.1)).collect();
+        let numbers: Vec<String> = de_rows(&text).into_iter().map(|r| format!("{} {}", r.street, r.number)).collect();
         assert_eq!(numbers, ["Keltenring 14", "Eisinger Straße 13/1", "Am Grün 32 1/2", "Keltenring 16a", "Strandstraße 13 (134)", "Jakobstraße 156/158"]);
     }
 
@@ -1263,27 +1269,19 @@ mod tests {
                    <gml:pos>564482.4610000001 5925077.720000001</gml:pos>\n</gml:Point>\n</gml:pointProperty>\n</fme:adressen>\n</fme:featureMember>\n\
                    <fme:featureMember>\n<fme:adressen gml:id=\"id2\">\n<fme:strname>A &amp; B</fme:strname>\n<fme:hausnr>3</fme:hausnr>\n<fme:zusatz>b</fme:zusatz>\n\
                    <fme:plz>20095</fme:plz>\n<gml:pos>566000 5934000</gml:pos>\n</fme:adressen>\n</fme:featureMember>\n</fme:FeatureCollection>\n";
-        let mut out = Vec::new();
-        assert_eq!(
-            read_hh_gml(gml.as_bytes(), &mut |r: &Row| out.push((r.street.to_string(), r.number.to_string(), r.postcode.to_string(), r.municipality.to_string(), r.state.to_string()))).unwrap(),
-            2
-        );
-        assert_eq!(out[0], ("1. Hafenstraße".to_string(), "1".to_string(), "21079".to_string(), "Hamburg".to_string(), "DE-HH".to_string()));
-        assert_eq!(out[1].0, "A & B");
-        assert_eq!(out[1].1, "3b");
+        let mut out: Vec<Got> = Vec::new();
+        assert_eq!(read_hh_gml(gml.as_bytes(), &mut |r: &Row| out.push(r.into())).unwrap(), 2);
+        assert_eq!((out[0].street.as_str(), out[0].number.as_str(), out[0].postcode.as_str(), out[0].municipality.as_str(), out[0].state.as_str()), ("1. Hafenstraße", "1", "21079", "Hamburg", "DE-HH"));
+        assert_eq!(out[1].street, "A & B");
+        assert_eq!(out[1].number, "3b");
     }
 
-    type ZipRow = (String, String, String, String, String, String, LatLon);
-
     /// A zip of the given files, read as a register.
-    fn read_zip(files: &[(&str, &str)]) -> (usize, Vec<ZipRow>) {
+    fn read_zip(files: &[(&str, &str)]) -> (usize, Vec<Got>) {
         let bytes = mk_zip(&files.iter().map(|&(n, b)| (n, b.as_bytes())).collect::<Vec<_>>());
         let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
         let mut out = Vec::new();
-        let n = read_de_archive(&mut z, Path::new("x.zip"), 0, &mut |r: &Row| {
-            out.push((r.street.into(), r.number.into(), r.postcode.into(), r.municipality.into(), r.district.into(), r.state.into(), r.pos));
-        })
-        .unwrap();
+        let n = read_de_archive(&mut z, Path::new("x.zip"), 0, &mut |r: &Row| out.push(r.into())).unwrap();
         (n, out)
     }
 
@@ -1332,8 +1330,8 @@ mod tests {
         // the address without a number is none
         assert_eq!(n, 1);
         let r = &out[0];
-        assert_eq!((r.0.as_str(), r.1.as_str(), r.2.as_str(), r.3.as_str(), r.4.as_str(), r.5.as_str()), ("Anger", "12a", "", "Erfurt", "", "DE-TH"));
-        assert!((r.6.lat_deg() - 50.98).abs() < 0.05 && (r.6.lon_deg() - 11.03).abs() < 0.05, "{:?}", r.6);
+        assert_eq!((r.street.as_str(), r.number.as_str(), r.postcode.as_str(), r.municipality.as_str(), r.district.as_str(), r.state.as_str()), ("Anger", "12a", "", "Erfurt", "", "DE-TH"));
+        assert!((r.pos.lat_deg() - 50.98).abs() < 0.05 && (r.pos.lon_deg() - 11.03).abs() < 0.05, "{:?}", r.pos);
     }
 
     #[test]
@@ -1369,9 +1367,9 @@ mod tests {
         .concat();
         let (n, out) = read_zip(&[("addresses-540000-5790000-10000.gml", &tile1), ("addresses-550000-5800000-10000.gml", &tile2), ("admin.gml", &names)]);
         assert_eq!(n, 2);
-        let rows: Vec<_> = out.iter().map(|r| (r.0.as_str(), r.1.as_str(), r.2.as_str(), r.3.as_str(), r.4.as_str(), r.5.as_str())).collect();
+        let rows: Vec<_> = out.iter().map(|r| (r.street.as_str(), r.number.as_str(), r.postcode.as_str(), r.municipality.as_str(), r.district.as_str(), r.state.as_str())).collect();
         assert_eq!(rows, [("Kröpcke", "7/1", "30159", "Hannover", "Mitte", "DE-NI"), ("A & B", "3", "", "Hannover", "", "DE-NI")]);
-        assert!((out[0].6.lat_deg() - 52.35).abs() < 0.05 && (out[0].6.lon_deg() - 9.73).abs() < 0.05, "{:?}", out[0].6);
+        assert!((out[0].pos.lat_deg() - 52.35).abs() < 0.05 && (out[0].pos.lon_deg() - 9.73).abs() < 0.05, "{:?}", out[0].pos);
     }
 
     /// A shapefile of points and its table, as Bremen's are written.
@@ -1417,14 +1415,11 @@ mod tests {
         let inner = mk_zip(&[("A.shp", &shp), ("A.dbf", &dbf), ("A.prj", b"PROJCS[\"ETRS_1989_UTM_Zone_32N\"]")]);
         let outer = mk_zip(&[("GEBAEUDEADRESSEN_SHP_FHB_2026_08.zip", &inner)]);
         let mut z = zip::ZipArchive::new(Cursor::new(outer)).unwrap();
-        let mut out = Vec::new();
-        let n = read_de_archive(&mut z, Path::new("hb.zip"), 0, &mut |r: &Row| {
-            out.push((r.street.to_string(), r.number.to_string(), r.postcode.to_string(), r.state.to_string(), r.pos));
-        })
-        .unwrap();
+        let mut out: Vec<Got> = Vec::new();
+        let n = read_de_archive(&mut z, Path::new("hb.zip"), 0, &mut |r: &Row| out.push(r.into())).unwrap();
         assert_eq!(n, 2);
-        assert_eq!((out[0].0.as_str(), out[0].1.as_str(), out[0].2.as_str(), out[0].3.as_str()), ("Arster Heerstraße", "37c", "28279", "DE-HB"));
-        assert!((out[0].4.lat_deg() - 53.03).abs() < 0.05 && (out[0].4.lon_deg() - 8.85).abs() < 0.05, "{:?}", out[0].4);
+        assert_eq!((out[0].street.as_str(), out[0].number.as_str(), out[0].postcode.as_str(), out[0].state.as_str()), ("Arster Heerstraße", "37c", "28279", "DE-HB"));
+        assert!((out[0].pos.lat_deg() - 53.03).abs() < 0.05 && (out[0].pos.lon_deg() - 8.85).abs() < 0.05, "{:?}", out[0].pos);
     }
 
     #[test]

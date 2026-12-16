@@ -153,7 +153,7 @@ use serde::Serialize;
 use std::sync::Arc;
 
 /// Schema of `walkindex.bin` ([`WalkIndex`]).
-pub const WALKINDEX_SCHEMA: &str = "walkindex-v4";
+pub const WALKINDEX_SCHEMA: &str = "walkindex-v5";
 /// Schema of `walkislands.bin` ([`WalkIslands`]).
 pub const WALKISLANDS_SCHEMA: &str = "walkislands-v1";
 
@@ -367,34 +367,27 @@ pub struct IndexStats {
 
 impl WalkRouter {
     pub fn new(graph: Arc<WalkGraph>) -> Self {
-        let (grid, (net, (crumbs, islands))) = rayon::join(
-            || index::Grid::build(&graph),
-            || {
-                let net = net::Net::build(&graph);
-                let pieces = rayon::join(
-                    || index::Crumbs::from_flags(net.step_free_crumbs(&graph).into_iter()),
-                    || index::Crumbs::from_flags(net.islands(&graph, None).into_iter()),
-                );
-                (net, pieces)
-            },
-        );
+        let grid = index::Grid::build(&graph);
+        let net = net::Net::build(&graph);
+        let crumbs = index::Crumbs::from_flags(net.step_free_crumbs(&graph).into_iter());
+        let islands = index::Crumbs::from_flags(net.islands(&graph, None).into_iter());
         WalkRouter { graph, grid, net, crumbs, islands }
     }
 
     /// What [`WalkRouter::new`] derives from the graph (its slopes and attributes in place), to keep in a file
     /// (`walkindex.bin`, [`WALKINDEX_SCHEMA`]) and read back in place with [`WalkRouter::with_index`].
+    /// Runs phases sequentially and releases mapped graph pages between them to keep build peak RSS bounded.
     pub fn index(graph: &WalkGraph) -> WalkIndex {
-        let (grid, (net, (crumbs, islands))) = rayon::join(
-            || index::Grid::build(graph),
-            || {
-                let net = net::Net::build(graph);
-                let pieces = rayon::join(
-                    || index::Crumbs::from_flags(net.step_free_crumbs(graph).into_iter()),
-                    || index::Crumbs::from_flags(net.islands(graph, None).into_iter()),
-                );
-                (net, pieces)
-            },
-        );
+        let grid = index::Grid::build(graph);
+        graph.edges.release();
+        graph.geom.release();
+        let net = net::Net::build(graph);
+        graph.edges.release();
+        graph.geom.release();
+        let crumbs = index::Crumbs::from_flags(net.step_free_crumbs(graph).into_iter());
+        graph.edges.release();
+        let islands = index::Crumbs::from_flags(net.islands(graph, None).into_iter());
+        graph.edges.release();
         WalkIndex { nodes: graph.nodes.len() as u64, edges: graph.edges.len() as u64, grid, net, crumbs, islands }
     }
 
@@ -633,7 +626,7 @@ impl WalkRouter {
             arcs: self.net.arcs.len(),
             net_bytes: self.net.heap_bytes(),
             lift_nodes: self.net.n_lift_nodes as usize,
-            junctions: self.net.jun.node.len(),
+            junctions: self.net.jun.len(),
             search_states: self.net.ns as usize,
         }
     }

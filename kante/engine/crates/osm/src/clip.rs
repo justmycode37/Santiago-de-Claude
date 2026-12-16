@@ -754,18 +754,18 @@ mod tests {
             let set = crate::pbf::PbfSet::open(&pbfs).unwrap();
             let (g, _, _) = crate::import_with_set(&set, None, None, false).unwrap();
             let (attrs, _) = crate::attrs::import_attrs_set(&set, &g, None).unwrap();
-            let e10 = g.edge_way.iter().position(|&w| w == 10).expect("road way 10");
-            let e11 = g.edge_way.iter().position(|&w| w == 11).expect("path way 11");
+            let e10 = (0..g.edges.len()).position(|e| g.osm_way(e as u32) == 10).expect("road way 10");
+            let e11 = (0..g.edges.len()).position(|e| g.osm_way(e as u32) == 11).expect("path way 11");
             if is_new {
                 assert_eq!(attrs.edge[e10] & EA_SIDEWALK_SEPARATE, 0, "new file has no separate sidewalk");
                 assert_ne!(attrs.kerb[e10] & KB_LEFT, 0, "new file has sidewalk=left");
                 assert_eq!(attrs.kerb[e10] & KB_RIGHT, 0, "old file's sidewalk=right must not overwrite");
                 assert_ne!(attrs.edge[e11] & EA_HOURS, 0, "new file's park covers path 11");
-                assert_eq!(attrs.hours, vec!["oh:06:00-22:00"]);
+                assert_eq!(attrs.hours.iter().collect::<Vec<_>>(), vec!["oh:06:00-22:00"]);
             } else {
                 assert_ne!(attrs.edge[e10] & EA_SIDEWALK_SEPARATE, 0, "old file has separate sidewalk");
                 assert_eq!(attrs.edge[e11] & EA_HOURS, 0, "old file's shifted park does not cover path 11");
-                assert!(attrs.hours.contains(&"oh:08:00-18:00".to_string()));
+                assert!(attrs.hours.iter().any(|h| h == "oh:08:00-18:00"));
             }
             let want_lat = if is_new { 470_010_000 } else { 470_012_000 };
             let want_kind = if is_new { DoorKind::Main } else { DoorKind::Service };

@@ -83,7 +83,7 @@ impl Gb {
         e
     }
     pub fn way(&mut self, e: u32, id: i64) -> u32 {
-        self.g.edge_way[e as usize] = id;
+        self.g.edge_way[e as usize] = id as u32;
         e
     }
     /// Sets `EA_*` attributes of an edge (`walkattr.bin`).
@@ -103,9 +103,9 @@ impl Gb {
     pub fn hours(&mut self, e: u32, h: &str) -> u32 {
         self.ea(e, EA_HOURS);
         let i = self.g.attrs.hours.len() as u32;
-        self.g.attrs.hours.push(h.to_string());
-        self.g.attrs.edge_hours.push((e, i));
-        self.g.attrs.edge_hours.sort_unstable();
+        self.g.attrs.hours.push(h);
+        self.g.attrs.edge_hours.push([e, i]);
+        self.g.attrs.edge_hours.to_mut().sort_unstable();
         e
     }
     pub fn build(mut self) -> WalkRouter {

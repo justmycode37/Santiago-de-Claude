@@ -408,7 +408,7 @@ fn metrics(data: &Path) -> Result<()> {
             if seq.last().is_none_or(|l| l.0 != e) {
                 seq.push((e, i));
             }
-            let w = g.edge_way[e as usize];
+            let w = g.osm_way(e);
             match ways.iter_mut().find(|x| x.0 == w) {
                 Some(x) => x.1 += d,
                 None => ways.push((w, d)),
@@ -511,7 +511,7 @@ fn lifts(a: &Path, b: &Path) -> Result<()> {
     let key = |g: &WalkGraph, e: usize| -> Key {
         let ed = &g.edges[e];
         let p = g.nodes[ed.a as usize];
-        (g.edge_way[e], ed.level_a.min(ed.level_b), ed.level_a.max(ed.level_b), (p.lat / 10, p.lon / 10))
+        (g.osm_way(e as u32), ed.level_a.min(ed.level_b), ed.level_a.max(ed.level_b), (p.lat / 10, p.lon / 10))
     };
     let lift_keys = |g: &WalkGraph| -> Vec<(Key, usize)> {
         let mut v: Vec<(Key, usize)> = (0..g.edges.len()).filter(|&e| g.edges[e].kind == EdgeKind::Lift).map(|e| (key(g, e), e)).collect();
@@ -529,7 +529,7 @@ fn lifts(a: &Path, b: &Path) -> Result<()> {
     };
     let (ia, ib) = (index(&ga), index(&gb));
     let ways_at = |g: &WalkGraph, n: u32| -> Vec<i64> {
-        let mut w: Vec<i64> = g.adj[g.adj_off[n as usize] as usize..g.adj_off[n as usize + 1] as usize].iter().filter(|&&e| g.edges[e as usize].kind != EdgeKind::Lift).map(|&e| g.edge_way[e as usize]).collect();
+        let mut w: Vec<i64> = g.incident(n).iter().filter(|&&e| g.edges[e as usize].kind != EdgeKind::Lift).map(|&e| g.osm_way(e)).collect();
         w.sort_unstable();
         w.dedup();
         w
@@ -609,7 +609,7 @@ fn doors(data: &Path, n: usize, seed: u64) -> Result<()> {
     let all: Vec<u32> = (0..d.doors.len() as u32).filter(|&i| !d.attach_of(i).is_empty() && d.attach_of(i).iter().all(|a| a.through())).collect();
     eprintln!("{} of {} doors joined only through a building", all.len(), d.doors.len());
     let mut out = std::io::stdout().lock();
-    let owner = |i: u32| d.buildings.partition_point(|b| b.door_off + b.door_len as u32 <= i) as u32;
+    let owner = |i: u32| (d.buildings.partition_point(|b| b.door_off <= i).saturating_sub(1)) as u32;
     let (mut own, mut other, mut sub) = (0, 0, 0);
     let m = 5000.min(all.len());
     for k in 0..m {
@@ -885,12 +885,12 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
                             // edge of the walk). B must have a lift edge between a node of the one way and one of
                             // the other, there.
                             let ends_of = |e: &WalkEdge, g: &WalkGraph| [g.nodes[e.a as usize], g.nodes[e.b as usize]];
-                            let (w1, w2) = (ga.edge_way[w[0].0 as usize], ga.edge_way[w[1].0 as usize]);
+                            let (w1, w2) = (ga.osm_way(w[0].0), ga.osm_way(w[1].0));
                             let nodes_b = |way: i64, ps: [LatLon; 2]| -> Vec<u32> {
-                                ps.iter().flat_map(|p| at.get(&(p.lat, p.lon)).cloned().unwrap_or_default()).filter(|&f| gb.edge_way[f as usize] == way).flat_map(|f| [gb.edges[f as usize].a, gb.edges[f as usize].b]).collect()
+                                ps.iter().flat_map(|p| at.get(&(p.lat, p.lon)).cloned().unwrap_or_default()).filter(|&f| gb.osm_way(f) == way).flat_map(|f| [gb.edges[f as usize].a, gb.edges[f as usize].b]).collect()
                             };
                             let (b1, b2) = (nodes_b(w1, ends_of(e1, &ga)), nodes_b(w2, ends_of(e2, &ga)));
-                            let lift = b1.iter().any(|&x| gb.adj[gb.adj_off[x as usize] as usize..gb.adj_off[x as usize + 1] as usize].iter().any(|&f| {
+                            let lift = b1.iter().any(|&x| gb.incident(x).iter().any(|&f| {
                                 let fe = &gb.edges[f as usize];
                                 fe.kind == EdgeKind::Lift && b2.contains(&if fe.a == x { fe.b } else { fe.a })
                             }));
@@ -1001,7 +1001,7 @@ fn lift_pairs(a: &Path, b: &Path) -> Result<()> {
     let ga: WalkGraph = io::load(a, WALKGRAPH_SCHEMA)?;
     let gb: WalkGraph = io::load(b, WALKGRAPH_SCHEMA)?;
     let ways_at = |g: &WalkGraph, n: u32| -> Vec<i64> {
-        let mut w: Vec<i64> = g.adj[g.adj_off[n as usize] as usize..g.adj_off[n as usize + 1] as usize].iter().filter(|&&e| g.edges[e as usize].kind != EdgeKind::Lift).map(|&e| g.edge_way[e as usize]).collect();
+        let mut w: Vec<i64> = g.incident(n).iter().filter(|&&e| g.edges[e as usize].kind != EdgeKind::Lift).map(|&e| g.osm_way(e)).collect();
         w.sort_unstable();
         w.dedup();
         w
