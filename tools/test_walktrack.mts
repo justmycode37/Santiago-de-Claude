@@ -57,6 +57,7 @@ fake('station-walk.ts', { s3Plan: () => null, s3Prefs: () => ({}) });
 fake('pill.ts', { goToStep: nothing, updateProgress: () => follow(), updatePillTimes: nothing, startJourney: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
 fake('journey-nav.ts', { planClosed: nothing }); // (the journey's layers of the Back stack)
+fake('ticket-chooser.ts', { closeTicketChooser: nothing }); // (its dialog: the journey's ticket sheet)
 fake('heading.ts', { noteFix: nothing, startHeading: nothing, walkCourse: () => null }); // (the beam of which way you face: tests of its own)
 fake('../toast.ts', { showToast: nothing, appSettingsAction: () => null });
 fake('../walk-pace.ts', { WALK_PACE: { fix: nothing, attach: nothing } });

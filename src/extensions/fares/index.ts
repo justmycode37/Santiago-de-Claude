@@ -20,7 +20,7 @@ import type { ExtensionContext } from '../api.ts';
 //      into the trip history, with the prices paid, and leads to the fare suggestions. With Trip history off it gives
 //      no row, and core's price shows as without the add-on. ----
 
-function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openSuggestions: (trigger: HTMLElement) => void): FareRow | null {
+function tripForm({ trip, hasTicket, quote: askQuote, gaCovered }: FareRowArgs, openSuggestions: (trigger: HTMLElement) => void): FareRow | null {
   const tracking = SETTINGS.prefs().fareTracking;
   if (!tracking) return null;
   let quote: TicketQuote | null = null;
@@ -40,7 +40,20 @@ function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openSug
   const summary = h('span', 'ticket-fare-summary');
   summary.id = 'journeyFareSummary';
   const detail = h('p', 'ticket-fare-context');
+  // the fare service is asked only while the traveller's GA does not cover the trip (core's row does the same): a covered
+  // trip is not sent to it, and one that stops being covered (the GA switched off) is asked at the next showFare()
+  let pendingQuote: Promise<TicketQuote | null> | null = null;
+  const ask = () => {
+    if (!pendingQuote) pendingQuote = askQuote().then((result) => {
+      quote = result;
+      if (result && summary.isConnected) showFare();
+      return result;
+    });
+    return pendingQuote;
+  };
   function showFare() {
+    const covered = gaCovered();
+    if (!covered) void ask();
     const saved = PRICING_HISTORY.findConfirmed(trip);
     submit.textContent = saved ? 'Save fares' : 'Confirm trip';
     for (const [input, field] of [[fare, 'fare'], [halfFare, 'halfFare']] as const) {
@@ -56,27 +69,28 @@ function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openSug
     // the price shown is the fare service's in the class the traveller rides in (as the journey's row); the fields
     // above and the trip history keep second-class prices, as the fare suggestions compare them
     const cls = CLASS_KEY.get();
-    const livePrice = rowPrice(quote, reduced, cls);
+    const livePrice = covered ? null : rowPrice(quote, reduced, cls);
     const live = !!livePrice;
     const amount = livePrice ? livePrice.amount : previous?.[field];
-    const priceKnown = ticketAmount(amount);
+    const priceKnown = !covered && ticketAmount(amount);
     const caption = live ? (cls === 1 ? '1st class' : '2nd class') : 'Saved price';
-    summary.replaceChildren(...(priceKnown ? [
+    // a GA that covers the trip: no price, live or saved (as core's row: "GA")
+    summary.replaceChildren(...(covered ? [
+      h('span', 'ticket-fare-price', 'GA'),
+      h('span', 'sr-only', ', '),
+      h('span', 'ticket-fare-rate', 'Covered by your GA'),
+    ] : priceKnown ? [
       h('span', 'ticket-fare-price', ticketMoney(amount)),
       h('span', 'sr-only', ', '), // (read "CHF 20.80, Full fare", not "CHF 20.80Full fare")
       h('span', 'ticket-fare-rate', rate, h('span', live ? 'ticket-fare-class' : null, ' · ' + caption)),
     ] : [hasTicket ? 'Check fare on SBB' : 'Trip fares']));
     summary.title = live ? (cls === 1 ? 'Standard first-class fare' : 'Standard second-class fare') : '';
-    detail.hidden = live; // the fields already hold the fare
-    detail.textContent = live ? ''
+    detail.hidden = live || covered; // the fields already hold the fare, or the GA covers it
+    detail.textContent = live || covered ? ''
       : priceKnown ? `Saved on ${previous?.date}. Enter the price for this trip.`
         : 'Enter the price you paid, if known.';
   }
   showFare();
-  pendingQuote.then((result) => {
-    quote = result;
-    if (result && summary.isConnected) showFare();
-  });
 
   const form = h('form', 'ticket-fare-form', detail);
   form.id = 'journeyFareForm';
@@ -103,9 +117,10 @@ function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openSug
       // A quick confirmation can precede the price response. Use the quote for
       // unanswered fields, while preserving every amount the rider entered.
       const saved = PRICING_HISTORY.findConfirmed(trip);
-      const needsQuote = !saved && !quote && [fare, halfFare].some((input) => !input.value && !edited.has(input));
+      // (not for a trip the GA covers: it is not sent to the fare service)
+      const needsQuote = !saved && !quote && !gaCovered() && [fare, halfFare].some((input) => !input.value && !edited.has(input));
       if (needsQuote) status.textContent = 'Checking the fare…';
-      const result = needsQuote ? await pendingQuote : quote;
+      const result = needsQuote ? await ask() : quote;
       const amount = (input: HTMLInputElement, field: keyof TicketFare) => input.value || edited.has(input) || saved ? input.valueAsNumber : result?.[field];
       const outcome = PRICING_HISTORY.confirm({ ...trip, fare: amount(fare, 'fare'), halfFare: amount(halfFare, 'halfFare') });
       const messages = {

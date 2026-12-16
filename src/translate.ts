@@ -198,8 +198,10 @@ function translate(src: string, cb: (t: string) => void) {
   const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(src)!;
   const nums: string[] = [];
   const masked = core.replace(NUM, (n) => `{${nums.push(n)}}`);
-  if (unitsOnly(masked)) return; // "620 m", "1 h 04 min", "CHF 16": as written (Google made "620 m" "620 mois")
   const done = (t: string) => cb(lead + t + trail);
+  // "620 m", "1 h 04 min", "CHF 16", a code: never sent to Google ("620 m" came back "620 mois"), as written unless the
+  // app's own words have it ("GA" is "AG" in French and Italian, "SBB" is "CFF" and "FFS")
+  if (unitsOnly(masked)) return void askOwn(masked, (t) => { const out = nums.length ? unmask(t, nums) : t; if (out != null) done(out); });
   ask(masked, (t) => {
     const out = nums.length ? unmask(t, nums) : t;
     if (out != null) done(out);
@@ -258,6 +260,12 @@ let saveTimer = 0;
 let retryTimer = 0;
 let failed = false;
 
+/** The app's own translation of `text` only (none: cb is not called, the text stays as written). */
+function askOwn(text: string, cb: (t: string) => void) {
+  if (ownLoading) return void ownLoading.then(() => askOwn(text, cb));
+  const o = own.get(text);
+  if (o !== undefined && o !== text) cb(o);
+}
 function ask(text: string, cb: (t: string) => void) {
   if (ownLoading) return void ownLoading.then(() => ask(text, cb));
   const o = own.get(text);

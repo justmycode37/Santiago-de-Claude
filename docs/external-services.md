@@ -56,6 +56,34 @@ only data names (the map style's, Scan's photos) are listed in the table below b
 Outbound links (sbb.ch ticket pages, organiser sites, Mapillary/Panoramax photo pages) are links only, not data
 calls, and are out of scope.
 
+### Outbound ticket links
+
+The journey's **More ways to buy** sheet (`src/ticket-options.ts`, [journeys.md](journeys.md#the-ticket-link-and-more-ways-to-buy-srcticket-optionsts-srcappticket-chooserts))
+links to the pages below. They are links the traveller taps (opened in a new tab, without a referrer except SBB's),
+never calls the app makes. **Only the SBB link carries data of the trip** (the first and last stop's name and id, the
+day and the departure time: what it always sent); the others are fixed URLs with no query: nothing about the trip, the
+traveller or their passes is in them. Checked on 2026-12-16.
+
+| Link | Goes to | Sent |
+|---|---|---|
+| `www.sbb.ch/en/offer?stops=…` | SBB's ticket page for the connection | the trip's stops and time (as before) |
+| `www.sbb.ch/en/travel-information/apps/sbb-mobile/easyride.html` | EasyRide, in the SBB app | nothing |
+| `www.sbb.ch/en/offers/libero-fare-network` | the Libero network on sbb.ch | nothing |
+| `fairtiq.com/en/how-it-works` | FAIRTIQ, with its App Store and Google Play buttons | nothing |
+| `www.zvv.ch/en/service/apps/zvv-app.html` | ZVV app and ticket shop | nothing |
+| `www.tnw.ch/en/service/abos-tickets-kaufen/ticket-app` | TNW Tickets app | nothing |
+| `www.tpg.ch/en/tpg-plus-app-your-mobility-assistant` | tpg+ app (Unireso, Léman Pass) | nothing |
+| `arcobaleno.ch/app` | Arcobaleno app | nothing |
+| `www.ostwind.ch/en/about/services/apps/` | OSTWIND's ticket apps | nothing |
+| `passepartout.ch/` | Passepartout tickets | nothing |
+| `frimobil.ch/` | Frimobil tickets | nothing |
+| `www.mobilis-vaud.ch/en/billets/` | Mobilis tickets | nothing |
+| `engadinbus.ch/einzelbillette` | Engadin Bus tickets | nothing |
+
+None of these pages documents a link that carries a trip (FAIRTIQ and EasyRide start a trip inside their apps), so none
+is built, and no URL scheme is guessed. Which network's link is offered is decided on the device from the stops'
+positions; the positions are not sent anywhere.
+
 ## Runtime, engine
 
 | Service | Used for | Verdict |
