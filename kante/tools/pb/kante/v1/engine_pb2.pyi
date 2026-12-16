@@ -745,12 +745,13 @@ class MatchResponse(_message.Message):
     def __init__(self, match: _Optional[_Union[MatchRef, _Mapping]] = ..., candidates: _Optional[int] = ..., reason: _Optional[_Union[MatchReason, str]] = ...) -> None: ...
 
 class Meta(_message.Message):
-    __slots__ = ["attribution", "commit", "counts", "features", "feed_version", "realtime", "release", "valid_from", "valid_to", "walk_bbox"]
+    __slots__ = ["attribution", "commit", "counts", "features", "feed_version", "push_key", "realtime", "release", "valid_from", "valid_to", "walk_bbox"]
     ATTRIBUTION_FIELD_NUMBER: _ClassVar[int]
     COMMIT_FIELD_NUMBER: _ClassVar[int]
     COUNTS_FIELD_NUMBER: _ClassVar[int]
     FEATURES_FIELD_NUMBER: _ClassVar[int]
     FEED_VERSION_FIELD_NUMBER: _ClassVar[int]
+    PUSH_KEY_FIELD_NUMBER: _ClassVar[int]
     REALTIME_FIELD_NUMBER: _ClassVar[int]
     RELEASE_FIELD_NUMBER: _ClassVar[int]
     VALID_FROM_FIELD_NUMBER: _ClassVar[int]
@@ -761,12 +762,13 @@ class Meta(_message.Message):
     counts: Counts
     features: _containers.RepeatedScalarFieldContainer[str]
     feed_version: str
+    push_key: str
     realtime: RealtimeMeta
     release: str
     valid_from: str
     valid_to: str
     walk_bbox: BBox
-    def __init__(self, feed_version: _Optional[str] = ..., valid_from: _Optional[str] = ..., valid_to: _Optional[str] = ..., walk_bbox: _Optional[_Union[BBox, _Mapping]] = ..., realtime: _Optional[_Union[RealtimeMeta, _Mapping]] = ..., features: _Optional[_Iterable[str]] = ..., counts: _Optional[_Union[Counts, _Mapping]] = ..., attribution: _Optional[_Iterable[str]] = ..., commit: _Optional[str] = ..., release: _Optional[str] = ...) -> None: ...
+    def __init__(self, feed_version: _Optional[str] = ..., valid_from: _Optional[str] = ..., valid_to: _Optional[str] = ..., walk_bbox: _Optional[_Union[BBox, _Mapping]] = ..., realtime: _Optional[_Union[RealtimeMeta, _Mapping]] = ..., features: _Optional[_Iterable[str]] = ..., counts: _Optional[_Union[Counts, _Mapping]] = ..., attribution: _Optional[_Iterable[str]] = ..., commit: _Optional[str] = ..., release: _Optional[str] = ..., push_key: _Optional[str] = ...) -> None: ...
 
 class MetaRequest(_message.Message):
     __slots__ = []
@@ -1026,6 +1028,16 @@ class Position(_message.Message):
     to: Coord
     way: HopWay
     def __init__(self, state: _Optional[_Union[PositionState, str]] = ..., seq: _Optional[int] = ..., to: _Optional[_Union[Coord, _Mapping]] = ..., frac: _Optional[float] = ..., basis: _Optional[_Union[Basis, str]] = ..., t: _Optional[int] = ..., next_seq: _Optional[int] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., way: _Optional[_Union[HopWay, _Mapping]] = ..., point: _Optional[_Union[Coord, _Mapping]] = ..., heading: _Optional[float] = ..., **kwargs) -> None: ...
+
+class PushSubscription(_message.Message):
+    __slots__ = ["auth", "endpoint", "p256dh"]
+    AUTH_FIELD_NUMBER: _ClassVar[int]
+    ENDPOINT_FIELD_NUMBER: _ClassVar[int]
+    P256DH_FIELD_NUMBER: _ClassVar[int]
+    auth: str
+    endpoint: str
+    p256dh: str
+    def __init__(self, endpoint: _Optional[str] = ..., p256dh: _Optional[str] = ..., auth: _Optional[str] = ...) -> None: ...
 
 class Quay(_message.Message):
     __slots__ = ["access", "id", "label", "level", "modes", "noun", "pos", "precision", "sectors", "side", "sloid", "station_id", "station_name"]
@@ -1408,6 +1420,16 @@ class TripRequest(_message.Message):
     t: int
     def __init__(self, id: _Optional[str] = ..., date: _Optional[str] = ..., t: _Optional[int] = ...) -> None: ...
 
+class UnwatchTripRequest(_message.Message):
+    __slots__ = ["endpoint"]
+    ENDPOINT_FIELD_NUMBER: _ClassVar[int]
+    endpoint: str
+    def __init__(self, endpoint: _Optional[str] = ...) -> None: ...
+
+class UnwatchTripResponse(_message.Message):
+    __slots__ = []
+    def __init__(self) -> None: ...
+
 class ValidityPeriod(_message.Message):
     __slots__ = ["end", "start"]
     END_FIELD_NUMBER: _ClassVar[int]
@@ -1593,6 +1615,64 @@ class WalkStep(_message.Message):
     to: int
     to_level: float
     def __init__(self, kind: _Optional[_Union[WalkStepKind, str]] = ..., text: _Optional[str] = ..., dist_m: _Optional[int] = ..., dur_s: _Optional[int] = ..., name: _Optional[str] = ..., level: _Optional[float] = ..., to_level: _Optional[float] = ..., to: _Optional[int] = ..., **kwargs) -> None: ...
+
+class WatchTripRequest(_message.Message):
+    __slots__ = ["alight", "changes", "delay_min", "destination", "lang", "leave_before_s", "link", "rides", "subscription"]
+    ALIGHT_FIELD_NUMBER: _ClassVar[int]
+    CHANGES_FIELD_NUMBER: _ClassVar[int]
+    DELAY_MIN_FIELD_NUMBER: _ClassVar[int]
+    DESTINATION_FIELD_NUMBER: _ClassVar[int]
+    LANG_FIELD_NUMBER: _ClassVar[int]
+    LEAVE_BEFORE_S_FIELD_NUMBER: _ClassVar[int]
+    LINK_FIELD_NUMBER: _ClassVar[int]
+    RIDES_FIELD_NUMBER: _ClassVar[int]
+    SUBSCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    alight: bool
+    changes: bool
+    delay_min: int
+    destination: str
+    lang: str
+    leave_before_s: int
+    link: str
+    rides: _containers.RepeatedCompositeFieldContainer[WatchedRide]
+    subscription: PushSubscription
+    def __init__(self, subscription: _Optional[_Union[PushSubscription, _Mapping]] = ..., rides: _Optional[_Iterable[_Union[WatchedRide, _Mapping]]] = ..., leave_before_s: _Optional[int] = ..., alight: bool = ..., changes: bool = ..., delay_min: _Optional[int] = ..., lang: _Optional[str] = ..., destination: _Optional[str] = ..., link: _Optional[str] = ...) -> None: ...
+
+class WatchTripResponse(_message.Message):
+    __slots__ = ["expires_at", "id"]
+    EXPIRES_AT_FIELD_NUMBER: _ClassVar[int]
+    ID_FIELD_NUMBER: _ClassVar[int]
+    expires_at: int
+    id: str
+    def __init__(self, id: _Optional[str] = ..., expires_at: _Optional[int] = ...) -> None: ...
+
+class WatchedRide(_message.Message):
+    __slots__ = ["arr", "delay_min", "dep", "from_name", "from_seq", "line", "noun", "platform", "service_date", "to_name", "to_seq", "trip_id"]
+    ARR_FIELD_NUMBER: _ClassVar[int]
+    DELAY_MIN_FIELD_NUMBER: _ClassVar[int]
+    DEP_FIELD_NUMBER: _ClassVar[int]
+    FROM_NAME_FIELD_NUMBER: _ClassVar[int]
+    FROM_SEQ_FIELD_NUMBER: _ClassVar[int]
+    LINE_FIELD_NUMBER: _ClassVar[int]
+    NOUN_FIELD_NUMBER: _ClassVar[int]
+    PLATFORM_FIELD_NUMBER: _ClassVar[int]
+    SERVICE_DATE_FIELD_NUMBER: _ClassVar[int]
+    TO_NAME_FIELD_NUMBER: _ClassVar[int]
+    TO_SEQ_FIELD_NUMBER: _ClassVar[int]
+    TRIP_ID_FIELD_NUMBER: _ClassVar[int]
+    arr: int
+    delay_min: int
+    dep: int
+    from_name: str
+    from_seq: int
+    line: str
+    noun: QuayNoun
+    platform: str
+    service_date: str
+    to_name: str
+    to_seq: int
+    trip_id: str
+    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., from_seq: _Optional[int] = ..., to_seq: _Optional[int] = ..., line: _Optional[str] = ..., from_name: _Optional[str] = ..., to_name: _Optional[str] = ..., platform: _Optional[str] = ..., noun: _Optional[_Union[QuayNoun, str]] = ..., delay_min: _Optional[int] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ...) -> None: ...
 
 class Mode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []

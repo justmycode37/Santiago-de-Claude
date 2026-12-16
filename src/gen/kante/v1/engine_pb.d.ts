@@ -3988,7 +3988,8 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
    * "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up",
    * "situations" (`Situations`, and alerts on departures and rides: whether the engine has the feed is
    * `SituationsResponse.available` and RealtimeMeta's FEED_SIRI_SX), and, only when their data loaded, "search-tags", "reverse-poi",
-   * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
+   * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare", "push" (WatchTrip; its key
+   * is `push_key`)): names, as add-ons and the app ask
    * for them (src/extensions/api.ts).
    *
    * @generated from field: repeated string features = 6;
@@ -4018,6 +4019,14 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
    * @generated from field: optional string release = 10;
    */
   release?: string | undefined;
+
+  /**
+   * The engine's VAPID public key (base64url, an uncompressed P-256 point): what a browser subscribes to push messages
+   * with (PushManager.subscribe's applicationServerKey). Absent when the engine sends none (no "push" feature).
+   *
+   * @generated from field: optional string push_key = 11;
+   */
+  pushKey?: string | undefined;
 };
 
 /**
@@ -4303,6 +4312,249 @@ export declare type GetShareRequest = Message<"kante.v1.GetShareRequest"> & {
  * Use `create(GetShareRequestSchema)` to create a new message.
  */
 export declare const GetShareRequestSchema: GenMessage<GetShareRequest>;
+
+/**
+ * A browser's push subscription, as its PushSubscription gives it: the endpoint, and the keys getKey('p256dh') and
+ * getKey('auth') in base64url. Only the browsers' own push services are taken (docs/notifications.md).
+ *
+ * @generated from message kante.v1.PushSubscription
+ */
+export declare type PushSubscription = Message<"kante.v1.PushSubscription"> & {
+  /**
+   * @generated from field: string endpoint = 1;
+   */
+  endpoint: string;
+
+  /**
+   * @generated from field: string p256dh = 2;
+   */
+  p256dh: string;
+
+  /**
+   * @generated from field: string auth = 3;
+   */
+  auth: string;
+};
+
+/**
+ * Describes the message kante.v1.PushSubscription.
+ * Use `create(PushSubscriptionSchema)` to create a new message.
+ */
+export declare const PushSubscriptionSchema: GenMessage<PushSubscription>;
+
+/**
+ * One ride of the watched trip, as the app shows it.
+ *
+ * @generated from message kante.v1.WatchedRide
+ */
+export declare type WatchedRide = Message<"kante.v1.WatchedRide"> & {
+  /**
+   * @generated from field: string trip_id = 1;
+   */
+  tripId: string;
+
+  /**
+   * The operating day, "2026-11-21".
+   *
+   * @generated from field: string service_date = 2;
+   */
+  serviceDate: string;
+
+  /**
+   * The calls where it is boarded and left (StopCall.seq).
+   *
+   * @generated from field: uint32 from_seq = 3;
+   */
+  fromSeq: number;
+
+  /**
+   * @generated from field: uint32 to_seq = 4;
+   */
+  toSeq: number;
+
+  /**
+   * The words of the notifications: the line ("IC 6"), the stops where it is boarded and left.
+   *
+   * @generated from field: string line = 5;
+   */
+  line: string;
+
+  /**
+   * @generated from field: string from_name = 6;
+   */
+  fromName: string;
+
+  /**
+   * @generated from field: string to_name = 7;
+   */
+  toName: string;
+
+  /**
+   * The platform (or bay, pier) shown where it is boarded, and which of them it is: a change from it is news.
+   *
+   * @generated from field: string platform = 8;
+   */
+  platform: string;
+
+  /**
+   * @generated from field: kante.v1.QuayNoun noun = 9;
+   */
+  noun: QuayNoun;
+
+  /**
+   * The departure's delay shown, minutes: a delay that grows from it is news.
+   *
+   * @generated from field: int32 delay_min = 10;
+   */
+  delayMin: number;
+
+  /**
+   * Its departure and arrival as shown (Unix seconds): what the engine goes by for a trip it has no live data of.
+   *
+   * @generated from field: uint32 dep = 11;
+   */
+  dep: number;
+
+  /**
+   * @generated from field: uint32 arr = 12;
+   */
+  arr: number;
+};
+
+/**
+ * Describes the message kante.v1.WatchedRide.
+ * Use `create(WatchedRideSchema)` to create a new message.
+ */
+export declare const WatchedRideSchema: GenMessage<WatchedRide>;
+
+/**
+ * @generated from message kante.v1.WatchTripRequest
+ */
+export declare type WatchTripRequest = Message<"kante.v1.WatchTripRequest"> & {
+  /**
+   * @generated from field: kante.v1.PushSubscription subscription = 1;
+   */
+  subscription?: PushSubscription | undefined;
+
+  /**
+   * At least one, at most 8, in order.
+   *
+   * @generated from field: repeated kante.v1.WatchedRide rides = 2;
+   */
+  rides: WatchedRide[];
+
+  /**
+   * The bell: "time to leave" this many seconds before the first ride leaves (the walk to it), a minute early.
+   * Absent: no reminder to leave.
+   *
+   * @generated from field: optional uint32 leave_before_s = 3;
+   */
+  leaveBeforeS?: number | undefined;
+
+  /**
+   * "Your stop next" as each ride leaves the stop before the one it is left at (two minutes before it arrives when
+   * there is none between).
+   *
+   * @generated from field: bool alight = 4;
+   */
+  alight: boolean;
+
+  /**
+   * A ride cancelled, leaving from another platform, or leaving `delay_min` minutes late or more.
+   *
+   * @generated from field: bool changes = 5;
+   */
+  changes: boolean;
+
+  /**
+   * How late a departure is said (default 5 minutes).
+   *
+   * @generated from field: optional uint32 delay_min = 6;
+   */
+  delayMin?: number | undefined;
+
+  /**
+   * The language of the notifications: "en", "de", "fr" or "it" (anything else: English).
+   *
+   * @generated from field: string lang = 7;
+   */
+  lang: string;
+
+  /**
+   * Where the trip goes, as the app shows it: the notifications' title while under way.
+   *
+   * @generated from field: string destination = 8;
+   */
+  destination: string;
+
+  /**
+   * What a tap on a notification opens, after the app's own address: "#r=…" (the journey's link). At most 2 kB.
+   *
+   * @generated from field: string link = 9;
+   */
+  link: string;
+};
+
+/**
+ * Describes the message kante.v1.WatchTripRequest.
+ * Use `create(WatchTripRequestSchema)` to create a new message.
+ */
+export declare const WatchTripRequestSchema: GenMessage<WatchTripRequest>;
+
+/**
+ * @generated from message kante.v1.WatchTripResponse
+ */
+export declare type WatchTripResponse = Message<"kante.v1.WatchTripResponse"> & {
+  /**
+   * The watch's id: each message names it (its notifications replace each other).
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * When the engine stops watching by itself (Unix seconds): an hour after the last ride arrives.
+   *
+   * @generated from field: uint32 expires_at = 2;
+   */
+  expiresAt: number;
+};
+
+/**
+ * Describes the message kante.v1.WatchTripResponse.
+ * Use `create(WatchTripResponseSchema)` to create a new message.
+ */
+export declare const WatchTripResponseSchema: GenMessage<WatchTripResponse>;
+
+/**
+ * @generated from message kante.v1.UnwatchTripRequest
+ */
+export declare type UnwatchTripRequest = Message<"kante.v1.UnwatchTripRequest"> & {
+  /**
+   * The subscription's endpoint (only who has it can take its watch back).
+   *
+   * @generated from field: string endpoint = 1;
+   */
+  endpoint: string;
+};
+
+/**
+ * Describes the message kante.v1.UnwatchTripRequest.
+ * Use `create(UnwatchTripRequestSchema)` to create a new message.
+ */
+export declare const UnwatchTripRequestSchema: GenMessage<UnwatchTripRequest>;
+
+/**
+ * @generated from message kante.v1.UnwatchTripResponse
+ */
+export declare type UnwatchTripResponse = Message<"kante.v1.UnwatchTripResponse"> & {
+};
+
+/**
+ * Describes the message kante.v1.UnwatchTripResponse.
+ * Use `create(UnwatchTripResponseSchema)` to create a new message.
+ */
+export declare const UnwatchTripResponseSchema: GenMessage<UnwatchTripResponse>;
 
 /**
  * @generated from enum kante.v1.Mode
@@ -5710,6 +5962,29 @@ export declare const Engine: GenService<{
     methodKind: "unary";
     input: typeof GetShareRequestSchema;
     output: typeof SharedJourneySchema;
+  },
+  /**
+   * Web Push (meta feature "push", with Meta.push_key; docs/notifications.md): the engine watches a trip for a browser
+   * and sends it notifications: time to leave, your stop next, a delay, a platform change, a cancellation. One trip per
+   * subscription: watching another replaces it. FAILED_PRECONDITION without the feature, RESOURCE_EXHAUSTED when the
+   * engine watches as many as it may.
+   *
+   * @generated from rpc kante.v1.Engine.WatchTrip
+   */
+  watchTrip: {
+    methodKind: "unary";
+    input: typeof WatchTripRequestSchema;
+    output: typeof WatchTripResponseSchema;
+  },
+  /**
+   * The subscription's watch taken back (following ended, the bell off); OK when there is none.
+   *
+   * @generated from rpc kante.v1.Engine.UnwatchTrip
+   */
+  unwatchTrip: {
+    methodKind: "unary";
+    input: typeof UnwatchTripRequestSchema;
+    output: typeof UnwatchTripResponseSchema;
   },
 }>;
 
