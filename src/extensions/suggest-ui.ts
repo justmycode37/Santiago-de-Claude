@@ -32,6 +32,9 @@ type Answer = 'get' | 'not-now' | 'never' | 'x' | 'ignored';
 const LEFT_MS = 20_000;
 const body = document.body;
 const html = document.documentElement;
+// The visit the introduction was shown on (the <head> marked the page before this module ran): the app has just been
+// met, and what it opens by itself (the nearest board) is no place for a suggestion on top. The next visit may have one.
+const introVisit = !!html.dataset.onboarding;
 
 const X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>';
 let cssPromise: Promise<unknown> | null = null;
@@ -126,8 +129,8 @@ export function startSuggestions(host: Host): void {
       const x = host.get(id);
       return !x || x.installed || x.status === 'unsupported';
     },
-    // the introduction, or a trip's boarding and getting off
-    quiet: () => !!html.dataset.onboarding || critical(following()),
+    // the introduction (and the visit it came in), or a trip's boarding and getting off
+    quiet: () => introVisit || !!html.dataset.onboarding || critical(following()),
     show,
     get,
   });
