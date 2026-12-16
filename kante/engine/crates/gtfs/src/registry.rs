@@ -4,7 +4,8 @@
 //!
 //! Austria's is the stop register of Mobilitätsverbünde Österreich ([`Zhv::parse_at`]): the national feeds are made
 //! from it and carry its quays and their places themselves, so what it adds is a station's locality, its name
-//! where no row of the feed is the station, and which stations have tracks. A feed without a registry: [`Zhv::default`].
+//! where no row of the feed is the station, and which stations have tracks; ÖBB-Infrastruktur's file adds what its
+//! tracks are called ([`Zhv::add_tracks`]). A feed without a registry: [`Zhv::default`].
 //!
 //! **The name a station is shown by**, where its feed's name leaves the town out (kante/docs/JOIN.md, "Names and towns").
 //! DELFI takes its stops' names from the regions, and a third of them are written for people who know which town
@@ -38,6 +39,9 @@ pub(crate) struct Zhv {
     towns_by_phrase: FxHashMap<String, Vec<u32>>,
     /// Stops the register itself says trains call at (Austria's; zHV says it by a quay's name).
     tracks: FxHashSet<String>,
+    /// By quay id: its track and the track's sectors, as the railway's infrastructure manager names them
+    /// ([`crate::infra`]).
+    named_tracks: FxHashMap<String, (String, String)>,
     /// What a position from it is marked with.
     pub source: PosSource,
     /// Whether its names of stations begin with the place they are in ("Wien Karlsplatz"; Austria's do, zHV's are
@@ -55,6 +59,7 @@ impl Default for Zhv {
             town_of: Default::default(),
             towns_by_phrase: Default::default(),
             tracks: Default::default(),
+            named_tracks: Default::default(),
             source: PosSource::Feed,
             names_say_place: false,
         }
@@ -316,6 +321,36 @@ impl Zhv {
             return Err(anyhow!("{}: {} .csv members, one expected", path.display(), names.len()));
         };
         Zhv::parse(&member(name)?).with_context(|| format!("{}", path.display()))
+    }
+
+    /// The registries a feed reads, as one: its stop register (zHV's or Austria's, the first listed), with the
+    /// tracks of the infrastructure managers' files among `infra` (by path) over it.
+    pub fn load_all(regs: &[crate::RegistryInput], infra: &[(std::path::PathBuf, crate::infra::Infra)]) -> Result<Zhv> {
+        let mut z = match regs.iter().find(|r| r.format != crate::infra::FORMAT) {
+            Some(r) => Zhv::load(&r.path)?,
+            None => Zhv::default(),
+        };
+        for (_, i) in infra.iter().filter(|(p, _)| regs.iter().any(|r| r.format == crate::infra::FORMAT && r.path == *p)) {
+            z.add_tracks(i);
+        }
+        Ok(z)
+    }
+
+    /// The tracks an infrastructure manager names: each quay's label ([`Zhv::track`]), and its station one with
+    /// tracks.
+    pub fn add_tracks(&mut self, infra: &crate::infra::Infra) {
+        for (id, t) in &infra.tracks {
+            let (key, _) = kante_core::station_key_of(id, 0);
+            if !key.is_empty() {
+                self.tracks.insert(key);
+            }
+            self.named_tracks.insert(id.clone(), t.clone());
+        }
+    }
+
+    /// The track of quay `id` and its sectors, as the infrastructure manager names them ("1", "B-E").
+    pub fn track(&self, id: &str) -> Option<(&str, &str)> {
+        self.named_tracks.get(id).map(|(t, s)| (t.as_str(), s.as_str()))
     }
 
     /// The boarding point with this id.

@@ -24,7 +24,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use kante_core::time::{self, Date};
 use kante_core::*;
-use kante_gtfs::{feed_inputs, import_feeds, number_sources, station_numbers, verify, FeedInput, ImportReport};
+use kante_gtfs::{feed_inputs, import_feeds, number_sources, station_numbers, verify, FeedInput, ImportReport, RegistryInput};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -117,7 +117,7 @@ fn main() -> Result<()> {
                 println!("WARNING: {m}");
             }
             for i in &inputs {
-                println!("feed {}: {}{}", i.id, i.zip.display(), i.registry.as_ref().map(|r| format!("  registry {}", r.display())).unwrap_or_default());
+                println!("feed {}: {}{}", i.id, i.zip.display(), i.registries.iter().map(|r| format!("  registry {}", r.path.display())).collect::<String>());
             }
             let t = Instant::now();
             let mut imported = import_feeds(&inputs, today)?;
@@ -142,7 +142,9 @@ fn main() -> Result<()> {
         }
         None => {
             println!("importing {}\n  atlas: {}", gtfs.display(), atlas.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(none)".into()));
-            let mut imported = import_feeds(&[FeedInput::of(&kante_core::region::CH.feeds[0], gtfs, atlas, min_headway)?], today)?;
+            let mut input = FeedInput::of(&kante_core::region::CH.feeds[0], gtfs, min_headway)?;
+            input.registries.extend(atlas.map(|path| RegistryInput { id: "atlas".into(), format: "atlas".into(), path }));
+            let mut imported = import_feeds(&[input], today)?;
             let (tt, rep) = (imported.timetable, imported.reports.remove(0));
             println!("{rep}");
             println!("peak RSS after import: {} MB", peak_rss_mb().unwrap_or(0));

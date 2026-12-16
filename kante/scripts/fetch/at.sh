@@ -32,6 +32,25 @@ done
 compgen -G "$REGION_RAW/gtfs/*.zip" > /dev/null || missing_inputs="timetable (no feed under gtfs/)"
 # The stations' railway numbers (EVA) the register leaves: Wikidata's IBNR (CC0; no account)
 ibnr_part Q40 "$REGION_RAW/registry/ibnr.tsv"
+# ÖBB-Infrastruktur's tracks and least change times at its stations (data.oebb.at, the data set of EU regulation
+# 2024/490, "Infrastrukturdaten (NeTEx)"; CC BY 3.0 AT, "Datenquelle: ÖBB-Infrastruktur AG"; the portal's terms
+# allow automated downloads that do not burden it). A file a timetable year, 0.5 MB, under an address of its own:
+# the next year's is put here when ÖBB publishes it (early December). A failed download keeps the file there is;
+# without one the feeds' own tracks and change times stay.
+OEBB_INFRA_URL=${OEBB_INFRA_URL:-https://data.oebb.at/dam/jcr:5c717674-5c35-4267-98fe-663f1e6f7e47/NETEX_2026_2027.zip}
+oebb_infra_ok() { # a zip with the service frame, its platform edges and connections
+  python3 -I -c '
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = [n for n in z.namelist() if "SERVICEFRAME" in n.rsplit("/", 1)[-1] and n.lower().endswith(".xml")]
+if len(names) != 1: print("  no service frame (…SERVICEFRAME….xml)", file=sys.stderr); sys.exit(1)
+doc = z.read(names[0])
+if doc.count(b"<ScheduledStopPoint ") < 1000 or doc.count(b"<SiteConnection ") < 1000: print("  fewer than 1000 platform edges or connections", file=sys.stderr); sys.exit(1)
+' "$1"
+}
+if ! fetch "$OEBB_INFRA_URL" "$REGION_RAW/registry/oebb-infra.zip" oebb_infra_ok 300; then
+  if [[ -s $REGION_RAW/registry/oebb-infra.zip ]]; then echo "keep  $REGION_RAW/registry/oebb-infra.zip (could not fetch a new one)"; else echo "warning: no ÖBB-Infrastruktur tracks and change times; the feeds' own stay" >&2; fi
+fi
 
 # ---- line colours ($REGION_RAW/colours/): Wiener Linien's own timetable (CC BY 4.0, without an account), for the
 # colours of Vienna's lines, which the Eastern Region's set mostly lacks: its routes.txt is read, by operator and

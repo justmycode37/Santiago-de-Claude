@@ -4,6 +4,7 @@ use crate::atlas::{self, Atlas};
 use crate::colours;
 use crate::csv::{self, Field, Header, Table};
 use crate::ifopt;
+use crate::infra::{self, Infra};
 use crate::join::cut::{self, Decided, FeedEnds, Resolver, Seg};
 use crate::join::pairs::{self, PairStats};
 use crate::join::report::{FeedLine, InlandLine, JoinReport, Unjoined};
@@ -21,7 +22,7 @@ use kante_core::time::{self, Date, Secs};
 use kante_core::*;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, sync_channel};
 use std::thread::ScopedJoinHandle;
 use std::time::Instant;
@@ -1669,6 +1670,49 @@ impl Builder {
         self.continuations.append(&mut continuations);
     }
 
+    /// An infrastructure manager's least change times between two tracks ([`crate::infra`]) as the official ones of
+    /// those stops (by registry id, every stop with it): over a feed's own time for the pair, longer or shorter (it
+    /// is the railway's own word, ÖBB's network statement), and where a feed has none. What was done, as a line of
+    /// the report.
+    pub(crate) fn add_change_times(&mut self, infra: &Infra) -> String {
+        let mut by_id: FxHashMap<&str, Vec<StopIdx>> = FxHashMap::default();
+        for (s, stop) in self.stops.iter().enumerate().filter(|(_, s)| !s.sloid.is_empty()) {
+            by_id.entry(stop.sloid.as_str()).or_default().push(s as StopIdx);
+        }
+        let mut given: FxHashMap<(StopIdx, StopIdx), u16> = FxHashMap::default();
+        let mut unknown = 0u64;
+        for (a, b, secs) in &infra.changes {
+            match (by_id.get(a.as_str()), by_id.get(b.as_str())) {
+                (Some(xs), Some(ys)) => {
+                    for &x in xs {
+                        for &y in ys {
+                            given.insert((x, y), *secs);
+                        }
+                    }
+                }
+                _ => unknown += 1,
+            }
+        }
+        // (longer, equal, shorter than the feed's own; a pair two feeds give, once)
+        let (mut over, mut seen) = ([0u64; 3], FxHashSet::default());
+        self.official.retain(|o| match given.get(&(o.from, o.to)) {
+            Some(&s) => {
+                if seen.insert((o.from, o.to)) {
+                    over[(s <= o.secs) as usize + (s < o.secs) as usize] += 1;
+                }
+                false
+            }
+            None => true,
+        });
+        let replaced = seen.len() as u64;
+        self.official.extend(given.iter().map(|(&(from, to), &secs)| OfficialTransfer { from, to, secs, pad: 0 }));
+        format!(
+            "infrastructure change times: {} between two stops ({} over a feed's own: {} longer, {} equal, {} shorter; {} new), {} of the file's pairs at a track no feed calls at{}",
+            given.len(), replaced, over[0], over[1], over[2], given.len() as u64 - replaced, unknown,
+            if infra.conflicts > 0 { format!("; {} pairs the file gives two times (the longest kept)", infra.conflicts) } else { String::new() }
+        )
+    }
+
     /// A feed's guaranteed connections (`transfers.txt` type 1) as [`Guarantee`]s, by one rule for every feed: the
     /// stops as the timetable has them (the join's), a route as every line made of it, a trip as what stands for
     /// it in the timetable and calls at the row's stop (a trip the join cut: its pieces there). A row with a side
@@ -2404,6 +2448,7 @@ fn place_feed<'a>(
     svc_base: u32,
     owns: &[Vec<[u8; 2]>],
     atlas: Option<Atlas>,
+    infra: &[(PathBuf, Infra)],
     overrides: &Overrides,
     rep: &mut ImportReport,
 ) -> Result<Vec<u32>> {
@@ -2436,9 +2481,16 @@ fn place_feed<'a>(
             (stop_of_row, station_of_row, None)
         }
         FeedKind::Ifopt => {
-            let registry = match &input.registry { Some(p) => Zhv::load(p)?, None => Zhv::default() };
+            let registry = Zhv::load_all(&input.registries, infra)?;
             let prefix = if f == 0 { String::new() } else { format!("{}:", input.id) };
-            let local = ifopt::resolve(&prefix, &data.stop_rows, &data.used, &registry, rep);
+            // (the stops its trains call at)
+            let mut rail = vec![false; data.stop_rows.len()];
+            for t in (0..data.trip_rows.len() as u32).filter(|&t| data.runs.has(t) && data.lines[data.trip_rows[t as usize].route as usize].mode == Mode::Rail) {
+                for &c in data.runs.calls(t) {
+                    rail[call_stop(c) as usize] = true;
+                }
+            }
+            let local = ifopt::resolve(&prefix, &data.stop_rows, &data.used, &rail, &registry, rep);
             drop(registry);
             // while its stations are joined, those not yet joined are numbered past the timetable's
             let n_there = b.stations.len() as u32;
@@ -2545,7 +2597,7 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
     }
     let (n, mut reps, mut jr) = (inputs.len(), vec![ImportReport::default(); inputs.len()], JoinReport::default());
     let tt = std::thread::scope(|s| -> Result<Timetable> {
-        let atlas_dir = (inputs[0].kind == FeedKind::Swiss).then(|| inputs[0].registry.as_deref()).flatten();
+        let atlas_dir = (inputs[0].kind == FeedKind::Swiss).then(|| inputs[0].registries.first().map(|r| r.path.as_path())).flatten();
         let h_atlas = s.spawn(move || atlas::load(atlas_dir));
         let (mut ph, mut feeds) = (Phases { last: Instant::now() }, Vec::with_capacity(n));
         for (input, rep) in inputs.iter().zip(reps.iter_mut()) {
@@ -2564,6 +2616,23 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             bail!("the feeds span {} .. {}: more than {MAX_FEED_DAYS} days are not supported", time::fmt_date(start), time::fmt_date(end));
         }
         let mut b = Builder::new(start, end);
+        // the infrastructure managers' files, each once: those that hold for days of the timetable
+        let mut infra: Vec<(PathBuf, Infra)> = Vec::new();
+        for r in inputs.iter().flat_map(|i| i.registries.iter()).filter(|r| r.format == infra::FORMAT) {
+            if infra.iter().any(|(p, _)| *p == r.path) {
+                continue;
+            }
+            let i = infra::load(&r.path).with_context(|| format!("registry {}", r.id))?;
+            match i.valid {
+                Some((from, to)) if to < start || from > end => {
+                    jr.warnings.push(format!("registry {} holds for {} .. {}, none of the timetable's days ({} .. {}): not read; fetch the current year's file", r.id, time::fmt_date(from), time::fmt_date(to), time::fmt_date(start), time::fmt_date(end)));
+                    continue;
+                }
+                Some((_, to)) if today.is_some_and(|t| t > to) => jr.warnings.push(format!("registry {} ended on {}: fetch the current year's file", r.id, time::fmt_date(to))),
+                _ => {}
+            }
+            infra.push((r.path.clone(), i));
+        }
         ph.last = Instant::now();
         let svc_base: Vec<u32> = feeds.iter().map(|data| b.add_services(&data.cal)).collect();
         let owns: Vec<Vec<[u8; 2]>> = inputs.iter().map(|i| i.countries.iter().filter(|c| c.len() == 2).map(|c| [c.as_bytes()[0], c.as_bytes()[1]]).collect()).collect();
@@ -2573,7 +2642,7 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
         let (overrides, mut places, mut ctxs, mut stop_of_row, mut atlas) = (Overrides::checked_in(), Places::default(), Vec::with_capacity(n), Vec::with_capacity(n), Some(wait(h_atlas, "atlas")?));
         for f in 0..n {
             let before = (b.stations.len(), b.stops.len());
-            stop_of_row.push(place_feed(&mut b, &mut places, &mut ctxs, &inputs[f], &feeds[f], svc_base[f], &owns, atlas.take(), &overrides, &mut reps[f])?);
+            stop_of_row.push(place_feed(&mut b, &mut places, &mut ctxs, &inputs[f], &feeds[f], svc_base[f], &owns, atlas.take(), &infra, &overrides, &mut reps[f])?);
             ph.mark(&mut reps[f], if f == 0 { "stops" } else { "stops, stations joined" });
             jr.feeds.push(FeedLine {
                 id: inputs[f].id.clone(), name: inputs[f].name.clone(), start: feeds[f].start, end: feeds[f].end,
@@ -2640,6 +2709,14 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             jr.feeds[f].block_links = links.len() as u64;
             b.add_transfers(&feeds[f], &stop_of_row[f], svc_base[f], line_bases[f], &FeedEnds { res: &res, feed: f as FeedIdx }, &links, &mut reps[f]);
             ph.mark(&mut reps[f], "transfers, continuations");
+        }
+        // the infrastructure managers' change times, over the feeds' own (on the report of the first feed that reads
+        // the file)
+        for (path, i) in &infra {
+            let line = b.add_change_times(i);
+            if let Some(f) = inputs.iter().position(|inp| inp.registries.iter().any(|r| r.path == *path)) {
+                reps[f].notes.push(line);
+            }
         }
         if n > 1 {
             (jr.continuations, jr.aliases) = b.add_join(&res);
@@ -2743,6 +2820,23 @@ impl JoinReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The infrastructure manager's change time is the official one: over a feed's shorter and longer time alike,
+    /// new where a feed has none, a track to itself included; a pair it does not name keeps the feed's.
+    #[test]
+    fn infrastructure_change_times() {
+        let mut b = Builder::new(0, 1);
+        for id in ["at:1:1:0:1", "at:1:1:0:2", "at:1:1:0:3", "x"] {
+            b.stops.push(Stop { gtfs_id: id.into(), sloid: if id == "x" { String::new() } else { id.into() }, station: 0, pos: LatLon::NONE, label: String::new(), sectors: String::new(), precision: Precision::Edge, compass: -1, access: QuayAccess::Unknown, modes: 0 });
+        }
+        let o = |from, to, secs| OfficialTransfer { from, to, secs, pad: 0 };
+        b.official = vec![o(0, 1, 60), o(1, 0, 600), o(0, 2, 120), o(0, 1, 90)];
+        let infra = Infra { changes: vec![("at:1:1:0:1".into(), "at:1:1:0:2".into(), 180), ("at:1:1:0:2".into(), "at:1:1:0:1".into(), 180), ("at:1:1:0:1".into(), "at:1:1:0:1".into(), 120), ("at:1:1:0:1".into(), "at:9:9:0:9".into(), 300)], ..Default::default() };
+        let line = b.add_change_times(&infra);
+        b.official.sort_unstable_by_key(|o| (o.from, o.to));
+        assert_eq!(b.official, vec![o(0, 0, 120), o(0, 1, 180), o(0, 2, 120), o(1, 0, 180)]);
+        assert!(line.contains("3 between two stops (2 over a feed's own: 1 longer, 0 equal, 1 shorter; 1 new), 1 of the file's pairs"), "{line}");
+    }
 
     #[test]
     fn dates() {

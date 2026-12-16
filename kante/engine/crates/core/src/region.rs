@@ -954,9 +954,12 @@ pub static AT: Region = Region {
     // tracks. The quays and their places come with the feeds, which are made from it (`kante_gtfs`'s registry).
     // Then the stations' railway numbers (EVA), in this order, the first that has a station's number giving it
     // (kante_gtfs's `numbers`): the register's own (`extids_obb`, where it is one), then Wikidata's IBNR (P954, CC0:
-    // no credit asked) for the stations it leaves, matched by place and name.
+    // no credit asked) for the stations it leaves, matched by place and name. ÖBB-Infrastruktur's tracks and least
+    // change times at its stations, a file a timetable year (kante_gtfs's `infra`): the label of a quay trains call
+    // at, and the official change time between two tracks.
     registries: &[
         src("mvo-stops", "raw/at/registry/mvo-stops.csv.zip", "mvo-stops", "Stops: Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at"),
+        src("oebb-infra", "raw/at/registry/oebb-infra.zip", "netex-oebb-infra", "Tracks and change times: Data source: ÖBB-Infrastruktur AG (CC BY 3.0 AT)"),
         src("ibnr", "raw/at/registry/ibnr.tsv", "wikidata-ibnr", ""),
     ],
     // no open live data for Austria

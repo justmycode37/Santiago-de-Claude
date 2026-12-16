@@ -188,7 +188,9 @@ fn hm(h: i32, m: i32) -> i32 {
 
 /// Switzerland's feed of the region table, its file at `zip` and the atlas exports in `atlas`.
 fn input(zip: &Path, atlas: Option<&Path>, min_headway_s: u32) -> FeedInput {
-    FeedInput::of(&kante_core::region::CH.feeds[0], zip.to_path_buf(), atlas.map(Path::to_path_buf), min_headway_s).unwrap()
+    let mut i = FeedInput::of(&kante_core::region::CH.feeds[0], zip.to_path_buf(), min_headway_s).unwrap();
+    i.registries.extend(atlas.map(|p| kante_gtfs::RegistryInput { id: "atlas".into(), format: "atlas".into(), path: p.to_path_buf() }));
+    i
 }
 
 fn import(zip: &Path) -> anyhow::Result<Timetable> {

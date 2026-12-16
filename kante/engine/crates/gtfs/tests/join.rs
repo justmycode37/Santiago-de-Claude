@@ -180,7 +180,7 @@ fn inputs_of(dir: &Path, swiss: &[(&str, String)], german: &[(&str, String)]) ->
         credit: String::new(),
         zip,
         kind,
-        registry: None,
+        registries: Vec::new(),
         min_headway_s: 300,
         infer_continuations: kind == FeedKind::Ifopt,
         colours: Vec::new(),
@@ -639,7 +639,7 @@ fn a_town_in_front_of_a_name() {
          \"S\";\"de:08999:2\";\"\";\"Xdorf, Mitte\";\"47,4401\";\"9,4001\";\"08999001\";\"Ystadt\"\n",
     )
     .unwrap();
-    inputs[1].registry = Some(zhv);
+    inputs[1].registries = vec![kante_gtfs::RegistryInput { id: "zhv".into(), format: "zhv".into(), path: zhv }];
     let imp = import_feeds(&inputs, None).unwrap();
     let tt = &imp.timetable;
     verify(tt).unwrap();

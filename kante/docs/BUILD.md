@@ -60,6 +60,7 @@ folder, read as its files. A test holds the table to this.
 | `de/register/<state>.zip` | the states' house coordinates (`bb`, `be`, `bw`, `hb`, `he`, `hh`, `mv`, `nw`, `rp`, `sh`, `sl`, `sn`, `st`) |
 | `at/gtfs/mvo-rail.zip`, `mvo-vor.zip`, … `mvo-linz.zip` | Austria's nine timetable sets |
 | `at/registry/mvo-stops.csv.zip` | Austria's stop register |
+| `at/registry/oebb-infra.zip` | ÖBB-Infrastruktur's tracks and change times, a file a timetable year (optional) |
 | `at/osm/austria-latest.osm.pbf` | Austria's map |
 | `at/register/Adresse_Relationale_Tabellen_Stichtagsdaten.zip` | BEV's address register |
 | `de/dem/URL`, `at/dem/URL` | the terrain tiles' URL; the build keeps the heights it read in `terrain.bin` beside it |

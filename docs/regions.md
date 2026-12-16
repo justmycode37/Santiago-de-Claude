@@ -15,7 +15,7 @@ The engine says in `GetMeta` which regions it covers and what each has ([engine-
 |---|---|---|---|
 | Timetable | opentransportdata.swiss GTFS + ATLAS | DELFI GTFS + zHV | Mobilitätsverbünde Österreich (account needed) |
 | Live data | SIRI-ET, GTFS-RT (key) | DELFI GTFS-RT through MOTIS (no key) | none open |
-| Platforms | ATLAS, every quay | zHV quays, the feed's platform codes | the national sets' quays |
+| Platforms | ATLAS, every quay | zHV quays, the feed's platform codes | the national sets' quays, ÖBB-Infrastruktur's tracks |
 | Coach order | yes | no | no |
 | Occupancy | forecast of SBB, BLS, SOB, Thurbo, zb | MVV's regional buses (what was counted over a year) | no |
 | Fare per journey | transport.opendata.ch | inside MVV's network (Munich) | no |
@@ -90,10 +90,26 @@ not reachable (bahn.de blocks automated clients; DB's API marketplace needs an a
   names it lacks.
 - **Guaranteed connections**: the sets' `transfers.txt` type 1 rows, all between two trips (the Eastern Region's
   115,986, Styria's 157,292, Upper Austria's 9,304, …), read as every feed's are.
+- **Tracks and change times at ÖBB's stations**: ÖBB-Infrastruktur's NeTEx (`raw/at/registry/oebb-infra.zip`,
+  data.oebb.at, the data set of EU regulation 2024/490, CC BY 3.0 AT, a file a timetable year, 0.5 MB; read by
+  `kante_gtfs`'s `infra`). Its service frame names the track of 2,191 platform edges under the quay ids the sets
+  use ("Absdorf-Hippersdorf G2"), and the least change time between two of them (2,422, ÖBB's network statement).
+  The track is the quay's label where trains call there, over the set's own code, as zHV's tracks are in Germany:
+  1,952 of the railways' set's quays, which carry about half of its calls (a track was known at 32 % of them
+  before, about 80 % with it); 16 disagree with the set's code ("g1", "A", and a few real ones), counted in the
+  import's report. A bus that stops under a track's id gets no track from it. Its change times are the official
+  ones of those quays, over the sets' own (`transfers.txt` type 2), longer or shorter: in December 2026, 3,870
+  between two stops, 1,400 of them over a set's own (856 longer, 470 equal, 74 shorter); 4 pairs given twice keep
+  the longer. The router times a change by the walk, as everywhere; the official time is what the journey says
+  about a tight change and the change time of a stop that stands for a whole station (kante/docs/JOIN.md). The file
+  holds for one timetable year: one that holds for none of the timetable's days is not read, one that has run out
+  is said. Its site frame (step-free use of stations and platforms, lifts, ticket offices, car parks) is not read:
+  ÖBB's step-free access is using the platform on one's own, not boarding the vehicle that the app's "step-free
+  boarding" says, and the engine has no station facilities for any country.
 - **Live data**: none open for the country (Wiener Linien has per-stop departures for Vienna, Styria a regional bus
   feed; neither is read).
-- **Platforms**: the sets' own quays, at the register's places. Austria's railways' set names a track at only about a
-  third of its calls; no other source has them.
+- **Platforms**: the sets' own quays, at the register's places; their tracks at ÖBB's stations from
+  ÖBB-Infrastruktur (above). Elsewhere a track is what the sets name.
 - **Station numbers**: the register's own (`extids_obb` of its quays: ÖBB's numbers of a stop, an EVA number only
   where it is one of Austria's, 81…; at 172 stations, not Wien Hbf), then Wikidata (`raw/at/registry/ibnr.tsv`).
 - **Map**: Geofabrik's `austria-latest.osm.pbf` (about 820 MB).
@@ -261,6 +277,7 @@ holds covers it; no price for a single journey is invented. Update the table whe
 | Wiener Linien GTFS (line colours) | CC BY 4.0 | "Line colours of Vienna: Wiener Linien" |
 | DB InfraGO OpenStation, Wikidata (station numbers) | CC0 | none asked |
 | Mobilitätsverbünde Österreich (timetable, stops) | Datenlizenz MVO: commercial use, redistribution and change allowed | "Data source: Mobilitätsverbünde Österreich OG – data.mobilitaetsverbuende.at" (as the terms ask) |
+| ÖBB-Infrastruktur NeTEx (tracks, change times) | CC BY 3.0 AT | "Data source: ÖBB-Infrastruktur AG" (the terms ask "Datenquelle: ÖBB-Infrastruktur AG", linked to infrastruktur.oebb.at) |
 | German house coordinates | dl-de/by-2-0, CC BY 4.0 (Lower Saxony and Thuringia too), dl-de/zero-2-0 (NRW, Berlin) | the states' surveying offices, named in one line, with "LGLN (2026)" and "© GDI-Th" |
 | BEV address register | CC BY 4.0 | "© BEV" |
 | Mapterhorn terrain | the source models' licences | "Mapterhorn, from the states' terrain models" |
@@ -297,7 +314,7 @@ Checked in December 2026: each downloads without an account, under the licence n
 Already on disk and not read: DELFI's `pathways.txt` and `wheelchair_boarding`.
 
 Need an account, a contract or accepted terms (the owner's decision, not taken): VAO (Austria's only nationwide live
-data and platforms), ÖBB Infrastruktur's NeTEx (terms checkbox), DB OpenBoards (German platforms per train; terms
+data and platforms), DB OpenBoards (German platforms per train; terms
 forbid commercial redistribution), DB's GTFS data streams (by request), DB RIS::Transports (coach order and
 occupancy; railway undertakings only), VBB's and HVV's fare APIs (free key; HVV's terms allow free apps only), and
 Bavaria's addresses (only inside the 135 GB LoD2 building models). The Styrian buses' GTFS-RT feeds

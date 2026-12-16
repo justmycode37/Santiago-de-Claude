@@ -19,9 +19,12 @@
 //! the registry has one, else the feed's. A stop named at the level of the station (`de:04011:13927`: 38 % of
 //! DELFI's rail calls) or by a number is the station's point, with the precision that says so: no platform is made up.
 //!
-//! **Labels.** The track as the registry names it ("Gleis 2": a feed's own code for a track may be something else,
-//! "52" in Bavaria: [`track_of`]); else `platform_code`, without a leading "Gl." or "Pos."; else the registry's
-//! name for the quay where that names a sign ("Steig B": [`sign_of`]).
+//! **Labels.** The track as the registry names it: the infrastructure manager's track where trains call at the quay
+//! (ÖBB-Infrastruktur's "G2": [`Zhv::track`], with its sectors), else the registry's name of the quay ("Gleis 2": a
+//! feed's own code for a track may be something else, "52" in Bavaria: [`track_of`]); else `platform_code`, without
+//! a leading "Gl." or "Pos."; else the registry's name for the quay where that names a sign ("Steig B": [`sign_of`]).
+//! A bus that stops under a track's id (ÖBB's at:43:7370:0:2 is a bus stop in the Eastern Region's set) gets no
+//! track from the infrastructure manager.
 
 use crate::import::{Stop, StopRow};
 use crate::registry::{shown_name, sign_of, track_of, Zhv};
@@ -125,8 +128,8 @@ fn twin_of(rows: &[StopRow], by_id: &FxHashMap<&str, u32>, r: usize) -> Twin {
 }
 
 /// The stations and boarding points of a feed with registry ids. `prefix`: what ids that are no registry id get in
-/// front ("delfi:"; nothing for the first feed).
-pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, rep: &mut ImportReport) -> Local {
+/// front ("delfi:"; nothing for the first feed). `rail`: per row, a train of the feed calls there.
+pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], rail: &[bool], reg: &Zhv, rep: &mut ImportReport) -> Local {
     let by_id: FxHashMap<&str, u32> = rows.iter().enumerate().map(|(i, r)| (r.id.as_str(), i as u32)).collect();
     // the row that stands for each used row: itself, or the stop it is the twin of
     let (mut canon, mut is_canon) = (vec![NONE; rows.len()], vec![false; rows.len()]);
@@ -250,8 +253,12 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
                     point = None;
                 }
             }
-            // (the registry's name of the track, where it has the quay under this very id)
-            let track = point.and_then(|p| track_of(p.1));
+            // the track: the infrastructure manager's where trains call, else the registry's name of the quay under
+            // this very id
+            let (track, sectors) = match reg.track(id).filter(|_| registered && rail.get(m.row as usize).copied().unwrap_or(false)) {
+                Some((t, s)) => (Some(t), s),
+                None => (point.and_then(|p| track_of(p.1)), ""),
+            };
             if point.is_none() && registered && fields >= 5 && !key.is_empty() {
                 let last = id.rsplit(':').next().unwrap_or("");
                 let near: Vec<_> = reg.quays_named(&key, last).into_iter().filter(|p| p.0.is_some_and(|q| !feed_pos.is_none() && q.dist_m(&feed_pos) <= SAME_QUAY_M)).collect();
@@ -307,7 +314,7 @@ pub(crate) fn resolve(prefix: &str, rows: &[StopRow], used: &[bool], reg: &Zhv, 
             let gtfs_id = if registered { id.to_string() } else { format!("{prefix}{id}") };
             let sloid = if registered { id.to_string() } else { String::new() };
             stops.push((m.row, LocalStop {
-                stop: Stop { gtfs_id, sloid, station: NONE, pos: stop_pos, label, sectors: String::new(), precision, compass: -1, access: QuayAccess::Unknown, modes: 0 },
+                stop: Stop { gtfs_id, sloid, station: NONE, pos: stop_pos, label, sectors: sectors.to_string(), precision, compass: -1, access: QuayAccess::Unknown, modes: 0 },
                 source,
                 station,
                 level: row.level,
@@ -382,7 +389,7 @@ mod tests {
              \"S\";\"de:01001:55\";\"\";\"Halt\";\"53,6\";\"8,6\";\"01001000\";\"Flensburg, Stadt\"\n\
              \"Q\";\"de:04011:13927::7\";\"de:04011:13927:7\";\"Gleis 7\";\"53,083354\";\"8,813982\";\"\";\"\"\n",
         ).unwrap();
-        let l = resolve("delfi:", &rows, &used, &zhv, &mut ImportReport::default());
+        let l = resolve("delfi:", &rows, &used, &[], &zhv, &mut ImportReport::default());
         assert_eq!(l.stations.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["de:01001:55", "de:04011:13927", "delfi:000320", "delfi:NL:S:asn"]);
         // the twin is the stop it is the twin of
         assert_eq!(l.stop_of_row[0], l.stop_of_row[1]);
@@ -396,7 +403,7 @@ mod tests {
         ]);
         let mut used_more = used.to_vec();
         used_more.extend([true, true, true]);
-        let m = resolve("delfi:", &more, &used_more, &zhv, &mut ImportReport::default());
+        let m = resolve("delfi:", &more, &used_more, &[], &zhv, &mut ImportReport::default());
         let at = |r: usize| (
             m.stops[m.stop_of_row[r] as usize].stop.gtfs_id.as_str(),
             m.stops[m.stop_of_row[r] as usize].stop.sloid.as_str(),
@@ -428,9 +435,31 @@ mod tests {
         assert_eq!((bremen.written.as_str(), bremen.town.as_str(), l.stations[2].town.as_str()), ("", "Bremen", ""));
         // capitals are no registry id
         assert_eq!((stop(7).stop.gtfs_id.as_str(), l.stations[3].country), ("delfi:NL:S:asn", [0, 0]));
-        let l = resolve("delfi:", &rows, &used, &Zhv::default(), &mut ImportReport::default());
+        let l = resolve("delfi:", &rows, &used, &[], &Zhv::default(), &mut ImportReport::default());
         assert_eq!((l.stations[0].name.as_str(), l.stations[0].town.as_str()), ("Halt (Station)", ""));
         let s2 = &l.stops[l.stop_of_row[2] as usize];
         assert_eq!((s2.stop.precision, s2.stop.label.as_str(), s2.source), (Precision::Edge, "", PosSource::Feed));
+    }
+
+    /// The infrastructure manager's track is the label where trains call, over the feed's code; not where only
+    /// buses stop under the track's id; with its sectors.
+    #[test]
+    fn infrastructure_tracks() {
+        let rows = vec![
+            row("at:43:3004:0:1", "Absdorf-Hippersdorf", 48.40, 15.97, NONE, "g1"),
+            row("at:43:3004:0:5", "Absdorf-Hippersdorf", 48.40, 15.97, NONE, "A"),
+            row("at:43:3004:0:6", "Absdorf-Hippersdorf", 48.40, 15.97, NONE, "3"),
+            row("at:46:1:0:1", "Graz Hbf", 47.07, 15.42, NONE, ""),
+        ];
+        let mut infra = crate::infra::Infra::default();
+        for (id, t, s) in [("at:43:3004:0:1", "1", ""), ("at:43:3004:0:5", "2", ""), ("at:46:1:0:1", "1", "B-E")] {
+            infra.tracks.insert(id.into(), (t.into(), s.into()));
+        }
+        let mut reg = Zhv::default();
+        reg.add_tracks(&infra);
+        let l = resolve("", &rows, &[true; 4], &[true, false, true, true], &reg, &mut ImportReport::default());
+        let stop = |r: usize| &l.stops[l.stop_of_row[r] as usize].stop;
+        assert_eq!([0, 1, 2, 3].map(|r| (stop(r).label.as_str(), stop(r).sectors.as_str())), [("1", ""), ("A", ""), ("3", ""), ("1", "B-E")]);
+        assert!(l.stations.iter().all(|s| s.tracks));
     }
 }

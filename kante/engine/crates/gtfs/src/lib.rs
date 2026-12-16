@@ -45,7 +45,9 @@
 //! Type 2 rows without route/trip restriction become `official_transfers`;
 //! type 2 rows restricted to a trip pair have no place in the contract and
 //! are only counted (see [`ImportReport`]). Type 1 rows of every feed become
-//! `guarantees` (kante/docs/JOIN.md, "Guaranteed connections").
+//! `guarantees` (kante/docs/JOIN.md, "Guaranteed connections"). Where an
+//! infrastructure manager gives the least change time between two tracks
+//! (`infra`), its time is the official one.
 //!
 //! **Line colours.** A line keeps its feed's `route_color`, else gets one from
 //! its region's lists (`colours.rs`; docs/line-colours.md).
@@ -59,6 +61,7 @@ mod atlas;
 mod colours;
 mod csv;
 mod ifopt;
+mod infra;
 mod import;
 mod join;
 mod numbers;
@@ -97,12 +100,13 @@ impl FeedKind {
             _ => None,
         }
     }
-    /// The formats of stop registry it reads (`kante_core::region::Source::format`): the folder of the atlas
-    /// exports; zHV's archive or Austria's stop register (`registry::Zhv::load` tells the two apart).
+    /// The formats of station registry it reads (`kante_core::region::Source::format`): the folder of the atlas
+    /// exports; zHV's archive or Austria's stop register (`registry::Zhv::load` tells the two apart), and an
+    /// infrastructure manager's tracks and change times ([`infra::FORMAT`]).
     fn registries(self) -> &'static [&'static str] {
         match self {
             FeedKind::Swiss => &["atlas"],
-            FeedKind::Ifopt => &["zhv", "mvo-stops"],
+            FeedKind::Ifopt => &["zhv", "mvo-stops", infra::FORMAT],
         }
     }
 }
@@ -119,9 +123,10 @@ pub struct FeedInput {
     pub credit: String,
     pub zip: PathBuf,
     pub kind: FeedKind,
-    /// The registry of its stops and platforms: the folder of the atlas exports for the Swiss feed, zHV's archive
-    /// for a German one, the stop register's archive for an Austrian one. Optional.
-    pub registry: Option<PathBuf>,
+    /// The registries of its stations and platforms, in the region table's order, those that are there: the folder
+    /// of the atlas exports for the Swiss feed, zHV's archive for a German one, the stop register's archive and
+    /// ÖBB-Infrastruktur's tracks for an Austrian one.
+    pub registries: Vec<RegistryInput>,
     /// Frequency templates are materialised with at least this headway.
     pub min_headway_s: u32,
     /// Its in-seat continuations may be inferred where it does not state them
@@ -129,6 +134,14 @@ pub struct FeedInput {
     pub infer_continuations: bool,
     /// The lists that colour the lines it does not colour itself, in their order (`kante_core::region::ColourSource`).
     pub colours: Vec<ColourInput>,
+}
+
+/// A station registry of a feed (`kante_core::region::Source` of the region's `registries`).
+#[derive(Clone, Debug)]
+pub struct RegistryInput {
+    pub id: String,
+    pub format: String,
+    pub path: PathBuf,
 }
 
 /// A list of line colours for a feed (`kante_core::region::ColourSource`; the formats: `colours.rs`).
@@ -140,9 +153,8 @@ pub struct ColourInput {
 }
 
 impl FeedInput {
-    /// The table's feed `source`, its file at `zip` and its registry (of a format its importer reads) at
-    /// `registry`.
-    pub fn of(source: &kante_core::region::FeedSource, zip: PathBuf, registry: Option<PathBuf>, min_headway_s: u32) -> anyhow::Result<FeedInput> {
+    /// The table's feed `source`, its file at `zip`, and no registry yet.
+    pub fn of(source: &kante_core::region::FeedSource, zip: PathBuf, min_headway_s: u32) -> anyhow::Result<FeedInput> {
         let Some(kind) = FeedKind::of_format(source.format) else { anyhow::bail!("feed {}: no importer reads the format {:?}", source.id, source.format) };
         Ok(FeedInput {
             id: source.id.into(),
@@ -152,7 +164,7 @@ impl FeedInput {
             credit: source.credit.into(),
             zip,
             kind,
-            registry,
+            registries: Vec::new(),
             min_headway_s,
             infer_continuations: source.infer_continuations,
             colours: Vec::new(),
@@ -171,7 +183,7 @@ pub fn import_feeds(inputs: &[FeedInput], today: Option<kante_core::time::Date>)
     import::run_feeds(inputs, today)
 }
 
-/// The feeds of `regions` as files under the data directory `data`, in the table's order, each with the registry
+/// The feeds of `regions` as files under the data directory `data`, in the table's order, each with the registries
 /// of its region that its importer reads (`kante_core::region`). A feed the table calls required whose file is
 /// not there is an error; any other absent feed or registry is left out and named in the second list (Austria's
 /// national feeds are behind a login). At least one feed must be there.
@@ -180,7 +192,7 @@ pub fn feed_inputs(data: &Path, regions: &[&kante_core::region::Region], min_hea
     for region in regions {
         let mut absent = Vec::new();
         for source in region.feeds {
-            let mut input = FeedInput::of(source, data.join(source.path), None, min_headway_s)?;
+            let mut input = FeedInput::of(source, data.join(source.path), min_headway_s)?;
             if !input.zip.exists() {
                 if source.required {
                     anyhow::bail!("feed {} ({}): no file {} (the timetable of {} is not made without it)", source.id, source.name, input.zip.display(), region.name);
@@ -188,13 +200,14 @@ pub fn feed_inputs(data: &Path, regions: &[&kante_core::region::Region], min_hea
                 absent.push(source.id);
                 continue;
             }
-            if let Some(listed) = region.registries.iter().find(|s| input.kind.registries().contains(&s.format)) {
+            for listed in region.registries.iter().filter(|s| input.kind.registries().contains(&s.format)) {
                 let path = data.join(listed.path);
                 // (the atlas exports are a folder, there with its list of boarding points)
                 if if listed.format == "atlas" { path.join("traffic-point.csv").exists() } else { path.exists() } {
-                    input.registry = Some(path);
+                    input.registries.push(RegistryInput { id: listed.id.into(), format: listed.format.into(), path });
                 } else {
-                    let note = format!("registry {} ({}): not at {}; its stops keep the feed's positions", listed.id, region.id, listed.path);
+                    let without = if listed.format == infra::FORMAT { "the feeds' own tracks and change times stay" } else { "its stops keep the feed's positions" };
+                    let note = format!("registry {} ({}): not at {}; {without}", listed.id, region.id, listed.path);
                     if !missing.contains(&note) {
                         missing.push(note);
                     }
@@ -277,8 +290,9 @@ mod tests {
             for i in &inputs {
                 let (r, src) = region::of_feed(&i.id).unwrap();
                 assert_eq!(Some(i.kind), FeedKind::of_format(src.format));
-                let reg = i.registry.as_ref().unwrap_or_else(|| panic!("{list}: {} has no registry", i.id));
-                assert!(r.registries.iter().any(|s| d.join(s.path) == *reg), "{list}: {}", i.id);
+                let want: Vec<_> = r.registries.iter().filter(|s| i.kind.registries().contains(&s.format)).map(|s| d.join(s.path)).collect();
+                assert!(!want.is_empty(), "{list}: {} has no registry", i.id);
+                assert_eq!(i.registries.iter().map(|g| g.path.clone()).collect::<Vec<_>>(), want, "{list}: {}", i.id);
                 assert_eq!(i.colours.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), r.colours.iter().filter(|c| c.feed == i.id).map(|c| c.id).collect::<Vec<_>>(), "{list}: {}", i.id);
             }
         }
