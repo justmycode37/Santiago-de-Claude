@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Follows the phone's language (the launcher's own lists: long-press shortcuts, the widget picker). The widget's drawn
+     words follow the app's language instead (widget/WidgetText.kt, same wording). -->
+<resources>
+    <string name="shortcut_home">Maison</string>
+    <string name="shortcut_home_long">Trajet vers la maison</string>
+    <string name="shortcut_work">Travail</string>
+    <string name="shortcut_work_long">Trajet vers le travail</string>
+    <string name="shortcut_departures">Départs</string>
+    <string name="shortcut_departures_long">Départs près de vous</string>
+    <!-- The departures widget (BoardWidget.java) -->
+    <string name="widget_name">Départs</string>
+    <string name="widget_description">Les prochains départs d’un arrêt</string>
+    <string name="widget_refresh">Redemander les départs</string>
+    <string name="widget_loading">Chargement des départs…</string>
+</resources>

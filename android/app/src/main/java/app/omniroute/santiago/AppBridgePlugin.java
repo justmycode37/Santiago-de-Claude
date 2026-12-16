@@ -106,7 +106,7 @@ public class AppBridgePlugin extends Plugin {
         try {
             java.util.List<BoardWidget.Dep> deps = BoardWidget.upcoming(BoardWidget.Dep.listOf(rows));
             android.widget.RemoteViews preview = BoardWidget.views(ctx, 0, new org.json.JSONObject(stop), deps,
-                deps.isEmpty() ? ctx.getString(R.string.widget_loading) : null, deps.isEmpty() ? null : "At " + BoardWidget.hm(System.currentTimeMillis()));
+                deps.isEmpty() ? BoardWidget.loadingText(ctx) : null, deps.isEmpty() ? null : BoardWidget.atText(ctx, System.currentTimeMillis()));
             extras = new android.os.Bundle();
             extras.putParcelable(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, preview);
         } catch (Exception ignored) { } // (the layout's own preview then)

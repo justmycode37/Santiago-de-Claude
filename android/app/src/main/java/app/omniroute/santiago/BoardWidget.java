@@ -38,6 +38,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import app.omniroute.santiago.widget.WidgetText;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -55,6 +56,10 @@ import org.json.JSONObject;
  * while it sleeps nobody looks; it is asked as the phone is next in use (Android may deliver it somewhat later).
  * Android's own update (every 30 min) and ↻ ask too. A tap elsewhere opens the stop's card in the app
  * ('#go=board&id=…'; without a stop, the app).
+ *
+ * Its own words (status line, notes, what a screen reader says) are in the app's language, de, fr, it or en, read from
+ * the app's settings at every drawing (widget/WidgetText.kt: no engine, no network, nothing is translated off the phone);
+ * stop names, lines, times and platforms stay as the engine gave them. A change of the app language: languageChanged().
  */
 public class BoardWidget extends AppWidgetProvider {
     static final String PREFS = "board-widget";
@@ -66,7 +71,6 @@ public class BoardWidget extends AppWidgetProvider {
      *  hung. What has not come by then counts as failed (and is asked again in a few minutes). */
     private static final long DEADLINE_MS = 8_000;
     private static final int CONNECT_MS = 4_000, READ_MS = 5_000;
-    private static final String NO_STOP = "Open a stop’s departures in Santiago first: this then shows them.";
     private static final int[] ROW = { R.id.w_row0, R.id.w_row1, R.id.w_row2, R.id.w_row3, R.id.w_row4, R.id.w_row5, R.id.w_row6, R.id.w_row7 };
     private static final int[] TIME = { R.id.w_time0, R.id.w_time1, R.id.w_time2, R.id.w_time3, R.id.w_time4, R.id.w_time5, R.id.w_time6, R.id.w_time7 };
     private static final int[] LINE = { R.id.w_line0, R.id.w_line1, R.id.w_line2, R.id.w_line3, R.id.w_line4, R.id.w_line5, R.id.w_line6, R.id.w_line7 };
@@ -95,7 +99,7 @@ public class BoardWidget extends AppWidgetProvider {
     }
 
     /** What is kept of each widget, by its id. */
-    private static final String[] KEYS = { "stop.", "data.", "at.", "fail.", "said.", "none." };
+    private static final String[] KEYS = { "stop.", "data.", "at.", "fail.", "said.", "none.", "kind." };
 
     /** Each widget's latest ask, by its id: an ask shows its answer only if none has started since for that widget
      *  (↻ during a slow alarm's ask, the system's update together with a placing, a widget removed meanwhile), so
@@ -116,25 +120,44 @@ public class BoardWidget extends AppWidgetProvider {
     /** Resized: the rows it had, as many as fit now; not asked again. */
     @Override
     public void onAppWidgetOptionsChanged(Context ctx, AppWidgetManager mgr, int id, android.os.Bundle options) {
-        SharedPreferences p = prefs(ctx);
-        JSONObject stop = checkedStop(p.getString("stop." + id, null));
-        if (stop == null) return;
-        List<Dep> next = upcoming(Dep.listOf(p.getString("data." + id, null)));
-        // its last words as show() left them ("Not known to the engine" stays so); none yet: its first answer is still
-        // on its way (as refreshNow() said), or it was placed by an app from before these were kept
-        String status = p.getString("said." + id, null), empty = p.getString("none." + id, null);
-        if (status == null) {
-            long at = p.getLong("at." + id, 0);
-            boolean failed = p.getInt("fail." + id, 0) > 0;
-            if (at <= 0 && !failed) { status = "Updating…"; empty = "Loading departures…"; }
-            else {
-                status = failed ? (at > 0 ? "No connection · as at " + hm(at) : "No connection") : "At " + hm(at);
-                empty = failed ? "Departures could not be loaded." : "No departures in the next hours.";
-            }
-        }
-        if (empty == null) empty = "No departures in the next hours.";
-        mgr.updateAppWidget(id, views(ctx, id, stop, next, next.isEmpty() ? empty : null, status));
+        redraw(ctx, mgr, id, false);
     }
+
+    /** A widget drawn again from what it kept, in the app's language of now (no ask). Its words are made here from its
+     *  phase (kind.<id>: loading, ok, failed, refused), not read back from what an earlier drawing said, so a change of
+     *  language reaches them; a widget kept by an older app, which kept only the words, gets its phase from them.
+     *  Without a stop: nothing, unless [withoutStop] (a change of language says its "open a stop first" again). */
+    static void redraw(Context ctx, AppWidgetManager mgr, int id, boolean withoutStop) {
+        SharedPreferences p = prefs(ctx);
+        WidgetText.Texts t = WidgetText.of(ctx);
+        JSONObject stop = checkedStop(p.getString("stop." + id, null));
+        if (stop == null) {
+            if (withoutStop) mgr.updateAppWidget(id, views(ctx, id, null, null, t.noStop(), null));
+            return;
+        }
+        List<Dep> next = upcoming(Dep.listOf(p.getString("data." + id, null)));
+        // none yet: its first answer is still on its way (as refreshNow() said), or it was placed by an app from before
+        // these were kept
+        long at = p.getLong("at." + id, 0);
+        WidgetText.Phase phase = WidgetText.Phase.of(p.getString("kind." + id, null), p.getString("said." + id, null), at, p.getInt("fail." + id, 0));
+        mgr.updateAppWidget(id, views(ctx, id, stop, next, next.isEmpty() ? t.empty(phase) : null, t.status(phase, at > 0 ? hm(at) : "")));
+    }
+
+    /** The app language changed (widget/WidgetLocalization.onLanguageChanged()): every widget says its words again in it.
+     *  From what each has: no network, nothing rewritten; an ask on its way will draw in the language of its end. */
+    public static void languageChanged(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        AppWidgetManager mgr = AppWidgetManager.getInstance(app);
+        for (int id : allIds(app)) {
+            try { redraw(app, mgr, id, true); } catch (Exception e) { android.util.Log.w("Santiago", "departures widget: " + e); }
+        }
+    }
+
+    /** "At 05:02" in the app's language, for a caller that draws the widget itself (AppBridgePlugin.pinBoard()'s preview). */
+    public static String atText(Context ctx, long ms) { return WidgetText.of(ctx).at(hm(ms)); }
+
+    /** "Loading departures…" in the app's language (same caller). */
+    public static String loadingText(Context ctx) { return WidgetText.of(ctx).loading(); }
 
     /** How many rows the widget's height holds whole (its head at least 48 dp and padding 14 dp, a row at least 26 dp;
      *  both taller with a larger font size: widget_board.xml), in landscape and in portrait: a row cut in half is left
@@ -261,6 +284,7 @@ public class BoardWidget extends AppWidgetProvider {
         AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
         SharedPreferences p = prefs(ctx);
         long until = SystemClock.elapsedRealtime() + DEADLINE_MS;
+        WidgetText.Texts t = WidgetText.of(ctx);
         Map<Integer, Integer> gens = new HashMap<>();
         for (int id : ids) gens.put(id, nextGen(id));
         // the widgets by stop: one ask for each stop
@@ -268,11 +292,11 @@ public class BoardWidget extends AppWidgetProvider {
         Map<String, JSONObject> stops = new HashMap<>();
         for (int id : ids) {
             JSONObject stop = stopOf(p, id);
-            if (stop == null) { mgr.updateAppWidget(id, views(ctx, id, null, null, NO_STOP, null)); continue; }
+            if (stop == null) { mgr.updateAppWidget(id, views(ctx, id, null, null, t.noStop(), null)); continue; }
             // what it had, while it asks again
             List<Dep> cached = Dep.listOf(p.getString("data." + id, null));
             List<Dep> next = upcoming(cached);
-            mgr.updateAppWidget(id, views(ctx, id, stop, next, next.isEmpty() ? ctx.getString(R.string.widget_loading) : null, "Updating…"));
+            mgr.updateAppWidget(id, views(ctx, id, stop, next, next.isEmpty() ? t.loading() : null, t.updating()));
             String key = stop.optString("engine") + " " + stop.optString("station");
             List<Integer> same = byStop.get(key);
             if (same == null) { same = new ArrayList<>(); byStop.put(key, same); stops.put(key, stop); }
@@ -360,6 +384,7 @@ public class BoardWidget extends AppWidgetProvider {
 
     static void show(Context ctx, AppWidgetManager mgr, SharedPreferences p, int id, JSONObject stop, Answer a) {
         SharedPreferences.Editor e = p.edit();
+        WidgetText.Texts t = WidgetText.of(ctx);
         if (a.deps != null) {
             long now = System.currentTimeMillis();
             // (the id the engine knows the stop by, kept for the next ask: this widget's own copy of the stop, which
@@ -368,25 +393,21 @@ public class BoardWidget extends AppWidgetProvider {
             if (own != null && own.optString("id").equals(stop.optString("id")) && !a.station.equals(own.optString("station"))) {
                 try { e.putString("stop." + id, own.put("station", a.station).toString()); } catch (Exception ignored) { }
             }
-            String status = "At " + hm(now);
+            String status = t.at(hm(now));
             e.putString("data." + id, Dep.toJson(a.deps)).putLong("at." + id, now).remove("fail." + id)
-                    .putString("said." + id, status).remove("none." + id).apply();
+                    .putString("said." + id, status).putString("kind." + id, WidgetText.Phase.OK.getCode()).remove("none." + id).apply();
             List<Dep> next = upcoming(a.deps);
-            mgr.updateAppWidget(id, views(ctx, id, stop, next, next.isEmpty() ? "No departures in the next hours." : null, status));
+            mgr.updateAppWidget(id, views(ctx, id, stop, next, next.isEmpty() ? t.noDepartures() : null, status));
             return;
         }
         android.util.Log.i("Santiago", "departures widget: " + (a.error != null ? a.error : "refused"));
         List<Dep> next = upcoming(Dep.listOf(p.getString("data." + id, null)));
         long at = p.getLong("at." + id, 0);
-        String status, empty;
-        if (a.error == null && a.refused) {
-            status = "Not known to the engine";
-            empty = "Santiago’s engine has no departures for this stop.";
-        } else {
-            status = at > 0 ? "No connection · as at " + hm(at) : "No connection";
-            empty = "Departures could not be loaded.";
-        }
-        e.putInt("fail." + id, p.getInt("fail." + id, 0) + 1).putString("said." + id, status).putString("none." + id, empty).apply();
+        WidgetText.Phase phase = a.error == null && a.refused ? WidgetText.Phase.REFUSED : WidgetText.Phase.FAILED;
+        String status = t.status(phase, at > 0 ? hm(at) : ""), empty = t.empty(phase);
+        // (the words kept too, as an older app reads them; the phase is what a change of language draws from)
+        e.putInt("fail." + id, p.getInt("fail." + id, 0) + 1).putString("said." + id, status).putString("none." + id, empty)
+            .putString("kind." + id, phase.getCode()).apply();
         mgr.updateAppWidget(id, views(ctx, id, stop, next, next.isEmpty() ? empty : null, status));
     }
 
@@ -408,7 +429,9 @@ public class BoardWidget extends AppWidgetProvider {
     }
     static RemoteViews viewsOf(Context ctx, int id, JSONObject stop, List<Dep> deps, String empty, String status, int rows) {
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_board);
-        if (stop != null) rv.setTextViewText(R.id.w_name, stop.optString("name", "Departures"));
+        WidgetText.Texts t = WidgetText.of(ctx);
+        rv.setTextViewText(R.id.w_name, stop != null ? stop.optString("name", t.departures()) : t.departures());
+        rv.setContentDescription(R.id.w_refresh, t.refresh());
         rv.setTextViewText(R.id.w_status, status == null ? "" : status);
         rv.setViewVisibility(R.id.w_status, status == null ? View.GONE : View.VISIBLE);
         // a tap: the stop's card in the app; without a stop, the app as it is (a link would load its page again).
@@ -425,17 +448,14 @@ public class BoardWidget extends AppWidgetProvider {
             rv.setTextViewText(LINE[i], d.line);
             rv.setTextViewText(DEST[i], d.to);
             int late = d.late();
-            rv.setTextViewText(NOTE[i], d.cancelled ? "Cancelled" : late > 0 ? "+" + late + "′" : "");
+            rv.setTextViewText(NOTE[i], d.cancelled ? t.cancelledNote() : late > 0 ? t.lateNote(late) : "");
             rv.setViewVisibility(NOTE[i], d.cancelled || late > 0 ? View.VISIBLE : View.GONE);
             boolean moved = !d.planned.isEmpty() && !d.plat.isEmpty();
             rv.setTextViewText(PLAT[i], moved ? "" : d.plat);
             rv.setTextViewText(PLATX[i], moved ? d.plat : "");
             rv.setViewVisibility(PLAT[i], !anyPlat || moved ? View.GONE : View.VISIBLE);
             rv.setViewVisibility(PLATX[i], moved ? View.VISIBLE : View.GONE);
-            String said = hm(d.dep * 1000) + ", " + d.line + " to " + d.to
-                + (d.cancelled ? ", cancelled" : late > 0 ? ", " + late + " min late" : "")
-                + (d.plat.isEmpty() ? "" : ", " + d.plat + (moved ? " not " + d.planned : ""));
-            rv.setContentDescription(ROW[i], said);
+            rv.setContentDescription(ROW[i], t.spoken(hm(d.dep * 1000), d.line, d.to, d.cancelled, late, d.plat, d.planned, moved));
         }
         rv.setTextViewText(R.id.w_empty, empty == null ? "" : empty);
         rv.setViewVisibility(R.id.w_empty, empty == null ? View.GONE : View.VISIBLE);

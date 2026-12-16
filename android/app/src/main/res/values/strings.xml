@@ -1,9 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Santiago</string>
-    <string name="title_activity_main">Santiago</string>
-    <string name="package_name">app.omniroute.santiago</string>
-    <string name="custom_url_scheme">app.omniroute.santiago</string>
+    <string name="app_name" translatable="false">Santiago</string>
+    <string name="title_activity_main" translatable="false">Santiago</string>
+    <string name="package_name" translatable="false">app.omniroute.santiago</string>
+    <string name="custom_url_scheme" translatable="false">app.omniroute.santiago</string>
     <string name="shortcut_home">Home</string>
     <string name="shortcut_home_long">Trip home</string>
     <string name="shortcut_work">Work</string>

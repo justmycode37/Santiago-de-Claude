@@ -86,6 +86,12 @@ internal fun Santiago(model: Planner, dark: Boolean) {
     })
     RefreshVisiblePlan(model, follow)
     val application = LocalContext.current.applicationContext
+    // Also covers a language restored from Classic after an upgrade.
+    LaunchedEffect(model.ready, settings.language) {
+        if (model.ready) withContext(Dispatchers.IO) {
+            app.omniroute.santiago.widget.WidgetLocalization.onLanguageChanged(application)
+        }
+    }
     val shortcuts = remember(model.library.recents, model.library.places, prefs.searchHistory) {
         if (prefs.searchHistory) recentTargets(model.library.recents, model.library.places) else emptyList()
     }
