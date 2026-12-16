@@ -41,6 +41,8 @@ fn release() -> Option<String> {
 /// uses one only when it is listed, and keeps its own source otherwise.
 pub fn features(app: &App) -> Vec<&'static str> {
     let mut f = vec!["match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "formation-stops", "departures-top-up", "situations"];
+    // trips shared live (liveshares.rs)
+    f.push("live-share");
     if app.occupancy.read().loaded() {
         f.push("occupancy");
     }

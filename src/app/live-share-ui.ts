@@ -70,7 +70,7 @@ export function liveShareButton(following: boolean): HTMLElement | null {
     b.setAttribute('aria-haspopup', 'dialog');
     return b;
   }
-  if (!following || !KANTE.base || !journey.conn) return null;
+  if (!following || !KANTE.has('live-share') || !journey.conn) return null; // (an engine that has it: its meta)
   const b = kBtn('round-btn', 'Share live', () => openPage(), kIcon('live', 18));
   b.dataset.act = 'live';
   b.setAttribute('aria-haspopup', 'dialog');
@@ -182,7 +182,7 @@ function tick() {
   if (shown !== k.rides || sending || now < retryAt || document.visibilityState === 'hidden') return;
   const where = whereNow();
   if (!where) return;
-  if (where.phase === 'arrived' && !k.arrived) keep({ ...k, arrived: now });
+  if (where.phase === 'arrived' && !k.arrived) { kept = { ...k, arrived: now }; LIVE_KEY.set(kept); }
   const p: LiveProgressInit = compactProgress(where, k.near);
   if (!shouldSend(lastSent, p, now)) return;
   sending = true;
@@ -287,9 +287,11 @@ const dot = new maplibregl.Marker({ element: dotEl });
 /** The sheet is drawn again (sheet-content.ts queueSheet, handed over: it imports this module). */
 let redraw = () => {};
 
-/** A '#live=' link's share has come (journey-nav.ts): it is followed until the trip is closed. */
-export function watchLive(id: string, share: LiveShare) {
+/** A '#live=' link's share has come (journey-nav.ts): it is followed until the trip is closed. null: not asked yet
+ *  (the trip planned again by a reload): asked at once. */
+export function watchLive(id: string, share: LiveShare | null) {
   watching = { id, share, at: Date.now(), gone: false };
+  if (!share) { void poll(); return; }
   schedule();
   placeDot();
 }
@@ -307,6 +309,8 @@ function schedule() {
 async function poll() {
   const w = watching;
   if (!w) return;
+  // (another trip planned meanwhile, not the shared one: no longer followed)
+  if (journey.dest && !journey.shared) { unwatchLive(); return; }
   try {
     const share = await KANTE.liveGet(w.id);
     if (watching !== w) return;

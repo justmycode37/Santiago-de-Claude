@@ -136,6 +136,9 @@ function reopenPlan(d: PlanData) {
 function replan(d: PlanData) {
   const to = d.to!;
   link = d.shared ? d.link || '' : '';
+  // (a trip followed live: followed again, asked at once: live-share-ui.ts)
+  const live = link ? liveShareId('#' + link) : null;
+  if (live) watchLive(live, null);
   reopening(to.title); // (offline, the copy kept of its journey is shown: journey-copy.ts)
   searchState.tripStart = d.from || null;
   setField('from', d.from ? d.from.title : '');
