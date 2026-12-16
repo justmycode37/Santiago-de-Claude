@@ -191,38 +191,18 @@ mod tests {
     #[test]
     fn arrays_from_files_are_the_file_save_writes() {
         #[derive(Serialize, serde::Deserialize, PartialEq, Debug)]
-        struct T {
-            name: String,
-            a: Arr<u64>,
-            b: Arr<u32>,
-            c: Arr<f32>,
-        }
+        struct T { name: String, a: Arr<u64>, b: Arr<u32>, c: Arr<f32> }
         #[derive(Serialize)]
-        struct Head<'a> {
-            name: &'a str,
-            a: (u64, u64),
-            b: (u64, u64),
-            c: (u64, u64),
-        }
+        struct Head<'a> { name: &'a str, a: (u64, u64), b: (u64, u64), c: (u64, u64) }
         let dir = std::env::temp_dir().join(format!("kante-io-parts-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let v = T { name: "parts".into(), a: (0..1001u64).map(|x| x * 3).collect(), b: Arr::new(), c: vec![1.5f32, -2.0, 7.25].into() };
         save(&dir.join("whole.bin"), "t-1", &v).unwrap();
-        let raw = |name: &str, bytes: &[u8]| {
-            let p = dir.join(name);
-            std::fs::write(&p, bytes).unwrap();
-            p
-        };
+        let raw = |name: &str, bytes: &[u8]| { let p = dir.join(name); std::fs::write(&p, bytes).unwrap(); p };
         let a = raw("a", &v.a.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<u8>>());
         let b = raw("b", &[]);
         let c = raw("c", &v.c.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<u8>>());
-        save_from_files(&dir.join("parts.bin"), "t-1", &[(&a, 8), (&b, 4), (&c, 4)], |at| Head {
-            name: "parts",
-            a: at[0],
-            b: at[1],
-            c: at[2],
-        })
-        .unwrap();
+        save_from_files(&dir.join("parts.bin"), "t-1", &[(&a, 8), (&b, 4), (&c, 4)], |at| Head { name: "parts", a: at[0], b: at[1], c: at[2] }).unwrap();
         assert_eq!(std::fs::read(dir.join("whole.bin")).unwrap(), std::fs::read(dir.join("parts.bin")).unwrap());
         assert_eq!(load::<T>(&dir.join("parts.bin"), "t-1").unwrap(), v);
         let _ = std::fs::remove_dir_all(&dir);
