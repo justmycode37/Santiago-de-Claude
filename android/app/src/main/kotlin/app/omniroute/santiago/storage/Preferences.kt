@@ -1,8 +1,12 @@
 package app.omniroute.santiago.storage
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.omniroute.santiago.community.CommunityEngine
+import app.omniroute.santiago.community.CommunityLayers
+import app.omniroute.santiago.community.communityGroupKeys
 import app.omniroute.santiago.kante.coord
 import kante.v1.Coord
 import kante.v1.Hills
@@ -139,9 +143,13 @@ internal class Settings(private val storage: WebStorage) {
         private set
     var addons by mutableStateOf<Map<String, Boolean>>(emptyMap())
         private set
+    var overlays by mutableStateOf(false)
+        private set
+    val lastArriveBy get() = storage["timeMode"] == "arr"
 
     fun load() {
         prefs = Preferences.read(storage.json("app-settings"))
+        overlays = storage["eventsOn"] == "1"
         language = storage["app-language"]?.takeIf { it.length in 2..16 } ?: "en"
         theme = storage["theme"]?.takeIf { it == "light" || it == "dark" } ?: "system"
         onboarded = storage["onboarding"] == "done" ||
@@ -152,6 +160,45 @@ internal class Settings(private val storage: WebStorage) {
             onboarded -> addonNames.keys.associateWith { true }
             else -> emptyMap()
         }
+    }
+
+    fun toggleOverlays(show: Boolean) {
+        overlays = show
+        storage["eventsOn"] = if (show) "1" else null
+    }
+
+    fun rememberTimeMode(arriveBy: Boolean) {
+        storage["timeMode"] = if (arriveBy) "arr" else null
+    }
+
+    /** The native layer picker and Classic expose the same switches. Keep
+     * native-only event kinds when importing Classic's five broad filters. */
+    fun applyCommunitySettings(context: Context) {
+        val engine = CommunityEngine.of(context).settings
+        val hidden = storage.json("app-settings").optJSONArray("mapHidden")
+        val layers = if (hidden == null) CommunityLayers.FIRST else {
+            val keys = (0 until hidden.length()).mapTo(mutableSetOf()) { hidden.optString(it) }
+            CommunityLayers(communityGroupKeys().toSet() - keys)
+        }
+        if (layers != engine.layers()) engine.setLayers(layers)
+        val old = engine.filters()
+        val filters = old.copy(newcomer = prefs.newcomer, lowVision = prefs.lowVision, women = prefs.women,
+            freeFood = prefs.freeFood, adaptiveSport = prefs.adaptiveSport)
+        if (filters != old) engine.setFilters(filters)
+    }
+
+    fun captureCommunitySettings(context: Context) {
+        val engine = CommunityEngine.of(context).settings
+        val filters = engine.filters()
+        val updated = prefs.copy(newcomer = filters.newcomer, lowVision = filters.lowVision,
+            freeFood = filters.freeFood, women = filters.women, adaptiveSport = filters.adaptiveSport)
+        val old = storage.json("app-settings")
+        val hidden = communityGroupKeys() - engine.layers().on
+        val prior = old.optJSONArray("mapHidden")
+        val defaults = communityGroupKeys() - CommunityLayers.FIRST.on
+        if (updated == prefs && (if (prior == null) defaults == hidden else prior.toString() == JSONArray(hidden).toString())) return
+        prefs = updated
+        storage["app-settings"] = updated.encode(old).put("mapHidden", JSONArray(hidden)).toString()
     }
 
     fun update(next: Preferences) {
@@ -183,6 +230,7 @@ internal class Settings(private val storage: WebStorage) {
 
     fun reset() {
         storage["app-settings"] = null
+        rememberTimeMode(false)
         prefs = Preferences()
         chooseTheme("system")
     }

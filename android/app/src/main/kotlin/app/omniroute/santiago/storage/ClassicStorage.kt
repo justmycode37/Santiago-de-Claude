@@ -1,0 +1,143 @@
+package app.omniroute.santiago.storage
+
+import android.content.Context
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Loads an empty, private document at the previous APK's origin. This is a
+ * local storage adapter only. No network, bridge objects, files or navigation.
+ * Bounded messages keep even a large imported GPX below Android's IPC limits.
+ */
+internal object ClassicStorage {
+    private const val ORIGIN = "https://localhost/"
+    private const val CHUNK = 64 * 1024
+    private const val MAX_PAYLOAD = 12 * 1024 * 1024
+
+    suspend fun exchange(
+        context: Context,
+        use: suspend (Map<String, String?>, suspend (Map<String, String?>) -> Boolean) -> Boolean,
+    ): Boolean {
+        val web = WebView(context)
+        return try {
+            web.settings.apply {
+                domStorageEnabled = true
+                javaScriptEnabled = true
+                allowContentAccess = false
+                allowFileAccess = false
+                blockNetworkLoads = true
+            }
+            val loaded = withTimeoutOrNull(6000) {
+                suspendCancellableCoroutine { continuation ->
+                    web.webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+                            WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(byteArrayOf()))
+                        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                            if (continuation.isActive) continuation.resume(false)
+                            return true
+                        }
+                        override fun onPageFinished(view: WebView, url: String) {
+                            if (continuation.isActive && url == ORIGIN) continuation.resume(true)
+                        }
+                    }
+                    web.loadDataWithBaseURL(ORIGIN, "<!doctype html><title></title>", "text/html", "UTF-8", null)
+                }
+            }
+            if (loaded != true) return false
+            val values = withTimeoutOrNull(12_000) { web.readSnapshot() } ?: return false
+            use(values) { patch ->
+                withTimeoutOrNull(12_000) { web.writePatch(patch) } ?: false
+            }
+        } finally {
+            web.destroy()
+        }
+    }
+
+    private suspend fun WebView.js(script: String): String? = suspendCancellableCoroutine { c ->
+        evaluateJavascript(script) { if (c.isActive) c.resume(it) }
+    }
+
+    internal val readScript get() = """
+        (() => {
+          try {
+            if (location.origin !== 'https://localhost') return null;
+            window.before = Object.create(null);
+            for (const key of ${JSONArray(sharedKeys)}) before[key] = localStorage.getItem(key);
+            window.wire = JSON.stringify(before);
+            window.patch = '';
+            return wire.length;
+          } catch (_) { return null; }
+        })()
+    """.trimIndent()
+
+    private suspend fun WebView.readSnapshot(): Map<String, String?>? {
+        val size = js(readScript)?.toIntOrNull()?.takeIf { it in 1..MAX_PAYLOAD } ?: return null
+        val buffer = StringBuilder(size)
+        while (buffer.length < size) {
+            val i = buffer.length
+            val encoded = js("({part:wire.slice($i,${i + CHUNK})})") ?: return null
+            val part = JSONObject(encoded).getString("part")
+            if (part.isEmpty()) return null
+            buffer.append(part)
+        }
+        return withContext(Dispatchers.Default) {
+            val obj = JSONObject(buffer.toString())
+            sharedKeys.associateWith { key ->
+                require(obj.has(key))
+                if (obj.isNull(key)) null else obj.getString(key)
+            }
+        }
+    }
+
+    // Test and commit in the same JavaScript turn. A full quota or an edit in
+    // another WebView must leave the old records in place. Removing all edited
+    // keys before rollback makes room for their original, already-fitting values.
+    internal val commitScript = """
+        (() => {
+          let keys = [];
+          try {
+            if (location.origin !== 'https://localhost') return false;
+            const data = JSON.parse(patch);
+            const touched = Object.keys(data);
+            if (touched.some(k => !(k in before) || localStorage.getItem(k) !== before[k])) return false;
+            keys = touched;
+            for (const k of keys) if (data[k] === null) localStorage.removeItem(k);
+            for (const k of keys) if (data[k] !== null) localStorage.setItem(k, data[k]);
+            return true;
+          } catch (_) {
+            for (const k of keys) localStorage.removeItem(k);
+            for (const k of keys) if (before[k] !== null) localStorage.setItem(k, before[k]);
+            return false;
+          }
+        })()
+    """.trimIndent()
+
+    private suspend fun WebView.writePatch(patch: Map<String, String?>): Boolean {
+        require(sharedKeys.containsAll(patch.keys))
+        val text = withContext(Dispatchers.Default) {
+            JSONObject().apply { patch.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }.toString()
+        }
+        if (text.length > MAX_PAYLOAD) return false
+        var start = 0
+        while (start < text.length) {
+            var end = minOf(start + CHUNK, text.length)
+            if (end < text.length && text[end - 1].isHighSurrogate()) end--
+            val part = JSONObject.quote(text.substring(start, end))
+            if (js("(window.patch += $part, patch.length)")?.toIntOrNull() != end) return false
+            start = end
+        }
+        return js(commitScript) == "true"
+    }
+}

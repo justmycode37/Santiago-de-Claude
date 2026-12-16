@@ -2,107 +2,117 @@ package app.omniroute.santiago.storage
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import java.io.ByteArrayInputStream
-import kotlin.coroutines.resume
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONArray
 import org.json.JSONObject
 
-/** The fields the native screens share with the previous APK. All other data,
- * including GPX imports, caches, consent and active reminders, stays untouched.
- * The bridge is used once on upgrade and at the boundary of the two activities.
- * A normal native launch and the entire planner need no web renderer. */
+/** The only calls to the old WebView origin are the first upgrade import and
+ * crossing the Classic boundary. Native launches after that do not need it. */
 internal class WebStorage(context: Context) {
     private val prefs = context.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
-    private val origin = "https://localhost/"
-    private val keys = setOf(
-        "app-settings", "app-language", "theme", "onboarding", "app-extensions",
-        "saved-places-v1", "saved-journeys-v1", "search-history-v1", "lastLocation",
-    )
-    val needsImport get() = !prefs.getBoolean("initialized", false) || prefs.getBoolean("visiting", false)
+    private val extras = ExtensionStorage(context.applicationContext)
+    private val syncLock = Mutex()
+
+    val needsImport get() = prefs.getInt("bridgeVersion", 0) != VERSION || prefs.getBoolean("visiting", false)
     operator fun get(key: String): String? = prefs.getString(key, null)
 
     operator fun set(key: String, value: String?) {
-        require(key in keys)
+        require(key in standardKeys)
         if (get(key) == value) return
         prefs.edit().putString(key, value).putBoolean("changed:$key", true).apply()
     }
 
     fun json(key: String) = get(key)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
 
-    // Never replay a stale snapshot of a key we haven't changed. Failed migration
-    // or low-storage writes are retried, preserving the authoritative original.
     suspend fun sync(context: Context, enteringWeb: Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
-        val changes = keys.filter { prefs.getBoolean("changed:$it", false) }.associateWith { get(it) }
-        val patch = JSONObject().apply { changes.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }
-        val script = """
-          (() => {
+        syncLock.withLock {
+            // If launching Classic succeeds but the import/export fails, returning
+            // must still retry the read, including after process death.
+            if (enteringWeb) prefs.edit().putBoolean("visiting", true).apply()
             try {
-              if (location.origin !== 'https://localhost') return null;
-              const patch = JSON.parse(${JSONObject.quote(patch.toString())});
-              for (const [k,v] of Object.entries(patch))
-                if (v === null) localStorage.removeItem(k); else localStorage.setItem(k,v);
-              const result = {};
-              for (const k of ${JSONArray(keys)}) result[k] = localStorage.getItem(k);
-              return result;
-            } catch (_) { return null; }
-          })()
-        """.trimIndent()
-        val result = try { exchange(context, script) } catch (_: RuntimeException) { null }
-        if (result == null || keys.any { !result.has(it) }) return@withContext false
-        val editor = prefs.edit()
-        for (key in keys) {
-            if (key in changes) {
-                if (changes[key] == get(key)) editor.remove("changed:$key")
-            } else if (!prefs.getBoolean("changed:$key", false)) {
-                editor.putString(key, if (result.isNull(key)) null else result.getString(key))
+                ClassicStorage.exchange(context) { web, commit -> reconcile(web, enteringWeb, commit) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
             }
         }
-        editor.putBoolean("initialized", true).putBoolean("visiting", enteringWeb).apply()
-        true
     }
 
-    private suspend fun exchange(context: Context, script: String): JSONObject? {
-        // A private, empty document at the original origin. No bridge objects,
-        // network, permissions, frames, external scripts or navigable content.
-        val web = WebView(context)
-        return try {
-            web.settings.apply {
-                domStorageEnabled = true
-                javaScriptEnabled = true
-                allowContentAccess = false
-                allowFileAccess = false
-                blockNetworkLoads = true
-            }
-            withTimeoutOrNull(4500) {
-                suspendCancellableCoroutine { continuation ->
-                    web.webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
-                            WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(byteArrayOf()))
-                        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                            if (continuation.isActive) continuation.resume(null)
-                            return true
-                        }
-                        override fun onPageFinished(view: WebView, url: String) {
-                            if (!continuation.isActive || url != origin) return
-                            view.evaluateJavascript(script) { raw ->
-                                if (continuation.isActive) continuation.resume(runCatching { JSONObject(raw) }.getOrNull())
-                            }
-                        }
-                    }
-                    web.loadDataWithBaseURL(origin, "<!doctype html><title></title>", "text/html", "UTF-8", null)
+    private fun read(key: String) = if (key in extensionKeys) extras.read(key) else get(key)
+
+    private data class Change(val key: String, val before: String?, val after: String?, val export: Boolean)
+
+    /**
+     * Reading an upgrade or returning from Classic is strictly read-only on
+     * the web side. Export only explicitly changed fields when going there.
+     * Re-read native values after the asynchronous round trip so a late GPS
+     * fix, saved place or settings change cannot be replaced by a stale read.
+     */
+    internal suspend fun reconcile(
+        web: Map<String, String?>,
+        enteringWeb: Boolean,
+        commit: suspend (Map<String, String?>) -> Boolean,
+    ): Boolean {
+        if (!web.keys.containsAll(sharedKeys)) return false
+        var complete = true
+        val resolved = withContext(Dispatchers.IO) {
+            sharedKeys.mapNotNull { key ->
+                try {
+                    val local = read(key)
+                    val input = MergeInput(
+                        local, web[key], get("local:$key"), get("classic:$key"),
+                        prefs.getBoolean("changed:$key", false),
+                    )
+                    val next = input.resolve(key)
+                    val nativeChanged = input.pending ||
+                        if (input.lastLocal == null) local != null else input.lastLocal != local.fingerprint()
+                    Change(key, local, next, nativeChanged && next != web[key])
+                } catch (_: Exception) {
+                    // A corrupt add-on must not prevent importing saved journeys.
+                    complete = false
+                    null
                 }
             }
-        } finally {
-            web.destroy()
+        }
+        val patch = if (enteringWeb) resolved.filter { it.export }.associate { it.key to it.after } else emptyMap()
+        if (patch.isNotEmpty() && !commit(patch)) return false
+        return withContext(Dispatchers.IO) {
+            val edit = prefs.edit()
+            // Some settings share one backing value (MTB speed and climb).
+            // Check for intervening writes before applying any changes.
+            val safe = resolved.filter { item ->
+                val same = runCatching { read(item.key) == item.before }.getOrDefault(false)
+                if (!same) complete = false
+                same
+            }
+            for ((key, before, next, export) in safe) {
+                try {
+                    if (before != next && key in extensionKeys) extras.write(key, next)
+                } catch (_: Exception) {
+                    complete = false
+                    continue
+                }
+                if (key in standardKeys) {
+                    if (before != get(key)) continue
+                    if (before != next) edit.putString(key, next)
+                }
+                val webValue = if (key in patch) next else web[key]
+                edit.putString("classic:$key", webValue.fingerprint())
+                val stored = if (key in extensionKeys) extras.read(key) else next
+                edit.putString("local:$key", stored.fingerprint())
+                if (export && key !in patch) edit.putBoolean("changed:$key", true)
+                else edit.remove("changed:$key")
+            }
+            edit.putBoolean("visiting", enteringWeb || !complete)
+            if (complete) edit.putInt("bridgeVersion", VERSION)
+            edit.commit() && complete
         }
     }
+
+    private companion object { const val VERSION = 2 }
 }
