@@ -208,7 +208,7 @@ struct StreetB {
     way_best: (f32, LatLon),
     // Filled once houses are sorted.
     pos: LatLon,
-    loc: u32,
+    loc: u16,
     n_houses: u32,
     multi_pc: bool,
     pids: Vec<u32>,
@@ -237,7 +237,7 @@ impl Streets {
                 way_votes: 0,
                 way_best: (f32::MAX, LatLon::NONE),
                 pos: LatLon::NONE,
-                loc: NONE,
+                loc: LOC_NONE,
                 n_houses: 0,
                 multi_pc: false,
                 pids: Vec::new(),
@@ -250,19 +250,20 @@ impl Streets {
 /// Distinct (postcode, town) pairs.
 #[derive(Default)]
 struct Locs {
-    ids: FxHashMap<(u32, u32), u32>,
+    ids: FxHashMap<(u32, u32), u16>,
     list: Vec<(u32, u32)>,
 }
 
 impl Locs {
-    fn get(&mut self, pid: u32, cid: u32) -> u32 {
+    fn get(&mut self, pid: u32, cid: u32) -> u16 {
         if pid == 0 && cid == 0 {
-            return NONE;
+            return LOC_NONE;
         }
         let list = &mut self.list;
         *self.ids.entry((pid, cid)).or_insert_with(|| {
+            assert!(list.len() < LOC_NONE as usize, "search localities exceed u16, split the extract");
             list.push((pid, cid));
-            list.len() as u32 - 1
+            (list.len() - 1) as u16
         })
     }
 }
@@ -272,7 +273,7 @@ struct H {
     street: u32,
     hn: u32,
     pos: LatLon,
-    loc: u32,
+    loc: u16,
 }
 
 struct DocB {
@@ -661,7 +662,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
         }
         city_houses[st.cid as usize] += hs.len() as u32;
         let (mut la, mut lo) = (0i64, 0i64);
-        let mut hl: Vec<u32> = Vec::with_capacity(hs.len());
+        let mut hl: Vec<u16> = Vec::with_capacity(hs.len());
         for h in hs {
             la += h.pos.lat as i64;
             lo += h.pos.lon as i64;
@@ -670,10 +671,10 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
         let c = LatLon { lat: (la / hs.len() as i64) as i32, lon: (lo / hs.len() as i64) as i32 };
         st.pos = hs.iter().map(|h| h.pos).min_by(|a, b| c.dist_m(a).total_cmp(&c.dist_m(b))).unwrap_or(c);
         hl.sort_unstable();
-        let (mut best, mut best_n, mut i) = (NONE, 0, 0);
+        let (mut best, mut best_n, mut i) = (LOC_NONE, 0, 0);
         while i < hl.len() {
             let j = i + hl[i..].iter().take_while(|&&l| l == hl[i]).count();
-            if hl[i] != NONE {
+            if hl[i] != LOC_NONE {
                 let pid = locs.list[hl[i] as usize].0;
                 if pid != 0 && !st.pids.contains(&pid) && st.pids.len() < 8 {
                     st.pids.push(pid);
@@ -694,7 +695,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     let poi_fill: Vec<(u32, u32, u32)> =
         raw.pois.par_iter().zip(poi_pre.par_iter()).map(|(p, &(skey, pid, cid))| if p.pos.is_none() { (skey, 0, 0) } else { let (a, b) = fill(skey, pid, cid, p.pos); (skey, a, b) }).collect();
     drop(poi_pre);
-    let poi_loc: Vec<u32> = poi_fill.iter().map(|&(_, pid, cid)| locs.get(pid, cid)).collect();
+    let poi_loc: Vec<u16> = poi_fill.iter().map(|&(_, pid, cid)| locs.get(pid, cid)).collect();
     drop(poi_fill);
 
     // ---- 5. documents in prominence order ------------------------------------
@@ -777,10 +778,14 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     poi_sorted.dedup_by_key(|p| p.0);
     ix.poi_code = poi_sorted.iter().map(|p| p.0).collect();
     ix.poi_doc = poi_sorted.iter().map(|p| p.1).collect();
-    ix.poi_info = Pool::new();
+    ix.poi_logos = Pool::new();
+    let mut info_interner = PoiInfoInterner::new(&ix.poi_logos);
+    ix.poi_info_id = Arr::with_capacity(poi_sorted.len());
     for &(_, di) in &poi_sorted {
-        ix.poi_info.push(raw.s(raw.pois[docs[di as usize].src as usize].info).as_bytes());
+        let id = info_interner.intern(raw.s(raw.pois[docs[di as usize].src as usize].info), &mut ix.poi_logos);
+        ix.poi_info_id.push(id);
     }
+    ix.poi_info = info_interner.infos;
     let mut poi_rank = vec![NONE; n_docs];
     for (r, p) in poi_sorted.iter().enumerate() {
         poi_rank[p.1 as usize] = r as u32;
@@ -805,7 +810,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
         let mut alt = "";
         let mut keywords = "";
         let mut serves = "";
-        let mut loc = NONE;
+        let mut loc = LOC_NONE;
         let mut pids: &[u32] = &[];
         let mut extra_loc = "";
         let mut cat = 0u16;
@@ -947,7 +952,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
                 add(&mut vocab, &mut fwd, t, CLS_ALT, true, 36);
             }
         }
-        if loc != NONE {
+        if loc != LOC_NONE {
             let (_, cid) = locs.list[loc as usize];
             toks.clear();
             text::tokenize_into(cities_k.display(cid), &mut toks);
@@ -971,8 +976,8 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
         }
         // Its municipality and canton ("Wil SG", "Riehen Basel-Stadt"), marked minor: a word that matches only
         // those counts for less (query.rs).
-        if loc != NONE || off.state != 0 {
-            let (com, canton) = if loc == NONE { (0, 0) } else {
+        if loc != LOC_NONE || off.state != 0 {
+            let (com, canton) = if loc == LOC_NONE { (0, 0) } else {
                 let (pid, cid) = locs.list[loc as usize];
                 region.of(pid, cid)
             };
@@ -1133,8 +1138,30 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, places: &[
     ix.forms.sort_unstable();
 
     // ---- 7. houses and space -------------------------------------------------
-    ix.h_lat = houses.iter().map(|h| h.pos.lat).collect();
-    ix.h_lon = houses.iter().map(|h| h.pos.lon).collect();
+    ix.h_dpos = Arr::with_capacity(houses.len());
+    for (hi, h) in houses.iter().enumerate() {
+        let d = ix.street_doc[h.street as usize];
+        let encoded = if d != NONE {
+            let di = d as usize;
+            let dlat = h.pos.lat as i64 - ix.lat[di] as i64;
+            let dlon = h.pos.lon as i64 - ix.lon[di] as i64;
+            if (HOUSE_POS_OUTLIER as i64 + 1..=i16::MAX as i64).contains(&dlat) && (i16::MIN as i64..=i16::MAX as i64).contains(&dlon) {
+                Some([dlat as i16, dlon as i16])
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        match encoded {
+            Some(dp) => ix.h_dpos.push(dp),
+            None => {
+                ix.h_dpos.push([HOUSE_POS_OUTLIER, 0]);
+                ix.h_ov_idx.push(hi as u32);
+                ix.h_ov_pos.push(h.pos);
+            }
+        }
+    }
     ix.h_hn = houses.iter().map(|h| h.hn).collect();
     ix.h_loc = houses.iter().map(|h| h.loc).collect();
     let n_houses = houses.len() as u32;

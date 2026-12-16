@@ -57,11 +57,9 @@ pub fn warm(app: &App, stations: &[StationIdx], at: Moment) -> usize {
         let ends = [(Some(&station), true), (Some(&station), false), (point.as_ref(), false)];
         for (ep, to_here) in ends {
             let Some(ep) = ep else { continue };
-            for max_s in [reach, far] {
-                // one of the plans' slots, so the plans asked meanwhile take turns with these
-                let Some(_slot) = slot(app) else { return n };
-                n += app.warm_end(ep, &profile, max_s, to_here) as usize;
-            }
+            // one of the plans' slots, so the plans asked meanwhile take turns with these
+            let Some(_slot) = slot(app) else { return n };
+            n += app.warm_pair(ep, &profile, reach, far, to_here);
         }
     }
     n

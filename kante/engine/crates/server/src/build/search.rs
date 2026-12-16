@@ -4,7 +4,66 @@ use anyhow::{Context, Result};
 use kante_core::{region::Region, BBox, LatLon, Timetable};
 use kante_link::register::{self, Kind};
 use kante_search::{Official, RawData};
-use std::{collections::BTreeMap, path::{Path, PathBuf}};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering}};
+
+/// Temporary directory for spilled multi-partition search build inputs; cleaned up on drop.
+struct SpillDir(PathBuf);
+
+impl SpillDir {
+    fn create(parent: &Path) -> Result<Self> {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let dir = parent.join(format!(".search-spill-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+        std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
+        Ok(Self(dir))
+    }
+    fn raw(&self, i: usize) -> PathBuf { self.0.join(format!("raw-{i}.bin")) }
+    fn off(&self, i: usize) -> PathBuf { self.0.join(format!("off-{i}.bin")) }
+}
+
+impl Drop for SpillDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+enum Partitions {
+    Memory(std::vec::IntoIter<(RawData, Official)>),
+    Spilled { dir: SpillDir, region: &'static Region, next: usize, count: usize },
+}
+
+impl Default for Partitions {
+    fn default() -> Self {
+        Self::Memory(Vec::new().into_iter())
+    }
+}
+
+impl Partitions {
+    fn next(&mut self) -> Result<Option<(RawData, Official)>> {
+        match self {
+            Self::Memory(it) => Ok(it.next()),
+            Self::Spilled { dir, region, next, count } => {
+                if *next >= *count {
+                    return Ok(None);
+                }
+                let i = *next;
+                *next += 1;
+                let (raw_path, off_path) = (dir.raw(i), dir.off(i));
+                let raw = RawData::load_spill(&raw_path)?;
+                let _ = std::fs::remove_file(&raw_path);
+                let off = Official::load_spill(&off_path, region)?;
+                let _ = std::fs::remove_file(&off_path);
+                Ok(Some((raw, off)))
+            }
+        }
+    }
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        match self {
+            Self::Memory(it) => it.len(),
+            Self::Spilled { next, count, .. } => count.saturating_sub(*next),
+        }
+    }
+}
 
 struct Part {
     region: &'static Region,
@@ -26,10 +85,23 @@ impl Part {
     fn owner(&self, p: LatLon) -> usize {
         self.cuts.iter().position(|&[east, north]| p.lat_deg() < north && p.lon_deg() < east).unwrap_or(self.cuts.len())
     }
-    fn read(&self, data: &Path) -> Result<std::vec::IntoIter<(RawData, Official)>> {
+    fn read(&self, data: &Path, spill_parent: Option<&Path>) -> Result<Partitions> {
         let [w, s, e, n] = self.region.bounds;
         let bounds = BBox::from_deg(s, w, n, e);
-        let raw = kante_search::read_parts(&self.maps, (self.count() > 1).then_some(bounds), self.count(), |p| self.owner(p), self.region.search_policy.unnamed_services, &mut |l| eprintln!("   {l}"))?;
+        let mut raw = kante_search::read_parts(&self.maps, (self.count() > 1).then_some(bounds), self.count(), |p| self.owner(p), self.region.search_policy.unnamed_services, &mut |l| eprintln!("   {l}"))?;
+        // Multi-partition extracts (e.g. Germany's 8 strips): spill `RawData` to disk before reading
+        // address registers so `RawData`, `Official` and assembly never coexist for all partitions at once.
+        let spill = match (self.count() > 1, spill_parent) {
+            (true, Some(parent)) => {
+                let dir = SpillDir::create(parent)?;
+                for i in (0..raw.len()).rev() {
+                    let part = raw.pop().unwrap();
+                    part.save_spill(&dir.raw(i))?;
+                }
+                Some(dir)
+            }
+            _ => None,
+        };
         let empty = || {
             let mut off = Official::for_region(self.region, bounds);
             off.set_state(self.state);
@@ -74,7 +146,15 @@ impl Part {
                 off.retain_places(|p| self.owner(p) == i);
             }
         }
-        Ok(raw.into_iter().zip(official).collect::<Vec<_>>().into_iter())
+        if let Some(dir) = spill {
+            let count = official.len();
+            for i in (0..count).rev() {
+                let off = official.pop().unwrap();
+                off.save_spill(&dir.off(i))?;
+            }
+            return Ok(Partitions::Spilled { dir, region: self.region, next: 0, count });
+        }
+        Ok(Partitions::Memory(raw.into_iter().zip(official).collect::<Vec<_>>().into_iter()))
     }
 }
 
@@ -139,14 +219,15 @@ fn parts(data: &Path, regions: &[&'static Region]) -> Result<Vec<Part>> {
 
 pub(super) fn build(data: &Path, output: &Path, regions: &[&'static Region]) -> Result<()> {
     let parts = parts(data, regions)?;
+    let spill_parent = output.parent();
     let mut order = parts.iter().flat_map(|p| (0..p.count()).map(move |i| (p, i)));
-    let mut pending = Vec::new().into_iter();
+    let mut pending = Partitions::default();
     kante_search::save_places(output, parts.iter().map(Part::count).sum(), |_| {
         let (part, i) = order.next().context("missing search input")?;
         if i == 0 {
-            pending = part.read(data)?;
+            pending = part.read(data, spill_parent)?;
         }
-        let (raw, off) = pending.next().context("missing search partition")?;
+        let (raw, off) = pending.next()?.context("missing search partition")?;
         let pictures = part.region.search.iter().find(|s| s.format == "wikidata-pictures").map(|s| data.join(s.path)).filter(|p| p.exists());
         eprintln!("   search {} {} part {}/{}: {:?}", part.region.id, part.state, i + 1, part.count(), part.maps);
         let ix = kante_search::build_from_map(&Timetable::default(), raw, &part.maps, &off, pictures.as_deref(), &mut |l| eprintln!("   {l}"));
@@ -177,7 +258,26 @@ mod tests {
         p.cuts = cuts(&OTHER, (1 << 30) + 1);
         assert_eq!((p.count(), p.owner(LatLon::from_deg(13.999, 0.)), p.owner(LatLon::from_deg(14., 0.))), (2, 0, 1));
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("missing-data");
-        assert_eq!(parts(&dir, &[&OTHER]).unwrap()[0].read(&dir).unwrap().len(), 1);
+        assert_eq!(parts(&dir, &[&OTHER]).unwrap()[0].read(&dir, None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn multi_partition_spills_and_cleans_up_temp_files() {
+        static OTHER: Region = Region { id: "other", countries: &["zz"], bounds: [-10., 10., 10., 18.], search_policy: SearchPolicy::DEFAULT, ..AT };
+        let mut p = Part::new(&OTHER, "");
+        p.cuts = cuts(&OTHER, (1 << 30) + 1);
+        assert_eq!(p.count(), 2);
+        let tmp = std::env::temp_dir().join(format!("kante-search-spill-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let mut parts_iter = p.read(&tmp, Some(&tmp)).unwrap();
+        assert_eq!(parts_iter.len(), 2);
+        assert!(parts_iter.next().unwrap().is_some());
+        assert!(parts_iter.next().unwrap().is_some());
+        assert!(parts_iter.next().unwrap().is_none());
+        drop(parts_iter);
+        assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0, "spill directory cleaned up on drop");
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

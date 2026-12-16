@@ -16,15 +16,16 @@ use anyhow::{Context, Result};
 use kante_core::{BBox, LatLon};
 use osmpbf::{MmapBlob as Blob, BlobDecode, Mmap, PrimitiveBlock, RelMemberType};
 use rayon::prelude::*;
-use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug, Serialize, Deserialize)]
 pub struct Span {
     pub off: u32,
     pub len: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct RawAddr {
     pub street: Span,
     pub hn: Span,
@@ -33,7 +34,7 @@ pub struct RawAddr {
     pub pos: LatLon,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct RawPoi {
     pub name: Span,
     /// Other names (short, alternative, other languages), space separated.
@@ -61,7 +62,7 @@ pub struct RawPoi {
     pub n_tags: u8,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct RawSeg {
     pub name: Span,
     /// Range in `RawData::seg_pts`.
@@ -70,7 +71,7 @@ pub struct RawSeg {
 }
 
 /// Everything the index is built from, apart from the stations.
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub struct RawData {
     pub text: String,
     pub addrs: Vec<RawAddr>,
@@ -83,6 +84,18 @@ pub struct RawData {
 }
 
 impl RawData {
+    const SPILL_SCHEMA: &str = "search-raw-v1";
+
+    /// Spill this partition to a temporary file so multi-partition builds do not hold all partitions in RAM.
+    pub fn save_spill(&self, path: &Path) -> Result<()> {
+        kante_core::io::save(path, Self::SPILL_SCHEMA, self)
+    }
+
+    /// Read back a partition spilled by [`Self::save_spill`].
+    pub fn load_spill(path: &Path) -> Result<Self> {
+        kante_core::io::load(path, Self::SPILL_SCHEMA)
+    }
+
     #[inline]
     pub fn s(&self, sp: Span) -> &str {
         &self.text[sp.off as usize..(sp.off + sp.len) as usize]

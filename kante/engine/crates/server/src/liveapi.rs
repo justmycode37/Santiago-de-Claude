@@ -1406,74 +1406,27 @@ mod tests {
 
     #[test]
     fn due_finds_terminating_setdown_changed_platform_and_delayed_arrivals_directly() {
-        use crate::state::testutil::shared;
+        use crate::state::testutil::{shared, Tt};
         let date: Date = 20_005;
         let day_start = time::service_day_start_unix(date);
-        // Service 0 active every day.
-        let mut tt = Timetable { start_date: 20_000, n_days: 30, service_words: 1, service_bits: vec![u64::MAX].into(), ..Default::default() };
-        tt.feeds = vec![Feed { id: "ch".into(), name: "CH".into(), start_date: 20_000, end_date: 20_029, ..Default::default() }];
-        tt.push_meta_str("");
-        tt.strings.push("");
-        // Two stations: A (stop 0), B (stops 1 = track 1, 2 = track 2), C (stop 3).
-        for (id, name, lat, lon, didok) in [("stA", "A", 47.0, 7.0, 8500001), ("stB", "B", 47.1, 7.1, 8500002), ("stC", "C", 47.2, 7.2, 8500003)] {
-            let (gi, nm) = (tt.push_meta_str(id), tt.push_meta_str(name));
-            tt.stations.push(Station { gtfs_id: gi, name: nm, pos: LatLon::from_deg(lat, lon), didok, weight: 1, modes: Mode::Rail.bit(), pad: 0 });
-            tt.station_feed.push(0);
-        }
-        for (id, st, lat, lon, label) in [("s0", 0, 47.0, 7.0, "1"), ("s1", 1, 47.1, 7.1, "1"), ("s2", 1, 47.1, 7.101, "2"), ("s3", 2, 47.2, 7.2, "1")] {
-            let (gi, lb) = (tt.push_meta_str(id), tt.push_meta_str(label));
-            tt.stops.push(Stop { gtfs_id: gi, sloid: 0, station: st, pos: LatLon::from_deg(lat, lon), label: lb, sectors: 0, compass: -1, modes: Mode::Rail.bit(), precision: Precision::Edge, access: QuayAccess::Unknown, pad: [0; 2] });
-            tt.stop_feed.push(0);
-        }
-        tt.rebuild_station_stops();
-        let (ag_id, ag_nm) = (tt.push_meta_str("11"), tt.push_meta_str("SBB"));
-        tt.agencies.push(Agency { gtfs_id: ag_id, name: ag_nm });
-        let (r_id, l_nm, l_cat) = (tt.push_meta_str("L1"), tt.push_meta_str("IC 1"), tt.push_meta_str("IC"));
-        tt.lines.push(Line { gtfs_route_id: r_id, agency: 0, name: l_nm, category: l_cat, route_type: 100, mode: Mode::Rail, pad: 0 });
-        // Pattern 0: A(0) -> B-track1(1) (terminates at B track 1)
-        // Pattern 1: A(0) -> B-track1(1, FLAG_NO_PICKUP) -> C(3) (set-down-only at B track 1)
-        tt.patterns = vec![
-            Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 4, marks: 0 },
-            Pattern { line: 0, stops_off: 2, n_stops: 3, trips_off: 4, n_trips: 1, marks: 0 },
-        ]
-        .into();
-        tt.pattern_stops = vec![0u32, 1, 0, 1, 3].into();
-        tt.pattern_flags = vec![0u8, 0, 0, FLAG_NO_PICKUP, 0].into();
-        // Stop -> (pattern, pos):
-        // s0: (0,0), (1,0); s1: (0,1), (1,1); s2: none; s3: (1,2)
-        tt.stop_pattern_off = vec![0u32, 2, 4, 4, 5].into();
-        tt.stop_patterns = vec![StopPattern::new(0, 0), StopPattern::new(1, 0), StopPattern::new(0, 1), StopPattern::new(1, 1), StopPattern::new(1, 2)].into();
-
-        // Trips on Pattern 0 (FIFO by time):
+        let mut tb = Tt::new(20_000, 30, &["ch"]);
+        // Stations A (stop 0), B (stops 1 = track 1, 2 = track 2), C (stop 3).
+        let (st_a, st_b, st_c) = (tb.station("stA", "A", 47.0, 7.0, 8500001, 0), tb.station("stB", "B", 47.1, 7.1, 8500002, 0), tb.station("stC", "C", 47.2, 7.2, 8500003, 0));
+        let (s0, s1, _s2, s3) = (tb.stop(st_a, "s0", "1", 47.0, 7.0, 0), tb.stop(st_b, "s1", "1", 47.1, 7.1, 0), tb.stop(st_b, "s2", "2", 47.1, 7.101, 0), tb.stop(st_c, "s3", "1", 47.2, 7.2, 0));
+        let ag = tb.agency("11", "SBB");
+        let ln = tb.line(ag, "IC 1", "IC", Mode::Rail);
+        // Pattern 0: A(0) -> B-track1(1) (terminates at B track 1; trips FIFO by time):
         // trip 0 ("late-term"): arr B at 09:50 (35400), +900s live delay -> 10:05 (in window!)
         // trip 1 ("on-time-term"): arr B at 10:02 (36120), on time (in window!)
         // trip 2 ("plat-change"): arr B at 10:04 (36240), live moves stop 1 -> stop 2 (track 2!)
         // trip 3 ("cancelled-term"): arr B at 10:06 (36360), whole-trip cancelled (excluded!)
-        // Trip on Pattern 1:
-        // trip 4 ("setdown-only"): arr B at 10:03 (36180), dep B at 10:04 (36240), FLAG_NO_PICKUP (in window!)
-        let all_times: Vec<Secs> = [
-            &[34800, 34800, 35400, 35400][..], // trip 0
-            &[35520, 35520, 36120, 36120][..], // trip 1
-            &[35640, 35640, 36240, 36240][..], // trip 2
-            &[35760, 35760, 36360, 36360][..], // trip 3
-            &[35580, 35580, 36180, 36240, 37000, 37000][..], // trip 4
-        ]
-        .concat();
-        let mut push_str = |s: &str| -> u32 {
-            let i = tt.strings.len() as u32;
-            tt.strings.push(s);
-            i
-        };
-        tt.trips = vec![
-            Trip { pattern: 0, service: 0, headsign: push_str("B"), short_name: push_str("100"), gtfs_id: push_str("late-term"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
-            Trip { pattern: 0, service: 0, headsign: push_str("B"), short_name: push_str("101"), gtfs_id: push_str("on-time-term"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
-            Trip { pattern: 0, service: 0, headsign: push_str("B"), short_name: push_str("102"), gtfs_id: push_str("plat-change"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
-            Trip { pattern: 0, service: 0, headsign: push_str("B"), short_name: push_str("103"), gtfs_id: push_str("cancelled-term"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
-            Trip { pattern: 1, service: 0, headsign: push_str("C"), short_name: push_str("104"), gtfs_id: push_str("setdown-only"), sjyid: 0, flags: 0, feed: 0, headway_s: 0 },
-        ]
-        .into();
-        tt.set_times(&all_times);
-        let app = App::bare(tt);
+        let p0 = tb.pattern(ln, &[s0, s1], &[]);
+        for (id, short, dep_a, arr_b) in [("late-term", "100", 34800, 35400), ("on-time-term", "101", 35520, 36120), ("plat-change", "102", 35640, 36240), ("cancelled-term", "103", 35760, 36360)] {
+            tb.add_trip(p0, id, short, "B", &[dep_a, dep_a, arr_b, arr_b], 0);
+        }
+        // Pattern 1: A(0) -> B-track1(1, FLAG_NO_PICKUP) -> C(3) (set-down-only at B track 1, arr 10:03)
+        tb.trip(ln, &[s0, s1, s3], &[0, FLAG_NO_PICKUP, 0], "setdown-only", "104", "C", &[35580, 35580, 36180, 36240, 37000, 37000], 0);
+        let app = App::bare(tb.finish());
 
         // Live overlay: trip 0 delayed +900s, trip 2 changed platform 1 -> 2, trip 3 cancelled.
         let mut sb = kante_rt::LiveSnapshotBuilder::new();

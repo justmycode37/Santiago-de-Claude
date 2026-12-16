@@ -216,6 +216,8 @@ struct Scratch {
     res: Vec<Res>,
     streets: Vec<Res>,
     tmp: Vec<u32>,
+    region_hits: Vec<Res>,
+    all_hits: Vec<Res>,
 }
 
 thread_local! {
@@ -305,7 +307,7 @@ impl SearchIndex {
     }
 
     fn search_in(&self, sc: &mut Scratch, query: &str, near: Option<LatLon>, within: Option<&BBox>, limit: usize) -> Vec<Hit> {
-        let Scratch { toks, specs, cand, res, streets, tmp } = sc;
+        let Scratch { toks, specs, cand, res, streets, tmp, region_hits, all_hits } = sc;
         toks.clear();
         if query.contains(['/', '-', '–']) { text::tokenize_address_query(query, toks); } else { text::tokenize_query(query, toks); }
         let n = toks.len().min(MAX_Q);
@@ -320,9 +322,9 @@ impl SearchIndex {
         let last = |i: usize| i + 1 == toks.len();
         let country = if n >= 2 { (0..n).find_map(|i| country::named(toks.get(i), last(i))) } else { None };
         match country {
-            None => self.read(toks, specs, near.as_ref(), within, None, cand, streets, tmp, true, res),
+            None => self.read(toks, specs, near.as_ref(), within, None, cand, streets, tmp, region_hits, all_hits, true, res),
             Some(c) => {
-                self.read(toks, specs, near.as_ref(), within, None, cand, streets, tmp, false, res);
+                self.read(toks, specs, near.as_ref(), within, None, cand, streets, tmp, region_hits, all_hits, false, res);
                 let mut rest = Toks::default();
                 for i in 0..n {
                     if country::named(toks.get(i), last(i)).is_none() {
@@ -331,7 +333,7 @@ impl SearchIndex {
                 }
                 if rest.len() > 0 {
                     let mut more = Vec::new();
-                    self.read(&rest, specs, near.as_ref(), within, Some(c), cand, streets, tmp, true, &mut more);
+                    self.read(&rest, specs, near.as_ref(), within, Some(c), cand, streets, tmp, region_hits, all_hits, true, &mut more);
                     for r in &mut more {
                         r.score -= match self.country_of(r) { Some(f) if f == c => P_FILLER, Some(_) => P_OTHER_COUNTRY, None => P_OTHER_COUNTRY * 0.5 };
                     }
@@ -355,7 +357,7 @@ impl SearchIndex {
             if raw != toks.get(0) && !raw.contains(' ') && !raw.is_empty() {
                 toks.clear();
                 toks.push(&raw);
-                self.read(toks, specs, near.as_ref(), within, None, cand, streets, tmp, false, res);
+                self.read(toks, specs, near.as_ref(), within, None, cand, streets, tmp, region_hits, all_hits, false, res);
             }
         }
         // A category typed without a centre has no proximity signal.
@@ -404,28 +406,46 @@ impl SearchIndex {
     /// The results for the words `toks` into `res` (empty): as typed, then with typos allowed when that finds next to
     /// nothing, then (`relax`) without the words that stop it from matching.
     #[allow(clippy::too_many_arguments)]
-    fn read(&self, toks: &Toks, specs: &mut Vec<(u16, Vec<Spec>)>, near: Option<&Near>, within: Option<&BBox>, country: Option<Country>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>) {
-        let (mut closest, mut groups, mut has_place) = (f32::INFINITY, Vec::new(), false);
-        for region in self.regions(within) {
-            let distance = near.map_or(0., |n| region.distance(self, n.0.origin));
-            closest = closest.min(distance);
-            let place = region.place_mask(self, toks, toks.len().min(MAX_Q));
-            has_place |= place != 0;
-            let mut hits = Vec::new();
-            let stage = self.read_region(toks, specs, near, within, cand, streets, tmp, relax, &mut hits, region.parts, place);
-            if !hits.is_empty() {
-                let named = country.is_some_and(|c| hits.iter().any(|r| !r.weak && self.country_of(r) == Some(c)));
+    fn read(&self, toks: &Toks, specs: &mut Vec<(u16, Vec<Spec>)>, near: Option<&Near>, within: Option<&BBox>, country: Option<Country>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, region_hits: &mut Vec<Res>, all_hits: &mut Vec<Res>, relax: bool, res: &mut Vec<Res>) {
+        let n = toks.len().min(MAX_Q);
+        let mut regions: Vec<_> = self.regions(within).into_iter().map(|region| {
+            let distance = near.map_or(0., |nr| region.distance(self, nr.0.origin));
+            let bbox_dist = near.map_or(0., |nr| region.bbox_distance(self, nr.0.origin));
+            let place = region.place_mask(self, toks, n);
+            (distance, bbox_dist, place, region)
+        }).collect();
+        let closest = regions.iter().map(|r| r.0).fold(f32::INFINITY, f32::min);
+        let has_place = regions.iter().any(|r| r.2 != 0);
+        // Run the home region(s) first so distant non-home regions can skip fuzzy/relax once home succeeds.
+        if near.is_some() && regions.len() > 1 {
+            regions.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        all_hits.clear();
+        let mut groups = Vec::with_capacity(regions.len());
+        let mut home_best: Option<Reading> = None;
+        for (distance, bbox_dist, place, region) in regions {
+            let home = distance <= closest + 100.;
+            let widen = home || near.is_none() || bbox_dist <= LOCAL_M || place != 0 || country.is_some() || home_best.is_none_or(|s| s < Reading::WithPlace);
+            region_hits.clear();
+            let stage = self.read_region(toks, specs, near, within, cand, streets, tmp, relax, widen, region_hits, region.parts, place);
+            if !region_hits.is_empty() {
+                if home {
+                    home_best = Some(home_best.map_or(stage, |b| b.max(stage)));
+                }
+                let named = country.is_some_and(|c| region_hits.iter().any(|r| !r.weak && self.country_of(r) == Some(c)));
                 let anchored = stage == Reading::WithPlace || (stage >= Reading::Complete && place != 0);
-                groups.push((distance, stage, named, anchored, hits));
+                let start = all_hits.len();
+                all_hits.extend_from_slice(region_hits);
+                groups.push((distance, stage, named, anchored, start..all_hits.len()));
             }
         }
         // Follow a cross-border stop to the same site in another feed,
         // even if the user is typing a prefix from farther away.
         let mut centres = Vec::new();
         if near.is_some() && groups.len() > 1 {
-            for (d, stage, _, _, hits) in &groups {
+            for (d, stage, _, _, range) in &groups {
                 if *d <= closest + 100. && *stage >= Reading::Complete {
-                    if let Some(r) = hits.iter().filter(|r| !r.house && !r.weak).max_by(|a, b| a.score.total_cmp(&b.score)) {
+                    if let Some(r) = all_hits[range.clone()].iter().filter(|r| !r.house && !r.weak).max_by(|a, b| a.score.total_cmp(&b.score)) {
                         if self.part(r.part).kind[r.id as usize] == KIND_STATION { centres.push(self.position(r)); }
                     }
                 }
@@ -433,21 +453,25 @@ impl SearchIndex {
         }
         let nearby_place = groups.iter().any(|(d, _, _, place, _)| *place && *d <= closest + 100.);
         let mut best = None;
-        for (distance, stage, named, anchored, mut hits) in groups {
+        for (distance, stage, named, anchored, range) in groups {
             // A nearby map supplies wider completions. Admit matches
             // across its edge and widen beyond it for a named destination
             // or if no local reading works.
             let home = distance <= closest + 100.;
             let mut local = home;
+            let mut filter_close = false;
+            let hits = &all_hits[range];
+            let is_close = |r: &Res| {
+                near.is_some_and(|n| {
+                    self.distance(r, n) <= LOCAL_M
+                        || (!r.house && self.part(r.part).kind[r.id as usize] == KIND_STATION && centres.iter().any(|c| c.dist_m(&self.position(r)) < 750.))
+                })
+            };
             if !home && !named {
                 if has_place && stage == Reading::Partial { continue; }
-                if let Some(n) = near {
-                    let close = |r: &Res| self.distance(r, n) <= LOCAL_M
-                        || (!r.house && self.part(r.part).kind[r.id as usize] == KIND_STATION && centres.iter().any(|c| c.dist_m(&self.position(r)) < 750.));
-                    if hits.iter().any(|r| !r.weak && close(r)) {
-                        if !anchored || (nearby_place && stage <= Reading::Complete) { hits.retain(close); }
-                        local = true;
-                    }
+                if near.is_some() && hits.iter().any(|r| !r.weak && is_close(r)) {
+                    filter_close = !anchored || (nearby_place && stage <= Reading::Complete);
+                    local = true;
                 }
             }
             let rank = Priority {
@@ -456,7 +480,7 @@ impl SearchIndex {
                 local_or_named: anchored || local,
                 reading: stage,
                 named_place: anchored,
-                numbered: stage == Reading::WithPlace && hits.iter().any(|r| r.house),
+                numbered: stage == Reading::WithPlace && hits.iter().any(|r| r.house && (!filter_close || is_close(r))),
                 local,
             };
             if best.as_ref().is_some_and(|b| rank < *b) {
@@ -466,7 +490,11 @@ impl SearchIndex {
                 res.clear();
                 best = Some(rank);
             }
-            res.append(&mut hits);
+            if filter_close {
+                res.extend(hits.iter().copied().filter(is_close));
+            } else {
+                res.extend_from_slice(hits);
+            }
         }
         self.prefer_rail(res, near);
     }
@@ -484,7 +512,7 @@ impl SearchIndex {
 
     fn position(&self, r: &Res) -> LatLon {
         let (ix, i) = (self.part(r.part), r.id as usize);
-        if r.house { LatLon { lat: ix.h_lat[i], lon: ix.h_lon[i] } } else { ix.doc_pos(i) }
+        if r.house { ix.house_pos(i) } else { ix.doc_pos(i) }
     }
 
     // Where a town name denotes a rail hub, keep a nearby bus platform
@@ -515,7 +543,7 @@ impl SearchIndex {
     // Strongest reading in this region: explicit platform, whole query,
     // spelling correction, dropped words, or locality-only.
     #[allow(clippy::too_many_arguments)]
-    fn read_region(&self, toks: &Toks, specs: &mut Vec<(u16, Vec<Spec>)>, near: Option<&Near>, within: Option<&BBox>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>, parts: Vec<u16>, place: u8) -> Reading {
+    fn read_region(&self, toks: &Toks, specs: &mut Vec<(u16, Vec<Spec>)>, near: Option<&Near>, within: Option<&BBox>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, widen: bool, res: &mut Vec<Res>, parts: Vec<u16>, place: u8) -> Reading {
         let n = toks.len().min(MAX_Q);
         specs.resize_with(parts.len(), Default::default);
         for (id, (part, local)) in parts.into_iter().zip(specs.iter_mut()) {
@@ -524,7 +552,7 @@ impl SearchIndex {
             local.resize_with(n, Spec::default);
             for (i, spec) in local.iter_mut().enumerate() { ix.make_spec(toks.get(i), i + 1 == n, spec); }
         }
-        let all: Vec<u8> = (0..n as u8).collect();
+        let all: [u8; MAX_Q] = [0, 1, 2, 3, 4, 5, 6, 7];
         // A platform number belongs to the stop, even if the timetable
         // joins the individual platforms into one station. Try the whole
         // station first. "Bahnhof 1" can also be a street address so keep
@@ -552,25 +580,29 @@ impl SearchIndex {
                 }
             }
         }
-        self.run_parts(toks, specs, &all, near, cand, streets, res);
+        self.run_parts(toks, specs, &all[..n], near, cand, streets, res);
         let strong = |res: &[Res]| res.iter().filter(|r| !r.weak).count();
         if let Some(b) = within { res.retain(|r| b.contains(&self.position(r))); }
-        if strong(res) < 3 {
-            let empty: Vec<_> = (0..n).map(|i| specs.iter().all(|(_, local)| local[i].ranges.is_empty())).collect();
-            let any_empty = empty.contains(&true);
+        if widen && strong(res) < 3 {
+            let mut empty = [false; MAX_Q];
+            let mut any_empty = false;
+            for i in 0..n {
+                empty[i] = specs.iter().all(|(_, local)| local[i].ranges.is_empty());
+                any_empty |= empty[i];
+            }
             let mut changed = false;
-            for (i, &missing) in empty.iter().enumerate() {
+            for i in 0..n {
                 let t = toks.get(i);
-                if t.len() < 5 || t.as_bytes()[0].is_ascii_digit() || (any_empty && !missing) { continue; }
+                if t.len() < 5 || t.as_bytes()[0].is_ascii_digit() || (any_empty && !empty[i]) { continue; }
                 for (id, local) in specs.iter_mut() {
                     if let Some(spec) = local.get_mut(i) { changed |= self.part(*id).add_fuzzy(t, i + 1 == n, spec, tmp); }
                 }
             }
-            if changed { self.run_parts(toks, specs, &all, near, cand, streets, res); }
+            if changed { self.run_parts(toks, specs, &all[..n], near, cand, streets, res); }
         }
         if let Some(b) = within { res.retain(|r| b.contains(&self.position(r))); }
         let complete = strong(res);
-        let retained = relax && complete < 3 && n >= 2 && self.relax(toks, specs, near, within, cand, streets, res, place);
+        let retained = widen && relax && complete < 3 && n >= 2 && self.relax(toks, specs, near, within, cand, streets, res, place);
         lift_main_stations(self, res);
         lift_towns(res);
         if res.iter().any(|r| r.full == FULL_ADDRESS) { Reading::Address }
@@ -1236,9 +1268,11 @@ impl SearchIndex {
             let s = self.ext[di] as usize;
             let (a, b) = (self.house_off[s] as usize, self.house_off[s + 1] as usize);
             let hs = &self.h_hn[a..b];
-            let base = st.score - near.map_or(0.0, |n| n.boost(self.lat[di], self.lon[di]));
+            let base_pos = LatLon { lat: self.lat[di], lon: self.lon[di] };
+            let base = st.score - near.map_or(0.0, |n| n.boost(base_pos.lat, base_pos.lon));
             let mut push = |h: usize, bonus: f32| {
-                let prox = near.map_or(0.0, |n| n.boost(self.h_lat[h], self.h_lon[h]));
+                let hp = self.house_pos_on(h, base_pos);
+                let prox = near.map_or(0.0, |n| n.boost(hp.lat, hp.lon));
                 let full = if bonus == B_HOUSE && st.full == FULL_ADDRESS { FULL_ADDRESS } else { 0 };
                 out.push(Res { part: 0, score: base + bonus + prox, id: h as u32, house: true, weak: false, full });
             };
@@ -1295,8 +1329,8 @@ impl SearchIndex {
     // Results
     // -----------------------------------------------------------------------
 
-    pub(crate) fn loc_parts(&self, loc: u32) -> (&str, &str) {
-        if loc == NONE || loc as usize >= self.locs.len() {
+    pub(crate) fn loc_parts(&self, loc: u16) -> (&str, &str) {
+        if loc == LOC_NONE || loc as usize >= self.locs.len() {
             return ("", "");
         }
         let s = self.locs.str(loc as usize);
@@ -1304,7 +1338,7 @@ impl SearchIndex {
     }
 
     /// "3011 Bern"
-    fn loc_label(&self, loc: u32) -> String {
+    fn loc_label(&self, loc: u16) -> String {
         let (pc, city) = self.loc_parts(loc);
         match (pc.is_empty(), city.is_empty()) {
             (false, false) => format!("{pc} {city}"),
@@ -1376,7 +1410,7 @@ impl SearchIndex {
                 }
                 let rank = self.ext[di] as usize;
                 let code = self.poi_code.get(rank).copied().unwrap_or(0);
-                let info = if rank < self.poi_info.len() { PoiInfo::decode(self.poi_info.str(rank)).map(Box::new) } else { None };
+                let info = self.poi_info_at(rank).map(Box::new);
                 let (prominence, tag) = self.place_extras(rank);
                 Hit {
                     kind: HitKind::Poi,
@@ -1421,12 +1455,13 @@ impl SearchIndex {
         let sname = if d == NONE { "" } else { self.doc_name(d as usize) };
         // the building address register's outbuilding of a house ("21.1", a garage of number 21) is named as the house
         let hn = text::outbuilding_of(self.hn_raw.str(self.h_hn[hi] as usize));
+        let base = if d == NONE { LatLon::NONE } else { self.doc_pos(d as usize) };
         Hit {
             kind: HitKind::Address,
             id: format!("addr:{}", self.address_base + h as u64 * 2),
             name: format!("{sname} {hn}"),
             detail: self.loc_label(self.h_loc[hi]),
-            pos: LatLon { lat: self.h_lat[hi], lon: self.h_lon[hi] },
+            pos: self.house_pos_on(hi, base),
             station: None,
             score,
             icon: "address".into(),
@@ -1463,7 +1498,7 @@ impl SearchIndex {
             (d != NONE).then(|| self.doc_hit(d, self.stat[d as usize] as f32 * 0.5))
         } else {
             let h = n >> 1;
-            (h < self.h_lat.len() as u64).then(|| {
+            (h < self.h_dpos.len() as u64).then(|| {
                 let street = self.house_off.partition_point(|&o| o as u64 <= h) - 1;
                 let d = self.street_doc.get(street).copied().unwrap_or(NONE);
                 self.house_hit(h as u32, if d == NONE { 0.0 } else { self.stat[d as usize] as f32 * 0.5 })
@@ -1488,7 +1523,7 @@ impl SearchIndex {
 
     fn reverse_local(&self, pos: LatLon) -> Option<(u8, f32, Hit)> {
         let nr = Near::new(pos);
-        let n_houses = self.h_lat.len() as u32;
+        let n_houses = self.h_dpos.len() as u32;
         let (cx, cy) = self.fine.xy(pos);
         let mut house = (60.0f32, NONE);
         let mut street = (150.0f32, NONE);
@@ -1498,7 +1533,8 @@ impl SearchIndex {
             for dx in -dx_max..=dx_max {
                 for &it in self.fine.cell(cx + dx, cy + dy) {
                     if it < n_houses {
-                        let d = nr.dist(self.h_lat[it as usize], self.h_lon[it as usize]);
+                        let hp = self.house_pos(it as usize);
+                        let d = nr.dist(hp.lat, hp.lon);
                         if d < house.0 {
                             house = (d, it);
                         }
