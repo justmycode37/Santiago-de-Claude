@@ -71,4 +71,11 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `clock` (session) | `clock.ts` | The simulated clock, for the tab |
 | `reloaded-for <file>` (session) | `inline/updated.ts` | The page reloaded once because that file was gone |
 
-The ghost mesh cache of the tilted map is in IndexedDB, not here.
+## IndexedDB
+
+What is too large or too many for `localStorage` is in IndexedDB, outside the store:
+
+| Database | Module | What |
+| --- | --- | --- |
+| `santiago-glass` | `app/ghost-build.ts` | The ghost mesh cache of the tilted map |
+| `santiago-offline` (store `timetables`, keyed by `key`) | `app/offline-timetables.ts` | [Timetables kept for offline use](offline.md): one record per stop (`stop:<uic>`: its departures for the next 3 hours as timetabled) and per saved journey (`trip:<id>`: its next connections), each with when it was asked (`at`). Checked as it is read (`clean()` in `src/offline-timetables.ts`); what is not right is deleted. Records go once all they hold has left, 6 h after they were asked, when their stop or journey goes, or past about 512 kB in all (the oldest first); Settings › Offline › Remove, or the switch off, clears the store. On the device only |
