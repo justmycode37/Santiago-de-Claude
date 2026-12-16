@@ -69,13 +69,13 @@ fun JourneyDetails(
     val outdoor = remember(journey, lessOutside) { if (lessOutside) exposure(journey) else null }
     val now = journeyNow()
     val ended = now > journey.arr + 120
-    val canStart = !ended && !journey.cancelled && !journey.missed && changes.none { it.spare < 0 }
+    val canStart = !ended && !journey.cancelled && !journey.missed && changes.none { it.missed }
     val showBell = actions.onReminder != null && (reminded || now < journey.dep && !journey.cancelled)
     val durationText = duration(journey.arr - journey.dep)
     val summary = durationText + " · " +
         (if (rides.isEmpty()) tr("On foot") else changeLabel(rides.size - 1))
     val colors = MaterialTheme.colorScheme
-    val alerts = remember(journey) { journey.detailAlerts(parts, changes) }
+    val alerts = remember(journey, transferMarginS) { journey.detailAlerts(parts, changes, transferMarginS) }
     var focusedLeg by rememberSaveable(journey.id) { mutableIntStateOf(-1) }
     var focusedStep by rememberSaveable(journey.id) { mutableIntStateOf(-1) }
     val preview = actions.copy(

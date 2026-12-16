@@ -21,8 +21,10 @@ import android.widget.FrameLayout
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import app.omniroute.santiago.community.communityPinBitmap
 import app.omniroute.santiago.kante.coord
 import kante.v1.BBox
+import kante.v1.Coord
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kotlinx.coroutines.CancellationException
@@ -75,6 +77,9 @@ internal class MapSurface(
     private var appliedMask: MultiPoint? = null
     private var stationProfiles = emptyList<StationProfile>()
     private var raisedWalks = false
+    private val tunnels = if (lowMemoryDevice) null else TunnelLayer(scope, ::onTunnels)
+    private var railTunnels: TunnelNetwork? = null
+    private var roadPortals = emptyList<Coord>()
     private var map: MapLibreMap? = null
     private var style: Style? = null
     private var shown: BaseMap? = null
@@ -89,6 +94,7 @@ internal class MapSurface(
     private val shapeKeys = mutableMapOf<String, Any>()
     private val shapeJobs = mutableMapOf<String, Job>()
     private val shapes = mutableMapOf<String, Shapes>()
+    private val pinImages = HashMap<String, Bitmap>()
     private var area: BBox? = null
     private var platforms: Platforms? = null
     private var platformJob: Job? = null
@@ -96,8 +102,10 @@ internal class MapSurface(
 
     init {
         MapLibre.getInstance(context.applicationContext)
+        val window = resources.displayMetrics
         val opts = MapLibreMapOptions.createFromAttributes(context)
-            .camera(camera.initial()).minZoomPreference(6.0).maxZoomPreference(20.0)
+            .camera(camera.initial(window.widthPixels, window.heightPixels))
+            .minZoomPreference(6.0).maxZoomPreference(20.0)
             .maxPitchPreference(60.0).doubleTapGesturesEnabled(false)
             .rotateGesturesEnabled(frame.rotateGestures)
             .compassEnabled(false).logoEnabled(false).attributionEnabled(false)
@@ -114,6 +122,7 @@ internal class MapSurface(
                 post { if (!released) retryStyle() }
             }
         }
+        mapView.addOnDidBecomeIdleListener { refreshTunnels() }
         mapView.getMapAsync { if (!released) connect(it) }
         context.applicationContext.registerComponentCallbacks(this)
     }
@@ -156,6 +165,7 @@ internal class MapSurface(
             true
         }
         controller.addOnCameraMoveStartedListener { reason ->
+            tunnels?.cancel()
             if (!released && reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                 frame.onGesture()
             }
@@ -191,6 +201,7 @@ internal class MapSurface(
                 }
                 style = null
                 shown = null
+                tunnels?.clear()
                 installing = true
                 buildingsVisible = false
                 appliedMask = null
@@ -205,6 +216,8 @@ internal class MapSurface(
                     retries = 0
                     loaded.addImage("santiago-walk-arrow", walkArrow())
                     loaded.addImage("santiago-portal", tunnelEntrance())
+                    loaded.addImage("santiago-road-portal", roadPortalIcon(theme == BaseMap.NIGHT))
+                    if (pinImages.isNotEmpty()) loaded.addImages(pinImages)
                     for ((name, data) in shapes) updateSource(name, data.json)
                     updateOverlays()
                     if (!ready) {
@@ -327,7 +340,7 @@ internal class MapSurface(
             )
         }
         val show = frame.buildings && tilt > 1.0
-        val mask = roofMask
+        val mask = if (raised) roofMask else null
         if (show && mask !== appliedMask) {
             val height = Expression.has("render_height")
             val filter = if (mask == null) height else Expression.all(
@@ -343,8 +356,29 @@ internal class MapSurface(
         )
     }
 
+    private fun refreshTunnels() {
+        if (released || !started || width <= 0 || height <= 0) return
+        val controller = map ?: return
+        val loaded = style ?: return
+        val viewport = lastViewport ?: return
+        tunnels?.update(controller, loaded, viewport.first, viewport.second, width, height, frame.route.needsRails())
+    }
+
+    private fun onTunnels(roads: List<Coord>, tracks: TunnelNetwork?) {
+        if (released) return
+        if (roads != roadPortals) {
+            roadPortals = roads
+            updateSource(ROAD_PORTALS, roadPortalShapes(roads))
+        }
+        if (tracks !== railTunnels) {
+            railTunnels = tracks
+            refreshRoute()
+        }
+    }
+
     private fun refreshRoute() {
         var route = frame.route
+        if (railTunnels != null && route.needsRails()) route = route.copy(tunnels = railTunnels)
         if (raisedWalks && stationProfiles.isNotEmpty() && route.trip == null && route.journey != null) {
             route = route.copy(profiles = stationProfiles)
         }
@@ -355,11 +389,17 @@ internal class MapSurface(
         refreshRoute()
         val trails = data.trails
         val places = data.places
+        val selected = data.selectedPlace
+        val platform = data.platform
         shape(TRAILS, trails, trails.isEmpty()) { trailShapes(trails) }
-        shape(PLACES, places, places.isEmpty()) { placeShapes(places) }
+        shape(PLACES, places to selected, places.isEmpty() && selected == null) { placeShapes(places, selected) }
+        shape(BOARD_PLATFORM, platform ?: Unit, platform == null) {
+            val index = platformIndex(context.applicationContext)
+            if (index == null || platform == null) Shapes() else platformHighlight(index, platform)
+        }
     }
 
-    private fun shape(name: String, key: Any, empty: Boolean, build: () -> Shapes) {
+    private fun shape(name: String, key: Any, empty: Boolean, build: suspend () -> Shapes) {
         if (shapeKeys[name] == key) return
         shapeKeys[name] = key
         shapeJobs.remove(name)?.cancel()
@@ -371,12 +411,36 @@ internal class MapSurface(
         }
         shapeJobs[name] = scope.launch {
             val data = withContext(Dispatchers.Default) { build() }
-            shapes[name] = data
+            if (data.icons.isNotEmpty()) installPins(data.icons)
+            val old = shapes.put(name, data)
             shapeJobs.remove(name)
-            updateSource(name, data.json)
+            if (old?.json != data.json) updateSource(name, data.json)
             if (name == ROUTE) stations?.setWalks(data.walks)
             applyCamera()
         }
+    }
+
+    private suspend fun installPins(icons: Map<String, Place>) {
+        val missing = icons.filterKeys { it !in pinImages }
+        if (missing.isEmpty()) return
+        val rendered = withContext(Dispatchers.Default) {
+            val images = HashMap<String, Bitmap>()
+            for ((key, place) in missing) {
+                // 96 @ 3x stays crisp up to the selected size. A malformed icon can fall
+                // back to the circle under it without losing the rest of the pins.
+                val icon = try {
+                    communityPinBitmap(place, 96)
+                } catch (_: IllegalArgumentException) {
+                    null
+                } ?: continue
+                icon.density = 480
+                images[key] = icon
+            }
+            images
+        }
+        if (rendered.isEmpty()) return
+        pinImages.putAll(rendered)
+        style?.addImages(rendered)
     }
 
     private fun updateSource(name: String, data: String) {
@@ -450,7 +514,7 @@ internal class MapSurface(
             val radius = 12 * dp
             val hits = controller.queryRenderedFeatures(
                 RectF(at.x - radius, at.y - radius, at.x + radius, at.y + radius),
-                "place-dot", "route-stops", "platform-dot",
+                "board-platform", "place-dot", "route-stops", "platform-dot",
             )
             val near = hits.minByOrNull { distance(controller, it, at) }
             if (near != null && select(near)) return
@@ -468,8 +532,9 @@ internal class MapSurface(
         when {
             feature.hasProperty("index") -> {
                 val index = feature.getNumberProperty("index").toInt()
-                val place = frame.places.getOrNull(index) ?: return false
-                if (shapeJobs.containsKey(PLACES) || feature.getStringProperty("name") != place.name) return false
+                val place = (if (index == -1) frame.selectedPlace else frame.places.getOrNull(index)) ?: return false
+                if (shapeJobs.containsKey(PLACES) || feature.getStringProperty("name") != place.name ||
+                    feature.getStringProperty("id") != place.id) return false
                 frame.onPlace(place)
             }
             feature.hasProperty("edge") -> {
@@ -563,12 +628,15 @@ internal class MapSurface(
     override fun onLowMemory() {
         if (!released) {
             stations?.trim()
+            tunnels?.clear()
             mapView.onLowMemory()
         }
     }
 
     private fun pauseMap() {
         if (!resumed) return
+        // A full-screen panel may remove the view midway through a gesture, before idle.
+        if (width > 0 && height > 0) map?.let { camera.save(it.cameraPosition) }
         resumed = false
         markers.running = false
         mapView.onPause()
@@ -578,6 +646,7 @@ internal class MapSurface(
         pauseMap()
         if (!started) return
         started = false
+        tunnels?.cancel()
         mapView.onStop()
         if (!installing) {
             loadingStyle?.cancel()
@@ -598,6 +667,7 @@ internal class MapSurface(
         stations?.trim()
         map = null
         style = null
+        pinImages.clear()
         mapView.onDestroy()
     }
 }

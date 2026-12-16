@@ -50,12 +50,23 @@ internal fun cameraInsets(
     return intArrayOf(left.roundToInt(), (head * scale).roundToInt(), left.roundToInt(), (foot * scale).roundToInt())
 }
 
+/** Saved target coordinates are relative to the padded map centre. Restore the same alignment
+ * on return, clamping a tall portrait panel when the window is now in landscape. */
+internal fun restoredInsets(padding: DoubleArray?, width: Int, height: Int): DoubleArray? {
+    if (padding == null || padding.size != 4 || padding.any { !it.isFinite() || it < 0.0 }) return null
+    if (width <= 0 || height <= 0) return null
+    val x = min(1.0, width * 0.78 / max(1.0, padding[0] + padding[2]))
+    val y = min(1.0, height * 0.78 / max(1.0, padding[1] + padding[3]))
+    return doubleArrayOf(padding[0] * x, padding[1] * y, padding[2] * x, padding[3] * y)
+}
+
 internal class CameraState(private val saved: Bundle) {
-    fun initial(): CameraPosition = CameraPosition.Builder()
+    fun initial(width: Int, height: Int): CameraPosition = CameraPosition.Builder()
         .target(LatLng(saved.getDouble("lat", 46.9480), saved.getDouble("lon", 7.4474)))
         .zoom(saved.getDouble("zoom", 13.0))
         .tilt(saved.getDouble("pitch", 0.0))
         .bearing(saved.getDouble("bearing", 0.0))
+        .padding(restoredInsets(saved.getDoubleArray("insets"), width, height))
         .build()
 
     fun save(position: CameraPosition) {
@@ -65,6 +76,7 @@ internal class CameraState(private val saved: Bundle) {
         saved.putDouble("zoom", position.zoom)
         saved.putDouble("pitch", position.tilt)
         saved.putDouble("bearing", position.bearing)
+        saved.putDoubleArray("insets", position.padding?.copyOf())
     }
 
     fun pending(request: MapCamera) = !saved.containsKey("command") || request.id != saved.getLong("command")

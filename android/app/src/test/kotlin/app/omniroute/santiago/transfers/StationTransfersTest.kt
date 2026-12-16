@@ -1,0 +1,280 @@
+package app.omniroute.santiago.transfers
+
+import app.omniroute.santiago.journeys.T
+import app.omniroute.santiago.journeys.confirmedStepFree
+import app.omniroute.santiago.journeys.hasStairs
+import app.omniroute.santiago.journeys.missed
+import app.omniroute.santiago.journeys.offer
+import app.omniroute.santiago.journeys.parts
+import app.omniroute.santiago.journeys.preferredJourney
+import app.omniroute.santiago.journeys.preparePlan
+import app.omniroute.santiago.journeys.ride
+import app.omniroute.santiago.journeys.transfers
+import app.omniroute.santiago.journeys.trip
+import app.omniroute.santiago.journeys.walk
+import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.decodePath
+import app.omniroute.santiago.stations.Station3D
+import app.omniroute.santiago.stations.StationFixture
+import app.omniroute.santiago.stations.StationScript
+import kante.v1.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.IOException
+import java.time.Instant
+
+/** Real StationRouter on the station used in the web and native router tests. */
+class StationTransfersTest {
+    private val model = Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT))
+    private val plain = PlanOptions.getDefaultInstance()
+    private val stepFree = PlanOptions.newBuilder().setStairs(Stairs.STAIRS_NEVER)
+        .setTransferMarginS(60).build()
+    private val rail = "0000001"
+    private val bus = "0000002"
+    private val keys = mapOf(rail to model.key, bus to model.key)
+    private val stations = StationTransfers(keys) { model }
+
+    private fun point(node: Int): Coord {
+        val (lat, lon) = model.toLatLng(model.graph.nodes[node].xy)
+        return coord(lat, lon)
+    }
+
+    private fun quay(label: String, id: String = rail, sector: String = ""): Quay =
+        Quay.newBuilder().setLabel(label).setId("$id-$label").setStationId(id)
+            .setStationName("Sample station").setSectors(sector)
+            .setPos(point(when (label) { "3" -> 7; "A" -> 1; else -> 10 })).build()
+
+    private fun Quay.end() = WalkPoint.newBuilder().setName(stationName).setQuay(this).setPos(pos)
+
+    private fun arrival(at: Quay) = ride("first", 0, 300) { setTo(to.toBuilder().setQuay(at)) }
+    private fun departure(at: Quay, gap: Int = 300) =
+        ride("second", 300 + gap, 1200) { setFrom(from.toBuilder().setQuay(at)) }
+
+    private fun change(
+        a: Quay = quay("3"), b: Quay = quay("1"), gap: Int = 300, seconds: Int = 12,
+    ): Journey = trip("change", arrival(a), walk(300, seconds) {
+        setFrom(a.end()).setTo(b.end()).setOfficialMinS(90)
+            .setApproximate(true).setApproxStart(1).setGeometry("old")
+            .setClosedM(2).setStepFree(true).setStairsUp(21)
+            .addSteps(WalkStep.newBuilder().setText("Old directions"))
+            .addCovered(Covered.newBuilder().setFrom(0).setTo(17))
+    }, departure(b, gap))
+
+    @Test fun changeUsesMeasuredPathAndKeptTimetable() = runBlocking {
+        val input = change()
+        val result = stations.refine(input, plain)
+        val w = result.getLegs(1).walk
+        assertEquals(50, w.durationS)
+        assertEquals(T + 300, w.dep)
+        assertEquals(T + 350, w.arr)
+        assertEquals(250, w.slackS)
+        assertEquals(90, w.officialMinS)
+        assertEquals(50, result.walkS)
+        assertEquals(w.distanceM, result.walkM)
+        assertEquals(input.durationS, result.durationS)
+        assertEquals(input.getLegs(0), result.getLegs(0))
+        assertEquals(input.getLegs(2), result.getLegs(2))
+        assertEquals(input.id, result.id)
+        val vertices = decodePath(w.geometry)
+        assertEquals(listOf(7, 4, 5, 6, 10).map(::point), vertices)
+        assertEquals(listOf(0f, -1f, -1f, -1f, 0f), w.levelsList.map { it.level })
+        assertEquals(vertices.lastIndex, w.network.to)
+        assertTrue(w.stepsList.all { it.from in vertices.indices && it.to in it.from..vertices.lastIndex })
+        assertEquals(WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN, w.getSteps(0).kind)
+        assertTrue(w.hasStairs)
+        assertFalse(w.confirmedStepFree)
+        assertEquals(0, w.stairsUp) // The model supplies no count of individual steps.
+        assertEquals(5, w.climbM)
+        assertEquals(5, w.descentM)
+        assertFalse(w.approximate || w.hasApproxStart() || w.hasApproxEnd())
+        assertEquals(0, w.coveredCount)
+        assertEquals(0, w.closedM)
+        assertSame(result, stations.refine(result, plain))
+    }
+
+    @Test fun stepFreeRetimesTheLiftAndSeparatesActualFromRequestedMargin() = runBlocking {
+        val result = stations.refine(change(gap = 142), stepFree)
+        val w = result.getLegs(1).walk
+        assertEquals(102, w.durationS)
+        assertTrue(w.confirmedStepFree)
+        assertEquals(1, w.lifts)
+        assertEquals(WalkStepKind.WALK_STEP_KIND_LIFT, w.getSteps(0).kind)
+        assertEquals(WalkStepKind.WALK_STEP_KIND_RAMP_UP, w.getSteps(2).kind)
+        assertEquals("Take the lift down to the underpass", w.getSteps(0).text)
+        val line = decodePath(w.geometry)
+        assertEquals(line.first(), line[1]) // same XY, distinct floors
+        assertEquals(-1f, w.getLevels(1).level)
+        assertEquals(-.5f, w.getLevels(5).level)
+        assertEquals(40, transfers(result.parts()).single().spare)
+        assertEquals(-20, w.slackS)
+        assertFalse(result.missed)
+        assertEquals(AlertKind.ALERT_KIND_TIGHT_CHANGE, result.alertsList.single().kind)
+        assertEquals(0, w.descentM) // in the lift
+    }
+
+    @Test fun unsupportedWheelchairPathNeverReplacesTheEngineWalk() = runBlocking {
+        // In the fixture the only route without steps has a slope marked too steep.
+        val input = change()
+        assertSame(input, stations.refine(input, stepFree.toBuilder().setWheelchair(true).build()))
+    }
+
+    @Test fun preferCatchableJourneyAfterLongerLiftWalk() = runBlocking {
+        val missed = change(gap = 75)
+        val other = trip("other", ride("direct", 30, 1420))
+        val input = offer(missed, other).toBuilder().setEarlier("back").setLater("next").build()
+        val rows = stations.refine(input, stepFree)
+        assertTrue(rows.getJourneys(0).missed)
+        assertEquals(-27, transfers(rows.getJourneys(0).parts()).single().spare)
+        assertEquals(other, preferredJourney(rows))
+        val prepared = preparePlan(rows, PlanRequest.newBuilder().setOptions(stepFree).build(), false)
+        assertEquals(listOf(other), prepared.journeysList)
+        assertEquals("back", prepared.earlier)
+        assertEquals("next", prepared.later)
+    }
+
+    @Test fun alertRefreshDoesNotRemoveUnrelatedAdvisories() = runBlocking {
+        fun alert(kind: AlertKind, text: String) = JourneyAlert.newBuilder().setKind(kind).setText(text).setLeg(1)
+        val original = change().toBuilder()
+            .addAlerts(alert(AlertKind.ALERT_KIND_OTHER, "Check the station notice"))
+            .addAlerts(alert(AlertKind.ALERT_KIND_OTHER, "Walking time for the change at Bern is estimated (path not mapped)"))
+            .addAlerts(alert(AlertKind.ALERT_KIND_MISSED_CONNECTION, "Missed"))
+            .addAlerts(alert(AlertKind.ALERT_KIND_TIGHT_CHANGE, "Tight"))
+            .addAlerts(alert(AlertKind.ALERT_KIND_DELAY, "Late").setLeg(0)).build()
+        val result = stations.refine(original, plain)
+        assertEquals(listOf("Check the station notice", "Late"), result.alertsList.map { it.text })
+    }
+
+    @Test fun actualTimeChangesWithLivePlatformAndDeparture() = runBlocking {
+        val first = stations.refine(change(gap = 35), plain)
+        assertTrue(first.missed)
+        val different = first.toBuilder().setLegs(2, departure(quay("A", bus), 500)).build()
+        val result = stations.refine(different, plain)
+        val path = result.getLegs(1).walk
+        assertEquals("A", path.to.quay.label)
+        assertEquals(bus, path.to.quay.stationId)
+        assertNotEquals(first.getLegs(1).walk.geometry, path.geometry)
+        assertEquals("Bay A", path.stepsList.last().text)
+        assertEquals(500 - path.durationS, path.slackS)
+        assertFalse(result.missed)
+    }
+
+    @Test fun unachievableStepFreeMoveDoesNotOfferStairsOrOldPlatform() = runBlocking {
+        val first = stations.refine(change(), stepFree)
+        // The fixture's bay A only has a staircase down from the station square.
+        val different = first.toBuilder().setLegs(2, departure(quay("A", bus), 500)).build()
+        val result = stations.refine(different, stepFree)
+        assertTrue(result.getLegs(1).walk.directionsUnavailable)
+        assertEquals(PLATFORM_CHANGED, result.alertsList.single().text)
+    }
+
+    @Test fun liveMoveOffTheGraphCannotRetainOldDirections() = runBlocking {
+        val first = stations.refine(change(), plain)
+        val shifted = first.toBuilder().setLegs(2, departure(quay("X", "9999999"))).build()
+        val result = stations.refine(shifted, plain)
+        val path = result.getLegs(1).walk
+        assertEquals("X", path.to.quay.label)
+        assertTrue(path.directionsUnavailable)
+        assertFalse(path.stepFree || path.hasSlackS() || path.hasOfficialMinS() || path.hasNetwork())
+        assertEquals(0, path.levelsCount)
+        assertEquals(PLATFORM_CHANGED, result.alertsList.single().text)
+        assertTrue(transfers(result.parts()).single().missingPath)
+        assertSame(result, stations.refine(result, plain))
+        val restored = stations.refine(result.toBuilder().setLegs(2, departure(quay("1"))).build(), plain)
+        assertEquals(first, restored.toBuilder().setLegs(1, restored.getLegs(1).toBuilder()
+            .setWalk(restored.getLegs(1).walk.toBuilder().setOfficialMinS(90))).build())
+    }
+
+    @Test fun sameGraphSupportsRailToBusButNeverSimilarNamesElsewhere() = runBlocking {
+        val result = stations.refine(change(b = quay("A", bus)), plain)
+        assertEquals("Bay A", result.getLegs(1).walk.stepsList.last().text)
+        val foreign = change(b = quay("A", "9999999"))
+        assertSame(foreign, stations.refine(foreign, plain))
+        val wrongUic = change(b = quay("A", rail))
+        assertSame(wrongUic, stations.refine(wrongUic, plain))
+    }
+
+    @Test fun actualSectorChangesDurationAndDirection() = runBlocking {
+        val b = stations.refine(change(b = quay("1", sector = "B")), plain)
+        val c = stations.refine(change(b = quay("1", sector = "C")), plain)
+        assertEquals(57, b.walkS)
+        assertEquals(73, c.walkS)
+        assertEquals("Platform 1, sector C", c.getLegs(1).walk.stepsList.last().text)
+    }
+
+    @Test fun anOmittedPlatformTransferIsInsertedWithoutDroppingOrMisplacingAlerts() = runBlocking {
+        val input = trip("no-walk", arrival(quay("3")), departure(quay("1"))).toBuilder()
+            .addAlerts(JourneyAlert.newBuilder().setLeg(1).setKind(AlertKind.ALERT_KIND_DELAY).setText("Late")).build()
+        val output = stations.refine(input, plain)
+        assertEquals(3, output.legsCount)
+        assertEquals(2, output.alertsList.single().leg)
+        assertEquals(50, output.getLegs(1).walk.durationS)
+        assertSame(output, stations.refine(output, plain))
+        val through = input.toBuilder().setLegs(1, Leg.newBuilder()
+            .setRide(input.getLegs(1).ride.toBuilder().setStayOnBoard(true))).build()
+        assertSame(through, stations.refine(through, plain))
+    }
+
+    @Test fun useKnownEntranceAndRetainTimeAtFirstPlatform() = runBlocking {
+        val square = WalkPoint.newBuilder().setName("Station square").setPos(point(0))
+        val input = trip("access", walk(140, 100, WalkKind.WALK_KIND_ACCESS) {
+            setFrom(square).setTo(quay("1").end())
+        }, departure(quay("1"), 0))
+        val output = stations.refine(input, plain)
+        assertEquals(59, output.walkS)
+        assertEquals(T + 240 - 59, output.dep)
+        assertEquals(60, output.getLegs(0).walk.slackS)
+        assertEquals(output.arr - output.dep, output.durationS)
+        assertEquals(point(0), decodePath(output.getLegs(0).walk.geometry).first())
+    }
+
+    @Test fun lastWalkAffectsJourneyArrivalButUnmappedExitStaysAsPlanned() = runBlocking {
+        val end = WalkPoint.newBuilder().setName("Square").setPos(point(0))
+        val old = trip("egress", arrival(quay("1")), walk(300, 120, WalkKind.WALK_KIND_EGRESS) {
+            setFrom(quay("1").end()).setTo(end)
+        })
+        val output = stations.refine(old, plain)
+        assertNotEquals(old.arr, output.arr)
+        assertEquals(T + 300 + output.walkS, output.arr)
+        assertEquals(point(0), decodePath(output.getLegs(1).walk.geometry).last())
+        val far = old.toBuilder().setLegs(1, walk(300, 120, WalkKind.WALK_KIND_EGRESS) {
+            setFrom(quay("1").end()).setTo(end.setPos(coord(46.949, 7.441)))
+        }).build()
+        assertSame(far, stations.refine(far, plain))
+    }
+
+    @Test fun invalidGraphsMissingAssetsAndCancelledJobs() = runBlocking {
+        val original = change()
+        for (loader in listOf<suspend (String) -> Station3D.Model?>(
+            { null }, { throw IOException() }, { model.copy(levels = emptyList()) },
+            { model.copy(levels = model.levels.filterNot { it.id < 0.0 }) }, { model.copy(key = "other") },
+        )) assertSame(original, StationTransfers(keys, loader).refine(original, plain))
+        assertThrows(CancellationException::class.java) {
+            runBlocking { StationTransfers(keys) { throw CancellationException() }.refine(original, plain) }
+        }
+        Unit
+    }
+
+    @Test fun noPlatformNoGraphAndSamePlatformPreserveOriginal() = runBlocking {
+        for (input in listOf(change(b = quay("–")), change(b = quay("3")), change(b = quay("99")))) {
+            assertSame(input, stations.refine(input, plain))
+        }
+        val direct = trip("street", walk(10, 120, WalkKind.WALK_KIND_DIRECT))
+        assertSame(direct, stations.refine(direct, plain))
+    }
+
+    @Test fun closuresUseTheLocalTravelDayAndRoutingSettings() {
+        val x = stepFree.toBuilder().setEscalators(false).setWalkSpeed(1f).setWheelchair(true).build()
+        val p = x.stationPrefs(Instant.parse("2026-12-08T23:30:00Z").epochSecond.toInt())
+        assertEquals("2026-12-09", p.day)
+        assertEquals(3.6, p.walkKmh, .001)
+        assertTrue(p.stepFree && p.noEscalators && p.wheelchair)
+        assertFalse(plain.stationPrefs(T).noEscalators)
+    }
+
+    @Test fun geometryRoundTripPreservesRepeatedPointsAndSignedDeltas() {
+        val vertices = listOf(coord(46.951, 7.44), point(3), point(4), point(4), coord(-42.0, 172.03), coord(20.0, -166.0))
+        assertEquals(vertices, decodePath(encodePath(vertices)))
+    }
+}

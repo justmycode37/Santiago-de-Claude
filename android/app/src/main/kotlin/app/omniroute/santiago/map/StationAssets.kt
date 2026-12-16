@@ -115,7 +115,6 @@ internal class StationAssets(
         val uics = mutableSetOf<String>()
         val levels = mutableMapOf<Double, Double>()
         if (!rail) {
-            geometry.interior(model)
             model.optJSONArray("attribution")?.strings()?.forEach { credits.add(it) }
             byUic?.let { index -> for (uic in index.keys()) if (index.optString(uic) == key) uics.add(uic) }
             model.optJSONArray("levels")?.let { table ->
@@ -126,6 +125,7 @@ internal class StationAssets(
                     if (level.isFinite() && height in -500.0..500.0) levels[level] = height
                 }
             }
+            geometry.interior(model, levels)
         }
         // The curated Bern roofs already cover the corresponding exterior pack. Do not draw
         // both versions: they have different survey resolutions and form a visible double edge.
@@ -163,14 +163,14 @@ internal class StationAssets(
     }
 }
 
-private fun JSONArray.strings() = List(length()) { getString(it) }
+private fun JSONArray.strings() = List(length()) { opt(it) as? String }.filterNotNull()
 
 private fun JSONArray.vertex(z: Double? = null) =
     StationPoint(getDouble(0), getDouble(1), z ?: getDouble(2))
 
 private fun JSONArray.line(z: Double? = null) = List(length()) { getJSONArray(it).vertex(z) }
 
-private fun StationMeshBuilder.interior(model: JSONObject) {
+private fun StationMeshBuilder.interior(model: JSONObject, levels: Map<Double, Double>) {
     model.optJSONArray("slabs")?.let { slabs ->
         for (i in 0 until slabs.length()) {
             val item = slabs.getJSONObject(i)
@@ -185,6 +185,44 @@ private fun StationMeshBuilder.interior(model: JSONObject) {
             val wall = walls.getJSONObject(i)
             if (wall.optString("kind") != "wall" || !wall.has("z")) continue
             path(wall.getJSONArray("line").line(wall.getDouble("z")), connector = false)
+        }
+    }
+    // Like ghost-geometry.ts, keep only rooms large enough to read at a walking zoom.
+    // Cadastral walls carry a floor key rather than an elevation. Use only resolved floors.
+    model.optJSONArray("rooms")?.let { rooms ->
+        for (i in 0 until rooms.length()) {
+            val room = rooms.getJSONObject(i)
+            val z = room.optDouble("z", Double.NaN)
+            if (!z.isFinite()) continue
+            val ring = room.optJSONArray("ring")?.line(z) ?: continue
+            if (ring.size < 3) continue
+            var area = 0.0
+            var a = ring.last()
+            for (b in ring) {
+                area += a.x * b.y - b.x * a.y
+                a = b
+            }
+            if (abs(area) >= 30.0) path(ring + ring.first(), connector = false)
+        }
+    }
+    val survey = model.optJSONObject("av")
+    survey?.optJSONArray("walls")?.let { walls ->
+        for (i in 0 until walls.length()) {
+            val wall = walls.getJSONObject(i)
+            val z = levels[wall.optDouble("level", Double.NaN)] ?: continue
+            path(wall.getJSONArray("line").line(z), connector = false)
+        }
+    }
+    survey?.optJSONArray("pillars")?.let { pillars ->
+        for (i in 0 until pillars.length()) {
+            val pillar = pillars.getJSONObject(i)
+            val z = levels[pillar.optDouble("level", Double.NaN)] ?: continue
+            val top = pillar.optDouble("top", Double.NaN)
+            if (!top.isFinite() || top <= z) continue
+            val ring = pillar.optJSONArray("ring")?.line(z)?.distinct() ?: continue
+            if (ring.size < 3) continue
+            val base = StationPoint(ring.sumOf { it.x } / ring.size, ring.sumOf { it.y } / ring.size, z)
+            path(listOf(base, base.copy(z = top)), connector = false)
         }
     }
     model.optJSONArray("connectors")?.let { links ->

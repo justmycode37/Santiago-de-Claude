@@ -4,6 +4,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,13 +43,20 @@ class MapStylesTest {
             assertTrue(base.getJSONArray("tiles").getString(0).endsWith("/{z}/{x}/{y}.pbf"))
             assertEquals(14, base.getInt("maxzoom"))
             assertEquals("https://example.org/tiles.json", sources.getJSONObject("relief_v1.0.0").getString("url"))
-            for (id in listOf(ROUTE, PLACES, PLATFORMS, TRAILS)) {
+            for (id in listOf(ROUTE, PLACES, PLATFORMS, BOARD_PLATFORM, TRAILS, ROAD_PORTALS)) {
                 val source = sources.getJSONObject(id)
                 assertEquals("geojson", source.getString("type"))
                 assertEquals(0, source.getJSONObject("data").getJSONArray("features").length())
             }
             val layers = style.layers()
+            assertEquals(14, layers.getValue("road-portal").getInt("minzoom"))
+            assertEquals(ROUTE, layers.getValue("ride-tunnel").getString("source"))
+            assertTrue(layers.getValue("ride-tunnel").getJSONObject("paint").has("line-dasharray"))
+            assertEquals(PLACES, layers.getValue("community-pin").getString("source"))
+            assertEquals("icon", layers.getValue("community-pin").getJSONObject("layout")
+                .getJSONArray("icon-image").getString(1))
             val order = layers.keys.toList()
+            assertTrue(order.indexOf("board-platform") > order.indexOf("platform-ref"))
             assertTrue(order.indexOf("road_fill") < order.indexOf("ride-line"))
             assertTrue(order.indexOf("ride-line") < order.indexOf("name"))
             assertTrue(order.indexOf("name") < order.indexOf("route-platform"))
@@ -99,6 +107,17 @@ class MapStylesTest {
         val satellite = JSONObject(MapStyles.prepare(sample, BaseMap.AERIAL))
         assertFalse(satellite.getJSONObject("sources").has(RELIEF))
         assertFalse(satellite.layers().containsKey(RELIEF))
+    }
+
+    @Test fun restoredPaddingKeepsTheTargetAlignedAndFitsTheNewWindow() {
+        val portrait = doubleArrayOf(64.0, 250.0, 64.0, 720.0)
+        assertArrayEquals(portrait, restoredInsets(portrait, 1080, 1920), 0.0001)
+        val landscape = restoredInsets(portrait, 1920, 800)!!
+        assertEquals(624.0, landscape[1] + landscape[3], 0.0001)
+        assertEquals(portrait[1] / portrait[3], landscape[1] / landscape[3], 0.0001)
+        assertNull(restoredInsets(doubleArrayOf(0.0, 2.0), 1080, 1920))
+        assertNull(restoredInsets(doubleArrayOf(0.0, 0.0, Double.NaN, 0.0), 1080, 1920))
+        assertNull(restoredInsets(null, 1080, 1920))
     }
 
     @Test fun landscapeAndTallSheetsAlwaysLeaveRoomForTheCamera() {

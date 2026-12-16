@@ -20,9 +20,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +58,22 @@ data class MapCamera(
     val fit: Boolean = false,
     val animate: Boolean = true,
 )
+
+/**
+ * Hoist above full-screen panels. Contains only coordinates and a command id, never a Context,
+ * lifecycle owner or MapView. Rotation and process recreation use the same saved snapshot.
+ */
+@Stable
+class SantiagoMapState internal constructor(internal val snapshot: Bundle)
+
+private val cameraSaver = Saver<SantiagoMapState, Bundle>(
+    save = { it.snapshot },
+    restore = { SantiagoMapState(it) },
+)
+
+@Composable
+fun rememberSantiagoMapState(): SantiagoMapState =
+    rememberSaveable(saver = cameraSaver) { SantiagoMapState(Bundle()) }
 
 /**
  * Native swisstopo map. The caller owns observation and permissions, including the vehicle
@@ -98,27 +117,34 @@ fun SantiagoMap(
     hiking: Boolean = false,
     stations3d: Boolean = true,
     relief: Boolean = true,
+    selectedPlace: Place? = null,
+    state: SantiagoMapState = rememberSantiagoMapState(),
+    platformStationId: String? = null,
+    selectedPlatform: String? = null,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val snapshot = rememberSaveable { Bundle() }
     var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
     val description = tr("Map")
     val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"), tr("Stop"))
+    val platform = if (platformStationId.isNullOrBlank() || selectedPlatform.isNullOrBlank()) null
+        else PlatformSelection(platformStationId, selectedPlatform.trim())
     val frame = MapFrame(
         dark, satellite, origin, destination, RouteInput(journey, trip, dark, activeLeg, labels),
-        userLocation, heading, vehicles, places, camera, topInset, bottomInset, trails, vehicleTime,
+        userLocation, heading, vehicles, places, selectedPlace, platform, camera, topInset, bottomInset, trails, vehicleTime,
         rotateGestures, buildings, hiking, stations3d, relief, accuracy, tr("Could not load the map. Check your connection."),
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
         onCameraChanged, onPlatform, onPinMove, { stationCredits = it },
     )
     Box(modifier) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize().semantics { contentDescription = description },
-            factory = { MapSurface(it, snapshot, frame) },
-            onReset = null,
-            onRelease = { it.release() },
-            update = { it.bind(lifecycle, frame) },
-        )
+        key(state) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize().semantics { contentDescription = description },
+                factory = { MapSurface(it, state.snapshot, frame) },
+                onReset = null,
+                onRelease = { it.release() },
+                update = { it.bind(lifecycle, frame) },
+            )
+        }
         if (showAttribution) {
             val systemBottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
             MapAttribution(
@@ -194,6 +220,8 @@ internal class MapFrame(
     val heading: Float?,
     val vehicles: List<Vehicle>,
     val places: List<Place>,
+    val selectedPlace: Place?,
+    val platform: PlatformSelection?,
     val camera: MapCamera?,
     val topInset: Dp,
     val bottomInset: Dp,

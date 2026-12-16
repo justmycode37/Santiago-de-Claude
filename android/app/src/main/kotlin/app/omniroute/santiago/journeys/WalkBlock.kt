@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.stations.stationKey
+import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertSeverity
 import kante.v1.JourneyAlert
@@ -36,7 +37,10 @@ internal fun formatLevel(level: Float): String =
 
 internal val Walk.uncertain: Boolean get() = approximate || hasApproxStart() || hasApproxEnd() ||
     unmappedLevelChanges > 0 || noStepFreeDoor
-internal val Walk.confirmedStepFree: Boolean get() = stepFree && !uncertain && stairsUp == 0 && stairsDown == 0
+internal val Walk.hasStairs: Boolean get() = stairsUp > 0 || stairsDown > 0 || stepsList.any {
+    it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_UP || it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN
+}
+internal val Walk.confirmedStepFree: Boolean get() = stepFree && !uncertain && !hasStairs && escalators == 0
 
 @Composable
 private fun walkFeatures(walk: Walk, stepFree: Boolean): String {
@@ -46,6 +50,7 @@ private fun walkFeatures(walk: Walk, stepFree: Boolean): String {
     if (walk.descentM > 0) items.add("↓ " + walk.descentM + " m")
     if (walk.stairsUp > 0) items.add(phrase(if (walk.stairsUp == 1) "{1} step up" else "{1} steps up", walk.stairsUp))
     if (walk.stairsDown > 0) items.add(phrase(if (walk.stairsDown == 1) "{1} step down" else "{1} steps down", walk.stairsDown))
+    if (walk.stairsUp == 0 && walk.stairsDown == 0 && walk.hasStairs) items.add(tr("Stairs"))
     if (walk.escalators > 0) items.add(if (walk.escalators == 1) tr("an escalator") else phrase("{1} escalators", walk.escalators))
     if (walk.lifts > 0) items.add(if (walk.lifts == 1) tr("Lift") else phrase("{1} lifts", walk.lifts))
     if (walk.confirmedStepFree && (stepFree || walk.lifts + walk.escalators > 0)) items.add(tr("Step-free"))
@@ -107,6 +112,13 @@ internal fun WalkBlock(
     val direct = walk.kind == WalkKind.WALK_KIND_DIRECT
     val colors = MaterialTheme.colorScheme
     val muted = colors.onSurfaceVariant
+    if (walk.directionsUnavailable) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+            Notice(tr("Walking directions unavailable"))
+            for (alert in warnings) Notice(tr(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
+        }
+        return
+    }
     val target = end.ifBlank {
         val name = next?.from?.quay?.stationName ?: walk.to.name
         val platform = next?.from?.let { platformName(it.quay) }.orEmpty()
@@ -138,7 +150,9 @@ internal fun WalkBlock(
         if (long) Notice(tr("Longer than your maximum walk"))
         if (walk.approximate) Notice(tr("— the walk is estimated").removePrefix("— "))
         if (walk.closedM > 0) Notice(tr("Closed") + " · " + distance(walk.closedM), severe = true)
-        if (stepFree && walk.uncertain) {
+        if (stepFree && (walk.hasStairs || walk.escalators > 0)) {
+            Notice(tr("This walk includes stairs or escalators"), severe = true)
+        } else if (stepFree && walk.uncertain) {
             Notice(tr(if (walk.noStepFreeDoor) "No step-free entrance is mapped for this building"
                 else "Step-free access not checked: part of this walk is not mapped"))
         }
@@ -212,7 +226,8 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
             Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
             Text(exactDuration(change.gap), style = MaterialTheme.typography.labelLarge)
         }
-        if (slack < 0) Notice(spare, severe = true)
+        if (change.missingPath) Unit // The walk below explains that its time is not known.
+        else if (slack < 0) Notice(spare, severe = true)
         else if (slack < maxOf(120, transferMarginS)) {
             val short = if (slack < transferMarginS)
                 " " + phrase("— less than your {1} min extra change time", (transferMarginS + 59) / 60) else ""
@@ -222,7 +237,7 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
         if (change.officialSeconds != null && change.gap < change.officialSeconds) {
             Notice(phrase("Shorter than the official {1} min change time here", (change.officialSeconds + 59) / 60))
         }
-        if (wait != null && wait.seconds >= 120) Text(waitMessage(wait),
+        if (!change.missingPath && wait != null && wait.seconds >= 120) Text(waitMessage(wait),
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         if (sameStation && !samePoint && actions.onStationWalk != null &&
             before.label.isNotEmpty() && after.label.isNotEmpty()) {

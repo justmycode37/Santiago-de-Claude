@@ -111,10 +111,12 @@ class StationMeshTest {
         assertTrue(station.triangles.size > 1_000)
         assertTrue(station.plates.any { it.z < 0 } && station.plates.any { it.z > 0 })
         assertTrue(station.links.isNotEmpty())
+        assertTrue(station.walls.isNotEmpty())
         assertTrue(station.credits.any { it.contains("Bern") })
         val hb = assets.load("zurich")!!
         assertTrue(hb.plates.map { it.z }.distinct().size >= 3)
         assertTrue(hb.roofSamples.isNotEmpty())
+        assertTrue(hb.walls.isNotEmpty())
         val layout = assets.load("rail-8501110")!!
         assertNull(layout.profile)
         assertTrue(layout.triangles.isNotEmpty())

@@ -81,6 +81,23 @@ internal class StationViewState(
 
     /** The platform refs of a platform tapped in the view, waiting for "Start here" / "Go here". */
     var tapped by mutableStateOf<List<String>?>(null)
+    /** Where the view was tapped (any walkable surface), for "I am here"; cleared with [tapped]. */
+    var tappedAt by mutableStateOf<StationPick.Hit?>(null)
+    /** "I am here" placed by a tap: shown as the puck until a real position takes over (the screen decides). */
+    var placedHere by mutableStateOf<StationPoint.Coordinate?>(null)
+
+    /** Your train at its platform (from the caller's formation), or null when none is known or it cannot be placed. */
+    var train by mutableStateOf<StationTrain.Layout?>(null)
+    /** The next framing shows the train rather than the way (cleared by a step or a new walk). */
+    var frameOnTrain by mutableStateOf(false)
+
+    /** Frames your train at its platform. */
+    fun showTrain() {
+        if (train?.cars.isNullOrEmpty()) return
+        if (pov) setFirstPerson(false)
+        frameOnTrain = true
+        frameTick++
+    }
     /** What the view could not do (a shader the device does not compile); an English key, shown translated. */
     var glError by mutableStateOf<String?>(null)
     /** The view has drawn its first frame. */
@@ -147,6 +164,7 @@ internal class StationViewState(
 
     fun computeRoute() {
         pause()
+        frameOnTrain = false
         val m = loaded?.model
         val a = from
         val b = to
@@ -189,6 +207,7 @@ internal class StationViewState(
         pause()
         val r = route ?: return
         hereTracker.manual(nowMs)
+        frameOnTrain = false
         if (pov) { povJump(i ?: 0); return }
         step = i?.coerceIn(0, r.steps.size - 1)
         playTime = clock?.timeOfStep(step ?: 0) ?: 0.0
@@ -250,11 +269,28 @@ internal class StationViewState(
     fun tap(px: Float, py: Float, w: Float, h: Float): Boolean {
         val m = loaded?.model ?: return false
         val ray = StationPick.ray(camera, px, py, w, h)
-        val hit = StationPick.platform(m, ray, stretch.toDouble(), focus.second.toDouble()) ?: return false
-        val refs = StationPick.choosable(m, hit)
-        if (refs.isEmpty()) return false
+        val hit = StationPick.platform(m, ray, stretch.toDouble(), focus.second.toDouble())
+        val refs = hit?.let { StationPick.choosable(m, it) }.orEmpty()
+        val surface = if (pov) null else StationPick.surface(m, ray, stretch.toDouble(), focus.second.toDouble())
+        // the nearer of the two wins the place for "I am here"; a platform behind a floor still offers its refs
+        tappedAt = listOfNotNull(hit?.takeIf { refs.isNotEmpty() }, surface).minByOrNull { it.distance }
+        if (refs.isEmpty() && tappedAt == null) { tapped = null; return false }
         tapped = refs
         return true
+    }
+
+    /** Clears what the last tap offered. */
+    fun clearTap() { tapped = null; tappedAt = null }
+
+    /** "I am here" where the view was tapped: the puck goes there and the walk can start from it. */
+    fun placeHereAtTap(): StationPoint.Coordinate? {
+        val m = loaded?.model ?: return null
+        val h = tappedAt ?: return null
+        val (lat, lng) = m.toLatLng(XY(h.x, h.y))
+        val p = StationPoint.Coordinate(lat, lng, h.level)
+        placedHere = p
+        clearTap()
+        return p
     }
 
     /** Where you are now (null: not known); a fix on the way can set the step at hand, it never moves the camera. */

@@ -144,6 +144,29 @@ class MapGeometryTest {
         }
     }
 
+    @Test fun eventsAndPlacesUseTheirOwnGlyphsAndKeepTheSelectedPinAboveItsNeighbours() {
+        fun venue(id: String, icon: String, name: String) = Place.newBuilder().setId(id).setIcon(icon)
+            .setPos(start).setName(name).build()
+        val event = venue("ev:bern", "language", "A long translated title ".repeat(4))
+        val other = venue("ev:meet", "language", "German")
+        val tap = venue("pl:water:7440000:46950000", "drop", "Drinking fountain")
+        val normal = venue("st:Parentch:1:sloid:7000", "", "Bern")
+        val shapes = placeShapes(listOf(normal, event, tap, other), event)
+        val pins = shapes.features().map { it.properties() }
+        assertEquals(2, shapes.icons.size)
+        assertEquals("1", pins.first().getString("rank"))
+        assertEquals(1, pins.last().getInt("index"))
+        assertEquals("ev:bern", pins.last().getString("id"))
+        assertTrue(pins.last().getBoolean("selected"))
+        assertEquals(1, pins.count { it.getBoolean("selected") })
+        assertEquals(pins.last().getString("icon"), pins[2].getString("icon"))
+        assertTrue(pins.last().getString("label").endsWith("…"))
+        assertTrue(!pins[1].has("rank"))
+        val retained = placeShapes(emptyList(), tap).features().single().properties()
+        assertEquals(-1, retained.getInt("index"))
+        assertTrue(retained.getBoolean("selected"))
+    }
+
     @Test fun invalidOrCoincidentGeometryNeverMovesTheFitToNullIsland() {
         val invalid = Coord.getDefaultInstance()
         val places = listOf(Place.getDefaultInstance(), Place.newBuilder().setName("1").setPos(finish).build())

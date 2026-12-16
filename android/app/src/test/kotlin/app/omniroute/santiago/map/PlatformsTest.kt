@@ -85,6 +85,19 @@ class PlatformsTest {
         assertTrue(box.buffered().covers(box))
     }
 
+    @Test fun boardHighlightMatchesTheActualEdgeAcrossStationIdFormats() {
+        val data = Platforms.decode(pack())
+        fun features(station: String, ref: String) =
+            JSONObject(platformHighlight(data, PlatformSelection(station, ref)).json).getJSONArray("features")
+        val point = features("8503000", " 22 ").getJSONObject(0)
+        assertEquals("22", point.getJSONObject("properties").getString("ref"))
+        assertEquals("st:Parentch:1:sloid:3000", point.getJSONObject("properties").getString("stationId"))
+        assertEquals(1, features("st:Parentch:1:sloid:3000", "22").length())
+        assertEquals(0, features("8503002", "22").length())
+        assertEquals(0, features("8503000", "").length())
+        assertEquals(0, features("8503000", "2").length())
+    }
+
     @Test fun malformedOrTruncatedPackIsRejected() {
         val blob = pack()
         assertThrows(IllegalArgumentException::class.java) { Platforms.decode(blob.copyOf(blob.size - 1)) }

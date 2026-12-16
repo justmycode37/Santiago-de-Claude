@@ -1,0 +1,147 @@
+package app.omniroute.santiago.transfers
+
+import android.content.Context
+import app.omniroute.santiago.journeys.arrival
+import app.omniroute.santiago.journeys.departure
+import app.omniroute.santiago.stations.Station3D
+import app.omniroute.santiago.stations.StationCatalog
+import kante.v1.Journey
+import kante.v1.Leg
+import kante.v1.PlanOptions
+import kante.v1.PlanResponse
+import kante.v1.StopCall
+import kante.v1.Walk
+import kante.v1.WalkKind
+import kante.v1.WalkPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+/**
+ * Route before ranking the rows so that a walk to the lift counts against
+ * the same departure and change margin as in the opened journey. This is a
+ * core feature, independent of whether the 3D viewer is switched on.
+ */
+suspend fun refineTransfers(context: Context, plan: PlanResponse, options: PlanOptions): PlanResponse =
+    withContext(Dispatchers.Default) { stationTransfers(context).refine(plan, options) }
+
+/** Re-apply after updating a journey's live ride calls, including their quays. */
+suspend fun refineTransfers(context: Context, journey: Journey, options: PlanOptions): Journey =
+    withContext(Dispatchers.Default) { stationTransfers(context).refine(journey, options) }
+
+internal suspend fun stationTransfers(context: Context): StationTransfers {
+    val models = optionalModel { StationCatalog.index(context).byUic }.orEmpty()
+    return StationTransfers(models) { key -> StationCatalog.load(context, key).model }
+}
+
+// Missing or unreadable optional station assets must not lose a plan. A
+// cancelled search, on the other hand, must not publish its old answer.
+private suspend inline fun <T> optionalModel(block: () -> T): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    currentCoroutineContext().ensureActive()
+    null
+}
+
+internal class StationTransfers(
+    byUic: Map<String, String>,
+    load: suspend (String) -> Station3D.Model?,
+) {
+    private val paths = StationPaths(byUic, load)
+
+    suspend fun refine(plan: PlanResponse, options: PlanOptions): PlanResponse {
+        var updated: PlanResponse.Builder? = null
+        for ((i, original) in plan.journeysList.withIndex()) {
+            val journey = refine(original, options)
+            if (journey !== original) {
+                if (updated == null) updated = plan.toBuilder()
+                updated.setJourneys(i, journey)
+            }
+        }
+        return updated?.build() ?: plan
+    }
+
+    suspend fun refine(journey: Journey, options: PlanOptions): Journey {
+        val legs = journey.legsList
+        val out = ArrayList<Leg>(legs.size)
+        val indices = IntArray(legs.size)
+        val changes = mutableMapOf<Int, TimedWalk>()
+        for ((i, leg) in legs.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            val previous = legs.getOrNull(i - 1)?.takeIf { it.hasRide() }?.ride?.to
+            val next = legs.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride
+            indices[i] = out.size
+            val timed = if (leg.hasWalk() && next?.stayOnBoard != true) {
+                replace(leg.walk, previous, next?.from, options)
+            } else null
+            if (timed != null) {
+                changes[out.size] = timed
+                out.add(Leg.newBuilder().setWalk(timed.walk).build())
+            } else out.add(leg)
+
+            // Kante can omit a zero-metre change. Live platform moves can
+            // turn that gap into a real walk, even at the same map position.
+            if (leg.hasRide() && next != null && !next.stayOnBoard) {
+                val missing = Walk.newBuilder().setKind(WalkKind.WALK_KIND_TRANSFER).build()
+                val added = replace(missing, leg.ride.to, next.from, options) ?: continue
+                changes[out.size] = added
+                out.add(Leg.newBuilder().setWalk(added.walk).build())
+            }
+        }
+        return journey.retimed(out, indices, changes, options)
+    }
+
+    private suspend fun replace(
+        original: Walk, before: StopCall?, after: StopCall?, options: PlanOptions,
+    ): TimedWalk? {
+        when (original.kind) {
+            WalkKind.WALK_KIND_TRANSFER -> if (before == null || after == null) return null
+            WalkKind.WALK_KIND_ACCESS -> if (before != null || after == null) return null
+            WalkKind.WALK_KIND_EGRESS -> if (before == null || after != null) return null
+            else -> return null
+        }
+        // The GPS rerouter may already have replaced the platform endpoint
+        // with a new start partway through this walk. Keep it from there.
+        val underway = before != null && original.from.hasPos() && !original.from.hasQuay()
+        val start = before?.arrival ?: original.dep
+        val path = if (underway) null else optionalModel {
+            paths.find(original, before?.quay, after?.quay, options.stationPrefs(start))
+        }
+        currentCoroutineContext().ensureActive()
+        if (path is StationPath) path.timed(original, before, after, options)?.let { return it }
+        if (original.from.changed(before) || original.to.changed(after)) {
+            // A straight line between new end points is only a hint. Never
+            // advise the old stairs, platform or arrival time as a known fact.
+            val unknown = Walk.newBuilder().setApproximate(true).setDurationS(original.durationS.coerceAtLeast(0)).build()
+            return StationPath(unknown, PLATFORM_CHANGED).timed(original, before.takeUnless { underway }, after, options)
+        }
+        val warning = (path as? StationWarning)?.text
+        // A delay alone changes how much time is left, even at an unmodelled
+        // station. Keep the street path and its own access warnings untouched.
+        val dep = after?.departure
+        if (!underway && before?.arrival != null && dep != null && original.hasFrom() &&
+            !original.directionsUnavailable && (original.dep != start ||
+                original.hasSlackS() && original.slackS != dep - start - original.durationS - options.transferMarginS)) {
+            return StationPath(original, warning).timed(original, before, after, options)?.copy(keepEnginePath = true)
+        }
+        return warning?.let { TimedWalk(original, null, it, keepEnginePath = true) }
+    }
+}
+
+private fun WalkPoint.changed(call: StopCall?): Boolean {
+    if (call == null || !hasQuay()) return false
+    val next = call.quay
+    fun differs(a: String, b: String) = a.isNotBlank() && b.isNotBlank() && a != b
+    return quay.label != next.label || differs(quay.stationId, next.stationId) ||
+        differs(quay.id, next.id) || differs(quay.sloid, next.sloid) || differs(quay.sectors, next.sectors) ||
+        (quay.hasLevel() && next.hasLevel() && quay.level != next.level)
+}
+
+internal const val PLATFORM_CHANGED = "Platform changed. Check the station signs for the new walking route."
+
+internal val Walk.directionsUnavailable: Boolean
+    get() = approximate && geometry.isEmpty() && distanceM == 0 && stepsCount == 0

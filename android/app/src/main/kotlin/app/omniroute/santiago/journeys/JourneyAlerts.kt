@@ -21,7 +21,7 @@ internal data class DetailAlerts(val top: List<JourneyAlert>, val byWalk: Map<In
 
 /** Say each fact once, at the stop or walk it belongs to. Keep any unexplained warnings visible
  * at the top, including when the engine omitted the corresponding leg or its forecast. */
-internal fun Journey.detailAlerts(parts: List<Part>, changes: List<Transfer>): DetailAlerts {
+internal fun Journey.detailAlerts(parts: List<Part>, changes: List<Transfer>, transferMarginS: Int = 0): DetailAlerts {
     val walks = parts.filterIsInstance<Part.Foot>().mapTo(hashSetOf()) { it.index }
     val top = mutableListOf<JourneyAlert>()
     val perWalk = mutableMapOf<Int, MutableList<JourneyAlert>>()
@@ -33,8 +33,11 @@ internal fun Journey.detailAlerts(parts: List<Part>, changes: List<Transfer>): D
         val said = when (alert.kind) {
             AlertKind.ALERT_KIND_CANCELLED -> ride?.cancelled == true ||
                 !alert.hasLeg() && legsList.any { it.hasRide() && it.ride.cancelled }
-            AlertKind.ALERT_KIND_TIGHT_CHANGE -> changes.any { it.spare in 0..119 }
-            AlertKind.ALERT_KIND_MISSED_CONNECTION -> changes.any { it.spare < 0 }
+            AlertKind.ALERT_KIND_TIGHT_CHANGE -> changes.any {
+                !it.missingPath && (it.spare in 0 until maxOf(120, transferMarginS) ||
+                    it.officialSeconds != null && it.gap < it.officialSeconds)
+            }
+            AlertKind.ALERT_KIND_MISSED_CONNECTION -> changes.any { it.missed }
             AlertKind.ALERT_KIND_LONG_WALK -> onWalk
             AlertKind.ALERT_KIND_DELAY -> ride != null &&
                 ((ride.from.delay(true) ?: 0) != 0 || (ride.to.delay(false) ?: 0) != 0)

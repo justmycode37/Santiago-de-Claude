@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -30,7 +31,6 @@ import kante.v1.Journey
 import kante.v1.PlanResponse
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /** The sheet owns its only scrolling container. Paging callbacks receive the cursor unchanged. */
@@ -151,7 +151,7 @@ internal fun dayLabel(day: LocalDate): String {
         today -> tr("Today")
         today.plusDays(1) -> tr("Tomorrow")
         else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "EEE d MMM" else "EEE d MMM yyyy",
-            Locale.getDefault()))
+            LocalConfiguration.current.locales[0]))
     }
 }
 
@@ -194,8 +194,8 @@ private fun JourneyOption(
     val active = departureMessage(journey, now)
     val delay = first?.from?.delay(true)
     val warning = when {
-        journey.missed || changes.any { it.spare < 0 } -> tr("Missed")
-        changes.any { it.spare < maxOf(120, transferMarginS) } ||
+        journey.missed || changes.any { it.missed } -> tr("Missed")
+        changes.any { !it.missingPath && it.spare < maxOf(120, transferMarginS) } ||
             journey.alertsList.any { it.kind == AlertKind.ALERT_KIND_TIGHT_CHANGE } -> tr("Tight")
         else -> ""
     }

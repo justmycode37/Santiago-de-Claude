@@ -1,5 +1,7 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.community.communityPinStyle
+import app.omniroute.santiago.community.isCommunityPin
 import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.decodePath
@@ -38,6 +40,7 @@ internal data class RouteInput(
     val activeLeg: Int?,
     val labels: SignText,
     val profiles: List<StationProfile> = emptyList(),
+    val tunnels: TunnelNetwork? = null,
 )
 
 internal fun Coord.usable() = lat in -85.0..85.0 && lon in -180.0..180.0 && (latE7 != 0 || lonE7 != 0)
@@ -74,6 +77,7 @@ internal data class Shapes(
     val json: String = EMPTY_FEATURES,
     val bounds: Bounds = Bounds(),
     val walks: List<StationWalk> = emptyList(),
+    val icons: Map<String, Place> = emptyMap(),
 )
 
 /**
@@ -170,8 +174,16 @@ private fun Features.ride(
     val color = if (input.dark) colors.dline else colors.line
     val stops = calls.filter { !it.skipped && it.quay.pos.usable() }
     fun decoded(value: String) = decodePath(value).takeIf { line -> line.size > 1 && line.all { it.usable() } }
-    val coords = decoded(path) ?: decoded(geometry) ?: stops.map { it.quay.pos }
-    line(coords, "kind" to "ride", "color" to color, "opacity" to opacity)
+    val coords = decoded(path) ?: decoded(geometry)
+    // A straight connector between stops contains no evidence of the actual track travelled.
+    val parts = if (coords != null && service.mode.onRails()) input.tunnels?.ride(coords).orEmpty() else emptyList()
+    if (parts.isEmpty()) {
+        line(coords ?: stops.map { it.quay.pos }, "kind" to "ride", "color" to color, "opacity" to opacity)
+    } else for (part in parts) {
+        val kind = if (part.underground) "ride-tunnel" else "ride"
+        line(part.points, "kind" to kind, "color" to color, "opacity" to opacity)
+        if (part.portalAtEnd) point(part.points.last(), "kind" to "portal", "opacity" to opacity)
+    }
     stops.forEachIndexed { index, stop ->
         val q = stop.quay
         point(q.pos, "kind" to "stop", "color" to color, "end" to (index == 0 || index == stops.lastIndex),
@@ -251,18 +263,47 @@ private fun Features.walk(walk: Walk, opacity: Double, profiles: List<StationPro
     }
 }
 
-internal fun placeShapes(places: List<Place>): Shapes {
+internal fun roadPortalShapes(portals: List<Coord>): String {
     val features = Features()
-    for ((index, place) in places.withIndex()) {
+    for (point in portals) features.point(point)
+    return features.finish().json
+}
+
+internal fun placeShapes(places: List<Place>, selected: Place? = null): Shapes {
+    val features = Features()
+    val icons = mutableMapOf<String, Place>()
+    val chosen = if (selected == null) -1 else places.indexOfFirst {
+        if (selected.id.isBlank()) it.name == selected.name && it.pos == selected.pos else it.id == selected.id
+    }
+    fun emit(index: Int, place: Place, active: Boolean) {
+        if (!place.pos.usable()) return
+        val limit = if (active) 64 else 38
+        val label = if (place.name.length <= limit) place.name else
+            place.name.take(limit).trimEnd { it.isWhitespace() || it.isHighSurrogate() } + "…"
+        val pin = if (isCommunityPin(place)) communityPinStyle(place) else null
+        if (pin != null) {
+            // One sprite per glyph and palette. Venue titles and translated labels aren't part
+            // of the key, so panning to a different town does not grow the sprite atlas.
+            val key = "pin-${pin.fill.toString(16)}-${pin.ink.toString(16)}-${pin.glyph.hashCode()}"
+            icons.putIfAbsent(key, place)
+            val color = "#" + (pin.fill and 0xffffffL).toString(16).padStart(6, '0')
+            features.point(place.pos, "index" to index, "id" to place.id, "name" to place.name,
+                "color" to color, "icon" to key, "label" to label, "selected" to active)
+            return
+        }
         val color = when (place.kind) {
             PlaceKind.PLACE_KIND_STATION -> "#175b91"
             PlaceKind.PLACE_KIND_POI -> "#9e4a30"
             else -> "#364558"
         }
-        features.point(place.pos, "index" to index, "rank" to (index + 1).toString(),
-            "name" to place.name, "color" to color)
+        features.point(place.pos, "index" to index, "id" to place.id, "rank" to (index + 1).coerceAtLeast(1).toString(),
+            "name" to place.name, "label" to label, "color" to color, "selected" to active)
     }
-    return features.finish()
+    for ((index, place) in places.withIndex()) if (index != chosen) emit(index, place, false)
+    // The community sheet can refresh before its selected venue returns in the new viewport.
+    // Keep that venue visible, and draw it last to avoid hiding the selected glyph.
+    if (selected != null) emit(chosen, places.getOrNull(chosen) ?: selected, true)
+    return features.finish().copy(icons = icons)
 }
 
 private val hexColor = Regex("#[A-Fa-f0-9]{6}")
@@ -272,6 +313,25 @@ internal fun trailShapes(trails: List<MapTrail>): Shapes {
     for (trail in trails) {
         val color = trail.color.takeIf(hexColor::matches) ?: "#097568"
         features.line(trail.points, "color" to color, "dashed" to trail.dashed)
+    }
+    return features.finish()
+}
+
+internal data class PlatformSelection(val stationId: String, val ref: String)
+
+/** Only an edge of the selected station may light up. Platform 1 at a neighbouring bus stop
+ * must not inherit a train board's selection, even if it is a few metres closer to the tap. */
+internal fun platformHighlight(data: Platforms, selected: PlatformSelection): Shapes {
+    val features = Features()
+    val label = selected.ref.trim()
+    if (label.isEmpty()) return features.finish()
+    for (edge in data.edges(selected.stationId)) {
+        val ref = data.ref(edge)
+        if (!ref.trim().equals(label, ignoreCase = true)) continue
+        val place = data.at(edge) ?: continue
+        features.point(place.pos, "ref" to ref, "radius" to (4 + ref.length * 5).coerceIn(13, 25),
+            "stationId" to place.id, "name" to place.name,
+            "lat" to place.pos.latE7, "lng" to place.pos.lonE7)
     }
     return features.finish()
 }

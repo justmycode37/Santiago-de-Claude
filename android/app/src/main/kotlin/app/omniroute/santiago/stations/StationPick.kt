@@ -61,6 +61,26 @@ object StationPick {
         return best
     }
 
+    /**
+     * The nearest walkable surface the ray meets (a platform, floor, plaza or room of the model), for "I am here": its
+     * refs when it is a platform, its level and where it was hit.
+     */
+    fun surface(model: Station3D.Model, ray: Ray, stretch: Double, focusHi: Double = 1e9): Hit? {
+        var best: Hit? = null
+        for (a in model.areas) {
+            if (a.kind == Station3D.AreaKind.OTHER || a.ring.size < 3) continue
+            if (a.level > focusHi + 0.01) continue
+            if (abs(ray.dy) < 1e-9) continue
+            val t = (model.z(a.level) * stretch - ray.oy) / ray.dy
+            if (t <= 0) continue
+            val x = ray.ox + ray.dx * t; val y = -(ray.oz + ray.dz * t)
+            if (!inside(a.ring, x, y) || a.holes.any { inside(it, x, y) }) continue
+            val refs = if (a.kind == Station3D.AreaKind.PLATFORM) a.refs.filter { it.isNotBlank() } else emptyList()
+            if (best == null || t < best.distance) best = Hit(refs, a.level, x, y, t)
+        }
+        return best
+    }
+
     /** Even-odd point in polygon. */
     fun inside(ring: List<XY>, x: Double, y: Double): Boolean {
         var c = false

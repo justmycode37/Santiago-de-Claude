@@ -61,6 +61,9 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         set(v) { field = v; walkerVersion++ }
     @Volatile var here: MeshData? = null
         set(v) { field = v; hereVersion++ }
+    /** The train at its platform (StationTrain), drawn opaque with the floors; null: none. */
+    @Volatile var train: MeshData? = null
+        set(v) { field = v; trainVersion++ }
     @Volatile var frame: StationFrame = StationFrame(StationCamera())
     /** Called on the GL thread with the drawing size. */
     @Volatile var onSize: ((Int, Int) -> Unit)? = null
@@ -73,6 +76,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     @Volatile private var routeVersion = 0
     @Volatile private var walkerVersion = 0
     @Volatile private var hereVersion = 0
+    @Volatile private var trainVersion = 0
 
     private var program = 0
     private var aPos = 0; private var aNor = 0; private var aCol = 0; private var aLv = 0
@@ -80,7 +84,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     private var uEye = 0; private var uFog = 0; private var uFogColor = 0; private var uXray = 0; private var uXrayR = 0; private var uRot = 0
 
     private class Buf(var id: Int = 0, var count: Int = 0, var version: Int = -1)
-    private val mainBuf = Buf(); private val shellBuf = Buf(); private val fillBuf = Buf(); private val routeBuf = Buf(); private val walkerBuf = Buf(); private val hereBuf = Buf()
+    private val mainBuf = Buf(); private val shellBuf = Buf(); private val fillBuf = Buf(); private val routeBuf = Buf(); private val walkerBuf = Buf(); private val hereBuf = Buf(); private val trainBuf = Buf()
     private var fills: List<Fill> = emptyList()
     private var width = 1; private var height = 1
 
@@ -101,7 +105,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         uFogColor = GLES20.glGetUniformLocation(program, "uFogColor"); uXray = GLES20.glGetUniformLocation(program, "uXray")
         uXrayR = GLES20.glGetUniformLocation(program, "uXrayR"); uRot = GLES20.glGetUniformLocation(program, "uRot")
         // a new context: every buffer has to be made again
-        for (b in listOf(mainBuf, shellBuf, fillBuf, routeBuf, walkerBuf, hereBuf)) { b.id = 0; b.version = -1; b.count = 0 }
+        for (b in listOf(mainBuf, shellBuf, fillBuf, routeBuf, walkerBuf, hereBuf, trainBuf)) { b.id = 0; b.version = -1; b.count = 0 }
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
@@ -144,6 +148,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         drawFills(f, translucent = false)
         GLES20.glUniform1f(uPass, 0f)
         draw(mainBuf)
+        draw(trainBuf)
         // 2. the way and the walker
         GLES20.glUniform1f(uPass, 2f)
         draw(routeBuf)
@@ -202,6 +207,12 @@ internal class StationRenderer : GLSurfaceView.Renderer {
             val w = walker
             if (w != null) put(walkerBuf, w.data, w.vertexCount) else walkerBuf.count = 0
             walkerBuf.version = v
+        }
+        if (trainBuf.version != trainVersion) {
+            val v = trainVersion
+            val t = train
+            if (t != null) put(trainBuf, t.data, t.vertexCount) else trainBuf.count = 0
+            trainBuf.version = v
         }
         if (hereBuf.version != hereVersion) {
             val v = hereVersion

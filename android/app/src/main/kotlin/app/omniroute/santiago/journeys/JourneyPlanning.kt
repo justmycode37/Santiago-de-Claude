@@ -1,6 +1,8 @@
 package app.omniroute.santiago.journeys
 
+import android.content.Context
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.transfers.stationTransfers
 import kante.v1.Journey
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
@@ -15,6 +17,7 @@ import kotlinx.coroutines.withContext
  * A shared connection can still be opened even if another journey beats it on all counts. */
 suspend fun KanteClient.planJourneys(
     request: PlanRequest, lessOutside: Boolean = false, keep: ((Journey) -> Boolean)? = null,
+    context: Context? = null,
 ): PlanResponse =
     withContext(Dispatchers.Default) {
         val extra = if (lessOutside && request.page.isEmpty() && !request.hasOnboard()) {
@@ -28,9 +31,15 @@ suspend fun KanteClient.planJourneys(
                 }
             }
         } else null
-        val answer = plan(request)
+        val raw = plan(request)
+        // Apply station times before pruning. Otherwise an impossible short
+        // transfer could displace an alternative that can actually be made.
+        val stations = context?.let { stationTransfers(it) }
+        suspend fun timed(plan: PlanResponse) = stations?.refine(plan, request.options) ?: plan
+        val answer = timed(raw)
+        val closer = extra?.await()?.let { timed(it) }
         if (lessOutside) JourneyData.await()
-        preparePlan(answer, request, lessOutside, extra?.await(), keep)
+        preparePlan(answer, request, lessOutside, closer, keep)
     }
 
 internal fun closerRequest(request: PlanRequest): PlanRequest {
@@ -107,7 +116,7 @@ private fun prefer(
     outside: Map<Journey, Exposure>?,
 ): Journey? {
     val running = rides.filterNot { it.cancelled }
-    if (running.isEmpty() && walk != null) return walk
+    if (running.none { !it.missed } && walk != null) return walk
     val best = running.ifEmpty { rides }.minByOrNull {
         (if (arriveBy) -it.dep.toLong() else it.arr.toLong()) + it.transfers * 180L
     } ?: return walk
@@ -147,7 +156,7 @@ private fun prune(
     val long = rides.filterTo(hashSetOf()) { it.longWalk }
     return rides.filter { a ->
         a in cancelled || a.sameAs(preferred) || keep?.invoke(a) == true || rides.none { b ->
-            b !== a && b !in cancelled && (b !in long || a in long) &&
+            b !== a && b !in cancelled && (!b.missed || a.missed) && (b !in long || a in long) &&
                 b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers &&
                 (b.dep > a.dep || b.arr < a.arr || b.transfers < a.transfers) &&
                 (outside == null || outside.getValue(b).cost <= outside.getValue(a).cost + 30)

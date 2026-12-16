@@ -1,5 +1,6 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.AlertKind
 import kante.v1.Journey
 import kante.v1.RideLeg
@@ -109,7 +110,8 @@ internal fun Journey.parts(): List<Part> = buildList {
             add(Part.Ride(index, rides))
         } else if (leg.hasWalk()) {
             val w = leg.walk
-            if (w.kind != WalkKind.WALK_KIND_TRANSFER || w.distanceM > 0 || w.durationS > 0 || w.stepsCount > 0)
+            if (w.kind != WalkKind.WALK_KIND_TRANSFER || w.distanceM > 0 || w.durationS > 0 ||
+                w.stepsCount > 0 || w.directionsUnavailable)
                 add(Part.Foot(index, w))
         }
     }
@@ -121,6 +123,8 @@ internal data class Transfer(
     val walks: List<Part.Foot>,
 ) {
     val officialSeconds = walks.firstNotNullOfOrNull { it.walk.officialMinS.takeIf { n -> n > 0 } }
+    val missingPath = walks.any { it.walk.directionsUnavailable }
+    val missed = gap < 0 || !missingPath && spare < 0
     val key get() = walks.firstOrNull()?.index ?: after.index
 }
 
