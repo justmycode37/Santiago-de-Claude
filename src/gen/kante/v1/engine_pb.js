@@ -17,12 +17,7 @@
 //     vehicles' answers and the live stream small.
 //   - Every enum's zero value is UNSPECIFIED: not known, or (in a request) the engine's default.
 //   - Ids are the engine's: a station "st:Parentch:1:sloid:7000", a boarding point (quay) its GTFS stop id or SLOID, a
-//     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time) beside it. (Germany and Austria keep
-//     Swiss time. A German station is "st:de:11000:900003201", an Austrian one "st:at:49:1349": "st:" and the
-//     station's key in its country's registry; a trip of any feed but the engine's first is "<feed>:<its id>".
-//     docs/engine-contract.md, "Station ids".)
-//   - Fields numbered from 100 were added for more regions than Switzerland: a field added to an existing message
-//     takes the next free number from 100 up (docs/engine-contract.md, "Changing the contract").
+//     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time, also DE/AT); non-CH stations "st:<key>", non-first trips "<feed>:<id>", new fields >=100 (docs/engine-contract.md).
 //   - Errors are gRPC statuses: INVALID_ARGUMENT for a request that cannot be answered as asked (an unknown station, a
 //     time out of range, no route), OUT_OF_RANGE for a journey on a day the timetable does not have (Meta's
 //     valid_from and valid_to say which it has), NOT_FOUND for something that is not there (a trip, a shared journey),

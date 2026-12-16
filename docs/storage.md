@@ -76,13 +76,5 @@ The ghost mesh cache of the tilted map is in IndexedDB, not here.
 
 ## Station ids & cross-timetable links (`src/station-id.ts`)
 
-All station-id handling goes through `src/station-id.ts` ([engine-contract.md](engine-contract.md)): `stationId()`
-normalises for keying/comparison; `sameStation()` compares; `engineIdOf()` preserves exact engine-returned ids (incl.
-non-parent `st:ch:1:sloid:91187`) when sending back; `engineIdsOf()` yields both CH spellings or the single id;
-`stopKeyOf()` gives CH UIC else engine id for CH-only datasets; `uicOf`/`uicNumberOf`/`stationOfUic`/`registryKeyOf`/
-`countryOf`/`spellingsOf`/`isStation`/`isStationId` inspect spellings.
-
-Links (`#journey=`, `#r=` field 7, `#s=`, `#go=board&id=`) and stored history/places/journeys keep `kanteId` alongside
-name and coordinates untouched (`engineIdOf()`), fitting `st:de:…`/`st:at:…` ids natively. On `unknown station` from a
-stale timetable id, `src/engine-journey.ts` falls back to coordinates. Tested against checked-in historical snapshots
-(`tools/fixtures/stored-forms.json`) by `tools/test_station_storage.mts` and `tools/test_station_requests.mts`.
+Station-id helpers (`src/station-id.ts`, [engine-contract.md](engine-contract.md)): `stationId()` normalises; `sameStation()` compares; `engineIdOf()` preserves exact engine ids (incl. non-parent `st:ch:1:sloid:91187`); `engineIdsOf()` yields CH spellings or single id; `stopKeyOf()` returns CH UIC else engine id; `uicOf`/`uicNumberOf`/`stationOfUic`/`registryKeyOf`/`countryOf`/`spellingsOf`/`isStation`/`isStationId` inspect spellings.
+Links (`#journey=`, `#r=` field 7, `#s=`, `#go=board&id=`) and stored items preserve `kanteId` alongside name/coords (`st:de:…`/`st:at:…` native); `src/engine-journey.ts` falls back to coords on `unknown station`. Tested with `tools/fixtures/stored-forms.json` (`tools/test_station_storage.mts`, `tools/test_station_requests.mts`).

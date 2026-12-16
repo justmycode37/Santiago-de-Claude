@@ -125,17 +125,8 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
 
 ## Several feeds in one timetable
 
-Multi-region builds (`TIMETABLE_SCHEMA = timetable-v10`; [BUILD.md](BUILD.md), [JOIN.md](JOIN.md)) are additive (CH-only
-keeps empty side arrays). Read side arrays via `Timetable` accessors (`trip_feed`, `stop_feed`, `stop_source`,
-`station_feed`, `station_key`, `station_country`, `feed`, `aliases_of_*`, `trip_raw_id`, `station_town`,
-`station_alt_names`, `call_stops_of`, `stop_change_secs`, `stop_level`, `line_color`, `sector_points_of`), never directly.
-- **Feeds & side arrays**: `Timetable::feeds` (`FeedIdx = u8`, Feed 0 = CH); non-first feeds prefix trip/line/agency ids
-  `<feed>:` (registry stop ids stay unprefixed); `trip_aliases`/`station_aliases` keep losing ids; cut pieces use
-  `TRIP_PIECE` (`<feed>:<id>#<from>-<to>`); `pattern_flags` stores inland region index in upper 4 bits (`FLAG_INLAND_SHIFT`,
-  `PATTERN_INLAND` — always mask low 4 bits). Static `kante_core::region` (`CH`/`DE`/`AT`) defines inputs/features/credits.
-- **Cross-country geometry & startup**: use `geo::conformal` (46.8° N, locally square 45°–56° N), `LocalFrame::new`
-  (legacy `LatLon::xy()` skews 17–19% at 55° N), and `geo::grid::TiledGrid<T>` (sparse 8×8 mmap). Startup avoids full
-  scans via `walkislands.bin`, on-demand `WalkRouter::closed_among`, `shapes.bin` + `shapes-net.bin`, and `links-cache.bin`.
+Multi-region builds (`TIMETABLE_SCHEMA = timetable-v10`; [BUILD.md](BUILD.md), [JOIN.md](JOIN.md)) are additive (CH-only keeps empty side arrays); read side arrays via `Timetable` accessors (`trip_feed`, `stop_feed`, `stop_source`, `station_feed`, `station_key`, `station_country`, `feed`, `aliases_of_*`, `trip_raw_id`, `station_town`, `station_alt_names`, `call_stops_of`, `stop_change_secs`, `stop_level`, `line_color`, `sector_points_of`), never directly.
+- **Feeds & geometry**: `Timetable::feeds` (`FeedIdx = u8`, Feed 0 = CH); non-first feeds prefix trip/line/agency ids `<feed>:` (registry stops unprefixed); `trip_aliases`/`station_aliases` keep losing ids; cut pieces use `TRIP_PIECE` (`<feed>:<id>#<from>-<to>`); `pattern_flags` upper 4 bits store inland region (`FLAG_INLAND_SHIFT`/`PATTERN_INLAND` — mask low 4 bits); static `kante_core::region` (`CH`/`DE`/`AT`). Use `geo::conformal` (46.8° N), `LocalFrame::new` (legacy `LatLon::xy()` skews 17–19% at 55° N), and `geo::grid::TiledGrid<T>` (sparse 8×8 mmap); startup avoids full scans via `walkislands.bin`, on-demand `WalkRouter::closed_among`, `shapes.bin`+`shapes-net.bin`, and `links-cache.bin`.
 
 ## Crate APIs
 
@@ -411,13 +402,7 @@ pub fn fetch(kind: FeedKind, api_key: &str) -> anyhow::Result<Vec<u8>>;
 
 ### kante-tiles
 
-Static area tiles ([docs/engine-contract.md](../../docs/engine-contract.md), `platforms.rs`, `store.rs`).
-`kante_tiles::tile_of` matches the app's `tileOf` operation-for-operation. `platforms` (`pf1`) includes every called
-boarding point per station (all-0° stations drop bearings; floors from soft input `links.bin`, else feed `level_id`).
-`server/src/tiles.rs` writes `built/platforms.tiles` atomically: magic `KTILES\x00\x01`, tiles (raw + gzip 9 + brotli 11),
-sorted 32-byte index (`x,y,offset,3*len,0`), JSON head (kind/format/zoom/hash/bounds/counts), trailer (`KTILEEND`),
-mmap-served via binary search (zero heap). Deterministic hash over `(z,x,y,len,bytes)` in grid order;
-`tools/fixtures/platforms-12-2156-1443.pf1` is the Chur fixture for app tests.
+Static `pf1` platform tiles ([docs/engine-contract.md](../../docs/engine-contract.md), `platforms.rs`, `store.rs`, `server/src/tiles.rs`): `kante_tiles::tile_of` matches app `tileOf`; includes every called quay per station (all-0° drops bearings; floors from `links.bin` else `level_id`). `built/platforms.tiles` atomic format: magic `KTILES\x00\x01`, raw+gzip9+br11 tiles, sorted 32-byte index (`x,y,offset,3*len,0`), JSON head (kind/format/zoom/hash/bounds/counts), trailer `KTILEEND`, zero-heap mmap binary search; deterministic hash over `(z,x,y,len,bytes)`; fixture `tools/fixtures/platforms-12-2156-1443.pf1`.
 
 ## The build and its caches
 

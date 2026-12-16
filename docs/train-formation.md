@@ -137,10 +137,7 @@ platforms), the 3D view still draws the train, along the platform's own walkway 
 centred on it, or filling it), single-deck on narrow-gauge track; such a layout is `guessed`, so no door is planned
 from it.
 
-Germany and Austria publish no open train coach order or train occupancy APIs (DE lists `occupancy` only for MVV
-regional buses; [regions.md](regions.md)). Lookups gate on `feedHas(t.feed, 'formation')` (`src/regions.ts`): CH-feed
-trains keep formations at German stations while DELFI/MVO trains omit the boarding strip (`live.oebb.at` is unofficial
-and unused).
+DE/AT have no open train formation/occupancy APIs (DE `occupancy` is MVV buses only; [regions.md](regions.md)); `feedHas(t.feed, 'formation')` (`src/regions.ts`) keeps formations on CH-feed trains at DE stations and hides the strip on DELFI/MVO trains (`live.oebb.at` unused).
 
 ### The key
 

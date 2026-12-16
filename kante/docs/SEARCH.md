@@ -171,11 +171,7 @@ whose `GetMeta.features` list `reverse-poi` do the first step.
 
 ## Rebuilding
 
-The server maps `data/built/search-places.bin` (region extracts, registers, names, optional pictures) and `search.bin`
-(timetable + places cache); timetable changes rebuild only `search.bin`, `kante build --only search` refreshes stale
-places, and stale caches fall back to stations. `--regions ch,de,at` builds one index for CH+LI, one per DE state
-(Geofabrik/state code; avoid overlapping state + district extracts), and one for AT; bounded queries skip non-overlapping
-indexes while unbounded queries allow cross-border matches ([BUILD.md](BUILD.md)).
+Maps `data/built/search-places.bin` (extracts/registers/names/pictures) + `search.bin` (timetable + cache; timetable rebuilds only `search.bin`; `kante build --only search` refreshes; stale falls back to stations). `--regions ch,de,at` builds CH+LI, per-DE-state (avoid overlapping state+district), and AT indexes; bounded queries skip non-overlapping indexes ([BUILD.md](BUILD.md)).
 
 The index also reads Wikidata's photos and logos,
 `raw/wikidata/pictures.tsv` (`scripts/fetch-data.sh --wikidata`). `kante wikidata-wanted` lists the Wikidata items
@@ -192,10 +188,4 @@ Without it the index is built as before, with OpenStreetMap's photos only.
 
 ## Germany and Austria
 
-Regions search their own vocabularies and merge by country/town/postcode and proximity (equal footing without location):
-- **Stations**: indexed by shown name, `NAME_OTHER_FEED`, and `NAME_AS_WRITTEN` + town (`Hbf` = `Hauptbahnhof`,
-  `Bf` = `Bahnhof`). Town queries rank the rail hub first; fixed prominence calibration (CH 2026 peak 16,134 weighted
-  dep/day) keeps CH rankings stable across joins.
-- **Spatial & addresses**: near a centre, nearest mapped points pick local indexes while other regions contribute within
-  25 km (stations <= 750 m of leading local stop); boxes filter per index. DE registers merge with OSM <= 50 m (filling
-  missing postcodes, keeping number case, normalising `"Str."`/municipal titles); LI uses a ~100 m polygon (`country.rs`).
+Per-region vocabularies merge by country/town/postcode & proximity (equal footing without location): stations index shown name, `NAME_OTHER_FEED`, `NAME_AS_WRITTEN` + town (`Hbf`=`Hauptbahnhof`, `Bf`=`Bahnhof`; town queries rank rail hub first; fixed prominence CH 2026 peak 16,134 weighted dep/day keeps CH rankings stable); near a centre, local indexes lead while neighbours contribute <= 25 km (stations <= 750 m of leading local stop); DE registers merge OSM <= 50 m (missing postcodes, number case, `"Str."`/municipal titles); LI uses ~100 m polygon (`country.rs`).

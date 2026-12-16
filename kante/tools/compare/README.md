@@ -134,14 +134,9 @@ on one data dir, `--no-ignore`, give 0 other differences in 2 170 requests, and 
 A request left to "now" is not run-to-run noise but a request that must not be in the set: GetTrip without `t` gives
 the vehicle's position now (`position.t`), PlanWalk without `time` the walk's `dep` and `arr` now.
 
-## Germany and Austria
-
-Two checks for an engine built with `--regions ch,de,at`:
+## Germany and Austria (`--regions ch,de,at`)
 
 ```bash
-# every method across CH, DE, AT (journeys, search, boards, walks, trips, vehicles, platform tiles); exits 1 on failure
-python3 kante/tools/compare/dach_smoke.py --url http://127.0.0.1:8201 --out /tmp/smoke.json
-# Swiss regression gate (same-requests.jsonl) against main's Swiss-only engine; exits 1 on any unaccepted diff
-python3 kante/tools/compare/same.py --a http://127.0.0.1:8101 --b http://127.0.0.1:8201 --ignore-build \
-  --accepted kante/tools/compare/same-accepted.json --out /tmp/cmp
+python3 kante/tools/compare/dach_smoke.py --url http://127.0.0.1:8201 --out /tmp/smoke.json                                           # 72-check DACH smoke
+python3 kante/tools/compare/same.py --a http://127.0.0.1:8101 --b http://127.0.0.1:8201 --ignore-build --accepted kante/tools/compare/same-accepted.json --out /tmp/cmp
 ```

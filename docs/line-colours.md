@@ -6,11 +6,7 @@ same colour is on its badge, on its ride on the map and in the timeline, and on 
 
 ## One path: the engine's
 
-The engine sets `Line.color` / `Line.text_color` in `kante/engine/crates/gtfs/src/colours.rs` (feed `route_color`, else
-first matching region list from `kante_core::region::colours`, else none; conflicting keys skipped):
-- **CH (`kante-colours`)**: `tools/line-colors.tsv` -> `raw/colours/ch-lines.tsv` (operator, number, destination)
-- **DE (`traewelling`)**: `raw/de/colours/line-colors.csv` (CC0; DELFI agency id + line name)
-- **AT (`gtfs-routes`)**: `raw/at/colours/wienerlinien.zip` (CC BY 4.0; `routes.txt` operator + line)
+`kante/engine/crates/gtfs/src/colours.rs` sets `Line.color`/`text_color` (feed `route_color`, else first matching region list from `kante_core::region::colours`, else none; conflicts skipped): **CH** (`kante-colours`, `tools/line-colors.tsv` -> `raw/colours/ch-lines.tsv`), **DE** (`traewelling`, `raw/de/colours/line-colors.csv`, CC0), **AT** (`gtfs-routes`, `raw/at/colours/wienerlinien.zip`, CC BY 4.0).
 
 ## Switzerland's list
 
@@ -100,12 +96,7 @@ in Zürich, in Basel and in Luzern, PostAuto a line 2 in four towns. They are to
   that end within 3 km of each other are one line: a tram and the bus that replaces it, a line the timetable has
   in two parts.
 - A relation of OpenStreetMap counts for the line that goes nearest the middle of the relation.
-- The list gives each line that has a colour with its destinations, a row each
-  (`S3`, `3971B8`, `Olten;Laufen;…`), and the engine gives a line of the timetable the one its rides go to: each ride's
-  headsign (either end of a train that divides). Where its rides go to two of them, the line has its operator's
-  colour (none did in December 2026). A ride to a place that is in none of the lists (a rare short working) has its
-  line's colour: 370 of the 2.7 million rides of December 2026, which the app showed grey or in the operator's
-  colour when it looked up each ride itself.
+- The list records destinations per line (`S3`, `3971B8`, `Olten;Laufen;…`) and the engine matches each ride's headsign (fallback: operator colour on conflict; rare unlisted short workings keep the line's colour).
 
 ### What has no colour
 
@@ -126,12 +117,8 @@ node tools/build-line-colors.mts --conflicts           # also lists what was lef
 ```
 
 Run it again when the timetable year changes (the operators' names and lines are that year's, and a network's new
-edition may begin) and commit the result. `kante/scripts/fetch-data.sh` copies it to `raw/colours/ch-lines.tsv`
-when it differs from the one there, and the next build makes the timetable again.
-
-The list is packed one row per operator (`operator<TAB>num=col[@places][|…]…`, where `operator` is lower case,
-`num` is `"9"`, `"S7"`, or `*` for other lines, `col` is `RRGGBB` or `RRGGBB TTTTTT`, and `;`-separated destinations
-disambiguate shared numbers; `colours.rs` also accepts legacy 3/4-column rows).
+edition may begin) and commit the result; `kante/scripts/fetch-data.sh` copies it to `raw/colours/ch-lines.tsv`.
+Format: one row per lowercase operator (`operator<TAB>num=col[@places][|…]…`, `num` = line/`*`, `col` = `RRGGBB[ TTTTTT]`, `;`-separated headsigns; `colours.rs` also reads legacy 3/4-column rows).
 
 ### The Geofabrik extracts
 
@@ -149,10 +136,7 @@ N1, N4, networks wholly beyond the border that the timetable lists nevertheless.
 
 ## Lines without a colour
 
-The engine looks a Swiss line up by its operator and its name as the app writes it, the category with the number
-and then the number ("S7", then "7": `refs()` in `colours.rs`), and by where its rides go where the operator has
-several lines of that name. A line it gives no colour is shown by `lineColor()` (`src/app/journey-steps.ts`) as its
-kind is in Switzerland:
+The engine resolves Swiss lines by operator, `refs()` ("S7", then "7") in `colours.rs`, and ride headsign; uncoloured lines fall back in `lineColor()` (`src/app/journey-steps.ts`) by kind:
 
 - long-distance trains (IC, IR, EC, …), the faster regional ones without a colour of their own (RE) and trains
   without a number: the red of the departure boards, with white text. Long-distance lines are never looked up:
@@ -175,10 +159,5 @@ is tested with the engine (`colours.rs`).
 
 ## Germany and Austria
 
-- **Categories (`src/line-colors.ts`)**: unknown default to bus (`ALT`/`AST`/`RUF`/`SEV`/`EV`/`N`/`X`/`EXB`); adds rail
-  `ECE`/`ECM`/`FLX`/`WB`/`MEX`/`RS`/`CJX`/`REX`/`D`, tram `U`/`STR`, boat `Fähre`/`FAEHRE`/`SCH`. Missing DELFI
-  `route_desc` uses `category_of()` (leading letters, else 101 ICE / 102 IC or mode).
-- **Fallback colours & labels (`src/line-colors.ts`, `src/shown-line.ts`, `src/live-layout.ts`)**: uncoloured long-distance /
-  fast regional use operator red (`DB…` `#EC0016`, `ÖBB…` `#E2002A`); `WESTbahn` (`#008FC8`) & `FlixTrain…` (`#73D700`)
-  colour all lines; local lines stay grey without `Line.color`. `U` formats like `S` (`U2`), `STR` bare number. Layouts:
-  `RJ`/`RJX` 19.3 m + 7×25.98 m, `WB` 6×25 m, metro 6×19 m, `ICE`/`ECE`/`ECM`/`FLX`/`D` 12×25 m, DE S-Bahn 100 m.
+- **Categories (`src/line-colors.ts`)**: unknown -> bus (`ALT`/`AST`/`RUF`/`SEV`/`EV`/`N`/`X`/`EXB`); rail adds `ECE`/`ECM`/`FLX`/`WB`/`MEX`/`RS`/`CJX`/`REX`/`D`, tram `U`/`STR`, boat `Fähre`/`FAEHRE`/`SCH`; missing DELFI `route_desc` uses `category_of()` (leading letters, else 101 ICE/102 IC/mode).
+- **Fallbacks & layouts (`src/line-colors.ts`, `src/shown-line.ts`, `src/live-layout.ts`)**: uncoloured long-distance/fast regional use `DB…` `#EC0016` / `ÖBB…` `#E2002A`; `WESTbahn` (`#008FC8`) & `FlixTrain…` (`#73D700`) colour all lines; local stays grey without `Line.color`. `U` formats like `S`, `STR` bare number. Layouts: `RJ`/`RJX` 19.3 m+7×25.98 m, `WB` 6×25 m, metro 6×19 m, `ICE`/`ECE`/`ECM`/`FLX`/`D` 12×25 m, DE S-Bahn 100 m.

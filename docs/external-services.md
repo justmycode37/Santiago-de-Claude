@@ -140,9 +140,7 @@ half-fare (HTA) the only reduction, and fed by OJP tariff codes the engine does 
 `/v1/fare` is itself built on OJPFare ([docs](https://transport.opendata.ch/docs.html)). No key for OJPFare is set
 up on the machine this was checked on, so it could not be tried or compared; fares stay with transport.opendata.ch.
 
-Outside Switzerland the engine prices a journey itself where a region's network publishes its zones (`GetFare`, today
-MVV around Munich): the zone file is fetched at build time and the prices are the network's published list, entered in
-the region table ([regions.md](regions.md), "Fares and passes"). The app asks nothing outside for those.
+Outside CH, `GetFare` prices journeys from build-time zone files + price lists in `region.rs` (today MVV; [regions.md](regions.md)) with zero runtime external calls.
 
 ## Measurement: can the data builds read the Geofabrik extract instead of Overpass?
 

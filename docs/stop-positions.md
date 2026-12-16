@@ -106,11 +106,4 @@ Estimated directions do about as well as official ones (88 % vs 85 % on this sma
 
 ## Platforms from the engine's tiles
 
-Non-Swiss stops (and Swiss stops missing from `platforms.bin`) load static `pf1` tiles ([engine-contract.md](engine-contract.md))
-via `src/platform-tiles.ts` (`filePlatformSource` + `tilePlatformSource`, coordinated by `src/app/platforms.ts`):
-- **File-first**: `platforms.bin` stays first for CH UICs (bearings, sectors, Scan/AR/3D) with zero automatic tile
-  fetches on CH views; tiles fetch on demand (clamped 4 km + 50% margin).
-- **Dots, matching & precision**: `dotEdges()` collapses sector parts of one track; departures match by `id`, exact
-  `label`, then `platformKey` (`edgeNamed()`); journeys use `Quay.pos`; `openBoardById()` falls back to `KANTE_BOARD.station()`.
-  `EDGE` -> labelled dot/walk, `EDGE_AT_STATION` -> station dot + departure platform, `STATION` -> unlabelled dot.
-  `platformWordOf()` (`src/platform-word.ts`) uses `Quay.noun` (`TRACK`/`BAY`/`PIER`). Tested by `tools/test_platforms.mts`.
+Non-CH stops (and CH stops absent from `platforms.bin`) load static `pf1` tiles ([engine-contract.md](engine-contract.md)) via `src/platform-tiles.ts` + `src/app/platforms.ts`: `platforms.bin` stays file-first for CH UICs (zero auto tile fetches on CH views; on-demand clamped 4 km + 50% margin). `dotEdges()` collapses sector parts; departures match `id` -> `label` -> `platformKey` (`edgeNamed()`); `openBoardById()` falls back to `KANTE_BOARD.station()`; `EDGE` = labelled dot/walk, `EDGE_AT_STATION` = station dot + departure platform, `STATION` = unlabelled dot; `platformWordOf()` (`src/platform-word.ts`) uses `Quay.noun` (`tools/test_platforms.mts`).

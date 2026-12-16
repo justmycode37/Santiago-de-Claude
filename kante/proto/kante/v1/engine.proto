@@ -17,12 +17,7 @@
 //     vehicles' answers and the live stream small.
 //   - Every enum's zero value is UNSPECIFIED: not known, or (in a request) the engine's default.
 //   - Ids are the engine's: a station "st:Parentch:1:sloid:7000", a boarding point (quay) its GTFS stop id or SLOID, a
-//     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time) beside it. (Germany and Austria keep
-//     Swiss time. A German station is "st:de:11000:900003201", an Austrian one "st:at:49:1349": "st:" and the
-//     station's key in its country's registry; a trip of any feed but the engine's first is "<feed>:<its id>".
-//     docs/engine-contract.md, "Station ids".)
-//   - Fields numbered from 100 were added for more regions than Switzerland: a field added to an existing message
-//     takes the next free number from 100 up (docs/engine-contract.md, "Changing the contract").
+//     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time, also DE/AT); non-CH stations "st:<key>", non-first trips "<feed>:<id>", new fields >=100 (docs/engine-contract.md).
 //   - Errors are gRPC statuses: INVALID_ARGUMENT for a request that cannot be answered as asked (an unknown station, a
 //     time out of range, no route), OUT_OF_RANGE for a journey on a day the timetable does not have (Meta's
 //     valid_from and valid_to say which it has), NOT_FOUND for something that is not there (a trip, a shared journey),
@@ -55,11 +50,9 @@ service Engine {
   rpc GetTrip(TripRequest) returns (Trip);
   // A train's formation: its coaches in order and where each stands (the Train Formation Service).
   rpc GetFormation(FormationRequest) returns (Formation);
-  // The regions' public and school holidays and where each holds (Meta feature "holidays"; FAILED_PRECONDITION
-  // without).
+  // Public and school holidays by area (Meta feature "holidays"; FAILED_PRECONDITION without).
   rpc GetHolidays(HolidaysRequest) returns (Holidays);
-  // The fare of a journey inside a tariff of zones the engine prices (Meta feature "fare"; the networks:
-  // Meta.regions[].fare_networks). FAILED_PRECONDITION without fare zones.
+  // Journey fare in a priced zone tariff (Meta feature "fare", Meta.regions[].fare_networks; FAILED_PRECONDITION without).
   rpc GetFare(FareRequest) returns (FareResponse);
 
   // The vehicles in a box at a moment.
@@ -122,8 +115,7 @@ message Line {
   string category = 2;
   Mode mode = 3;
   string operator = 4;
-  // The line's colour and the colour of text on it: "RRGGBB", its feed's own, else its region's list's; empty where
-  // neither gives one (docs/line-colours.md).
+  // Line and text colour as "RRGGBB" (feed or region list; empty if none; docs/line-colours.md).
   string color = 120;
   string text_color = 121;
 }
@@ -161,10 +153,7 @@ message Place {
   // Search and Reverse, places: the OpenStreetMap tag that makes it this kind of place, "amenity:pharmacy" (the
   // same key:value form as SearchRequest.tags).
   optional string tag = 12;
-  // A station's country (ISO 3166-1 alpha-2, lowercase: "ch", "de", "at") and its key in that country's registry
-  // (a SLOID "ch:1:sloid:7000", the first three fields of a DHID or IFOPT "de:11000:900003201"). Set only where
-  // the id does not say them: "st:Parentch:1:sloid:7000", "st:de:11000:900003201" and a Swiss feed's
-  // "st:Parent8014584" (a UIC number: 80 is Germany) do, and an app reads them from the id (src/station-id.ts).
+  // Lowercase ISO 3166-1 alpha-2 country and registry key; set only when not inferable from `id` (src/station-id.ts).
   optional string country = 100;
   optional string station_key = 101;
 }
@@ -287,9 +276,7 @@ enum QuayAccess {
 // A boarding point: a platform, a bay, a pier, or the stop as a whole.
 message Quay {
   string id = 1;
-  // The boarding point's id in its country's registry, as delivered: a SLOID in Switzerland, the quay's DHID in
-  // Germany ("de:06412:10:20:1"), its IFOPT in Austria; empty when it has none. (Named for the Swiss one.) Its
-  // station's country and registry key are read from `station_id`, as `Place.country` says.
+  // Boarding point's registry id (CH SLOID, DE DHID, AT IFOPT); empty if none.
   string sloid = 2;
   string station_id = 3;
   string station_name = 4;
@@ -305,10 +292,7 @@ message Quay {
   QuaySide side = 11;
   QuayAccess access = 12;
   repeated Mode modes = 13;
-  // Its station's railway station number (EVA, IBNR: 8000105 for Frankfurt (Main) Hbf, 8103000 for Wien Hbf), what
-  // ticket and timetable links take. Set only where `station_id` does not say it, as `Place.country`: a Swiss
-  // station's id says it ("st:Parentch:1:sloid:7000" is 8507000, "st:Parent8014584" is 8014584), a German or
-  // Austrian registry key does not. Absent where none is known.
+  // Station EVA/IBNR number for ticket links; set only when not inferable from `station_id`.
   optional uint32 station_number = 14;
 }
 
@@ -556,56 +540,38 @@ message Trip {
   Position position = 15;
   // A journey that is not in the timetable (a replacement bus, an extra train).
   bool extra = 16;
-  // The timetable feed it is from (`FeedInfo.id`, "delfi"); empty: the engine's first feed (`Meta.regions[0].feeds[0]`,
-  // the Swiss one where Switzerland is loaded). What its region has (live data, a coach order) is `Region.features`.
+  // Source feed id (`FeedInfo.id`); empty = first feed (`Meta.regions[0].feeds[0]`).
   string feed = 100;
 }
 
-// ------------------------------------------------------------------ holidays
-
-// Days are counted from 1970-01-01 (day 0) here, the calendar's days, not Unix seconds.
+// Inclusive calendar day range (days since 1970-01-01 = day 0; 0 = calendar bound; docs/regions.md).
 message HolidaysRequest {
-  // The days wanted, both included; 0: from the first (to the last) day the calendars have.
   int32 from_day = 1;
   int32 to_day = 2;
 }
-
-// The regions' calendars (OpenHolidays) on their areas: a German or Austrian state, a Swiss canton, or a country
-// without either (Liechtenstein), as OpenStreetMap's boundaries draw them (docs/regions.md, "Public and school
-// holidays"). A place is in the areas of its grid cell: none (abroad, or a lake no area has), one, or more along a
-// border. A day is a holiday there wholly when it is one wholly in each of them.
+// OpenHolidays calendars on OSM boundaries: `first_day`..`last_day` covered, `areas`, `grid`, and `source` tag.
 message Holidays {
-  // The days the answer has (the request's, within the calendars'): a day outside them is not known.
   int32 first_day = 1;
   int32 last_day = 2;
   repeated HolidayArea areas = 3;
   HolidayGrid grid = 4;
-  // What the calendars are: "openpotato/openholidaysapi.data@a42b397…".
   string source = 5;
 }
-
+// ISO 3166-2/1 `code`, lowercase `country`, local `name`, and sorted disjoint `public`/`school` spans.
 message HolidayArea {
-  // ISO 3166-2 ("DE-BY", "AT-9", "CH-ZH"), or ISO 3166-1 for a country without states ("LI").
   string code = 1;
-  // Lowercase ISO 3166-1 alpha-2: "de".
   string country = 2;
-  // As the calendar names it, in its first language: "Bayern", "Zürich".
   string name = 3;
-  // In order, apart.
   repeated HolidaySpan public = 4;
   repeated HolidaySpan school = 5;
 }
-
-// Days `from_day` to `to_day` (both included), each a holiday in the whole area, or in part of it (some of its
-// municipalities or districts, some of its school types, or half the day) when `part`.
+// Inclusive day span; `part` = partial area/school-type/half-day.
 message HolidaySpan {
   int32 from_day = 1;
   int32 to_day = 2;
   bool part = 3;
 }
-
-// Cells of `step` degrees from (`west`, `south`), `cols` a row, rows from the south. `runs` are pairs: a set's index
-// (into `sets`; 0 is none) and how many cells in a row, row after row, cols × rows cells in all.
+// `step`-deg cells from (`west`,`south`), `cols`×`rows` south-to-north; `runs` pairs (1-based `sets` idx or 0, count).
 message HolidayGrid {
   double west = 1;
   double south = 2;
@@ -615,48 +581,35 @@ message HolidayGrid {
   repeated uint32 runs = 6;
   repeated HolidaySet sets = 7;
 }
-
-// The areas of a cell, as indexes into `Holidays.areas`.
+// Cell's area indices into `Holidays.areas`.
 message HolidaySet {
   repeated uint32 areas = 1;
 }
-
+// Ordered journey rides (1 entry per trip, including seated-through trips).
 message FareRequest {
-  // The journey's rides in order: every trip ridden (a ride you stay seated on over several trips is one each).
   repeated FareRide rides = 1;
 }
-
+// One ridden trip (`RideLeg.trip_id`/`service_date`, `StopCall.seq` bounds).
 message FareRide {
-  // As RideLeg.trip_id and RideLeg.service_date.
   string trip_id = 1;
   string date = 2;
-  // The calls boarded at and got off at (StopCall.seq).
   uint32 from_seq = 3;
   uint32 to_seq = 4;
 }
-
+// Cheapest valid whole-journey `fare`, or absent with English `reason`.
 message FareResponse {
-  // Absent where no tariff the engine has prices the journey whole: `reason` says why (for people, English).
   optional Fare fare = 1;
   string reason = 2;
 }
-
-// A ticket for the whole journey, as its network's price list gives it (docs/engine-contract.md, "Fares").
+// Priced ticket: `network` id/name, `product`, minor-unit `amount` in ISO 4217 `currency`, `zones`/`zone_count` (""/0 for non-zone), `price_source`.
 message Fare {
-  // The network: "mvv" (Meta.regions[].fare_networks), and its name for people, "MVV".
   string network = 1;
   string network_name = 2;
-  // What the price is of: "single ticket", "short trip" (the cheapest ticket that holds).
   string product = 3;
-  // In the currency's minor unit: cents.
   uint32 amount = 4;
-  // ISO 4217: "EUR".
   string currency = 5;
-  // The zones paid as people say them ("M–2"), and how many zones they count as; "" and 0 for a ticket not priced by
-  // zones (a short trip).
   string zones = 6;
   uint32 zone_count = 7;
-  // The price list it is from, for people.
   string price_source = 8;
 }
 
@@ -1299,8 +1252,7 @@ message Walk {
   Range network = 29;
   // Step-free: the destination building has doors, but none is step-free.
   bool no_step_free_door = 30;
-  // A change the timetable guarantees (its feed's transfers.txt, type 1): planned without the traveller's extra change
-  // time, and without the walk where it is from one ride to the other. The live times still say whether it works.
+  // Timetable-guaranteed connection (transfers.txt type 1): waives margin/change time (and trip-to-trip walk); live still governs.
   bool guaranteed = 31;
 }
 
@@ -1454,72 +1406,40 @@ message Meta {
   optional string commit = 9;
   // The release this process runs from: the name of the folder its executable is in.
   optional string release = 10;
-  // The regions this engine covers, in the region table's order (ch, de, at) whichever were built: for each
-  // its bounds, the days its timetable has, what it has and whom to credit. The fields above stay what they were:
-  // the whole engine's (`valid_from` to `valid_to` span every feed; `features` are the engine's parts). An engine
-  // from before regions lists none: an app then takes Switzerland and Liechtenstein, as it always did.
+  // Covered regions in table order (ch, de, at); empty on legacy engines (= CH+LI).
   repeated Region regions = 100;
-  // The static tiles this engine serves as files (docs/engine-contract.md, "Platform tiles"): none listed, an app keeps the
-  // files it has of its own for that kind.
+  // Static tile sets served as files (docs/engine-contract.md).
   repeated TileSet tiles = 101;
 }
 
-// One region an engine covers: a country, or countries that come as one.
+// Covered region: `id` ("ch"/"de"/"at"), English `name`, lowercase ISO 3166-1 `countries`, `bounds`, `valid_from`..`valid_to`, active `features`, `attribution`, `feeds`, and engine-priced `fare_networks`.
 message Region {
-  // "ch", "de", "at".
   string id = 1;
-  // "Switzerland and Liechtenstein" (English; an app has its own words by `id`).
   string name = 2;
-  // ISO 3166-1 alpha-2, lowercase: "ch", "li".
   repeated string countries = 3;
-  // A box round it. Neighbours' boxes overlap.
   BBox bounds = 4;
-  // The earliest first day to the latest last day of its loaded feeds, "2026-12-13" (a day between may be on some
-  // of them only: `feeds` has each one's days); empty when it has no feed loaded.
   string valid_from = 5;
   string valid_to = 6;
-  // What the engine has in this region, by name: "live" (live times), "platforms" (boarding points with their own
-  // position), "formation" (coach order), "occupancy", "fare", "walk" (a walking network), "addresses" (doors from
-  // an address register), "hills" (slopes), "search" (places and addresses beside the stations). One not listed is
-  // not there: an app hides what asks for it. More names may come; an app passes over those it does not know.
   repeated string features = 7;
-  // Whom to credit for it, a line each.
   repeated string attribution = 8;
-  // Its timetable feeds that are loaded.
   repeated FeedInfo feeds = 9;
-  // The tariffs of zones the engine prices here (GetFare), by id: "mvv". Empty where its fare is an outside
-  // service's (Switzerland: transport.opendata.ch) or it has none; `features` has "fare" where either holds.
   repeated string fare_networks = 10;
 }
-
-// A timetable feed an engine has loaded.
+// Loaded timetable feed: `id` (`Trip.feed`), publisher `name`, `version`, `valid_from`..`valid_to`, optional `realtime`.
 message FeedInfo {
-  // "ch", "delfi", "mvo-rail": what `Trip.feed` names.
   string id = 1;
-  // Who publishes it: "opentransportdata.swiss".
   string name = 2;
-  // The feed's own version, else the day its file was written.
   string version = 3;
-  // The first and the last day it covers.
   string valid_from = 4;
   string valid_to = 5;
-  // Its live data now; absent: this feed has none (its trips are as timetabled, always).
   RealtimeMeta realtime = 6;
 }
-
-// A kind of static tiles the engine serves as files, written by its build and named by their content
-// (docs/engine-contract.md, "Platform tiles"): tile x, y of the web map's grid at `zoom` is at
-// `<the engine's address><path>/<zoom>/<x>/<y>.<format>`; 204 where the tile is empty.
+// Static tile set at `<engine><path>/<zoom>/<x>/<y>.<format>` (204 = empty): `kind` ("platforms"), hashed `path`, `zoom`, `format` ("pf1"), `bounds`.
 message TileSet {
-  // "platforms"; later "places", "lines".
   string kind = 1;
-  // "/tiles/platforms/5f3a9c0e1b7d4a26": the folder, with the hash of the set's content; no slash at the end.
   string path = 2;
-  // The one zoom its tiles are at.
   uint32 zoom = 3;
-  // The tiles' file extension, which names their format and its version: "pf1".
   string format = 4;
-  // Where it has tiles.
   BBox bounds = 5;
 }
 
@@ -1565,46 +1485,29 @@ message Counts {
   uint32 sloped_edges = 7;
 }
 
-// ---- static tiles (docs/engine-contract.md, "Platform tiles"). Not answers of a call: the bodies of the files a `TileSet` lists.
-
-// A tile of the "platforms" set, format "pf1" (`<path>/12/<x>/<y>.pf1`): every station whose own position is in the
-// tile, whole (all its boarding points that trips call at, wherever they lie), in the order of their ids. Written by
-// `kante build` from the engine's own timetable: the boarding points are those the planner uses.
-// The app reads them by hand (src/platform-tiles.ts): it draws them before it loads the generated code.
+// Static "platforms" tile body (`pf1`, docs/engine-contract.md, src/platform-tiles.ts): stations in tile by `id`.
 message PlatformTile {
   repeated PlatformStation stations = 1;
 }
-
+// Station (`Place.id`, `name`, tile-defining `pos`, calling `modes`, and called boarding points `edges`).
 message PlatformStation {
-  // "st:Parentch:1:sloid:7000", "st:de:11000:900003201": as `Place.id`.
   string id = 1;
   string name = 2;
-  // Its own position: the tile it is in is the one that holds this.
   Coord pos = 3;
-  // Every mode of the lines that call there, as `Place.modes`.
   repeated Mode modes = 4;
   repeated PlatformEdge edges = 5;
 }
-
-// A boarding point, as `Quay` has it.
+// Boarding point (`Quay.id`/`sloid`, `label`, `sectors`, `pos`, `bearing` 0..359 deg CW from N, `level` 0=street, `precision`, `source`, `modes`).
 message PlatformEdge {
-  // `Quay.id`.
   string id = 1;
-  // `Quay.sloid`: its id in its country's registry (an ATLAS SLOID, a DHID, an IFOPT); empty when it has none.
   string sloid = 2;
-  // "7", "H"; empty when it has no name.
   string label = 3;
-  // "A-C": the sectors of the platform the train stops in; empty when none.
   string sectors = 4;
   Coord pos = 5;
-  // Degrees clockwise from north, 0 to 359: the way the vehicles that stop there travel; absent when not known.
   optional float bearing = 6;
-  // The floor (0 = street level); absent when not known.
   optional float level = 7;
   QuayPrecision precision = 8;
-  // Who placed it: "atlas", "zhv", "feed", "osm", "override" (the engine's PosSource); empty when not recorded.
   string source = 9;
-  // The modes of the lines that call there, as `Quay.modes`.
   repeated Mode modes = 10;
 }
 

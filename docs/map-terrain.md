@@ -592,20 +592,7 @@ station, the glass, the tunnel portals, and the helpers.
 
 ## Beyond the border
 
-Outside CH/LI, multi-region builds draw **OpenFreeMap** vector tiles (OpenMapTiles schema, isolated to
-`src/map-outside-source.ts`; also update `tools/test_hosts.mts` & [external-services.md](external-services.md)).
-CH-only builds contact no new host; `src/regions.ts` (`mapRegions` in `localStorage`) drives bounds and `swissOnly()`.
-- **Unified style & lazy join (`src/map-outside.ts`, `src/app/map-view.ts`)**: `withOutside()` stacks background, `out_*`
-  fills/lines, `swiss_ground` CH/LI mask, swisstopo fills/lines, `out_*` labels, and swisstopo labels; `outsideLayer()`
-  adapts schema diffs; `withoutInside()` (`src/vector-lines.ts`) strips border duplicates inside CH. Swiss views keep
-  swisstopo's 122 layers until the viewport (+50% margin) leaves `allInside()` (`src/map-border.ts`), then `join()`
-  inserts the outside source and 47 layers in place (`setStyle` fallback only if `styleLoading()`).
-- **Tiles, satellite, 3D & caching (`src/map-tiles.ts`, `src/map-border-data.ts`)**: zoom-14 border table classifies
-  tiles `in`/`out`/`edge`; `baseRequests()` clips `outbase://` border tiles; `baseSources()`/`baseLines()`/`inSwissData()`
-  expose both sources. Satellite falls back to themed plain map outside swisstopo photos; terrain is Mapterhorn; outside
-  3D buildings use `render_height` `fill-extrusion` (`src/app/buildings-outside.ts`). Backoff 15 s, timeouts 6 s / 10 s /
-  3 s (custom error, not `AbortError`); SW (`src/sw/sw.ts`) caches 250 tiles (14 days) + SWR TileJSON (`tools/test_map_dach.mts`,
-  `tools/test_sw.mts`).
-- **Outside stop taps (`src/stop-resolve.ts`)**: `openOutsideStop()` queries `Search` <= 400 m, matching normalised words
-  (`Hbf`/`Bf`/`Str.`) and `stopModes()` against `Place.modes` (fallbacks: same-kind <= 40 m, suffix-match, any <= 40 m,
-  platform tile). Outside POI layers must keep `name`/`class`/`subclass` and `out_` prefix (`tools/test_dach_core.mts`).
+Outside CH/LI, multi-region builds use **OpenFreeMap** (OpenMapTiles schema, isolated in `src/map-outside-source.ts`; also update `tools/test_hosts.mts` & [external-services.md](external-services.md)); CH-only contacts no new host (`src/regions.ts` `mapRegions` drives bounds/`swissOnly()`).
+- **Style & lazy join (`src/map-outside.ts`, `src/app/map-view.ts`)**: `withOutside()` stacks background, `out_*` fills/lines, `swiss_ground` mask, swisstopo fills/lines, `out_*` labels, swisstopo labels (`outsideLayer()` adapts schema; `withoutInside()` strips border dupes). Swiss views keep 122 swisstopo layers until viewport (+50%) leaves `allInside()` (`src/map-border.ts`), then `join()` inserts the outside source + 47 layers in place (`setStyle` fallback only if `styleLoading()`).
+- **Tiles, 3D & caching (`src/map-tiles.ts`, `src/map-border-data.ts`)**: z14 border table marks `in`/`out`/`edge`; `baseRequests()` clips `outbase://`; `baseSources()`/`baseLines()`/`inSwissData()` expose both. Satellite falls back to themed map outside CH; terrain is Mapterhorn; outside 3D uses `render_height` `fill-extrusion` (`src/app/buildings-outside.ts`). 15 s backoff, 6/10/3 s timeouts (custom error, not `AbortError`); SW (`src/sw/sw.ts`) caches 250 tiles (14 d) + SWR TileJSON (`tools/test_map_dach.mts`, `tools/test_sw.mts`).
+- **Outside stop taps (`src/stop-resolve.ts`)**: `openOutsideStop()` queries `Search` <= 400 m matching normalised words (`Hbf`/`Bf`/`Str.`) + `stopModes()` against `Place.modes` (fallbacks: same-kind <= 40 m, suffix, any <= 40 m, platform tile). Outside POI layers keep `name`/`class`/`subclass` + `out_` prefix (`tools/test_dach_core.mts`).
