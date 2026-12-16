@@ -15,7 +15,7 @@ import { onTap, render } from './search-pins.ts';
 import { head, listRow } from './search-history-ui.ts';
 import { settingRole } from './saved-places-ui.ts';
 import { blurSearch } from './trip-ends.ts';
-import { openBoardById } from './platforms.ts';
+import { engineFailure, openBoardById } from './platforms.ts';
 import { typeAheadOff } from './search-places.ts';
 import { favDep } from './board-favourites.ts';
 import { fmtTime } from './journey-steps.ts';
@@ -38,8 +38,9 @@ const words = (s: string, cls?: string) => { const span = document.createElement
 const name = (s: string) => { const span = words(s); span.translate = false; return span; };
 
 // ---- What the engine last said of each stop ----
-/** `at`: when it answered (Date.now(); 0: never), `tried`: when it was last asked, `rows`: its departures then. */
-interface Live { at: number; tried: number; rows: FavDep[] }
+/** `at`: when it answered (Date.now(); 0: never), `tried`: when it was last asked, `rows`: its departures then;
+ *  `failed`: the last time it was asked, the engine could not be reached ('off': there is none, switched off). */
+interface Live { at: number; tried: number; rows: FavDep[]; failed?: 'off' | true }
 const live = new Map<string, Live>();
 // The rows on show, by stop: what to draw the countdowns into
 const shown = new Map<string, { stop: FavStop; el: HTMLElement }>();
@@ -54,7 +55,8 @@ function paint(id: string) {
   const old = !!c && c.at > 0 && stale(c.at, Date.now());
   // The engine did not answer the last time it was asked, and what it said before is old or gone by: the timetable
   // kept for offline use (offline-timetables.ts), when there is one, labelled with when it was kept
-  const failing = !!c && c.tried > c.at;
+  // (not with the engine switched off: then there is nothing to stand in for)
+  const failing = c?.failed === true;
   const keptNow = failing && (old || !rows.length) ? keptBoard(id) : null;
   const kept = keptNow ? pick(s.stop, keptNow.deps.map((d) => favDep(asBoardDeparture(d))), now) : [];
   if (keptNow && kept.length) {
@@ -119,9 +121,9 @@ async function refreshDue() {
         try {
           const board = await KANTE_BOARD.load(stop.id, st);
           live.set(stop.id, { at: Date.now(), tried, rows: board.map(favDep) });
-        } catch {
+        } catch (e) {
           // (no connection, an engine that is busy or off: what was there stays, and it is asked again in its turn)
-          live.set(stop.id, { at: had?.at ?? 0, tried, rows: had?.rows ?? [] });
+          live.set(stop.id, { at: had?.at ?? 0, tried, rows: had?.rows ?? [], failed: engineFailure(e) === 'off' ? 'off' : true });
         }
         paint(stop.id);
       }
