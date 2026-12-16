@@ -246,6 +246,9 @@ platformPopup.on('open', () => requestAnimationFrame(function fit() {
   const dy = r.top < top ? r.top - top : r.bottom > innerHeight - m ? Math.min(r.bottom - innerHeight + m, r.top - top) : 0;
   if (dx || dy) map.panBy([dx, dy]);
 }));
+const CLOSE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+// Escape closes a stop's board on top, as it does the other cards
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && LAYERS.top() === 'popup' && platformPopup.isOpen() && platformPopup.getElement()?.querySelector('.pf-close')) closeBoard(); });
 /** The card closed, and one still loading not opened: a stop's board, a place's card (map-places.ts). */
 export function closeBoard() { popup.req++; popup.place = null; under = null; platformPopup.remove(); }
 // A departure followed from a board (followFromBoard()): the board stays open under the vehicle's layer, hidden, and is
@@ -284,6 +287,14 @@ export async function openPlatform(f: PlatformTap) {
   // (the Android app: a whole stop's departures as a widget on the home screen, board-widget.ts)
   const widget = whole ? widgetButton(String(f.properties.id), st!, () => last) : null;
   if (widget) head.append(widget);
+  // ✕: the board closes in one tap, also where the empty map cannot be reached (a screen reader, a keyboard) or Back
+  // would leave the app (Chrome skips the map's entry until the page is first tapped: a board that opened by itself)
+  const close = mk('button', 'pf-widget pf-close') as HTMLButtonElement;
+  close.type = 'button';
+  close.innerHTML = CLOSE_SVG;
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', (e) => { e.stopPropagation(); closeBoard(); });
+  head.append(close);
   const note = mk('p', 'pf-note', 'Loading departures…');
   const list = mk('ul', 'pf-list');
   // (the departures asked again and not answered, with no connection: since when they are)
