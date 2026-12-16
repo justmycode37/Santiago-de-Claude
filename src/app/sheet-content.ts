@@ -37,7 +37,9 @@ import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-journeys-ui.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
-import { followLayer, tripClosed, tripOpened } from './journey-nav.ts';
+import { followLayer, restoring, tripClosed, tripOpened } from './journey-nav.ts';
+import { keptTrip, onKept, timetableLabel } from './offline-timetables.ts';
+import type { KeptConn } from '../offline-timetables.ts';
 import { setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import * as reminders from './trip-reminders.ts';
@@ -47,6 +49,8 @@ import { announce, focusOn } from '../announce.ts';
 import { LAYERS } from '../layers.ts';
 import { answersCard, answersFocus, restoreAnswersFocus } from './first-answers-card.ts';
 import { rememberMode } from './time-picker.ts';
+import { sxBanner, sxRowLine } from './disruptions-ui.ts';
+import { journeySx, mergeSx } from '../disruptions.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -420,6 +424,8 @@ function optionRow(conn: Journey, now: number, x: RowContext) {
     // (how full the busiest ride is expected to be, and the price: a line of their own, wrapping, when there is one)
     rowExtras(conn, x),
     notes.alert ? h('span', 'jrow-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', 'trunc', notes.alert.text)) : null,
+    // the operators' alerts on its rides (works, a strike, a closure): the most severe one (docs/disruptions.md)
+    sxRowLine(journeySx(conn.legs)),
     out ? h('span', 'jrow-out', kIcon('temp', 15), `${Math.round(out.secs / 60)} min outside`) : null);
   if (conn === journey.conn) row.setAttribute('aria-current', 'true'); // the one drawn on the map
   watchRow(row, conn);
@@ -620,9 +626,11 @@ async function timetableEnd(last: Journey | undefined) {
   if (!last || !meta?.validTo || swissDate(last.t0) < meta.validTo) return null;
   return dayLabel(fromSwiss(meta.validTo, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase());
 }
-// The countdowns in the rows ("Leaves in 6 min") move on with the clock
+// The countdowns in the rows ("Leaves in 6 min") move on with the clock; so does a saved journey's kept timetable
+// shown while its trip cannot be planned (a connection gone, the card gone with the last one: keptCard())
 export function refreshList() {
-  if (!journey.list || !journey.options) return;
+  const kept = !journey.conn && !!journey.dest && sheet.retry;
+  if (!(journey.list && journey.options) && !kept) return;
   const fresh = document.createElement('div');
   fresh.append(buildBody());
   if (fresh.innerHTML !== jBody.innerHTML) renderBody();
@@ -950,6 +958,28 @@ function copyCard(c: JourneyCopy) {
     h('span', null, h('b', null, r.arr), ' at ', nameSpan(r.to), r.toAt ? `, ${r.toAt}` : ''))));
   return h('div', 'jcopy', h('p', 'jcopy-head', `Your journey as it was at ${fmtTime(c.at)}`), list);
 }
+// A saved journey's trip that could not be planned (the engine cannot be reached): its next connections as the
+// timetable kept for offline use has them (offline-timetables.ts), those not gone yet, greyed and labelled with when
+// they were kept: the times and platforms as timetabled, nothing live
+function keptCard(k: { at: number; conns: KeptConn[] }) {
+  const list = h('ol', 'jcopy-list', k.conns.slice(0, 8).map((c) => {
+    const first = c.rides[0];
+    const lines = h('span', null, c.rides.map((r) => r.line).join(' · '));
+    lines.setAttribute('translate', 'no'); // (lines, as written)
+    // the platform: the word (the app's, translated as a word) and its name as written ("Platform" "7"), as the board has it
+    const pl = first.pl ? h('span', null, first.pl) : null;
+    pl?.setAttribute('translate', 'no');
+    return h('li', null, h('span', null, h('b', null, `${fmtTime(c.dep * 1000)} – ${fmtTime(c.arr * 1000)}`)),
+      h('span', null, lines, pl ? ' · ' : '', pl ? h('span', null, h('span', null, first.w), ' ', pl) : null));
+  }));
+  return h('div', 'jcopy jkept', h('p', 'jcopy-head', timetableLabel(k.at)), list);
+}
+/** The timetable kept for the trip on show, by its two ends (a saved journey's: the one a reload or the search opens
+ *  again, else the start picked). */
+function keptForTrip() {
+  const from = restoring()?.from.lngLat ?? searchState.tripStart?.lngLat;
+  return journey.dest && from ? keptTrip(from, journey.dest.lngLat) : null;
+}
 // Scheduled time; a delay follows as "+4 min" in the alarm colour
 function callTime(stop: StopCall, which: StopTime, strong?: boolean) {
   const t = planMs(stop, which) || planMs(stop, which === 'dep' ? 'arr' : 'dep');
@@ -974,6 +1004,12 @@ function rideLine(st: JourneyRideStep, i: number) {
   b.setAttribute('aria-pressed', String(on));
   b.dataset.followStep = String(i);
   return b;
+}
+/** The operators' alerts on a ride (its stops and its line, as the engine put them on its legs): a banner, a tap
+ *  opens their whole text (docs/disruptions.md); null without any. */
+function rideSx(st: JourneyRideStep, i: number) {
+  const legs = st.s.legs;
+  return sxBanner(mergeSx(legs.map((l) => l.situations)), `ride:${i}:${legs[0]?.tripId || ''}`);
 }
 function rideBlock(st: JourneyRideStep, i: number) {
   const s = st.s, j = s.line, mode = modeOf(j.category);
@@ -1033,6 +1069,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
   li.append(h('div', 'tl-row', h('span', 'tl-time'), h('span', 'tl-rail ride'),
     h('div', 'tl-main',
       cancelled ? h('div', 'spare missed', kIcon('alert', 15), h('b', null, 'Cancelled')) : null,
+      rideSx(st, i),
       aboard ? null : standCard(st, i),
       aboard ? null : boardingStrip(st),
       rideLine(st, i),
@@ -1096,7 +1133,12 @@ function buildBody() {
       return frag;
     }
     if (sheet.msg === 'Finding a connection…') for (let k = 0; k < 4; k++) frag.append(h('div', 'skeleton'));
-    else if (journey.dest && sheet.retry) { const c = copyFor(journey.dest.title); if (c) frag.append(copyCard(c)); } // (planned again once it can be)
+    else if (journey.dest && sheet.retry) {
+      // (planned again once it can be; till then the copy of the journey reopened, else a saved journey's kept timetable)
+      const c = copyFor(journey.dest.title), k = c ? null : keptForTrip();
+      if (c) frag.append(copyCard(c));
+      else if (k) frag.append(keptCard(k));
+    }
     else if (journey.dest && !sheet.retry) { const ob = onboardCard(); if (ob) frag.append(ob); } // none from here: maybe from on board
     return frag;
   }
@@ -1138,10 +1180,14 @@ function renderBody() {
   const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
   const top = sc.scrollTop;
   const fa = answersFocus(); // (a chip of the questions' card had the focus: it has it again in the card drawn anew)
+  // a button of the body that says what it does (a ride's alerts: data-act "sx:…") keeps the focus as the body is
+  // drawn anew, on the same button in the new one
+  const was = document.activeElement instanceof HTMLElement && jBody.contains(document.activeElement) ? document.activeElement.dataset.act : undefined;
   jBody.replaceChildren(buildBody());
   restoreAnswersFocus(fa);
   // the prices of the rows in sight are asked for (the fare service: journey-fares.ts); none when no list is on show
   observeRows(jBody, journey.list && journey.options ? journey.options : null);
+  if (was) jBody.querySelector<HTMLButtonElement>(`[data-act="${CSS.escape(was)}"]`)?.focus({ preventScroll: true });
   const fresh = journey.list && !!journey.options && journey.options !== bodyFor;
   if (journey.list) bodyFor = journey.options;
   sc.scrollTop = fresh ? 0 : top;
@@ -1231,6 +1277,9 @@ export function queueSheet(times?: boolean) {
 }
 
 export function start() {
+  // the timetable kept for offline use changed (read as the app starts, kept anew, removed): a saved journey's that is
+  // on show follows (the 5 s tick, pill.ts, has it follow the clock)
+  onKept(refreshList);
   // the trips or the travel profile changed, or whether trips are kept: the fare row follows
   PRICING_HISTORY.onChange(() => {
     refreshList(); // (the rows' prices follow Half Fare)

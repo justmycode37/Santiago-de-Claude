@@ -72,6 +72,9 @@ export interface Settings {
   fareTracking: boolean;
   /** Remember what you search for, for "Recent" and "Frequent" in the search (search-history.ts). */
   searchHistory: boolean;
+  /** Keep the next hours of departures at your stops and of your saved journeys, for when there is no connection
+   *  (src/app/offline-timetables.ts). */
+  offlineTimetables: boolean;
 }
 /** One stop of the walking speed slider (Slow … Fast). */
 export interface SpeedPreset {
@@ -125,6 +128,7 @@ export const DEFAULTS: Settings = {
   adaptiveSport: false,
   fareTracking: false,
   searchHistory: true,
+  offlineTimetables: true,
   // Developer options (bottom of the page)
   devOptions: false,
 };

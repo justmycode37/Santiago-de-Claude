@@ -61,6 +61,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `saved-places-v1` | `saved-places.ts` | Home, Work and starred places (`storedList`) |
 | `saved-journeys-v1` | `saved-journeys.ts` | Journeys you saved (`storedList`) |
 | `favourite-stops-v1` | `favourite-stops.ts` | Stops you starred on a board, in your order, with the lines pinned at each (`storedList`) |
+| `offline-timetables` | `app/offline-timetables.ts` | Shared by the app's tabs for the [timetables kept for offline use](offline.md#in-several-tabs): when each stop or journey was last asked (`asked`, key → ms), how many times all was removed (`removed`) and how many times a tab changed what is kept (`kept`). Times of targets no longer kept go |
 | `journey-copy` | `app/journey-copy.ts` | The journey on show as text (each ride's times, line, stops and platforms), made as the page goes out of sight; shown when it is opened again and cannot be planned (no connection); gone when the journey is closed |
 | `resume` | `app/resume.ts` | The Android app: the layers open (a journey, followed or not…) and when, to open them again after Android ended the app in the background and started it again (`?resume=1`) |
 | `reminders` | `app/trip-reminders.ts` | The Android app's reminders that are set: the bell's (its trip, time and text) and your stops' notification ids, so the app started again by Android can still take them back |
@@ -74,4 +75,11 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `clock` (session) | `clock.ts` | The simulated clock, for the tab |
 | `reloaded-for <file>` (session) | `inline/updated.ts` | The page reloaded once because that file was gone |
 
-The ghost mesh cache of the tilted map is in IndexedDB, not here.
+## IndexedDB
+
+What is too large or too many for `localStorage` is in IndexedDB, outside the store:
+
+| Database | Module | What |
+| --- | --- | --- |
+| `santiago-glass` | `app/ghost-build.ts` | The ghost mesh cache of the tilted map |
+| `santiago-offline` (store `timetables`, keyed by `key`) | `app/offline-timetables.ts` | [Timetables kept for offline use](offline.md): one record per stop (`stop:<uic>`: its departures for the next 3 hours as timetabled) and per saved journey (`trip:<id>`: its next connections), each with when it was asked (`at`). Checked as it is read (`clean()` in `src/offline-timetables.ts`); what is not right is deleted. Records go once all they hold has left, 6 h after they were asked, when their stop or journey goes, or past about 512 kB in all (the oldest first); Settings › Offline › Remove, or the switch off, clears the store. On the device only |

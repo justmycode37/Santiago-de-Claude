@@ -226,6 +226,7 @@
     .menu.open .menu-item[data-slot="2"] { transform: translateY(108px) scale(1); transition-delay: .02s; }
     .menu.open .menu-item[data-slot="3"] { transform: translateY(162px) scale(1); transition-delay: .04s; }
     .menu.open .menu-item[data-slot="4"] { transform: translateY(216px) scale(1); transition-delay: .06s; }
+    .menu.open .menu-item[data-slot="5"] { transform: translateY(270px) scale(1); transition-delay: .08s; }
     .menu-item[hidden] { display: none; }
     /* What each button is, beside it (the icons alone do not say) */
     .menu-label {
@@ -358,6 +359,8 @@
     .topic-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 12px; font-weight: 650; font-size: 16px; }
     .topic-manage { display: grid; place-items: center; width: 44px; height: 44px; border: none; border-radius: 50%; color: var(--bar-secondary); background: none; cursor: pointer; }
     .topic-manage svg { width: 21px; height: 21px; }
+    #topicSx { margin-left: auto; color: var(--alert); }
+    #topicSx[hidden] { display: none; }
     .topic-list { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; border-radius: 18px; }
     .topic-row { display: flex; align-items: center; min-height: 50px; border-radius: 17px; gap: 10px; padding: 6px 10px; cursor: pointer; font-size: 15px; line-height: 1.25; }
     .topic-row[hidden] { display: none; }
@@ -943,6 +946,7 @@
       .menu-item[data-slot="2"] { transform: translateY(108px); }
       .menu-item[data-slot="3"] { transform: translateY(162px); }
       .menu-item[data-slot="4"] { transform: translateY(216px); }
+      .menu-item[data-slot="5"] { transform: translateY(270px); }
       .menu-main svg { transition: opacity .15s ease; }
       .menu-main .ic-close, .menu.open .menu-main .ic-dots { transform: none; }
       .view-pick { transform: none; transition: opacity .15s ease; }
@@ -1466,6 +1470,8 @@
     .kj .jcopy-list { list-style: none; margin: 0; padding: 0; }
     .kj .jcopy-list li { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
     .kj .jcopy-list li + li { border-top: 1px solid var(--line); }
+    /* a saved journey's timetable kept for offline use (offline-timetables.ts): greyed, as data not live */
+    .kj .jkept .jcopy-list { color: var(--ink-2); }
     /* the ways to see a walk step: "3D view" (the station in 3D, station-view.js), and others that join the row */
     .kj .step-views { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 8px; }
     .kj .step-views:empty { display: none; }
@@ -1696,6 +1702,10 @@
     .pf-name small { display: block; font-size: 13px; color: var(--bar-secondary); }
     .pf-note { margin: 8px 0 0; font-size: 13px; color: var(--bar-secondary); }
     .pf-note:empty { display: none; }
+    /* the timetable kept for offline use (offline-timetables.ts): greyed, as data not live; its label in the same grey */
+    .pf-offline .pf-row { cursor: default; }
+    .pf-offline .pf-row :is(time, .pf-to, .pf-pl) { color: var(--bar-secondary); }
+    .pf-offline .pf-row:active { opacity: 1; }
     .pf-list { list-style: none; margin: 8px 0 0; padding: 0; }
     .pf-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hair); }
     /* (a departure: a tap follows its vehicle on the map; the whole row, edge to edge, so the rows leave no gap) */
@@ -2109,6 +2119,68 @@
     }
     :root[data-theme="dark"] .set-page { --sp-bg: #000000; --sp-card: #1c1c1e; --sp-fill: rgba(120,120,128,.24); --sp-off: rgba(120,120,128,.32); }
     .set-page::-webkit-scrollbar { display: none; }
+    /* The operators' alerts (app/disruptions-ui.ts, docs/disruptions.md): a banner on a stop's board and on a ride, tapped
+       open for their whole text; a line on a journey's row; the page "Disruptions" from the menu. Tang (--warn) for most,
+       rose (--alert) for the severe ones, the icon beside the colour; their own tints, as the board is not in the sheet. */
+    :root { --sx-warn-bg: color-mix(in srgb, var(--tang) 15%, #fff); --sx-alert-bg: color-mix(in srgb, var(--rose) 13%, #fff); --sx-page-bg: #f2f2f7; }
+    :root[data-theme="dark"] { --sx-warn-bg: color-mix(in srgb, var(--tang) 20%, #16191e); --sx-alert-bg: color-mix(in srgb, var(--rose) 24%, #16191e); --sx-page-bg: #000; }
+    .sx-banner { flex: none; margin: 8px 0 4px; border-radius: 12px; background: var(--sx-warn-bg); color: var(--warn); }
+    .sx-banner.severe { background: var(--sx-alert-bg); color: var(--alert); }
+    .kj .sx-banner { margin: 0 0 10px; }
+    /* (on a stop's board: the departures' list gives up its height for it, and a long text scrolls) */
+    .pf-sx { flex: none; }
+    .pf-sx .sx-body { max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
+    .sx-toggle {
+      display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 10px 6px 12px;
+      border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 650;
+      text-align: start; cursor: pointer;
+    }
+    .sx-toggle:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }
+    .sx-toggle:active { opacity: .7; }
+    .sx-ic { flex: none; }
+    .sx-sum { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; unicode-bidi: plaintext; }
+    .sx-banner.open .sx-sum { display: block; -webkit-line-clamp: none; line-clamp: none; }
+    .sx-more { flex: none; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, currentColor 14%, transparent); font-size: 12px; }
+    .sx-chev { flex: none; transition: transform .2s ease; }
+    .sx-banner.open .sx-chev { transform: rotate(180deg); }
+    .sx-body { list-style: none; margin: 0; padding: 0 12px 10px; color: var(--bar-text); font-size: 14px; font-weight: 400; }
+    .sx-body[hidden] { display: none; }
+    .sx-item + .sx-item { margin-top: 10px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+    .sx-item p { margin: 0 0 4px; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+    .sx-item .sx-title { font-weight: 650; }
+    .sx-body .sx-item.severe .sx-title, .sx-list .sx-item.severe .sx-title { color: var(--alert); }
+    .sx-body .sx-item.warn .sx-title, .sx-list .sx-item.warn .sx-title { color: var(--warn); }
+    .sx-where, .sx-when { color: var(--bar-secondary); font-size: 13px; }
+    .kj .jrow-sx { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: -2px; font-size: 14px; color: var(--warn); }
+    .kj .jrow-sx.severe { color: var(--alert); }
+    .kj .jrow-sx .sx-ic { width: 15px; height: 15px; }
+    .sx-page {
+      position: fixed; inset: 0; z-index: 45; overflow-y: auto; overscroll-behavior: contain;
+      padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 32px) max(16px, env(safe-area-inset-left));
+      background: var(--sx-page-bg); color: var(--bar-text);
+      transform: translateY(100%); visibility: hidden; transition: transform .32s var(--spring), visibility 0s linear .32s;
+    }
+    .sx-page.open { transform: none; visibility: visible; transition: transform .32s var(--spring), visibility 0s; }
+    .map-bar .sx-page { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--bar-space, 64px) + 24px); }
+    .sx-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 -16px; padding: 10px 8px 6px 16px; background: var(--sx-page-bg); box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 var(--sx-page-bg); }
+    .sx-h { margin: 0; font-size: 22px; font-weight: 750; }
+    .sx-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 22px; background: var(--row-bg, rgba(120,120,128,.16)); color: var(--bar-text); cursor: pointer; }
+    .sx-close:focus-visible, .sx-chip:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }
+    .sx-scope { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+    .sx-chip { min-height: 44px; padding: 0 16px; border: 1.5px solid color-mix(in srgb, var(--bar-text) 18%, transparent); border-radius: 22px; background: none; color: var(--bar-text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .sx-chip[aria-pressed="true"] { border-color: var(--accent-ink); background: color-mix(in srgb, var(--navy) 14%, transparent); color: var(--accent-ink); }
+    .sx-chip:disabled { opacity: .45; cursor: default; }
+    .sx-status { margin: 12px 0; color: var(--bar-secondary); font-size: 15px; }
+    .sx-status:empty { display: none; }
+    .sx-list { list-style: none; margin: 8px 0 0; padding: 0; }
+    .sx-list .sx-item { margin: 0 0 10px; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--sheet-bg, #fff); font-size: 15px; }
+    .sx-list .sx-item.severe { box-shadow: inset 4px 0 0 var(--alert); }
+    .sx-list .sx-item.warn { box-shadow: inset 4px 0 0 var(--warn); }
+    @media (prefers-reduced-motion: reduce) {
+      .sx-chev { transition: none; }
+      .sx-page, .sx-page.open { transform: none; opacity: 0; transition: opacity .15s ease, visibility 0s linear .15s; }
+      .sx-page.open { opacity: 1; transition: opacity .15s ease, visibility 0s; }
+    }
     .set-page.open { transform: none; visibility: visible; transition: transform .32s var(--spring), visibility 0s; }
     /* The same page previews under the finger and becomes interactive only on release. */
     .map-bar .set-page {
@@ -2517,6 +2589,8 @@
     <div id="mapTopics" class="map-topics" role="group" aria-labelledby="topicTitle" inert>
       <div class="topic-head">
         <span id="topicTitle">Map layers</span>
+        <!-- The operators' alerts (app/disruptions-ui.ts); there while the engine has them -->
+        <button id="topicSx" class="topic-manage" type="button" aria-label="Disruptions" aria-haspopup="dialog" hidden></button>
         <button id="topicAddons" class="topic-manage" type="button" aria-label="Add-ons" aria-haspopup="dialog"></button>
       </div>
       <div class="topic-list"></div>
@@ -2529,6 +2603,14 @@
           <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
           <path d="M3.5 10h17M8 3v4M16 3v4" />
           <path d="M8 14.5h.01M12 14.5h.01M16 14.5h.01" stroke-width="3.2" />
+        </svg>
+      </button>
+      <!-- The operators' alerts nearby (app/disruptions-ui.ts); there while the engine has them -->
+      <button class="fab menu-item" id="sxBtn" type="button" aria-label="Disruptions" aria-haspopup="dialog" tabindex="-1" hidden>
+        <span class="menu-label" aria-hidden="true">Disruptions</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3.5l9.3 16H2.7L12 3.5zM12 9.5v4.5" />
+          <path d="M12 17h.01" stroke-width="3" />
         </svg>
       </button>
       <button class="fab menu-item" id="addonsBtn" type="button" aria-label="Add-ons" aria-haspopup="dialog" tabindex="-1">
@@ -2684,6 +2766,17 @@
         <p class="set-foot">Stops you starred on a departure board, with their next departures in the search. Pin a line on the board to show only that one. Kept on this device.</p>
         <p class="set-foot" id="favStopsStatus" role="status" hidden></p>
       </div>
+
+      <h2 class="set-head" id="offlineHead">Offline</h2>
+      <div class="set-group" role="group" aria-labelledby="offlineHead">
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h3M8 17h6"/></svg></span>
+          <span class="set-text"><b id="offlineT">Keep timetables for offline use</b><small id="offlineD">The next 3 hours at your stops, the stop nearest you and your saved journeys, for when there is no connection. Kept on this device only.</small></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="offlineTimetables" aria-labelledby="offlineT" aria-describedby="offlineD offlineKept" />
+        </label>
+        <button class="set-reset" id="offlineClear" type="button" hidden>Remove kept timetables</button>
+      </div>
+      <p class="set-foot" id="offlineKept" role="status"></p>
 
       <h2 class="set-head" id="setAccessHead">Walking and accessibility</h2>
       <div class="set-group" role="group" aria-labelledby="setAccessHead">

@@ -6,7 +6,7 @@ use crate::moment::Moment;
 use crate::pb::{self, engine_server::Engine};
 use crate::shares::{self, Shares};
 use crate::state::App;
-use crate::{formation, liveapi, wire};
+use crate::{formation, liveapi, situations, wire};
 use kante_core::time;
 use axum::http::StatusCode;
 use std::pin::Pin;
@@ -94,7 +94,7 @@ fn finite(v: &mut Option<f32>) {
 macro_rules! no_floats {
     ($($t:ident),*) => { $(impl Finite for pb::$t {})* };
 }
-no_floats!(MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest, FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest);
+no_floats!(MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest, FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest, SituationsRequest);
 
 impl Finite for pb::PlanOptions {
     fn finite(&mut self) {
@@ -239,13 +239,17 @@ impl Engine for Service {
     }
 
     async fn plan(&self, r: Request<pb::PlanRequest>) -> Result<Response<pb::PlanResponse>, Status> {
-        let req: crate::model::PlanRequest = r.into_inner().try_into().map_err(Status::invalid_argument)?;
+        let mut r = r.into_inner();
+        let lang = r.lang.take().unwrap_or_default();
+        let req: crate::model::PlanRequest = r.try_into().map_err(Status::invalid_argument)?;
         // (a further page goes on from a list already given: past the timetable's end it is only empty; one already on
         // board is on a trip the timetable has)
         if req.page.is_none() && req.onboard.is_none() {
             in_timetable(&self.app.tt, req.time.unwrap_or_else(Moment::now))?;
         }
-        api::plan_of(self.app.clone(), req).await.map(|p| Response::new(p.into())).map_err(refused)
+        let mut p: pb::PlanResponse = api::plan_of(self.app.clone(), req).await.map_err(refused)?.into();
+        situations::on_plan(&self.app, &mut p, &lang);
+        Ok(Response::new(p))
     }
 
     async fn plan_walk(&self, r: Request<pb::WalkRequest>) -> Result<Response<pb::Walk>, Status> {
@@ -266,8 +270,11 @@ impl Engine for Service {
             Some(At::Quay(q)) => (None, Some(q)),
             None => (None, None),
         };
-        let p = api::DepParams { station, quay, time: at_opt(r.time)?, limit: count(r.limit), top_up: count(r.top_up) };
-        api::departures_of(self.app.clone(), p).await.map(|d| Response::new(d.into())).map_err(refused)
+        let time = at_opt(r.time)?;
+        let p = api::DepParams { station, quay, time, limit: count(r.limit), top_up: count(r.top_up) };
+        let mut d: pb::DeparturesResponse = api::departures_of(self.app.clone(), p).await.map_err(refused)?.into();
+        situations::on_departures(&self.app, &mut d, time.unwrap_or_else(Moment::now).unix(), r.lang.as_deref().unwrap_or_default());
+        Ok(Response::new(d))
     }
 
     async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
@@ -329,6 +336,14 @@ impl Engine for Service {
         let r = r.into_inner();
         let p = api::MatchParams { from: r.from, dep: at(r.dep)?, to: r.to, arr: at_opt(r.arr)?, line: r.line, number: r.number };
         api::match_of(self.app.clone(), p).await.map(|m| Response::new(m.into())).map_err(refused)
+    }
+
+    async fn situations(&self, r: Request<pb::SituationsRequest>) -> Result<Response<pb::SituationsResponse>, Status> {
+        let r = r.into_inner();
+        for t in [r.from, r.to].into_iter().flatten() {
+            at(t)?;
+        }
+        situations::query(&self.app, r).map(Response::new).map_err(Status::invalid_argument)
     }
 
     async fn save_share(&self, r: Request<pb::SharedJourney>) -> Result<Response<pb::SaveShareResponse>, Status> {
@@ -712,6 +727,7 @@ mod tests {
             ("MatchRequest", decoded::<pb::MatchRequest>),
             ("SharedJourney", decoded::<pb::SharedJourney>),
             ("GetShareRequest", decoded::<pb::GetShareRequest>),
+            ("SituationsRequest", decoded::<pb::SituationsRequest>),
         ]);
         let mut checked = 0;
         for method in &file.service[0].method {

@@ -150,7 +150,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 }
 
 #[inline]
-fn trim(mut b: &[u8]) -> &[u8] {
+pub(crate) fn trim(mut b: &[u8]) -> &[u8] {
     while let [first, rest @ ..] = b {
         if first.is_ascii_whitespace() {
             b = rest;
@@ -213,12 +213,12 @@ pub fn parse_time(b: &[u8]) -> Option<i64> {
 }
 
 #[inline]
-fn parse_bool(b: &[u8]) -> bool {
+pub(crate) fn parse_bool(b: &[u8]) -> bool {
     matches!(trim(b), b"true" | b"1" | b"TRUE" | b"True")
 }
 
 #[inline]
-fn text_string(b: &[u8]) -> String {
+pub(crate) fn text_string(b: &[u8]) -> String {
     String::from_utf8_lossy(trim(b)).into_owned()
 }
 
@@ -233,7 +233,7 @@ fn parse_u16(b: &[u8]) -> u16 {
     v as u16
 }
 
-fn push_entity(text: &mut Vec<u8>, name: &[u8]) {
+pub(crate) fn push_entity(text: &mut Vec<u8>, name: &[u8]) {
     match name {
         b"amp" => text.push(b'&'),
         b"lt" => text.push(b'<'),
