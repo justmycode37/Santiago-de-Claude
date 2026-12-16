@@ -190,3 +190,22 @@ after adding it, `systemctl --user restart kante-engine`. `"formation"`: a key
 subscribed to the Train Formation Service, for the coaches of a train in the 3D station view (`GetFormation`,
 [docs/train-formation.md](../docs/train-formation.md)); without it the view shows only the sectors a train stops in. After a deploy,
 `deploy.sh` notes in its log whether live data is coming in; `GetMeta` → `realtime.feeds` shows each feed.
+
+## Web push
+
+For notifications in the browser and on an iPhone ([docs/notifications.md](../docs/notifications.md)) the engine needs a
+VAPID key pair: the push services take messages only from a sender that signs them. Make it once, on the host:
+
+```sh
+cd ~/kante-host/current && ./kante vapid --subject mailto:you@example.org --data data
+systemctl --user restart kante-engine
+```
+
+`--subject` is whom a push service may write to about this engine (a `mailto:` or `https:` address). The key goes to
+`~/kante-host/secrets/vapid.json` (`{"public", "private", "subject"}`, mode 600), which every release links to;
+`kante vapid` never overwrites one, so running it again only prints the public key. After the restart `GetMeta` lists
+`push` and gives `push_key`. From then on `deploy.sh` keeps a release only if it lists `push` too, which it does as
+long as the key is there. Changing the key makes every browser subscribe again (the app does so by itself) and the
+watches made with the old one fail until their trips end: keep the file with the other secrets. The watches are kept in
+`~/kante-host/engine-state/push-watches.json`, so a restart or a deploy loses none. The engine needs to reach the push
+services over HTTPS (`fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com`).

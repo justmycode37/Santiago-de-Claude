@@ -67,6 +67,8 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `live-share` | `app/live-share-ui.ts` | The trip shared live from this device: the engine's id and secret token (which update and end it), the link, which journey (its rides and destination), whether the rough position goes along, when it started and ends; gone when it ends ([live-share.md](live-share.md)) |
 | `live-share-tab` (session) | `app/live-share-ui.ts` | The id of the live share this tab sends and ends (a reload of it goes on; another tab only shows it) |
 | `reminders` | `app/trip-reminders.ts` | The Android app's reminders that are set: the bell's (its trip, time and text) and your stops' notification ids, so the app started again by Android can still take them back |
+| `web-bell` | `app/web-push.ts` | A browser: the trip the bell is set for (its `tripId()`), while the engine watches it to say when to leave ([notifications.md](notifications.md)) |
+| `web-push-watch` | `app/web-push.ts` | A browser: the watch it asked the engine for last, in any tab (`watchSig()`), so a tab takes back only its own ([notifications.md](notifications.md)) |
 | `pricing-trip-history-v1`, `pricing-profile-v1` | `pricing-history.ts` | Trips kept for the fare suggestions; the travel profile (Half Fare, GA, a regional pass's network) |
 | `stv-sheet` | `station-view.ts` | The 3D station view's card size |
 | `stv-class` | `ticket-class.ts` | The class you travel in (1st or 2nd): the 3D view's coach plan, and the crowding and price of the journey list |

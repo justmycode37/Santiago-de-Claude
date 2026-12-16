@@ -16,7 +16,7 @@ measured ones where a vehicle has already been, the operators' forecasts for the
 where there is no live data. `live_info` says which, so a page never shows an estimate as a fact.
 
 `GetMeta` lists in `features` which of the parts below this engine has (`match`, `due`, `stream`,
-`extras`, `gtfs-rt`). A page checks it and falls back to what it did before when one is missing. `commit` names
+`extras`, `gtfs-rt`, `push`). A page checks it and falls back to what it did before when one is missing. `commit` names
 the commit the engine was built from (absent for a build that was not given `KANTE_COMMIT`), `release` the folder its
 executable is in (for a deployed engine, the release; the same commit can be built into several).
 
@@ -518,6 +518,32 @@ when the engine shuts down. Each message is complete, so nothing needs to be pie
 stream again when it ends. The app (`src/app/live-vehicles.ts`) does so after 2 s, doubling the wait up to a minute
 while it keeps failing, asks `Vehicles` every 15 s from the moment it fails until the stream answers again, and
 treats 40 s without a message as a stream that has died.
+
+## `WatchTrip` and `UnwatchTrip` — notifications on the web
+
+A page cannot follow a trip with the screen off, so the engine does it for the browser and tells it by Web Push
+(RFC 8030, encrypted as RFC 8291 says, signed with the engine's VAPID key, RFC 8292). Only an engine with a VAPID key
+(`kante vapid`, [deploy/README.md](../../deploy/README.md#web-push)) does: `GetMeta` then lists `push` and gives the
+key's public half in `push_key` (base64url, the `applicationServerKey` a page subscribes with); without one both are
+absent and `WatchTrip` answers FAILED_PRECONDITION.
+
+`WatchTrip` takes the browser's push subscription (`endpoint`, `p256dh`, `auth`, as `PushSubscription.toJSON()` gives
+them; the endpoint must be at Google's, Mozilla's, Apple's or Microsoft's push service), the trip's rides (`WatchedRide`:
+trip id and service day as `GetTrip` takes them, the `seq` where each is boarded and left, and the words the page shows
+for it), and what to say: `leave_before_s` (remind to leave this long before the departure; absent: no reminder),
+`alight` ("your stop next"), `changes` (cancelled, another platform, `delay_min` or more late, 5 if absent), in `lang`
+(`en`, `de`, `fr`, `it`). One subscription has one watch: a second replaces the first. The answer names the watch
+and when it ends (`expires_at`): an hour after the last ride arrives, two days after it was made at the latest; it
+moves with the live arrival. INVALID_ARGUMENT for a request that does not hold together (no rides, more than 8, a
+subscription that is not one), RESOURCE_EXHAUSTED when 10 000 watches are kept or one client has made 120 calls in the
+past hour (20 000 from all).
+
+The engine checks every watch every 15 s against the same live data `GetTrip` answers with, and sends what has come
+due as one push message, a JSON object `{title, body, tag, url}` (`tag` is `trip-<id>`, `url` the page's `link`). What
+it says and when: [docs/notifications.md](../../docs/notifications.md). A push service's 404 or 410 ends the watch.
+
+`UnwatchTrip` (`endpoint`) ends the subscription's watch; it answers OK whether there was one or not. Watches are kept in
+`<data>/state/push-watches.json`, so a restart keeps them.
 
 ## Live trip sharing (`CreateLiveShare`, `UpdateLiveShare`, `EndLiveShare`, `GetLiveShare`)
 

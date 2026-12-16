@@ -32,7 +32,7 @@ import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
   BBox, Coord, CreateLiveShareRequestSchema, CreateLiveShareResponse, LiveShare, UpdateLiveShareRequestSchema, UpdateLiveShareResponse, DeparturesRequestSchema, DeparturesResponse, SituationsRequestSchema, SituationsResponse, DueRequestSchema, DueResponse, Formation, Meta, Place,
   PlanRequestSchema, PlanResponse, SearchRequestSchema, SearchResponse, SharedJourney, SharedJourneySchema, Trip, VehiclesResponse, Walk,
-  WalkRequestSchema,
+  WalkRequestSchema, WatchTripRequestSchema, WatchTripResponse,
 } from './gen/kante/v1/engine_pb.js';
 import type { EngineRpc, RpcFailure } from './engine-rpc.ts';
 import { CODE, REQUEST_HEADERS } from './grpc-web.ts';
@@ -416,6 +416,16 @@ export const KANTE = {
   sxLang,
   /** A kept shared journey, as it was sent. */
   shareGet: (id: string): Promise<SharedJourney> => call((rpc, o) => rpc.getShare({ id }, o)),
+  /** Web Push (has('push'), docs/notifications.md): the engine's VAPID public key, which browsers subscribe with;
+   *  null when it sends no push messages. */
+  pushKey: (): string | null => (features.has('push') && meta?.pushKey) || null,
+  /** The engine watches a trip for this browser's push subscription and sends its notifications (one trip a
+   *  subscription: another replaces it). Quiet: a refusal says nothing about the rest of the engine. */
+  watchTrip: (req: KanteAsk<typeof WatchTripRequestSchema>): Promise<WatchTripResponse> =>
+    call((rpc, o) => rpc.watchTrip(req, o), { timeout: 5000, quiet: true, pinned: true }),
+  /** The subscription's watch taken back (none: nothing). */
+  unwatchTrip: (endpoint: string): Promise<unknown> =>
+    call((rpc, o) => rpc.unwatchTrip({ endpoint }, o), { timeout: 5000, quiet: true, pinned: true }),
   // ---- live trip sharing (src/live-share.ts, docs/live-share.md). Quiet: they do not mark the engine down (the
   //      traveller's updates go on in the background, and the one following asks every 20 s).
   /** Starts sharing the trip live → its id, the token that updates and ends it, the app its link leads to. */

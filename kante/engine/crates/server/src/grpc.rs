@@ -4,10 +4,11 @@
 use crate::api::{self, ApiError};
 use crate::moment::Moment;
 use crate::pb::{self, engine_server::Engine};
+use crate::push::{self, Push};
 use crate::shares::{self, Shares};
 use crate::state::App;
 use crate::moment::now_unix;
-use crate::{formation, liveapi, liveshares, situations, wire};
+use crate::{formation, liveapi, liveshares, situations, webpush, wire};
 use kante_core::time;
 use axum::http::StatusCode;
 use std::pin::Pin;
@@ -20,11 +21,12 @@ const MAX_REQUEST: usize = 64 * 1024;
 pub struct Service {
     app: Arc<App>,
     shares: Arc<Shares>,
+    push: Arc<Push>,
 }
 
 /// The gRPC service, for `tonic::service::Routes`.
-pub fn service(app: Arc<App>, shares: Arc<Shares>) -> pb::engine_server::EngineServer<Service> {
-    pb::engine_server::EngineServer::new(Service { app, shares }).max_decoding_message_size(MAX_REQUEST)
+pub fn service(app: Arc<App>, shares: Arc<Shares>, push: Arc<Push>) -> pb::engine_server::EngineServer<Service> {
+    pb::engine_server::EngineServer::new(Service { app, shares, push }).max_decoding_message_size(MAX_REQUEST)
 }
 
 /// An HTTP status as the gRPC status that means the same to a client: the request is refused (it is up), or it failed.
@@ -95,7 +97,7 @@ fn finite(v: &mut Option<f32>) {
 macro_rules! no_floats {
     ($($t:ident),*) => { $(impl Finite for pb::$t {})* };
 }
-no_floats!(MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest, FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest, SituationsRequest);
+no_floats!(MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest, FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest, SituationsRequest, WatchTripRequest, UnwatchTripRequest);
 no_floats!(UpdateLiveShareRequest, EndLiveShareRequest, GetLiveShareRequest);
 
 impl Finite for pb::CreateLiveShareRequest {
@@ -368,6 +370,22 @@ impl Engine for Service {
         }
     }
 
+    async fn watch_trip(&self, r: Request<pb::WatchTripRequest>) -> Result<Response<pb::WatchTripResponse>, Status> {
+        let client = shares::client(&r.metadata().clone().into_headers());
+        let ask = watch_ask(r.into_inner())?;
+        match self.push.watch(ask, &client) {
+            Ok((id, expires)) => ok(pb::WatchTripResponse { id, expires_at: u32::try_from(expires).unwrap_or(u32::MAX) }),
+            Err(push::Refused::Off) => Err(Status::failed_precondition("this engine sends no push messages")),
+            Err(push::Refused::Invalid(why)) => Err(Status::invalid_argument(why)),
+            Err(push::Refused::Full(why)) => Err(Status::resource_exhausted(why)),
+        }
+    }
+
+    async fn unwatch_trip(&self, r: Request<pb::UnwatchTripRequest>) -> Result<Response<pb::UnwatchTripResponse>, Status> {
+        self.push.unwatch(&r.into_inner().endpoint);
+        ok(pb::UnwatchTripResponse {})
+    }
+
     // ---- live trip sharing (liveshares.rs)
 
     async fn create_live_share(&self, r: Request<pb::CreateLiveShareRequest>) -> Result<Response<pb::CreateLiveShareResponse>, Status> {
@@ -433,6 +451,49 @@ fn live_refused(r: liveshares::Refusal) -> Status {
     }
 }
 
+/// A WatchTrip request as the push service takes it (push.rs checks it).
+fn watch_ask(r: pb::WatchTripRequest) -> Result<push::Ask, Status> {
+    let s = r.subscription.ok_or_else(|| Status::invalid_argument("subscription is required"))?;
+    let seq = |n: u32| u16::try_from(n).map_err(|_| Status::invalid_argument("seq out of range"));
+    let rides = r
+        .rides
+        .into_iter()
+        .map(|w| {
+            Ok(push::Ride {
+                from_seq: seq(w.from_seq)?,
+                to_seq: seq(w.to_seq)?,
+                noun: match pb::QuayNoun::try_from(w.noun).unwrap_or_default() {
+                    pb::QuayNoun::Track => push::Noun::Platform,
+                    pb::QuayNoun::Pier => push::Noun::Pier,
+                    _ => push::Noun::Bay,
+                },
+                trip_id: w.trip_id,
+                date: w.service_date,
+                line: w.line,
+                from_name: w.from_name,
+                to_name: w.to_name,
+                dep: i64::from(w.dep),
+                arr: i64::from(w.arr),
+                plat: w.platform,
+                delay: w.delay_min,
+                seated: w.seated,
+                cancel_said: false,
+                alight_said: false,
+            })
+        })
+        .collect::<Result<Vec<_>, Status>>()?;
+    Ok(push::Ask {
+        sub: webpush::Subscription { endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth },
+        rides,
+        leave_before_s: r.leave_before_s,
+        alight: r.alight,
+        changes: r.changes,
+        delay_min: r.delay_min,
+        lang: r.lang,
+        link: r.link,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,7 +533,7 @@ mod tests {
         };
         edit(&mut tt);
         let dir = std::env::temp_dir().join(format!("kante-grpc-test-{}", std::process::id()));
-        Service { app: Arc::new(App::bare(tt)), shares: Shares::open(dir, String::new()) }
+        Service { app: Arc::new(App::bare(tt)), shares: Shares::open(dir, String::new()), push: Push::off() }
     }
 
     /// Refused as a client's mistake, because of the time.
@@ -799,6 +860,8 @@ mod tests {
             ("SharedJourney", decoded::<pb::SharedJourney>),
             ("GetShareRequest", decoded::<pb::GetShareRequest>),
             ("SituationsRequest", decoded::<pb::SituationsRequest>),
+            ("WatchTripRequest", decoded::<pb::WatchTripRequest>),
+            ("UnwatchTripRequest", decoded::<pb::UnwatchTripRequest>),
             ("CreateLiveShareRequest", decoded::<pb::CreateLiveShareRequest>),
             ("UpdateLiveShareRequest", decoded::<pb::UpdateLiveShareRequest>),
             ("EndLiveShareRequest", decoded::<pb::EndLiveShareRequest>),
@@ -878,6 +941,26 @@ mod tests {
         ] {
             assert!(shares::Shared::try_from(broken).is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn without_a_vapid_key_there_is_no_push() {
+        let s = svc();
+        let meta = s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner();
+        assert!(meta.push_key.is_none() && !meta.features.iter().any(|f| f == "push"));
+        let sub = pb::PushSubscription {
+            endpoint: "https://fcm.googleapis.com/fcm/send/x".into(),
+            p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4".into(),
+            auth: "BTBZMqHH6r4Tts7J_aSIgg".into(),
+        };
+        let now = now_unix() as u32;
+        let ride = pb::WatchedRide { trip_id: "t".into(), service_date: "2027-01-15".into(), from_seq: 1, to_seq: 3, dep: now + 600, arr: now + 1800, ..Default::default() };
+        let req = pb::WatchTripRequest { subscription: Some(sub), rides: vec![ride], changes: true, ..Default::default() };
+        assert_eq!(s.watch_trip(Request::new(req)).await.unwrap_err().code(), tonic::Code::FailedPrecondition);
+        let no_sub = pb::WatchTripRequest { changes: true, ..Default::default() };
+        assert_eq!(s.watch_trip(Request::new(no_sub)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+        // taking back a watch there is not is no error
+        assert!(s.unwatch_trip(Request::new(pb::UnwatchTripRequest { endpoint: "https://fcm.googleapis.com/fcm/send/x".into() })).await.is_ok());
     }
 
     #[tokio::test]

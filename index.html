@@ -2908,7 +2908,14 @@
           <span class="set-text"><b id="setNoticeT">Trip on the lock screen</b><small id="setNoticeD">While you follow a trip, a quiet notification shows its next step, and one with sound if a platform changes or a ride is cancelled.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="tripNotice" aria-labelledby="setNoticeT" aria-describedby="setNoticeD" />
         </label>
+        <!-- (a browser whose engine sends push: app/web-push.ts shows it; switching it on asks for the permission) -->
+        <label class="set-row" id="setWebPushRow" hidden>
+          <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></svg></span>
+          <span class="set-text"><b id="setWebPushT">Notifications while you travel</b><small id="setWebPushD">While you follow a trip: when your stop is next, and if a ride is cancelled, changes platform or leaves late. Sent by the app’s server, also with the screen off.</small></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="webPush" aria-labelledby="setWebPushT" aria-describedby="setWebPushD" />
+        </label>
       </div>
+      <p class="set-foot" id="webPushHint" hidden>On iPhone, notifications need Santiago on the Home Screen: tap Share, then “Add to Home Screen”, and open it from there (iOS 16.4 or later).</p>
       <p class="set-foot" id="accessNotice" hidden>Step-free boarding and paths can’t be guaranteed. Check with the operator.</p>
       <p data-dev-only class="set-foot">Step-free transfers allow at least 7 minutes, wheelchair transfers 10. Walking times use swisstopo terrain data.</p>
 

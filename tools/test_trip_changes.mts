@@ -40,6 +40,9 @@ fake('../src/app/journey-steps.ts', {
   stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
 });
 fake('../src/line-colors.ts', { categoryMode: (c: string) => (c === 'B' ? 'bus' : 'train') });
+// (notifications on the web, the engine's: a browser without them, as Android, where the app's own reminders are)
+fake('../src/app/web-push.ts', { offered: () => false, bellSet: () => false, sync: nothing, bellOff: nothing, plannedTo: nothing,
+  toggleBell: async () => {}, explain: nothing, start: nothing });
 
 const scheduled: { id: number; title: string; body: string }[] = [];
 const cancelled: number[] = [];

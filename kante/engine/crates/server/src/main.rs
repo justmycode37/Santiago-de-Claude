@@ -7,6 +7,7 @@
 //! kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY
 //! kante features [--data DIR]
 //! kante wikidata-wanted [--data DIR] [--pbf FILE]
+//! kante vapid --subject mailto:ADDRESS [--data DIR]
 //! ```
 
 mod alternatives;
@@ -27,11 +28,13 @@ mod occupancy;
 mod profiles;
 mod plan;
 mod probe;
+mod push;
 mod shares;
 mod liveshares;
 mod situations;
 mod state;
 mod warm;
+mod webpush;
 mod wire;
 
 use anyhow::{bail, Context, Result};
@@ -90,8 +93,9 @@ fn main() -> Result<()> {
         "probe" => probe::run(&args),
         "features" => features(&args),
         "wikidata-wanted" => wikidata_wanted(&args),
+        "vapid" => vapid(&args),
         _ => {
-            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante features [--data DIR]\n  kante wikidata-wanted [--data DIR] [--pbf FILE]");
+            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante features [--data DIR]\n  kante wikidata-wanted [--data DIR] [--pbf FILE]\n  kante vapid --subject mailto:ADDRESS [--data DIR]");
             Ok(())
         }
     }
@@ -103,6 +107,9 @@ fn main() -> Result<()> {
 fn features(args: &Args) -> Result<()> {
     let app = state::App::load(&args.data_dir())?;
     occupancy::load_now(&app);
+    if let Some(v) = push::vapid_of(&args.data_dir()) {
+        let _ = app.push_key.set(v.public_key().to_string());
+    }
     println!("features={}", api::features(&app).join(","));
     Ok(())
 }
@@ -128,12 +135,45 @@ fn wikidata_wanted(args: &Args) -> Result<()> {
     Ok(())
 }
 
+/// Makes the engine's VAPID key for Web Push (webpush.rs) in `<data>/secrets/vapid.json`, once: a key already there
+/// is kept (a new one would make every browser's subscription useless), and its public key printed.
+fn vapid(args: &Args) -> Result<()> {
+    let path = args.data_dir().join("secrets").join("vapid.json");
+    if let Some(v) = webpush::Vapid::load(&path)? {
+        println!("{} has a key already; its public key: {}", path.display(), v.public_key());
+        return Ok(());
+    }
+    let Some(subject) = args.get("subject") else { bail!("--subject mailto:… (or https://…): whom a push service may write to about this engine") };
+    let json = webpush::Vapid::generate(subject)?;
+    std::fs::create_dir_all(path.parent().context("no folder")?)?;
+    {
+        use std::io::Write;
+        #[cfg(unix)]
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        o.mode(0o600);
+        o.open(&path).with_context(|| path.display().to_string())?.write_all(json.as_bytes())?;
+    }
+    let v = webpush::Vapid::load(&path)?.context("written, not read back")?;
+    println!("wrote {}; its public key: {}\nrestart the engine to send push messages", path.display(), v.public_key());
+    Ok(())
+}
+
 /// Seconds a search's working memory stays unused before it goes back to the system.
 const IDLE_SCRATCH_S: u64 = 60;
 
 fn serve(args: &Args) -> Result<()> {
     let data = args.data_dir();
-    let app = Arc::new(state::App::load(&data)?);
+    let app = state::App::load(&data)?;
+    // Web Push (push.rs): with the engine's VAPID key, GetMeta lists "push" and its key
+    let push = push::Push::open(&data);
+    if let Some(k) = push.key() {
+        let _ = app.push_key.set(k.to_string());
+    }
+    let app = Arc::new(app);
+    push.start(app.clone());
     live::start(app.clone());
     profiles::start(app.clone());
     occupancy::start(app.clone());
@@ -177,7 +217,7 @@ fn serve(args: &Args) -> Result<()> {
         use tower_http::services::ServeDir;
         let stopping = app.shutdown.clone();
         // The API (kante/proto) over gRPC and gRPC-Web (browsers), on the same address as the app's files
-        let grpc = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
+        let grpc = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone(), push.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
         let mut router = shares::routes(shares).merge(grpc).merge(gone_json_api());
         if app_dir.join("index.html").exists() {
             // Single-page app: an unknown page address falls back to index.html, but a missing file (a script, a
@@ -203,13 +243,31 @@ fn serve(args: &Args) -> Result<()> {
         eprintln!("listening on http://{bind}:{port}");
         axum::serve(listener, router)
             .with_graceful_shutdown(async move {
-                let _ = tokio::signal::ctrl_c().await;
+                stop_signal().await;
                 // End the event streams, else they keep the server up until it is killed.
                 stopping.send_replace(true); // kept for streams that subscribe after this
             })
             .await?;
+        // the watches of Web Push kept as they are now (the push thread keeps them every 15 s): none lost to a deploy
+        push.flush();
         Ok(())
     })
+}
+
+/// Ctrl-C, or SIGTERM (systemd stopping the engine, a deploy).
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 /// Says in each answer how long the server took for it, from the request to the answer ready to send (its message

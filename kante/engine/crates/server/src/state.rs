@@ -103,6 +103,9 @@ pub struct App {
     pub situations: RwLock<Option<Arc<kante_rt::SituationIndex>>>,
     /// The timetable's stations and lines as the alerts are tied to them, made at the first SIRI-SX document.
     pub situation_keys: std::sync::OnceLock<kante_rt::SituationKeys>,
+    /// The VAPID public key of the engine's Web Push (`push.rs`), set as it starts when it has one: GetMeta's
+    /// `push_key` and the "push" feature.
+    pub push_key: std::sync::OnceLock<String>,
 }
 
 /// One permit per core: CPU-bound requests beyond that only queue up.
@@ -651,6 +654,7 @@ impl App {
             sloped_edges: Default::default(),
             situations: Default::default(),
             situation_keys: Default::default(),
+            push_key: Default::default(),
         })
     }
 
@@ -691,6 +695,7 @@ impl App {
             sloped_edges: Default::default(),
             situations: Default::default(),
             situation_keys: Default::default(),
+            push_key: Default::default(),
             tt,
         }
     }

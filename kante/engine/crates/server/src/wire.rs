@@ -852,6 +852,7 @@ impl From<model::MetaResponse> for pb::Meta {
             attribution: m.attribution.into_iter().map(str::to_string).collect(),
             commit: m.commit.map(str::to_string),
             release: m.release,
+            push_key: m.push_key,
         }
     }
 }
