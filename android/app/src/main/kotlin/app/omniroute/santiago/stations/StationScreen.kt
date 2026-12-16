@@ -56,6 +56,9 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Stairs
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Train
+import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -117,6 +120,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.board.BoardingCoaches
+import app.omniroute.santiago.indoor.IndoorStatus
+import app.omniroute.santiago.indoor.rememberIndoorStation
 import app.omniroute.santiago.ui.tr
 import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
@@ -170,6 +176,21 @@ fun StationScreen(
     here: StationPoint.Coordinate? = null,
     /** The accuracy of [here] in metres, if known (fixes worse than 40 m are not used for the step). */
     hereAccuracy: Double? = null,
+    /**
+     * Offer "Read a sign": the caller opens its own camera screen and, once the text is read, passes it in as
+     * [signText]. Null: no button.
+     */
+    onScanSign: (() -> Unit)? = null,
+    /** The text of one sign read by the caller's camera (or typed); counted once as indoor evidence, then [onSignConsumed]. */
+    signText: String? = null,
+    /** Called once [signText] has been taken (or cannot be used, when the station has no 3D model): clear it then. */
+    onSignConsumed: () -> Unit = {},
+    /**
+     * Your train's coaches at its platform (board's formation): drawn on the track where the model has the platform's
+     * sectors, the recommended coaches marked, and the walk taken to their sector when it ends at that platform. Where
+     * the model has no sectors for it, only the coach list is shown.
+     */
+    boarding: BoardingCoaches? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -183,10 +204,40 @@ fun StationScreen(
             firstPersonOffered = firstPerson,
         )
     }
-    LaunchedEffect(here, hereAccuracy, state.route) { state.updateHere(here, hereAccuracy) }
+    // the indoor position (indoor/): GPS, signs, the journey's start and the motion sensors, all on the device. What it
+    // shows replaces the plain fix only once something says you are really here, with a floor only when it is sure
+    val indoor = rememberIndoorStation(state.loaded?.model, state.key, day)
+    LaunchedEffect(here, hereAccuracy, indoor) { if (here != null) indoor?.gps(here.latitude, here.longitude, hereAccuracy) }
+    LaunchedEffect(indoor, state.from) { (state.from as? StationPoint.Platform)?.let { indoor?.journeyStart(it.ref) } }
+    LaunchedEffect(signText, indoor, state.loadError) {
+        val text = signText ?: return@LaunchedEffect
+        if (indoor != null) { indoor.sign(text); onSignConsumed() } else if (state.loadError != null) onSignConsumed()
+    }
+    val indoorShown = indoor?.shown
+    val shownHere = indoorShown?.let { StationPoint.Coordinate(it.lat, it.lng, it.level) } ?: state.placedHere ?: here
+    val shownAccuracy = indoorShown?.accuracy ?: hereAccuracy
+    LaunchedEffect(shownHere, shownAccuracy, state.route) { state.updateHere(shownHere, shownAccuracy) }
     // Back leaves first person, then a tapped platform's choice, before the view
     BackHandler(enabled = state.pov) { state.setFirstPerson(false) }
-    BackHandler(enabled = state.tapped != null && !state.pov) { state.tapped = null }
+    BackHandler(enabled = (state.tapped != null || state.tappedAt != null) && !state.pov) { state.clearTap() }
+    // your train: placed where the model has the platform's sectors; the walk to that platform goes to its sector
+    var boardingRouted by remember(stationId, boarding?.platformLabel) { mutableStateOf(false) }
+    LaunchedEffect(state.loaded, boarding) {
+        val m = state.loaded?.model ?: return@LaunchedEffect
+        val b = boarding
+        val ref = b?.let { boardingRef(m, it) }
+        state.train = if (b != null && ref != null) StationTrain.layout(m, ref, b.coaches.map { it.toTrainCoach() }, b.sectors) else null
+        if (b == null || ref == null || boardingRouted) return@LaunchedEffect
+        boardingRouted = true
+        val sector = StationTrain.targetSector(m, ref, b.pickSectors)
+        val t = state.to
+        when {
+            t is StationPoint.Platform && StationTrain.samePlatform(t.ref, ref) && t.sector == null && sector != null ->
+                state.setEnds(state.from, t.copy(sector = sector))
+            t == null && state.from != null && !(state.from is StationPoint.Platform && StationTrain.samePlatform((state.from as StationPoint.Platform).ref, ref)) ->
+                state.setEnds(state.from, StationPoint.Platform(ref, uic, sector))
+        }
+    }
     val reduceMotion = remember {
         runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
     }
@@ -261,16 +312,24 @@ fun StationScreen(
                     Text(tr("Loading the station…"), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
             } else {
-                StationViewport(state, scene, palette, reduceMotion, uic)
+                StationViewport(state, scene, palette, reduceMotion, uic) { hit ->
+                    // "I am here": evidence for the indoor position (on that floor, at that place), and the puck there
+                    indoor?.here(hit.level, hit.x, hit.y)
+                }
             }
         }
-        StationPanel(state, onStepFreeChange)
+        StationPanel(state, onStepFreeChange, boarding = boarding, uic = uic) {
+            val levelWord = tr("Level {1}")
+            IndoorStatus(indoor, levelName = { id -> state.loaded?.model?.levelInfo(id)?.name?.takeIf { it.isNotEmpty() } ?: levelWord.replace("{1}", RouterWords.levelShort(id)) },
+                onScanSign = onScanSign)
+        }
     }
 }
 
 /** The GL view, the labels over it, the gestures and the camera buttons. */
 @Composable
-private fun StationViewport(state: StationViewState, scene: StationScene, palette: StationPalette, reduceMotion: Boolean, uic: String?) {
+private fun StationViewport(state: StationViewState, scene: StationScene, palette: StationPalette, reduceMotion: Boolean, uic: String?,
+                            onPlacedHere: (StationPick.Hit) -> Unit = {}) {
     val renderer = remember { StationRenderer() }
     var view by remember { mutableStateOf<GLSurfaceView?>(null) }
     var size by remember { mutableStateOf(IntSize(1, 1)) }
@@ -304,6 +363,7 @@ private fun StationViewport(state: StationViewState, scene: StationScene, palett
 
     // meshes to the renderer
     LaunchedEffect(scene) { renderer.scene = scene; view?.requestRender() }
+    LaunchedEffect(state.train, palette) { renderer.train = state.train?.let { StationTrain.mesh(model, it, palette) }; view?.requestRender() }
     LaunchedEffect(palette) { renderer.walker = StationGeometry.walkerMesh(palette); renderer.here = StationGeometry.hereMesh(palette); view?.requestRender() }
     LaunchedEffect(state.route, state.step, palette, state.pov) {
         val r = state.route
@@ -390,7 +450,7 @@ private fun StationViewport(state: StationViewState, scene: StationScene, palett
     val description = buildString {
         append(tr("3D view of")).append(' ').append(model.name).append(". ")
         state.currentStep?.let { append(tr(it.text)).append(". ") }
-        append(if (pov) tr("Drag to look round.") else tr("Drag to turn, pinch to zoom") + ". " + tr("Tap a platform to start or end the walk there."))
+        append(if (pov) tr("Drag to look round.") else tr("Drag to turn, pinch to zoom") + ". " + tr("Tap a platform to start or end the walk there.") + " " + tr("Tap where you are to place yourself."))
     }
     Box(Modifier.fillMaxSize().onSizeChanged { size = it }) {
         AndroidView(
@@ -485,7 +545,8 @@ private fun StationViewport(state: StationViewState, scene: StationScene, palett
                 Note(tr("The floors above are lifted away."))
             }
         }
-        state.tapped?.let { refs -> TappedPlatform(state, refs, uic, Modifier.align(Alignment.BottomCenter)) }
+        if (state.tapped != null || state.tappedAt != null)
+            TappedPlatform(state, state.tapped.orEmpty(), uic, Modifier.align(Alignment.BottomCenter), onPlacedHere)
     }
 }
 
@@ -539,18 +600,35 @@ internal fun cueText(c: StationCue): String {
 
 /** A platform tapped in the view: start or end the walk there. */
 @Composable
-private fun TappedPlatform(state: StationViewState, refs: List<String>, uic: String?, modifier: Modifier) {
+private fun TappedPlatform(state: StationViewState, refs: List<String>, uic: String?, modifier: Modifier, onPlacedHere: (StationPick.Hit) -> Unit) {
     Card(modifier.fillMaxWidth().padding(10.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             refs.forEach { ref ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(trf("Platform {1}", ref), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
-                    TextButton(onClick = { state.tapped = null; state.setEnds(StationPoint.Platform(ref, uic), state.to) }) { Text(tr("Start here")) }
-                    TextButton(onClick = { state.tapped = null; state.setEnds(state.from, StationPoint.Platform(ref, uic)) }) { Text(tr("Go here")) }
+                    TextButton(onClick = { state.clearTap(); state.setEnds(StationPoint.Platform(ref, uic), state.to) }) { Text(tr("Start here")) }
+                    TextButton(onClick = { state.clearTap(); state.setEnds(state.from, StationPoint.Platform(ref, uic)) }) { Text(tr("Go here")) }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                IconButton(onClick = { state.tapped = null }) { Icon(Icons.Filled.Close, contentDescription = tr("Close")) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                val at = state.tappedAt
+                if (at != null) {
+                    val levelName = state.loaded?.model?.levelInfo(at.level)?.name?.takeIf { it.isNotEmpty() } ?: trf("Level {1}", RouterWords.levelShort(at.level))
+                    Text(levelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val p = state.placeHereAtTap()
+                        if (p != null) {
+                            onPlacedHere(at)
+                            // the walk starts where you are when it had no start, or started from your position
+                            if (state.from == null || state.from is StationPoint.Coordinate) state.setEnds(p, state.to)
+                        }
+                    }) {
+                        Icon(Icons.Filled.MyLocation, contentDescription = null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr("I am here"))
+                    }
+                }
+                IconButton(onClick = { state.clearTap() }) { Icon(Icons.Filled.Close, contentDescription = tr("Close")) }
             }
         }
     }
@@ -605,6 +683,12 @@ private fun framingFor(state: StationViewState, scene: StationScene, model: Stat
     val s = state.stretch.toDouble()
     val aspect = size.width.toDouble() / max(1, size.height)
     val c = state.camera
+    state.train?.takeIf { state.frameOnTrain && it.cars.isNotEmpty() }?.let { t ->
+        val h = model.z(t.level) * s
+        var x0 = Double.POSITIVE_INFINITY; var z0 = Double.POSITIVE_INFINITY; var x1 = Double.NEGATIVE_INFINITY; var z1 = Double.NEGATIVE_INFINITY
+        for (c in t.cars) for (p in listOf(c.a, c.b)) { x0 = min(x0, p.x); x1 = max(x1, p.x); z0 = min(z0, -p.y); z1 = max(z1, -p.y) }
+        return StationCamera.framing(doubleArrayOf(x0 - 6, h, z0 - 6, x1 + 6, h + 4 * s, z1 + 6), aspect, c.yaw, c.pitch.coerceIn(0.55, 1.2))
+    }
     val r = state.route
     val pts: List<XYL>? = r?.let { route ->
         val st = state.currentStep
@@ -637,14 +721,21 @@ private fun LabelOverlay(state: StationViewState, scene: StationScene, palette: 
             "entrance" to TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scheme.onTertiaryContainer),
             "place" to TextStyle(fontSize = 12.sp, color = scheme.onSurface),
             "room" to TextStyle(fontSize = 11.sp, color = scheme.onSurfaceVariant),
+            "sector" to TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = scheme.onSecondaryContainer),
+            "coach" to TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = scheme.inverseOnSurface),
+            "coach-pick" to TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = scheme.onError),
         )
     }
     val backs = remember(scheme) {
-        mapOf("platform" to scheme.primaryContainer, "entrance" to scheme.tertiaryContainer, "place" to scheme.surface.copy(alpha = 0.85f), "room" to scheme.surface.copy(alpha = 0.75f))
+        mapOf("platform" to scheme.primaryContainer, "entrance" to scheme.tertiaryContainer, "place" to scheme.surface.copy(alpha = 0.85f), "room" to scheme.surface.copy(alpha = 0.75f),
+            "sector" to scheme.secondaryContainer, "coach" to scheme.inverseSurface, "coach-pick" to scheme.error)
     }
-    val ordered = remember(scene) {
-        val prio = mapOf("platform" to 0, "entrance" to 1, "place" to 2, "room" to 3)
-        scene.labels.sortedBy { prio[it.kind] ?: 4 }
+    val model = state.loaded?.model
+    val train = state.train
+    val ordered = remember(scene, train, model) {
+        val prio = mapOf("platform" to 0, "coach-pick" to 1, "sector" to 2, "entrance" to 3, "coach" to 4, "place" to 5, "room" to 6)
+        val extra = if (train != null && model != null) StationTrain.labels(model, train) else emptyList()
+        (scene.labels + extra).sortedBy { prio[it.kind] ?: 7 }
     }
     val layouts = remember(scene, styles) { HashMap<String, TextLayoutResult>() }
     val pad = with(density) { 4.dp.toPx() }
@@ -667,7 +758,7 @@ private fun LabelOverlay(state: StationViewState, scene: StationScene, palette: 
             } else {
                 if (l.level > hi + 0.01) continue
                 if (l.level < lo - 0.01 && l.kind != "platform") continue
-                val far = when (l.kind) { "platform" -> 1e9; "entrance" -> 900.0; "place" -> 500.0; else -> 160.0 }
+                val far = when (l.kind) { "platform" -> 1e9; "entrance" -> 900.0; "place", "sector", "coach-pick" -> 500.0; "coach" -> 260.0; else -> 160.0 }
                 if (cam.distance > far) continue
             }
             val p = StationCamera.project(m, l.x.toFloat(), (l.y * stretch).toFloat(), l.z.toFloat(), w, h) ?: continue
@@ -688,7 +779,10 @@ private fun LabelOverlay(state: StationViewState, scene: StationScene, palette: 
 
 /** The card under the view: the walk's ends, the settings, the floors and the steps. */
 @Composable
-private fun StationPanel(state: StationViewState, onStepFreeChange: ((Boolean) -> Unit)?) {
+private fun StationPanel(
+    state: StationViewState, onStepFreeChange: ((Boolean) -> Unit)?, boarding: BoardingCoaches? = null, uic: String? = null,
+    indoorStatus: @Composable () -> Unit = {},
+) {
     val scheme = MaterialTheme.colorScheme
     val model = state.loaded?.model
     Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
@@ -729,6 +823,8 @@ private fun StationPanel(state: StationViewState, onStepFreeChange: ((Boolean) -
                     FilterChip(selected = state.buildings, onClick = { state.buildings = !state.buildings }, label = { Text(tr("Buildings")) },
                     leadingIcon = { Icon(Icons.Filled.Apartment, contentDescription = null, Modifier.size(18.dp)) })
             }
+            indoorStatus()
+            if (boarding != null && !state.pov && state.step == null) BoardingCard(state, boarding, uic)
             val r = state.route
             when {
                 state.routing -> Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -877,3 +973,88 @@ private fun stepIcon(k: StationRouter.StepKind?): ImageVector = when (k) {
 
 /** "45 s", "3 min". */
 internal fun fmtDuration(s: Int): String = if (s < 60) "$s s" else "${(s + 30) / 60} min"
+
+/** The model's platform ref for the boarding platform ("7", "7A-D", "Gleis 7"), or null when the model has no such platform. */
+internal fun boardingRef(model: Station3D.Model, b: BoardingCoaches): String? =
+    model.platformRefs.firstOrNull { StationTrain.samePlatform(it, b.platformLabel) }
+
+internal fun app.omniroute.santiago.board.BoardingCoach.toTrainCoach() =
+    StationTrain.Coach(number, travelClass, sectors, recommended, wheelchair, bike, closed)
+
+/**
+ * Your train at its platform: the coaches front to back with their sectors, the ones to board marked, and what is known
+ * of where it stops (the model's sectors, the coach order only, or nothing on the platform).
+ */
+@Composable
+private fun BoardingCard(state: StationViewState, b: BoardingCoaches, uic: String?) {
+    val scheme = MaterialTheme.colorScheme
+    val model = state.loaded?.model ?: return
+    val ref = boardingRef(model, b)
+    val train = state.train
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Train, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+            val picks = b.pickSectors
+            Text(
+                if (picks.isNotEmpty()) trf("Board in sector {1}", picks.joinToString("–")) + " · " + trf("Platform {1}", ref ?: b.platformLabel)
+                else trf("Your train · platform {1}", ref ?: b.platformLabel),
+                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            if (train != null && train.cars.isNotEmpty()) TextButton(onClick = { state.showTrain() }) { Text(tr("Show the train")) }
+        }
+        if (b.coaches.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                b.coaches.forEach { c -> CoachChip(c) }
+            }
+        }
+        val target = ref?.let { StationTrain.targetSector(model, it, b.pickSectors) }
+        val to = state.to
+        if (ref != null && target != null && !(to is StationPoint.Platform && StationTrain.samePlatform(to.ref, ref) && to.sector == target)) {
+            TextButton(onClick = { state.setEnds(state.from, StationPoint.Platform(ref, uic, target)) }) {
+                Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(trf("Walk to sector {1}", target))
+            }
+        }
+        val note = when {
+            ref == null -> tr("This platform is not in the station's model: the train is not drawn.")
+            b.unplaced -> tr("The coach order is known, not where the train stops on the platform.")
+            train == null -> tr("The station's model has no sectors for this platform: the train is not drawn.")
+            train.cars.isEmpty() -> tr("Where the train stops on the platform is not known.")
+            train.offTrack -> tr("Drawn along the sectors: the track is not in the model here.")
+            else -> tr("Placed by the sectors; coach lengths are typical.")
+        }
+        Text(note, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun CoachChip(c: app.omniroute.santiago.board.BoardingCoach) {
+    val scheme = MaterialTheme.colorScheme
+    val back = when { c.closed -> scheme.surfaceVariant; c.recommended -> scheme.primary; else -> scheme.secondaryContainer }
+    val fore = when { c.closed -> scheme.onSurfaceVariant; c.recommended -> scheme.onPrimary; else -> scheme.onSecondaryContainer }
+    val cls = when (c.travelClass) { 1 -> "1"; 2 -> "2"; 12 -> "1/2"; else -> null }
+    val desc = buildList {
+        add(c.number?.let { trf("Coach {1}", it) } ?: tr("Coach"))
+        cls?.let { add(trf("Class {1}", it)) }
+        if (c.sectors.isNotEmpty()) add(trf("Sector {1}", c.sectors.joinToString(", ")))
+        if (c.wheelchair) add(tr("Wheelchair space"))
+        if (c.bike) add(tr("Bikes"))
+        if (c.closed) add(tr("Closed"))
+        if (c.recommended) add(tr("Recommended"))
+    }.joinToString(", ")
+    Column(
+        Modifier.background(back, MaterialTheme.shapes.small).padding(horizontal = 6.dp, vertical = 3.dp)
+            .semantics(mergeDescendants = true) { contentDescription = desc },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(c.number?.toString() ?: "·", color = fore, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            if (cls != null) Text(" $cls", color = fore, style = MaterialTheme.typography.labelSmall)
+            if (c.wheelchair) Icon(Icons.AutoMirrored.Filled.Accessible, contentDescription = null, tint = fore, modifier = Modifier.size(14.dp))
+            if (c.bike) Icon(Icons.AutoMirrored.Filled.DirectionsBike, contentDescription = null, tint = fore, modifier = Modifier.size(14.dp))
+        }
+        Text(c.sectors.joinToString("") .ifEmpty { "–" }, color = fore, style = MaterialTheme.typography.labelSmall)
+    }
+}

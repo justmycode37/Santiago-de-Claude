@@ -49,6 +49,8 @@ internal enum class FormationMissing {
     NONE,
     UNPLACED,
     FAILED,
+    /** Coach order not published yet (transport.opendata.ch `pending`); see [FormationLoadState.Unavailable.availableFromMs]. */
+    PENDING,
 }
 
 internal enum class CoachPickMissing {
@@ -402,8 +404,16 @@ internal const val FORMATION_CACHE_TTL_MS: Long = 180_000L
 internal sealed interface FormationLoadState {
     data object Idle : FormationLoadState
     data class Loading(val retrying: Boolean = false) : FormationLoadState
-    data class Loaded(val formation: Formation) : FormationLoadState
-    data class Unavailable(val reason: FormationMissing) : FormationLoadState
+    /** [tripStops] set: the trip's own coaches from transport.opendata.ch ([formation] is then empty). */
+    data class Loaded(
+        val formation: Formation,
+        val tripStops: List<TripFormationStop>? = null,
+    ) : FormationLoadState
+    /** [availableFromMs]: when a [FormationMissing.PENDING] coach order is due (epoch ms), if known. */
+    data class Unavailable(
+        val reason: FormationMissing,
+        val availableFromMs: Long? = null,
+    ) : FormationLoadState
 }
 
 internal class FormationCache(
@@ -429,11 +439,19 @@ internal class FormationCache(
             entries.remove(key)
             return
         }
+        // (not published yet: kept until it is due, 5–30 s, as it may come out earlier)
+        val heldMs = if (state is FormationLoadState.Unavailable && state.reason == FormationMissing.PENDING) {
+            val due = state.availableFromMs?.let { it - nowMs } ?: 0L
+            due.coerceIn(5_000L, 30_000L)
+        } else {
+            null
+        }
         if (entries.size >= maxEntries && !entries.containsKey(key)) {
             val oldest = entries.keys.firstOrNull()
             if (oldest != null) entries.remove(oldest)
         }
-        entries[key] = Entry(state, nowMs)
+        // (an entry held shorter than ttl is stored back-dated so it expires after heldMs)
+        entries[key] = Entry(state, if (heldMs != null) nowMs - (ttlMs - heldMs) else nowMs)
     }
 
     @Synchronized
@@ -459,7 +477,9 @@ internal suspend fun loadFormationWithRetries(
     cache: FormationCache = SharedFormationCache.instance,
     retryDelaysMs: LongArray = FORMATION_RETRY_DELAYS_MS,
     clockMs: () -> Long = { System.currentTimeMillis() },
-    delayFn: suspend (Long) -> Unit = { delay(it) },
+    // Avoid suspend-lambda defaults here. Kotlin 2.4.20 can lose their
+    // continuation while lowering the two formation loaders together.
+    delayFn: (suspend (Long) -> Unit)? = null,
     onState: (FormationLoadState) -> Unit,
 ): FormationLoadState {
     val evu = evuOf(operator)
@@ -519,7 +539,7 @@ internal suspend fun loadFormationWithRetries(
 
         // Wait before next automatic retry while keeping UI aware we're retrying.
         onState(FormationLoadState.Loading(retrying = true))
-        delayFn(retryDelaysMs[attempt])
+        if (delayFn == null) delay(retryDelaysMs[attempt]) else delayFn(retryDelaysMs[attempt])
         attempt++
     }
 }

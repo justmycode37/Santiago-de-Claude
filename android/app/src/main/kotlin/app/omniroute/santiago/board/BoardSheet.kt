@@ -81,16 +81,25 @@ fun BoardSheet(
     onFrom: (() -> Unit)? = null,
     onFavorite: (() -> Unit)? = null,
     saved: Boolean = false,
+    /** Like [onTrip], with the departing quay's id (so the trip view can preselect that stop and platform). */
+    onTripAt: ((TripRequest, String) -> Unit)? = null,
+    /** Reports the platform filter (a [platformKey]) whenever it changes, e.g. to highlight it on the map. */
+    onPlatformChange: ((String?) -> Unit)? = null,
+    /** Like [onModel], with the platform filter in force when tapped (null: whole station). */
+    onModelAt: ((String?) -> Unit)? = null,
 ) {
     val dataSource = remember(client) { KanteBoardDataSource(client) }
     val palette = rememberBoardPalette()
     val scope = rememberCoroutineScope()
 
     var uiState by remember(station.id, initialPlatform) {
-        mutableStateOf(BoardUiState(selectedPlatformKey = initialPlatform?.let(::platformKey)))
+        mutableStateOf(BoardUiState(selectedPlatformKey = initialPlatform?.takeIf { ':' !in it }?.let(::platformKey)?.ifEmpty { null }))
     }
     var nowMs by remember(station.id) { mutableLongStateOf(System.currentTimeMillis()) }
     var refreshTrigger by remember(station.id) { mutableIntStateOf(0) }
+    // a map tap may name the quay by id/sloid, not by its label: resolved once the quays are known
+    var platformHintPending by remember(station.id, initialPlatform) { mutableStateOf(!initialPlatform.isNullOrBlank()) }
+    val currentOnPlatformChange by androidx.compose.runtime.rememberUpdatedState(onPlatformChange)
 
     suspend fun loadBoard(silent: Boolean) {
         if (!silent) {
@@ -138,7 +147,14 @@ fun BoardSheet(
                 rows
             }
             nowMs = loadedAt
+            val hintedKey = if (platformHintPending) {
+                platformHintPending = false
+                resolvePlatformHint(initialPlatform, response.quaysList) ?: uiState.selectedPlatformKey
+            } else {
+                uiState.selectedPlatformKey
+            }
             uiState = uiState.copy(
+                selectedPlatformKey = hintedKey,
                 isLoading = false,
                 isRefreshing = false,
                 error = null,
@@ -194,6 +210,8 @@ fun BoardSheet(
             nowMs = System.currentTimeMillis()
         }
     }
+
+    LaunchedEffect(uiState.selectedPlatformKey) { currentOnPlatformChange?.invoke(uiState.selectedPlatformKey) }
 
     val activeStation = uiState.resolvedStation ?: station
     val primaryMode = activeStation.modesList.firstOrNull { it != Mode.MODE_UNSPECIFIED }
@@ -280,8 +298,11 @@ fun BoardSheet(
                     },
                 )
             }
-            if (onModel != null) item(key = "model") {
-                AssistChip(onClick = onModel, label = { Text(tr("3D view")) })
+            if (onModelAt != null || onModel != null) item(key = "model") {
+                AssistChip(
+                    onClick = { if (onModelAt != null) onModelAt(uiState.selectedPlatformKey) else onModel?.invoke() },
+                    label = { Text(tr("3D view")) },
+                )
             }
             if (onFrom != null) item(key = "from") {
                 AssistChip(onClick = onFrom, label = { Text(tr("Start here")) })
@@ -472,12 +493,11 @@ fun BoardSheet(
                                     row.platformKey != uiState.selectedPlatformKey
                                 ),
                             onClick = {
-                                onTrip(
-                                    TripRequest.newBuilder()
-                                        .setId(row.tripId)
-                                        .setDate(row.serviceDate)
-                                        .build(),
-                                )
+                                val request = TripRequest.newBuilder()
+                                    .setId(row.tripId)
+                                    .setDate(row.serviceDate)
+                                    .build()
+                                if (onTripAt != null) onTripAt(request, row.quayId) else onTrip(request)
                             },
                         )
                         HorizontalDivider(

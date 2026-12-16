@@ -71,6 +71,12 @@ internal fun TrainFormationCard(
     val isLoading = formationState is FormationLoadState.Loading
     val isFailed = formationState is FormationLoadState.Unavailable &&
         formationState.reason == FormationMissing.FAILED
+    val pending = (formationState as? FormationLoadState.Unavailable)
+        ?.takeIf { it.reason == FormationMissing.PENDING }
+    val pendingText = pending?.let { p ->
+        p.availableFromMs?.let { "${tr("Coach order published from")} ${formatSwissTimeMs(it)}" }
+            ?: tr("Coach order not published yet")
+    }
 
     Surface(
         modifier = modifier
@@ -89,7 +95,8 @@ internal fun TrainFormationCard(
                 coaches == null &&
                 !hasOccupancy &&
                 stopView.sectors.isEmpty() &&
-                !isFailed
+                !isFailed &&
+                pending == null
             ) {
                 Text(
                     text = tr("No coach order or crowding forecast is published for this train"),
@@ -111,6 +118,7 @@ internal fun TrainFormationCard(
                         stopView.unplacedCoaches != null -> tr("Coach order · Sectors unknown")
                         isLoading -> tr("Loading coach order…")
                         isFailed -> tr("Coach order couldn’t be loaded")
+                        pendingText != null -> pendingText
                         else -> tr("No coach order is published for this train")
                     }
                     Text(
@@ -136,7 +144,7 @@ internal fun TrainFormationCard(
                         )
                     }
                 }
-                if (isFailed && !isLoading) {
+                if ((isFailed || pending != null) && !isLoading) {
                     TextButton(onClick = onRetry) {
                         Text(text = tr("Try again"))
                     }

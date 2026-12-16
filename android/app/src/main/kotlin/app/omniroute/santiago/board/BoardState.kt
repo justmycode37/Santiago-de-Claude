@@ -247,6 +247,21 @@ internal fun filterVisibleRows(
     )
 }
 
+/**
+ * The platform filter for an external hint (map tap, deep link): a quay id or sloid is read as that quay's label,
+ * anything else as a label ("7", "7A-D" → "7"). null when the hint is blank or names no known platform.
+ */
+internal fun resolvePlatformHint(hint: String?, quays: List<Quay>): String? {
+    val h = hint?.trim().orEmpty()
+    if (h.isEmpty()) return null
+    quays.firstOrNull { it.id == h || (it.sloid.isNotEmpty() && it.sloid == h) }?.let { q ->
+        return platformKey(q.label).ifEmpty { null }
+    }
+    val key = platformKey(h)
+    if (key.isEmpty()) return null
+    return if (quays.isEmpty() || quays.any { platformKey(it.label) == key }) key else null
+}
+
 internal fun hasWheelchairAccessInfo(quays: List<Quay>): Boolean =
     quays.any { it.access != QuayAccess.QUAY_ACCESS_UNSPECIFIED }
 

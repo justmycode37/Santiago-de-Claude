@@ -5,8 +5,10 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Your measured speed for one sport (SpeedTracking.kt): switched on by you, fed the device's fixes by the app, kept on the
@@ -67,7 +69,8 @@ class SportsSpeed internal constructor(
             val loaded = repo.loaded(sport)
             val info = areasAt(holding, loaded, fix.lon, fix.lat, SpeedTrack.snapM(sport)).firstOrNull() ?: return
             val area = loaded[info.id] ?: repo.area(sport, info.id) ?: return
-            val x = tracker.take(area, fix) ?: return
+            // (a fix against every run of a large area: off the main thread)
+            val x = withContext(Dispatchers.Default) { tracker.take(area, fix) } ?: return
             history = SpeedTrack.add(history, SportsTrips.swissDay(fix.t), x)
             unsaved = true
             save()

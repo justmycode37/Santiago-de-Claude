@@ -78,8 +78,18 @@ fun TripSheet(
     onRide: (OnboardRef) -> Unit,
     onLoaded: (Trip) -> Unit,
     modifier: Modifier = Modifier,
+    /** Quay id, sloid, station id or UIC (e.g. from a map tap): preselects that stop for the coach order. */
+    initialPlatform: String? = null,
+    /** Opens the station 3D view at the selected stop's platform with the coaches standing there. */
+    onStation3D: ((Quay, BoardingCoaches?) -> Unit)? = null,
+    /** Reports the coaches at the selected stop whenever they change (null: none known). */
+    onCoaches: ((BoardingCoaches?) -> Unit)? = null,
+    /** Ask transport.opendata.ch (public, keyless) where the engine has no coach order or crowding forecast. */
+    publicData: Boolean = true,
 ) {
     val dataSource = remember(client) { KanteBoardDataSource(client) }
+    val publicSource = remember(publicData) { if (publicData) OpendataTrainSource() else null }
+    val currentOnCoaches by rememberUpdatedState(onCoaches)
     val currentOnLoaded by rememberUpdatedState(onLoaded)
     val palette = rememberBoardPalette()
     val requestKey = remember(request) {
@@ -108,7 +118,8 @@ fun TripSheet(
             nowMs = loadedAt
             val nextFormationSeq = uiState.selectedFormationSeq?.takeIf { seq ->
                 loaded.callsList.any { it.seq == seq }
-            } ?: defaultFormationStopSeq(loaded, pos, loadedAt / 1000L)
+            } ?: (if (uiState.trip == null) callSeqForHint(loaded, initialPlatform) else null)
+                ?: defaultFormationStopSeq(loaded, pos, loadedAt / 1000L)
 
             uiState = uiState.copy(
                 isLoading = false,
@@ -173,7 +184,7 @@ fun TripSheet(
     val isRail = remember(trip) { trip != null && trip.hasLine() && isRailLine(trip.line) }
     val formationIdentity = remember(trip) {
         if (trip != null && trip.hasLine() && isRailLine(trip.line)) {
-            "${trip.line.operator}|${trip.serviceDate}|${if (trip.hasNumber()) trip.number else ""}"
+            "${trip.line.operator}|${trip.serviceDate}|${if (trip.hasNumber()) trip.number else ""}|${trip.tripId}"
         } else {
             null
         }
@@ -183,14 +194,29 @@ fun TripSheet(
             uiState = uiState.copy(formationState = FormationLoadState.Idle)
             return@LaunchedEffect
         }
-        loadFormationWithRetries(
+        // the stop shown first decides whether the engine's formation is enough (port of formationFor)
+        val shownCall = trip.callsList.firstOrNull { it.seq == uiState.selectedFormationSeq }
+        loadFormationWithFallback(
             dataSource = dataSource,
             operator = if (trip.hasLine()) trip.line.operator else null,
             serviceDate = trip.serviceDate,
             trainNumber = if (trip.hasNumber()) trip.number else null,
+            tripId = trip.tripId,
+            uic = shownCall?.takeIf { it.hasQuay() }?.quay?.let { uicOf(it.stationId, it.sloid) },
+            depSec = shownCall?.let(::callExpectedDepSec),
+            publicSource = publicSource,
             forceRefresh = formationRetryTrigger > 0,
             onState = { state -> uiState = uiState.copy(formationState = state) },
         )
+    }
+
+    // a coach order not published yet is asked again once it is due (at most hourly, at least after 30 s)
+    LaunchedEffect(uiState.formationState) {
+        val pending = uiState.formationState as? FormationLoadState.Unavailable ?: return@LaunchedEffect
+        if (pending.reason != FormationMissing.PENDING) return@LaunchedEffect
+        val wait = ((pending.availableFromMs ?: 0L) - System.currentTimeMillis()).coerceIn(30_000L, 3_600_000L)
+        delay(wait)
+        formationRetryTrigger++
     }
 
     val nowSec = nowMs / 1000L
@@ -201,8 +227,8 @@ fun TripSheet(
             null
         }
     }
-    val loadedFormation = (uiState.formationState as? FormationLoadState.Loaded)?.formation
-    val formationUics = remember(loadedFormation) { formationStopUics(loadedFormation) }
+    val formationUics = remember(uiState.formationState) { formationStateStopUics(uiState.formationState) }
+    var publicCrowd by remember(requestKey) { mutableStateOf<Pair<Int, kante.v1.Occupancy>?>(null) }
     val stopItems = remember(trip, advancedPos, nowSec, formationUics) {
         if (trip != null) buildStopItems(trip, advancedPos, nowSec, formationUics) else emptyList()
     }
@@ -273,23 +299,55 @@ fun TripSheet(
             trip != null -> {
                 val selectedStop = stopItems.firstOrNull { it.seq == uiState.selectedFormationSeq }
                     ?: stopItems.firstOrNull { !it.skipped }
-                val stopFormationView = remember(loadedFormation, selectedStop, uiState.formationState, stopItems) {
-                    val upstreamMissing = (uiState.formationState as? FormationLoadState.Unavailable)?.reason
+                val stopFormationView = remember(selectedStop, uiState.formationState, stopItems) {
                     val destUic = stopItems.lastOrNull { !it.skipped }?.uic
-                    extractStopFormation(
-                        formation = loadedFormation,
+                    stopFormationFor(
+                        state = uiState.formationState,
                         uic = selectedStop?.uic,
                         fallbackSectors = selectedStop?.sectors,
                         toUic = destUic?.takeIf { it != selectedStop?.uic },
                         arriving = selectedStop?.isDestination == true,
-                        upstreamMissing = upstreamMissing,
                     )
+                }
+                val boardingCoaches = remember(stopFormationView, selectedStop, uiState.selectedTravelClass, uiState.wheelchairRequired) {
+                    if (!isRail || selectedStop == null) {
+                        null
+                    } else {
+                        boardingCoachesOf(
+                            view = stopFormationView,
+                            stationUic = selectedStop.uic,
+                            platformLabel = selectedStop.platformLabel,
+                            travelClass = uiState.selectedTravelClass,
+                            wheelchair = uiState.wheelchairRequired,
+                        )
+                    }
+                }
+                LaunchedEffect(boardingCoaches) { currentOnCoaches?.invoke(boardingCoaches) }
+                // how full, where the engine has no forecast at this stop: the public station board (crowdAt)
+                val engineOccupancyHere = selectedStop?.occupancy
+                LaunchedEffect(selectedStop?.seq, isRail, engineOccupancyHere == null, publicSource) {
+                    val stop = selectedStop ?: return@LaunchedEffect
+                    val uic = stop.uic ?: return@LaunchedEffect
+                    val dep = stop.depSec ?: return@LaunchedEffect
+                    if (!isRail || engineOccupancyHere != null || publicSource == null || trip.cancelled) return@LaunchedEffect
+                    if (publicCrowd?.first == stop.seq) return@LaunchedEffect
+                    val got = loadStationboardOccupancy(
+                        publicSource = publicSource,
+                        uic = uic,
+                        depSec = dep,
+                        trainNumber = if (trip.hasNumber()) trip.number else null,
+                        lineLabel = if (trip.hasLine()) formatLineLabel(trip.line).replace(" ", "") else null,
+                        platformRef = stop.platformLabel,
+                    )
+                    if (got != null) publicCrowd = stop.seq to got
                 }
                 val selectableFormationStops = remember(stopItems) {
                     stopItems.filter { it.hasFormationAtStop && !it.skipped }
                 }
-                val selectedOccupancy = remember(trip, selectedStop) {
-                    occupancyForStop(trip, selectedStop?.seq)
+                val selectedOccupancy = remember(trip, selectedStop, publicCrowd) {
+                    selectedStop?.occupancy
+                        ?: publicCrowd?.takeIf { it.first == selectedStop?.seq }?.second
+                        ?: occupancyForStop(trip, selectedStop?.seq)
                 }
                 val showBoardAction = canBoardTrip(trip, advancedPos, nowSec)
                 val nextBoardCall = remember(trip, advancedPos, nowSec) {
@@ -344,6 +402,16 @@ fun TripSheet(
                                 },
                                 onRetry = { formationRetryTrigger++ },
                             )
+                        }
+                        val platformQuay = selectedStop?.quay
+                        if (onStation3D != null && platformQuay != null) {
+                            item(key = "platform_3d") {
+                                androidx.compose.material3.AssistChip(
+                                    onClick = { onStation3D(platformQuay, boardingCoaches) },
+                                    label = { Text(tr("Platform in 3D")) },
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                            }
                         }
                     } else if (hasOccupancyData(selectedOccupancy) && selectedOccupancy != null) {
                         item(key = "non_rail_occupancy") {

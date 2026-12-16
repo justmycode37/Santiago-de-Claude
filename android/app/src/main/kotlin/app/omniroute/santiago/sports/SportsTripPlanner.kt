@@ -57,6 +57,18 @@ object SportsTripPlanner {
         return SportsTrips.there(sport, list, { repo.area(sport, it.id) }, origin, dest, lastWalkS, kmh, climb)
     }
 
+    /**
+     * The way on from a stop a journey to `top` gets off at (a platform can be 100 m from the lift's top: another way), timed
+     * as the sheet starts it, s as shown; null: none with a run or trail in it. A graph search: call it off the main thread.
+     */
+    suspend fun onFrom(context: Context, bike: Boolean, top: SportsTrips.Top, from: LngLat, dest: LngLat): Double? {
+        val sport = if (bike) Sport.BIKE else Sport.SKI
+        val area = SportsRepository.of(context).area(sport, top.area.id) ?: return null
+        val (kmh, climb) = speedOf(context, sport)
+        val r = (if (bike) MtbRouter.options(area, from, dest, kmh, climb) else SkiRouter.options(area, from, dest, kmh)).lastOrNull()
+        return r?.takeIf { x -> x.legs.any { it.kind == LegKind.TRACK } }?.s
+    }
+
     /** The sheet's request for a Ski down / Ride down way: from where you leave to the valley stop. */
     fun request(id: Long, bike: Boolean, d: SportsTrips.Down, from: LngLat, fromTitle: String) =
         SportsTripRequest(id, bike, d.area.id, from, fromTitle, d.valley.at, d.valley.name, downOnly = true)
