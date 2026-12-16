@@ -49,8 +49,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -444,6 +444,8 @@ fun TripSheet(
                                         text = tr("Expected crowding"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        // the meter's own description starts with this heading
+                                        modifier = Modifier.clearAndSetSemantics {},
                                     )
                                     OccupancyMeter(occupancy = selectedOccupancy)
                                 }
@@ -673,7 +675,7 @@ private fun AlreadyOnBoardCard(
 }
 
 @Composable
-private fun TripStopRow(
+internal fun TripStopRow(
     item: TripStopItem,
     lineColor: Color,
     isSelectedForFormation: Boolean,
@@ -696,27 +698,7 @@ private fun TripStopRow(
 
     val skippedWord = tr("Skipped")
     val onRequestWord = tr("On request")
-    val nounText = tr(item.nounKey)
-    val notWord = tr("not")
-    val minWord = tr("min")
-
-    val stopA11y = buildString {
-        append(item.stationName)
-        if (item.skipped) {
-            append(", ").append(skippedWord)
-        } else {
-            if (arrStr != null) append(", ").append(arrStr)
-            if (showBothTimes && depStr != null) append(" – ").append(depStr)
-            if (primaryDelay > 0) append(", +").append(primaryDelay).append(' ').append(minWord)
-        }
-        if (item.platformLabel.isNotBlank()) {
-            append(", ").append(nounText).append(' ').append(item.platformLabel)
-            if (item.platformChanged && !item.plannedLabel.isNullOrBlank()) {
-                append(", ").append(notWord).append(' ').append(item.plannedLabel)
-            }
-        }
-        if (item.onRequest) append(", ").append(onRequestWord)
-    }
+    val stopA11y = stopDescription(rememberBoardWords(), item, arrStr, depStr)
 
     val surfaceColor = when {
         item.isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
@@ -735,7 +717,8 @@ private fun TripStopRow(
                 .defaultMinSize(minHeight = 52.dp)
                 .clickable(enabled = item.quay != null, role = Role.Button, onClick = onClick)
                 .padding(horizontal = 16.dp)
-                .semantics(mergeDescendants = true) { contentDescription = stopA11y },
+                // one node per stop: times, platform chip, wheelchair badge and crowding are all in stopA11y
+                .clearAndSetSemantics { contentDescription = stopA11y },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Times column

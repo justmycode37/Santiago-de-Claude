@@ -161,12 +161,43 @@ internal class StationViewState(
 
     val currentStep: StationRouter.Step? get() = route?.steps?.getOrNull(step ?: -1)
 
-    /** Levels in focus (lo, hi): the chosen floor; in a step, the floors it moves between; else everything. */
+    /** You asked for all floors (the chip of that name): your train's floor is no longer opened up by itself. */
+    var allFloors by mutableStateOf(false)
+        private set
+
+    /** Chooses the floor in focus ([level]), or all floors (null), as you picked it. */
+    fun chooseFloor(level: Double?) {
+        focusLevel = level
+        allFloors = level == null
+    }
+
+    /**
+     * Your train's floor while the view is about your train (it is framed, a coach is chosen, or the walk's last step
+     * is at its platform) and no floor is chosen: the floors above it are lifted away so that nothing covers the
+     * coaches. Null otherwise, and once you asked for all floors.
+     */
+    val trainFloor: Double? by derivedStateOf {
+        val t = train?.takeIf { it.cars.isNotEmpty() }
+        if (t == null || focusLevel != null || allFloors || pov) return@derivedStateOf null
+        val r = route
+        val atTrain = (to as? StationPoint.Platform)?.let { StationTrain.samePlatform(it.ref, t.ref) } == true
+        val lastStep = r != null && step == r.steps.size - 1 && atTrain
+        val opening = r == null && atTrain
+        // the walk's overview, when no part of it is above the train's floor
+        val unstepped = r != null && step == null && atTrain && trainSector != null && r.points.all { it.level <= t.level + 0.01 }
+        // in a step on the way there, a coach left chosen does not lift the step's floors away
+        val midway = r != null && step != null && !lastStep
+        if (frameOnTrain || (selectedCoach != null && !midway) || lastStep || opening || unstepped) t.level else null
+    }
+
+    /** Levels in focus (lo, hi): the chosen floor; your train's floor and those below; in a step, the floors it moves between; else everything. */
     val focus: Pair<Float, Float> by derivedStateOf {
         val f = focusLevel
         val st = currentStep
+        val tf = trainFloor
         when {
             f != null -> Pair(f.toFloat(), f.toFloat())
+            tf != null -> Pair(-10000f, tf.toFloat())
             st != null && (st.kind != StationRouter.StepKind.ARRIVE || playing) ->
                 Pair(floor(min(st.level, st.toLevel) + 0.01).toFloat(), ceil(max(st.level, st.toLevel) - 0.01).toFloat())
             else -> Pair(-10000f, 10000f)

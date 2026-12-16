@@ -46,8 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -583,7 +583,7 @@ fun BoardSheet(
 }
 
 @Composable
-private fun DepartureRowItem(
+internal fun DepartureRowItem(
     row: BoardRow,
     nowSec: Long,
     showPlatform: Boolean,
@@ -597,8 +597,6 @@ private fun DepartureRowItem(
     val cancelledWord = tr("Cancelled")
     val minWord = tr("min")
     val nowWord = tr("leaving now")
-    val nounText = tr(row.nounKey)
-    val notWord = tr("not")
 
     val countdownText = when (countdown) {
         CountdownDisplay.Now -> nowWord
@@ -607,32 +605,19 @@ private fun DepartureRowItem(
         CountdownDisplay.Passed -> ""
     }
 
-    val rowA11y = buildString {
-        append(row.lineLabel).append(' ').append(row.headsign).append(", ")
-        if (row.cancelled) {
-            append(cancelledWord)
-        } else {
-            append(expectedTime)
-            if (row.lateMin > 0) append(", +").append(row.lateMin).append(' ').append(minWord)
-            if (countdownText.isNotEmpty()) append(", ").append(countdownText)
-        }
-        if (row.platformLabel.isNotBlank()) {
-            append(", ").append(nounText).append(' ').append(row.platformLabel)
-            if (row.platformChanged && !row.plannedLabel.isNullOrBlank()) {
-                append(", ").append(notWord).append(' ').append(row.plannedLabel)
-            }
-        }
-    }
+    val rowA11y = departureDescription(rememberBoardWords(), row, expectedTime, countdown is CountdownDisplay.Now)
+    val followLabel = if (onFollow != null) tr("Follow vehicle") else null
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 60.dp)
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onFollow,
-                onLongClickLabel = if (onFollow != null) tr("Follow vehicle") else null)
+                onLongClickLabel = followLabel)
             .alpha(if (row.cancelled) 0.58f else 1f)
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .semantics(mergeDescendants = true) { contentDescription = rowA11y },
+            // one node per departure: its time, delay, platform and badges are all in rowA11y
+            .clearAndSetSemantics { contentDescription = rowA11y },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Left column: time + delay / aimed strikethrough + countdown

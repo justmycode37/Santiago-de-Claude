@@ -414,12 +414,37 @@ object StationTrain {
         t.sectors.firstOrNull { sectorKey(it.name) == sectorKey(sector) }?.name ?: sector.trim()
 
     /** "C–H" for sectors that follow each other along the platform, else "C, E". */
-    fun sectorRange(t: Layout, names: List<String>): String {
-        if (names.size <= 1) return names.joinToString()
-        val order = t.sectors.map { sectorKey(it.name) }
-        val idx = names.map { order.indexOf(sectorKey(it)) }
-        val consecutive = idx.all { it >= 0 } && idx.zipWithNext().all { (a, b) -> b == a + 1 }
-        return if (consecutive) names.first() + "–" + names.last() else names.joinToString(", ")
+    fun sectorRange(t: Layout, names: List<String>): String = sectorList(t.sectors.map { it.name }, names)
+
+    /**
+     * [names] as one short text in the platform's [order] (its sector names along it): "C" for one, "C–H" when they
+     * follow each other there, else "C, E". Names the order does not know keep their own order, after the known ones,
+     * and a list with any of them is never shortened to a range.
+     */
+    fun sectorList(order: List<String>, names: List<String>): String {
+        val keys = order.map { sectorKey(it) }
+        val uniq = names.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { sectorKey(it) }
+        if (uniq.size <= 1) return uniq.joinToString()
+        // the platform's own spelling for the ones it knows
+        val known = uniq.filter { sectorKey(it) in keys }.map { keys.indexOf(sectorKey(it)) }.sorted().map { order[it].trim() }
+        val unknown = uniq.filter { sectorKey(it) !in keys }
+        val sorted = known + unknown
+        val idx = known.map { k -> keys.indexOf(sectorKey(k)) }
+        val consecutive = unknown.isEmpty() && idx.zipWithNext().all { (a, b) -> b == a + 1 }
+        return if (consecutive) sorted.first() + "–" + sorted.last() else sorted.joinToString(", ")
+    }
+
+    /**
+     * The sector a "Walk to sector" offer for your train at platform [ref] should name, or null when there is nothing
+     * to offer: the model has none of [picks] there, or the walk [to] already ends at that platform in one of [picks]
+     * (a sector you chose is kept until you choose another) or in the target itself.
+     */
+    fun walkOffer(model: Station3D.Model, ref: String, picks: List<String>, to: StationPoint?): String? {
+        val target = targetSector(model, ref, picks) ?: return null
+        val p = to as? StationPoint.Platform
+        val chosen = p?.sector?.takeIf { samePlatform(p.ref, ref) }?.let { sectorKey(it) }
+        if (chosen != null && (chosen == sectorKey(target) || picks.any { sectorKey(it) == chosen })) return null
+        return target
     }
 
     /**

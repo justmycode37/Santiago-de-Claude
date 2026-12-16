@@ -42,8 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -308,6 +308,8 @@ internal fun TrainFormationCard(
                         text = tr("Expected crowding"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        // the meter's own description starts with this heading
+                        modifier = Modifier.clearAndSetSemantics {},
                     )
                     OccupancyMeter(occupancy = occupancy, compact = false)
                 }
@@ -411,7 +413,7 @@ private fun CoachCell(
         modifier = Modifier
             .defaultMinSize(minWidth = 58.dp)
             .alpha(if (coach.closed) 0.58f else 1f)
-            .semantics(mergeDescendants = true) { contentDescription = a11y },
+            .clearAndSetSemantics { contentDescription = a11y },
         shape = RoundedCornerShape(10.dp),
         color = bgColor,
         border = borderStroke,

@@ -112,6 +112,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -555,10 +559,11 @@ private fun StationViewport(state: StationViewState, scene: StationScene, palett
             val r = state.route
             val atTrain = t != null && (state.to as? StationPoint.Platform)?.let { StationTrain.samePlatform(it.ref, t.ref) } == true
             val cue = if (t != null && atTrain) StationTrain.boardingCue(t, state.trainSector) else null
-            if (t != null && cue != null && ((r != null && state.step == r.steps.size - 1) || r == null)) BoardingCueSign(t, cue)
+            // a coach chosen: its card says where to board instead
+            if (t != null && cue != null && state.selectedCoach == null && ((r != null && state.step == r.steps.size - 1) || r == null)) BoardingCueSign(t, cue)
             if (pov) {
                 Note(tr("First person: heights from the model; walls and rooms are schematic."))
-            } else if (state.focusLevel != null || (state.currentStep != null && state.focus.second < 9999f)) {
+            } else if (state.focusLevel != null || state.trainFloor != null || (state.currentStep != null && state.focus.second < 9999f)) {
                 Note(tr("The floors above are lifted away."))
             }
         }
@@ -828,6 +833,10 @@ internal fun trainFraming(state: StationViewState, model: Station3D.Model, aspec
     return StationCamera.fitting(box, aspect, atan2(-f.look.x, f.look.y), 0.62, margin = FRAME_MARGIN, bottomShare = bottom)
 }
 
+/** Whether a name's box (left, top, right, bottom) lies wholly inside a view w × h. */
+internal fun labelFits(left: Float, top: Float, right: Float, bottom: Float, w: Float, h: Float): Boolean =
+    left >= 0f && top >= 0f && right <= w && bottom <= h
+
 /** Names over the view: platforms always, ways out and places nearer, shops close up; never two on top of each other. */
 @Composable
 private fun LabelOverlay(state: StationViewState, scene: StationScene, palette: StationPalette, size: IntSize) {
@@ -864,7 +873,7 @@ private fun LabelOverlay(state: StationViewState, scene: StationScene, palette: 
     }
     val layouts = remember(scene, styles) { HashMap<String, TextLayoutResult>() }
     val pad = with(density) { 4.dp.toPx() }
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().clipToBounds()) {
         val w = size.width.toFloat(); val h = size.height.toFloat()
         val cam = state.camera
         val m = cam.viewProjection(w, h)
@@ -892,6 +901,8 @@ private fun LabelOverlay(state: StationViewState, scene: StationScene, palette: 
             val tl = layouts.getOrPut(key) { measurer.measure(if (l.kind == "platform") l.text else l.text.take(28), styles[l.kind] ?: styles.getValue("place")) }
             val rw = tl.size.width + 2 * pad; val rh = tl.size.height + pad
             val rect = Rect(p[0] - rw / 2, p[1] - rh, p[0] + rw / 2, p[1])
+            // only whole names, inside the view (never over the header or the card)
+            if (!labelFits(rect.left, rect.top, rect.right, rect.bottom, w, h)) continue
             if (taken.any { it.overlaps(rect) }) continue
             taken.add(rect)
             val faint = l.level < lo - 0.01
@@ -935,11 +946,11 @@ private fun StationPanel(
                     label = { Text(tr("Step-free")) },
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.Accessible, contentDescription = null, Modifier.size(18.dp)) },
                 )
-                FilterChip(selected = state.focusLevel == null, onClick = { state.focusLevel = null }, label = { Text(tr("All floors")) })
+                FilterChip(selected = state.focusLevel == null && state.trainFloor == null, onClick = { state.chooseFloor(null) }, label = { Text(tr("All floors")) })
                 model?.levels?.asReversed()?.forEach { lv ->
                     FilterChip(
                         selected = state.focusLevel == lv.id,
-                        onClick = { state.focusLevel = if (state.focusLevel == lv.id) null else lv.id },
+                        onClick = { state.chooseFloor(if (state.focusLevel == lv.id) null else lv.id) },
                         label = { Text(lv.name.ifEmpty { trf("Level {1}", RouterWords.levelShort(lv.id)) }, maxLines = 1) },
                     )
                 }
@@ -973,7 +984,11 @@ private fun EndPicker(label: String, value: StationPoint?, state: StationViewSta
     Box {
         val shown = pointLabel(value)
         val change = tr("Change")
-        TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = "$label: $shown. $change" }) {
+        // one announcement ("From: Platform 7"), the button's action named Change
+        TextButton(onClick = { open = true }, modifier = Modifier.clearAndSetSemantics {
+            contentDescription = "$label: $shown"; role = Role.Button
+            onClick(label = change) { open = true; true }
+        }) {
             Text("$label  ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(shown, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Filled.ExpandMore, contentDescription = null)
@@ -1012,10 +1027,16 @@ private fun RouteCard(state: StationViewState, r: StationRouter.Route) {
             verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Start from"), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
             st.sectors.forEach { s ->
+                val pick = { state.setEnds(from.copy(sector = s.name), state.to) }
                 AssistChip(
-                    onClick = { state.setEnds(from.copy(sector = s.name), state.to) },
+                    onClick = pick,
                     label = { Text("${s.name} · ${fmtDuration(s.seconds)}" + if (s.name == st.best) " ★" else "") },
-                    modifier = Modifier.semantics { contentDescription = "$sectorWord ${s.name}, ${fmtDuration(s.seconds)}" + if (s.name == st.best) ", $fastest" else "" },
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = "$sectorWord ${s.name}, ${fmtDuration(s.seconds)}" + if (s.name == st.best) ", $fastest" else ""
+                        role = Role.Button
+                        if (from.sector != null && StationTrain.sectorKey(from.sector) == StationTrain.sectorKey(s.name)) selected = true
+                        onClick { pick(); true }
+                    },
                 )
             }
         }
@@ -1122,8 +1143,9 @@ private fun BoardingCard(state: StationViewState, b: BoardingCoaches, uic: Strin
             Icon(Icons.Filled.Train, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
             val picks = b.pickSectors
+            val order = ref?.let { StationTrain.sectorNames(model, it) }.orEmpty()
             Text(
-                if (picks.isNotEmpty()) trf("Board in sector {1}", picks.joinToString("–")) + " · " + trf("Platform {1}", ref ?: b.platformLabel)
+                if (picks.isNotEmpty()) trf("Board in sector {1}", StationTrain.sectorList(order, picks)) + " · " + trf("Platform {1}", ref ?: b.platformLabel)
                 else trf("Your train · platform {1}", ref ?: b.platformLabel),
                 style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() },
             )
@@ -1131,15 +1153,16 @@ private fun BoardingCard(state: StationViewState, b: BoardingCoaches, uic: Strin
         }
         if (b.coaches.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                val order = ref?.let { StationTrain.sectorNames(model, it) }.orEmpty()
                 b.coaches.forEachIndexed { i, c ->
                     val placed = train?.cars?.any { it.index == i } == true
-                    CoachChip(c, selected = state.selectedCoach == i, onClick = if (placed) ({ state.showCoach(i) }) else null)
+                    CoachChip(c, order, selected = state.selectedCoach == i, onClick = if (placed) ({ state.showCoach(i) }) else null)
                 }
             }
         }
-        val target = ref?.let { StationTrain.targetSector(model, it, b.pickSectors) }
-        val to = state.to
-        if (ref != null && target != null && !(to is StationPoint.Platform && StationTrain.samePlatform(to.ref, ref) && to.sector == target)) {
+        // a sector you chose among the ones to board in is kept: no offer to walk elsewhere
+        val target = ref?.let { StationTrain.walkOffer(model, it, b.pickSectors, state.to) }
+        if (ref != null && target != null && state.selectedCoach == null) {
             TextButton(onClick = { state.setEnds(state.from, StationPoint.Platform(ref, uic, target)) }) {
                 Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
@@ -1159,7 +1182,7 @@ private fun BoardingCard(state: StationViewState, b: BoardingCoaches, uic: Strin
 }
 
 @Composable
-private fun CoachChip(c: app.omniroute.santiago.board.BoardingCoach, selected: Boolean = false, onClick: (() -> Unit)? = null) {
+private fun CoachChip(c: app.omniroute.santiago.board.BoardingCoach, order: List<String> = emptyList(), selected: Boolean = false, onClick: (() -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
     val back = when { c.closed -> scheme.surfaceVariant; c.recommended -> scheme.primary; else -> scheme.secondaryContainer }
     val showWord = tr("Show in 3D")
@@ -1168,29 +1191,40 @@ private fun CoachChip(c: app.omniroute.santiago.board.BoardingCoach, selected: B
     val desc = buildList {
         add(c.number?.let { trf("Coach {1}", it) } ?: tr("Coach"))
         cls?.let { add(trf("Class {1}", it)) }
-        if (c.sectors.isNotEmpty()) add(trf("Sector {1}", c.sectors.joinToString(", ")))
+        if (c.sectors.isNotEmpty()) add(trf("Sector {1}", StationTrain.sectorList(order, c.sectors)))
         if (c.wheelchair) add(tr("Wheelchair space"))
         if (c.bike) add(tr("Bikes"))
         if (c.closed) add(tr("Closed"))
         if (c.recommended) add(tr("Recommended"))
     }.joinToString(", ")
     val shape = MaterialTheme.shapes.small
+    val tap = onClick
     Column(
         Modifier.then(if (selected) Modifier.border(2.dp, Color(0xFFE8A317), shape) else Modifier)
             .background(back, shape)
+            // one announcement per coach (not its number, class and sectors again), with its action
+            .clearAndSetSemantics {
+                contentDescription = desc
+                if (selected) this.selected = true
+                if (tap != null) { role = Role.Button; this.onClick(label = showWord) { tap(); true } }
+            }
             .then(if (onClick != null) Modifier.clickable(onClickLabel = showWord, role = Role.Button, onClick = onClick) else Modifier)
             .heightIn(min = 40.dp)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .semantics(mergeDescendants = true) { contentDescription = desc; if (selected) this.selected = true },
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(c.number?.toString() ?: "·", color = fore, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            if (cls != null) Text(" $cls", color = fore, style = MaterialTheme.typography.labelSmall)
+            Text(c.number?.toString() ?: "·", color = fore, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            // the class in its own small frame, so "11" and class 1 never run together as "111"
+            if (cls != null) {
+                Spacer(Modifier.width(4.dp))
+                Text(cls, color = fore, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    modifier = Modifier.border(1.dp, fore.copy(alpha = 0.75f), MaterialTheme.shapes.extraSmall).padding(horizontal = 3.dp))
+            }
             if (c.wheelchair) Icon(Icons.AutoMirrored.Filled.Accessible, contentDescription = null, tint = fore, modifier = Modifier.size(14.dp))
             if (c.bike) Icon(Icons.AutoMirrored.Filled.DirectionsBike, contentDescription = null, tint = fore, modifier = Modifier.size(14.dp))
         }
-        Text(c.sectors.joinToString("") .ifEmpty { "–" }, color = fore, style = MaterialTheme.typography.labelSmall)
+        Text(StationTrain.sectorList(order, c.sectors).ifEmpty { "–" }, color = fore, style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }

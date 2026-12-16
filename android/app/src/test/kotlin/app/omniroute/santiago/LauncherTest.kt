@@ -122,7 +122,7 @@ class LauncherTest {
         ui.runOnIdle { assertTrue(model.settings.prefs.autoSpeed) }
         host.recreate()
         await { model.ready }
-        ui.onNodeWithText("Continue").performClick()
+        ui.onNodeWithText("Next").performClick()
         ui.onNodeWithText("I use a wheelchair").performScrollTo().performClick()
         ui.onNodeWithText("Open the map").performClick()
         await { model.panel == null }

@@ -274,7 +274,7 @@ private fun SpeedPage(model: Planner, shape: IntroShape, go: (IntroStep) -> Unit
     val settings = model.settings
     val prefs = settings.prefs
     val picked = IntroChoices.nearestSpeed(prefs.walkKmh)
-    IntroFrame(shape, tr("Continue"), { go(IntroFlow.forward(IntroPage.Speed)) }, tr("Back"),
+    IntroFrame(shape, tr("Next"), { go(IntroFlow.forward(IntroPage.Speed)) }, tr("Back"),
         { go(IntroFlow.back(IntroPage.Speed)) }) {
         Step(tr("Question 1 of 2"))
         IntroHeading(tr("How fast do you walk?"), shape)

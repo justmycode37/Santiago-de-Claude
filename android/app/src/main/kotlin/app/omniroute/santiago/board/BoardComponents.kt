@@ -45,8 +45,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -186,28 +189,17 @@ internal fun PlatformChip(
     if (label.isBlank()) return
     val palette = rememberBoardPalette()
     val changed = isPlatformChanged(label, plannedLabel)
-    val nounText = tr(nounKey)
     val notWord = tr("not")
-    val sectorsWord = tr("Sectors")
     val sectorText = sectors?.takeIf { it.isNotBlank() }
     val displayText = if (sectorText != null) "$label $sectorText" else label
-    val a11y = buildString {
-        append(nounText).append(' ').append(label)
-        if (sectorText != null) {
-            append(", ").append(sectorsWord).append(' ').append(sectorText)
-        }
-        if (changed && !plannedLabel.isNullOrBlank()) {
-            append(", ").append(notWord).append(' ').append(plannedLabel)
-        }
-    }
+    val a11y = platformDescription(rememberBoardWords(), nounKey, label, plannedLabel, sectors).orEmpty()
 
     val containerColor = if (changed) palette.warnContainer else MaterialTheme.colorScheme.surfaceContainerHigh
     val contentColor = if (changed) palette.warn else MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
-        modifier = modifier.semantics(mergeDescendants = true) {
-            contentDescription = a11y
-        },
+        // one node: the chip's own texts ("7", "not 8") are not read again after this description
+        modifier = modifier.clearAndSetSemantics { contentDescription = a11y },
         horizontalAlignment = Alignment.End,
     ) {
         Surface(
@@ -266,9 +258,7 @@ internal fun WheelchairBadge(
         else -> return
     }
     Row(
-        modifier = modifier.semantics(mergeDescendants = true) {
-            contentDescription = translated
-        },
+        modifier = modifier.clearAndSetSemantics { contentDescription = translated },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -306,19 +296,10 @@ internal fun OccupancyMeter(
     val secondWord = if (secondKey != null) tr(secondKey) else null
     val cls1 = tr("1st")
     val cls2 = tr("2nd")
-    val crowdingWord = tr("Expected crowding")
-    val a11y = buildString {
-        append(crowdingWord).append(": ")
-        val parts = mutableListOf<String>()
-        if (firstWord != null) parts.add("$cls1 $firstWord")
-        if (secondWord != null) parts.add("$cls2 $secondWord")
-        append(parts.joinToString(", "))
-    }
+    val a11y = occupancyDescription(rememberBoardWords(), occupancy).orEmpty()
 
     Row(
-        modifier = modifier.semantics(mergeDescendants = true) {
-            contentDescription = a11y
-        },
+        modifier = modifier.clearAndSetSemantics { contentDescription = a11y },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
     ) {
@@ -436,19 +417,22 @@ internal fun CompactSheetHeader(
         if (extraAction != null) {
             extraAction()
         }
+        val refreshLabel = tr("Refresh")
         IconButton(
             onClick = onRefresh,
             enabled = !isRefreshing,
+            // labelled on the button itself, so it keeps its name while the spinner stands in for the icon
+            modifier = Modifier.semantics { contentDescription = refreshLabel },
         ) {
             if (isRefreshing) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(18.dp).clearAndSetSemantics {},
                     strokeWidth = 2.dp,
                 )
             } else {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
-                    contentDescription = tr("Refresh"),
+                    contentDescription = null,
                 )
             }
         }
@@ -506,7 +490,11 @@ internal fun SheetLoadingState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 28.dp),
+            .padding(horizontal = 24.dp, vertical = 28.dp)
+            .clearAndSetSemantics {
+                contentDescription = message
+                liveRegion = LiveRegionMode.Polite
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

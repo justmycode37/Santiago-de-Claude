@@ -178,8 +178,7 @@ internal fun DemoPage(session: IntroSession, dark: Boolean, reduced: Boolean, sh
             ActsBar(act)
             Spacer(Modifier.height(6.dp))
             val label = when {
-                arrived -> tr("Continue")
-                reduced -> tr("Next")
+                arrived || reduced -> tr("Next")
                 else -> tr("Skip the demo")
             }
             val press = {
@@ -340,9 +339,9 @@ private fun ActsBar(act: Int) {
     Row(Modifier.fillMaxWidth().clearAndSetSemantics { }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         names.forEachIndexed { i, name ->
             val line by animateColorAsState(if (i < act) done else todo, label = "act")
-            Text(name, Modifier.weight(1f).drawBehind {
+            Text(name, Modifier.weight(if (i == 1) .68f else 1.16f).drawBehind {
                 drawRect(line, size = Size(size.width, 3.dp.toPx()))
-            }.padding(top = 9.dp), fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            }.padding(top = 9.dp), fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 fontWeight = if (i + 1 == act) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (i + 1 == act) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant)
         }
