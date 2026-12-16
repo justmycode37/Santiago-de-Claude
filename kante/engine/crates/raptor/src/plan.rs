@@ -226,7 +226,7 @@ impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const S
     #[inline]
     fn get_existing_mut_paged(&mut self, i: u32) -> &mut T {
         let slot = self.pool_idx(i);
-        debug_assert!(slot >> PAGE_BITS != Self::UNMAPPED as usize >> PAGE_BITS || SENTINEL);
+        debug_assert!(slot >> PAGE_BITS != Self::UNMAPPED as usize >> PAGE_BITS);
         unsafe { self.pool.get_unchecked_mut(slot) }
     }
 

@@ -817,7 +817,11 @@ impl App {
     /// search for a journey around then can reach)?
     fn served(&self, stops: &[(StopIdx, Secs)], around: Moment) -> bool {
         let (ix, day) = (self.router.index_ref(), around.service_time().0);
-        let days: Vec<usize> = (day - 1..=day + 2).filter_map(|d| u32::try_from(d - ix.start_date).ok().filter(|&di| di < ix.n_days).map(|di| di as usize)).collect();
+        let (mut days, mut n) = ([0usize; 4], 0);
+        for d in day - 1..=day + 2 {
+            if let Some(di) = u32::try_from(d - ix.start_date).ok().filter(|&di| di < ix.n_days) { days[n] = di as usize; n += 1; }
+        }
+        let days = &days[..n];
         if days.is_empty() { return false; }
         let (ns, pw) = (ix.n_stops as usize, ix.pat_words as usize);
         // Fast O(1) check: any stop with an active boardable pattern on one of these days.

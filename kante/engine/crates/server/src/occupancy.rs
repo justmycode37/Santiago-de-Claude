@@ -288,9 +288,10 @@ pub enum DayType {
 pub fn day_type(h: &Holidays, lat: f64, lon: f64, date: Date) -> Option<DayType> {
     if h.areas_at(lat, lon).is_empty() { return None; }
     Some(match (time::weekday(date), h.public_at(lat, lon, date), h.school_at(lat, lon, date)) {
-        (_, Kind::Part, _) | (_, _, Kind::Part) => return None,
+        (_, Kind::Part, _) => return None,
         (6, _, _) | (_, Kind::All, _) => DayType::Sunday,
         (5, _, _) => DayType::Saturday,
+        (_, _, Kind::Part) => return None,
         (_, _, Kind::All) => DayType::HolidayWeekday,
         _ => DayType::SchoolDay,
     })

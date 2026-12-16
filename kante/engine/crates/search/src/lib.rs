@@ -293,7 +293,12 @@ impl PoiInfoInterner {
         for (slot, val) in parts.iter_mut().zip(raw.split('\x1f')) { *slot = val; }
         let logo_buf;
         if !parts[10].is_empty() {
-            let lid = *self.logo_ids.entry(parts[10].into()).or_insert_with(|| { let id = logos.len() as u32; logos.push(parts[10].as_bytes()); id });
+            let lid = self.logo_ids.get(parts[10]).copied().unwrap_or_else(|| {
+                let id = logos.len() as u32;
+                logos.push(parts[10].as_bytes());
+                self.logo_ids.insert(parts[10].into(), id);
+                id
+            });
             logo_buf = lid.to_string();
             parts[10] = &logo_buf;
         }
