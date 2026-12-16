@@ -27,10 +27,7 @@ use kante_core::*;
 
 /// A trip row of a feed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) struct Tk {
-    pub feed: FeedIdx,
-    pub row: u32,
-}
+pub(crate) struct Tk { pub feed: FeedIdx, pub row: u32 }
 
 /// A feed as the join sees it.
 pub(crate) struct FeedCtx<'a> {
@@ -69,13 +66,9 @@ const RAIL: u8 = Mode::Rail as u8;
 pub(crate) fn train_number(short: &[u8]) -> u64 {
     let (mut n, mut digits) = (0u64, 0);
     for &c in short.iter().filter(|c| c.is_ascii_digit()) {
-        if n == 0 && c == b'0' {
-            continue;
-        }
+        if n == 0 && c == b'0' { continue; }
         digits += 1;
-        if digits > 18 {
-            return 0;
-        }
+        if digits > 18 { return 0; }
         n = n * 10 + (c - b'0') as u64;
     }
     n
@@ -119,14 +112,7 @@ impl TripIndex {
 }
 
 /// A [`FeedCtx`] without the feed it looks at (to change the feed in between).
-pub(crate) struct CtxParts {
-    pub idx: FeedIdx,
-    pub kind: FeedKind,
-    pub owns: Vec<[u8; 2]>,
-    pub svc_base: u32,
-    pub station_of_row: Vec<u32>,
-    pub trips: TripIndex,
-}
+pub(crate) struct CtxParts { pub idx: FeedIdx, pub kind: FeedKind, pub owns: Vec<[u8; 2]>, pub svc_base: u32, pub station_of_row: Vec<u32>, pub trips: TripIndex }
 
 impl CtxParts {
     pub fn with<'a>(self, id: &'a str, data: &'a FeedData) -> FeedCtx<'a> {
@@ -135,48 +121,25 @@ impl CtxParts {
 }
 
 impl<'a> FeedCtx<'a> {
-    pub fn parts(self) -> CtxParts {
-        CtxParts { idx: self.idx, kind: self.kind, owns: self.owns, svc_base: self.svc_base, station_of_row: self.station_of_row, trips: self.trips }
-    }
-    #[inline]
-    pub fn stations(&self, row: u32) -> &[u32] {
-        self.trips.seq_stations(self.data.runs.seq[row as usize])
-    }
-    #[inline]
-    pub fn times(&self, row: u32) -> (&[i32], i32) {
-        (self.data.runs.rels.get(self.data.runs.rel[row as usize]), self.data.runs.start[row as usize])
-    }
-    #[inline]
-    pub fn service(&self, row: u32) -> ServiceIdx {
-        self.svc_base + self.data.trip_rows[row as usize].service
-    }
+    pub fn parts(self) -> CtxParts { CtxParts { idx: self.idx, kind: self.kind, owns: self.owns, svc_base: self.svc_base, station_of_row: self.station_of_row, trips: self.trips } }
+    #[inline] pub fn stations(&self, row: u32) -> &[u32] { self.trips.seq_stations(self.data.runs.seq[row as usize]) }
+    #[inline] pub fn times(&self, row: u32) -> (&[i32], i32) { (self.data.runs.rels.get(self.data.runs.rel[row as usize]), self.data.runs.start[row as usize]) }
+    #[inline] pub fn service(&self, row: u32) -> ServiceIdx { self.svc_base + self.data.trip_rows[row as usize].service }
     /// The stop row of the trip's call at `pos`.
-    pub fn stop_row(&self, row: u32, pos: u16) -> u32 {
-        call_stop(self.data.runs.seqs.get(self.data.runs.seq[row as usize])[pos as usize])
-    }
-    pub fn owns(&self, country: [u8; 2]) -> bool {
-        country[0] != 0 && self.owns.contains(&country)
-    }
-    pub fn raw_id(&self, row: u32) -> String {
-        self.data.trip_rows[row as usize].id.text(&self.data.trips_buf)
-    }
+    pub fn stop_row(&self, row: u32, pos: u16) -> u32 { call_stop(self.data.runs.seqs.get(self.data.runs.seq[row as usize])[pos as usize]) }
+    pub fn owns(&self, country: [u8; 2]) -> bool { country[0] != 0 && self.owns.contains(&country) }
+    pub fn raw_id(&self, row: u32) -> String { self.data.trip_rows[row as usize].id.text(&self.data.trips_buf) }
     /// At how many of its calls the trip names a platform.
     pub fn platforms(&self, row: u32) -> u32 {
         self.data.runs.seqs.get(self.data.runs.seq[row as usize]).iter().filter(|&&c| !self.data.stop_rows[call_stop(c) as usize].code.is_empty()).count() as u32
     }
-    pub fn line_name(&self, row: u32) -> &str {
-        self.data.lines[self.data.trip_rows[row as usize].route as usize].name.as_str()
-    }
+    pub fn line_name(&self, row: u32) -> &str { self.data.lines[self.data.trip_rows[row as usize].route as usize].name.as_str() }
 }
 
 /// Uniform degree-cell spatial index (`kante_core::geo::grid::CellGrid`) shared across station matching and reporting.
 pub(crate) fn grid_of(scale: f64, pts: impl IntoIterator<Item = (u32, LatLon)>) -> CellGrid<u32> {
     let mut g = CellGrid::new(1.0 / scale);
-    for (id, p) in pts {
-        if !p.is_none() {
-            g.insert(p.lat_deg(), p.lon_deg(), id);
-        }
-    }
+    for (id, p) in pts { if !p.is_none() { g.insert(p.lat_deg(), p.lon_deg(), id); } }
     g
 }
 
@@ -184,9 +147,7 @@ pub(crate) fn grid_near(g: &CellGrid<u32>, p: LatLon, reach: i32, mut f: impl Fn
     let (cy, cx) = g.cell_of(p.lat_deg(), p.lon_deg());
     for y in cy - reach..=cy + reach {
         for x in cx - reach..=cx + reach {
-            for &id in g.cell((y, x)) {
-                f(id);
-            }
+            for &id in g.cell((y, x)) { f(id); }
         }
     }
 }
@@ -197,18 +158,14 @@ pub(crate) fn grid_near(g: &CellGrid<u32>, p: LatLon, reach: i32, mut f: impl Fn
 
 /// `days` moved `k` days later (a day set on the timetable's days, as the services' bits are).
 pub(crate) fn shift_days(days: &[u64], k: i32, n_days: u32) -> Vec<u64> {
-    if k == 0 {
-        return days.to_vec();
-    }
+    if k == 0 { return days.to_vec(); }
     let mut out = vec![0u64; days.len()];
     for (w, &word) in days.iter().enumerate() {
         let mut x = word;
         while x != 0 {
             let d = (w * 64 + x.trailing_zeros() as usize) as i64 + k as i64;
             x &= x - 1;
-            if d >= 0 && d < n_days as i64 {
-                out[d as usize >> 6] |= 1 << (d & 63);
-            }
+            if (0..n_days as i64).contains(&d) { out[d as usize >> 6] |= 1 << (d & 63); }
         }
     }
     out
@@ -227,16 +184,11 @@ mod tests {
 
     #[test]
     fn numbers_and_days() {
-        assert_eq!(train_number(b"RJ 658"), 658);
-        assert_eq!(train_number(b"000658"), 658);
-        assert_eq!(train_number(b"IC 2 104"), 2104);
-        assert_eq!(train_number(b""), 0);
-        assert_eq!(train_number(b"S"), 0);
-        assert_eq!(train_number(b"12345678901234567890"), 0);
+        for (s, want) in [(&b"RJ 658"[..], 658), (b"000658", 658), (b"IC 2 104", 2104), (b"", 0), (b"S", 0), (b"12345678901234567890", 0)] {
+            assert_eq!(train_number(s), want);
+        }
         let d = vec![0b101u64, 1 << 63];
-        assert_eq!(shift_days(&d, 1, 128), [0b1010, 0]);
-        assert_eq!(shift_days(&d, -1, 128), [0b10, 1 << 62]);
-        assert_eq!(shift_days(&shift_days(&[1 << 63, 0], 1, 128), -1, 128), [1 << 63, 0]);
-        assert_eq!(count_days(&and_days(&d, &[0b100, 0])), 1);
+        assert_eq!((shift_days(&d, 1, 128), shift_days(&d, -1, 128)), (vec![0b1010, 0], vec![0b10, 1 << 62]));
+        assert_eq!((shift_days(&shift_days(&[1 << 63, 0], 1, 128), -1, 128), count_days(&and_days(&d, &[0b100, 0]))), (vec![1 << 63, 0], 1));
     }
 }

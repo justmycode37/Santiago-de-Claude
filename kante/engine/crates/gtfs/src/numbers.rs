@@ -16,7 +16,7 @@
 
 use crate::infra::{xml_attr, xml_walk, XmlEv};
 use crate::join::stations::words;
-use crate::{registry::Zhv, zipio};
+use crate::{registry::{put_unique, Zhv}, zipio};
 use anyhow::{Context, Result};
 use kante_core::{LatLon, Mode, StationIdx, Timetable};
 use rustc_hash::FxHashMap;
@@ -48,11 +48,11 @@ pub fn number_sources(data: &Path, regions: &[&kante_core::region::Region]) -> (
     for r in regions {
         for s in r.registries.iter().filter(|s| FORMATS.contains(&s.format)) {
             let path = data.join(s.path);
-            if !path.exists() {
-                missing.push(format!("station numbers {} ({}): not at {}; its stations have none from it", s.id, r.id, s.path));
-            } else {
+            if path.exists() {
                 let countries = r.countries.iter().filter(|c| c.len() == 2).map(|c| [c.as_bytes()[0], c.as_bytes()[1]]).collect();
                 out.push(NumberSource { id: s.id.into(), format: s.format, path, countries });
+            } else {
+                missing.push(format!("station numbers {} ({}): not at {}; its stations have none from it", s.id, r.id, s.path));
             }
         }
     }
@@ -91,30 +91,21 @@ fn parse_openstation<R: BufRead>(r: R) -> Result<FxHashMap<String, u32>> {
     let (mut key, mut station, mut out): (String, Option<(usize, String, u32)>, FxHashMap<String, u32>) = Default::default();
     xml_walk(r, |path, ev| match ev {
         XmlEv::Start("StopPlace", e, false) if station.is_none() => {
-            let id = xml_attr(e, "id");
-            station = Some((path.len(), id.strip_prefix("dhid:").map(|v| kante_core::station_key_of(v, 0).0).unwrap_or_default(), 0));
+            let k = xml_attr(e, "id").strip_prefix("dhid:").map(|v| kante_core::station_key_of(v, 0).0).unwrap_or_default();
+            station = Some((path.len(), k, 0));
         }
         XmlEv::End(text) => {
             let n = path.len();
             // (the station's own keys: StopPlace > keyList > KeyValue > Key or Value, not its quays')
             if let Some((d, _, num)) = station.as_mut() {
                 let own = n == *d + 4 && path[*d + 1] == "keyList" && path[*d + 2] == "KeyValue";
-                if own && path[n - 1] == "Key" {
-                    key = text.trim().to_string();
-                } else if own && path[n - 1] == "Value" && key == "EVA" && *num == 0 {
-                    *num = text.trim().parse().unwrap_or(0);
-                } else if n == *d + 3 && path[n - 1] == "KeyValue" {
-                    key.clear();
-                }
+                if own && path[n - 1] == "Key" { key = text.trim().into(); }
+                else if own && path[n - 1] == "Value" && key == "EVA" && *num == 0 { *num = text.trim().parse().unwrap_or(0); }
+                else if n == *d + 3 && path[n - 1] == "KeyValue" { key.clear(); }
             }
             if station.as_ref().is_some_and(|s| s.0 + 1 == n) {
                 let (_, k, num) = station.take().expect("checked");
-                if !k.is_empty() && num != 0 {
-                    let e = out.entry(k).or_insert(num);
-                    if *e != num {
-                        *e = 0;
-                    }
-                }
+                if !k.is_empty() && num != 0 { put_unique(&mut out, k, num); }
             }
         }
         _ => {}
@@ -158,8 +149,7 @@ fn has_tracks(tt: &Timetable, st: StationIdx) -> bool {
 /// Gives the timetable's stations their numbers from `sources` (in their order); `Timetable::station_numbers` stays
 /// empty where none has one.
 pub fn apply(tt: &mut Timetable, sources: &[NumberSource]) -> Result<NumbersReport> {
-    let n = tt.stations.len();
-    let (mut numbers, mut used, mut rep) = (vec![0u32; n], rustc_hash::FxHashSet::default(), NumbersReport::default());
+    let (n, mut numbers, mut used, mut rep) = (tt.stations.len(), vec![0u32; tt.stations.len()], rustc_hash::FxHashSet::default(), NumbersReport::default());
     for s in sources {
         let country_of = |st: usize| tt.station_country.get(st).copied().unwrap_or_default();
         let ours = |st: usize| s.countries.contains(&country_of(st));
@@ -191,8 +181,12 @@ pub fn apply(tt: &mut Timetable, sources: &[NumberSource]) -> Result<NumbersRepo
     let mut countries: Vec<[u8; 2]> = sources.iter().flat_map(|s| s.countries.iter().copied()).collect();
     countries.dedup();
     for c in countries {
-        let tracks: Vec<usize> = (0..n).filter(|&st| tt.station_country.get(st) == Some(&c) && has_tracks(tt, st as StationIdx)).collect();
-        rep.with_tracks.push((c, tracks.len() as u64, tracks.iter().filter(|&&st| numbers[st] != 0).count() as u64));
+        let (mut all, mut have) = (0u64, 0u64);
+        for st in (0..n).filter(|&st| tt.station_country.get(st) == Some(&c) && has_tracks(tt, st as StationIdx)) {
+            all += 1;
+            have += (numbers[st] != 0) as u64;
+        }
+        rep.with_tracks.push((c, all, have));
     }
     tt.station_numbers = if numbers.iter().any(|&k| k != 0) { numbers.into() } else { Default::default() };
     Ok(rep)
@@ -225,11 +219,7 @@ pub(crate) fn by_place(tt: &Timetable, open: &[usize], entries: &[Entry]) -> Vec
         let (Some(st), None) = (hits.next(), hits.next()) else { continue };
         let d = tt.stations[st].pos.dist_m(&e.pos);
         let g = got.entry(st).or_insert((d, e.number));
-        if d < g.0 {
-            *g = (d, e.number);
-        } else if d == g.0 && g.1 != e.number {
-            g.1 = 0;
-        }
+        if d < g.0 { *g = (d, e.number); } else if d == g.0 && g.1 != e.number { g.1 = 0; }
     }
     let mut out: Vec<(usize, u32)> = got.into_iter().filter(|g| g.1 .1 != 0).map(|(st, (_, k))| (st, k)).collect();
     out.sort_unstable();
@@ -239,6 +229,7 @@ pub(crate) fn by_place(tt: &Timetable, open: &[usize], entries: &[Entry]) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::TempDir;
     use kante_core::Station;
 
     /// A timetable of these stations: name, place, country, key, trains call there.
@@ -247,9 +238,7 @@ mod tests {
         for (i, s) in stations.iter().enumerate() {
             tt.stations.push(Station { gtfs_id: 0, name: i as u32, pos: LatLon::from_deg(s.1, s.2), didok: 0, weight: 1, modes: if s.5 { Mode::Rail.bit() } else { Mode::Bus.bit() }, pad: 0 });
         }
-        tt.meta_strings = stations.iter().map(|s| s.0).collect();
-        tt.station_country = stations.iter().map(|s| *s.3).collect::<Vec<_>>().into();
-        tt.station_keys = stations.iter().map(|s| s.4).collect();
+        (tt.meta_strings, tt.station_country, tt.station_keys) = (stations.iter().map(|s| s.0).collect(), stations.iter().map(|s| *s.3).collect::<Vec<_>>().into(), stations.iter().map(|s| s.4).collect());
         tt
     }
 
@@ -257,60 +246,38 @@ mod tests {
     // a quay's keys (not the station's), and two stations of one key that disagree.
     const DOC: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <PublicationDelivery xmlns="http://www.netex.org.uk/netex"><dataObjects><SiteFrame><stopPlaces>
-  <StopPlace version="1" id="dhid:de:06412:10:EdB">
-    <keyList>
-      <KeyValue><Key>NORMALIZED_ID_URI</Key><Value>https://id.vdv.de/dhid/de%3A06412%3A10%3AEdB</Value></KeyValue>
-      <KeyValue><Key>EVA</Key><Value>8000105</Value></KeyValue>
-      <KeyValue><Key>EVA</Key><Value>8098105</Value></KeyValue>
-      <KeyValue><Key>RIL</Key><Value>FF</Value></KeyValue>
-    </keyList>
-    <Name lang="de">Frankfurt (Main) Hbf<Text lang="de">Frankfurt (Main) Hbf</Text></Name>
-    <ParentSiteRef ref="dhid:de:06412:10" versionRef="any"/>
-    <quays><Quay version="0" id="dhid:de:06412:10:1:1">
-      <keyList><KeyValue><Key>EVA</Key><Value>1234567</Value></KeyValue></keyList>
-    </Quay></quays>
-  </StopPlace>
-  <StopPlace version="0" id="dhid:de:06633:201485:EdB">
-    <keyList><KeyValue><Key>RIL</Key><Value>FAHN</Value></KeyValue><KeyValue><Key>EVA</Key><Value>8000530</Value></KeyValue></keyList>
-  </StopPlace>
+  <StopPlace version="1" id="dhid:de:06412:10:EdB"><keyList><KeyValue><Key>NORMALIZED_ID_URI</Key><Value>https://id.vdv.de/dhid/de%3A06412%3A10%3AEdB</Value></KeyValue><KeyValue><Key>EVA</Key><Value>8000105</Value></KeyValue><KeyValue><Key>EVA</Key><Value>8098105</Value></KeyValue><KeyValue><Key>RIL</Key><Value>FF</Value></KeyValue></keyList><Name lang="de">Frankfurt (Main) Hbf<Text lang="de">Frankfurt (Main) Hbf</Text></Name><ParentSiteRef ref="dhid:de:06412:10" versionRef="any"/><quays><Quay version="0" id="dhid:de:06412:10:1:1"><keyList><KeyValue><Key>EVA</Key><Value>1234567</Value></KeyValue></keyList></Quay></quays></StopPlace>
+  <StopPlace version="0" id="dhid:de:06633:201485:EdB"><keyList><KeyValue><Key>RIL</Key><Value>FAHN</Value></KeyValue><KeyValue><Key>EVA</Key><Value>8000530</Value></KeyValue></keyList></StopPlace>
   <StopPlace version="0" id="dbinfrago-temporary:63af3314"><keyList><KeyValue><Key>EVA</Key><Value>8000001</Value></KeyValue></keyList></StopPlace>
   <StopPlace version="0" id="dhid:de:05334:1:EdB"><keyList><KeyValue><Key>EVA</Key><Value>8000002</Value></KeyValue></keyList></StopPlace>
   <StopPlace version="0" id="dhid:de:05334:1:EdC"><keyList><KeyValue><Key>EVA</Key><Value>8000003</Value></KeyValue></keyList></StopPlace>
   <StopPlace version="0" id="dhid:de:08111:6115:EdB"><keyList><KeyValue><Key>RIL</Key><Value>TS</Value></KeyValue></keyList></StopPlace>
 </stopPlaces></SiteFrame></dataObjects></PublicationDelivery>"#;
 
-    fn entry(number: u32, lat: f64, lon: f64, name: &str) -> Entry {
-        Entry { number, pos: LatLon::from_deg(lat, lon), name: name.into() }
-    }
+    fn entry(number: u32, lat: f64, lon: f64, name: &str) -> Entry { Entry { number, pos: LatLon::from_deg(lat, lon), name: name.into() } }
 
     #[test]
     fn a_stations_first_eva_by_its_key() {
         let m = parse_openstation(DOC.as_bytes()).unwrap();
-        assert_eq!(m.get("de:06412:10"), Some(&8000105));
-        assert_eq!(m.get("de:06633:201485"), Some(&8000530));
         // (two stations of one key with two numbers; one without a number; one not a DHID)
-        assert_eq!(m.len(), 2, "{m:?}");
+        assert_eq!((m.get("de:06412:10"), m.get("de:06633:201485"), m.len()), (Some(&8000105), Some(&8000530), 2), "{m:?}");
     }
 
     #[test]
     fn reads_the_gzip_as_published() {
         use std::io::Write;
-        let gz = std::env::temp_dir().join(format!("kante-openstation-{}.xml.gz", std::process::id()));
+        let dir = TempDir::new("openstation");
+        let gz = dir.path().join("openstation.xml.gz");
         let mut enc = flate2::write::GzEncoder::new(std::fs::File::create(&gz).unwrap(), flate2::Compression::fast());
         enc.write_all(DOC.as_bytes()).unwrap();
         enc.finish().unwrap();
         assert_eq!(read_openstation(&gz).unwrap().get("de:06412:10"), Some(&8000105));
-        let _ = std::fs::remove_file(&gz);
     }
 
     #[test]
     fn reads_the_tsv_as_the_script_writes_it() {
-        assert_eq!(
-            read_ibnr("qid\tibnr\tlat\tlon\tname\nQ165368\t8103000\t48.185\t16.376\tWien Hauptbahnhof\nQ1\tx\t1\t2\tbad\nQ2\t8100002\t47.81\t13.04\t\n"),
-            [entry(8103000, 48.185, 16.376, "Wien Hauptbahnhof")]
-        );
-        assert!(read_ibnr("").is_empty());
-        assert!(read_ibnr("qid\tother\n").is_empty());
+        assert_eq!(read_ibnr("qid\tibnr\tlat\tlon\tname\nQ165368\t8103000\t48.185\t16.376\tWien Hauptbahnhof\nQ1\tx\t1\t2\tbad\nQ2\t8100002\t47.81\t13.04\t\n"), [entry(8103000, 48.185, 16.376, "Wien Hauptbahnhof")]);
+        assert!(read_ibnr("").is_empty() && read_ibnr("qid\tother\n").is_empty());
     }
 
     /// By place and name: the station with tracks that names it and is close; not one that is too far, of another
@@ -318,26 +285,16 @@ mod tests {
     #[test]
     fn wikidata_by_place_and_name() {
         let t = tt(&[
-            ("Wien Hbf", 48.1852, 16.3764, b"at", "at:49:1349", true),
-            ("Linz/Donau Hbf", 48.2901, 14.2913, b"at", "at:44:2", true),
-            ("Graz Hbf", 47.0727, 15.4176, b"at", "at:46:3", true),
-            ("Ort Bahnhof", 47.5, 13.0, b"at", "at:45:4", true),
-            ("Ort Bahnhof", 47.5005, 13.0, b"at", "at:45:5", true),
+            ("Wien Hbf", 48.1852, 16.3764, b"at", "at:49:1349", true), ("Linz/Donau Hbf", 48.2901, 14.2913, b"at", "at:44:2", true),
+            ("Graz Hbf", 47.0727, 15.4176, b"at", "at:46:3", true), ("Ort Bahnhof", 47.5, 13.0, b"at", "at:45:4", true), ("Ort Bahnhof", 47.5005, 13.0, b"at", "at:45:5", true),
         ]);
-        assert_eq!(
-            by_place(&t, &[0, 1, 2, 3, 4], &[
-                entry(8103000, 48.1850, 16.3770, "Wien Hauptbahnhof"),
-                entry(8100013, 48.2903, 14.2918, "Linz Hauptbahnhof"),
-                // 1.1 km off
-                entry(8100173, 47.0827, 15.4176, "Graz Hauptbahnhof"),
-                // two stations fit
-                entry(8100999, 47.5002, 13.0, "Ort"),
-            ]),
-            [(0, 8103000), (1, 8100013)]
-        );
-        // another name at the place
+        // exact, slash-name, 1.1 km off, two stations fit
+        assert_eq!(by_place(&t, &[0, 1, 2, 3, 4], &[
+            entry(8103000, 48.1850, 16.3770, "Wien Hauptbahnhof"), entry(8100013, 48.2903, 14.2918, "Linz Hauptbahnhof"),
+            entry(8100173, 47.0827, 15.4176, "Graz Hauptbahnhof"), entry(8100999, 47.5002, 13.0, "Ort"),
+        ]), [(0, 8103000), (1, 8100013)]);
+        // another name at the place; two entries/numbers: nearer wins, tie gives none
         assert!(by_place(&t, &[0, 1, 2, 3, 4], &[entry(8100001, 48.1850, 16.3770, "Wien Meidling")]).is_empty());
-        // two entries, two numbers, one station: the nearer's (as Wikidata has Wien Hbf); none when as near
         assert_eq!(by_place(&t, &[0], &[entry(8101590, 48.1860, 16.3750, "Wien Hauptbahnhof"), entry(8103000, 48.1850, 16.3778, "Wien Hauptbahnhof")]), [(0, 8103000)]);
         assert!(by_place(&t, &[0], &[entry(8103000, 48.185, 16.376, "Wien Hbf"), entry(8103001, 48.185, 16.376, "Wien Hauptbahnhof")]).is_empty());
     }
@@ -346,28 +303,19 @@ mod tests {
     /// already and a station of another country are left out; without numbers the timetable has none.
     #[test]
     fn sources_in_order() {
-        let dir = std::env::temp_dir().join(format!("kante-numbers-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let wd = dir.join("ibnr.tsv");
-        std::fs::write(&wd, "qid\tibnr\tlat\tlon\tname\nQ1\t8000105\t50.107\t8.663\tFrankfurt (Main) Hauptbahnhof\nQ2\t8000999\t50.0\t8.0\tDorf\nQ3\t8500010\t52.0\t8.0\tGrenze\nQ4\t8000105\t51.0\t8.0\tAnders\n").unwrap();
+        let dir = TempDir::new("numbers");
+        let wd = dir.write("ibnr.tsv", "qid\tibnr\tlat\tlon\tname\nQ1\t8000105\t50.107\t8.663\tFrankfurt (Main) Hauptbahnhof\nQ2\t8000999\t50.0\t8.0\tDorf\nQ3\t8500010\t52.0\t8.0\tGrenze\nQ4\t8000105\t51.0\t8.0\tAnders\n");
         let mut t = tt(&[
-            ("Frankfurt (Main) Hbf", 50.107, 8.663, b"de", "de:06412:10", true),
-            ("Dorf Bahnhof", 50.0, 8.0, b"de", "de:1:2", true),
-            ("Dorf Busbahnhof", 50.0, 8.0005, b"de", "de:1:3", false),
-            ("Grenze", 52.0, 8.0, b"de", "de:1:4", true),
-            ("Anders", 51.0, 8.0, b"de", "de:1:5", true),
-            ("Bern", 46.949, 7.439, b"ch", "ch:1:sloid:7000", true),
+            ("Frankfurt (Main) Hbf", 50.107, 8.663, b"de", "de:06412:10", true), ("Dorf Bahnhof", 50.0, 8.0, b"de", "de:1:2", true),
+            ("Dorf Busbahnhof", 50.0, 8.0005, b"de", "de:1:3", false), ("Grenze", 52.0, 8.0, b"de", "de:1:4", true),
+            ("Anders", 51.0, 8.0, b"de", "de:1:5", true), ("Bern", 46.949, 7.439, b"ch", "ch:1:sloid:7000", true),
         ]);
         let rep = apply(&mut t, &[NumberSource { id: "ibnr".into(), format: "wikidata-ibnr", path: wd, countries: vec![*b"de"] }]).unwrap();
-        assert_eq!(t.station_numbers.to_vec(), [8000105, 8000999, 0, 0, 0, 0]);
-        assert_eq!((t.station_number(0), t.station_number(5)), (8000105, 0));
-        assert_eq!(rep.given, [("ibnr".into(), 2)]);
-        assert_eq!(rep.with_tracks, [(*b"de", 4, 2)]);
+        assert_eq!((t.station_numbers.to_vec(), t.station_number(0), t.station_number(5)), (vec![8000105, 8000999, 0, 0, 0, 0], 8000105, 0));
+        assert_eq!((rep.given.clone(), rep.with_tracks.clone()), (vec![("ibnr".into(), 2)], vec![(*b"de", 4, 2)]));
         assert!(rep.to_string().contains("de: 2 of 4 stations with tracks have one, 2 none"), "{rep}");
         let rep = apply(&mut t, &[]).unwrap();
-        assert!(t.station_numbers.is_empty());
-        assert!(rep.given.is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(t.station_numbers.is_empty() && rep.given.is_empty());
     }
 
     /// The region table's sources of numbers: Germany's and Austria's, in order; none of Switzerland's.
