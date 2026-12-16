@@ -137,8 +137,10 @@ internal class MapSurface(
         context.applicationContext.registerComponentCallbacks(this)
     }
 
-    fun bind(next: Lifecycle, data: MapFrame) {
+    fun bind(next: Lifecycle, data: MapFrame, mapLabel: String) {
         if (released) return
+        // MapLibre exposes its own accessibility node. Label it in the chosen app language.
+        if (mapView.contentDescription != mapLabel) mapView.contentDescription = mapLabel
         val fleetChanged = frame.vehicles.isEmpty() != data.vehicles.isEmpty()
         val changedTarget = frame.overlay?.session != data.overlay?.session ||
             frame.overlay?.key != data.overlay?.key

@@ -16,7 +16,8 @@ import kotlin.math.sqrt
  *   platform sign  "Gleis 7 Sektor A", "Voie 7", "Binario 7", "7 A"   → on platform 7 (near sector A): strong
  *   direction sign "Gleise 3–18 →", "Voies 31/32", several numbers     → near the way to those platforms: weak
  *   exit / passage / shop / service names of the model                  → near that place: weak to medium
- *   departure board  line + destination found in the live departures    → at that platform: medium
+ *   departure board  line + destination found in the live departures    → at that platform: medium (only when
+ *                    every departure it could be leaves from that one platform)
  *
  * Sign words are read in German, French, Italian and English. A sign is evidence, never a fix: nothing here places
  * you on a platform the model does not have, and a sector letter counts only where the model has that sector.
@@ -243,16 +244,20 @@ object SignMatch {
             obs.add(Observation(kind, all.map { Candidate(it.x, it.y, it.li, sigma, 1.0, it.text) }, strength,
                 name = l.text, places = cnt, exitWord = p.exit))
         }
-        for (dep in departures) {
-            val plat = dep.platform ?: continue
-            val to = dep.to ?: continue
-            if (!known(plat)) continue
+        // a departure board: every departure the text could be. Only when they all leave from one platform the model
+        // has is it evidence; the same train listed at two platforms, or a board matching trains at different (or
+        // unknown) platforms, says nothing
+        val boards = departures.filter { dep ->
+            val to = dep.to ?: return@filter false
             val line = norm(dep.line ?: "")
-            if (contains(p.text, to) > 0 && (line.isEmpty() || line in p.words || p.text.contains(line))) {
-                obs.add(Observation(Kind.BOARD, ix.plat[plat]!!.map { Candidate(it.x, it.y, it.li, 45.0) }, 0.5,
-                    refs = listOf(plat), name = to, line = dep.line ?: ""))
-                break
-            }
+            contains(p.text, to) > 0 && (line.isEmpty() || line in p.words || p.text.contains(line))
+        }
+        val boardPlatforms = boards.map { it.platform?.trim().orEmpty() }.distinct()
+        if (boardPlatforms.size == 1 && known(boardPlatforms[0])) {
+            val plat = boardPlatforms[0]
+            val dep = boards.first()
+            obs.add(Observation(Kind.BOARD, ix.plat[plat]!!.map { Candidate(it.x, it.y, it.li, 45.0) }, 0.5,
+                refs = listOf(plat), name = dep.to ?: "", line = dep.line ?: ""))
         }
         obs.sortByDescending { it.strength }
         return Match(p, obs)

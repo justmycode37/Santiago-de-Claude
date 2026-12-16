@@ -69,6 +69,10 @@ import kotlinx.coroutines.withContext
 /**
  * Live AR while following a journey, or standalone Scan. A picked photo is always a still:
  * no live vehicle labels, no compass claims and no data sent to identify a trip.
+ *
+ * [onSignText] reads a station sign and hides the gallery: its text moves the indoor position.
+ * [onLiveSignConfirmed] lets a general scan hand over a sign read live, after the user confirms it.
+ * Neither ever gets photo or vehicle display text, and the text is not logged, sent or saved.
  */
 @Composable
 fun CameraScreen(
@@ -85,6 +89,7 @@ fun CameraScreen(
     accuracyMeters: Float? = null,
     positionAgeMillis: Long? = null,
     onSignText: ((String) -> Unit)? = null,
+    onLiveSignConfirmed: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val resumed = cameraResumed()
@@ -98,8 +103,10 @@ fun CameraScreen(
     var photo by remember { mutableStateOf<Bitmap?>(null) }
     var loadingPhoto by remember { mutableStateOf(false) }
     var fault by remember { mutableStateOf<FrameFault?>(null) }
+    val stationSign = onSignText != null
+    val photos = galleryAllowed(stationSign)
     val images = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
+        if (uri != null && photos) scope.launch {
             loadingPhoto = true
             try {
                 photo = openPhoto(context, uri)
@@ -116,7 +123,7 @@ fun CameraScreen(
         }
     }
     val pick: () -> Unit = {
-        images.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        if (photos) images.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
     LaunchedEffect(resumed) {
         if (!resumed) return@LaunchedEffect
@@ -134,8 +141,9 @@ fun CameraScreen(
         mutableStateOf(Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f)
     }
     var vehicles by rememberSaveable { mutableStateOf(false) }
-    val stationSign = onSignText != null
-    var review by remember { mutableStateOf<String?>(null) }
+    val use = signUse(stationSign, onLiveSignConfirmed != null)
+    // In memory only: never saveable, so the text cannot outlive the screen in a saved state bundle.
+    var review by remember { mutableStateOf<SignReview?>(null) }
     var guidanceOn by rememberSaveable(journey?.id) { mutableStateOf(true) }
     var diagnostics by rememberSaveable { mutableStateOf(false) }
     val log = remember(diagnostics) { CameraLog() }
@@ -241,6 +249,8 @@ fun CameraScreen(
             else -> it.copy(verdict = Verdict.DISPLAY)
         }
     }
+    val reading = liveSignReading(sign, use, live, still != null, detect || labels.isNotEmpty(), elapsed)
+    LaunchedEffect(live) { if (!live) review = null }
     val problem = fault ?: result?.fault ?: FrameFault.CAMERA.takeIf { live && controls.failed }
     val identifyFailed = tr("No live data for this trip")
     var identifying by remember(session) { mutableStateOf(false) }
@@ -293,15 +303,16 @@ fun CameraScreen(
                     problem = problem,
                     retry = {
                         fault = null
-                        if (problem == FrameFault.PHOTO) pick()
+                        if (problem == FrameFault.PHOTO && photos) pick()
                         else if (!allowed && photo == null) permission.launch(Manifest.permission.CAMERA)
                         else retry++
                     },
-                    pick = pick,
+                    pick = pick.takeIf { photos },
                     settings = {
                         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
                     },
                     onWeb = onWeb,
+                    onClose = if (photos) null else onBack,
                     modifier = Modifier.align(Alignment.Center),
                 )
             } else {
@@ -313,14 +324,16 @@ fun CameraScreen(
                     lowLight = result?.dark == true && !controls.torch, identifying = identifying,
                     contrast = contrast, reduceMotion = reduceMotion, onStop = onStop, onTrip = onTrip,
                     onIdentify = identify, onNearby = { nearby = true },
-                    onReviewSign = if (stationSign) ({ review = it }) else null,
+                    reading = reading,
+                    onReviewSign = if (use == SignUse.STATION) ({ review = SignReview(it, SignUse.STATION) }) else null,
+                    onUseReading = if (use == SignUse.GENERAL) ({ review = SignReview(it, SignUse.GENERAL) }) else null,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
             CameraHeader(
                 guide = guide, photo = still != null, stationSign = stationSign,
                 scanningVehicles = detect && guide.phase == CameraPhase.SCAN,
-                controls = controls.takeIf { live }, onBack = back, onPick = pick, onMenu = { more = true },
+                controls = controls.takeIf { live }, onBack = back, onPick = pick.takeIf { photos }, onMenu = { more = true },
                 modifier = Modifier.align(Alignment.TopCenter),
             )
             if (diagnostics) result?.sample?.let { sample ->
@@ -341,17 +354,17 @@ fun CameraScreen(
             if (pending == null) scope.launch { snackbar.showSnackbar(noSamples) }
             else save.launch("santiago-camera-" + System.currentTimeMillis() + ".json")
         },
-        onWeb = { more = false; onWeb() }, pick = { more = false; pick() }, onClose = { more = false },
+        onWeb = { more = false; onWeb() }, pick = if (photos) ({ more = false; pick() }) else null, onClose = { more = false },
     )
     if (nearby) NearbySheet(sign?.result, { nearby = false }, { nearby = false; onStop(it) })
     // Freeze what was read so a new frame can never change the text under the confirmation button.
     review?.let { value ->
         AlertDialog(
             onDismissRequest = { review = null },
-            title = { Text(tr("Station sign")) },
-            text = { Text(value, Modifier.verticalScroll(rememberScrollState())) },
+            title = { Text(tr(if (value.use == SignUse.STATION) "Station sign" else "Review sign")) },
+            text = { Text(value.text, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
-                TextButton({ review = null; onSignText?.invoke(value) }) { Text(tr("Use sign")) }
+                TextButton({ review = null; confirmSign(value, live, onSignText, onLiveSignConfirmed) }) { Text(tr("Use sign")) }
             },
             dismissButton = { TextButton({ review = null }) { Text(tr("Cancel")) } },
         )

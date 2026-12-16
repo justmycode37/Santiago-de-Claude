@@ -165,6 +165,8 @@ internal fun GuidancePanel(
     onNearby: () -> Unit,
     onReviewSign: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
+    reading: String? = null,
+    onUseReading: ((String) -> Unit)? = null,
 ) {
     val tint = if (contrast) Color.Black else CameraPanel
     val result = sign?.result
@@ -195,7 +197,8 @@ internal fun GuidancePanel(
                 }
                 when (guide.phase) {
                     CameraPhase.SCAN -> if (onReviewSign != null) {
-                        val content = sign?.text.orEmpty()
+                        // Only fresh live text: a photo or a stale frame never reaches the review button.
+                        val content = reading.orEmpty()
                         MainLabel(tr("Station sign"))
                         if (content.isBlank()) {
                             Hint(tr(if (busy) "Looking for it…" else "Point the camera at a sign and tap the text."))
@@ -203,8 +206,13 @@ internal fun GuidancePanel(
                             Hint(content)
                             Button({ onReviewSign(content) }, Modifier.fillMaxWidth()) { Text(tr("Review sign")) }
                         }
-                    } else ScanPrompt(result, sign, still, scanningVehicles, fix,
-                        busy, onStop, onNearby, hasDisplay = strongest != null)
+                    } else {
+                        ScanPrompt(result, sign, still, scanningVehicles, fix,
+                            busy, onStop, onNearby, hasDisplay = strongest != null)
+                        if (onUseReading != null && reading != null && strongest == null) {
+                            Button({ onUseReading(reading) }, Modifier.fillMaxWidth()) { Text(tr("Use sign")) }
+                        }
+                    }
                     CameraPhase.BOARD -> if (ride != null) {
                         val quay = ride.from.quay
                         val run = board?.planned

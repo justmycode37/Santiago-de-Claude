@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +61,9 @@ import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -140,7 +144,8 @@ internal fun Santiago(model: Planner, dark: Boolean) {
                 onStop = { model.back(); model.show(it) },
                 onTrip = { model.back(); model.trip = null; model.push(Panel.TripInfo(it)) },
                 onBack = { model.back() }, onWeb = { model.classic() }, modifier = Modifier.fillMaxSize(),
-                accuracyMeters = model.fix?.accuracy, positionAgeMillis = model.fix?.ageMillis)
+                accuracyMeters = model.fix?.accuracy, positionAgeMillis = model.fix?.ageMillis,
+                onLiveSignConfirmed = model::confirmLiveSign)
             panel is Panel.Addon && panel.id == "fares" -> FaresScreen(model.active, model.plannedFrom,
                 model.plannedTo, prefs.fareTracking, { settings.update(prefs.copy(fareTracking = it)) },
                 { model.back() }, { model.classic() }, Modifier.fillMaxSize())
@@ -162,16 +167,26 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
     val fix = model.fix?.takeIf { it.ageMillis < 60_000 }
     var scanning by remember(panel) { mutableStateOf(false) }
     var sign by remember(panel) { mutableStateOf<String?>(null) }
+    var recent by remember(panel) { mutableStateOf(model.recentSigns.take()) }
+    LaunchedEffect(panel) {
+        while (recent.isNotEmpty()) {
+            val cutoff = recent.first().readMs + app.omniroute.santiago.indoor.RecentStationSigns.TTL_MS
+            delay((cutoff - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            recent = recent.drop(1)
+        }
+    }
+    val board = remember(panel, sign) { app.omniroute.santiago.board.cachedSignDepartures(panel.id) }
     StationScreen(panel.id, panel.from, panel.to, prefs.needsStepFree,
         onBack = { model.back() }, onOpenWeb = { model.openClassicStation(panel.id) }, modifier = Modifier.fillMaxSize(),
         from = panel.fromPoint ?: panel.fromQuay?.stationPoint(),
         to = panel.toPoint ?: panel.toQuay?.stationPoint(),
         fromSector = panel.fromSector, toSector = panel.toSector, fewerStairs = prefs.fewerStairs,
         noEscalators = prefs.noEscalators, wheelchair = prefs.wheelchair, walkKmh = prefs.walkKmh,
-        day = model.active?.let { formatted(it.dep, "yyyy-MM-dd") }, firstPerson = prefs.firstPerson,
+        day = model.active?.let { formatSwissDate(it.dep, "yyyy-MM-dd", "en") }, firstPerson = prefs.firstPerson,
         here = fix?.let { StationPoint.Coordinate(it.point.lat, it.point.lon) },
         hereAccuracy = fix?.accuracy?.toDouble(), onScanSign = { scanning = true },
-        signText = sign, onSignConsumed = { sign = null }, boarding = panel.boarding)
+        signText = sign, onSignConsumed = { sign = null }, boarding = panel.boarding,
+        recentSigns = recent, departures = board, hereAgeMs = fix?.ageMillis)
 
     // Keep the indoor filter, selected platforms and the current walking step
     // alive while reviewing a sign. Neither the image nor OCR text is saved.
@@ -223,15 +238,29 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         }
     }
 
-    LaunchedEffect(live, trafficBounds, lifecycle) {
-        if (!live || trafficBounds == null) {
+    val requestedArea by rememberUpdatedState(trafficBounds)
+    // Terrain and the line explorer already keep their own stable search areas.
+    val fixedArea = exploring || model.terrainOpen
+    LaunchedEffect(live, fixedArea, lifecycle) {
+        if (!live) {
             model.live = null
             model.liveError = false
             return@LaunchedEffect
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            delay(300)
-            model.vehicles(trafficBounds)
+            val viewport = VehicleViewport()
+            snapshotFlow { requestedArea }
+                .map { if (fixedArea) it else viewport.cover(it) }
+                .distinctUntilChanged()
+                .collectLatest { box ->
+                    if (box == null) {
+                        model.live = null
+                        model.liveError = false
+                    } else {
+                        delay(300)
+                        model.vehicles(box)
+                    }
+                }
         }
     }
     LaunchedEffect(mapBounds, community, addons, sports, hiking, overlays) {
@@ -427,6 +456,7 @@ private fun BottomPanel(model: Planner, panel: Panel, follow: FollowState?, heig
     val pixels = with(LocalDensity.current) { height.toPx() }.coerceAtLeast(1f)
     val fraction = model.sheetFraction
     val isSmall = fraction < .35f
+    val handleLabel = tr(if (isSmall) "Expand" else "Collapse")
     val drag = rememberDraggableState { delta ->
         model.sheetFraction = (model.sheetFraction - delta / pixels).coerceIn(.12f, .97f)
     }
@@ -439,7 +469,7 @@ private fun BottomPanel(model: Planner, panel: Panel, follow: FollowState?, heig
                     model.sheetFraction <= .19f -> .12f
                     else -> model.sheetFraction
                 }
-            }).clickable(role = Role.Button, onClickLabel = tr(if (isSmall) "Expand" else "Collapse")) {
+            }).semantics { contentDescription = handleLabel }.clickable(role = Role.Button) {
                 if (isSmall) model.expand() else model.collapse()
             }, contentAlignment = Alignment.Center) {
                 Box(Modifier.size(39.dp, 5.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = .48f), CircleShape))

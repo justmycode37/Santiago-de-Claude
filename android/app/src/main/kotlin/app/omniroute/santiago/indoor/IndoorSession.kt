@@ -40,6 +40,13 @@ class IndoorSession(val model: IndoorModel, opts: IndoorFilter.Options = IndoorF
     private val recentSigns = HashMap<String, Long>()
     private var fromKey: String? = null
     private var lastFixMs: Long? = null
+    /** The last fix that counted: when it was taken, its accuracy (null: unknown) and how far outside the model it lay. */
+    private class Fix(val takenMs: Long, val accuracy: Double?, val outside: Double)
+    private var lastFix: Fix? = null
+    /** When the last fix that put you clearly away from the station was taken: readings before it are not from here. */
+    private var lastFarMs: Long? = null
+    /** Earlier readings already counted (normalised text, read time): each counts once. */
+    private val usedRecent = HashMap<Pair<String, Long>, Long>()
 
     private fun sec(ms: Long) = ms / 1000.0
 
@@ -52,7 +59,10 @@ class IndoorSession(val model: IndoorModel, opts: IndoorFilter.Options = IndoorF
         if (last != null && takenMs < last) return
         lastFixMs = takenMs
         val xy = model.fromLatLng(lat, lng)
-        away = model.outside(xy.x, xy.y) - (accuracy ?: 0.0) > FAR_M
+        val out = model.outside(xy.x, xy.y)
+        lastFix = Fix(takenMs, accuracy, out)
+        if (out - (accuracy ?: 0.0) > RECENT_NEAR_M) lastFarMs = takenMs
+        away = out - (accuracy ?: 0.0) > FAR_M
         if (away) return
         if (nowMs - takenMs < GPS_FRESH_MS) live = true
         filter.gps(sec(takenMs.coerceAtMost(nowMs)), lat, lng, accuracy ?: 30.0)
@@ -100,6 +110,50 @@ class IndoorSession(val model: IndoorModel, opts: IndoorFilter.Options = IndoorF
         return SignResult(r, false)
     }
 
+    /**
+     * Fresh, accurate GPS evidence that you are at this station now: a fix taken less than [RECENT_FIX_MS] ago, at
+     * most [RECENT_ACC_M] accurate, lying within [RECENT_NEAR_M] of the model even at the edge of its accuracy.
+     */
+    fun nearNow(nowMs: Long): Boolean {
+        val f = lastFix ?: return false
+        val acc = f.accuracy ?: return false
+        return !away && f.takenMs <= nowMs && nowMs - f.takenMs <= RECENT_FIX_MS && acc <= RECENT_ACC_M && f.outside + acc <= RECENT_NEAR_M
+    }
+
+    /**
+     * Sign readings made before this view (see [RecentStationSigns]): they carry no place, so they count only while
+     * [nearNow] holds, only when read less than [RecentStationSigns.TTL_MS] ago and within [RECENT_GAP_MS] of that fix,
+     * never when a fix since says you were away, each once, the same text within 15 s still being the same sign
+     * (direct readings included), and at [RECENT_WEIGHT] of a direct reading's strength. They never make the position
+     * [live] on their own. Returns what each counted reading did; nothing when the evidence is missing.
+     */
+    fun recentSigns(signs: List<RecentSign>, nowMs: Long, departures: List<SignMatch.Departure> = emptyList()): List<SignResult> {
+        usedRecent.entries.removeAll { nowMs - it.value > RecentStationSigns.TTL_MS }
+        if (signs.isEmpty() || !nearNow(nowMs)) return emptyList()
+        val fixMs = lastFix!!.takenMs
+        val far = lastFarMs
+        val res = ArrayList<SignResult>()
+        recentSigns.entries.removeAll { nowMs - it.value > SIGN_REPEAT_MS }
+        for (s in signs.sortedBy { it.readMs }) {
+            if (s.text.isBlank() || s.readMs > nowMs || nowMs - s.readMs > RecentStationSigns.TTL_MS) continue
+            if (kotlin.math.abs(fixMs - s.readMs) > RECENT_GAP_MS) continue
+            if (far != null && s.readMs <= far) continue
+            val key = SignMatch.norm(s.text)
+            val id = key to s.readMs
+            if (usedRecent.containsKey(id)) continue
+            usedRecent[id] = s.readMs
+            val r = SignMatch.match(s.text, model, departures)
+            val prev = recentSigns[key]
+            if (prev != null && kotlin.math.abs(prev - s.readMs) <= SIGN_REPEAT_MS) { res.add(SignResult(r, true)); continue }
+            recentSigns[key] = max(prev ?: s.readMs, s.readMs)
+            if (r.observations.isNotEmpty()) {
+                SignMatch.apply(filter, SignMatch.Match(r.parsed, r.observations.map { it.copy(strength = it.strength * RECENT_WEIGHT) }), sec(nowMs))
+            }
+            res.add(SignResult(r, false))
+        }
+        return res
+    }
+
     fun step(nowMs: Long, length: Double?, heading: Double?, headingSigma: Double?) {
         filter.step(sec(nowMs), length, heading, headingSigma)
     }
@@ -123,5 +177,13 @@ class IndoorSession(val model: IndoorModel, opts: IndoorFilter.Options = IndoorF
         const val FAR_M = 300.0
         const val GPS_FRESH_MS = 60_000L
         const val SIGN_REPEAT_MS = 15_000L
+        /** Evidence for earlier readings: a fix this fresh, this accurate, this near the model ([nearNow]). */
+        const val RECENT_FIX_MS = 30_000L
+        const val RECENT_ACC_M = 40.0
+        const val RECENT_NEAR_M = 50.0
+        /** An earlier reading counts only when read this close in time to that fix. */
+        const val RECENT_GAP_MS = 90_000L
+        /** How much an earlier reading counts, against one read here. */
+        const val RECENT_WEIGHT = 0.6
     }
 }

@@ -77,7 +77,7 @@ internal fun CameraHeader(
     scanningVehicles: Boolean,
     controls: CameraControls?,
     onBack: () -> Unit,
-    onPick: () -> Unit,
+    onPick: (() -> Unit)?,
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -100,7 +100,7 @@ internal fun CameraHeader(
                 tr(if (controls.torch) "Turn off flashlight" else "Turn on flashlight"),
                 { controls.controller?.enableTorch(!controls.torch) }, active = controls.torch)
         }
-        if (guide.scanning) CameraButton(Icons.Outlined.PhotoLibrary, tr("Use a photo instead"), onPick)
+        if (guide.scanning && onPick != null) CameraButton(Icons.Outlined.PhotoLibrary, tr("Use a photo instead"), onPick)
         CameraButton(Icons.Outlined.MoreHoriz, tr("More"), onMenu)
     }
 }

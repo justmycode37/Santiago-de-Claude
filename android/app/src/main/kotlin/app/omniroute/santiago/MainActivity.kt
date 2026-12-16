@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.initializer
@@ -32,6 +33,9 @@ import app.omniroute.santiago.sports.SportsSpeed
 import app.omniroute.santiago.sports.toSportsFix
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.SantiagoTheme
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -52,8 +56,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun wantsPosition() = needsForegroundPosition(
+        model.panel, model.ready, following = false, locating = model.waitingFor != null,
+        measuring = model.ready && Sport.entries.any {
+            model.settings.addons[it.folder] == true && SportsSpeed.of(this, it).tracking
+        },
+        pickingPin = model.pinTarget != null, showingCategory = model.category != null,
+    )
+
     private fun listenForLocation() {
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && (wantsPosition() || Follow.state.value != null))
             Follow.setActivityLocationActive(position.start())
     }
     private var pending: Effect?
@@ -87,6 +99,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         Follow.client = model.client
         Follow.restore(this, startService = false)
+        lifecycleScope.launch { observePositionDemand() }
         setContent {
             val user = model.settings
             val dark = when (user.theme) {
@@ -142,10 +155,21 @@ class MainActivity : ComponentActivity() {
         if (model.ready) model.library.refreshTrips()
     }
 
-    override fun onResume() {
-        super.onResume()
-        // onResume precedes dispatch of the lifecycle RESUMED event.
-        Follow.setActivityLocationActive(position.start())
+    private suspend fun observePositionDemand() {
+        repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!hasLocation()) {
+                model.fix = null
+                model.heading = null
+            }
+            combine(snapshotFlow { wantsPosition() }, Follow.state.map { it != null }.distinctUntilChanged()) { needed, following ->
+                needed || following
+            }.distinctUntilChanged().collect { needed ->
+                if (needed) listenForLocation() else {
+                    Follow.setActivityLocationActive(false)
+                    position.stop()
+                }
+            }
+        }
     }
 
     override fun onPause() {

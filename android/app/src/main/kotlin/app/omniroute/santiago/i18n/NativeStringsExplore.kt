@@ -44,6 +44,7 @@ Not clear from GPS || Per GPS nicht klar || Pas clair d’après le GPS || Non c
 Point at the vehicle display. || Auf die Fahrzeuganzeige zielen. || Dirigez-vous vers l’écran du véhicule. || Punta il display del veicolo.
 Point the camera at a sign and tap the text. || Kamera auf eine Tafel richten und den Text antippen. || Dirigez la caméra vers un panneau et touchez le texte. || Punta la fotocamera su un cartello e tocca il testo.
 Point the camera at a stop sign and tap the name. || Kamera auf eine Haltestellentafel richten und den Namen antippen. || Dirigez la caméra vers un panneau d’arrêt et touchez le nom. || Punta la fotocamera su un cartello di fermata e tocca il nome.
+Open the nearby station in 3D within two minutes to use this sign. || Öffne den Bahnhof in deiner Nähe innerhalb von zwei Minuten in 3D, um diese Tafel zu verwenden. || Ouvrez la gare à proximité en 3D dans les deux minutes pour utiliser ce panneau. || Apri la stazione vicina in 3D entro due minuti per usare questo cartello.
 Review sign || Tafel prüfen || Vérifier le panneau || Controlla il cartello
 Straight ahead || Geradeaus || Droit devant || Dritto davanti
 Tap the stop name to read it. || Den Haltestellennamen antippen, um ihn zu lesen. || Touchez le nom de l’arrêt pour le lire. || Tocca il nome della fermata per leggerlo.

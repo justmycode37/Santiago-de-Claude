@@ -44,10 +44,11 @@ import kante.v1.Place
 internal fun CameraUnavailable(
     problem: FrameFault?,
     retry: () -> Unit,
-    pick: () -> Unit,
+    pick: (() -> Unit)?,
     settings: () -> Unit,
     onWeb: () -> Unit,
     modifier: Modifier = Modifier,
+    onClose: (() -> Unit)? = null,
 ) {
     Surface(modifier = modifier.padding(top = 56.dp).widthIn(max = 460.dp), shape = RoundedCornerShape(28.dp)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -69,10 +70,12 @@ internal fun CameraUnavailable(
                 Text(tr(if (problem == null) "Allow camera access" else "Try again"))
             }
             if (problem == null) OutlinedButton(settings, Modifier.fillMaxWidth()) { Text(tr("Open settings")) }
-            if (problem != FrameFault.PHOTO) TextButton(pick, Modifier.fillMaxWidth()) {
+            if (problem != FrameFault.PHOTO && pick != null) TextButton(pick, Modifier.fillMaxWidth()) {
                 Text(tr("Use a photo instead"))
             }
             TextButton(onWeb, Modifier.fillMaxWidth()) { Text(tr("Open web version")) }
+            // Without a gallery there is no photo fallback, so the way out must be on the card itself.
+            if (onClose != null) TextButton(onClose, Modifier.fillMaxWidth()) { Text(tr("Close")) }
         }
     }
 }
@@ -94,7 +97,7 @@ internal fun CameraOptions(
     onDiagnostic: (Boolean) -> Unit,
     onSave: () -> Unit,
     onWeb: () -> Unit,
-    pick: () -> Unit,
+    pick: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onClose) {
@@ -115,7 +118,7 @@ internal fun CameraOptions(
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            TextButton(pick) {
+            if (pick != null) TextButton(pick) {
                 Icon(Icons.Outlined.PhotoLibrary, null)
                 Text(tr("Use a photo instead"), Modifier.padding(start = 10.dp))
             }

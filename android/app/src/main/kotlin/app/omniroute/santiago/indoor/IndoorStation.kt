@@ -70,9 +70,20 @@ class IndoorStation internal constructor(val session: IndoorSession) {
         main.post { shown = s; placed = p }
     }
 
-    /** The phone's current fix (as the app knows it; taken now). */
-    fun gps(latitude: Double, longitude: Double, accuracy: Double?) {
-        synchronized(lock) { session.gps(latitude, longitude, accuracy, now()) }
+    /** The phone's fix (as the app knows it), taken at [takenMs] on [SystemClock.elapsedRealtime]; null: now. */
+    fun gps(latitude: Double, longitude: Double, accuracy: Double?, takenMs: Long? = null) {
+        synchronized(lock) { val n = now(); session.gps(latitude, longitude, accuracy, n, (takenMs ?: n).coerceAtMost(n)) }
+        refresh()
+    }
+
+    /**
+     * Sign readings made before this view ([RecentStationSigns], same clock): counted only on fresh, accurate GPS
+     * evidence near this station (see [IndoorSession.recentSigns]); call again after each fix, a reading counts once.
+     */
+    fun recentSigns(signs: List<RecentSign>, departures: List<SignMatch.Departure> = emptyList()) {
+        if (signs.isEmpty()) return
+        val r = synchronized(lock) { session.recentSigns(signs, now(), departures) }
+        r.lastOrNull { !it.repeated && it.match.observations.isNotEmpty() }?.let { lastSign = it }
         refresh()
     }
 
@@ -82,8 +93,8 @@ class IndoorStation internal constructor(val session: IndoorSession) {
     }
 
     /** One sign's text (OCR or typed). */
-    fun sign(text: String): IndoorSession.SignResult? {
-        val r = synchronized(lock) { session.sign(text, now()) }
+    fun sign(text: String, departures: List<SignMatch.Departure> = emptyList()): IndoorSession.SignResult? {
+        val r = synchronized(lock) { session.sign(text, now(), departures) }
         lastSign = r
         refresh()
         return r

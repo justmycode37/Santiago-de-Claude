@@ -261,6 +261,15 @@ class PlannerUiTest {
         ui.onNodeWithText("Search history").assertDoesNotExist()
     }
 
+    @Test fun panelHandleAnnouncesItsNextActionAndCanBeUsedWithoutDragging() {
+        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.onNodeWithContentDescription("Collapse").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertTrue(model.sheetFraction < .35f) }
+        ui.onNodeWithContentDescription("Expand").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertTrue(model.sheetFraction > .35f) }
+        ui.onNodeWithContentDescription("Collapse").assertIsDisplayed()
+    }
+
     @Test fun launchAndMenu() {
         ui.onNodeWithText("Search places").assertIsDisplayed()
         ui.onNodeWithText("Your location").assertIsDisplayed()

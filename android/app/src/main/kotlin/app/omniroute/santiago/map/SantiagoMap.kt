@@ -35,8 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -128,7 +126,7 @@ fun SantiagoMap(
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
-    val description = tr("Map")
+    val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
     val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"), tr("Stop"))
     val platform = if (platformStationId.isNullOrBlank() || selectedPlatform.isNullOrBlank()) null
         else PlatformSelection(platformStationId, selectedPlatform.trim())
@@ -144,7 +142,7 @@ fun SantiagoMap(
     Box(modifier) {
         key(state) {
             AndroidView<View>(
-                modifier = Modifier.fillMaxSize().semantics { contentDescription = description },
+                modifier = Modifier.fillMaxSize(),
                 // MapSurface owns initialization. Missing ABIs or an unavailable GL runtime
                 // must leave search, saved items, timetables and the classic map reachable.
                 factory = { context ->
@@ -162,7 +160,7 @@ fun SantiagoMap(
                 },
                 onReset = null,
                 onRelease = { (it as? MapSurface)?.release() },
-                update = { (it as? MapSurface)?.bind(lifecycle, frame) },
+                update = { (it as? MapSurface)?.bind(lifecycle, frame, description) },
             )
         }
         if (showAttribution) {

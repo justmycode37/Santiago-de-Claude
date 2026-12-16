@@ -84,6 +84,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -131,6 +132,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.indoor.IndoorStatus
+import app.omniroute.santiago.indoor.RecentSign
+import app.omniroute.santiago.indoor.SignMatch
 import app.omniroute.santiago.indoor.rememberIndoorStation
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
@@ -201,6 +204,16 @@ fun StationScreen(
      * the model has no sectors for it, only the coach list is shown.
      */
     boarding: BoardingCoaches? = null,
+    /**
+     * Confirmed sign readings made shortly before this view ([app.omniroute.santiago.indoor.RecentStationSigns.take]).
+     * Only the list handed in when this station opens is used, and only once a fresh, accurate fix puts you at this
+     * station; a reading carries no place of its own.
+     */
+    recentSigns: List<RecentSign> = emptyList(),
+    /** Live departures of this station, to read departure boards (direct and earlier readings). */
+    departures: List<SignMatch.Departure> = emptyList(),
+    /** How old [here] was when passed in, in ms; null: taken now. */
+    hereAgeMs: Long? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -217,11 +230,19 @@ fun StationScreen(
     // the indoor position (indoor/): GPS, signs, the journey's start and the motion sensors, all on the device. What it
     // shows replaces the plain fix only once something says you are really here, with a floor only when it is sure
     val indoor = rememberIndoorStation(state.loaded?.model, state.key, day)
-    LaunchedEffect(here, hereAccuracy, indoor) { if (here != null) indoor?.gps(here.latitude, here.longitude, hereAccuracy) }
+    // earlier readings: only those handed in when this station opened; departures: always the latest
+    val pendingSigns by rememberUpdatedState(recentSigns)
+    val currentDepartures by rememberUpdatedState(departures)
+    val hereTakenMs = remember(here, hereAccuracy, hereAgeMs) { android.os.SystemClock.elapsedRealtime() - (hereAgeMs ?: 0L).coerceAtLeast(0L) }
+    LaunchedEffect(here, hereAccuracy, hereTakenMs, indoor) {
+        if (here == null || indoor == null) return@LaunchedEffect
+        indoor.gps(here.latitude, here.longitude, hereAccuracy, hereTakenMs)
+        indoor.recentSigns(pendingSigns, currentDepartures)
+    }
     LaunchedEffect(indoor, state.from) { (state.from as? StationPoint.Platform)?.let { indoor?.journeyStart(it.ref) } }
     LaunchedEffect(signText, indoor, state.loadError) {
         val text = signText ?: return@LaunchedEffect
-        if (indoor != null) { indoor.sign(text); onSignConsumed() } else if (state.loadError != null) onSignConsumed()
+        if (indoor != null) { indoor.sign(text, currentDepartures); onSignConsumed() } else if (state.loadError != null) onSignConsumed()
     }
     val indoorShown = indoor?.shown
     val shownHere = indoorShown?.let { StationPoint.Coordinate(it.lat, it.lng, it.level) } ?: state.placedHere ?: here

@@ -34,6 +34,7 @@ import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.transfers.refineTransfers
 import java.io.IOException
 import kante.v1.*
+import app.omniroute.santiago.indoor.RecentStationSigns
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -178,6 +179,18 @@ internal class Planner @JvmOverloads constructor(
     var faceForward by mutableStateOf(false)
     var waitingFor by mutableStateOf<Locate?>(null)
     val explorer = VehicleExplorer()
+    val recentSigns = RecentStationSigns()
+    private var clearSigns: Job? = null
+
+    fun confirmLiveSign(text: String) {
+        recentSigns.remember(text)
+        clearSigns?.cancel()
+        clearSigns = viewModelScope.launch {
+            delay(RecentStationSigns.TTL_MS)
+            recentSigns.clear()
+        }
+        tell("Open the nearby station in 3D within two minutes to use this sign.")
+    }
     var live by mutableStateOf<VehiclesResponse?>(null)
     var liveError by mutableStateOf(false)
     var query by mutableStateOf("")
@@ -408,6 +421,10 @@ internal class Planner @JvmOverloads constructor(
     fun expand() { sheetFraction = .61f }
 
     fun clearResult() {
+        if (plannedTo != null) {
+            recentSigns.clear()
+            clearSigns?.cancel()
+        }
         planJob?.cancel()
         highlightedLeg = null
         loading = false
@@ -1066,7 +1083,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     suspend fun vehicles(box: BBox) {
-        if (metres(box.southWest, box.northEast) > 119_000) {
+        if (metres(box.southWest, box.northEast) > app.omniroute.santiago.map.VehicleViewport.MAX_M) {
             live = null
             liveError = false
             return
