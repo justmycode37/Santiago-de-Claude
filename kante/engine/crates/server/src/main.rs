@@ -216,7 +216,7 @@ fn serve(args: &Args) -> Result<()> {
         use tower_http::services::ServeDir;
         let stopping = app.shutdown.clone();
         // The API (kante/proto) over gRPC and gRPC-Web (browsers), on the same address as the app's files
-        let grpc = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone(), push)).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
+        let grpc = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone(), push.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
         let mut router = shares::routes(shares).merge(grpc).merge(gone_json_api());
         if app_dir.join("index.html").exists() {
             // Single-page app: an unknown page address falls back to index.html, but a missing file (a script, a
@@ -242,13 +242,31 @@ fn serve(args: &Args) -> Result<()> {
         eprintln!("listening on http://{bind}:{port}");
         axum::serve(listener, router)
             .with_graceful_shutdown(async move {
-                let _ = tokio::signal::ctrl_c().await;
+                stop_signal().await;
                 // End the event streams, else they keep the server up until it is killed.
                 stopping.send_replace(true); // kept for streams that subscribe after this
             })
             .await?;
+        // the watches of Web Push kept as they are now (the push thread keeps them every 15 s): none lost to a deploy
+        push.flush();
         Ok(())
     })
+}
+
+/// Ctrl-C, or SIGTERM (systemd stopping the engine, a deploy).
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 /// Says in each answer how long the server took for it, from the request to the answer ready to send (its message

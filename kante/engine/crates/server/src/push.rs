@@ -565,6 +565,8 @@ pub struct Push {
     /// Write times (Unix seconds) in the last hour, per client address and ("") in all.
     writes: Mutex<FxHashMap<String, Vec<i64>>>,
     dirty: AtomicBool,
+    /// Held while the file is written: the push thread's round and the engine stopping may both write it.
+    saving: Mutex<()>,
 }
 
 fn now_unix() -> i64 {
@@ -603,13 +605,13 @@ impl Push {
         } else {
             eprintln!("push: no VAPID key ({}): push notifications are off", data.join("secrets/vapid.json").display());
         }
-        Arc::new(Push { vapid, path, watches: Mutex::new(watches), writes: Mutex::new(FxHashMap::default()), dirty: AtomicBool::new(false) })
+        Arc::new(Push { vapid, path, watches: Mutex::new(watches), writes: Mutex::new(FxHashMap::default()), dirty: AtomicBool::new(false), saving: Mutex::new(()) })
     }
 
     /// Off: no key, nothing kept (tests).
     #[cfg(test)]
     pub fn off() -> Arc<Push> {
-        Arc::new(Push { vapid: None, path: PathBuf::new(), watches: Default::default(), writes: Default::default(), dirty: AtomicBool::new(false) })
+        Arc::new(Push { vapid: None, path: PathBuf::new(), watches: Default::default(), writes: Default::default(), dirty: AtomicBool::new(false), saving: Mutex::new(()) })
     }
 
     /// The VAPID public key browsers subscribe with; None: push is off.
@@ -736,16 +738,25 @@ impl Push {
             }
             self.dirty.store(true, Ordering::Relaxed);
         }
-        if self.dirty.swap(false, Ordering::Relaxed) {
-            if let Err(e) = self.save() {
-                eprintln!("push: cannot keep the watches in {}: {e}", self.path.display());
-            }
+        self.flush();
+    }
+
+    /// The watches into their file if any changed since they were last kept (each round, and as the engine stops); one
+    /// that could not be written is tried again the next time.
+    pub fn flush(&self) {
+        if self.vapid.is_none() || !self.dirty.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        if let Err(e) = self.save() {
+            self.dirty.store(true, Ordering::Relaxed);
+            eprintln!("push: cannot keep the watches in {}: {e}", self.path.display());
         }
     }
 
     /// The watches into their file, whole or not at all (a file of its own, renamed over it), readable by the
     /// engine's user alone (it holds the subscriptions' keys).
     fn save(&self) -> std::io::Result<()> {
+        let _one = self.saving.lock();
         let list: Vec<Watch> = self.watches.lock().values().cloned().collect();
         let json = serde_json::to_vec(&list).map_err(std::io::Error::other)?;
         let tmp = self.path.with_extension("part");
@@ -1086,7 +1097,8 @@ mod tests {
         assert_eq!(p.watches.lock().len(), 1, "the same subscription: replaced");
         let other = Subscription { endpoint: "https://web.push.apple.com/other".into(), ..sub() };
         p.watch(Ask { sub: other.clone(), ..ask(vec![ride(now + 1800, now + 5400)]) }, "b").unwrap();
-        p.save().unwrap();
+        p.flush();
+        assert!(!p.dirty.load(Ordering::Relaxed));
         let again = Push::open(&dir);
         assert_eq!(*again.watches.lock(), *p.watches.lock(), "kept across a restart");
         assert!(again.unwatch(&other.endpoint));
@@ -1096,6 +1108,11 @@ mod tests {
             let _ = again.watch(ask(vec![ride(now + 1800, now + 5400)]), "c");
         }
         assert!(matches!(again.watch(ask(vec![ride(now + 1800, now + 5400)]), "c"), Err(Refused::Full(_))));
+        // a file that cannot be written: tried again with the next flush
+        let blocked = Push { path: dir.join("secrets/vapid.json/push-watches.json"), ..Arc::into_inner(Push::open(&dir)).unwrap() };
+        blocked.dirty.store(true, Ordering::Relaxed);
+        blocked.flush();
+        assert!(blocked.dirty.load(Ordering::Relaxed), "still to be kept");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
