@@ -27,16 +27,10 @@ pub fn crowfly_footpaths(tt: &Timetable, max_m: f32, detour: f32) -> Footpaths {
             if p.is_none() {
                 return out;
             }
-            let (x, y) = conformal::xy(p);
-            let r = conformal::radius_bound(p, max_m as f64);
-            grid.around(x, y, r, |o| {
-                if o as usize == s {
-                    return;
-                }
+            let ((x, y), r) = (conformal::xy(p), conformal::radius_bound(p, max_m as f64));
+            grid.around(x, y, r, |o| if o as usize != s {
                 let d = p.dist_m(&tt.stops[o as usize].pos);
-                if d < max_m {
-                    out.push((o, (d * detour).round().min(65_535.0) as u16));
-                }
+                if d < max_m { out.push((o, (d * detour).round().min(65_535.0) as u16)); }
             });
             out.sort_unstable();
             out
@@ -62,22 +56,13 @@ mod tests {
 
     #[test]
     fn crowfly_exact_at_flensburg_latitude() {
-        // At 55°N (Flensburg), legacy LatLon::xy() stretches east–west by ~19 %,
-        // which would push a 390 m pair past a 1.03× cell boundary and miss it.
-        let mut b = Builder::new();
-        let lat: f64 = 55.0;
-        let lon0 = 9.43;
-        let dlon = 390.0 / (M_PER_DEG_LAT * lat.to_radians().cos());
-        let a = b.stop("A");
-        let c = b.stop("C");
+        // At 55°N (Flensburg), legacy LatLon::xy() stretches E–W by ~19 %, which would miss a 390 m pair.
+        let (mut b, lat, lon0) = (Builder::new(), 55.0_f64, 9.43);
+        let (a, c, dlon) = (b.stop("A"), b.stop("C"), 390.0 / (M_PER_DEG_LAT * lat.to_radians().cos()));
         let mut tt = b.build().tt;
-        tt.stops.to_mut()[a as usize].pos = LatLon::from_deg(lat, lon0);
-        tt.stops.to_mut()[c as usize].pos = LatLon::from_deg(lat, lon0 + dlon);
-
+        (tt.stops.to_mut()[a as usize].pos, tt.stops.to_mut()[c as usize].pos) = (LatLon::from_deg(lat, lon0), LatLon::from_deg(lat, lon0 + dlon));
         let fp = crowfly_footpaths(&tt, 400.0, 1.0);
-        assert_eq!(fp.row(a).iter().map(|e| e.to).collect::<Vec<_>>(), vec![c]);
-        assert_eq!(fp.row(c).iter().map(|e| e.to).collect::<Vec<_>>(), vec![a]);
-        let d = fp.row(a)[0].var_m;
-        assert!((388..=392).contains(&d), "unexpected distance {d} m");
+        assert_eq!((fp.row(a).iter().map(|e| e.to).collect::<Vec<_>>(), fp.row(c).iter().map(|e| e.to).collect::<Vec<_>>()), (vec![c], vec![a]));
+        assert!((388..=392).contains(&fp.row(a)[0].var_m), "unexpected distance {} m", fp.row(a)[0].var_m);
     }
 }

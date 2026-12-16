@@ -38,31 +38,16 @@ pub(crate) fn departures(rt: &Router, stops: &[StopIdx], date: Date, from: Secs,
     let mut heap: BinaryHeap<Reverse<(Secs, u32)>> = BinaryHeap::new();
     for &s in &uniq {
         for d in 0..3usize {
-            let Some(sv_row) = days.stop_vars[d] else { continue };
-            let lv = sv_row[s as usize];
-            if lv == STOP_VAR_EMPTY {
-                continue;
-            }
-            let sv = days.ix.stop_var(s, lv);
-            let exact_sv = sv.is_exact();
-            let shift = days.shift(d as i32 - 1);
-            let tdate = date + d as Date - 1;
+            let Some(&lv) = days.stop_vars[d].map(|r| &r[s as usize]).filter(|&&lv| lv != STOP_VAR_EMPTY) else { continue };
+            let (sv, shift, tdate) = (days.ix.stop_var(s, lv), days.shift(d as i32 - 1), date + d as Date - 1);
             for &b in days.ix.stop_var_board_slice(sv) {
-                if !exact_sv && !days.pat_active_on(d, b.pattern) {
-                    continue;
-                }
+                if !sv.is_exact() && !days.pat_active_on(d, b.pattern) { continue; }
                 // A trip scheduled before `from` can still be due if it runs late.
                 let lo = from.saturating_sub(bounds[d].pattern(b.pattern).map_or(0, |b| b.min(max_delay)));
-                if days.pat_meta[b.pattern as usize].max + shift < lo {
-                    continue;
-                }
+                if days.pat_meta[b.pattern as usize].max + shift < lo { continue; }
                 let (col, trips, exact) = days.column_day(d, b.pattern, b.pos as usize);
                 let mut idx = col.partition_point(|&x| x + shift < lo);
-                if !exact {
-                    while idx < col.len() && !tt.trip_active(trips[idx], tdate) {
-                        idx += 1;
-                    }
-                }
+                while !exact && idx < col.len() && !tt.trip_active(trips[idx], tdate) { idx += 1; }
                 if idx < col.len() {
                     heap.push(Reverse((col[idx] + shift, cursors.len() as u32)));
                     cursors.push(Cursor { col, trips, shift, date: tdate, idx, pos: b.pos, stop: s, exact });
@@ -90,11 +75,7 @@ pub(crate) fn departures(rt: &Router, stops: &[StopIdx], date: Date, from: Secs,
             }
         }
         c.idx += 1;
-        if !c.exact {
-            while c.idx < c.col.len() && !tt.trip_active(c.trips[c.idx], c.date) {
-                c.idx += 1;
-            }
-        }
+        while !c.exact && c.idx < c.col.len() && !tt.trip_active(c.trips[c.idx], c.date) { c.idx += 1; }
         if c.idx < c.col.len() {
             heap.push(Reverse((c.col[c.idx] + c.shift, ci)));
         }

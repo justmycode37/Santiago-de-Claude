@@ -139,33 +139,19 @@ impl LiveView for LiveSnapshot {
 }
 
 fn first_unobserved(obs: i16, kind: u8) -> (usize, usize) {
-    let first_arr = (obs + 1).max(0) as usize;
-    let first_dep = if obs >= 0 && kind & OBSERVED_DEP == 0 { obs as usize } else { first_arr };
-    (first_arr, first_dep)
+    let a = (obs + 1).max(0) as usize; (a, if obs >= 0 && kind & OBSERVED_DEP == 0 { obs as usize } else { a })
 }
-
-/// One source's reports, one per trip and date: where several of its updates reach one trip (two ids of trips the
-/// join made one, each for its stretch; an update and a cancellation), they are combined event by event
-/// ([`combine`]). Single reports stay as they are.
+/// One source's reports, deduplicated to one per `(date, trip)` via [`combine`].
 pub fn combine_per_trip(tt: &Timetable, reports: Vec<MatchedTrip>) -> Vec<MatchedTrip> {
-    let mut at: HashMap<Key, usize, BuildHasherDefault<KeyHasher>> = HashMap::with_capacity_and_hasher(reports.len(), Default::default());
-    let mut out = Vec::with_capacity(reports.len());
+    let (mut at, mut out): (HashMap<Key, usize, BuildHasherDefault<KeyHasher>>, Vec<MatchedTrip>) = (HashMap::with_capacity_and_hasher(reports.len(), Default::default()), Vec::with_capacity(reports.len()));
     for m in reports {
-        match at.get(&(m.date, m.trip)) {
-            Some(&i) => out[i] = combine(tt, &out[i], &m),
-            None => { at.insert((m.date, m.trip), out.len()); out.push(m); }
-        }
+        match at.get(&(m.date, m.trip)) { Some(&i) => out[i] = combine(tt, &out[i], &m), None => { at.insert((m.date, m.trip), out.len()); out.push(m); } }
     }
     out
 }
-
-/// Two reports of one source on one trip and date, `b` the later in its document, as one. Each event (an arrival,
-/// a departure, a skipped call) is taken from the report that reports it, from the one updated later where both
-/// do (`b` on a tie); an event neither reports, from the report whose last reported call before it is the later
-/// (it carried its delay on to there), `b` on a tie. Then no call is left before the one before it (measured times
-/// stay). Cancelled as the report updated later says; on a tie, cancelled where either is. Measured: the further
-/// one; live from the earlier of the two; the boarding point and the platform change of a call, the report's whose
-/// time is taken there.
+/// Combine two reports of one source on the same `(date, trip)` (`b` later in document) event-by-event:
+/// reported events win (newer on tie, `b` on equal timestamp), unreported inherit from the more recent
+/// preceding report, then enforce monotonic times without moving measured calls.
 pub fn combine(tt: &Timetable, a: &MatchedTrip, b: &MatchedTrip) -> MatchedTrip {
     let ((la, lb), n) = ((&a.live, &b.live), a.live.len());
     if lb.len() != n || a.reported.len() != n || b.reported.len() != n { return b.clone(); }
@@ -188,50 +174,35 @@ pub fn combine(tt: &Timetable, a: &MatchedTrip, b: &MatchedTrip) -> MatchedTrip 
     for p in 0..n {
         if a.reported[p] != 0 { last_a = p as i32; }
         if b.reported[p] != 0 { last_b = p as i32; }
-        // (where neither reports: the one whose report was carried on to here)
-        let carried = last_b > last_a || (last_b == last_a && b_newer);
-        let take = |ev: u8| pick(p, ev).unwrap_or(carried);
-        let (src_arr, src_dep, src_skip) = (take(REPORTED_ARR), take(REPORTED_DEP), take(REPORTED_SKIP));
-        live.set_arr_delay(p, if src_arr { lb.arr_delay_at(p) } else { la.arr_delay_at(p) });
-        live.set_dep_delay(p, if src_dep { lb.dep_delay_at(p) } else { la.dep_delay_at(p) });
-        if (if src_skip { lb } else { la }).is_stop_skipped(p) { live.set_skipped(p, true); }
-        from_b[p] = if pick(p, REPORTED_DEP).is_some() { src_dep } else { src_arr };
-        let q = (if from_b[p] { lb } else { la }).quay_at(p);
+        let take = |ev: u8| pick(p, ev).unwrap_or(last_b > last_a || (last_b == last_a && b_newer));
+        let (sa, sd, ss) = (take(REPORTED_ARR), take(REPORTED_DEP), take(REPORTED_SKIP));
+        live.set_arr_delay(p, if sa { lb } else { la }.arr_delay_at(p));
+        live.set_dep_delay(p, if sd { lb } else { la }.dep_delay_at(p));
+        if if ss { lb } else { la }.is_stop_skipped(p) { live.set_skipped(p, true); }
+        from_b[p] = if pick(p, REPORTED_DEP).is_some() { sd } else { sa };
+        let q = if from_b[p] { lb } else { la }.quay_at(p);
         if q != NONE { live.set_quay(p, q); }
         reported[p] = a.reported[p] | b.reported[p];
     }
-    // no call before the one before it; a measured time is never moved
+    // Enforce monotonic times across calls without moving measured events.
     let (times, (first_arr, first_dep), mut prev) = (tt.trip_times(a.trip), first_unobserved(live.observed_pos, live.observed_kind), None::<i64>);
     for p in 0..n.min(times.len() / 2) {
-        let (sa, sd) = (times.get(2 * p) as i64, times.get(2 * p + 1) as i64);
-        let mut ad = live.arr_delay_at(p);
+        let (sa, sd, mut ad, mut dd) = (times.get(2 * p) as i64, times.get(2 * p + 1) as i64, live.arr_delay_at(p), live.dep_delay_at(p));
         if p >= first_arr { if let Some(t) = prev { ad = (ad as i64).max(t - sa) as i32; live.set_arr_delay(p, ad); } }
         prev = Some(prev.map_or(sa + ad as i64, |t| t.max(sa + ad as i64)));
-        let mut dd = live.dep_delay_at(p);
         if p >= first_dep { if let Some(t) = prev { dd = (dd as i64).max(t - sd) as i32; live.set_dep_delay(p, dd); } }
         prev = Some(prev.map_or(sd + dd as i64, |t| t.max(sd + dd as i64)));
     }
-    let platform_changes = from_b.iter().enumerate().flat_map(|(p, &b_side)| (if b_side { b } else { a }).platform_changes.iter().filter(move |c| c.0 as usize == p).cloned()).collect();
-    let keep = if b_newer { b } else { a };
+    let (platform_changes, keep) = (from_b.iter().enumerate().flat_map(|(p, &b_side)| if b_side { b } else { a }.platform_changes.iter().filter(move |c| c.0 as usize == p).cloned()).collect(), if b_newer { b } else { a });
     MatchedTrip {
         trip: a.trip, date: a.date, live, platform_changes, method: keep.method,
         calls: a.calls.max(b.calls), aligned: a.aligned.max(b.aligned), on_schedule: a.on_schedule.max(b.on_schedule),
-        implausible: a.implausible.saturating_add(b.implausible), own_timestamp: keep.own_timestamp,
-        first_reported: a.first_reported.min(b.first_reported), reported,
+        implausible: a.implausible.saturating_add(b.implausible), own_timestamp: keep.own_timestamp, first_reported: a.first_reported.min(b.first_reported), reported,
     }
 }
 
-/// What one live source reported, for [`LiveSnapshotBuilder::add_source`].
-pub struct SourceReports<'a> {
-    /// The timetable feed it reports on.
-    pub feed: FeedIdx,
-    /// It is the feed's primary source (SIRI-ET: measured times, platform changes, extra journeys): its reports
-    /// replace, the others' are merged over them.
-    pub primary: bool,
-    /// Per trip and date one ([`combine_per_trip`]).
-    pub trips: &'a [MatchedTrip],
-    pub extras: &'a [ExtraTrip],
-}
+/// One live source's deduplicated reports (`combine_per_trip`), for [`LiveSnapshotBuilder::add_source`].
+pub struct SourceReports<'a> { pub feed: FeedIdx, pub primary: bool, pub trips: &'a [MatchedTrip], pub extras: &'a [ExtraTrip] }
 
 /// Collects [`MatchedTrip`]s into a [`LiveSnapshot`].
 #[derive(Default)]
@@ -281,19 +252,12 @@ impl LiveSnapshotBuilder {
         true
     }
 
-    /// Add what a live source reported. A trip's own feed's sources come first: their reports replace (the primary
-    /// source's) or are merged over what is there ([`Self::merge_forecasts`]), and both replace what another
-    /// feed's source said of the trip. Another feed's source (it reports the trip through an id the join kept for
-    /// it, [`kante_core::TripAlias`]) only fills a trip no source has reported yet: the trip's own feed knows its
-    /// calls, platforms and cancellations first-hand. The order the sources are added in does not change this; the
-    /// primary sources are added before the others of their feed.
+    /// Add a live source's reports: a trip's own feed's sources come first (primary replaces, secondary merges
+    /// over it, both overriding foreign sources); another feed's source (via [`kante_core::TripAlias`]) only fills gaps.
     pub fn add_source(&mut self, tt: &Timetable, src: &SourceReports) {
         for m in src.trips {
             let key = (m.date, m.trip);
-            if tt.trip_feed(m.trip) != src.feed {
-                if self.push_if_absent(m) { self.foreign.insert(key); }
-                continue;
-            }
+            if tt.trip_feed(m.trip) != src.feed { if self.push_if_absent(m) { self.foreign.insert(key); } continue; }
             if self.foreign.remove(&key) { self.snap.trips.remove(&key); self.snap.changes.remove(&key); }
             if src.primary { self.push(m.clone()); } else { self.merge_forecasts(tt, m); }
         }
@@ -342,34 +306,19 @@ impl LiveSnapshotBuilder {
             let r = m.reported[p];
             let mut oa = old.arr_delay_at(p);
             if p >= first_arr {
-                // The report's arrival where it gives one, else the forecast there was;
-                // either way not before what comes before it.
                 let want = if r & REPORTED_ARR != 0 { new.arr_delay_at(p) } else { oa } as i64;
                 let a = prev.map_or(want, |t| want.max(t - sa)) as i32;
-                if a != oa {
-                    changed = true;
-                    old.set_arr_delay(p, a);
-                    oa = a;
-                }
+                if a != oa { changed = true; old.set_arr_delay(p, a); oa = a; }
             }
             prev = Some(prev.map_or(sa + oa as i64, |t| t.max(sa + oa as i64)));
             let mut od = old.dep_delay_at(p);
             if p >= first_dep {
                 let want = if r & REPORTED_DEP != 0 { new.dep_delay_at(p) } else { od } as i64;
                 let d = prev.map_or(want, |t| want.max(t - sd)) as i32;
-                if d != od {
-                    changed = true;
-                    old.set_dep_delay(p, d);
-                    od = d;
-                }
+                if d != od { changed = true; old.set_dep_delay(p, d); od = d; }
             }
             prev = Some(prev.map_or(sd + od as i64, |t| t.max(sd + od as i64)));
-            if p >= first_arr && r & REPORTED_SKIP != 0 {
-                if !old.is_stop_skipped(p) {
-                    changed = true;
-                    old.set_skipped(p, true);
-                }
-            }
+            if p >= first_arr && r & REPORTED_SKIP != 0 && !old.is_stop_skipped(p) { changed = true; old.set_skipped(p, true); }
             if r & (REPORTED_ARR | REPORTED_DEP) != 0 && (old.first_live < 0 || (p as i16) < old.first_live) {
                 old.first_live = p as i16;
             }
@@ -493,12 +442,10 @@ impl LiveSnapshotBuilder {
                         let (m, mut first_moved) = (lb.len().min(tb.len() / 2), None);
                         for p in 0..m {
                             if !(p == 0 && lb.observed_pos == 0) && (tb.get(2 * p) as i64 + lb.arr_delay_at(p) as i64) < floor {
-                                lb.set_arr_delay(p, (floor - tb.get(2 * p) as i64) as i32);
-                                first_moved.get_or_insert(p as i16);
+                                lb.set_arr_delay(p, (floor - tb.get(2 * p) as i64) as i32); first_moved.get_or_insert(p as i16);
                             }
                             if (tb.get(2 * p + 1) as i64 + lb.dep_delay_at(p) as i64) < floor {
-                                lb.set_dep_delay(p, (floor - tb.get(2 * p + 1) as i64) as i32);
-                                first_moved.get_or_insert(p as i16);
+                                lb.set_dep_delay(p, (floor - tb.get(2 * p + 1) as i64) as i32); first_moved.get_or_insert(p as i16);
                             }
                         }
                         if let Some(p) = first_moved {
@@ -512,10 +459,7 @@ impl LiveSnapshotBuilder {
                         let lag = (floor - dep0).max(0) as i32;
                         if lag > 0 {
                             let mut carried = TripLive::uniform(tb.len() / 2, lag);
-                            carried.first_live = 0;
-                            carried.updated_at = updated_at;
-                            carried.sources = sources;
-                            carried.inaccurate = inaccurate;
+                            (carried.first_live, carried.updated_at, carried.sources, carried.inaccurate) = (0, updated_at, sources, inaccurate);
                             self.snap.trips.insert(key, carried);
                         }
                         lag > 0
@@ -595,25 +539,19 @@ pub fn feed_of_source(tt: &Timetable, source: &LiveSource) -> anyhow::Result<Fee
     tt.feed_by_id(source.feed).ok_or_else(|| anyhow::anyhow!("live source {}: its feed {} is not in this timetable", source.id, source.feed))
 }
 
-/// Match the journeys of one SIRI-ET document (gzip or plain) of live source `source` on timetable feed `feed`:
-/// the trips (combined per trip and date), the extra journeys, the document's meta and what was matched how.
+/// Match one SIRI-ET document (gzip or plain) of `source` on `feed`, combining per `(date, trip)`.
 pub fn match_siri_et<R: std::io::BufRead>(tt: &Timetable, matcher: &Matcher, feed: FeedIdx, source: u8, r: R) -> anyhow::Result<(FeedMeta, Vec<MatchedTrip>, Vec<ExtraTrip>, MatchCounts)> {
     let (mut trips, mut extras, mut counts) = (Vec::new(), Vec::new(), MatchCounts::default());
     let meta = crate::siri::parse_siri_et_auto(r, |j| match_one(tt, matcher, feed, source, &j, true, &mut trips, &mut extras, &mut counts))?;
     Ok((meta, combine_per_trip(tt, trips), extras, counts))
 }
 
-/// [`match_siri_et`] for a GTFS-RT document. When `check_feed_version` is set and the document's
-/// `feed_version` differs from `tt.feed_version`, trip ids are cleared so matching falls back to stops/times.
+/// [`match_siri_et`] for GTFS-RT; clears `trip_id` to fall back to stops/times if `check_feed_version` mismatches.
 pub fn match_gtfs_rt(tt: &Timetable, matcher: &Matcher, feed: FeedIdx, source: u8, bytes: &[u8], check_feed_version: bool) -> anyhow::Result<(FeedMeta, Vec<MatchedTrip>, MatchCounts)> {
-    let (mut trips, mut counts) = (Vec::new(), MatchCounts::default());
-    let mut warned = false;
+    let (mut trips, mut counts, mut warned) = (Vec::new(), MatchCounts::default(), false);
     let meta = crate::gtfsrt::parse_gtfs_rt_with_meta(bytes, |m, mut j| {
         if check_feed_version && !m.feed_version.is_empty() && m.feed_version != tt.feed_version {
-            if !warned {
-                eprintln!("live: gtfs-rt refers to timetable {} but {} is loaded; matching without its trip ids", m.feed_version, tt.feed_version);
-                warned = true;
-            }
+            if !warned { eprintln!("live: gtfs-rt refers to timetable {} but {} is loaded; matching without its trip ids", m.feed_version, tt.feed_version); warned = true; }
             j.trip_id.clear();
         }
         match_one(tt, matcher, feed, source, &j, false, &mut trips, &mut Vec::new(), &mut counts);
@@ -627,33 +565,20 @@ fn match_one(tt: &Timetable, matcher: &Matcher, feed: FeedIdx, source: u8, j: &R
     let mut found = Vec::with_capacity(2);
     match matcher.match_journey(tt, feed, j, &mut found) {
         Ok(()) => {
-            match found[0].method {
-                MatchMethod::TripId => counts.by_trip_id += 1,
-                MatchMethod::JourneyId => counts.by_journey_id += 1,
-                MatchMethod::Fallback => counts.by_fallback += 1,
-            }
-            for mut m in found {
-                m.live.sources = source;
-                trips.push(m);
-            }
+            match found[0].method { MatchMethod::TripId => counts.by_trip_id += 1, MatchMethod::JourneyId => counts.by_journey_id += 1, MatchMethod::Fallback => counts.by_fallback += 1 }
+            for mut m in found { m.live.sources = source; trips.push(m); }
         }
         Err(_) => {
             counts.unmatched += 1;
-            // (only SIRI-ET names lines and destinations of added journeys)
             if extras_too && j.extra {
-                if let Some(mut e) = matcher.extra_trip(tt, feed, j) {
-                    e.sources = source;
-                    counts.extras += 1;
-                    extras.push(e);
-                }
+                if let Some(mut e) = matcher.extra_trip(tt, feed, j) { e.sources = source; counts.extras += 1; extras.push(e); }
             }
         }
     }
 }
 
 impl LiveSnapshotBuilder {
-    /// Parse a SIRI-ET document of live source `source` (gzip or plain) and add what it reports
-    /// ([`Self::add_source`], as the feed's primary source).
+    /// Parse a SIRI-ET document of `source` (gzip/plain) and add as the feed's primary source.
     pub fn add_siri_et<R: std::io::BufRead>(&mut self, tt: &Timetable, matcher: &Matcher, source: &LiveSource, r: R) -> anyhow::Result<MatchCounts> {
         let feed = feed_of_source(tt, source)?;
         let (meta, trips, extras, counts) = match_siri_et(tt, matcher, feed, kante_core::region::live_bit(source.id), r)?;
@@ -662,8 +587,7 @@ impl LiveSnapshotBuilder {
         Ok(counts)
     }
 
-    /// Decode a GTFS-RT document of live source `source` and add what it reports ([`Self::add_source`]: merged over
-    /// the primary source's, see [`LiveSnapshotBuilder::merge_forecasts`]).
+    /// Decode a GTFS-RT document of `source` and merge over the primary source (`merge_forecasts`).
     pub fn add_gtfs_rt(&mut self, tt: &Timetable, matcher: &Matcher, source: &LiveSource, bytes: &[u8]) -> anyhow::Result<MatchCounts> {
         let feed = feed_of_source(tt, source)?;
         let (meta, trips, counts) = match_gtfs_rt(tt, matcher, feed, kante_core::region::live_bit(source.id), bytes, source.check_version)?;
@@ -1110,8 +1034,7 @@ mod tests {
         MatchedTrip { date, trip, live, platform_changes: Vec::new(), method: MatchMethod::TripId, calls: n as u16, aligned: n as u16, on_schedule: n as u16, implausible: 0, own_timestamp: true, first_reported: 0, reported: vec![REPORTED_ARR | REPORTED_DEP; n] }
     }
 
-    /// Switzerland's trip from Basel to Karlsruhe, Germany's from Freiburg to Karlsruhe; DELFI's id 3599999999 is the
-    /// Swiss trip's German stretch (the join kept the Swiss trip for it).
+    /// Swiss trip Basel->Karlsruhe, German trip Freiburg->Karlsruhe, DELFI alias `3599999999` on the German stretch.
     fn basel_karlsruhe() -> (Timetable, TripIdx, TripIdx) {
         use kante_core::{Feed, Precision, TripAlias};
         let mut b = Tb::new();
@@ -1125,16 +1048,14 @@ mod tests {
         tt.feeds = vec![Feed { id: "ch".into(), name: "CH".into(), countries: vec!["ch".into(), "li".into()], ..Default::default() }, Feed { id: "delfi".into(), name: "DELFI".into(), countries: vec!["de".into()], ..Default::default() }];
         tt.trips.to_mut()[t_de as usize].feed = 1;
         for k in ["ch:1:sloid:10", "de:08311:1001", "de:08212:2001"] { tt.station_keys.push(k); }
-        let alias_str = tt.strings.len() as u32;
-        tt.strings.push("3599999999");
+        let alias_str = tt.strings.len() as u32; tt.strings.push("3599999999");
         tt.trip_aliases = vec![TripAlias { id: alias_str, trip: t_ch, service: NONE, from: 1, to: 2, feed: 1, days: 0, pad: [0; 2] }].into();
         (tt, t_ch, t_de)
     }
 
     fn delfi_doc(ts: i64, updates: &[(&str, &[(&str, i64)])]) -> Vec<u8> {
         use crate::gtfsrt::enc;
-        let mut hdr = Vec::new();
-        enc::int(&mut hdr, 3, ts);
+        let mut hdr = Vec::new(); enc::int(&mut hdr, 3, ts);
         let mut out = enc::msg(1, &[hdr]);
         for &(id, calls) in updates {
             let mut tu = vec![enc::msg(1, &[enc::s(1, id), enc::s(3, "20261214")])];
@@ -1147,12 +1068,9 @@ mod tests {
     #[test]
     fn dhid_stops_alias_stretches_and_document_timestamps() {
         let (mut tt, t_ch, t_de) = basel_karlsruhe();
-        let matcher = Matcher::new(&tt);
+        let (matcher, delfi) = (Matcher::new(&tt), kante_core::region::live_bit("delfi-rt"));
         let freiburg = tt.stops[matcher.stops_of_ref(&tt, 1, "de:08311:1001:0:2")[0] as usize].station;
-        // DHID station key resolution (5-part quay DHID with unknown quay, 3-part station DHID) & no foreign DiDok misread
         assert_eq!((matcher.station_of_ref(&tt, 1, "de:08311:1001:9:9"), matcher.station_of_ref(&tt, 1, "de:08212:2001").is_some(), matcher.station_of_ref(&tt, 1, "de:99999:9999:0:8500010")), (Some(freiburg), true, None));
-
-        let delfi = kante_core::region::live_bit("delfi-rt");
         for (alias_d, want_ch) in [(300, [0, 300, 300]), (420, [0, 420, 420])] {
             let (_, m, c) = match_gtfs_rt(&tt, &matcher, 1, delfi, &delfi_doc(1_797_250_000, &[("3515666694", &[("de:08311:1001:0:2", 180)]), ("3599999999", &[("de:08311:1001:9:9", alias_d)])]), false).unwrap();
             assert_eq!((c.journeys, c.matched()), (2, 2));
@@ -1160,32 +1078,21 @@ mod tests {
             assert_eq!(m.iter().find(|m| m.trip == t_de).unwrap().live.dep_delays().collect::<Vec<_>>(), [180, 180]);
             assert_eq!(m.iter().find(|m| m.trip == t_ch).unwrap().live.dep_delays().collect::<Vec<_>>(), want_ch);
         }
-
-        // An update without a time of its own is as current as the document it is in.
-        let one_doc = |ts| delfi_doc(ts, &[("3515666694", &[("de:08311:1001:0:2", 180)])]);
-        let ts_of = |ts| match_gtfs_rt(&tt, &matcher, 1, 4, &one_doc(ts), false).unwrap().1.into_iter().find(|m| m.trip == t_de).unwrap().live.updated_at;
+        let ts_of = |ts| match_gtfs_rt(&tt, &matcher, 1, 4, &delfi_doc(ts, &[("3515666694", &[("de:08311:1001:0:2", 180)])]), false).unwrap().1.into_iter().find(|m| m.trip == t_de).unwrap().live.updated_at;
         assert_eq!((ts_of(1_797_250_000), ts_of(1_797_250_600)), (1_797_250_000, 1_797_250_600));
-
-        // Several updates of one source on one trip (two ids the join made one Swiss trip of): each stretch keeps its update.
-        let id = tt.strings.len() as u32;
-        tt.strings.push("3588888888");
+        // Two stretch aliases of one source on one trip combine per stretch regardless of order.
+        let id = tt.strings.len() as u32; tt.strings.push("3588888888");
         let mut aliases = tt.trip_aliases.to_vec();
         aliases.push(kante_core::TripAlias { id, trip: t_ch, service: NONE, from: 0, to: 1, feed: 1, days: 0, pad: [0; 2] });
         tt.trip_aliases = aliases.into();
-        let matcher = Matcher::new(&tt);
-        let (u1, u2) = (("3588888888", &[("ch:1:sloid:10:0:1", 120)][..]), ("3599999999", &[("de:08311:1001:9:9", 600)][..]));
+        let (matcher, u1, u2) = (Matcher::new(&tt), ("3588888888", &[("ch:1:sloid:10:0:1", 120)][..]), ("3599999999", &[("de:08311:1001:9:9", 600)][..]));
         for order in [[u1, u2], [u2, u1]] {
-            let (_, m, _) = match_gtfs_rt(&tt, &matcher, 1, 4, &delfi_doc(1_797_250_000, &order), false).unwrap();
-            let on: Vec<_> = m.iter().filter(|m| m.trip == t_ch).collect();
-            assert_eq!(on.len(), 1, "one report per trip and date");
-            assert_eq!(on[0].live.dep_delays().collect::<Vec<_>>(), [120, 600, 600], "Basel from the first, Freiburg on from the second");
+            let on: Vec<_> = match_gtfs_rt(&tt, &matcher, 1, 4, &delfi_doc(1_797_250_000, &order), false).unwrap().1.into_iter().filter(|m| m.trip == t_ch).collect();
+            assert_eq!((on.len(), on[0].live.dep_delays().collect::<Vec<_>>()), (1, vec![120, 600, 600]));
         }
     }
 
-    /// A trip's own feed's report comes first: Germany's cancellation of its own trip is not hidden by what a Swiss
-    /// source said of it, in whatever order the sources come; another feed's report fills a trip nobody else
-    /// reports. And a vehicle's lateness is carried on over all of it: once, into whichever feed's trip it goes on
-    /// as, and not over a trip its own feed reports.
+    /// Own-feed reports take precedence in any source order; foreign sources fill gaps; carry-on crosses feeds.
     #[test]
     fn a_trips_own_feed_first_and_lateness_carried_once_over_all() {
         let ((mut tt, t_ch, t_de), d) = (basel_karlsruhe(), day("2026-12-14"));
@@ -1195,19 +1102,15 @@ mod tests {
             (live.cancelled, live.first_live, live.sources, live.updated_at) = (cancelled, 0, sources, 1);
             mk_matched(d, trip, n, live)
         };
-        // the Swiss source says the German trip runs 60 s late (an id of it it knows), Germany's that it is cancelled
         let (ch, de) = ([rep(t_de, 60, false, SOURCE_SIRI_ET)], [rep(t_de, 0, true, 4), rep(t_ch, 900, false, 4)]);
         let (ch_s, de_s) = (SourceReports { feed: 0, primary: true, trips: &ch, extras: &[] }, SourceReports { feed: 1, primary: false, trips: &de, extras: &[] });
         for order in [[&ch_s, &de_s], [&de_s, &ch_s]] {
-            let mut b = LiveSnapshotBuilder::new();
-            for s in order { b.add_source(&tt, s); }
+            let mut b = LiveSnapshotBuilder::new(); for s in order { b.add_source(&tt, s); }
             let snap = b.build_indexed(&tt);
             let dt = snap.trip(d, t_de).unwrap();
             assert!(dt.cancelled && dt.sources == 4, "Germany's own report of its trip");
             assert_eq!(snap.trip(d, t_ch).unwrap().dep_delay_at(0), 900, "Germany's report fills the Swiss trip nobody else reports");
         }
-        // The Swiss trip, due at 11:45, goes on as the German one, due to leave at 12:00: an hour late, the German
-        // trip (no data of its own) leaves 45 minutes late; when Germany cancels its own trip, nothing is carried.
         tt.continuations = vec![kante_core::Continuation { from: t_ch, to: t_de, service: NONE }].into();
         let build_with = |de_trips: &[MatchedTrip]| {
             let mut b = LiveSnapshotBuilder::new();

@@ -45,48 +45,21 @@
 //!
 //! # Rides inside a region
 //!
-//! A region may keep the rides wholly inside it for its own feeds' trips (`kante_core::region::Region::inland`).
-//! The timetable says where that bites: a pattern with the mark `PATTERN_INLAND` has calls with an inland number
-//! (`inland_of`). The rule is said of a seated ride, from boarding a vehicle to getting off it across every trip
-//! stayed seated through (`kante_core::inland_ride`): one that boards at a call with a number and gets off at one
-//! with the same is not offered if a trip it rides is not of that region's own feeds. `Cur::code` is the number
-//! the ride boarded with, `Cur::foreign` whether it has ridden such a trip; staying seated carries both (`follow`).
-//! A pattern without the mark is scanned as ever (`scan_pattern`, `ride`): one test of a field already read.
-//!
-//! In a marked pattern the earliest vehicle no longer stands for all later ones. Who got on outside may get off
-//! anywhere; who got on inside may not get off inside. So the scan (`scan_inland`) holds a vehicle for each
-//! number travellers have got on with, the earliest first: at a call, whoever may get off there does, from the
-//! earliest vehicle that lets them. A vehicle boarded later replaces only those that leave no earlier *and* let
-//! off nowhere it does not: one with the same number, or any if it has none. The traveller from abroad stays in
-//! theirs past the stop where an earlier vehicle is caught by someone who gets on inside. A label at a stop
-//! carries no number: once off the vehicle, how one came there does not matter. So the labels, the bounds between
-//! iterations and the lower bounds are as they were (the rule only takes rides away: every bound stays one).
+//! Regions keeping inland rides for their own feeds (`Region::inland`) mark patterns with `PATTERN_INLAND`
+//! and tag calls with `inland_of`. A seated ride (across stay-seated continuations) boarding and alighting
+//! with the same code is forbidden if any trip it rides is foreign (`Cur::code`, `Cur::foreign`, `follow`).
+//! Unmarked patterns run `scan_pattern`/`ride`; marked patterns run `scan_inland`, holding one earliest
+//! vehicle per distinct boarding code (a later vehicle replaces only later/equal ones whose alighting set
+//! it subsumes). Stop labels carry no code, so inter-iteration and lower bounds stay valid.
 //!
 //! # Guaranteed connections
 //!
-//! A feed's `transfers.txt` type 1 rows (`Timetable::guarantees`, `kante_core::timetable::Guarantee`): the vehicle
-//! B waits for the vehicle A, so the change needs no margin and no change time. Between two named trips it needs no
-//! walk either; otherwise the walk between the two stops stays (the footpath, 0 at one stop), and without a
-//! footpath there is no change. What decides is the live time alone: B leaves at or after A arrives (and the walk);
-//! nobody assumes B waits longer than that. Each row holds for the pairs it names; where rows overlap, the most
-//! specific one is the feed's (a trip over a line over a stop), and every type 1 row says the same: the change is
-//! guaranteed.
-//!
-//! - **A row from a stop to a stop** is a change time: `transfers` sets the `ready` label from the `ride` label with
-//!   the walk alone. Any vehicle at the stop is A, so the earliest arrival stands for every later one, as always.
-//! - **A row that names A's trip or line** holds for A's arrival only, which another vehicle's earlier arrival at
-//!   the stop does not stand for. So it is evaluated wherever a ride of A passes the stop (`guar_at`), whether or
-//!   not that arrival improves the stop's label, and also for the trips of the pattern a scan lets an earlier one
-//!   stand for (`scan_guar_trips`). A row from a stop to a trip or line is evaluated where the stop's `ride` label
-//!   improves. The rows triggered in round `k` are kept (`Scratch::pend`) and boarded at the start of round `k + 1`
-//!   (`ride_guarantees`): trip B on the service date whose scheduled departure is nearest A's arrival; for a line
-//!   or any vehicle, the earliest trip of each pattern that serves the stop then. B is ridden from there whatever
-//!   the stop's labels are, and its board record points at A's ride (`Board::via`, `Link`), not at the stop's
-//!   label, which an earlier vehicle may take over later. It is a change, and a new seated ride.
-//! - Across the iterations of a range query a vehicle boarded this way (trip, date, position) is ridden again only
-//!   in a lower round: the labels it set stay.
-//! - The lower bounds have a 0-weight edge for every row between two named trips, as for an in-seat continuation;
-//!   the other rows walk, which the footpath edges cover.
+//! `transfers.txt` type 1 (`Timetable::guarantees`): vehicle B waits for A (no margin/change time; trip-to-trip
+//! needs no walk, else footpath walk; live B dep >= A arr + walk). Stop-to-stop rows relax `ready` in
+//! `transfers` (`guar_stop`); Trip/Line-scoped rows are collected whenever A passes the stop (`guar_at`,
+//! `scan_guar_trips`) into `Scratch::pend` and boarded at the start of round `k + 1` (`ride_guarantees`),
+//! linked via `Board::via`/`Link` and deduplicated by `(trip, day, pos)` across iterations (`guar_done`).
+//! Lower bounds add 0-weight edges for trip-to-trip rows; others are covered by footpath edges.
 
 use crate::days::{DaySet, PatDays, ENT_BITS, ENT_MASK, MAX_DAY, MIN_SD_BOARD_LEN, STOP_VAR_EMPTY};
 use crate::index::{Boardable, MAX_PACKED_TIME};
@@ -144,9 +117,8 @@ const R: usize = MAX_RIDES + 1;
 /// previous trip reached it (scheduled times).
 const MAX_CONT_GAP: Secs = 3 * 3600;
 
-/// Bit-exact inline `walk_secs(var_m, fix_s, speed).ceil() as Secs` for non-negative
-/// `u16` footpath costs and `speed > 0.05` (result `< 2^21 << 2^23`, so every integer is
-/// exact in `f32`), avoiding a `libm` `ceilf` PLT call on every relaxed footpath.
+/// Bit-exact inline `walk_secs(var_m, fix_s, speed).ceil() as Secs` (`u16` costs, `speed > 0.05` => `< 2^21 << 2^23`),
+/// avoiding a `libm` `ceilf` PLT call on every relaxed footpath.
 #[inline(always)]
 pub(crate) fn ceil_walk_secs(var_m: u16, fix_s: u16, speed: f32) -> Secs {
     let v = walk_secs(var_m as f32, fix_s as f32, speed);
@@ -154,23 +126,13 @@ pub(crate) fn ceil_walk_secs(var_m: u16, fix_s: u16, speed: f32) -> Secs {
     vi + ((vi as f32) < v) as Secs
 }
 
-const F_IMPROVED: u8 = 1;
-const F_MARKED: u8 = 2;
-const F_EGRESS: u8 = 4;
-const F_ACCESS: u8 = 8;
-const F_SLOT: u8 = 16;
+const F_IMPROVED: u8 = 1; const F_MARKED: u8 = 2; const F_EGRESS: u8 = 4; const F_ACCESS: u8 = 8; const F_SLOT: u8 = 16;
 
-/// Query-anchored flat window `[win_base .. win_base + win.len())` with 4 kB paged fallback,
-/// constant in network size `k`. When `SENTINEL` is true, slot 0 is a read-only default page
-/// so unmapped reads return the default value without a branch (`dir[p] == 0`); when false,
-/// unmapped entries use `NONE` and no sentinel page is allocated.
+/// Query-anchored flat window `[win_base .. win_base + win.len())` with 4 kB paged fallback (constant in network size `k`).
+/// When `SENTINEL` is true, slot 0 is a read-only default page (`dir[p] == 0`); else unmapped uses `NONE`.
 #[derive(Default)]
 pub(crate) struct Paged<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const SENTINEL: bool> {
-    win_base: usize,
-    win: Vec<T>,
-    dir: Vec<u32>,
-    mapped: Vec<u32>,
-    pool: Vec<T>,
+    win_base: usize, win: Vec<T>, dir: Vec<u32>, mapped: Vec<u32>, pool: Vec<T>,
 }
 
 impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const SENTINEL: bool> Paged<T, PAGE_BITS, WIN, KEEP, SENTINEL> {
@@ -179,115 +141,72 @@ impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const S
     const UNMAPPED: u32 = if SENTINEL { 0 } else { NONE };
 
     pub(crate) fn ensure(&mut self, n: usize, anchor: usize, init: T) -> bool {
-        let (want_win, pages) = (n.min(WIN), n.div_ceil(Self::PAGE).max(1));
-        let mut reset = false;
+        let (want_win, pages, mut reset) = (n.min(WIN), n.div_ceil(Self::PAGE).max(1), false);
         if self.win.len() != want_win { self.win = vec![init; want_win]; reset = true; }
         self.win_base = if n <= WIN { 0 } else { anchor & !(WIN - 1) };
         if SENTINEL && self.pool.len() < Self::PAGE { self.pool.resize(Self::PAGE, init); reset = true; }
         if self.dir.len() != pages { self.mapped.clear(); self.dir = vec![Self::UNMAPPED; pages]; reset = true; }
         reset
     }
-
-    #[inline(always)]
-    fn pool_idx(&self, i: u32) -> usize {
-        let idx = i as usize;
-        debug_assert!((idx >> PAGE_BITS) < self.dir.len());
+    #[inline(always)] fn pool_idx(&self, i: u32) -> usize {
+        let idx = i as usize; debug_assert!((idx >> PAGE_BITS) < self.dir.len());
         (unsafe { *self.dir.get_unchecked(idx >> PAGE_BITS) } as usize) | (idx & Self::MASK)
     }
-
-    #[inline(always)]
-    pub(crate) fn get(&self, i: u32) -> T {
-        debug_assert!(SENTINEL);
-        let rel = (i as usize).wrapping_sub(self.win_base);
+    #[inline(always)] pub(crate) fn get(&self, i: u32) -> T {
+        debug_assert!(SENTINEL); let rel = (i as usize).wrapping_sub(self.win_base);
         if rel < self.win.len() { unsafe { *self.win.get_unchecked(rel) } } else { self.get_paged(i) }
     }
-    #[inline]
-    fn get_paged(&self, i: u32) -> T { unsafe { *self.pool.get_unchecked(self.pool_idx(i)) } }
-
-    #[inline(always)]
-    pub(crate) fn get_mut(&mut self, i: u32, init: T) -> &mut T {
+    #[inline] fn get_paged(&self, i: u32) -> T { unsafe { *self.pool.get_unchecked(self.pool_idx(i)) } }
+    #[inline(always)] pub(crate) fn get_mut(&mut self, i: u32, init: T) -> &mut T {
         let rel = (i as usize).wrapping_sub(self.win_base);
         if rel < self.win.len() { unsafe { self.win.get_unchecked_mut(rel) } } else { self.get_mut_paged(i, init) }
     }
-    #[inline]
-    fn get_mut_paged(&mut self, i: u32, init: T) -> &mut T {
-        let (idx, p) = (i as usize, i as usize >> PAGE_BITS);
-        debug_assert!(p < self.dir.len());
+    #[inline] fn get_mut_paged(&mut self, i: u32, init: T) -> &mut T {
+        let (idx, p) = (i as usize, i as usize >> PAGE_BITS); debug_assert!(p < self.dir.len());
         let mut base = unsafe { *self.dir.get_unchecked(p) };
         if base == Self::UNMAPPED { base = self.alloc_page(p, init); }
         unsafe { self.pool.get_unchecked_mut((base as usize) | (idx & Self::MASK)) }
     }
-
-    #[inline(always)]
-    pub(crate) fn get_existing_mut(&mut self, i: u32) -> &mut T {
+    #[inline(always)] pub(crate) fn get_existing_mut(&mut self, i: u32) -> &mut T {
         let rel = (i as usize).wrapping_sub(self.win_base);
         if rel < self.win.len() { unsafe { self.win.get_unchecked_mut(rel) } } else { self.get_existing_mut_paged(i) }
     }
-    #[inline]
-    fn get_existing_mut_paged(&mut self, i: u32) -> &mut T {
-        let slot = self.pool_idx(i);
-        debug_assert!(slot >> PAGE_BITS != Self::UNMAPPED as usize >> PAGE_BITS);
+    #[inline] fn get_existing_mut_paged(&mut self, i: u32) -> &mut T {
+        let slot = self.pool_idx(i); debug_assert!(slot >> PAGE_BITS != Self::UNMAPPED as usize >> PAGE_BITS);
         unsafe { self.pool.get_unchecked_mut(slot) }
     }
-
-    #[cold]
-    #[inline(never)]
-    fn alloc_page(&mut self, p: usize, init: T) -> u32 {
+    #[cold] #[inline(never)] fn alloc_page(&mut self, p: usize, init: T) -> u32 {
         let slot = self.mapped.len() + SENTINEL as usize;
         let need = (slot + 1) << PAGE_BITS;
         if self.pool.len() < need { self.pool.resize(need, init); }
         let base = (slot << PAGE_BITS) as u32;
-        self.dir[p] = base;
-        self.mapped.push(p as u32);
-        base
+        self.dir[p] = base; self.mapped.push(p as u32); base
     }
-
     pub(crate) fn trim(&mut self) {
         if self.mapped.len() > KEEP {
             for &p in &self.mapped { self.dir[p as usize] = Self::UNMAPPED; }
-            self.mapped.clear();
-            self.pool.truncate((KEEP + SENTINEL as usize) << PAGE_BITS);
-            self.pool.shrink_to_fit();
+            self.mapped.clear(); self.pool.truncate((KEEP + SENTINEL as usize) << PAGE_BITS); self.pool.shrink_to_fit();
         }
     }
     pub(crate) fn fill(&mut self, v: T) { self.win.fill(v); self.pool.fill(v); }
-    pub(crate) fn heap_bytes(&self) -> usize {
-        (self.win.capacity() + self.pool.capacity()) * std::mem::size_of::<T>() + (self.dir.capacity() + self.mapped.capacity()) * 4
-    }
+    pub(crate) fn heap_bytes(&self) -> usize { (self.win.capacity() + self.pool.capacity()) * std::mem::size_of::<T>() + (self.dir.capacity() + self.mapped.capacity()) * 4 }
 }
 
-/// 4 kB page of `u8` + query-anchored 128k flat window (128 kB, constant in `k`).
+/// Paged arrays with query-anchored 128k flat windows (constant in `k`): stop flags, stop->slot, pattern->queue_pos.
 type StopFlags = Paged<u8, 12, { 1 << 17 }, 64, true>;
-/// 4 kB page of `u32` (stop → dense slot index) + query-anchored 128k flat window (512 kB, constant in `k`).
 type StopSlots = Paged<u32, 10, { 1 << 17 }, 256, true>;
-/// 4 kB page of `u16` (pattern → queue start position) + query-anchored 128k flat window (256 kB, constant in `k`).
 type PatPos = Paged<u16, 11, { 1 << 17 }, 256, false>;
 
-/// Upper bound on dense per-touched-stop slots retained between back-to-back queries
-/// (~10 MB per active chunk, query-bounded and independent of network size `k`).
-/// Avoiding `shrink_to_fit` below this cap prevents glibc `munmap`/page-fault thrash
-/// between alternating short and long queries; idle `Scratch` instances are dropped
-/// back to 0 bytes by [`kante_core::pool::Pool::trim`].
+/// Retained dense slot/board caps between back-to-back queries (avoids glibc `munmap` thrash; `Pool::trim` drops idle scratch to 0).
 const MAX_KEEP_SLOTS: usize = 32_768;
 const MAX_KEEP_BOARDS: usize = 131_072;
 
 #[derive(Clone, Copy)]
-struct SlotHot {
-    star_ride: Star,
-    star_ready: Star,
-    bound: Secs,
-    sflags: u8,
-}
-
+struct SlotHot { star_ride: Star, star_ready: Star, bound: Secs, sflags: u8 }
 const EMPTY_HOT: SlotHot = SlotHot { star_ride: Star { v: INF, stamp: 0 }, star_ready: Star { v: INF, stamp: 0 }, bound: INF, sflags: 0 };
 
 #[derive(Clone, Copy)]
-struct SlotPar {
-    board: [u32; R],
-    from: [StopIdx; R],
-    pos: [u16; R],
-}
-
+struct SlotPar { board: [u32; R], from: [StopIdx; R], pos: [u16; R] }
 const NO_PAR: SlotPar = SlotPar { board: [NONE; R], from: [NONE; R], pos: [0; R] };
 
 #[derive(Clone, Copy)]
@@ -320,63 +239,32 @@ struct Board {
     via: u32,
 }
 
-/// A guaranteed connection a ride of round `k` makes (`Timetable::guarantees[g]`), to be boarded at the start of
-/// round `k + 1`: A is board record `rec`, getting off at position `pos` at `arr`.
+/// Guaranteed connection (`Timetable::guarantees[g]`) made in round `k`, boarded at start of round `k + 1`.
 #[derive(Clone, Copy)]
-struct Pend {
-    g: u32,
-    rec: u32,
-    arr: Secs,
-    pos: u16,
-}
+struct Pend { g: u32, rec: u32, arr: Secs, pos: u16 }
 
-/// The ride a vehicle boarded by a guaranteed connection was reached with: A's board record `rec`, got off at
-/// position `pos` (stop `from`), and the walk to B's stop.
+/// Ride A reached via a guaranteed connection (`Board::via` -> A's board record, stop/pos, and walk to B).
 #[derive(Clone, Copy)]
-struct Link {
-    rec: u32,
-    from: StopIdx,
-    walk: Secs,
-    pos: u16,
-    var_m: u16,
-    fix_s: u16,
-}
+struct Link { rec: u32, from: StopIdx, walk: Secs, pos: u16, var_m: u16, fix_s: u16 }
 
-/// Where the guaranteed connections of a timetable start, for the search (built with the [`Router`]).
+/// Where guaranteed connections start (built with [`Router`]): bitsets per pattern/stop + Trip-scoped trips per pattern.
 #[derive(Default)]
-pub(crate) struct GuarIndex {
-    /// Patterns with a stop where a row naming one of their trips or their line starts (bit per pattern).
-    pat: Box<[u64]>,
-    /// The trips of a pattern that a row names as A.
-    trips: FxHashMap<PatternIdx, Box<[TripIdx]>>,
-    /// Stops where a row naming any vehicle as A starts (bit per stop).
-    stop: Box<[u64]>,
-    /// Stops where any Trip- or Line-scoped row starts (bit per stop), skipping `guar_range` binary searches.
-    from_stop: Box<[u64]>,
-}
+pub(crate) struct GuarIndex { pat: Box<[u64]>, trips: FxHashMap<PatternIdx, Box<[TripIdx]>>, stop: Box<[u64]>, from_stop: Box<[u64]> }
 
 impl GuarIndex {
     pub(crate) fn build(tt: &Timetable) -> GuarIndex {
         if tt.guarantees.is_empty() { return GuarIndex::default(); }
         let set = |b: &mut [u64], i: u32| b[i as usize >> 6] |= 1 << (i & 63);
         let (mut pat, mut stop, mut from_stop) = (vec![0u64; tt.patterns.len().div_ceil(64)], vec![0u64; tt.stops.len().div_ceil(64)], vec![0u64; tt.stops.len().div_ceil(64)]);
-        let mut lines = rustc_hash::FxHashSet::default();
-        let mut trips: FxHashMap<PatternIdx, Vec<TripIdx>> = FxHashMap::default();
+        let (mut lines, mut trips) = (rustc_hash::FxHashSet::default(), FxHashMap::<PatternIdx, Vec<TripIdx>>::default());
         for g in tt.guarantees.iter() {
             match g.from_scope {
                 GuaranteeScope::Stop => set(&mut stop, g.from_stop),
                 GuaranteeScope::Line => { set(&mut from_stop, g.from_stop); lines.insert(g.from); }
-                GuaranteeScope::Trip => {
-                    set(&mut from_stop, g.from_stop);
-                    let p = tt.trips[g.from as usize].pattern;
-                    set(&mut pat, p);
-                    trips.entry(p).or_default().push(g.from);
-                }
+                GuaranteeScope::Trip => { let p = tt.trips[g.from as usize].pattern; set(&mut from_stop, g.from_stop); set(&mut pat, p); trips.entry(p).or_default().push(g.from); }
             }
         }
-        for (p, pt) in tt.patterns.iter().enumerate() {
-            if lines.contains(&pt.line) { set(&mut pat, p as u32); }
-        }
+        for (p, pt) in tt.patterns.iter().enumerate() { if lines.contains(&pt.line) { set(&mut pat, p as u32); } }
         let trips = trips.into_iter().map(|(p, mut v)| { v.sort_unstable(); v.dedup(); (p, v.into_boxed_slice()) }).collect();
         GuarIndex { pat: pat.into(), trips, stop: stop.into(), from_stop: from_stop.into() }
     }
@@ -425,66 +313,41 @@ struct Scratch {
     seeds: Vec<Seed>,
     /// (trip, day) of continuation trips already ridden → lowest round.
     cont_done: FxHashMap<(TripIdx, i8), u8>,
-    /// The same for those ridden by a seated ride with an inland number (trip, day, number, foreign): it may get off
-    /// at fewer stops than one without (`cont_done`), who makes its ride needless; one not foreign makes a foreign
-    /// one's needless.
+    /// Inland-numbered continuation dedup `(trip, day, code, foreign) -> lowest round`.
     cont_inland: FxHashMap<(TripIdx, i8, u8, bool), u8>,
-    /// Guaranteed connections made in the running round, boarded in the next (`ride_guarantees`).
-    pend: Vec<Pend>,
-    links: Vec<Link>,
-    /// (trip, day, position) of vehicles boarded by a guaranteed connection → lowest round.
-    guar_done: FxHashMap<(TripIdx, i8, u16), u8>,
+    /// Pending guaranteed connections, `Board::via` links, and `(trip, day, pos) -> lowest round` dedup.
+    pend: Vec<Pend>, links: Vec<Link>, guar_done: FxHashMap<(TripIdx, i8, u16), u8>,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_PLAN }>,
 }
 
 impl Scratch {
     fn ensure(&mut self, n_stops: usize, n_patterns: usize, anchor_stop: usize, anchor_pat: usize) {
-        self.n_stops = n_stops;
-        self.n_patterns = n_patterns;
+        (self.n_stops, self.n_patterns) = (n_stops, n_patterns);
         self.stop_slot.ensure(n_stops, anchor_stop, NONE);
         self.sflags.ensure(n_stops, anchor_stop, 0);
         self.queue_pos.ensure(n_patterns, anchor_pat, u16::MAX);
     }
 
-    #[inline]
-    fn alloc_slot(&mut self, stop: StopIdx) -> u32 {
+    #[inline] fn alloc_slot(&mut self, stop: StopIdx) -> u32 {
         let id = self.touched.len() as u32;
-        self.touched.push(stop);
-        *self.stop_slot.get_mut(stop, NONE) = id;
-        *self.sflags.get_mut(stop, 0) |= F_SLOT;
+        self.touched.push(stop); *self.stop_slot.get_mut(stop, NONE) = id; *self.sflags.get_mut(stop, 0) |= F_SLOT;
         let idx = id as usize;
-        if idx >= self.hot.len() {
-            self.grow_slots(idx + 1);
-        }
-        self.hot[idx] = EMPTY_HOT;
-        self.lab[idx] = [NO_LABEL; R];
+        if idx >= self.hot.len() { self.grow_slots(idx + 1); }
+        (self.hot[idx], self.lab[idx]) = (EMPTY_HOT, [NO_LABEL; R]);
         id
     }
-
-    #[cold]
-    #[inline(never)]
-    fn grow_slots(&mut self, need: usize) {
-        let new_len = need.next_power_of_two().max(1024);
-        self.hot.resize(new_len, EMPTY_HOT);
-        self.lab.resize(new_len, [NO_LABEL; R]);
-        self.par.resize(new_len, NO_PAR);
+    #[cold] #[inline(never)] fn grow_slots(&mut self, need: usize) {
+        let n = need.next_power_of_two().max(1024);
+        self.hot.resize(n, EMPTY_HOT); self.lab.resize(n, [NO_LABEL; R]); self.par.resize(n, NO_PAR);
     }
 
     fn heap_bytes(&self) -> usize {
         use std::mem::size_of;
-        self.stop_slot.heap_bytes()
-            + self.sflags.heap_bytes()
-            + self.queue_pos.heap_bytes()
-            + self.hot.capacity() * size_of::<SlotHot>()
-            + self.lab.capacity() * size_of::<[Label; R]>()
-            + self.par.capacity() * size_of::<SlotPar>()
-            + (self.egress.capacity() + self.touched.capacity() + self.queue.capacity()) * 4
-            + (self.marked.capacity() + self.improved.capacity()) * 8
-            + self.acc_stops.capacity() * size_of::<(StopIdx, u32, Secs, Secs)>()
-            + self.boards.capacity() * size_of::<Board>()
-            + self.seeds.capacity() * size_of::<Seed>()
-            + self.pend.capacity() * size_of::<Pend>()
-            + self.links.capacity() * size_of::<Link>()
+        self.stop_slot.heap_bytes() + self.sflags.heap_bytes() + self.queue_pos.heap_bytes()
+            + self.hot.capacity() * size_of::<SlotHot>() + self.lab.capacity() * size_of::<[Label; R]>() + self.par.capacity() * size_of::<SlotPar>()
+            + (self.egress.capacity() + self.touched.capacity() + self.queue.capacity()) * 4 + (self.marked.capacity() + self.improved.capacity()) * 8
+            + self.acc_stops.capacity() * size_of::<(StopIdx, u32, Secs, Secs)>() + self.boards.capacity() * size_of::<Board>()
+            + self.seeds.capacity() * size_of::<Seed>() + self.pend.capacity() * size_of::<Pend>() + self.links.capacity() * size_of::<Link>()
     }
 }
 
@@ -510,14 +373,8 @@ struct Cur<'a> {
     pos: u16,
     day: i8,
     onboard: bool,
-    /// The inland number of the call the traveller boarded at (`kante_core::inland_of`), in this trip or in one they
-    /// stayed seated from. 0: none, or found in the vehicle (that ride is not judged).
-    code: u8,
-    /// Whether the seated ride has ridden a trip that is not of the own feeds of region `code`
-    /// (`Timetable::trip_foreign_to`): then it does not get off at a call with number `code`.
-    foreign: bool,
-    /// `Board::via`.
-    via: u32,
+    /// Inland code boarded with (0 = none/onboard), whether any ridden trip is foreign to `code`, and `Board::via`.
+    code: u8, foreign: bool, via: u32,
 }
 
 impl Cur<'_> {
@@ -548,12 +405,8 @@ impl Cur<'_> {
     }
 }
 
-/// Stack-backed list of active rides in `scan_inland` and `scan_guar_trips`
-/// (each entry has a distinct 4-bit inland code in `0..16`, avoiding per-pattern heap allocations).
-struct OnBuf<'a> {
-    buf: [std::mem::MaybeUninit<Cur<'a>>; 16],
-    len: usize,
-}
+/// Stack-backed active rides in `scan_inland`/`scan_guar_trips` (at most 16 distinct 4-bit inland codes).
+struct OnBuf<'a> { buf: [std::mem::MaybeUninit<Cur<'a>>; 16], len: usize }
 
 impl<'a> OnBuf<'a> {
     #[inline] fn new() -> Self { Self { buf: [const { std::mem::MaybeUninit::uninit() }; 16], len: 0 } }
@@ -564,22 +417,15 @@ impl<'a> OnBuf<'a> {
     #[inline] fn insert(&mut self, idx: usize, c: Cur<'a>) {
         assert!(idx <= self.len && self.len < 16);
         for j in (idx..self.len).rev() { self.buf[j + 1] = self.buf[j]; }
-        self.buf[idx].write(c);
-        self.len += 1;
+        self.buf[idx].write(c); self.len += 1;
     }
     #[inline] fn remove(&mut self, idx: usize) -> Cur<'a> {
-        assert!(idx < self.len);
-        let out = unsafe { self.buf[idx].assume_init_read() };
-        self.len -= 1;
-        for j in idx..self.len { self.buf[j] = self.buf[j + 1]; }
-        out
+        assert!(idx < self.len); let out = unsafe { self.buf[idx].assume_init_read() }; self.len -= 1;
+        for j in idx..self.len { self.buf[j] = self.buf[j + 1]; } out
     }
     #[inline] fn retain(&mut self, mut f: impl FnMut(&Cur<'a>) -> bool) {
         let mut w = 0;
-        for r in 0..self.len {
-            let c = unsafe { self.buf[r].assume_init_read() };
-            if f(&c) { self.buf[w].write(c); w += 1; }
-        }
+        for r in 0..self.len { let c = unsafe { self.buf[r].assume_init_read() }; if f(&c) { self.buf[w].write(c); w += 1; } }
         self.len = w;
     }
 }
@@ -588,13 +434,8 @@ struct Engine<'a> {
     rt: &'a Router,
     tt: &'a Timetable,
     /// Pre-dereferenced mapped slices from `Timetable` for branch-free hot-path reads.
-    patterns: &'a [Pattern],
-    pattern_stops: &'a [StopIdx],
-    pattern_flags: &'a [u8],
-    times: &'a [Secs],
-    trips: &'a [Trip],
-    trip_times: &'a [TripTimes],
-    stop_change_secs: &'a [u16],
+    patterns: &'a [Pattern], pattern_stops: &'a [StopIdx], pattern_flags: &'a [u8],
+    times: &'a [Secs], trips: &'a [Trip], trip_times: &'a [TripTimes], stop_change_secs: &'a [u16],
     days: DaySet<'a>,
     q: &'a Query<'a>,
     live: Option<&'a dyn LiveView>,
@@ -689,10 +530,7 @@ impl<'a> Engine<'a> {
                     debug_assert_eq!(slot as usize, self.s.egress.len());
                     self.s.egress.push(secs);
                     self.s.hot[slot as usize].sflags |= F_EGRESS;
-                } else {
-                    let e = &mut self.s.egress[slot as usize];
-                    *e = (*e).min(secs);
-                }
+                } else { self.s.egress[slot as usize] = self.s.egress[slot as usize].min(secs); }
                 self.min_egress = self.min_egress.min(secs);
             }
         }
@@ -701,27 +539,18 @@ impl<'a> Engine<'a> {
 
     fn reset(&mut self) {
         let s = &mut *self.s;
-        for &st in &s.touched {
-            *s.stop_slot.get_existing_mut(st) = NONE;
-            *s.sflags.get_existing_mut(st) = 0;
-        }
+        for &st in &s.touched { *s.stop_slot.get_existing_mut(st) = NONE; *s.sflags.get_existing_mut(st) = 0; }
         s.touched.clear();
-        s.stop_slot.trim();
-        s.sflags.trim();
-        s.queue_pos.trim();
+        s.stop_slot.trim(); s.sflags.trim(); s.queue_pos.trim();
         if s.hot.len() > MAX_KEEP_SLOTS {
-            s.hot.truncate(MAX_KEEP_SLOTS); s.hot.shrink_to_fit();
-            s.lab.truncate(MAX_KEEP_SLOTS); s.lab.shrink_to_fit();
-            s.par.truncate(MAX_KEEP_SLOTS); s.par.shrink_to_fit();
+            s.hot.truncate(MAX_KEEP_SLOTS); s.hot.shrink_to_fit(); s.lab.truncate(MAX_KEEP_SLOTS); s.lab.shrink_to_fit(); s.par.truncate(MAX_KEEP_SLOTS); s.par.shrink_to_fit();
         }
-        s.egress.clear(); s.acc_stops.clear(); s.marked.clear(); s.improved.clear();
-        s.boards.clear(); s.seeds.clear(); s.cont_done.clear(); s.cont_inland.clear();
-        s.pend.clear(); s.links.clear(); s.guar_done.clear();
+        s.egress.clear(); s.acc_stops.clear(); s.marked.clear(); s.improved.clear(); s.boards.clear(); s.seeds.clear();
+        s.cont_done.clear(); s.cont_inland.clear(); s.pend.clear(); s.links.clear(); s.guar_done.clear();
         if s.touched.capacity() > MAX_KEEP_SLOTS * 2 { s.touched.shrink_to(MAX_KEEP_SLOTS); }
         if s.boards.capacity() > MAX_KEEP_BOARDS { s.boards.shrink_to(MAX_KEEP_BOARDS); }
         if s.cont_done.capacity() > 4096 { s.cont_done.shrink_to(1024); }
-        let bytes = s.heap_bytes();
-        s.kept.set(bytes);
+        s.kept.set(s.heap_bytes());
     }
 
     /// Trip instance `trip` on `q.date + day`, boarded at `pos`.
@@ -755,53 +584,31 @@ impl<'a> Engine<'a> {
         self.bounds[d].stop(s).map(|b| b.min(self.max_delay))
     }
 
-    /// The trip of pattern `p` with the earliest (live) departure at position
-    /// `i` in `[t, before)`, over the three service dates.
-    #[inline]
-    fn earliest(&self, h: &mut PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs) -> Option<Cur<'a>> {
-        self.earliest_from(h, p, i, t, before, None)
-    }
+    /// Earliest (live) departure of pattern `p` at position `i` in `[t, before)` over the three service dates.
+    #[inline] fn earliest(&self, h: &mut PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs) -> Option<Cur<'a>> { self.earliest_from(h, p, i, t, before, None) }
 
-    /// The vehicle of the pattern that leaves position `i` next after `c` (found by [`Self::earliest`] or by this),
-    /// before `before`: the vehicles are ordered by (live) departure, then service date, then place in the date's
-    /// departure column, so one that leaves in the same second as `c` is not passed over.
+    /// Next vehicle after `c` at position `i` before `before`, ordered by `(live_dep, service_date, col_slot)`.
     #[inline]
     fn next_after(&self, h: &mut PatDays, p: PatternIdx, i: usize, c: &Cur<'a>, before: Secs) -> Option<Cur<'a>> {
         let dep = c.dep(self.times, i);
         self.earliest_from(h, p, i, dep, before, Some((dep, (c.day + 1) as usize, c.slot as usize)))
     }
 
-    /// [`Self::earliest`]; with `after`, only a vehicle whose (departure, service date, place in the column) comes
-    /// after it.
+    /// [`Self::earliest`]; with `after`, only vehicles strictly after `(dep, service_date, col_slot)`.
     fn earliest_from(&self, h: &mut PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs, after: Option<(Secs, usize, usize)>) -> Option<Cur<'a>> {
         count!(5);
         let later = |dep: Secs, d: usize, j: usize| after.is_none_or(|a| (dep, d, j) > a);
         let (pmin, pmax) = (h.min, h.max);
         let (backs, live) = match self.live {
             None => ([None; 3], None),
-            Some(lv) => {
-                let backs = [0, 1, 2].map(|d| self.pat_back(d, p));
-                (backs, (backs != [None; 3]).then_some(lv))
-            }
+            Some(lv) => { let b = [0, 1, 2].map(|d| self.pat_back(d, p)); (b, (b != [None; 3]).then_some(lv)) }
         };
-        let mut best_dep = before;
-        let mut best: Option<(TripIdx, usize, usize, Option<&'a TripLive>)> = None;
+        let (mut best_dep, mut best) = (before, None);
         let sched_day = |h: &mut PatDays, d: usize, shift: Secs, best_dep: &mut Secs, best: &mut Option<(TripIdx, usize, usize, Option<&'a TripLive>)>| -> bool {
-            let (col, trips, exact) = self.days.column(h, d, i);
-            let date = self.q.date + d as Date - 1;
-            let target = (t as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
-            let mut j = col.partition_point(|&x| x < target);
-            while j < col.len() && col[j] + shift < *best_dep && (!later(col[j] + shift, d, j) || (!exact && !self.tt.trip_active(trips[j], date))) {
-                j += 1;
-            }
-            if j < col.len() {
-                let dep = col[j] + shift;
-                if dep < *best_dep {
-                    *best_dep = dep;
-                    *best = Some((trips[j], d, j, None));
-                }
-                return true;
-            }
+            let ((col, trips, exact), date) = (self.days.column(h, d, i), self.q.date + d as Date - 1);
+            let mut j = col.partition_point(|&x| x < (t as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs);
+            while j < col.len() && col[j] + shift < *best_dep && (!later(col[j] + shift, d, j) || (!exact && !self.tt.trip_active(trips[j], date))) { j += 1; }
+            if j < col.len() { let dep = col[j] + shift; if dep < *best_dep { *best_dep = dep; *best = Some((trips[j], d, j, None)); } return true; }
             false
         };
         match live {
@@ -817,14 +624,11 @@ impl<'a> Engine<'a> {
                 }
             }
             Some(lv) => {
-                for d in 0..3usize {
-                    let shift = self.days.shift(d as i32 - 1);
-                    let date = self.q.date + d as Date - 1;
-                    let Some(back) = backs[d] else {
+                for (d, &back_opt) in backs.iter().enumerate() {
+                    let (shift, date) = (self.days.shift(d as i32 - 1), self.q.date + d as Date - 1);
+                    let Some(back) = back_opt else {
                         // No live trip on this date: the first scheduled one at or after `t`.
-                        if pmax + shift >= t && pmin + shift < best_dep {
-                            sched_day(h, d, shift, &mut best_dep, &mut best);
-                        }
+                        if pmax + shift >= t && pmin + shift < best_dep { sched_day(h, d, shift, &mut best_dep, &mut best); }
                         continue;
                     };
                     // Delays can reorder trips: start `back` earlier and compare live times until no later-scheduled trip can win.
@@ -832,21 +636,13 @@ impl<'a> Engine<'a> {
                     if pmax + shift < lo { continue; }
                     if pmin + shift >= best_dep.saturating_add(EARLY_SLACK) { break; }
                     let (col, trips, exact) = self.days.column(h, d, i);
-                    let target = (lo as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
-                    for j in col.partition_point(|&x| x < target)..col.len() {
+                    for j in col.partition_point(|&x| x < (lo as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs)..col.len() {
                         let sd = col[j] + shift;
                         if sd >= best_dep.saturating_add(EARLY_SLACK) { break; }
                         if !exact && !self.tt.trip_active(trips[j], date) { continue; }
                         let l = lv.trip(date, trips[j]);
-                        let ld = match l {
-                            Some(l) if l.is_skipped(i) => continue,
-                            Some(l) => sd + l.dep_delay_at(i),
-                            None => sd,
-                        };
-                        if ld >= t && ld < best_dep && later(ld, d, j) {
-                            best_dep = ld;
-                            best = Some((trips[j], d, j, l));
-                        }
+                        let ld = match l { Some(l) if l.is_skipped(i) => continue, Some(l) => sd + l.dep_delay_at(i), None => sd };
+                        if ld >= t && ld < best_dep && later(ld, d, j) { best_dep = ld; best = Some((trips[j], d, j, l)); }
                     }
                 }
             }
@@ -921,172 +717,107 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// A vehicle boarded as `cur` reaches `stop` (position `pos`) at `a` in round `k`
-    /// (caller checked `a + min_egress < target_best[k]`). Returns the stop's slot index (allocated if accepted).
+    /// Vehicle `cur` reaches `stop` (`pos`) at `a` in round `k` (caller checked `a + min_egress < target_best[k]`).
     #[inline]
     fn arrive_checked(&mut self, k: usize, stop: StopIdx, mut slot: u32, a: Secs, cur: &mut Cur<'a>, pos: usize) -> u32 {
         if slot != NONE {
-            let s = &mut *self.s;
-            let si = slot as usize;
+            let (s, si) = (&mut *self.s, slot as usize);
             let st = &mut s.hot[si].star_ride;
-            if st.stamp != self.ride_stamp {
-                *st = Star { v: s.lab[si][..=k].iter().map(|l| l.ride).min().unwrap(), stamp: self.ride_stamp };
-            }
-            if a >= st.v {
-                return slot;
-            }
+            if st.stamp != self.ride_stamp { *st = Star { v: s.lab[si][..=k].iter().map(|l| l.ride).min().unwrap(), stamp: self.ride_stamp }; }
+            if a >= st.v { return slot; }
         }
-        if self.lb.prune(stop, a, self.target_best[k]) {
-            return slot;
-        }
-        if slot == NONE {
-            slot = self.s.alloc_slot(stop);
-        }
+        if self.lb.prune(stop, a, self.target_best[k]) { return slot; }
+        if slot == NONE { slot = self.s.alloc_slot(stop); }
         let si = slot as usize;
         self.s.hot[si].star_ride = Star { v: a, stamp: self.ride_stamp };
         count!(8);
         let rec = self.rec(cur);
         let s = &mut *self.s;
-        s.lab[si][k].ride = a;
-        s.par[si].board[k] = rec;
-        s.par[si].pos[k] = pos as u16;
-        let f = &mut s.hot[si].sflags;
-        let fl = *f;
-        if fl & F_IMPROVED == 0 {
-            *f = fl | F_IMPROVED;
-            s.improved.push((stop, slot));
-        }
+        (s.lab[si][k].ride, s.par[si].board[k], s.par[si].pos[k]) = (a, rec, pos as u16);
+        let fl = s.hot[si].sflags;
+        if fl & F_IMPROVED == 0 { s.hot[si].sflags = fl | F_IMPROVED; s.improved.push((stop, slot)); }
         if fl & F_EGRESS != 0 {
             let at = a + s.egress[si];
-            if at < self.target_best[k] {
-                for t in &mut self.target_best[k..] {
-                    *t = (*t).min(at);
-                }
-                self.hits[k] = stop;
-            }
+            if at < self.target_best[k] { for t in &mut self.target_best[k..] { *t = (*t).min(at); } self.hits[k] = stop; }
         }
         slot
     }
 
-    /// Best `ready` label of slot `slot` over rounds `0..=k` in the running transfer phase.
+    /// Best `ready` label of `slot` over rounds `0..=k` in the running transfer phase.
     #[inline]
     fn ready_star(&mut self, k: usize, slot: u32) -> Secs {
-        let s = &mut *self.s;
-        let si = slot as usize;
+        let (s, si) = (&mut *self.s, slot as usize);
         let st = &mut s.hot[si].star_ready;
-        if st.stamp != self.ready_stamp {
-            *st = Star { v: s.lab[si][..=k].iter().map(|l| l.ready).min().unwrap(), stamp: self.ready_stamp };
-        }
+        if st.stamp != self.ready_stamp { *st = Star { v: s.lab[si][..=k].iter().map(|l| l.ready).min().unwrap(), stamp: self.ready_stamp }; }
         st.v
     }
 
-    /// Boarding at `to` becomes possible at `cand` after `k` rides, coming
-    /// from `from`. `best` is `ready_star(k, to_slot)` (or `INF` if untouched).
+    /// Boarding at `to` becomes possible at `cand` after `k` rides, coming from `from` (`best` = prior `ready_star`).
     #[inline]
     fn set_ready(&mut self, k: usize, to: StopIdx, mut to_slot: u32, cand: Secs, from: StopIdx, best: Secs) {
-        if cand >= best || cand.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(to, cand, self.target_best[k + 1]) {
-            return;
-        }
+        if cand >= best || cand.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(to, cand, self.target_best[k + 1]) { return; }
         count!(10);
-        if to_slot == NONE {
-            to_slot = self.s.alloc_slot(to);
-        }
-        let ti = to_slot as usize;
-        let s = &mut *self.s;
-        s.hot[ti].star_ready = Star { v: cand, stamp: self.ready_stamp };
-        s.lab[ti][k].ready = cand;
-        s.par[ti].from[k] = from;
-        let f = &mut s.hot[ti].sflags;
-        let fl = *f;
+        if to_slot == NONE { to_slot = self.s.alloc_slot(to); }
+        let (ti, s) = (to_slot as usize, &mut *self.s);
+        (s.hot[ti].star_ready, s.lab[ti][k].ready, s.par[ti].from[k]) = (Star { v: cand, stamp: self.ready_stamp }, cand, from);
+        let fl = s.hot[ti].sflags;
         if fl & F_MARKED == 0 {
-            *f = fl | F_MARKED;
+            s.hot[ti].sflags = fl | F_MARKED;
             *s.sflags.get_mut(to, 0) |= F_MARKED;
             s.marked.push((to, to_slot));
-            // First improvement in this phase: `best` is still the value from
-            // before it, i.e. what earlier iterations and lower rounds had.
             s.hot[ti].bound = best;
         }
     }
 
     /// Ride `cur` from position `from` to the end of the trip and on into its continuations.
     fn ride(&mut self, k: usize, cur: &mut Cur<'a>, from: usize) {
-        let pat = &self.patterns[self.trips[cur.trip as usize].pattern as usize];
-        if pat.marks & PATTERN_INLAND != 0 {
-            return self.ride_inland(k, cur, from);
-        }
+        let pi = self.trips[cur.trip as usize].pattern;
+        let pat = &self.patterns[pi as usize];
+        if pat.marks & PATTERN_INLAND != 0 { return self.ride_inland(k, cur, from); }
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
-        let stops = &self.pattern_stops[off..off + n];
-        let flags = &self.pattern_flags[off..off + n];
-        let times = self.times;
-        let guar = self.rt.guar.has_pat(self.trips[cur.trip as usize].pattern);
+        let (stops, flags, times, guar) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times, self.rt.guar.has_pat(pi));
         count!(7, n - from - 1);
         for i in from + 1..n {
-            let s = stops[i];
-            let sf = self.s.sflags.get(s);
-            let mut slot = NONE;
-            let mut loaded = false;
+            let (s, sf, mut slot, mut loaded) = (stops[i], self.s.sflags.get(stops[i]), NONE, false);
             if flags[i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) {
                 let a = cur.arr(times, i);
                 if a.saturating_add(self.min_egress) < self.target_best[k] {
-                    if sf & F_SLOT != 0 {
-                        slot = self.s.stop_slot.get(s);
-                        loaded = true;
-                    }
+                    if sf & F_SLOT != 0 { slot = self.s.stop_slot.get(s); loaded = true; }
                     slot = self.arrive_checked(k, s, slot, a, cur, i);
-                    if slot != NONE {
-                        loaded = true;
-                    }
+                    loaded |= slot != NONE;
                 }
-                if guar && self.rt.guar.has_from_stop(s) {
-                    self.guar_at(k, cur, i, s, a);
-                }
+                if guar && self.rt.guar.has_from_stop(s) { self.guar_at(k, cur, i, s, a); }
             }
             if k >= 2 && sf & F_ACCESS != 0 {
                 let sl = if loaded { slot } else { self.s.stop_slot.get(s) };
-                if sl != NONE && self.walkable(sl, flags[i], cur, i, n) {
-                    return;
-                }
+                if sl != NONE && self.walkable(sl, flags[i], cur, i, n) { return; }
             }
         }
         self.follow(k, cur);
     }
 
-    /// [`Self::ride`] in a pattern with inland calls: the traveller does not get off where the call's number is
-    /// the one they got on with.
+    /// [`Self::ride`] in a pattern with inland calls: do not alight at a call sharing the boarding code when foreign.
     #[inline(never)]
     fn ride_inland(&mut self, k: usize, cur: &mut Cur<'a>, from: usize) {
-        let pat = &self.patterns[self.trips[cur.trip as usize].pattern as usize];
+        let pi = self.trips[cur.trip as usize].pattern;
+        let pat = &self.patterns[pi as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
-        let stops = &self.pattern_stops[off..off + n];
-        let flags = &self.pattern_flags[off..off + n];
-        let times = self.times;
-        let guar = self.rt.guar.has_pat(self.trips[cur.trip as usize].pattern);
+        let (stops, flags, times, guar) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times, self.rt.guar.has_pat(pi));
         if cur.prev == NONE && !cur.onboard {
-            // boarded here (not stayed seated into: that keeps what it had; nor found in the vehicle, where nobody
-            // knows: that ride is not judged)
             cur.code = inland_of(flags[from]);
             cur.foreign = self.rt.trip_foreign_to(cur.trip, cur.code);
         }
         count!(7, n - from - 1);
         for i in from + 1..n {
-            let s = stops[i];
-            let sf = self.s.sflags.get(s);
-            let mut slot = self.s.stop_slot.get(s);
-            if flags[i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) && !inland_refuses(cur.code, cur.foreign, flags[i]) {
+            let (s, f) = (stops[i], flags[i]);
+            let (sf, mut slot) = (self.s.sflags.get(s), self.s.stop_slot.get(s));
+            if f & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) && !inland_refuses(cur.code, cur.foreign, f) {
                 let a = cur.arr(times, i);
-                if a.saturating_add(self.min_egress) < self.target_best[k] {
-                    slot = self.arrive_checked(k, s, slot, a, cur, i);
-                }
-                if guar && self.rt.guar.has_from_stop(s) {
-                    self.guar_at(k, cur, i, s, a);
-                }
+                if a.saturating_add(self.min_egress) < self.target_best[k] { slot = self.arrive_checked(k, s, slot, a, cur, i); }
+                if guar && self.rt.guar.has_from_stop(s) { self.guar_at(k, cur, i, s, a); }
             }
-            // (the traveller who walks here and boards has this call's number: they may get off wherever this
-            // one may if it is the same, or none)
-            let x = inland_of(flags[i]);
-            if k >= 2 && sf & F_ACCESS != 0 && slot != NONE && (x == 0 || x == cur.code) && self.walkable(slot, flags[i], cur, i, n) {
-                return;
-            }
+            let x = inland_of(f);
+            if k >= 2 && sf & F_ACCESS != 0 && slot != NONE && (x == 0 || x == cur.code) && self.walkable(slot, f, cur, i, n) { return; }
         }
         self.follow(k, cur);
     }
@@ -1155,22 +886,11 @@ impl<'a> Engine<'a> {
             if b_dep0 < cur.arr(&tt.times, n - 1) {
                 continue;
             }
-            // Staying seated is one seated ride: it keeps the number it boarded with, and has ridden this trip too.
-            let code = cur.code;
-            let foreign = cur.foreign || self.rt.trip_foreign_to(b, code);
-            // A continuation trip is ridden from its first stop whoever feeds
-            // it, so once per trip instance and round is enough: once without
-            // a number; else once with each number and foreignness while none
-            // has been without (and not foreign where it was without).
+            // Staying seated keeps the boarding code and accumulates foreignness; deduplicate per `(trip, day, code, foreign)` and round.
+            let (code, foreign) = (cur.code, cur.foreign || self.rt.trip_foreign_to(b, cur.code));
             let done = |m: Option<&u8>| m.is_some_and(|&d| d as usize <= k);
-            if done(self.s.cont_done.get(&(b, day))) || (code != 0 && (done(self.s.cont_inland.get(&(b, day, code, false))) || done(self.s.cont_inland.get(&(b, day, code, foreign))))) {
-                continue;
-            }
-            if code == 0 {
-                self.s.cont_done.insert((b, day), k as u8);
-            } else {
-                self.s.cont_inland.insert((b, day, code, foreign), k as u8);
-            }
+            if done(self.s.cont_done.get(&(b, day))) || (code != 0 && (done(self.s.cont_inland.get(&(b, day, code, false))) || done(self.s.cont_inland.get(&(b, day, code, foreign))))) { continue; }
+            if code == 0 { self.s.cont_done.insert((b, day), k as u8); } else { self.s.cont_inland.insert((b, day, code, foreign), k as u8); }
             let prev = self.rec(cur);
             let shift = self.days.shift(day as i32);
             let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false, code, foreign, via: NONE };
@@ -1203,43 +923,27 @@ impl<'a> Engine<'a> {
     #[inline(never)]
     fn scan_pattern(&mut self, k: usize, p: PatternIdx, start: usize) {
         let guar = self.rt.guar.has_pat(p);
-        if guar {
-            self.scan_guar_trips(k, p, start);
-        }
+        if guar { self.scan_guar_trips(k, p, start); }
         let pat = &self.patterns[p as usize];
-        if pat.marks & PATTERN_INLAND != 0 {
-            return self.scan_inland(k, p, start);
-        }
+        if pat.marks & PATTERN_INLAND != 0 { return self.scan_inland(k, p, start); }
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
-        let stops = &self.pattern_stops[off..off + n];
-        let flags = &self.pattern_flags[off..off + n];
-        let times = self.times;
-        let mut h = self.days.pat(p);
-        let has_live = self.live.is_some();
+        let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
+        let (mut h, has_live) = (self.days.pat(p), self.live.is_some());
         let plain = !h.wraps() && (!has_live || (0..3).all(|d| self.pat_back(d, p).is_none()));
-        count!(3);
-        count!(4, n - start);
+        count!(3); count!(4, n - start);
         let mut i = start;
         'outer: while i < n {
             // Phase A: not boarded yet — skip straight to the first boardable marked stop.
             let mut c = loop {
-                if i + 1 >= n {
-                    return;
-                }
-                let s = stops[i];
-                let f = flags[i];
+                if i + 1 >= n { return; }
+                let (s, f) = (stops[i], flags[i]);
                 if f & FLAG_NO_PICKUP == 0 && self.s.sflags.get(s) & F_MARKED != 0 {
                     let si = self.s.stop_slot.get(s) as usize;
-                    let r = self.s.lab[si][k - 1].ready;
-                    let upper = self.s.hot[si].bound;
+                    let (r, upper) = (self.s.lab[si][k - 1].ready, self.s.hot[si].bound);
                     if r < upper {
                         if let Some(nc) = self.earliest(&mut h, p, i, r, upper) {
-                            count!(6);
-                            if has_live {
-                                self.ride_alternatives(k, &mut h, p, i, &nc, upper);
-                            }
-                            i += 1;
-                            break nc;
+                            count!(6); if has_live { self.ride_alternatives(k, &mut h, p, i, &nc, upper); }
+                            i += 1; break nc;
                         }
                     }
                 }
@@ -1247,132 +951,78 @@ impl<'a> Engine<'a> {
             };
             // Phase B: boarded on `c` — no `Option` discriminant checks.
             while i < n {
-                let s = stops[i];
-                let f = flags[i];
-                let sf = self.s.sflags.get(s);
-                let mut slot = NONE;
-                let mut loaded = false;
+                let (s, f) = (stops[i], flags[i]);
+                let (sf, mut slot, mut loaded) = (self.s.sflags.get(s), NONE, false);
                 if f & FLAG_NO_DROPOFF == 0 && (!has_live || !c.skipped(i)) {
                     let a = if has_live { c.arr(times, i) } else { times[c.base + 2 * i] + c.t0 };
                     if a.saturating_add(self.min_egress) < self.target_best[k] {
-                        if sf & F_SLOT != 0 {
-                            slot = self.s.stop_slot.get(s);
-                            loaded = true;
-                        }
-                        slot = self.arrive_checked(k, s, slot, a, &mut c, i);
-                        if slot != NONE {
-                            loaded = true;
-                        }
+                        if sf & F_SLOT != 0 { slot = self.s.stop_slot.get(s); loaded = true; }
+                        slot = self.arrive_checked(k, s, slot, a, &mut c, i); loaded |= slot != NONE;
                     }
-                    if guar && self.rt.guar.has_from_stop(s) {
-                        self.guar_at(k, &mut c, i, s, a);
-                    }
+                    if guar && self.rt.guar.has_from_stop(s) { self.guar_at(k, &mut c, i, s, a); }
                 }
                 if k >= 2 && sf & F_ACCESS != 0 {
                     let sl = if loaded { slot } else { self.s.stop_slot.get(s) };
-                    if sl != NONE && self.walkable(sl, f, &c, i, n) {
-                        // Dropped `c` (walkable): re-evaluate stop `i` for boarding in Phase A.
-                        continue 'outer;
-                    }
+                    if sl != NONE && self.walkable(sl, f, &c, i, n) { continue 'outer; }
                 }
                 if i + 1 < n && sf & F_MARKED != 0 && f & FLAG_NO_PICKUP == 0 {
                     let si = if loaded { slot } else { self.s.stop_slot.get(s) } as usize;
-                    let r = self.s.lab[si][k - 1].ready;
-                    let cd = if has_live { c.dep(times, i) } else { times[c.base + 2 * i + 1] + c.t0 };
+                    let (r, cd) = (self.s.lab[si][k - 1].ready, if has_live { c.dep(times, i) } else { times[c.base + 2 * i + 1] + c.t0 });
                     let upper = self.s.hot[si].bound.min(cd);
-                    if r < upper {
-                        // With a vehicle already boarded, an earlier one can only be
-                        // caught here if its predecessor leaves at or after `r`.
-                        let worth = if plain && c.slot != NONE { self.prev_dep_ge(&mut h, i, &c, r) } else { true };
-                        if worth {
-                            if let Some(nc) = self.earliest(&mut h, p, i, r, upper) {
-                                // The trip we leave may still continue somewhere useful.
-                                self.follow(k, &mut c);
-                                count!(6);
-                                if has_live {
-                                    self.ride_alternatives(k, &mut h, p, i, &nc, self.s.hot[si].bound);
-                                }
-                                c = nc;
-                            }
+                    if r < upper && (!(plain && c.slot != NONE) || self.prev_dep_ge(&mut h, i, &c, r)) {
+                        if let Some(nc) = self.earliest(&mut h, p, i, r, upper) {
+                            self.follow(k, &mut c); count!(6);
+                            if has_live { self.ride_alternatives(k, &mut h, p, i, &nc, self.s.hot[si].bound); }
+                            c = nc;
                         }
                     }
                 }
                 i += 1;
             }
-            self.follow(k, &mut c);
-            return;
+            self.follow(k, &mut c); return;
         }
     }
 
     /// Drop rides in `on` whose traveller could have walked here from the origin and boarded (`walkable`).
-    #[inline]
+    #[inline] #[allow(clippy::too_many_arguments)]
     fn drop_walkable(&self, k: usize, sf: u8, s: StopIdx, slot: Option<u32>, f: u8, i: usize, n: usize, on: &mut OnBuf<'a>) {
         if k >= 2 && sf & F_ACCESS != 0 {
             let sl = slot.unwrap_or_else(|| self.s.stop_slot.get(s));
-            if sl != NONE {
-                let x = inland_of(f);
-                on.retain(|c| !((x == 0 || x == c.code) && self.walkable(sl, f, c, i, n)));
-            }
+            if sl != NONE { let x = inland_of(f); on.retain(|c| !((x == 0 || x == c.code) && self.walkable(sl, f, c, i, n))); }
         }
     }
 
-    /// [`Self::scan_pattern`] for a pattern with inland calls (see the module's docs, "Rides inside a region").
-    ///
-    /// `on`: the vehicles travellers are in, by departure from the stop the scan is at. Each has another inland
-    /// number, and none comes after one without a number: that one may get off wherever a later one may, and
-    /// sooner. With no numbered call ahead of the first boarding this is the one vehicle of `scan_pattern`.
+    /// [`Self::scan_pattern`] for a pattern with inland calls (module docs, "Rides inside a region").
     #[inline(never)]
     fn scan_inland(&mut self, k: usize, p: PatternIdx, start: usize) {
-        let guar = self.rt.guar.has_pat(p);
-        let pat = &self.patterns[p as usize];
+        let (guar, pat) = (self.rt.guar.has_pat(p), &self.patterns[p as usize]);
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
-        let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
-        let mut h = self.days.pat(p);
-        let has_live = self.live.is_some();
-        count!(3);
-        count!(4, n - start);
-        let mut on = OnBuf::new();
+        let (stops, flags, times, mut h, has_live, mut on) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times, self.days.pat(p), self.live.is_some(), OnBuf::new());
+        count!(3); count!(4, n - start);
         for i in start..n {
             let (s, f) = (stops[i], flags[i]);
-            let (sf, x) = (self.s.sflags.get(s), inland_of(f));
-            let mut slot = self.s.stop_slot.get(s);
-            // Getting off: everyone who may, here.
+            let (sf, x, mut slot) = (self.s.sflags.get(s), inland_of(f), self.s.stop_slot.get(s));
             if f & FLAG_NO_DROPOFF == 0 {
                 for j in 0..on.len {
                     let mut c = on.as_slice()[j];
                     if inland_refuses(c.code, c.foreign, f) || c.skipped(i) { continue; }
                     let a = c.arr(times, i);
-                    if a.saturating_add(self.min_egress) < self.target_best[k] {
-                        slot = self.arrive_checked(k, s, slot, a, &mut c, i);
-                    }
+                    if a.saturating_add(self.min_egress) < self.target_best[k] { slot = self.arrive_checked(k, s, slot, a, &mut c, i); }
                     if guar && self.rt.guar.has_from_stop(s) { self.guar_at(k, &mut c, i, s, a); }
                     on.as_mut_slice()[j] = c;
                 }
             }
             self.drop_walkable(k, sf, s, Some(slot), f, i, n, &mut on);
-            // Getting on: whoever boards here has this call's number.
             if i + 1 < n && sf & F_MARKED != 0 && f & FLAG_NO_PICKUP == 0 {
-                let si = slot as usize;
-                let (r, bound) = (self.s.lab[si][k - 1].ready, self.s.hot[si].bound);
-                // No use boarding a vehicle that leaves no earlier than one whose travellers may get off wherever
-                // this call's may: one boarded with the same number, or with none.
+                let (r, bound) = (self.s.lab[slot as usize][k - 1].ready, self.s.hot[slot as usize].bound);
                 let upper = on.as_slice().iter().filter(|c| c.code == 0 || c.code == x).map(|c| c.dep(times, i)).fold(bound, Secs::min);
                 if r < upper {
                     if let Some(mut nc) = self.earliest(&mut h, p, i, r, upper) {
-                        count!(6);
-                        nc.code = x;
-                        nc.foreign = self.rt.trip_foreign_to(nc.trip, x);
+                        count!(6); (nc.code, nc.foreign) = (x, self.rt.trip_foreign_to(nc.trip, x));
                         if has_live { self.ride_alternatives(k, &mut h, p, i, &nc, bound); }
-                        // It stands for every vehicle that leaves no earlier and lets off nowhere it does not.
-                        let nd = nc.dep(times, i);
-                        let mut j = 0;
+                        let (nd, mut j) = (nc.dep(times, i), 0);
                         while j < on.len {
-                            if (x == 0 || on.as_slice()[j].code == x) && on.as_slice()[j].dep(times, i) >= nd {
-                                let mut gone = on.remove(j);
-                                self.follow(k, &mut gone);
-                            } else {
-                                j += 1;
-                            }
+                            if (x == 0 || on.as_slice()[j].code == x) && on.as_slice()[j].dep(times, i) >= nd { let mut gone = on.remove(j); self.follow(k, &mut gone); } else { j += 1; }
                         }
                         let at = on.as_slice().iter().position(|c| c.dep(times, i) > nd).unwrap_or(on.len);
                         on.insert(at, nc);
@@ -1380,47 +1030,34 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        for j in 0..on.len {
-            let mut c = on.as_slice()[j];
-            self.follow(k, &mut c);
-        }
+        for j in 0..on.len { let mut c = on.as_slice()[j]; self.follow(k, &mut c); }
     }
 
-    /// The guaranteed connections from stop `s` (`Timetable::guarantees[range]`).
-    #[inline]
-    fn guar_range(&self, s: StopIdx) -> std::ops::Range<usize> {
+    /// Guaranteed connections from `s` (`Timetable::guarantees[range]`).
+    #[inline] fn guar_range(&self, s: StopIdx) -> std::ops::Range<usize> {
         let g = self.tt.guarantees.as_slice();
         g.partition_point(|x| x.from_stop < s)..g.partition_point(|x| x.from_stop <= s)
     }
 
-    /// The traveller in `cur` (round `k`) may get off at position `i` (stop `s`) at `a`: keep the guaranteed
-    /// connections there that name its trip or line, for round `k + 1`. Pruned on `a` itself: no margin follows.
+    /// Collect Trip/Line-scoped guaranteed connections at `(s, i, a)` in round `k` for round `k + 1`.
     #[inline(never)]
     fn guar_at(&mut self, k: usize, cur: &mut Cur<'a>, i: usize, s: StopIdx, a: Secs) {
         if k >= self.rounds || !self.rt.guar.has_from_stop(s) { return; }
         let r = self.guar_range(s);
         if r.is_empty() || a.saturating_add(self.min_egress) >= self.target_best[k + 1] { return; }
-        let (tt, trip, line) = (self.tt, cur.trip, self.patterns[self.trips[cur.trip as usize].pattern as usize].line);
-        let gs = &tt.guarantees[r.clone()];
+        let (gs, trip, line) = (&self.tt.guarantees[r.clone()], cur.trip, self.patterns[self.trips[cur.trip as usize].pattern as usize].line);
         let named = |g: &Guarantee| match g.from_scope { GuaranteeScope::Trip => g.from == trip, GuaranteeScope::Line => g.from == line, GuaranteeScope::Stop => false };
         if !gs.iter().any(named) || self.lb.prune(s, a, self.target_best[k + 1]) { return; }
-        for (gi, g) in r.zip(gs) {
-            if named(g) { let rec = self.rec(cur); self.s.pend.push(Pend { g: gi as u32, rec, arr: a, pos: i as u16 }); }
-        }
+        for (gi, g) in r.zip(gs) { if named(g) { let rec = self.rec(cur); self.s.pend.push(Pend { g: gi as u32, rec, arr: a, pos: i as u16 }); } }
     }
 
-    /// The trips of pattern `p` that rows name as A, in round `k`: the scan lets the earliest vehicle stand for
-    /// the later ones, which a row naming a later one does not. Each is boarded where it first can be from a
-    /// marked stop, and again where whoever boards may get off somewhere the earlier boarding may not (another
-    /// inland number: as `scan_inland`), and its guaranteed connections are kept (`guar_at`) at every stop after.
+    /// Evaluate Trip-scoped guaranteed feeder trips of pattern `p` that an earlier trip in `scan_pattern` would shadow.
     #[inline(never)]
     fn scan_guar_trips(&mut self, k: usize, p: PatternIdx, start: usize) {
         let rt: &'a Router = self.rt;
         let Some(list) = rt.guar.trips.get(&p) else { return };
-        let pat = &self.patterns[p as usize];
-        let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
-        let (stops, flags, inland, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], pat.marks & PATTERN_INLAND != 0, self.times);
-        let mut on = OnBuf::new();
+        let (off, n, inland) = { let pat = &self.patterns[p as usize]; (pat.stops_off as usize, pat.n_stops as usize, pat.marks & PATTERN_INLAND != 0) };
+        let (stops, flags, times, mut on) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times, OnBuf::new());
         for &t in list.iter() {
             for day in -1i8..=1 {
                 if !self.tt.trip_active(t, self.q.date + day as Date) { continue; }
@@ -1431,56 +1068,39 @@ impl<'a> Engine<'a> {
                     if f & FLAG_NO_DROPOFF == 0 && rt.guar.has_from_stop(s) {
                         for j in 0..on.len {
                             let mut c = on.as_slice()[j];
-                            if !c.skipped(i) && !inland_refuses(c.code, c.foreign, f) {
-                                let a = c.arr(times, i);
-                                self.guar_at(k, &mut c, i, s, a);
-                                on.as_mut_slice()[j] = c;
-                            }
+                            if !c.skipped(i) && !inland_refuses(c.code, c.foreign, f) { let a = c.arr(times, i); self.guar_at(k, &mut c, i, s, a); on.as_mut_slice()[j] = c; }
                         }
                     }
                     self.drop_walkable(k, sf, s, None, f, i, n, &mut on);
                     let code = if inland { inland_of(f) } else { 0 };
                     if i + 1 < n && f & FLAG_NO_PICKUP == 0 && sf & F_MARKED != 0 && !on.as_slice().iter().any(|c| c.code == 0 || c.code == code) {
-                        let mut c = self.inst(t, day, i as u16);
-                        let si = self.s.stop_slot.get(s) as usize;
-                        if !c.skipped(i) && c.dep(times, i) >= self.s.lab[si][k - 1].ready {
-                            c.code = code;
-                            c.foreign = rt.trip_foreign_to(t, code);
-                            on.push(c);
-                        }
+                        let (mut c, si) = (self.inst(t, day, i as u16), self.s.stop_slot.get(s) as usize);
+                        if !c.skipped(i) && c.dep(times, i) >= self.s.lab[si][k - 1].ready { (c.code, c.foreign) = (code, rt.trip_foreign_to(t, code)); on.push(c); }
                     }
                 }
             }
         }
     }
 
-    /// Start of round `k`: board the vehicles the guaranteed connections of round `k - 1` reach (`Scratch::pend`).
+    /// Start of round `k`: board vehicles reached by guaranteed connections of round `k - 1` (`Scratch::pend`).
     #[inline(never)]
     fn ride_guarantees(&mut self, k: usize) {
         if self.s.pend.is_empty() { return; }
         let (mut pend, tt, modes) = (std::mem::take(&mut self.s.pend), self.tt, self.q.modes);
         for p in &pend {
             let g = tt.guarantees[p.g as usize];
-            let (walk, var_m, fix_s) = if (g.from_scope == GuaranteeScope::Trip && g.to_scope == GuaranteeScope::Trip) || g.from_stop == g.to_stop {
-                (0, 0, 0)
-            } else {
+            let (walk, var_m, fix_s) = if (g.from_scope == GuaranteeScope::Trip && g.to_scope == GuaranteeScope::Trip) || g.from_stop == g.to_stop { (0, 0, 0) } else {
                 let Some((v, f)) = self.fp.and_then(|fp| fp.get(g.from_stop, g.to_stop)) else { continue };
-                let w = ceil_walk_secs(v, f, self.speed);
-                if w > self.q.max_walk { continue; }
-                (w, v, f)
+                let w = ceil_walk_secs(v, f, self.speed); if w > self.q.max_walk { continue; } (w, v, f)
             };
             let t = p.arr + walk;
             if t.saturating_add(self.min_egress) >= self.target_best[k] { continue; }
             let (mut link, ab) = (NONE, (p, g.from_stop, walk, var_m, fix_s));
-            if g.to_scope == GuaranteeScope::Trip {
-                if let Some(c) = self.guar_trip(g.to, g.to_stop, t, p.arr) { self.board_guar(k, &mut link, ab, c); }
-                continue;
-            }
+            if g.to_scope == GuaranteeScope::Trip { if let Some(c) = self.guar_trip(g.to, g.to_stop, t, p.arr) { self.board_guar(k, &mut link, ab, c); } continue; }
             for &Boardable { pattern: bp, pos, mode } in self.days.ix.static_boardable(g.to_stop) {
                 if mode & modes == 0 || !self.days.pat_active_any(bp) || (g.to_scope == GuaranteeScope::Line && self.patterns[bp as usize].line != g.to) { continue; }
                 let (mut h, i) = (self.days.pat(bp), pos as usize);
                 let Some(mut c) = self.earliest(&mut h, bp, i, t, INF) else { continue };
-                // (as `ride_alternatives`: the following vehicles too while this one leaves out a stop further on)
                 for n in 0..5 {
                     let next = (n < 4 && Self::skips_after(&c, i)).then(|| self.next_after(&mut h, bp, i, &c, INF)).flatten();
                     self.board_guar(k, &mut link, ab, c);
@@ -1488,48 +1108,33 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        pend.clear();
-        if self.s.pend.is_empty() { self.s.pend = pend; }
+        pend.clear(); if self.s.pend.is_empty() { self.s.pend = pend; }
     }
 
-    /// Trip `b` as a guaranteed connection at stop `to` for a traveller there at `t`, who arrived at `arr`: on the
-    /// service date (of those the search reaches) whose scheduled departure from `to` is nearest `arr`, from the
-    /// first position at `to` where it takes passengers and leaves at or after `t` (live).
+    /// Nearest-service-day boardable instance of trip `b` at `to` leaving at/after `t` (live) relative to arrival `arr`.
     fn guar_trip(&self, b: TripIdx, to: StopIdx, t: Secs, arr: Secs) -> Option<Cur<'a>> {
-        let tt = self.tt;
-        if self.q.modes & tt.trip_line(b).mode.bit() == 0 { return None; }
-        let pat = &self.patterns[self.trips[b as usize].pattern as usize];
-        let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
+        if self.q.modes & self.tt.trip_line(b).mode.bit() == 0 { return None; }
+        let (off, n) = { let pat = &self.patterns[self.trips[b as usize].pattern as usize]; (pat.stops_off as usize, pat.n_stops as usize) };
         let (stops, flags) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n]);
-        let j0 = stops.iter().position(|&s| s == to)?;
-        let TripTimes { off: base, start } = self.trip_times[b as usize];
+        let (j0, TripTimes { off: base, start }) = (stops.iter().position(|&s| s == to)?, self.trip_times[b as usize]);
         let sched = self.times[base as usize + 2 * j0 + 1] + start;
-        let best_day = (-(MAX_DAY as i32)..=MAX_DAY as i32)
-            .filter(|&d| tt.trip_active(b, self.q.date + d))
+        let best_day = (-(MAX_DAY as i32)..=MAX_DAY as i32).filter(|&d| self.tt.trip_active(b, self.q.date + d))
             .min_by_key(|&d| (sched as i64 + self.days.shift(d) as i64 - arr as i64).abs())? as i8;
         let mut c = self.inst(b, best_day, 0);
         c.pos = (j0..n - 1).find(|&j| stops[j] == to && flags[j] & FLAG_NO_PICKUP == 0 && !c.skipped(j) && c.dep(self.times, j) >= t)? as u16;
         Some(c)
     }
 
-    /// Ride `c` in round `k` as the guaranteed connection `ab` (pending row, A's stop, walk, footpath) makes it,
-    /// unless that vehicle was boarded so in this round or a lower one already.
+    /// Ride `c` in round `k` via guaranteed connection `ab`, deduplicated by `(trip, day, pos)` across rounds.
     fn board_guar(&mut self, k: usize, link: &mut u32, ab: (&Pend, StopIdx, Secs, u16, u16), mut c: Cur<'a>) {
         let ((p, from, walk, var_m, fix_s), key) = (ab, (c.trip, c.day, c.pos));
         if self.s.guar_done.get(&key).is_some_and(|&r| r as usize <= k) { return; }
         self.s.guar_done.insert(key, k as u8);
-        if *link == NONE {
-            *link = self.s.links.len() as u32;
-            self.s.links.push(Link { rec: p.rec, from, walk, pos: p.pos, var_m, fix_s });
-        }
-        c.via = *link;
-        let pos = c.pos as usize;
-        self.ride(k, &mut c, pos);
+        if *link == NONE { *link = self.s.links.len() as u32; self.s.links.push(Link { rec: p.rec, from, walk, pos: p.pos, var_m, fix_s }); }
+        c.via = *link; let pos = c.pos as usize; self.ride(k, &mut c, pos);
     }
 
-    /// `transfers` at stop `s` (slot `slot`), reached in round `k` at `ride`: its guaranteed connections that
-    /// name no vehicle as A. To a stop they set the `ready` label with the walk alone; to a trip or line they
-    /// are kept for round `k + 1` from the ride the label has now.
+    /// Stop-scoped guaranteed connections from `(s, slot)` at `ride` in round `k` (Stop->Stop relaxes `ready`, else queues `pend`).
     #[inline(never)]
     fn guar_stop(&mut self, k: usize, s: StopIdx, slot: u32, ride: Secs) {
         if ride.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(s, ride, self.target_best[k + 1]) { return; }
@@ -1537,16 +1142,11 @@ impl<'a> Engine<'a> {
         for gi in self.guar_range(s) {
             let g = tt.guarantees[gi];
             if g.from_scope != GuaranteeScope::Stop { continue; }
-            if g.to_scope != GuaranteeScope::Stop {
-                self.s.pend.push(Pend { g: gi as u32, rec: self.s.par[si].board[k], arr: ride, pos: self.s.par[si].pos[k] });
-                continue;
-            }
+            if g.to_scope != GuaranteeScope::Stop { self.s.pend.push(Pend { g: gi as u32, rec: self.s.par[si].board[k], arr: ride, pos: self.s.par[si].pos[k] }); continue; }
             let to = g.to_stop;
             let w = if to == s { 0 } else {
                 let Some((v, f)) = self.fp.and_then(|fp| fp.get(s, to)) else { continue };
-                let w = ceil_walk_secs(v, f, self.speed);
-                if w > self.q.max_walk { continue; }
-                w
+                let w = ceil_walk_secs(v, f, self.speed); if w > self.q.max_walk { continue; } w
             };
             let to_slot = self.s.stop_slot.get(to);
             let best = if to_slot != NONE { self.ready_star(k, to_slot) } else { INF };
@@ -1556,92 +1156,49 @@ impl<'a> Engine<'a> {
 
     #[inline(never)]
     fn scan_round(&mut self, k: usize) {
-        #[inline(always)]
-        fn enqueue(qpos: &mut PatPos, queue: &mut Vec<PatternIdx>, p: PatternIdx, pos: u16) {
-            let qp = qpos.get_mut(p, u16::MAX);
-            if *qp == u16::MAX {
-                queue.push(p);
-                *qp = pos;
-            } else if pos < *qp {
-                *qp = pos;
-            }
+        #[inline(always)] fn enqueue(qpos: &mut PatPos, queue: &mut Vec<PatternIdx>, p: PatternIdx, pos: u16) {
+            let qp = qpos.get_mut(p, u16::MAX); if *qp == u16::MAX { queue.push(p); *qp = pos; } else if pos < *qp { *qp = pos; }
         }
-        #[inline(always)]
-        fn enqueue_deps(deps: &[u32], shift: Secs, hi_t: Secs, board: &[Boardable], qpos: &mut PatPos, queue: &mut Vec<PatternIdx>, mut ok: impl FnMut(Boardable) -> bool) {
-            for &x in deps {
-                if (x >> ENT_BITS) as Secs + shift >= hi_t {
-                    break;
-                }
-                let b = board[(x & ENT_MASK) as usize];
-                if ok(b) {
-                    count!(2);
-                    enqueue(qpos, queue, b.pattern, b.pos);
-                }
-            }
+        #[inline(always)] fn enqueue_deps(deps: &[u32], shift: Secs, hi_t: Secs, board: &[Boardable], qpos: &mut PatPos, queue: &mut Vec<PatternIdx>, mut ok: impl FnMut(Boardable) -> bool) {
+            for &x in deps { if (x >> ENT_BITS) as Secs + shift >= hi_t { break; } let b = board[(x & ENT_MASK) as usize]; if ok(b) { count!(2); enqueue(qpos, queue, b.pattern, b.pos); } }
         }
-        #[inline(always)]
-        fn enqueue_board(board: &[Boardable], qpos: &mut PatPos, queue: &mut Vec<PatternIdx>, mut ok: impl FnMut(Boardable) -> bool) {
-            count!(2, board.len());
-            for &b in board {
-                if ok(b) {
-                    enqueue(qpos, queue, b.pattern, b.pos);
-                }
-            }
+        #[inline(always)] fn enqueue_board(board: &[Boardable], qpos: &mut PatPos, queue: &mut Vec<PatternIdx>, mut ok: impl FnMut(Boardable) -> bool) {
+            count!(2, board.len()); for &b in board { if ok(b) { enqueue(qpos, queue, b.pattern, b.pos); } }
         }
 
-        self.ride_stamp = self.next_stamp();
-        self.ride_guarantees(k);
-        let marked = std::mem::take(&mut self.s.marked);
-        let mut queue = std::mem::take(&mut self.s.queue);
-        let modes = self.q.modes;
-        let all_modes = (modes & crate::ALL_MODES) == crate::ALL_MODES;
+        self.ride_stamp = self.next_stamp(); self.ride_guarantees(k);
+        let (mut marked, mut queue, modes, days, has_live) = (std::mem::take(&mut self.s.marked), std::mem::take(&mut self.s.queue), self.q.modes, self.days, self.live.is_some());
+        let (all_modes, ix) = ((modes & crate::ALL_MODES) == crate::ALL_MODES, days.ix);
         count!(11, marked.len());
-        let days = self.days;
-        let ix = days.ix;
         let (stop_span, stop_v0, stop_var_off, stop_vars, stop_var_board, stop_var_sd) = (
             ix.stop_span.as_slice(), ix.stop_v0.as_slice(), ix.stop_var_off.as_slice(),
             ix.stop_vars.as_slice(), ix.stop_var_board.as_slice(), ix.stop_var_sd.as_slice(),
         );
-        let has_live = self.live.is_some();
         timed!(14, for &(s, slot) in &marked {
-            let su = s as usize;
+            let (su, si) = (s as usize, slot as usize);
             let [s_min, s_max] = stop_span[su];
             if s_min > s_max { continue; }
-            let si = slot as usize;
-            let (bound, ready) = (self.s.hot[si].bound, self.s.lab[si][k - 1].ready);
-            let (mut done0, mut done1) = (STOP_VAR_EMPTY, STOP_VAR_EMPTY);
+            let (bound, ready, mut done0, mut done1) = (self.s.hot[si].bound, self.s.lab[si][k - 1].ready, STOP_VAR_EMPTY, STOP_VAR_EMPTY);
             for d in 0..3usize {
                 let shift = days.shift(d as i32 - 1);
                 let (lo_t, hi_t) = if has_live {
                     let (back, ahead) = self.stop_back(d, s).map_or((0, 0), |b| (b, EARLY_SLACK));
                     (ready.saturating_sub(back), bound.saturating_add(ahead))
-                } else {
-                    (ready, bound)
-                };
+                } else { (ready, bound) };
                 if s_max.saturating_add(shift) < lo_t || s_min.saturating_add(shift) >= hi_t
-                    || days.day_t_max[d].saturating_add(shift) < lo_t || days.day_t_min[d].saturating_add(shift) >= hi_t
-                {
-                    continue;
-                }
-                let Some(sv_row) = days.stop_vars[d] else { continue };
-                let lv = sv_row[su];
+                    || days.day_t_max[d].saturating_add(shift) < lo_t || days.day_t_min[d].saturating_add(shift) >= hi_t { continue; }
+                let Some(&lv) = days.stop_vars[d].map(|r| &r[su]) else { continue };
                 if lv == STOP_VAR_EMPTY || (bound == INF && (lv == done0 || lv == done1)) { continue; }
                 let sv = if lv == 0 { stop_v0[su] } else { stop_vars[stop_var_off[su] as usize + lv as usize - 1] };
                 let (b_len, exact) = (sv.board_len(), sv.is_exact());
+                let board = &stop_var_board[sv.board_off as usize..sv.board_off as usize + b_len];
                 if bound != INF && b_len >= MIN_SD_BOARD_LEN && !sv.sd_overflow() {
-                    let sd_off = sv.sd_off as usize;
-                    let deps = &stop_var_sd[sd_off..sd_off + sv.sd_len as usize];
-                    if deps.is_empty()
-                        || (d == 0 && ((deps[deps.len() - 1] >> ENT_BITS) as Secs).saturating_add(shift) < lo_t)
-                        || (d == 2 && ((deps[0] >> ENT_BITS) as Secs).saturating_add(shift) >= hi_t)
-                    {
-                        continue;
-                    }
-                    let from = ((lo_t - shift).clamp(0, MAX_PACKED_TIME - 1) as u32) << ENT_BITS;
-                    let lo_i = deps.partition_point(|&x| x < from);
+                    let deps = &stop_var_sd[sv.sd_off as usize..sv.sd_off as usize + sv.sd_len as usize];
+                    if deps.is_empty() || (d == 0 && ((deps[deps.len() - 1] >> ENT_BITS) as Secs).saturating_add(shift) < lo_t)
+                        || (d == 2 && ((deps[0] >> ENT_BITS) as Secs).saturating_add(shift) >= hi_t) { continue; }
+                    let lo_i = deps.partition_point(|&x| x < (((lo_t - shift).clamp(0, MAX_PACKED_TIME - 1) as u32) << ENT_BITS));
                     if lo_i >= deps.len() || (deps[lo_i] >> ENT_BITS) as Secs + shift >= hi_t { continue; }
                     if !deps.get(lo_i + 2 * b_len + 8).is_some_and(|&x| (x >> ENT_BITS) as Secs + shift < hi_t) {
-                        let board = &stop_var_board[sv.board_off as usize..sv.board_off as usize + b_len];
                         let tail = &deps[lo_i..];
                         if exact {
                             if all_modes { enqueue_deps(tail, shift, hi_t, board, &mut self.s.queue_pos, &mut queue, |_| true); }
@@ -1652,7 +1209,6 @@ impl<'a> Engine<'a> {
                         continue;
                     }
                 }
-                let board = &stop_var_board[sv.board_off as usize..sv.board_off as usize + b_len];
                 if exact {
                     if lv == done0 || lv == done1 { continue; }
                     if done0 == STOP_VAR_EMPTY { done0 = lv; } else { done1 = lv; }
@@ -1666,81 +1222,41 @@ impl<'a> Engine<'a> {
                 }
             }
         });
-        timed!(15, for &p in &queue {
-            let start = std::mem::replace(self.s.queue_pos.get_existing_mut(p), u16::MAX);
-            self.scan_pattern(k, p, start as usize);
-        });
-        for &(st, slot) in &marked {
-            *self.s.sflags.get_existing_mut(st) &= !F_MARKED;
-            self.s.hot[slot as usize].sflags &= !F_MARKED;
-        }
-        queue.clear();
-        self.s.queue = queue;
-        debug_assert!(self.s.marked.is_empty());
-        let mut marked = marked;
-        marked.clear();
-        self.s.marked = marked;
+        timed!(15, for &p in &queue { let start = std::mem::replace(self.s.queue_pos.get_existing_mut(p), u16::MAX); self.scan_pattern(k, p, start as usize); });
+        for &(st, slot) in &marked { *self.s.sflags.get_existing_mut(st) &= !F_MARKED; self.s.hot[slot as usize].sflags &= !F_MARKED; }
+        queue.clear(); self.s.queue = queue; debug_assert!(self.s.marked.is_empty()); marked.clear(); self.s.marked = marked;
     }
 
     /// After the rides of round `k`: change times and footpaths from every
     /// stop whose `ride` label improved; marks the stops for round `k + 1`.
     fn transfers(&mut self, k: usize) {
-        let improved = std::mem::take(&mut self.s.improved);
-        let onward = k < self.rounds;
-        let n_stops = self.s.n_stops;
+        let (mut improved, onward, n_stops) = (std::mem::take(&mut self.s.improved), k < self.rounds, self.s.n_stops);
         self.ready_stamp = self.next_stamp();
-        let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.edges.as_slice()));
-        let speed = self.speed;
-        let max_walk = self.q.max_walk;
+        let (fp_slices, speed, max_walk) = (self.fp.map(|fp| (fp.off.as_slice(), fp.edges.as_slice())), self.speed, self.q.max_walk);
         for &(s, slot) in &improved {
             let si = slot as usize;
             self.s.hot[si].sflags &= !F_IMPROVED;
-            if !onward {
-                continue;
-            }
+            if !onward { continue; }
             let ride = self.s.lab[si][k].ride;
-            if self.rt.guar.has_stop(s) {
-                self.guar_stop(k, s, slot, ride);
-            }
+            if self.rt.guar.has_stop(s) { self.guar_stop(k, s, slot, ride); }
             let a = ride + self.margin;
-            if a.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(s, a, self.target_best[k + 1]) {
-                continue;
-            }
-            let self_ready = if self.stop_change_secs.is_empty() {
-                a
-            } else {
-                let min_ch = self.stop_change_secs.get(s as usize).copied().unwrap_or(0) as Secs;
-                a.max(ride + min_ch)
-            };
+            if a.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(s, a, self.target_best[k + 1]) { continue; }
+            let self_ready = if self.stop_change_secs.is_empty() { a } else { a.max(ride + self.stop_change_secs.get(s as usize).copied().unwrap_or(0) as Secs) };
             let best = self.ready_star(k, slot);
             self.set_ready(k, s, slot, self_ready, s, best);
             if let Some((fp_off, fp_edges)) = fp_slices {
-                let lo = fp_off[s as usize] as usize;
-                let hi = fp_off[s as usize + 1] as usize;
-                for &fe in &fp_edges[lo..hi] {
+                for &fe in &fp_edges[fp_off[s as usize] as usize..fp_off[s as usize + 1] as usize] {
                     let to = fe.to;
-                    if to == s || to as usize >= n_stops {
-                        continue;
-                    }
-                    let fix = fe.fix_s;
-                    if fix as Secs > max_walk {
-                        continue;
-                    }
-                    let w = ceil_walk_secs(fe.var_m, fix, speed);
-                    if w > max_walk {
-                        continue;
-                    }
+                    if to == s || to as usize >= n_stops || fe.fix_s as Secs > max_walk { continue; }
+                    let w = ceil_walk_secs(fe.var_m, fe.fix_s, speed);
+                    if w > max_walk { continue; }
                     count!(9);
                     let to_slot = self.s.stop_slot.get(to);
                     let best = if to_slot != NONE { self.ready_star(k, to_slot) } else { INF };
-                    if a + w >= best {
-                        continue;
-                    }
-                    self.set_ready(k, to, to_slot, a + w, s, best);
+                    if a + w < best { self.set_ready(k, to, to_slot, a + w, s, best); }
                 }
             }
         }
-        let mut improved = improved;
         improved.clear();
         self.s.improved = improved;
     }
@@ -1770,25 +1286,15 @@ impl<'a> Engine<'a> {
         let window = q.window.max(0);
         let n_stops = self.s.n_stops;
         self.s.acc_stops.clear();
-        // Each entry is `(stop, slot, walk + late, late)`: `walk + late` is what a departure
-        // there is compared and reported with (`Query::access_late`); the walk alone says which
-        // departures can be caught, and when the traveller can be at the stop.
+        // Each entry is `(stop, slot, walk + late, late)`: `walk + late` for departure comparison (`Query::access_late`), `walk` alone for boarding.
         for (n, &(s, secs)) in q.access.iter().enumerate() {
             if (s as usize) < n_stops && secs >= 0 {
                 let h = q.access_late.get(n).copied().unwrap_or(0).clamp(0, DAY);
-                let total = secs.saturating_add(h);
-                let mut slot = self.s.stop_slot.get(s);
+                let (total, mut slot) = (secs.saturating_add(h), self.s.stop_slot.get(s));
                 if slot != NONE && self.s.hot[slot as usize].sflags & F_ACCESS != 0 {
-                    if let Some(entry) = self.s.acc_stops.iter_mut().find(|x| x.0 == s) {
-                        if total < entry.2 {
-                            entry.2 = total;
-                            entry.3 = h;
-                        }
-                    }
+                    if let Some(entry) = self.s.acc_stops.iter_mut().find(|x| x.0 == s && total < x.2) { (entry.2, entry.3) = (total, h); }
                 } else {
-                    if slot == NONE {
-                        slot = self.s.alloc_slot(s);
-                    }
+                    if slot == NONE { slot = self.s.alloc_slot(s); }
                     self.s.hot[slot as usize].sflags |= F_ACCESS;
                     *self.s.sflags.get_mut(s, 0) |= F_ACCESS;
                     self.s.acc_stops.push((s, slot, total, h));
@@ -1820,17 +1326,12 @@ impl<'a> Engine<'a> {
                         next = if tries < 5 && Self::skips_after(&c, i) { self.next_after(&mut h, p, i, &c, INF) } else { None };
                     }
                     // The earliest trip does not stand for a later one a guaranteed connection names (`scan_guar_trips`).
-                    let rt: &'a Router = self.rt;
-                    for &t in rt.guar.trips.get(&p).map_or(&[][..], |v| &v[..]) {
+                    for &t in self.rt.guar.trips.get(&p).map_or(&[][..], |v| &v[..]) {
                         for day in -1i8..=1 {
-                            if !self.tt.trip_active(t, q.date + day as Date) {
-                                continue;
-                            }
+                            if !self.tt.trip_active(t, q.date + day as Date) { continue; }
                             let c = self.inst(t, day, pos);
                             let dep = c.dep(self.times, i);
-                            if dep >= r0 && !c.skipped(i) {
-                                seeds.push(Seed { tau: dep - a, trip: t, pos, day });
-                            }
+                            if dep >= r0 && !c.skipped(i) { seeds.push(Seed { tau: dep - a, trip: t, pos, day }); }
                         }
                     }
                 } else {
@@ -1982,15 +1483,13 @@ impl<'a> Engine<'a> {
                 return None;
             }
             if rec.via != NONE {
-                // Boarded by a guaranteed connection: back to the ride it was made from.
+                // Boarded by a guaranteed connection: link back to the feeder ride.
                 let l = *s.links.get(rec.via as usize)?;
                 let a = *s.boards.get(l.rec as usize)?;
                 let c = self.inst(a.trip, a.day, a.pos);
                 let t_dep = if a.onboard { c.arr(&tt.times, l.pos as usize).max(q.from) } else { c.arr(&tt.times, l.pos as usize) };
                 legs.push(Leg::Transfer { from: l.from, to: board_stop, dep: t_dep, arr: t_dep + l.walk, var_m: l.var_m, fix_s: l.fix_s, guaranteed: true });
-                k -= 1;
-                rec_i = l.rec;
-                to_pos = l.pos as usize;
+                (k, rec_i, to_pos) = (k - 1, l.rec, l.pos as usize);
                 continue;
             }
             if k == 1 && !onboard_mode {
@@ -2058,16 +1557,12 @@ fn finalize(mut v: Vec<Journey>) -> Vec<Journey> {
 
 #[cfg(test)]
 mod tests {
-    use super::ceil_walk_secs;
-    use kante_core::{time::Secs, walk_secs};
-
     #[test]
     fn ceil_walk_secs_matches_libm_ceilf() {
         for speed in [0.06_f32, 0.5, 0.8, 1.0, 1.3, 1.4, 1.6, 2.0, 2.5] {
             for var_m in [0u16, 1, 2, 3, 7, 13, 100, 399, 400, 1300, 5000, 32767, 65535] {
                 for fix_s in [0u16, 1, 3, 18, 50, 120, 65535] {
-                    let expected = walk_secs(var_m as f32, fix_s as f32, speed).ceil() as Secs;
-                    assert_eq!(ceil_walk_secs(var_m, fix_s, speed), expected, "speed={speed} var_m={var_m} fix_s={fix_s}");
+                    assert_eq!(super::ceil_walk_secs(var_m, fix_s, speed), kante_core::walk_secs(var_m as f32, fix_s as f32, speed).ceil() as kante_core::time::Secs, "speed={speed} var_m={var_m} fix_s={fix_s}");
                 }
             }
         }

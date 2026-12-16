@@ -25,25 +25,16 @@
 //!   walked there and boarded the same vehicle ends there for the search:
 //!   "ride one stop back to catch the bus that leaves from where you are" is
 //!   never returned.
-//! - **Rides inside a region** that keeps them for its own feeds' trips
-//!   (`kante_core::region::Region::inland`): no ride from a call with an
-//!   inland number to a call with the same number (`kante_core::inland_ride`).
-//!   The rule is said of a seated ride, across every trip stayed seated
-//!   through: one that boards and gets off inside a region is offered only if
-//!   every trip it rides is of the region's own feeds. The ride of an on-board
-//!   start is not judged (nobody knows where
-//!   it began); the rides after it are. In every search: one departure, a
-//!   range, a latest arrival. The lower bounds leave the rule out: it only
-//!   takes rides away, so they stay bounds. Past an access stop a ride goes on
-//!   when whoever boards there could not get off where its traveller may.
-//!   `plan.rs` has how the scan of a pattern keeps this ("Rides inside a
-//!   region").
+//! - **Rides inside a region** keeping them for its own feeds (`kante_core::region::Region::inland`):
+//!   no seated ride (across stay-seated continuations) may board and alight with the same inland code
+//!   (`kante_core::inland_ride`) unless every trip it rides belongs to that region's feeds. On-board
+//!   starts are exempt (origin unknown); subsequent rides are checked. Applies to all search modes;
+//!   lower bounds ignore it (conservative). Past an access stop a ride continues if boarding there
+//!   would forfeit alighting where the rider may. See `plan.rs` ("Rides inside a region").
 //! - **Changes** use at most one footpath between two rides (no chaining).
 //!   Walking seconds are `ceil(walk_secs(var_m, fix_s, speed))`.
-//! - **Guaranteed connections** (`transfers.txt` type 1, `Timetable::guarantees`):
-//!   no margin and no change time; between two named trips no walk either,
-//!   else the footpath's walk. B must leave at or after A arrives (live).
-//!   Such a change is `Leg::Transfer { guaranteed: true, .. }`. See `plan.rs`.
+//! - **Guaranteed connections** (`transfers.txt` type 1, `Timetable::guarantees`): no margin or change
+//!   time; trip-to-trip needs no walk either, else footpath walk; live B dep >= A arr (`Leg::Transfer { guaranteed: true, .. }`).
 //! - **Live data**: times are scheduled + delay. Inside a pattern a trip is
 //!   boarded by earliest live departure; trips are assumed to run at most
 //!   [`EARLY_SLACK`] seconds early. When delays make trips of one pattern
@@ -131,41 +122,23 @@ pub struct Router {
 }
 
 impl Router {
-    /// Build the precomputed routing tables (`raptorindex.bin`) for `tt` without footpath sets.
-    pub fn index(tt: &Timetable) -> RaptorIndex {
-        RaptorIndex::build(tt)
-    }
+    /// Build precomputed routing tables (`raptorindex.bin`) for `tt` without footpath sets.
+    pub fn index(tt: &Timetable) -> RaptorIndex { RaptorIndex::build(tt) }
 
-    /// Build the precomputed routing tables (`raptorindex.bin`) for `tt` together with
-    /// precomputed station-level footpath graphs and ALT landmarks for `fps`.
-    pub fn index_with_footpaths(tt: &Timetable, fps: &[&Footpaths]) -> RaptorIndex {
-        RaptorIndex::build_with_footpaths(tt, fps)
-    }
+    /// Build precomputed routing tables (`raptorindex.bin`) for `tt` with footpath graphs & ALT landmarks for `fps`.
+    pub fn index_with_footpaths(tt: &Timetable, fps: &[&Footpaths]) -> RaptorIndex { RaptorIndex::build_with_footpaths(tt, fps) }
 
-    pub fn new(tt: Arc<Timetable>) -> Self {
-        let ix = RaptorIndex::build(&tt);
-        Self::from_parts(tt, ix)
-    }
+    pub fn new(tt: Arc<Timetable>) -> Self { let ix = RaptorIndex::build(&tt); Self::from_parts(tt, ix) }
 
-    /// Create a router backed by a prebuilt [`RaptorIndex`] (mapped in place
-    /// from `raptorindex.bin`). Returns `None` if `ix` does not match `tt`.
-    pub fn with_index(tt: Arc<Timetable>, ix: RaptorIndex) -> Option<Self> {
-        ix.matches(&tt).then(|| Self::from_parts(tt, ix))
-    }
+    /// Create a router backed by a prebuilt mapped [`RaptorIndex`]; returns `None` if `ix` does not match `tt`.
+    pub fn with_index(tt: Arc<Timetable>, ix: RaptorIndex) -> Option<Self> { ix.matches(&tt).then(|| Self::from_parts(tt, ix)) }
 
     fn from_parts(tt: Arc<Timetable>, ix: RaptorIndex) -> Self {
         let feed_inland = (0..tt.feeds.len()).map(|f| tt.feed_inland_code(f as kante_core::FeedIdx)).collect();
         let guar = plan::GuarIndex::build(&tt);
         Router {
-            tt,
-            ix,
-            offsets: days::OffsetCache::default(),
-            ids: OnceLock::new(),
-            shape_bounds: OnceLock::new(),
-            lb_id: lower_bounds::next_graph_id(),
-            target_bounds: AtomicBool::new(true),
-            feed_inland,
-            guar,
+            tt, ix, offsets: days::OffsetCache::default(), ids: OnceLock::new(), shape_bounds: OnceLock::new(),
+            lb_id: lower_bounds::next_graph_id(), target_bounds: AtomicBool::new(true), feed_inland, guar,
         }
     }
 
@@ -175,26 +148,16 @@ impl Router {
         code != 0 && self.feed_inland.get(self.tt.trip_feed(t) as usize).copied().unwrap_or(0) != code
     }
 
-    pub fn index_ref(&self) -> &RaptorIndex {
-        &self.ix
-    }
+    pub fn index_ref(&self) -> &RaptorIndex { &self.ix }
 
     #[inline]
-    pub(crate) fn day_set(&self, date: Date) -> days::DaySet<'_> {
-        days::DaySet::new(&self.ix, &self.offsets, date)
-    }
+    pub(crate) fn day_set(&self, date: Date) -> days::DaySet<'_> { days::DaySet::new(&self.ix, &self.offsets, date) }
 
     /// Creates a router sharing a prebuilt mapped [`TimetableIndex`] (0 MB heap for id lookups).
-    pub fn with_id_index(tt: Arc<Timetable>, idx: Arc<TimetableIndex>) -> Self {
-        let r = Self::new(tt);
-        let _ = r.ids.set(idx);
-        r
-    }
+    pub fn with_id_index(tt: Arc<Timetable>, idx: Arc<TimetableIndex>) -> Self { let r = Self::new(tt); let _ = r.ids.set(idx); r }
 
     /// Attach a prebuilt mapped [`TimetableIndex`] (0 MB heap for id lookups) before first use.
-    pub fn set_id_index(&self, idx: Arc<TimetableIndex>) -> bool {
-        self.ids.set(idx).is_ok()
-    }
+    pub fn set_id_index(&self, idx: Arc<TimetableIndex>) -> bool { self.ids.set(idx).is_ok() }
 
     /// Switch target pruning with per-stop lower bounds on or off (on by
     /// default). Results are the same either way (but see "Target pruning"

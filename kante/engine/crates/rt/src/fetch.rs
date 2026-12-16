@@ -94,19 +94,11 @@ impl Fetcher {
 
     /// Download one document of a source completely (already un-gzipped): `url`, with its key where it has one.
     pub fn fetch(&self, url: &str, kind: FeedKind, api_key: Option<&str>) -> Result<Vec<u8>, FetchError> {
-        let accept = match kind {
-            FeedKind::SiriEt => "application/xml",
-            FeedKind::GtfsRt => "application/octet-stream",
-        };
-        let mut req = self.agent.get(url).header("Accept", accept);
+        let mut req = self.agent.get(url).header("Accept", match kind { FeedKind::SiriEt => "application/xml", FeedKind::GtfsRt => "application/octet-stream" });
         if let Some(raw_key) = api_key {
             let key = raw_key.trim();
-            if key.is_empty() {
-                return Err(FetchError::MissingKey);
-            }
-            if !key.bytes().all(|b| (0x21..0x7f).contains(&b)) {
-                return Err(FetchError::InvalidKey);
-            }
+            if key.is_empty() { return Err(FetchError::MissingKey); }
+            if !key.bytes().all(|b| (0x21..0x7f).contains(&b)) { return Err(FetchError::InvalidKey); }
             req = req.header("Authorization", format!("Bearer {key}"));
         }
         // `Accept-Encoding: gzip` is added by ureq, which also unpacks the body.
@@ -148,16 +140,9 @@ pub struct PollPolicy {
 }
 
 impl PollPolicy {
-    /// What a source's publisher allows ([`kante_core::region::LiveSource::poll`]); after errors it waits up to
-    /// 15 minutes (a rejected key), or 2 after a passing error.
+    /// Limits from [`kante_core::region::LiveSource::poll`] (backoff up to 15 min auth / 2 min transient).
     pub fn of(limits: &kante_core::region::PollLimits) -> Self {
-        PollPolicy {
-            interval: Duration::from_secs(limits.interval_s as u64),
-            min_interval: Duration::from_secs(limits.min_interval_s as u64),
-            max_per_day: limits.per_day,
-            max_backoff: Duration::from_secs(900),
-            max_transient_backoff: Duration::from_secs(120),
-        }
+        PollPolicy { interval: Duration::from_secs(limits.interval_s as u64), min_interval: Duration::from_secs(limits.min_interval_s as u64), max_per_day: limits.per_day, max_backoff: Duration::from_secs(900), max_transient_backoff: Duration::from_secs(120) }
     }
 }
 
