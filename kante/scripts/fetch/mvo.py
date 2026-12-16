@@ -92,7 +92,10 @@ def main():
     try:
         year, version, name = version_now(a.id, a.year, a.agent)
         mark = f"data set {a.id}, {year}, version {version}, {name}"
-        if have and os.path.exists(a.dest + ".url") and pathlib.Path(a.dest + ".url").read_text(encoding="utf-8").strip() == mark: return 3
+        if have and os.path.exists(a.dest + ".url"):
+            try:
+                if pathlib.Path(a.dest + ".url").read_text(encoding="utf-8").strip() == mark: return 3
+            except OSError: pass
         token = token or token_for(user, password, a.agent)
         print(f"fetch {a.dest} ({name or mark})")
         download(f"{API}/data-sets/{urllib.parse.quote(str(a.id))}/{urllib.parse.quote(year)}/file", token, a.dest + ".part", a.agent)
@@ -101,7 +104,8 @@ def main():
     except (RuntimeError, urllib.error.URLError, OSError, ValueError) as e:
         print(f"error: data set {a.id}: {e}", file=sys.stderr)
         for p in (a.dest + ".part", a.dest + ".part.url"):
-            if os.path.exists(p): os.remove(p)
+            try: os.remove(p)
+            except OSError: pass
         return 5 if isinstance(e, LicenceNotAccepted) else 1
 
 

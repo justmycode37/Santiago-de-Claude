@@ -267,7 +267,10 @@ def ask_sparql(query, tries=5):
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503, 504) or attempt + 1 == tries:
                 raise
-            wait = int(v) if (v := (e.headers.get("Retry-After") or "")).isdigit() and int(v) else None
+            try:
+                wait = int(e.headers.get("Retry-After") or "") or None
+            except ValueError:
+                wait = None
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             if attempt + 1 == tries:
                 raise

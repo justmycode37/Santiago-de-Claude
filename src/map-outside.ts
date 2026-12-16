@@ -153,7 +153,8 @@ export function withOutside(style: maplibregl.StyleSpecification, plain?: maplib
   }
   if (!laid) layers.push(...under);
   if (!named) layers.push(...names);
-  return out.layers = layers, out;
+  out.layers = layers;
+  return out;
 }
 
 export const outsideStopLayers = (style: maplibregl.StyleSpecification): string[] =>

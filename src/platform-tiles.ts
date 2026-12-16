@@ -26,7 +26,11 @@ export interface SourceEdge {
 }
 /** A station with its edges: at least one in the Swiss file; none in a tile where the engine knows nothing but the
  *  station (a stop of a feed without boarding points): the station is then its own point, `ll`. */
-export interface SourceStation { id: StationId; name: string; mode: VehicleKind; ll: Lng_Lat; edges: SourceEdge[] }
+export interface SourceStation {
+  id: StationId; name: string; mode: VehicleKind;
+  /** The station's own place (what a tile files it under). */
+  ll: Lng_Lat; edges: SourceEdge[];
+}
 /**
  * Platforms and stop edges, by station or by area. A source answers from what it has loaded (the `…Now` calls, for
  * drawing: never a request) and loads what it lacks (the promises). A station is always whole: every edge it has.
@@ -112,10 +116,12 @@ function readModes(r: Pbf, wire: number, out: number[]): boolean {
   if (wire === 2) { const p = r.sub(); while (p.pos < p.end) out.push(p.varint()); return true; }
   return false;
 }
+const EDGE_STR: Partial<Record<number, 'id' | 'sloid' | 'label' | 'sectors' | 'source'>> = { 1: 'id', 2: 'sloid', 3: 'label', 4: 'sectors', 9: 'source' };
 function readEdge(r: Pbf): TileEdge {
   const e: TileEdge = { id: '', sloid: '', label: '', sectors: '', pos: [0, 0], bearing: null, level: null, precision: 0, source: '', modes: [] };
   r.read((f, w) => {
-    if (w === 2 && (f === 1 || f === 2 || f === 3 || f === 4 || f === 9)) e[(['', 'id', 'sloid', 'label', 'sectors', '', '', '', '', 'source'] as const)[f] as 'id' | 'sloid' | 'label' | 'sectors' | 'source'] = r.string();
+    const strKey = w === 2 ? EDGE_STR[f] : undefined;
+    if (strKey) e[strKey] = r.string();
     else if (w === 2 && f === 5) e.pos = readCoord(r.sub());
     else if (w === 5 && f === 6) e.bearing = r.float();
     else if (w === 5 && f === 7) e.level = r.float();
@@ -212,8 +218,13 @@ export function packPlaces(pack: PlatformPack): PackPlaces {
   if (p) return p;
   const stopOf = new Uint32Array(pack.x.length), cells = new Map<number, number[]>();
   for (let s = 0; s < pack.uic.length; s++) stopOf.fill(s, pack.first[s], pack.first[s + 1]);
-  for (let e = 0; e < pack.x.length; e++) { const c = cellOf(pack.x[e], pack.y[e]); (cells.get(c) ?? (cells.set(c, []), cells.get(c)!)).push(e); }
-  return placesOf.set(pack, p = { stopOf, cells }), p;
+  for (let e = 0; e < pack.x.length; e++) {
+    const c = cellOf(pack.x[e], pack.y[e]), list = cells.get(c);
+    if (list) list.push(e); else cells.set(c, [e]);
+  }
+  p = { stopOf, cells };
+  placesOf.set(pack, p);
+  return p;
 }
 
 function scanEdgesIn(pack: PlatformPack, area: readonly number[], stopOnFirst: boolean): number[] {
@@ -263,7 +274,7 @@ export function filePlatformSource(host: FileSourceHost): PlatformSource {
     stationNow: now,
     async area(box) { host.start(); await host.ready; return inArea(box); },
     areaNow: (box) => ({ stations: inArea(box), complete: !!host.pack() }),
-    onLoaded: (fn) => (listeners.add(fn), () => { listeners.delete(fn); }),
+    onLoaded: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
 }
 
@@ -370,7 +381,7 @@ export function tilePlatformSource(host: TileSourceHost): PlatformSource & { loa
       for (const t of got) if (t) t.used = ++tick;
       return { stations: touching(got.filter((t): t is Tile => !!t), box), complete: got.every(Boolean) };
     },
-    onLoaded: (fn) => (listeners.add(fn), () => { listeners.delete(fn); }),
+    onLoaded: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
     loaded: () => [...tiles.values()].flatMap((t) => t.stations),
     clear() { for (const p of pending.values()) p.stop.abort(); pending.clear(); tiles.clear(); byId.clear(); failedAt.clear(); wanted = new Set(); },
   };

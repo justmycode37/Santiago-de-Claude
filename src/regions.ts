@@ -88,7 +88,7 @@ export function setRegions(list: readonly Region[] | null | undefined) {
   current = next;
   if (!same) for (const fn of listeners) fn(current);
 }
-export const onRegions = (fn: (list: readonly Region[]) => void): (() => void) => (listeners.add(fn), () => { listeners.delete(fn); });
+export const onRegions = (fn: (list: readonly Region[]) => void): (() => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 export const metaRegions = (meta: Parameters<typeof regionsOfMeta>[0]): void => setRegions(regionsOfMeta(meta));
 // (read off globalThis: Node, which runs the tests and the tools, has none)
 try { if (typeof localStorage !== 'undefined') setRegions(fromStored(JSON.parse(localStorage.getItem(REGIONS_KEY) || 'null') as unknown)); } catch { /* not readable: the default */ }

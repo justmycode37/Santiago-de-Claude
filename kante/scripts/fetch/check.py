@@ -6,7 +6,9 @@ reason on stderr otherwise), or extracts a current download URL / nested archive
 """
 import csv, datetime, gzip, io, json, os, pathlib, re, struct, sys, tarfile, urllib.parse, zipfile
 
-fail = lambda why: (print("  " + why, file=sys.stderr), sys.exit(1))
+def fail(why):
+    print("  " + why, file=sys.stderr)
+    sys.exit(1)
 zip_csv = lambda z, name, sep=",": csv.reader(io.TextIOWrapper(z.open(name), encoding="utf-8-sig", newline=""), delimiter=sep)
 gtfs_names = lambda z: {n.rsplit("/", 1)[-1]: n for n in z.namelist() if n.count("/") <= 1}
 
@@ -20,7 +22,9 @@ def _gtfs_end(z, names):
     def col(name, key):
         if name not in names: return []
         r = zip_csv(z, names[name]); head = [c.strip() for c in next(r, [])]
-        return [] if key not in head else [s for row in r if len(row) > (i := head.index(key)) and len(s := row[i].strip()) == 8 and s.isdigit()]
+        if key not in head: return []
+        i = head.index(key)
+        return [s for row in r if len(row) > i and len(s := row[i].strip()) == 8 and s.isdigit()]
     return max(col("feed_info.txt", "feed_end_date") or [""]) or max(col("calendar.txt", "end_date") + col("calendar_dates.txt", "date") or [""])
 
 
