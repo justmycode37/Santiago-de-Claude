@@ -128,6 +128,10 @@ open source has the crowding of single coaches. The view says "expected" next to
 engine's and the station board's figures were the same for all 7,599 train-stops both had one for
 ([external-services.md](external-services.md#measurement-occupancy)).
 
+The journey list shows the engine's figure too, without a request: each row says "Busy" or "Very busy" for its busiest
+ride, and a ride's details say it for that ride ([journeys.md](journeys.md#on-every-row-how-full-and-the-price-srcjourney-extrasts-srcappjourney-row-extrasts)).
+The station board's fallback is not used there.
+
 The formation says which sectors a coach is in, not where in them. The coaches are laid end to end at their real
 lengths and the whole train slid along the track to where it fits the sectors best (`src/train-layout.ts`).
 Where the model has no sectors for the platform (Bern's RBS platforms 21â€“24, many narrow-gauge and smaller

@@ -480,6 +480,17 @@ name shows what stops there (the mode's icon), and a railway's whole stop is a S
 In the Android app, a long press on its icon offers the same as **Departures near you** (`#go=departures`, main.ts):
 it waits up to 5 s for your position, then opens the board (without one, the stop nearest to the map's centre).
 
+**On opening** (Settings › "Departures near you on opening", on by default; `openNearbyOnOpening()` in main.ts, the
+decisions in `src/nearby-open.ts`): a plain, new visit (no link, shortcut, shared place or resumed trip, not a reload or
+Back into the page; the introduction done) whose location is already allowed (the Permissions API says `granted`: the
+app never asks for it for this) opens the same board of the stop within 600 m. It waits up to 5 s for a usable fix (recent
+and closer than 400 m: a cached or coarse first one is waited past), and opens only once that stop's departures are in
+(`openNearestBoardQuietly()` in platforms.ts). Anything you do meanwhile wins and ends it: a tap, a key, the map moved,
+the planner or a layer opened (also one closed again), an app link. Offline, with the engine down or switched off, or
+with no stop that close, nothing opens and nothing is said. It is the ordinary stop card, a layer of its own, once a
+visit. Every stop card has a ✕ (and Escape closes it): Back closes it too (docs/back.md), except in Chrome before the
+first tap on the page, which skips the map's entry and leaves the app.
+
 **A stop found by searching** has "Departures" at the end of its grey line ("Train · 96.0 km · Departures"): its board,
 without planning a trip there (a tap on the row still plans it). It goes by the stop's UIC number from the engine's id
 (`openBoardById()`), and for a stop found elsewhere by the stop nearest to it. Small, in the grey line, so the name
@@ -598,7 +609,60 @@ offered again this visit (another start or time to the same place, offline, show
 ## The fare
 
 The fare in the journey's footer comes from transport.opendata.ch's fare service (`POST /v1/fare`,
-`src/app/journey-actions.ts`), the only call the app makes there. That service prices a connection of its own
+`src/app/journey-fares.ts`), the only call the app makes there. That service prices a connection of its own
 timetable and names operators its own way ("SBB" where the engine says "Schweizerische Bundesbahnen SBB"), so the
 engine's rides are first found among its connections by their stops and times; only an exact match is priced.
 Without an answer the footer shows no price and the SBB ticket link still works.
+
+## On every row: how full, and the price (`src/journey-extras.ts`, `src/app/journey-row-extras.ts`)
+
+Each row of the list has a line under its third (the platform, the countdown and the changes) with up to two things.
+It wraps one under the other on a narrow row or with larger text, and is not there when it has nothing to say.
+
+**How full.** The engine's plan already carries the forecast: every call of a train ride has `occupancy`
+(opentransportdata.swiss, per class: low, medium, high, from that stop to the next; [train-formation.md](train-formation.md)
+has the source), so nothing is fetched for it, and it is the figure the 3D view shows. A ride is as full as the
+fullest call you ride on from (the boarding stop up to the one before you get off: the last call's figure is for after you
+left), a journey as its busiest ride, in the class of **the class you travel in** (`stv-class`, `src/ticket-class.ts`:
+chosen in the 3D view, 2nd by default). *Busy* is the medium forecast and *Very busy* the high one, each with an icon
+(words first, colour only helps: tang, then rose; a screen reader hears "Busy, expected"). Few people and no forecast (a
+bus or tram, a train the dataset does not cover, an engine without the "occupancy" feature) say nothing. With more than
+one ride, the line's badge says which. The same chip sits by each ride's times in the journey's details. A forecast is the
+departure's ("from this stop on"): where the train goes on as another trip it is the next trip's, and a trip's live
+answer that carries none keeps the plan's. Changing the class (in the 3D view) redraws the list or the details. The transport.opendata.ch station board that fills the 3D view
+in for trains the engine has no forecast for is not asked for the rows: one request a ride was more than a list is worth.
+
+**The price.** The fare service's second-class price of the journey (the first class's when you travel in it, "· 1st"),
+at the traveller's rate: Half Fare when the switch in Settings › Tickets and travelcards is on, else the full fare, with
+the rate said ("CHF 25.50 · Half Fare"). There is no setting for owning a GA, so the rows do not say "GA". It is the
+same request as the footer's (one per journey, kept: the footer reads the row's answer and the reverse), and so that a
+list of many rows does not become many requests:
+
+- a row is asked about only once it is on screen (an `IntersectionObserver`, 80 px early), once per list; rows that
+  left or were cancelled are not asked, and a row whose turn comes after it scrolled away waits until it is back;
+- at most two journeys are asked about at once (each is a `connections` request, then a `fare` one);
+- a new list (another trip planned) or none on screen (the journey's details, a walk, the journey closed) ends what the
+  rows asked and forgets those not started, except the journey whose details open: its footer reads the same request;
+- a 429 or a server error leaves the service alone for a minute, any other failure (no connection, a timeout, a reply
+  that is not the service's) for half a minute: what waited is dropped, nothing new is asked (nor by the footer), and
+  the journeys it did not answer are asked again later, as rows come into sight. No answer is not kept as "no price":
+  no estimate is shown for it. No price is shown for a row not asked about, and none while it waits for its answer.
+- the answer that comes in draws that row's line again, not the list (the focus stays where it is).
+
+`fareRequests()` (`src/journey-extras.ts`) keeps all this apart from the page; `journey-fares.ts` gives it the
+request and `journey-row-extras.ts` the rows.
+
+The footer's price is the row's: in the class you travel in ("· 1st class" when it is the first). The fare optimizer's
+form and the trip history keep second-class prices, as before.
+
+When the service has no exact match (as the footer, no price), the row shows an **estimate** if the traveller has one of
+their own for the route: the fare optimizer's trip history (Settings › Tickets and travelcards, while the add-on and its
+Trip history are on) keeps the prices of trips confirmed with the same first stop and last stop; the latest of them,
+for the rate asked, is shown as "≈ CHF 28" (a screen reader says "about"). It is the price paid before, second class
+only (nothing is known of the first), and it may have been a saver ticket's; the app has no fare tables of its own, so
+nothing else is estimated. No saved price, no estimate, no price on the row.
+
+`tools/test_journey_extras.mts` tests which ride is the busiest (per class, the last call not counting), the price at
+the rate and class, the estimate, the limiter and the requests (no answer against no price, trouble dropping the queue,
+once per list, a list gone ending its rows' requests); `tools/test_ride_occupancy.mts` that the crowding where a train
+goes on as another trip is the departing trip's, through the trips' live answers.

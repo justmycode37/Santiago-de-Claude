@@ -22,6 +22,8 @@ import { LAYERS, popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { showToast } from '../toast.ts';
 import { boardSeen, widgetButton } from './board-widget.ts';
+import { paintStar, pinButton, pinState, starButton } from './board-favourites.ts';
+import { FAV_STOPS, type FavStop } from '../favourite-stops.ts';
 import { viewChosen } from './location.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
@@ -246,6 +248,9 @@ platformPopup.on('open', () => requestAnimationFrame(function fit() {
   const dy = r.top < top ? r.top - top : r.bottom > innerHeight - m ? Math.min(r.bottom - innerHeight + m, r.top - top) : 0;
   if (dx || dy) map.panBy([dx, dy]);
 }));
+const CLOSE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+// Escape closes a stop's board on top, as it does the other cards
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && LAYERS.top() === 'popup' && platformPopup.isOpen() && platformPopup.getElement()?.querySelector('.pf-close')) closeBoard(); });
 /** The card closed, and one still loading not opened: a stop's board, a place's card (map-places.ts). */
 export function closeBoard() { popup.req++; popup.place = null; under = null; platformPopup.remove(); }
 // A departure followed from a board (followFromBoard()): the board stays open under the vehicle's layer, hidden, and is
@@ -281,9 +286,21 @@ export async function openPlatform(f: PlatformTap) {
   name.append(mk('b', null, st!.name), mk('small', null, kind));
   const head = mk('div', 'pf-head');
   head.append(dot, name);
+  // (your stops: the star keeps the stop; once it is kept, each departure has a pin for its line, board-favourites.ts;
+  // a change of either, here or in another tab, is heard below)
+  const star = starButton(String(f.properties.id), st!);
+  head.append(star);
   // (the Android app: a whole stop's departures as a widget on the home screen, board-widget.ts)
   const widget = whole ? widgetButton(String(f.properties.id), st!, () => last) : null;
   if (widget) head.append(widget);
+  // ✕: the board closes in one tap, also where the empty map cannot be reached (a screen reader, a keyboard) or Back
+  // would leave the app (Chrome skips the map's entry until the page is first tapped: a board that opened by itself)
+  const close = mk('button', 'pf-widget pf-close') as HTMLButtonElement;
+  close.type = 'button';
+  close.innerHTML = CLOSE_SVG;
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', (e) => { e.stopPropagation(); closeBoard(); });
+  head.append(close);
   const note = mk('p', 'pf-note', 'Loading departures…');
   const list = mk('ul', 'pf-list');
   // (the departures asked again and not answered, with no connection: since when they are)
@@ -309,6 +326,8 @@ export async function openPlatform(f: PlatformTap) {
   const movedAway = (d: BoardDeparture) => !!edgeKey && changed(d) && platformKey(d.plannedLabel) === edgeKey && !d.edges.includes(f.properties.i!);
   // how many rows: 6, and 6 more with each "Later departures" (the board holds the next hour or more)
   let limit = BOARD_ROWS, last: BoardDeparture[] = [];
+  // the stop as kept, read once for each drawing (the 5 s tick draws too): pins come from it, not from storage per row
+  let favNow: FavStop | null = null;
   const rowOf = (d: BoardDeparture, place: string) => {
     const li = mk('li');
     // a tap on a departure: its vehicle on the map, where it is now (vehicle-follow.ts)
@@ -332,6 +351,8 @@ export async function openPlatform(f: PlatformTap) {
     }
     row.addEventListener('click', (e) => { e.stopPropagation(); keepUnder(row); followFromBoard(d); });
     li.append(row);
+    const pin = pinButton(String(f.properties.id), favNow, d, row);
+    if (pin) li.append(pin);
     return li;
   };
   // (the board hidden under the vehicle followed, and how it comes back: the map where it was, the departures asked
@@ -356,6 +377,7 @@ export async function openPlatform(f: PlatformTap) {
   // true: the board has changed (its card may be taller or shorter now)
   const draw = (board: BoardDeparture[]): boolean => {
     last = board;
+    favNow = FAV_STOPS.get(String(f.properties.id));
     const all = board.filter((d) => d.time >= nowMs()); // (one that has left goes, while the card stays open too)
     const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!) || movedAway(d));
     const pool = here.length ? here : all, rows = pool.slice(0, limit);
@@ -363,7 +385,7 @@ export async function openPlatform(f: PlatformTap) {
     // each row's platform: on the board of a whole stop or of other platforms, and where it is not the one tapped
     const placeOf = (d: BoardDeparture) => (d.label && (whole || !here.length || platformKey(d.label) !== edgeKey || changed(d)) ? d.label : '');
     // (the same rows again, as the board asked afresh mostly is: left as they are)
-    const sigs = rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), changed(d)].join(' '));
+    const sigs = rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), changed(d), pinState(favNow, d)].join(' '));
     const sig = text + sigs.join('|') + (pool.length > limit ? '+' : '');
     if (sig === drawn) return false;
     drawn = sig;
@@ -373,6 +395,7 @@ export async function openPlatform(f: PlatformTap) {
     const active = list.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const buttons = () => [...list.querySelectorAll<HTMLElement>('button')];
     const activeAt = active ? buttons().indexOf(active) : -1;
+    const activePin = !!active?.classList.contains('pf-pin'); // (a pin pressed redraws its row: the focus stays on its pin)
     const activeKey = active && ([...shown].find(([, r]) => r.li.contains(active))?.[0] ?? (active.closest('.pf-later') ? 'later' : null));
     const next = new Map<string, { li: HTMLElement; sig: string }>();
     const lis = rows.map((d, i) => {
@@ -389,7 +412,7 @@ export async function openPlatform(f: PlatformTap) {
     for (const c of [...list.children]) if (!lis.includes(c as HTMLElement)) c.remove();
     lis.forEach((li, i) => { if (list.children[i] !== li) list.insertBefore(li, list.children[i] ?? null); });
     if (active && document.activeElement !== active) {
-      const again = activeKey === 'later' ? list.querySelector<HTMLElement>('.pf-later-btn') : activeKey && next.get(activeKey)?.li.querySelector('button');
+      const again = activeKey === 'later' ? list.querySelector<HTMLElement>('.pf-later-btn') : activeKey && next.get(activeKey)?.li.querySelector<HTMLElement>(activePin ? '.pf-pin' : 'button');
       const all = buttons();
       (again || all[Math.min(activeAt, all.length - 1)])?.focus({ preventScroll: true });
     }
@@ -542,7 +565,16 @@ export async function openPlatform(f: PlatformTap) {
     if (!document.hidden && drawn && draw(last)) { platformPopup.setLngLat(edge.ll); keepOnScreen(false); }
   }, 5000);
   const timer = window.setInterval(refresh, REFRESH_MS);
+  // (the stop starred or a line pinned in another tab, or from the search's list: the star and the pins follow)
+  const offFav = FAV_STOPS.KEY.onChange(() => {
+    if (req !== popup.req || !platformPopup.isOpen()) return;
+    paintStar(star, String(f.properties.id));
+    if (!drawn) return; // (no departures on show yet: the first answer draws them with the pins)
+    drawn = '';
+    if (draw(last)) { platformPopup.setLngLat(edge.ll); keepOnScreen(false); }
+  });
   const stop = () => {
+    offFav();
     clearInterval(tick);
     clearInterval(timer);
     document.removeEventListener('visibilitychange', onShow);
@@ -592,6 +624,25 @@ export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<
   if (!first) return false;
   const ids = [first, ...nearestStops(ll, 1 + OTHERS).filter((o) => o !== first)].slice(0, 1 + OTHERS);
   await openStopBoard(ids[0], ids);
+  return true;
+}
+/** The board of the stop nearest to `ll` within `reachM`, opened only once its departures are in and while `wanted()`
+ *  still holds (asked again after each wait): the app opening on the departures near you (main.ts). Quietly: no stop
+ *  that close, no connection, the engine down, or anything else opened or asked for meanwhile, and it opens nothing
+ *  and says nothing (the board's own "could not be loaded" and Try again are for a board you asked for). Asking does
+ *  not count as a newer ask (boardAsks): one you make meanwhile wins over it, not the other way round. */
+export async function openNearestBoardQuietly(ll: LngLat, reachM: number, wanted: () => boolean): Promise<boolean> {
+  const asks = boardAsks, req = popup.req;
+  const still = () => asks === boardAsks && req === popup.req && wanted();
+  startPlatforms();
+  await platformsReady;
+  if (!still()) return false;
+  const first = nearestStops(ll, 1, reachM)[0];
+  const st = first ? PLATFORMS.get(first) : null;
+  if (!first || !st || !KANTE_BOARD) return false;
+  try { await KANTE_BOARD.load(first, st, null); } catch { return false; } // (kept as the stop's recent board: drawn at once)
+  if (!still()) return false;
+  await openStopBoard(first, [first, ...nearestStops(ll, 1 + OTHERS).filter((o) => o !== first)].slice(0, 1 + OTHERS));
   return true;
 }
 /** A stop's card by its UIC number, with the stops near it to switch to (the Android app's departures widget:
