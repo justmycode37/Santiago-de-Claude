@@ -23,6 +23,14 @@ class StationBoardingPolishTest {
         assertEquals("", StationTrain.sectorList(order, emptyList()))
     }
 
+    @Test fun bernEightUsesTheSameRangeAsTheDepartureBoardEvenWhenTheTrackIsReversed() {
+        val backwards = order.asReversed()
+        assertEquals("C–H", StationTrain.sectorList(backwards, listOf("H", "G", "F", "E", "D", "C")))
+        assertEquals("C–D", StationTrain.sectorList(backwards, listOf("D", "C")))
+        assertEquals("C, E", StationTrain.sectorList(backwards, listOf("E", "C")))
+        assertEquals("B–A", StationTrain.sectorList(listOf("B", "A", "C"), listOf("A", "B")))
+    }
+
     @Test fun gapsAndUnknownSectorsAreListed() {
         assertEquals("C, E", StationTrain.sectorList(order, listOf("E", "C")))
         // without the platform's order nothing is shortened to a range (no guessing from the letters)
@@ -52,7 +60,7 @@ class StationBoardingPolishTest {
         val cue = requireNotNull(StationTrain.boardingCue(t, null))
         assertEquals(listOf(5, 4), cue.numbers)
         val range = StationTrain.sectorRange(t, cue.sectors)
-        assertTrue(range == "A–B" || range == "B–A")
+        assertEquals("A–B", range)
     }
 
     @Test fun namesOnlyWhollyInsideTheView() {

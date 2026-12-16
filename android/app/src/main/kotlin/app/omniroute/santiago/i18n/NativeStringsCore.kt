@@ -38,7 +38,6 @@ Compact controls || Kompakte Bedienelemente || Commandes compactes || Controlli 
 Keep more of the map visible. || Mehr von der Karte sichtbar lassen. || Garder une plus grande partie de la carte visible. || Mantieni visibile una parte maggiore della mappa.
 Rotate with two fingers || Mit zwei Fingern drehen || Pivoter avec deux doigts || Ruota con due dita
 First person || Ego-Perspektive || Vue à la première personne || Prima persona
-Start station walks in first person. || Bahnhofswege in der Ego-Perspektive starten. || Démarrer les trajets en gare à la première personne. || Avvia i percorsi in stazione in prima persona.
 Map credits || Kartennachweis || Crédits de la carte || Crediti della mappa
 Journey notification || Benachrichtigung zur Verbindung || Notification de trajet || Notifica del viaggio
 Show directions on the lock screen. || Wegweisung auf dem Sperrbildschirm anzeigen. || Afficher les indications sur l’écran verrouillé. || Mostra le indicazioni sulla schermata di blocco.

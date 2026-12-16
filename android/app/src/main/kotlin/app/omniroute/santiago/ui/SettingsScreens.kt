@@ -66,7 +66,8 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
                 }
                 if (settings.addons["station-3d"] == true) {
                     Toggle("3D stations on the map", prefs.stations3dMap) { settings.update(prefs.copy(stations3dMap = it)) }
-                    Toggle("First person", prefs.firstPerson, "Start station walks in first person.") {
+                    Toggle("First-person walk-through", prefs.firstPerson,
+                        "In the 3D station view, a button to walk the way at eye height.") {
                         settings.update(prefs.copy(firstPerson = it))
                     }
                 }

@@ -352,7 +352,8 @@ fun StationScreen(
         }
         StationPanel(state, onStepFreeChange, boarding = boarding, uic = uic) {
             val levelWord = tr("Level {1}")
-            IndoorStatus(indoor, levelName = { id -> state.loaded?.model?.levelInfo(id)?.name?.takeIf { it.isNotEmpty() } ?: levelWord.replace("{1}", RouterWords.levelShort(id)) },
+            val levelLanguage = currentTranslationSnapshot().language
+            IndoorStatus(indoor, levelName = { id -> state.loaded?.model?.levelInfo(id)?.name?.takeIf { it.isNotEmpty() }?.let { translateStationLevelName(it, levelLanguage) ?: it } ?: levelWord.replace("{1}", RouterWords.levelShort(id)) },
                 onScanSign = onScanSign)
         }
     }
@@ -662,7 +663,7 @@ private fun TappedPlatform(state: StationViewState, refs: List<String>, uic: Str
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 val at = state.tappedAt
                 if (at != null) {
-                    val levelName = state.loaded?.model?.levelInfo(at.level)?.name?.takeIf { it.isNotEmpty() } ?: trf("Level {1}", RouterWords.levelShort(at.level))
+                    val levelName = state.loaded?.model?.levelInfo(at.level)?.name?.takeIf { it.isNotEmpty() }?.let { trLevelName(it) } ?: trf("Level {1}", RouterWords.levelShort(at.level))
                     Text(levelName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
                         val p = state.placeHereAtTap()
@@ -795,7 +796,7 @@ internal fun trf(english: String, vararg args: Any): String {
 internal fun pointLabel(p: StationPoint?): String = when (p) {
     null -> tr("Choose")
     is StationPoint.Platform -> trf("Platform {1}", p.ref) + (p.sector?.let { " " + trf("· sector {1}", it) } ?: "")
-    is StationPoint.Entrance -> p.name
+    is StationPoint.Entrance -> trEntranceName(p.name)
     is StationPoint.Coordinate -> tr("Where you are")
 }
 
@@ -983,7 +984,7 @@ private fun StationPanel(
                     FilterChip(
                         selected = state.focusLevel == lv.id,
                         onClick = { state.chooseFloor(if (state.focusLevel == lv.id) null else lv.id) },
-                        label = { Text(lv.name.ifEmpty { trf("Level {1}", RouterWords.levelShort(lv.id)) }, maxLines = 1) },
+                        label = { Text(if (lv.name.isEmpty()) trf("Level {1}", RouterWords.levelShort(lv.id)) else trLevelName(lv.name), maxLines = 1) },
                     )
                 }
                 if (!state.pov) FilterChip(selected = state.stretched, onClick = { state.stretched = !state.stretched }, label = { Text(tr("Taller floors")) },

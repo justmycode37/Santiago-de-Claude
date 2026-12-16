@@ -276,14 +276,14 @@ fun JourneyFare(
         val rate = tr(rateLabel(hasHalfFare))
         val second = tr("2nd class")
         Row(
-            modifier
+            modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                 .heightIn(min = 40.dp)
                 .clearAndSetSemantics { contentDescription = "$money, $rate · $second" },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(money, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Muted("$rate · $second", lines = 1)
+            Muted("$rate · $second", Modifier.weight(1f))
         }
         return
     }
@@ -347,11 +347,11 @@ private fun TripFareForm(
     val optionsLabel = tr("Fare options")
     val expandedState = tr(if (expanded) "Expanded" else "Collapsed")
 
-    Column(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 44.dp)
+                .heightIn(min = 48.dp)
                 .clickable(role = Role.Button, onClickLabel = optionsLabel) { expanded = !expanded }
                 .semantics(mergeDescendants = true) { stateDescription = expandedState }
                 .padding(horizontal = 4.dp, vertical = 6.dp),
@@ -360,7 +360,7 @@ private fun TripFareForm(
         ) {
             if (money != null) {
                 Text(money, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Muted("$rate · $caption", Modifier.weight(1f), lines = 1)
+                Muted("$rate · $caption", Modifier.weight(1f))
             } else {
                 Text(fallback, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             }

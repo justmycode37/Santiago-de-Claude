@@ -422,11 +422,16 @@ object StationTrain {
      * and a list with any of them is never shortened to a range.
      */
     fun sectorList(order: List<String>, names: List<String>): String {
-        val keys = order.map { sectorKey(it) }
+        // The survey line can run either way. Keep alphabetic ranges consistent
+        // with departure boards even on platforms digitized from H back to A.
+        val raw = order.map { sectorKey(it) }
+        val reversed = raw.all { it.length == 1 && it[0] in 'A'..'Z' } && raw.zipWithNext().all { (a, b) -> a > b }
+        val displayOrder = if (reversed) order.asReversed() else order
+        val keys = if (reversed) raw.asReversed() else raw
         val uniq = names.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { sectorKey(it) }
         if (uniq.size <= 1) return uniq.joinToString()
         // the platform's own spelling for the ones it knows
-        val known = uniq.filter { sectorKey(it) in keys }.map { keys.indexOf(sectorKey(it)) }.sorted().map { order[it].trim() }
+        val known = uniq.filter { sectorKey(it) in keys }.map { keys.indexOf(sectorKey(it)) }.sorted().map { displayOrder[it].trim() }
         val unknown = uniq.filter { sectorKey(it) !in keys }
         val sorted = known + unknown
         val idx = known.map { k -> keys.indexOf(sectorKey(k)) }
