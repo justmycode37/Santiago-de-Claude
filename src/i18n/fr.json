@@ -927,8 +927,8 @@
 "Walking from the tram stop to the main entrance of the station.": "Trajet à pied de l’arrêt de tram jusqu’à l’entrée principale de la gare.",
 "Next": "Suivant",
 "Skip the demo": "Passer la démo",
-"The demo can’t be shown here. Continue to the questions.": "La démo ne peut pas être affichée ici. Passez aux questions.",
-"You have arrived at the main station. Continue to the questions.": "Vous êtes arrivé(e) à la gare principale. Passez aux questions.",
+"The demo can’t be shown here. Continue to the map.": "La démo ne peut pas être affichée ici. Passez à la carte.",
+"You have arrived at the main station. Continue to the map.": "Vous êtes arrivé(e) à la gare principale. Passez à la carte.",
 "Show the introduction again": "Afficher à nouveau l’introduction",
 "Tu": "Ma",
 "We": "Me",
@@ -2578,5 +2578,7 @@
 "Skip": "Passer",
 "Two questions about you": "Deux questions sur vous",
 "Saved. Change it anytime in Settings.": "Enregistré. Vous pouvez le modifier à tout moment dans les réglages.",
-"Skipped. You can set this in Settings.": "Passé. Vous pouvez le régler dans les réglages."
+"Skipped. You can set this in Settings.": "Passé. Vous pouvez le régler dans les réglages.",
+"The add-on is installed. It starts once the Kante engine answers.": "L’extension est installée. Elle démarre dès que le moteur Kante répond.",
+"The add-on is installed but could not start. Settings › Add-ons says why.": "L’extension est installée mais n’a pas pu démarrer. Réglages › Extensions indique pourquoi."
 }

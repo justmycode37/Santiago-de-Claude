@@ -956,8 +956,8 @@
 "Walking from the tram stop to the main entrance of the station.": "Zu Fuss von der Tramhaltestelle zum Haupteingang des Bahnhofs.",
 "Next": "Weiter",
 "Skip the demo": "Demo überspringen",
-"The demo can’t be shown here. Continue to the questions.": "Die Demo kann hier nicht gezeigt werden. Weiter zu den Fragen.",
-"You have arrived at the main station. Continue to the questions.": "Sie sind am Hauptbahnhof angekommen. Weiter zu den Fragen.",
+"The demo can’t be shown here. Continue to the map.": "Die Demo kann hier nicht gezeigt werden. Weiter zur Karte.",
+"You have arrived at the main station. Continue to the map.": "Sie sind am Hauptbahnhof angekommen. Weiter zur Karte.",
 "Show the introduction again": "Einführung nochmals zeigen",
 "Tu": "Di",
 "We": "Mi",
@@ -2641,5 +2641,7 @@
 "Skip": "Überspringen",
 "Two questions about you": "Zwei Fragen zu Ihnen",
 "Saved. Change it anytime in Settings.": "Gespeichert. Sie können es jederzeit in den Einstellungen ändern.",
-"Skipped. You can set this in Settings.": "Übersprungen. Sie können das in den Einstellungen festlegen."
+"Skipped. You can set this in Settings.": "Übersprungen. Sie können das in den Einstellungen festlegen.",
+"The add-on is installed. It starts once the Kante engine answers.": "Die Erweiterung ist installiert. Sie startet, sobald die Kante-Engine antwortet.",
+"The add-on is installed but could not start. Settings › Add-ons says why.": "Die Erweiterung ist installiert, konnte aber nicht starten. Unter Einstellungen › Erweiterungen steht, warum."
 }
