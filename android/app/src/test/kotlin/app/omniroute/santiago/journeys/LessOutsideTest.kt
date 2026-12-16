@@ -92,6 +92,16 @@ class LessOutsideTest {
     }
 
     @Test fun lessOutsideConsidersAlternativesWithinTenMinutes() {
+        val previous = JourneyData.knownShelters
+        try {
+            JourneyData.setShelters(shelters)
+            checkRankingWithKnownShelters()
+        } finally {
+            JourneyData.setShelters(previous)
+        }
+    }
+
+    private fun checkRankingWithKnownShelters() {
         val fastest = trip("fast", walk(0, 600), ride("A", 600, 1200))
         val closer = trip("close", walk(60, 120), ride("B", 180, 1380))
         val late = trip("late", walk(60, 60), ride("C", 120, 2000))

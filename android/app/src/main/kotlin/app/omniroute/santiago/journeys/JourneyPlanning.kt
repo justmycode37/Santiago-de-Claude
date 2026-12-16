@@ -143,8 +143,14 @@ fun preferredJourney(
 ): Journey? {
     val rides = plan.journeysList.usable()
     return prefer(rides, plan.directWalk(), arriveBy, maxWalkMin,
-        if (lessOutside) rides.associateWith { exposure(it) } else null)
+        if (lessOutside) outsideOf(rides) else null)
 }
+
+/** Minutes outside for ranking, or null while the shelter table is not read: ranking every stop as
+ * open would put the wrong journey first and keep it there. The answer is then ranked as without less outside. */
+internal fun outsideOf(
+    rides: List<Journey>, shelters: Map<String, Shelter>? = JourneyData.knownShelters,
+): Map<Journey, Exposure>? = shelters?.let { known -> rides.associateWith { exposure(it, known) } }
 
 // A cancelled train should remain visible with its cancellation. An option beyond the maximum
 // walking time must not displace an option that respected it.
@@ -173,7 +179,7 @@ internal fun preparePlan(
     val walk = answer.directWalk()?.let {
         if (request.arriveBy && request.hasTime()) it.endingAt(request.time) else it
     }
-    val outside = if (lessOutside) rides.associateWith { exposure(it) } else null
+    val outside = if (lessOutside) outsideOf(rides) else null
     val maxWalk = if (request.options.hasMaxWalkMin()) request.options.maxWalkMin else 20f
     val preferred = prefer(rides, walk, request.arriveBy, maxWalk, outside)
     val result = answer.toBuilder().clearJourneys().addAllJourneys(prune(rides, preferred, outside, keep))
@@ -190,7 +196,7 @@ fun mergeJourneyPage(
     val seen = current.journeysList.mapNotNull { it.id.takeIf(String::isNotEmpty) }.toHashSet()
     val fresh = page.journeysList.usable().filter { it.id !in seen }
     val rides = (fresh + current.journeysList).distinctBy { it.rideKey().ifEmpty { it.id } }
-    val outside = if (lessOutside) rides.associateWith { exposure(it) } else null
+    val outside = if (lessOutside) outsideOf(rides) else null
     val result = current.toBuilder().clearJourneys().addAllJourneys(prune(rides, selected, outside))
     if (earlier) {
         if (page.hasEarlier()) result.setEarlier(page.earlier) else result.clearEarlier()

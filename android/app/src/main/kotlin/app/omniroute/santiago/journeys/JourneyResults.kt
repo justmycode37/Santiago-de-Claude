@@ -15,6 +15,10 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +65,8 @@ fun JourneyResults(
     transferMarginS: Int = 0,
     stepFree: Boolean = false,
 ) {
-    val chosen = selected ?: remember(plan, arriveBy, lessOutside) { preferredJourney(plan, arriveBy, lessOutside) }
+    val shelters = rememberShelters(lessOutside)
+    val chosen = selected ?: remember(plan, arriveBy, lessOutside, shelters) { preferredJourney(plan, arriveBy, lessOutside) }
     val walk = if (plan.hasWalkOnly()) plan.walkOnly else null
     val rides = plan.journeysList
     val options = remember(plan, chosen) {
@@ -142,7 +147,7 @@ fun JourneyResults(
                             style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                     }
                 }
-                JourneyOption(item, item.sameAs(chosen), lessOutside, now, transferMarginS, stepFree) { onSelect(item) }
+                JourneyOption(item, item.sameAs(chosen), lessOutside, shelters, now, transferMarginS, stepFree) { onSelect(item) }
             }
             if (later) item(key = "later") {
                 PageButton(earlier = false, loading = loading) { onPage.invoke(plan.later) }
@@ -190,14 +195,14 @@ internal fun departureMessage(journey: Journey, now: Long): String {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun JourneyOption(
-    journey: Journey, shown: Boolean, lessOutside: Boolean, now: Long, transferMarginS: Int,
-    stepFree: Boolean, onClick: () -> Unit,
+    journey: Journey, shown: Boolean, lessOutside: Boolean, shelters: Map<String, Shelter>?, now: Long,
+    transferMarginS: Int, stepFree: Boolean, onClick: () -> Unit,
 ) {
     val parts = remember(journey) { journey.parts() }
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
     val first = rides.firstOrNull()
     val changes = remember(parts) { transfers(parts) }
-    val outside = remember(journey, lessOutside) { if (lessOutside && !journey.unknownWalk) exposure(journey) else null }
+    val outside = remember(journey, lessOutside, shelters) { journeyExposure(journey, lessOutside, shelters) }
     val colors = MaterialTheme.colorScheme
     val active = departureMessage(journey, now)
     val delay = first?.from?.delay(true)
@@ -275,3 +280,20 @@ private fun JourneyOption(
         }
     }
 }
+
+/** The shelter table while less outside is on, or null until it is read. Asks for it, and after a failed
+ * read asks again once the cooldown is over, so a cold restored journey gets its roofs once they come. */
+@Composable
+internal fun rememberShelters(lessOutside: Boolean): Map<String, Shelter>? {
+    val load by JourneyData.shelterLoad.collectAsState()
+    LaunchedEffect(lessOutside, load) {
+        if (!lessOutside) return@LaunchedEffect
+        (load as? ShelterLoad.Failed)?.let { delay(maxOf(0L, it.retryAt - JourneyData.clock())) }
+        JourneyData.ensureShelters()
+    }
+    return if (lessOutside) (load as? ShelterLoad.Ready)?.shelters else null
+}
+
+/** Minutes outside to show, or null when they are not known: never every minute counted as open. */
+internal fun journeyExposure(journey: Journey, lessOutside: Boolean, shelters: Map<String, Shelter>?): Exposure? =
+    if (lessOutside && shelters != null && !journey.unknownWalk) exposure(journey, shelters) else null

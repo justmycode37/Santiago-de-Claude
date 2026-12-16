@@ -81,7 +81,8 @@ fun JourneyDetails(
     val changes = remember(parts) { transfers(parts) }
     val transferAt = remember(changes) { changes.associateBy { it.key } }
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
-    val outdoor = remember(journey, lessOutside) { if (lessOutside && !journey.unknownWalk) exposure(journey) else null }
+    val shelters = rememberShelters(lessOutside)
+    val outdoor = remember(journey, lessOutside, shelters) { journeyExposure(journey, lessOutside, shelters) }
     val now = journeyNow()
     val ended = now > journey.arr + 120
     val canStart = !ended && !journey.cancelled && !journey.missed && changes.none { it.missed }
