@@ -313,7 +313,7 @@ private fun ScanPrompt(
                     scanningVehicles && fix == null -> "Waiting for a precise location…"
                     scanningVehicles -> "Point at the vehicle display."
                     still -> "Tap the stop name to read it."
-                    fix == null -> "Location is off: point the camera at a stop sign and tap it to read the name."
+                    fix == null -> "You can scan a stop sign without GPS. Tap the stop name."
                     else -> "Point the camera at a stop sign and tap the name."
                 }))
             }

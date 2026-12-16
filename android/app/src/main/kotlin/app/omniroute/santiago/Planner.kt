@@ -489,15 +489,23 @@ internal class Planner @JvmOverloads constructor(
         locateTimeout?.cancel()
         locateTimeout = viewModelScope.launch {
             delay(12_000)
-            if (waitingFor != null) locationDenied()
+            if (waitingFor != null) {
+                val app = getApplication<Application>()
+                val lm = app.getSystemService(android.location.LocationManager::class.java)
+                val enabled = lm != null && runCatching {
+                    androidx.core.location.LocationManagerCompat.isLocationEnabled(lm)
+                }.getOrDefault(false)
+                locationDenied(timedOut = enabled && app.hasLocation())
+            }
         }
     }
 
-    fun locationDenied() {
+    fun locationDenied(timedOut: Boolean = false) {
         val reason = waitingFor
         waitingFor = null
         if (reason == Locate.Start && destination != null) search(true)
-        tell("Choose a starting point or enable location in Android settings.")
+        tell(if (timedOut) "No location fix yet. Try again outdoors or choose a starting point."
+            else "Choose a starting point or enable location in Android settings.")
     }
 
     fun search(start: Boolean, text: String = "", role: String? = null) {

@@ -7,9 +7,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.location.LocationRequest
-import android.os.Build
-import android.os.Looper
+import app.omniroute.santiago.system.subscribePosition
 import android.os.SystemClock
 
 /** Activity fallback only when both the regular UI position source and location service are absent. */
@@ -57,36 +55,7 @@ internal class FollowLocationUpdates {
             @Deprecated("Deprecated in Java")
             override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
         }
-        val providers = runCatching { m.allProviders }.getOrNull() ?: return false
-        fun register(provider: String, interval: Long): Boolean {
-            if (provider !in providers) return false
-            return try {
-                if (Build.VERSION.SDK_INT >= 31) {
-                    val quality = if (fine && interval <= 5_000L) LocationRequest.QUALITY_HIGH_ACCURACY
-                        else LocationRequest.QUALITY_BALANCED_POWER_ACCURACY
-                    val request = LocationRequest.Builder(interval)
-                        .setQuality(quality).setMinUpdateIntervalMillis(interval).build()
-                    m.requestLocationUpdates(provider, request, context.mainExecutor, next)
-                } else {
-                    m.requestLocationUpdates(provider, interval, 0f, next, Looper.getMainLooper())
-                }
-                true
-            } catch (_: SecurityException) {
-                false // Downgraded to approximate, or access revoked.
-            } catch (_: IllegalArgumentException) {
-                false // Provider removed after allProviders.
-            }
-        }
-
-        // A fused provider already combines GPS and network. Avoid also waking each hardware provider.
-        val fused = Build.VERSION.SDK_INT >= 31 &&
-            runCatching { m.isProviderEnabled(LocationManager.FUSED_PROVIDER) }.getOrDefault(false) &&
-            register(LocationManager.FUSED_PROVIDER, ms)
-        if (!fused) {
-            val gps = fine && register(LocationManager.GPS_PROVIDER, ms)
-            val network = register(LocationManager.NETWORK_PROVIDER, maxOf(ms, 5_000L))
-            if (!gps && !network) return false
-        }
+        val sources = m.subscribePosition(context, next, ms, fine) ?: return false
         manager = m
         listener = next
         requested = ms
@@ -97,11 +66,7 @@ internal class FollowLocationUpdates {
         if (first) {
             val now = System.currentTimeMillis()
             val elapsed = SystemClock.elapsedRealtimeNanos()
-            val cached = buildList {
-                if (fused && Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
-                if (fine) add(LocationManager.GPS_PROVIDER)
-                add(LocationManager.NETWORK_PROVIDER)
-            }.filter { it in providers }.mapNotNull { provider ->
+            val cached = sources.cached.mapNotNull { provider ->
                 val loc = runCatching { m.getLastKnownLocation(provider) }.getOrNull() ?: return@mapNotNull null
                 loc.validFix(now, elapsed)?.let { loc to it }
             }.sortedBy { it.second.t }

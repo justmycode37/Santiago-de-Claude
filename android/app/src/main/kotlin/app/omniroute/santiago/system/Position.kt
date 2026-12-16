@@ -11,7 +11,6 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
-import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
 import android.view.WindowManager
@@ -36,6 +35,24 @@ internal fun Context.hasLocation(): Boolean = listOf(
     Manifest.permission.ACCESS_COARSE_LOCATION,
 ).any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
 
+private fun Location.toMapFix(): Fix? {
+    if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+    val elapsed = elapsedRealtimeNanos / 1_000_000L
+    if (elapsed <= 0 || elapsed > SystemClock.elapsedRealtime() + 5_000L) return null
+    val metres = if (hasAccuracy() && accuracy.isFinite() && accuracy > 0) accuracy.coerceAtLeast(1f) else 500f
+    val motion = speed.takeIf { hasSpeed() && it in 0f..120f }
+    return Fix(coord(latitude, longitude), metres, elapsed,
+        bearing.takeIf { hasBearing() && it in 0f..360f && motion != null && motion >= 1.3f },
+        motion).takeIf { it.current }
+}
+
+private fun Fix.preferTo(old: Fix?): Boolean {
+    if (old == null) return true
+    val gap = elapsed - old.elapsed
+    if (gap < 0 || (gap == 0L && accuracy >= old.accuracy)) return false
+    return gap >= 12_000L || accuracy <= old.accuracy * 2 + 30
+}
+
 /** UI position source. The foreground service owns its fixes when following.
  * Don't depend on Play services, and accept approximate permission. */
 internal class Position(
@@ -59,25 +76,19 @@ internal class Position(
     fun start(): Boolean {
         if (listening || !context.hasLocation()) return listening
         val lm = manager ?: return false
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val sources = lm.subscribePosition(context, this, 1_000L, fine) ?: return false
         listening = true
-        val providers = buildList {
-            if (android.os.Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
-            add(LocationManager.GPS_PROVIDER)
-            add(LocationManager.NETWORK_PROVIDER)
-        }
-        var subscribed = false
-        for (provider in providers) {
-            if (provider !in lm.allProviders) continue
-            val ok = runCatching {
-                if (!lm.isProviderEnabled(provider)) return@runCatching false
-                lm.requestLocationUpdates(provider, 1000L, 0f, this, Looper.getMainLooper())
-                lm.getLastKnownLocation(provider)?.let(::onLocationChanged)
-                true
-            }.getOrDefault(false)
-            subscribed = subscribed || ok
-            if (ok && provider == "fused") break
-        }
-        if (!subscribed) { listening = false; return false }
+        // Seed from the best usable fix once. A coarse network sample shouldn't move
+        // the map before a recent, more accurate GPS fix gets a chance to arrive.
+        sources.cached.mapNotNull { provider ->
+            runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
+        }.sortedBy { it.elapsedRealtimeNanos }
+            .mapNotNull { location -> location.toMapFix()?.let { location to it } }
+            .fold(null as Pair<Location, Fix>?) { best, next ->
+                if (next.second.preferTo(best?.second)) next else best
+            }?.first?.let(::onLocationChanged)
         val sensor = sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
             ?: sensors?.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
         if (sensor != null) sensors?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
@@ -91,16 +102,9 @@ internal class Position(
     }
 
     override fun onLocationChanged(location: Location) {
-        if (!listening || location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0) return
-        val next = Fix(coord(location.latitude, location.longitude),
-            if (location.hasAccuracy()) location.accuracy.coerceAtLeast(1f) else 500f,
-            location.elapsedRealtimeNanos / 1_000_000,
-            location.bearing.takeIf { location.hasBearing() && location.speed >= 1.3f },
-            location.speed.takeIf { location.hasSpeed() })
-        if (!next.current) return
-        val prev = fix
-        if (prev != null && (next.elapsed <= prev.elapsed ||
-                (next.elapsed - prev.elapsed < 12_000 && next.accuracy > prev.accuracy * 2 + 30))) return
+        if (!listening) return
+        val next = location.toMapFix() ?: return
+        if (!next.preferTo(fix)) return
         fix = next
         onFix(next)
         onRaw(location)

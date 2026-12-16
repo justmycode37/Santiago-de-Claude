@@ -75,6 +75,8 @@ for (const file of fs.readdirSync(i18nDir).filter(name => /^NativeStrings.*\.kt$
     const where = file + ':' + (index + 1);
     if (cells.length !== 4 || cells.some(cell => !cell)) { problems.push(where + ' malformed: ' + line.slice(0, 80)); return; }
     const [english, ...translated] = cells;
+    if (/(?<![\p{L}\d{])\d+(?![\p{L}\d}])/u.test(english))
+      problems.push(where + ' use a numbered placeholder instead of a literal number: ' + english);
     if (nativeKeys.has(english)) problems.push(where + ' duplicate key: ' + english);
     nativeKeys.add(english);
     LANGS.forEach((lang, i) => {
