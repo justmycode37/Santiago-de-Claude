@@ -59,6 +59,9 @@ import { showDestinationJourney } from './app/trip-ends.ts';
 import * as journeyNav from './app/journey-nav.ts';
 import { followLayer, linkInAddress } from './app/journey-nav.ts';
 import { LAYERS } from './layers.ts';
+import { NEARBY_OPEN_M, plainOpen, shouldShowNearby } from './nearby-open.ts';
+import { SETTINGS } from './settings.ts';
+import { ONBOARDING_KEY } from './onboarding.ts';
 // 3. The add-ons (src/extensions/, docs/extensions.md): the host and the Add-ons page are here; each add-on's own code
 //    is a file of its own, loaded while it is installed and on once the first map view has drawn (or at once when the
 //    page is tapped first or its address asks for more than the map: startExtensions() below). Nothing of the page
@@ -128,6 +131,9 @@ if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') 
 // one trip.) A share target's query is taken out of the address, so a reload does not share it again: also when a
 // shortcut or a '#go=share&…' is read instead of it.
 let shortcutAt = 0, shortcutHash = '';
+// A plain open (no link, shortcut, shared place or ?walk=) is the one that may show the departures near you
+const openedPlain = plainOpen(window.location.hash, window.location.search,
+  (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type ?? null);
 LAYERS.readAddress(10, (url) => {
   const role = savedPlaces.shortcutOf(url.hash);
   const recentId = role ? null : recentOf(url.hash); // (a recent place or trip on the Android app's icon)
@@ -156,6 +162,7 @@ LAYERS.readAddress(10, (url) => {
 // Warm deep links from the Android wrapper (MainActivity.onNewIntent): replace open layers cleanly via LAYERS
 // without pushing extra WebView history entries or colliding with an in-flight popstate.
 window.__openAppLink = (hash: string) => {
+  nearbyTouched = true; // (an app link wins over the board opening by itself)
   if (!hash || hash === '#') return;
   shortcutHash = '';
   shortcutAt = 0;
@@ -165,6 +172,7 @@ window.__openAppLink = (hash: string) => {
 // what this tab's history entry had open (in the Android app started again by Android: what was open, resume.ts)
 LAYERS.start(resume.resumed());
 resume.start();
+void openNearbyOnOpening();
 
 // Keeps the results above the on-screen keyboard: the list may be as tall as what the keyboard leaves of the screen
 // (.search-wrap's max-height). Its own cap, half the screen (.results), is half of the window without the keyboard
@@ -213,4 +221,48 @@ function cacheMap() {
   };
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });
+}
+
+// Departures near you on opening (Settings › "Departures near you on opening", docs/journeys.md; the decisions are
+// nearby-open.ts): a plain, new visit, location already allowed, shows the board of the stop nearest to you, as the app
+// icon's Departures does. Once a visit. Anything you do while it waits wins and ends it: a tap, a key, the map moved by
+// hand, an app link, a layer opened (also one closed again); so does a layer open as it would come. It waits at most
+// five seconds for a usable fix (a stale or coarse first one is waited past), and opens only once the departures are
+// in: offline, with the engine down or no stop that close, nothing opens and nothing is said.
+let nearbyTouched = false;
+async function openNearbyOnOpening() {
+  if (!openedPlain || LAYERS.top() || !SETTINGS.prefs().nearbyOnOpen || ONBOARDING_KEY.get() !== 'done' || document.documentElement.dataset.onboarding) return;
+  const permission = await navigator.permissions?.query({ name: 'geolocation' }).then((p) => p.state, () => null) ?? null;
+  if (permission !== 'granted' || !KANTE?.available()) return; // (without the allowance or the engine there is nothing to wait for)
+  const touch = () => { nearbyTouched = true; };
+  const kinds = ['pointerdown', 'keydown', 'wheel'] as const;
+  for (const k of kinds) addEventListener(k, touch, { capture: true, passive: true });
+  const offLayers = LAYERS.onChange(() => { if (LAYERS.top()) touch(); });
+  const wanted = () => shouldShowNearby({
+    enabled: SETTINGS.prefs().nearbyOnOpen, introDone: ONBOARDING_KEY.get() === 'done' && !document.documentElement.dataset.onboarding,
+    layerOpen: !!LAYERS.top(), touched: nearbyTouched || document.body.classList.contains('plan-open'), permission,
+    located: true, online: navigator.onLine, engineUp: !!KANTE?.available(),
+  });
+  try {
+    const at = await usableFix(5000);
+    await mapView.firstView;
+    if (!at || !wanted()) return;
+    await platforms.openNearestBoardQuietly(at, NEARBY_OPEN_M, wanted);
+  } catch { /* (nothing opens, and nothing is said) */ } finally {
+    for (const k of kinds) removeEventListener(k, touch, { capture: true });
+    offLayers?.();
+  }
+}
+/** Where you are once a usable fix has come (location.gpsOn(): recent, and closer than 400 m), within `ms`; null when
+ *  none did. Its own wait: location.whenLocated() resolves on any first fix (a cached or coarse one too) and, run out,
+ *  would tell a trip planned later that no fix is coming. */
+function usableFix(ms: number): Promise<LngLat | null> {
+  if (location.gpsOn()) return Promise.resolve(location.userLngLat);
+  return new Promise((ok) => {
+    let done = false;
+    const end = (at: LngLat | null) => { if (done) return; done = true; clearTimeout(timer); off(); ok(at); };
+    const timer = setTimeout(() => end(location.gpsOn() ? location.userLngLat : null), ms);
+    // (a fix's listeners hear it before it is taken: whether it counts, after)
+    const off = location.onFix(() => setTimeout(() => { if (location.gpsOn()) end(location.userLngLat); }, 0));
+  });
 }

@@ -1628,6 +1628,7 @@
     .pf-widget svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .pf-widget:active { opacity: .6; }
     .pf-widget:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }
+    .pf-widget + .pf-close { margin-left: 4px; }
     /* (one row scrolled sideways, like Android's chips: wrapped, three of them pushed the departures half a card down) */
     .pf-near { display: flex; align-items: center; gap: 6px; margin: 8px -14px 0; padding: 0 14px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; font-size: 13px; color: var(--bar-secondary); }
     .pf-near::-webkit-scrollbar { display: none; }
@@ -2750,6 +2751,11 @@
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4" /></svg></span>
           <span class="set-text"><b id="setVehiclesT">Live vehicles</b><small id="setVehiclesD">Show nearby vehicles when zoomed in.<span data-dev-only> Positions use stop times, not GPS.</span></small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="liveVehicles" aria-labelledby="setVehiclesT" aria-describedby="setVehiclesD" />
+        </label>
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg></span>
+          <span class="set-text"><b id="setNearbyT">Departures near you on opening</b><small id="setNearbyD">When the app opens and already knows where you are, show the next departures of the stop nearest to you.</small></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="nearbyOnOpen" aria-labelledby="setNearbyT" aria-describedby="setNearbyD" />
         </label>
         <label class="set-row">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 18 12 13l9 5M5 17V8l7-4 7 4v9M12 4v9" /></svg></span>
