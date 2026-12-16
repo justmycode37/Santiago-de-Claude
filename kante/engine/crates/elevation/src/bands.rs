@@ -7,7 +7,7 @@
 
 use crate::dem::Terrain;
 use crate::layers::Area;
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use kante_core::geo::BBox;
 use kante_core::{io, LatLon, WalkGraph};
 use rayon::prelude::*;
@@ -48,12 +48,7 @@ pub(crate) struct Collect<F> {
 
 impl<F: Fn(&LatLon) -> Option<[u64; 4]> + Sync> Terrain for Collect<F> {
     fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
-        let mut k: Vec<u64> = pts
-            .par_iter()
-            .filter_map(&self.map)
-            .flatten_iter()
-            .filter(|k| self.within.contains(k))
-            .collect();
+        let mut k: Vec<u64> = pts.par_iter().filter_map(&self.map).flatten_iter().filter(|k| self.within.contains(k)).collect();
         k.par_sort_unstable();
         k.dedup();
         self.keys.lock().unwrap_or_else(|e| e.into_inner()).extend(k);
@@ -74,52 +69,34 @@ pub(crate) struct Filled {
 impl Filled {
     /// The pixels found, with their heights.
     pub fn pairs<'a>(&'a self, keys: &'a [u64]) -> impl Iterator<Item = (u64, f32)> + 'a {
-        keys.iter()
-            .zip(self.values.iter().zip(&self.have))
-            .filter(|(_, (_, h))| **h)
-            .map(|(&k, (&v, _))| (k, v))
+        keys.iter().zip(self.values.iter().zip(&self.have)).filter(|(_, (_, h))| **h).map(|(&k, (&v, _))| (k, v))
     }
 }
 
 /// Resolve ascending pixel `keys` from an optional previous store (`old_get`) and optional tile reader (`read_batch`).
 /// Monomorphised over its callbacks so per-pixel lookups and tile decoding pay no dynamic dispatch.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn fill_keys<T, Tile, OldGet, TileOf, ReadBatch, Pixel>(
+pub(crate) fn fill_keys<T: Ord + Copy + Send + Sync, Tile>(
     keys: &[u64],
     across: u64,
-    old_get: Option<OldGet>,
-    tile_of: TileOf,
+    old_get: Option<impl Fn(u64) -> Option<f32> + Sync>,
+    tile_of: impl Fn(u32, u32) -> T + Sync,
     batch_size: usize,
-    read_batch: Option<ReadBatch>,
-    pixel: Pixel,
-) -> Filled
-where
-    T: Ord + Copy + Send + Sync,
-    OldGet: Fn(u64) -> Option<f32> + Sync,
-    TileOf: Fn(u32, u32) -> T + Sync,
-    ReadBatch: Fn(&[T]) -> Vec<(T, Option<Tile>)>,
-    Pixel: Fn(&Tile, u32, u32) -> Option<f32>,
-{
-    let mut values = vec![f32::NAN; keys.len()];
-    let mut have = vec![false; keys.len()];
+    read_batch: Option<impl Fn(&[T]) -> Vec<(T, Option<Tile>)>>,
+    pixel: impl Fn(&Tile, u32, u32) -> Option<f32>,
+) -> Filled {
+    let (mut values, mut have) = (vec![f32::NAN; keys.len()], vec![false; keys.len()]);
     if let Some(get) = old_get {
         values.par_iter_mut().zip(have.par_iter_mut()).zip(keys.par_iter()).for_each(|((v, h), &k)| {
-            if let Some(x) = get(k) {
-                *v = x;
-                *h = true;
-            }
+            if let Some(x) = get(k) { (*v, *h) = (x, true); }
         });
     }
     let kept = have.iter().filter(|h| **h).count();
     // the others by tile
-    let mut by_tile: Vec<(T, u32)> = (0..keys.len() as u32)
-        .into_par_iter()
-        .filter(|&i| !have[i as usize])
-        .map(|i| {
-            let (c, r) = block_unkey(across, keys[i as usize]);
-            (tile_of(c, r), i)
-        })
-        .collect();
+    let mut by_tile: Vec<(T, u32)> = (0..keys.len() as u32).into_par_iter().filter(|&i| !have[i as usize]).map(|i| {
+        let (c, r) = block_unkey(across, keys[i as usize]);
+        (tile_of(c, r), i)
+    }).collect();
     by_tile.par_sort_unstable();
     let mut need: Vec<T> = by_tile.iter().map(|x| x.0).collect();
     need.dedup();
@@ -133,8 +110,7 @@ where
                     for &(_, i) in &by_tile[at..end] {
                         let (c, r) = block_unkey(across, keys[i as usize]);
                         if let Some(v) = pixel(&tile, c, r) {
-                            values[i as usize] = v;
-                            have[i as usize] = true;
+                            (values[i as usize], have[i as usize]) = (v, true);
                             read += 1;
                         }
                     }
@@ -143,8 +119,7 @@ where
             }
         }
     }
-    let missing = keys.len() - kept - read;
-    Filled { values, have, kept, read, tiles: need.len(), missing }
+    Filled { values, have, kept, read, tiles: need.len(), missing: keys.len() - kept - read }
 }
 
 /// A model's grid of pixels, its rows cut into bands.
@@ -210,72 +185,43 @@ pub(crate) struct Bands {
 impl Bands {
     /// `pos`: a point's pixel position in the grid (pixel-centre units); only the points in `area` are asked of the
     /// model (none of an edge wholly outside it); `release` lets the pages of the graph read go.
-    pub fn new(
-        g: &WalkGraph,
-        rows: Rows,
-        pos: impl Fn(&LatLon) -> (f64, f64) + Sync,
-        area: &Area,
-        release: impl Fn(),
-    ) -> Bands {
-        let (node_at, nodes) = lists(
-            g.nodes.len(),
-            rows.bands(),
-            |v| {
-                let p = &g.nodes[v];
-                area.contains(p).then(|| pos(p)).and_then(|p| rows.bands_of(p, p))
-            },
-            &release,
-        );
-        let (edge_at, edges) = lists(
-            g.edges.len(),
-            rows.bands(),
-            |e| {
-                if !crate::on_ground(&g.edges[e]) {
-                    return None;
-                }
-                // (its points are between those of its geometry, in degrees)
-                let mut bb = BBox::empty();
-                let mut lo = (f64::INFINITY, f64::INFINITY);
-                let mut hi = (f64::NEG_INFINITY, f64::NEG_INFINITY);
-                for p in g.edge_geom(e as u32) {
-                    bb.extend(p);
-                    let (x, y) = pos(p);
-                    lo = (lo.0.min(x), lo.1.min(y));
-                    hi = (hi.0.max(x), hi.1.max(y));
-                }
-                area.may_hold(&bb).then(|| rows.bands_of(lo, hi)).flatten()
-            },
-            &release,
-        );
+    pub fn new(g: &WalkGraph, rows: Rows, pos: impl Fn(&LatLon) -> (f64, f64) + Sync, area: &Area, release: impl Fn()) -> Bands {
+        let (node_at, nodes) = lists(g.nodes.len(), rows.bands(), |v| {
+            let p = &g.nodes[v];
+            area.contains(p).then(|| pos(p)).and_then(|p| rows.bands_of(p, p))
+        }, &release);
+        let (edge_at, edges) = lists(g.edges.len(), rows.bands(), |e| {
+            if !crate::on_ground(&g.edges[e]) { return None; }
+            // (its points are between those of its geometry, in degrees)
+            let (mut bb, mut lo, mut hi) = (BBox::empty(), (f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
+            for p in g.edge_geom(e as u32) {
+                bb.extend(p);
+                let (x, y) = pos(p);
+                (lo, hi) = ((lo.0.min(x), lo.1.min(y)), (hi.0.max(x), hi.1.max(y)));
+            }
+            area.may_hold(&bb).then(|| rows.bands_of(lo, hi)).flatten()
+        }, &release);
         Bands { rows, node_at, nodes, edge_at, edges }
     }
 
-    pub fn len(&self) -> u32 {
-        self.rows.bands()
-    }
+    pub fn len(&self) -> u32 { self.rows.bands() }
 
     /// The pixels of band `b` the heights of its nodes and edges on the ground read, ascending: `keys_in(keys, points)`
     /// gives those in `keys` that the heights at `points` read.
     pub fn keys(&self, g: &WalkGraph, b: u32, keys_in: impl Fn(Range<u64>, &[LatLon]) -> Vec<u64>) -> Vec<u64> {
-        let range = self.rows.keys(b);
-        let nodes = &self.nodes[self.node_at[b as usize]..self.node_at[b as usize + 1]];
-        let edges = &self.edges[self.edge_at[b as usize]..self.edge_at[b as usize + 1]];
+        let (range, b) = (self.rows.keys(b), b as usize);
+        let (nodes, edges) = (&self.nodes[self.node_at[b]..self.node_at[b + 1]], &self.edges[self.edge_at[b]..self.edge_at[b + 1]]);
         let mut keys = Vec::new();
         if !nodes.is_empty() {
             let pts: Vec<LatLon> = nodes.par_iter().map(|&v| g.nodes[v as usize]).collect();
             keys.extend(keys_in(range.clone(), &pts));
         }
         for part in edges.chunks(EDGES_AT_ONCE) {
-            let pts: Vec<LatLon> = part
-                .par_chunks(256)
-                .flat_map_iter(|es| {
-                    let mut v = Vec::new();
-                    for &e in es {
-                        crate::samples(g, e, &mut v);
-                    }
-                    v
-                })
-                .collect();
+            let pts: Vec<LatLon> = part.par_chunks(256).flat_map_iter(|es| {
+                let mut v = Vec::new();
+                for &e in es { crate::samples(g, e, &mut v); }
+                v
+            }).collect();
             keys.extend(keys_in(range.clone(), &pts));
         }
         keys.par_sort_unstable();
@@ -286,14 +232,8 @@ impl Bands {
 
 /// Items `0..n` by the bands `bands_of` gives each (a range of them, or none): per band where its items start in the
 /// list, and the list (each band's ascending). `release` after each part of them.
-fn lists(
-    n: usize,
-    bands: u32,
-    bands_of: impl Fn(usize) -> Option<(u32, u32)> + Sync,
-    release: impl Fn(),
-) -> (Vec<usize>, Vec<u32>) {
-    let mut at = vec![0usize; bands as usize + 1];
-    let mut part = Vec::with_capacity(ITEMS_AT_ONCE);
+fn lists(n: usize, bands: u32, bands_of: impl Fn(usize) -> Option<(u32, u32)> + Sync, release: impl Fn()) -> (Vec<usize>, Vec<u32>) {
+    let (mut at, mut part) = (vec![0usize; bands as usize + 1], Vec::with_capacity(ITEMS_AT_ONCE));
     let mut place = |at: &mut [usize], mut list: Option<&mut [u32]>| {
         for s in (0..n).step_by(ITEMS_AT_ONCE) {
             (s..(s + ITEMS_AT_ONCE).min(n)).into_par_iter().map(&bands_of).collect_into_vec(&mut part);
@@ -304,21 +244,15 @@ fn lists(
                     match list.as_deref_mut() {
                         // (counted first, at the next band's place, then summed)
                         None => at[b + 1] += 1,
-                        Some(list) => {
-                            list[at[b]] = (s + i) as u32;
-                            at[b] += 1;
-                        }
+                        Some(list) => { list[at[b]] = (s + i) as u32; at[b] += 1; }
                     }
                 }
             }
         }
     };
     place(&mut at, None);
-    for b in 0..bands as usize {
-        at[b + 1] += at[b];
-    }
-    let mut list = vec![0u32; at[bands as usize]];
-    let mut pos = at.clone();
+    for b in 0..bands as usize { at[b + 1] += at[b]; }
+    let (mut list, mut pos) = (vec![0u32; at[bands as usize]], at.clone());
     place(&mut pos, Some(&mut list));
     (at, list)
 }
@@ -340,18 +274,13 @@ pub(crate) struct Parts {
 
 impl Parts {
     pub fn new(store: &Path, block_bytes: usize, half_metres: bool) -> Result<Parts> {
-        if let Some(dir) = store.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
+        if let Some(dir) = store.parent() { std::fs::create_dir_all(dir)?; }
         let paths = ["blocks", "masks", "first", "values"].map(|n| {
             let mut s = store.as_os_str().to_owned();
             s.push(format!(".{n}.part"));
             PathBuf::from(s)
         });
-        let open = |p: &Path| -> Result<BufWriter<File>> {
-            let f = File::create(p).with_context(|| format!("create {}", p.display()))?;
-            Ok(BufWriter::with_capacity(1 << 20, f))
-        };
+        let open = |p: &Path| -> Result<BufWriter<File>> { Ok(BufWriter::with_capacity(1 << 20, File::create(p).with_context(|| format!("create {}", p.display()))?)) };
         let w = [open(&paths[0])?, open(&paths[1])?, open(&paths[2])?, open(&paths[3])?];
         Ok(Parts { paths, w: Some(w), block_bytes, half_metres, block: None, values: 0 })
     }
@@ -362,9 +291,7 @@ impl Parts {
         if self.block.map(|x| x.0) != Some(b) {
             debug_assert!(self.block.is_none_or(|x| x.0 < b), "pixels out of order");
             self.end_block()?;
-            let Ok(first) = u32::try_from(self.values) else {
-                bail!("more heights than a store holds");
-            };
+            let first = u32::try_from(self.values).map_err(|_| anyhow::anyhow!("more heights than a store holds"))?;
             self.w.as_mut().expect("open")[2].write_all(&first.to_ne_bytes())?;
             self.block = Some((b, 0));
         }
@@ -382,11 +309,7 @@ impl Parts {
     fn end_block(&mut self) -> Result<()> {
         if let Some((b, m)) = self.block.take() {
             let w = self.w.as_mut().expect("open");
-            if self.block_bytes == 4 {
-                w[0].write_all(&(b as u32).to_ne_bytes())?;
-            } else {
-                w[0].write_all(&b.to_ne_bytes())?;
-            }
+            if self.block_bytes == 4 { w[0].write_all(&(b as u32).to_ne_bytes())?; } else { w[0].write_all(&b.to_ne_bytes())?; }
             w[1].write_all(&m.to_ne_bytes())?;
         }
         Ok(())
@@ -395,21 +318,11 @@ impl Parts {
     /// The store's file at `path`, written from its parts, as [`kante_core::io::save`] writes it.
     pub fn save_store<G: Serialize>(mut self, path: &Path, schema: &str, source: &str, grid: G) -> Result<()> {
         #[derive(Serialize)]
-        struct Head<'a, G> {
-            source: &'a str,
-            grid: G,
-            blocks: (u64, u64),
-            masks: (u64, u64),
-            first: (u64, u64),
-            values: (u64, u64),
-        }
+        struct Head<'a, G> { source: &'a str, grid: G, blocks: (u64, u64), masks: (u64, u64), first: (u64, u64), values: (u64, u64) }
         self.end_block()?;
-        for mut w in self.w.take().expect("open") {
-            w.flush()?;
-        }
-        let p = &self.paths;
-        let value_bytes = if self.half_metres { 2 } else { 4 };
-        io::save_from_files(path, schema, &[(&p[0], self.block_bytes), (&p[1], 8), (&p[2], 4), (&p[3], value_bytes)], |at| {
+        for mut w in self.w.take().expect("open") { w.flush()?; }
+        let (p, vb) = (&self.paths, if self.half_metres { 2 } else { 4 });
+        io::save_from_files(path, schema, &[(&p[0], self.block_bytes), (&p[1], 8), (&p[2], 4), (&p[3], vb)], |at| {
             Head { source, grid, blocks: at[0], masks: at[1], first: at[2], values: at[3] }
         })
     }
@@ -418,8 +331,6 @@ impl Parts {
 impl Drop for Parts {
     fn drop(&mut self) {
         self.w.take();
-        for p in &self.paths {
-            let _ = std::fs::remove_file(p);
-        }
+        for p in &self.paths { let _ = std::fs::remove_file(p); }
     }
 }

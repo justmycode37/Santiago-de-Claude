@@ -359,65 +359,31 @@ pub struct Scratch {
 impl Scratch {
     pub fn new(net: &Net) -> Self {
         let np = (net.n_edges() * 2).div_ceil(PAGE);
-        Scratch {
-            pages: vec![None; np],
-            used: vec![0; np],
-            live_pages: Vec::new(),
-            cur: 0,
-            way_line: vec![0u64; net.way_track.len().div_ceil(64).max(1)],
-            way_line_set: Vec::new(),
-        }
+        Scratch { pages: vec![None; np], used: vec![0; np], live_pages: Vec::new(), cur: 0, way_line: vec![0u64; net.way_track.len().div_ceil(64).max(1)], way_line_set: Vec::new() }
     }
 
     fn set_way_line(&mut self, net: &Net, relation: Option<u32>) {
-        for &w in &self.way_line_set {
-            self.way_line[(w >> 6) as usize] = 0;
-        }
+        for &w in &self.way_line_set { self.way_line[(w >> 6) as usize] = 0; }
         self.way_line_set.clear();
         if let Some(ri) = relation {
             for &w in &net.rel_mem[net.rel_mem_off[ri as usize] as usize..net.rel_mem_off[ri as usize + 1] as usize] {
-                let wi = (w >> 6) as usize;
-                let bit = 1u64 << (w & 63);
-                if self.way_line[wi] & bit == 0 {
-                    self.way_line[wi] |= bit;
-                    self.way_line_set.push(w);
-                }
+                let (wi, bit) = ((w >> 6) as usize, 1u64 << (w & 63));
+                if self.way_line[wi] & bit == 0 { self.way_line[wi] |= bit; self.way_line_set.push(w); }
             }
         }
     }
 
-    #[inline]
-    fn has_way_line(&self, w: u32) -> bool {
-        !self.way_line_set.is_empty() && (self.way_line[(w >> 6) as usize] >> (w & 63)) & 1 != 0
-    }
-
-    #[inline]
-    fn way_line_empty(&self) -> bool {
-        self.way_line_set.is_empty()
-    }
+    #[inline] fn has_way_line(&self, w: u32) -> bool { !self.way_line_set.is_empty() && (self.way_line[(w >> 6) as usize] >> (w & 63)) & 1 != 0 }
+    #[inline] fn way_line_empty(&self) -> bool { self.way_line_set.is_empty() }
 
     fn next_round(&mut self) -> u32 {
         if self.live_pages.len() > KEEP_PAGES {
-            let cur = self.cur;
-            let pages = &mut self.pages;
-            let used = &self.used;
-            let mut kept = 0usize;
-            self.live_pages.retain(|&pi| {
-                if used[pi] == cur && kept < KEEP_PAGES {
-                    kept += 1;
-                    true
-                } else {
-                    pages[pi] = None;
-                    false
-                }
-            });
+            let (cur, pages, used, mut kept) = (self.cur, &mut self.pages, &self.used, 0usize);
+            self.live_pages.retain(|&pi| if used[pi] == cur && kept < KEEP_PAGES { kept += 1; true } else { pages[pi] = None; false });
         }
         self.cur = self.cur.wrapping_add(1);
         if self.cur == 0 {
-            for &pi in &self.live_pages {
-                self.pages[pi] = None;
-                self.used[pi] = 0;
-            }
+            for &pi in &self.live_pages { (self.pages[pi], self.used[pi]) = (None, 0); }
             self.live_pages.clear();
             self.cur = 1;
         }
@@ -425,20 +391,14 @@ impl Scratch {
     }
 
     #[inline]
-    fn get(&self, du: usize) -> &EdgeState {
-        self.pages[du >> PAGE_BITS].as_ref().map_or(&ZERO_STATE, |p| &p[du & (PAGE - 1)])
-    }
+    fn get(&self, du: usize) -> &EdgeState { self.pages[du >> PAGE_BITS].as_ref().map_or(&ZERO_STATE, |p| &p[du & (PAGE - 1)]) }
 
     #[inline]
     fn get_mut(&mut self, du: usize) -> &mut EdgeState {
         let pi = du >> PAGE_BITS;
         self.used[pi] = self.cur;
-        let slot = &mut self.pages[pi];
-        if slot.is_none() {
-            *slot = Some(Box::new([ZERO_STATE; PAGE]));
-            self.live_pages.push(pi);
-        }
-        &mut slot.as_mut().unwrap()[du & (PAGE - 1)]
+        let slot = self.pages[pi].get_or_insert_with(|| { self.live_pages.push(pi); Box::new([ZERO_STATE; PAGE]) });
+        &mut slot[du & (PAGE - 1)]
     }
 }
 

@@ -367,99 +367,66 @@ pub fn build_with_net(input: Input, net: &net::Net, prev: Option<&Shapes>, threa
         let base = c * CHUNK;
         let results: Vec<Option<(matcher::Matched, Vec<bool>)>> = pool.install(|| {
             use rayon::prelude::*;
-            chunk
-                .par_iter()
-                .enumerate()
-                .map(|(k, (mode, line, stop_ix))| {
-                    if prev_map.contains_key(&keys[base + k]) {
-                        return None;
-                    }
-                    let mut s = scratches.lock().unwrap().pop().unwrap_or_else(|| matcher::Scratch::new(net));
-                    let prof = matcher::profile(*mode).expect("laid-out modes have a profile");
-                    let ins: Vec<matcher::StopIn> = stop_ix
-                        .iter()
-                        .map(|&i| {
-                            let x = &stops[i as usize];
-                            matcher::StopIn { pos: x.0, label: &x.1, precision: x.2 }
-                        })
-                        .collect();
-                    let rel = matcher::pick_relation(net, &prof, &net::norm_ref(line), &ins).map(|r| r.0);
-                    let m = matcher::match_pattern_with_comps(net, &prof, &mut s, &ins, rel, comps_by_mask.get(&matcher::ModeComps::class_mask(&prof)));
-                    let own = ins.iter().map(|s| s.precision == kante_core::Precision::Edge).collect();
-                    scratches.lock().unwrap().push(s);
-                    Some((m, own))
-                })
-                .collect()
+            chunk.par_iter().enumerate().map(|(k, (mode, line, stop_ix))| {
+                if prev_map.contains_key(&keys[base + k]) { return None; }
+                let mut s = scratches.lock().unwrap().pop().unwrap_or_else(|| matcher::Scratch::new(net));
+                let prof = matcher::profile(*mode).expect("laid-out modes have a profile");
+                let ins: Vec<matcher::StopIn> = stop_ix.iter().map(|&i| { let x = &stops[i as usize]; matcher::StopIn { pos: x.0, label: &x.1, precision: x.2 } }).collect();
+                let rel = matcher::pick_relation(net, &prof, &net::norm_ref(line), &ins).map(|r| r.0);
+                let m = matcher::match_pattern_with_comps(net, &prof, &mut s, &ins, rel, comps_by_mask.get(&matcher::ModeComps::class_mask(&prof)));
+                let own = ins.iter().map(|s| s.precision == kante_core::Precision::Edge).collect();
+                scratches.lock().unwrap().push(s);
+                Some((m, own))
+            }).collect()
         });
         for (k, res) in results.iter().enumerate() {
-            let Some((m, own)) = res else {
-                // Reused verbatim from previous Shapes on the same network.
-                let p = prev.expect("prev_map hit implies prev is Some");
-                let ps = prev_map[&keys[base + k]];
-                for &ph in p.hops_of(ps) {
-                    let (pts, kind) = (p.hop(ph), p.hop_kind[ph as usize]);
-                    let len: f64 = pts.windows(2).map(|w| net::dist(w[0], w[1]) as f64).sum();
-                    st.hops[kind as usize] += 1;
-                    st.all_m += len;
-                    if kind == HOP_STRAIGHT {
-                        st.straight_m += len;
+            let rel = match res {
+                None => {
+                    // Reused verbatim from previous Shapes on the same network.
+                    let (p, ps) = (prev.expect("prev_map hit implies prev is Some"), prev_map[&keys[base + k]]);
+                    for &ph in p.hops_of(ps) {
+                        let (pts, kind) = (p.hop(ph), p.hop_kind[ph as usize]);
+                        let len: f64 = pts.windows(2).map(|w| net::dist(w[0], w[1]) as f64).sum();
+                        st.hops[kind as usize] += 1;
+                        st.all_m += len;
+                        if kind == HOP_STRAIGHT { st.straight_m += len; }
+                        let hid = pool_hop(&mut out, &mut pool_ix, pts, kind);
+                        out.shape_hops.push(hid);
                     }
-                    let id = pool_hop(&mut out, &mut pool_ix, pts, kind);
-                    out.shape_hops.push(id);
+                    p.relation[ps as usize]
                 }
-                out.shape_off.push(u32::try_from(out.shape_hops.len()).expect("Shapes shape_hops exceed u32::MAX"));
-                let rel = p.relation[ps as usize];
-                out.relation.push(rel);
-                st.with_relation += usize::from(rel != 0);
-                continue;
-            };
-            let (mode, line, stop_ix) = &groups[base + k];
-            for (h, &kind) in m.hops.iter().enumerate() {
-                let (a, b) = (m.at[h] as usize, m.at[h + 1] as usize);
-                let len: f64 = m.pts[a..=b].windows(2).map(|w| net::dist(w[0], w[1]) as f64).sum();
-                st.hops[kind as usize] += 1;
-                st.all_m += len;
-                if kind == HOP_STRAIGHT {
-                    st.straight_m += len;
-                    if m.off_map[h] || m.off_map[h + 1] {
-                        st.straight_off_map += 1;
-                    } else {
-                        st.straight_other += 1;
-                        if st.samples.len() < 40 && st.straight_other % 97 == 1 {
-                            let (sa, sb) = (&stops[stop_ix[h] as usize], &stops[stop_ix[h + 1] as usize]);
-                            st.samples.push(format!(
-                                "{} {} {} ({:.5},{:.5}) -> {} ({:.5},{:.5}) {:.0} m",
-                                mode.as_str(),
-                                line,
-                                sa.3,
-                                sa.0.lat_deg(),
-                                sa.0.lon_deg(),
-                                sb.3,
-                                sb.0.lat_deg(),
-                                sb.0.lon_deg(),
-                                sa.0.dist_m(&sb.0)
-                            ));
+                Some((m, own)) => {
+                    let (mode, line, stop_ix) = &groups[base + k];
+                    for (h, &kind) in m.hops.iter().enumerate() {
+                        let (a, b) = (m.at[h] as usize, m.at[h + 1] as usize);
+                        let len: f64 = m.pts[a..=b].windows(2).map(|w| net::dist(w[0], w[1]) as f64).sum();
+                        st.hops[kind as usize] += 1;
+                        st.all_m += len;
+                        if kind == HOP_STRAIGHT {
+                            st.straight_m += len;
+                            if m.off_map[h] || m.off_map[h + 1] {
+                                st.straight_off_map += 1;
+                            } else {
+                                st.straight_other += 1;
+                                if st.samples.len() < 40 && st.straight_other % 97 == 1 {
+                                    let (sa, sb) = (&stops[stop_ix[h] as usize], &stops[stop_ix[h + 1] as usize]);
+                                    st.samples.push(format!("{} {} {} ({:.5},{:.5}) -> {} ({:.5},{:.5}) {:.0} m", mode.as_str(), line, sa.3, sa.0.lat_deg(), sa.0.lon_deg(), sb.3, sb.0.lat_deg(), sb.0.lon_deg(), sa.0.dist_m(&sb.0)));
+                                }
+                            }
                         }
+                        let hid = pool_hop(&mut out, &mut pool_ix, &m.pts[a..=b], kind);
+                        out.shape_hops.push(hid);
                     }
+                    snaps.extend(m.snap_m.iter().zip(own).filter_map(|(&d, &o)| (o && d.is_finite()).then_some(d)));
+                    m.relation
                 }
-                let id = pool_hop(&mut out, &mut pool_ix, &m.pts[a..=b], kind);
-                out.shape_hops.push(id);
-            }
+            };
             out.shape_off.push(u32::try_from(out.shape_hops.len()).expect("Shapes shape_hops exceed u32::MAX"));
-            out.relation.push(m.relation);
-            if m.relation != 0 {
-                st.with_relation += 1;
-            }
-            for (d, o) in m.snap_m.iter().zip(own) {
-                if *o && d.is_finite() {
-                    snaps.push(*d);
-                }
-            }
+            out.relation.push(rel);
+            st.with_relation += usize::from(rel != 0);
         }
         let done = (base + chunk.len()) as u64;
-        if done / 20000 != base as u64 / 20000 {
-            eprintln!("   {done} of {} laid out ({:.0}s)", groups.len(), t0.elapsed().as_secs_f32());
-        }
+        if done / 20000 != base as u64 / 20000 { eprintln!("   {done} of {} laid out ({:.0}s)", groups.len(), t0.elapsed().as_secs_f32()); }
     }
     drop(scratches);
     st.unique_hops = out.hop_kind.len();

@@ -62,6 +62,7 @@ use kante_core::geo::{BBox, LatLon};
 use kante_core::proj::Crs;
 pub use kante_core::swiss::lv95_to_wgs84;
 use kante_core::swiss::{split_csv, LV95_E, LV95_N};
+use quick_xml::{events::{BytesStart, Event}, Reader};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::Path;
@@ -195,55 +196,26 @@ struct Spec {
 impl Kind {
     const fn spec(self) -> Spec {
         match self {
-            Kind::Swiss => Spec {
-                country: "CH",
-                min: MIN_ADDRESSES,
-                lat: (0.0, 0.0),
-                lon: (0.0, 0.0),
-                err: "real addresses with coordinates in Switzerland; the file looks cut short or broken",
-            },
-            Kind::Bev => Spec {
-                country: "AT",
-                // BEV's register has about 2.5 million addresses; a file with fewer usable ones than this is not it.
-                min: 2_000_000,
-                // Austria with a margin.
-                lat: (46.3, 49.1),
-                lon: (9.4, 17.2),
-                err: "addresses with a number and coordinates in Austria; the file looks cut short or broken",
-            },
-            Kind::HkDe => Spec {
-                country: "DE",
-                // The smallest state register (Bremen) has some 170 000 addresses: a file with fewer usable ones than this is not one.
-                min: 50_000,
-                // Germany with a margin.
-                lat: (47.2, 55.1),
-                lon: (5.8, 15.1),
-                err: "addresses with a number and coordinates in Germany; not a state's house coordinates, or cut short",
-            },
+            Kind::Swiss => Spec { country: "CH", min: MIN_ADDRESSES, lat: (0.0, 0.0), lon: (0.0, 0.0), err: "real addresses with coordinates in Switzerland; the file looks cut short or broken" },
+            // BEV's register has about 2.5 million addresses; Austria with a margin.
+            Kind::Bev => Spec { country: "AT", min: 2_000_000, lat: (46.3, 49.1), lon: (9.4, 17.2), err: "addresses with a number and coordinates in Austria; the file looks cut short or broken" },
+            // The smallest state register (Bremen) has some 170 000 addresses; Germany with a margin.
+            Kind::HkDe => Spec { country: "DE", min: 50_000, lat: (47.2, 55.1), lon: (5.8, 15.1), err: "addresses with a number and coordinates in Germany; not a state's house coordinates, or cut short" },
         }
     }
 
     /// The country whose addresses it holds.
-    pub fn country(self) -> &'static str {
-        self.spec().country
-    }
+    pub fn country(self) -> &'static str { self.spec().country }
 
     /// The reader of a register line of the region table (`kante_core::region`'s `registers`, by its `format`).
     pub fn of_format(format: &str) -> Option<Kind> {
-        match format {
-            "ch-register" => Some(Kind::Swiss),
-            "at-bev" => Some(Kind::Bev),
-            "de-register" => Some(Kind::HkDe),
-            _ => None,
-        }
+        match format { "ch-register" => Some(Kind::Swiss), "at-bev" => Some(Kind::Bev), "de-register" => Some(Kind::HkDe), _ => None }
     }
 }
 
 impl Row<'_> {
     /// What a door of the address says: "Bundesgasse 3" ([`Address::label`]).
-    pub fn label(&self) -> String {
-        format!("{} {}", self.street, self.number).trim().to_string()
-    }
+    pub fn label(&self) -> String { format!("{} {}", self.street, self.number).trim().to_string() }
 }
 
 /// Every real address of a register of `kind` in `path`, within `bbox` if given, handed to `f`; fails (after reading
@@ -256,14 +228,7 @@ pub fn for_each_of(kind: Kind, path: &Path, bbox: Option<&BBox>, mut f: impl FnM
     let mut z = zip::ZipArchive::new(file).with_context(|| format!("{} is not a zip file", path.display()))?;
     let valid = match kind {
         Kind::Bev => read_bev(&mut z, path, bbox, &mut f)?,
-        Kind::HkDe => {
-            let mut keep = |r: &Row| {
-                if bbox.is_none_or(|b| b.contains(&r.pos)) {
-                    f(r);
-                }
-            };
-            read_de_archive(&mut z, path, 0, &mut keep)?
-        }
+        Kind::HkDe => read_de_archive(&mut z, path, 0, &mut |r| if bbox.is_none_or(|b| b.contains(&r.pos)) { f(r); })?,
         Kind::Swiss => unreachable!(),
     };
     let s = kind.spec();
@@ -283,13 +248,8 @@ pub fn read_of(kind: Kind, path: &Path, bbox: Option<&BBox>) -> Result<Vec<Addre
 /// [`read_of`] into the doors' tiles as it reads ([`crate::register_tiles`]), not into a list: how many addresses;
 /// nothing of a register that fails is kept.
 pub fn tile_of(kind: Kind, path: &Path, bbox: Option<&BBox>, tiles: &mut crate::register_tiles::RegisterTiles) -> Result<usize> {
-    let (mark, before) = (tiles.mark(), tiles.len());
-    let mut failed = None;
-    let read = for_each_of(kind, path, bbox, |r| {
-        if failed.is_none() {
-            failed = tiles.add(r.pos, &r.label()).err();
-        }
-    });
+    let (mark, before, mut failed) = (tiles.mark(), tiles.len(), None);
+    let read = for_each_of(kind, path, bbox, |r| if failed.is_none() { failed = tiles.add(r.pos, &r.label()).err(); });
     if let Some(e) = failed.map(Err).unwrap_or(read.map(|_| ())).err() {
         tiles.rollback(&mark)?;
         return Err(e);
@@ -301,9 +261,7 @@ pub fn tile_of(kind: Kind, path: &Path, bbox: Option<&BBox>, tiles: &mut crate::
 /// where there is nothing (a region without a register has OpenStreetMap's doors and addresses only).
 pub fn files(path: &Path) -> Vec<std::path::PathBuf> {
     if path.is_dir() {
-        let mut v: Vec<std::path::PathBuf> = std::fs::read_dir(path)
-            .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip"))).collect())
-            .unwrap_or_default();
+        let mut v: Vec<_> = std::fs::read_dir(path).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip"))).collect();
         v.sort();
         v
     } else if path.is_file() {
@@ -316,19 +274,15 @@ pub fn files(path: &Path) -> Vec<std::path::PathBuf> {
 /// The lines of a text file, as UTF-8, a line that is not read as Latin-1.
 fn each_line<R: BufRead>(r: &mut R, mut f: impl FnMut(&str) -> Result<()>) -> Result<()> {
     let mut buf = Vec::new();
-    loop {
-        buf.clear();
-        if r.read_until(b'\n', &mut buf)? == 0 {
-            return Ok(());
-        }
-        match std::str::from_utf8(&buf) {
-            Ok(s) => f(s.trim_end_matches(['\r', '\n']))?,
-            Err(_) => {
-                let s: String = buf.iter().map(|&b| b as char).collect();
-                f(s.trim_end_matches(['\r', '\n']))?;
-            }
-        }
+    while { buf.clear(); r.read_until(b'\n', &mut buf)? > 0 } {
+        let latin;
+        let s = match std::str::from_utf8(&buf) {
+            Ok(s) => s,
+            Err(_) => { latin = buf.iter().map(|&b| b as char).collect::<String>(); &latin }
+        };
+        f(s.trim_end_matches(['\r', '\n']))?;
     }
+    Ok(())
 }
 
 /// The names of a zip's entries, in their order (one that cannot be read: empty).
@@ -342,38 +296,20 @@ fn in_spec(spec: Spec, pos: LatLon) -> bool {
 
 // ---- Austria: BEV relational tables (GEMEINDE / ORTSCHAFT / STRASSE / ADRESSE)
 
-fn bev_col(cols: &[String], name: &str) -> Result<usize> {
-    cols.iter().position(|c| c == name).with_context(|| format!("no column {name}"))
-}
-
-fn bev_csv<R: Read + Seek>(
-    z: &mut zip::ZipArchive<R>,
-    path: &Path,
-    file: &str,
-    need: &[&str],
-    with_file_ctx: bool,
-    mut row: impl FnMut(&[usize], &[String]),
-) -> Result<()> {
-    let idx = zip_names(z)
-        .iter()
-        .position(|n| n.eq_ignore_ascii_case(file))
-        .with_context(|| format!("{}: no such file in the zip", path.display()))?;
+fn bev_csv<R: Read + Seek>(z: &mut zip::ZipArchive<R>, path: &Path, file: &str, need: &[&str], with_file_ctx: bool, mut row: impl FnMut(&[usize], &[String])) -> Result<()> {
+    let idx = zip_names(z).iter().position(|n| n.eq_ignore_ascii_case(file)).with_context(|| format!("{}: no such file in the zip", path.display()))?;
     let mut r = BufReader::with_capacity(1 << 20, z.by_index(idx)?);
-    let mut cols: Option<Vec<usize>> = None;
-    let mut n_cols = 0usize;
-    let mut v = Vec::new();
+    let (mut cols, mut n_cols, mut v) = (None::<Vec<usize>>, 0usize, Vec::new());
     each_line(&mut r, |line| {
         if let Some(c) = &cols {
             // (a farm's name may hold a quoted ";")
             split_csv(line, b';', &mut v);
-            if v.len() == n_cols {
-                row(c, &v);
-            }
+            if v.len() == n_cols { row(c, &v); }
         } else {
             split_csv(line.trim_start_matches('\u{feff}'), b';', &mut v);
             let head: Vec<String> = v.iter().map(|c| c.trim().to_string()).collect();
             n_cols = head.len();
-            let found: Result<Vec<usize>> = need.iter().map(|x| bev_col(&head, x)).collect();
+            let found: Result<Vec<usize>> = need.iter().map(|x| head.iter().position(|c| c == x).with_context(|| format!("no column {x}"))).collect();
             cols = Some(if with_file_ctx { found.with_context(|| file.to_string())? } else { found? });
         }
         Ok(())
@@ -382,55 +318,28 @@ fn bev_csv<R: Read + Seek>(
 
 /// Every address of BEV's register (the zip at `path`) with a house number, within `bbox` if given, handed to `f`.
 fn read_bev<R: Read + Seek>(z: &mut zip::ZipArchive<R>, path: &Path, bbox: Option<&BBox>, f: &mut dyn FnMut(&Row)) -> Result<usize> {
-    let mut gem = FxHashMap::default();
-    let mut ort = FxHashMap::default();
-    let mut str_t = FxHashMap::default();
-    bev_csv(z, path, "GEMEINDE.csv", &["GKZ", "GEMEINDENAME"], true, |c, v| {
-        gem.insert(v[c[0]].trim().to_string(), v[c[1]].trim().to_string());
-    })?;
-    bev_csv(z, path, "ORTSCHAFT.csv", &["GKZ", "OKZ", "ORTSNAME"], true, |c, v| {
-        ort.insert(format!("{}/{}", v[c[0]].trim(), v[c[1]].trim()), v[c[2]].trim().to_string());
-    })?;
-    bev_csv(z, path, "STRASSE.csv", &["SKZ", "STRASSENNAME", "ZUSTELLORT"], true, |c, v| {
-        str_t.insert(v[c[0]].trim().to_string(), (v[c[1]].trim().to_string(), v[c[2]].trim().to_string()));
-    })?;
-    let mut valid = 0usize;
-    let mut state = String::new();
+    let (mut gem, mut ort, mut str_t) = (FxHashMap::default(), FxHashMap::default(), FxHashMap::default());
+    bev_csv(z, path, "GEMEINDE.csv", &["GKZ", "GEMEINDENAME"], true, |c, v| { gem.insert(v[c[0]].trim().to_string(), v[c[1]].trim().to_string()); })?;
+    bev_csv(z, path, "ORTSCHAFT.csv", &["GKZ", "OKZ", "ORTSNAME"], true, |c, v| { ort.insert(format!("{}/{}", v[c[0]].trim(), v[c[1]].trim()), v[c[2]].trim().to_string()); })?;
+    bev_csv(z, path, "STRASSE.csv", &["SKZ", "STRASSENNAME", "ZUSTELLORT"], true, |c, v| { str_t.insert(v[c[0]].trim().to_string(), (v[c[1]].trim().to_string(), v[c[2]].trim().to_string())); })?;
+    let (mut valid, mut state) = (0usize, String::new());
     bev_csv(z, path, "ADRESSE.csv", &["GKZ", "OKZ", "PLZ", "SKZ", "HNR_ADR_ZUSAMMEN", "GNRADRESSE", "RW", "HW", "EPSG"], false, |c, v| {
-        if v[c[5]].trim() == "1" {
-            return;
-        }
+        if v[c[5]].trim() == "1" { return; }
         let number = v[c[4]].trim();
-        let (Ok(e), Ok(n), Ok(code)) = (v[c[6]].trim().parse::<f64>(), v[c[7]].trim().parse::<f64>(), v[c[8]].trim().parse::<u32>()) else {
-            return;
-        };
-        if number.is_empty() || !(31254..=31256).contains(&code) {
-            return;
-        }
+        let (Ok(e), Ok(n), Ok(code)) = (v[c[6]].trim().parse::<f64>(), v[c[7]].trim().parse::<f64>(), v[c[8]].trim().parse::<u32>()) else { return };
+        if number.is_empty() || !(31254..=31256).contains(&code) { return; }
         let pos = Crs::MgiGk(code).to_wgs84(e, n);
-        if !in_spec(Kind::Bev.spec(), pos) {
-            return;
-        }
+        if !in_spec(Kind::Bev.spec(), pos) { return; }
         valid += 1;
-        if bbox.is_some_and(|b| !b.contains(&pos)) {
-            return;
-        }
+        if bbox.is_some_and(|b| !b.contains(&pos)) { return; }
         let g = v[c[0]].trim();
         let municipality = gem.get(g).map_or("", String::as_str);
         let district = ort.get(&format!("{g}/{}", v[c[1]].trim())).map_or("", String::as_str);
         let (street, loc) = str_t.get(v[c[3]].trim()).map_or((district, ""), |(s, l)| (s.as_str(), l.as_str()));
-        let locality = if !loc.is_empty() {
-            loc
-        } else if district.is_empty() {
-            municipality
-        } else {
-            district
-        };
+        let locality = if !loc.is_empty() { loc } else if district.is_empty() { municipality } else { district };
         state.clear();
         state.push_str("AT-");
-        if let Some(ch) = g.chars().next() {
-            state.push(ch);
-        }
+        if let Some(ch) = g.chars().next() { state.push(ch); }
         f(&Row { pos, street, number, postcode: v[c[2]].trim(), locality, municipality, canton: "", district, state: &state, country: "AT" });
     })?;
     Ok(valid)
@@ -446,11 +355,7 @@ const DE_STATES: [&str; 16] = [
 /// ISO 3166-2 of a state's two-digit code (the first two of its municipalities' keys).
 fn de_state(code: &str) -> Option<&'static str> {
     let [a, b] = code.as_bytes() else { return None };
-    if !(a.is_ascii_digit() && b.is_ascii_digit()) {
-        return None;
-    }
-    let idx = ((a - b'0') * 10 + (b - b'0')).checked_sub(1)?;
-    DE_STATES.get(idx as usize).copied()
+    (a.is_ascii_digit() && b.is_ascii_digit()).then(|| ((a - b'0') * 10 + (b - b'0')).checked_sub(1).and_then(|i| DE_STATES.get(i as usize).copied())).flatten()
 }
 
 /// One German address of any layout, before it becomes a [`Row`].
@@ -476,25 +381,15 @@ struct DeEmitter<'a> {
 }
 
 impl<'a> DeEmitter<'a> {
-    fn new(f: &'a mut dyn FnMut(&Row)) -> Self {
-        Self { num: String::new(), valid: 0, f }
-    }
+    fn new(f: &'a mut dyn FnMut(&Row)) -> Self { Self { num: String::new(), valid: 0, f } }
 
     /// Hands `a` to the callback as a [`Row`] if it has a number and lies in Germany.
     fn emit(&mut self, a: &DeAddr) {
-        let mut e = a.east;
-        if e > 10_000_000.0 {
-            // "32370279.838": the zone first
-            e -= a.zone as f64 * 1_000_000.0;
-        }
+        // "32370279.838": the zone first
+        let e = if a.east > 10_000_000.0 { a.east - a.zone as f64 * 1_000_000.0 } else { a.east };
         let pos = Crs::EtrsUtm(a.zone).to_wgs84(e, a.north);
-        if !in_spec(Kind::HkDe.spec(), pos) {
-            return;
-        }
-        let hnr = a.hnr.trim();
-        if hnr.is_empty() || a.street.trim().is_empty() {
-            return;
-        }
+        let (hnr, street) = (a.hnr.trim(), a.street.trim());
+        if !in_spec(Kind::HkDe.spec(), pos) || hnr.is_empty() || street.is_empty() { return; }
         // the addition after the number: a letter joined ("16a"), a sub-number after a slash ("13/1", Baden-Württemberg's
         // way of numbering the buildings behind one), a fraction or a bracket after a space ("32 1/2", "13 (134)")
         let addition = a.addition.trim();
@@ -505,28 +400,15 @@ impl<'a> DeEmitter<'a> {
         }
         self.num.push_str(addition);
         let postcode = Some(a.postcode.trim()).filter(|s| s.len() == 5 && s.bytes().all(|b| b.is_ascii_digit())).unwrap_or("");
-        let locality = Some(a.locality.trim()).filter(|s| !s.is_empty()).unwrap_or(a.municipality.trim());
-        (self.f)(&Row {
-            pos,
-            street: a.street.trim(),
-            number: &self.num,
-            postcode,
-            locality,
-            municipality: a.municipality.trim(),
-            canton: "",
-            district: a.district.trim(),
-            state: a.state,
-            country: "DE",
-        });
+        let (municipality, district) = (a.municipality.trim(), a.district.trim());
+        let locality = Some(a.locality.trim()).filter(|s| !s.is_empty()).unwrap_or(municipality);
+        (self.f)(&Row { pos, street, number: &self.num, postcode, locality, municipality, canton: "", district, state: a.state, country: "DE" });
         self.valid += 1;
     }
 }
 
 fn read_de_text(r: impl Read, f: &mut dyn FnMut(&Row)) -> Result<usize> {
-    let mut r = BufReader::with_capacity(1 << 20, r);
-    let mut v = Vec::new();
-    let mut out = DeEmitter::new(f);
-    let mut sep = None;
+    let (mut r, mut v, mut out, mut sep) = (BufReader::with_capacity(1 << 20, r), Vec::new(), DeEmitter::new(f), None);
     each_line(&mut r, |line| {
         // The separator of an HK-DE text: `;`, or `,` (Hesse) where a line has no `;` to speak of.
         let s = *sep.get_or_insert_with(|| if line.matches(';').count() >= 10 { b';' } else { b',' });
@@ -541,19 +423,7 @@ fn read_de_text(r: impl Read, f: &mut dyn FnMut(&Row)) -> Result<usize> {
             if let (Some(state), Some(zone), Some(east), Some(north)) = (state, zone, east, north) {
                 let municipality = if matches!(state, "DE-BE" | "DE-HH") { &v[4] } else { &v[10] };
                 let at = |i: usize| v.get(i).map_or("", String::as_str);
-                out.emit(&DeAddr {
-                    state,
-                    zone,
-                    east,
-                    north,
-                    street: &v[14],
-                    hnr: &v[15],
-                    addition: &v[16],
-                    postcode: at(20),
-                    municipality,
-                    locality: at(21),
-                    district: &v[12],
-                });
+                out.emit(&DeAddr { state, zone, east, north, street: &v[14], hnr: &v[15], addition: &v[16], postcode: at(20), municipality, locality: at(21), district: &v[12] });
             }
         }
         Ok(())
@@ -571,24 +441,17 @@ struct Dbf {
 fn dbf_header(r: &mut impl Read) -> Result<Dbf> {
     let mut h = [0u8; 32];
     r.read_exact(&mut h)?;
-    let records = u32::from_le_bytes(h[4..8].try_into()?) as usize;
-    let header_len = u16::from_le_bytes(h[8..10].try_into()?) as usize;
-    let record_len = u16::from_le_bytes(h[10..12].try_into()?) as usize;
+    let (records, header_len, record_len) = (u32::from_le_bytes(h[4..8].try_into()?) as usize, u16::from_le_bytes(h[8..10].try_into()?) as usize, u16::from_le_bytes(h[10..12].try_into()?) as usize);
     let mut rest = vec![0u8; header_len.checked_sub(32).context("dbf header too short")?];
     r.read_exact(&mut rest)?;
     let (mut fields, mut off) = (Vec::new(), 1usize);
     for d in rest.chunks(32) {
-        if d[0] == 0x0d || d.len() < 32 {
-            break;
-        }
-        let name = String::from_utf8_lossy(&d[..11]).trim_end_matches('\0').to_ascii_lowercase();
+        if d[0] == 0x0d || d.len() < 32 { break; }
         let width = d[16] as usize;
-        fields.push((name, off, width));
+        fields.push((String::from_utf8_lossy(&d[..11]).trim_end_matches('\0').to_ascii_lowercase(), off, width));
         off += width;
     }
-    if off > record_len {
-        bail!("dbf fields wider than the record");
-    }
+    if off > record_len { bail!("dbf fields wider than the record"); }
     Ok(Dbf { fields, records, record_len })
 }
 
@@ -600,220 +463,122 @@ fn read_de_shapefile<R: Read + Seek>(z: &mut zip::ZipArchive<R>, zone: u8, f: &m
     let mut shp = Vec::new();
     z.by_name(&shp_name)?.read_to_end(&mut shp)?;
     // the points, in the records' order (a null shape: none)
-    let mut points: Vec<Option<(f64, f64)>> = Vec::new();
-    let mut i = 100;
+    let (mut points, mut i) = (Vec::new(), 100usize);
     while i + 8 <= shp.len() {
         let len = u32::from_be_bytes(shp[i + 4..i + 8].try_into()?) as usize * 2;
         let c = shp.get(i + 8..i + 8 + len).context("shp record cut short")?;
         let kind = i32::from_le_bytes(c.get(..4).context("shp record without a type")?.try_into()?);
-        points.push(if kind == 1 && c.len() >= 20 {
-            Some((f64::from_le_bytes(c[4..12].try_into()?), f64::from_le_bytes(c[12..20].try_into()?)))
-        } else {
-            None
-        });
+        points.push((kind == 1 && c.len() >= 20).then(|| (f64::from_le_bytes(c[4..12].try_into().unwrap()), f64::from_le_bytes(c[12..20].try_into().unwrap()))));
         i += 8 + len;
     }
     drop(shp);
     let mut r = BufReader::with_capacity(1 << 20, z.by_name(&dbf_name)?);
     let dbf = dbf_header(&mut r)?;
-    if dbf.records != points.len() {
-        bail!("{} points but {} rows", points.len(), dbf.records);
-    }
-    const REQ: [&str; 6] = ["lan", "stn", "hnr", "adz", "plz", "onm"];
+    if dbf.records != points.len() { bail!("{} points but {} rows", points.len(), dbf.records); }
     let field = |n: &str| dbf.fields.iter().find(|(name, ..)| name == n).map(|&(_, o, w)| (o, w));
     let mut cols = [(0usize, 0usize); 6];
-    for (dst, name) in cols.iter_mut().zip(REQ) {
+    for (dst, name) in cols.iter_mut().zip(["lan", "stn", "hnr", "adz", "plz", "onm"]) {
         *dst = field(name).with_context(|| format!("no field {name}"))?;
     }
-    let [lan, stn, hnr, adz, plz, onm] = cols;
-    let ott = field("ott");
-    let mut rec = vec![0u8; dbf.record_len];
-    let mut out = DeEmitter::new(f);
+    let ([lan, stn, hnr, adz, plz, onm], ott) = (cols, field("ott"));
+    let (mut rec, mut out) = (vec![0u8; dbf.record_len], DeEmitter::new(f));
     for p in points {
         r.read_exact(&mut rec)?;
         let Some((east, north)) = p else { continue };
-        if rec[0] == b'*' {
-            continue;
-        }
+        if rec[0] == b'*' { continue; }
         let s = |(o, w): (usize, usize)| std::str::from_utf8(&rec[o..o + w]).unwrap_or("").trim();
         let Some(state) = de_state(s(lan)) else { continue };
-        out.emit(&DeAddr {
-            state,
-            zone,
-            east,
-            north,
-            street: s(stn),
-            hnr: s(hnr),
-            addition: s(adz),
-            postcode: s(plz),
-            municipality: s(onm),
-            locality: s(onm),
-            district: ott.map(s).filter(|d| d.bytes().any(|b| !b.is_ascii_digit())).unwrap_or(""),
-        });
+        out.emit(&DeAddr { state, zone, east, north, street: s(stn), hnr: s(hnr), addition: s(adz), postcode: s(plz), municipality: s(onm), locality: s(onm), district: ott.map(s).filter(|d| d.bytes().any(|b| !b.is_ascii_digit())).unwrap_or("") });
     }
     Ok(out.valid)
 }
 
 /// ETRS89 / UTM zone parsed from an `srsName` attribute (32 or 33, else 0).
 fn parse_utm_zone(srs: &str) -> u8 {
-    if srs.ends_with("25832") {
-        32
-    } else if srs.ends_with("25833") {
-        33
-    } else {
-        0
+    if srs.ends_with("25832") { 32 } else if srs.ends_with("25833") { 33 } else { 0 }
+}
+
+// ---- Streaming XML reader (quick-xml) for Hamburg and INSPIRE AD 4.0 GML
+
+enum XmlEv<'a> {
+    Start(&'a str, &'a BytesStart<'a>),
+    End(&'a str, &'a str),
+}
+
+fn xml_attr<'a>(e: &'a BytesStart<'a>, name: &str) -> Option<std::borrow::Cow<'a, str>> {
+    e.try_get_attribute(name).ok().flatten().map(|a| a.value)
+}
+
+/// Streams a GML file via `quick-xml`, yielding `Start(local, tag)` and `End(local, trimmed_text)` with entities decoded.
+fn xml_walk(r: impl Read, mut on: impl FnMut(XmlEv<'_>)) -> Result<()> {
+    let mut reader = Reader::from_reader(BufReader::with_capacity(1 << 20, r));
+    reader.config_mut().check_end_names = false;
+    let (mut buf, mut text) = (Vec::with_capacity(4096), String::with_capacity(128));
+    loop {
+        match reader.read_event_into(&mut buf).with_context(|| format!("GML XML error at byte {}", reader.buffer_position()))? {
+            Event::Start(e) => {
+                on(XmlEv::Start(e.local_name().as_ref(), &e));
+                text.clear();
+            }
+            Event::Empty(e) => {
+                let local = e.local_name();
+                on(XmlEv::Start(local.as_ref(), &e));
+                on(XmlEv::End(local.as_ref(), ""));
+                text.clear();
+            }
+            Event::Text(t) => text.push_str(&t),
+            Event::CData(c) => text.push_str(&c),
+            Event::GeneralRef(r) => {
+                if let Ok(Some(ch)) = r.resolve_char_ref() {
+                    text.push(ch);
+                } else if let Some(s) = quick_xml::escape::resolve_xml_entity(&r) {
+                    text.push_str(s);
+                } else {
+                    text.push('&');
+                    text.push_str(&r);
+                    text.push(';');
+                }
+            }
+            Event::End(e) => {
+                on(XmlEv::End(e.local_name().as_ref(), text.trim()));
+                text.clear();
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+        buf.clear();
     }
+    Ok(())
 }
 
 /// Hamburg's GML: streams `fme:adressen` features through the shared XML reader.
 fn read_hh_gml(r: impl Read, f: &mut dyn FnMut(&Row)) -> Result<usize> {
     const TAGS: [&str; 6] = ["strname", "hausnr", "zusatz", "plz", "portsname", "pos"];
     let mut vals: [String; 6] = std::array::from_fn(|_| String::new());
-    let mut want: Option<usize> = None;
-    let mut zone = 32u8;
-    let mut out = DeEmitter::new(f);
-    xml_walk(r, |t| match t {
-        Tok::Open(local, tag, empty) => {
-            if let Some(srs) = xml_attr(tag, "srsName") {
-                let z = parse_utm_zone(srs);
-                if z != 0 {
-                    zone = z;
-                }
-            }
-            want = (!empty).then(|| TAGS.iter().position(|&n| n == local)).flatten();
-        }
-        Tok::Text(s) => {
-            if let Some(i) = want.take() {
-                vals[i] = xml_unescape(s).into_owned();
+    let (mut zone, mut out) = (32u8, DeEmitter::new(f));
+    xml_walk(r, |ev| match ev {
+        XmlEv::Start(_, e) => {
+            if let Some(z) = xml_attr(e, "srsName").map(|s| parse_utm_zone(&s)).filter(|&z| z != 0) {
+                zone = z;
             }
         }
-        Tok::Close("adressen") => {
+        XmlEv::End("adressen", _) => {
             if let Some((east, north)) = parse_pos(&vals[5]) {
                 out.emit(&DeAddr {
-                    state: "DE-HH",
-                    zone,
-                    east,
-                    north,
-                    street: &vals[0],
-                    hnr: &vals[1],
-                    addition: &vals[2],
-                    postcode: &vals[3],
-                    municipality: "Hamburg",
-                    locality: &vals[4],
-                    district: "",
+                    state: "DE-HH", zone, east, north, street: &vals[0], hnr: &vals[1], addition: &vals[2],
+                    postcode: &vals[3], municipality: "Hamburg", locality: &vals[4], district: "",
                 });
             }
-            for v in &mut vals {
-                v.clear();
-            }
-            want = None;
+            vals.iter_mut().for_each(String::clear);
         }
-        Tok::Close(_) => want = None,
+        XmlEv::End(local, s) => {
+            if let Some(i) = TAGS.iter().position(|&n| n == local) {
+                vals[i].clear();
+                vals[i].push_str(s);
+            }
+        }
     })?;
     Ok(out.valid)
-}
-
-// ---- Streaming XML reader for INSPIRE AD 4.0 GML
-
-enum Tok<'a> {
-    /// a start tag: its local name, the whole tag (its attributes), whether it closes itself (`<a/>`)
-    Open(&'a str, &'a str, bool),
-    /// an end tag's local name
-    Close(&'a str),
-    /// a text, trimmed, entities not decoded
-    Text(&'a str),
-}
-
-/// A GML file a tag or a text at a time: as much XML as INSPIRE's addresses need (declarations, comments and processing
-/// instructions skipped, a text of white space none), whether laid out an element a line or not.
-fn xml_walk(r: impl Read, mut on: impl FnMut(Tok<'_>)) -> Result<()> {
-    let mut r = BufReader::with_capacity(1 << 20, r);
-    let mut buf = Vec::new();
-    let mut in_tag = false;
-    /// A tag's name without its namespace prefix ("ad:Address" and "Address": "Address").
-    fn local(t: &str) -> &str {
-        let n = t.split(|c: char| c.is_ascii_whitespace() || c == '/').next().unwrap_or("");
-        n.rsplit(':').next().unwrap_or(n)
-    }
-    loop {
-        buf.clear();
-        let delim = if in_tag { b'>' } else { b'<' };
-        if r.read_until(delim, &mut buf)? == 0 {
-            return Ok(());
-        }
-        let tag = in_tag;
-        in_tag = !tag;
-        if buf.last() == Some(&delim) {
-            buf.pop();
-        }
-        if tag {
-            if matches!(buf.first(), None | Some(b'?' | b'!')) {
-                continue;
-            }
-            let s = std::str::from_utf8(&buf).context("GML not in UTF-8")?;
-            let tok = if let Some(rest) = s.strip_prefix('/') {
-                Tok::Close(local(rest))
-            } else {
-                Tok::Open(local(s), s, s.ends_with('/'))
-            };
-            on(tok);
-        } else if buf.iter().any(|b| !b.is_ascii_whitespace()) {
-            let s = std::str::from_utf8(&buf).context("GML not in UTF-8")?;
-            on(Tok::Text(s.trim()));
-        }
-    }
-}
-
-/// An attribute's value in a tag, as written (`name="…"` or `name='…'`).
-fn xml_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let mut from = 0;
-    while let Some(i) = tag[from..].find(name) {
-        let at = from + i;
-        if tag[..at].ends_with(|c: char| c.is_ascii_whitespace()) {
-            if let Some(rest) = tag[at + name.len()..].strip_prefix('=') {
-                for q in ['"', '\''] {
-                    if let Some(v) = rest.strip_prefix(q) {
-                        return v.find(q).map(|j| &v[..j]);
-                    }
-                }
-            }
-        }
-        from = at + name.len();
-    }
-    None
-}
-
-/// A text with XML's entities decoded (the five named ones and numbers).
-fn xml_unescape(s: &str) -> std::borrow::Cow<'_, str> {
-    if !s.contains('&') {
-        return s.into();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
-        let end = rest.find(';').filter(|&e| e <= 10);
-        let c = end.and_then(|e| match &rest[1..e] {
-            "amp" => Some('&'),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            n if n.starts_with("#x") || n.starts_with("#X") => u32::from_str_radix(&n[2..], 16).ok().and_then(char::from_u32),
-            n if n.starts_with('#') => n[1..].parse().ok().and_then(char::from_u32),
-            _ => None,
-        });
-        if let (Some(c), Some(e)) = (c, end) {
-            out.push(c);
-            rest = &rest[e + 1..];
-        } else {
-            out.push('&');
-            rest = &rest[1..];
-        }
-    }
-    out.push_str(rest);
-    out.into()
 }
 
 /// An id as a number (FNV-1a), for the tables of names and of the addresses read.
@@ -845,20 +610,12 @@ impl InspireNames {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum InspireKind {
-    Street = 0,
-    Area = 1,
-    Postcode = 2,
-    Unit = 3,
-}
-
-fn inspire_kind(local: &str) -> Option<InspireKind> {
+fn inspire_kind(local: &str) -> Option<usize> {
     Some(match local {
-        "ThoroughfareName" => InspireKind::Street,
-        "AddressAreaName" => InspireKind::Area,
-        "PostalDescriptor" => InspireKind::Postcode,
-        "AdminUnitName" => InspireKind::Unit,
+        "ThoroughfareName" => 0,
+        "AddressAreaName" => 1,
+        "PostalDescriptor" => 2,
+        "AdminUnitName" => 3,
         _ => return None,
     })
 }
@@ -868,172 +625,111 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
     // The first pass over a GML: the names of the features addresses point at.
     let mut names = InspireNames::default();
     for &mi in members {
-        let mut feature: Option<InspireKind> = None;
-        let (mut id, mut level, mut name, mut want) = (0u64, 0u8, None::<String>, false);
-        xml_walk(z.by_index(mi)?, |t| {
-            let wanted = std::mem::take(&mut want);
-            match t {
-                Tok::Open(local, tag, empty) => {
-                    if let (Some(k), Some(i)) = (inspire_kind(local), xml_attr(tag, "gml:id")) {
-                        (feature, id, level, name) = (Some(k), fnv1a(i), 0, None);
-                        return;
-                    }
-                    let Some(k) = feature else { return };
-                    match local {
-                        // ".../AdministrativeHierarchyLevel/6thOrder"
-                        "level" => {
-                            level = xml_attr(tag, "xlink:href")
-                                .map(|h| href_id(h).trim_end_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(0))
-                                .unwrap_or(0);
-                        }
-                        "text" if k != InspireKind::Postcode && name.is_none() && !empty => want = true,
-                        "postCode" if k == InspireKind::Postcode && name.is_none() && !empty => want = true,
-                        _ => {}
-                    }
+        let (mut feature, mut id, mut level, mut name) = (None::<usize>, 0u64, 0u8, None::<String>);
+        xml_walk(z.by_index(mi)?, |ev| match ev {
+            XmlEv::Start(local, e) => {
+                if let (Some(k), Some(i)) = (inspire_kind(local), xml_attr(e, "gml:id")) {
+                    (feature, id, level, name) = (Some(k), fnv1a(&i), 0, None);
+                } else if feature.is_some() && local == "level" {
+                    // ".../AdministrativeHierarchyLevel/6thOrder"
+                    level = xml_attr(e, "xlink:href").and_then(|h| href_id(&h).trim_end_matches(|c: char| !c.is_ascii_digit()).parse().ok()).unwrap_or(0);
                 }
-                Tok::Text(s) if wanted => name = Some(xml_unescape(s).into_owned()),
-                Tok::Close(local) => {
-                    let Some(k) = feature.filter(|&k| inspire_kind(local) == Some(k)) else { return };
-                    if let Some(s) = name.take() {
-                        if k == InspireKind::Unit {
-                            names.units.insert(id, (level, s));
-                        } else {
-                            names.text[k as usize].insert(id, s);
-                        }
+            }
+            XmlEv::End(local, s) => {
+                let Some(k) = feature else { return };
+                if inspire_kind(local) == Some(k) {
+                    if let Some(v) = name.take() {
+                        if k == 3 { names.units.insert(id, (level, v)); } else { names.text[k].insert(id, v); }
                     }
                     feature = None;
+                } else if name.is_none() && !s.is_empty() && ((k != 2 && local == "text") || (k == 2 && local == "postCode")) {
+                    name = Some(s.to_string());
                 }
-                _ => {}
             }
         })?;
     }
 
-    #[derive(Clone, Copy, Default)]
-    enum DesigKind {
-        #[default]
-        Other,
-        Number,
-        Ext,
-        Ext2,
-    }
     #[derive(Default)]
     struct InspireAddr {
         id: u64,
         pos: Option<(f64, f64)>,
-        hnr: String,
-        extension: String,
-        second: String,
+        /// [addressNumber, addressNumberExtension, addressNumber2ndExtension]
+        desig: [String; 3],
         refs: [Option<u64>; 3],
         /// the units pointed at, with the state their key begins with
         units: Vec<(u64, Option<&'static str>)>,
         in_designator: bool,
-        designator: String,
-        kind: DesigKind,
-    }
-    #[derive(Clone, Copy, PartialEq)]
-    enum Want {
-        Nothing,
-        Pos,
-        Designator,
+        cur_desig: String,
+        desig_slot: Option<usize>,
     }
 
     // The second pass: the addresses, each handed to `f` once (`seen`: the ids read in this zip).
-    let mut seen = FxHashSet::default();
-    let mut out = DeEmitter::new(f);
+    let (mut seen, mut out) = (FxHashSet::default(), DeEmitter::new(f));
     for &mi in members {
-        let mut a = InspireAddr::default();
-        let mut inside = false;
-        let mut want = Want::Nothing;
-        let mut zone = 0u8;
-        xml_walk(z.by_index(mi)?, |t| {
-            let wanted = std::mem::replace(&mut want, Want::Nothing);
-            match t {
-                Tok::Open(local, tag, empty) => {
-                    // the CRS where it is named (the point, or the whole collection): ETRS89 / UTM 32 or 33, others not read
-                    if let Some(srs) = xml_attr(tag, "srsName") {
-                        zone = parse_utm_zone(srs);
-                    }
-                    if local == "Address" {
-                        if let Some(i) = xml_attr(tag, "gml:id") {
-                            a = InspireAddr { id: fnv1a(i), ..InspireAddr::default() };
-                            inside = true;
-                        }
-                        return;
-                    }
-                    if !inside || (empty && local != "type" && local != "component") {
-                        return;
-                    }
-                    match local {
-                        "pos" if a.pos.is_none() => want = Want::Pos,
-                        "LocatorDesignator" => {
-                            a.in_designator = true;
-                            a.designator.clear();
-                            a.kind = DesigKind::Other;
-                        }
-                        "designator" if a.in_designator => want = Want::Designator,
-                        // ".../LocatorDesignatorTypeValue/addressNumber"
-                        "type" if a.in_designator => {
-                            a.kind = match xml_attr(tag, "xlink:href").map(href_id) {
-                                Some("addressNumber") => DesigKind::Number,
-                                Some("addressNumberExtension") => DesigKind::Ext,
-                                Some("addressNumber2ndExtension") => DesigKind::Ext2,
-                                _ => DesigKind::Other,
-                            };
-                        }
-                        "component" => {
-                            let Some(target) = xml_attr(tag, "xlink:href").map(href_id) else { return };
-                            let h = fnv1a(target);
-                            if let Some(k) = (0..3).find(|&k| names.text[k].contains_key(&h)) {
-                                a.refs[k] = Some(h);
-                            } else if names.units.contains_key(&h) {
-                                // the AdV's ids: "AdminUnitName_<key>", the key's first two digits the state's
-                                let key = target.rsplit('_').next().unwrap_or("");
-                                a.units.push((h, key.get(..2).and_then(de_state)));
-                            }
-                        }
-                        _ => {}
-                    }
+        let (mut a, mut inside, mut zone) = (InspireAddr::default(), false, 0u8);
+        xml_walk(z.by_index(mi)?, |ev| match ev {
+            XmlEv::Start(local, e) => {
+                // the CRS where it is named (the point, or the whole collection): ETRS89 / UTM 32 or 33, others not read
+                if let Some(srs) = xml_attr(e, "srsName") {
+                    zone = parse_utm_zone(&srs);
                 }
-                Tok::Text(s) => match wanted {
-                    Want::Pos => a.pos = parse_pos(s),
-                    Want::Designator => a.designator = xml_unescape(s).into_owned(),
-                    Want::Nothing => {}
-                },
-                Tok::Close("LocatorDesignator") if inside => {
-                    let d = std::mem::take(&mut a.designator);
-                    match a.kind {
-                        DesigKind::Number => a.hnr = d,
-                        DesigKind::Ext => a.extension = d,
-                        DesigKind::Ext2 => a.second = d,
-                        DesigKind::Other => {}
+                if local == "Address" {
+                    if let Some(i) = xml_attr(e, "gml:id") {
+                        (a, inside) = (InspireAddr { id: fnv1a(&i), ..Default::default() }, true);
+                    }
+                    return;
+                }
+                if !inside { return; }
+                match local {
+                    "LocatorDesignator" => (a.in_designator, a.cur_desig, a.desig_slot) = (true, String::new(), None),
+                    // ".../LocatorDesignatorTypeValue/addressNumber"
+                    "type" if a.in_designator => {
+                        a.desig_slot = xml_attr(e, "xlink:href").and_then(|h| match href_id(&h) {
+                            "addressNumber" => Some(0),
+                            "addressNumberExtension" => Some(1),
+                            "addressNumber2ndExtension" => Some(2),
+                            _ => None,
+                        });
+                    }
+                    "component" => {
+                        let Some(href) = xml_attr(e, "xlink:href") else { return };
+                        let target = href_id(&href);
+                        let h = fnv1a(target);
+                        if let Some(k) = (0..3).find(|&k| names.text[k].contains_key(&h)) {
+                            a.refs[k] = Some(h);
+                        } else if names.units.contains_key(&h) {
+                            // the AdV's ids: "AdminUnitName_<key>", the key's first two digits the state's
+                            let key = target.rsplit('_').next().unwrap_or("");
+                            a.units.push((h, key.get(..2).and_then(de_state)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            XmlEv::End(local, s) if inside => match local {
+                "pos" if a.pos.is_none() => a.pos = parse_pos(s),
+                "designator" if a.in_designator => a.cur_desig = s.to_string(),
+                "LocatorDesignator" => {
+                    if let Some(slot) = a.desig_slot.take() {
+                        a.desig[slot] = std::mem::take(&mut a.cur_desig);
                     }
                     a.in_designator = false;
                 }
-                Tok::Close("Address") if inside => {
+                "Address" => {
                     inside = false;
                     let (Some((east, north)), true) = (a.pos, zone == 32 || zone == 33) else { return };
-                    if !seen.insert(a.id) {
-                        return;
-                    }
+                    if !seen.insert(a.id) { return; }
                     let Some(state) = a.units.iter().find_map(|u| u.1) else { return };
                     let municipality = a.units.iter().filter_map(|u| names.units.get(&u.0)).max_by_key(|u| u.0).map_or("", |u| u.1.as_str());
-                    a.extension.push_str(&a.second);
+                    let addition = format!("{}{}", a.desig[1], a.desig[2]);
                     out.emit(&DeAddr {
-                        state,
-                        zone,
-                        east,
-                        north,
-                        street: names.get(InspireKind::Street as usize, a.refs[0]),
-                        hnr: &a.hnr,
-                        addition: &a.extension,
-                        postcode: names.get(InspireKind::Postcode as usize, a.refs[2]),
-                        municipality,
-                        locality: "",
-                        district: names.get(InspireKind::Area as usize, a.refs[1]),
+                        state, zone, east, north, street: names.get(0, a.refs[0]), hnr: &a.desig[0], addition: &addition,
+                        postcode: names.get(2, a.refs[2]), municipality, locality: "", district: names.get(1, a.refs[1]),
                     });
                 }
-                Tok::Close(_) => {}
-            }
+                _ => {}
+            },
+            XmlEv::End(..) => {}
         })?;
     }
     Ok(out.valid)
@@ -1041,16 +737,9 @@ fn read_inspire<R: Read + Seek>(z: &mut zip::ZipArchive<R>, members: &[usize], f
 
 /// The UTM zone a shapefile's `.prj` names (32 where it says none or cannot be read).
 fn prj_zone<R: Read + Seek>(z: &mut zip::ZipArchive<R>, ns: &[String]) -> u8 {
-    let Some(i) = ns.iter().position(|n| n.ends_with(".prj")) else { return 32 };
     let mut s = String::new();
-    if z.by_index(i).ok().and_then(|mut e| e.read_to_string(&mut s).ok()).is_none() {
-        return 32;
-    }
-    if s.contains("Zone_33") || s.contains("zone 33") || s.contains("Zone 33") {
-        33
-    } else {
-        32
-    }
+    let ok = ns.iter().position(|n| n.ends_with(".prj")).and_then(|i| z.by_index(i).ok()?.read_to_string(&mut s).ok()).is_some();
+    if ok && (s.contains("Zone_33") || s.contains("zone 33") || s.contains("Zone 33")) { 33 } else { 32 }
 }
 
 /// The addresses of a zip of any of the layouts (a zip in it is opened too).
@@ -1063,10 +752,7 @@ fn read_de_archive<R: Read + Seek>(z: &mut zip::ZipArchive<R>, path: &Path, dept
         z.by_index(gml[0])?.take(1 << 16).read_to_end(&mut head)?;
         // The namespace that marks a GML as INSPIRE addresses.
         const INSPIRE: &[u8] = b"inspire.ec.europa.eu/schemas/ad/";
-        if head.windows(INSPIRE.len()).any(|w| w == INSPIRE) {
-            return read_inspire(z, &gml, f);
-        }
-        return read_hh_gml(z.by_index(gml[0])?, f);
+        return if head.windows(INSPIRE.len()).any(|w| w == INSPIRE) { read_inspire(z, &gml, f) } else { read_hh_gml(z.by_index(gml[0])?, f) };
     }
     if has(".shp") && has(".dbf") {
         let zone = prj_zone(z, &ns);
@@ -1077,9 +763,7 @@ fn read_de_archive<R: Read + Seek>(z: &mut zip::ZipArchive<R>, path: &Path, dept
     for i in 0..z.len() {
         let e = z.by_index(i)?;
         let name = e.name().map(|n| n.to_ascii_lowercase()).unwrap_or_default();
-        if (name.ends_with(".txt") || name.ends_with(".csv")) && best.is_none_or(|b| e.size() > b.0) {
-            best = Some((e.size(), i));
-        }
+        if (name.ends_with(".txt") || name.ends_with(".csv")) && best.is_none_or(|b| e.size() > b.0) { best = Some((e.size(), i)); }
     }
     if let Some((_, i)) = best {
         return read_de_text(z.by_index(i)?, f);
@@ -1139,41 +823,12 @@ mod tests {
         w.finish().unwrap().into_inner()
     }
 
-    #[test]
-    fn reads_bev_rows() {
-        let dir = std::env::temp_dir().join(format!("kante-bev-test-{}", std::process::id()));
+    fn with_zip_file(tag: &str, files: &[(&str, &[u8])], f: impl FnOnce(&Path)) {
+        let dir = std::env::temp_dir().join(format!("kante-reg-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("at.zip");
-        let rows = [
-            // a street address (its register's first row, Eisenstadt), a farm with a quoted ";" in its name, an
-            // address by plot number (left out), one without a street (named by its Ortschaft)
-            "\"7226068\";\"10101\";\"00002\";\"7000\";\"000002\";\"10101020\";\"\";5;\"\";\"\";;\"\";\"keine Angabe\";\"5\";0;\"\";12761.00;300090.18;31256;\"G\";\"Q\"",
-            "\"7226069\";\"10101\";\"00002\";\"7000\";\"000002\";\"10101020\";\"\";7;\"\";\"\";;\"\";\"keine Angabe\";\"7\";0;\"Hof; \"\"Alt\"\"\";12781.98;300067.18;31256;\"P\";\"Z\"",
-            "\"5152103\";\"10101\";\"00002\";\"7000\";\"000025\";\"10101004\";\"\";;\"\";\"\";;\"\";\"keine Angabe\";\"GNR 1512\";1;\"\";14994.18;303384.34;31256;\"G\";\"Q\"",
-            "\"9000001\";\"70101\";\"00001\";\"6020\";\"\";\"70101000\";\"\";12;\"\";\"\";;\"\";\"keine Angabe\";\"12\";0;\"\";-70000.0;240000.0;31254;\"G\";\"Q\"",
-        ];
-        let adresse = format!(
-            "\u{feff}ADRCD;GKZ;OKZ;PLZ;SKZ;ZAEHLSPRENGEL;HAUSNRTEXT;HAUSNRZAHL1;HAUSNRBUCHSTABE1;HAUSNRVERBINDUNG1;HAUSNRZAHL2;HAUSNRBUCHSTABE2;HAUSNRBEREICH;HNR_ADR_ZUSAMMEN;GNRADRESSE;HOFNAME;RW;HW;EPSG;QUELLADRESSE;BESTIMMUNGSART\n{}\n",
-            rows.join("\n")
-        );
-        let bytes = mk_zip(&[
-            ("GEMEINDE.csv", "\u{feff}GKZ;GEMEINDENAME\n\"10101\";\"Eisenstadt\"\n\"70101\";\"Innsbruck\"\n".as_bytes()),
-            ("ORTSCHAFT.csv", "\u{feff}GKZ;OKZ;ORTSNAME\n\"10101\";\"00002\";\"Kleinhöflein im Burgenland\"\n\"70101\";\"00001\";\"Innsbruck\"\n".as_bytes()),
-            ("STRASSE.csv", "\u{feff}SKZ;STRASSENNAME;STRASSENNAMENZUSATZ;SZUSADRBEST;GKZ;ZUSTELLORT;ZUSTELLORT_ID\n\"000002\";\"Untere Kirchberggasse\";\"\";0;\"10101\";\"Eisenstadt\";\"15650\"\n".as_bytes()),
-            ("ADRESSE.csv", adresse.as_bytes()),
-        ]);
-        std::fs::write(&path, bytes).unwrap();
-        let mut got: Vec<Got> = Vec::new();
-        let r = for_each_of(Kind::Bev, &path, None, |r| got.push(r.into()));
-        // too few rows to be the register
-        assert!(r.is_err());
-        assert_eq!(got.len(), 3);
-        assert_eq!((got[0].street.as_str(), got[0].number.as_str(), got[0].postcode.as_str(), got[0].locality.as_str(), got[0].municipality.as_str()), ("Untere Kirchberggasse", "5", "7000", "Eisenstadt", "Eisenstadt"));
-        assert_eq!((got[0].district.as_str(), got[0].state.as_str()), ("Kleinhöflein im Burgenland", "AT-1"));
-        assert_eq!(got[1].number, "7");
-        assert_eq!((got[2].street.as_str(), got[2].state.as_str()), ("Innsbruck", "AT-7"));
-        // EPSG:31254 −70 000, 240 000 as PROJ gives it (kante_core::proj's tests)
-        assert!(got[2].pos.dist_m(&LatLon::from_deg(47.295065934, 9.407537440)) < 0.05);
+        let path = dir.join("reg.zip");
+        std::fs::write(&path, mk_zip(files)).unwrap();
+        f(&path);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1188,18 +843,15 @@ mod tests {
         pos: LatLon,
     }
 
+    impl Got {
+        fn fields(&self) -> (&str, &str, &str, &str, &str, &str, &str) {
+            (&self.street, &self.number, &self.postcode, &self.locality, &self.municipality, &self.district, &self.state)
+        }
+    }
+
     impl From<&Row<'_>> for Got {
         fn from(r: &Row<'_>) -> Self {
-            Self {
-                street: r.street.into(),
-                number: r.number.into(),
-                postcode: r.postcode.into(),
-                locality: r.locality.into(),
-                municipality: r.municipality.into(),
-                district: r.district.into(),
-                state: r.state.into(),
-                pos: r.pos,
-            }
+            Self { street: r.street.into(), number: r.number.into(), postcode: r.postcode.into(), locality: r.locality.into(), municipality: r.municipality.into(), district: r.district.into(), state: r.state.into(), pos: r.pos }
         }
     }
 
@@ -1209,166 +861,159 @@ mod tests {
         out
     }
 
+    /// A zip of the given files, read as a German register.
+    fn read_zip(files: &[(&str, &[u8])]) -> (usize, Vec<Got>) {
+        let mut z = zip::ZipArchive::new(Cursor::new(mk_zip(files))).unwrap();
+        let mut out = Vec::new();
+        let n = read_de_archive(&mut z, Path::new("x.zip"), 0, &mut |r: &Row| out.push(r.into())).unwrap();
+        (n, out)
+    }
+
+    #[test]
+    fn reads_bev_rows() {
+        // a street address (its register's first row, Eisenstadt), a farm with a quoted ";" in its name, an
+        // address by plot number (left out), one without a street (named by its Ortschaft)
+        let adr = concat!(
+            "\u{feff}ADRCD;GKZ;OKZ;PLZ;SKZ;ZAEHLSPRENGEL;HAUSNRTEXT;HAUSNRZAHL1;HAUSNRBUCHSTABE1;HAUSNRVERBINDUNG1;HAUSNRZAHL2;HAUSNRBUCHSTABE2;HAUSNRBEREICH;HNR_ADR_ZUSAMMEN;GNRADRESSE;HOFNAME;RW;HW;EPSG;QUELLADRESSE;BESTIMMUNGSART\n",
+            "\"7226068\";\"10101\";\"00002\";\"7000\";\"000002\";\"10101020\";\"\";5;\"\";\"\";;\"\";\"keine Angabe\";\"5\";0;\"\";12761.00;300090.18;31256;\"G\";\"Q\"\n",
+            "\"7226069\";\"10101\";\"00002\";\"7000\";\"000002\";\"10101020\";\"\";7;\"\";\"\";;\"\";\"keine Angabe\";\"7\";0;\"Hof; \"\"Alt\"\"\";12781.98;300067.18;31256;\"P\";\"Z\"\n",
+            "\"5152103\";\"10101\";\"00002\";\"7000\";\"000025\";\"10101004\";\"\";;\"\";\"\";;\"\";\"keine Angabe\";\"GNR 1512\";1;\"\";14994.18;303384.34;31256;\"G\";\"Q\"\n",
+            "\"9000001\";\"70101\";\"00001\";\"6020\";\"\";\"70101000\";\"\";12;\"\";\"\";;\"\";\"keine Angabe\";\"12\";0;\"\";-70000.0;240000.0;31254;\"G\";\"Q\"\n",
+        );
+        let files = [
+            ("GEMEINDE.csv", "\u{feff}GKZ;GEMEINDENAME\n\"10101\";\"Eisenstadt\"\n\"70101\";\"Innsbruck\"\n".as_bytes()),
+            ("ORTSCHAFT.csv", "\u{feff}GKZ;OKZ;ORTSNAME\n\"10101\";\"00002\";\"Kleinhöflein im Burgenland\"\n\"70101\";\"00001\";\"Innsbruck\"\n".as_bytes()),
+            ("STRASSE.csv", "\u{feff}SKZ;STRASSENNAME;STRASSENNAMENZUSATZ;SZUSADRBEST;GKZ;ZUSTELLORT;ZUSTELLORT_ID\n\"000002\";\"Untere Kirchberggasse\";\"\";0;\"10101\";\"Eisenstadt\";\"15650\"\n".as_bytes()),
+            ("ADRESSE.csv", adr.as_bytes()),
+        ];
+        with_zip_file("bev", &files, |path| {
+            let mut got: Vec<Got> = Vec::new();
+            // too few rows to be the register
+            assert!(for_each_of(Kind::Bev, path, None, |r| got.push(r.into())).is_err());
+            assert_eq!(got.len(), 3);
+            assert_eq!(got[0].fields(), ("Untere Kirchberggasse", "5", "7000", "Eisenstadt", "Eisenstadt", "Kleinhöflein im Burgenland", "AT-1"));
+            assert_eq!(got[1].number, "7");
+            assert_eq!((got[2].street.as_str(), got[2].state.as_str()), ("Innsbruck", "AT-7"));
+            // EPSG:31254 −70 000, 240 000 as PROJ gives it (kante_core::proj's tests)
+            assert!(got[2].pos.dist_m(&LatLon::from_deg(47.295065934, 9.407537440)) < 0.05);
+        });
+    }
+
     #[test]
     fn reads_the_text_layouts() {
         // the first rows of NRW's, Berlin's, Saxony's and Hesse's files, a zone-first easting, and a row without number
-        let nrw = "N;DENW01HK10000a4O;B;05;Nordrhein-Westfalen;9;Arnsberg;11;Bochum;000;Bochum;0000;;04176;Wilhelm-Leithe-Weg;76;a;32;370473.340;5703695.059;2026-10-01";
-        let be = ";DEBE00YY2GG000L4;A;11;Berlin;0;;00;;002;Friedrichshain-Kreuzberg;0201;Friedrichshain;10633;Pauline-Staegemann-Straße;6;;33;392931.938;5820647.869;10249;;;;;2026-10-01";
-        let zone_first = "N;DENW01HK10000a1o;A;05;Nordrhein-Westfalen;9;Arnsberg;11;Bochum;000;Bochum;0000;;04086;Obertor;50;;32;32370279.838;5705335.366;2026-10-01";
-        let no_number = "N;x;A;05;NRW;9;;11;;000;Bochum;0000;;1;Weg;;;32;370473.340;5703695.059";
-        let r = de_rows(&[nrw, be, zone_first, no_number].join("\r\n"));
+        let r = de_rows(concat!(
+            "N;DENW01HK10000a4O;B;05;Nordrhein-Westfalen;9;Arnsberg;11;Bochum;000;Bochum;0000;;04176;Wilhelm-Leithe-Weg;76;a;32;370473.340;5703695.059;2026-10-01\r\n",
+            ";DEBE00YY2GG000L4;A;11;Berlin;0;;00;;002;Friedrichshain-Kreuzberg;0201;Friedrichshain;10633;Pauline-Staegemann-Straße;6;;33;392931.938;5820647.869;10249;;;;;2026-10-01\r\n",
+            "N;DENW01HK10000a1o;A;05;Nordrhein-Westfalen;9;Arnsberg;11;Bochum;000;Bochum;0000;;04086;Obertor;50;;32;32370279.838;5705335.366;2026-10-01\r\n",
+            "N;x;A;05;NRW;9;;11;;000;Bochum;0000;;1;Weg;;;32;370473.340;5703695.059",
+        ));
         assert_eq!(r.len(), 3);
-        assert_eq!((r[0].street.as_str(), r[0].number.as_str(), r[0].postcode.as_str(), r[0].municipality.as_str(), r[0].state.as_str()), ("Wilhelm-Leithe-Weg", "76a", "", "Bochum", "DE-NW"));
-        assert_eq!((r[1].street.as_str(), r[1].postcode.as_str(), r[1].municipality.as_str(), r[1].district.as_str(), r[1].state.as_str()), ("Pauline-Staegemann-Straße", "10249", "Berlin", "Friedrichshain", "DE-BE"));
+        assert_eq!(r[0].fields(), ("Wilhelm-Leithe-Weg", "76a", "", "Bochum", "Bochum", "", "DE-NW"));
+        assert_eq!(r[1].fields(), ("Pauline-Staegemann-Straße", "6", "10249", "Berlin", "Berlin", "Friedrichshain", "DE-BE"));
         // EPSG:25833 and 25832 as PROJ gives them (kante_core::proj's tests)
         assert!(r[1].pos.dist_m(&LatLon::from_deg(52.525401438, 13.421796143)) < 0.05);
         assert!(r[2].pos.dist_m(&LatLon::from_deg(51.484274860, 7.131745305)) < 0.05);
 
         // a header line; the postal locality where the state gives it
-        let sn = "nba;oid;qua;landschl;land;regbezschl;regbez;kreisschl;kreis;gmdschl;gmd;ottschl;ott;strschl;str;hnr;adz;zone;ostwert;nordwert;postplz;postonm;postonmzus;postott\r\n\
-                  N;DESNALK0133000dU;A;14;Freistaat Sachsen;5;NUTS 2-Region Chemnitz;11;Kreisfreie Stadt Chemnitz;000;Stadt Chemnitz;0010;Zentrum;01570;Straße der Nationen;112;;33;354330.303;5634651.954;09111;Chemnitz;Sachs;Zentrum";
-        let r = de_rows(sn);
-        assert_eq!(r.len(), 1);
-        assert_eq!((r[0].postcode.as_str(), r[0].municipality.as_str(), r[0].locality.as_str(), r[0].state.as_str()), ("09111", "Stadt Chemnitz", "Chemnitz", "DE-SN"));
+        let sn = de_rows("nba;oid;qua;landschl;land;regbezschl;regbez;kreisschl;kreis;gmdschl;gmd;ottschl;ott;strschl;str;hnr;adz;zone;ostwert;nordwert;postplz;postonm;postonmzus;postott\r\nN;DESNALK0133000dU;A;14;Freistaat Sachsen;5;NUTS 2-Region Chemnitz;11;Kreisfreie Stadt Chemnitz;000;Stadt Chemnitz;0010;Zentrum;01570;Straße der Nationen;112;;33;354330.303;5634651.954;09111;Chemnitz;Sachs;Zentrum");
+        assert_eq!(sn.len(), 1);
+        assert_eq!(sn[0].fields(), ("Straße der Nationen", "112", "09111", "Chemnitz", "Stadt Chemnitz", "Zentrum", "DE-SN"));
 
         // Hesse: commas and quotes
-        let he = "nba,oid,qua,landschl,land,regbezschl,regbez,kreissch,kreis,gmdschl,gmd,ottschl,ott,strschl,str,hnr,adz,zone,ostwert,nordwert\r\n\
-                  N,DEHE06180000xaUk,A,\"06\",Hessen,\"6\",Kassel,\"11\",Kreisfreie Stadt Kassel,\"000\",Kassel,\"1530\",Kassel,\"00022\",Akazienweg,\"3\",A,\"32\",\"534215.816\",\"5685098.32\"";
-        let r = de_rows(he);
-        assert_eq!(r.len(), 1);
-        assert_eq!((r[0].street.as_str(), r[0].number.as_str(), r[0].municipality.as_str(), r[0].state.as_str()), ("Akazienweg", "3A", "Kassel", "DE-HE"));
+        let he = de_rows("nba,oid,qua,landschl,land,regbezschl,regbez,kreissch,kreis,gmdschl,gmd,ottschl,ott,strschl,str,hnr,adz,zone,ostwert,nordwert\r\nN,DEHE06180000xaUk,A,\"06\",Hessen,\"6\",Kassel,\"11\",Kreisfreie Stadt Kassel,\"000\",Kassel,\"1530\",Kassel,\"00022\",Akazienweg,\"3\",A,\"32\",\"534215.816\",\"5685098.32\"");
+        assert_eq!(he.len(), 1);
+        assert_eq!(he[0].fields(), ("Akazienweg", "3A", "", "Kassel", "Kassel", "Kassel", "DE-HE"));
     }
 
     #[test]
     fn a_cadastres_own_number_is_no_address_and_a_numbered_addition_stays_apart() {
         // Baden-Württemberg's rows as published: quality C, the cadastre's own number for a building without an address
         // (here the easting's and northing's last four digits), and a number with its sub-number ("13/1")
-        let bw = |qua: &str, street: &str, hnr: &str, adz: &str| {
-            format!("N;DEBWhk010007p60w;{qua};08;Baden-Württemberg;3;Freiburg;15;Breisgau-Hochschwarzwald;064;Kirchzarten;0000;;22928;{street};{hnr};{adz};32;423975.415;5313003.363;;;;;;2026-10-08")
-        };
-        let text = [
-            bw("C", "Keltenring", "39753003", ""),
-            bw("C", "Keltenring", "4", ""),
-            bw("A", "Keltenring", "14", ""),
-            bw("A", "Eisinger Straße", "13", "1"),
-            bw("A", "Am Grün", "32", "1/2"),
-            bw("B", "Keltenring", "16", "a"),
-            bw("A", "Strandstraße", "13", "(134)"),
-            bw("A", "Jakobstraße", "156", "/158"),
-        ]
-        .join("\n");
+        let cases = [("C", "Keltenring", "39753003", ""), ("C", "Keltenring", "4", ""), ("A", "Keltenring", "14", ""), ("A", "Eisinger Straße", "13", "1"), ("A", "Am Grün", "32", "1/2"), ("B", "Keltenring", "16", "a"), ("A", "Strandstraße", "13", "(134)"), ("A", "Jakobstraße", "156", "/158")];
+        let text: String = cases.iter().map(|(q, s, n, a)| format!("N;DEBWhk010007p60w;{q};08;Baden-Württemberg;3;Freiburg;15;Breisgau-Hochschwarzwald;064;Kirchzarten;0000;;22928;{s};{n};{a};32;423975.415;5313003.363;;;;;;2026-10-08\n")).collect();
         let numbers: Vec<String> = de_rows(&text).into_iter().map(|r| format!("{} {}", r.street, r.number)).collect();
         assert_eq!(numbers, ["Keltenring 14", "Eisinger Straße 13/1", "Am Grün 32 1/2", "Keltenring 16a", "Strandstraße 13 (134)", "Jakobstraße 156/158"]);
     }
 
     #[test]
     fn reads_hamburgs_gml() {
-        let gml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<fme:FeatureCollection>\n<fme:featureMember>\n<fme:adressen gml:id=\"id1\">\n\
-                   <fme:strasse>H0220</fme:strasse>\n<fme:strname>1. Hafenstraße</fme:strname>\n<fme:hausnr>1</fme:hausnr>\n<fme:zusatz/>\n\
-                   <fme:plz>21079</fme:plz>\n<fme:portsname>Hamburg</fme:portsname>\n<gml:pointProperty>\n<gml:Point srsName=\"EPSG:25832\" srsDimension=\"2\">\n\
-                   <gml:pos>564482.4610000001 5925077.720000001</gml:pos>\n</gml:Point>\n</gml:pointProperty>\n</fme:adressen>\n</fme:featureMember>\n\
-                   <fme:featureMember>\n<fme:adressen gml:id=\"id2\">\n<fme:strname>A &amp; B</fme:strname>\n<fme:hausnr>3</fme:hausnr>\n<fme:zusatz>b</fme:zusatz>\n\
-                   <fme:plz>20095</fme:plz>\n<gml:pos>566000 5934000</gml:pos>\n</fme:adressen>\n</fme:featureMember>\n</fme:FeatureCollection>\n";
+        let gml = concat!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><fme:FeatureCollection>",
+            "<fme:featureMember><fme:adressen gml:id=\"id1\"><fme:strasse>H0220</fme:strasse><fme:strname>1. Hafenstraße</fme:strname><fme:hausnr>1</fme:hausnr><fme:zusatz/><fme:plz>21079</fme:plz><fme:portsname>Hamburg</fme:portsname><gml:pointProperty><gml:Point srsName=\"EPSG:25832\" srsDimension=\"2\"><gml:pos>564482.4610000001 5925077.720000001</gml:pos></gml:Point></gml:pointProperty></fme:adressen></fme:featureMember>",
+            "<fme:featureMember><fme:adressen gml:id=\"id2\"><fme:strname>A &amp; B</fme:strname><fme:hausnr>3</fme:hausnr><fme:zusatz>b</fme:zusatz><fme:plz>20095</fme:plz><gml:pos>566000 5934000</gml:pos></fme:adressen></fme:featureMember></fme:FeatureCollection>",
+        );
         let mut out: Vec<Got> = Vec::new();
         assert_eq!(read_hh_gml(gml.as_bytes(), &mut |r: &Row| out.push(r.into())).unwrap(), 2);
-        assert_eq!((out[0].street.as_str(), out[0].number.as_str(), out[0].postcode.as_str(), out[0].municipality.as_str(), out[0].state.as_str()), ("1. Hafenstraße", "1", "21079", "Hamburg", "DE-HH"));
-        assert_eq!(out[1].street, "A & B");
-        assert_eq!(out[1].number, "3b");
-    }
-
-    /// A zip of the given files, read as a register.
-    fn read_zip(files: &[(&str, &str)]) -> (usize, Vec<Got>) {
-        let bytes = mk_zip(&files.iter().map(|&(n, b)| (n, b.as_bytes())).collect::<Vec<_>>());
-        let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-        let mut out = Vec::new();
-        let n = read_de_archive(&mut z, Path::new("x.zip"), 0, &mut |r: &Row| out.push(r.into())).unwrap();
-        (n, out)
+        assert_eq!(out[0].fields(), ("1. Hafenstraße", "1", "21079", "Hamburg", "Hamburg", "", "DE-HH"));
+        assert_eq!((out[1].street.as_str(), out[1].number.as_str()), ("A & B", "3b"));
     }
 
     /// An INSPIRE address: its id, CRS, position, number designators (value, type) and what it points at.
-    fn inspire_address(prefix: &str, id: &str, srs: &str, pos: &str, designators: &[(&str, &str)], refs: &[String]) -> String {
-        let p = prefix;
-        let mut s = format!("<{p}Address gml:id=\"{id}\">\n<{p}position>\n<{p}GeographicPosition>\n<{p}geometry>\n<gml:Point gml:id=\"P_{id}\" srsName=\"{srs}\">\n<gml:pos>{pos}</gml:pos>\n</gml:Point>\n</{p}geometry>\n<{p}default>true</{p}default>\n</{p}GeographicPosition>\n</{p}position>\n<{p}locator>\n<{p}AddressLocator>\n");
-        for (value, kind) in designators {
-            s += &format!("<{p}designator>\n<{p}LocatorDesignator>\n<{p}designator>{value}</{p}designator>\n<{p}type xlink:href=\"http://inspire.ec.europa.eu/codelist/LocatorDesignatorTypeValue/{kind}\"></{p}type>\n</{p}LocatorDesignator>\n</{p}designator>\n");
+    fn inspire_address(p: &str, id: &str, srs: &str, pos: &str, designators: &[(&str, &str)], refs: &[String]) -> String {
+        let mut s = format!("<{p}Address gml:id=\"{id}\"><{p}position><{p}GeographicPosition><{p}geometry><gml:Point gml:id=\"P_{id}\" srsName=\"{srs}\"><gml:pos>{pos}</gml:pos></gml:Point></{p}geometry><{p}default>true</{p}default></{p}GeographicPosition></{p}position><{p}locator><{p}AddressLocator>");
+        for (v, k) in designators {
+            s += &format!("<{p}designator><{p}LocatorDesignator><{p}designator>{v}</{p}designator><{p}type xlink:href=\"http://inspire.ec.europa.eu/codelist/LocatorDesignatorTypeValue/{k}\"></{p}type></{p}LocatorDesignator></{p}designator>");
         }
-        s += &format!("<{p}level xlink:href=\"http://inspire.ec.europa.eu/codelist/LocatorLevelValue/siteLevel\"/>\n</{p}AddressLocator>\n</{p}locator>\n");
+        s += &format!("<{p}level xlink:href=\"http://inspire.ec.europa.eu/codelist/LocatorLevelValue/siteLevel\"/></{p}AddressLocator></{p}locator>");
         for r in refs {
-            s += &format!("<{p}component xlink:href=\"{r}\"/>\n");
+            s += &format!("<{p}component xlink:href=\"{r}\"/>");
         }
         s + &format!("</{p}Address>\n")
     }
 
     /// A named feature of INSPIRE addresses (a street, an administrative unit of a level, a place).
-    fn inspire_name(prefix: &str, kind: &str, id: &str, name: &str, level: Option<&str>) -> String {
-        let p = prefix;
-        let level = level.map(|l| format!("<{p}level xlink:href=\"http://inspire.ec.europa.eu/codelist/AdministrativeHierarchyLevel/{l}\"/>\n")).unwrap_or_default();
-        format!("<{p}{kind} gml:id=\"{id}\">\n<{p}inspireId><base:Identifier><base:localId>{kind}_DENI0001</base:localId></base:Identifier></{p}inspireId>\n<{p}name>\n<gn:GeographicalName>\n<gn:language>deu</gn:language>\n<gn:spelling>\n<gn:SpellingOfName>\n<gn:text>{name}</gn:text>\n<gn:script>Latn</gn:script>\n</gn:SpellingOfName>\n</gn:spelling>\n</gn:GeographicalName>\n</{p}name>\n{level}</{p}{kind}>\n")
+    fn inspire_name(p: &str, kind: &str, id: &str, name: &str, level: Option<&str>) -> String {
+        let lv = level.map(|l| format!("<{p}level xlink:href=\"http://inspire.ec.europa.eu/codelist/AdministrativeHierarchyLevel/{l}\"/>")).unwrap_or_default();
+        format!("<{p}{kind} gml:id=\"{id}\"><{p}inspireId><base:Identifier><base:localId>{kind}_DENI0001</base:localId></base:Identifier></{p}inspireId><{p}name><gn:GeographicalName><gn:language>deu</gn:language><gn:spelling><gn:SpellingOfName><gn:text>{name}</gn:text><gn:script>Latn</gn:script></gn:SpellingOfName></gn:spelling></gn:GeographicalName></{p}name>{lv}</{p}{kind}>\n")
     }
 
-    const AD_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<base:SpatialDataSet xmlns:ad=\"http://inspire.ec.europa.eu/schemas/ad/4.0\" xmlns:base=\"http://inspire.ec.europa.eu/schemas/base/3.3\" xmlns:gml=\"http://www.opengis.net/gml/3.2\">\n";
+    const AD_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><base:SpatialDataSet xmlns:ad=\"http://inspire.ec.europa.eu/schemas/ad/4.0\" xmlns:base=\"http://inspire.ec.europa.eu/schemas/base/3.3\" xmlns:gml=\"http://www.opengis.net/gml/3.2\">\n";
     const WFS_HEAD: &str = "<?xml version='1.0' encoding='utf-8'?><wfs:FeatureCollection xmlns=\"http://inspire.ec.europa.eu/schemas/ad/4.0\" xmlns:wfs=\"http://www.opengis.net/wfs/2.0\" xmlns:gml=\"http://www.opengis.net/gml/3.2\">\n";
 
     #[test]
-    fn reads_thuringias_inspire_addresses() {
-        // as Thuringia's file has them: the addresses first, their names after, references within the file
+    fn reads_inspire_addresses_single_and_tiled() {
+        // Thuringia: addresses first, names after, `#id` references within one file
         let refs: Vec<String> = ["AdminUnitName_16", "ThoroughfareName_1605100001001", "AdminUnitName_160", "AdminUnitName_16051", "AdminUnitName_16051000"].iter().map(|r| format!("#{r}")).collect();
         let epsg = "http://www.opengis.net/def/crs/EPSG/0/25832";
         let gml = [
-            AD_HEAD.to_string(),
+            AD_HEAD.into(),
             inspire_address("ad:", "Address_1", epsg, "642331.705 5649942.648", &[("12", "addressNumber"), ("a", "addressNumberExtension")], &refs),
             inspire_address("ad:", "Address_2", epsg, "642400 5649900", &[], &refs),
             inspire_name("ad:", "AdminUnitName", "AdminUnitName_16", "Thüringen", Some("2ndOrder")),
-            "<ad:AdminUnitName gml:id=\"AdminUnitName_160\"><ad:name><gn:GeographicalName><gn:spelling><gn:SpellingOfName><gn:text></gn:text></gn:SpellingOfName></gn:spelling></gn:GeographicalName></ad:name><ad:level xlink:href=\"http://inspire.ec.europa.eu/codelist/AdministrativeHierarchyLevel/3rdOrder\"></ad:level></ad:AdminUnitName>\n".to_string(),
+            inspire_name("ad:", "AdminUnitName", "AdminUnitName_160", "", Some("3rdOrder")),
             inspire_name("ad:", "AdminUnitName", "AdminUnitName_16051", "Kreisfreie Stadt Erfurt", Some("4thOrder")),
             inspire_name("ad:", "AdminUnitName", "AdminUnitName_16051000", "Erfurt", Some("6thOrder")),
             inspire_name("ad:", "ThoroughfareName", "ThoroughfareName_1605100001001", "Anger", None),
-            "</base:SpatialDataSet>\n".to_string(),
-        ]
-        .concat();
-        let (n, out) = read_zip(&[("hk_ad_2025_Q1_25832.gml", &gml)]);
+            "</base:SpatialDataSet>\n".into(),
+        ].concat();
+        let (n, out) = read_zip(&[("hk_ad_2025_Q1_25832.gml", gml.as_bytes())]);
         // the address without a number is none
         assert_eq!(n, 1);
-        let r = &out[0];
-        assert_eq!((r.street.as_str(), r.number.as_str(), r.postcode.as_str(), r.municipality.as_str(), r.district.as_str(), r.state.as_str()), ("Anger", "12a", "", "Erfurt", "", "DE-TH"));
-        assert!((r.pos.lat_deg() - 50.98).abs() < 0.05 && (r.pos.lon_deg() - 11.03).abs() < 0.05, "{:?}", r.pos);
-    }
+        assert_eq!(out[0].fields(), ("Anger", "12a", "", "Erfurt", "Erfurt", "", "DE-TH"));
+        assert!((out[0].pos.lat_deg() - 50.98).abs() < 0.05 && (out[0].pos.lon_deg() - 11.03).abs() < 0.05, "{:?}", out[0].pos);
 
-    #[test]
-    fn reads_lower_saxonys_inspire_addresses_in_pieces() {
-        // as inspire_ad_wfs.py keeps Lower Saxony's: tiles of addresses (an address on two tiles' edge in both), the
-        // names in a piece of their own, after; no prefix, references by URI, the CRS's name in lower case
+        // Lower Saxony (`inspire_ad_wfs.py`): overlapping tiles, names in a separate file, URI refs, lowercase epsg
         let uri = |id: &str| format!("https://registry.gdi-de.org/id/de.ni.land.geobasisdaten.inspire.ad.alkis/{id}");
-        let epsg = "http://www.opengis.net/def/crs/epsg/0/25832";
-        let a = inspire_address(
-            "",
-            "Address_A",
-            epsg,
-            "550000 5800000",
-            &[("7", "addressNumber"), ("1", "addressNumberExtension")],
-            &["AdminUnitName_03241001", "ThoroughfareName_0324100100001", "AddressAreaName_0324100101", "PostalDescriptor_30159", "AdminUnitName_03"].map(uri),
-        );
-        let b = inspire_address("", "Address_B", epsg, "550100 5800100", &[("3", "addressNumber")], &["AdminUnitName_03", "AdminUnitName_03241001", "ThoroughfareName_0324100100002"].map(uri));
+        let epsg_lo = "http://www.opengis.net/def/crs/epsg/0/25832";
+        let a = inspire_address("", "Address_A", epsg_lo, "550000 5800000", &[("7", "addressNumber"), ("1", "addressNumberExtension")], &["AdminUnitName_03241001", "ThoroughfareName_0324100100001", "AddressAreaName_0324100101", "PostalDescriptor_30159", "AdminUnitName_03"].map(uri));
+        let b = inspire_address("", "Address_B", epsg_lo, "550100 5800100", &[("3", "addressNumber")], &["AdminUnitName_03", "AdminUnitName_03241001", "ThoroughfareName_0324100100002"].map(uri));
         let elsewhere = inspire_address("", "Address_C", "http://www.opengis.net/def/crs/EPSG/0/4258", "52.37 9.74", &[("5", "addressNumber")], &["AdminUnitName_03241001", "ThoroughfareName_0324100100002"].map(uri));
-        let member = |s: &str| format!("<wfs:member>\n{s}</wfs:member>\n");
-        let tile1 = [WFS_HEAD.to_string(), member(&a), "</wfs:FeatureCollection>\n".to_string()].concat();
-        let tile2 = [WFS_HEAD.to_string(), member(&a), member(&b), member(&elsewhere), "</wfs:FeatureCollection>\n".to_string()].concat();
-        let postal = "<PostalDescriptor gml:id=\"PostalDescriptor_30159\">\n<postName><gn:GeographicalName><gn:spelling><gn:SpellingOfName><gn:text>Hannover</gn:text></gn:SpellingOfName></gn:spelling></gn:GeographicalName></postName>\n<postCode>30159</postCode>\n</PostalDescriptor>\n";
-        let names = [
-            WFS_HEAD.to_string(),
-            member(&inspire_name("", "AdminUnitName", "AdminUnitName_03", "Niedersachsen", Some("2ndOrder"))),
-            member(&inspire_name("", "AdminUnitName", "AdminUnitName_03241001", "Hannover", Some("6thOrder"))),
-            member(&inspire_name("", "ThoroughfareName", "ThoroughfareName_0324100100001", "Kröpcke", None)),
-            member(&inspire_name("", "ThoroughfareName", "ThoroughfareName_0324100100002", "A &amp; B", None)),
-            member(&inspire_name("", "AddressAreaName", "AddressAreaName_0324100101", "Mitte", None)),
-            member(postal),
-            "</wfs:FeatureCollection>\n".to_string(),
-        ]
-        .concat();
-        let (n, out) = read_zip(&[("addresses-540000-5790000-10000.gml", &tile1), ("addresses-550000-5800000-10000.gml", &tile2), ("admin.gml", &names)]);
+        let wrap = |items: &[&str]| format!("{WFS_HEAD}{}</wfs:FeatureCollection>\n", items.iter().map(|s| format!("<wfs:member>{s}</wfs:member>")).collect::<String>());
+        let tile1 = wrap(&[&a]);
+        let tile2 = wrap(&[&a, &b, &elsewhere]);
+        let names = wrap(&[
+            &inspire_name("", "AdminUnitName", "AdminUnitName_03", "Niedersachsen", Some("2ndOrder")),
+            &inspire_name("", "AdminUnitName", "AdminUnitName_03241001", "Hannover", Some("6thOrder")),
+            &inspire_name("", "ThoroughfareName", "ThoroughfareName_0324100100001", "Kröpcke", None),
+            &inspire_name("", "ThoroughfareName", "ThoroughfareName_0324100100002", "A &amp; B", None),
+            &inspire_name("", "AddressAreaName", "AddressAreaName_0324100101", "Mitte", None),
+            "<PostalDescriptor gml:id=\"PostalDescriptor_30159\"><postName><gn:GeographicalName><gn:spelling><gn:SpellingOfName><gn:text>Hannover</gn:text></gn:SpellingOfName></gn:spelling></gn:GeographicalName></postName><postCode>30159</postCode></PostalDescriptor>",
+        ]);
+        let (n, out) = read_zip(&[("addresses-540000-5790000-10000.gml", tile1.as_bytes()), ("addresses-550000-5800000-10000.gml", tile2.as_bytes()), ("admin.gml", names.as_bytes())]);
         assert_eq!(n, 2);
-        let rows: Vec<_> = out.iter().map(|r| (r.street.as_str(), r.number.as_str(), r.postcode.as_str(), r.municipality.as_str(), r.district.as_str(), r.state.as_str())).collect();
-        assert_eq!(rows, [("Kröpcke", "7/1", "30159", "Hannover", "Mitte", "DE-NI"), ("A & B", "3", "", "Hannover", "", "DE-NI")]);
+        let rows: Vec<_> = out.iter().map(Got::fields).collect();
+        assert_eq!(rows, [("Kröpcke", "7/1", "30159", "Hannover", "Hannover", "Mitte", "DE-NI"), ("A & B", "3", "", "Hannover", "Hannover", "", "DE-NI")]);
         assert!((out[0].pos.lat_deg() - 52.35).abs() < 0.05 && (out[0].pos.lon_deg() - 9.73).abs() < 0.05, "{:?}", out[0].pos);
     }
 
@@ -1376,26 +1021,24 @@ mod tests {
     fn shapefile(rows: &[(&str, &str, &str, &str, &str, f64, f64)]) -> (Vec<u8>, Vec<u8>) {
         let mut shp = vec![0u8; 100];
         for (i, r) in rows.iter().enumerate() {
-            shp.extend_from_slice(&(i as u32 + 1).to_be_bytes());
-            shp.extend_from_slice(&10u32.to_be_bytes());
-            shp.extend_from_slice(&1i32.to_le_bytes());
-            shp.extend_from_slice(&r.5.to_le_bytes());
-            shp.extend_from_slice(&r.6.to_le_bytes());
+            shp.extend((i as u32 + 1).to_be_bytes());
+            shp.extend(10u32.to_be_bytes());
+            shp.extend(1i32.to_le_bytes());
+            shp.extend(r.5.to_le_bytes());
+            shp.extend(r.6.to_le_bytes());
         }
         let fields = [("lan", 2), ("stn", 40), ("hnr", 6), ("adz", 4), ("plz", 5), ("onm", 20)];
-        let record_len = 1 + fields.iter().map(|f| f.1).sum::<usize>();
-        let header_len = 32 + 32 * fields.len() + 1;
+        let (rec_len, hdr_len) = (1 + fields.iter().map(|f| f.1).sum::<usize>(), 33 + 32 * fields.len());
         let mut dbf = vec![0u8; 32];
         dbf[0] = 3;
         dbf[4..8].copy_from_slice(&(rows.len() as u32).to_le_bytes());
-        dbf[8..10].copy_from_slice(&(header_len as u16).to_le_bytes());
-        dbf[10..12].copy_from_slice(&(record_len as u16).to_le_bytes());
+        dbf[8..10].copy_from_slice(&(hdr_len as u16).to_le_bytes());
+        dbf[10..12].copy_from_slice(&(rec_len as u16).to_le_bytes());
         for (name, w) in fields {
             let mut d = [0u8; 32];
             d[..name.len()].copy_from_slice(name.as_bytes());
-            d[11] = b'C';
-            d[16] = w as u8;
-            dbf.extend_from_slice(&d);
+            (d[11], d[16]) = (b'C', w as u8);
+            dbf.extend(d);
         }
         dbf.push(0x0d);
         for r in rows {
@@ -1403,38 +1046,30 @@ mod tests {
             for (v, (_, w)) in [r.0, r.1, r.2, r.3, r.4, "Bremen"].iter().zip(fields) {
                 let mut cell = v.as_bytes().to_vec();
                 cell.resize(w, b' ');
-                dbf.extend_from_slice(&cell);
+                dbf.extend(cell);
             }
         }
         (shp, dbf)
     }
 
     #[test]
-    fn reads_bremens_shapefile_in_a_zip_in_a_zip() {
+    fn reads_bremens_shapefile_and_rejects_small_zip() {
         let (shp, dbf) = shapefile(&[("04", "Arster Heerstraße", "37", "c", "28279", 489618.714, 5875613.918), ("04", "Am Markt", "1", "", "28195", 487000.0, 5882000.0)]);
         let inner = mk_zip(&[("A.shp", &shp), ("A.dbf", &dbf), ("A.prj", b"PROJCS[\"ETRS_1989_UTM_Zone_32N\"]")]);
-        let outer = mk_zip(&[("GEBAEUDEADRESSEN_SHP_FHB_2026_08.zip", &inner)]);
-        let mut z = zip::ZipArchive::new(Cursor::new(outer)).unwrap();
-        let mut out: Vec<Got> = Vec::new();
-        let n = read_de_archive(&mut z, Path::new("hb.zip"), 0, &mut |r: &Row| out.push(r.into())).unwrap();
+        let (n, out) = read_zip(&[("GEBAEUDEADRESSEN_SHP_FHB_2026_08.zip", &inner)]);
         assert_eq!(n, 2);
-        assert_eq!((out[0].street.as_str(), out[0].number.as_str(), out[0].postcode.as_str(), out[0].state.as_str()), ("Arster Heerstraße", "37c", "28279", "DE-HB"));
+        assert_eq!(out[0].fields(), ("Arster Heerstraße", "37c", "28279", "Bremen", "Bremen", "", "DE-HB"));
         assert!((out[0].pos.lat_deg() - 53.03).abs() < 0.05 && (out[0].pos.lon_deg() - 8.85).abs() < 0.05, "{:?}", out[0].pos);
-    }
 
-    #[test]
-    fn a_small_zip_is_not_a_register() {
-        let dir = std::env::temp_dir().join(format!("kante-hkde-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("be.zip");
-        let bytes = mk_zip(&[
-            ("HKO/info-be.txt", b"Land: BE\n"),
+        // a zip with too few rows is refused as a register
+        let small = [
+            ("HKO/info-be.txt", b"Land: BE\n".as_slice()),
             ("HKO/adressen-be.txt", ";DEBE00YY2GG000L4;A;11;Berlin;0;;00;;002;Friedrichshain-Kreuzberg;0201;Friedrichshain;10633;Pauline-Staegemann-Straße;6;;33;392931.938;5820647.869;10249;;;;;2026-10-01\r\n".as_bytes()),
-        ]);
-        std::fs::write(&path, bytes).unwrap();
-        let mut n = 0;
-        assert!(for_each_of(Kind::HkDe, &path, None, |_| n += 1).is_err());
-        assert_eq!(n, 1);
-        std::fs::remove_dir_all(&dir).ok();
+        ];
+        with_zip_file("hkde", &small, |path| {
+            let mut n = 0;
+            assert!(for_each_of(Kind::HkDe, path, None, |_| n += 1).is_err());
+            assert_eq!(n, 1);
+        });
     }
 }

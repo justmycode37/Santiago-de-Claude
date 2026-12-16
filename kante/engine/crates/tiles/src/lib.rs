@@ -57,41 +57,23 @@ pub fn in_grid(z: u8, x: u64, y: u64) -> bool {
 mod tests {
     use super::*;
 
-    fn e7(d: f64) -> i32 {
-        (d * 1e7).round() as i32
-    }
+    fn e7(d: f64) -> i32 { (d * 1e7).round() as i32 }
 
     #[test]
-    fn tiles_of_known_places() {
-        // Zürich HB and Bern at zoom 12 (as any web map's tile grid has them)
-        assert_eq!(tile_of(e7(47.378177), e7(8.540192), 12), (2145, 1434));
-        assert_eq!(tile_of(e7(46.948832), e7(7.439131), 12), (2132, 1441));
-        // the corners of the grid
-        assert_eq!(tile_of(e7(89.0), e7(-180.0), 12), (0, 0));
-        assert_eq!(tile_of(e7(-89.0), e7(179.9999999), 12), (4095, 4095));
-        assert_eq!(tile_of(0, 0, 0), (0, 0));
-    }
-
-    #[test]
-    fn a_tile_holds_what_is_inside_its_box() {
+    fn tile_grid_math_boxes_and_bounds() {
+        // Zürich HB, Bern, grid corners, and zoom 0
+        for (lat, lon, z, want) in [(47.378177, 8.540192, 12, (2145, 1434)), (46.948832, 7.439131, 12, (2132, 1441)), (89.0, -180.0, 12, (0, 0)), (-89.0, 179.9999999, 12, (4095, 4095)), (0.0, 0.0, 0, (0, 0))] {
+            assert_eq!(tile_of(e7(lat), e7(lon), z), want);
+        }
         for (x, y) in [(2145u32, 1434u32), (2132, 1441), (2200, 1343)] {
             let [w, s, e, n] = tile_box(12, x, y);
             assert!(w < e && s < n);
             // a little inside each corner: this tile; a little outside: the neighbour
-            assert_eq!(tile_of(e7(n - 1e-6), e7(w + 1e-6), 12), (x, y));
-            assert_eq!(tile_of(e7(s + 1e-6), e7(e - 1e-6), 12), (x, y));
+            assert_eq!((tile_of(e7(n - 1e-6), e7(w + 1e-6), 12), tile_of(e7(s + 1e-6), e7(e - 1e-6), 12)), ((x, y), (x, y)));
             assert_eq!(tile_of(e7(s - 1e-6), e7(e + 1e-6), 12), (x + 1, y + 1));
         }
         // a meridian that is a tile edge in degrees × 10⁷: 8.4375° is x = 2144 exactly at zoom 12
-        assert_eq!(tile_of(e7(47.0), 84_375_000, 12).0, 2144);
-        assert_eq!(tile_of(e7(47.0), 84_374_999, 12).0, 2143);
-    }
-
-    #[test]
-    fn the_grid_has_its_bounds() {
-        assert!(in_grid(12, 4095, 0));
-        assert!(!in_grid(12, 4096, 0));
-        assert!(!in_grid(12, 0, 4096));
-        assert!(!in_grid(31, 0, 0));
+        assert_eq!((tile_of(e7(47.0), 84_375_000, 12).0, tile_of(e7(47.0), 84_374_999, 12).0), (2144, 2143));
+        assert!(in_grid(12, 4095, 0) && !in_grid(12, 4096, 0) && !in_grid(12, 0, 4096) && !in_grid(31, 0, 0));
     }
 }

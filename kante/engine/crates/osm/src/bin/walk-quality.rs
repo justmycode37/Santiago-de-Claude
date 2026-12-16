@@ -419,7 +419,7 @@ fn class2(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
         if is_carriageway(e.kind) && e.flags & EF_HAS_SIDEWALK != 0 && in_bbox(bb, edge_mid(g, i as u32)) {
             let r = a.road(i as u32).min(6) as usize;
             rep.tagged_sidewalk[r].0 += 1;
-            rep.tagged_sidewalk[r].1 += e.len_m() as f64;
+            rep.tagged_sidewalk[r].1 += g.edge_len_m(i as u32) as f64;
         }
     }
     let in_set: Vec<bool> = g
@@ -529,11 +529,11 @@ fn class3(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
                     continue;
                 }
                 let es = &c.edges[i..j];
-                let total: f64 = es.iter().map(|&e| g.edges[e as usize].len_m() as f64).sum();
+                let total: f64 = es.iter().map(|&e| g.edge_len_m(e) as f64).sum();
                 let with: f64 = es
                     .iter()
                     .filter(|&&e| g.edges[e as usize].flags & EF_HAS_SIDEWALK != 0 || g.attrs.edge(e) & EA_SIDEWALK_SEPARATE != 0)
-                    .map(|&e| g.edges[e as usize].len_m() as f64)
+                    .map(|&e| g.edge_len_m(e) as f64)
                     .sum();
                 if with * 2.0 < total {
                     continue;

@@ -130,51 +130,28 @@ pub struct Net {
 }
 
 /// Saves a [`Net`] to `shapes-net.bin` (flat arrays read in place).
-pub fn save(path: &Path, net: &Net) -> Result<()> {
-    kante_core::io::save(path, SHAPES_NET_SCHEMA, net)
-}
+pub fn save(path: &Path, net: &Net) -> Result<()> { kante_core::io::save(path, SHAPES_NET_SCHEMA, net) }
 
 /// Loads a cached [`Net`] from `shapes-net.bin`, mapping its arrays in place.
-pub fn load_cache(path: &Path) -> Result<Net> {
-    kante_core::io::load(path, SHAPES_NET_SCHEMA)
-}
+pub fn load_cache(path: &Path) -> Result<Net> { kante_core::io::load(path, SHAPES_NET_SCHEMA) }
 
 fn net_fingerprint(n: &Net) -> u64 {
     let mut h = kante_core::hash::Hasher128::new(0x5348_4150);
-    for v in [n.node_pos.len(), n.ea.len(), n.pts.len(), n.way_track.len(), n.rel_id.len(), n.rel_mem.len()] {
-        h.u64(v as u64);
-    }
+    for v in [n.node_pos.len(), n.ea.len(), n.pts.len(), n.way_track.len(), n.rel_id.len(), n.rel_mem.len()] { h.u64(v as u64); }
     for (i, (&a, &b)) in n.ea.iter().zip(n.eb.iter()).enumerate() {
         h.u64(((a as u64) << 32) | b as u64);
         h.u64(((n.e_way[i] as u64) << 16) | ((n.e_class[i] as u64) << 8) | n.e_flags[i] as u64);
     }
-    for &o in &n.e_geom {
-        h.u32(o);
-    }
-    for p in &n.pts {
-        h.u64(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64);
-    }
-    for &t in &n.way_track {
-        h.u32(t);
-    }
+    for &o in &n.e_geom { h.u32(o); }
+    for p in &n.pts { h.u64(((p.lat as u32 as u64) << 32) | p.lon as u32 as u64); }
+    for &t in &n.way_track { h.u32(t); }
     h.u64(n.tracks.len() as u64);
-    for i in 0..n.tracks.len() {
-        h.str(&n.tracks[i]);
-    }
-    for (i, &id) in n.rel_id.iter().enumerate() {
-        h.u64(id as u64);
-        h.u64(n.rel_kind[i] as u64);
-    }
+    for i in 0..n.tracks.len() { h.str(&n.tracks[i]); }
+    for (i, &id) in n.rel_id.iter().enumerate() { h.u64(id as u64); h.u64(n.rel_kind[i] as u64); }
     h.u64(n.rel_ref.len() as u64);
-    for i in 0..n.rel_ref.len() {
-        h.str(&n.rel_ref[i]);
-    }
-    for &o in &n.rel_mem_off {
-        h.u32(o);
-    }
-    for &m in &n.rel_mem {
-        h.u32(m);
-    }
+    for i in 0..n.rel_ref.len() { h.str(&n.rel_ref[i]); }
+    for &o in &n.rel_mem_off { h.u32(o); }
+    for &m in &n.rel_mem { h.u32(m); }
     let [lo, hi] = h.finish();
     lo ^ hi
 }
@@ -186,15 +163,11 @@ const GRID_EPS: f64 = 0.2;
 /// Segments by fixed 100 conformal-metre cells in a sparse two-level [`TiledGrid`].
 /// Only populated `8 × 8` tiles are stored, so the grid does not grow dense with the bounding box.
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct Grid {
-    pub tiled: TiledGrid<[u32; 2]>,
-}
+pub struct Grid { pub tiled: TiledGrid<[u32; 2]> }
 
 impl Grid {
     pub fn build(ne: usize, e_geom: &[u32], pts: &[LatLon]) -> Grid {
-        if ne == 0 || pts.is_empty() {
-            return Grid { tiled: TiledGrid::empty(GRID_CELL_M) };
-        }
+        if ne == 0 || pts.is_empty() { return Grid { tiled: TiledGrid::empty(GRID_CELL_M) }; }
         // Two-pass batched build: count entries first so `entries` is allocated once at exact
         // capacity, then rasterise in bounded batches so per-batch chunks are freed eagerly
         // instead of holding all chunks and `entries` in memory simultaneously.
@@ -209,33 +182,19 @@ impl Grid {
             }
         }
         const BATCH: usize = 262_144;
-        let total: usize = (0..ne)
-            .into_par_iter()
-            .chunks(4096)
-            .map(|es| {
-                let (mut count, mut tmp) = (0usize, Vec::new());
-                for e in es {
-                    raster_edge(e, e_geom, pts, &mut tmp, |ks, _| count += ks.len());
-                }
-                count
-            })
-            .sum();
+        let total: usize = (0..ne).into_par_iter().chunks(4096).map(|es| {
+            let (mut count, mut tmp) = (0usize, Vec::new());
+            for e in es { raster_edge(e, e_geom, pts, &mut tmp, |ks, _| count += ks.len()); }
+            count
+        }).sum();
         let mut entries: Vec<(u64, [u32; 2])> = Vec::with_capacity(total);
         for start in (0..ne).step_by(BATCH) {
-            let chunks: Vec<Vec<(u64, [u32; 2])>> = (start..(start + BATCH).min(ne))
-                .into_par_iter()
-                .chunks(4096)
-                .map(|es| {
-                    let (mut out, mut tmp) = (Vec::with_capacity(es.len() * 3), Vec::new());
-                    for e in es {
-                        raster_edge(e, e_geom, pts, &mut tmp, |ks, s| out.extend(ks.iter().map(|&k| (k, [e as u32, s]))));
-                    }
-                    out
-                })
-                .collect();
-            for ch in chunks {
-                entries.extend(ch);
-            }
+            let chunks: Vec<Vec<(u64, [u32; 2])>> = (start..(start + BATCH).min(ne)).into_par_iter().chunks(4096).map(|es| {
+                let (mut out, mut tmp) = (Vec::with_capacity(es.len() * 3), Vec::new());
+                for e in es { raster_edge(e, e_geom, pts, &mut tmp, |ks, s| out.extend(ks.iter().map(|&k| (k, [e as u32, s])))); }
+                out
+            }).collect();
+            for ch in chunks { entries.extend(ch); }
         }
         entries.par_sort_unstable();
         Grid { tiled: TiledGrid::from_sorted_packed(GRID_CELL_M, entries) }
@@ -243,11 +202,8 @@ impl Grid {
 
     /// Every (edge, segment) in the cells around `p` within `r` true metres (a segment may come more than once).
     pub fn around(&self, p: LatLon, r: f32, mut f: impl FnMut(u32, u32)) {
-        if self.tiled.is_empty() {
-            return;
-        }
-        let (px, py) = conformal::xy(p);
-        let rc = conformal::radius_bound(p, r as f64) + 1.0;
+        if self.tiled.is_empty() { return; }
+        let ((px, py), rc) = (conformal::xy(p), conformal::radius_bound(p, r as f64) + 1.0);
         self.tiled.for_box(px - rc, py - rc, px + rc, py + rc, |[e, s]| f(e, s));
     }
 }
@@ -926,7 +882,7 @@ pub fn from_parts_at(frame: LocalFrame, points: &[[f32; 2]], ways: &[(u8, u8, &s
         rel_mem_off.push(rel_mem.len() as u32);
         rel_id.push(ri as i64 + 1);
         rel_kind.push(r.0);
-        rel_ref.push(&norm_ref(r.1));
+        rel_ref.push(norm_ref(r.1));
     }
     let mut way_rel_off = vec![0u32];
     let mut way_rel = Vec::new();

@@ -8,7 +8,7 @@ fn main() -> anyhow::Result<()> {
     let mut by: std::collections::BTreeMap<String, [f64; 6]> = Default::default();
     for (e, ed) in g.edges.iter().enumerate() {
         let sl = s.get(e);
-        let len = ed.len_m() as f64;
+        let len = g.edge_len_m(e as u32) as f64;
         if len < 1.0 {
             continue;
         }

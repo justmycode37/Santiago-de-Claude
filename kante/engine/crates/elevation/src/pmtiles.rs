@@ -75,28 +75,11 @@ pub struct Header {
 
 impl Header {
     pub fn parse(b: &[u8]) -> Result<Header> {
-        if b.len() < HEADER_LEN || &b[..7] != b"PMTiles" {
-            bail!("not a PMTiles archive");
-        }
-        if b[7] != 3 {
-            bail!("PMTiles version {}, not 3", b[7]);
-        }
+        if b.len() < HEADER_LEN || &b[..7] != b"PMTiles" { bail!("not a PMTiles archive"); }
+        if b[7] != 3 { bail!("PMTiles version {}, not 3", b[7]); }
         let u = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
         let i = |o: usize| i32::from_le_bytes(b[o..o + 4].try_into().unwrap());
-        Ok(Header {
-            root_off: u(8),
-            root_len: u(16),
-            leaf_off: u(40),
-            leaf_len: u(48),
-            data_off: u(56),
-            data_len: u(64),
-            internal_compression: b[97],
-            tile_compression: b[98],
-            tile_type: b[99],
-            min_zoom: b[100],
-            max_zoom: b[101],
-            bounds_e7: [i(102), i(106), i(110), i(114)],
-        })
+        Ok(Header { root_off: u(8), root_len: u(16), leaf_off: u(40), leaf_len: u(48), data_off: u(56), data_len: u(64), internal_compression: b[97], tile_compression: b[98], tile_type: b[99], min_zoom: b[100], max_zoom: b[101], bounds_e7: [i(102), i(106), i(110), i(114)] })
     }
 }
 
@@ -115,9 +98,7 @@ fn varint(b: &[u8], at: &mut usize) -> Result<u64> {
         let &x = b.get(*at).context("a directory cut short")?;
         *at += 1;
         v |= ((x & 0x7f) as u64) << shift;
-        if x & 0x80 == 0 {
-            return Ok(v);
-        }
+        if x & 0x80 == 0 { return Ok(v); }
     }
     bail!("a varint longer than 64 bits")
 }
@@ -126,28 +107,17 @@ fn varint(b: &[u8], at: &mut usize) -> Result<u64> {
 pub fn parse_directory(b: &[u8]) -> Result<Vec<Entry>> {
     let mut at = 0;
     let n = varint(b, &mut at)? as usize;
-    if n > b.len() {
-        bail!("a directory of {n} entries in {} bytes", b.len());
-    }
-    let mut e = vec![Entry { tile_id: 0, offset: 0, length: 0, run: 0 }; n];
-    let mut last = 0u64;
+    if n > b.len() { bail!("a directory of {n} entries in {} bytes", b.len()); }
+    let (mut e, mut last) = (vec![Entry { tile_id: 0, offset: 0, length: 0, run: 0 }; n], 0u64);
     for x in &mut e {
         last = last.checked_add(varint(b, &mut at)?).context("tile ids overflow")?;
         x.tile_id = last;
     }
-    for x in &mut e {
-        x.run = varint(b, &mut at)? as u32;
-    }
-    for x in &mut e {
-        x.length = varint(b, &mut at)? as u32;
-    }
+    for x in &mut e { x.run = varint(b, &mut at)? as u32; }
+    for x in &mut e { x.length = varint(b, &mut at)? as u32; }
     for i in 0..n {
         let v = varint(b, &mut at)?;
-        e[i].offset = if v == 0 && i > 0 {
-            e[i - 1].offset + e[i - 1].length as u64
-        } else {
-            v.checked_sub(1).context("offset 0 for the first entry")?
-        };
+        e[i].offset = if v == 0 && i > 0 { e[i - 1].offset + e[i - 1].length as u64 } else { v.checked_sub(1).context("offset 0 for the first entry")? };
     }
     Ok(e)
 }
@@ -237,15 +207,10 @@ impl Archive {
 
     /// Where tile (z, x, y) is in the tile data: (offset, length); `None` for a tile the archive does not have.
     pub fn locate(&self, z: u8, x: u32, y: u32) -> Result<Option<(u64, u32)>> {
-        let id = tile_id(z, x, y);
-        let mut dir = self.root.clone();
+        let (id, mut dir) = (tile_id(z, x, y), self.root.clone());
         for _ in 0..4 {
-            let Some(e) = find(&dir, id) else {
-                return Ok(None);
-            };
-            if e.run > 0 {
-                return Ok(Some((e.offset, e.length)));
-            }
+            let Some(e) = find(&dir, id) else { return Ok(None) };
+            if e.run > 0 { return Ok(Some((e.offset, e.length))); }
             dir = self.leaf(e)?;
         }
         bail!("leaf directories nested more than 3 deep")
@@ -253,13 +218,9 @@ impl Archive {
 
     /// The bytes of tile (z, x, y), as stored (compressed as the header says); `None` where there is no tile.
     pub fn tile(&self, z: u8, x: u32, y: u32) -> Result<Option<Vec<u8>>> {
-        let Some((off, len)) = self.locate(z, x, y)? else {
-            return Ok(None);
-        };
+        let Some((off, len)) = self.locate(z, x, y)? else { return Ok(None) };
         let b = self.bytes.read(self.header.data_off + off, len as u64)?;
-        if b.len() != len as usize {
-            bail!("tile {z}/{x}/{y}: {} bytes where {len} were expected", b.len());
-        }
+        if b.len() != len as usize { bail!("tile {z}/{x}/{y}: {} bytes where {len} were expected", b.len()); }
         self.fetched.fetch_add(len as u64, Ordering::Relaxed);
         Ok(Some(b))
     }
@@ -271,42 +232,31 @@ pub(crate) mod tests {
     use std::io::Write;
 
     fn put_varint(out: &mut Vec<u8>, mut v: u64) {
-        while v >= 0x80 {
-            out.push((v as u8 & 0x7f) | 0x80);
-            v >>= 7;
-        }
+        while v >= 0x80 { out.push((v as u8 & 0x7f) | 0x80); v >>= 7; }
         out.push(v as u8);
     }
 
     pub(crate) fn directory(e: &[Entry]) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut last = 0;
+        let (mut out, mut last) = (Vec::new(), 0);
         put_varint(&mut out, e.len() as u64);
-        for x in e {
-            put_varint(&mut out, x.tile_id - last);
-            last = x.tile_id;
-        }
-        for x in e {
-            put_varint(&mut out, x.run as u64);
-        }
-        for x in e {
-            put_varint(&mut out, x.length as u64);
-        }
+        for x in e { put_varint(&mut out, x.tile_id - last); last = x.tile_id; }
+        for x in e { put_varint(&mut out, x.run as u64); }
+        for x in e { put_varint(&mut out, x.length as u64); }
         for (i, x) in e.iter().enumerate() {
-            let v = if i > 0 && x.offset == e[i - 1].offset + e[i - 1].length as u64 { 0 } else { x.offset + 1 };
-            put_varint(&mut out, v);
+            put_varint(&mut out, if i > 0 && x.offset == e[i - 1].offset + e[i - 1].length as u64 { 0 } else { x.offset + 1 });
         }
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         gz.write_all(&out).unwrap();
         gz.finish().unwrap()
     }
 
+    pub(crate) type TileEntry = ((u8, u32, u32), Vec<u8>);
+
     /// An archive of `tiles` ((z, x, y), bytes), with its directory split into leaves of `per_leaf` entries.
-    pub(crate) fn archive(tiles: &[((u8, u32, u32), Vec<u8>)], tile_type: u8, per_leaf: usize) -> Vec<u8> {
+    pub(crate) fn archive(tiles: &[TileEntry], tile_type: u8, per_leaf: usize) -> Vec<u8> {
         let mut t: Vec<_> = tiles.iter().map(|((z, x, y), b)| (tile_id(*z, *x, *y), b)).collect();
         t.sort_by_key(|x| x.0);
-        let mut data = Vec::new();
-        let mut entries = Vec::new();
+        let (mut data, mut entries) = (Vec::new(), Vec::new());
         for (id, b) in t {
             entries.push(Entry { tile_id: id, offset: data.len() as u64, length: b.len() as u32, run: 1 });
             data.extend_from_slice(b);
@@ -314,8 +264,7 @@ pub(crate) mod tests {
         let (root, leaves) = if entries.len() <= per_leaf {
             (directory(&entries), Vec::new())
         } else {
-            let mut leaves = Vec::new();
-            let mut root = Vec::new();
+            let (mut leaves, mut root) = (Vec::new(), Vec::new());
             for c in entries.chunks(per_leaf) {
                 let d = directory(c);
                 root.push(Entry { tile_id: c[0].tile_id, offset: leaves.len() as u64, length: d.len() as u32, run: 0 });
@@ -325,40 +274,28 @@ pub(crate) mod tests {
         };
         let mut h = vec![0u8; HEADER_LEN];
         h[..8].copy_from_slice(b"PMTiles\x03");
-        let root_off = HEADER_LEN as u64;
-        let leaf_off = root_off + root.len() as u64;
+        let (root_off, leaf_off) = (HEADER_LEN as u64, HEADER_LEN as u64 + root.len() as u64);
         let data_off = leaf_off + leaves.len() as u64;
         for (o, v) in [(8, root_off), (16, root.len() as u64), (40, leaf_off), (48, leaves.len() as u64), (56, data_off), (64, data.len() as u64)] {
             h[o..o + 8].copy_from_slice(&v.to_le_bytes());
         }
-        h[97] = COMPRESSION_GZIP;
-        h[98] = COMPRESSION_NONE;
-        h[99] = tile_type;
-        h[101] = 12;
+        (h[97], h[98], h[99], h[101]) = (COMPRESSION_GZIP, COMPRESSION_NONE, tile_type, 12);
         [h, root, leaves, data].concat()
     }
 
     #[test]
-    fn tile_ids_follow_the_spec() {
-        // the spec's examples
+    fn tile_ids_and_leaf_reads_follow_the_spec() {
+        // the spec's examples and every id of a zoom once
         assert_eq!([(0, 0, 0), (1, 0, 0), (1, 0, 1), (1, 1, 1), (1, 1, 0), (2, 0, 0)].map(|(z, x, y)| tile_id(z, x, y)), [0, 1, 2, 3, 4, 5]);
-        // every id of a zoom once
         let mut ids: Vec<u64> = (0..16).flat_map(|x| (0..16).map(move |y| tile_id(4, x, y))).collect();
         ids.sort_unstable();
         assert_eq!(ids, (85..85 + 256).collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn reads_tiles_through_leaves() {
         let tiles: Vec<_> = (0..40u32).map(|i| ((12u8, 2100 + i % 7, 1400 + i / 7), vec![i as u8; 3 + i as usize])).collect();
         for per_leaf in [100, 6] {
             let a = Archive::open(Bytes::Mem(Arc::new(archive(&tiles, TILE_WEBP, per_leaf)))).unwrap();
             assert_eq!(a.header.tile_type, TILE_WEBP);
-            for ((z, x, y), b) in &tiles {
-                assert_eq!(a.tile(*z, *x, *y).unwrap().as_ref(), Some(b));
-            }
-            assert_eq!(a.tile(12, 2000, 1400).unwrap(), None);
-            assert_eq!(a.tile(11, 1050, 700).unwrap(), None);
+            for ((z, x, y), b) in &tiles { assert_eq!(a.tile(*z, *x, *y).unwrap().as_ref(), Some(b)); }
+            assert_eq!((a.tile(12, 2000, 1400).unwrap(), a.tile(11, 1050, 700).unwrap()), (None, None));
         }
     }
 }

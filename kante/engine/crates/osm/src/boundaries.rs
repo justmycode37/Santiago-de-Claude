@@ -35,19 +35,16 @@ pub fn read_boundaries(set: &PbfSet, wanted: &[&str]) -> Result<Vec<Boundary>> {
     // relations: (relation id, code, member ways)
     let rels = set.for_each_block(Section::Relations, |block| {
         let mut out = Vec::new();
-        for g in block.groups() {
-            for r in g.relations() {
-                let tags: Vec<_> = r.tags().collect();
-                let Some(code) = code_of(&tags).filter(|c| wanted.contains(c)) else { continue };
-                let ways: Vec<i64> = r.members().filter(|m| m.member_type == RelMemberType::Way && matches!(m.role().unwrap_or(""), "" | "outer" | "inner")).map(|m| m.member_id).collect();
-                out.push((r.id(), code.to_string(), ways));
-            }
+        for r in block.groups().flat_map(|g| g.relations()) {
+            let tags: Vec<_> = r.tags().collect();
+            let Some(code) = code_of(&tags).filter(|c| wanted.contains(c)) else { continue };
+            let ways: Vec<i64> = r.members().filter(|m| m.member_type == RelMemberType::Way && matches!(m.role().unwrap_or(""), "" | "outer" | "inner")).map(|m| m.member_id).collect();
+            out.push((r.id(), code.to_string(), ways));
         }
         (!out.is_empty()).then_some(out)
     })?;
     // one relation a code: the first file's (the same relation in two files has the same members)
-    let mut by_code: Vec<(String, Vec<i64>)> = Vec::new();
-    let mut seen_rel: Vec<i64> = Vec::new();
+    let (mut by_code, mut seen_rel) = (Vec::<(String, Vec<i64>)>::new(), Vec::<i64>::new());
     for (id, code, ways) in rels.into_iter().flatten() {
         if !seen_rel.contains(&id) && !by_code.iter().any(|(c, _)| *c == code) {
             seen_rel.push(id);
@@ -60,14 +57,7 @@ pub fn read_boundaries(set: &PbfSet, wanted: &[&str]) -> Result<Vec<Boundary>> {
     // ways: id → node ids
     let mut ways: FxHashMap<i64, Vec<i64>> = FxHashMap::default();
     for (id, refs) in set.for_each_block(Section::Ways, |block| {
-        let mut out = Vec::new();
-        for g in block.groups() {
-            for w in g.ways() {
-                if way_ids.binary_search(&w.id()).is_ok() {
-                    out.push((w.id(), w.refs().collect::<Vec<i64>>()));
-                }
-            }
-        }
+        let out: Vec<_> = block.groups().flat_map(|g| g.ways()).filter(|w| way_ids.binary_search(&w.id()).is_ok()).map(|w| (w.id(), w.refs().collect::<Vec<_>>())).collect();
         (!out.is_empty()).then_some(out)
     })?.into_iter().flatten() {
         ways.entry(id).or_insert(refs);
@@ -79,11 +69,7 @@ pub fn read_boundaries(set: &PbfSet, wanted: &[&str]) -> Result<Vec<Boundary>> {
     let mut coords: Vec<Option<(f64, f64)>> = vec![None; node_ids.len()];
     for (i, lon, lat) in set.for_each_block(Section::Nodes, |block| {
         let mut out = Vec::new();
-        for_each_node_pos(block, |id, lat, lon| {
-            if let Ok(i) = node_ids.binary_search(&id) {
-                out.push((i as u32, lon as f64 * 1e-7, lat as f64 * 1e-7));
-            }
-        });
+        for_each_node_pos(block, |id, lat, lon| if let Ok(i) = node_ids.binary_search(&id) { out.push((i as u32, lon as f64 * 1e-7, lat as f64 * 1e-7)); });
         (!out.is_empty()).then_some(out)
     })?.into_iter().flatten() {
         coords[i as usize].get_or_insert((lon, lat));
@@ -99,11 +85,9 @@ pub fn read_boundaries(set: &PbfSet, wanted: &[&str]) -> Result<Vec<Boundary>> {
                 None => missing_ways += 1,
             }
         }
-        let refs: Vec<&[u32]> = seqs.iter().map(Vec::as_slice).collect();
-        let rings = assemble_rings(&refs);
-        let in_rings: usize = rings.iter().map(Vec::len).sum();
+        let rings = assemble_rings(&seqs.iter().map(Vec::as_slice).collect::<Vec<_>>());
         // (a way of n points adds n - 1 to a closed ring)
-        let all_nodes: usize = seqs.iter().map(|s| s.len().saturating_sub(1)).sum();
+        let (in_rings, all_nodes): (usize, usize) = (rings.iter().map(Vec::len).sum(), seqs.iter().map(|s| s.len().saturating_sub(1)).sum());
         out.push(Boundary { code: code.to_string(), rings: rings.into_iter().map(|r| r.into_iter().map(|i| coords[i as usize].unwrap()).collect()).collect(), loose_points: all_nodes.saturating_sub(in_rings), missing_ways });
     }
     Ok(out)

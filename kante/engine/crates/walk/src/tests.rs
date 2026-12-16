@@ -2068,65 +2068,31 @@ fn index_read_in_place_routes_as_built() {
 }
 
 #[test]
-fn snap_exact_at_flensburg_latitude() {
-    // At 54.78°N (Flensburg), the legacy Swiss frame overstates east-west distances by ~18.8%,
-    // which caused ring pruning with FRAME_SLACK=1.03 to miss the nearest edge east/west of a point.
-    // Build a sparse grid of north-south ways plus a 2.2 km diagonal way at 54.7836°N, 9.4321°E,
-    // and check indexed snap_candidates against brute force over all edges.
-    let frame = LocalFrame::at_deg(54.7836, 9.4321);
+fn dach_snap_sparse_grid_islands_and_tie_breaks() {
+    // At 54.78°N (Flensburg), legacy Swiss frame overstated E-W distances by ~18.8%; verify indexed snap matches brute force.
+    let (frame, mut b) = (LocalFrame::at_deg(54.7836, 9.4321), Gb::new());
     let ll = |x, y| frame.ll((x, y));
-    let mut b = Gb::new();
-    let mut seg = |a, c| {
-        let u = b.node_ll(a);
-        let v = b.node_ll(c);
-        b.edge(u, v, EdgeKind::Footway);
-    };
-    // North-south ways every 120 m east-west, and east-west ways every 180 m north-south.
-    for ix in -6..=6 {
-        let x = ix as f64 * 120.0;
-        seg(ll(x, -900.0), ll(x, 900.0));
-    }
-    for iy in -4..=4 {
-        let y = iy as f64 * 180.0;
-        seg(ll(-800.0, y), ll(800.0, y));
-    }
-    // A 2.2 km diagonal segment spanning > 0.01° latitude to exercise segment subdivision.
-    seg(ll(-1000.0, -1100.0), ll(1000.0, 1100.0));
-    let r = b.build();
-    let mut rng = Rng(5478);
+    let mut seg = |a, c| { let (u, v) = (b.node_ll(a), b.node_ll(c)); b.edge(u, v, EdgeKind::Footway); };
+    for ix in -6..=6 { seg(ll(ix as f64 * 120.0, -900.0), ll(ix as f64 * 120.0, 900.0)); }
+    for iy in -4..=4 { seg(ll(-800.0, iy as f64 * 180.0), ll(800.0, iy as f64 * 180.0)); }
+    seg(ll(-1000.0, -1100.0), ll(1000.0, 1100.0)); // 2.2 km diagonal to exercise subdivision
+    let (r, mut rng) = (b.build(), Rng(5478));
     for round in 0..300 {
-        let x = (rng.next() as f64 * 2.0 - 1.0) * 1100.0;
-        let y = (rng.next() as f64 * 2.0 - 1.0) * 1100.0;
-        let p = ll(x, y);
-        let max_dist_m = [40.0, 120.0, 400.0, 1000.0][round % 4];
+        let (x, y, max_dist_m) = ((rng.next() as f64 * 2.0 - 1.0) * 1100.0, (rng.next() as f64 * 2.0 - 1.0) * 1100.0, [40.0, 120.0, 400.0, 1000.0][round % 4]);
+        let (p, pf) = (ll(x, y), LocalFrame::new(ll(x, y)));
         let got = r.snap_candidates(p, &SnapOptions { max_dist_m, level: None, profile: None, exclude_kinds: 0 }, 5);
-        // Brute-force projection over every edge in LocalFrame::new(p).
-        let pf = LocalFrame::new(p);
-        let mut bf: Vec<(f32, u32)> = (0..r.graph().edges.len() as u32)
-            .filter_map(|e| {
-                let d = r
-                    .graph()
-                    .edge_geom(e)
-                    .windows(2)
-                    .map(|w| kante_core::geo::planar::seg_dist((0.0, 0.0), pf.xy32(w[0]), pf.xy32(w[1])))
-                    .fold(f32::INFINITY, f32::min);
-                (d <= max_dist_m).then_some((d, e))
-            })
-            .collect();
+        let mut bf: Vec<(f32, u32)> = (0..r.graph().edges.len() as u32).filter_map(|e| {
+            let d = r.graph().edge_geom(e).windows(2).map(|w| kante_core::geo::planar::seg_dist((0.0, 0.0), pf.xy32(w[0]), pf.xy32(w[1]))).fold(f32::INFINITY, f32::min);
+            (d <= max_dist_m).then_some((d, e))
+        }).collect();
         bf.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         bf.truncate(5);
         assert_eq!(got.len(), bf.len(), "round {round} at ({x:.1},{y:.1}) max_dist={max_dist_m}: got {got:?} vs bf {bf:?}");
-        for (a, b) in got.iter().zip(&bf) {
-            assert!((a.dist_m - b.0).abs() < 1e-3, "round {round}: got dist {} (edge {}) vs bf {} (edge {})", a.dist_m, a.edge, b.0, b.1);
-        }
+        for (a, b) in got.iter().zip(&bf) { assert!((a.dist_m - b.0).abs() < 1e-3, "round {round}: got {} (e{}) vs bf {} (e{})", a.dist_m, a.edge, b.0, b.1); }
     }
-}
 
-#[test]
-fn sparse_grid_does_not_grow_with_bounding_box() {
-    // A small city in Bern, alone vs with a single distant edge in Hamburg (800 km north):
-    // cell size must stay fixed, and grid bytes must grow by only 1 tile (a few hundred bytes), not tens of MB.
-    let r_ch = random_city(7, 10, 10);
+    // Adding a single distant edge in Hamburg (800 km north) keeps cell size fixed and adds < 4 KB.
+    let (r_ch, opts) = (random_city(7, 10, 10), SnapOptions { max_dist_m: 100.0, level: None, profile: None, exclude_kinds: 0 });
     let st_ch = r_ch.index_stats();
     let mut b = Gb { g: (**r_ch.graph()).clone() };
     let (p1, p2) = (LatLon::from_deg(53.5511, 9.9937), LatLon::from_deg(53.5515, 9.9942));
@@ -2136,60 +2102,30 @@ fn sparse_grid_does_not_grow_with_bounding_box() {
     let st_dach = r_dach.index_stats();
     assert_eq!(st_ch.grid_cell_m, st_dach.grid_cell_m, "cell size must not depend on bounding box");
     assert!(st_dach.grid_bytes - st_ch.grid_bytes < 4096, "1 distant edge added {} bytes (expected < 4 KB)", st_dach.grid_bytes - st_ch.grid_bytes);
-    // Snapping in Bern gives identical results; snapping in Hamburg finds the Hamburg edge.
-    let opts = SnapOptions { max_dist_m: 100.0, level: None, profile: None, exclude_kinds: 0 };
-    assert_eq!(r_ch.snap(r_ch.graph().nodes[0], &opts), r_dach.snap(r_ch.graph().nodes[0], &opts));
-    assert_eq!(r_dach.snap(p1, &opts).map(|s| s.edge), Some(e));
-}
+    assert_eq!((r_ch.snap(r_ch.graph().nodes[0], &opts), r_dach.snap(p1, &opts).map(|s| s.edge)), (r_dach.snap(r_ch.graph().nodes[0], &opts), Some(e)));
 
-#[test]
-fn walkislands_and_closed_among_work_in_place() {
+    // Walkislands and closed_among roundtrip in place.
     let mut b = Gb::new();
-    // Two disconnected pieces: main (200 m) and small island (30 m).
-    let (a, c) = (b.node(0.0, 0.0), b.node(200.0, 0.0));
-    let main_e = b.edge(a, c, EdgeKind::Footway);
-    let (x, y) = (b.node(500.0, 0.0), b.node(530.0, 0.0));
-    let isl_e = b.edge(x, y, EdgeKind::Footway);
-    // Attach opening hours to main_e.
+    let (a, c, x, y) = (b.node(0.0, 0.0), b.node(200.0, 0.0), b.node(500.0, 0.0), b.node(530.0, 0.0));
+    let (main_e, isl_e) = (b.edge(a, c, EdgeKind::Footway), b.edge(x, y, EdgeKind::Footway));
     b.hours(main_e, "oh:Mo-Fr 08:00-18:00");
     let g = b.build().graph().clone();
     let dir = std::env::temp_dir().join(format!("kante-walkislands-test-{}", std::process::id()));
-    let ix_p = dir.join("walkindex.bin");
-    let isl_p = dir.join("walkislands.bin");
+    let (ix_p, isl_p) = (dir.join("walkindex.bin"), dir.join("walkislands.bin"));
     kante_core::io::save(&ix_p, crate::WALKINDEX_SCHEMA, &WalkRouter::index(&g)).unwrap();
     let mut r = WalkRouter::with_index(g, kante_core::io::load(&ix_p, crate::WALKINDEX_SCHEMA).unwrap()).unwrap();
-    // Default islands (< 1000 m): both are islands until anchored by stops.
     assert!(r.on_island(main_e) && r.on_island(isl_e));
-    // Anchor only isl_e (e.g. a ferry pier on an island): now main_e is an island, isl_e is not.
     kante_core::io::save(&isl_p, crate::WALKISLANDS_SCHEMA, &r.islands_for_stops(&[isl_e])).unwrap();
-    assert!(r.set_islands(kante_core::io::load(&isl_p, crate::WALKISLANDS_SCHEMA).unwrap()));
-    assert!(r.on_island(main_e) && !r.on_island(isl_e));
-    // closed_among returns empty when open and the closed index when closed.
-    let open = Some(WalkTime { month: 5, mday: 5, wday: 1, minute: 12 * 60 });
-    let closed = Some(WalkTime { month: 5, mday: 5, wday: 1, minute: 22 * 60 });
-    assert_eq!(r.closed_among(&[0], open), Vec::<u32>::new());
-    assert_eq!(r.closed_among(&[0], closed), vec![0]);
-    assert_eq!(r.closed_among(&[], closed), Vec::<u32>::new());
+    assert!(r.set_islands(kante_core::io::load(&isl_p, crate::WALKISLANDS_SCHEMA).unwrap()) && r.on_island(main_e) && !r.on_island(isl_e));
+    let (open, closed) = (Some(WalkTime { month: 5, mday: 5, wday: 1, minute: 12 * 60 }), Some(WalkTime { month: 5, mday: 5, wday: 1, minute: 22 * 60 }));
+    assert_eq!((r.closed_among(&[0], open), r.closed_among(&[0], closed), r.closed_among(&[], closed)), (vec![], vec![0], vec![]));
     let _ = std::fs::remove_dir_all(&dir);
-}
 
-#[test]
-fn snap_tie_breaks_canonically_by_edge_id() {
-    // Four edges meeting at a shared junction node (0, 0), heading into different cells:
-    // querying from (0, -10) yields identical exact distance to the shared endpoint for all four,
-    // and snap_candidates must order them canonically by ascending edge id independent of cell order.
+    // Tied-distance snaps at a shared junction node order canonically by ascending edge id.
     let mut b = Gb::new();
     let c = b.node(0.0, 0.0);
-    let es: Vec<u32> = [(0.0, 120.0), (120.0, 0.0), (-120.0, 0.0), (100.0, 100.0)]
-        .map(|(x, y)| {
-            let n = b.node(x, y);
-            b.edge(c, n, EdgeKind::Footway)
-        })
-        .into();
-    let r = b.build();
-    let cands = r.snap_candidates(pt(0.0, -10.0), &SnapOptions { max_dist_m: 80.0, level: None, profile: None, exclude_kinds: 0 }, 4);
+    let es: Vec<u32> = [(0.0, 120.0), (120.0, 0.0), (-120.0, 0.0), (100.0, 100.0)].map(|(x, y)| { let n = b.node(x, y); b.edge(c, n, EdgeKind::Footway) }).into();
+    let cands = b.build().snap_candidates(pt(0.0, -10.0), &SnapOptions { max_dist_m: 80.0, level: None, profile: None, exclude_kinds: 0 }, 4);
     assert_eq!(cands.iter().map(|s| s.edge).collect::<Vec<_>>(), es, "tied-distance snaps must order by ascending edge id: {cands:?}");
-    for w in cands.windows(2) {
-        assert_eq!(w[0].dist_m, w[1].dist_m);
-    }
+    assert!(cands.windows(2).all(|w| w[0].dist_m == w[1].dist_m));
 }

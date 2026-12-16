@@ -55,36 +55,20 @@ pub struct Layered<'a> {
 
 impl Terrain for Layered<'_> {
     fn heights(&self, pts: &[LatLon]) -> Vec<f32> {
-        let mut out = vec![f32::NAN; pts.len()];
-        // the points still to answer, and from which layer on
-        let mut open: Vec<u32> = (0..pts.len() as u32).collect();
+        let (mut out, mut open) = (vec![f32::NAN; pts.len()], (0..pts.len() as u32).collect::<Vec<_>>());
         for l in &self.layers {
-            if open.is_empty() {
-                break;
-            }
-            if l.off {
-                continue;
-            }
+            if open.is_empty() { break; }
+            if l.off { continue; }
             let mine: Vec<u32> = open.par_iter().copied().filter(|&i| l.area.contains(&pts[i as usize])).collect();
-            if mine.is_empty() {
-                continue;
-            }
-            let q: Vec<LatLon> = mine.iter().map(|&i| pts[i as usize]).collect();
-            let hs = l.terrain.heights(&q);
-            drop(q);
-            for (&i, h) in mine.iter().zip(hs) {
-                out[i as usize] = h;
-            }
+            if mine.is_empty() { continue; }
+            let hs = l.terrain.heights(&mine.iter().map(|&i| pts[i as usize]).collect::<Vec<_>>());
+            for (&i, h) in mine.iter().zip(hs) { out[i as usize] = h; }
             open.retain(|&i| !out[i as usize].is_finite());
         }
         out
     }
 
-    fn release(&self) {
-        for l in &self.layers {
-            l.terrain.release();
-        }
-    }
+    fn release(&self) { self.layers.iter().for_each(|l| l.terrain.release()); }
 }
 
 #[cfg(test)]
@@ -100,20 +84,9 @@ mod tests {
 
     #[test]
     fn the_first_layer_with_a_height_answers() {
-        let ch = Const(500.0, BBox::from_deg(46.0, 6.0, 47.8, 10.5));
-        let world = Const(100.0, BBox::from_deg(40.0, 0.0, 60.0, 20.0));
-        let pts = [
-            LatLon::from_deg(47.0, 8.0),
-            LatLon::from_deg(47.9, 9.0),
-            LatLon::from_deg(52.0, 13.0),
-            LatLon::from_deg(65.0, 13.0),
-        ];
-        let mut l = Layered {
-            layers: vec![
-                Layer { area: Area::BBox(BBox::from_deg(45.5, 5.5, 48.0, 11.0)), terrain: &ch, off: false },
-                Layer { area: Area::Everywhere, terrain: &world, off: false },
-            ],
-        };
+        let (ch, world) = (Const(500.0, BBox::from_deg(46.0, 6.0, 47.8, 10.5)), Const(100.0, BBox::from_deg(40.0, 0.0, 60.0, 20.0)));
+        let pts = [LatLon::from_deg(47.0, 8.0), LatLon::from_deg(47.9, 9.0), LatLon::from_deg(52.0, 13.0), LatLon::from_deg(65.0, 13.0)];
+        let mut l = Layered { layers: vec![Layer { area: Area::BBox(BBox::from_deg(45.5, 5.5, 48.0, 11.0)), terrain: &ch, off: false }, Layer { area: Area::Everywhere, terrain: &world, off: false }] };
         // in the Swiss model's area and with its height; in its area without; outside; outside everything
         let h = l.heights(&pts);
         assert_eq!(&h[..3], &[500.0, 100.0, 100.0]);

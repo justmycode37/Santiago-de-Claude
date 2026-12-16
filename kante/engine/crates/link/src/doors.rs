@@ -536,21 +536,8 @@ fn attach_door(g: &WalkGraph, grid: &SnapGrid, plan: &Plan<'_>, rails: &Rails, p
 
 // ---------------------------------------------------------------- spatially tiled doors build
 
-struct FinishedDoor {
-    pos: LatLon,
-    kind: DoorKind,
-    wheelchair: u8,
-    faces: u8,
-    addr: String,
-    attach: Vec<DoorAttach>,
-}
-
-struct FinishedBuilding {
-    seq: u32,
-    origin: LatLon,
-    packed_ring: Vec<[i16; 2]>,
-    doors: Vec<FinishedDoor>,
-}
+struct FinishedDoor { pos: LatLon, kind: DoorKind, wheelchair: u8, faces: u8, addr: String, attach: Vec<DoorAttach> }
+struct FinishedBuilding { seq: u32, origin: LatLon, packed_ring: Vec<[i16; 2]>, doors: Vec<FinishedDoor> }
 
 fn write_finished(w: &mut impl Write, rec: &TileRecord, ds: &[usize], doors: &[DoorTmp], facing: &[u8], attach: &[Vec<DoorAttach>]) -> Result<()> {
     let mut h = [0u8; 14];
@@ -560,13 +547,12 @@ fn write_finished(w: &mut impl Write, rec: &TileRecord, ds: &[usize], doors: &[D
     h[12..14].copy_from_slice(&u16::try_from(rec.packed_ring.len()).context("ring exceeds u16::MAX")?.to_le_bytes());
     w.write_all(&h)?;
     for &[x, y] in &rec.packed_ring {
-        w.write_all(&x.to_le_bytes())?;
-        w.write_all(&y.to_le_bytes())?;
+        let ([x0, x1], [y0, y1]) = (x.to_le_bytes(), y.to_le_bytes());
+        w.write_all(&[x0, x1, y0, y1])?;
     }
     w.write_all(&u16::try_from(ds.len()).context("building doors exceed u16::MAX")?.to_le_bytes())?;
     for &i in ds {
-        let d = &doors[i];
-        let a = &attach[i];
+        let (d, a) = (&doors[i], &attach[i]);
         let addr = &d.addr[..d.addr.floor_char_boundary(u16::MAX as usize)];
         let mut dh = [0u8; 14];
         dh[0..4].copy_from_slice(&d.pos.lat.to_le_bytes());
@@ -576,78 +562,42 @@ fn write_finished(w: &mut impl Write, rec: &TileRecord, ds: &[usize], doors: &[D
         w.write_all(&dh)?;
         w.write_all(addr.as_bytes())?;
         for x in a {
-            w.write_all(&x.edge.to_le_bytes())?;
-            w.write_all(&x.frac_q.to_le_bytes())?;
-            w.write_all(&x.dist_dm.to_le_bytes())?;
+            let mut ab = [0u8; 8];
+            ab[0..4].copy_from_slice(&x.edge.to_le_bytes());
+            ab[4..6].copy_from_slice(&x.frac_q.to_le_bytes());
+            ab[6..8].copy_from_slice(&x.dist_dm.to_le_bytes());
+            w.write_all(&ab)?;
         }
     }
     Ok(())
 }
 
 fn read_finished(r: &mut impl Read) -> Result<Option<FinishedBuilding>> {
-    let mut h = [0u8; 14];
-    let mut filled = 0;
+    let (mut h, mut filled) = ([0u8; 14], 0);
     while filled < 14 {
         let n = r.read(&mut h[filled..14])?;
         if n == 0 {
-            if filled == 0 {
-                return Ok(None);
-            }
+            if filled == 0 { return Ok(None); }
             anyhow::bail!("truncated finished doors tile file");
         }
         filled += n;
     }
-    let rlen = u16::from_le_bytes(h[12..14].try_into().unwrap()) as usize;
-    let mut rbuf = vec![0u8; rlen * 4];
+    let mut rbuf = vec![0u8; u16::from_le_bytes(h[12..14].try_into().unwrap()) as usize * 4];
     r.read_exact(&mut rbuf)?;
-    let packed_ring = rbuf
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| [i16::from_le_bytes([c[0], c[1]]), i16::from_le_bytes([c[2], c[3]])])
-        .collect();
+    let packed_ring = rbuf.as_chunks::<4>().0.iter().map(|c| [i16::from_le_bytes([c[0], c[1]]), i16::from_le_bytes([c[2], c[3]])]).collect();
     let mut db = [0u8; 2];
     r.read_exact(&mut db)?;
-    let dlen = u16::from_le_bytes(db) as usize;
-    let mut doors = Vec::with_capacity(dlen);
-    for _ in 0..dlen {
+    let mut doors = Vec::with_capacity(u16::from_le_bytes(db) as usize);
+    for _ in 0..u16::from_le_bytes(db) {
         let mut dh = [0u8; 14];
         r.read_exact(&mut dh)?;
-        let mut sbuf = vec![0u8; u16::from_le_bytes(dh[12..14].try_into().unwrap()) as usize];
+        let (mut sbuf, mut abuf) = (vec![0u8; u16::from_le_bytes(dh[12..14].try_into().unwrap()) as usize], vec![0u8; dh[11] as usize * 8]);
         r.read_exact(&mut sbuf)?;
-        let mut abuf = vec![0u8; dh[11] as usize * 8];
         r.read_exact(&mut abuf)?;
-        let attach = abuf
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .map(|c| DoorAttach {
-                edge: u32::from_le_bytes([c[0], c[1], c[2], c[3]]),
-                frac_q: u16::from_le_bytes([c[4], c[5]]),
-                dist_dm: u16::from_le_bytes([c[6], c[7]]),
-            })
-            .collect();
-        doors.push(FinishedDoor {
-            pos: LatLon {
-                lat: i32::from_le_bytes(dh[0..4].try_into().unwrap()),
-                lon: i32::from_le_bytes(dh[4..8].try_into().unwrap()),
-            },
-            kind: door_kind_from_u8(dh[8]),
-            wheelchair: dh[9],
-            faces: dh[10],
-            addr: String::from_utf8(sbuf).unwrap_or_default(),
-            attach,
-        });
+        let attach = abuf.as_chunks::<8>().0.iter().map(|c| DoorAttach { edge: u32::from_le_bytes([c[0], c[1], c[2], c[3]]), frac_q: u16::from_le_bytes([c[4], c[5]]), dist_dm: u16::from_le_bytes([c[6], c[7]]) }).collect();
+        doors.push(FinishedDoor { pos: LatLon { lat: i32::from_le_bytes(dh[0..4].try_into().unwrap()), lon: i32::from_le_bytes(dh[4..8].try_into().unwrap()) }, kind: door_kind_from_u8(dh[8]), wheelchair: dh[9], faces: dh[10], addr: String::from_utf8(sbuf).unwrap_or_default(), attach });
     }
-    Ok(Some(FinishedBuilding {
-        seq: u32::from_le_bytes(h[0..4].try_into().unwrap()),
-        origin: LatLon {
-            lat: i32::from_le_bytes(h[4..8].try_into().unwrap()),
-            lon: i32::from_le_bytes(h[8..12].try_into().unwrap()),
-        },
-        packed_ring,
-        doors,
-    }))
+    Ok(Some(FinishedBuilding { seq: u32::from_le_bytes(h[0..4].try_into().unwrap()), origin: LatLon { lat: i32::from_le_bytes(h[4..8].try_into().unwrap()), lon: i32::from_le_bytes(h[8..12].try_into().unwrap()) }, packed_ring, doors }))
 }
 
 /// Builds [`DoorIndex`] tile by tile over a mapped [`WalkGraph`] and merges the tiles back
@@ -679,51 +629,32 @@ fn build_tile(tk: (i32, i32), recs: Vec<TileRecord>, edges: Vec<u32>, rails_segs
             doors.extend(rec.entrances.iter().map(|e| DoorTmp { building: bi as u32, pos: e.pos, kind: e.kind, wheelchair: e.wheelchair, addr: e.addr.clone() }));
         }
     }
-    let mut attach: Vec<Vec<DoorAttach>> = doors
-        .par_iter()
-        .map_init(|| (Vec::new(), RingScratch::default()), |(scratch, rs), d| attach_door(graph, &snap, &plan, &rails, d.pos, scratch, rs))
-        .collect();
-    let placed: Vec<Option<(u32, LatLon, &str, Vec<DoorAttach>)>> = reg
-        .par_iter()
-        .map_init(|| (Vec::new(), Vec::new(), RingScratch::default()), |(scratch, s2, rs), a| {
-            let (cx, cy) = conformal::xy(a.pos);
-            plan.grid.around(cx, cy, conformal::radius_bound(a.pos, 8.0), scratch);
-            let frame = LocalFrame::new(a.pos);
-            let q = (0.0f32, 0.0f32);
-            let mut owner: Option<(u8, f32, u32)> = None;
-            for &b in scratch.iter() {
-                let rec = &recs[b as usize];
-                let (nr, [bx0, by0, bx1, by1]) = rs.decode(rec.origin, &rec.packed_ring, &frame);
-                if nr == 0 {
-                    continue;
-                }
-                // Fast AABB rejection: if the outer ring's AABB is > 8 m from q, skip rings_dist.
-                let dx = 0.0f32.max(bx0).max(-bx1);
-                let dy = 0.0f32.max(by0).max(-by1);
-                if dx * dx + dy * dy > 64.0 {
-                    continue;
-                }
-                let r = &rs.rings[..nr];
-                let c = if planar::in_rings(q, r) { (0u8, 0.0, b) } else { (1u8, planar::rings_dist(q, r), b) };
-                if owner.is_none_or(|o| (c.0, c.1) < (o.0, o.1)) {
-                    owner = Some(c);
-                }
-            }
-            let (out, d, b) = owner?;
-            if (out == 1 && d > 8.0) || !recs[b as usize].owned || has_door[b as usize] {
-                return None;
-            }
-            let mut first: Option<(LatLon, Vec<DoorAttach>)> = None;
-            for at in facade_points(&plan, b, a.pos, s2, rs) {
-                let ways = attach_door(graph, &snap, &plan, &rails, at, s2, rs);
-                if ways.iter().any(|w| !w.through()) {
-                    return Some((b, at, a.label.as_str(), ways));
-                }
-                first.get_or_insert((at, ways));
-            }
-            first.map(|(at, ways)| (b, at, a.label.as_str(), ways))
-        })
-        .collect();
+    let mut attach: Vec<Vec<DoorAttach>> = doors.par_iter()
+        .map_init(|| (Vec::new(), RingScratch::default()), |(scratch, rs), d| attach_door(graph, &snap, &plan, &rails, d.pos, scratch, rs)).collect();
+    let placed: Vec<Option<(u32, LatLon, &str, Vec<DoorAttach>)>> = reg.par_iter().map_init(|| (Vec::new(), Vec::new(), RingScratch::default()), |(scratch, s2, rs), a| {
+        let (cx, cy) = conformal::xy(a.pos);
+        plan.grid.around(cx, cy, conformal::radius_bound(a.pos, 8.0), scratch);
+        let (frame, q, mut owner) = (LocalFrame::new(a.pos), (0.0f32, 0.0f32), None::<(u8, f32, u32)>);
+        for &b in scratch.iter() {
+            let rec = &recs[b as usize];
+            let (nr, [bx0, by0, bx1, by1]) = rs.decode(rec.origin, &rec.packed_ring, &frame);
+            // Fast AABB rejection: if the outer ring's AABB is > 8 m from q, skip rings_dist.
+            let (dx, dy) = (0.0f32.max(bx0).max(-bx1), 0.0f32.max(by0).max(-by1));
+            if nr == 0 || dx * dx + dy * dy > 64.0 { continue; }
+            let r = &rs.rings[..nr];
+            let c = if planar::in_rings(q, r) { (0u8, 0.0, b) } else { (1u8, planar::rings_dist(q, r), b) };
+            if owner.is_none_or(|o| (c.0, c.1) < (o.0, o.1)) { owner = Some(c); }
+        }
+        let (out, d, b) = owner?;
+        if (out == 1 && d > 8.0) || !recs[b as usize].owned || has_door[b as usize] { return None; }
+        let mut first: Option<(LatLon, Vec<DoorAttach>)> = None;
+        for at in facade_points(&plan, b, a.pos, s2, rs) {
+            let ways = attach_door(graph, &snap, &plan, &rails, at, s2, rs);
+            if ways.iter().any(|w| !w.through()) { return Some((b, at, a.label.as_str(), ways)); }
+            first.get_or_insert((at, ways));
+        }
+        first.map(|(at, ways)| (b, at, a.label.as_str(), ways))
+    }).collect();
     let mut per_bld: FxHashMap<u32, Vec<usize>> = FxHashMap::default();
     for (b, at, label, ways) in placed.into_iter().flatten() {
         let list = per_bld.entry(b).or_default();
@@ -738,10 +669,7 @@ fn build_tile(tk: (i32, i32), recs: Vec<TileRecord>, edges: Vec<u32>, rails_segs
     }
     st.unattached += attach.iter().filter(|a| a.is_empty()).count();
     st.through_only += attach.iter().filter(|a| !a.is_empty() && a.iter().all(|x| x.through())).count();
-    let facing: Vec<u8> = doors
-        .par_iter()
-        .map_init(|| (Vec::new(), RingScratch::default()), |(scratch, rs), d| faces(graph, &snap, &plan, d.pos, &d.addr, scratch, rs))
-        .collect();
+    let facing: Vec<u8> = doors.par_iter().map_init(|| (Vec::new(), RingScratch::default()), |(scratch, rs), d| faces(graph, &snap, &plan, d.pos, &d.addr, scratch, rs)).collect();
     drop((plan, rails, snap));
     let mut by_bld: Vec<Vec<usize>> = vec![Vec::new(); recs.len()];
     for (i, d) in doors.iter().enumerate() { by_bld[d.building as usize].push(i); }
@@ -1161,7 +1089,7 @@ mod tests {
     }
 
     #[test]
-    fn build_tiled_matches_whole_build_byte_for_byte() {
+    fn build_tiled_and_flensburg_latitude() {
         // Place buildings, mapped doors, register addresses, streets and rails straddling a tight tile seam.
         let mut w = World::new();
         w.way((-150.0, -4.0), (150.0, -4.0), 8, EdgeKind::Sidewalk, 0);
@@ -1169,9 +1097,7 @@ mod tests {
         w.rail(&[(-150.0, 35.0), (150.0, 35.0)], false);
         let b0 = w.building(-30.0, 0.0, -5.0, 18.0);
         w.door(b0, -15.0, 0.0, DoorKind::Main, DOOR_WC_UNKNOWN);
-        // Building straddling x = 0 (seam)
-        w.building(-8.0, 2.0, 12.0, 20.0);
-        // Building just east of seam with back door blocked by b1
+        w.building(-8.0, 2.0, 12.0, 20.0); // straddles x = 0 seam
         let b2 = w.building(15.0, 0.0, 35.0, 18.0);
         w.door(b2, 25.0, 0.0, DoorKind::Yes, DOOR_WC_UNKNOWN);
         w.building(40.0, 40.0, 60.0, 55.0);
@@ -1190,40 +1116,28 @@ mod tests {
         kante_core::io::save(&pt_, DOORS_SCHEMA, &tiled_ix).unwrap();
         assert_eq!(std::fs::read(&pt_).unwrap(), std::fs::read(&pw).unwrap());
         std::fs::remove_dir_all(&dir).ok();
-    }
 
-    #[test]
-    fn doors_and_addresses_exact_at_flensburg_latitude() {
         // At 55°N, legacy LatLon::xy() stretched east-west by ~19%, shifting a 4.5 m arcade past 5.0 m.
-        let origin = LatLon::from_deg(55.0, 9.43);
-        let frame = LocalFrame::new(origin);
+        let frame = LocalFrame::new(LatLon::from_deg(55.0, 9.43));
         let ll = |x: f64, y: f64| frame.ll((x, y));
-        let mut g = WalkGraph { names: [""].into_iter().collect(), ..Default::default() };
-        let add_node = |g: &mut WalkGraph, p: LatLon| {
-            g.nodes.push(p);
-            g.node_flags.push(0);
-            g.nodes.len() as u32 - 1
+        let (p0, p1) = (ll(-20.0, -4.0), ll(40.0, -4.0));
+        let g = WalkGraph {
+            nodes: vec![p0, p1].into(), node_flags: vec![0, 0].into(), geom: vec![p0, p1].into(),
+            edges: vec![WalkEdge { a: 0, b: 1, geom_off: 0, name: 0, flags: 0, len_dm: (p0.dist_m(&p1) * 10.0).round() as u16, kind: EdgeKind::Sidewalk, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 }].into(),
+            edge_way: vec![1].into(), names: [""].into_iter().collect(), ..Default::default()
         };
-        let n0 = add_node(&mut g, ll(-20.0, -4.0));
-        let n1 = add_node(&mut g, ll(40.0, -4.0));
-        let off = g.geom.len() as u32;
-        g.geom.extend([g.nodes[n0 as usize], g.nodes[n1 as usize]]);
-        let len = g.nodes[n0 as usize].dist_m(&g.nodes[n1 as usize]);
-        g.edges.push(WalkEdge { a: n0, b: n1, geom_off: off, name: 0, flags: 0, len_dm: (len * 10.0).round() as u16, kind: EdgeKind::Sidewalk, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 });
-        g.edge_way.push(1);
-        let mut b = kante_osm::buildings::BuildingsRaw::default();
-        b.buildings.push(kante_osm::buildings::BuildingRaw { outer: vec![ll(0.0, 0.0), ll(20.0, 0.0), ll(20.0, 12.0), ll(0.0, 12.0)], holes: vec![] });
-        b.entrances.push(kante_osm::buildings::EntranceRaw { pos: ll(10.0, 0.0), building: 0, kind: DoorKind::Main, wheelchair: DOOR_WC_YES, addr: "Holm 12, 12a".into() });
-        b.entrances.push(kante_osm::buildings::EntranceRaw { pos: ll(14.0, 0.0), building: 0, kind: DoorKind::Shop, wheelchair: DOOR_WC_UNKNOWN, addr: "Holm 14".into() });
-        let mut tiles = BuildingTiles::from_raw(&b, TileSpec::whole()).unwrap();
-        let (ix, _) = build_tiled(&mut tiles, &[], &g, &OsmExtract::default()).unwrap();
-        // Inside/outside and arcade depth 4.5 m east-west at 55°N.
+        let b = kante_osm::buildings::BuildingsRaw {
+            buildings: vec![kante_osm::buildings::BuildingRaw { outer: vec![ll(0.0, 0.0), ll(20.0, 0.0), ll(20.0, 12.0), ll(0.0, 12.0)], holes: vec![] }],
+            entrances: vec![
+                kante_osm::buildings::EntranceRaw { pos: ll(10.0, 0.0), building: 0, kind: DoorKind::Main, wheelchair: DOOR_WC_YES, addr: "Holm 12, 12a".into() },
+                kante_osm::buildings::EntranceRaw { pos: ll(14.0, 0.0), building: 0, kind: DoorKind::Shop, wheelchair: DOOR_WC_UNKNOWN, addr: "Holm 14".into() },
+            ],
+        };
+        let (ix, _) = build_tiled(&mut BuildingTiles::from_raw(&b, TileSpec::whole()).unwrap(), &[], &g, &OsmExtract::default()).unwrap();
         assert_eq!(ix.buildings_at(ll(10.0, 6.0)), vec![0]);
         assert!(!ix.through(ll(0.0, 6.0), ll(4.5, 6.0), 5.0), "4.5 m east-west inside building fits 5 m arcade at 55°N");
         assert!(ix.through(ll(-2.0, 6.0), ll(22.0, 6.0), 0.0), "east-west chord runs through building at 55°N");
         // Street interning round-trips exact addresses and deduplicates "Holm".
-        assert_eq!(ix.doors.addr_of(0), "Holm 12, 12a");
-        assert_eq!(ix.doors.addr_of(1), "Holm 14");
-        assert_eq!(ix.doors.streets.len(), 2, "only empty + Holm interned");
+        assert_eq!((ix.doors.addr_of(0), ix.doors.addr_of(1), ix.doors.streets.len()), ("Holm 12, 12a".into(), "Holm 14".into(), 2));
     }
 }
