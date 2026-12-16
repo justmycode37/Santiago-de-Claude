@@ -5,10 +5,11 @@
 //! - **Tracks**: a `ScheduledStopPoint` is a platform edge under the IFOPT id the timetable's feeds give the quay
 //!   (`at:43:3004:0:4`), named "<station> G<track>" ("Absdorf-Hippersdorf G2"; "Graz Hbf G1 B-E" with its sectors;
 //!   "Wien Mitte G5 (CAT)" with a word on the line). The track is what the station's signs say, as Germany's zHV
-//!   names its tracks: the label of the quay ([`crate::registry::Zhv::track`]).
+//!   names its tracks: the label of the quay where trains call, with its sectors ([`crate::import::Builder::add_infra`]),
+//!   and its station is one with tracks ([`crate::registry::Zhv::add_tracks`]).
 //! - **Change times**: a `SiteConnection` between two of them is the least time of a change between the two tracks
 //!   (ÖBB's network statement, SNNB), one track to itself included: the official minimum change time of those two
-//!   stops ([`crate::import::Builder::add_change_times`]).
+//!   stops where trains call ([`crate::import::Builder::add_infra`]).
 //!
 //! Its site frame (accessibility of stations and platforms, lifts, ticket offices, car parks) is not read: the
 //! engine has no such fact of a station, and ÖBB's step-free access is using the platform on one's own, not boarding

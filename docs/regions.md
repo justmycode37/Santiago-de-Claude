@@ -94,13 +94,14 @@ not reachable (bahn.de blocks automated clients; DB's API marketplace needs an a
   data.oebb.at, the data set of EU regulation 2024/490, CC BY 3.0 AT, a file a timetable year, 0.5 MB; read by
   `kante_gtfs`'s `infra`). Its service frame names the track of 2,191 platform edges under the quay ids the sets
   use ("Absdorf-Hippersdorf G2"), and the least change time between two of them (2,422, ÖBB's network statement).
-  The track is the quay's label where trains call there, over the set's own code, as zHV's tracks are in Germany:
-  1,952 of the railways' set's quays, which carry about half of its calls (a track was known at 32 % of them
-  before, about 80 % with it); 16 disagree with the set's code ("g1", "A", and a few real ones), counted in the
-  import's report. A bus that stops under a track's id gets no track from it. Its change times are the official
-  ones of those quays, over the sets' own (`transfers.txt` type 2), longer or shorter: in December 2026, 3,870
-  between two stops, 1,400 of them over a set's own (856 longer, 470 equal, 74 shorter); 4 pairs given twice keep
-  the longer. The router times a change by the walk, as everywhere; the official time is what the journey says
+  Both are applied once the sets are one timetable, to the stops a train of any set calls at: the track is the
+  quay's label, over the set's own code, as zHV's tracks are in Germany. In December 2026 that is 2,002 stops
+  (1,448 had no label; at the railways' set's quays, which carry about half of its calls, a track was known at
+  32 % of them before, about 80 % with it); 16 disagree with the set's code ("g1", "A", and a few real ones),
+  counted in the import's report. The 12 stops under a track's id where only buses call (such as Ternitz's bus bays) keep
+  their own. Its change times are the official ones of those stops, over the sets' own (`transfers.txt` type 2),
+  longer or shorter: 3,834 between two stops, 1,386 of them over a set's own (844 longer, 468 equal, 74 shorter);
+  4 pairs given twice keep the longer. The router times a change by the walk, as everywhere; the official time is what the journey says
   about a tight change and the change time of a stop that stands for a whole station (kante/docs/JOIN.md). The file
   holds for one timetable year: one that holds for none of the timetable's days is not read, one that has run out
   is said. Its site frame (step-free use of stations and platforms, lifts, ticket offices, car parks) is not read:

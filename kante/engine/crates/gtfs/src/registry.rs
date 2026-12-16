@@ -4,8 +4,8 @@
 //!
 //! Austria's is the stop register of Mobilitätsverbünde Österreich ([`Zhv::parse_at`]): the national feeds are made
 //! from it and carry its quays and their places themselves, so what it adds is a station's locality, its name
-//! where no row of the feed is the station, and which stations have tracks; ÖBB-Infrastruktur's file adds what its
-//! tracks are called ([`Zhv::add_tracks`]). A feed without a registry: [`Zhv::default`].
+//! where no row of the feed is the station, and which stations have tracks (also those ÖBB-Infrastruktur names
+//! tracks of: [`Zhv::add_tracks`]). A feed without a registry: [`Zhv::default`].
 //!
 //! **The name a station is shown by**, where its feed's name leaves the town out (kante/docs/JOIN.md, "Names and towns").
 //! DELFI takes its stops' names from the regions, and a third of them are written for people who know which town
@@ -39,9 +39,6 @@ pub(crate) struct Zhv {
     towns_by_phrase: FxHashMap<String, Vec<u32>>,
     /// Stops the register itself says trains call at (Austria's; zHV says it by a quay's name).
     tracks: FxHashSet<String>,
-    /// By quay id: its track and the track's sectors, as the railway's infrastructure manager names them
-    /// ([`crate::infra`]).
-    named_tracks: FxHashMap<String, (String, String)>,
     /// What a position from it is marked with.
     pub source: PosSource,
     /// Whether its names of stations begin with the place they are in ("Wien Karlsplatz"; Austria's do, zHV's are
@@ -59,7 +56,6 @@ impl Default for Zhv {
             town_of: Default::default(),
             towns_by_phrase: Default::default(),
             tracks: Default::default(),
-            named_tracks: Default::default(),
             source: PosSource::Feed,
             names_say_place: false,
         }
@@ -324,7 +320,7 @@ impl Zhv {
     }
 
     /// The registries a feed reads, as one: its stop register (zHV's or Austria's, the first listed), with the
-    /// tracks of the infrastructure managers' files among `infra` (by path) over it.
+    /// stations the infrastructure managers' files among `infra` (by path) name tracks of.
     pub fn load_all(regs: &[crate::RegistryInput], infra: &[(std::path::PathBuf, crate::infra::Infra)]) -> Result<Zhv> {
         let mut z = match regs.iter().find(|r| r.format != crate::infra::FORMAT) {
             Some(r) => Zhv::load(&r.path)?,
@@ -336,21 +332,15 @@ impl Zhv {
         Ok(z)
     }
 
-    /// The tracks an infrastructure manager names: each quay's label ([`Zhv::track`]), and its station one with
-    /// tracks.
+    /// The stations an infrastructure manager names tracks of are stations with tracks. (What the tracks are
+    /// called goes on the stops trains call at, once the feeds are joined: [`crate::import::Builder::add_infra`].)
     pub fn add_tracks(&mut self, infra: &crate::infra::Infra) {
-        for (id, t) in &infra.tracks {
+        for id in infra.tracks.keys() {
             let (key, _) = kante_core::station_key_of(id, 0);
             if !key.is_empty() {
                 self.tracks.insert(key);
             }
-            self.named_tracks.insert(id.clone(), t.clone());
         }
-    }
-
-    /// The track of quay `id` and its sectors, as the infrastructure manager names them ("1", "B-E").
-    pub fn track(&self, id: &str) -> Option<(&str, &str)> {
-        self.named_tracks.get(id).map(|(t, s)| (t.as_str(), s.as_str()))
     }
 
     /// The boarding point with this id.
@@ -690,7 +680,12 @@ mod tests {
             b,Klagenfurt Hauptbahnhof,at:42:3642:0:3,14.3106655,46.6157273,01000000000000\n\
             c,Schüttdorf Tischlerhäusl,at:45:54364:0:1,12.79,47.30,00000001000000\n\
             d,Zürich Leimbach,ch:23026:6:0:1,8.5,47.3,01000000000000\n";
-        let z = Zhv::parse_at(stations.as_bytes(), quays.as_bytes()).unwrap();
+        let mut z = Zhv::parse_at(stations.as_bytes(), quays.as_bytes()).unwrap();
+        // (a station the infrastructure manager names a track of has tracks)
+        let mut infra = crate::infra::Infra::default();
+        infra.tracks.insert("at:45:9:0:1".into(), ("1".into(), String::new()));
+        z.add_tracks(&infra);
+        assert!(z.has_tracks("at:45:9"));
         assert_eq!((z.len(), z.source, z.names_say_place), (3, PosSource::Feed, true));
         assert_eq!(z.station("at:42:3642").unwrap().0, "Klagenfurt Hauptbahnhof");
         assert!(z.station("ch:23026:6").is_none() && z.point("ch:23026:6:0:1").is_none());

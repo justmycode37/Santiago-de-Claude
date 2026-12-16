@@ -1670,14 +1670,41 @@ impl Builder {
         self.continuations.append(&mut continuations);
     }
 
-    /// An infrastructure manager's least change times between two tracks ([`crate::infra`]) as the official ones of
-    /// those stops (by registry id, every stop with it): over a feed's own time for the pair, longer or shorter (it
-    /// is the railway's own word, ÖBB's network statement), and where a feed has none. What was done, as a line of
-    /// the report.
-    pub(crate) fn add_change_times(&mut self, infra: &Infra) -> String {
+    /// What an infrastructure manager says of its tracks ([`crate::infra`]), on the stops of the joined timetable
+    /// that trains call at (by registry id, every such stop with it; a bus that stops under a track's id, as at
+    /// ÖBB's at:43:8759:0:1, gets nothing): the track as the stop's label, with its sectors, over a feed's own; the
+    /// least change time between two tracks as the official one of those stops, over a feed's own time for the
+    /// pair, longer or shorter (it is the railway's own word, ÖBB's network statement), and where a feed has none.
+    /// What was done, as a line of the report.
+    pub(crate) fn add_infra(&mut self, infra: &Infra) -> String {
+        let mut train = vec![false; self.stops.len()];
+        for pat in self.pats.iter().filter(|p| matches!(self.lines[p.line as usize].mode, Mode::Rail | Mode::RackRail)) {
+            for &s in &self.pattern_stops[pat.stops_off as usize..][..pat.n_stops as usize] {
+                train[s as usize] = true;
+            }
+        }
         let mut by_id: FxHashMap<&str, Vec<StopIdx>> = FxHashMap::default();
-        for (s, stop) in self.stops.iter().enumerate().filter(|(_, s)| !s.sloid.is_empty()) {
-            by_id.entry(stop.sloid.as_str()).or_default().push(s as StopIdx);
+        let mut not_trains = 0u64;
+        // (by the file's ids: the stops are named below)
+        for (s, id) in self.stops.iter().enumerate().filter_map(|(s, stop)| infra.tracks.get_key_value(&stop.sloid).map(|(id, _)| (s, id))) {
+            if train[s] {
+                by_id.entry(id.as_str()).or_default().push(s as StopIdx);
+            } else {
+                not_trains += 1;
+            }
+        }
+        // the tracks: (labelled, over another label of a feed, where a feed had none, with sectors)
+        let mut named = [0u64; 4];
+        for (id, stops) in &by_id {
+            let (track, sectors) = &infra.tracks[*id];
+            for &s in stops {
+                let stop = &mut self.stops[s as usize];
+                named[0] += 1;
+                named[1] += (!stop.label.is_empty() && stop.label.trim_start_matches('0') != track.trim_start_matches('0')) as u64;
+                named[2] += stop.label.is_empty() as u64;
+                named[3] += !sectors.is_empty() as u64;
+                (stop.label, stop.sectors) = (track.clone(), sectors.clone());
+            }
         }
         let mut given: FxHashMap<(StopIdx, StopIdx), u16> = FxHashMap::default();
         let mut unknown = 0u64;
@@ -1707,7 +1734,9 @@ impl Builder {
         let replaced = seen.len() as u64;
         self.official.extend(given.iter().map(|(&(from, to), &secs)| OfficialTransfer { from, to, secs, pad: 0 }));
         format!(
-            "infrastructure change times: {} between two stops ({} over a feed's own: {} longer, {} equal, {} shorter; {} new), {} of the file's pairs at a track no feed calls at{}",
+            "infrastructure tracks: {} stops named ({} over another of a feed's labels, {} that had none; {} with sectors), {} stops under a track's id that no train calls at left as they are; \
+             change times: {} between two stops ({} over a feed's own: {} longer, {} equal, {} shorter; {} new), {} of the file's pairs at a track no train calls at{}",
+            named[0], named[1], named[2], named[3], not_trains,
             given.len(), replaced, over[0], over[1], over[2], given.len() as u64 - replaced, unknown,
             if infra.conflicts > 0 { format!("; {} pairs the file gives two times (the longest kept)", infra.conflicts) } else { String::new() }
         )
@@ -2483,14 +2512,7 @@ fn place_feed<'a>(
         FeedKind::Ifopt => {
             let registry = Zhv::load_all(&input.registries, infra)?;
             let prefix = if f == 0 { String::new() } else { format!("{}:", input.id) };
-            // (the stops its trains call at)
-            let mut rail = vec![false; data.stop_rows.len()];
-            for t in (0..data.trip_rows.len() as u32).filter(|&t| data.runs.has(t) && data.lines[data.trip_rows[t as usize].route as usize].mode == Mode::Rail) {
-                for &c in data.runs.calls(t) {
-                    rail[call_stop(c) as usize] = true;
-                }
-            }
-            let local = ifopt::resolve(&prefix, &data.stop_rows, &data.used, &rail, &registry, rep);
+            let local = ifopt::resolve(&prefix, &data.stop_rows, &data.used, &registry, rep);
             drop(registry);
             // while its stations are joined, those not yet joined are numbered past the timetable's
             let n_there = b.stations.len() as u32;
@@ -2617,9 +2639,9 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
         }
         let mut b = Builder::new(start, end);
         // the infrastructure managers' files, each once: those that hold for days of the timetable
-        let mut infra: Vec<(PathBuf, Infra)> = Vec::new();
+        let (mut infra, mut tried): (Vec<(PathBuf, Infra)>, FxHashSet<&Path>) = Default::default();
         for r in inputs.iter().flat_map(|i| i.registries.iter()).filter(|r| r.format == infra::FORMAT) {
-            if infra.iter().any(|(p, _)| *p == r.path) {
+            if !tried.insert(&r.path) {
                 continue;
             }
             let i = infra::load(&r.path).with_context(|| format!("registry {}", r.id))?;
@@ -2710,10 +2732,10 @@ pub(crate) fn run_feeds(inputs: &[FeedInput], today: Option<Date>) -> Result<Imp
             b.add_transfers(&feeds[f], &stop_of_row[f], svc_base[f], line_bases[f], &FeedEnds { res: &res, feed: f as FeedIdx }, &links, &mut reps[f]);
             ph.mark(&mut reps[f], "transfers, continuations");
         }
-        // the infrastructure managers' change times, over the feeds' own (on the report of the first feed that reads
-        // the file)
+        // the infrastructure managers' tracks and change times, over the feeds' own, where trains call in the joined
+        // timetable (on the report of the first feed that reads the file)
         for (path, i) in &infra {
-            let line = b.add_change_times(i);
+            let line = b.add_infra(i);
             if let Some(f) = inputs.iter().position(|inp| inp.registries.iter().any(|r| r.path == *path)) {
                 reps[f].notes.push(line);
             }
@@ -2821,21 +2843,37 @@ impl JoinReport {
 mod tests {
     use super::*;
 
-    /// The infrastructure manager's change time is the official one: over a feed's shorter and longer time alike,
-    /// new where a feed has none, a track to itself included; a pair it does not name keeps the feed's.
+    /// The infrastructure manager's track is the label of a stop trains call at, with its sectors, over a feed's
+    /// own; its change time is the official one: over a feed's shorter and longer time alike, new where a feed has
+    /// none, a track to itself included; a pair it does not name keeps the feed's. A stop only buses call at under
+    /// a track's id gets neither; one a train calls at in any feed gets both.
     #[test]
-    fn infrastructure_change_times() {
+    fn infrastructure_tracks_and_change_times() {
         let mut b = Builder::new(0, 1);
-        for id in ["at:1:1:0:1", "at:1:1:0:2", "at:1:1:0:3", "x"] {
-            b.stops.push(Stop { gtfs_id: id.into(), sloid: if id == "x" { String::new() } else { id.into() }, station: 0, pos: LatLon::NONE, label: String::new(), sectors: String::new(), precision: Precision::Edge, compass: -1, access: QuayAccess::Unknown, modes: 0 });
+        for (id, label) in [("at:1:1:0:1", "01"), ("at:1:1:0:2", "A"), ("at:1:1:0:3", ""), ("x", ""), ("at:1:1:0:4", "B"), ("at:1:1:0:5", "")] {
+            b.stops.push(Stop { gtfs_id: id.into(), sloid: if id == "x" { String::new() } else { id.into() }, station: 0, pos: LatLon::NONE, label: label.into(), sectors: String::new(), precision: Precision::Edge, compass: -1, access: QuayAccess::Unknown, modes: 0 });
+        }
+        for mode in [Mode::Rail, Mode::Bus] {
+            b.lines.push(Line { gtfs_route_id: String::new(), name: String::new(), category: String::new(), mode, route_type: 0, agency: 0, colors: [0; 8] });
+        }
+        // a train at 0, 1, 2 and x; a bus at 4 and 5, and a train of another feed at 5
+        for (line, stops) in [(0, vec![0, 1, 2, 3]), (1, vec![4, 5]), (0, vec![5])] {
+            b.pats.push(Pattern { line, stops_off: b.pattern_stops.len() as u32, trips_off: 0, n_trips: 0, n_stops: stops.len() as u16, marks: 0 });
+            b.pattern_stops.extend(stops);
         }
         let o = |from, to, secs| OfficialTransfer { from, to, secs, pad: 0 };
         b.official = vec![o(0, 1, 60), o(1, 0, 600), o(0, 2, 120), o(0, 1, 90)];
-        let infra = Infra { changes: vec![("at:1:1:0:1".into(), "at:1:1:0:2".into(), 180), ("at:1:1:0:2".into(), "at:1:1:0:1".into(), 180), ("at:1:1:0:1".into(), "at:1:1:0:1".into(), 120), ("at:1:1:0:1".into(), "at:9:9:0:9".into(), 300)], ..Default::default() };
-        let line = b.add_change_times(&infra);
+        let mut infra = Infra { changes: vec![("at:1:1:0:1".into(), "at:1:1:0:2".into(), 180), ("at:1:1:0:2".into(), "at:1:1:0:1".into(), 180), ("at:1:1:0:1".into(), "at:1:1:0:1".into(), 120), ("at:1:1:0:1".into(), "at:9:9:0:9".into(), 300), ("at:1:1:0:1".into(), "at:1:1:0:4".into(), 300)], ..Default::default() };
+        for (id, track, sectors) in [("at:1:1:0:1", "1", ""), ("at:1:1:0:2", "2", "B-E"), ("at:1:1:0:4", "4", ""), ("at:1:1:0:5", "5", "")] {
+            infra.tracks.insert(id.into(), (track.into(), sectors.into()));
+        }
+        let line = b.add_infra(&infra);
+        let labels: Vec<(&str, &str)> = b.stops.iter().map(|s| (s.label.as_str(), s.sectors.as_str())).collect();
+        assert_eq!(labels, [("1", ""), ("2", "B-E"), ("", ""), ("", ""), ("B", ""), ("5", "")]);
         b.official.sort_unstable_by_key(|o| (o.from, o.to));
         assert_eq!(b.official, vec![o(0, 0, 120), o(0, 1, 180), o(0, 2, 120), o(1, 0, 180)]);
-        assert!(line.contains("3 between two stops (2 over a feed's own: 1 longer, 0 equal, 1 shorter; 1 new), 1 of the file's pairs"), "{line}");
+        assert!(line.contains("3 stops named (1 over another of a feed's labels, 1 that had none; 1 with sectors), 1 stops under a track's id that no train"), "{line}");
+        assert!(line.contains("3 between two stops (2 over a feed's own: 1 longer, 0 equal, 1 shorter; 1 new), 2 of the file's pairs"), "{line}");
     }
 
     #[test]

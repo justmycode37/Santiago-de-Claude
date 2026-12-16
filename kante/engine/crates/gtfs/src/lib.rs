@@ -47,7 +47,7 @@
 //! are only counted (see [`ImportReport`]). Type 1 rows of every feed become
 //! `guarantees` (kante/docs/JOIN.md, "Guaranteed connections"). Where an
 //! infrastructure manager gives the least change time between two tracks
-//! (`infra`), its time is the official one.
+//! (`infra`), its time is the official one where trains call at both.
 //!
 //! **Line colours.** A line keeps its feed's `route_color`, else gets one from
 //! its region's lists (`colours.rs`; docs/line-colours.md).

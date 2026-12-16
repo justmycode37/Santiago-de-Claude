@@ -143,10 +143,12 @@ again, in place of the 0 m the map gives two trains at one point. It is the feed
 that stop, else the longest generic one between stops of its station, else 300 s where trains call and 180 s
 elsewhere (DELFI's medians), never more than 900 s. The router takes a change at such a stop with that time.
 
-Where the railway's infrastructure manager gives the least change time between two of its tracks (ÖBB-Infrastruktur
-in Austria: docs/regions.md, "Austria"), that time is the official one of the two stops, over any feed's own row for
-the pair, longer or shorter, once the feeds are one timetable (`Builder::add_change_times`, by the quays' registry
-ids). It counts for the station's longest above, and for what a journey says about a tight change.
+Where the railway's infrastructure manager names its tracks and gives the least change time between two of them
+(ÖBB-Infrastruktur in Austria: docs/regions.md, "Austria"), it is applied once the feeds are one timetable, to the
+stops under those registry ids that a train of any feed calls at (`Builder::add_infra`; a bus that stops under a
+track's id gets nothing): the track is the stop's label, with its sectors, over a feed's own; the time is the
+official one of the two stops, over any feed's own row for the pair, longer or shorter. It counts for the
+station's longest above, and for what a journey says about a tight change.
 
 ## Names and towns
 
