@@ -182,7 +182,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (JourneyAlarm.handles(source)) {
-            reminder()?.let(model::openShared)
+            departureForTap(source)?.let(model::openShared)
             return
         }
         if (source.getBooleanExtra(RemindPlugin.RESUME, false)) {
@@ -255,6 +255,7 @@ class MainActivity : ComponentActivity() {
             is Effect.Follow -> {
                 if (model.settings.addons["fares"] == true && model.settings.prefs.fareTracking)
                     recordTrip(this, effect.journey, effect.from, effect.to)
+                if (forgetDeparture()) model.reminderRevision++
                 Follow.start(this, effect.journey, effect.from.name, effect.to.name,
                     model.travelOptions ?: model.settings.prefs.options())
                 model.lockPosition = true
@@ -262,7 +263,10 @@ class MainActivity : ComponentActivity() {
                 model.push(Panel.FollowRide)
             }
             is Effect.Reminder -> {
-                model.tell(toggleReminder(effect))
+                // A permission dialog may have outlived the journey it was opened on.
+                val current = model.shareRecord() ?: return
+                if (!sameDeparture(effect.trip, current) || model.panel != Panel.Details) return
+                model.tell(toggleReminder(Effect.Reminder(current, model.active ?: return)))
                 model.reminderRevision++
             }
         }

@@ -1,0 +1,162 @@
+package app.omniroute.santiago
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.journeys.T
+import app.omniroute.santiago.journeys.ride
+import app.omniroute.santiago.journeys.trip
+import app.omniroute.santiago.journeys.walk
+import app.omniroute.santiago.kante.coord
+import kante.v1.AlertKind
+import kante.v1.ShareEnd
+import kante.v1.SharedJourney
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlarmManager
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class DepartureReminderTest {
+    private val app: Application get() = ApplicationProvider.getApplicationContext()
+    private val alarms get() = shadowOf(app.getSystemService(AlarmManager::class.java)!!)
+    private val posted get() = app.getSystemService(NotificationManager::class.java)!!.activeNotifications
+    private val start = (System.currentTimeMillis() / 1000).toInt() + 600 - T
+    private val a = SharedJourney.newBuilder()
+        .setFrom(ShareEnd.newBuilder().setTitle("Lausanne").setPos(coord(46.52, 6.63)))
+        .setTo(ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.95, 7.44)))
+        .setRides("train|20270115|1|4 bus|20270115|3|5").setAt(T + start).build()
+    private val b = a.toBuilder().setRides("other|20270115|1|4").build()
+    private fun plan(offset: Int = 0) = trip("trip", walk(start + offset, 180),
+        ride("train", start + 240 + offset, start + 480 + offset), ride("bus", start + 650 + offset, start + 730 + offset))
+
+    @Before fun prepare() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        ShadowAlarmManager.setAutoSchedule(false)
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+    }
+
+    @After fun done() {
+        app.forgetDeparture()
+        ShadowAlarmManager.setAutoSchedule(true)
+    }
+
+    @Test fun identityFollowsTheBoardingCallAndDestinationAcrossLaterTransferChanges() {
+        assertTrue(sameDeparture(a, a.toBuilder().setRides("train|20270115|1|5 tram|20270115|2|7").build()))
+        assertFalse(sameDeparture(a, b))
+        assertFalse(sameDeparture(a, a.toBuilder().setRides("train|20270115|3|4").build()))
+        assertFalse(sameDeparture(a, a.toBuilder().setRides("train|20270116|1|4").build()))
+        assertFalse(sameDeparture(a, a.toBuilder().setTo(a.to.toBuilder().setTitle("Biel")).build()))
+        val onFoot = a.toBuilder().clearRides().build()
+        assertTrue(sameDeparture(onFoot, onFoot))
+        assertFalse(sameDeparture(onFoot, onFoot.toBuilder().setAt(a.at + 100).build()))
+        assertFalse(sameDeparture(onFoot, a))
+    }
+
+    @Test fun notificationDescribesWalkingTheFirstStopOrTheRide() {
+        val firstWalk = departureFor(a, plan())
+        assertEquals("Time to leave", firstWalk.heading)
+        assertTrue(firstWalk.body().contains("From"))
+        val direct = departureFor(a, trip("trip", ride("train", start, start + 300)))
+        assertEquals("Your ride leaves soon", direct.heading)
+        assertTrue(direct.body().contains("From"))
+        val walk = departureFor(a.toBuilder().clearRides().build(), trip("walk", walk(start, 150)))
+        assertEquals("Walk to Bern", walk.body())
+        assertTrue(walk.due(walk.fireMs))
+        assertFalse(walk.due(walk.fireMs - 45_000))
+        assertFalse(walk.due(walk.fireMs + 60_001))
+    }
+
+    @Test fun oneMinuteBeforeFirstWalkChangesWithDelaysAndCanBeCancelled() {
+        val first = Effect.Reminder(a, plan())
+        assertTrue(app.toggleReminder(first).startsWith("Reminder set for "))
+        assertTrue(app.isReminderSet(a))
+        val old = app.keptDeparture()!!
+        val alarm = alarms.scheduledAlarms.single()
+        assertEquals((T + start - 60) * 1000L, alarm.triggerAtMs)
+        assertEquals(0L, alarm.windowLengthMs)
+        assertTrue(alarm.isAllowWhileIdle)
+        assertFalse(app.syncDeparture(b, plan(80)))
+        assertTrue(app.syncDeparture(a, plan(80)))
+        assertEquals(old.fireMs + 80_000, alarms.scheduledAlarms.single().triggerAtMs)
+        assertNotEquals(old.token, app.keptDeparture()!!.token)
+        assertFalse(app.syncDeparture(a, plan(80)))
+        assertEquals("Reminder cancelled", app.toggleReminder(first))
+        assertNull(app.keptDeparture())
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+    }
+
+    @Test fun differentDestinationCancelsButAnotherConnectionForSamePlaceDoesNot() {
+        app.toggleReminder(Effect.Reminder(a, plan()))
+        assertFalse(app.forgetDeparture("Bern", otherDestinations = true))
+        assertFalse(app.forgetDeparture("Lausanne"))
+        assertTrue(app.forgetDeparture("Basel", otherDestinations = true))
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        app.toggleReminder(Effect.Reminder(a, plan()))
+        assertTrue(app.syncDeparture(a, trip("cancelled", ride("train", start, start + 200),
+            alert = AlertKind.ALERT_KIND_CANCELLED)))
+        assertNull(app.keptDeparture())
+    }
+
+    @Test fun unavailableNotificationsDoNotLeaveAnAlarmAndInexactSchedulingIsDisclosed() {
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        assertEquals("Allow notifications to receive a reminder", app.toggleReminder(Effect.Reminder(a, plan())))
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        assertTrue(app.toggleReminder(Effect.Reminder(a, plan())).startsWith("Reminder set for around "))
+        assertNotEquals(0L, alarms.scheduledAlarms.single().windowLengthMs)
+    }
+
+    @Test fun oldBroadcastOrTapCannotLaunchTheReplacementTrip() {
+        app.toggleReminder(Effect.Reminder(a, plan()))
+        val original = app.keptDeparture()!!
+        app.toggleReminder(Effect.Reminder(b, plan(120)))
+        val latest = app.keptDeparture()!!
+        assertEquals(1, alarms.scheduledAlarms.size)
+        val receiver = JourneyAlarm()
+        val prefs = app.getSharedPreferences("native.reminder", Context.MODE_PRIVATE)
+        prefs.edit().putLong("fire", System.currentTimeMillis() - 500L).apply()
+        receiver.onReceive(app, original.intent(app))
+        assertTrue(posted.isEmpty())
+        assertNull(app.departureForTap(latest.intent(app, open = true)))
+        receiver.onReceive(app, latest.intent(app))
+        val notification = posted.single().notification
+        assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
+        val tap = shadowOf(notification.contentIntent).savedIntent
+        assertEquals(MainActivity::class.java.name, tap.component?.className)
+        assertNull(app.departureForTap(original.intent(app, open = true)))
+        assertEquals(b, app.departureForTap(tap))
+        assertFalse(app.isReminderSet(b))
+        app.getSystemService(NotificationManager::class.java)!!.cancelAll()
+        receiver.onReceive(app, latest.intent(app))
+        assertTrue(posted.isEmpty())
+        app.forgetDeparture()
+        assertNull(app.departureForTap(tap))
+    }
+
+    @Test fun bootOrUpdateReinstatesOnlyTheOneFutureAlert() {
+        app.toggleReminder(Effect.Reminder(a, plan()))
+        val saved = app.keptDeparture()!!
+        val receiver = JourneyAlarm()
+        for (action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)) {
+            app.getSystemService(AlarmManager::class.java)!!.cancelAll()
+            assertTrue(alarms.scheduledAlarms.isEmpty())
+            receiver.onReceive(app, Intent(action))
+            assertEquals(saved.fireMs, alarms.scheduledAlarms.single().triggerAtMs)
+        }
+        assertNull(app.keptDeparture(saved.fireMs + 7_200_001L))
+        assertNull(app.keptDeparture())
+    }
+}

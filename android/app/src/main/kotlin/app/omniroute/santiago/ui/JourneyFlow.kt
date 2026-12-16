@@ -11,6 +11,7 @@ import app.omniroute.santiago.*
 import app.omniroute.santiago.board.BoardSheet
 import app.omniroute.santiago.board.TripSheet
 import app.omniroute.santiago.journeys.*
+import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.sharing.ticketUrl
 import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.stations.stationKey
@@ -69,7 +70,12 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val addons = settings.addons
     val following = follow?.journey?.sameAs(journey) == true
     val record = remember(from, to, journey, model.arriveBy, model.travelOptions) { model.shareRecord() }
-    val reminded = remember(record, model.reminderRevision) { record?.let { context.isReminderSet(it) } == true }
+    val now = journeyNow()
+    val clock by EngineClock.offsetMs.collectAsState()
+    val reminded = remember(record, model.reminderRevision, now) { record?.let { context.isReminderSet(it) } == true }
+    LaunchedEffect(record, journey, clock) {
+        if (record != null && context.syncDeparture(record, journey)) model.reminderRevision++
+    }
     val saved = record != null && model.library.findTrip(record) != null
     var more by remember { mutableStateOf(false) }
     val actions = JourneyActions(
@@ -80,7 +86,9 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         }} else if (from != null && to != null) {{ model.send(Effect.Follow(journey, from, to)) }} else null,
         onShare = if (record != null) model::share else null,
         onSave = if (record != null && record.rides.isNotBlank()) model::save else null,
-        onReminder = if (record != null) {{ model.send(Effect.Reminder(record, journey.dep)) }} else null,
+        onReminder = if (record != null && !following && (reminded ||
+            journey.dep - now > 180L && !journey.cancelled && !journey.missed))
+            {{ model.send(Effect.Reminder(record, journey)) }} else null,
         onTickets = if (from != null && to != null) {{
             model.send(Effect.Browse(ticketUrl(from, to, journey)))
         }} else null,

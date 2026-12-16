@@ -70,7 +70,7 @@ internal sealed interface Effect {
     data class Share(val description: String, val url: String) : Effect
     data class Browse(val url: String) : Effect
     data class Follow(val journey: Journey, val from: Place, val to: Place) : Effect
-    data class Reminder(val trip: SharedJourney, val depart: Int) : Effect
+    data class Reminder(val trip: SharedJourney, val journey: Journey) : Effect
 }
 
 internal fun Coord.inSwitzerland(): Boolean = lon in 5.7..10.7 && lat in 45.6..48.0
@@ -290,7 +290,10 @@ internal class Planner @JvmOverloads constructor(
         if (old == Panel.Intro) settings.completeIntro()
         stack.removeAt(stack.lastIndex)
         when (old) {
-            Panel.Results -> clearResult()
+            Panel.Results -> {
+                plannedTo?.let { if (getApplication<Application>().forgetDeparture(it.name)) reminderRevision++ }
+                clearResult()
+            }
             Panel.Details -> {
                 highlightedLeg = null
                 if ((panel as? Panel.Addon)?.sportsTrip != null) {
@@ -678,6 +681,7 @@ internal class Planner @JvmOverloads constructor(
         gesture()
         plannedFrom = from
         plannedTo = to
+        if (getApplication<Application>().forgetDeparture(to.name, otherDestinations = true)) reminderRevision++
         travelOptions = options
         plannedPreferences = routingPreferences()
         lastRequest = request
