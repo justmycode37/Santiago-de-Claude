@@ -37,6 +37,7 @@ internal data class RouteInput(
     val dark: Boolean,
     val activeLeg: Int?,
     val labels: SignText,
+    val profiles: List<StationProfile> = emptyList(),
 )
 
 internal fun Coord.usable() = lat in -85.0..85.0 && lon in -180.0..180.0 && (latE7 != 0 || lonE7 != 0)
@@ -69,7 +70,11 @@ internal class Bounds {
 }
 
 internal const val EMPTY_FEATURES = """{"type":"FeatureCollection","features":[]}"""
-internal data class Shapes(val json: String = EMPTY_FEATURES, val bounds: Bounds = Bounds())
+internal data class Shapes(
+    val json: String = EMPTY_FEATURES,
+    val bounds: Bounds = Bounds(),
+    val walks: List<StationWalk> = emptyList(),
+)
 
 /**
  * Native GeoJsonSource accepts the serialised collection directly. Stream large ride paths
@@ -78,6 +83,7 @@ internal data class Shapes(val json: String = EMPTY_FEATURES, val bounds: Bounds
 private class Features {
     private val output = StringBuilder("""{"type":"FeatureCollection","features":[""")
     private val bounds = Bounds()
+    private val walks = ArrayList<StationWalk>()
     private var first = true
 
     private fun feature(type: String, properties: Array<out Pair<String, Any>>) {
@@ -124,7 +130,12 @@ private class Features {
         output.append("]}}")
     }
 
-    fun finish() = Shapes(output.append("]}").toString(), bounds)
+    fun raised(part: StationWalk, points: List<Coord>) {
+        walks.add(part)
+        for (i in part.begin..part.end) bounds.add(points[i])
+    }
+
+    fun finish() = Shapes(output.append("]}").toString(), bounds, walks)
 }
 
 internal fun routeShapes(input: RouteInput): Shapes {
@@ -141,7 +152,7 @@ internal fun routeShapes(input: RouteInput): Shapes {
         if (leg.hasRide()) with(leg.ride) {
             val calls = listOf(from) + intermediateList + to
             features.ride(line, headsign, path, geometry, calls, input, opacity)
-        } else if (leg.hasWalk()) features.walk(leg.walk, opacity)
+        } else if (leg.hasWalk()) features.walk(leg.walk, opacity, input.profiles)
     }
     return features.finish()
 }
@@ -178,7 +189,7 @@ private fun Features.ride(
     }
 }
 
-private fun Features.walk(walk: Walk, opacity: Double) {
+private fun Features.walk(walk: Walk, opacity: Double, profiles: List<StationProfile>) {
     val decoded = decodePath(walk.geometry).takeIf { line -> line.all { it.usable() } }.orEmpty()
     val path = decoded.takeIf { it.size > 1 } ?: listOf(walk.from.pos, walk.to.pos)
     fun piece(begin: Int, end: Int, kind: String) {
@@ -195,6 +206,11 @@ private fun Features.walk(walk: Walk, opacity: Double) {
     val end = if (walk.hasApproxEnd() && walk.approxEnd in start..path.lastIndex) walk.approxEnd else path.lastIndex
     piece(0, start, "guess")
     piece(end, path.lastIndex, "guess")
+    val projected = BooleanArray(path.lastIndex)
+    for (part in stationWalks(walk, path, start, end, profiles, opacity)) {
+        raised(part, path)
+        projected.fill(true, part.begin, part.end)
+    }
 
     // Coverage describes edges [from, to), while a level describes a vertex. A point at
     // level -1 puts both adjacent edges below ground. A covered range must not extend them.
@@ -211,13 +227,14 @@ private fun Features.walk(walk: Walk, opacity: Double) {
     var below = false
     var roof = false
     fun emit(to: Int) {
+        if (to <= begin || projected[begin]) return
         piece(begin, to, if (below) "underpass" else "walk")
         if (roof) piece(begin, to, "covered")
     }
     for (i in start until end) {
         val next = underground(i) || underground(i + 1) || cover[i] == CoverKind.COVER_KIND_UNDERPASS
         val sheltered = !next && cover[i] != null
-        if (i > start && (below != next || roof != sheltered)) {
+        if (i > start && (below != next || roof != sheltered || projected[i] != projected[i - 1])) {
             emit(i)
             if (below != next && path[i] !in lifts) point(path[i], "kind" to "portal", "opacity" to opacity)
             begin = i

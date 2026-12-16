@@ -86,6 +86,21 @@ class MapStylesTest {
         assertTrue(layers.keys.indexOf(HIKING) < layers.keys.indexOf("trail-line"))
     }
 
+    @Test fun terrariumElevationIsOptInAtTiltAndSkippedForImagery() {
+        val style = JSONObject(MapStyles.prepare(sample, BaseMap.NIGHT))
+        val source = style.getJSONObject("sources").getJSONObject(RELIEF)
+        assertEquals("raster-dem", source.getString("type"))
+        assertEquals("terrarium", source.getString("encoding"))
+        assertEquals(512, source.getInt("tileSize"))
+        assertEquals(13, source.getInt("maxzoom"))
+        val layer = style.layers().getValue(RELIEF)
+        assertEquals("hillshade", layer.getString("type"))
+        assertEquals("none", layer.getJSONObject("layout").getString("visibility"))
+        val satellite = JSONObject(MapStyles.prepare(sample, BaseMap.AERIAL))
+        assertFalse(satellite.getJSONObject("sources").has(RELIEF))
+        assertFalse(satellite.layers().containsKey(RELIEF))
+    }
+
     @Test fun landscapeAndTallSheetsAlwaysLeaveRoomForTheCamera() {
         assertArrayEquals(intArrayOf(64, 280, 64, 424), cameraInsets(720, 1600, 2f, 100f, 180f))
         val cramped = cameraInsets(360, 320, 3f, 200f, 500f)

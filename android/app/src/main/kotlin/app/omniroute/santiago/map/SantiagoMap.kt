@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,17 +96,20 @@ fun SantiagoMap(
     accuracy: Float? = null,
     showAttribution: Boolean = true,
     hiking: Boolean = false,
+    stations3d: Boolean = true,
+    relief: Boolean = true,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val snapshot = rememberSaveable { Bundle() }
+    var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
     val description = tr("Map")
     val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"), tr("Stop"))
     val frame = MapFrame(
         dark, satellite, origin, destination, RouteInput(journey, trip, dark, activeLeg, labels),
         userLocation, heading, vehicles, places, camera, topInset, bottomInset, trails, vehicleTime,
-        rotateGestures, buildings, hiking, accuracy, tr("Could not load the map. Check your connection."),
+        rotateGestures, buildings, hiking, stations3d, relief, accuracy, tr("Could not load the map. Check your connection."),
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
-        onCameraChanged, onPlatform, onPinMove,
+        onCameraChanged, onPlatform, onPinMove, { stationCredits = it },
     )
     Box(modifier) {
         AndroidView(
@@ -119,14 +125,20 @@ fun SantiagoMap(
                 Modifier.align(Alignment.BottomStart)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
                     .padding(start = 10.dp, bottom = maxOf(systemBottom, bottomInset)),
-                dark || satellite, hiking,
+                dark || satellite, hiking, relief && !satellite, stationCredits,
             )
         }
     }
 }
 
 @Composable
-private fun MapAttribution(modifier: Modifier, dark: Boolean, hiking: Boolean) {
+private fun MapAttribution(
+    modifier: Modifier,
+    dark: Boolean,
+    hiking: Boolean,
+    relief: Boolean,
+    stationCredits: List<String>,
+) {
     var show by rememberSaveable { mutableStateOf(false) }
     val links = LocalUriHandler.current
     Box(
@@ -148,7 +160,7 @@ private fun MapAttribution(modifier: Modifier, dark: Boolean, hiking: Boolean) {
         onDismissRequest = { show = false },
         title = { Text(tr("Map")) },
         text = {
-            androidx.compose.foundation.layout.Column {
+            androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
                 for ((name, link) in listOf(
                     "© swisstopo" to "https://www.swisstopo.admin.ch/",
                     "© OpenStreetMap contributors" to "https://www.openstreetmap.org/copyright",
@@ -159,6 +171,12 @@ private fun MapAttribution(modifier: Modifier, dark: Boolean, hiking: Boolean) {
                 }
                 if (hiking) TextButton(onClick = { runCatching { links.openUri(HIKING_URL) } }) {
                     Text("$HIKING_CREDIT · Wanderland")
+                }
+                if (relief) TextButton(onClick = { runCatching { links.openUri(RELIEF_CREDITS_URL) } }) {
+                    Text(RELIEF_CREDIT)
+                }
+                for (source in stationCredits) {
+                    Text(source, Modifier.padding(horizontal = 12.dp, vertical = 3.dp), fontSize = 13.sp)
                 }
             }
         },
@@ -184,6 +202,8 @@ internal class MapFrame(
     val rotateGestures: Boolean,
     val buildings: Boolean,
     val hiking: Boolean,
+    val stations3d: Boolean,
+    val relief: Boolean,
     val accuracy: Float?,
     val error: String,
     val onTap: (Coord) -> Unit,
@@ -197,6 +217,7 @@ internal class MapFrame(
     val onCameraChanged: (Coord, Double, Double, Double) -> Unit,
     val onPlatform: (Place, String) -> Unit,
     val onPinMove: ((Boolean, Coord) -> Unit)?,
+    val onStationCredits: (List<String>) -> Unit,
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL

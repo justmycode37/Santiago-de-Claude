@@ -1,5 +1,6 @@
 package app.omniroute.santiago.map
 
+import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
@@ -10,6 +11,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
+import android.net.ConnectivityManager
+import android.os.Build
 import android.os.Bundle
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -38,10 +41,13 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
+import org.maplibre.geojson.MultiPoint
 import org.maplibre.geojson.Point
 import kotlin.math.hypot
 
@@ -52,6 +58,8 @@ internal class MapSurface(
     private var frame: MapFrame,
 ) : FrameLayout(context), DefaultLifecycleObserver, ComponentCallbacks2 {
     private val dp = resources.displayMetrics.density
+    private val lowMemoryDevice = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+    private var allowDem = false
     private val camera = CameraState(snapshot)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var lifecycle: Lifecycle? = null
@@ -60,6 +68,13 @@ internal class MapSurface(
     private var released = false
     private val mapView: MapView
     private val markers = MapMarkers(context, scope)
+    private val stations = if (Build.VERSION.SDK_INT >= 29 && !lowMemoryDevice) {
+        StationLayer(context, scope, ::onStations)
+    } else null
+    private var roofMask: MultiPoint? = null
+    private var appliedMask: MultiPoint? = null
+    private var stationProfiles = emptyList<StationProfile>()
+    private var raisedWalks = false
     private var map: MapLibreMap? = null
     private var style: Style? = null
     private var shown: BaseMap? = null
@@ -69,6 +84,7 @@ internal class MapSurface(
     private var retries = 0
     private var buildingsVisible = false
     private var hikingVisible = false
+    private var reliefVisible = false
     private var ready = false
     private val shapeKeys = mutableMapOf<String, Any>()
     private val shapeJobs = mutableMapOf<String, Job>()
@@ -88,6 +104,7 @@ internal class MapSurface(
             .foregroundLoadColor(if (frame.dark) 0xff151920.toInt() else 0xffeef1f2.toInt())
         mapView = MapView(context, opts)
         addView(mapView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (stations != null) addView(stations, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(markers, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         mapView.onCreate(null)
         mapView.addOnDidFailLoadingMapListener {
@@ -115,6 +132,9 @@ internal class MapSurface(
             surface.uiSettings.isRotateGesturesEnabled = data.rotateGestures
         }
         markers.bind(data)
+        if (stations?.bind(data) == true && surface != null && started) {
+            lastViewport?.let { stations.refresh(it.first, surface.cameraPosition) }
+        }
         applyTheme()
         refreshGeometry(data)
         updateOverlays()
@@ -124,6 +144,7 @@ internal class MapSurface(
     private fun connect(controller: MapLibreMap) {
         map = controller
         markers.map = controller
+        stations?.map = controller
         controller.setLatLngBoundsForCameraTarget(LatLngBounds.from(48.6, 12.2, 44.9, 4.5))
         controller.uiSettings.isRotateGesturesEnabled = frame.rotateGestures
         controller.addOnMapClickListener { point ->
@@ -142,6 +163,7 @@ internal class MapSurface(
         controller.addOnCameraMoveListener {
             if (!released) {
                 markers.invalidate()
+                stations?.invalidate()
                 updateOverlays()
             }
         }
@@ -171,7 +193,9 @@ internal class MapSurface(
                 shown = null
                 installing = true
                 buildingsVisible = false
+                appliedMask = null
                 hikingVisible = false
+                reliefVisible = false
                 controller.setStyle(Style.Builder().fromJson(json)) { loaded ->
                     if (released) return@setStyle
                     installing = false
@@ -261,6 +285,25 @@ internal class MapSurface(
         return bitmap
     }
 
+    private fun onStations(meshes: List<StationMesh>) {
+        if (released) return
+        // Only remove extrusions containing an actual roof sample. A station's rectangular
+        // extent would hide nearby blocks as well. Limit the geographic expression per tile.
+        val samples = meshes.asSequence().flatMap { station ->
+            station.roofSamples.asSequence().take(12).map { p ->
+                Point.fromLngLat(station.frame.longitude(p.x), station.frame.latitude(p.y))
+            }
+        }.take(24).toList()
+        roofMask = if (samples.isEmpty()) null else MultiPoint.fromLngLats(samples)
+        val profiles = meshes.mapNotNull { it.profile }
+        if (stationProfiles != profiles) {
+            stationProfiles = profiles
+            refreshRoute()
+        }
+        frame.onStationCredits(meshes.flatMap { it.credits }.distinct())
+        updateOverlays()
+    }
+
     private fun updateOverlays() {
         val loaded = style ?: return
         if (hikingVisible != frame.hiking) {
@@ -269,7 +312,30 @@ internal class MapSurface(
                 PropertyFactory.visibility(if (hikingVisible) Property.VISIBLE else Property.NONE)
             )
         }
-        val show = frame.buildings && (map?.cameraPosition?.tilt ?: 0.0) > 1.0
+        val position = map?.cameraPosition ?: return
+        val tilt = position.tilt
+        val raised = frame.stations3d && !lowMemoryDevice && tilt > 5 && position.zoom >= 14.3
+        if (raisedWalks != raised) {
+            raisedWalks = raised
+            refreshRoute()
+        }
+        val shade = frame.relief && !frame.satellite && allowDem && tilt > 1.0
+        if (shade != reliefVisible) {
+            reliefVisible = shade
+            loaded.getLayer(RELIEF)?.setProperties(
+                PropertyFactory.visibility(if (shade) Property.VISIBLE else Property.NONE)
+            )
+        }
+        val show = frame.buildings && tilt > 1.0
+        val mask = roofMask
+        if (show && mask !== appliedMask) {
+            val height = Expression.has("render_height")
+            val filter = if (mask == null) height else Expression.all(
+                height, Expression.gt(Expression.distance(mask), 0.1),
+            )
+            loaded.getLayerAs<FillExtrusionLayer>(BUILDINGS)?.setFilter(filter)
+            appliedMask = mask
+        }
         if (show == buildingsVisible) return
         buildingsVisible = show
         loaded.getLayer(BUILDINGS)?.setProperties(
@@ -277,11 +343,18 @@ internal class MapSurface(
         )
     }
 
+    private fun refreshRoute() {
+        var route = frame.route
+        if (raisedWalks && stationProfiles.isNotEmpty() && route.trip == null && route.journey != null) {
+            route = route.copy(profiles = stationProfiles)
+        }
+        shape(ROUTE, route, route.journey == null && route.trip == null) { routeShapes(route) }
+    }
+
     private fun refreshGeometry(data: MapFrame) {
-        val route = data.route
+        refreshRoute()
         val trails = data.trails
         val places = data.places
-        shape(ROUTE, route, route.journey == null && route.trip == null) { routeShapes(route) }
         shape(TRAILS, trails, trails.isEmpty()) { trailShapes(trails) }
         shape(PLACES, places, places.isEmpty()) { placeShapes(places) }
     }
@@ -293,6 +366,7 @@ internal class MapSurface(
         if (empty) {
             shapes.remove(name)
             updateSource(name, EMPTY_FEATURES)
+            if (name == ROUTE) stations?.setWalks(emptyList())
             return
         }
         shapeJobs[name] = scope.launch {
@@ -300,6 +374,7 @@ internal class MapSurface(
             shapes[name] = data
             shapeJobs.remove(name)
             updateSource(name, data.json)
+            if (name == ROUTE) stations?.setWalks(data.walks)
             applyCamera()
         }
     }
@@ -356,9 +431,11 @@ internal class MapSurface(
         val center = position.target ?: return
         camera.save(position)
         markers.invalidate()
+        stations?.invalidate()
         updateOverlays()
         val box = controller.projection.visibleRegion.latLngBounds.asBBox()
         refreshPlatforms(box, position.zoom)
+        stations?.refresh(box, position)
         if (lastViewport?.first != box || lastViewport?.second != position.zoom) {
             lastViewport = box to position.zoom
             frame.onViewport(box, position.zoom)
@@ -456,6 +533,10 @@ internal class MapSurface(
     override fun onStart(owner: LifecycleOwner) {
         if (released || started) return
         started = true
+        allowDem = !lowMemoryDevice && runCatching {
+            context.getSystemService(ConnectivityManager::class.java)?.restrictBackgroundStatus !=
+                ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+        }.getOrDefault(false)
         mapView.onStart()
         applyTheme()
         applyCamera()
@@ -478,8 +559,12 @@ internal class MapSurface(
     override fun onTrimMemory(level: Int) {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) onLowMemory()
     }
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun onLowMemory() {
-        if (!released) mapView.onLowMemory()
+        if (!released) {
+            stations?.trim()
+            mapView.onLowMemory()
+        }
     }
 
     private fun pauseMap() {
@@ -509,6 +594,8 @@ internal class MapSurface(
         scope.cancel()
         stopMap()
         markers.map = null
+        stations?.map = null
+        stations?.trim()
         map = null
         style = null
         mapView.onDestroy()

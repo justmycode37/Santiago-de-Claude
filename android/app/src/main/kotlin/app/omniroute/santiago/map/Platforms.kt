@@ -152,6 +152,16 @@ internal class Platforms private constructor(
 
     fun stop(id: String): Place? = edges(id).firstOrNull()?.let { at(it) }
 
+    /** Centre used only to choose model files near the viewport. Models carry their own origin. */
+    fun railCenter(uic: String): Coord? {
+        val edges = edges(uic)
+        if (edges.isEmpty() || modes[first.binarySearch(edges.first)].toInt() != 0) return null
+        val x = edges.sumOf { lng[it].toDouble() }
+        val y = edges.sumOf { lat[it].toDouble() }
+        val scale = 100000.0 * edges.count()
+        return coord(y / scale, x / scale)
+    }
+
     private fun place(stop: Int, edge: Int, distance: Int? = null): Place =
         Place.newBuilder()
             .setName(names[stop])

@@ -32,6 +32,9 @@ internal const val BUILDINGS = "santiago-buildings"
 internal const val HIKING = "santiago-wanderland"
 internal const val HIKING_CREDIT = "© FEDRO + canton"
 internal const val HIKING_URL = "https://www.astra.admin.ch/astra/en/home.html"
+internal const val RELIEF = "santiago-relief"
+internal const val RELIEF_CREDIT = "© Mapterhorn · swissALTI3D © swisstopo"
+internal const val RELIEF_CREDITS_URL = "https://mapterhorn.com/attribution/"
 
 internal object MapStyles {
     private var http: OkHttpClient? = null
@@ -99,6 +102,14 @@ internal object MapStyles {
              "tiles":["https://wmts.geo.admin.ch/1.0.0/ch.astra.wanderland/default/current/3857/{z}/{x}/{y}.png"]}
         """))
         val dark = theme == BaseMap.NIGHT
+        // Android supports GPU hillshading of Terrarium DEMs, but has no style terrain mesh.
+        // Do not request additional tiles for an aerial map, which has its own shadows.
+        var addRelief = theme != BaseMap.AERIAL
+        if (addRelief) sources.put(RELIEF, JSONObject("""
+            {"type":"raster-dem","tiles":["https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"],
+             "encoding":"terrarium","tileSize":512,"maxzoom":13,
+             "bounds":[4.5,44.9,12.2,48.6],"attribution":"$RELIEF_CREDIT"}
+        """))
         val baseLayers = style.getJSONArray("layers")
         val merged = JSONArray()
         var inserted = false
@@ -111,9 +122,14 @@ internal object MapStyles {
         for (i in 0 until baseLayers.length()) {
             val layer = baseLayers.getJSONObject(i)
             if (dark) nightLayer(layer)
+            if (addRelief && (layer.getString("id") == "landuse_outline" || layer.getString("type") == "symbol")) {
+                merged.put(reliefLayer(dark))
+                addRelief = false
+            }
             if (layer.getString("type") == "symbol") insertLines()
             merged.put(layer)
         }
+        if (addRelief) merged.put(reliefLayer(dark))
         insertLines()
         merged.append(mapSymbols(dark))
         style.put("layers", merged)
@@ -124,6 +140,14 @@ internal object MapStyles {
         val layers = JSONArray(json)
         for (i in 0 until layers.length()) put(layers.getJSONObject(i))
     }
+
+    private fun reliefLayer(dark: Boolean) = JSONObject("""
+        {"id":"$RELIEF","type":"hillshade","source":"$RELIEF","layout":{"visibility":"none"},
+         "paint":{"hillshade-illumination-anchor":"map","hillshade-exaggeration":0.38,
+                  "hillshade-shadow-color":"${if (dark) "#000006" else "#554e49"}",
+                  "hillshade-highlight-color":"${if (dark) "#55627e" else "#ffffff"}",
+                  "hillshade-accent-color":"${if (dark) "#0b0f18" else "#625c52"}"}}
+    """)
 
     // The swisstopo vector tiles carry individual render heights. Only extrude where supplied.
     // This layer is switched on for pitched cameras. The footprint map stays at ground level.

@@ -19,6 +19,7 @@ import kante.v1.Walk
 import kante.v1.WalkDoor
 import kante.v1.WalkPoint
 import kante.v1.WalkStep
+import kante.v1.WalkStepKind
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -97,6 +98,50 @@ class MapGeometryTest {
             .addSteps(WalkStep.newBuilder().setFrom(1).setLevel(0f).setToLevel(-1f)).build())
         assertEquals(3, route.features("underpass").single().points().length())
         assertEquals("↓ -1", route.features("level").single().properties().getString("label"))
+    }
+
+    private fun profile(knownLevel: Int) = StationProfile(
+        StationFrame(7.44, 46.95), setOf("8507000"),
+        mapOf(0.0 to 0.0, knownLevel.toDouble() to -5.0),
+        listOf(FloorBox(-5.0, listOf(StationPoint(0.0, -50.0, -5.0), StationPoint(500.0, 50.0, -5.0)))),
+    )
+
+    private fun stationRoute(from: String, heights: List<Float?>, floors: List<StationProfile>): Shapes {
+        val walk = Walk.newBuilder().setGeometry(eastbound)
+            .setFrom(WalkPoint.newBuilder().setQuay(Quay.newBuilder().setStationId(from)))
+            .addAllLevels(heights.map { Floor.newBuilder().apply { if (it != null) setLevel(it) }.build() })
+            .addSteps(WalkStep.newBuilder().setFrom(1).setTo(3).setKind(WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN))
+        val journey = Journey.newBuilder().addLegs(Leg.newBuilder().setWalk(walk)).build()
+        return routeShapes(RouteInput(journey, null, false, null, SignText(), floors))
+    }
+
+    @Test fun surveyedFloorsProjectTheExactWalkAndPreserveItsRouteFit() {
+        val heights = listOf(0f, 0f, -0.5f, -1f, -1f, 0f, 0f, 0f)
+        val route = stationRoute("st:Parentch:1:sloid:7000", heights, listOf(profile(-1)))
+        val slope = route.walks.single()
+        assertEquals(1, slope.begin)
+        assertEquals(5, slope.end)
+        assertEquals(-2.5f, slope.vertices[5], 0f)
+        assertEquals(-5f, slope.vertices[8], 0f)
+        assertTrue(slope.stairs.contentEquals(booleanArrayOf(true, true, false, false)))
+        assertTrue(route.features("underpass").isEmpty())
+        assertEquals(2, route.features("walk").size)
+        assertEquals(7.44, route.bounds.west, 1e-7)
+        assertEquals(7.447, route.bounds.east, 1e-7)
+    }
+
+    @Test fun noExtrapolationAcrossMissingFloorsOrDifferentStations() {
+        val heights = listOf(0f, -1f, -1f, 0f)
+        val routes = listOf(
+            stationRoute("8503000", heights, listOf(profile(-1))),
+            stationRoute("8507000", heights, listOf(profile(-2))),
+            stationRoute("8507000", listOf(null, -1f, -1f, 0f), listOf(profile(-1))),
+            stationRoute("8507000", heights, emptyList()),
+        )
+        for (route in routes) {
+            assertTrue(route.walks.isEmpty())
+            assertEquals(1, route.features("underpass").size)
+        }
     }
 
     @Test fun invalidOrCoincidentGeometryNeverMovesTheFitToNullIsland() {
