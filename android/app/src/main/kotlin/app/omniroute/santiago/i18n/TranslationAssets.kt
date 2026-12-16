@@ -397,8 +397,13 @@ internal object TranslationAssets {
 
     private fun candidateDictionaryPaths(assets: TranslationAssetSource, language: String): List<String> {
         val paths = ArrayList<String>(4)
-        val hashedFolder = assets.list("public").firstOrNull { it.startsWith("i18n-") }
-        if (hashedFolder != null) paths.add("public/$hashedFolder/$language.json")
+        // AssetManager can enumerate directory names or the entries below them
+        // (notably when reading a test APK). Do not append the file name twice.
+        assets.list("public").asSequence()
+            .map { it.substringBefore('/') }
+            .filter { it.startsWith("i18n-") }
+            .distinct()
+            .forEach { paths.add("public/$it/$language.json") }
         paths.add("i18n/$language.json")
         paths.add("public/src/i18n/$language.json")
         paths.add("src/i18n/$language.json")

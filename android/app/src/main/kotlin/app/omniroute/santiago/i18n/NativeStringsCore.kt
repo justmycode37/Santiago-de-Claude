@@ -108,10 +108,60 @@ No app can open this link || Keine App kann diesen Link öffnen || Aucune applic
 No place found in what was shared. || Im geteilten Inhalt wurde kein Ort gefunden. || Aucun lieu trouvé dans le contenu partagé. || Nessun luogo trovato nel contenuto condiviso.
 Settings could not be synchronized. Saved data is still on this device. || Die Einstellungen konnten nicht synchronisiert werden. Gespeicherte Daten sind weiterhin auf diesem Gerät. || Les réglages n’ont pas pu être synchronisés. Les données enregistrées sont toujours sur cet appareil. || Impossibile sincronizzare le impostazioni. I dati salvati sono ancora su questo dispositivo.
 Sharing is unavailable || Teilen ist nicht verfügbar || Le partage n’est pas disponible || La condivisione non è disponibile
-Waiting for your location || Warten auf deinen Standort || En attente de votre position || In attesa della tua posizione
+Waiting for your location || Warten auf den Standort || En attente de votre position || In attesa della posizione
 Reminders are unavailable || Erinnerungen sind nicht verfügbar || Les rappels ne sont pas disponibles || I promemoria non sono disponibili
 This trip leaves in less than a minute || Diese Fahrt fährt in weniger als einer Minute ab || Ce trajet part dans moins d’une minute || Questo viaggio parte tra meno di un minuto
 Allow notifications to receive a reminder || Benachrichtigungen erlauben, um eine Erinnerung zu erhalten || Autorisez les notifications pour recevoir un rappel || Consenti le notifiche per ricevere un promemoria
 Allow alarms in Android settings || Alarme in den Android-Einstellungen erlauben || Autorisez les alarmes dans les réglages Android || Consenti le sveglie nelle impostazioni di Android
+"""
+
+    /** Introduction, demo, appearance and map chrome added with the native intro. */
+    const val INTRO: String = """
+# Appearance and map chrome
+System || System || Système || Sistema
+Light || Hell || Clair || Chiaro
+Dark || Dunkel || Sombre || Scuro
+Resume || Fortsetzen || Reprendre || Riprendi
+Cableway || Luftseilbahn || Téléphérique || Funivia
+Live vehicles are unavailable || Fahrzeuge in Echtzeit sind nicht verfügbar || Les véhicules en temps réel ne sont pas disponibles || I veicoli in tempo reale non sono disponibili
+Last live update {1} || Letztes Live-Update {1} || Dernière mise à jour en direct {1} || Ultimo aggiornamento in tempo reale {1}
+Enable and open || Aktivieren und öffnen || Activer et ouvrir || Attiva e apri
+Enable {1}? || {1} aktivieren? || Activer {1} ? || Attivare {1}?
+This link opens with an add-on. You can turn it off later in Settings. || Dieser Link öffnet sich mit einer Erweiterung. Du kannst sie später in den Einstellungen ausschalten. || Ce lien s’ouvre avec une extension. Vous pourrez la désactiver plus tard dans les réglages. || Questo link si apre con un’estensione. Puoi disattivarla più tardi nelle impostazioni.
+This event is no longer available || Diese Veranstaltung ist nicht mehr verfügbar || Cet événement n’est plus disponible || Questo evento non è più disponibile
+Fill in the search box || Ins Suchfeld übernehmen || Reprendre dans le champ de recherche || Inserisci nel campo di ricerca
+Near || In der Nähe von || Près de || Vicino a
+Follow || Mitverfolgen || Suivre || Segui
+# Introduction
+Want to see what the app can do for you? || Möchtest du sehen, was die App für dich tun kann? || Voulez-vous voir ce que l’application peut faire pour vous ? || Vuoi vedere cosa può fare l’app per te?
+Walk to the tram, ride one stop and walk to Bern main station, guided by the app. About half a minute. || Geh zum Tram, fahr eine Haltestelle und geh zum Bahnhof Bern, von der App geführt. Etwa eine halbe Minute. || Marchez jusqu’au tram, faites un arrêt et marchez jusqu’à la gare de Berne, guidé par l’application. Environ une demi-minute. || Cammina fino al tram, fai una fermata e cammina fino alla stazione di Berna, guidato dall’app. Circa mezzo minuto.
+Yes, show me || Ja, zeig es mir || Oui, montrez-moi || Sì, mostramelo
+Skip demo || Demo überspringen || Passer la démo || Salta la demo
+Open the map || Karte öffnen || Ouvrir la carte || Apri la mappa
+Question {1} of {2} || Frage {1} von {2} || Question {1} sur {2} || Domanda {1} di {2}
+How fast do you walk? || Wie schnell gehst du? || À quelle vitesse marchez-vous ? || Quanto velocemente cammini?
+Used for every walk. Not sure? Leave it on Normal. || Gilt für jeden Fussweg. Unsicher? Lass es auf «Normal». || Utilisé pour chaque trajet à pied. Vous hésitez ? Laissez « Normal ». || Vale per ogni percorso a piedi. Non sei sicuro? Lascia «Normale».
+Measures your pace and sets the speed for you. Stays on this device. || Misst dein Tempo und stellt die Geschwindigkeit für dich ein. Bleibt auf diesem Gerät. || Mesure votre allure et règle la vitesse pour vous. Reste sur cet appareil. || Misura il tuo passo e imposta la velocità per te. Resta su questo dispositivo.
+A careful pace, or with small children || Ein vorsichtiges Tempo oder mit kleinen Kindern || Une allure prudente, ou avec de petits enfants || Un passo prudente, o con bambini piccoli
+Is there anything the app should plan around? || Gibt es etwas, worauf die App bei der Planung achten soll? || Y a-t-il quelque chose dont l’application doit tenir compte ? || C’è qualcosa di cui l’app dovrebbe tenere conto?
+Switch on what applies to you. || Schalte ein, was auf dich zutrifft. || Activez ce qui vous concerne. || Attiva ciò che vale per te.
+Stays on this device. Change it anytime in Settings. || Bleibt auf diesem Gerät. Jederzeit in den Einstellungen änderbar. || Reste sur cet appareil. Modifiable à tout moment dans les réglages. || Resta su questo dispositivo. Puoi cambiarlo in qualsiasi momento nelle impostazioni.
+# Demo (Bern: Hirschengraben, tram 9, Bern, Bahnhof)
+The demo: a walk, a tram ride and a walk in Bern || Die Demo: ein Fussweg, eine Tramfahrt und ein Fussweg in Bern || La démo : une marche, un trajet en tram et une marche à Berne || La demo: una camminata, un viaggio in tram e una camminata a Berna
+Your trip || Deine Reise || Votre trajet || Il tuo viaggio
+Hirschengraben to Bern main station || Hirschengraben bis Bahnhof Bern || Du Hirschengraben à la gare principale de Berne || Da Hirschengraben alla stazione centrale di Berna
+Walk to the stop || Fussweg zur Haltestelle || Marcher jusqu’à l’arrêt || A piedi fino alla fermata
+Walk to the tram || Fussweg zum Tram || Marcher jusqu’au tram || A piedi fino al tram
+Walk to the station || Fussweg zum Bahnhof || Marcher jusqu’à la gare || A piedi fino alla stazione
+Across Hirschengraben to platform B, {1} m || Über den Hirschengraben zur Kante B, {1} m || Par le Hirschengraben jusqu’au quai B, {1} m || Attraverso Hirschengraben fino al binario B, {1} m
+Across Hirschengraben, {1} m. Tram {2} comes in {3} min || Über den Hirschengraben, {1} m. Tram {2} kommt in {3} min || Traverser la Hirschengraben, {1} m. Le tram {2} arrive dans {3} min || Attraverso l’Hirschengraben, {1} m. Il tram {2} arriva tra {3} min
+One stop to Bern, Bahnhof || Eine Haltestelle bis Bern, Bahnhof || Un arrêt jusqu’à Bern, Bahnhof || Una fermata fino a Bern, Bahnhof
+Bern, Hirschengraben, platform B || Bern, Hirschengraben, Kante B || Bern, Hirschengraben, quai B || Bern, Hirschengraben, binario B
+Under the Baldachin to the main entrance, {1} m || Unter dem Baldachin zum Haupteingang, {1} m || Sous le Baldachin jusqu’à l’entrée principale, {1} m || Sotto il Baldachin fino all’ingresso principale, {1} m
+Across Bahnhofplatz and under the Baldachin, {1} m || Über den Bahnhofplatz und unter dem Baldachin hindurch, {1} m || Traverser la Bahnhofplatz et passer sous le Baldachin, {1} m || Attraverso la Bahnhofplatz e sotto il Baldachin, {1} m
+Hold || Halten || Maintenir || Tieni premuto
+Hold to play twice as fast || Halten für doppelte Geschwindigkeit || Maintenez pour lire deux fois plus vite || Tieni premuto per riprodurre al doppio della velocità
+On || Ein || Activé || Attivato
+Off || Aus || Désactivé || Disattivato
 """
 }

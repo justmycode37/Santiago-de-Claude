@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import app.omniroute.santiago.tracking.FollowText
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -120,6 +121,85 @@ class NativeOfflineDictionaryTest {
                 val want = when (lang) { "de" -> triple.first; "fr" -> triple.second; else -> triple.third }
                 assertEquals("$english [$lang]", want, TranslateRules.resolveTranslation(english, words))
             }
+        }
+    }
+
+    @Test
+    fun recentScreensAreCoveredInAllThreeLanguages() {
+        val expected = mapOf(
+            // Appearance chips (were English in every language)
+            "System" to Triple("System", "Système", "Sistema"),
+            "Light" to Triple("Hell", "Clair", "Chiaro"),
+            "Dark" to Triple("Dunkel", "Sombre", "Scuro"),
+            // Vehicle explorer
+            "Trip details" to Triple("Fahrtdetails", "Détails du trajet", "Dettagli della corsa"),
+            "Not on its way yet" to Triple("Noch nicht unterwegs", "Pas encore en route", "Non ancora in viaggio"),
+            // Your coach on the platform
+            "Board in sector {1}" to Triple("In Sektor {1} einsteigen", "Montez dans le secteur {1}", "Sali nel settore {1}"),
+            // Changes between rides, including the whole "Station route: ..." alert
+            "Tight change" to Triple("Knapper Umstieg", "Correspondance serrée", "Cambio stretto"),
+            "Station route: The exact platform sector is not mapped. Allow extra time on the platform." to Triple(
+                "Weg im Bahnhof: Der genaue Gleissektor ist nicht erfasst. Rechne mit etwas mehr Zeit am Perron.",
+                "Itinéraire en gare : le secteur exact du quai n’est pas cartographié. Prévoyez plus de temps sur le quai.",
+                "Percorso in stazione: il settore esatto del binario non è mappato. Prevedi più tempo sulla banchina.",
+            ),
+            // Terrain, opening hours, introduction
+            "Turn to north" to Triple("Nach Norden drehen", "Orienter vers le nord", "Orienta a nord"),
+            "tomorrow" to Triple("morgen", "demain", "domani"),
+            "Yes, show me" to Triple("Ja, zeig es mir", "Oui, montrez-moi", "Sì, mostramelo"),
+        )
+        for (lang in languages) {
+            val words = TranslationAssets.immediateOfflineDictionary(lang)
+            for ((english, triple) in expected) {
+                val want = when (lang) { "de" -> triple.first; "fr" -> triple.second; else -> triple.third }
+                assertEquals("$english [$lang]", want, TranslateRules.resolveTranslation(english, words))
+            }
+        }
+        // Numbers in the shown text are masked in order, so "Question 2 of 2" reads the `{1} of {2}` template.
+        val de = TranslationAssets.immediateOfflineDictionary("de")
+        assertEquals("Frage 2 von 2", TranslateRules.resolveTranslation("Question 2 of 2", de))
+    }
+
+    @Test
+    fun notificationTextIsTranslatedBeforeTheWebDictionaryHasLoaded() {
+        // A departure reminder or trip notification can be built right after a cold start, while only the bundled
+        // native words are active (`TranslationEngine.setLanguage` seeds them; the web JSON loads asynchronously).
+        // Every word it uses must already be there, or the notification mixes English into German, French or Italian.
+        val reminder = listOf(
+            "Departure reminders", "Time to leave", "Your ride leaves soon", "Walk to {1}",
+            "Leave now for {1} at {2} from {3}", "{1} at {2} from {3}", "Reminder cancelled", "Reminder set for {1}",
+            "This trip leaves in less than a minute", "This connection is no longer available",
+        )
+        for (lang in languages) {
+            val words = TranslationAssets.immediateOfflineDictionary(lang)
+            val missing = (reminder + FollowText.WORDS).filter { TranslateRules.resolveTranslation(it, words) == null }
+            assertTrue("$lang: not available before the web dictionary loads: $missing", missing.isEmpty())
+        }
+        val fr = TranslationAssets.immediateOfflineDictionary("fr")
+        val body = TranslateRules.formatTemplate("Leave now for {1} at {2} from {3}", { TranslateRules.resolveTranslation(it, fr) ?: it },
+            "Bus 31", "08:12", "Bern, Bahnhof")
+        assertEquals("Partez maintenant : Bus 31 à 08:12 depuis Bern, Bahnhof", body)
+    }
+
+    @Test
+    fun namesPassedThroughTrAreNotTableEntries() {
+        // Operator, stop and line names that the demo passes to `tr(...)` read the same everywhere: no rows for them.
+        for (name in listOf("OeBB", "RhB", "Bern, Bahnhof", "Hirschengraben", "Tram 9", "Santiago")) {
+            assertFalse("Name must not be a native key: $name", name in NativeOfflineDictionary.keys)
+        }
+    }
+
+    @Test
+    fun nativeEntriesMatchTheWebDictionaryWhereBothExist() {
+        // The web JSON replaces native words once it has loaded: a different text would visibly change on screen.
+        val root = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
+            .firstOrNull { File(it, "src/i18n/de.json").isFile } ?: return
+        for (lang in languages) {
+            val web = JSONObject(File(root, "src/i18n/$lang.json").readText(Charsets.UTF_8))
+            val differing = NativeOfflineDictionary.rows.filter { row ->
+                web.has(row.english) && web.optString(row.english) != row.forLanguage(lang)
+            }.map { it.english }
+            assertTrue("$lang: native rows differ from src/i18n/$lang.json: $differing", differing.isEmpty())
         }
     }
 

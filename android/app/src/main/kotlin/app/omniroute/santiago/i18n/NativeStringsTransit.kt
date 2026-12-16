@@ -122,7 +122,7 @@ Nothing on this sign matches this station. || Nichts auf dieser Tafel passt zu d
 On one of the platforms || An einem der Gleise || Sur l’une des voies || Su uno dei binari
 Shop or service || Geschäft oder Dienstleistung || Commerce ou service || Negozio o servizio
 Sign to platforms || Wegweiser zu den Gleisen || Panneau vers les voies || Indicazione per i binari
-Sign to platform || Wegweiser zum Gleis || Panneau vers la voie || Indicazione per il binario
+Sign to platform || Wegweiser zu Gleis || Panneau vers la voie || Cartello per il binario
 near the way there || nahe am Weg dorthin || près du chemin pour y aller || vicino alla strada per arrivarci
 platform || Gleis || voie || binario
 """
@@ -141,7 +141,7 @@ or || oder || ou || o
 , then || , dann || , puis || , poi
 arrive || Ankunft || arrivée || arrivo
 # Fares
-Friends Day Pass for Youth (CHF {1} per group, shared equally) || Freunde-Tageskarte für Jugendliche (CHF {1} pro Gruppe, zu gleichen Teilen geteilt) || Carte journalière amis pour jeunes (CHF {1} par groupe, partagés à parts égales) || Carta giornaliera amici per giovani (CHF {1} per gruppo, divisi in parti uguali)
+Friends Day Pass for Youth (CHF {1} per group, shared equally) || Freunde-Tageskarte für Jugendliche (CHF {1} pro Gruppe, gleichmässig aufgeteilt) || Carte journalière Amis pour jeunes (CHF {1} par groupe, partagé à parts égales) || Carta giornaliera Amici per giovani (CHF {1} per gruppo, divisi in parti uguali)
 # French gaps (web files have de and it)
 Not on its way yet: due to start at || Noch nicht unterwegs: Abfahrt planmässig um || Pas encore en route : départ prévu à || Non ancora in viaggio: partenza prevista alle
 leaves from this side of the road || fährt auf dieser Strassenseite ab || part de ce côté de la route || parte da questo lato della strada
@@ -157,5 +157,67 @@ from || ab || dès || da
 Arrive || Ankunft || Arrivée || Arrivo
 Then || Dann || Ensuite || Poi
 Satellite || Satellit || Satellite || Satellite
+"""
+
+    /** Vehicle explorer, coach position on the platform, departure reminders and walk alerts. */
+    const val VEHICLES: String = """
+# Vehicle explorer
+Trip details || Fahrtdetails || Détails du trajet || Dettagli della corsa
+Show line || Linie anzeigen || Afficher la ligne || Mostra la linea
+Follow vehicle || Fahrzeug mitverfolgen || Suivre le véhicule || Segui il veicolo
+Not on its way yet || Noch nicht unterwegs || Pas encore en route || Non ancora in viaggio
+Last stop observed || Letzter Halt erfasst || Dernier arrêt observé || Ultima fermata rilevata
+Congestion || Stau || Trafic dense || Traffico intenso
+First stop || Erster Halt || Premier arrêt || Prima fermata
+Last stop || Letzter Halt || Dernier arrêt || Ultima fermata
+Departure || Abfahrt || Départ || Partenza
+No matching lines nearby || Keine passenden Linien in der Nähe || Aucune ligne correspondante à proximité || Nessuna linea corrispondente nelle vicinanze
+Trip could not be loaded. || Die Fahrt konnte nicht geladen werden. || Le trajet n’a pas pu être chargé. || Impossibile caricare la corsa.
+# Your coach on the platform
+Show the train || Zug anzeigen || Afficher le train || Mostra il treno
+Your train · platform {1} || Dein Zug · Gleis {1} || Votre train · voie {1} || Il tuo treno · binario {1}
+Your coach: {1} || Dein Wagen: {1} || Votre voiture : {1} || La tua carrozza: {1}
+Sector {1} || Sektor {1} || Secteur {1} || Settore {1}
+Board in sector {1} || In Sektor {1} einsteigen || Montez dans le secteur {1} || Sali nel settore {1}
+Walk to sector {1} || Zu Sektor {1} gehen || Aller au secteur {1} || Andare al settore {1}
+Recommended || Empfohlen || Recommandé || Consigliato
+Bikes || Velos || Vélos || Bici
+Wheelchair space || Rollstuhlplatz || Place pour fauteuil roulant || Posto per sedia a rotelle
+I am here || Ich bin hier || Je suis ici || Sono qui
+Tap where you are to place yourself. || Tippe auf deinen Standort, um dich zu platzieren. || Touchez l’endroit où vous êtes pour vous placer. || Tocca dove ti trovi per posizionarti.
+Placed by the sectors; coach lengths are typical. || Nach den Sektoren platziert; die Wagenlängen sind typische Werte. || Placé d’après les secteurs ; les longueurs des voitures sont typiques. || Posizionato in base ai settori; le lunghezze delle carrozze sono tipiche.
+Drawn along the sectors: the track is not in the model here. || Entlang der Sektoren gezeichnet: Das Gleis ist hier nicht im Modell. || Dessiné le long des secteurs : la voie ne figure pas dans le modèle ici. || Disegnato lungo i settori: qui il binario non è nel modello.
+The coach order is known, not where the train stops on the platform. || Die Zugformation ist bekannt, nicht aber, wo der Zug am Perron hält. || La composition du train est connue, mais pas l’endroit où il s’arrête sur le quai. || La composizione del treno è nota, ma non dove si ferma lungo la banchina.
+Where the train stops on the platform is not known. || Wo der Zug am Perron hält, ist nicht bekannt. || On ne sait pas où le train s’arrête sur le quai. || Non si sa dove il treno si ferma lungo la banchina.
+The station's model has no sectors for this platform: the train is not drawn. || Das Bahnhofmodell hat für dieses Gleis keine Sektoren: Der Zug wird nicht gezeichnet. || Le modèle de la gare n’a pas de secteurs pour cette voie : le train n’est pas dessiné. || Il modello della stazione non ha settori per questo binario: il treno non viene disegnato.
+This platform is not in the station's model: the train is not drawn. || Dieses Gleis ist nicht im Bahnhofmodell: Der Zug wird nicht gezeichnet. || Cette voie ne figure pas dans le modèle de la gare : le train n’est pas dessiné. || Questo binario non è nel modello della stazione: il treno non viene disegnato.
+# Notifications (departure reminder, trip actions): kept here, same as the web dictionary, so a notification built
+# on a cold start, before the web dictionary has loaded, is not half English
+Departure reminders || Abfahrtserinnerungen || Rappels de départ || Promemoria di partenza
+Time to leave || Zeit zum Aufbrechen || C’est l’heure de partir || È ora di partire
+Your ride leaves soon || Deine Fahrt geht bald los || Votre départ approche || La tua corsa parte a breve
+Walk to {1} || Fussweg nach {1} || Marcher jusqu’à {1} || A piedi fino a {1}
+Leave now for {1} at {2} from {3} || Jetzt aufbrechen: {1} um {2} ab {3} || Partez maintenant : {1} à {2} depuis {3} || Parti ora: {1} alle {2} da {3}
+{1} at {2} from {3} || {1} um {2} ab {3} || {1} à {2} depuis {3} || {1} alle {2} da {3}
+Update route || Route aktualisieren || Actualiser l’itinéraire || Aggiorna percorso
+No || Nein || Non || No
+This connection is no longer available || Diese Verbindung ist nicht mehr verfügbar || Ce trajet n’est plus disponible || Questo viaggio non è più disponibile
+# Changes between rides (journey alerts from transfers/: shown whole with tr(alert.text))
+Then stops at {1} || Hält danach in {1} || S’arrête ensuite à {1} || Si ferma poi a {1}
+Walk to the station entrance || Fussweg zum Bahnhofeingang || Marcher jusqu’à l’entrée de la gare || A piedi fino all’ingresso della stazione
+Tight change || Knapper Umstieg || Correspondance serrée || Cambio stretto
+Not enough time for this change || Nicht genug Zeit für diesen Umstieg || Pas assez de temps pour cette correspondance || Tempo insufficiente per questo cambio
+Shorter than the official change time here || Kürzer als die offizielle Umsteigezeit hier || Plus court que le temps de correspondance officiel ici || Più breve del tempo di cambio ufficiale qui
+Platform changed. Check the station signs for the new walking route. || Gleisänderung. Beachte die Wegweiser im Bahnhof für den neuen Fussweg. || Changement de voie. Suivez la signalétique de la gare pour le nouveau trajet à pied. || Cambio di binario. Segui la segnaletica della stazione per il nuovo percorso a piedi.
+# "Station route: " + a fixed station notice (the only whole alerts that never carry station data)
+Station route: A closure affects this station walk. || Weg im Bahnhof: Eine Sperrung betrifft diesen Fussweg im Bahnhof. || Itinéraire en gare : une fermeture concerne ce trajet dans la gare. || Percorso in stazione: una chiusura riguarda questo percorso nella stazione.
+Station route: No wheelchair route confirmed in the station model. Check the suggested walk. || Weg im Bahnhof: Im Bahnhofmodell ist kein rollstuhlgängiger Weg bestätigt. Prüfe den vorgeschlagenen Fussweg. || Itinéraire en gare : aucun itinéraire accessible en fauteuil roulant n’est confirmé dans le modèle de la gare. Vérifiez le trajet proposé. || Percorso in stazione: nessun percorso per sedia a rotelle è confermato nel modello della stazione. Controlla il percorso suggerito.
+Station route: No step-free route confirmed in the station model. Check the suggested walk. || Weg im Bahnhof: Im Bahnhofmodell ist kein stufenloser Weg bestätigt. Prüfe den vorgeschlagenen Fussweg. || Itinéraire en gare : aucun itinéraire sans marches n’est confirmé dans le modèle de la gare. Vérifiez le trajet proposé. || Percorso in stazione: nessun percorso senza gradini è confermato nel modello della stazione. Controlla il percorso suggerito.
+Station route: The station model has no route without escalators. Check the suggested walk. || Weg im Bahnhof: Das Bahnhofmodell hat keinen Weg ohne Rolltreppen. Prüfe den vorgeschlagenen Fussweg. || Itinéraire en gare : le modèle de la gare n’a pas d’itinéraire sans escalators. Vérifiez le trajet proposé. || Percorso in stazione: il modello della stazione non ha percorsi senza scale mobili. Controlla il percorso suggerito.
+Station route: The exact platform sector is not mapped. Allow extra time on the platform. || Weg im Bahnhof: Der genaue Gleissektor ist nicht erfasst. Rechne mit etwas mehr Zeit am Perron. || Itinéraire en gare : le secteur exact du quai n’est pas cartographié. Prévoyez plus de temps sur le quai. || Percorso in stazione: il settore esatto del binario non è mappato. Prevedi più tempo sulla banchina.
+# Walk and boarding alerts
+Part of this walk is closed || Ein Teil dieses Fusswegs ist gesperrt || Une partie de ce trajet à pied est fermée || Una parte di questo percorso a piedi è chiusa
+Step-free access could not be confirmed || Stufenloser Zugang konnte nicht bestätigt werden || L’accès sans marches n’a pas pu être confirmé || Non è stato possibile confermare l’accesso senza gradini
+Step-free boarding not confirmed || Stufenloser Einstieg nicht bestätigt || Embarquement sans marches non confirmé || Salita senza gradini non confermata
 """
 }

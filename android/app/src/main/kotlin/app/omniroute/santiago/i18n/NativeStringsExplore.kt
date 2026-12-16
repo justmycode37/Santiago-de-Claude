@@ -29,7 +29,7 @@ Pictures stay on your phone. || Bilder bleiben auf deinem Telefon. || Les images
 Point the camera at a stop sign or vehicle display. Pictures stay on your phone. || Kamera auf eine Haltestellentafel oder eine Fahrzeuganzeige richten. Bilder bleiben auf deinem Telefon. || Dirigez la caméra vers un panneau d’arrêt ou un écran de véhicule. Les images restent sur votre téléphone. || Punta la fotocamera su un cartello di fermata o sul display di un veicolo. Le immagini restano sul tuo telefono.
 Read vehicle displays || Fahrzeuganzeigen lesen || Lire les écrans des véhicules || Leggi i display dei veicoli
 Reduce motion || Weniger Bewegung || Réduire les animations || Riduci i movimenti
-Save last {1} s || Letzte {1} s speichern || Enregistrer les {1} dernières s || Salva gli ultimi {1} s
+Save last {1} s || Letzte {1} s speichern || Enregistrer les {1} dernières s || Salva ultimi {1} s
 Timings, boxes and label decisions only. Pictures, text and locations stay out of the file. || Nur Zeitwerte, Rahmen und Beschriftungsentscheide. Bilder, Texte und Standorte sind nicht in der Datei. || Uniquement les durées, les cadres et les décisions d’étiquetage. Images, textes et positions ne figurent pas dans le fichier. || Solo tempi, riquadri e decisioni sulle etichette. Immagini, testi e posizioni restano fuori dal file.
 Try again or open Scan in the web version. || Erneut versuchen oder den Scan in der Webversion öffnen. || Réessayez ou ouvrez le scan dans la version web. || Riprova o apri la scansione nella versione web.
 No camera readings yet || Noch keine Kameraerkennung || Aucune lecture de la caméra pour l’instant || Nessuna lettura della fotocamera finora
@@ -225,5 +225,44 @@ away || entfernt || de distance || di distanza
 lift || Bahn || remontée || impianto
 of runs || Pisten || de pistes || di piste
 of trails || Trails || de sentiers || di sentieri
+"""
+
+    /** 3D terrain view, opening hours and place photos. */
+    const val TERRAIN: String = """
+# 3D terrain
+3D terrain view. Drag to move, pinch to zoom, twist to turn, drag two fingers up or down to tilt. || 3D-Geländeansicht. Zum Verschieben ziehen, zum Zoomen die Finger zusammenziehen, zum Drehen mit zwei Fingern drehen, zum Neigen zwei Finger nach oben oder unten ziehen. || Vue 3D du terrain. Faites glisser pour déplacer, pincez pour zoomer, tournez pour pivoter, faites glisser deux doigts vers le haut ou le bas pour incliner. || Vista 3D del terreno. Trascina per spostare, pizzica per lo zoom, ruota per girare, trascina due dita in su o in giù per inclinare.
+3D view needs OpenGL ES {1}, which this device does not offer. || Die 3D-Ansicht braucht OpenGL ES {1}, das dieses Gerät nicht bietet. || La vue 3D nécessite OpenGL ES {1}, que cet appareil ne prend pas en charge. || La vista 3D richiede OpenGL ES {1}, che questo dispositivo non supporta.
+The 3D terrain view could not start. || Die 3D-Geländeansicht konnte nicht starten. || La vue 3D du terrain n’a pas pu démarrer. || Impossibile avviare la vista 3D del terreno.
+Loading terrain… || Gelände wird geladen… || Chargement du terrain… || Caricamento del terreno…
+Some tiles could not be loaded. || Einige Kacheln konnten nicht geladen werden. || Certaines tuiles n’ont pas pu être chargées. || Alcuni riquadri non sono stati caricati.
+No elevation data here. || Hier gibt es keine Höhendaten. || Aucune donnée d’altitude ici. || Nessun dato altimetrico qui.
+Back to map || Zurück zur Karte || Retour à la carte || Torna alla mappa
+Show the map || Karte zeigen || Afficher la carte || Mostra la mappa
+Show satellite images || Satellitenbilder zeigen || Afficher les images satellite || Mostra le immagini satellitari
+National map || Landeskarte || Carte nationale || Carta nazionale
+SWISSIMAGE aerial images || SWISSIMAGE-Luftbilder || Images aériennes SWISSIMAGE || Immagini aeree SWISSIMAGE
+Show my position || Meinen Standort zeigen || Afficher ma position || Mostra la mia posizione
+Your position || Dein Standort || Votre position || La tua posizione
+You || Du || Vous || Tu
+Show the whole route || Ganze Route zeigen || Afficher tout l’itinéraire || Mostra tutto il percorso
+Orbit || Umkreisen || Tourner autour || Orbita
+Stop orbiting || Umkreisen stoppen || Arrêter de tourner autour || Ferma l’orbita
+Turn to north || Nach Norden drehen || Orienter vers le nord || Orienta a nord
+Tilt || Neigung || Inclinaison || Inclinazione
+Tilt more || Stärker neigen || Incliner davantage || Inclina di più
+Tilt less || Weniger neigen || Incliner moins || Inclina di meno
+Heading || Richtung || Cap || Direzione
+Ground at centre || Höhe in der Mitte || Altitude au centre || Altitudine al centro
+Lowest || Tiefster Punkt || Point le plus bas || Punto più basso
+Highest || Höchster Punkt || Point le plus haut || Punto più alto
+Could not load that route from swisstopo. || Diese Route konnte nicht von swisstopo geladen werden. || Impossible de charger cet itinéraire depuis swisstopo. || Impossibile caricare questo percorso da swisstopo.
+# Opening hours and place photos ("Closes tomorrow 08:00")
+Opens || Öffnet || Ouvre || Apre
+Closes || Schliesst || Ferme || Chiude
+tomorrow || morgen || demain || domani
+Show the week || Woche anzeigen || Afficher la semaine || Mostra la settimana
+Hide the week || Woche ausblenden || Masquer la semaine || Nascondi la settimana
+Show photo || Foto anzeigen || Afficher la photo || Mostra la foto
+Show logo || Logo anzeigen || Afficher le logo || Mostra il logo
 """
 }

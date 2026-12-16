@@ -1,7 +1,8 @@
 // Audit: which static English UI strings in the native Kotlin app have no German / French / Italian text?
 //
 //   node android/tools/audit-native-i18n.mjs            report, grouped by screen (common screens first)
-//   node android/tools/audit-native-i18n.mjs --strict   exit 1 if any literal has no entry or a placeholder mismatch
+//   node android/tools/audit-native-i18n.mjs --strict   exit 1 if any literal has no entry, or a native row is malformed,
+//                                                       loses a placeholder or differs from the web dictionary
 //   node android/tools/audit-native-i18n.mjs --json     machine-readable output
 //
 // Sources of translations, in the order the app applies them (first match wins in the app; here: covered if any has it):
@@ -13,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractKotlinTranslationLiterals } from './translation-keys.mjs';
+import { extractKotlinLiteralsFromSources } from './translation-keys.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const kotlinRoot = path.join(root, 'android/app/src/main/kotlin');
@@ -32,6 +33,10 @@ const walk = (dir, out = []) => {
   }
   return out;
 };
+// Names that `tr(...)` passes through but that read the same in every language: operators, stops and lines in the
+// demo. They are never added to a native table (no translation noise); the audit does not count them as missing.
+const KEEP_AS_IS = new Set(['OeBB', 'RhB', 'Bern, Bahnhof', 'Hirschengraben', 'Tram 9', 'Santiago']);
+
 const rel = file => path.relative(path.join(kotlinRoot, 'app/omniroute/santiago'), file).replaceAll('\\', '/');
 const placeholders = text => (text.match(/\{\d+\}/g) || []).sort().join('');
 
@@ -75,23 +80,31 @@ for (const file of fs.readdirSync(i18nDir).filter(name => /^NativeStrings.*\.kt$
     LANGS.forEach((lang, i) => {
       if (placeholders(english) !== placeholders(translated[i])) problems.push(where + ' placeholder mismatch (' + lang + '): ' + english);
       if (lang === 'de' && /ß/.test(translated[i])) problems.push(where + ' uses ß (Swiss German writes ss): ' + english);
+      // The web dictionary replaces a native entry once it has loaded: a different text would change on screen.
+      if (dictionaries[lang].has(english) && dictionaries[lang].get(english) !== translated[i]) {
+        problems.push(where + ' differs from the web dictionary (' + lang + '): ' + english);
+      }
       if (!dictionaries[lang].has(english)) dictionaries[lang].set(english, translated[i]);
     });
   });
 }
 
 // Literals from the Kotlin sources (everything but the i18n package itself).
+// Wrappers (`DockItem(icon, "Resume")`) and translated enum fields are derived across all sources, as for the allowlist.
 const literalFiles = new Map();
-for (const file of walk(kotlinRoot)) {
-  if (file.startsWith(i18nDir)) continue;
-  for (const literal of extractKotlinTranslationLiterals(fs.readFileSync(file, 'utf8'))) {
+const sourceFiles = walk(kotlinRoot).filter(file => !file.startsWith(i18nDir));
+const perFile = extractKotlinLiteralsFromSources(sourceFiles.map(file => fs.readFileSync(file, 'utf8')));
+sourceFiles.forEach((file, index) => {
+  for (const literal of perFile[index]) {
+    if (KEEP_AS_IS.has(literal)) continue;
     if (!literalFiles.has(literal)) literalFiles.set(literal, new Set());
     literalFiles.get(literal).add(rel(file));
   }
-}
+});
 
 // A literal is covered by an exact entry or by its number-masked template (`In 40 m` -> `In {1} m`).
-const mask = text => text.replace(/(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d}])/gu, '{1}');
+// Numbered like TranslateRules.maskNumbers: `Step 2 of 7` -> `Step {1} of {2}`.
+const mask = text => { let n = 0; return text.replace(/(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d}])/gu, () => '{' + ++n + '}'); };
 const covered = (lang, key) => dictionaries[lang].has(key) || dictionaries[lang].has(mask(key));
 
 const priorityOf = file => {

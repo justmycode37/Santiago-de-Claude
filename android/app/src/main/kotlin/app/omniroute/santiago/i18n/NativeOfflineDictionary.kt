@@ -14,6 +14,9 @@ internal object NativeOfflineDictionary {
         NativeStringsTransit.RECENT,
         NativeStringsExplore.CAMERA_AND_COMMUNITY,
         NativeStringsExplore.OUTDOORS,
+        NativeStringsCore.INTRO,
+        NativeStringsTransit.VEHICLES,
+        NativeStringsExplore.TERRAIN,
     )
 
     data class Row(val english: String, val de: String, val fr: String, val it: String) {

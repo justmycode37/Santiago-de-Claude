@@ -1,0 +1,493 @@
+package app.omniroute.santiago.terrain
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.GLUtils
+import android.os.SystemClock
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.atomic.AtomicInteger
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.max
+
+private const val TAG = "TerrainView"
+
+/** What the screen shows besides the picture: loading progress and the camera actually drawn. */
+internal data class TerrainFrameInfo(
+    val camera: TerrainCamera? = null,
+    val widthPx: Int = 0,
+    val heightPx: Int = 0,
+    val loading: Int = 0,
+    val failed: Int = 0,
+    val drawnTiles: Int = 0,
+    val wantedTiles: Int = 0,
+    val noElevation: Boolean = false,
+)
+
+/**
+ * Shared state between the screen (main thread), the GL thread and the tile downloads. The
+ * [frame] origin is fixed for the screen's life so float precision stays good across a canton.
+ */
+internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: Boolean) {
+    @Volatile var lowMemory = lowMemory
+        private set
+    @Volatile var camera: TerrainCamera = TerrainCamera(0.0, 0.0, 0.0, 12.0, 60.0, 0.0)
+    @Volatile var satellite = false
+    @Volatile var density = 1f
+    @Volatile var paths: List<TerrainPath> = emptyList()
+        set(value) { field = value; pathsVersion.incrementAndGet() }
+    @Volatile var requestRender: () -> Unit = {}
+
+    val pathsVersion = AtomicInteger()
+    val demVersion = AtomicInteger()
+    val retryVersion = AtomicInteger()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val net = TerrainNet(context.applicationContext.cacheDir, if (lowMemory) 16L shl 20 else 48L shl 20)
+
+    val elevation = TileLoader(
+        scope, parallel = 3, capacity = if (lowMemory) 16 else 40,
+        fetch = net::fetch,
+        decode = { key, bytes -> TerrainDecode.elevation(key, bytes, if (this.lowMemory) 128 else 256) },
+        onChange = { demVersion.incrementAndGet(); requestRender() },
+    )
+    val imagery = TileLoader<Bitmap>(
+        scope, parallel = 5, capacity = if (lowMemory) 10 else 24,
+        fetch = net::fetch,
+        decode = { _, bytes -> TerrainDecode.imagery(bytes) },
+        onEvict = { it.recycle() },
+        onChange = { requestRender() },
+    )
+    val heights = HeightField(frame) { elevation.get(TileKey(TerrainLayer.ELEVATION, it)) }
+
+    private val _info = MutableStateFlow(TerrainFrameInfo())
+    val info: StateFlow<TerrainFrameInfo> = _info
+    fun publish(value: TerrainFrameInfo) { _info.value = value }
+
+    val radius get() = if (lowMemory) 2 else 3
+    val grid get() = if (lowMemory) 16 else 32
+    val imageryMaxZoom get() = if (lowMemory) 16 else 18
+    val gpuTileCap get() = if (lowMemory) 30 else 64
+
+    /** On memory pressure: fewer, coarser tiles from now on. */
+    fun reduce() {
+        lowMemory = true
+        elevation.resize(16)
+        imagery.resize(8)
+        requestRender()
+    }
+
+    fun retry() {
+        retryVersion.incrementAndGet()
+        elevation.retryFailed()
+        imagery.retryFailed()
+    }
+
+    fun close() {
+        requestRender = {}
+        elevation.close()
+        imagery.close()
+        scope.cancel()
+        net.close()
+    }
+}
+
+internal object AndroidShaderApi : ShaderApi {
+    override fun createShader(type: Int) = GLES20.glCreateShader(type)
+    override fun shaderSource(shader: Int, source: String) = GLES20.glShaderSource(shader, source)
+    override fun compileShader(shader: Int) = GLES20.glCompileShader(shader)
+    override fun compiled(shader: Int): Boolean {
+        val s = IntArray(1)
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, s, 0)
+        return s[0] != 0
+    }
+    override fun shaderLog(shader: Int): String = GLES20.glGetShaderInfoLog(shader).orEmpty()
+    override fun deleteShader(shader: Int) = GLES20.glDeleteShader(shader)
+    override fun createProgram() = GLES20.glCreateProgram()
+    override fun attachShader(program: Int, shader: Int) = GLES20.glAttachShader(program, shader)
+    override fun bindAttribute(program: Int, index: Int, name: String) = GLES20.glBindAttribLocation(program, index, name)
+    override fun linkProgram(program: Int) = GLES20.glLinkProgram(program)
+    override fun linked(program: Int): Boolean {
+        val s = IntArray(1)
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, s, 0)
+        return s[0] != 0
+    }
+    override fun programLog(program: Int): String = GLES20.glGetProgramInfoLog(program).orEmpty()
+    override fun deleteProgram(program: Int) = GLES20.glDeleteProgram(program)
+}
+
+private class GpuTile(val key: TileKey) {
+    var texture = 0
+    var gray = false
+    var vbo = 0
+    var demZoom = -1
+    var lastUsed = 0L
+}
+
+private class LineDraw(val first: Int, val count: Int, val color: Int, val dashed: Boolean, val widthDp: Float)
+
+/** Draws the scene with OpenGL ES 2. Runs on the GL thread; [onError] is called from it. */
+internal class TerrainRenderer(private val scene: TerrainScene, private val onError: (String) -> Unit) : GLSurfaceView.Renderer {
+    private var terrainProgram = 0
+    private var lineProgram = 0
+    private var failed = false
+    private var width = 1
+    private var height = 1
+    private val tiles = HashMap<TileKey, GpuTile>()
+    private var grayTexture = 0
+    private var ibo = 0
+    private var iboGrid = -1
+    private var iboCount = 0
+    private var lineVbo = 0
+    private var lines: List<LineDraw> = emptyList()
+    private var linePaths = -1
+    private var lineDem = -1
+    private var lineBuiltAt = 0L
+    private var groundZ = Double.NaN
+    private var frameCount = 0L
+    private var retrySeen = 0
+    private val matrix = FloatArray(16)
+    private var uTerrain = IntArray(0)
+    private var uLine = IntArray(0)
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        // A new context: every handle of the old one is gone. CPU-side data stays.
+        tiles.clear()
+        grayTexture = 0; ibo = 0; iboGrid = -1; lineVbo = 0; linePaths = -1; lineDem = -1
+        failed = false
+        terrainProgram = program(TerrainShaders.TERRAIN_VERTEX, TerrainShaders.TERRAIN_FRAGMENT, listOf("aPos", "aUv", "aNormal"))
+        lineProgram = program(TerrainShaders.LINE_VERTEX, TerrainShaders.LINE_FRAGMENT, listOf("aPos", "aDir", "aSide", "aDist"))
+        if (failed) return
+        uTerrain = intArrayOf(
+            loc(terrainProgram, "uMvp"), loc(terrainProgram, "uFogCenter"), loc(terrainProgram, "uFogRange"),
+            loc(terrainProgram, "uLight"), loc(terrainProgram, "uShade"), loc(terrainProgram, "uTex"), loc(terrainProgram, "uSky"),
+        )
+        uLine = intArrayOf(
+            loc(lineProgram, "uMvp"), loc(lineProgram, "uHalfWidth"), loc(lineProgram, "uLift"),
+            loc(lineProgram, "uColor"), loc(lineProgram, "uDash"),
+        )
+        grayTexture = solidTexture(0xFFB9BBB6.toInt())
+    }
+
+    private fun loc(program: Int, name: String) = GLES20.glGetUniformLocation(program, name)
+
+    private fun program(vs: String, fs: String, attrs: List<String>): Int {
+        if (failed) return 0
+        return when (val r = ProgramBuilder.build(AndroidShaderApi, vs, fs, attrs)) {
+            is ProgramResult.Ok -> r.program
+            is ProgramResult.Error -> {
+                failed = true
+                Log.w(TAG, "Shader ${r.stage}: ${r.log}")
+                onError("3D view unavailable on this device (${r.stage} shader: ${r.log})")
+                0
+            }
+        }
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
+        width = max(1, w)
+        height = max(1, h)
+        GLES20.glViewport(0, 0, width, height)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        val sky = 0xFFDCE6EF.toInt()
+        GLES20.glClearColor(((sky shr 16) and 255) / 255f, ((sky shr 8) and 255) / 255f, (sky and 255) / 255f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        if (failed) return
+        try {
+            draw(sky)
+        } catch (e: RuntimeException) {
+            failed = true
+            Log.w(TAG, "Terrain frame failed", e)
+            onError("3D view stopped: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    private fun draw(sky: Int) {
+        frameCount++
+        val retry = scene.retryVersion.get()
+        if (retry != retrySeen) {
+            retrySeen = retry
+            tiles.values.forEach { if (it.gray) { it.texture = 0; it.gray = false } }
+        }
+        val density = scene.density
+        val hDp = height / density.toDouble()
+        val layer = if (scene.satellite) TerrainLayer.PHOTO else TerrainLayer.MAP
+        val other = if (scene.satellite) TerrainLayer.MAP else TerrainLayer.PHOTO
+        val requested = scene.camera
+        val zi = TerrainScale.imageryZoom(requested.zoom, scene.imageryMaxZoom)
+        val zd = TerrainScale.demZoom(zi)
+        val heights = scene.heights
+        val frame = scene.frame
+
+        // Orbit around the real ground under the target, easing so the view does not jump as finer heights arrive.
+        val ground = heights.worldZ(requested.targetX, requested.targetY, zd)
+        var animating = false
+        if (ground != null) {
+            groundZ = if (groundZ.isNaN()) ground else TerrainScale.ease(groundZ, ground, 0.35)
+            if (abs(groundZ - ground) > 0.5) animating = true else groundZ = ground
+        }
+        val cam = requested.copy(targetZ = if (groundZ.isNaN()) 0.0 else groundZ)
+            .clearOfGround(hDp) { x, y -> heights.worldZ(x, y, zd) }
+
+        val wantedTiles = TileMath.around(frame, cam.targetX, cam.targetY, zi, scene.radius, cam.bearingDeg, cam.pitchDeg)
+        val keys = wantedTiles.map { TileKey(layer, it) }
+        val coarse = wantedTiles.map { TileKey(TerrainLayer.ELEVATION, it.parent(max(0, zd - 3))) }.distinct()
+        val fine = wantedTiles.map { TileKey(TerrainLayer.ELEVATION, it.parent(zd)) }.distinct()
+        scene.elevation.want(coarse + fine)
+        scene.imagery.want(keys.filter { tiles[it]?.texture?.let { t -> t == 0 } ?: true })
+
+        // Uploads and mesh builds are budgeted per frame to keep gestures smooth.
+        var uploads = if (scene.lowMemory) 2 else 4
+        var meshes = if (scene.lowMemory) 3 else 6
+        var pending = false
+        val grid = scene.grid
+        // Before any mesh is built: a new grid size invalidates the old meshes.
+        ensureIndices(grid)
+        for (key in keys) {
+            val t = tiles.getOrPut(key) { GpuTile(key) }
+            t.lastUsed = frameCount
+            if (t.texture == 0) {
+                if (uploads > 0) {
+                    val bitmap = scene.imagery.take(key)
+                    if (bitmap != null) {
+                        t.texture = upload(bitmap)
+                        t.gray = false
+                        uploads--
+                    } else if (scene.imagery.isAbsent(key) || scene.imagery.isFailed(key)) {
+                        t.texture = grayTexture
+                        t.gray = true
+                    }
+                } else pending = true
+            }
+            val best = (zd downTo max(0, zd - 5)).firstOrNull { z ->
+                scene.elevation.get(TileKey(TerrainLayer.ELEVATION, key.tile.parent(minOf(z, key.tile.z)))) != null
+            }
+            if (best != null && best > t.demZoom) {
+                if (meshes > 0) {
+                    meshes--
+                    val data = TileMesh.build(frame, key.tile, grid) { x, y -> heights.metres(x, y, best) }
+                    if (data != null) {
+                        t.vbo = buffer(t.vbo, data)
+                        t.demZoom = best
+                    }
+                } else pending = true
+            }
+        }
+
+        val mvp = cam.viewProjection(width, height, density)
+        for (i in 0..15) matrix[i] = mvp[i].toFloat()
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glUseProgram(terrainProgram)
+        GLES20.glUniformMatrix4fv(uTerrain[0], 1, false, matrix, 0)
+        val (fx, fy) = TileMath.squareCenter(cam.targetX, cam.targetY, zi, scene.radius, cam.bearingDeg, cam.pitchDeg)
+        val tileSize = TileMath.size(zi)
+        GLES20.glUniform2f(uTerrain[1], (fx).toFloat(), (fy).toFloat())
+        GLES20.glUniform2f(uTerrain[2], (tileSize * (scene.radius - 0.4)).toFloat(), (tileSize * (scene.radius + 0.5)).toFloat())
+        GLES20.glUniform3f(uTerrain[3], -0.45f, 0.55f, 0.70f)
+        GLES20.glUniform1f(uTerrain[4], if (scene.satellite) 0.25f else 0.6f)
+        GLES20.glUniform1i(uTerrain[5], 0)
+        GLES20.glUniform3f(uTerrain[6], ((sky shr 16) and 255) / 255f, ((sky shr 8) and 255) / 255f, (sky and 255) / 255f)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
+        var drawn = 0
+        for (key in keys) {
+            val t = tiles[key] ?: continue
+            if (t.vbo == 0) continue
+            var texture = t.texture
+            if (texture == 0 || t.gray) {
+                // While the chosen layer loads, the other layer's picture of the same tile is better than grey.
+                tiles[key.copy(layer = other)]?.takeIf { it.texture != 0 && !it.gray }?.let { texture = it.texture }
+            }
+            if (texture == 0) continue
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, t.vbo)
+            val stride = TileMesh.STRIDE * 4
+            GLES20.glEnableVertexAttribArray(0)
+            GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, stride, 0)
+            GLES20.glEnableVertexAttribArray(1)
+            GLES20.glVertexAttribPointer(1, 2, GLES20.GL_FLOAT, false, stride, 12)
+            GLES20.glEnableVertexAttribArray(2)
+            GLES20.glVertexAttribPointer(2, 3, GLES20.GL_FLOAT, false, stride, 20)
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, iboCount, GLES20.GL_UNSIGNED_SHORT, 0)
+            drawn++
+        }
+        GLES20.glDisableVertexAttribArray(2)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+
+        drawLines(cam, zd)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        evict(keys.toHashSet())
+        if (GLES20.glGetError() == GLES20.GL_OUT_OF_MEMORY) scene.reduce()
+
+        val st = scene.imagery.status()
+        val ds = scene.elevation.status()
+        scene.publish(TerrainFrameInfo(
+            camera = cam, widthPx = width, heightPx = height,
+            loading = st.loading + ds.loading, failed = st.failed + ds.failed,
+            drawnTiles = drawn, wantedTiles = keys.size,
+            noElevation = ds.loading == 0 && drawn == 0 && ground == null,
+        ))
+        if (pending || animating) scene.requestRender()
+    }
+
+    private fun drawLines(cam: TerrainCamera, zd: Int) {
+        val paths = scene.paths
+        val pv = scene.pathsVersion.get()
+        val dv = scene.demVersion.get()
+        val now = SystemClock.uptimeMillis()
+        if (pv != linePaths || (dv != lineDem && now - lineBuiltAt > 400)) {
+            rebuildLines(paths, zd)
+            linePaths = pv
+            lineDem = dv
+            lineBuiltAt = now
+        } else if (dv != lineDem) scene.requestRender()
+        if (lines.isEmpty() || lineVbo == 0) return
+        GLES20.glUseProgram(lineProgram)
+        GLES20.glUniformMatrix4fv(uLine[0], 1, false, matrix, 0)
+        val perDp = cam.unitsPerDp
+        GLES20.glUniform1f(uLine[2], (perDp * 1.5 + 1.0).toFloat())
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, lineVbo)
+        val stride = RIBBON_STRIDE * 4
+        GLES20.glEnableVertexAttribArray(0)
+        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, stride, 0)
+        GLES20.glEnableVertexAttribArray(1)
+        GLES20.glVertexAttribPointer(1, 2, GLES20.GL_FLOAT, false, stride, 12)
+        GLES20.glEnableVertexAttribArray(2)
+        GLES20.glVertexAttribPointer(2, 1, GLES20.GL_FLOAT, false, stride, 20)
+        GLES20.glEnableVertexAttribArray(3)
+        GLES20.glVertexAttribPointer(3, 1, GLES20.GL_FLOAT, false, stride, 24)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDepthMask(false)
+        // Hidden behind a ridge: faint. In sight: a white casing, then the colour.
+        for (pass in 0..2) {
+            GLES20.glDepthFunc(if (pass == 0) GLES20.GL_GREATER else GLES20.GL_LEQUAL)
+            for (l in lines) {
+                val casing = pass == 1
+                val width = if (casing) l.widthDp + 3f else l.widthDp
+                GLES20.glUniform1f(uLine[1], (width / 2.0 * perDp).toFloat())
+                val c = l.color
+                val alpha = when (pass) { 0 -> 0.3f; 1 -> 0.9f; else -> ((c ushr 24) and 255) / 255f }
+                if (casing) GLES20.glUniform4f(uLine[3], 1f, 1f, 1f, alpha)
+                else GLES20.glUniform4f(uLine[3], ((c shr 16) and 255) / 255f, ((c shr 8) and 255) / 255f, (c and 255) / 255f, alpha)
+                GLES20.glUniform1f(uLine[4], if (l.dashed && !casing) (perDp * 14).toFloat() else 0f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, l.first, l.count)
+            }
+        }
+        GLES20.glDepthMask(true)
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisableVertexAttribArray(2)
+        GLES20.glDisableVertexAttribArray(3)
+    }
+
+    private fun rebuildLines(paths: List<TerrainPath>, zd: Int) {
+        val frame = scene.frame
+        val heights = scene.heights
+        // About two elevation pixels a step, so a line bends with the valleys it crosses.
+        val step = TileMath.size(zd) / 256.0 * 2.0
+        val budgets = Drape.budgets(paths.map { TerrainRoutes.length(it) * Mercator.stretch(it.lats[0]) / step })
+        val chunks = ArrayList<FloatArray>()
+        val draws = ArrayList<LineDraw>()
+        var offset = 0
+        paths.forEachIndexed { i, p ->
+            val world = Drape.densify(frame, p, step, budgets[i].coerceAtMost(MAX_DRAPED_POINTS))
+            val (data, strips) = Drape.ribbon(world) { x, y -> heights.metres(x, y, 13, 13)?.let { h -> frame.z(h, y) } }
+            if (strips.isEmpty()) return@forEachIndexed
+            chunks += data
+            for (s in strips) draws += LineDraw(offset + s[0], s[1], p.color, p.dashed, p.widthDp)
+            offset += data.size / RIBBON_STRIDE
+        }
+        // Walks first, then rides and trails on top.
+        lines = draws.sortedBy { if (it.widthDp < 5f) 0 else 1 }
+        if (offset == 0) { lines = emptyList(); return }
+        val all = FloatArray(offset * RIBBON_STRIDE)
+        var o = 0
+        for (c in chunks) { c.copyInto(all, o); o += c.size }
+        lineVbo = buffer(lineVbo, all)
+    }
+
+    private fun evict(wanted: Set<TileKey>) {
+        val cap = scene.gpuTileCap
+        if (tiles.size <= cap) return
+        val victims = tiles.values.filter { it.key !in wanted }.sortedBy { it.lastUsed }.take(tiles.size - cap)
+        for (t in victims) {
+            if (t.texture != 0 && !t.gray) GLES20.glDeleteTextures(1, intArrayOf(t.texture), 0)
+            if (t.vbo != 0) GLES20.glDeleteBuffers(1, intArrayOf(t.vbo), 0)
+            tiles.remove(t.key)
+        }
+    }
+
+    private fun ensureIndices(grid: Int) {
+        if (iboGrid == grid && ibo != 0) return
+        val idx = TileMesh.indices(grid)
+        val buf = ByteBuffer.allocateDirect(idx.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer().put(idx)
+        buf.position(0)
+        if (ibo == 0) ibo = gen { GLES20.glGenBuffers(1, it, 0) }
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
+        GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, idx.size * 2, buf, GLES20.GL_STATIC_DRAW)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+        // Meshes of the old grid size no longer match these indices.
+        if (iboGrid != -1) tiles.values.forEach { it.demZoom = -1 }
+        iboGrid = grid
+        iboCount = idx.size
+    }
+
+    private fun buffer(existing: Int, data: FloatArray): Int {
+        val fb: FloatBuffer = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(data)
+        fb.position(0)
+        val id = if (existing != 0) existing else gen { GLES20.glGenBuffers(1, it, 0) }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, id)
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.size * 4, fb, GLES20.GL_STATIC_DRAW)
+        return id
+    }
+
+    private fun upload(bitmap: Bitmap): Int {
+        val id = gen { GLES20.glGenTextures(1, it, 0) }
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        try {
+            if (!bitmap.isRecycled) GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+        } finally {
+            bitmap.recycle()
+        }
+        return id
+    }
+
+    private fun solidTexture(argb: Int): Int {
+        val id = gen { GLES20.glGenTextures(1, it, 0) }
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
+        val px = ByteBuffer.allocateDirect(4).put(byteArrayOf((argb shr 16).toByte(), (argb shr 8).toByte(), argb.toByte(), -1))
+        px.position(0)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, px)
+        return id
+    }
+
+    private inline fun gen(block: (IntArray) -> Unit): Int {
+        val a = IntArray(1)
+        block(a)
+        return a[0]
+    }
+}
