@@ -10,7 +10,26 @@ package app.omniroute.santiago.terrain
 // or version) throws DracoUnsupported, and the cell is left out: nothing is guessed.
 
 /** The stream uses something this decoder does not read; the cell is left out. */
-internal class DracoUnsupported(message: String) : Exception(message)
+internal open class DracoUnsupported(message: String) : Exception(message)
+
+/** The mesh holds more faces than the caller allows: refused before anything of that size is allocated. */
+internal class DracoTooLarge(message: String) : DracoUnsupported(message)
+
+/** Plausibility bounds, checked before any array of that size is made (BuildingDraco.decode). */
+internal object DracoLimits {
+    /** Faces of one mesh at most (the default `maxFaces`). */
+    const val MAX_FACES = 2_000_000
+    /** Faces per byte of the stream at most, plus [FACES_SLACK]: a few bytes cannot claim millions of faces. The real
+     * cells hold well under one face a byte (BuildingTilesTest); this leaves a wide margin. */
+    const val FACES_PER_BYTE = 64L
+    const val FACES_SLACK = 4096L
+    /** Entries of an rANS probability table at most (and at most 64 a byte left, as Draco itself checks). */
+    const val MAX_TABLE_SYMBOLS = 1 shl 20
+    /** Bits of one tagged value at most. */
+    const val MAX_TAG_BITS = 32
+    /** How often (faces, symbols, values) the decoder calls `check`. */
+    const val CHECK_EVERY = 4096
+}
 
 /** A decoded Draco mesh: positions (x, y, z as the glTF has them) and three corner indices a triangle. */
 internal class DracoMesh(val positions: FloatArray, val indices: IntArray) {
@@ -99,7 +118,10 @@ private class RAnsSymbols(buf: DracoBuffer, uniqueSymbolsBits: Int) {
     private val precisionBits = ((3 * uniqueSymbolsBits) / 2).coerceIn(12, 20)
     private val precision = 1 shl precisionBits
     private val base = precision.toLong() * 4
-    val numSymbols = buf.varInt()
+    val numSymbols = buf.varInt().also {
+        // Each table entry takes a byte, a run byte covers 64 (Draco's own check), and no more than MAX_TABLE_SYMBOLS.
+        if (it > DracoLimits.MAX_TABLE_SYMBOLS || it.toLong() > 64L * buf.remaining()) throw DracoUnsupported("rans table size")
+    }
     private val probs = IntArray(numSymbols)
     private val cums = IntArray(numSymbols)
     private val lut = IntArray(precision)
@@ -161,8 +183,9 @@ private class RAnsSymbols(buf: DracoBuffer, uniqueSymbolsBits: Int) {
 }
 
 /** Draco's DecodeSymbols: `count` unsigned values, tagged or raw. */
-private fun decodeSymbols(buf: DracoBuffer, count: Int, components: Int, out: IntArray) {
+private fun decodeSymbols(buf: DracoBuffer, count: Int, components: Int, out: IntArray, check: () -> Unit) {
     if (count == 0) return
+    if (count > out.size || components < 1) throw DracoUnsupported("symbol count")
     when (buf.u8()) {
         0 -> { // tagged
             val tags = RAnsSymbols(buf, 5)
@@ -173,7 +196,9 @@ private fun decodeSymbols(buf: DracoBuffer, count: Int, components: Int, out: In
             var i = 0
             while (i < count) {
                 val len = tags.next()
+                if (len > DracoLimits.MAX_TAG_BITS) throw DracoUnsupported("tag bits")
                 for (j in 0 until components) { if (at < count) out[at++] = bits.get(len) }
+                if ((i / components) % DracoLimits.CHECK_EVERY == 0) check()
                 i += components
             }
             buf.advance(bits.bytesUsed())
@@ -184,7 +209,7 @@ private fun decodeSymbols(buf: DracoBuffer, count: Int, components: Int, out: In
             val dec = RAnsSymbols(buf, maxBits)
             if (dec.numSymbols == 0) throw DracoUnsupported("no symbols")
             dec.start(buf)
-            for (i in 0 until count) out[i] = dec.next()
+            for (i in 0 until count) { if (i % DracoLimits.CHECK_EVERY == 0) check(); out[i] = dec.next() }
         }
         else -> throw DracoUnsupported("symbol scheme")
     }
@@ -213,16 +238,25 @@ private class Corners(faces: Int, maxVertices: Int) {
 
 /** Decodes one Draco mesh (the bytes of a KHR_draco_mesh_compression buffer view). */
 internal object BuildingDraco {
-    fun decode(bytes: ByteArray, from: Int = 0, length: Int = bytes.size - from): DracoMesh = try {
-        decodeChecked(bytes, from, length)
+    /**
+     * [maxFaces]: more faces than this throws [DracoTooLarge] before the mesh is allocated (also bounded by
+     * [DracoLimits]). [check] is called every few thousand faces and symbols; whatever it throws (a coroutine's
+     * cancellation) ends the decode and is passed on.
+     */
+    fun decode(
+        bytes: ByteArray, from: Int = 0, length: Int = bytes.size - from,
+        maxFaces: Int = DracoLimits.MAX_FACES, check: () -> Unit = {},
+    ): DracoMesh = try {
+        decodeChecked(bytes, from, length, maxFaces, check)
     } catch (e: IndexOutOfBoundsException) {
         throw DracoUnsupported("corrupt stream")
     } catch (e: NegativeArraySizeException) {
         throw DracoUnsupported("corrupt stream")
     }
 
-    private fun decodeChecked(bytes: ByteArray, from: Int, length: Int): DracoMesh {
-        if (from < 0 || length < 0 || from + length > bytes.size) throw DracoUnsupported("range")
+    private fun decodeChecked(bytes: ByteArray, from: Int, length: Int, maxFaces: Int, check: () -> Unit): DracoMesh {
+        if (from < 0 || length < 0 || from.toLong() + length > bytes.size) throw DracoUnsupported("range")
+        check()
         val buf = DracoBuffer(bytes, from, from + length)
         if (length < 11 || String(bytes, from, 5, Charsets.US_ASCII) != "DRACO") throw DracoUnsupported("not Draco")
         buf.advance(5)
@@ -242,18 +276,24 @@ internal object BuildingDraco {
         val numAttributeData = buf.u8()
         val numSymbols = buf.varInt()
         val numSplitSymbols = buf.varInt()
-        if (numFaces <= 0 || numFaces > 4_000_000 || numSymbols > numFaces) throw DracoUnsupported("face count")
+        if (numFaces <= 0 || numSymbols < 1 || numSymbols > numFaces) throw DracoUnsupported("face count")
+        // The faces past the symbols are interior start faces, at most one per E symbol, so at most numSymbols.
+        if (numFaces - numSymbols > numSymbols) throw DracoUnsupported("start face count")
+        if (numFaces > DracoLimits.MAX_FACES || numFaces.toLong() > DracoLimits.FACES_PER_BYTE * length + DracoLimits.FACES_SLACK) throw DracoUnsupported("face count")
+        if (numFaces > maxFaces) throw DracoTooLarge("$numFaces faces")
+        // Each face brings at most three new vertices; each split symbol at most one.
+        if (numEncodedVertices > 3L * numFaces || numSplitSymbols > numSymbols) throw DracoUnsupported("vertex count")
         val maxVertices = numEncodedVertices + numSplitSymbols
-        // topology splits
+        // topology splits: each takes two varints (two bytes at least), sources rise and lie among the symbols
         val splits = buf.varInt()
-        if (splits > numFaces) throw DracoUnsupported("splits")
+        if (splits > numSymbols || splits.toLong() * 2 > buf.remaining()) throw DracoUnsupported("splits")
         val source = IntArray(splits); val split = IntArray(splits); val edge = IntArray(splits)
-        var last = 0
+        var last = 0L
         for (i in 0 until splits) {
             val s = buf.varInt() + last
             val d = buf.varInt()
-            if (d > s) throw DracoUnsupported("split id")
-            source[i] = s; split[i] = s - d; last = s
+            if (s >= numSymbols || d > s) throw DracoUnsupported("split id")
+            source[i] = s.toInt(); split[i] = (s - d).toInt(); last = s
         }
         if (splits > 0) {
             val bits = BitReader(buf.data, buf.pos, buf.end)
@@ -264,7 +304,8 @@ internal object BuildingDraco {
         var symbols: BitReader? = null
         if (!valence) {
             val traversalSize = buf.varInt()
-            if (traversalSize > buf.remaining()) throw DracoUnsupported("traversal size")
+            // a symbol takes one bit at least
+            if (traversalSize > buf.remaining() || numSymbols.toLong() > 8L * traversalSize) throw DracoUnsupported("traversal size")
             symbols = BitReader(buf.data, buf.pos, buf.pos + traversalSize)
             buf.advance(traversalSize)
         }
@@ -276,10 +317,13 @@ internal object BuildingDraco {
         val contextSymbols = Array(if (valence) 6 else 0) { IntArray(0) }
         val contextLeft = IntArray(contextSymbols.size)
         if (valence) {
+            var total = 0L
             for (i in 0 until 6) {
                 val n = buf.varInt()
-                if (n > numFaces) throw DracoUnsupported("context symbols")
-                if (n > 0) { contextSymbols[i] = IntArray(n); decodeSymbols(buf, n, 1, contextSymbols[i]); contextLeft[i] = n }
+                total += n
+                // every symbol but the first comes from one context
+                if (total > numSymbols) throw DracoUnsupported("context symbols")
+                if (n > 0) { contextSymbols[i] = IntArray(n); decodeSymbols(buf, n, 1, contextSymbols[i], check); contextLeft[i] = n }
             }
         }
         var context = -1
@@ -292,6 +336,7 @@ internal object BuildingDraco {
         var splitTop = splits - 1
         var faces = 0
         for (symbolId in 0 until numSymbols) {
+            if (symbolId % DracoLimits.CHECK_EVERY == 0) check()
             val corner = 3 * faces++
             var checkSplit = false
             var sym: Int
@@ -352,10 +397,11 @@ internal object BuildingDraco {
                     val vn = ct.vertex(n)
                     ct.leftMost[vp] = ct.leftMost(vn)
                     val first = n
+                    var swings = 0
                     while (n >= 0) {
                         ct.vertexOf[n] = vp
                         n = ct.swingLeft(n)
-                        if (n == first) throw DracoUnsupported("S loop")
+                        if (n == first || ++swings > 3 * faces) throw DracoUnsupported("S loop")
                     }
                     ct.leftMost[vn] = -1
                     if (valence) valences[vp] += valences[vn]
@@ -393,6 +439,7 @@ internal object BuildingDraco {
                 }
             }
         }
+        check()
         while (stack.isNotEmpty()) {
             val a = stack.removeAt(stack.size - 1)
             if (startFaces.next()) { // interior start face
@@ -413,13 +460,14 @@ internal object BuildingDraco {
         // ---- attributes (PointCloudDecoder::DecodePointAttributes): the descriptors of every decoder, then the
         // first decoder's values, which hold the positions (the encoder makes the position's decoder first).
         val numDecoders = buf.u8()
-        if (numDecoders < 1) throw DracoUnsupported("no attributes")
+        if (numDecoders < 1 || numDecoders * 3 > buf.remaining()) throw DracoUnsupported("no attributes")
         val attData = IntArray(numDecoders); val decoderType = IntArray(numDecoders); val traversal = IntArray(numDecoders)
         for (d in 0 until numDecoders) { attData[d] = buf.i8(); decoderType[d] = buf.u8(); traversal[d] = buf.u8() }
         class Att(val type: Int, val dataType: Int, val components: Int, var seqType: Int = -1)
         val atts = ArrayList<List<Att>>()
         for (d in 0 until numDecoders) {
             val n = buf.varInt()
+            if (n.toLong() * 6 > buf.remaining()) throw DracoUnsupported("attribute count") // five bytes and a type each
             val list = ArrayList<Att>()
             repeat(n) {
                 val t = buf.u8(); val dt = buf.u8(); val nc = buf.u8(); buf.u8(); buf.varint()
@@ -440,8 +488,11 @@ internal object BuildingDraco {
         fun visit(v: Int, c: Int) { if (v >= 0 && valueOf[v] < 0) { valueOf[v] = values; cornerOfValue[values] = c; values++ } }
         fun faceVisited(c: Int) = c < 0 || faceSeen[c / 3]
         val dfs = ArrayList<Int>()
+        var steps = 0L
+        val maxSteps = 4L * numFaces + 4L * ct.vertices + 16
         for (f in 0 until numFaces) {
             var c = 3 * f
+            if (f % DracoLimits.CHECK_EVERY == 0) check()
             if (faceSeen[f]) continue
             dfs.clear(); dfs.add(c)
             visit(ct.vertex(ct.next(c)), ct.next(c))
@@ -450,6 +501,9 @@ internal object BuildingDraco {
                 c = dfs[dfs.size - 1]
                 if (faceVisited(c)) { dfs.removeAt(dfs.size - 1); continue }
                 while (true) {
+                    if (++steps > maxSteps) throw DracoUnsupported("traversal loop")
+                    if (steps % DracoLimits.CHECK_EVERY == 0L) check()
+                    if (c < 0) throw DracoUnsupported("corner without face")
                     faceSeen[c / 3] = true
                     val v = ct.vertex(c)
                     if (v < 0) throw DracoUnsupported("corner without vertex")
@@ -479,8 +533,10 @@ internal object BuildingDraco {
         if (method == 1 && transform != 1) throw DracoUnsupported("position transform $transform")
         val nc = 3
         val q = IntArray(values * nc)
-        if (buf.u8() > 0) decodeSymbols(buf, values * nc, nc, q) else {
+        check()
+        if (buf.u8() > 0) decodeSymbols(buf, values * nc, nc, q, check) else {
             val bytesPer = buf.u8()
+            if (bytesPer !in 1..4 || q.size.toLong() * bytesPer > buf.remaining()) throw DracoUnsupported("raw values")
             for (i in q.indices) { var v = 0; for (k in 0 until bytesPer) v = v or (buf.u8() shl (8 * k)); q[i] = v }
         }
         for (i in q.indices) { val s = q[i]; q[i] = if (s and 1 != 0) -(s ushr 1) - 1 else s ushr 1 }
@@ -500,6 +556,7 @@ internal object BuildingDraco {
             java.util.Arrays.fill(pred, 0)
             if (values > 0) original(null, 0, 0)
             for (p in 1 until values) {
+                if (p % DracoLimits.CHECK_EVERY == 0) check()
                 val ci = cornerOfValue[p]
                 val oc = ct.opp(ci)
                 var ok = false

@@ -300,7 +300,9 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 state = mapState, explorer = model.explorer, selectedPlace = (panel as? Panel.Addon)?.selected ?: (panel as? Panel.Info)?.place,
                 platformStationId = (panel as? Panel.Board)?.station?.id, selectedPlatform = (panel as? Panel.Board)?.filter,
                 modifier = Modifier.padding(start = inset).fillMaxSize(), dark = dark, satellite = model.satellite,
-                origin = if (sports) skiFrom else model.origin, destination = if (sports) skiTo else model.destination,
+                origin = when { sports -> skiFrom; hiking -> model.hikePins?.start; else -> model.origin },
+                destination = when { sports -> skiTo; hiking -> model.hikePins?.end; else -> model.destination },
+                hikePins = model.hikePins.takeUnless { sports },
                 journey = if (sports || hiking) null else guidance?.journey ?: model.active,
                 trip = model.trip.takeIf { panel is Panel.TripInfo },
                 userLocation = guidance?.position ?: fix?.point, heading = guidance?.bearing ?: model.heading,
@@ -319,7 +321,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 onPlatform = { stop, platform ->
                     if (enteringPin || sports) select(stop) else model.show(stop, platform)
                 },
-                onPinMove = if (sports) null else { start, at -> model.dropped(at, start) },
+                onPinMove = if (sports || hiking) null else { start, at -> model.dropped(at, start) },
                 vehicleTime = model.live?.t, rotateGestures = prefs.twoFingerTurn,
                 activeLeg = model.highlightedLeg, buildings = prefs.buildings3d, hiking = hiking,
                 stations3d = prefs.stations3dMap && addons["station-3d"] == true,
@@ -373,7 +375,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 }
             }
             if (sports) {
-                val selectedSport = panel as Panel.Addon
+                val selectedSport = panel
                 val next = selectedSport.transport
                 SportsSheet(addon == "mtb", model.center, mapBounds, { model.trails = it }, { model.choose(it) },
                     { model.back() }, { model.classic() }, Modifier.fillMaxSize(), fix?.point, mapTap,
@@ -398,6 +400,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                     guidance?.position ?: fix?.takeIf { it.current }?.point,
                     onBack = { model.terrainOpen = false }, modifier = Modifier.fillMaxSize(),
                     initialPitch = model.tilt.takeIf { it > 10.0 } ?: 55.0,
+                    buildings = prefs.buildings3d, onBoard = guidance?.onBoard == true,
                     onSatelliteChange = model::selectMap,
                     onCameraChange = { point, zoom, heading ->
                         model.move(point, zoom, heading, model.tilt, animate = false)
@@ -462,7 +465,11 @@ private fun BottomPanel(model: Planner, panel: Panel, follow: FollowState?, heig
                             onWeb = { id ->
                                 val target = id?.let { ClassicTarget.Hike(it) } ?: ClassicTarget.Hikes
                                 model.classic(ClassicHandoff.fragment(target))
-                            }, modifier = content, language = model.settings.language, initialHikeId = panel.hikeId)
+                            }, modifier = content, language = model.settings.language, initialHikeId = panel.hikeId,
+                            onEndpoints = { start, end ->
+                                model.hikePins = if (start != null && end != null) HikePins(start, end) else null
+                            },
+                            onScrubMarker = { at -> model.hikePins = model.hikePins?.copy(cursor = at) })
                         "events", "places" -> CommunitySheet(panel.id == "events", model.center, model.bounds,
                             onPlaces = { model.pins = it }, onDirections = { model.choose(it) },
                             onClose = { model.back() }, onWeb = { event, place ->

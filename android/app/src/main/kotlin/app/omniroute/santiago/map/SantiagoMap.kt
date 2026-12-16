@@ -124,6 +124,7 @@ fun SantiagoMap(
     platformStationId: String? = null,
     selectedPlatform: String? = null,
     explorer: VehicleExplorer? = null,
+    hikePins: HikePins? = null,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -138,7 +139,7 @@ fun SantiagoMap(
         bottomInset, trails, overlay?.line?.time ?: vehicleTime,
         rotateGestures, buildings, hiking, stations3d, relief, accuracy, tr("Could not load the map. Check your connection."),
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
-        onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay,
+        onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay, hikePins,
     )
     Box(modifier) {
         key(state) {
@@ -231,6 +232,11 @@ private fun MapAttribution(
 
 internal const val NO_MAP_RUNTIME = "The native map is unavailable."
 
+/** Separate from journey endpoints so a route to the trailhead can show both. */
+data class HikePins(val start: Place, val end: Place, val cursor: Coord? = null) {
+    fun includes(place: Place?) = place?.pos == start.pos || place?.pos == end.pos
+}
+
 internal class MapFrame(
     val dark: Boolean,
     val satellite: Boolean,
@@ -269,6 +275,7 @@ internal class MapFrame(
     val onStationCredits: (List<String>) -> Unit,
     val explorer: VehicleExplorer?,
     val overlay: VehicleOverlay?,
+    val hikePins: HikePins? = null,
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL

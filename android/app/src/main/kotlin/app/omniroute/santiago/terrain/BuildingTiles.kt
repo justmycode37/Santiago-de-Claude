@@ -2,7 +2,9 @@ package app.omniroute.santiago.terrain
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
@@ -35,7 +37,8 @@ internal data class BuildingDataset(val name: String, val base: String, val regi
 
 /** A leaf of a dataset. */
 internal data class BuildingCell(val dataset: BuildingDataset, val x: Int, val y: Int) {
-    val key get() = "${dataset.name}/$x/$y"
+    /** Made once: the source looks cells up by it many times a frame. */
+    val key: String = "${dataset.name}/$x/$y"
     val url get() = "${dataset.base}${dataset.level}/$x/$y.b3dm"
     private val dx get() = (dataset.region[2] - dataset.region[0]) / (1 shl dataset.level)
     private val dy get() = (dataset.region[3] - dataset.region[1]) / (1 shl dataset.level)
@@ -43,8 +46,9 @@ internal data class BuildingCell(val dataset: BuildingDataset, val x: Int, val y
     val east get() = Math.toDegrees(dataset.region[0] + (x + 1) * dx)
     val south get() = Math.toDegrees(dataset.region[1] + y * dy)
     val north get() = Math.toDegrees(dataset.region[1] + (y + 1) * dy)
-    override fun equals(other: Any?) = other is BuildingCell && other.key == key && other.dataset.base == dataset.base
-    override fun hashCode() = key.hashCode()
+    override fun equals(other: Any?) = this === other ||
+        other is BuildingCell && other.x == x && other.y == y && other.dataset.name == dataset.name && other.dataset.base == dataset.base
+    override fun hashCode() = (dataset.name.hashCode() * 31 + x) * 31 + y
 }
 
 private val json = Json { ignoreUnknownKeys = true }
@@ -114,51 +118,100 @@ internal class B3dm(val rtc: DoubleArray, val primitives: List<Primitive>, val b
             return (b[o].toInt() and 255) or ((b[o + 1].toInt() and 255) shl 8) or ((b[o + 2].toInt() and 255) shl 16) or ((b[o + 3].toInt() and 255) shl 24)
         }
 
-        fun parse(b: ByteArray): B3dm {
+        /** Primitives of one tile at most, and glTF nodes visited at most (each once). */
+        const val MAX_PRIMITIVES = 4096
+        const val MAX_NODES = 65_536
+        /** RTC_CENTER (ECEF, m) no further than this from the earth's centre. */
+        const val MAX_RTC = 7.0e6
+        private const val GLB_MAGIC = 0x46546c67
+        private const val CHUNK_JSON = 0x4E4F534A
+        private const val CHUNK_BIN = 0x004e4942
+
+        /** The tile's parts; anything malformed (offsets, sizes, JSON, a node graph that is not a tree) throws DracoUnsupported. */
+        fun parse(b: ByteArray): B3dm = try {
+            parseChecked(b)
+        } catch (e: IllegalArgumentException) { // kotlinx.serialization: bad JSON, or an element of another kind
+            throw DracoUnsupported("b3dm json")
+        } catch (e: IndexOutOfBoundsException) {
+            throw DracoUnsupported("truncated b3dm")
+        }
+
+        private fun text(b: ByteArray, at: Int, length: Int): String {
+            if (at < 0 || length < 0 || at.toLong() + length > b.size) throw DracoUnsupported("truncated b3dm")
+            return String(b, at, length, Charsets.UTF_8).trimEnd(' ', '\u0000')
+        }
+
+        private fun parseChecked(b: ByteArray): B3dm {
             if (b.size < 28 || String(b, 0, 4, Charsets.US_ASCII) != "b3dm") throw DracoUnsupported("not a b3dm")
+            val total = u32(b, 8)
+            // byteLength: the whole tile; a longer buffer (padding) is fine, a shorter one is truncated
+            if (total < 28 || total > b.size) throw DracoUnsupported("b3dm length")
             val ftJson = u32(b, 12); val ftBin = u32(b, 16); val btJson = u32(b, 20); val btBin = u32(b, 24)
             if (ftJson < 0 || ftBin < 0 || btJson < 0 || btBin < 0) throw DracoUnsupported("b3dm sizes")
-            var at = 28
+            val glbAt = 28L + ftJson + ftBin + btJson + btBin
+            if (glbAt + 20 > total) throw DracoUnsupported("b3dm sizes")
             val rtc = DoubleArray(3)
             if (ftJson > 0) {
-                val ft = json.parseToJsonElement(String(b, at, ftJson, Charsets.UTF_8).trimEnd(' ', '\u0000')).jsonObject
-                (ft["RTC_CENTER"] as? JsonArray)?.let { a -> for (i in 0..2) rtc[i] = a[i].jsonPrimitive.doubleOrNull ?: 0.0 }
+                val ft = json.parseToJsonElement(text(b, 28, ftJson)) as? JsonObject ?: throw DracoUnsupported("feature table")
+                ft["RTC_CENTER"]?.let { e ->
+                    val a = e as? JsonArray ?: throw DracoUnsupported("RTC_CENTER")
+                    if (a.size != 3) throw DracoUnsupported("RTC_CENTER")
+                    for (i in 0..2) rtc[i] = (a[i] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: throw DracoUnsupported("RTC_CENTER")
+                    if (sqrt(rtc[0] * rtc[0] + rtc[1] * rtc[1] + rtc[2] * rtc[2]) > MAX_RTC) throw DracoUnsupported("RTC_CENTER")
+                }
             }
-            at += ftJson + ftBin + btJson + btBin
-            if (u32(b, at) != 0x46546c67) throw DracoUnsupported("no glTF binary")
+            val at = glbAt.toInt()
+            if (u32(b, at) != GLB_MAGIC || u32(b, at + 4) != 2) throw DracoUnsupported("no glTF binary")
+            val glbLength = u32(b, at + 8)
+            if (glbLength < 20 || at.toLong() + glbLength > total) throw DracoUnsupported("glTF length")
+            val glbEnd = at + glbLength
             val jsonLength = u32(b, at + 12)
-            val gltf = json.parseToJsonElement(String(b, at + 20, jsonLength, Charsets.UTF_8).trimEnd(' ', '\u0000')).jsonObject
+            if (u32(b, at + 16) != CHUNK_JSON || jsonLength < 0 || at + 20L + jsonLength + 8 > glbEnd) throw DracoUnsupported("glTF JSON chunk")
+            val gltf = json.parseToJsonElement(text(b, at + 20, jsonLength)) as? JsonObject ?: throw DracoUnsupported("glTF JSON")
             val binAt = at + 20 + jsonLength
-            if (u32(b, binAt + 4) != 0x004e4942) throw DracoUnsupported("no glTF BIN chunk")
+            if (u32(b, binAt + 4) != CHUNK_BIN) throw DracoUnsupported("no glTF BIN chunk")
             val binStart = binAt + 8
             val binLength = u32(b, binAt)
-            if (binLength < 0 || binStart + binLength > b.size) throw DracoUnsupported("BIN chunk size")
+            if (binLength < 0 || binStart.toLong() + binLength > glbEnd) throw DracoUnsupported("BIN chunk size")
             val views = gltf["bufferViews"] as? JsonArray ?: JsonArray(emptyList())
             val meshes = gltf["meshes"] as? JsonArray ?: JsonArray(emptyList())
             val nodes = gltf["nodes"] as? JsonArray ?: JsonArray(emptyList())
+            if (nodes.size > MAX_NODES) throw DracoUnsupported("nodes")
+            fun int(e: JsonElement?) = (e as? JsonPrimitive)?.intOrNull
             val prims = ArrayList<Primitive>()
+            // glTF nodes form trees: each is visited once at most, so a node graph with shared or cyclic children
+            // cannot multiply the work.
+            val visited = BooleanArray(nodes.size)
             fun visit(i: Int, parent: DoubleArray, depth: Int) {
-                if (depth > 32) return
-                val node = nodes.getOrNull(i) as? JsonObject ?: return
+                if (depth > 32 || i !in nodes.indices || visited[i]) return
+                visited[i] = true
+                val node = nodes[i] as? JsonObject ?: return
                 val m = mul(parent, nodeMatrix(node))
-                node["mesh"]?.jsonPrimitive?.intOrNull?.let { mi ->
+                int(node["mesh"])?.let { mi ->
                     val ps = (meshes.getOrNull(mi) as? JsonObject)?.get("primitives") as? JsonArray ?: return@let
                     for (p in ps) {
                         val po = p as? JsonObject ?: continue
-                        if ((po["mode"]?.jsonPrimitive?.intOrNull ?: 4) != 4) continue
-                        val draco = po["extensions"]?.jsonObject?.get("KHR_draco_mesh_compression")?.jsonObject ?: continue
-                        val view = views.getOrNull(draco["bufferView"]?.jsonPrimitive?.intOrNull ?: -1) as? JsonObject ?: continue
-                        val off = view["byteOffset"]?.jsonPrimitive?.intOrNull ?: 0
-                        val len = view["byteLength"]?.jsonPrimitive?.intOrNull ?: continue
-                        if (off < 0 || len <= 0 || off + len > binLength) continue
+                        if ((int(po["mode"]) ?: 4) != 4) continue
+                        val draco = (po["extensions"] as? JsonObject)?.get("KHR_draco_mesh_compression") as? JsonObject ?: continue
+                        val view = views.getOrNull(int(draco["bufferView"]) ?: -1) as? JsonObject ?: continue
+                        if ((int(view["buffer"]) ?: 0) != 0) continue // the GLB's own BIN chunk only
+                        val off = int(view["byteOffset"]) ?: 0
+                        val len = int(view["byteLength"]) ?: continue
+                        if (off < 0 || len <= 0 || off.toLong() + len > binLength) continue
+                        if (prims.size >= MAX_PRIMITIVES) throw DracoUnsupported("primitives")
                         prims.add(Primitive(binStart + off, len, m))
                     }
                 }
-                (node["children"] as? JsonArray)?.forEach { c -> c.jsonPrimitive.intOrNull?.let { visit(it, m, depth + 1) } }
+                (node["children"] as? JsonArray)?.forEach { c -> int(c)?.let { visit(it, m, depth + 1) } }
             }
             val scenes = gltf["scenes"] as? JsonArray
-            val scene = scenes?.getOrNull(gltf["scene"]?.jsonPrimitive?.intOrNull ?: 0) as? JsonObject
-            val roots = (scene?.get("nodes") as? JsonArray)?.mapNotNull { it.jsonPrimitive.intOrNull } ?: nodes.indices.toList()
+            val scene = scenes?.getOrNull(int(gltf["scene"]) ?: 0) as? JsonObject
+            val roots = (scene?.get("nodes") as? JsonArray)?.mapNotNull { int(it) } ?: run {
+                // No scene: the nodes no other node names as a child.
+                val child = BooleanArray(nodes.size)
+                for (n in nodes) ((n as? JsonObject)?.get("children") as? JsonArray)?.forEach { c -> int(c)?.let { if (it in nodes.indices) child[it] = true } }
+                nodes.indices.filter { !child[it] }
+            }
             for (r in roots) visit(r, IDENTITY, 0)
             return B3dm(rtc, prims, b)
         }
@@ -172,8 +225,9 @@ internal class B3dm(val rtc: DoubleArray, val primitives: List<Primitive>, val b
         }
 
         private fun nodeMatrix(node: JsonObject): DoubleArray {
-            (node["matrix"] as? JsonArray)?.takeIf { it.size == 16 }?.let { a -> return DoubleArray(16) { a[it].jsonPrimitive.doubleOrNull ?: 0.0 } }
-            fun arr(k: String, d: DoubleArray) = (node[k] as? JsonArray)?.let { a -> DoubleArray(d.size) { a.getOrNull(it)?.jsonPrimitive?.doubleOrNull ?: d[it] } } ?: d
+            fun num(e: JsonElement?) = (e as? JsonPrimitive)?.doubleOrNull?.also { if (!it.isFinite()) throw DracoUnsupported("node transform") }
+            (node["matrix"] as? JsonArray)?.takeIf { it.size == 16 }?.let { a -> return DoubleArray(16) { num(a[it]) ?: 0.0 } }
+            fun arr(k: String, d: DoubleArray) = (node[k] as? JsonArray)?.let { a -> DoubleArray(d.size) { num(a.getOrNull(it)) ?: d[it] } } ?: d
             val t = arr("translation", doubleArrayOf(0.0, 0.0, 0.0)); val q = arr("rotation", doubleArrayOf(0.0, 0.0, 0.0, 1.0)); val s = arr("scale", doubleArrayOf(1.0, 1.0, 1.0))
             val (x, y, z, w) = q.toList()
             return doubleArrayOf(
@@ -228,42 +282,71 @@ internal class CellBuildings(
         private val WAYS = arrayOf(doubleArrayOf(1.0, 0.0), doubleArrayOf(1.0, 1.0), doubleArrayOf(0.0, 1.0), doubleArrayOf(-1.0, 1.0),
             doubleArrayOf(-1.0, 0.0), doubleArrayOf(-1.0, -1.0), doubleArrayOf(0.0, -1.0), doubleArrayOf(1.0, -1.0))
 
-        /** Decodes a cell. A primitive Draco cannot read here is left out (DracoUnsupported for all of them). */
-        fun of(tile: B3dm, frame: WorldFrame, maxTriangles: Int = 400_000): CellBuildings {
+        /**
+         * Decodes a cell. A primitive Draco cannot read here is left out (DracoUnsupported for all of them); once a
+         * primitive would pass [maxTriangles] the rest are left out, refused before they are decoded. [check] is called
+         * at each primitive and every few thousand points and faces; what it throws (cancellation) is passed on.
+         */
+        fun of(tile: B3dm, frame: WorldFrame, maxTriangles: Int = 400_000, check: () -> Unit = {}): CellBuildings {
             val xs = DoubleList(); val ys = DoubleList(); val hs = DoubleList()
             val tris = IntList()
             val geo = DoubleArray(3)
             var decodedAny = false
             var lastError: DracoUnsupported? = null
+            val every = DracoLimits.CHECK_EVERY
             for (prim in tile.primitives) {
-                val mesh = try { BuildingDraco.decode(tile.bytes, prim.offset, prim.length) } catch (e: DracoUnsupported) { lastError = e; continue }
-                if (tris.size / 3 + mesh.triangleCount > maxTriangles) break
+                check()
+                val room = maxTriangles - tris.size / 3
+                if (room <= 0) break
+                val mesh = try {
+                    BuildingDraco.decode(tile.bytes, prim.offset, prim.length, room, check)
+                } catch (e: DracoTooLarge) { break } catch (e: DracoUnsupported) { lastError = e; continue }
                 decodedAny = true
                 val m = prim.matrix
-                // Weld by the glTF's own position (the stream repeats each corner per face side).
-                val weld = HashMap<Long, Int>(mesh.vertexCount)
-                val idOf = IntArray(mesh.vertexCount)
+                // Weld by the glTF's own position (the stream repeats each corner per face side), to the millimetre,
+                // from the mesh's own corner so the key holds any real extent exactly (21 bits an axis: 2 km).
                 val p = mesh.positions
+                var mx = Double.POSITIVE_INFINITY; var my = Double.POSITIVE_INFINITY; var mz = Double.POSITIVE_INFINITY
+                var ok = true
                 for (i in 0 until mesh.vertexCount) {
                     val px = p[i * 3].toDouble(); val py = p[i * 3 + 1].toDouble(); val pz = p[i * 3 + 2].toDouble()
-                    val k = (Math.round(px * 1000) and 0x1FFFFF) or ((Math.round(py * 1000) and 0x1FFFFF) shl 21) or ((Math.round(pz * 1000) and 0x1FFFFF) shl 42)
-                    idOf[i] = weld.getOrPut(k) {
-                        val gx = m[0] * px + m[4] * py + m[8] * pz + m[12]
-                        val gy = m[1] * px + m[5] * py + m[9] * pz + m[13]
-                        val gz = m[2] * px + m[6] * py + m[10] * pz + m[14]
-                        // glTF is y up; 3D Tiles is z up: (x, -z, y), round the RTC centre.
-                        geodetic(gx + tile.rtc[0], -gz + tile.rtc[1], gy + tile.rtc[2], geo)
-                        xs.add(frame.x(geo[0])); ys.add(frame.y(geo[1])); hs.add(geo[2])
-                        xs.size - 1
-                    }
+                    if (!px.isFinite() || !py.isFinite() || !pz.isFinite()) { ok = false; break }
+                    if (px < mx) mx = px; if (py < my) my = py; if (pz < mz) mz = pz
+                }
+                if (!ok) { lastError = DracoUnsupported("positions"); continue }
+                val base = xs.size
+                val weld = HashMap<Long, Int>(mesh.vertexCount)
+                val wide = HashMap<Triple<Long, Long, Long>, Int>() // a mesh over 2 km across (none real so far)
+                val idOf = IntArray(mesh.vertexCount)
+                for (i in 0 until mesh.vertexCount) {
+                    if (i % every == 0) check()
+                    val px = p[i * 3].toDouble(); val py = p[i * 3 + 1].toDouble(); val pz = p[i * 3 + 2].toDouble()
+                    val kx = Math.round((px - mx) * 1000); val ky = Math.round((py - my) * 1000); val kz = Math.round((pz - mz) * 1000)
+                    val packedKey = if (kx <= 0x1FFFFF && ky <= 0x1FFFFF && kz <= 0x1FFFFF) kx or (ky shl 21) or (kz shl 42) else -1L
+                    val wideKey = if (packedKey < 0) Triple(kx, ky, kz) else null
+                    val known = if (wideKey == null) weld[packedKey] else wide[wideKey]
+                    if (known != null) { idOf[i] = known; continue }
+                    val gx = m[0] * px + m[4] * py + m[8] * pz + m[12]
+                    val gy = m[1] * px + m[5] * py + m[9] * pz + m[13]
+                    val gz = m[2] * px + m[6] * py + m[10] * pz + m[14]
+                    // glTF is y up; 3D Tiles is z up: (x, -z, y), round the RTC centre.
+                    geodetic(gx + tile.rtc[0], -gz + tile.rtc[1], gy + tile.rtc[2], geo)
+                    xs.add(frame.x(geo[0])); ys.add(frame.y(geo[1])); hs.add(geo[2])
+                    val id = xs.size - 1
+                    if (wideKey == null) weld[packedKey] = id else wide[wideKey] = id
+                    idOf[i] = id
                 }
                 val seen = HashSet<Long>(mesh.triangleCount)
+                val seenWide = HashSet<Triple<Int, Int, Int>>()
+                val packed = xs.size - base <= 0x1FFFFF // this mesh's points, 21 bits each in the key
                 val ix = mesh.indices
                 for (t in 0 until mesh.triangleCount) {
+                    if (t % every == 0) check()
                     val a = idOf[ix[t * 3]]; val b = idOf[ix[t * 3 + 1]]; val c = idOf[ix[t * 3 + 2]]
                     if (a == b || b == c || a == c) continue
-                    val lo = min(a, min(b, c)); val hi = max(a, max(b, c)); val mid = a + b + c - lo - hi
-                    if (!seen.add((lo.toLong() shl 42) or (mid.toLong() shl 21) or hi.toLong())) continue // the other side
+                    val lo = min(a, min(b, c)) - base; val hi = max(a, max(b, c)) - base; val mid = a + b + c - 3 * base - lo - hi
+                    val fresh = if (packed) seen.add((lo.toLong() shl 42) or (mid.toLong() shl 21) or hi.toLong()) else seenWide.add(Triple(lo, mid, hi))
+                    if (!fresh) continue // the other side
                     tris.add(a); tris.add(b); tris.add(c)
                 }
             }
@@ -273,10 +356,14 @@ internal class CellBuildings(
             val parent = IntArray(n) { it }
             fun find(i: Int): Int { var r = i; while (parent[r] != r) { parent[r] = parent[parent[r]]; r = parent[r] }; return r }
             val tr = tris.toArray()
-            for (t in tr.indices step 3) { val a = find(tr[t]); val b = find(tr[t + 1]); val c = find(tr[t + 2]); parent[b] = a; parent[find(c)] = a }
+            check()
+            for (t in tr.indices step 3) {
+                if (t % (3 * every) == 0) check()
+                val a = find(tr[t]); val b = find(tr[t + 1]); val c = find(tr[t + 2]); parent[b] = a; parent[find(c)] = a
+            }
             val pieceIndex = HashMap<Int, Int>()
             val pieceOf = IntArray(n)
-            for (i in 0 until n) pieceOf[i] = pieceIndex.getOrPut(find(i)) { pieceIndex.size }
+            for (i in 0 until n) { if (i % every == 0) check(); pieceOf[i] = pieceIndex.getOrPut(find(i)) { pieceIndex.size } }
             val pieces = pieceIndex.size
             val minH = DoubleArray(pieces) { Double.POSITIVE_INFINITY }
             val hv = hs.toArray(); val xv = xs.toArray(); val yv = ys.toArray()
@@ -333,10 +420,12 @@ internal object BuildingMesh {
             var nx = uy * vz - uz * vy; var ny = uz * vx - ux * vz; var nz = ux * vy - uy * vx
             val len = sqrt(nx * nx + ny * ny + nz * nz).takeIf { it > 1e-12 } ?: 1.0
             nx /= len; ny /= len; nz /= len
-            // Faces are drawn from both sides: light the side towards the sky / the light.
-            if (nz < 0) { nx = -nx; ny = -ny; nz = -nz }
-            val lambert = max(0.0, (nx * LX + ny * LY + nz * LZ) / lightLen)
+            // Nearly vertical faces can have opposite winding, or a tiny positive/negative
+            // z after projection. Light the two sides equally there to avoid triangular seams.
             val roof = abs(nz) > 0.5
+            if (roof && nz < 0) { nx = -nx; ny = -ny; nz = -nz }
+            val incidence = (nx * LX + ny * LY + nz * LZ) / lightLen
+            val lambert = if (roof) max(0.0, incidence) else abs(incidence)
             val shade = ((if (roof) 0.70 else 0.62) + 0.38 * lambert).toFloat()
             for (j in 0..2) {
                 val i = t[k + j]

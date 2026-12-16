@@ -9,6 +9,17 @@ import org.junit.Test
 import kotlin.math.abs
 
 class TerrainGeoTest {
+    @Test fun compassUsesTheLocalWordForEastAndWestAndWraps() {
+        assertEquals("N", terrainDirection(360, "en"))
+        assertEquals("N", terrainDirection(22, "de"))
+        assertEquals("NO", terrainDirection(23, "de-CH"))
+        assertEquals("O", terrainDirection(90, "de"))
+        assertEquals("E", terrainDirection(90, "it"))
+        assertEquals("O", terrainDirection(-90, "it"))
+        assertEquals("SO", terrainDirection(225, "fr"))
+        assertEquals("NW", terrainDirection(-45, "en"))
+    }
+
     private val frame = WorldFrame(46.5, 8.0)
 
     private fun terrarium(metres: Double): Int {

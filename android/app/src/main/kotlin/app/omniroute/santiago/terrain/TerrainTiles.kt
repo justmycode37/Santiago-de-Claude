@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -78,19 +79,26 @@ internal class TileLoader<T : Any>(
                 if (k in ready || k in jobs || k in failed || k in absent) continue
                 start += k
             }
-            // Started only once registered, so even an immediate dispatcher finds its own entry.
-            for (k in start) jobs[k] = scope.launch(start = CoroutineStart.LAZY) { load(k) }
-            for (k in start) jobs[k]?.start()
+            // Register and queue at the FIFO semaphore in camera priority order. If each
+            // worker races for a permit on its own dispatcher, outlying tiles can win.
+            for (k in start) scope.launch(start = CoroutineStart.UNDISPATCHED) { load(k) }
         }
     }
 
     private suspend fun load(key: TileKey) {
         val owner = checkNotNull(currentCoroutineContext()[Job])
+        // The undispatched prefix runs inside want()'s synchronized block.
+        jobs[key] = owner
         var attempt = 0
         try {
             while (true) {
                 val result = try {
-                    gate.withPermit { fetch(key) }
+                    gate.withPermit {
+                        // Only admission runs on the rendering thread. The scope's workers
+                        // perform all network calls and decoding, including cache hits.
+                        yield()
+                        fetch(key)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

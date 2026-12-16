@@ -221,7 +221,8 @@ internal fun Dim(text: String, modifier: Modifier = Modifier, size: Int = 15) {
 
 @Composable
 private fun Step(text: String) {
-    Text(text.uppercase(Locale.getDefault()), Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+    val language = app.omniroute.santiago.ui.currentTranslationSnapshot().language
+    Text(text.uppercase(Locale.forLanguageTag(language)), Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
         style = MaterialTheme.typography.labelMedium, letterSpacing = .3.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

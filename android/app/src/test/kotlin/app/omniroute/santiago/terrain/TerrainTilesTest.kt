@@ -152,8 +152,10 @@ class TerrainTilesTest {
         val running = AtomicInteger()
         val peak = AtomicInteger()
         val cancelled = AtomicInteger()
+        val entered = Collections.synchronizedSet(mutableSetOf<Int>())
         val loader = TileLoader(scope, 2, 10,
             fetch = { k ->
+                entered.add(k.tile.x)
                 val now = running.incrementAndGet()
                 peak.accumulateAndGet(now) { a, b -> maxOf(a, b) }
                 try { gate.await(); Fetched.Bytes(byteArrayOf(k.tile.x.toByte())) }
@@ -162,8 +164,8 @@ class TerrainTilesTest {
             },
             decode = { k, _ -> k.tile.x })
         loader.want((1..6).map { key(it) })
-        until { running.get() == 2 }
-        delay(30)
+        until { peak.get() == 2 }
+        assertEquals(setOf(1, 2), entered.toSet())
         assertEquals(2, peak.get())
         loader.want(listOf(key(5), key(6)))
         until { cancelled.get() >= 2 }

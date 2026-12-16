@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -119,6 +120,16 @@ private fun systemSupportsGles2(context: Context): Boolean = try {
     false
 }
 
+/** Match the web viewer's smaller download area on restricted or slow networks. */
+private fun restrictBuildingData(context: Context): Boolean = try {
+    val network = context.getSystemService(android.net.ConnectivityManager::class.java)
+    val down = network?.getNetworkCapabilities(network.activeNetwork)?.linkDownstreamBandwidthKbps ?: 0
+    network?.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED ||
+        down in 1..1500
+} catch (_: RuntimeException) {
+    true
+}
+
 private fun systemLowOnMemory(context: Context): Boolean = try {
     val am = context.getSystemService(ActivityManager::class.java)
     am == null || am.isLowRamDevice || am.memoryClass < 192
@@ -150,9 +161,12 @@ fun TerrainScreen(
     initialPitch: Double = 55.0,
     onSatelliteChange: ((Boolean) -> Unit)? = null,
     onCameraChange: ((center: Coord, zoom: Double, bearing: Double) -> Unit)? = null,
+    buildings: Boolean = true,
+    onBoard: Boolean = false,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
+    val dataSaver = remember(context) { restrictBuildingData(context) }
     val glOk = remember { systemSupportsGles2(context) }
     val origin = remember { center.latLon() ?: userLocation?.latLon() ?: (SWISS_LAT to SWISS_LON) }
     val frame = remember { WorldFrame(origin.first, origin.second) }
@@ -210,6 +224,8 @@ fun TerrainScreen(
     }
     LaunchedEffect(paths) { scene.paths = paths }
     SideEffect {
+        scene.buildings = buildings
+        scene.buildingsSaver = dataSaver || onBoard
         scene.camera = camera
         scene.satellite = sat
         scene.density = density
@@ -283,10 +299,10 @@ fun TerrainScreen(
         camera = camera.withTarget(frame.x(lo), frame.y(la)).let { if (it.zoom < 14.0) it.copy(zoom = 14.0) else it }
     }
 
-    Box(modifier.fillMaxSize().background(Color(0xFFDCE6EF)).onSizeChanged { viewSize = it }) {
+    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).onSizeChanged { viewSize = it }) {
         val message = error ?: if (!glOk) tr("3D view needs OpenGL ES 2, which this device does not offer.") else null
         if (message != null) {
-            Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.align(Alignment.Center).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(tr("The 3D terrain view could not start."), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(message, style = MaterialTheme.typography.bodySmall)
@@ -378,7 +394,7 @@ fun TerrainScreen(
         Markers(scene, info, density, paths, user)
 
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
-            FilledTonalButton(onClick = ::exit, modifier = Modifier.align(Alignment.TopStart)) {
+            FilledTonalButton(onClick = ::exit, modifier = Modifier.align(Alignment.TopStart).padding(end = 56.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
                 Text(tr("Back to map"))
@@ -417,7 +433,10 @@ fun TerrainScreen(
                 } else controls.forEach { ControlButton(it) }
             }
             // The credit lives in the card, so the two can never overlap on a narrow screen.
-            Readouts(scene, info, camera, paths, user, density, sat, Modifier.align(Alignment.BottomStart).onSizeChanged { cardSize = it })
+            val maxReadoutHeight = (viewSize.height / density * if (landscape) 0.66f else 0.44f).dp.coerceAtLeast(90.dp)
+            Readouts(scene, info, camera, paths, user, sat,
+                Modifier.align(Alignment.BottomStart).padding(end = if (landscape) 110.dp else 56.dp)
+                    .heightIn(max = maxReadoutHeight).onSizeChanged { cardSize = it })
         }
     }
 }
@@ -485,7 +504,6 @@ private fun Readouts(
     camera: TerrainCamera,
     paths: List<TerrainPath>,
     user: Pair<Double, Double>?,
-    density: Float,
     satellite: Boolean,
     modifier: Modifier,
 ) {
@@ -499,14 +517,17 @@ private fun Readouts(
             RouteFigures.measure(paths, { la, lo -> scene.heights.sample(frame.x(lo), frame.y(la), 13, 13) })
         }
     }
-    val heading = (camera.bearingDeg.roundToInt() % 360)
-    val cardinal = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[((camera.bearingDeg + 22.5) / 45).toInt() % 8]
-    Surface(modifier.widthIn(max = 260.dp), shape = RoundedCornerShape(10.dp), color = Color(0xE6FFFFFF), tonalElevation = 2.dp) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val heading = Math.floorMod(camera.bearingDeg.roundToInt(), 360)
+    val cardinal = terrainDirection(heading, app.omniroute.santiago.ui.currentTranslationSnapshot().language)
+    val colors = MaterialTheme.colorScheme
+    Surface(modifier.widthIn(max = 260.dp), shape = RoundedCornerShape(14.dp),
+        color = colors.surfaceContainer.copy(alpha = .96f), contentColor = colors.onSurface, shadowElevation = 3.dp) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val style = MaterialTheme.typography.bodySmall
             Text("${tr("Ground at centre")}: ${ground?.let(::metres) ?: "–"}", style = style)
             if (user != null) Text("${tr("Your position")}: ${youHeight?.let(::metres) ?: "–"}", style = style)
-            Text("${tr("Tilt")} ${camera.pitchDeg.roundToInt()}° · ${tr("Heading")} $heading° ${tr(cardinal)}", style = style)
+            Text("${tr("Tilt")} ${camera.pitchDeg.roundToInt()}° · ${tr("Heading")} $heading° $cardinal", style = style)
             stats?.let { s ->
                 val approx = if (s.approximate) "≈ " else ""
                 Text("${tr("Route")}: $approx${TerrainScale.distanceLabel(s.metres.coerceAtLeast(0.0))}", style = style)
@@ -515,7 +536,7 @@ private fun Readouts(
             }
             bar?.let { b ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(b.widthDp.dp).height(4.dp).background(Color(0xFF30343B)))
+                    Box(Modifier.width(b.widthDp.dp).height(4.dp).background(colors.onSurface))
                     Spacer(Modifier.width(6.dp))
                     Text(b.label, style = style)
                 }
@@ -528,12 +549,12 @@ private fun Readouts(
             }
             if (status != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(status, style = style, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    Text(status, style = style, modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite })
                     if (info.failed > 0) TextButton(onClick = scene::retry) { Text(tr("Retry")) }
                 }
             }
-            Text(if (satellite) tr("SWISSIMAGE aerial images") else tr("National map"), style = style, color = Color(0xFF5A6270))
-            Text(TERRAIN_CREDIT, fontSize = 10.sp, lineHeight = 12.sp, color = Color(0xFF5A6270))
+            Text(if (satellite) tr("SWISSIMAGE aerial images") else tr("National map"), style = style, color = colors.onSurfaceVariant)
+            Text(TERRAIN_CREDIT, fontSize = 10.sp, lineHeight = 12.sp, color = colors.onSurfaceVariant)
         }
     }
 }

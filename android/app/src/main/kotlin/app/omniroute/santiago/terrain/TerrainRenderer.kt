@@ -1,6 +1,7 @@
 package app.omniroute.santiago.terrain
 
 import android.content.Context
+import app.omniroute.santiago.bridges.BridgeSource
 import android.graphics.Bitmap
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
@@ -77,9 +78,10 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
     @Volatile var buildings = true
     /** Fewer building cells (the web app's data saver: 300 m round the middle). */
     @Volatile var buildingsSaver = false
-    /** Other solids drawn with the buildings' look (a hook for bridges; empty here). */
-    @Volatile var solids: List<TerrainSolid> = emptyList()
-    val buildingSource = BuildingSource(scope, net::fetchBuildings, frame, { this.lowMemory }, { requestRender() })
+    val bridges = BridgeLayer(scope, BridgeSource(BridgeSource.assets(context.assets)), frame,
+        { x, y, zoom -> heights.metres(x, y, zoom) }, { requestRender() })
+    val buildingSource = BuildingSource(scope, net::fetchBuildings, frame, { this.lowMemory }, { requestRender() },
+        cpuContext = Dispatchers.Default, onPressure = ::reduce)
 
     private val _info = MutableStateFlow(TerrainFrameInfo())
     val info: StateFlow<TerrainFrameInfo> = _info
@@ -179,6 +181,9 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
     private var uSky = -1
     private val buildingDraw = BuildingDraw()
     private var buildingTrim = false
+    private var recentCamera: TerrainCamera? = null
+    private var movingUntil = 0L
+    private var loadingBuildings = false
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // A new context: every handle of the old one is gone. CPU-side data stays.
@@ -392,11 +397,25 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         if (buildingTrim) { buildingTrim = false; buildingDraw.trim() }
         val visibility = if (scene.buildings) BuildingRules.visibility(cam.zoom, cam.pitchDeg) else 0f
         val frame = scene.frame
-        val radius = BuildingCells.radius(cam.zoom, scene.buildingsSaver)
-        val cells = if (visibility > 0f) source.want(frame.lon(cam.targetX), frame.lat(cam.targetY), radius) else emptyList()
+        val now = SystemClock.uptimeMillis()
+        val previous = recentCamera
+        recentCamera = cam
+        if (previous != null && (previous.targetX != cam.targetX || previous.targetY != cam.targetY || previous.zoom != cam.zoom)) {
+            movingUntil = now + 180
+        }
+        val moving = now < movingUntil && visibility > 0f
+        val saver = scene.buildingsSaver || scene.lowMemory
+        val radius = BuildingCells.radius(cam.zoom, saver)
+        val cells = if (visibility > 0f) {
+            loadingBuildings = true
+            source.want(frame.lon(cam.targetX), frame.lat(cam.targetY), if (moving) radius * 0.55 else radius, saver)
+        } else {
+            if (loadingBuildings) source.idle()
+            loadingBuildings = false
+            emptyList()
+        }
         val radiusWorld = frame.z(radius, cam.targetY).toFloat()
         val dem = scene.demVersion.get()
-        val now = SystemClock.uptimeMillis()
         val heights = scene.heights
         for (d in cells) {
             // Again when finer land arrives, but not more than every 1.5 s a cell.
@@ -404,8 +423,11 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
                 source.ground(d, dem) { x, y -> heights.metres(x, y, zd) }
             }
         }
-        val solids = scene.solids
-        if (cells.isEmpty() && solids.isEmpty()) return false
+        val solids = scene.bridges.want(cam, zd, dem, scene.lowMemory)
+        if (cells.isEmpty() && solids.isEmpty()) {
+            buildingDraw.idle()
+            return moving
+        }
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthMask(true)
         return buildingDraw.draw(
@@ -413,7 +435,7 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
             coverage.centerX.toFloat(), coverage.centerY.toFloat(), coverage.hazeStart.toFloat(), coverage.hazeEnd.toFloat(),
             cam.targetX.toFloat(), cam.targetY.toFloat(), radiusWorld,
             visibility, scene.satellite, BuildingRules.maxTriangles(scene.lowMemory), BuildingRules.gpuBudget(scene.lowMemory), now,
-        )
+        ) || moving
     }
 
     /** The sky and haze behind everything; it writes no depth. */

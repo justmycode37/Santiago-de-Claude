@@ -909,3 +909,41 @@ fun hikeSubtitle(hike: Hike): String {
     val km = String.format(Locale.US, "%.1f km", hikeKm(hike.points))
     return if (hike.stretch.isNotBlank()) "${hike.stretch} · $km" else km
 }
+
+/**
+ * The point [fraction] (0 to 1) of the way along the trail's length, between its two nearest points, with the height
+ * interpolated when both have one. This is where the profile's scrub marker goes on the map: the profile's x axis is
+ * the distance walked, as its "km" readout says. Null for a trail of fewer than two points or a fraction that is not a number.
+ */
+fun pointAtFraction(points: List<HikePoint>, fraction: Double): HikePoint? {
+    if (points.size < 2 || !fraction.isFinite()) return null
+    val f = fraction.coerceIn(0.0, 1.0)
+    if (f <= 0.0) return points.first()
+    if (f >= 1.0) return points.last()
+    val segments = DoubleArray(points.size - 1)
+    var total = 0.0
+    for (i in segments.indices) {
+        segments[i] = distKm(points[i], points[i + 1])
+        total += segments[i]
+    }
+    if (total <= 0.0) return points.first()
+    var target = f * total
+    for (i in segments.indices) {
+        if (target <= segments[i] || i == segments.lastIndex) {
+            val t = if (segments[i] <= 0.0) 0.0 else (target / segments[i]).coerceIn(0.0, 1.0)
+            val a = points[i]
+            val b = points[i + 1]
+            val ele = if (a.ele != null && b.ele != null && a.ele.isFinite() && b.ele.isFinite()) {
+                a.ele + (b.ele - a.ele) * t
+            } else {
+                null
+            }
+            return HikePoint(lon = a.lon + (b.lon - a.lon) * t, lat = a.lat + (b.lat - a.lat) * t, ele = ele)
+        }
+        target -= segments[i]
+    }
+    return points.last()
+}
+
+/** [HikePoint] as the map's [Coord]. */
+fun HikePoint.toCoord(): Coord = coord(lat, lon)

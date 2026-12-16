@@ -102,6 +102,12 @@ Down || Abwärts || Descente || Discesa
 Up || Aufwärts || Montée || Salita
 From – To || Von – Nach || De – À || Da – A
 Height profile || Höhenprofil || Profil d’altitude || Profilo altimetrico
+Trail start || Start || Départ || Partenza
+Trail end || Ende || Arrivée || Arrivo
+To start || Zum Start || Jusqu’au départ || Fino alla partenza
+Not available || Nicht verfügbar || Indisponible || Non disponibile
+Delete “{1}” from this device? || „{1}“ von diesem Gerät löschen? || Supprimer « {1} » de cet appareil ? || Eliminare «{1}» da questo dispositivo?
+Height profile: drag or swipe up and down to move along the trail || Höhenprofil: Ziehen oder nach oben und unten wischen, um der Route zu folgen || Profil d’altitude : faites glisser ou balayez vers le haut ou le bas pour avancer le long de l’itinéraire || Profilo altimetrico: trascina o scorri su e giù per spostarti lungo il percorso
 Name || Name || Nom || Nome
 Rename hike || Wanderung umbenennen || Renommer la randonnée || Rinomina escursione
 Temporary || Temporär || Temporaire || Temporaneo

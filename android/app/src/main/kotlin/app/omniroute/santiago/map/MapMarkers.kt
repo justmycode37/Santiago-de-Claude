@@ -120,7 +120,7 @@ internal class MapMarkers(
         }
         if (old == null || old.dark != frame.dark || old.heading != frame.heading ||
             old.userLocation != frame.userLocation || old.accuracy != frame.accuracy ||
-            old.origin != frame.origin || old.destination != frame.destination ||
+            old.origin != frame.origin || old.destination != frame.destination || old.hikePins != frame.hikePins ||
             old.vehicles != frame.vehicles || old.route.trip != frame.route.trip || old.overlay != frame.overlay) invalidate()
     }
 
@@ -168,6 +168,22 @@ internal class MapMarkers(
             canvas.restoreToCount(save)
         }
 
+        fun trailPoint(coord: Coord, radius: Float) {
+            if (!coord.usable()) return
+            val p = controller.projection.toScreenLocation(coord.latLng())
+            paint.style = Paint.Style.FILL
+            paint.color = Color.WHITE
+            paint.setShadowLayer(2f * dp, 0f, dp, 0x66000000)
+            canvas.drawCircle(p.x, p.y, (radius + 2f) * dp, paint)
+            paint.clearShadowLayer()
+            paint.color = 0xffc55a82.toInt()
+            canvas.drawCircle(p.x, p.y, radius * dp, paint)
+        }
+        if (!frame.hiking) frame.hikePins?.let {
+            // These are trail markers, never draggable journey endpoints.
+            trailPoint(it.start.pos, 5f)
+            trailPoint(it.end.pos, 5f)
+        }
         pinAt(frame.origin, true)
         pinAt(frame.destination, false)
         val user = frame.userLocation
@@ -205,6 +221,7 @@ internal class MapMarkers(
             canvas.drawCircle(0f, 0f, 7.5f, paint)
             canvas.restoreToCount(save)
         }
+        frame.hikePins?.cursor?.let { trailPoint(it, 8f) }
         if (running && again && isShown) {
             // Still check for departures and expiry when all visible vehicles are dwelling.
             postInvalidateDelayed(if (fleet.animating && ValueAnimator.areAnimatorsEnabled()) 33L else 1000L)

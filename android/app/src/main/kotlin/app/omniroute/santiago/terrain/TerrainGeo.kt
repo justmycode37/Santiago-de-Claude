@@ -27,6 +27,26 @@ import kotlin.math.tan
 internal const val EARTH_CIRCUMFERENCE = 40_075_016.685_578_5
 internal const val MAX_LATITUDE = 85.051_128_78
 
+/** German abbreviates Ost with O. French and Italian use O for ouest and ovest. */
+internal fun terrainDirection(degrees: Int, language: String): String {
+    val index = ((Math.floorMod(degrees, 360) + 22) / 45) % 8
+    val label = when (index) {
+        0 -> "N"
+        1 -> "NE"
+        2 -> "E"
+        3 -> "SE"
+        4 -> "S"
+        5 -> "SW"
+        6 -> "W"
+        else -> "NW"
+    }
+    return when (language.substringBefore('-')) {
+        "de" -> label.replace('E', 'O')
+        "fr", "it" -> label.replace('W', 'O')
+        else -> label
+    }
+}
+
 /** MapLibre's camera: a 512 dp world at zoom 0 and a vertical field of view of about 36.87°. */
 internal const val WORLD_TILE_DP = 512.0
 internal const val FIELD_OF_VIEW_DEG = 36.869_897_645_844_02

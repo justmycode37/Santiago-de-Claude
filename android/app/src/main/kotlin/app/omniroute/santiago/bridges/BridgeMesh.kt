@@ -31,7 +31,11 @@ interface BridgeFrame {
  * three vertices a triangle; [lines]: x, y, z per vertex, two a line (a truss's members, cables). [partial]: some ground
  * under it had not come in; build it again when more terrain arrives.
  */
-class BridgeMesh(val bridgeId: Int, val triangles: FloatArray, val lines: FloatArray, val partial: Boolean) {
+class BridgeMesh(
+    val bridgeId: Int, val triangles: FloatArray, val lines: FloatArray, val partial: Boolean,
+    /** The deck (m over the sea, real metres) this mesh was cut from; null for a mesh not made by [BridgeMeshes.build]. */
+    val deck: DeckProfile? = null,
+) {
     val triangleVertices get() = triangles.size / 6
     val lineVertices get() = lines.size / 3
     val bytes get() = (triangles.size + lines.size) * 4L
@@ -279,7 +283,7 @@ object BridgeMeshes {
             }
         }
         if (out.floats > MAX_FLOATS_PER_BRIDGE) return null
-        return BridgeMesh(b.id, out.tris.toArray(), out.lin.toArray(), partial)
+        return BridgeMesh(b.id, out.tris.toArray(), out.lin.toArray(), partial, deck)
     }
 
     /** Collects vertices in metres (east, north, up from the sea) and writes them in world units round the frame's origin. */

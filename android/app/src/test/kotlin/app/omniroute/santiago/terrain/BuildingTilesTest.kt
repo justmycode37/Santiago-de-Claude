@@ -142,10 +142,12 @@ class BuildingTilesTest {
     }
 
     @Test fun visibilityFollowsZoomAndTilt() {
-        assertEquals(0f, BuildingRules.visibility(14.9, 60.0))
-        assertEquals(0f, BuildingRules.visibility(17.0, 5.0))
+        assertEquals(0f, BuildingRules.visibility(14.5, 60.0))
+        assertEquals(0.5f, BuildingRules.visibility(15.0, 60.0))
+        assertEquals(0.5f, BuildingRules.visibility(17.0, 9.5))
+        assertEquals(0f, BuildingRules.visibility(17.0, 3.0))
         assertEquals(1f, BuildingRules.visibility(16.0, 45.0))
-        assertTrue(BuildingRules.visibility(15.25, 60.0) in 0.4f..0.6f)
+        assertEquals(0.84375f, BuildingRules.visibility(15.25, 60.0))
     }
 
     @Test fun sourceRemembersEmptyCellsRetriesFailuresAndStopsWhenClosed() {
@@ -169,7 +171,11 @@ class BuildingTilesTest {
         assertTrue(src.want(8.5263, 47.3975, 200.0).isEmpty()) // the cell failed (offline)
         val emptyCells = asked.filterKeys { it.endsWith(".b3dm") && !it.endsWith("1320/1630.b3dm") }
         src.want(8.5263, 47.3975, 200.0)
-        assertEquals(emptyCells, asked.filterKeys { it.endsWith(".b3dm") && !it.endsWith("1320/1630.b3dm") }) // 403s not asked again
+        // Empty responses free slots for more distant cells. Every earlier 403 must stay at one read.
+        assertTrue(emptyCells.isNotEmpty())
+        val after = asked.filterKeys { it.endsWith(".b3dm") && !it.endsWith("1320/1630.b3dm") }
+        assertTrue(after.keys.containsAll(emptyCells.keys))
+        assertTrue(after.values.all { it == 1 })
         assertEquals(1, asked.getValue(BUILDINGS_BASE + "r/sb3_0/11/1320/1630.b3dm"))
         now += BuildingRules.RETRY_MS + 1
         src.want(8.5263, 47.3975, 200.0)

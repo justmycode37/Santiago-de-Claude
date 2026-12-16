@@ -37,10 +37,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,10 +57,19 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,6 +125,7 @@ internal fun rememberHikingPalette(): HikingPalette {
 internal fun RouteSignBadge(
     sign: RouteSign,
     large: Boolean = false,
+    decorative: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberHikingPalette()
@@ -123,13 +136,14 @@ internal fun RouteSignBadge(
         sign.number > 99 -> 14.sp
         else -> 19.sp
     }
-    val desc = "${tr(sign.kind.label)} ${tr("route")} ${sign.number}"
+    val desc = routeSignLabel(sign)
     Box(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(2.dp))
             .background(palette.signGreen)
-            .semantics { contentDescription = desc },
+            // (a badge beside text that already says it is not read twice)
+            .then(if (decorative) Modifier.clearAndSetSemantics {} else Modifier.semantics { contentDescription = desc }),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -201,12 +215,13 @@ internal fun HikeListRow(
     modifier: Modifier = Modifier,
 ) {
     val sign = remember(id) { routeSign(id) }
-    val rowA11y = buildString {
-        if (sign != null) {
-            append(sign.kind.label).append(" route ").append(sign.number).append(", ")
-        }
-        append(name)
-        if (subtitle.isNotBlank()) append(", ").append(subtitle)
+    val signText = sign?.let { routeSignLabel(it) }
+    val temporaryText = if (unsavedBadge) tr("Temporary") else null
+    val loadingText = if (isLoading) tr("Loading…") else null
+    // One line for a screen reader, once: the sign, the name, the stretch. The visible texts below are cleared from
+    // the row's semantics, so they are not read again after it.
+    val spoken = remember(signText, name, subtitle, temporaryText) {
+        spokenLine(signText, name, subtitle, temporaryText)
     }
 
     Row(
@@ -215,11 +230,14 @@ internal fun HikeListRow(
             .defaultMinSize(minHeight = 56.dp)
             .clickable(enabled = !isLoading, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .semantics(mergeDescendants = true) { contentDescription = rowA11y },
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                if (loadingText != null) stateDescription = loadingText
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (sign != null) {
-            RouteSignBadge(sign = sign)
+            RouteSignBadge(sign = sign, decorative = true)
         } else {
             ImportedHikeBadge()
         }
@@ -295,22 +313,56 @@ internal fun HikeStatsRow(
     val downValue = stats.climb?.let { "${it.down} m" } ?: placeholder
     val timeValue = if (heightsStatus == HeightsStatus.LOADING) "…" else formatDuration(stats.walkingMinutes)
 
+    val loadingWord = tr("Loading…")
+    val unavailableWord = tr("Not available")
+    val spokenOf = { value: String ->
+        when (value) {
+            "…" -> loadingWord
+            "–" -> unavailableWord
+            else -> value
+        }
+    }
+    val distanceLabel = tr("Distance")
+    val upLabel = tr("Up")
+    val downLabel = tr("Down")
+    val timeLabel = tr("Walking time")
+    // From about 130 % text, four cells in a row ellipsize their values: two rows of two keep them whole.
+    val roomy = LocalDensity.current.fontScale < 1.3f
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            HikeStatCell(value = distValue, label = tr("Distance"), modifier = Modifier.weight(1f))
-            HikeStatCell(value = upValue, label = tr("Up"), modifier = Modifier.weight(0.85f))
-            HikeStatCell(value = downValue, label = tr("Down"), modifier = Modifier.weight(0.85f))
-            HikeStatCell(value = timeValue, label = tr("Walking time"), modifier = Modifier.weight(1.1f))
+        if (roomy) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                HikeStatCell(distValue, distanceLabel, spokenOf(distValue), Modifier.weight(1f))
+                HikeStatCell(upValue, upLabel, spokenOf(upValue), Modifier.weight(0.85f))
+                HikeStatCell(downValue, downLabel, spokenOf(downValue), Modifier.weight(0.85f))
+                HikeStatCell(timeValue, timeLabel, spokenOf(timeValue), Modifier.weight(1.1f))
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HikeStatCell(distValue, distanceLabel, spokenOf(distValue), Modifier.weight(1f))
+                    HikeStatCell(timeValue, timeLabel, spokenOf(timeValue), Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HikeStatCell(upValue, upLabel, spokenOf(upValue), Modifier.weight(1f))
+                    HikeStatCell(downValue, downLabel, spokenOf(downValue), Modifier.weight(1f))
+                }
+            }
         }
     }
 }
@@ -319,10 +371,12 @@ internal fun HikeStatsRow(
 private fun HikeStatCell(
     value: String,
     label: String,
+    spoken: String,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.semantics(mergeDescendants = true) {},
+        // read as "Distance: 12.3 km", label first
+        modifier = modifier.clearAndSetSemantics { contentDescription = "$label: $spoken" },
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
@@ -337,7 +391,7 @@ private fun HikeStatCell(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -352,6 +406,8 @@ internal fun ElevationProfileChart(
     heights: List<Double>,
     distanceKm: Double,
     modifier: Modifier = Modifier,
+    /** The scrubbed place as a 0..1 fraction of the trail's length, null when the scrub is cleared or the chart leaves. */
+    onScrub: (Double?) -> Unit = {},
 ) {
     val palette = rememberHikingPalette()
     val finite = remember(heights) { heights.filter { it.isFinite() } }
@@ -371,6 +427,15 @@ internal fun ElevationProfileChart(
     }
 
     val chartA11y = "${tr("Height profile")}: ${lo.roundToInt()} m – ${hi.roundToInt()} m"
+    val chartHint = tr("Height profile: drag or swipe up and down to move along the trail")
+    val scrubSpoken = scrubbedInfo?.let { (_, ele, km) ->
+        String.format(Locale.US, "%d m, %.1f km", ele.roundToInt(), km)
+    }
+
+    // The map's marker follows the scrub; it goes when the scrub is cleared, the heights change or the chart leaves.
+    val currentOnScrub by rememberUpdatedState(onScrub)
+    LaunchedEffect(scrubFraction) { currentOnScrub(scrubFraction?.toDouble()) }
+    DisposableEffect(Unit) { onDispose { currentOnScrub(null) } }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -452,7 +517,16 @@ internal fun ElevationProfileChart(
                     modifier = Modifier
                         .weight(1f)
                         .height(82.dp)
-                        .semantics { contentDescription = chartA11y }
+                        .semantics {
+                            contentDescription = chartA11y
+                            // Touch scrubbing as a slider too: a screen reader's up and down swipes move along the trail.
+                            stateDescription = scrubSpoken ?: chartHint
+                            progressBarRangeInfo = ProgressBarRangeInfo(scrubFraction ?: 0f, 0f..1f, 19)
+                            setProgress { value ->
+                                scrubFraction = value.coerceIn(0f, 1f)
+                                true
+                            }
+                        }
                         .pointerInput(heights) {
                             detectTapGestures { offset ->
                                 val w = size.width.toFloat().coerceAtLeast(1f)
@@ -615,7 +689,9 @@ internal fun HikingNoticeBanner(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            // announced when it appears: an import or export result is not always on screen where it was asked for
+            .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(10.dp),
         color = bg,
         contentColor = fg,
@@ -658,7 +734,7 @@ internal fun DeleteHikeDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = tr("Delete hike")) },
-        text = { Text(text = "Delete “$hikeName” from this device?") },
+        text = { Text(text = tr("Delete “{1}” from this device?").replace("{1}", hikeName)) },
         confirmButton = {
             Button(
                 onClick = onConfirm,

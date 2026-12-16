@@ -167,6 +167,7 @@ internal class Planner @JvmOverloads constructor(
     var camera by mutableStateOf<MapCamera?>(null)
     var pins by mutableStateOf<List<Place>>(emptyList())
     var trails by mutableStateOf<List<MapTrail>>(emptyList())
+    var hikePins by mutableStateOf<HikePins?>(null)
     var community by mutableStateOf<List<Place>>(emptyList())
     var tapped by mutableStateOf<Coord?>(null)
     var pinTarget by mutableStateOf<Boolean?>(null)
@@ -346,6 +347,10 @@ internal class Planner @JvmOverloads constructor(
             Panel.Results -> {
                 plannedTo?.let { if (getApplication<Application>().forgetDeparture(it.name)) reminderRevision++ }
                 clearResult()
+                if (hikePins != null) {
+                    hikePins = null
+                    trails = emptyList()
+                }
             }
             Panel.Details -> {
                 highlightedLeg = null
@@ -359,7 +364,7 @@ internal class Planner @JvmOverloads constructor(
             is Panel.TripInfo -> trip = null
             is Panel.Addon -> {
                 if (old.id == "events" || old.id == "places") settings.captureCommunitySettings(getApplication())
-                trails = emptyList(); pins = emptyList(); tapped = null
+                trails = emptyList(); pins = emptyList(); tapped = null; hikePins = null
             }
             is Panel.Search -> { searchReply = null; pins = emptyList() }
             is Panel.Info -> { pinJob?.cancel(); pins = emptyList() }
@@ -435,6 +440,7 @@ internal class Planner @JvmOverloads constructor(
         stack.clear()
         pins = emptyList()
         trails = emptyList()
+        hikePins = null
         tapped = null
         pinTarget = null
         pinRole = null
@@ -572,7 +578,8 @@ internal class Planner @JvmOverloads constructor(
         }
         if (settings.prefs.searchHistory) library.remember(place)
         gesture()
-        val trail = trails
+        val keepHike = hikePins?.takeIf { it.includes(if (start) destination else place) }
+        val trail = if (hikePins == null || keepHike != null) trails else emptyList()
         home()
         if (start) {
             origin = place
@@ -581,6 +588,7 @@ internal class Planner @JvmOverloads constructor(
         move(place.pos, maxOf(zoom, 15.0))
         if (destination != null) route()
         trails = trail
+        hikePins = keepHike?.copy(cursor = null)
     }
 
     fun toggleFavorite(place: Place) {
@@ -758,7 +766,14 @@ internal class Planner @JvmOverloads constructor(
             setOptions(options)
             this@Planner.time?.let { setTime(it).setArriveBy(this@Planner.arriveBy) }
         }.build()
+        // A later location fix or a change of options can trigger another plan to the same trailhead.
+        val hike = hikePins?.takeIf { it.includes(to) }
+        val routeLines = trails
         home()
+        if (hike != null) {
+            hikePins = hike
+            trails = routeLines
+        }
         gesture()
         plannedFrom = from
         plannedTo = to
