@@ -20,12 +20,12 @@
 //! Hills add to `var_m`: the extra metres their slopes cost ([`crate::slope`]), which depend on the
 //! direction walked, so a footpath up a hill takes longer than the same one down.
 
-use crate::flat::{Arr, Strs, Text};
+use crate::flat::{Arr, Strs};
 use crate::geo::LatLon;
 use crate::timetable::{StopIdx, StrIdx};
 use serde::{Deserialize, Serialize};
 
-pub const WALKGRAPH_SCHEMA: &str = "walkgraph-v1";
+pub const WALKGRAPH_SCHEMA: &str = "walkgraph-v2";
 /// Schema tag of `links.bin`; bump on any change in its layout or in what the linking writes into it (a quay's side
 /// of the street, its links): `kante build` reruns a step only when an output's tag or an input changed, not its code.
 pub const LINKS_SCHEMA: &str = "links-v7";
@@ -162,20 +162,41 @@ impl WalkEdge {
     }
 }
 
+/// Lazy CSR adjacency built on demand only when [`WalkGraph::incident`] is called on a graph loaded without
+/// `adj` (e.g. `kante build --only elevation`). Never populated in `kante serve`, where `WalkRouter` uses `Net::out`.
+#[doc(hidden)]
+#[derive(Default)]
+pub struct LazyAdj(std::sync::OnceLock<(Vec<u32>, Vec<u32>)>);
+
+impl Clone for LazyAdj {
+    fn clone(&self) -> Self {
+        LazyAdj::default()
+    }
+}
+
+impl std::fmt::Debug for LazyAdj {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LazyAdj(..)")
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct WalkGraph {
     /// Junction nodes (way ends, intersections, tagged nodes).
     pub nodes: Arr<LatLon>,
     pub node_flags: Arr<u8>,
-    /// CSR adjacency: edges incident to node `n` are
-    /// `adj[adj_off[n] .. adj_off[n+1]]` (edge indices; direction follows from
-    /// comparing `n` with the edge's `a`/`b`).
+    /// Optional CSR adjacency populated only in tests or build-time helpers; omitted from `walkgraph.bin`
+    /// (`WalkRouter` uses `Net::out` at runtime and [`WalkGraph::incident`] builds a lazy fallback if needed).
+    #[serde(skip)]
     pub adj_off: Arr<u32>,
+    #[serde(skip)]
     pub adj: Arr<u32>,
     pub edges: Arr<WalkEdge>,
-    /// OSM way id per edge (0 for synthetic edges); for debugging and for
-    /// linking back to the map.
-    pub edge_way: Arr<i64>,
+    /// Dense way index per edge (`0` for synthetic edges; `1..` indexes [`WalkGraph::way_ids`]).
+    /// Runtime callers only test equality `!= 0 && ==`, so `way_ids` stays unfaulted at serve time.
+    pub edge_way: Arr<u32>,
+    /// Unique OSM way IDs sorted ascending, with `way_ids[0] == 0` for synthetic edges.
+    pub way_ids: Arr<i64>,
     pub geom: Arr<LatLon>,
     /// `names[0]` is the empty string.
     pub names: Strs,
@@ -190,6 +211,9 @@ pub struct WalkGraph {
     /// edge as before these were read).
     #[serde(skip)]
     pub attrs: WalkAttrs,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub lazy_adj: LazyAdj,
 }
 
 impl WalkGraph {
@@ -200,7 +224,42 @@ impl WalkGraph {
     }
     #[inline]
     pub fn incident(&self, n: u32) -> &[u32] {
-        &self.adj[self.adj_off[n as usize] as usize..self.adj_off[n as usize + 1] as usize]
+        if self.adj_off.len() == self.nodes.len() + 1 {
+            return &self.adj[self.adj_off[n as usize] as usize..self.adj_off[n as usize + 1] as usize];
+        }
+        let (off, adj) = self.lazy_adj.0.get_or_init(|| {
+            let nn = self.nodes.len();
+            let mut off = vec![0u32; nn + 1];
+            for ed in self.edges.iter() {
+                off[ed.a as usize + 1] += 1;
+                off[ed.b as usize + 1] += 1;
+            }
+            for i in 1..=nn {
+                off[i] += off[i - 1];
+            }
+            let mut adj = vec![0u32; off[nn] as usize];
+            let mut cur = off.clone();
+            for (e, ed) in self.edges.iter().enumerate() {
+                adj[cur[ed.a as usize] as usize] = e as u32;
+                cur[ed.a as usize] += 1;
+                adj[cur[ed.b as usize] as usize] = e as u32;
+                cur[ed.b as usize] += 1;
+            }
+            (off, adj)
+        });
+        &adj[off[n as usize] as usize..off[n as usize + 1] as usize]
+    }
+    /// Original 64-bit OSM way ID of edge `e` (`0` for synthetic edges).
+    #[inline]
+    pub fn osm_way(&self, e: u32) -> i64 {
+        let w = self.edge_way.get(e as usize).copied().unwrap_or(0) as usize;
+        if w == 0 {
+            0
+        } else if w < self.way_ids.len() {
+            self.way_ids[w]
+        } else {
+            w as i64
+        }
     }
     #[inline]
     pub fn edge_name(&self, e: u32) -> &str {
@@ -210,7 +269,7 @@ impl WalkGraph {
 
 // ---------------------------------------------------------------- attributes (walkattr.bin)
 
-pub const WALKATTR_SCHEMA: &str = "walkattr-v2";
+pub const WALKATTR_SCHEMA: &str = "walkattr-v3";
 
 /// [`WalkAttrs::edge`]: the size of the road a carriageway edge (`Road`, `RoadBusy`) belongs to.
 pub const EA_ROAD: u8 = 0x07;
@@ -263,10 +322,11 @@ pub struct WalkAttrs {
     pub edge: Arr<u8>,
     /// `NA_*`, one per node.
     pub node: Arr<u8>,
-    /// The hours read: `oh:<opening_hours>` (open while it holds) or `no:<condition>` (closed while it holds).
-    pub hours: Vec<String>,
-    /// (edge, index into `hours`), ascending by edge, for the edges with `EA_HOURS`.
-    pub edge_hours: Vec<(u32, u32)>,
+    /// The hours read: `oh:<opening_hours>` (open while it holds) or `no:<condition>` (closed while it holds),
+    /// stored in place with zero heap allocation at serve time.
+    pub hours: Strs,
+    /// `[edge, index into hours]`, ascending by edge, for the edges with `EA_HOURS`.
+    pub edge_hours: Arr<[u32; 2]>,
     /// `KB_*`, one per edge: where a carriageway's sidewalks are and how wide it is, for drawing a walk along the
     /// road at its edge rather than down its middle. Not read by route choice.
     pub kerb: Arr<u8>,
@@ -295,8 +355,8 @@ impl WalkAttrs {
     }
     /// The hours of an edge, parsed: `None` when it has none or they cannot be read (open).
     pub fn hours_of(&self, e: u32) -> Option<crate::Hours> {
-        let i = self.edge_hours.binary_search_by_key(&e, |x| x.0).ok()?;
-        parse_hours_entry(&self.hours[self.edge_hours[i].1 as usize])
+        let i = self.edge_hours.binary_search_by_key(&e, |x| x[0]).ok()?;
+        parse_hours_entry(&self.hours[self.edge_hours[i][1] as usize])
     }
 }
 
@@ -323,10 +383,10 @@ pub fn attrs_fingerprint(a: &WalkAttrs) -> u64 {
     for c in a.edge.chunks(8).chain(a.node.chunks(8)).chain(a.kerb.chunks(8)) {
         mix(c.iter().fold(0u64, |x, &b| x << 8 | b as u64));
     }
-    for &(e, i) in &a.edge_hours {
+    for &[e, i] in a.edge_hours.iter() {
         mix((e as u64) << 32 | i as u64);
     }
-    for s in &a.hours {
+    for s in a.hours.iter() {
         for c in s.as_bytes().chunks(8) {
             mix(c.iter().fold(0u64, |x, &b| x << 8 | b as u64));
         }
@@ -569,8 +629,11 @@ impl Footpaths {
         let (lo, hi) = (self.off[s as usize] as usize, self.off[s as usize + 1] as usize);
         (lo..hi).map(move |i| (self.to[i], self.var_m[i], self.fix_s[i]))
     }
+    #[inline]
     pub fn get(&self, from: StopIdx, to: StopIdx) -> Option<(u16, u16)> {
-        self.from(from).find(|&(t, _, _)| t == to).map(|(_, v, f)| (v, f))
+        let (lo, hi) = (self.off[from as usize] as usize, self.off[from as usize + 1] as usize);
+        let idx = self.to[lo..hi].binary_search(&to).ok()?;
+        Some((self.var_m[lo + idx], self.fix_s[lo + idx]))
     }
     pub fn len(&self) -> usize {
         self.to.len()
@@ -580,23 +643,31 @@ impl Footpaths {
     }
     /// Merge the normal and step-free footpaths into the "fewer stairs" set: take
     /// the step-free walk wherever it costs at most ~35 % + 40 s more.
+    /// Both input rows are sorted by target stop, so each stop merges in linear O(deg) time.
     pub fn merge_few(normal: &Footpaths, step_free: &Footpaths) -> Footpaths {
         let n = normal.off.len().saturating_sub(1);
+        let sf_n = step_free.off.len().saturating_sub(1);
         let mut off = Vec::with_capacity(n + 1);
         let mut to_v = Vec::with_capacity(normal.to.len());
         let mut var_m = Vec::with_capacity(normal.var_m.len());
         let mut fix_s = Vec::with_capacity(normal.fix_s.len());
         let t = |v: u16, f: u16| walk_secs(v as f32, f as f32, DEFAULT_SPEED_MPS);
-        for s in 0..n as u32 {
+        for s in 0..n {
             off.push(to_v.len() as u32);
-            for (to, v, f) in normal.from(s) {
-                let (mut bv, mut bf) = (v, f);
-                if s < step_free.off.len().saturating_sub(1) as u32 {
-                    if let Some((sv, sf)) = step_free.get(s, to) {
-                        if t(sv, sf) <= t(v, f) * 1.35 + 40.0 {
-                            (bv, bf) = (sv, sf);
-                        }
+            let (n_lo, n_hi) = (normal.off[s] as usize, normal.off[s + 1] as usize);
+            let (mut j, sf_hi) = if s < sf_n { (step_free.off[s] as usize, step_free.off[s + 1] as usize) } else { (0, 0) };
+            for i in n_lo..n_hi {
+                let to = normal.to[i];
+                let (mut bv, mut bf) = (normal.var_m[i], normal.fix_s[i]);
+                while j < sf_hi && step_free.to[j] < to {
+                    j += 1;
+                }
+                if j < sf_hi && step_free.to[j] == to {
+                    let (sv, sf) = (step_free.var_m[j], step_free.fix_s[j]);
+                    if t(sv, sf) <= t(bv, bf) * 1.35 + 40.0 {
+                        (bv, bf) = (sv, sf);
                     }
+                    j += 1;
                 }
                 to_v.push(to);
                 var_m.push(bv);
@@ -721,7 +792,7 @@ impl LinkData {
 
 // ---------------------------------------------------------------- doors
 
-pub const DOORS_SCHEMA: &str = "doors-v7";
+pub const DOORS_SCHEMA: &str = "doors-v8";
 
 /// What kind of way into a building a [`Door`] is: OSM `entrance=*` (or a bare
 /// `door=*`), or a point of the official building address register.
@@ -847,36 +918,31 @@ pub const DOOR_FACES_OTHER: u8 = 2;
 #[repr(C)]
 pub struct Door {
     pub pos: LatLon,
-    /// The door's address ("Bundesgasse 3", "Bahnhofstrasse 12, 12a"):
-    /// `Doors::addr[addr_off .. addr_off + addr_len]`, empty if none.
+    /// Offset into [`Doors::addr`]; end is the next door's `addr_off` (or `Doors::addr.len()`).
     pub addr_off: u32,
-    /// `Doors::attach[attach_off .. attach_off + attach_len]`, best first;
-    /// empty when no walkable way is within reach (the door is then not used,
+    /// Offset into [`Doors::attach`]; end is the next door's `attach_off` (or `Doors::attach.len()`).
+    /// Best first; empty when no walkable way is within reach (the door is then not used,
     /// but its building still counts as one: a walk into it is a guess).
     pub attach_off: u32,
-    pub addr_len: u16,
     pub kind: DoorKind,
     /// `DOOR_WC_*`.
     pub wheelchair: u8,
     /// `DOOR_FACES_*`: whether the street the door looks onto is its address's.
     pub faces: u8,
-    pub attach_len: u8,
     /// Zero (the record read in place has no padding: `kante_core::flat`).
-    pub pad: [u8; 2],
+    pub pad: u8,
 }
 
 /// A building of OpenStreetMap, with its doors if it has any. Its outline (an
 /// outer ring of a multipolygon building is a building of its own) and its
-/// courtyards, each stored open, are `Doors::ring[ring_off .. ring_off +
-/// ring_len]` as offsets from `origin` in 1e-6 degrees (about 10 cm; a
-/// building is never 3 km across), the rings separated by [`RING_BREAK`].
+/// courtyards, each stored open, are `Doors::ring[ring_off .. next.ring_off]`
+/// as offsets from `origin` in 1e-6 degrees (about 10 cm; a building is never
+/// 3 km across), the rings separated by [`RING_BREAK`].
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[repr(C)]
 pub struct DoorBuilding {
     pub origin: LatLon,
     pub ring_off: u32,
-    pub ring_len: u16,
-    pub door_len: u16,
     pub door_off: u32,
 }
 
@@ -890,7 +956,11 @@ pub struct Doors {
     pub ring: Arr<[i16; 2]>,
     pub doors: Arr<Door>,
     pub attach: Arr<DoorAttach>,
-    pub addr: Text,
+    /// Interned street names referenced by varint prefix in [`Doors::addr`]; index 0 is `""`.
+    pub streets: Strs,
+    /// Compact per-door address bytes: empty for none, else LEB128 `street_idx` followed by
+    /// the house-number suffix (or full raw address when `street_idx == 0`).
+    pub addr: Arr<u8>,
     /// [`graph_fingerprint`] of the graph the attachments refer to.
     pub graph: u64,
     /// Railway tracks on the ground, segment by segment: a straight line onto the network across one is a guess.
@@ -903,8 +973,8 @@ crate::flat_enum!(LinkMatch: u8);
 crate::flat_struct!(FlatStopLink: i64, u32, f32, LatLon, f32, u32, u32, f32, i16, LinkMatch, Level2, u8, u8, u8, u8);
 crate::flat_enum!(DoorKind: u8);
 crate::flat_struct!(DoorAttach: u32, u16, u16);
-crate::flat_struct!(Door: LatLon, u32, u32, u16, DoorKind, u8, u8, u8, [u8; 2]);
-crate::flat_struct!(DoorBuilding: LatLon, u32, u16, u16, u32);
+crate::flat_struct!(Door: LatLon, u32, u32, DoorKind, u8, u8, u8);
+crate::flat_struct!(DoorBuilding: LatLon, u32, u32);
 
 /// Between two rings of a building in `Doors::ring`.
 pub const RING_BREAK: [i16; 2] = [i16::MIN, i16::MIN];
@@ -949,11 +1019,18 @@ pub fn graph_fingerprint_with(g: &WalkGraph, release: &dyn Fn()) -> u64 {
 }
 
 impl Doors {
+    /// Raw packed ring slice and origin of building `b`, without heap allocation.
+    #[inline]
+    pub fn ring_slice(&self, b: u32) -> (LatLon, &[[i16; 2]]) {
+        let i = b as usize;
+        let r = &self.buildings[i];
+        let end = self.buildings.get(i + 1).map_or(self.ring.len(), |n| n.ring_off as usize);
+        (r.origin, &self.ring[r.ring_off as usize..end])
+    }
     /// The rings of building `b`: its outline, then its courtyards.
     pub fn rings_of(&self, b: u32) -> Vec<Vec<LatLon>> {
-        let r = &self.buildings[b as usize];
-        let o = r.origin;
-        self.ring[r.ring_off as usize..r.ring_off as usize + r.ring_len as usize]
+        let (o, slice) = self.ring_slice(b);
+        slice
             .split(|d| *d == RING_BREAK)
             .map(|ring| ring.iter().map(|d| LatLon { lat: o.lat + d[0] as i32 * 10, lon: o.lon + d[1] as i32 * 10 }).collect())
             .collect()
@@ -977,17 +1054,90 @@ impl Doors {
     }
     #[inline]
     pub fn doors_of(&self, b: u32) -> std::ops::Range<u32> {
-        let r = &self.buildings[b as usize];
-        r.door_off..r.door_off + r.door_len as u32
+        let i = b as usize;
+        let start = self.buildings[i].door_off;
+        let end = self.buildings.get(i + 1).map_or(self.doors.len() as u32, |n| n.door_off);
+        start..end
+    }
+    /// Encodes one door address into `out`, interning its street prefix into `streets`.
+    /// Reconstructs the exact input byte-for-byte in [`Doors::addr_of`].
+    pub fn encode_addr(addr: &str, streets: &mut Strs, street_ix: &mut rustc_hash::FxHashMap<String, u32>, out: &mut Vec<u8>) {
+        if addr.is_empty() {
+            return;
+        }
+        if streets.is_empty() {
+            streets.push("");
+        }
+        // Split `"Street Name 12, 12a"` -> `("Street Name", "12, 12a")`, or bare `"Street Name"` -> `("Street Name", "")`.
+        let head_end = addr.find(", ").unwrap_or(addr.len());
+        let (street, rest) = match addr[..head_end].rfind(' ') {
+            Some(sp) if sp > 0 && addr[sp + 1..head_end].bytes().any(|b| b.is_ascii_digit()) => (&addr[..sp], &addr[sp + 1..]),
+            _ if head_end == addr.len() => (addr, ""),
+            _ => ("", addr),
+        };
+        let sid = if street.is_empty() {
+            0u32
+        } else if let Some(&id) = street_ix.get(street) {
+            id
+        } else {
+            let id = streets.len() as u32;
+            streets.push(street);
+            street_ix.insert(street.to_string(), id);
+            id
+        };
+        // LEB128 varint for street index (1–3 bytes for all of DACH).
+        let mut v = sid;
+        loop {
+            let b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                out.push(b);
+                break;
+            }
+            out.push(b | 0x80);
+        }
+        out.extend_from_slice(rest.as_bytes());
     }
     #[inline]
-    pub fn addr_of(&self, d: u32) -> &str {
-        let d = &self.doors[d as usize];
-        self.addr.slice(d.addr_off as usize, d.addr_off as usize + d.addr_len as usize)
+    pub fn addr_of(&self, d: u32) -> std::borrow::Cow<'_, str> {
+        let i = d as usize;
+        let lo = self.doors[i].addr_off as usize;
+        let hi = self.doors.get(i + 1).map_or(self.addr.len(), |n| n.addr_off as usize);
+        if lo >= hi {
+            return std::borrow::Cow::Borrowed("");
+        }
+        let bytes = &self.addr[lo..hi];
+        let (mut sid, mut shift, mut pos) = (0u32, 0u32, 0usize);
+        while pos < bytes.len() {
+            let b = bytes[pos];
+            pos += 1;
+            sid |= ((b & 0x7f) as u32) << shift;
+            if b & 0x80 == 0 {
+                break;
+            }
+            shift += 7;
+        }
+        let rest = std::str::from_utf8(&bytes[pos..]).unwrap_or("");
+        if sid == 0 {
+            std::borrow::Cow::Borrowed(rest)
+        } else {
+            let street = self.streets.get(sid as usize).unwrap_or("");
+            if rest.is_empty() {
+                std::borrow::Cow::Borrowed(street)
+            } else {
+                let mut s = String::with_capacity(street.len() + 1 + rest.len());
+                s.push_str(street);
+                s.push(' ');
+                s.push_str(rest);
+                std::borrow::Cow::Owned(s)
+            }
+        }
     }
     #[inline]
     pub fn attach_of(&self, d: u32) -> &[DoorAttach] {
-        let d = &self.doors[d as usize];
-        &self.attach[d.attach_off as usize..d.attach_off as usize + d.attach_len as usize]
+        let i = d as usize;
+        let lo = self.doors[i].attach_off as usize;
+        let hi = self.doors.get(i + 1).map_or(self.attach.len(), |n| n.attach_off as usize);
+        &self.attach[lo..hi]
     }
 }

@@ -236,10 +236,17 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
     }
 
     // ---- ways: the walkable ways' own attributes; closed areas with hours, and the relations' member ways
-    let mut ways_in_graph: Vec<i64> = g.edge_way.iter().copied().filter(|&w| w != 0).collect();
-    ways_in_graph.par_sort_unstable();
-    ways_in_graph.dedup();
-    ways_in_graph.shrink_to_fit();
+    let ways_in_graph_owned: Vec<i64>;
+    let ways_in_graph: &[i64] = if g.way_ids.len() > 1 {
+        &g.way_ids[1..]
+    } else {
+        let mut v: Vec<i64> = (0..g.edges.len() as u32).map(|e| g.osm_way(e)).filter(|&w| w != 0).collect();
+        v.par_sort_unstable();
+        v.dedup();
+        v.shrink_to_fit();
+        ways_in_graph_owned = v;
+        &ways_in_graph_owned
+    };
     let seen_walk: Vec<AtomicBool> = (0..ways_in_graph.len()).map(|_| AtomicBool::new(false)).collect();
     struct WayOut {
         attrs: Vec<(i64, u8, Option<String>)>,
@@ -308,7 +315,7 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
         }
         Ok(())
     }, read_ways)?;
-    drop((ways_in_graph, seen_walk));
+    drop(seen_walk);
     // a way in two of the files once
     pieces.sort_by_key(|p| (p.1, p.0, p.2));
     pieces.dedup_by_key(|p| (p.1, p.0, p.2));
@@ -437,11 +444,12 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
         .enumerate()
         .map(|(i, e)| {
             let synthetic = e.flags & EF_AREA != 0;
+            let osm_w = g.osm_way(i as u32);
             // an edge across a square has the square's way (or relation) id: its hours, nothing else of it
             let (mut bits, mut h) = if synthetic {
-                (0, way_bits.get(&g.edge_way[i]).map_or(u32::MAX, |x| x.1))
+                (0, way_bits.get(&osm_w).map_or(u32::MAX, |x| x.1))
             } else {
-                way_bits.get(&g.edge_way[i]).copied().unwrap_or((0, u32::MAX))
+                way_bits.get(&osm_w).copied().unwrap_or((0, u32::MAX))
             };
             let cycleway = bits & CYCLEWAY != 0;
             bits &= !CYCLEWAY;
@@ -476,7 +484,7 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
         .map(|(i, e)| {
             let road = matches!(e.kind, EdgeKind::Road | EdgeKind::RoadBusy) && e.flags & (EF_AREA | EF_INDOOR) == 0 && per[i].0 & EA_ROAD != RC_NONE;
             if road {
-                way_kerb_bits.get(&g.edge_way[i]).copied().unwrap_or(0)
+                way_kerb_bits.get(&g.osm_way(i as u32)).copied().unwrap_or(0)
             } else {
                 0
             }
@@ -491,12 +499,13 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
     for (new_i, &old_i) in h_order.iter().enumerate() {
         h_remap[old_i as usize] = new_i as u32;
     }
-    let hours: Vec<String> = h_order.into_iter().map(|i| std::mem::take(&mut hours[i as usize])).collect();
-    let mut attrs = WalkAttrs { graph: graph_fingerprint(g), edge: Vec::with_capacity(per.len()).into(), node: vec![0; g.nodes.len()].into(), hours, edge_hours: Vec::new(), kerb: kerb.into() };
+    let hours: kante_core::flat::Strs = h_order.into_iter().map(|i| hours[i as usize].as_str()).collect();
+    let mut edge_hours: Vec<[u32; 2]> = Vec::new();
+    let mut edge_bits: Vec<u8> = Vec::with_capacity(per.len());
     for (i, &(bits, h, by_area)) in per.iter().enumerate() {
-        attrs.edge.push(bits);
+        edge_bits.push(bits);
         if h != u32::MAX {
-            attrs.edge_hours.push((i as u32, h_remap[h as usize]));
+            edge_hours.push([i as u32, h_remap[h as usize]]);
             st.hours_edges += 1;
             st.hours_by_area += by_area as usize;
         }
@@ -507,6 +516,7 @@ pub fn import_attrs_set(pbfs: &PbfSet, g: &WalkGraph, bbox: Option<&BBox>) -> Re
         st.car_only_edges += (bits & EA_CAR_ONLY != 0) as usize;
         st.favoured_edges += (bits & EA_FAVOURED != 0) as usize;
     }
+    let mut attrs = WalkAttrs { graph: graph_fingerprint(g), edge: edge_bits.into(), node: vec![0; g.nodes.len()].into(), hours, edge_hours: edge_hours.into(), kerb: kerb.into() };
     // crossing=no: the graph's nodes at those coordinates (a graph node sits on its OSM node)
     no_cross.sort_unstable();
     no_cross.dedup();

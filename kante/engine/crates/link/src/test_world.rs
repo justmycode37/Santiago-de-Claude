@@ -44,14 +44,14 @@ impl World {
         self.g.geom.extend([pa, pb]);
         let steps = if kind == EdgeKind::Steps { 10 } else { 0 };
         self.g.edges.push(WalkEdge { a, b, geom_off: off, geom_len: 2, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps, flags, len_dm: (pa.dist_m(&pb) * 10.0).round() as u32, name: 0 });
-        self.g.edge_way.push(self.g.edges.len() as i64);
+        self.g.edge_way.push(self.g.edges.len() as u32);
         self.g.edges.len() as u32 - 1
     }
     /// A way from a to b in `n` edges; returns its nodes.
     /// A way from a to b in `n` edges (one OSM way); returns its nodes.
     pub fn way(&mut self, a: (f32, f32), b: (f32, f32), n: usize, kind: EdgeKind, flags: u16) -> Vec<u32> {
         let ns: Vec<u32> = (0..=n).map(|i| self.node(a.0 + (b.0 - a.0) * i as f32 / n as f32, a.1 + (b.1 - a.1) * i as f32 / n as f32)).collect();
-        let id = 1000 + self.g.edges.len() as i64;
+        let id = 1000 + self.g.edges.len() as u32;
         for w in ns.windows(2) {
             self.edge(w[0], w[1], kind, flags);
             *self.g.edge_way.last_mut().unwrap() = id;

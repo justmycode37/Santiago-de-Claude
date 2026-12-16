@@ -291,7 +291,7 @@ pub fn connectivity(g: &WalkGraph, c: &Components, bbox: Option<&BBox>, list: us
             "  fragment: {:>4} edges {:>7.1} m  e.g. way {} {} level {} at {:.6},{:.6} name {:?}",
             n,
             m,
-            g.edge_way[*ei as usize],
+            g.osm_way(*ei),
             KIND_NAMES[e.kind as usize],
             level_str(e.level_a),
             p.lat_deg(),
@@ -494,7 +494,7 @@ pub fn route(g: &WalkGraph, from: (u32, f32, f32), to: (u32, f32, f32), step_fre
             EdgeKind::Escalator => r.escalators += 1,
             _ => {}
         }
-        let way = g.edge_way[ei as usize];
+        let way = g.osm_way(ei);
         match r.legs.last_mut() {
             Some(l) if l.way == way && l.kind == e.kind && way != 0 && e.kind != EdgeKind::Lift => {
                 l.len_m += m;
@@ -534,7 +534,7 @@ pub fn describe(r: &TestRoute) -> String {
 pub fn check(g: &WalkGraph, x: &OsmExtract) -> Vec<String> {
     let mut bad = Vec::new();
     let n = g.nodes.len();
-    if g.node_flags.len() != n || g.adj_off.len() != n + 1 || g.adj.len() != g.edges.len() * 2 || g.edge_way.len() != g.edges.len() {
+    if g.node_flags.len() != n || g.edge_way.len() != g.edges.len() {
         bad.push("array lengths disagree".to_string());
         return bad;
     }
@@ -629,7 +629,7 @@ pub fn odd_junctions(g: &WalkGraph, bbox: Option<&BBox>) -> String {
                 continue;
             }
             if !lv.iter().any(|x| x.0 == e.level_a) {
-                lv.push((e.level_a, g.edge_way[ei as usize], e.kind));
+                lv.push((e.level_a, g.osm_way(ei), e.kind));
             }
         }
         if lv.len() >= 2 {

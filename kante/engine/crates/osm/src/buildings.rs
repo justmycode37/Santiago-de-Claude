@@ -197,7 +197,11 @@ fn read_building_rels(pbfs: &PbfSet) -> Result<RelMembers> {
             for r in g.relations() {
                 let (mut mp, mut bld) = (false, false);
                 for (k, v) in r.tags() {
-                    match k { "type" => mp = v == "multipolygon", "building" => bld = is_building(v), _ => {} }
+                    match k {
+                        "type" => mp = v == "multipolygon",
+                        "building" => bld = is_building(v),
+                        _ => {}
+                    }
                 }
                 if mp && bld {
                     let ms: Vec<(i64, bool)> = r.members().filter(|m| m.member_type == osmpbf::RelMemberType::Way).map(|m| (m.member_id, m.role().unwrap_or("") == "inner")).collect();

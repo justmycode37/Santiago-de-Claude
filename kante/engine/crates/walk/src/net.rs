@@ -117,13 +117,9 @@ pub(crate) struct Arc {
     /// this arc carries. 65535 unless the crossing or flight is split into
     /// several edges.
     pub share: u16,
-    /// The slopes ([`kante_core::EdgeSlope::dir`]) of walking the arc (`[0]`) and of walking it the other
-    /// way (`[1]`, for searches against the direction of travel), decimetres: extra metres of walking time,
-    /// route-choice effort for a walker who minds hills, steepness for a wheelchair.
-    pub slope: [[u16; 3]; 2],
 }
 
-kante_core::flat_struct!(Arc: u32, u32, u32, f32, u8, u8, u16, [[u16; 3]; 2]);
+kante_core::flat_struct!(Arc: u32, u32, u32, f32, u8, u8, u16);
 
 /// `Arc::head_block`: the head is a barrier for wheelchairs.
 pub(crate) const ARC_BARRIER: u8 = 1;
@@ -141,6 +137,9 @@ pub(crate) const ARC_G_CAR: u8 = 1 << 4;
 pub(crate) const ARC_G_FAVOURED: u8 = 1 << 5;
 /// `Arc::head_block`: the edge has opening hours ([`Net::edge_hours`]).
 pub(crate) const ARC_HOURS: u8 = 1 << 6;
+/// `Arc::head_block`: the edge has non-zero slope time, effort or steepness in `WalkGraph::slopes`.
+/// Flat edges leave this bit clear so searches skip slope lookups completely.
+pub(crate) const ARC_SLOPED: u8 = 1 << 7;
 
 /// Index of an arc's generalised cost per metre in [`CostTable::gen_m`]: its route-choice groups and its class.
 #[inline]
@@ -515,25 +514,26 @@ impl CostTable {
     /// cost is infinite for an unusable arc. A barrier at the head node is
     /// not considered: use [`CostTable::through`] where the walk goes on past it.
     #[inline]
-    pub fn arc(&self, net: &Net, a: &Arc, scale: f32) -> (f32, f32, f32) {
+    pub fn arc(&self, g: &WalkGraph, net: &Net, a: &Arc, scale: f32) -> (f32, f32, f32) {
         let c = a.cls as usize;
         if !self.usable[c] || a.head_block & self.dir_mask != 0 {
             return (f32::INFINITY, 0.0, 0.0);
         }
         let l = a.len_m * scale;
         let sh = a.share as f32 * scale;
-        (l * self.gen_per_m(net, a) + sh * self.gen_c[c] + scale * self.slope_gen(a), l * self.var_m[c] + scale * self.slope_var(a), l * self.fix_m[c] + sh * self.fix_c[c])
+        let (sg, sv) = self.slope_costs(g, a);
+        (l * self.gen_per_m(net, a) + sh * self.gen_c[c] + scale * sg, l * self.var_m[c] + scale * sv, l * self.fix_m[c] + sh * self.fix_c[c])
     }
-    /// Generalised seconds of a whole arc's slopes.
+    /// (generalised seconds, extra `var_m` metres) of a whole arc's slopes; `(0.0, 0.0)` for flat arcs.
     #[inline]
-    pub fn slope_gen(&self, a: &Arc) -> f32 {
-        let s = &a.slope[self.slope_dir];
-        s[0] as f32 * self.k_slope[0] + s[1] as f32 * self.k_slope[1] + s[2] as f32 * self.k_slope[2]
-    }
-    /// Metres of walking time a whole arc's slopes add (`var_m`).
-    #[inline]
-    pub fn slope_var(&self, a: &Arc) -> f32 {
-        a.slope[self.slope_dir][0] as f32 * 0.1
+    pub fn slope_costs(&self, g: &WalkGraph, a: &Arc) -> (f32, f32) {
+        if a.head_block & ARC_SLOPED == 0 {
+            return (0.0, 0.0);
+        }
+        let Some(s) = g.slopes.get(a.edge() as usize) else { return (0.0, 0.0) };
+        let i = (a.rev() as usize) ^ self.slope_dir;
+        let t = s.time_dm[i] as f32;
+        (t * self.k_slope[0] + s.effort_dm[i] as f32 * self.k_slope[1] + s.steep_dm[i] as f32 * self.k_slope[2], t * 0.1)
     }
 }
 
@@ -605,24 +605,40 @@ pub(crate) struct Net {
 /// exact; elsewhere one label per node as before.
 ///
 /// The slots of junction `j` are the arcs out of its node in their order (`Net::out`); the arc into the node along
-/// the same edge has the same slot. `cost[off[j] + k * deg[j] + i]` is the cost of arriving along slot `k` and
-/// leaving along slot `i` in [`TRANS_UNIT_S`] units ([`TRANS_BLOCKED`]: not allowed); it is symmetric, so a search
-/// against the direction of travel reads it unchanged.
+/// the same edge has the same slot. The transition cost matrix is symmetric with zero diagonal (`k == i` is 0), so
+/// `cost` stores only the strict upper triangle `deg * (deg - 1) / 2` entries per junction starting at `off[j]`, in
+/// [`TRANS_UNIT_S`] units ([`TRANS_BLOCKED`]: not allowed); a search against the direction of travel reads it
+/// unchanged.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Junctions {
     /// Per routing node: its junction, or `NO_NODE` (empty when there is none).
     pub of: Arr<u32>,
-    pub node: Arr<u32>,
     /// First search state of each junction (its slots follow).
     pub base: Arr<u32>,
     pub off: Arr<u32>,
-    pub deg: Arr<u16>,
+    pub deg: Arr<u8>,
     /// The largest transition cost at the junction, or `TRANS_BLOCKED` if one is blocked (no pruning there).
     pub max: Arr<u8>,
     pub cost: Arr<u8>,
 }
 
+/// Precomputed junction row handle hoisted outside the outgoing-arc loop in searches.
+#[derive(Clone, Copy)]
+pub(crate) struct JunRow {
+    off: usize,
+    deg: usize,
+    k: usize,
+}
+
 impl Junctions {
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.base.len()
+    }
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.base.is_empty()
+    }
     #[inline]
     pub fn of(&self, node: u32) -> Option<usize> {
         match self.of.get(node as usize) {
@@ -630,9 +646,37 @@ impl Junctions {
             _ => None,
         }
     }
+    /// Upper-triangle index for unordered pair `(k, i)` in a `deg × deg` symmetric matrix with zero diagonal.
+    #[inline]
+    pub fn tri_idx(deg: usize, k: usize, i: usize) -> Option<usize> {
+        if k == i {
+            return None;
+        }
+        let (lo, hi) = if k < i { (k, i) } else { (i, k) };
+        Some(lo * (2 * deg - lo - 1) / 2 + (hi - lo - 1))
+    }
+    #[inline]
+    pub fn row(&self, node: u32, state: u32) -> Option<JunRow> {
+        let j = self.of(node)?;
+        Some(JunRow {
+            off: self.off[j] as usize,
+            deg: self.deg[j] as usize,
+            k: (state - self.base[j]) as usize,
+        })
+    }
+    #[inline]
+    pub fn units_row(&self, row: JunRow, i: usize) -> u8 {
+        match Self::tri_idx(row.deg, row.k, i) {
+            Some(idx) => self.cost[row.off + idx],
+            None => 0,
+        }
+    }
     #[inline]
     pub fn units(&self, j: usize, k: usize, i: usize) -> u8 {
-        self.cost[self.off[j] as usize + k * self.deg[j] as usize + i]
+        match Self::tri_idx(self.deg[j] as usize, k, i) {
+            Some(idx) => self.cost[self.off[j] as usize + idx],
+            None => 0,
+        }
     }
 }
 
@@ -708,6 +752,47 @@ impl Net {
     }
 }
 
+/// Borrowed or build-temporary CSR adjacency of a [`WalkGraph`] so [`Net::build`] works without
+/// `WalkGraph::adj` on disk and drops its temporary CSR before allocating the routing arcs.
+enum TempAdj<'a> {
+    Borrowed { off: &'a [u32], adj: &'a [u32] },
+    Owned { off: Vec<u32>, adj: Vec<u32> },
+}
+
+impl<'a> TempAdj<'a> {
+    fn of(g: &'a WalkGraph) -> Self {
+        if g.adj_off.len() == g.nodes.len() + 1 {
+            return TempAdj::Borrowed { off: g.adj_off.as_slice(), adj: g.adj.as_slice() };
+        }
+        let n = g.nodes.len();
+        let mut off = vec![0u32; n + 1];
+        for ed in g.edges.iter() {
+            off[ed.a as usize + 1] += 1;
+            off[ed.b as usize + 1] += 1;
+        }
+        for i in 1..=n {
+            off[i] += off[i - 1];
+        }
+        let mut adj = vec![0u32; off[n] as usize];
+        let mut cur = off.clone();
+        for (e, ed) in g.edges.iter().enumerate() {
+            adj[cur[ed.a as usize] as usize] = e as u32;
+            cur[ed.a as usize] += 1;
+            adj[cur[ed.b as usize] as usize] = e as u32;
+            cur[ed.b as usize] += 1;
+        }
+        TempAdj::Owned { off, adj }
+    }
+    #[inline]
+    fn incident(&self, n: u32) -> &[u32] {
+        let (off, adj) = match self {
+            TempAdj::Borrowed { off, adj } => (*off, *adj),
+            TempAdj::Owned { off, adj } => (off.as_slice(), adj.as_slice()),
+        };
+        &adj[off[n as usize] as usize..off[n as usize + 1] as usize]
+    }
+}
+
 /// Multi-level edges (stairs, escalators, ramps with `level_a != level_b`)
 /// that are upside down: at *both* ends the flat ways meeting there are on
 /// the level the graph gives to the other end. The importer orients a way
@@ -715,8 +800,8 @@ impl Net {
 /// went wrong, instructions would say "stairs down to level −1" for the
 /// stairs up into the hall. Costs do not depend on the direction, so only
 /// levels, wording and the up/down step counts are corrected.
-fn upside_down(g: &WalkGraph) -> Vec<u32> {
-    let has = |n: u32, l: Level2| g.incident(n).iter().any(|&f| {
+fn upside_down(g: &WalkGraph, adj: &TempAdj<'_>) -> Vec<u32> {
+    let has = |n: u32, l: Level2| adj.incident(n).iter().any(|&f| {
         let fd = &g.edges[f as usize];
         fd.level_a == fd.level_b && fd.level_a == l && !matches!(fd.kind, EdgeKind::Steps | EdgeKind::Escalator | EdgeKind::Lift)
     });
@@ -891,7 +976,8 @@ impl Net {
             g.attrs.hours.len() < u32::MAX as usize,
             "walk graph opening-hours table exceeds u32::MAX entries"
         );
-        let flipped = upside_down(g);
+        let adj = TempAdj::of(g);
+        let flipped = upside_down(g, &adj);
         let is_flipped = |e: u32| flipped.binary_search(&e).is_ok();
         let nflag = |n: u32| g.node_flags.get(n as usize).copied().unwrap_or(0);
         let way = |e: u32| g.edge_way.get(e as usize).copied().unwrap_or(0);
@@ -954,7 +1040,7 @@ impl Net {
             .into_par_iter()
             .filter(|&n| {
                 // cheap test: two different levels among the incident edges
-                let inc = g.incident(n);
+                let inc = adj.incident(n);
                 let Some(&first) = inc.first() else { return false };
                 let l = g.edges[first as usize].level_a;
                 inc.iter().any(|&e| g.edges[e as usize].level_a != l || g.edges[e as usize].level_b != l)
@@ -969,7 +1055,7 @@ impl Net {
                 continue;
             }
             ends.clear();
-            for &e in g.incident(n) {
+            for &e in adj.incident(n) {
                 let ed = &g.edges[e as usize];
                 for (end, node) in [ed.a, ed.b].into_iter().enumerate() {
                     if node == n && !ends.contains(&(e, end)) {
@@ -1012,7 +1098,7 @@ impl Net {
 
         for &n in &special {
             ends.clear();
-            for &e in g.incident(n) {
+            for &e in adj.incident(n) {
                 let ed = &g.edges[e as usize];
                 for (end, node) in [ed.a, ed.b].into_iter().enumerate() {
                     if node == n && !ends.contains(&(e, end)) {
@@ -1095,7 +1181,7 @@ impl Net {
                 continue;
             }
             for node in [ed.a, ed.b] {
-                for &f in g.incident(node) {
+                for &f in adj.incident(node) {
                     if f > e && way(f) == w && g.edges[f as usize].kind == ed.kind {
                         if let Some(&j) = chain_idx.get(&f) {
                             dsu.union(i as u32, j);
@@ -1104,6 +1190,8 @@ impl Net {
                 }
             }
         }
+        // Release temporary CSR before allocating the routing arc array.
+        drop(adj);
         let mut chain_len = vec![0f32; chain_edges.len()];
         let mut chain_flags = vec![0u16; chain_edges.len()];
         for (i, &e) in chain_edges.iter().enumerate() {
@@ -1141,19 +1229,11 @@ impl Net {
             arc_off[i] = arc_off[i].checked_add(arc_off[i - 1]).expect("walk routing arc count exceeds u32::MAX");
         }
         let total = arc_off[n as usize + 1] as usize;
-        let blank = Arc { head: 0, state: 0, edge_dir: 0, len_m: 0.0, cls: 0, head_block: 0, share: 0, slope: [[0; 3]; 2] };
+        let blank = Arc { head: 0, state: 0, edge_dir: 0, len_m: 0.0, cls: 0, head_block: 0, share: 0 };
         let has_attrs = g.attrs.fits(g);
         let mut arcs = vec![blank; total];
-        // the slopes of each direction, when a terrain model gave the graph some
+        // Flag arcs whose edge carries non-zero slope penalties so flat edges skip g.slopes at query time.
         let has_slopes = g.slopes.len() == g.edges.len();
-        let slope_of = |e: u32, rev: bool| -> [[u16; 3]; 2] {
-            if has_slopes {
-                let ((t, f, s), (t2, f2, s2)) = (g.slopes[e as usize].dir(rev), g.slopes[e as usize].dir(!rev));
-                [[t, f, s], [t2, f2, s2]]
-            } else {
-                [[0; 3]; 2]
-            }
-        };
         // arc_off[i + 1] is the fill cursor of node i; after filling it is the
         // end of node i = start of node i + 1.
         for (e, ed) in g.edges.iter().enumerate() {
@@ -1184,6 +1264,9 @@ impl Net {
                 if ea & EA_HOURS != 0 {
                     grp |= ARC_HOURS;
                 }
+            }
+            if has_slopes && g.slopes[e as usize].has_penalty() {
+                grp |= ARC_SLOPED;
             }
             if flags & EF_WHEELCHAIR_NO != 0 {
                 base |= C_WC_BLOCK;
@@ -1218,19 +1301,19 @@ impl Net {
             {
                 let head_block = if nflag(ed.b) & NF_NO_WHEELCHAIR != 0 { ARC_BARRIER } else { 0 } | dir_bits(ab, ba) | grp;
                 let slot = &mut arc_off[ia as usize + 1];
-                arcs[*slot as usize] = Arc { head: ib, state: ib, edge_dir: e << 1, len_m, cls: base, head_block, share, slope: slope_of(e, false) };
+                arcs[*slot as usize] = Arc { head: ib, state: ib, edge_dir: e << 1, len_m, cls: base, head_block, share };
                 *slot += 1;
             }
             {
                 let head_block = if nflag(ed.a) & NF_NO_WHEELCHAIR != 0 { ARC_BARRIER } else { 0 } | dir_bits(ba, ab) | grp;
                 let slot = &mut arc_off[ib as usize + 1];
-                arcs[*slot as usize] = Arc { head: ia, state: ia, edge_dir: e << 1 | 1, len_m, cls: base, head_block, share, slope: slope_of(e, true) };
+                arcs[*slot as usize] = Arc { head: ia, state: ia, edge_dir: e << 1 | 1, len_m, cls: base, head_block, share };
                 *slot += 1;
             }
         }
         for &(t, h, cls, len_m) in &virt {
             let slot = &mut arc_off[t as usize + 1];
-            arcs[*slot as usize] = Arc { head: h, state: h, edge_dir: NO_EDGE << 1, len_m, cls, head_block: 0, share: 65535, slope: [[0; 3]; 2] };
+            arcs[*slot as usize] = Arc { head: h, state: h, edge_dir: NO_EDGE << 1, len_m, cls, head_block: 0, share: 65535 };
             *slot += 1;
         }
         arc_off.truncate(n as usize + 1);
@@ -1250,8 +1333,8 @@ impl Net {
         }
 
         let (hours_str, eh_edge, eh_idx) = if has_attrs {
-            let (ee, ei): (Vec<_>, Vec<_>) = g.attrs.edge_hours.iter().copied().unzip();
-            (g.attrs.hours.iter().map(String::as_str).collect(), ee, ei)
+            let (ee, ei): (Vec<_>, Vec<_>) = g.attrs.edge_hours.iter().map(|&[e, i]| (e, i)).unzip();
+            (g.attrs.hours.clone(), ee, ei)
         } else { (Strs::new(), Vec::new(), Vec::new()) };
 
         let mut net = Net {
@@ -1330,7 +1413,9 @@ impl Net {
         let slot = |e: u32| self.arcs[r.clone()].iter().position(|a| a.edge() == e);
         let (Some(k), Some(i)) = (slot(e_in), slot(e_out)) else { return (0.0, 0.0, false) };
         let deg = r.len();
-        let part = |on: u32| self.node_matrix(g, u, on).map_or(0, |m| m[k * deg + i]);
+        let part = |on: u32| {
+            Junctions::tri_idx(deg, k, i).map_or(0, |idx| self.node_matrix(g, u, on).map_or(0, |m| m[idx]))
+        };
         let (t, c) = (part(rules::TURNS), part(rules::CROSS));
         let blocked = c == TRANS_BLOCKED;
         (t as f32 * TRANS_UNIT_S, if blocked { 0.0 } else { c as f32 * TRANS_UNIT_S }, blocked)
@@ -1377,15 +1462,16 @@ impl Net {
             })
             .collect();
         let crossing_way = |i: usize| kind[i] == EdgeKind::Crossing;
-        let mut cost = vec![0u8; deg * deg];
+        let mut cost = vec![0u8; deg * (deg - 1) / 2];
+        let mut pos = 0usize;
         for k in 0..deg {
-            for i in 0..deg {
+            for i in k + 1..deg {
                 let mut units: u32 = 0;
                 // clockwise angle from the way arrived along (pointing back along it) to the way out
                 let diff = (brg[i] - brg[k]).rem_euclid(360.0);
                 let between = diff.min(360.0 - diff); // 0: back the same way, 180: straight on
                 let dev = 180.0 - between;
-                if on & rules::TURNS != 0 && k != i && !area[k] && !area[i] && kind[k] != EdgeKind::Platform && kind[i] != EdgeKind::Platform {
+                if on & rules::TURNS != 0 && !area[k] && !area[i] && kind[k] != EdgeKind::Platform && kind[i] != EdgeKind::Platform {
                     if dev > 145.0 {
                         units += TURN_BACK_UNITS as u32;
                     } else if dev > 35.0 {
@@ -1394,7 +1480,7 @@ impl Net {
                 }
                 // the carriageways between the way arrived along and the way out, on each side; the walker crosses
                 // those of the cheaper side
-                if on & rules::CROSS != 0 && k != i {
+                if on & rules::CROSS != 0 {
                     let sweep = |cw: bool| -> (u32, bool) {
                         let (mut c, mut any_road) = (0u32, false);
                         for j in 0..deg {
@@ -1412,7 +1498,8 @@ impl Net {
                     let ((c_cw, r_cw), (c_ccw, r_ccw)) = (sweep(true), sweep(false));
                     // `crossing=no` first: a crossing way drawn through such a node does not make it one
                     if crossing_no && !road(k) && !road(i) && r_cw && r_ccw {
-                        cost[k * deg + i] = TRANS_BLOCKED;
+                        cost[pos] = TRANS_BLOCKED;
+                        pos += 1;
                         continue;
                     }
                     // a walker on a footway or sidewalk (or on a carriageway whose sidewalks are drawn apart), not on a
@@ -1421,7 +1508,8 @@ impl Net {
                         units += c_cw.min(c_ccw);
                     }
                 }
-                cost[k * deg + i] = units.min(TRANS_BLOCKED as u32 - 1) as u8;
+                cost[pos] = units.min(TRANS_BLOCKED as u32 - 1) as u8;
+                pos += 1;
             }
         }
         Some(cost)
@@ -1442,15 +1530,14 @@ impl Net {
         let mut next = self.n;
         for (j, (u, c)) in found.into_iter().enumerate() {
             let deg = self.out(u).len();
-            let deg16 = u16::try_from(deg).expect("walk junction degree exceeds u16::MAX");
+            let deg8 = u8::try_from(deg).expect("walk junction degree exceeds u8::MAX");
             jun.of[u as usize] = j as u32;
-            jun.node.push(u);
             jun.base.push(next);
             jun.off.push(u32::try_from(jun.cost.len()).expect("walk junction transition cost table exceeds u32::MAX"));
-            jun.deg.push(deg16);
+            jun.deg.push(deg8);
             jun.max.push(if c.contains(&TRANS_BLOCKED) { TRANS_BLOCKED } else { c.iter().copied().max().unwrap_or(0) });
             jun.cost.extend(c);
-            next = next.checked_add(deg16 as u32).filter(|&v| v < NO_NODE).expect("walk routing state count exceeds u32::MAX - 1");
+            next = next.checked_add(deg8 as u32).filter(|&v| v < NO_NODE).expect("walk routing state count exceeds u32::MAX - 1");
         }
         // the state each arc leads to: at a junction, the slot of the arc back along its edge
         let states: Vec<u32> = (0..self.arcs.len())
@@ -1478,6 +1565,46 @@ impl Net {
     #[inline]
     pub fn out(&self, node: u32) -> std::ops::Range<usize> {
         self.arc_off[node as usize] as usize..self.arc_off[node as usize + 1] as usize
+    }
+
+    /// Calls `f` for every graph edge incident to graph node `node`, including edges remapped onto virtual
+    /// floor/lift copies of `node`, without touching `WalkGraph::adj`. Stops early if `f` returns `true`.
+    pub fn visit_incident_edges(&self, node: u32, mut f: impl FnMut(u32) -> bool) -> bool {
+        if node >= self.n {
+            return false;
+        }
+        let mut has_virt = false;
+        for a in &self.arcs[self.out(node)] {
+            let e = a.edge();
+            if e == NO_EDGE {
+                has_virt = true;
+            } else if f(e) {
+                return true;
+            }
+        }
+        if !has_virt {
+            return false;
+        }
+        // Visit virtual copies of `node` reachable via virtual arcs (level joins and lift twins).
+        let mut seen = [node; 16];
+        let mut n_seen = 1usize;
+        let mut qi = 0usize;
+        while qi < n_seen {
+            let u = seen[qi];
+            qi += 1;
+            for a in &self.arcs[self.out(u)] {
+                let e = a.edge();
+                if e == NO_EDGE {
+                    if self.orig_node(a.head) == node && n_seen < seen.len() && !seen[..n_seen].contains(&a.head) {
+                        seen[n_seen] = a.head;
+                        n_seen += 1;
+                    }
+                } else if u != node && f(e) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Graph node behind a routing node.
@@ -1615,7 +1742,7 @@ impl Net {
             + self.remap_edge.len() * 12
             + self.lift_reach_m.len() * 4
             + self.jun.of.len() * 4
-            + self.jun.node.len() * 15
+            + self.jun.base.len() * 10
             + self.jun.cost.len()
             + self.eh_edge.len() * 8
     }

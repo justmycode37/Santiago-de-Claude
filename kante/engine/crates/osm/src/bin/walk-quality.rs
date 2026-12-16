@@ -245,7 +245,7 @@ fn chain_cum(c: &Chain) -> Vec<f64> {
 }
 
 fn way_of(g: &WalkGraph, e: u32) -> i64 {
-    g.edge_way.get(e as usize).copied().unwrap_or(0)
+    g.osm_way(e)
 }
 
 // ------------------------------------------------------------------ class 1
@@ -685,13 +685,13 @@ mod tests {
             nodes: pos.into(),
             adj_off: csr.off.into(),
             adj: csr.adj.into(),
-            edge_way: (0..edges.len() as i64).map(|i| 100 + i).collect(),
+            edge_way: (0..edges.len() as u32).map(|i| 100 + i).collect(),
             edges: edges.into(),
             geom: geom.into(),
             names: ["", "Teststrasse"].into_iter().collect(),
             ..Default::default()
         };
-        g.attrs = WalkAttrs { graph: 0, edge: es.iter().map(|e| e.5).collect(), node: vec![0; nodes.len()].into(), hours: vec![], edge_hours: vec![], kerb: Default::default() };
+        g.attrs = WalkAttrs { graph: 0, edge: es.iter().map(|e| e.5).collect(), node: vec![0; nodes.len()].into(), hours: Default::default(), edge_hours: Default::default(), kerb: Default::default() };
         g
     }
 

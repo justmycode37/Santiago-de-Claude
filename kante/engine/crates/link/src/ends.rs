@@ -179,7 +179,7 @@ pub fn point_candidates(router: &WalkRouter, pos: LatLon, profile: &WalkProfile)
     let near = out.iter().map(|s| s.dist_m).fold(f32::INFINITY, f32::min);
     let reach = if near.is_finite() { (near + 20.0).max(40.0) } else { 40.0 };
     let opts = SnapOptions { max_dist_m: reach, level: None, profile: Some(*profile), exclude_kinds: NO_STEP };
-    let mut ways: Vec<i64> = out.iter().filter_map(|s| g.edge_way.get(s.edge as usize).copied()).collect();
+    let mut ways: Vec<u32> = out.iter().filter_map(|s| g.edge_way.get(s.edge as usize).copied()).collect();
     let mut more = 0;
     for s in router.snap_candidates(pos, &opts, 32) {
         if more == 6 {
@@ -204,7 +204,7 @@ pub fn station_candidates(router: &WalkRouter, pos: LatLon, profile: &WalkProfil
     let g = router.graph();
     let opts = SnapOptions { max_dist_m: 120.0, level: Some(0), profile: Some(*profile), exclude_kinds: NO_STEP | (1 << EdgeKind::Platform as u8) };
     let mut out: Vec<Snap> = Vec::new();
-    let mut ways: Vec<i64> = Vec::new();
+    let mut ways: Vec<u32> = Vec::new();
     for s in router.snap_candidates(pos, &opts, 32) {
         let way = g.edge_way.get(s.edge as usize).copied().unwrap_or(0);
         if way != 0 && ways.contains(&way) {
@@ -247,7 +247,7 @@ impl End {
             return self;
         }
         let g = router.graph();
-        let mut ways: Vec<i64> = Vec::new();
+        let mut ways: Vec<u32> = Vec::new();
         for s in router.snap_mainland(self.pos, &opts, 16) {
             let way = g.edge_way.get(s.edge as usize).copied().unwrap_or(0);
             if way != 0 && ways.contains(&way) {
@@ -324,7 +324,7 @@ impl End {
         for b in ix.buildings_at(pos) {
             end.in_building = true;
             // the address asked for, when a door of this building has it
-            let wanted = addr.filter(|a| prefs && !a.is_empty() && d.doors_of(b).any(|di| addr_holds(d.addr_of(di), a)));
+            let wanted = addr.filter(|a| prefs && !a.is_empty() && d.doors_of(b).any(|di| addr_holds(&d.addr_of(di), a)));
             for di in d.doors_of(b) {
                 let door = &d.doors[di as usize];
                 if strict && door.wheelchair == DOOR_WC_NO {
@@ -341,7 +341,7 @@ impl End {
                     if door.faces == DOOR_FACES_OTHER {
                         kind_m += DOOR_OTHER_STREET_M;
                     }
-                    if wanted.is_some_and(|a| !addr_holds(d.addr_of(di), a)) {
+                    if wanted.is_some_and(|a| !addr_holds(&d.addr_of(di), a)) {
                         kind_m += DOOR_OTHER_ADDRESS_M;
                     }
                 }
@@ -452,10 +452,10 @@ fn reach_from(router: &WalkRouter, src: &[(Snap, f32, f32)], targets: &[Snap], p
     // within the limit as the stop search reports the walk: in whole seconds, rounded up (App::reach)
     let within = |c: WalkCost| walk_secs(c.var_m, c.fix_s, speed).ceil() <= limit_s;
     let mut out: Vec<Option<(WalkCost, usize)>> = vec![None; targets.len()];
-    let mut found = vec![false; targets.len()];
+    let mut won_by: Vec<Option<usize>> = vec![None; targets.len()];
     for (i, r) in router.many_to_many_raw(src, targets, profile, max_s).into_iter().enumerate() {
         if let Some((k, c, _)) = r {
-            found[i] = true;
+            won_by[i] = Some(k);
             let c = with_target(c, &targets[i]);
             if within(c) {
                 out[i] = Some((c, k));
@@ -480,17 +480,28 @@ fn reach_from(router: &WalkRouter, src: &[(Snap, f32, f32)], targets: &[Snap], p
     }
     // of those, the ones the preferred search found (over the limit): the cheapest (with penalties) of each
     // candidate's preferred walk that is within it, if one is; else the quickest
-    let pref: Vec<usize> = quick.iter().map(|q| q.0).filter(|&i| found[i]).collect();
+    let pref: Vec<usize> = quick.iter().map(|q| q.0).filter(|&i| won_by[i].is_some()).collect();
     let mut best: Vec<Option<(f32, WalkCost, usize)>> = vec![None; pref.len()];
     if !pref.is_empty() && src.len() > 1 {
-        let sub: Vec<Snap> = pref.iter().map(|&i| targets[i]).collect();
-        // (one search per candidate, all at once; taken in the candidates' order, as one after the other)
+        // (one search per candidate, all at once; taken in the candidates' order, as one after the other;
+        // targets already won by candidate `k` in the combined search are skipped since `k`'s path already exceeded limit_s)
         let ks = preferred(src, &vec![0; src.len()]);
-        let runs: Vec<_> = ks.par_iter().map(|&k| router.many_to_many_raw(std::slice::from_ref(&src[k]), &sub, profile, max_s)).collect();
-        for (k, run) in ks.into_iter().zip(runs) {
-            for (j, r) in run.into_iter().enumerate() {
+        let runs: Vec<_> = ks
+            .par_iter()
+            .map(|&k| {
+                let idxs: Vec<usize> = pref.iter().enumerate().filter(|&(_, &i)| won_by[i] != Some(k)).map(|(j, _)| j).collect();
+                if idxs.is_empty() {
+                    return (idxs, Vec::new());
+                }
+                let sub_k: Vec<Snap> = idxs.iter().map(|&j| targets[pref[j]]).collect();
+                let res = router.many_to_many_raw(std::slice::from_ref(&src[k]), &sub_k, profile, max_s);
+                (idxs, res)
+            })
+            .collect();
+        for (k, (idxs, run)) in ks.into_iter().zip(runs) {
+            for (j, r) in idxs.into_iter().zip(run) {
                 if let Some((_, c, gen)) = r {
-                    let c = with_target(c, &sub[j]);
+                    let c = with_target(c, &targets[pref[j]]);
                     if within(c) && best[j].is_none_or(|b| gen < b.0) {
                         best[j] = Some((gen, c, k));
                     }
