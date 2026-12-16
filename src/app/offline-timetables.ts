@@ -119,8 +119,8 @@ export function asBoardDeparture(d: KeptDep): BoardDeparture {
 /** The kept connections still to come between these two ends (a saved journey's), else null. */
 export function keptTrip(from: LngLat, to: LngLat): { at: number; conns: KeptConn[] } | null {
   if (!on()) return null;
-  const r = O.tripBetween(records.values(), from, to);
-  if (!r || O.expired(r, nowMs())) return null;
+  const r = O.tripBetween(records.values(), from, to, nowMs());
+  if (!r) return null;
   const conns = upcomingConns(r.conns, nowMs());
   return conns.length ? { at: r.at, conns } : null;
 }
@@ -138,9 +138,10 @@ function targets(): Target[] {
     if (st) out.push({ kind: 'stop', key: stopKey(nearest), id: nearest, name: st.name, near: true });
   }
   for (const j of SAVED_JOURNEYS.list(nowMs())) {
+    // (two saved journeys with the same two ends: asked once, uniqueTargets() below)
     out.push({ kind: 'trip', key: tripKey(j.id), id: j.id, from: j.j.from.lngLat, to: j.j.to.lngLat, title: `${j.j.from.title} → ${j.j.to.title}` });
   }
-  return out;
+  return O.uniqueTargets(out);
 }
 /** A departure of the board as it is kept: as timetabled (a platform changed today: the planned one, and no edge). */
 function keptDep(d: BoardDeparture): KeptDep {
@@ -166,18 +167,21 @@ async function askStop(t: Extract<Target, { kind: 'stop' }>): Promise<KeptBoard>
   const deps = O.keepDeps(board.filter((d) => !d.cancelled).map(keptDep), at);
   return { kind: 'stop', key: t.key, id: t.id, name: t.name, at, ...(t.near ? { near: true } : {}), deps };
 }
-/** The connections of a plan's answer as they are kept: each with its rides, timetabled; none with a ride cancelled. */
+/** The connections of a plan's answer as they are kept: each with its rides, timetabled, and when you leave and arrive,
+ *  the walks before the first ride and after the last included (connSpan()); none with a ride cancelled. */
 function keptConns(res: PlanResponse): KeptConn[] {
   const out: KeptConn[] = [];
   for (const j of res.journeys) {
     const rides = j.legs.flatMap((l) => (l.kind.case === 'ride' ? [l.kind.value as RideLeg] : []));
     if (!rides.length || rides.some((r) => r.cancelled)) continue;
     const first = rides[0].from, end = rides[rides.length - 1].to;
-    const dep = first?.aimedDep ?? first?.dep, arr = end?.aimedArr ?? end?.arr;
-    if (!dep || !arr) continue;
+    const firstAt = first?.dep ?? first?.aimedDep, lastAt = end?.arr ?? end?.aimedArr;
+    if (!firstAt || !lastAt) continue;
+    const { dep, arr } = O.connSpan({ dep: j.dep, arr: j.arr, first: firstAt, last: lastAt, aimedFirst: first?.aimedDep, aimedLast: end?.aimedArr });
     out.push({ dep, arr, rides: rides.map((r) => {
       const line = KanteJourney.line(r.line, r.headsign), pl = r.from?.plannedLabel || r.from?.quay?.label || '';
-      return { line: lineLabel(line), pl: pl ? `${platformWord(line)} ${pl}` : '' };
+      // (the word and the platform's name apart: the word is the app's, translated; the name is as written)
+      return { line: lineLabel(line), w: pl ? platformWord(line) : '', pl };
     }) });
   }
   return out;

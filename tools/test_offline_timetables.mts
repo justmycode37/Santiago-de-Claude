@@ -13,7 +13,7 @@ const T0 = Date.UTC(2026, 11, 16, 12); // ms
 const S0 = T0 / 1000;
 const MIN = 60e3;
 const dep = (inMin: number, extra: Partial<KeptDep> = {}): KeptDep => ({ t: S0 + inMin * 60, c: 'B', n: '10', to: 'Ostring', pl: 'A', ...extra });
-const conn = (inMin: number, lines = ['IC 8']): KeptConn => ({ dep: S0 + inMin * 60, arr: S0 + inMin * 60 + 3600, rides: lines.map((line) => ({ line, pl: '7' })) });
+const conn = (inMin: number, lines = ['IC 8']): KeptConn => ({ dep: S0 + inMin * 60, arr: S0 + inMin * 60 + 3600, rides: lines.map((line) => ({ line, w: 'Platform', pl: '7' })) });
 const board = (at: number, deps: KeptDep[], id = '8507000'): KeptBoard => ({ kind: 'stop', key: O.stopKey(id), id, name: 'Bern', at, deps });
 const trip = (at: number, conns: KeptConn[], id = 'abc'): KeptTrip => ({ kind: 'trip', key: O.tripKey(id), id, from: [7.4391, 46.9490], to: [8.5402, 47.3782], title: 'Bern → Zürich HB', at, conns });
 
@@ -55,6 +55,19 @@ console.log('what is still to come');
   check(O.upcomingDeps(deps, T0).map((d) => (d.t - S0) / 60).join() === '0,3,60', 'departures gone are left out; one leaving now stays');
   check(O.upcomingDeps(deps, T0 + 61 * MIN).length === 0, 'none once all have left');
   check(O.upcomingConns([conn(-1), conn(2)], T0).length === 1, 'connections gone are left out');
+  check(O.upcomingDeps([dep(0)], T0 + 25e3).length === 0 && O.upcomingConns([conn(0)], T0 + 25e3).length === 0, 'gone once its minute has begun, as on the live board (no grace)');
+  check(O.expired(board(T0 - MIN, [dep(0)]), T0 + 1000), 'a board whose last departure has just left has expired');
+}
+
+console.log('a connection as timetabled, walks included');
+{
+  // leave 12 min before a 14:10 train (live 14:12), arrive 5 min after it gets in at 15:00 (live 15:02)
+  const t = (h: number, m: number) => S0 + ((h - 12) * 60 + m) * 60;
+  const span = O.connSpan({ dep: t(14, 0), arr: t(15, 7), first: t(14, 12), last: t(15, 2), aimedFirst: t(14, 10), aimedLast: t(15, 0) });
+  check(span.dep === t(13, 58) && span.arr === t(15, 5), 'when you must leave (the walk to the train) and when you arrive (the walk after it)');
+  check(O.upcomingConns([{ dep: span.dep, arr: span.arr, rides: [] }], (t(14, 5)) * 1000).length === 0, 'at 14:05 it is gone: the walk to the 14:10 takes 12 min');
+  const noWalk = O.connSpan({ dep: t(14, 10), arr: t(15, 0), first: t(14, 10), last: t(15, 0) });
+  check(noWalk.dep === t(14, 10) && noWalk.arr === t(15, 0), 'no walks, nothing live: the rides\' times');
 }
 
 console.log('expiry');
@@ -93,8 +106,38 @@ console.log('the summary');
 console.log('finding a journey by its ends');
 {
   const t = trip(T0, [conn(20)]);
-  check(O.tripBetween([board(T0, [dep(1)]), t], [7.43915, 46.94904], [8.5402, 47.3782]) === t, 'the same two ends, within some 10 m');
-  check(!O.tripBetween([t], [8.5402, 47.3782], [7.4391, 46.9490]), 'not the way back');
+  check(O.tripBetween([board(T0, [dep(1)]), t], [7.43915, 46.94904], [8.5402, 47.3782], T0) === t, 'the same two ends, within some 10 m');
+  check(!O.tripBetween([t], [8.5402, 47.3782], [7.4391, 46.9490], T0), 'not the way back');
+  const newer = trip(T0 - MIN, [conn(30)], 'b'), gone = trip(T0, [conn(-5)], 'c');
+  check(O.tripBetween([t, newer, gone], [7.4391, 46.9490], [8.5402, 47.3782], T0) === t, 'of two with the same ends: the one asked last, not one expired');
+  const a: Target = { kind: 'trip', key: 'trip:a', id: 'a', from: [7.4391, 46.9490], to: [8.5402, 47.3782], title: 'A' };
+  const b: Target = { ...a, key: 'trip:b', id: 'b', from: [7.43912, 46.94901] };
+  const back: Target = { ...a, key: 'trip:c', id: 'c', from: a.to, to: a.from };
+  const s: Target = { kind: 'stop', key: 'stop:1', id: '1', name: 'A' };
+  check(O.uniqueTargets([s, a, b, back]).map((x) => x.key).join() === 'stop:1,trip:a,trip:c', 'saved journeys with the same ends: asked once');
+}
+
+console.log('the stop that was the nearest');
+{
+  const nowNear: Target = { kind: 'stop', key: 'stop:2', id: '2', name: 'B', near: true };
+  const old: KeptBoard = { ...board(T0, [dep(5)], '1'), near: true };
+  check(O.wantedKeys([nowNear], [old]).has('stop:1'), 'kept while the stop nearest now is not kept yet');
+  check(!O.wantedKeys([nowNear], [old, { ...board(T0, [dep(5)], '2'), near: true }]).has('stop:1'), 'gone once the new one is kept');
+  check(!O.wantedKeys([], [old]).has('stop:1'), 'gone when no stop is near any more');
+}
+
+console.log('when a target was last asked');
+{
+  check(O.askedFrom(board(T0 - 5 * MIN, []), T0, 1000 * MIN) === 995 * MIN, 'by the wall clock, as long ago as by the app\'s clock');
+  check(O.askedFrom(board(T0 + 5 * MIN, []), T0, 1000 * MIN) === 0, 'asked "later" than now: never (due at once)');
+}
+
+console.log('what the tabs share');
+{
+  check(O.cleanShared({ removed: 2, asked: { 'stop:1': T0, 'trip:x': 'no', '': 5 } })?.asked['stop:1'] === T0, 'read back');
+  const c = O.cleanShared({ removed: 2, asked: { 'stop:1': T0, 'trip:x': 'no' } });
+  check(!!c && !('trip:x' in c.asked), 'an entry not right left out');
+  check(O.cleanShared({ removed: -1, asked: {} }) === undefined && O.cleanShared(null) === undefined, 'not one without the removals counted');
 }
 
 console.log('reading what was kept');

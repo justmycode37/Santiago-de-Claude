@@ -954,11 +954,14 @@ function copyCard(c: JourneyCopy) {
 // they were kept: the times and platforms as timetabled, nothing live
 function keptCard(k: { at: number; conns: KeptConn[] }) {
   const list = h('ol', 'jcopy-list', k.conns.slice(0, 8).map((c) => {
-    const first = c.rides[0].pl;
+    const first = c.rides[0];
     const lines = h('span', null, c.rides.map((r) => r.line).join(' · '));
     lines.setAttribute('translate', 'no'); // (lines, as written)
+    // the platform: the word (the app's, translated as a word) and its name as written ("Platform" "7"), as the board has it
+    const pl = first.pl ? h('span', null, first.pl) : null;
+    pl?.setAttribute('translate', 'no');
     return h('li', null, h('span', null, h('b', null, `${fmtTime(c.dep * 1000)} – ${fmtTime(c.arr * 1000)}`)),
-      h('span', null, lines, first ? ' · ' : '', first ? h('span', null, first) : null));
+      h('span', null, lines, pl ? ' · ' : '', pl ? h('span', null, h('span', null, first.w), ' ', pl) : null));
   }));
   return h('div', 'jcopy jkept', h('p', 'jcopy-head', timetableLabel(k.at)), list);
 }

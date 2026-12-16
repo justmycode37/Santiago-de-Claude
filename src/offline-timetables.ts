@@ -45,11 +45,12 @@ export interface KeptDep {
   day?: string;
   seq?: number;
 }
-/** A ride of a kept connection: its line as the badges read it, and where it leaves from as timetabled, written out
- *  ("Platform 7", "Stand B"; '' when the engine names none). */
-export interface KeptRide { line: string; pl: string }
-/** A connection as it is kept: its first ride's timetabled departure and its last ride's timetabled arrival (Unix s),
- *  and its rides. */
+/** A ride of a kept connection: its line as the badges read it, and where it leaves from as timetabled: the word
+ *  ("Platform", "Bay", "Pier": translated as a word of the app) and the platform's name as written ("7", "B"; '' when
+ *  the engine names none). */
+export interface KeptRide { line: string; w: string; pl: string }
+/** A connection as it is kept (Unix s): when you leave, the walk to the first ride included, as timetabled, and when
+ *  you arrive, the walk after the last ride included; and its rides. */
 export interface KeptConn { dep: number; arr: number; rides: KeptRide[] }
 
 interface Common {
@@ -90,8 +91,8 @@ function cleanDep(v: unknown): KeptDep | null {
 function cleanConn(v: unknown): KeptConn | null {
   const o = v as Record<string, unknown> | null;
   if (!o || typeof o !== 'object' || !secs(o.dep) || !secs(o.arr) || (o.arr as number) < (o.dep as number) || !Array.isArray(o.rides)) return null;
-  const rides = o.rides.slice(0, 12).filter((r): r is KeptRide => !!r && typeof r === 'object' && str(r.line, 20) && !!r.line && str(r.pl, 40));
-  return rides.length ? { dep: o.dep, arr: o.arr, rides: rides.map((r) => ({ line: r.line, pl: r.pl })) } : null;
+  const rides = o.rides.slice(0, 12).filter((r): r is KeptRide => !!r && typeof r === 'object' && str(r.line, 20) && !!r.line && str(r.w, 20) && str(r.pl, 20));
+  return rides.length ? { dep: o.dep, arr: o.arr, rides: rides.map((r) => ({ line: r.line, w: r.w, pl: r.pl })) } : null;
 }
 /** A record as read from storage, checked; null when it is not right (it is then dropped). */
 export function clean(v: unknown): KeptRecord | null {
@@ -109,6 +110,15 @@ export function clean(v: unknown): KeptRecord | null {
 }
 
 // ---- What an answer becomes ----
+/** A journey of the engine's answer, as timetabled (Unix s): `dep`, `arr` the journey's own times (live, walks
+ *  included), `first`, `last` its first ride's departure and last ride's arrival (live) and `aimedFirst`, `aimedLast`
+ *  those as timetabled. When you leave and arrive as timetabled: the walks before the first ride and after the last
+ *  as long as the answer has them, around the timetabled rides. */
+export function connSpan(j: { dep: number; arr: number; first: number; last: number; aimedFirst?: number; aimedLast?: number }): { dep: number; arr: number } {
+  // (a time the answer does not have, 0, or one on the wrong side of the ride's: no walk counted)
+  const before = j.dep > 0 ? Math.max(0, j.first - j.dep) : 0, after = j.arr > 0 ? Math.max(0, j.arr - j.last) : 0;
+  return { dep: (j.aimedFirst ?? j.first) - before, arr: (j.aimedLast ?? j.last) + after };
+}
 /** The departures to keep of a board asked at `atMs`: those not cancelled that leave (as timetabled) from then to
  *  WINDOW_S later, soonest first, the same departure once, at most MAX_DEPS. */
 export function keepDeps(deps: KeptDep[], atMs: number): KeptDep[] {
@@ -139,10 +149,12 @@ export function keepConns(conns: KeptConn[], atMs: number): KeptConn[] {
 }
 
 // ---- Using what is kept ----
-/** The departures still to come at `nowMs` (one that leaves this minute is still there). */
-export const upcomingDeps = (deps: KeptDep[], nowMs: number) => deps.filter((d) => d.t * 1000 >= nowMs - 30e3);
-/** The connections still to come at `nowMs`. */
-export const upcomingConns = (conns: KeptConn[], nowMs: number) => conns.filter((c) => c.dep * 1000 >= nowMs - 30e3);
+/** The departures still to come at `nowMs`: as the live board has them (platforms.ts draw()), one gone once its
+ *  minute has begun. */
+export const upcomingDeps = (deps: KeptDep[], nowMs: number) => deps.filter((d) => d.t * 1000 >= nowMs);
+/** The connections still to come at `nowMs`: those you can still leave for (`dep`, the walk to the first ride
+ *  included). */
+export const upcomingConns = (conns: KeptConn[], nowMs: number) => conns.filter((c) => c.dep * 1000 >= nowMs);
 /** What a record still holds at `nowMs`. */
 export const upcoming = (r: KeptRecord, nowMs: number) => (r.kind === 'stop' ? upcomingDeps(r.deps, nowMs) : upcomingConns(r.conns, nowMs)).length;
 /** The last time a record covers (ms): its last departure or connection; its `at` when it holds none. */
@@ -201,10 +213,52 @@ export function summary(records: Iterable<KeptRecord>, nowMs: number): { stops: 
 
 /** The same place, within some 10 m (as saved journeys match their ends). */
 export const near = (a: LngLat, b: LngLat) => Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
-/** The kept trip between these two ends, if there is one. */
-export const tripBetween = (records: Iterable<KeptRecord>, from: LngLat, to: LngLat): KeptTrip | null => {
-  for (const r of records) if (r.kind === 'trip' && near(r.from, from) && near(r.to, to)) return r;
-  return null;
+/** The kept trip between these two ends at `nowMs`: of those not expired, the one asked last; else null. */
+export const tripBetween = (records: Iterable<KeptRecord>, from: LngLat, to: LngLat, nowMs: number): KeptTrip | null => {
+  let best: KeptTrip | null = null;
+  for (const r of records) {
+    if (r.kind === 'trip' && near(r.from, from) && near(r.to, to) && !expired(r, nowMs) && (!best || r.at > best.at)) best = r;
+  }
+  return best;
 };
+/** The targets with each journey once: saved journeys with the same two ends are asked once, as the first of them
+ *  (their connections are the same). */
+export function uniqueTargets(targets: Target[]): Target[] {
+  const trips: Extract<Target, { kind: 'trip' }>[] = [];
+  return targets.filter((t) => {
+    if (t.kind !== 'trip') return true;
+    if (trips.some((o) => near(o.from, t.from) && near(o.to, t.to))) return false;
+    trips.push(t);
+    return true;
+  });
+}
+/** The keys of the records to keep: those of the targets, and the stop that was the nearest while the one nearest now
+ *  is not kept yet (you moved on, and the new one could not be asked, or not yet). */
+export function wantedKeys(targets: Target[], records: Iterable<KeptRecord>): Set<string> {
+  const keys = new Set(targets.map((t) => t.key));
+  const all = [...records];
+  const nearNow = targets.find((t) => t.kind === 'stop' && t.near);
+  if (nearNow && !all.some((r) => r.key === nearNow.key)) for (const r of all) if (r.kind === 'stop' && r.near) keys.add(r.key);
+  return keys;
+}
+/** When a record says its target was last asked, by the wall clock (`wallMs`, Date.now()) as the app's clock (`nowMs`)
+ *  goes: its `at`; 0 (never) when that is later than now (the clock set back, or a ?clock= of the past). */
+export const askedFrom = (r: KeptRecord, nowMs: number, wallMs: number) => (r.at <= nowMs ? wallMs - (nowMs - r.at) : 0);
 
-export const OFFLINE_TIMETABLES = { clean, keepDeps, keepConns, upcomingDeps, upcomingConns, expired, due, dueTargets, connectionOk, prune, summary, tripBetween };
+// ---- Shared by the app's tabs (one localStorage key): when each target was last asked, and how many times all was
+//      removed (a tab's answer to a request made before a removal is not kept) ----
+export interface Shared { removed: number; asked: Record<string, number> }
+/** The shared value as read, checked: entries not right left out. */
+export function cleanShared(v: unknown): Shared | undefined {
+  const o = v as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object' || !Number.isSafeInteger(o.removed) || (o.removed as number) < 0) return undefined;
+  const asked: Record<string, number> = {};
+  if (o.asked && typeof o.asked === 'object') {
+    for (const [k, t] of Object.entries(o.asked as Record<string, unknown>).slice(0, 200)) {
+      if (k && str(k, 80) && typeof t === 'number' && Number.isFinite(t) && t > 0) asked[k] = t;
+    }
+  }
+  return { removed: o.removed as number, asked };
+}
+
+export const OFFLINE_TIMETABLES = { clean, cleanShared, connSpan, keepDeps, keepConns, upcomingDeps, upcomingConns, expired, due, dueTargets, connectionOk, prune, summary, tripBetween, uniqueTargets, wantedKeys, askedFrom };
