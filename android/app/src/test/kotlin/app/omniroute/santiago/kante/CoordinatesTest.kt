@@ -45,6 +45,20 @@ class CoordinatesTest {
         assertNull(uicOf("st:Parentfr:1:sloid:7000"))
     }
 
+    @Test fun stationOriginIncludesThePlatformWalkButDestinationStopsAtTheStation() {
+        val bern = Place.newBuilder().setId("st:Parentch:1:sloid:7000")
+            .setName("My private label").setPos(coord(46.9487, 7.4392)).build()
+        val start = bern.asOriginRef()
+        assertEquals(bern.pos, start.pos)
+        assertFalse(start.hasId())
+        assertFalse(start.hasName())
+        assertEquals(bern.id, bern.asRef().id)
+        val onlyId = bern.toBuilder().clearPos().build().asOriginRef()
+        assertEquals(bern.id, onlyId.id)
+        assertFalse(onlyId.hasPos())
+        assertFalse(onlyId.hasName())
+    }
+
     @Test fun routingRefPreservesStationsAndNeverSendsLocalNames() {
         val position = coord(46.9488, 7.4391)
         val place = Place.newBuilder().setId("st:Parentch:1:sloid:7000").setName("Home").setPos(position)

@@ -779,7 +779,7 @@ internal class Planner @JvmOverloads constructor(
         if (from == null && ride == null) { locate(Locate.Start); return }
         val options = custom ?: settings.prefs.options()
         val request = PlanRequest.newBuilder().apply {
-            if (ride != null) setOnboard(ride) else setFrom(requireNotNull(from).asRef())
+            if (ride != null) setOnboard(ride) else setFrom(requireNotNull(from).asOriginRef())
             setTo(to.asRef())
             setOptions(options)
             this@Planner.time?.let { setTime(it).setArriveBy(this@Planner.arriveBy) }

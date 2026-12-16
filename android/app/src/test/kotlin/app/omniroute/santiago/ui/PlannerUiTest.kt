@@ -245,7 +245,9 @@ class PlannerUiTest {
             assertTrue(model.library.places.none { it.role == "home" })
         }
         awaitPlan()
-        assertEquals(bern.id, requests.last().from.id)
+        assertFalse(requests.last().from.hasId())
+        assertEquals(bern.pos, requests.last().from.pos)
+        assertEquals(bern.id, model.plannedFrom?.id)
         assertEquals(zurich.id, requests.last().to.id)
         ui.runOnIdle {
             model.time = 1_900_000_000

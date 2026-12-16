@@ -17,7 +17,7 @@ fun coord(lat: Double, lon: Double): Coord = Coord.newBuilder()
     .build()
 
 /**
- * Stations route to the station itself, not the nearest building entrance. Other search IDs
+ * Destination stations route to the station itself, not the nearest building entrance. Other search IDs
  * change when the index is rebuilt, so route to the saved coordinates when possible. A place
  * can be locally renamed (Home, Work, etc.) and we never need to send that name to Kante.
  */
@@ -27,6 +27,14 @@ fun Place.asRef(): PlaceRef {
     if (hasPos()) ref.setPos(pos)
     return ref.build()
 }
+
+/**
+ * A journey starting at a station includes the walk to the boarding platform. Kante interprets
+ * a station id at the origin as already on the platform. Match engine-journey.ts request()
+ * by sending the selected point alone when available. Keep the id in the UI and saved journey.
+ */
+internal fun Place.asOriginRef(): PlaceRef =
+    if (hasPos()) PlaceRef.newBuilder().setPos(pos).build() else asRef()
 
 private val swissStation = Regex("st:Parentch:1:sloid:([0-9]{1,5})")
 
