@@ -33,20 +33,11 @@ use std::sync::{Arc, OnceLock};
 pub fn build(m: &Manifest, built: &Path) -> Result<()> {
     let tt: Timetable = io::load(&built.join(manifest::TIMETABLE), TIMETABLE_SCHEMA)?;
     let links = match m.check_file(manifest::LINKS) {
-        Check::Stale(why) => {
-            eprintln!("   {why}: the tiles say no floors");
-            None
-        }
+        Check::Stale(why) => { eprintln!("   {why}: the tiles say no floors"); None }
         _ => match io::load::<LinkData>(&built.join(manifest::LINKS), LINKS_SCHEMA) {
             Ok(l) if l.links.len() == tt.stops.len() && l.timetable == tt.stops_fingerprint() => Some(l),
-            Ok(_) => {
-                eprintln!("   links.bin was made for other boarding points: the tiles say no floors");
-                None
-            }
-            Err(e) => {
-                eprintln!("   warning: {e:#}: the tiles say no floors");
-                None
-            }
+            Ok(_) => { eprintln!("   links.bin was made for other boarding points: the tiles say no floors"); None }
+            Err(e) => { eprintln!("   warning: {e:#}: the tiles say no floors"); None }
         },
     };
     // (the map's floor of the platform it was matched to, else the floor its feed gives it)
@@ -70,10 +61,7 @@ pub fn open(data: &Path) -> Arc<Vec<Store>> {
     match Manifest::read(&built).check_file(manifest::PLATFORM_TILES) {
         Check::Stale(why) => eprintln!("  no platform tiles: {why} (run `kante build`)"),
         _ => match Store::open(&built.join(manifest::PLATFORM_TILES)) {
-            Ok(s) => {
-                eprintln!("  platform tiles: {} tiles at {}", s.len(), s.head().path());
-                sets.push(s);
-            }
+            Ok(s) => { eprintln!("  platform tiles: {} tiles at {}", s.len(), s.head().path()); sets.push(s); }
             Err(e) => eprintln!("  no platform tiles: {e:#}"),
         },
     }
@@ -88,13 +76,9 @@ pub fn listed() -> Vec<pb::TileSet> {
 }
 
 fn tile_set(s: &Store) -> pb::TileSet {
-    let h = s.head();
-    let [w, so, e, n] = h.bounds;
+    let (h, [w, so, e, n]) = (s.head(), s.head().bounds);
     pb::TileSet {
-        kind: h.kind.clone(),
-        path: h.path(),
-        zoom: h.zoom as u32,
-        format: h.format.clone(),
+        kind: h.kind.clone(), path: h.path(), zoom: h.zoom as u32, format: h.format.clone(),
         bounds: Some(pb::BBox { south_west: Some(pb::Coord { lat_e7: so, lon_e7: w }), north_east: Some(pb::Coord { lat_e7: n, lon_e7: e }) }),
     }
 }
@@ -115,52 +99,26 @@ pub fn router(sets: Arc<Vec<Store>>) -> axum::Router {
 }
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
-
-fn not_here() -> Response {
-    (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")]).into_response()
-}
+fn not_here() -> Response { (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")]).into_response() }
 
 fn tile(sets: &[Store], kind: &str, hash: &str, z: &str, x: &str, file: &str, headers: &HeaderMap) -> Response {
-    let Some(set) = sets.iter().find(|s| s.head().kind == kind && s.head().hash == hash) else {
-        return not_here();
-    };
+    let Some(set) = sets.iter().find(|s| s.head().kind == kind && s.head().hash == hash) else { return not_here() };
     let h = set.head();
-    let Some((y, format)) = file.split_once('.') else {
-        return not_here();
-    };
-    if format != h.format {
-        return not_here();
-    }
-    let (Ok(z), Ok(x), Ok(y)) = (z.parse::<u8>(), x.parse::<u64>(), y.parse::<u64>()) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    if z != h.zoom {
-        return not_here();
-    }
-    if !kante_tiles::in_grid(z, x, y) {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let Some(t) = set.get(x as u32, y as u32) else {
-        return (StatusCode::NO_CONTENT, [(header::CACHE_CONTROL, IMMUTABLE)]).into_response();
-    };
+    let Some((y, _)) = file.split_once('.').filter(|&(_, f)| f == h.format) else { return not_here() };
+    let (Ok(z), Ok(x), Ok(y)) = (z.parse::<u8>(), x.parse::<u64>(), y.parse::<u64>()) else { return StatusCode::BAD_REQUEST.into_response() };
+    if z != h.zoom { return not_here(); }
+    if !kante_tiles::in_grid(z, x, y) { return StatusCode::BAD_REQUEST.into_response(); }
+    let Some(t) = set.get(x as u32, y as u32) else { return (StatusCode::NO_CONTENT, [(header::CACHE_CONTROL, IMMUTABLE)]).into_response() };
     let accept = headers.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok()).unwrap_or("");
-    let (bytes, coding) = if accepts(accept, "br") {
-        (t.brotli, Some("br"))
-    } else if accepts(accept, "gzip") {
-        (t.gzip, Some("gzip"))
-    } else {
-        (t.raw, None)
-    };
+    let (bytes, coding) = if accepts(accept, "br") { (t.brotli, Some("br")) } else if accepts(accept, "gzip") { (t.gzip, Some("gzip")) } else { (t.raw, None) };
     let mut res = Response::new(Body::from(bytes.to_vec()));
     let hd = res.headers_mut();
     hd.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/x-protobuf"));
     hd.insert(header::CACHE_CONTROL, HeaderValue::from_static(IMMUTABLE));
     hd.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
     hd.insert(header::CONTENT_LENGTH, HeaderValue::from(bytes.len()));
-    if let Some(c) = coding {
-        // (the compression layer leaves an answer that has an encoding as it is)
-        hd.insert(header::CONTENT_ENCODING, HeaderValue::from_static(c));
-    }
+    // (the compression layer leaves an answer that has an encoding as it is)
+    if let Some(c) = coding { hd.insert(header::CONTENT_ENCODING, HeaderValue::from_static(c)); }
     res
 }
 
@@ -176,34 +134,23 @@ fn accepts(header: &str, coding: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::testutil::Dir;
     use kante_core::{geo::LatLon, timetable::{Mode, Precision, QuayAccess, Station, Stop, StopPattern}};
     use prost::Message;
+    use std::io::Read;
     use tower::ServiceExt;
-
-    struct Dir(std::path::PathBuf);
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
 
     fn store(name: &str) -> (Dir, Arc<Vec<Store>>) {
         let mut tt = Timetable::default();
-        for (id, label, lat, lon, compass, precision) in [
-            ("ch:1:sloid:7000:3:5", "5", 46.94897, 7.43800, 250, Precision::Edge),
-            ("ch:1:sloid:7000", "", 46.948832, 7.439131, -1, Precision::Station),
-        ] {
+        for (id, label, lat, lon, compass, precision) in [("ch:1:sloid:7000:3:5", "5", 46.94897, 7.43800, 250, Precision::Edge), ("ch:1:sloid:7000", "", 46.948832, 7.439131, -1, Precision::Station)] {
             let (gi, lb, sc) = (tt.push_meta_str(id), tt.push_meta_str(label), tt.push_meta_str("AB"));
             tt.stops.push(Stop { gtfs_id: gi, sloid: gi, station: 0, pos: LatLon::from_deg(lat, lon), label: lb, sectors: sc, precision, compass, access: QuayAccess::Unknown, modes: Mode::Rail.bit(), pad: [0; 2] });
         }
         let (gi, nm) = (tt.push_meta_str("Parentch:1:sloid:7000"), tt.push_meta_str("Bern"));
         tt.stations.push(Station { gtfs_id: gi, name: nm, pos: LatLon::from_deg(46.948832, 7.439131), didok: 8507000, weight: 0, modes: 0, pad: 0 });
         tt.set_station_stops(&[vec![0, 1]]);
-        tt.stop_patterns = vec![StopPattern::new(0, 0), StopPattern::new(0, 1)].into();
-        tt.stop_pattern_off = vec![0u32, 1, 2].into();
-        let d = Dir(std::env::temp_dir().join(format!("kante-srv-tiles-{name}-{}", std::process::id())));
-        let _ = std::fs::remove_dir_all(&d.0);
-        std::fs::create_dir_all(&d.0).unwrap();
+        (tt.stop_patterns, tt.stop_pattern_off) = (vec![StopPattern::new(0, 0), StopPattern::new(0, 1)].into(), vec![0u32, 1, 2].into());
+        let d = Dir::new(name);
         platforms::build(&tt, &|s| (s == 0).then_some(-2.0), &d.0.join("p.tiles"), 5).unwrap();
         let s = Store::open(&d.0.join("p.tiles")).unwrap();
         (d, Arc::new(vec![s]))
@@ -211,19 +158,18 @@ mod tests {
 
     async fn get(sets: &Arc<Vec<Store>>, method: &str, uri: &str, accept: Option<&str>) -> (StatusCode, HeaderMap, Vec<u8>) {
         let mut req = axum::http::Request::builder().method(method).uri(uri);
-        if let Some(a) = accept {
-            req = req.header("accept-encoding", a);
-        }
+        if let Some(a) = accept { req = req.header("accept-encoding", a); }
         let (parts, body) = router(sets.clone()).oneshot(req.body(Body::empty()).unwrap()).await.unwrap().into_parts();
         (parts.status, parts.headers, http_body_util::BodyExt::collect(body).await.unwrap().to_bytes().to_vec())
     }
 
-    /// A served tile, as a client reads it with engine.proto's `PlatformTile`.
+    /// Served tiles: schema decoding, brotli/gzip/HEAD negotiation, status codes, and `Meta.tiles` bounds.
     #[tokio::test]
-    async fn a_tile_as_the_schema_reads_it() {
-        let (_d, sets) = store("schema");
+    async fn tiles_schema_compression_codes_and_meta() {
+        let (_d, sets) = store("tiles");
         let path = sets[0].head().path();
         let url = format!("{path}/12/2132/1441.pf1");
+        // 1. Raw tile decodes as engine.proto's `PlatformTile`.
         let (s, h, raw) = get(&sets, "GET", &url, None).await;
         assert_eq!((s, &h[header::CACHE_CONTROL], &h[header::CONTENT_TYPE], h.get(header::CONTENT_ENCODING).is_none()), (StatusCode::OK, &HeaderValue::from_static(IMMUTABLE), &HeaderValue::from_static("application/x-protobuf"), true));
         let t = pb::PlatformTile::decode(&raw[..]).unwrap();
@@ -232,18 +178,9 @@ mod tests {
         assert_eq!((st.modes().collect::<Vec<_>>(), st.edges[1].modes().collect::<Vec<_>>()), (vec![pb::Mode::Rail], vec![pb::Mode::Rail]));
         let q: Vec<_> = st.edges.iter().map(|q| (q.id.as_str(), q.label.as_str(), q.sectors.as_str(), q.bearing, q.level, q.precision(), q.source.as_str())).collect();
         assert_eq!(q, vec![("ch:1:sloid:7000", "", "AB", None, None, pb::QuayPrecision::Station, ""), ("ch:1:sloid:7000:3:5", "5", "AB", Some(250.0), Some(-2.0), pb::QuayPrecision::Edge, "")]);
-        // the registry id, written out even where it is the id (the app's reader: empty is none)
         assert!(st.edges.iter().all(|q| q.sloid == q.id));
-        drop(sets);
-    }
 
-    #[tokio::test]
-    async fn compressed_as_the_client_takes_it() {
-        use std::io::Read;
-        let (_d, sets) = store("compressed");
-        let path = sets[0].head().path();
-        let url = format!("{path}/12/2132/1441.pf1");
-        let (_, _, raw) = get(&sets, "GET", &url, None).await;
+        // 2. Brotli, gzip (with br;q=0), and HEAD.
         let (s, h, br) = get(&sets, "GET", &url, Some("gzip, deflate, br, zstd")).await;
         assert_eq!((s, &h[header::CONTENT_ENCODING], &h[header::VARY]), (StatusCode::OK, &HeaderValue::from_static("br"), &HeaderValue::from_static("accept-encoding")));
         let mut un = Vec::new();
@@ -254,52 +191,30 @@ mod tests {
         un.clear();
         flate2::read::GzDecoder::new(&gz[..]).read_to_end(&mut un).unwrap();
         assert_eq!(un, raw);
-        // HEAD: the headers, no body
         let (s, h, body) = get(&sets, "HEAD", &url, Some("gzip")).await;
         assert_eq!((s, body.len(), h[header::CONTENT_LENGTH].to_str().unwrap()), (StatusCode::OK, 0, gz.len().to_string().as_str()));
-        drop(sets);
-    }
 
-    #[tokio::test]
-    async fn empty_unknown_and_wrong() {
-        let (_d, sets) = store("codes");
-        let path = sets[0].head().path();
-        // an empty tile of the set
+        // 3. Empty (204), unknown/wrong path (404 no-store), and out-of-grid (400).
         let (s, h, b) = get(&sets, "GET", &format!("{path}/12/2133/1441.pf1"), None).await;
         assert_eq!((s, &h[header::CACHE_CONTROL], b.len()), (StatusCode::NO_CONTENT, &HeaderValue::from_static(IMMUTABLE), 0));
-        // a set this engine has not got (an older build's), another zoom or format, a kind it has not got
         for u in ["/tiles/platforms/0123456789abcdef/12/2132/1441.pf1".into(), format!("{path}/13/2132/1441.pf1"), format!("{path}/12/2132/1441.pf2"), format!("{path}/12/2132/1441"), "/tiles/lines/x/12/1/1.ln1".into(), "/tiles/platforms".into(), format!("{path}/12/2132")] {
             let (s, h, b) = get(&sets, "GET", &u, None).await;
             assert_eq!((s, &h[header::CACHE_CONTROL], b.len()), (StatusCode::NOT_FOUND, &HeaderValue::from_static("no-store"), 0), "{u}");
         }
-        // not a tile of the grid
         for u in [format!("{path}/12/4096/1.pf1"), format!("{path}/12/1/-1.pf1"), format!("{path}/12/x/1.pf1"), format!("{path}/12/1/99999999999.pf1")] {
             assert_eq!(get(&sets, "GET", &u, None).await.0, StatusCode::BAD_REQUEST, "{u}");
         }
-        drop(sets);
-    }
 
-    #[test]
-    fn accept_encoding() {
-        assert!(accepts("gzip, deflate, br", "br"));
-        assert!(accepts("gzip, deflate, br", "gzip"));
-        assert!(!accepts("gzip, deflate", "br"));
-        assert!(!accepts("br;q=0, gzip", "br"));
-        assert!(accepts("br;q=0.5", "br"));
-        assert!(!accepts("", "gzip"));
-        assert!(accepts("GZIP", "gzip"));
-        assert!(!accepts("x-gzip-not", "gzip"));
-    }
-
-    #[test]
-    fn meta_lists_a_set_with_its_bounds() {
-        let (_d, sets) = store("meta");
+        // 4. `Meta.tiles` bounds & `Accept-Encoding` parsing.
         let ts = tile_set(&sets[0]);
         assert_eq!((ts.kind.as_str(), ts.zoom, ts.format.as_str()), ("platforms", 12, "pf1"));
         assert!(ts.path.starts_with("/tiles/platforms/") && ts.path.len() == "/tiles/platforms/".len() + 16);
         let ([w, so, e, n], b) = (kante_tiles::tile_box(12, 2132, 1441), ts.bounds.unwrap());
         let (sw, ne) = (b.south_west.unwrap(), b.north_east.unwrap());
         assert!(sw.lon_e7 as f64 <= w * 1e7 && sw.lat_e7 as f64 <= so * 1e7 && ne.lon_e7 as f64 >= e * 1e7 && ne.lat_e7 as f64 >= n * 1e7 && (ne.lon_e7 as f64 - e * 1e7) < 1.0 && (w * 1e7 - sw.lon_e7 as f64) < 1.0);
+        for (hdr, enc, want) in [("gzip, deflate, br", "br", true), ("gzip, deflate, br", "gzip", true), ("gzip, deflate", "br", false), ("br;q=0, gzip", "br", false), ("br;q=0.5", "br", true), ("", "gzip", false), ("GZIP", "gzip", true), ("x-gzip-not", "gzip", false)] {
+            assert_eq!(accepts(hdr, enc), want, "{hdr} / {enc}");
+        }
         // Drop the mmap'd store before `Dir` removes the directory (required on Windows).
         drop(sets);
     }

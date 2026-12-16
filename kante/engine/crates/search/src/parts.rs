@@ -38,12 +38,10 @@ pub fn save_places(path: &Path, count: usize, make: impl FnMut(usize) -> Result<
 }
 
 fn places(path: &Path, for_query: bool) -> Result<Vec<SearchIndex>> {
-    let rows: Vec<(SearchIndex, tags::More, BBox)> = io::load(&path.with_file_name(PLACES_FILE), PLACES_SCHEMA)?;
-    Ok(rows.into_iter().enumerate().map(|(i, (mut part, more, footprint))| {
+    Ok(io::load::<Vec<(SearchIndex, tags::More, BBox)>>(&path.with_file_name(PLACES_FILE), PLACES_SCHEMA)?.into_iter().enumerate().map(|(i, (mut part, more, footprint))| {
         if for_query { part.bounds = Some(footprint); }
-        part.more = more;
         // 33 low bits encode a local u32 street or house and its kind.
-        part.address_base = (i as u64) << 33;
+        (part.more, part.address_base) = (more, (i as u64) << 33);
         part
     }).collect())
 }
@@ -55,15 +53,12 @@ pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
     // feeds). No feed position or id determines search precedence.
     let mut groups: Vec<(Option<Country>, Vec<u8>)> = Vec::new();
     for (i, feed) in tt.feeds.iter().enumerate() {
-        let country = feed.countries.iter().find_map(|c| crate::country::from_code(c));
-        let id = u8::try_from(i)?;
+        let (country, id) = (feed.countries.iter().find_map(|c| crate::country::from_code(c)), u8::try_from(i)?);
         if let Some((_, owners)) = groups.iter_mut().find(|(c, _)| *c == country) { owners.push(id); } else { groups.push((country, vec![id])); }
     }
     if groups.is_empty() {
-        // A timetable without feed metadata can still share the
-        // vocabulary of a single region split over several map files.
-        let country = parts[0].country.filter(|&c| parts.iter().all(|p| p.country == Some(c)));
-        groups.push((country, vec![0]));
+        // A timetable without feed metadata can still share the vocabulary of a single region split over several map files.
+        groups.push((parts[0].country.filter(|&c| parts.iter().all(|p| p.country == Some(c))), vec![0]));
     }
     let mut stations = groups.into_iter().map(|(country, owners)| {
         let mut ix = build::assemble(tt, &RawData::default(), &Official::default(), &parts, Some(&owners), &mut |line| eprintln!("   {line}"));
@@ -74,39 +69,28 @@ pub fn save_stations(path: &Path, tt: &Timetable) -> Result<()> {
     ix.parts.extend(stations);
     anyhow::ensure!(parts.len() + ix.parts.len() < u16::MAX as usize, "too many search parts");
     for part in &parts {
-        for source in &part.sources {
-            if !ix.sources.contains(source) { ix.sources.push(source.clone()); }
-        }
+        for source in &part.sources { if !ix.sources.contains(source) { ix.sources.push(source.clone()); } }
         ix.hidden.push(part.cable.iter().copied().filter(|&d| {
             let p = LatLon { lat: part.lat[d as usize], lon: part.lon[d as usize] };
             ix.indexes().any(|stations| stations.near_station(p))
         }).collect());
     }
-    if !parts.iter().all(|p| p.sources.iter().any(|s| s == "pictures")) {
-        ix.sources.retain(|s| s != "pictures");
-    }
+    if !parts.iter().all(|p| p.sources.iter().any(|s| s == "pictures")) { ix.sources.retain(|s| s != "pictures"); }
     crate::save(path, &ix)
 }
 
-pub(crate) struct Region {
-    pub country: Option<Country>,
-    pub parts: Vec<u16>,
-}
+pub(crate) struct Region { pub country: Option<Country>, pub parts: Vec<u16> }
 
 impl SearchIndex {
     fn footprint(&self) -> BBox {
         let mut b = BBox::empty();
-        let mut add = |p: LatLon| {
-            if !p.is_none() && self.bounds.is_none_or(|area| area.contains(&p)) { b.extend(&p); }
-        };
+        let mut add = |p: LatLon| { if !p.is_none() && self.bounds.is_none_or(|area| area.contains(&p)) { b.extend(&p); } };
         for (lats, lons) in [(&self.lat, &self.lon), (&self.sp_lat, &self.sp_lon), (&self.more.u_lat, &self.more.u_lon)] {
             for (&lat, &lon) in lats.iter().zip(lons.iter()) { add(LatLon { lat, lon }); }
         }
         for (s, &d) in self.street_doc.iter().enumerate() {
             let base = if d != crate::NONE { LatLon { lat: self.lat[d as usize], lon: self.lon[d as usize] } } else { LatLon::NONE };
-            for h in self.house_off[s] as usize..self.house_off[s + 1] as usize {
-                add(self.house_pos_on(h, base));
-            }
+            for h in self.house_off[s] as usize..self.house_off[s + 1] as usize { add(self.house_pos_on(h, base)); }
         }
         b
     }
@@ -118,13 +102,8 @@ impl SearchIndex {
         Ok(())
     }
 
-    pub(crate) fn part(&self, i: u16) -> &Self {
-        if i == 0 { self } else { &self.parts[i as usize - 1] }
-    }
-
-    pub(crate) fn indexes(&self) -> impl Iterator<Item = &Self> {
-        std::iter::once(self).chain(&self.parts)
-    }
+    pub(crate) fn part(&self, i: u16) -> &Self { if i == 0 { self } else { &self.parts[i as usize - 1] } }
+    pub(crate) fn indexes(&self) -> impl Iterator<Item = &Self> { std::iter::once(self).chain(&self.parts) }
 
     pub(crate) fn has_city(&self, city: &str) -> bool {
         let (mut lo, mut hi) = (0, self.city_keys.len());
@@ -147,8 +126,7 @@ impl SearchIndex {
     pub(crate) fn regions(&self, within: Option<&BBox>) -> Vec<Region> {
         let mut groups: Vec<Region> = Vec::new();
         for (id, ix) in self.indexes().enumerate() {
-            // A station can be across a border from its owner. Only
-            // the places files have a tight geographic footprint.
+            // A station can be across a border from its owner. Only the places files have a tight geographic footprint.
             if !ix.split && within.is_some_and(|b| ix.bounds.is_some_and(|a| !a.intersects(b))) { continue; }
             if let Some(g) = groups.iter_mut().find(|g| g.country == ix.country) { g.parts.push(id as u16); } else { groups.push(Region { country: ix.country, parts: vec![id as u16] }); }
         }
@@ -176,16 +154,14 @@ impl Region {
 
     /// Lower bound on the distance in metres from `p` to this region's geographic footprint (`0` if unbounded).
     pub fn bbox_distance(&self, index: &SearchIndex, p: LatLon) -> f32 {
-        let mut best = f32::INFINITY;
-        let mut any_bounded = false;
+        let (mut best, mut any_bounded) = (f32::INFINITY, false);
         for &id in &self.parts {
             let ix = index.part(id);
             if ix.split { continue; }
             let Some(b) = ix.bounds else { return 0.0; };
             if b.min.lat > b.max.lat || b.min.lon > b.max.lon { continue; }
             any_bounded = true;
-            let clamped = LatLon { lat: p.lat.clamp(b.min.lat, b.max.lat), lon: p.lon.clamp(b.min.lon, b.max.lon) };
-            best = best.min(p.dist_m(&clamped));
+            best = best.min(p.dist_m(&LatLon { lat: p.lat.clamp(b.min.lat, b.max.lat), lon: p.lon.clamp(b.min.lon, b.max.lon) }));
         }
         if any_bounded { best } else { 0.0 }
     }
@@ -211,19 +187,15 @@ impl Region {
 
     fn names_place(&self, index: &SearchIndex, word: &str) -> bool {
         if word.len() < 3 || text::is_minor(word) || text::is_filler(word) || word.ends_with("strasse")
-            || matches!(word, "train" | "station" | "stop" | "bus" | "tram" | "gleis" | "bahnhof") {
-            return false;
-        }
+            || matches!(word, "train" | "station" | "stop" | "bus" | "tram" | "gleis" | "bahnhof") { return false; }
         self.parts.iter().any(|&id| {
             let ix = index.part(id);
             if ix.split { return false; }
             if matches!(word.len(), 4 | 5) && word.bytes().all(|b| b.is_ascii_digit()) {
-                return ix.vocab_find(word.as_bytes()).is_some_and(|t| {
-                    ix.npost(t, t + 1).iter().any(|&d| {
-                        let i = (d & crate::POST_MASK) as usize;
-                        ix.kind[i] == KIND_POI && ix.cats.get((ix.cat[i] & 0xfff) as usize).is_some_and(|c| c == "Postcode")
-                    })
-                });
+                return ix.vocab_find(word.as_bytes()).is_some_and(|t| ix.npost(t, t + 1).iter().any(|&d| {
+                    let i = (d & crate::POST_MASK) as usize;
+                    ix.kind[i] == KIND_POI && ix.cats.get((ix.cat[i] & 0xfff) as usize).is_some_and(|c| c == "Postcode")
+                }));
             }
             ix.has_city(word) || text::aliases(true).iter().any(|(alias, town)| alias == word && ix.has_city(town))
         })

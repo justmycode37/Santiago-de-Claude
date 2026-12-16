@@ -116,14 +116,8 @@ impl Build<'_> {
             None if self.force => true,
             None => match self.m.check(&step_for(name, &self.regions), Some(&*self.outside)) {
                 Check::Fresh => false,
-                Check::Usable(soft) => {
-                    eprintln!("{name}: {} built again since", soft.join(", "));
-                    true
-                }
-                Check::Stale(why) => {
-                    eprintln!("{name}: {why}");
-                    true
-                }
+                Check::Usable(soft) => { eprintln!("{name}: {} built again since", soft.join(", ")); true }
+                Check::Stale(why) => { eprintln!("{name}: {why}"); true }
             },
         }
     }
@@ -170,51 +164,35 @@ pub fn run(args: &Args) -> Result<()> {
         regions,
     };
 
-    let tt_path = built.join(manifest::TIMETABLE);
-    let ttindex_path = built.join(manifest::TTINDEX);
-    let graph_path = built.join(manifest::WALKGRAPH);
-    let extract_path = built.join(manifest::EXTRACT);
-    let attrs_path = built.join(manifest::WALKATTR);
-    let links_path = built.join(manifest::LINKS);
-    let search_path = built.join(manifest::SEARCH);
-    let doors_path = built.join(manifest::DOORS);
-    let slopes_path = built.join(manifest::SLOPES);
+    let (tt_path, ttindex_path, graph_path, extract_path, attrs_path, links_path, search_path, doors_path, slopes_path) = (
+        built.join(manifest::TIMETABLE), built.join(manifest::TTINDEX), built.join(manifest::WALKGRAPH),
+        built.join(manifest::EXTRACT), built.join(manifest::WALKATTR), built.join(manifest::LINKS),
+        built.join(manifest::SEARCH), built.join(manifest::DOORS), built.join(manifest::SLOPES),
+    );
     let pbfs = extracts_for(&data, &b.regions, true);
     let names = |v: &[PathBuf]| v.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect::<Vec<_>>().join(", ");
 
     if b.wanted("timetable") {
         b.run("timetable", |_| {
-            // Every feed of the regions that is there into one timetable, joined where there are several
-            // (kante/docs/JOIN.md). What the join did is written beside the caches, and a join past its limits
-            // fails the build.
+            // Every feed of the regions that is there into one timetable, joined where there are several (kante/docs/JOIN.md).
             let (inputs, missing) = kante_gtfs::feed_inputs(&data, &picked, 300)?;
-            for m in &missing {
-                eprintln!("   warning: {m}");
-            }
+            for m in &missing { eprintln!("   warning: {m}"); }
             let today = time::from_unix(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)).0;
             let imported = kante_gtfs::import_feeds(&inputs, Some(today))?;
             let report = built.join("join-report.txt");
             std::fs::write(&report, imported.join.to_string())?;
-            for w in &imported.join.warnings {
-                eprintln!("   WARNING: {w}");
-            }
+            for w in &imported.join.warnings { eprintln!("   WARNING: {w}"); }
             eprintln!("   join: {} (report: {})", imported.join.summary(), report.display());
             imported.join.check()?;
             let mut tt = imported.timetable;
-            // the stations' railway numbers, from the regions' station registries (kante_gtfs's `numbers`)
             let (sources, missing) = kante_gtfs::number_sources(&data, &picked);
-            for m in &missing {
-                eprintln!("   warning: {m}");
-            }
+            for m in &missing { eprintln!("   warning: {m}"); }
             eprintln!("   {}", kante_gtfs::station_numbers(&mut tt, &sources)?);
-            // the invariants every reader relies on, as gtfs-import checks them: a timetable that breaks one is not saved
             let t = Instant::now();
             kante_gtfs::verify(&tt).context("timetable verify")?;
             eprintln!("   verify: OK ({:.1} s)", t.elapsed().as_secs_f64());
             eprintln!("   {} stations, {} boarding points, {} patterns, {} trips", tt.stations.len(), tt.stops.len(), tt.patterns.len(), tt.trips.len());
-            for f in &tt.feeds {
-                eprintln!("   feed {} ({}): {} to {}", f.id, f.name, time::fmt_date(f.start_date), time::fmt_date(f.end_date));
-            }
+            for f in &tt.feeds { eprintln!("   feed {} ({}): {} to {}", f.id, f.name, time::fmt_date(f.start_date), time::fmt_date(f.end_date)); }
             let keyed = (0..tt.stations.len() as u32).filter(|&s| !tt.station_key(s).is_empty()).count();
             let placed = (0..tt.stops.len() as u32).filter(|&s| !matches!(tt.stop_source(s), PosSource::Feed | PosSource::Unknown)).count();
             eprintln!("   {keyed} stations with a registry key, {placed} boarding points placed by a registry");
@@ -235,15 +213,11 @@ pub fn run(args: &Args) -> Result<()> {
     // the doors refer to the graph's edges: built again whenever the graph is, even with `--only osm`
     let doors_wanted = osm_wanted || b.wanted("doors");
     // Index PBF blob offsets once for both `osm` and `doors`, without holding buildings across steps.
-    let pbf_set: Option<kante_osm::pbf::PbfSet> = if osm_wanted || doors_wanted {
-        if pbfs.is_empty() {
-            bail!("no OSM extracts found for the selected regions");
-        }
+    let pbf_set = if osm_wanted || doors_wanted {
+        if pbfs.is_empty() { bail!("no OSM extracts found for the selected regions"); }
         eprintln!("   extracts: {}", names(&pbfs));
         Some(kante_osm::pbf::PbfSet::open(&pbfs)?)
-    } else {
-        None
-    };
+    } else { None };
     if osm_wanted {
         let pbf_set = pbf_set.as_ref().expect("indexed above");
         b.run("osm", |_| {
@@ -257,18 +231,7 @@ pub fn run(args: &Args) -> Result<()> {
             kante_core::mem::trim_os_heap();
             let graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
             let (attrs, st) = kante_osm::attrs::import_attrs_set(pbf_set, &graph, bbox.as_ref())?;
-            eprintln!(
-                "   {} edges ({:.0} km) of roads whose sidewalks are drawn apart, {} car-only, {} away from traffic, {} with hours ({} by an area's; {} of {} hours readable), {} crossing=no nodes",
-                st.separate_edges,
-                st.separate_m / 1000.0,
-                st.car_only_edges,
-                st.favoured_edges,
-                st.hours_edges,
-                st.hours_by_area,
-                st.hours_readable,
-                st.hours,
-                st.crossing_no_nodes
-            );
+            eprintln!("   {} edges ({:.0} km) of roads whose sidewalks are drawn apart, {} car-only, {} away from traffic, {} with hours ({} by an area's; {} of {} hours readable), {} crossing=no nodes", st.separate_edges, st.separate_m / 1000.0, st.car_only_edges, st.favoured_edges, st.hours_edges, st.hours_by_area, st.hours_readable, st.hours, st.crossing_no_nodes);
             eprintln!("   {} carriageway edges say where their sidewalks are, {} with one on one side only", st.kerb_tagged_edges, st.kerb_sided_edges);
             io::save(&attrs_path, WALKATTR_SCHEMA, &attrs)
         })?;
@@ -285,20 +248,14 @@ pub fn run(args: &Args) -> Result<()> {
                 Ok(t)
             })?;
             // the official address register gives the buildings without a mapped door theirs; without it, OSM's doors only.
-            // The registers are read into the tiles' temporary files as they are read (kante_link::register_tiles):
-            // the step holds one tile's addresses at a time, not every register's.
+            // The registers are read into the tiles' temporary files as they are read (kante_link::register_tiles).
             let mut register = kante_link::register_tiles::RegisterTiles::new(tiles.spec, &tiles.tile_keys());
-            // The regions' registers (`kante_core::region`'s `registers`), each read by its format. One the table
-            // calls required must be there and readable, unless `--without-register`; a region without one, or
-            // whose file is not there, has OpenStreetMap's doors.
             let mut required: Vec<&str> = Vec::new();
             for r in &picked {
                 for src in r.registers {
                     let Some(kind) = kante_link::register::Kind::of_format(src.format) else { bail!("{}: register {} of a format no reader knows ({})", r.id, src.id, src.format) };
                     let files = kante_link::register::files(&data.join(src.path));
-                    if src.required {
-                        required.push(src.path);
-                    }
+                    if src.required { required.push(src.path); }
                     if files.is_empty() && src.required && !without_register {
                         bail!("no building address register at {} (scripts/fetch-data.sh --register; --without-register builds without it)", data.join(src.path).display());
                     } else if files.is_empty() {
@@ -319,15 +276,7 @@ pub fn run(args: &Args) -> Result<()> {
             let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
             let (ix, st) = kante_link::doors::build_tiled_from(&mut tiles, &mut register, &graph, extract)?;
             let doors = &ix.doors;
-            eprintln!(
-                "   {} addresses; {} doors from the register; {} doors, {} buildings ({} doors too far from any way, {} joined only through a building)",
-                register.len(),
-                st.register_doors,
-                doors.doors.len(),
-                doors.buildings.len(),
-                st.unattached,
-                st.through_only
-            );
+            eprintln!("   {} addresses; {} doors from the register; {} doors, {} buildings ({} doors too far from any way, {} joined only through a building)", register.len(), st.register_doors, doors.doors.len(), doors.buildings.len(), st.unattached, st.through_only);
             let facing = |f: u8| doors.door_flags.iter().filter(|&&fl| (fl >> 6) == f).count();
             let crossing = doors.attach.iter().filter(|a| a.crosses().is_some()).count();
             eprintln!("   {} doors look onto their address's street, {} onto another; {} of {} ways out walk over a carriageway", facing(DOOR_FACES_OWN), facing(DOOR_FACES_OTHER), crossing, doors.attach.len());
@@ -337,10 +286,7 @@ pub fn run(args: &Args) -> Result<()> {
             io::save(&doors_path, DOORS_SCHEMA, &ix)
         })?;
     }
-    // The slopes of the graph's edges, from the regions' terrain models (`kante_core::region`'s `terrain`, each read by
-    // its format: kante_elevation::step); without any, none (a slopes.bin left from one is removed). A region most of
-    // whose nodes have no height is timed flat on its own. What each model gave and which regions are flat is the
-    // step's second output, built/terrain.json: the engine reads it with the slopes.
+    // The slopes of the graph's edges, from the regions' terrain models (`kante_core::region`'s `terrain`).
     if b.wanted("elevation") {
         b.run("elevation", |_| {
             use kante_elevation::step;
@@ -350,13 +296,10 @@ pub fn run(args: &Args) -> Result<()> {
                 let area = kante_elevation::layers::Area::BBox(BBox::from_deg(r.bounds[1], r.bounds[0], r.bounds[3], r.bounds[2]));
                 parts.push(step::Region { id: r.id.to_string(), area: area.clone() });
                 let of = |fmt: &str| -> Vec<PathBuf> { r.terrain.iter().filter(|s| s.format == fmt).map(|s| data.join(s.path)).collect() };
-                // a model in LV95 as one file, or at the URL in the file beside it; the heights the walks read are
-                // kept beside them (terrain.bin: it outlives the caches)
                 if let Some(dem) = of("cog-lv95").pop() {
                     let url = of("cog-lv95-url").pop().unwrap_or_else(|| dem.with_file_name("URL"));
                     models.push(step::Model::Lv95 { kept: dem.with_file_name("terrain.bin"), dem, url });
                 }
-                // Terrarium tiles at the URL in the file listed, asked within the region's bounds; kept as above
                 for url in of("pmtiles-terrarium-url") {
                     models.push(step::Model::Terrarium { kept: url.with_file_name("terrain.bin"), url, area: area.clone() });
                 }
@@ -365,22 +308,11 @@ pub fn run(args: &Args) -> Result<()> {
             std::fs::write(built.join(manifest::TERRAIN_REPORT), serde_json::to_vec_pretty(&report)?)?;
             let Some(out) = out else {
                 eprintln!("   {}: walks are timed as if flat", why.unwrap_or_default());
-                if slopes_path.exists() {
-                    std::fs::remove_file(&slopes_path)?;
-                }
+                if slopes_path.exists() { std::fs::remove_file(&slopes_path)?; }
                 return Ok(());
             };
             let st = out.stats;
-            eprintln!(
-                "   {} edges on the ground, {} bridges and tunnels ({} with no end on the ground), {} flights of stairs; {} nodes outside the terrain model, {} segments steeper than {:.0} %",
-                st.ground,
-                st.spans,
-                st.spans_unanchored,
-                st.stairs,
-                st.no_height,
-                st.clamped,
-                kante_elevation::MAX_GRADE * 100.0
-            );
+            eprintln!("   {} edges on the ground, {} bridges and tunnels ({} with no end on the ground), {} flights of stairs; {} nodes outside the terrain model, {} segments steeper than {:.0} %", st.ground, st.spans, st.spans_unanchored, st.stairs, st.no_height, st.clamped, kante_elevation::MAX_GRADE * 100.0);
             // (the graph is mapped: its pages let go as they are read, as in the step)
             let fp = kante_core::graph_fingerprint_with(&graph, &|| graph.nodes.release());
             io::save(&slopes_path, SLOPES_SCHEMA, &Slopes::from_dense(fp, out.source, &out.edges))
@@ -456,78 +388,36 @@ pub fn run(args: &Args) -> Result<()> {
             let (shapes, st) = kante_shapes::build_with_net(input, &net, prev.as_ref(), threads)?;
             // Drop the memory-mapped previous shapes.bin before overwriting it (required on Windows).
             drop(prev);
-            eprintln!(
-                "   {} of {} patterns laid out as {} shapes ({} reused, {} along their line's route relation); hops: {} on the network, {} along the relation, {} straight ({} at a stop off the map, {} others; {:.1} % of the length); {} distinct hops, {} points; boarding point to track or road: median {:.1} m, p95 {:.1} m",
-                st.laid_out,
-                st.patterns,
-                st.shapes,
-                st.reused_shapes,
-                st.with_relation,
-                st.hops[0],
-                st.hops[1],
-                st.hops[2],
-                st.straight_off_map,
-                st.straight_other,
-                100.0 * st.straight_m / st.all_m.max(1.0),
-                st.unique_hops,
-                st.points,
-                st.snap_p50,
-                st.snap_p95
-            );
-            if std::env::var_os("KANTE_SHAPES_SAMPLES").is_some() {
-                for s in &st.samples {
-                    eprintln!("   straight: {s}");
-                }
-            }
+            eprintln!("   {} of {} patterns laid out as {} shapes ({} reused, {} along their line's route relation); hops: {} on the network, {} along the relation, {} straight ({} at a stop off the map, {} others; {:.1} % of the length); {} distinct hops, {} points; boarding point to track or road: median {:.1} m, p95 {:.1} m", st.laid_out, st.patterns, st.shapes, st.reused_shapes, st.with_relation, st.hops[0], st.hops[1], st.hops[2], st.straight_off_map, st.straight_other, 100.0 * st.straight_m / st.all_m.max(1.0), st.unique_hops, st.points, st.snap_p50, st.snap_p95);
+            if std::env::var_os("KANTE_SHAPES_SAMPLES").is_some() { for s in &st.samples { eprintln!("   straight: {s}"); } }
             io::save(&shapes_path, kante_shapes::SHAPES_SCHEMA, &shapes)
         })?;
     }
 
-    // Preserve --only search on a fresh data directory. A timetable change
-    // with an up-to-date places cache never opens a map or a register.
+    // Preserve --only search on a fresh data directory. A timetable change with an up-to-date places cache never opens a map or a register.
     if b.needed("search-places", "search") {
         let regions = b.regions.clone();
         b.run("search-places", |_| search::build(&data, &built.join(kante_search::PLACES_FILE), &regions))?;
     }
-    if b.wanted("search") {
-        b.run("search", |_| kante_search::save_stations(&search_path, &io::load::<Timetable>(&tt_path, TIMETABLE_SCHEMA)?))?;
-    }
-    // the app's platform tiles: crate::tiles
-    if b.wanted("tiles") {
-        b.run("tiles", |m| crate::tiles::build(m, &built))?;
-    }
-    // the regions' public and school holidays, on their states' boundaries: build/holidays.rs
-    if b.wanted("holidays") {
-        let regions = b.regions.clone();
-        b.run("holidays", |_| holidays::build(&data, &built.join(manifest::HOLIDAYS), &regions))?;
-    }
-    // the stops' fare zones of the regions' tariffs: build_fares
-    if b.wanted("fares") {
-        let regions = b.regions.clone();
-        b.run("fares", |_| build_fares(&data, &built.join(manifest::FARES), &regions))?;
-    }
+    if b.wanted("search") { b.run("search", |_| kante_search::save_stations(&search_path, &io::load::<Timetable>(&tt_path, TIMETABLE_SCHEMA)?))?; }
+    if b.wanted("tiles") { b.run("tiles", |m| crate::tiles::build(m, &built))?; }
+    if b.wanted("holidays") { let regions = b.regions.clone(); b.run("holidays", |_| holidays::build(&data, &built.join(manifest::HOLIDAYS), &regions))?; }
+    if b.wanted("fares") { let regions = b.regions.clone(); b.run("fares", |_| build_fares(&data, &built.join(manifest::FARES), &regions))?; }
     eprintln!("build complete: {}", built.display());
     Ok(())
 }
 
-/// The `fares` step: the stops' zones of each region's tariffs of zones (`Region::fares`, read by the tariff's
-/// `stops` source) as `fares.bin` (`kante_core::fares`). A network whose file is missing or unreadable is said and
-/// left out (the region then has no fare there); with none there is no file, and the server prices nothing.
+/// The `fares` step: the stops' zones of each region's tariffs of zones (`Region::fares`) as `fares.bin` (`kante_core::fares`).
 fn build_fares(data: &Path, out: &Path, regions: &[&'static Region]) -> Result<()> {
     let mut all = kante_core::fares::Fares::default();
     for r in regions {
         for (net, tariff) in r.zone_tariffs() {
             let Some(src) = r.fares.iter().find(|s| s.id == tariff.stops) else { continue };
             let dir = data.join(src.path);
-            if !dir.is_dir() {
-                eprintln!("   warning: {}: no fare zones at {} (scripts: kante/scripts/fetch): no fares in {}", r.id, dir.display(), net.name);
-                continue;
-            }
+            if !dir.is_dir() { eprintln!("   warning: {}: no fare zones at {} (scripts: kante/scripts/fetch): no fares in {}", r.id, dir.display(), net.name); continue; }
             match kante_core::fares::read_zones(&dir, src.format, net.id, tariff) {
                 Ok((stops, skipped)) => {
-                    for s in &skipped {
-                        eprintln!("   warning: {s}: left out");
-                    }
+                    for s in &skipped { eprintln!("   warning: {s}: left out"); }
                     let borders = stops.stops.iter().filter(|s| s.rings.len() > 1).count();
                     eprintln!("   {}: {} stops ({borders} on a border), {} municipalities; {}", net.id, stops.stops.len(), stops.places.len(), stops.source);
                     all.networks.push(stops);
@@ -536,11 +426,7 @@ fn build_fares(data: &Path, out: &Path, regions: &[&'static Region]) -> Result<(
             }
         }
     }
-    if all.networks.is_empty() {
-        let _ = std::fs::remove_file(out);
-        eprintln!("   no fare zones: no {}", out.display());
-        return Ok(());
-    }
+    if all.networks.is_empty() { let _ = std::fs::remove_file(out); eprintln!("   no fare zones: no {}", out.display()); return Ok(()); }
     io::save(out, kante_core::fares::FARES_SCHEMA, &all)
 }
 
@@ -550,18 +436,16 @@ mod tests {
 
     #[test]
     fn extracts_for_puts_whole_extracts_before_border_cuts() {
-        let dir = std::env::temp_dir().join(format!("kante-extracts-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::state::testutil::Dir::new("extracts");
         for rel in ["raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf", "raw/osm/border/austria.osm.pbf", "raw/osm/border/alsace.osm.pbf", "raw/de/osm/germany-latest.osm.pbf", "raw/at/osm/austria-latest.osm.pbf"] {
-            let p = dir.join(rel);
+            let p = dir.0.join(rel);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, b"x").unwrap();
         }
-        let names = |reg, abroad| extracts_for(&dir, &region::parse(reg).unwrap(), abroad).into_iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let names = |reg, abroad| extracts_for(&dir.0, &region::parse(reg).unwrap(), abroad).into_iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
         assert_eq!(names("ch", true), ["switzerland-latest.osm.pbf", "liechtenstein-latest.osm.pbf", "alsace.osm.pbf", "austria.osm.pbf"]);
         assert_eq!(names("ch", false), ["switzerland-latest.osm.pbf", "liechtenstein-latest.osm.pbf"]);
         assert_eq!(names("ch,de,at", true), ["switzerland-latest.osm.pbf", "liechtenstein-latest.osm.pbf", "germany-latest.osm.pbf", "austria-latest.osm.pbf", "alsace.osm.pbf", "austria.osm.pbf"]);
         assert_eq!(names("de", true), ["germany-latest.osm.pbf"]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

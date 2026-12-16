@@ -17,43 +17,26 @@ const STEP: f64 = 0.01;
 const SAMPLES: u32 = 3;
 
 pub fn build(data: &Path, out: &Path, regions: &[&'static Region]) -> Result<()> {
-    let mut calendars = Vec::new();
-    let mut sources = Vec::new();
+    let (mut calendars, mut sources) = (Vec::new(), Vec::new());
     for r in regions {
         for s in r.calendar {
             let dir = data.join(s.path);
-            if !dir.is_dir() {
-                eprintln!("   warning: {}: no calendar at {} (scripts: kante/scripts/fetch)", r.id, dir.display());
-                continue;
-            }
+            if !dir.is_dir() { eprintln!("   warning: {}: no calendar at {} (scripts: kante/scripts/fetch)", r.id, dir.display()); continue; }
             let src = std::fs::read_to_string(dir.join("SOURCE")).map(|t| t.trim().to_string()).unwrap_or_else(|_| s.id.to_string());
-            if !sources.contains(&src) {
-                sources.push(src);
-            }
+            if !sources.contains(&src) { sources.push(src); }
             for cc in r.countries {
                 let cal = holidays::read_calendar(&dir, cc)?;
-                for sk in &cal.skipped {
-                    eprintln!("   warning: {sk}: left out");
-                }
+                for sk in &cal.skipped { eprintln!("   warning: {sk}: left out"); }
                 calendars.push((*r, cal));
             }
         }
     }
-    if calendars.is_empty() {
-        let _ = std::fs::remove_file(out);
-        eprintln!("   no calendar: no {}", out.display());
-        return Ok(());
-    }
+    if calendars.is_empty() { let _ = std::fs::remove_file(out); eprintln!("   no calendar: no {}", out.display()); return Ok(()); }
     let (first, last) = calendars.iter().flat_map(|(_, c)| &c.days).fold((Date::MAX, Date::MIN), |(a, b), d| (a.min(d.from), b.max(d.to)));
-    let mut areas: Vec<Area> = Vec::new();
-    let mut shapes = Vec::new();
-    let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    let (mut areas, mut shapes, mut bounds) = (Vec::<Area>::new(), Vec::new(), [f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
     for r in regions {
         let mine: Vec<Area> = calendars.iter().filter(|(cr, _)| cr.id == r.id).flat_map(|(_, c)| holidays::areas_of(c, first, last)).collect();
-        if mine.is_empty() {
-            continue;
-        }
-        // the region's own extracts: the states are in them whole (not the pieces of the countries around)
+        if mine.is_empty() { continue; }
         let pbfs = crate::build::extracts_for(data, &[r], false);
         let codes: Vec<&str> = mine.iter().map(|a| a.code.as_str()).collect();
         let found = if pbfs.is_empty() { Vec::new() } else { read_boundaries(&PbfSet::open(&pbfs)?, &codes)? };
@@ -62,14 +45,9 @@ pub fn build(data: &Path, out: &Path, regions: &[&'static Region]) -> Result<()>
             match found.iter().find(|b| b.code == a.code && !b.rings.is_empty()) {
                 Some(b) => {
                     let pts: usize = b.rings.iter().map(Vec::len).sum();
-                    let note = match (b.loose_points, b.missing_ways) {
-                        (0, 0) => String::new(),
-                        (p, w) => format!(" (warning: {w} member ways not in the files, {p} points in no closed ring)"),
-                    };
+                    let note = if b.loose_points == 0 && b.missing_ways == 0 { String::new() } else { format!(" (warning: {} member ways not in the files, {} points in no closed ring)", b.missing_ways, b.loose_points) };
                     eprintln!("   {} {}: {} rings, {pts} points{note}", a.code, a.name, b.rings.len());
-                    if i >= 64 {
-                        bail!("more than 64 areas with a boundary: the grid's cells hold at most 64");
-                    }
+                    if i >= 64 { bail!("more than 64 areas with a boundary: the grid's cells hold at most 64"); }
                     shapes.push((i, b.rings.clone()));
                 }
                 None => eprintln!("   warning: {} {}: no boundary in {}: its holidays are said nowhere", a.code, a.name, r.id),

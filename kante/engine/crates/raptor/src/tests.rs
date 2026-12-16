@@ -160,31 +160,24 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
                     // A row of the feed names these stops and both vehicles; it needs its walk, no margin.
                     let a = prev_ride.ok_or("guaranteed change without a ride before")?.0;
                     let Some(Leg::Ride { trip: b, .. }) = j.legs.get(li + 1) else { return Err("guaranteed change without a ride after".into()) };
-                    let rows: Vec<&Guarantee> = tt.guarantees_from(from).iter().filter(|g| g.to_stop == to && guar_side(tt, g.from_scope, g.from, a) && guar_side(tt, g.to_scope, g.to, *b)).collect();
+                    let rows: Vec<_> = tt.guarantees_from(from).iter().filter(|g| g.to_stop == to && guar_side(tt, g.from_scope, g.from, a) && guar_side(tt, g.to_scope, g.to, *b)).collect();
                     ensure!(!rows.is_empty(), "no guaranteed connection {from} → {to} for these trips");
                     ensure!(rows.iter().any(|g| guar_walk(q, g) == Some(arr - dep)), "guaranteed change takes {} s", arr - dep);
-                    if arr == dep {
-                        ensure!(var_m == 0 && fix_s == 0, "guaranteed change without a walk has a footpath");
+                    ensure!(if arr == dep { var_m == 0 && fix_s == 0 } else { q.footpaths.get(from, to) == Some((var_m, fix_s)) }, "guaranteed change footpath mismatch");
+                } else {
+                    if from == to {
+                        let want_fix = tt.stop_change_secs(from).saturating_sub(q.transfer_margin.max(0).min(u16::MAX as Secs) as u16);
+                        ensure!(var_m == 0 && fix_s == want_fix && arr - dep == want_fix as Secs, "same-stop transfer mismatch");
                     } else {
                         ensure!(q.footpaths.get(from, to) == Some((var_m, fix_s)), "no such footpath");
+                        let w = walk_secs(var_m as f32, fix_s as f32, q.walk_speed).ceil() as Secs;
+                        ensure!(arr - dep == w && w <= q.max_walk, "walk time");
                     }
-                    at = Some(to);
-                    ready = arr;
-                    prev_was_ride = false;
-                    continue;
-                }
-                if from == to {
-                    let want_fix = tt.stop_change_secs(from).saturating_sub(q.transfer_margin.max(0).min(u16::MAX as Secs) as u16);
-                    ensure!(var_m == 0 && fix_s == want_fix && arr - dep == want_fix as Secs, "same-stop transfer mismatch");
-                } else {
-                    ensure!(q.footpaths.get(from, to) == Some((var_m, fix_s)), "no such footpath");
-                    let w = walk_secs(var_m as f32, fix_s as f32, q.walk_speed).ceil() as Secs;
-                    ensure!(arr - dep == w && w <= q.max_walk, "walk time");
+                    ensure!(matches!(j.legs.get(li + 1), Some(Leg::Ride { stay_seated: false, .. })), "transfer not followed by a ride");
                 }
                 at = Some(to);
-                ready = arr + q.transfer_margin;
+                ready = arr + if guaranteed { 0 } else { q.transfer_margin };
                 prev_was_ride = false;
-                ensure!(matches!(j.legs.get(li + 1), Some(Leg::Ride { stay_seated: false, .. })), "transfer not followed by a ride");
             }
             Leg::Egress { from, dep, arr } => {
                 ensure!(li == n - 1 && prev_was_ride && Some(from) == at, "egress misplaced");
@@ -1304,12 +1297,7 @@ fn random_world(seed: u64) -> (World, Footpaths) {
 
 /// [`random_world`], with some in-seat continuations if `conts`.
 fn random_world_conts(seed: u64, conts: bool) -> (World, Footpaths) {
-    random_world_with(seed, conts, false)
-}
-
-/// [`random_world_full`] without guaranteed connections.
-fn random_world_with(seed: u64, conts: bool, inland: bool) -> (World, Footpaths) {
-    random_world_full(seed, conts, inland, false)
+    random_world_full(seed, conts, false, false)
 }
 
 /// [`random_world_conts`]; if `inland`, half the stops lie inside one of two regions that keep their inland rides,
@@ -1384,30 +1372,22 @@ fn random_world_full(seed: u64, conts: bool, inland: bool, guar: bool) -> (World
         for _ in 0..rg.range(8, 24) {
             let a = &calls[rg.below(calls.len() as u64) as usize];
             let ja = rg.range(1, a.1.len() as i32 - 1) as usize;
-            let (s, arr) = (a.1[ja], a.2[ja].0);
+            let (s, arr, here) = (a.1[ja], a.2[ja].0, rg.below(2) == 0);
             // B: a call at the same stop or anywhere, leaving from a few minutes before to a few after
-            let here = rg.below(2) == 0;
-            let mut cands = Vec::new();
-            for c in &calls {
-                for jb in 0..c.1.len() - 1 {
-                    if c.0 != a.0 && (!here || c.1[jb] == s) && (-300..=900).contains(&(c.2[jb].1 - arr)) {
-                        cands.push((c.0, c.1[jb], c.3));
-                    }
-                }
+            let cands: Vec<_> = calls.iter().filter(|c| c.0 != a.0).flat_map(|c| {
+                (0..c.1.len() - 1).filter(move |&jb| (!here || c.1[jb] == s) && (-300..=900).contains(&(c.2[jb].1 - arr))).map(move |jb| (c.0, c.1[jb], c.3))
+            }).collect();
+            if let Some(&(bt, sb, bl)) = (!cands.is_empty()).then(|| &cands[rg.below(cands.len() as u64) as usize]) {
+                let (from, to) = match rg.below(6) {
+                    0 => (GSide::Trip(a.0), GSide::Trip(bt)),
+                    1 => (GSide::Line(a.3), GSide::Line(bl)),
+                    2 => (GSide::Stop, GSide::Stop),
+                    3 => (GSide::Stop, GSide::Trip(bt)),
+                    4 => (GSide::Trip(a.0), GSide::Stop),
+                    _ => (GSide::Line(a.3), GSide::Trip(bt)),
+                };
+                b.guarantee(s, sb, from, to);
             }
-            if cands.is_empty() {
-                continue;
-            }
-            let (bt, sb, bl) = cands[rg.below(cands.len() as u64) as usize];
-            let (from, to) = match rg.below(6) {
-                0 => (GSide::Trip(a.0), GSide::Trip(bt)),
-                1 => (GSide::Line(a.3), GSide::Line(bl)),
-                2 => (GSide::Stop, GSide::Stop),
-                3 => (GSide::Stop, GSide::Trip(bt)),
-                4 => (GSide::Trip(a.0), GSide::Stop),
-                _ => (GSide::Line(a.3), GSide::Trip(bt)),
-            };
-            b.guarantee(s, sb, from, to);
         }
     }
     let built = b.build();
@@ -1459,56 +1439,25 @@ fn guar_boards(tt: &Timetable, q: &Query, g: &Guarantee, t: Secs, arr: Secs) -> 
         let (_, dep, skip) = live_times(tt, q, b, date, j);
         (!skip && dep >= t).then_some(dep)
     };
-    let mut out = Vec::new();
     if g.to_scope == GuaranteeScope::Trip {
         let b = g.to;
         let stops = tt.pattern_stops(tt.trips[b as usize].pattern);
-        let Some(j0) = stops.iter().position(|&s| s == to) else { return out };
-        let mut best: Option<(i64, Date)> = None;
-        for d in -3..=3 {
-            let date = q.date + d;
-            if !tt.trip_active(b, date) {
-                continue;
-            }
+        let Some(j0) = stops.iter().position(|&s| s == to) else { return Vec::new() };
+        let best_date = (-3..=3).map(|d| q.date + d).filter(|&date| tt.trip_active(b, date)).min_by_key(|&date| {
             let shift = (time::service_day_start_unix(date) - time::service_day_start_unix(q.date)) as Secs;
-            let gap = (tt.dep(b, j0) as i64 + shift as i64 - arr as i64).abs();
-            if best.is_none_or(|(g, _)| gap < g) {
-                best = Some((gap, date));
-            }
-        }
-        if let Some((_, date)) = best {
-            if let Some(j) = (j0..stops.len()).find(|&j| call(b, date, j).is_some()) {
-                out.push((b, date, j));
-            }
-        }
-        return out;
+            (tt.dep(b, j0) as i64 + shift as i64 - arr as i64).abs()
+        });
+        return best_date.and_then(|date| (j0..stops.len()).find(|&j| call(b, date, j).is_some()).map(|j| (b, date, j))).into_iter().collect();
     }
-    for (p, pat) in tt.patterns.iter().enumerate() {
-        if g.to_scope == GuaranteeScope::Line && pat.line != g.to {
-            continue;
-        }
-        let stops = tt.pattern_stops(p as PatternIdx);
-        for j in 0..stops.len() {
-            let mut best: Option<(Secs, Date, TripIdx)> = None;
-            for d in -1..=1 {
-                let date = q.date + d;
-                for b in pat.trips_off..pat.trips_off + pat.n_trips {
-                    if !tt.trip_active(b, date) {
-                        continue;
-                    }
-                    if let Some(dep) = call(b, date, j) {
-                        if best.is_none_or(|x| (dep, date) < (x.0, x.1)) {
-                            best = Some((dep, date, b));
-                        }
-                    }
-                }
-            }
-            if let Some((_, date, b)) = best {
-                out.push((b, date, j));
-            }
-        }
-    }
-    out
+    tt.patterns.iter().enumerate().filter(|(_, pat)| g.to_scope != GuaranteeScope::Line || pat.line == g.to).flat_map(|(p, pat)| {
+        (0..tt.pattern_stops(p as PatternIdx).len()).filter_map(move |j| {
+            (-1..=1).flat_map(move |d| (pat.trips_off..pat.trips_off + pat.n_trips).map(move |b| (q.date + d, b)))
+                .filter(|&(date, b)| tt.trip_active(b, date))
+                .filter_map(|(date, b)| call(b, date, j).map(|dep| (dep, date, b)))
+                .min_by_key(|&(dep, date, _)| (dep, date))
+                .map(|(_, date, b)| (b, date, j))
+        })
+    }).collect()
 }
 
 /// The oracle's ride of trip `t` (date `date`) boarded at position `i` in round `k`: arrivals into `ride_k`, and the
@@ -1611,14 +1560,10 @@ fn oracle_with(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs, rule: boo
             }
             // Guaranteed connections that name no vehicle as A: from the earliest arrival.
             let lo = tt.guarantees.partition_point(|g| g.from_stop < s as StopIdx);
-            for (m, g) in tt.guarantees_from(s as StopIdx).iter().enumerate() {
-                if g.from_scope != GuaranteeScope::Stop {
-                    continue;
-                }
+            for (m, g) in tt.guarantees_from(s as StopIdx).iter().enumerate().filter(|(_, g)| g.from_scope == GuaranteeScope::Stop) {
                 if g.to_scope == GuaranteeScope::Stop {
                     if let Some(w) = guar_walk(q, g) {
-                        let r = &mut ready[k][g.to_stop as usize];
-                        *r = (*r).min(a + w);
+                        ready[k][g.to_stop as usize] = ready[k][g.to_stop as usize].min(a + w);
                     }
                 } else {
                     trig.push((lo + m, a));
@@ -1630,10 +1575,8 @@ fn oracle_with(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs, rule: boo
             trig.sort_unstable();
             trig.dedup();
             for (gi, arr) in trig {
-                let g = tt.guarantees[gi];
-                if let Some(w) = guar_walk(q, &g) {
-                    let boards = guar_boards(tt, q, &g, arr + w, arr);
-                    gboard[k + 1].extend(boards);
+                if let Some(w) = guar_walk(q, &tt.guarantees[gi]) {
+                    gboard[k + 1].extend(guar_boards(tt, q, &tt.guarantees[gi], arr + w, arr));
                 }
             }
             gboard[k + 1].sort_unstable();
@@ -1793,18 +1736,10 @@ fn random_delays(rng: &mut Rng, tt: &Timetable) -> TestLive {
         let n = tt.pattern_stops(tt.trips[t as usize].pattern).len();
         for date in D0 + 1..D0 + 8 {
             match rng.below(10) {
-                0 => {
-                    live.delay(date, t, n, rng.below(n as u64) as usize, rng.range(1, 30) * 60);
-                }
-                1 => {
-                    live.delay(date, t, n, 0, rng.range(-2, 5) * 30);
-                }
-                2 => {
-                    live.cancel(date, t);
-                }
-                3 => {
-                    live.skip(date, t, n, rng.below(n as u64) as usize);
-                }
+                0 => { live.delay(date, t, n, rng.below(n as u64) as usize, rng.range(1, 30) * 60); }
+                1 => { live.delay(date, t, n, 0, rng.range(-2, 5) * 30); }
+                2 => { live.cancel(date, t); }
+                3 => { live.skip(date, t, n, rng.below(n as u64) as usize); }
                 _ => {}
             }
         }
@@ -2151,38 +2086,67 @@ fn very_late_train_is_still_caught() {
     assert_eq!(rides(&plain[0])[0], (w.t(ics[3]), 0, 1));
 }
 
+/// Concise test-net helpers for inland and guaranteed-connection scenarios.
+fn mk_stops<const N: usize>(b: &mut Builder, names: [&str; N]) -> [StopIdx; N] { names.map(|n| b.stop(n)) }
+fn add_ride(b: &mut Builder, line: LineIdx, stops: &[StopIdx], flags: &[u8], own: bool, times: &[Secs]) -> usize {
+    let p = if flags.is_empty() { b.pattern(line, stops) } else if own { b.own_pattern_flags(line, stops, flags) } else { b.pattern_flags(line, stops, flags) };
+    b.trip(p, times)
+}
+fn plan_q<'a>(w: &World, from: Secs, acc: &'a [(StopIdx, Secs)], egr: &'a [(StopIdx, Secs)], fp: &'a Footpaths, f: impl FnOnce(&mut Query<'a>)) -> Vec<Journey> {
+    let mut q = query(from, acc, egr, fp);
+    f(&mut q);
+    w.plan(&q)
+}
+fn plan_od(w: &World, from: Secs, a: StopIdx, z: StopIdx) -> Vec<Journey> { w.plan(&query(from, &[(a, 0)], &[(z, 0)], &w.none)) }
+fn dep_rides(js: &[Journey]) -> Vec<(Secs, Vec<(TripIdx, u16, u16)>)> { js.iter().map(|j| (j.dep, rides(j))).collect() }
+fn rides_arr(js: &[Journey]) -> Vec<(Vec<(TripIdx, u16, u16)>, Secs)> { js.iter().map(|j| (rides(j), j.arr)).collect() }
+fn check_oracle(w: &World, q: &Query, ctx: &str) -> Vec<Journey> {
+    let js = w.plan(q);
+    if q.window == 0 {
+        let mut got: Vec<_> = js.iter().map(|j| (j.transfers as usize + 1, j.arr)).collect();
+        got.sort();
+        assert_eq!(got, oracle(w.tt(), q, q.from, INF - 100_000), "{ctx}");
+    } else {
+        let mut got: Vec<_> = js.iter().map(|j| (j.dep, j.transfers as usize + 1, j.arr)).collect();
+        got.sort();
+        assert_eq!(got, oracle_range(w.tt(), q), "{ctx}");
+    }
+    js
+}
+fn check_live_oracle(w: &World, q: &mut Query, seed: u64) -> Vec<Journey> {
+    let js = w.plan(q);
+    let want = oracle(w.tt(), q, q.from, INF - 100_000);
+    for j in &js {
+        let best = want.iter().filter(|o| o.0 <= j.transfers as usize + 1).map(|o| o.1).min();
+        assert!(best.is_some_and(|b| b <= j.arr), "seed {seed}: journey better than exhaustive search");
+    }
+    q.window = 3600;
+    w.plan(q);
+    js
+}
+
 /// A stop standing for a whole station (`Timetable::stop_change_secs`) enforces
 /// a minimum arrival-to-departure change time at the same stop, with the
 /// traveller's margin counting against it rather than being added on top.
 #[test]
 fn station_level_same_stop_change_time() {
     let mut b = Builder::new();
-    let (a, x, z) = (b.stop("A"), b.stop("X"), b.stop("Z"));
+    let [a, x, z] = mk_stops(&mut b, ["A", "X", "Z"]);
     let l = b.line("ICE", Mode::Rail);
-    let p1 = b.pattern(l, &[a, x]);
+    add_ride(&mut b, l, &[a, x], &[], false, &[hm(8, 0), hm(8, 10)]);
     let p2 = b.pattern(l, &[x, z]);
-    b.trip(p1, &[hm(8, 0), hm(8, 10)]);
-    let too_tight = b.trip(p2, &[hm(8, 14), hm(8, 44)]); // 4 min after arrival
-    let exact_min = b.trip(p2, &[hm(8, 15), hm(8, 45)]); // 5 min after arrival
-    let later = b.trip(p2, &[hm(8, 20), hm(8, 50)]); // 10 min after arrival
+    let [too_tight, exact_min, later] = [(14, 44), (15, 45), (20, 50)].map(|(d, r)| b.trip(p2, &[hm(8, d), hm(8, r)]));
     b.stop_change_secs(x, 300); // 5 min minimum change at X
     let w = World::new(b);
-    let (acc, egr) = ([(a, 0)], [(z, 0)]);
-
-    // With 60 s margin < 300 s stop_change_secs: 08:14 is missed, 08:15 is caught (fix_s = 240 s).
-    // Margin = 0 s -> full 300 s still required; margin = 420 s > 300 s -> margin dominates (fix_s = 0, 08:20 caught).
+    // Margin < 300 s -> 08:14 missed, 08:15 caught (fix_s = 300 - margin); margin > 300 s -> margin dominates (fix_s = 0, 08:20).
     for (margin, want_trip, fix_s) in [(60, exact_min, 240u16), (0, exact_min, 300), (420, later, 0)] {
-        let mut q = query(hm(7, 50), &acc, &egr, &w.none);
-        q.transfer_margin = margin;
-        let js = w.plan(&q);
-        assert_eq!(js.len(), 1);
-        assert_eq!(rides(&js[0])[1].0, w.t(want_trip));
+        let js = plan_q(&w, hm(7, 50), &[(a, 0)], &[(z, 0)], &w.none, |q| q.transfer_margin = margin);
+        assert_eq!((js.len(), rides(&js[0])[1].0), (1, w.t(want_trip)));
         assert_ne!(rides(&js[0])[1].0, w.t(too_tight));
         assert_eq!(js[0].legs[2], Leg::Transfer { from: x, to: x, dep: hm(8, 10), arr: hm(8, 10) + fix_s as Secs, var_m: 0, fix_s, guaranteed: false });
         if margin == 60 {
-            // Target pruning agrees with unpruned search.
             w.rt.set_target_bounds(false);
-            assert_eq!(w.plan(&q), js);
+            assert_eq!(plan_q(&w, hm(7, 50), &[(a, 0)], &[(z, 0)], &w.none, |q| q.transfer_margin = margin), js);
             w.rt.set_target_bounds(true);
         }
     }
@@ -2193,272 +2157,154 @@ fn station_level_same_stop_change_time() {
 /// A call inside region 1 of a trip of another region's feed.
 const IN: u8 = 1 << FLAG_INLAND_SHIFT;
 
-/// A coach of another feed: G (abroad), Z and L (inside), M (abroad). And the region's own train from Z to L.
-fn coach_world() -> (World, [StopIdx; 4], usize, usize) {
-    let mut b = Builder::new();
-    let (g, z, l, m) = (b.stop("G"), b.stop("Z"), b.stop("L"), b.stop("M"));
-    let coach = b.line("N401", Mode::Bus);
-    let own = b.line("IC", Mode::Rail);
-    let pc = b.pattern_flags(coach, &[g, z, l, m], &[0, IN, IN, 0]);
-    let po = b.pattern(own, &[z, l]);
-    let c = b.trip(pc, &[hm(8, 0), hm(8, 30), hm(9, 0), hm(9, 30)]);
-    let t = b.trip(po, &[hm(10, 0), hm(10, 40)]);
-    (World::new(b), [g, z, l, m], c, t)
-}
-
+/// Foreign coach `G -> Z(IN) -> L(IN) -> M` plus own train `Z -> L`: direct, arrive-by, range, no-train, and onboard.
 #[test]
-fn inland_no_ride_inside_on_another_feeds_trip() {
-    let (w, [g, z, l, m], c, t) = coach_world();
+fn inland_coach_rules_range_and_onboard() {
+    let mut b = Builder::new();
+    let [g, z, l, m] = mk_stops(&mut b, ["G", "Z", "L", "M"]);
+    let (coach, own) = (b.line("N401", Mode::Bus), b.line("IC", Mode::Rail));
+    let c = add_ride(&mut b, coach, &[g, z, l, m], &[0, IN, IN, 0], false, &[hm(8, 0), hm(8, 30), hm(9, 0), hm(9, 30)]);
+    let t = add_ride(&mut b, own, &[z, l], &[], false, &[hm(10, 0), hm(10, 40)]);
+    let w = World::new(b);
     let (c, t) = (w.t(c), w.t(t));
-    let plan = |from: StopIdx, to: StopIdx| w.plan(&query(hm(7, 0), &[(from, 0)], &[(to, 0)], &w.none));
-    // Inside to inside: not the coach at 08:30 (it would be there at 09:00), the region's own train.
-    let js = plan(z, l);
-    assert_eq!(js.len(), 1);
-    assert_eq!((rides(&js[0]), js[0].arr), (vec![(t, 0, 1)], hm(10, 40)));
-    // From abroad to inside, from inside to abroad, and through: the coach.
+    // Inside to inside takes the region's own train; abroad<->inside and through take the coach.
+    assert_eq!(rides_arr(&plan_od(&w, hm(7, 0), z, l)), vec![(vec![(t, 0, 1)], hm(10, 40))]);
     for (from, to, i, j) in [(g, z, 0, 1), (g, l, 0, 2), (z, m, 1, 3), (l, m, 2, 3), (g, m, 0, 3)] {
-        assert_eq!(rides(&plan(from, to)[0]), vec![(c, i, j)]);
+        assert_eq!(rides(&plan_od(&w, hm(7, 0), from, to)[0]), vec![(c, i, j)]);
     }
     // The timetable says the same of a ride, for whoever picks the calls of one without the router.
     let p = w.tt().trips[c as usize].pattern;
     let offered: Vec<_> = (0..4).flat_map(|i| (i + 1..4).map(move |j| (i, j))).filter(|&(i, j)| w.tt().ride_offered(p, i, j)).collect();
     assert_eq!(offered, vec![(0, 1), (0, 2), (0, 3), (1, 3), (2, 3)]);
     assert!(w.tt().ride_offered(w.tt().trips[t as usize].pattern, 0, 1));
-}
-
-#[test]
-fn inland_arrive_by_range_and_no_other_way() {
-    let (w, [g, z, l, _], c, t) = coach_world();
-    let (c, t) = (w.t(c), w.t(t));
-    let (at_g, at_z, to_l) = ([(g, 0)], [(z, 0)], [(l, 0)]);
-    // Arrive by 09:00: the coach is there then, for the traveller from abroad alone.
-    let mut q = query(hm(7, 0), &at_z, &to_l, &w.none);
-    q.max_arr = Some(hm(9, 0));
-    assert!(w.plan(&q).is_empty());
-    q.max_arr = Some(hm(10, 40));
-    assert_eq!(rides(&w.plan(&q)[0]), vec![(t, 0, 1)]);
-    let mut q = query(hm(7, 0), &at_g, &to_l, &w.none);
-    q.max_arr = Some(hm(9, 0));
-    assert_eq!(rides(&w.plan(&q)[0]), vec![(c, 0, 2)]);
-    // A range: every departure in four hours from Z is the train's; from G the coach's.
-    let mut q = query(hm(7, 0), &at_z, &to_l, &w.none);
-    q.window = hm(4, 0);
-    let js = w.plan(&q);
-    assert_eq!(js.iter().map(|j| (j.dep, rides(j))).collect::<Vec<_>>(), vec![(hm(10, 0), vec![(t, 0, 1)])]);
-    let mut q = query(hm(7, 0), &at_g, &to_l, &w.none);
-    q.window = hm(2, 0);
-    assert_eq!(w.plan(&q).iter().map(|j| (j.dep, rides(j))).collect::<Vec<_>>(), vec![(hm(8, 0), vec![(c, 0, 2)])]);
+    // Arrive-by and range: inside-only queries take the train, from-abroad takes the coach.
+    for (from, max_arr, window, want) in [
+        (z, Some(hm(9, 0)), 0, vec![]),
+        (z, Some(hm(10, 40)), 0, vec![(hm(10, 0), vec![(t, 0, 1)])]),
+        (g, Some(hm(9, 0)), 0, vec![(hm(8, 0), vec![(c, 0, 2)])]),
+        (z, None, hm(4, 0), vec![(hm(10, 0), vec![(t, 0, 1)])]),
+        (g, None, hm(2, 0), vec![(hm(8, 0), vec![(c, 0, 2)])]),
+    ] {
+        assert_eq!(dep_rides(&plan_q(&w, hm(7, 0), &[(from, 0)], &[(l, 0)], &w.none, |q| { q.max_arr = max_arr; q.window = window; })), want);
+    }
+    // Onboard: nobody knows where they got on, so the ride they sit in is not judged; rides after it are.
+    let ob = plan_q(&w, hm(8, 40), &[], &[(l, 0)], &w.none, |q| q.onboard = Some(Onboard { trip: c, date: QD, next_pos: 2 }));
+    assert_eq!(rides_arr(&ob), vec![(vec![(c, 2, 2)], hm(9, 0))]);
+    let mut b2 = Builder::new();
+    let [y, z2, l2] = mk_stops(&mut b2, ["Y", "Z", "L"]);
+    let (own2, coach2) = (b2.line("IC", Mode::Rail), b2.line("N401", Mode::Bus));
+    let h = add_ride(&mut b2, own2, &[y, z2], &[], false, &[hm(8, 0), hm(8, 20)]);
+    add_ride(&mut b2, coach2, &[z2, l2], &[IN, IN], false, &[hm(8, 30), hm(9, 0)]);
+    let w2 = World::new(b2);
+    assert!(plan_q(&w2, hm(8, 10), &[], &[(l2, 0)], &w2.none, |q| q.onboard = Some(Onboard { trip: w2.t(h), date: QD, next_pos: 1 })).is_empty());
     // Without the train there is no journey: the coach is not one, on no day.
-    let mut b = Builder::new();
-    let (g, z, l) = (b.stop("G"), b.stop("Z"), b.stop("L"));
-    let coach = b.line("456", Mode::Bus);
-    let pc = b.pattern_flags(coach, &[g, z, l], &[0, IN, IN]);
-    b.trips_every(pc, hm(6, 0), 3600, 12, &[0, 1800, 3600]);
-    let w = World::new(b);
-    let mut q = query(hm(7, 0), &at_z, &to_l, &w.none);
-    assert!(w.plan(&q).is_empty());
-    q.window = hm(6, 0);
-    assert!(w.plan(&q).is_empty());
-    assert_eq!(w.plan(&query(hm(7, 0), &[(g, 0)], &[(l, 0)], &w.none)).len(), 1);
+    let mut b3 = Builder::new();
+    let [g3, z3, l3] = mk_stops(&mut b3, ["G", "Z", "L"]);
+    let l456 = b3.line("456", Mode::Bus);
+    let pc = b3.pattern_flags(l456, &[g3, z3, l3], &[0, IN, IN]);
+    b3.trips_every(pc, hm(6, 0), 3600, 12, &[0, 1800, 3600]);
+    let w3 = World::new(b3);
+    for win in [0, hm(6, 0)] {
+        assert!(plan_q(&w3, hm(7, 0), &[(z3, 0)], &[(l3, 0)], &w3.none, |q| q.window = win).is_empty());
+    }
+    assert_eq!(plan_od(&w3, hm(7, 0), g3, l3).len(), 1);
 }
 
 /// The trap of a scan that keeps one vehicle: the traveller who comes by G (abroad) sits in the later coach and
 /// may get off at L; at Z an earlier coach is caught, by a traveller who may not. Both are in the scan.
+/// Also checks a trip that leaves the region and comes back (same vehicle boarded inside and abroad).
 #[test]
-fn inland_scan_keeps_the_traveller_from_abroad() {
+fn inland_scan_tracks_abroad_and_reentry() {
     let mut b = Builder::new();
-    let (o, g, z, l, m) = (b.stop("O"), b.stop("G"), b.stop("Z"), b.stop("L"), b.stop("M"));
-    let own = b.line("S1", Mode::Rail);
-    let coach = b.line("N76", Mode::Bus);
-    let to_g = b.pattern(own, &[o, g]);
-    let to_z = b.pattern(own, &[o, z]);
+    let [o, g, z, l, m] = mk_stops(&mut b, ["O", "G", "Z", "L", "M"]);
+    let (own, coach) = (b.line("S1", Mode::Rail), b.line("N76", Mode::Bus));
+    let fg = add_ride(&mut b, own, &[o, g], &[], false, &[hm(7, 50), hm(8, 30)]);
+    let fz = add_ride(&mut b, own, &[o, z], &[], false, &[hm(7, 50), hm(8, 5)]);
     let pc = b.pattern_flags(coach, &[g, z, l, m], &[0, IN, IN, 0]);
-    let fg = b.trip(to_g, &[hm(7, 50), hm(8, 30)]);
-    let fz = b.trip(to_z, &[hm(7, 50), hm(8, 5)]);
     let c1 = b.trip(pc, &[hm(8, 0), hm(8, 20), hm(8, 50), hm(9, 10)]);
     let c2 = b.trip(pc, &[hm(9, 0), hm(9, 20), hm(9, 50), hm(10, 10)]);
     let w = World::new(b);
-    let (at_o, to_l, to_m) = ([(o, 0)], [(l, 0)], [(m, 0)]);
-    // To L: by G and the later coach (the earlier one left G at 08:00). Not the earlier coach from Z, and not
-    // nothing because the scan changed to it.
-    let js = w.plan(&query(hm(7, 40), &at_o, &to_l, &w.none));
-    assert_eq!(js.len(), 1);
-    assert_eq!((rides(&js[0]), js[0].arr), (vec![(w.t(fg), 0, 1), (w.t(c2), 0, 2)], hm(9, 50)));
-    // To M, abroad: the earlier coach from Z, an hour before the one from G.
-    let js = w.plan(&query(hm(7, 40), &at_o, &to_m, &w.none));
-    assert_eq!(js.len(), 1);
-    assert_eq!((rides(&js[0]), js[0].arr), (vec![(w.t(fz), 0, 1), (w.t(c1), 1, 3)], hm(9, 10)));
-    // The same in a range, and with a latest arrival.
-    let mut q = query(hm(7, 40), &at_o, &to_l, &w.none);
-    q.window = hm(1, 0);
-    assert_eq!(w.plan(&q).iter().map(|j| (rides(j), j.arr)).collect::<Vec<_>>(), vec![(vec![(w.t(fg), 0, 1), (w.t(c2), 0, 2)], hm(9, 50))]);
-    q.max_arr = Some(hm(9, 49));
-    assert!(w.plan(&q).is_empty());
-}
-
-/// A trip that leaves the region and comes back: who got on inside and is still aboard abroad is not who gets on
-/// there. The same vehicle is boarded again, by the traveller who may get off inside.
-#[test]
-fn inland_the_same_vehicle_boarded_inside_and_abroad() {
-    let mut b = Builder::new();
-    let (o, z, g, l) = (b.stop("O"), b.stop("Z"), b.stop("G"), b.stop("L"));
-    let own = b.line("S1", Mode::Rail);
-    let coach = b.line("N508", Mode::Bus);
-    let to_z = b.pattern(own, &[o, z]);
-    let to_g = b.pattern(own, &[o, g]);
-    let pc = b.pattern_flags(coach, &[z, g, l], &[IN, 0, IN]);
-    let fz = b.trip(to_z, &[hm(7, 50), hm(8, 5)]);
-    let fg = b.trip(to_g, &[hm(7, 50), hm(8, 25)]);
-    let c = b.trip(pc, &[hm(8, 20), hm(8, 40), hm(9, 0)]);
-    let w = World::new(b);
-    let js = w.plan(&query(hm(7, 40), &[(o, 0)], &[(l, 0)], &w.none));
-    assert_eq!(js.len(), 1);
-    assert_eq!((rides(&js[0]), js[0].arr), (vec![(w.t(fg), 0, 1), (w.t(c), 1, 2)], hm(9, 0)));
-    // From Z itself: to G, abroad. Not to L in one ride, though the way there leaves the region. (Off at G and on
-    // again there is two rides, each across the border: the next day's coach, as this one does not wait.)
-    let (at_z, to_g, to_l) = ([(z, 0)], [(g, 0)], [(l, 0)]);
-    assert_eq!(rides(&w.plan(&query(hm(8, 10), &at_z, &to_g, &w.none))[0]), vec![(w.t(c), 0, 1)]);
-    let mut q = query(hm(8, 10), &at_z, &to_l, &w.none);
-    assert_eq!(w.plan(&q).iter().map(|j| (rides(j), j.arr)).collect::<Vec<_>>(), vec![(vec![(w.t(c), 0, 1), (w.t(c), 1, 2)], DAY + hm(9, 0))]);
-    q.max_transfers = 0;
-    assert!(w.plan(&q).is_empty());
-    let _ = fz;
+    for (to, win, max_arr, want) in [
+        (l, 0, None, vec![(vec![(w.t(fg), 0, 1), (w.t(c2), 0, 2)], hm(9, 50))]),
+        (m, 0, None, vec![(vec![(w.t(fz), 0, 1), (w.t(c1), 1, 3)], hm(9, 10))]),
+        (l, hm(1, 0), None, vec![(vec![(w.t(fg), 0, 1), (w.t(c2), 0, 2)], hm(9, 50))]),
+        (l, hm(1, 0), Some(hm(9, 49)), vec![]),
+    ] {
+        assert_eq!(rides_arr(&plan_q(&w, hm(7, 40), &[(o, 0)], &[(to, 0)], &w.none, |q| { q.window = win; q.max_arr = max_arr; })), want);
+    }
+    // Leaves the region and comes back: who got on inside is not who gets on abroad.
+    let mut b2 = Builder::new();
+    let [o, z, g, l] = mk_stops(&mut b2, ["O", "Z", "G", "L"]);
+    let (own, coach) = (b2.line("S1", Mode::Rail), b2.line("N508", Mode::Bus));
+    add_ride(&mut b2, own, &[o, z], &[], false, &[hm(7, 50), hm(8, 5)]);
+    let fg = add_ride(&mut b2, own, &[o, g], &[], false, &[hm(7, 50), hm(8, 25)]);
+    let c = add_ride(&mut b2, coach, &[z, g, l], &[IN, 0, IN], false, &[hm(8, 20), hm(8, 40), hm(9, 0)]);
+    let w2 = World::new(b2);
+    let (fg, c) = (w2.t(fg), w2.t(c));
+    assert_eq!(rides_arr(&plan_od(&w2, hm(7, 40), o, l)), vec![(vec![(fg, 0, 1), (c, 1, 2)], hm(9, 0))]);
+    assert_eq!(rides(&plan_od(&w2, hm(8, 10), z, g)[0]), vec![(c, 0, 1)]);
+    assert_eq!(rides_arr(&plan_od(&w2, hm(8, 10), z, l)), vec![(vec![(c, 0, 1), (c, 1, 2)], DAY + hm(9, 0))]);
+    assert!(plan_q(&w2, hm(8, 10), &[(z, 0)], &[(l, 0)], &w2.none, |q| q.max_transfers = 0).is_empty());
 }
 
 /// A seated ride is the stretch from boarding a vehicle to getting off it, across every trip the traveller stays
 /// seated through; one that boards and gets off inside a region is offered only if every trip it rides is of the
-/// region's own feeds. Another feed's train from G by Z0 to Z goes on from Z to L (inside) and M (abroad) under
-/// another trip id.
+/// region's own feeds. Also verifies the Basel border continuation pattern (DELFI <-> Swiss feed).
 #[test]
-fn inland_a_seated_ride_is_judged_whole() {
+fn inland_seated_rides_and_border_continuations() {
     let mut b = Builder::new();
-    let (g, z0, z, l, m, y) = (b.stop("G"), b.stop("Z0"), b.stop("Z"), b.stop("L"), b.stop("M"), b.stop("Y"));
-    let other = b.line("ICE", Mode::Rail);
-    let own = b.line("IC", Mode::Rail);
-    let p1 = b.pattern_flags(other, &[g, z0, z], &[0, IN, IN]);
+    let [g, z0, z, l, m, y] = mk_stops(&mut b, ["G", "Z0", "Z", "L", "M", "Y"]);
+    let (other, own) = (b.line("ICE", Mode::Rail), b.line("IC", Mode::Rail));
+    let a = add_ride(&mut b, other, &[g, z0, z], &[0, IN, IN], false, &[hm(8, 0), hm(8, 15), hm(8, 30)]);
     let p2 = b.pattern_flags(other, &[z, l, m], &[IN, IN, 0]);
-    let a = b.trip(p1, &[hm(8, 0), hm(8, 15), hm(8, 30)]);
     let a2 = b.trip(p2, &[hm(8, 32), hm(9, 0), hm(9, 30)]);
     b.continuation(a, a2, NONE);
-    // The region's own train from Y (abroad) to Z; from there to L the join left it to the other feed (a piece).
-    let ph = b.own_pattern_flags(own, &[y, z], &[0, IN]);
-    let h = b.trip(ph, &[hm(12, 0), hm(12, 30)]);
+    let h = add_ride(&mut b, own, &[y, z], &[0, IN], true, &[hm(12, 0), hm(12, 30)]);
     let h2 = b.trip(p2, &[hm(12, 32), hm(13, 0), hm(13, 30)]);
     b.continuation(h, h2, NONE);
     let w = World::new(b);
     let (a, a2, h, h2) = (w.t(a), w.t(a2), w.t(h), w.t(h2));
-    let plan = |from: StopIdx, to: StopIdx| w.plan(&query(hm(7, 0), &[(from, 0)], &[(to, 0)], &w.none));
-    // Boarded abroad: off inside, in the second trip as in the first.
-    assert_eq!(rides(&plan(g, l)[0]), vec![(a, 0, 2), (a2, 0, 1)]);
-    // Boarded at Z0, seated into a trip that ends abroad, off at M: the ride ends abroad.
-    assert_eq!(rides(&plan(z0, m)[0]), vec![(a, 1, 2), (a2, 0, 2)]);
-    // Boarded at Z0 and off inside, at the end of the first trip or seated on: refused. So from Z.
-    assert!(plan(z0, z).is_empty());
-    assert!(plan(z0, l).is_empty());
-    assert!(plan(z, l).is_empty());
-    assert_eq!(rides(&plan(z, m)[0]), vec![(a2, 0, 2)]);
-    // Boarded abroad on the region's own train: seated on in the other feed's trip, off inside.
-    assert_eq!(rides(&plan(y, l)[0]), vec![(h, 0, 1), (h2, 0, 1)]);
-    // Two travellers in one train, one from abroad and one from Z0, stay seated into the same trip: the one from
-    // Z0 was there first (the later departure of a range) and must not have ridden it for both.
-    let (acc, egr) = ([(g, 0), (z0, 0)], [(l, 0)]);
-    let mut q = query(hm(7, 0), &acc, &egr, &w.none);
-    q.window = hm(2, 0);
-    let js = w.plan(&q);
-    assert_eq!(js.iter().map(|j| (j.dep, rides(j))).collect::<Vec<_>>(), vec![(hm(8, 0), vec![(a, 0, 2), (a2, 0, 1)])]);
-    q.window = 0;
-    assert_eq!(rides(&w.plan(&q)[0]), vec![(a, 0, 2), (a2, 0, 1)]);
-    // And the traveller from Z0 to M with one from G: both in the same trips, each offered.
-    let (acc, egr) = ([(g, 0), (z0, 0)], [(m, 0)]);
-    let mut q = query(hm(8, 10), &acc, &egr, &w.none);
-    assert_eq!(rides(&w.plan(&q)[0]), vec![(a, 1, 2), (a2, 0, 2)]);
-    q.from = hm(7, 0);
-    q.window = hm(2, 0);
-    assert_eq!(w.plan(&q).iter().map(|j| (j.dep, rides(j))).collect::<Vec<_>>(), vec![(hm(8, 15), vec![(a, 1, 2), (a2, 0, 2)])]);
-}
-
-/// The rule across the border at Basel, with the trips numbered as the import numbers them (the Swiss feed's
-/// trips stayed seated through with DELFI's too). DELFI's train from Freiburg (abroad) by Basel Bad Bf to Basel
-/// SBB (both inside) goes on as the Swiss feed's trip to Zürich; the Swiss feed's train from Zürich to Basel SBB
-/// goes on as DELFI's trip by Basel Bad Bf to Freiburg.
-#[test]
-fn inland_seated_across_the_border() {
-    let mut b = Builder::new();
-    let (fr, bb, bs, zh) = (b.stop("Freiburg"), b.stop("Basel Bad Bf"), b.stop("Basel SBB"), b.stop("Zürich HB"));
-    let delfi = b.line("RE", Mode::Rail);
-    let own = b.line("IR", Mode::Rail);
-    let pd = b.pattern_flags(delfi, &[fr, bb, bs], &[0, IN, IN]);
-    let ps = b.own_pattern_flags(own, &[bs, zh], &[IN, IN]);
-    let ps2 = b.own_pattern_flags(own, &[zh, bs], &[IN, IN]);
-    let pd2 = b.pattern_flags(delfi, &[bs, bb, fr], &[IN, IN, 0]);
-    let d = b.trip(pd, &[hm(8, 0), hm(8, 40), hm(8, 50)]);
-    let s = b.trip(ps, &[hm(8, 55), hm(9, 50)]);
-    b.continuation(d, s, NONE);
-    let s2 = b.trip(ps2, &[hm(10, 0), hm(10, 55)]);
-    let d2 = b.trip(pd2, &[hm(11, 0), hm(11, 10), hm(11, 50)]);
-    b.continuation(s2, d2, NONE);
-    let w = World::new(b);
-    let (d, s, s2, d2) = (w.t(d), w.t(s), w.t(s2), w.t(d2));
-    let plan = |from: StopIdx, to: StopIdx| w.plan(&query(hm(7, 0), &[(from, 0)], &[(to, 0)], &w.none));
-    // (one seated ride: off at Freiburg and on again is two, each across the border, and offered)
-    let one = |from: StopIdx, to: StopIdx| {
-        let (acc, egr) = ([(from, 0)], [(to, 0)]);
-        let mut q = query(hm(7, 0), &acc, &egr, &w.none);
-        q.max_transfers = 0;
-        w.plan(&q).iter().map(rides).collect::<Vec<_>>()
-    };
-    // Basel Bad Bf on the DELFI trip, seated into the Swiss trip at Basel SBB, off at Zürich: refused. Off at
-    // Basel SBB too.
-    assert!(one(bb, zh).is_empty(), "{:?}", one(bb, zh));
-    assert!(one(bb, bs).is_empty());
-    assert_eq!(rides(&plan(bb, zh)[0]), vec![(d2, 1, 2), (d, 0, 2), (s, 0, 1)]);
-    // Zürich on the Swiss trip, seated into the DELFI trip, off inside at Basel Bad Bf: refused.
-    assert!(one(zh, bb).is_empty(), "{:?}", one(zh, bb));
-    assert_eq!(rides(&plan(zh, bb)[0]), vec![(s2, 0, 1), (d2, 0, 2), (d, 0, 1)]);
-    // Boarded abroad on the DELFI trip -> inside, inside -> abroad, or Swiss-only inside: all offered.
     for (from, to, want) in [
-        (fr, zh, vec![(d, 0, 2), (s, 0, 1)]),
-        (fr, bs, vec![(d, 0, 2)]),
-        (zh, fr, vec![(s2, 0, 1), (d2, 0, 2)]),
-        (bs, fr, vec![(d2, 0, 2)]),
-        (bb, fr, vec![(d2, 1, 2)]),
-        (bs, zh, vec![(s, 0, 1)]),
-        (zh, bs, vec![(s2, 0, 1)]),
+        (g, l, Some(vec![(a, 0, 2), (a2, 0, 1)])), (z0, m, Some(vec![(a, 1, 2), (a2, 0, 2)])),
+        (z0, z, None), (z0, l, None), (z, l, None),
+        (z, m, Some(vec![(a2, 0, 2)])), (y, l, Some(vec![(h, 0, 1), (h2, 0, 1)])),
     ] {
-        assert_eq!(rides(&plan(from, to)[0]), want);
+        assert_eq!(plan_od(&w, hm(7, 0), from, to).first().map(rides), want);
     }
-    // The timetable says the same of a ride on one trip: the Swiss feed's are offered inside, DELFI's not.
-    assert!(w.tt().ride_offered(w.tt().trips[s as usize].pattern, 0, 1));
-    assert!(!w.tt().ride_offered(w.tt().trips[d as usize].pattern, 1, 2));
-}
-
-/// A traveller found in the vehicle: nobody knows where they got on, and the ride they sit in is not judged. The
-/// rides after it are.
-#[test]
-fn inland_onboard() {
-    let (w, [_, z, l, _], c, t) = coach_world();
-    let (c, t) = (w.t(c), w.t(t));
-    let egr = [(l, 0)];
-    let mut q = query(hm(8, 40), &[], &egr, &w.none);
-    q.onboard = Some(Onboard { trip: c, date: QD, next_pos: 2 });
-    let js = w.plan(&q);
-    assert_eq!(js.len(), 1);
-    assert_eq!((rides(&js[0]), js[0].arr), (vec![(c, 2, 2)], hm(9, 0)));
-    // In the train, off at Z, on with the coach there: that ride is one inside.
-    let mut b = Builder::new();
-    let (y, z2, l2) = (b.stop("Y"), b.stop("Z"), b.stop("L"));
-    let own = b.line("IC", Mode::Rail);
-    let coach = b.line("N401", Mode::Bus);
-    let po = b.pattern(own, &[y, z2]);
-    let pc = b.pattern_flags(coach, &[z2, l2], &[IN, IN]);
-    let h = b.trip(po, &[hm(8, 0), hm(8, 20)]);
-    b.trip(pc, &[hm(8, 30), hm(9, 0)]);
-    let w2 = World::new(b);
-    let egr = [(l2, 0)];
-    let mut q = query(hm(8, 10), &[], &egr, &w2.none);
-    q.onboard = Some(Onboard { trip: w2.t(h), date: QD, next_pos: 1 });
-    assert!(w2.plan(&q).is_empty());
-    let _ = (z, t);
+    // Two travellers in one train (abroad and Z0) stay seated into the same trip: Z0 must not block G.
+    for (to, from, win, want) in [
+        (l, hm(7, 0), hm(2, 0), vec![(hm(8, 0), vec![(a, 0, 2), (a2, 0, 1)])]),
+        (l, hm(7, 0), 0, vec![(hm(8, 0), vec![(a, 0, 2), (a2, 0, 1)])]),
+        (m, hm(8, 10), 0, vec![(hm(8, 15), vec![(a, 1, 2), (a2, 0, 2)])]),
+        (m, hm(7, 0), hm(2, 0), vec![(hm(8, 15), vec![(a, 1, 2), (a2, 0, 2)])]),
+    ] {
+        assert_eq!(dep_rides(&plan_q(&w, from, &[(g, 0), (z0, 0)], &[(to, 0)], &w.none, |q| q.window = win)), want);
+    }
+    // Border at Basel: DELFI Freiburg->Basel Bad Bf->Basel SBB continuing as Swiss ->Zürich, and reverse.
+    let mut b2 = Builder::new();
+    let [fr, bb, bs, zh] = mk_stops(&mut b2, ["Freiburg", "Basel Bad Bf", "Basel SBB", "Zürich HB"]);
+    let (delfi, own) = (b2.line("RE", Mode::Rail), b2.line("IR", Mode::Rail));
+    let d = add_ride(&mut b2, delfi, &[fr, bb, bs], &[0, IN, IN], false, &[hm(8, 0), hm(8, 40), hm(8, 50)]);
+    let s = add_ride(&mut b2, own, &[bs, zh], &[IN, IN], true, &[hm(8, 55), hm(9, 50)]);
+    let s2 = add_ride(&mut b2, own, &[zh, bs], &[IN, IN], true, &[hm(10, 0), hm(10, 55)]);
+    let d2 = add_ride(&mut b2, delfi, &[bs, bb, fr], &[IN, IN, 0], false, &[hm(11, 0), hm(11, 10), hm(11, 50)]);
+    b2.continuation(d, s, NONE);
+    b2.continuation(s2, d2, NONE);
+    let w2 = World::new(b2);
+    let (d, s, s2, d2) = (w2.t(d), w2.t(s), w2.t(s2), w2.t(d2));
+    for (from, to) in [(bb, zh), (bb, bs), (zh, bb)] {
+        let got: Vec<_> = plan_q(&w2, hm(7, 0), &[(from, 0)], &[(to, 0)], &w2.none, |q| q.max_transfers = 0).iter().map(rides).collect();
+        assert!(got.is_empty(), "{got:?}");
+    }
+    for (from, to, want) in [
+        (bb, zh, vec![(d2, 1, 2), (d, 0, 2), (s, 0, 1)]), (zh, bb, vec![(s2, 0, 1), (d2, 0, 2), (d, 0, 1)]),
+        (fr, zh, vec![(d, 0, 2), (s, 0, 1)]), (fr, bs, vec![(d, 0, 2)]), (zh, fr, vec![(s2, 0, 1), (d2, 0, 2)]),
+        (bs, fr, vec![(d2, 0, 2)]), (bb, fr, vec![(d2, 1, 2)]), (bs, zh, vec![(s, 0, 1)]), (zh, bs, vec![(s2, 0, 1)]),
+    ] {
+        assert_eq!(rides(&plan_od(&w2, hm(7, 0), from, to)[0]), want);
+    }
+    assert!(w2.tt().ride_offered(w2.tt().trips[s as usize].pattern, 0, 1));
+    assert!(!w2.tt().ride_offered(w2.tt().trips[d as usize].pattern, 1, 2));
 }
 
 /// The router against the exhaustive search, in worlds where half the patterns are another feed's and half the
@@ -2467,26 +2313,18 @@ fn inland_onboard() {
 fn random_inland_matches_brute_force() {
     let (mut found, mut bites, mut marked) = (0, 0, 0);
     for seed in 1..=80 {
-        let (w, fp) = random_world_with(seed + 900, false, true);
+        let (w, fp) = random_world_full(seed + 900, false, true, false);
         marked += w.tt().patterns.iter().filter(|p| p.marks & PATTERN_INLAND != 0).count();
         let mut rng = Rng(seed * 733 + 11);
         for n in 0..24 {
             let mut case = random_case(&mut rng, w.tt().stops.len());
-            if n % 2 == 1 {
-                case.window = rng.range(1, 16) * 900;
-            }
+            if n % 2 == 1 { case.window = rng.range(1, 16) * 900; }
             let q = case.q(&fp);
-            let js = w.plan(&q);
+            let js = check_oracle(&w, &q, &format!("seed {seed} from {} window {} date {}", q.from, q.window, q.date));
             if q.window == 0 {
                 let mut got: Vec<_> = js.iter().map(|j| (j.transfers as usize + 1, j.arr)).collect();
                 got.sort();
-                let want = oracle(w.tt(), &q, q.from, INF - 100_000);
-                assert_eq!(got, want, "seed {seed} from {} date {}", q.from, q.date);
-                bites += (want != oracle_with(w.tt(), &q, q.from, INF - 100_000, false)) as usize;
-            } else {
-                let mut got: Vec<_> = js.iter().map(|j| (j.dep, j.transfers as usize + 1, j.arr)).collect();
-                got.sort();
-                assert_eq!(got, oracle_range(w.tt(), &q), "seed {seed} from {} window {} date {}", q.from, q.window, q.date);
+                bites += (got != oracle_with(w.tt(), &q, q.from, INF - 100_000, false)) as usize;
             }
             found += js.len();
         }
@@ -2496,14 +2334,7 @@ fn random_inland_matches_brute_force() {
             let case = random_case(&mut rng, w.tt().stops.len());
             let mut q = case.q(&fp);
             q.live = Some(&live);
-            let js = w.plan(&q);
-            let want = oracle(w.tt(), &q, q.from, INF - 100_000);
-            for j in &js {
-                let best = want.iter().filter(|o| o.0 <= j.transfers as usize + 1).map(|o| o.1).min();
-                assert!(best.is_some_and(|b| b <= j.arr), "seed {seed}: journey better than exhaustive search");
-            }
-            q.window = 3600;
-            w.plan(&q);
+            check_live_oracle(&w, &mut q, seed);
         }
     }
     println!("inland: {found} journeys, {marked} marked patterns, the rule changes {bites} of the single-departure answers");
@@ -2516,61 +2347,45 @@ fn random_inland_matches_brute_force() {
 fn random_inland_with_continuations_is_valid() {
     let mut found = 0;
     for seed in 1..=40 {
-        let (w, fp) = random_world_with(seed + 1300, true, true);
+        let (w, fp) = random_world_full(seed + 1300, true, true, false);
         let mut rng = Rng(seed * 419 + 7);
         for n in 0..20 {
             let mut case = random_case(&mut rng, w.tt().stops.len());
-            if n % 2 == 1 {
-                case.window = rng.range(1, 12) * 900;
-            }
+            if n % 2 == 1 { case.window = rng.range(1, 12) * 900; }
             found += w.plan(&case.q(&fp)).len();
         }
     }
     assert!(found > 800, "too few journeys to mean anything: {found}");
 }
 
-/// A pattern's earliest vehicle does not stand for a later one that goes on as another trip where it does not:
-/// from A (or from O, a ride before) to C, seated in the 08:10, which goes on from B as the 08:42. The 08:00 ends
-/// at B.
+/// A pattern's earliest vehicle does not stand for a later one that goes on as another trip where it does not.
 #[test]
 #[ignore = "fails here and on main (review of 9580fb3d, 2): where it is fixed is not decided"]
 fn a_later_vehicle_goes_on_where_the_earlier_does_not() {
     let mut b = Builder::new();
-    let (o, a, x, c) = (b.stop("O"), b.stop("A"), b.stop("B"), b.stop("C"));
-    let l = b.line("S1", Mode::Rail);
-    let feeder = b.line("S2", Mode::Rail);
-    let pf = b.pattern(feeder, &[o, a]);
+    let [o, a, x, c] = mk_stops(&mut b, ["O", "A", "B", "C"]);
+    let (l, feeder) = (b.line("S1", Mode::Rail), b.line("S2", Mode::Rail));
+    let f = add_ride(&mut b, feeder, &[o, a], &[], false, &[hm(7, 30), hm(7, 50)]);
     let p = b.pattern(l, &[a, x]);
-    let pq = b.pattern(l, &[x, c]);
-    let f = b.trip(pf, &[hm(7, 30), hm(7, 50)]);
     b.trip(p, &[hm(8, 0), hm(8, 30)]);
     let t2 = b.trip(p, &[hm(8, 10), hm(8, 40)]);
-    let t3 = b.trip(pq, &[hm(8, 42), hm(9, 0)]);
+    let t3 = add_ride(&mut b, l, &[x, c], &[], false, &[hm(8, 42), hm(9, 0)]);
     b.continuation(t2, t3, NONE);
     let w = World::new(b);
     let (f, t2, t3) = (w.t(f), w.t(t2), w.t(t3));
-    // From A without a change: seated from the 08:10 into the 08:42 (a seed of the first round).
-    let (at_a, at_o, to_c) = ([(a, 0)], [(o, 0)], [(c, 0)]);
-    let mut qa = query(hm(7, 55), &at_a, &to_c, &w.none);
-    qa.max_transfers = 0;
-    let js = w.plan(&qa);
-    assert_eq!(js.iter().map(|j| (rides(j), j.arr)).collect::<Vec<_>>(), vec![(vec![(t2, 0, 1), (t3, 0, 1)], hm(9, 0))]);
-    // From O with one change: the same, boarded in the second round's scan.
-    let mut qo = query(hm(7, 25), &at_o, &to_c, &w.none);
-    qo.max_transfers = 1;
-    let js = w.plan(&qo);
-    assert_eq!(js.iter().map(|j| (rides(j), j.arr)).collect::<Vec<_>>(), vec![(vec![(f, 0, 1), (t2, 0, 1), (t3, 0, 1)], hm(9, 0))]);
+    for (orig, from, max_t, want) in [(a, hm(7, 55), 0, vec![(t2, 0, 1), (t3, 0, 1)]), (o, hm(7, 25), 1, vec![(f, 0, 1), (t2, 0, 1), (t3, 0, 1)])] {
+        assert_eq!(rides_arr(&plan_q(&w, from, &[(orig, 0)], &[(c, 0)], &w.none, |q| q.max_transfers = max_t)), vec![(want, hm(9, 0))]);
+    }
 }
 
 /// Skipped calls alone (no delays: no vehicle overtakes another) leave the scan exact: a vehicle that leaves out a
 /// call does not stand for a later one that makes it, in plain patterns or in patterns with inland calls.
 #[test]
 fn random_skips_match_brute_force() {
-    let (mut total, mut skipped) = (0, 0);
-    let mut misses = Vec::new();
+    let (mut total, mut skipped, mut misses) = (0, 0, Vec::new());
     for seed in 1..=60 {
         for inland in [false, true] {
-            let (w, fp) = random_world_with(seed + 2100, false, inland);
+            let (w, fp) = random_world_full(seed + 2100, false, inland, false);
             let tt = w.tt();
             let mut rng = Rng(seed * 577 + 3);
             let mut live = TestLive::default();
@@ -2578,10 +2393,7 @@ fn random_skips_match_brute_force() {
                 let n = tt.pattern_stops(tt.trips[t as usize].pattern).len();
                 for date in D0 + 1..D0 + 8 {
                     for _ in 0..2 {
-                        if rng.below(4) == 0 {
-                            live.skip(date, t, n, rng.below(n as u64) as usize);
-                            skipped += 1;
-                        }
+                        if rng.below(4) == 0 { live.skip(date, t, n, rng.below(n as u64) as usize); skipped += 1; }
                     }
                 }
             }
@@ -2593,9 +2405,7 @@ fn random_skips_match_brute_force() {
                 got.sort();
                 let want = oracle(tt, &q, q.from, INF - 100_000);
                 total += 1;
-                if got != want {
-                    misses.push((seed, inland, got, want));
-                }
+                if got != want { misses.push((seed, inland, got, want)); }
             }
         }
     }
@@ -2606,159 +2416,104 @@ fn random_skips_match_brute_force() {
 // ───────────────────────── guaranteed connections ─────────────────────────
 
 fn guaranteed(j: &Journey) -> Vec<(StopIdx, StopIdx, Secs, Secs)> {
-    j.legs
-        .iter()
-        .filter_map(|l| match *l {
-            Leg::Transfer { from, to, dep, arr, guaranteed: true, .. } => Some((from, to, dep, arr)),
-            _ => None,
-        })
-        .collect()
+    j.legs.iter().filter_map(|l| match *l {
+        Leg::Transfer { from, to, dep, arr, guaranteed: true, .. } => Some((from, to, dep, arr)),
+        _ => None,
+    }).collect()
 }
 
 /// Standard 3-stop `A -> S -> Z` world with a guaranteed Trip→Trip connection `a2 (08:01->08:20) => bt (08:20->08:40)`
 /// plus a later `b2 (09:00->09:20)`; `extra` may add feeder trips/stops before building.
 fn guar_world(extra: impl FnOnce(&mut Builder, StopIdx, StopIdx, usize)) -> (World, [StopIdx; 3], [usize; 3]) {
     let mut b = Builder::new();
-    let (a, s, z) = (b.stop("A"), b.stop("S"), b.stop("Z"));
+    let [a, s, z] = mk_stops(&mut b, ["A", "S", "Z"]);
     let (l1, l2) = (b.line("1", Mode::Bus), b.line("2", Mode::Bus));
     let (p1, p2) = (b.pattern(l1, &[a, s]), b.pattern(l2, &[s, z]));
-    let a2 = b.trip(p1, &[hm(8, 1), hm(8, 20)]);
-    let bt = b.trip(p2, &[hm(8, 20), hm(8, 40)]);
-    let b2 = b.trip(p2, &[hm(9, 0), hm(9, 20)]);
+    let [a2, bt, b2] = [b.trip(p1, &[hm(8, 1), hm(8, 20)]), b.trip(p2, &[hm(8, 20), hm(8, 40)]), b.trip(p2, &[hm(9, 0), hm(9, 20)])];
     b.guarantee(s, s, GSide::Trip(a2), GSide::Trip(bt));
     extra(&mut b, a, s, p1);
     (World::new(b), [a, s, z], [a2, bt, b2])
 }
 
-/// The feeder that makes the connection leaves after another of its pattern that does not: the scan lets the
-/// earlier one stand for it, the row names the later one.
+/// Guaranteed Trip→Trip feeder precedence (later feeder on same pattern, earlier competing arrival, and live delays).
 #[test]
-fn guarantee_a_later_feeder_is_the_only_way() {
-    let (w, [a, s, z], [a2, bt, _]) = guar_world(|b, _, _, p1| {
-        b.trip(p1, &[hm(8, 0), hm(8, 19)]);
-    });
+fn guarantee_feeder_precedence_and_live() {
+    // 1. Later feeder is the only one named by the guarantee row (single departure & range, bounds on & off).
+    let (w, [a, s, z], [a2, bt, _]) = guar_world(|b, _, _, p1| { b.trip(p1, &[hm(8, 0), hm(8, 19)]); });
     for window in [0, 600] {
-        let (acc_, egr_) = ([(a, 0)], [(z, 0)]);
-        let mut q = query(hm(7, 59), &acc_, &egr_, &w.none);
-        q.window = window;
         for bounds in [true, false] {
             w.rt.set_target_bounds(bounds);
-            let js = w.plan(&q);
+            let js = plan_q(&w, hm(7, 59), &[(a, 0)], &[(z, 0)], &w.none, |q| q.window = window);
             assert_eq!(js.len(), 1, "window {window}");
-            assert_eq!(rides(&js[0]), vec![(w.t(a2), 0, 1), (w.t(bt), 0, 1)]);
+            assert_eq!((rides(&js[0]), js[0].dep, js[0].arr, js[0].transfers), (vec![(w.t(a2), 0, 1), (w.t(bt), 0, 1)], hm(8, 1), hm(8, 40), 1));
             assert_eq!(js[0].legs[2], Leg::Transfer { from: s, to: s, dep: hm(8, 20), arr: hm(8, 20), var_m: 0, fix_s: 0, guaranteed: true });
-            assert_eq!((js[0].dep, js[0].arr, js[0].transfers), (hm(8, 1), hm(8, 40), 1));
         }
         w.rt.set_target_bounds(true);
     }
-}
-
-/// B is boarded from A's ride; then another vehicle reaches the stop earlier, too late for B with the margin.
-/// The journey is still read back through A.
-#[test]
-fn guarantee_survives_an_earlier_arrival_at_the_stop() {
+    // 2. Survives another vehicle reaching S earlier (too late for B with margin) regardless of access order.
     let mut x = 0;
     let (w, [a, s, z], [a2, bt, _]) = guar_world(|b, _, s, _| {
         x = b.stop("X");
         let l3 = b.line("3", Mode::Bus);
-        let px = b.pattern(l3, &[x, s]);
-        b.trip(px, &[hm(8, 1), hm(8, 19)]);
+        add_ride(b, l3, &[x, s], &[], false, &[hm(8, 1), hm(8, 19)]);
     });
-    for acc_ in [[(a, 60), (x, 60)], [(x, 60), (a, 60)]] {
-        let egr_ = [(z, 0)];
-        let js = w.plan(&query(hm(8, 0), &acc_, &egr_, &w.none));
-        assert_eq!(js.len(), 1);
-        assert_eq!(rides(&js[0]), vec![(w.t(a2), 0, 1), (w.t(bt), 0, 1)]);
-        assert_eq!(guaranteed(&js[0]), vec![(s, s, hm(8, 20), hm(8, 20))]);
-        assert_eq!(js[0].arr, hm(8, 40));
+    for acc in [[(a, 60), (x, 60)], [(x, 60), (a, 60)]] {
+        let js = w.plan(&query(hm(8, 0), &acc, &[(z, 0)], &w.none));
+        assert_eq!((js.len(), rides(&js[0]), guaranteed(&js[0]), js[0].arr), (1, vec![(w.t(a2), 0, 1), (w.t(bt), 0, 1)], vec![(s, s, hm(8, 20), hm(8, 20))], hm(8, 40)));
     }
-}
-
-/// Live times decide: B leaving before A arrives is not made; B leaving late enough is.
-#[test]
-fn guarantee_live_b_before_a_is_refused() {
+    // 3. Live times decide: B leaving before A arrives is refused; B delayed as much still connects.
     let (w, [a, s, z], [a2, bt, b2]) = guar_world(|_, _, _, _| {});
-    let (acc_, egr_) = ([(a, 0)], [(z, 0)]);
-    let mut q = query(hm(8, 0), &acc_, &egr_, &w.none);
     let mut live = TestLive::default();
     live.delay(QD, w.t(a2), 2, 1, 180);
-    q.live = Some(&live);
-    let js = w.plan(&q);
-    assert_eq!(rides0(&js), vec![(w.t(a2), 0, 1), (w.t(b2), 0, 1)]);
-    assert!(guaranteed(&js[0]).is_empty());
-    // B late by as much: it leaves as A arrives, and the connection holds (the margin would not).
-    let mut both = TestLive::default();
-    both.delay(QD, w.t(a2), 2, 1, 180).delay(QD, w.t(bt), 2, 0, 180);
-    q.live = Some(&both);
-    let js = w.plan(&q);
-    assert_eq!(rides0(&js), vec![(w.t(a2), 0, 1), (w.t(bt), 0, 1)]);
-    assert_eq!(guaranteed(&js[0]), vec![(s, s, hm(8, 23), hm(8, 23))]);
-    assert_eq!(js[0].arr, hm(8, 43));
+    let js = plan_q(&w, hm(8, 0), &[(a, 0)], &[(z, 0)], &w.none, |q| q.live = Some(&live));
+    assert_eq!((rides0(&js), guaranteed(&js[0])), (vec![(w.t(a2), 0, 1), (w.t(b2), 0, 1)], vec![]));
+    live.delay(QD, w.t(bt), 2, 0, 180);
+    let js = plan_q(&w, hm(8, 0), &[(a, 0)], &[(z, 0)], &w.none, |q| q.live = Some(&live));
+    assert_eq!((rides0(&js), guaranteed(&js[0]), js[0].arr), (vec![(w.t(a2), 0, 1), (w.t(bt), 0, 1)], vec![(s, s, hm(8, 23), hm(8, 23))], hm(8, 43)));
 }
 
-/// A row from one line to another holds for every pattern (branch) of the second, each with its earliest trip;
-/// not for a third line at the stop.
+/// Guaranteed line-to-line (every branch, excluding third line), over-midnight (next date vs >24:00), and stop-to-stop walks.
 #[test]
-fn guarantee_line_to_line_serves_every_branch() {
+fn guarantee_scopes_midnight_and_walks() {
+    // 1. Line-to-line serves every branch of the target line, not a third line.
     let mut b = Builder::new();
-    let (a, s, z1, z2) = (b.stop("A"), b.stop("S"), b.stop("Z1"), b.stop("Z2"));
+    let [a, s, z1, z2] = mk_stops(&mut b, ["A", "S", "Z1", "Z2"]);
     let (r1, r2, r3) = (b.line("1", Mode::Bus), b.line("2", Mode::Bus), b.line("3", Mode::Bus));
-    let pa = b.pattern(r1, &[a, s]);
-    let (pb1, pb2, pc) = (b.pattern(r2, &[s, z1]), b.pattern(r2, &[s, z2]), b.pattern(r3, &[s, z2]));
-    let ta = b.trip(pa, &[hm(8, 0), hm(8, 20)]);
+    let ta = add_ride(&mut b, r1, &[a, s], &[], false, &[hm(8, 0), hm(8, 20)]);
+    let (pb1, pb2) = (b.pattern(r2, &[s, z1]), b.pattern(r2, &[s, z2]));
     let tb1 = b.trip(pb1, &[hm(8, 20), hm(8, 40)]);
     b.trip(pb1, &[hm(8, 25), hm(8, 45)]);
     let tb2 = b.trip(pb2, &[hm(8, 21), hm(8, 45)]);
     b.trip(pb2, &[hm(9, 0), hm(9, 20)]);
-    b.trip(pc, &[hm(8, 20), hm(8, 30)]);
+    add_ride(&mut b, r3, &[s, z2], &[], false, &[hm(8, 20), hm(8, 30)]);
     b.guarantee(s, s, GSide::Line(r1), GSide::Line(r2));
     let w = World::new(b);
     for (z, bt, arr) in [(z1, tb1, hm(8, 40)), (z2, tb2, hm(8, 45))] {
-        let (acc_, egr_) = ([(a, 0)], [(z, 0)]);
-        let js = w.plan(&query(hm(7, 59), &acc_, &egr_, &w.none));
-        assert_eq!(js.len(), 1);
-        assert_eq!(rides(&js[0]), vec![(w.t(ta), 0, 1), (w.t(bt), 0, 1)]);
-        assert_eq!(js[0].arr, arr);
-        assert_eq!(guaranteed(&js[0]).len(), 1);
+        let js = plan_od(&w, hm(7, 59), a, z);
+        assert_eq!((js.len(), rides(&js[0]), js[0].arr, guaranteed(&js[0]).len()), (1, vec![(w.t(ta), 0, 1), (w.t(bt), 0, 1)], arr, 1));
     }
-}
-
-/// Over midnight, between two stops with no footpath: trip B of the next service date, or the same date's B
-/// that runs past 24:00, whichever leaves nearest the arrival.
-#[test]
-fn guarantee_over_midnight() {
+    // 2. Over midnight between two stops with no footpath: next service date or same date past 24:00.
     for past_24 in [false, true] {
         let mut b = Builder::new();
-        let (a, s1, s2, z) = (b.stop("A"), b.stop("S1"), b.stop("S2"), b.stop("Z"));
+        let [a, s1, s2, z] = mk_stops(&mut b, ["A", "S1", "S2", "Z"]);
         let (la, lb) = (b.line("1", Mode::Rail), b.line("2", Mode::Bus));
-        let (pa, pb) = (b.pattern(la, &[a, s1]), b.pattern(lb, &[s2, z]));
-        let ta = b.trip(pa, &[hm(23, 40), hm(23, 59)]);
-        let tb = if past_24 { b.trip(pb, &[hm(24, 5), hm(24, 30)]) } else { b.trip(pb, &[hm(0, 5), hm(0, 30)]) };
+        let ta = add_ride(&mut b, la, &[a, s1], &[], false, &[hm(23, 40), hm(23, 59)]);
+        let tb = add_ride(&mut b, lb, &[s2, z], &[], false, &if past_24 { [hm(24, 5), hm(24, 30)] } else { [hm(0, 5), hm(0, 30)] });
         b.guarantee(s1, s2, GSide::Trip(ta), GSide::Trip(tb));
         let w = World::new(b);
-        let (acc_, egr_) = ([(a, 0)], [(z, 0)]);
-        let mut q = query(hm(23, 30), &acc_, &egr_, &w.none);
-        q.transfer_margin = 600;
-        let js = w.plan(&q);
+        let js = plan_q(&w, hm(23, 30), &[(a, 0)], &[(z, 0)], &w.none, |q| q.transfer_margin = 600);
         assert_eq!(js.len(), 1, "past 24:00: {past_24}");
-        assert_eq!(rides(&js[0]), vec![(w.t(ta), 0, 1), (w.t(tb), 0, 1)]);
-        let date = js[0].legs.iter().filter_map(|l| if let Leg::Ride { trip, date, .. } = *l { (trip == w.t(tb)).then_some(date) } else { None }).next();
+        assert_eq!((rides(&js[0]), guaranteed(&js[0]), js[0].arr), (vec![(w.t(ta), 0, 1), (w.t(tb), 0, 1)], vec![(s1, s2, hm(23, 59), hm(23, 59))], DAY + hm(0, 30)));
+        let date = js[0].legs.iter().find_map(|l| match *l { Leg::Ride { trip, date, .. } if trip == w.t(tb) => Some(date), _ => None });
         assert_eq!(date, Some(if past_24 { QD } else { QD + 1 }));
-        assert_eq!(guaranteed(&js[0]), vec![(s1, s2, hm(23, 59), hm(23, 59))]);
-        assert_eq!(js[0].arr, DAY + hm(0, 30));
     }
-}
-
-/// A row from stop to stop: no margin and no change time at the stop, the walk to another stop stays.
-#[test]
-fn guarantee_stop_to_stop_keeps_the_walk() {
+    // 3. Stop-to-stop: no margin and no stop change time, but walk to another stop stays.
     let mut b = Builder::new();
-    let (a, s, s2, z, z2) = (b.stop("A"), b.stop("S"), b.stop("S2"), b.stop("Z"), b.stop("Z2"));
+    let [a, s, s2, z, z2] = mk_stops(&mut b, ["A", "S", "S2", "Z", "Z2"]);
     let l = b.line("1", Mode::Bus);
-    let (pa, pb, pc) = (b.pattern(l, &[a, s]), b.pattern(l, &[s, z]), b.pattern(l, &[s2, z2]));
-    let ta = b.trip(pa, &[hm(8, 0), hm(8, 20)]);
-    let tb = b.trip(pb, &[hm(8, 20), hm(8, 40)]);
-    let tc = b.trip(pc, &[hm(8, 22), hm(8, 50)]);
+    let ta = add_ride(&mut b, l, &[a, s], &[], false, &[hm(8, 0), hm(8, 20)]);
+    let (pb, pc) = (b.pattern(l, &[s, z]), b.pattern(l, &[s2, z2]));
+    let (tb, tc) = (b.trip(pb, &[hm(8, 20), hm(8, 40)]), b.trip(pc, &[hm(8, 22), hm(8, 50)]));
     b.trip(pc, &[hm(9, 0), hm(9, 30)]);
     b.trip(pb, &[hm(9, 0), hm(9, 20)]);
     b.stop_change_secs(s, 300);
@@ -2766,18 +2521,13 @@ fn guarantee_stop_to_stop_keeps_the_walk() {
     b.guarantee(s, s2, GSide::Stop, GSide::Stop);
     let w = World::new(b);
     let fp = footpaths(w.tt().stops.len(), &[(s, s2, 130, 0), (s2, s, 130, 0)]);
-    let (acc_, egr_) = ([(a, 0)], [(z, 0)]);
-    let js = w.plan(&query(hm(7, 59), &acc_, &egr_, &fp));
-    assert_eq!(rides0(&js), vec![(w.t(ta), 0, 1), (w.t(tb), 0, 1)]);
-    assert_eq!(js[0].legs[2], Leg::Transfer { from: s, to: s, dep: hm(8, 20), arr: hm(8, 20), var_m: 0, fix_s: 0, guaranteed: true });
-    let egr_ = [(z2, 0)];
-    let js = w.plan(&query(hm(7, 59), &acc_, &egr_, &fp));
-    assert_eq!(rides0(&js), vec![(w.t(ta), 0, 1), (w.t(tc), 0, 1)]);
-    assert_eq!(js[0].legs[2], Leg::Transfer { from: s, to: s2, dep: hm(8, 20), arr: hm(8, 20) + 100, var_m: 130, fix_s: 0, guaranteed: true });
-    // too far to walk in the time: the next one
-    let mut q = query(hm(7, 59), &acc_, &egr_, &fp);
-    q.walk_speed = 0.5;
-    assert_eq!(rides0(&w.plan(&q))[1].0, w.t(tc) + 1);
+    for (dest, bt, to, dt, var_m) in [(z, tb, s, 0, 0), (z2, tc, s2, 100, 130)] {
+        let js = w.plan(&query(hm(7, 59), &[(a, 0)], &[(dest, 0)], &fp));
+        assert_eq!(rides0(&js), vec![(w.t(ta), 0, 1), (w.t(bt), 0, 1)]);
+        assert_eq!(js[0].legs[2], Leg::Transfer { from: s, to, dep: hm(8, 20), arr: hm(8, 20) + dt, var_m, fix_s: 0, guaranteed: true });
+    }
+    let slow = plan_q(&w, hm(7, 59), &[(a, 0)], &[(z2, 0)], &fp, |q| q.walk_speed = 0.5);
+    assert_eq!(rides0(&slow)[1].0, w.t(tc) + 1);
 }
 
 /// Random worlds with guaranteed connections of every kind: the same Pareto set as the exhaustive search, one
@@ -2791,24 +2541,13 @@ fn random_guarantees_match_brute_force() {
             let mut rng = Rng(seed * 733 + 1);
             for n in 0..16 {
                 let mut case = random_case(&mut rng, w.tt().stops.len());
-                if n % 2 == 1 {
-                    case.window = rng.range(1, 12) * 900;
-                }
+                if n % 2 == 1 { case.window = rng.range(1, 12) * 900; }
                 let q = case.q(&fp);
-                let js = w.plan(&q);
+                let js = check_oracle(&w, &q, &format!("seed {seed} inland {inland} from {} window {} date {}", q.from, q.window, q.date));
                 w.rt.set_target_bounds(false);
                 let off = w.plan(&q);
                 w.rt.set_target_bounds(true);
                 assert_eq!(js, off, "seed {seed} inland {inland}: pruning changes the answer");
-                if q.window == 0 {
-                    let mut got: Vec<_> = js.iter().map(|j| (j.transfers as usize + 1, j.arr)).collect();
-                    got.sort();
-                    assert_eq!(got, oracle(w.tt(), &q, q.from, INF - 100_000), "seed {seed} inland {inland} from {} date {}", q.from, q.date);
-                } else {
-                    let mut got: Vec<_> = js.iter().map(|j| (j.dep, j.transfers as usize + 1, j.arr)).collect();
-                    got.sort();
-                    assert_eq!(got, oracle_range(w.tt(), &q), "seed {seed} inland {inland} from {} window {} date {}", q.from, q.window, q.date);
-                }
                 found += js.len();
                 kept += js.iter().filter(|j| !guaranteed(j).is_empty()).count();
             }
@@ -2826,22 +2565,13 @@ fn random_live_guarantees_are_feasible() {
     let mut kept = 0;
     for seed in 1..=40 {
         let (w, fp) = random_world_full(seed + 3500, false, false, true);
-        let tt = w.tt();
         let mut rng = Rng(seed * 151 + 5);
-        let live = random_delays(&mut rng, tt);
+        let live = random_delays(&mut rng, w.tt());
         for _ in 0..15 {
-            let case = random_case(&mut rng, tt.stops.len());
+            let case = random_case(&mut rng, w.tt().stops.len());
             let mut q = case.q(&fp);
             q.live = Some(&live);
-            let js = w.plan(&q);
-            let want = oracle(tt, &q, q.from, INF - 100_000);
-            for j in &js {
-                let best = want.iter().filter(|o| o.0 <= j.transfers as usize + 1).map(|o| o.1).min();
-                assert!(best.is_some_and(|b| b <= j.arr), "seed {seed}: journey better than exhaustive search");
-                kept += !guaranteed(j).is_empty() as usize;
-            }
-            q.window = 3600;
-            w.plan(&q);
+            kept += check_live_oracle(&w, &mut q, seed).iter().filter(|j| !guaranteed(j).is_empty()).count();
         }
     }
     assert!(kept > 10, "too few journeys with a guaranteed connection: {kept}");

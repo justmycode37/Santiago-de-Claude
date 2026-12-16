@@ -111,13 +111,7 @@ pub struct WalkEnd {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct WalkMemoKey {
-    kind: u8,
-    from: StopIdx,
-    to: StopIdx,
-    hills: u8,
-    limit: Option<u32>,
-}
+struct WalkMemoKey { kind: u8, from: StopIdx, to: StopIdx, hills: u8, limit: Option<u32> }
 
 /// Per-plan memoization of `stop_end` and drawn `walk_leg_within` calls across picked journeys.
 #[derive(Default)]
@@ -135,30 +129,29 @@ impl PlanMemo {
 
     #[allow(clippy::too_many_arguments)]
     fn walk_leg_within(&self, app: &App, kind: &'static str, a: &WalkEnd, b: &WalkEnd, dep: i64, arr: i64, profile: &WalkProfile, limit: Option<f32>) -> model::WalkLeg {
-        let kind_id = match kind {
-            "access" => 0,
-            "egress" => 1,
-            "transfer" => 2,
-            _ => return app.walk_leg_within(kind, a, b, dep, arr, profile, limit),
-        };
-        let key = WalkMemoKey {
-            kind: kind_id,
-            from: a.stop.unwrap_or(NONE),
-            to: b.stop.unwrap_or(NONE),
-            hills: profile.hills as u8,
-            limit: limit.map(f32::to_bits),
-        };
+        let kind_id = match kind { "access" => 0, "egress" => 1, "transfer" => 2, _ => return app.walk_leg_within(kind, a, b, dep, arr, profile, limit) };
+        let key = WalkMemoKey { kind: kind_id, from: a.stop.unwrap_or(NONE), to: b.stop.unwrap_or(NONE), hills: profile.hills as u8, limit: limit.map(f32::to_bits) };
         let cell = self.walks.lock().entry(key).or_insert_with(|| Arc::new(OnceLock::new())).clone();
         let mut leg = cell.get_or_init(|| app.walk_leg_within(kind, a, b, dep, arr, profile, limit)).clone();
-        leg.dep = dep;
-        leg.arr = arr;
-        leg.duration_s = (arr - dep).max(0);
+        (leg.dep, leg.arr, leg.duration_s) = (dep, arr, (arr - dep).max(0));
         if leg.approximate {
-            if let Some(st) = leg.steps.first_mut() {
-                st.dur_s = leg.duration_s as u32;
-            }
+            if let Some(st) = leg.steps.first_mut() { st.dur_s = leg.duration_s as u32; }
         }
         leg
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn walk_ends(memo: Option<&Self>, app: &App, kind: &'static str, a: Result<&WalkEnd, StopIdx>, b: Result<&WalkEnd, StopIdx>, dep: i64, arr: i64, profile: &WalkProfile, limit: Option<f32>) -> model::WalkLeg {
+        match memo {
+            Some(m) => {
+                let (ca, cb) = (a.err().map(|s| m.stop_end(app, s)), b.err().map(|s| m.stop_end(app, s)));
+                m.walk_leg_within(app, kind, a.unwrap_or_else(|_| ca.as_ref().unwrap().get().unwrap()), b.unwrap_or_else(|_| cb.as_ref().unwrap().get().unwrap()), dep, arr, profile, limit)
+            }
+            None => {
+                let (ea, eb) = (a.err().map(|s| app.stop_end(s)), b.err().map(|s| app.stop_end(s)));
+                app.walk_leg_within(kind, a.unwrap_or_else(|_| ea.as_ref().unwrap()), b.unwrap_or_else(|_| eb.as_ref().unwrap()), dep, arr, profile, limit)
+            }
+        }
     }
 }
 
@@ -478,12 +471,8 @@ impl App {
     ) -> model::Journey {
         let tt = &self.tt;
         let ux = |s: Secs| time::to_unix(date, s);
-        let walk_leg = |kind: &'static str, a: &WalkEnd, b: &WalkEnd, dep: i64, arr: i64| {
-            let limit = matches!(kind, "access" | "egress").then_some((arr - dep).max(0) as f32);
-            match memo {
-                Some(m) => m.walk_leg_within(self, kind, a, b, dep, arr, profile, limit),
-                None => self.walk_leg_within(kind, a, b, dep, arr, profile, limit),
-            }
+        let walk_leg = |kind: &'static str, a: Result<&WalkEnd, StopIdx>, b: Result<&WalkEnd, StopIdx>, dep: i64, arr: i64| {
+            PlanMemo::walk_ends(memo, self, kind, a, b, dep, arr, profile, matches!(kind, "access" | "egress").then_some((arr - dep).max(0) as f32))
         };
         let mut legs: Vec<JLeg> = Vec::with_capacity(j.legs.len());
         // the stops of each change (by its index in `legs`), to walk it another way below
@@ -506,10 +495,7 @@ impl App {
                     if arr - dep > longest_walk {
                         alerts.push(long_walk_alert(legs.len(), &format!("to {}", tt.station_name(tt.stops[s as usize].station)), longest_walk));
                     }
-                    let mut w = match memo {
-                        Some(m) => walk_leg("access", from, m.stop_end(self, s).get().unwrap(), ux(dep), ux(arr) - buf),
-                        None => walk_leg("access", from, &self.stop_end(s), ux(dep), ux(arr) - buf),
-                    };
+                    let mut w = walk_leg("access", Ok(from), Err(s), ux(dep), ux(arr) - buf);
                     // timed by the walk drawn (the stop search timed the cheapest way of all the candidates, the walk
                     // drawn may take another): a longer one takes the wait at the stop, and starts earlier only beyond it
                     if let Some(s) = w.drawn_s {
@@ -529,10 +515,7 @@ impl App {
                     if arr - dep > longest_walk {
                         alerts.push(long_walk_alert(legs.len(), &format!("from {}", tt.station_name(tt.stops[s as usize].station)), longest_walk));
                     }
-                    let mut w = match memo {
-                        Some(m) => walk_leg("egress", m.stop_end(self, s).get().unwrap(), to, ux(dep), ux(arr) - buf),
-                        None => walk_leg("egress", &self.stop_end(s), to, ux(dep), ux(arr) - buf),
-                    };
+                    let mut w = walk_leg("egress", Err(s), Ok(to), ux(dep), ux(arr) - buf);
                     // timed by the walk drawn, in travel order (the stop search ran from the destination)
                     if let Some(s) = w.drawn_s {
                         w.duration_s = s;
@@ -541,10 +524,7 @@ impl App {
                     legs.push(JLeg::Walk(w));
                 }
                 Leg::Transfer { from: a, to: b, dep, arr, guaranteed, .. } => {
-                    let mut w = match memo {
-                        Some(m) => walk_leg("transfer", m.stop_end(self, a).get().unwrap(), m.stop_end(self, b).get().unwrap(), ux(dep), ux(arr)),
-                        None => walk_leg("transfer", &self.stop_end(a), &self.stop_end(b), ux(dep), ux(arr)),
-                    };
+                    let mut w = walk_leg("transfer", Err(a), Err(b), ux(dep), ux(arr));
                     w.official_min_s = tt.official_transfer(a, b);
                     w.guaranteed = guaranteed;
                     changes.push((legs.len(), a, b));
@@ -685,11 +665,7 @@ impl App {
             return None;
         }
         let walk = |hills: HillsPref, limit: Option<f32>| {
-            let p = WalkProfile { hills, ..*profile };
-            let mut o = match memo {
-                Some(m) => m.walk_leg_within(self, "transfer", m.stop_end(self, a).get().unwrap(), m.stop_end(self, b).get().unwrap(), w.dep, w.arr, &p, limit),
-                None => self.walk_leg_within("transfer", &self.stop_end(a), &self.stop_end(b), w.dep, w.arr, &p, limit),
-            };
+            let mut o = PlanMemo::walk_ends(memo, self, "transfer", Err(a), Err(b), w.dep, w.arr, &WalkProfile { hills, ..*profile }, limit);
             o.official_min_s = w.official_min_s;
             o.guaranteed = w.guaranteed;
             // no footpath's time (a change asked again): each walk timed as drawn
@@ -840,34 +816,21 @@ impl App {
     /// Does anything call at one of these stops from the day before `around` to two days after it (the days a
     /// search for a journey around then can reach)?
     fn served(&self, stops: &[(StopIdx, Secs)], around: Moment) -> bool {
-        let ix = self.router.index_ref();
-        let day = around.service_time().0;
-        let mut days = [0usize; 4];
-        let mut n_days = 0;
+        let (ix, day) = (self.router.index_ref(), around.service_time().0);
+        let (mut days, mut n) = ([0usize; 4], 0);
         for d in day - 1..=day + 2 {
-            let di = d - ix.start_date;
-            if di >= 0 && (di as u32) < ix.n_days {
-                days[n_days] = di as usize;
-                n_days += 1;
-            }
+            if let Some(di) = u32::try_from(d - ix.start_date).ok().filter(|&di| di < ix.n_days) { days[n] = di as usize; n += 1; }
         }
-        if n_days == 0 {
-            return false;
-        }
-        let days = &days[..n_days];
-        let ns = ix.n_stops as usize;
+        let days = &days[..n];
+        if days.is_empty() { return false; }
+        let (ns, pw) = (ix.n_stops as usize, ix.pat_words as usize);
         // Fast O(1) check: any stop with an active boardable pattern on one of these days.
-        if stops.iter().any(|&(s, _)| days.iter().any(|&di| ix.day_stop_var[di * ns + s as usize] != u8::MAX)) {
-            return true;
-        }
+        if stops.iter().any(|&(s, _)| days.iter().any(|&di| ix.day_stop_var[di * ns + s as usize] != u8::MAX)) { return true; }
         // Drop-off-only / terminus stops have no boardable pattern in `day_stop_var`: check active pattern bits.
-        let pw = ix.pat_words as usize;
-        stops.iter().any(|&(s, _)| {
-            self.tt.stop_patterns(s).iter().any(|sp| {
-                let p = sp.pattern as usize;
-                days.iter().any(|&di| (ix.day_pat_bits[di * pw + (p >> 6)] >> (p & 63)) & 1 != 0)
-            })
-        })
+        stops.iter().any(|&(s, _)| self.tt.stop_patterns(s).iter().any(|sp| {
+            let p = sp.pattern as usize;
+            days.iter().any(|&di| (ix.day_pat_bits[di * pw + (p >> 6)] >> (p & 63)) & 1 != 0)
+        }))
     }
 
     /// [`App::plan`] with the stops within `reach` seconds' walk of the two ends.
@@ -1166,12 +1129,9 @@ impl App {
         let later = pages.map(|(_, last)| format!("l:{}", time::to_unix(qdate, last) + 60));
         let mut fallback_feeds: Vec<FeedIdx> = if journeys.is_empty() {
             access.stops.iter().chain(&far_access).chain(&egress.stops).chain(&far_egress).map(|&(s, _)| tt.stop_feed(s)).collect()
-        } else {
-            Vec::new()
-        };
+        } else { Vec::new() };
         if journeys.is_empty() && fallback_feeds.is_empty() {
-            fallback_feeds.extend(from_ep.station.map(|st| tt.station_feed(st)));
-            fallback_feeds.extend(to_ep.station.map(|st| tt.station_feed(st)));
+            fallback_feeds.extend([from_ep.station, to_ep.station].into_iter().flatten().map(|st| tt.station_feed(st)));
         }
         fallback_feeds.sort_unstable();
         fallback_feeds.dedup();
@@ -1192,20 +1152,13 @@ impl App {
     /// the feeds of its queried stops). An active live feed for another country (e.g. Germany's `delfi-rt`) never
     /// marks a purely Swiss or Austrian plan `realtime: true`.
     fn journeys_realtime(&self, live: Option<&dyn LiveView>, journeys: &[model::Journey], fallback_feeds: &[FeedIdx]) -> bool {
-        if live.is_none() {
-            return false;
-        }
+        if live.is_none() { return false; }
         let live_state = self.live.read();
         let feed_live = |id: &str| live_state.by_feed.get(id).is_some_and(|m| m.updated_at.is_some());
         let mut any_ride = false;
-        for r in journeys.iter().flat_map(|j| &j.legs).filter_map(|l| match l {
-            model::Leg::Ride(r) => Some(r),
-            _ => None,
-        }) {
+        for r in journeys.iter().flat_map(|j| &j.legs).filter_map(|l| if let model::Leg::Ride(r) = l { Some(r) } else { None }) {
             any_ride = true;
-            if r.live != "timetable" || self.resolve_api_feed(&r.feed).is_some_and(feed_live) {
-                return true;
-            }
+            if r.live != "timetable" || self.resolve_api_feed(&r.feed).is_some_and(feed_live) { return true; }
         }
         !any_ride && fallback_feeds.iter().any(|&fi| self.tt.feed(fi).is_some_and(|f| feed_live(&f.id)))
     }
@@ -1822,19 +1775,14 @@ mod tests {
     fn swiss_plan_is_not_realtime_when_only_german_live_feed_is_active() {
         use crate::state::testutil::{matched, Tt};
         let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-        let d = time::from_unix(now_s).0;
-        let (dep_s, arr_s) = (10 * 3600, 11 * 3600);
+        let (d, dep_s, arr_s) = (time::from_unix(now_s).0, 10 * 3600, 11 * 3600);
         let mut tb = Tt::new(d - 1, 5, &["ch", "delfi", "mvo-rail"]);
         // 6 stations: CH (0->1), DE (2->3), AT (4->5)
-        let mut stops = Vec::new();
-        for (gid, name, lat, lon, fi) in [
+        let stops: Vec<_> = [
             ("Parentch:1:sloid:7000", "Bern", 46.9488, 7.4391, 0), ("Parentch:1:sloid:218", "Olten", 47.3519, 7.9077, 0),
             ("de:11000:900003201", "Berlin Hbf", 52.525, 13.369, 1), ("de:02000:10950", "Hamburg Hbf", 53.553, 10.007, 1),
             ("at:49:1349", "Wien Hbf", 48.185, 16.376, 2), ("at:45:1001", "Salzburg Hbf", 47.813, 13.046, 2),
-        ] {
-            let st = tb.station(gid, name, lat, lon, 0, fi);
-            stops.push(tb.stop(st, &format!("{gid}:1"), "1", lat, lon, fi));
-        }
+        ].into_iter().map(|(gid, name, lat, lon, fi)| { let st = tb.station(gid, name, lat, lon, 0, fi); tb.stop(st, &format!("{gid}:1"), "1", lat, lon, fi) }).collect();
         for (fi, (ag, ln, cat, id, num, head)) in [("11", "IC 1", "IC", "ch-t0", "701", "Olten"), ("delfi:DB", "ICE 1", "ICE", "delfi:t1", "801", "Hamburg"), ("mvo-rail:81", "RJ 1", "RJ", "mvo-rail:t2", "901", "Salzburg")].into_iter().enumerate() {
             let a = tb.agency(ag, ag);
             let l = tb.line(a, ln, cat, Mode::Rail);
@@ -1846,79 +1794,54 @@ mod tests {
             b.feed(kante_rt::FeedMeta { timestamp: now_s, journeys: trip.is_some() as usize, source: src, feed_version: String::new() });
             if let Some(t) = trip {
                 let mut l = TripLive::from_delays(&[0, 120], &[120, 120]);
-                l.updated_at = now_s;
-                l.sources = SOURCE_GTFS_RT;
-                l.first_live = 0;
+                (l.updated_at, l.sources, l.first_live) = (now_s, SOURCE_GTFS_RT, 0);
                 b.push(matched(d, t, l));
             }
             let meta = model::RealtimeMeta { enabled: true, source: Some(src.into()), updated_at: Some(now_s), trips: Some(trip.is_some() as usize), extras: Some(0), ..Default::default() };
             let mut live = app.live.write();
             live.view = Some(Arc::new(b.build_indexed(&app.tt)));
-            live.by_feed.clear();
             live.meta = meta.clone();
+            live.by_feed.clear();
             live.by_feed.insert(feed.into(), meta);
         };
-        let pref = |id: &str| model::PlaceRef { id: Some(id.into()), lat: None, lon: None, name: None, exact: false, quay: None, heading: None };
-        let plan_between = |from: &str, to: &str, unix: i64| {
-            app.plan(&model::PlanRequest { from: Some(pref(from)), to: pref(to), onboard: None, time: Some(Moment::try_from(unix).unwrap()), arrive_by: false, page: None, options: Default::default() }).unwrap()
-        };
-        let onboard = |trip_id: &str, to: &str| {
-            app.plan(&model::PlanRequest { from: None, to: pref(to), onboard: Some(model::OnboardRef { trip_id: trip_id.into(), service_date: time::fmt_date(d), next_seq: Some(1) }), time: Some(Moment::try_from(time::to_unix(d, dep_s + 300)).unwrap()), arrive_by: false, page: None, options: Default::default() }).unwrap()
-        };
+        let pref = |id: &str| model::PlaceRef { id: Some(id.into()), ..Default::default() };
+        let plan_between = |from, to, unix| app.plan(&model::PlanRequest { from: Some(pref(from)), to: pref(to), onboard: None, time: Some(Moment::try_from(unix).unwrap()), arrive_by: false, page: None, options: Default::default() }).unwrap();
+        let onboard = |trip_id: &str, to| app.plan(&model::PlanRequest { from: None, to: pref(to), onboard: Some(model::OnboardRef { trip_id: trip_id.into(), service_date: time::fmt_date(d), next_seq: Some(1) }), time: Some(Moment::try_from(time::to_unix(d, dep_s + 300)).unwrap()), arrive_by: false, page: None, options: Default::default() }).unwrap();
 
         let (ch_a, ch_b, de_a, de_b, at_a, at_b) = ("st:Parentch:1:sloid:7000", "st:Parentch:1:sloid:218", "st:de:11000:900003201", "st:de:02000:10950", "st:at:49:1349", "st:at:45:1001");
         let q = time::to_unix(d, 9 * 3600);
-        // Install live snapshot for Germany (`delfi`) ONLY — no Swiss live feed.
-        set_live("delfi", "gtfs-rt", Some(1));
-        let ch_p = plan_between(ch_a, ch_b, q);
-        assert_eq!(ch_p.journeys.len(), 1);
-        assert!(!ch_p.realtime, "purely Swiss plan must be realtime=false when only delfi-rt is active");
-        assert!(!plan_between(ch_a, ch_b, time::to_unix(d, 15 * 3600)).realtime, "Swiss plan with no journeys must still be realtime=false");
-        let de_p = plan_between(de_a, de_b, q);
-        assert_eq!(de_p.journeys.len(), 1);
-        assert!(de_p.realtime, "German plan must be realtime=true when delfi-rt is active");
-        let at_p = plan_between(at_a, at_b, q);
-        assert_eq!(at_p.journeys.len(), 1);
-        assert!(!at_p.realtime, "Austrian plan must be realtime=false without an Austrian live feed");
-        // On-board plans also judge realtime by the trip's feed.
-        assert!(!onboard("ch-t0", ch_b).realtime, "Swiss on-board plan must be realtime=false");
-        assert!(onboard("delfi:t1", de_b).realtime, "German on-board plan must be realtime=true");
-
-        // Conversely, with only Switzerland's live feed active, Swiss plans (whose RideLeg.feed is empty on the wire)
-        // must answer `realtime: true`, while German and Austrian plans answer `realtime: false`.
-        set_live("ch", "siri-et", None);
-        assert!(plan_between(ch_a, ch_b, q).realtime, "Swiss plan must be realtime=true when ch live feed is active");
-        assert!(!plan_between(de_a, de_b, q).realtime, "German plan must be realtime=false when only ch live feed is active");
-        assert!(!plan_between(at_a, at_b, q).realtime, "Austrian plan must be realtime=false when only ch live feed is active");
-        assert!(onboard("ch-t0", ch_b).realtime, "Swiss on-board plan must be realtime=true when ch live feed is active");
-        assert!(!onboard("delfi:t1", de_b).realtime, "German on-board plan must be realtime=false when only ch live feed is active");
+        // Install live snapshot for Germany (`delfi`) ONLY — no Swiss live feed; then only Switzerland's (`ch`).
+        for (feed, src, trip, (ch_rt, de_rt, at_rt)) in [("delfi", "gtfs-rt", Some(1), (false, true, false)), ("ch", "siri-et", None, (true, false, false))] {
+            set_live(feed, src, trip);
+            for (from, to, rt, label) in [(ch_a, ch_b, ch_rt, "Swiss"), (de_a, de_b, de_rt, "German"), (at_a, at_b, at_rt, "Austrian")] {
+                let p = plan_between(from, to, q);
+                assert_eq!((p.journeys.len(), p.realtime), (1, rt), "{label} plan with only {feed} live");
+            }
+            assert_eq!(plan_between(ch_a, ch_b, time::to_unix(d, 15 * 3600)).realtime, ch_rt, "Swiss plan with no journeys ({feed} live)");
+            assert_eq!((onboard("ch-t0", ch_b).realtime, onboard("delfi:t1", de_b).realtime), (ch_rt, de_rt), "on-board plans ({feed} live)");
+        }
     }
 
     #[test]
     fn served_handles_boardable_terminus_and_unserved_stops_and_4h_to_16h_merges_pareto() {
         use crate::state::testutil::Tt;
-        let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-        let d = time::from_unix(now_s).0;
+        let d = time::from_unix(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64).0;
         let mut tb = Tt::new(d - 1, 5, &["ch"]);
         let (st_a, st_b, st_c) = (tb.station("stA", "A", 47.0, 7.0, 0, 0), tb.station("stB", "B", 47.2, 7.2, 0, 0), tb.station("stC", "C", 47.4, 7.4, 0, 0));
         let (sa, sb, sc) = (tb.stop(st_a, "sA", "1", 47.0, 7.0, 0), tb.stop(st_b, "sB", "1", 47.2, 7.2, 0), tb.stop(st_c, "sC", "1", 47.4, 7.4, 0));
-        let ag = tb.agency("11", "SBB");
+        let (ag, at) = (tb.agency("11", "SBB"), Moment::try_from(time::to_unix(d, 8 * 3600)).unwrap());
         let ln = tb.line(ag, "IC 1", "IC", Mode::Rail);
         let p = tb.pattern(ln, &[sa, sb], &[]);
         // Trip 0 in 4h window (08:30 -> 13:30, slow); Trip 1 in 4h..16h (13:00 -> 13:20, dominates Trip 0!); Trip 2 at 14:00 -> 14:30.
-        tb.add_trip(p, "slow-4h", "1", "B", &[8 * 3600 + 1800, 8 * 3600 + 1800, 13 * 3600 + 1800, 13 * 3600 + 1800], 0);
-        tb.add_trip(p, "fast-later", "2", "B", &[13 * 3600, 13 * 3600, 13 * 3600 + 1200, 13 * 3600 + 1200], 0);
-        tb.add_trip(p, "second-later", "3", "B", &[14 * 3600, 14 * 3600, 14 * 3600 + 1800, 14 * 3600 + 1800], 0);
+        for (id, n, dep, arr) in [("slow-4h", "1", 8 * 3600 + 1800, 13 * 3600 + 1800), ("fast-later", "2", 13 * 3600, 13 * 3600 + 1200), ("second-later", "3", 14 * 3600, 14 * 3600 + 1800)] {
+            tb.add_trip(p, id, n, "B", &[dep, dep, arr, arr], 0);
+        }
         let app = App::bare(tb.finish());
-        let at = Moment::try_from(time::to_unix(d, 8 * 3600)).unwrap();
         // `served`: boardable stop A (day_stop_var), terminus-only stop B (day_pat_bits), unserved stop C.
-        assert!(app.served(&[(sa, 0)], at), "boardable stop is served");
-        assert!(app.served(&[(sb, 0)], at), "drop-off-only terminus stop is served");
-        assert!(!app.served(&[(sc, 0)], at), "stop with no patterns is unserved");
+        assert_eq!((app.served(&[(sa, 0)], at), app.served(&[(sb, 0)], at), app.served(&[(sc, 0)], at)), (true, true, false));
         // 4h -> 16h incremental fallback finds the 13:00 & 14:00 trips and Pareto-prunes the dominated 08:30 trip.
         let pref = |id: &str| model::PlaceRef { id: Some(id.into()), ..Default::default() };
         let res = app.plan(&model::PlanRequest { from: Some(pref("st:stA")), to: pref("st:stB"), onboard: None, time: Some(at), arrive_by: false, page: None, options: Default::default() }).unwrap();
-        let deps: Vec<i64> = res.journeys.iter().map(|j| j.dep).collect();
-        assert_eq!(deps, vec![time::to_unix(d, 13 * 3600), time::to_unix(d, 14 * 3600)], "faster 13:00 journey in 4..16h window must dominate slower 08:30 journey in 0..4h window");
+        assert_eq!(res.journeys.iter().map(|j| j.dep).collect::<Vec<_>>(), [time::to_unix(d, 13 * 3600), time::to_unix(d, 14 * 3600)], "faster 13:00 journey in 4..16h window must dominate slower 08:30 journey in 0..4h window");
     }
 }

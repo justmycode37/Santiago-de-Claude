@@ -259,26 +259,12 @@ impl PoiInfo {
 
     /// Decode an interned `PoiInfo` string whose logo field stores an index into `logos`.
     pub(crate) fn decode_with_logos(s: &str, logos: Option<&Pool>) -> Option<PoiInfo> {
-        if s.is_empty() {
-            return None;
-        }
+        if s.is_empty() { return None; }
         let mut f = s.split('\x1f').map(str::to_string);
         let mut next = || f.next().unwrap_or_default();
-        let cuisine = next();
-        let diet = next();
-        let opening_hours = next();
-        let website = next();
-        let phone = next();
-        let image = next();
-        let wikidata = next();
-        let brand_wikidata = next();
-        let stars = next();
-        let wheelchair = next();
-        let raw_logo = next();
-        let logo = match (logos, raw_logo.is_empty()) {
-            (Some(pool), false) => raw_logo.parse::<usize>().ok().filter(|&i| i < pool.len()).map_or(raw_logo, |i| pool.str(i).to_string()),
-            _ => raw_logo,
-        };
+        let (cuisine, diet, opening_hours, website, phone, image, wikidata, brand_wikidata, stars, wheelchair, raw_logo) =
+            (next(), next(), next(), next(), next(), next(), next(), next(), next(), next(), next());
+        let logo = logos.filter(|_| !raw_logo.is_empty()).and_then(|pool| raw_logo.parse::<usize>().ok().filter(|&i| i < pool.len()).map(|i| pool.str(i).to_string())).unwrap_or(raw_logo);
         Some(PoiInfo { cuisine, diet, opening_hours, website, phone, image, wikidata, brand_wikidata, stars, wheelchair, logo })
     }
 }
@@ -292,13 +278,9 @@ pub(crate) struct PoiInfoInterner {
 
 impl PoiInfoInterner {
     pub(crate) fn new(logos: &Pool) -> Self {
-        let mut logo_ids = rustc_hash::FxHashMap::default();
-        for i in 0..logos.len() {
-            logo_ids.insert(logos.str(i).into(), i as u32);
-        }
-        let mut infos = Pool::new();
+        let logo_ids = (0..logos.len()).map(|i| (logos.str(i).into(), i as u32)).collect();
+        let (mut infos, mut info_ids) = (Pool::new(), rustc_hash::FxHashMap::default());
         infos.push(b"");
-        let mut info_ids = rustc_hash::FxHashMap::default();
         info_ids.insert("".into(), 0);
         Self { logo_ids, info_ids, infos }
     }
@@ -306,33 +288,23 @@ impl PoiInfoInterner {
     /// Intern `raw` (a `\x1f`-separated `PoiInfo`), replacing any logo URL with its index in `logos`
     /// and stripping trailing empty fields. Empty records always map to id 0.
     pub(crate) fn intern(&mut self, raw: &str, logos: &mut Pool) -> u32 {
-        if raw.is_empty() {
-            return 0;
-        }
+        if raw.is_empty() { return 0; }
         let mut parts = [""; PoiInfo::FIELDS];
-        for (slot, val) in parts.iter_mut().zip(raw.split('\x1f')) {
-            *slot = val;
-        }
+        for (slot, val) in parts.iter_mut().zip(raw.split('\x1f')) { *slot = val; }
         let logo_buf;
         if !parts[10].is_empty() {
-            let lid = if let Some(&id) = self.logo_ids.get(parts[10]) {
-                id
-            } else {
+            let lid = self.logo_ids.get(parts[10]).copied().unwrap_or_else(|| {
                 let id = logos.len() as u32;
                 logos.push(parts[10].as_bytes());
                 self.logo_ids.insert(parts[10].into(), id);
                 id
-            };
+            });
             logo_buf = lid.to_string();
             parts[10] = &logo_buf;
         }
-        let Some(last) = parts.iter().rposition(|p| !p.is_empty()) else {
-            return 0;
-        };
+        let Some(last) = parts.iter().rposition(|p| !p.is_empty()) else { return 0 };
         let compact = parts[..=last].join("\x1f");
-        if let Some(&id) = self.info_ids.get(compact.as_str()) {
-            return id;
-        }
+        if let Some(&id) = self.info_ids.get(compact.as_str()) { return id; }
         let id = self.infos.len() as u32;
         self.infos.push(compact.as_bytes());
         self.info_ids.insert(compact.into_boxed_str(), id);
@@ -826,23 +798,15 @@ impl SearchIndex {
     #[inline]
     pub(crate) fn house_pos_on(&self, h: usize, base: LatLon) -> LatLon {
         let [dlat, dlon] = self.h_dpos[h];
-        if dlat != HOUSE_POS_OUTLIER {
-            LatLon { lat: base.lat + dlat as i32, lon: base.lon + dlon as i32 }
-        } else {
-            let i = self.h_ov_idx.binary_search(&(h as u32)).expect("house outlier missing");
-            self.h_ov_pos[i]
-        }
+        if dlat != HOUSE_POS_OUTLIER { LatLon { lat: base.lat + dlat as i32, lon: base.lon + dlon as i32 } }
+        else { self.h_ov_pos[self.h_ov_idx.binary_search(&(h as u32)).expect("house outlier missing")] }
     }
 
     #[inline]
     pub(crate) fn house_pos(&self, h: usize) -> LatLon {
         let [dlat, dlon] = self.h_dpos[h];
-        if dlat == HOUSE_POS_OUTLIER {
-            let i = self.h_ov_idx.binary_search(&(h as u32)).expect("house outlier missing");
-            return self.h_ov_pos[i];
-        }
-        let street = self.house_off.partition_point(|&o| o <= h as u32) - 1;
-        let d = self.street_doc[street] as usize;
+        if dlat == HOUSE_POS_OUTLIER { return self.h_ov_pos[self.h_ov_idx.binary_search(&(h as u32)).expect("house outlier missing")]; }
+        let d = self.street_doc[self.house_off.partition_point(|&o| o <= h as u32) - 1] as usize;
         LatLon { lat: self.lat[d] + dlat as i32, lon: self.lon[d] + dlon as i32 }
     }
 

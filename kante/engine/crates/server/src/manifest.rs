@@ -385,20 +385,9 @@ fn new_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::testutil::Dir;
     use kante_core::region;
-
-    struct Dir(PathBuf);
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    fn dir(tag: &str) -> Dir {
-        let d = std::env::temp_dir().join(format!("kante-manifest-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        Dir(d)
-    }
+    fn dir(tag: &str) -> Dir { Dir::new(tag) }
 
     /// Runs `name` as the build would: its outputs written (with `bytes`, or none), then recorded.
     fn build(m: &mut Manifest, name: &str, bytes: &str, raw: &dyn Fn(&Input) -> String) {
@@ -520,10 +509,9 @@ mod tests {
         assert!(m.check(step("links"), None).usable());
     }
 
-    /// A step's raw inputs are the selected regions' and no other's, however the option is written; a step that
-    /// reads no region has none.
+    /// A step's raw inputs are the selected regions' and no other's; other regions on the same data re-run steps.
     #[test]
-    fn a_steps_raw_inputs_are_the_selected_regions() {
+    fn region_raw_inputs_and_selection_changes() {
         use region::{AT, CH, DE};
         let raws = |s: &Step| s.inputs.iter().filter(|i| matches!(i, Raw(_))).map(Input::name).collect::<Vec<_>>();
         for (list, want) in [("ch", vec![&CH]), ("de", vec![&DE]), ("at", vec![&AT]), ("de,at", vec![&DE, &AT]), ("at,de", vec![&DE, &AT]), ("ch,de,at", vec![&CH, &DE, &AT]), ("at,de,ch", vec![&CH, &DE, &AT])] {
@@ -536,12 +524,9 @@ mod tests {
                 }
             }
             let tt = raws(&step_for("timetable", &regions));
-            for r in &want {
-                // a changed colour list makes the timetable again
-                assert!(r.feeds.iter().all(|f| tt.contains(&f.path)) && r.registries.iter().all(|s| tt.contains(&s.path)) && r.colours.iter().all(|c| tt.contains(&c.path)));
-            }
+            assert!(want.iter().all(|r| r.feeds.iter().all(|f| tt.contains(&f.path)) && r.registries.iter().all(|s| tt.contains(&s.path)) && r.colours.iter().all(|c| tt.contains(&c.path))));
         }
-        // Switzerland's, as its hosts' manifests have them (and its line colours)
+        // Switzerland's inputs as its hosts' manifests have them, and cache-only steps have no raw inputs.
         let ch = region::parse("ch").unwrap();
         assert_eq!(raws(&step_for("timetable", &ch)), ["raw/gtfs/gtfs.zip", "raw/colours/ch-lines.tsv", "raw/atlas"]);
         assert_eq!(raws(&step_for("osm", &ch)), ["raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf", "raw/osm/border"]);
@@ -550,37 +535,24 @@ mod tests {
         assert_eq!(raws(&step_for("elevation", &ch)), ["raw/dem/swissaltiregio.tif", "raw/dem/URL"]);
         assert_eq!(raws(&step_for("search-places", &ch)), ["raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf", "raw/register/adr.csv.zip", "raw/localities/plz.csv.zip", "raw/names/swissnames3d.csv.zip", "raw/wikidata/pictures.tsv"]);
         assert_eq!(raws(&step_for("holidays", &ch)), ["raw/calendar/openholidays", "raw/osm/switzerland-latest.osm.pbf", "raw/osm/liechtenstein-latest.osm.pbf"]);
-        // Switzerland's fare is an outside service's: no zones to read; Germany's MVV zones
         assert!(raws(&step_for("fares", &ch)).is_empty() && raws(&step_for("fares", &[&DE])) == ["raw/de/fares/mvv"]);
         for name in ["ttindex", "walkindex", "links", "raptorindex", "shapes", "search", "tiles"] {
             assert!(raws(&step_for(name, region::ALL)).is_empty() && step_for(name, region::ALL).inputs == step(name).inputs);
         }
-    }
-
-    /// The same data folder, every file there and none changing, built for one selection and then asked for
-    /// another: every step that reads regions is made again, the timetable first; asked for the same again, none.
-    #[test]
-    fn other_regions_on_the_same_data_run_the_steps_again() {
+        // Same data folder built for one selection then asked for another: every region step re-runs; server keeps caches.
         let raw = |_: &Input| "same".to_string();
         let lists = ["ch", "de", "at", "de,at", "ch,de", "ch,at", "ch,de,at"];
         for built in lists {
-            let d = dir(&format!("regions-{}", built.replace(',', "-")));
+            let (d, was) = (dir("regions"), region::parse(built).unwrap());
             let mut m = Manifest::read(&d.0);
-            let was = region::parse(built).unwrap();
-            for s in STEPS {
-                build_for(&mut m, &step_for(s.name, &was), "x", &raw);
-            }
+            for s in STEPS { build_for(&mut m, &step_for(s.name, &was), "x", &raw); }
             for asked in lists {
                 let now = region::parse(asked).unwrap();
                 for name in ["timetable", "osm", "doors", "elevation", "shapes-net", "search-places", "holidays"] {
                     let check = m.check(&step_for(name, &now), Some(&raw));
-                    if asked == built {
-                        assert_eq!(check, Check::Fresh, "{built} again: {name}");
-                    } else {
-                        assert!(stale(check).contains("other inputs"), "{built} then {asked}: {name}");
-                    }
+                    if asked == built { assert_eq!(check, Check::Fresh, "{built} again: {name}"); }
+                    else { assert!(stale(check).contains("other inputs"), "{built} then {asked}: {name}"); }
                 }
-                // the server compares caches only: it goes on using what there is
                 assert_eq!(m.check(step("timetable"), None), Check::Fresh);
             }
         }

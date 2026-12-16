@@ -8,7 +8,6 @@ use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::atomic::{AtomicU64
 
 /// Temporary directory for spilled multi-partition search build inputs; cleaned up on drop.
 struct SpillDir(PathBuf);
-
 impl SpillDir {
     fn create(parent: &Path) -> Result<Self> {
         static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -16,72 +15,41 @@ impl SpillDir {
         std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
         Ok(Self(dir))
     }
-    fn raw(&self, i: usize) -> PathBuf { self.0.join(format!("raw-{i}.bin")) }
-    fn off(&self, i: usize) -> PathBuf { self.0.join(format!("off-{i}.bin")) }
+    fn path(&self, kind: &str, i: usize) -> PathBuf { self.0.join(format!("{kind}-{i}.bin")) }
 }
-
-impl Drop for SpillDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+impl Drop for SpillDir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
 
 enum Partitions {
     Memory(std::vec::IntoIter<(RawData, Official)>),
     Spilled { dir: SpillDir, region: &'static Region, next: usize, count: usize },
 }
-
-impl Default for Partitions {
-    fn default() -> Self {
-        Self::Memory(Vec::new().into_iter())
-    }
-}
-
+impl Default for Partitions { fn default() -> Self { Self::Memory(Vec::new().into_iter()) } }
 impl Partitions {
     fn next(&mut self) -> Result<Option<(RawData, Official)>> {
         match self {
             Self::Memory(it) => Ok(it.next()),
             Self::Spilled { dir, region, next, count } => {
-                if *next >= *count {
-                    return Ok(None);
-                }
+                if *next >= *count { return Ok(None); }
                 let i = *next;
                 *next += 1;
-                let (raw_path, off_path) = (dir.raw(i), dir.off(i));
-                let raw = RawData::load_spill(&raw_path)?;
-                let _ = std::fs::remove_file(&raw_path);
-                let off = Official::load_spill(&off_path, region)?;
-                let _ = std::fs::remove_file(&off_path);
+                let (rp, op) = (dir.path("raw", i), dir.path("off", i));
+                let raw = RawData::load_spill(&rp)?; let _ = std::fs::remove_file(&rp);
+                let off = Official::load_spill(&op, region)?; let _ = std::fs::remove_file(&op);
                 Ok(Some((raw, off)))
             }
         }
     }
     #[cfg(test)]
     fn len(&self) -> usize {
-        match self {
-            Self::Memory(it) => it.len(),
-            Self::Spilled { next, count, .. } => count.saturating_sub(*next),
-        }
+        match self { Self::Memory(it) => it.len(), Self::Spilled { next, count, .. } => count.saturating_sub(*next) }
     }
 }
 
-struct Part {
-    region: &'static Region,
-    state: &'static str,
-    maps: Vec<PathBuf>,
-    registers: Vec<(Kind, PathBuf)>,
-    cuts: Vec<[f64; 2]>,
-}
-
+struct Part { region: &'static Region, state: &'static str, maps: Vec<PathBuf>, registers: Vec<(Kind, PathBuf)>, cuts: Vec<[f64; 2]> }
 impl Part {
-    fn new(region: &'static Region, state: &'static str) -> Self {
-        Self { region, state, maps: Vec::new(), registers: Vec::new(), cuts: Vec::new() }
-    }
-    fn count(&self) -> usize {
-        self.cuts.len() + 1
-    }
-    // First north-east corner strictly above and to the right. Points
-    // on a boundary belong to the next partition. The last takes the rest.
+    fn new(region: &'static Region, state: &'static str) -> Self { Self { region, state, maps: Vec::new(), registers: Vec::new(), cuts: Vec::new() } }
+    fn count(&self) -> usize { self.cuts.len() + 1 }
+    // First north-east corner strictly above and to the right. Points on a boundary belong to the next partition.
     fn owner(&self, p: LatLon) -> usize {
         self.cuts.iter().position(|&[east, north]| p.lat_deg() < north && p.lon_deg() < east).unwrap_or(self.cuts.len())
     }
@@ -94,19 +62,12 @@ impl Part {
         let spill = match (self.count() > 1, spill_parent) {
             (true, Some(parent)) => {
                 let dir = SpillDir::create(parent)?;
-                for i in (0..raw.len()).rev() {
-                    let part = raw.pop().unwrap();
-                    part.save_spill(&dir.raw(i))?;
-                }
+                for i in (0..raw.len()).rev() { raw.pop().unwrap().save_spill(&dir.path("raw", i))?; }
                 Some(dir)
             }
             _ => None,
         };
-        let empty = || {
-            let mut off = Official::for_region(self.region, bounds);
-            off.set_state(self.state);
-            off
-        };
+        let empty = || { let mut off = Official::for_region(self.region, bounds); off.set_state(self.state); off };
         let mut official: Vec<_> = (0..self.count()).map(|_| empty()).collect();
         for (kind, path) in &self.registers {
             let res = register::for_each_of(*kind, path, Some(&bounds), |r| {
@@ -115,17 +76,14 @@ impl Part {
             });
             let count = match res {
                 Err(e) if self.region.search_policy.allow_register_failure => {
-                    // A reader can discover a truncated file after delivering rows.
-                    // Discard them before falling back to the map.
+                    // A reader can discover a truncated file after delivering rows: discard before falling back to map.
                     eprintln!("   warning: {}: {e:#}, using map addresses alone", path.display());
                     official.fill_with(empty);
                     break;
                 }
                 res => res.with_context(|| format!("read {}", path.display()))?,
             };
-            for off in &mut official {
-                off.register_loaded();
-            }
+            for off in &mut official { off.register_loaded(); }
             eprintln!("   {count} addresses from {}", path.display());
         }
         for (i, off) in official.iter_mut().enumerate() {
@@ -142,16 +100,11 @@ impl Part {
                     Err(e) => eprintln!("   warning: {}: {e:#}", path.display()),
                 }
             }
-            if self.count() > 1 {
-                off.retain_places(|p| self.owner(p) == i);
-            }
+            if self.count() > 1 { off.retain_places(|p| self.owner(p) == i); }
         }
         if let Some(dir) = spill {
             let count = official.len();
-            for i in (0..count).rev() {
-                let off = official.pop().unwrap();
-                off.save_spill(&dir.off(i))?;
-            }
+            for i in (0..count).rev() { official.pop().unwrap().save_spill(&dir.path("off", i))?; }
             return Ok(Partitions::Spilled { dir, region: self.region, next: 0, count });
         }
         Ok(Partitions::Memory(raw.into_iter().zip(official).collect::<Vec<_>>().into_iter()))
@@ -164,17 +117,11 @@ fn state(region: &Region, path: &Path) -> &'static str {
     region.search_policy.file_groups.iter().find(|(_, names)| names.contains(&stem)).map_or("", |&(st, _)| st)
 }
 
-/// A small extract stays whole. Split a large one into one strip per
-/// GiB of compressed input. A source with stable, non-uniform geographic
-/// boundaries supplies its own cuts so address ids survive map updates.
+/// A small extract stays whole. Split a large one into one strip per GiB of compressed input, or use stable cuts.
 fn cuts(region: &Region, bytes: u64) -> Vec<[f64; 2]> {
     let count = bytes.div_ceil(1 << 30);
-    if count <= 1 {
-        return Vec::new();
-    }
-    if !region.search_policy.large_map_cuts.is_empty() {
-        return region.search_policy.large_map_cuts.to_vec();
-    }
+    if count <= 1 { return Vec::new(); }
+    if !region.search_policy.large_map_cuts.is_empty() { return region.search_policy.large_map_cuts.to_vec(); }
     let [_, south, _, north] = region.bounds;
     (1..count).map(|i| [f64::INFINITY, south + (north - south) * i as f64 / count as f64]).collect()
 }
@@ -187,18 +134,13 @@ fn parts(data: &Path, regions: &[&'static Region]) -> Result<Vec<Part>> {
             let key = state(region, &file);
             groups.entry(key).or_insert_with(|| Part::new(region, key)).maps.push(file);
         }
-        // An ungrouped map covers the whole region. Its registers must
-        // follow the map's cuts, including registers named for a state.
+        // An ungrouped map covers the whole region: its registers must follow the map's cuts.
         let whole = groups.contains_key("");
         if whole {
             let mut all = Part::new(region, "");
-            for g in groups.into_values() {
-                all.maps.extend(g.maps);
-            }
+            for g in groups.into_values() { all.maps.extend(g.maps); }
             let mut bytes = 0;
-            for p in &all.maps {
-                bytes += p.metadata()?.len();
-            }
+            for p in &all.maps { bytes += p.metadata()?.len(); }
             all.cuts = cuts(region, bytes);
             groups = BTreeMap::from([("", all)]);
         }
@@ -209,9 +151,7 @@ fn parts(data: &Path, regions: &[&'static Region]) -> Result<Vec<Part>> {
                 groups.entry(key).or_insert_with(|| Part::new(region, key)).registers.push((kind, file));
             }
         }
-        if groups.is_empty() {
-            groups.insert("", Part::new(region, ""));
-        }
+        if groups.is_empty() { groups.insert("", Part::new(region, "")); }
         parts.extend(groups.into_values());
     }
     Ok(parts)
@@ -224,9 +164,7 @@ pub(super) fn build(data: &Path, output: &Path, regions: &[&'static Region]) -> 
     let mut pending = Partitions::default();
     kante_search::save_places(output, parts.iter().map(Part::count).sum(), |_| {
         let (part, i) = order.next().context("missing search input")?;
-        if i == 0 {
-            pending = part.read(data, spill_parent)?;
-        }
+        if i == 0 { pending = part.read(data, spill_parent)?; }
         let (raw, off) = pending.next()?.context("missing search partition")?;
         let pictures = part.region.search.iter().find(|s| s.format == "wikidata-pictures").map(|s| data.join(s.path)).filter(|p| p.exists());
         eprintln!("   search {} {} part {}/{}: {:?}", part.region.id, part.state, i + 1, part.count(), part.maps);
@@ -243,53 +181,32 @@ mod tests {
     use kante_core::region::{SearchPolicy, AT, DE};
 
     #[test]
-    fn map_and_register_share_one_state() {
+    fn partitioning_state_groups_cuts_and_spills() {
         for (map, reg, code) in [("berlin-latest.osm.pbf", "be.zip", "DE-BE"), ("nordrhein-westfalen-latest.osm.pbf", "nw.zip", "DE-NW"), ("freiburg-regbez-latest.osm.pbf", "bw.zip", "DE-BW")] {
             assert_eq!((state(&DE, Path::new(map)), state(&DE, Path::new(reg)), state(&AT, Path::new(map))), (code, code, ""));
         }
-    }
-
-    #[test]
-    fn unlisted_region_uses_its_own_bounds_and_data() {
         static OTHER: Region = Region { id: "other", countries: &["zz"], bounds: [-10., 10., 10., 18.], search_policy: SearchPolicy::DEFAULT, ..AT };
         let mut p = Part::new(&OTHER, "");
         p.cuts = cuts(&OTHER, 1 << 30);
         assert_eq!(p.count(), 1);
         p.cuts = cuts(&OTHER, (1 << 30) + 1);
         assert_eq!((p.count(), p.owner(LatLon::from_deg(13.999, 0.)), p.owner(LatLon::from_deg(14., 0.))), (2, 0, 1));
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("missing-data");
-        assert_eq!(parts(&dir, &[&OTHER]).unwrap()[0].read(&dir, None).unwrap().len(), 1);
-    }
-
-    #[test]
-    fn multi_partition_spills_and_cleans_up_temp_files() {
-        static OTHER: Region = Region { id: "other", countries: &["zz"], bounds: [-10., 10., 10., 18.], search_policy: SearchPolicy::DEFAULT, ..AT };
-        let mut p = Part::new(&OTHER, "");
-        p.cuts = cuts(&OTHER, (1 << 30) + 1);
-        assert_eq!(p.count(), 2);
-        let tmp = std::env::temp_dir().join(format!("kante-search-spill-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).unwrap();
-        let mut parts_iter = p.read(&tmp, Some(&tmp)).unwrap();
-        assert_eq!(parts_iter.len(), 2);
-        assert!(parts_iter.next().unwrap().is_some());
-        assert!(parts_iter.next().unwrap().is_some());
-        assert!(parts_iter.next().unwrap().is_none());
-        drop(parts_iter);
-        assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0, "spill directory cleaned up on drop");
-        let _ = std::fs::remove_dir_all(&tmp);
-    }
-
-    #[test]
-    fn stable_address_ids_at_map_boundaries() {
-        let mut p = Part::new(&DE, "");
-        p.cuts = cuts(&DE, 4_902_536_754);
-        assert_eq!(p.count(), 8);
+        let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("missing-data");
+        assert_eq!(parts(&missing, &[&OTHER]).unwrap()[0].read(&missing, None).unwrap().len(), 1);
+        // Multi-partition spill cleans up its temporary directory on drop.
+        let tmp = crate::state::testutil::Dir::new("search-spill");
+        let mut it = p.read(&tmp.0, Some(&tmp.0)).unwrap();
+        assert_eq!(it.len(), 2);
+        assert!(it.next().unwrap().is_some() && it.next().unwrap().is_some() && it.next().unwrap().is_none());
+        drop(it);
+        assert_eq!(std::fs::read_dir(&tmp.0).unwrap().count(), 0, "spill directory cleaned up on drop");
+        // Stable DE address ids at fixed-point map boundaries.
+        let mut de = Part::new(&DE, "");
+        de.cuts = cuts(&DE, 4_902_536_754);
+        assert_eq!(de.count(), 8);
         for (i, (lat, lon)) in [(49.59, 9.99), (49.59, 10.), (49.6000001, 7.99), (51.2000001, 7.99), (51.2, 8.), (51.2, 11.5), (52., 10.79), (52., 10.8000001)].into_iter().enumerate() {
-            assert_eq!(p.owner(LatLon::from_deg(lat, lon)), i);
+            assert_eq!(de.owner(LatLon::from_deg(lat, lon)), i);
         }
-        // These fixed-point coordinates round just below the decimal
-        // cut in degrees. Preserve the owner used by existing address ids.
-        assert_eq!((p.owner(LatLon::from_deg(49.6, 7.99)), p.owner(LatLon::from_deg(51.2, 7.99)), p.owner(LatLon::from_deg(52., 10.8))), (0, 2, 6));
+        assert_eq!((de.owner(LatLon::from_deg(49.6, 7.99)), de.owner(LatLon::from_deg(51.2, 7.99)), de.owner(LatLon::from_deg(52., 10.8))), (0, 2, 6));
     }
 }

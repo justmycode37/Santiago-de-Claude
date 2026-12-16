@@ -150,27 +150,12 @@ impl Spec {
 /// Each region widens independently. A spelling correction can still
 /// match the entire query. Dropping words is a weaker reading.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Reading {
-    Weak,
-    Partial,
-    WithPlace,
-    Complete,
-    Platform,
-    Address,
-}
+enum Reading { Weak, Partial, WithPlace, Complete, Platform, Address }
 
 /// Compared in declaration order. A named destination can override the
 /// map centre. Among equally complete answers, prefer its local namesake.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct Priority {
-    named_country: bool,
-    specific: bool,
-    local_or_named: bool,
-    reading: Reading,
-    named_place: bool,
-    numbered: bool,
-    local: bool,
-}
+struct Priority { named_country: bool, specific: bool, local_or_named: bool, reading: Reading, named_place: bool, numbered: bool, local: bool }
 
 #[derive(Clone, Copy)]
 struct Res {
@@ -265,15 +250,9 @@ fn top_postings(v: &mut Vec<u32>, at: usize, k: usize, ids: impl Iterator<Item =
     let mut truncated = false;
     for id in ids {
         v.push(id);
-        if v.len() == at + 2 * k {
-            v[at..].select_nth_unstable(k);
-            v.truncate(at + k);
-            truncated = true;
-        }
+        if v.len() == at + 2 * k { v[at..].select_nth_unstable(k); v.truncate(at + k); truncated = true; }
     }
-    if v.len() <= at + k {
-        return truncated;
-    }
+    if v.len() <= at + k { return truncated; }
     v[at..].select_nth_unstable(k);
     v.truncate(at + k);
     true
@@ -408,30 +387,19 @@ impl SearchIndex {
     #[allow(clippy::too_many_arguments)]
     fn read(&self, toks: &Toks, specs: &mut Vec<(u16, Vec<Spec>)>, near: Option<&Near>, within: Option<&BBox>, country: Option<Country>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, region_hits: &mut Vec<Res>, all_hits: &mut Vec<Res>, relax: bool, res: &mut Vec<Res>) {
         let n = toks.len().min(MAX_Q);
-        let mut regions: Vec<_> = self.regions(within).into_iter().map(|region| {
-            let distance = near.map_or(0., |nr| region.distance(self, nr.0.origin));
-            let bbox_dist = near.map_or(0., |nr| region.bbox_distance(self, nr.0.origin));
-            let place = region.place_mask(self, toks, n);
-            (distance, bbox_dist, place, region)
-        }).collect();
-        let closest = regions.iter().map(|r| r.0).fold(f32::INFINITY, f32::min);
-        let has_place = regions.iter().any(|r| r.2 != 0);
+        let mut regions: Vec<_> = self.regions(within).into_iter().map(|region| (near.map_or(0., |nr| region.distance(self, nr.0.origin)), near.map_or(0., |nr| region.bbox_distance(self, nr.0.origin)), region.place_mask(self, toks, n), region)).collect();
+        let (closest, has_place) = (regions.iter().map(|r| r.0).fold(f32::INFINITY, f32::min), regions.iter().any(|r| r.2 != 0));
         // Run the home region(s) first so distant non-home regions can skip fuzzy/relax once home succeeds.
-        if near.is_some() && regions.len() > 1 {
-            regions.sort_by(|a, b| a.0.total_cmp(&b.0));
-        }
+        if near.is_some() && regions.len() > 1 { regions.sort_by(|a, b| a.0.total_cmp(&b.0)); }
         all_hits.clear();
-        let mut groups = Vec::with_capacity(regions.len());
-        let mut home_best: Option<Reading> = None;
+        let (mut groups, mut home_best) = (Vec::with_capacity(regions.len()), None::<Reading>);
         for (distance, bbox_dist, place, region) in regions {
             let home = distance <= closest + 100.;
             let widen = home || near.is_none() || bbox_dist <= LOCAL_M || place != 0 || country.is_some() || home_best.is_none_or(|s| s < Reading::WithPlace);
             region_hits.clear();
             let stage = self.read_region(toks, specs, near, within, cand, streets, tmp, relax, widen, region_hits, region.parts, place);
             if !region_hits.is_empty() {
-                if home {
-                    home_best = Some(home_best.map_or(stage, |b| b.max(stage)));
-                }
+                if home { home_best = Some(home_best.map_or(stage, |b| b.max(stage))); }
                 let named = country.is_some_and(|c| region_hits.iter().any(|r| !r.weak && self.country_of(r) == Some(c)));
                 let anchored = stage == Reading::WithPlace || (stage >= Reading::Complete && place != 0);
                 let start = all_hits.len();
@@ -439,8 +407,7 @@ impl SearchIndex {
                 groups.push((distance, stage, named, anchored, start..all_hits.len()));
             }
         }
-        // Follow a cross-border stop to the same site in another feed,
-        // even if the user is typing a prefix from farther away.
+        // Follow a cross-border stop to the same site in another feed, even if the user is typing a prefix from farther away.
         let mut centres = Vec::new();
         if near.is_some() && groups.len() > 1 {
             for (d, stage, _, _, range) in &groups {
@@ -451,69 +418,33 @@ impl SearchIndex {
                 }
             }
         }
-        let nearby_place = groups.iter().any(|(d, _, _, place, _)| *place && *d <= closest + 100.);
-        let mut best = None;
+        let (nearby_place, mut best) = (groups.iter().any(|(d, _, _, place, _)| *place && *d <= closest + 100.), None);
         for (distance, stage, named, anchored, range) in groups {
-            // A nearby map supplies wider completions. Admit matches
-            // across its edge and widen beyond it for a named destination
-            // or if no local reading works.
-            let home = distance <= closest + 100.;
-            let mut local = home;
-            let mut filter_close = false;
-            let hits = &all_hits[range];
-            let is_close = |r: &Res| {
-                near.is_some_and(|n| {
-                    self.distance(r, n) <= LOCAL_M
-                        || (!r.house && self.part(r.part).kind[r.id as usize] == KIND_STATION && centres.iter().any(|c| c.dist_m(&self.position(r)) < 750.))
-                })
-            };
+            // A nearby map supplies wider completions. Admit matches across its edge and widen beyond it for a named destination or if no local reading works.
+            let (home, hits) = (distance <= closest + 100., &all_hits[range]);
+            let (mut local, mut filter_close) = (home, false);
+            let is_close = |r: &Res| near.is_some_and(|n| self.distance(r, n) <= LOCAL_M
+                || (!r.house && self.part(r.part).kind[r.id as usize] == KIND_STATION && centres.iter().any(|c| c.dist_m(&self.position(r)) < 750.)));
             if !home && !named {
                 if has_place && stage == Reading::Partial { continue; }
                 if near.is_some() && hits.iter().any(|r| !r.weak && is_close(r)) {
-                    filter_close = !anchored || (nearby_place && stage <= Reading::Complete);
-                    local = true;
+                    (filter_close, local) = (!anchored || (nearby_place && stage <= Reading::Complete), true);
                 }
             }
-            let rank = Priority {
-                named_country: named,
-                specific: stage >= Reading::Platform,
-                local_or_named: anchored || local,
-                reading: stage,
-                named_place: anchored,
-                numbered: stage == Reading::WithPlace && hits.iter().any(|r| r.house && (!filter_close || is_close(r))),
-                local,
-            };
-            if best.as_ref().is_some_and(|b| rank < *b) {
-                continue;
-            }
-            if best.as_ref() != Some(&rank) {
-                res.clear();
-                best = Some(rank);
-            }
-            if filter_close {
-                res.extend(hits.iter().copied().filter(is_close));
-            } else {
-                res.extend_from_slice(hits);
-            }
+            let rank = Priority { named_country: named, specific: stage >= Reading::Platform, local_or_named: anchored || local, reading: stage, named_place: anchored, numbered: stage == Reading::WithPlace && hits.iter().any(|r| r.house && (!filter_close || is_close(r))), local };
+            if best.as_ref().is_some_and(|b| rank < *b) { continue; }
+            if best.as_ref() != Some(&rank) { res.clear(); best = Some(rank); }
+            if filter_close { res.extend(hits.iter().copied().filter(is_close)); } else { res.extend_from_slice(hits); }
         }
         self.prefer_rail(res, near);
     }
 
     fn country_of(&self, r: &Res) -> Option<Country> {
         let (ix, i) = (self.part(r.part), r.id as usize);
-        let station = (!r.house && ix.kind[i] == KIND_STATION).then(|| (ix.cat[i], &ix.st_ids[ix.ext[i] as usize]));
-        country::region(ix.country, station, self.position(r))
+        country::region(ix.country, (!r.house && ix.kind[i] == KIND_STATION).then(|| (ix.cat[i], &ix.st_ids[ix.ext[i] as usize])), self.position(r))
     }
-
-    fn distance(&self, r: &Res, near: &Near) -> f32 {
-        let p = self.position(r);
-        near.dist(p.lat, p.lon)
-    }
-
-    fn position(&self, r: &Res) -> LatLon {
-        let (ix, i) = (self.part(r.part), r.id as usize);
-        if r.house { ix.house_pos(i) } else { ix.doc_pos(i) }
-    }
+    fn distance(&self, r: &Res, near: &Near) -> f32 { let p = self.position(r); near.dist(p.lat, p.lon) }
+    fn position(&self, r: &Res) -> LatLon { let (ix, i) = (self.part(r.part), r.id as usize); if r.house { ix.house_pos(i) } else { ix.doc_pos(i) } }
 
     // Where a town name denotes a rail hub, keep a nearby bus platform
     // or a prominent attraction from displacing that hub. Resolve
@@ -521,22 +452,16 @@ impl SearchIndex {
     fn prefer_rail(&self, res: &mut [Res], near: Option<&Near>) {
         let (mut rail, mut floor) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
         let eligible = |r: &Res| {
-            if r.house || !matches!(r.full, FULL_NAME | MAIN_STATION) {
-                return false;
-            }
+            if r.house || !matches!(r.full, FULL_NAME | MAIN_STATION) { return false; }
             let (ix, j) = (self.part(r.part), r.id as usize);
             ix.kind[j] == KIND_STATION && ix.cat[j] & RAIL != 0 && near.is_none_or(|n| n.dist(ix.lat[j], ix.lon[j]) <= LOCAL_M)
         };
         for r in res.iter() {
             floor = floor.max(r.score);
-            if eligible(r) {
-                rail = rail.max(r.score);
-            }
+            if eligible(r) { rail = rail.max(r.score); }
         }
         if rail.is_finite() && res.iter().any(|r| r.score == floor && !eligible(r)) {
-            for r in res.iter_mut().filter(|r| r.score == rail && eligible(r)) {
-                r.score = floor + 0.5;
-            }
+            for r in res.iter_mut().filter(|r| r.score == rail && eligible(r)) { r.score = floor + 0.5; }
         }
     }
 
