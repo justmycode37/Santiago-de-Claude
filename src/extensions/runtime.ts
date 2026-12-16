@@ -14,7 +14,7 @@ import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
 import { LAYERS } from '../layers.ts';
 import type { ExtensionManifest } from './api.ts';
-import { ONBOARDING_KEY } from '../onboarding.ts';
+import { hadFeaturesBefore } from '../first-visit-rule.ts';
 import { askedFor, startWhen } from './start-time.ts';
 
 // The add-ons this version of the app has, in the order the Add-ons page lists them. A new add-on is a folder of
@@ -65,8 +65,9 @@ let webgl: boolean | null = null;
 
 export const EXTENSIONS = createHost({
   catalog: [...CATALOG],
-  // a device the introduction was done on (or skipped because it had used the app before: src/inline/first-visit.ts)
-  existingDevice: () => ONBOARDING_KEY.get() === 'done',
+  // a device from before the add-ons, which keeps the features it had (first-visit-rule.ts): a new one has already
+  // kept its empty choice, from the <head> (src/inline/first-visit.ts), and starts lean
+  existingDevice: () => hadFeaturesBefore((k) => { try { return localStorage.getItem(k); } catch { return null; } }),
   kante: KANTE,
   onKanteMeta: (fn) => KANTE.onMeta(fn),
   device: {
