@@ -6,21 +6,11 @@ same colour is on its badge, on its ride on the map and in the timeline, and on 
 
 ## One path: the engine's
 
-The engine gives every line its colour (`Line.color`, `Line.text_color`), and the app shows that colour. The
-timetable step decides it by one rule for every feed (`kante/engine/crates/gtfs/src/colours.rs`): a line keeps the
-colour its feed gives it (`route_color`); else the first of its region's colour lists that has the line gives it
-one (the region table's `colours`: `kante_core::region`); else it has none, and the app shows it as its kind
-(below). Every list is a file under the data directory, an input of the timetable step like the feeds: a build
-after a new list makes the timetable again. The lists:
-
-| Region | List | Keyed by | Format |
-|---|---|---|---|
-| Switzerland | its own (below), `tools/line-colors.tsv`, put to `raw/colours/ch-lines.tsv` by `kante/scripts/fetch-data.sh` | operator and number, and where the line goes | `kante-colours` |
-| Germany | Träwelling's `line-colors.csv` (CC0), fetched to `raw/de/colours/` | DELFI's agency id and the line's name | `traewelling` |
-| Austria | Wiener Linien's own GTFS (CC BY 4.0), fetched to `raw/at/colours/`, for the Eastern Region's set | operator and line, from its `routes.txt` | `gtfs-routes` |
-
-A key a list gives two colours is left out. In December 2026 the lists colour 2,750 Swiss lines (the feed none),
-7,209 German ones beside the 804 DELFI colours itself, and 173 of Vienna's beside 5 the Eastern Region's set colours.
+The engine sets `Line.color` / `Line.text_color` in `kante/engine/crates/gtfs/src/colours.rs` (feed `route_color`, else
+first matching region list from `kante_core::region::colours`, else none; conflicting keys skipped):
+- **CH (`kante-colours`)**: `tools/line-colors.tsv` -> `raw/colours/ch-lines.tsv` (operator, number, destination)
+- **DE (`traewelling`)**: `raw/de/colours/line-colors.csv` (CC0; DELFI agency id + line name)
+- **AT (`gtfs-routes`)**: `raw/at/colours/wienerlinien.zip` (CC BY 4.0; `routes.txt` operator + line)
 
 ## Switzerland's list
 
@@ -185,15 +175,10 @@ is tested with the engine (`colours.rs`).
 
 ## Germany and Austria
 
-- **Categories (`categoryMode()`, `src/line-colors.ts`)**: unknown categories default to bus (`ALT`, `AST`, `RUF`,
-  `SEV`, `EV`, `N`, `X`, `EXB`). Adds rail `ECE`, `ECM`, `FLX`, `WB`, `MEX`, `RS`, `CJX`, `REX`, `D`; tram `U`
-  (metro), `STR`; boat `Fähre`, `FAEHRE`, `SCH`. Where DELFI lacks `route_desc`, `category_of()` (`gtfs/src/import.rs`)
-  extracts leading letters, else maps rail route types (`101` -> `ICE`, `102` -> `IC`) or mode.
-- **Fallback operator colours (`OPERATOR_COLOR`, `src/line-colors.ts`)**: uncoloured long-distance / fast regional
-  trains use their operator's red (`DB…`/`Deutsche Bahn…` `#EC0016`, `ÖBB…`/`Österreichische Bundesbahnen` `#E2002A`);
-  `WESTbahn` (`#008FC8`) and `FlixTrain…` (`#73D700`) colour all lines. S-Bahn/local lines stay grey unless coloured
-  by the feed or region list (`Line.color`).
-- **Labels & vehicle lengths (`src/shown-line.ts`, `src/live-layout.ts`)**: `LONG_DISTANCE` includes `ECE`/`ECM`/`FLX`/`WB`/`D`;
-  `FAST_REGIONAL` includes `MEX`/`CJX`/`REX`/`RS`. `U` formats like `S` (`U2`), `STR` as bare number, others as
-  `<cat> <num>`. Layouts: `RJ`/`RJX` = 19.3 m loco + 7×25.98 m; `WB` KISS = 6×25 m; metro = 6×19 m; `ICE` & `ECE`/`ECM`/`FLX`/`D`
-  use the long-distance default (12×25 m); DE S-Bahn uses the regional default (100 m).
+- **Categories (`src/line-colors.ts`)**: unknown default to bus (`ALT`/`AST`/`RUF`/`SEV`/`EV`/`N`/`X`/`EXB`); adds rail
+  `ECE`/`ECM`/`FLX`/`WB`/`MEX`/`RS`/`CJX`/`REX`/`D`, tram `U`/`STR`, boat `Fähre`/`FAEHRE`/`SCH`. Missing DELFI
+  `route_desc` uses `category_of()` (leading letters, else 101 ICE / 102 IC or mode).
+- **Fallback colours & labels (`src/line-colors.ts`, `src/shown-line.ts`, `src/live-layout.ts`)**: uncoloured long-distance /
+  fast regional use operator red (`DB…` `#EC0016`, `ÖBB…` `#E2002A`); `WESTbahn` (`#008FC8`) & `FlixTrain…` (`#73D700`)
+  colour all lines; local lines stay grey without `Line.color`. `U` formats like `S` (`U2`), `STR` bare number. Layouts:
+  `RJ`/`RJX` 19.3 m + 7×25.98 m, `WB` 6×25 m, metro 6×19 m, `ICE`/`ECE`/`ECM`/`FLX`/`D` 12×25 m, DE S-Bahn 100 m.

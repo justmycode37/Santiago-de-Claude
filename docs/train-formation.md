@@ -137,14 +137,10 @@ platforms), the 3D view still draws the train, along the platform's own walkway 
 centred on it, or filling it), single-deck on narrow-gauge track; such a layout is `guessed`, so no door is planned
 from it.
 
-Germany and Austria publish neither a coach order nor an occupancy forecast of their trains in the open, so their
-feeds do not list `formation`, and Germany's lists `occupancy` only for MVV's buses ([regions.md](regions.md), "What
-each region has"). What is asked for a train goes by its
-trip's feed (`feedHas(t.feed, 'formation')`, `src/regions.ts`): a Swiss-feed train keeps its coach order at a
-German station, and a DELFI train gets none, so the station view shows the platform's sectors only and the journey's
-boarding strip (`src/app/boarding-strip.ts`) is not shown (unless the engine gave the train a forecast where you
-board, which it has for none today). ÖBB's coach order exists only on an unofficial web
-backend, which the app does not use: it is no open interface and could change or close without notice.
+Germany and Austria publish no open train coach order or train occupancy APIs (DE lists `occupancy` only for MVV
+regional buses; [regions.md](regions.md)). Lookups gate on `feedHas(t.feed, 'formation')` (`src/regions.ts`): CH-feed
+trains keep formations at German stations while DELFI/MVO trains omit the boarding strip (`live.oebb.at` is unofficial
+and unused).
 
 ### The key
 
