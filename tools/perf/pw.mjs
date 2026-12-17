@@ -7,72 +7,84 @@ import os from 'node:os';
 import zlib from 'node:zlib';
 
 export const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
-const DEFAULT_CHROME_EXE = [
-  os.homedir(),
-  'Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64',
-  'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-].join('/');
-export const CHROME_EXE = process.env.CHROME || process.env.CHROMIUM || DEFAULT_CHROME_EXE;
-
-export async function loadChromium() {
-  if (process.env.PLAYWRIGHT_CORE) return (await import(process.env.PLAYWRIGHT_CORE)).chromium;
-  const dir = process.env.PW || process.env.PLAYWRIGHT_DIR || `${os.homedir()}/perf-bench`;
-  return createRequire(dir.replace(/\/?$/, '/'))('playwright-core').chromium;
-}
-
+export const CHROME_EXE = process.env.CHROME || process.env.CHROMIUM
+  || `${os.homedir()}/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/`
+  + 'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+export const loadChromium = async () => process.env.PLAYWRIGHT_CORE
+  ? (await import(process.env.PLAYWRIGHT_CORE)).chromium
+  : createRequire((process.env.PW || process.env.PLAYWRIGHT_DIR || `${os.homedir()}/perf-bench`).replace(/\/?$/, '/'))('playwright-core').chromium;
 export const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex');
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const r0 = (x) => (x == null ? null : Math.round(x));
+export const r1 = (x) => Math.round((x ?? 0) * 10) / 10;
+export const kb = (b) => Math.round(b / 1024);
+export const errLine = (e) => String(e?.message ?? e).split('\n')[0];
 export const pct = (a, p) => {
   const v = a.filter((x) => x != null && Number.isFinite(x)).sort((x, y) => x - y);
   return v.length ? v[Math.min(v.length - 1, Math.floor(v.length * p))] : null;
 };
 export const med = (a) => pct(a, 0.5);
-export const medKeys = (rows, keys) =>
-  Object.fromEntries(keys.filter((k) => rows[0]?.[k] != null).map((k) => [k, med(rows.map((r) => r[k]))]));
-
-export function cli(argv = process.argv.slice(2)) {
-  const has = (f) => argv.includes(f);
-  const opt = (f, d) => (has(f) ? argv[argv.indexOf(f) + 1] : d);
-  const opt2 = (f) => (has(f) ? argv.slice(argv.indexOf(f) + 1, argv.indexOf(f) + 3) : null);
-  return { args: argv, has, opt, opt2 };
-}
-
-const spki = (pem) => {
-  const der = new crypto.X509Certificate(fs.readFileSync(pem)).publicKey.export({ type: 'spki', format: 'der' });
-  return crypto.createHash('sha256').update(der).digest('base64');
+export const medKeys = (rows, keys) => Object.fromEntries(keys.filter((k) => rows[0]?.[k] != null).map((k) => [k, med(rows.map((r) => r[k]))]));
+export const printMedians = (rows, keys, { by, json = false } = {}) => {
+  const fmt = (m) => (json ? JSON.stringify(m) : m);
+  if (!by) return console.log('MEDIAN', fmt(medKeys(rows, keys)));
+  for (const g of [...new Set(rows.map((r) => r[by]))]) console.log('MEDIAN', g, fmt(medKeys(rows.filter((r) => r[by] === g), keys)));
 };
-
-export async function launchChrome({ extraArgs = [], replay = null, fallbackExe = false, gpuArgs } = {}) {
-  const chromium = await loadChromium();
-  const defaultGpu = process.env.SWGL
-    ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-    : ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'];
-  const base = gpuArgs || defaultGpu;
-  const rep = replay
-    ? [
-      `--host-resolver-rules=MAP *:443 127.0.0.1:${replay[0]}, EXCLUDE 127.0.0.1`,
-      `--ignore-certificate-errors-spki-list=${spki(replay[1])}`,
-    ]
-    : [];
-  const executablePath = fallbackExe && !fs.existsSync(CHROME_EXE) ? undefined : CHROME_EXE;
-  return chromium.launch({ executablePath, args: [...base, ...rep, ...extraArgs] });
+export const distM = (a, b, r = Math.PI / 180) => 6371000 * Math.hypot((b[0] - a[0]) * r * Math.cos(a[1] * r), (b[1] - a[1]) * r);
+export const logIf = (on) => (on ? (...a) => console.error(new Date().toISOString().slice(14, 23), ...a) : () => {});
+export const stripHeaders = (headers, extra = []) => Object.fromEntries(
+  Object.entries(headers).filter(([k]) => !['content-encoding', 'content-length', 'transfer-encoding', ...extra].includes(k.toLowerCase())),
+);
+export const cacheRead = (base) => (fs.existsSync(base + '.json') ? JSON.parse(fs.readFileSync(base + '.json', 'utf8')) : null);
+export const cacheWrite = (base, meta, bin) => {
+  fs.writeFileSync(base + '.bin', bin);
+  fs.writeFileSync(base + '.json', JSON.stringify(meta));
+};
+export const cli = (argv = process.argv.slice(2)) => {
+  const has = (f) => argv.includes(f);
+  return {
+    args: argv, has, opt: (f, d) => (has(f) ? argv[argv.indexOf(f) + 1] : d),
+    opt2: (f) => (has(f) ? argv.slice(argv.indexOf(f) + 1, argv.indexOf(f) + 3) : null),
+  };
+};
+export async function runCmd(cmds, script, argv = process.argv.slice(2)) {
+  const [cmd, ...rest] = argv;
+  if (cmds[cmd]) return cmds[cmd](rest);
+  console.error(`usage: node ${script} <${Object.keys(cmds).join('|')}> [args...]`);
+  process.exit(2);
 }
-
+const spki = (pem) => crypto.createHash('sha256')
+  .update(new crypto.X509Certificate(fs.readFileSync(pem)).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+export async function launchChrome({ extraArgs = [], replay = null, fallbackExe = false, gpuArgs } = {}) {
+  const base = gpuArgs || (process.env.SWGL
+    ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+    : ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']);
+  const rep = replay ? [
+    `--host-resolver-rules=MAP *:443 127.0.0.1:${replay[0]}, EXCLUDE 127.0.0.1`,
+    `--ignore-certificate-errors-spki-list=${spki(replay[1])}`,
+  ] : [];
+  return (await loadChromium()).launch({
+    executablePath: fallbackExe && !fs.existsSync(CHROME_EXE) ? undefined : CHROME_EXE, args: [...base, ...rep, ...extraArgs],
+  });
+}
+export async function runBrowser(opts, fn) {
+  const browser = await launchChrome(opts);
+  try {
+    return await fn(browser);
+  } finally {
+    await browser.close();
+  }
+}
 export async function throttle(cdp, on = true, { latency = 60, down = 9e6, up = 1.5e6, cpu = 4 } = {}) {
-  const net = on
+  await cdp.send('Network.emulateNetworkConditions', on
     ? { offline: false, latency, downloadThroughput: down / 8, uploadThroughput: up / 8 }
-    : { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 };
-  await cdp.send('Network.emulateNetworkConditions', net);
+    : { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: on ? cpu : 1 });
 }
-
 export async function openPhone(browser, { sw = 'block', colorScheme, geo, permissions, at, ext, connection } = {}) {
   const ctx = await browser.newContext({
-    ...PHONE, serviceWorkers: sw,
-    ...(colorScheme ? { colorScheme } : {}),
-    ...(geo ? { geolocation: geo } : {}),
-    ...(permissions ? { permissions } : {}),
+    ...PHONE, serviceWorkers: sw, ...(colorScheme ? { colorScheme } : {}),
+    ...(geo ? { geolocation: geo } : {}), ...(permissions ? { permissions } : {}),
   });
   await ctx.addInitScript(({ at, ext, connection }) => {
     try {
@@ -80,31 +92,46 @@ export async function openPhone(browser, { sw = 'block', colorScheme, geo, permi
       if (at) localStorage.setItem('lastLocation', JSON.stringify(at));
       if (ext) localStorage.setItem('app-extensions', JSON.stringify({ v: 1, on: ext }));
     } catch {}
-    if (connection) {
-      Object.defineProperty(navigator, 'connection', {
-        configurable: true, value: { ...connection, addEventListener() {} },
-      });
-    }
+    if (connection) Object.defineProperty(navigator, 'connection', { configurable: true, value: { ...connection, addEventListener() {} } });
   }, { at: at || null, ext: ext || null, connection: connection || null });
   return ctx;
 }
-
 export async function openPage(
   browser,
-  { route, routeOrigin, init, doThrottle = false, net, network = true, ...phoneOpts } = {},
+  { route, routeOrigin, init, doThrottle = false, net, network = true, longTasks, goto, waitUntil = 'load', mapWait, ...phoneOpts } = {},
 ) {
   const ctx = await openPhone(browser, phoneOpts);
   if (route) await ctx.route(routeOrigin ? (u) => !u.href.startsWith(routeOrigin) : () => true, route);
+  if (longTasks) {
+    await ctx.addInitScript((buffered) => {
+      window.__lt = [];
+      new PerformanceObserver((l) => {
+        for (const e of l.getEntries()) window.__lt.push([e.startTime, e.duration]);
+      }).observe({ type: 'longtask', buffered });
+    }, longTasks === 'buffered');
+  }
   if (init) await ctx.addInitScript(init[0], init[1]);
-  const page = await ctx.newPage();
-  const cdp = (page.__cdp = await ctx.newCDPSession(page));
+  const page = await ctx.newPage(), cdp = (page.__cdp = await ctx.newCDPSession(page)), errors = [];
   if (network) await cdp.send('Network.enable');
   if (doThrottle) await throttle(cdp, true, net);
-  const errors = [];
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
+  if (goto) await page.goto(goto, { waitUntil, timeout: 120000 });
+  if (mapWait) await waitMap(page, mapWait === true ? {} : mapWait);
   return { ctx, page, cdp, errors };
 }
-
+export function trackNet(cdp, onFinish) {
+  const urls = new Map();
+  cdp.on('Network.requestWillBeSent', (e) => urls.set(e.requestId, [e.request.url, e.timestamp]));
+  cdp.on('Network.loadingFinished', (e) => {
+    const u = urls.get(e.requestId);
+    if (u) onFinish(u[0], e.encodedDataLength, (e.timestamp - u[1]) * 1000);
+  });
+}
+export async function reqInfo(r) {
+  const res = await r.response().catch(() => null), sz = await r.sizes().catch(() => null);
+  const bytes = sz ? sz.responseBodySize + sz.responseHeadersSize : 0;
+  return { res, sz, bytes, zero: !!sz && sz.responseBodySize === 0 && sz.responseHeadersSize === 0, sw: !!res?.fromServiceWorker() };
+}
 export function makeRouteReplay(cacheDir, { abortRe = null, nonGet = 'continue' } = {}) {
   const dir = cacheDir.replace(/\/?$/, '/');
   fs.mkdirSync(dir, { recursive: true });
@@ -112,120 +139,113 @@ export function makeRouteReplay(cacheDir, { abortRe = null, nonGet = 'continue' 
     const req = route.request();
     if (req.method() !== 'GET') return nonGet === 'abort' ? route.abort() : route.continue();
     if (abortRe?.test(req.url())) return route.abort();
-    const k = dir + sha1(req.url());
-    if (fs.existsSync(k + '.json')) {
-      const m = JSON.parse(fs.readFileSync(k + '.json'));
-      return route.fulfill({ status: m.status, headers: m.headers, body: fs.readFileSync(k + '.bin') });
-    }
+    const k = dir + sha1(req.url()), m = cacheRead(k);
+    if (m) return route.fulfill({ status: m.status, headers: m.headers, body: fs.readFileSync(k + '.bin') });
     try {
-      const r = await route.fetch();
-      const h = { ...r.headers() };
-      for (const n of ['content-encoding', 'content-length', 'transfer-encoding']) delete h[n];
-      const body = await r.body();
-      fs.writeFileSync(k + '.bin', body);
-      fs.writeFileSync(k + '.json', JSON.stringify({ url: req.url(), status: r.status(), headers: h }));
+      const r = await route.fetch(), h = stripHeaders(r.headers()), body = await r.body();
+      cacheWrite(k, { url: req.url(), status: r.status(), headers: h }, body);
       return route.fulfill({ status: r.status(), headers: h, body });
     } catch {
       return route.abort();
     }
   };
 }
-
 export async function startGzReplay(cacheDir) {
   const dir = cacheDir.replace(/\/?$/, '/');
   const isText = (m) => m.status === 200 && /text|javascript|json|css/.test(m.headers['content-type'] || '');
   const server = http.createServer((req, res) => {
-    const k = dir + req.url.slice(1).replace(/[^0-9a-f]/g, '');
-    if (!fs.existsSync(k + '.json')) {
-      res.writeHead(404);
-      return res.end();
-    }
-    const m = JSON.parse(fs.readFileSync(k + '.json'));
+    const k = dir + req.url.slice(1).replace(/[^0-9a-f]/g, ''), m = cacheRead(k);
+    if (!m) return res.writeHead(404).end();
     const body = zlib.gzipSync(fs.readFileSync(k + '.bin'), { level: 6 });
     res.writeHead(200, {
       'Content-Type': m.headers['content-type'], 'Content-Encoding': 'gzip',
       'Content-Length': body.length, 'Cache-Control': 'max-age=86400', 'Access-Control-Allow-Origin': '*',
-    });
-    res.end(body);
+    }).end(body);
   }).listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   const gzUrl = `http://127.0.0.1:${server.address().port}/`;
   async function attach(cdp, { blockKante = false } = {}) {
     await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
     cdp.on('Fetch.requestPaused', async (e) => {
-      const h = sha1(e.request.url);
-      const k = dir + h;
+      const h = sha1(e.request.url), k = dir + h, m = e.request.method === 'GET' ? cacheRead(k) : null;
       try {
-        if (e.request.method === 'GET' && fs.existsSync(k + '.json')) {
-          const m = JSON.parse(fs.readFileSync(k + '.json'));
-          if (isText(m)) {
-            await cdp.send('Fetch.continueRequest', { requestId: e.requestId, url: gzUrl + h });
-            return;
-          }
-          const hs = Object.entries(m.headers)
-            .filter(([n]) => !/^(content-encoding|content-length|transfer-encoding)$/i.test(n))
-            .map(([name, value]) => ({ name, value: String(value) }));
+        if (m) {
+          if (isText(m)) return await cdp.send('Fetch.continueRequest', { requestId: e.requestId, url: gzUrl + h });
+          const hs = Object.entries(stripHeaders(m.headers)).map(([name, value]) => ({ name, value: String(value) }));
           await cdp.send('Fetch.fulfillRequest', {
-            requestId: e.requestId, responseCode: m.status, responseHeaders: hs,
-            body: fs.readFileSync(k + '.bin').toString('base64'),
+            requestId: e.requestId, responseCode: m.status, responseHeaders: hs, body: fs.readFileSync(k + '.bin').toString('base64'),
           });
         } else if (blockKante && /kante/.test(e.request.url)) {
           await cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'ConnectionRefused' });
-        } else {
-          await cdp.send('Fetch.continueRequest', { requestId: e.requestId });
-        }
+        } else await cdp.send('Fetch.continueRequest', { requestId: e.requestId });
       } catch {}
     });
   }
   return { attach, close: () => server.close() };
 }
-
 export function printProfile(name, profile, { outFile, showTotal = false } = {}) {
   if (outFile) fs.writeFileSync(outFile, JSON.stringify(profile));
-  const byId = new Map(profile.nodes.map((n) => [n.id, n]));
-  const parent = new Map();
-  const self = new Map();
-  const total = new Map();
-  for (const n of profile.nodes) {
-    for (const c of n.children || []) parent.set(c, n.id);
-  }
-  const key = (n) => {
-    const fn = n.callFrame.functionName || '(anon)';
-    return `${fn} ${n.callFrame.url.replace(/^.*\//, '')}:${n.callFrame.lineNumber}`;
-  };
+  const byId = new Map(profile.nodes.map((n) => [n.id, n])), parent = new Map(), self = new Map(), total = new Map();
+  for (const n of profile.nodes) for (const c of n.children || []) parent.set(c, n.id);
+  const key = (n) => `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.replace(/^.*\//, '')}:${n.callFrame.lineNumber}`;
   profile.samples.forEach((id, i) => {
-    const dt = profile.timeDeltas[i] / 1000;
-    const sk = key(byId.get(id));
+    const dt = profile.timeDeltas[i] / 1000, sk = key(byId.get(id));
     self.set(sk, (self.get(sk) || 0) + dt);
     if (!showTotal) return;
     const seen = new Set();
     for (let x = id; x != null; x = parent.get(x)) {
       const k = key(byId.get(x));
-      if (!seen.has(k)) {
-        seen.add(k);
-        total.set(k, (total.get(k) || 0) + dt);
-      }
+      if (!seen.has(k) && seen.add(k)) total.set(k, (total.get(k) || 0) + dt);
     }
   });
-  const top = (m, n) =>
-    [...m]
-      .filter(([k]) => !showTotal || !/^\((idle|program|root|garbage collector)\)/.test(k))
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, n);
-  console.log(`--- ${name}: self ms`);
-  for (const [k, t] of top(self, 25)) console.log(String(Math.round(t)).padStart(7), k);
-  if (showTotal) {
-    console.log(`--- ${name}: total ms`);
-    for (const [k, t] of top(total, 40)) console.log(String(Math.round(t)).padStart(7), k);
-  }
+  const dump = (label, m, n) => {
+    console.log(`--- ${name}: ${label} ms`);
+    for (const [k, t] of [...m].filter(([k]) => !showTotal || !/^\((idle|program|root|garbage collector)\)/.test(k))
+      .sort((a, b) => b[1] - a[1]).slice(0, n)) console.log(String(Math.round(t)).padStart(7), k);
+  };
+  dump('self', self, 25);
+  if (showTotal) dump('total', total, 40);
 }
-
-export function waitMap(page, { style = false, tiles = false, layers = false, timeout = 120000, polling = 50 } = {}) {
-  return page.waitForFunction(({ style, tiles, layers }) => {
+export async function withProfile(cdp, on, name, { interval = 200, ...opts }, fn) {
+  if (!on) return fn();
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.setSamplingInterval', { interval });
+  await cdp.send('Profiler.start');
+  const r = await fn();
+  printProfile(name, (await cdp.send('Profiler.stop')).profile, opts);
+  return r;
+}
+export const jump = (page, o) => page.evaluate((x) => window.map.jumpTo(x), o);
+export const waitMap = (page, { style = false, tiles = false, layers = false, timeout = 120000, polling = 50 } = {}) =>
+  page.waitForFunction(({ style, tiles, layers }) => {
     const m = window.map;
     if (!m || typeof m.loaded !== 'function' || !m.loaded()) return false;
     if (style && (typeof m.isStyleLoaded !== 'function' || !m.isStyleLoaded())) return false;
     if (layers && m.getStyle().layers.length <= 5) return false;
     return !tiles || m.areTilesLoaded();
   }, { style, tiles, layers }, { timeout, polling });
+export const waitTiles = (page, timeout = 60000) =>
+  page.waitForFunction(() => window.map.areTilesLoaded(), null, { timeout, polling: 100 }).catch(() => {});
+export async function timeWait(page, setup, pred, { arg, delay = 0, polling = 20, timeout = 60000 } = {}) {
+  const t0 = await page.evaluate(setup, arg);
+  if (delay) await page.waitForTimeout(delay);
+  return page.waitForFunction(pred, arg, { polling, timeout })
+    .then(() => page.evaluate((t) => Math.round(performance.now() - t), t0)).catch(() => -1);
 }
+export async function planBernThun(page, sel) {
+  await page.evaluate(() => {
+    window.map.jumpTo({ center: [7.4372, 46.9483], zoom: 16 });
+    window.showDestinationJourney({ title: 'Thun', lngLat: [7.6297, 46.7548] });
+  });
+  for (let i = 0; i < 120 && !(await page.$(sel)); i++) {
+    const row = await page.$('.jrow');
+    if (row && i % 10 === 5) await row.click().catch(() => {});
+    await page.waitForTimeout(500);
+  }
+  await page.waitForSelector(sel, { timeout: 5000, state: 'attached' });
+}
+export const rafStats = (frames, ms) => ({
+  p50: r1(pct(frames, 0.5)), p90: r0(pct(frames, 0.9)) ?? 0, p95: r1(pct(frames, 0.95)),
+  max: r0(Math.max(0, ...frames)), jank: frames.filter((x) => x > 33).length,
+  frames: frames.length, fps: ms ? r0(frames.length / (ms / 1000)) : 0,
+});

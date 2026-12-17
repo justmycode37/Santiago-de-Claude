@@ -3,47 +3,34 @@
 //     [--live] [--fast] [--throttle] [--key ms] [--prof] [--json out.json]
 import fs from 'node:fs';
 import os from 'node:os';
-import { cli, launchChrome, med, openPage, pct, printProfile, r0, sha1, wait, waitMap } from './pw.mjs';
+import {
+  cacheRead, cacheWrite, cli, distM, errLine, jump, med, openPage, pct,
+  printProfile, r0, rafStats, runBrowser, sha1, stripHeaders, wait, waitTiles, withProfile,
+} from './pw.mjs';
 
-const { args, has, opt } = cli();
-const url = args[0] || 'http://127.0.0.1:8130/';
-const runs = Number(args[1]) || 3;
-const live = has('--live');
-const fast = has('--fast');
-const throttle = has('--throttle');
-const prof = has('--prof');
-const only = opt('--only', 'search,journey,map').split(',');
-const jsonOut = opt('--json');
-const KEY_MS = Number(opt('--key', 90));
+const { args, has, opt } = cli(), url = args[0] || 'http://127.0.0.1:8130/', runs = Number(args[1]) || 3;
+const live = has('--live'), fast = has('--fast'), throttle = has('--throttle'), prof = has('--prof');
+const only = opt('--only', 'search,journey,map').split(','), jsonOut = opt('--json'), KEY_MS = Number(opt('--key', 90));
 const CACHE = (process.env.REPLAY_DIR || `${os.homedir()}/perf-bench/replay-interaction/`).replace(/\/?$/, '/');
-const QUERIES = process.env.QUERIES
-  ? process.env.QUERIES.split(',')
+const QUERIES = process.env.QUERIES ? process.env.QUERIES.split(',')
   : ['Bern', 'Zürich HB', 'Kramgasse 49', 'restaurant', 'Migros', 'Wankdorf', 'apotheke', 'Bümpliz Nord'];
-const JOURNEYS = [
-  ['Bern', 'Zürich HB'], ['Bern Bahnhof', 'Bern Wankdorf'], ['Bern Zytglogge', 'Bern Brunnadern'], ['Bern', 'Lausanne'],
-];
+const JOURNEYS = [['Bern', 'Zürich HB'], ['Bern Bahnhof', 'Bern Wankdorf'], ['Bern Zytglogge', 'Bern Brunnadern'], ['Bern', 'Lausanne']];
 const BOARDS = [
   ['Bern Bahnhof', [7.4391, 46.9490]], ['Bern Bahnhof bus', [7.4383, 46.9474]],
   ['Bern Zytglogge', [7.4475, 46.9479]], ['Bern Wankdorf Bahnhof', [7.4660, 46.9677]],
 ];
-const FOLLOW_FROM = [7.4475, 46.9479];
-const FOLLOW_TO = 'Bern Brunnadern';
-const FIXES = 60;
-const FIX_M = 8;
-const FOLLOW_CLOCK = '2026-12-08T17:30';
+const FOLLOW_FROM = [7.4475, 46.9479], FOLLOW_TO = 'Bern Brunnadern', FIXES = 60, FIX_M = 8, FOLLOW_CLOCK = '2026-12-08T17:30';
 const METRICS = ['ScriptDuration', 'TaskDuration', 'LayoutDuration', 'RecalcStyleDuration'];
 
 fs.mkdirSync(CACHE, { recursive: true });
-const index = new Map();
+const index = new Map(), TIMED = /\/(Plan|PlanWalk|Vehicles|Due|GetTrip)$/;
 for (const f of fs.readdirSync(CACHE)) {
   if (!f.endsWith('.json')) continue;
   const m = JSON.parse(fs.readFileSync(CACHE + f));
   if (m.body64) index.set(m.url, [...(index.get(m.url) || []), { key: f.slice(0, -5), body: Buffer.from(m.body64, 'base64') }]);
 }
-const TIMED = /\/(Plan|PlanWalk|Vehicles|Due|GetTrip)$/;
 function nearest(u, body) {
-  let best = null;
-  let bestD = Infinity;
+  let best = null, bestD = Infinity;
   for (const c of index.get(u) || []) {
     if (c.body.length !== body.length) continue;
     let d = 0;
@@ -57,31 +44,21 @@ function nearest(u, body) {
 }
 
 async function replay(route) {
-  const req = route.request();
-  const u = req.url();
+  const req = route.request(), u = req.url();
   if (/StreamVehicles/.test(u) || req.method() === 'OPTIONS') return route.continue();
   const body = req.postDataBuffer() || Buffer.alloc(0);
   let k = sha1(`${req.method()} ${u} ${sha1(body)}`);
-  if (!fs.existsSync(CACHE + k + '.json') && req.method() === 'POST' && TIMED.test(u)) k = nearest(u, body) || k;
-  if (fs.existsSync(CACHE + k + '.json')) {
-    const m = JSON.parse(fs.readFileSync(CACHE + k + '.json'));
-    if (!fast) await wait(m.ms);
-    const op = m.failed
-      ? route.abort()
-      : route.fulfill({ status: m.status, headers: m.headers, body: fs.readFileSync(CACHE + k + '.bin') });
-    return op.catch(() => {});
+  if (!cacheRead(CACHE + k) && req.method() === 'POST' && TIMED.test(u)) k = nearest(u, body) || k;
+  const hit = cacheRead(CACHE + k);
+  if (hit) {
+    if (!fast) await wait(hit.ms);
+    return (hit.failed ? route.abort() : route.fulfill({ status: hit.status, headers: hit.headers, body: fs.readFileSync(CACHE + k + '.bin') }))
+      .catch(() => {});
   }
-  const t0 = Date.now();
-  const postMeta = req.method() === 'POST' ? { body64: body.toString('base64') } : {};
-  const save = (meta, bin) => {
-    fs.writeFileSync(CACHE + k + '.bin', bin);
-    fs.writeFileSync(CACHE + k + '.json', JSON.stringify({ url: u, method: req.method(), ms: Date.now() - t0, ...postMeta, ...meta }));
-  };
+  const t0 = Date.now(), postMeta = req.method() === 'POST' ? { body64: body.toString('base64') } : {};
+  const save = (meta, bin) => cacheWrite(CACHE + k, { url: u, method: req.method(), ms: Date.now() - t0, ...postMeta, ...meta }, bin);
   try {
-    const r = await route.fetch({ timeout: 8000 });
-    const b = await r.body();
-    const h = { ...r.headers() };
-    for (const n of ['content-encoding', 'content-length', 'transfer-encoding']) delete h[n];
+    const r = await route.fetch({ timeout: 8000 }), b = await r.body(), h = stripHeaders(r.headers());
     save({ status: r.status(), headers: h }, b);
     if (req.method() === 'POST') index.set(u, [...(index.get(u) || []), { key: k, body }]);
     return route.fulfill({ status: r.status(), headers: h, body: b }).catch(() => {});
@@ -92,54 +69,54 @@ async function replay(route) {
 }
 
 function probe() {
-  const P = (window.__perf = { long: [], events: [], frames: [], mut: [], framing: false });
+  const P = (window.__perf = {
+    long: [], events: [], frames: [], mut: [], framing: false,
+    lt: (t0) => P.long.filter(([t]) => t >= t0).map(([, d]) => d),
+    ev: (a, b = Infinity) => P.events.filter(([t]) => t >= a && t <= b).reduce((m, [, d]) => Math.max(m, d), 0),
+  });
   performance.setResourceTimingBufferSize(100000);
-  addEventListener('keydown', () => { P.keyAt = performance.now(); }, true);
-  addEventListener('touchstart', () => { P.tap = performance.now(); }, true);
-  addEventListener('pointerdown', () => { P.tap = performance.now(); }, true);
+  addEventListener('keydown', () => (P.keyAt = performance.now()), true);
+  for (const ev of ['touchstart', 'pointerdown']) addEventListener(ev, () => (P.tap = performance.now()), true);
   addEventListener('unhandledrejection', (e) => console.log('UNHANDLED', String(e.reason?.stack || e.reason).slice(0, 300)));
-  try {
-    new PerformanceObserver((l) => {
-      for (const e of l.getEntries()) P.long.push([e.startTime, e.duration]);
-    }).observe({ type: 'longtask', buffered: true });
-  } catch {}
-  try {
-    new PerformanceObserver((l) => {
-      for (const e of l.getEntries()) P.events.push([e.startTime, e.duration, e.name]);
-    }).observe({ type: 'event', durationThreshold: 16, buffered: true });
-  } catch {}
+  const obs = (type, opts, fn) => {
+    try {
+      new PerformanceObserver((l) => {
+        for (const e of l.getEntries()) fn(e);
+      }).observe({ type, buffered: true, ...opts });
+    } catch {}
+  };
+  obs('longtask', {}, (e) => P.long.push([e.startTime, e.duration]));
+  obs('event', { durationThreshold: 16 }, (e) => P.events.push([e.startTime, e.duration, e.name]));
   let last = 0;
   const tick = (t) => {
     if (P.framing) {
       if (last) P.frames.push(t - last);
       last = t;
-    } else {
-      last = 0;
-    }
+    } else last = 0;
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
   addEventListener('DOMContentLoaded', () => {
     const list = document.getElementById('results');
-    if (list) {
-      new MutationObserver(() => P.mut.push([
-        performance.now(), list.querySelectorAll('li[role=option]:not(.on-map)').length,
-        list.classList.contains('open'), /Searching/.test(list.textContent || ''),
-      ])).observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-    }
+    if (list) new MutationObserver(() => P.mut.push([
+      performance.now(), list.querySelectorAll('li[role=option]:not(.on-map)').length,
+      list.classList.contains('open'), /Searching/.test(list.textContent || ''),
+    ])).observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   });
 }
 
-async function metrics(page) {
-  const { metrics: m } = await page.__cdp.send('Performance.getMetrics');
-  return Object.fromEntries(m.filter((x) => METRICS.includes(x.name)).map((x) => [x.name, x.value * 1000]));
-}
+const metrics = async (page) => Object.fromEntries(
+  (await page.__cdp.send('Performance.getMetrics')).metrics.filter((x) => METRICS.includes(x.name)).map((x) => [x.name, x.value * 1000]),
+);
 const since = (a, b) => Object.fromEntries(METRICS.map((k) => [k.replace('Duration', ''), b[k] - a[k]]));
+const timedMetrics = async (page, fn) => {
+  const m0 = await metrics(page), val = await fn();
+  return [val, since(m0, await metrics(page))];
+};
 
 async function newPage(browser) {
   const geoOpts = only.includes('follow')
-    ? { geo: { latitude: FOLLOW_FROM[1], longitude: FOLLOW_FROM[0], accuracy: 8 }, permissions: ['geolocation'] }
-    : {};
+    ? { geo: { latitude: FOLLOW_FROM[1], longitude: FOLLOW_FROM[0], accuracy: 8 }, permissions: ['geolocation'] } : {};
   const { ctx, page, cdp, errors } = await openPage(browser, {
     ...geoOpts, ...(live ? {} : { route: replay, routeOrigin: 'http://127.0.0.1' }), init: [probe], network: false,
   });
@@ -157,14 +134,13 @@ async function newPage(browser) {
   page.on('requestfailed', done);
   if (process.env.DEBUG) {
     page.on('requestfailed', (r) => console.log('  failed:', r.method(), r.url().slice(0, 120), r.failure()?.errorText));
-    await page.addInitScript(() => { window.__debug = true; });
+    await page.addInitScript(() => (window.__debug = true));
     page.on('console', (m) => console.log('  page:', m.text().slice(0, 400)));
   }
   if (throttle) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  const at = only.includes('follow') ? `${url.includes('?') ? '&' : '?'}clock=${FOLLOW_CLOCK}` : '';
-  await page.goto(url + at, { waitUntil: 'load', timeout: 120000 });
-  await waitMap(page, { style: true, polling: 100 });
-  await page.waitForFunction(() => window.map.areTilesLoaded(), null, { timeout: 60000, polling: 100 }).catch(() => {});
+  await page.goto(url + (only.includes('follow') ? `${url.includes('?') ? '&' : '?'}clock=${FOLLOW_CLOCK}` : ''), { waitUntil: 'load', timeout: 120000 });
+  await page.waitForFunction(() => window.map?.loaded?.() && window.map?.isStyleLoaded?.(), null, { timeout: 120000, polling: 100 });
+  await waitTiles(page);
   await page.waitForTimeout(1500);
   return { ctx, page, errors };
 }
@@ -174,9 +150,7 @@ async function typeSearch(page, field, text) {
   await page.click(sel);
   await page.fill(sel, '');
   await page.waitForTimeout(300);
-  const tStart = await page.evaluate(() => performance.now());
-  const wall0 = Date.now();
-  const nReq = page.__reqs.length;
+  const tStart = await page.evaluate(() => performance.now()), wall0 = Date.now(), nReq = page.__reqs.length;
   for (const ch of text.slice(0, -1)) {
     await page.keyboard.type(ch);
     await page.waitForTimeout(KEY_MS);
@@ -184,27 +158,19 @@ async function typeSearch(page, field, text) {
   await page.keyboard.type(text.slice(-1));
   const tKey = await page.evaluate(() => (window.__perf.lastKey = window.__perf.keyAt));
   await page.waitForFunction(() => {
-    const P = window.__perf;
-    const m = P.mut.at(-1);
-    const now = performance.now();
+    const P = window.__perf, m = P.mut.at(-1), now = performance.now();
     return (m && m[0] >= P.lastKey && now - m[0] > 1500 && !m[3]) || now - P.lastKey > 8000;
   }, null, { polling: 50, timeout: 20000 });
   const res = await page.evaluate(([tStart, tKey]) => {
-    const P = window.__perf;
-    const after = P.mut.filter(([t]) => t >= tKey);
-    const first = after.find(([, rows, open, busy]) => rows > 0 && open && !busy);
-    const lastM = after.at(-1);
+    const P = window.__perf, after = P.mut.filter(([t]) => t >= tKey);
+    const first = after.find(([, rows, open, busy]) => rows > 0 && open && !busy), lastM = after.at(-1);
     return {
       first: first ? first[0] - tKey : null, final: lastM ? lastM[0] - tKey : null, rows: lastM ? lastM[1] : 0,
-      long: P.long.filter(([t]) => t >= tStart).map(([, d]) => d),
-      maxEvent: P.events.filter(([t]) => t >= tStart && t <= tKey + 3000).reduce((m, [, d]) => Math.max(m, d), 0),
-      keyWall: performance.timeOrigin + tKey,
+      long: P.lt(tStart), maxEvent: P.ev(tStart, tKey + 3000), keyWall: performance.timeOrigin + tKey,
     };
   }, [tStart, tKey]);
-  const reqs = page.__reqs.slice(nReq).filter((x) => x.t0 >= wall0);
-  const count = (sv) => reqs.filter((x) => x.sv === sv).length;
-  const utf = Buffer.from(text);
-  const q = Buffer.concat([Buffer.from([0x0a, utf.length]), utf]);
+  const reqs = page.__reqs.slice(nReq).filter((x) => x.t0 >= wall0), count = (sv) => reqs.filter((x) => x.sv === sv).length;
+  const utf = Buffer.from(text), q = Buffer.concat([Buffer.from([0x0a, utf.length]), utf]);
   const own = reqs.find((x) => x.sv === 'engine' && x.body?.indexOf(q) >= 0 && x.t1);
   return {
     ...res, engine: own ? Math.max(0, own.t1 - res.keyWall) : null,
@@ -225,16 +191,13 @@ async function searchPhase(page) {
 async function journeyPhase(page) {
   const out = [];
   for (const [a, b] of JOURNEYS) {
-    await page.evaluate(() => {
-      if (!document.body.classList.contains('plan-open')) document.getElementById('tripBtn').click();
-    });
+    await page.evaluate(() => { if (!document.body.classList.contains('plan-open')) document.getElementById('tripBtn').click(); });
     await typeSearch(page, 'from', a);
     await pickFirst(page);
     await page.waitForTimeout(800);
     await typeSearch(page, 'to', b);
-    await page.evaluate(() => {
-      const P = window.__perf;
-      const src = window.map.getSource('route');
+    const t0 = await page.evaluate(() => {
+      const P = window.__perf, src = window.map.getSource('route');
       P.routeSets = [];
       if (src && !src.__wrapped) {
         const set = src.setData.bind(src);
@@ -244,12 +207,11 @@ async function journeyPhase(page) {
         };
         src.__wrapped = true;
       }
+      return performance.now();
     });
-    const t0 = await page.evaluate(() => performance.now());
     await pickFirst(page);
     const shown = await page.waitForFunction(
-      () => /\d/.test(document.getElementById('jDep').textContent || '')
-        || /No public|could not|isn't available/.test(document.body.textContent || ''),
+      () => /\d/.test(document.getElementById('jDep').textContent || '') || /No public|could not|isn't available/.test(document.body.textContent || ''),
       null, { polling: 16, timeout: 30000 },
     ).then(() => page.evaluate(() => performance.now())).catch(() => null);
     await page.waitForFunction(
@@ -257,14 +219,11 @@ async function journeyPhase(page) {
       null, { polling: 100, timeout: 30000 },
     ).catch(() => {});
     const r = await page.evaluate(([t0, shown]) => {
-      const P = window.__perf;
-      if (P.tap > t0) t0 = P.tap;
-      const s = P.routeSets.filter((t) => t >= t0);
-      const plan = performance.getEntriesByType('resource').find((e) => /Engine\/Plan$/.test(e.name) && e.startTime >= t0);
+      const P = window.__perf, t = P.tap > t0 ? P.tap : t0, s = P.routeSets.filter((x) => x >= t);
+      const plan = performance.getEntriesByType('resource').find((e) => /Engine\/Plan$/.test(e.name) && e.startTime >= t);
       return {
-        shown: shown == null ? null : shown - t0, refined: s.length ? s.at(-1) - t0 : null, draws: s.length,
-        long: P.long.filter(([t]) => t >= t0).map(([, d]) => d),
-        ask: plan ? plan.startTime - t0 : null, answer: plan ? plan.responseEnd - t0 : null,
+        shown: shown == null ? null : shown - t, refined: s.length ? s.at(-1) - t : null, draws: s.length,
+        long: P.lt(t), ask: plan ? plan.startTime - t : null, answer: plan ? plan.responseEnd - t : null,
       };
     }, [t0, shown]);
     out.push({ trip: `${a} → ${b}`, ...r });
@@ -276,8 +235,8 @@ async function journeyPhase(page) {
 
 async function mapPhase(page) {
   const out = {};
-  await page.evaluate(() => window.map.jumpTo({ center: [7.4391, 46.9490], zoom: 15, pitch: 0, bearing: 0 }));
-  await page.waitForFunction(() => window.map.areTilesLoaded(), null, { timeout: 30000, polling: 100 }).catch(() => {});
+  await jump(page, { center: [7.4391, 46.9490], zoom: 15, pitch: 0, bearing: 0 });
+  await waitTiles(page, 30000);
   await page.waitForTimeout(3000);
   const moves = [
     ['pan', [[0.012, 0], [0, 0.008], [-0.012, 0], [0, -0.008]], 1200, 'pan'],
@@ -286,33 +245,22 @@ async function mapPhase(page) {
     ['idle', null, 4000, 'idle'],
   ];
   for (const [name, steps, dur, kind] of moves) {
-    const t0 = await page.evaluate(() => {
-      const P = window.__perf;
-      P.frames = [];
-      P.framing = true;
-      return performance.now();
-    });
-    await page.evaluate(async ([steps, dur, kind]) => {
-      if (kind === 'idle') return new Promise((ok) => setTimeout(ok, dur));
-      for (const s of steps) {
+    const r = await page.evaluate(async ([steps, dur, kind]) => {
+      const P = window.__perf, t0 = performance.now();
+      Object.assign(P, { frames: [], framing: true });
+      if (kind === 'idle') await new Promise((ok) => setTimeout(ok, dur));
+      else for (const s of steps) {
         const opt = kind === 'pan' ? { center: [window.map.getCenter().lng + s[0], window.map.getCenter().lat + s[1]] } : s;
         await new Promise((ok) => {
           window.map.once('moveend', ok);
           window.map.easeTo({ ...opt, duration: dur });
         });
       }
-    }, [steps, dur, kind]);
-    const r = await page.evaluate((t0) => {
-      const P = window.__perf;
       P.framing = false;
-      return { frames: P.frames.slice(), long: P.long.filter(([t]) => t >= t0).map(([, d]) => d), ms: performance.now() - t0 };
-    }, t0);
-    const f = r.frames;
-    out[name] = {
-      p50: r0(pct(f, 0.5) * 10) / 10, p95: r0(pct(f, 0.95) * 10) / 10, max: r0(Math.max(...f)),
-      jank: f.filter((x) => x > 33).length, frames: f.length, fps: r0(f.length / (r.ms / 1000)),
-      long: r.long.length, tbt: Math.round(r.long.reduce((s, d) => s + Math.max(0, d - 50), 0)),
-    };
+      return { frames: P.frames.slice(), long: P.lt(t0), ms: performance.now() - t0 };
+    }, [steps, dur, kind]);
+    const { p50, p95, max, jank, frames, fps } = rafStats(r.frames, r.ms);
+    out[name] = { p50, p95, max, jank, frames, fps, long: r.long.length, tbt: Math.round(r.long.reduce((s, d) => s + Math.max(0, d - 50), 0)) };
   }
   return out;
 }
@@ -322,69 +270,55 @@ async function boardPhase(page) {
   let tapped = 0;
   await page.__cdp.send('Performance.enable');
   for (const [name, center] of BOARDS) {
-    await page.evaluate((c) => window.map.jumpTo({ center: c, zoom: 18.2, pitch: 0, bearing: 0 }), center);
+    await jump(page, { center, zoom: 18.2, pitch: 0, bearing: 0 });
     await page.waitForFunction(
       () => window.map.getLayer('platform-dot') && window.map.queryRenderedFeatures({ layers: ['platform-dot'] }).length > 0,
       null, { timeout: 30000, polling: 100 },
     );
-    await page.waitForFunction(() => window.map.areTilesLoaded(), null, { timeout: 30000, polling: 100 }).catch(() => {});
+    await waitTiles(page, 30000);
     await page.waitForTimeout(500);
     const [dot, other] = await page.evaluate(() => {
-      const m = window.map;
-      const c = m.getContainer();
-      const mid = [c.clientWidth / 2, c.clientHeight / 2];
-      const dots = m.queryRenderedFeatures({ layers: ['platform-dot'] })
-        .map((f) => {
-          const p = m.project(f.geometry.coordinates);
-          return { x: p.x, y: p.y, d: Math.hypot(p.x - mid[0], p.y - mid[1]), id: f.properties.id, i: f.properties.i, ref: f.properties.ref };
-        })
-        .filter((p) => p.x > 30 && p.x < c.clientWidth - 30 && p.y > 200 && p.y < c.clientHeight - 60)
-        .sort((a, b) => a.d - b.d);
+      const m = window.map, c = m.getContainer(), mid = [c.clientWidth / 2, c.clientHeight / 2];
+      const dots = m.queryRenderedFeatures({ layers: ['platform-dot'] }).map((f) => {
+        const p = m.project(f.geometry.coordinates);
+        return { x: p.x, y: p.y, d: Math.hypot(p.x - mid[0], p.y - mid[1]), id: f.properties.id, i: f.properties.i, ref: f.properties.ref };
+      }).filter((p) => p.x > 30 && p.x < c.clientWidth - 30 && p.y > 200 && p.y < c.clientHeight - 60).sort((a, b) => a.d - b.d);
       return [dots[0], dots.find((p) => p.id === dots[0].id && p.i !== dots[0].i && p.y > dots[0].y + 30) || null];
     });
     for (const [pass, at] of [['', dot], [' (again)', dot], [` → ${other?.ref}`, other]]) {
       if (!at) continue;
-      const t0 = await page.evaluate(() => {
-        const P = window.__perf;
-        P.popAt = P.rowsAt = 0;
-        return performance.now();
-      });
       await page.waitForTimeout(Math.max(0, tapped + 600 - Date.now()));
-      const m0 = await metrics(page);
-      const box = await page.evaluate(() => {
+      const [t0, box] = await page.evaluate(() => {
+        window.__perf.popAt = window.__perf.rowsAt = 0;
         const r = window.map.getContainer().getBoundingClientRect();
-        return [r.left, r.top];
+        return [performance.now(), [r.left, r.top]];
       });
-      await page.touchscreen.tap(box[0] + at.x, box[1] + at.y);
-      tapped = Date.now();
-      await page.waitForFunction(() => {
-        const P = window.__perf;
-        const pop = document.querySelector('.pf-pop');
-        if (!pop) return false;
-        if (!P.popAt) P.popAt = performance.now();
-        const note = pop.querySelector('.pf-note');
-        if (note && !/Loading/.test(note.textContent)) {
+      const [, dm] = await timedMetrics(page, async () => {
+        await page.touchscreen.tap(box[0] + at.x, box[1] + at.y);
+        tapped = Date.now();
+        await page.waitForFunction(() => {
+          const P = window.__perf, pop = document.querySelector('.pf-pop');
+          if (!pop) return false;
+          if (!P.popAt) P.popAt = performance.now();
+          const note = pop.querySelector('.pf-note');
+          if (!note || /Loading/.test(note.textContent)) return false;
           P.rowsAt = performance.now();
           return true;
-        }
-        return false;
-      }, null, { polling: 'raf', timeout: 20000 }).catch(() => {});
-      await page.waitForTimeout(300);
-      const m1 = await metrics(page);
+        }, null, { polling: 'raf', timeout: 20000 }).catch(() => {});
+        await page.waitForTimeout(300);
+      });
       const r = await page.evaluate((t0) => {
-        const P = window.__perf;
-        const tap = P.tap > t0 ? P.tap : t0;
+        const P = window.__perf, tap = P.tap > t0 ? P.tap : t0;
         const dep = performance.getEntriesByType('resource').filter((e) => /Engine\/Departures$/.test(e.name) && e.startTime >= tap);
         return {
-          card: P.popAt ? P.popAt - tap : null, rows: P.rowsAt ? P.rowsAt - tap : null,
+          tilted: window.map.getPitch() > 0, card: P.popAt ? P.popAt - tap : null, rows: P.rowsAt ? P.rowsAt - tap : null,
           n: document.querySelectorAll('.pf-pop .pf-list li').length, asks: dep.length,
-          answer: dep.length ? Math.max(...dep.map((e) => e.responseEnd)) - tap : null,
-          long: P.long.filter(([t]) => t >= tap).map(([, d]) => d),
-          maxEvent: P.events.filter(([t]) => t >= tap - 5).reduce((m, [, d]) => Math.max(m, d), 0),
+          answer: dep.length ? Math.max(...dep.map((e) => e.responseEnd)) - tap : null, long: P.lt(tap), maxEvent: P.ev(tap - 5),
         };
       }, t0);
-      if (await page.evaluate(() => window.map.getPitch() > 0)) throw new Error(`${name}${pass}: the tap tilted the map`);
-      out.push({ stop: `${name} ${dot.ref || ''}`.trim() + pass, ...r, ...since(m0, m1) });
+      if (r.tilted) throw new Error(`${name}${pass}: the tap tilted the map`);
+      const { tilted: _, ...stats } = r;
+      out.push({ stop: `${name} ${dot.ref || ''}`.trim() + pass, ...stats, ...dm });
     }
   }
   return out;
@@ -399,23 +333,18 @@ async function followPhase(page) {
   }, FOLLOW_FROM);
   await typeSearch(page, 'to', FOLLOW_TO);
   await page.evaluate(() => {
-    const P = window.__perf;
-    const m = window.map;
-    P.sets = {};
-    P.eases = 0;
-    P.domMut = 0;
-    P.domBy = {};
+    const P = window.__perf, m = window.map;
+    Object.assign(P, { sets: {}, eases: 0, domMut: 0, domBy: {} });
     for (const id of Object.keys(m.getStyle().sources)) {
       const src = m.getSource(id);
-      if (src?.setData && !src.__wrapped) {
-        const set = src.setData.bind(src);
-        src.setData = (d, ...a) => {
-          P.sets[id] = (P.sets[id] || 0) + 1;
-          if (id === 'route') P.routeData = d;
-          return set(d, ...a);
-        };
-        src.__wrapped = true;
-      }
+      if (!src?.setData || src.__wrapped) continue;
+      const set = src.setData.bind(src);
+      src.setData = (d, ...a) => {
+        P.sets[id] = (P.sets[id] || 0) + 1;
+        if (id === 'route') P.routeData = d;
+        return set(d, ...a);
+      };
+      src.__wrapped = true;
     }
     const ease = m.easeTo.bind(m);
     m.easeTo = (...a) => {
@@ -423,10 +352,9 @@ async function followPhase(page) {
       return ease(...a);
     };
     const name = (el) => {
-      if (!el?.closest) el = el?.parentElement;
+      el = el?.closest ? el : el?.parentElement;
       if (!el) return '?';
-      const up = el.closest('[id]');
-      const cls = String(el.className?.baseVal ?? el.className).split(' ')[0];
+      const up = el.closest('[id]'), cls = String(el.className?.baseVal ?? el.className).split(' ')[0];
       return (el.id ? '#' + el.id : '.' + cls) + (up && up !== el ? ' in #' + up.id : '');
     };
     new MutationObserver((l) => {
@@ -446,18 +374,12 @@ async function followPhase(page) {
   }
   await page.locator('.pill-btn.start').first().tap();
   await page.waitForTimeout(3000);
-  const path = await page.evaluate(() =>
-    (window.__perf.routeData?.features || [])
-      .filter((f) => f.geometry.type === 'LineString' && (f.properties.kind === 'walk' || f.properties.kind === 'ride') && !f.properties.done)
-      .sort((a, b) => a.properties.step - b.properties.step)
-      .flatMap((f) => f.geometry.coordinates),
-  );
-  const R = 6371000;
-  const rad = Math.PI / 180;
-  const dist = (a, b) => R * Math.hypot((b[0] - a[0]) * rad * Math.cos(a[1] * rad), (b[1] - a[1]) * rad);
+  const path = await page.evaluate(() => (window.__perf.routeData?.features || [])
+    .filter((f) => f.geometry.type === 'LineString' && (f.properties.kind === 'walk' || f.properties.kind === 'ride') && !f.properties.done)
+    .sort((a, b) => a.properties.step - b.properties.step).flatMap((f) => f.geometry.coordinates));
   const fixes = [];
   for (let k = 0, at = 0, next = 0; k < path.length - 1 && fixes.length < FIXES; k++) {
-    const d = dist(path[k], path[k + 1]);
+    const d = distM(path[k], path[k + 1]);
     while (next <= at + d && fixes.length < FIXES) {
       const f = d ? (next - at) / d : 0;
       fixes.push([path[k][0] + (path[k + 1][0] - path[k][0]) * f, path[k][1] + (path[k + 1][1] - path[k][1]) * f]);
@@ -467,7 +389,7 @@ async function followPhase(page) {
   }
   await page.__cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const out = {};
-  const runsFollow = [
+  for (const [name, run] of [
     ['fixes', async () => {
       for (const [lng, lat] of fixes) {
         await ctx.setGeolocation({ latitude: lat, longitude: lng, accuracy: 6 });
@@ -475,25 +397,16 @@ async function followPhase(page) {
       }
     }],
     ['no fixes', () => page.waitForTimeout(20000)],
-  ];
-  for (const [name, run] of runsFollow) {
+  ]) {
     const t0 = await page.evaluate(() => {
-      const P = window.__perf;
-      P.sets = {};
-      P.eases = 0;
-      P.domMut = 0;
-      P.domBy = {};
-      P.frames = [];
-      P.framing = true;
+      Object.assign(window.__perf, { sets: {}, eases: 0, domMut: 0, domBy: {}, frames: [], framing: true });
       return performance.now();
     });
     if (prof) {
       await page.__cdp.send('Profiler.stop');
       await page.__cdp.send('Profiler.start');
     }
-    const m0 = await metrics(page);
-    await run();
-    const m1 = await metrics(page);
+    const [, dm] = await timedMetrics(page, run);
     if (prof) {
       const pn = `follow-${name.replace(' ', '-')}`;
       printProfile(pn, (await page.__cdp.send('Profiler.stop')).profile, { outFile: `/tmp/interaction-${pn}.cpuprofile`, showTotal: true });
@@ -503,12 +416,11 @@ async function followPhase(page) {
       const P = window.__perf;
       P.framing = false;
       return {
-        ms: performance.now() - t0, long: P.long.filter(([t]) => t >= t0).map(([, d]) => d),
-        sets: { ...P.sets }, eases: P.eases, dom: P.domMut,
+        ms: performance.now() - t0, long: P.lt(t0), sets: { ...P.sets }, eases: P.eases, dom: P.domMut,
         domBy: Object.entries(P.domBy).sort((a, b) => b[1] - a[1]).slice(0, 12), frames: P.frames.slice(),
       };
     }, t0);
-    const perSec = Object.fromEntries(Object.entries(since(m0, m1)).map(([k, v]) => [`${k}/s`, v / (r.ms / 1000)]));
+    const perSec = Object.fromEntries(Object.entries(dm).map(([k, v]) => [`${k}/s`, v / (r.ms / 1000)]));
     out[name] = {
       n: name === 'fixes' ? fixes.length : 20, ...perSec, long: r.long, maxLong: Math.max(0, ...r.long),
       sets: r.sets, eases: r.eases, dom: r.dom, domBy: r.domBy, p95frame: pct(r.frames, 0.95),
@@ -523,7 +435,7 @@ async function followPhase(page) {
 async function placePhase(page) {
   const out = [];
   await page.__cdp.send('Performance.enable');
-  await page.evaluate(() => window.map.jumpTo({ center: [7.4475, 46.9479], zoom: 15 }));
+  await jump(page, { center: [7.4475, 46.9479], zoom: 15 });
   const cardReady = () => {
     const s = document.querySelector('.psheet.open.card');
     return s && !s.querySelector('.ps-loading');
@@ -533,33 +445,25 @@ async function placePhase(page) {
       window.__perf.tap = 0;
       return performance.now();
     });
-    const m0 = await metrics(page);
-    await act();
-    const at = await page.waitForFunction(done, null, { polling: 'raf', timeout: 20000 })
-      .then(() => page.evaluate(() => performance.now())).catch(() => null);
-    await page.waitForTimeout(500);
-    const m1 = await metrics(page);
+    const [at, dm] = await timedMetrics(page, async () => {
+      await act();
+      const got = await page.waitForFunction(done, null, { polling: 'raf', timeout: 20000 })
+        .then(() => page.evaluate(() => performance.now())).catch(() => null);
+      await page.waitForTimeout(500);
+      return got;
+    });
     const r = await page.evaluate(([t0, at]) => {
-      const P = window.__perf;
-      const from = P.tap > t0 ? P.tap : t0;
-      return {
-        shown: at == null ? null : at - from, long: P.long.filter(([t]) => t >= from).map(([, d]) => d),
-        maxEvent: P.events.filter(([t]) => t >= from - 5).reduce((m, [, d]) => Math.max(m, d), 0),
-      };
+      const P = window.__perf, from = P.tap > t0 ? P.tap : t0;
+      return { shown: at == null ? null : at - from, long: P.lt(from), maxEvent: P.ev(from - 5) };
     }, [t0, at]);
-    out.push({ what: label, ...r, ...since(m0, m1) });
+    out.push({ what: label, ...r, ...dm });
   };
   await typeSearch(page, 'to', 'Migros');
-  await time(
-    'list (Migros + Enter)', () => page.keyboard.press('Enter'),
-    () => document.querySelectorAll('.psheet.open .ps-row').length > 0,
-  );
+  await time('list (Migros + Enter)', () => page.keyboard.press('Enter'), () => document.querySelectorAll('.psheet.open .ps-row').length > 0);
   await page.waitForTimeout(1500);
   const pin = await page.evaluate(() => {
-    const sheet = document.querySelector('.psheet').getBoundingClientRect().top;
-    const form = document.getElementById('q').getBoundingClientRect().bottom;
-    const rs = [...document.querySelectorAll('.place-pin')]
-      .map((el) => el.getBoundingClientRect())
+    const sheet = document.querySelector('.psheet').getBoundingClientRect().top, form = document.getElementById('q').getBoundingClientRect().bottom;
+    const rs = [...document.querySelectorAll('.place-pin')].map((el) => el.getBoundingClientRect())
       .filter((r) => r.width && r.top > form + 10 && r.bottom < sheet - 10 && r.left > 0 && r.right < innerWidth);
     return rs.length ? { x: rs[0].left + rs[0].width / 2, y: rs[0].top + rs[0].height / 2 } : null;
   });
@@ -576,103 +480,77 @@ async function placePhase(page) {
   await page.evaluate(() => document.querySelector('.psheet button[aria-label="Close"]').click());
   await page.waitForTimeout(600);
   await typeSearch(page, 'to', 'Einstein-Haus');
-  await time(
-    'card (Einstein-Haus: its search row)', () => page.locator('#results li[role=option]:not(.on-map)').first().tap(), cardReady,
-  );
+  await time('card (Einstein-Haus: its search row)', () => page.locator('#results li[role=option]:not(.on-map)').first().tap(), cardReady);
   return out;
 }
 
-const browser = await launchChrome();
 const all = [];
 const PHASES = [
   ['search', searchPhase], ['journey', journeyPhase], ['map', mapPhase],
   ['board', boardPhase], ['place', placePhase], ['follow', followPhase],
 ];
-for (let i = 0; i < runs; i++) {
-  const { ctx, page, errors } = await newPage(browser);
-  const res = { run: i };
-  try {
-    for (const [name, fn] of PHASES) {
-      if (!only.includes(name)) continue;
-      if (prof) {
-        await page.__cdp.send('Profiler.enable');
-        await page.__cdp.send('Profiler.setSamplingInterval', { interval: 500 });
-        await page.__cdp.send('Profiler.start');
+await runBrowser({}, async (browser) => {
+  for (let i = 0; i < runs; i++) {
+    const { ctx, page, errors } = await newPage(browser), res = { run: i };
+    try {
+      for (const [name, fn] of PHASES) {
+        if (!only.includes(name)) continue;
+        res[name] = await withProfile(
+          page.__cdp, prof, name, { interval: 500, outFile: `/tmp/interaction-${name}.cpuprofile`, showTotal: true }, () => fn(page),
+        );
       }
-      res[name] = await fn(page);
-      if (prof) {
-        printProfile(name, (await page.__cdp.send('Profiler.stop')).profile, {
-          outFile: `/tmp/interaction-${name}.cpuprofile`, showTotal: true,
-        });
-      }
+    } catch (e) {
+      errors.push(`bench: ${errLine(e)}`);
     }
-  } catch (e) {
-    errors.push(`bench: ${String(e).split('\n')[0]}`);
+    res.errors = errors;
+    all.push(res);
+    console.log(JSON.stringify(res, (k, v) => (k === 'long' ? (Array.isArray(v) ? v.length : v) : typeof v === 'number' ? Math.round(v) : v)));
+    await ctx.close();
   }
-  res.errors = errors;
-  all.push(res);
-  console.log(JSON.stringify(res, (k, v) => (k === 'long' ? (Array.isArray(v) ? v.length : v) : typeof v === 'number' ? Math.round(v) : v)));
-  await ctx.close();
-}
-await browser.close();
+});
 
-function printTable(phase, header, labelW, keyField, cols) {
-  if (!only.includes(phase)) return;
+const M = (fn) => (xs) => r0(med(xs.map(fn))), R = (fn) => (xs) => med(xs.map(fn));
+const col = (c) => {
+  if (Array.isArray(c)) return c;
+  const [expr, spec] = c.split(':'), raw = spec.endsWith('r'), w = Number(raw ? spec.slice(0, -1) : spec);
+  return [w, (raw ? R : M)((x) => (expr === 'long#' ? x.long.length : x[expr]))];
+};
+const fmtSets = (xs) => `  ${xs[0] ? Object.keys(xs[0].sets).map((id) => `${id}:${med(xs.map((x) => x.sets[id] || 0))}`).join(' ') : ''}`.padEnd(9);
+const TABLES = [
+  ['search', `SEARCH (ms after the last key, a key every ${KEY_MS} ms; median)`
+    + '  first  engine   final  rows  maxEvent  long   requests: engine swisstopo photon', 24, 'q',
+    ['first:29', 'engine:7', 'final:7', 'rows:5r', 'maxEvent:9', 'long#:5r', 'nEngine:17r', 'nSwisstopo:9r', 'nPhoton:6r']],
+  ['journey', 'JOURNEY (ms after the tap)                       shown  refined  draws  long  maxLong   ask  answer', 44, 'trip',
+    ['shown:6', 'refined:8', 'draws:6r', 'long#:5r', [8, M((x) => Math.max(0, ...x.long))], 'ask:5', 'answer:7']],
+  ['map', 'MAP (frame ms)        p50    p95    max  jank>33  fps  long  tbt', 16, null,
+    ['p50:6r', 'p95:6r', 'max:6r', 'jank:8r', 'fps:5r', 'long:5r', 'tbt:5r']],
+  ['board', 'BOARD (ms after the tap)                card   rows  n  asks  answer  long  maxEvent  script  layout+style', 36, 'stop',
+    ['card:6', 'rows:6', 'n:2', 'asks:5', 'answer:7', 'long#:5', 'maxEvent:9', 'Script:7', [13, M((x) => x.Layout + x.RecalcStyle)]]],
+  ['place', 'PLACE SHEET (ms after the tap / Enter)          shown  long  maxEvent  script  layout+style', 44, 'what',
+    ['shown:6', 'long#:5', 'maxEvent:9', 'Script:7', [13, M((x) => x.Layout + x.RecalcStyle)]]],
+  ['follow', 'FOLLOW (4x CPU; per second)   script  task  layout+style  long  maxLong  easeTo  setData  dom  p95frame  jank  fps', 28, 'follow',
+    ['Script/s:6', 'Task/s:5', [13, M((x) => x['Layout/s'] + x['RecalcStyle/s'])], 'long#:5', 'maxLong:8', 'eases:7', [9, fmtSets],
+      'dom:5', 'p95frame:9', 'jank:5', 'fps:4']],
+];
+for (const [phase, header, labelW, keyField, rawCols] of TABLES) {
+  if (!only.includes(phase)) continue;
   console.log(header);
-  const first = all[0]?.[phase];
-  const keys = keyField === 'follow'
-    ? ['fixes', 'no fixes']
-    : Array.isArray(first) ? first.map((x) => x[keyField]) : Object.keys(first || {});
+  const cols = rawCols.map(col), first = all[0]?.[phase];
+  const keys = keyField === 'follow' ? ['fixes', 'no fixes'] : Array.isArray(first) ? first.map((x) => x[keyField]) : Object.keys(first || {});
   for (const k of keys) {
     const xs = all.map((r) => (Array.isArray(r[phase]) ? r[phase].find((x) => x[keyField] === k) : r[phase]?.[k])).filter(Boolean);
     const label = keyField === 'follow' ? `${k} (${xs[0]?.n})` : k;
     console.log('  ' + label.padEnd(labelW), ...cols.map(([w, fn]) => String(fn(xs)).padStart(w)));
   }
-}
-const M = (fn) => (xs) => r0(med(xs.map(fn)));
-const R = (fn) => (xs) => med(xs.map(fn));
-const searchHdr = `SEARCH (ms after the last key, a key every ${KEY_MS} ms; median)`
-  + '  first  engine   final  rows  maxEvent  long   requests: engine swisstopo photon';
-printTable('search', searchHdr, 24, 'q', [
-  [29, M((x) => x.first)], [7, M((x) => x.engine)], [7, M((x) => x.final)], [5, R((x) => x.rows)], [9, M((x) => x.maxEvent)],
-  [5, R((x) => x.long.length)], [17, R((x) => x.nEngine)], [9, R((x) => x.nSwisstopo)], [6, R((x) => x.nPhoton)],
-]);
-if (only.includes('search')) {
-  const sum = (k) => all.reduce((n, r) => n + (r.search || []).reduce((m, s) => m + s[k], 0), 0) / all.length;
-  const flat = (k) => r0(med(all.flatMap((r) => (r.search || []).map((s) => s[k]))));
-  console.log(
-    '  ALL median first', flat('first'), ' engine', flat('engine'), ' final', flat('final'),
-    ' requests per run: engine', sum('nEngine'), 'swisstopo', sum('nSwisstopo'), 'photon', sum('nPhoton'),
-  );
-}
-printTable('journey', 'JOURNEY (ms after the tap)                       shown  refined  draws  long  maxLong   ask  answer', 44, 'trip', [
-  [6, M((x) => x.shown)], [8, M((x) => x.refined)], [6, R((x) => x.draws)], [5, R((x) => x.long.length)],
-  [8, M((x) => Math.max(0, ...x.long))], [5, M((x) => x.ask)], [7, M((x) => x.answer)],
-]);
-printTable('map', 'MAP (frame ms)        p50    p95    max  jank>33  fps  long  tbt', 16, null, [
-  [6, R((x) => x.p50)], [6, R((x) => x.p95)], [6, R((x) => x.max)], [8, R((x) => x.jank)],
-  [5, R((x) => x.fps)], [5, R((x) => x.long)], [5, R((x) => x.tbt)],
-]);
-printTable('board', 'BOARD (ms after the tap)                card   rows  n  asks  answer  long  maxEvent  script  layout+style', 36, 'stop', [
-  [6, M((x) => x.card)], [6, M((x) => x.rows)], [2, M((x) => x.n)], [5, M((x) => x.asks)], [7, M((x) => x.answer)],
-  [5, M((x) => x.long.length)], [9, M((x) => x.maxEvent)], [7, M((x) => x.Script)], [13, M((x) => x.Layout + x.RecalcStyle)],
-]);
-printTable('place', 'PLACE SHEET (ms after the tap / Enter)          shown  long  maxEvent  script  layout+style', 44, 'what', [
-  [6, M((x) => x.shown)], [5, M((x) => x.long.length)], [9, M((x) => x.maxEvent)],
-  [7, M((x) => x.Script)], [13, M((x) => x.Layout + x.RecalcStyle)],
-]);
-if (only.includes('follow')) {
-  const followHdr = 'FOLLOW (4x CPU; per second)   script  task  layout+style  long  maxLong  easeTo  setData  dom  p95frame  jank  fps';
-  const fmtSets = (xs) => {
-    const s = xs[0] ? Object.keys(xs[0].sets).map((id) => `${id}:${med(xs.map((x) => x.sets[id] || 0))}`).join(' ') : '';
-    return `  ${s}`.padEnd(9);
-  };
-  printTable('follow', followHdr, 28, 'follow', [
-    [6, M((x) => x['Script/s'])], [5, M((x) => x['Task/s'])], [13, M((x) => x['Layout/s'] + x['RecalcStyle/s'])],
-    [5, M((x) => x.long.length)], [8, M((x) => x.maxLong)], [7, M((x) => x.eases)], [9, fmtSets],
-    [5, M((x) => x.dom)], [9, M((x) => x.p95frame)], [5, M((x) => x.jank)], [4, M((x) => x.fps)],
-  ]);
-  console.log('  pill:', all.map((r) => r.follow?.state).join(' | '));
+  if (phase === 'search') {
+    const sum = (k) => all.reduce((n, r) => n + (r.search || []).reduce((m, s) => m + s[k], 0), 0) / all.length;
+    const flat = (k) => r0(med(all.flatMap((r) => (r.search || []).map((s) => s[k]))));
+    console.log(
+      '  ALL median first', flat('first'), ' engine', flat('engine'), ' final', flat('final'),
+      ' requests per run: engine', sum('nEngine'), 'swisstopo', sum('nSwisstopo'), 'photon', sum('nPhoton'),
+    );
+  }
+  if (phase === 'follow') console.log('  pill:', all.map((r) => r.follow?.state).join(' | '));
 }
 console.log('errors:', [...new Set(all.flatMap((r) => r.errors))].slice(0, 10));
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(all, null, 1));

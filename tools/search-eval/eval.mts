@@ -35,10 +35,7 @@ type Via = { via?: 'engine' | 'photon' };
 export interface PlacesModule {
   CATEGORIES: { label: string; words: string[]; tags: string[]; names?: RegExp }[];
   PlaceSearch: {
-    search(
-      text: string,
-      o: { center: LngLat; origin: LngLat; radiusKm: number } & Via,
-    ): Promise<{ category: string | null; results: PlaceSearchResult[] }>;
+    search(text: string, o: { center: LngLat; origin: LngLat; radiusKm: number } & Via): Promise<{ category: string | null; results: PlaceSearchResult[] }>;
     enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]>;
     wantsDetails(list: PlaceSearchResult[]): boolean;
     reverse(ll: LngLat, o?: Via): Promise<{ title: string } | null>;
@@ -48,143 +45,107 @@ export interface PlacesModule {
   nearestPool<T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat, n?: number): T[];
 }
 
-const HERE = new URL('./', import.meta.url);
-const ROOT = new URL('../../', import.meta.url);
-const SRC = new URL('src/', ROOT);
-const APP = new URL('app/', SRC);
-const JUDGED = new URL('judged.jsonl', HERE);
-const LIVE = 'https://kante.omniroute.app';
-const args = process.argv.slice(2);
-const opt = (name: string) => {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
-};
+type SystemName = 'site' | 'kante';
+type Answer = { s: number; b: unknown };
+type Row = { title: string; subtitle: string; kind: string; ll: LngLat };
+const HERE = new URL('./', import.meta.url), ROOT = new URL('../../', import.meta.url);
+const SRC = new URL('src/', ROOT), APP = new URL('app/', SRC), JUDGED = new URL('judged.jsonl', HERE);
+const LIVE = 'https://kante.omniroute.app', args = process.argv.slice(2);
+const opt = (k: string, d = '') => (args.includes(k) ? args[args.indexOf(k) + 1] ?? d : d);
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 function fail(msg: string, code = 1): never {
   console.error(msg);
   process.exit(code);
 }
-const SUITE = opt('--suite') || 'main';
+const SUITE = opt('--suite', 'main');
 if (!['main', 'li', 'kinds', 'reverse'].includes(SUITE)) fail(`no suite ${SUITE}: main, li, kinds or reverse`, 2);
-const KANTE = (opt('--kante') || LIVE).replace(/\/+$/, '');
-const IS_LIVE = KANTE === LIVE;
-const FRESH = args.includes('--fresh');
-const RECORD = args.includes('--record');
-const CHECK = args.includes('--check');
-const PAGE_SUITE = SUITE === 'main' || SUITE === 'li';
-const PHOTON = args.includes('--photon') || !PAGE_SUITE;
-const GROUP = opt('--group');
-const STYLE = opt('--style');
-const SHOW = Number(opt('--show') || 0);
-const SHOW_SYSTEM = (opt('--system') || 'site') as SystemName;
-const SHARD = opt('--shard') ? opt('--shard')!.split('/').map(Number) : null;
+const KANTE = opt('--kante', LIVE).replace(/\/+$/, ''), IS_LIVE = KANTE === LIVE;
+const FRESH = args.includes('--fresh'), RECORD = args.includes('--record'), CHECK = args.includes('--check');
+const PAGE_SUITE = SUITE === 'main' || SUITE === 'li', PHOTON = args.includes('--photon') || !PAGE_SUITE;
+const GROUP = opt('--group'), STYLE = opt('--style'), SHOW = Number(opt('--show') || 0);
+const SHOW_SYSTEM = opt('--system', 'site') as SystemName, SHARD = opt('--shard') ? opt('--shard').split('/').map(Number) : null;
 const PARALLEL = Math.max(1, Number(opt('--parallel') || (RECORD || FRESH ? 6 : 1)));
 const BASELINE = new URL(`baseline${SUITE === 'main' ? '' : `-${SUITE}`}${PAGE_SUITE && PHOTON ? '-photon' : ''}.json`, HERE);
 const baseName = decodeURIComponent(BASELINE.pathname.split('/').pop()!);
+const readAnswers = (p: string) => (fs.existsSync(p) ? readJson<Record<string, Answer>>(p) : {});
 
-interface Answer { s: number; b: unknown }
-const readAnswers = (p: string): Record<string, Answer> => (fs.existsSync(p) ? readJson<Record<string, Answer>>(p) : {});
-
-class Store {
-  data: Record<string, Answer> = {};
-  dirty = false;
-  readonly path: string;
-  private shards: string[];
-  constructor(file: URL) {
-    this.path = fileURLToPath(file);
-    const name = decodeURIComponent(file.pathname.split('/').pop()!).replace(/\.json\.gz$/, '');
-    const re = new RegExp(`^${name.replace(/[.]/g, '\\.')}\\.\\d+\\.json\\.gz$`);
-    this.shards = fs.readdirSync(HERE).filter((f) => re.test(f)).map((f) => fileURLToPath(new URL(f, HERE)));
-    this.data = readAnswers(this.path);
-    if (SHARD) {
-      for (const f of this.shards.filter((f) => f.endsWith(`.${SHARD[0]}.json.gz`))) Object.assign(this.data, readAnswers(f));
-    } else if (this.shards.length) {
-      for (const f of this.shards) Object.assign(this.data, readAnswers(f));
-      this.dirty = true;
-    }
-  }
-  save() {
-    if (!this.dirty) return;
-    const sorted = Object.fromEntries(Object.keys(this.data).sort().map((k) => [k, this.data[k]]));
-    writeJson(SHARD ? this.path.replace(/\.json\.gz$/, `.${SHARD[0]}.json.gz`) : this.path, sorted);
-    if (!SHARD) for (const f of this.shards) fs.rmSync(f, { force: true });
-    this.dirty = false;
-  }
+function makeStore(file: URL) {
+  const filePath = fileURLToPath(file), name = decodeURIComponent(file.pathname.split('/').pop()!).replace(/\.json\.gz$/, '');
+  const re = new RegExp(`^${name.replace(/[.]/g, '\\.')}\\.\\d+\\.json\\.gz$`);
+  const shards = fs.readdirSync(HERE).filter((f) => re.test(f)).map((f) => fileURLToPath(new URL(f, HERE)));
+  const data = readAnswers(filePath);
+  for (const f of SHARD ? shards.filter((x) => x.endsWith(`.${SHARD[0]}.json.gz`)) : shards) Object.assign(data, readAnswers(f));
+  const st = {
+    data, dirty: !SHARD && shards.length > 0,
+    save() {
+      if (!st.dirty) return;
+      writeJson(SHARD ? filePath.replace(/\.json\.gz$/, `.${SHARD[0]}.json.gz`) : filePath,
+        Object.fromEntries(Object.keys(data).sort().map((k) => [k, data[k]])));
+      if (!SHARD) for (const f of shards) fs.rmSync(f, { force: true });
+      st.dirty = false;
+    },
+  };
+  return st;
 }
 
-const STEM = SUITE === 'main' ? 'answers' : `answers-${SUITE}`;
-const store = new Store(new URL(`${STEM}.json.gz`, HERE));
-const engineStore = IS_LIVE ? store : new Store(new URL(`${STEM}.${new URL(KANTE).host.replace(/[^\w.-]/g, '_')}.json.gz`, HERE));
-const saveAnswers = () => {
-  store.save();
-  engineStore.save();
-};
-let missing = 0;
-let asked = 0;
-const lacking: string[] = [];
+const STEM = SUITE === 'main' ? 'answers' : `answers-${SUITE}`, store = makeStore(new URL(`${STEM}.json.gz`, HERE));
+const engineStore = IS_LIVE ? store : makeStore(new URL(`${STEM}.${new URL(KANTE).host.replace(/[^\w.-]/g, '_')}.json.gz`, HERE));
+const saveAnswers = () => [store, engineStore].forEach((s) => s.save());
+let missing = 0, asked = 0;
+const lacking: string[] = [], failures = new Map<string, number>(), used = new Set<string>(), inFlight = new Set<Promise<Answer>>();
 const lack = (key: string) => {
   missing++;
   if (lacking.length < 10) lacking.push(key);
 };
 const pickKeys = <T extends object>(o: T, keys: string[]) =>
   Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, (o as Record<string, unknown>)[k]]));
-const PHOTON_KEYS = [
-  'osm_type', 'osm_id', 'osm_key', 'osm_value', 'name', 'countrycode',
-  'street', 'housenumber', 'city', 'town', 'village', 'locality', 'district',
-];
-const OSM_TAGS = [
-  'website', 'contact:website', 'opening_hours', 'phone', 'contact:phone',
-  'wheelchair', 'image', 'wikimedia_commons', 'wikidata', 'cuisine', 'stars',
-];
-
-function trim(url: string, body: unknown): unknown {
-  const b = body as { results?: { attrs: object }[]; features?: { geometry: { coordinates: unknown }; properties?: object }[] };
+const PHOTON_KEYS = 'osm_type osm_id osm_key osm_value name countrycode street housenumber city town village locality district'.split(' ');
+const OSM_TAGS = 'website contact:website opening_hours phone contact:phone wheelchair image wikimedia_commons wikidata cuisine stars'.split(' ');
+const trim = (url: string, body: unknown): unknown => {
+  const b = body as Record<string, unknown>;
   if (url.includes('api3.geo.admin.ch')) {
-    return { results: (b.results || []).map((r) => ({ attrs: pickKeys(r.attrs, ['label', 'origin', 'lon', 'lat', 'objectclass']) })) };
+    return { results: ((b.results as { attrs: object }[]) || []).map((r) => ({ attrs: pickKeys(r.attrs, ['label', 'origin', 'lon', 'lat', 'objectclass']) })) };
   }
   if (url.includes('photon.komoot.io')) {
     return {
-      features: (b.features || []).map((f) => ({
-        geometry: { coordinates: f.geometry.coordinates },
-        properties: pickKeys(f.properties || {}, PHOTON_KEYS),
-      })),
+      features: ((b.features as { geometry: { coordinates: unknown }; properties?: object }[]) || [])
+        .map((f) => ({ geometry: { coordinates: f.geometry.coordinates }, properties: pickKeys(f.properties || {}, PHOTON_KEYS) })),
     };
   }
   if (url.includes('api.openstreetmap.org') || url.includes('overpass-api.de')) {
-    const e = body as { elements?: { type: string; id: number; tags?: Record<string, string> }[] };
     return {
-      elements: (e.elements || []).map((x) => {
-        const tags = x.tags || {};
-        const kept = pickKeys(tags, OSM_TAGS) as Record<string, string>;
-        Object.keys(tags).filter((k) => !(k in kept)).slice(0, 25).forEach((_, i) => { kept[`_${i}`] = ''; });
+      elements: ((b.elements as { type: string; id: number; tags?: Record<string, string> }[]) || []).map((x) => {
+        const tags = x.tags || {}, kept = pickKeys(tags, OSM_TAGS) as Record<string, string>;
+        Object.keys(tags).filter((k) => !(k in kept)).slice(0, 25).forEach((_, i) => (kept[`_${i}`] = ''));
         return { type: x.type, id: x.id, tags: kept };
       }),
     };
   }
   if (url.includes('www.wikidata.org')) {
-    const w = body as { entities?: Record<string, { claims?: Record<string, unknown> }> };
-    return {
-      entities: Object.fromEntries(
-        Object.entries(w.entities || {}).map(([q, e]) => [q, { claims: pickKeys(e.claims || {}, ['P18', 'P154']) }]),
-      ),
-    };
+    const ents = (b.entities as Record<string, { claims?: Record<string, unknown> }>) || {};
+    return { entities: Object.fromEntries(Object.entries(ents).map(([q, e]) => [q, { claims: pickKeys(e.claims || {}, ['P18', 'P154']) }])) };
   }
   return body;
-}
+};
 
-const kanteHost = new URL(KANTE).host;
+const kanteHost = new URL(KANTE).host, nextAt = new Map<string, Promise<void>>(), netFetch = globalThis.fetch, UA = 'santiago-de-claude-search-eval/1.0';
 const GAP: Record<string, number> = {
   'photon.komoot.io': Math.max(1500, Number(opt('--pace') || 3000)), 'api3.geo.admin.ch': 120,
   [kanteHost]: /^(localhost|127\.|\[::1\])/.test(kanteHost) ? 5 : 120,
   'api.openstreetmap.org': 1000, 'overpass-api.de': 3000, 'www.wikidata.org': 6500,
 };
-const nextAt = new Map<string, Promise<void>>();
-function paced(host: string) {
+const paced = (host: string) => {
   const prev = nextAt.get(host) || Promise.resolve();
-  nextAt.set(host, prev.then(() => new Promise<void>((ok) => setTimeout(ok, GAP[host] ?? 200))));
+  nextAt.set(host, prev.then(() => sleep(GAP[host] ?? 200)));
   return prev;
-}
-const netFetch = globalThis.fetch;
-const UA = 'santiago-de-claude-search-eval/1.0';
+};
+const respond = (a: Answer) => ({ ok: a.s >= 200 && a.s < 300, status: a.s, json: async () => structuredClone(a.b) });
+const bumpFail = (host: string, key: string, suffix = '') => {
+  const n = (failures.get(host) || 0) + 1;
+  failures.set(host, n);
+  if (n === 5) console.error(`  ${host} has not answered 5 times in a row: not asked again in this run${suffix}`);
+  lack(key);
+};
 
 async function ask(url: string, init?: RequestInit): Promise<Answer> {
   const host = new URL(url).host;
@@ -199,15 +160,10 @@ async function ask(url: string, init?: RequestInit): Promise<Answer> {
     } catch (e) {
       if (attempt >= 2) return { s: 599, b: null };
       console.warn(`  ${host}: ${(e as Error).message}, again in ${2 ** attempt * 3} s`);
-      await new Promise((ok) => setTimeout(ok, 2 ** attempt * 3000));
+      await sleep(2 ** attempt * 3000);
     }
   }
 }
-
-const failures = new Map<string, number>();
-const used = new Set<string>();
-const inFlight = new Set<Promise<Answer>>();
-const respond = (a: Answer) => ({ ok: a.s >= 200 && a.s < 300, status: a.s, json: async () => structuredClone(a.b) });
 
 async function replayFetch(input: string | URL, init?: RequestInit) {
   const url = String(input);
@@ -225,11 +181,7 @@ async function replayFetch(input: string | URL, init?: RequestInit) {
     inFlight.add(asking);
     const a = await asking.finally(() => inFlight.delete(asking));
     if (a.s === 599 || a.s === 429 || a.s >= 500) {
-      failures.set(host, (failures.get(host) || 0) + 1);
-      if (failures.get(host) === 5) {
-        console.error(`  ${host} has not answered 5 times in a row: not asked again in this run (run --record again later)`);
-      }
-      lack(key);
+      bumpFail(host, key, ' (run --record again later)');
       return respond(a);
     }
     failures.set(host, 0);
@@ -239,46 +191,36 @@ async function replayFetch(input: string | URL, init?: RequestInit) {
   return respond(store.data[key]);
 }
 
-const SEARCH_JSON_KINDS: Record<string, PlaceKind> = {
-  station: PlaceKind.STATION, address: PlaceKind.ADDRESS, poi: PlaceKind.POI, coord: PlaceKind.COORD,
-};
-type LegacyPlace = {
-  id?: string; kind?: string; name?: string; detail?: string; lat?: number; lon?: number;
-  modes?: string[]; distM?: number; icon?: string; category?: string; info?: Record<string, string>;
-};
-function searchOf(b: unknown): SearchResponse {
-  const x = b as { pb?: JsonValue; results?: LegacyPlace[] } | null;
+const KINDS_MAP: Record<string, PlaceKind> = { station: PlaceKind.STATION, address: PlaceKind.ADDRESS, poi: PlaceKind.POI, coord: PlaceKind.COORD };
+const searchOf = (b: unknown): SearchResponse => {
+  const x = b as { pb?: JsonValue; results?: Record<string, unknown>[] } | null;
   if (x?.pb) return fromJson(SearchResponseSchema, x.pb);
   return create(SearchResponseSchema, {
     results: (x?.results || []).map((p) => ({
-      id: p.id || '', kind: SEARCH_JSON_KINDS[p.kind || ''] ?? PlaceKind.UNSPECIFIED, name: p.name || '', detail: p.detail,
-      pos: coord([p.lon || 0, p.lat || 0]), modes: (p.modes || []).map(modeOf),
-      distM: p.distM != null ? Math.round(p.distM) : undefined, icon: p.icon, category: p.category, info: p.info,
+      id: (p.id as string) || '', kind: KINDS_MAP[(p.kind as string) || ''] ?? PlaceKind.UNSPECIFIED, name: (p.name as string) || '',
+      detail: p.detail as string | undefined, pos: coord([(p.lon as number) || 0, (p.lat as number) || 0]),
+      modes: ((p.modes as string[]) || []).map(modeOf), distM: p.distM != null ? Math.round(p.distM as number) : undefined,
+      icon: p.icon as string | undefined, category: p.category as string | undefined, info: p.info as Record<string, string> | undefined,
     })),
   });
-}
-function searchKey(q: SearchRequest, digits: number) {
+};
+const searchKey = (q: SearchRequest, digits: number) => {
   const p = new URLSearchParams({
-    q: q.q, lat: (q.near ? ll(q.near)[1] : 0).toFixed(digits),
-    lon: (q.near ? ll(q.near)[0] : 0).toFixed(digits), limit: String(q.limit ?? 10),
+    q: q.q, lat: (q.near ? ll(q.near)[1] : 0).toFixed(digits), lon: (q.near ? ll(q.near)[0] : 0).toFixed(digits), limit: String(q.limit ?? 10),
   });
   if (q.tags.length) p.set('tags', q.tags.join(','));
   if (q.within) p.set('within', JSON.stringify(toJson(BBoxSchema, q.within)));
   if (q.radiusM != null) p.set('radius_m', String(q.radiusM));
   return `${KANTE}/api/search?${p}`;
-}
+};
 const engine = createClient(Engine, createGrpcWebTransport({
   baseUrl: KANTE, useBinaryFormat: true,
   fetch: (i, init) => netFetch(i, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), 'User-Agent': UA } }),
 }));
-const PASSING = new Set([
-  Code.Unavailable, Code.DeadlineExceeded, Code.ResourceExhausted, Code.Aborted, Code.Unknown, Code.Canceled,
-]);
+const PASSING = new Set([Code.Unavailable, Code.DeadlineExceeded, Code.ResourceExhausted, Code.Aborted, Code.Unknown, Code.Canceled]);
 const freshened = new Set<string>();
 
-async function engineAnswer<S extends DescMessage>(
-  key: string, schema: S, of: (b: unknown) => unknown, askLive: () => Promise<unknown>,
-) {
+async function engineAnswer<S extends DescMessage>(key: string, schema: S, of: (b: unknown) => unknown, askLive: () => Promise<unknown>) {
   used.add(key);
   const st = engineStore.data;
   if (!st[key] || (FRESH && !freshened.has(key))) {
@@ -295,9 +237,7 @@ async function engineAnswer<S extends DescMessage>(
     } catch (e) {
       const err = ConnectError.from(e);
       if (PASSING.has(err.code)) {
-        failures.set(host, (failures.get(host) || 0) + 1);
-        if (failures.get(host) === 5) console.error(`  ${host} has not answered 5 times in a row: not asked again in this run`);
-        lack(key);
+        bumpFail(host, key);
         return null;
       }
       st[key] = { s: 400, b: { code: Code[err.code], message: err.rawMessage } };
@@ -328,24 +268,17 @@ const frame = (flag: number, body: Uint8Array) => {
   return out;
 };
 async function engineFetch(url: string, init?: RequestInit) {
-  const method = url.slice(`${LIVE}/kante.v1.Engine/`.length);
-  const body = new Uint8Array(init?.body as ArrayBuffer | Uint8Array).subarray(5);
-  let answer: { schema: DescMessage; m: unknown } | null = null;
-  if (method === 'GetMeta') {
-    const m = await engineMeta();
-    if (m) answer = { schema: MetaSchema, m };
-  } else if (method === 'Search') {
-    const m = await engineSearch(fromBinary(SearchRequestSchema, body), 4);
-    if (m) answer = { schema: SearchResponseSchema, m };
-  } else if (method === 'Reverse') {
-    const q = fromBinary(ReverseRequestSchema, body);
-    const m = q.pos ? await engineReverse(ll(q.pos)) : null;
-    if (m) answer = { schema: PlaceSchema, m };
-  }
-  const headers = { 'content-type': 'application/grpc-web+proto' };
-  if (!answer) return new Response(null, { status: 200, headers: { ...headers, 'grpc-status': '14', 'grpc-message': 'not recorded' } });
-  const payload = frame(0, toBinary(answer.schema, answer.m as never));
-  const trailer = frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n'));
+  const method = url.slice(`${LIVE}/kante.v1.Engine/`.length), body = new Uint8Array(init?.body as ArrayBuffer | Uint8Array).subarray(5);
+  const handlers: Record<string, [DescMessage, () => Promise<unknown>]> = {
+    GetMeta: [MetaSchema, engineMeta], Search: [SearchResponseSchema, () => engineSearch(fromBinary(SearchRequestSchema, body), 4)],
+    Reverse: [PlaceSchema, async () => {
+      const q = fromBinary(ReverseRequestSchema, body);
+      return q.pos ? engineReverse(ll(q.pos)) : null;
+    }],
+  };
+  const h = handlers[method], m = h ? await h[1]() : null, headers = { 'content-type': 'application/grpc-web+proto' };
+  if (!h || !m) return new Response(null, { status: 200, headers: { ...headers, 'grpc-status': '14', 'grpc-message': 'not recorded' } });
+  const payload = frame(0, toBinary(h[0], m as never)), trailer = frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n'));
   return new Response(new Uint8Array([...payload, ...trailer]), { status: 200, headers });
 }
 
@@ -354,23 +287,17 @@ const [major, minor] = process.versions.node.split('.').map(Number);
 const hasExports = major > 25 || (major === 25 && minor >= 9) || (major === 24 && minor >= 15);
 const mockMod = (spec: string, exports: Record<string, unknown>) =>
   mock.module(spec, (hasExports ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1]);
-const fake = (file: string, exports: Record<string, unknown>) => mockMod(new URL(file, APP).href, exports);
-const nothing = () => {};
-const view = { at: [7.4474, 46.9480] as LngLat, km: 1.5 };
+const nothing = () => {}, view = { at: [7.4474, 46.9480] as LngLat, km: 1.5 };
 const bounds = () => {
-  const dLat = view.km / Math.SQRT2 / 111.195;
-  const dLng = dLat / Math.cos((view.at[1] * Math.PI) / 180);
+  const dLat = view.km / Math.SQRT2 / 111.195, dLng = dLat / Math.cos((view.at[1] * Math.PI) / 180);
   const [w, s, e, n] = [view.at[0] - dLng, view.at[1] - dLat, view.at[0] + dLng, view.at[1] + dLat];
   return {
     getWest: () => w, getSouth: () => s, getEast: () => e, getNorth: () => n,
-    getNorthEast: () => ({ toArray: () => [e, n] }),
-    contains: (pt: LngLat) => pt[0] >= w && pt[0] <= e && pt[1] >= s && pt[1] <= n,
+    getNorthEast: () => ({ toArray: () => [e, n] }), contains: (pt: LngLat) => pt[0] >= w && pt[0] <= e && pt[1] >= s && pt[1] <= n,
   };
 };
 const distKm = (a: readonly number[], b: readonly number[]) => {
-  const r = Math.PI / 180;
-  const dLat = (b[1] - a[1]) * r;
-  const dLng = (b[0] - a[0]) * r;
+  const r = Math.PI / 180, dLat = (b[1] - a[1]) * r, dLng = (b[0] - a[0]) * r;
   return 2 * 6371 * Math.asin(Math.sqrt(Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLng / 2) ** 2));
 };
 const distM = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
@@ -378,9 +305,7 @@ const element = (): Record<string, unknown> => ({
   querySelector: element, addEventListener: nothing, appendChild: nothing, setAttribute: nothing,
   classList: { add: nothing, remove: nothing, contains: () => false }, style: {},
 });
-
-const PLACES_DIR = new URL('map-places/', ROOT);
-const placesIndex = readJson<MapPlacesIndex>(fileURLToPath(new URL('index.json', PLACES_DIR)));
+const PLACES_DIR = new URL('map-places/', ROOT), placesIndex = readJson<MapPlacesIndex>(fileURLToPath(new URL('index.json', PLACES_DIR)));
 const PLACES: MapPlaces = { generated: placesIndex.generated, sources: placesIndex.sources, cats: placesIndex.cats, items: [] };
 const tilesLoaded = new Set<string>();
 const loadBox = (w: number, s: number, e: number, n: number) => {
@@ -391,42 +316,39 @@ const loadBox = (w: number, s: number, e: number, n: number) => {
   }
 };
 const loadAround = (pt: readonly number[], km: number) => {
-  const dLat = km / 111;
-  const dLng = km / (111 * Math.cos((pt[1] * Math.PI) / 180));
+  const dLat = km / 111, dLng = km / (111 * Math.cos((pt[1] * Math.PI) / 180));
   loadBox(pt[0] - dLng, pt[1] - dLat, pt[0] + dLng, pt[1] + dLat);
 };
 const { MAP_LAYERS } = await import(new URL('map-layers.ts', SRC).href);
-fake('map.ts', { map: { getCenter: () => ({ toArray: () => [...view.at] }), getBounds: bounds } });
-fake('location.ts', { gpsOn: () => false, userLngLat: null });
-fake('search-pins.ts', { render: nothing, filled: { field: null, street: '', place: '' } });
-fake('map-places.ts', {
-  PLACES, PLACES_NEAR_KM: 2,
-  ensurePlacesNear: (pt: LngLat, km: number) => {
-    loadAround(pt, km);
-    return Promise.resolve(true);
-  },
-  loadPlaces: () => {
-    const b = bounds();
-    loadBox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
-    loadAround(view.at, 10);
-    return Promise.resolve(true);
-  },
-  GROUP_BY_KEY: Object.fromEntries(MAP_LAYERS.GROUPS.map((g: { key: string }) => [g.key, g])),
-});
-fake('live-vehicles.ts', {
-  fmtDist: (m: number) => (Math.round(m / 10) >= 100 ? `${(Math.round(m / 100) / 10).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`),
-});
-fake('routing.ts', { distKm });
 const pf: { window: { PLATFORM_DATA?: PlatformData } } = { window: {} };
 vm.runInNewContext(fs.readFileSync(new URL('platforms.js', ROOT), 'utf8'), pf);
-const PLATFORM_MODES: Record<string, string> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
-const PLATFORMS = new Map(
-  Object.entries(pf.window.PLATFORM_DATA!.stops).map(([id, [name, m, raw]]) => [id, {
-    name, mode: PLATFORM_MODES[m] || 'bus',
-    edges: raw.map(([x, y, ref = '']) => ({ ref: ref || '', key: platformKey(ref), ll: [x / 1e5, y / 1e5] as LngLat })),
-  }]),
-);
-fake('platforms.ts', { PLATFORMS, platformKey });
+const PF_MODES: Record<string, string> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
+const PLATFORMS = new Map(Object.entries(pf.window.PLATFORM_DATA!.stops).map(([id, [name, m, raw]]) => [id, {
+  name, mode: PF_MODES[m] || 'bus',
+  edges: raw.map(([x, y, ref = '']) => ({ ref: ref || '', key: platformKey(ref), ll: [x / 1e5, y / 1e5] as LngLat })),
+}]));
+const fmtDist = (m: number) => (Math.round(m / 10) >= 100 ? `${(Math.round(m / 100) / 10).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
+const FAKES: Record<string, Record<string, unknown>> = {
+  'map.ts': { map: { getCenter: () => ({ toArray: () => [...view.at] }), getBounds: bounds } },
+  'location.ts': { gpsOn: () => false, userLngLat: null },
+  'search-pins.ts': { render: nothing, filled: { field: null, street: '', place: '' } },
+  'map-places.ts': {
+    PLACES, PLACES_NEAR_KM: 2,
+    ensurePlacesNear: (pt: LngLat, km: number) => {
+      loadAround(pt, km);
+      return Promise.resolve(true);
+    },
+    loadPlaces: () => {
+      const b = bounds();
+      loadBox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
+      loadAround(view.at, 10);
+      return Promise.resolve(true);
+    },
+    GROUP_BY_KEY: Object.fromEntries(MAP_LAYERS.GROUPS.map((g: { key: string }) => [g.key, g])),
+  },
+  'live-vehicles.ts': { fmtDist }, 'routing.ts': { distKm }, 'platforms.ts': { PLATFORMS, platformKey },
+};
+for (const [file, exp] of Object.entries(FAKES)) mockMod(new URL(file, APP).href, exp);
 Object.assign(globalThis, {
   window: globalThis, APP_CONFIG: {}, fetch: replayFetch, location: { search: '' },
   document: {
@@ -434,22 +356,18 @@ Object.assign(globalThis, {
     createElement: element, head: element(), querySelectorAll: () => [], baseURI: 'http://localhost/',
   },
 });
-mockMod('maplibre-gl', {
-  Marker: class {
-    setLngLat() { return this; }
-    addTo() { return this; }
-    remove() { return this; }
-  },
-});
+class StubMarker {
+  setLngLat() { return this; }
+  addTo() { return this; }
+  remove() { return this; }
+}
+mockMod('maplibre-gl', { Marker: StubMarker });
 
-interface Row { title: string; subtitle: string; kind: string; ll: LngLat }
-interface PageResult { title: string; subtitle: string; kind: string; lngLat: LngLat }
 const page: { search(text: string): Promise<void> } = await import(new URL('search-places.ts', APP).href);
 const places: PlacesModule = await import(new URL('places.ts', SRC).href);
-const state: { searchState: { field: string; results: PageResult[] } } = await import(new URL('state.ts', APP).href);
+const state: { searchState: { field: string; results: (Omit<Row, 'll'> & { lngLat: LngLat })[] } } = await import(new URL('state.ts', APP).href);
 const fields: { inputs: Record<string, { value?: string }> } = await import(new URL('search.ts', APP).href);
-const { KANTE: pageEngine }: { KANTE: { ready(): Promise<unknown> } } = await import(new URL('engine.ts', SRC).href);
-await pageEngine.ready();
+await (await import(new URL('engine.ts', SRC).href) as { KANTE: { ready(): Promise<unknown> } }).KANTE.ready();
 
 process.on('SIGINT', () => {
   saveAnswers();
@@ -457,25 +375,18 @@ process.on('SIGINT', () => {
 });
 async function finish() {
   if (RECORD) {
-    await new Promise((ok) => setTimeout(ok, 5000));
+    await sleep(5000);
     while (inFlight.size) await Promise.allSettled([...inFlight]);
   }
   if (RECORD && !GROUP && !SHARD) {
-    if (IS_LIVE) {
-      for (const k of Object.keys(store.data)) {
-        if (used.has(k) || (!PHOTON && k.startsWith('https://photon.komoot.io/')) || (!IS_LIVE && k.startsWith(`${LIVE}/`))) continue;
-        delete store.data[k];
-        store.dirty = true;
+    const prune = (st: typeof store, keep: (k: string) => boolean) => {
+      for (const k of Object.keys(st.data)) if (!keep(k)) {
+        delete st.data[k];
+        st.dirty = true;
       }
-    }
-    if (engineStore !== store) {
-      for (const k of Object.keys(engineStore.data)) {
-        if (!used.has(k)) {
-          delete engineStore.data[k];
-          engineStore.dirty = true;
-        }
-      }
-    }
+    };
+    if (IS_LIVE) prune(store, (k) => used.has(k) || (!PHOTON && k.startsWith('https://photon.komoot.io/')) || (!IS_LIVE && k.startsWith(`${LIVE}/`)));
+    if (engineStore !== store) prune(engineStore, (k) => used.has(k));
   }
   saveAnswers();
 }
@@ -488,11 +399,28 @@ const mean = (xs: (number | null)[]) => {
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 };
 const share = <T,>(xs: T[], f: (x: T) => boolean) => (xs.length ? xs.filter(f).length / xs.length : null);
+const mPct = <T,>(xs: T[], f: (x: T) => number | null) => pct(mean(xs.map(f)));
+const sPct = <T,>(xs: T[], f: (x: T) => boolean) => pct(share(xs, f));
+const m1 = <T,>(xs: T[], f: (x: T) => number | null) => (mean(xs.map(f)) ?? 0).toFixed(1);
+const lackingMsg = () => `\n${missing} answers needed are not recorded (--record), such as\n${lacking.map((k) => `  ${k.slice(0, 160)}`).join('\n')}`;
+const missNote = () => (missing ? `, ${missing} answers not recorded (run with --record)` : '');
+const writeBase = (payload: unknown) => {
+  fs.writeFileSync(BASELINE, JSON.stringify(payload) + '\n');
+  console.log(`\n${baseName} written`);
+};
+
+function printSections<T>(width: number, head: string[], sections: [string, T[]][][], render: (name: string, list: T[]) => string) {
+  const bar = '─'.repeat(width);
+  console.log([...head, bar].join('\n'));
+  sections.forEach((sec, i) => {
+    if (i > 0) console.log(bar);
+    for (const [name, list] of sec) console.log(render(name, list));
+  });
+}
 
 async function eachParallel<T>(list: T[], f: (x: T) => Promise<void>) {
-  let next = 0;
-  let done = 0;
-  const worker = async () => {
+  let next = 0, done = 0;
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, list.length) }, async () => {
     while (next < list.length) {
       await f(list[next++]);
       if ((RECORD || FRESH) && ++done % 25 === 0) {
@@ -500,117 +428,77 @@ async function eachParallel<T>(list: T[], f: (x: T) => Promise<void>) {
         console.log(`  ${done}/${list.length} cases, ${asked} requests, ${((Date.now() - t0) / 60000).toFixed(1)} min`);
       }
     }
-  };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, list.length) }, worker));
+  }));
 }
 
-const lackingMsg = () =>
-  `\n${missing} answers needed are not recorded (--record), such as\n${lacking.map((k) => `  ${k.slice(0, 160)}`).join('\n')}`;
-
+type SuiteBase = { note: string; kante: string; metric: string | null; scores: Record<string, unknown> };
 function suiteGate(suite: string, ids: string[], scores: Record<string, unknown>, metric: string | null, of: (s: unknown) => number | null) {
-  interface SuiteBaseline { note: string; kante: string; metric: string | null; scores: Record<string, unknown> }
-  const err = (msg: string, code = 1) => {
-    console.error(msg);
-    return code;
-  };
-  const saved: SuiteBaseline | null = fs.existsSync(BASELINE) ? readJson<SuiteBaseline>(fileURLToPath(BASELINE)) : null;
+  const saved = fs.existsSync(BASELINE) ? readJson<SuiteBase>(fileURLToPath(BASELINE)) : null;
   if (args.includes('--update-baseline')) {
-    if (missing || SHARD) return err('\n--update-baseline needs the cases all recorded (no --shard)', 2);
-    const payload = {
-      note: `Scores per case of eval.mts --suite ${suite}, written by --update-baseline.`,
-      kante: KANTE, metric, scores: { ...(GROUP && saved ? saved.scores : {}), ...scores },
-    };
-    fs.writeFileSync(BASELINE, JSON.stringify(payload) + '\n');
-    console.log(`\n${baseName} written`);
+    if (missing || SHARD) fail('\n--update-baseline needs the cases all recorded (no --shard)', 2);
+    const note = `Scores per case of eval.mts --suite ${suite}, written by --update-baseline.`;
+    writeBase({ note, kante: KANTE, metric, scores: { ...(GROUP && saved ? saved.scores : {}), ...scores } });
   }
   if (!CHECK) return 0;
-  if (!saved) return err(`\nNo baseline for this suite (${baseName}): --update-baseline first`);
-  if (missing) return err(lackingMsg());
-  if (!metric) return err(`\nThe engine ${KANTE} cannot answer this suite`);
+  if (!saved) fail(`\nNo baseline for this suite (${baseName}): --update-baseline first`);
+  if (missing) fail(lackingMsg());
+  if (!metric) fail(`\nThe engine ${KANTE} cannot answer this suite`);
   const miss = ids.filter((id) => !(id in saved.scores));
-  if (miss.length) return err(`\n${baseName} has no score for ${miss.length} of these cases`);
+  if (miss.length) fail(`\n${baseName} has no score for ${miss.length} of these cases`);
   if (saved.metric !== metric) {
     console.log(`\n${baseName} has no ${metric} of an engine that could answer (made with ${saved.kante}): nothing to compare`);
     return 0;
   }
-  const now = mean(ids.map((id) => of(scores[id])));
-  const was = mean(ids.map((id) => of(saved.scores[id])));
-  if (now != null && was != null && now < was - 1e-9) {
-    return err(`\n${metric} fell from ${pct(was)} % (${saved.kante}) to ${pct(now)} %`);
-  }
+  const now = mean(ids.map((id) => of(scores[id]))), was = mean(ids.map((id) => of(saved.scores[id])));
+  if (now != null && was != null && now < was - 1e-9) fail(`\n${metric} fell from ${pct(was)} % (${saved.kante}) to ${pct(now)} %`);
   return 0;
 }
 
 if (!PAGE_SUITE) {
   const all = readJson<(KindCase | PinCase)[]>(fileURLToPath(new URL(`cases-${SUITE}.json`, HERE)));
-  const groups = GROUP?.split(',');
-  const cases = all.filter(
-    (c, i) => (!groups || groups.includes(c.group) || groups.includes((c as KindCase).label)) && (!SHARD || i % SHARD[1] === SHARD[0]),
-  );
+  const gFilter = GROUP ? GROUP.split(',') : null;
+  const matchG = (c: KindCase | PinCase) => !gFilter || gFilter.includes(c.group) || gFilter.includes((c as KindCase).label);
+  const cases = all.filter((c, i) => matchG(c) && (!SHARD || i % SHARD[1] === SHARD[0]));
   if (!cases.length) fail(`no cases${GROUP ? ` in group ${GROUP}` : ''}`, 2);
   const features = (await engineMeta())?.features ?? null;
 
   if (SUITE === 'kinds') {
-    type Info = [photo: number, hours: number, website: number, n: number];
-    interface Item { id: string; name: string; ll: LngLat; photo: boolean; hours: boolean; website: boolean; unnamed: boolean }
-    interface KindScore {
-      ref: number; refInfo: Info; cand: number | null; candInfo: Info | null; recall: number | null; recallShown: number | null;
-      pool: number | null; near5: number | null; near5named: number | null; unnamed: number | null; unnamed5: number | null;
-      firstRef: number | null; firstCand: number | null; both: [Info, Info] | null;
-    }
+    type Info = [number, number, number, number];
+    type Item = { id: string; name: string; ll: LngLat; photo: boolean; hours: boolean; website: boolean; unnamed: boolean };
     const osmId = (id: string) => {
-      const m = /^osm:([NWR])(\d+)$/i.exec(id);
-      if (m) return m[1].toUpperCase() + m[2];
-      const p = /^poi:(\d+)$/.exec(id);
-      return p ? 'NWR'[Number(BigInt(p[1]) & 3n)] + String(BigInt(p[1]) >> 2n) : null;
+      const m = /^osm:([NWR])(\d+)$/i.exec(id), p = /^poi:(\d+)$/.exec(id);
+      return m ? m[1].toUpperCase() + m[2] : p ? 'NWR'[Number(BigInt(p[1]) & 3n)] + String(BigInt(p[1]) >> 2n) : null;
     };
     const same = (a: Item, b: Item) => {
-      const ia = osmId(a.id);
-      const ib = osmId(b.id);
+      const ia = osmId(a.id), ib = osmId(b.id);
       if (ia && ib) return ia === ib;
-      const na = fold(a.name);
-      const nb = fold(b.name);
+      const na = fold(a.name), nb = fold(b.name);
       return !!na && !!nb && (na === nb || na.includes(nb) || nb.includes(na)) && distM(a.ll, b.ll) <= 50;
     };
-    const infoOf = (xs: Item[]): Info => [
-      xs.filter((x) => x.photo).length, xs.filter((x) => x.hours).length, xs.filter((x) => x.website).length, xs.length,
-    ];
-    const cats = new Map(places.CATEGORIES.map((c) => [c.label, c]));
-    const canTags = !!features?.includes('search-tags');
-    const scores: Record<string, KindScore> = {};
-    const kCases = cases as KindCase[];
-    await eachParallel(kCases, async (c) => {
+    const infoOf = (xs: Item[]): Info => [xs.filter((x) => x.photo).length, xs.filter((x) => x.hours).length, xs.filter((x) => x.website).length, xs.length];
+    const cats = new Map(places.CATEGORIES.map((c) => [c.label, c])), canTags = !!features?.includes('search-tags'), kCases = cases as KindCase[];
+    const item = (p: PlaceSearchResult): Item => ({
+      id: p.id, name: p.title, ll: p.lngLat, photo: !!p.photo, hours: !!p.hours, website: !!p.website, unnamed: !!p.unnamed,
+    });
+    const evalKind = async (c: KindCase) => {
       const cat = cats.get(c.label);
       if (!cat) throw new Error(`${c.id}: no category ${c.label} in src/places.ts`);
-      const answer = await places.PlaceSearch.search(c.query, { center: c.at, origin: c.at, radiusKm: 1.5, via: 'photon' })
-        .catch(() => ({ category: c.label, results: [] }));
+      const qSearch = (via: 'photon' | 'engine') => places.PlaceSearch.search(c.query, { center: c.at, origin: c.at, radiusKm: 1.5, via });
+      const answer = await qSearch('photon').catch(() => ({ category: c.label, results: [] }));
       if (answer.category !== c.label) throw new Error(`${c.id}: "${c.query}" is ${answer.category}, not ${c.label}`);
       const found = answer.results.slice().sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0)).slice(0, 30);
       await places.PlaceSearch.enrich(found).catch(() => found);
       view.at = c.at;
       view.km = 1.5;
       const vBounds = bounds();
-      const rank = (list: PlaceSearchResult[], lim: number) =>
-        list
-          .map((p) => ({
-            p,
-            s: (p.score || 0) - (distM(c.at, p.lngLat) / 1000) * 0.6 - (vBounds.contains(p.lngLat) ? 0 : 3)
-              + (cat.label.startsWith('Town halls') && /migra|einwohner|integration|population/i.test(p.title) ? 4 : 0),
-          }))
-          .sort((a, b) => b.s - a.s)
-          .slice(0, lim)
-          .map((x) => x.p);
-      const item = (p: PlaceSearchResult): Item => ({
-        id: p.id, name: p.title, ll: p.lngLat, photo: !!p.photo, hours: !!p.hours, website: !!p.website, unnamed: !!p.unnamed,
-      });
-      const ref = answer.results.map(item);
-      const refShown = rank(found, 15).slice(0, 10).map(item);
-      const refNear = found.slice(0, 5).map(item);
-      let cand: Item[] | null = null;
-      let candShown: Item[] = [];
-      let candPool: Item[] = [];
+      const rank = (list: PlaceSearchResult[], lim: number) => list.map((p) => ({
+        p, s: (p.score || 0) - (distM(c.at, p.lngLat) / 1000) * 0.6 - (vBounds.contains(p.lngLat) ? 0 : 3)
+          + (cat.label.startsWith('Town halls') && /migra|einwohner|integration|population/i.test(p.title) ? 4 : 0),
+      })).sort((a, b) => b.s - a.s).slice(0, lim).map((x) => x.p);
+      const ref = answer.results.map(item), refShown = rank(found, 15).slice(0, 10).map(item), refNear = found.slice(0, 5).map(item);
+      let cand: Item[] | null = null, candShown: Item[] = [], candPool: Item[] = [];
       if (canTags) {
-        const mine = await places.PlaceSearch.search(c.query, { center: c.at, origin: c.at, radiusKm: 1.5, via: 'engine' }).catch(() => null);
+        const mine = await qSearch('engine').catch(() => null);
         if (mine) {
           const nearest = places.nearestPool(mine.results, c.at, 30);
           if (places.PlaceSearch.wantsDetails(nearest)) await places.PlaceSearch.enrich(nearest).catch(() => nearest);
@@ -619,54 +507,49 @@ if (!PAGE_SUITE) {
           candShown = rank(nearest, 10).map(item);
         }
       }
-      const recallOf = (xs: Item[], pool: Item[]) => (xs.length ? xs.filter((x) => pool.some((y) => same(x, y))).length / xs.length : null);
-      let both: [Info, Info] | null = null;
-      if (cand) {
-        const ps = found.map(item).map((x) => [x, cand!.find((y) => same(x, y))] as const).filter((p): p is readonly [Item, Item] => !!p[1]);
-        both = [infoOf(ps.map((p) => p[0])), infoOf(ps.map((p) => p[1]))];
-      }
-      scores[c.id] = {
+      const rec = (xs: Item[], pool: Item[]) => (xs.length ? xs.filter((x) => pool.some((y) => same(x, y))).length / xs.length : null);
+      const ps = cand ? found.map(item).map((x) => [x, cand!.find((y) => same(x, y))] as const).filter((p): p is readonly [Item, Item] => !!p[1]) : null;
+      return {
         ref: ref.length, refInfo: infoOf(refShown), cand: cand ? cand.length : null, candInfo: cand ? infoOf(candShown) : null,
-        recall: cand ? recallOf(ref, cand.slice(0, 40)) : null, recallShown: cand ? recallOf(refShown, cand.slice(0, 40)) : null,
-        pool: cand ? recallOf(ref, candPool) : null, near5: cand ? recallOf(refNear, cand.slice(0, 5)) : null,
-        near5named: cand ? recallOf(refNear, cand.filter((x) => !x.unnamed).slice(0, 5)) : null,
-        unnamed: cand ? cand.filter((x) => x.unnamed).length : null,
-        unnamed5: cand ? cand.slice(0, 5).filter((x) => x.unnamed).length : null,
-        both, firstRef: ref.length ? distM(c.at, ref[0].ll) : null, firstCand: cand?.length ? distM(c.at, cand[0].ll) : null,
+        recall: cand ? rec(ref, cand.slice(0, 40)) : null, recallShown: cand ? rec(refShown, cand.slice(0, 40)) : null,
+        pool: cand ? rec(ref, candPool) : null, near5: cand ? rec(refNear, cand.slice(0, 5)) : null,
+        near5named: cand ? rec(refNear, cand.filter((x) => !x.unnamed).slice(0, 5)) : null,
+        unnamed: cand ? cand.filter((x) => x.unnamed).length : null, unnamed5: cand ? cand.slice(0, 5).filter((x) => x.unnamed).length : null,
+        both: ps ? ([infoOf(ps.map((p) => p[0])), infoOf(ps.map((p) => p[1]))] as [Info, Info]) : null,
+        firstRef: ref.length ? distM(c.at, ref[0].ll) : null, firstCand: cand?.length ? distM(c.at, cand[0].ll) : null,
       };
+    };
+    type KindScore = Awaited<ReturnType<typeof evalKind>>;
+    const scores: Record<string, KindScore> = {};
+    await eachParallel(kCases, async (c) => {
+      scores[c.id] = await evalKind(c);
     });
     await finish();
-    console.log(`\n${kCases.length} pairs (kind × place)${missing ? `, ${missing} answers not recorded (run with --record)` : ''}, engine ${KANTE}`);
+    console.log(`\n${kCases.length} pairs (kind × place)${missNote()}, engine ${KANTE}`);
     if (!canTags) {
-      const noMeta = features ? '' : ': no meta recorded';
-      console.log(`The engine cannot search by kind of place (GetMeta features lack "search-tags"${noMeta}): the candidate is not available there.`);
+      console.log(`The engine cannot search by kind of place (GetMeta features lack "search-tags"${features ? '' : ': no meta recorded'}): `
+        + 'the candidate is not available there.');
     }
     const info = (xs: KindScore[], k: 'refInfo' | 'candInfo') => {
-      const v = xs.map((x) => x[k]).filter((x): x is Info => !!x);
-      const n = v.reduce((a, x) => a + x[3], 0);
+      const v = xs.map((x) => x[k]).filter((x): x is Info => !!x), n = v.reduce((a, x) => a + x[3], 0);
       return [0, 1, 2].map((j) => pct(n ? v.reduce((a, x) => a + x[j], 0) / n : null)).join(' ');
     };
     const row = (name: string, list: KindCase[]) => {
       const xs = list.map((c) => scores[c.id]);
-      const ref = `${pct(share(xs, (x) => !x.ref))} ${(mean(xs.map((x) => x.ref)) ?? 0).toFixed(1).padStart(5)}  ${info(xs, 'refInfo')}`;
+      const ref = `${sPct(xs, (x) => !x.ref)} ${m1(xs, (x) => x.ref).padStart(5)}  ${info(xs, 'refInfo')}`;
       const cand = canTags
-        ? [
-          pct(mean(xs.map((x) => x.recall))), pct(mean(xs.map((x) => x.recallShown))), pct(mean(xs.map((x) => x.pool))),
-          pct(mean(xs.map((x) => x.near5))), pct(share(xs, (x) => !x.cand)),
-          `${(mean(xs.map((x) => x.cand)) ?? 0).toFixed(1).padStart(5)}  ${info(xs, 'candInfo')}`,
-        ].join(' ')
+        ? `${mPct(xs, (x) => x.recall)} ${mPct(xs, (x) => x.recallShown)} ${mPct(xs, (x) => x.pool)} ${mPct(xs, (x) => x.near5)} `
+          + `${sPct(xs, (x) => !x.cand)} ${m1(xs, (x) => x.cand).padStart(5)}  ${info(xs, 'candInfo')}`
         : '   not available here';
       return `${name.slice(0, 22).padEnd(22)}${String(list.length).padStart(4)} │ ${ref} │ ${cand}`;
     };
-    console.log([
+    printSections(116, [
       `\n${''.padEnd(26)} │ the app before (Photon)              │ the app on the engine's Search by tag`,
       `${'group'.padEnd(22)}   n │ empty  mean  photo hours   web │ rec40 rec10  pool near5 empty  mean  photo hours   web`,
-      '─'.repeat(116),
-    ].join('\n'));
-    for (const g of [...new Set(kCases.map((c) => c.group))]) console.log(row(g, kCases.filter((c) => c.group === g)));
-    console.log('─'.repeat(116));
-    for (const l of [...new Set(kCases.map((c) => c.label))].sort()) console.log(row(`  ${l}`, kCases.filter((c) => c.label === l)));
-    console.log(`${'─'.repeat(116)}\n${row('all', kCases)}`);
+    ], [
+      [...new Set(kCases.map((c) => c.group))].map((g) => [g, kCases.filter((c) => c.group === g)]),
+      [...new Set(kCases.map((c) => c.label))].sort().map((l) => [`  ${l}`, kCases.filter((c) => c.label === l)]), [['all', kCases]],
+    ], row);
     if (canTags) {
       const sum = (xs: Info[]) => xs.reduce<Info>((a, x) => [a[0] + x[0], a[1] + x[1], a[2] + x[2], a[3] + x[3]], [0, 0, 0, 0]);
       const bothRef = sum(kCases.map((c) => scores[c.id].both?.[0]).filter((x): x is Info => !!x));
@@ -682,22 +565,15 @@ if (!PAGE_SUITE) {
         return v.length ? v[Math.floor(v.length / 2)] : null;
       };
       console.log(`\n${''.padEnd(26)}  unnamed unnamed/5 near5 near5named  pool  first before  first now`);
-      const buckets = [
+      for (const [name, list] of [
         ['utility kinds', kCases.filter((c) => UTILITY.test(c.label))],
-        ['other kinds', kCases.filter((c) => !UTILITY.test(c.label))],
-        ['all', kCases],
-      ] as const;
-      for (const [name, list] of buckets) {
-        const xs = list.map((c) => scores[c.id]);
-        const both = xs.filter((x) => x.firstRef != null && x.firstCand != null);
+        ['other kinds', kCases.filter((c) => !UTILITY.test(c.label))], ['all', kCases],
+      ] as [string, KindCase[]][]) {
+        const xs = list.map((c) => scores[c.id]), both = xs.filter((x) => x.firstRef != null && x.firstCand != null);
         const cols = [
-          (mean(xs.map((x) => x.unnamed)) ?? 0).toFixed(1).padStart(7),
-          (mean(xs.map((x) => x.unnamed5)) ?? 0).toFixed(1).padStart(9),
-          pct(mean(xs.map((x) => x.near5))),
-          pct(mean(xs.map((x) => x.near5named))).padStart(10),
-          pct(mean(xs.map((x) => x.pool))),
-          String(Math.round(med(both.map((x) => x.firstRef)) ?? 0)).padStart(12),
-          String(Math.round(med(both.map((x) => x.firstCand)) ?? 0)).padStart(10),
+          m1(xs, (x) => x.unnamed).padStart(7), m1(xs, (x) => x.unnamed5).padStart(9),
+          mPct(xs, (x) => x.near5), mPct(xs, (x) => x.near5named).padStart(10), mPct(xs, (x) => x.pool),
+          String(Math.round(med(both.map((x) => x.firstRef)) ?? 0)).padStart(12), String(Math.round(med(both.map((x) => x.firstCand)) ?? 0)).padStart(10),
         ];
         console.log(`${name.padEnd(22)}${String(list.length).padStart(4)}  ${cols.join(' ')}`);
       }
@@ -705,44 +581,35 @@ if (!PAGE_SUITE) {
     process.exit(suiteGate('kinds', kCases.map((c) => c.id), scores, canTags ? 'recall' : null, (s) => (s as KindScore).recall));
   }
 
-  interface PinScore { ref: string | null; cand: string | null; exact: boolean; same: boolean; refPoi: boolean | null; candPoi: boolean | null }
-  const core = (label: string) => fold(label.replace(/^Near /, ''));
-  const streetOf = (label: string) => core(label).replace(/\s+\d+\s*\p{L}?$/u, '');
+  type PinScore = { ref: string | null; cand: string | null; exact: boolean; same: boolean; refPoi: boolean | null; candPoi: boolean | null };
+  const core = (label: string) => fold(label.replace(/^Near /, '')), streetOf = (label: string) => core(label).replace(/\s+\d+\s*\p{L}?$/u, '');
   const engineLabel = (p: Place | null, at: LngLat) =>
     (!p?.name ? null : ((p.distM ?? (p.kind === PlaceKind.COORD ? 0 : distM(at, ll(p.pos)))) > 80 ? `Near ${p.name}` : p.name));
-  const scores: Record<string, PinScore> = {};
-  const pCases = cases as PinCase[];
+  const scores: Record<string, PinScore> = {}, pCases = cases as PinCase[];
   await eachParallel(pCases, async (c) => {
-    const ref = await places.PlaceSearch.reverse(c.at, { via: 'photon' }).catch(() => null);
+    const r = (await places.PlaceSearch.reverse(c.at, { via: 'photon' }).catch(() => null))?.title ?? null;
     const cand = features?.includes('reverse-poi')
       ? (await places.PlaceSearch.reverse(c.at, { via: 'engine' }).catch(() => null))?.title ?? null
       : engineLabel(await engineReverse(c.at), c.at);
-    const r = ref ? ref.title : null;
     const names = (l: string | null) => (c.poi && l ? core(l) === fold(c.poi.name) : null);
     scores[c.id] = {
       ref: r, cand, exact: !!r && r === cand,
-      same: !!r && !!cand && (core(r) === core(cand) || streetOf(r) === streetOf(cand)),
-      refPoi: names(r), candPoi: names(cand),
+      same: !!r && !!cand && (core(r) === core(cand) || streetOf(r) === streetOf(cand)), refPoi: names(r), candPoi: names(cand),
     };
   });
   await finish();
-  const missNote = missing ? `, ${missing} answers not recorded (run with --record)` : '';
   const revNote = `The engine ${features?.includes('reverse-poi') ? 'has' : 'lacks'} "reverse-poi" (a named place under the pin first, dist_m)`;
-  console.log(`\n${pCases.length} pins${missNote}, engine ${KANTE}\n${revNote}${features ? '' : ' (no meta recorded)'}.`);
+  console.log(`\n${pCases.length} pins${missNote()}, engine ${KANTE}\n${revNote}${features ? '' : ' (no meta recorded)'}.`);
   const row = (name: string, list: PinCase[]) => {
     const xs = list.map((c) => scores[c.id]);
-    const poi = list.every((c) => c.poi) ? `${pct(share(xs, (x) => !!x.refPoi))} ${pct(share(xs, (x) => !!x.candPoi))}` : '    –     –';
-    const agree = `${pct(share(xs, (x) => x.exact))} ${pct(share(xs, (x) => x.same))}`;
-    const empty = `${pct(share(xs, (x) => !x.ref))} ${pct(share(xs, (x) => !x.cand))}`;
-    return `${name.padEnd(10)}${String(list.length).padStart(5)} │ ${agree} │ ${empty} │ ${poi}`;
+    const poi = list.every((c) => c.poi) ? `${sPct(xs, (x) => !!x.refPoi)} ${sPct(xs, (x) => !!x.candPoi)}` : '    –     –';
+    return `${name.padEnd(10)}${String(list.length).padStart(5)} │ ${sPct(xs, (x) => x.exact)} ${sPct(xs, (x) => x.same)} │ `
+      + `${sPct(xs, (x) => !x.ref)} ${sPct(xs, (x) => !x.cand)} │ ${poi}`;
   };
-  console.log([
+  printSections(64, [
     `\n${''.padEnd(15)} │ agreement   │ says nothing │ names the place`,
     `${'group'.padEnd(10)}${'n'.padStart(5)} │ exact  same │   app engine │   app engine`,
-    '─'.repeat(64),
-  ].join('\n'));
-  for (const g of [...new Set(pCases.map((c) => c.group))]) console.log(row(g, pCases.filter((c) => c.group === g)));
-  console.log(`${'─'.repeat(64)}\n${row('all', pCases)}`);
+  ], [[...new Set(pCases.map((c) => c.group))].map((g) => [g, pCases.filter((c) => c.group === g)]), [['all', pCases]]], row);
   if (SHOW) {
     const odd = pCases.filter((c) => !scores[c.id].same).slice(0, SHOW);
     console.log(`\n${odd.length} pins the two label differently:`);
@@ -754,7 +621,6 @@ if (!PAGE_SUITE) {
   process.exit(suiteGate('reverse', pCases.map((c) => c.id), scores, 'same', (s) => ((s as PinScore).same ? 1 : 0)));
 }
 
-type SystemName = 'site' | 'kante';
 const SYSTEMS: Record<SystemName, (c: EvalCase) => Promise<Row[]>> = {
   async site(c) {
     view.at = c.at;
@@ -773,15 +639,14 @@ const SYSTEMS: Record<SystemName, (c: EvalCase) => Promise<Row[]>> = {
   async kante(c) {
     const body = await engineSearch(create(SearchRequestSchema, { q: c.q, near: coord([c.at[0], c.at[1]]), limit: 10 }), 5);
     return (body?.results || []).map((p) => ({
-      title: p.name, subtitle: p.detail || p.modes.map(modeWord).join(', '),
-      kind: (PlaceKind[p.kind] || '').toLowerCase(), ll: ll(p.pos),
+      title: p.name, subtitle: p.detail || p.modes.map(modeWord).join(', '), kind: (PlaceKind[p.kind] || '').toLowerCase(), ll: ll(p.pos),
     }));
   },
 };
 
 const isRight = (c: EvalCase, r: Row) => c.ll.some((p) => distM(p, r.ll) <= c.m);
-const rankOf = (c: EvalCase, rows: Row[]) => {
-  const i = rows.slice(0, 10).findIndex((r) => isRight(c, r));
+const rankOf = (c: EvalCase, rs: Row[]) => {
+  const i = rs.slice(0, 10).findIndex((r) => isRight(c, r));
   return i < 0 ? null : i + 1;
 };
 const all = readJson<EvalCase[]>(fileURLToPath(new URL(SUITE === 'li' ? 'cases-li.json' : 'cases.json', HERE)));
@@ -800,53 +665,43 @@ for (const [i, c] of cases.entries()) {
   }));
   if (RECORD && (i + 1) % 25 === 0) {
     saveAnswers();
-    const min = (Date.now() - t0) / 60000;
-    const rem = ((min / (i + 1)) * (cases.length - i - 1)).toFixed(0);
+    const min = (Date.now() - t0) / 60000, rem = ((min / (i + 1)) * (cases.length - i - 1)).toFixed(0);
     console.log(`  ${i + 1}/${cases.length} cases, ${asked} requests, ${min.toFixed(1)} min (about ${rem} min to go)`);
   }
 }
 await finish();
 
+const isTop3 = (x: number | null) => x != null && x <= 3;
 const score = (s: SystemName, list: EvalCase[]) => {
-  const r = list.map((c) => ranks[s][c.id]);
-  const n = list.length || 1;
-  const sh = (f: (x: number | null) => boolean) => r.filter(f).length / n;
+  const r = list.map((c) => ranks[s][c.id]), n = list.length || 1, sh = (f: (x: number | null) => boolean) => r.filter(f).length / n;
   return {
-    n: list.length, top1: sh((x) => x === 1), top3: sh((x) => x != null && x <= 3), top10: sh((x) => x != null),
+    n: list.length, top1: sh((x) => x === 1), top3: sh(isTop3), top10: sh((x) => x != null),
     mrr: r.reduce<number>((a, x) => a + (x ? 1 / x : 0), 0) / n, empty: list.filter((c) => empty[s][c.id]).length / n,
   };
 };
 const groups = [...new Set(cases.map((c) => c.group))];
-interface Baseline { photon?: boolean; kante?: string; systems: Record<SystemName, Record<string, number | null>> }
-const saved: Baseline | null = fs.existsSync(BASELINE) ? readJson<Baseline>(fileURLToPath(BASELINE)) : null;
+type Baseline = { photon?: boolean; kante?: string; systems: Record<SystemName, Record<string, number | null>> };
+const saved = fs.existsSync(BASELINE) ? readJson<Baseline>(fileURLToPath(BASELINE)) : null;
 const base = saved && !!saved.photon === PHOTON ? saved : null;
+const baseTop3 = (s: SystemName, list: EvalCase[]) => list.filter((c) => isTop3(base!.systems[s][c.id])).length / list.length;
 const delta = (s: SystemName, list: EvalCase[]) => {
   if (!base?.systems[s] || list.some((c) => !(c.id in base.systems[s]))) return '';
-  const was = list.filter((c) => {
-    const x = base.systems[s][c.id];
-    return x != null && x <= 3;
-  }).length / list.length;
-  const d = (score(s, list).top3 - was) * 100;
+  const d = (score(s, list).top3 - baseTop3(s, list)) * 100;
   return Math.abs(d) < 0.05 ? '     ' : `${d > 0 ? '+' : ''}${d.toFixed(1)}`.padStart(5);
 };
 const line = (name: string, list: EvalCase[]) => {
-  const a = score('site', list);
-  const k = score('kante', list);
+  const a = score('site', list), k = score('kante', list);
   const sCols = `${pct(a.top1)} ${pct(a.top3)} ${delta('site', list).padStart(5)} ${pct(a.top10)} ${a.mrr.toFixed(3)} ${pct(a.empty)}`;
-  const kCols = `${pct(k.top1)} ${pct(k.top3)} ${pct(k.top10)} ${k.mrr.toFixed(3)}`;
-  return `${name.padEnd(14)}${String(a.n).padStart(5)} │ ${sCols} │ ${kCols}`;
+  return `${name.padEnd(14)}${String(a.n).padStart(5)} │ ${sCols} │ ${pct(k.top1)} ${pct(k.top3)} ${pct(k.top10)} ${k.mrr.toFixed(3)}`;
 };
-console.log([
-  `\n${cases.length} cases${missing ? `, ${missing} answers not recorded (run with --record)` : ''}${IS_LIVE ? '' : `, engine ${KANTE}`}`,
-  '',
+printSections(97, [
+  `\n${cases.length} cases${missNote()}${IS_LIVE ? '' : `, engine ${KANTE}`}`, '',
   `${''.padEnd(14)}      │ the page's search (%)                    │ Kante Search alone (%)`,
   `${'group'.padEnd(14)}${'n'.padStart(5)} │  top1  top3     Δ top10   MRR  empty │  top1  top3 top10   MRR`,
-  '─'.repeat(97),
-].join('\n'));
-for (const g of groups) console.log(line(g, cases.filter((c) => c.group === g)));
-console.log('─'.repeat(97));
-for (const st of [...new Set(cases.map((c) => c.style))].sort()) console.log(line(`  ${st}`, cases.filter((c) => c.style === st)));
-console.log(`${'─'.repeat(97)}\n${line('all', cases)}`);
+], [
+  groups.map((g) => [g, cases.filter((c) => c.group === g)]),
+  [...new Set(cases.map((c) => c.style))].sort().map((st) => [`  ${st}`, cases.filter((c) => c.style === st)]), [['all', cases]],
+], line);
 const macro = (s: SystemName) => groups.reduce((a, g) => a + score(s, cases.filter((c) => c.group === g)).top3, 0) / groups.length;
 const photonNote = PHOTON ? '' : ' (--photon to include it): its place names and kinds of place come mostly from Photon';
 console.log([
@@ -862,13 +717,10 @@ for (const ln of fs.existsSync(JUDGED) ? fs.readFileSync(JUDGED, 'utf8').split('
     if (typeof j.k === 'string' && [0, 1, 2, 3].includes(j.g)) judged[j.k] = { g: j.g, why: j.why };
   } catch {}
 }
-const shownRow = (c: EvalCase, r: Row) => {
-  const d = distM(c.at, r.ll);
-  return `${r.title} — ${r.subtitle} [${r.kind}] · ${d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`} from the map's middle`;
-};
+const fmtOff = (d: number) => (d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`);
 const listOf = (c: EvalCase, s: SystemName) => ({
   q: c.q, want: c.want, map: c.local ? 'near what they want' : 'in another town',
-  results: rows[s][c.id].slice(0, 3).map((r) => shownRow(c, r)),
+  results: rows[s][c.id].slice(0, 3).map((r) => `${r.title} — ${r.subtitle} [${r.kind}] · ${fmtOff(distM(c.at, r.ll))} from the map's middle`),
 });
 const keyOf = (l: ReturnType<typeof listOf>) => crypto.createHash('sha1').update(JSON.stringify(l)).digest('hex').slice(0, 16);
 if (Object.keys(judged).length) {
@@ -876,20 +728,16 @@ if (Object.keys(judged).length) {
   for (const g of [...groups, 'all']) {
     const list = g === 'all' ? cases : cases.filter((c) => c.group === g);
     const grades = (s: SystemName) => list.map((c) => judged[keyOf(listOf(c, s))]?.g).filter((x): x is number => x != null);
-    const [a, k] = [grades('site'), grades('kante')];
-    const fmt = (x: number[]) => (x.length ? (x.reduce((p, q) => p + q, 0) / x.length).toFixed(2) : '  – ');
+    const [a, k] = [grades('site'), grades('kante')], fmt = (x: number[]) => (x.length ? (x.reduce((p, q) => p + q, 0) / x.length).toFixed(2) : '  – ');
     console.log(`  ${g.padEnd(12)} page ${fmt(a)} (${a.length}/${list.length})   Kante ${fmt(k)} (${k.length}/${list.length})`);
   }
 }
 const judgeOut = opt('--judge-out');
 if (judgeOut) {
   const todo = new Map<string, ReturnType<typeof listOf>>();
-  for (const c of cases) {
-    for (const s of ['site', 'kante'] as SystemName[]) {
-      const l = listOf(c, s);
-      const k = keyOf(l);
-      if (!judged[k]) todo.set(k, l);
-    }
+  for (const c of cases) for (const s of ['site', 'kante'] as SystemName[]) {
+    const l = listOf(c, s), k = keyOf(l);
+    if (!judged[k]) todo.set(k, l);
   }
   fs.writeFileSync(judgeOut, [...todo].map(([k, l]) => JSON.stringify({ k, ...l })).join('\n') + (todo.size ? '\n' : ''));
   console.log(`\n${todo.size} lists to judge → ${judgeOut}`);
@@ -897,11 +745,9 @@ if (judgeOut) {
 if (base) {
   const moved = (s: SystemName, better: boolean) => cases.filter((c) => {
     if (!(c.id in (base.systems[s] || {}))) return false;
-    const top = (x: number | null) => x != null && x <= 3;
-    return better ? !top(base.systems[s][c.id]) && top(ranks[s][c.id]) : top(base.systems[s][c.id]) && !top(ranks[s][c.id]);
+    return better ? !isTop3(base.systems[s][c.id]) && isTop3(ranks[s][c.id]) : isTop3(base.systems[s][c.id]) && !isTop3(ranks[s][c.id]);
   });
-  const up = moved('site', true);
-  const down = moved('site', false);
+  const up = moved('site', true), down = moved('site', false);
   if (up.length || down.length) {
     console.log(`\nSince the baseline: ${up.length} cases into the top 3, ${down.length} out of it.`);
     for (const c of down.slice(0, 15)) {
@@ -910,43 +756,31 @@ if (base) {
   }
 }
 if (SHOW) {
-  const wrong = cases.filter((c) => {
-    const x = ranks[SHOW_SYSTEM][c.id];
-    return (!STYLE || c.style === STYLE) && (x == null || x > 3);
-  }).slice(0, SHOW);
+  const wrong = cases.filter((c) => (!STYLE || c.style === STYLE) && !isTop3(ranks[SHOW_SYSTEM][c.id])).slice(0, SHOW);
   console.log(`\n${wrong.length} cases ${SHOW_SYSTEM === 'site' ? 'the page' : 'Kante'} gets wrong:`);
   for (const c of wrong) {
     const rank = ranks[SHOW_SYSTEM][c.id] ?? '–';
     console.log(`\n  ${c.id}  ${JSON.stringify(c.q)}  (right within ${c.m} m of ${c.src}; map at ${c.at.join(', ')})  rank ${rank}`);
     for (const r of rows[SHOW_SYSTEM][c.id].slice(0, 5)) {
-      const d = Math.min(...c.ll.map((p) => distM(p, r.ll)));
-      const off = d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`;
+      const off = fmtOff(Math.min(...c.ll.map((p) => distM(p, r.ll))));
       console.log(`      ${isRight(c, r) ? '✓' : ' '} ${r.title}  ·  ${r.subtitle}  [${r.kind}]  ${off} off`);
     }
     if (!rows[SHOW_SYSTEM][c.id].length) console.log('      (no results)');
   }
 }
 if (args.includes('--update-baseline')) {
-  if (SHARD || missing || !IS_LIVE) {
-    fail('\n--update-baseline needs the cases all recorded, with the live engine (no --shard, --kante)', 2);
-  }
+  if (SHARD || missing || !IS_LIVE) fail('\n--update-baseline needs the cases all recorded, with the live engine (no --shard, --kante)', 2);
   const keep = GROUP && saved && !!saved.photon === PHOTON ? saved.systems : { site: {}, kante: {} };
   const systems = Object.fromEntries((['site', 'kante'] as SystemName[]).map((s) => [s, { ...keep[s], ...ranks[s] }])) as Baseline['systems'];
   const note = `Ranks of the first right answer per case (null: not in the first 10), written by eval.mts --update-baseline${PHOTON ? ' --photon' : ''}.`;
-  fs.writeFileSync(BASELINE, JSON.stringify({ note, photon: PHOTON, kante: KANTE, systems }) + '\n');
-  console.log(`\n${baseName} written`);
+  writeBase({ note, photon: PHOTON, kante: KANTE, systems });
 }
 if (CHECK) {
   if (missing) fail(lackingMsg());
   if (!base) fail(`\nNo baseline for these options (${baseName}): --update-baseline first`);
   const unranked = cases.filter((c) => !(c.id in base.systems.site)).length;
   if (unranked) fail(`\n${baseName} has no rank for ${unranked} of these cases`);
-  const was = cases.filter((c) => {
-    const x = base.systems.site[c.id];
-    return x != null && x <= 3;
-  }).length / cases.length;
-  if (score('site', cases).top3 < was - 1e-9) {
-    fail(`\nThe page's top3 fell from ${pct(was)} % to ${pct(score('site', cases).top3)} %`);
-  }
+  const was = baseTop3('site', cases);
+  if (score('site', cases).top3 < was - 1e-9) fail(`\nThe page's top3 fell from ${pct(was)} % to ${pct(score('site', cases).top3)} %`);
 }
 process.exit(0);
