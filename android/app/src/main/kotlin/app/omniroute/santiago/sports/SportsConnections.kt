@@ -1,20 +1,20 @@
 package app.omniroute.santiago.sports
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.DownhillSkiing
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,8 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.journeys.LineBadge
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.KanteClient
@@ -208,33 +212,76 @@ internal object SportsConnRead {
         r.journeysList.mapIndexed { i, j -> conn(j, i, false) } + if (r.hasWalkOnly() && r.walkOnly.legsCount > 0) listOf(conn(r.walkOnly, -1, true)) else emptyList()
 }
 
-/** The row: the skier (rider), what it offers, the journey's lines, when you arrive. */
+/** The row above the journeys (matching web `.kj .obcard.ski-down` / `.mtb-down`): real skier/bike glyph, lines, arrival. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SportsConnectionRow(
     bike: Boolean, title: String, before: String?, journey: Journey, arriveMs: Long, modifier: Modifier,
     after: String? = null, onClick: () -> Unit,
 ) {
+    val palette = rememberSportsPalette()
+    val bigText = LocalDensity.current.fontScale >= 1.35f
     Surface(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = palette.cardBg,
     ) {
-        Row(Modifier.clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (bike) Icons.AutoMirrored.Rounded.DirectionsBike else Icons.Rounded.DownhillSkiing, null, tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val small = MaterialTheme.typography.bodySmall
-                val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    before?.let { Text(it, style = small, color = muted) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier.size(36.dp).background(palette.tonal, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                SportsGlyphIcon(
+                    path = if (bike) SportsGlyphs.BikeMark else SportsGlyphs.SkiMark,
+                    tint = palette.barText,
+                    modifier = Modifier.size(20.dp),
+                    stroke = 2f,
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.barText,
+                    maxLines = if (bigText) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val subStyle = LocalTextStyle.current.copy(
+                        fontSize = 13.5.sp,
+                        lineHeight = 18.sp,
+                        color = palette.barSecondary,
+                        fontFeatureSettings = "tnum",
+                    )
+                    before?.let { Text(it, style = subStyle) }
                     val rides = journey.legsList.filter { it.hasRide() }
-                    if (rides.isEmpty()) Text(tr("on foot"), style = small, color = muted)
+                    if (rides.isEmpty()) Text(tr("on foot"), style = subStyle)
                     rides.forEach { LineBadge(it.ride.line, it.ride.headsign) }
-                    after?.let { Text(it, style = small, color = muted) }
-                    Text("· " + tr("arrive") + " " + swissTime((arriveMs / 1000).toInt()), style = small, color = muted)
+                    after?.let { Text(it, style = subStyle) }
+                    Text("· " + tr("arrive") + " " + swissTime((arriveMs / 1000).toInt()), style = subStyle)
                 }
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, tr("Show the way"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            SportsGlyphIcon(
+                path = SportsGlyphs.Right,
+                tint = palette.barSecondary,
+                modifier = Modifier.size(16.dp),
+                stroke = 2.1f,
+                mirrorInRtl = true,
+            )
         }
     }
 }

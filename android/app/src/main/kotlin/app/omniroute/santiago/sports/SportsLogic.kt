@@ -1,6 +1,11 @@
 package app.omniroute.santiago.sports
 
 import java.text.Normalizer
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** What a person picked in an area: a run or trail, a lift, a restaurant or other place. */
@@ -296,3 +301,103 @@ internal fun descentM(t: Track): Double? {
 internal fun gradeGroups(sport: Sport): List<Pair<String, Set<Int>>> =
     if (sport == Sport.SKI) listOf("Blue runs" to setOf(0, 1), "Red runs" to setOf(2), "Black runs" to setOf(3, 4), "Ski route" to setOf(5))
     else (0..5).map { "S$it" to setOf(it) }
+
+/** Shape of a web `.ski-dot` / `.mtb-dot` indicator: S4/S5 are rotated diamonds, lifts are rounded squares, walks hollow rings. */
+internal enum class SportsDotStyle { CIRCLE, DIAMOND, LIFT, WALK }
+
+/** The dot colour and shape for a run or trail grade, matching `ski.css` / `mtb.css`. */
+internal fun dotStyleForTrack(sport: Sport, grade: Int): SportsDotStyle =
+    if (sport == Sport.BIKE && (grade == 4 || grade == 5)) SportsDotStyle.DIAMOND else SportsDotStyle.CIRCLE
+
+/** Colour hex and dot shape for a route option card (tracks, else lift-only, else walk-only). */
+internal fun routeDotSpec(sport: Sport, route: Route, dark: Boolean): Pair<String, SportsDotStyle> {
+    val hasTracks = route.legs.any { it.kind == LegKind.TRACK }
+    if (hasTracks) return SportsColors.grade(sport, route.hardest, dark) to dotStyleForTrack(sport, route.hardest)
+    if (route.legs.any { it.kind == LegKind.LIFT }) return SportsColors.lift(dark) to SportsDotStyle.LIFT
+    return SportsColors.other() to SportsDotStyle.WALK
+}
+
+/** Primary kind key for a route option (matching web `kindOf()`): hardest grade, "By lift", or "On foot". */
+internal fun routeKindKey(sport: Sport, route: Route): String = when {
+    route.legs.any { it.kind == LegKind.TRACK } -> SportsText.optionName(sport, route.hardest)
+    route.legs.any { it.kind == LegKind.LIFT } -> "By lift"
+    else -> "On foot"
+}
+
+/** Steps shown in the foldable step list (matching web `legList()`: skips < 100 m transfer walks unless walk-only). */
+internal fun routeVisibleLegs(route: Route): List<Leg> {
+    val filtered = route.legs.filter { it.kind != LegKind.WALK || it.m >= 100.0 }
+    return if (filtered.isNotEmpty()) filtered else route.legs
+}
+
+/** Distance in metres from `(lon, lat)` to a polyline; infinity when fewer than two points. */
+internal fun distToPointsM(points: List<LngLat>, lon: Double, lat: Double): Double {
+    if (points.size < 2) return Double.POSITIVE_INFINITY
+    val ky = M_PER_DEG
+    val kx = cos(lat * PI / 180.0) * ky
+    var best = Double.POSITIVE_INFINITY
+    for (i in 1 until points.size) {
+        val ax = (points[i - 1].lon - lon) * kx
+        val ay = (points[i - 1].lat - lat) * ky
+        val dx = (points[i].lon - lon) * kx - ax
+        val dy = (points[i].lat - lat) * ky - ay
+        val len2 = dx * dx + dy * dy
+        val t = if (len2 > 0.0) max(0.0, min(1.0, -(ax * dx + ay * dy) / len2)) else 0.0
+        val e = hypot(ax + t * dx, ay + t * dy)
+        if (e < best) best = e
+    }
+    return best
+}
+
+/** Minimum distance in metres from `(lon, lat)` to any leg of [route]. */
+internal fun distToRouteM(route: Route, lon: Double, lat: Double): Double {
+    var best = Double.POSITIVE_INFINITY
+    for (leg in route.legs) {
+        val d = distToPointsM(leg.points, lon, lat)
+        if (d < best) best = d
+    }
+    return best
+}
+
+/**
+ * Picks an unselected route alternative tapped on the map, mirroring web `tap()` in `ski/index.ts` and `mtb/index.ts`:
+ * only selects an alternative within [maxM] metres that is strictly closer (by [marginM]) than the currently chosen route,
+ * so taps on shared stretches keep the chosen route.
+ */
+internal fun routeOptionAtTap(
+    options: List<Route>,
+    chosen: Int,
+    lon: Double,
+    lat: Double,
+    maxM: Double = 110.0,
+    marginM: Double = 10.0,
+): Int? {
+    if (options.size < 2) return null
+    val pickedDist = options.getOrNull(chosen)?.let { distToRouteM(it, lon, lat) } ?: Double.POSITIVE_INFINITY
+    var bestIdx = -1
+    var bestScore = Double.POSITIVE_INFINITY
+    for ((i, r) in options.withIndex()) {
+        if (i == chosen) continue
+        val score = distToRouteM(r, lon, lat) + marginM
+        if (score <= maxM && score < pickedDist && score < bestScore) {
+            bestScore = score
+            bestIdx = i
+        }
+    }
+    return if (bestIdx >= 0) bestIdx else null
+}
+
+/** Top-level views inside [SportsSheet], ordered by navigation depth. */
+internal enum class SportsView { AREAS, AREA, ROUTE }
+
+/** Directional transition between [SportsView] panels, collapsing to [NONE] under reduced motion. */
+internal enum class SportsViewTransition { NONE, FORWARD, BACK }
+
+internal fun sportsViewTransition(
+    from: SportsView,
+    to: SportsView,
+    reducedMotion: Boolean,
+): SportsViewTransition {
+    if (reducedMotion || from == to) return SportsViewTransition.NONE
+    return if (to.ordinal > from.ordinal) SportsViewTransition.FORWARD else SportsViewTransition.BACK
+}

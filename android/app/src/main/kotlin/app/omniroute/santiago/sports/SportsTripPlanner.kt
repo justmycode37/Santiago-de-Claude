@@ -1,23 +1,23 @@
 package app.omniroute.santiago.sports
 
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.DownhillSkiing
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import app.omniroute.santiago.ui.tr
 
 /**
  * The journey list's side of Ski down / Ride down and Ski there / Ride there, with the app's own area files and the speed you
@@ -78,17 +78,43 @@ object SportsTripPlanner {
         SportsTripRequest(id, bike, top.area.id, stopAt, stopName, to, toTitle, downOnly = false)
 }
 
-/** A row above the journeys: "Ski down to Saas-Fee" / "Ride there from …", what it offers, and a tap to take it. */
+/** A row above the journeys: "Ski down to Saas-Fee" / "Ride there from …", matching web `.kj .obcard`. */
 @Composable
 fun SportsTripRow(bike: Boolean, title: String, detail: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val palette = rememberSportsPalette()
     Surface(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = palette.cardBg,
     ) {
-        Row(Modifier.clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (bike) Icons.AutoMirrored.Rounded.DirectionsBike else Icons.Rounded.DownhillSkiing, null, tint = MaterialTheme.colorScheme.primary)
-            TwoLines(title, detail, Modifier.weight(1f).padding(start = 12.dp))
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, tr("Show the way"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier.size(36.dp).background(palette.tonal, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                SportsGlyphIcon(
+                    path = if (bike) SportsGlyphs.BikeMark else SportsGlyphs.SkiMark,
+                    tint = palette.barText,
+                    modifier = Modifier.size(20.dp),
+                    stroke = 2f,
+                )
+            }
+            TwoLines(title, detail, Modifier.weight(1f), titleMaxLines = 2)
+            SportsGlyphIcon(
+                path = SportsGlyphs.Right,
+                tint = palette.barSecondary,
+                modifier = Modifier.size(16.dp),
+                stroke = 2.1f,
+                mirrorInRtl = true,
+            )
         }
     }
 }

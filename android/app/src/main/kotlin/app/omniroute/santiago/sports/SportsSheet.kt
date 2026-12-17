@@ -1,30 +1,29 @@
 package app.omniroute.santiago.sports
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animate
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Train
-import androidx.compose.material.icons.rounded.DownhillSkiing
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,28 +36,72 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.MapTrail
-import app.omniroute.santiago.ui.tr
+import app.omniroute.santiago.ui.SantiagoMotion
+import app.omniroute.santiago.ui.isReducedMotion
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
 import kante.v1.PlaceKind
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** A tap on the map, to be handed to the sheet: a new `id` for every tap, so tapping the same spot twice acts twice. */
 data class SportsMapTap(val id: Long, val at: Coord)
+
+/** Layout-only sheet height state so vertical drag and settle animations never recompose sheet content. */
+@Stable
+private class SheetHeightState(initialPx: Float) {
+    var heightPx by mutableFloatStateOf(initialPx)
+        private set
+    private var animJob: Job? = null
+
+    fun snapTo(targetPx: Float) {
+        animJob?.cancel()
+        heightPx = targetPx
+    }
+
+    fun drag(dy: Float, minPx: Float, maxPx: Float) {
+        animJob?.cancel()
+        heightPx = (heightPx - dy).coerceIn(minPx, maxPx)
+    }
+
+    fun settleTo(targetPx: Float, scope: CoroutineScope, reduced: Boolean) {
+        animJob?.cancel()
+        if (reduced || abs(heightPx - targetPx) < 0.5f) {
+            heightPx = targetPx
+            return
+        }
+        val start = heightPx
+        animJob = scope.launch {
+            animate(
+                initialValue = start,
+                targetValue = targetPx,
+                animationSpec = SantiagoMotion.springTween(280, reducedMotion = false),
+            ) { v, _ ->
+                heightPx = v
+            }
+        }
+    }
+}
 
 /**
  * Ski areas or mountain biking (docs/ski.md, docs/mtb.md) as a resizable bottom sheet over the app's map: browse the areas,
@@ -132,11 +175,27 @@ fun SportsSheet(
         }
     }
     val links = LocalUriHandler.current
-    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    val palette = rememberSportsPalette()
+    val dark = palette.isDark
+    val reduced = isReducedMotion
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val routes by rememberUpdatedState(onRoutes)
     val fitTo by rememberUpdatedState(onFit)
     val ends by rememberUpdatedState(onEnds)
     val directions by rememberUpdatedState(onDirections)
+    val closeRef by rememberUpdatedState(onClose)
+    val webRef by rememberUpdatedState(onWeb)
+    val transportRef by rememberUpdatedState(onTransport)
+    val heightRef by rememberUpdatedState(onHeight)
+
+    val stableDirections = remember(sport) { { e: Endpoint -> directions(placeOf(sport, e, "to")) } }
+    val stableOpenLink = remember(links) { { url: String -> runCatching { links.openUri(url) }; Unit } }
+    val stableClose = remember { { closeRef() } }
+    val stableWeb = remember { { webRef() } }
+    val hasTransport = onTransport != null
+    val stableTransport: (() -> Unit)? = remember(hasTransport) {
+        if (hasTransport) ({ transportRef?.invoke() }) else null
+    }
 
     // you
     val you = userLocation?.let { LngLat(it.lon, it.lat) }
@@ -183,78 +242,167 @@ fun SportsSheet(
 
     BackHandler(enabled = controller.open != null || controller.picking != null) { controller.back() }
 
+    val view = when {
+        controller.open == null -> SportsView.AREAS
+        controller.planning -> SportsView.ROUTE
+        else -> SportsView.AREA
+    }
+
+    // Rounded coordinates only change when panning meaningfully, keeping AreasScreen calm and other views skipped.
+    val centerLon = (center.lon * 50).roundToInt() / 50.0
+    val centerLat = (center.lat * 50).roundToInt() / 50.0
+    val viewBox = remember(
+        bounds?.southWest?.lon?.let { (it * 20).roundToInt() },
+        bounds?.southWest?.lat?.let { (it * 20).roundToInt() },
+        bounds?.northEast?.lon?.let { (it * 20).roundToInt() },
+        bounds?.northEast?.lat?.let { (it * 20).roundToInt() },
+    ) {
+        bounds?.let {
+            GeoBox(
+                (it.southWest.lon * 20).roundToInt() / 20.0,
+                (it.southWest.lat * 20).roundToInt() / 20.0,
+                (it.northEast.lon * 20).roundToInt() / 20.0,
+                (it.northEast.lat * 20).roundToInt() / 20.0,
+            )
+        }
+    }
+
     BoxWithConstraints(modifier) {
         val screen = LocalConfiguration.current.screenHeightDp.dp
         val maxH = if (constraints.hasBoundedHeight) maxHeight else screen
         val density = LocalDensity.current
         val maxPx = with(density) { maxH.toPx() }
-        val peekPx = with(density) { 132.dp.toPx() }.coerceAtMost(maxPx * .5f)
-        val detents = remember(maxPx, peekPx) { floatArrayOf(peekPx, maxPx * .5f, maxPx * .92f) }
+        val peekPx = with(density) { 128.dp.toPx() }.coerceAtMost(maxPx * .5f)
+        val detents = remember(maxPx, peekPx) { floatArrayOf(peekPx, maxPx * .52f, maxPx * .92f) }
         var detent by rememberSaveable { mutableIntStateOf(memory?.detent?.coerceIn(0, 2) ?: 1) }
-        var heightPx by remember { mutableFloatStateOf(0f) }
-        if (heightPx == 0f) heightPx = detents[detent.coerceIn(0, 2)]
         val limit = maxPx * .95f
+        val sheetHeight = remember { SheetHeightState(detents[detent.coerceIn(0, 2)]) }
+        LaunchedEffect(maxPx, peekPx) {
+            sheetHeight.snapTo(detents[detent.coerceIn(0, 2)])
+        }
+
         // an area or a route asked for is worth more room than the list of areas needs at peek
         LaunchedEffect(controller.open != null, controller.planning) {
             if (detent == 0 && (controller.open != null || controller.planning)) {
                 detent = 1
-                animate(heightPx, detents[1]) { v, _ -> heightPx = v }
+                sheetHeight.settleTo(detents[1], scope, reduced)
             }
         }
         LaunchedEffect(detent, maxPx) {
             mem?.detent = detent
-            onHeight(with(density) { detents[detent.coerceIn(0, 2)].toDp() })
+            heightRef(with(density) { detents[detent.coerceIn(0, 2)].toDp() })
         }
+
         Surface(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(with(density) { heightPx.coerceIn(peekPx, limit).toDp() }).imePadding(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .imePadding()
+                .layout { measurable, boxConstraints ->
+                    val minH = peekPx.roundToInt()
+                    val maxHPx = limit.roundToInt().coerceAtLeast(minH)
+                    val targetH = boxConstraints.constrainHeight(sheetHeight.heightPx.roundToInt().coerceIn(minH, maxHPx))
+                    val child = measurable.measure(boxConstraints.copy(minHeight = targetH, maxHeight = targetH))
+                    layout(child.width, targetH) { child.place(0, 0) }
+                },
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 3.dp,
-            shadowElevation = 12.dp,
+            color = palette.sheetBg,
+            tonalElevation = 0.dp,
+            shadowElevation = 11.dp,
+            border = if (palette.isDark) BorderStroke(0.5.dp, palette.hair) else null,
         ) {
-            Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxSize()) {
                 Grip(
-                    onDelta = { heightPx = (heightPx - it).coerceIn(peekPx, limit) },
+                    onDelta = { sheetHeight.drag(it, peekPx, limit) },
                     onStop = { velocity ->
-                        // flung: the next detent that way; else the nearest
-                        val near = detents.indices.minByOrNull { Math.abs(detents[it] - heightPx) } ?: 1
+                        val currentPx = sheetHeight.heightPx
+                        val near = detents.indices.minByOrNull { abs(detents[it] - currentPx) } ?: 1
                         val target = when {
-                            velocity < -900 -> detents.indices.firstOrNull { detents[it] > heightPx + 8 } ?: 2
-                            velocity > 900 -> detents.indices.lastOrNull { detents[it] < heightPx - 8 } ?: 0
+                            velocity < -900f -> detents.indices.firstOrNull { detents[it] > currentPx + 8f } ?: 2
+                            velocity > 900f -> detents.indices.lastOrNull { detents[it] < currentPx - 8f } ?: 0
                             else -> near
                         }
                         detent = target
-                        scope.launch { animate(heightPx, detents[target]) { v, _ -> heightPx = v } }
+                        sheetHeight.settleTo(detents[target], scope, reduced)
                     },
                     onTap = {
                         val target = if (detent == 2) 1 else detent + 1
                         detent = target
-                        scope.launch { animate(heightPx, detents[target]) { v, _ -> heightPx = v } }
+                        sheetHeight.settleTo(detents[target], scope, reduced)
+                    },
+                    canExpand = detent < 2,
+                    canCollapse = detent > 0,
+                    onExpand = {
+                        val target = (detent + 1).coerceAtMost(2)
+                        detent = target
+                        sheetHeight.settleTo(detents[target], scope, reduced)
+                    },
+                    onCollapse = {
+                        val target = (detent - 1).coerceAtLeast(0)
+                        detent = target
+                        sheetHeight.settleTo(detents[target], scope, reduced)
                     },
                 )
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(if (bike) Icons.AutoMirrored.Rounded.DirectionsBike else Icons.Rounded.DownhillSkiing, null, tint = MaterialTheme.colorScheme.primary)
-                    androidx.compose.material3.Text(
-                        tr(if (bike) "Mountain biking" else "Ski areas"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                    )
-                    if (onTransport != null) androidx.compose.material3.TextButton(onClick = onTransport) {
-                        Icon(Icons.Rounded.Train, tr("Journey"))
-                        androidx.compose.material3.Text(transportTime)
-                    }
-                    IconButton(onClick = onWeb) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, tr("Open the web version")) }
-                    IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, tr("Close")) }
-                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    when {
-                        controller.open == null -> AreasScreen(
-                            controller, center.lon, center.lat,
-                            bounds?.let { GeoBox(it.southWest.lon, it.southWest.lat, it.northEast.lon, it.northEast.lat) },
-                        )
-                        controller.planning -> RouteScreen(controller, { e -> directions(placeOf(sport, e, "to")) })
-                        else -> AreaScreen(controller, { e -> directions(placeOf(sport, e, "to")) }, { url -> runCatching { links.openUri(url) } })
+                    AnimatedContent(
+                        targetState = view,
+                        transitionSpec = {
+                            when (sportsViewTransition(initialState, targetState, reduced)) {
+                                SportsViewTransition.NONE -> EnterTransition.None togetherWith ExitTransition.None
+                                SportsViewTransition.FORWARD -> {
+                                    val enter = slideInHorizontally(SantiagoMotion.springTween(220, false)) { w ->
+                                        if (rtl) -(w / 8) else w / 8
+                                    } + fadeIn(tween(180))
+                                    val exit = slideOutHorizontally(SantiagoMotion.easeTween(160, false)) { w ->
+                                        if (rtl) w / 12 else -(w / 12)
+                                    } + fadeOut(tween(130))
+                                    enter togetherWith exit
+                                }
+                                SportsViewTransition.BACK -> {
+                                    val enter = slideInHorizontally(SantiagoMotion.springTween(220, false)) { w ->
+                                        if (rtl) w / 8 else -(w / 8)
+                                    } + fadeIn(tween(180))
+                                    val exit = slideOutHorizontally(SantiagoMotion.easeTween(160, false)) { w ->
+                                        if (rtl) -(w / 12) else w / 12
+                                    } + fadeOut(tween(130))
+                                    enter togetherWith exit
+                                }
+                            }
+                        },
+                        label = "sportsView",
+                    ) { currentView ->
+                        when (currentView) {
+                            SportsView.AREAS -> AreasScreen(
+                                c = controller,
+                                centerLon = centerLon,
+                                centerLat = centerLat,
+                                view = viewBox,
+                                onWeb = stableWeb,
+                                onClose = stableClose,
+                                onTransport = stableTransport,
+                                transportTime = transportTime,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            SportsView.AREA -> AreaScreen(
+                                c = controller,
+                                onDirections = stableDirections,
+                                onLink = stableOpenLink,
+                                onWeb = stableWeb,
+                                onClose = stableClose,
+                                onTransport = stableTransport,
+                                transportTime = transportTime,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            SportsView.ROUTE -> RouteScreen(
+                                c = controller,
+                                onDirections = stableDirections,
+                                onWeb = stableWeb,
+                                onClose = stableClose,
+                                onTransport = stableTransport,
+                                transportTime = transportTime,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
             }

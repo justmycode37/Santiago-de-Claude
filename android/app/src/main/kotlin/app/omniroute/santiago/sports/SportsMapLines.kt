@@ -37,7 +37,8 @@ internal fun pickLines(area: Area, pick: Pick?): List<LineSpec> {
  */
 internal fun routeLines(sport: Sport, options: List<Route>, chosen: Int, dark: Boolean): List<LineSpec> {
     val out = ArrayList<LineSpec>()
-    for ((i, r) in options.withIndex()) if (i != chosen) out.add(LineSpec(r.points, SportsColors.ROUTE_OTHER))
+    val otherColor = if (dark) "#8e8e93" else SportsColors.ROUTE_OTHER
+    for ((i, r) in options.withIndex()) if (i != chosen) out.add(LineSpec(r.points, otherColor))
     val r = options.getOrNull(chosen) ?: return out
     for (leg in r.legs) {
         if (leg.points.size < 2) continue
@@ -45,7 +46,7 @@ internal fun routeLines(sport: Sport, options: List<Route>, chosen: Int, dark: B
             when (leg.kind) {
                 LegKind.TRACK -> LineSpec(leg.points, SportsColors.grade(sport, leg.grade, dark), SportsColors.dashed(sport, leg.grade))
                 LegKind.LIFT -> LineSpec(leg.points, SportsColors.lift(dark), true)
-                LegKind.WALK -> LineSpec(leg.points, if (dark) "#9fb4d9" else "#5b6b8c", true)
+                LegKind.WALK -> LineSpec(leg.points, if (dark) "#a1a1a6" else "#8e8e93", true)
             },
         )
     }

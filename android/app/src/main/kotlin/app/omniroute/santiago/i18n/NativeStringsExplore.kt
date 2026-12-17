@@ -147,6 +147,10 @@ Zoom in to see the hiking routes here, or search for one. || Hineinzoomen, um di
 # Ski and mountain bike: areas and maps
 Mountain biking || Mountainbiken || VTT || Mountain bike
 Ski areas || Skigebiete || Domaines skiables || Comprensori sciistici
+Up to S{1} || Bis S{1} || Jusqu’à S{1} || Fino a S{1}
+Your speed || Dein Tempo || Votre vitesse || La tua velocità
+{1} step || {1} Schritt || {1} étape || {1} passo
+{1} steps || {1} Schritte || {1} étapes || {1} passi
 Search a bike area || Bikegebiet suchen || Rechercher un domaine VTT || Cerca un’area bike
 Search a ski area || Skigebiet suchen || Rechercher un domaine skiable || Cerca un comprensorio sciistico
 Search by name || Nach Namen suchen || Rechercher par nom || Cerca per nome

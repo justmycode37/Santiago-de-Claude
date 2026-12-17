@@ -54,6 +54,7 @@ internal class SportsController(
     var picking by mutableStateOf<Side?>(null)
     var options by mutableStateOf<List<Route>>(emptyList()); private set
     var chosen by mutableStateOf(0)
+    var stepsOpen by mutableStateOf(false)
     var computing by mutableStateOf(false); private set
     var note by mutableStateOf<String?>(null); private set
 
@@ -91,6 +92,9 @@ internal class SportsController(
     /** The alternative chosen before the sheet left: kept when the routes are worked out again, until you change the route. */
     private var keptChoice: Int? = null
 
+    /** The hardest grade of the active route before a speed/status change: re-selects the matching grade after recomputing. */
+    private var preferredHardest: Int? = null
+
     init {
         scope.launch {
             val list = repo.index(sport)
@@ -124,11 +128,12 @@ internal class SportsController(
         areaJob?.cancel(); routeJob?.cancel()
         positionSide = null
         keptChoice = null
+        preferredHardest = null
         open = info
         area = repo.cached(sport, info.id)
         areaState = if (area == null) Load.LOADING else Load.READY
         tab = AreaTab.RUNS; grades = emptySet(); inQuery = ""; roads = false; picked = null
-        planning = false; start = null; end = null; options = emptyList(); note = null; picking = null; status = null
+        planning = false; start = null; end = null; options = emptyList(); note = null; picking = null; status = null; stepsOpen = false
         pisteMap = emptyList(); routedIn = null; downOnly = false
         fit(GeoBox(info.west, info.south, info.east, info.north))
         areaJob = scope.launch {
@@ -152,8 +157,9 @@ internal class SportsController(
         areaJob?.cancel(); routeJob?.cancel()
         positionSide = null
         keptChoice = null
+        preferredHardest = null
         open = null; area = null; planning = false; start = null; end = null; options = emptyList(); picked = null
-        picking = null; note = null; computing = false; status = null; pisteMap = emptyList()
+        picking = null; note = null; computing = false; status = null; pisteMap = emptyList(); stepsOpen = false
     }
 
     /** Back: one step out: the picking of a point, the route, the picked place, the area. Returns false when there is none. */
@@ -185,6 +191,7 @@ internal class SportsController(
             picking = picking, options = if (side == null) options else emptyList(), chosen = chosen,
             note = note.takeIf { side == null }, downOnly = downOnly, routedIn = routedIn,
             positionSide = side.takeIf { planning }, lastFit = lastFit.takeIf { side == null },
+            stepsOpen = stepsOpen,
         )
     }
 
@@ -204,9 +211,11 @@ internal class SportsController(
         tab = s.tab; grades = s.grades; inQuery = s.inQuery; roads = s.roads; picked = s.picked
         planning = s.planning; start = s.start; end = s.end; downOnly = s.downOnly; routedIn = s.routedIn
         options = s.options; note = s.note; computing = false; status = null; statusLoading = false; pisteMap = emptyList()
+        stepsOpen = s.stepsOpen
         positionSide = s.positionSide
         picking = positionSide ?: s.picking
         keptChoice = s.chosen
+        preferredHardest = null
         chosen = s.chosen.takeIf { it in options.indices } ?: 0
         fit(s.lastFit ?: GeoBox(info.west, info.south, info.east, info.north))
         areaJob = scope.launch {
@@ -262,6 +271,7 @@ internal class SportsController(
     /** Opens the route panel with this end (null: none yet) and, if you are in the area, you as the start. */
     fun beginRoute(to: Endpoint? = null, from: Endpoint? = null) {
         keptChoice = null
+        preferredHardest = null
         planning = true
         if (to != null) end = to
         if (from != null) start = from
@@ -282,6 +292,8 @@ internal class SportsController(
         routeJob?.cancel()
         positionSide = null
         keptChoice = null
+        preferredHardest = null
+        stepsOpen = false
         planning = true; picking = null; picked = null
         when (r.role) {
             TripRole.JOURNEY -> {
@@ -311,7 +323,9 @@ internal class SportsController(
         routeJob?.cancel()
         positionSide = null
         keptChoice = null
+        preferredHardest = null
         downOnly = false
+        stepsOpen = false
         planning = false; options = emptyList(); note = null; picking = null; computing = false
     }
 
@@ -323,6 +337,7 @@ internal class SportsController(
 
     fun setEndpoint(side: Side, e: Endpoint?) {
         keptChoice = null
+        preferredHardest = null
         putEndpoint(side, e)
     }
 
@@ -335,6 +350,7 @@ internal class SportsController(
 
     fun swap() {
         keptChoice = null
+        preferredHardest = null
         val s = start
         start = end; end = s
         positionSide = positionSide?.let { if (it == Side.START) Side.END else Side.START }
@@ -348,18 +364,20 @@ internal class SportsController(
 
     fun setSkiSpeed(kmh: Double) {
         keptChoice = null
+        preferredHardest = options.getOrNull(chosen)?.hardest
         skiKmh = kmh
         useMine = false; store.setUseMine(sport, false)
         store.setSkiKmh(kmh)
-        compute()
+        compute(fitCamera = false)
     }
 
     fun setBikeSpeed(preset: Int) {
         keptChoice = null
+        preferredHardest = options.getOrNull(chosen)?.hardest
         bikePreset = preset
         useMine = false; store.setUseMine(sport, false)
         store.setBikePreset(preset)
-        compute()
+        compute(fitCamera = false)
     }
 
     /** The measured speed, km/h, while enough is measured; null otherwise (no "Mine" then). */
@@ -368,9 +386,10 @@ internal class SportsController(
     /** Picks "Mine" (the measured speed) or one of the presets again. */
     fun setMine(on: Boolean) {
         keptChoice = null
+        preferredHardest = options.getOrNull(chosen)?.hardest
         useMine = on && speed != null
         store.setUseMine(sport, useMine)
-        compute()
+        compute(fitCamera = false)
     }
 
     /** The ski speed in use: "Mine" while measured, else the one picked. */
@@ -399,13 +418,14 @@ internal class SportsController(
 
     fun setLiftStatus(on: Boolean) {
         keptChoice = null
+        preferredHardest = options.getOrNull(chosen)?.hardest
         liftStatusOn = on
         store.setLiftStatus(on)
         val info = open
         val a = area
         if (!on) {
             status = null
-            compute()
+            compute(fitCamera = false)
         } else if (info != null && a != null) readStatus(info, a)
     }
 
@@ -416,17 +436,18 @@ internal class SportsController(
             val s = withContext(Dispatchers.IO) { runCatching { r.status(info, a) }.getOrNull() }
             if (open?.id == info.id && liftStatusOn) {
                 status = s
-                compute()
+                compute(fitCamera = false)
             }
             statusLoading = false
         }
     }
 
-    fun choose(i: Int) {
+    fun choose(i: Int, fitCamera: Boolean = true) {
         if (i in options.indices) {
             keptChoice = null
+            preferredHardest = null
             chosen = i
-            boxOfLines(routeLines(sport, options, i, false))?.let(::fit)
+            if (fitCamera) boxOfLines(routeLines(sport, options, i, false))?.let(::fit)
         }
     }
 
@@ -435,7 +456,7 @@ internal class SportsController(
      * every area holding the end (the one it was picked in first, then the nearest), those holding the start before the
      * others, and the first with a way there is taken (pickArea).
      */
-    fun compute() {
+    fun compute(fitCamera: Boolean = true) {
         routeJob?.cancel()
         val a = area
         val s = start
@@ -478,11 +499,15 @@ internal class SportsController(
                 emptyList()
             }
             options = result
-            val pick = keptChoice?.takeIf { it in result.indices } ?: 0
+            val wantedHardest = preferredHardest
+            preferredHardest = null
+            val pick = keptChoice?.takeIf { it in result.indices }
+                ?: wantedHardest?.let { h -> result.indexOfFirst { it.hardest == h }.takeIf { it >= 0 } }
+                ?: 0
             chosen = pick
             computing = false
             note = if (lostAll) "This area could not be read." else if (result.isEmpty()) noWayNote(a, s, e) else null
-            boxOfLines(routeLines(sport, result, pick, false))?.let(::fit)
+            if (fitCamera) boxOfLines(routeLines(sport, result, pick, false))?.let(::fit)
         }
     }
 
@@ -502,8 +527,17 @@ internal class SportsController(
             areasAt(areas, repo.loaded(sport), at.lon, at.lat, REACH_M).firstOrNull()?.let(::openArea)
             return
         }
-        // (a route open and no point being picked: a tap on the map is not for it)
-        if (planning && side == null) return
+        // a route open and no point being picked: tapping an alternative route line selects it (web ski/mtb tap())
+        if (planning && side == null) {
+            if (options.size > 1) {
+                val spanM = boxOfLines(routeLines(sport, options, chosen, false))?.let {
+                    distM(it.west, it.south, it.east, it.north)
+                } ?: 0.0
+                val tapRadiusM = (spanM * 0.045).coerceIn(75.0, 220.0)
+                routeOptionAtTap(options, chosen, at.lon, at.lat, maxM = tapRadiusM)?.let { choose(it, fitCamera = false) }
+            }
+            return
+        }
         if (side != null) {
             val p = nearestFeature(a, at.lon, at.lat)
             val e = p?.let { endpoint(it, side == Side.START) } ?: Endpoint("Point on the map", at, areaId = open?.id)

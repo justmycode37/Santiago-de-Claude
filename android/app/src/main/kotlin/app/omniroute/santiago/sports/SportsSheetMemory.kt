@@ -42,4 +42,5 @@ internal data class SportsSnapshot(
     val routedIn: AreaInfo?,
     val positionSide: Side?,
     val lastFit: GeoBox?,
+    val stepsOpen: Boolean = false,
 )

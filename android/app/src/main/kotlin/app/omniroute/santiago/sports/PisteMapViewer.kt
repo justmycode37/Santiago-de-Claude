@@ -3,6 +3,7 @@ package app.omniroute.santiago.sports
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -10,20 +11,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FitScreen
-import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,18 +31,24 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.omniroute.santiago.ui.tr
@@ -122,28 +122,64 @@ internal fun PisteMapViewer(map: PisteMap, you: DoubleArray?, onOpen: (String) -
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF101114)) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Column(Modifier.weight(1f)) {
-                        Text(tr("Piste map"), style = MaterialTheme.typography.titleMedium, color = Color.White)
                         Text(
-                            (if (you != null) tr("You are on it where the dot is.") else tr("Your position is not on this map.")) +
+                            text = tr("Piste map"),
+                            fontSize = 17.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = (if (you != null) tr("You are on it where the dot is.") else tr("Your position is not on this map.")) +
                                 " " + tr("By the lift company") + " · " + hostOf(map.url),
-                            style = MaterialTheme.typography.bodySmall, color = Color(0xFFBCBFCA), maxLines = 2,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = Color(0xFFBCBFCA),
+                            maxLines = 2,
                         )
                     }
-                    IconButton(onClick = { onOpen(map.url) }) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, tr("Open the original"), tint = Color.White) }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, tr("Close"), tint = Color.White) }
+                    SportsCircleButton(
+                        glyphPath = SportsGlyphs.ExternalLink,
+                        contentDescriptionText = tr("Open the original"),
+                        onClick = { onOpen(map.url) },
+                        iconSize = 17.dp,
+                        stroke = 2.1f,
+                        containerColor = Color(0xFF2C2C2E),
+                        contentColor = Color.White,
+                    )
+                    SportsCircleButton(
+                        glyphPath = SportsGlyphs.Close,
+                        contentDescriptionText = tr("Close"),
+                        onClick = onDismiss,
+                        iconSize = 16.dp,
+                        stroke = 2.6f,
+                        containerColor = Color(0xFF2C2C2E),
+                        contentColor = Color.White,
+                    )
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when (val s = state) {
                         null -> Loading(tr("Loading the piste map…"))
                         is PisteMapImages.Result.Ok -> ZoomableMap(s.image, map, you)
-                        else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        else -> Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             Text(
-                                tr(if (s is PisteMapImages.Result.TooLarge) "This piste map is too large to show here." else "The piste map could not be loaded."),
+                                text = tr(if (s is PisteMapImages.Result.TooLarge) "This piste map is too large to show here." else "The piste map could not be loaded."),
+                                fontSize = 14.sp,
                                 color = Color.White,
                             )
-                            TextButton(onClick = { onOpen(map.url) }) { Text(tr("Open the original")) }
+                            TextButton(onClick = { onOpen(map.url) }) {
+                                Text(tr("Open the original"), color = Color(0xFF9DB4DD), fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -196,26 +232,28 @@ private fun ZoomableMap(image: ImageBitmap, map: PisteMap, you: DoubleArray?) {
             )
             if (dot != null) {
                 val at = Offset(v.x + dot.x * v.k, v.y + dot.y * v.k)
-                drawCircle(Color.White, 11.dp.toPx(), at)
-                drawCircle(Color(0xFF2A6FDB), 7.dp.toPx(), at)
+                // Web .ski-map-dot: 30% blue halo, white 3dp border, #0A84FF user dot
+                drawCircle(Color(0x4D0A84FF), 17.dp.toPx(), at)
+                drawCircle(Color.White, 10.dp.toPx(), at)
+                drawCircle(Color(0xFF0A84FF), 7.dp.toPx(), at)
             }
         }
         val atFit = view.isFit(w, h, iw, ih)
         val atMax = view.k >= fit * PisteViewport.MAX_ZOOM * 0.999f
         Row(
             Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                .background(Color(0xCC000000), RoundedCornerShape(24.dp)).padding(horizontal = 4.dp),
+                .background(Color(0xCC1C1C1E), RoundedCornerShape(24.dp)).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MapControl(Icons.Rounded.Remove, tr("Zoom out"), enabled = !atFit) {
+            MapControl(SportsGlyphs.Minus, tr("Zoom out"), enabled = !atFit) {
                 view = view.zoomAt(w / 2, h / 2, view.k / PisteViewport.STEP, w, h, iw, ih)
             }
-            MapControl(Icons.Rounded.Add, tr("Zoom in"), enabled = !atMax) {
+            MapControl(SportsGlyphs.Plus, tr("Zoom in"), enabled = !atMax) {
                 view = view.zoomAt(w / 2, h / 2, view.k * PisteViewport.STEP, w, h, iw, ih)
             }
-            MapControl(Icons.Rounded.FitScreen, tr("Show the whole map"), enabled = !atFit) { view = PisteViewport.fit(w, h, iw, ih) }
+            MapControl(SportsGlyphs.Fit, tr("Show the whole map"), enabled = !atFit) { view = PisteViewport.fit(w, h, iw, ih) }
             if (dot != null) {
-                MapControl(Icons.Rounded.MyLocation, tr("Show where I am"), enabled = true) {
+                MapControl(SportsGlyphs.Locate, tr("Show where I am"), enabled = true) {
                     view = view.centreOn(dot.x, dot.y, fit * 3, w, h, iw, ih)
                 }
             }
@@ -224,8 +262,21 @@ private fun ZoomableMap(image: ImageBitmap, map: PisteMap, you: DoubleArray?) {
 }
 
 @Composable
-private fun MapControl(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled) {
-        Icon(icon, label, tint = if (enabled) Color.White else Color(0x66FFFFFF))
+private fun MapControl(glyphPath: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.35f)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        SportsGlyphIcon(
+            path = glyphPath,
+            tint = Color.White,
+            modifier = Modifier.size(19.dp),
+            stroke = 2.2f,
+        )
     }
 }
