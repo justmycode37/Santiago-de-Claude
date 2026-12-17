@@ -661,8 +661,10 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 stations3d = prefs.stations3dMap && addons["station-3d"] == true,
             )
         }
-        if (covered) return@BoxWithConstraints
+        // Search hides the map controls but leaves the map visible through its
+        // transparent page. Keep the clock and gesture handle clear of labels.
         MapSystemBars()
+        if (covered) return@BoxWithConstraints
         val floatingWidth = if (compact) 420.dp else 700.dp
         val separateColumn = compact &&
             maxWidth - pane - system.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) -
