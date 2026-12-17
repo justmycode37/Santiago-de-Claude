@@ -95,11 +95,16 @@ private class MapControls {
     var topics by mutableStateOf(false)
     var menu by mutableStateOf(false)
     var preview by mutableStateOf<Boolean?>(null)
-    var settingsReveal by mutableFloatStateOf(0f)
+    val settingsPeek = SettingsPeekState()
+    var keepTopicsOnPanelChange = false
 
     fun dismiss() {
         menu = false
-        topics = false
+        if (keepTopicsOnPanelChange) {
+            keepTopicsOnPanelChange = false
+        } else {
+            topics = false
+        }
     }
 }
 
@@ -245,8 +250,9 @@ private fun TravelTimeOverlay(model: Planner, visible: Boolean) {
 @Composable
 private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dark: Boolean,
                         mapState: SantiagoMapState, controls: MapControls, paused: Boolean) {
+    val alternative = model.settings.prefs.alternativeSettings
     val covered = panel.isMapPage(model.category != null)
-    val showBar = model.settings.prefs.alternativeSettings && (panel == Panel.Settings ||
+    val showBar = alternative && (panel == Panel.Settings ||
         !covered && model.pinTarget == null && !model.explorer.active &&
         (panel as? Panel.Addon)?.id !in setOf("ski", "mtb"))
     // Don't create a hidden map for a cold shortcut to Settings or during onboarding.
@@ -260,19 +266,47 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
                 // results slide in. Keep the map, but suspend live requests and
                 // hide the underlying controls and accessibility tree as usual.
                 MapWorkspace(model, if (covered) null else panel, follow, dark, mapState, controls,
-                    covered = covered || paused, keepSurface = !paused && covered && panel is Panel.Search)
+                    covered = covered || paused,
+                    keepSurface = !paused && covered && (panel is Panel.Search || showBar && panel == Panel.Settings))
             }
         }
         val page = panel.takeIf { covered }
-        val revealing by remember { derivedStateOf { controls.settingsReveal > 0f } }
-        val target = page ?: Panel.Settings.takeIf { revealing && showBar }
         val reduced = rememberReducedMotion()
+        val peek = controls.settingsPeek
+        val peekScope = rememberCoroutineScope()
+        remember { if (page == Panel.Settings) peek.snap(true); true }
+        var previousPage by remember { mutableStateOf(page) }
+        LaunchedEffect(page, alternative, reduced) {
+            val from = previousPage
+            previousPage = page
+            when {
+                !alternative -> peek.snap(open = page == Panel.Settings)
+                page == Panel.Settings -> {
+                    if (from != null) peek.snap(open = true)
+                    else peek.settleTo(open = true, reducedMotion = reduced, scope = peekScope)
+                }
+                page != null -> peek.snap(open = Panel.Settings in model.stack)
+                from == Panel.Settings || peek.settling -> {
+                    if (!peek.peeking) peek.settleTo(open = false, reducedMotion = reduced, scope = peekScope)
+                }
+                !peek.peeking -> peek.snap(open = false)
+            }
+        }
+        val keepSettingsForPeek = alternative && (
+            peek.peeking || !reduced && (peek.settling || previousPage == Panel.Settings && peek.slide > 0f)
+        )
+        val target = page ?: Panel.Settings.takeIf { keepSettingsForPeek }
         AnimatedContent(target, modifier = Modifier.fillMaxSize(), transitionSpec = {
+            val horizontalSettingsRoot = alternative && (
+                initialState == null && targetState == Panel.Settings ||
+                initialState == Panel.Settings && targetState == null
+            )
             val search = targetState is Panel.Search || initialState is Panel.Search
             val back = targetState == null || targetState == Panel.Settings && initialState != null
             val root = targetState == null || initialState == null
             val enter = when {
-                reduced || revealing -> fadeIn(tween(0))
+                horizontalSettingsRoot -> EnterTransition.None
+                reduced -> fadeIn(tween(0))
                 targetState == null -> EnterTransition.None
                 search -> fadeIn(tween(145)) + slideInVertically(tween(225, easing = PageEase)) { -it / 24 }
                 root -> slideInVertically(tween(320, easing = PageEase)) { it }
@@ -281,7 +315,8 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
                 }
             }
             val exit = when {
-                reduced || revealing -> fadeOut(tween(0))
+                horizontalSettingsRoot -> ExitTransition.None
+                reduced -> fadeOut(tween(0))
                 initialState == null -> ExitTransition.None
                 // Picking a category replaces the dropdown with its animated sheet.
                 // Do not composite the entire departing results page over it.
@@ -292,15 +327,25 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
                     if (back) it else -it / 5
                 } + fadeOut(tween(220))
             }
-            (enter togetherWith exit).apply { if (back) targetContentZIndex = -1f }
+            // Pages fill the viewport. Animating the size of the empty slot as well can
+            // shift an interrupted horizontal preview vertically on its next opening.
+            (enter togetherWith exit).apply { if (back) targetContentZIndex = -1f }.using(null)
         }, label = "Map pages") { current ->
-            if (current != null) {
+            if (current != null && (!reduced || current == target)) {
                 val full = Modifier.fillMaxSize().safeDrawingPadding()
-                val modifier = if (current == target) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                Surface(modifier.fillMaxSize().graphicsLayer {
-                    if (current == Panel.Settings && controls.settingsReveal > 0f)
-                        translationY = (1f - controls.settingsReveal) * size.height
-                }, color = if (current is Panel.Search) Color.Transparent else MaterialTheme.colorScheme.background) {
+                val surfaceModifier = if (current == Panel.Settings) {
+                    Modifier.fillMaxSize().settingsPeekSurface(
+                        peek = peek,
+                        alternative = alternative,
+                        settingsCommittedOpen = page == Panel.Settings,
+                        isCurrentTarget = current == target,
+                        reducedMotion = reduced,
+                    )
+                } else {
+                    val a11y = if (current == target) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                    a11y.fillMaxSize()
+                }
+                Surface(surfaceModifier, color = if (current is Panel.Search) Color.Transparent else MaterialTheme.colorScheme.background) {
                     when (current) {
                         Panel.Addons -> AddonsScreen(model, full)
                         Panel.Settings -> SettingsScreen(model, full)
@@ -323,12 +368,22 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
             if (controls.topics) Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = null) {
                 controls.dismiss()
             }.clearAndSetSemantics {})
-            QuickActions(model, follow, Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
-                .padding(start = side + 12.dp, end = 12.dp, bottom = 10.dp, top = 8.dp),
-                topicsExpanded = controls.topics, onTopicsExpandedChange = { controls.topics = it },
+            MapBottomBar(
+                model = model,
+                modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
+                    .padding(start = side + 12.dp, end = 12.dp, bottom = 10.dp, top = 8.dp),
+                topicsExpanded = controls.topics,
+                onTopicsExpandedChange = { open ->
+                    if (open && panel == Panel.Settings && model.panel != panel) {
+                        controls.keepTopicsOnPanelChange = true
+                    }
+                    controls.topics = open
+                },
                 satelliteLoading = model.satellite && !model.mapReady,
                 onPreviewMapView = { controls.preview = it },
-                onSettingsReveal = { controls.settingsReveal = it })
+                peekState = peek,
+                peekScope = peekScope,
+            )
         }
     }
 }

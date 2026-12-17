@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -40,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,6 +59,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -64,10 +67,14 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -76,6 +83,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.Panel
@@ -89,8 +97,10 @@ import app.omniroute.santiago.community.setCommunityLayer
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** Exact 3 tabs of the web bottom bar (index.html lines 2442-2493, src/app/map-bar.ts). */
@@ -111,11 +121,197 @@ private enum class BarDragAxis { Pending, Across, Up, Ignore }
 private const val HOLD_TOPICS_MS = 300L
 private const val HOLD_HINT_MS = 320L
 
-/** Maps a pointer X coordinate inside the 3-tab bar to a continuous 0..2 cursor index (src/app/map-bar.ts:133). */
-internal fun barDragPosition(pointerX: Float, barWidth: Float): Float {
+internal const val SETTINGS_PEEK_TAG = "settings-peek-surface"
+internal const val SETTINGS_SETTLE_TRANSFORM_MS = 250
+internal const val SETTINGS_SETTLE_OPACITY_MS = 180
+internal const val SETTINGS_PEEK_FADE_MULTIPLIER = 8f
+
+/** Maps a pointer X coordinate inside the 3-tab bar to a continuous 0..2 cursor index (src/app/map-bar.ts:133), mirrored in RTL. */
+internal fun barDragPosition(pointerX: Float, barWidth: Float, rtl: Boolean = false): Float {
     if (barWidth <= 0f) return 1f
+    val localX = if (rtl) barWidth - pointerX else pointerX
     val step = barWidth / 3f
-    return (pointerX / step - 0.5f).coerceIn(0f, 2f)
+    return (localX / step - 0.5f).coerceIn(0f, 2f)
+}
+
+/** Settings reveal progress (0..1) across the Maps..Settings half of the 3-tab bar (src/app/map-bar.ts:137). */
+internal fun settingsRevealForPosition(position: Float): Float =
+    (position - 1f).coerceIn(0f, 1f)
+
+/** Fast initial fade matching `.map-bar .set-page.bar-preview { opacity: min(1, calc(var(--reveal) * 8)) }` (index.html:2071). */
+internal fun settingsPeekAlpha(reveal: Float): Float =
+    (reveal.coerceIn(0f, 1f) * SETTINGS_PEEK_FADE_MULTIPLIER).coerceIn(0f, 1f)
+
+/** Horizontal offset in pixels for Settings reveal progress (0..1), sliding from the Settings edge (+width in LTR, -width in RTL). */
+internal fun settingsHorizontalOffsetPx(slide: Float, widthPx: Float, rtl: Boolean): Float {
+    if (widthPx <= 0f) return 0f
+    val remaining = (1f - slide.coerceIn(0f, 1f)) * widthPx
+    return if (rtl) -remaining else remaining
+}
+
+/**
+ * Finger-following horizontal Settings preview and interruptible release settle controller
+ * matching `src/app/map-bar.ts` (`revealSettings`, `settle`) and `index.html` (`.map-bar .set-page`).
+ */
+@Stable
+internal class SettingsPeekState(
+    initialOpen: Boolean = false,
+) {
+    var slide by mutableFloatStateOf(if (initialOpen) 1f else 0f)
+        private set
+    var alpha by mutableFloatStateOf(if (initialOpen) 1f else 0f)
+        private set
+    var peeking by mutableStateOf(false)
+        private set
+    var settling by mutableStateOf(false)
+        private set
+
+    private var settlingTarget: Boolean? = null
+    private var slideJob: Job? = null
+    private var alphaJob: Job? = null
+
+    val active: Boolean
+        get() = peeking || settling || slide > 0f
+
+    private fun cancelJobs() {
+        // Cancelling the last child on the UI thread can immediately resume the
+        // join below. Retire its target first so it can't snap to an obsolete end.
+        val oldSlide = slideJob
+        val oldAlpha = alphaJob
+        slideJob = null
+        alphaJob = null
+        settling = false
+        settlingTarget = null
+        oldSlide?.cancel()
+        oldAlpha?.cancel()
+    }
+
+    fun preview(amount: Float, settingsOpen: Boolean) {
+        val clamped = amount.coerceIn(0f, 1f)
+        if (clamped == 0f && !settingsOpen && !peeking && !settling && slide == 0f) return
+        cancelJobs()
+        peeking = true
+        slide = clamped
+        alpha = settingsPeekAlpha(clamped)
+    }
+
+    fun snap(open: Boolean) {
+        cancelJobs()
+        peeking = false
+        val target = if (open) 1f else 0f
+        slide = target
+        alpha = target
+    }
+
+    fun settleTo(
+        open: Boolean,
+        reducedMotion: Boolean,
+        scope: CoroutineScope,
+    ) {
+        val target = if (open) 1f else 0f
+        peeking = false
+        if (reducedMotion || !scope.isActive || (slide == target && alpha == target)) {
+            snap(open)
+            return
+        }
+        if (settling && settlingTarget == open) return
+        cancelJobs()
+        settling = true
+        settlingTarget = open
+        val startSlide = slide
+        val startAlpha = alpha
+        val sJob = if (startSlide == target) {
+            null
+        } else {
+            scope.launch {
+                animate(
+                    initialValue = startSlide,
+                    targetValue = target,
+                    animationSpec = tween(
+                        durationMillis = SETTINGS_SETTLE_TRANSFORM_MS,
+                        easing = ChromeSpringEasing,
+                    ),
+                ) { value, _ ->
+                    slide = value
+                }
+            }
+        }
+        val aJob = if (startAlpha == target) {
+            null
+        } else {
+            scope.launch {
+                animate(
+                    initialValue = startAlpha,
+                    targetValue = target,
+                    animationSpec = tween(
+                        durationMillis = SETTINGS_SETTLE_OPACITY_MS,
+                    ),
+                ) { value, _ ->
+                    alpha = value
+                }
+            }
+        }
+        slideJob = sJob
+        alphaJob = aJob
+        scope.launch {
+            sJob?.join()
+            aJob?.join()
+            if (slideJob === sJob && alphaJob === aJob && settlingTarget == open) {
+                slideJob = null
+                alphaJob = null
+                slide = target
+                alpha = target
+                settling = false
+                settlingTarget = null
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.settingsPeekSurface(
+    peek: SettingsPeekState,
+    alternative: Boolean,
+    settingsCommittedOpen: Boolean,
+    isCurrentTarget: Boolean,
+    reducedMotion: Boolean,
+): Modifier {
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val hideFromA11y = !settingsCommittedOpen || !isCurrentTarget
+    val blockInput = hideFromA11y || (alternative && peek.peeking)
+    return this
+        .graphicsLayer {
+            if (alternative) {
+                val livePeek = peek.peeking
+                val shownSlide = when {
+                    livePeek -> peek.slide
+                    reducedMotion -> if (settingsCommittedOpen) 1f else 0f
+                    else -> peek.slide
+                }
+                val shownAlpha = when {
+                    livePeek -> peek.alpha
+                    reducedMotion -> if (settingsCommittedOpen) 1f else 0f
+                    else -> peek.alpha
+                }
+                translationX = settingsHorizontalOffsetPx(shownSlide, size.width, isRtl)
+                alpha = shownAlpha
+            }
+        }
+        .testTag(SETTINGS_PEEK_TAG)
+        .then(if (hideFromA11y) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
+        .then(
+            if (blockInput) {
+                Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                        }
+                    }
+                }
+            } else {
+                Modifier
+            },
+        )
 }
 
 internal fun barTargetTab(position: Float): MapBarTab = when (position.roundToInt().coerceIn(0, 2)) {
@@ -167,11 +363,15 @@ internal fun MapBottomBar(
     onTopicsExpandedChange: ((Boolean) -> Unit)? = null,
     onPreviewMapView: ((Boolean?) -> Unit)? = null,
     onSettingsReveal: ((Float) -> Unit)? = null,
+    onSettingsSettle: (() -> Unit)? = null,
+    peekState: SettingsPeekState? = null,
+    peekScope: CoroutineScope? = null,
     onCloseSettings: (() -> Unit)? = null,
 ) {
     val palette = chromePalette()
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
 
     val currentTab = when {
@@ -182,9 +382,12 @@ internal fun MapBottomBar(
 
     var localTopicsOpen by remember { mutableStateOf(false) }
     val topicsOpen = topicsExpanded ?: localTopicsOpen
+    // The pointer handler lives across page changes. A pull from Settings must
+    // notify the current page so the popover survives the return to the map.
+    val latestOnTopicsExpandedChange by rememberUpdatedState(onTopicsExpandedChange)
     fun setTopicsOpen(open: Boolean) {
         localTopicsOpen = open
-        onTopicsExpandedChange?.invoke(open)
+        latestOnTopicsExpandedChange?.invoke(open)
     }
     BackHandler(enabled = topicsOpen) { setTopicsOpen(false) }
 
@@ -208,69 +411,102 @@ internal fun MapBottomBar(
         }
     }
 
+    val latestSatellite by rememberUpdatedState(model.satellite)
+    val latestSettingsOpen by rememberUpdatedState(settingsOpen)
+    val latestTopicsOpen by rememberUpdatedState(topicsOpen)
+    val latestCurrentTab by rememberUpdatedState(currentTab)
+    val latestIsRtl by rememberUpdatedState(isRtl)
+    val latestReducedMotion by rememberUpdatedState(reducedMotion)
+    val latestOnPreviewMapView by rememberUpdatedState(onPreviewMapView)
+    val latestOnSettingsReveal by rememberUpdatedState(onSettingsReveal)
+    val latestOnSettingsSettle by rememberUpdatedState(onSettingsSettle)
+    val latestPeekState by rememberUpdatedState(peekState)
+    val latestPeekScope by rememberUpdatedState(peekScope)
+    val latestOnCloseSettings by rememberUpdatedState(onCloseSettings)
+
     fun closeSettingsIfOpen() {
-        if (onCloseSettings != null) {
-            onCloseSettings()
+        val close = latestOnCloseSettings
+        if (close != null) {
+            close()
         } else if (model.panel == Panel.Settings) {
             model.back()
         }
     }
 
-    fun applyOutcome(outcome: BarTapOutcome) {
-        when (outcome) {
-            is BarTapOutcome.SelectView -> {
-                setTopicsOpen(false)
-                if (outcome.closeSettings) closeSettingsIfOpen()
-                if (model.satellite != outcome.satellite) model.selectMap(outcome.satellite)
+    fun applyOutcome(outcome: BarTapOutcome, currentSettingsOpen: Boolean): Boolean = when (outcome) {
+        is BarTapOutcome.SelectView -> {
+            setTopicsOpen(false)
+            val nextOpen = if (outcome.closeSettings) {
+                closeSettingsIfOpen()
+                false
+            } else {
+                currentSettingsOpen
             }
-            BarTapOutcome.OpenSettings -> {
-                setTopicsOpen(false)
-                if (!settingsOpen) model.push(Panel.Settings)
-            }
-            is BarTapOutcome.SetTopicsOpen -> {
-                setTopicsOpen(outcome.open)
-            }
+            if (model.satellite != outcome.satellite) model.selectMap(outcome.satellite)
+            nextOpen
+        }
+        BarTapOutcome.OpenSettings -> {
+            setTopicsOpen(false)
+            if (!currentSettingsOpen) model.push(Panel.Settings)
+            true
+        }
+        is BarTapOutcome.SetTopicsOpen -> {
+            setTopicsOpen(outcome.open)
+            currentSettingsOpen
         }
     }
 
     fun handleTabTap(tab: MapBarTab) {
-        applyOutcome(resolveBarTap(tab, model.satellite, settingsOpen, topicsOpen))
+        val nextOpen = applyOutcome(resolveBarTap(tab, model.satellite, settingsOpen, topicsOpen), settingsOpen)
+        peekState?.settleTo(open = nextOpen, reducedMotion = reducedMotion, scope = peekScope ?: scope)
+        onSettingsSettle?.invoke()
     }
 
-    fun commitTarget(target: MapBarTab) {
-        when (target) {
-            MapBarTab.Settings -> {
-                setTopicsOpen(false)
-                if (!settingsOpen) model.push(Panel.Settings)
-            }
-            MapBarTab.Satellite -> {
-                setTopicsOpen(false)
-                closeSettingsIfOpen()
-                if (!model.satellite) model.selectMap(true)
-            }
-            MapBarTab.Maps -> {
-                setTopicsOpen(false)
-                closeSettingsIfOpen()
-                if (model.satellite) model.selectMap(false)
-            }
+    fun commitTarget(target: MapBarTab, currentSettingsOpen: Boolean): Boolean = when (target) {
+        MapBarTab.Settings -> {
+            setTopicsOpen(false)
+            if (!currentSettingsOpen) model.push(Panel.Settings)
+            true
+        }
+        MapBarTab.Satellite -> {
+            setTopicsOpen(false)
+            closeSettingsIfOpen()
+            if (!model.satellite) model.selectMap(true)
+            false
+        }
+        MapBarTab.Maps -> {
+            setTopicsOpen(false)
+            closeSettingsIfOpen()
+            if (model.satellite) model.selectMap(false)
+            false
         }
     }
 
-    fun settleGesture() {
+    fun previewSettings(amount: Float) {
+        val clamped = amount.coerceIn(0f, 1f)
+        latestPeekState?.preview(clamped, settingsOpen = latestSettingsOpen)
+        latestOnSettingsReveal?.invoke(clamped)
+    }
+
+    fun settleGesture(nextSettingsOpen: Boolean) {
         isDraggingAcross = false
         isPullingTopics = false
         pullProgress = 0f
         pressedTab = null
         pressHeldHint = false
         aimedKey = null
-        onPreviewMapView?.invoke(null)
-        onSettingsReveal?.invoke(0f)
+        latestOnPreviewMapView?.invoke(null)
+        val state = latestPeekState
+        state?.settleTo(
+            open = nextSettingsOpen,
+            reducedMotion = latestReducedMotion,
+            scope = latestPeekScope ?: scope,
+        )
+        latestOnSettingsSettle?.invoke()
+        if (state == null && latestOnSettingsSettle == null) {
+            latestOnSettingsReveal?.invoke(0f)
+        }
     }
-
-    val latestSatellite by rememberUpdatedState(model.satellite)
-    val latestSettingsOpen by rememberUpdatedState(settingsOpen)
-    val latestTopicsOpen by rememberUpdatedState(topicsOpen)
-    val latestCurrentTab by rememberUpdatedState(currentTab)
 
     val animatedCursor by animateFloatAsState(
         targetValue = (pressedTab ?: currentTab).index.toFloat(),
@@ -384,7 +620,8 @@ internal fun MapBottomBar(
                 ) {
                     val widthPx = with(density) { maxWidth.toPx() }
                     val tabCenterPx = (cursorPos + 0.5f) * (widthPx / 3f)
-                    val hintOffsetX = (tabCenterPx - widthPx / 2f).roundToInt()
+                    val dir = if (isRtl) -1f else 1f
+                    val hintOffsetX = ((tabCenterPx - widthPx / 2f) * dir).roundToInt()
                     Surface(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -419,16 +656,15 @@ internal fun MapBottomBar(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val barWidth = size.width.toFloat().coerceAtLeast(1f)
                         val downPos = down.position
-                        val startTab = barTargetTab(barDragPosition(downPos.x, barWidth))
+                        val startTab = barTargetTab(barDragPosition(downPos.x, barWidth, latestIsRtl))
                         var axis = BarDragAxis.Pending
                         var held = false
-                        var dragTarget: MapBarTab? = null
                         var pullTargetTopics = false
                         var lastLocalPos = downPos
 
                         pressedTab = startTab
                         if (startTab == MapBarTab.Satellite && latestCurrentTab != MapBarTab.Satellite) {
-                            onPreviewMapView?.invoke(true)
+                            latestOnPreviewMapView?.invoke(true)
                         }
 
                         var holdJob: Job? = null
@@ -441,6 +677,7 @@ internal fun MapBottomBar(
                                     isPullingTopics = true
                                     pullProgress = 1f
                                     pullTargetTopics = true
+                                    if (latestSettingsOpen) previewSettings(0f)
                                     val rootX = barBoundsInRoot.left + lastLocalPos.x
                                     val rootY = barBoundsInRoot.top + lastLocalPos.y
                                     aimedKey = topicBounds.entries.firstOrNull { (_, r) ->
@@ -460,6 +697,7 @@ internal fun MapBottomBar(
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (event.changes.any { it.id != down.id && it.pressed }) break
                                 lastLocalPos = change.position
                                 val dx = change.position.x - downPos.x
                                 val dy = change.position.y - downPos.y
@@ -469,7 +707,7 @@ internal fun MapBottomBar(
                                         if (dy < -holdUpThresholdPx) {
                                             axis = BarDragAxis.Up
                                             isDraggingAcross = false
-                                            onPreviewMapView?.invoke(null)
+                                            latestOnPreviewMapView?.invoke(null)
                                             pressedTab = MapBarTab.Maps
                                         } else if (axis == BarDragAxis.Pending && abs(dx) < holdSideGuardPx && dy < holdDownGuardPx) {
                                             change.consume()
@@ -491,7 +729,7 @@ internal fun MapBottomBar(
                                             isDraggingAcross = true
                                         }
                                         if (axis == BarDragAxis.Ignore) {
-                                            onPreviewMapView?.invoke(null)
+                                            latestOnPreviewMapView?.invoke(null)
                                         }
                                     }
                                     when (axis) {
@@ -501,7 +739,7 @@ internal fun MapBottomBar(
                                             isPullingTopics = true
                                             pullProgress = pull
                                             pullTargetTopics = pull >= 0.5f
-                                            if (latestSettingsOpen) onSettingsReveal?.invoke(1f - pull)
+                                            previewSettings(if (latestSettingsOpen) 1f - pull else 0f)
                                             if (held) {
                                                 val rootX = barBoundsInRoot.left + change.position.x
                                                 val rootY = barBoundsInRoot.top + change.position.y
@@ -512,12 +750,11 @@ internal fun MapBottomBar(
                                         }
                                         BarDragAxis.Across -> {
                                             change.consume()
-                                            val pos = barDragPosition(change.position.x, barWidth)
+                                            val pos = barDragPosition(change.position.x, barWidth, latestIsRtl)
                                             dragCursorPosition = pos
                                             val target = barTargetTab(pos)
-                                            dragTarget = target
-                                            onSettingsReveal?.invoke((pos - 1f).coerceAtLeast(0f))
-                                            onPreviewMapView?.invoke(
+                                            previewSettings(settingsRevealForPosition(pos))
+                                            latestOnPreviewMapView?.invoke(
                                                 when (target) {
                                                     MapBarTab.Satellite -> true
                                                     MapBarTab.Maps -> false
@@ -532,46 +769,55 @@ internal fun MapBottomBar(
                                 if (!change.pressed) {
                                     holdJob?.cancel()
                                     hintJob?.cancel()
-                                    if (event.type == PointerEventType.Release) {
+                                    // Compose delivers ACTION_CANCEL as an already-consumed up.
+                                    // Only a real finger-up can select the previewed tab.
+                                    if (event.type == PointerEventType.Release && !change.isConsumed) {
                                         change.consume()
                                         when {
                                             held && axis != BarDragAxis.Across -> {
                                                 val choice = aimedKey
                                                 setTopicsOpen(false)
-                                                settleGesture()
                                                 if (choice != null) topicActions[choice]?.invoke()
+                                                val stillSettings = latestSettingsOpen &&
+                                                    (latestOnCloseSettings != null || model.panel == Panel.Settings)
+                                                settleGesture(stillSettings)
                                             }
-                                            axis == BarDragAxis.Across && dragTarget != null -> {
-                                                val committed = dragTarget!!
-                                                settleGesture()
-                                                commitTarget(committed)
+                                            axis == BarDragAxis.Across -> {
+                                                val finalPos = barDragPosition(change.position.x, barWidth, latestIsRtl)
+                                                dragCursorPosition = finalPos
+                                                val committed = barTargetTab(finalPos)
+                                                val nextOpen = commitTarget(committed, latestSettingsOpen)
+                                                settleGesture(nextOpen)
                                             }
                                             axis == BarDragAxis.Up -> {
                                                 val open = pullTargetTopics
-                                                settleGesture()
-                                                if (open) {
+                                                val nextOpen = if (open) {
                                                     closeSettingsIfOpen()
                                                     setTopicsOpen(true)
+                                                    false
                                                 } else {
                                                     setTopicsOpen(false)
+                                                    latestSettingsOpen
                                                 }
+                                                settleGesture(nextOpen)
                                             }
                                             axis == BarDragAxis.Pending -> {
-                                                settleGesture()
-                                                applyOutcome(
+                                                val nextOpen = applyOutcome(
                                                     resolveBarTap(
                                                         tapped = startTab,
                                                         satellite = latestSatellite,
                                                         settingsOpen = latestSettingsOpen,
                                                         topicsOpen = latestTopicsOpen,
                                                     ),
+                                                    latestSettingsOpen,
                                                 )
+                                                settleGesture(nextOpen)
                                             }
-                                            else -> settleGesture()
+                                            else -> settleGesture(latestSettingsOpen)
                                         }
                                     } else {
                                         if (held) setTopicsOpen(false)
-                                        settleGesture()
+                                        settleGesture(latestSettingsOpen)
                                     }
                                     break
                                 }
@@ -580,7 +826,7 @@ internal fun MapBottomBar(
                             holdJob?.cancel()
                             hintJob?.cancel()
                             if (isDraggingAcross || isPullingTopics || pressedTab != null) {
-                                settleGesture()
+                                settleGesture(latestSettingsOpen)
                             }
                         }
                     }
