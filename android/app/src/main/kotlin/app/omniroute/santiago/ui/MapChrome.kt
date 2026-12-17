@@ -378,11 +378,12 @@ internal fun MapCornerMenu(
         }
 
         // #menuBtn main trigger FAB (••• <-> ×)
+        val expansion = if (expanded) tr("Expanded") else tr("Collapsed")
         ChromeFab(
             description = tr("More"),
             onClick = { onExpandedChange(!expanded) },
             modifier = Modifier.semantics {
-                stateDescription = if (expanded) "Expanded" else "Collapsed"
+                stateDescription = expansion
             },
         ) {
             Box(contentAlignment = Alignment.Center) {

@@ -16,6 +16,9 @@ No results found || Keine Ergebnisse gefunden || Aucun résultat || Nessun risul
 Offline. Showing stops saved on this device. || Offline. Auf diesem Gerät gespeicherte Haltestellen werden angezeigt. || Hors ligne. Affichage des arrêts enregistrés sur cet appareil. || Offline. Vengono mostrate le fermate salvate su questo dispositivo.
 Show less || Weniger anzeigen || Afficher moins || Mostra meno
 Show more || Mehr anzeigen || Afficher plus || Mostra altro
+See || Anzeigen || Voir || Vedi
+Show || Anzeigen || Afficher || Mostra
+Swiss grid {1} / {2} || Landeskoordinaten {1} / {2} || Coordonnées nationales {1} / {2} || Coordinate nazionali {1} / {2}
 home || Zuhause || domicile || casa
 Search stops || Haltestellen suchen || Rechercher des arrêts || Cerca fermate
 Line, direction or next stop || Linie, Richtung oder nächste Haltestelle || Ligne, direction ou prochain arrêt || Linea, direzione o prossima fermata
@@ -48,6 +51,29 @@ No bikes || Keine Velos || Vélos non admis || Biciclette non ammesse
 Occupancy || Auslastung || Occupation || Occupazione
 Runs about every {1}; times are approximate || Verkehrt etwa alle {1}; die Zeiten sind ungefähr || Circule environ toutes les {1} ; les horaires sont approximatifs || Circola circa ogni {1}; gli orari sono approssimativi
 Change at the same platform || Am gleichen Gleis umsteigen || Changement sur la même voie || Cambio sullo stesso binario
+Change to || Umsteigen auf || Correspondance pour || Cambio per
+tight || knapp || juste || stretto
+there {1} || dort um {1} || sur place à {1} || lì alle {1}
+then || dann || puis || poi
+also || auch || aussi || anche
+minute || Minute || minute || minuto
+minutes || Minuten || minutes || minuti
+late || Verspätung || de retard || di ritardo
+early || früher || d’avance || di anticipo
+and {1} more || und {1} weitere || et {1} de plus || e altri {1}
+Stop following the trip || Reise nicht mehr mitverfolgen || Ne plus suivre le trajet || Smetti di seguire il viaggio
+Already on || Schon in || Déjà dans || Già a bordo di
+since {1} || seit {1} || depuis {1} || da {1}
+Then stops at || Hält danach in || S’arrête ensuite à || Si ferma poi a
+at || in || à || a
+north || Norden || nord || nord
+north-east || Nordosten || nord-est || nord-est
+east || Osten || est || est
+south-east || Südosten || sud-est || sud-est
+south || Süden || sud || sud
+south-west || Südwesten || sud-ouest || sud-ovest
+west || Westen || ouest || ovest
+north-west || Nordwesten || nord-ouest || nord-ovest
 {1} step down || {1} Stufe abwärts || {1} marche en descendant || {1} gradino in discesa
 {1} step up || {1} Stufe aufwärts || {1} marche en montant || {1} gradino in salita
 {1} steps down || {1} Stufen abwärts || {1} marches en descendant || {1} gradini in discesa

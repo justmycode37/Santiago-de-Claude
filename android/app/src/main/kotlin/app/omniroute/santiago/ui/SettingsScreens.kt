@@ -1106,7 +1106,7 @@ private fun AddonInlinePrefs(
                 if (prefs.fareTracking) {
                     GroupDivider()
                     val countNote = if (savedFaresCount > 0) {
-                        "$savedFaresCount ${if (savedFaresCount == 1) "saved trip" else "saved trips"}"
+                        if (savedFaresCount == 1) tr("1 saved trip") else tr("$savedFaresCount saved trips")
                     } else {
                         tr("Compare fares based on the trips you choose to save.")
                     }

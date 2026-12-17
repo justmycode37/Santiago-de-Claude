@@ -770,6 +770,7 @@ internal fun PlannerBar(
                                     animationSpec = tween(if (reducedMotion) 0 else 200),
                                     label = "outsideFg",
                                 )
+                                val outsideStatus = if (lessOutside) tr("On") else tr("Off")
                                 Box(
                                     modifier = Modifier
                                         .heightIn(min = 40.dp)
@@ -783,7 +784,7 @@ internal fun PlannerBar(
                                         )
                                         .semantics {
                                             selected = lessOutside
-                                            stateDescription = if (lessOutside) "On" else "Off"
+                                            stateDescription = outsideStatus
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {

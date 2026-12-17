@@ -93,6 +93,9 @@ Search toilets, water, pharmacies… || WC, Wasser, Apotheken suchen… || Reche
 Toilets and water || WC und Wasser || Toilettes et eau || Servizi igienici e acqua
 Zoom in to see places on the map. || Hineinzoomen, um Orte auf der Karte zu sehen. || Zoomez pour voir les lieux sur la carte. || Ingrandisci per vedere i luoghi sulla mappa.
 places on the map || Orte auf der Karte || lieux sur la carte || luoghi sulla mappa
+for some of the toilets || bei einigen WC-Anlagen || pour une partie des toilettes || per alcuni servizi igienici
+Vegan || Vegan || Végane || Vegano
+Vegetarian || Vegetarisch || Végétarien || Vegetariano
 """
 
     /** Hiking routes, GPX files, ski areas and mountain-bike areas. */

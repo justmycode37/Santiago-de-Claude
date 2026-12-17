@@ -617,7 +617,7 @@ internal fun MapBottomBar(
                         pressed = pressedTab == MapBarTab.Satellite && !isDraggingAcross,
                         palette = palette,
                         reducedMotion = reducedMotion,
-                        stateDesc = if (!settingsOpen && model.satellite) "On" else "Off",
+                        stateDesc = if (!settingsOpen && model.satellite) tr("On") else tr("Off"),
                         onSemanticClick = { handleTabTap(MapBarTab.Satellite) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     ) { tint, isSel ->
@@ -1032,6 +1032,7 @@ private fun TopicSwitchRow(
     onRegister: (key: String, bounds: Rect, action: () -> Unit) -> Unit,
     icon: @Composable () -> Unit,
 ) {
+    val status = if (checked) tr("On") else tr("Off")
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1048,7 +1049,7 @@ private fun TopicSwitchRow(
             .clickable(role = Role.Switch, onClick = onToggle)
             .semantics(mergeDescendants = true) {
                 selected = checked
-                stateDescription = if (checked) "On" else "Off"
+                stateDescription = status
             }
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -1043,7 +1043,7 @@ internal fun SantiagoSpeedSlider(
                     color = colors.barSecondary,
                 )
             }
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .height(44.dp)
@@ -1116,7 +1116,7 @@ internal fun SantiagoSpeedSlider(
                 val dotOutline = if (colors.isDark) Color.Transparent else Color(0x593C3C43)
 
                 Canvas(modifier = Modifier.fillMaxWidth().height(44.dp)) {
-                    val hPx = pillHeight.toPx()
+                    val hPx = minOf(pillHeight.toPx(), size.width)
                     val r = hPx / 2f
                     val topY = (size.height - hPx) / 2f
                     val trackW = size.width

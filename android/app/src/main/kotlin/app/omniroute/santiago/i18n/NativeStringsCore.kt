@@ -31,8 +31,14 @@ Search history || Suchverlauf || Historique de recherche || Cronologia di ricerc
 Save recent places and journeys on this device. || Zuletzt verwendete Orte und Verbindungen auf diesem Gerät speichern. || Enregistrer les lieux et trajets récents sur cet appareil. || Salva i luoghi e i viaggi recenti su questo dispositivo.
 Keep station pairs on this device for the fare optimizer. || Bahnhofpaare für den Preisoptimierer auf diesem Gerät speichern. || Garder les paires de gares sur cet appareil pour l’optimiseur de tarifs. || Conserva le coppie di stazioni su questo dispositivo per l’ottimizzatore tariffario.
 Compare fares based on the trips you choose to save. || Preise anhand der Reisen vergleichen, die du speicherst. || Comparer les tarifs d’après les trajets que vous choisissez d’enregistrer. || Confronta le tariffe in base ai viaggi che scegli di salvare.
+Clear all confirmed trips saved on this device? || Alle bestätigten Reisen auf diesem Gerät löschen? || Effacer tous les trajets confirmés enregistrés sur cet appareil ? || Cancellare tutti i viaggi confermati salvati su questo dispositivo?
+{1} saved trip || {1} gespeicherte Reise || {1} trajet enregistré || {1} viaggio salvato
+{1} saved trips || {1} gespeicherte Reisen || {1} trajets enregistrés || {1} viaggi salvati
+saved trip || gespeicherte Reise || trajet enregistré || viaggio salvato
+saved trips || gespeicherte Reisen || trajets enregistrés || viaggi salvati
 3D stations, camera, hiking and more || 3D-Bahnhöfe, Kamera, Wandern und mehr || Gares en 3D, caméra, randonnée et plus || Stazioni 3D, fotocamera, escursionismo e altro
 3D buildings || 3D-Gebäude || Bâtiments en 3D || Edifici 3D
+Buildings in 3D || Gebäude in 3D || Bâtiments en 3D || Edifici in 3D
 3D stations on the map || 3D-Bahnhöfe auf der Karte || Gares en 3D sur la carte || Stazioni 3D sulla mappa
 Compact controls || Kompakte Bedienelemente || Commandes compactes || Controlli compatti
 Keep more of the map visible. || Mehr von der Karte sichtbar lassen. || Garder une plus grande partie de la carte visible. || Mantieni visibile una parte maggiore della mappa.
@@ -50,6 +56,14 @@ Browse ski runs and lifts and plan a route. || Pisten und Bahnen ansehen und ein
 Explore bike trails and find a route through a park. || Velotrails erkunden und eine Route durch einen Bikepark finden. || Explorez les pistes de VTT et trouvez un itinéraire dans un bike park. || Esplora i percorsi in bici e trova un itinerario in un bike park.
 Find community events near you. || Veranstaltungen in deiner Nähe finden. || Trouvez des événements communautaires près de chez vous. || Trova eventi della comunità vicino a te.
 See drinking water, toilets, health services and more. || Trinkwasser, WC, Gesundheitsangebote und mehr anzeigen. || Voyez l’eau potable, les toilettes, les services de santé et plus. || Vedi acqua potabile, servizi igienici, servizi sanitari e altro.
+Swiss hiking routes and your GPX hikes, with the journey to the start. || Schweizer Wanderrouten und deine GPX-Wanderungen, mit der Verbindung zum Start. || Itinéraires de randonnée suisses et vos randonnées GPX, avec le trajet jusqu’au départ. || Percorsi escursionistici svizzeri e le tue escursioni GPX, con il viaggio fino alla partenza.
+Pistes, lifts and the quickest way on skis to a hut or a lift. || Pisten, Bahnen und der schnellste Weg auf Ski zu einer Hütte oder Bahn. || Pistes, remontées et le chemin le plus rapide à ski vers une cabane ou une remontée. || Piste, impianti e il percorso più rapido con gli sci verso un rifugio o un impianto.
+Bike trails, the lifts that carry bikes and the quickest way by bike to a hut, a shop or a lift. || Velotrails, Bahnen mit Velotransport und der schnellste Weg mit dem Velo zu einer Hütte, einem Geschäft oder einer Bahn. || Sentiers VTT, les remontées qui transportent les vélos et le chemin le plus rapide à vélo vers une cabane, un magasin ou une remontée. || Sentieri per bici, gli impianti che trasportano bici e il percorso più rapido in bici verso un rifugio, un negozio o un impianto.
+Events on the map || Events auf der Karte || Événements sur la carte || Eventi sulla mappa
+Show events || Events anzeigen || Afficher les événements || Mostra gli eventi
+Show places || Orte anzeigen || Afficher les lieux || Mostra i luoghi
+Show events and places || Events und Orte anzeigen || Afficher événements et lieux || Mostra eventi e luoghi
+You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event. || Du siehst Events, die zu einer eingeschalteten Option passen, und Sprachkurse mit «Neu in der Schweiz». Ist alles aus, siehst du jedes Event. || Vous voyez les événements correspondant aux options activées, et les cours de langue avec « Nouveau en Suisse ». Si tout est désactivé, vous voyez tous les événements. || Vedi gli eventi che corrispondono alle opzioni attivate e i corsi di lingua con «Nuovo in Svizzera». Se è tutto disattivato, vedi tutti gli eventi.
 Open the web version included in the app. || Die in der App enthaltene Webversion öffnen. || Ouvrir la version web incluse dans l’application. || Apri la versione web inclusa nell’app.
 # Travel options
 Transport || Verkehrsmittel || Transports || Mezzi di trasporto
