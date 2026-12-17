@@ -741,6 +741,7 @@ internal class Planner @JvmOverloads constructor(
         searchBusy = false
         pins = emptyList()
         push(Panel.Search(start, role))
+        if (settings.prefs.searchHistory) library.prepareRecents(viewModelScope)
     }
 
     fun showCategory(c: Category) {

@@ -15,6 +15,9 @@ import kante.v1.Coord
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.SharedJourney
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -34,8 +37,12 @@ internal data class Recent(
     fun weight(now: Long) = score * 0.5.pow((now - time).coerceAtLeast(0L) / 2592000000.0)
 }
 
+private val combiningMarks = Regex("\\p{Mn}+")
+private val whitespace = Regex("\\s+")
+private val iconKind = Regex("[a-z]{1,20}")
+
 internal fun folded(value: String): String = Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)
-    .replace(Regex("\\p{Mn}+"), "").replace("ß", "ss").replace(Regex("\\s+"), " ").trim()
+    .replace(combiningMarks, "").replace("ß", "ss").replace(whitespace, " ").trim()
 
 internal fun metres(a: Coord, b: Coord) =
     hypot((a.lon - b.lon) * cos(Math.toRadians((a.lat + b.lat) / 2)), a.lat - b.lat) * 111_195.0
@@ -68,7 +75,7 @@ private fun JSONObject.historyPlace(): Place? {
 private fun Place.historyJson(): JSONObject = JSONObject().apply {
     put("title", name.take(160))
     put("sub", stableDetail(detail).take(160))
-    put("kind", icon.takeIf { it.matches(Regex("[a-z]{1,20}")) }
+    put("kind", icon.takeIf(iconKind::matches)
         ?: if (kind == PlaceKind.PLACE_KIND_STATION) "station" else "pin")
     put("origin", when (kind) {
         PlaceKind.PLACE_KIND_ADDRESS -> "address"
@@ -82,7 +89,7 @@ private fun Place.historyJson(): JSONObject = JSONObject().apply {
 private fun JSONObject.recent(): Recent? {
     val id = optString("id").ifBlank { return null }
     val time = optLong("t")
-    val score = optDouble("s", 1.0).coerceIn(0.01, 1000.0)
+    val score = optDouble("s", 1.0).takeIf { it.isFinite() }?.coerceIn(0.01, 1000.0) ?: 1.0
     return when (optString("k")) {
         "p" -> Recent(id, optJSONObject("p")?.historyPlace() ?: return null, null, null, "", time, score)
         "j" -> Recent(id, optJSONObject("to")?.historyPlace() ?: return null,
@@ -131,8 +138,33 @@ internal class Library(private val storage: WebStorage) {
             val role = o.optString("role").takeIf { it in roles } ?: return@mapNotNull null
             SavedPlace(o.optString("id"), p, role, o.optString("name"), o.optLong("t"))
         }.distinctBy { it.id }.sortedWith(compareBy({ roles.indexOf(it.role) }, { it.time }))
-        recents = items(recentsKey).mapNotNull { it.recent() }.distinctBy { it.id }.sortedByDescending { it.time }
+        val loaded = mutableListOf<Recent>()
+        val cached = HashMap<String, CachedRecent>()
+        for (o in items(recentsKey)) {
+            val entry = o.recent() ?: continue
+            if (entry.id !in cached) {
+                loaded += entry
+                cached[entry.id] = CachedRecent(entry, o)
+            }
+        }
+        recents = loaded.apply { sortByDescending { it.time } }
+        cachedRecents = cached
         refreshTrips()
+    }
+
+    private class CachedRecent(val entry: Recent, raw: JSONObject) {
+        // Each input is private and immutable after parsing. A tap can race preparation
+        // without waiting for it. Publication releases the JSON tree once encoded.
+        val json by lazy(LazyThreadSafetyMode.PUBLICATION) { raw.toString() }
+    }
+    private var cachedRecents: Map<String, CachedRecent> = emptyMap()
+
+    fun prepareRecents(scope: CoroutineScope) {
+        val rows = cachedRecents.values
+        if (rows.isEmpty()) return
+        // No writes here. A subsequent edit, clear or Classic import replaces the
+        // map, so a late worker cannot bring back a deleted record.
+        scope.launch(Dispatchers.Default) { rows.forEach { it.json } }
     }
 
     // Upcoming journeys this version cannot read (for example one saved by a
@@ -232,22 +264,39 @@ internal class Library(private val storage: WebStorage) {
         saveRecents(kept.sortedByDescending { it.time })
     }
 
-    fun forget(id: String) = saveRecents(recents.filterNot { it.id == id })
+    fun forget(id: String) = recents.filterNot { it.id == id }.let { if (it.size != recents.size) saveRecents(it) }
     fun clear() = saveRecents(emptyList())
 
     private fun saveRecents(updated: List<Recent>) {
         recents = updated
-        write(recentsKey, updated.map { item ->
-            JSONObject().apply {
-                put("id", item.id).put("t", item.time).put("s", item.score)
-                when {
-                    item.origin != null -> put("k", "j").put("from", item.origin.historyJson())
-                        .put("to", item.destination?.historyJson())
-                    item.destination != null -> put("k", "p").put("p", item.destination.historyJson())
-                    else -> put("k", "c").put("key", item.category).put("label", item.label)
-                }
+        if (updated.isEmpty()) {
+            cachedRecents = emptyMap()
+            storage[recentsKey] = null
+            return
+        }
+        val previous = cachedRecents
+        val next = HashMap<String, CachedRecent>(updated.size * 2)
+        val payload = buildString {
+            append("""{"v":1,"items":[""")
+            updated.forEachIndexed { i, item ->
+                if (i > 0) append(',')
+                val cached = previous[item.id]?.takeIf { it.entry == item }
+                    ?: CachedRecent(item, JSONObject().apply {
+                        put("id", item.id).put("t", item.time).put("s", item.score)
+                        when {
+                            item.origin != null -> put("k", "j").put("from", item.origin.historyJson())
+                                .put("to", item.destination?.historyJson())
+                            item.destination != null -> put("k", "p").put("p", item.destination.historyJson())
+                            else -> put("k", "c").put("key", item.category).put("label", item.label)
+                        }
+                    })
+                next[item.id] = cached
+                append(cached.json)
             }
-        })
+            append("]}")
+        }
+        cachedRecents = next
+        storage[recentsKey] = payload
     }
 
     companion object {
