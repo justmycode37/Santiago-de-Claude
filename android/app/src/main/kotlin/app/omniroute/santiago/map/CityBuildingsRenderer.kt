@@ -43,6 +43,8 @@ internal class CityShared {
     @Volatile var route: List<DoubleArray> = emptyList()
     val routeVersion = AtomicInteger()
     @Volatile var labels: List<CityLabel> = emptyList()
+    /** The lines (longitude, latitude pairs) whose names MapLibre placed along them: streets, rivers. With [labels]. */
+    @Volatile var labelLines: List<DoubleArray> = emptyList()
     val labelsVersion = AtomicInteger()
     /** Glass-station roof points (longitude, latitude pairs): the buildings under them are left out. */
     @Volatile var stations = DoubleArray(0)
@@ -58,14 +60,35 @@ internal class CityGpuCaps(val es3: Boolean, val derivatives: Boolean, val highp
     val useEs3 get() = !derivatives && es3
 }
 
-/** Colours by map: walls, roofs, the ground the far ones fade into, and how much (the web app's LOOKS). */
-internal class CityLook(val wall: FloatArray, val roof: FloatArray, val ground: FloatArray, val groundMix: Float) {
+/**
+ * Colours by map (the web app's LOOKS, retuned for the native map): walls, roofs, the tone the far ones fade into and
+ * how much, and how strongly a roof's slope shows which way it faces ([roofLight]). The far tone is what MapLibre's
+ * block extrusions ([BLOCK_DAY], [BLOCK_NIGHT], MapStyles) look like over the map, so the detailed city's edge meets
+ * the blocks round it instead of fading into the ground first.
+ */
+internal class CityLook(val wall: FloatArray, val roof: FloatArray, val ground: FloatArray, val groundMix: Float, val roofLight: Float) {
     companion object {
-        val DAY = CityLook(floatArrayOf(0.925f, 0.918f, 0.905f), floatArrayOf(0.83f, 0.815f, 0.795f), floatArrayOf(0.95f, 0.945f, 0.93f), 0.65f)
-        val NIGHT = CityLook(floatArrayOf(0.25f, 0.275f, 0.335f), floatArrayOf(0.17f, 0.185f, 0.225f), floatArrayOf(0.12f, 0.13f, 0.16f), 0.65f)
+        /** The block extrusions' colours (fill-extrusion-color) and opacity, chosen with the looks below. */
+        const val BLOCK_DAY = "#d9d6d0"
+        const val BLOCK_NIGHT = "#4b5468"
+        const val BLOCK_OPACITY = 0.85
+        val DAY = CityLook(floatArrayOf(0.925f, 0.918f, 0.905f), floatArrayOf(0.83f, 0.815f, 0.795f), floatArrayOf(0.89f, 0.882f, 0.865f), 0.6f, 0.8f)
+        // (night: walls and roofs well off the dark ground, roofs a little under the walls' lit side, so the volumes
+        // and the roofs' slopes read; the far tone is the night blocks' over the dark map)
+        val NIGHT = CityLook(floatArrayOf(0.31f, 0.335f, 0.40f), floatArrayOf(0.27f, 0.29f, 0.345f), floatArrayOf(0.255f, 0.28f, 0.345f), 0.5f, 1.0f)
         /** Over the photo: a neutral pale grey that stands out of it; far ones fade out rather than to a colour. */
-        val AERIAL = CityLook(floatArrayOf(0.88f, 0.87f, 0.85f), floatArrayOf(0.74f, 0.73f, 0.71f), floatArrayOf(0.5f, 0.5f, 0.5f), 0f)
+        val AERIAL = CityLook(floatArrayOf(0.88f, 0.87f, 0.85f), floatArrayOf(0.74f, 0.73f, 0.71f), floatArrayOf(0.5f, 0.5f, 0.5f), 0f, 0.8f)
         fun of(theme: BaseMap) = when (theme) { BaseMap.DAY -> DAY; BaseMap.NIGHT -> NIGHT; BaseMap.AERIAL -> AERIAL }
+    }
+}
+
+/** The building shader's light on the CPU (BUILDING_FRAGMENT), for the tests: a face's factor by its unit normal. */
+internal object CityLighting {
+    private const val LX = -0.4472f; private const val LY = 0.5367f; private const val LZ = 0.7155f
+    /** The colour factor of a face with normal ([nx], [ny], [nz]) seen head on, before height and distance. */
+    fun factor(nx: Float, ny: Float, nz: Float, roofLight: Float): Float {
+        val lit = max(nx * LX + ny * LY + nz * LZ, 0f)
+        return if (nz > 0.5f) (1f + roofLight * (lit - LZ)).coerceIn(0.55f, 1.3f) else 0.74f + 0.34f * lit
     }
 }
 
@@ -98,6 +121,7 @@ uniform float uOpacity;
 uniform sampler2D uMask;
 uniform vec2 uInvScreen;
 uniform vec2 uSee;
+uniform float uRoofLight;
 varying vec3 vPos;
 varying vec2 vGround;
 const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155);
@@ -105,10 +129,14 @@ void main() {
     vec3 d = cross(dFdx(vPos), dFdy(vPos));
     float l = length(d);
     vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
-    if (dot(n, uEye - vPos) < 0.0) n = -n;
+    vec3 toEye = uEye - vPos;
+    if (dot(n, toEye) < 0.0) n = -n;
     float lit = max(dot(n, LIGHT), 0.0);
-    vec3 c = n.z > 0.5 ? uRoof * (0.88 + 0.16 * lit) : uWall * (0.74 + 0.34 * lit);
+    // (a roof by where its slope faces: a flat one as before, one towards the light brighter, one away darker)
+    vec3 c = n.z > 0.5 ? uRoof * clamp(1.0 + uRoofLight * (lit - LIGHT.z), 0.55, 1.3) : uWall * (0.74 + 0.34 * lit);
     c *= mix(0.84, 1.0, smoothstep(0.0, 7.0, vPos.z));
+    // (faces seen edge on a little darker: the corners and eaves of a block stand apart from each other)
+    c *= mix(0.86, 1.0, smoothstep(0.0, 0.35, abs(dot(n, normalize(toEye)))));
     float far = length(vGround) / uRadius;
     c = mix(c, uGround, uGroundMix * smoothstep(0.5, 1.0, far));
     vec2 m = texture2D(uMask, gl_FragCoord.xy * uInvScreen).rg;
@@ -116,7 +144,7 @@ void main() {
     gl_FragColor = vec4(c * a, a);
 }
 """
-    /** The route as bands of constant screen width (buildings.ts MASK_VS), one quad a segment. */
+    /** The route (and named streets) as bands of constant screen width (buildings.ts MASK_VS), one quad a segment. */
     const val ROUTE_VERTEX = """
 uniform mat4 uMatrix;
 uniform vec2 uHalf;
@@ -143,11 +171,14 @@ void main() {
     gl_Position = vec4(c.xy + off / uHalf * c.w, 0.0, c.w);
 }
 """
+    /** Into the route's channel (red) or the names' (green), by uChannel. */
     const val ROUTE_FRAGMENT = """
 precision mediump float;
+uniform vec2 uChannel;
 varying float vAcross;
 void main() {
-    gl_FragColor = vec4(1.0 - smoothstep(0.6, 1.0, abs(vAcross)), 0.0, 0.0, 0.0);
+    float v = 1.0 - smoothstep(0.6, 1.0, abs(vAcross));
+    gl_FragColor = vec4(v * uChannel.x, v * uChannel.y, 0.0, 0.0);
 }
 """
     /** A name's soft box, screen-aligned round its anchor on the ground. */
@@ -245,6 +276,9 @@ internal class CityBuildingsRenderer(
     private var labelVbo = 0
     private var labelIbo = 0
     private var labelQuads = 0
+    private var lineVbo = 0
+    private var lineIbo = 0
+    private var lineQuads = 0
     private var holeKey = 0L
     var drawnCells = 0
         private set
@@ -270,8 +304,8 @@ internal class CityBuildingsRenderer(
         if (route == 0 || label == 0) maskBroken = true
         fun loc(p: Int, names: List<String>) = IntArray(names.size) { GLES20.glGetUniformLocation(p, names[it]) }
         ub = loc(building, listOf("uMatrix", "uScale", "uLift", "uCell", "uEye", "uWall", "uRoof", "uGround",
-            "uGroundMix", "uRadius", "uOpacity", "uMask", "uInvScreen", "uSee"))
-        if (route != 0) ur = loc(route, listOf("uMatrix", "uHalf", "uWidth", "uNear"))
+            "uGroundMix", "uRadius", "uOpacity", "uMask", "uInvScreen", "uSee", "uRoofLight"))
+        if (route != 0) ur = loc(route, listOf("uMatrix", "uHalf", "uWidth", "uNear", "uChannel"))
         if (label != 0) ul = loc(label, listOf("uMatrix", "uPx", "uNear"))
         failed = false
         return true
@@ -283,6 +317,7 @@ internal class CityBuildingsRenderer(
         building = 0; route = 0; label = 0
         maskFbo = 0; maskTex = 0; maskW = 0; maskH = 0
         routeVbo = 0; routeIbo = 0; routeQuads = 0; labelVbo = 0; labelIbo = 0; labelQuads = 0
+        lineVbo = 0; lineIbo = 0; lineQuads = 0
         routeVersion = -1; labelsVersion = -1; maskOrigin = null
         maskBroken = false
     }
@@ -339,6 +374,7 @@ internal class CityBuildingsRenderer(
         val maxTriangles = BuildingRules.maxTriangles(low)
         val drawn = ArrayList<GpuCell>(cells.size)
         val lifts = ArrayList<Float>(cells.size)
+        val fades = ArrayList<Float>(cells.size)
         val settled = ArrayList<BuildingCellData>(cells.size)
         var nearest = Double.POSITIVE_INFINITY
         var farthest = 0.0
@@ -365,7 +401,7 @@ internal class CityBuildingsRenderer(
             if (drawnTriangles + mesh.triangles > maxTriangles) break
             drawnTriangles += mesh.triangles
             nearest = min(nearest, range[0]); farthest = max(farthest, range[1])
-            drawn.add(g); lifts.add(lift)
+            drawn.add(g); lifts.add(lift); fades.add(DetailedRules.arrival(rise))
             if (rise >= 1.0 && sink > 0.5) settled.add(d)
         }
         evictGpu(BuildingRules.gpuBudget(low))
@@ -377,7 +413,7 @@ internal class CityBuildingsRenderer(
         // The mask first: switching framebuffers after the screen's was touched costs a tiled GPU a copy of it.
         val masked = drawMask(view, camera, radius, width, height)
         clear(width, height)
-        drawBuildings(view, camera, drawn, lifts, nearPx, farPx, radius, visibility, masked, width, height)
+        drawBuildings(view, camera, drawn, lifts, fades, nearPx, farPx, radius, visibility, masked, width, height)
         drawnCells = drawn.size
         return more
     }
@@ -517,7 +553,7 @@ internal class CityBuildingsRenderer(
         meshes.clear()
         if (maskFbo != 0) GLES20.glDeleteFramebuffers(1, intArrayOf(maskFbo), 0)
         if (maskTex != 0) GLES20.glDeleteTextures(1, intArrayOf(maskTex), 0)
-        for (b in intArrayOf(routeVbo, routeIbo, labelVbo, labelIbo)) if (b != 0) GLES20.glDeleteBuffers(1, intArrayOf(b), 0)
+        for (b in intArrayOf(routeVbo, routeIbo, labelVbo, labelIbo, lineVbo, lineIbo)) if (b != 0) GLES20.glDeleteBuffers(1, intArrayOf(b), 0)
         for (p in intArrayOf(building, route, label)) if (p != 0) GLES20.glDeleteProgram(p)
         contextLost()
     }
@@ -538,7 +574,8 @@ internal class CityBuildingsRenderer(
         if (maskBroken) return false
         val lines = shared.route
         val labels = shared.labels
-        if (lines.isEmpty() && labels.isEmpty()) return false
+        val named = shared.labelLines
+        if (lines.isEmpty() && labels.isEmpty() && named.isEmpty()) return false
         val reach = radius * 1.45
         var origin = maskOrigin
         val rv = shared.routeVersion.get()
@@ -566,8 +603,16 @@ internal class CityBuildingsRenderer(
                 uploadFloats(labelVbo, CityMaskMesh.labels(labels.subList(0, labelQuads), origin))
                 uploadShorts(labelIbo, CityMaskMesh.indices(labelQuads))
             }
+            val segs = CityRoute.segments(named, origin, reach, max = MAX_NAMED_SEGMENTS)
+            lineQuads = segs.size / 4
+            if (lineQuads > 0) {
+                if (lineVbo == 0) lineVbo = genBuffer()
+                if (lineIbo == 0) lineIbo = genBuffer()
+                uploadFloats(lineVbo, CityMaskMesh.route(segs))
+                uploadShorts(lineIbo, CityMaskMesh.indices(lineQuads))
+            }
         }
-        if (routeQuads == 0 && labelQuads == 0) return false
+        if (routeQuads == 0 && labelQuads == 0 && lineQuads == 0) return false
         if (!maskTarget(width, height)) return false
         val o = origin
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, maskFbo)
@@ -580,19 +625,23 @@ internal class CityBuildingsRenderer(
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE)
         view.matrix(o.longitude, o.latitude, 1.0, view.near, view.near * 4000, m)
         val density = camera.ratio.toFloat()
-        if (routeQuads > 0) {
+        fun band(vbo: Int, ibo: Int, quads: Int, widthDp: Float, red: Float, green: Float) {
             GLES20.glUseProgram(route)
             GLES20.glUniformMatrix4fv(ur[0], 1, false, m, 0)
             GLES20.glUniform2f(ur[1], maskW / 2f, maskH / 2f)
-            GLES20.glUniform1f(ur[2], ROUTE_BAND_DP * density / 2f)
+            GLES20.glUniform1f(ur[2], widthDp * density / 2f)
             GLES20.glUniform1f(ur[3], view.near.toFloat())
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, routeVbo)
+            GLES20.glUniform2f(ur[4], red, green)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)
             GLES20.glEnableVertexAttribArray(0); GLES20.glEnableVertexAttribArray(1)
             GLES20.glVertexAttribPointer(0, 4, GLES20.GL_FLOAT, false, CityMaskMesh.ROUTE_STRIDE * 4, 0)
             GLES20.glVertexAttribPointer(1, 2, GLES20.GL_FLOAT, false, CityMaskMesh.ROUTE_STRIDE * 4, 16)
-            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, routeIbo)
-            GLES20.glDrawElements(GLES20.GL_TRIANGLES, routeQuads * 6, GLES20.GL_UNSIGNED_SHORT, 0)
+            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, quads * 6, GLES20.GL_UNSIGNED_SHORT, 0)
         }
+        if (routeQuads > 0) band(routeVbo, routeIbo, routeQuads, ROUTE_BAND_DP, 1f, 0f)
+        // (a street's name runs somewhere along it: a narrow, fainter band along the named stretch on the screen)
+        if (lineQuads > 0) band(lineVbo, lineIbo, lineQuads, NAME_BAND_DP, 0f, NAME_LINE_SEE)
         if (labelQuads > 0) {
             GLES20.glUseProgram(label)
             GLES20.glUniformMatrix4fv(ul[0], 1, false, m, 0)
@@ -665,7 +714,8 @@ internal class CityBuildingsRenderer(
     // ---- the buildings ----
 
     private fun drawBuildings(
-        view: DetailedView, camera: CityCamera, drawn: List<GpuCell>, lifts: List<Float>, nearPx: Double, farPx: Double,
+        view: DetailedView, camera: CityCamera, drawn: List<GpuCell>, lifts: List<Float>, fades: List<Float>,
+        nearPx: Double, farPx: Double,
         radius: Double, visibility: Float, masked: Boolean, width: Int, height: Int,
     ) {
         val look = CityLook.of(shared.theme)
@@ -680,8 +730,10 @@ internal class CityBuildingsRenderer(
         GLES20.glUniform3fv(ub[7], 1, look.ground, 0)
         GLES20.glUniform1f(ub[8], look.groundMix)
         GLES20.glUniform1f(ub[9], radius.toFloat())
-        // (a soft arrival as the tilt or zoom brings them: no flat slabs over the map at the very start)
-        GLES20.glUniform1f(ub[10], min(1f, visibility * 4f))
+        GLES20.glUniform1f(ub[14], look.roofLight)
+        // (a soft arrival as the tilt or zoom brings them: no flat slabs over the map at the very start; and each cell
+        // fades in as it rises, so it grows out of the blocks it replaces rather than covering them with a dark plate)
+        val opacity = min(1f, visibility * 4f)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (masked) maskTex else 0)
         GLES20.glUniform1i(ub[11], 0)
@@ -695,6 +747,7 @@ internal class CityBuildingsRenderer(
             GLES20.glUniformMatrix4fv(ub[0], 1, false, m, 0)
             GLES20.glUniform1f(ub[1], mesh.scale.toFloat())
             GLES20.glUniform1f(ub[2], lifts[i])
+            GLES20.glUniform1f(ub[10], opacity * fades[i])
             view.middleIn(origin, v2)
             GLES20.glUniform2f(ub[3], (-v2[0]).toFloat(), (-v2[1]).toFloat())
             view.eyeIn(origin, v2)
@@ -718,5 +771,10 @@ internal class CityBuildingsRenderer(
         /** How much of a building over the route, and over a name, is see-through. */
         const val ROUTE_SEE = 0.7f
         const val LABEL_SEE = 0.85f
+        /** The band along a named street (dp, about a name's height) and how much of the names' see-through it gets. */
+        const val NAME_BAND_DP = 18f
+        const val NAME_LINE_SEE = 0.7f
+        /** Segments of named lines in the mask at most (one quad each). */
+        const val MAX_NAMED_SEGMENTS = 4_000
     }
 }

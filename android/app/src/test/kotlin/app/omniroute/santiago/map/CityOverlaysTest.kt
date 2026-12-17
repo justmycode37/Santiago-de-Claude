@@ -94,6 +94,56 @@ class CityOverlaysTest {
         assertNotEquals(small, big)
     }
 
+    @Test fun namedLinesAreKeptOnceAndWithinTheirBudget() {
+        val named = CityNamedLines()
+        val street = doubleArrayOf(7.44, 46.95, 7.441, 46.951, 7.442, 46.951)
+        named.addLonLat(street)
+        named.addLonLat(street.copyOf()) // (the same street from the next tile)
+        named.addLonLat(doubleArrayOf(7.44, 46.95)) // (a single point is no line)
+        assertEquals(1, named.lines.size)
+        repeat(CityNamedLines.MAX_LINES + 10) { named.addLonLat(doubleArrayOf(7.0 + it * 1e-4, 46.9, 7.0, 46.91)) }
+        assertEquals(CityNamedLines.MAX_LINES, named.lines.size)
+        // Named lines go into the mask as bands, like the route.
+        val segs = CityRoute.segments(listOf(street), CityOrigin(7.441, 46.9505), 500.0)
+        assertEquals(2, segs.size / 4)
+    }
+
+    @Test fun roofSlopesShowWhichWayTheyFace() {
+        for (look in listOf(CityLook.DAY, CityLook.NIGHT)) {
+            val flat = CityLighting.factor(0f, 0f, 1f, look.roofLight)
+            assertEquals(1f, flat, 1e-3f)
+            // A 35° roof towards the north-west (the light) and one towards the south-east.
+            val s = 0.5736f; val c = 0.8192f
+            val toLight = CityLighting.factor(-s * 0.6402f, s * 0.7682f, c, look.roofLight)
+            val away = CityLighting.factor(s * 0.6402f, -s * 0.7682f, c, look.roofLight)
+            assertTrue("$toLight vs $away", toLight - away > 0.45f)
+        }
+        // At night roofs and the walls' lit side stand well off the dark map round them.
+        val ground = 0.16f
+        val n = CityLook.NIGHT
+        assertTrue(n.roof[2] * CityLighting.factor(0f, 0f, 1f, n.roofLight) > ground * 1.8f)
+        assertTrue(n.wall[2] * CityLighting.factor(-0.64f, 0.77f, 0f, n.roofLight) > n.roof[2])
+    }
+
+    @Test fun theFarToneIsWhatTheBlocksLookLikeOverTheMap() {
+        fun hex(h: String) = FloatArray(3) { Integer.parseInt(h.substring(1 + 2 * it, 3 + 2 * it), 16) / 255f }
+        val a = CityLook.BLOCK_OPACITY.toFloat()
+        for ((look, block, map) in listOf(
+            Triple(CityLook.DAY, CityLook.BLOCK_DAY, floatArrayOf(0.95f, 0.945f, 0.93f)),
+            Triple(CityLook.NIGHT, CityLook.BLOCK_NIGHT, floatArrayOf(0.12f, 0.13f, 0.16f)),
+        )) {
+            val b = hex(block)
+            for (i in 0..2) assertEquals(look.ground[i], b[i] * a + map[i] * (1 - a), 0.04f)
+        }
+    }
+
+    @Test fun cellsFadeInAsTheyRise() {
+        assertEquals(0.3f, DetailedRules.arrival(0.0), 1e-6f)
+        assertEquals(1f, DetailedRules.arrival(1.0), 0f)
+        assertEquals(1f, DetailedRules.arrival(0.7), 0f)
+        assertTrue(DetailedRules.arrival(0.2) < DetailedRules.arrival(0.4))
+    }
+
     @Test fun es3ShadersAreConvertedWhereTheExtensionIsMissing() {
         val fs = CityShaders.fragment(CityShaders.BUILDING_FRAGMENT, es3 = true, derivatives = false)
         assertTrue(fs.startsWith("#version 300 es"))
@@ -104,6 +154,8 @@ class CityOverlaysTest {
         val vs = CityShaders.vertex(CityShaders.BUILDING_VERTEX, es3 = true)
         assertFalse(vs.contains("attribute"))
         assertTrue(vs.contains("in vec4 aPos;"))
+        assertTrue(fs.contains("uniform float uRoofLight;"))
+        assertTrue(CityShaders.ROUTE_FRAGMENT.contains("uniform vec2 uChannel;"))
         val es2 = CityShaders.fragment(CityShaders.BUILDING_FRAGMENT, es3 = false, derivatives = true)
         assertTrue(es2.startsWith("#extension GL_OES_standard_derivatives : enable"))
         assertTrue(CityGpuCaps(es3 = false, derivatives = true, highp = true).supported)

@@ -23,6 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.cos
+import kotlin.math.pow
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
@@ -308,5 +309,67 @@ class VehicleDrawingTest {
         assertEquals(0, nonEmptyPixels(bmp, asideX - 20, 260, asideX + 20, 304))
         // Aside vehicle body itself remains dimmed and tappable.
         assertEquals("aside", drawing.hit(PointF(asideX.toFloat(), 320f), dp)?.tripId)
+    }
+
+    @Test fun zoom16TiltedBernTramAndArticulatedBusRenderWindowsShadingAndOutlines() {
+        val dp = 2.625f
+        val zoom = 16.2
+        val pxPerM = (dp * 2.0.pow(zoom) / 78271.51696 / cos(Math.toRadians(originLat))).toFloat()
+        val camera = MapProjection3d(
+            640, 640, dp.toDouble(), originLon, originLat,
+            zoom, 0.0, 50.0, 36.86989764584402, 320.0, 320.0,
+        )
+        // Bern tram 9 (7 short cars: 4.14..7.28 m) near centre and articulated bus 10 (10.5 m + 7.2 m)
+        // further north so its rear car projects to ~9.5 dp (the exact city-zoom case from map08-city).
+        val tram = vehicle("tram9", Mode.MODE_TRAM, "9", "T", "BERNMOBIL", eastM = 0.0, northM = -20.0, heading = 90f)
+        val bus = vehicle("bus10", Mode.MODE_BUS, "10", "B", "BERNMOBIL", eastM = 0.0, northM = 45.0, heading = 90f)
+        val drawing = VehicleDrawing(listOf(VehicleMotion(tram, null), VehicleMotion(bus, null)), received = 1_000L)
+        val renderer = VehicleRenderer3d(dp)
+        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
+        val tmp = FloatArray(2)
+        assertTrue(
+            drawing.drawProjected(
+                Canvas(bmp), dp, pxPerM, zoom = zoom, tilt = 50.0, dark = true,
+                bodies = renderer, tunnels = null, view3d = camera, nowMs = 2_000L, engineNowS = 100.0,
+                project = { coords, out ->
+                    for (i in coords.indices step 2) {
+                        camera.projectMetres(camera.east(coords[i + 1]), camera.north(coords[i]), 0.0, tmp, 0)
+                        out[i] = tmp[0].toDouble()
+                        out[i + 1] = tmp[1].toDouble()
+                    }
+                },
+            )
+        )
+
+        fun regionStats(left: Int, top: Int, right: Int, bottom: Int): Pair<Int, Set<Int>> {
+            var glassPixels = 0
+            val opaqueColors = HashSet<Int>()
+            for (y in top until bottom) for (x in left until right) {
+                val px = bmp.getPixel(x, y)
+                if (Color.alpha(px) < 220) continue
+                opaqueColors.add(px)
+                val r = Color.red(px)
+                val g = Color.green(px)
+                val b = Color.blue(px)
+                if (b >= 200 && g >= 170 && b > r + 40) glassPixels++
+            }
+            return glassPixels to opaqueColors
+        }
+
+        // Bern tram 9 body (below its floating badge): must have visible window glass and shaded/outlined tones.
+        val tramCenter = FloatArray(2)
+        camera.projectMetres(0.0, -20.0, 0.0, tramCenter, 0)
+        val ty = tramCenter[1].toInt()
+        val (tramGlass, tramColors) = regionStats(250, ty - 24, 390, ty + 10)
+        assertTrue("Bern tram 9 should render visible window band at zoom 16.2 (got $tramGlass px)", tramGlass > 80)
+        assertTrue("Bern tram 9 should render shaded tones + outline, not a flat slab (got ${tramColors.size} colors)", tramColors.size >= 4)
+
+        // Articulated bus 10 rear carriage (left of joint at x ~ 315) and front carriage (right of joint):
+        // both carriages must retain window glass rather than dropping the 7.2 m rear car to a flat slab.
+        val (busRearGlass, busRearColors) = regionStats(286, 206, 314, 232)
+        val (busFrontGlass, _) = regionStats(316, 206, 352, 232)
+        assertTrue("Bus 10 rear carriage should render window band (got $busRearGlass px)", busRearGlass > 15)
+        assertTrue("Bus 10 front carriage should render window band (got $busFrontGlass px)", busFrontGlass > 20)
+        assertTrue("Bus 10 rear carriage should be shaded and outlined (got ${busRearColors.size} colors)", busRearColors.size >= 4)
     }
 }

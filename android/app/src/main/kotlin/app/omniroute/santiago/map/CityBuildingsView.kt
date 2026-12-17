@@ -40,6 +40,8 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.geojson.Feature
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.MultiLineString
 import org.maplibre.geojson.MultiPoint
 import org.maplibre.geojson.Point
 import java.util.concurrent.CountDownLatch
@@ -111,6 +113,9 @@ internal class CityBuildingsView(
     private var filter: Expression? = null
     private var labelStyle: Style? = null
     private var labelIds = Triple(emptyArray<String>(), emptyArray<String>(), emptyArray<String>())
+    /** The camera and style the names were last read for, and when: the same again soon after is not read twice. */
+    private var labelKey: CityLabelKey? = null
+    private var labelAt = 0L
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -134,6 +139,8 @@ internal class CityBuildingsView(
     /** Every camera change (gesture or animation): the GL thread draws the same camera MapLibre is drawing. */
     fun onCameraMove() {
         if (released) return
+        // (a gesture starts: a read of the names still waiting would stall its first frames on this thread)
+        if (!moving) main.removeCallbacks(readLabels)
         moving = true
         snapshot()
     }
@@ -145,7 +152,7 @@ internal class CityBuildingsView(
         snapshot()
         holeChanged()
         main.removeCallbacks(readLabels)
-        main.postDelayed(readLabels, 120)
+        main.postDelayed(readLabels, 160)
     }
 
     /** The GeoJSON MapSurface gives a source (its route or trails; null when emptied): kept out of the buildings' way. */
@@ -268,7 +275,10 @@ internal class CityBuildingsView(
         if (!hostShown) return@Runnable
         hostShown = false
         host?.visibility = GONE
-        if (shared.labels.isNotEmpty()) { shared.labels = emptyList(); shared.labelsVersion.incrementAndGet() }
+        if (shared.labels.isNotEmpty() || shared.labelLines.isNotEmpty()) {
+            shared.labels = emptyList(); shared.labelLines = emptyList(); shared.labelsVersion.incrementAndGet()
+        }
+        labelKey = null
     }
 
     private fun showHost() {
@@ -325,7 +335,15 @@ internal class CityBuildingsView(
     private val readLabels = Runnable {
         val m = map
         val style = m?.style
-        if (m == null || style == null || !style.isFullyLoaded || !hostShown || width <= 0 || height <= 0) return@Runnable
+        if (m == null || style == null || !style.isFullyLoaded || !hostShown || moving || width <= 0 || height <= 0) return@Runnable
+        val cam = m.cameraPosition
+        val target = cam.target ?: return@Runnable
+        // (nothing stands at this zoom and tilt: no names to keep clear, and no query)
+        if (DetailedRules.visibility(cam.zoom, cam.tilt) <= 0f) return@Runnable
+        val key = CityLabelKey(target.longitude, target.latitude, cam.zoom, cam.bearing, cam.tilt, width, height, style)
+        val now = SystemClock.uptimeMillis()
+        if (key == labelKey && now - labelAt < LABEL_REUSE_MS) return@Runnable
+        labelKey = key; labelAt = now
         if (labelStyle !== style) {
             labelStyle = style
             val symbols = style.layers.filterIsInstance<SymbolLayer>()
@@ -336,19 +354,26 @@ internal class CityBuildingsView(
         }
         val rect = RectF(0f, 0f, width.toFloat(), height.toFloat())
         val out = ArrayList<CityLabel>()
+        val named = CityNamedLines()
         fun add(ids: Array<String>, anchorLeft: Boolean, dot: Boolean) {
             if (ids.isEmpty() || out.size >= CityLabels.MAX) return
             val features = try { m.queryRenderedFeatures(rect, *ids) } catch (e: RuntimeException) { Log.w(TAG, "Labels", e); return }
             for (f in features) {
                 if (out.size >= CityLabels.MAX) break
-                val p = f.geometry() as? Point ?: continue
-                out.add(CityLabels.box(p.longitude(), p.latitude(), if (dot) null else text(f), density, anchorLeft, dot))
+                when (val g = f.geometry()) {
+                    is Point -> out.add(CityLabels.box(g.longitude(), g.latitude(), if (dot) null else text(f), density, anchorLeft, dot))
+                    // (a street's or a river's name along it: where on the line MapLibre does not say, so the line)
+                    is LineString -> if (!dot && text(f) != null) named.add(g.coordinates())
+                    is MultiLineString -> if (!dot && text(f) != null) for (l in g.coordinates()) named.add(l)
+                    else -> Unit
+                }
             }
         }
         add(labelIds.second, true, false)
         add(labelIds.first, false, false)
         add(labelIds.third, false, true)
         shared.labels = out
+        shared.labelLines = named.lines
         shared.labelsVersion.incrementAndGet()
         requestRender()
     }
@@ -368,8 +393,16 @@ internal class CityBuildingsView(
         val ANCHOR_LEFT = setOf("route-platform")
         val DOTS = setOf("route-stops", "place-dot", "board-platform", "route-door")
         val TEXT_KEYS = listOf("name", "label", "ref", "rank")
+        /** A read of the names for the very camera of the last one is skipped this long after it (ms). */
+        const val LABEL_REUSE_MS = 1500L
     }
 }
+
+/** What a read of the names depends on: the camera, the view's size and the style (by identity). */
+private data class CityLabelKey(
+    val lon: Double, val lat: Double, val zoom: Double, val bearing: Double, val tilt: Double,
+    val width: Int, val height: Int, val style: Style,
+)
 
 /**
  * The GL thread: an EGL context of its own (kept while the surface comes and goes, on a 1 × 1 pbuffer), frames on the

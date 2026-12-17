@@ -196,14 +196,15 @@ internal object MapStyles {
     """)
 
     // The swisstopo vector tiles carry individual render heights. Only extrude where supplied.
-    // This layer is switched on for pitched cameras. The footprint map stays at ground level.
+    // This layer is switched on for pitched cameras. The footprint map stays at ground level. Its colours are the
+    // detailed buildings' far tone (CityLook), so the measured city and the blocks round it read as one.
     private fun buildingsLayer(dark: Boolean) = JSONObject("""
         {"id":"$BUILDINGS","source":"base_v1.0.0","source-layer":"building","type":"fill-extrusion",
          "minzoom":14.3,"filter":["has","render_height"],"layout":{"visibility":"none"},
-         "paint":{"fill-extrusion-color":"${if (dark) "#65758d" else "#d4d9e2"}",
+         "paint":{"fill-extrusion-color":"${if (dark) CityLook.BLOCK_NIGHT else CityLook.BLOCK_DAY}",
                   "fill-extrusion-height":["get","render_height"],
                   "fill-extrusion-base":["coalesce",["get","render_min_height"],0],
-                  "fill-extrusion-opacity":0.78}}
+                  "fill-extrusion-opacity":${CityLook.BLOCK_OPACITY}}}
     """)
 
     private const val round = """"layout":{"line-cap":"round","line-join":"round"}"""

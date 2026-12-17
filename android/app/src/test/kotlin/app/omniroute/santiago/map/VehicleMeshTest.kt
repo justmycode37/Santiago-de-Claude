@@ -61,7 +61,7 @@ class VehicleMeshTest {
         )
         for (body in bodies) for (i in 0 until body.cars) for (bearing in 0 until 360 step 15) {
             val camera = view(bearing.toDouble(), if (bearing % 2 == 0) 45.0 else 60.0)
-            for (dp in listOf(8.0, 16.0, 60.0)) {
+            for (dp in listOf(3.0, 8.0, 60.0)) {
                 val span = body.joint(i) - body.joint(i + 1)
                 assertTrue(car.project(camera, body, i, dp, body.width, body.design!!.height,
                     -span / 2, 0.0, span / 2, 0.0))
@@ -71,10 +71,8 @@ class VehicleMeshTest {
                 assertTrue(mesh.count in 6..mesh.vertices.size)
                 assertTrue((0 until mesh.count).all { mesh.vertices[it].isFinite() })
                 assertEquals(0, mesh.lineCount % 4)
-                if (dp < 10) assertEquals(0, mesh.lineCount) else {
-                    assertTrue(mesh.lineCount > 0)
-                    assertTrue(mesh.lineCount < car.hull.edges.size * 2)
-                }
+                assertTrue(mesh.lineCount > 0)
+                assertTrue(mesh.lineCount < car.hull.edges.size * 2)
             }
         }
     }
@@ -148,5 +146,45 @@ class VehicleMeshTest {
         assertTrue(seg.all { it.isFinite() })
         assertTrue(half > 1f)
         assertTrue(kotlin.math.hypot(seg[2] - seg[0], seg[3] - seg[1]) > 10f)
+    }
+
+    @Test fun tinyDetailStillShadesFacesAndEmitsSilhouetteOutline() {
+        val bern = stock(Mode.MODE_TRAM, "BERNMOBIL", "9")
+        val camera = view(bearing = 20.0, pitch = 45.0)
+        val mesh = VehicleMesh()
+        val glass = 0xff9fc3ea.toInt()
+        val car = ProjectedCar().apply { color = 0xfffdc300.toInt() }
+        val span = bern.joint(0) - bern.joint(1)
+        assertTrue(car.project(camera, bern, 0, 3.0, bern.width, bern.design!!.height, -span / 2, 0.0, span / 2, 0.0))
+        assertEquals(0, car.hull.detail)
+        mesh.build(car, glass)
+        val colors = (0 until mesh.count / 2).map { mesh.colors[it] }.toSet()
+        assertTrue("tiny detail should shade roof and sides distinctly, got $colors", colors.size >= 2)
+        assertFalse("tiny detail should not collapse to flat unshaded fill only", colors == setOf(car.color))
+        assertTrue("tiny detail should still outline its silhouette", mesh.lineCount > 0)
+    }
+
+    @Test fun cityScaleShortCarriagesKeepWindowsShadingAndOutline() {
+        val bern = stock(Mode.MODE_TRAM, "BERNMOBIL", "9")
+        val bus = stock(Mode.MODE_BUS, "BERNMOBIL", "10")
+        val camera = view(bearing = 0.0, pitch = 50.0)
+        val mesh = VehicleMesh()
+        val glass = 0xff9fc3ea.toInt()
+        for ((body, carIndex, color) in listOf(
+            Triple(bern, 2, 0xfffdc300.toInt()),
+            Triple(bern, 0, 0xfffdc300.toInt()),
+            Triple(bus, 1, 0xff00963f.toInt()),
+        )) {
+            val car = ProjectedCar().apply { this.color = color }
+            val span = body.joint(carIndex) - body.joint(carIndex + 1)
+            assertTrue(car.project(camera, body, carIndex, 6.0, body.width, body.design!!.height,
+                -span / 2, 0.0, span / 2, 0.0))
+            assertEquals(1, car.hull.detail)
+            mesh.build(car, glass)
+            val colors = (0 until mesh.count / 2).map { mesh.colors[it] }.toSet()
+            assertTrue("expected window glass at 6 dp", glass in colors)
+            assertTrue("expected shaded body faces alongside glass", (colors - glass).size >= 2)
+            assertTrue("expected silhouette outline at 6 dp", mesh.lineCount > 0)
+        }
     }
 }

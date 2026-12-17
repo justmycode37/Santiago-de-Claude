@@ -114,6 +114,41 @@ internal object CityLabels {
     }
 }
 
+/**
+ * The lines MapLibre placed names along (streets, rivers), longitude/latitude pairs each, gathered from a read of the
+ * names: the same line again (one a tile) once, at most [MAX_LINES] lines and [MAX_POINTS] points in all.
+ */
+internal class CityNamedLines {
+    private val seen = HashSet<Int>()
+    private var points = 0
+    val lines = ArrayList<DoubleArray>()
+
+    fun add(coordinates: List<org.maplibre.geojson.Point>) {
+        if (coordinates.size < 2 || lines.size >= MAX_LINES || points + coordinates.size > MAX_POINTS) return
+        val out = DoubleArray(coordinates.size * 2)
+        var n = 0
+        for (p in coordinates) {
+            val lon = p.longitude(); val lat = p.latitude()
+            if (!lon.isFinite() || !lat.isFinite()) continue
+            out[n++] = lon; out[n++] = lat
+        }
+        addLonLat(if (n == out.size) out else out.copyOf(n))
+    }
+
+    /** A line given as longitude/latitude pairs. */
+    fun addLonLat(line: DoubleArray) {
+        if (line.size < 4 || lines.size >= MAX_LINES || points + line.size / 2 > MAX_POINTS) return
+        if (!seen.add(line.contentHashCode())) return
+        lines.add(line)
+        points += line.size / 2
+    }
+
+    companion object {
+        const val MAX_LINES = 120
+        const val MAX_POINTS = 6_000
+    }
+}
+
 /** The mask's vertices: GLES2 has no instancing, so every segment and box is a quad of its own (4 corners, 6 indices). */
 internal object CityMaskMesh {
     /** Floats a corner: the segment's ends (a.xy, b.xy) and which corner (along 0/1, across ±1). */

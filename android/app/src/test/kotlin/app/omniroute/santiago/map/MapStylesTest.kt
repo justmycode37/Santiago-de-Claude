@@ -79,6 +79,11 @@ class MapStylesTest {
             val buildings = layers.getValue(BUILDINGS)
             assertEquals("none", buildings.getJSONObject("layout").getString("visibility"))
             assertEquals("render_height", buildings.getJSONArray("filter").getString(1))
+            // The blocks share the detailed buildings' far tone, so the measured city does not end in pale slabs.
+            val paint = buildings.getJSONObject("paint")
+            assertEquals(if (theme == BaseMap.NIGHT) CityLook.BLOCK_NIGHT else CityLook.BLOCK_DAY,
+                paint.getString("fill-extrusion-color"))
+            assertEquals(CityLook.BLOCK_OPACITY, paint.getDouble("fill-extrusion-opacity"), 1e-9)
         }
     }
 

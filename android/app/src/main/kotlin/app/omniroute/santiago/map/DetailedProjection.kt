@@ -188,6 +188,8 @@ internal object DetailedRules {
         val t = (sinceMs.toDouble() / BuildingRules.RISE_MS).coerceIn(0.0, 1.0)
         return t * t * (3 - 2 * t)
     }
+    /** How opaque a cell is as it rises ([rise] 0–1): faint at first, whole from two thirds of the way up. */
+    fun arrival(rise: Double) = (0.3 + 1.05 * rise).coerceIn(0.0, 1.0).toFloat()
     /** Smoothstep from [a] to [b]. */
     fun ramp(v: Double, a: Double, b: Double): Double {
         val t = ((v - a) / (b - a)).coerceIn(0.0, 1.0)

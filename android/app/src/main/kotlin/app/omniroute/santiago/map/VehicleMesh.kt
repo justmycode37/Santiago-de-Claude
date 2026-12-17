@@ -63,12 +63,14 @@ internal class VehicleHull(val detail: Int, val rear: Boolean, val front: Boolea
     }
 
     companion object {
+        internal const val SIMPLE_MAX_DP = 4.5
+        internal const val COARSE_MAX_DP = 40.0
         private val simple = VehicleHull(0, false, false)
         private val variants = Array(8) { VehicleHull(1 + it / 4, it and 2 != 0, it and 1 != 0) }
 
         fun at(lengthDp: Double, rear: Boolean, front: Boolean): VehicleHull {
-            if (lengthDp < 10) return simple
-            val key = (if (lengthDp < 40) 0 else 4) + (if (rear) 2 else 0) + (if (front) 1 else 0)
+            if (lengthDp < SIMPLE_MAX_DP) return simple
+            val key = (if (lengthDp < COARSE_MAX_DP) 0 else 4) + (if (rear) 2 else 0) + (if (front) 1 else 0)
             return variants[key]
         }
     }
@@ -225,25 +227,19 @@ internal class VehicleMesh {
         count = 0
         lineCount = 0
         val shape = car.hull
-        val simple = shape.detail == 0
-        if (!simple) adjacency.fill(0, 0, shape.edges.size / 2)
+        adjacency.fill(0, 0, shape.edges.size / 2)
         for (i in shape.faces.indices) {
             val face = shape.faces[i]
             if (!car.facing(face)) continue
-            val shade = when {
-                simple -> car.color
-                face.glass && !car.underground -> glass
-                else -> shadeVehicle(car.color, car.light(face))
-            }
+            val shade = if (face.glass && !car.underground) glass else shadeVehicle(car.color, car.light(face))
             val idx = face.indices
             for (j in 1 until idx.lastIndex) {
                 corner(car.xy, idx[0], shade)
                 corner(car.xy, idx[j], shade)
                 corner(car.xy, idx[j + 1], shade)
             }
-            if (!simple) for (edge in face.edges) adjacency[edge]++
+            for (edge in face.edges) adjacency[edge]++
         }
-        if (simple) return
         for (i in 0 until shape.edges.size / 2) {
             if (adjacency[i] != 1) continue
             val a = shape.edges[2 * i] * 2
