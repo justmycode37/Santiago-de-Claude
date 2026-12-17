@@ -1,10 +1,9 @@
 import { ONBOARDING, USED_BEFORE } from '../storage-names.ts';
 
-(function () {
-  let show = false;
-  try {
-    const flag = new URLSearchParams(location.search).get('intro');
-    if (flag === null && (/^#(s|r|journey)=/.test(location.hash) || new URLSearchParams(location.search).has('resume'))) return;
+let show = false;
+try {
+  const sp = new URLSearchParams(location.search), flag = sp.get('intro');
+  if (flag !== null || (!/^#(s|r|journey)=/.test(location.hash) && !sp.has('resume'))) {
     const seen = localStorage.getItem(ONBOARDING);
     if (flag === '0') localStorage.setItem(ONBOARDING, 'done');
     else if (flag !== null || seen === 'started') show = true;
@@ -13,6 +12,6 @@ import { ONBOARDING, USED_BEFORE } from '../storage-names.ts';
       localStorage.setItem(ONBOARDING, used ? 'done' : 'started');
       show = !used;
     }
-  } catch {}
-  if (show) document.documentElement.dataset.onboarding = 'first';
-})();
+  }
+} catch {}
+if (show) document.documentElement.dataset.onboarding = 'first';

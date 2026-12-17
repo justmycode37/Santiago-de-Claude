@@ -1,8 +1,7 @@
 export const tileFileName = (key: string) => `${key}.c.json`;
 
 export function tileFile(v: string, rows: MapPlaceRow[]): MapPlaceTileFile {
-  const x: number[] = [], y: number[] = [], c: number[] = [], n: (string | 0)[] = [], d: MapPlaceTileFile['d'] = {};
-  const lastRow = new Map<string, number>();
+  const x: number[] = [], y: number[] = [], c: number[] = [], n: (string | 0)[] = [], d: MapPlaceTileFile['d'] = {}, lastRow = new Map<string, number>();
   let lastX = 0, lastY = 0;
   rows.forEach(([lon, lat, cat, name, details], i) => {
     const mx = Math.round(lon * 1e6), my = Math.round(lat * 1e6);
@@ -11,13 +10,14 @@ export function tileFile(v: string, rows: MapPlaceRow[]): MapPlaceTileFile {
     if (details && (!Object.keys(details).length || Object.values(details).some((val) => val === undefined))) {
       throw new Error(`map-places: the details of ${lon},${lat} are empty or have a value undefined`);
     }
-    x.push(mx - lastX); y.push(my - lastY);
-    lastX = mx; lastY = my;
+    x.push(mx - lastX);
+    y.push(my - lastY);
+    [lastX, lastY] = [mx, my];
     if (c.length && c[c.length - 2] === cat) c[c.length - 1]++;
     else c.push(cat, 1);
     n.push(name);
     for (const [k, value] of Object.entries(details || {})) {
-      const field = d[k as keyof MapPlaceDetails] ||= [[], []];
+      const field = (d[k as keyof MapPlaceDetails] ||= [[], []]);
       field[0].push(i - (lastRow.get(k) ?? 0));
       field[1].push(value);
       lastRow.set(k, i);
@@ -36,7 +36,7 @@ export function rowsOfTile(file: MapPlaceTileFile): MapPlaceRow[] | null {
     const end = at + file.c[r + 1];
     if (!(end > at && end <= count)) return null;
     for (; at < end; at++) {
-      x += file.x[at]; y += file.y[at];
+      [x, y] = [x + file.x[at], y + file.y[at]];
       rows[at] = [x / 1e6, y / 1e6, file.c[r], file.n[at]];
     }
   }

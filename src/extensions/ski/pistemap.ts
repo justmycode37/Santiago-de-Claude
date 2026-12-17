@@ -1,10 +1,9 @@
-import type { LngLat } from './route.ts';
+import type { LngLat } from '../sport-core.ts';
 
 export interface PisteMap { url: string; w: number; h: number; p: [number, number, number, number][] }
 export interface MapLink { url: string }
 export type AreaMaps = PisteMap | MapLink | (PisteMap | MapLink)[];
 
-/** Linear RBF fit through control points [lon, lat, x, y] for painted piste maps. */
 export function mapPixel(m: PisteMap, ll: LngLat): [number, number] {
   const p = m.p, n = p.length, N = n + 3, [lon0, lat0] = p[0], k = Math.cos(lat0 * Math.PI / 180);
   const basis = (lon: number, lat: number) => {
@@ -27,10 +26,9 @@ export function mapPixel(m: PisteMap, ll: LngLat): [number, number] {
   return [b.reduce((s, v, i) => s + v * a[i][N] / a[i][i], 0), b.reduce((s, v, i) => s + v * a[i][N + 1] / a[i][i], 0)];
 }
 
-const NEAR = 1.5 / 111.195;
 export function onMap(m: PisteMap, ll: LngLat): [number, number] | null {
   const k = Math.cos(ll[1] * Math.PI / 180);
-  if (!m.p.some((q) => Math.hypot((q[0] - ll[0]) * k, q[1] - ll[1]) <= NEAR)) return null;
+  if (!m.p.some((q) => Math.hypot((q[0] - ll[0]) * k, q[1] - ll[1]) <= 1.5 / 111.195)) return null;
   const [x, y] = mapPixel(m, ll);
   return x >= 0 && x <= m.w && y >= 0 && y <= m.h ? [x, y] : null;
 }
@@ -42,9 +40,12 @@ export function pickMap(maps: Record<string, AreaMaps>, ids: string[], ll: LngLa
   for (const id of ids) for (const m of [maps[id] ?? []].flat()) {
     if (id === ids[0]) first ??= { id, m };
     if (!('p' in m) || !onMap(m, ll)) continue;
-    const c = (i: number) => m.p.reduce((s, q) => s + q[i], 0) / m.p.length;
-    const d = ((c(0) - ll[0]) * k) ** 2 + (c(1) - ll[1]) ** 2;
-    if (d < bd) { bd = d; best = { id, m }; }
+    const avg = (i: number) => m.p.reduce((s, q) => s + q[i], 0) / m.p.length;
+    const d = ((avg(0) - ll[0]) * k) ** 2 + (avg(1) - ll[1]) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = { id, m };
+    }
   }
   return best ?? first;
 }

@@ -3,9 +3,8 @@ import type { Lift } from './route.ts';
 export interface RadarResort { id: string; country: string; name: string; location: { lat: number; lon: number }; linked_area?: string | null }
 export interface RadarLift { name: string; type: string; status: string; capacity_per_hour?: number | null }
 
-const NEAR_M = 2000;
 export function resortsFor(areaId: string, box: [number, number, number, number], resorts: RadarResort[]) {
-  const dLat = NEAR_M / 111_195, dLon = dLat / Math.cos(((box[1] + box[3]) / 2) * Math.PI / 180);
+  const dLat = 2000 / 111_195, dLon = dLat / Math.cos(((box[1] + box[3]) / 2) * Math.PI / 180);
   return resorts.filter(({ linked_area, country, location: { lat, lon } }) => linked_area === areaId || country === 'ch'
     && lon >= box[0] - dLon && lon <= box[2] + dLon && lat >= box[1] - dLat && lat <= box[3] + dLat);
 }
@@ -27,8 +26,7 @@ const words = (name: string) => new Set(name.toLowerCase().normalize('NFKD').rep
 const numbers = (ws: Set<string>) => [...ws].filter((w) => /^\d+$/.test(w)).sort().join();
 
 export function matchLifts(ours: Lift[], theirs: RadarLift[]): number[] {
-  const tw = theirs.map((t) => words(t.name));
-  const pairs: { i: number; j: number; key: number[] }[] = [];
+  const tw = theirs.map((t) => words(t.name)), pairs: { i: number; j: number; key: number[] }[] = [];
   ours.forEach((o, i) => {
     if (!o.n || o.j) return;
     const ow = words(o.n), on = numbers(ow);
@@ -42,12 +40,20 @@ export function matchLifts(ours: Lift[], theirs: RadarLift[]): number[] {
   });
   pairs.sort((a, b) => b.key[0] - a.key[0] || b.key[1] - a.key[1] || b.key[2] - a.key[2]);
   const out = ours.map(() => -1), used = new Set<number>();
-  for (const { i, j } of pairs) if (out[i] < 0 && !used.has(j)) { out[i] = j; used.add(j); }
+  for (const { i, j } of pairs) {
+    if (out[i] < 0 && !used.has(j)) {
+      out[i] = j;
+      used.add(j);
+    }
+  }
   for (let again = true; again;) {
     again = false;
     ours.forEach((o, i) => {
       const from = o.j && out[i] < 0 ? ours.findIndex((q) => q.n === o.n && q.k === o.k && q.c.at(-1)!.join() === o.c[0].join()) : -1;
-      if (from >= 0 && out[from] >= 0) { out[i] = out[from]; again = true; }
+      if (from >= 0 && out[from] >= 0) {
+        out[i] = out[from];
+        again = true;
+      }
     });
   }
   return out;

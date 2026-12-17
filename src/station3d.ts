@@ -30,15 +30,11 @@ export interface Station3DEventMap {
 type Heard = [name: keyof Station3DEventMap, fn: (detail: never) => void];
 type AnyFn = (detail: unknown) => void;
 
-// Shared script & solid-index loaders (merged from station-solid-data.ts)
 const scripts = new Map<string, Promise<void>>();
 export function loadScript(src: string, low?: boolean): Promise<void> {
   if (!scripts.has(src)) scripts.set(src, new Promise<void>((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.async = true;
+    const s = Object.assign(document.createElement('script'), { src, async: true, onload: () => resolve() });
     if (low) s.fetchPriority = 'low';
-    s.onload = () => resolve();
     s.onerror = () => {
       scripts.delete(src);
       s.remove();
@@ -49,11 +45,8 @@ export function loadScript(src: string, low?: boolean): Promise<void> {
   return scripts.get(src)!;
 }
 let indexP: Promise<void> | null = null;
-export const readySolid = (): Promise<void> =>
-  indexP ||= (window.STATION3D_SOLID_INDEX ? Promise.resolve() : loadScript('stations3d/solid-index.js')).catch((e) => {
-    indexP = null;
-    throw e;
-  });
+export const readySolid = (): Promise<void> => indexP ||= (window.STATION3D_SOLID_INDEX ? Promise.resolve() : loadScript('stations3d/solid-index.js'))
+  .catch((e) => { indexP = null; throw e; });
 export const hasSolid = (key: string) => !!window.STATION3D_SOLID_INDEX?.[key];
 export async function loadSolid(key: string): Promise<StationSolid> {
   if (!window.STATION3D_SOLID?.[key]) {
@@ -105,8 +98,7 @@ function loadView(): Promise<typeof StationView> {
       lastOpen = isRailLayout(info.key) ? null : info;
       if (lastOpen && !indoor.nav) loadIndoor();
     });
-    sv.on('close', () => { lastOpen = null; });
-    sv.on('opening', () => { lastOpen = null; });
+    for (const ev of ['close', 'opening'] as const) sv.on(ev, () => { lastOpen = null; });
     if (user !== undefined && recent(user)) sv.setUser(user);
     return sv;
   }).catch((e) => {
@@ -131,10 +123,8 @@ function failed(opts: Station3DOpenOptions, err: Station3DEventMap['error'] = { 
   if (wanted !== opts) return;
   wanted = null;
   showToast(err.code === 'none' ? 'There is no 3D view of this station.' : err.code === 'updated' ? err.message : 'The 3D view could not be loaded.');
-  for (const [name, fn] of listeners.slice()) {
-    if (name === 'error') {
-      try { fn(err as never); } catch (e) { console.error(e); }
-    }
+  for (const [name, fn] of listeners.slice()) if (name === 'error') {
+    try { fn(err as never); } catch (e) { console.error(e); }
   }
 }
 
@@ -145,14 +135,8 @@ export const Station3D = {
     loadRenderer();
     loadView().then((sv) => sv.ready().then(() => sv)).then((sv) => {
       if (wanted !== opts) return;
-      if (!svOpen() && opts.returnFocus?.closest('[inert]')) {
-        wanted = null;
-        return;
-      }
-      if (!sv.has(opts.key)) {
-        failed(opts, { code: 'none', message: 'There is no 3D view of this station.' });
-        return;
-      }
+      if (!svOpen() && opts.returnFocus?.closest('[inert]')) return void (wanted = null);
+      if (!sv.has(opts.key)) return failed(opts, { code: 'none', message: 'There is no 3D view of this station.' });
       wanted = null;
       sv.open(opts);
       if (!isRailLayout(opts.key)) loadIndoor();
@@ -162,9 +146,8 @@ export const Station3D = {
     });
   },
   setUser(u: Station3DUser | null | undefined): void {
-    user = u || null;
-    userAt = performance.now();
-    if (view) view.setUser(u);
+    [user, userAt] = [u || null, performance.now()];
+    view?.setUser(u);
   },
   close(): void {
     wanted = null;
@@ -179,7 +162,7 @@ export const Station3D = {
   off: <K extends keyof Station3DEventMap>(name: K, fn: (detail: Station3DEventMap[K]) => void): void => {
     const i = listeners.findIndex(([n, f]) => n === name && f === fn);
     if (i >= 0) listeners.splice(i, 1);
-    if (view) view.off(name, fn);
+    view?.off(name, fn);
   },
   preload: (key?: string | null, withIndoor = true): Promise<boolean> => {
     if (withIndoor) loadIndoor();
@@ -189,7 +172,7 @@ export const Station3D = {
   loadData: (key: string, low?: boolean): Promise<StationModel | null> => {
     if (!/^[a-z0-9-]+$/.test(String(key))) return Promise.resolve(null);
     const have = () => window.STATION3D?.[key];
-    return Promise.all([have() ? null : loadScript('stations3d/' + key + '.js', low), router ? null : loadRouter()])
+    return Promise.all([have() ? null : loadScript(`stations3d/${key}.js`, low), router ? null : loadRouter()])
       .then(() => (have() && router ? have()! : null), () => null);
   },
 };

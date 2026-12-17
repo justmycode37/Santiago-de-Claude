@@ -17,28 +17,17 @@ import { journey, ownEnds, searchState, type JourneyDest, type JourneyOrigin } f
 import type { JourneyQuery } from './time-picker.ts';
 import { copyGone, copyLoaded, reopening } from './journey-copy.ts';
 
-interface PlanData {
-  to?: JourneyDest;
-  from?: JourneyDest | null;
-  origin?: JourneyOrigin | null;
-  query?: JourneyQuery;
-  shared?: SharedJourney;
-  link?: string;
-}
+interface PlanData { to?: JourneyDest; from?: JourneyDest | null; origin?: JourneyOrigin | null; query?: JourneyQuery; shared?: SharedJourney; link?: string }
 type JourneyData = SharedJourney;
-
 const ENDED_MS = 30 * 60_000;
 const linkOf = (s: SharedJourney) => new URL(sharedJourneyUrl(location.href, s)).hash.slice(1);
 const allOf = () => {
-  const o = journey.options;
-  const ob = chosenOnboard();
+  const o = journey.options, ob = chosenOnboard();
   return o ? [...o.list, ...(o.walk ? [o.walk] : []), ...(ob ? [ob] : [])] : [];
 };
 const find = (d: JourneyData) => allOf().find((c) => sameRides(ridesOf(c), d.rides)) || null;
 const dataOf = (s: SharedJourney): JourneyData => ({ ...s, description: undefined, options: journey.sharedBySender ? s.options : undefined });
-
-let link = '';
-let wanted: { d: JourneyData; follow: boolean; saved?: boolean } | null = null;
+let link = '', wanted: { d: JourneyData; follow: boolean; saved?: boolean } | null = null;
 
 export const planLayer = LAYERS.kind('plan', { close: () => endJourney(), reopen: (p) => reopenPlan((p.d || {}) as PlanData) });
 export const tripLayer = LAYERS.kind('trip', { within: ['plan'], close: () => showOptions(), reopen: (p) => reopenJourney(p.d as JourneyData, false) });
@@ -51,11 +40,11 @@ function planPart() {
   const shown = !journey.list && shownJourney();
   return { d, h: journey.shared && link ? link : shown ? linkOf(shown) : undefined };
 }
-
 function journeyPart() {
   const s = shownJourney();
   return s ? { d: dataOf(s), h: linkOf(s) } : null;
 }
+const syncPlan = () => { if (planLayer.isOpen()) planLayer.open(planPart()); };
 
 export function planOpened() {
   if (!journey.dest) return;
@@ -66,32 +55,27 @@ export function planOpened() {
     stepLayer.closed();
   }
 }
-
 export function planClosed() {
   wanted = null;
   link = '';
   copyGone();
   planLayer.closed();
 }
-
 export function tripOpened() {
   const p = journeyPart();
   if (p) tripLayer.open(p);
-  if (planLayer.isOpen()) planLayer.open(planPart());
+  syncPlan();
 }
-
 export function tripClosed() {
   tripLayer.closed();
-  if (planLayer.isOpen()) planLayer.open(planPart());
+  syncPlan();
 }
-
 export function followOpened() {
   const p = journeyPart();
   if (!p) return;
   stepLayer.closed();
   followLayer.open(p);
 }
-
 export function journeyShown() {
   stepLayer.closed();
   copyLoaded();
@@ -103,13 +87,10 @@ export function journeyShown() {
 }
 
 function reopenPlan(d: PlanData) {
-  if (d.to) {
-    queueMicrotask(() => replan(d));
-    return true;
-  }
-  return d.link ? openLink(d.link) : false;
+  if (!d.to) return d.link ? openLink(d.link) : false;
+  queueMicrotask(() => replan(d));
+  return true;
 }
-
 function replan(d: PlanData) {
   const to = d.to!;
   link = d.shared ? d.link || '' : '';
@@ -120,18 +101,16 @@ function replan(d: PlanData) {
   else startMarker.remove();
   const go = () => {
     if (!planLayer.isOpen() || journey.dest) return;
-    const want = wanted;
-    const origin = d.from || !d.origin || (d.origin.label === 'Your location' && userLngLat) ? undefined : d.origin;
+    const want = wanted, origin = d.from || !d.origin || (d.origin.label === 'Your location' && userLngLat) ? undefined : d.origin;
     showDestinationJourney(to, true, want ? want.d : d.shared, { query: d.query || { mode: 'dep', date: '', time: '' }, origin, restore: !!want });
   };
-  if (d.from || userLngLat || (d.origin && d.origin.label !== 'Your location')) { go(); return; }
+  if (d.from || userLngLat || (d.origin && d.origin.label !== 'Your location')) return go();
   setField('to', to.title);
   destMarker.setLngLat(to.lngLat).addTo(map);
   setPlanOpen(true);
   map.jumpTo({ center: to.lngLat, zoom: Math.max(map.getZoom(), 13) });
   void whenLocated(5000).then(go);
 }
-
 function reopenJourney(d: JourneyData | undefined, follow: boolean) {
   if (!d || typeof d.rides !== 'string') return false;
   if (journey.options && !wanted) {
@@ -146,14 +125,12 @@ function reopenJourney(d: JourneyData | undefined, follow: boolean) {
 }
 
 export const restoring = (): SharedJourney | undefined => (wanted?.saved || tripLayer.isOpen() || followLayer.isOpen() ? wanted?.d : undefined);
-
 export function restoreDropped() {
   if (!wanted) return;
   wanted = null;
   tripLayer.closed();
   followLayer.closed();
 }
-
 export function restored(found: boolean, quiet = false) {
   const want = wanted;
   wanted = null;
@@ -169,7 +146,6 @@ export function restored(found: boolean, quiet = false) {
   followLayer.closed();
   if (!quiet) showToast('That journey isn’t offered any more. These are the journeys for the same trip.', 6000);
 }
-
 export function openSaved(s: SharedJourney) {
   link = '';
   tripLayer.closed();
@@ -187,13 +163,15 @@ function openLink(hash: string): boolean {
   };
   const id = shareId(hash);
   if (id) {
-    const req = journey.req;
-    const stale = () => !planLayer.isOpen() || journey.req !== req || !!journey.dest;
+    const req = journey.req, stale = () => !planLayer.isOpen() || journey.req !== req || !!journey.dest;
     KANTE.shareGet(id).then((raw) => {
       if (stale()) return;
       const shared = sharedFromRecord(raw);
       if (shared) open(shared);
-      else { planLayer.closed(); showToast('This shared journey could not be read.'); }
+      else {
+        planLayer.closed();
+        showToast('This shared journey could not be read.');
+      }
     }, (e) => {
       if (stale()) return;
       planLayer.closed();
@@ -213,7 +191,6 @@ function openLink(hash: string): boolean {
 }
 
 export const linkInAddress = () => /^#(s|r|journey)=/.test(location.hash);
-
-export function start() {
-  LAYERS.readAddress(0, (url) => (/^#(s|r|journey)=/.test(url.hash) ? [{ k: 'plan', part: { d: { link: url.hash } satisfies PlanData, h: url.hash.slice(1) } }] : []));
-}
+export const start = () => LAYERS.readAddress(0, (url) => (
+  /^#(s|r|journey)=/.test(url.hash) ? [{ k: 'plan', part: { d: { link: url.hash } satisfies PlanData, h: url.hash.slice(1) } }] : []
+));

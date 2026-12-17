@@ -1,21 +1,8 @@
 import { distM, localFrame, offset } from './geo.ts';
 
-export interface Fix {
-  ll: LngLat;
-  acc: number;
-  t: number;
-  speed?: number | null;
-  course?: number | null;
-  simulated?: boolean;
-}
-
+export interface Fix { ll: LngLat; acc: number; t: number; speed?: number | null; course?: number | null; simulated?: boolean }
 interface GpsEstimate { ll: LngLat; acc: number; t: number; taken: boolean; raw: boolean }
-
-export const GPS_FILTER = {
-  GOOD_M: 20, FLOOR: 0.6, MIN_M: 8, WANDER: 3, SPEED_K: 2,
-  GATE: 3, OUT_M: 30, AGREE_MS: 2000, AGREE_ACC: 150, GAP_MS: 30000,
-};
-
+export const GPS_FILTER = { GOOD_M: 20, FLOOR: 0.6, MIN_M: 8, WANDER: 3, SPEED_K: 2, GATE: 3, OUT_M: 30, AGREE_MS: 2000, AGREE_ACC: 150, GAP_MS: 30000 };
 const SPEED_MS = 12000;
 
 export class GpsFilter {
@@ -27,11 +14,13 @@ export class GpsFilter {
   private recent: Fix[] = [];
   private anchor: { acc: number; t: number } | null = null;
 
-  reset() { this.p = null; this.out = []; this.speed = 0; this.recent = []; this.anchor = null; }
-
+  reset() { [this.p, this.out, this.speed, this.recent, this.anchor] = [null, [], 0, [], null]; }
   update(f: Fix): GpsEstimate {
     const F = GPS_FILTER, acc = Math.max(1, f.acc || 0), dt = (f.t - this.t) / 1000;
-    if (!this.p || dt > F.GAP_MS / 1000 || dt < 0) { this.speed = 0; this.recent = []; return this.take(f, acc); }
+    if (!this.p || dt > F.GAP_MS / 1000 || dt < 0) {
+      [this.speed, this.recent] = [0, []];
+      return this.take(f, acc);
+    }
     if (acc <= F.GOOD_M) return this.take(f, acc);
     const sp = Math.hypot(this.s, (F.WANDER + F.SPEED_K * this.speed) * dt);
     if (distM(this.p, f.ll) > F.GATE * Math.hypot(sp, acc) + F.OUT_M) {
@@ -41,23 +30,19 @@ export class GpsFilter {
       return agreed ? this.take(f, acc) : { ll: this.p, acc: this.s, t: this.t, taken: false, raw: false };
     }
     this.out = [];
-    const w = (sp * sp) / (sp * sp + acc * acc);
-    const [de, dn] = localFrame(this.p).toXY(f.ll);
-    const ll = offset(this.p, w * de, w * dn);
+    const w = (sp * sp) / (sp * sp + acc * acc), [de, dn] = localFrame(this.p).toXY(f.ll), ll = offset(this.p, w * de, w * dn);
     const a = this.anchor, anchored = a ? a.acc + (F.WANDER + F.SPEED_K * this.speed) * (f.t - a.t) / 1000 : Infinity;
     const s = Math.max(Math.sqrt(w) * acc, Math.min(F.FLOOR * acc, anchored), F.MIN_M);
-    this.p = ll; this.s = s; this.t = f.t;
+    [this.p, this.s, this.t] = [ll, s, f.t];
     this.noteSpeed(f);
     return { ll, acc: s, t: f.t, taken: true, raw: false };
   }
-
   private take(f: Fix, acc: number): GpsEstimate {
-    this.p = f.ll; this.s = acc; this.t = f.t; this.out = [];
+    [this.p, this.s, this.t, this.out] = [f.ll, acc, f.t, []];
     this.anchor = acc <= GPS_FILTER.GOOD_M ? { acc, t: f.t } : null;
     this.noteSpeed(f);
     return { ll: f.ll, acc, t: f.t, taken: true, raw: true };
   }
-
   private noteSpeed(f: Fix) {
     this.recent = [...this.recent.filter((r) => r.t > f.t - SPEED_MS && r.t < f.t), f];
     const v = speedOf(this.recent);
@@ -77,12 +62,8 @@ export function speedOf(r: readonly Fix[]): number | null {
       const m = xy.reduce((a, p) => a + p[k], 0) / n;
       return ts.reduce((a, t, i) => a + (t - mt) * (xy[i][k] - m), 0) / stt;
     };
-    const acc = r.reduce((a, x) => a + x.acc, 0) / n;
-    return Math.max(0, Math.hypot(slope(0), slope(1)) - 0.8 * acc / Math.sqrt(stt));
+    return Math.max(0, Math.hypot(slope(0), slope(1)) - 0.8 * (r.reduce((a, x) => a + x.acc, 0) / n) / Math.sqrt(stt));
   }
-  if (n >= 2 && T >= 1) {
-    const a = r[n - 2];
-    return Math.max(0, distM(a.ll, f.ll) - a.acc - f.acc) / ((f.t - a.t) / 1000);
-  }
+  if (n >= 2 && T >= 1) return Math.max(0, distM(r[n - 2].ll, f.ll) - r[n - 2].acc - f.acc) / ((f.t - r[n - 2].t) / 1000);
   return null;
 }

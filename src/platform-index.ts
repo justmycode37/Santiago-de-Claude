@@ -7,7 +7,7 @@ export interface PlatformStop { name: string; mode: PlatformMode; edges: Platfor
 
 const PLATFORM_MODES: Record<PlatformModeCode, PlatformMode> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
 const refKeys = new Map<string, string>();
-const keyOf = (ref: string) => { let k = refKeys.get(ref); if (k == null) refKeys.set(ref, k = platformKey(ref)); return k; };
+const keyOf = (ref: string) => refKeys.get(ref) ?? (refKeys.set(ref, platformKey(ref)).get(ref)!);
 
 function stopOf(pack: PlatformPack, s: number): PlatformStop {
   const edges: PlatformEdge[] = [];
@@ -22,7 +22,7 @@ export class PlatformIndex {
   #pack: PlatformPack | null = null;
   #stops: (PlatformStop | undefined)[] = [];
   #all: Map<string, PlatformStop> | null = null;
-  load(pack: PlatformPack) { this.#pack = pack; this.#stops = new Array(pack.uic.length); this.#all = null; }
+  load(pack: PlatformPack) { [this.#pack, this.#stops, this.#all] = [pack, new Array(pack.uic.length), null]; }
   get size(): number { return this.#pack ? this.#pack.uic.length : 0; }
   #find(id: string): number {
     const uic = this.#pack?.uic, n = Number(id);
@@ -30,12 +30,17 @@ export class PlatformIndex {
     let lo = 0, hi = uic.length - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      if (uic[mid] < n) lo = mid + 1; else if (uic[mid] > n) hi = mid - 1; else return mid;
+      if (uic[mid] < n) lo = mid + 1;
+      else if (uic[mid] > n) hi = mid - 1;
+      else return mid;
     }
     return -1;
   }
-  #stop(s: number): PlatformStop { return this.#stops[s] ||= stopOf(this.#pack!, s); }
-  get(id: string): PlatformStop | undefined { const s = this.#find(id); return s < 0 ? undefined : this.#stop(s); }
+  #stop(s: number): PlatformStop { return (this.#stops[s] ||= stopOf(this.#pack!, s)); }
+  get(id: string): PlatformStop | undefined {
+    const s = this.#find(id);
+    return s < 0 ? undefined : this.#stop(s);
+  }
   has(id: string): boolean { return this.#find(id) >= 0; }
   [Symbol.iterator](): IterableIterator<[string, PlatformStop]> {
     if (this.#all) return this.#all.entries();

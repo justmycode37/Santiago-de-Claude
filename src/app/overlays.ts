@@ -14,51 +14,41 @@ import { SETTINGS } from '../settings.ts';
 import { SLOTS, type MapOverlay } from '../extensions/slots.ts';
 import { MAP_LAYERS, type MapGroupKey } from '../map-layers.ts';
 import { fewerTiles, terrainStyle } from './terrain.ts';
+import { mk } from '../dom.ts';
 
 export type MapView = 'map' | 'satellite';
 export const OVERLAY_MIN_ZOOM = 12.5;
-
-const VIEW_KEY = defineKey<MapView>('mapView', {
-  parse: (raw) => (raw === 'satellite' ? 'satellite' : 'map'),
-  serialize: (view) => view,
-  default: () => 'map',
-});
-const ON_KEY = flagKey('eventsOn');
-const GROUP_ORDER = MAP_LAYERS.GROUPS.map((g) => g.key);
+const VIEW_KEY = defineKey<MapView>('mapView', { parse: (r) => (r === 'satellite' ? 'satellite' : 'map'), serialize: (v) => v, default: () => 'map' });
+const ON_KEY = flagKey('eventsOn'), GROUP_ORDER = MAP_LAYERS.GROUPS.map((g) => g.key);
 
 export let mapView: MapView = VIEW_KEY.get();
-let displayView = mapView;
-let viewRequest = 0;
-let preview: MapView | null = null;
-let previewTimer = 0;
-let satelliteStyle: maplibregl.StyleSpecification | null = null;
-let satelliteLoad: Promise<maplibregl.StyleSpecification> | null = null;
-let normalLoad: Promise<void> | null = null;
-let satelliteRender: { controller: AbortController; ready: Promise<void> } | null = null;
-let shown: { base: maplibregl.StyleSpecification; theme: Theme } | null = null;
-let overlaysOn = false;
-let syncTopics = () => {};
+const S = {
+  displayView: mapView, viewRequest: 0, preview: null as MapView | null, previewTimer: 0,
+  satStyle: null as maplibregl.StyleSpecification | null, satLoad: null as Promise<maplibregl.StyleSpecification> | null,
+  normLoad: null as Promise<void> | null, satRender: null as { controller: AbortController; ready: Promise<void> } | null,
+  shown: null as { base: maplibregl.StyleSpecification; theme: Theme } | null, overlaysOn: false, syncTopics: () => {},
+};
 let drawn!: () => void;
-
 export const firstView = new Promise<void>((resolve) => { drawn = resolve; });
+const satClass = (on: boolean) => map.getContainer().classList.toggle('satellite-loading', on);
 
 function loadNormal(): Promise<void> {
   if (STYLES.light) return Promise.resolve();
   const early = window.EARLY_STYLE;
   window.EARLY_STYLE = undefined;
-  normalLoad ||= (early || fetchStyleWithTiles(STYLE_URL)).then((style) => {
+  return (S.normLoad ||= (early || fetchStyleWithTiles(STYLE_URL)).then((style) => {
     STYLES.light = style;
     STYLES.dark = makeDarkStyle(style);
-  }).catch((e: unknown) => { normalLoad = null; throw e; });
-  return normalLoad;
+  }).catch((e: unknown) => {
+    S.normLoad = null;
+    throw e;
+  }));
 }
-
-function loadSatellite(): Promise<maplibregl.StyleSpecification> {
-  satelliteLoad ||= fetchStyleWithTiles(SATELLITE_STYLE_URL)
-    .then((st) => (satelliteStyle = st))
-    .catch((e: unknown) => { satelliteLoad = null; throw e; });
-  return satelliteLoad;
-}
+const loadSatellite = (): Promise<maplibregl.StyleSpecification> => (S.satLoad ||= fetchStyleWithTiles(SATELLITE_STYLE_URL)
+  .then((st) => (S.satStyle = st)).catch((e: unknown) => {
+    S.satLoad = null;
+    throw e;
+  }));
 
 function showView() {
   root.dataset.mapView = mapView;
@@ -66,47 +56,42 @@ function showView() {
   viewsBtn.classList.toggle('active', mapView === 'satellite');
   viewOptions.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === mapView)));
 }
-
 function wanted(): { base: maplibregl.StyleSpecification; theme: Theme } | null {
-  const theme = currentTheme();
-  const base = displayView === 'satellite' && satelliteStyle ? satelliteStyle : STYLES[theme];
+  const theme = currentTheme(), base = S.displayView === 'satellite' && S.satStyle ? S.satStyle : STYLES[theme];
   return base ? { base, theme } : null;
 }
-
 function styleNow(): maplibregl.StyleSpecification | null {
   const want = wanted();
   if (!want) return null;
-  const { base, theme } = want;
-  const style = structuredClone(base);
+  const { base, theme } = want, style = structuredClone(base);
   style.sources.platforms = { type: 'geojson', data: platformsOnMap ? PLATFORM_FC : EMPTY_FC, maxzoom: PLATFORM_MIN_ZOOM };
   style.sources.route = { type: 'geojson', data: ROUTE_FC };
   for (const o of SLOTS.list('map.overlays')) {
     try { Object.assign(style.sources, o.sources ? o.sources() : {}); } catch (e) { console.error(e); }
   }
-  const route = routeLayers(theme);
-  const firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');
+  const route = routeLayers(theme), firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');
   style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below);
   style.layers.push(...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(), ...route.above);
-  terrainStyle(style, theme === 'dark', base === satelliteStyle);
+  terrainStyle(style, theme === 'dark', base === S.satStyle);
   return style;
 }
-
 function applyMapTheme(diff: boolean) {
-  const want = wanted();
-  const style = styleNow();
+  const want = wanted(), style = styleNow();
   if (!style) return;
   map.setStyle(style, { diff });
-  shown = want;
+  S.shown = want;
 }
-
 function addMissing(): boolean {
   const want = wanted();
-  if (!want || !shown || want.base !== shown.base || want.theme !== shown.theme) return false;
+  if (!want || !S.shown || want.base !== S.shown.base || want.theme !== S.shown.theme) return false;
   const style = styleNow();
   if (!style) return false;
   let sources = false;
   for (const [id, source] of Object.entries(style.sources)) {
-    if (!map.getSource(id)) { map.addSource(id, source); sources = true; }
+    if (!map.getSource(id)) {
+      map.addSource(id, source);
+      sources = true;
+    }
   }
   if (sources) fewerTiles();
   let above: string | undefined;
@@ -116,80 +101,68 @@ function addMissing(): boolean {
   }
   return true;
 }
-
 export function restyle(added = false): void {
   if (added) {
     try { if (addMissing()) return; } catch (e) { console.warn(e); }
   }
   applyMapTheme(true);
 }
-
 function drawIfChanged(view: MapView) {
-  displayView = view;
+  S.displayView = view;
   const want = wanted();
-  if (want && (want.base !== shown?.base || want.theme !== shown.theme)) restyle();
+  if (want && (want.base !== S.shown?.base || want.theme !== S.shown.theme)) restyle();
 }
-
 function cancelSatellite() {
-  satelliteRender?.controller.abort();
-  satelliteRender = null;
-  map.getContainer().classList.remove('satellite-loading');
+  S.satRender?.controller.abort();
+  S.satRender = null;
+  satClass(false);
 }
-
 function revealSatellite() {
-  if (satelliteRender) return satelliteRender.ready;
-  if (displayView === 'satellite' && satelliteStyle && shown?.base === satelliteStyle) return Promise.resolve();
+  if (S.satRender) return S.satRender.ready;
+  if (S.displayView === 'satellite' && S.satStyle && S.shown?.base === S.satStyle) return Promise.resolve();
   const controller = new AbortController();
-  map.getContainer().classList.add('satellite-loading');
-  const ready = renderSatellite(map, loadSatellite, () => drawIfChanged('satellite'), controller.signal)
-    .catch((error: unknown) => {
-      if (!controller.signal.aborted) drawIfChanged('map');
-      throw error;
-    }).finally(() => {
-      if (satelliteRender?.controller === controller) {
-        satelliteRender = null;
-        map.getContainer().classList.remove('satellite-loading');
-      }
-    });
-  satelliteRender = { controller, ready };
+  satClass(true);
+  const ready = renderSatellite(map, loadSatellite, () => drawIfChanged('satellite'), controller.signal).catch((error: unknown) => {
+    if (!controller.signal.aborted) drawIfChanged('map');
+    throw error;
+  }).finally(() => {
+    if (S.satRender?.controller !== controller) return;
+    S.satRender = null;
+    satClass(false);
+  });
+  S.satRender = { controller, ready };
   return ready;
 }
 
 export function previewMapView(view: MapView | null) {
   const next = view === mapView ? null : view;
-  if (next === preview) return;
-  clearTimeout(previewTimer);
-  if (preview === 'satellite') cancelSatellite();
-  preview = next;
-  if (!next) {
-    if (!satelliteRender) drawIfChanged(mapView);
-    return;
-  }
+  if (next === S.preview) return;
+  clearTimeout(S.previewTimer);
+  if (S.preview === 'satellite') cancelSatellite();
+  S.preview = next;
+  if (!next) return void (!S.satRender && drawIfChanged(mapView));
   if (next === 'satellite') {
-    map.getContainer().classList.add('satellite-loading');
-    previewTimer = window.setTimeout(() => { revealSatellite().catch(() => {}); }, 1500);
+    satClass(true);
+    S.previewTimer = window.setTimeout(() => void revealSatellite().catch(() => {}), 1500);
     return;
   }
-  previewTimer = window.setTimeout(() => {
-    loadNormal().then(() => { if (preview === 'map' && !satelliteRender) drawIfChanged('map'); }).catch(() => {});
-  }, 65);
+  S.previewTimer = window.setTimeout(() => void loadNormal().then(() => { if (S.preview === 'map' && !S.satRender) drawIfChanged('map'); }).catch(() => {}), 65);
 }
-
 export function setMapView(view: MapView): Promise<void> {
-  const request = ++viewRequest, before = mapView;
-  clearTimeout(previewTimer);
-  preview = null;
+  const request = ++S.viewRequest, before = mapView;
+  clearTimeout(S.previewTimer);
+  S.preview = null;
   mapView = view;
   showView();
   const staged = view === 'satellite' && document.body.classList.contains('map-bar');
   if (!staged) cancelSatellite();
   const ready = staged ? revealSatellite() : view === 'satellite' ? loadSatellite() : loadNormal();
   return ready.then(() => {
-    if (request !== viewRequest) return;
+    if (request !== S.viewRequest) return;
     VIEW_KEY.set(view);
     drawIfChanged(view);
   }, (e: unknown) => {
-    if (request !== viewRequest) return;
+    if (request !== S.viewRequest) return;
     mapView = before;
     showView();
     drawIfChanged(before);
@@ -198,62 +171,45 @@ export function setMapView(view: MapView): Promise<void> {
 }
 
 export function overlayGroups(): MapGroupKey[] {
-  if (!overlaysOn || journey.dest) return [];
-  const available = [...new Set(SLOTS.list('map.overlays').flatMap((o) => o.groups))];
-  return SETTINGS.mapGroups().filter((g) => available.includes(g));
+  if (!S.overlaysOn || journey.dest) return [];
+  const available = new Set(SLOTS.list('map.overlays').flatMap((o) => o.groups));
+  return SETTINGS.mapGroups().filter((g) => available.has(g));
 }
-
-export function refreshOverlays(): void {
-  SLOTS.render('map.overlays', (o) => o.update());
-}
-
+export const refreshOverlays = (): void => { SLOTS.render('map.overlays', (o) => o.update()); };
 function setOverlaysOn(on: boolean): void {
-  overlaysOn = on;
+  S.overlaysOn = on;
   ON_KEY.set(on);
   eventsBtn.setAttribute('aria-pressed', String(on));
   eventsBtn.classList.toggle('active', on);
-  syncTopics();
+  S.syncTopics();
   refreshOverlays();
 }
-
-export function restoreOverlays(): void {
-  if (ON_KEY.get() && !overlaysOn) setOverlaysOn(true);
-  else refreshOverlays();
-}
+export const restoreOverlays = (): void => (ON_KEY.get() && !S.overlaysOn ? setOverlaysOn(true) : refreshOverlays());
 
 const rank = (o: MapOverlay) => Math.min(...o.groups.map((g) => GROUP_ORDER.indexOf(g)).filter((i) => i >= 0), GROUP_ORDER.length);
-
 function syncButton() {
   const overlays = SLOTS.list('map.overlays').sort((a, b) => rank(a) - rank(b));
   eventsBtn.hidden = !overlays.length;
   const name = overlays.map((o, i) => (i ? o.label.toLowerCase() : o.label)).join(' and ') || 'Events and places';
   eventsBtn.querySelector('.menu-label')!.textContent = name;
   eventsBtn.setAttribute('aria-label', `Show ${name.toLowerCase()}`);
-  syncTopics();
+  S.syncTopics();
   layoutMenu();
 }
-
 function toggleOverlays(on: boolean) {
   setOverlaysOn(on);
   if (!on) return;
   const name = eventsBtn.querySelector('.menu-label')!.textContent!;
-  if (journey.dest) { showToast(`${name} come back when you end the journey.`); return; }
+  if (journey.dest) return void showToast(`${name} come back when you end the journey.`);
   if (!overlayGroups().length) showToast('Nothing is switched on under “Events and places” in Settings.');
   else if (map.getZoom() < OVERLAY_MIN_ZOOM) showToast(`Zoom into a town or neighbourhood to see ${name.toLowerCase()}.`);
 }
 
 function startTopics() {
-  const list = document.querySelector<HTMLElement>('#mapTopics .topic-list')!;
-  const rows: (() => void)[] = [];
+  const list = document.querySelector<HTMLElement>('#mapTopics .topic-list')!, rows: (() => void)[] = [];
   const add = (icon: Element, label: string, change: (on: boolean) => void) => {
-    const row = document.createElement('label');
-    row.className = 'topic-row';
-    const title = document.createElement('span');
-    title.id = 'topicLabel' + list.childElementCount;
-    title.textContent = label;
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.className = 'switch';
+    const row = mk('label', 'topic-row'), title = Object.assign(mk('span', null, label), { id: 'topicLabel' + list.childElementCount });
+    const input = Object.assign(mk('input', 'switch'), { type: 'checkbox' });
     input.setAttribute('role', 'switch');
     input.setAttribute('aria-labelledby', title.id);
     input.addEventListener('change', () => change(input.checked));
@@ -262,24 +218,22 @@ function startTopics() {
     return { row, title, input };
   };
   const master = add(eventsBtn.querySelector('svg')!, '', toggleOverlays);
-  const switches = document.querySelectorAll<HTMLInputElement>(
-    '#settingsPage :is([data-setting="liveVehicles"], [data-setting="stations3dMap"], [data-setting="buildings3d"], [data-layer])',
-  );
-  for (const source of switches) {
+  const sel = '#settingsPage :is([data-setting="liveVehicles"], [data-setting="stations3dMap"], [data-setting="buildings3d"], [data-layer])';
+  for (const source of document.querySelectorAll<HTMLInputElement>(sel)) {
     const setting = source.closest<HTMLElement>('.set-row')!;
     const { row, input } = add(setting.querySelector('.set-ic')!, setting.querySelector('b')!.textContent!, () => source.click());
     rows.push(() => {
-      row.hidden = setting.hidden || (!!source.dataset.layer && !overlaysOn);
+      row.hidden = setting.hidden || (!!source.dataset.layer && !S.overlaysOn);
       input.checked = source.checked;
     });
   }
-  syncTopics = () => {
+  S.syncTopics = () => {
     master.row.hidden = eventsBtn.hidden;
     master.title.textContent = eventsBtn.querySelector('.menu-label')!.textContent;
-    master.input.checked = overlaysOn;
+    master.input.checked = S.overlaysOn;
     for (const update of rows) update();
   };
-  SETTINGS.onChange(syncTopics);
+  SETTINGS.onChange(S.syncTopics);
 }
 
 export function startMapView() {
@@ -287,9 +241,15 @@ export function startMapView() {
   showView();
   const normal = loadNormal();
   normal.catch(() => {});
+  const done = (ok: boolean) => {
+    if (ok) restoreOverlays();
+    else showToast('Map could not be loaded');
+    startPlatforms();
+    drawn();
+  };
   const first = mapView !== 'satellite' ? normal : loadSatellite().then(() => {}, () => {
     if (mapView === 'satellite') {
-      mapView = displayView = 'map';
+      mapView = S.displayView = 'map';
       showView();
       showToast('The satellite view could not be loaded.');
     }
@@ -298,8 +258,8 @@ export function startMapView() {
   first.then(() => {
     applyMapTheme(false);
     startPlatformsIfKept();
-    map.once('idle', () => { restoreOverlays(); startPlatforms(); drawn(); });
-  }).catch(() => { showToast('Map could not be loaded'); startPlatforms(); drawn(); });
+    map.once('idle', () => done(true));
+  }).catch(() => done(false));
   themeMeta.setAttribute('content', getComputedStyle(root).getPropertyValue('--page-bg').trim());
   if (window.matchMedia as typeof matchMedia | undefined) {
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
@@ -312,7 +272,7 @@ export function start() {
   startTopics();
   syncButton();
   eventsBtn.addEventListener('click', () => {
-    toggleOverlays(!overlaysOn);
+    toggleOverlays(!S.overlaysOn);
     setMenu(false);
     menuBtn.focus();
   });

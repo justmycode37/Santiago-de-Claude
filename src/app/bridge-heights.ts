@@ -3,49 +3,33 @@ import { map } from './map.ts';
 import { decodeBridges, matchReal, type Bridge, type RealBridge, type RealBridgeFile } from '../bridge-decks.ts';
 import { tilesInBox } from '../geo.ts';
 import { setBridges } from './vehicle-3d.ts';
-
-const Z = 12, RETRY_MS = 30000;
-type Box = [number, number, number, number];
+const Z = 12, RETRY_MS = 30000, tiles = new Map<string, RealBridge[]>(), status = new Map<string, number>();
 let index: Set<string> | null = null, last: Bridge[] = [], around: string[] = [], retry = 0;
-const tiles = new Map<string, RealBridge[]>(), loading = new Set<string>(), failed = new Map<string, number>();
-
-const retrySoon = () => { if (!retry) retry = window.setTimeout(() => { retry = 0; kick(); }, RETRY_MS + 100); };
-
-function load(key: string, url: string, got: (json: unknown) => void) {
-  if (loading.has(key)) return;
-  if (Date.now() - (failed.get(key) ?? -Infinity) < RETRY_MS) { retrySoon(); return; }
-  loading.add(key);
-  fetch(url, { cache: 'no-cache' })
-    .then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
-    .then((json) => { got(json); failed.delete(key); })
-    .catch(() => { failed.set(key, Date.now()); retrySoon(); })
-    .finally(() => loading.delete(key));
+function retrySoon(key?: string) {
+  if (key) status.set(key, Date.now());
+  retry ||= window.setTimeout(() => kick(true), RETRY_MS + 100);
 }
-
-function match() {
-  const reals = new Map<number, RealBridge>();
-  for (const k of around) for (const r of tiles.get(k) ?? []) reals.set(r.i, r);
-  const list = [...reals.values()];
+function load<T>(key: string, url: string, onOk: (json: T) => void) {
+  if (Date.now() - (status.get(key) ?? -Infinity) < RETRY_MS) return status.get(key)! < Infinity ? retrySoon() : undefined;
+  status.set(key, Infinity);
+  fetch(url, { cache: 'no-cache' }).then((r) => (r.ok ? (r.json() as Promise<T>) : Promise.reject(r.status))).then(onOk, () => retrySoon(key));
+}
+function apply(k?: string, file?: RealBridgeFile) {
+  if (k && file) tiles.set(k, decodeBridges(file));
+  const list = [...new Map(around.flatMap((id) => (tiles.get(id) ?? []).map((r) => [r.i, r] as const))).values()];
   for (const b of last) matchReal(b, list);
+  if (k) setBridges(last);
+  if (k) map.triggerRepaint();
 }
-
-function kick() {
+function kick(next?: true | { tiles: string[] }) {
+  if (next) next === true ? (retry = 0) : (index = new Set(next.tiles));
   if (!last.length) return;
-  if (!index) { load('index', 'bridges/index.json', (json) => { index = new Set((json as { tiles: string[] }).tiles); kick(); }); return; }
-  for (const k of around) {
-    if (!index.has(k) || tiles.has(k)) continue;
-    load(k, `bridges/${Z}-${k}.json`, (json) => {
-      tiles.set(k, decodeBridges(json as RealBridgeFile));
-      match();
-      setBridges(last);
-      map.triggerRepaint();
-    });
-  }
+  if (!index) return load<{ tiles: string[] }>('index', 'bridges/index.json', kick);
+  for (const k of around) if (index.has(k) && !tiles.has(k)) load<RealBridgeFile>(k, `bridges/${Z}-${k}.json`, (j) => apply(k, j));
 }
-
-export function realHeights(bridges: Bridge[], boxes: Box[]) {
+export function realHeights(bridges: Bridge[], boxes: [number, number, number, number][]) {
   last = bridges;
   around = [...new Set(boxes.flatMap((b) => tilesInBox([b[0] + 1e-9, b[1] + 1e-9, b[2] - 1e-9, b[3] - 1e-9], Z).map((k) => k.replace('/', '-'))))];
   kick();
-  match();
+  apply();
 }

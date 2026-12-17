@@ -1,15 +1,10 @@
-let timer: ReturnType<typeof setTimeout> | undefined;
-let last = '', lastAt = 0, seq = 0;
+let timer: ReturnType<typeof setTimeout> | undefined, last = '', lastAt = 0, seq = 0;
 
 export function announce(parts: string | readonly string[], quietMs = 0) {
-  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
-  const el = document.getElementById('srSay');
-  const list = (typeof parts === 'string' ? [parts] : parts).filter(Boolean), text = list.join(' ');
-  if (!el || !text) return;
-  const now = Date.now();
-  if (text === last && now - lastAt < quietMs) return;
-  last = text;
-  lastAt = now;
+  const el = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('srSay') : null;
+  const list = (typeof parts === 'string' ? [parts] : parts).filter(Boolean), text = list.join(' '), now = Date.now();
+  if (!el || !text || (text === last && now - lastAt < quietMs)) return;
+  [last, lastAt] = [text, now];
   const id = ++seq;
   el.textContent = '';
   clearTimeout(timer);
@@ -22,7 +17,7 @@ export function announce(parts: string | readonly string[], quietMs = 0) {
   };
   timer = setTimeout(() => {
     const say = typeof window !== 'undefined' ? window.APP_LANG?.say : undefined;
-    if (!say) { put(text); return; }
+    if (!say) return put(text);
     const got: string[] = [];
     let left = list.length;
     list.forEach((p, i) => say(p, (t) => {

@@ -49,17 +49,15 @@ import * as addonsPage from './extensions/addons-page.ts';
 import { startExtensions } from './extensions/runtime.ts';
 
 declare global {
-  interface Window {
-    map: maplibregl.Map;
-    showDestinationJourney: typeof tripEnds.showDestinationJourney;
-  }
+  interface Window { map: maplibregl.Map; showDestinationJourney: typeof tripEnds.showDestinationJourney }
 }
+type CapGlobal = { Capacitor?: { isNativePlatform?(): boolean; Plugins?: { AppBridge?: { shortcuts?(o: { items: RecentShortcut[] }): Promise<unknown> } } } };
 
 window.map = map;
 window.showDestinationJourney = tripEnds.showDestinationJourney;
-
-// ---- Android resume state ----
-const RESUME_MAX_AGE = 12 * 3600_000;
+const toast = (msg: string, ms?: number) => { showToast(msg, ms); };
+const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const cap = () => (window as unknown as CapGlobal).Capacitor;
 const RESUME_REOPENS = new Set(['plan', 'trip', 'follow', 'settings', 'language', 'addons']);
 const RESUME_KEY = jsonKey<{ layers: LayerEntry[]; at: number } | null>('resume', {
   clean(saved) {
@@ -68,18 +66,13 @@ const RESUME_KEY = jsonKey<{ layers: LayerEntry[]; at: number } | null>('resume'
     const layers = o.layers.filter((l): l is LayerEntry => !!l && typeof l === 'object' && typeof l.k === 'string' && typeof l.id === 'string');
     return layers.length ? { layers, at: o.at } : null;
   },
-  default: () => null,
-  empty: (k) => !k,
+  default: () => null, empty: (k) => !k,
 });
-
 function startResume() {
-  const cap = (window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor;
-  if (!cap?.isNativePlatform?.()) return;
+  if (!cap()?.isNativePlatform?.()) return;
   const keep = () => {
-    const mark = history.state?.layers;
-    const raw: LayerEntry[] = Array.isArray(mark?.layers) ? mark.layers : [];
     const out: LayerEntry[] = [];
-    for (const l of raw) {
+    for (const l of (Array.isArray(history.state?.layers?.layers) ? history.state.layers.layers : []) as LayerEntry[]) {
       if (l.k === 'step') continue;
       if (!RESUME_REOPENS.has(l.k)) break;
       out.push(l);
@@ -90,36 +83,32 @@ function startResume() {
   addEventListener('pagehide', keep);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keep(); });
 }
-
 function resumedLayers(): LayerEntry[] | null {
   const q = new URLSearchParams(window.location.search);
   if (!q.has('resume')) return null;
   const nofollow = q.has('nofollow');
-  q.delete('resume');
-  q.delete('nofollow');
-  const s = q.toString();
+  ['resume', 'nofollow'].forEach((k) => q.delete(k));
+  const s = q.toString(), kept = RESUME_KEY.get();
   history.replaceState(history.state, '', window.location.pathname + (s ? '?' + s : '') + window.location.hash);
-  const kept = RESUME_KEY.get();
-  if (!kept || Date.now() - kept.at >= RESUME_MAX_AGE) return null;
-  return nofollow ? kept.layers.filter((l) => l.k !== 'follow') : kept.layers;
+  return !kept || Date.now() - kept.at >= 12 * 3600_000 ? null : nofollow ? kept.layers.filter((l) => l.k !== 'follow') : kept.layers;
 }
 
-// ---- Map controls & dev clock ----
 function startMapControls() {
-  const locateBtn = document.getElementById('locateBtn')!;
+  const locateBtn = byId('locateBtn');
   let asking = false, chipTimer = 0;
-  const setAsking = (on: boolean) => { asking = on; locateBtn.setAttribute('aria-busy', String(on)); };
+  const setAsking = (on: boolean) => locateBtn.setAttribute('aria-busy', String((asking = on)));
   const centreOn = (ll: LngLat) => {
     vehicleFollow.stopFollowing();
     map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 16), padding: pill.mapPadding(), speed: 1.4 });
     locateBtn.classList.add('on');
   };
   const locate = async () => {
-    if (location.userLngLat && !location.isOutside()) { centreOn(location.userLngLat); return; }
+    if (location.userLngLat && !location.isOutside()) return centreOn(location.userLngLat);
     if (asking) return;
-    if (!window.isSecureContext) { showToast('Open this page over HTTPS to use your location.', 6000); return; }
-    if (!('geolocation' in navigator)) { showToast('This browser does not support location.', 6000); return; }
-    try { if ((await navigator.permissions.query({ name: 'geolocation' })).state === 'denied') { location.sayBlocked(); return; } } catch { /* ignore */ }
+    const err = !window.isSecureContext ? 'Open this page over HTTPS to use your location.'
+      : !('geolocation' in navigator) ? 'This browser does not support location.' : '';
+    if (err) return toast(err, 6000);
+    try { if ((await navigator.permissions.query({ name: 'geolocation' })).state === 'denied') return location.sayBlocked(); } catch {}
     setAsking(true);
     if (window.EARLY_GEO?.start && !window.EARLY_GEO.started) window.EARLY_GEO.start();
     navigator.geolocation.getCurrentPosition((p) => {
@@ -130,15 +119,19 @@ function startMapControls() {
       else if (location.userLngLat) centreOn(location.userLngLat);
     }, (e) => {
       setAsking(false);
-      if (location.userLngLat && !location.isOutside()) { centreOn(location.userLngLat); return; }
-      if (e.code === 1) { location.sayBlocked(); return; }
+      if (location.userLngLat && !location.isOutside()) return centreOn(location.userLngLat);
+      if (e.code === 1) return location.sayBlocked();
       showToast(e.code === 3 ? 'Your location could not be found in time. Try again in a moment.' : 'Your location could not be found.', 8000);
     }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
   };
   const showClock = () => {
     const on = CLOCK.simulated(), chips = document.querySelectorAll<HTMLButtonElement>('.clock-chip');
     chips.forEach((c) => { c.hidden = !on; });
-    if (!on) { clearInterval(chipTimer); chipTimer = 0; return; }
+    if (!on) {
+      clearInterval(chipTimer);
+      chipTimer = 0;
+      return;
+    }
     const t = nowMs(), text = `${swissDayLabel(t, Date.now())} ${swissHm(t)}`;
     chips.forEach((c) => {
       c.querySelector('.clock-chip-text')!.textContent = text;
@@ -146,176 +139,141 @@ function startMapControls() {
     });
     if (!chipTimer) chipTimer = setInterval(showClock, 5000);
   };
-  const devDate = document.getElementById('devClockDate') as HTMLInputElement;
-  const devTime = document.getElementById('devClockTime') as HTMLInputElement;
-  const devState = document.getElementById('devClockState')!;
-  const t0 = nowMs();
-  if (!devDate.value) devDate.value = swissDate(t0);
-  if (!devTime.value) devTime.value = swissHm(t0);
-  devState.textContent = CLOCK.simulated() ? `Running at ${swissDayLabel(t0, Date.now())} ${swissHm(t0)} (Swiss time).` : '';
-  (document.getElementById('devClockStop') as HTMLButtonElement).disabled = !CLOCK.simulated();
-
+  const devDate = byId<HTMLInputElement>('devClockDate'), devTime = byId<HTMLInputElement>('devClockTime'), devState = byId('devClockState');
+  const t0 = nowMs(), wasSimulated = CLOCK.simulated();
+  devDate.value ||= swissDate(t0);
+  devTime.value ||= swissHm(t0);
+  devState.textContent = wasSimulated ? `Running at ${swissDayLabel(t0, Date.now())} ${swissHm(t0)} (Swiss time).` : '';
+  byId<HTMLButtonElement>('devClockStop').disabled = !wasSimulated;
   setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn);
   SETTINGS.onChange((patch) => { if ('twoFingerTurn' in patch) setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn); });
   locateBtn.addEventListener('click', () => { void locate(); });
   map.on('movestart', (e) => { if (e.originalEvent) locateBtn.classList.remove('on'); });
   document.addEventListener('click', (e) => { if ((e.target as Element).closest?.('.clock-chip')) CLOCK.stop(); });
-  document.getElementById('devClockStart')!.addEventListener('click', () => {
+  byId('devClockStart').addEventListener('click', () => {
     const at = fromSwiss(devDate.value, devTime.value);
-    if (!Number.isFinite(at)) { devState.textContent = 'Choose a date and a time.'; return; }
+    if (!Number.isFinite(at)) return void (devState.textContent = 'Choose a date and a time.');
     CLOCK.start(at);
     window.location.reload();
   });
-  document.getElementById('devClockStop')!.addEventListener('click', () => CLOCK.stop());
-  const wasSimulated = CLOCK.simulated();
+  byId('devClockStop').addEventListener('click', () => CLOCK.stop());
   CLOCK.onChange(() => { if (wasSimulated && !CLOCK.simulated()) window.location.reload(); });
   showClock();
 }
-
-// ---- Android recent shortcuts ----
 function startRecentShortcuts() {
-  const plugin = () => (window as unknown as { Capacitor?: { Plugins?: { AppBridge?: { shortcuts?(o: { items: RecentShortcut[] }): Promise<unknown> } } } }).Capacitor?.Plugins?.AppBridge;
+  const plugin = () => cap()?.Plugins?.AppBridge;
   if (!plugin()?.shortcuts) return;
   let given = '', soon: ReturnType<typeof setTimeout> | undefined;
   const give = () => {
-    const p = plugin();
-    if (!p?.shortcuts) return;
-    const items = recentShortcuts(), key = JSON.stringify(items);
-    if (key === given) return;
+    const p = plugin(), items = recentShortcuts(), key = JSON.stringify(items);
+    if (!p?.shortcuts || key === given) return;
     given = key;
     p.shortcuts({ items }).catch(() => { if (given === key) given = ''; });
   };
-  const giveSoon = () => { clearTimeout(soon); soon = setTimeout(give, 2000); };
+  const giveSoon = () => {
+    clearTimeout(soon);
+    soon = setTimeout(give, 2000);
+  };
   give();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { clearTimeout(soon); give(); } });
-  SEARCH_HISTORY.KEY.onChange(giveSoon);
-  SAVED_PLACES.KEY.onChange(giveSoon);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'hidden') return;
+    clearTimeout(soon);
+    give();
+  });
+  [SEARCH_HISTORY.KEY, SAVED_PLACES.KEY].forEach((k) => k.onChange(giveSoon));
   SETTINGS.onChange((patch) => { if ('searchHistory' in patch) giveSoon(); });
 }
-
 function openShared(shared: Shared) {
   const place = sharedPlace(shared);
-  if (!place) { showToast('No place found in what was shared.'); return; }
-  if (place.at) { pins.dropPin('to', place.at, place.name); return; }
+  if (!place) return toast('No place found in what was shared.');
+  if (place.at) return pins.dropPin('to', place.at, place.name);
   const input = inputs.to;
   tripEnds.setField('to', place.q!);
   sheet.uncoverSearch();
   input.focus();
-  try { input.setSelectionRange(input.value.length, input.value.length); } catch { /* ignore */ }
+  try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
-
 function keepResultsAboveKeyboard() {
   const vv = window.visualViewport;
   if (!vv) return;
   const known = new Map<number, number>(), TYPES = /^(text|search|email|url|tel|password|number)$/;
-  const typing = () => { const a = document.activeElement; return a instanceof HTMLTextAreaElement || (a instanceof HTMLInputElement && TYPES.test(a.type)); };
   const place = () => {
     root.style.setProperty('--vvh', Math.round(vv.height + vv.offsetTop) + 'px');
-    const w = innerWidth, h = innerHeight;
-    if (!typing() || h > (known.get(w) ?? 0)) known.set(w, h);
+    const a = document.activeElement, w = innerWidth, h = innerHeight;
+    if (!(a instanceof HTMLTextAreaElement || (a instanceof HTMLInputElement && TYPES.test(a.type))) || h > (known.get(w) ?? 0)) known.set(w, h);
     root.style.setProperty('--fullh', known.get(w) + 'px');
   };
-  vv.addEventListener('resize', place);
-  vv.addEventListener('scroll', place);
+  ['resize', 'scroll'].forEach((ev) => vv.addEventListener(ev, place));
   place();
 }
-
 function cacheMap() {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
   const answered = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('message', (e) => {
-    if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) {
-      showToast('A newer version of the app is there. Reload the page to use it.', 8000);
-    }
+    if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) showToast('A newer version of the app is there. Reload the page to use it.', 8000);
   });
   const register = () => {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
-    if (!answered) {
-      const url = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.name ?? window.location.href;
-      const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
-      void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ keepPage: { url, build } })).catch(() => {});
-    }
+    if (answered) return;
+    const url = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.name ?? window.location.href;
+    const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
+    void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ keepPage: { url, build } })).catch(() => {});
   };
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });
 }
 
-// ---- Boot sequence ----
 overlays.startMapView();
-menu.start();
-overlays.start();
-location.start();
-searchPins.start();
-tripEnds.start();
-pins.start();
-platforms.start();
-sprites.start();
-liveEngine.start();
-liveVehicles.start();
-sheet.start();
-sheetContent.start();
-tripReminders.start();
-journeyCopy.start();
+[menu, overlays, location, searchPins, tripEnds, pins, platforms, sprites, liveEngine, liveVehicles, sheet, sheetContent, tripReminders, journeyCopy].forEach((m) => m.start());
 addEventListener('app:stop-following', () => { if (journeyNav.followLayer.isOpen()) journeyNav.followLayer.close(); });
-pill.start();
-timePicker.start();
+[pill, timePicker].forEach((m) => m.start());
 keepResultsAboveKeyboard();
 cacheMap();
-followCam.start();
-terrain.start();
-vehicleFollow.start();
-journeyNav.start();
+[followCam, terrain, vehicleFollow, journeyNav].forEach((m) => m.start());
 searchPins.startLineSearch();
 startMapControls();
 savedPlaces.start();
 startRecentShortcuts();
-savedJourneys.start();
-addonsPage.start();
+[savedJourneys, addonsPage].forEach((m) => m.start());
 startExtensions(overlays.firstView);
-overlays.firstView.then(() => KANTE.load());
 overlays.firstView.then(() => {
-  const check = () => { try { checkSwissRules(Date.now()); } catch { /* ignore */ } };
-  if ('requestIdleCallback' in window) requestIdleCallback(check, { timeout: 5000 }); else setTimeout(check, 1000);
+  KANTE.load();
+  const check = () => { try { checkSwissRules(Date.now()); } catch {} };
+  if ('requestIdleCallback' in window) requestIdleCallback(check, { timeout: 5000 });
+  else setTimeout(check, 1000);
 });
-
 if (!journeyNav.linkInAddress() && new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
   tripEnds.setStart({ title: 'Zürich HB · Platform 7', lngLat: [8.53653557, 47.37854424] });
   tripEnds.showDestinationJourney({ title: 'Zürich HB · Platform 16', lngLat: [8.53699590, 47.37925457] }, true);
 }
-
 let shortcutAt = 0, shortcutHash = '';
 LAYERS.readAddress(10, (url) => {
-  const role = savedPlaces.shortcutOf(url.hash);
-  const recentId = role ? null : recentOf(url.hash);
-  const boardId = role || recentId ? null : platforms.boardOf(url.hash);
-  const nearby = !role && !recentId && !boardId && platforms.nearbyBoards(url.hash);
-  const shared = role || recentId || boardId || nearby ? null : sharedIn(url.hash, url.search);
   const search = withoutShare(url.search);
   if (search !== url.search) history.replaceState(history.state, '', url.pathname + search + url.hash);
+  const role = savedPlaces.shortcutOf(url.hash), recentId = role ? null : recentOf(url.hash), boardId = role || recentId ? null : platforms.boardOf(url.hash);
+  const nearby = !role && !recentId && !boardId && platforms.nearbyBoards(url.hash);
+  const shared = role || recentId || boardId || nearby ? null : sharedIn(url.hash, url.search);
   if ((role || recentId || boardId || nearby || shared) && (url.hash !== shortcutHash || Date.now() - shortcutAt > 1500)) {
-    shortcutAt = Date.now();
-    shortcutHash = url.hash;
+    [shortcutAt, shortcutHash] = [Date.now(), url.hash];
     void overlays.firstView.then(() => {
       if (role) savedPlaces.openShortcut(role);
       else if (recentId) { if (!openRecent(recentId)) showToast('That trip is no longer in your search history.'); }
       else if (boardId) void platforms.openBoardById(boardId).then((ok) => { if (!ok) showToast('That stop is not on the map.'); });
       else if (nearby) void location.whenLocated(5000).then(() => {
         const at = location.userLngLat || (map.getCenter().toArray() as [number, number]);
-        return platforms.openNearestBoard(at).then((ok) => { if (!ok) showToast(location.userLngLat ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.'); });
+        const none = location.userLngLat ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.';
+        return platforms.openNearestBoard(at).then((ok) => { if (!ok) showToast(none); });
       });
       else openShared(shared!);
     });
   }
   return [];
 });
-
 window.__openAppLink = (hash: string) => {
   if (!hash || hash === '#') return;
-  shortcutHash = '';
-  shortcutAt = 0;
+  [shortcutHash, shortcutAt] = ['', 0];
   LAYERS.replaceAddress(hash.startsWith('#') ? hash : '#' + hash);
 };
-
 LAYERS.start(resumedLayers());
 startResume();

@@ -24,13 +24,9 @@ import { PlatformIndex, type PlatformMode } from '../platform-index.ts';
 interface PlatformDotProps { id: string; i: number; ref: string }
 type PlatformDotFeature = maplibregl.MapGeoJSONFeature & { properties: PlatformDotProps };
 interface PlatformTap { properties: { id: string; i: number | null } }
-
 export interface WidgetStop { id: string; station: string; name: string; mode: string; engine: string }
 interface WidgetRow { dep: number; aimed: number; live: boolean; cancelled: boolean; line: string; to: string; plat: string; planned: string }
-interface WidgetBridge {
-  pinBoard?(o: WidgetStop & { rows?: WidgetRow[] }): Promise<{ pinned?: boolean }>;
-  boardSeen?(o: WidgetStop): Promise<unknown>;
-}
+interface WidgetBridge { pinBoard?(o: WidgetStop & { rows?: WidgetRow[] }): Promise<{ pinned?: boolean }>; boardSeen?(o: WidgetStop): Promise<unknown> }
 
 const widgetBridge = () => (window as unknown as { Capacitor?: { Plugins?: { AppBridge?: WidgetBridge } } }).Capacitor?.Plugins?.AppBridge;
 const widgetStopOf = (uic: string, st: { name: string; mode: string }): WidgetStop | null => {
@@ -42,50 +38,51 @@ const widgetRowOf = (d: BoardDeparture): WidgetRow => ({
   to: d.headsign || d.towards || '', plat: d.label || '',
   planned: d.plannedLabel && platformKey(d.plannedLabel) !== platformKey(d.label) ? d.plannedLabel : '',
 });
+function mkBtn(cls: string, text: string | null, onClick: () => void) {
+  const b = Object.assign(mk('button', cls, text), { type: 'button' });
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    onClick();
+  });
+  return b;
+}
 const WIDGET_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/>'
   + '<rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/>'
   + '<path d="M17 13.5v7M13.5 17h7"/></svg>';
+const GO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>';
+const WARN_SVG = '<svg class="pf-pl-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9.3 16H2.7L12 4zM12 10v4.5"/>'
+  + '<path d="M12 17.3h.01" stroke-width="2.6"/></svg>';
 
 function widgetButton(uic: string, st: { name: string; mode: string }, rows?: () => BoardDeparture[]): HTMLElement | null {
   const b = widgetBridge();
   if (!b?.pinBoard) return null;
-  const btn = mk('button', 'pf-widget') as HTMLButtonElement;
-  btn.type = 'button';
-  btn.innerHTML = WIDGET_ICON;
-  btn.setAttribute('aria-label', `Add the departures of ${st.name} to your home screen`);
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
+  const btn = mkBtn('pf-widget', null, () => {
     const s = widgetStopOf(uic, st);
-    if (!s) { showToast('The departures of this stop cannot be put on the home screen.'); return; }
+    if (!s) return showToast('The departures of this stop cannot be put on the home screen.');
     const byHand = 'Long-press your home screen, then Widgets › Santiago: it shows the stop whose departures you opened last.';
-    const now = Date.now() - 30_000;
-    const shown = (rows?.() ?? []).filter((d) => d.time >= now).slice(0, 8).map(widgetRowOf);
+    const now = Date.now() - 30_000, shown = (rows?.() ?? []).filter((d) => d.time >= now).slice(0, 8).map(widgetRowOf);
     b.pinBoard!({ ...s, rows: shown }).then((r) => { if (!r?.pinned) showToast(byHand, 9000); }, () => showToast(byHand, 9000));
   });
+  btn.innerHTML = WIDGET_ICON;
+  btn.setAttribute('aria-label', `Add the departures of ${st.name} to your home screen`);
   return btn;
 }
 
 export const nearbyBoards = (hash: string) => hash === '#go=departures';
 export const boardOf = (hash: string): string | null => /^#go=board&id=(\d{7})$/.exec(hash)?.[1] ?? null;
-
 export const PLATFORM_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlatformDotProps> = { type: 'FeatureCollection', features: [] };
 export const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 export let platformsOnMap = false;
 export const PLATFORMS = new PlatformIndex();
 export { platformKey };
 export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
-
 export const PLATFORM_MIN_ZOOM = 17;
+
 const DOT_REACH = 25000, DOT_CELL = 2000, BOARD_ROWS = 6, BOTTOM_ROOM = 30, REFRESH_MS = 30000;
 const NEAREST_M = 1000, OTHERS = 3, BASE_STOP_M = 150, TAP_R = 16, UNSURE_PX = 8, SAME_PX = 2;
 const MODE_WORD: Record<PlatformMode, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
-const GO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>';
-const WARN_SVG = '<svg class="pf-pl-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9.3 16H2.7L12 4zM12 10v4.5"/><path d="M12 17.3h.01" stroke-width="2.6"/></svg>';
-
-let dotArea: number[] | null = null;
-let dots: PlatformPack | null = null;
+let dotArea: number[] | null = null, dots: PlatformPack | null = null;
 let dotIndex: { stopOf: Uint32Array; cells: Map<number, number[]> } | null = null;
-
 declare const __PLATFORMS__: string | undefined;
 declare const __PLATFORMS_WORKER__: string | undefined;
 
@@ -98,13 +95,12 @@ function dotIndexOf(pack: PlatformPack) {
   const stopOf = new Uint32Array(pack.x.length), cells = new Map<number, number[]>();
   for (let s = 0; s < pack.uic.length; s++) stopOf.fill(s, pack.first[s], pack.first[s + 1]);
   for (let e = 0; e < pack.x.length; e++) {
-    const c = cellOf(pack.x[e], pack.y[e]);
-    const list = cells.get(c);
-    if (list) list.push(e); else cells.set(c, [e]);
+    const c = cellOf(pack.x[e], pack.y[e]), list = cells.get(c);
+    if (list) list.push(e);
+    else cells.set(c, [e]);
   }
   return dotIndex = { stopOf, cells };
 }
-
 function showPlatformsIfNeeded() {
   if (!dots || map.getZoom() < PLATFORM_MIN_ZOOM - 1.5) return;
   const b = map.getBounds(), c = map.getCenter(), cx = Math.round(c.lng * 1e5), cy = Math.round(c.lat * 1e5);
@@ -137,7 +133,6 @@ function showPlatformsIfNeeded() {
   platformsOnMap = true;
   (map.getSource('platforms') as maplibregl.GeoJSONSource | undefined)?.setData(PLATFORM_FC);
 }
-
 function withDetail({ detail, ...pack }: PackedPlatforms): PlatformPack {
   let tables: Pick<PlatformPack, 'sectors' | 'tramMarks'> | null = null;
   const read = () => (tables ||= JSON.parse(detail) as Pick<PlatformPack, 'sectors' | 'tramMarks'>);
@@ -148,7 +143,6 @@ function withDetail({ detail, ...pack }: PackedPlatforms): PlatformPack {
     tramMarks: { get: () => read().tramMarks, enumerable: true },
   });
 }
-
 async function readHere(body: NonNullable<Response['body']>): Promise<PlatformPack | null> {
   const bytes = typeof DecompressionStream === 'function'
     ? new Uint8Array(await new Response(body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
@@ -156,7 +150,6 @@ async function readHere(body: NonNullable<Response['body']>): Promise<PlatformPa
   performance.mark('platforms-data');
   return unpackPlatforms(bytes);
 }
-
 async function loadPlatforms(): Promise<PlatformPack | null> {
   let worker: Worker | null = null, answer: Promise<PlatformsAnswer | null> | null = null;
   try {
@@ -169,8 +162,7 @@ async function loadPlatforms(): Promise<PlatformPack | null> {
     }
   } catch { worker = null; }
   try {
-    const file = typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin';
-    const early = window.EARLY_PLATFORMS;
+    const file = typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin', early = window.EARLY_PLATFORMS;
     window.EARLY_PLATFORMS = null;
     const res = await (early ? early.catch(() => fetch(file)) : fetch(file));
     if (!res.ok || !res.body) return null;
@@ -190,13 +182,11 @@ async function loadPlatforms(): Promise<PlatformPack | null> {
     worker?.terminate();
   }
 }
-
 export function startPlatformsIfKept(): void {
   if (!navigator.serviceWorker?.controller || typeof caches === 'undefined') return;
   const file = new URL(typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin', document.baseURI).href;
   caches.match(file).then((kept) => { if (kept) startPlatforms(); }, () => {});
 }
-
 export let startPlatforms!: () => void;
 export const platformsReady = new Promise<void>((resolve) => {
   let started = false;
@@ -216,7 +206,6 @@ export const platformsReady = new Promise<void>((resolve) => {
     }, () => resolve());
   };
 });
-
 export function platformLayers(): maplibregl.LayerSpecification[] {
   const labelled: maplibregl.ExpressionSpecification = ['!=', ['get', 'ref'], ''];
   const fadeIn: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], PLATFORM_MIN_ZOOM, 0, PLATFORM_MIN_ZOOM + 0.4, 1];
@@ -241,71 +230,77 @@ export function platformLayers(): maplibregl.LayerSpecification[] {
   ];
 }
 
+// ---- Departure board popup ----
 export const platformPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'pf-pop', maxWidth: 'none', offset: 16 });
 popupLayer(platformPopup, 'popup');
+const topUiPx = () => (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + 8;
 platformPopup.on('open', () => requestAnimationFrame(function fit() {
   if (!platformPopup.isOpen() || document.body.matches('.following, .vehicle-following')) return;
-  if (map.isMoving()) { map.once('moveend', fit); return; }
+  if (map.isMoving()) return void map.once('moveend', fit);
   const r = platformPopup.getElement()?.getBoundingClientRect();
   if (!r) return;
-  const m = 8, top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + m;
+  const m = 8, top = topUiPx();
   const dx = r.left < m ? r.left - m : r.right > innerWidth - m ? Math.min(r.right - innerWidth + m, r.left - m) : 0;
   const dy = r.top < top ? r.top - top : r.bottom > innerHeight - m ? Math.min(r.bottom - innerHeight + m, r.top - top) : 0;
   if (dx || dy) map.panBy([dx, dy]);
 }));
 
 let under: { req: number; show: (stay: boolean) => void } | null = null;
-export function closeBoard() { popup.req++; popup.place = null; under = null; platformPopup.remove(); }
+export function closeBoard() {
+  popup.req++;
+  popup.place = null;
+  under = null;
+  platformPopup.remove();
+}
 function showUnder(stay = false) {
   const u = under;
   under = null;
   if (u && u.req === popup.req && platformPopup.isOpen()) u.show(stay);
 }
 LAYERS.onChange(() => { if (under && LAYERS.top() === 'popup') showUnder(); });
-
 function directionsButton(id: string, st: { name: string; mode: PlatformMode; edges: { ll: LngLat }[] }) {
-  const b = mk('button', 'pf-go');
-  b.type = 'button';
-  b.innerHTML = GO_SVG;
-  b.append('Directions');
-  b.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const kanteId = (KANTE && KANTE.stationIdOf(id)) || undefined;
+  const b = mkBtn('pf-go', null, () => {
+    const kanteId = KANTE?.stationIdOf(id) || undefined;
     showDestinationJourney({ title: st.name, subtitle: MODE_WORD[st.mode], lngLat: edgeCentre(st.edges), ...(kanteId ? { kanteId, origin: 'kante' } : {}) });
   });
+  b.innerHTML = GO_SVG;
+  b.append('Directions');
   return b;
 }
-
 function followFromBoard(d: BoardDeparture) {
   void load(import.meta.url, () => import('./vehicle-follow.ts'))
-    .then((m) => { m.followDeparture(d); if (LAYERS.top() === 'popup') showUnder(true); })
-    .catch((e: unknown) => { console.warn(e); showUnder(); });
+    .then((m) => {
+      m.followDeparture(d);
+      if (LAYERS.top() === 'popup') showUnder(true);
+    })
+    .catch((e: unknown) => {
+      console.warn(e);
+      showUnder();
+    });
 }
 
 export async function openPlatform(f: PlatformTap) {
   popup.place = null;
-  if (under && LAYERS.top() !== 'popup') { under = null; const top = LAYERS.top(); if (top) LAYERS.of(top).close(); }
+  if (under && LAYERS.top() !== 'popup') {
+    under = null;
+    const top = LAYERS.top();
+    if (top) LAYERS.of(top).close();
+  }
   under = null;
-  const uic = String(f.properties.id), st = PLATFORMS.get(uic);
-  const whole = !!st && f.properties.i == null;
+  const uic = String(f.properties.id), st = PLATFORMS.get(uic), whole = !!st && f.properties.i == null;
   const edge = whole ? { ref: '', level: null, ll: edgeCentre(st.edges) } : st?.edges[f.properties.i!];
   if (!st || !edge) return;
   const req = ++popup.req;
   const word = edge.ref ? nounOf(st.mode) : st.mode === 'train' || st.mode === 'cable' ? 'Station' : 'Stop';
   const dot = mk('span', 'pf-dot', edge.ref);
   if (!edge.ref) dot.innerHTML = icon(st.mode);
-  const name = mk('div', 'pf-name');
+  const name = mk('div', 'pf-name'), head = mk('div', 'pf-head');
   name.append(mk('b', null, st.name), mk('small', null, (edge.ref ? `${word} ${edge.ref}` : word) + (edge.level ? ` · Level ${levelShort(edge.level)}` : '')));
-  const head = mk('div', 'pf-head');
-  head.append(dot, name);
   let limit = BOARD_ROWS, last: BoardDeparture[] = [];
-  const widget = whole ? widgetButton(uic, st, () => last) : null;
-  if (widget) head.append(widget);
+  head.append(dot, name, ...(whole ? [widgetButton(uic, st, () => last)].filter((x): x is HTMLElement => !!x) : []));
   const note = mk('p', 'pf-note', 'Loading departures…'), list = mk('ul', 'pf-list'), stale = mk('p', 'pf-note pf-stale');
-  const acts = mk('div', 'pf-acts');
-  const views = { uic, edge: { ll: edge.ll, ref: edge.ref, level: edge.level ?? null }, whole };
-  acts.append(directionsButton(uic, st), ...SLOTS.render('platform.views', (view) => view(views)));
-  const box = mk('div', 'pf-box');
+  const acts = mk('div', 'pf-acts'), box = mk('div', 'pf-box');
+  acts.append(directionsButton(uic, st), ...SLOTS.render('platform.views', (view) => view({ uic, edge: { ll: edge.ll, ref: edge.ref, level: edge.level ?? null }, whole })));
   box.append(head, note, list, stale, acts);
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
 
@@ -316,6 +311,7 @@ export async function openPlatform(f: PlatformTap) {
   let shown = new Map<string, { li: HTMLElement; sig: string }>();
   const keyOf = (d: BoardDeparture) => (d.tripId ? `${d.tripId} ${d.serviceDate} ${d.seq}` : `${d.time} ${JSON.stringify(d.shown)} ${d.headsign || d.towards || ''}`);
   const alive = () => req === popup.req && platformPopup.isOpen();
+  const anchor = () => platformPopup.setLngLat(edge.ll);
 
   const keepUnder = (row: HTMLElement) => {
     const cam = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch(), padding: map.getPadding() };
@@ -326,69 +322,61 @@ export async function openPlatform(f: PlatformTap) {
         platformPopup.getElement()?.classList.remove('pf-under');
         if (stay) return;
         map.easeTo({ ...cam, duration: 600 });
-        platformPopup.setLngLat(edge.ll);
+        anchor();
         (row.isConnected ? row : list.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
         void refresh();
       },
     };
   };
-
   const rowOf = (d: BoardDeparture, place: string) => {
     const li = mk('li');
-    const row = mk('button', d.cancelled ? 'pf-row cancelled' : 'pf-row');
-    row.type = 'button';
+    const row = mkBtn(d.cancelled ? 'pf-row cancelled' : 'pf-row', null, () => {
+      keepUnder(row);
+      followFromBoard(d);
+    });
     row.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
     if (d.cancelled) row.append(mk('span', 'pf-cx', 'Cancelled'));
     else if (d.late > 0) row.append(lateMark(d.late, 'j-delay'));
     if (place) {
-      const isChanged = changed(d);
-      const chip = mk('span', isChanged ? 'pf-pl changed' : 'pf-pl');
-      if (isChanged) { chip.innerHTML = WARN_SVG; chip.title = `${noun} ${place}, not ${d.plannedLabel}`; }
+      const isChanged = changed(d), chip = mk('span', isChanged ? 'pf-pl changed' : 'pf-pl');
+      if (isChanged) {
+        chip.innerHTML = WARN_SVG;
+        chip.title = `${noun} ${place}, not ${d.plannedLabel}`;
+      }
       chip.append(mk('span', 'sr-only', `${noun} `), place);
       if (isChanged) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
       row.append(chip);
     }
-    row.addEventListener('click', (e) => { e.stopPropagation(); keepUnder(row); followFromBoard(d); });
     li.append(row);
     return li;
   };
-
   const keepOnScreen = (asked: boolean, done?: () => void, again = false) => {
     if (!alive()) return;
-    if (map.isMoving()) { map.once('moveend', () => keepOnScreen(asked, done, again)); return; }
+    if (map.isMoving()) return void map.once('moveend', () => keepOnScreen(asked, done, again));
     const card = platformPopup.getElement()?.getBoundingClientRect();
-    if (!card || (!asked && handMoved) || card.bottom <= 0 || card.top >= window.innerHeight) { done?.(); return; }
-    const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + 8;
-    const below = card.bottom + BOTTOM_ROOM - window.innerHeight, above = top - card.top;
+    if (!card || (!asked && handMoved) || card.bottom <= 0 || card.top >= window.innerHeight) return done?.();
+    const below = card.bottom + BOTTOM_ROOM - window.innerHeight, above = topUiPx() - card.top;
     let over = 0;
-    if (below > 0) {
-      const by = Math.max(0, Math.min(below, -above));
-      if (by > 0) map.panBy([0, by], { duration: 250 });
-      over = below - by;
-    } else if (above > 0) {
-      const by = Math.max(0, Math.min(above, -below));
-      if (by > 0) map.panBy([0, -by], { duration: 250 });
-      over = above - by;
+    if (below > 0 || above > 0) {
+      const want = below > 0 ? below : above, room = below > 0 ? -above : -below, by = Math.max(0, Math.min(want, room));
+      if (by > 0) map.panBy([0, below > 0 ? by : -by], { duration: 250 });
+      over = want - by;
     }
     if (over > 0) {
       const floor = window.innerHeight < 480 || document.documentElement.hasAttribute('data-big-text') ? 64 : 120;
       list.style.maxHeight = `${Math.max(Math.min(floor, list.clientHeight), list.clientHeight - over)}px`;
-      if (!again) { requestAnimationFrame(() => keepOnScreen(asked, done, true)); return; }
+      if (!again) return void requestAnimationFrame(() => keepOnScreen(asked, done, true));
     }
     done?.();
   };
-
   const laterRow = () => {
     const li = mk('li', 'pf-later');
-    const later = mk('button', 'pf-later-btn', 'Later departures');
-    later.type = 'button';
-    later.addEventListener('click', (e) => {
-      e.stopPropagation();
+    li.append(mkBtn('pf-later-btn', 'Later departures', () => {
       const from = limit;
       limit += BOARD_ROWS;
       drawn = '';
       draw(last);
-      platformPopup.setLngLat(edge.ll);
+      anchor();
       const first = list.querySelectorAll<HTMLElement>('.pf-row')[from];
       first?.focus({ preventScroll: true });
       keepOnScreen(true, () => {
@@ -396,11 +384,9 @@ export async function openPlatform(f: PlatformTap) {
         const lr = list.getBoundingClientRect(), rr = first.getBoundingClientRect();
         if (rr.bottom > lr.bottom) list.scrollTop += rr.top - lr.top;
       });
-    });
-    li.append(later);
+    }));
     return li;
   };
-
   const draw = (board: BoardDeparture[]): boolean => {
     last = board;
     const all = board.filter((d) => d.time >= nowMs());
@@ -414,15 +400,13 @@ export async function openPlatform(f: PlatformTap) {
     drawn = sig;
     note.textContent = text;
     const active = list.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-    const buttons = () => [...list.querySelectorAll<HTMLElement>('button')];
-    const activeAt = active ? buttons().indexOf(active) : -1;
+    const buttons = () => [...list.querySelectorAll<HTMLElement>('button')], activeAt = active ? buttons().indexOf(active) : -1;
     const activeKey = active && ([...shown].find(([, r]) => r.li.contains(active))?.[0] ?? (active.closest('.pf-later') ? 'later' : null));
     const next = new Map<string, { li: HTMLElement; sig: string }>();
     const lis = rows.map((d, i) => {
       let k = keyOf(d);
       while (next.has(k)) k += '+';
-      const had = shown.get(k);
-      const li = had && had.sig === sigs[i] ? had.li : rowOf(d, placeOf(d));
+      const had = shown.get(k), li = had && had.sig === sigs[i] ? had.li : rowOf(d, placeOf(d));
       next.set(k, { li, sig: sigs[i] });
       return li;
     });
@@ -437,12 +421,11 @@ export async function openPlatform(f: PlatformTap) {
     }
     return true;
   };
-
   const byHand = (e: { originalEvent?: unknown }) => { if (e.originalEvent) handMoved = true; };
   map.on('movestart', byHand);
   let wide = map.getContainer().clientWidth, turnT = 0;
   const onTurn = () => {
-    if (!alive()) { map.off('resize', onTurn); return; }
+    if (!alive()) return void map.off('resize', onTurn);
     const w = map.getContainer().clientWidth;
     if (w === wide) return;
     wide = w;
@@ -450,7 +433,7 @@ export async function openPlatform(f: PlatformTap) {
     turnT = window.setTimeout(() => {
       if (!alive()) return;
       list.style.maxHeight = '';
-      platformPopup.setLngLat(edge.ll);
+      anchor();
       requestAnimationFrame(() => keepOnScreen(true));
     }, 150);
   };
@@ -460,15 +443,24 @@ export async function openPlatform(f: PlatformTap) {
     box.querySelector('.pf-retry')?.remove();
     const recent = KANTE_BOARD!.recent(uic, st, f.properties.i);
     drawn = '';
-    if (recent) { draw(recent); platformPopup.setLngLat(edge.ll); }
-    else { note.textContent = 'Loading departures…'; list.replaceChildren(); shown.clear(); }
+    if (recent) {
+      draw(recent);
+      anchor();
+    } else {
+      note.textContent = 'Loading departures…';
+      list.replaceChildren();
+      shown.clear();
+    }
     try {
       const all = await KANTE_BOARD!.load(uic, st, f.properties.i);
       if (!alive()) return;
       askedAt = nowMs();
       stale.textContent = '';
       draw(all);
-      if (whole) { const b = widgetBridge(), s = widgetStopOf(uic, st); if (b?.boardSeen && s) void b.boardSeen(s).catch(() => {}); }
+      if (whole) {
+        const b = widgetBridge(), s = widgetStopOf(uic, st);
+        if (b?.boardSeen && s) void b.boardSeen(s).catch(() => {});
+      }
     } catch (e) {
       if (!alive()) return;
       drawn = '';
@@ -477,19 +469,13 @@ export async function openPlatform(f: PlatformTap) {
       const why = engineFailure(e);
       note.textContent = why ? engineMessage(why, 'Departures') : 'Departures could not be loaded.';
       if (why === 'down' && !navigator.onLine) addEventListener('online', () => { if (alive()) loadBoard(); }, { once: true });
-      if (why !== 'off') {
-        const again = mk('button', 'pf-3d pf-retry', 'Try again');
-        again.type = 'button';
-        again.addEventListener('click', (ev) => { ev.stopPropagation(); loadBoard(); });
-        note.after(again);
-      }
+      if (why !== 'off') note.after(mkBtn('pf-3d pf-retry', 'Try again', loadBoard));
     }
-    platformPopup.setLngLat(edge.ll);
+    anchor();
     keepOnScreen(false);
   };
-
   const refresh = async () => {
-    if (!alive()) { stop(); return; }
+    if (!alive()) return stop();
     if (document.hidden || !drawn) return;
     const before = stale.textContent;
     let redrawn = false;
@@ -504,14 +490,15 @@ export async function openPlatform(f: PlatformTap) {
       stale.textContent = navigator.onLine === false ? `No connection · departures as of ${fmtTime(askedAt)}` : '';
     }
     if (!redrawn && stale.textContent === before) return;
-    platformPopup.setLngLat(edge.ll);
+    anchor();
     keepOnScreen(false);
   };
-
   const onShow = () => { if (!document.hidden) void refresh(); };
   const tick = window.setInterval(() => {
-    if (!alive()) { stop(); return; }
-    if (!document.hidden && drawn && draw(last)) { platformPopup.setLngLat(edge.ll); keepOnScreen(false); }
+    if (!alive()) return stop();
+    if (document.hidden || !drawn || !draw(last)) return;
+    anchor();
+    keepOnScreen(false);
   }, 5000);
   const timer = window.setInterval(refresh, REFRESH_MS);
   const stop = () => {
@@ -532,8 +519,7 @@ export function nearestStops(ll: LngLat, n: number, reachM = NEAREST_M): string[
   if (!dots) return [];
   const pack = dots, { stopOf, cells } = dotIndexOf(pack);
   const x = ll[0] * 1e5, y = ll[1] * 1e5, kx = Math.cos(ll[1] * Math.PI / 180);
-  const gx = Math.floor(x / DOT_CELL), gy = Math.floor(y / DOT_CELL);
-  const near = new Map<number, number>();
+  const gx = Math.floor(x / DOT_CELL), gy = Math.floor(y / DOT_CELL), near = new Map<number, number>();
   for (let dx = -1; dx <= 1; dx++) {
     for (let dy = -1; dy <= 1; dy++) {
       for (const e of cells.get((gx + dx) * 100000 + gy + dy) || []) {
@@ -558,54 +544,50 @@ async function openStopBoard(id: string, near: string[]) {
     offset: [side, -Math.round(c.clientHeight * 0.22)],
     padding: { top: 0, bottom: 0, left: 0, right: 0 }, maxDuration: 2500,
   });
-  const opening = openPlatform({ properties: { id, i: null } });
-  const req = popup.req;
+  const opening = openPlatform({ properties: { id, i: null } }), req = popup.req;
   await opening;
   if (req !== popup.req) return;
-  const card = platformPopup.getElement();
+  const card = platformPopup.getElement(), head = card?.querySelector('.pf-head');
   const others = near.filter((o) => o !== id)
     .map((o) => [o, PLATFORMS.get(o)] as const)
     .filter((o): o is readonly [string, NonNullable<ReturnType<typeof PLATFORMS.get>>] => !!o[1]);
-  const head = card?.querySelector('.pf-head');
   if (head && others.length) {
     const row = mk('div', 'pf-near');
     row.append(mk('span', 'pf-near-label', 'Also near:'));
     for (const [o, ost] of others) {
-      const b = mk('button', 'pf-near-btn');
-      b.type = 'button';
-      const name = mk('span', null, ost.name);
-      name.translate = false;
-      b.append(name, mk('small', null, MODE_WORD[ost.mode]));
-      b.addEventListener('click', (e) => { e.stopPropagation(); void openStopBoard(o, near); });
+      const b = mkBtn('pf-near-btn', null, () => void openStopBoard(o, near));
+      b.append(Object.assign(mk('span', null, ost.name), { translate: false }), mk('small', null, MODE_WORD[ost.mode]));
       row.append(b);
     }
     head.after(row);
   }
   const name = card?.querySelector<HTMLElement>('.pf-name b');
-  if (name) { name.tabIndex = -1; name.classList.add('sr-focus'); name.focus({ preventScroll: true }); }
+  if (name) {
+    name.tabIndex = -1;
+    name.classList.add('sr-focus');
+    name.focus({ preventScroll: true });
+  }
 }
-
-export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<boolean> {
+async function openBoardWith(pick: () => { id: string; ll: LngLat } | null): Promise<boolean> {
   const ask = ++boardAsks, req = popup.req;
   startPlatforms();
   await platformsReady;
   if (ask !== boardAsks || req !== popup.req) return true;
-  const first = nearestStops(ll, 1, reachM)[0];
-  if (!first) return false;
-  await openStopBoard(first, [first, ...nearestStops(ll, 1 + OTHERS).filter((o) => o !== first)].slice(0, 1 + OTHERS));
+  const target = pick();
+  if (!target) return false;
+  await openStopBoard(target.id, [target.id, ...nearestStops(target.ll, 1 + OTHERS).filter((o) => o !== target.id)].slice(0, 1 + OTHERS));
   return true;
 }
-
-export async function openBoardById(id: string): Promise<boolean> {
-  const ask = ++boardAsks, req = popup.req;
-  startPlatforms();
-  await platformsReady;
-  if (ask !== boardAsks || req !== popup.req) return true;
-  const st = PLATFORMS.get(id);
-  if (!st) return false;
-  await openStopBoard(id, [id, ...nearestStops(edgeCentre(st.edges), 1 + OTHERS).filter((o) => o !== id)].slice(0, 1 + OTHERS));
-  return true;
-}
+export const openNearestBoard = (ll: LngLat, reachM = NEAREST_M) =>
+  openBoardWith(() => {
+    const id = nearestStops(ll, 1, reachM)[0];
+    return id ? { id, ll } : null;
+  });
+export const openBoardById = (id: string) =>
+  openBoardWith(() => {
+    const st = PLATFORMS.get(id);
+    return st ? { id, ll: edgeCentre(st.edges) } : null;
+  });
 
 function baseStopAt(p: maplibregl.Point, r: number): { uic: string; ll: LngLat } | null {
   const layers = (map.getStyle()?.layers || []).filter((l) => 'source-layer' in l && l['source-layer'] === 'poi').map((l) => l.id);
@@ -617,15 +599,12 @@ function baseStopAt(p: maplibregl.Point, r: number): { uic: string; ll: LngLat }
   const f = stops.reduce((a, b) => (dist(b) < dist(a) ? b : a));
   return { uic: String(Number(f.properties.station_id)), ll: (f.geometry as GeoJSON.Point).coordinates as LngLat };
 }
-
 async function openBaseStop(s: { uic: string; ll: LngLat }) {
   const req = ++popup.req;
   startPlatforms();
   await platformsReady;
   if (req !== popup.req) return;
-  if (!(await openBoardById(s.uic)) && !(await openNearestBoard(s.ll, BASE_STOP_M))) {
-    showToast('No departures known for this stop.');
-  }
+  if (!(await openBoardById(s.uic)) && !(await openNearestBoard(s.ll, BASE_STOP_M))) showToast('No departures known for this stop.');
 }
 
 export const engineFailure = (e: unknown): 'off' | 'down' | null => {
@@ -636,11 +615,13 @@ export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnava
 
 export type MapTap = { d: number; open: () => void };
 const mapTaps: ((p: maplibregl.Point) => MapTap | null)[] = [];
-export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => {
+export function addMapTap(fn: (p: maplibregl.Point) => MapTap | null) {
   mapTaps.push(fn);
-  return () => { const i = mapTaps.indexOf(fn); if (i >= 0) mapTaps.splice(i, 1); };
-};
-
+  return () => {
+    const i = mapTaps.indexOf(fn);
+    if (i >= 0) mapTaps.splice(i, 1);
+  };
+}
 export function start() {
   map.on('move', showPlatformsIfNeeded);
   setTimeout(startPlatforms, 8000);
@@ -651,10 +632,10 @@ export function start() {
     const found = layers.length ? map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers }) : [];
     const hits = found.map((f) => ({ f, d: map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(e.point) })).sort((a, b) => a.d - b.d);
     const other = mapTaps.map((fn) => fn(e.point)).filter((t): t is MapTap => !!t).sort((a, b) => a.d - b.d)[0];
-    if (other && (!hits.length || other.d < hits[0].d)) { other.open(); return; }
+    if (other && (!hits.length || other.d < hits[0].d)) return other.open();
     if (!hits.length) {
       const stop = vehicleUnder(e.point) ? null : baseStopAt(e.point, r);
-      if (stop) { void openBaseStop(stop); return; }
+      if (stop) return void openBaseStop(stop);
       if (!under) closeBoard();
       return;
     }
@@ -662,13 +643,16 @@ export function start() {
     const next = hits.find((x) => x.d - hits[0].d < UNSURE_PX && map.project((x.f.geometry as GeoJSON.Point).coordinates as LngLat).dist(at) > SAME_PX);
     if (next && map.getZoom() < map.getMaxZoom() - 1) {
       if (!under) closeBoard();
-      map.easeTo({ zoom: map.getZoom() + 1, around: e.lngLat, duration: 350 });
-      return;
+      return void map.easeTo({ zoom: map.getZoom() + 1, around: e.lngLat, duration: 350 });
     }
     if (hit.layer.id === 'platform-dot') openPlatform(hit as PlatformDotFeature);
     else overlays.find((o) => (o.tapLayers || []).includes(hit.layer.id))?.onTap?.(hit);
   });
-  SLOTS.onChange('platform.views', () => { if (!popup.place && platformPopup.isOpen()) { popup.req++; platformPopup.remove(); } });
+  SLOTS.onChange('platform.views', () => {
+    if (popup.place || !platformPopup.isOpen()) return;
+    popup.req++;
+    platformPopup.remove();
+  });
   map.on('mouseenter', 'platform-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'platform-dot', () => { map.getCanvas().style.cursor = ''; });
 }
