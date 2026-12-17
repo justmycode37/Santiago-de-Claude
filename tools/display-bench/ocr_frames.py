@@ -379,7 +379,8 @@ def cmd_render_demo(argv):
         ocr_txt = "OCR: " + " | ".join(r["texts"][:8]) if r["texts"] else "OCR: (nothing read on this vehicle)"
         for lines, y0, sc in [
             ([(title, (255, 255, 255)), (f"Decision: {r['label']}  [{r['reason']}]", c)], 0, 0.9),
-            ([(l, (230, 230, 230)) for l in textwrap.wrap(ocr_txt, 120)[:2]] + [("This frame vs board: " + r["match"], (0, 220, 255))], None, 0.75),
+            ([(l, (230, 230, 230)) for l in textwrap.wrap(ocr_txt, 120)[:2]]
+             + [("This frame vs board: " + r["match"], (0, 220, 255))], None, 0.75),
         ]:
             hh = 34 * len(lines) + 14
             yy = H - hh if y0 is None else y0

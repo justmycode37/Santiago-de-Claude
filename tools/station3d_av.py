@@ -148,7 +148,8 @@ def layer(model, solid, objs):
                 continue
             top = min((t for S, t in shells if t and S.intersection(P).area > 0.5 * P.area), default=None)
             z = next(l['z'] for l in solid['levels'] if l['id'] == lv)
-            canopies.append({'level': lv, 'ring': rnd(P.simplify(0.1).exterior.coords), 'top': round(top if top is not None and top > z + 2.5 else z + CANOPY_TOP, 2)})
+            canopies.append({'level': lv, 'ring': rnd(P.simplify(0.1).exterior.coords),
+                             'top': round(top if top is not None and top > z + 2.5 else z + CANOPY_TOP, 2)})
     for L, P in pillar_objs:
         over = [k['top'] for k in canopies if k['level'] == L and Polygon(k['ring']).buffer(0).intersection(P).area > 0.5 * P.area]
         pillars.append({'level': L, 'ring': rnd(P.simplify(0.05).exterior.coords), **({'top': min(over)} if over and L >= 0 else {})})
@@ -210,7 +211,8 @@ def platforms(key):
         poly = Polygon([local(*c) for c in ring]).buffer(0)
         refs = sorted((r for r, pts in kerbs.items() if sum(poly.exterior.distance(Point(q)) <= PLATFORM_KERB for q in pts) >= PLATFORM_SHARE * len(pts)),
                       key=lambda r: (len(r), r))
-        out.append({'type': 'Feature', 'properties': {'ref': ';'.join(refs) or None, 'art': 'Bahnsteig', 'area_m2': round(poly.area), 'quality': p.get('Qualitaet')},
+        out.append({'type': 'Feature',
+                    'properties': {'ref': ';'.join(refs) or None, 'art': 'Bahnsteig', 'area_m2': round(poly.area), 'quality': p.get('Qualitaet')},
                     'geometry': {'type': 'Polygon', 'coordinates': [[[round(a, 7), round(b, 7)] for a, b in ring]]}})
     path = os.path.join(DATA_DIR, key, 'platform_outlines.geojson')
     json.dump({'type': 'FeatureCollection', 'name': f'{cfg["name"]}: platforms of the cadastral survey',

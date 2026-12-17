@@ -137,11 +137,14 @@ def apply_platform_outlines(shapes, corrections, transform, anchors, uic):
         credits.add(props['credit'])
     return sorted(credits)
 
+def _affine(origin):
+    sx, sy = local_proj(*origin)
+    return sx, sy, [sx, 0, 0, sy, -origin[0] * sx, -origin[1] * sy]
+
 def layout(uic, station, candidates, lengths, corrections=()):
     name, _, raw = station
     origin = [sum(e[i] for e in raw) / len(raw) / 1e5 for i in (0, 1)]
-    sx, sy = local_proj(*origin)
-    transform = [sx, 0, 0, sy, -origin[0] * sx, -origin[1] * sy]
+    sx, sy, transform = _affine(origin)
     anchors = [Point((e[0] / 1e5 - origin[0]) * sx, (e[1] / 1e5 - origin[1]) * sy) for e in raw]
     candidates = list(candidates)
     if len(raw) == 1 and len(raw[0]) == 2:
@@ -158,7 +161,8 @@ def layout(uic, station, candidates, lengths, corrections=()):
         if under_construction:
             railway = tags.get('construction')
         platform = railway in ('platform', 'platform_edge') or tags.get('public_transport') == 'platform'
-        if platform and railway not in ('platform', 'platform_edge') and (tags.get('highway') == 'bus_stop' or any(tags.get(k) == 'yes' for k in ('bus', 'tram'))):
+        if platform and railway not in ('platform', 'platform_edge') and (
+                tags.get('highway') == 'bus_stop' or any(tags.get(k) == 'yes' for k in ('bus', 'tram'))):
             continue
         levels = level_list(tags.get('level')) or (level_list(tags.get('layer')) if tags.get('bridge') == 'yes' or tags.get('tunnel') == 'yes' else [])
         lv = levels[0] if levels else 0
@@ -293,7 +297,8 @@ def layout(uic, station, candidates, lengths, corrections=()):
         else:
             continue
         if lo != hi and g.length > 1 and clip.covers(g):
-            stairs.append([lo, hi, coordinates(g.simplify(.1)), 'escalator' if tags.get('conveying') in ('yes', 'forward', 'backward', 'reversible') else 'stairs'])
+            kind = 'escalator' if tags.get('conveying') in ('yes', 'forward', 'backward', 'reversible') else 'stairs'
+            stairs.append([lo, hi, coordinates(g.simplify(.1)), kind])
             floors.update((lo, hi))
 
     lifts = [l for l in ([xy, [lv for lv in stops if lv in floors]] for xy, stops in lifts) if len(l[1]) > 1]
@@ -340,12 +345,11 @@ def build(stations, cache, kerbs, border_cache, traffic, baseline_output=None, p
         if needs_supp(result):
             sources = list(read_features(border_cache / (uic + '.osm'), STRtree([box(*around)]), trackside=True)) + [(t, g) for t, g in local if 'survey' in t]
             extra = layout(uic, st, sources, lengths[uic], corrections[uic])
-            if ('track' in extra['evidence'] and set(result['evidence']) <= set(extra['evidence'])) or ('track' not in result['evidence'] and 'track' in extra['evidence']):
+            if 'track' in extra['evidence'] and ('track' not in result['evidence'] or set(result['evidence']) <= set(extra['evidence'])):
                 result = extra
         if uic in paved and not set(result['evidence']).intersection({'outline', 'kerb', 'axis', 'length'}):
-            x, y = result['origin']
-            sx, sy = local_proj(x, y)
-            result['slabs'].append([0, [coordinates(affine_transform(paved[uic], [sx, 0, 0, sy, -x * sx, -y * sy]).exterior, True)]])
+            _, _, tr = _affine(result['origin'])
+            result['slabs'].append([0, [coordinates(affine_transform(paved[uic], tr).exterior, True)]])
             result['evidence'].append('paving')
         if not result['tracks']:
             raise ValueError(f'{uic} {st[0]} has no mapped railway')
@@ -353,7 +357,8 @@ def build(stations, cache, kerbs, border_cache, traffic, baseline_output=None, p
     dest = baseline_output or DEST
     dest.mkdir(parents=True, exist_ok=True)
     for prefix, rows in buckets.items():
-        (dest / (prefix + '.json')).write_text(json.dumps({'built': date, 'stations': rows}, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n', encoding='utf8')
+        body = json.dumps({'built': date, 'stations': rows}, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n'
+        (dest / (prefix + '.json')).write_text(body, encoding='utf8')
     (dest / 'index.js').write_text('window.STATION_LAYOUT_IDS = ' + json.dumps(sorted(stations), separators=(',', ':')) + ';\n', encoding='utf8')
     print(Counter(tuple(st['evidence']) for rows in buckets.values() for st in rows.values()))
 

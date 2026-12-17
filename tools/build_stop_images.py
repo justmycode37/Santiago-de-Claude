@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import osm_pbf  # noqa: E402
-from tool_lib import ROOT, angle_diff, atomic_write, dist_m, http_get, load_js_obj, safe_replace, to_webp  # noqa: E402
+from tool_lib import ROOT, angle_diff, atomic_write, dist_m, http_get, load_js_obj, safe_replace, tile_xy, to_webp, write_js  # noqa: E402
 
 OUT = os.path.join(ROOT, 'stop-images')
 CACHE = os.path.join(os.path.expanduser('~'), '.cache', 'stopvision')
@@ -158,9 +158,7 @@ def localize_thumbs(db, out_dir, cache):
         for refs in tile['s'].values():
             for r in refs:
                 orig = thumb_original(r[4])
-                if orig[:2] not in ('p:', 'u:'):
-                    continue
-                host = urllib.parse.urlsplit(orig[2:]).hostname or ''
+                host = urllib.parse.urlsplit(orig[2:]).hostname or '' if orig[:2] in ('p:', 'u:') else ''
                 if not host or host in THUMB_KEEP_HOSTS:
                     continue
                 if not THUMB_LICENCE_OK.match(r[6] or ''):
@@ -170,23 +168,19 @@ def localize_thumbs(db, out_dir, cache):
                     made[orig] = None
                     k = ckey(orig)
                     cpath = os.path.join(cache, 'img', k[-2:], k + '.jpg')
-                    data = open(cpath, 'rb').read() if os.path.exists(cpath) else None
-                    if data is None:
-                        try:
+                    try:
+                        data = open(cpath, 'rb').read() if os.path.exists(cpath) else None
+                        if data is None:
                             polite(host, 1.0)
                             data = http_get(orig[2:], ua='Mozilla/5.0 (compatible; stop-thumbs/1.0)', retries=5)
                             _write_cache(cpath, data)
-                        except Exception as e:
-                            log('  !', orig[:120], str(e)[:80])
-                    try:
-                        if data:
-                            body = to_webp(data, crop_wh=(THUMB_W, THUMB_H), quality=THUMB_Q)
-                            h = hashlib.sha256(body).hexdigest()[:THUMB_HASH_LEN]
-                            if h not in have:
-                                atomic_write(os.path.join(tdir, h + '.webp'), body, binary=True)
-                                have.add(h)
-                                n['new'] += 1
-                            made[orig] = h
+                        body = to_webp(data, crop_wh=(THUMB_W, THUMB_H), quality=THUMB_Q)
+                        h = hashlib.sha256(body).hexdigest()[:THUMB_HASH_LEN]
+                        if h not in have:
+                            atomic_write(os.path.join(tdir, h + '.webp'), body, binary=True)
+                            have.add(h)
+                            n['new'] += 1
+                        made[orig] = h
                     except Exception as e:
                         log('  !', orig[:120], str(e)[:80])
                 if (h := made[orig]):
@@ -423,9 +417,8 @@ def mvt_points(data, z, x, y, layer_name='image'):
 
 def mapillary_points(lon, lat, token, z=14):
     dx, dy = 40 / (111320 * math.cos(math.radians(lat))), 40 / 111320
-    to_t = lambda a, b: (int((a + 180) / 360 * 2 ** z), int((1 - math.asinh(math.tan(math.radians(b))) / math.pi) / 2 * 2 ** z))
     res = []
-    for tx, ty in sorted({to_t(lon + a, lat + b) for a in (-dx, dx) for b in (-dy, dy)}):
+    for tx, ty in sorted({tile_xy(lon + a, lat + b, z) for a in (-dx, dx) for b in (-dy, dy)}):
         with _mly_lock:
             lock = _mly_tile_locks.setdefault((tx, ty), threading.Lock())
         with lock:
@@ -537,23 +530,23 @@ def dedup_refs(refs):
             out.append(r)
     return out[:MAX_PER_STOP]
 
+def _commons_for_stop(stop, w, geo_pages, wd_refs):
+    geo, cats = commons_filter(stop, geo_pages)
+    cat_refs = [r for cat in sorted((w['cats'] if w else set()) | cats)[:2] for r in commons_category(cat)[:6]]
+    return wd_refs + cat_refs + geo
+
 def collect(stop, wd, osm, token):
-    refs, uic, w = [], stop['uic'], wd.get(stop['uic'])
-    if w:
-        refs += commons_files(w['images'], 'wd')
+    uic, w = stop['uic'], wd.get(stop['uic'])
     r_m = int(min(300, max(40, stop['r'] + 35)))
     pages = commons_pages({'generator': 'geosearch', 'ggsnamespace': '6', 'ggscoord': f'{stop["c"][1]}|{stop["c"][0]}',
                            'ggsradius': str(r_m), 'ggslimit': '100' if stop['mode'] == 't' else '40'})
-    geo, cats = commons_filter(stop, pages)
-    for cat in sorted((w['cats'] if w else set()) | cats)[:2]:
-        refs += commons_category(cat)[:6]
+    refs = _commons_for_stop(stop, w, pages, commons_files(w['images'], 'wd') if w else [])
     for o in osm:
         if o['uic'] == uic or (o['ll'][0] and min(dist_m(o['ll'], e) for e in stop['edges']) < 25
                                and name_tokens(stop['name']) & set(norm(o['name']).split())):
             m = re.search(r'(?:^|/wiki/)File:([^?#]+)$', o['value']) if o['kind'] in ('wikimedia_commons', 'image') else None
             if m:
                 refs += commons_files(['File:' + urllib.parse.unquote(m.group(1)).replace('_', ' ')], 'osm')
-    refs += geo
     for ei, edge in enumerate(stop['edges'][:12]):
         if stop['mode'] == 't' and len(stop['edges']) > 6:
             break
@@ -612,16 +605,23 @@ def emb_cache():
                         _emb[k] = b
         return _emb
 
-def fingerprint(refs_by_stop, embedder):
+def _quant8(v):
     import numpy as np
+    return base64.b64encode(np.round(v / np.abs(v).max() * 127).astype(np.int8).tobytes()).decode()
+
+def _dequant8(b):
+    import numpy as np
+    v = np.frombuffer(base64.b64decode(b), dtype=np.int8).astype(np.float32)
+    return v / np.linalg.norm(v)
+
+def fingerprint(refs_by_stop, embedder):
     cache, jobs = emb_cache(), []
     for uic, refs in refs_by_stop.items():
         for r in refs:
             if 'v' in r:
                 continue
             if (b := cache.get(photo_key(r))):
-                v = np.frombuffer(base64.b64decode(b), dtype=np.int8).astype(np.float32)
-                r['v'] = v / np.linalg.norm(v)
+                r['v'] = _dequant8(b)
             else:
                 jobs.append((uic, r))
     log(f'fingerprinting {len(jobs)} new photos')
@@ -649,13 +649,11 @@ def fingerprint(refs_by_stop, embedder):
                 except Exception:
                     r['bad'] = True
             if arrays:
-                vs = embedder.embed(arrays)
                 os.makedirs(CACHE, exist_ok=True)
                 with _emb_lock, open(EMB_OUT, 'a', encoding='utf-8') as f:
-                    for r, v in zip(keep, vs):
+                    for r, v in zip(keep, embedder.embed(arrays)):
                         r['v'] = v
-                        b = base64.b64encode(np.round(v / np.abs(v).max() * 127).astype(np.int8).tobytes()).decode()
-                        cache[photo_key(r)] = b
+                        cache[photo_key(r)] = b = _quant8(v)
                         f.write(f'{photo_key(r)}\t{b}\n')
     failed = {uic for uic, refs in refs_by_stop.items() if any(r.get('v') is None for r in refs)}
     for uic in refs_by_stop:
@@ -689,8 +687,7 @@ def project(v):
     import numpy as np
     mean, w, _ = pca()
     y = (v - mean) @ w
-    y /= np.linalg.norm(y) or 1
-    return base64.b64encode(np.round(y / np.abs(y).max() * 127).astype(np.int8).tobytes()).decode()
+    return _quant8(y / (np.linalg.norm(y) or 1))
 
 # ---------------------------------------------------------------- tile DB I/O
 def compact_ref(r):
@@ -759,8 +756,7 @@ def save_db(db):
                   'model': {'repo': MODEL_REPO, 'rev': MODEL_REV, 'file': MODEL_FILE, 'sha256': MODEL_SHA256, 'input': INPUT,
                             'mean': MEAN, 'std': STD, 'desc': 'cls+meanpatch l2, /sqrt2, minus pca.mean, x pca.w*scale, l2'},
                   'pca': pca()[2] if pca() else None, 'photos': dict(counts), 'stops': n_stops, 'stops_with_lines': n_lines, 'bytes': size})
-    atomic_write(os.path.join(OUT, 'index.js'),
-                 '// Generated by tools/build_stop_images.py\nwindow.STOP_IMAGES_INDEX = ' + json.dumps(index, separators=(',', ':')) + ';\n')
+    write_js(os.path.join(OUT, 'index.js'), '// Generated by tools/build_stop_images.py\nwindow.STOP_IMAGES_INDEX = ', index)
     log(f'database: {n_stops} stops ({sum(counts.values())} photos: {dict(counts)}), {n_lines} with lines, {size / 1e6:.1f} MB')
 
 def write(refs_by_stop, stops, keep_srcs=(), lines_by_stop=None, keep_all=()):
@@ -818,13 +814,9 @@ def collect_tile(group, wd, token):
             {'bbox': f'{b[0]},{b[1]},{b[2]},{b[3]}', 'limit': '1000'})) or {}).get('features', []), box, 1000, 3)
         mly_all, per_stop = [], {}
         for st in group:
-            uic, w, refs = st['uic'], wd.get(st['uic']), []
-            if w:
-                refs += [x for t in w['images'] if t in pages and (x := commons_ref(pages[t], 'wd'))]
-            geo, cats = commons_filter(st, [pages[t] for t in near[uic] if t in pages])
-            for cat in sorted((w['cats'] if w else set()) | cats)[:2]:
-                refs += commons_category(cat)[:6]
-            refs += geo
+            uic, w = st['uic'], wd.get(st['uic'])
+            wd_refs = [x for t in w['images'] if t in pages and (x := commons_ref(pages[t], 'wd'))] if w else []
+            refs = _commons_for_stop(st, w, [pages[t] for t in near[uic] if t in pages], wd_refs)
             street = []
             for ei, edge in enumerate(st['edges'][:12]):
                 if st['mode'] == 't' and len(st['edges']) > 6:
@@ -845,6 +837,13 @@ def collect_tile(group, wd, token):
         log(f'  ! tile {tile_key(*group[0]["c"])}: {e}')
         return {}, False
 
+def _flush_chunk(chunk, incomplete, stops, embedder, token, ckpt):
+    incomplete = set(incomplete) | fingerprint(chunk, embedder)
+    write(chunk, stops, keep_srcs=() if token and MLY['ok'] else ('mapillary',), keep_all=incomplete)
+    os.makedirs(CACHE, exist_ok=True)
+    with open(ckpt, 'a') as f:
+        f.writelines(f'{u}\n' for u in chunk if u not in incomplete)
+
 def run_fast(todo, wd, token, embedder, ckpt, workers):
     groups = defaultdict(list)
     for st in todo:
@@ -862,10 +861,7 @@ def run_fast(todo, wd, token, embedder, ckpt, workers):
                     chunk[st['uic']] = refs[st['uic']]
                 if not ok:
                     incomplete.add(st['uic'])
-        incomplete |= fingerprint(chunk, embedder)
-        write(chunk, stops_global, keep_srcs=() if token and MLY['ok'] else ('mapillary',), keep_all=incomplete)
-        with open(ckpt, 'a') as f:
-            f.writelines(f'{u}\n' for u in chunk if u not in incomplete)
+        _flush_chunk(chunk, incomplete, stops_global, embedder, token, ckpt)
         done_stops += sum(len(g) for g in part)
         log(f'{done_stops}/{len(todo)} stops ({upto}/{len(keys)} tiles), {(time.time() - t0) / done_stops:.2f} s/stop')
 
@@ -931,9 +927,7 @@ def build_lines(stops, zip_path, max_lines=10, max_dests=6):
 
 def calibrate(stops):
     import numpy as np
-    db = {u: refs for tile in load_db().values() for u, refs in tile['s'].items()}
-    vecs = {u: [(r[1], v / np.linalg.norm(v)) for r in refs
-                for v in (np.frombuffer(base64.b64decode(r[7]), dtype=np.int8).astype(np.float32),)] for u, refs in db.items()}
+    vecs = {u: [(r[1], _dequant8(r[7])) for r in refs] for tile in load_db().values() for u, refs in tile['s'].items()}
     same, other, res, uics = [], [], [], [u for u in vecs if u in stops]
     for u in uics:
         near = [w for w in uics if dist_m(stops[u]['c'], stops[w]['c']) <= 300]
@@ -1000,11 +994,7 @@ def main():
         with cf.ThreadPoolExecutor(a.workers) as pool:
             got = list(pool.map(safe_one, part))
         chunk = {s['uic']: refs for s, (refs, _) in zip(part, got) if refs is not None}
-        incomplete = {s['uic'] for s, (_, ok) in zip(part, got) if not ok} | fingerprint(chunk, embedder)
-        write(chunk, stops, keep_srcs=() if token and MLY['ok'] else ('mapillary',), keep_all=incomplete)
-        os.makedirs(CACHE, exist_ok=True)
-        with open(ckpt, 'a') as f:
-            f.writelines(f'{u}\n' for u in chunk if u not in incomplete)
+        _flush_chunk(chunk, {s['uic'] for s, (_, ok) in zip(part, got) if not ok}, stops, embedder, token, ckpt)
         done += len(part)
         log(f'{done}/{len(todo)} stops')
 

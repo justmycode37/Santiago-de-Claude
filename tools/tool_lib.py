@@ -38,7 +38,6 @@ def read_js(path):
     return txt[:i], json.loads(txt[i:].rstrip().rstrip(';'))
 
 def load_js_obj(path):
-    """Decode the first top-level JSON object embedded in a JS assignment file."""
     txt = open(path, encoding='utf-8').read()
     return json.JSONDecoder().raw_decode(txt, txt.index('{'))[0]
 
@@ -64,8 +63,7 @@ def http_get(url, ua='transit-map-builder', timeout=60, retries=3, gzip_ok=False
 
 def key_of(ref):
     s = _REF_PREFIX.sub('', str(ref).strip()).upper()
-    m = re.match(r'\d+', s)
-    return m.group(0) if m else re.sub(r'[^0-9A-Z]', '', s)
+    return m.group(0) if (m := re.match(r'\d+', s)) else re.sub(r'[^0-9A-Z]', '', s)
 
 def dist_m(a, b):
     return math.hypot((a[0] - b[0]) * math.cos(math.radians((a[1] + b[1]) / 2)), a[1] - b[1]) * 111_195
@@ -102,8 +100,7 @@ def simplify_idx(pts, tol):
         for k in range(i + 1, j):
             ap = [q - p for p, q in zip(a, pts[k])]
             t = max(0.0, min(1.0, sum(u * v for u, v in zip(ap, ab)) / ab2)) if ab2 else 0.0
-            d = math.sqrt(sum((u - t * v) ** 2 for u, v in zip(ap, ab)))
-            if d > worst:
+            if (d := math.sqrt(sum((u - t * v) ** 2 for u, v in zip(ap, ab)))) > worst:
                 worst, wk = d, k
         if worst > tol:
             keep.append(wk)
@@ -127,15 +124,13 @@ class DSU:
         return a
 
     def union(self, a, b):
-        a, b = self.find(a), self.find(b)
-        if a != b:
+        if (a := self.find(a)) != (b := self.find(b)):
             self.p[b] = a
 
 class Near:
     def __init__(self, pts, m):
         self.m, self.cy = m, m / 111_195
-        self.cx = self.cy / math.cos(math.radians(48))
-        self.grid = {}
+        self.cx, self.grid = self.cy / math.cos(math.radians(48)), {}
         for p, v in pts:
             self.grid.setdefault(self.cell(p), []).append((p, v))
 
@@ -189,9 +184,26 @@ def dedup_places(places, buildings, same_m=10):
     for b, ring in buildings:
         rings.setdefault((b['n'], b['k']), []).append(ring)
     kept = [p for p in places if not any(
-        inside_ring(p['c'], ring) or min(dist_m(p['c'], q) for q in ring) <= same_m
-        for ring in rings.get((p['n'], p['k']), ()))]
+        inside_ring(p['c'], ring) or min(dist_m(p['c'], q) for q in ring) <= same_m for ring in rings.get((p['n'], p['k']), ()))]
     return kept + [b for b, _ in buildings]
+
+def winter_resort(area):
+    import osmium
+    if area.tags.get('landuse') != 'winter_sports' or 'name' not in area.tags:
+        return None
+    try:
+        rings = [[(n.lon, n.lat) for n in ring] for ring in area.outer_rings()]
+    except osmium.InvalidLocationError:
+        return None
+    if not (pts := [p for ring in rings for p in ring]):
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return area.tags['name'], [min(xs), min(ys), max(xs), max(ys)], rings
+
+def tile_xy(lon, lat, z):
+    n = 2 ** z
+    x, y = int((lon + 180) / 360 * n), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+    return min(max(x, 0), n - 1), min(max(y, 0), n - 1)
 
 def resort_shares(pts, resorts):
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
@@ -218,8 +230,8 @@ def swisstopo_heights(points, cache_path, ua='transit-map-builder', max_requests
             chunk = [[float(v) for v in k.split(',')] for k in want[i:i + 1000]]
             if len(chunk) == 1:
                 chunk.append([chunk[0][0] + 1, chunk[0][1]])
-            geom = json.dumps({'type': 'LineString', 'coordinates': chunk}, separators=(',', ':'))
-            body = urllib.parse.urlencode({'geom': geom, 'sr': '2056', 'nb_points': '2', 'distinct_points': 'true'}).encode()
+            body = urllib.parse.urlencode({'geom': json.dumps({'type': 'LineString', 'coordinates': chunk}, separators=(',', ':')),
+                                           'sr': '2056', 'nb_points': '2', 'distinct_points': 'true'}).encode()
             for row in json.loads(http_get(PROFILE_URL, ua=ua, timeout=90, retries=3, data=body)):
                 alt = row['alts'].get('DTM2') or row['alts'].get('COMB')
                 have[f"{row['easting']:.1f},{row['northing']:.1f}"] = alt
@@ -241,16 +253,13 @@ def lift_onward(a, b):
     return a is not b and a['c'][-1] == b['c'][0] and ax * bx * math.cos(math.radians(a['c'][0][1])) ** 2 + ay * by > 0
 
 def chain_lifts(lifts, stub_m=50):
-    def goes_on(a, b):
-        return lift_onward(a, b) and (('s' in a and a.get('s') == b.get('s'))
-                                      or any('s' not in x and length_m(x['c']) < stub_m for x in (a, b)))
-
+    goes_on = lambda a, b: lift_onward(a, b) and (('s' in a and a.get('s') == b.get('s'))
+                                                  or any('s' not in x and length_m(x['c']) < stub_m for x in (a, b)))
     starts, after, taken = {}, {}, set()
     for l in lifts:
         starts.setdefault((l['n'], l['k'], *l['c'][0]), []).append(l)
     for a in lifts:
-        b = next((b for b in starts.get((a['n'], a['k'], *a['c'][-1]), ()) if id(b) not in taken and goes_on(a, b)), None)
-        if b:
+        if (b := next((b for b in starts.get((a['n'], a['k'], *a['c'][-1]), ()) if id(b) not in taken and goes_on(a, b)), None)):
             after[id(a)] = b
             taken.add(id(b))
 
@@ -277,9 +286,7 @@ def chain_lifts(lifts, stub_m=50):
     return n
 
 def polys_of(g):
-    if g.is_empty:
-        return []
-    return [g] if g.geom_type == 'Polygon' else [x for x in getattr(g, 'geoms', []) if x.geom_type == 'Polygon']
+    return [] if g.is_empty else ([g] if g.geom_type == 'Polygon' else [x for x in getattr(g, 'geoms', []) if x.geom_type == 'Polygon'])
 
 def lines_of(g):
     from shapely.geometry import LineString
@@ -287,19 +294,11 @@ def lines_of(g):
         return []
     if g.geom_type in ('LineString', 'LinearRing'):
         return [LineString(g.coords)]
-    out = []
-    for x in getattr(g, 'geoms', []):
-        if x.geom_type in ('LineString', 'LinearRing'):
-            out.append(LineString(x.coords))
-        elif x.geom_type == 'MultiLineString':
-            out.extend(x.geoms)
-    return out
+    return [y for x in getattr(g, 'geoms', []) for y in (
+        [LineString(x.coords)] if x.geom_type in ('LineString', 'LinearRing') else x.geoms if x.geom_type == 'MultiLineString' else ())]
 
 def rnd2(pts, z=None):
-    if z is None:
-        return [[round(p[0], 2), round(p[1], 2)] for p in pts]
-    rz = round(z, 2)
-    return [[round(p[0], 2), round(p[1], 2), rz] for p in pts]
+    return [[round(p[0], 2), round(p[1], 2)] for p in pts] if z is None else [[round(p[0], 2), round(p[1], 2), round(z, 2)] for p in pts]
 
 class TileFetch:
     def __init__(self, cache, base, refresh_root=False):
@@ -312,8 +311,7 @@ class TileFetch:
 
     def __call__(self, url):
         name = Path(self.cache) / (hashlib.sha1(url.encode()).hexdigest()[:20] + os.path.splitext(url)[1])
-        use_cache = not (self.refresh_root and url == self.base + 'tileset.json')
-        for attempt in range(5 if use_cache else 0):
+        for attempt in range(0 if self.refresh_root and url == self.base + 'tileset.json' else 5):
             try:
                 if name.exists():
                     return name.read_bytes()
@@ -329,7 +327,6 @@ class TileFetch:
 def tile_leaves(fetch, base, region):
     w, s, e, n = region
     found, seen = [], set()
-
     def walk(node, root):
         r = node.get('boundingVolume', {}).get('region')
         if r and (r[2] < w or r[0] > e or r[3] < s or r[1] > n):
@@ -343,7 +340,6 @@ def tile_leaves(fetch, base, region):
                 found.append(url)
         for ch in node.get('children', []):
             walk(ch, root)
-
     walk(fetch.tileset(base + 'tileset.json'), base)
     return found
 
@@ -358,11 +354,10 @@ def ecef_to_geodetic(p):
     import numpy as np
     a, f = 6378137.0, 1 / 298.257223563
     e2, b = f * (2 - f), a * (1 - f)
-    ep2 = (a * a - b * b) / (b * b)
     x, y, z = p[:, 0], p[:, 1], p[:, 2]
     r = np.hypot(x, y)
     th = np.arctan2(z * a, r * b)
-    lat = np.arctan2(z + ep2 * b * np.sin(th) ** 3, r - e2 * a * np.cos(th) ** 3)
+    lat = np.arctan2(z + (a * a - b * b) / b * np.sin(th) ** 3, r - e2 * a * np.cos(th) ** 3)
     return np.degrees(np.arctan2(y, x)), np.degrees(lat), r / np.cos(lat) - a / np.sqrt(1 - e2 * np.sin(lat) ** 2)
 
 def decode_b3dm(data):
@@ -383,8 +378,7 @@ def decode_b3dm(data):
             if not (ext := prim.get('extensions', {}).get('KHR_draco_mesh_compression')):
                 continue
             bv = gj['bufferViews'][ext['bufferView']]
-            off = bv.get('byteOffset', 0)
-            m = DracoPy.decode(binary[off:off + bv['byteLength']])
+            m = DracoPy.decode(binary[(off := bv.get('byteOffset', 0)):off + bv['byteLength']])
             p, f = np.asarray(m.points, dtype=float).reshape(-1, 3), np.asarray(m.faces, dtype=np.int64).reshape(-1, 3)
             bid_attr = ext['attributes'].get('_BATCHID')
             ids = next((np.rint(np.asarray(a['data']).reshape(-1)).astype(int)

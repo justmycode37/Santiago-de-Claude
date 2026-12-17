@@ -13,7 +13,7 @@ from osm_pbf import CACHE, ROOT, extracts  # noqa: E402
 from tool_lib import (  # noqa: E402
     DSU, Near, chain_lifts as _chain_lifts, dedup_places, dist_m, duration_s,
     inside_ring as inside, length_m, lift_onward as onward, lv95,
-    resort_shares as holding, simplify_idx, slug as _slug, swisstopo_heights,
+    resort_shares as holding, simplify_idx, slug as _slug, swisstopo_heights, winter_resort,
 )
 
 OUT = os.path.join(ROOT, 'mtb')
@@ -112,14 +112,8 @@ def read(files):
                 if st:
                     stations.append((rnd(o.location.lon, o.location.lat), 0))
             elif o.is_area():
-                if t.get('landuse') == 'winter_sports' and 'name' in t:
-                    try:
-                        rings = [[(n.lon, n.lat) for n in ring] for ring in o.outer_rings()]
-                    except osmium.InvalidLocationError:
-                        continue
-                    if (pts := [p for ring in rings for p in ring]):
-                        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-                        resorts.append((t['name'], [min(xs), min(ys), max(xs), max(ys)], rings))
+                if (res := winter_resort(o)):
+                    resorts.append(res)
             elif o.is_way() and st:
                 if o.is_closed() and (c := coords(o)):
                     halls.append(([min(x for x, _ in c), min(y for _, y in c), max(x for x, _ in c), max(y for _, y in c)], c))
@@ -319,13 +313,16 @@ def orient(lifts, at_station):
         turned |= {id(o) for o in chain if flip[id(o)] != turn}
     return [dict(l, c=l['c'][::-1]) if id(l) in turned else l for l in lifts]
 
+def _same_lift(a, b):
+    return a['k'] == b['k'] and (not a['n'] or not b['n'] or a['n'] == b['n'])
+
 def join_lifts(lifts, at_station):
     lifts = orient(lifts, at_station)
     tracks, other, ends = {}, set(), Counter(l['c'][-1] for l in lifts)
     for l in lifts:
         key = (l['k'], frozenset((l['c'][0], l['c'][-1])))
         o = tracks.setdefault(key, l)
-        if o is not l and (not o['n'] or not l['n'] or o['n'] == l['n']) and not at_station(l['c'][0]) and not at_station(l['c'][-1]):
+        if o is not l and _same_lift(o, l) and not at_station(l['c'][0]) and not at_station(l['c'][-1]):
             if ends[l['c'][0]] > ends[o['c'][0]]:
                 tracks[key], l = l, o
             other.add(id(l))
@@ -336,7 +333,7 @@ def join_lifts(lifts, at_station):
     for l in lifts:
         a, b = l['c'][0], l['c'][-1]
         if id(l) not in other and a != b and not at_station(a) and not at_station(b) and any(
-                o is not l and id(o) not in other and o['k'] == l['k'] and (not o['n'] or not l['n'] or o['n'] == l['n'])
+                o is not l and id(o) not in other and _same_lift(o, l)
                 and b in o['c'] and {a, b} & set(o['c'][1:-1]) for o in on[a]):
             other.add(id(l))
     loops = len(other)
@@ -345,7 +342,7 @@ def join_lifts(lifts, at_station):
     first, after = {l['c'][0]: l for l in lifts}, {}
     for a in lifts:
         p, b = a['c'][-1], first.get(a['c'][-1])
-        if b and starts[p] == 1 and ends[p] == 1 and b['k'] == a['k'] and (not a['n'] or not b['n'] or a['n'] == b['n']) and onward(a, b) and not at_station(p):
+        if b and starts[p] == 1 and ends[p] == 1 and _same_lift(a, b) and onward(a, b) and not at_station(p):
             after[id(a)] = b
     later, out, seen = {id(b) for b in after.values()}, [], set()
     for l in [l for l in lifts if id(l) not in later] + lifts:

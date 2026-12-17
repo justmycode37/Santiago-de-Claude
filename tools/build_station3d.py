@@ -171,7 +171,7 @@ def clean_polys(geom, min_area=0.5):
     if not geom.is_valid:
         geom = shapely.make_valid(geom)
     out = []
-    for g in getattr(geom, 'geoms', [geom]):
+    for g in _geoms(geom):
         if isinstance(g, MultiPolygon) or g.geom_type == 'GeometryCollection':
             out += clean_polys(g, min_area)
         elif isinstance(g, Polygon) and g.area >= min_area:
@@ -194,6 +194,18 @@ def ring_xy(ring):
 def _lvl(v):
     return int(v) if float(v).is_integer() else round(v, 2)
 
+def _r2(p):
+    return [round(p[0], 2), round(p[1], 2)]
+
+def _r1(p):
+    return [round(p[0], 1), round(p[1], 1)]
+
+def _geoms(g):
+    return getattr(g, 'geoms', [g])
+
+def _is_int(v):
+    return float(v).is_integer()
+
 def _poly_item(q, **kw):
     return {**kw, 'ring': ring_xy(q.exterior), **({'holes': [ring_xy(h) for h in q.interiors]} if q.interiors else {})}
 
@@ -205,17 +217,29 @@ class Builder:
     def __init__(self, key, cfg, osm, platforms, data_dir=None):
         self.key, self.cfg = key, cfg
         self.data_dir = os.path.join(data_dir or DATA_DIR, key)
-        self.credits = list(cfg.get('credits', []))
-        self.today = datetime.date.today().isoformat()
+        self.credits, self.today = list(cfg.get('credits', [])), datetime.date.today().isoformat()
         self.lon0, self.lat0 = cfg['origin']
         self.kx, self.ky = local_proj(self.lon0, self.lat0)
-        self.osm, self.platforms = osm, platforms
-        self.extent = box(*cfg['extent'])
+        self.osm, self.platforms, self.extent = osm, platforms, box(*cfg['extent'])
         for cut in cfg.get('extent_cut', []):
             self.extent = self.extent.difference(box(*cut))
         self.notes = defaultdict(list)
         self.ztab = sorted((float(l), float(z)) for l, (z, _) in cfg['levels'].items())
         self.h = cfg.get('level_height', 4.0)
+
+    def _walk_pts(self, floating=False, use_lv=True):
+        return [(wid, i) for wid, w in self.walk.items()
+                if not (w['lv'] if use_lv else parse_levels(w['tags']))
+                and bool(self.floats(w['tags'])) == floating and w['tags'].get('highway') != 'steps'
+                for i in range(len(w['nodes']))]
+
+    def _kerbs(self, credit=None):
+        file = self.data('platform_edges.geojson', credit)
+        return {key_of(f['properties']['ref']): LineString([self.xy(c[0], c[1]) for c in f['geometry']['coordinates']])
+                for f in file['features']} if file else None
+
+    def _add_credits(self, credits):
+        self.credits += [c for c in (credits or ()) if c not in self.credits]
 
     def data(self, name, credit=None):
         path = os.path.join(self.data_dir, name)
@@ -223,15 +247,16 @@ class Builder:
             if name in self.cfg.get('layers', []):
                 self.note('layers', f'{path} is not there: built without it')
             return None
-        for c in credit or []:
-            if c not in self.credits:
-                self.credits.append(c)
+        self._add_credits(credit)
         return json.load(open(path, encoding='utf-8'))
 
     def shut(self, c):
         if not c or (c.get('until') and c['until'] <= self.today):
             return None
         return {k: c[k] for k in ('from', 'until', 'note') if c.get(k)}
+
+    def _area_shut(self, a):
+        return next((self.shut(s['closed']) for s in self.stops if s.get('area') is a and s.get('closed') and s['closed'].get('whole')), None)
 
     def xy(self, lon, lat):
         return ((lon - self.lon0) * self.kx, (lat - self.lat0) * self.ky)
@@ -415,7 +440,7 @@ class Builder:
             nid -= 1
             used.append(f'{ref} ({f["properties"].get("area_m2")} m2)')
         if used:
-            self.credits += [c for c in file.get('attribution', []) if c not in self.credits]
+            self._add_credits(file.get('attribution'))
             self.osm = dict(self.osm, elements=els)
             self.note('input', 'platforms from the cadastral survey, where OSM has none: ' + ', '.join(used))
 
@@ -518,17 +543,15 @@ class Builder:
                 polys, ids = self.rel_polygons(r)
                 add_area(kind, polys, ids, r['tags'], f'relation {r["id"]}')
 
-        used = [False] * len(lift_polys)
-        for i, a in enumerate(lift_polys):
-            if used[i]:
-                continue
-            pile, used[i], grown = [a], True, True
-            while grown:
-                grown = False
-                for j, b in enumerate(lift_polys):
-                    if not used[j] and any(b['poly'].distance(c['poly']) < 0.3 for c in pile):
-                        pile.append(b)
-                        used[j] = grown = True
+        ldsu = DSU(len(lift_polys))
+        for i in range(len(lift_polys)):
+            for j in range(i + 1, len(lift_polys)):
+                if lift_polys[i]['poly'].distance(lift_polys[j]['poly']) < 0.3:
+                    ldsu.union(i, j)
+        piles = defaultdict(list)
+        for i, lp in enumerate(lift_polys):
+            piles[ldsu.find(i)].append(lp)
+        for pile in piles.values():
             u = unary_union([c['poly'] for c in pile])
             self.lifts.append({'ids': set().union(*[c['ids'] for c in pile]), 'xy': (u.centroid.x, u.centroid.y), 'poly': u,
                                'levels': set().union(*[c['levels'] for c in pile]), 'src': ', '.join(c['src'] for c in pile), 'wheelchair': True})
@@ -587,11 +610,9 @@ class Builder:
         return t.get('bridge') not in (None, 'no') or t.get('tunnel') not in (None, 'no') or t.get('layer') not in (None, '0')
 
     def extend_platforms(self):
-        file = self.data('platform_edges.geojson', ['data.sbb.ch'])
-        if not file:
+        kerbs = self._kerbs(['data.sbb.ch'])
+        if not kerbs:
             return
-        kerbs = {key_of(f['properties']['ref']): LineString([self.xy(c[0], c[1]) for c in f['geometry']['coordinates']])
-                 for f in file['features']}
         want = {key_of(r) for r in self.cfg.get('extend_platforms', [])}
         for a in self.areas:
             keys = sorted({key_of(r) for r in a['refs']} & set(kerbs), key=lambda k: (len(k), k))
@@ -602,26 +623,18 @@ class Builder:
                              for d in np.arange(0, kerbs[k].length, 5.0) if a['poly'].distance(kerbs[k].interpolate(d)) < 3)
                 out = kerbs[k].difference(a['poly'].buffer(3)).length
                 if off:
-                    self.note('SBB kerb lines against the OSM platform outlines',
-                              f'track {k}: median {off[len(off) // 2]:.2f} m, largest {off[-1]:.1f} m; '
-                              f'{out:.0f} of {kerbs[k].length:.0f} m of the kerb lie beyond the OSM platform')
+                    self.note('SBB kerb lines against the OSM platform outlines', f'track {k}: median {off[len(off) // 2]:.2f} m, '
+                              f'largest {off[-1]:.1f} m; {out:.0f} of {kerbs[k].length:.0f} m of the kerb lie beyond the OSM platform')
             if len(keys) != 2 or not (set(keys) & want):
                 continue
             near = a['poly'].buffer(0.8)
-            parts = [[g for g in getattr(kerbs[k].difference(near), 'geoms', [kerbs[k].difference(near)])
-                      if g.geom_type == 'LineString' and g.length > 8] for k in keys]
-            added = []
-            for g0 in parts[0]:
-                for g1 in parts[1]:
-                    if g0.distance(g1) <= 20:
-                        c0, c1 = list(g0.coords), list(g1.coords)
-                        ring = max((Polygon(c0 + c1[::-1]), Polygon(c0 + c1)), key=lambda q: q.area if q.is_valid else -1)
-                        if ring.is_valid and ring.area > 20:
-                            added.append(ring)
+            parts = [[g for g in _geoms(kerbs[k].difference(near)) if g.geom_type == 'LineString' and g.length > 8] for k in keys]
+            added = [ring for g0 in parts[0] for g1 in parts[1] if g0.distance(g1) <= 20
+                     if (ring := max((Polygon(list(g0.coords) + list(g1.coords)[::-1]), Polygon(list(g0.coords) + list(g1.coords))),
+                                     key=lambda q: q.area if q.is_valid else -1)).is_valid and ring.area > 20]
             if added:
                 before = a['poly'].area
-                joined = unary_union([a['poly']] + added).buffer(1.0, join_style=2).buffer(-1.0, join_style=2)
-                a['poly'] = max(clean_polys(joined), key=lambda q: q.area)
+                a['poly'] = max(clean_polys(unary_union([a['poly']] + added).buffer(1.0, join_style=2).buffer(-1.0, join_style=2)), key=lambda q: q.area)
                 self.note('platforms extended along the SBB kerb', f'{"/".join(a["refs"])}: +{a["poly"].area - before:.0f} m2, '
                           + ', '.join(f'{max(g.length for g in ps):.0f} m of kerb {k}' for k, ps in zip(keys, parts) if ps))
 
@@ -839,11 +852,7 @@ class Builder:
                 return True
             return False
 
-        spots = [(wid, i) for wid, w in self.walk.items() if not w['lv'] and not self.floats(w['tags'])
-                 and w['tags'].get('highway') != 'steps' for i in range(len(w['nodes']))]
-        measured = self.spot_heights()
-        on_bridge = [(wid, i) for wid, w in self.walk.items() if not w['lv'] and self.floats(w['tags'])
-                     and w['tags'].get('highway') != 'steps' for i in range(len(w['nodes']))]
+        spots, measured, on_bridge = self._walk_pts(False), self.spot_heights(), self._walk_pts(True)
         for x, y, z, kind, name in measured:
             if not pin_nearest(on_bridge if kind == 'bridge' else spots, x, y, 20 if kind == 'bridge' else 40, round(self.level_of(z), 3)):
                 self.note('layers', f'spot height {name} ({z:+.1f} m at {x:.0f}, {y:.0f}): no {kind} path near it, not used')
@@ -997,7 +1006,7 @@ class Builder:
             zs = self.least_squares({k: i for i, k in enumerate(k for k in var if k not in fixed)}, fixed, eqs)
         for l in self.lifts:
             if not l['osm_levels']:
-                on = sorted({a['level'] for a in self.areas if a['ids'] & l['ids'] and float(a['level']).is_integer()} - l['levels'])
+                on = sorted({a['level'] for a in self.areas if a['ids'] & l['ids'] and _is_int(a['level'])} - l['levels'])
                 if on:
                     l['levels'] |= set(on)
                     self.note('lifts without a level in OSM', f'{l["src"]} at ({l["xy"][0]:.0f}, {l["xy"][1]:.0f}): stands on the outline of '
@@ -1078,25 +1087,18 @@ class Builder:
     @staticmethod
     def incline_sign(t):
         v = t.get('incline')
-        if not v:
-            return 0
         if v in ('up', 'down'):
             return 1 if v == 'up' else -1
-        n = num(v)
-        return 0 if not n else (1 if n > 0 else -1)
+        return 0 if not (n := num(v)) else (1 if n > 0 else -1)
 
     def spread(self, w, first, last, known):
         pts, ns, lo, hi = w['pts'], w['nodes'], min(first, last), max(first, last)
-        pins = {0: first, len(ns) - 1: last}
-        for i in range(1, len(ns) - 1):
-            if (k := known(ns[i])) is not None and lo - 0.01 <= k <= hi + 0.01:
-                pins[i] = k
+        pins = {0: first, len(ns) - 1: last, **{i: k for i in range(1, len(ns) - 1) if (k := known(ns[i])) is not None and lo - 0.01 <= k <= hi + 0.01}}
         idx, out = sorted(pins), [None] * len(ns)
         for a, b in zip(idx, idx[1:]):
             total, run = line_len(pts[a:b + 1]) or 1.0, 0.0
             for i in range(a, b + 1):
-                if i > a:
-                    run += dist(pts[i - 1], pts[i])
+                run += dist(pts[i - 1], pts[i]) if i > a else 0.0
                 out[i] = round(pins[a] + (pins[b] - pins[a]) * run / total, 2)
         return out
 
@@ -1209,7 +1211,7 @@ class Builder:
                 a, b = ids[i], ids[i + 1]
                 if a is None or b is None:
                     continue
-                built = not outdoor or (w['lv'] and len(w['lv']) > 1) or (float(lv[i]).is_integer() and float(lv[i + 1]).is_integer())
+                built = not outdoor or (w['lv'] and len(w['lv']) > 1) or (_is_int(lv[i]) and _is_int(lv[i + 1]))
                 kind = base or ('ramp' if built and abs(lv[i] - lv[i + 1]) >= 0.005 else 'walk')
                 extra = dict(attrs)
                 if kind == 'escalator' and conveying in ('forward', 'backward'):
@@ -1220,7 +1222,7 @@ class Builder:
                 sloped = sloped or kind == 'ramp'
             if (base or sloped or (w['lv'] and len(w['lv']) > 1)) and all(inside):
                 keep = simplify_idx([(p[0], p[1], self.z_of(l)) for p, l in zip(pts, lv)], 0.15)
-                c = {'kind': base or 'ramp', 'line': [[round(pts[i][0], 2), round(pts[i][1], 2), lv[i]] for i in keep],
+                c = {'kind': base or 'ramp', 'line': [[*_r2(pts[i]), lv[i]] for i in keep],
                      'closed': opens, 'width': num(t.get('width')) or {'stairs': 2.0, 'escalator': 1.0}.get(base, 3.0), 'way': wid}
                 if base == 'escalator' and conveying in ('forward', 'backward'):
                     c['oneway'] = 'up' if (lv[-1] > lv[0]) == (conveying == 'forward') else 'down'
@@ -1269,7 +1271,7 @@ class Builder:
                     if self.gmeta[i].get('osm') not in lift['ids'] and zone.covers(Point(gx, gy)):
                         arrive[lvl].append(i)
             lift['hubs'] = {}
-            for lvl in sorted({l for l in lift['levels'] if float(l).is_integer()} | set(arrive)):
+            for lvl in sorted({l for l in lift['levels'] if _is_int(l)} | set(arrive)):
                 if lift['poly'] is None and arrive.get(lvl):
                     hub = arrive[lvl][0]
                     self.gmeta[hub]['lift'] = li
@@ -1289,7 +1291,7 @@ class Builder:
                 continue
             x, y = lift['xy']
             for lvl, h in sorted(hubs.items()):
-                if deg[h] > 0 or lvl not in lift['osm_levels'] or not float(lvl).is_integer():
+                if deg[h] > 0 or lvl not in lift['osm_levels'] or not _is_int(lvl):
                     continue
                 near = [(dist(n, (x, y)), i) for i, n in enumerate(self.gn) if n[2] == lvl and deg[i] > 0 and self.gmeta[i].get('lift') is None]
                 if near and min(near)[0] <= LIFT_LINK:
@@ -1310,7 +1312,7 @@ class Builder:
                           f'level {", ".join(dead)}; kept: {", ".join(f"{l:g}" for l, _ in live)}')
             for (_, a), (_, b) in zip(live, live[1:]):
                 self.edge(a, b, 'elevator', 0.0, wheelchair=None if lift['wheelchair'] else False)
-            self.connectors.append({'kind': 'elevator', 'xy': [round(x, 2), round(y, 2)], 'levels': [int(l) for l, _ in live], 'hub': live[0][1]})
+            self.connectors.append({'kind': 'elevator', 'xy': _r2((x, y)), 'levels': [int(l) for l, _ in live], 'hub': live[0][1]})
 
     # -- 5. stops
     def match_stops(self):
@@ -1319,8 +1321,7 @@ class Builder:
         plats = [a for a in self.areas if a['kind'] == 'platform']
         plat_keys = [{key_of(r) for r in a['refs']} for a in plats]
         shut = [c for c in self.cfg.get('closed', []) if self.shut(c) or c.get('remark')]
-        ground = [(wid, i) for wid, w in self.walk.items() if not parse_levels(w['tags']) and not self.floats(w['tags'])
-                  and w['tags'].get('highway') != 'steps' for i in range(len(w['nodes']))]
+        ground = self._walk_pts(False, use_lv=False)
         stations = {n['tags'].get('uic_ref') for n in self.nodes.values() if n['tags'].get('railway') in ('station', 'halt')}
         for uic in self.cfg['uics']:
             st = self.platforms['stops'].get(uic)
@@ -1455,10 +1456,10 @@ class Builder:
         except Exception:
             return []
         inside, adj = prep(ext), defaultdict(dict)
-        for seg in getattr(vor, 'geoms', [vor]):
+        for seg in _geoms(vor):
             c = list(seg.coords)
             if len(c) == 2 and inside.contains(seg) and boundary.distance(seg) >= 0.8:
-                a, b = (round(c[0][0], 2), round(c[0][1], 2)), (round(c[1][0], 2), round(c[1][1], 2))
+                a, b = tuple(_r2(c[0])), tuple(_r2(c[1]))
                 adj[a][b] = adj[b][a] = seg.length
         if not adj:
             return []
@@ -1539,7 +1540,7 @@ class Builder:
             spine_ids = [self.node(None, p[0], p[1], lvl, helper=True, keep=True) if inner.covers(Point(p)) else None
                          for p in (self.spine(poly) if a['kind'] == 'platform' else ())]
             helpers = [i for i in spine_ids if i is not None]
-            for part in getattr(free, 'geoms', [free]):
+            for part in _geoms(free):
                 simple = part.simplify(0.3, preserve_topology=True)
                 if simple.is_empty or not isinstance(simple, Polygon):
                     continue
@@ -1695,22 +1696,20 @@ class Builder:
                     d += 40 * abs(lv - want)
                 return d + (25 if s['atlas_level'] is None and not is_out else 0)
 
-            best = min((score((x, y), lvl, i in open_air, not float(lvl).is_integer()), i)
+            best = min((score((x, y), lvl, i in open_air, not _is_int(lvl)), i)
                        for i, (x, y, lvl) in enumerate(self.gn)
-                       if comp[i] == main and not self.gmeta[i].get('helper') and i not in taken
-                       and (float(lvl).is_integer() or i in open_air))
+                       if comp[i] == main and not self.gmeta[i].get('helper') and i not in taken and (_is_int(lvl) or i in open_air))
             spot = None
             for k, e in enumerate(self.edges):
                 a, b = self.gn[e['a']], self.gn[e['b']]
                 if e['kind'] != 'walk' or comp[e['a']] != main or e['len'] < 6 or e.get('area') is not None \
-                        or e.get('inferred') or not (float(a[2]).is_integer() or e.get('outdoor')):
+                        or e.get('inferred') or not (_is_int(a[2]) or e.get('outdoor')):
                     continue
                 seg = LineString([a[:2], b[:2]])
                 q = seg.interpolate(seg.project(sp_pt))
                 if min(dist((q.x, q.y), a), dist((q.x, q.y), b)) < 3:
                     continue
-                d = score((q.x, q.y), a[2], e.get('outdoor'),
-                          bool(e.get('outdoor')) and not (float(a[2]).is_integer() and float(b[2]).is_integer()))
+                d = score((q.x, q.y), a[2], e.get('outdoor'), bool(e.get('outdoor')) and not (_is_int(a[2]) and _is_int(b[2])))
                 if d < best[0] - 3 and (spot is None or d < spot[0]):
                     spot = (d, k, (q.x, q.y))
             if spot:
@@ -1869,8 +1868,7 @@ class Builder:
             key = (k, round(p[0] / 3), round(p[1] / 3), lvl)
             if key not in seen:
                 seen.add(key)
-                self.pois.append({'kind': k, 'name': name, 'level': int(lvl) if float(lvl).is_integer() else lvl,
-                                  'xy': [round(p[0], 2), round(p[1], 2)]})
+                self.pois.append({'kind': k, 'name': name, 'level': int(lvl) if _is_int(lvl) else lvl, 'xy': _r2(p)})
 
     def add_tracks(self):
         self.tracks = []
@@ -1883,11 +1881,10 @@ class Builder:
             if w['dead'] or t.get('railway') not in RAILWAYS:
                 continue
             level, line = levels[w['id']], LineString(w['pts']).intersection(self.extent)
-            for part in getattr(line, 'geoms', [line]):
+            for part in _geoms(line):
                 if part.geom_type != 'LineString' or part.length < 2:
                     continue
-                tr = {'level': int(level) if float(level).is_integer() else level,
-                      'line': [[round(x, 2), round(y, 2)] for x, y in part.simplify(0.25).coords]}
+                tr = {'level': int(level) if _is_int(level) else level, 'line': [_r2(p) for p in part.simplify(0.25).coords]}
                 if (ref := t.get('railway:track_ref')) and any(key_of(ref) in a['keys'] and a['poly'].distance(part) < 6 for a in plats):
                     tr['ref'] = ref
                 if t.get('railway') != 'rail':
@@ -1945,7 +1942,7 @@ class Builder:
 
     # -- 8. check and emit
     def model(self):
-        used_levels = sorted({int(l) for _, _, l in self.gn if float(l).is_integer()}
+        used_levels = sorted({int(l) for _, _, l in self.gn if _is_int(l)}
                              | {int(a['level']) for a in self.areas if a.get('nodes')
                                 and any(self.gkey.get((n, a['level'])) is not None for n in a['ids'])})
         names = self.cfg['levels']
@@ -1956,28 +1953,19 @@ class Builder:
                 continue
             if not a.get('nodes') and a['kind'] != 'platform' and not any(self.gkey.get((n, a['level'])) is not None for n in a['ids']):
                 continue
-            shut = next((self.shut(s['closed']) for s in self.stops if s.get('area') is a and s.get('closed') and s['closed'].get('whole')), None)
+            shut = self._area_shut(a)
             for q in tidy(a['poly'] if live.contains(a['poly']) else a['poly'].intersection(live)):
-                item = _poly_item(q, level=int(a['level']), kind=a['kind'])
-                if a['kind'] == 'platform':
-                    item['refs'] = a['refs']
-                if a['name']:
-                    item['name'] = a['name']
-                if shut:
-                    item['closed'] = shut
-                areas.append(item)
+                areas.append(_poly_item(q, level=int(a['level']), kind=a['kind'], **({'refs': a['refs']} if a['kind'] == 'platform' else {}),
+                                        **({'name': a['name']} if a['name'] else {}), **({'closed': shut} if shut else {})))
         for r in self.rooms:
-            if not r['poly'].intersects(self.extent) or not (lo <= r['level'] <= hi) or not float(r['level']).is_integer():
+            if not r['poly'].intersects(self.extent) or not (lo <= r['level'] <= hi) or not _is_int(r['level']):
                 continue
             t = r['tags']
             name = t.get('name') or (t.get('shop') or t.get('amenity') or '').replace('_', ' ')
-            for q in tidy(r['poly']):
-                item = _poly_item(q, level=int(r['level']), kind='room', height=3)
-                if name and name != 'yes':
-                    item['name'] = name
-                areas.append(item)
+            areas += [_poly_item(q, level=int(r['level']), kind='room', height=3, **({'name': name} if name and name != 'yes' else {}))
+                      for q in tidy(r['poly'])]
 
-        nodes = [[round(x, 2), round(y, 2), _lvl(l)] for x, y, l in self.gn]
+        nodes = [[*_r2((x, y)), _lvl(l)] for x, y, l in self.gn]
         edges, steep, short, steps = [], [], set(), []
         for e in self.edges:
             o = {'a': e['a'], 'b': e['b'], 'kind': e['kind'], 'len': round(e['len'], 2),
@@ -1990,8 +1978,7 @@ class Builder:
                 self.note('paths steeper than stairs (taken as steps)', f'{e["kind"]} at ({a[0]:.0f}, {a[1]:.0f}), levels {a[2]:g} to {b[2]:g}: '
                           f'{rise:.1f} m over {e["len"]:.1f} m' + (f', way {e["way"]}' if e.get('way') else ''))
                 o['kind'] = e['kind'] = 'stairs'
-                steps.append({'kind': 'stairs', 'line': [[round(a[0], 2), round(a[1], 2), _lvl(a[2])],
-                                                         [round(b[0], 2), round(b[1], 2), _lvl(b[2])]], 'width': 1.5, '_way': e.get('way')})
+                steps.append({'kind': 'stairs', 'line': [[*_r2(a), _lvl(a[2])], [*_r2(b), _lvl(b[2])]], 'width': 1.5, '_way': e.get('way')})
             if e['kind'] == 'ramp' or (e['kind'] == 'walk' and rise > 0.005):
                 slope = rise / max(e['len'], 0.3)
                 o['incline'] = round(slope, 3)
@@ -2033,13 +2020,12 @@ class Builder:
                     self.note('escalators drawn steeper than 35 degrees', f'way {c.get("way")} at ({x0:.0f}, {y0:.0f}): '
                               f'{run:.1f} m for {rise:.1f} m; left, a longer line would run into a room')
                 else:
-                    o['line'] = [[round(q[0], 2), round(q[1], 2), _lvl(q[2])] for q in ends]
+                    o['line'] = [[*_r2(q), _lvl(q[2])] for q in ends]
                     self.note('escalators drawn steeper than 35 degrees', f'way {c.get("way")} at ({x0:.0f}, {y0:.0f}): '
                               f'{run:.1f} m for {rise:.1f} m in OSM; drawn {line_len(ends):.1f} m long (30 degrees)')
             connectors.append(o)
         connectors += steps
-        entrances = [{'name': e['name'], 'level': _lvl(self.gn[e['node']][2]),
-                      'xy': [round(v, 2) for v in self.gn[e['node']][:2]], 'node': e['node']} for e in self.entrances]
+        entrances = [{'name': e['name'], 'level': _lvl(self.gn[e['node']][2]), 'xy': _r2(self.gn[e['node']]), 'node': e['node']} for e in self.entrances]
         xs = [n[0] for n in nodes] + [p[0] for a in areas for p in a['ring']]
         ys = [n[1] for n in nodes] + [p[1] for a in areas for p in a['ring']]
         return {
@@ -2070,7 +2056,7 @@ class Builder:
             along = live(a) if a is not None and str(st['how']).startswith('platform') else []
             gap = dist((x, y), st['p'])
             item = {'uic': st['uic'], 'ref': st['ref'], 'mode': st['mode'], 'name': st['name'], 'level': _lvl(l),
-                    'xy': [round(x, 2), round(y, 2)], 'node': st['node'], 'nodes': sorted(set(along) | {st['node']})}
+                    'xy': _r2((x, y)), 'node': st['node'], 'nodes': sorted(set(along) | {st['node']})}
             for su, sname, sx, sy, _ in self.cfg.get('stop_areas', []):
                 if su == st['uic'] and sname in (st['ref'], st['name']):
                     pt = Point(sx, sy)
@@ -2078,7 +2064,7 @@ class Builder:
                         if ar['kind'] == 'platform' and ar['poly'].buffer(0.5).contains(pt):
                             item['nodes'] = sorted(set(item['nodes']) | set(live(ar)))
             if not st['ref']:
-                item['at'] = [round(st['p'][0], 2), round(st['p'][1], 2)]
+                item['at'] = _r2(st['p'])
             if st.get('closed') and self.shut(st['closed']):
                 item['closed'] = self.shut(st['closed'])
             if st.get('closed') and st['closed'].get('remark'):
@@ -2132,8 +2118,7 @@ class Builder:
         model['stops'] = stops
 
         for a in self.areas:
-            c = next((self.shut(st['closed']) for st in self.stops if st.get('area') is a and st.get('closed') and st['closed'].get('whole')), None)
-            if not c:
+            if not (c := self._area_shut(a)):
                 continue
             on, zone = set(live(a)), prep(a['poly'].buffer(4))
             on |= {i for i, m in enumerate(self.gmeta) if m.get('lift') is not None and N[i][2] == a['level'] and zone.covers(Point(N[i][:2]))}
@@ -2169,7 +2154,7 @@ class Builder:
         derived = []
         for poly, t, _ in self.buildings:
             lv = parse_levels(t)
-            if t.get('_deck') and lv and float(lv[0]).is_integer() and lo <= lv[0] <= hi and lv[0] != 0 \
+            if t.get('_deck') and lv and _is_int(lv[0]) and lo <= lv[0] <= hi and lv[0] != 0 \
                     and poly.intersects(self.extent) and t.get('man_made') != 'bridge':
                 derived.append((int(lv[0]), poly, 'plaza', ''))
                 have[int(lv[0])].append(poly)
@@ -2215,14 +2200,14 @@ class Builder:
             for sc in sectors:
                 pt = Point(sc['xy'])
                 near = [(a['poly'].distance(pt), a) for a in plats if key_of(sc['ref']) in a['keys']]
-                item = {'ref': sc['ref'], 'name': sc['name'], 'xy': [round(v, 2) for v in sc['xy']]}
+                item = {'ref': sc['ref'], 'name': sc['name'], 'xy': _r2(sc['xy'])}
                 if not near:
                     lost.append(f'{sc["ref"]}{sc["name"]}')
                     continue
                 d, a = min(near, key=lambda n: n[0])
                 if d > 0.5:
                     q = _snap_in(a['poly'], pt, -0.8)
-                    item['xy'] = [round(q.x, 2), round(q.y, 2)]
+                    item['xy'] = _r2((q.x, q.y))
                     moved += 1
                     if d > 15:
                         lost.append(f'{sc["ref"]}{sc["name"]} ({d:.0f} m off the platform polygon, snapped to its end)')
@@ -2240,11 +2225,9 @@ class Builder:
                                 f'from A in the east westwards on {len(order) - len(wrong)} of {len(order)} tracks'
                       + (f' (not on {", ".join(wrong)})' if wrong else '') + (f'; problems: {"; ".join(lost)}' if lost else ''))
         if (spans := self.data('spans.json', sbb)):
-            model['sectorSpans'] = [{'ref': ref, 'name': sp['name'], 'a': [round(v, 2) for v in sp['a']],
-                                     'b': [round(v, 2) for v in sp['b']]} for ref, track in spans.items() for sp in track['sectors']]
-            kerbs = self.data('platform_edges.geojson', sbb)
-            lines = {key_of(f['properties']['ref']): LineString([self.xy(c[0], c[1]) for c in f['geometry']['coordinates']])
-                     for f in (kerbs or {}).get('features', [])}
+            model['sectorSpans'] = [{'ref': ref, 'name': sp['name'], 'a': _r2(sp['a']), 'b': _r2(sp['b'])}
+                                    for ref, track in spans.items() for sp in track['sectors']]
+            lines = self._kerbs(sbb) or {}
             bent = 0
             for sp in model['sectorSpans']:
                 kerb = lines.get(key_of(sp['ref']))
@@ -2252,7 +2235,7 @@ class Builder:
                     continue
                 part = substring(kerb, *sorted((kerb.project(Point(sp['a'])), kerb.project(Point(sp['b']))))).simplify(0.3)
                 if part.geom_type == 'LineString' and len(part.coords) > 2:
-                    pts = [[round(x, 2), round(y, 2)] for x, y in part.coords]
+                    pts = [_r2(p) for p in part.coords]
                     sp['line'] = pts if dist(pts[0], sp['a']) <= dist(pts[-1], sp['a']) else pts[::-1]
                     bent += 1
             self.note('layers', f'sector spans: {len(model["sectorSpans"])}, {bent} of them with the kerb line between their ends (curved platform)')
@@ -2262,12 +2245,8 @@ class Builder:
         main = max(set(levels_seen), key=lambda l: (levels_seen.count(l), -abs(l), -l)) if levels_seen else 0
         for b in self.data('boards.json', sbb) or []:
             name = '|'.join(dict.fromkeys(x for x in ((b.get('front') or '').strip('- '), (b.get('back') or '').strip('- ')) if x))
-            item = {'kind': 'sector-sign', 'xy': [round(v, 1) for v in b['xy']],
-                    'level': track_level.get(key_of(b.get('ref') or ''), main), 'mount': 'hang' if b.get('hanging') else 'stand'}
-            if b.get('ref'):
-                item['ref'] = b['ref']
-            if name:
-                item['name'] = name
+            item = {'kind': 'sector-sign', 'xy': _r1(b['xy']), 'level': track_level.get(key_of(b.get('ref') or ''), main),
+                    'mount': 'hang' if b.get('hanging') else 'stand', **({'ref': b['ref']} if b.get('ref') else {}), **({'name': name} if name else {})}
             if (track := (spans or {}).get(b.get('ref') or '', {}).get('sectors', [])):
                 sp = min(track, key=lambda sp: LineString([sp['a'], sp['b']]).distance(Point(b['xy'])))
                 item['heading'] = round(math.degrees(math.atan2(sp['b'][0] - sp['a'][0], sp['b'][1] - sp['a'][1])) % 360)
@@ -2300,8 +2279,8 @@ class Builder:
                 continue
             if section and given is not None and level != given:
                 doubted += 1
-            props.append({'kind': f['kind'].replace('_', '-'), 'xy': [round(v, 1) for v in f['xy']], 'level': level})
-        props += [{'kind': 'meeting-point', 'xy': [round(v, 1) for v in poi['xy']], 'level': poi['level'], 'name': poi['name']}
+            props.append({'kind': f['kind'].replace('_', '-'), 'xy': _r1(f['xy']), 'level': level})
+        props += [{'kind': 'meeting-point', 'xy': _r1(poi['xy']), 'level': poi['level'], 'name': poi['name']}
                   for poi in model['pois'] if poi['kind'] == 'meeting-point']
         if props:
             model['props'] = props
@@ -2416,28 +2395,26 @@ class Builder:
                        + ('' if s['node'] in no_stairs else ' (stairs only, not even an escalator)'))
         per = defaultdict(Counter)
         for _, _, l in g['nodes']:
-            per[math.floor(l + 0.5) if float(l).is_integer() else 'between']['nodes'] += 1
+            per[math.floor(l + 0.5) if _is_int(l) else 'between']['nodes'] += 1
         for a in model['areas']:
             per[a['level']][a['kind']] += 1
         for s in model['stops']:
-            per[s['level'] if float(s['level']).is_integer() else 'between']['stops'] += 1
+            per[s['level'] if _is_int(s['level']) else 'between']['stops'] += 1
         for c in model['connectors']:
             if c['kind'] == 'elevator':
                 for l in c['levels']:
                     per[l]['lifts'] += 1
         out.append('per level:')
-        for l in [lv['id'] for lv in model['levels']] + ['between']:
-            if l in per:
-                name = next((lv['name'] for lv in model['levels'] if lv['id'] == l), 'on stairs, ramps and slopes')
-                out.append(f'    {str(l):>7}  {name}: ' + ', '.join(f'{v} {k}' for k, v in sorted(per[l].items())))
+        out += [f'    {str(l):>7}  {next((lv["name"] for lv in model["levels"] if lv["id"] == l), "on stairs, ramps and slopes")}: '
+                + ', '.join(f'{v} {k}' for k, v in sorted(per[l].items()))
+                for l in [lv['id'] for lv in model['levels']] + ['between'] if l in per]
         kinds = Counter()
         for e in g['edges']:
             kinds[e['kind']] += 1
             la, lb = g['nodes'][e['a']][2], g['nodes'][e['b']][2]
-            if e['kind'] == 'walk' and la != lb and (not e.get('outdoor') or (float(la).is_integer() and float(lb).is_integer())):
+            if e['kind'] == 'walk' and la != lb and (not e.get('outdoor') or (_is_int(la) and _is_int(lb))):
                 out.append(f'    BUG: walk edge between levels {e}')
-        out.append('edges: ' + ', '.join(f'{v} {k}' for k, v in sorted(kinds.items())))
-        out.append('ways off the train platforms:')
+        out += ['edges: ' + ', '.join(f'{v} {k}' for k, v in sorted(kinds.items())), 'ways off the train platforms:']
         for a in sorted((a for a in self.areas if a['kind'] == 'platform' and a.get('nodes') and any(r.isdigit() for r in a['refs'])),
                         key=lambda a: min(int(r) for r in a['refs'] if r.isdigit())):
             zone = prep(a['poly'].buffer(4))
@@ -2519,11 +2496,10 @@ def main():
                       f'opentransportdata.swiss ATLAS ({platforms.get("date", "")}). Format: stations3d/SCHEMA.md\n'
                       f'(window.STATION3D = window.STATION3D || {{}})[{json.dumps(key)}] = ', model)
         size = os.path.getsize(out)
-        log(f'\n== {key}: {cfg["name"]} ==')
-        log(f'{len(model["levels"])} levels, {len(model["areas"])} areas, {len(model["tracks"])} tracks, '
-            f'{len(model["connectors"])} connectors, {len(model["shell"])} shell pieces, {len(model["stops"])} stops, '
-            f'{len(model["entrances"])} entrances, {len(model["pois"])} pois, {len(model["graph"]["nodes"])} nodes, '
-            f'{len(model["graph"]["edges"])} edges')
+        log(f'\n== {key}: {cfg["name"]} ==\n'
+            f'{len(model["levels"])} levels, {len(model["areas"])} areas, {len(model["tracks"])} tracks, {len(model["connectors"])} connectors, '
+            f'{len(model["shell"])} shell pieces, {len(model["stops"])} stops, {len(model["entrances"])} entrances, {len(model["pois"])} pois, '
+            f'{len(model["graph"]["nodes"])} nodes, {len(model["graph"]["edges"])} edges')
         for line in report:
             log(line)
         for section, items in b.notes.items():
@@ -2537,14 +2513,13 @@ def main():
     index = {}
     for key, cfg in STATIONS.items():
         path = os.path.join(OUT_DIR, f'{key}.js')
-        if not os.path.exists(path):
-            continue
-        m = re.search(r'"uics":(\[[^\]]*\])', open(path, encoding='utf-8').read())
-        for uic in (json.loads(m.group(1)) if m else cfg['uics']):
-            index[uic] = key
+        if os.path.exists(path):
+            with open(path, encoding='utf-8') as f:
+                m = re.search(r'"uics":(\[[^\]]*\])', f.read())
+            for uic in (json.loads(m.group(1)) if m else cfg['uics']):
+                index[uic] = key
     write_js(os.path.join(OUT_DIR, 'index.js'),
-             '// Generated by tools/build_station3d.py: stop id -> station model (stations3d/<key>.js).\n'
-             'window.STATION3D_INDEX = ', index)
+             '// Generated by tools/build_station3d.py: stop id -> station model (stations3d/<key>.js).\nwindow.STATION3D_INDEX = ', index)
     log(f'{os.path.join(OUT_DIR, "index.js")}: {len(index)} stop ids')
 
 if __name__ == '__main__':

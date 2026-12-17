@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tool_lib import ROOT, TileFetch, decode_b3dm, ecef_to_geodetic, local_proj, tile_leaves
+from tool_lib import ROOT, TileFetch, decode_b3dm, ecef_to_geodetic, local_proj, tile_leaves, tile_xy as _tile_xy
 
 OUT = os.path.join(ROOT, 'bridges')
 BASE = 'https://3d.geo.admin.ch/ch.swisstopo.swisstlm3d.3d/v1/'
@@ -197,9 +197,7 @@ def decode(p):
     return (np.cumsum(np.asarray(p, dtype=np.int64).reshape(-1, 3), axis=0) / [1e6, 1e6, 10]).tolist()
 
 def tile_xy(lon, lat, z=Z):
-    n = 2 ** z
-    x, y = int((lon + 180) / 360 * n), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
-    return min(max(x, 0), n - 1), min(max(y, 0), n - 1)
+    return _tile_xy(lon, lat, z)
 
 def tiles_of(line):
     x0, y1 = tile_xy(min(p[0] for p in line), min(p[1] for p in line))

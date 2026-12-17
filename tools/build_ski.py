@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from osm_pbf import CACHE, ROOT, extracts  # noqa: E402
 from tool_lib import (  # noqa: E402
     DSU, Near, chain_lifts, dedup_places, dist_m, duration_s, inside_ring as inside,
-    length_m, lv95, resort_shares, slug as _slug, swisstopo_heights,
+    length_m, lv95, resort_shares, slug as _slug, swisstopo_heights, winter_resort,
 )
 
 OUT = os.path.join(ROOT, 'ski')
@@ -96,14 +96,8 @@ class Read(osmium.SimpleHandler):
         self.places = dedup_places(self.places, self.buildings, SAME_M)
 
     def area(self, a):
-        if a.tags.get('landuse') == 'winter_sports' and 'name' in a.tags:
-            try:
-                rings = [[(n.lon, n.lat) for n in ring] for ring in a.outer_rings()]
-            except osmium.InvalidLocationError:
-                return
-            if (pts := [p for ring in rings for p in ring]):
-                xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-                self.resorts.append((a.tags['name'], [min(xs), min(ys), max(xs), max(ys)], rings))
+        if (res := winter_resort(a)):
+            self.resorts.append(res)
 
 class Groups(DSU):
     def __init__(self, feats):
@@ -283,24 +277,22 @@ def _pistemap_cli(argv):
         os.makedirs(out, exist_ok=True)
         stem = os.path.splitext(os.path.basename(a.src))[0] if os.path.isfile(a.src) else hashlib.sha1(a.src.encode()).hexdigest()[:8]
         doc = pymupdf.open()
+        def save_tile(name, w, h, ox, oy, s, step, gx0, gy0, gx1, gy1):
+            pg = page_with(doc, pix, w, h, ox, oy, s)
+            draw_grid(pg, gx0, gy0, gx1, gy1, s, step, ox, oy)
+            p = os.path.join(out, name)
+            pg.get_pixmap(alpha=False).save(p)
+            print(p)
         if a.overview:
             s = min(1, 1600 / W)
             step = next(st for st in (50, 100, 250, 500) if 2 * st * s >= 80)
-            pg = page_with(doc, pix, W * s, H * s, s=s)
-            draw_grid(pg, 0, 0, W, H, s, step)
-            p = os.path.join(out, f'{stem}-overview.png')
-            pg.get_pixmap(alpha=False).save(p)
-            print(p)
+            save_tile(f'{stem}-overview.png', W * s, H * s, 0, 0, s, step, 0, 0, W, H)
         else:
             x0, y0, x1, y1 = max(0, a.x0), max(0, a.y0), min(W, a.x1 or W), min(H, a.y1 or H)
             for ty in range(y0, y1, 1000):
                 for tx in range(x0, x1, 1000):
                     tw, th = min(1000, x1 - tx), min(1000, y1 - ty)
-                    pg = page_with(doc, pix, tw, th, tx, ty)
-                    draw_grid(pg, tx, ty, tx + tw, ty + th, 1, 50, tx, ty)
-                    p = os.path.join(out, f'{stem}-{tx}-{ty}.png')
-                    pg.get_pixmap(alpha=False).save(p)
-                    print(p)
+                    save_tile(f'{stem}-{tx}-{ty}.png', tw, th, tx, ty, 1, 50, tx, ty, tx + tw, ty + th)
     elif a.cmd == 'stations':
         ar = area_fn(a.area)
         print(f"{ar['n']}: lifts")
@@ -329,7 +321,8 @@ def _pistemap_cli(argv):
             px, py = map_pixel(p[:i] + p[i + 1:], (lon, lat))
             e = math.hypot(px - x, py - y)
             miss.append(e)
-            flags = (' > 15 %' if e > .15 * w else '') + ('' if (lon, lat) in known else ' NOT IN AREA') + ('' if 0 <= x <= w and 0 <= y <= m['h'] else ' OFF PICTURE')
+            flags = ((' > 15 %' if e > .15 * w else '') + ('' if (lon, lat) in known else ' NOT IN AREA')
+                     + ('' if 0 <= x <= w and 0 <= y <= m['h'] else ' OFF PICTURE'))
             print(f"{i:3}  [{lon}, {lat}, {x}, {y}]  left out: {e:.0f} px, {100 * e / w:.1f} %{flags}")
         med = sorted(miss)[len(p) >> 1]
         ok = med <= .05 * w and len(p) >= 8 and all(map(math.isfinite, miss))

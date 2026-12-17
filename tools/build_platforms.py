@@ -9,14 +9,13 @@ Usage:
 import collections, csv, datetime, io, json, math, os, re, sys, xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tool_lib import ROOT, angle_diff, http_get, key_of, local_proj, write_js
+from tool_lib import ROOT, _REF_PREFIX as PREFIX, angle_diff, http_get, key_of, local_proj, write_js
 
 OUT = os.path.join(ROOT, 'platforms.js')
 OTD = 'https://data.opentransportdata.swiss/dataset/'
 BASEL_STOPS = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100065/exports/json'
 UA = 'Mozilla/5.0 (platforms.js builder)'
 TEMPORARY = re.compile(r'ersatz|umleitung|remplacement|sostitut', re.I)
-PREFIX = re.compile(r'^(gleis|gl\.|kante|quai|voie|binario|steg|perron)\s+', re.I)
 LEVELS_QUERY = ('[out:json][timeout:300];area["ISO3166-1"="CH"][admin_level=2]->.ch;'
                 '(nwr(area.ch)["public_transport"="platform"]["level"]["level"!="0"];'
                 'nwr(area.ch)["railway"="platform"]["level"]["level"!="0"];);out tags bb;')
@@ -323,7 +322,8 @@ def main():
                 e['bearing'], e['src'] = guess, e.get('src', '') + 'b'
                 stats['road_dir'] += 1
         guessed = [e for e in kept if 'b' in e.get('src', '')]
-        if len(kept) == 2 and guessed and kept[0]['bearing'] is not None and kept[1]['bearing'] is not None and angle_diff(kept[0]['bearing'], kept[1]['bearing']) < 60:
+        if len(kept) == 2 and guessed and all(k['bearing'] is not None for k in kept) \
+                and angle_diff(kept[0]['bearing'], kept[1]['bearing']) < 60:
             for e in guessed:
                 e['bearing'], e['src'] = None, e['src'].replace('b', '')
                 stats['road_dir'] -= 1
