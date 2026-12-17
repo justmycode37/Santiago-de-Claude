@@ -453,4 +453,52 @@ class CameraMotionTest {
         )
         assertEquals(CameraMotion(CameraMoveKind.HOLD), clearPin)
     }
+
+    @Test fun routeExitFitEasesToHomeInsetsAndRespectsReducedMotionOrSamePose() {
+        val compactHeight = 1920
+        val midpoint = coord(47.1919, 7.9896)
+        val fullDetailsInsets = doubleArrayOf(96.0, 218.0, 252.0, 1498.0)
+        val homePadding = intArrayOf(96, 384, 252, 216)
+        val homeInsets = doubleArrayOf(96.0, 384.0, 252.0, 216.0)
+        val fromDetails = pose(midpoint.lat, midpoint.lon, zoom = 6.1, insets = fullDetailsInsets)
+        val toHome = pose(midpoint.lat, midpoint.lon, zoom = 7.3, insets = homeInsets)
+
+        assertEquals(
+            CameraMotion(CameraMoveKind.EASE, FIT_EASE_MS),
+            cameraMotion(
+                from = fromDetails,
+                to = toHome,
+                command = MapCamera(29L, fit = true),
+                width = width,
+                height = compactHeight,
+                padding = homePadding,
+                density = density,
+            ),
+        )
+        assertEquals(
+            CameraMotion(CameraMoveKind.JUMP),
+            cameraMotion(
+                from = fromDetails,
+                to = toHome,
+                command = MapCamera(29L, fit = true),
+                width = width,
+                height = compactHeight,
+                padding = homePadding,
+                density = density,
+                animationsEnabled = false,
+            ),
+        )
+        assertEquals(
+            CameraMotion(CameraMoveKind.HOLD),
+            cameraMotion(
+                from = toHome,
+                to = toHome,
+                command = MapCamera(29L, fit = true),
+                width = width,
+                height = compactHeight,
+                padding = homePadding,
+                density = density,
+            ),
+        )
+    }
 }

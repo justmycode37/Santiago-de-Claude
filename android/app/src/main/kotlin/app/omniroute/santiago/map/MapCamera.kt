@@ -395,6 +395,69 @@ private fun CameraPosition.asPose(fallback: LatLng): CameraPose {
     return CameraPose(point.latitude, point.longitude, zoom, bearing, tilt, padding)
 }
 
+internal const val MIN_HOME_TOP_INSET_DP = 60f
+
+internal fun isEmptyMainMap(frame: MapFrame): Boolean =
+    frame.foreground &&
+        frame.route.journey == null &&
+        frame.route.trip == null &&
+        frame.origin == null &&
+        frame.destination == null &&
+        frame.trails.isEmpty() &&
+        frame.places.isEmpty() &&
+        frame.selectedPlace == null &&
+        frame.platform == null &&
+        frame.hikePins == null &&
+        !frame.hiking &&
+        !frame.searchPins &&
+        frame.follow == null &&
+        frame.explorer?.active != true &&
+        frame.onPinMove != null &&
+        frame.onBaseStop != null
+
+internal fun shouldClearRouteFitBounds(frame: MapFrame, emptyMainMap: Boolean): Boolean {
+    if (!frame.foreground || emptyMainMap) return false
+    val noRoute = frame.route.journey == null && frame.route.trip == null &&
+        frame.origin == null && frame.destination == null
+    if (!noRoute) return false
+    return frame.hiking || frame.hikePins != null || frame.trails.isNotEmpty() ||
+        frame.searchPins || frame.explorer?.active == true || frame.follow != null ||
+        frame.selectedPlace != null || frame.platform != null || frame.places.isNotEmpty() ||
+        frame.onPinMove == null
+}
+
+/**
+ * When a journey or trip is dismissed back to the empty main map while the camera is still at its
+ * automatic route fit, refit the last route bounds once with home insets and release auto-fit so
+ * later rotations, drags or views never snap back.
+ */
+internal fun shouldReleaseRouteFit(
+    command: MapCamera,
+    hasAutoFit: Boolean,
+    hasRouteBounds: Boolean,
+    emptyMainMap: Boolean,
+    vehicleActive: Boolean,
+    shapeJobsPending: Boolean,
+): Boolean =
+    command.fit &&
+        command.searchPoints.isEmpty() &&
+        command.target == null &&
+        hasAutoFit &&
+        hasRouteBounds &&
+        emptyMainMap &&
+        !vehicleActive &&
+        !shapeJobsPending
+
+internal fun resolveHomeTopInset(
+    currentTop: Float,
+    observedTop: Float,
+    sameViewport: Boolean,
+): Float {
+    val safeCurrent = if (currentTop.isFinite() && currentTop >= 0f) currentTop else 0f
+    if (!sameViewport || !observedTop.isFinite() || observedTop < MIN_HOME_TOP_INSET_DP) return safeCurrent
+    return min(safeCurrent, observedTop)
+}
+
 internal class CameraState(
     private val saved: Bundle,
     private val density: Float = systemDensity(),
@@ -429,20 +492,71 @@ internal class CameraState(
             (saved.getInt("fitWidth") != width || saved.getInt("fitHeight") != height ||
                 saved.getFloat("fitTop") != top)
 
-    fun record(command: MapCamera, width: Int, height: Int, top: Float) {
+    fun hasAutoFit(): Boolean = saved.containsKey("fitWidth")
+
+    fun routeFitBounds(): Bounds? {
+        if (!saved.containsKey("fitWidth") || !saved.containsKey("fitWest") ||
+            !saved.containsKey("fitSouth") || !saved.containsKey("fitEast") ||
+            !saved.containsKey("fitNorth")
+        ) return null
+        val west = saved.getDouble("fitWest")
+        val south = saved.getDouble("fitSouth")
+        val east = saved.getDouble("fitEast")
+        val north = saved.getDouble("fitNorth")
+        if (!west.isFinite() || !south.isFinite() || !east.isFinite() || !north.isFinite() ||
+            west > east || south > north
+        ) return null
+        return Bounds().apply {
+            add(coord(south, west))
+            add(coord(north, east))
+        }.takeUnless { it.empty }
+    }
+
+    fun record(
+        command: MapCamera,
+        width: Int,
+        height: Int,
+        top: Float,
+        routeBounds: Bounds? = null,
+        trackFit: Boolean = true,
+    ) {
         saved.putLong("command", command.id)
-        if (command.fit && command.searchPoints.isEmpty()) {
+        if (trackFit && command.fit && command.searchPoints.isEmpty()) {
             saved.putInt("fitWidth", width)
             saved.putInt("fitHeight", height)
             saved.putFloat("fitTop", top)
-        } else keepManualView()
+            if (routeBounds != null && !routeBounds.empty &&
+                routeBounds.west.isFinite() && routeBounds.south.isFinite() &&
+                routeBounds.east.isFinite() && routeBounds.north.isFinite()
+            ) {
+                saved.putDouble("fitWest", routeBounds.west)
+                saved.putDouble("fitSouth", routeBounds.south)
+                saved.putDouble("fitEast", routeBounds.east)
+                saved.putDouble("fitNorth", routeBounds.north)
+            } else clearRouteFitBounds()
+        } else {
+            if (trackFit) animating = false
+            clearAutoFit()
+        }
+    }
+
+    fun clearRouteFitBounds() {
+        saved.remove("fitWest")
+        saved.remove("fitSouth")
+        saved.remove("fitEast")
+        saved.remove("fitNorth")
+    }
+
+    private fun clearAutoFit() {
+        saved.remove("fitWidth")
+        saved.remove("fitHeight")
+        saved.remove("fitTop")
+        clearRouteFitBounds()
     }
 
     fun keepManualView() {
         animating = false
-        saved.remove("fitWidth")
-        saved.remove("fitHeight")
-        saved.remove("fitTop")
+        clearAutoFit()
     }
 
     fun apply(
@@ -453,6 +567,8 @@ internal class CameraState(
         width: Int,
         height: Int,
         top: Float,
+        routeBounds: Bounds? = null,
+        trackFit: Boolean = true,
     ) {
         val now = map.cameraPosition
         val target = command.target?.takeIf { it.usable() }
@@ -499,7 +615,7 @@ internal class CameraState(
             targetY = projectedY,
             inFlight = wasAnimating,
         )
-        record(command, width, height, top)
+        record(command, width, height, top, routeBounds = routeBounds, trackFit = trackFit)
         if (motion.kind == CameraMoveKind.HOLD) {
             if (wasAnimating) {
                 animating = false

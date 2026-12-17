@@ -1,7 +1,15 @@
 package app.omniroute.santiago.map
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.kante.coord
+import kante.v1.Coord
+import kante.v1.Journey
+import kante.v1.Place
+import kante.v1.Trip
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -113,5 +121,153 @@ class MapCameraTest {
         assertEquals(40, nanSafe[1])
         assertEquals(32, nanSafe[2])
         assertEquals(48, nanSafe[3])
+    }
+
+    private fun testFrame(
+        origin: Place? = null,
+        destination: Place? = null,
+        journey: Journey? = null,
+        trip: Trip? = null,
+        userLocation: Coord? = null,
+        places: List<Place> = emptyList(),
+        selectedPlace: Place? = null,
+        platform: PlatformSelection? = null,
+        topInset: Dp = 88.dp,
+        bottomInset: Dp = 24.dp,
+        trails: List<MapTrail> = emptyList(),
+        hiking: Boolean = false,
+        onPinMove: ((Boolean, Coord) -> Unit)? = { _, _ -> },
+        hikePins: HikePins? = null,
+        foreground: Boolean = true,
+        communityPins: List<Place> = emptyList(),
+        onBaseStop: ((String, Coord) -> Unit)? = { _, _ -> },
+        searchPins: Boolean = false,
+    ) = MapFrame(
+        dark = false,
+        satellite = false,
+        origin = origin,
+        destination = destination,
+        route = RouteInput(journey, trip, false, null, SignText()),
+        userLocation = userLocation,
+        heading = null,
+        vehicles = emptyList(),
+        places = places,
+        selectedPlace = selectedPlace,
+        platform = platform,
+        camera = MapCamera(1L, fit = true),
+        topInset = topInset,
+        bottomInset = bottomInset,
+        trails = trails,
+        vehicleTime = null,
+        rotateGestures = true,
+        buildings = true,
+        hiking = hiking,
+        stations3d = true,
+        relief = true,
+        accuracy = null,
+        error = "",
+        onTap = {},
+        onPlace = {},
+        onVehicle = {},
+        onViewport = { _, _ -> },
+        onGesture = {},
+        onFailure = {},
+        onLongPress = {},
+        onMapReady = {},
+        onCameraChanged = { _, _, _, _ -> },
+        onPlatform = { _, _ -> },
+        onPinMove = onPinMove,
+        onStationCredits = {},
+        explorer = null,
+        overlay = null,
+        hikePins = hikePins,
+        foreground = foreground,
+        communityPins = communityPins,
+        onBaseStop = onBaseStop,
+        searchPins = searchPins,
+    )
+
+    @Test fun emptyMainMapAllowsHomeOverlaysAndExcludesActiveFeatures() {
+        val bern = Place.newBuilder().setId("bern").setPos(coord(46.9488, 7.4391)).build()
+        val zurich = Place.newBuilder().setId("zh").setPos(coord(47.3769, 8.5417)).build()
+        assertTrue(isEmptyMainMap(testFrame()))
+        assertTrue(isEmptyMainMap(testFrame(communityPins = listOf(bern), userLocation = coord(46.95, 7.44))))
+        assertFalse(isEmptyMainMap(testFrame(journey = Journey.getDefaultInstance())))
+        assertFalse(isEmptyMainMap(testFrame(trip = Trip.getDefaultInstance())))
+        assertFalse(isEmptyMainMap(testFrame(origin = bern)))
+        assertFalse(isEmptyMainMap(testFrame(destination = zurich)))
+        assertFalse(isEmptyMainMap(testFrame(trails = listOf(MapTrail(listOf(coord(46.95, 7.44)), "#ff0000")))))
+        assertFalse(isEmptyMainMap(testFrame(places = listOf(bern))))
+        assertFalse(isEmptyMainMap(testFrame(selectedPlace = bern)))
+        assertFalse(isEmptyMainMap(testFrame(platform = PlatformSelection("8507000", "3"))))
+        assertFalse(isEmptyMainMap(testFrame(hiking = true)))
+        assertFalse(isEmptyMainMap(testFrame(hikePins = HikePins(bern, zurich))))
+        assertFalse(isEmptyMainMap(testFrame(searchPins = true)))
+        assertFalse(isEmptyMainMap(testFrame(foreground = false)))
+        assertFalse(isEmptyMainMap(testFrame(onPinMove = null)))
+        assertFalse(isEmptyMainMap(testFrame(onBaseStop = null)))
+    }
+
+    @Test fun routeFitBoundsClearOnlyForUnrelatedForegroundFeaturesWithoutRoute() {
+        val bern = Place.newBuilder().setId("bern").setPos(coord(46.9488, 7.4391)).build()
+        val home = testFrame()
+        assertFalse(shouldClearRouteFitBounds(home, isEmptyMainMap(home)))
+        val withJourney = testFrame(journey = Journey.getDefaultInstance(), searchPins = true)
+        assertFalse(shouldClearRouteFitBounds(withJourney, isEmptyMainMap(withJourney)))
+        val withEndpoints = testFrame(origin = bern, destination = bern)
+        assertFalse(shouldClearRouteFitBounds(withEndpoints, isEmptyMainMap(withEndpoints)))
+        val covered = testFrame(foreground = false, hiking = true)
+        assertFalse(shouldClearRouteFitBounds(covered, isEmptyMainMap(covered)))
+        for (other in listOf(
+            testFrame(hiking = true),
+            testFrame(onPinMove = null),
+            testFrame(searchPins = true),
+            testFrame(places = listOf(bern)),
+            testFrame(selectedPlace = bern),
+            testFrame(platform = PlatformSelection("8507000", "3")),
+            testFrame(trails = listOf(MapTrail(listOf(coord(46.95, 7.44)), "#ff0000"))),
+        )) {
+            assertTrue(shouldClearRouteFitBounds(other, isEmptyMainMap(other)))
+        }
+    }
+
+    @Test fun shouldReleaseRouteFitRunsOnlyForStillAutoFitRouteOnEmptyMainMap() {
+        val fit = MapCamera(10L, fit = true)
+        assertTrue(shouldReleaseRouteFit(fit, true, true, true, false, false))
+        assertFalse(shouldReleaseRouteFit(fit, false, true, true, false, false))
+        assertFalse(shouldReleaseRouteFit(fit, true, false, true, false, false))
+        assertFalse(shouldReleaseRouteFit(fit, true, true, false, false, false))
+        assertFalse(shouldReleaseRouteFit(fit, true, true, true, true, false))
+        assertFalse(shouldReleaseRouteFit(fit, true, true, true, false, true))
+        val searchFit = MapCamera(11L, fit = true, searchPoints = listOf(coord(46.95, 7.44)))
+        assertFalse(shouldReleaseRouteFit(searchFit, true, true, true, false, false))
+        val targetMove = MapCamera(12L, target = coord(46.95, 7.44), zoom = 15.0)
+        assertFalse(shouldReleaseRouteFit(targetMove, true, true, true, false, false))
+        val targetFit = MapCamera(13L, target = coord(46.95, 7.44), fit = true)
+        assertFalse(shouldReleaseRouteFit(targetFit, true, true, true, false, false))
+    }
+
+    @Test fun resolveHomeTopInsetPrefersObservedCollapsedBarForSameViewport() {
+        assertEquals(88f, resolveHomeTopInset(184f, 88f, sameViewport = true), 0f)
+        assertEquals(80f, resolveHomeTopInset(80f, 88f, sameViewport = true), 0f)
+        assertEquals(184f, resolveHomeTopInset(184f, 88f, sameViewport = false), 0f)
+        assertEquals(184f, resolveHomeTopInset(184f, Float.NaN, sameViewport = true), 0f)
+        assertEquals(184f, resolveHomeTopInset(184f, 24f, sameViewport = true), 0f)
+        assertEquals(0f, resolveHomeTopInset(Float.NaN, 88f, sameViewport = true), 0f)
+        assertEquals(0f, resolveHomeTopInset(-10f, 88f, sameViewport = true), 0f)
+    }
+
+    @Test fun narrowHomeExitInsetsRecoverUsefulCenterAndZoomForBernZurich() {
+        val fullDetails = cameraInsets(1080, 1920, 3f, 88f, 604f, controlsAtEnd = true)
+        val homeExit = cameraInsets(1080, 1920, 3f, 88f, 24f, controlsAtEnd = true)
+        assertArrayEquals(intArrayOf(96, 218, 252, 1498), fullDetails)
+        assertArrayEquals(intArrayOf(96, 384, 252, 216), homeExit)
+        val detailsFreeH = (1920 - fullDetails[1] - fullDetails[3]) / 3f
+        val homeFreeH = (1920 - homeExit[1] - homeExit[3]) / 3f
+        assertTrue(homeFreeH > detailsFreeH * 5f)
+        assertTrue(homeExit[1] >= (88 + FIT_MARGIN_TOP) * 3)
+        val homeCenterY = (homeExit[1] + (1920 - homeExit[3])) / 2f
+        val detailsCenterY = (fullDetails[1] + (1920 - fullDetails[3])) / 2f
+        assertTrue(homeCenterY > detailsCenterY * 2.5f)
     }
 }

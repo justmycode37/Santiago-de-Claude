@@ -455,18 +455,7 @@ internal fun PlannerBar(
         }
     }
 
-    var localExpanded by rememberSaveable { mutableStateOf(false) }
-    var wasInJourney by remember { mutableStateOf(inJourneyMode) }
-    LaunchedEffect(hasTripState, inJourneyMode) {
-        if (hasTripState && !localExpanded) {
-            localExpanded = true
-            onPlanExpandedChange?.invoke(true)
-        } else if (wasInJourney && !inJourneyMode && !hasTripState) {
-            localExpanded = false
-            onPlanExpandedChange?.invoke(false)
-        }
-        wasInJourney = inJourneyMode
-    }
+    var localExpanded by rememberSaveable(inJourneyMode) { mutableStateOf(false) }
     val planOpen = planExpanded ?: (localExpanded || hasTripState)
 
     val barBg by animateColorAsState(

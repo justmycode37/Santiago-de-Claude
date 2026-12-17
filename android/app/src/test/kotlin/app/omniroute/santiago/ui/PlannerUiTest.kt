@@ -370,6 +370,18 @@ class PlannerUiTest {
         }
     }
 
+    @Test fun closingFullHeightDetailsReturnsToTheSingleSearchPill() {
+        ui.onNodeWithContentDescription("Choose where the trip starts").performClick()
+        ui.onNodeWithText("Where to?").assertIsDisplayed()
+        ui.runOnIdle { model.origin = bern; model.choose(zurich) }
+        awaitPlan()
+        ui.runOnIdle { model.details(model.active!!); model.sheetFraction = 1f }
+        ui.onNodeWithContentDescription("Swap start and destination").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Close journey").performClick()
+        ui.onNodeWithText("Search places").assertIsDisplayed()
+        ui.onNodeWithText("Where to?").assertDoesNotExist()
+    }
+
     @Test fun aTemporaryPlanReturnsToGuidanceAndEditingGuidanceKeepsTheTrip() {
         ui.runOnIdle {
             model.origin = bern

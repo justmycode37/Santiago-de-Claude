@@ -465,9 +465,12 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
     var barHeight by remember { mutableStateOf(46.dp) }
     val alternative = prefs.alternativeSettings
     val dockHeight = if (alternative && !sports && !enteringPin && !exploring) BarSpace else 0.dp
-    var planning by remember { mutableStateOf(false) }
+    // Only remember an explicit request to edit the empty planner. A full sheet
+    // removes PlannerBar from composition, so it cannot reset this on Close.
+    val showingJourney = panel == Panel.Results || panel == Panel.Details
+    var planning by remember(showingJourney) { mutableStateOf(false) }
     val hasPlan = model.origin != null || model.onboard != null || model.destination != null || model.time != null
-    val planOpen = planning || hasPlan || panel == Panel.Results || panel == Panel.Details
+    val planOpen = planning || hasPlan || showingJourney
     var sportsHeight by remember { mutableStateOf(0.dp) }
     var mapTap by remember(addon) { mutableStateOf<SportsMapTap?>(null) }
     var skiFrom by remember(addon) { mutableStateOf<Place?>(null) }
