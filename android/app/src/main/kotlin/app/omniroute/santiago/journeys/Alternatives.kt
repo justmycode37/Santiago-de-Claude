@@ -545,7 +545,7 @@ internal fun TransferLadder(
                             )
                         }
                     }
-                    if (showWarnHere && spareUi != null) {
+                    if (showWarnHere) {
                         KjSpareChip(
                             primary = spareUi.primary,
                             level = spareUi.level,

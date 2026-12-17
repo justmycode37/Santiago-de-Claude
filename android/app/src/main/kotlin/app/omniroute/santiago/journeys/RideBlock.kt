@@ -865,7 +865,7 @@ internal fun formatQuaySide(
     val isGeneric = rawTarget.lowercase() in setOf("the road", "the tram tracks", "the tracks") ||
         (side.street.isBlank() && rawTarget.isBlank())
     val placeOrStreet = when {
-        onPlace -> side.street.ifBlank { match?.groupValues?.get(1).orEmpty() }.trim()
+        onPlace -> side.street.ifBlank { match.groupValues[1] }.trim()
         !isGeneric -> side.street.ifBlank { rawTarget }.trim()
         else -> ""
     }

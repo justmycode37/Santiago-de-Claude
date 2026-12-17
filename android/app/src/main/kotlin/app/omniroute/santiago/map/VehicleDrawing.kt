@@ -710,7 +710,7 @@ internal class VehicleDrawing(
             val by = ry + uy * backInset
             val pfx = fx - ux * frontInset
             val pfy = fy - uy * frontInset
-            val under = onRails && tunnels!!.onTunnel(activeCoordinates, frontIdx)
+            val under = onRails && tunnels.onTunnel(activeCoordinates, frontIdx)
             carValid[car] = true
             carBx[car] = bx
             carBy[car] = by
