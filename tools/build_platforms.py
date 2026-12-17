@@ -1,84 +1,74 @@
 #!/usr/bin/env python3
-"""Build platforms.js: the exact position of every platform (Gleis) and stop edge (Kante) in Switzerland.
-
-Source: opentransportdata.swiss ATLAS master data (via opendata.swiss), "actual date" exports:
-  - traffic-point-v2: one row per platform / stop edge, with WGS84 position, designation ("7", "H")
-    and compass direction (= direction of travel of the vehicles stopping there)
-  - service-point-v2: one row per stop (name, means of transport, position)
-
-Floor levels come from OpenStreetMap (level=* on platforms that are not at street level), read from the Geofabrik extract
-of Switzerland by tools/osm_pbf.py (the engine's switzerland-latest.osm.pbf; needs pyosmium and shapely).
+"""Build platforms.js (ATLAS + OSM stop levels/poles/road directions), plus shelter.js and plan-label color tools.
 
 Usage:
-  python3 tools/build_platforms.py                                  # download the current data
-  python3 tools/build_platforms.py TRAFFIC.csv SERVICE.csv [OSM.json [SECTORS.csv [BASEL.json]]]   # use already downloaded files
-  python3 tools/build_platforms.py data/raw/traffic-point.csv data/raw/service-point.csv data/raw/osm-stops.json
-
-Output format (platforms.js):
-  window.PLATFORM_DATA = { date, stops: { "<uic>": [name, mode, [[lonE5, latE5, ref?, bearing?, level?, src?], ...]] } }
-  mode: t = train, m = tram/metro, b = bus, s = boat, c = cable car / funicular
-  level: floor of the platform when it is not street level (e.g. -4 for Zürich HB 31–34)
-  src: set when a point is not fully official ATLAS data
-       "o" position from OpenStreetMap   "b" direction estimated from the road beside it, not official
-       "s" no boarding data at all: only the stop's own position, not a place to stand
-
-Bus and tram stops are completed from OpenStreetMap when the OSM file from tools/extract_osm_stops.py is given:
-  - a stop ATLAS has no boarding point for gets the stop poles OSM has for it (same uic_ref or name, ≤ 300 m)
-  - a point without an official direction gets one from the road beside it: the direction of a one-way road,
-    otherwise the direction that has the point on its right (traffic keeps right). Each build scores this
-    rule against the points that do have an official direction and prints the result.
-  - a stop whose points all say 0° has no direction (0° there is a placeholder)
+  python3 tools/build_platforms.py [TRAFFIC.csv SERVICE.csv [OSM.json [SECTORS.csv [BASEL.json]]]]
+  python3 tools/build_platforms.py --shelter [shelter.csv]
+  python3 tools/build_platforms.py --plan-colors TEXT.xml PAGE.ppm SCALE [REGEX]
 """
-import csv
-import datetime
-import io
-import json
-import math
-import os
-import re
-import sys
-import urllib.request
+import collections, csv, datetime, io, json, math, os, re, sys, xml.etree.ElementTree as ET
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tool_lib import ROOT, http_get, local_proj
+
 OUT = os.path.join(ROOT, 'platforms.js')
 OTD = 'https://data.opentransportdata.swiss/dataset/'
+BASEL_STOPS = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100065/exports/json'
 UA = 'Mozilla/5.0 (platforms.js builder)'
+TEMPORARY = re.compile(r'ersatz|umleitung|remplacement|sostitut', re.I)
+PREFIX = re.compile(r'^(gleis|gl\.|kante|quai|voie|binario|steg|perron)\s+', re.I)
+LEVELS_QUERY = ('[out:json][timeout:300];area["ISO3166-1"="CH"][admin_level=2]->.ch;'
+                '(nwr(area.ch)["public_transport"="platform"]["level"]["level"!="0"];'
+                'nwr(area.ch)["railway"="platform"]["level"]["level"!="0"];);out tags bb;')
+GRID, SIDE_MIN = 0.0005, 1.5
 
 
 def get(url):
-    req = urllib.request.Request(url, headers={'User-Agent': UA})
-    with urllib.request.urlopen(req, timeout=300) as res:
-        return res.read()
+    return http_get(url, ua=UA, timeout=300, retries=2)
 
 
 def actual_date_csv(package, suffix):
-    # the resource ids change when the data is republished: the current link is read from the dataset's page
     m = re.search(r'https://[^"\'\s]*/download/' + re.escape(suffix) + r'(?=["\'\s])', get(OTD + package).decode('utf-8'))
-    if m:
-        print('downloading', suffix, file=sys.stderr)
-        return get(m.group(0)).decode('utf-8-sig')
-    raise SystemExit(f'{suffix} not found in {package}')
+    if not m:
+        raise SystemExit(f'{suffix} not found in {package}')
+    print('downloading', suffix, file=sys.stderr)
+    return get(m.group(0)).decode('utf-8-sig')
 
 
-LEVELS_QUERY = """[out:json][timeout:300];
-area["ISO3166-1"="CH"][admin_level=2]->.ch;
-(nwr(area.ch)["public_transport"="platform"]["level"]["level"!="0"];
- nwr(area.ch)["railway"="platform"]["level"]["level"!="0"];);
-out tags bb;"""
+def key_of(ref):
+    s = PREFIX.sub('', ref.strip()).upper()
+    m = re.match(r'\d+', s)
+    return m.group(0) if m else re.sub(r'[^0-9A-Z]', '', s)
+
+
+def ref_of(designation):
+    ref = PREFIX.sub('', designation.strip())
+    return ref if len(ref) <= 4 else ''
+
+
+def offset_m(ll, origin):
+    kx, ky = local_proj(*origin)
+    return (ll[0] - origin[0]) * kx, (ll[1] - origin[1]) * ky
+
+
+def near(a, b, metres):
+    dx, dy = offset_m(a, b)
+    return dx * dx + dy * dy <= metres * metres
+
+
+def angle_diff(a, b):
+    return abs((a - b + 180) % 360 - 180)
 
 
 def osm_levels(path=None):
-    """Platforms that are not at street level: [{refs, uic, level, box}]. Read from `path` (an Overpass-format file,
-    such as the one tools/extract_osm_stops.py writes), else from the OSM extract. Empty without either."""
     try:
         if path:
-            data = json.load(open(path))
+            data = json.load(open(path, encoding='utf-8'))
         else:
-            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
             import osm_pbf
-            print('reading platform levels from the OpenStreetMap extract (about a minute)', file=sys.stderr)
+            print('reading platform levels from OSM extract', file=sys.stderr)
             data = osm_pbf.query(LEVELS_QUERY)
-    except (Exception, SystemExit) as e:  # levels are a bonus: build without them rather than fail
+    except (Exception, SystemExit) as e:
         print(f'no OSM levels ({e})', file=sys.stderr)
         return []
     out = []
@@ -97,34 +87,16 @@ def osm_levels(path=None):
     return out
 
 
-def key_of(ref):
-    """Same as platformKey() in index.html: "7A-D" → "7", "Kante H" → "H"."""
-    s = PREFIX.sub('', ref.strip()).upper()
-    m = re.match(r'\d+', s)
-    return m.group(0) if m else re.sub(r'[^0-9A-Z]', '', s)
-
-
-def box_dist(ll, box):
-    """Metres from a point to a bounding box (0 inside)."""
-    x = min(max(ll[0], box[0]), box[2])
-    y = min(max(ll[1], box[1]), box[3])
-    dx = (ll[0] - x) * 111320 * math.cos(math.radians(ll[1]))
-    dy = (ll[1] - y) * 110540
-    return math.hypot(dx, dy)
-
-
 def level_of(edge, uic, levels):
-    """The OSM floor level of an edge: the nearest non-street-level platform within 20 m that is the same one."""
     best = None
     for p in levels:
         if p['uic'] and p['uic'] != uic:
             continue
-        if p['refs'] and edge['ref'] and key_of(edge['ref']) not in p['refs']:
-            continue  # another platform of the same station (e.g. platform 3 above 31–34)
-        if p['refs'] and not edge['ref'] and p['uic'] != uic:
-            continue  # a numbered platform not tagged as this stop's, for a pole without a number: the bus stops of
-            # Zürich Bahnhofplatz/HB stand above platforms 31–34 (level −4), whose OSM ways have no uic_ref
-        d = box_dist(edge['ll'], p['box'])
+        if p['refs'] and ((edge['ref'] and key_of(edge['ref']) not in p['refs']) or (not edge['ref'] and p['uic'] != uic)):
+            continue
+        x = min(max(edge['ll'][0], p['box'][0]), p['box'][2])
+        y = min(max(edge['ll'][1], p['box'][1]), p['box'][3])
+        d = math.hypot(*offset_m(edge['ll'], (x, y)))
         if d <= 20 and (best is None or d < best[0]):
             best = (d, p['level'])
     return best[1] if best else None
@@ -136,52 +108,23 @@ def rows(text):
 
 def mode_of(means):
     m = means.upper()
-    if 'TRAIN' in m or 'RACK_RAILWAY' in m:
-        return 't'
-    if 'TRAM' in m or 'METRO' in m:
-        return 'm'
-    if 'BOAT' in m:
-        return 's'
-    if 'CABLE' in m or 'CHAIRLIFT' in m or 'ELEVATOR' in m:
-        return 'c'
+    if 'TRAIN' in m or 'RACK_RAILWAY' in m: return 't'
+    if 'TRAM' in m or 'METRO' in m: return 'm'
+    if 'BOAT' in m: return 's'
+    if 'CABLE' in m or 'CHAIRLIFT' in m or 'ELEVATOR' in m: return 'c'
     return 'b'
 
 
-TEMPORARY = re.compile(r'ersatz|umleitung|remplacement|sostitut', re.I)
-PREFIX = re.compile(r'^(gleis|gl\.|kante|quai|voie|binario|steg|perron)\s+', re.I)
-
-
-def ref_of(designation):
-    ref = PREFIX.sub('', designation.strip())
-    return ref if len(ref) <= 4 else ''  # long texts ("Strandbad", "PARKPL") are notes, not platform names
-
-
-def near(a, b, metres):
-    dx = (a[0] - b[0]) * 111320 * math.cos(math.radians(a[1]))
-    dy = (a[1] - b[1]) * 110540
-    return dx * dx + dy * dy <= metres * metres
-
-
-def same_way(a, b):
-    if a['bearing'] is None or b['bearing'] is None:
-        return True
-    return abs((a['bearing'] - b['bearing'] + 180) % 360 - 180) <= 30
-
-
 def sector_index(traffic, sectors):
-    # A live hop names its boarding points by coordinate. Match only exact (precision 5) registry
-    # points. Separate tracks that happen to have the same coordinate are ambiguous and left out.
-    points = {}
-    for row in rows(traffic):
-        if row['uicCountryCode'] == '85' and row['trafficPointElementType'] == 'BOARDING_PLATFORM' and row['wgs84East']:
-            key = ','.join(str(round(float(row[k]) * 1e5)) for k in ('wgs84East', 'wgs84North'))
-            points.setdefault(key, []).append((row['sloid'], row['number'], row['designation']))
-    by_id = {}
-    for row in rows(sectors):
-        if row['type'] == 'SECTOR' and re.fullmatch('[A-Z]', row['designation']) and row['wgs84East']:
-            by_id.setdefault(row['trafficPointSloid'], []).append([row['designation'],
-                round(float(row['wgs84East']) * 1e5), round(float(row['wgs84North']) * 1e5)])
-    out = {}
+    points, by_id, out = {}, {}, {}
+    for r in rows(traffic):
+        if r['uicCountryCode'] == '85' and r['trafficPointElementType'] == 'BOARDING_PLATFORM' and r['wgs84East']:
+            key = ','.join(str(round(float(r[k]) * 1e5)) for k in ('wgs84East', 'wgs84North'))
+            points.setdefault(key, []).append((r['sloid'], r['number'], r['designation']))
+    for r in rows(sectors):
+        if r['type'] == 'SECTOR' and re.fullmatch('[A-Z]', r['designation']) and r['wgs84East']:
+            by_id.setdefault(r['trafficPointSloid'], []).append(
+                [r['designation'], round(float(r['wgs84East']) * 1e5), round(float(r['wgs84North']) * 1e5)])
     for key, edges in points.items():
         if len({(uic, ref) for _, uic, ref in edges}) != 1:
             continue
@@ -191,44 +134,23 @@ def sector_index(traffic, sectors):
     return out
 
 
-BASEL_STOPS = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100065/exports/json'
-
-
 def tram_marks(traffic, records):
-    # Basel-Stadt's Teilhaltestelle is captured at the Haltebalken:
-    # https://media.bs.ch/original_file/55da8ffa95909d00808cd982493989d6a5b2d2b7/geoforum14-05-5-behig-datenbank.pdf
-    # Match the station number first, then require just one stop bar of this line within 5 m.
-    stations = {}
+    stations, out = {}, {}
     for r in records:
         if r['kt'] == 'BS' and r['art'] == 'Regelhaltestelle' and r['tramlinien'] and r['geo_point_2d']:
             p = r['geo_point_2d']
             stations.setdefault('85' + str(r['hst_nr']).zfill(5), []).append(((p['lon'], p['lat']), r['tramlinien']))
-    out = {}
     for r in rows(traffic):
         if r['number'] not in stations or r['trafficPointElementType'] != 'BOARDING_PLATFORM' or not r['wgs84East']:
             continue
-        point = float(r['wgs84East']), float(r['wgs84North'])
-        key = ','.join(str(round(x * 1e5)) for x in point)
+        pt = float(r['wgs84East']), float(r['wgs84North'])
+        key = ','.join(str(round(x * 1e5)) for x in pt)
         for mark, lines in stations[r['number']]:
-            if not near(point, mark, 5):
-                continue
-            for line in lines:
-                if sum(line in ls and near(point, p, 10) for p, ls in stations[r['number']]) == 1:
-                    out.setdefault(key, {})[line] = [round(x * 1e5) for x in mark]
+            if near(pt, mark, 5):
+                for line in lines:
+                    if sum(line in ls and near(pt, p, 10) for p, ls in stations[r['number']]) == 1:
+                        out.setdefault(key, {})[line] = [round(x * 1e5) for x in mark]
     return out
-
-
-def offset_m(ll, origin):
-    """(east, north) in metres from origin."""
-    return ((ll[0] - origin[0]) * 111320 * math.cos(math.radians(origin[1])), (ll[1] - origin[1]) * 110540)
-
-
-def angle_diff(a, b):
-    return abs((a - b + 180) % 360 - 180)
-
-
-GRID = 0.0005  # degrees, ~40-55 m
-SIDE_MIN = 1.5  # metres from the road's centre line below which the side of the road is unclear
 
 
 def grid_of(ll):
@@ -250,19 +172,15 @@ def around(grid, ll, rings=1):
 
 
 class Roads:
-    """Road and tram-track segments near stops, from tools/extract_osm_stops.py."""
-
     def __init__(self, segments):
         self.grid = {}
         for seg in segments:
             a, b = (seg[0], seg[1]), (seg[2], seg[3])
             steps = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / (GRID / 2)))
-            for c in {grid_of((a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps))
-                      for i in range(steps + 1)}:
+            for c in {grid_of((a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps)) for i in range(steps + 1)}:
                 self.grid.setdefault(c, []).append(seg)
 
     def bearing_at(self, ll, kinds):
-        """Direction of travel of vehicles stopping at ll, or None when the road beside it is not clear."""
         found = []
         for seg in {id(s): s for s in around(self.grid, ll)}.values():
             if seg[4] not in kinds:
@@ -271,25 +189,22 @@ class Roads:
             bx, by = offset_m((seg[2], seg[3]), ll)
             dx, dy = bx - ax, by - ay
             n = dx * dx + dy * dy
-            if n == 0:
+            if not n:
                 continue
             t = max(0, min(1, -(ax * dx + ay * dy) / n))
-            fx, fy = ax + t * dx, ay + t * dy  # nearest point of the segment (ll is the origin)
+            fx, fy = ax + t * dx, ay + t * dy
             found.append((math.hypot(fx, fy), math.degrees(math.atan2(dx, dy)) % 360, seg[5], -fx, -fy))
         if not found:
             return None
         found.sort()
         d, heading, oneway, px, py = found[0]
         if d > 25 or (d < SIDE_MIN and not oneway):
-            return None  # no road nearby, or the point is on the centre line: no side to tell
-        for d2, h2, *_ in found[1:]:
-            # another road just as close that runs another way (a junction): don't guess
-            if d2 - d < 3 and min(angle_diff(h2, heading), angle_diff(h2, heading + 180)) > 30:
-                return None
+            return None
+        if any(d2 - d < 3 and min(angle_diff(h2, heading), angle_diff(h2, heading + 180)) > 30 for d2, h2, *_ in found[1:]):
+            return None
         if oneway:
             return round(heading if oneway > 0 else heading + 180) % 360
-        hx, hy = math.sin(math.radians(heading)), math.cos(math.radians(heading))
-        on_right = px * hy - py * hx > 0  # the point is right of the road's drawn direction
+        on_right = px * math.cos(math.radians(heading)) - py * math.sin(math.radians(heading)) > 0
         return round(heading if on_right else heading + 180) % 360
 
 
@@ -298,23 +213,105 @@ def norm_name(name):
 
 
 def osm_poles(st, uic, osm_grid, taken):
-    """OSM stop poles of a stop that ATLAS has no boarding point for: [(lon, lat), ...]."""
-    full = norm_name(st['name'])
-    short = norm_name(st['name'].split(',', 1)[-1])
-    poles = []
-    for lon, lat, kind, name, ref, uic_ref, modes in around(osm_grid, st['ll'], rings=7):
+    full, short, poles = norm_name(st['name']), norm_name(st['name'].split(',', 1)[-1]), []
+    for lon, lat, kind, name, _, uic_ref, modes in around(osm_grid, st['ll'], rings=7):
         if kind != 'p' or (st['mode'] == 'b' and 'b' not in modes):
             continue
         if not near((lon, lat), st['ll'], 300) or (uic_ref != uic and norm_name(name) not in (full, short)):
             continue
         if any(near((lon, lat), q, 20) for q in around(taken, (lon, lat))):
-            continue  # a boarding point of another stop is right there
-        if not any(near((lon, lat), q, 12) for q in poles):  # pole node and platform drawn for the same pole
+            continue
+        if not any(near((lon, lat), q, 12) for q in poles):
             poles.append((lon, lat))
     return poles if len(poles) <= 6 else []
 
 
+# ---------------------------------------------------------------- shelter.js (--shelter)
+
+def build_shelter(argv):
+    ORDER = ['open', 'roof', 'underground', 'indoor']
+    CODE = {'open': 'o', 'roof': 'r', 'underground': 'u', 'indoor': 'i'}
+    PFX = 'ch:1:sloid:'
+    src = argv[0] if argv else 'shelter.csv'
+    out = os.path.join(ROOT, 'shelter.js')
+    by, refuge = collections.defaultdict(collections.Counter), {}
+    with open(src, encoding='utf-8') as f:
+        for r in csv.DictReader(f):
+            s = r['sloid']
+            if not s.startswith(PFX):
+                continue
+            by[s][r['class']] += 1
+            if r['refuge_s']:
+                refuge[s] = min(round(float(r['refuge_s'])), refuge.get(s, 10**9))
+    q = {}
+    for s, c in by.items():
+        cls = max(c.items(), key=lambda kv: (kv[1], -ORDER.index(kv[0])))[0]
+        if cls != 'open' or s in refuge:
+            q[s[len(PFX):]] = [CODE[cls], refuge.get(s)]
+    by_stop = collections.defaultdict(list)
+    for sloid, (code, secs) in q.items():
+        stop, _, rest = sloid.partition(':')
+        assert stop.isdigit() and stop == str(int(stop)) and (rest or ':' not in sloid), sloid
+        assert all(c.isdigit() or c in ':A' for c in rest), sloid
+        by_stop[int(stop)].append(f"{rest}{code}{'' if secs is None else secs}")
+    parts, last = [], 0
+    for stop in sorted(by_stop):
+        parts.append(f"{stop - last} {','.join(sorted(by_stop[stop]))}")
+        last = stop
+    date = datetime.date.fromtimestamp(os.path.getmtime(src)).isoformat()
+    with open(out, 'w', encoding='utf-8') as f:
+        f.write('// Generated by tools/build_platforms.py --shelter from the engine shelter tool (OSM). See docs/less-outside.md.\n')
+        f.write('window.SHELTER_DATA = ')
+        json.dump({'date': date, 's': ';'.join(parts)}, f, separators=(',', ':'))
+        f.write(';\n')
+    print(f'{len(q)} boarding points -> {out}', file=sys.stderr)
+
+
+# ---------------------------------------------------------------- PDF plan label colors (--plan-colors)
+
+def plan_label_colors(argv):
+    if len(argv) < 3:
+        sys.exit('Usage: build_platforms.py --plan-colors TEXT.xml PAGE.ppm SCALE [REGEX]')
+    xml, ppm, scale = argv[0], argv[1], float(argv[2])
+    wanted = re.compile(argv[3] if len(argv) > 3 else r'^(\d{1,3}[A-Z]?|[A-Z]{1,2}\d{1,3}|[a-z]\d)$')
+    with open(ppm, 'rb') as f:
+        if f.readline().strip() != b'P6':
+            sys.exit('picture must be a binary PPM')
+        line = f.readline()
+        while line.startswith(b'#'):
+            line = f.readline()
+        width, height = map(int, line.split())
+        f.readline()
+        pixels = f.read()
+    found = collections.defaultdict(collections.Counter)
+    for label in ET.parse(xml).getroot().iter('line'):
+        text = label.get('text', '').strip()
+        if not wanted.match(text):
+            continue
+        x0, y0, x1, y1 = [float(v) * scale for v in label.get('bbox').split()]
+        ch = label.find('.//char')
+        ink = ch.get('color') if ch is not None else ''
+        size = label.find('font').get('size')
+        margin = (y1 - y0) * 0.18
+        around_c = collections.Counter()
+        for y in range(max(0, int(y0 - margin)), min(height, int(y1 + margin))):
+            for x in range(max(0, int(x0 - margin)), min(width, int(x1 + margin))):
+                i = (y * width + x) * 3
+                around_c[(pixels[i], pixels[i + 1], pixels[i + 2])] += 1
+        ink_rgb = tuple(int(ink[i:i + 2], 16) for i in (1, 3, 5)) if ink else None
+        ground = [c for c, _ in around_c.most_common(6) if not ink_rgb or max(abs(a - b) for a, b in zip(c, ink_rgb)) > 40]
+        if ground:
+            found[text]['#%02X%02X%02X' % ground[0] + f' text {ink} size {size}'] += 1
+    order = lambda lbl: (m.group(1), int(m.group(2))) if (m := re.match(r'([A-Za-z]*)(\d+)', lbl)) else (lbl, 0)
+    for text in sorted(found, key=order):
+        print(text, dict(found[text]))
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == '--shelter':
+        return build_shelter(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == '--plan-colors':
+        return plan_label_colors(sys.argv[2:])
     if len(sys.argv) >= 3:
         traffic = open(sys.argv[1], encoding='utf-8-sig').read()
         service = open(sys.argv[2], encoding='utf-8-sig').read()
@@ -326,76 +323,52 @@ def main():
         traffic = actual_date_csv('traffic-point-v2', 'actual-date-world-traffic-point.csv')
         service = actual_date_csv('service-point-v2', 'actual-date-swiss-service-point.csv')
         marks = json.loads(get(BASEL_STOPS))
-        registry = 'https://data.opentransportdata.swiss/dataset/52c157d0-e6bc-406b-8e7d-63713aa28585'
-        page = get(registry).decode()
-        link = re.search(r'https://[^"< ]+/download/actual-date-sectors-and-sector-groups.csv', page)
-        sectors = get(link.group()).decode('utf-8-sig')
-        osm_file = os.path.join(ROOT, 'data', 'raw', 'osm-stops.json')  # made by tools/extract_osm_stops.py, when you have run it
+        page = get(OTD + '52c157d0-e6bc-406b-8e7d-63713aa28585').decode()
+        sectors = get(re.search(r'https://[^"< ]+/download/actual-date-sectors-and-sector-groups.csv', page).group()).decode('utf-8-sig')
+        osm_file = os.path.join(ROOT, 'data', 'raw', 'osm-stops.json')
         osm = json.load(open(osm_file, encoding='utf-8')) if os.path.exists(osm_file) else {}
         levels = osm_levels(osm_file if osm else None)
-    roads = Roads(osm.get('roads', []))
-    osm_grid = index_points(osm.get('stops', []), lambda s: (s[0], s[1]))
 
+    roads, osm_grid = Roads(osm.get('roads', [])), index_points(osm.get('stops', []), lambda s: (s[0], s[1]))
     stops = {}
     for r in rows(service):
-        if r['uicCountryCode'] != '85' or not r['wgs84East']:
-            continue
-        stops[r['number']] = {
-            'name': r['designationOfficial'],
-            'mode': mode_of(r['meansOfTransport']),
-            'stop': r['stopPoint'] == 'true',
-            'll': (float(r['wgs84East']), float(r['wgs84North'])),
-            'edges': [],
-        }
-
+        if r['uicCountryCode'] == '85' and r['wgs84East']:
+            stops[r['number']] = {'name': r['designationOfficial'], 'mode': mode_of(r['meansOfTransport']),
+                                  'stop': r['stopPoint'] == 'true', 'll': (float(r['wgs84East']), float(r['wgs84North'])), 'edges': []}
     for r in rows(traffic):
-        if r['trafficPointElementType'] != 'BOARDING_PLATFORM' or r['uicCountryCode'] != '85' or not r['wgs84East']:
+        if r['trafficPointElementType'] != 'BOARDING_PLATFORM' or r['uicCountryCode'] != '85' or not r['wgs84East'] or TEMPORARY.search(r['designation']):
             continue
-        if TEMPORARY.search(r['designation']):
-            continue  # replacement / diversion stops only used during works
-        st = stops.setdefault(r['number'], {
-            'name': r['designationOfficial'], 'mode': 'b', 'stop': True,
-            'll': (float(r['wgs84East']), float(r['wgs84North'])), 'edges': [],
-        })
-        st['edges'].append({
-            'ref': ref_of(r['designation']),
-            # several entries can share a designation (platform sections); the "main" one goes first
-            'main': r['designation'] == r['designationOperational'],
-            'bearing': round(float(r['compassDirection'])) % 360 if r['compassDirection'] else None,
-            'll': (float(r['wgs84East']), float(r['wgs84North'])),
-        })
+        st = stops.setdefault(r['number'], {'name': r['designationOfficial'], 'mode': 'b', 'stop': True,
+                                            'll': (float(r['wgs84East']), float(r['wgs84North'])), 'edges': []})
+        st['edges'].append({'ref': ref_of(r['designation']), 'main': r['designation'] == r['designationOperational'],
+                            'bearing': round(float(r['compassDirection'])) % 360 if r['compassDirection'] else None,
+                            'll': (float(r['wgs84East']), float(r['wgs84North']))})
 
     taken = index_points([e['ll'] for st in stops.values() for e in st['edges']], lambda ll: ll)
-    out = {}
-    n_edges = n_levels = 0
-    n = {'stops filled from OSM': 0, 'OSM poles': 0, 'stops without data': 0, 'stops with 0° only': 0,
-         'directions from the road': 0}
-    score = []  # (official direction, direction from the road) for every point that has an official one
+    out, n_edges, n_levels, score = {}, 0, 0, []
+    stats = collections.Counter()
     for uic in sorted(stops):
         st = stops[uic]
-        edges = st['edges']
-        street = st['mode'] in 'bm'
+        edges, street = st['edges'], st['mode'] in 'bm'
         if edges and all(e['bearing'] == 0 for e in edges):
-            n['stops with 0° only'] += 1
+            stats['0deg'] += 1
             for e in edges:
-                e['bearing'] = None  # 0° everywhere is a placeholder, not a direction
+                e['bearing'] = None
         if not edges:
             if not st['stop']:
                 continue
             poles = osm_poles(st, uic, osm_grid, taken) if street else []
-            n['stops filled from OSM'] += bool(poles)
-            n['OSM poles'] += len(poles)
-            n['stops without data'] += not poles
-            # without edge data: the OSM poles, or else only the stop's own position (not a place to stand)
-            edges = [{'ref': '', 'main': True, 'bearing': None, 'll': ll, 'src': 'o'} for ll in poles] or \
-                    [{'ref': '', 'main': True, 'bearing': None, 'll': st['ll'], 'src': 's'}]
+            stats['osm_stops'] += bool(poles); stats['osm_poles'] += len(poles); stats['no_data'] += not poles
+            edges = ([{'ref': '', 'main': True, 'bearing': None, 'll': ll, 'src': 'o'} for ll in poles]
+                     or [{'ref': '', 'main': True, 'bearing': None, 'll': st['ll'], 'src': 's'}])
         edges.sort(key=lambda e: (e['ref'], not e['main']))
         kept = []
         for e in edges:
-            # the same edge entered twice (e.g. once per operator) → one dot
-            twin = next((k for k in kept if k['ref'] == e['ref'] and near(k['ll'], e['ll'], 8) and same_way(k, e)), None)
+            twin = next((k for k in kept if k['ref'] == e['ref'] and near(k['ll'], e['ll'], 8)
+                         and (k['bearing'] is None or e['bearing'] is None or angle_diff(k['bearing'], e['bearing']) <= 30)), None)
             if twin:
-                twin['bearing'] = twin['bearing'] if twin['bearing'] is not None else e['bearing']
+                if twin['bearing'] is None:
+                    twin['bearing'] = e['bearing']
             else:
                 kept.append(e)
         for e in kept:
@@ -405,49 +378,38 @@ def main():
             if e['bearing'] is not None:
                 score.append((e['bearing'], guess))
             elif guess is not None:
-                e['bearing'] = guess
-                e['src'] = e.get('src', '') + 'b'
-                n['directions from the road'] += 1
+                e['bearing'], e['src'] = guess, e.get('src', '') + 'b'
+                stats['road_dir'] += 1
         guessed = [e for e in kept if 'b' in e.get('src', '')]
-        if len(kept) == 2 and guessed and kept[0]['bearing'] is not None and kept[1]['bearing'] is not None \
-                and angle_diff(kept[0]['bearing'], kept[1]['bearing']) < 60:
-            for e in guessed:  # two points facing the same way: the guess contradicts the other point, drop it
+        if len(kept) == 2 and guessed and kept[0]['bearing'] is not None and kept[1]['bearing'] is not None and angle_diff(kept[0]['bearing'], kept[1]['bearing']) < 60:
+            for e in guessed:
                 e['bearing'], e['src'] = None, e['src'].replace('b', '')
-                n['directions from the road'] -= 1
-                n['dropped: contradict the other point'] = n.get('dropped: contradict the other point', 0) + 1
+                stats['road_dir'] -= 1
         packed = []
         for e in kept:
-            x, y = round(e['ll'][0] * 1e5), round(e['ll'][1] * 1e5)
             level = level_of(e, uic, levels)
-            item = [x, y, e['ref'], e['bearing'], level, e.get('src', '')]
+            item = [round(e['ll'][0] * 1e5), round(e['ll'][1] * 1e5), e['ref'], e['bearing'], level, e.get('src', '')]
             while len(item) > 2 and item[-1] in (None, ''):
-                item.pop()  # drop empty trailing fields
+                item.pop()
             n_levels += level is not None
             packed.append(item)
         out[uic] = [st['name'], st['mode'], packed]
         n_edges += len(packed)
 
-    data = {'date': datetime.date.today().isoformat(), 'stops': out}
     with open(OUT, 'w', encoding='utf-8') as f:
         f.write('// Generated by tools/build_platforms.py. Source: opentransportdata.swiss (ATLAS service + traffic points).\n')
         f.write('window.PLATFORM_DATA = ')
-        json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+        json.dump({'date': datetime.date.today().isoformat(), 'stops': out}, f, ensure_ascii=False, separators=(',', ':'))
         f.write(';\n')
         if sectors:
-            f.write('window.PLATFORM_DATA.sectors = ')
-            json.dump(sector_index(traffic, sectors), f, separators=(',', ':'))
-            f.write(';\n')
+            f.write('window.PLATFORM_DATA.sectors = '); json.dump(sector_index(traffic, sectors), f, separators=(',', ':')); f.write(';\n')
         if marks:
-            f.write('window.PLATFORM_DATA.tramMarks = ')
-            json.dump(tram_marks(traffic, marks), f, separators=(',', ':'))
-            f.write(';\n')
+            f.write('window.PLATFORM_DATA.tramMarks = '); json.dump(tram_marks(traffic, marks), f, separators=(',', ':')); f.write(';\n')
     tried = [(a, b) for a, b in score if b is not None]
     if tried:
         good = sum(angle_diff(a, b) <= 60 for a, b in tried)
-        print(f'self-check, direction from the road vs official direction: {len(tried)} of {len(score)} points '
-              f'get one, {good} ({100 * good / len(tried):.1f} %) within 60°', file=sys.stderr)
-    print(n, file=sys.stderr)
-    print(f'{len(out)} stops, {n_edges} platforms/edges ({n_levels} not at street level) → {OUT} ({os.path.getsize(OUT) // 1024} KB)', file=sys.stderr)
+        print(f'road direction check: {len(tried)}/{len(score)}, {good} ({100 * good / len(tried):.1f}%) within 60deg', file=sys.stderr)
+    print(f'{len(out)} stops, {n_edges} edges ({n_levels} levelled), {dict(stats)} -> {OUT} ({os.path.getsize(OUT) // 1024} KB)', file=sys.stderr)
 
 
 if __name__ == '__main__':
