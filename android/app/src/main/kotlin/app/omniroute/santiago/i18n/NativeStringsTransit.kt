@@ -170,6 +170,9 @@ platform || Gleis || voie || binario
     /** Newer trip, formation and indoor-position strings, plus French gaps in `src/i18n/fr.json` (German and Italian match the web files). */
     const val RECENT: String = """
 # Formation, 3D platform, indoor position
+Schematic walls || Schematische Wände || Murs schématiques || Pareti schematiche
+Show details || Details anzeigen || Afficher les détails || Mostra dettagli
+Hide details || Details ausblenden || Masquer les détails || Nascondi dettagli
 Coach order not published yet || Wagenreihung noch nicht veröffentlicht || Composition des voitures pas encore publiée || Composizione del treno non ancora pubblicata
 Coach order published from || Wagenreihung veröffentlicht ab || Composition des voitures publiée dès || Composizione del treno pubblicata dalle
 Platform in 3D || Gleis in 3D || Voie en 3D || Binario in 3D

@@ -240,14 +240,21 @@ data class StationCamera(
         }
 
         /** Screen pixels (x right, y down) and depth (0…1) of a world point; null behind the camera. */
-        fun project(m: FloatArray, x: Float, y: Float, z: Float, width: Float, height: Float): FloatArray? {
+        fun project(
+            m: FloatArray, x: Float, y: Float, z: Float, width: Float, height: Float,
+            out: FloatArray? = null,
+        ): FloatArray? {
             val cx = m[0] * x + m[4] * y + m[8] * z + m[12]
             val cy = m[1] * x + m[5] * y + m[9] * z + m[13]
             val cz = m[2] * x + m[6] * y + m[10] * z + m[14]
             val cw = m[3] * x + m[7] * y + m[11] * z + m[15]
             if (cw <= 1e-4f) return null
             val nx = cx / cw; val ny = cy / cw; val nz = cz / cw
-            return floatArrayOf((nx + 1) / 2 * width, (1 - ny) / 2 * height, (nz + 1) / 2)
+            val result = out ?: FloatArray(3)
+            result[0] = (nx + 1) / 2 * width
+            result[1] = (1 - ny) / 2 * height
+            result[2] = (nz + 1) / 2
+            return result
         }
 
         /**

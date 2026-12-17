@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -38,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Train
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +60,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -74,7 +78,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -82,6 +89,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -532,7 +540,7 @@ internal fun StationScreenLayout(
                     BoardingCueSign(t, cue)
                 }
                 if (state.pov) {
-                    ViewportNote(trStation("First person: heights from the model; walls and rooms are schematic."))
+                    PovSchematicNote()
                 } else {
                     val liftedByStepOrTrain = state.trainFloor != null || (state.currentStep != null && state.focus.second < 9999f)
                     val liftedByFocusDuringStep = state.focusLevel != null && state.currentStep != null
@@ -1048,6 +1056,60 @@ private fun ViewportNote(text: String) {
             color = colors.barSecondary,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
+    }
+}
+
+/**
+ * Compact first-person schematic-walls badge with one-tap accessible disclosure for the full height/wall explanation,
+ * keeping narrow and large-type viewports unobstructed while touches outside the pill pass straight to controls and 3D look.
+ */
+@Composable
+internal fun PovSchematicNote(modifier: Modifier = Modifier) {
+    val colors = santiagoColors
+    var expanded by remember { mutableStateOf(false) }
+    val shortText = trStation("Schematic walls")
+    val fullText = trStation("First person: heights from the model; walls and rooms are schematic.")
+    val actionLabel = trStation(if (expanded) "Hide details" else "Show details")
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        shape = shape,
+        color = colors.barBg.copy(alpha = if (expanded) 0.94f else 0.88f),
+        contentColor = colors.barSecondary,
+        border = BorderStroke(0.5.dp, colors.hair),
+        modifier = modifier
+            .clip(shape)
+            .clickable(role = Role.Button, onClickLabel = actionLabel) { expanded = !expanded }
+            .semantics {
+                if (expanded) {
+                    collapse(label = actionLabel) { expanded = false; true }
+                } else {
+                    expand(label = actionLabel) { expanded = true; true }
+                }
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .defaultMinSize(minHeight = 34.dp)
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = if (expanded) Alignment.Top else Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = null,
+                tint = colors.barSecondary,
+                modifier = Modifier
+                    .padding(top = if (expanded) 2.dp else 0.dp)
+                    .size(14.dp),
+            )
+            Text(
+                text = if (expanded) fullText else shortText,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (expanded) colors.barText else colors.barSecondary,
+                maxLines = if (expanded) 6 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -1648,6 +1710,8 @@ private fun LabelOverlay(
             "level" to TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = colors.barSecondary),
             "entrance-selected" to TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White),
             "entrance" to TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+            "endpoint-start" to TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White),
+            "endpoint-end" to TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White),
             "place" to TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colors.barText),
             "room" to TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.barSecondary),
             "sector" to TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White),
@@ -1664,6 +1728,8 @@ private fun LabelOverlay(
             "level" to colors.barBg.copy(alpha = 0.86f),
             "entrance-selected" to Color(0xFF197A41),
             "entrance" to Color(0xFF197A41),
+            "endpoint-start" to Color(0xFF197A41),
+            "endpoint-end" to Color(0xFFD6293D),
             "place" to colors.barBg.copy(alpha = 0.90f),
             "room" to colors.barBg.copy(alpha = 0.80f),
             "sector" to Color(0xFF1F3A8A),
@@ -1727,6 +1793,10 @@ private fun LabelOverlay(
     val padY = with(density) { 3.dp.toPx() }
     val edgePad = with(density) { 6.dp.toPx() }
     val gapPad = with(density) { 3.dp.toPx() }
+    val markerGap = with(density) { 6.dp.toPx() }
+    val markerBodyPad = with(density) { 6.dp.toPx() }
+    val markerHaloPad = with(density) { 24.dp.toPx() }
+    val projected = remember { FloatArray(3) }
     val strokePx = with(density) { 1.dp.toPx() }
     val cap = labelCapForState(state.route != null, state.frameWhole, state.step, state.playing, state.pov)
     val hairColor = colors.hair
@@ -1739,6 +1809,20 @@ private fun LabelOverlay(
         val m = cam.viewProjection(w, h)
         val (lo, hi) = state.focus
         val stretch = state.stretch
+        val markerZones = buildEndpointMarkerZones(
+            route = state.route,
+            model = model,
+            camera = cam,
+            stretch = stretch,
+            viewportWidthPx = w,
+            viewportHeightPx = h,
+            bodyPadPx = markerBodyPad,
+            haloPadPx = markerHaloPad,
+            viewProj = m,
+            scratch = projected,
+        )
+        val hasActiveRouteEnds = state.route != null && !state.route!!.same
+        val manualFloorCap = state.focusLevel != null || state.trainFloor != null
         val taken = ArrayList<Rect>(cap)
         var shown = 0
         val eye = if (cam.firstPerson) cam.eye() else null
@@ -1746,6 +1830,7 @@ private fun LabelOverlay(
         val povArch = if (eye != null) state.povWay?.arch else null
 
         for (l in ordered) {
+            val isRouteEndpoint = hasActiveRouteEnds && l.endpointRole != ENDPOINT_ROLE_NONE
             if (eye != null) {
                 if (eyeLevel != null && abs(l.level - eyeLevel) > 0.5) continue
                 val d = kotlin.math.sqrt((l.x - eye[0]) * (l.x - eye[0]) + (l.z - eye[2]) * (l.z - eye[2]))
@@ -1755,29 +1840,39 @@ private fun LabelOverlay(
                     if (povArch.wallBetween(eye[0], -eye[2], l.x, -l.z, l.level, room = rm, whole = false)) continue
                 }
             } else {
-                if (l.level > hi + 0.01) continue
+                if (l.level > hi + 0.01 && (manualFloorCap || !isRouteEndpoint)) continue
                 val isPrimaryPlat = l.visualKind == "platform" || l.visualKind == "platform-selected"
-                if (l.level < lo - 0.01 && !isPrimaryPlat) continue
+                if (l.level < lo - 0.01 && !isPrimaryPlat && !isRouteEndpoint) continue
                 if (cam.distance > l.maxDistance) continue
             }
-            val p = StationCamera.project(m, l.x.toFloat(), (l.y * stretch).toFloat(), l.z.toFloat(), w, h) ?: continue
-            if (p[2] > 1f || p[0] < -50f || p[0] > w + 50f || p[1] < -20f || p[1] > h + 20f) continue
+            val p = StationCamera.project(m, l.x.toFloat(), (l.y * stretch).toFloat(), l.z.toFloat(), w, h, projected)
+            if ((!isRouteEndpoint || !l.baseY.isFinite()) &&
+                (p == null || p[2] > 1f || p[0] < -50f || p[0] > w + 50f || p[1] < -20f || p[1] > h + 20f)) continue
 
-            val shownText = if (l.displayText.length > 36) l.displayText.take(35).trimEnd() + "…" else l.displayText
-            val key = l.visualKind + "|" + shownText
-            val tl = layouts.getOrPut(key) {
-                measurer.measure(shownText, styles[l.visualKind] ?: styles.getValue("place"))
+            val tl = layouts.getOrPut(l.layoutKey) {
+                measurer.measure(l.shownText, styles[l.visualKind] ?: styles.getValue("place"))
             }
             val rw = tl.size.width + 2f * padX
             val rh = tl.size.height + 2f * padY
-            val rect = Rect(p[0] - rw / 2f, p[1] - rh, p[0] + rw / 2f, p[1])
+            val rect = chooseLabelRect(
+                label = l,
+                viewProj = m,
+                stretch = stretch,
+                labelWidthPx = rw,
+                labelHeightPx = rh,
+                viewportWidthPx = w,
+                viewportHeightPx = h,
+                edgePadPx = edgePad,
+                gapPadPx = gapPad,
+                markerGapPx = markerGap,
+                obstacles = obstacles,
+                taken = taken,
+                markerZones = markerZones,
+                projected = p,
+            ) ?: continue
+            taken.add(Rect(rect.left - gapPad, rect.top - gapPad, rect.right + gapPad, rect.bottom + gapPad))
 
-            if (!labelFitsInViewport(rect, w, h, edgePadPx = edgePad, obstacles = obstacles)) continue
-            val paddedRect = Rect(rect.left - gapPad, rect.top - gapPad, rect.right + gapPad, rect.bottom + gapPad)
-            if (taken.any { it.overlaps(paddedRect) }) continue
-            taken.add(paddedRect)
-
-            val faint = !cam.firstPerson && l.level < lo - 0.01
+            val faint = !cam.firstPerson && l.level < lo - 0.01 && !isRouteEndpoint
             val corner = CornerRadius(if (isPillLabel(l.visualKind)) rh / 2f else 6.dp.toPx())
             val alpha = if (faint) 0.48f else 1f
             drawRoundRect(
@@ -1809,7 +1904,12 @@ private fun LabelOverlay(
 }
 
 private fun isPillLabel(visualKind: String): Boolean =
-    visualKind == "platform" || visualKind == "platform-selected" || visualKind == "coach-selected" || visualKind == "coach-pick"
+    visualKind == "platform" ||
+        visualKind == "platform-selected" ||
+        visualKind == "coach-selected" ||
+        visualKind == "coach-pick" ||
+        visualKind == "endpoint-start" ||
+        visualKind == "endpoint-end"
 
 /** "45 s", "3 min". */
 internal fun fmtDuration(s: Int): String = if (s < 60) "$s s" else "${(s + 30) / 60} min"
