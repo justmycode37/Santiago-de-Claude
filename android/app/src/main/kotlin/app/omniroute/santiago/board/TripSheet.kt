@@ -1,12 +1,26 @@
 package app.omniroute.santiago.board
 
-import app.omniroute.santiago.kante.EngineClock
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,17 +34,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.DirectionsTransit
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,9 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -55,8 +64,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.tr
+import kante.v1.Mode
 import kante.v1.OnboardRef
 import kante.v1.Quay
 import kante.v1.QuayAccess
@@ -65,13 +79,15 @@ import kante.v1.TripRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.lifecycle.compose.LocalLifecycleOwner
+
+private enum class TripBodyPhase { LOADING, ERROR, CONTENT }
 
 /**
  * Bounded bottom-sheet trip detail view for [request], with live 30 s updates, smooth 5 s vehicle
  * position progression, train formation (class/sector coaches + wheelchair & split-train support),
  * occupancy forecasts, interactive stop timeline, and "Already on board" routing handoff.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TripSheet(
     client: KanteClient,
@@ -96,6 +112,7 @@ fun TripSheet(
     val currentOnCoaches by rememberUpdatedState(onCoaches)
     val currentOnLoaded by rememberUpdatedState(onLoaded)
     val palette = rememberBoardPalette()
+    val reducedMotion = rememberBoardReducedMotion()
     val requestKey = remember(request) {
         "${request.id}|${request.date}|${if (request.hasT()) request.t else ""}"
     }
@@ -258,7 +275,9 @@ fun TripSheet(
             nowMs - uiState.lastLoadedMs!! > TRIP_STALE_MS)
 
     val line = trip?.takeIf { it.hasLine() }?.line
-    val lineColor = badgeStyleFor(line, trip?.headsign.orEmpty()).container
+    val lineColor = remember(line, trip?.headsign, palette.isDark) {
+        boardLineStrokeColor(line, trip?.headsign.orEmpty(), palette.isDark)
+    }
     val tripWord = tr("Trip")
     val headerTitle = when {
         trip != null && trip.headsign.isNotBlank() -> trip.headsign
@@ -277,8 +296,14 @@ fun TripSheet(
         }
     }
 
+    val bodyPhase = when {
+        uiState.isLoading && trip == null -> TripBodyPhase.LOADING
+        uiState.error != null && trip == null -> TripBodyPhase.ERROR
+        else -> TripBodyPhase.CONTENT
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
-        // Compact sheet header (no full-screen TopAppBar)
+        // Compact sheet header with large web .kj .badge.lg line badge
         CompactSheetHeader(
             title = headerTitle,
             subtitle = headerSubtitle,
@@ -287,6 +312,8 @@ fun TripSheet(
                     line = line,
                     headsign = trip?.headsign.orEmpty(),
                     fallbackNumber = trip?.takeIf { it.hasNumber() }?.number,
+                    large = true,
+                    showModeIcon = true,
                 )
             },
             isRefreshing = uiState.isRefreshing,
@@ -294,201 +321,235 @@ fun TripSheet(
             onClose = onClose,
         )
 
-        if (isStale && trip != null && uiState.lastLoadedMs != null) {
-            StaleNoticeBanner(
-                message = "${tr("Last live update")} ${formatSwissTimeMs(EngineClock.fromPhone(uiState.lastLoadedMs!!))}",
-                onRetry = { refreshTrigger++ },
-            )
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-        when {
-            uiState.isLoading && trip == null -> {
-                SheetLoadingState(message = tr("Loading trip…"))
-            }
-            uiState.error != null && trip == null -> {
-                SheetErrorState(
-                    message = tr(uiState.error!!),
+        BoardExpandVisibility(visible = isStale && trip != null && uiState.lastLoadedMs != null) {
+            val loadedAt = uiState.lastLoadedMs
+            if (loadedAt != null) {
+                StaleNoticeBanner(
+                    message = "${tr("Last live update")} ${formatSwissTimeMs(EngineClock.fromPhone(loadedAt))}",
                     onRetry = { refreshTrigger++ },
                 )
             }
-            trip != null -> {
-                val selectedStop = stopItems.firstOrNull { it.seq == uiState.selectedFormationSeq }
-                    ?: stopItems.firstOrNull { !it.skipped }
-                val stopFormationView = remember(selectedStop, uiState.formationState, stopItems) {
-                    val destUic = stopItems.lastOrNull { !it.skipped }?.uic
-                    stopFormationFor(
-                        state = uiState.formationState,
-                        uic = selectedStop?.uic,
-                        fallbackSectors = selectedStop?.sectors,
-                        toUic = destUic?.takeIf { it != selectedStop?.uic },
-                        arriving = selectedStop?.isDestination == true,
+        }
+
+        HorizontalDivider(color = palette.hair)
+
+        AnimatedContent(
+            targetState = bodyPhase,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false),
+            transitionSpec = {
+                if (reducedMotion) {
+                    ContentTransform(EnterTransition.None, ExitTransition.None)
+                } else {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                }
+            },
+            label = "tripBodyPhase",
+        ) { phase ->
+            when (phase) {
+                TripBodyPhase.LOADING -> {
+                    SheetLoadingState(message = tr("Loading trip…"))
+                }
+                TripBodyPhase.ERROR -> {
+                    SheetErrorState(
+                        message = tr(uiState.error ?: "Trip could not be loaded."),
+                        onRetry = { refreshTrigger++ },
                     )
                 }
-                val boardingCoaches = remember(stopFormationView, selectedStop, uiState.selectedTravelClass, uiState.wheelchairRequired) {
-                    if (!isRail || selectedStop == null) {
-                        null
-                    } else {
-                        boardingCoachesOf(
-                            view = stopFormationView,
-                            stationUic = selectedStop.uic,
-                            platformLabel = selectedStop.platformLabel,
-                            travelClass = uiState.selectedTravelClass,
-                            wheelchair = uiState.wheelchairRequired,
-                        )
-                    }
-                }
-                LaunchedEffect(boardingCoaches) { currentOnCoaches?.invoke(boardingCoaches) }
-                // how full, where the engine has no forecast at this stop: the public station board (crowdAt)
-                val engineOccupancyHere = selectedStop?.occupancy
-                LaunchedEffect(selectedStop?.seq, isRail, engineOccupancyHere == null, publicSource) {
-                    val stop = selectedStop ?: return@LaunchedEffect
-                    val uic = stop.uic ?: return@LaunchedEffect
-                    val dep = stop.depSec ?: return@LaunchedEffect
-                    if (!isRail || engineOccupancyHere != null || publicSource == null || trip.cancelled) return@LaunchedEffect
-                    if (publicCrowd?.first == stop.seq) return@LaunchedEffect
-                    val got = loadStationboardOccupancy(
-                        publicSource = publicSource,
-                        uic = uic,
-                        depSec = dep,
-                        trainNumber = if (trip.hasNumber()) trip.number else null,
-                        lineLabel = if (trip.hasLine()) formatLineLabel(trip.line).replace(" ", "") else null,
-                        platformRef = stop.platformLabel,
-                    )
-                    if (got != null) publicCrowd = stop.seq to got
-                }
-                val selectableFormationStops = remember(stopItems) {
-                    stopItems.filter { it.hasFormationAtStop && !it.skipped }
-                }
-                val selectedOccupancy = remember(trip, selectedStop, publicCrowd) {
-                    selectedStop?.occupancy
-                        ?: publicCrowd?.takeIf { it.first == selectedStop?.seq }?.second
-                        ?: occupancyForStop(trip, selectedStop?.seq)
-                }
-                val showBoardAction = canBoardTrip(trip, advancedPos, nowSec)
-                val nextBoardCall = remember(trip, advancedPos, nowSec) {
-                    onboardNextCall(trip, advancedPos, nowSec)
-                }
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp),
-                ) {
-                    // Live status, cancellation, extra journey, and headway card
-                    if (statusSummary != null) {
-                        item(key = "trip_status") {
-                            TripStatusSection(
-                                trip = trip,
-                                summary = statusSummary,
-                                palette = palette,
+                TripBodyPhase.CONTENT -> {
+                    if (trip != null) {
+                        val selectedStop = stopItems.firstOrNull { it.seq == uiState.selectedFormationSeq }
+                            ?: stopItems.firstOrNull { !it.skipped }
+                        val stopFormationView = remember(selectedStop, uiState.formationState, stopItems) {
+                            val destUic = stopItems.lastOrNull { !it.skipped }?.uic
+                            stopFormationFor(
+                                state = uiState.formationState,
+                                uic = selectedStop?.uic,
+                                fallbackSectors = selectedStop?.sectors,
+                                toUic = destUic?.takeIf { it != selectedStop?.uic },
+                                arriving = selectedStop?.isDestination == true,
                             )
                         }
-                    }
-
-                    if (onFollowVehicle != null && !trip.cancelled && !isTripEnded(trip, advancedPos)) {
-                        item(key = "follow_vehicle") {
-                            androidx.compose.material3.AssistChip(
-                                onClick = { onFollowVehicle(trip) },
-                                label = { Text(tr("Follow vehicle")) },
-                                leadingIcon = { Icon(Icons.Rounded.DirectionsTransit, contentDescription = null) },
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
-                        }
-                    }
-
-                    // "Already on board?" action
-                    if (showBoardAction) {
-                        item(key = "already_on_board") {
-                            AlreadyOnBoardCard(
-                                nextStopName = nextBoardCall?.takeIf { it.hasQuay() }?.quay?.stationName,
-                                onClick = {
-                                    onRide(buildOnboardRef(trip, advancedPos, nowSec))
-                                },
-                            )
-                        }
-                    }
-
-                    // Train formation & occupancy card (for rail trips, or occupancy card if non-rail has crowding)
-                    if (isRail) {
-                        item(key = "train_formation") {
-                            TrainFormationCard(
-                                formationState = uiState.formationState,
-                                stopView = stopFormationView,
-                                selectedStopName = selectedStop?.stationName,
-                                selectableStops = selectableFormationStops,
-                                selectedStopSeq = selectedStop?.seq,
-                                onSelectStop = { seq -> uiState = uiState.copy(selectedFormationSeq = seq) },
-                                occupancy = selectedOccupancy,
-                                selectedClass = uiState.selectedTravelClass,
-                                wheelchairRequired = uiState.wheelchairRequired,
-                                onSelectClass = { cls -> uiState = uiState.copy(selectedTravelClass = cls) },
-                                onToggleWheelchair = {
-                                    uiState = uiState.copy(wheelchairRequired = !uiState.wheelchairRequired)
-                                },
-                                onRetry = { formationRetryTrigger++ },
-                            )
-                        }
-                        val platformQuay = selectedStop?.quay
-                        if (onStation3D != null && platformQuay != null) {
-                            item(key = "platform_3d") {
-                                androidx.compose.material3.AssistChip(
-                                    onClick = { onStation3D(platformQuay, boardingCoaches) },
-                                    label = { Text(tr("Platform in 3D")) },
-                                    modifier = Modifier.padding(horizontal = 16.dp),
+                        val boardingCoaches = remember(stopFormationView, selectedStop, uiState.selectedTravelClass, uiState.wheelchairRequired) {
+                            if (!isRail || selectedStop == null) {
+                                null
+                            } else {
+                                boardingCoachesOf(
+                                    view = stopFormationView,
+                                    stationUic = selectedStop.uic,
+                                    platformLabel = selectedStop.platformLabel,
+                                    travelClass = uiState.selectedTravelClass,
+                                    wheelchair = uiState.wheelchairRequired,
                                 )
                             }
                         }
-                    } else if (hasOccupancyData(selectedOccupancy) && selectedOccupancy != null) {
-                        item(key = "non_rail_occupancy") {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = tr("Expected crowding"),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        // the meter's own description starts with this heading
-                                        modifier = Modifier.clearAndSetSemantics {},
+                        LaunchedEffect(boardingCoaches) { currentOnCoaches?.invoke(boardingCoaches) }
+                        // how full, where the engine has no forecast at this stop: the public station board (crowdAt)
+                        val engineOccupancyHere = selectedStop?.occupancy
+                        LaunchedEffect(selectedStop?.seq, isRail, engineOccupancyHere == null, publicSource) {
+                            val stop = selectedStop ?: return@LaunchedEffect
+                            val uic = stop.uic ?: return@LaunchedEffect
+                            val dep = stop.depSec ?: return@LaunchedEffect
+                            if (!isRail || engineOccupancyHere != null || publicSource == null || trip.cancelled) return@LaunchedEffect
+                            if (publicCrowd?.first == stop.seq) return@LaunchedEffect
+                            val got = loadStationboardOccupancy(
+                                publicSource = publicSource,
+                                uic = uic,
+                                depSec = dep,
+                                trainNumber = if (trip.hasNumber()) trip.number else null,
+                                lineLabel = if (trip.hasLine()) formatLineLabel(trip.line).replace(" ", "") else null,
+                                platformRef = stop.platformLabel,
+                            )
+                            if (got != null) publicCrowd = stop.seq to got
+                        }
+                        val selectableFormationStops = remember(stopItems) {
+                            stopItems.filter { it.hasFormationAtStop && !it.skipped }
+                        }
+                        val selectedOccupancy = remember(trip, selectedStop, publicCrowd) {
+                            selectedStop?.occupancy
+                                ?: publicCrowd?.takeIf { it.first == selectedStop?.seq }?.second
+                                ?: occupancyForStop(trip, selectedStop?.seq)
+                        }
+                        val showBoardAction = canBoardTrip(trip, advancedPos, nowSec)
+                        val nextBoardCall = remember(trip, advancedPos, nowSec) {
+                            onboardNextCall(trip, advancedPos, nowSec)
+                        }
+                        val canFollow = onFollowVehicle != null && !trip.cancelled && !isTripEnded(trip, advancedPos)
+                        val platformQuay = selectedStop?.quay
+                        val canShow3D = isRail && onStation3D != null && platformQuay != null
+
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp),
+                        ) {
+                            // Live status, cancellation, extra journey, and headway card
+                            if (statusSummary != null) {
+                                item(key = "trip_status") {
+                                    TripStatusSection(
+                                        trip = trip,
+                                        summary = statusSummary,
+                                        palette = palette,
                                     )
-                                    OccupancyMeter(occupancy = selectedOccupancy)
                                 }
                             }
+
+                            // Action pills row: Follow vehicle + Platform in 3D
+                            if (canFollow || canShow3D) {
+                                item(key = "trip_actions") {
+                                    FlowRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        if (canFollow) {
+                                            BoardActionPill(
+                                                label = tr("Follow vehicle"),
+                                                onClick = { onFollowVehicle?.invoke(trip) },
+                                                style = BoardPillStyle.TONAL,
+                                                icon = modeIconVector(line?.mode),
+                                            )
+                                        }
+                                        if (canShow3D && platformQuay != null) {
+                                            BoardActionPill(
+                                                label = tr("Platform in 3D"),
+                                                onClick = { onStation3D?.invoke(platformQuay, boardingCoaches) },
+                                                style = BoardPillStyle.PRIMARY,
+                                                icon = BoardIcons.Cube,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // "Already on board?" action card matching .kj .obcard + .pill-btn.start
+                            if (showBoardAction) {
+                                item(key = "already_on_board") {
+                                    AlreadyOnBoardCard(
+                                        mode = line?.mode,
+                                        nextStopName = nextBoardCall?.takeIf { it.hasQuay() }?.quay?.stationName,
+                                        onClick = {
+                                            onRide(buildOnboardRef(trip, advancedPos, nowSec))
+                                        },
+                                    )
+                                }
+                            }
+
+                            // Train formation & occupancy card (for rail trips, or occupancy card if non-rail has crowding)
+                            if (isRail) {
+                                item(key = "train_formation") {
+                                    TrainFormationCard(
+                                        formationState = uiState.formationState,
+                                        stopView = stopFormationView,
+                                        selectedStopName = selectedStop?.stationName,
+                                        selectableStops = selectableFormationStops,
+                                        selectedStopSeq = selectedStop?.seq,
+                                        onSelectStop = { seq -> uiState = uiState.copy(selectedFormationSeq = seq) },
+                                        occupancy = selectedOccupancy,
+                                        selectedClass = uiState.selectedTravelClass,
+                                        wheelchairRequired = uiState.wheelchairRequired,
+                                        onSelectClass = { cls -> uiState = uiState.copy(selectedTravelClass = cls) },
+                                        onToggleWheelchair = {
+                                            uiState = uiState.copy(wheelchairRequired = !uiState.wheelchairRequired)
+                                        },
+                                        onRetry = { formationRetryTrigger++ },
+                                    )
+                                }
+                            } else if (hasOccupancyData(selectedOccupancy) && selectedOccupancy != null) {
+                                item(key = "non_rail_occupancy") {
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = palette.card,
+                                        border = BorderStroke(1.dp, palette.line),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = tr("Expected crowding"),
+                                                fontSize = 12.sp,
+                                                lineHeight = 16.sp,
+                                                color = palette.ink2,
+                                                // the meter's own description starts with this heading
+                                                modifier = Modifier.clearAndSetSemantics {},
+                                            )
+                                            OccupancyMeter(occupancy = selectedOccupancy)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Stop timeline heading
+                            item(key = "stops_heading") {
+                                Text(
+                                    text = "${tr("Stops")} (${stopItems.size})",
+                                    fontSize = 13.sp,
+                                    lineHeight = 17.sp,
+                                    color = palette.ink2,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                                )
+                            }
+
+                            // Interactive Swiss transit stop timeline
+                            items(stopItems, key = { "stop:${it.seq}" }) { item ->
+                                TripStopRow(
+                                    item = item,
+                                    lineColor = lineColor,
+                                    isSelectedForFormation = isRail && item.seq == selectedStop?.seq && item.hasFormationAtStop,
+                                    onClick = {
+                                        item.quay?.let(onStation)
+                                    },
+                                )
+                            }
                         }
-                    }
-
-                    // Stop timeline heading
-                    item(key = "stops_heading") {
-                        Text(
-                            text = "${tr("Stops")} (${stopItems.size})",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
-                        )
-                    }
-
-                    // Interactive stop list
-                    items(stopItems, key = { "stop:${it.seq}" }) { item ->
-                        TripStopRow(
-                            item = item,
-                            lineColor = lineColor,
-                            isSelectedForFormation = isRail && item.seq == selectedStop?.seq && item.hasFormationAtStop,
-                            onClick = {
-                                item.quay?.let(onStation)
-                            },
-                        )
                     }
                 }
             }
@@ -496,6 +557,7 @@ fun TripSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TripStatusSection(
     trip: Trip,
@@ -528,24 +590,30 @@ private fun TripStatusSection(
         }
     }
 
-    val liveNotes = mutableListOf<String>()
-    when {
-        summary.isStaleFeed -> liveNotes.add(tr("Live updates paused"))
-        summary.isTimetableOnly -> liveNotes.add(tr("Timetable only"))
-        summary.isLive -> liveNotes.add(tr("Live times"))
+    val liveTags = buildList {
+        when {
+            summary.isStaleFeed -> add(tr("Live updates paused") to BoardTagStyle.WARN)
+            summary.isTimetableOnly -> add(tr("Timetable only") to BoardTagStyle.NEUTRAL)
+            summary.isLive -> add(tr("Live times") to BoardTagStyle.OK)
+        }
+        if (summary.inaccurate) add(tr("Times may vary") to BoardTagStyle.WARN)
+        if (summary.congestion) add(tr("Traffic delays") to BoardTagStyle.WARN)
     }
-    if (summary.inaccurate) liveNotes.add(tr("Times may vary"))
-    if (summary.congestion) liveNotes.add(tr("Traffic delays"))
 
     val containerColor = when {
         summary.kind == TripStatusKind.CANCELLED -> palette.alertContainer
         summary.isStaleFeed -> palette.warnContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
+        else -> palette.card
     }
     val contentColor = when {
         summary.kind == TripStatusKind.CANCELLED -> palette.alert
-        summary.isStaleFeed -> palette.warn
-        else -> MaterialTheme.colorScheme.onSurface
+        summary.isStaleFeed -> palette.warnTextOnTint
+        else -> palette.ink
+    }
+    val borderColor = when {
+        summary.kind == TripStatusKind.CANCELLED -> palette.alert.copy(alpha = 0.28f)
+        summary.isStaleFeed -> palette.warn.copy(alpha = 0.3f)
+        else -> palette.line
     }
 
     Column(
@@ -554,17 +622,18 @@ private fun TripStatusSection(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (statusText.isNotEmpty() || liveNotes.isNotEmpty()) {
+        if (statusText.isNotEmpty() || liveTags.isNotEmpty()) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = containerColor,
                 contentColor = contentColor,
+                border = BorderStroke(1.dp, borderColor),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (statusText.isNotEmpty()) {
                         Row(
@@ -573,35 +642,35 @@ private fun TripStatusSection(
                         ) {
                             when {
                                 summary.kind == TripStatusKind.CANCELLED -> Icon(
-                                    imageVector = Icons.Rounded.Warning,
+                                    imageVector = BoardIcons.Alert,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
                                 )
-                                summary.isLive -> LiveDot(live = true)
+                                summary.isLive -> LiveDot(live = true, pulse = true)
                                 else -> Icon(
-                                    imageVector = Icons.Rounded.Schedule,
+                                    imageVector = BoardIcons.Clock,
                                     contentDescription = null,
                                     modifier = Modifier.size(15.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = palette.ink2,
                                 )
                             }
                             Text(
                                 text = statusText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (summary.kind == TripStatusKind.CANCELLED) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 14.sp,
+                                lineHeight = 19.sp,
+                                fontWeight = if (summary.kind == TripStatusKind.CANCELLED) FontWeight.Bold else FontWeight.SemiBold,
                             )
                         }
                     }
-                    if (liveNotes.isNotEmpty()) {
-                        Text(
-                            text = liveNotes.joinToString(" · "),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (summary.kind == TripStatusKind.CANCELLED) {
-                                palette.alert
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
+                    if (liveTags.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            for ((label, tagStyle) in liveTags) {
+                                BoardTag(text = label, style = tagStyle)
+                            }
+                        }
                     }
                 }
             }
@@ -614,15 +683,17 @@ private fun TripStatusSection(
                 modifier = Modifier.padding(horizontal = 4.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Info,
+                    imageVector = BoardIcons.Info,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = palette.warnTextOnTint,
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
                     text = tr("Extra journey, not in the timetable"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.warnTextOnTint,
                 )
             }
         }
@@ -631,26 +702,30 @@ private fun TripStatusSection(
             val mins = (trip.headwayS / 60).coerceAtLeast(1)
             Text(
                 text = "${tr("Runs about every")} $mins ${tr("min")}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = palette.ink2,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
     }
 }
 
+/** Matches `.kj .obcard` + `.kj .pill-btn.start` (Santiago Sun primary CTA). */
 @Composable
 private fun AlreadyOnBoardCard(
+    mode: Mode?,
     nextStopName: String?,
     onClick: () -> Unit,
 ) {
+    val palette = rememberBoardPalette()
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        shape = RoundedCornerShape(16.dp),
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.line),
     ) {
         Row(
             modifier = Modifier
@@ -659,36 +734,53 @@ private fun AlreadyOnBoardCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.DirectionsTransit,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(palette.tonal),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = modeIconVector(mode),
+                    contentDescription = null,
+                    tint = palette.ink,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = tr("Already on board?"),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.5.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.ink,
                 )
                 if (!nextStopName.isNullOrBlank()) {
                     Text(
                         text = "${tr("Next stop:")} $nextStopName",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        color = palette.ink2,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Button(onClick = onClick) {
-                Text(text = tr("On board"))
-            }
+            BoardActionPill(
+                label = tr("On board"),
+                onClick = onClick,
+                style = BoardPillStyle.BRAND,
+            )
         }
     }
 }
 
+/**
+ * Interactive Swiss transit stop timeline row matching `.kj .tl-row` & `.tl-rail.ride`
+ * (`index.html:1333-1390`): bold `14dp` line-colored rail with pill-rounded ends, white stop dots,
+ * animated live vehicle marker, tabular times, and single-node spoken accessibility semantics.
+ */
 @Composable
 internal fun TripStopRow(
     item: TripStopItem,
@@ -697,6 +789,7 @@ internal fun TripStopRow(
     onClick: () -> Unit,
 ) {
     val palette = rememberBoardPalette()
+    val reducedMotion = rememberBoardReducedMotion()
     val dimAlpha = when {
         item.skipped -> 0.48f
         item.isPassed && !item.isCurrent -> 0.58f
@@ -715,14 +808,30 @@ internal fun TripStopRow(
     val onRequestWord = tr("On request")
     val stopA11y = stopDescription(rememberBoardWords(), item, arrStr, depStr)
 
-    val surfaceColor = when {
-        item.isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-        isSelectedForFormation -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.22f)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+
+    val targetSurfaceColor = when {
+        pressed && item.quay != null -> palette.tonal
+        item.isCurrent -> palette.brandTint
+        isSelectedForFormation -> palette.okContainer.copy(alpha = 0.72f)
         else -> Color.Transparent
     }
-    val railColorPassed = MaterialTheme.colorScheme.outlineVariant
-    val activeHalo = MaterialTheme.colorScheme.primary
-    val surfaceBg = MaterialTheme.colorScheme.surface
+    val surfaceColor by animateColorAsState(
+        targetValue = targetSurfaceColor,
+        animationSpec = SantiagoMotion.easeTween(160, reducedMotion),
+        label = "stopRowBg",
+    )
+    val animatedFrac by animateFloatAsState(
+        targetValue = item.vehicleBetweenFrac.coerceIn(0.24f, 0.85f),
+        animationSpec = SantiagoMotion.easeTween(360, reducedMotion),
+        label = "vehicleBetweenFrac",
+    )
+
+    val railPassedColor = palette.tonal2
+    val liveBlue = palette.you
+    val dotFill = Color.White
+    val passedDotFill = palette.surface
 
     Surface(color = surfaceColor) {
         Row(
@@ -730,13 +839,19 @@ internal fun TripStopRow(
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
                 .defaultMinSize(minHeight = 52.dp)
-                .clickable(enabled = item.quay != null, role = Role.Button, onClick = onClick)
+                .clickable(
+                    enabled = item.quay != null,
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
                 .padding(horizontal = 16.dp)
                 // one node per stop: times, platform chip, wheelchair badge and crowding are all in stopA11y
                 .clearAndSetSemantics { contentDescription = stopA11y },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Times column
+            // Times column (tabular numerals)
             Column(
                 modifier = Modifier
                     .width(56.dp)
@@ -747,123 +862,158 @@ internal fun TripStopRow(
                 if (showBothTimes) {
                     Text(
                         text = arrStr!!,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (item.arrDelayMin > 0) palette.alert else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
+                        color = if (item.arrDelayMin > 0) palette.alert else palette.ink2,
                         textDecoration = if (item.skipped) TextDecoration.LineThrough else TextDecoration.None,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     )
                     Text(
                         text = depStr!!,
-                        style = MaterialTheme.typography.labelMedium,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (item.depDelayMin > 0) palette.alert else MaterialTheme.colorScheme.onSurface,
+                        color = if (item.depDelayMin > 0) palette.alert else palette.ink,
                         textDecoration = if (item.skipped) TextDecoration.LineThrough else TextDecoration.None,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     )
                 } else if (primaryTime.isNotEmpty()) {
                     Text(
                         text = primaryTime,
-                        style = MaterialTheme.typography.labelMedium,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
                         fontWeight = if (item.isOrigin || item.isDestination || item.isCurrent || item.isNext) {
                             FontWeight.Bold
                         } else {
                             FontWeight.Medium
                         },
-                        color = if (primaryDelay > 0) palette.alert else MaterialTheme.colorScheme.onSurface,
+                        color = if (primaryDelay > 0) palette.alert else palette.ink,
                         textDecoration = if (item.skipped) TextDecoration.LineThrough else TextDecoration.None,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     )
                     if (primaryDelay > 0 && primaryAimed != null && primaryAimed != primaryTime) {
                         Text(
                             text = primaryAimed,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            color = palette.ink3,
                             textDecoration = TextDecoration.LineThrough,
+                            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                         )
                     }
                 }
                 if (primaryDelay > 0 && !item.skipped) {
                     Text(
                         text = "+$primaryDelay",
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.alert,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     )
                 }
             }
 
-            // Vertical transit timeline rail & live vehicle indicator
+            // Bold Swiss transit rail (.tl-rail.ride) & live vehicle position indicator
             Canvas(
                 modifier = Modifier
-                    .width(28.dp)
+                    .width(30.dp)
                     .fillMaxHeight(),
             ) {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
-                val stroke = 3.5.dp.toPx()
+                val railW = 12.dp.toPx()
+                val capR = railW / 2f
+                val railLeft = cx - capR
+
+                val topColor = if (item.isPassed || item.isCurrent) railPassedColor else lineColor
+                val bottomColor = if (item.isPassed && !item.vehicleBetweenAfter) railPassedColor else lineColor
 
                 if (!item.isOrigin) {
-                    val topColor = if (item.isPassed && !item.isCurrent) railColorPassed else lineColor
-                    drawLine(
+                    drawRect(
                         color = topColor,
-                        start = Offset(cx, 0f),
-                        end = Offset(cx, cy),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Butt,
+                        topLeft = Offset(railLeft, 0f),
+                        size = Size(railW, cy),
                     )
                 }
                 if (!item.isDestination) {
-                    val bottomColor = if (item.isPassed && !item.vehicleBetweenAfter) railColorPassed else lineColor
-                    drawLine(
-                        color = bottomColor,
-                        start = Offset(cx, cy),
-                        end = Offset(cx, size.height),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Butt,
+                    if (item.vehicleBetweenAfter) {
+                        val segY = cy + (size.height - cy) * animatedFrac
+                        drawRect(
+                            color = railPassedColor,
+                            topLeft = Offset(railLeft, cy),
+                            size = Size(railW, (segY - cy).coerceAtLeast(0f)),
+                        )
+                        drawRect(
+                            color = lineColor,
+                            topLeft = Offset(railLeft, segY),
+                            size = Size(railW, (size.height - segY).coerceAtLeast(0f)),
+                        )
+                    } else {
+                        drawRect(
+                            color = bottomColor,
+                            topLeft = Offset(railLeft, cy),
+                            size = Size(railW, size.height - cy),
+                        )
+                    }
+                }
+                // Rounded rail caps at origin / destination (and single-stop trips)
+                if (item.isOrigin || item.isDestination) {
+                    val capColor = when {
+                        item.isOrigin && item.vehicleBetweenAfter -> railPassedColor
+                        item.isOrigin -> bottomColor
+                        else -> topColor
+                    }
+                    drawCircle(
+                        color = capColor,
+                        radius = capR,
+                        center = Offset(cx, cy),
                     )
                 }
 
-                // Stop node dot
-                val dotRadius = when {
-                    item.isCurrent -> 6.5.dp.toPx()
-                    item.isOrigin || item.isDestination -> 5.5.dp.toPx()
-                    else -> 4.dp.toPx()
-                }
+                // Stop node dot (.tl-enddot / .tl-stopdot / live .route-now)
                 if (item.isCurrent) {
                     drawCircle(
-                        color = activeHalo.copy(alpha = 0.28f),
-                        radius = 10.5.dp.toPx(),
+                        color = liveBlue.copy(alpha = 0.25f),
+                        radius = 12.dp.toPx(),
                         center = Offset(cx, cy),
                     )
                     drawCircle(
-                        color = activeHalo,
-                        radius = dotRadius,
+                        color = Color.White,
+                        radius = 7.dp.toPx(),
+                        center = Offset(cx, cy),
+                    )
+                    drawCircle(
+                        color = liveBlue,
+                        radius = 5.dp.toPx(),
                         center = Offset(cx, cy),
                     )
                 } else {
-                    val ringColor = if (item.isPassed) railColorPassed else lineColor
+                    val innerRadius = if (item.isOrigin || item.isDestination) 4.dp.toPx() else 2.6.dp.toPx()
+                    val innerColor = if (item.isPassed) passedDotFill else dotFill
                     drawCircle(
-                        color = ringColor,
-                        radius = dotRadius,
+                        color = innerColor,
+                        radius = innerRadius,
                         center = Offset(cx, cy),
                     )
-                    if (!item.isOrigin && !item.isDestination) {
-                        drawCircle(
-                            color = surfaceBg,
-                            radius = (dotRadius - 1.8.dp.toPx()).coerceAtLeast(1.dp.toPx()),
-                            center = Offset(cx, cy),
-                        )
-                    }
                 }
 
                 // Live vehicle dot positioned along segment after this stop when in transit
                 if (item.vehicleBetweenAfter && !item.isDestination) {
-                    val segY = cy + (size.height - cy) * item.vehicleBetweenFrac.coerceIn(0.25f, 0.85f)
+                    val segY = cy + (size.height - cy) * animatedFrac
                     drawCircle(
-                        color = activeHalo.copy(alpha = 0.30f),
-                        radius = 8.dp.toPx(),
+                        color = liveBlue.copy(alpha = 0.28f),
+                        radius = 9.dp.toPx(),
                         center = Offset(cx, segY),
                     )
                     drawCircle(
-                        color = activeHalo,
-                        radius = 4.5.dp.toPx(),
+                        color = Color.White,
+                        radius = 5.5.dp.toPx(),
+                        center = Offset(cx, segY),
+                    )
+                    drawCircle(
+                        color = liveBlue,
+                        radius = 3.8.dp.toPx(),
                         center = Offset(cx, segY),
                     )
                 }
@@ -879,13 +1029,14 @@ internal fun TripStopRow(
             ) {
                 Text(
                     text = item.stationName,
-                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = if (item.isOrigin || item.isDestination || item.isCurrent) 15.sp else 14.5.sp,
+                    lineHeight = 19.sp,
                     fontWeight = if (item.isOrigin || item.isDestination || item.isCurrent || item.isNext) {
-                        FontWeight.SemiBold
+                        FontWeight.Bold
                     } else {
                         FontWeight.Normal
                     },
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = palette.ink,
                     textDecoration = if (item.skipped) TextDecoration.LineThrough else TextDecoration.None,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -898,8 +1049,10 @@ internal fun TripStopRow(
                 if (metaLine.isNotEmpty()) {
                     Text(
                         text = metaLine,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (item.skipped) palette.alert else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = if (item.skipped) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (item.skipped) palette.alert else palette.ink2,
                     )
                 }
 
@@ -929,11 +1082,11 @@ internal fun TripStopRow(
                 )
             }
             if (item.quay != null) {
-                Spacer(modifier = Modifier.width(2.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    imageVector = BoardIcons.Right,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    tint = palette.ink3,
                     modifier = Modifier.size(16.dp),
                 )
             }

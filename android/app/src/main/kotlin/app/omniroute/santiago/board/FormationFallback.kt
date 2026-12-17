@@ -460,6 +460,10 @@ data class BoardingCoach(
     val wheelchair: Boolean,
     val bike: Boolean,
     val closed: Boolean,
+    val kind: CoachKind = CoachKind.COACH,
+    val lengthM: Float = 0f,
+    val declassed: Boolean = false,
+    val family: Boolean = false,
 )
 
 internal fun boardingCoachesOf(
@@ -477,7 +481,8 @@ internal fun boardingCoachesOf(
         sectors = view.sectors,
         pickSectors = picks.flatMap { list[it].sectors }.distinct().sorted(),
         coaches = list.mapIndexed { i, c ->
-            BoardingCoach(c.number, c.travelClass, c.sectors, i in picks, c.wheelchair, c.bike, c.closed)
+            BoardingCoach(c.number, c.travelClass, c.sectors, i in picks, c.wheelchair, c.bike, c.closed,
+                c.kind, c.lengthM, c.declassed, c.family)
         },
         unplaced = view.coaches == null && view.unplacedCoaches != null,
     )

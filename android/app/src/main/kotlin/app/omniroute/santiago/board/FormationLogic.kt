@@ -7,7 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-internal enum class CoachKind {
+enum class CoachKind {
     COACH,
     LOCO,
     RESTAURANT,

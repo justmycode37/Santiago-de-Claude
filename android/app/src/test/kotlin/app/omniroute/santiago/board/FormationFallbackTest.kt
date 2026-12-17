@@ -277,6 +277,10 @@ class FormationFallbackTest {
         val info = boardingCoachesOf(view, "8507000", "7", travelClass = 2, wheelchair = false)
         assertEquals(listOf("C", "D"), info.pickSectors)
         assertEquals(listOf(false, false, true, true, false), info.coaches.map { it.recommended })
+        assertEquals(CoachKind.RESTAURANT, info.coaches[1].kind)
+        assertTrue(info.coaches[3].family)
+        assertEquals(CoachKind.LOCO, info.coaches.last().kind)
+        assertEquals(18.5f, info.coaches.last().lengthM)
         assertFalse(info.unplaced)
         assertEquals("7", info.platformLabel)
 
