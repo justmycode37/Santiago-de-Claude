@@ -1,86 +1,49 @@
-//! kante-elevation — the slopes of the walking network ([`kante_core::Slopes`]) from a terrain
-//! model. The model of what a slope costs is in `kante_core::slope`.
+//! Slopes of the walking network (`kante_core::Slopes`) from a Swiss LV95 terrain model.
 //!
-//! # Which edges have a slope
-//!
-//! - **Out of doors on the ground** (footways, sidewalks, crossings, paths, pedestrian streets and
-//!   squares, roads; not indoors, not on another floor, not on a bridge or in a tunnel): heights evenly
-//!   along the edge, at most [`SAMPLE_M`] apart, their ends the heights of its two nodes, smoothed once ([1 2 1]) so
-//!   that a way drawn a metre beside its real place on a hillside does not climb and fall; grades are
-//!   clamped to ±[`MAX_GRADE`].
-//! - **Bridges and tunnels**: the terrain under a bridge (the river) and above a tunnel (the hill) is
-//!   not the way's height. Their nodes that touch no edge on the ground get heights interpolated
-//!   between the nodes that do (inverse distance along the bridge, so linear along a chain), and each
-//!   such edge climbs evenly between its two ends.
-//! - **Stairs out of doors**: the height between their two ends is climbed (at most their length, and
-//!   0.2 m a step when the steps are counted), in the direction the map says is up when it says so. Their
-//!   time is `STAIRS_FACTOR`'s; climbing them is route-choice effort (`STAIRS_EFFORT_PER_M`).
-//! - Everything else (corridors, platforms, lifts, escalators, ways inside or on other floors) is flat.
-
-pub mod dem;
-pub mod http;
-pub mod store;
+//! Ground outdoor edges are sampled every `SAMPLE_M` (1-2-1 smoothed, clamped to `±MAX_GRADE`),
+//! bridge/tunnel spans interpolate between ground anchors, outdoor stairs climb their end delta
+//! as effort (`STAIRS_EFFORT_PER_M`), and indoor/other-floor ways stay flat.
 
 use dem::{wgs84_to_lv95, Terrain};
 use kante_core::geo::polyline;
 use kante_core::*;
 use rayon::prelude::*;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-/// Spacing of the height samples along an edge (the terrain model's cell size).
 pub const SAMPLE_M: f32 = 10.0;
-/// Steeper is taken as a fault of the terrain model under the way, not the way.
 pub const MAX_GRADE: f32 = 0.35;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SlopeStats {
-    /// Edges on the ground, sampled along the terrain.
     pub ground: usize,
-    /// Bridge and tunnel edges, interpolated between their ends.
     pub spans: usize,
-    /// Of those, edges in a bridge or tunnel with no end on the ground (flat).
     pub spans_unanchored: usize,
     pub stairs: usize,
-    /// Nodes the terrain model has no height for (outside it).
     pub no_height: usize,
-    /// Segments steeper than [`MAX_GRADE`], clamped.
     pub clamped: usize,
-    /// Metres climbed over all ground edges, one way (a → b).
     pub climb_m: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Class {
-    Flat,
-    Ground,
-    Span,
-    Stairs,
-}
+enum Class { Flat, Ground, Span, Stairs }
 
 fn class_of(ed: &WalkEdge) -> Class {
-    let on_ground_level = ed.level_a == ed.level_b && (ed.level_a == LEVEL_NONE || ed.level_a == 0);
+    let on_ground = ed.level_a == ed.level_b && (ed.level_a == LEVEL_NONE || ed.level_a == 0);
     let outdoor = ed.flags & EF_INDOOR == 0;
     match ed.kind {
-        EdgeKind::Footway | EdgeKind::Sidewalk | EdgeKind::Crossing | EdgeKind::Path | EdgeKind::Pedestrian | EdgeKind::Road | EdgeKind::RoadBusy
-            if outdoor && on_ground_level =>
-        {
-            if ed.flags & (EF_BRIDGE | EF_TUNNEL) != 0 {
-                Class::Span
-            } else {
-                Class::Ground
-            }
+        EdgeKind::Footway | EdgeKind::Sidewalk | EdgeKind::Crossing | EdgeKind::Path
+        | EdgeKind::Pedestrian | EdgeKind::Road | EdgeKind::RoadBusy if outdoor && on_ground => {
+            if ed.flags & (EF_BRIDGE | EF_TUNNEL) != 0 { Class::Span } else { Class::Ground }
         }
-        EdgeKind::Steps if outdoor && ed.flags & (EF_BRIDGE | EF_TUNNEL) == 0 && ed.level_a == LEVEL_NONE && ed.level_b == LEVEL_NONE => Class::Stairs,
+        EdgeKind::Steps
+            if outdoor && ed.flags & (EF_BRIDGE | EF_TUNNEL) == 0
+                && ed.level_a == LEVEL_NONE && ed.level_b == LEVEL_NONE => Class::Stairs,
         _ => Class::Flat,
     }
 }
 
-/// Sums of one direction of an edge, in metres.
 #[derive(Default, Clone, Copy)]
-struct Acc {
-    time: f32,
-    effort: f32,
-    steep: f32,
-}
+struct Acc { time: f32, effort: f32, steep: f32 }
 
 impl Acc {
     fn add(&mut self, run: f32, g: f32) {
@@ -91,57 +54,44 @@ impl Acc {
 }
 
 #[inline]
-fn dm(x: f32) -> u16 {
-    (x * 10.0).round().clamp(0.0, 65_535.0) as u16
-}
+fn dm(x: f32) -> u16 { (x * 10.0).round().clamp(0.0, 65_535.0) as u16 }
 
 fn finish(fwd: Acc, back: Acc, up: f32, down: f32) -> EdgeSlope {
     EdgeSlope {
-        up_dm: dm(up),
-        down_dm: dm(down),
+        up_dm: dm(up), down_dm: dm(down),
         time_dm: [dm(fwd.time), dm(back.time)],
         effort_dm: [dm(fwd.effort), dm(back.effort)],
         steep_dm: [dm(fwd.steep), dm(back.steep)],
     }
 }
 
-/// Slopes along a height profile: `h[i]` every `run` metres.
 fn profile(h: &[f32], run: f32, clamped: &mut usize) -> EdgeSlope {
+    if run < 0.05 { return EdgeSlope::default(); }
     let (mut fwd, mut back, mut up, mut down) = (Acc::default(), Acc::default(), 0f32, 0f32);
-    let n = h.len();
-    if run < 0.05 {
-        return EdgeSlope::default();
-    }
-    for i in 0..n.saturating_sub(1) {
-        let mut g = (h[i + 1] - h[i]) / run;
+    for w in h.windows(2) {
+        let mut g = (w[1] - w[0]) / run;
         if g.abs() > MAX_GRADE {
             *clamped += 1;
             g = g.clamp(-MAX_GRADE, MAX_GRADE);
         }
         let dh = g * run;
-        if dh > 0.0 {
-            up += dh;
-        } else {
-            down -= dh;
-        }
+        if dh > 0.0 { up += dh; } else { down -= dh; }
         fwd.add(run, g);
         back.add(run, -g);
     }
     finish(fwd, back, up, down)
 }
 
-/// The slopes of every edge of `g`.
+/// Computes `EdgeSlope` for every edge of `g`.
 pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStats) {
     let mut st = SlopeStats::default();
     let classes: Vec<Class> = g.edges.iter().map(class_of).collect();
-    let n = g.nodes.len();
-
-    // ---- node heights: from the terrain where a node touches the ground, interpolated on bridges and in tunnels
     let pts: Vec<(f64, f64)> = g.nodes.par_iter().map(wgs84_to_lv95).collect();
     let mut hn = terrain.heights(&pts);
     drop(pts);
     st.no_height = hn.iter().filter(|h| !h.is_finite()).count();
-    let mut anchor = vec![false; n];
+
+    let mut anchor = vec![false; g.nodes.len()];
     for (e, ed) in g.edges.iter().enumerate() {
         if matches!(classes[e], Class::Ground | Class::Stairs) {
             anchor[ed.a as usize] = true;
@@ -150,21 +100,16 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
     }
     let span_ok = interpolate_spans(g, &classes, &anchor, &mut hn);
 
-    // ---- edges on the ground: sampled along their geometry
     let ground: Vec<u32> = (0..g.edges.len() as u32).filter(|&e| classes[e as usize] == Class::Ground).collect();
     st.ground = ground.len();
     let mut out = vec![EdgeSlope::default(); g.edges.len()];
-    let mut clamped = 0usize;
-    // in batches, so the sample points of the whole country are never held at once
     for chunk in ground.chunks(400_000) {
-        // per edge: (length, number of steps, offset of its interior samples)
-        let mut plan: Vec<(f32, usize, usize)> = Vec::with_capacity(chunk.len());
-        let mut sample_pts: Vec<(f64, f64)> = Vec::new();
+        let mut plan = Vec::with_capacity(chunk.len());
+        let mut sample_pts = Vec::new();
         for &e in chunk {
             let pts = g.edge_geom(e);
             let cum = polyline::cum_m(pts);
             let len = cum.last().copied().unwrap_or(0.0);
-            // evenly spaced, so that smoothing keeps an even grade even
             let steps = ((len / SAMPLE_M).ceil() as usize).max(1);
             plan.push((len, steps, sample_pts.len()));
             for k in 1..steps {
@@ -185,11 +130,9 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
                 h.push(ha);
                 for k in 1..steps {
                     let v = hs[off + k - 1];
-                    // a sample with no height: on the straight line between the ends
                     h.push(if v.is_finite() { v } else { ha + (hb - ha) * (k as f32 / steps as f32) });
                 }
                 h.push(hb);
-                // smooth the inside once; the ends stay the nodes' heights, so edges meet
                 if h.len() > 2 {
                     let raw = h.clone();
                     for k in 1..h.len() - 1 {
@@ -197,22 +140,16 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
                     }
                 }
                 let mut c = 0usize;
-                let s = profile(&h, len / steps as f32, &mut c);
-                (s, c)
+                (profile(&h, len / steps as f32, &mut c), c)
             })
             .collect();
         for (&e, (s, c)) in chunk.iter().zip(res) {
             out[e as usize] = s;
-            clamped += c;
+            st.clamped += c;
         }
     }
-    st.clamped = clamped;
 
-    // ---- bridges and tunnels: evenly between their ends; stairs: the height between their ends
     for (e, ed) in g.edges.iter().enumerate() {
-        if !matches!(classes[e], Class::Span | Class::Stairs) {
-            continue;
-        }
         let (ha, hb) = (hn[ed.a as usize], hn[ed.b as usize]);
         let len = g.edge_len_m(e as u32);
         match classes[e] {
@@ -220,9 +157,7 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
                 st.spans += 1;
                 if !span_ok[e] {
                     st.spans_unanchored += 1;
-                    continue;
-                }
-                if ha.is_finite() && hb.is_finite() && len >= 0.05 {
+                } else if ha.is_finite() && hb.is_finite() && len >= 0.05 {
                     let mut c = 0usize;
                     out[e] = profile(&[ha, hb], len, &mut c);
                     st.clamped += c;
@@ -237,22 +172,11 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
                 if ed.steps > 0 {
                     rise = rise.min(ed.steps as f32 * 0.2);
                 }
-                let up_ab = if ed.flags & EF_UP_AB != 0 {
-                    true
-                } else if ed.flags & EF_UP_BA != 0 {
-                    false
-                } else {
-                    hb >= ha
-                };
+                let up_ab = if ed.flags & EF_UP_AB != 0 { true } else if ed.flags & EF_UP_BA != 0 { false } else { hb >= ha };
                 let effort = rise * STAIRS_EFFORT_PER_M;
-                // the ramp beside them, for those who take it: a wheelchair minds its grade
                 let steep = if len >= 0.5 { len * slope_steep(rise / len) } else { 0.0 };
-                let (fwd, back) = if up_ab {
-                    (Acc { time: 0.0, effort, steep }, Acc { time: 0.0, effort: 0.0, steep })
-                } else {
-                    (Acc { time: 0.0, effort: 0.0, steep }, Acc { time: 0.0, effort, steep })
-                };
-                out[e] = if up_ab { finish(fwd, back, rise, 0.0) } else { finish(fwd, back, 0.0, rise) };
+                let (up_acc, dn_acc) = (Acc { time: 0.0, effort, steep }, Acc { time: 0.0, effort: 0.0, steep });
+                out[e] = if up_ab { finish(up_acc, dn_acc, rise, 0.0) } else { finish(dn_acc, up_acc, 0.0, rise) };
             }
             _ => {}
         }
@@ -261,28 +185,21 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
     (out, st)
 }
 
-/// Heights of the nodes of bridges and tunnels that touch no edge on the ground, from those that do; returns,
-/// per edge, whether its bridge or tunnel has any such end (one with none stays flat).
 fn interpolate_spans(g: &WalkGraph, classes: &[Class], anchor: &[bool], hn: &mut [f32]) -> Vec<bool> {
-    let n = g.nodes.len();
-    // components of the span edges (union-find over their nodes)
-    let mut dsu = kante_core::Dsu::new(n);
+    let mut dsu = Dsu::new(g.nodes.len());
     let spans: Vec<u32> = (0..g.edges.len() as u32).filter(|&e| classes[e as usize] == Class::Span).collect();
     for &e in &spans {
-        let ed = &g.edges[e as usize];
-        dsu.union(ed.a, ed.b);
+        dsu.union(g.edges[e as usize].a, g.edges[e as usize].b);
     }
-    // nodes of each component
-    let mut comp: rustc_hash::FxHashMap<u32, Vec<u32>> = rustc_hash::FxHashMap::default();
+    let mut comp: FxHashMap<u32, Vec<u32>> = FxHashMap::default();
     for &e in &spans {
         let ed = &g.edges[e as usize];
         for v in [ed.a, ed.b] {
-            let r = dsu.find(v);
-            comp.entry(r).or_default().push(v);
+            comp.entry(dsu.find(v)).or_default().push(v);
         }
     }
-    let mut anchored_root: rustc_hash::FxHashSet<u32> = rustc_hash::FxHashSet::default();
-    let mut new_h: Vec<(u32, f32)> = Vec::new();
+    let mut anchored_root = FxHashSet::default();
+    let mut new_h = Vec::new();
     for (root, mut nodes) in comp {
         nodes.sort_unstable();
         nodes.dedup();
@@ -301,21 +218,16 @@ fn interpolate_spans(g: &WalkGraph, classes: &[Class], anchor: &[bool], hn: &mut
             continue;
         }
         if anchors.len() > 16 || nodes.len() > 20_000 {
-            // a large network of tunnels: the mean of its ends
             let m = anchors.iter().map(|&v| hn[v as usize]).sum::<f32>() / anchors.len() as f32;
             new_h.extend(inner.iter().map(|&v| (v, m)));
             continue;
         }
-        // distance along the component's span edges from each anchor to each inner node
-        let local: rustc_hash::FxHashMap<u32, usize> = nodes.iter().enumerate().map(|(i, &v)| (v, i)).collect();
-        let mut sum_w = vec![0f64; nodes.len()];
-        let mut sum_wh = vec![0f64; nodes.len()];
+        let local: FxHashMap<u32, usize> = nodes.iter().enumerate().map(|(i, &v)| (v, i)).collect();
+        let (mut sum_w, mut sum_wh) = (vec![0f64; nodes.len()], vec![0f64; nodes.len()]);
         for &a in &anchors {
-            let dist = span_dijkstra(g, classes, &local, &nodes, a);
             let ha = hn[a as usize] as f64;
-            for (i, d) in dist.iter().enumerate() {
+            for (i, d) in span_dijkstra(g, classes, &local, nodes.len(), a).into_iter().enumerate() {
                 if d.is_finite() {
-                    // (a span of no length from the anchor: its height)
                     let w = 1.0 / d.max(0.01) as f64;
                     sum_w[i] += w;
                     sum_wh[i] += w * ha;
@@ -330,18 +242,13 @@ fn interpolate_spans(g: &WalkGraph, classes: &[Class], anchor: &[bool], hn: &mut
     for (v, h) in new_h {
         hn[v as usize] = h;
     }
-    g.edges
-        .iter()
-        .enumerate()
-        .map(|(e, ed)| classes[e] == Class::Span && anchored_root.contains(&dsu.find(ed.a)))
-        .collect()
+    g.edges.iter().enumerate().map(|(e, ed)| classes[e] == Class::Span && anchored_root.contains(&dsu.find(ed.a))).collect()
 }
 
-/// Shortest distances (metres) along span edges from `src` to each of `nodes` (indexed by `local`).
-fn span_dijkstra(g: &WalkGraph, classes: &[Class], local: &rustc_hash::FxHashMap<u32, usize>, nodes: &[u32], src: u32) -> Vec<f32> {
+fn span_dijkstra(g: &WalkGraph, classes: &[Class], local: &FxHashMap<u32, usize>, len: usize, src: u32) -> Vec<f32> {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
-    let mut dist = vec![f32::INFINITY; nodes.len()];
+    let mut dist = vec![f32::INFINITY; len];
     let mut heap = BinaryHeap::new();
     dist[local[&src]] = 0.0;
     heap.push(Reverse((0u32, src)));
@@ -354,8 +261,7 @@ fn span_dijkstra(g: &WalkGraph, classes: &[Class], local: &rustc_hash::FxHashMap
             if classes[e as usize] != Class::Span {
                 continue;
             }
-            let ed = &g.edges[e as usize];
-            let v = ed.other(u);
+            let v = g.edges[e as usize].other(u);
             let Some(&iv) = local.get(&v) else { continue };
             let nd = d + g.edge_len_m(e);
             if nd + 1e-3 < dist[iv] {
@@ -367,5 +273,653 @@ fn span_dijkstra(g: &WalkGraph, classes: &[Class], local: &rustc_hash::FxHashMap
     dist
 }
 
+/// Tiled GeoTIFF terrain model in Swiss LV95 (local file or HTTP range reader).
+pub mod dem {
+    use anyhow::{bail, Context, Result};
+    use kante_core::LatLon;
+    use rayon::prelude::*;
+    use rustc_hash::FxHashMap;
+    use serde::{Deserialize, Serialize};
+    use std::fs::File;
+    use std::io::{BufReader, Read, Seek};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tiff::decoder::{Decoder, DecodingResult};
+    use tiff::tags::Tag;
+
+    /// Heights in metres at LV95 `(east, north)` points, `NaN` where unavailable.
+    pub trait Terrain: Sync {
+        fn heights(&self, pts: &[(f64, f64)]) -> Vec<f32>;
+    }
+
+    /// WGS84 -> Swiss LV95 (east, north), swisstopo approximate formulas (~1 m).
+    pub fn wgs84_to_lv95(p: &LatLon) -> (f64, f64) {
+        let phi = (p.lat_deg() * 3600.0 - 169_028.66) / 10_000.0;
+        let lam = (p.lon_deg() * 3600.0 - 26_782.5) / 10_000.0;
+        let e = 2_600_072.37 + 211_455.93 * lam - 10_938.51 * lam * phi - 0.36 * lam * phi * phi - 44.54 * lam * lam * lam;
+        let n = 1_200_147.07 + 308_807.95 * phi + 3_745.25 * lam * lam + 76.63 * phi * phi - 194.56 * lam * lam * phi + 119.79 * phi * phi * phi;
+        (e, n)
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+    pub struct Grid {
+        pub e0: f64,
+        pub n0: f64,
+        pub px: f64,
+        pub width: u32,
+        pub height: u32,
+        pub tile_w: u32,
+        pub tile_h: u32,
+    }
+
+    impl Grid {
+        #[inline]
+        fn inside(&self, (e, n): (f64, f64)) -> Option<(f64, f64)> {
+            let (x, y) = ((e - self.e0) / self.px - 0.5, (self.n0 - n) / self.px - 0.5);
+            (x > -1.0 && y > -1.0 && x < self.width as f64 && y < self.height as f64).then_some((x, y))
+        }
+        fn tiles_across(&self) -> u32 { self.width.div_ceil(self.tile_w) }
+        pub fn tiles(&self) -> u32 { self.tiles_across() * self.height.div_ceil(self.tile_h) }
+        pub(crate) fn tile_of(&self, col: u32, row: u32) -> u32 { (row / self.tile_h) * self.tiles_across() + col / self.tile_w }
+        fn corners(&self, x: f64, y: f64) -> [(u32, u32); 4] {
+            let cl = |v: f64, max: u32| (v.max(0.0) as u32).min(max - 1);
+            let (c0, r0) = (cl(x.floor(), self.width), cl(y.floor(), self.height));
+            let (c1, r1) = (cl(x.floor() + 1.0, self.width), cl(y.floor() + 1.0, self.height));
+            [(c0, r0), (c1, r0), (c0, r1), (c1, r1)]
+        }
+        pub fn pixels_at(&self, p: (f64, f64)) -> Option<[(u32, u32); 4]> { self.inside(p).map(|(x, y)| self.corners(x, y)) }
+        pub fn height(&self, p: (f64, f64), value: impl Fn(u32, u32) -> f32) -> f32 {
+            let Some((x, y)) = self.inside(p) else { return f32::NAN };
+            let (fx, fy) = ((x - x.floor()).clamp(0.0, 1.0) as f32, (y - y.floor()).clamp(0.0, 1.0) as f32);
+            let w = [(1.0 - fx) * (1.0 - fy), fx * (1.0 - fy), (1.0 - fx) * fy, fx * fy];
+            let (mut s, mut ws) = (0f32, 0f32);
+            for ((c, r), w) in self.corners(x, y).into_iter().zip(w) {
+                let h = value(c, r);
+                if h.is_finite() && (-500.0..9000.0).contains(&h) {
+                    s += h * w;
+                    ws += w;
+                }
+            }
+            if ws > 1e-6 { s / ws } else { f32::NAN }
+        }
+    }
+
+    #[derive(Clone, Debug)]
+    pub enum Source {
+        File(PathBuf),
+        Url(String, u64),
+    }
+
+    trait ReadSeek: Read + Seek + Send {}
+    impl<T: Read + Seek + Send> ReadSeek for T {}
+
+    pub struct Dem {
+        src: Source,
+        pub grid: Grid,
+        len: u64,
+        failed: AtomicUsize,
+    }
+
+    pub struct Tile {
+        pub w: u32,
+        pub v: Vec<f32>,
+    }
+
+    impl Dem {
+        pub fn open(path: &Path) -> Result<Dem> {
+            let len = std::fs::metadata(path).with_context(|| format!("{}", path.display()))?.len();
+            Dem::open_source(Source::File(path.to_path_buf()), len)
+        }
+        pub fn open_url(url: &str) -> Result<Dem> {
+            let len = crate::http::Ranges::open(url)?.len();
+            Dem::open_source(Source::Url(url.to_string(), len), len)
+        }
+        fn open_source(src: Source, len: u64) -> Result<Dem> {
+            let mut d = decoder(&src)?;
+            let (width, height) = d.dimensions()?;
+            let scale = d.get_tag_f64_vec(Tag::ModelPixelScaleTag).context("no pixel scale (not a GeoTIFF)")?;
+            let tie = d.get_tag_f64_vec(Tag::ModelTiepointTag).context("no tie point (not a GeoTIFF)")?;
+            if scale.len() < 2 || tie.len() < 6 || scale[0] <= 0.0 || (scale[0] - scale[1]).abs() > 1e-9 {
+                bail!("unexpected georeferencing: scale {scale:?}, tie point {tie:?}");
+            }
+            if tie[0] != 0.0 || tie[1] != 0.0 { bail!("tie point not at the corner pixel: {tie:?}"); }
+            if !(2_000_000.0..3_000_000.0).contains(&tie[3]) || !(1_000_000.0..2_000_000.0).contains(&tie[4]) {
+                bail!("not in Swiss LV95: tie point {tie:?}");
+            }
+            let (tile_w, tile_h) = d.chunk_dimensions();
+            if width == 0 || height == 0 || tile_w == 0 || tile_h == 0 { bail!("an empty image"); }
+            if tile_w == width && height > tile_h { bail!("a striped TIFF: tiles needed"); }
+            match d.colortype()? {
+                tiff::ColorType::Gray(32) => {}
+                c => bail!("heights as {c:?}, not 32-bit floats"),
+            }
+            let grid = Grid { e0: tie[3], n0: tie[4], px: scale[0], width, height, tile_w, tile_h };
+            let dem = Dem { src, grid, len, failed: AtomicUsize::new(0) };
+            match d.read_chunk(grid.tiles() - 1) {
+                Ok(DecodingResult::F32(_)) => Ok(dem),
+                Ok(_) => bail!("heights not as 32-bit floats"),
+                Err(e) => bail!("its last tile cannot be read ({e}): cut short?"),
+            }
+        }
+        pub fn identity(&self) -> String {
+            let g = &self.grid;
+            format!("{} × {} pixels of {} m from LV95 {} {}, {} bytes", g.width, g.height, g.px, g.e0, g.n0, self.len)
+        }
+        pub fn source(&self) -> &Source { &self.src }
+        pub fn failed_tiles(&self) -> usize { self.failed.load(Ordering::Relaxed) }
+        pub fn read_tiles(&self, tiles: &[u32]) -> Vec<(u32, Option<Tile>)> {
+            let out: Vec<_> = tiles
+                .par_iter()
+                .with_min_len(8)
+                .map_init(
+                    || decoder(&self.src).ok(),
+                    |d, &t| {
+                        let tile = d.as_mut().and_then(|d| {
+                            let (w, _) = d.chunk_data_dimensions(t);
+                            match d.read_chunk(t) {
+                                Ok(DecodingResult::F32(v)) => Some(Tile { w, v }),
+                                _ => None,
+                            }
+                        });
+                        (t, tile)
+                    },
+                )
+                .collect();
+            self.failed.fetch_add(out.iter().filter(|t| t.1.is_none()).count(), Ordering::Relaxed);
+            out
+        }
+    }
+
+    fn decoder(src: &Source) -> Result<Decoder<Box<dyn ReadSeek>>> {
+        let r: Box<dyn ReadSeek> = match src {
+            Source::File(path) => Box::new(BufReader::new(File::open(path).with_context(|| format!("{}", path.display()))?)),
+            Source::Url(url, _) => Box::new(crate::http::Ranges::open(url)?),
+        };
+        Decoder::new(r).context("not a TIFF")
+    }
+
+    impl Terrain for Dem {
+        fn heights(&self, pts: &[(f64, f64)]) -> Vec<f32> {
+            let g = &self.grid;
+            let mut out = vec![f32::NAN; pts.len()];
+            let mut by_band: Vec<(u32, u32)> = pts
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &p)| g.inside(p).map(|(_, y)| ((y.floor().max(0.0) as u32).min(g.height - 1) / g.tile_h, i as u32)))
+                .collect();
+            by_band.sort_unstable();
+            let (mut cache, mut k) = (FxHashMap::<u32, Tile>::default(), 0);
+            while k < by_band.len() {
+                let band = by_band[k].0;
+                let end = by_band[k..].iter().position(|b| b.0 != band).map_or(by_band.len(), |p| k + p);
+                let idx: Vec<u32> = by_band[k..end].iter().map(|b| b.1).collect();
+                let mut need: Vec<u32> = idx.iter().filter_map(|&i| g.pixels_at(pts[i as usize])).flatten().map(|(c, r)| g.tile_of(c, r)).collect();
+                need.sort_unstable();
+                need.dedup();
+                need.retain(|t| !cache.contains_key(t));
+                for (t, tile) in self.read_tiles(&need) {
+                    cache.insert(t, tile.unwrap_or(Tile { w: 0, v: Vec::new() }));
+                }
+                let value = |col, row| {
+                    cache.get(&g.tile_of(col, row)).and_then(|t| t.v.get(((row % g.tile_h) * t.w + col % g.tile_w) as usize).copied()).unwrap_or(f32::NAN)
+                };
+                for (&i, h) in idx.iter().zip(idx.par_iter().map(|&i| g.height(pts[i as usize], value)).collect::<Vec<_>>()) {
+                    out[i as usize] = h;
+                }
+                cache.retain(|t, _| t / g.tiles_across() > band);
+                k = end;
+            }
+            out
+        }
+    }
+}
+
+/// Sparse block-masked cache of DEM pixels read by the walking network (`terrain-v1`).
+pub mod store {
+    use crate::dem::{Dem, Grid, Terrain};
+    use anyhow::Result;
+    use kante_core::flat::Arr;
+    use kante_core::WalkGraph;
+    use rayon::prelude::*;
+    use serde::{Deserialize, Serialize};
+    use std::sync::Mutex;
+
+    pub const TERRAIN_SCHEMA: &str = "terrain-v1";
+    const B: u32 = 8;
+    const TILES_AT_ONCE: usize = 512;
+
+    #[derive(Default, Serialize, Deserialize)]
+    pub struct Store {
+        pub source: String,
+        pub grid: Grid,
+        blocks: Arr<u32>,
+        masks: Arr<u64>,
+        first: Arr<u32>,
+        values: Arr<f32>,
+    }
+
+    #[inline]
+    pub(crate) fn key(g: &Grid, col: u32, row: u32) -> u64 {
+        ((row / B) as u64 * g.width.div_ceil(B) as u64 + (col / B) as u64) << 6 | ((row % B) * B + col % B) as u64
+    }
+
+    #[inline]
+    pub(crate) fn unkey(g: &Grid, k: u64) -> (u32, u32) {
+        let across = g.width.div_ceil(B) as u64;
+        let (b, bit) = (k >> 6, (k & 63) as u32);
+        (((b % across) as u32) * B + bit % B, ((b / across) as u32) * B + bit / B)
+    }
+
+    impl Store {
+        pub fn len(&self) -> usize { self.values.len() }
+        pub fn is_empty(&self) -> bool { self.values.is_empty() }
+        #[inline]
+        fn get_key(&self, k: u64) -> Option<f32> {
+            let i = self.blocks.binary_search(&((k >> 6) as u32)).ok()?;
+            let (m, bit) = (self.masks[i], k & 63);
+            (m >> bit & 1 == 1).then(|| self.values[self.first[i] as usize + (m & ((1u64 << bit) - 1)).count_ones() as usize])
+        }
+        #[inline]
+        pub fn get(&self, col: u32, row: u32) -> Option<f32> { self.get_key(key(&self.grid, col, row)) }
+        pub(crate) fn from_keys(source: String, grid: Grid, keys: impl Iterator<Item = (u64, f32)>) -> Store {
+            let mut s = Store { source, grid, ..Default::default() };
+            for (k, v) in keys {
+                let b = (k >> 6) as u32;
+                if s.blocks.last() != Some(&b) {
+                    s.blocks.push(b);
+                    s.masks.push(0);
+                    s.first.push(s.values.len() as u32);
+                }
+                *s.masks.last_mut().expect("pushed") |= 1 << (k & 63);
+                s.values.push(v);
+            }
+            s
+        }
+    }
+
+    impl Terrain for Store {
+        fn heights(&self, pts: &[(f64, f64)]) -> Vec<f32> {
+            pts.par_iter().map(|&p| self.grid.height(p, |c, r| self.get(c, r).unwrap_or(f32::NAN))).collect()
+        }
+    }
+
+    struct Collect<'a> {
+        grid: &'a Grid,
+        keys: Mutex<Vec<u64>>,
+    }
+
+    impl Terrain for Collect<'_> {
+        fn heights(&self, pts: &[(f64, f64)]) -> Vec<f32> {
+            let g = self.grid;
+            let mut k: Vec<u64> = pts.par_iter().filter_map(|&p| g.pixels_at(p)).flat_map_iter(|px| px.map(|(c, r)| key(g, c, r))).collect();
+            k.par_sort_unstable();
+            k.dedup();
+            self.keys.lock().unwrap_or_else(|e| e.into_inner()).extend(k);
+            vec![f32::NAN; pts.len()]
+        }
+    }
+
+    pub fn needed(g: &WalkGraph, grid: &Grid) -> Vec<u64> {
+        let c = Collect { grid, keys: Mutex::new(Vec::new()) };
+        crate::build(g, &c);
+        let mut k = c.keys.into_inner().unwrap_or_else(|e| e.into_inner());
+        k.par_sort_unstable();
+        k.dedup();
+        k
+    }
+
+    pub struct Made {
+        pub store: Store,
+        pub kept: usize,
+        pub read: usize,
+        pub tiles: usize,
+        pub missing: usize,
+        pub changed: bool,
+    }
+
+    pub fn make(keys: &[u64], old: Option<&Store>, dem: Option<&Dem>) -> Result<Made> {
+        let old = old.filter(|o| dem.is_none_or(|d| o.source == d.identity() && o.grid == d.grid));
+        let Some(grid) = dem.map(|d| d.grid).or(old.map(|o| o.grid)) else {
+            anyhow::bail!("no terrain model, and no heights kept from one");
+        };
+        let source = dem.map(|d| d.identity()).or(old.map(|o| o.source.clone())).unwrap_or_default();
+        let (mut values, mut have) = (vec![f32::NAN; keys.len()], vec![false; keys.len()]);
+        if let Some(o) = old {
+            values.par_iter_mut().zip(have.par_iter_mut()).zip(keys.par_iter()).for_each(|((v, h), &k)| {
+                if let Some(x) = o.get_key(k) {
+                    (*v, *h) = (x, true);
+                }
+            });
+        }
+        let kept = have.iter().filter(|h| **h).count();
+        let mut by_tile: Vec<(u32, u32)> = (0..keys.len() as u32)
+            .into_par_iter()
+            .filter(|&i| !have[i as usize])
+            .map(|i| {
+                let (c, r) = unkey(&grid, keys[i as usize]);
+                (grid.tile_of(c, r), i)
+            })
+            .collect();
+        by_tile.par_sort_unstable();
+        let mut tiles: Vec<u32> = by_tile.iter().map(|t| t.0).collect();
+        tiles.dedup();
+        let mut read = 0;
+        if let Some(d) = dem {
+            let mut at = 0;
+            for batch in tiles.chunks(TILES_AT_ONCE) {
+                for (t, tile) in d.read_tiles(batch) {
+                    let end = at + by_tile[at..].partition_point(|x| x.0 == t);
+                    if let Some(tile) = tile {
+                        for &(_, i) in &by_tile[at..end] {
+                            let (c, r) = unkey(&grid, keys[i as usize]);
+                            if let Some(&v) = tile.v.get(((r % grid.tile_h) * tile.w + c % grid.tile_w) as usize) {
+                                values[i as usize] = v;
+                                have[i as usize] = true;
+                                read += 1;
+                            }
+                        }
+                    }
+                    at = end;
+                }
+            }
+        }
+        let missing = keys.len() - kept - read;
+        let changed = read > 0 || old.is_none_or(|o| o.len() != kept);
+        let store = Store::from_keys(source, grid, keys.iter().zip(values.iter().zip(&have)).filter(|(_, (_, h))| **h).map(|(&k, (&v, _))| (k, v)));
+        Ok(Made { store, kept, read, tiles: tiles.len(), missing, changed })
+    }
+}
+
+/// Seekable HTTP range reader with small LRU block cache for cloud-optimised GeoTIFFs.
+pub mod http {
+    use anyhow::{bail, Context, Result};
+    use std::io::{Read, Seek, SeekFrom};
+    use std::sync::OnceLock;
+    use std::time::Duration;
+
+    pub(crate) const BLOCK: u64 = 1 << 20;
+    const KEEP: usize = 8;
+    const TRIES: u32 = 4;
+
+    fn agent() -> &'static ureq::Agent {
+        static A: OnceLock<ureq::Agent> = OnceLock::new();
+        A.get_or_init(|| {
+            ureq::Agent::new_with_config(
+                ureq::Agent::config_builder()
+                    .user_agent("kante-prototype/0.1")
+                    .http_status_as_error(false)
+                    .max_redirects(5)
+                    .timeout_connect(Some(Duration::from_secs(15)))
+                    .timeout_global(Some(Duration::from_secs(120)))
+                    .build(),
+            )
+        })
+    }
+
+    fn range(url: &str, from: u64, to: u64) -> Result<(Vec<u8>, u64)> {
+        let mut last = None;
+        for k in 0..TRIES {
+            if k > 0 {
+                std::thread::sleep(Duration::from_secs(1 << k));
+            }
+            let resp = match agent().get(url).header("Range", format!("bytes={}-{}", from, to - 1)).call() {
+                Ok(r) => r,
+                Err(e) => {
+                    last = Some(anyhow::anyhow!("{url}: {e}"));
+                    continue;
+                }
+            };
+            let status = resp.status().as_u16();
+            if status != 206 {
+                last = Some(anyhow::anyhow!("{url}: status {status} to a range request"));
+                if (500..600).contains(&status) || status == 429 {
+                    continue;
+                }
+                break;
+            }
+            let cr = resp.headers().get("content-range").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+            let total = cr.rsplit('/').next().and_then(|t| t.trim().parse::<u64>().ok());
+            let start = cr.strip_prefix("bytes ").and_then(|s| s.split('-').next()).and_then(|s| s.trim().parse::<u64>().ok());
+            let (Some(total), Some(start)) = (total, start) else { bail!("{url}: no usable Content-Range ({cr:?})") };
+            if start != from {
+                bail!("{url}: asked for bytes from {from}, got from {start}");
+            }
+            match resp.into_body().with_config().limit(BLOCK + 1).read_to_vec() {
+                Ok(v) if v.len() as u64 == to.min(total) - from => return Ok((v, total)),
+                Ok(v) => last = Some(anyhow::anyhow!("{url}: {} bytes where {} were asked for", v.len(), to.min(total) - from)),
+                Err(e) => last = Some(anyhow::anyhow!("{url}: {e}")),
+            }
+        }
+        Err(last.unwrap_or_else(|| anyhow::anyhow!("{url}: no answer")))
+    }
+
+    pub struct Ranges {
+        url: String,
+        len: u64,
+        pos: u64,
+        blocks: Vec<(u64, Vec<u8>)>,
+    }
+
+    impl Ranges {
+        pub fn open(url: &str) -> Result<Ranges> {
+            let (first, len) = range(url, 0, BLOCK).with_context(|| format!("{url}: cannot be read in ranges"))?;
+            Ok(Ranges { url: url.to_string(), len, pos: 0, blocks: vec![(0, first)] })
+        }
+        pub fn len(&self) -> u64 { self.len }
+        pub fn is_empty(&self) -> bool { self.len == 0 }
+        fn block(&mut self, b: u64) -> std::io::Result<&[u8]> {
+            if let Some(i) = self.blocks.iter().position(|x| x.0 == b) {
+                let x = self.blocks.remove(i);
+                self.blocks.push(x);
+            } else {
+                let from = b * BLOCK;
+                let (v, len) = range(&self.url, from, (from + BLOCK).min(self.len)).map_err(|e| std::io::Error::other(format!("{e:#}")))?;
+                if len != self.len {
+                    return Err(std::io::Error::other(format!("{}: the file changed while it was read ({} bytes, then {len})", self.url, self.len)));
+                }
+                if self.blocks.len() >= KEEP { self.blocks.remove(0); }
+                self.blocks.push((b, v));
+            }
+            Ok(&self.blocks.last().expect("just pushed").1)
+        }
+    }
+
+    impl Read for Ranges {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.pos >= self.len || buf.is_empty() { return Ok(0); }
+            let (b, at) = (self.pos / BLOCK, (self.pos % BLOCK) as usize);
+            let block = self.block(b)?;
+            let n = (block.len() - at).min(buf.len());
+            buf[..n].copy_from_slice(&block[at..at + n]);
+            self.pos += n as u64;
+            Ok(n)
+        }
+    }
+
+    impl Seek for Ranges {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            let p = match to {
+                SeekFrom::Start(p) => Some(p),
+                SeekFrom::End(d) => self.len.checked_add_signed(d),
+                SeekFrom::Current(d) => self.pos.checked_add_signed(d),
+            };
+            self.pos = p.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "seek before the start"))?;
+            Ok(self.pos)
+        }
+    }
+}
+
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+    use crate::dem::{Grid, Terrain};
+    use crate::http::{Ranges, BLOCK};
+    use crate::store::{key, unkey, Store};
+    use kante_core::geo::LocalFrame;
+    use kante_core::util::build_csr;
+    use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+
+    fn pt(x: f32, y: f32) -> LatLon { LocalFrame::at_deg(46.948, 7.44).ll((x as f64, y as f64)) }
+
+    struct Fn(fn(f64, f64) -> f32);
+    impl Terrain for Fn {
+        fn heights(&self, pts: &[(f64, f64)]) -> Vec<f32> {
+            let (e0, n0) = wgs84_to_lv95(&pt(0.0, 0.0));
+            pts.iter().map(|&(e, n)| (self.0)(e - e0, n - n0)).collect()
+        }
+    }
+
+    struct Gb(WalkGraph);
+    impl Gb {
+        fn new() -> Gb { Gb(WalkGraph { names: [""].into_iter().collect(), ..Default::default() }) }
+        fn node(&mut self, x: f32, y: f32) -> u32 {
+            self.0.nodes.push(pt(x, y));
+            self.0.node_flags.push(0);
+            self.0.nodes.len() as u32 - 1
+        }
+        fn edge(&mut self, a: u32, b: u32, kind: EdgeKind, flags: u16) -> u32 {
+            let off = self.0.geom.len() as u32;
+            self.0.geom.extend([self.0.nodes[a as usize], self.0.nodes[b as usize]]);
+            let (len_dm, ov) = WalkEdge::pack_len_dm((self.0.nodes[a as usize].dist_m(&self.0.nodes[b as usize]) * 10.0).round() as u32);
+            if let Some(dm) = ov { self.0.long_edge_len_dm.push([self.0.edges.len() as u32, dm]); }
+            self.0.edges.push(WalkEdge { a, b, geom_off: off, name: 0, flags, len_dm, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 });
+            self.0.edge_way.push(0);
+            self.0.edges.len() as u32 - 1
+        }
+        fn done(mut self) -> WalkGraph {
+            let (off, adj) = build_csr(self.0.nodes.len(), self.0.edges.iter().map(|e| (e.a, e.b)));
+            (self.0.adj_off, self.0.adj) = (off.into(), adj.into());
+            self.0
+        }
+    }
+
+    fn near(a: f32, b: f32, tol: f32) -> bool { (a - b).abs() <= tol }
+
+    #[test]
+    fn lv95_and_store_roundtrip() {
+        let p = LatLon::from_deg(46.0 + 2.0 / 60.0 + 38.87 / 3600.0, 8.0 + 43.0 / 60.0 + 49.79 / 3600.0);
+        let (e, n) = wgs84_to_lv95(&p);
+        assert!((e - 2_699_999.76).abs() < 1.5 && (n - 1_099_999.97).abs() < 1.5, "{e} {n}");
+
+        let grid = Grid { e0: 2_600_000.0, n0: 1_200_000.0, px: 10.0, width: 100, height: 50, tile_w: 16, tile_h: 16 };
+        let px = [(0, 0), (7, 0), (8, 0), (0, 7), (99, 49), (63, 20), (64, 20)];
+        let full = |c: u32, r: u32| c as f32 * 1000.0 + r as f32;
+        let mut keys: Vec<_> = px.iter().map(|&(c, r)| (key(&grid, c, r), full(c, r))).collect();
+        keys.sort_by_key(|k| k.0);
+        let s = Store::from_keys("m".into(), grid, keys.into_iter());
+        assert_eq!(s.len(), px.len());
+        for &(c, r) in &px {
+            assert_eq!(unkey(&grid, key(&grid, c, r)), (c, r));
+            assert_eq!(s.get(c, r), Some(full(c, r)), "{c} {r}");
+        }
+        assert_eq!((s.get(1, 0), s.get(9, 49)), (None, None));
+        let q = (2_600_000.0 + 10.0 * 7.6, 1_200_000.0 - 10.0 * 0.4);
+        let mut k2: Vec<_> = grid.pixels_at(q).unwrap().iter().map(|&(c, r)| (key(&grid, c, r), full(c, r))).collect();
+        k2.sort_by_key(|k| k.0);
+        k2.dedup();
+        assert_eq!(Store::from_keys("m".into(), grid, k2.into_iter()).heights(&[q])[0].to_bits(), grid.height(q, full).to_bits());
+    }
+
+    #[test]
+    fn http_ranges_read_and_seek() {
+        let body: Vec<u8> = (0..(BLOCK as usize * 2 + 1000)).map(|i| (i * 7 % 251) as u8).collect();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}/dem.tif", l.local_addr().unwrap().port());
+        let srv_body = body.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming().flatten() {
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                let (mut s, mut range) = (s, None);
+                let mut line = String::new();
+                while r.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("range: bytes=") {
+                        let (a, b) = v.trim().split_once('-').unwrap();
+                        range = Some((a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap()));
+                    }
+                    line.clear();
+                }
+                let (a, b) = range.unwrap();
+                let b = b.min(srv_body.len() - 1);
+                let part = &srv_body[a..=b];
+                let head = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {a}-{b}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    srv_body.len(), part.len()
+                );
+                let _ = s.write_all(head.as_bytes()).and_then(|_| s.write_all(part));
+            }
+        });
+        let mut r = Ranges::open(&url).unwrap();
+        assert_eq!(r.len(), body.len() as u64);
+        r.seek(SeekFrom::Start(BLOCK - 10)).unwrap();
+        let mut buf = vec![0u8; 30];
+        r.read_exact(&mut buf).unwrap();
+        assert_eq!(buf, body[BLOCK as usize - 10..BLOCK as usize + 20]);
+        r.seek(SeekFrom::End(-5)).unwrap();
+        let mut rest = Vec::new();
+        r.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest, body[body.len() - 5..]);
+    }
+
+    #[test]
+    fn ground_flat_indoor_and_even_ramp() {
+        let mut b = Gb::new();
+        let (s, n) = (b.node(0.0, 0.0), b.node(0.0, 200.0));
+        let e = b.edge(s, n, EdgeKind::Road, 0);
+        let (sl, st) = build(&b.done(), &Fn(|_, n| 500.0 + 0.1 * n as f32));
+        let x = sl[e as usize];
+        assert_eq!(st.ground, 1);
+        assert!(near(x.up_dm as f32 / 10.0, 20.0, 0.5) && x.down_dm <= 2, "{x:?}");
+        assert!(near(x.time_dm[0] as f32 / 10.0, 25.6, 1.0) && near(x.effort_dm[0] as f32 / 10.0, 80.0, 3.0), "{x:?}");
+        assert!(x.time_dm[1] < x.time_dm[0] / 4 && x.effort_dm[1] < 30 && x.steep_dm[0] > 0 && x.steep_dm[0] == x.steep_dm[1]);
+        assert_ne!(slopes_fingerprint(&Slopes::from_edges(&sl)), 0);
+
+        let mut b = Gb::new();
+        let (s, n) = (b.node(0.0, 0.0), b.node(150.0, 40.0));
+        let e = b.edge(s, n, EdgeKind::Footway, 0);
+        assert_eq!(build(&b.done(), &Fn(|_, _| 540.0)).0[e as usize], EdgeSlope::default());
+
+        let mut b = Gb::new();
+        let (s, n) = (b.node(0.0, 0.0), b.node(0.0, 100.0));
+        let (c, p) = (b.edge(s, n, EdgeKind::Corridor, EF_INDOOR), b.edge(s, n, EdgeKind::Platform, 0));
+        let sl = build(&b.done(), &Fn(|_, n| 500.0 + 0.1 * n as f32)).0;
+        assert_eq!((sl[c as usize], sl[p as usize]), (EdgeSlope::default(), EdgeSlope::default()));
+
+        let mut b = Gb::new();
+        let (s, n) = (b.node(0.0, 0.0), b.node(0.0, 11.0));
+        let e = b.edge(s, n, EdgeKind::Footway, 0);
+        let x = build(&b.done(), &Fn(|_, n| 500.0 + 0.06 * n as f32)).0[e as usize];
+        assert!(x.steep_dm == [0, 0] && near(x.up_dm as f32 / 10.0, 0.66, 0.1), "{x:?}");
+    }
+
+    #[test]
+    fn bridge_tunnel_and_stairs() {
+        let mut b = Gb::new();
+        let ns: Vec<_> = [-120.0, -60.0, 0.0, 60.0, 120.0].map(|x| b.node(x, 0.0)).into();
+        b.edge(ns[0], ns[1], EdgeKind::Sidewalk, 0);
+        let (b1, b2) = (b.edge(ns[1], ns[2], EdgeKind::Sidewalk, EF_BRIDGE), b.edge(ns[2], ns[3], EdgeKind::Sidewalk, EF_BRIDGE));
+        b.edge(ns[3], ns[4], EdgeKind::Sidewalk, 0);
+        let (sl, st) = build(&b.done(), &Fn(|x, _| if x.abs() < 50.0 { 470.0 } else { 500.0 }));
+        assert_eq!((st.spans, st.spans_unanchored), (2, 0));
+        assert_eq!((sl[b1 as usize], sl[b2 as usize]), (EdgeSlope::default(), EdgeSlope::default()));
+
+        let mut b = Gb::new();
+        let ns: Vec<_> = [-100.0, 0.0, 100.0, 200.0, 300.0].map(|x| b.node(x, 0.0)).into();
+        b.edge(ns[0], ns[1], EdgeKind::Footway, 0);
+        let (t1, t2) = (b.edge(ns[1], ns[2], EdgeKind::Footway, EF_TUNNEL), b.edge(ns[2], ns[3], EdgeKind::Footway, EF_TUNNEL));
+        b.edge(ns[3], ns[4], EdgeKind::Footway, 0);
+        let (sl, _) = build(&b.done(), &Fn(|x, _| if x <= 0.5 { 500.0 } else if x >= 199.5 { 510.0 } else { 580.0 }));
+        for t in [t1, t2] {
+            assert!(near(sl[t as usize].up_dm as f32 / 10.0, 5.0, 0.3) && sl[t as usize].down_dm == 0, "{:?}", sl[t as usize]);
+        }
+
+        let mut b = Gb::new();
+        let (lo0, lo, hi, hi0) = (b.node(0.0, -50.0), b.node(0.0, 0.0), b.node(0.0, 12.0), b.node(0.0, 60.0));
+        b.edge(lo0, lo, EdgeKind::Footway, 0);
+        let s = b.edge(lo, hi, EdgeKind::Steps, EF_UP_AB);
+        b.edge(hi, hi0, EdgeKind::Footway, 0);
+        let (sl, st) = build(&b.done(), &Fn(|_, n| if n < 0.0 { 500.0 } else if n > 12.0 { 506.0 } else { 500.0 + 0.5 * n as f32 }));
+        let x = sl[s as usize];
+        assert!(st.stairs == 1 && near(x.up_dm as f32 / 10.0, 6.0, 0.3) && x.time_dm == [0, 0]);
+        assert!(near(x.effort_dm[0] as f32 / 10.0, 6.0 * STAIRS_EFFORT_PER_M, 2.0) && x.effort_dm[1] == 0, "{x:?}");
+    }
+}

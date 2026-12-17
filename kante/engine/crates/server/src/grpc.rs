@@ -1,32 +1,427 @@
-//! The API (kante/proto/kante/v1/engine.proto) over gRPC and gRPC-Web: each call is answered by `api.rs`, its answer
-//! turned into the API's message (`wire.rs`).
+//! gRPC / gRPC-Web service (`kante/proto/kante/v1/engine.proto`), wire helpers, validation, and `Finite` codec.
 
-use crate::api::{self, ApiError};
 use crate::moment::Moment;
 use crate::pb::{self, engine_server::Engine};
 use crate::shares::{self, Shares};
 use crate::state::App;
-use crate::{formation, liveapi, wire};
-use kante_core::time;
+use crate::{formation, identify, liveapi};
 use axum::http::StatusCode;
+use kante_core::geo::{BBox, LatLon};
+use kante_core::{time, *};
 use std::pin::Pin;
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
-/// Request messages larger than this are refused (the largest, a shared journey, is a few kB).
 const MAX_REQUEST: usize = 64 * 1024;
+const NIGHT_AFTER_S: i32 = 6 * 3600;
+const TAG_LIMIT: usize = 40;
+const TAG_RADIUS_M: u32 = 1_500;
+const TAG_RADIUS_MAX_M: u32 = 25_000;
+const MAX_TAGS: usize = 24;
+const BUILD_COMMIT: Option<&str> = option_env!("KANTE_COMMIT");
 
-pub struct Service {
-    app: Arc<App>,
-    shares: Arc<Shares>,
+pub mod wire {
+    use crate::pb;
+    use kante_core::geo::LatLon;
+    use kante_core::{HillsPref, Mode, StairsPref};
+
+    const MODES: [(pb::Mode, &str, Mode); 11] = [
+        (pb::Mode::Rail, "rail", Mode::Rail), (pb::Mode::Tram, "tram", Mode::Tram),
+        (pb::Mode::Bus, "bus", Mode::Bus), (pb::Mode::Metro, "metro", Mode::Metro),
+        (pb::Mode::Boat, "boat", Mode::Boat), (pb::Mode::Funicular, "funicular", Mode::Funicular),
+        (pb::Mode::Cableway, "cableway", Mode::Cableway), (pb::Mode::Rack, "rack", Mode::RackRail),
+        (pb::Mode::Lift, "lift", Mode::Lift), (pb::Mode::OnDemand, "ondemand", Mode::OnDemand),
+        (pb::Mode::Other, "other", Mode::Other),
+    ];
+    const STAIRS: [(pb::Stairs, &str, StairsPref); 3] = [
+        (pb::Stairs::Ok, "ok", StairsPref::Ok),
+        (pb::Stairs::Avoid, "avoid", StairsPref::Avoid),
+        (pb::Stairs::Never, "never", StairsPref::Never),
+    ];
+    const HILLS: [(pb::Hills, &str, HillsPref); 3] = [
+        (pb::Hills::Ignore, "ignore", HillsPref::Ignore),
+        (pb::Hills::Normal, "normal", HillsPref::Normal),
+        (pb::Hills::Avoid, "avoid", HillsPref::Avoid),
+    ];
+
+    #[derive(Clone, Debug)]
+    pub struct PlanOptions {
+        pub walk_speed: f32,
+        pub stairs: StairsPref,
+        pub escalators: bool,
+        pub wheelchair: bool,
+        pub hills: HillsPref,
+        pub flatter_changes: bool,
+        pub transfer_margin_s: i32,
+        pub max_walk_min: f32,
+        pub modes: u16,
+        pub max_transfers: Option<u8>,
+    }
+    impl Default for PlanOptions {
+        fn default() -> Self {
+            Self {
+                walk_speed: 1.3, stairs: StairsPref::Ok, escalators: true, wheelchair: false, hills: HillsPref::Normal,
+                flatter_changes: true, transfer_margin_s: 0, max_walk_min: 20.0, modes: u16::MAX, max_transfers: None,
+            }
+        }
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct PlaceRef {
+        pub id: Option<String>,
+        pub lat: Option<f64>,
+        pub lon: Option<f64>,
+        pub name: Option<String>,
+        pub quay: Option<String>,
+        pub exact: bool,
+        pub heading: Option<f32>,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct WalkOut {
+        pub walk: pb::Walk,
+        pub unsure_end: bool,
+        pub drawn_s: Option<i64>,
+    }
+
+    pub fn ts(t: i64) -> u32 { t.clamp(0, i64::from(u32::MAX)) as u32 }
+    pub fn secs(s: i64) -> i32 { s.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32 }
+    pub fn e7(deg: f64) -> i32 { (deg * 1e7).round() as i32 }
+    pub fn coord(p: [f64; 2]) -> pb::Coord { ll(p[1], p[0]) }
+    pub fn ll(lat: f64, lon: f64) -> pb::Coord { pb::Coord { lat_e7: e7(lat), lon_e7: e7(lon) } }
+    pub fn ll_of(p: LatLon) -> pb::Coord { pb::Coord { lat_e7: p.lat, lon_e7: p.lon } }
+
+    impl pb::Coord {
+        pub fn lat(self) -> f64 { f64::from(self.lat_e7) / 1e7 }
+        pub fn lon(self) -> f64 { f64::from(self.lon_e7) / 1e7 }
+        pub fn lat_lon(self) -> LatLon { LatLon { lat: self.lat_e7, lon: self.lon_e7 } }
+    }
+
+    pub fn polyline(pts: impl IntoIterator<Item = (i32, i32)>) -> String { kante_core::geo::polyline::encode(pts) }
+    #[cfg(test)]
+    pub fn path(v: &[[f64; 2]]) -> String { polyline(v.iter().map(|&[lon, lat]| (e7(lat), e7(lon)))) }
+    pub fn path_ll(v: &[LatLon]) -> String { polyline(v.iter().map(|p| (p.lat, p.lon))) }
+    pub fn mode(s: &str) -> pb::Mode { MODES.iter().find(|x| x.1 == s).map_or(pb::Mode::Unspecified, |x| x.0) }
+    pub fn mode_word(m: pb::Mode) -> Option<&'static str> { MODES.iter().find(|x| x.0 == m).map(|x| x.1) }
+
+    pub fn hop_way(path: Option<String>, straight: bool, s: Option<[f32; 2]>, m: Option<[f32; 3]>, len: Option<f32>) -> Option<pb::HopWay> {
+        (path.is_some() || straight || s.is_some() || m.is_some()).then(|| pb::HopWay {
+            path, straight, span: s.map(|[start, end]| pb::Span { start, end }),
+            motion: m.map(|[accel, brake, cruise]| pb::Motion { accel, brake, cruise, len_m: len.unwrap_or(0.0) }),
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn stop_call(
+        seq: u16, quay: pb::Quay, aimed_arr: Option<i64>, aimed_dep: Option<i64>,
+        arr_delay_s: Option<i32>, dep_delay_s: Option<i32>, planned_label: Option<String>,
+        skipped: bool, on_request: bool, live: bool, occupancy: Option<(u8, u8)>,
+    ) -> pb::StopCall {
+        pb::StopCall {
+            seq: seq.into(), quay: Some(quay),
+            arr: aimed_arr.map(|a| ts(a + arr_delay_s.unwrap_or(0) as i64)),
+            dep: aimed_dep.map(|d| ts(d + dep_delay_s.unwrap_or(0) as i64)),
+            aimed_arr: aimed_arr.filter(|_| !live || arr_delay_s.is_some()).map(ts),
+            aimed_dep: aimed_dep.filter(|_| !live || dep_delay_s.is_some()).map(ts),
+            planned_label, skipped, on_request, live,
+            occupancy: occupancy.map(|(first, second)| pb::Occupancy { first: first.into(), second: second.into() }),
+        }
+    }
+
+    pub fn reach_via(s: &str) -> i32 {
+        (match s {
+            "station" => pb::ReachVia::Station, "point" => pb::ReachVia::Point,
+            "door" => pb::ReachVia::Door, "line" => pb::ReachVia::Line, _ => pb::ReachVia::Unspecified,
+        }) as i32
+    }
+
+    impl From<kante_search::PoiInfo> for pb::PoiInfo {
+        fn from(i: kante_search::PoiInfo) -> Self {
+            pb::PoiInfo {
+                cuisine: i.cuisine, diet: i.diet, opening_hours: i.opening_hours, website: i.website, phone: i.phone,
+                image: i.image, wikidata: i.wikidata, brand_wikidata: i.brand_wikidata, stars: i.stars, wheelchair: i.wheelchair, logo: i.logo,
+            }
+        }
+    }
+
+    impl From<pb::PlanOptions> for PlanOptions {
+        fn from(o: pb::PlanOptions) -> Self {
+            let d = PlanOptions::default();
+            let mask = o.modes().fold(0u16, |a, m| a | MODES.iter().find(|x| x.0 == m).map_or(0, |x| x.2.bit()));
+            PlanOptions {
+                walk_speed: o.walk_speed.unwrap_or(d.walk_speed),
+                stairs: STAIRS.iter().find(|x| x.0 == o.stairs()).map_or(d.stairs, |x| x.2),
+                escalators: o.escalators.unwrap_or(d.escalators),
+                wheelchair: o.wheelchair.unwrap_or(d.wheelchair),
+                hills: HILLS.iter().find(|x| x.0 == o.hills()).map_or(d.hills, |x| x.2),
+                flatter_changes: o.flatter_changes.unwrap_or(d.flatter_changes),
+                transfer_margin_s: o.transfer_margin_s.unwrap_or(d.transfer_margin_s),
+                max_walk_min: o.max_walk_min.unwrap_or(d.max_walk_min),
+                modes: if mask == 0 { u16::MAX } else { mask },
+                max_transfers: o.max_transfers.map(|n| n.min(u8::MAX as u32) as u8),
+            }
+        }
+    }
+
+    pub fn options(o: Option<&pb::PlanOptions>) -> PlanOptions { o.cloned().map(Into::into).unwrap_or_default() }
+
+    impl From<pb::PlaceRef> for PlaceRef {
+        fn from(r: pb::PlaceRef) -> Self {
+            PlaceRef { id: r.id, lat: r.pos.map(pb::Coord::lat), lon: r.pos.map(pb::Coord::lon), name: r.name, quay: r.quay, exact: r.exact, heading: r.heading }
+        }
+    }
+
+    fn number(v: f32) -> serde_json::Value {
+        if v.fract() == 0.0 && v.abs() < 1e9 { (v as i64).into() } else { v.to_string().parse::<f64>().map_or(serde_json::Value::Null, Into::into) }
+    }
+
+    fn options_json(o: &pb::PlanOptions) -> serde_json::Map<String, serde_json::Value> {
+        let mut m = serde_json::Map::new();
+        let mut put = |k: &str, v: Option<serde_json::Value>| if let Some(v) = v { m.insert(k.to_string(), v); };
+        put("walkSpeed", o.walk_speed.map(number));
+        put("stairs", STAIRS.iter().find(|x| x.0 == o.stairs()).map(|x| x.1.into()));
+        put("escalators", o.escalators.map(Into::into));
+        put("wheelchair", o.wheelchair.map(Into::into));
+        put("hills", HILLS.iter().find(|x| x.0 == o.hills()).map(|x| x.1.into()));
+        put("flatterChanges", o.flatter_changes.map(Into::into));
+        put("transferMarginS", o.transfer_margin_s.map(Into::into));
+        put("maxWalkMin", o.max_walk_min.map(number));
+        let modes: Vec<&str> = o.modes().filter_map(mode_word).collect();
+        put("modes", (!modes.is_empty()).then(|| modes.into()));
+        put("maxTransfers", o.max_transfers.map(|n| (n.min(u8::MAX as u32) as u8).into()));
+        m
+    }
+
+    fn options_of(m: &serde_json::Map<String, serde_json::Value>) -> pb::PlanOptions {
+        let f = |k: &str| m.get(k).and_then(serde_json::Value::as_f64);
+        let b = |k: &str| m.get(k).and_then(serde_json::Value::as_bool);
+        let s = |k: &str| m.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
+        let modes = m.get("modes").and_then(serde_json::Value::as_array).into_iter().flatten()
+            .filter_map(|v| v.as_str()).map(|x| mode(x) as i32).filter(|&x| x != 0).collect();
+        pb::PlanOptions {
+            walk_speed: f("walkSpeed").map(|v| v as f32),
+            stairs: STAIRS.iter().find(|x| x.1 == s("stairs")).map_or(pb::Stairs::Unspecified, |x| x.0) as i32,
+            escalators: b("escalators"), wheelchair: b("wheelchair"),
+            hills: HILLS.iter().find(|x| x.1 == s("hills")).map_or(pb::Hills::Unspecified, |x| x.0) as i32,
+            flatter_changes: b("flatterChanges"), transfer_margin_s: f("transferMarginS").map(|v| v as i32),
+            max_walk_min: f("maxWalkMin").map(|v| v as f32), modes, max_transfers: f("maxTransfers").map(|v| v.max(0.0) as u32),
+        }
+    }
+
+    impl From<crate::shares::Shared> for pb::SharedJourney {
+        fn from(s: crate::shares::Shared) -> Self {
+            let end = |e: crate::shares::End| Some(pb::ShareEnd { title: e.title, subtitle: e.subtitle, pos: Some(coord(e.lng_lat)), kante_id: e.kante_id });
+            let mode = match s.mode.as_str() { "dep" => pb::TimeMode::Depart, "arr" => pb::TimeMode::Arrive, _ => pb::TimeMode::Unspecified };
+            pb::SharedJourney {
+                from: end(s.from), to: end(s.to), mode: mode as i32, at: ts(s.at),
+                rides: s.rides, description: s.description, options: s.options.as_ref().map(options_of), core: s.core,
+            }
+        }
+    }
+
+    impl TryFrom<pb::SharedJourney> for crate::shares::Shared {
+        type Error = String;
+        fn try_from(s: pb::SharedJourney) -> Result<Self, String> {
+            let end = |e: Option<pb::ShareEnd>, name: &str| -> Result<crate::shares::End, String> {
+                let e = e.ok_or_else(|| format!("{name} is required"))?;
+                let p = e.pos.ok_or_else(|| format!("{name}.pos is required"))?;
+                Ok(crate::shares::End { title: e.title, subtitle: e.subtitle, lng_lat: [p.lon(), p.lat()], kante_id: e.kante_id })
+            };
+            let mode = match s.mode() { pb::TimeMode::Depart => "dep", pb::TimeMode::Arrive => "arr", pb::TimeMode::Unspecified => "" };
+            Ok(crate::shares::Shared {
+                from: end(s.from, "from")?, to: end(s.to, "to")?, mode: mode.into(), at: i64::from(s.at),
+                rides: s.rides, description: s.description, options: s.options.as_ref().map(options_json), core: s.core,
+            })
+        }
+    }
 }
 
-/// The gRPC service, for `tonic::service::Routes`.
+fn valid_lat(lat: f64) -> bool { lat.is_finite() && (-85.0..=85.0).contains(&lat) }
+fn coord_of(c: pb::Coord) -> Option<LatLon> {
+    let (lat, lon) = (c.lat(), c.lon());
+    (valid_lat(lat) && lon.is_finite() && (-180.0..=180.0).contains(&lon)).then(|| LatLon::from_deg(lat, lon))
+}
+fn middle(b: &BBox) -> LatLon {
+    LatLon { lat: ((b.min.lat as i64 + b.max.lat as i64) / 2) as i32, lon: ((b.min.lon as i64 + b.max.lon as i64) / 2) as i32 }
+}
+fn release() -> Option<String> {
+    static RELEASE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    RELEASE.get_or_init(|| std::env::current_exe().ok()?.parent()?.file_name()?.to_str().map(str::to_string)).clone()
+}
+
+pub fn features(app: &App) -> Vec<&'static str> {
+    let mut f = vec![
+        "match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "formation-stops", "departures-top-up",
+    ];
+    let sources = app.search.as_ref().map_or(&[][..], |s| s.sources());
+    let has = |name: &str| sources.iter().any(|s| s == name);
+    for (on, name) in [
+        (app.occupancy.read().loaded(), "occupancy"), (app.walks_abroad, "walks-abroad"),
+        (app.search.as_ref().is_some_and(|s| s.has_tags()) && has("liechtenstein"), "search-tags"),
+        (app.search.as_ref().is_some_and(|s| s.has_tags()) && has("liechtenstein"), "reverse-poi"),
+        (has("register"), "search-register"), (has("names") && has("localities"), "search-names"), (has("pictures"), "search-pictures"),
+    ] {
+        if on { f.push(name); }
+    }
+    f
+}
+
+pub fn onboard_of(app: &App, ob: &pb::OnboardRef) -> Result<(TripIdx, time::Date), Status> {
+    let s = ob.service_date.as_bytes();
+    let well_formed = match s.len() {
+        8 => s.iter().all(u8::is_ascii_digit),
+        10 => s.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() }),
+        _ => false,
+    };
+    let date = time::parse_date(&ob.service_date).filter(|_| well_formed).ok_or_else(|| Status::invalid_argument("serviceDate must be YYYY-MM-DD"))?;
+    Moment::try_from(i64::from(date) * 86_400 + 43_200).map_err(|e| Status::invalid_argument(e.to_string()))?;
+    let trip = app.router.find_trip(&ob.trip_id).ok_or_else(|| Status::not_found("unknown trip"))?;
+    if !app.tt.trip_active(trip, date) { return Err(Status::not_found("the trip does not run on that date")); }
+    Ok((trip, date))
+}
+
+fn bbox_of(b: Option<pb::BBox>) -> Result<BBox, Status> {
+    let Some(pb::BBox { south_west: Some(sw), north_east: Some(ne) }) = b else {
+        return Err(Status::invalid_argument("bbox must be west,south,east,north"));
+    };
+    let (w, s, e, n) = (sw.lon(), sw.lat(), ne.lon(), ne.lat());
+    if w > e || s > n || ![w, s, e, n].iter().all(|x| x.is_finite()) || !valid_lat(s) || !valid_lat(n) || w < -180.0 || e > 180.0 {
+        return Err(Status::invalid_argument("bbox must be west,south,east,north"));
+    }
+    Ok(BBox::from_deg(s, w, n, e))
+}
+
+fn vehicle_box(b: Option<pb::BBox>) -> Result<BBox, Status> {
+    let bbox = bbox_of(b)?;
+    (bbox.min.dist_m(&bbox.max) <= 120_000.0).then_some(bbox).ok_or_else(|| Status::invalid_argument("bbox too large"))
+}
+
+fn fallback_station_search(app: &App, q: &str, near: Option<LatLon>, limit: usize) -> Vec<pb::Place> {
+    let q = text::normalize(q);
+    if q.is_empty() { return vec![]; }
+    let tokens: Vec<&str> = q.split(' ').collect();
+    let mut hits: Vec<(f32, u32)> = app.station_norm.iter().enumerate()
+        .filter(|(_, name)| tokens.iter().all(|t| name.split(' ').any(|w| w.starts_with(t))))
+        .map(|(i, name)| {
+            let st = &app.tt.stations[i];
+            let mut score = (st.weight as f32 + 1.0).ln() + if name == &q { 6.0 } else if name.starts_with(&q) { 3.0 } else { 0.0 };
+            if let Some(n) = near { score += 3.0 / (1.0 + st.pos.dist_m(&n) / 3000.0); }
+            (score, i as u32)
+        }).collect();
+    hits.sort_by(|a, b| b.0.total_cmp(&a.0));
+    hits.truncate(limit);
+    hits.into_iter().map(|(_, i)| {
+        let mut p = app.station_place(i);
+        p.dist_m = near.map(|n| n.dist_m(&app.tt.stations[i as usize].pos) as u32);
+        p
+    }).collect()
+}
+
+fn board_of(app: &App, station: Option<&str>, quay: Option<&str>) -> Result<(StationIdx, Vec<StopIdx>), Status> {
+    if let Some(q) = quay {
+        let stops = app.quays_of(q);
+        let first = *stops.first().ok_or_else(|| Status::invalid_argument("unknown quay"))?;
+        Ok((app.stop_station(first), stops))
+    } else if let Some(id) = station {
+        let st = app.station_ids.get(id).copied().or_else(|| liveapi::station_of(app, id)).ok_or_else(|| Status::invalid_argument("unknown station"))?;
+        Ok((st, app.tt.stations[st as usize].stops.clone()))
+    } else {
+        Err(Status::invalid_argument("station or quay is required"))
+    }
+}
+
+fn board(app: &App, is_station: bool, time: Option<Moment>, limit: Option<usize>, top_up: Option<usize>, (station, stops): (StationIdx, Vec<StopIdx>)) -> pb::DeparturesResponse {
+    let (tt, at) = (&app.tt, time.unwrap_or_else(Moment::now));
+    let ((date, secs), live_arc, limit) = (at.service_time(), app.live_view(), limit.unwrap_or(40).clamp(1, 200));
+    let live = live_arc.as_deref();
+    let mut departures: Vec<pb::Departure> = app.router.departures(&stops, date, secs, limit, live).iter().map(|e| {
+        let (t, tl) = (&tt.trips[e.trip as usize], live.and_then(|l| l.trip(e.date, e.trip)));
+        let actual = tl.map(|l| l.quay_at(e.pos as usize)).filter(|&q| q != NONE && q != e.stop);
+        let (number, next) = (tt.str(t.short_name), tt.pattern_stops(t.pattern).get(e.pos as usize + 1).copied());
+        pb::Departure {
+            line: Some(app.line_badge(e.trip)), headsign: tt.str(t.headsign).to_string(),
+            number: (!number.is_empty()).then(|| number.to_string()), trip_id: tt.trip_gtfs_id(e.trip).to_string(),
+            service_date: time::fmt_date(e.date), seq: e.pos.into(),
+            dep: wire::ts(time::to_unix(date, if tl.is_some() { e.live_dep } else { e.dep })),
+            aimed_dep: Some(wire::ts(time::to_unix(date, e.dep))), live: tl.is_some(), cancelled: e.cancelled,
+            quay_id: tt.stops[actual.unwrap_or(e.stop) as usize].gtfs_id.clone(),
+            planned_label: actual.map(|_| tt.stops[e.stop as usize].label.clone()),
+            towards: next.map(|n| app.stop_name(n).to_string()),
+            bearing: next.map(|n| tt.stops[e.stop as usize].pos.bearing_deg(&tt.stops[n as usize].pos).round()),
+            headway_s: (t.flags & TRIP_FREQUENCY != 0).then_some(u32::from(t.headway_s)),
+        }
+    }).collect();
+    if let Some(l) = live.filter(|l| !l.extras().is_empty()) {
+        let from = time::to_unix(date, secs);
+        let until = if departures.len() >= limit { departures.last().map_or(from, |d| i64::from(d.dep)) } else { from + 7200 };
+        departures.extend(liveapi::extra_departures(app, l, &stops, from, until));
+        departures.sort_by_key(|d| d.dep);
+    }
+    let quays: Vec<pb::Quay> = tt.stations[station as usize].stops.iter().map(|&s| app.quay(s)).collect();
+    let mut top_ups = Vec::new();
+    if let (Some(n), true) = (top_up.map(|n| n.clamp(1, 10)), is_station) {
+        let key = |d: &pb::Departure| (d.trip_id.clone(), d.service_date.clone(), d.seq);
+        let have: std::collections::HashSet<_> = departures.iter().map(key).collect();
+        for q in &quays {
+            if departures.iter().filter(|d| !d.cancelled && d.quay_id == q.id).count() >= n {
+                continue;
+            }
+            if let Ok(here) = board_of(app, None, Some(&q.id)) {
+                let own = board(app, false, Some(at), Some(n), None, here).departures.into_iter().filter(|d| !have.contains(&key(d))).collect();
+                top_ups.push(pb::QuayDepartures { quay_id: q.id.clone(), departures: own });
+            }
+        }
+    }
+    pb::DeparturesResponse { station: Some(app.station_place(station)), quays, departures, realtime: live.is_some(), top_ups }
+}
+
+fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<pb::Trip, Status> {
+    let (tt, now, live_arc) = (&app.tt, t.unwrap_or_else(Moment::now).unix(), app.live_view());
+    let date = time::parse_date(date).ok_or_else(|| Status::invalid_argument("date must be YYYY-MM-DD"))?;
+    let (trip_id, service_date, line, headsign, number, calls, run, live, cancelled, headway_s, extra) = if id.starts_with("extra:") {
+        let x = live_arc.as_deref().and_then(|l| l.extra(&id)).filter(|x| x.date == date)
+            .ok_or_else(|| Status::not_found("unknown or expired extra journey"))?;
+        let run = liveapi::Run::of_extra(x);
+        let calls = run.calls.iter().enumerate().map(|(i, c)| {
+            let xc = &x.calls[i];
+            wire::stop_call(
+                i as u16, app.quay(c.stop), c.arr.map(|a| xc.aimed_arr.unwrap_or(a)), c.dep.map(|d| xc.aimed_dep.unwrap_or(d)),
+                c.arr.zip(xc.aimed_arr).map(|(a, s)| (a - s) as i32), c.dep.zip(xc.aimed_dep).map(|(d, s)| (d - s) as i32),
+                None, c.skipped, false, true, None,
+            )
+        }).collect::<Vec<_>>();
+        let live = if x.observed_pos >= 0 { pb::LiveState::Observed } else { pb::LiveState::Predicted };
+        (x.id.clone(), time::fmt_date(x.date), liveapi::extra_badge(x), x.headsign.clone(), None, calls, run, live, x.cancelled, None, true)
+    } else {
+        let trip = app.router.find_trip(&id).ok_or_else(|| Status::not_found("unknown trip"))?;
+        if !tt.trip_active(trip, date) {
+            return Err(Status::not_found("the trip does not run on that date"));
+        }
+        let tl = live_arc.as_deref().and_then(|l| l.trip(date, trip));
+        let (run, tr) = (liveapi::Run::of_trip(app, trip, date, tl), &tt.trips[trip as usize]);
+        let calls: Vec<_> = (0..tt.pattern_stops(tr.pattern).len()).map(|pos| app.stop_call(trip, date, pos, tl)).collect();
+        let number = tt.str(tr.short_name);
+        (
+            id, time::fmt_date(date), app.line_badge(trip), tt.str(tr.headsign).to_string(),
+            (!number.is_empty()).then(|| number.to_string()), calls, run, App::live_state_pb(tl),
+            tl.is_some_and(|l| l.cancelled), (tr.flags & TRIP_FREQUENCY != 0).then_some(u32::from(tr.headway_s)), false,
+        )
+    };
+    let geometry = wire::polyline(calls.iter().filter_map(|c| c.quay.as_ref()?.pos).map(|p| (p.lat_e7, p.lon_e7)));
+    let (path, path_at, straight_hops) = liveapi::run_path(app, &run, 0, calls.len().saturating_sub(1)).unwrap_or_default();
+    Ok(pb::Trip {
+        trip_id, service_date, line: Some(line), headsign, number, calls, geometry, path, path_at, straight_hops,
+        live: live as i32, cancelled, headway_s, live_info: Some(liveapi::live_info(&run.facts, liveapi::feed_age(app), now)),
+        position: liveapi::position(app, &run, now), extra,
+    })
+}
+
+pub struct Service { app: Arc<App>, shares: Arc<Shares> }
+
 pub fn service(app: Arc<App>, shares: Arc<Shares>) -> pb::engine_server::EngineServer<Service> {
     pb::engine_server::EngineServer::new(Service { app, shares }).max_decoding_message_size(MAX_REQUEST)
 }
 
-/// An HTTP status as the gRPC status that means the same to a client: the request is refused (it is up), or it failed.
 pub fn status_of(status: StatusCode, msg: impl Into<String>) -> Status {
     let msg = msg.into();
     match status.as_u16() {
@@ -38,20 +433,16 @@ pub fn status_of(status: StatusCode, msg: impl Into<String>) -> Status {
     }
 }
 
-fn refused(e: ApiError) -> Status {
-    status_of(e.0, e.1)
+fn at(t: u32) -> Result<Moment, Status> { Moment::try_from(i64::from(t)).map_err(|e| Status::invalid_argument(e.to_string())) }
+fn at_opt(t: Option<u32>) -> Result<Option<Moment>, Status> { t.map(at).transpose() }
+async fn heavy_ok<T: Send + 'static>(slots: &Arc<tokio::sync::Semaphore>, f: impl FnOnce() -> T + Send + 'static) -> Result<Response<T>, Status> {
+    liveapi::run_heavy(slots, f).await.map(Response::new).ok_or_else(|| Status::unavailable("try again"))
+}
+async fn heavy_res<T: Send + 'static>(slots: &Arc<tokio::sync::Semaphore>, f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<Response<T>, Status> {
+    liveapi::run_heavy(slots, f).await.ok_or_else(|| Status::internal("the request failed"))?.map(Response::new).map_err(Status::invalid_argument)
 }
 
-/// A time a request carries, checked as every request's is (moment.rs).
-fn at(t: u32) -> Result<Moment, Status> {
-    Moment::try_from(i64::from(t)).map_err(|e| Status::invalid_argument(e.to_string()))
-}
-
-/// A journey asked for on a day the timetable has (by its Swiss date, so 23:30 on its last day is one, and so is the
-/// night after it, until NIGHT_AFTER_S, which its last day's trips still run into): else OUT_OF_RANGE, naming the days
-/// it has, for the app to say so rather than "no connection". (The whole day after the last was let in: a journey asked
-/// for at noon of it found nothing, and the app said "no connection".)
-fn in_timetable(tt: &kante_core::Timetable, t: Moment) -> Result<(), Status> {
+fn in_timetable(tt: &Timetable, t: Moment) -> Result<(), Status> {
     let (day, secs) = t.service_time();
     if day < tt.start_date || day > tt.end_date() + 1 || (day == tt.end_date() + 1 && secs >= NIGHT_AFTER_S) {
         let (from, to, day) = (time::fmt_date(tt.start_date), time::fmt_date(tt.end_date()), time::fmt_date(day));
@@ -60,152 +451,63 @@ fn in_timetable(tt: &kante_core::Timetable, t: Moment) -> Result<(), Status> {
     Ok(())
 }
 
-/// How far into the day after the timetable's last day its trips are still asked for: the night's buses and trains of
-/// the last day run until about four in the morning.
-const NIGHT_AFTER_S: i32 = 6 * 3600;
-
-fn at_opt(t: Option<u32>) -> Result<Option<Moment>, Status> {
-    t.map(at).transpose()
+pub trait Finite { fn finite(&mut self) {} }
+fn finite(v: &mut Option<f32>) { if v.is_some_and(|v| !v.is_finite()) { *v = None; } }
+impl<T: Finite> Finite for Option<T> { fn finite(&mut self) { if let Some(t) = self { t.finite(); } } }
+macro_rules! impl_finite {
+    (none: $($t:ident),*) => { $(impl Finite for pb::$t {})* };
+    ($($t:ident { $(f: [$($f:ident),*])? $(n: [$($n:ident),*])? })*) => {
+        $(impl Finite for pb::$t {
+            fn finite(&mut self) {
+                $($(finite(&mut self.$f);)*)?
+                $($(self.$n.finite();)*)?
+            }
+        })*
+    };
 }
-
-fn ok<T>(v: impl Into<T>) -> Result<Response<T>, Status> {
-    Ok(Response::new(v.into()))
+impl_finite!(
+    none: MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest,
+    FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest
+);
+impl_finite! {
+    PlanOptions { f: [walk_speed, max_walk_min] }
+    PlaceRef { f: [heading] }
+    WalkRequest { f: [limit_s] n: [from, to, options] }
+    ReachRequest { n: [from, options] }
+    DueRequest { f: [radius] }
+    IdentifyRequest { f: [bearing, radius] }
+    SharedJourney { n: [options] }
 }
-
-fn count(n: Option<u32>) -> Option<usize> {
-    n.map(|n| n as usize)
-}
-
-// ------------------------------------------------------------------ decoding requests
-
-/// The requests' numbers that are no numbers (NaN, ±∞: a float field may carry them, JSON could not) as if not sent,
-/// for every request in one place: grpc.rs's codec (build.rs) calls this on each as it is decoded, and a new request
-/// type does not build until it says which of its fields are floats.
-pub trait Finite {
-    fn finite(&mut self) {}
-}
-
-fn finite(v: &mut Option<f32>) {
-    if v.is_some_and(|v| !v.is_finite()) {
-        *v = None;
-    }
-}
-
-macro_rules! no_floats {
-    ($($t:ident),*) => { $(impl Finite for pb::$t {})* };
-}
-no_floats!(MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest, FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest);
-
-impl Finite for pb::PlanOptions {
-    fn finite(&mut self) {
-        finite(&mut self.walk_speed);
-        finite(&mut self.max_walk_min);
-    }
-}
-
-impl Finite for pb::PlaceRef {
-    fn finite(&mut self) {
-        finite(&mut self.heading);
-    }
-}
-
-impl<T: Finite> Finite for Option<T> {
-    fn finite(&mut self) {
-        if let Some(t) = self {
-            t.finite();
-        }
-    }
-}
-
 impl Finite for pb::PlanRequest {
     fn finite(&mut self) {
-        if let Some(pb::plan_request::Start::From(f)) = &mut self.start {
-            f.finite();
-        }
+        if let Some(pb::plan_request::Start::From(f)) = &mut self.start { f.finite(); }
         self.to.finite();
         self.options.finite();
     }
 }
 
-impl Finite for pb::WalkRequest {
-    fn finite(&mut self) {
-        self.from.finite();
-        self.to.finite();
-        self.options.finite();
-        finite(&mut self.limit_s);
-    }
-}
-
-impl Finite for pb::ReachRequest {
-    fn finite(&mut self) {
-        self.from.finite();
-        self.options.finite();
-    }
-}
-
-impl Finite for pb::DueRequest {
-    fn finite(&mut self) {
-        finite(&mut self.radius);
-    }
-}
-
-impl Finite for pb::IdentifyRequest {
-    fn finite(&mut self) {
-        finite(&mut self.bearing);
-        finite(&mut self.radius);
-    }
-}
-
-impl Finite for pb::SharedJourney {
-    fn finite(&mut self) {
-        self.options.finite();
-    }
-}
-
-/// prost's codec, but each request is made `Finite` as it is decoded.
 pub struct Codec<T, U>(tonic_prost::ProstCodec<T, U>);
-
-impl<T, U> Default for Codec<T, U> {
-    fn default() -> Self {
-        Codec(tonic_prost::ProstCodec::default())
-    }
-}
-
-impl<T, U> tonic::codec::Codec for Codec<T, U>
-where
-    T: prost::Message + Send + 'static,
-    U: prost::Message + Default + Finite + Send + 'static,
-{
+impl<T, U> Default for Codec<T, U> { fn default() -> Self { Codec(tonic_prost::ProstCodec::default()) } }
+impl<T: prost::Message + Send + 'static, U: prost::Message + Default + Finite + Send + 'static> tonic::codec::Codec for Codec<T, U> {
     type Encode = T;
     type Decode = U;
     type Encoder = tonic_prost::ProstEncoder<T>;
     type Decoder = Decoder<U>;
-
-    fn encoder(&mut self) -> Self::Encoder {
-        self.0.encoder()
-    }
-
-    fn decoder(&mut self) -> Self::Decoder {
-        Decoder(self.0.decoder())
-    }
+    fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
+    fn decoder(&mut self) -> Self::Decoder { Decoder(self.0.decoder()) }
 }
 
 pub struct Decoder<U>(tonic_prost::ProstDecoder<U>);
-
 impl<U: prost::Message + Default + Finite> tonic::codec::Decoder for Decoder<U> {
     type Item = U;
     type Error = Status;
-
     fn decode(&mut self, buf: &mut tonic::codec::DecodeBuf<'_>) -> Result<Option<U>, Status> {
         Ok(self.0.decode(buf)?.map(|mut m| {
             m.finite();
             m
         }))
     }
-
-    fn buffer_settings(&self) -> tonic::codec::BufferSettings {
-        self.0.buffer_settings()
-    }
+    fn buffer_settings(&self) -> tonic::codec::BufferSettings { self.0.buffer_settings() }
 }
 
 type VehicleStream = Pin<Box<dyn futures_util::Stream<Item = Result<pb::VehiclesResponse, Status>> + Send>>;
@@ -213,74 +515,127 @@ type VehicleStream = Pin<Box<dyn futures_util::Stream<Item = Result<pb::Vehicles
 #[tonic::async_trait]
 impl Engine for Service {
     async fn get_meta(&self, _: Request<pb::MetaRequest>) -> Result<Response<pb::Meta>, Status> {
-        ok(api::meta_of(&self.app))
+        let (tt, b) = (&self.app.tt, &self.app.walk_bbox);
+        Ok(Response::new(pb::Meta {
+            feed_version: tt.feed_version.clone(),
+            valid_from: time::fmt_date(tt.start_date), valid_to: time::fmt_date(tt.end_date()),
+            walk_bbox: Some(pb::BBox { south_west: Some(wire::ll_of(b.min)), north_east: Some(wire::ll_of(b.max)) }),
+            realtime: Some(self.app.live.read().meta.clone()),
+            features: features(&self.app).into_iter().map(str::to_string).collect(),
+            counts: Some(pb::Counts {
+                stations: tt.stations.len() as u32, quays: tt.stops.len() as u32, trips: tt.trips.len() as u32,
+                walk_edges: self.app.walk.as_ref().map_or(0, |w| w.graph().edges.len() as u32),
+                doors: self.app.doors.as_ref().map_or(0, |d| d.doors.doors.len() as u32),
+                register_doors: self.app.doors.as_ref().map_or(0, |d| d.register_doors as u32),
+                sloped_edges: self.app.walk.as_ref().map_or(0, |w| w.graph().slopes.sloped_count() as u32),
+            }),
+            attribution: vec![
+                "Timetable and real-time data: opentransportdata.swiss".into(),
+                "Walking network: © OpenStreetMap contributors (ODbL)".into(),
+                "Base map and heights: © swisstopo".into(),
+            ],
+            commit: BUILD_COMMIT.map(str::to_string), release: release(),
+        }))
     }
 
     async fn search(&self, r: Request<pb::SearchRequest>) -> Result<Response<pb::SearchResponse>, Status> {
         let r = r.into_inner();
-        let within = r.within.map(|b| api::bbox_of(&wire::bbox(Some(b)))).transpose().map_err(refused)?;
-        let p = api::SearchParams {
-            q: r.q,
-            lat: r.near.map(pb::Coord::lat),
-            lon: r.near.map(pb::Coord::lon),
-            limit: count(r.limit),
-            tags: r.tags,
-            within,
-            radius_m: r.radius_m,
-            named: r.named,
+        let (within, near) = (r.within.map(|b| bbox_of(Some(b))).transpose()?, r.near.and_then(coord_of));
+        if !r.tags.is_empty() {
+            let idx = self.app.search.as_ref().filter(|s| s.has_tags())
+                .ok_or_else(|| Status::invalid_argument("this engine's search index has no places by kind (no \"search-tags\" in its features)"))?;
+            if r.tags.len() > MAX_TAGS { return Err(Status::invalid_argument(format!("at most {MAX_TAGS} tags"))); }
+            let tags: Vec<&str> = r.tags.iter().map(String::as_str).map(str::trim).collect();
+            if let Some(t) = tags.iter().find(|t| t.len() > 80 || t.split_once(':').is_none_or(|(k, v)| k.is_empty() || v.is_empty())) {
+                return Err(Status::invalid_argument(format!("a tag is key:value (\"amenity:pharmacy\"), not {t:?}")));
+            }
+            let from = near.or_else(|| within.as_ref().map(middle)).ok_or_else(|| Status::invalid_argument("a search by tags needs near or within"))?;
+            let (limit, radius, named) = (
+                r.limit.map_or(10, |n| n as usize).clamp(1, TAG_LIMIT),
+                r.radius_m.unwrap_or(TAG_RADIUS_M).clamp(1, TAG_RADIUS_MAX_M) as f32,
+                r.named.unwrap_or(0).min(TAG_LIMIT as u32) as usize,
+            );
+            let results = idx.search_tags_named(&tags, &r.q, from, within, radius, limit, named).iter().map(|h| self.app.hit_place(h, near)).collect();
+            return Ok(Response::new(pb::SearchResponse { results }));
+        }
+        let limit = r.limit.map_or(10, |n| n as usize).clamp(1, 30);
+        let results = match (&self.app.search, within) {
+            (Some(idx), Some(b)) => idx.search_within(&r.q, Some(near.unwrap_or_else(|| middle(&b))), Some(b), limit).iter()
+                .filter(|h| b.contains(&h.pos)).map(|h| self.app.hit_place(h, near)).collect(),
+            (Some(idx), None) => idx.search(&r.q, near, limit).iter().map(|h| self.app.hit_place(h, near)).collect(),
+            (None, within) => {
+                let mut res = fallback_station_search(&self.app, &r.q, near, if within.is_some() { 150 } else { limit });
+                if let Some(b) = within {
+                    res.retain(|pl| pl.pos.is_some_and(|p| b.contains(&p.lat_lon())));
+                    res.truncate(limit);
+                }
+                res
+            }
         };
-        let res = api::search_of(&self.app, p).map_err(refused)?;
-        ok(pb::SearchResponse { results: res.results.into_iter().map(Into::into).collect() })
+        Ok(Response::new(pb::SearchResponse { results }))
     }
 
     async fn reverse(&self, r: Request<pb::ReverseRequest>) -> Result<Response<pb::Place>, Status> {
         let pos = r.into_inner().pos.ok_or_else(|| Status::invalid_argument("pos is required"))?;
-        api::reverse_of(&self.app, pos.lat(), pos.lon()).map(|p| Response::new(p.into())).map_err(refused)
+        if coord_of(pos).is_none() { return Err(Status::invalid_argument("pos is not a coordinate")); }
+        let (mut end, dist) = self.app.pinned(pos.lat(), pos.lon(), None).map_err(Status::invalid_argument)?;
+        end.place.dist_m = dist;
+        Ok(Response::new(end.place))
     }
 
     async fn plan(&self, r: Request<pb::PlanRequest>) -> Result<Response<pb::PlanResponse>, Status> {
-        let req: crate::model::PlanRequest = r.into_inner().try_into().map_err(Status::invalid_argument)?;
-        // (a further page goes on from a list already given: past the timetable's end it is only empty; one already on
-        // board is on a trip the timetable has)
-        if req.page.is_none() && req.onboard.is_none() {
-            in_timetable(&self.app.tt, req.time.unwrap_or_else(Moment::now))?;
+        let req = r.into_inner();
+        let time = at_opt(req.time)?;
+        let page = req.page.as_deref().map(crate::plan::Page::parse).transpose().map_err(Status::invalid_argument)?;
+        if let Some(pb::plan_request::Start::Onboard(ob)) = &req.start {
+            onboard_of(&self.app, ob)?;
+        } else if page.is_none() {
+            in_timetable(&self.app.tt, time.unwrap_or_else(Moment::now))?;
         }
-        api::plan_of(self.app.clone(), req).await.map(|p| Response::new(p.into())).map_err(refused)
+        let a = self.app.clone();
+        heavy_res(&self.app.plan_slots, move || a.plan(&req, time, page)).await
     }
 
     async fn plan_walk(&self, r: Request<pb::WalkRequest>) -> Result<Response<pb::Walk>, Status> {
-        api::walk_of(self.app.clone(), r.into_inner().try_into().map_err(Status::invalid_argument)?).await.map(|w| Response::new(w.into())).map_err(refused)
+        let req = r.into_inner();
+        let (time, a) = (at_opt(req.time)?, self.app.clone());
+        heavy_res(&self.app.plan_slots, move || a.walk_direct(&req, time)).await
     }
 
     async fn reach(&self, r: Request<pb::ReachRequest>) -> Result<Response<pb::ReachResponse>, Status> {
-        let stops = api::reach_of(self.app.clone(), r.into_inner().into()).await.map_err(refused)?;
-        let stops = stops.into_iter().map(|(quay_id, secs, via)| pb::ReachStop { quay_id, secs, via: wire::reach_via(via) }).collect();
-        ok(pb::ReachResponse { stops })
+        let r = r.into_inner();
+        let (from, options): (wire::PlaceRef, wire::PlanOptions) = (r.from.map(Into::into).unwrap_or_default(), wire::options(r.options.as_ref()));
+        let a = self.app.clone();
+        heavy_res(&self.app.plan_slots, move || {
+            let (profile, ep) = (crate::plan::profile_from(&options), a.resolve(&from)?);
+            let reach = a.reach(&ep, &profile, (options.max_walk_min.clamp(1.0, 90.0) * 60.0) as time::Secs, false);
+            let stops = reach.stops.iter().map(|&(s, secs)| pb::ReachStop {
+                quay_id: a.tt.stops[s as usize].gtfs_id.clone(), secs, via: wire::reach_via(reach.via.get(&s).copied().unwrap_or("")),
+            }).collect();
+            Ok(pb::ReachResponse { stops })
+        }).await
     }
 
     async fn departures(&self, r: Request<pb::DeparturesRequest>) -> Result<Response<pb::DeparturesResponse>, Status> {
         use pb::departures_request::At;
         let r = r.into_inner();
-        let (station, quay) = match r.at {
-            Some(At::Station(s)) => (Some(s), None),
-            Some(At::Quay(q)) => (None, Some(q)),
-            None => (None, None),
-        };
-        let p = api::DepParams { station, quay, time: at_opt(r.time)?, limit: count(r.limit), top_up: count(r.top_up) };
-        api::departures_of(self.app.clone(), p).await.map(|d| Response::new(d.into())).map_err(refused)
+        let (station, quay) = match r.at { Some(At::Station(s)) => (Some(s), None), Some(At::Quay(q)) => (None, Some(q)), None => (None, None) };
+        let (time, limit, top_up) = (at_opt(r.time)?, r.limit.map(|n| n as usize), r.top_up.map(|n| n as usize));
+        let (at_st, a, is_station) = (board_of(&self.app, station.as_deref(), quay.as_deref())?, self.app.clone(), station.is_some());
+        heavy_ok(&self.app.due_slots, move || board(&a, is_station, time, limit, top_up, at_st)).await
     }
 
     async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
         let r = r.into_inner();
-        api::trip_of(&self.app, r.id, &r.date, at_opt(r.t)?).map(|t| Response::new(t.into())).map_err(refused)
+        trip_of(&self.app, r.id, &r.date, at_opt(r.t)?).map(Response::new)
     }
 
     async fn get_formation(&self, r: Request<pb::FormationRequest>) -> Result<Response<pb::Formation>, Status> {
         let r = r.into_inner();
         match formation::fetch(self.app.clone(), &r.evu, &r.date, &r.train).await {
-            Ok(k) if k.status == StatusCode::OK => k.formation.as_deref().cloned().map(Response::new).ok_or_else(|| Status::unavailable("the Train Formation Service's answer is not JSON")),
+            Ok(k) if k.status == StatusCode::OK => k.formation.as_deref().cloned().map(Response::new)
+                .ok_or_else(|| Status::unavailable("the Train Formation Service's answer is not JSON")),
             Ok(_) => Err(Status::not_found("no formation for this train")),
-            // no key on this server, or one the service refused: a part this engine has not got
             Err((StatusCode::SERVICE_UNAVAILABLE, msg)) => Err(Status::failed_precondition(msg)),
             Err((status, msg)) => Err(status_of(status, msg)),
         }
@@ -288,19 +643,17 @@ impl Engine for Service {
 
     async fn vehicles(&self, r: Request<pb::VehiclesRequest>) -> Result<Response<pb::VehiclesResponse>, Status> {
         let r = r.into_inner();
-        let bbox = api::bbox_of(&wire::bbox(r.bbox)).map_err(refused)?;
-        api::vehicles_of(self.app.clone(), bbox, at_opt(r.t)?).await.map(|v| Response::new(v.into())).map_err(refused)
+        let (bbox, t, a) = (vehicle_box(r.bbox)?, at_opt(r.t)?.unwrap_or_else(Moment::now).unix(), self.app.clone());
+        heavy_ok(&self.app.heavy, move || liveapi::vehicles(&a, &bbox, t)).await
     }
 
     type StreamVehiclesStream = VehicleStream;
 
     async fn stream_vehicles(&self, r: Request<pb::StreamVehiclesRequest>) -> Result<Response<VehicleStream>, Status> {
         use futures_util::StreamExt;
-        let bbox = api::bbox_of(&wire::bbox(r.into_inner().bbox)).and_then(api::vehicle_box).map_err(refused)?;
+        let bbox = vehicle_box(r.into_inner().bbox)?;
         let slot = liveapi::StreamSlot::take(&self.app).ok_or_else(|| Status::resource_exhausted("too many open streams; ask Vehicles"))?;
-        let stream: VehicleStream = Box::pin(liveapi::stream(self.app.clone(), bbox, slot).map(|v| Ok(v.into())));
-        let mut res = Response::new(stream);
-        // sent as it comes: not held back by a proxy, nor compressed (main.rs)
+        let mut res = Response::new(Box::pin(liveapi::stream(self.app.clone(), bbox, slot).map(Ok)) as VehicleStream);
         res.metadata_mut().insert("x-accel-buffering", tonic::metadata::MetadataValue::from_static("no"));
         Ok(res)
     }
@@ -308,41 +661,60 @@ impl Engine for Service {
     async fn due(&self, r: Request<pb::DueRequest>) -> Result<Response<pb::DueResponse>, Status> {
         use pb::due_request::At;
         let r = r.into_inner();
-        let mut p = api::DueParams { radius: r.radius, t: at_opt(r.t)?, before: r.before.map(i64::from), after: r.after.map(i64::from), limit: count(r.limit), to: r.to, ..Default::default() };
-        match r.at {
-            Some(At::Quay(q)) => p.quay = Some(q),
-            Some(At::Station(s)) => p.station = Some(s),
-            Some(At::Near(c)) => (p.lat, p.lon) = (Some(c.lat()), Some(c.lon())),
-            None => {}
-        }
-        api::due_of(self.app.clone(), p).await.map(|d| Response::new(d.into())).map_err(refused)
+        let t = at_opt(r.t)?.unwrap_or_else(Moment::now).unix();
+        let stops = match r.at {
+            Some(At::Quay(q)) => Some(self.app.quays_of(&q)).filter(|s| !s.is_empty()).ok_or_else(|| Status::invalid_argument("unknown quay"))?,
+            Some(At::Station(id)) => self.app.tt.stations[liveapi::station_of(&self.app, &id).ok_or_else(|| Status::invalid_argument("unknown station"))? as usize].stops.clone(),
+            Some(At::Near(c)) => {
+                let here = coord_of(c).ok_or_else(|| Status::invalid_argument("lat/lon out of range"))?;
+                let rad = r.radius.filter(|x| x.is_finite()).unwrap_or(150.0).clamp(10.0, 400.0);
+                let mut v = Vec::new();
+                self.app.stop_grid.around(here, rad, |s| if self.app.tt.stops[s as usize].pos.dist_m(&here) <= rad { v.push(s); });
+                v
+            }
+            None => return Err(Status::invalid_argument("quay, station or lat+lon is required")),
+        };
+        let to = r.to.as_deref().map(|id| liveapi::station_of(&self.app, id).ok_or_else(|| Status::invalid_argument("unknown station in to"))).transpose()?;
+        let q = liveapi::DueQuery {
+            stops, t, before: r.before.map_or(120, i64::from).clamp(0, 3600),
+            after: r.after.map_or(900, i64::from).clamp(0, 7200), limit: r.limit.map_or(30, |n| n as usize).clamp(1, 200), to,
+        };
+        let a = self.app.clone();
+        heavy_ok(&self.app.due_slots, move || liveapi::due(&a, &q)).await
     }
 
     async fn identify(&self, r: Request<pb::IdentifyRequest>) -> Result<Response<pb::IdentifyResponse>, Status> {
         let r = r.into_inner();
-        let pos = r.pos.ok_or_else(|| Status::invalid_argument("pos is required"))?;
-        let p = api::IdentifyParams { lat: pos.lat(), lon: pos.lon(), t: at_opt(r.t)?, line: r.line, headsign: r.headsign, bearing: r.bearing, radius: r.radius, quay: r.quay };
-        api::identify_of(self.app.clone(), p).await.map(|i| Response::new(i.into())).map_err(refused)
+        let pos = coord_of(r.pos.ok_or_else(|| Status::invalid_argument("pos is required"))?).ok_or_else(|| Status::invalid_argument("lat/lon out of range"))?;
+        if r.line.len() > 40 || r.headsign.len() > 200 { return Err(Status::invalid_argument("line or headsign too long")); }
+        let stops = r.quay.as_deref().map(|q| Some(self.app.quays_of(q)).filter(|s| !s.is_empty()).ok_or_else(|| Status::invalid_argument("unknown quay"))).transpose()?;
+        let q = identify::IdentifyQuery {
+            pos, t: at_opt(r.t)?.unwrap_or_else(Moment::now).unix(), line: r.line, headsign: r.headsign,
+            bearing: r.bearing.filter(|b| b.is_finite()).map(|b| b.rem_euclid(360.0)),
+            radius: r.radius.filter(|x| x.is_finite()).unwrap_or(120.0).clamp(20.0, 400.0), stops,
+        };
+        let a = self.app.clone();
+        heavy_ok(&self.app.heavy, move || identify::identify(&a, &q)).await
     }
 
     async fn r#match(&self, r: Request<pb::MatchRequest>) -> Result<Response<pb::MatchResponse>, Status> {
         let r = r.into_inner();
-        let p = api::MatchParams { from: r.from, dep: at(r.dep)?, to: r.to, arr: at_opt(r.arr)?, line: r.line, number: r.number };
-        api::match_of(self.app.clone(), p).await.map(|m| Response::new(m.into())).map_err(refused)
+        let (dep, arr) = (at(r.dep)?.unix(), at_opt(r.arr)?.map(Moment::unix));
+        let from = liveapi::station_of(&self.app, &r.from).ok_or_else(|| Status::invalid_argument("unknown station"))?;
+        let to = r.to.as_deref().map(|t| liveapi::station_of(&self.app, t).ok_or_else(|| Status::invalid_argument("unknown station"))).transpose()?;
+        let a = self.app.clone();
+        heavy_ok(&self.app.due_slots, move || liveapi::match_trip(&a, &liveapi::MatchQuery { from, dep, to, arr, line: &r.line, number: &r.number })).await
     }
 
     async fn save_share(&self, r: Request<pb::SharedJourney>) -> Result<Response<pb::SaveShareResponse>, Status> {
         let client = shares::client(&r.metadata().clone().into_headers());
         let s = r.into_inner().try_into().map_err(Status::invalid_argument)?;
         let (id, _) = shares::keep(&self.shares, s, &client).await.map_err(|(status, msg)| status_of(status, msg))?;
-        ok(pb::SaveShareResponse { id, app: shares::app_of(&self.shares).to_string() })
+        Ok(Response::new(pb::SaveShareResponse { id, app: shares::app_of(&self.shares).to_string() }))
     }
 
     async fn get_share(&self, r: Request<pb::GetShareRequest>) -> Result<Response<pb::SharedJourney>, Status> {
-        match shares::fetch(&self.shares, r.into_inner().id).await {
-            Some(s) => ok(s),
-            None => Err(Status::not_found("no such shared journey")),
-        }
+        shares::fetch(&self.shares, r.into_inner().id).await.map(|s| Response::new(s.into())).ok_or_else(|| Status::not_found("no such shared journey"))
     }
 }
 
@@ -352,205 +724,163 @@ mod tests {
     use crate::moment::now_unix;
     use kante_core::geo::LatLon;
     use kante_core::time::{self, Date};
-    use kante_core::*;
 
-    /// An engine whose timetable has one station (`st`, with the quay `q`) and nothing calling there.
-    fn svc() -> Service {
-        svc_of(|_| {})
-    }
-
-    /// [`svc`], with its timetable changed by `edit`.
     fn svc_of(edit: impl FnOnce(&mut Timetable)) -> Service {
-        let today: Date = time::from_unix(now_unix()).0;
-        let pos = LatLon::from_deg(46.949, 7.439);
+        let (today, pos) = (time::from_unix(now_unix()).0, LatLon::from_deg(46.949, 7.439));
         let mut tt = Timetable {
-            start_date: today - 1,
-            n_days: 3,
-            service_words: 1,
-            strings: [""].into_iter().collect(),
+            start_date: today - 1, n_days: 3, service_words: 1, strings: [""].into_iter().collect(),
             stations: vec![Station { gtfs_id: "st".into(), name: "Bern".into(), pos, didok: 0, stops: vec![0], weight: 1, modes: 0 }],
             stops: vec![Stop {
-                gtfs_id: "q".into(),
-                sloid: String::new(),
-                station: 0,
-                pos,
-                label: String::new(),
-                sectors: String::new(),
-                precision: Precision::Edge,
-                compass: -1,
-                access: QuayAccess::Unknown,
-                modes: 0,
+                gtfs_id: "q".into(), sloid: String::new(), station: 0, pos, label: String::new(), sectors: String::new(),
+                precision: Precision::Edge, compass: -1, access: QuayAccess::Unknown, modes: 0,
             }],
-            stop_pattern_off: vec![0, 0].into(),
-            ..Timetable::default()
+            stop_pattern_off: vec![0, 0].into(), ..Timetable::default()
         };
         edit(&mut tt);
-        let dir = std::env::temp_dir().join(format!("kante-grpc-test-{}", std::process::id()));
-        Service { app: Arc::new(App::bare(tt)), shares: Shares::open(dir, String::new()) }
+        Service { app: Arc::new(App::bare(tt)), shares: Shares::open(std::env::temp_dir().join(format!("kante-grpc-test-{}", std::process::id())), String::new()) }
     }
-
-    /// Refused as a client's mistake, because of the time.
     fn refused_for_time<T>(r: Result<Response<T>, Status>) -> bool {
         r.err().is_some_and(|s| s.code() == tonic::Code::InvalidArgument && s.message().contains("time out of range"))
     }
-
-    /// A time no request may ask about: far past the timetable, far before it, and the ends of the API's times.
-    fn far_times() -> [u32; 3] {
-        [now_unix() as u32 + 500 * 86_400, 0, u32::MAX]
-    }
-
-    fn coord(lat: f64, lon: f64) -> Option<pb::Coord> {
-        Some(crate::wire::coord([lon, lat]))
-    }
-
-    fn place(lat: f64, lon: f64) -> Option<pb::PlaceRef> {
-        Some(pb::PlaceRef { pos: coord(lat, lon), ..Default::default() })
-    }
-
+    fn far_times() -> [u32; 3] { [now_unix() as u32 + 500 * 86_400, 0, u32::MAX] }
+    fn place(lat: f64, lon: f64) -> Option<pb::PlaceRef> { Some(pb::PlaceRef { pos: Some(wire::ll(lat, lon)), ..Default::default() }) }
     fn plan_req(time: Option<u32>, arrive_by: bool, page: Option<String>) -> Request<pb::PlanRequest> {
-        let start = Some(pb::plan_request::Start::From(place(46.949, 7.439).unwrap()));
-        Request::new(pb::PlanRequest { start, to: place(46.95, 7.44), time, arrive_by, page, ..Default::default() })
+        Request::new(pb::PlanRequest {
+            start: Some(pb::plan_request::Start::From(place(46.949, 7.439).unwrap())), to: place(46.95, 7.44), time, arrive_by, page, ..Default::default()
+        })
     }
 
-    fn walk_req(time: Option<u32>) -> Request<pb::WalkRequest> {
-        Request::new(pb::WalkRequest { from: place(46.949, 7.439), to: place(46.95, 7.44), time, ..Default::default() })
+    #[test]
+    fn times_are_expected_and_aimed() {
+        let quay = pb::Quay {
+            id: "q".into(), noun: pb::QuayNoun::Edge as i32, pos: Some(wire::ll(46.9, 7.4)),
+            precision: pb::QuayPrecision::Edge as i32, modes: vec![pb::Mode::Tram as i32], ..Default::default()
+        };
+        let p = wire::stop_call(3, quay, Some(1000), Some(1060), Some(120), None, None, false, false, true, Some((1, 3)));
+        assert_eq!((p.arr, p.aimed_arr, p.dep, p.aimed_dep), (Some(1120), Some(1000), Some(1060), None));
+        let (o, q) = (p.occupancy.unwrap(), p.quay.unwrap());
+        assert_eq!((o.first(), o.second()), (pb::OccupancyLevel::Low, pb::OccupancyLevel::High));
+        assert_eq!((q.pos.unwrap().lat(), q.noun(), q.modes().collect::<Vec<_>>()), (46.9, pb::QuayNoun::Edge, vec![pb::Mode::Tram]));
+    }
+
+    #[test]
+    fn a_path_is_an_encoded_polyline_of_1e7_degrees() {
+        assert_eq!(wire::polyline([(3_850_000, -12_020_000), (4_070_000, -12_095_000), (4_325_200, -12_645_300)]), "_p~iF~ps|U_ulLnnqC_mqNvxq`@");
+        assert_eq!(wire::path(&[[7.4402065, 46.9481075], [7.4402066, 46.9481075]]), wire::polyline([(469_481_075, 74_402_065), (469_481_075, 74_402_066)]));
+        let c = wire::coord([7.4402064999999995, 46.9481075]);
+        assert_eq!((c.lat_e7, c.lon_e7, c.lon()), (469_481_075, 74_402_065, 7.4402065));
     }
 
     #[tokio::test]
-    async fn departures_at_a_time_out_of_range_are_refused() {
+    async fn departures_time_range_top_up_and_slots() {
         use pb::departures_request::At;
-        let s = svc();
-        let dep = |at: At, time: Option<u32>| Request::new(pb::DeparturesRequest { at: Some(at), time, ..Default::default() });
-        assert!(s.departures(dep(At::Station("st".into()), None)).await.is_ok());
-        assert!(s.departures(dep(At::Station("st".into()), Some(now_unix() as u32))).await.is_ok());
+        let s = svc_of(|_| {});
+        let dep = |at: At, time: Option<u32>, top_up: Option<u32>| Request::new(pb::DeparturesRequest { at: Some(at), time, top_up, ..Default::default() });
+        assert!(s.departures(dep(At::Station("st".into()), None, None)).await.is_ok());
+        assert!(s.departures(dep(At::Station("st".into()), Some(now_unix() as u32), None)).await.is_ok());
         for t in far_times() {
-            assert!(refused_for_time(s.departures(dep(At::Station("st".into()), Some(t))).await), "{t}");
-            assert!(refused_for_time(s.departures(dep(At::Quay("q".into()), Some(t))).await), "{t}");
+            assert!(refused_for_time(s.departures(dep(At::Station("st".into()), Some(t), None)).await));
+            assert!(refused_for_time(s.departures(dep(At::Quay("q".into()), Some(t), None)).await));
         }
-    }
-
-    #[tokio::test]
-    async fn a_station_s_board_tops_up_its_sparse_quays_when_asked() {
-        use pb::departures_request::At;
-        let s = svc();
-        let ask = |at: At, top_up: Option<u32>| Request::new(pb::DeparturesRequest { at: Some(at), top_up, ..Default::default() });
         let tops = |r: Result<Response<pb::DeparturesResponse>, Status>| r.unwrap().into_inner().top_ups;
-        // its one quay has no departure: its own (none) come with the board, under its id
-        let t = tops(s.departures(ask(At::Station("st".into()), Some(6))).await);
+        let t = tops(s.departures(dep(At::Station("st".into()), None, Some(6))).await);
         assert_eq!(t.iter().map(|q| (q.quay_id.as_str(), q.departures.len())).collect::<Vec<_>>(), [("q", 0)]);
-        // not asked, or asked of a quay: none
-        assert!(tops(s.departures(ask(At::Station("st".into()), None)).await).is_empty());
-        assert!(tops(s.departures(ask(At::Quay("q".into()), Some(6))).await).is_empty());
-        // and the meta says the engine has it
+        assert!(tops(s.departures(dep(At::Station("st".into()), None, None)).await).is_empty());
+        assert!(tops(s.departures(dep(At::Quay("q".into()), None, Some(6))).await).is_empty());
         assert!(s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|f| f == "departures-top-up"));
-    }
 
-    /// Departures and matches scan departures, which can build a day's index: they wait for a board slot, off the
-    /// request threads, as due boards do, and are answered once one is free.
-    #[tokio::test]
-    async fn boards_and_matches_wait_for_a_free_slot() {
-        use pb::departures_request::At;
-        use std::time::Duration;
-        let s = svc();
         let slots = s.app.due_slots.clone();
         let all = slots.clone().acquire_many_owned(slots.available_permits() as u32).await.unwrap();
-        let dep = || Request::new(pb::DeparturesRequest { at: Some(At::Station("st".into())), ..Default::default() });
+        let dep0 = || dep(At::Station("st".into()), None, None);
         let matched = || Request::new(pb::MatchRequest { from: "st:st".into(), dep: now_unix() as u32, ..Default::default() });
-        let wait = Duration::from_millis(100);
-        assert!(tokio::time::timeout(wait, s.departures(dep())).await.is_err(), "answered without a slot");
-        assert!(tokio::time::timeout(wait, s.r#match(matched())).await.is_err(), "answered without a slot");
-        // a request that names no known place is refused at once, without waiting for a slot
-        let bad = |at: Option<At>| Request::new(pb::DeparturesRequest { at, ..Default::default() });
+        let wait = std::time::Duration::from_millis(100);
+        assert!(tokio::time::timeout(wait, s.departures(dep0())).await.is_err() && tokio::time::timeout(wait, s.r#match(matched())).await.is_err());
         for at in [Some(At::Station("nope".into())), Some(At::Quay("nope".into())), None] {
-            let r = tokio::time::timeout(wait, s.departures(bad(at.clone()))).await.expect("waited for a slot");
-            assert_eq!(r.err().map(|e| e.code()), Some(tonic::Code::InvalidArgument), "{at:?}");
+            let r = tokio::time::timeout(wait, s.departures(Request::new(pb::DeparturesRequest { at, ..Default::default() }))).await.unwrap();
+            assert_eq!(r.err().map(|e| e.code()), Some(tonic::Code::InvalidArgument));
         }
-        let r = tokio::time::timeout(wait, s.r#match(Request::new(pb::MatchRequest { from: "nope".into(), dep: now_unix() as u32, ..Default::default() }))).await;
-        assert_eq!(r.expect("waited for a slot").err().map(|e| e.code()), Some(tonic::Code::InvalidArgument));
+        let r = tokio::time::timeout(wait, s.r#match(Request::new(pb::MatchRequest { from: "nope".into(), dep: now_unix() as u32, ..Default::default() }))).await.unwrap();
+        assert_eq!(r.err().map(|e| e.code()), Some(tonic::Code::InvalidArgument));
         drop(all);
-        assert!(s.departures(dep()).await.is_ok());
-        assert!(s.r#match(matched()).await.is_ok());
-        // shutting down (the slots closed): "try again", as the other heavy calls say
+        assert!(s.departures(dep0()).await.is_ok() && s.r#match(matched()).await.is_ok());
         slots.close();
-        assert_eq!(s.departures(dep()).await.err().map(|e| e.code()), Some(tonic::Code::Unavailable));
+        assert_eq!(s.departures(dep0()).await.err().map(|e| e.code()), Some(tonic::Code::Unavailable));
         assert_eq!(s.r#match(matched()).await.err().map(|e| e.code()), Some(tonic::Code::Unavailable));
     }
 
     #[tokio::test]
-    async fn no_call_takes_a_time_out_of_range() {
-        let s = svc();
-        let now = now_unix() as u32;
-        let bbox = Some(pb::BBox { south_west: coord(46.94, 7.43), north_east: coord(46.95, 7.44) });
+    async fn time_range_and_timetable_bounds_across_calls() {
+        let (s, now) = (svc_of(|_| {}), now_unix() as u32);
+        let bbox = Some(pb::BBox { south_west: Some(wire::ll(46.94, 7.43)), north_east: Some(wire::ll(46.95, 7.44)) });
         let trip = |t| Request::new(pb::TripRequest { id: "x".into(), date: "2026-01-01".into(), t: Some(t) });
         let vehicles = |t| Request::new(pb::VehiclesRequest { bbox, t: Some(t) });
         let due = |t| Request::new(pb::DueRequest { at: Some(pb::due_request::At::Station("st:st".into())), t: Some(t), ..Default::default() });
-        let identify = |t| Request::new(pb::IdentifyRequest { pos: coord(46.949, 7.439), t: Some(t), ..Default::default() });
+        let identify = |t| Request::new(pb::IdentifyRequest { pos: Some(wire::ll(46.949, 7.439)), t: Some(t), ..Default::default() });
         let matched = |dep, arr| Request::new(pb::MatchRequest { from: "st:st".into(), dep, arr, ..Default::default() });
+        let walk = |t| Request::new(pb::WalkRequest { from: place(46.949, 7.439), to: place(46.95, 7.44), time: Some(t), ..Default::default() });
         for t in far_times() {
-            assert!(refused_for_time(s.get_trip(trip(t)).await), "{t}");
-            assert!(refused_for_time(s.vehicles(vehicles(t)).await), "{t}");
-            assert!(refused_for_time(s.due(due(t)).await), "{t}");
-            assert!(refused_for_time(s.identify(identify(t)).await), "{t}");
-            assert!(refused_for_time(s.r#match(matched(t, None)).await), "{t}");
-            assert!(refused_for_time(s.r#match(matched(now, Some(t))).await), "{t}");
-            assert!(refused_for_time(s.plan(plan_req(Some(t), false, None)).await), "{t}");
-            assert!(refused_for_time(s.plan(plan_req(Some(t), true, None)).await), "{t}");
-            assert!(refused_for_time(s.plan(plan_req(None, false, Some(format!("l:{t}")))).await), "{t}");
-            assert!(refused_for_time(s.plan(plan_req(None, false, Some(format!("e:{t}")))).await), "{t}");
-            assert!(refused_for_time(s.plan_walk(walk_req(Some(t))).await), "{t}");
+            assert!(refused_for_time(s.get_trip(trip(t)).await) && refused_for_time(s.vehicles(vehicles(t)).await));
+            assert!(refused_for_time(s.due(due(t)).await) && refused_for_time(s.identify(identify(t)).await));
+            assert!(refused_for_time(s.r#match(matched(t, None)).await) && refused_for_time(s.r#match(matched(now, Some(t))).await));
+            assert!(refused_for_time(s.plan(plan_req(Some(t), false, None)).await) && refused_for_time(s.plan(plan_req(Some(t), true, None)).await));
+            assert!(refused_for_time(s.plan(plan_req(None, false, Some(format!("l:{t}")))).await));
+            assert!(refused_for_time(s.plan(plan_req(None, false, Some(format!("e:{t}")))).await));
+            assert!(refused_for_time(s.plan_walk(walk(t)).await));
         }
-        // the same requests at a time within range are answered (or refused for something else)
-        assert!(s.vehicles(vehicles(now)).await.is_ok());
-        assert!(s.due(due(now)).await.is_ok());
-        assert!(s.identify(identify(now)).await.is_ok());
-        assert!(s.r#match(matched(now, Some(now + 3600))).await.is_ok());
-        assert!(!refused_for_time(s.get_trip(trip(now)).await));
+        assert!(s.vehicles(vehicles(now)).await.is_ok() && s.due(due(now)).await.is_ok() && s.identify(identify(now)).await.is_ok());
+        assert!(s.r#match(matched(now, Some(now + 3600))).await.is_ok() && !refused_for_time(s.get_trip(trip(now)).await));
         for page in [format!("l:{now}"), format!("e:{now}")] {
             assert!(!refused_for_time(s.plan(plan_req(None, false, Some(page))).await));
         }
-        assert!(!refused_for_time(s.plan(plan_req(Some(now), false, None)).await));
-        assert!(!refused_for_time(s.plan_walk(walk_req(Some(now))).await));
+        assert!(!refused_for_time(s.plan(plan_req(Some(now), false, None)).await) && !refused_for_time(s.plan_walk(walk(now)).await));
+
+        let (today, at_d) = (time::from_unix(now_unix()).0, |day: Date, secs: i32| Some(time::to_unix(day, secs) as u32));
+        let out = |r: Result<Response<pb::PlanResponse>, Status>| r.err().filter(|s| s.code() == tonic::Code::OutOfRange).map(|s| s.message().to_string());
+        let last = time::fmt_date(today + 1);
+        for arrive_by in [false, true] {
+            let e = out(s.plan(plan_req(at_d(today + 3, 3600), arrive_by, None)).await).unwrap();
+            assert!(e.contains(&last) && e.contains(&time::fmt_date(today + 3)));
+            assert!(out(s.plan(plan_req(at_d(today - 2, 12 * 3600), arrive_by, None)).await).is_some());
+            for (d, sec) in [(today + 1, 22 * 3600 + 1800), (today - 1, 3600), (today + 2, 1800)] {
+                assert!(out(s.plan(plan_req(at_d(d, sec), arrive_by, None)).await).is_none());
+            }
+            assert!(out(s.plan(plan_req(at_d(today + 2, 12 * 3600), arrive_by, None)).await).unwrap().contains(&last));
+        }
+        assert!(out(s.plan(plan_req(None, false, Some(format!("l:{}", time::to_unix(today + 5, 3600))))).await).is_none());
     }
 
     #[tokio::test]
-    async fn an_onboard_plan_needs_a_date_in_range_on_which_its_trip_runs() {
-        // the trip `t1`, running today only (its pattern is never looked at: no plan gets that far)
+    async fn onboard_date_validation_and_never_rides_from_first_stop() {
         let s = svc_of(|tt| {
             tt.strings.push("t1");
             tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0, pad: 0 }].into();
             tt.service_bits = vec![0b010].into();
         });
-        let today: Date = time::from_unix(now_unix()).0;
+        let today = time::from_unix(now_unix()).0;
         let (day, ymd) = (time::fmt_date(today), time::fmt_date(today).replace('-', ""));
-        let onboard = |trip: &str, date: &str| crate::model::OnboardRef { trip_id: trip.into(), service_date: date.into(), next_seq: None };
-        let checked = |trip: &str, date: &str| api::onboard_of(&s.app, &onboard(trip, date)).map_err(|e| status_of(e.0, e.1).code());
-        assert_eq!(checked("t1", &day).ok(), Some((0, today)));
-        assert_eq!(checked("t1", &ymd).ok(), Some((0, today)));
-        // a day it does not run, and a trip there is not: not there
-        assert_eq!(checked("t1", &time::fmt_date(today + 1)).err(), Some(tonic::Code::NotFound));
-        assert_eq!(checked("t1", &time::fmt_date(today - 1)).err(), Some(tonic::Code::NotFound));
-        assert_eq!(checked("nope", &day).err(), Some(tonic::Code::NotFound));
-        // a date far from now, or one that is no date: the client's mistake
-        let junk = [format!("x{ymd}"), format!("{ymd}0"), day.replace('-', "/"), format!("{}-{}", &ymd[..3], &ymd[3..]), ymd[..7].to_string(), String::new()];
-        for date in ["19700101", "20990101", "0000-01-01", "99991231"].map(String::from).iter().chain(&junk) {
-            assert_eq!(checked("t1", date).err(), Some(tonic::Code::InvalidArgument), "{date}");
+        let checked = |trip: &str, date: &str| onboard_of(&s.app, &pb::OnboardRef { trip_id: trip.into(), service_date: date.into(), next_seq: None }).map_err(|e| e.code());
+        assert_eq!((checked("t1", &day).ok(), checked("t1", &ymd).ok()), (Some((0, today)), Some((0, today))));
+        for (trip, d) in [("t1", time::fmt_date(today + 1)), ("t1", time::fmt_date(today - 1)), ("nope", day.clone())] {
+            assert_eq!(checked(trip, &d).err(), Some(tonic::Code::NotFound));
         }
-        // and so the plan is refused, before any search
-        let plan = |trip: &str, date: &str| {
-            let start = Some(pb::plan_request::Start::Onboard(pb::OnboardRef { trip_id: trip.into(), service_date: date.into(), next_seq: Some(1) }));
-            Request::new(pb::PlanRequest { start, to: place(46.95, 7.44), ..Default::default() })
-        };
-        let code = |r: Result<Response<pb::PlanResponse>, Status>| r.err().map(|e| e.code());
-        assert_eq!(code(s.plan(plan("t1", "19700101")).await), Some(tonic::Code::InvalidArgument));
-        assert_eq!(code(s.plan(plan("t1", &format!("a{ymd}"))).await), Some(tonic::Code::InvalidArgument));
-        assert_eq!(code(s.plan(plan("t1", &time::fmt_date(today + 1))).await), Some(tonic::Code::NotFound));
-        assert_eq!(code(s.plan(plan("nope", &day)).await), Some(tonic::Code::NotFound));
-    }
+        for date in [
+            "19700101".into(), "20990101".into(), "0000-01-01".into(), "99991231".into(), format!("x{ymd}"),
+            format!("{ymd}0"), day.replace('-', "/"), format!("{}-{}", &ymd[..3], &ymd[3..]), ymd[..7].to_string(), String::new(),
+        ] {
+            assert_eq!(checked("t1", &date).err(), Some(tonic::Code::InvalidArgument), "{date}");
+        }
+        let plan = |trip: &str, date: &str| Request::new(pb::PlanRequest {
+            start: Some(pb::plan_request::Start::Onboard(pb::OnboardRef { trip_id: trip.into(), service_date: date.into(), next_seq: Some(1) })),
+            to: place(46.95, 7.44), ..Default::default()
+        });
+        for (trip, d, want) in [
+            ("t1", "19700101".into(), tonic::Code::InvalidArgument), ("t1", format!("a{ymd}"), tonic::Code::InvalidArgument),
+            ("t1", time::fmt_date(today + 1), tonic::Code::NotFound), ("nope", day, tonic::Code::NotFound),
+        ] {
+            assert_eq!(s.plan(plan(trip, &d)).await.err().map(|e| e.code()), Some(want));
+        }
 
-    #[tokio::test]
-    async fn an_onboard_plan_never_rides_from_the_first_stop_which_has_no_arrival() {
-        // the trip `t1`, today at 10:00 from `q` (Bern), 10:10 at `b` and 10:20 at `c`
-        let s = svc_of(|tt| {
+        let s2 = svc_of(|tt| {
             for (id, lat) in [("b", 46.96), ("c", 46.97)] {
                 let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
                 tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
@@ -559,83 +889,49 @@ mod tests {
             tt.strings.push("t1");
             tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
             tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
-            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1 }].into();
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1 }];
             (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
             tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0, pad: 0 }].into();
             tt.set_times(&[600, 610, 620].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
             tt.service_bits = vec![0b010].into();
-            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)].into());
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)]);
         });
-        let today: Date = time::from_unix(now_unix()).0;
-        let at = Moment::try_from(time::to_unix(today, 9 * 3600)).unwrap();
-        // the stop asked for next is `q`, `b`, or none: each a ride on to `c`, there at 10:20
+        let at_m = Moment::try_from(time::to_unix(today, 9 * 3600)).unwrap();
         for next_seq in [Some(0), Some(1), None] {
-            let onboard = crate::model::OnboardRef { trip_id: "t1".into(), service_date: time::fmt_date(today), next_seq };
-            let to = crate::model::PlaceRef { id: Some("st:c".into()), ..Default::default() };
-            let req = crate::model::PlanRequest { from: None, to, time: Some(at), arrive_by: false, onboard: Some(onboard), options: Default::default(), page: None };
-            let r = s.app.plan(&req).unwrap();
-            assert!(!r.journeys.is_empty(), "{next_seq:?}");
+            let req = pb::PlanRequest {
+                start: Some(pb::plan_request::Start::Onboard(pb::OnboardRef { trip_id: "t1".into(), service_date: time::fmt_date(today), next_seq })),
+                to: Some(pb::PlaceRef { id: Some("st:c".into()), ..Default::default() }), ..Default::default()
+            };
+            let r = s2.app.plan(&req, Some(at_m), None).unwrap();
+            assert!(!r.journeys.is_empty());
             for j in &r.journeys {
-                assert_eq!(j.arr, time::to_unix(today, 620 * 60), "{next_seq:?}");
-                assert!(j.duration_s >= 0, "{next_seq:?}");
+                assert!(j.arr == wire::ts(time::to_unix(today, 620 * 60)) && j.duration_s >= 0);
                 for l in &j.legs {
-                    if let crate::model::Leg::Ride(r) = l {
-                        assert!(r.from.seq >= 1 && r.from.arr.is_some() && r.to.arr.is_some(), "{next_seq:?}");
+                    if let Some(pb::leg::Kind::Ride(r)) = &l.kind {
+                        assert!(r.from.as_ref().unwrap().seq >= 1 && r.from.as_ref().unwrap().arr.is_some() && r.to.as_ref().unwrap().arr.is_some());
                     }
                 }
             }
         }
     }
 
-    #[tokio::test]
-    async fn a_journey_on_a_day_without_timetable_is_out_of_range() {
-        let s = svc();
-        // (the timetable runs from yesterday to tomorrow)
-        let today = time::from_unix(now_unix()).0;
-        let at = |day: Date, secs: i32| Some(time::to_unix(day, secs) as u32);
-        let out = |r: Result<Response<pb::PlanResponse>, Status>| r.err().filter(|s| s.code() == tonic::Code::OutOfRange).map(|s| s.message().to_string());
-        let last = time::fmt_date(today + 1);
-        for arrive_by in [false, true] {
-            let e = out(s.plan(plan_req(at(today + 3, 3600), arrive_by, None)).await).expect("after its last day");
-            assert!(e.contains(&last) && e.contains(&time::fmt_date(today + 3)), "{e}");
-            assert!(out(s.plan(plan_req(at(today - 2, 12 * 3600), arrive_by, None)).await).is_some(), "before its first day");
-            // late on its last day, and early on its first, it has
-            assert!(out(s.plan(plan_req(at(today + 1, 22 * 3600 + 1800), arrive_by, None)).await).is_none());
-            assert!(out(s.plan(plan_req(at(today - 1, 3600), arrive_by, None)).await).is_none());
-            // and the night after its last day, which its last day's trips run into, but not the day after it
-            assert!(out(s.plan(plan_req(at(today + 2, 1800), arrive_by, None)).await).is_none());
-            let e = out(s.plan(plan_req(at(today + 2, 12 * 3600), arrive_by, None)).await).expect("the day after its last day");
-            assert!(e.contains(&last), "{e}");
-        }
-        // a further page is not refused for its day
-        let page = format!("l:{}", time::to_unix(today + 5, 3600));
-        assert!(out(s.plan(plan_req(None, false, Some(page))).await).is_none());
-    }
-
-    #[test]
-    fn numbers_that_are_no_numbers_are_as_if_not_sent() {
-        let options = pb::PlanOptions { walk_speed: Some(f32::INFINITY), max_walk_min: Some(f32::NAN), transfer_margin_s: Some(60), ..Default::default() };
-        let place = pb::PlaceRef { id: Some("st:1".into()), heading: Some(f32::NAN), ..Default::default() };
-        let mut r = pb::PlanRequest { start: Some(pb::plan_request::Start::From(place.clone())), to: Some(place), options: Some(options), ..Default::default() };
-        r.finite(); // as the codec does to each request it decodes
-        let p = crate::model::PlanRequest::try_from(r).unwrap();
-        let d = crate::model::PlanOptions::default();
-        assert_eq!((p.options.walk_speed, p.options.max_walk_min, p.options.transfer_margin_s), (d.walk_speed, d.max_walk_min, 60));
-        assert_eq!((p.from.unwrap().heading, p.to.heading), (None, None));
-        let mut due = pb::DueRequest { radius: Some(f32::NEG_INFINITY), ..Default::default() };
-        due.finite();
-        assert_eq!(due.radius, None);
-    }
-
-    /// Every float a request can carry (however deep: in a nested message, a oneof or a list) is made finite by the
-    /// request's `Finite`, found from the schema itself: a float field added later to a request, or to a message in
-    /// one, fails here until `Finite` covers it (the compiler only checks that each request type has a `Finite`).
     #[test]
     fn every_float_a_request_can_carry_is_made_finite() {
         use prost::Message;
-        use prost_types::field_descriptor_proto::Type;
-        use prost_types::DescriptorProto;
+        use prost_types::{field_descriptor_proto::Type, DescriptorProto};
         use std::collections::HashMap;
+
+        let options = pb::PlanOptions { walk_speed: Some(f32::INFINITY), max_walk_min: Some(f32::NAN), transfer_margin_s: Some(60), ..Default::default() };
+        let pl = pb::PlaceRef { id: Some("st:1".into()), heading: Some(f32::NAN), ..Default::default() };
+        let mut r = pb::PlanRequest { start: Some(pb::plan_request::Start::From(pl.clone())), to: Some(pl), options: Some(options), ..Default::default() };
+        r.finite();
+        let (opt, d) = (wire::options(r.options.as_ref()), wire::PlanOptions::default());
+        assert_eq!((opt.walk_speed, opt.max_walk_min, opt.transfer_margin_s), (d.walk_speed, d.max_walk_min, 60));
+        let from_h = match &r.start { Some(pb::plan_request::Start::From(f)) => f.heading, _ => None };
+        assert_eq!((from_h, r.to.unwrap().heading), (None, None));
+        let mut due = pb::DueRequest { radius: Some(f32::NEG_INFINITY), ..Default::default() };
+        due.finite();
+        assert_eq!(due.radius, None);
 
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../proto");
         let fds = protox::compile([root.join("kante/v1/engine.proto")], [&root]).unwrap();
@@ -650,7 +946,6 @@ mod tests {
         let mut messages = HashMap::new();
         index(&format!(".{}", file.package()), &file.message_type, &mut messages);
 
-        // the fields that lead from a message to each float in it (a message already on the way is not entered again)
         type Path = Vec<(u32, Type, String)>;
         fn floats(messages: &HashMap<String, &DescriptorProto>, name: &str, way: &mut Path, seen: &mut Vec<String>, out: &mut Vec<Path>) {
             seen.push(name.to_string());
@@ -665,7 +960,6 @@ mod tests {
             }
             seen.pop();
         }
-        // a request with only that float, NaN, as protobuf bytes; and what a NaN looks like in them
         fn varint(mut v: u64, out: &mut Vec<u8>) {
             while v >= 0x80 {
                 out.push(v as u8 | 0x80);
@@ -688,31 +982,17 @@ mod tests {
             }
             (bytes, nan)
         }
-        // a request as the codec decodes it (made finite), encoded again
         fn decoded<M: Message + Default + Finite>(bytes: &[u8]) -> Vec<u8> {
             let mut m = M::decode(bytes).unwrap();
             m.finite();
             m.encode_to_vec()
         }
         type Decode = fn(&[u8]) -> Vec<u8>;
-        let by_type: HashMap<&str, Decode> = HashMap::from([
-            ("MetaRequest", decoded::<pb::MetaRequest> as Decode),
-            ("SearchRequest", decoded::<pb::SearchRequest>),
-            ("ReverseRequest", decoded::<pb::ReverseRequest>),
-            ("PlanRequest", decoded::<pb::PlanRequest>),
-            ("WalkRequest", decoded::<pb::WalkRequest>),
-            ("ReachRequest", decoded::<pb::ReachRequest>),
-            ("DeparturesRequest", decoded::<pb::DeparturesRequest>),
-            ("TripRequest", decoded::<pb::TripRequest>),
-            ("FormationRequest", decoded::<pb::FormationRequest>),
-            ("VehiclesRequest", decoded::<pb::VehiclesRequest>),
-            ("StreamVehiclesRequest", decoded::<pb::StreamVehiclesRequest>),
-            ("DueRequest", decoded::<pb::DueRequest>),
-            ("IdentifyRequest", decoded::<pb::IdentifyRequest>),
-            ("MatchRequest", decoded::<pb::MatchRequest>),
-            ("SharedJourney", decoded::<pb::SharedJourney>),
-            ("GetShareRequest", decoded::<pb::GetShareRequest>),
-        ]);
+        macro_rules! decoders { ($($t:ident),*) => { HashMap::<&str, Decode>::from([$((stringify!($t), decoded::<pb::$t> as Decode)),*]) }; }
+        let by_type = decoders!(
+            MetaRequest, SearchRequest, ReverseRequest, PlanRequest, WalkRequest, ReachRequest, DeparturesRequest, TripRequest,
+            FormationRequest, VehiclesRequest, StreamVehiclesRequest, DueRequest, IdentifyRequest, MatchRequest, SharedJourney, GetShareRequest
+        );
         let mut checked = 0;
         for method in &file.service[0].method {
             let input = method.input_type();
@@ -722,50 +1002,37 @@ mod tests {
             floats(&messages, input, &mut Vec::new(), &mut Vec::new(), &mut paths);
             for path in paths {
                 let (bytes, nan) = nan_request(&path);
-                let names: Vec<_> = path.iter().map(|p| p.2.as_str()).collect();
-                let again = decode(&bytes);
-                assert!(!again.windows(nan.len()).any(|w| w == nan), "{short}.{}: a NaN is kept; make it finite in its Finite", names.join("."));
+                assert!(!decode(&bytes).windows(nan.len()).any(|w| w == nan), "{short}.{}", path.iter().map(|p| p.2.as_str()).collect::<Vec<_>>().join("."));
                 checked += 1;
             }
         }
-        // PlanOptions (2) in four requests, PlaceRef.heading in five places, a walk's limit, Due's and Identify's
         assert!(checked >= 17, "only {checked} floats found in the requests");
     }
 
-    fn shared(now: u32) -> pb::SharedJourney {
+    #[tokio::test]
+    async fn shared_journey_validation_and_json_grpc_dedup() {
+        let now = now_unix() as u32;
         let end = |title: &str, lat_e7, lon_e7| pb::ShareEnd { title: title.into(), subtitle: None, pos: Some(pb::Coord { lat_e7, lon_e7 }), kante_id: None };
-        pb::SharedJourney {
-            from: Some(end("Bern, Bahnhof", 469_481_075, 74_402_065)),
-            to: Some(end("Zürich HB", 473_780_600, 85_402_100)),
-            mode: pb::TimeMode::Depart as i32,
-            at: now + 3_600,
-            rides: "1.TA.91-8-B-j26-1.1.H|2026-12-07|3|5".into(),
-            description: "IC 8".into(),
-            options: Some(pb::PlanOptions { walk_speed: Some(1.3), max_walk_min: Some(20.0), transfer_margin_s: Some(120), stairs: pb::Stairs::Avoid as i32, modes: vec![pb::Mode::Rail as i32], ..Default::default() }),
+        let shared = pb::SharedJourney {
+            from: Some(end("Bern, Bahnhof", 469_481_075, 74_402_065)), to: Some(end("Zürich HB", 473_780_600, 85_402_100)),
+            mode: pb::TimeMode::Depart as i32, at: now + 3_600, rides: "1.TA.91-8-B-j26-1.1.H|2026-12-07|3|5".into(), description: "IC 8".into(),
+            options: Some(pb::PlanOptions {
+                walk_speed: Some(1.3), max_walk_min: Some(20.0), transfer_margin_s: Some(120),
+                stairs: pb::Stairs::Avoid as i32, modes: vec![pb::Mode::Rail as i32], ..Default::default()
+            }),
             core: None,
-        }
-    }
-
-    #[test]
-    fn a_shared_journey_needs_both_ends_and_their_positions() {
-        let now = crate::moment::now_unix() as u32;
-        assert!(shares::Shared::try_from(shared(now)).is_ok());
+        };
+        assert!(shares::Shared::try_from(shared.clone()).is_ok());
         for broken in [
-            pb::SharedJourney { from: None, ..shared(now) },
-            pb::SharedJourney { to: None, ..shared(now) },
-            pb::SharedJourney { to: Some(pb::ShareEnd { pos: None, ..shared(now).to.unwrap() }), ..shared(now) },
+            pb::SharedJourney { from: None, ..shared.clone() },
+            pb::SharedJourney { to: None, ..shared.clone() },
+            pb::SharedJourney { to: Some(pb::ShareEnd { pos: None, ..shared.to.clone().unwrap() }), ..shared.clone() },
         ] {
             assert!(shares::Shared::try_from(broken).is_err());
         }
-    }
-
-    #[tokio::test]
-    async fn a_journey_shared_over_json_and_over_grpc_is_kept_once() {
         let dir = std::env::temp_dir().join(format!("kante-grpc-shares-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = Shares::open(dir.clone(), String::new());
-        let now = crate::moment::now_unix() as u32;
-        // as the app sent it to /api/share: its positions as a search gave them, its options as it keeps them
         let json = serde_json::json!({
             "from": { "title": "Bern, Bahnhof", "lngLat": [7.4402064999999995, 46.9481075] },
             "to": { "title": "Zürich HB", "lngLat": [8.54021, 47.37806] },
@@ -774,8 +1041,7 @@ mod tests {
         });
         let (a, new) = shares::keep(&store, serde_json::from_value(json).unwrap(), "a").await.unwrap();
         assert!(new);
-        let (b, new) = shares::keep(&store, shared(now).try_into().unwrap(), "b").await.unwrap();
-        assert_eq!((b, new), (a, false));
+        assert_eq!(shares::keep(&store, shared.try_into().unwrap(), "b").await.unwrap(), (a, false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,5 +1,4 @@
 //! Lays stops onto the network and says what came out: a few points, or a timetable pattern.
-//!
 //!     cargo run --release -p kante-shapes --example shape_debug -- data tram lat,lon lat,lon …
 //!     cargo run --release -p kante-shapes --example shape_debug -- data tram 'pattern:14:Cornavin'
 
@@ -33,36 +32,22 @@ fn main() -> anyhow::Result<()> {
                 st.iter().map(|&s| format!("{} [{}]", tt.stations[tt.stops[s as usize].station as usize].name, tt.stops[s as usize].label)).collect(),
             )
         }
-        None => {
-            let stops: Vec<StopIn> = a[3..]
-                .iter()
-                .map(|s| {
-                    let v: Vec<f64> = s.split(',').map(|x| x.parse().unwrap()).collect();
-                    StopIn { pos: LatLon::from_deg(v[0], v[1]), label: "", precision: Precision::Edge }
-                })
-                .collect();
-            let names = a[3..].to_vec();
-            (std::env::var("LINE").unwrap_or_default(), stops, names)
-        }
+        None => (
+            std::env::var("LINE").unwrap_or_default(),
+            a[3..].iter().map(|s| {
+                let v: Vec<f64> = s.split(',').map(|x| x.parse().unwrap()).collect();
+                StopIn { pos: LatLon::from_deg(v[0], v[1]), label: "", precision: Precision::Edge }
+            }).collect(),
+            a[3..].to_vec(),
+        ),
     };
     let rel = pick_relation(&n, &p, &net::norm_ref(&line), &stops);
     println!("relation {:?}", rel.map(|r| (n.rels[r.0 as usize].id, r.1)));
-    let mut s = Scratch::new(&n);
-    let m = match_pattern(&n, &p, &mut s, &stops, rel.map(|r| r.0));
+    let m = match_pattern(&n, &p, &mut Scratch::new(&n), &stops, rel.map(|r| r.0));
     for (k, name) in names.iter().enumerate() {
         let st = &stops[k];
-        println!(
-            "{k:>3} {name:<40} ({:.5},{:.5}) cands {:>2} snap {:>5.1} m {}",
-            st.pos.lat_deg(),
-            st.pos.lon_deg(),
-            debug_candidates(&n, &p, st).len(),
-            m.snap_m[k],
-            m.hops.get(k).map_or("", |h| match *h {
-                HOP_NET => "→ network",
-                HOP_LINE => "→ line",
-                _ => "→ STRAIGHT",
-            })
-        );
+        let tag = m.hops.get(k).map_or("", |h| match *h { HOP_NET => "→ network", HOP_LINE => "→ line", _ => "→ STRAIGHT" });
+        println!("{k:>3} {name:<40} ({:.5},{:.5}) cands {:>2} snap {:>5.1} m {tag}", st.pos.lat_deg(), st.pos.lon_deg(), debug_candidates(&n, &p, st).len(), m.snap_m[k]);
     }
     if std::env::var_os("PTS").is_some() {
         for q in &m.pts {
