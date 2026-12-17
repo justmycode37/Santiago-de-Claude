@@ -159,11 +159,31 @@ struct Board {
     pos: u16,
     /// Service date relative to the query date.
     day: i8,
-    onboard: bool,
-    /// Layer of the stop the trip was boarded at (of the first record of a chain).
-    layer: u8,
-    /// Boarded at a stop walked to from the first via's place, walked to from the origin.
-    vstart: bool,
+    /// `lv(layer, vstart) << 1 | onboard`, in a byte to keep a record 12 bytes. `layer`: of the stop the trip was
+    /// boarded at (of the first record of a chain); `vstart`: boarded at a stop walked to from the first via's place,
+    /// walked to from the origin.
+    bits: u8,
+}
+
+impl Board {
+    fn onboard(&self) -> bool {
+        self.bits & 1 != 0
+    }
+    fn layer(&self) -> usize {
+        (self.bits >> 2) as usize
+    }
+    fn vstart(&self) -> bool {
+        self.bits & 2 != 0
+    }
+}
+
+// (as small as without vias: the range loop sorts the seeds, and a plan pushes a record per boarding)
+const _: () = assert!(std::mem::size_of::<Board>() == 12 && std::mem::size_of::<Seed>() == 12);
+
+/// A layer and whether it started at the first via's place, in a byte (ordered by layer first).
+#[inline]
+fn lv(layer: u8, vstart: bool) -> u8 {
+    layer << 1 | vstart as u8
 }
 
 #[derive(Clone, Copy)]
@@ -173,8 +193,8 @@ struct Seed {
     trip: TripIdx,
     pos: u16,
     day: i8,
-    layer: u8,
-    vstart: bool,
+    /// [`lv`]
+    lv: u8,
 }
 
 /// Per-thread working memory, reused across queries. Everything is reset by
@@ -588,7 +608,7 @@ impl<'a> Engine<'a> {
     fn rec(&mut self, cur: &mut Cur<'a>) -> u32 {
         if cur.rec == NONE {
             cur.rec = self.s.boards.len() as u32;
-            self.s.boards.push(Board { trip: cur.trip, prev: cur.prev, pos: cur.pos, day: cur.day, onboard: cur.onboard, layer: cur.blay, vstart: cur.vstart });
+            self.s.boards.push(Board { trip: cur.trip, prev: cur.prev, pos: cur.pos, day: cur.day, bits: lv(cur.blay, cur.vstart) << 1 | cur.onboard as u8 });
         }
         cur.rec
     }
@@ -1393,6 +1413,12 @@ impl<'a> Engine<'a> {
         #[cfg(feature = "stats")]
         let t_seeds = std::time::Instant::now();
         for (n, &s) in acc.iter().enumerate() {
+            // (no via: one layer, as on main)
+            if self.nl == 1 {
+                let a = self.s.access[s as usize];
+                self.seeds_at(s, a, a - late[n], 0, false, &mut seeds);
+                continue;
+            }
             for (layer, extra, board) in self.start_layers(s, 0) {
                 if !board {
                     continue;
@@ -1430,7 +1456,7 @@ impl<'a> Engine<'a> {
         } else {
             // Latest departure first; labels persist, so every later iteration
             // only explores what leaving earlier improves.
-            seeds.sort_unstable_by(|a, b| b.tau.cmp(&a.tau).then(a.trip.cmp(&b.trip)).then(a.pos.cmp(&b.pos)).then(a.layer.cmp(&b.layer)).then(a.vstart.cmp(&b.vstart)));
+            seeds.sort_unstable_by(|a, b| b.tau.cmp(&a.tau).then(a.trip.cmp(&b.trip)).then(a.pos.cmp(&b.pos)).then(a.lv.cmp(&b.lv)));
             let mut i = 0;
             count!(1, seeds.len());
             while i < seeds.len() {
@@ -1479,19 +1505,27 @@ impl<'a> Engine<'a> {
                 let mut tries = 0;
                 while let Some(c) = next {
                     let dep = c.dep(&tt.times, i);
-                    seeds.push(Seed { tau: dep - a, trip: c.trip, pos, day: c.day, layer, vstart });
+                    seeds.push(Seed { tau: dep - a, trip: c.trip, pos, day: c.day, lv: lv(layer, vstart) });
                     // See `ride_alternatives`.
                     tries += 1;
                     next = if tries < 5 && Self::skips_after(&c, i) { self.earliest(h, p, i, dep + 1, INF) } else { None };
                 }
             } else {
-                self.trips_in(h, p, i, r0, r0.saturating_add(window), |trip, day, dep| seeds.push(Seed { tau: dep - a, trip, pos, day, layer, vstart }));
+                self.trips_in(h, p, i, r0, r0.saturating_add(window), |trip, day, dep| seeds.push(Seed { tau: dep - a, trip, pos, day, lv: lv(layer, vstart) }));
             }
         }
     }
 
     /// Round 0 at the access stops: the traveller who leaves at `t` can board there (in every layer they start in).
     fn set_access_ready(&mut self, acc: &[StopIdx], late: &[Secs], t: Secs) {
+        // (no via: main's loop, it runs once per range iteration for every access stop)
+        if self.nl == 1 {
+            for (i, &s) in acc.iter().enumerate() {
+                self.s.lab[s as usize * R].ready = if late[i] > 0 { INF } else { t + self.s.access[s as usize] };
+                self.touch(s as usize);
+            }
+            return;
+        }
         let n = self.s.n_stops;
         for (i, &s) in acc.iter().enumerate() {
             for (layer, extra, _) in self.start_layers(s, 0) {
@@ -1504,7 +1538,7 @@ impl<'a> Engine<'a> {
 
     fn ride_seed(&mut self, sd: &Seed) {
         let mut cur = self.inst(sd.trip, sd.day, sd.pos);
-        (cur.lay, cur.blay, cur.vstart) = (sd.layer, sd.layer, sd.vstart);
+        (cur.lay, cur.blay, cur.vstart) = (sd.lv >> 1, sd.lv >> 1, sd.lv & 1 != 0);
         self.ride(1, &mut cur, sd.pos as usize);
     }
 
@@ -1595,7 +1629,7 @@ impl<'a> Engine<'a> {
             loop {
                 let c = self.inst(rec.trip, rec.day, rec.pos);
                 let pat = &tt.patterns[tt.trips[rec.trip as usize].pattern as usize];
-                let (r_dep, r_arr) = if rec.onboard {
+                let (r_dep, r_arr) = if rec.onboard() {
                     (q.from, c.arr(&tt.times, to_pos).max(q.from))
                 } else {
                     (c.dep(&tt.times, rec.pos as usize), c.arr(&tt.times, to_pos))
@@ -1608,7 +1642,7 @@ impl<'a> Engine<'a> {
                     dep: r_dep,
                     arr: r_arr,
                     stay_seated: rec.prev != NONE,
-                    onboard: rec.onboard,
+                    onboard: rec.onboard(),
                 });
                 if rec.prev == NONE {
                     first_dep = r_dep;
@@ -1618,18 +1652,18 @@ impl<'a> Engine<'a> {
                 rec = *s.boards.get(rec.prev as usize)?;
                 to_pos = tt.patterns[tt.trips[rec.trip as usize].pattern as usize].n_stops as usize - 1;
             }
-            if rec.onboard {
+            if rec.onboard() {
                 dep = q.from;
                 break;
             }
             if k == 0 {
                 return None;
             }
-            let off = rec.layer as usize * n_st;
+            let off = rec.layer() * n_st;
             // (boarded in a later layer than the walk from via `j`'s place reaches: the stays at the vias after it
             // that have the stop, before the ride)
-            let after = |j: usize| -> Secs { self.stays[j + 1..rec.layer as usize].iter().sum() };
-            if rec.vstart {
+            let after = |j: usize| -> Secs { self.stays[j + 1..rec.layer()].iter().sum() };
+            if rec.vstart() {
                 // walked from the origin to the first via's place, and on from it (see `run_access`)
                 let w = self.leave_walk(0, board_stop)?;
                 let on = first_dep - after(0);
@@ -1644,7 +1678,7 @@ impl<'a> Engine<'a> {
                     return None;
                 }
                 // boarded in a later layer: the stays at the vias walked to (see `start_layers`)
-                let extra: Secs = self.stays[..rec.layer as usize].iter().sum();
+                let extra: Secs = self.stays[..rec.layer()].iter().sum();
                 dep = first_dep - acc - extra;
                 legs.push(Leg::Access { to: board_stop, dep, arr: dep + acc });
                 break;
@@ -1673,7 +1707,7 @@ impl<'a> Engine<'a> {
                 (v, f, walk_secs(v as f32, f as f32, self.speed).ceil() as Secs)
             };
             // walked to a via: its stay comes after the walk (see `via_walked`)
-            let stay: Secs = self.stays[from_vs as usize / n_st..rec.layer as usize].iter().sum();
+            let stay: Secs = self.stays[from_vs as usize / n_st..rec.layer()].iter().sum();
             legs.push(Leg::Transfer { from, to: board_stop, dep: t_dep, arr: t_dep + walk, var_m, fix_s, stay });
             vs = from_vs as usize;
         }
