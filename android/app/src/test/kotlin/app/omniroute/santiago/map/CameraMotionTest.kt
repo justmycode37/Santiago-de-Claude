@@ -405,4 +405,52 @@ class CameraMotionTest {
         )
         assertEquals(CameraMotion(CameraMoveKind.HOLD), unchanged)
     }
+
+    @Test fun compactViewportInsetsPreserveDistanceMotionAndRevealObscuredPins() {
+        val compactHeight = 1920
+        val compactPadding = cameraInsets(width, compactHeight, density, 184f, 320f, controlsAtEnd = true)
+        val compactDoubles = DoubleArray(4) { compactPadding[it].toDouble() }
+        // Free width (732px) dominates vertical span, so view-width distance motion is unchanged.
+        assertEquals(732.0, freeViewSpanPx(width, compactHeight, compactPadding), 1e-6)
+
+        val nearby = coord(46.9490, 7.4480)
+        val turned = cameraMotion(
+            from = pose(bearing = 0.0, insets = compactDoubles),
+            to = pose(bearing = 90.0, insets = compactDoubles),
+            command = MapCamera(26L, target = bern, bearing = 90.0),
+            width = width,
+            height = compactHeight,
+            padding = compactPadding,
+            density = density,
+        )
+        assertEquals(CameraMotion(CameraMoveKind.EASE, SHORT_EASE_MS), turned)
+
+        // Pin tip behind the attribution chip (y = 920 > 1920 - 1044 = 876) is revealed.
+        val behindChip = cameraMotion(
+            from = pose(zoom = 15.5, insets = compactDoubles),
+            to = pose(lat = nearby.lat, lon = nearby.lon, zoom = 15.5, insets = compactDoubles),
+            command = MapCamera(27L, target = nearby, zoom = 15.5, revealOnly = true),
+            width = width,
+            height = compactHeight,
+            padding = compactPadding,
+            density = density,
+            targetX = 360.0,
+            targetY = 920.0,
+        )
+        assertEquals(CameraMotion(CameraMoveKind.EASE, REVEAL_EASE_MS), behindChip)
+
+        // Pin tip cleanly inside the revealed vertical strip (660..876) holds without moving.
+        val clearPin = cameraMotion(
+            from = pose(zoom = 15.5, insets = compactDoubles),
+            to = pose(lat = nearby.lat, lon = nearby.lon, zoom = 15.5, insets = compactDoubles),
+            command = MapCamera(28L, target = nearby, zoom = 15.5, revealOnly = true),
+            width = width,
+            height = compactHeight,
+            padding = compactPadding,
+            density = density,
+            targetX = 360.0,
+            targetY = 760.0,
+        )
+        assertEquals(CameraMotion(CameraMoveKind.HOLD), clearPin)
+    }
 }

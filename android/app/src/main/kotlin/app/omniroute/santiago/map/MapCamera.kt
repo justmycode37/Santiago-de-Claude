@@ -75,11 +75,21 @@ internal const val FIT_MARGIN_TOP = 40f
  * up to two lines (about 36dp) tall, plus a gap (dp). */
 internal const val FIT_MARGIN_BOTTOM = 48f
 internal const val FIT_MARGIN_SIDE = 32f
+/** Essential top clearance for the 34dp start/end pin head and its stroke on compact screens (dp). */
+internal const val FIT_MIN_MARGIN_TOP = 36f
+/** Essential bottom clearance above the single-line 24dp attribution chip plus a gap (dp). */
+internal const val FIT_MIN_MARGIN_BOTTOM = 28f
+/** Minimum vertical span kept for fitted bounds before shrinking essential margins (dp). */
+internal const val FIT_MIN_VERTICAL_SPAN = 68f
 
 /**
- * The panels (top, bottom) are covered by UI, so a fitted point must stay clear of them. When
- * space runs short the margins shrink first. Only when the panels alone take more than 78% of
- * the height (landscape with a tall sheet) are the panels themselves scaled down.
+ * The panels (top, bottom) are covered by UI, so a fitted point must stay clear of them.
+ * On spacious viewports full margins ([FIT_MARGIN_TOP], [FIT_MARGIN_BOTTOM]) apply within 86% of
+ * the height. As space tightens (such as expanded planner + half sheet on a 360x640dp phone),
+ * optional breathing room shrinks first so the pin head ([FIT_MIN_MARGIN_TOP]) and the 24dp
+ * attribution chip ([FIT_MIN_MARGIN_BOTTOM]) stay clear while preserving at least
+ * [FIT_MIN_VERTICAL_SPAN] (capped at 22% on tiny heights) for the fitted route. Only when the
+ * panels alone leave less than that span are the panels themselves scaled down continuously.
  */
 internal fun cameraInsets(
     width: Int,
@@ -90,23 +100,35 @@ internal fun cameraInsets(
     controlsAtEnd: Boolean = false,
     rtl: Boolean = false,
 ): IntArray {
-    val side = min(width * 0.2f, FIT_MARGIN_SIDE * density)
+    val safeWidth = max(0, width)
+    val safeHeight = max(0, height)
+    val scaleDensity = if (density.isFinite() && density > 0f) density else 1f
+    val side = min(safeWidth * 0.2f, FIT_MARGIN_SIDE * scaleDensity)
     // Keep a pin clear of the 48dp end controls and their inset, even in a compact window.
-    val end = if (controlsAtEnd) min(width * 0.32f, 84f * density) else side
+    val end = if (controlsAtEnd) min(safeWidth * 0.32f, 84f * scaleDensity) else side
     val left = if (rtl) end else side
     val right = if (rtl) side else end
-    val panelTop = max(0f, top) * density
-    val panelBottom = max(0f, bottom) * density
+    val panelTop = (if (top.isFinite()) max(0f, top) else 0f) * scaleDensity
+    val panelBottom = (if (bottom.isFinite()) max(0f, bottom) else 0f) * scaleDensity
     val panels = panelTop + panelBottom
+    val minSpan = min(safeHeight * 0.22f, FIT_MIN_VERTICAL_SPAN * scaleDensity)
+    val tightCap = safeHeight - minSpan
+    val extraCap = min(tightCap, safeHeight * 0.86f)
+    val coreTop = FIT_MIN_MARGIN_TOP * scaleDensity
+    val coreBottom = FIT_MIN_MARGIN_BOTTOM * scaleDensity
+    val core = coreTop + coreBottom
+    val extraTop = (FIT_MARGIN_TOP - FIT_MIN_MARGIN_TOP) * scaleDensity
+    val extraBottom = (FIT_MARGIN_BOTTOM - FIT_MIN_MARGIN_BOTTOM) * scaleDensity
+    val extra = extraTop + extraBottom
     val head: Float
     val foot: Float
-    if (panels <= height * 0.78f) {
-        val margins = (FIT_MARGIN_TOP + FIT_MARGIN_BOTTOM) * density
-        val keep = ((height * 0.86f - panels) / margins).coerceIn(0f, 1f)
-        head = panelTop + FIT_MARGIN_TOP * density * keep
-        foot = panelBottom + FIT_MARGIN_BOTTOM * density * keep
+    if (panels <= tightCap) {
+        val keepCore = ((tightCap - panels) / core).coerceIn(0f, 1f)
+        val keepExtra = ((extraCap - panels - core) / extra).coerceIn(0f, 1f)
+        head = panelTop + coreTop * keepCore + extraTop * keepExtra
+        foot = panelBottom + coreBottom * keepCore + extraBottom * keepExtra
     } else {
-        val scale = height * 0.78f / panels
+        val scale = tightCap / panels
         head = panelTop * scale
         foot = panelBottom * scale
     }
