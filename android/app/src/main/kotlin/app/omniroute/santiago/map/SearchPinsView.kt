@@ -64,6 +64,7 @@ internal class SearchPinsView(
         val title: String,
         val label: StaticLayout?,
         val labelWidth: Float,
+        val generic: Boolean,
     )
 
     private class PinSet(
@@ -73,6 +74,9 @@ internal class SearchPinsView(
         val labelH: FloatArray,
         val paint: TextPaint,
         var selectedIndex: Int,
+        /** Identical-icon group id per pin (same sprite key), used to mute repeated generic captions. */
+        val groups: IntArray = IntArray(0),
+        val generic: BooleanArray = BooleanArray(0),
     ) {
         val pixels = DoubleArray(coords.size)
     }
@@ -112,6 +116,10 @@ internal class SearchPinsView(
     private var tilt = 0.0
     private var focusY = Float.NaN
     private var boundMap: MapLibreMap? = null
+    private var insetL = 0f
+    private var insetT = 0f
+    private var insetR = 0f
+    private var insetB = 0f
     private val mapProjector: (DoubleArray, DoubleArray) -> Unit = { coords, out ->
         boundMap?.projection?.toScreenLocations(coords, out)
     }
@@ -337,6 +345,7 @@ internal class SearchPinsView(
         }
 
         val createdSprites = HashMap<String, Bitmap>()
+        val iconGroups = HashMap<String, Int>()
         val pins = ArrayList<Pin>(entries.size)
         var selectedIdx = -1
 
@@ -371,20 +380,24 @@ internal class SearchPinsView(
                 0f
             }
             if (entry.selected) selectedIdx = pins.size
-            pins.add(Pin(place, lightKey, darkKey, title, layout, lineW))
+            pins.add(Pin(place, lightKey, darkKey, title, layout, lineW, searchPinTitleIsGeneric(place)))
         }
 
         val coords = DoubleArray(pins.size * 2)
         val labelW = FloatArray(pins.size)
         val labelH = FloatArray(pins.size)
+        val groups = IntArray(pins.size)
+        val generic = BooleanArray(pins.size)
         for (i in pins.indices) {
             val pin = pins[i]
             coords[i * 2] = pin.place.pos.lat
             coords[i * 2 + 1] = pin.place.pos.lon
             labelW[i] = pin.labelWidth
             labelH[i] = pin.label?.height?.toFloat() ?: 0f
+            groups[i] = iconGroups.getOrPut(pin.lightKey) { iconGroups.size }
+            generic[i] = pin.generic
         }
-        return PinSet(pins.toTypedArray(), coords, labelW, labelH, paint, selectedIdx) to createdSprites
+        return PinSet(pins.toTypedArray(), coords, labelW, labelH, paint, selectedIdx, groups, generic) to createdSprites
     }
 
     /** Camera moved: one batched `toScreenLocations` call and allocation-free placement. */
@@ -394,6 +407,10 @@ internal class SearchPinsView(
         val padding = camera.padding
         val top = padding?.getOrNull(1)?.toFloat() ?: 0f
         val bottom = padding?.getOrNull(3)?.toFloat() ?: 0f
+        insetL = padding?.getOrNull(0)?.toFloat() ?: 0f
+        insetT = top
+        insetR = padding?.getOrNull(2)?.toFloat() ?: 0f
+        insetB = bottom
         onCamera(camera.zoom, camera.tilt, top + (height - top - bottom) * 0.5f, mapProjector)
     }
 
@@ -404,7 +421,13 @@ internal class SearchPinsView(
         focusY: Float = Float.NaN,
         project: (DoubleArray, DoubleArray) -> Unit,
     ) {
-        if (project !== mapProjector) boundMap = null
+        if (project !== mapProjector) {
+            boundMap = null
+            insetL = 0f
+            insetT = 0f
+            insetR = 0f
+            insetB = 0f
+        }
         this.zoom = zoom
         this.tilt = tilt
         this.focusY = focusY
@@ -429,6 +452,12 @@ internal class SearchPinsView(
             width = width,
             height = height,
             density = dp,
+            groups = active.groups,
+            generic = active.generic,
+            insetLeft = insetL,
+            insetTop = insetT,
+            insetRight = insetR,
+            insetBottom = insetB,
         )
         invalidate()
     }
@@ -555,7 +584,7 @@ internal class SearchPinsView(
             val label = pin.label
             if (placement.labeled[i] && label != null) {
                 canvas.save()
-                canvas.translate(cx, placement.labelTop[i])
+                canvas.translate(cx + placement.labelDx[i], placement.labelTop[i])
                 canvas.scale(k, k)
                 canvas.translate(-label.width * 0.5f, 0f)
                 paint.style = Paint.Style.STROKE

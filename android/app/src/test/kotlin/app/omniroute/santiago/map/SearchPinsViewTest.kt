@@ -276,6 +276,147 @@ class SearchPinsRulesTest {
         assertEquals(1.25f * 0.9f, reduced.discScale(0, 500L, reducedMotion = true), 1e-5f)
     }
 
+    private fun placeWith(
+        vararg points: Float,
+        selectedIndex: Int = -1,
+        labelW: FloatArray,
+        generic: BooleanArray? = null,
+        groups: IntArray? = null,
+        insetBottom: Float = 0f,
+        width: Int = 1000,
+        height: Int = 1000,
+    ): SearchPinsPlacement {
+        val n = points.size / 2
+        return SearchPinsPlacement().also {
+            it.place(
+                n = n,
+                px = DoubleArray(points.size) { i -> points[i].toDouble() },
+                labelW = labelW,
+                labelH = FloatArray(n) { 14f },
+                selectedIndex = selectedIndex,
+                tilt = 0.0,
+                focusY = height * 0.5f,
+                width = width,
+                height = height,
+                density = 1f,
+                groups = groups,
+                generic = generic,
+                insetBottom = insetBottom,
+            )
+        }
+    }
+
+    @Test
+    fun genericTitlesAreDetectedWithoutTouchingProperNamesOrOperatorForms() {
+        fun poi(name: String, category: String = "", icon: String = "") = Place.newBuilder()
+            .setId("poi:g").setName(name).setCategory(category).setIcon(icon)
+            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+
+        assertTrue(searchPinTitleIsGeneric(poi("Toilets", category = "Toilets", icon = "toilets")))
+        assertTrue(searchPinTitleIsGeneric(poi("Toilets", icon = "toilets")))
+        assertTrue(searchPinTitleIsGeneric(poi("Toilettes", category = "Toilets")))
+        assertTrue(searchPinTitleIsGeneric(poi("", category = "Toilets")))
+        assertFalse(searchPinTitleIsGeneric(poi("Toilets (Stadt Bern)", category = "Toilets")))
+        assertFalse(searchPinTitleIsGeneric(poi("Hygienecenter", category = "Toilets", icon = "toilets")))
+        assertFalse(searchPinTitleIsGeneric(poi("Park", category = "Restaurant", icon = "restaurant")))
+        val station = Place.newBuilder().setId("st:1").setName("Bern").setKind(PlaceKind.PLACE_KIND_STATION)
+            .setPos(coord(46.95, 7.44)).build()
+        assertFalse(searchPinTitleIsGeneric(station))
+    }
+
+    @Test
+    fun genericCaptionsHideOnCrowdedIdenticalIconsButStayOnSparseMaps() {
+        val w = floatArrayOf(60f, 60f, 60f)
+        val generic = booleanArrayOf(true, true, true)
+        // Three identical generic pins in view: the icon already says it, no repeated captions.
+        val crowded = placeWith(200f, 300f, 500f, 300f, 800f, 300f, labelW = w, generic = generic, groups = intArrayOf(0, 0, 0))
+        assertTrue(crowded.visible[0] && crowded.visible[1] && crowded.visible[2])
+        assertFalse(crowded.labeled[0] || crowded.labeled[1] || crowded.labeled[2])
+
+        // Two identical pins (sparse / zoomed in): captions are helpful and stay.
+        val sparse = placeWith(200f, 300f, 500f, 300f, labelW = w, generic = booleanArrayOf(true, true), groups = intArrayOf(0, 0))
+        assertTrue(sparse.labeled[0] && sparse.labeled[1])
+
+        // Same count but different icons never counts as repeated.
+        val mixed = placeWith(200f, 300f, 500f, 300f, 800f, 300f, labelW = w, generic = generic, groups = intArrayOf(0, 1, 2))
+        assertTrue(mixed.labeled[0] && mixed.labeled[1] && mixed.labeled[2])
+
+        // Selected and proper-named pins keep their captions inside a crowd.
+        val named = placeWith(
+            200f, 300f, 500f, 300f, 800f, 300f,
+            selectedIndex = 0,
+            labelW = w,
+            generic = booleanArrayOf(true, false, true),
+            groups = intArrayOf(0, 0, 0),
+        )
+        assertTrue(named.labeled[0])
+        assertTrue(named.labeled[1])
+        assertFalse(named.labeled[2])
+    }
+
+    @Test
+    fun properNamesWinLabelSpaceOverEarlierGenericCaptions() {
+        // Pins 30 px apart with 100 px captions: only one caption fits. The earlier pin is generic.
+        val p = placeWith(
+            500f, 400f, 530f, 400f,
+            labelW = floatArrayOf(100f, 100f),
+            generic = booleanArrayOf(true, false),
+            groups = intArrayOf(0, 0),
+        )
+        assertTrue(p.visible[0] && p.visible[1])
+        assertFalse(p.labeled[0])
+        assertTrue(p.labeled[1])
+    }
+
+    @Test
+    fun labelsAreNeverSplitByViewportEdgesAndSelectedStaysDiscoverable() {
+        val w = floatArrayOf(100f)
+        // Named pin 30 px from the left edge slides right (disc stays under the label) so it is whole.
+        val shifted = placeWith(30f, 500f, labelW = w)
+        assertTrue(shifted.labeled[0])
+        assertEquals(24f, shifted.labelDx[0], 1e-3f)
+
+        // Too close to the edge to slide without detaching from its disc: caption dropped, disc stays.
+        val detached = placeWith(10f, 500f, labelW = w)
+        assertTrue(detached.visible[0])
+        assertFalse(detached.labeled[0])
+
+        // Generic captions never slide: dropped instead of showing off-centre.
+        val genericEdge = placeWith(30f, 500f, labelW = w, generic = booleanArrayOf(true), groups = intArrayOf(0))
+        assertFalse(genericEdge.labeled[0])
+
+        // Selected clamps even at the extreme edge and is hit through its shifted label.
+        val sel = placeWith(10f, 500f, selectedIndex = 0, labelW = w)
+        assertTrue(sel.labeled[0])
+        assertEquals(44f, sel.labelDx[0], 1e-3f)
+        assertEquals(0, sel.hit(50f, 526f, 0f))
+        assertEquals(-1, sel.hit(110f, 526f, 0f))
+
+        // Right edge mirrors the left edge.
+        val right = placeWith(970f, 500f, labelW = w)
+        assertTrue(right.labeled[0])
+        assertEquals(-24f, right.labelDx[0], 1e-3f)
+    }
+
+    @Test
+    fun labelsFlipAboveWhenTheBottomEdgeOrSheetWouldCutThem() {
+        val w = floatArrayOf(80f)
+        val nearBottom = placeWith(500f, 990f, labelW = w)
+        assertTrue(nearBottom.labeled[0])
+        assertEquals(960f, nearBottom.labelTop[0], 1e-3f) // 990 - 14 (disc) - 2 (gap) - 14 (text)
+
+        val selected = placeWith(500f, 990f, selectedIndex = 0, labelW = w)
+        assertTrue(selected.labeled[0])
+        assertEquals(956.5f, selected.labelTop[0], 1e-3f) // 17.5 selected radius
+
+        // A 200 px sheet inset makes the visible rect end at 796 (minus the 4 px edge margin).
+        val sheet = placeWith(500f, 780f, labelW = w, insetBottom = 200f)
+        assertTrue(sheet.labeled[0])
+        assertEquals(750f, sheet.labelTop[0], 1e-3f)
+        val clear = placeWith(500f, 700f, labelW = w, insetBottom = 200f)
+        assertEquals(716f, clear.labelTop[0], 1e-3f)
+    }
+
     @Test
     fun entryCapAndBoundedCacheEnforceLimitsWhilePreservingSelection() {
         val many = (0 until 150).map { i ->
