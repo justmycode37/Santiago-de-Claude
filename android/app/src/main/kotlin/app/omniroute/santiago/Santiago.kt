@@ -252,7 +252,12 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (mounted || !covered) {
             Box(if (covered) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier) {
-                MapWorkspace(model, if (covered) null else panel, follow, dark, mapState, controls, covered || paused)
+                // The search field floats above a visible map. Stopping and
+                // restarting its GL surface reallocates buffers just as category
+                // results slide in. Keep the map, but suspend live requests and
+                // hide the underlying controls and accessibility tree as usual.
+                MapWorkspace(model, if (covered) null else panel, follow, dark, mapState, controls,
+                    covered = covered || paused, keepSurface = !paused && covered && panel is Panel.Search)
             }
         }
         val page = panel.takeIf { covered }
@@ -364,7 +369,7 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
 
 @Composable
 private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, dark: Boolean, mapState: SantiagoMapState,
-                         controls: MapControls, covered: Boolean) {
+                         controls: MapControls, covered: Boolean, keepSurface: Boolean) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val prefs = model.settings.prefs
@@ -533,7 +538,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 modifier = Modifier.padding(start = inset).fillMaxSize()
                     .onGloballyPositioned { pinDrag.updateMapBounds(it.boundsInRoot()) },
                 dark = dark, satellite = controls.preview ?: model.satellite,
-                foreground = !covered && !model.terrainOpen,
+                foreground = (!covered || keepSurface) && !model.terrainOpen,
                 origin = when { sports -> skiFrom; hiking -> model.hikePins?.start; else -> model.origin },
                 destination = when { sports -> skiTo; hiking -> model.hikePins?.end; else -> model.destination },
                 hikePins = model.hikePins.takeUnless { sports },

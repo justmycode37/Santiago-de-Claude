@@ -4,10 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.util.LruCache
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -15,22 +13,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.places.WebGlyphIcon
+import app.omniroute.santiago.places.cachedGlyphPath
 import kante.v1.Place
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,13 +32,7 @@ import kotlinx.coroutines.withContext
 /** A stroked glyph of the map (SVG path data on a 24×24 grid), the way the web draws them. */
 @Composable
 internal fun GlyphIcon(path: String, tint: Color, modifier: Modifier = Modifier.size(24.dp), stroke: Float = 2f) {
-    val parsed = remember(path) { PathParser().parsePathString(path).toPath() }
-    Canvas(modifier) {
-        val scale = size.minDimension / 24f
-        withTransform({ scale(scale, scale, pivot = Offset.Zero) }) {
-            drawPath(parsed, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-    }
+    WebGlyphIcon(path, tint, modifier, stroke)
 }
 
 /** A coloured circle with a glyph on it: an event's kind, or a group of places. */
@@ -113,17 +101,16 @@ fun communityPinBitmap(place: Place, sizePx: Int, dark: Boolean = false): Bitmap
     canvas.drawCircle(half, half, half, paint)
     paint.color = pinColor(style.fill, dark).toInt()
     canvas.drawCircle(half, half, half - sizePx * 0.06f, paint)
-    val glyph = androidx.core.graphics.PathParser.createPathFromPathData(style.glyph)
+    // Sprite construction runs off the main thread. Populate the same 24-unit
+    // path cache used by the tapped card and never transform the shared path.
+    val glyph = cachedGlyphPath(style.glyph)?.asAndroidPath() ?: return bitmap
     val side = sizePx * 0.56f
     val scale = side / 24f
-    val matrix = Matrix().apply {
-        setScale(scale, scale)
-        postTranslate((sizePx - side) / 2f, (sizePx - side) / 2f)
-    }
-    glyph.transform(matrix)
+    canvas.translate((sizePx - side) / 2f, (sizePx - side) / 2f)
+    canvas.scale(scale, scale)
     paint.style = Paint.Style.STROKE
     paint.color = style.ink.toInt()
-    paint.strokeWidth = 2.2f * scale
+    paint.strokeWidth = 2.2f
     paint.strokeCap = Paint.Cap.ROUND
     paint.strokeJoin = Paint.Join.ROUND
     canvas.drawPath(glyph, paint)

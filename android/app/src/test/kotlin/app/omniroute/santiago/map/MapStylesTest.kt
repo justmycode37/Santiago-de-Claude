@@ -65,6 +65,12 @@ class MapStylesTest {
             assertEquals(PLACES, layers.getValue("community-pin").getString("source"))
             // Hidden symbols must not leave an invisible circle that still receives taps.
             assertEquals("rank", layers.getValue("place-dot").getJSONArray("filter").getString(1))
+            // Keep the raw name as an identity key for taps. Both normal and
+            // selected labels must display the localized feature text.
+            for (name in listOf("place-name", "selected-name")) {
+                assertEquals("label", layers.getValue(name).getJSONObject("layout")
+                    .getJSONArray("text-field").getString(1))
+            }
             val icons = layers.getValue("community-pin").getJSONObject("layout")
             assertFalse(icons.optBoolean("icon-allow-overlap"))
             assertEquals(18, icons.getJSONArray("text-field").getInt(3))

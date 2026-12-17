@@ -183,7 +183,7 @@ internal class MapSurface(
         }
         if (released) return
         if (!data.foreground) {
-            // Settings and full-screen search cover the map. Keep its GL surface, style,
+            // Opaque full-screen panels cover the map. Keep its style,
             // camera and icon atlas, but stop drawing vehicles and requesting new tiles.
             if (started) stopMap()
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS

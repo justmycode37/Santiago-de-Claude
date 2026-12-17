@@ -229,7 +229,7 @@ fun CommunityPinCard(
     CommunityPinCardContent(
         card = card,
         title = title,
-        appearProgress = appear.value,
+        appearProgress = { appear.value },
         fontScale = fontScale,
         maxHeight = maxHeight,
         onDirections = onDirections,
@@ -245,7 +245,7 @@ fun CommunityPinCard(
 internal fun CommunityPinCardContent(
     card: PinCardData,
     title: String,
-    appearProgress: Float = 1f,
+    appearProgress: () -> Float = { 1f },
     fontScale: Float = LocalDensity.current.fontScale.coerceIn(1f, 1.6f),
     maxHeight: androidx.compose.ui.unit.Dp = minOf((LocalConfiguration.current.screenHeightDp * 0.52f).dp, 420.dp),
     onDirections: (Place) -> Unit,
@@ -273,7 +273,7 @@ internal fun CommunityPinCardContent(
         Surface(
             modifier = Modifier.widthIn(max = 302.dp * fontScale).fillMaxWidth()
                 .graphicsLayer {
-                    val p = appearProgress
+                    val p = appearProgress()
                     val s = 0.5f + 0.5f * p
                     scaleX = s; scaleY = s
                     alpha = p.coerceIn(0f, 1f)

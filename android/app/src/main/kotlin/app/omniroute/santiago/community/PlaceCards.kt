@@ -38,6 +38,7 @@ internal data class PlaceCard(
     val source: String,
 )
 
+private val nonDialChars = Regex("[^\\d+]")
 private val wheelchair = mapOf("yes" to "Wheelchair accessible", "limited" to "Partly wheelchair accessible", "no" to "Not wheelchair accessible")
 private val access = mapOf(
     "customers" to "Customers only", "private" to "Private", "permit" to "Permit needed", "key" to "Key needed",
@@ -71,7 +72,7 @@ internal fun placeCard(place: LocatedPlace, source: String): PlaceCard {
     s("l")?.let { lines += PlaceLine("Floor", it) }
     s("d")?.let { lines += PlaceLine("About", it) }
     s("o")?.let { lines += PlaceLine("Run by", it) }
-    s("p")?.let { lines += PlaceLine("Phone", it, "tel:" + it.replace(Regex("[^\\d+]"), "")) }
+    s("p")?.let { lines += PlaceLine("Phone", it, "tel:" + it.replace(nonDialChars, "")) }
     s("u")?.let { url ->
         val host = runCatching { URI(url).host?.removePrefix("www.") }.getOrNull() ?: url
         lines += PlaceLine("Website", host, url.takeIf { it.startsWith("http://") || it.startsWith("https://") })

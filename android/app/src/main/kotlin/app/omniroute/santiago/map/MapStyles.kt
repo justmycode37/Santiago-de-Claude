@@ -310,7 +310,7 @@ internal object MapStyles {
            "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":2}},
           {"id":"place-name","type":"symbol","source":"$PLACES",
            "filter":["all",["has","rank"],["==","selected",false]],
-           "layout":{"text-field":["get","name"],"text-font":["Frutiger Neue Bold"],"text-anchor":"top","text-size":12,
+           "layout":{"text-field":["get","label"],"text-font":["Frutiger Neue Bold"],"text-anchor":"top","text-size":12,
                      "text-offset":[0,1.45],"text-max-width":11,"text-padding":4},
            "paint":{"text-color":"$ink","text-halo-color":"$paper","text-halo-width":2}},
           {"id":"selected-name","type":"symbol","source":"$PLACES","filter":["==","selected",true],
