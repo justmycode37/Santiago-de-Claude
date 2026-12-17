@@ -233,8 +233,7 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
     private val buildingDraw = BuildingDraw()
     private val fleet = TerrainFleet()
     private var buildingTrim = false
-    private var recentCamera: TerrainCamera? = null
-    private var movingUntil = 0L
+    private val buildingView = BuildingView()
     private var loadingBuildings = false
     private val msaa = MsaaFramebuffer(needStencil = false)
     private var lastMsaaCamera: TerrainCamera? = null
@@ -598,17 +597,12 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         val visibility = if (scene.buildings) BuildingRules.visibility(cam.zoom, cam.pitchDeg) else 0f
         val frame = scene.frame
         val now = SystemClock.uptimeMillis()
-        val previous = recentCamera
-        recentCamera = cam
-        if (previous != null && (previous.targetX != cam.targetX || previous.targetY != cam.targetY || previous.zoom != cam.zoom)) {
-            movingUntil = now + 180
-        }
-        val moving = now < movingUntil && visibility > 0f
         val saver = scene.buildingsSaver || scene.lowMemory
         val radius = BuildingCells.radius(cam.zoom, saver)
         val cells = if (visibility > 0f) {
             loadingBuildings = true
-            source.want(frame.lon(cam.targetX), frame.lat(cam.targetY), if (moving) radius * 0.55 else radius, saver)
+            buildingView.update(frame, cam, width, height, scene.density, radius)
+            source.want(buildingView, saver)
         } else {
             if (loadingBuildings) source.idle()
             loadingBuildings = false
@@ -617,7 +611,8 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         val radiusWorld = frame.z(radius, cam.targetY).toFloat()
         val dem = scene.demVersion.get()
         val heights = scene.heights
-        for (d in cells) {
+        for (i in 0 until cells.size) {
+            val d = cells[i]
             // Again when finer land arrives, but not more than every 1.5 s a cell.
             if (d.demVersion != dem && !d.grounding && (d.vertices == null || now - d.groundedAt > 1500)) {
                 source.ground(d, dem) { x, y -> heights.metres(x, y, zd) }
@@ -626,7 +621,7 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
         val solids = scene.bridges.want(cam, zd, dem, scene.lowMemory)
         if (cells.isEmpty() && solids.isEmpty()) {
             buildingDraw.idle()
-            return moving
+            return false
         }
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthMask(true)
@@ -635,8 +630,8 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
             coverage.centerX.toFloat(), coverage.centerY.toFloat(), coverage.hazeStart.toFloat(), coverage.hazeEnd.toFloat(),
             cam.targetX.toFloat(), cam.targetY.toFloat(), radiusWorld,
             visibility, scene.satellite, BuildingRules.maxTriangles(scene.lowMemory), BuildingRules.gpuBudget(scene.lowMemory), now,
-            dark = scene.dark,
-        ) || moving
+            dark = scene.dark, budgetCutoff = buildingView.cutoffWorld,
+        )
     }
 
     /** The sky and haze behind everything; it writes no depth. */

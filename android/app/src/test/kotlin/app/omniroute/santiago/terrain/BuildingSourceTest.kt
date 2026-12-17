@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -239,5 +240,123 @@ class BuildingSourceTest {
             assertTrue(held.sumOf { it.cost } <= BuildingRules.heapBudget(low) || held.size == 1)
             scope.cancel()
         }
+    }
+
+    @Test fun viewWantFillsVisibleFrustumNotifiesOnEmptyCellsAndSetsCutoff() {
+        val bernLon = 7.4415; val bernLat = 46.9475
+        val frame = WorldFrame(bernLat, bernLon)
+        val cam = TerrainCamera(0.0, 0.0, frame.z(540.0, 0.0), zoom = 15.4, pitchDeg = 55.0, bearingDeg = 0.0)
+        val radius = BuildingCells.radius(cam.zoom, saver = false)
+        val scope = unconfined()
+        val p = Pending()
+        var changes = 0
+        val askedUrls = ArrayList<String>()
+        val src = BuildingSource(scope, { url, _ ->
+            when {
+                url.endsWith("v1/tileset.json") -> Fetched.Bytes(root.toByteArray())
+                url.endsWith("sb3_0/tileset.json") -> Fetched.Bytes(ts.toByteArray())
+                else -> { askedUrls += url; p.fetch() }
+            }
+        }, frame, { false }, { changes++ }, { 0L }, { _, _ -> })
+
+        val fitGuess = (BuildingRules.maxTriangles(false).toLong() / BuildingSource.GUESS_TRIANGLES).toInt()
+        val view = BuildingView(frame, cam, widthPx = 1080, heightPx = 2400, density = 3f, radius = radius)
+        src.want(view) // loads tilesets
+        src.want(view) // queues fitGuess visible sb3_0 cells under initial triangle guess; IN_FLIGHT enter fetch
+        assertEquals(fitGuess, src.status()[1])
+        assertTrue("clipped Bern view sets finite cutoffWorld=${view.cutoffWorld}", view.cutoffWorld.isFinite())
+
+        // Stationary 403 response notifies onChange and refills the vacated budget slot on the next want(view).
+        val beforeEmpty = changes
+        p.waiting.first().complete(Fetched.Absent)
+        assertTrue("403 in wanted view should notify onChange", changes > beforeEmpty)
+        assertEquals(fitGuess - 1, src.status()[1])
+        src.want(view)
+        assertEquals(fitGuess, src.status()[1])
+
+        // Drain all queued jobs so every cell chosen by want(view) records its URL; none may be offscreen.
+        p.answerAll(Fetched.Absent)
+        val sb3 = BuildingCells.dataset("sb3_0", BUILDINGS_BASE + "r/sb3_0/tileset.json", ts)!!
+        val byUrl = BuildingCells.around(listOf(sb3), bernLon, bernLat, radius).associateBy { it.url }
+        val scratch = DoubleArray(3)
+        assertEquals(fitGuess + 1, askedUrls.size)
+        for (u in askedUrls) {
+            val cell = byUrl.getValue(u)
+            assertTrue("offscreen cell requested: ${cell.key}", view.measure(frame, cell, active = false, scratch))
+        }
+
+        // Fresh area 3 km north: saver mode caps wanted jobs to SAVER_CELLS at 300 m radius; unclipped small radius has infinite cutoff.
+        val northCam = cam.withTarget(0.0, 3000.0 * view.stretch)
+        val saverView = BuildingView(frame, northCam, widthPx = 1080, heightPx = 2400, density = 3f, radius = BuildingCells.radius(15.4, saver = true))
+        src.want(saverView, saver = true)
+        assertEquals(BuildingSource.SAVER_CELLS, src.status()[1])
+
+        val unclippedView = BuildingView(frame, northCam.withTarget(3000.0 * view.stretch, 3000.0 * view.stretch), widthPx = 1080, heightPx = 2400, density = 3f, radius = 100.0)
+        src.want(unclippedView, saver = false)
+        assertTrue(src.status()[1] in 1..9)
+        assertFalse("unclipped view should not set early budget cutoff: ${unclippedView.cutoffWorld}", unclippedView.cutoffWorld.isFinite())
+        scope.cancel()
+    }
+
+    @Test fun cameraHysteresisAvoidsThrashAndPanKeepsGroundedStandInsWhileLoading() {
+        val bytes = fixture(); assumeTrue(bytes != null)
+        val frame = WorldFrame(lat, lon)
+        val cam = TerrainCamera(0.0, 0.0, frame.z(400.0, 0.0), zoom = 15.6, pitchDeg = 55.0, bearingDeg = 0.0)
+        val radius = BuildingCells.radius(cam.zoom, saver = false)
+
+        // 1. Sub-threshold pan, bearing/pitch micro-jitter, and targetZ ground easing cancel zero in-flight jobs.
+        val scope1 = unconfined()
+        val p1 = Pending()
+        val src1 = source(scope1, { 0L }) { p1.fetch() }
+        val v = BuildingView(frame, cam, 1080, 2400, 3f, radius)
+        src1.want(v)
+        src1.want(v)
+        assertTrue(src1.status()[1] > 0)
+        val nudged = cam.copy(
+            targetX = 8.0 * v.stretch,
+            targetY = -9.0 * v.stretch,
+            targetZ = frame.z(435.0, 0.0),
+            pitchDeg = 55.8,
+            bearingDeg = 359.3,
+        )
+        v.update(frame, nudged, 1080, 2400, 3f, radius)
+        src1.want(v)
+        assertEquals("micro-movement must not cancel active downloads", 0, p1.cancelled)
+        scope1.cancel()
+
+        // 2. Panning into uncached foreground keeps already-grounded visible stand-ins drawn until replacements arrive.
+        val scope2 = unconfined()
+        var gateNew = false
+        val gated = Pending()
+        val seen = HashSet<String>()
+        val src2 = source(scope2, { 0L }, lowMemory = { true }) { url ->
+            if (!gateNew || url in seen) { seen += url; Fetched.Bytes(bytes!!) } else gated.fetch()
+        }
+        val v2 = BuildingView(frame, cam, 1080, 2400, 3f, radius = 600.0)
+        repeat(4) { src2.want(v2) } // tilesets, initial 4-cell guess, then full 16-cell measured low-memory fill
+        val initial = src2.want(v2)
+        assertEquals(BuildingRules.maxCells(true), initial.size)
+        for (d in initial) src2.ground(d, 1) { _, _ -> 400.0 }
+        assertTrue(initial.all { it.vertices != null })
+
+        // Pan south by 220 m so uncached foreground cells enter ahead of the previously grounded cells without shrinking radius.
+        gateNew = true
+        val pannedCam = cam.copy(targetY = -220.0 * v2.stretch)
+        v2.update(frame, pannedCam, 1080, 2400, 3f, radius = 600.0)
+        val duringPan = src2.want(v2)
+        assertTrue("new foreground downloads should be in flight", gated.running > 0)
+        assertTrue("already grounded visible cells stay drawn while replacements load", duringPan.containsAll(initial))
+        assertFalse(duringPan.any { it.vertices == null })
+
+        // Once replacements finish fetching, decoding and grounding, the view settles cleanly within low-memory budgets.
+        gated.answerAll(Fetched.Bytes(bytes!!))
+        val ungrounded = src2.want(v2)
+        assertEquals("grounded stand-ins hold during grounding gap too", BuildingRules.maxCells(true), ungrounded.count { it.vertices != null })
+        for (d in ungrounded) if (d.vertices == null) src2.ground(d, 1) { _, _ -> 400.0 }
+        val settled = src2.want(v2)
+        assertEquals(BuildingRules.maxCells(true), settled.size)
+        assertTrue(settled.all { it.vertices != null })
+        assertTrue(settled.sumOf { it.cost } <= BuildingRules.heapBudget(true))
+        scope2.cancel()
     }
 }

@@ -20,6 +20,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 // ---------- swissBUILDINGS3D 3.0 cells for the tilted terrain view (docs/map-terrain.md, "Buildings in 3D") ----------
 // The same public 3D Tiles the web app streams (3d.geo.admin.ch, no key, nothing about the user sent): a root tileset
@@ -102,9 +103,184 @@ internal object BuildingCells {
         return out.sortedBy { it.first }.map { it.second }
     }
 
+    /** Collects into [out] the cells of every dataset whose box comes within [radius] m of ([lon], [lat]), unsorted. */
+    fun collectAround(datasets: List<BuildingDataset>, lon: Double, lat: Double, radius: Double, out: MutableList<BuildingCell>) {
+        out.clear()
+        val kx = 6378137.0 * PI / 180 * cos(Math.toRadians(lat)); val ky = 6378137.0 * PI / 180
+        for (ds in datasets) {
+            val n = 1 shl ds.level
+            val dxDeg = Math.toDegrees((ds.region[2] - ds.region[0]) / n); val dyDeg = Math.toDegrees((ds.region[3] - ds.region[1]) / n)
+            val w = Math.toDegrees(ds.region[0]); val s = Math.toDegrees(ds.region[1])
+            val x0 = ((lon - radius / kx - w) / dxDeg).toInt().coerceAtLeast(0); val x1 = ((lon + radius / kx - w) / dxDeg).toInt().coerceAtMost(n - 1)
+            val y0 = ((lat - radius / ky - s) / dyDeg).toInt().coerceAtLeast(0); val y1 = ((lat + radius / ky - s) / dyDeg).toInt().coerceAtMost(n - 1)
+            if (lon - radius / kx > w + n * dxDeg || lat - radius / ky > s + n * dyDeg) continue
+            for (x in x0..x1) for (y in y0..y1) {
+                val c = BuildingCell(ds, x, y)
+                if (distance(c, lon, lat) <= radius) out.add(c)
+            }
+        }
+    }
+
     /** The loading radius (m) for a zoom, as the web app has it: 1,100 m at zoom 16, halved per level, 420–1,500 m. */
     fun radius(zoom: Double, saver: Boolean): Double =
         if (saver) 300.0 else (1100.0 * Math.pow(2.0, 16.0 - zoom)).coerceIn(420.0, 1500.0)
+}
+
+/**
+ * Reusable 3D view frustum envelope for ranking terrain building cells within the existing loading radius without
+ * per-frame allocations. Cells whose 3D relief + roof slab intersects the view frustum (or stays within a hysteresis
+ * keep margin while already active) rank ahead of offscreen cells, foreground and view-centre cells first.
+ */
+internal class BuildingView() {
+    var lon = 0.0; private set
+    var lat = 0.0; private set
+    var radius = 0.0; private set
+    var targetX = 0.0; private set
+    var targetY = 0.0; private set
+    var targetZ = 0.0; private set
+    var eyeX = 0.0; private set
+    var eyeY = 0.0; private set
+    var eyeZ = 0.0; private set
+    var distance = 0.0; private set
+    var pitchDeg = 0.0; private set
+    var bearingDeg = 0.0; private set
+    var aspect = 1.0; private set
+    var stretch = 1.0; private set
+    /** World-unit horizontal eye distance where the source's budget stops taking visible cells, or +Infinity. */
+    var cutoffWorld = Float.POSITIVE_INFINITY
+        internal set
+
+    private var padXY = 0.0
+    private var keepMargin = 0.0
+    private var stayBonus = 0.0
+    private var zLow = 0.0
+    private var zHigh = 0.0
+    private val pnx = DoubleArray(5)
+    private val pny = DoubleArray(5)
+    private val pnz = DoubleArray(5)
+    private val poff = DoubleArray(5)
+
+    constructor(frame: WorldFrame, cam: TerrainCamera, widthPx: Int, heightPx: Int, density: Float, radius: Double) : this() {
+        update(frame, cam, widthPx, heightPx, density, radius)
+    }
+
+    fun update(frame: WorldFrame, cam: TerrainCamera, widthPx: Int, heightPx: Int, density: Float, radius: Double): BuildingView {
+        lon = frame.lon(cam.targetX)
+        lat = frame.lat(cam.targetY)
+        this.radius = radius
+        targetX = cam.targetX; targetY = cam.targetY; targetZ = cam.targetZ
+        pitchDeg = cam.pitchDeg; bearingDeg = cam.bearingDeg
+        val w = max(1, widthPx).toDouble(); val h = max(1, heightPx).toDouble()
+        aspect = w / h
+        stretch = Mercator.stretch(lat)
+        val hDp = max(1.0, h / max(0.1f, density).toDouble())
+        val d = cam.distance(hDp)
+        distance = d
+        val p = pitchDeg * PI / 180.0
+        val b = bearingDeg * PI / 180.0
+        val sinP = sin(p); val cosP = cos(p)
+        val sinB = sin(b); val cosB = cos(b)
+        eyeX = targetX - d * sinP * sinB
+        eyeY = targetY - d * sinP * cosB
+        eyeZ = targetZ + d * cosP
+        val fx = sinP * sinB; val fy = sinP * cosB; val fz = -cosP
+        val ux = cosP * sinB; val uy = cosP * cosB; val uz = sinP
+        val sx = cosB; val sy = -sinB
+        val near = d * 0.05
+        val tanY = tan(FIELD_OF_VIEW_DEG * PI / 360.0)
+        val tanX = tanY * aspect
+        val invX = 1.0 / hypot(1.0, tanX)
+        val invY = 1.0 / hypot(1.0, tanY)
+        // Five inward unit-normal frustum half-spaces: front (near), left, right, bottom, top.
+        pnx[0] = fx; pny[0] = fy; pnz[0] = fz; poff[0] = near
+        pnx[1] = (sx + tanX * fx) * invX; pny[1] = (sy + tanX * fy) * invX; pnz[1] = (tanX * fz) * invX; poff[1] = 0.0
+        pnx[2] = (-sx + tanX * fx) * invX; pny[2] = (-sy + tanX * fy) * invX; pnz[2] = (tanX * fz) * invX; poff[2] = 0.0
+        pnx[3] = (ux + tanY * fx) * invY; pny[3] = (uy + tanY * fy) * invY; pnz[3] = (uz + tanY * fz) * invY; poff[3] = 0.0
+        pnx[4] = (-ux + tanY * fx) * invY; pny[4] = (-uy + tanY * fy) * invY; pnz[4] = (-uz + tanY * fz) * invY; poff[4] = 0.0
+
+        padXY = OVERHANG_M * stretch
+        keepMargin = KEEP_MARGIN_M * stretch
+        stayBonus = STAY_BONUS_M * stretch
+        val radiusWorld = radius * stretch
+        val below = max(80.0 * stretch, radiusWorld * 0.12)
+        val above = max(90.0 * stretch, radiusWorld * 0.12)
+        zLow = targetZ - below
+        zHigh = min(targetZ + above, max(targetZ + 20.0 * stretch, eyeZ - near * 0.5))
+        return this
+    }
+
+    /**
+     * Evaluates [cell] in [frame]: returns true when visible (inside the 3D frustum envelope, or within the hysteresis
+     * keep band while [active]), and writes `[rank, eyeFlat, eyeFlatFar]` (world units) into [out].
+     */
+    fun measure(frame: WorldFrame, cell: BuildingCell, active: Boolean, out: DoubleArray): Boolean {
+        val wx0 = frame.x(cell.west); val wx1 = frame.x(cell.east)
+        val wy0 = frame.y(cell.south); val wy1 = frame.y(cell.north)
+        val x0 = min(wx0, wx1); val x1 = max(wx0, wx1)
+        val y0 = min(wy0, wy1); val y1 = max(wy0, wy1)
+        val bx0 = x0 - padXY; val bx1 = x1 + padXY
+        val by0 = y0 - padXY; val by1 = y1 + padXY
+        var outSq = 0.0
+        // The generous 3D slab protects roofs on hillsides. It is a poor way
+        // to *rank* cells, though. In portrait the bottom plane can include
+        // several rows behind the viewer's visible foreground. Estimate the
+        // fraction of each cell in view at the current target's elevation.
+        // Each plane is linear, so the extrema are opposite cell corners.
+        var coverage = 1.0
+        val cx = (x0 + x1) * 0.5 - eyeX
+        val cy = (y0 + y1) * 0.5 - eyeY
+        val dz = targetZ - eyeZ
+        for (i in 0..4) {
+            val nx = pnx[i]; val ny = pny[i]; val nz = pnz[i]
+            val px = if (nx >= 0.0) bx1 else bx0
+            val py = if (ny >= 0.0) by1 else by0
+            val pz = if (nz >= 0.0) zHigh else zLow
+            val inside = (px - eyeX) * nx + (py - eyeY) * ny + (pz - eyeZ) * nz - poff[i]
+            if (inside < 0.0) outSq += inside * inside
+            if (coverage > 0.0) {
+                val mid = cx * nx + cy * ny + dz * nz - poff[i]
+                val span = abs(nx) * (x1 - x0) + abs(ny) * (y1 - y0)
+                if (mid < span * 0.5) {
+                    coverage *= if (span > 0.0) max(0.0, 0.5 + mid / span) else 0.0
+                }
+            }
+        }
+        val outside = if (outSq == 0.0) 0.0 else sqrt(outSq)
+        val visible = outside == 0.0 || (active && outside <= keepMargin)
+        val eyeFlat = hypot(max(max(x0 - eyeX, 0.0), eyeX - x1), max(max(y0 - eyeY, 0.0), eyeY - y1))
+        val eyeFlatFar = hypot(max(abs(x0 - eyeX), abs(x1 - eyeX)), max(abs(y0 - eyeY), abs(y1 - eyeY)))
+        val targetFlat = hypot(max(max(x0 - targetX, 0.0), targetX - x1), max(max(y0 - targetY, 0.0), targetY - y1))
+        // A small edge clip has little cost. A sliver at the very bottom
+        // should yield to a full block further up the screen.
+        val outsideShare = 1.0 - coverage
+        val edgeCost = distance * 1.6 * outsideShare * outsideShare
+        val base = eyeFlat + TARGET_WEIGHT * targetFlat + edgeCost - (if (active) stayBonus else 0.0)
+        out[0] = if (visible) base else OFFSCREEN_RANK + outside * 4.0 + base
+        out[1] = eyeFlat
+        out[2] = eyeFlatFar
+        return visible
+    }
+
+    companion object {
+        const val OVERHANG_M = 30.0
+        const val KEEP_MARGIN_M = 120.0
+        const val STAY_BONUS_M = 35.0
+        const val RE_RANK_PAN_M = 20.0
+        const val RE_RANK_ANGLE_DEG = 1.2
+        const val RE_RANK_RADIUS_M = 10.0
+        const val TARGET_WEIGHT = 0.25
+        const val OFFSCREEN_RANK = 1e8
+
+        fun angleDelta(a: Double, b: Double): Double {
+            val d = (a - b) % 360.0
+            val wrapped = when {
+                d > 180.0 -> d - 360.0
+                d < -180.0 -> d + 360.0
+                else -> d
+            }
+            return abs(wrapped)
+        }
+    }
 }
 
 /** A b3dm's parts the mesh needs: its RTC centre (ECEF) and each Draco primitive with its node's transform. */

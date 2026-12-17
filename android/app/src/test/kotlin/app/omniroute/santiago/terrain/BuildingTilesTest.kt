@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -199,5 +200,92 @@ class BuildingTilesTest {
         src.want(8.0, 47.0, 300.0)
         assertEquals(4, asks)
         scope.cancel()
+    }
+
+    @Test fun bernStationPortraitKeepsTheForegroundAndExtendsNorthOfTheTracks() {
+        val sb3 = BuildingDataset("sb3_0", "https://example.invalid/20261116/sb3_0/",
+            doubleArrayOf(0.1124855278350822, 0.7996693598163742, 0.1688218613180878, 0.8342953819889662), 11)
+        val frame = WorldFrame(46.94879, 7.43910)
+        val radius = BuildingCells.radius(15.4, saver = false)
+        val cam = TerrainCamera(0.0, 0.0, frame.z(540.0, 0.0), zoom = 15.4, pitchDeg = 55.0, bearingDeg = 0.0)
+        val view = BuildingView(frame, cam, 1080, 2400, 2.625f, radius)
+        val scratch = DoubleArray(3)
+        val cells = BuildingCells.around(listOf(sb3), view.lon, view.lat, radius)
+        val ranked = cells.sortedBy { view.measure(frame, it, false, scratch); scratch[0] }
+            .take(BuildingRules.maxCells(false))
+        val projector = Projector(cam.viewProjection(1080, 2400, 2.625f), 1080, 2400)
+        val columns = 1 shl sb3.level
+        fun groundCell(px: Int, py: Int): Int {
+            val xy = requireNotNull(projector.ground(px.toDouble(), py.toDouble(), cam.targetZ))
+            val lon = Math.toRadians(frame.lon(xy[0]))
+            val lat = Math.toRadians(frame.lat(xy[1]))
+            val x = ((lon - sb3.region[0]) * columns / (sb3.region[2] - sb3.region[0])).toInt()
+            val y = ((lat - sb3.region[1]) * columns / (sb3.region[3] - sb3.region[1])).toInt()
+            return y * columns + x
+        }
+        // Count projected ground area independently of the ranking function.
+        // The 64 cells with most points are an upper bound on possible coverage
+        // at this budget, even allowing a disjoint set and unlimited load radius.
+        val samples = mutableMapOf<Int, Int>()
+        for (y in 5 until 2400 step 10) for (x in 5 until 1080 step 10) {
+            val cell = groundCell(x, y)
+            samples[cell] = (samples[cell] ?: 0) + 1
+        }
+        val best = samples.values.sortedDescending().take(ranked.size).sum()
+        val chosen = ranked.map { it.y * columns + it.x }.toSet()
+        val covered = chosen.sumOf { samples[it] ?: 0 }
+        assertTrue("only $covered of $best possible ground samples", covered >= best * 0.99)
+        for (y in 1200..2300 step 100) assertTrue("missing foreground at y=$y", groundCell(540, y) in chosen)
+        val north = ranked.maxOf { frame.y((it.south + it.north) * 0.5) / view.stretch }
+        assertTrue("far edge $north m", north >= 800.0)
+    }
+
+    @Test fun bernTiltedViewPrioritizesVisibleFrustumOverOffscreenCircle() {
+        val sb3 = BuildingDataset("sb3_0", "https://example.invalid/20261116/sb3_0/",
+            doubleArrayOf(0.1124855278350822, 0.7996693598163742, 0.1688218613180878, 0.8342953819889662), 11)
+        val bernLon = 7.4415; val bernLat = 46.9475
+        val frame = WorldFrame(bernLat, bernLon)
+        val radius = BuildingCells.radius(15.4, saver = false)
+        val cam = TerrainCamera(0.0, 0.0, frame.z(540.0, 0.0), zoom = 15.4, pitchDeg = 55.0, bearingDeg = 0.0)
+        val view = BuildingView(frame, cam, widthPx = 1080, heightPx = 2400, density = 3f, radius = radius)
+        val scratch = DoubleArray(3)
+
+        val circular64 = BuildingCells.around(listOf(sb3), bernLon, bernLat, radius).take(64)
+        // Compare the actual viewport at ground level, independently of the
+        // conservative relief/overhang envelope used to keep existing cells.
+        val projector = Projector(cam.viewProjection(1080, 2400, 3f), 1080, 2400)
+        fun onScreen(c: BuildingCell): Boolean {
+            val corners = listOf(c.west, c.east).flatMap { lon ->
+                listOf(c.south, c.north).mapNotNull { lat ->
+                    projector.project(frame.x(lon), frame.y(lat), cam.targetZ)
+                }
+            }
+            return corners.any { it[0] > 0 } && corners.any { it[0] < 1080 } &&
+                corners.any { it[1] > 0 } && corners.any { it[1] < 2400 }
+        }
+        val offscreenInCircle = circular64.count { !onScreen(it) }
+        assertTrue("expected wide offscreen waste in portrait circle, got $offscreenInCircle/64", offscreenInCircle >= 18)
+
+        val pool = ArrayList<BuildingCell>()
+        BuildingCells.collectAround(listOf(sb3), bernLon, bernLat, radius, pool)
+        val ranked64 = pool.map { c ->
+            val vis = view.measure(frame, c, active = false, scratch)
+            Triple(c, vis, scratch[0])
+        }.sortedWith(compareBy<Triple<BuildingCell, Boolean, Double>> { !it.second }.thenBy { it.third }).take(64)
+        assertTrue("top 64 must all be visible on screen", ranked64.all { it.second })
+        assertTrue("off-screen cells must not consume the portrait budget", ranked64.all { onScreen(it.first) })
+
+        fun northMetres(c: BuildingCell) = frame.y((c.south + c.north) * 0.5) / view.stretch
+        val circularNorth = circular64.maxOf(::northMetres)
+        val frustumNorth = ranked64.maxOf { northMetres(it.first) }
+        assertTrue("frustum reach $frustumNorth m should far exceed circular $circularNorth m", frustumNorth > circularNorth * 1.7 && frustumNorth > 900.0)
+
+        // Frustum hysteresis keeps an already-active edge cell across small rotations without promoting cold offscreen cells.
+        val edgeCell = pool.first { c ->
+            !view.measure(frame, c, active = false, scratch) && view.measure(frame, c, active = true, scratch)
+        }
+        assertFalse(view.measure(frame, edgeCell, active = false, scratch))
+        assertTrue(view.measure(frame, edgeCell, active = true, scratch))
+        assertEquals(0.8, BuildingView.angleDelta(359.6, 0.4), 1e-9)
     }
 }

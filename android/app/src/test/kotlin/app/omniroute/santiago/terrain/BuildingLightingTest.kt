@@ -58,7 +58,7 @@ class BuildingLightingTest {
         for (a in listOf("attribute vec3 aPos;", "attribute float aLift;", "attribute vec4 aNormal;")) {
             assertTrue("missing $a", vs.contains(a))
         }
-        val vsUniforms = listOf("uMvp", "uFogCenter", "uFogRange", "uRise", "uEdge", "uEye", "uGeom")
+        val vsUniforms = listOf("uMvp", "uFogCenter", "uFogRange", "uRise", "uEdge", "uEye", "uGeom", "uBudget")
         val fsUniforms = listOf("uWall", "uRoof", "uGround", "uLine", "uView", "uNight")
         for (u in vsUniforms) {
             assertTrue("VS missing $u", vs.contains("uniform ") && vs.contains(" $u;"))
@@ -268,5 +268,27 @@ class BuildingLightingTest {
             }
         }
         assertTrue("expected real roof and wall triangles: roofs=$roofFaces walls=$wallFaces", roofFaces > 20 && wallFaces > 100)
+    }
+
+    @Test fun budgetCutoffSoftensFarEdgeWithoutSinkingBuildingsUnderground() {
+        val unclipped = BuildingShaders.budgetRange(950f, Float.POSITIVE_INFINITY)
+        assertTrue(unclipped[0] >= 1e7f && unclipped[1] > unclipped[0])
+
+        val band = BuildingShaders.budgetRange(nearEyeFlat = 950f, cutoff = 2650f)
+        // Front half of visible depth (foreground through target) stays completely untouched; smoothstep band is well-ordered.
+        assertTrue("band=${band.contentToString()}", band[0] >= 950f + (2650f - 950f) * 0.5f && band[1] == 2650f && band[1] - band[0] >= 180f)
+        val tight = BuildingShaders.budgetRange(nearEyeFlat = 1200f, cutoff = 1220f)
+        assertTrue("tight=${tight.contentToString()}", tight[1] > tight[0] + 30f)
+
+        val stretch = Mercator.stretch(46.948)
+        val invStretch = (1.0 / stretch).toFloat()
+        val skirtWorld = (BuildingShaders.SKIRT_METRES * stretch).toFloat()
+        // Newly available neighbours must not change the height of the roof.
+        assertTrue(BuildingShaders.VERTEX.contains("float lift = aLift * scale;"))
+        assertEquals(0f, BuildingShaders.heightMetres(skirtWorld, 1f, invStretch), 1e-4f)
+        for (h in listOf(2.0, 6.0, 14.0, 28.0)) {
+            val liftWorld = ((h + BuildingShaders.SKIRT_METRES) * stretch).toFloat()
+            assertEquals(h.toFloat(), BuildingShaders.heightMetres(liftWorld, 1f, invStretch), 1e-3f)
+        }
     }
 }

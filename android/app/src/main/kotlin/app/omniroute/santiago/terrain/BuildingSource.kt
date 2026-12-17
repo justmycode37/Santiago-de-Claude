@@ -12,10 +12,13 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.util.Arrays
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.coroutineContext
+import kotlin.math.abs
+import kotlin.math.hypot
 
 private const val TAG = "TerrainBuildings"
 
@@ -28,6 +31,32 @@ internal class BuildingCellData(val cell: BuildingCell, val buildings: CellBuild
     @Volatile var grounding = false
     /** Changes whenever [vertices] do; rises across the whole source, so a cell decoded again never reuses one. */
     @Volatile var version = 0
+    val minX: Float
+    val minY: Float
+    val maxX: Float
+    val maxY: Float
+
+    init {
+        var x0 = Double.POSITIVE_INFINITY; var y0 = Double.POSITIVE_INFINITY
+        var x1 = Double.NEGATIVE_INFINITY; var y1 = Double.NEGATIVE_INFINITY
+        val xs = buildings.x; val ys = buildings.y
+        for (i in xs.indices) {
+            val px = xs[i]; val py = ys[i]
+            if (px < x0) x0 = px; if (px > x1) x1 = px
+            if (py < y0) y0 = py; if (py > y1) y1 = py
+        }
+        if (x0 <= x1 && y0 <= y1) {
+            minX = x0.toFloat(); minY = y0.toFloat(); maxX = x1.toFloat(); maxY = y1.toFloat()
+        } else {
+            minX = 0f; minY = 0f; maxX = 0f; maxY = 0f
+        }
+    }
+
+    fun eyeFlat(eyeX: Float, eyeY: Float): Float {
+        val dx = maxOf(maxOf(minX - eyeX, 0f), eyeX - maxX)
+        val dy = maxOf(maxOf(minY - eyeY, 0f), eyeY - maxY)
+        return hypot(dx, dy)
+    }
 
     /** Heap the cell takes once grounded: the decoded points and room for its vertices (reserved before grounding). */
     val cost get() = BuildingSource.cost(buildings.bytes, buildings.triangleCount, vertices?.size)
@@ -71,6 +100,26 @@ internal class BuildingSource(
     private var datasets: List<BuildingDataset>? = null
     private var lastAt: Triple<Long, Long, Long>? = null
     private var lastCells: List<BuildingCell> = emptyList()
+    private val aroundBuf = ArrayList<BuildingCell>(256)
+    private var rankedPool = Array(256) { RankedSlot() }
+    private var rankedCount = 0
+    private var rankedVisibleCount = 0
+    private val measureScratch = DoubleArray(3)
+    private var costsBuf = LongArray(64)
+    private var trisBuf = LongArray(64)
+    private val wantedA = HashSet<String>(128)
+    private val wantedB = HashSet<String>(128)
+    private var membershipStamp = 0
+    private var viewAnchored = false
+    private var anchorX = 0.0
+    private var anchorY = 0.0
+    private var anchorZ = 0.0
+    private var anchorDistance = 0.0
+    private var anchorRadius = 0.0
+    private var anchorPitch = 0.0
+    private var anchorBearing = 0.0
+    private var anchorAspect = 0.0
+    private var anchorStamp = -1
     private var datasetJob: Job? = null
     private var datasetTries = 0
     private var datasetFailedAt = 0L
@@ -92,7 +141,7 @@ internal class BuildingSource(
                         BuildingCells.dataset(name, url, String(t, Charsets.UTF_8))
                     }
                 }
-                synchronized(this@BuildingSource) { datasets = list }
+                synchronized(this@BuildingSource) { datasets = list; membershipStamp++ }
                 onChange()
             } catch (e: CancellationException) {
                 if (e !is TimeoutCancellationException) throw e
@@ -122,6 +171,7 @@ internal class BuildingSource(
         val start = ArrayList<Job>()
         synchronized(this) {
             val ds = datasets ?: run { loadDatasets(); return emptyList() }
+            viewAnchored = false
             // The cells round the middle again only when it moved ~10 m or the radius changed (not every frame).
             val memo = Triple(Math.round(lon * 1e4), Math.round(lat * 1e4), Math.round(radius))
             val cells = if (memo == lastAt) lastCells else BuildingCells.around(ds, lon, lat, radius).also { lastCells = it; lastAt = memo }
@@ -173,6 +223,169 @@ internal class BuildingSource(
         return out
     }
 
+    /**
+     * View-aware cell selection for the tilted 3D terrain viewer: ranks cells inside [BuildingView.radius] so visible
+     * foreground and view-centre cells fill the cell, heap and triangle budgets before any offscreen cell, with camera
+     * and frustum hysteresis to avoid thrash, while keeping already grounded visible stand-ins drawn as new cells load.
+     */
+    fun want(view: BuildingView, saver: Boolean = false): List<BuildingCellData> {
+        if (closed || disabled) {
+            view.cutoffWorld = Float.POSITIVE_INFINITY
+            return emptyList()
+        }
+        val out: ArrayList<BuildingCellData>
+        val start = ArrayList<Job>()
+        val cancel = ArrayList<Job>()
+        synchronized(this) {
+            val ds = datasets ?: run {
+                loadDatasets()
+                view.cutoffWorld = Float.POSITIVE_INFINITY
+                return emptyList()
+            }
+            val lm = lowMemory()
+            if (!lm) pressedWhileLow = false
+            val needReRank = !viewAnchored ||
+                anchorStamp != membershipStamp ||
+                hypot(view.targetX - anchorX, view.targetY - anchorY) >= BuildingView.RE_RANK_PAN_M * view.stretch ||
+                abs(view.targetZ - anchorZ) >= BuildingView.RE_RANK_PAN_M * view.stretch ||
+                // The load radius is clamped at both ends. A zoom or viewport
+                // resize can still change the visible cells considerably.
+                abs(view.distance - anchorDistance) >= anchorDistance * 0.025 ||
+                abs(view.radius - anchorRadius) >= BuildingView.RE_RANK_RADIUS_M ||
+                abs(view.pitchDeg - anchorPitch) >= BuildingView.RE_RANK_ANGLE_DEG ||
+                BuildingView.angleDelta(view.bearingDeg, anchorBearing) >= BuildingView.RE_RANK_ANGLE_DEG ||
+                abs(view.aspect - anchorAspect) >= 0.04
+            if (needReRank) {
+                anchorX = view.targetX; anchorY = view.targetY; anchorRadius = view.radius
+                anchorZ = view.targetZ; anchorDistance = view.distance
+                anchorPitch = view.pitchDeg; anchorBearing = view.bearingDeg; anchorAspect = view.aspect
+                anchorStamp = membershipStamp; viewAnchored = true
+                BuildingCells.collectAround(ds, view.lon, view.lat, view.radius, aroundBuf)
+                if (aroundBuf.size > rankedPool.size) {
+                    val old = rankedPool
+                    var cap = old.size
+                    while (cap < aroundBuf.size) cap *= 2
+                    rankedPool = Array(cap) { if (it < old.size) old[it] else RankedSlot() }
+                }
+                var count = 0
+                var visCount = 0
+                for (i in 0 until aroundBuf.size) {
+                    val c = aroundBuf[i]
+                    val k = c.key
+                    if (k in empty || k in unreadable || k in giant) continue
+                    val active = k in wanted || jobs[k]?.isActive == true
+                    val vis = view.measure(frame, c, active, measureScratch)
+                    val slot = rankedPool[count++]
+                    slot.cell = c
+                    slot.rank = measureScratch[0]
+                    slot.eyeFlat = measureScratch[1]
+                    slot.eyeFlatFar = measureScratch[2]
+                    slot.visible = vis
+                    if (vis) visCount++
+                }
+                for (i in count until rankedCount) rankedPool[i].cell = null
+                rankedCount = count
+                rankedVisibleCount = visCount
+                if (count > 1) Arrays.sort(rankedPool, 0, count)
+            }
+
+            val maxCells = BuildingRules.maxCells(lm).let { if (saver) minOf(it, SAVER_CELLS) else it }
+            val limit = minOf(rankedCount, maxCells)
+            var sumCost = 0L; var sumTris = 0L
+            for (m in measured.values) { sumCost += m[0]; sumTris += m[1] }
+            val guessCost = if (measured.isEmpty()) GUESS_COST else sumCost / measured.size
+            val guessTris = if (measured.isEmpty()) GUESS_TRIANGLES else sumTris / measured.size
+            if (limit > costsBuf.size) {
+                val cap = maxOf(limit, costsBuf.size * 2)
+                costsBuf = LongArray(cap)
+                trisBuf = LongArray(cap)
+            }
+            for (i in 0 until limit) {
+                val k = rankedPool[i].cell!!.key
+                val have = ready[k]; val m = measured[k]
+                costsBuf[i] = have?.cost ?: m?.get(0) ?: guessCost
+                trisBuf[i] = have?.buildings?.triangleCount?.toLong() ?: m?.get(1) ?: guessTris
+            }
+            val n = fit(costsBuf, trisBuf, limit, BuildingRules.heapBudget(lm), BuildingRules.maxTriangles(lm).toLong())
+            val keys = if (wanted === wantedA) wantedB else wantedA
+            keys.clear()
+            val now = clock()
+            var pendingLoads = 0
+            for (i in 0 until n) {
+                val c = rankedPool[i].cell!!; val k = c.key
+                keys.add(k)
+                val have = ready[k]
+                if (have != null) {
+                    if (have.vertices == null) pendingLoads++
+                    continue
+                }
+                if (jobs[k]?.isActive == true) {
+                    pendingLoads++
+                    continue
+                }
+                val failed = failedAt[k]
+                if (failed != null) {
+                    val tries = attempts[k] ?: 1
+                    if (tries >= MAX_ATTEMPTS || now - failed < (BuildingRules.RETRY_MS shl (tries - 1).coerceIn(0, 3))) continue
+                }
+                val job = scope.launch(start = CoroutineStart.LAZY) { load(c) }
+                jobs[k] = job
+                start.add(job)
+                pendingLoads++
+            }
+            wanted = keys
+            val it = jobs.entries.iterator()
+            while (it.hasNext()) {
+                val e = it.next()
+                if (e.key !in keys) {
+                    cancel.add(e.value)
+                    it.remove()
+                }
+            }
+            trimLocked(lm, all = false)
+            out = ArrayList(n + minOf(pendingLoads, maxOf(0, rankedVisibleCount - n)))
+            for (i in 0 until n) {
+                ready[rankedPool[i].cell!!.key]?.let { out.add(it) }
+            }
+            if (pendingLoads > 0) {
+                var standIns = 0
+                for (i in n until rankedVisibleCount) {
+                    val have = ready[rankedPool[i].cell!!.key]
+                    if (have != null && have.vertices != null) {
+                        out.add(have)
+                        if (++standIns >= pendingLoads) break
+                    }
+                }
+            }
+            view.cutoffWorld = if (n > 0 && n < rankedVisibleCount) {
+                // The first excluded tile might graze the near edge. Fade
+                // toward the farthest retained row, never from that sliver.
+                var far = 0.0
+                for (i in 0 until n) {
+                    val tile = rankedPool[i]
+                    far = maxOf(far, (tile.eyeFlat + tile.eyeFlatFar) * 0.5)
+                }
+                far.toFloat()
+            } else Float.POSITIVE_INFINITY
+        }
+        for (j in cancel) j.cancel()
+        for (j in start) j.start()
+        return out
+    }
+
+    private class RankedSlot : Comparable<RankedSlot> {
+        var cell: BuildingCell? = null
+        var rank = 0.0
+        var eyeFlat = 0.0
+        var eyeFlatFar = 0.0
+        var visible = false
+        override fun compareTo(other: RankedSlot): Int {
+            if (visible != other.visible) return if (visible) -1 else 1
+            val c = rank.compareTo(other.rank)
+            return if (c != 0) c else (cell?.key ?: "").compareTo(other.cell?.key ?: "")
+        }
+    }
+
     private fun owns(k: String, me: Job) = synchronized(this) { !closed && jobs[k] === me } && me.isActive
 
     private suspend fun load(c: BuildingCell) {
@@ -203,20 +416,29 @@ internal class BuildingSource(
             failed(k); return false
         } catch (e: java.io.IOException) {
             // The fetcher refuses a file over the size given: it will be as big next time.
-            if (e.message?.contains("too large", ignoreCase = true) == true) synchronized(this) { giant.add(k) } else failed(k)
+            if (e.message?.contains("too large", ignoreCase = true) == true) {
+                return synchronized(this) { if (giant.add(k)) membershipStamp++; k in wanted }
+            }
+            failed(k)
             return false
         } catch (e: Exception) {
             failed(k); return false
         }
         val bytes = when (got) {
-            is Fetched.Absent -> { synchronized(this) { if (empty.size < 10_000) empty.add(k); failedAt.remove(k); attempts.remove(k) }; return false }
+            is Fetched.Absent -> return synchronized(this) {
+                if (empty.size < 10_000 && empty.add(k)) membershipStamp++
+                failedAt.remove(k); attempts.remove(k)
+                k in wanted
+            }
             is Fetched.Bytes -> got.data
         }
         if (!owns(k, me)) return false
-        val buildings = cpu.withPermit {
+        val data = cpu.withPermit {
             if (!owns(k, me)) return false
-            withContext(cpuContext) { decode(k, bytes, me) }
-        } ?: return false
+            // Computing the bounds scans every vertex. Keep it off the lock used by want() on GL.
+            withContext(cpuContext) { decode(k, bytes, me)?.let { BuildingCellData(c, it) } }
+        } ?: return synchronized(this) { k in wanted }
+        val buildings = data.buildings
         synchronized(this) {
             if (closed || jobs[k] !== me || !me.isActive) return false
             val lm = lowMemory()
@@ -226,10 +448,10 @@ internal class BuildingSource(
             failedAt.remove(k); attempts.remove(k)
             if (cost > BuildingRules.heapBudget(lm) / 2 || buildings.triangleCount > BuildingRules.maxTriangles(lm) / 2) {
                 log("Cell $k left out: too big (${cost shr 10} KiB, ${buildings.triangleCount} triangles)", null)
-                giant.add(k)
-                return false
+                if (giant.add(k)) membershipStamp++
+                return k in wanted
             }
-            ready[k] = BuildingCellData(c, buildings)
+            ready[k] = data
             trimLocked(lm, all = false)
         }
         return true
@@ -242,11 +464,11 @@ internal class BuildingSource(
         throw e
     } catch (e: DracoUnsupported) {
         log("Cell $k left out: ${e.message}", null)
-        synchronized(this) { unreadable.add(k) }
+        synchronized(this) { if (unreadable.add(k)) membershipStamp++ }
         null
     } catch (e: Exception) {
         log("Cell $k cannot be read", e)
-        synchronized(this) { unreadable.add(k) }
+        synchronized(this) { if (unreadable.add(k)) membershipStamp++ }
         null
     }
 
@@ -261,7 +483,7 @@ internal class BuildingSource(
     private fun relieve(k: String?) {
         var tell = false
         synchronized(this) {
-            if (k != null) { giant.add(k); grounds.remove(k)?.cancel(); ready.remove(k) }
+            if (k != null) { if (giant.add(k)) membershipStamp++; grounds.remove(k)?.cancel(); ready.remove(k) }
             trimLocked(lowMemory(), all = true)
             val now = clock()
             val lm = lowMemory()
@@ -347,6 +569,7 @@ internal class BuildingSource(
     fun idle() {
         val stop = synchronized(this) {
             wanted = emptySet()
+            viewAnchored = false
             (jobs.values + grounds.values).also { jobs.clear(); grounds.clear() }
         }
         // Cancelled outside the lock (a cancelled load may finish on this thread); one never started resets nothing.
@@ -365,6 +588,8 @@ internal class BuildingSource(
         closed = true
         val stop = synchronized(this) {
             ready.clear()
+            rankedCount = 0
+            viewAnchored = false
             (jobs.values + grounds.values).also { jobs.clear(); grounds.clear() }
         }
         stop.forEach { it.cancel() }
@@ -391,13 +616,17 @@ internal class BuildingSource(
          * How many of the cells (nearest first) the budgets hold: stops at the first that does not fit, so the set
          * only grows or shrinks at its far edge. The nearest one is always taken.
          */
-        fun fit(costs: LongArray, triangles: LongArray, heap: Long, maxTriangles: Long): Int {
+        fun fit(costs: LongArray, triangles: LongArray, heap: Long, maxTriangles: Long): Int =
+            fit(costs, triangles, costs.size, heap, maxTriangles)
+
+        fun fit(costs: LongArray, triangles: LongArray, count: Int, heap: Long, maxTriangles: Long): Int {
             var bytes = 0L; var tris = 0L
-            for (i in costs.indices) {
+            val n = minOf(count, minOf(costs.size, triangles.size))
+            for (i in 0 until n) {
                 if (i > 0 && (bytes + costs[i] > heap || tris + triangles[i] > maxTriangles)) return i
                 bytes += costs[i]; tris += triangles[i]
             }
-            return costs.size
+            return n
         }
     }
 }
