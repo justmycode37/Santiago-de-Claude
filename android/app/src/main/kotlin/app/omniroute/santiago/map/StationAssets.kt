@@ -30,8 +30,9 @@ private inline fun <T> optionalAsset(read: () -> T): T? = try {
 
 /**
  * Read the same local files as station-ghost.ts. Hand-modelled stations have solid.js with
- * measured slabs and vertical links. Rail layouts supply only the coordinate frame here:
- * they have level numbers but no measured floor elevations. Both can have a roof mesh.
+ * measured slabs, rooms, walls, pillars, vertical links and fallback building/canopy shells.
+ * Rail layouts supply only the coordinate frame here: they have level numbers but no measured
+ * floor elevations. Both can have a surveyed swissBUILDINGS3D roof mesh.
  * All parsing, including the inert JSON assignments inside scripts, happens on a worker.
  */
 internal class StationAssets(
@@ -114,6 +115,7 @@ internal class StationAssets(
         val credits = linkedSetOf<String>()
         val uics = mutableSetOf<String>()
         val levels = mutableMapOf<Double, Double>()
+        val ghostPart = if (rail || parts == null) null else data("$parts/$key.json")
         if (!rail) {
             model.optJSONArray("attribution")?.strings()?.forEach { credits.add(it) }
             byUic?.let { index -> for (uic in index.keys()) if (index.optString(uic) == key) uics.add(uic) }
@@ -125,11 +127,15 @@ internal class StationAssets(
                     if (level.isFinite() && height in -500.0..500.0) levels[level] = height
                 }
             }
+            val ownFloors = ghostPart?.optJSONArray("floors")?.rings(0.0)
+                ?.takeIf { it.isNotEmpty() }
+                ?: model.aboveGroundSlabRings()
+            geometry.stationFloors(ownFloors)
             geometry.interior(model, levels)
         }
         // The curated Bern roofs already cover the corresponding exterior pack. Do not draw
         // both versions: they have different survey resolutions and form a visible double edge.
-        val curated = if (rail || parts == null) null else data("$parts/$key.json")?.optJSONArray("shellMesh")
+        val curated = ghostPart?.optJSONArray("shellMesh")
         if (curated != null && curated.length() > 0) {
             geometry.roofs(curated, 1.0)
             credits.add(SWISS_BUILDINGS)
@@ -140,6 +146,8 @@ internal class StationAssets(
             geometry.roofs(meshes, exterior.optDouble("scale", 1.0))
             if (meshes.length() > 0) credits.add(SWISS_BUILDINGS)
         }
+        // Measured fallback station buildings and canopies where no surveyed roof mesh stands.
+        if (!rail) geometry.fallbackShells(model)
         geometry.finish(credits.filterNot {
             it == "© OpenStreetMap contributors" || it == "opentransportdata.swiss" || it == "© swisstopo"
         }, uics, levels)
@@ -170,21 +178,53 @@ private fun JSONArray.vertex(z: Double? = null) =
 
 private fun JSONArray.line(z: Double? = null) = List(length()) { getJSONArray(it).vertex(z) }
 
+private fun JSONArray.rings(z: Double): List<List<StationPoint>> {
+    val out = ArrayList<List<StationPoint>>(length())
+    for (i in 0 until length()) {
+        val ring = optJSONArray(i)?.line(z) ?: continue
+        if (ring.size >= 3) out.add(ring)
+    }
+    return out
+}
+
+private fun JSONObject.aboveGroundSlabRings(): List<List<StationPoint>> {
+    val slabs = optJSONArray("slabs") ?: return emptyList()
+    val out = ArrayList<List<StationPoint>>()
+    for (i in 0 until slabs.length()) {
+        val item = slabs.getJSONObject(i)
+        val level = item.optDouble("level", Double.NaN)
+        val z = item.optDouble("z", Double.NaN)
+        if (!z.isFinite() || z <= -0.5 || (level.isFinite() && level < 0.0)) continue
+        val first = item.optJSONArray("rings")?.optJSONArray(0)?.line(z) ?: continue
+        if (first.size >= 3) out.add(first)
+    }
+    return out
+}
+
 private fun StationMeshBuilder.interior(model: JSONObject, levels: Map<Double, Double>) {
     model.optJSONArray("slabs")?.let { slabs ->
+        val byLevel = LinkedHashMap<Double, Pair<Double, ArrayList<List<StationPoint>>>>()
         for (i in 0 until slabs.length()) {
             val item = slabs.getJSONObject(i)
+            val level = item.optDouble("level", Double.NaN)
             val height = item.optDouble("z", Double.NaN)
             if (!height.isFinite() || abs(height) < 0.01) continue
-            val rings = item.getJSONArray("rings")
-            plate(height, List(rings.length()) { rings.getJSONArray(it).line(height) })
+            if (level.isFinite() && level == 0.0) continue
+            val outer = item.optJSONArray("rings")?.optJSONArray(0)?.line(height) ?: continue
+            if (outer.size < 3) continue
+            val key = if (level.isFinite()) level else height
+            byLevel.getOrPut(key) { height to ArrayList() }.second.add(outer)
         }
+        for ((z, rings) in byLevel.values) mergedLevel(z, rings)
     }
     model.optJSONArray("walls")?.let { walls ->
         for (i in 0 until walls.length()) {
             val wall = walls.getJSONObject(i)
             if (wall.optString("kind") != "wall" || !wall.has("z")) continue
-            path(wall.getJSONArray("line").line(wall.getDouble("z")), connector = false)
+            val z = wall.optDouble("z", Double.NaN)
+            if (!z.isFinite()) continue
+            val line = wall.optJSONArray("line")?.line(z) ?: continue
+            if (line.size >= 2) wall(line)
         }
     }
     // Like ghost-geometry.ts, keep only rooms large enough to read at a walking zoom.
@@ -195,14 +235,7 @@ private fun StationMeshBuilder.interior(model: JSONObject, levels: Map<Double, D
             val z = room.optDouble("z", Double.NaN)
             if (!z.isFinite()) continue
             val ring = room.optJSONArray("ring")?.line(z) ?: continue
-            if (ring.size < 3) continue
-            var area = 0.0
-            var a = ring.last()
-            for (b in ring) {
-                area += a.x * b.y - b.x * a.y
-                a = b
-            }
-            if (abs(area) >= 30.0) path(ring + ring.first(), connector = false)
+            if (ring.size >= 3) room(ring)
         }
     }
     val survey = model.optJSONObject("av")
@@ -210,7 +243,8 @@ private fun StationMeshBuilder.interior(model: JSONObject, levels: Map<Double, D
         for (i in 0 until walls.length()) {
             val wall = walls.getJSONObject(i)
             val z = levels[wall.optDouble("level", Double.NaN)] ?: continue
-            path(wall.getJSONArray("line").line(z), connector = false)
+            val line = wall.optJSONArray("line")?.line(z) ?: continue
+            if (line.size >= 2) wall(line)
         }
     }
     survey?.optJSONArray("pillars")?.let { pillars ->
@@ -222,7 +256,7 @@ private fun StationMeshBuilder.interior(model: JSONObject, levels: Map<Double, D
             val ring = pillar.optJSONArray("ring")?.line(z)?.distinct() ?: continue
             if (ring.size < 3) continue
             val base = StationPoint(ring.sumOf { it.x } / ring.size, ring.sumOf { it.y } / ring.size, z)
-            path(listOf(base, base.copy(z = top)), connector = false)
+            column(base, base.copy(z = top))
         }
     }
     model.optJSONArray("connectors")?.let { links ->
@@ -238,6 +272,31 @@ private fun StationMeshBuilder.interior(model: JSONObject, levels: Map<Double, D
                 val line = connector.optJSONArray("pts")?.line() ?: continue
                 if (line.any { abs(it.z) > 0.5 }) path(line, connector = true)
             }
+        }
+    }
+}
+
+private fun StationMeshBuilder.fallbackShells(model: JSONObject) {
+    model.optJSONArray("shell")?.let { shells ->
+        for (i in 0 until shells.length()) {
+            val item = shells.getJSONObject(i)
+            val base = item.optDouble("base", Double.NaN)
+            val top = item.optDouble("top", Double.NaN)
+            if (!base.isFinite() || !top.isFinite() || top < base) continue
+            if (base !in -500.0..500.0 || top !in -500.0..500.0) continue
+            val ring = item.optJSONArray("ring")?.line(top) ?: continue
+            if (ring.size < 3) continue
+            volume(ring, base, top, canopy = item.optString("kind") == "roof", ownShell = false)
+        }
+    }
+    model.optJSONObject("av")?.optJSONArray("canopies")?.let { canopies ->
+        for (i in 0 until canopies.length()) {
+            val item = canopies.getJSONObject(i)
+            val top = item.optDouble("top", Double.NaN)
+            if (!top.isFinite() || top !in -500.0..500.0) continue
+            val ring = item.optJSONArray("ring")?.line(top) ?: continue
+            if (ring.size < 3) continue
+            volume(ring, top, top, canopy = true, ownShell = false)
         }
     }
 }
