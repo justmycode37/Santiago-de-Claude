@@ -85,6 +85,65 @@ export const settle = (ticks = 2) => new Promise<void>((r) => {
   const step = (n: number) => (n <= 0 ? r() : setTimeout(() => step(n - 1), 0));
   step(ticks);
 });
+export const tick = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms));
+export function withGlobals<T>(patch: Record<string, unknown>, fn: () => T): T {
+  const g = globalThis as Record<string, unknown>;
+  const saved = Object.keys(patch).map((k) => [k, k in g, g[k]] as const);
+  Object.assign(g, patch);
+  const restore = () => {
+    for (const [k, had, v] of saved) {
+      if (had) g[k] = v;
+      else delete g[k];
+    }
+  };
+  try {
+    const out = fn();
+    if (out && typeof (out as unknown as PromiseLike<unknown>).then === 'function') {
+      return (out as unknown as Promise<unknown>).finally(restore) as T;
+    }
+    restore();
+    return out;
+  } catch (e) {
+    restore();
+    throw e;
+  }
+}
+export function fakeClassList(set = new Set<string>()) {
+  return {
+    set,
+    contains: (c: string) => set.has(c),
+    add: (...cs: string[]) => cs.forEach((c) => set.add(c)),
+    remove: (...cs: string[]) => cs.forEach((c) => set.delete(c)),
+    toggle: (c: string, on?: boolean) => ((on ?? !set.has(c)) ? (set.add(c), true) : (set.delete(c), false)),
+  };
+}
+export interface FakeEl {
+  children: unknown[]; style: Record<string, unknown>; className: string; textContent: string;
+  classList: ReturnType<typeof fakeClassList>; attrs: Map<string, string>;
+  append(...x: unknown[]): void; appendChild(x: unknown): void;
+  setAttribute(k: string, v: string): void; getAttribute(k: string): string | undefined;
+  addEventListener: typeof nothing; querySelector(): FakeEl; remove: typeof nothing;
+}
+export function fakeEl(extra: Record<string, unknown> = {}): FakeEl {
+  const attrs = new Map<string, string>();
+  const e: FakeEl = {
+    children: [], style: {}, className: '', textContent: '', classList: fakeClassList(), attrs,
+    append: (...x) => { e.children.push(...x); }, appendChild: (x) => { e.children.push(x); },
+    setAttribute: (k, v) => { attrs.set(k, v); }, getAttribute: (k) => attrs.get(k),
+    addEventListener: nothing, querySelector: () => fakeEl(), remove: nothing, ...extra,
+  };
+  return e;
+}
+export const anyProxy = (): unknown => {
+  const p: unknown = new Proxy(function () {}, {
+    get: (_t, k) => (k === 'then' ? undefined : k === Symbol.toPrimitive ? () => 0 : p),
+    apply: () => p,
+    construct: () => p as object,
+  });
+  return p;
+};
+export const stubExports = (names: string[], extra: Record<string, unknown> = {}, fill = anyProxy()) =>
+  ({ ...Object.fromEntries(names.map((n) => [n, fill])), ...extra });
 
 // ---- Storage & station model stubs ----
 export interface MemStorage {

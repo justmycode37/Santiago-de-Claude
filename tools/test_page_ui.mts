@@ -4,36 +4,26 @@
 //   node tools/test_page_ui.mts
 import nodeAssert from 'node:assert/strict';
 import type { Map as LibreMap, StyleSpecification } from 'maplibre-gl';
-import {
-  addressOf, arrive, isMark, planHistory, sharedDepth, type HistoryMark, type LayerEntry,
-} from '../src/layer-rule.ts';
+import { addressOf, arrive, isMark, planHistory, sharedDepth, type HistoryMark, type LayerEntry } from '../src/layer-rule.ts';
 import { LAYERS } from '../src/layers.ts';
 import { renderSatellite } from '../src/app/satellite-reveal.ts';
 import { firstTiles, styleFiles } from '../src/tilejson.ts';
-import { assert, deepEq, eq, finish, group, test, testAsync } from './test-util.mts';
+import { assert, deepEq, eq, fakeClassList, finish, group, test, testAsync, tick, withGlobals } from './test-util.mts';
 
-// ─── History layers & LAYERS stack ──────────────────────────────────────────
 group('History layers & stack');
 test('planHistory, arrive, Back/Forward/reload/links, fuzzing, LAYERS stack & addressOf', () => {
   class Page {
     entries: HistoryMark[] = [{ pos: 0, floor: 0, layers: [] }];
-    i = 0;
-    stack: LayerEntry[] = [];
+    i = 0; stack: LayerEntry[] = [];
     reopenable = new Set(['plan', 'trip', 'settings', 'event', 'follow']);
-    backs = 0;
-    pushesAfterBack = 0;
-    private wentBack = false;
-    private n = 0;
+    backs = 0; pushesAfterBack = 0;
+    private wentBack = false; private n = 0;
     get at() { return this.entries[this.i]; }
     sync() {
       for (const op of planHistory(this.at, this.stack)) {
-        if (op.op === 'back') {
-          this.i -= op.n;
-          this.backs++;
-          this.wentBack = true;
-        } else if (op.op === 'replace') {
-          this.entries[this.i] = op.mark;
-        } else {
+        if (op.op === 'back') { this.i -= op.n; this.backs++; this.wentBack = true; }
+        else if (op.op === 'replace') this.entries[this.i] = op.mark;
+        else {
           if (this.wentBack) this.pushesAfterBack++;
           this.entries.splice(this.i + 1);
           this.entries.push(op.mark);
@@ -47,28 +37,14 @@ test('planHistory, arrive, Back/Forward/reload/links, fuzzing, LAYERS stack & ad
       if (j >= 0) this.stack[j] = { ...this.stack[j], d };
       else this.stack.push({ k, id: `${k}${++this.n}`, ...(d !== undefined ? { d } : {}) });
     }
-    close(k: string) {
-      const j = this.stack.findIndex((e) => e.k === k);
-      if (j >= 0) this.stack.splice(j);
-    }
-    back(n = 1) {
-      if (this.i - n < 0) return false;
-      this.go(-n);
-      return true;
-    }
-    forward(n = 1) {
-      if (this.i + n >= this.entries.length) return false;
-      this.go(n);
-      return true;
-    }
+    close(k: string) { const j = this.stack.findIndex((e) => e.k === k); if (j >= 0) this.stack.splice(j); }
+    back(n = 1) { if (this.i - n < 0) return false; this.go(-n); return true; }
+    forward(n = 1) { if (this.i + n >= this.entries.length) return false; this.go(n); return true; }
     private go(d: number) {
       const was = this.at;
       this.i += d;
       const a = arrive(this.stack, was, this.at);
-      if (a.kind === 'stale') {
-        this.i -= a.n;
-        return;
-      }
+      if (a.kind === 'stale') { this.i -= a.n; return; }
       if (a.kind === 'close') this.stack.splice(this.stack.length - a.close);
       if (a.kind === 'reopen') {
         for (const e of a.open) {
@@ -89,45 +65,23 @@ test('planHistory, arrive, Back/Forward/reload/links, fuzzing, LAYERS stack & ad
     }
     kinds() { return this.stack.map((e) => e.k).join(' '); }
     consistent() {
-      if (sharedDepth(this.at.layers, this.stack) !== this.stack.length || this.at.layers.length !== this.stack.length) {
-        return false;
-      }
+      if (sharedDepth(this.at.layers, this.stack) !== this.stack.length || this.at.layers.length !== this.stack.length) return false;
       for (let j = 1; j <= this.i; j++) {
-        const a = this.entries[j - 1];
-        const b = this.entries[j];
-        if (
-          b.layers.length > b.floor
-          && (b.layers.length !== a.layers.length + 1 || sharedDepth(a.layers, b.layers) !== a.layers.length)
-        ) return false;
+        const a = this.entries[j - 1], b = this.entries[j];
+        if (b.layers.length > b.floor && (b.layers.length !== a.layers.length + 1 || sharedDepth(a.layers, b.layers) !== a.layers.length)) return false;
       }
       return true;
     }
-    history() {
-      return this.entries.slice(0, this.i + 1).map((m) => m.layers.map((e) => e.k).join('+') || 'map').join(' | ');
-    }
+    history() { return this.entries.slice(0, this.i + 1).map((m) => m.layers.map((e) => e.k).join('+') || 'map').join(' | '); }
   }
-  const act = (p: Page, f: () => void) => {
-    f();
-    p.sync();
-  };
-  const openAll = (p: Page, ...ks: (string | [string, unknown])[]) => {
-    for (const k of ks) {
-      act(p, () => (Array.isArray(k) ? p.open(k[0], k[1]) : p.open(k)));
-    }
-  };
-  const run = (steps: (p: Page) => void) => {
-    const p = new Page();
-    steps(p);
-    return p;
-  };
+  const act = (p: Page, f: () => void) => { f(); p.sync(); };
+  const openAll = (p: Page, ...ks: (string | [string, unknown])[]) =>
+    ks.forEach((k) => act(p, () => (Array.isArray(k) ? p.open(k[0], k[1]) : p.open(k))));
+  const run = (steps: (p: Page) => void) => { const p = new Page(); steps(p); return p; };
 
-  const p = new Page();
-  openAll(p, 'search');
+  const p = run((q) => openAll(q, 'search'));
   eq(p.history(), 'map | search');
-  act(p, () => {
-    p.close('search');
-    p.open('plan');
-  });
+  act(p, () => { p.close('search'); p.open('plan'); });
   assert(p.history() === 'map | plan' && p.backs === 0, 'swap search->plan');
   openAll(p, 'trip', ['step', 2], ['step', 3]);
   assert(p.history() === 'map | plan | plan+trip | plan+trip+step' && p.at.layers[2].d === 3, 'step rewrite');
@@ -141,22 +95,16 @@ test('planHistory, arrive, Back/Forward/reload/links, fuzzing, LAYERS stack & ad
   const opened = (q: Page) => openAll(q, 'plan', 'trip', 'time');
   const a = run((q) => { opened(q); q.back(); });
   const b = run((q) => { opened(q); act(q, () => q.close('time')); });
-  assert(a.history() === b.history() && a.kinds() === b.kinds(), 'close matches back');
-
+  eq([a.history(), a.kinds()], [b.history(), b.kinds()]);
   const c = run((q) => { opened(q); q.back(3); });
   const d = run((q) => { opened(q); act(q, () => q.close('plan')); });
   assert(c.history() === d.history() && d.kinds() === '' && d.pushesAfterBack === 0 && d.consistent(), 'close root');
-
   const e = run((q) => { opened(q); q.back(); act(q, () => q.close('trip')); });
   assert(e.kinds() === 'plan' && e.history() === 'map | plan' && e.consistent() && e.back() && e.kinds() === '' && !e.back(), 'mixed back+close');
 
-  const p2 = run((q) => openAll(q, 'plan', 'trip', ['step', 1]));
-  act(p2, () => p2.close('trip'));
-  assert(
-    p2.kinds() === 'plan' && p2.history() === 'map | plan' && p2.forward()
-      && p2.kinds() === 'plan trip' && (!p2.forward() || p2.kinds() === 'plan trip') && p2.consistent(),
-    'inner close + forward',
-  );
+  const p2 = run((q) => { openAll(q, 'plan', 'trip', ['step', 1]); act(q, () => q.close('trip')); });
+  assert(p2.kinds() === 'plan' && p2.history() === 'map | plan' && p2.forward() && p2.kinds() === 'plan trip'
+    && (!p2.forward() || p2.kinds() === 'plan trip') && p2.consistent(), 'inner close + forward');
 
   const p3 = run((q) => openAll(q, 'plan', 'trip', 'settings'));
   p3.back();
@@ -167,42 +115,18 @@ test('planHistory, arrive, Back/Forward/reload/links, fuzzing, LAYERS stack & ad
   p3.forward();
   eq(p3.kinds(), 'plan trip settings');
 
-  const s = run((q) => openAll(q, 'plan', 'search'));
-  s.back();
-  s.forward();
+  const s = run((q) => { openAll(q, 'plan', 'search'); q.back(); q.forward(); });
   assert(s.kinds() === 'plan' && s.i === 1 && s.consistent(), 'non-reopenable forward');
-
-  const t = run((q) => openAll(q, ['plan', 'A'], 'settings'));
-  t.back();
-  t.back();
-  openAll(t, 'event');
+  const t = run((q) => { openAll(q, ['plan', 'A'], 'settings'); q.back(); q.back(); openAll(q, 'event'); });
   eq(t.history(), 'map | event');
+  eq(run((q) => { openAll(q, 'search'); act(q, () => { q.close('search'); q.open('popup'); }); }).history(), 'map | popup');
 
-  const swapPop = run((q) => {
-    openAll(q, 'search');
-    act(q, () => {
-      q.close('search');
-      q.open('popup');
-    });
-  });
-  eq(swapPop.history(), 'map | popup');
+  const pr = run((q) => { openAll(q, 'plan', 'trip', 'follow', 'popup'); q.reload(); });
+  assert(pr.kinds() === 'plan trip follow' && pr.history() === 'map | plan | plan+trip | plan+trip+follow'
+    && pr.back() && pr.kinds() === 'plan trip', 'reload');
 
-  const pr = run((q) => openAll(q, 'plan', 'trip', 'follow', 'popup'));
-  pr.reload();
-  assert(
-    pr.kinds() === 'plan trip follow' && pr.history() === 'map | plan | plan+trip | plan+trip+follow'
-      && pr.back() && pr.kinds() === 'plan trip',
-    'reload',
-  );
-
-  const lnk = new Page();
-  lnk.stack = [{ k: 'plan', id: 'p' }, { k: 'trip', id: 't' }];
-  lnk.sync();
-  assert(
-    lnk.history() === 'map | plan | plan+trip' && lnk.back() && lnk.kinds() === 'plan'
-      && lnk.back() && lnk.kinds() === '' && !lnk.back(),
-    'deep link',
-  );
+  const lnk = run((q) => { q.stack = [{ k: 'plan', id: 'p' }, { k: 'trip', id: 't' }]; q.sync(); });
+  assert(lnk.history() === 'map | plan | plan+trip' && lnk.back() && lnk.kinds() === 'plan' && lnk.back() && lnk.kinds() === '' && !lnk.back(), 'deep link');
 
   const fl = new Page();
   fl.entries = [{ pos: 0, floor: 1, layers: [{ k: 'settings', id: 's' }] }];
@@ -213,12 +137,8 @@ test('planHistory, arrive, Back/Forward/reload/links, fuzzing, LAYERS stack & ad
   act(fl, () => fl.close('settings'));
   assert(fl.history() === 'map' && fl.i === 0, 'floor close');
 
-  let seed = 7;
-  let bad = 0;
-  const rnd = (n: number) => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return seed % n;
-  };
+  let seed = 7, bad = 0;
+  const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648) % n);
   const KINDS = ['search', 'plan', 'trip', 'step', 'popup', 'time', 'settings', 'event', 'follow'];
   for (let r = 0; r < 200; r++) {
     const q = new Page();
@@ -226,28 +146,18 @@ test('planHistory, arrive, Back/Forward/reload/links, fuzzing, LAYERS stack & ad
       const roll = rnd(10);
       if (roll < 4) act(q, () => q.open(KINDS[rnd(KINDS.length)], rnd(3)));
       else if (roll < 6 && q.stack.length) act(q, () => q.close(q.stack[rnd(q.stack.length)].k));
-      else if (roll < 7 && q.stack.length > 1) {
-        act(q, () => {
-          const k = q.stack.at(-1)!.k;
-          q.close(k);
-          q.open(KINDS[rnd(KINDS.length)]);
-        });
-      } else if (roll < 9) q.back();
+      else if (roll < 7 && q.stack.length > 1) act(q, () => { q.close(q.stack.at(-1)!.k); q.open(KINDS[rnd(KINDS.length)]); });
+      else if (roll < 9) q.back();
       else if (rnd(2)) q.forward();
       else q.reload();
-      if (!q.consistent()) {
-        bad++;
-        break;
-      }
+      if (!q.consistent()) { bad++; break; }
     }
   }
   eq(bad, 0);
 
   const shut: string[] = [];
   const L = (k: string) => LAYERS.kind(k, { close: () => { shut.push(k); } });
-  const ski = L('t-ski');
-  const mtb = L('t-mtb');
-  const settings = L('t-settings');
+  const [ski, mtb, settings] = ['t-ski', 't-mtb', 't-settings'].map(L);
   ski.open();
   mtb.open();
   ski.out();
@@ -261,15 +171,10 @@ test('planHistory, arrive, Back/Forward/reload/links, fuzzing, LAYERS stack & ad
   assert(!mtb.isOpen() && LAYERS.top() === 't-settings' && shut.join() === 't-ski,t-mtb', 'drop keeps above');
   settings.close();
 
-  const pd = run((q) => openAll(q, 'mtb', 'settings'));
-  act(pd, () => pd.stack.splice(0, 1));
+  const pd = run((q) => { openAll(q, 'mtb', 'settings'); act(q, () => q.stack.splice(0, 1)); });
   assert(pd.history() === 'map | settings' && pd.consistent() && pd.pushesAfterBack === 0, 'dropped history');
-
-  assert(
-    isMark({ pos: 3, floor: 0, layers: [{ k: 'plan', id: 'a' }] })
-      && !isMark({ pos: 0, floor: 2, layers: [] }) && !isMark(null) && !isMark({ onboardingDemo: true }),
-    'isMark',
-  );
+  assert(isMark({ pos: 3, floor: 0, layers: [{ k: 'plan', id: 'a' }] })
+    && !isMark({ pos: 0, floor: 2, layers: [] }) && !isMark(null) && !isMark({ onboardingDemo: true }), 'isMark');
   const ours = ['from', 'to', 't', 'arr', 'o', 'j', 'go'];
   const plan: LayerEntry = { k: 'plan', id: 'a', q: { to: 'Bern~46.94897,7.43913~st:8507000', t: '2026-11-29T14:30' } };
   eq(
@@ -279,17 +184,11 @@ test('planHistory, arrive, Back/Forward/reload/links, fuzzing, LAYERS stack & ad
   eq(addressOf('/x/', '?to=a&j=b', [], ours), '/x/');
 });
 
-// ─── Map bar pointer gestures ───────────────────────────────────────────────
 group('Map bar & satellite reveal');
 await testAsync('map-bar swipes, holds, cancellation, touch taps & keyboard', async () => {
   class Button extends EventTarget {
-    classes = new Set<string>();
-    classList = {
-      contains: (s: string) => this.classes.has(s),
-      add: (s: string) => this.classes.add(s),
-      remove: (...names: string[]) => names.forEach((s) => this.classes.delete(s)),
-      toggle: (s: string, on: boolean) => (on ? this.classes.add(s) : this.classes.delete(s)),
-    };
+    classList = fakeClassList();
+    classes = this.classList.set;
     style = { setProperty() {}, removeProperty() {} };
     attrs = new Map<string, string>();
     getAttribute(k: string) { return this.attrs.get(k); }
@@ -299,38 +198,23 @@ await testAsync('map-bar swipes, holds, cancellation, touch taps & keyboard', as
     setPointerCapture() {}
     click() { this.send('click', 0, 0, 0); }
     send(type: string, x = 0, y = 0, detail = 1, pointerType = 'mouse') {
-      const ev = Object.assign(new Event(type), {
+      this.dispatchEvent(Object.assign(new Event(type), {
         pointerId: 1, pointerType, isPrimary: true, button: 0, clientX: x, clientY: y, detail,
-      });
-      this.dispatchEvent(ev);
+      }));
     }
   }
-  const g = globalThis as unknown as Record<string, unknown>;
-  const body = new Button();
-  const menu = new Button();
-  const barSatellite = new Button();
-  const menuBtn = new Button();
-  const settingsBtn = new Button();
-  const settingsPage = new Button();
-  const mapTopics = new Button();
-  const topic = new Button();
-  const manage = new Button();
+  const [body, menu, barSatellite, menuBtn, settingsBtn, settingsPage, mapTopics, topic, manage] =
+    Array.from({ length: 9 }, () => new Button());
   const buttons = { menu, barSatellite, menuBtn, settingsBtn, settingsPage, mapTopics };
-  g.document = {
-    body,
-    getElementById: (id: keyof typeof buttons) => buttons[id],
-    elementFromPoint: (x: number, y: number) => ({
-      closest: () => (y > -50 ? null : x > 240 && y < -130 ? manage : topic),
-    }),
+  const doc = {
+    body, getElementById: (id: keyof typeof buttons) => buttons[id],
+    elementFromPoint: (x: number, y: number) => ({ closest: () => (y > -50 ? null : x > 240 && y < -130 ? manage : topic) }),
   };
-  try {
+
+  await withGlobals({ document: doc }, async () => {
     const { startMapBar, showBarView } = await import('../src/app/map-bar.ts');
     const choices: string[] = [];
-    let preview: string | null = null;
-    let clicks = 0;
-    let dismissals = 0;
-    let changes = 0;
-    let opened = 0;
+    let preview: string | null = null, clicks = 0, dismissals = 0, changes = 0, opened = 0;
     topic.addEventListener('click', () => changes++);
     manage.addEventListener('click', () => opened++);
     startMapBar({
@@ -348,18 +232,13 @@ await testAsync('map-bar swipes, holds, cancellation, touch taps & keyboard', as
     showBarView(false);
 
     const drag = (tab: Button, dx: number, dy = 0, cancel = false) => {
-      const before = choices.length;
-      const x = tab === barSatellite ? 70 : tab === menuBtn ? 170 : 270;
+      const before = choices.length, x = tab === barSatellite ? 70 : tab === menuBtn ? 170 : 270;
       tab.send('pointerdown', x);
       tab.send('pointermove', x + dx, dy);
       eq(choices.length, before);
       tab.send(cancel ? 'pointercancel' : 'pointerup', x + dx, dy);
       if (!cancel) tab.send('click');
-      assert(
-        !menu.classes.has('dragging') && !menu.classes.has('pulling')
-          && !settingsPage.classes.has('bar-preview') && preview === null,
-        'drag cleaned',
-      );
+      assert(!menu.classes.has('dragging') && !menu.classes.has('pulling') && !settingsPage.classes.has('bar-preview') && preview === null);
     };
     menuBtn.send('pointerdown', 170);
     menuBtn.send('pointermove', 70);
@@ -376,25 +255,18 @@ await testAsync('map-bar swipes, holds, cancellation, touch taps & keyboard', as
     eq(barSatellite.getAttribute('aria-pressed'), 'false');
     drag(menuBtn, 64);
     assert(settingsBtn.classes.has('selected'), 'settings selected');
-    drag(settingsBtn, -190);
-    drag(barSatellite, 210);
-    drag(settingsBtn, -95);
-    deepEq(choices, ['map', 'satellite', 'map', 'settings', 'satellite', 'settings', 'map']);
-
-    drag(menuBtn, 2, -55);
-    eq(choices.at(-1), 'topics');
-    drag(menuBtn, 3, -16);
-    drag(menuBtn, 35, 60);
-    drag(menuBtn, -64, 0, true);
-    drag(menuBtn, 95, 0, true);
-    assert(choices.length === 8 && clicks === 0 && menuBtn.classes.has('selected'), 'swipes & cancels');
+    for (const [tab, dx, dy, cancel] of [
+      [settingsBtn, -190], [barSatellite, 210], [settingsBtn, -95], [menuBtn, 2, -55],
+      [menuBtn, 3, -16], [menuBtn, 35, 60], [menuBtn, -64, 0, true], [menuBtn, 95, 0, true],
+    ] as [Button, number, number?, boolean?][]) drag(tab, dx, dy, cancel);
+    deepEq(choices, ['map', 'satellite', 'map', 'settings', 'satellite', 'settings', 'map', 'topics']);
+    assert(clicks === 0 && menuBtn.classes.has('selected'), 'swipes & cancels');
 
     barSatellite.send('click', 0, 0, 0);
     eq(choices.at(-1), 'satellite');
     drag(menuBtn, 2);
     drag(settingsBtn, 0);
     eq(clicks, 2);
-
     settingsBtn.send('pointerdown', 270, 0, 1, 'touch');
     settingsBtn.send('pointerup', 270, 0, 1, 'touch');
     eq(clicks, 3);
@@ -403,7 +275,7 @@ await testAsync('map-bar swipes, holds, cancellation, touch taps & keyboard', as
 
     const hold = async () => {
       menuBtn.send('pointerdown', 170);
-      await new Promise((r) => setTimeout(r, 330));
+      await tick(330);
       assert(menu.classes.has('pulling'), 'pulling');
     };
     await hold();
@@ -418,12 +290,11 @@ await testAsync('map-bar swipes, holds, cancellation, touch taps & keyboard', as
     menuBtn.send('pointerup', 250, -150);
     eq(opened, 1);
 
-    await hold();
-    menuBtn.send('pointermove', 170, -80);
-    menuBtn.send('pointerup', 170, 0);
-    await hold();
-    menuBtn.send('pointermove', 170, -80);
-    menuBtn.send('pointercancel');
+    for (const end of [() => menuBtn.send('pointerup', 170, 0), () => menuBtn.send('pointercancel')]) {
+      await hold();
+      menuBtn.send('pointermove', 170, -80);
+      end();
+    }
     assert(changes === 1 && dismissals === 4 && !menu.classes.has('pulling'), 'cancelled holds');
 
     await hold();
@@ -431,67 +302,42 @@ await testAsync('map-bar swipes, holds, cancellation, touch taps & keyboard', as
     menuBtn.send('pointermove', 229, -35);
     menuBtn.send('pointerup', 285, -73);
     assert(changes === 2 && !settingsPage.classes.has('open'), 'diagonal drag hits topic');
-  } finally {
-    delete g.document;
-  }
+  });
 });
 
 await testAsync('satellite-reveal coverage, cancellation, reduced motion & error cleanup', async () => {
-  const g = globalThis as unknown as Record<string, unknown>;
-  let expanded = false;
-  let covered = false;
-  let loaded = false;
-  let moving = false;
-  let draws = 0;
-  let reduced = false;
-  let fadeDuration = 0;
-  let stopped = false;
+  let expanded = false, covered = false, loaded = false, moving = false, draws = 0, reduced = false, fadeDuration = 0, stopped = false;
   let fade: { onfinish?: () => void; cancel: () => void; finish: () => void };
   const handlers = new Map<string, (e?: object) => void>();
   const emit = (name: string, event?: object) => handlers.get(name)?.(event);
   const map = {
     getContainer: () => ({
-      classList: {
-        toggle: (_: string, on: boolean) => { expanded = on; },
-        contains: () => expanded,
-        remove: (n: string) => eq(n, 'satellite-loading'),
-      },
+      classList: { toggle: (_: string, on: boolean) => { expanded = on; }, contains: () => expanded, remove: (n: string) => eq(n, 'satellite-loading') },
     }),
     getCanvas: () => ({ after() { covered = true; } }),
     on: (name: string, fn: () => void) => handlers.set(name, fn),
     off: (name: string) => handlers.delete(name),
-    resize() { assert(covered, 'resize while covered'); },
-    redraw() {},
-    loaded: () => true,
-    areTilesLoaded: () => loaded,
-    isMoving: () => moving,
-    getSource: (id: string) => id === 'imagery',
-    isSourceLoaded: () => loaded,
+    resize() { assert(covered, 'resize while covered'); }, redraw() {},
+    loaded: () => true, areTilesLoaded: () => loaded, isMoving: () => moving,
+    getSource: (id: string) => id === 'imagery', isSourceLoaded: () => loaded,
   } as unknown as LibreMap;
-  g.matchMedia = () => ({ matches: reduced });
-  g.document = {
+  const doc = {
     createElement: () => ({
-      style: {},
-      setAttribute() {},
-      getContext: () => ({ drawImage() {} }),
+      style: {}, setAttribute() {}, getContext: () => ({ drawImage() {} }),
       animate(keyframes: { opacity: number[] }, options: { duration: number }) {
         assert(covered && !expanded && loaded, 'fade only when ready');
         deepEq(keyframes.opacity, [1, 0]);
         fadeDuration = options.duration;
         stopped = false;
-        fade = {
-          cancel() { stopped = true; },
-          finish() { fade.onfinish!(); },
-        };
+        fade = { cancel() { stopped = true; }, finish() { fade.onfinish!(); } };
         return fade;
       },
       remove() { covered = false; },
     }),
   };
-  try {
-    const load = async (): Promise<StyleSpecification> => ({
-      version: 8, sources: { imagery: { type: 'raster' } }, layers: [],
-    });
+
+  await withGlobals({ document: doc, matchMedia: () => ({ matches: reduced }) }, async () => {
+    const load = async (): Promise<StyleSpecification> => ({ version: 8, sources: { imagery: { type: 'raster' } }, layers: [] });
     const start = () => {
       const controller = new AbortController();
       return { controller, ready: renderSatellite(map, load, () => { draws++; }, controller.signal) };
@@ -549,20 +395,14 @@ await testAsync('satellite-reveal coverage, cancellation, reduced motion & error
     emit('error', { sourceId: 'imagery', error: new Error('tile failed') });
     await nodeAssert.rejects(failed.ready, /tile failed/);
     clean();
-  } finally {
-    delete g.document;
-    delete g.matchMedia;
-  }
+  });
 });
 
-// ─── TileJSON preload ───────────────────────────────────────────────────────
 group('TileJSON firstTiles & styleFiles');
 test('firstTiles XYZ/TMS/maxzoom/hidden layers and styleFiles sprites/fonts', () => {
   const T = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/{z}/{x}/{y}.pbf';
   const style = {
-    version: 8,
-    sprite: 'https://example.ch/sprite/sprite',
-    glyphs: 'https://example.ch/fonts/{fontstack}/{range}.pbf',
+    version: 8, sprite: 'https://example.ch/sprite/sprite', glyphs: 'https://example.ch/fonts/{fontstack}/{range}.pbf',
     sources: {
       base: { type: 'vector', tiles: [T], minzoom: 0, maxzoom: 14 },
       tms: { type: 'vector', tiles: ['https://t/{z}/{x}/{y}'], scheme: 'tms', maxzoom: 14 },
@@ -572,24 +412,13 @@ test('firstTiles XYZ/TMS/maxzoom/hidden layers and styleFiles sprites/fonts', ()
     layers: [
       { id: 'water', type: 'symbol', source: 'base', minzoom: 7, layout: { 'text-font': ['Frutiger Neue Italic'] } },
       {
-        id: 'lake',
-        type: 'symbol',
-        source: 'base',
-        minzoom: 9,
+        id: 'lake', type: 'symbol', source: 'base', minzoom: 9,
         layout: {
-          'text-font': [
-            'match', ['get', 'class'], 'lake_elevation',
-            ['literal', ['Frutiger Neue Italic']],
-            ['literal', ['Frutiger Neue Regular']],
-          ],
+          'text-font': ['match', ['get', 'class'], 'lake_elevation', ['literal', ['Frutiger Neue Italic']], ['literal', ['Frutiger Neue Regular']]],
         },
       },
       {
-        id: 'town',
-        type: 'symbol',
-        source: 'base',
-        minzoom: 6,
-        maxzoom: 12,
+        id: 'town', type: 'symbol', source: 'base', minzoom: 6, maxzoom: 12,
         layout: { 'text-font': ['Frutiger Neue Condensed Bold', 'Arial Unicode MS Regular'] },
       },
       { id: 'poi', type: 'symbol', source: 'base', minzoom: 16, layout: { 'text-font': ['Frutiger Neue Condensed Medium'] } },
@@ -598,46 +427,29 @@ test('firstTiles XYZ/TMS/maxzoom/hidden layers and styleFiles sprites/fonts', ()
     ],
   } as unknown as maplibregl.StyleSpecification;
 
-  const bern = firstTiles(style, [7.4474, 46.948], 13, 390, 844);
+  const at = (s: maplibregl.StyleSpecification, z = 13, hide?: (id: string) => boolean) => firstTiles(s, [7.4474, 46.948], z, 390, 844, hide);
+  const bern = at(style);
   deepEq(bern.slice(0, 2), [T.replace('{z}/{x}/{y}', '13/4265/2882'), T.replace('{z}/{x}/{y}', '13/4265/2883')]);
   assert(bern.length === 4 && bern[2] === 'https://t/13/4265/5309', 'TMS row');
-  assert(
-    firstTiles(style, [7.4474, 46.948], 15, 390, 844).every((u) => u.includes('/14/'))
-      && firstTiles(style, [7.4474, 46.948], 13.6, 390, 844)[0].includes('/14/'),
-    'zoom clamp & round',
-  );
+  assert(at(style, 15).every((u) => u.includes('/14/')) && at(style, 13.6)[0].includes('/14/'), 'zoom clamp & round');
 
   const relief = {
     ...style,
     sources: { ...style.sources, relief: { type: 'vector', tiles: ['https://r/{z}/{x}/{y}.pbf'], maxzoom: 14 } },
-    layers: [
-      ...style.layers,
-      { id: 'scree', type: 'fill', source: 'relief', minzoom: 11 },
-      { id: 'old', type: 'fill', source: 'tms', maxzoom: 10 },
-    ],
+    layers: [...style.layers, { id: 'scree', type: 'fill', source: 'relief', minzoom: 11 }, { id: 'old', type: 'fill', source: 'tms', maxzoom: 10 }],
   } as unknown as maplibregl.StyleSpecification;
-  assert(firstTiles(relief, [7.4474, 46.948], 13, 390, 844).some((u) => u.startsWith('https://r/')), 'shown relief');
-  assert(
-    !firstTiles(relief, [7.4474, 46.948], 13, 390, 844, (id) => id === 'scree').some((u) => u.startsWith('https://r/')),
-    'hidden relief',
-  );
-  const onlyLow = {
-    ...relief,
-    layers: relief.layers.filter((l) => !('source' in l) || l.source !== 'tms' || l.id === 'old'),
-  } as maplibregl.StyleSpecification;
-  assert(!firstTiles(onlyLow, [7.4474, 46.948], 13, 390, 844).some((u) => u.startsWith('https://t/')), 'out-of-zoom layer');
+  assert(at(relief).some((u) => u.startsWith('https://r/')), 'shown relief');
+  assert(!at(relief, 13, (id) => id === 'scree').some((u) => u.startsWith('https://r/')), 'hidden relief');
+  const onlyLow = { ...relief, layers: relief.layers.filter((l) => !('source' in l) || l.source !== 'tms' || l.id === 'old') } as maplibregl.StyleSpecification;
+  assert(!at(onlyLow).some((u) => u.startsWith('https://t/')), 'out-of-zoom layer');
 
   const files = styleFiles(style, { from: 13, to: 15, pixelRatio: 2, sprite: true });
-  deepEq(files.slice(0, 2), ['https://example.ch/sprite/sprite@2x.json', 'https://example.ch/sprite/sprite@2x.png']);
-  deepEq(files.slice(2), [
-    'https://example.ch/fonts/Frutiger Neue Italic/0-255.pbf',
-    'https://example.ch/fonts/Frutiger Neue Regular/0-255.pbf',
+  deepEq(files, [
+    'https://example.ch/sprite/sprite@2x.json', 'https://example.ch/sprite/sprite@2x.png',
+    'https://example.ch/fonts/Frutiger Neue Italic/0-255.pbf', 'https://example.ch/fonts/Frutiger Neue Regular/0-255.pbf',
   ]);
   const z6 = styleFiles(style, { from: 6, to: 6, pixelRatio: 1, sprite: true });
-  assert(
-    z6.includes('https://example.ch/fonts/Frutiger Neue Condensed Bold,Arial Unicode MS Regular/0-255.pbf'),
-    'joined font stack',
-  );
+  assert(z6.includes('https://example.ch/fonts/Frutiger Neue Condensed Bold,Arial Unicode MS Regular/0-255.pbf'), 'joined font stack');
   assert(styleFiles(style, { from: 13, to: 15, pixelRatio: 1, sprite: false }).every((u) => u.includes('/fonts/')), 'no sprite');
   eq(styleFiles(style, { from: 13, to: 15, pixelRatio: 1, sprite: true })[0], 'https://example.ch/sprite/sprite.json');
 });
