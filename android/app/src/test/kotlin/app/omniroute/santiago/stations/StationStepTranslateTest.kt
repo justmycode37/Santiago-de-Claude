@@ -25,6 +25,7 @@ class StationStepTranslateTest {
         assertEquals("Camminare per 60 m attraverso Shopville", t("Walk 60 m through Shopville", "it"))
         assertEquals("Proseguire dritto per 20 m lungo il binario 41/42", t("Keep straight on for 20 m along platform 41/42", "it"))
         assertEquals("70 m durch Ebene −3 gehen", t("Walk 70 m through level −3", "de-CH"))
+        assertEquals("Marcher 40 m à travers la terrasse de l'université", t("Walk 40 m across the University terrace", "fr"))
     }
 
     @Test fun unknownGenericPlaceFallsBack() {
@@ -35,6 +36,7 @@ class StationStepTranslateTest {
         assertEquals("Die Rolltreppe nach unten zur Unterführung nehmen", t("Take the escalator down to the underpass", "de"))
         assertEquals("Links abbiegen und den Lift nach oben zu Gleis 7 nehmen", t("Turn left and take the lift up to platform 7", "de"))
         assertEquals("Prendre l'escalier pour monter jusqu'à la voie 7", t("Take the stairs up to platform 7", "fr"))
+        assertEquals("Prendre l'escalier pour monter jusqu'au niveau de la rue", t("Take the stairs up to street level", "fr"))
         assertEquals("Prendere la scala mobile per scendere fino al sottopassaggio", t("Take the escalator down to the underpass", "it"))
         assertEquals("Prendere i gradini", t("Take the steps", "it"))
     }
@@ -59,6 +61,33 @@ class StationStepTranslateTest {
         assertNull(t("Shopville is closed.", "de"))
     }
 
+    @Test fun stationConstructionAndWorksNoticesKeepProperNouns() {
+        assertEquals(
+            "Travaux dans le passage souterrain principal : suivez la signalétique sur place",
+            t("Construction in the main underpass: follow the signs on site", "fr"),
+        )
+        assertEquals(
+            "Bauarbeiten in der Hauptunterführung: Bitte der Signalisation vor Ort folgen",
+            t("Construction in the main underpass: follow the signs on site", "de"),
+        )
+        assertEquals(
+            "Lavori nel sottopassaggio principale: seguire la segnaletica sul posto",
+            t("Construction in the main underpass: follow the signs on site", "it"),
+        )
+        assertEquals(
+            "La voie 3/4 est fermée pour travaux jusqu'au 13 décembre 2026",
+            t("Platform 3/4 is closed for works until 13 December 2026", "fr"),
+        )
+        assertEquals(
+            "Gleis 1 ist wegen Bauarbeiten bis Anfang 2029 gesperrt",
+            t("Track 1 is closed for works until early 2029", "de"),
+        )
+        assertEquals(
+            "Voies 21/22 : l'escalier Sihl est fermé jusqu'au 22 décembre. Les deux escalators sont ouverts.",
+            t("Tracks 21/22: the Sihl stairs are closed through 22 December. Both escalators are open.", "fr"),
+        )
+    }
+
     @Test fun assumedStart() {
         assertEquals("von der Treppe bei Sektor B", t("from the stairs at sector B", "de"))
         assertEquals("depuis le secteur A", t("from sector A", "fr"))
@@ -71,5 +100,6 @@ class StationStepTranslateTest {
         assertEquals("le long des quais", contractFr("le long de", "les quais"))
         assertEquals("le long de Shopville", contractFr("le long de", "Shopville"))
         assertEquals("fino ai negozi", contractIt("fino a", "i negozi"))
+        assertEquals("nel sottopassaggio principale", contractIt("in", "il sottopassaggio principale"))
     }
 }

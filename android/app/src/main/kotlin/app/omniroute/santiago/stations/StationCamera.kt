@@ -1,7 +1,10 @@
 package app.omniroute.santiago.stations
 
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -59,6 +62,9 @@ data class StationCamera(
         val c = cos(yaw); val s = sin(yaw)
         return copy(targetX = targetX + dxMetres * c - dyMetres * s, targetZ = targetZ - dxMetres * s - dyMetres * c)
     }
+
+    /** Unit horizontal look vector in model plan (x = east, y = north; inverse of `atan2(-look.x, look.y)`). */
+    fun planLookDirection(): XY = XY(-sin(yaw), cos(yaw))
 
     companion object {
         const val MIN_PITCH = 0.14
@@ -173,6 +179,35 @@ data class StationCamera(
             val half = Math.toRadians(fovDeg) / 2
             val fit = min(half, kotlin.math.atan(tan(half) * min(1.0, aspect)))
             return StationCamera(cx, cy, cz, r / sin(fit) * 1.05, yaw, pitch, fovDeg).clamped()
+        }
+
+        /**
+         * Smooth camera interpolation along shortest yaw arc and logarithmic zoom distance, with optional parabolic
+         * [arcHop] distance lift (0..0.25) for lateral glides across platforms and coaches.
+         */
+        @JvmOverloads
+        fun lerp(a: StationCamera, b: StationCamera, t: Double, arcHop: Double = 0.0): StationCamera {
+            val f = t.coerceIn(0.0, 1.0)
+            if (f <= 0.0) return a
+            if (f >= 1.0) return b
+            var dy = b.yaw - a.yaw
+            while (dy > PI) dy -= 2 * PI
+            while (dy < -PI) dy += 2 * PI
+            fun l(x: Double, y: Double) = x + (y - x) * f
+            val d0 = a.distance.coerceAtLeast(0.1)
+            val d1 = b.distance.coerceAtLeast(0.1)
+            val logDist = exp(ln(d0) + (ln(d1) - ln(d0)) * f)
+            val hop = 1.0 + arcHop.coerceIn(0.0, 0.3) * 4.0 * f * (1.0 - f)
+            return StationCamera(
+                targetX = l(a.targetX, b.targetX),
+                targetY = l(a.targetY, b.targetY),
+                targetZ = l(a.targetZ, b.targetZ),
+                distance = logDist * hop,
+                yaw = a.yaw + dy * f,
+                pitch = l(a.pitch, b.pitch),
+                fovDeg = l(a.fovDeg, b.fovDeg),
+                firstPerson = b.firstPerson,
+            )
         }
     }
 }

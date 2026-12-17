@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -97,11 +98,50 @@ internal class StationViewState(
     var selectedCoach by mutableStateOf<Int?>(null)
     /** The next framing shows the whole station (the button of that name), whatever is at hand. */
     var frameWhole by mutableStateOf(false)
+    /** Active camera framing transition (null when still or under direct touch/play control). */
+    var fly by mutableStateOf<StationFly.Transition?>(null)
+        private set
+
+    /** Placed cars of [train] that represent known coaches, in platform track order. */
+    val placedCoaches: List<StationTrain.Car>
+        get() = train?.cars?.filter { it.coach != null }.orEmpty()
+
+    /** The placed car currently selected by [selectedCoach], or null. */
+    val selectedCar: StationTrain.Car?
+        get() {
+            val idx = selectedCoach ?: return null
+            return train?.cars?.firstOrNull { it.index == idx && it.coach != null }
+        }
+
+    private fun revealTrainFloor(t: StationTrain.Layout) {
+        val f = focusLevel
+        if (f != null && abs(f - t.level) > 0.01) focusLevel = null
+    }
+
+    /** Plans and starts a short smooth camera transition to [to] (or snaps immediately with [reduceMotion]). */
+    fun beginFly(to: StationCamera, reduceMotion: Boolean): StationFly.Transition {
+        val tr = StationFly.plan(camera, to, reduceMotion)
+        if (tr.isInstant) {
+            fly = null
+            camera = tr.to
+        } else {
+            fly = tr
+        }
+        return tr
+    }
+
+    /** Cancels any active framing transition (e.g. when the traveller drags or pinches the view). */
+    fun cancelFly() {
+        fly = null
+    }
 
     /** Frames your train at its platform: the sector walked to, else the recommended coaches, else the whole train. */
     fun showTrain() {
-        if (train?.cars.isNullOrEmpty()) return
+        val t = train?.takeIf { it.cars.isNotEmpty() } ?: return
+        pause()
+        clearTap()
         if (pov) setFirstPerson(false)
+        revealTrainFloor(t)
         selectedCoach = null
         frameWhole = false
         frameOnTrain = true
@@ -111,8 +151,11 @@ internal class StationViewState(
     /** Frames the coach with [index] (in the formation's coaches) where the model places it, and selects it; false when it is not placed. */
     fun showCoach(index: Int): Boolean {
         val t = train ?: return false
+        clearTap()
         if (t.cars.none { it.index == index && it.coach != null }) { selectedCoach = index; return false }
+        pause()
         if (pov) setFirstPerson(false)
+        revealTrainFloor(t)
         selectedCoach = index
         frameWhole = false
         frameOnTrain = true
@@ -120,8 +163,45 @@ internal class StationViewState(
         return true
     }
 
+    /** Selects (or clears when [index] is null) a coach, optionally framing it in 3D when [frame] is true. */
+    fun selectCoach(index: Int?, frame: Boolean = true): Boolean {
+        if (index == null) {
+            selectedCoach = null
+            return false
+        }
+        if (frame) return showCoach(index)
+        clearTap()
+        val t = train
+        val placed = t?.cars?.any { it.index == index && it.coach != null } == true
+        if (t != null && placed) revealTrainFloor(t)
+        selectedCoach = index
+        return placed
+    }
+
+    /** Clears the current coach selection. */
+    fun clearCoach() {
+        selectedCoach = null
+    }
+
+    /**
+     * Steps coach selection along the platform by [delta] (`-1` previous, `+1` next in track order); when none is
+     * chosen yet, picks the first recommended coach (else the middle coach). Returns true when a placed coach is chosen.
+     */
+    fun stepCoach(delta: Int, frame: Boolean = true): Boolean {
+        val cars = placedCoaches
+        if (cars.isEmpty()) return false
+        val curPos = selectedCoach?.let { sel -> cars.indexOfFirst { it.index == sel } } ?: -1
+        val targetCar = if (curPos < 0) {
+            cars.firstOrNull { it.coach?.recommended == true } ?: cars[cars.size / 2]
+        } else {
+            cars[(curPos + delta).coerceIn(0, cars.size - 1)]
+        }
+        return selectCoach(targetCar.index, frame = frame)
+    }
+
     /** Frames the whole station (not the walk or the train). */
     fun showWholeStation() {
+        pause()
         if (pov) setFirstPerson(false)
         frameOnTrain = false
         frameWhole = true
@@ -130,6 +210,7 @@ internal class StationViewState(
 
     /** Re-frames what is at hand (a double tap): the train when it was in view, else the step or the way. */
     fun reframe() {
+        pause()
         frameWhole = false
         frameTick++
     }
@@ -165,9 +246,17 @@ internal class StationViewState(
     var allFloors by mutableStateOf(false)
         private set
 
-    /** Chooses the floor in focus ([level]), or all floors (null), as you picked it. */
+    /** The real floors listed by the station model (never synthetic fractional ramp/connector levels). */
+    val realFloors: List<Station3D.Level>
+        get() = loaded?.model?.levels.orEmpty()
+
+    /** Snaps [level] to a real floor of the loaded station model when available. */
+    fun realFloor(level: Double): Double =
+        loaded?.model?.let { StationTrain.realFloor(it, level) } ?: level
+
+    /** Chooses the floor in focus ([level], snapped to a real floor), or all floors (null), as you picked it. */
     fun chooseFloor(level: Double?) {
-        focusLevel = level
+        focusLevel = level?.let { realFloor(it) }
         allFloors = level == null
     }
 
@@ -341,24 +430,40 @@ internal class StationViewState(
         return StationFirstPerson.eye(r.pointAt(povAlong), m::z)
     }
 
-    /** A platform was tapped in the view at (px, py) of a view w × h; true when one was hit. */
+    /** A platform or coach was tapped in the view at (px, py) of a view w × h; true when something actionable was hit. */
     fun tap(px: Float, py: Float, w: Float, h: Float): Boolean {
         val m = loaded?.model ?: return false
         val ray = StationPick.ray(camera, px, py, w, h)
         val hit = StationPick.platform(m, ray, stretch.toDouble(), focus.second.toDouble())
-        // a coach of your train in front of the platform: its details (the walk's ends stay as they are)
+        // A coach of your train on a floor currently visible in focus: select and frame it (or toggle off if re-tapped)
         val t = train
-        val car = if (t != null && t.level <= focus.second + 0.01) StationTrain.carAt(m, t, ray, stretch.toDouble()) else null
+        val trainVisible = t != null && t.level >= focus.first - 0.01 && t.level <= focus.second + 0.01
+        val car = if (trainVisible) StationTrain.carAt(m, t!!, ray, stretch.toDouble()) else null
         if (car != null && (hit == null || car.second <= hit.distance + 0.5)) {
-            tapped = null; tappedAt = null
-            selectedCoach = car.first.index
+            clearTap()
+            val idx = car.first.index
+            if (pov) {
+                selectedCoach = if (selectedCoach == idx) null else idx
+            } else if (selectedCoach == idx && frameOnTrain) {
+                selectedCoach = null
+                frameOnTrain = false
+            } else {
+                selectedCoach = idx
+                frameWhole = false
+                frameOnTrain = true
+                frameTick++
+            }
             return true
         }
         val refs = hit?.let { StationPick.choosable(m, it) }.orEmpty()
         val surface = if (pov) null else StationPick.surface(m, ray, stretch.toDouble(), focus.second.toDouble())
         // the nearer of the two wins the place for "I am here"; a platform behind a floor still offers its refs
         tappedAt = listOfNotNull(hit?.takeIf { refs.isNotEmpty() }, surface).minByOrNull { it.distance }
-        if (refs.isEmpty() && tappedAt == null) { tapped = null; return false }
+        if (refs.isEmpty() && tappedAt == null) {
+            tapped = null
+            if (selectedCoach != null) { selectedCoach = null; return true }
+            return false
+        }
         tapped = refs
         return true
     }
@@ -366,12 +471,12 @@ internal class StationViewState(
     /** Clears what the last tap offered. */
     fun clearTap() { tapped = null; tappedAt = null }
 
-    /** "I am here" where the view was tapped: the puck goes there and the walk can start from it. */
+    /** "I am here" where the view was tapped: the puck goes there (on a real floor) and the walk can start from it. */
     fun placeHereAtTap(): StationPoint.Coordinate? {
         val m = loaded?.model ?: return null
         val h = tappedAt ?: return null
         val (lat, lng) = m.toLatLng(XY(h.x, h.y))
-        val p = StationPoint.Coordinate(lat, lng, h.level)
+        val p = StationPoint.Coordinate(lat, lng, StationTrain.realFloor(m, h.level))
         placedHere = p
         clearTap()
         return p
@@ -418,6 +523,7 @@ internal class StationViewState(
         else if (playTime < p0 || playTime >= p1) playTime = p0
         tl.poseAt(playTime).dir?.let { heading = it }
         lookedRound = false
+        fly = null
         playing = true
     }
 

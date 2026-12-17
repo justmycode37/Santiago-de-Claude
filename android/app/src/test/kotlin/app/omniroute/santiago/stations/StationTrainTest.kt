@@ -93,15 +93,19 @@ class StationTrainTest {
         val m = StationTrain.mesh(F, t, StationPalette.LIGHT)
         assertTrue(m.vertexCount > 0)
         assertEquals(0, m.vertexCount % 3)
-        // every vertex carries level 0 (the floor filter) and stands between the platform (sector marks) and 3.6 m
-        var body = 0
+        // every vertex carries level 0 (the floor filter), opaque alpha, and spans from track-bed undercarriage to arched roof
+        var under = 0; var body = 0; var roof = 0
         for (i in 0 until m.vertexCount) {
             val o = i * MeshData.STRIDE
+            assertEquals(1f, m.data[o + 9], 1e-5f)
             assertEquals(0f, m.data[o + 10], 0f); assertEquals(0f, m.data[o + 11], 0f)
-            assertTrue(m.data[o + 1] in 0.03f..3.61f)
-            if (m.data[o + 1] >= 0.39f) body++
+            val y = m.data[o + 1]
+            assertTrue("unexpected height $y", y in -1.10f..3.75f)
+            if (y < -0.2f) under++
+            if (y in 0.4f..2.8f) body++
+            if (y > 3.4f) roof++
         }
-        assertTrue(body > 0)
+        assertTrue(under > 0 && body > 0 && roof > 0)
         val labels = StationTrain.labels(F, t)
         assertEquals(setOf("A", "B", "C"), labels.filter { it.kind == "sector" }.map { it.text }.toSet())
         assertEquals(listOf("12"), labels.filter { it.kind == "coach-pick" }.map { it.text })

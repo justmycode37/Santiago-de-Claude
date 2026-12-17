@@ -23,6 +23,10 @@ data class StationSolid(
     val labels: List<Label>,
     val shell: List<Shell>,
     val attribution: List<String>,
+    /** Platform-to-track-bed distance in metres, by level (where it is not the usual 1.1 m). */
+    val trackBedDepths: Map<Double, Double> = emptyMap(),
+    /** The cadastral survey's layer, where the canton publishes it (first person). */
+    val av: Av? = null,
 ) {
     /** rings[0] is the outline, the others are holes (wells, pillars). */
     data class Slab(val level: Double, val z: Double, val rings: List<List<XY>>)
@@ -41,9 +45,20 @@ data class StationSolid(
     data class Track(val z: Double, val line: List<XY>, val kind: String?)
     /** "platform", "place", "sector", "entrance", "room". */
     data class Label(val kind: String, val text: String, val x: Double, val y: Double, val z: Double, val ref: String?)
-    data class Shell(val kind: String, val ring: List<XY>, val base: Double, val top: Double, val name: String)
+    data class Shell(
+        val kind: String, val ring: List<XY>, val base: Double, val top: Double, val name: String,
+        val holes: List<List<XY>> = emptyList(),
+    )
+    /**
+     * The cadastral survey (Amtliche Vermessung, tools/station3d_av.py): walls it measured below ground, the floor between
+     * such a wall and a floor's edge, pillars (`top`: metres over level 0, up to the canopy over it) and the canopies
+     * over the platforms (`top`: metres over level 0).
+     */
+    data class Av(val walls: List<AvLine>, val fills: List<AvRing>, val pillars: List<AvRing>, val canopies: List<AvRing>)
+    data class AvLine(val level: Double, val line: List<XY>)
+    data class AvRing(val level: Double, val ring: List<XY>, val top: Double? = null)
 
-    /** The extent of the floors: minX, minY, maxX, maxY, minZ, maxZ. */
+    /** The extent of the floors (or tracks/labels when a layout has no slabs): minX, minY, maxX, maxY, minZ, maxZ. */
     val bounds: DoubleArray by lazy {
         var x0 = Double.POSITIVE_INFINITY; var y0 = Double.POSITIVE_INFINITY; var x1 = Double.NEGATIVE_INFINITY; var y1 = Double.NEGATIVE_INFINITY
         var z0 = Double.POSITIVE_INFINITY; var z1 = Double.NEGATIVE_INFINITY
@@ -51,27 +66,35 @@ data class StationSolid(
             for (p in s.rings.firstOrNull().orEmpty()) { x0 = min(x0, p.x); x1 = max(x1, p.x); y0 = min(y0, p.y); y1 = max(y1, p.y) }
             z0 = min(z0, s.z); z1 = max(z1, s.z)
         }
+        if (!x0.isFinite()) {
+            for (t in tracks) {
+                for (p in t.line) { x0 = min(x0, p.x); x1 = max(x1, p.x); y0 = min(y0, p.y); y1 = max(y1, p.y) }
+                if (t.line.isNotEmpty()) { z0 = min(z0, t.z); z1 = max(z1, t.z) }
+            }
+            for (l in labels) { x0 = min(x0, l.x); x1 = max(x1, l.x); y0 = min(y0, l.y); y1 = max(y1, l.y); z0 = min(z0, l.z); z1 = max(z1, l.z) }
+        }
         if (!x0.isFinite()) doubleArrayOf(-100.0, -100.0, 100.0, 100.0, 0.0, 0.0) else doubleArrayOf(x0, y0, x1, y1, z0, z1)
     }
 
-    fun nearestLevel(z: Double): Double = levels.minByOrNull { abs(it.z - z) }?.id ?: 0.0
+    fun nearestLevel(z: Double): Double = Station3D.normZero(levels.minByOrNull { abs(it.z - z) }?.id ?: 0.0)
 
     companion object {
         fun parse(v: Any?): StationSolid {
             val m = v.obj() ?: throw StationScript.Failure("not an object")
             val key = m.str("key") ?: throw StationScript.Failure("no key")
             fun objs(k: String) = m[k].list().mapNotNull { it.obj() }
+            fun nz(d: Double) = Station3D.normZero(d)
             return StationSolid(
                 key = key,
                 name = m.str("name") ?: key,
                 levels = Station3D.parseLevels(m["levels"]),
-                slabs = objs("slabs").map { Slab(it.num("level") ?: 0.0, it.num("z") ?: 0.0, it["rings"].list().map { r -> r.xys() }) },
-                walls = objs("walls").map { Wall(it.num("level") ?: 0.0, it.num("z") ?: 0.0, it["line"].xys(), it.str("kind") ?: "wall") },
+                slabs = objs("slabs").map { Slab(nz(it.num("level") ?: 0.0), it.num("z") ?: 0.0, it["rings"].list().map { r -> r.xys() }) },
+                walls = objs("walls").map { Wall(nz(it.num("level") ?: 0.0), it.num("z") ?: 0.0, it["line"].xys(), it.str("kind") ?: "wall") },
                 rooms = objs("rooms").map {
-                    Room(it.num("level") ?: 0.0, it.num("z") ?: 0.0, it["ring"].xys(), it.str("name") ?: "", it.str("kind") ?: "room", it.num("height") ?: 2.6)
+                    Room(nz(it.num("level") ?: 0.0), it.num("z") ?: 0.0, it["ring"].xys(), it.str("name") ?: "", it.str("kind") ?: "room", it.num("height") ?: 2.6)
                 },
                 pins = objs("pins").map {
-                    Pin(it.num("level") ?: 0.0, it.num("z") ?: 0.0, it.num("x") ?: 0.0, it.num("y") ?: 0.0, it.str("name") ?: "", it.str("kind") ?: "shop")
+                    Pin(nz(it.num("level") ?: 0.0), it.num("z") ?: 0.0, it.num("x") ?: 0.0, it.num("y") ?: 0.0, it.str("name") ?: "", it.str("kind") ?: "shop")
                 },
                 connectors = objs("connectors").map { c ->
                     Connector(
@@ -79,7 +102,7 @@ data class StationSolid(
                         pts = c["pts"].list().mapNotNull { p -> p.doubles().takeIf { it.size >= 3 }?.let { P3(it[0], it[1], it[2]) } },
                         width = c.num("width") ?: 1.5,
                         dir = c.str("dir"),
-                        levels = c["levels"].doubles(),
+                        levels = c["levels"].doubles().map(::nz),
                         steep = c.bool("steep") ?: false,
                         steps = c.int("steps"),
                         xy = c["xy"].xy(),
@@ -91,9 +114,23 @@ data class StationSolid(
                     Label(it.str("kind") ?: "place", it.loose("text") ?: "", it.num("x") ?: 0.0, it.num("y") ?: 0.0, it.num("z") ?: 0.0, it.loose("ref"))
                 },
                 shell = objs("shell").map {
-                    Shell(it.str("kind") ?: "building", it["ring"].xys(), it.num("base") ?: 0.0, it.num("top") ?: 10.0, it.str("name") ?: "")
+                    Shell(
+                        it.str("kind") ?: "building", it["ring"].xys(), it.num("base") ?: 0.0, it.num("top") ?: 10.0,
+                        it.str("name") ?: "", it["holes"].list().map { h -> h.xys() }.filter { h -> h.size >= 3 },
+                    )
                 },
                 attribution = m["attribution"].list().mapNotNull { it as? String },
+                trackBedDepths = m["trackBedDepths"].obj().orEmpty().mapNotNull { (k, v) ->
+                    val l = k.toDoubleOrNull(); val d = (v as? Double)?.takeIf { it.isFinite() }
+                    if (l != null && d != null) nz(l) to d else null
+                }.toMap(),
+                av = m["av"].obj()?.let { a ->
+                    fun rings(k: String) = a[k].list().mapNotNull { it.obj() }.map { AvRing(nz(it.num("level") ?: 0.0), it["ring"].xys(), it.num("top")) }
+                    Av(
+                        walls = a["walls"].list().mapNotNull { it.obj() }.map { AvLine(nz(it.num("level") ?: 0.0), it["line"].xys()) },
+                        fills = rings("fills"), pillars = rings("pillars"), canopies = rings("canopies"),
+                    )
+                },
             )
         }
     }

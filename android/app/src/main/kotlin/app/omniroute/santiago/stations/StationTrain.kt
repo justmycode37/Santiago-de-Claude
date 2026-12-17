@@ -18,11 +18,25 @@ import kotlin.math.roundToInt
  * drawn where it would only be a guess.
  */
 object StationTrain {
+    enum class CoachKind {
+        COACH, LOCO, RESTAURANT, SLEEPER, LUGGAGE, OTHER;
+
+        val canDrive: Boolean get() = this == COACH || this == LOCO || this == OTHER
+    }
+
     /** A coach as the formation gives it (board's BoardingCoach, without the board package). */
     data class Coach(
         val number: Int? = null, val travelClass: Int? = null, val sectors: List<String> = emptyList(),
         val recommended: Boolean = false, val wheelchair: Boolean = false, val bike: Boolean = false, val closed: Boolean = false,
-    )
+        val kind: CoachKind = CoachKind.COACH, val lengthM: Double = 0.0, val declassed: Boolean = false, val family: Boolean = false,
+    ) {
+        val effectiveLengthM: Double
+            get() = when {
+                lengthM.isFinite() && lengthM in 8.0..40.0 -> lengthM
+                kind == CoachKind.LOCO -> LOCO_M
+                else -> COACH_M
+            }
+    }
 
     data class Sector(val name: String, val s0: Double, val s1: Double, val a: XY, val b: XY, val mid: XY)
 
@@ -38,6 +52,8 @@ object StationTrain {
         val side: XY,
         /** The track along the platform was not found: the train is drawn along the sector line itself. */
         val offTrack: Boolean,
+        /** The platform's track is narrow gauge (single-deck regional profile and metre-gauge bogies). */
+        val narrow: Boolean = false,
     ) {
         /** The middle of the recommended coaches' stretch, or null when none is recommended or placed. */
         val recommendedMid: XY?
@@ -49,8 +65,9 @@ object StationTrain {
             }
     }
 
-    /** A usual coach (IC2000 26.8 m, EW IV 26.4 m). */
+    /** A usual coach (IC2000 26.8 m, EW IV 26.4 m) and mainline locomotive (Re 460 18.5 m). */
     const val COACH_M = 26.5
+    const val LOCO_M = 18.5
     private const val ONE_SECTOR_M = 50.0
     private const val TRACK_NEAR_M = 14.0
 
@@ -137,8 +154,14 @@ object StationTrain {
         return d * (1.0 / (len(d).takeIf { it > 0 } ?: 1.0))
     }
 
+    /** Snaps [level] to a real floor of [model] when levels are listed, so train visibility and floor chips always agree. */
+    fun realFloor(model: Station3D.Model, level: Double): Double =
+        model.levels.minByOrNull { abs(it.id - level) }?.id ?: level
+
     private fun tracksOf(model: Station3D.Model, key: String, level: Double?): Pair<List<Station3D.Track>, List<Station3D.Track>> {
-        val all = model.tracks.filter { it.line.size >= 2 && it.kind != "tram" && (level == null || it.level.roundToInt() == level.roundToInt()) }
+        val all = model.tracks.filter {
+            it.line.size >= 2 && it.kind != "tram" && (level == null || abs(realFloor(model, it.level) - level) < 0.51)
+        }
         return Pair(all.filter { it.ref != null && StationRouter.platformKey(it.ref) == key }, all)
     }
 
@@ -184,11 +207,12 @@ object StationTrain {
         val key = StationRouter.platformKey(ref)
         val edge = edgeOf(model, key) ?: return null
         val stop = model.stops.firstOrNull { it.isTrain && StationRouter.platformKey(it.ref) == key }
-        val level = stop?.level ?: 0.0
+        val level = realFloor(model, stop?.level ?: 0.0)
         val e = edge.pts
         val acc = DoubleArray(e.size)
         for (i in 1 until e.size) acc[i] = acc[i - 1] + len(e[i] - e[i - 1])
         val lines = platformTracks(model, key, level, e)
+        val narrow = lines.isNotEmpty() && tracksOf(model, key, level).second.any { it.kind == "narrow_gauge" && it.line in lines }
         fun normal(i: Int): XY {
             val d = e[min(e.size - 1, i + 1)] - e[max(0, i - 1)]
             val l = len(d).takeIf { it > 0 } ?: 1.0
@@ -223,9 +247,11 @@ object StationTrain {
         val target = list.map { span(it.sectors) }
         var cars = ArrayList<Car>()
         if (list.isNotEmpty() && target.any { it != null }) {
-            val u0 = DoubleArray(list.size) { it * COACH_M }
-            val total = list.size * COACH_M
-            val pairs = list.indices.mapNotNull { i -> target[i]?.let { Pair(u0[i] + COACH_M / 2, (it.first + it.second) / 2) } }
+            val lens = DoubleArray(list.size) { list[it].effectiveLengthM }
+            val u0 = DoubleArray(list.size)
+            var total = 0.0
+            for (i in list.indices) { u0[i] = total; total += lens[i] }
+            val pairs = list.indices.mapNotNull { i -> target[i]?.let { Pair(u0[i] + lens[i] / 2, (it.first + it.second) / 2) } }
             val mu = pairs.sumOf { it.first } / pairs.size; val mc = pairs.sumOf { it.second } / pairs.size
             val cov = pairs.sumOf { (it.first - mu) * (it.second - mc) }
             val sgn = if (cov < 0) -1.0 else 1.0
@@ -233,7 +259,7 @@ object StationTrain {
             val a = min(s0, s0 + sgn * total); val b = max(s0, s0 + sgn * total)
             if (total <= hi - lo) { if (a < lo) s0 += lo - a else if (b > hi) s0 -= b - hi }
             list.forEachIndexed { i, c ->
-                val p = s0 + sgn * u0[i]; val q = s0 + sgn * (u0[i] + COACH_M)
+                val p = s0 + sgn * u0[i]; val q = s0 + sgn * (u0[i] + lens[i])
                 cars.add(Car(c, i, min(p, q), max(p, q), at(min(p, q)), at(max(p, q)), false, false))
             }
         } else {
@@ -244,11 +270,25 @@ object StationTrain {
             }
         }
         cars.sortBy { it.s0 }
-        if (cars.isNotEmpty()) {
-            cars[0] = cars[0].copy(noseA = true)
-            cars[cars.size - 1] = cars[cars.size - 1].copy(noseB = true)
+        for (i in cars.indices) {
+            if (cars[i].coach?.kind == CoachKind.LOCO) cars[i] = cars[i].copy(noseA = true, noseB = true)
         }
-        return Layout(ref, level, secs, cars, side, found.isEmpty())
+        if (cars.size >= 2) {
+            val first = cars[0]
+            if (first.coach == null || first.coach.kind.canDrive) cars[0] = first.copy(noseA = true)
+            val last = cars[cars.size - 1]
+            if (last.coach == null || last.coach.kind.canDrive) cars[cars.size - 1] = last.copy(noseB = true)
+        } else if (cars.size == 1) {
+            val only = cars[0]
+            val c = only.coach
+            when {
+                c == null || c.kind == CoachKind.LOCO || (c.kind.canDrive && c.number == null) ->
+                    cars[0] = only.copy(noseA = true, noseB = true)
+                c.kind.canDrive ->
+                    cars[0] = only.copy(noseA = true)
+            }
+        }
+        return Layout(ref, level, secs, cars, side, found.isEmpty(), narrow)
     }
 
     /** The sector to walk to for the recommended coaches: the middle one of [pickSectors] that the model has, else null. */
@@ -261,59 +301,16 @@ object StationTrain {
         return have[(have.size - 1) / 2]
     }
 
-    /** Coaches drawn as boxes along the track, the recommended ones in the way's colour, with a nose at either end of the train. */
-    fun mesh(model: Station3D.Model, t: Layout, C: StationPalette, selected: Int? = null, focusSector: String? = null): MeshData {
-        val m = MeshBuilder(1 shl 10)
-        m.levels(t.level)
-        val h = model.z(t.level)
-        sectorMarks(m, t, h, C, focusSector)
-        val body = if (luminance(C.background) < 0.4) 0xFFB8BCC4.toInt() else 0xFF5F6670.toInt()
-        val closedC = if (luminance(C.background) < 0.4) 0xFF5A5D63.toInt() else 0xFFA4A7AC.toInt()
-        for (car in t.cars) {
-            val d = car.b - car.a
-            val l = len(d)
-            if (l < 0.5) continue
-            val u = d * (1.0 / l); val n = XY(-u.y, u.x)
-            val gap = 0.5
-            val a = car.a + u * gap; val b = car.b - u * gap
-            val c = car.coach
-            val picked = selected != null && car.index == selected && c != null
-            m.color(when { picked -> SELECTED; c?.closed == true -> closedC; c?.recommended == true -> C.route; else -> body }, 1f)
-            val hw = 1.45
-            val ring = listOf(a + n * hw, b + n * hw, b - n * hw, a - n * hw)
-            val noseA = car.noseA; val noseB = car.noseB
-            // the body up to 3.6 m; a driving end is lower at its tip (a sloped nose, 3 m long)
-            val top = h + 3.6; val base = h + 0.4
-            m.prism(trim(ring, u, if (noseA) 3.0 else 0.0, if (noseB) 3.0 else 0.0), base, top)
-            if (noseA) nose(m, a, u * -1.0, n, hw, base, top)
-            if (noseB) nose(m, b, u, n, hw, base, top)
-            // a stripe on the platform side for first class
-            if (c?.travelClass == 1 || c?.travelClass == 12) {
-                m.color(0xFFF2C230.toInt(), 1f)
-                val sd = t.side * (hw + 0.03)
-                val p = a + u * 1.0 + sd; val q = b - u * 1.0 + sd
-                m.wall(listOf(p, q), top - 0.35, top - 0.1)
-            }
-        }
-        return m.build()
-    }
-
-    private fun trim(ring: List<XY>, u: XY, atA: Double, atB: Double): List<XY> =
-        listOf(ring[0] + u * atA, ring[1] - u * atB, ring[2] - u * atB, ring[3] + u * atA)
-
-    /** A sloped nose from [end] going back 3 m along −[out]. */
-    private fun nose(m: MeshBuilder, end: XY, out: XY, n: XY, hw: Double, base: Double, top: Double) {
-        val back = end - out * 3.0
-        val l0 = back + n * hw; val r0 = back - n * hw; val l1 = end + n * hw; val r1 = end - n * hw
-        val mid = base + (top - base) * 0.45
-        // sides
-        m.tri(l0.x, l0.y, base, l1.x, l1.y, base, l1.x, l1.y, mid); m.tri(l0.x, l0.y, base, l1.x, l1.y, mid, l0.x, l0.y, top)
-        m.tri(r0.x, r0.y, base, r1.x, r1.y, mid, r1.x, r1.y, base); m.tri(r0.x, r0.y, base, r0.x, r0.y, top, r1.x, r1.y, mid)
-        // front, slope, bottom
-        m.tri(l1.x, l1.y, base, r1.x, r1.y, base, r1.x, r1.y, mid); m.tri(l1.x, l1.y, base, r1.x, r1.y, mid, l1.x, l1.y, mid)
-        m.tri(l1.x, l1.y, mid, r1.x, r1.y, mid, r0.x, r0.y, top); m.tri(l1.x, l1.y, mid, r0.x, r0.y, top, l0.x, l0.y, top)
-        m.tri(l0.x, l0.y, base, r0.x, r0.y, base, r1.x, r1.y, base); m.tri(l0.x, l0.y, base, r1.x, r1.y, base, l1.x, l1.y, base)
-    }
+    /** Detailed 3D coaches along the track: shaped profile and roof, recessed windows, class markings, undercarriage and cabs. */
+    @JvmOverloads
+    fun mesh(
+        model: Station3D.Model,
+        t: Layout,
+        C: StationPalette,
+        selected: Int? = null,
+        focusSector: String? = null,
+        solid: StationSolid? = null,
+    ): MeshData = StationCoachMesh.build(model, t, C, selected, focusSector, solid)
 
     /** Labels: each sector's letter at the platform edge, and the coach numbers over the train. */
     fun labels(model: Station3D.Model, t: Layout, selected: Int? = null): List<SceneLabel> {
@@ -323,43 +320,18 @@ object StationTrain {
             val p = s.mid + t.side * 3.2
             out.add(SceneLabel(s.name, "sector", p.x, h + 1.2, -p.y, t.level))
         }
+        val labelUp = when {
+            t.offTrack -> 4.8
+            t.narrow -> 3.7
+            else -> 4.4
+        }
         for (c in t.cars) {
             val num = c.coach?.number ?: continue
             val p = (c.a + c.b) * 0.5
             val kind = when { selected != null && c.index == selected -> "coach-selected"; c.coach.recommended -> "coach-pick"; else -> "coach" }
-            out.add(SceneLabel(num.toString(), kind, p.x, h + 4.4, -p.y, t.level))
+            out.add(SceneLabel(num.toString(), kind, p.x, h + labelUp, -p.y, t.level))
         }
         return out
-    }
-
-    /** The selected coach's colour (an amber that reads on light and dark grounds, apart from the way's colour). */
-    private const val SELECTED = 0xFFE8A317.toInt()
-
-    /**
-     * Thin bars across the platform's edge strip where one sector meets the next, and the sector in focus shaded: the
-     * sectors' own ends from the model, nothing else. The strip's distance from the track is schematic (like the labels').
-     */
-    private fun sectorMarks(m: MeshBuilder, t: Layout, h: Double, C: StationPalette, focus: String?) {
-        if (t.sectors.isEmpty()) return
-        val near = if (t.offTrack) 0.2 else 1.8
-        val far = near + 1.4
-        val top = h + 0.04
-        fun quad(a: XY, b: XY) {
-            val ring = listOf(a + t.side * near, b + t.side * near, b + t.side * far, a + t.side * far)
-            m.flat(ring, top); m.flat(ring.asReversed(), top)
-        }
-        val key = focus?.let { sectorKey(it) }
-        t.sectors.firstOrNull { key != null && sectorKey(it.name) == key }?.let { s ->
-            m.color(C.route, 1f); quad(s.a, s.b)
-        }
-        m.color(if (luminance(C.background) < 0.4) 0xFFE6E6E6.toInt() else 0xFF30343A.toInt(), 1f)
-        val ends = t.sectors.flatMap { listOf(it.s0, it.s1) }.distinctBy { (it * 10).roundToInt() }
-        for (s in ends) {
-            val sec = t.sectors.firstOrNull { abs(it.s0 - s) < 0.05 } ?: t.sectors.first { abs(it.s1 - s) < 0.05 }
-            val p = if (abs(sec.s0 - s) < 0.05) sec.a else sec.b
-            val d = (sec.b - sec.a).let { it * (1.0 / (len(it).takeIf { l -> l > 0 } ?: 1.0)) }
-            quad(p - d * 0.2, p + d * 0.2)
-        }
     }
 
     /**
@@ -463,7 +435,8 @@ object StationTrain {
      * The coach with [coachIndex] (its index in the coaches given), else the coaches standing in [sector] (the
      * recommended ones there first), else the recommended coaches, else the whole train. Null without cars.
      */
-    fun focus(t: Layout, sector: String? = null, coachIndex: Int? = null): Focus? {
+    @JvmOverloads
+    fun focus(t: Layout, sector: String? = null, coachIndex: Int? = null, currentLook: XY? = null): Focus? {
         if (t.cars.isEmpty()) return null
         val key = sector?.let { sectorKey(it) }
         val sec = key?.let { k -> t.sectors.firstOrNull { sectorKey(it.name) == k } }
@@ -481,34 +454,57 @@ object StationTrain {
         val first = cars.minBy { it.s0 }; val last = cars.maxBy { it.s1 }
         val along = (last.b - first.a).let { d -> d * (1.0 / (len(d).takeIf { it > 0 } ?: 1.0)) }
             .takeIf { len(last.b - first.a) > 0.5 } ?: (first.b - first.a).let { it * (1.0 / (len(it).takeIf { l -> l > 0 } ?: 1.0)) }
-        // a little of the neighbours either side (a third of a coach), the platform strip with the sector signs
-        val pad = along * (COACH_M / 3)
+        // Tighter framing on a single chosen coach so its windows, markings and sector edge read clearly;
+        // never stretch a single coach's framing box back to an unrelated walk sector elsewhere on the platform.
+        val pad = along * (if (one != null) COACH_M * 0.22 else COACH_M / 3.0)
         val a = first.a - pad; val b = last.b + pad
         val pts = ArrayList<XY>()
-        for (p in listOf(a, b)) { pts.add(p - t.side * 2.0); pts.add(p + t.side * 6.0) }
-        sec?.let { pts.add(it.mid + t.side * 3.2) }
-        // look from the platform at the train, slanted 35° along it towards the focus from the platform's middle
+        val platReach = if (one != null) 5.2 else 6.0
+        for (p in listOf(a, b)) { pts.add(p - t.side * 2.0); pts.add(p + t.side * platReach) }
+        val relevantSec = if (one != null) {
+            t.sectors.firstOrNull { min(one.s1, it.s1) - max(one.s0, it.s0) > 1.0 }
+        } else sec
+        relevantSec?.let { pts.add(it.mid + t.side * 3.2) }
+        // Look from the platform at the train, slanted along it towards the focus from the platform's middle;
+        // when stepping between coaches near the middle, preserve an existing platform-side slant to avoid a 70° whip.
         val lo = t.sectors.minOfOrNull { it.s0 } ?: t.cars.first().s0
         val hi = t.sectors.maxOfOrNull { it.s1 } ?: t.cars.last().s1
-        val sgn = if ((first.s0 + last.s1) / 2 >= (lo + hi) / 2) 1.0 else -1.0
-        val ang = Math.toRadians(35.0)
+        val midOffset = (first.s0 + last.s1) / 2 - (lo + hi) / 2
+        val keepSlant = currentLook?.takeIf { (it.x * t.side.x + it.y * t.side.y) < -0.25 && abs(midOffset) < COACH_M * 1.2 }
+            ?.let { it.x * along.x + it.y * along.y }
+            ?.takeIf { abs(it) > 0.15 }
+        val sgn = when {
+            keepSlant != null -> if (keepSlant >= 0.0) 1.0 else -1.0
+            midOffset >= 0.0 -> 1.0
+            else -> -1.0
+        }
+        val ang = Math.toRadians(if (one != null) 32.0 else 35.0)
         val v = t.side * -kotlin.math.cos(ang) + along * (sgn * kotlin.math.sin(ang))
         return Focus(pts, v * (1.0 / (len(v).takeIf { it > 0 } ?: 1.0)), cars)
     }
 
     /**
-     * The coach a ray from the view meets first (its body, from 0.4 to 3.6 m over the platform's level, 2.9 m wide, as
-     * [mesh] draws it), or null. [stretch]: the view's upward stretch. Coaches without a known coach are not offered.
+     * The coach a ray from the view meets first (its shaped body envelope, as [mesh] draws it), or null.
+     * [stretch]: the view's upward stretch. Coaches without a known coach are not offered.
      */
     fun carAt(model: Station3D.Model, t: Layout, ray: StationPick.Ray, stretch: Double): Pair<Car, Double>? {
         val h = model.z(t.level)
+        val zLo = if (t.offTrack) h + 0.05 else h - 0.45
         var best: Pair<Car, Double>? = null
         for (car in t.cars) {
-            if (car.coach == null) continue
+            val c = car.coach ?: continue
             val d = car.b - car.a
             val l = len(d)
             if (l < 0.5) continue
             val u = d * (1.0 / l); val n = XY(-u.y, u.x)
+            val hw = if (t.narrow && c.kind != CoachKind.LOCO) 1.35 else 1.48
+            val zHi = h + when {
+                t.offTrack -> 4.22
+                c.kind == CoachKind.LOCO -> 3.10
+                t.narrow -> 2.92
+                c.kind == CoachKind.RESTAURANT || c.kind == CoachKind.SLEEPER || c.kind == CoachKind.LUGGAGE -> 3.16
+                else -> 3.68
+            }
             // the ray in plan (x, y = −z) and height (y / stretch), relative to the coach's end a
             val ox = ray.ox - car.a.x; val oy = -ray.oz - car.a.y; val oh = ray.oy / stretch
             val dx = ray.dx; val dy = -ray.dz; val dh = ray.dy / stretch
@@ -521,16 +517,11 @@ object StationTrain {
                 return t0 <= t1
             }
             val ok = slab(ox * u.x + oy * u.y, dx * u.x + dy * u.y, 0.0, l) &&
-                slab(ox * n.x + oy * n.y, dx * n.x + dy * n.y, -1.45, 1.45) &&
-                slab(oh, dh, h + 0.4, h + 3.6)
+                slab(ox * n.x + oy * n.y, dx * n.x + dy * n.y, -hw, hw) &&
+                slab(oh, dh, zLo, zHi)
             if (ok && (best == null || t0 < best.second)) best = Pair(car, t0)
         }
         return best
-    }
-
-    private fun luminance(argb: Int): Double {
-        val r = ((argb shr 16) and 0xFF) / 255.0; val g = ((argb shr 8) and 0xFF) / 255.0; val b = (argb and 0xFF) / 255.0
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
     /** Whether [a] and [b] name the same platform ("7", "Gleis 7", "7A-D"). */

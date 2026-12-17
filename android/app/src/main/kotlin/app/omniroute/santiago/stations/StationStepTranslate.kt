@@ -2,7 +2,7 @@ package app.omniroute.santiago.stations
 
 /**
  * Offline German, French and Italian wording for the sentences the station router builds in English
- * ([RouterWords.buildSteps], [StationRouter] labels, notices, closures and the assumed start).
+ * ([RouterWords.buildSteps], [StationRouter] labels, notices, closures, construction signs and the assumed start).
  *
  * Only whole known templates are matched; names, platform refs, sectors and distances are kept as they are.
  * Returns `null` for English, other languages, or text that does not fit a template, so callers fall back to `tr()`.
@@ -27,6 +27,8 @@ private object StepWords {
     private val walkRe = Regex("""^(Keep straight on for|(?:Turn left|Turn right|Bear left|Bear right|Turn around) and walk|Walk) ($DIST)(?: (along|across|through) (.+?))?(?: to ($SECTOR))?$""")
     private val vertRe = Regex("""^(?:(Turn left|Turn right|Turn around) and )?[Tt]ake (the stairs|the escalator|the ramp|the lift|the steps|the way)(?: (up|down))?(?: to (.+))?$""")
     private val closedRe = Regex("""^(.+) (is|are) closed(?:, reopens on (\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))?\.$""")
+    private val constructionRe = Regex("""^Construction (in|on|at) (.+?): follow the signs on site(\.?)$""")
+    private val worksClosedRe = Regex("""^(Platforms?|Tracks?) (\S+) (?:is|are) closed for works until (.+?)(\.?)$""")
     private val accessRe = Regex("""^(No wheelchair-accessible way here|No step-free way here|No way here without escalators): this route has (.+)\.$""")
     private val endRe = Regex("""^(from|to) (the stairs|the escalator|the ramp|the lift)(?: at (sector [^\s,]+))?$""")
     private val endSectorRe = Regex("""^(from|to) (sector [^\s,]+)$""")
@@ -35,8 +37,11 @@ private object StepWords {
     private val sameRe = Regex("""^(.+) is (across the same platform|at the same stop)$""")
     private val labelSectorRe = Regex("""^(.+), ($SECTOR)$""")
     private val stopRe = Regex("""^(Platform|Pier|Bay) (.+)$""")
+    private val worksDateRe = Regex("""^(\d{1,2}) ([A-Za-z]+)(?: (\d{4}))?$""")
+    private val worksPeriodRe = Regex("""^(early|mid|late|end of) (\d{4})$""", RegexOption.IGNORE_CASE)
 
     private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    private val fullMonths = listOf("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
     private val monthNames = mapOf(
         "de" to listOf("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"),
         "fr" to listOf("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"),
@@ -48,6 +53,7 @@ private object StepWords {
     private val fixed = mapOf(
         "This route goes as close as it can." to Triple("Diese Route führt so nah wie möglich heran.", "Cet itinéraire va aussi près que possible.", "Questo percorso arriva il più vicino possibile."),
         "The way out goes through the closed part." to Triple("Der Weg hinaus führt durch den gesperrten Teil.", "La sortie passe par la partie fermée.", "L'uscita passa per la parte chiusa."),
+        "The way there is closed: this route ends as near as it can get." to Triple("Der Weg dorthin ist gesperrt: Diese Route endet so nah wie möglich.", "Le chemin est fermé : cet itinéraire s'arrête au plus près possible.", "Il percorso è chiuso: questo itinerario arriva il più vicino possibile."),
         "As close as the route can get" to Triple("So nah wie die Route herankommt", "Aussi près que l'itinéraire le permet", "Il più vicino possibile"),
         "Arrive" to Triple("Ankunft", "Arrivée", "Arrivo"),
         "Exit" to Triple("Ausgang", "Sortie", "Uscita"),
@@ -55,6 +61,36 @@ private object StepWords {
         "from the end of the stop nearest your way" to Triple("vom Ende der Haltestelle, das Ihrem Weg am nächsten liegt", "depuis l'extrémité de l'arrêt la plus proche de votre chemin", "dall'estremità della fermata più vicina al tuo percorso"),
         "to the end of the platform you reach first" to Triple("zum Ende des Perrons, das Sie zuerst erreichen", "jusqu'à l'extrémité du quai que vous atteignez en premier", "fino all'estremità del marciapiede che raggiungi per prima"),
         "to the end of the stop you reach first" to Triple("zum Ende der Haltestelle, das Sie zuerst erreichen", "jusqu'à l'extrémité de l'arrêt que vous atteignez en premier", "fino all'estremità della fermata che raggiungi per prima"),
+        "The underground passage between the station and the m2 is closed until 18 December 2026: follow the signs to the m2 on the surface." to Triple(
+            "Der unterirdische Durchgang zwischen dem Bahnhof und der m2 ist bis 18. Dezember 2026 gesperrt: Bitte der Signalisation zur m2 an der Oberfläche folgen.",
+            "Le passage souterrain entre la gare et le m2 est fermé jusqu'au 18 décembre 2026 : suivez la signalétique vers le m2 en surface.",
+            "Il passaggio sotterraneo tra la stazione e la m2 è chiuso fino al 18 dicembre 2026: seguire la segnaletica per la m2 in superficie.",
+        ),
+        "Step-free to the east underpass: lift of platform 1" to Triple(
+            "Stufenlos zur Unterführung Ost: Lift von Gleis 1",
+            "Accès sans marches au passage souterrain est : ascenseur de la voie 1",
+            "Senza gradini verso il sottopassaggio est: ascensore del binario 1",
+        ),
+        "Tracks 21/22: the Sihl stairs are closed through 22 December." to Triple(
+            "Gleise 21/22: Die Treppe Sihl ist bis 22. Dezember gesperrt.",
+            "Voies 21/22 : l'escalier Sihl est fermé jusqu'au 22 décembre.",
+            "Binari 21/22: la scala Sihl è chiusa fino al 22 dicembre.",
+        ),
+        "Both escalators are open." to Triple(
+            "Beide Rolltreppen sind offen.",
+            "Les deux escalators sont ouverts.",
+            "Entrambe le scale mobili sono aperte.",
+        ),
+        "Building works on Bahnhofplatz: several bus lines leave from other stops than usual until 13 December 2026; lines 11 and 18 end at Pilatusplatz" to Triple(
+            "Bauarbeiten auf dem Bahnhofplatz: Mehrere Buslinien fahren bis 13. Dezember 2026 ab anderen Haltestellen; die Linien 11 und 18 enden am Pilatusplatz",
+            "Travaux sur Bahnhofplatz : plusieurs lignes de bus partent d'autres arrêts jusqu'au 13 décembre 2026 ; les lignes 11 et 18 se terminent à Pilatusplatz",
+            "Lavori su Bahnhofplatz: diverse linee bus partono da altre fermate fino al 13 dicembre 2026; le linee 11 e 18 terminano a Pilatusplatz",
+        ),
+        "New bus network from 13 December 2026: on Bahnhofplatz edge A becomes B and edge B becomes C, new edges C to H at the Torbogen and A on Pilatusstrasse" to Triple(
+            "Neues Busnetz ab 13. Dezember 2026: Auf dem Bahnhofplatz wird Kante A zu B und Kante B zu C, neue Kanten C bis H beim Torbogen und A an der Pilatusstrasse",
+            "Nouveau réseau de bus dès le 13 décembre 2026 : sur Bahnhofplatz le quai A devient B et le quai B devient C, nouveaux quais C à H au Torbogen et A sur Pilatusstrasse",
+            "Nuova rete bus dal 13 dicembre 2026: su Bahnhofplatz la corsia A diventa B e la corsia B diventa C, nuove corsie da C a H al Torbogen e A in Pilatusstrasse",
+        ),
     )
 
     fun whole(s: String, lang: String): String? {
@@ -62,6 +98,8 @@ private object StepWords {
         walkRe.matchEntire(s)?.let { return walk(it, lang) }
         vertRe.matchEntire(s)?.let { return vertical(it, lang) }
         closedRe.matchEntire(s)?.let { return closed(it, lang) }
+        constructionRe.matchEntire(s)?.let { return construction(it, lang) }
+        worksClosedRe.matchEntire(s)?.let { return worksClosed(it, lang) }
         accessRe.matchEntire(s)?.let { return access(it, lang) }
         endRe.matchEntire(s)?.let { m ->
             val n = Thing.of(m.groupValues[2]) ?: return null
@@ -204,7 +242,62 @@ private object StepWords {
         return if (turn != null) "$turn ${pick(lang, "und", "et", "e")} $core" else core.replaceFirstChar { it.uppercase() }
     }
 
-    // ---- closures and accessibility --------------------------------------------------------------------------------
+    // ---- closures, construction signs and accessibility ------------------------------------------------------------
+
+    private fun construction(m: MatchResult, lang: String): String? {
+        val prep = m.groupValues[1]
+        val where = Place.phrase(m.groupValues[2], prep, lang) ?: return null
+        val dot = m.groupValues[3]
+        return when (lang) {
+            "de" -> "Bauarbeiten $where: Bitte der Signalisation vor Ort folgen$dot"
+            "fr" -> "Travaux $where : suivez la signalétique sur place$dot"
+            else -> "Lavori $where: seguire la segnaletica sul posto$dot"
+        }
+    }
+
+    private fun monthIndex(raw: String): Int {
+        val low = raw.lowercase()
+        val full = fullMonths.indexOf(low)
+        if (full >= 0) return full
+        return months.indexOfFirst { it.equals(raw, ignoreCase = true) }
+    }
+
+    private fun untilWorksDate(raw: String, lang: String): String? {
+        worksDateRe.matchEntire(raw)?.let { m ->
+            val day = m.groupValues[1]
+            val idx = monthIndex(m.groupValues[2])
+            if (idx < 0) return null
+            val mon = monthNames.getValue(lang)[idx]
+            val yr = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""
+            return when (lang) {
+                "de" -> "bis $day. $mon$yr"
+                "fr" -> "jusqu'au ${if (day == "1") "1er" else day} $mon$yr"
+                else -> "fino al $day $mon$yr"
+            }
+        }
+        worksPeriodRe.matchEntire(raw)?.let { m ->
+            val kind = m.groupValues[1].lowercase()
+            val yr = m.groupValues[2]
+            return when (kind) {
+                "early" -> pick(lang, "bis Anfang $yr", "jusqu'à début $yr", "fino a inizio $yr")
+                "mid" -> pick(lang, "bis Mitte $yr", "jusqu'à mi-$yr", "fino a metà $yr")
+                else -> pick(lang, "bis Ende $yr", "jusqu'à fin $yr", "fino a fine $yr")
+            }
+        }
+        return null
+    }
+
+    private fun worksClosed(m: MatchResult, lang: String): String? {
+        val plural = m.groupValues[1].lowercase().endsWith("s")
+        val ref = m.groupValues[2]
+        val until = untilWorksDate(m.groupValues[3], lang) ?: return null
+        val dot = m.groupValues[4]
+        return when (lang) {
+            "de" -> if (plural) "Die Gleise $ref sind wegen Bauarbeiten $until gesperrt$dot" else "Gleis $ref ist wegen Bauarbeiten $until gesperrt$dot"
+            "fr" -> if (plural) "Les voies $ref sont fermées pour travaux $until$dot" else "La voie $ref est fermée pour travaux $until$dot"
+            else -> if (plural) "I binari $ref sono chiusi per lavori $until$dot" else "Il binario $ref è chiuso per lavori $until$dot"
+        }
+    }
 
     private fun closed(m: MatchResult, lang: String): String? {
         val what = m.groupValues[1]
@@ -280,12 +373,15 @@ private object Place {
         "underpass" to Noun("Unterführung", 'f', "le passage souterrain", "il sottopassaggio"),
         "subway" to Noun("Unterführung", 'f', "le passage souterrain", "il sottopassaggio"),
         "main underpass" to Noun("Hauptunterführung", 'f', "le passage souterrain principal", "il sottopassaggio principale"),
+        "central underpass" to Noun("zentrale Unterführung", 'f', "le passage souterrain central", "il sottopassaggio centrale"),
+        "station underpass" to Noun("Bahnhofunterführung", 'f', "le passage souterrain de la gare", "il sottopassaggio della stazione"),
         "east underpass" to Noun("Unterführung Ost", 'f', "le passage souterrain est", "il sottopassaggio est"),
         "west underpass" to Noun("Unterführung West", 'f', "le passage souterrain ouest", "il sottopassaggio ovest"),
         "north underpass" to Noun("Unterführung Nord", 'f', "le passage souterrain nord", "il sottopassaggio nord"),
         "south underpass" to Noun("Unterführung Süd", 'f', "le passage souterrain sud", "il sottopassaggio sud"),
         "overpass" to Noun("Überführung", 'f', "la passerelle", "il sovrappasso"),
         "footbridge" to Noun("Passerelle", 'f', "la passerelle", "la passerella"),
+        "gallery footbridge" to Noun("Galerie-Passerelle", 'f', "la passerelle de la galerie", "la passerella della galleria"),
         "bridge" to Noun("Brücke", 'f', "le pont", "il ponte"),
         "platform" to Noun("Perron", 'n', "le quai", "il marciapiede"),
         "platforms" to Noun("Perrons", 'p', "les quais", "i marciapiedi"),
@@ -308,6 +404,7 @@ private object Place {
         "ticket hall" to Noun("Schalterhalle", 'f', "la salle des guichets", "la sala biglietteria"),
         "passage" to Noun("Passage", 'f', "le passage", "il passaggio"),
         "passageway" to Noun("Durchgang", 'm', "le passage", "il passaggio"),
+        "lower passages" to Noun("untere Passagen", 'p', "les passages inférieurs", "i passaggi inferiori"),
         "tunnel" to Noun("Tunnel", 'm', "le tunnel", "il tunnel"),
         "mezzanine" to Noun("Zwischengeschoss", 'n', "la mezzanine", "il mezzanino"),
         "mezzanine level" to Noun("Zwischengeschoss", 'n', "la mezzanine", "il mezzanino"),
@@ -319,6 +416,7 @@ private object Place {
         "shopping centre" to Noun("Einkaufszentrum", 'n', "le centre commercial", "il centro commerciale"),
         "car park" to Noun("Parkhaus", 'n', "le parking", "il parcheggio"),
         "parking" to Noun("Parkhaus", 'n', "le parking", "il parcheggio"),
+        "parking deck" to Noun("Parkdeck", 'n', "le niveau parking", "il ponte parcheggio"),
         "bus station" to Noun("Busbahnhof", 'm', "la gare routière", "l'autostazione"),
         "tram stop" to Noun("Tramhaltestelle", 'f', "l'arrêt de tram", "la fermata del tram"),
         "forecourt" to Noun("Vorplatz", 'm', "le parvis", "il piazzale"),
@@ -326,6 +424,7 @@ private object Place {
         "station square" to Noun("Bahnhofplatz", 'm', "la place de la gare", "la piazza della stazione"),
         "terrace" to Noun("Terrasse", 'f', "la terrasse", "la terrazza"),
         "terrace level" to Noun("Terrassenebene", 'f', "le niveau de la terrasse", "il livello della terrazza"),
+        "university terrace" to Noun("Universitätsterrasse", 'f', "la terrasse de l'université", "la terrazza dell'università"),
         "deck" to Noun("Deck", 'n', "le pont", "il ponte"),
         "upper deck" to Noun("Oberdeck", 'n', "le pont supérieur", "il ponte superiore"),
         "lower deck" to Noun("Unterdeck", 'n', "le pont inférieur", "il ponte inferiore"),
@@ -342,7 +441,11 @@ private object Place {
         platformRe.matchEntire(name)?.let { val r = it.groupValues[1]; return when (lang) { "de" -> "Gleis $r" to null; "fr" -> "la voie $r" to null; else -> "il binario $r" to null } }
         levelRe.matchEntire(name)?.let { val r = it.groupValues[1]; return when (lang) { "de" -> "Ebene $r" to null; "fr" -> "le niveau $r" to null; else -> "il livello $r" to null } }
         if (name.startsWith("the ")) {
-            val n = nouns[name.removePrefix("the ")] ?: return null
+            val bare = name.removePrefix("the ")
+            val n = nouns[bare] ?: nouns[bare.lowercase()] ?: return null
+            return when (lang) { "de" -> n.de to n.g; "fr" -> n.fr to null; else -> n.it to null }
+        }
+        nouns[name]?.let { n ->
             return when (lang) { "de" -> n.de to n.g; "fr" -> n.fr to null; else -> n.it to null }
         }
         if (name.isEmpty() || name.first().isLowerCase()) return null
@@ -361,17 +464,17 @@ private object Place {
         val parts = name.split(" and ").map { one(it, lang) ?: return null }
         return when (lang) {
             "de" -> {
-                val dative = prep == "to"
+                val dative = prep == "to" || prep == "in" || prep == "on" || prep == "at"
                 val joined = parts.joinToString(" und ") { deArticle(it.first, it.second, dative) }
-                val p = when (prep) { "to" -> "zu"; "through" -> "durch"; else -> "über" }
-                "$p $joined".replace("zu dem ", "zum ").replace("zu der ", "zur ")
+                val p = when (prep) { "to" -> "zu"; "in" -> "in"; "on" -> "auf"; "at" -> "bei"; "through" -> "durch"; else -> "über" }
+                "$p $joined".replace("zu dem ", "zum ").replace("zu der ", "zur ").replace("in dem ", "im ")
             }
             "fr" -> {
-                val p = when (prep) { "to" -> "jusqu'à"; "through" -> "par"; "along" -> "le long de"; else -> "à travers" }
+                val p = when (prep) { "to" -> "jusqu'à"; "in" -> "dans"; "on" -> "sur"; "at" -> "à"; "through" -> "par"; "along" -> "le long de"; else -> "à travers" }
                 parts.mapIndexed { i, it -> if (i == 0) contractFr(p, it.first) else it.first }.joinToString(" et ")
             }
             else -> {
-                val p = when (prep) { "to" -> "fino a"; "through" -> "attraverso"; "along" -> "lungo"; else -> "attraverso" }
+                val p = when (prep) { "to" -> "fino a"; "in" -> "in"; "on" -> "su"; "at" -> "a"; "through" -> "attraverso"; "along" -> "lungo"; else -> "attraverso" }
                 parts.mapIndexed { i, it -> if (i == 0) contractIt(p, it.first) else it.first }.joinToString(" e ")
             }
         }
@@ -392,11 +495,16 @@ internal fun contractFr(prep: String, phrase: String): String {
     return "$prep $phrase"
 }
 
-/** "a" + "il binario 7" → "al binario 7", "da" + "le scale" → "dalle scale"; other prepositions stay apart. */
+/** "a" + "il binario 7" → "al binario 7", "da" + "le scale" → "dalle scale", "in" + "il sottopassaggio" → "nel sottopassaggio". */
 internal fun contractIt(prep: String, phrase: String): String {
     val last = prep.substringAfterLast(' ')
-    if (last != "a" && last != "da") return "$prep $phrase"
     val head = prep.dropLast(last.length)
+    if (last == "in") {
+        val arts = listOf("il " to "nel ", "lo " to "nello ", "la " to "nella ", "l'" to "nell'", "i " to "nei ", "gli " to "negli ", "le " to "nelle ")
+        for ((a, rep) in arts) if (phrase.startsWith(a)) return head + rep + phrase.substring(a.length)
+        return "$prep $phrase"
+    }
+    if (last != "a" && last != "da") return "$prep $phrase"
     val arts = listOf("il " to "l ", "lo " to "llo ", "la " to "lla ", "l'" to "ll'", "i " to "i ", "gli " to "gli ", "le " to "lle ")
     for ((a, suf) in arts) if (phrase.startsWith(a)) return head + last + suf + phrase.substring(a.length)
     return "$prep $phrase"

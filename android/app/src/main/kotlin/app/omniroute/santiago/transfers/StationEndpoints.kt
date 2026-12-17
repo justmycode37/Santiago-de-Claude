@@ -151,7 +151,8 @@ private fun Station3D.Model.approachOnGraph(walk: Walk, incoming: Boolean, day: 
         level.hasLevel() && abs(level.level) < .01 &&
             (toLocal(points[i].lat, points[i].lon) - entry.xy).length < .25
     }?.from ?: return null
-    return StationPoint.Coordinate(points[cut].lat, points[cut].lon, walk.getLevels(cut).level.toDouble())
+    return StationPoint.Coordinate(points[cut].lat, points[cut].lon, walk.getLevels(cut).level.toDouble(),
+        label = "Start")
 }
 
 private fun Station3D.Model.entranceOn(walk: Walk, incoming: Boolean, day: String): StationPoint? {

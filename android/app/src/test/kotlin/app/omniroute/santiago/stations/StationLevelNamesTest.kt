@@ -30,10 +30,14 @@ class StationLevelNamesTest {
 
     @Test fun properNamesAndRawValuesStayAsTheyAre() {
         assertNull(lv("RBS station", "fr"))
+        assertNull(lv("PostAuto station", "fr"))
         assertNull(lv("Grosse Schanze", "fr"))
         assertNull(lv("ShopVille", "it"))
         assertNull(lv("Rayon Vert", "de"))
         assertNull(en("Starbucks", "fr"))
+        assertNull(en("Drinks of the World", "fr"))
+        assertNull(en("Street One", "de"))
+        assertNull(en("La Place Orientale", "it"))
         assertNull(en("Bahnhofplatz", "fr"))
         assertNull(en("Gilberte-de-Courgenay-Platz", "it"))
         // a real name with a known word inside is not parsed apart
@@ -93,6 +97,24 @@ class StationLevelNamesTest {
         assertEquals("Bushaltestelle (Eglisau, Bahnhof)", en("Bus stop (Eglisau, Bahnhof)", "de"))
         assertEquals("Bahnhofplatz (bâtiment de la gare & bus A/B)", en("Bahnhofplatz (station building & Bus A/B)", "fr"))
         assertEquals("Bahnhofplatz (Lift & Treppe)", en("Bahnhofplatz (lift & stairs)", "de"))
+    }
+
+    @Test fun bernStopEdgesAndSceneSignsKeepProperNounsUntouched() {
+        assertEquals("Generationenhaus (quai F)", en("Generationenhaus (edge F)", "fr"))
+        assertEquals("Generationenhaus (Kante F)", en("Generationenhaus (edge F)", "de"))
+        assertEquals("Generationenhaus (corsia F)", en("Generationenhaus (edge F)", "it"))
+        assertEquals("Bollwerk (quais G et H)", en("Bollwerk (edges G and H)", "fr"))
+        assertEquals("Bollwerk (Kanten G und H)", en("Bollwerk (edges G and H)", "de"))
+        assertEquals("Bollwerk (corsie G e H)", en("Bollwerk (edges G and H)", "it"))
+        assertEquals("Bollwerk 10 (passerelle de la galerie)", en("Bollwerk 10 (gallery footbridge)", "fr"))
+        assertEquals("Passerelle vers les voies 49/50", lv("Footbridge to platforms 49/50", "fr"))
+        assertEquals("Passerelle zu den Gleisen 49/50", lv("Footbridge to platforms 49/50", "de"))
+        assertEquals("Passerella per i binari 49/50", lv("Footbridge to platforms 49/50", "it"))
+        assertEquals("Niveau parking", lv("Parking deck", "fr"))
+        assertEquals("Bahnhofplatz (ascenseur)", en("Bahnhofplatz lift", "fr"))
+        assertEquals("AVA Bahnhof (voies 11/12)", en("AVA Bahnhof (tracks 11/12)", "fr"))
+        assertEquals("Bahnhofstrasse (sud, 30 marches)", en("Bahnhofstrasse (south, 30 steps)", "fr"))
+        assertEquals("Dorfmatt (ascenseur ouest & arrêt de bus)", en("Dorfmatt (west elevator & bus stop)", "fr"))
     }
 
     @Test fun properPrefixIsKeptAroundAGenericBracket() {

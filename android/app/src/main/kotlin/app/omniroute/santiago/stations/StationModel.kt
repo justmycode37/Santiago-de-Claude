@@ -84,14 +84,42 @@ object Station3D {
     data class Entrance(val name: String, val level: Double, val xy: XY, val node: Int, val closed: Closure? = null)
     data class Poi(val kind: String, val name: String, val level: Double, val xy: XY)
 
+    /**
+     * Something the model has measured in place: a sector sign (`mount` hang or stand, `name` its letters, "A|B"), a
+     * station clock, a ticket machine, the meeting point. `heading`: compass bearing of its face (0 = north, clockwise).
+     */
+    data class Prop(
+        val kind: String, val xy: XY, val level: Double, val ref: String? = null, val name: String? = null,
+        val mount: String? = null, val heading: Double? = null,
+    )
+
     /** An edge of the walking graph. `len`: horizontal metres; undirected unless [oneway] (then only a → b). */
     data class Edge(
         val a: Int, val b: Int, val kind: String = "walk", val len: Double? = null, val oneway: Boolean = false,
         val name: String = "", val outdoor: Boolean = false, val wheelchair: Boolean? = null,
         val incline: Double? = null, val closed: Closure? = null,
+        /** The builder made this link up (OpenStreetMap has no path there). */
+        val inferred: Boolean = false,
     )
 
     data class Graph(val nodes: List<XYL>, val edges: List<Edge>)
+
+    /** Surveyed 3D roof, canopy or building triangle mesh (`positions`: x, y, z triples in local metres; `indices`: triangle corners). */
+    data class ShellMesh(
+        val kind: String, val positions: DoubleArray, val indices: IntArray, val name: String = "",
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is ShellMesh && kind == other.kind && name == other.name &&
+                positions.contentEquals(other.positions) && indices.contentEquals(other.indices)
+
+        override fun hashCode(): Int {
+            var h = kind.hashCode()
+            h = 31 * h + name.hashCode()
+            h = 31 * h + positions.contentHashCode()
+            h = 31 * h + indices.contentHashCode()
+            return h
+        }
+    }
 
     /** A station complex: `stations3d/<key>.js`. */
     data class Model(
@@ -101,6 +129,8 @@ object Station3D {
         val connectors: List<Connector> = emptyList(), val stops: List<Stop> = emptyList(),
         val sectors: List<Sector> = emptyList(), val sectorSpans: List<SectorSpan> = emptyList(),
         val entrances: List<Entrance> = emptyList(), val pois: List<Poi> = emptyList(), val graph: Graph,
+        val props: List<Prop> = emptyList(), val shellMesh: List<ShellMesh> = emptyList(),
+        val layoutNote: String? = null,
     ) {
         private val kx: Double get() = 111_320.0 * cos(Math.toRadians(origin.y))
 
@@ -174,7 +204,7 @@ object Station3D {
             levels = parseLevels(m["levels"]),
             areas = m["areas"].list().mapNotNull { it.obj() }.map { a ->
                 Area(
-                    level = a.num("level") ?: 0.0,
+                    level = normZero(a.num("level") ?: 0.0),
                     kind = when (a.str("kind")) {
                         "platform" -> AreaKind.PLATFORM; "floor" -> AreaKind.FLOOR; "room" -> AreaKind.ROOM
                         "plaza" -> AreaKind.PLAZA; else -> AreaKind.OTHER
@@ -187,16 +217,16 @@ object Station3D {
                 )
             },
             tracks = m["tracks"].list().mapNotNull { it.obj() }.map { t ->
-                Track(t.num("level") ?: 0.0, t["line"].xys(), t.loose("ref"), t.str("kind"))
+                Track(normZero(t.num("level") ?: 0.0), t["line"].xys(), t.loose("ref"), t.str("kind"))
             },
             connectors = m["connectors"].list().mapNotNull { it.obj() }.map { c ->
                 Connector(
                     kind = c.str("kind") ?: "",
-                    line = c["line"].list().mapNotNull { p -> p.doubles().takeIf { it.size >= 2 }?.let { XYL(it[0], it[1], it.getOrElse(2) { 0.0 }) } },
+                    line = c["line"].list().mapNotNull { p -> p.doubles().takeIf { it.size >= 2 }?.let { XYL(it[0], it[1], normZero(it.getOrElse(2) { 0.0 })) } },
                     width = c.num("width") ?: 2.0,
                     oneway = c.str("oneway"),
                     xy = c["xy"].xy(),
-                    levels = c["levels"].doubles(),
+                    levels = c["levels"].doubles().map(::normZero),
                     name = c.str("name") ?: "",
                     closed = Closure.of(c["closed"]),
                 )
@@ -204,7 +234,7 @@ object Station3D {
             stops = m["stops"].list().mapNotNull { it.obj() }.map { s ->
                 Stop(
                     uic = s.loose("uic") ?: "", ref = s.loose("ref") ?: "", mode = s.str("mode") ?: "",
-                    name = s.str("name") ?: "", level = s.num("level") ?: 0.0, xy = s["xy"].xy() ?: XY.ZERO,
+                    name = s.str("name") ?: "", level = normZero(s.num("level") ?: 0.0), xy = s["xy"].xy() ?: XY.ZERO,
                     node = s.int("node") ?: -1, nodes = s["nodes"].doubles().map { it.toInt() },
                     closed = Closure.of(s["closed"]), note = s.str("note"), at = s["at"].xy(),
                 )
@@ -217,28 +247,53 @@ object Station3D {
                     s["line"].takeIf { it != null }?.xys())
             },
             entrances = m["entrances"].list().mapNotNull { it.obj() }.map { e ->
-                Entrance(e.str("name") ?: "", e.num("level") ?: 0.0, e["xy"].xy() ?: XY.ZERO, e.int("node") ?: -1, Closure.of(e["closed"]))
+                Entrance(e.str("name") ?: "", normZero(e.num("level") ?: 0.0), e["xy"].xy() ?: XY.ZERO, e.int("node") ?: -1, Closure.of(e["closed"]))
             },
             pois = m["pois"].list().mapNotNull { it.obj() }.map { p ->
-                Poi(p.str("kind") ?: "", p.str("name") ?: "", p.num("level") ?: 0.0, p["xy"].xy() ?: XY.ZERO)
+                Poi(p.str("kind") ?: "", p.str("name") ?: "", normZero(p.num("level") ?: 0.0), p["xy"].xy() ?: XY.ZERO)
             },
             graph = Graph(
-                nodes = g["nodes"].list().map { p -> p.doubles().let { if (it.size >= 2) XYL(it[0], it[1], it.getOrElse(2) { 0.0 }) else XYL(0.0, 0.0, 0.0) } },
+                nodes = g["nodes"].list().map { p -> p.doubles().let { if (it.size >= 2) XYL(it[0], it[1], normZero(it.getOrElse(2) { 0.0 })) else XYL(0.0, 0.0, 0.0) } },
                 edges = g["edges"].list().mapNotNull { it.obj() }.map { e ->
                     Edge(
                         a = e.int("a") ?: -1, b = e.int("b") ?: -1, kind = e.str("kind") ?: "walk", len = e.num("len"),
                         oneway = e.bool("oneway") ?: false, name = e.str("name") ?: "", outdoor = e.bool("outdoor") ?: false,
                         wheelchair = e.bool("wheelchair"), incline = e.num("incline"), closed = Closure.of(e["closed"]),
+                        inferred = e.bool("inferred") ?: false,
                     )
                 },
             ),
+            props = m["props"].list().mapNotNull { it.obj() }.mapNotNull { p ->
+                val xy = p["xy"].xy() ?: return@mapNotNull null
+                Prop(p.str("kind") ?: return@mapNotNull null, xy, normZero(p.num("level") ?: 0.0), p.loose("ref"), p.loose("name"), p.str("mount"), p.num("heading"))
+            },
+            shellMesh = m["shellMesh"].list().mapNotNull { it.obj() }.mapNotNull { sm ->
+                val rawPos = sm["positions"].list()
+                val pos = sm["positions"].doubles()
+                if (pos.size != rawPos.size || pos.size < 9 || pos.size % 3 != 0) return@mapNotNull null
+                val vCount = pos.size / 3
+                val rawIdxList = sm["indices"].list()
+                val rawIdx = sm["indices"].doubles()
+                if (rawIdx.size != rawIdxList.size || rawIdx.size < 3 || rawIdx.size % 3 != 0) return@mapNotNull null
+                val idx = IntArray(rawIdx.size)
+                for (i in rawIdx.indices) {
+                    val vi = rawIdx[i].toInt()
+                    if (vi < 0 || vi >= vCount || rawIdx[i] != vi.toDouble()) return@mapNotNull null
+                    idx[i] = vi
+                }
+                ShellMesh(sm.str("kind") ?: "roof", pos.toDoubleArray(), idx, sm.str("name") ?: "")
+            },
+            layoutNote = m.str("layoutNote"),
         )
     }
 
     internal fun parseLevels(v: Any?): List<Level> = v.list().mapNotNull { it.obj() }.mapNotNull { l ->
         val id = l.num("id") ?: return@mapNotNull null
-        Level(id, l.num("z") ?: 0.0, l.str("name") ?: "")
+        Level(normZero(id), l.num("z") ?: 0.0, l.str("name") ?: "")
     }.sortedBy { it.id }
+
+    /** Canonicalizes `-0.0` to `0.0` so boxed `Double` level keys compare and hash identically. */
+    internal fun normZero(d: Double): Double = if (d == 0.0) 0.0 else d
 
     private fun fmtNum(d: Double): String = if (d == Math.floor(d)) d.toLong().toString() else d.toString()
 }
