@@ -47,6 +47,55 @@ run `./gradlew :app:testDebugUnitTest --tests '*BoardWidgetLayoutTest.legacyPick
 from `android/`. Review `app/build/reports/screens/board_preview.png` before copying it to
 `app/src/main/res/drawable-xhdpi/board_preview.png`.
 
+## Reproducing the app baseline profile
+
+The app profile in `app/src/main/baseline-prof.txt` supplements the profiles supplied by
+AndroidX. The inputs come from ART on an API 37 test emulator. Regenerate them after
+substantial changes to start-up, map handling or the journey screens.
+
+1. Prepare the web and native assets with the steps above. From `android`, build a
+   capture APK with `.\gradlew.bat -I tools/profile-capture.init.gradle :app:assembleRelease -PsantiagoLocalSigning=true -PsantiagoRevision=profile -PsantiagoAbi=x86_64`.
+   Use this APK only on an isolated x86-64 test emulator. The init script keeps method
+   names readable and disables shrinking for this invocation.
+2. Install it, open the map and let the app reach idle. Save a profile after launch, one
+   after moving around Bern and opening a place pin, and one after using search, the
+   journey list, directions and the station viewer. Use the same APK for all three.
+   The following PowerShell fragment saves one stage, using the selected test emulator.
+
+```powershell
+$stage = 'startup' # then 'map', 'journey'
+$package = 'app.omniroute.santiago'
+$apk = 'app/build/outputs/apk/release/app-release.apk'
+adb -e shell cmd package dump-profiles --dump-classes-and-methods $package
+adb -e shell cmd package snapshot-profile $package
+adb -e pull "/data/misc/profman/$package.prof" "build/$stage.prof"
+& "$env:ANDROID_HOME/cmdline-tools/latest/bin/profgen.bat" dumpProfile -a $apk `
+  -p "build/$stage.prof" -o "build/$stage.txt"
+```
+
+3. Run `node tools/baseline-profile.mjs --write build/startup.txt build/map.txt build/journey.txt`.
+   The script selects measured Santiago classes and methods, merges flags and discards
+   unstable generated names. Keep the raw profile dumps in the ignored build directory.
+4. Build the regular release with `Build-LocalApk.ps1`. Inspect `assets/dexopt/baseline.prof`
+   in that APK using `profgen dumpProfile` with the release APK and its matching
+   `app/build/outputs/mapping/release/mapping.txt` passed via `-m`. Check the decoded
+   output for app classes alongside the library entries.
+
+## Timing a place tap
+
+Use a release build in a repeatable location. At Bern station, enable the toilets layer,
+keep the map still and wait for the pin to appear. Record a short Android system trace with
+input, view and frame timeline data. Tap the same visible pin three times, dismissing the
+card with system Back between taps. Avoid swipes, double taps and other touchscreen input.
+
+Run [tap-latency.sql](tap-latency.sql) in Perfetto. Check that the number of rows matches
+the taps and that each has two touchscreen events. Keep the first result separate from warm
+repeats. Compare the release handler, main frame and presentation times on the same device
+and refresh rate. The presentation column measures the next app frame after finger-up.
+An animation can produce that frame, so check the visible result with a capture too.
+Record the search category and result pin separately from the home map. Those paths open
+a list and a place sheet respectively.
+
 ## Safety
 
 - The web step regenerates `dist/`. Android assets and Gradle outputs go in the build directories.
