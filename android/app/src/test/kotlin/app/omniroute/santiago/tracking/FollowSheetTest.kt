@@ -331,6 +331,12 @@ class FollowSheetTest {
             liveAtMs = (TestTrips.T + 20) * 1000,
         )
 
+        val estimate = buildStatusSummary(state.copy(gps = false), { it }, "fr")
+        assertTrue(estimate.text.startsWith("Position estimée · Horaires en temps réel"))
+        assertFalse(estimate.text.contains("±"))
+        assertFalse(estimate.isGps)
+        assertTrue(estimate.isLive)
+
         var stopped = 0
         var recentered = 0
         var rerouted = 0

@@ -105,7 +105,7 @@ internal fun followWord(english: String, language: String, tr: (String) -> Strin
         "Then" -> when (code) { "de" -> "Dann"; "fr" -> "Ensuite"; else -> "Poi" }
         "Starts" -> when (code) { "de" -> "Beginnt"; "fr" -> "Commence"; else -> "Inizia" }
         "Live" -> when (code) { "de" -> "Live"; "fr" -> "En direct"; else -> "In tempo reale" }
-        "By the live timetable" -> when (code) { "de" -> "Nach dem Live-Fahrplan"; "fr" -> "D’après l’horaire en direct"; else -> "In base all’orario in tempo reale" }
+        "Estimated position" -> when (code) { "de" -> "Geschätzte Position"; "fr" -> "Position estimée"; else -> "Posizione stimata" }
         "Following by GPS" -> when (code) { "de" -> "Begleitung per GPS"; "fr" -> "Suivi par GPS"; else -> "Seguito tramite GPS" }
         "Using planned times" -> when (code) { "de" -> "Nach Fahrplan"; "fr" -> "D’après les horaires prévus"; else -> "In base all’orario previsto" }
         "Cancelled" -> when (code) { "de" -> "Fällt aus"; "fr" -> "Supprimé"; else -> "Soppresso" }
@@ -532,7 +532,7 @@ internal fun buildStatusSummary(
     val parts = ArrayList<String>(5)
     parts += when {
         state.gps -> followWord("Following by GPS", language, tr)
-        fresh -> followWord("By the live timetable", language, tr)
+        fresh -> followWord("Estimated position", language, tr)
         else -> followWord("Using planned times", language, tr)
     }
     if (state.gps) state.accuracyM?.let { parts += "± ${it.toInt()} m" }
@@ -540,7 +540,7 @@ internal fun buildStatusSummary(
     when {
         state.offline -> parts += tr("No connection")
         state.liveStale && state.liveAtMs != null -> parts += "${tr("Last live update")} ${FollowText.clock(state.liveAtMs)}"
-        fresh && state.liveAtMs != null -> parts += "${followWord("Live", language, tr)} ${FollowText.clock(state.liveAtMs)}"
+        fresh && state.liveAtMs != null -> parts += "${followWord("Live times", language, tr)} ${FollowText.clock(state.liveAtMs)}"
     }
     if (state.upcoming) {
         state.journey.legsList.firstOrNull()?.let { first ->

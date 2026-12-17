@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -21,6 +22,7 @@ import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.i18n.instructionText
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.ui.tr
+import app.omniroute.santiago.ui.currentTranslationSnapshot
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.Journey
@@ -606,7 +608,9 @@ private fun JourneySheetFooter(
                                     horizontalPadding = 14.dp,
                                     contentDescription = tr("AR camera"),
                                 ) {
-                                    Text("AR", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.25.sp)
+                                    Text(if (currentTranslationSnapshot().language.startsWith("fr")) "RA" else "AR",
+                                        modifier = Modifier.clearAndSetSemantics {}, fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold, letterSpacing = 0.25.sp)
                                 }
                             }
                             if (onTickets != null) {
