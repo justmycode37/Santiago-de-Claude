@@ -3,11 +3,14 @@ package app.omniroute.santiago.journeys
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.ChangeStop
+import kante.v1.Compass
 import kante.v1.JourneyAlert
 import kante.v1.OtherRide
 import kante.v1.OtherWalk
 import kante.v1.OtherWay
 import kante.v1.QuayAccess
+import kante.v1.QuaySide
+import kante.v1.SideOf
 import kante.v1.WalkDoor
 import kante.v1.WalkStep
 import kante.v1.WalkKind
@@ -241,5 +244,45 @@ class JourneyModelTest {
         assertEquals(listOf(planned, tooLate, other), sharedStops(ride.addChangeStops(other).build()))
         val same = planned.toBuilder().setWalkS(0).build()
         assertEquals(listOf(same), sharedStops(ride.clearChangeStops().addChangeStops(same).build()))
+    }
+
+    @Test fun quaySideAndArriveStepsLocalizeAcrossSwissLanguages() {
+        val streetSide = QuaySide.newBuilder()
+            .setSide(Compass.COMPASS_N)
+            .setOf(SideOf.SIDE_OF_ROAD)
+            .setStreet("Bahnhofplatz")
+            .setText("north side of Bahnhofplatz")
+            .build()
+        assertEquals("Côté nord de Bahnhofplatz", formatQuaySide(streetSide, "fr"))
+        assertEquals("Nordseite von Bahnhofplatz", formatQuaySide(streetSide, "de"))
+        assertEquals("Lato nord di Bahnhofplatz", formatQuaySide(streetSide, "it"))
+        assertEquals("North side of Bahnhofplatz", formatQuaySide(streetSide, "en"))
+
+        val tramGeneric = QuaySide.newBuilder().setText("east side of the tram tracks").build()
+        assertEquals("Côté est des voies du tram", formatQuaySide(tramGeneric, "fr"))
+        assertEquals("Ostseite der Tramgleise", formatQuaySide(tramGeneric, "de"))
+        assertEquals("Lato est dei binari del tram", formatQuaySide(tramGeneric, "it"))
+
+        val squarePlace = QuaySide.newBuilder()
+            .setSide(Compass.COMPASS_W)
+            .setOf(SideOf.SIDE_OF_TRAM_TRACK)
+            .setStreet("Bärenplatz")
+            .setText("on Bärenplatz, west side of the tram tracks")
+            .build()
+        assertEquals("Sur Bärenplatz, côté ouest des voies du tram", formatQuaySide(squarePlace, "fr"))
+        assertEquals("Auf Bärenplatz, Westseite der Tramgleise", formatQuaySide(squarePlace, "de"))
+        assertEquals("Su Bärenplatz, lato ovest dei binari del tram", formatQuaySide(squarePlace, "it"))
+
+        assertEquals(
+            "Arrivée à Voie 7, secteur A–D — Côté nord de Bahnhofplatz (niveau −1)",
+            formatArriveStepText(
+                "Arrive at platform 7, sector A–D — north side of Bahnhofplatz (level −1)",
+                "fr",
+                { mapOf("Platform" to "Voie", "Arrive at {1}" to "Arrivée à {1}", "sector" to "secteur", "Level {1}" to "Niveau {1}")[it] ?: it },
+            ),
+        )
+        assertEquals("Arrivée à l’arrêt Bern, Bahnhof", formatArriveStepText("Arrive at the stop Bern, Bahnhof", "fr"))
+        assertEquals("Arrivée à l’entrée principale", formatArriveStepText("Arrive at the main entrance", "fr"))
+        assertEquals("Ankunft beim Eingang, Neuengasse 1", formatArriveStepText("Arrive at the entrance, Neuengasse 1", "de"))
     }
 }

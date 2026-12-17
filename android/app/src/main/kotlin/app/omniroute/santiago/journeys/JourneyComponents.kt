@@ -165,7 +165,8 @@ internal fun KjLineBadge(
     val shape = RoundedCornerShape(if (large) 6.dp else 4.dp)
     val drawIcon = showIcon || label.isBlank()
     val isTrain = line.mode == Mode.MODE_RAIL || line.mode == Mode.MODE_RACK
-    val description = if (isTrain && label.any { it.isLetter() }) label else tr(modeName(line.mode)) + " " + label
+    val description = if (isTrain && label.any { it.isLetter() }) label
+        else listOf(tr(modeName(line.mode)), label).filter { it.isNotBlank() }.joinToString(" ")
     Row(
         modifier
             .widthIn(min = if (large) 36.dp else 24.dp, max = 144.dp)

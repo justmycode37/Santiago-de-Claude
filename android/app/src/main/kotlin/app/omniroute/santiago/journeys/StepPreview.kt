@@ -14,8 +14,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.i18n.instructionText
 import app.omniroute.santiago.transfers.directionsUnavailable
+import app.omniroute.santiago.ui.currentTranslationSnapshot
+import app.omniroute.santiago.ui.currentTranslator
 import app.omniroute.santiago.ui.tr
 import kante.v1.Journey
+import kante.v1.QuaySide
 import kante.v1.WalkStep
 
 /** Select the visible legs for preview without losing the raw indices used by the map. */
@@ -79,7 +82,7 @@ internal fun StepPreview(
         }
         val text = when {
             step != null -> stepLabel(step)
-            leg.hasWalk() -> leg.walk.to.name.takeIf { it.isNotBlank() }?.let { tr("Walk to") + " " + it }
+            leg.hasWalk() -> leg.walk.to.name.takeIf { it.isNotBlank() }?.let { phrase("Walk to {1}", it) }
                 ?: tr("Walking directions")
             else -> leg.ride.from.quay.stationName + " → " + leg.ride.to.quay.stationName
         }
@@ -122,6 +125,104 @@ internal fun StepPreview(
     }
 }
 
+private val arriveBaseRe = Regex("^(?:the stop (.+)|(platform|bay|pier) (.+))$", RegexOption.IGNORE_CASE)
+private val arriveLevelSuffixRe = Regex("^(.*) \\(level ([−-]?[0-9]+(?:\\.5)?)\\)$")
+private val arriveSectorSuffixRe = Regex("^(.*), sector (.+)$")
+
+internal fun formatArriveStepText(
+    english: String,
+    language: String,
+    translate: (String) -> String = { it },
+): String {
+    val code = language.lowercase().substringBefore('-').substringBefore('_')
+    if (code !in setOf("de", "fr", "it") || !english.startsWith("Arrive at ")) return english
+    if (english == "Arrive at the main entrance") {
+        return when (code) {
+            "de" -> "Ankunft beim Haupteingang"
+            "fr" -> "Arrivée à l’entrée principale"
+            else -> "Arrivo all’ingresso principale"
+        }
+    }
+    if (english == "Arrive at the entrance" || english.startsWith("Arrive at the entrance, ")) {
+        val addr = english.removePrefix("Arrive at the entrance").removePrefix(", ")
+        val head = when (code) {
+            "de" -> "Ankunft beim Eingang"
+            "fr" -> "Arrivée à l’entrée"
+            else -> "Arrivo all’ingresso"
+        }
+        return if (addr.isBlank()) head else "$head, $addr"
+    }
+    var rest = english.removePrefix("Arrive at ")
+    var level: String? = null
+    arriveLevelSuffixRe.matchEntire(rest)?.let {
+        rest = it.groupValues[1]
+        level = it.groupValues[2]
+    }
+    var sidePart: String? = null
+    val dash = rest.indexOf(" — ")
+    if (dash >= 0) {
+        sidePart = rest.substring(dash + 3)
+        rest = rest.substring(0, dash)
+    }
+    var sector: String? = null
+    arriveSectorSuffixRe.matchEntire(rest)?.let {
+        rest = it.groupValues[1]
+        sector = it.groupValues[2]
+    }
+    val baseMatch = arriveBaseRe.matchEntire(rest) ?: return english
+    val base = if (baseMatch.groupValues[1].isNotBlank()) {
+        val stopName = baseMatch.groupValues[1]
+        when (code) {
+            "de" -> "Ankunft an der Haltestelle $stopName"
+            "fr" -> "Arrivée à l’arrêt $stopName"
+            else -> "Arrivo alla fermata $stopName"
+        }
+    } else {
+        val noun = when (baseMatch.groupValues[2].lowercase()) {
+            "pier" -> translate("Pier")
+            "bay" -> translate("Bay")
+            else -> translate("Platform")
+        }
+        val label = baseMatch.groupValues[3]
+        val pattern = translate("Arrive at {1}").let {
+            if (it == "Arrive at {1}") when (code) {
+                "de" -> "Ankunft in {1}"
+                "fr" -> "Arrivée à {1}"
+                else -> "Arrivo a {1}"
+            } else it
+        }
+        pattern.replace("{1}", "$noun $label")
+    }
+    val secSuffix = sector?.let {
+        val word = translate("sector").let { w ->
+            if (w == "sector") when (code) {
+                "de" -> "Sektor"
+                "fr" -> "secteur"
+                else -> "settore"
+            } else w
+        }
+        ", $word $it"
+    }.orEmpty()
+    val sideSuffix = sidePart?.let {
+        " — " + formatQuaySide(QuaySide.newBuilder().setText(it).build(), language, translate)
+    }.orEmpty()
+    val lvlSuffix = level?.let {
+        val lvlPattern = translate("Level {1}").let { p ->
+            if (p == "Level {1}") when (code) {
+                "de" -> "Ebene {1}"
+                "fr" -> "Niveau {1}"
+                else -> "Livello {1}"
+            } else p
+        }
+        " (" + lvlPattern.replace("{1}", it).lowercase() + ")"
+    }.orEmpty()
+    return base + secSuffix + sideSuffix + lvlSuffix
+}
+
 @Composable
-internal fun stepLabel(step: WalkStep): String =
-    if (step.text.isBlank()) step.name.ifBlank { distance(step.distM) } else instructionText(step.text)
+internal fun stepLabel(step: WalkStep): String {
+    if (step.text.isBlank()) return step.name.ifBlank { distance(step.distM) }
+    val translated = instructionText(step.text)
+    if (translated != step.text) return translated
+    return formatArriveStepText(step.text, currentTranslationSnapshot().language, currentTranslator())
+}

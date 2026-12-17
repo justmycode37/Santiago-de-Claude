@@ -38,6 +38,7 @@ import app.omniroute.santiago.transfers.canViewTransfer
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.stationSection
 import app.omniroute.santiago.transfers.stationWarning
+import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertSeverity
 import kante.v1.JourneyAlert
@@ -414,7 +415,7 @@ internal fun WalkBlock(
     }.ifBlank { tr("Destination") }
 
     val isTransfer = change != null || transfer
-    val title = (if (isTransfer) tr("Change to") else tr("Walk to")) + " " + target
+    val title = if (isTransfer) tr("Change to") + " " + target else phrase("Walk to {1}", target)
     val spareUi = if (change != null && !change.missingPath) rememberTransferSpare(change, transferMarginS) else null
     val (featuresText, stepFreeTag) = walkMetaSummary(walk, stepFree, warnings.any { it.stationWarning })
     val metaLine = listOfNotNull(
@@ -621,7 +622,16 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
         else -> {
             val target = listOf(after.stationName, platformName(after, compact = true))
                 .filter { it.isNotBlank() }.joinToString(" · ")
-            tr("Change") + if (target.isBlank()) "" else " → " + target
+            if (target.isBlank()) {
+                when (currentTranslationSnapshot().language.lowercase().substringBefore('-').substringBefore('_')) {
+                    "de" -> "Umsteigen"
+                    "fr" -> "Correspondance"
+                    "it" -> "Cambio"
+                    else -> "Change"
+                }
+            } else {
+                tr("Change to") + " " + target
+            }
         }
     }
     val subMeta = listOfNotNull(

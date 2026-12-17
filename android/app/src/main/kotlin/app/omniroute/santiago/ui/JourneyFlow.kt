@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import app.omniroute.santiago.*
 import app.omniroute.santiago.board.BoardSheet
@@ -20,6 +21,7 @@ import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.stations.stationKey
 import app.omniroute.santiago.sports.SportsConnections
 import app.omniroute.santiago.storage.samePlace
+import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.*
 import kante.v1.*
 
@@ -56,6 +58,16 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
             }
         }
         Column(modifier) {
+            val context = LocalContext.current
+            val follow by Follow.state.collectAsState()
+            val plannerVisible = LocalConfiguration.current.screenWidthDp >= 700 || model.sheetFraction < .8f
+            val canOnboard = model.destination != null &&
+                model.origin == null &&
+                model.time == null &&
+                !model.arriveBy &&
+                context.hasLocation() &&
+                model.fix?.current == true &&
+                follow == null
             val ski = settings.addons["ski"] == true
             val bike = settings.addons["mtb"] == true
             val request = model.request
@@ -66,12 +78,16 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                 selected = model.active, onPage = model::page,
                 loading = model.loading, lessOutside = prefs.lessOutside, arriveBy = model.arriveBy,
                 stepFree = prefs.needsStepFree,
-                onLessOutside = { settings.update(prefs.copy(lessOutside = it)); model.route() },
-                onClose = model::closeResults, onOnboard = { model.push(Panel.Onboard) },
+                onLessOutside = if (!plannerVisible) {
+                    { settings.update(prefs.copy(lessOutside = it)); model.route() }
+                } else null,
+                onClose = model::closeResults,
+                onOnboard = if (canOnboard) {{ model.push(Panel.Onboard) }} else null,
                 from = origin, to = destination, onFilters = { model.push(Panel.Options) },
                 onCollapse = { model.collapse(); model.move(fit = true) },
                 collapsed = model.sheetFraction <= .18f, onExpand = model::expand,
-                transferMarginS = model.travelOptions?.transferMarginS ?: 0)
+                transferMarginS = model.travelOptions?.transferMarginS ?: 0,
+                onTime = if (!plannerVisible) {{ model.push(Panel.Time) }} else null)
         }
     }
 }

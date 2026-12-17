@@ -89,6 +89,7 @@ fun JourneyResults(
     onExpand: (() -> Unit)? = null,
     transferMarginS: Int = 0,
     stepFree: Boolean = false,
+    onTime: (() -> Unit)? = null,
 ) {
     val kj = kjColors()
     val shelters = rememberShelters(lessOutside)
@@ -160,6 +161,13 @@ fun JourneyResults(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!collapsed && onTime != null) {
+                        KjRoundButton(
+                            onClick = onTime,
+                            contentDescription = tr("Date and time"),
+                            icon = KIcons.Clock,
+                        )
+                    }
                     if (!collapsed && onFilters != null) {
                         KjRoundButton(
                             onClick = onFilters,
@@ -222,7 +230,7 @@ fun JourneyResults(
                 .fillMaxWidth()
                 .weight(1f, fill = false)
                 .listWhenExpanded(collapsed),
-            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 0.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (onLessOutside != null) {
@@ -364,9 +372,9 @@ private fun ResultsTabButton(
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = tint)
             Text(
@@ -376,6 +384,7 @@ private fun ResultsTabButton(
                 lineHeight = 18.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (indicatorAlpha > 0f) {
@@ -589,6 +598,7 @@ internal fun dayLabel(day: LocalDate, today: LocalDate): String {
     return when (day) {
         today -> tr("Today")
         today.plusDays(1) -> tr("Tomorrow")
+        today.minusDays(1) -> tr("Yesterday")
         else -> day.format(
             DateTimeFormatter.ofPattern(
                 if (day.year == today.year) "EEE d MMM" else "EEE d MMM yyyy",

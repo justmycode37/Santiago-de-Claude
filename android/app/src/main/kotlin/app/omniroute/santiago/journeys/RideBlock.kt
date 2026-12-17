@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.omniroute.santiago.ui.currentTranslationSnapshot
+import app.omniroute.santiago.ui.currentTranslator
 import app.omniroute.santiago.ui.tr
 import kante.v1.*
 import kotlin.math.roundToInt
@@ -402,7 +404,7 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
     val kj = kjColors()
     val call = leg.from
     val quay = call.quay
-    val sideText = quay.side.text.takeIf { it.isNotBlank() }?.let { tr(it) }.orEmpty()
+    val sideText = if (quay.hasSide()) quaySideText(quay.side) else ""
     val sectors = quay.sectors.trim()
     val singleSector = sectors.count { it.isLetterOrDigit() } == 1
     val sectorText = if (sectors.isNotEmpty()) {
@@ -486,7 +488,7 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (direction.bearing != null) {
-                            val dirDesc = phrase("Leaves towards the {1}", tr(compassName(direction.bearing)))
+                            val dirDesc = tr("Leaves towards the " + compassName(direction.bearing))
                             Box(
                                 modifier = Modifier
                                     .size(20.dp)
@@ -750,7 +752,121 @@ internal fun RideLeg.boardingDirection(): BoardingDirection? {
 }
 
 private val compass = listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
+private val compassDe = listOf("Nord", "Nordost", "Ost", "Südost", "Süd", "Südwest", "West", "Nordwest")
+private val compassFr = listOf("nord", "nord-est", "est", "sud-est", "sud", "sud-ouest", "ouest", "nord-ouest")
+private val compassIt = listOf("nord", "nord-est", "est", "sud-est", "sud", "sud-ovest", "ovest", "nord-ovest")
+private val sideTextPattern = Regex(
+    "^(?:on (.+?), )?(north|north-east|east|south-east|south|south-west|west|north-west) side of (.+)$",
+    RegexOption.IGNORE_CASE,
+)
+
 internal fun compassName(degrees: Float) = compass[(degrees / 45f).roundToInt().mod(8)]
+
+private fun compassIndexOf(c: Compass): Int? = when (c) {
+    Compass.COMPASS_N -> 0
+    Compass.COMPASS_NE -> 1
+    Compass.COMPASS_E -> 2
+    Compass.COMPASS_SE -> 3
+    Compass.COMPASS_S -> 4
+    Compass.COMPASS_SW -> 5
+    Compass.COMPASS_W -> 6
+    Compass.COMPASS_NW -> 7
+    else -> null
+}
+
+/** Localizes Kante's boarding side phrase (`"north side of Bahnhofplatz"`, `"on Bärenplatz, west side of the road"`)
+ *  for Swiss German, French and Italian without changing raw street or place names. */
+internal fun formatQuaySide(
+    side: QuaySide,
+    language: String,
+    fallbackTranslate: (String) -> String = { it },
+): String {
+    val raw = side.text.trim()
+    val match = raw.takeIf { it.isNotEmpty() }?.let { sideTextPattern.matchEntire(it) }
+    val compassIdx = compassIndexOf(side.side) ?: match?.groupValues?.get(2)?.lowercase()?.let { compass.indexOf(it) }?.takeIf { it >= 0 }
+    if (compassIdx == null) {
+        if (raw.isEmpty()) return ""
+        return fallbackTranslate(raw).replaceFirstChar { it.uppercase() }
+    }
+    val onPlace = match?.groupValues?.get(1)?.isNotBlank() == true
+    val rawTarget = match?.groupValues?.get(3)?.trim().orEmpty()
+    val resolvedOf = when (side.of) {
+        SideOf.SIDE_OF_ROAD, SideOf.SIDE_OF_TRAM_TRACK, SideOf.SIDE_OF_RAIL_TRACK -> side.of
+        else -> when (rawTarget.lowercase()) {
+            "the tram tracks" -> SideOf.SIDE_OF_TRAM_TRACK
+            "the tracks" -> SideOf.SIDE_OF_RAIL_TRACK
+            else -> SideOf.SIDE_OF_ROAD
+        }
+    }
+    val isGeneric = rawTarget.lowercase() in setOf("the road", "the tram tracks", "the tracks") ||
+        (side.street.isBlank() && rawTarget.isBlank())
+    val placeOrStreet = when {
+        onPlace -> side.street.ifBlank { match?.groupValues?.get(1).orEmpty() }.trim()
+        !isGeneric -> side.street.ifBlank { rawTarget }.trim()
+        else -> ""
+    }
+    val code = language.lowercase().substringBefore('-').substringBefore('_')
+    return when (code) {
+        "fr" -> {
+            val generic = when (resolvedOf) {
+                SideOf.SIDE_OF_TRAM_TRACK -> "des voies du tram"
+                SideOf.SIDE_OF_RAIL_TRACK -> "des voies"
+                else -> "de la route"
+            }
+            when {
+                onPlace && placeOrStreet.isNotBlank() -> "Sur $placeOrStreet, côté ${compassFr[compassIdx]} $generic"
+                placeOrStreet.isNotBlank() -> "Côté ${compassFr[compassIdx]} de $placeOrStreet"
+                else -> "Côté ${compassFr[compassIdx]} $generic"
+            }
+        }
+        "de" -> {
+            val generic = when (resolvedOf) {
+                SideOf.SIDE_OF_TRAM_TRACK -> "der Tramgleise"
+                SideOf.SIDE_OF_RAIL_TRACK -> "der Gleise"
+                else -> "der Strasse"
+            }
+            when {
+                onPlace && placeOrStreet.isNotBlank() -> "Auf $placeOrStreet, ${compassDe[compassIdx]}seite $generic"
+                placeOrStreet.isNotBlank() -> "${compassDe[compassIdx]}seite von $placeOrStreet"
+                else -> "${compassDe[compassIdx]}seite $generic"
+            }
+        }
+        "it" -> {
+            val generic = when (resolvedOf) {
+                SideOf.SIDE_OF_TRAM_TRACK -> "dei binari del tram"
+                SideOf.SIDE_OF_RAIL_TRACK -> "dei binari"
+                else -> "della strada"
+            }
+            when {
+                onPlace && placeOrStreet.isNotBlank() -> "Su $placeOrStreet, lato ${compassIt[compassIdx]} $generic"
+                placeOrStreet.isNotBlank() -> "Lato ${compassIt[compassIdx]} di $placeOrStreet"
+                else -> "Lato ${compassIt[compassIdx]} $generic"
+            }
+        }
+        "en" -> {
+            if (raw.isNotEmpty()) raw.replaceFirstChar { it.uppercase() }
+            else {
+                val generic = when (resolvedOf) {
+                    SideOf.SIDE_OF_TRAM_TRACK -> "the tram tracks"
+                    SideOf.SIDE_OF_RAIL_TRACK -> "the tracks"
+                    else -> "the road"
+                }
+                when {
+                    onPlace && placeOrStreet.isNotBlank() -> "On $placeOrStreet, ${compass[compassIdx]} side of $generic"
+                    placeOrStreet.isNotBlank() -> "${compass[compassIdx].replaceFirstChar { it.uppercase() }} side of $placeOrStreet"
+                    else -> "${compass[compassIdx].replaceFirstChar { it.uppercase() }} side of $generic"
+                }
+            }
+        }
+        else -> (if (raw.isNotEmpty()) fallbackTranslate(raw) else "").replaceFirstChar { it.uppercase() }
+    }
+}
+
+@Composable
+internal fun quaySideText(side: QuaySide): String {
+    val language = currentTranslationSnapshot().language
+    return formatQuaySide(side, language, currentTranslator())
+}
 
 private fun RideLeg.changesLineFrom(previous: RideLeg) =
     lineLabel(line) != lineLabel(previous.line) || headsign != previous.headsign
@@ -844,16 +960,17 @@ private fun RideSection(
     } else {
         val seconds = if (start != null && end != null) maxOf(0, end - start) else 0
         val mins = (seconds / 60.0).roundToInt()
+        val unit = if (stopCount == 1) "stop" else "stops"
         when {
-            mins in 1..59 -> phrase("{1} stops · {2} min", stopCount, mins)
-            mins >= 60 && mins % 60 == 0 -> phrase("{1} stops · {2} h", stopCount, mins / 60)
+            mins in 1..59 -> phrase("{1} $unit · {2} min", stopCount, mins)
+            mins >= 60 && mins % 60 == 0 -> phrase("{1} $unit · {2} h", stopCount, mins / 60)
             mins >= 60 -> phrase(
-                "{1} stops · {2} h {3} min",
+                "{1} $unit · {2} h {3} min",
                 stopCount,
                 mins / 60,
                 (mins % 60).toString().padStart(2, '0'),
             )
-            else -> "$stopCount " + tr("stops") + " · " + length
+            else -> "$stopCount " + tr(unit) + " · " + length
         }
     }
 

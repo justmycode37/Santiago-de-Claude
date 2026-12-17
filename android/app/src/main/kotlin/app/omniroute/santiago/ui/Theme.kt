@@ -159,7 +159,12 @@ private val SantiagoTypography = Typography(
 private class ComposeTranslationSession(
     val snapshot: TranslationSnapshot,
     val fallbackLookup: (String) -> String,
-)
+) : (String) -> String {
+    override fun invoke(english: String): String {
+        if (english.isEmpty() || snapshot.language == "en") return english
+        return TranslateRules.resolveTranslation(english, snapshot.words) ?: fallbackLookup(english)
+    }
+}
 
 private val DefaultTranslationSession = ComposeTranslationSession(
     snapshot = TranslationSnapshot(),
@@ -172,13 +177,10 @@ private val LocalTranslationSession = compositionLocalOf { DefaultTranslationSes
 internal fun currentTranslationSnapshot(): TranslationSnapshot = LocalTranslationSession.current.snapshot
 
 @Composable
-fun tr(english: String): String {
-    if (english.isEmpty()) return english
-    val session = LocalTranslationSession.current
-    if (session.snapshot.language == "en") return english
-    TranslateRules.resolveTranslation(english, session.snapshot.words)?.let { return it }
-    return session.fallbackLookup(english)
-}
+internal fun currentTranslator(): (String) -> String = LocalTranslationSession.current
+
+@Composable
+fun tr(english: String): String = LocalTranslationSession.current(english)
 
 @Composable
 fun SantiagoTheme(

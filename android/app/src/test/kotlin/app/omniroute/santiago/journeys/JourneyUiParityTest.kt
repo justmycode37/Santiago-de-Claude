@@ -1,5 +1,7 @@
 package app.omniroute.santiago.journeys
 
+import android.Manifest
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,12 +23,28 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import app.omniroute.santiago.Panel
+import app.omniroute.santiago.Planner
+import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.system.Fix
+import app.omniroute.santiago.ui.ResultsScreen
 import app.omniroute.santiago.ui.SantiagoTheme
 import kante.v1.ChangeStop
+import kante.v1.Compass
 import kante.v1.Journey
+import kante.v1.Leg
 import kante.v1.Mode
 import kante.v1.OtherRide
 import kante.v1.OtherWay
+import kante.v1.Place
+import kante.v1.PlaceKind
+import kante.v1.Quay
+import kante.v1.QuaySide
+import kante.v1.RideLeg
+import kante.v1.SideOf
+import kante.v1.StopCall
 import kante.v1.WalkKind
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
@@ -42,9 +60,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
@@ -271,5 +291,192 @@ class JourneyUiParityTest {
         ui.onNodeWithText("Start").assertIsDisplayed()
         ui.onNodeWithText("Bärenplatz").assertIsDisplayed()
         ui.onNodeWithText("Planned").assertIsDisplayed()
+    }
+
+    private fun awaitFrenchDictionary() {
+        val engine = AppLocalization.engine(host.get())
+        ui.waitUntil(5_000) {
+            val snap = engine.state.value
+            snap.language == "fr" && !snap.loading
+        }
+        ui.waitForIdle()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h892dp-mdpi")
+    fun resultsScreenGatingInFrenchHidesDuplicateOutsideAndOnboardWhenManualAndNoLocation() {
+        val activity = host.get()
+        val bern = Place.newBuilder().setId("st:bern").setName("Bern")
+            .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(46.9487, 7.4392)).build()
+        val zurich = Place.newBuilder().setId("st:zh").setName("Zürich HB")
+            .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(47.3782, 8.5402)).build()
+        val leg = ride("ic1", 300, 3900) {
+            setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
+            setHeadsign("St. Gallen")
+            setFrom(testCall("Bern", 1, dep = 300))
+            setTo(testCall("Zürich HB", 4, arr = 3900))
+        }
+        val first = trip("trip-1", leg)
+        val model = Planner(activity.application).apply {
+            ready = true
+            origin = bern
+            destination = zurich
+            plannedFrom = bern
+            plannedTo = zurich
+            plan = offer(first)
+            active = first
+            sheetFraction = 0.52f
+        }
+
+        activity.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme(language = "fr", dark = false) {
+                    ResultsScreen(model = model, modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+        awaitFrenchDictionary()
+
+        // Half sheet at 411dp with manual origin and no location: planner already shows Less outside and time
+        ui.onNodeWithText("Moins dehors").assertDoesNotExist()
+        ui.onNodeWithText("Déjà à bord?").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Date et heure").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Mode de déplacement").assertIsDisplayed()
+
+        // Full sheet at 411dp hides the planner bar, so sheet restores Less outside and Date and time access
+        ui.runOnIdle { model.sheetFraction = 0.97f }
+        ui.waitForIdle()
+        ui.onNodeWithText("Moins dehors").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Date et heure").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Mode de déplacement").assertIsDisplayed()
+        ui.onNodeWithText("Déjà à bord?").assertDoesNotExist()
+
+        // Clearing origin and supplying current location unlocks Already on board?
+        Shadows.shadowOf(activity.application).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        ui.runOnIdle {
+            model.origin = null
+            model.fix = Fix(coord(46.9487, 7.4392), 10f, SystemClock.elapsedRealtime(), null, null)
+        }
+        ui.waitForIdle()
+        ui.onNodeWithText("Déjà à bord?").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Date et heure").performClick()
+        ui.runOnIdle { assertEquals(Panel.Time, model.panel) }
+    }
+
+    @Test
+    fun frenchResultsDelaySpeechTimeButtonAndYesterdayDateHeader() {
+        val yesterdayDep = Instant.ofEpochSecond(EngineClock.nowS().toLong())
+            .atZone(swissZone).toLocalDate().minusDays(1)
+            .atTime(10, 0).atZone(swissZone).toEpochSecond().toInt()
+        val lateFrom = StopCall.newBuilder()
+            .setQuay(
+                Quay.newBuilder().setStationName("Bern").setStationId("st:bern").setId("bern:7").setLabel("7"),
+            )
+            .setSeq(1)
+            .setAimedDep(yesterdayDep)
+            .setDep(yesterdayDep + 60)
+            .setLive(true)
+            .build()
+        val lateRide = Leg.newBuilder().setRide(
+            RideLeg.newBuilder()
+                .setTripId("ic-late")
+                .setServiceDate("20261216")
+                .setLine(testLine(Mode.MODE_RAIL, "IC", "1", "SBB"))
+                .setHeadsign("Zürich HB")
+                .setFrom(lateFrom)
+                .setTo(
+                    StopCall.newBuilder()
+                        .setQuay(Quay.newBuilder().setStationName("Zürich HB").setStationId("st:zh").setId("zh:12").setLabel("12"))
+                        .setSeq(2)
+                        .setAimedArr(yesterdayDep + 3600)
+                        .setArr(yesterdayDep + 3600),
+                ),
+        ).build()
+        // Past services show "Left … ago" only. Pair yesterday's service with
+        // a live departure so the assertions exercise both states.
+        val yesterdayTrip = trip("yesterday", lateRide)
+        val dep = EngineClock.nowS().toInt() + 300
+        val upcoming = lateRide.ride.toBuilder().setTripId("ic-current")
+            .setFrom(lateFrom.toBuilder().setAimedDep(dep).setDep(dep + 60))
+            .setTo(lateRide.ride.to.toBuilder().setAimedArr(dep + 3600).setArr(dep + 3600))
+        val lateTrip = trip("late-1", Leg.newBuilder().setRide(upcoming).build())
+        var timeClicked = false
+
+        host.get().setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme(language = "fr", dark = false) {
+                    JourneyResults(
+                        plan = offer(yesterdayTrip, lateTrip),
+                        onSelect = {},
+                        onTime = { timeClicked = true },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        awaitFrenchDictionary()
+
+        ui.onNodeWithContentDescription("1 minute de retard").assertExists()
+        ui.onNodeWithContentDescription("1 minute late").assertDoesNotExist()
+        ui.onNodeWithText("Hier").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Date et heure").performClick()
+        assertTrue(timeClicked)
+    }
+
+    @Test
+    fun frenchDetailsSideTextDirectionAndCrossStationTransfer() {
+        val tramRide = ride("t9", 300, 900) {
+            setLine(testLine(Mode.MODE_TRAM, "T", "9", "BERNMOBIL"))
+            setHeadsign("Wabern")
+            setTowards("Hirschengraben")
+            setBearing(90f)
+            setFrom(
+                testCall("Bern", 1, dep = 300).toBuilder().apply {
+                    setQuay(
+                        quay.toBuilder().setLabel("B").setSide(
+                            QuaySide.newBuilder()
+                                .setSide(Compass.COMPASS_E)
+                                .setOf(SideOf.SIDE_OF_TRAM_TRACK)
+                                .setStreet("Bahnhofplatz")
+                                .setText("east side of Bahnhofplatz"),
+                        ),
+                    )
+                },
+            )
+            setTo(testCall("Zytglogge", 3, arr = 900))
+        }
+        val crossTransfer = trip(
+            "detail-fr",
+            tramRide,
+            walk(900, 0),
+            ride("s3", 1200, 1800) {
+                setLine(testLine(Mode.MODE_BUS, "B", "12", "VBZ"))
+                setHeadsign("Länggasse")
+                setFrom(
+                    testCall("Bern, Zytglogge", 1, dep = 1200).toBuilder().apply {
+                        setQuay(quay.toBuilder().setLabel("A"))
+                    },
+                )
+                setTo(testCall("Länggasse", 4, arr = 1800))
+            },
+        )
+
+        host.get().setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme(language = "fr", dark = false) {
+                    JourneyDetails(
+                        journey = crossTransfer,
+                        onBack = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        awaitFrenchDictionary()
+
+        ui.onNodeWithText("Côté est de Bahnhofplatz").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Part vers l’est").assertExists()
+        ui.onNodeWithText("Correspondance pour", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Modifier →", substring = true).assertDoesNotExist()
     }
 }
