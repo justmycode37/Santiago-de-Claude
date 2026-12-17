@@ -84,6 +84,10 @@ internal class MapSurface(
     private var buildingVersion = -1
     private val markers = MapMarkers(context, scope, allowMeshes)
     private val communityLayer = PlaceMarkers(context, scope)
+    private val searchLayer = SearchPinsView(context, scope)
+    private var searchQuery: List<Place>? = null
+    private var searchSelection: Place? = null
+    private var searchLanguage = ""
     private var shownCommunity = emptyList<Place>()
     private var communityLanguage = "en"
     private val stations = if (allowMeshes) {
@@ -141,6 +145,7 @@ internal class MapSurface(
         if (stations != null) addView(stations, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(communityLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(markers, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(searchLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         mapView.onCreate(null)
         mapView.addOnDidFailLoadingMapListener {
             if (installing && !released) {
@@ -205,6 +210,21 @@ internal class MapSurface(
             if (shownCommunity.isNotEmpty() && surface != null) communityLayer.onCamera(surface)
         }
         communityLayer.dark = data.theme == BaseMap.NIGHT
+        if (data.searchPins) {
+            searchLayer.reducedMotion = data.reducedMotion
+            if (returning || searchQuery !== data.places || searchSelection != data.selectedPlace ||
+                searchLanguage != data.language || searchLayer.dark != data.dark || searchLayer.satellite != data.satellite) {
+                searchQuery = data.places
+                searchSelection = data.selectedPlace
+                searchLanguage = data.language
+                searchLayer.setPlaces(data.places, data.selectedPlace, data.language, data.dark, data.satellite)
+                if (surface != null) searchLayer.onCamera(surface)
+            }
+        } else if (searchQuery != null) {
+            searchQuery = null
+            searchSelection = null
+            searchLayer.setPlaces(emptyList())
+        }
         markers.bind(data)
         city?.bind(data.buildings, data.theme, saver = !allowDem || data.overlay?.focus != null)
         if (stations?.bind(data) == true && surface != null && started) {
@@ -222,6 +242,7 @@ internal class MapSurface(
         map = controller
         markers.map = controller
         if (shownCommunity.isNotEmpty()) communityLayer.onCamera(controller)
+        if (searchQuery != null) searchLayer.onCamera(controller)
         city?.map = controller
         stations?.map = controller
         controller.setLatLngBoundsForCameraTarget(LatLngBounds.from(48.6, 12.2, 44.9, 4.5))
@@ -253,6 +274,7 @@ internal class MapSurface(
             if (!released) {
                 positionPopup(controller)
                 if (shownCommunity.isNotEmpty()) communityLayer.onCamera(controller)
+                if (searchQuery != null) searchLayer.onCamera(controller)
                 city?.onCameraMove()
                 markers.invalidate()
                 stations?.invalidate()
@@ -495,10 +517,10 @@ internal class MapSurface(
     private fun refreshGeometry(data: MapFrame) {
         refreshRoute()
         val trails = data.trails
-        val places = data.places
+        val places = if (data.searchPins) emptyList() else data.places
         // A popup is anchored above the existing symbol. There is no reason to remove,
         // reserialize and re-upload hundreds of unrelated features on every open/close.
-        val selected = data.selectedPlace?.takeUnless(::isCommunityPin)
+        val selected = if (data.searchPins) null else data.selectedPlace?.takeUnless(::isCommunityPin)
         val platform = data.platform
         shape(TRAILS, trails, trails.isEmpty()) { trailShapes(trails) }
         shape(PLACES, Triple(places, selected, data.language), places.isEmpty() && selected == null) {
@@ -665,6 +687,7 @@ internal class MapSurface(
         val center = position.target ?: return
         positionPopup(controller, dismissOutside = true)
         if (shownCommunity.isNotEmpty()) communityLayer.onCamera(controller)
+        if (searchQuery != null) searchLayer.onCamera(controller)
         camera.save(position)
         markers.invalidate()
         stations?.invalidate()
@@ -702,6 +725,9 @@ internal class MapSurface(
     }
 
     private fun selectFeature(controller: MapLibreMap, at: PointF): Boolean {
+        // The result layer is painted over vehicles. It already knows every
+        // visible icon and label, including their exact collision placement.
+        if (frame.searchPins && searchLayer.select(at.x, at.y, 8 * dp, ::showPin)) return true
         // A visible vehicle wins under the finger. Its invisible touch margin must
         // never steal a tap on a stop or a place just beside the track.
         if (markers.select(at, exact = true)) return true
@@ -870,6 +896,8 @@ internal class MapSurface(
         if (!released) {
             if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_CANCEL) tapMiss.clear()
             if (vehicleCamera.active || frame.explorer?.active == true) vehicleCamera.touch(ev)
+            if (frame.searchPins) searchLayer.onTouchFeedback(ev)
+            if (shownCommunity.isNotEmpty()) communityLayer.onTouchFeedback(ev)
             handledFeature = false
             tiltDetector.onTouchEvent(ev)
             if (handledFeature) {
@@ -937,6 +965,7 @@ internal class MapSurface(
             city?.trim()
             markers.trimMeshes()
             communityLayer.onLowMemory()
+            searchLayer.onLowMemory()
             tunnels?.clear()
             mapView.onLowMemory()
         }
@@ -978,6 +1007,9 @@ internal class MapSurface(
         stopMap()
         markers.map = null
         communityLayer.release()
+        searchLayer.release()
+        searchQuery = null
+        searchSelection = null
         shownCommunity = emptyList()
         city?.release()
         stations?.map = null

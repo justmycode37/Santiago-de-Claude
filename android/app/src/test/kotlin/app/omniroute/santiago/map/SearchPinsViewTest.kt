@@ -1,0 +1,484 @@
+package app.omniroute.santiago.map
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.MotionEvent
+import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.community.PlaceCatalog
+import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.search.SearchGlyphs
+import kante.v1.Mode
+import kante.v1.Place
+import kante.v1.PlaceKind
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.maplibre.android.maps.MapLibreMap
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.coroutines.CoroutineContext
+
+/**
+ * Pure JVM rules tests — zero Android runtime, zero Robolectric and zero I/O dependencies.
+ */
+class SearchPinsRulesTest {
+
+    private fun placeLayout(
+        vararg points: Float,
+        selectedIndex: Int = -1,
+        width: Int = 1000,
+        height: Int = 1000,
+        labelW: FloatArray? = null,
+        labelH: FloatArray? = null,
+        tilt: Double = 0.0,
+        density: Float = 1f,
+    ): SearchPinsPlacement {
+        val n = points.size / 2
+        val px = DoubleArray(points.size) { i -> points[i].toDouble() }
+        val w = labelW ?: FloatArray(n)
+        val h = labelH ?: FloatArray(n)
+        return SearchPinsPlacement().also {
+            it.place(
+                n = n,
+                px = px,
+                labelW = w,
+                labelH = h,
+                selectedIndex = selectedIndex,
+                tilt = tilt,
+                focusY = height * 0.5f,
+                width = width,
+                height = height,
+                density = density,
+            )
+        }
+    }
+
+    @Test
+    fun metricsAndThemeTokensMatchWebPlacePinSpec() {
+        assertEquals(28f, SearchPinsMetrics.DISC_DP, 0f)
+        assertEquals(11.5f, SearchPinsMetrics.TITLE_SIZE_DP, 0f)
+        assertEquals(120f, SearchPinsMetrics.TITLE_MAX_WIDTH_DP, 0f)
+        assertEquals(1.25f, SearchPinsMetrics.SELECTED_SCALE, 0f)
+        assertEquals(0.9f, SearchPinsMetrics.PRESSED_SCALE, 0f)
+
+        val light = searchPinsThemeColors(dark = false, satellite = false)
+        assertEquals(0xFFFFFFFF.toInt(), light.discBorderArgb)
+        assertEquals(0xFF1C1C1E.toInt(), light.labelInkArgb)
+        assertEquals(0xFFFFFFFF.toInt(), light.labelHaloArgb)
+
+        val dark = searchPinsThemeColors(dark = true, satellite = false)
+        assertEquals(0xFF1C1C1E.toInt(), dark.discBorderArgb)
+        assertEquals(0xFFFFFFFF.toInt(), dark.labelInkArgb)
+        assertEquals(0xFF000000.toInt(), dark.labelHaloArgb)
+
+        val lightSatellite = searchPinsThemeColors(dark = false, satellite = true)
+        assertEquals(0xFFFFFFFF.toInt(), lightSatellite.discBorderArgb)
+        assertEquals(0xFFFFFFFF.toInt(), lightSatellite.labelInkArgb)
+        assertEquals(0xFF000000.toInt(), lightSatellite.labelHaloArgb)
+
+        val darkSatellite = searchPinsThemeColors(dark = true, satellite = true)
+        assertEquals(0xFF1C1C1E.toInt(), darkSatellite.discBorderArgb)
+        assertEquals(0xFFFFFFFF.toInt(), darkSatellite.labelInkArgb)
+        assertEquals(0xFF000000.toInt(), darkSatellite.labelHaloArgb)
+
+        assertEquals(1f, SearchPinsMetrics.perspective(500f, 500f, 1000, 0.0), 0f)
+        assertTrue(SearchPinsMetrics.perspective(900f, 500f, 1000, 60.0) > 1f)
+        assertTrue(SearchPinsMetrics.perspective(100f, 500f, 1000, 60.0) < 1f)
+    }
+
+    @Test
+    fun badgesMatchNativeSearchPaletteAndLiftNavyInDarkMode() {
+        val toilet = Place.newBuilder()
+            .setId("poi:1").setName("Toilets").setCategory("Toilets").setIcon("toilets")
+            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        val lightToilet = searchPinBadge(toilet, dark = false)
+        val darkToilet = searchPinBadge(toilet, dark = true)
+        assertEquals(0xFF344D77L, lightToilet.fill)
+        assertEquals(0xFF4A6AA3L, darkToilet.fill)
+        assertEquals(SearchGlyphs.TOILET, lightToilet.path)
+        assertNotEquals(
+            searchPinSpriteKey(lightToilet, dark = false),
+            searchPinSpriteKey(darkToilet, dark = true),
+        )
+
+        val bundledWc = Place.newBuilder()
+            .setId("pl:toilets:7440000:46950000").setName("Public toilet").setCategory("Public toilet")
+            .setIcon("wc").setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        assertEquals(PlaceCatalog.glyphs.getValue("wc"), searchPinBadge(bundledWc, dark = false).path)
+
+        val cafe = Place.newBuilder()
+            .setId("poi:2").setName("Adriano's").setCategory("Café").setIcon("cafe")
+            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        val cafeBadge = searchPinBadge(cafe, dark = false)
+        assertEquals(0xFFFF7241L, cafeBadge.fill)
+        assertEquals(SearchGlyphs.CAFE, cafeBadge.path)
+
+        val tramStop = Place.newBuilder()
+            .setId("st:8507000").setName("Bern").setKind(PlaceKind.PLACE_KIND_STATION)
+            .addModes(Mode.MODE_TRAM).setPos(coord(46.95, 7.44)).build()
+        assertEquals(SearchGlyphs.TRAM, searchPinBadge(tramStop, dark = false).path)
+    }
+
+    @Test
+    fun titlesLocalizeUnnamedFallbackKindsWithoutAlteringProperNamesAndStaySingleLine() {
+        val unnamedWc = Place.newBuilder()
+            .setId("poi:wc1").setName("Toilets").setCategory("Toilets").setIcon("toilets")
+            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        assertEquals("Toilettes", searchPinTitle(unnamedWc, "fr"))
+        assertEquals("Toiletten", searchPinTitle(unnamedWc, "de-CH"))
+        assertEquals("Servizi igienici", searchPinTitle(unnamedWc, "it"))
+        assertEquals("Toilets", searchPinTitle(unnamedWc, "en"))
+
+        val operatorWc = Place.newBuilder()
+            .setId("poi:wc2").setName("Toilets (Stadt Bern)").setCategory("Toilets").setIcon("toilets")
+            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        assertEquals("Toilettes (Stadt Bern)", searchPinTitle(operatorWc, "fr"))
+
+        val bareIconWc = Place.newBuilder()
+            .setId("poi:wc3").setName("Toilets").setIcon("toilets")
+            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        assertEquals("Toilettes", searchPinTitle(bareIconWc, "fr"))
+
+        val parkRestaurant = Place.newBuilder()
+            .setId("poi:r1").setName("Park").setCategory("Restaurant").setIcon("restaurant")
+            .setDetail("Restaurant · Seestrasse 2").setKind(PlaceKind.PLACE_KIND_POI)
+            .setPos(coord(46.95, 7.44)).build()
+        assertEquals("Park", searchPinTitle(parkRestaurant, "fr"))
+
+        val multiline = Place.newBuilder()
+            .setId("poi:n1").setName("  Nette\n\tToilette   Bern  ").setCategory("Toilets")
+            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        assertEquals("Nette Toilette Bern", searchPinTitle(multiline, "fr"))
+    }
+
+    @Test
+    fun overlappingIconsDeclutterByEarlierIndexAndYieldToSelectedItem() {
+        // Probe 11 case: pins 1 and 4 are ~8 px apart, pin 3 is 38 px below.
+        val unselected = placeLayout(500f, 300f, 508f, 303f, 500f, 338f)
+        assertTrue(unselected.visible[0])
+        assertFalse(unselected.placed[1])
+        assertTrue(unselected.visible[2])
+        assertEquals(0, unselected.hit(508f, 303f, 0f))
+
+        // Selecting overlapping pin #1 flips priority: #1 pops to 1.25x on top and suppresses #0.
+        val withSecondSelected = placeLayout(
+            500f, 300f, 508f, 303f, 500f, 338f,
+            selectedIndex = 1,
+        )
+        assertFalse(withSecondSelected.placed[0])
+        assertTrue(withSecondSelected.visible[1])
+        assertTrue(withSecondSelected.visible[2])
+        assertEquals(1, withSecondSelected.hit(504f, 302f, 0f))
+        assertEquals(1, withSecondSelected.drawOrder[withSecondSelected.drawCount - 1])
+    }
+
+    @Test
+    fun wideLabelsNeverHideNearbyIconsAndCollidingLabelsDeclutterCleanly() {
+        val w = floatArrayOf(115f, 95f)
+        val h = floatArrayOf(14f, 14f)
+        // Pin 1 sits 30 px directly below Pin 0: Pin 0's bottom label (y=316..330) would draw over
+        // Pin 1's 28px disc (y=316..344). Both discs stay visible & tappable; Pin 0's label drops!
+        val vertical = placeLayout(500f, 300f, 500f, 330f, labelW = w, labelH = h)
+        assertTrue(vertical.visible[0])
+        assertTrue(vertical.visible[1])
+        assertFalse(vertical.labeled[0])
+        assertTrue(vertical.labeled[1])
+        assertEquals(0, vertical.hit(500f, 300f, 0f))
+        assertEquals(1, vertical.hit(500f, 330f, 0f))
+
+        // Side-by-side nearby pins (40 px apart horizontally) with wide 100 px labels:
+        // both discs show and remain tappable; earlier pin keeps its label, later label yields.
+        val sideBySide = placeLayout(480f, 400f, 520f, 400f, labelW = floatArrayOf(100f, 100f), labelH = h)
+        assertTrue(sideBySide.visible[0])
+        assertTrue(sideBySide.visible[1])
+        assertTrue(sideBySide.labeled[0])
+        assertFalse(sideBySide.labeled[1])
+    }
+
+    @Test
+    fun nearbyPinsStayTappableWhileTiesFavorSelectedThenEarlierItems() {
+        // Two nearby pins 26 px apart (centres at 500 and 526, disc radius 14 px).
+        val p = placeLayout(500f, 500f, 526f, 500f)
+        assertTrue(p.visible[0] && p.visible[1])
+        // Direct tap on Pin 1 wins even with large padding that also covers Pin 0.
+        assertEquals(1, p.hit(524f, 500f, 18f))
+        assertEquals(0, p.hit(502f, 500f, 18f))
+        // Equidistant tie (x = 513) favors earlier item (0).
+        assertEquals(0, p.hit(513f, 500f, 12f))
+
+        // When Pin 1 is selected (1.25x radius = 17.5 px), Pin 0 at 26 px stays visible & tappable!
+        val sel = placeLayout(500f, 500f, 526f, 500f, selectedIndex = 1)
+        assertTrue(sel.visible[0] && sel.visible[1])
+        // Direct tap inside Pin 1's 1.25x disc (526 - 17.5 = 508.5..543.5) hits selected Pin 1.
+        assertEquals(1, sel.hit(512f, 500f, 12f))
+        // Direct tap on Pin 0's uncovered left side (x = 496) still hits nearby Pin 0!
+        assertEquals(0, sel.hit(496f, 500f, 12f))
+    }
+
+    @Test
+    fun hitRespectsRoundDiscGeometryShownLabelsAndEdgeCulling() {
+        val p = placeLayout(
+            500f, 500f,
+            -25f, 800f, // placed inside 100px margin, completely off-screen -> not visible or hittable
+            labelW = floatArrayOf(80f, 0f),
+            labelH = floatArrayOf(14f, 0f),
+        )
+        assertEquals(0, p.hit(513.5f, 500f, 0f))
+        assertEquals(-1, p.hit(510.5f, 510.5f, 0f)) // outside 14px circle, inside bounding square
+        assertEquals(-1, p.hit(516f, 500f, 0f))
+        assertEquals(0, p.hit(516f, 500f, 3f))
+        // Shown label below disc (top = 500 + 14 + 2 = 516..530, x = 460..540) is hittable.
+        assertEquals(0, p.hit(535f, 522f, 0f))
+        assertEquals(-1, p.hit(548f, 522f, 0f))
+        // Off-screen margin pin is placed for collision stability, never hittable.
+        assertTrue(p.placed[1])
+        assertFalse(p.visible[1])
+        assertEquals(-1, p.hit(-25f, 800f, 40f))
+    }
+
+    @Test
+    fun springPopsTo125AndHonoursReducedMotionAndPressScale() {
+        val spring = SearchPinSpring()
+        spring.onSelectionChanged(nextSelected = 2, nowMs = 1000L, reducedMotion = false)
+        assertTrue(spring.isAnimating(1050L, reducedMotion = false))
+        assertEquals(1f, spring.discScale(2, 1000L, reducedMotion = false), 1e-3f)
+        // Overshoots slightly past 1.25 mid-flight, then settles to exact 1.25.
+        assertTrue(spring.discScale(2, 1125L, reducedMotion = false) > 1.25f)
+        assertEquals(1.25f, spring.discScale(2, 1000L + SearchPinsMetrics.POP_DURATION_MS, reducedMotion = false), 1e-4f)
+        assertFalse(spring.isAnimating(1000L + SearchPinsMetrics.POP_DURATION_MS, reducedMotion = false))
+
+        // Press feedback scales by 0.9x.
+        spring.onPressChanged(nextPressed = 2, nowMs = 2000L, reducedMotion = false)
+        assertEquals(
+            1.25f * 0.9f,
+            spring.discScale(2, 2000L + SearchPinsMetrics.PRESS_DURATION_MS, reducedMotion = false),
+            1e-4f,
+        )
+
+        // Reduced motion snaps immediately with zero animation frames.
+        val reduced = SearchPinSpring()
+        reduced.onSelectionChanged(nextSelected = 0, nowMs = 500L, reducedMotion = true)
+        assertFalse(reduced.isAnimating(500L, reducedMotion = true))
+        assertEquals(1.25f, reduced.discScale(0, 500L, reducedMotion = true), 0f)
+        reduced.onPressChanged(nextPressed = 0, nowMs = 500L, reducedMotion = true)
+        assertFalse(reduced.isAnimating(500L, reducedMotion = true))
+        assertEquals(1.25f * 0.9f, reduced.discScale(0, 500L, reducedMotion = true), 1e-5f)
+    }
+
+    @Test
+    fun entryCapAndBoundedCacheEnforceLimitsWhilePreservingSelection() {
+        val many = (0 until 150).map { i ->
+            Place.newBuilder().setId("poi:$i").setName("Place $i")
+                .setPos(coord(46.90 + i * 1e-4, 7.40 + i * 1e-4)).build()
+        }
+        val capped = resolveSearchPinEntries(many, selected = many[142], maxPins = SearchPinsMetrics.MAX_PINS)
+        assertEquals(SearchPinsMetrics.MAX_PINS, capped.size)
+        assertTrue(capped.any { it.selected && it.place.id == "poi:142" })
+
+        val cache = BoundedSpriteCache<Int>(maxEntries = 3)
+        cache.put("a", 1)
+        cache.put("b", 2)
+        cache.put("c", 3)
+        assertEquals(1, cache["a"]) // touches "a" so "b" becomes LRU
+        cache.put("d", 4)
+        assertEquals(3, cache.size)
+        assertNull(cache["b"])
+        assertNotNull(cache["a"])
+        cache.retainAll(setOf("d"))
+        assertEquals(1, cache.size)
+        assertEquals(4, cache["d"])
+        cache.clear()
+        assertEquals(0, cache.size)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], manifest = Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SearchPinsViewTest {
+
+    private class Queue : CoroutineDispatcher() {
+        val tasks = ArrayDeque<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            tasks.add(block)
+        }
+        fun drain() {
+            while (tasks.isNotEmpty()) tasks.removeFirst().run()
+        }
+    }
+
+    private var nowMs = 1_000L
+    private val queue = Queue()
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val scope = CoroutineScope(Dispatchers.Unconfined)
+    private val view = SearchPinsView(context, scope, queue, clockMs = { nowMs }).apply {
+        layout(0, 0, 1000, 1000)
+    }
+    private val dp = view.resources.displayMetrics.density
+
+    // 1e-4° -> 10 px around 46.95 / 7.44, north up.
+    private fun at(x: Float, y: Float) = coord(46.95 - y / 1e5, 7.44 + x / 1e5)
+    private val flat: (DoubleArray, DoubleArray) -> Unit = { coords, out ->
+        for (i in 0 until coords.size / 2) {
+            out[i * 2] = (coords[i * 2 + 1] - 7.44) * 1e5
+            out[i * 2 + 1] = (46.95 - coords[i * 2]) * 1e5
+        }
+    }
+
+    private fun poi(
+        id: String,
+        x: Float,
+        y: Float,
+        name: String = "Place $id",
+        category: String = "Toilets",
+        icon: String = "toilets",
+    ): Place = Place.newBuilder()
+        .setId("poi:$id")
+        .setKind(PlaceKind.PLACE_KIND_POI)
+        .setName(name)
+        .setCategory(category)
+        .setIcon(icon)
+        .setPos(at(x, y))
+        .build()
+
+    @Test
+    fun publicApiSignaturesMatchContract() {
+        val standalone = SearchPinsView(context, scope)
+        val setFn: (List<Place>, Place?, String, Boolean, Boolean) -> Unit = standalone::setPlaces
+        val camFn: (MapLibreMap) -> Unit = standalone::onCamera
+        val hitFn: (Float, Float, Float) -> Place? = standalone::hit
+        val relFn: () -> Unit = standalone::release
+        val memFn: () -> Unit = standalone::onLowMemory
+        assertNotNull(setFn)
+        assertNotNull(camFn)
+        assertNotNull(hitFn)
+        assertNotNull(relFn)
+        assertNotNull(memFn)
+        standalone.release()
+    }
+
+    @Test
+    fun avoidsStaleHitsImmediatelyWhenANewQueryStartsOrCancels() {
+        val oldPin = poi("old", 400f, 400f, name = "Café Federal", category = "Café", icon = "cafe")
+        val newPin = poi("new", 700f, 700f, name = "Apotheke Bern", category = "Pharmacy", icon = "pharmacy")
+
+        view.onCamera(16.0, 0.0, 500f, flat)
+        view.setPlaces(listOf(oldPin), null, "de", dark = false, satellite = false)
+        assertNull(view.hit(400f, 400f, 12f * dp))
+        queue.drain()
+        assertSame(oldPin, view.hit(400f, 400f, 0f))
+
+        // New query starts: old hit MUST clear immediately before off-main queue drains.
+        view.setPlaces(listOf(newPin), null, "de", dark = false, satellite = false)
+        assertNull(view.hit(400f, 400f, 20f * dp))
+        assertNull(view.hit(700f, 700f, 20f * dp))
+
+        queue.drain()
+        assertNull(view.hit(400f, 400f, 20f * dp))
+        assertSame(newPin, view.hit(700f, 700f, 0f))
+
+        // Rapid query -> empty clear while queued leaves zero ghosts once drained.
+        val transient = poi("temp", 250f, 250f)
+        view.setPlaces(listOf(transient), null, "de", dark = false, satellite = false)
+        view.setPlaces(emptyList(), null, "de", dark = false, satellite = false)
+        assertNull(view.hit(700f, 700f, 16f * dp))
+        queue.drain()
+        assertNull(view.hit(250f, 250f, 16f * dp))
+        assertEquals(0, view.pinCount)
+    }
+
+    @Test
+    fun localizesUnnamedTitlesEllipsizesAt120DpAndUpdatesSameQuerySelectionSynchronously() {
+        val nette = poi("1", 300f, 300f, name = "Nette Toilette")
+        val stacked = poi("4", 300f + 6f * dp, 300f, name = "Toilets")
+        val unnamed = poi("5", 650f, 300f, name = "Toilets")
+        val longName = poi(
+            "6",
+            650f,
+            650f,
+            name = "Toilettes publiques de la Grande Place de la Gare Centrale de Berne Ouest",
+        )
+
+        view.onCamera(15.5, 0.0, 500f, flat)
+        view.setPlaces(listOf(nette, stacked, unnamed, longName), null, "fr", dark = false, satellite = false)
+        queue.drain()
+
+        assertEquals("Nette Toilette", view.renderedTitleOf(nette))
+        assertEquals("Toilettes", view.renderedTitleOf(unnamed))
+        assertSame(nette, view.hit(300f, 300f, 0f))
+        assertSame(unnamed, view.hit(650f, 300f, 8f * dp))
+
+        // Selecting the stacked pin within the same query flips priority immediately without background wait.
+        view.setPlaces(listOf(nette, stacked, unnamed, longName), stacked, "fr", dark = false, satellite = false)
+        assertTrue(queue.tasks.isEmpty())
+        assertSame(stacked, view.hit(300f + 6f * dp, 300f, 0f))
+    }
+
+    @Test
+    fun drawsAcrossLightDarkSatelliteRtlAndReducedMotionAndCleansUpOnLowMemoryAndRelease() {
+        val cafe = poi("c", 260f, 280f, name = "Café des Alpes", category = "Café", icon = "cafe")
+        val market = poi("m", 600f, 280f, name = "Migros", category = "Supermarket", icon = "shop")
+        view.onCamera(16.0, 0.0, 500f, flat)
+        view.setPlaces(listOf(cafe, market), cafe, "fr", dark = false, satellite = false)
+        queue.drain()
+        val spritesAfterFirstQuery = view.spriteCount
+        assertTrue(spritesAfterFirstQuery >= 4)
+
+        // Second query with a single toilet icon keeps previous sprites cached until onLowMemory().
+        val rtlWc = poi("rtl", 500f, 500f, name = "שירותים ציבוריים ליד התחנה")
+        view.reducedMotion = true
+        view.setPlaces(listOf(rtlWc), rtlWc, "fr", dark = false, satellite = false)
+        queue.drain()
+        assertTrue(view.spriteCount > 2)
+
+        val lightBitmap = Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(lightBitmap))
+        assertNotEquals(0, lightBitmap.getPixel(500, 500))
+
+        // Satellite & Dark switches render cleanly without rebuilding the PinSet.
+        view.setPlaces(listOf(rtlWc), rtlWc, "fr", dark = false, satellite = true)
+        assertTrue(queue.tasks.isEmpty())
+        val satBitmap = Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(satBitmap))
+        assertNotEquals(0, satBitmap.getPixel(500, 500))
+
+        view.setPlaces(listOf(rtlWc), rtlWc, "fr", dark = true, satellite = false)
+        assertTrue(queue.tasks.isEmpty())
+        val darkBitmap = Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(darkBitmap))
+        assertNotEquals(0, darkBitmap.getPixel(500, 500))
+
+        // Press feedback touch observer never throws and clears cleanly.
+        val down = MotionEvent.obtain(nowMs, nowMs, MotionEvent.ACTION_DOWN, 500f, 500f, 0)
+        val up = MotionEvent.obtain(nowMs, nowMs + 40L, MotionEvent.ACTION_UP, 500f, 500f, 0)
+        view.onTouchFeedback(down)
+        view.draw(Canvas(darkBitmap))
+        view.onTouchFeedback(up)
+        down.recycle()
+        up.recycle()
+
+        // onLowMemory drops unused cafe/shop sprites while retaining the active toilet pin.
+        view.onLowMemory()
+        assertEquals(2, view.spriteCount)
+        assertEquals(1, view.visibleCount)
+        assertSame(rtlWc, view.hit(500f, 500f, 0f))
+
+        // release() clears pins, hits and sprite cache.
+        view.release()
+        assertEquals(0, view.pinCount)
+        assertEquals(0, view.visibleCount)
+        assertEquals(0, view.spriteCount)
+        assertNull(view.hit(500f, 500f, 16f * dp))
+    }
+}

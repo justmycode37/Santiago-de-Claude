@@ -477,7 +477,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
             onRetry = { model.searchAttempt++ },
             onClose = ::dismiss,
             onSelectPlace = { row ->
-                if (search.role != null) choose(row.place) else model.show(row.place)
+                if (endpoint) choose(row.place) else model.show(row.place)
             },
             modifier = modifier,
         )

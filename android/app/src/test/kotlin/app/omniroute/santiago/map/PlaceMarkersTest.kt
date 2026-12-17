@@ -2,6 +2,7 @@ package app.omniroute.santiago.map
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.MotionEvent
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.coord
 import kante.v1.Place
@@ -145,6 +146,29 @@ class PlaceMarkersViewTest {
         view.setPlaces(places, selected)
         queue.drain()
         view.onCamera(zoom, 0.0, 500f, flat)
+    }
+
+    @Test fun pressHighlightsOnContactAndClearsForTapPanPinchCancelAndListChange() {
+        val pin = event("a", 200f, 200f)
+        load(listOf(pin))
+        fun send(action: Int, x: Float = 200f) {
+            val event = MotionEvent.obtain(0, 1, action, x, 200f, 0)
+            try { view.onTouchFeedback(event) } finally { event.recycle() }
+        }
+        for (action in listOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN)) {
+            send(MotionEvent.ACTION_DOWN)
+            assertSame(pin, view.pressedPlace)
+            send(action)
+            assertNull(view.pressedPlace)
+            assertSame(pin, view.hit(200f, 200f))
+        }
+        send(MotionEvent.ACTION_DOWN)
+        send(MotionEvent.ACTION_MOVE, 450f)
+        send(MotionEvent.ACTION_MOVE)
+        assertNull(view.pressedPlace)
+        send(MotionEvent.ACTION_DOWN)
+        load(emptyList())
+        assertNull(view.pressedPlace)
     }
 
     @Test fun hitReturnsTheActualPlaceAndIgnoresOtherPlaces() {

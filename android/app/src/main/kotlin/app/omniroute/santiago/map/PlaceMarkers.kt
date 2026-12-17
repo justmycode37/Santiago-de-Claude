@@ -11,7 +11,9 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import app.omniroute.santiago.community.communityPinBitmap
 import app.omniroute.santiago.community.communityPinStyle
 import app.omniroute.santiago.community.isCommunityPin
@@ -259,6 +261,11 @@ internal class PlaceMarkers(
     private val atlas = HashMap<String, Bitmap>()
     private var set = PinSet(emptyArray(), DoubleArray(0), FloatArray(0), FloatArray(0), TextPaint())
     private val placement = PinPlacement()
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var downX = 0f
+    private var downY = 0f
+    internal var pressedPlace: Place? = null
+        private set
     private var load: Job? = null
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -311,6 +318,7 @@ internal class PlaceMarkers(
      */
     fun setPlaces(places: List<Place>, selected: Place? = null, language: String = "en") {
         load?.cancel()
+        pressedPlace = null
         if (places.isEmpty() && selected == null) {
             // When leaving the home map, do not let old icons compete with
             // search results for even one frame. Keep the reusable sprites.
@@ -436,12 +444,30 @@ internal class PlaceMarkers(
         return true
     }
 
+    /** Give immediate feedback without delaying the map's own pan, pinch or long press.
+     * Keep the tap target unchanged until the gesture recogniser accepts the release. */
+    fun onTouchFeedback(event: MotionEvent) {
+        val before = pressedPlace
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                pressedPlace = hit(downX, downY)
+            }
+            MotionEvent.ACTION_MOVE -> if (before != null && hypot(event.x - downX, event.y - downY) > slop) {
+                pressedPlace = null
+            }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_DOWN -> pressedPlace = null
+        }
+        if (before !== pressedPlace) invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         val pins = set.pins
         val n = min(placement.count, pins.size)
         if (n == 0) return
         for (i in 0 until n) {
-            if (!pins[i].selected) continue
+            if (!placement.visible[i] || (!pins[i].selected && pins[i].place !== pressedPlace)) continue
             canvas.save()
             canvas.translate(placement.x[i], placement.y[i])
             canvas.drawCircle(0f, 0f, PinMetrics.SELECTED_HALO_DP * dp, haloPaint)
@@ -486,6 +512,7 @@ internal class PlaceMarkers(
     /** Detach: stops loading and forgets pins, sprites and the map. */
     fun release() {
         load?.cancel()
+        pressedPlace = null
         load = null
         project = null
         set = PinSet(emptyArray(), DoubleArray(0), FloatArray(0), FloatArray(0), TextPaint())

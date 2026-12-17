@@ -39,12 +39,15 @@ internal fun PinPreview(model: Planner, popup: MapPopup, top: Dp, bottom: Dp) {
             val end = constraints.maxHeight - (safe.calculateBottomPadding() + bottom).roundToPx() - edge
             val gap = 17.dp.roundToPx()
             val anchor = popup.anchor ?: IntOffset(constraints.maxWidth / 2, (y0 + end) / 2)
-            val room = max(anchor.y - y0, end - anchor.y) - gap
             val available = (end - y0).coerceAtLeast(1)
+            // A one-pixel change in projection shouldn't remeasure every row in a
+            // scrolling popup. Leave the anchor pixel-accurate, bin just the limit.
+            val room = max(anchor.y - y0, end - anchor.y) - gap
+            val step = 20.dp.roundToPx().coerceAtLeast(1)
             val w = (320.dp * fontScale.coerceIn(1f, 1.6f) + 32.dp).roundToPx()
             val child = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0,
                 maxWidth = w.coerceAtMost(constraints.maxWidth),
-                maxHeight = room.coerceAtLeast(160.dp.roundToPx()).coerceAtMost(available)))
+                maxHeight = (room / step * step).coerceAtLeast(160.dp.roundToPx()).coerceAtMost(available)))
             val pos = popupOrigin(anchor, child.width, child.height, constraints.maxWidth, y0, end, gap)
             layout(constraints.maxWidth, constraints.maxHeight) { child.place(pos.x, pos.y) }
         }) {

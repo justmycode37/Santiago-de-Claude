@@ -572,6 +572,22 @@ class PlannerUiTest {
         }
     }
 
+    @Test fun searchPinUsesTheEndpointOrSavedRoleBeingPicked() {
+        ui.runOnIdle {
+            model.search(true)
+            model.placeTapped(bern)
+            assertEquals(bern, model.origin)
+            assertNull(model.destination)
+            assertNull(model.panel)
+            model.search(false, role = "work")
+            model.placeTapped(zurich)
+            assertEquals(zurich, model.library.places.first { it.role == "work" }.place)
+            assertEquals(bern, model.origin)
+            assertNull(model.destination)
+            assertNull(model.panel)
+        }
+    }
+
     @Test fun shortcutsDiscardOldTimeStartAndOpenRoleEditor() {
         ui.runOnIdle {
             model.library.savePlace(zurich, "work")

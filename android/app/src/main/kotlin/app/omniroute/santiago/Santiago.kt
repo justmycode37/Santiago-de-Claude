@@ -414,12 +414,14 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
     var mapTap by remember(addon) { mutableStateOf<SportsMapTap?>(null) }
     var skiFrom by remember(addon) { mutableStateOf<Place?>(null) }
     var skiTo by remember(addon) { mutableStateOf<Place?>(null) }
-    // Home pins are drawn and hit-tested together. While browsing a list the
-    // numbered results and their selection stay in MapLibre's ordering.
+    // During typing the dropdown owns the results. Only publish the list when
+    // the person asks to see it on the map. An individual card gets one badge.
     val directPins = home && !exploring && overlays
-    val overlayPins = remember(model.pins, model.community, community, sports, hiking, overlays, directPins) {
+    val searchPins = viewingSearch && (model.category != null || panel is Panel.Info)
+    val dropdown = viewingSearch && model.category == null
+    val overlayPins = remember(model.pins, model.community, community, sports, hiking, overlays, directPins, dropdown) {
         when {
-            hiking || sports -> emptyList()
+            hiking || sports || dropdown -> emptyList()
             directPins || community || !overlays -> model.pins
             else -> (model.pins + model.community).distinctBy { it.id.ifBlank { it.name } }
         }
@@ -553,6 +555,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 accuracy = guidance?.accuracyM ?: fix?.accuracy,
                 vehicles = if (live && !model.terrainOpen) model.live?.vehiclesList.orEmpty() else emptyList(),
                 places = overlayPins, communityPins = if (directPins) model.community else emptyList(),
+                searchPins = searchPins,
                 camera = model.camera, topInset = status + top, bottomInset = bottom,
                 onTap = ::tapped, onPlace = ::select, onVehicle = { if (!enteringPin) model.inspectVehicle(it) },
                 onViewport = { box, zoom -> model.bounds = box; model.zoom = zoom },

@@ -1,0 +1,804 @@
+package app.omniroute.santiago.map
+
+import app.omniroute.santiago.i18n.TranslationAssets
+import app.omniroute.santiago.isStation
+import app.omniroute.santiago.places.kindAndAddress
+import app.omniroute.santiago.places.localizedPlaceTitle
+import app.omniroute.santiago.search.SearchBadgeSpec
+import app.omniroute.santiago.search.placeBadge
+import app.omniroute.santiago.search.searchPalette
+import java.util.Locale
+import kante.v1.Place
+import kante.v1.PlaceKind
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.tan
+
+/**
+ * Pure metrics, theme tokens, title localization, bounded cache, spring motion and collision/hit
+ * placement for [SearchPinsView], matching web `.place-pin` (`index.html`, `src/app/search-pins.ts`).
+ *
+ * Kept free of Android framework and I/O dependencies so rules tests run directly on the JVM.
+ */
+internal object SearchPinsMetrics {
+    /** Web `.place-pin .icon`: 28×28dp border-box disc (2dp border ring + 24dp inner fill). */
+    const val DISC_DP = 28f
+    const val DISC_RADIUS_DP = 14f
+    const val BORDER_DP = 2f
+
+    /** Web `.place-pin .icon svg`: 15×15dp stroked 24×24 glyph, stroke-width 2.4. */
+    const val GLYPH_DP = 15f
+    const val GLYPH_STROKE = 2.4f
+
+    /** Symmetric sprite margin around the 28dp disc for its drop shadow (`0 1px 5px rgba(0,0,0,.35)`). */
+    const val SPRITE_PAD_DP = 6f
+    const val SPRITE_BOX_DP = DISC_DP + SPRITE_PAD_DP * 2f
+    const val SPRITE_HALF_DP = SPRITE_BOX_DP * 0.5f
+
+    /** Web `.place-pin.sel .icon` and `.place-pin:active .icon` transforms. */
+    const val SELECTED_SCALE = 1.25f
+    const val PRESSED_SCALE = 0.9f
+    const val SELECTED_HALO_DP = 24f
+
+    /** Web `.place-pin span`: 11.5dp semi-bold single-line title, 120dp max-width, 2dp top margin. */
+    const val TITLE_SIZE_DP = 11.5f
+    const val TITLE_MAX_WIDTH_DP = 120f
+    const val TITLE_MARGIN_TOP_DP = 2f
+    const val TITLE_HALO_WIDTH_DP = 1.75f
+    const val MAX_TITLE_CHARS = 96
+
+    /**
+     * Circular icon collision radii: suppresses stacked duplicates (< 22dp unselected, < 25dp against
+     * selected) while keeping nearby distinct search results across a street or square tappable.
+     */
+    const val ICON_COLLISION_HALF_DP = 11f
+    const val SELECTED_COLLISION_HALF_DP = 14f
+    const val LABEL_PAD_DP = 2f
+
+    const val VIEWPORT_MARGIN_PX = 100f
+    const val MAX_PINS = 120
+    const val MAX_SPRITES = 128
+
+    const val POP_DURATION_MS = 240L
+    const val SETTLE_DURATION_MS = 150L
+    const val PRESS_DURATION_MS = 100L
+
+    /** MapLibre's perspective ratio for viewport-aligned symbols on a pitched map. */
+    fun perspective(y: Float, focusY: Float, height: Int, tiltDeg: Double): Float {
+        if (tiltDeg <= 0.01 || height <= 0) return 1f
+        val distance = 1.0 + (y - focusY) * tan(Math.toRadians(tiltDeg)) / (1.5 * height)
+        if (distance <= 0.0) return 0f
+        return (0.5 + 0.5 * distance).coerceAtMost(4.0).toFloat()
+    }
+}
+
+internal data class SearchPinsThemeColors(
+    val discBorderArgb: Int,
+    val labelInkArgb: Int,
+    val labelHaloArgb: Int,
+    val selectedHaloSolidArgb: Int,
+    val selectedHaloEdgeArgb: Int,
+)
+
+/**
+ * Exact `.place-pin` theme colours from `index.html`:
+ * - Light: white disc border, `#1c1c1e` title with white halo.
+ * - Dark: `#1c1c1e` disc border, white title with black halo.
+ * - Satellite: white (light) or `#1c1c1e` (dark) disc border, white title with black halo.
+ */
+internal fun searchPinsThemeColors(dark: Boolean, satellite: Boolean): SearchPinsThemeColors {
+    val lightOnDarkText = dark || satellite
+    return SearchPinsThemeColors(
+        discBorderArgb = if (dark) 0xFF1C1C1E.toInt() else 0xFFFFFFFF.toInt(),
+        labelInkArgb = if (lightOnDarkText) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt(),
+        labelHaloArgb = if (lightOnDarkText) 0xFF000000.toInt() else 0xFFFFFFFF.toInt(),
+        selectedHaloSolidArgb = if (lightOnDarkText) 0x42F2F3F5 else 0x3314161A,
+        selectedHaloEdgeArgb = if (lightOnDarkText) 0x00F2F3F5 else 0x0014161A,
+    )
+}
+
+internal fun sameSearchPinPlace(a: Place, b: Place): Boolean {
+    if (a === b) return true
+    if (a.id.isNotBlank() && b.id.isNotBlank()) return a.id == b.id
+    return a.name == b.name && a.pos == b.pos
+}
+
+internal fun sameNullableSearchPinPlace(a: Place?, b: Place?): Boolean = when {
+    a === b -> true
+    a == null || b == null -> false
+    else -> sameSearchPinPlace(a, b)
+}
+
+internal fun sameSearchPinList(a: List<Place>, b: List<Place>): Boolean {
+    if (a === b) return true
+    if (a.size != b.size) return false
+    for (i in a.indices) if (a[i] != b[i]) return false
+    return true
+}
+
+internal data class SearchPinEntry(
+    val listIndex: Int,
+    val place: Place,
+    val selected: Boolean,
+)
+
+/**
+ * Filters to usable coordinates up to [maxPins], always preserving [selected] even when [selected]
+ * appears past [maxPins] or is an unlisted card selection.
+ */
+internal fun resolveSearchPinEntries(
+    places: List<Place>,
+    selected: Place?,
+    maxPins: Int = SearchPinsMetrics.MAX_PINS,
+): List<SearchPinEntry> {
+    if (maxPins <= 0) return emptyList()
+    val usableSelected = selected?.takeIf { it.hasPos() && it.pos.usable() }
+    val chosenListIndex = if (usableSelected == null) -1 else places.indexOfFirst {
+        it.hasPos() && it.pos.usable() && sameSearchPinPlace(it, usableSelected)
+    }
+    val out = ArrayList<SearchPinEntry>(min(maxPins, places.size + 1))
+    var selectedAdded = false
+    val reserveSlot = usableSelected != null
+    for ((index, place) in places.withIndex()) {
+        if (!place.hasPos() || !place.pos.usable()) continue
+        val isChosen = index == chosenListIndex
+        if (!isChosen && out.size >= (if (reserveSlot && !selectedAdded) maxPins - 1 else maxPins)) continue
+        out.add(SearchPinEntry(index, place, isChosen))
+        if (isChosen) selectedAdded = true
+        if (out.size >= maxPins && (!reserveSlot || selectedAdded)) break
+    }
+    if (usableSelected != null && !selectedAdded && out.size < maxPins) {
+        val place = places.getOrNull(chosenListIndex) ?: usableSelected
+        out.add(SearchPinEntry(chosenListIndex, place, true))
+    }
+    return out
+}
+
+/** Category disc badge matching native search rows (`SearchVisuals.placeBadge`) and web `KIND`. */
+internal fun searchPinBadge(place: Place, dark: Boolean): SearchBadgeSpec =
+    placeBadge(place, searchPalette(dark))
+
+/** Reusable cache key per `(fill, ink, svgPath, dark)` — independent of venue names or coordinates. */
+internal fun searchPinSpriteKey(spec: SearchBadgeSpec, dark: Boolean): String =
+    "sp:${spec.fill.toString(16)}:${spec.ink.toString(16)}:${spec.path.hashCode()}:${if (dark) 1 else 0}"
+
+private val COORD_PLACEHOLDERS = setOf(
+    "Your location",
+    "Dropped pin",
+    "Map centre",
+    "Start of hike",
+    "End of hike",
+)
+
+private fun inferredKindHint(icon: String, tag: String): String {
+    val key = icon.trim().lowercase(Locale.ROOT).ifEmpty {
+        tag.substringAfter(':', "").trim().lowercase(Locale.ROOT)
+    }
+    return when (key) {
+        "toilet", "toilets", "wc" -> "Toilets"
+        "drinking_water", "water_point", "drink", "drop" -> "Drinking water"
+        "pharmacy", "cross" -> "Pharmacy"
+        "chemist" -> "Chemist"
+        "atm", "cash" -> "Cash machine"
+        "bank", "money" -> "Bank"
+        "hospital" -> "Hospital"
+        "dentist", "tooth" -> "Dentist"
+        "doctor", "doctors", "clinic", "health" -> "Doctor"
+        "restaurant", "food", "fork" -> "Restaurant"
+        "fast_food" -> "Fast food"
+        "cafe", "cup" -> "Café"
+        "bakery" -> "Bakery"
+        "ice_cream", "icecream" -> "Ice cream"
+        "bar", "glass" -> "Bar"
+        "pub" -> "Pub"
+        "supermarket", "grocery", "cart" -> "Supermarket"
+        "shop", "mall", "bag" -> "Shop"
+        "hairdresser" -> "Hairdresser"
+        "hotel", "bed" -> "Hotel"
+        "hostel" -> "Hostel"
+        "camping", "camp_site" -> "Campsite"
+        "hut", "alpine_hut" -> "Mountain hut"
+        "museum" -> "Museum"
+        "theatre" -> "Theatre"
+        "cinema" -> "Cinema"
+        "library", "book" -> "Library"
+        "school" -> "School"
+        "university" -> "University"
+        "worship", "place_of_worship" -> "Place of worship"
+        "police", "shield" -> "Police"
+        "post", "post_office" -> "Post office"
+        "post_box", "mail" -> "Post box"
+        "parking" -> "Parking"
+        "charging_station", "plug" -> "Charging station"
+        "fuel" -> "Petrol station"
+        "bicycle_parking" -> "Bike parking"
+        "bicycle_rental", "bike" -> "Bike rental"
+        "park", "nature" -> "Park"
+        "playground" -> "Playground"
+        "swimming_pool", "swim" -> "Swimming pool"
+        "sports_centre", "sport" -> "Sports centre"
+        "bench" -> "Bench"
+        "shelter" -> "Shelter"
+        else -> ""
+    }
+}
+
+/**
+ * Localised single-line display title for a search pin:
+ * - Unnamed kind-fallback POIs ("Toilets", "Toilets (Stadt Bern)", "Cash machine (UBS)", blank name)
+ *   localize into [language] without mutating [Place] or altering proper venue names ("Park" restaurant).
+ * - Collapses newlines/tabs/multiple spaces to a single line and bounds character length.
+ */
+internal fun searchPinTitle(place: Place, language: String): String {
+    val raw = when {
+        place.kind == PlaceKind.PLACE_KIND_COORD && place.id.isBlank() -> {
+            val trimmed = place.name.trim()
+            val lang = language.lowercase(Locale.ROOT).substringBefore('-').substringBefore('_')
+            if (trimmed in COORD_PLACEHOLDERS && (lang == "de" || lang == "fr" || lang == "it")) {
+                TranslationAssets.immediateOfflineDictionary(lang)[trimmed] ?: trimmed
+            } else {
+                trimmed
+            }
+        }
+        place.isStation || place.kind == PlaceKind.PLACE_KIND_ADDRESS || place.kind == PlaceKind.PLACE_KIND_COORD ->
+            place.name
+        else -> {
+            val split = kindAndAddress(place.name, place.category, place.detail)
+            val hint = if (place.category.isBlank() && split.kind.isBlank()) {
+                inferredKindHint(place.icon, place.tag)
+            } else {
+                split.kind
+            }
+            localizedPlaceTitle(place, language, hint)
+        }
+    }
+    val single = collapseSingleLine(raw)
+    if (single.length <= SearchPinsMetrics.MAX_TITLE_CHARS) return single
+    return single.take(SearchPinsMetrics.MAX_TITLE_CHARS)
+        .trimEnd { it.isWhitespace() || it.isHighSurrogate() } + "…"
+}
+
+internal fun collapseSingleLine(text: String): String {
+    if (text.isEmpty()) return ""
+    var needsClean = false
+    var prevSpace = true
+    for (i in text.indices) {
+        val ch = text[i]
+        if (ch.isWhitespace()) {
+            if (ch != ' ' || prevSpace || i == text.lastIndex) {
+                needsClean = true
+                break
+            }
+            prevSpace = true
+        } else {
+            prevSpace = false
+        }
+    }
+    if (!needsClean) return text
+    val sb = StringBuilder(text.length)
+    var inSpace = true
+    for (i in text.indices) {
+        val ch = text[i]
+        if (ch.isWhitespace()) {
+            if (!inSpace) {
+                sb.append(' ')
+                inSpace = true
+            }
+        } else {
+            sb.append(ch)
+            inSpace = false
+        }
+    }
+    if (sb.isNotEmpty() && sb[sb.length - 1] == ' ') sb.setLength(sb.length - 1)
+    return sb.toString()
+}
+
+/** Thread-safe bounded LRU sprite cache with zero per-lookup allocations. */
+internal class BoundedSpriteCache<V>(
+    private val maxEntries: Int = SearchPinsMetrics.MAX_SPRITES,
+) {
+    private val map = object : LinkedHashMap<String, V>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>?): Boolean =
+            size > maxEntries.coerceAtLeast(1)
+    }
+
+    val size: Int
+        @Synchronized get() = map.size
+
+    @Synchronized
+    operator fun get(key: String): V? = map[key]
+
+    @Synchronized
+    fun put(key: String, value: V) {
+        map[key] = value
+    }
+
+    @Synchronized
+    fun keysSnapshot(): Set<String> = if (map.isEmpty()) emptySet() else HashSet(map.keys)
+
+    @Synchronized
+    fun retainAll(used: Set<String>) {
+        map.keys.retainAll(used)
+    }
+
+    @Synchronized
+    fun clear() {
+        map.clear()
+    }
+}
+
+/**
+ * Allocation-free spring pop (`1.0 -> ~1.28 -> 1.25`) and press (`0.9x`) scale tracker.
+ * Snaps immediately with zero animation frames when [reducedMotion] is enabled.
+ */
+internal class SearchPinSpring {
+    var selectedPin: Int = -1
+        private set
+    private var previousPin: Int = -1
+    private var selectStartMs: Long = 0L
+    private var deselectStartMs: Long = 0L
+
+    var pressedPin: Int = -1
+        private set
+    private var releasePin: Int = -1
+    private var pressStartMs: Long = 0L
+    private var releaseStartMs: Long = 0L
+
+    fun reset() {
+        selectedPin = -1
+        previousPin = -1
+        selectStartMs = 0L
+        deselectStartMs = 0L
+        pressedPin = -1
+        releasePin = -1
+        pressStartMs = 0L
+        releaseStartMs = 0L
+    }
+
+    fun onSelectionChanged(nextSelected: Int, nowMs: Long, reducedMotion: Boolean) {
+        if (nextSelected == selectedPin) return
+        if (reducedMotion) {
+            selectedPin = nextSelected
+            previousPin = -1
+            selectStartMs = 0L
+            deselectStartMs = 0L
+            return
+        }
+        if (selectedPin >= 0) {
+            previousPin = selectedPin
+            deselectStartMs = nowMs
+        }
+        selectedPin = nextSelected
+        if (nextSelected >= 0) {
+            if (previousPin == nextSelected) previousPin = -1
+            selectStartMs = nowMs
+        } else {
+            selectStartMs = 0L
+        }
+    }
+
+    fun onPressChanged(nextPressed: Int, nowMs: Long, reducedMotion: Boolean) {
+        if (nextPressed == pressedPin) return
+        if (reducedMotion) {
+            pressedPin = nextPressed
+            releasePin = -1
+            pressStartMs = 0L
+            releaseStartMs = 0L
+            return
+        }
+        if (pressedPin >= 0 && nextPressed < 0) {
+            releasePin = pressedPin
+            releaseStartMs = nowMs
+        }
+        pressedPin = nextPressed
+        if (nextPressed >= 0) {
+            if (releasePin == nextPressed) releasePin = -1
+            pressStartMs = nowMs
+        } else {
+            pressStartMs = 0L
+        }
+    }
+
+    fun discScale(pinIndex: Int, nowMs: Long, reducedMotion: Boolean): Float {
+        if (pinIndex < 0) return 1f
+        val selScale = when {
+            pinIndex == selectedPin -> {
+                if (reducedMotion || selectStartMs <= 0L) {
+                    SearchPinsMetrics.SELECTED_SCALE
+                } else {
+                    val elapsed = (nowMs - selectStartMs).coerceAtLeast(0L)
+                    if (elapsed >= SearchPinsMetrics.POP_DURATION_MS) {
+                        SearchPinsMetrics.SELECTED_SCALE
+                    } else {
+                        val t = elapsed.toFloat() / SearchPinsMetrics.POP_DURATION_MS.toFloat()
+                        1f + (SearchPinsMetrics.SELECTED_SCALE - 1f) * springPopCurve(t)
+                    }
+                }
+            }
+            !reducedMotion && pinIndex == previousPin && deselectStartMs > 0L -> {
+                val elapsed = (nowMs - deselectStartMs).coerceAtLeast(0L)
+                if (elapsed >= SearchPinsMetrics.SETTLE_DURATION_MS) {
+                    previousPin = -1
+                    1f
+                } else {
+                    val t = elapsed.toFloat() / SearchPinsMetrics.SETTLE_DURATION_MS.toFloat()
+                    SearchPinsMetrics.SELECTED_SCALE - (SearchPinsMetrics.SELECTED_SCALE - 1f) * smoothStep(t)
+                }
+            }
+            else -> 1f
+        }
+        val pressFactor = when {
+            pinIndex == pressedPin -> {
+                if (reducedMotion || pressStartMs <= 0L) {
+                    SearchPinsMetrics.PRESSED_SCALE
+                } else {
+                    val elapsed = (nowMs - pressStartMs).coerceAtLeast(0L)
+                    if (elapsed >= SearchPinsMetrics.PRESS_DURATION_MS) {
+                        SearchPinsMetrics.PRESSED_SCALE
+                    } else {
+                        val t = elapsed.toFloat() / SearchPinsMetrics.PRESS_DURATION_MS.toFloat()
+                        1f - (1f - SearchPinsMetrics.PRESSED_SCALE) * smoothStep(t)
+                    }
+                }
+            }
+            !reducedMotion && pinIndex == releasePin && releaseStartMs > 0L -> {
+                val elapsed = (nowMs - releaseStartMs).coerceAtLeast(0L)
+                if (elapsed >= SearchPinsMetrics.PRESS_DURATION_MS) {
+                    releasePin = -1
+                    1f
+                } else {
+                    val t = elapsed.toFloat() / SearchPinsMetrics.PRESS_DURATION_MS.toFloat()
+                    SearchPinsMetrics.PRESSED_SCALE + (1f - SearchPinsMetrics.PRESSED_SCALE) * smoothStep(t)
+                }
+            }
+            else -> 1f
+        }
+        return selScale * pressFactor
+    }
+
+    fun isAnimating(nowMs: Long, reducedMotion: Boolean): Boolean {
+        if (reducedMotion) return false
+        val popActive = selectedPin >= 0 && selectStartMs > 0L &&
+            (nowMs - selectStartMs) < SearchPinsMetrics.POP_DURATION_MS
+        val settleActive = previousPin >= 0 && deselectStartMs > 0L &&
+            (nowMs - deselectStartMs) < SearchPinsMetrics.SETTLE_DURATION_MS
+        val pressActive = pressedPin >= 0 && pressStartMs > 0L &&
+            (nowMs - pressStartMs) < SearchPinsMetrics.PRESS_DURATION_MS
+        val releaseActive = releasePin >= 0 && releaseStartMs > 0L &&
+            (nowMs - releaseStartMs) < SearchPinsMetrics.PRESS_DURATION_MS
+        if (!settleActive) previousPin = -1
+        if (!releaseActive) releasePin = -1
+        return popActive || settleActive || pressActive || releaseActive
+    }
+
+    private fun smoothStep(t: Float): Float {
+        val c = t.coerceIn(0f, 1f)
+        return c * c * (3f - 2f * c)
+    }
+
+    /** Underdamped spring curve: 0 at t=0, slight ~1.12 overshoot (~1.28x scale) near t=0.52, exact 1 at t=1. */
+    private fun springPopCurve(t: Float): Float {
+        val c = t.coerceIn(0f, 1f)
+        val raw = 1.0 - exp(-4.8 * c) * cos(5.6 * c)
+        val endTail = exp(-4.8) * cos(5.6)
+        return (raw + c * endTail).toFloat()
+    }
+}
+
+/**
+ * Two-pass priority symbol placement and 3-tier pixel hit-testing with zero per-frame allocations:
+ * 1. Icons pass (`selected` first, then `0, 1, 2, …`): suppresses stacked overlapping discs while
+ *    preventing wide labels from hiding nearby search results' discs.
+ * 2. Labels pass (`selected` first, then `0, 1, 2, …` among placed icons): `selected` keeps its label
+ *    on top; unselected labels drop when they would collide with any placed disc or earlier label.
+ * 3. Back-to-front draw order (`drawOrder`): later items first, earlier items above them, `selected` last.
+ */
+internal class SearchPinsPlacement {
+    var count: Int = 0
+        private set
+    var selectedIndex: Int = -1
+        private set
+
+    var x = FloatArray(0)
+        private set
+    var y = FloatArray(0)
+        private set
+    var perspective = FloatArray(0)
+        private set
+    var visualDiscRadius = FloatArray(0)
+        private set
+    var labelTop = FloatArray(0)
+        private set
+
+    var placed = BooleanArray(0)
+        private set
+    var visible = BooleanArray(0)
+        private set
+    var labeled = BooleanArray(0)
+        private set
+
+    /** Visible pin indices ordered back-to-front for [onDraw]; `selectedIndex` is always last when visible. */
+    var drawOrder = IntArray(0)
+        private set
+    var drawCount: Int = 0
+        private set
+
+    private var priorityOrder = IntArray(0)
+    private var placedIcons = IntArray(0)
+    private var placedIconCount: Int = 0
+    private var collisionRadii = FloatArray(0)
+    private var labelW = FloatArray(0)
+    private var labelH = FloatArray(0)
+    private var labelBoxes = FloatArray(0)
+    private var labelBoxCount: Int = 0
+
+    fun ensure(n: Int) {
+        if (x.size >= n) return
+        x = FloatArray(n)
+        y = FloatArray(n)
+        perspective = FloatArray(n)
+        visualDiscRadius = FloatArray(n)
+        labelTop = FloatArray(n)
+        placed = BooleanArray(n)
+        visible = BooleanArray(n)
+        labeled = BooleanArray(n)
+        drawOrder = IntArray(n)
+        priorityOrder = IntArray(n)
+        placedIcons = IntArray(n)
+        collisionRadii = FloatArray(n)
+        labelBoxes = FloatArray(n * 4)
+    }
+
+    fun clear() {
+        for (i in 0 until count) {
+            placed[i] = false
+            visible[i] = false
+            labeled[i] = false
+        }
+        count = 0
+        selectedIndex = -1
+        placedIconCount = 0
+        labelBoxCount = 0
+        drawCount = 0
+    }
+
+    fun place(
+        n: Int,
+        px: DoubleArray,
+        labelW: FloatArray,
+        labelH: FloatArray,
+        selectedIndex: Int,
+        tilt: Double,
+        focusY: Float,
+        width: Int,
+        height: Int,
+        density: Float,
+    ) {
+        ensure(n)
+        count = n
+        val sel = if (selectedIndex in 0 until n) selectedIndex else -1
+        this.selectedIndex = sel
+        this.labelW = labelW
+        this.labelH = labelH
+        placedIconCount = 0
+        labelBoxCount = 0
+        drawCount = 0
+        if (n <= 0) return
+
+        var priorityCount = 0
+        if (sel >= 0) priorityOrder[priorityCount++] = sel
+        for (i in 0 until n) {
+            if (i != sel) priorityOrder[priorityCount++] = i
+        }
+
+        val baseRadiusPx = SearchPinsMetrics.DISC_RADIUS_DP * density
+        val selRadiusPx = baseRadiusPx * SearchPinsMetrics.SELECTED_SCALE
+        val baseCollPx = SearchPinsMetrics.ICON_COLLISION_HALF_DP * density
+        val selCollPx = SearchPinsMetrics.SELECTED_COLLISION_HALF_DP * density
+        val marginTopPx = SearchPinsMetrics.TITLE_MARGIN_TOP_DP * density
+        val labelPadPx = SearchPinsMetrics.LABEL_PAD_DP * density
+        val margin = SearchPinsMetrics.VIEWPORT_MARGIN_PX
+        val hasViewport = width > 0 && height > 0
+        val centerFocusY = if (focusY.isFinite()) focusY else height * 0.5f
+
+        // Pass 1: Place icons in priority order (selected first, then earlier items).
+        for (p in 0 until priorityCount) {
+            val i = priorityOrder[p]
+            placed[i] = false
+            visible[i] = false
+            labeled[i] = false
+            val sx = px[i * 2].toFloat()
+            val sy = px[i * 2 + 1].toFloat()
+            x[i] = sx
+            y[i] = sy
+            if (!sx.isFinite() || !sy.isFinite()) continue
+            if (hasViewport && (sx < -margin || sy < -margin || sx > width + margin || sy > height + margin)) continue
+            val k = SearchPinsMetrics.perspective(sy, centerFocusY, height, tilt)
+            if (k <= 0f) continue
+            perspective[i] = k
+            val isSel = i == sel
+            val vr = (if (isSel) selRadiusPx else baseRadiusPx) * k
+            visualDiscRadius[i] = vr
+            labelTop[i] = sy + vr + marginTopPx * k
+            val cr = (if (isSel) selCollPx else baseCollPx) * k
+            collisionRadii[i] = cr
+            if (collidesWithPlacedIcons(sx, sy, cr)) continue
+            placed[i] = true
+            placedIcons[placedIconCount++] = i
+        }
+
+        // Pass 2: Place single-line titles in priority order among placed icons.
+        for (p in 0 until placedIconCount) {
+            val i = placedIcons[p]
+            val k = perspective[i]
+            val w = labelW[i] * k
+            val h = labelH[i] * k
+            if (w <= 0f || h <= 0f) continue
+            val sx = x[i]
+            val top = labelTop[i]
+            val pad = labelPadPx * k
+            val tl = sx - w * 0.5f - pad
+            val tt = top - pad
+            val tr = sx + w * 0.5f + pad
+            val tb = top + h + pad
+            val isSel = i == sel
+            if (!isSel && (labelCollidesWithOtherDiscs(i, tl, tt, tr, tb) || collidesWithPlacedLabels(tl, tt, tr, tb))) {
+                continue
+            }
+            labeled[i] = true
+            insertLabelBox(tl, tt, tr, tb)
+        }
+
+        // Pass 3: Viewport visibility and back-to-front drawOrder (selected drawn last/on top).
+        if (!hasViewport) return
+        for (p in 0 until placedIconCount) {
+            val i = placedIcons[p]
+            val sx = x[i]
+            val sy = y[i]
+            val vr = visualDiscRadius[i]
+            val discInView = sx + vr > 0f && sy + vr > 0f && sx - vr < width && sy - vr < height
+            val labelInView = if (labeled[i]) {
+                val k = perspective[i]
+                val hw = labelW[i] * k * 0.5f
+                val top = labelTop[i]
+                val h = labelH[i] * k
+                sx + hw > 0f && sx - hw < width && top < height && top + h > 0f
+            } else {
+                false
+            }
+            visible[i] = discInView || labelInView
+        }
+        for (p in placedIconCount - 1 downTo 0) {
+            val i = placedIcons[p]
+            if (visible[i]) drawOrder[drawCount++] = i
+        }
+    }
+
+    private fun collidesWithPlacedIcons(sx: Float, sy: Float, cr: Float): Boolean {
+        for (p in 0 until placedIconCount) {
+            val j = placedIcons[p]
+            val dx = sx - x[j]
+            val dy = sy - y[j]
+            val minDist = cr + collisionRadii[j]
+            if (dx * dx + dy * dy < minDist * minDist) return true
+        }
+        return false
+    }
+
+    private fun labelCollidesWithOtherDiscs(owner: Int, tl: Float, tt: Float, tr: Float, tb: Float): Boolean {
+        for (p in 0 until placedIconCount) {
+            val j = placedIcons[p]
+            if (j == owner) continue
+            val vr = visualDiscRadius[j]
+            val cx = x[j]
+            val cy = y[j]
+            if (tl < cx + vr && tr > cx - vr && tt < cy + vr && tb > cy - vr) return true
+        }
+        return false
+    }
+
+    private fun collidesWithPlacedLabels(tl: Float, tt: Float, tr: Float, tb: Float): Boolean {
+        var idx = 0
+        val end = labelBoxCount * 4
+        while (idx < end) {
+            if (tl < labelBoxes[idx + 2] && tr > labelBoxes[idx] &&
+                tt < labelBoxes[idx + 3] && tb > labelBoxes[idx + 1]
+            ) {
+                return true
+            }
+            idx += 4
+        }
+        return false
+    }
+
+    private fun insertLabelBox(tl: Float, tt: Float, tr: Float, tb: Float) {
+        val idx = labelBoxCount * 4
+        if (idx + 4 > labelBoxes.size) labelBoxes = labelBoxes.copyOf(max(8, labelBoxes.size * 2))
+        labelBoxes[idx] = tl
+        labelBoxes[idx + 1] = tt
+        labelBoxes[idx + 2] = tr
+        labelBoxes[idx + 3] = tb
+        labelBoxCount++
+    }
+
+    /**
+     * Resolves the visible pin at `(qx, qy)` in pixels with [padding] px touch margin:
+     * - Tier 0: direct round disc hit (`selected` wins if its top-drawn disc is hit; otherwise nearest
+     *   disc centre, tie-breaking to earlier list items).
+     * - Tier 1: direct shown-label hit (`selected` first, then nearest centre / earlier item).
+     * - Tier 2: padded margin hit (`<= padding` outside disc or shown label), nearest edge distance,
+     *   tie-breaking to `selected` then earlier list items.
+     */
+    fun hit(qx: Float, qy: Float, padding: Float): Int {
+        if (!qx.isFinite() || !qy.isFinite() || drawCount == 0) return -1
+        val pad = max(0f, padding)
+        var bestPin = -1
+        var bestTier = Int.MAX_VALUE
+        var bestMetric = Float.MAX_VALUE
+
+        for (p in 0 until placedIconCount) {
+            val i = placedIcons[p]
+            if (!visible[i]) continue
+            val sx = x[i]
+            val sy = y[i]
+            val vr = visualDiscRadius[i]
+            val centerDist = hypot(qx - sx, qy - sy)
+            val isSel = i == selectedIndex
+
+            if (centerDist <= vr) {
+                val metric = if (isSel) -1f else centerDist
+                if (0 < bestTier || metric < bestMetric - TIE_EPS_PX) {
+                    bestTier = 0
+                    bestMetric = metric
+                    bestPin = i
+                }
+                continue
+            }
+
+            var labelEdgeDist = Float.MAX_VALUE
+            if (labeled[i]) {
+                val k = perspective[i]
+                val hw = labelW[i] * k * 0.5f
+                val top = labelTop[i]
+                val bottom = top + labelH[i] * k
+                val dx = max(0f, abs(qx - sx) - hw)
+                val dy = when {
+                    qy < top -> top - qy
+                    qy > bottom -> qy - bottom
+                    else -> 0f
+                }
+                if (dx == 0f && dy == 0f) {
+                    if (bestTier > 0) {
+                        val metric = if (isSel) -1f else hypot(qx - sx, qy - (top + bottom) * 0.5f)
+                        if (1 < bestTier || metric < bestMetric - TIE_EPS_PX) {
+                            bestTier = 1
+                            bestMetric = metric
+                            bestPin = i
+                        }
+                    }
+                    continue
+                }
+                labelEdgeDist = hypot(dx, dy)
+            }
+
+            if (pad > 0f && bestTier >= 2) {
+                val discEdgeDist = centerDist - vr
+                val edgeDist = min(discEdgeDist, labelEdgeDist)
+                if (edgeDist <= pad && (2 < bestTier || edgeDist < bestMetric - TIE_EPS_PX)) {
+                    bestTier = 2
+                    bestMetric = edgeDist
+                    bestPin = i
+                }
+            }
+        }
+        return bestPin
+    }
+
+    private companion object {
+        const val TIE_EPS_PX = 0.5f
+    }
+}

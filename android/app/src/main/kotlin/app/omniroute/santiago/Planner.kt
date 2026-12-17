@@ -803,11 +803,14 @@ internal class Planner @JvmOverloads constructor(
 
     fun placeTapped(place: Place) {
         val selection = pinTarget
+        val search = panel as? Panel.Search
         if (selection != null) {
             val role = pinRole
             pinTarget = null
             pinRole = null
             choose(place, selection, role)
+        } else if (search != null && (search.start || search.role != null)) {
+            choose(place, search.start, search.role)
         } else if (place.id.startsWith("pl:") && (panel as? Panel.Addon)?.id != "places") {
             show(place)
         } else if (place.id.startsWith("ev:") || place.id.startsWith("pl:")) {

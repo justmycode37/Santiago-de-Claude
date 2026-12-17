@@ -173,6 +173,7 @@ fun SantiagoMap(
     onBaseStop: ((String, Coord) -> Unit)? = null,
     follow: FollowState? = null,
     onFollowVehicle: ((String) -> Unit)? = null,
+    searchPins: Boolean = false,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -201,7 +202,7 @@ fun SantiagoMap(
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
         onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay, hikePins,
         state.popup, foreground, communityPins, app.omniroute.santiago.ui.currentTranslationSnapshot().language,
-        onBaseStop, follow, onFollowVehicle, reducedMotion, followText,
+        onBaseStop, follow, onFollowVehicle, reducedMotion, followText, searchPins,
     )
     Box(modifier) {
         key(state) {
@@ -352,6 +353,7 @@ internal class MapFrame(
     val onFollowVehicle: ((String) -> Unit)? = null,
     val reducedMotion: Boolean = false,
     val followText: FollowMarkerText = FollowMarkerText(),
+    val searchPins: Boolean = false,
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL
