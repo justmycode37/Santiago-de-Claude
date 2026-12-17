@@ -75,6 +75,19 @@ const FALLBACK: Record<LineKind, LineColor> = { sbb: colorsOf(SBB_RED), plain: c
 /** A line's number as the colour table writes it: "S 7" → "S7", "007" → "7". */
 const refOf = (s: string) => s.replace(/\s+/g, '').toUpperCase().replace(/^0+(?=\d)/, '');
 const known = new Map<string, LineColor>();
+
+// The 2027 timetable moved Zürich trams from VBZ INFO+ to VBZ, except the 12 to Glattal.
+// The engine and the bundled colour table can be on either side of that change.
+const VBZ = 'verkehrsbetriebe zürich', VBZ_INFO = 'verkehrsbetriebe zürich info+', VBG = 'verkehrsbetriebe glattal';
+function zurichTramColor(operator: string, ref: string) {
+  if (operator !== VBZ && operator !== VBZ_INFO && operator !== VBG) return;
+  const number = /^T(?:RAM)?(\d+)$/.exec(refOf(ref))?.[1];
+  if (!number) return;
+  const n = refOf(number), current = n === '12' ? VBG : VBZ;
+  if (operator === current) return LINE_COLOR_DATA[VBZ_INFO]?.[n];
+  if (operator === VBZ_INFO) return LINE_COLOR_DATA[current]?.[n];
+}
+
 /** Which of an operator's lines of one number a ride is of ("COLOUR@place;place|COLOUR@…": SBB's S3 of Zürich,
  *  of Basel and of Luzern): the one that goes where the ride goes. '' when none does, or the ride does not say. */
 function lineTo(entry: string, to: string | null | undefined) {
@@ -89,8 +102,9 @@ function lineTo(entry: string, to: string | null | undefined) {
  *  table has counts: "S7" before "7"); `kind` says what it is shown as when the table does not have it. `to`, where
  *  the ride goes (its headsign), tells apart lines the operator runs under one number. */
 export function lineColorOf(operator: string | null | undefined, refs: string[], kind: LineKind, to?: string | null): LineColor {
-  const of = LINE_COLOR_DATA[(operator || '').trim().toLowerCase()];
+  const op = (operator || '').trim().toLowerCase(), of = LINE_COLOR_DATA[op];
   let entry = of && refs.map((r) => of[refOf(r)]).find(Boolean);
+  if (!entry && refs.length) entry = zurichTramColor(op, refs[0]);
   if (entry && entry.includes('@')) entry = lineTo(entry, to);
   entry = entry || (of && of['*']);
   if (!entry) return FALLBACK[kind];
