@@ -2,27 +2,17 @@
 // Simulated station walks to test src/indoorloc.ts and src/signloc.ts.
 // Usage: node tools/sim_indoorloc.cts [--key bern] [--seeds 8] [--only ID] [--verbose]
 //        [--trace] [--traceseed 1] [--kinds] [--export FILE] [--replay FILE] [--json FILE] [--check]
-import type {
-  IndoorEstimateTracking, IndoorLandmark, IndoorLog, IndoorLogEvent, IndoorPrior, IndoorRandom,
-} from '../src/indoorloc.ts';
+import type { IndoorEstimateTracking, IndoorLandmark, IndoorLog, IndoorLogEvent, IndoorPrior, IndoorRandom } from '../src/indoorloc.ts';
 import type { StationRouteEndpoint, StationRoutePrefs, StationRouteResult } from '../src/station-route.ts';
 'use strict';
-const path = require('path') as typeof import('path');
-const fs = require('fs') as typeof import('fs');
-const ROOT = path.join(__dirname, '..');
+const path = require('path') as typeof import('path'), fs = require('fs') as typeof import('fs'), ROOT = path.join(__dirname, '..');
 const I = require(path.join(ROOT, 'src', 'indoorloc.ts')).INDOORLOC as typeof import('../src/indoorloc.ts').INDOORLOC;
 const S = require(path.join(ROOT, 'src', 'signloc.ts')).SIGNLOC as typeof import('../src/signloc.ts').SIGNLOC;
 const SR = require(path.join(ROOT, 'src', 'station-route.ts')).StationRoute as typeof import('../src/station-route.ts').StationRoute;
 
-const args = process.argv.slice(2);
-function arg<D = undefined>(k: string, d?: D): string | D {
-  const i = args.indexOf('--' + k);
-  return i >= 0 ? args[i + 1] : (d as D);
-}
-const flag = (k: string) => args.includes('--' + k);
-const KEY = arg('key', 'bern'), SEEDS = +arg('seeds', 8), ONLY = arg('only', null);
-const VERBOSE = flag('verbose'), TRACE = flag('trace');
-
+const args = process.argv.slice(2), flag = (k: string) => args.includes('--' + k);
+const arg = <D = undefined,>(k: string, d?: D): string | D => (args.indexOf('--' + k) >= 0 ? args[args.indexOf('--' + k) + 1] : (d as D));
+const KEY = arg('key', 'bern'), SEEDS = +arg('seeds', 8), ONLY = arg('only', null), VERBOSE = flag('verbose'), TRACE = flag('trace');
 Object.assign(globalThis, { window: globalThis });
 require(path.join(ROOT, 'stations3d', KEY + '.js'));
 const RAW = globalThis.STATION3D![KEY], M = new I.Model(RAW);
@@ -31,8 +21,7 @@ if (arg('replay')) {
   const log: IndoorLog = JSON.parse(fs.readFileSync(arg('replay')!, 'utf8')), r = I.replay(log, M, { every: true });
   console.log(`${log.events.length} events, ${r.checkpoints.length} checkpoints`);
   for (const c of r.checkpoints) {
-    const err = c.d == null ? '—' : c.d.toFixed(1) + ' m';
-    console.log(`  t=${c.t.toFixed(0)}s  floor ${c.levelOk ? 'right' : 'WRONG'} (p=${c.prob.toFixed(2)})  error ${err}`);
+    console.log(`  t=${c.t.toFixed(0)}s  floor ${c.levelOk ? 'right' : 'WRONG'} (p=${c.prob.toFixed(2)})  error ${c.d == null ? '—' : c.d.toFixed(1) + ' m'}`);
   }
   process.exit(0);
 }
@@ -40,66 +29,49 @@ if (arg('replay')) {
 type Mode = 'walk' | 'stairs' | 'escalator' | 'lift' | 'wait';
 type WalkPt = { t: number; x: number; y: number; z: number; li: number; mode: Mode };
 type Scenario = {
-  id: string; name: string; from: StationRouteEndpoint; to: StationRouteEndpoint; routeOpts?: StationRoutePrefs;
-  prior?: 'start' | IndoorPrior; gps?: boolean; baro?: boolean; pocket?: boolean; magnetic?: boolean;
-  rawCompass?: boolean; piston?: number[]; drift?: boolean; hvac?: boolean; stress?: boolean;
-  walkEscalator?: boolean; signs?: { at: number; text: string }[]; particles?: number;
+  id: string; name: string; from: StationRouteEndpoint; to: StationRouteEndpoint; routeOpts?: StationRoutePrefs; prior?: 'start' | IndoorPrior;
+  gps?: boolean; baro?: boolean; pocket?: boolean; magnetic?: boolean; rawCompass?: boolean; piston?: number[]; drift?: boolean;
+  hvac?: boolean; stress?: boolean; walkEscalator?: boolean; signs?: { at: number; text: string }[]; particles?: number;
 };
 type SimEvent =
-  | { t: number; type: 'step'; length: number; heading: number | null; headingSigma: number | null }
-  | { t: number; type: 'tick' } | { t: number; type: 'pressure'; hPa: number }
-  | { t: number; type: 'gps'; lon: number; lat: number; acc: number } | { t: number; type: 'sign'; text: string };
+  | { t: number; type: 'step'; length: number; heading: number | null; headingSigma: number | null } | { t: number; type: 'tick' }
+  | { t: number; type: 'pressure'; hPa: number } | { t: number; type: 'gps'; lon: number; lat: number; acc: number }
+  | { t: number; type: 'sign'; text: string };
 type RunStats = {
-  n: number; floorOk: number; wrongConfident: number; err: number[]; endErr: number; endFloorOk: boolean;
-  ms: number; nAll: number; floorOkAll: number; lag: number[]; endConfident: boolean; duration: number; legs: string;
+  n: number; floorOk: number; wrongConfident: number; err: number[]; endErr: number; endFloorOk: boolean; ms: number;
+  nAll: number; floorOkAll: number; lag: number[]; endConfident: boolean; duration: number; legs: string;
 };
 
 function timeline(route: StationRouteResult, o: { liftWait: number; walkEscalator?: boolean; stress?: boolean }) {
   const out: WalkPt[] = [], pts = route.points, eidx = route.edges || [];
   let t = 0, inLift = false;
-  const push = (x: number, y: number, level: number, mode: Mode) =>
+  const push = (x: number, y: number, level: number, mode: Mode, dt = 0) => {
     out.push({ t: +t.toFixed(2), x, y, z: M.zOf(level), li: M.floorOf(level), mode });
+    t += dt;
+  };
   for (let i = 0; i + 1 < pts.length; i++) {
-    const [ax, ay, al] = pts[i], [bx, by, bl] = pts[i + 1];
-    const kind = eidx[i] >= 0 ? RAW.graph.edges[eidx[i]].kind : 'walk', dz = M.zOf(bl) - M.zOf(al);
+    const [ax, ay, al] = pts[i], [bx, by, bl] = pts[i + 1], kind = eidx[i] >= 0 ? RAW.graph.edges[eidx[i]].kind : 'walk', dz = M.zOf(bl) - M.zOf(al);
     if (kind === 'elevator') {
-      if (!inLift) {
-        for (let k = 0; k < o.liftWait; k++) {
-          push(ax, ay, al, 'wait');
-          t += 1;
-        }
-      }
+      if (!inLift) for (let k = 0; k < o.liftWait; k++) push(ax, ay, al, 'wait', 1);
       const dur = Math.max(3, Math.abs(dz) / (o.stress ? 1.4 : 1.0));
-      for (let k = 0; k < dur; k++) {
-        push(ax, ay, al + (bl - al) * (k / dur), 'lift');
-        t += 1;
-      }
+      for (let k = 0; k < dur; k++) push(ax, ay, al + (bl - al) * (k / dur), 'lift', 1);
       inLift = true;
-      continue;
-    }
-    inLift = false;
-    const mode: Mode = kind === 'escalator' ? (o.walkEscalator ? 'stairs' : 'escalator') : kind === 'stairs' ? 'stairs' : 'walk';
-    const v = mode === 'escalator' ? (o.stress ? 0.62 : 0.5) : mode === 'stairs' ? 0.6 : 1.3;
-    const dist = Math.hypot(Math.hypot(bx - ax, by - ay), dz), n = Math.max(1, Math.ceil(dist / v / 0.25));
-    for (let k = 0; k < n; k++) {
-      push(ax + (bx - ax) * (k / n), ay + (by - ay) * (k / n), al + (bl - al) * (k / n), mode);
-      t += dist / v / n;
+    } else {
+      inLift = false;
+      const mode: Mode = kind === 'escalator' ? (o.walkEscalator ? 'stairs' : 'escalator') : kind === 'stairs' ? 'stairs' : 'walk';
+      const v = mode === 'escalator' ? (o.stress ? 0.62 : 0.5) : mode === 'stairs' ? 0.6 : 1.3;
+      const dist = Math.hypot(Math.hypot(bx - ax, by - ay), dz), n = Math.max(1, Math.ceil(dist / v / 0.25));
+      for (let k = 0; k < n; k++) push(ax + (bx - ax) * (k / n), ay + (by - ay) * (k / n), al + (bl - al) * (k / n), mode, dist / v / n);
     }
   }
-  const [lx, ly, ll] = pts[pts.length - 1];
-  push(lx, ly, ll, 'walk');
+  push(pts.at(-1)![0], pts.at(-1)![1], pts.at(-1)![2], 'walk');
   return out;
 }
-
-function startOf(route: StationRouteResult, r = 40) {
-  const [x, y, level] = route.points[0];
-  return { level: M.levelId(M.floorOf(level)), x, y, r };
-}
+const startOf = (route: StationRouteResult, r = 40) => ({ level: M.levelId(M.floorOf(route.points[0][2])), x: route.points[0][0], y: route.points[0][1], r });
 
 function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
   const ev: SimEvent[] = [], magBias = 12 * R.gauss(), scale = 1 + 0.08 * R.gauss();
-  const p0 = 965 + 3 * R.gauss(), phoneBias = 0.4 * R.gauss();
-  const levelErr = M.levels.map(() => (sc.stress ? R() * 2 - 1 : 0));
+  const p0 = 965 + 3 * R.gauss(), phoneBias = 0.4 * R.gauss(), levelErr = M.levels.map(() => (sc.stress ? R() * 2 - 1 : 0));
   let stepAcc = 0, lastT = 0, lp = 0;
   for (let i = 1; i < tl.length; i++) {
     const a = tl[i - 1], b = tl[i], dt = b.t - a.t;
@@ -111,8 +83,7 @@ function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
         let heading = (Math.atan2(b.x - a.x, b.y - a.y) * 180 / Math.PI + 360) % 360;
         const mag = sc.magnetic && Math.sin(b.t / 23) > 0.7 ? 60 * Math.sin(b.t / 3) : 0;
         lp += (mag - lp) * (sc.rawCompass ? 1 : Math.min(1, (dt / 30) * 4));
-        const stressBias = sc.stress && Math.floor(b.t / 60) % 2 === 1 ? 25 : 0;
-        heading += magBias + lp + (sc.rawCompass ? 10 : 5) * R.gauss() + stressBias;
+        heading += magBias + lp + (sc.rawCompass ? 10 : 5) * R.gauss() + (sc.stress && Math.floor(b.t / 60) % 2 === 1 ? 25 : 0);
         const h = sc.pocket ? null : (heading + 360) % 360;
         ev.push({ t: b.t, type: 'step', length: 0.7, heading: h, headingSigma: sc.pocket ? null : 30 });
         if (sc.stress && R() < 0.05) ev.push({ t: b.t + 0.2, type: 'step', length: 0.7, heading: h, headingSigma: 30 });
@@ -123,20 +94,15 @@ function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
       ev.push({ t, type: 'tick' });
       if (sc.baro) {
         let hPa = p0 + phoneBias - (b.z + levelErr[b.li]) / 8.78 + 0.03 * R.gauss()
-          + (sc.drift ? (0.5 * t) / 3600 : 0) + (sc.hvac && t > tl[tl.length - 1].t * 0.4 ? 0.15 : 0);
+          + (sc.drift ? (0.5 * t) / 3600 : 0) + (sc.hvac && t > tl.at(-1)!.t * 0.4 ? 0.15 : 0);
         for (const t0 of sc.piston || []) if (t >= t0 && t < t0 + 25) hPa += 2.5 * Math.sin((Math.PI * (t - t0)) / 25);
         ev.push({ t, type: 'pressure', hPa });
       }
       if (sc.gps) {
         const outdoor = Math.abs(b.z) < 1 && !M.nearEdges(b.x, b.y, b.li, 8).some((c) => M.ef[c.e] & 1);
         if (b.z >= -4 && (outdoor || R() < 0.3)) {
-          let acc = outdoor ? 6 + 4 * R() : 25 + 30 * R();
-          let ex = acc * 0.7 * R.gauss() + (outdoor ? 0 : 15), ey = acc * 0.7 * R.gauss();
-          if (sc.stress && !outdoor && R() < 0.1) {
-            acc = 12;
-            ex = 60 * Math.cos(t);
-            ey = 60 * Math.sin(t);
-          }
+          let acc = outdoor ? 6 + 4 * R() : 25 + 30 * R(), ex = acc * 0.7 * R.gauss() + (outdoor ? 0 : 15), ey = acc * 0.7 * R.gauss();
+          if (sc.stress && !outdoor && R() < 0.1) [acc, ex, ey] = [12, 60 * Math.cos(t), 60 * Math.sin(t)];
           const [lon, lat] = M.toLngLat(b.x + ex, b.y + ey);
           ev.push({ t, type: 'gps', lon, lat, acc });
         }
@@ -145,25 +111,20 @@ function sensors(tl: WalkPt[], sc: Scenario, R: IndoorRandom) {
     }
   }
   const near = (p: WalkPt, maxD: number, pred: (l: IndoorLandmark) => boolean) => M.landmarks
-    .filter((l) => l.li === p.li && pred(l))
-    .map((l): [number, IndoorLandmark] => [Math.hypot(l.x - p.x, l.y - p.y), l])
+    .filter((l) => l.li === p.li && pred(l)).map((l): [number, IndoorLandmark] => [Math.hypot(l.x - p.x, l.y - p.y), l])
     .filter(([d]) => d < maxD).sort((u, v) => u[0] - v[0])[0]?.[1];
   for (const s of sc.signs || []) {
     const p = tl[Math.min(tl.length - 1, Math.floor(tl.length * s.at))];
-    let text = s.text;
+    let text: string | null = s.text;
     if (text === 'sector') {
       const hit = near(p, 60, (l) => l.kind === 'sector');
-      if (!hit) continue;
-      const [ref, letters] = hit.text.split(':');
-      const sec = sc.stress && R() < 0.33
-        ? String.fromCharCode((((letters[0] || 'A').charCodeAt(0) - 64) % 6) + 65) : (letters[0] || '');
-      text = `Gleis ${ref} Sektor ${sec}`;
-    } else if (text === 'nearest') {
-      const hit = near(p, 30, (l) => Boolean(l.text) && ['passage', 'shop', 'amenity', 'exit'].includes(l.kind));
-      if (!hit) continue;
-      text = hit.text;
-    }
-    ev.push({ t: p.t, type: 'sign', text });
+      if (hit) {
+        const [ref, letters] = hit.text.split(':');
+        const sec = sc.stress && R() < 0.33 ? String.fromCharCode((((letters[0] || 'A').charCodeAt(0) - 64) % 6) + 65) : (letters[0] || '');
+        text = `Gleis ${ref} Sektor ${sec}`;
+      } else text = null;
+    } else if (text === 'nearest') text = near(p, 30, (l) => Boolean(l.text) && ['passage', 'shop', 'amenity', 'exit'].includes(l.kind))?.text ?? null;
+    if (text != null) ev.push({ t: p.t, type: 'sign', text });
   }
   return ev.sort((a, b) => a.t - b.t);
 }
@@ -177,8 +138,7 @@ function run(sc: Scenario, seed: number): RunStats | null {
   else if (!sc.gps) f.init({});
   const changes = tl.filter((p, i) => i && tl[i - 1].li !== p.li).map((p) => p.t);
   const err: number[] = [], lag: number[] = [], traceSeed = +arg('traceseed', 1), t0 = Date.now();
-  let n = 0, floorOk = 0, wrongConfident = 0, nAll = 0, floorOkAll = 0, k = 0, lastTrace = -99;
-  let pending: { t: number; li: number } | null = null;
+  let n = 0, floorOk = 0, wrongConfident = 0, nAll = 0, floorOkAll = 0, k = 0, lastTrace = -99, pending: { t: number; li: number } | null = null;
   for (const p of tl) {
     while (k < ev.length && ev[k].t <= p.t) {
       const e = ev[k++];
@@ -196,41 +156,25 @@ function run(sc: Scenario, seed: number): RunStats | null {
     const est = f.estimate() as IndoorEstimateTracking;
     if (TRACE && seed === traceSeed && Math.floor(p.t) % 10 === 0 && p.t - lastTrace >= 10) {
       lastTrace = p.t;
-      const lp = Object.entries(est.levelProbs).sort((a, b) => b[1] - a[1]).slice(0, 3)
-        .map(([l, v]) => `${l}:${v.toFixed(2)}`).join(' ');
+      const lp = Object.entries(est.levelProbs).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([l, v]) => `${l}:${v.toFixed(2)}`).join(' ');
       if (flag('kinds')) {
         const kinds: Partial<Record<StationEdgeKind, number>> = {};
         let mx = 0, mi = 0, ss = 0;
         for (let q = 0; q < f.N; q++) {
           ss += f.w[q];
-          if (f.w[q] > mx) {
-            mx = f.w[q];
-            mi = q;
-          }
-          if (q % 10 === 0) {
-            const kk = I.KIND[M.ek[f.e[q]]];
-            kinds[kk] = (kinds[kk] || 0) + 1;
-          }
+          if (f.w[q] > mx) [mx, mi] = [f.w[q], q];
+          if (q % 10 === 0) kinds[I.KIND[M.ek[f.e[q]]]] = (kinds[I.KIND[M.ek[f.e[q]]]] || 0) + 1;
         }
         const pp = M.at(f.e[mi], f.s[mi]);
-        console.log(
-          '      wmax', mx.toExponential(2), 'sum', ss.toFixed(3), 'ess', (f.ess || 0).toFixed(0),
-          'top at', pp.x.toFixed(0), pp.y.toFixed(0), 'edge kind', I.KIND[M.ek[f.e[mi]]], 'bo', f.bo[mi].toFixed(1),
-        );
-        console.log(
-          '      particles on', JSON.stringify(kinds), 'e0', f.e[0], 's', f.s[0].toFixed(2),
-          'len', M.elen[f.e[0]].toFixed(2), 'd', f.d[0],
-        );
+        console.log('      wmax', mx.toExponential(2), 'sum', ss.toFixed(3), 'ess', (f.ess || 0).toFixed(0),
+          'top at', pp.x.toFixed(0), pp.y.toFixed(0), 'edge kind', I.KIND[M.ek[f.e[mi]]], 'bo', f.bo[mi].toFixed(1));
+        console.log('      particles on', JSON.stringify(kinds), 'e0', f.e[0], 's', f.s[0].toFixed(2), 'len', M.elen[f.e[0]].toFixed(2), 'd', f.d[0]);
       }
       const dErr = Math.hypot(est.x - p.x, est.y - p.y).toFixed(0);
-      console.log(
-        `    t=${p.t.toFixed(0).padStart(3)} ${p.mode.padEnd(9)} true L${M.levelId(p.li)} (${p.x.toFixed(0)},${p.y.toFixed(0)})`
-          + ` est L${est.level} (${est.x.toFixed(0)},${est.y.toFixed(0)}) err ${dErr}m σ${est.sigma.toFixed(0)} [${lp}]`
-          + `${est.confident ? ' conf' : ''}`,
-      );
+      console.log(`    t=${p.t.toFixed(0).padStart(3)} ${p.mode.padEnd(9)} true L${M.levelId(p.li)} (${p.x.toFixed(0)},${p.y.toFixed(0)})`
+        + ` est L${est.level} (${est.x.toFixed(0)},${est.y.toFixed(0)}) err ${dErr}m σ${est.sigma.toFixed(0)} [${lp}]${est.confident ? ' conf' : ''}`);
     }
-    nAll++;
-    if (est.li === p.li) floorOkAll++;
+    [nAll, floorOkAll] = [nAll + 1, floorOkAll + (est.li === p.li ? 1 : 0)];
     if (changes.some((c) => Math.abs(c - p.t) < 0.13)) pending = { t: p.t, li: p.li };
     if (pending && est.li === pending.li) {
       lag.push(p.t - pending.t);
@@ -244,22 +188,17 @@ function run(sc: Scenario, seed: number): RunStats | null {
     } else if (est.confident) wrongConfident++;
   }
   if (arg('export') && seed === 1) {
-    const events: IndoorLogEvent[] = ev.map(({ t, type, ...d }) => [+t.toFixed(2), type, d] as IndoorLogEvent);
-    for (const p of tl) {
-      if (Math.abs(p.t - Math.round(p.t / 5) * 5) < 0.13) {
-        events.push([+p.t.toFixed(2), 'truth', { x: +p.x.toFixed(2), y: +p.y.toFixed(2), level: M.levelId(p.li), mode: p.mode }]);
-      }
-    }
-    events.sort((a, b) => a[0] - b[0]);
+    const truths: IndoorLogEvent[] = tl.filter((p) => Math.abs(p.t - Math.round(p.t / 5) * 5) < 0.13)
+      .map((p) => [+p.t.toFixed(2), 'truth', { x: +p.x.toFixed(2), y: +p.y.toFixed(2), level: M.levelId(p.li), mode: p.mode }]);
+    const events = [...ev.map(({ t, type, ...d }) => [+t.toFixed(2), type, d] as IndoorLogEvent), ...truths].sort((a, b) => a[0] - b[0]);
     const meta = { v: 1 as const, key: KEY, scenario: sc.id, name: sc.name, simulated: true, prior: sc.prior === 'start' ? startOf(route) : sc.prior || null };
     fs.writeFileSync(arg('export')!, JSON.stringify({ meta, events } satisfies IndoorLog));
   }
-  const est = f.estimate() as IndoorEstimateTracking, end = tl[tl.length - 1];
+  const est = f.estimate() as IndoorEstimateTracking, end = tl.at(-1)!;
   const legs = route.steps.filter((st) => st.kind !== 'walk' && st.kind !== 'arrive').map((st) => `${st.kind} ${st.level}→${st.toLevel}`).join(', ');
   return {
     n, floorOk, wrongConfident, err, nAll, floorOkAll, lag, ms: Date.now() - t0,
-    endFloorOk: est.li === end.li, endErr: Math.hypot(est.x - end.x, est.y - end.y),
-    endConfident: est.confident, duration: end.t, legs,
+    endFloorOk: est.li === end.li, endErr: Math.hypot(est.x - end.x, est.y - end.y), endConfident: est.confident, duration: end.t, legs,
   };
 }
 
@@ -267,49 +206,38 @@ const uic = RAW.uics[0], P = (ref: string) => ({ stop: { uic, ref } }), st = { n
 const p7c = { stop: { uic, ref: '7', sector: 'C' } }, busU = { stop: { uic: '8507785', ref: 'U' } };
 const mk = (id: string, name: string, from: StationRouteEndpoint, to: StationRouteEndpoint, o: Partial<Scenario> = {}): Scenario =>
   ({ id, name, from, to, ...o });
-const pair = (
-  id: string, name: string, from: StationRouteEndpoint, to: StationRouteEndpoint,
-  o: Partial<Scenario>, baroExtra: Partial<Scenario> = {},
-) => [
-  mk(`${id}-baro`, `${name}, baro`, from, to, { ...o, baro: true, ...baroExtra }),
-  mk(`${id}-nobaro`, `${name}, no baro`, from, to, o),
+const pair = (id: string, name: string, from: StationRouteEndpoint, to: StationRouteEndpoint, o: Partial<Scenario>, bx: Partial<Scenario> = {}) => [
+  mk(`${id}-baro`, `${name}, baro`, from, to, { ...o, baro: true, ...bx }), mk(`${id}-nobaro`, `${name}, no baro`, from, to, o),
 ];
-const scenarios: Scenario[] = KEY === 'bern'
-  ? [
-      ...pair('rbs', 'Bahnhofplatz → RBS 21', st, P('21'), { gps: true }),
-      mk('rbs-sign', 'Bahnhofplatz → RBS 21, no baro + sign', st, P('21'), { gps: true, signs: [{ at: 0.5, text: 'nearest' }] }),
-      ...pair('p7', 'Bahnhofplatz → platform 7', st, P('7'), { gps: true }),
-      ...pair('lift', 'Bahnhofplatz → 21 step-free', st, P('21'), { routeOpts: { stepFree: true }, gps: true }),
-      ...pair('change', 'Platform 7 → 21, prior', P('7'), P('21'), { prior: 'start' }, { piston: [20, 90], drift: true, hvac: true }),
-      ...pair('bus', 'Platform 21 → bus Welle', P('21'), busU, { prior: 'start' }),
-      mk('lost-sign', 'Lost → sector + 2 signs', p7c, P('21'), {
-        signs: [{ at: 0.01, text: 'sector' }, { at: 0.4, text: 'nearest' }, { at: 0.7, text: 'nearest' }],
-      }),
-      mk('pocket', 'Pocket (no heading), baro', st, P('21'), { gps: true, baro: true, pocket: true }),
-      mk('magnetic', 'Magnetic disturbance (gyro), no baro', st, P('21'), { gps: true, magnetic: true }),
-      mk('rawcompass', 'Magnetic disturbance (compass only)', st, P('21'), { gps: true, magnetic: true, rawCompass: true }),
-      mk('stress-baro', 'Stress: step-free, baro', st, P('21'), { routeOpts: { stepFree: true }, gps: true, baro: true, stress: true }),
-      mk('stress-nobaro', 'Stress: no baro', st, P('21'), { gps: true, stress: true }),
-      mk('stress-sign', 'Stress: lost + sector sign, baro', p7c, P('21'), {
-        baro: true, stress: true, signs: [{ at: 0.01, text: 'sector' }, { at: 0.5, text: 'nearest' }],
-      }),
-    ]
-  : pair('generic', `${M.name}: first → last`, { node: RAW.stops[0].node }, { node: RAW.stops[RAW.stops.length - 1].node }, { prior: 'start' });
+const scenarios: Scenario[] = KEY === 'bern' ? [
+  ...pair('rbs', 'Bahnhofplatz → RBS 21', st, P('21'), { gps: true }),
+  mk('rbs-sign', 'Bahnhofplatz → RBS 21, no baro + sign', st, P('21'), { gps: true, signs: [{ at: 0.5, text: 'nearest' }] }),
+  ...pair('p7', 'Bahnhofplatz → platform 7', st, P('7'), { gps: true }),
+  ...pair('lift', 'Bahnhofplatz → 21 step-free', st, P('21'), { routeOpts: { stepFree: true }, gps: true }),
+  ...pair('change', 'Platform 7 → 21, prior', P('7'), P('21'), { prior: 'start' }, { piston: [20, 90], drift: true, hvac: true }),
+  ...pair('bus', 'Platform 21 → bus Welle', P('21'), busU, { prior: 'start' }),
+  mk('lost-sign', 'Lost → sector + 2 signs', p7c, P('21'), {
+    signs: [{ at: 0.01, text: 'sector' }, { at: 0.4, text: 'nearest' }, { at: 0.7, text: 'nearest' }],
+  }),
+  mk('pocket', 'Pocket (no heading), baro', st, P('21'), { gps: true, baro: true, pocket: true }),
+  mk('magnetic', 'Magnetic disturbance (gyro), no baro', st, P('21'), { gps: true, magnetic: true }),
+  mk('rawcompass', 'Magnetic disturbance (compass only)', st, P('21'), { gps: true, magnetic: true, rawCompass: true }),
+  mk('stress-baro', 'Stress: step-free, baro', st, P('21'), { routeOpts: { stepFree: true }, gps: true, baro: true, stress: true }),
+  mk('stress-nobaro', 'Stress: no baro', st, P('21'), { gps: true, stress: true }),
+  mk('stress-sign', 'Stress: lost + sector sign, baro', p7c, P('21'), {
+    baro: true, stress: true, signs: [{ at: 0.01, text: 'sector' }, { at: 0.5, text: 'nearest' }],
+  }),
+] : pair('generic', `${M.name}: first → last`, { node: RAW.stops[0].node }, { node: RAW.stops.at(-1)!.node }, { prior: 'start' });
 
-const pct = (a: number[], q: number) =>
-  a.length ? a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(q * a.length))] : NaN;
+const pct = (a: number[], q: number) => (a.length ? a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(q * a.length))] : NaN);
 const avg = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length;
 console.log(`${M.name}: ${M.n} nodes, ${M.ne} edges, levels ${M.levels.map((l) => l.id).join(' ')}; ${SEEDS} seeds\n`);
-console.log(
-  'scenario'.padEnd(13), 'floor ok'.padStart(8), 'all'.padStart(5), 'lag'.padStart(5),
-  'conf.wrong'.padStart(10), 'err50'.padStart(6), 'err90'.padStart(6), 'end floor'.padStart(9), 'end err'.padStart(8), '  ms/run',
-);
-type Row =
-  | { id: string; noRoute: true }
-  | {
-      id: string; name: string; floor: number; floorAll: number; lag50: number; wrongConfident: number;
-      err50: number; err90: number; endFloor: number; endErr: number; duration: number; legs: string; ms: number; noRoute?: undefined;
-    };
+console.log('scenario'.padEnd(13), 'floor ok'.padStart(8), 'all'.padStart(5), 'lag'.padStart(5),
+  'conf.wrong'.padStart(10), 'err50'.padStart(6), 'err90'.padStart(6), 'end floor'.padStart(9), 'end err'.padStart(8), '  ms/run');
+type Row = { id: string; noRoute: true } | {
+  id: string; name: string; floor: number; floorAll: number; lag50: number; wrongConfident: number;
+  err50: number; err90: number; endFloor: number; endErr: number; duration: number; legs: string; ms: number; noRoute?: undefined;
+};
 const summary: Row[] = [];
 for (const sc of scenarios) {
   if (ONLY && !sc.id.includes(ONLY)) continue;
@@ -337,20 +265,16 @@ for (const sc of scenarios) {
 }
 if (arg('json')) fs.writeFileSync(arg('json')!, JSON.stringify(summary, null, 1));
 if (flag('check')) {
-  const bad: string[] = [];
-  for (const r of summary) {
-    if (r.noRoute) {
-      bad.push(`${r.id}: no route`);
-      continue;
-    }
+  const bad = summary.flatMap((r) => {
+    if (r.noRoute) return [`${r.id}: no route`];
     const hard = r.id === 'pocket' || r.id === 'rawcompass' || r.id.startsWith('stress');
-    if (!hard && r.floorAll < 0.85) bad.push(`${r.id}: walk floor ${(100 * r.floorAll).toFixed(0)}%`);
-    if (!hard && !(r.err90 <= 20)) bad.push(`${r.id}: err90 ${r.err90.toFixed(1)} m`);
-    if (!hard && !(r.endErr <= 5)) bad.push(`${r.id}: endErr ${r.endErr.toFixed(1)} m`);
-    if (r.floor < (hard ? 0.65 : 0.9)) bad.push(`${r.id}: floor ${(100 * r.floor).toFixed(0)}%`);
-    if (r.wrongConfident > (hard ? 0.08 : 0.03)) bad.push(`${r.id}: conf.wrong ${(100 * r.wrongConfident).toFixed(1)}%`);
-    if (!hard && r.endFloor < 0.85) bad.push(`${r.id}: endFloor ${(100 * r.endFloor).toFixed(0)}%`);
-  }
+    return ([
+      [!hard && r.floorAll < 0.85, `walk floor ${(100 * r.floorAll).toFixed(0)}%`], [!hard && !(r.err90 <= 20), `err90 ${r.err90.toFixed(1)} m`],
+      [!hard && !(r.endErr <= 5), `endErr ${r.endErr.toFixed(1)} m`], [r.floor < (hard ? 0.65 : 0.9), `floor ${(100 * r.floor).toFixed(0)}%`],
+      [r.wrongConfident > (hard ? 0.08 : 0.03), `conf.wrong ${(100 * r.wrongConfident).toFixed(1)}%`],
+      [!hard && r.endFloor < 0.85, `endFloor ${(100 * r.endFloor).toFixed(0)}%`],
+    ] as [boolean, string][]).filter(([fail]) => fail).map(([, msg]) => `${r.id}: ${msg}`);
+  });
   console.log(bad.length ? '\nCHECK FAILED\n  ' + bad.join('\n  ') : '\ncheck passed');
   process.exit(bad.length ? 1 : 0);
 }
