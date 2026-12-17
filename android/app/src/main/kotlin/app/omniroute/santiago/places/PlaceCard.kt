@@ -547,17 +547,19 @@ private fun MapPlaceDetailRow(
     onOpenUri: (String) -> Unit,
     openStateForHours: @Composable (String) -> Pair<OpenState?, LocalDateTime>,
 ) {
-    val labelText = placeUiTr(row.label).uppercase(Locale.getDefault())
+    val locale = Locale.forLanguageTag(currentTranslationSnapshot().language)
+    val labelText = placeUiTr(row.label).uppercase(locale)
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
     if (row.openingHoursRaw != null) {
         val (openState, now) = openStateForHours(row.openingHoursRaw)
         val lines = remember(row.openingHoursRaw) { weekLines(row.openingHoursRaw) }
         var expanded by rememberSaveable(row.openingHoursRaw) { mutableStateOf(false) }
+        val expansion = if (expanded) tr("Expanded") else tr("Collapsed")
         val today = remember(lines, now.toLocalDate()) { todayLine(lines, now) }
         Column(
             modifier = Modifier.fillMaxWidth().animateContentSize()
                 .then(if (lines.isNotEmpty()) Modifier.clickable(role = Role.Button) { expanded = !expanded } else Modifier)
-                .semantics { if (lines.isNotEmpty()) stateDescription = if (expanded) "expanded" else "collapsed" }
+                .semantics { if (lines.isNotEmpty()) stateDescription = expansion }
                 .padding(vertical = 8.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -615,7 +617,7 @@ private fun MapPlaceDetailRow(
     val valueText = when {
         row.pricePrefix != null -> "${row.pricePrefix} ${placeUiTr(row.value)}"
         row.translateValue -> placeUiTr(row.value)
-        else -> row.value
+        else -> localizedPlaceNote(row.label, row.value, currentTranslationSnapshot().language)
     }
     val link = row.link
     Column(

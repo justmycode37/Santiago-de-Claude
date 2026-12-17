@@ -20,7 +20,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,6 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.ui.tr
+import app.omniroute.santiago.ui.currentTranslationSnapshot
+import app.omniroute.santiago.places.localizedPlaceKind
+import app.omniroute.santiago.places.localizedPlaceNote
+import app.omniroute.santiago.places.placeUiTr
 import kante.v1.Place
 
 /** The switches of "Events and places", the search, and what the map shows now. */
@@ -148,6 +151,7 @@ internal fun fallbackCard(place: Place): PlaceCard {
 @Composable
 internal fun PlaceDetail(card: PlaceCard, onBack: () -> Unit, onDirections: () -> Unit, onOpenUrl: (String) -> Unit) {
     val group = PlaceCatalog.groups.firstOrNull { it.key == card.group }
+    val language = currentTranslationSnapshot().language
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Surface(onClick = onBack, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(48.dp)) {
@@ -155,13 +159,19 @@ internal fun PlaceDetail(card: PlaceCard, onBack: () -> Unit, onDirections: () -
             }
             if (group != null) GroupBadge(group, 44.dp)
             Column(Modifier.weight(1f)) {
-                Text(card.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                card.subtitle?.let { Text(tr(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text(if (card.title == card.label) localizedPlaceKind(card.title, language) else card.title,
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                card.subtitle?.let { Text(localizedPlaceKind(it, language), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
         if (card.tags.isNotEmpty()) {
             FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                card.tags.forEach { AssistChip(onClick = {}, label = { Text(tr(it)) }, enabled = false) }
+                card.tags.forEach { tag ->
+                    val text = if (tag.startsWith("Fee ")) placeUiTr("Fee") + tag.drop(3) else placeUiTr(tag)
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Text(text, Modifier.padding(horizontal = 9.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
         }
         Column(Modifier.padding(top = 8.dp)) {
@@ -180,7 +190,12 @@ internal fun PlaceDetail(card: PlaceCard, onBack: () -> Unit, onDirections: () -
                             Text(line.value)
                         }
                     } else {
-                        Text(if (line.translate) tr(line.value) else line.value, style = MaterialTheme.typography.bodyLarge)
+                        val value = when {
+                            line.translate -> placeUiTr(line.value)
+                            line.label == "Opening hours" -> displayMappedHours(line.value, language)
+                            else -> localizedPlaceNote(line.label, line.value, language)
+                        }
+                        Text(value, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }

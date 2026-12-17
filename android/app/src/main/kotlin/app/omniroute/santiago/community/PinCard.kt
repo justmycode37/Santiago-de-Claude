@@ -62,6 +62,7 @@ import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.isReducedMotion
 import app.omniroute.santiago.ui.santiagoColors
 import app.omniroute.santiago.places.localizedPlaceKind
+import app.omniroute.santiago.places.localizedPlaceNote
 import app.omniroute.santiago.places.localizedPlaceUi
 import kante.v1.Place
 import kotlinx.coroutines.Dispatchers
@@ -324,7 +325,7 @@ private fun CardRow(line: PlaceLine, onOpenUrl: (String) -> Unit) {
     val value = when {
         line.translate -> EventRules.shortWhen(tr(line.value))
         line.label == "Opening hours" -> remember(language, line.value) { displayMappedHours(line.value, language) }
-        else -> line.value
+        else -> remember(language, line.label, line.value) { localizedPlaceNote(line.label, line.value, language) }
     }
     val hairline = santiagoColors.hair
     val action = if (link != null) tr(if (link.startsWith("tel:")) "Phone" else "Website") else null

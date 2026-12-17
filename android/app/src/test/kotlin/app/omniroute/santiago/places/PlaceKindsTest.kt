@@ -61,4 +61,19 @@ class PlaceKindsTest {
         assertNull(localizedPlaceUi("Free", "en"))
         assertNull(localizedPlaceUi("Bahnhofplatz 1", "de"))
     }
+
+    @Test fun onlyGeneratedNotesChangeIncludingMixedSourceRows() {
+        val note = "The toilet of this place, in or by the building."
+        val mapped = "Beim Eingang 2 · $note"
+        assertEquals("Beim Eingang 2 · Les toilettes se trouvent dans le bâtiment ou juste à côté.",
+            localizedPlaceNote("About", mapped, "fr_CH"))
+        assertEquals("Die Toilette befindet sich im oder beim Gebäude.", localizedPlaceNote("About", note, "de-CH"))
+        assertEquals("CHF 1.50 per alcuni bagni", localizedPlaceNote("Fee", "CHF 1.50 for some of the toilets", "it"))
+        assertEquals("Docce presso il campeggio.", localizedPlaceNote("About", "Showers of this campsite.", "it"))
+        assertEquals("Eau potable à la source.", localizedPlaceNote("About", "Drinking water of this spring.", "fr"))
+        assertEquals(mapped, localizedPlaceNote("About", mapped, "en"))
+        assertEquals(mapped, localizedPlaceNote("Address", mapped, "fr"))
+        assertEquals("See $note", localizedPlaceNote("About", "See $note", "fr"))
+        assertEquals("Showers of this shop.", localizedPlaceNote("About", "Showers of this shop.", "fr"))
+    }
 }
