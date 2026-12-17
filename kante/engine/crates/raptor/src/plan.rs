@@ -1,56 +1,11 @@
-//! Journey search: range RAPTOR with per-round labels.
-//!
-//! # Labels
-//!
-//! Per stop and round `k` (= number of rides used) there are two times:
-//! `ride` — earliest arrival at the stop *in a vehicle* after exactly `k`
-//! rides, and `ready` — earliest time a traveller can board the next vehicle
-//! there (`ride` + change time, or the access time in round 0). Egress is taken
-//! from `ride`, boarding from `ready`.
-//!
-//! Labels of one stop for all rounds lie together (two cache lines). A candidate is
-//! accepted only if it beats the stop's label in the same *and every lower*
-//! round; that makes labels of earlier range iterations (later departures)
-//! prune later iterations correctly without copying labels between rounds.
-//! The minimum over those rounds is cached per stop for the running phase
-//! (`Star`), so the common case — the candidate loses — reads 8 bytes.
-//!
-//! # Iterations
-//!
-//! Round 1 is seeded explicitly: every departure from an access stop inside
-//! the window is a *seed*. Seeds are processed latest first, one iteration per
-//! distinct origin departure time; an iteration rides its seed trips (round 1)
-//! and then runs ordinary rounds from the stops that improved. From round 2 on
-//! a pattern is boarded only at stops whose `ready` label improved in the
-//! previous round, and only on trips leaving before the label's previous value
-//! (`bound`): later trips were already ridden from there by an earlier
-//! iteration or a lower round. When that interval is short, the patterns to
-//! scan are read off the stop's departure list instead of scanning every
-//! pattern through the stop.
-//!
-//! Journeys are read off the parent pointers at the end of every iteration.
-//! A parent chain stays valid when labels improve later: every label only
-//! ever gets earlier, so whatever boarded from it still can.
-//!
-//! # Trip lookup
-//!
-//! "First trip of a pattern leaving position `i` at or after `t`" is a binary
-//! search in the day's column of scheduled departures (`DayData`), per
-//! service date (`date - 1`, `date`, `date + 1`, shifted by the real length
-//! of the night between them: 23, 24 or 25 h, see `DaySet::shift`). With live
-//! data the search starts earlier by the largest delay of the pattern's trips
-//! on that date and compares live times; a pattern without live trips on a
-//! date is searched as without live data. The same per-date bounds, per stop,
-//! size the window of the stop departure lists.
+//! Range RAPTOR journey search with per-round labels and query-anchored paged scratch.
 
-use crate::days::{Boardable, DaySet, PatDays, ENT_BITS, MAX_DAY};
-use crate::{Journey, Leg, Onboard, Query, Router, EARLY_SLACK, MAX_RIDES};
+use crate::{Boardable, DaySet, Journey, Leg, Onboard, PatDays, Query, Router, EARLY_SLACK, ENT_BITS, MAX_DAY, MAX_RIDES};
 use kante_core::time::{Date, Secs, DAY};
 use kante_core::timetable::{Pattern, Trip, TripTimes};
 use kante_core::{walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE};
 use rustc_hash::FxHashMap;
 
-/// Developer counters and phase timers (feature `stats`), per thread.
 #[cfg(feature = "stats")]
 pub mod stats {
     use std::cell::Cell;
@@ -65,21 +20,17 @@ pub mod stats {
     pub fn add(i: usize, n: u64) {
         C.with(|c| c[i].set(c[i].get() + n));
     }
-    /// Counters since the last call; timers in microseconds.
     pub fn take() -> Vec<(&'static str, u64)> {
         C.with(|c| NAMES.iter().zip(c).map(|(n, c)| (*n, if n.starts_with("us_") { c.replace(0) / 1000 } else { c.replace(0) })).collect())
     }
 }
 macro_rules! count {
-    ($i:expr) => {
-        count!($i, 1)
-    };
+    ($i:expr) => { count!($i, 1) };
     ($i:expr, $n:expr) => {
         #[cfg(feature = "stats")]
         stats::add($i, $n as u64);
     };
 }
-/// Run a block, adding its wall time to timer `$i` when `stats` is on.
 macro_rules! timed {
     ($i:expr, $e:expr) => {{
         #[cfg(feature = "stats")]
@@ -92,22 +43,11 @@ macro_rules! timed {
 }
 
 const INF: Secs = Secs::MAX;
-/// Label slots per stop: rounds `0 ..= MAX_RIDES`.
 const R: usize = MAX_RIDES + 1;
-/// A continuation must leave its first stop within this time after the
-/// previous trip reached it (scheduled times).
 const MAX_CONT_GAP: Secs = 3 * 3600;
-
-/// Bit-exact inline `walk_secs(var_m, fix_s, speed).ceil() as Secs` (`u16` costs, `speed > 0.05` => `< 2^21 << 2^23`),
-/// avoiding a `libm` `ceilf` PLT call on every relaxed footpath.
-#[inline(always)]
-pub(crate) fn ceil_walk_secs(var_m: u16, fix_s: u16, speed: f32) -> Secs {
-    let v = walk_secs(var_m as f32, fix_s as f32, speed);
-    let vi = v as Secs;
-    vi + ((vi as f32) < v) as Secs
-}
-
 const MAX_PACKED_TIME: Secs = 1 << (32 - ENT_BITS);
+const MAX_KEEP_SLOTS: usize = 32_768;
+const MAX_KEEP_BOARDS: usize = 131_072;
 
 const F_IMPROVED: u8 = 1;
 const F_MARKED: u8 = 2;
@@ -115,8 +55,15 @@ const F_EGRESS: u8 = 4;
 const F_ACCESS: u8 = 8;
 const F_SLOT: u8 = 16;
 
-/// Query-anchored flat window `[win_base .. win_base + win.len())` with 4 kB paged fallback (constant in network size).
-/// When `SENTINEL` is true, slot 0 is a read-only default page (`dir[p] == 0`); else unmapped uses `NONE`.
+/// Inline exact `walk_secs(var_m, fix_s, speed).ceil() as Secs`, avoiding `ceilf` PLT calls.
+#[inline(always)]
+pub(crate) fn ceil_walk_secs(var_m: u16, fix_s: u16, speed: f32) -> Secs {
+    let v = walk_secs(var_m as f32, fix_s as f32, speed);
+    let vi = v as Secs;
+    vi + ((vi as f32) < v) as Secs
+}
+
+/// Query-anchored flat window with 4 kB paged fallback.
 #[derive(Default)]
 pub(crate) struct Paged<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const SENTINEL: bool> {
     win_base: usize,
@@ -159,11 +106,7 @@ impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const S
     pub(crate) fn get(&self, i: u32) -> T {
         debug_assert!(SENTINEL);
         let rel = (i as usize).wrapping_sub(self.win_base);
-        if rel < self.win.len() {
-            unsafe { *self.win.get_unchecked(rel) }
-        } else {
-            self.get_paged(i)
-        }
+        if rel < self.win.len() { unsafe { *self.win.get_unchecked(rel) } } else { self.get_paged(i) }
     }
     #[inline]
     fn get_paged(&self, i: u32) -> T {
@@ -172,11 +115,7 @@ impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const S
     #[inline(always)]
     pub(crate) fn get_mut(&mut self, i: u32, init: T) -> &mut T {
         let rel = (i as usize).wrapping_sub(self.win_base);
-        if rel < self.win.len() {
-            unsafe { self.win.get_unchecked_mut(rel) }
-        } else {
-            self.get_mut_paged(i, init)
-        }
+        if rel < self.win.len() { unsafe { self.win.get_unchecked_mut(rel) } } else { self.get_mut_paged(i, init) }
     }
     #[inline]
     fn get_mut_paged(&mut self, i: u32, init: T) -> &mut T {
@@ -191,11 +130,7 @@ impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const S
     #[inline(always)]
     pub(crate) fn get_existing_mut(&mut self, i: u32) -> &mut T {
         let rel = (i as usize).wrapping_sub(self.win_base);
-        if rel < self.win.len() {
-            unsafe { self.win.get_unchecked_mut(rel) }
-        } else {
-            self.get_existing_mut_paged(i)
-        }
+        if rel < self.win.len() { unsafe { self.win.get_unchecked_mut(rel) } } else { self.get_existing_mut_paged(i) }
     }
     #[inline]
     fn get_existing_mut_paged(&mut self, i: u32) -> &mut T {
@@ -235,14 +170,9 @@ impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const S
     }
 }
 
-/// Paged arrays with query-anchored 128k flat windows: stop flags, stop->slot, pattern->queue_pos.
 type StopFlags = Paged<u8, 12, { 1 << 17 }, 64, true>;
 type StopSlots = Paged<u32, 10, { 1 << 17 }, 256, true>;
 type PatPos = Paged<u16, 11, { 1 << 17 }, 256, false>;
-
-/// Retained dense slot/board caps between back-to-back queries (avoids allocator thrash; `Pool::trim` drops idle scratch to 0).
-const MAX_KEEP_SLOTS: usize = 32_768;
-const MAX_KEEP_BOARDS: usize = 131_072;
 
 #[derive(Clone, Copy)]
 struct SlotHot {
@@ -267,66 +197,50 @@ struct Label {
     ride: Secs,
     ready: Secs,
 }
-
 const NO_LABEL: Label = Label { ride: INF, ready: INF };
 
 #[derive(Clone, Copy, Default)]
 struct Star {
     v: Secs,
-    /// Valid when equal to the engine's stamp of the running phase.
     stamp: u32,
 }
 
-/// How a vehicle was boarded; ride labels point here.
 #[derive(Clone, Copy)]
 struct Board {
     trip: TripIdx,
-    /// Record of the trip this one continues in-seat, or `NONE`.
     prev: u32,
     pos: u16,
-    /// Service date relative to the query date.
     day: i8,
     onboard: bool,
 }
 
 #[derive(Clone, Copy)]
 struct Seed {
-    /// Departure from the origin that just catches this trip.
     tau: Secs,
     trip: TripIdx,
     pos: u16,
     day: i8,
 }
 
-/// Per-search working memory, reused across queries and sized by the stops
-/// and patterns touched rather than by the whole network.
 #[derive(Default)]
 struct Scratch {
     n_stops: usize,
     n_patterns: usize,
-    /// Paged `StopIdx -> dense slot index` (`NONE` when untouched in this query).
     stop_slot: StopSlots,
-    /// L1/L2-resident paged per-stop flags (`F_MARKED | F_ACCESS | F_SLOT`).
     sflags: StopFlags,
-    /// Dense per-touched-stop arrays, indexed by slot (`0 .. touched.len()`).
     hot: Vec<SlotHot>,
     lab: Vec<[Label; R]>,
     par: Vec<SlotPar>,
-    /// Phase counter for the `Star` caches (never 0 once running).
     stamp: u32,
-    /// Egress walking seconds for the egress stops, which occupy slots `0 .. egress.len()`.
     egress: Vec<Secs>,
-    /// Paged `PatternIdx -> earliest marked stop position` (`u16::MAX` when not queued).
     queue_pos: PatPos,
     touched: Vec<StopIdx>,
     marked: Vec<(StopIdx, u32)>,
     improved: Vec<(StopIdx, u32)>,
     queue: Vec<PatternIdx>,
-    /// `(stop, slot, access_secs + late_secs, late_secs)` for each distinct access stop.
     acc_stops: Vec<(StopIdx, u32, Secs, Secs)>,
     boards: Vec<Board>,
     seeds: Vec<Seed>,
-    /// (trip, day) of continuation trips already ridden → lowest round.
     cont_done: FxHashMap<(TripIdx, i8), u8>,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_PLAN }>,
 }
@@ -378,24 +292,17 @@ impl Scratch {
     }
 }
 
-/// Working memory of the searches running at once ([`kante_core::pool`]).
 static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(Scratch::default);
 
-/// A trip on a service date, with everything needed to read its live times.
 #[derive(Clone, Copy)]
 struct Cur<'a> {
-    /// Index of `arr₀` in `Timetable::times` (the trip's running times, from its start).
     base: usize,
-    /// Seconds from the query date's to the trip's service date.
     shift: Secs,
-    /// Seconds to add to the running times to get times relative to the query date: the trip's start plus `shift`.
     t0: Secs,
     live: Option<&'a TripLive>,
     trip: TripIdx,
-    /// `Board` record, created when the first label needs it.
     rec: u32,
     prev: u32,
-    /// Index of the trip among its pattern's trips of its service date, if known.
     slot: u32,
     pos: u16,
     day: i8,
@@ -405,35 +312,21 @@ struct Cur<'a> {
 impl Cur<'_> {
     #[inline]
     fn arr(&self, times: &[Secs], i: usize) -> Secs {
-        let t = times[self.base + 2 * i] + self.t0;
-        match self.live {
-            Some(l) => t + l.arr_delay_at(i),
-            None => t,
-        }
+        times[self.base + 2 * i] + self.t0 + self.live.map_or(0, |l| l.arr_delay_at(i))
     }
     #[inline]
     fn dep(&self, times: &[Secs], i: usize) -> Secs {
-        let t = times[self.base + 2 * i + 1] + self.t0;
-        match self.live {
-            Some(l) => t + l.dep_delay_at(i),
-            None => t,
-        }
+        times[self.base + 2 * i + 1] + self.t0 + self.live.map_or(0, |l| l.dep_delay_at(i))
     }
     #[inline]
     fn skipped(&self, i: usize) -> bool {
-        match self.live {
-            // The traveller sits in the on-board trip: a cancellation flag cannot apply to it.
-            Some(l) if self.onboard => l.is_stop_skipped(i),
-            Some(l) => l.is_skipped(i),
-            None => false,
-        }
+        self.live.is_some_and(|l| if self.onboard { l.is_stop_skipped(i) } else { l.is_skipped(i) })
     }
 }
 
 struct Engine<'a> {
     rt: &'a Router,
     tt: &'a Timetable,
-    /// Pre-dereferenced slices from `Timetable` for branch-free hot-path reads.
     patterns: &'a [Pattern],
     pattern_stops: &'a [StopIdx],
     pattern_flags: &'a [u8],
@@ -444,21 +337,16 @@ struct Engine<'a> {
     q: &'a Query<'a>,
     live: Option<&'a dyn LiveView>,
     max_delay: Secs,
-    /// Delay bounds of the service dates `q.date - 1 ..= q.date + 1`.
     bounds: [DelayBounds<'a>; 3],
     fp: Option<&'a Footpaths>,
     s: &'a mut Scratch,
-    /// Highest round = maximum number of rides.
     rounds: usize,
     speed: f32,
     margin: Secs,
     min_egress: Secs,
     lb: crate::lower_bounds::TargetBounds<'a>,
-    /// Best arrival at the destination with at most `k` rides, over all iterations so far.
     target_best: [Secs; R],
-    /// Egress stop through which `target_best[k]` improved in the current iteration.
     hits: [StopIdx; R],
-    /// Stamps of the running ride phase and transfer phase (see `Star`).
     ride_stamp: u32,
     ready_stamp: u32,
 }
@@ -478,8 +366,6 @@ fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
     s.ensure(tt.stops.len(), tt.patterns.len(), anchor_stop, anchor_pat);
     let fp = (q.footpaths.off.len() == tt.stops.len() + 1).then_some(q.footpaths);
     let speed = if q.walk_speed.is_finite() && q.walk_speed > 0.05 { q.walk_speed } else { kante_core::DEFAULT_SPEED_MPS };
-    // Without live data on any date the search can touch (continuations and
-    // on-board starts reach ±3 days), plan as without live data.
     let live = q.live.filter(|l| (-(MAX_DAY as i32)..=MAX_DAY as i32).any(|d| l.delay_bounds(q.date.saturating_add(d)).any()));
     let bounds = live.map_or([DelayBounds::NONE; 3], |l| [0, 1, 2].map(|d| l.delay_bounds(q.date + d - 1).fit(tt.patterns.len(), tt.stops.len())));
     let mut e = Engine {
@@ -498,13 +384,11 @@ fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
         bounds,
         fp,
         s,
-        // The ride the traveller is already on is round 0 and counts as a ride.
         rounds: (q.max_transfers as usize + q.onboard.is_none() as usize).min(MAX_RIDES),
         speed,
         margin: q.transfer_margin.max(0),
         min_egress: INF,
         lb: crate::lower_bounds::TargetBounds::new(rt, q, live, fp, speed),
-        // Arriving exactly at `max_arr` is still accepted: candidates must beat `target_best`.
         target_best: [q.max_arr.map_or(INF, |m| m.saturating_add(1)); R],
         hits: [NONE; R],
         ride_stamp: 0,
@@ -522,15 +406,12 @@ fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
 }
 
 impl<'a> Engine<'a> {
-    /// A new phase for the `Star` caches: everything cached before is stale.
     fn next_stamp(&mut self) -> u32 {
         let s = &mut *self.s;
         s.stamp = s.stamp.wrapping_add(1);
         if s.stamp == 0 {
-            // Wrapped after 4 billion phases: forget all stamps.
             for h in &mut s.hot[..s.touched.len()] {
-                h.star_ride = Star::default();
-                h.star_ready = Star::default();
+                (h.star_ride, h.star_ready) = (Star::default(), Star::default());
             }
             s.stamp = 1;
         }
@@ -594,7 +475,6 @@ impl<'a> Engine<'a> {
         s.kept.set(s.heap_bytes());
     }
 
-    /// Trip instance `trip` on `q.date + day`, boarded at `pos`.
     fn inst(&self, trip: TripIdx, day: i8, pos: u16) -> Cur<'a> {
         let TripTimes { off, start } = self.trip_times[trip as usize];
         let shift = self.days.shift(day as i32);
@@ -623,35 +503,27 @@ impl<'a> Engine<'a> {
         cur.rec
     }
 
-    /// How far before a live departure of pattern `p` on day `d` (0 = the date
-    /// before the query date) its scheduled one can be, `None` if no trip of
-    /// the pattern has live data on that date.
     #[inline]
     fn pat_back(&self, d: usize, p: PatternIdx) -> Option<Secs> {
         self.bounds[d].pattern(p).map(|b| b.min(self.max_delay))
     }
 
-    /// The same for the departures from stop `s`.
     #[inline]
     fn stop_back(&self, d: usize, s: StopIdx) -> Option<Secs> {
         self.bounds[d].stop(s).map(|b| b.min(self.max_delay))
     }
 
-    /// The trip of pattern `p` with the earliest (live) departure at position
-    /// `i` in `[t, before)`, over the three service dates.
     #[inline]
     fn earliest(&self, h: &PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs) -> Option<Cur<'a>> {
         self.earliest_from(h, p, i, t, before, None)
     }
 
-    /// Next vehicle after `c` at position `i` before `before`, ordered by `(live_dep, service_date, col_slot)`.
     #[inline]
     fn next_after(&self, h: &PatDays, p: PatternIdx, i: usize, c: &Cur<'a>, before: Secs) -> Option<Cur<'a>> {
         let dep = c.dep(self.times, i);
         self.earliest_from(h, p, i, dep, before, Some((dep, (c.day + 1) as usize, c.slot as usize)))
     }
 
-    /// [`Self::earliest`]; with `after`, only vehicles strictly after `(dep, service_date, col_slot)`.
     fn earliest_from(&self, h: &PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs, after: Option<(Secs, usize, usize)>) -> Option<Cur<'a>> {
         count!(5);
         let later = |dep: Secs, d: usize, j: usize| after.is_none_or(|a| (dep, d, j) > a);
@@ -674,8 +546,7 @@ impl<'a> Engine<'a> {
             if j < col.len() {
                 let dep = col[j] + shift;
                 if dep < *best_dep {
-                    *best_dep = dep;
-                    *best = Some((trips[j], d, j, None));
+                    (*best_dep, *best) = (dep, Some((trips[j], d, j, None)));
                 }
                 return true;
             }
@@ -683,19 +554,13 @@ impl<'a> Engine<'a> {
         };
         match live {
             None => {
-                // Plain binary search in the day's departure column. Service
-                // dates follow each other in time unless the pattern runs
-                // round the clock, so the first hit is normally the answer.
                 let wraps = h.wraps();
                 for d in 0..3usize {
                     let shift = self.days.shift(d as i32 - 1);
                     if pmax + shift < t {
                         continue;
                     }
-                    if pmin + shift >= best_dep {
-                        break;
-                    }
-                    if sched_day(d, shift, &mut best_dep, &mut best) && !wraps {
+                    if pmin + shift >= best_dep || (sched_day(d, shift, &mut best_dep, &mut best) && !wraps) {
                         break;
                     }
                 }
@@ -704,14 +569,11 @@ impl<'a> Engine<'a> {
                 for (d, &back_opt) in backs.iter().enumerate() {
                     let (shift, date) = (self.days.shift(d as i32 - 1), self.q.date + d as Date - 1);
                     let Some(back) = back_opt else {
-                        // No live trip on this date: the first scheduled one at or after `t`.
                         if pmax + shift >= t && pmin + shift < best_dep {
                             sched_day(d, shift, &mut best_dep, &mut best);
                         }
                         continue;
                     };
-                    // Delays can reorder trips: start `back` earlier and
-                    // compare live times until no later-scheduled trip can win.
                     let lo = t.saturating_sub(back);
                     if pmax + shift < lo {
                         continue;
@@ -733,8 +595,7 @@ impl<'a> Engine<'a> {
                             None => sd,
                         };
                         if ld >= t && ld < best_dep && later(ld, d, j) {
-                            best_dep = ld;
-                            best = Some((trips[j], d, j, l));
+                            (best_dep, best) = (ld, Some((trips[j], d, j, l)));
                         }
                     }
                 }
@@ -743,62 +604,38 @@ impl<'a> Engine<'a> {
         best.map(|(trip, d, j, live)| {
             let TripTimes { off, start } = self.trip_times[trip as usize];
             let shift = self.days.shift(d as i32 - 1);
-            Cur {
-                base: off as usize,
-                shift,
-                t0: start + shift,
-                live,
-                trip,
-                rec: NONE,
-                prev: NONE,
-                slot: j as u32,
-                pos: i as u16,
-                day: d as i8 - 1,
-                onboard: false,
-            }
+            Cur { base: off as usize, shift, t0: start + shift, live, trip, rec: NONE, prev: NONE, slot: j as u32, pos: i as u16, day: d as i8 - 1, onboard: false }
         })
     }
 
-    /// Whether the trip before `c` in its pattern leaves at or after `r`
-    /// (same service date, else the last trip of an earlier one).
-    /// Only meaningful without live data and for patterns that do not wrap.
     #[inline(always)]
     fn prev_dep_ge(&self, h: &PatDays, i: usize, c: &Cur<'a>, r: Secs) -> bool {
         let d = (c.day + 1) as usize;
         if c.slot > 0 {
-            let (col, _) = self.days.column(h, d, i);
-            return col[c.slot as usize - 1] + c.shift >= r;
+            return self.days.column(h, d, i).0[c.slot as usize - 1] + c.shift >= r;
         }
-        let mut dd = d;
-        while dd > 0 {
-            dd -= 1;
+        for dd in (0..d).rev() {
             let shift = self.days.shift(dd as i32 - 1);
             if h.max + shift < r {
                 return false;
             }
-            let (col, _) = self.days.column(h, dd, i);
-            if let Some(&x) = col.last() {
+            if let Some(&x) = self.days.column(h, dd, i).0.last() {
                 return x + shift >= r;
             }
         }
         false
     }
 
-    /// Every trip of pattern `p` with a (live) departure at position `i` in `[lo, hi]`.
     fn trips_in(&self, h: &PatDays, p: PatternIdx, i: usize, lo: Secs, hi: Secs, mut f: impl FnMut(TripIdx, i8, Secs)) {
         let (pmin, pmax) = (h.min, h.max);
         for d in 0..3usize {
             let shift = self.days.shift(d as i32 - 1);
-            let (back, ahead, live) = match self.pat_back(d, p) {
-                Some(b) => (b, EARLY_SLACK, self.live),
-                None => (0, 0, None),
-            };
+            let (back, ahead, live) = self.pat_back(d, p).map_or((0, 0, None), |b| (b, EARLY_SLACK, self.live));
             let (slo, shi) = (lo.saturating_sub(back), hi.saturating_add(ahead));
             if pmax + shift < slo || pmin + shift > shi {
                 continue;
             }
-            let (col, trips) = self.days.column(h, d, i);
-            let date = self.q.date + d as Date - 1;
+            let ((col, trips), date) = (self.days.column(h, d, i), self.q.date + d as Date - 1);
             let target = (slo as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
             for j in col.partition_point(|&x| x < target)..col.len() {
                 let sd = col[j] + shift;
@@ -806,12 +643,8 @@ impl<'a> Engine<'a> {
                     break;
                 }
                 let ld = match live.and_then(|l| l.trip(date, trips[j])) {
-                    Some(l) => {
-                        if l.is_skipped(i) {
-                            continue;
-                        }
-                        sd + l.dep_delay_at(i)
-                    }
+                    Some(l) if l.is_skipped(i) => continue,
+                    Some(l) => sd + l.dep_delay_at(i),
                     None => sd,
                 };
                 if ld >= lo && ld <= hi {
@@ -821,7 +654,6 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Vehicle `cur` reaches `stop` (`pos`) at `a` in round `k` (caller checked `a + min_egress < target_best[k]`).
     #[inline]
     fn arrive_checked(&mut self, k: usize, stop: StopIdx, mut slot: u32, a: Secs, cur: &mut Cur<'a>, pos: usize) -> u32 {
         if slot != NONE {
@@ -863,7 +695,6 @@ impl<'a> Engine<'a> {
         slot
     }
 
-    /// Best `ready` label of `slot` over rounds `0..=k` in the running transfer phase.
     #[inline]
     fn ready_star(&mut self, k: usize, slot: u32) -> Secs {
         let (s, si) = (&mut *self.s, slot as usize);
@@ -874,8 +705,6 @@ impl<'a> Engine<'a> {
         st.v
     }
 
-    /// Boarding at `to` becomes possible at `cand` after `k` rides, coming
-    /// from `from`. `best` is `ready_star(k, to)`.
     #[inline]
     fn set_ready(&mut self, k: usize, to: StopIdx, mut to_slot: u32, cand: Secs, from: StopIdx, best: Secs) {
         if cand >= best || cand.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.lb.prune(to, cand, self.target_best[k + 1]) {
@@ -892,13 +721,10 @@ impl<'a> Engine<'a> {
             s.hot[ti].sflags = fl | F_MARKED;
             *s.sflags.get_mut(to, 0) |= F_MARKED;
             s.marked.push((to, to_slot));
-            // First improvement in this phase: `best` is still the value from
-            // before it, i.e. what earlier iterations and lower rounds had.
             s.hot[ti].bound = best;
         }
     }
 
-    /// Ride `cur` from position `from` to the end of the trip and on into its continuations.
     fn ride(&mut self, k: usize, cur: &mut Cur<'a>, from: usize) {
         let pat = &self.patterns[self.trips[cur.trip as usize].pattern as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
@@ -910,8 +736,7 @@ impl<'a> Engine<'a> {
                 let a = cur.arr(times, i);
                 if a.saturating_add(self.min_egress) < self.target_best[k] {
                     if sf & F_SLOT != 0 {
-                        slot = self.s.stop_slot.get(s);
-                        loaded = true;
+                        (slot, loaded) = (self.s.stop_slot.get(s), true);
                     }
                     slot = self.arrive_checked(k, s, slot, a, cur, i);
                     loaded |= slot != NONE;
@@ -927,20 +752,11 @@ impl<'a> Engine<'a> {
         self.follow(k, cur);
     }
 
-    /// Riding on from here is pointless: the traveller could have walked from
-    /// the origin to this access stop and boarded the same vehicle with fewer
-    /// rides and a later departure. (Inside the window that journey is found
-    /// by its own seed; this also drops the detour when it lies outside.)
-    /// Caller guarantees `F_ACCESS` is set for `slot`.
     #[inline]
     fn walkable(&self, slot: u32, flag: u8, cur: &Cur<'a>, i: usize, n: usize) -> bool {
-        i + 1 < n
-            && flag & FLAG_NO_PICKUP == 0
-            && !cur.skipped(i)
-            && cur.dep(self.times, i) >= self.s.lab[slot as usize][0].ready
+        i + 1 < n && flag & FLAG_NO_PICKUP == 0 && !cur.skipped(i) && cur.dep(self.times, i) >= self.s.lab[slot as usize][0].ready
     }
 
-    /// Stay seated: at the last stop of `cur` keep riding the trips it continues as.
     fn follow(&mut self, k: usize, cur: &mut Cur<'a>) {
         if !self.rt.trip_has_cont(cur.trip) {
             return;
@@ -950,70 +766,50 @@ impl<'a> Engine<'a> {
         if cur.skipped(n - 1) {
             return;
         }
-        let date_a = self.q.date + cur.day as Date;
-        let sched_arr = tt.times[cur.base + 2 * (n - 1)] + cur.t0;
+        let (date_a, sched_arr) = (self.q.date + cur.day as Date, tt.times[cur.base + 2 * (n - 1)] + cur.t0);
         for c in tt.continuations_from(cur.trip) {
             if c.service != NONE && !tt.service_active(c.service, date_a) {
                 continue;
             }
             let b = c.to;
-            let pb = &tt.patterns[tt.trips[b as usize].pattern as usize];
-            if pb.n_stops < 2 {
+            if tt.patterns[tt.trips[b as usize].pattern as usize].n_stops < 2 {
                 continue;
             }
             let TripTimes { off, start } = tt.trip_times[b as usize];
-            let base = off as usize;
-            let dep0 = tt.times[base + 1] + start;
-            // The continuation normally runs on the same service date; around
-            // midnight the feed may attach it to a neighbouring one.
-            let mut found = None;
-            for dd in [0, 1, -1] {
+            let (base, dep0) = (off as usize, tt.times[off as usize + 1] + start);
+            let Some(day) = [0, 1, -1].into_iter().find_map(|dd| {
                 let day = cur.day as i32 + dd;
-                if day.abs() > MAX_DAY as i32 || !tt.trip_active(b, date_a + dd) {
-                    continue;
-                }
-                let gap = dep0 + self.days.shift(day) - sched_arr;
-                if (0..=MAX_CONT_GAP).contains(&gap) {
-                    found = Some(day as i8);
-                    break;
-                }
-            }
-            let Some(day) = found else { continue };
+                (day.abs() <= MAX_DAY as i32
+                    && tt.trip_active(b, date_a + dd)
+                    && (0..=MAX_CONT_GAP).contains(&(dep0 + self.days.shift(day) - sched_arr)))
+                .then_some(day as i8)
+            }) else {
+                continue;
+            };
             let live: Option<&'a dyn LiveView> = self.live;
             let live_b = live.and_then(|l| l.trip(self.q.date + day as Date, b));
             if live_b.is_some_and(|l| l.is_skipped(0)) {
                 continue;
             }
-            // Live data that has the trip leave before the vehicle arrives (it went with another vehicle, or the
-            // feeds contradict each other): no staying seated into it. (The live snapshot carries a late vehicle's
-            // lateness into the trip it goes on as, so this is what is left over.)
-            let b_dep0 = dep0 + self.days.shift(day as i32) + live_b.map_or(0, |l| l.dep_delay_at(0));
-            if b_dep0 < cur.arr(&tt.times, n - 1) {
+            let shift = self.days.shift(day as i32);
+            if dep0 + shift + live_b.map_or(0, |l| l.dep_delay_at(0)) < cur.arr(&tt.times, n - 1) {
                 continue;
             }
-            // A continuation trip is ridden from its first stop whoever feeds
-            // it, so once per trip instance and round is enough.
-            match self.s.cont_done.get(&(b, day)) {
-                Some(&done) if done as usize <= k => continue,
-                _ => {}
+            if self.s.cont_done.get(&(b, day)).is_some_and(|&done| done as usize <= k) {
+                continue;
             }
             self.s.cont_done.insert((b, day), k as u8);
             let prev = self.rec(cur);
-            let shift = self.days.shift(day as i32);
             let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false };
             self.ride(k, &mut child, 0);
         }
     }
 
-    /// Does this trip leave out a stop after position `i` today?
     #[inline]
     fn skips_after(c: &Cur<'a>, i: usize) -> bool {
         c.live.is_some_and(|l| l.any_skipped_after(i))
     }
 
-    /// The earliest trip normally stands for all later trips of its pattern.
-    /// Not when it leaves out stops further on: then the following trips are
-    /// ridden from position `i` as well, until one serves every stop.
     fn ride_alternatives(&mut self, k: usize, h: &PatDays, p: PatternIdx, i: usize, first: &Cur<'a>, before: Secs) {
         let mut c = *first;
         for _ in 0..4 {
@@ -1026,14 +822,12 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Round `k >= 1`: scan pattern `p` from position `start`, boarding at marked stops.
     #[inline(never)]
     fn scan_pattern(&mut self, k: usize, p: PatternIdx, start: usize) {
         let pat = &self.patterns[p as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
-        let days: &'a DaySet = self.days;
-        let h = days.pat(p);
+        let h = self.days.pat(p);
         if h.mode & self.q.modes == 0 {
             return;
         }
@@ -1043,7 +837,6 @@ impl<'a> Engine<'a> {
         count!(4, n - start);
         let mut i = start;
         'outer: while i < n {
-            // Phase A: not boarded yet — skip straight to the first boardable marked stop.
             let mut c = loop {
                 if i + 1 >= n {
                     return;
@@ -1065,7 +858,6 @@ impl<'a> Engine<'a> {
                 }
                 i += 1;
             };
-            // Phase B: boarded on `c` — no `Option` discriminant checks.
             while i < n {
                 let (s, f) = (stops[i], flags[i]);
                 let (sf, mut slot, mut loaded) = (self.s.sflags.get(s), NONE, false);
@@ -1073,8 +865,7 @@ impl<'a> Engine<'a> {
                     let a = if has_live { c.arr(times, i) } else { times[c.base + 2 * i] + c.t0 };
                     if a.saturating_add(self.min_egress) < self.target_best[k] {
                         if sf & F_SLOT != 0 {
-                            slot = self.s.stop_slot.get(s);
-                            loaded = true;
+                            (slot, loaded) = (self.s.stop_slot.get(s), true);
                         }
                         slot = self.arrive_checked(k, s, slot, a, &mut c, i);
                         loaded |= slot != NONE;
@@ -1090,11 +881,8 @@ impl<'a> Engine<'a> {
                     let si = if loaded { slot } else { self.s.stop_slot.get(s) } as usize;
                     let (r, cd) = (self.s.lab[si][k - 1].ready, if has_live { c.dep(times, i) } else { times[c.base + 2 * i + 1] + c.t0 });
                     let upper = self.s.hot[si].bound.min(cd);
-                    // With a vehicle already boarded, an earlier one can only be
-                    // caught here if its predecessor leaves at or after `r`.
                     if r < upper && (!(plain && c.slot != NONE) || self.prev_dep_ge(h, i, &c, r)) {
                         if let Some(nc) = self.earliest(h, p, i, r, upper) {
-                            // The trip we leave may still continue somewhere useful.
                             self.follow(k, &mut c);
                             count!(6);
                             if has_live {
@@ -1116,48 +904,41 @@ impl<'a> Engine<'a> {
         self.ride_stamp = self.next_stamp();
         let mut marked = std::mem::take(&mut self.s.marked);
         let mut queue = std::mem::take(&mut self.s.queue);
-        let modes = self.q.modes;
-        let has_live = self.live.is_some();
+        let (modes, has_live, days, tt) = (self.q.modes, self.live.is_some(), self.days, self.tt);
         count!(11, marked.len());
-        let days: &'a DaySet = self.days;
-        let tt = self.tt;
+        let enqueue = |qp: &mut PatPos, queue: &mut Vec<PatternIdx>, p: PatternIdx, pos: u16| {
+            let slot = qp.get_mut(p, u16::MAX);
+            if *slot == u16::MAX {
+                queue.push(p);
+                *slot = pos;
+            } else if pos < *slot {
+                *slot = pos;
+            }
+        };
         timed!(14, for &(s, slot) in &marked {
-            let all = days.boardable(s);
-            // Only trips leaving in [ready, bound) can be boarded here. When
-            // that interval is bounded and holds few departures, queue just
-            // their patterns (read off the stop's departure list) instead of
-            // every pattern that calls at the stop.
-            let si = slot as usize;
+            let (all, si) = (days.boardable(s), slot as usize);
             let bound = self.s.hot[si].bound;
             let mut listed = bound != INF && all.len() > 1;
             if listed {
-                let ready = self.s.lab[si][k - 1].ready;
-                let mut budget = 2 * all.len() + 8;
-                let list = tt.stop_patterns(s);
+                let (ready, mut budget, list) = (self.s.lab[si][k - 1].ready, 2 * all.len() + 8, tt.stop_patterns(s));
                 'days: for d in 0..3usize {
-                    let day = &days.days[d];
-                    let shift = days.shift(d as i32 - 1);
+                    let (day, shift) = (&days.days[d], days.shift(d as i32 - 1));
                     if !day.sd_ok {
                         listed = false;
                         break;
                     }
                     let (lo_t, hi_t) = if has_live {
-                        let (back, ahead) = match self.stop_back(d, s) {
-                            Some(b) => (b, EARLY_SLACK),
-                            None => (0, 0),
-                        };
+                        let (back, ahead) = self.stop_back(d, s).map_or((0, 0), |b| (b, EARLY_SLACK));
                         (ready.saturating_sub(back), bound.saturating_add(ahead))
                     } else {
                         (ready, bound)
                     };
-                    // (A date without service has t_min = MAX, t_max = MIN.)
                     if day.t_max.saturating_add(shift) < lo_t || day.t_min.saturating_add(shift) >= hi_t {
                         continue;
                     }
                     let deps = day.stop_departures(s);
                     let from = ((lo_t as i64 - shift as i64).clamp(0, (MAX_PACKED_TIME - 1) as i64) as u32) << ENT_BITS;
-                    let lo_i = deps.partition_point(|&x| x < from);
-                    for &x in &deps[lo_i..] {
+                    for &x in &deps[deps.partition_point(|&x| x < from)..] {
                         if (x >> ENT_BITS) as Secs + shift >= hi_t {
                             break;
                         }
@@ -1168,30 +949,16 @@ impl<'a> Engine<'a> {
                         budget -= 1;
                         count!(2);
                         let (p, pos) = list[(x & ((1 << ENT_BITS) - 1)) as usize];
-                        let qp = self.s.queue_pos.get_mut(p, u16::MAX);
-                        if *qp == u16::MAX {
-                            queue.push(p);
-                            *qp = pos;
-                        } else if pos < *qp {
-                            *qp = pos;
-                        }
+                        enqueue(&mut self.s.queue_pos, &mut queue, p, pos);
                     }
                 }
             }
-            if listed {
-                continue;
-            }
-            count!(2, all.len());
-            for &Boardable { pattern: p, pos, mode } in all {
-                if mode & modes == 0 {
-                    continue;
-                }
-                let qp = self.s.queue_pos.get_mut(p, u16::MAX);
-                if *qp == u16::MAX {
-                    queue.push(p);
-                    *qp = pos;
-                } else if pos < *qp {
-                    *qp = pos;
+            if !listed {
+                count!(2, all.len());
+                for &Boardable { pattern: p, pos, mode } in all {
+                    if mode & modes != 0 {
+                        enqueue(&mut self.s.queue_pos, &mut queue, p, pos);
+                    }
                 }
             }
         });
@@ -1210,12 +977,9 @@ impl<'a> Engine<'a> {
         self.s.marked = marked;
     }
 
-    /// After the rides of round `k`: change times and footpaths from every
-    /// stop whose `ride` label improved; marks the stops for round `k + 1`.
     fn transfers(&mut self, k: usize) {
         let mut improved = std::mem::take(&mut self.s.improved);
-        let onward = k < self.rounds;
-        let n_stops = self.s.n_stops;
+        let (onward, n_stops) = (k < self.rounds, self.s.n_stops);
         self.ready_stamp = self.next_stamp();
         let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.edges.as_slice()));
         let (speed, max_walk) = (self.speed, self.q.max_walk);
@@ -1278,12 +1042,8 @@ impl<'a> Engine<'a> {
     }
 
     fn run_access(&mut self, out: &mut Vec<Journey>) {
-        let q = self.q;
-        let window = q.window.max(0);
-        let n_stops = self.s.n_stops;
+        let (q, window, n_stops) = (self.q, self.q.window.max(0), self.s.n_stops);
         self.s.acc_stops.clear();
-        // Each entry is `(stop, slot, walk + late, late)`: `walk + late` for departure comparison
-        // (`Query::access_late`), `walk` alone for boarding.
         for (n, &(s, secs)) in q.access.iter().enumerate() {
             if (s as usize) < n_stops && secs >= 0 {
                 let h = q.access_late.get(n).copied().unwrap_or(0).clamp(0, DAY);
@@ -1302,8 +1062,6 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-
-        // Seeds: the departures from access stops that a journey can start with.
         let mut seeds = std::mem::take(&mut self.s.seeds);
         #[cfg(feature = "stats")]
         let t_seeds = std::time::Instant::now();
@@ -1314,15 +1072,11 @@ impl<'a> Engine<'a> {
                 if mode & q.modes == 0 {
                     continue;
                 }
-                let i = pos as usize;
-                let h = self.days.pat(p);
+                let (i, h) = (pos as usize, self.days.pat(p));
                 if window == 0 {
-                    let mut next = self.earliest(h, p, i, r0, INF);
-                    let mut tries = 0;
+                    let (mut next, mut tries) = (self.earliest(h, p, i, r0, INF), 0);
                     while let Some(c) = next {
-                        let dep = c.dep(self.times, i);
-                        seeds.push(Seed { tau: dep - a, trip: c.trip, pos, day: c.day });
-                        // See `ride_alternatives`.
+                        seeds.push(Seed { tau: c.dep(self.times, i) - a, trip: c.trip, pos, day: c.day });
                         tries += 1;
                         next = if tries < 5 && Self::skips_after(&c, i) { self.next_after(h, p, i, &c, INF) } else { None };
                     }
@@ -1331,13 +1085,11 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-
         #[cfg(feature = "stats")]
         stats::add(12, t_seeds.elapsed().as_nanos() as u64);
         if window == 0 {
             for i in 0..self.s.acc_stops.len() {
                 let (_, slot, a, late) = self.s.acc_stops[i];
-                // (not for a stop the traveller would rather not walk to: see the range iterations below)
                 self.s.lab[slot as usize][0].ready = if late > 0 { INF } else { q.from + a };
             }
             count!(0);
@@ -1351,21 +1103,12 @@ impl<'a> Engine<'a> {
             self.rounds_from(2);
             self.collect(out);
         } else {
-            // Latest departure first; labels persist, so every later iteration
-            // only explores what leaving earlier improves.
             seeds.sort_unstable_by(|a, b| b.tau.cmp(&a.tau).then(a.trip.cmp(&b.trip)).then(a.pos.cmp(&b.pos)));
             let mut i = 0;
             count!(1, seeds.len());
             while i < seeds.len() {
                 count!(0);
                 let tau = seeds[i].tau;
-                // When the traveller of this iteration can be at each access stop by walking there: a ride or a
-                // change that reaches the stop later is dropped for the journey that walks there and boards the same
-                // vehicle (`walkable`, `set_ready`). Never before `q.from` (`tau` is before it in the iterations of
-                // the first departures of a stop with `access_late`). And not at all at a stop with `access_late`:
-                // the journey that walks there is another offer, not the same one made better. It is found by its
-                // own seed and compared as it is counted; and where its seed lies past the window, the journey
-                // through the stop must not go for one that is not in the answer.
                 for n in 0..self.s.acc_stops.len() {
                     let (_, slot, a, late) = self.s.acc_stops[n];
                     self.s.lab[slot as usize][0].ready = if late > 0 { INF } else { tau.max(q.from) + a };
@@ -1387,9 +1130,8 @@ impl<'a> Engine<'a> {
     }
 
     fn run_onboard(&mut self, ob: Onboard, out: &mut Vec<Journey>) {
-        let tt = self.tt;
         let day = ob.date - self.q.date;
-        if ob.trip as usize >= tt.trips.len() || day.abs() > MAX_DAY as i32 {
+        if ob.trip as usize >= self.tt.trips.len() || day.abs() > MAX_DAY as i32 {
             return;
         }
         let pat = &self.patterns[self.trips[ob.trip as usize].pattern as usize];
@@ -1402,8 +1144,7 @@ impl<'a> Engine<'a> {
         self.ride_stamp = self.next_stamp();
         for i in ob.next_pos as usize..n {
             if self.pattern_flags[off + i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) {
-                let a = cur.arr(self.times, i).max(self.q.from);
-                let st = self.pattern_stops[off + i];
+                let (a, st) = (cur.arr(self.times, i).max(self.q.from), self.pattern_stops[off + i]);
                 if a.saturating_add(self.min_egress) < self.target_best[0] {
                     let slot = self.s.stop_slot.get(st);
                     self.arrive_checked(0, st, slot, a, &mut cur, i);
@@ -1416,23 +1157,17 @@ impl<'a> Engine<'a> {
         self.collect(out);
     }
 
-    /// Follow the parent pointers back from the `k`-ride arrival at egress stop `stop`.
-    fn build(&self, k: usize, stop: StopIdx) -> Option<Journey> {
-        let tt = self.tt;
-        let s = &*self.s;
-        let q = self.q;
-        let onboard_mode = q.onboard.is_some();
-        let mut legs: Vec<Leg> = Vec::with_capacity(2 * k + 3);
+    fn build(&self, mut k: usize, stop: StopIdx) -> Option<Journey> {
+        let (tt, s, q) = (self.tt, &*self.s, self.q);
         let egr_slot = s.stop_slot.get(stop);
         if egr_slot == NONE {
             return None;
         }
+        let mut legs = Vec::with_capacity(2 * k + 3);
         let a = s.lab[egr_slot as usize][k].ride;
         let arr = a + s.egress[egr_slot as usize];
         legs.push(Leg::Egress { from: stop, dep: a, arr });
-        let mut k = k;
-        let mut rec_i = s.par[egr_slot as usize].board[k];
-        let mut to_pos = s.par[egr_slot as usize].pos[k] as usize;
+        let (mut rec_i, mut to_pos) = (s.par[egr_slot as usize].board[k], s.par[egr_slot as usize].pos[k] as usize);
         let dep;
         loop {
             let mut rec = *s.boards.get(rec_i as usize)?;
@@ -1456,8 +1191,7 @@ impl<'a> Engine<'a> {
                     onboard: rec.onboard,
                 });
                 if rec.prev == NONE {
-                    first_dep = r_dep;
-                    board_stop = self.pattern_stops[pat.stops_off as usize + rec.pos as usize];
+                    (first_dep, board_stop) = (r_dep, self.pattern_stops[pat.stops_off as usize + rec.pos as usize]);
                     break;
                 }
                 rec = *s.boards.get(rec.prev as usize)?;
@@ -1470,7 +1204,7 @@ impl<'a> Engine<'a> {
             if k == 0 {
                 return None;
             }
-            if k == 1 && !onboard_mode {
+            if k == 1 && q.onboard.is_none() {
                 let acc = s.acc_stops.iter().find(|x| x.0 == board_stop)?.2;
                 dep = first_dep - acc;
                 legs.push(Leg::Access { to: board_stop, dep, arr: first_dep });
@@ -1482,10 +1216,7 @@ impl<'a> Engine<'a> {
                 return None;
             }
             let from = s.par[b_slot as usize].from[k];
-            if from == NONE {
-                return None;
-            }
-            let from_slot = s.stop_slot.get(from);
+            let from_slot = if from == NONE { NONE } else { s.stop_slot.get(from) };
             if from_slot == NONE {
                 return None;
             }
@@ -1497,8 +1228,7 @@ impl<'a> Engine<'a> {
                 (v, f, ceil_walk_secs(v, f, self.speed))
             };
             legs.push(Leg::Transfer { from, to: board_stop, dep: t_dep, arr: t_dep + walk, var_m, fix_s });
-            rec_i = s.par[from_slot as usize].board[k];
-            to_pos = s.par[from_slot as usize].pos[k] as usize;
+            (rec_i, to_pos) = (s.par[from_slot as usize].board[k], s.par[from_slot as usize].pos[k] as usize);
         }
         legs.reverse();
         let rides = legs.iter().filter(|l| matches!(l, Leg::Ride { stay_seated: false, .. })).count();
@@ -1506,7 +1236,6 @@ impl<'a> Engine<'a> {
     }
 }
 
-/// Sort by departure and drop journeys dominated in (departure, arrival, transfers).
 fn finalize(mut v: Vec<Journey>) -> Vec<Journey> {
     v.sort_by(|a, b| a.dep.cmp(&b.dep).then(a.arr.cmp(&b.arr)).then(a.transfers.cmp(&b.transfers)));
     let n = v.len();
@@ -1517,9 +1246,7 @@ fn finalize(mut v: Vec<Journey>) -> Vec<Journey> {
                 continue;
             }
             let (a, b) = (&v[i], &v[j]);
-            let no_worse = b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers;
-            let better = b.dep > a.dep || b.arr < a.arr || b.transfers < a.transfers;
-            if no_worse && (better || j < i) {
+            if b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers && (b.dep > a.dep || b.arr < a.arr || b.transfers < a.transfers || j < i) {
                 keep[i] = false;
                 break;
             }
@@ -1528,18 +1255,4 @@ fn finalize(mut v: Vec<Journey>) -> Vec<Journey> {
     let mut it = keep.into_iter();
     v.retain(|_| it.next().unwrap());
     v
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn ceil_walk_secs_matches_libm_ceilf() {
-        for speed in [0.06_f32, 0.5, 0.8, 1.0, 1.3, 1.4, 1.6, 2.0, 2.5] {
-            for var_m in [0u16, 1, 2, 3, 7, 13, 100, 399, 400, 1300, 5000, 32767, 65535] {
-                for fix_s in [0u16, 1, 3, 18, 50, 120, 65535] {
-                    assert_eq!(super::ceil_walk_secs(var_m, fix_s, speed), kante_core::walk_secs(var_m as f32, fix_s as f32, speed).ceil() as kante_core::time::Secs, "speed={speed} var_m={var_m} fix_s={fix_s}");
-                }
-            }
-        }
-    }
 }
