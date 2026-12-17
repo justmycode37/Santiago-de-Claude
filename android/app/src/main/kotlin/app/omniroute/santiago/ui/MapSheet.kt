@@ -165,6 +165,9 @@ internal fun BoxScope.MapSheet(
             val enter = when {
                 reduced || targetState == null -> EnterTransition.None
                 side -> slideInHorizontally(tween(260, easing = SantiagoMotion.SpringEasing)) { -it }
+                targetState?.panel is Panel.Search || targetState?.panel is Panel.Info ->
+                    slideInVertically(tween(280, easing = SantiagoMotion.EaseEasing)) { (it * .4f).roundToInt() } +
+                        fadeIn(tween(200, easing = SantiagoMotion.EaseEasing))
                 else -> slideInVertically(tween(260, easing = SantiagoMotion.EaseEasing)) { it }
             }
             val exit = when {

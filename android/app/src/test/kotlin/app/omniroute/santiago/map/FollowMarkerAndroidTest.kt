@@ -1,0 +1,224 @@
+package app.omniroute.santiago.map
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.PointF
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.tracking.FollowState
+import kante.v1.Journey
+import kante.v1.Leg
+import kante.v1.Line
+import kante.v1.Mode
+import kante.v1.Quay
+import kante.v1.RideLeg
+import kante.v1.StopCall
+import kante.v1.Walk
+import kante.v1.WalkPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Robolectric graphics + accessibility checks for Follow markers without loading MapLibre JNI. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], manifest = Config.NONE)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class FollowMarkerAndroidTest {
+    private val origin = coord(46.9560, 7.4480)
+
+    @Before fun resetSprites() {
+        FollowMarkerSprites.trim()
+    }
+
+    private fun journey(live: Boolean): Journey {
+        val walk = Walk.newBuilder()
+            .setFrom(WalkPoint.newBuilder().setName("Bern").setPos(origin))
+            .setTo(WalkPoint.newBuilder().setName("Bern").setPos(coord(46.9565, 7.4480)))
+            .build()
+        val ride = RideLeg.newBuilder()
+            .setTripId("ic81")
+            .setServiceDate("2026-12-17")
+            .setLine(Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IC").setName("IC 81").setOperator("SBB"))
+            .setHeadsign("Zürich HB")
+            .setFrom(StopCall.newBuilder().setSeq(1).setLive(live).setQuay(Quay.newBuilder().setStationName("Bern").setPos(origin)))
+            .setTo(StopCall.newBuilder().setSeq(2).setLive(live).setQuay(Quay.newBuilder().setStationName("Zürich HB").setPos(coord(46.9700, 7.4600))))
+            .build()
+        return Journey.newBuilder()
+            .addLegs(Leg.newBuilder().setWalk(walk))
+            .addLegs(Leg.newBuilder().setRide(ride))
+            .build()
+    }
+
+    private fun frameFor(
+        follow: FollowState?,
+        dark: Boolean = false,
+        reducedMotion: Boolean = true,
+        onFollowVehicle: ((String) -> Unit)? = null,
+    ): MapFrame = MapFrame(
+        dark = dark,
+        satellite = false,
+        origin = null,
+        destination = null,
+        route = RouteInput(follow?.journey, null, dark, null, SignText()),
+        userLocation = follow?.position,
+        heading = follow?.bearing,
+        vehicles = emptyList(),
+        places = emptyList(),
+        selectedPlace = null,
+        platform = null,
+        camera = null,
+        topInset = 0.dp,
+        bottomInset = 0.dp,
+        trails = emptyList(),
+        vehicleTime = null,
+        rotateGestures = true,
+        buildings = false,
+        hiking = false,
+        stations3d = false,
+        relief = false,
+        accuracy = follow?.accuracyM,
+        error = "",
+        onTap = {},
+        onPlace = {},
+        onVehicle = {},
+        onViewport = { _, _ -> },
+        onGesture = {},
+        onFailure = {},
+        onLongPress = {},
+        onMapReady = {},
+        onCameraChanged = { _, _, _, _ -> },
+        onPlatform = { _, _ -> },
+        onPinMove = null,
+        onStationCredits = {},
+        explorer = null,
+        overlay = null,
+        follow = follow,
+        onFollowVehicle = onFollowVehicle,
+        reducedMotion = reducedMotion,
+    )
+
+    @Test fun routeNowRendersFainterDotWithoutHeadingConeOrHaloUnlikeGpsDot() {
+        val painter = FollowMarkerPainter()
+        val dp = 2f
+        val center = PointF(160f, 160f)
+
+        // 1. `.route-now` (estimated position, no GPS): 18 dp diameter, 0.55 alpha, NO heading cone, NO 22 dp halo.
+        val estBmp = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
+        painter.draw(
+            canvas = Canvas(estBmp),
+            rendered = RenderedFollowMarkers(
+                gpsCoord = null, gpsAccuracyM = null, gpsHeading = null, gpsAlpha = 0f,
+                estimatedCoord = origin, estimatedAlpha = FollowMarkerConstants.ESTIMATED_ALPHA,
+                vehicleCoord = null, vehicleSpec = null, vehicleAlpha = 0f, vehicleInteractive = false,
+                animating = false,
+            ),
+            dp = dp, scalePxPerMetre = 2.0, mapBearingDeg = 0f, dark = false,
+            viewWidth = 320, viewHeight = 320, project = { center },
+        )
+        // Center is fainter blue (~0.55 alpha, not solid 255).
+        val estCenterAlpha = Color.alpha(estBmp.getPixel(160, 160))
+        assertTrue("expected ~0.55 alpha at center, got $estCenterAlpha", estCenterAlpha in 115..165)
+        // 40 dp north (80 px up) must be completely empty (no heading cone).
+        assertEquals("estimated dot must never draw a heading cone", 0, Color.alpha(estBmp.getPixel(160, 80)))
+        // 18 dp east (36 px right) must be empty (no 22 dp GPS halo).
+        assertEquals("estimated dot must never draw a GPS halo", 0, Color.alpha(estBmp.getPixel(196, 160)))
+
+        // 2. Real GPS `.user-dot` with heading north: solid 255 center, visible heading cone north, visible halo.
+        val gpsBmp = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
+        painter.draw(
+            canvas = Canvas(gpsBmp),
+            rendered = RenderedFollowMarkers(
+                gpsCoord = origin, gpsAccuracyM = 30f, gpsHeading = 0f, gpsAlpha = 1f,
+                estimatedCoord = null, estimatedAlpha = 0f,
+                vehicleCoord = null, vehicleSpec = null, vehicleAlpha = 0f, vehicleInteractive = false,
+                animating = false,
+            ),
+            dp = dp, scalePxPerMetre = 2.0, mapBearingDeg = 0f, dark = false,
+            viewWidth = 320, viewHeight = 320, project = { center },
+        )
+        assertEquals(255, Color.alpha(gpsBmp.getPixel(160, 160)))
+        assertTrue("GPS dot with heading must draw cone north", Color.alpha(gpsBmp.getPixel(160, 100)) > 20)
+        assertTrue("GPS dot must draw outer halo", Color.alpha(gpsBmp.getPixel(196, 160)) > 20)
+    }
+
+    @Test fun activeRideBadgeDrawsPillInLineColorDimsWhenTimetableOnlyAndSupportsTapAndTalkBack() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val view = MapMarkers(context, scope, allowMeshes = false)
+        view.layout(0, 0, 320, 320)
+        var tappedMessage: String? = null
+
+        // Timetable-only IC 81 ride without GPS: dimmed pill, clickable honesty toast, TalkBack node exposed.
+        val rideState = FollowState(
+            journey = journey(live = false),
+            legIndex = 1,
+            position = origin,
+            bearing = 10f,
+            gps = false,
+            onBoard = true,
+            vehicle = origin,
+        )
+        val rideFrame = frameFor(rideState, dark = false, reducedMotion = true) { tappedMessage = it }
+        view.bind(rideFrame)
+        val bmp = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
+        view.drawFollowMarkers(Canvas(bmp), rideFrame, scale = 2.0, bearingDeg = 0f, nowMs = 1_000L) {
+            PointF(160f, 160f)
+        }
+
+        // Red SBB pill pixels drawn at dimmed alpha (~140) and no heading cone above it.
+        val centerPixel = bmp.getPixel(160, 160)
+        assertTrue("dimmed pill alpha should be near 140, got ${Color.alpha(centerPixel)}", Color.alpha(centerPixel) in 115..165)
+        assertEquals("active ride badge must not draw a GPS heading cone", 0, Color.alpha(bmp.getPixel(160, 90)))
+
+        // Accessible tap target (48 dp) triggers onFollowVehicle honesty callback.
+        assertTrue(view.select(PointF(160f, 160f)))
+        assertEquals("Timetable only", tappedMessage)
+
+        // TalkBack node exposed ONLY for `.route-veh`, with localized label and click action.
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_YES, view.importantForAccessibility)
+        val provider = view.accessibilityNodeProvider
+        val host = checkNotNull(provider.createAccessibilityNodeInfo(AccessibilityNodeProvider.HOST_VIEW_ID))
+        assertEquals(1, host.childCount)
+        val node = checkNotNull(provider.createAccessibilityNodeInfo(MapMarkers.VIRTUAL_VEHICLE_ID))
+        assertEquals("Train IC 81: Timetable only", node.contentDescription.toString())
+        assertTrue(node.isClickable)
+        tappedMessage = null
+        assertTrue(provider.performAction(MapMarkers.VIRTUAL_VEHICLE_ID, AccessibilityNodeInfo.ACTION_CLICK, null))
+        assertEquals("Timetable only", tappedMessage)
+
+        // Switching to `.route-now` walk hides the accessibility overlay (aria-hidden parity).
+        val walkState = FollowState(
+            journey = journey(live = false),
+            legIndex = 0,
+            position = origin,
+            bearing = 10f,
+            gps = false,
+        )
+        val walkFrame = frameFor(walkState, dark = false, reducedMotion = true) { tappedMessage = it }
+        view.bind(walkFrame)
+        val walkBmp = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
+        view.drawFollowMarkers(Canvas(walkBmp), walkFrame, scale = 2.0, bearingDeg = 0f, nowMs = 2_000L) {
+            PointF(160f, 160f)
+        }
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, view.importantForAccessibility)
+        assertNull(provider.createAccessibilityNodeInfo(MapMarkers.VIRTUAL_VEHICLE_ID))
+        assertFalse(view.select(PointF(160f, 160f)))
+    }
+}

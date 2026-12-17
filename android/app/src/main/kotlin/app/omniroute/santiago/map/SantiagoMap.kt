@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.tr
 import kante.v1.BBox
 import kante.v1.Coord
@@ -169,11 +171,25 @@ fun SantiagoMap(
     foreground: Boolean = true,
     communityPins: List<Place> = emptyList(),
     onBaseStop: ((String, Coord) -> Unit)? = null,
+    follow: FollowState? = null,
+    onFollowVehicle: ((String) -> Unit)? = null,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
     val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
     val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"), tr("Stop"))
+    val reducedMotion = LocalReducedMotion.current
+    val followText = FollowMarkerText(
+        train = tr("Train"),
+        tram = tr("Tram"),
+        bus = tr("Bus"),
+        boat = tr("Boat"),
+        cableCar = tr("Cable car"),
+        vehicle = tr("Vehicle"),
+        timetableOnly = tr("Timetable only"),
+        livePaused = tr("Live updates paused"),
+        estimatedPosition = tr("Estimated position"),
+    )
     val platform = if (platformStationId.isNullOrBlank() || selectedPlatform.isNullOrBlank()) null
         else PlatformSelection(platformStationId, selectedPlatform.trim())
     val overlay = explorer?.overlay
@@ -185,7 +201,7 @@ fun SantiagoMap(
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
         onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay, hikePins,
         state.popup, foreground, communityPins, app.omniroute.santiago.ui.currentTranslationSnapshot().language,
-        onBaseStop,
+        onBaseStop, follow, onFollowVehicle, reducedMotion, followText,
     )
     Box(modifier) {
         key(state) {
@@ -332,6 +348,10 @@ internal class MapFrame(
     val communityPins: List<Place> = emptyList(),
     val language: String = "en",
     val onBaseStop: ((String, Coord) -> Unit)? = null,
+    val follow: FollowState? = null,
+    val onFollowVehicle: ((String) -> Unit)? = null,
+    val reducedMotion: Boolean = false,
+    val followText: FollowMarkerText = FollowMarkerText(),
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL

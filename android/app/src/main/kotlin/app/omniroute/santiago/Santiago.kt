@@ -244,7 +244,7 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
                         mapState: SantiagoMapState, controls: MapControls, paused: Boolean) {
     val covered = panel.isMapPage(model.category != null)
     val showBar = model.settings.prefs.alternativeSettings && (panel == Panel.Settings ||
-        !covered && panel !is Panel.Search && model.pinTarget == null && !model.explorer.active &&
+        !covered && model.pinTarget == null && !model.explorer.active &&
         (panel as? Panel.Addon)?.id !in setOf("ski", "mtb"))
     // Don't create a hidden map for a cold shortcut to Settings or during onboarding.
     var mounted by remember { mutableStateOf(false) }
@@ -280,6 +280,9 @@ private fun MapAndPages(model: Planner, panel: Panel?, follow: FollowState?, dar
             val exit = when {
                 reduced || revealing -> fadeOut(tween(0))
                 initialState == null -> ExitTransition.None
+                // Picking a category replaces the dropdown with its animated sheet.
+                // Do not composite the entire departing results page over it.
+                initialState is Panel.Search && targetState == null && model.category != null -> ExitTransition.None
                 search -> fadeOut(tween(130))
                 root -> slideOutVertically(tween(295, easing = PageEase)) { it }
                 else -> slideOutHorizontally(tween(285, easing = PageEase)) {
@@ -403,7 +406,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
     val showBar = home || panel == Panel.Results || panel == Panel.Details || exploring || guidance != null
     var barHeight by remember { mutableStateOf(46.dp) }
     val alternative = prefs.alternativeSettings
-    val dockHeight = if (alternative && !sports && !enteringPin && !exploring && panel !is Panel.Search) BarSpace else 0.dp
+    val dockHeight = if (alternative && !sports && !enteringPin && !exploring) BarSpace else 0.dp
     var planning by remember { mutableStateOf(false) }
     val hasPlan = model.origin != null || model.onboard != null || model.destination != null || model.time != null
     val planOpen = planning || hasPlan || panel == Panel.Results || panel == Panel.Details
@@ -544,7 +547,9 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 hikePins = model.hikePins.takeUnless { sports },
                 journey = if (sports || hiking) null else guidance?.journey ?: model.active,
                 trip = model.trip.takeIf { panel is Panel.TripInfo },
-                userLocation = guidance?.position ?: fix?.point, heading = guidance?.bearing ?: model.heading,
+                userLocation = fix?.point,
+                heading = if (guidance?.gps == true) fix?.course ?: model.heading else model.heading,
+                follow = guidance, onFollowVehicle = { model.tell(it) },
                 accuracy = guidance?.accuracyM ?: fix?.accuracy,
                 vehicles = if (live && !model.terrainOpen) model.live?.vehiclesList.orEmpty() else emptyList(),
                 places = overlayPins, communityPins = if (directPins) model.community else emptyList(),
