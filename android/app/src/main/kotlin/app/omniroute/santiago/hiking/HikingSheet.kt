@@ -6,10 +6,19 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,38 +30,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Directions
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,23 +47,29 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.MapTrail
-import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.ui.SantiagoMotion
+import app.omniroute.santiago.ui.isReducedMotion
 import app.omniroute.santiago.ui.tr
 import kante.v1.BBox
 import kante.v1.Coord
@@ -93,6 +81,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private data class NoticeState(
@@ -107,8 +96,28 @@ private sealed interface RoutesListState {
     data object Error : RoutesListState
 }
 
+internal enum class HikingViewTransition {
+    NONE,
+    OPEN_CARD,
+    BACK_TO_LIST,
+    SWITCH_CARD,
+}
+
+internal fun hikingViewTransition(
+    fromKey: String,
+    toKey: String,
+    reducedMotion: Boolean,
+): HikingViewTransition {
+    if (reducedMotion || fromKey == toKey) return HikingViewTransition.NONE
+    return when {
+        fromKey == "list" -> HikingViewTransition.OPEN_CARD
+        toKey == "list" -> HikingViewTransition.BACK_TO_LIST
+        else -> HikingViewTransition.SWITCH_CARD
+    }
+}
+
 /**
- * Native Android hiking add-on sheet mirroring `docs/hiking.md` and `src/extensions/hiking/`:
+ * Native Android hiking add-on sheet mirroring `docs/hiking.md`, `hiking.css`, and `src/extensions/hiking/`:
  * - Browse Switzerland's signed hiking routes (`ch.astra.wanderland`) in the current map [bounds]
  *   or by name search via swisstopo's `geo.admin.ch` API.
  * - Inspect a trail's distance, climb, DIN 33466 walking time, and interactive elevation profile
@@ -117,13 +126,9 @@ private sealed interface RoutesListState {
  *   app-private storage under a 2M-char cap), rename, reverse, export back to GPX, or delete.
  * - Draw the active hike on the MapLibre map via [onRoutes] and plan journeys to trail endpoints
  *   via [onDirections] (keeping the trail drawn on the map through the journey).
- *
  * - Report the open hike's start and end as [Place]s through [onEndpoints] (both null when no hike card is open) and the
  *   height profile's scrub position through [onScrubMarker] (null when the scrub is cleared), so the root can draw
  *   pins and a marker. Both are optional and do nothing unless given.
- *
- * Designed for embedding inside a finite-height, resizable bottom sheet. The root already applies the system bars'
- * insets around the sheet, so this adds none of its own: only a compact 8 dp at the foot of what scrolls.
  */
 @Composable
 fun HikingSheet(
@@ -179,6 +184,8 @@ internal fun HikingSheetContent(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    val reduced = isReducedMotion
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val currentOnEndpoints by rememberUpdatedState(onEndpoints)
     val currentOnScrubMarker by rememberUpdatedState(onScrubMarker)
     val currentOnRoutes by rememberUpdatedState(onRoutes)
@@ -206,23 +213,40 @@ internal fun HikingSheetContent(
     var showRenameDialog by remember { mutableStateOf(false) }
     var pendingExportHike by remember { mutableStateOf<Hike?>(null) }
     var handledInitialId by remember { mutableStateOf<String?>(null) }
+    var lastScrubCoord by remember { mutableStateOf<Coord?>(null) }
 
     var routeFetchJob by remember { mutableStateOf<Job?>(null) }
     var heightsFetchJob by remember { mutableStateOf<Job?>(null) }
     var pickSerial by remember { mutableIntStateOf(0) }
+
+    // Preserve list scroll position across opening a hike card and navigating Back (matching web place-sheet.ts).
+    val listScrollState = rememberLazyListState()
 
     val allMyHikes = remember(savedHikes, unsavedHikes) {
         val seen = HashSet<String>()
         (unsavedHikes + savedHikes).filter { seen.add(it.id) }
     }
     val unsavedIds = remember(unsavedHikes) { unsavedHikes.mapTo(HashSet()) { it.id } }
+    val myHikeSubtitles = remember(allMyHikes) {
+        allMyHikes.associate { it.id to hikeSubtitle(it) }
+    }
+
+    fun emitScrubCoord(next: Coord?) {
+        if (lastScrubCoord != next) {
+            lastScrubCoord = next
+            currentOnScrubMarker(next)
+        }
+    }
 
     /** The open hike's start and end as pins for the map; both null once no hike is shown. */
     fun publishEndpoints(hike: Hike?) {
         if (hike == null) {
             currentOnEndpoints(null, null)
         } else {
-            currentOnEndpoints(endpointPlace(hike, atEnd = false, translate = AppLocalization::translate), endpointPlace(hike, atEnd = true, translate = AppLocalization::translate))
+            currentOnEndpoints(
+                endpointPlace(hike, atEnd = false, translate = AppLocalization::translate),
+                endpointPlace(hike, atEnd = true, translate = AppLocalization::translate),
+            )
         }
     }
 
@@ -286,6 +310,7 @@ internal fun HikingSheetContent(
         routeFetchJob?.cancel()
         loadingRouteId = null
         if (clearNotice) notice = null
+        emitScrubCoord(null)
         selectedHike = hike
         publishTrail(hike)
         loadHeightsFor(hike)
@@ -302,7 +327,7 @@ internal fun HikingSheetContent(
         showDeleteDialog = false
         showRenameDialog = false
         publishTrail(null)
-        currentOnScrubMarker(null)
+        emitScrubCoord(null)
     }
 
     fun openRouteById(id: String) {
@@ -353,8 +378,8 @@ internal fun HikingSheetContent(
     // Effective bounds key quantized to ~11 m so tiny map jitter does not re-fetch
     val effectiveBounds = remember(center, bounds) {
         if (bounds != null && bounds.hasSouthWest() && bounds.hasNorthEast()) {
-            val lonSpan = kotlin.math.abs(bounds.northEast.lon - bounds.southWest.lon)
-            val latSpan = kotlin.math.abs(bounds.northEast.lat - bounds.southWest.lat)
+            val lonSpan = abs(bounds.northEast.lon - bounds.southWest.lon)
+            val latSpan = abs(bounds.northEast.lat - bounds.southWest.lat)
             if (lonSpan > 1e-5 && latSpan > 1e-5) bounds else fallbackBoundsFor(center)
         } else {
             fallbackBoundsFor(center)
@@ -488,176 +513,223 @@ internal fun HikingSheetContent(
         returnToList()
     }
 
-    val activeHike = selectedHike
-    if (activeHike != null) {
-        HikeDetailView(
-            hike = activeHike,
-            isUnsaved = activeHike.id in unsavedIds,
-            heights = heights,
-            heightsStatus = heightsStatus,
-            notice = notice,
-            onDismissNotice = { notice = null },
-            onBack = { returnToList() },
-            onScrub = { fraction ->
-                currentOnScrubMarker(
-                    fraction?.let { pointAtFraction(activeHike.points, it) }?.toCoord(),
-                )
-            },
-            onClose = {
-                publishTrail(null)
-                currentOnScrubMarker(null)
-                currentOnClose()
-            },
-            onWeb = { currentOnWeb(activeHike.id) },
-            onDirectionsStart = {
-                // The trail and its pins stay on the map while the journey to the start is planned (docs/hiking.md):
-                // drawn first, handed over, then drawn again in case the hand-over cleared what it found on the map.
-                publishTrail(activeHike)
-                currentOnScrubMarker(null)
-                currentOnDirections(endpointPlace(activeHike, atEnd = false, translate = AppLocalization::translate))
-                publishTrail(activeHike)
-            },
-            onDirectionsEnd = {
-                publishTrail(activeHike)
-                currentOnScrubMarker(null)
-                currentOnDirections(endpointPlace(activeHike, atEnd = true, translate = AppLocalization::translate))
-                publishTrail(activeHike)
-            },
-            onReverse = {
-                val flipped = reverseHike(activeHike)
-                if (activeHike.isImported) {
-                    scope.launch {
-                        if (activeHike.id in unsavedIds) {
-                            unsavedHikes = unsavedHikes.map { if (it.id == flipped.id) flipped else it }
-                        } else {
-                            val updatedSaved = savedHikes.map { if (it.id == flipped.id) flipped else it }
-                            val result = withContext(Dispatchers.IO) { store.saveAll(updatedSaved) }
-                            if (result != StorageWriteResult.Saved) {
-                                notice = NoticeState("Could not save that on this device.", isError = true)
-                                return@launch
-                            }
-                            savedHikes = updatedSaved
-                        }
-                        selectedHike = flipped
-                        publishTrail(flipped)
-                        if (heightsStatus == HeightsStatus.LOADING) {
-                            loadHeightsFor(flipped)
-                        } else {
-                            heights = heights.asReversed()
-                        }
-                    }
-                } else {
-                    selectedHike = flipped
-                    publishTrail(flipped)
-                    if (heightsStatus == HeightsStatus.LOADING) {
-                        loadHeightsFor(flipped)
-                    } else {
-                        heights = heights.asReversed()
-                    }
-                }
-            },
-            onExport = {
-                pendingExportHike = activeHike
-                runCatching {
-                    exportLauncher.launch(suggestedGpxFilename(activeHike))
-                }.onFailure {
-                    pendingExportHike = null
-                    notice = NoticeState("Could not open file saver.", isError = true)
-                }
-            },
-            onRename = { showRenameDialog = true },
-            onDelete = { showDeleteDialog = true },
-            modifier = modifier,
-        )
-
-        if (showDeleteDialog && activeHike.isImported) {
-            DeleteHikeDialog(
-                hikeName = activeHike.name,
-                onConfirm = {
-                    showDeleteDialog = false
-                    scope.launch {
-                        if (activeHike.id in unsavedIds) {
-                            unsavedHikes = unsavedHikes.filterNot { it.id == activeHike.id }
-                        } else {
-                            val nextSaved = savedHikes.filterNot { it.id == activeHike.id }
-                            val result = withContext(Dispatchers.IO) { store.saveAll(nextSaved) }
-                            if (result != StorageWriteResult.Saved) {
-                                notice = NoticeState("Could not delete it on this device.", isError = true)
-                                return@launch
-                            }
-                            savedHikes = nextSaved
-                        }
-                        returnToList()
-                    }
-                },
-                onDismiss = { showDeleteDialog = false },
-            )
+    val filteredMine = remember(allMyHikes, searchQuery) {
+        val q = searchQuery.trim().lowercase(Locale.getDefault())
+        if (q.isEmpty()) {
+            allMyHikes
+        } else {
+            allMyHikes.filter { "${it.name} ${it.stretch}".lowercase(Locale.getDefault()).contains(q) }
         }
+    }
 
-        if (showRenameDialog && activeHike.isImported) {
-            RenameHikeDialog(
-                initialName = activeHike.name,
-                initialStretch = activeHike.stretch,
-                onSave = { newName, newStretch ->
-                    showRenameDialog = false
-                    val renamed = activeHike.copy(name = newName, stretch = newStretch)
-                    scope.launch {
-                        if (activeHike.id in unsavedIds) {
-                            unsavedHikes = unsavedHikes.map { if (it.id == renamed.id) renamed else it }
-                        } else {
-                            val nextSaved = savedHikes.map { if (it.id == renamed.id) renamed else it }
-                            val result = withContext(Dispatchers.IO) { store.saveAll(nextSaved) }
-                            if (result != StorageWriteResult.Saved) {
-                                notice = NoticeState("Could not save that on this device.", isError = true)
-                                return@launch
-                            }
-                            savedHikes = nextSaved
-                        }
-                        selectedHike = renamed
-                    }
-                },
-                onDismiss = { showRenameDialog = false },
-            )
-        }
-    } else {
-        val filteredMine = remember(allMyHikes, searchQuery) {
-            val q = searchQuery.trim().lowercase(Locale.getDefault())
-            if (q.isEmpty()) {
-                allMyHikes
-            } else {
-                allMyHikes.filter { "${it.name} ${it.stretch}".lowercase(Locale.getDefault()).contains(q) }
+    AnimatedContent(
+        targetState = selectedHike?.id,
+        modifier = modifier.fillMaxWidth(),
+        transitionSpec = {
+            val dir = if (rtl) -1 else 1
+            val fromKey = initialState ?: "list"
+            val toKey = targetState ?: "list"
+            when (hikingViewTransition(fromKey, toKey, reduced)) {
+                HikingViewTransition.NONE -> ContentTransform(EnterTransition.None, ExitTransition.None)
+                HikingViewTransition.OPEN_CARD -> (
+                    slideInHorizontally(SantiagoMotion.springTween<IntOffset>(260, false)) { dir * it / 5 } +
+                        fadeIn(SantiagoMotion.easeTween<Float>(180, false))
+                    ) togetherWith (
+                    slideOutHorizontally(SantiagoMotion.easeTween<IntOffset>(200, false)) { -dir * it / 10 } +
+                        fadeOut(SantiagoMotion.easeTween<Float>(140, false))
+                    )
+                HikingViewTransition.BACK_TO_LIST -> (
+                    (
+                        slideInHorizontally(SantiagoMotion.springTween<IntOffset>(240, false)) { -dir * it / 10 } +
+                            fadeIn(SantiagoMotion.easeTween<Float>(170, false))
+                        ) togetherWith (
+                        slideOutHorizontally(SantiagoMotion.springTween<IntOffset>(220, false)) { dir * it / 5 } +
+                            fadeOut(SantiagoMotion.easeTween<Float>(150, false))
+                        )
+                    ).apply { targetContentZIndex = -1f }
+                HikingViewTransition.SWITCH_CARD ->
+                    fadeIn(SantiagoMotion.easeTween<Float>(170, false)) togetherWith
+                        fadeOut(SantiagoMotion.easeTween<Float>(130, false))
             }
+        },
+        label = "HikingSheetView",
+    ) { cardId ->
+        if (cardId != null) {
+            val liveCurrent = selectedHike?.takeIf { it.id == cardId }
+            var retainedHike by remember(cardId) { mutableStateOf(liveCurrent) }
+            var retainedHeights by remember(cardId) { mutableStateOf(heights) }
+            var retainedStatus by remember(cardId) { mutableStateOf(heightsStatus) }
+            if (liveCurrent != null) {
+                retainedHike = liveCurrent
+                retainedHeights = heights
+                retainedStatus = heightsStatus
+            }
+            val cardHike = retainedHike
+            if (cardHike != null) {
+                val trailIndex = remember(cardHike.points) { TrailDistanceIndex(cardHike.points) }
+                HikeDetailView(
+                    hike = cardHike,
+                    trailIndex = trailIndex,
+                    isUnsaved = cardHike.id in unsavedIds,
+                    heights = retainedHeights,
+                    heightsStatus = retainedStatus,
+                    notice = if (liveCurrent != null) notice else null,
+                    onDismissNotice = { notice = null },
+                    onBack = { returnToList() },
+                    onScrub = { fraction ->
+                        // Guard against an exiting card's delayed onDispose clobbering a newly opened hike's cursor
+                        if (selectedHike?.id == cardHike.id) {
+                            emitScrubCoord(fraction?.let { trailIndex.pointAtFraction(it) }?.toCoord())
+                        }
+                    },
+                    onClose = {
+                        publishTrail(null)
+                        emitScrubCoord(null)
+                        currentOnClose()
+                    },
+                    onWeb = { currentOnWeb(cardHike.id) },
+                    onDirectionsStart = {
+                        // The trail and its pins stay on the map while the journey to the start is planned (docs/hiking.md).
+                        publishTrail(cardHike)
+                        emitScrubCoord(null)
+                        currentOnDirections(endpointPlace(cardHike, atEnd = false, translate = AppLocalization::translate))
+                        publishTrail(cardHike)
+                    },
+                    onDirectionsEnd = {
+                        publishTrail(cardHike)
+                        emitScrubCoord(null)
+                        currentOnDirections(endpointPlace(cardHike, atEnd = true, translate = AppLocalization::translate))
+                        publishTrail(cardHike)
+                    },
+                    onReverse = {
+                        val flipped = reverseHike(cardHike)
+                        if (cardHike.isImported) {
+                            scope.launch {
+                                if (cardHike.id in unsavedIds) {
+                                    unsavedHikes = unsavedHikes.map { if (it.id == flipped.id) flipped else it }
+                                } else {
+                                    val updatedSaved = savedHikes.map { if (it.id == flipped.id) flipped else it }
+                                    val result = withContext(Dispatchers.IO) { store.saveAll(updatedSaved) }
+                                    if (result != StorageWriteResult.Saved) {
+                                        notice = NoticeState("Could not save that on this device.", isError = true)
+                                        return@launch
+                                    }
+                                    savedHikes = updatedSaved
+                                }
+                                selectedHike = flipped
+                                publishTrail(flipped)
+                                if (heightsStatus == HeightsStatus.LOADING) {
+                                    loadHeightsFor(flipped)
+                                } else {
+                                    heights = heights.asReversed()
+                                }
+                            }
+                        } else {
+                            selectedHike = flipped
+                            publishTrail(flipped)
+                            if (heightsStatus == HeightsStatus.LOADING) {
+                                loadHeightsFor(flipped)
+                            } else {
+                                heights = heights.asReversed()
+                            }
+                        }
+                    },
+                    onExport = {
+                        pendingExportHike = cardHike
+                        runCatching {
+                            exportLauncher.launch(suggestedGpxFilename(cardHike))
+                        }.onFailure {
+                            pendingExportHike = null
+                            notice = NoticeState("Could not open file saver.", isError = true)
+                        }
+                    },
+                    onRename = { showRenameDialog = true },
+                    onDelete = { showDeleteDialog = true },
+                )
+            }
+        } else {
+            HikesListView(
+                listState = listScrollState,
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                onSearchSubmit = {
+                    focusManager.clearFocus()
+                    refreshNonce++
+                },
+                isImporting = isImporting,
+                loadingRouteId = loadingRouteId,
+                myHikes = filteredMine,
+                myHikeSubtitles = myHikeSubtitles,
+                unsavedIds = unsavedIds,
+                routesState = routesState,
+                notice = notice,
+                onDismissNotice = { notice = null },
+                onImportClick = {
+                    runCatching {
+                        importLauncher.launch(arrayOf("*/*"))
+                    }.onFailure {
+                        notice = NoticeState("Could not open file picker.", isError = true)
+                    }
+                },
+                onRetryRoutes = { refreshNonce++ },
+                onOpenHike = { id -> openRouteById(id) },
+                onWeb = { currentOnWeb(null) },
+                onClose = {
+                    publishTrail(null)
+                    currentOnClose()
+                },
+            )
         }
+    }
 
-        HikesListView(
-            query = searchQuery,
-            onQueryChange = { searchQuery = it },
-            onSearchSubmit = {
-                focusManager.clearFocus()
-                refreshNonce++
-            },
-            isImporting = isImporting,
-            loadingRouteId = loadingRouteId,
-            myHikes = filteredMine,
-            unsavedIds = unsavedIds,
-            routesState = routesState,
-            notice = notice,
-            onDismissNotice = { notice = null },
-            onImportClick = {
-                runCatching {
-                    importLauncher.launch(arrayOf("*/*"))
-                }.onFailure {
-                    notice = NoticeState("Could not open file picker.", isError = true)
+    val dialogHike = selectedHike
+    if (showDeleteDialog && dialogHike != null && dialogHike.isImported) {
+        DeleteHikeDialog(
+            hikeName = dialogHike.name,
+            onConfirm = {
+                showDeleteDialog = false
+                scope.launch {
+                    if (dialogHike.id in unsavedIds) {
+                        unsavedHikes = unsavedHikes.filterNot { it.id == dialogHike.id }
+                    } else {
+                        val nextSaved = savedHikes.filterNot { it.id == dialogHike.id }
+                        val result = withContext(Dispatchers.IO) { store.saveAll(nextSaved) }
+                        if (result != StorageWriteResult.Saved) {
+                            notice = NoticeState("Could not delete it on this device.", isError = true)
+                            return@launch
+                        }
+                        savedHikes = nextSaved
+                    }
+                    returnToList()
                 }
             },
-            onRetryRoutes = { refreshNonce++ },
-            onOpenHike = { id -> openRouteById(id) },
-            onWeb = { currentOnWeb(null) },
-            onClose = {
-                publishTrail(null)
-                currentOnClose()
+            onDismiss = { showDeleteDialog = false },
+        )
+    }
+
+    if (showRenameDialog && dialogHike != null && dialogHike.isImported) {
+        RenameHikeDialog(
+            initialName = dialogHike.name,
+            initialStretch = dialogHike.stretch,
+            onSave = { newName, newStretch ->
+                showRenameDialog = false
+                val renamed = dialogHike.copy(name = newName, stretch = newStretch)
+                scope.launch {
+                    if (dialogHike.id in unsavedIds) {
+                        unsavedHikes = unsavedHikes.map { if (it.id == renamed.id) renamed else it }
+                    } else {
+                        val nextSaved = savedHikes.map { if (it.id == renamed.id) renamed else it }
+                        val result = withContext(Dispatchers.IO) { store.saveAll(nextSaved) }
+                        if (result != StorageWriteResult.Saved) {
+                            notice = NoticeState("Could not save that on this device.", isError = true)
+                            return@launch
+                        }
+                        savedHikes = nextSaved
+                    }
+                    selectedHike = renamed
+                }
             },
-            modifier = modifier,
+            onDismiss = { showRenameDialog = false },
         )
     }
 }
@@ -665,12 +737,14 @@ internal fun HikingSheetContent(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HikesListView(
+    listState: LazyListState,
     query: String,
     onQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
     isImporting: Boolean,
     loadingRouteId: String?,
     myHikes: List<Hike>,
+    myHikeSubtitles: Map<String, String>,
     unsavedIds: Set<String>,
     routesState: RoutesListState,
     notice: NoticeState?,
@@ -680,27 +754,33 @@ private fun HikesListView(
     onOpenHike: (String) -> Unit,
     onWeb: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
+    val palette = rememberHikingPalette()
+    val reduced = isReducedMotion
+    val largeFont = LocalDensity.current.fontScale >= 1.5f
     val trimmed = query.trim()
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        // Compact sheet header: the only part that stays put, so large text never leaves the list without room
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Web .ps-head.hk-head: title + subtitle on the left, compact tonal .ps-btn circles on the right
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                .padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            ImportedHikeBadge()
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 6.dp),
+            ) {
                 Text(
                     text = tr("Hikes"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    fontSize = 18.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.ink,
+                    maxLines = if (largeFont) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -710,147 +790,106 @@ private fun HikesListView(
                     } else {
                         tr("Signed routes in Switzerland and your own")
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = palette.ink3,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onWeb) {
-                Icon(
-                    imageVector = Icons.Rounded.OpenInBrowser,
-                    contentDescription = tr("Open web view"),
-                )
-            }
-            IconButton(onClick = onClose) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = tr("Close"),
-                )
-            }
+            HikingCircleButton(
+                glyphPath = HikingGlyphs.ExternalLink,
+                contentDescriptionText = tr("Open web view"),
+                onClick = onWeb,
+                iconSize = 17.dp,
+                stroke = 2.2f,
+            )
+            HikingCircleButton(
+                glyphPath = HikingGlyphs.Close,
+                contentDescriptionText = tr("Close"),
+                onClick = onClose,
+            )
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        if (listState.canScrollBackward) {
+            HorizontalDivider(thickness = 0.5.dp, color = palette.line)
+        }
 
-        // Everything else scrolls together (search and actions included), so a small sheet or 200 % text can still
-        // reach every row; the bottom padding is compact because the root already insets the sheet for the system bars.
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false),
-            contentPadding = PaddingValues(bottom = 8.dp),
+            contentPadding = PaddingValues(bottom = 10.dp),
         ) {
             item(key = "search") {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { onQueryChange(it.take(120)) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    placeholder = { Text(text = tr("Search hiking routes")) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    trailingIcon = if (query.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { onQueryChange("") }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Clear,
-                                    contentDescription = tr("Clear"),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
+                HikingSearchField(
+                    query = query,
+                    onQueryChange = { onQueryChange(it.take(120)) },
+                    onSearchSubmit = onSearchSubmit,
+                    placeholder = tr("Search hiking routes"),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp),
                 )
             }
 
-            // Action bar: Import GPX + Refresh (wraps instead of running off the side)
+            // Web .ps-actions pill strip: Import GPX + Refresh (wraps cleanly at 200% text)
             item(key = "list_actions") {
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    FilledTonalButton(
+                    HikingActionPill(
+                        label = tr("Import GPX"),
+                        glyphPath = HikingGlyphs.FileImport,
                         onClick = onImportClick,
                         enabled = !isImporting,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        if (isImporting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.UploadFile,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = tr("Import GPX"))
-                    }
+                        loading = isImporting,
+                    )
                     if (routesState is RoutesListState.Ready || routesState is RoutesListState.Error) {
-                        AssistChip(
+                        HikingActionPill(
+                            label = tr("Refresh"),
+                            glyphPath = HikingGlyphs.Refresh,
                             onClick = onRetryRoutes,
-                            label = { Text(text = tr("Refresh")) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
                         )
                     }
                 }
             }
 
-            if (notice != null) {
-                item(key = "list_notice") {
-                    HikingNoticeBanner(
-                        message = tr(notice.message),
-                        isError = notice.isError,
-                        onDismiss = onDismissNotice,
-                    )
-                }
+            item(key = "list_notice") {
+                HikingNoticeSlot(
+                    notice = notice,
+                    reducedMotion = reduced,
+                    onDismiss = onDismissNotice,
+                )
             }
 
-            // Local GPX hikes section
+            // Local GPX hikes section ("Your hikes")
             if (myHikes.isNotEmpty()) {
                 item(key = "section_mine") {
                     HikingSectionHeader(title = tr("Your hikes"))
                 }
-                items(myHikes, key = { it.id }) { hike ->
+                itemsIndexed(myHikes, key = { _, h -> h.id }) { index, hike ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 16.dp),
+                            thickness = 0.5.dp,
+                            color = palette.line,
+                        )
+                    }
                     HikeListRow(
                         id = hike.id,
                         name = hike.name,
-                        subtitle = hikeSubtitle(hike),
+                        subtitle = myHikeSubtitles[hike.id] ?: hikeSubtitle(hike),
                         unsavedBadge = hike.id in unsavedIds,
                         onClick = { onOpenHike(hike.id) },
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 64.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                     )
                 }
             }
 
-            // Signed routes section (viewport or text search)
+            // Signed routes section ("On the map" or "Routes")
             item(key = "section_routes") {
                 HikingSectionHeader(title = if (trimmed.isNotEmpty()) tr("Routes") else tr("On the map"))
             }
@@ -858,17 +897,23 @@ private fun HikesListView(
             when (routesState) {
                 RoutesListState.Loading -> {
                     item(key = "routes_loading") {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = palette.ink3,
+                            )
                             Text(
                                 text = tr("Loading…"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 14.5.sp,
+                                lineHeight = 20.sp,
+                                color = palette.ink3,
                             )
                         }
                     }
@@ -877,9 +922,12 @@ private fun HikesListView(
                     item(key = "routes_zoom") {
                         Text(
                             text = tr("Zoom in to see the hiking routes here, or search for one."),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            fontSize = 14.5.sp,
+                            lineHeight = 20.sp,
+                            color = palette.ink3,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 16.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
                 }
@@ -888,17 +936,21 @@ private fun HikesListView(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
                                 text = tr("Could not reach swisstopo. Check the connection and try again."),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 14.5.sp,
+                                lineHeight = 20.sp,
+                                color = palette.ink3,
                             )
-                            OutlinedButton(onClick = onRetryRoutes) {
-                                Text(text = tr("Try again"))
-                            }
+                            HikingActionPill(
+                                label = tr("Try again"),
+                                glyphPath = HikingGlyphs.Refresh,
+                                onClick = onRetryRoutes,
+                            )
                         }
                     }
                 }
@@ -911,23 +963,29 @@ private fun HikesListView(
                                 } else {
                                     tr("No signed hiking route here. Move the map, or search for one.")
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                fontSize = 14.5.sp,
+                                lineHeight = 20.sp,
+                                color = palette.ink3,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
                             )
                         }
                     } else {
-                        items(routesState.rows, key = { it.id }) { row ->
+                        itemsIndexed(routesState.rows, key = { _, r -> r.id }) { index, row ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 16.dp),
+                                    thickness = 0.5.dp,
+                                    color = palette.line,
+                                )
+                            }
                             HikeListRow(
                                 id = row.id,
                                 name = row.name,
                                 subtitle = row.stretch,
                                 isLoading = loadingRouteId == row.id,
                                 onClick = { onOpenHike(row.id) },
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 64.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                             )
                         }
                     }
@@ -937,9 +995,13 @@ private fun HikesListView(
             item(key = "attribution") {
                 Text(
                     text = tr(HIKE_ATTRIBUTION),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = palette.ink3,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
                 )
             }
         }
@@ -950,6 +1012,7 @@ private fun HikesListView(
 @Composable
 private fun HikeDetailView(
     hike: Hike,
+    trailIndex: TrailDistanceIndex,
     isUnsaved: Boolean,
     heights: List<Double>,
     heightsStatus: HeightsStatus,
@@ -965,38 +1028,45 @@ private fun HikeDetailView(
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onScrub: (Double?) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val palette = rememberHikingPalette()
+    val reduced = isReducedMotion
     val sign = remember(hike.id) { routeSign(hike.id) }
-    val stats = remember(hike, heights, heightsStatus) {
-        computeHikeStats(hike, heights, heightsStatus)
+    val stats = remember(trailIndex.totalKm, heights, heightsStatus) {
+        computeHikeStats(trailIndex.totalKm, heights, heightsStatus)
     }
+    val hasProfile = stats.minEle != null && stats.maxEle != null && heights.count { it.isFinite() } >= 2
     val listState = rememberLazyListState()
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        // Detail header with Back to list, Web, Close
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Web .ps-head.hk-head: Back (.ps-btn), title, Web (.ps-btn), Close (.ps-btn)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
+                .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = tr("All hikes"),
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
+            HikingCircleButton(
+                glyphPath = HikingGlyphs.Back,
+                contentDescriptionText = tr("All hikes"),
+                onClick = onBack,
+                mirrorInRtl = true,
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+            ) {
                 Text(
                     text = tr("Hikes"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 18.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.ink,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                // "Nationale Route 2" / "Itinéraire national 2" / "Percorso nazionale 2": one phrase in the app language
                 val kindSubtitle = when {
                     sign != null -> routeSignLabel(sign)
                     isUnsaved -> tr("Imported GPX · temporary")
@@ -1004,99 +1074,112 @@ private fun HikeDetailView(
                 }
                 Text(
                     text = kindSubtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = palette.ink3,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onWeb) {
-                Icon(
-                    imageVector = Icons.Rounded.OpenInBrowser,
-                    contentDescription = tr("Open web view"),
-                )
-            }
-            IconButton(onClick = onClose) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = tr("Close"),
-                )
-            }
+            HikingCircleButton(
+                glyphPath = HikingGlyphs.ExternalLink,
+                contentDescriptionText = tr("Open web view"),
+                onClick = onWeb,
+                iconSize = 17.dp,
+                stroke = 2.2f,
+            )
+            HikingCircleButton(
+                glyphPath = HikingGlyphs.Close,
+                contentDescriptionText = tr("Close"),
+                onClick = onClose,
+            )
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        if (listState.canScrollBackward) {
+            HorizontalDivider(thickness = 0.5.dp, color = palette.line)
+        }
+
+        HikingNoticeSlot(
+            notice = notice,
+            reducedMotion = reduced,
+            onDismiss = onDismissNotice,
+        )
 
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 12.dp),
         ) {
-            // Hike identity header (sign + full wrapped title + stretch)
-            item(key = "card_title") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+            // Web .ps-card-head + .hk-name-row: signed route badge (if signed) + full wrapped title + stretch
+            item(key = "card_head") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (sign != null) {
-                        // (the header above already says which route it is)
-                        RouteSignBadge(sign = sign, large = true, decorative = true)
-                    } else {
-                        ImportedHikeBadge(large = true)
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        if (sign != null) {
+                            // (the header above already says which route it is)
+                            RouteSignBadge(sign = sign, large = true, decorative = true)
+                        }
                         Text(
                             text = hike.name,
-                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 22.sp,
+                            lineHeight = 28.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.semantics { heading() },
+                            color = palette.ink,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { heading() },
                         )
-                        if (hike.stretch.isNotBlank()) {
-                            Text(
-                                text = hike.stretch,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    }
+                    if (hike.stretch.isNotBlank()) {
+                        Text(
+                            text = hike.stretch,
+                            fontSize = 14.sp,
+                            lineHeight = 19.sp,
+                            color = palette.ink2,
+                        )
                     }
                 }
             }
 
-            // Stats strip
+            // Web .hk-stats
             item(key = "card_stats") {
                 HikeStatsRow(stats = stats, heightsStatus = heightsStatus)
             }
 
-            // Height profile chart or loading bar
+            // Web .hk-profile
             if (heightsStatus == HeightsStatus.LOADING) {
                 item(key = "profile_loading") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = tr("Loading height profile…"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = palette.trailCurve,
+                        )
+                        Text(
+                            text = tr("Loading height profile…"),
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = palette.ink3,
+                        )
                     }
                 }
-            } else if (heights.count { it.isFinite() } >= 2) {
+            } else if (hasProfile) {
                 item(key = "profile_chart") {
                     ElevationProfileChart(
                         heights = heights,
@@ -1106,180 +1189,143 @@ private fun HikeDetailView(
                 }
             }
 
-            // Trail endpoints summary (Start & End coordinates + elevation if known)
-            item(key = "endpoints_info") {
-                val startPt = hike.points.first()
-                val endPt = hike.points.last()
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        EndpointSummaryRow(
-                            dotColor = palette.startBadge,
-                            label = tr("Trail start"),
-                            point = startPt,
-                            fallbackEle = heights.firstOrNull { it.isFinite() },
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                        EndpointSummaryRow(
-                            dotColor = palette.endBadge,
-                            label = tr("Trail end"),
-                            point = endPt,
-                            fallbackEle = heights.lastOrNull { it.isFinite() },
-                        )
-                    }
-                }
-            }
-
-            // Secondary actions: Reverse, Export GPX, plus Rename & Delete for imported hikes. They wrap onto more
-            // lines at large text instead of scrolling sideways out of reach.
-            item(key = "secondary_actions") {
+            // Web .ps-actions pill strip directly below the height profile, wrapping cleanly at 200% text
+            item(key = "card_actions") {
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    AssistChip(
-                        onClick = onReverse,
-                        label = { Text(text = tr("Reverse")) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.SwapVert,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
+                    HikingActionPill(
+                        label = tr("To start"),
+                        glyphPath = HikingGlyphs.Go,
+                        onClick = onDirectionsStart,
+                        primary = true,
+                        mirrorGlyphInRtl = true,
                     )
-                    AssistChip(
+                    HikingActionPill(
+                        label = tr("To end"),
+                        glyphPath = HikingGlyphs.Flag,
+                        onClick = onDirectionsEnd,
+                        mirrorGlyphInRtl = true,
+                    )
+                    HikingActionPill(
+                        label = tr("Reverse"),
+                        glyphPath = HikingGlyphs.Swap,
+                        onClick = onReverse,
+                    )
+                    HikingActionPill(
+                        label = tr("Export GPX"),
+                        glyphPath = HikingGlyphs.FileExport,
                         onClick = onExport,
-                        label = { Text(text = tr("Export GPX")) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
                     )
                     if (hike.isImported) {
-                        AssistChip(
+                        HikingActionPill(
+                            label = tr("Rename"),
+                            glyphPath = HikingGlyphs.Edit,
                             onClick = onRename,
-                            label = { Text(text = tr("Rename")) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
                         )
-                        AssistChip(
+                        HikingActionPill(
+                            label = tr("Delete"),
+                            glyphPath = HikingGlyphs.Trash,
                             onClick = onDelete,
-                            label = { Text(text = tr("Delete")) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
+                            destructive = true,
                         )
                     }
                 }
             }
 
-            // Attribution note
+            // Web .ps-info hairline rows for trail start and end coordinates + elevation
+            item(key = "endpoints_info") {
+                val startPt = hike.points.first()
+                val endPt = hike.points.last()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                ) {
+                    HorizontalDivider(thickness = 0.5.dp, color = palette.line)
+                    EndpointSummaryRow(
+                        isEnd = false,
+                        label = tr("Trail start"),
+                        point = startPt,
+                        fallbackEle = heights.firstOrNull { it.isFinite() },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 42.dp),
+                        thickness = 0.5.dp,
+                        color = palette.line,
+                    )
+                    EndpointSummaryRow(
+                        isEnd = true,
+                        label = tr("Trail end"),
+                        point = endPt,
+                        fallbackEle = heights.lastOrNull { it.isFinite() },
+                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = palette.line)
+                }
+            }
+
+            // Web .ps-attr attribution note
             item(key = "card_note") {
                 Text(
                     text = tr(if (hike.isSigned) HIKE_ATTRIBUTION else HIKE_GPX_NOTE),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = palette.ink3,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
                 )
             }
         }
-
-        // A result (export done, could not save) stays in view above the actions, wherever the card is scrolled to
-        if (notice != null) {
-            HikingNoticeBanner(
-                message = tr(notice.message),
-                isError = notice.isError,
-                onDismiss = onDismissNotice,
-            )
-        }
-
-        // The two actions the card exists for are pinned under what scrolls, never below the fold
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        HikeJourneyActions(
-            onStart = onDirectionsStart,
-            onEnd = onDirectionsEnd,
-        )
     }
 }
 
-/** "To start" / "To end": plan the journey to either end of the trail. Pinned at the foot of the card. */
 @Composable
-private fun HikeJourneyActions(
-    onStart: () -> Unit,
-    onEnd: () -> Unit,
+private fun HikingNoticeSlot(
+    notice: NoticeState?,
+    reducedMotion: Boolean,
+    onDismiss: () -> Unit,
 ) {
-    val large = LocalDensity.current.fontScale >= 1.3f
-    val startLabel = tr("To start")
-    val endLabel = tr("To end")
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val lastNotice = remember { mutableStateOf(notice) }
+    if (notice != null) lastNotice.value = notice
+
+    AnimatedVisibility(
+        visible = notice != null,
+        enter = if (reducedMotion) {
+            EnterTransition.None
+        } else {
+            expandVertically(SantiagoMotion.sizeSpring(false)) + fadeIn(SantiagoMotion.easeTween(160, false))
+        },
+        exit = if (reducedMotion) {
+            ExitTransition.None
+        } else {
+            shrinkVertically(SantiagoMotion.sizeSpring(false)) + fadeOut(SantiagoMotion.easeTween(120, false))
+        },
     ) {
-        Button(
-            onClick = onStart,
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        ) {
-            if (!large) {
-                Icon(
-                    imageVector = Icons.Rounded.Directions,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-            Text(text = startLabel, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        FilledTonalButton(
-            onClick = onEnd,
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        ) {
-            if (!large) {
-                Icon(
-                    imageVector = Icons.Rounded.Flag,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-            Text(text = endLabel, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val current = lastNotice.value
+        if (current != null) {
+            HikingNoticeBanner(
+                message = tr(current.message),
+                isError = current.isError,
+                onDismiss = onDismiss,
+            )
         }
     }
 }
 
 @Composable
 private fun EndpointSummaryRow(
-    dotColor: Color,
+    isEnd: Boolean,
     label: String,
     point: HikePoint,
     fallbackEle: Double?,
 ) {
+    val palette = rememberHikingPalette()
     val ele = point.ele?.takeIf { it.isFinite() } ?: fallbackEle?.takeIf { it.isFinite() }
     val coordText = buildString {
         append(String.format(Locale.US, "%.5f, %.5f", point.lat, point.lon))
@@ -1289,33 +1335,34 @@ private fun EndpointSummaryRow(
             append(" m")
         }
     }
-    // One phrase for a screen reader ("Ende, 46.94, 7.44, 540 m"); the label sits above the coordinates, not in a
-    // fixed-width column that clips "Arrivée" at large text.
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .clearAndSetSemantics { contentDescription = spokenLine(label, coordText) },
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 5.dp)
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(dotColor),
+        TrailEndpointMarker(
+            isEnd = isEnd,
+            modifier = Modifier.padding(top = 3.dp),
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                fontSize = 13.5.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = palette.ink,
             )
             Text(
                 text = coordText,
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = palette.ink2,
             )
         }
     }

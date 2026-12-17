@@ -1,5 +1,6 @@
 package app.omniroute.santiago.hiking
 
+import androidx.compose.ui.graphics.vector.PathParser
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -280,7 +281,7 @@ class HikeMathTest {
         assertEquals(1500, kept.size)
         assertEquals(pts.first().lat, kept.first().lat, 1e-12)
         assertEquals(pts.last().lat, kept.last().lat, 1e-12)
-        assertTrue(kept.all { it.ele != null && abs(it.ele!! - (500.0 + (it.lat - 47.0) * 1e4)) < 1.0 })
+        assertTrue(kept.all { it.ele != null && abs(it.ele - (500.0 + (it.lat - 47.0) * 1e4)) < 1.0 })
 
         val noEle = List(3000) { i -> HikePoint(8.0, 47.0 + i / 1e5, null) }
         assertTrue(thinHike(noEle, 1500).all { it.ele == null })
@@ -389,5 +390,86 @@ class HikeMathTest {
         assertFalse(isTooZoomedOut(local))
         assertTrue(local.northEast.lat > local.southWest.lat)
         assertTrue(local.northEast.lon > local.southWest.lon)
+    }
+
+    @Test
+    fun trailDistanceIndexMatchesDistanceHandlesDuplicateSegmentsAndScrubsLongGpxFast() {
+        val dup = listOf(
+            HikePoint(7.000, 46.0, 500.0),
+            HikePoint(7.005, 46.0, 550.0),
+            HikePoint(7.005, 46.0, 550.0),
+            HikePoint(7.010, 46.0, null),
+        )
+        val dupIdx = TrailDistanceIndex(dup)
+        assertEquals(hikeKm(dup), dupIdx.totalKm, 1e-12)
+        val mid = dupIdx.pointAtFraction(0.5)!!
+        assertEquals(7.005, mid.lon, 1e-6)
+        assertEquals(550.0, mid.ele!!, 1e-6)
+
+        val longTrail = List(10_000) { i ->
+            HikePoint(lon = 7.0 + i * 0.00005, lat = 46.9 + (i % 7) * 0.00001, ele = 500.0 + i * 0.1)
+        }
+        val t0 = System.nanoTime()
+        val index = TrailDistanceIndex(longTrail)
+        var prevLon = -1.0
+        for (step in 0..1000) {
+            val pt = index.pointAtFraction(step / 1000.0)!!
+            assertTrue(pt.lon >= prevLon - 1e-12)
+            prevLon = pt.lon
+        }
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+        assertEquals(hikeKm(longTrail), index.totalKm, 1e-9)
+        assertTrue("Expected fast indexed scrubbing (<1000 ms), took $elapsedMs ms", elapsedMs < 1000L)
+
+        val precomputedStats = computeHikeStats(index.totalKm, listOf(500.0, 620.0, 580.0), HeightsStatus.READY)
+        assertEquals(ClimbStats(120, 40), precomputedStats.climb)
+        assertEquals(500.0, precomputedStats.minEle!!, 1e-9)
+        assertEquals(620.0, precomputedStats.maxEle!!, 1e-9)
+    }
+
+    @Test
+    fun profileTouchAndCanvasCoordinatesMirrorInRtlAndHandleFontScaling() {
+        // LTR: 0 on left, 1 on right
+        assertEquals(0.25f, profileFractionForTouch(75f, 300f, rtl = false), 1e-6f)
+        assertEquals(75f, profileXForFraction(0.25f, 300f, rtl = false), 1e-6f)
+
+        // RTL: 0 on right (width), 1 on left (0); cursor stays directly under touchX
+        val rtlFrac = profileFractionForTouch(225f, 300f, rtl = true)
+        assertEquals(0.25f, rtlFrac, 1e-6f)
+        assertEquals(225f, profileXForFraction(rtlFrac, 300f, rtl = true), 1e-5f)
+        assertEquals(0f, profileFractionForTouch(350f, 300f, rtl = true), 1e-6f)
+        assertEquals(1f, profileFractionForTouch(-20f, 300f, rtl = true), 1e-6f)
+        assertEquals(0f, profileFractionForTouch(Float.NaN, 300f, rtl = false), 1e-6f)
+
+        // Sparse NaN gap lookup
+        val sparse = listOf(500.0, Double.NaN, Double.NaN, 620.0)
+        assertEquals(0, nearestFiniteHeightIndex(sparse, 0.33f))
+        assertEquals(3, nearestFiniteHeightIndex(sparse, 0.67f))
+        assertEquals(-1, nearestFiniteHeightIndex(listOf(Double.NaN, Double.NaN), 0.5f))
+        assertEquals(-1, nearestFiniteHeightIndex(emptyList(), 0.5f))
+
+        // Responsive 200% font & narrow screen helpers
+        assertFalse(useCompactStatsGrid(fontScale = 1.0f, widthDp = 390))
+        assertTrue(useCompactStatsGrid(fontScale = 2.0f, widthDp = 390))
+        assertTrue(useCompactStatsGrid(fontScale = 1.0f, widthDp = 320))
+        assertEquals(64f, profileChartHeightDp(1.0f), 1e-6f)
+        assertEquals(84f, profileChartHeightDp(2.0f), 1e-6f)
+    }
+
+    @Test
+    fun hikingGlyphsParseValidSvgNodesAndTransitionsHonorReducedMotion() {
+        assertEquals(
+            "M2.5 19.5l6.5-11 4.5 7 2.5-3.5 5.5 7.5zM9 8.5V3.5l3.5 1.5L9 6.5",
+            HikingGlyphs.Hike,
+        )
+        for (path in HikingGlyphs.allPaths) {
+            assertTrue("Empty PathNodes for $path", PathParser().parsePathString(path).toNodes().isNotEmpty())
+        }
+
+        assertEquals(HikingViewTransition.OPEN_CARD, hikingViewTransition("list", "s:2.09", reducedMotion = false))
+        assertEquals(HikingViewTransition.BACK_TO_LIST, hikingViewTransition("s:2.09", "list", reducedMotion = false))
+        assertEquals(HikingViewTransition.SWITCH_CARD, hikingViewTransition("s:2.09", "s:38.01", reducedMotion = false))
+        assertEquals(HikingViewTransition.NONE, hikingViewTransition("g:a1", "g:a1", reducedMotion = false))
+        assertEquals(HikingViewTransition.NONE, hikingViewTransition("list", "s:2.09", reducedMotion = true))
     }
 }

@@ -3,6 +3,8 @@ package app.omniroute.santiago.hiking
 import androidx.compose.runtime.Composable
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
+import java.util.Locale
+import kotlin.math.roundToInt
 
 private data class Words3(val de: String, val fr: String, val it: String)
 
@@ -55,3 +57,26 @@ internal fun routeSignLabel(sign: RouteSign): String {
     localizedRouteLabel(sign, language)?.let { return it }
     return "${tr(sign.kind.label)} ${tr("route")} ${sign.number}"
 }
+
+/** Spoken value for a stat cell ("…" -> loading word, "–" -> unavailable word). */
+internal fun spokenStatLine(
+    label: String,
+    value: String,
+    loadingWord: String,
+    unavailableWord: String,
+): String {
+    val spoken = when (value) {
+        "…" -> loadingWord
+        "–" -> unavailableWord
+        else -> value
+    }
+    return "$label: $spoken"
+}
+
+/** Accessible summary of a hike's elevation profile range ("Height profile: 540 m – 1420 m"). */
+internal fun profileAccessibilitySummary(heightProfileWord: String, minEle: Double, maxEle: Double): String =
+    "$heightProfileWord: ${minEle.roundToInt()} m – ${maxEle.roundToInt()} m"
+
+/** Spoken state description announced while scrubbing along the elevation profile ("1420 m, 6.4 km"). */
+internal fun profileScrubAnnouncement(eleMetres: Double, distanceKm: Double): String =
+    String.format(Locale.US, "%d m, %.1f km", eleMetres.roundToInt(), distanceKm.coerceAtLeast(0.0))

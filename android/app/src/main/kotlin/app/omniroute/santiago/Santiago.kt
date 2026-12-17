@@ -582,7 +582,8 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                     null else model::mapStation,
                 onPinMove = if (sports || hiking) null else { start, at -> model.dropped(at, start) },
                 vehicleTime = model.live?.t, rotateGestures = prefs.twoFingerTurn,
-                activeLeg = model.highlightedLeg, buildings = prefs.buildings3d, hiking = hiking,
+                activeLeg = model.highlightedLeg, buildings = prefs.buildings3d,
+                hiking = hiking && model.hikePins == null,
                 stations3d = prefs.stations3dMap && addons["station-3d"] == true,
             )
         }

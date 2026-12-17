@@ -122,4 +122,14 @@ class HikingSpokenTest {
         val c = pointAtFraction(pts, 0.25)!!.toCoord()
         assertEquals(46.0, c.lat, 1e-9)
     }
+
+    @Test
+    fun statAndProfileAnnouncementsExpandPlaceholdersAndScrubReadout() {
+        assertEquals("Distance: 12.3 km", spokenStatLine("Distance", "12.3 km", "Loading…", "Not available"))
+        assertEquals("Aufwärts: Lädt…", spokenStatLine("Aufwärts", "…", "Lädt…", "Nicht verfügbar"))
+        assertEquals("Abwärts: Nicht verfügbar", spokenStatLine("Abwärts", "–", "Lädt…", "Nicht verfügbar"))
+        assertEquals("Höhenprofil: 540 m – 1420 m", profileAccessibilitySummary("Höhenprofil", 539.6, 1420.4))
+        assertEquals("1420 m, 6.4 km", profileScrubAnnouncement(1420.2, 6.38))
+        assertEquals("540 m, 0.0 km", profileScrubAnnouncement(540.0, -0.2))
+    }
 }

@@ -829,17 +829,32 @@ fun reverseHike(hike: Hike): Hike = hike.copy(
 )
 
 /** Compute stats for [hike] given its current [heights] and [heightsStatus]. */
-fun computeHikeStats(hike: Hike, heights: List<Double>, heightsStatus: HeightsStatus): HikeStats {
-    val km = hikeKm(hike.points)
-    val finite = heights.filter { it.isFinite() }
-    val c = if (heightsStatus == HeightsStatus.READY && finite.size >= 2) climb(heights) else null
-    val minutes = hikeMinutes(km, c?.up ?: 0, c?.down ?: 0)
+fun computeHikeStats(hike: Hike, heights: List<Double>, heightsStatus: HeightsStatus): HikeStats =
+    computeHikeStats(hikeKm(hike.points), heights, heightsStatus)
+
+/**
+ * Compute stats from a precomputed [distanceKm] so height profile arrival never re-runs Haversine
+ * distance summation across thousands of trail points.
+ */
+fun computeHikeStats(distanceKm: Double, heights: List<Double>, heightsStatus: HeightsStatus): HikeStats {
+    var finiteCount = 0
+    var minEle = Double.POSITIVE_INFINITY
+    var maxEle = Double.NEGATIVE_INFINITY
+    for (h in heights) {
+        if (h.isFinite()) {
+            finiteCount++
+            if (h < minEle) minEle = h
+            if (h > maxEle) maxEle = h
+        }
+    }
+    val c = if (heightsStatus == HeightsStatus.READY && finiteCount >= 2) climb(heights) else null
+    val minutes = hikeMinutes(distanceKm, c?.up ?: 0, c?.down ?: 0)
     return HikeStats(
-        distanceKm = km,
+        distanceKm = distanceKm,
         climb = c,
         walkingMinutes = minutes,
-        minEle = finite.minOrNull(),
-        maxEle = finite.maxOrNull(),
+        minEle = if (finiteCount > 0) minEle else null,
+        maxEle = if (finiteCount > 0) maxEle else null,
     )
 }
 
@@ -910,39 +925,111 @@ fun hikeSubtitle(hike: Hike): String {
 }
 
 /**
+ * Precomputed cumulative great-circle distance index along [points].
+ * Resolves [pointAtFraction] in O(log N) via binary search with zero per-frame array allocations
+ * or trigonometric calls during height-profile scrubbing, and exposes [totalKm] in O(1).
+ */
+internal class TrailDistanceIndex(val points: List<HikePoint>) {
+    private val cumKm: DoubleArray = if (points.size < 2) {
+        DoubleArray(0)
+    } else {
+        DoubleArray(points.size).also { arr ->
+            var acc = 0.0
+            for (i in 1 until points.size) {
+                acc += distKm(points[i - 1], points[i])
+                arr[i] = acc
+            }
+        }
+    }
+
+    val totalKm: Double
+        get() = if (cumKm.isEmpty()) 0.0 else cumKm[cumKm.lastIndex]
+
+    fun pointAtFraction(fraction: Double): HikePoint? {
+        if (points.size < 2 || !fraction.isFinite()) return null
+        val f = fraction.coerceIn(0.0, 1.0)
+        if (f <= 0.0) return points.first()
+        if (f >= 1.0) return points.last()
+        val total = totalKm
+        if (total <= 0.0) return points.first()
+        val target = f * total
+
+        // First segment index i in 0..(lastIndex - 1) whose cumulative end >= target
+        var lo = 0
+        var hi = points.lastIndex - 1
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (cumKm[mid + 1] >= target) {
+                hi = mid
+            } else {
+                lo = mid + 1
+            }
+        }
+        val segStart = cumKm[lo]
+        val segLen = cumKm[lo + 1] - segStart
+        val t = if (segLen <= 0.0) 0.0 else ((target - segStart) / segLen).coerceIn(0.0, 1.0)
+        val a = points[lo]
+        val b = points[lo + 1]
+        val ele = if (a.ele != null && b.ele != null && a.ele.isFinite() && b.ele.isFinite()) {
+            a.ele + (b.ele - a.ele) * t
+        } else {
+            null
+        }
+        return HikePoint(
+            lon = a.lon + (b.lon - a.lon) * t,
+            lat = a.lat + (b.lat - a.lat) * t,
+            ele = ele,
+        )
+    }
+}
+
+/**
  * The point [fraction] (0 to 1) of the way along the trail's length, between its two nearest points, with the height
  * interpolated when both have one. This is where the profile's scrub marker goes on the map: the profile's x axis is
  * the distance walked, as its "km" readout says. Null for a trail of fewer than two points or a fraction that is not a number.
  */
-fun pointAtFraction(points: List<HikePoint>, fraction: Double): HikePoint? {
-    if (points.size < 2 || !fraction.isFinite()) return null
-    val f = fraction.coerceIn(0.0, 1.0)
-    if (f <= 0.0) return points.first()
-    if (f >= 1.0) return points.last()
-    val segments = DoubleArray(points.size - 1)
-    var total = 0.0
-    for (i in segments.indices) {
-        segments[i] = distKm(points[i], points[i + 1])
-        total += segments[i]
-    }
-    if (total <= 0.0) return points.first()
-    var target = f * total
-    for (i in segments.indices) {
-        if (target <= segments[i] || i == segments.lastIndex) {
-            val t = if (segments[i] <= 0.0) 0.0 else (target / segments[i]).coerceIn(0.0, 1.0)
-            val a = points[i]
-            val b = points[i + 1]
-            val ele = if (a.ele != null && b.ele != null && a.ele.isFinite() && b.ele.isFinite()) {
-                a.ele + (b.ele - a.ele) * t
-            } else {
-                null
-            }
-            return HikePoint(lon = a.lon + (b.lon - a.lon) * t, lat = a.lat + (b.lat - a.lat) * t, ele = ele)
-        }
-        target -= segments[i]
-    }
-    return points.last()
+fun pointAtFraction(points: List<HikePoint>, fraction: Double): HikePoint? =
+    TrailDistanceIndex(points).pointAtFraction(fraction)
+
+/** Map horizontal touch position [touchX] inside [width] to a `[0, 1]` trail fraction, mirroring in RTL. */
+internal fun profileFractionForTouch(touchX: Float, width: Float, rtl: Boolean): Float {
+    if (!touchX.isFinite() || !width.isFinite()) return 0f
+    val w = width.coerceAtLeast(1f)
+    val raw = if (rtl) (w - touchX) / w else touchX / w
+    return raw.coerceIn(0f, 1f)
 }
+
+/** Map a `[0, 1]` trail [fraction] to canvas X within [width], mirroring in RTL. */
+internal fun profileXForFraction(fraction: Float, width: Float, rtl: Boolean): Float {
+    if (!fraction.isFinite() || !width.isFinite()) return 0f
+    val w = width.coerceAtLeast(0f)
+    val f = fraction.coerceIn(0f, 1f)
+    return if (rtl) w * (1f - f) else w * f
+}
+
+/** Nearest index in [heights] to [fraction] that carries a finite altitude; `-1` if none exist. */
+internal fun nearestFiniteHeightIndex(heights: List<Double>, fraction: Float): Int {
+    if (heights.isEmpty() || !fraction.isFinite()) return -1
+    val target = (fraction.coerceIn(0f, 1f) * (heights.size - 1)).roundToInt().coerceIn(0, heights.lastIndex)
+    if (heights[target].isFinite()) return target
+    var offset = 1
+    while (target - offset >= 0 || target + offset <= heights.lastIndex) {
+        val left = target - offset
+        if (left >= 0 && heights[left].isFinite()) return left
+        val right = target + offset
+        if (right <= heights.lastIndex && heights[right].isFinite()) return right
+        offset++
+    }
+    return -1
+}
+
+/** Switch `.hk-stats` from 4 columns to a 2×2 grid when text scale or viewport width would clip values. */
+internal fun useCompactStatsGrid(fontScale: Float, widthDp: Int): Boolean =
+    fontScale >= 1.25f || widthDp < 340
+
+/** Profile plot height in dp: web's exact 64 dp at normal text, growing smoothly so 200% Y-axis labels never collide. */
+internal fun profileChartHeightDp(fontScale: Float): Float =
+    max(64f, 42f * fontScale.coerceAtLeast(1f))
 
 /** [HikePoint] as the map's [Coord]. */
 fun HikePoint.toCoord(): Coord = coord(lat, lon)
