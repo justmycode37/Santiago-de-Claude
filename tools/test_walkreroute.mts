@@ -100,7 +100,8 @@ const JS: { buildSteps(conn: object, destTitle: string): Foot[]; stepFeatures(st
   viaReached(steps: object[], p: { i: number } | null, near?: boolean): boolean; viaSpareOf(steps: object[], i: number): { s: number; level: string } | null;
   viaMark(steps: object[]): { i: number; seated: boolean; after: boolean } | null } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
-const TR: { trackJourney(): void; missedRide(t: { i: number; kmIn: number }, now: number): object | null; viaOnBoard(): { stayS: number } | null } = await load('tracking.ts');
+const TR: { trackJourney(): void; missedRide(t: { i: number; kmIn: number }, now: number): object | null; viaOnBoard(): { stayS: number } | null;
+  viaForReplan(): { via: { stayS: number } | null; reached: boolean } } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[]; rest?: string; replan?: boolean } | null; replan(): void } = await load('live-line.ts');
 const R: { refineWalks(id: number, onlyMoved?: boolean): void } = await load('routing.ts');
 const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
@@ -371,6 +372,10 @@ console.log('7. a change rerouted: the time to spare from the new way; a delay i
     `at the via station walked to: the stay from getting there (${stayed.toFixed(0)} s to spare, ${thereAt == null ? 'not there' : (t * 1000 - thereAt) / 1000 + ' s there'})`);
   // GPS jumping there: a fix 40 m off it, 40 m back along the way to it; one 160 m off; back: still there since then
   const there = () => (ch as { reroute?: { thereAt?: number } }).reroute?.thereAt;
+  await fix(270, 60, t += 5);
+  // (Replan, and "Update route" on board: the stay left from getting there, as the card counts it, not all of it again)
+  const left = Math.ceil((900 - (clock - thereAt!) / 1000) / 60) * 60, replan = TR.viaForReplan().via, onBoard = TR.viaOnBoard();
+  check(replan?.stayS === left && onBoard?.stayS === left, `GPS jumped 36 m from it, 50 m back along the way: Replan asks the stay left, ${left} s (${replan?.stayS}; on board ${onBoard?.stayS})`);
   for (const [e, n] of [[280, 75], [300, 200], [300, 41]]) await fix(e, n, t += 5);
   check(there() === thereAt && Math.round(JS.spareOf(ch).s) === Math.round(stayed), `GPS jumping off it and back: the stay still from getting there (${JS.spareOf(ch).s.toFixed(0)} s to spare)`);
   // gone from it (160 m and more off for 30 s): no longer there

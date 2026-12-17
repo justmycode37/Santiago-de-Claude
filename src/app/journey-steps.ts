@@ -318,13 +318,15 @@ export const endAt = (st: JourneyStep) => st.reroute?.thereAt ?? st.t1;
  *  the station ends (the stay after it). */
 const viaOnGettingOff = (st: JourneyChangeStep, station: string) => st.prev.to?.quay?.stationId === station || !st.walkMin;
 /** Whether `p` (where GPS has you on the trip) is at the via, got to in `a` (viaArrival()): past the step that takes you
- *  there, or on it with a sign you are there: `near` it, at that step's end (its last 30 m), or there from its
+ *  there, or on it with a sign you are there: `near` it, at that step's end (its last 30 m; a rerouted walk's end GPS
+ *  has had you at, kept through GPS jumping: walk-reroute.ts there()), or there from its
  *  start on (getting off at the via station, a journey planned again there). Never by the time alone: the timetable
  *  having you there is no sign you are (a slow walk, a late ride). The one rule for the stay counted down
  *  (viaStayLeft()) and for a via place reached (viaReached()). */
 function viaThere(steps: JourneyStep[], a: { i: number; end: boolean }, p: { i: number; kmIn?: number }, near: boolean) {
   if (p.i !== a.i) return p.i > a.i;
-  if (near || !a.end) return true;
+  // (a rerouted walk GPS has had at its end: there, through GPS jumping, as endAt() counts the stay from then)
+  if (near || !a.end || steps[a.i].reroute?.thereAt != null) return true;
   const km = p.kmIn != null ? stepKm(steps[a.i]) : 0; // (a step with no line to follow says nothing of where you are on it)
   return km > 0 && p.kmIn! >= km - 0.03;
 }
