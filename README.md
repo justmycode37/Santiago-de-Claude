@@ -59,6 +59,10 @@ Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a lo
   python3 tools/station3d_av.py all
   python3 tools/station3d_clear.py zurich   # per station: keeps the walking graph out of wells, lift shafts and walls
   ```
+- **Stations' buildings (`data/station-buildings.json`)**, the swisstopo buildings the tilted map shades as a station's (requires `pip install DracoPy shapely numpy`; see [docs/map-terrain.md](docs/map-terrain.md)):
+  ```bash
+  python3 tools/build_station_buildings.py
+  ```
 - **Stop scan database (`stop-images/`)** from GTFS + open photo sources (requires `pip install onnxruntime pillow numpy osmium shapely`; optional `MAPILLARY_TOKEN`):
   ```bash
   python3 tools/build_stop_images.py --area bern     # or --all --fast --resume

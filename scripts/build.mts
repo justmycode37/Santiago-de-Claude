@@ -22,7 +22,8 @@
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
 //   NAMED_DATA         → data made from files of the repository, named by its content (platforms.js →
 //                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts; shelter.js →
-//                        shelter-<hash>.js; Draco's decoder → draco-decoder-<hash>.js and .wasm)
+//                        shelter-<hash>.js; Draco's decoder → draco-decoder-<hash>.js and .wasm; the stations'
+//                        buildings → station-buildings-<hash>.bin)
 //   NAMED_DIRS         → the same, a file each in a folder named by the content of all: the station layouts
 //                        (stations3d/layouts/<5 digits>.json → stations3d/layouts-<hash>/<uic>.json), the app's own
 //                        languages (i18n-<hash>/)
@@ -41,6 +42,7 @@ import { execFileSync } from 'node:child_process';
 import * as esbuild from 'esbuild';
 import { cached as cachedModel, models } from './models.mts';
 import { hfFile } from '../src/util.ts';
+import { buildingKey } from '../src/building-tiles.ts';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DIST = path.join(ROOT, 'dist');
@@ -134,6 +136,8 @@ const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Bu
   // script and its WebAssembly when the first cell comes (src/app/buildings-worker.ts)
   { file: 'draco-decoder.js', define: '__DRACO_JS__', from: [DRACO_JS], make: () => fs.readFileSync(path.join(ROOT, DRACO_JS)) },
   { file: 'draco-decoder.wasm', define: '__DRACO_WASM__', from: [DRACO_WASM], make: () => fs.readFileSync(path.join(ROOT, DRACO_WASM)) },
+  // the stations' buildings among the buildings in 3D, which the map tints (src/app/buildings.ts)
+  { file: 'station-buildings.bin', define: '__STATION_BUILDINGS__', from: ['data/station-buildings.json'], make: stationBuildingsBin },
 ];
 const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
 /**
@@ -495,6 +499,15 @@ export function stationLayoutFile(pack: { stations: Record<string, unknown> }, u
 /** platforms.js packed (src/platform-pack.ts) and zipped: scripts/pack-platforms.mts, in a process of its own. */
 export function platformsBin(): Buffer {
   return execFileSync(process.execPath, [path.join(ROOT, 'scripts/pack-platforms.mts')], { maxBuffer: 1 << 26 });
+}
+
+/** The keys of the stations' buildings (data/station-buildings.json, tools/build_station_buildings.py: buildingKey()),
+ *  sorted, as little-endian float64s. */
+export function stationBuildingsBin(): Buffer {
+  const file = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/station-buildings.json'), 'utf8'));
+  const ids = Object.values(file.stations as Record<string, string[]>).flat();
+  const keys = [...new Set(ids.map((id) => buildingKey(id)).filter((k) => k > 0))].sort((a, b) => a - b);
+  return Buffer.from(new Float64Array(keys).buffer);
 }
 
 /** NAMED_DATA's files as made last (by the times of their sources): `npm run dev` makes one again only when they change. */

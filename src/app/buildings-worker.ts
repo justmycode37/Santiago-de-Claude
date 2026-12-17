@@ -23,7 +23,7 @@ self.onmessage = (e: MessageEvent<BuildingsDecoderAsk | BuildingsAsk | Buildings
     draco(ask.draco).then(() => post({ id: ask.id, tile: null, bytes: 0 }), (err: unknown) => post({ id: ask.id, error: String(err), decoder: true }));
     return;
   }
-  buildings(ask).then(({ tile, bytes }) => post({ id: ask.id, tile, bytes }, tile ? tile.parts.flatMap((p) => [p.positions.buffer, p.indices.buffer, p.centers.buffer, p.lowest.buffer, p.heights.buffer]) : []),
+  buildings(ask).then(({ tile, bytes }) => post({ id: ask.id, tile, bytes }, tile ? tile.parts.flatMap((p) => [p.positions.buffer, p.indices.buffer, p.centers.buffer, p.lowest.buffer, p.heights.buffer, p.keys.buffer]) : []),
     (err: unknown) => post({ id: ask.id, error: String(err), ...(err instanceof DecoderError ? { decoder: true } : {}) }));
 };
 

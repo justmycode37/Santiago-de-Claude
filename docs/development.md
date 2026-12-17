@@ -42,6 +42,7 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are |
 | `platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
 | `shelter.js` | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
+| `data/station-buildings.json` | `station-buildings-<hash>.bin`: the keys of the stations' buildings, sorted, for the buildings in 3D ([map-terrain.md](map-terrain.md)) |
 | `src/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`src/translate.ts`) |
 | `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/`, `ski/` | copied as they are |
 | `stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`src/station-layout.ts`); the packs stay, for a page of the deploy before |
@@ -60,7 +61,7 @@ fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
 GitHub Pages serves every file for ten minutes from the browser's cache (`max-age=600`), and each deploy replaces
 the whole site. So the files of the bundle and the plain scripts are named by their content (`main-<hash>.js`,
 `chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is the data the build makes (`platforms-<hash>.bin`,
-`shelter-<hash>.js`), and data a page loads a file at a time is in a folder named by the content of all of its files
+`shelter-<hash>.js`, `station-buildings-<hash>.bin`), and data a page loads a file at a time is in a folder named by the content of all of its files
 (`stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's
 `define` (`NAMED_DATA` and `NAMED_DIRS` in `scripts/build.mts`); only the pages and the other data keep their names:
 
@@ -344,7 +345,7 @@ Storage: tiles are answered from there without the network (refreshed in the bac
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
 after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It also
 keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers, MapLibre's
-`maplibre-<hash>/` with its stylesheet: "Files and deploys" above), and in caches of their own the data named so (`platforms-<hash>.bin` and `shelter-<hash>.js` in a small
+`maplibre-<hash>/` with its stylesheet: "Files and deploys" above), and in caches of their own the data named so (`platforms-<hash>.bin`, `shelter-<hash>.js` and `station-buildings-<hash>.bin` in a small
 one, the stations' layouts and the app's languages in their `…-<hash>/` folders in a larger one), and
 answers them from there without the network, not even the check the browser's cache makes once its ten minutes are
 up: a name is only ever that content, and a page names the files of its own build, so builds never mix. Each is kept

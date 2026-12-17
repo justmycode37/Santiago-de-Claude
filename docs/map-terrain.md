@@ -83,7 +83,8 @@ each end, flat or tilted.
 ## Buildings in 3D (`src/app/buildings.ts`, `src/building-tiles.ts`)
 
 From zoom 15, tilted, every building stands up with its real walls and roof: swisstopo's swissBUILDINGS3D 3.0 (LoD2),
-streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped with the app.
+streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with the app but which are the stations'
+(below).
 
 - **Source:** `3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json` names two datasets, `sb3_0` (most of
   Switzerland, newer) and `sb2_0` (the rest, older: Lausanne, Zermatt). Their regions overlap (Lausanne and Bern lie in
@@ -166,7 +167,23 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
   idle, so such a cell used to stand at 0 m, under the land, until the ride stopped.
 - **Stations:** a train station is drawn as these buildings too, like any other: its halls, platform roofs and
   station building as swisstopo surveyed them. There is no other drawing of stations on the tilted map; until
-  December 2026 they were glass volumes and outlines of their own, with the buildings in 3D left out under them.
+  December 2026 they were glass volumes and outlines of their own, with the buildings in 3D left out under them (their
+  outsides were a copy of the same swisstopo buildings). A station's buildings are a shade apart: darker grey on the
+  light map (0.84 of the others' colour), lighter on the dark map (1.5 times; `LOOKS`).
+  - Which buildings are a station's: `data/station-buildings.json`, the swisstopo ids (`gml:id`) of each station's
+    buildings, made by `tools/build_station_buildings.py` with the rules the glass outsides were chosen by. The
+    station's footprint is its layout's or model's platforms, floors and mapped buildings above ground. A building of
+    40 m² or more is the station's when 40% of its ground lies on that footprint (25% for an open building or a
+    canopy), or when one of the station's doors is in it; or when it is surveyed as one object with a mapped station
+    building; or when it is a canopy within 8 m of the tracks, over the platforms. Roofs under 12 m² are left out. In
+    December 2026: 2,570 buildings of 1,207 stations (of 1,795; the others are small stops with no roof surveyed). The
+    build packs their keys (the first 48 bits of each id: `buildingKey()`) sorted into
+    `station-buildings-<hash>.bin` (20 kB), which the layer loads once and looks each building up in.
+  - The layer's uniforms are full (`u_base` takes 240 of the 256 vectors WebGL2 promises a vertex shader), so a station's
+    building is marked by its foot's height raised by 100 km (`STATION_MARK`), which the vertex shader takes off again.
+  - Run `py tools/build_station_buildings.py` again when the station layouts or swisstopo's buildings change (about an
+    hour for all ~1,800 stations; the 500 MB of tiles are kept in `.cache/swissbuildings3d/`, so a second run takes minutes;
+    `--keys zurich,rail-8503016` redoes those alone).
 - **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).
 - **When something fails:** the worker loads Draco's decoder before any cell is fetched (`buildings-decoder`); if it
   does not load, it is tried again after 20 s and 40 s, and the third time the buildings stop for the visit, as they do

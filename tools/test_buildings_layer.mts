@@ -45,10 +45,11 @@ const g = globalThis as Record<string, unknown>;
 g.window = globalThis;
 g.document = doc;
 g.__BUILDINGS_WORKER__ = 'buildings-worker.js'; g.__DRACO_JS__ = 'draco.js'; g.__DRACO_WASM__ = 'draco.wasm';
+g.__STATION_BUILDINGS__ = 'station-buildings.bin';
 const SB3 = { root: { boundingVolume: { region: [0.1124855278350822, 0.7996693598163742, 0.1688218613180878, 0.8342953819889662, 186.5, 3705.0] } } };
 g.fetch = async (url: string) => {
   const body = /v1\/tileset\.json$/.test(url) ? { root: { children: [{ content: { uri: '20261116/sb3_0/tileset.json' } }] } } : SB3;
-  return { ok: true, status: 200, json: async () => body };
+  return { ok: true, status: 200, json: async () => body, arrayBuffer: async () => new Float64Array([0x213EE396847F]).buffer };
 };
 
 /** The workers started, and what each was asked. */

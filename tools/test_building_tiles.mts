@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import {
-  BUILDINGS_BASE, EmptyCells, FOOT, FOOT_POINTS, PART_BUILDINGS, behindEye, boxDistance, cell, cellAt, cellsAround, cellsUnder, datasetOf, datasetTilesets, dracoPrimitives,
+  BUILDINGS_BASE, EmptyCells, FOOT, FOOT_POINTS, PART_BUILDINGS, behindEye, buildingKey, boxDistance, cell, cellAt, cellsAround, cellsUnder, datasetOf, datasetTilesets, dracoPrimitives,
   enuFrame, footGround, mercatorLngLat, mercatorMetres, nodeMatrix, parseB3dm, pickCells, tileBytes, tileMesh, toEcef, type B3dm, type Dataset, type DecodedMesh, type DracoPrimitive,
 } from '../src/building-tiles.ts';
 import { distM, offset, type LngLat } from '../src/geo.ts';
@@ -208,6 +208,12 @@ console.log('A flat floor on a slope: its foot on the ground at its downhill cor
   check(footGround([1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2], 0, (x, y) => x * 10 + y) === 12, 'a point given again is asked once (the same ground)');
 }
 
+console.log("A building's key: the first 48 bits of its swisstopo id");
+check(buildingKey('ID_213EE396-847F-4AFA-A409-111BA7555F59') === 0x213EE396847F, 'ID_213EE396-847F-… → 0x213EE396847F');
+check(buildingKey('213ee396-847f-4afa') === 0x213EE396847F, 'without the ID_, in small letters');
+check(buildingKey('ID_{213EE396-847F-4AFA-A409-111BA7555F59}') === 0x213EE396847F, 'in braces (some of them)');
+check(buildingKey(undefined) === 0 && buildingKey('') === 0 && buildingKey(42) === 0 && buildingKey('ID_xyz') === 0, 'none: 0');
+
 console.log('A real cell (swissBUILDINGS3D 3.0, decoded with Draco)');
 {
   const raw = fs.readFileSync(new URL('./fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm', import.meta.url));
@@ -257,6 +263,8 @@ console.log('A real cell (swissBUILDINGS3D 3.0, decoded with Draco)');
   check(inside, 'every corner within the cell (and what overhangs it, up to 30 m)');
   check(low >= -5, `no corner far under its building’s foot (lowest ${low / 10} m)`);
   check(feet > 0, `walls have feet, sunk into the ground on the map (${feet} corners)`);
+  const ids = tile.batch['gml:id'] as string[];
+  check(part.keys.length === 3 && [...part.keys].every((k, b) => k > 0 && k === buildingKey(ids[b])), `each building's key, from its swisstopo id (${ids[0]})`);
   // the houses from their lowest corner (on the slope, 5–6 m under their ground point: swisstopo's Height, the mesh's
   // own, is 24.16 and 20.53 m; GESAMTHOEHE from the ground point 19.2 and 14.59)
   const heights = [...part.heights].map((h) => Math.round(h * 100) / 100);

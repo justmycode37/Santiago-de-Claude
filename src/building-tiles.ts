@@ -357,6 +357,8 @@ export interface BuildingPart {
   lowest: Float32Array;
   /** Each building's height (m from its foot to its top). */
   heights: Float32Array;
+  /** Each building's key (buildingKey()), to find the stations' buildings (data/station-buildings.json). */
+  keys: Float64Array;
 }
 /** What the map draws of a cell. */
 export interface BuildingTile { parts: BuildingPart[]; buildings: number; triangles: number; top: number }
@@ -364,6 +366,13 @@ export interface BuildingTile { parts: BuildingPart[]; buildings: number; triang
 /** A building of a cell: its corners, its lowest and highest, and the sum of its corners' x and y (their mean is about
  *  its middle). */
 interface Building { ids: number[]; minH: number; maxH: number; x: number; y: number }
+
+/** A building's key: the first 48 bits of its swisstopo id (`gml:id`, "ID_213EE396-847F-…", some "ID_{213EE396-…}"),
+ *  0 for one without (48 bits, so that by chance no other building in the country shares a station building's key). */
+export function buildingKey(gmlId: unknown): number {
+  const m = typeof gmlId === 'string' ? /^(?:ID_)?\{?([0-9A-Fa-f]{8})-([0-9A-Fa-f]{4})/.exec(gmlId) : null;
+  return m ? parseInt(m[1] + m[2], 16) : 0;
+}
 
 /** The buildings of a cell, from its b3dm and its meshes decoded (`decoded`, in the order of dracoPrimitives()),
  *  in the cell's own frame round `origin` (Cell.center). */
@@ -416,13 +425,14 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
   }
   const parts: BuildingPart[] = [];
   let triangles = 0, top = 0;
-  let pos: number[] = [], idx: number[] = [], centers: number[] = [], lowest: number[] = [], heights: number[] = [];
+  let pos: number[] = [], idx: number[] = [], centers: number[] = [], lowest: number[] = [], heights: number[] = [], keys: number[] = [];
   let weld = new Map<number, number>();
   const flush = () => {
     if (idx.length) {
-      parts.push({ positions: new Int16Array(pos), indices: new Uint16Array(idx), centers: new Float32Array(centers), lowest: new Float32Array(lowest), heights: new Float32Array(heights) });
+      parts.push({ positions: new Int16Array(pos), indices: new Uint16Array(idx), centers: new Float32Array(centers),
+        lowest: new Float32Array(lowest), heights: new Float32Array(heights), keys: new Float64Array(keys) });
     }
-    pos = []; idx = []; centers = []; lowest = []; heights = []; weld = new Map();
+    pos = []; idx = []; centers = []; lowest = []; heights = []; keys = []; weld = new Map();
   };
   const q = (v: number) => Math.max(-32767, Math.min(32767, Math.round(v * 10)));
   for (const id of order) {
@@ -439,6 +449,7 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
     centers.push((x0 + x1) / 2, (y0 + y1) / 2);
     lowest.push(...footPoints(xyz, b));
     heights.push(h);
+    keys.push(buildingKey(tile.batch['gml:id']?.[id]));
     top = Math.max(top, h);
     // the corners welded (the data gives each face its own, for its normals: the layer finds a face's own way)
     const corner = (i: number) => {

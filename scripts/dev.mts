@@ -73,6 +73,8 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   }
   fs.watch(SRC, { recursive: true }, () => changed('scripts'));
   fs.watch(ROOT, (_event, name) => { if (name && /\.(html|css|js|webmanifest)$/.test(name)) changed('files'); });
+  // (data/station-buildings.json: NAMED_DATA, made again with the scripts)
+  fs.watch(path.join(ROOT, 'data'), (_event, name) => { if (name === 'station-buildings.json') changed('scripts'); });
   for (const dir of [...STATIC_DIRS, 'demo']) fs.watch(path.join(ROOT, dir), { recursive: true }, () => changed('files'));
 
   http.createServer(serve(DIST)).listen(port, host, () => {
