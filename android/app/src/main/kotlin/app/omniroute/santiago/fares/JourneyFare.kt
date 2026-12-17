@@ -1,24 +1,38 @@
 package app.omniroute.santiago.fares
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CreditCard
-import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +46,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -43,8 +60,15 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.omniroute.santiago.journeys.kjColors
 import app.omniroute.santiago.ui.Muted
-import app.omniroute.santiago.ui.Toggle
+import app.omniroute.santiago.ui.SantiagoMotion
+import app.omniroute.santiago.ui.SantiagoSectionVisibility
+import app.omniroute.santiago.ui.WebIcons
+import app.omniroute.santiago.ui.WebSettingsToggle
+import app.omniroute.santiago.ui.isReducedMotion
+import app.omniroute.santiago.ui.santiagoColors
 import app.omniroute.santiago.ui.tr
 import kante.v1.Journey
 import kante.v1.Place
@@ -239,11 +263,25 @@ internal fun confirmMessage(outcome: ConfirmOutcome): String = when (outcome) {
     ConfirmOutcome.UNAVAILABLE -> "Could not save this trip on this device"
 }
 
+internal enum class FareStatusTone { NEUTRAL, POSITIVE, ERROR }
+
+internal fun fareStatusTone(message: String): FareStatusTone = when {
+    message.startsWith("Could not") || message.startsWith("Enter a price") -> FareStatusTone.ERROR
+    message == "Trip saved to your trip history" ||
+        message == "Saved fares updated" ||
+        message == "Travel profile saved." ||
+        message == "Fares saved." ||
+        message == "Trip removed." ||
+        message == "Trip history cleared." -> FareStatusTone.POSITIVE
+    else -> FareStatusTone.NEUTRAL
+}
+
 /**
  * The fare of the journey on show, for the journey's footer. [historyEnabled]: the fare optimizer's Trip history is
  * on (then the trip can be confirmed into it; off, only the public price shows, as core's row on the web).
  * [onSuggestions] adds the form's "Fare suggestions" button when given.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun JourneyFare(
     journey: Journey,
@@ -272,18 +310,36 @@ fun JourneyFare(
 
     if (!historyEnabled) {
         val amount = coreFareAmount(quote?.fare, hasHalfFare, hasTicket) ?: return
+        val kj = kjColors()
         val money = formatCompactChf(amount)
         val rate = tr(rateLabel(hasHalfFare))
         val second = tr("2nd class")
-        Row(
-            modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                .heightIn(min = 40.dp)
+        FlowRow(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .heightIn(min = 24.dp)
                 .clearAndSetSemantics { contentDescription = "$money, $rate · $second" },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(money, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Muted("$rate · $second", Modifier.weight(1f))
+            Text(
+                text = money,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                fontWeight = FontWeight.Bold,
+                color = kj.ink,
+                maxLines = 1,
+            )
+            Text(
+                text = "$rate · $second",
+                style = MaterialTheme.typography.bodySmall,
+                color = kj.ink2,
+            )
         }
         return
     }
@@ -303,6 +359,7 @@ fun JourneyFare(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TripFareForm(
     store: FareHistoryStore,
@@ -317,6 +374,8 @@ private fun TripFareForm(
     onSuggestions: (() -> Unit)?,
     modifier: Modifier,
 ) {
+    val kj = kjColors()
+    val reduced = isReducedMotion
     val scope = rememberCoroutineScope()
     val enabledNow by rememberUpdatedState(historyEnabled)
     val quoteNow by rememberUpdatedState(quote)
@@ -347,101 +406,239 @@ private fun TripFareForm(
     val optionsLabel = tr("Fare options")
     val expandedState = tr(if (expanded) "Expanded" else "Collapsed")
 
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+    val toggleInteraction = remember { MutableInteractionSource() }
+    val togglePressed by toggleInteraction.collectIsPressedAsState()
+    val toggleBg by animateColorAsState(
+        targetValue = if (togglePressed || expanded) kj.tonal2 else kj.tonal,
+        animationSpec = SantiagoMotion.easeTween(140, reduced),
+        label = "journeyFareToggleBg",
+    )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = SantiagoMotion.springTween(240, reduced),
+        label = "journeyFareChevron",
+    )
+
+    Column(modifier.fillMaxWidth().padding(top = 2.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clickable(role = Role.Button, onClickLabel = optionsLabel) { expanded = !expanded }
+                .clip(RoundedCornerShape(10.dp))
+                .background(toggleBg)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = optionsLabel,
+                    interactionSource = toggleInteraction,
+                    indication = null,
+                ) { expanded = !expanded }
                 .semantics(mergeDescendants = true) { stateDescription = expandedState }
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (money != null) {
-                Text(money, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Muted("$rate · $caption", Modifier.weight(1f))
-            } else {
-                Text(fallback, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            }
-            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline)
-        }
-        if (!expanded) return@Column
-
-        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            summary.detail?.let { detail ->
-                Muted(tr(detail).replace("{1}", summary.savedDate.orEmpty()))
-            }
-            val text = if (visible == FareField.HALF) halfText else fullText
-            val label = tr(if (visible == FareField.HALF) "Half Fare (CHF)" else "Full fare (CHF)")
-            OutlinedTextField(
-                value = text,
-                onValueChange = {
-                    if (visible == FareField.HALF) { halfText = it; halfEdited = true } else { fullText = it; fullEdited = true }
-                    if (status.isNotEmpty() && !working) status = ""
-                },
-                label = { Text(label) },
-                singleLine = true,
-                isError = invalidFareText(text),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    enabled = !working,
-                    onClick = {
-                        if (working) return@Button
-                        if (invalidFareText(text)) {
-                            status = "Enter a price in CHF, such as 12.40."
-                            return@Button
-                        }
-                        working = true
-                        scope.launch {
-                            try {
-                                val savedNow = store.findConfirmed(id)
-                                val full = FareInput(fullText, fullEdited)
-                                val half = FareInput(halfText, halfEdited)
-                                var result = quoteNow
-                                if (needsQuoteBeforeConfirm(savedNow, result, full, half)) {
-                                    status = "Checking the fare…"
-                                    result = if (eligible) QuotedFare(FareQuotes.shared.quote(extracted.sections)) else QuotedFare(null)
-                                    onQuote(result)
-                                }
-                                val outcome = confirmJourneyFare(store, extracted, enabledNow,
-                                    confirmedFares(savedNow, result?.fare, full, half))
-                                status = confirmMessage(outcome)
-                                if (outcome != ConfirmOutcome.UNAVAILABLE) {
-                                    fullEdited = false
-                                    halfEdited = false
-                                    val after = store.findConfirmed(id)
-                                    fullText = shownFieldText(after, result?.fare, FareField.FULL)
-                                    halfText = shownFieldText(after, result?.fare, FareField.HALF)
-                                }
-                            } finally {
-                                working = false
-                            }
-                        }
-                    },
-                ) {
-                    if (working) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Text(tr(if (saved != null) "Save fares" else "Confirm trip"))
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (money != null) {
+                    Text(
+                        text = money,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = kj.ink,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "$rate · $caption",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = kj.ink2,
+                    )
+                } else {
+                    Text(
+                        text = fallback,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = kj.ink,
+                    )
+                }
+                if (saved != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(kj.accentInk.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = kj.accentInk,
+                            modifier = Modifier.size(12.dp),
+                        )
                     }
                 }
-                if (onSuggestions != null) {
-                    OutlinedButton(onClick = onSuggestions) { Text(tr("Fare suggestions")) }
-                }
             }
-            if (status.isNotEmpty()) {
-                Text(
-                    tr(status),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = kj.ink2,
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(chevronRotation),
+            )
+        }
+
+        SantiagoSectionVisibility(visible = expanded) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 2.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = kj.card,
+                border = BorderStroke(1.dp, kj.line),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    summary.detail?.let { detail ->
+                        Text(
+                            text = tr(detail).replace("{1}", summary.savedDate.orEmpty()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = kj.ink2,
+                        )
+                    }
+                    val text = if (visible == FareField.HALF) halfText else fullText
+                    val label = tr(if (visible == FareField.HALF) "Half Fare (CHF)" else "Full fare (CHF)")
+                    val fieldError = invalidFareText(text)
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = {
+                            if (visible == FareField.HALF) { halfText = it; halfEdited = true } else { fullText = it; fullEdited = true }
+                            if (status.isNotEmpty() && !working) status = ""
+                        },
+                        label = { Text(label) },
+                        singleLine = true,
+                        isError = fieldError,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = kj.surface,
+                            unfocusedContainerColor = kj.surface,
+                            errorContainerColor = kj.surface,
+                            focusedBorderColor = kj.accentInk,
+                            unfocusedBorderColor = kj.line,
+                            errorBorderColor = kj.alarm,
+                            focusedLabelColor = kj.accentInk,
+                            unfocusedLabelColor = kj.ink2,
+                            errorLabelColor = kj.alarm,
+                            focusedTextColor = kj.ink,
+                            unfocusedTextColor = kj.ink,
+                            errorTextColor = kj.ink,
+                            cursorColor = kj.accentInk,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            enabled = !working,
+                            shape = RoundedCornerShape(22.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = kj.navy,
+                                contentColor = Color.White,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            onClick = {
+                                if (working) return@Button
+                                if (invalidFareText(text)) {
+                                    status = "Enter a price in CHF, such as 12.40."
+                                    return@Button
+                                }
+                                working = true
+                                scope.launch {
+                                    try {
+                                        val savedNow = store.findConfirmed(id)
+                                        val full = FareInput(fullText, fullEdited)
+                                        val half = FareInput(halfText, halfEdited)
+                                        var result = quoteNow
+                                        if (needsQuoteBeforeConfirm(savedNow, result, full, half)) {
+                                            status = "Checking the fare…"
+                                            result = if (eligible) QuotedFare(FareQuotes.shared.quote(extracted.sections)) else QuotedFare(null)
+                                            onQuote(result)
+                                        }
+                                        val outcome = confirmJourneyFare(store, extracted, enabledNow,
+                                            confirmedFares(savedNow, result?.fare, full, half))
+                                        status = confirmMessage(outcome)
+                                        if (outcome != ConfirmOutcome.UNAVAILABLE) {
+                                            fullEdited = false
+                                            halfEdited = false
+                                            val after = store.findConfirmed(id)
+                                            fullText = shownFieldText(after, result?.fare, FareField.FULL)
+                                            halfText = shownFieldText(after, result?.fare, FareField.HALF)
+                                        }
+                                    } finally {
+                                        working = false
+                                    }
+                                }
+                            },
+                        ) {
+                            if (working) {
+                                CircularProgressIndicator(
+                                    Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White,
+                                )
+                            } else {
+                                Text(
+                                    text = tr(if (saved != null) "Save fares" else "Confirm trip"),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        if (onSuggestions != null) {
+                            OutlinedButton(
+                                onClick = onSuggestions,
+                                shape = RoundedCornerShape(22.dp),
+                                border = BorderStroke(1.dp, kj.line),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = kj.accentInk),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.heightIn(min = 44.dp),
+                            ) {
+                                Text(tr("Fare suggestions"), fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    if (status.isNotEmpty()) {
+                        val statusColor = when (fareStatusTone(status)) {
+                            FareStatusTone.ERROR -> kj.alarm
+                            FareStatusTone.POSITIVE -> kj.accentInk
+                            FareStatusTone.NEUTRAL -> kj.ink2
+                        }
+                        Text(
+                            text = tr(status),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = statusColor,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                }
             }
         }
     }
@@ -455,8 +652,15 @@ fun HalfFareSetting(modifier: Modifier = Modifier) {
     val revision by FareHistoryRevision.updates.collectAsState()
     val on = remember(store, revision) { store.profile().hasHalfFare == true }
     var failed by remember { mutableStateOf(false) }
+    val colors = santiagoColors
     Column(modifier.fillMaxWidth()) {
-        Toggle("Half Fare Travelcard", on, "Show reduced prices on journeys.", Icons.Rounded.CreditCard) { checked ->
+        WebSettingsToggle(
+            title = "Half Fare Travelcard",
+            checked = on,
+            iconPath = WebIcons.HalfFare,
+            iconColor = colors.navy,
+            detail = "Show reduced prices on journeys.",
+        ) { checked ->
             failed = !store.setHalfFare(checked)
         }
         if (failed) {
