@@ -39,6 +39,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +54,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.i18n.instructionText
@@ -647,7 +657,6 @@ internal fun departureMessage(journey: Journey, now: Long): String {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun JourneyOption(
     journey: Journey,
@@ -702,7 +711,7 @@ private fun JourneyOption(
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val timeW = (46f * fontScale).dp.coerceAtMost(92.dp)
     val colGap = (12f * fontScale).dp.coerceAtMost(20.dp)
-    val wrapLine3 = isLargeTextOrRtl()
+    val largeOrRtl = isLargeTextOrRtl()
 
     Surface(
         onClick = onClick,
@@ -808,82 +817,42 @@ private fun JourneyOption(
             }
             val chgWeight = if (changeLevel == SpareLevel.OK) FontWeight.Normal else FontWeight.Bold
             val platCall = first?.from?.takeIf { it.quay.label.isNotBlank() }
-
-            if (wrapLine3) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (platCall != null) {
-                        PlatformBadge(platCall, Modifier.widthIn(min = timeW), long = false, bold = false, fontSize = 14.sp)
-                    }
-                    if (active.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(active, color = actColor, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = actWeight)
-                            if (!gone && !journey.cancelled && delay != null && delay != 0) {
-                                DelayBadge(delay, fontSize = 14.sp)
-                            }
-                        }
-                    }
-                    Text(chgText, color = chgColor, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = chgWeight)
-                }
+            val delayMin = if (active.isNotEmpty() && !gone && !journey.cancelled && delay != null && delay != 0) {
+                delay
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(colGap),
-                ) {
-                    if (platCall != null) {
-                        PlatformBadge(
-                            platCall,
-                            Modifier.widthIn(min = timeW, max = 128.dp),
-                            long = false,
-                            bold = false,
-                            fontSize = 14.sp,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (active.isNotEmpty()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = active,
-                                    color = actColor,
-                                    fontSize = 14.sp,
-                                    lineHeight = 18.sp,
-                                    fontWeight = actWeight,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (!gone && !journey.cancelled && delay != null && delay != 0) {
-                                    DelayBadge(delay, fontSize = 14.sp)
-                                }
-                            }
-                        }
-                        Text(
-                            text = chgText,
-                            modifier = Modifier.weight(1f),
-                            color = chgColor,
-                            fontSize = 14.sp,
-                            lineHeight = 18.sp,
-                            fontWeight = chgWeight,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End,
-                        )
+                null
+            }
+
+            JourneyMetaLine(
+                timeW = timeW,
+                colGap = colGap,
+                hasPlat = platCall != null,
+                hasAct = active.isNotEmpty(),
+                hasDelay = delayMin != null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (platCall != null) {
+                    PlatformBadge(platCall, long = false, bold = false, fontSize = 14.sp)
+                }
+                if (active.isNotEmpty()) {
+                    Text(
+                        text = active,
+                        color = actColor,
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = actWeight,
+                    )
+                    if (delayMin != null) {
+                        DelayBadge(delayMin, fontSize = 14.sp)
                     }
                 }
+                Text(
+                    text = chgText,
+                    color = chgColor,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = chgWeight,
+                )
             }
 
             // Line 4 (.jrow-alert): long walk, engine alert, step-free access notice
@@ -894,7 +863,7 @@ private fun JourneyOption(
                 Notice(
                     instructionText(alert.text),
                     severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE,
-                    maxLines = if (wrapLine3) 3 else 1,
+                    maxLines = if (largeOrRtl) 3 else 1,
                 )
             }
             if (access != null && !(access.issue.uncertain && alert?.stationWarning == true)) {
@@ -939,3 +908,202 @@ internal fun rememberShelters(lessOutside: Boolean): Map<String, Shelter>? {
 /** Minutes outside to show, or null when they are not known: never every minute counted as open. */
 internal fun journeyExposure(journey: Journey, lessOutside: Boolean, shelters: Map<String, Shelter>?): Exposure? =
     if (lessOutside && shelters != null && !journey.unknownWalk) exposure(journey, shelters) else null
+
+private fun Placeable.isMultiLine(): Boolean {
+    val first = get(FirstBaseline)
+    val last = get(LastBaseline)
+    return first != AlignmentLine.Unspecified && last != AlignmentLine.Unspecified && first != last
+}
+
+/**
+ * Responsive `.jrow-l3` layout: preserves the compact single-line alignment (platform at start,
+ * departure urgency/delay aligned under the route bar, transfer detail flush at end) when all parts
+ * fit without clipping, and breaks cleanly across lines when needed so platform, delay, urgency,
+ * and exact transfer minutes are never truncated or dropped.
+ */
+@Composable
+private fun JourneyMetaLine(
+    timeW: Dp,
+    colGap: Dp,
+    hasPlat: Boolean,
+    hasAct: Boolean,
+    hasDelay: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val measurePolicy = remember(timeW, colGap, hasPlat, hasAct, hasDelay) {
+        MeasurePolicy { measurables, constraints ->
+            val maxW = constraints.maxWidth
+            val bounded = constraints.hasBoundedWidth
+            val childConstraints = Constraints(
+                minWidth = 0,
+                maxWidth = maxW,
+                minHeight = 0,
+                maxHeight = Constraints.Infinity,
+            )
+
+            var idx = 0
+            val plat = if (hasPlat) measurables.getOrNull(idx++)?.measure(childConstraints) else null
+            val act = if (hasAct) measurables.getOrNull(idx++)?.measure(childConstraints) else null
+            val delay = if (hasAct && hasDelay) measurables.getOrNull(idx++)?.measure(childConstraints) else null
+            val chg = measurables.getOrNull(idx)?.measure(childConstraints)
+
+            val timeWPx = timeW.roundToPx()
+            val colGapPx = colGap.roundToPx()
+            val midGapPx = 8.dp.roundToPx()
+            val delayGapPx = 6.dp.roundToPx()
+            val lineGapPx = 4.dp.roundToPx()
+            val minRowHPx = 20.dp.roundToPx()
+
+            val platColW = if (plat != null) {
+                val base = maxOf(plat.width, timeWPx)
+                if (bounded) base.coerceAtMost(maxW) else base
+            } else {
+                0
+            }
+            val actMultiLine = act != null && act.isMultiLine()
+            val chgMultiLine = chg != null && chg.isMultiLine()
+            val delayJoinsAct = act != null && delay != null && !actMultiLine &&
+                (!bounded || act.width + delayGapPx + delay.width <= maxW)
+            val delayFitsInline = delay == null || delayJoinsAct
+            val actUnitW = when {
+                act == null -> 0
+                delayJoinsAct && delay != null -> act.width + delayGapPx + delay.width
+                else -> act.width
+            }
+
+            val leftW = when {
+                plat != null && act != null -> platColW + colGapPx + actUnitW
+                plat != null -> platColW
+                act != null -> actUnitW
+                else -> 0
+            }
+            val gapBeforeChg = when {
+                chg == null || leftW == 0 -> 0
+                act == null -> colGapPx
+                else -> midGapPx
+            }
+            val singleLineW = if (chg != null) leftW + gapBeforeChg + chg.width else leftW
+            val fitsOneLine = !actMultiLine && !chgMultiLine && delayFitsInline &&
+                (!bounded || singleLineW <= maxW)
+
+            if (fitsOneLine) {
+                val layoutW = if (bounded) constraints.constrainWidth(maxW) else constraints.constrainWidth(singleLineW)
+                val rowH = maxOf(
+                    maxOf(minRowHPx, plat?.height ?: 0, act?.height ?: 0),
+                    maxOf(delay?.height ?: 0, chg?.height ?: 0),
+                )
+                val layoutH = constraints.constrainHeight(rowH)
+                return@MeasurePolicy layout(layoutW, layoutH) {
+                    plat?.placeRelative(0, (rowH - plat.height) / 2)
+                    if (act != null) {
+                        val actX = if (plat != null) platColW + colGapPx else 0
+                        act.placeRelative(actX, (rowH - act.height) / 2)
+                        delay?.placeRelative(actX + act.width + delayGapPx, (rowH - delay.height) / 2)
+                    }
+                    if (chg != null) {
+                        val minChgX = if (leftW > 0) leftW + gapBeforeChg else 0
+                        val chgX = (layoutW - chg.width).coerceAtLeast(minChgX)
+                        chg.placeRelative(chgX, (rowH - chg.height) / 2)
+                    }
+                }
+            }
+
+            val actJoinsPlat = plat != null && act != null && !actMultiLine && delayFitsInline &&
+                (!bounded || platColW + colGapPx + actUnitW <= maxW)
+            val chgJoinsAct = !actJoinsPlat && act != null && chg != null &&
+                !actMultiLine && !chgMultiLine && delayFitsInline &&
+                (!bounded || actUnitW + midGapPx + chg.width <= maxW)
+
+            var platX = 0
+            var platY = 0
+            var actX = 0
+            var actY = 0
+            var delayX = 0
+            var delayY = 0
+            var chgX = 0
+            var chgY = 0
+            var curY = 0
+            var maxLineW = 0
+            val boundedW = if (bounded) constraints.constrainWidth(maxW) else 0
+
+            if (actJoinsPlat && plat != null && act != null) {
+                val rowH = maxOf(maxOf(minRowHPx, plat.height), maxOf(act.height, delay?.height ?: 0))
+                platX = 0
+                platY = (rowH - plat.height) / 2
+                actX = platColW + colGapPx
+                actY = (rowH - act.height) / 2
+                if (delay != null) {
+                    delayX = actX + act.width + delayGapPx
+                    delayY = (rowH - delay.height) / 2
+                }
+                maxLineW = maxOf(maxLineW, platColW + colGapPx + actUnitW)
+                curY = rowH + lineGapPx
+            } else {
+                if (plat != null) {
+                    val rowH = maxOf(minRowHPx, plat.height)
+                    platX = 0
+                    platY = (rowH - plat.height) / 2
+                    maxLineW = maxOf(maxLineW, plat.width)
+                    curY = rowH + lineGapPx
+                }
+                if (act != null) {
+                    val rowMinH = if (curY == 0) minRowHPx else 0
+                    if (chgJoinsAct && chg != null) {
+                        val rowH = maxOf(maxOf(rowMinH, act.height), maxOf(delay?.height ?: 0, chg.height))
+                        actX = 0
+                        actY = curY + (rowH - act.height) / 2
+                        if (delay != null) {
+                            delayX = act.width + delayGapPx
+                            delayY = curY + (rowH - delay.height) / 2
+                        }
+                        val targetW = if (bounded) boundedW else actUnitW + midGapPx + chg.width
+                        chgX = (targetW - chg.width).coerceAtLeast(actUnitW + midGapPx)
+                        chgY = curY + (rowH - chg.height) / 2
+                        maxLineW = maxOf(maxLineW, actUnitW + midGapPx + chg.width)
+                        curY += rowH + lineGapPx
+                    } else if (delayJoinsAct && delay != null) {
+                        val rowH = maxOf(rowMinH, act.height, delay.height)
+                        actX = 0
+                        actY = curY + (rowH - act.height) / 2
+                        delayX = act.width + delayGapPx
+                        delayY = curY + (rowH - delay.height) / 2
+                        maxLineW = maxOf(maxLineW, actUnitW)
+                        curY += rowH + lineGapPx
+                    } else {
+                        val rowH = maxOf(rowMinH, act.height)
+                        actX = 0
+                        actY = curY + (rowH - act.height) / 2
+                        maxLineW = maxOf(maxLineW, act.width)
+                        curY += rowH + lineGapPx
+                        if (delay != null) {
+                            delayX = 0
+                            delayY = curY
+                            maxLineW = maxOf(maxLineW, delay.width)
+                            curY += delay.height + lineGapPx
+                        }
+                    }
+                }
+            }
+
+            if (chg != null && !chgJoinsAct) {
+                chgX = 0
+                chgY = curY
+                maxLineW = maxOf(maxLineW, chg.width)
+                curY += chg.height
+            } else if (curY > 0) {
+                curY -= lineGapPx
+            }
+
+            val finalW = if (bounded) boundedW else constraints.constrainWidth(maxLineW)
+            val finalH = constraints.constrainHeight(maxOf(minRowHPx, curY))
+            layout(finalW, finalH) {
+                plat?.placeRelative(platX, platY)
+                act?.placeRelative(actX, actY)
+                delay?.placeRelative(delayX, delayY)
+                chg?.placeRelative(chgX, chgY)
+            }
+        }
+    }
+    Layout(content = content, modifier = modifier, measurePolicy = measurePolicy)
+}
