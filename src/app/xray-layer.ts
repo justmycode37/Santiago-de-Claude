@@ -37,14 +37,14 @@ export function setDrawable(id: string, d: Drawable | null) {
 const FLAT = 3;
 /** The tilts (degrees) over which the lines fade in. */
 const FADE_IN = [FLAT, 12];
-/** The layer is hidden while it has nothing to do: the map no more tilted than FLAT and everything on the GPU already
- *  (its render() puts there what comes, also while the map is flat). MapLibre then leaves it out of the frame:
- *  MapLibre sets up and resets the GL state for a custom layer every frame, even when it draws nothing (~25 ms a
- *  pan at 4x CPU slowdown, docs/map-terrain.md). */
+/** The layer is hidden while it has nothing to do: nothing to draw, or the map no more tilted than FLAT and everything
+ *  on the GPU already (its render() puts there what comes, also while the map is flat). MapLibre then leaves it out of
+ *  the frame: MapLibre sets up and resets the GL state for a custom layer every frame, even when it draws nothing
+ *  (~25 ms a pan at 4x CPU slowdown, docs/map-terrain.md). */
 function syncShown() {
   try {
     if (!map.getLayer(LAYER)) return;
-    const idle = map.getPitch() <= FLAT && [...held.values()].every((d) => d.gpu);
+    const idle = !held.size || (map.getPitch() <= FLAT && [...held.values()].every((d) => d.gpu));
     const visibility = idle ? 'none' : 'visible';
     if ((map.getLayoutProperty(LAYER, 'visibility') ?? 'visible') !== visibility) map.setLayoutProperty(LAYER, 'visibility', visibility, { validate: false });
   } catch (e) { /* the style is still on its way: its 'styledata' comes */ }
@@ -55,8 +55,8 @@ function syncShown() {
 //      each zoom (render()) ----
 /** Lines' widths on the screen (CSS px) where render() does not work them out from the zoom. */
 const WIDTH = [8, 8, 2.4, 10.5, 1.4];
-/** px of soft edge round a line: a pixel's smoothing. */
-const SOFT = new Float32Array(KINDS).fill(0.6);
+/** px of soft edge round a line: a pixel's smoothing, narrower further out (render()). */
+const SOFT = 0.6;
 export type Rgba = [number, number, number, number];
 const LOOK: Rgba[] = [[255, 211, 75, 1], [255, 225, 153, 1], [20, 22, 26, 1], [20, 22, 26, 0.75], [20, 22, 26, 0.8]];
 // the colours as the shader takes them
@@ -132,6 +132,26 @@ type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null>
 let gl: WebGL2RenderingContext | null = null;
 let lineProg: Program | null = null;
 let corners: WebGLBuffer | null = null;
+/** Why the program could not be built with the context there (then not tried again for the visit). */
+let broken: string | null = null;
+
+/** The program and the quad's corners, built in the first frame that has the context (as buildings.ts and
+ *  bridge-layer.ts): built while it is lost (a page in the background), they would fail and leave the layer added
+ *  but without them, its onAdd() not called again. */
+function setup(g: WebGL2RenderingContext): boolean {
+  if (lineProg) return true;
+  if (broken || g.isContextLost()) return false;
+  try {
+    lineProg = program(g, LINE_VS, LINE_FS, ['u_matrix', 'u_near', 'u_color', 'u_fade', 'u_half', 'u_px', 'u_width', 'u_soft']);
+  } catch (e) {
+    if (!g.isContextLost()) { broken = String(e); console.warn('x-ray layer:', e); }
+    return false;
+  }
+  corners = g.createBuffer();
+  g.bindBuffer(g.ARRAY_BUFFER, corners);
+  g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), g.STATIC_DRAW);
+  return true;
+}
 
 function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
   const p = g.createProgram()!;
@@ -196,20 +216,14 @@ function onScreen(m: Float32Array, box: number[]): boolean {
 }
 
 // per frame, kept between frames (no garbage): each kind's width and colours, the local matrix
-const widths = new Float32Array(KINDS), tinted = new Float32Array(KINDS * 4);
+const widths = new Float32Array(KINDS), softs = new Float32Array(KINDS), tinted = new Float32Array(KINDS * 4);
 const local = new Float64Array(16);
 
 const layer: maplibregl.CustomLayerInterface = {
   id: LAYER,
   type: 'custom',
   renderingMode: '3d',
-  onAdd(_map, g) {
-    gl = g;
-    lineProg = program(g, LINE_VS, LINE_FS, ['u_matrix', 'u_near', 'u_color', 'u_fade', 'u_half', 'u_px', 'u_width', 'u_soft']);
-    corners = g.createBuffer();
-    g.bindBuffer(g.ARRAY_BUFFER, corners);
-    g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), g.STATIC_DRAW);
-  },
+  onAdd(_map, g) { gl = g; },
   onRemove() {
     for (const d of held.values()) free(d);
     if (gl && lineProg) gl.deleteProgram(lineProg.p);
@@ -217,7 +231,8 @@ const layer: maplibregl.CustomLayerInterface = {
     gl = null; lineProg = null; corners = null;
   },
   render(g, args) {
-    if (!lineProg || !held.size) return;
+    if (!held.size || !setup(g)) return;
+    const prog = lineProg!;
     // on the GPU as soon as they come, also while the map is flat: a tilt then only draws
     let uploaded = false;
     for (const d of held.values()) if (!d.gpu) { d.gpu = upload(g, d); uploaded = true; }
@@ -231,6 +246,7 @@ const layer: maplibregl.CustomLayerInterface = {
     widths[KIND.walk] = widths[KIND.walkUnder] = walkScale(10, 3.5, 17, 8);
     widths[KIND.walkCasing] = walkScale(10, 5, 17, 10.5);
     widths[KIND.walkArrow] = WIDTH[KIND.walkArrow] * walkScale(14.5, 0.6, 17, 1);
+    softs.fill(SOFT * (0.55 + 0.45 * ramp(zoom, 15, 16.5)));
     let begun = false;
     for (const d of held.values()) {
       if (!d.mesh.lines.length) continue;
@@ -249,20 +265,20 @@ const layer: maplibregl.CustomLayerInterface = {
         g.colorMask(true, true, true, true);
         g.enable(g.BLEND);
         g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
-        g.useProgram(lineProg.p);
-        g.uniform1f(lineProg.u.u_near, args.nearZ);
-        g.uniform1f(lineProg.u.u_fade, fade);
-        g.uniform2f(lineProg.u.u_half, g.drawingBufferWidth / 2, g.drawingBufferHeight / 2);
-        g.uniform1f(lineProg.u.u_px, map.getPixelRatio());
-        g.uniform1fv(lineProg.u.u_width, widths);
-        g.uniform1fv(lineProg.u.u_soft, SOFT);
+        g.useProgram(prog.p);
+        g.uniform1f(prog.u.u_near, args.nearZ);
+        g.uniform1f(prog.u.u_fade, fade);
+        g.uniform2f(prog.u.u_half, g.drawingBufferWidth / 2, g.drawingBufferHeight / 2);
+        g.uniform1f(prog.u.u_px, map.getPixelRatio());
+        g.uniform1fv(prog.u.u_width, widths);
+        g.uniform1fv(prog.u.u_soft, softs);
       }
-      g.uniformMatrix4fv(lineProg.u.u_matrix, false, d.matrix);
+      g.uniformMatrix4fv(prog.u.u_matrix, false, d.matrix);
       if (d.tint) {
         tinted.set(COLORS);
         for (const [k, [r, gr, b, a]] of d.tint) tinted.set([r / 255, gr / 255, b / 255, a], k * 4);
-        g.uniform4fv(lineProg.u.u_color, tinted);
-      } else g.uniform4fv(lineProg.u.u_color, COLORS);
+        g.uniform4fv(prog.u.u_color, tinted);
+      } else g.uniform4fv(prog.u.u_color, COLORS);
       g.bindVertexArray(d.gpu!.vao);
       g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, d.mesh.lines.length / 13);
     }

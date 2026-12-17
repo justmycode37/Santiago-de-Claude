@@ -238,9 +238,10 @@ given by `setDrawable()`.
   lines fade in between 3° and 12° of tilt.
 - **Only what shows is drawn:** a path whose box is off the screen is skipped. Nothing is allocated per frame, and the
   matrix is computed in double precision from the map's mercator matrix into each path's own array.
-- **Out of the flat map's frames.** While the map is tilted no more than 3° and every path is on the GPU, the layer is
-  hidden (`visibility: none`, `syncShown()`). MapLibre then leaves it out of the frame. MapLibre sets up and resets the
-  GL state for a custom layer every frame, even when it draws nothing (~25 ms a pan at 4x CPU slowdown).
+- **Out of the frames while idle.** With nothing to draw (no journey shown), or the map tilted no more than 3° and every path on the
+  GPU, the layer is hidden (`visibility: none`, `syncShown()`). MapLibre then leaves it out of the frame. MapLibre sets
+  up and resets the GL state for a custom layer every frame, even when it draws nothing (~25 ms a pan at 4x CPU
+  slowdown).
 
 Train stations used to be drawn by this layer too, as glass volumes and outlines of their own (until December 2026).
 They are now the buildings in 3D above, like every other building.

@@ -101,7 +101,7 @@ export const DEFAULTS: Settings = {
   mapHidden: LAYER_KEYS.filter((k) => !FIRST_LAYERS.includes(k)),
   // Live data (live.ts): vehicles on the map; off unless you turn it on (a journey shows its own vehicle either way)
   liveVehicles: false,
-  // the tilted map: stations in 3D and the walk at its floors' heights
+  // the tilted map: the walk at its floors' heights and rides through tunnels under the land
   stations3dMap: true,
   // the tilted map: every building in 3D (loads less with the data saver on)
   buildings3d: true,
