@@ -138,7 +138,7 @@ internal fun cornerMenuLayoutMode(
 ): CornerMenuLayoutMode {
     val fanOutHeight = (slotCount * 54 + 44).dp
     val wideEnoughForInlinePicker = availableWidth == Dp.Unspecified ||
-        availableWidth >= (220f * fontScale.coerceAtLeast(1f) + 54f).dp
+        availableWidth >= (220f * fontScale.coerceAtLeast(1f) + 102f).dp
     val fitsFanOut = fontScale <= 1.35f &&
         wideEnoughForInlinePicker &&
         (availableHeight == null || availableHeight >= fanOutHeight)
@@ -471,6 +471,12 @@ internal fun MapCornerMenu(
                                                 onExpandedChange(false)
                                             },
                                         )
+                                        TerrainViewAction(
+                                            palette, enabled = expanded && viewsOpen,
+                                        ) {
+                                            onExpandedChange(false)
+                                            model.openTerrain()
+                                        }
                                     }
                                 }
                             } else if (!(entry.slot == CornerMenuSlot.Views && viewsOpen)) {
@@ -584,6 +590,12 @@ internal fun MapCornerMenu(
                                         onExpandedChange(false)
                                     },
                                 )
+                                ViewPickOption(
+                                    tr("3D terrain"), false, expanded, palette, Modifier.fillMaxWidth(), maxLines = 2,
+                                ) {
+                                    onExpandedChange(false)
+                                    model.openTerrain()
+                                }
                             }
                         }
                     }
@@ -791,6 +803,32 @@ private fun ViewPickOption(
             fontWeight = FontWeight.SemiBold,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Open measured terrain from either view picker without adding a permanent map control. */
+@Composable
+internal fun TerrainViewAction(
+    palette: ChromePalette,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val label = tr("3D terrain")
+    Box(
+        modifier = modifier
+            .widthIn(min = 44.dp)
+            .heightIn(min = 44.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }
+            .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "3D", color = palette.accentInk, fontWeight = FontWeight.Bold,
+            fontSize = 15.sp, maxLines = 1, modifier = Modifier.clearAndSetSemantics {},
         )
     }
 }

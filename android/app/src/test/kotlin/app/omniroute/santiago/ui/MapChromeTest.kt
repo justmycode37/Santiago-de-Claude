@@ -312,8 +312,18 @@ class MapChromeTest {
         ui.onNodeWithText("Settings").assertIsDisplayed()
         ui.onNodeWithText("Views").assertIsDisplayed().performClick()
         ui.onNodeWithText("Normal").assertIsDisplayed()
+        ui.onNodeWithContentDescription("3D terrain").assertIsDisplayed().assert(hasClickAction())
         ui.onNodeWithText("Satellite").assertIsDisplayed().performClick()
         ui.runOnIdle { assertTrue(model.satellite) }
+        val before = model.center
+        ui.onNodeWithContentDescription("More").performClick()
+        ui.onNodeWithText("Views").assertIsDisplayed().performClick()
+        ui.onNodeWithContentDescription("3D terrain").assertIsDisplayed().performClick()
+        ui.runOnIdle {
+            assertTrue(model.terrainOpen)
+            assertTrue(model.satellite)
+            assertEquals(before, model.center)
+        }
     }
 
     @Test
@@ -350,6 +360,13 @@ class MapChromeTest {
         ui.runOnIdle { assertTrue(model.settings.prefs.liveVehicles) }
         ui.onNodeWithText("3D stations when tilted").assertIsDisplayed()
         ui.onNodeWithText("Buildings in 3D").assertIsDisplayed()
+        ui.onNodeWithContentDescription("3D terrain").assertIsDisplayed().performClick()
+        ui.runOnIdle {
+            assertTrue(model.terrainOpen)
+            model.terrainOpen = false
+        }
+        ui.onNodeWithText("Map layers").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Maps").performClick()
 
         // Tap Satellite switches map view and closes popover
         ui.onNodeWithContentDescription("Satellite").performClick()
@@ -486,6 +503,7 @@ class MapChromeTest {
         ui.onNodeWithText("Add-ons").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Settings").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Views").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("3D terrain").performScrollTo().assertIsDisplayed().assert(hasClickAction())
         ui.onNodeWithText("Normal").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Satellite").performScrollTo().assertIsDisplayed().performClick()
         ui.runOnIdle { assertTrue(model.satellite) }

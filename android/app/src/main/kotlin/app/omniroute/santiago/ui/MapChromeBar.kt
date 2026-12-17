@@ -849,7 +849,24 @@ internal fun MapTopicsPopover(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                val openTerrain = {
+                    onClose()
+                    model.openTerrain()
+                }
+                TerrainViewAction(
+                    palette,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .then(
+                            if (aimedKey == "terrain") {
+                                Modifier.background(palette.rowBg)
+                                    .border(1.5.dp, palette.accentInk, CircleShape)
+                            } else Modifier,
+                        )
+                        .onGloballyPositioned { onRegisterRow("terrain", it.boundsInRoot(), openTerrain) },
+                    onClick = openTerrain,
                 )
                 val addonsAimed = aimedKey == "manage-addons"
                 val openAddons = {
