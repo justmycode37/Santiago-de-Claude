@@ -260,8 +260,9 @@ export function rerouteTimes(st: FootStep, kmOn?: number) {
   const t = tracking.track, i = journey.steps.indexOf(st), onIt = !!t && t.i === i && !!userLngLat;
   const on = kmOn != null ? kmOn : onIt ? nearestOnLine(st.lines.flat(), userLngLat!).km : 0;
   const sPerM = remS / Math.max(1, remKm * 1000), at = fixAge() < 20000 ? toNow(fixTime()) : nowMs();
-  const past = !!t && i >= 0 && t.i > i && !!st.reroute;
-  st.reroute = { sPerM, eta: past ? st.reroute!.eta : at + Math.max(0, remKm - on) * 1e6 * sPerM };
+  const past = !!t && i >= 0 && t.i > i && !!st.reroute, leftM = Math.max(0, remKm - on) * 1000;
+  const eta = past ? st.reroute!.eta : at + leftM * 1000 * sPerM;
+  st.reroute = { sPerM, eta, thereAt: thereAt(st, past || (onIt && leftM < THERE_M), eta) };
   const doneM = walkedKm(st) * 1000;
   st.walkS = Math.round(doneM / pace + remS);
   st.walkEst = !walks.every((w) => w && w.walkS != null);
@@ -270,6 +271,11 @@ export function rerouteTimes(st: FootStep, kmOn?: number) {
   applyLiveTimes(journey.steps);
   R.etaKey = etaKey(st);
 }
+/** At a walk's end: GPS within this (m) of it. */
+const THERE_M = 30;
+// When you got to a rerouted walk's end, while GPS has you there (or past it): the first time it did, kept
+// (journey-steps.ts endAt(): a via's stay there counts from then); eta: when you get there by this fix
+const thereAt = (st: FootStep, there: boolean, eta: number) => (there ? st.reroute?.thereAt ?? eta : undefined);
 // The minute shown (times are shown cut to the minute) and, at a change, how much time it leaves
 const etaKey = (st: FootStep) => `${Math.floor(st.reroute!.eta / 60000)}|${st.type === 'change' ? spareOf(st).level : ''}`;
 // With each fix on a rerouted walk: when you get to its end, from there at the engine's pace (the sheet again when
@@ -277,6 +283,7 @@ const etaKey = (st: FootStep) => `${Math.floor(st.reroute!.eta / 60000)}|${st.ty
 function followEta(st: FootStep, s: TripSnap, fixAt: number) {
   const left = Math.max(0, tripLayout().lens[s.i] - s.kmIn) * 1000;
   st.reroute!.eta = toNow(fixAt) + left * st.reroute!.sPerM * 1000;
+  st.reroute!.thereAt = thereAt(st, left < THERE_M, st.reroute!.eta);
   applyLiveTimes(journey.steps);
   const k = etaKey(st);
   if (k !== R.etaKey) { R.etaKey = k; queueSheet(true); }

@@ -13,6 +13,11 @@ export type End = { title: string; ll: LngLat; area?: string };
 export function viaToTop<V extends { lngLat: LngLat; kanteId?: string; stayS: number }>(via: V | null, top: LngLat): { via: V | null; stayS: number } {
   return via && sameEnds(via, { lngLat: top }) ? { via: null, stayS: via.stayS } : { via, stayS: 0 };
 }
+/** Whether the journeys to `stop`, a stop the journeys to a top station get off at (a platform can be 100 m from the
+ *  lift's top), go through the via that station's journeys were planned without (viaToTop(): `dropped`): tapped, Ski
+ *  there and Ride there plan to the stop itself, and set the via aside only when it is at that stop (sameEnds()). */
+export const viaPastStop = (via: { lngLat: LngLat; kanteId?: string } | null, dropped: boolean, stop: LngLat) =>
+  dropped && !!via && !sameEnds(via, { lngLat: stop });
 type Box = [number, number, number, number];
 
 /** The areas a route is planned in, once those named (`named`) have been asked for: `near`, those loaded (`has`, the

@@ -116,6 +116,18 @@ export function kDelay(min: number) {
 }
 /** Words a screen reader says in place of what is drawn (.sr-only: not shown). */
 export const kSaid = (text: string) => h('span', 'sr-only', text);
+// A place name that may break after each "/" (Bahnhofplatz/<wbr>HB): a narrow column breaks it there, not inside
+// a word (the columns' overflow-wrap: anywhere breaks a word only when nothing else fits)
+export function slashBreaks(name: string): (Node | string)[] {
+  return name.split(/(?<=\/)(?=.)/).flatMap((part, k) => (k ? [document.createElement('wbr'), part] : [part]));
+}
+/** A stop's or a place's name inside a sentence: as written on the signs, never sent to the page's translation
+ *  (translate.ts; nor put in an aria-label, which goes to it: the words around it said with kSaid()). */
+export function nameSpan(name: string) {
+  const e = h('span', null, slashBreaks(name));
+  e.setAttribute('translate', 'no');
+  return e;
+}
 /** Words drawn for the eye only (a screen reader is told kSaid()'s instead). */
 export function kSeen(...kids: HChild[]) {
   const e = h('span', null, ...kids);

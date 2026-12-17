@@ -66,7 +66,8 @@ export type SolidView = Awaited<ReturnType<typeof open>>;
 interface SolidDrawn extends THREE.Object3D { geometry?: THREE.BufferGeometry; material?: THREE.Material | THREE.Material[] }
 interface SolidFrameOptions { elev?: number; yaw?: number | null; pad?: number }
 /** `near`: shown only from closer than about twice this; `up`: metres above the floor; `step`: index into route.steps. */
-interface SolidLabelOptions { up?: number; near?: number; step?: number; html?: string }
+/** name: a name as written on the signs (a place, an entrance, a shop, a stop): never sent to the page's translation. */
+interface SolidLabelOptions { up?: number; near?: number; step?: number; html?: string; name?: boolean }
 interface SolidLabel extends SolidLabelOptions {
   el: HTMLDivElement; pos: THREE.Vector3; prio: number; z: number; behind?: boolean;
   /** What the DOM shows now (written only when it changes). */
@@ -2266,6 +2267,7 @@ export async function open(opts: SolidOptions) {
       const el = document.createElement('div');
       el.className = 'sx-label ' + cls;
       if (opts2.html) el.innerHTML = opts2.html; else el.textContent = text;
+      if (opts2.name) el.translate = false;
       el.style.display = 'none';
       labelsEl.appendChild(el);
       const L: SolidLabel = Object.assign({ el, pos: V(x, y, z).setY(z * S + (opts2.up || 2.4)), prio, z, vis: false }, opts2);
@@ -2316,11 +2318,11 @@ export async function open(opts: SolidOptions) {
         const selected = l.text === opts.platformRef;
         add(l.text, l.x, l.y, l.z, selected ? 'sx-plat sx-selected' : 'sx-plat', selected ? 95 : used.has(Math.round(levelOfZ(l.z))) ? 70 : 45);
       }
-      else if (l.kind === 'place') add(l.text, l.x, l.y, l.z, 'sx-place', 55);
-      else if (l.kind === 'entrance') add(l.text, l.x, l.y, l.z, 'sx-entr', 50);
+      else if (l.kind === 'place') add(l.text, l.x, l.y, l.z, 'sx-place', 55, { name: true });
+      else if (l.kind === 'entrance') add(l.text, l.x, l.y, l.z, 'sx-entr', 50, { name: true });
       else if (l.kind === 'sector') add(l.text, l.x, l.y, l.z, 'sx-sector', 25, { near: 140 });
     }
-    for (const p of solid!.pins) if (p.name && keep(p.level, p.x, p.y)) add(p.name, p.x, p.y, p.z, 'sx-pin sx-' + p.kind, 15, { near: 110, up: 2.9 });
+    for (const p of solid!.pins) if (p.name && keep(p.level, p.x, p.y)) add(p.name, p.x, p.y, p.z, 'sx-pin sx-' + p.kind, 15, { near: 110, up: 2.9, name: true });
     // named buildings round it (Sihlpost, KKL, the main hall): landmarks for the way out, quiet, and only from near
     const named = new Set<string>();
     for (const sh of solid!.shell) {
@@ -2328,12 +2330,13 @@ export async function open(opts: SolidOptions) {
       named.add(sh.name);
       let ax = 0, ay = 0;
       for (const [x, y] of sh.ring) { ax += x; ay += y; }
-      add(sh.name, ax / sh.ring.length, ay / sh.ring.length, sh.base, 'sx-landmark', 20, { near: 220, up: 1.5 });
+      add(sh.name, ax / sh.ring.length, ay / sh.ring.length, sh.base, 'sx-landmark', 20, { near: 220, up: 1.5, name: true });
     }
     if (route) {
       const pts = route.points;
       add('Start', pts[0][0], pts[0][1], zOf(pts[0][2]), 'sx-start', 100, { up: 3.2 });
-      add(endName(), pts[pts.length - 1][0], pts[pts.length - 1][1], zOf(pts[pts.length - 1][2]), 'sx-end', 100, { up: 3.2 });
+      const stop = route.toStop && !(route.toStop.mode === 'train' && route.toStop.ref); // (a tram or bus stop: by its name)
+      add(endName(), pts[pts.length - 1][0], pts[pts.length - 1][1], zOf(pts[pts.length - 1][2]), 'sx-end', 100, { up: 3.2, name: !!stop });
       // what is round the way: tickets, toilets, information, meeting point, lockers (near it, on its floors)
       for (const q of model!.pois || []) {
         if (!used.has(Math.round(q.level)) || nearRoute(q.xy[0], q.xy[1]) > POI_M) continue;

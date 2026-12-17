@@ -241,7 +241,7 @@ async function searchArea() {
   if (id !== searchState.reqId || !pins || pins.text !== text) return;
   const found = combineResults(text, null, online, searchPlaces(text, true), kante)
     .filter((r) => isPlaceResult(r) && view.contains(r.lngLat));
-  if (!found.length) { showToast(`Nothing found for “${text}” in this part of the map.`); return; }
+  if (!found.length) { showToast('Nothing found in this part of the map.'); return; } // (not what was typed: a toast is translated, and said)
   searchState.results = found;
   searchState.partial = false; // (asked online: the engine's places among them)
   searchState.last = { field, text };

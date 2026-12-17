@@ -12,7 +12,7 @@ import { map } from './map.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';
 import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike, type LineMode } from './journey-steps.ts';
-import { h, kBadge, kBtn } from './sheet.ts';
+import { h, kBadge, kBtn, kSeen, nameSpan } from './sheet.ts';
 import { journey, popup } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { LiveState, Mode, ll, modeWord, type BBox, type Line, type LiveInfo, type StopCall, type Vehicle, type VehiclesResponse } from '../kante-api.ts';
@@ -959,10 +959,12 @@ export function start() {
     detail.dataset.devOnly = '';
     const status = old ? 'Live updates paused' : KANTE_LIVE.liveText(v.info, { basis: v.basis }, false).text;
     const body = h('div', null,
-      h('div', 'pf-head', kBadge(v.j), h('span', 'pf-name', h('b', null, `to ${v.headsign}`), h('small', null, `Next stop: ${v.nextStop}`))),
+      // (the names as written, in no aria-label: never sent to the page's translation)
+      h('div', 'pf-head', kBadge(v.j), h('span', 'pf-name', h('b', null, `to ${v.headsign}`), h('small', null, 'Next stop: ', nameSpan(v.nextStop)))),
       v.extra ? h('p', 'pf-note vh-extra', 'Extra journey, not in the timetable') : null,
       detail, status ? h('p', 'vh-how rider-only', status) : null,
-      followHandler ? kBtn('vh-follow', `Follow ${propsOf(v).label} to ${v.headsign}`, () => { vehPopup.remove(); followHandler!(v); }, 'Follow') : null);
+      followHandler ? kBtn('vh-follow', null, () => { vehPopup.remove(); followHandler!(v); }, kSeen('Follow'),
+        h('span', 'sr-only', `Follow ${propsOf(v).label} to `, nameSpan(v.headsign))) : null);
     popup.req++; // (a stop's card still on its way does not come over this one)
     platformPopup.remove();
     vehPopup.setLngLat(at).setDOMContent(body).addTo(map);

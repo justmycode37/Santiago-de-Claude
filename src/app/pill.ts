@@ -17,7 +17,7 @@ import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, build
 import { stopKms, tripLive, viaOnBoard, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
-import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
+import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
 import { journey, planOrigin, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map, openedOnFallback } from './map.ts';
@@ -347,7 +347,7 @@ function wording(o: RideOffer): { title: (string | HTMLElement)[]; body: string;
     const which = dep == null || planDep == null || Math.abs(dep * 1000 - planDep) < 30000 ? 'another' : dep * 1000 > planDep ? 'a later' : 'an earlier';
     return { title: [`Looks like you're on ${which} `, badge], body: `Update the times? ${when}`, go: 'Update times' };
   }
-  return { title: [`Looks like you're on ${mode === 'Train' ? '' : mode.toLowerCase() + ' '}`, badge, o.trip.headsign ? ` to ${o.trip.headsign}` : ''],
+  return { title: [`Looks like you're on ${mode === 'Train' ? '' : mode.toLowerCase() + ' '}`, badge, ...(o.trip.headsign ? [' to ', nameSpan(o.trip.headsign)] : [])],
     body: `Update the route? ${when}`, go: 'Update route' };
 }
 function showNote(o: RideOffer) {

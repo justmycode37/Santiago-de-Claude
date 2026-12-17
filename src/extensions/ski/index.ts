@@ -13,7 +13,7 @@ import { addMapTap, platformPopup } from '../../app/platforms.ts';
 import { journey, popup, sameOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from '../../app/state.ts';
 import { startJourney } from '../../app/pill.ts';
 import { connEnd, connStart, placeRow, queueSheet, refreshList } from '../../app/sheet-content.ts';
-import { h, kBtn, kIcon, kSaid } from '../../app/sheet.ts';
+import { h, kBtn, kIcon, kSaid, nameSpan } from '../../app/sheet.ts';
 import { fmtTime, kDur, stopName } from '../../app/journey-steps.ts';
 import { sameEnds, setVia, showDestinationJourney } from '../../app/trip-ends.ts';
 import { KanteJourney, type Journey, type JourneyOptions } from '../../engine-journey.ts';
@@ -33,7 +33,7 @@ import { LAYERS, type Layer } from '../../layers.ts';
 import { planLayer } from '../../app/journey-nav.ts';
 import type { Fix } from '../../gps-filter.ts';
 import { areasAt, askedAt, DEFAULT_PREFS, DIFFICULTIES, distM, downAt, inBox, REACH_M, skiRouteOptions, skiStations, valleyStop, viaOnLifts, type Difficulty, type LngLat as LL, type Route, type SkiArea } from './route.ts';
-import { loadedThere, pickArea, startOn, viaToTop } from '../mtb/plan.ts';
+import { loadedThere, pickArea, startOn, viaPastStop, viaToTop } from '../mtb/plan.ts';
 import { estimateWait, isFresh, keepUntil, matchLifts, RADAR_TTL, STALE_MS, resortsFor, type RadarLift, type RadarResort } from './busy.ts';
 import { addStretch, measuredKmh, sanitize, SNAP_M, tally, trackFix, type History, type Tally, type Tracker } from './track.ts';
 import { onMap, pickMap, type AreaMaps, type MapLink, type PisteMap } from './pistemap.ts';
@@ -374,13 +374,13 @@ function tap(p: maplibregl.Point) {
   return best;
 }
 
-function showCard(ll: LL, title: string, sub: string, buttons: HTMLElement[]) {
+function showCard(ll: LL, title: string, sub: (string | Node)[], buttons: HTMLElement[]) {
   const body = mk('div', 'pl-body');
   const head = mk('div', 'pf-head');
   const name = mk('div', 'pf-name');
   const b = mk('b', null, title);
   b.translate = false; // a name, as written
-  name.append(b, mk('small', null, sub));
+  name.append(b, h('small', null, ...sub));
   head.append(name);
   body.append(head, ...buttons);
   card = body;
@@ -405,7 +405,9 @@ const goButton = (text: string, end: End) => startHere(areasFor(end)).on
 function placeCard(id: string, a: SkiArea, i: number) {
   const p = a.places[i];
   const end: End = { title: p.n, ll: p.c, area: id };
-  showCard(p.c, p.n, `${p.k === 'restaurant' ? 'Restaurant' : p.k === 'cafe' ? 'Café' : p.k === 'bar' || p.k === 'pub' ? 'Bar' : 'Snack bar'} · ${shortName(a.n)}`,
+  // (the area's name as written, out of the page's translation: nameSpan(); the kind with its dot, as a train's
+  // "Restaurant" is another word in the app's own German)
+  showCard(p.c, p.n, [`${p.k === 'restaurant' ? 'Restaurant' : p.k === 'cafe' ? 'Café' : p.k === 'bar' || p.k === 'pub' ? 'Bar' : 'Snack bar'} · `, nameSpan(shortName(a.n))],
     [goButton('Ski here', end), button('Start here', false, () => startAt(end))]);
 }
 function liftCard(id: string, a: SkiArea, i: number, tapped: LL) {
@@ -413,7 +415,7 @@ function liftCard(id: string, a: SkiArea, i: number, tapped: LL) {
   const kind = LIFT_NAMES[l.k] || 'Lift';
   const name = l.n || kind;
   const bottom = l.c[0], top = l.c[l.c.length - 1];
-  showCard(tapped, name, `${l.n ? kind + ' · ' : ''}${shortName(a.n)}`, [
+  showCard(tapped, name, [l.n ? `${kind} · ` : '', nameSpan(shortName(a.n))], [
     ...(busyOn ? [busyLine(id, a, i)] : []),
     goButton('Ski to this lift', { title: name, ll: bottom, area: id }),
     button('Start at its top', false, () => startAt({ title: `${name}, top`, ll: top, area: id })),
@@ -445,11 +447,12 @@ function fmtMin(s: number) {
 }
 
 let fitPending = false;
-/** Why a journey's way on skis has none ('' while it is planned, or has one): said in its timeline. */
-let noWay = '';
+/** Why a journey's way on skis has none (null while it is planned, or has one), and the start it names: said in its
+ *  timeline, the name as written (nameSpan()). */
+let noWay: [text: string, from?: string] | null = null;
 /** No route there: the panel and the line of the last one go (a journey's way on skis: its timeline says why). */
 function fail(text: string) {
-  if (dest?.trip) { noWay = text; options = []; setRouteLine(); return; }
+  if (dest?.trip) { noWay = [text]; options = []; setRouteLine(); return; }
   showToast(text);
   if (LAYERS.top() === 'ski') layer?.close();
   else if (layer?.isOpen()) { hidePanel(); gone = true; } // (a screen opened over it meanwhile stays: its entry goes after)
@@ -486,7 +489,7 @@ async function plan(fit: boolean) {
   if (!p) return fail('The ski area could not be loaded. Check your connection.');
   ({ from, options } = p);
   // the same kind of route as before (a new speed), else the quickest
-  noWay = options.length ? '' : !from ? 'No start for it on the slopes.' : `No runs${busyOn ? ' or open lifts' : ''} lead there from ${from.title}.`;
+  noWay = options.length ? null : !from ? ['No start for it on the slopes.'] : [`No runs${busyOn ? ' or open lifts' : ''} lead there from `, from.title];
   chosen = Math.max(0, options.findIndex((r) => r.hardest === before));
   if (!before || options[chosen]?.hardest !== before) chosen = Math.max(0, options.length - 1);
   setRouteLine();
@@ -583,7 +586,8 @@ function render(areaName: string, located: boolean) {
   const name = mk('h2', null, dest!.title);
   name.translate = false;
   title.append(name);
-  if (from) title.append(mk('small', null, `from ${from.title}`));
+  // (names as written, out of the page's translation: the words around them translated on their own)
+  if (from) title.append(h('small', null, 'from ', nameSpan(from.title)));
   const close = mk('button', 'ski-close');
   close.type = 'button';
   close.innerHTML = CLOSE_ICON;
@@ -593,9 +597,9 @@ function render(areaName: string, located: boolean) {
   body.append(head);
 
   if (!from || !options.length) {
-    body.append(mk('p', 'ski-note', !from
-      ? (located ? `You are not in ${areaName}. Tap a lift or a restaurant there and choose Start, or hold a spot on its slopes.` : `Turn on your location, or tap a lift or a restaurant and choose Start, or hold a spot on the slopes.`)
-      : `No way there on skis from ${from.title}.`));
+    body.append(h('p', 'ski-note', !from
+      ? (located ? ['You are not in ', nameSpan(areaName), '.', ' Tap a lift or a restaurant there and choose Start, or hold a spot on its slopes.'] : `Turn on your location, or tap a lift or a restaurant and choose Start, or hold a spot on the slopes.`)
+      : ['No way there on skis from ', nameSpan(from.title), '.']));
   } else {
     const list = mk('div', 'ski-options');
     list.setAttribute('role', 'radiogroup');
@@ -812,7 +816,7 @@ function skiDown(o: JourneyOptions, origin: JourneyTrip['origin'], d: Down) {
  *  the same kind of route as that). */
 function onJourney(end: End) {
   options = [];
-  noWay = '';
+  noWay = null;
   dest = end;
   plan(false);
 }
@@ -836,7 +840,7 @@ function skiSpan(c: Journey) {
 function skiEnds({ at, time }: JourneyEnd): HTMLElement[] | null {
   if (!dest?.trip?.() || at !== (dest.skisDown ? 'start' : 'end')) return null;
   const r = options[chosen];
-  if (!r) return noWay ? [tlSki('', h('strong', null, 'No way on skis right now'), h('span', 'walk-meta', noWay), ...viaNote())] : null;
+  if (!r) return noWay ? [tlSki('', h('strong', null, 'No way on skis right now'), h('span', 'walk-meta', noWay[0], !!noWay[1] && [nameSpan(noWay[1]), '.']), ...viaNote())] : null;
   const title = `${dest.skisDown ? 'Ski down' : 'Ski'} to ${dest.title}`, kind = kindOf(r), name = h('strong', null, title);
   name.translate = false;
   // (the name in no aria-label, which goes to the page's translation: the rest said in words the eye does not see)
@@ -875,7 +879,7 @@ const THERE_WALK_S = 5 * 60;
  *  with the journeys to it (null: none) and the time on skis from each stop they get off at (keyed by its position;
  *  `s`: buffer and whole minutes in; `ski`: as the ski panel says it), once all of them are planned (`done`). null: no
  *  Ski there for that list. */
-type There = { area: string; tops: { ll: LL; on?: JourneyOptions | null; from?: Map<string, { s: number; ski: number }>; stayS?: number }[]; done?: boolean };
+type There = { area: string; tops: { ll: LL; on?: JourneyOptions | null; from?: Map<string, { s: number; ski: number; on?: JourneyOptions }>; stayS?: number; dropped?: boolean }[]; done?: boolean };
 let theres = new WeakMap<JourneyOptions, There | null>();
 /** Where the ski router walks to within REACH_M: a run's point or a lift's end. */
 const onSlopes = (a: SkiArea, ll: LL) =>
@@ -944,8 +948,13 @@ function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number)
       x.from = new Map();
       for (const [k, pos] of quays) {
         if (gone()) return;
+        // (a stop away from the via the top station's journeys went without: tapped, its journeys go through it; so
+        // timed, viaPastStop(): the walks to the via and back and its stay in their arrival, rideEnd())
+        const thru = viaPastStop(journey.via, !!x.dropped, pos) ? await KanteJourney.plans(origin.ll, { lngLat: pos }, query, undefined, journey.via).catch(() => null) : undefined;
+        if (gone()) return;
+        if (thru === null) continue;
         const s = skiFrom(area, pos, dest.lngLat, prefs.kmh, w);
-        if (s != null) x.from.set(k, { s: skiS(s, THERE_BUFFER_S), ski: s });
+        if (s != null) x.from.set(k, { s: skiS(s, THERE_BUFFER_S), ski: s, ...(thru ? { on: thru } : {}) });
         await pause();
       }
       x.on = x.from.size ? on : null;
@@ -954,6 +963,7 @@ function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number)
     await Promise.all(t.tops.map((x) => {
       const v = viaToTop(journey.via, x.ll);
       x.stayS = v.stayS;
+      x.dropped = !!journey.via && !v.via;
       return KanteJourney.plans(origin.ll, { lngLat: x.ll }, query, undefined, v.via).catch(() => null).then((on) => fromStops(x, on));
     }));
     if (gone()) return;
@@ -981,8 +991,8 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
     // a journey that rides to the station: its last ride gets off at a stop timed from (within REACH_M of it),
     // the first there by each stop, with the time on skis from that stop
     for (const [k, f] of x.on && x.from ? x.from : []) {
-      const got = firstIn(x.on!, at, (c) => { const q = lastStop(c)?.quay; return !!q && quayKey(q) === k; });
-      const arr = got && rideEnd(got.c) + (f.s + (x.stayS || 0)) * 1000;
+      const got = f.on ? firstIn(f.on, at) : firstIn(x.on!, at, (c) => { const q = lastStop(c)?.quay; return !!q && quayKey(q) === k; });
+      const arr = got && rideEnd(got.c) + (f.s + (f.on ? 0 : x.stayS || 0)) * 1000;
       if (got && arr && (!best || arr < best.arr)) best = { c: got.c, ski: f.ski, arr };
     }
   }
@@ -1146,7 +1156,10 @@ function position(ll: LL) {
 /** The map over the whole screen: dragged and pinched (or arrow keys, + and −, the wheel), you a dot on it. */
 function openMap(a: AreaInfo, m: PisteMap) {
   const dialog = mapDialog = mk('dialog', 'ski-map');
-  dialog.setAttribute('aria-label', `Piste map, ${a.n}`);
+  // named by its heading, the area's name as written (an aria-label goes to the page's translation)
+  const name = h('h2', 'sr-only', 'Piste map', ', ', nameSpan(a.n));
+  name.id = 'skiMapName';
+  dialog.setAttribute('aria-labelledby', name.id);
   const view = mk('div', 'ski-map-view');
   view.tabIndex = 0;
   view.setAttribute('role', 'group');
@@ -1155,7 +1168,7 @@ function openMap(a: AreaInfo, m: PisteMap) {
   pic.style.width = m.w + 'px';
   pic.style.height = m.h + 'px';
   const img = mk('img');
-  img.alt = `The piste map of ${a.n}, from its lift company`;
+  img.alt = 'The piste map, from its lift company';
   img.width = m.w;
   img.height = m.h;
   img.draggable = false;
@@ -1172,7 +1185,7 @@ function openMap(a: AreaInfo, m: PisteMap) {
   close.addEventListener('click', () => dialog.close());
   pic.append(img, dot);
   view.append(pic);
-  dialog.append(view, close, note);
+  dialog.append(name, view, close, note);
 
   let state: 'loading' | 'ok' | 'failed' = 'loading';
   const place = () => {

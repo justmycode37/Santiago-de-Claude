@@ -8,7 +8,7 @@
 //   node tools/test_ski.mts
 import fs from 'node:fs';
 import { areasAt, skiRoute, skiRouteOptions, skiStations, skiTimes, distM, downAt, valleyStop, viaOnLifts, DEFAULT_PREFS, REACH_M, JOIN_M, type SkiArea, type LngLat } from '../src/extensions/ski/route.ts';
-import { loadedThere, pickArea, startOn, triedIn, viaToTop } from '../src/extensions/mtb/plan.ts';
+import { loadedThere, pickArea, startOn, triedIn, viaPastStop, viaToTop } from '../src/extensions/mtb/plan.ts';
 import { trackFix, addStretch, tally, measuredKmh, sanitize, MAX_DAYS, type History, type Tracker } from '../src/extensions/ski/track.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
@@ -244,6 +244,11 @@ const pin = { title: 'Dropped pin', lngLat: [8.0001, 46.0178] as LngLat, stayS: 
 check(JSON.stringify(viaToTop(pin, top)) === '{"via":null,"stayS":900}', 'a via at the top station: planned there without it, its stay added');
 check(viaToTop({ ...pin, lngLat: [8.01, 46.0178] }, top).via?.stayS === 900 && viaToTop({ ...pin, lngLat: [8.01, 46.0178] }, top).stayS === 0
   && viaToTop(null, top).via === null, 'a via elsewhere, or none: as the list\'s journeys go');
+// the platform the journeys get off at, 100 m below the top: tapped, Ski there plans to it through that via (it is not
+// at the platform), so the row times that stop by journeys through it; a via at the platform itself is set aside there
+const platform: LngLat = [8, 46.0178 - 100 / 111_195];
+check(viaPastStop(pin, true, platform) && !viaPastStop(pin, true, [8.0001, 46.01785]), 'a via dropped at the top: through it to a platform 100 m away, not to one at the via');
+check(!viaPastStop(pin, false, platform) && !viaPastStop(null, true, platform), 'a via the top station\'s journeys went through, or none: the platform as those journeys reach it');
 
 console.log('the piste maps');
 // a map that is a plain affine picture of the ground, then the same with one point drawn 40 px off

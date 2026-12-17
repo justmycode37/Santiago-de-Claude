@@ -268,7 +268,11 @@ fake('journey-copy.ts', { copyFor: () => null, planChanged: nothing });
 fake('vehicle-follow.ts', { followsRide: () => false, stopFollowing: nothing, toggleRide: nothing, vehicleFollowing: () => false });
 fake('follow-cam.ts', { followCamOn: () => false });
 fake('saved-journeys-ui.ts', { refreshSave: nothing, saveButton: () => null });
-fake('leeway.ts', { ladderBlock: () => null, ladderOf: () => [], laddersAround: () => ({ before: null, after: null }), ownStops: (s: { stops: unknown[] }) => [0, s.stops.length - 1], rideWays: () => null });
+// (leeway.ts: stubbed, until section 9 draws its ladder and other ways with the real one, put in `lw`)
+const LW: Record<string, (...a: never[]) => unknown> = { ladderBlock: () => null, ladderOf: () => [], laddersAround: () => ({ before: null, after: null }),
+  ownStops: (s: { stops: unknown[] }) => [0, s.stops.length - 1], rideWays: () => null };
+let lw = LW;
+fake('leeway.ts', Object.fromEntries(Object.keys(LW).map((k) => [k, (...a: never[]) => lw[k](...a)])));
 fake('trip-reminders.ts', { leaveSet: () => false, offerLeave: () => false, toggleLeave: async () => null, syncLeave: nothing, syncOngoing: nothing, cancelReminders: nothing });
 fake('../alight-buzz.ts', { buzzAtStop: nothing });
 fake('../pricing-history.ts', { PRICING_HISTORY: { onChange: nothing } });
@@ -292,7 +296,7 @@ const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: obje
 const JS: { buildSteps(conn: object, destTitle: string): { type: string; via?: string }[]; applyLiveTimes(steps: object[]): void } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
 const TR: { trackJourney(): void } = await load('tracking.ts');
-const SH: { openDirs: Set<number> } = await load('sheet.ts');
+const SH: { openDirs: Set<number>; openWays: Set<string> } = await load('sheet.ts');
 const SC: { renderSheet(): void; renderHead(force?: boolean): void; walkDirections(st: object): { text: string; name?: string }[]; findOnboard(): Promise<void>;
   pickOnboard(p: object): Promise<void>; onboardState(): { kind: string; picks?: object[] } } = await load('sheet-content.ts');
 const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
@@ -340,12 +344,17 @@ const shown = (sel: string) => journeyEl.querySelectorAll(sel).map((e) => e.text
 /** The requests that hold a word of a name. */
 const leaks = () => [...new Set(asked.filter((q) => NAME_WORDS.some((w) => q.toLowerCase().includes(w))))];
 /** The stops' names made up for sections 5 on (none of their words in the app's own text), and a check that no request
- *  holds a word of one. */
+ *  holds a word of one, nor an aria-label or title in the page (those go to the translation). */
 const STOP = 'Zqxhalt Eckweg', names = [STOP];
+let checked = 0; // (the requests checked so far: a failure is said where it was asked)
 const noStop = (what: string) => {
   const words = names.flatMap((n) => n.toLowerCase().split(/[\s,]+/).filter((w) => /^zqx/.test(w)));
-  const got = [...new Set(asked.filter((q) => words.some((w) => q.toLowerCase().includes(w))))];
+  const has = (s: string) => words.some((w) => s.toLowerCase().includes(w));
+  const got = [...new Set(asked.slice(checked).filter(has))];
+  checked = asked.length;
   check(!got.length, `${what}: no stop's name in a translation request${got.length ? ` (asked: ${got.map((q) => JSON.stringify(q)).join(', ')})` : ''}`);
+  const attrs = body.querySelectorAll('[aria-label],[title]').flatMap((e) => [e.getAttribute('aria-label') || '', e.getAttribute('title') || '']).filter(has);
+  check(!attrs.length, `${what}: no stop's name in an aria-label or title${attrs.length ? ` (${attrs.map((a) => JSON.stringify(a)).join(', ')})` : ''}`);
 };
 const none = (what: string) => check(!leaks().length, `${what}: no name in a translation request${leaks().length ? ` (asked: ${leaks().map((q) => JSON.stringify(q)).join(', ')})` : ''}`);
 
@@ -440,9 +449,9 @@ console.log('6. the onward ride from the via leaving before you can get there: t
 
 console.log('7. a journey from on board: the vehicles to pick from, the ride you are on, and where to get off');
 {
-  // the bus 10 found near you: it was at SINCE, OFF next (where the journey from on board gets off, and walks on)
-  const SINCE = 'Zqxseit Platz', OFF = 'Zqxaus Halt';
-  names.push(SINCE, OFF);
+  // the bus 10 found near you, to HEAD: it was at SINCE, OFF next (where the journey from on board gets off, and walks on)
+  const SINCE = 'Zqxseit Platz', OFF = 'Zqxaus Halt', HEAD = 'Zqxrichtung Nord';
+  names.push(SINCE, OFF, HEAD);
   const t = Math.floor(clock / 1000) + 30;
   clock = t * 1000;
   LOC.onPosition({ coords: { longitude: Q[0], latitude: Q[1], accuracy: 10 }, timestamp: clock });
@@ -450,16 +459,17 @@ console.log('7. a journey from on board: the vehicles to pick from, the ride you
   const qS = quay('s', Q, SINCE), qO = quay('o', R0, OFF);
   const line = { name: '10', category: 'B', mode: Mode.BUS, operator: 'BERNMOBIL' };
   const call1 = { seq: 1, quay: qS, dep: t - 60, aimedDep: t - 60, live: true }, call2 = { seq: 2, quay: qO, arr: t + 40, aimedArr: t + 40, live: true };
-  const trip = create(TripSchema, { tripId: 'b10', serviceDate: '2026-11-24', line, headsign: 'x', calls: [call1, call2], live: LiveState.PREDICTED });
+  const trip = create(TripSchema, { tripId: 'b10', serviceDate: '2026-11-24', line, headsign: HEAD, calls: [call1, call2], live: LiveState.PREDICTED });
   near = { trips: [{ trip, at: clock }], missing: false };
   ranking = { ranked: [{ cand: { key: 'b10' }, match: { lastSeq: 1, nextSeq: 2 }, distM: 40, track: true, turn: null, toward: true }], pace: 'ride' };
   await SC.findOnboard();
   await settle();
   const pick = shown('.ob-next').join(' | ');
   check(pick.includes(`${tr('Next:')} ${OFF}`), `the vehicle to pick says its next stop (${pick})`);
+  check(shown('.ob-head').includes(HEAD), `and where it goes (${shown('.ob-head').join(' | ')})`);
   noStop('picked from');
   planned = create(PlanResponseSchema, { journeys: [{ id: 'j2', dep: t - 60, arr: t + 60, durationS: 120, transfers: 0, walkS: 20, walkM: 20, legs: [
-    create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, { tripId: 'b10', serviceDate: '2026-11-24', line, headsign: 'x',
+    create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, { tripId: 'b10', serviceDate: '2026-11-24', line, headsign: HEAD,
       from: call1, intermediate: [], to: call2, geometry: '', live: LiveState.PREDICTED }) } }),
     walkLeg(WalkKind.EGRESS, [R0, PIN], { name: OFF, pos: coord(R0), quay: qO }, { name: DEST, pos: coord(PIN) }, t + 40, 20),
   ] }] } as MessageInitShape<typeof PlanResponseSchema>);
@@ -493,6 +503,76 @@ console.log('8. a shared journey while it is planned: the sender\'s description 
   const sum = shown('.shared-summary').join(' | ');
   check(sum.includes(A) && sum.includes(B) && sum.includes(SUB), `its description and the address shown (${sum})`);
   noStop('shared');
+}
+
+console.log('9. a change on a shared stretch (a ladder), the other ways under a ride, its Follow button, staying on board into another line');
+{
+  lw = await load('leeway.ts?real'); // (the real one: another URL than the one stubbed)
+  // the bus 10 (to HA) through S1–S4; the bus 20 (to HB) behind it on that stretch, boarded at S4 as planned (at S2 and at
+  // GLEIS, by S3, it would do too; at S1 it leaves first), and going on at TURN as the bus 21 (to HB2) to END. Other ways
+  // to do the bus 10: the bus 11 from WB to WA, or staying on the ride before to WS
+  const [HA, HB, HB2, H11, S0, S1, S2, S3, S4, GLEIS, TURN, END, WB, WA, WS] = ['Zqxende Ost', 'Zqxweit Dorf', 'Zqxfern Tal', 'Zqxquer Weg', 'Zqxanfang',
+    'Zqxnull Platz', 'Zqxeins Platz', 'Zqxzwei Platz', 'Zqxdrei Platz', 'Zqxzwei Gleis', 'Zqxwende Platz', 'Zqxletzt Halt', 'Zqxneben Platz', 'Zqxziel Platz', 'Zqxbleib Platz'];
+  names.push(HA, HB, HB2, H11, S0, S1, S2, S3, S4, GLEIS, TURN, END, WB, WA, WS);
+  const t = Math.floor(clock / 1000) + 600;
+  const call = (seq: number, name: string, s: number) => ({ seq, quay: quay(name, Q, name), arr: t + s, aimedArr: t + s, dep: t + s, aimedDep: t + s, live: true });
+  const bus = (name: string) => ({ name, category: 'B', mode: Mode.BUS, operator: 'BERNMOBIL' });
+  const a = [call(1, S0, 0), call(2, S1, 120), call(3, S2, 240), call(4, S3, 360), call(5, S4, 480)];
+  const b = [call(11, S1, 100), call(12, S2, 300), call(13, GLEIS, 460), call(14, S4, 600), call(15, TURN, 700)];
+  const ride = (tripId: string, line: string, headsign: string, calls: ReturnType<typeof call>[], more: object = {}) => create(LegSchema, { kind: { case: 'ride',
+    value: create(RideLegSchema, { tripId, serviceDate: '2026-11-24', line: bus(line), headsign, from: calls[0], intermediate: calls.slice(1, -1), to: calls[calls.length - 1],
+      geometry: '', live: LiveState.PREDICTED, ...more }) } });
+  planned = create(PlanResponseSchema, { journeys: [{ id: 'j3', dep: t, arr: t + 800, durationS: 800, transfers: 1, walkS: 0, walkM: 0, legs: [
+    ride('a10', '10', HA, a, {
+      changeStops: [{ alight: a[1], board: b[0], walkS: 0, spareS: -60 }, { alight: a[2], board: b[1], walkS: 0, spareS: 60 },
+        { alight: a[3], board: b[2], walkS: 60, spareS: 40 }, { alight: a[4], board: b[3], walkS: 0, spareS: 120, planned: true }],
+      otherWays: [{ way: { case: 'ride', value: { line: bus('11'), headsign: H11, tripId: 'a11', serviceDate: '2026-11-24', board: call(1, WB, 30), alight: call(3, WA, 400) } },
+        walkS: 120, dep: t + 30, arr: t + 400 },
+      { way: { case: 'stay', value: { line: bus('9'), headsign: HA, tripId: 'a9', serviceDate: '2026-11-24', alight: call(9, WS, 300) } }, walkS: 300, dep: t + 300, arr: t + 500 }] }),
+    ride('b20', '20', HB, b.slice(3)),
+    ride('b21', '21', HB2, [call(1, TURN, 700), call(2, END, 800)], { stayOnBoard: true }),
+  ] }] } as MessageInitShape<typeof PlanResponseSchema>);
+  Object.assign(S.journey, { shared: null, via: null, dest: { title: DEST, lngLat: PIN } });
+  const o = await J.plans(O, { lngLat: PIN });
+  const st = JS.buildSteps(o!.best, DEST);
+  Object.assign(S.journey, { conn: o!.best, steps: st, list: false });
+  S.tracking.track = null;
+  const r = st.findIndex((s) => s.type === 'ride'), c = st.findIndex((s) => s.type === 'change');
+  check(st.map((s) => s.type).join() === 'ride,change,ride,arrive', `two rides and a change (${st.map((s) => s.type).join()})`);
+  SH.openWays.add(`w${r}`); // (the other ways opened)
+  SC.renderSheet();
+  await settle();
+  // the ladder folded (it works at three): the planned stop, and the others in one row
+  check(shown('.lad-head').some((x) => x.includes(HB)), `the change says where the bus 20 goes (${shown('.lad-head').join(' | ')})`);
+  check(shown('.lad-name').join() === S4, `the planned stop (${shown('.lad-name').join(' | ')})`);
+  check(shown('.lad-row.fold').some((x) => x.includes(`${S2}, ${S3}`)), `"Also at" the others (${shown('.lad-row.fold').join(' | ')})`);
+  check(shown('.lad-row.tail').some((x) => x.includes(HA)), `where the bus 10 goes on to (${shown('.lad-row.tail').join(' | ')})`);
+  noStop('ladder, folded');
+  // the other ways under the bus 10
+  check(shown('.way-meta').some((x) => x.includes(`${WB} → ${WA}`)), `the bus 11, from where to where (${shown('.way-meta').join(' | ')})`);
+  check(shown('.way-head').some((x) => x.includes(WS)), `staying on to where (${shown('.way-head').join(' | ')})`);
+  noStop('other ways');
+  // the Follow button: said from what is drawn ("Follow" [Bus 10] "to" HA "on the map"), the name as written
+  const spoken = (n: FNode): string => (n instanceof FEl ? (n.getAttribute('aria-hidden') === 'true' ? '' : n.getAttribute('aria-label') ?? n.childNodes.map(spoken).join('')) : n.textContent);
+  const fb = journeyEl.querySelector('.ride-line.follow'), said = fb ? spoken(fb) : '';
+  check(!!fb && !fb.hasAttribute('aria-label') && said.indexOf('Bus 10') > 0 && said.indexOf(HA) > said.indexOf('Bus 10') + 7 && !said.trim().endsWith(HA),
+    `the Follow button says the line and where it goes, in no aria-label (${said})`);
+  noStop('follow');
+  // staying on board as the bus 21
+  check(shown('.tl-row.turn .stay-at').some((x) => x.includes(TURN)), `"Stay on board at" the stop (${shown('.tl-row.turn .stay-at').join(' | ')})`);
+  // (drawn with the ladder above, so its noStop() could miss it: the stop's own node, and every request so far)
+  const turnWords = TURN.toLowerCase().split(' ');
+  check(journeyEl.querySelectorAll('.tl-row.turn .stay-at [translate="no"]').some((e) => e.textContent === TURN)
+    && !asked.some((q) => turnWords.some((w) => q.toLowerCase().includes(w))), 'the stop stayed on board at: as written, never asked of Google');
+  noStop('stayed on board');
+  // the ladder opened: every shared stop
+  SH.openWays.add(`c${c}`);
+  SC.renderSheet();
+  await settle();
+  check([S2, S3, S4].every((x) => shown('.lad-name').includes(x)), `the stops where it works (${shown('.lad-name').join(' | ')})`);
+  check(shown('.lad-only').includes(S1), `the one where it does not (${shown('.lad-only').join(' | ')})`);
+  check(shown('.lad-meta').some((x) => x.includes(GLEIS)), `boarding at another stop: "from" it (${shown('.lad-meta').join(' | ')})`);
+  noStop('ladder, opened');
 }
 
 console.log(`${passed} passed, ${failed} failed`);

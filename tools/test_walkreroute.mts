@@ -360,6 +360,16 @@ console.log('7. a change rerouted: the time to spare from the new way; a delay i
   check(JSON.stringify(ch.walked) === walkedBefore && !!ch.reroute && G.lengthKm([end[end.length - 1], J2]) < 0.001, 'the part walked as it was, the way on to the new stop');
   // on the bus from there: a delay of it later does not move when you got to the change's end
   for (const [e, n] of [[150, 60], [300, 60], [300, 40]]) await fix(e, n, t += 60);
+  // a stay of 15 min asked at the station walked to (the via st:j: after the change's walk), GPS within 30 m of it from
+  // the fix 20 m short of it on: it counts from getting there, not from getting off the bus before (arr), nor from now
+  // (the eta, which follows each fix there)
+  const thereAt = (ch as { reroute?: { thereAt?: number } }).reroute?.thereAt;
+  S.journey.via = { title: 'J', lngLat: J2, kanteId: 'st:j', stayS: 900 };
+  await fix(300, 41, t += 240);
+  const stayed = JS.spareOf(ch).s;
+  check(thereAt != null && thereAt > (t - 300) * 1000 && thereAt < (t - 240) * 1000 && (ch as { reroute?: { thereAt?: number } }).reroute?.thereAt === thereAt && Math.round(stayed) === Math.round((depNow - thereAt - 900000) / 1000),
+    `at the via station walked to: the stay from getting there (${stayed.toFixed(0)} s to spare, ${thereAt == null ? 'not there' : (t * 1000 - thereAt) / 1000 + ' s there'})`);
+  S.journey.via = null;
   const eta = ch.reroute!.eta;
   clock = depNow + 20000;
   await fix(300, 10, depNow / 1000 + 20);
@@ -685,6 +695,12 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   const direct = [{ type: 'ride', s: a1, path: [] }, { type: 'walk', via: 'to', from: a1, walkS: 120, min: 2 }, { type: 'ride', s: a2, path: [] }, { type: 'arrive' }] as unknown as Foot[];
   JS.applyLiveTimes(direct);
   check(JS.viaSpareOf(direct, 1)?.s === 180 && JS.viaSpareOf(direct, 1)?.level === 'ok', `ride on from the place itself: 3 min to spare (${JS.viaSpareOf(direct, 1)?.s})`);
+  // rerouted, GPS at the place since 10:13 (the eta following each fix there, 10:16): the stay from 10:13, 4 min to spare
+  Object.assign(direct[1], { reroute: { eta: T + 16 * MIN, sPerM: 1, thereAt: T + 13 * MIN } });
+  JS.applyLiveTimes(direct);
+  check(JS.viaSpareOf(direct, 1)?.s === 120, `rerouted, at the place since 10:13: the stay from then (${JS.viaSpareOf(direct, 1)?.s})`);
+  delete (direct[1] as { reroute?: object }).reroute;
+  JS.applyLiveTimes(direct);
   a1.to.arr += 5 * 60; // there at 10:15 (+2 walk, +5 stay: 10:22) for the 10:20
   JS.applyLiveTimes(direct);
   check(JS.viaSpareOf(direct, 1)?.level === 'missed' && JS.viaSpareOf(direct, 1)?.s === -120, `5 min late: missed (${JS.viaSpareOf(direct, 1)?.s})`);

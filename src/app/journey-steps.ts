@@ -98,8 +98,9 @@ interface JourneyFootStep extends JourneyStepBase {
    *  routes it again; `lines` is then the way from there on. Drawn as walked; counted in the step's length. */
   walked?: WalkedPiece[];
   /** …and when you get to the walk's end, at the engine's pace for the way left (eta, ms; worked out again with each
-   *  fix: s a metre of it), which the walk's end, the time to spare at a change and the arrival go by. */
-  reroute?: { eta: number; sPerM: number };
+   *  fix: s a metre of it), which the walk's end, the time to spare at a change and the arrival go by. `thereAt`: GPS
+   *  has you at its end (within 30 m), since then (eta goes on with each fix there): endAt(). */
+  reroute?: { eta: number; sPerM: number; thereAt?: number };
 }
 /** A piece of a walk already walked; guess: drawn dashed (a guessed stretch, or the bit off the planned way). */
 export interface WalkedPiece { coords: LngLat[]; guess: boolean }
@@ -300,15 +301,21 @@ export function viaArrival(steps: JourneyStep[], station: string | undefined, st
   const v = viaStep(steps, station), st = v && steps[v.i];
   if (!v || !st) return null;
   const done = (i: number, t: number | null | undefined, end = true) => (t != null ? { i, t, end } : null);
-  if (v.walk === 'to') return done(v.i, st.t1);
-  if (v.walk) return v.i > 0 ? done(v.i - 1, steps[v.i - 1].t1) : st.t0 != null ? done(v.i, st.t0 - stayS * 1000, false) : null;
-  if (st.type === 'change') return st.prev.to?.quay?.stationId === station || !st.walkMin ? done(v.i, st.t0, false) : done(v.i, st.t1);
+  if (v.walk === 'to') return done(v.i, endAt(st));
+  if (v.walk) return v.i > 0 ? done(v.i - 1, endAt(steps[v.i - 1])) : st.t0 != null ? done(v.i, st.t0 - stayS * 1000, false) : null;
+  if (st.type === 'change') return station && viaOnGettingOff(st, station) ? done(v.i, st.t0, false) : done(v.i, endAt(st));
   if (st.type !== 'ride') return null;
   if (v.k === st.s.stops.length - 1) return done(v.i, st.t1);
   const before = steps[v.i - 1];
   if (v.k !== 0) return null;
-  return before && before.type === 'walk' ? done(v.i - 1, before.t1) : v.i === 0 && st.t0 != null ? done(v.i, st.t0 - stayS * 1000, false) : null;
+  return before && before.type === 'walk' ? done(v.i - 1, endAt(before)) : v.i === 0 && st.t0 != null ? done(v.i, st.t0 - stayS * 1000, false) : null;
 }
+/** When you get to a step's end (its t1), or got there: on a rerouted walk GPS has at its end, when it first did (its
+ *  eta goes on with each fix there: a via's stay there counts from getting there, not from now). */
+const endAt = (st: JourneyStep) => st.reroute?.thereAt ?? st.t1;
+/** Whether a change at the via station is there from getting off (the stay before its walk), else once its walk into
+ *  the station ends (the stay after it). */
+const viaOnGettingOff = (st: JourneyChangeStep, station: string) => st.prev.to?.quay?.stationId === station || !st.walkMin;
 /** Whether `p` (where GPS has you on the trip) is at the via, got to in `a` (viaArrival()): past the step that takes you
  *  there, or on it with a sign you are there: `near` it, at that step's end (its last 30 m), or there from its
  *  start on (getting off at the via station, a journey planned again there). Never by the time alone: the timetable
@@ -603,11 +610,14 @@ export function changeRoomS(st: JourneyChangeStep): number | null {
 export function spareOf(st: JourneyChangeStep) {
   // (at the via station the stay asked for is not to spare: the engine's change walk starts on getting off, the stay
   // is in the wait; rerouted, what is left of it from now)
-  const arr = liveMs(st.prev.to, 'arr')!, stayS = viaStayAt(st);
-  const wait = (liveMs(st.next.from, 'dep')! - arr) / 1000 - stayS;
-  // rerouted from where you are: from when you get there (its eta) to the departure
-  const s = st.reroute ? (liveMs(st.next.from, 'dep')! - st.reroute.eta - Math.max(0, arr + stayS * 1000 - nowMs())) / 1000
-    : wait - (st.walkS != null ? st.walkS : (st.walkMin || 0) * 60); // walkS: the engine's walk, to the second
+  const arr = liveMs(st.prev.to, 'arr')!, dep = liveMs(st.next.from, 'dep')!, stayS = viaStayAt(st);
+  const wait = (dep - arr) / 1000 - stayS;
+  // rerouted from where you are: from when you get there (its eta) to the departure; the stay before the walk what is
+  // left of it, the stay after it (a walk into the via station: viaArrival()) from getting there
+  const after = !!stayS && !viaOnGettingOff(st, journey.via!.kanteId!);
+  const s = !st.reroute ? wait - (st.walkS != null ? st.walkS : (st.walkMin || 0) * 60) // walkS: the engine's walk, to the second
+    : after ? (dep - endAt(st)! - stayS * 1000) / 1000
+    : (dep - st.reroute.eta - Math.max(0, arr + stayS * 1000 - nowMs())) / 1000;
   return spareFrom(s, !!st.walkEst);
 }
 /** The ride a via walk (steps[i]) leads on to: the walk on from the place to its ride, or the walk to the place when the
@@ -626,8 +636,9 @@ export function viaSpareOf(steps: readonly JourneyStep[], i: number) {
   if (st?.type !== 'walk' || dep == null) return null;
   const stayMs = (journey.via?.stayS || 0) * 1000;
   // (to the place: there when the walk ends, its eta rerouted, applyLiveTimes(); then the stay)
-  if (st.via === 'to') return st.t1 == null ? null : spareFrom((dep - (st.t1 + stayMs)) / 1000, !!st.walkEst);
-  const there = steps[i - 1]?.t1;
+  const end = endAt(st);
+  if (st.via === 'to') return end == null ? null : spareFrom((dep - (end + stayMs)) / 1000, !!st.walkEst);
+  const there = steps[i - 1] && endAt(steps[i - 1]);
   if (there == null) return null;
   // (rerouted from where you are: from there once what is left of the stay is over, as a change's)
   return spareFrom((dep - (st.reroute ? st.reroute.eta + Math.max(0, there + stayMs - nowMs()) : there + stayMs + footS(st) * 1000)) / 1000, !!st.walkEst);

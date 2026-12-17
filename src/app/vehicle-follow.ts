@@ -92,7 +92,7 @@ function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | 
   if (!t.ride) trackLayer.open(); // (a ride of the journey: it is the step on the map that Back leaves)
   cur = { ride: t.ride || null, step: t.step ?? -1, tripId: t.tripId, serviceDate: t.serviceDate, line: t.line, headsign: t.headsign, seq: t.seq };
   own = null;
-  shownText = '';
+  shownText = [];
   focusSent = '';
   resetCam();
   showPlaced(null, 0); // (another vehicle's, while this one is looked for)
@@ -235,21 +235,25 @@ function cardOf() {
   return cardEl;
 }
 const asSigned = (text: string) => { const s = h('span', null, text); s.translate = false; return s; };
-let shownText = '';
+/** What the card says of where it is: words, and stops' names as written ({ name }: never sent to the page's
+ *  translation, so in no title either). */
+type Said = (string | { name: string })[];
+const saidNodes = (t: Said) => t.map((p) => (typeof p === 'string' ? p : asSigned(p.name)));
+let shownText: Said = [];
 function renderCard() {
   const card = cardOf();
   if (cur) {
     const label = lineName(cur.line);
     const stop = kBtn('pill-btn small', `Stop following ${label}`, stopFollowing, 'End'); // not "Stop", the noun of a stop's boarding point in the translations
     card.replaceChildren(kBadge(cur.line, 'lg'),
-      h('div', 'fc-text', h('b', null, 'to ', asSigned(cur.headsign)), status(shownText || 'Looking for it…')), stop);
+      h('div', 'fc-text', h('b', null, 'to ', asSigned(cur.headsign)), status(shownText.length ? shownText : ['Looking for it…'])), stop);
   } else if (lineSess) {
     const vs = lineVehicles(), from = measureFrom();
     const pick = nearestVehicle(vs, from.at, from.you);
     const near = (v: Vehicle) => distKm(from.at, apiLL(v.point || v.from));
     const nearest = [...vs].sort((a, b) => near(a) - near(b)).slice(0, 3);
     const rows = nearest.map((v) =>
-      kBtn('fc-row', `Follow ${lineSess!.label} to ${v.headsign}`, () => followVehicle(v),
+      kBtn('fc-row', null, () => followVehicle(v), h('span', 'sr-only', `Follow ${lineSess!.label} `), // (the headsign in no aria-label)
         h('span', 'fc-row-to', 'to ', asSigned(v.headsign)), h('small', null, 'Next stop: ', asSigned(v.nextStop), ` · ${fmtDist(near(v) * 1000)}`)));
     card.replaceChildren(
       h('div', 'fc-top', kBadge(KANTE_LIVE.journeyLike(lineSess.group.line, lineSess.group.headsigns[0]), 'lg'),
@@ -275,17 +279,22 @@ function refreshLine() {
   if (cardEl && performance.now() - touchedAt > 2500 && !cardEl.contains(document.activeElement)) renderCard();
 }
 // How it is placed: read out when it changes (not the whole card)
-function status(text: string) {
-  const e = h('small', null, text);
+function status(text: Said) {
+  const e = h('small', null, saidNodes(text));
   e.setAttribute('role', 'status');
-  e.title = text; // one line on the card; all of it on hover
+  titled(e, text);
   return e;
 }
-function setText(text: string) {
-  if (text === shownText) return;
+// one line on the card; all of it on hover (not with a name in it: a title goes to the page's translation)
+function titled(e: HTMLElement, text: Said) {
+  if (text.every((p) => typeof p === 'string')) e.title = text.join('');
+  else e.removeAttribute('title');
+}
+function setText(text: Said) {
+  if (JSON.stringify(text) === JSON.stringify(shownText)) return;
   shownText = text;
-  const small = cardEl && cardEl.querySelector('.fc-text small');
-  if (small && cur) { small.textContent = text; (small as HTMLElement).title = text; }
+  const small = cardEl && cardEl.querySelector<HTMLElement>('.fc-text small');
+  if (small && cur) { small.replaceChildren(...saidNodes(text)); titled(small, text); }
 }
 // The middle of the free map (between the card or the top of the screen and the sheet), as an offset from the middle of
 // the whole map: an ease given padding would keep it on the map, and every move after it that gives none would be
@@ -317,7 +326,7 @@ function frame() {
     if (keyOf(leg) !== keyOf(cur)) {
       // (the vehicle goes on as another trip: its line and where it goes may change with it)
       const first = leg === cur.ride.legs[0];
-      cur.tripId = leg.tripId; cur.serviceDate = leg.serviceDate; own = null; shownText = ''; focusSent = '';
+      cur.tripId = leg.tripId; cur.serviceDate = leg.serviceDate; own = null; shownText = []; focusSent = '';
       cur.line = first ? cur.ride.line : KANTE_LIVE.journeyLike(leg.line, leg.headsign);
       cur.headsign = first ? cur.ride.headsign : leg.headsign;
       vehFocus(keyOf(cur));
@@ -334,7 +343,7 @@ function frame() {
     if (text) setText(liveWords(s.v, s.old));
     return;
   }
-  if (t - startedAt < GRACE_MS) { if (text) setText('Looking for it…'); return; }
+  if (t - startedAt < GRACE_MS) { if (text) setText(['Looking for it…']); return; }
   const w = elsewhere(now);
   // (the journey's vehicles are asked for around where it is said to be, too: it may be coming from far)
   const sendAt = w.at ? w.at.map((x) => x.toFixed(3)).join() : '';
@@ -370,14 +379,14 @@ function showPlaced(p: LngLat | null, t: number) {
   if (!placed._map) placed.addTo(map);
 }
 // How its drawn position is known, honestly (as the vehicle's card on the map says it)
-function liveWords(v: LiveVehicle, old: number) {
-  if (old) return !developerMode() ? `Live updates paused · Next stop: ${v.nextStop}` : `Not updated for ${Math.max(1, Math.round(old / 60000))} min: the live data is not coming through`;
-  const how = KANTE_LIVE.liveText(v.info, { basis: v.basis }, developerMode());
-  return [how.text, `Next stop: ${v.nextStop}`].filter(Boolean).join(' · ');
+function liveWords(v: LiveVehicle, old: number): Said {
+  if (old && developerMode()) return [`Not updated for ${Math.max(1, Math.round(old / 60000))} min: the live data is not coming through`];
+  const how = old ? 'Live updates paused' : KANTE_LIVE.liveText(v.info, { basis: v.basis }, developerMode()).text;
+  return [...(how ? [how, ' · '] : []), 'Next stop: ', { name: v.nextStop }];
 }
 const ll = (c: StopCall | undefined): LngLat | null => (c?.quay?.pos ? apiLL(c.quay.pos) : null);
 /** Where it is when the live layer does not draw it: a place to follow (ll), or places to show (fit), and what to say. */
-function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngLat | null; text: string } {
+function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngLat | null; text: Said } {
   const f = cur!, key = keyOf(f);
   // the freshest answer for its trip: the journey's (live-engine.ts) or the one asked here
   let ans: { trip: Trip; at: number } | null = null;
@@ -387,38 +396,39 @@ function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngL
   const board = f.ride && keyOf(f.ride.legs[0]) === key ? f.ride.from
     : f.seq != null && ans ? ans.trip.calls.find((c) => c.seq === f.seq) || null : null;
   const boardLL = ll(board || undefined);
-  const atBoard = board ? `; at ${stopName(board)} ${fmtTime(liveMs(board, 'dep'))}` : '';
+  const atBoard: Said = board ? ['; at ', { name: stopName(board) }, ` ${fmtTime(liveMs(board, 'dep'))}`] : [];
   if (ans) {
     const tr = ans.trip, pos = tr.position, age = now - ans.at;
-    if (tr.cancelled) return { fit: boardLL ? [boardLL] : [], text: 'Cancelled today' };
+    if (tr.cancelled) return { fit: boardLL ? [boardLL] : [], text: ['Cancelled today'] };
     // (an old answer says nothing about now: below)
-    if (pos && age >= 120000) return { fit: boardLL ? [boardLL] : [], text: !developerMode() ? `Live updates paused${atBoard}` : `No live position: the last answer is ${Math.round(age / 60000)} min old${atBoard}` };
+    if (pos && age >= 120000) return { fit: boardLL ? [boardLL] : [], text: [!developerMode() ? 'Live updates paused' : `No live position: the last answer is ${Math.round(age / 60000)} min old`, ...atBoard] };
     if (pos && pos.state === PositionState.BEFORE_START) {
       const first = tr.calls[0], dep = first ? KANTE_LIVE.liveDep(first) : null;
       // where you board is where it starts: said once ("…at Saas-Fee, Busterminal at 15:20", not again after it)
       const startsHere = !!first?.quay && !!board && first.quay.stationName === stopName(board);
       return { fit: [ll(first), boardLL].filter((x): x is LngLat => !!x), at: ll(first),
-        text: `Not on its way yet: due to start at ${first?.quay ? first.quay.stationName : 'its first stop'}${dep ? ' at ' + fmtTime(dep * 1000) : ''}${startsHere ? '' : atBoard}` };
+        text: [...(first?.quay ? ['Not on its way yet: due to start at ', { name: first.quay.stationName }] : ['Not on its way yet: due to start at its first stop']),
+          ...(dep ? [` at ${fmtTime(dep * 1000)}`] : []), ...(startsHere ? [] : atBoard)] };
     }
-    if (pos && pos.state === PositionState.ENDED) { const last = ll(tr.calls[tr.calls.length - 1]); return { fit: last ? [last] : [], text: 'This trip has ended' }; }
+    if (pos && pos.state === PositionState.ENDED) { const last = ll(tr.calls[tr.calls.length - 1]); return { fit: last ? [last] : [], text: ['This trip has ended'] }; }
     if (pos) {
       const p = KANTE_LIVE.advance(pos, tr.calls, engineNow()), here = tripPoint(tr, p);
       if (here) {
         const detail = developerMode();
         const how = KANTE_LIVE.liveText(KANTE_LIVE.liveInfoOf(tr), { basis: p!.basis }, detail);
         const text = detail ? `${how.text} · placed by its times, not seen on the live map` : how.text || 'Approximate position';
-        return { ll: here, at: tripPoint(tr, pos), text };
+        return { ll: here, at: tripPoint(tr, pos), text: [text] };
       }
     }
-    return { fit: boardLL ? [boardLL] : [], text: `No position for it in the live data${atBoard}` };
+    return { fit: boardLL ? [boardLL] : [], text: ['No position for it in the live data', ...atBoard] };
   }
   // no answer: why, and when it leaves your stop by the timetable
   const fail = own && own.key === key ? own.fail : null;
   const why = !KANTE.base || fail === 'off' ? (developerMode() ? 'Live data is switched off for this page' : 'Live updates unavailable') : fail === 'down' ? 'The live data isn’t answering'
     : fail === 'refused' ? 'No live data for this trip' : 'Looking for it…';
   const plan = board ? planMs(board, 'dep') : null;
-  if (why === 'Looking for it…') return { text: why }; // (the map stays where it is meanwhile)
-  return { fit: boardLL ? [boardLL] : [], text: board && plan ? `${why}; leaves ${stopName(board)} at ${fmtTime(plan)} by the timetable` : why };
+  if (why === 'Looking for it…') return { text: [why] }; // (the map stays where it is meanwhile)
+  return { fit: boardLL ? [boardLL] : [], text: board && plan ? [why, '; leaves ', { name: stopName(board) }, ` at ${fmtTime(plan)} by the timetable`] : [why] };
 }
 // Its trip asked of the engine while the live layer does not have it and the journey's answer is not fresh
 function ask(now: number) {

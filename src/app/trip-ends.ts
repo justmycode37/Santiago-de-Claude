@@ -50,7 +50,8 @@ const planOpen = () => document.body.classList.contains('plan-open');
 /** ↱'s name: what a tap on it does now. */
 export function tripLabel() {
   const to = placeView.directions && placeView.directions.to;
-  tripBtn.setAttribute('aria-label', planOpen() ? 'Swap start and destination' : to ? `Directions to ${to}` : 'Choose where the trip starts');
+  // (not the place's name: aria-labels go to the page's translation)
+  tripBtn.setAttribute('aria-label', planOpen() ? 'Swap start and destination' : to ? 'Directions to this place' : 'Choose where the trip starts');
 }
 export function setPlanOpen(on: boolean) {
   document.body.classList.toggle('plan-open', on);

@@ -23,7 +23,7 @@ import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
-import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
+import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, nameSpan, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, setDetent, sheetDetent, slashBreaks, type KIconName, type Quay } from './sheet.ts';
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
 import { copyFor, planChanged, type JourneyCopy } from './journey-copy.ts';
 import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, startJourney, tripKey, updatePillTimes } from './pill.ts';
@@ -488,7 +488,7 @@ function onboardCard(): HTMLElement | null {
     // their displays do), and "I'm walking": first when GPS says you walk
     const walk = walkRow();
     const rows = st.picks.map((p) => h('li', null, kBtn('ob-pick', null, () => pickOnboard(p), kBadge(lineOf(p.trip)),
-      h('span', 'ob-main', h('span', 'ob-head trunc', p.trip.headsign), h('small', 'ob-next', pickDetail(p))),
+      h('span', 'ob-main', h('span', 'ob-head trunc', nameSpan(p.trip.headsign)), h('small', 'ob-next', pickDetail(p))),
       kIcon('right', 16, 'ob-go'))));
     card.append(h('div', 'ob-q', h('b', null, st.picks.length ? 'Which one are you on?' : 'No vehicle found around you'),
       h('span', 'ob-acts', kBtn('ob-x', 'Look again', findOnboard, kIcon('refresh', 16)), kBtn('ob-x', 'Close', resetOnboard, kIcon('close', 16)))),
@@ -833,8 +833,9 @@ function walkExtras(st: JourneyWalkStep | JourneyChangeStep, i: number): HTMLEle
 // A change whose two rides share a stretch: the ladder (leeway.ts), headed by the change's own button
 function ladder(st: JourneyChangeStep, i: number) {
   const n = st.next;
-  const head = kBtn('walk-sum', `Change to ${MODE_NAME[modeOf(n.line.category)] || ''} ${lineLabel(n.line)} to ${n.headsign}. Show on map`, () => goToStep(i),
-    h('strong', 'lad-head', 'Change to ', kBadge(n.line), h('span', 'lad-to', '→ ', nameSpan(n.headsign))));
+  // (where it goes, as written: in no aria-label, which goes to the page's translation; the badge says the line)
+  const head = kBtn('walk-sum', null, () => goToStep(i),
+    h('strong', 'lad-head', 'Change to ', kBadge(n.line), h('span', 'lad-to', kSeen('→ '), kSaid(' to '), nameSpan(n.headsign))), kSaid('. Show on map'));
   head.dataset.step = String(i);
   // what is on the planned change's walk, and what the engine says about it (as walkBlock()); a tight or missed
   // change gets its own line, under the planned stop's row
@@ -979,17 +980,6 @@ function standCard(st: JourneyRideStep, i: number) {
   card.dataset.step = String(i);
   return card;
 }
-// A stop's or a place's name inside a sentence: as written on the signs (the translator leaves it alone)
-// A place name that may break after each "/" (Bahnhofplatz/<wbr>HB): a narrow column breaks it there, not inside
-// a word (the columns' overflow-wrap: anywhere breaks a word only when nothing else fits)
-function slashBreaks(name: string): (Node | string)[] {
-  return name.split(/(?<=\/)(?=.)/).flatMap((part, k) => (k ? [document.createElement('wbr'), part] : [part]));
-}
-function nameSpan(name: string) {
-  const e = h('span', null, slashBreaks(name));
-  e.setAttribute('translate', 'no');
-  return e;
-}
 // A journey opened again that could not be planned (no connection, after Android started the app again or a reload):
 // the copy kept of it as it was last seen (journey-copy.ts), until it is planned again
 function copyCard(c: JourneyCopy) {
@@ -1012,11 +1002,14 @@ function liveTag(st: JourneyRideStep) {
 // The line and where it goes: a tap follows its vehicle on the map (vehicle-follow.ts), a second tap stops
 function rideLine(st: JourneyRideStep, i: number) {
   const j = st.s.line, on = followsRide(st.s);
-  const mode = modeOf(j.category), label = `${mode === 'train' ? '' : (MODE_NAME[mode] || 'Bus') + ' '}${lineLabel(j)} to ${st.s.headsign}`;
   const head = h('span', 'ride-head', slashBreaks(st.s.headsign));
   head.setAttribute('translate', 'no');
-  const b = kBtn('ride-line follow' + (on ? ' on' : ''), `Follow ${label} on the map`, () => toggleRide(i),
-    kBadge(j, 'lg'), kIcon('go', 14), head, h('span', 'follow-cue', on ? 'Following' : 'Follow'));
+  // "Follow Bus 10 to <where it goes> on the map", said from what is drawn (the badge says the line), the name as
+  // written: in no aria-label, which goes to the page's translation (pressed or not: aria-pressed)
+  const cue = h('span', 'follow-cue', on ? 'Following' : 'Follow');
+  cue.setAttribute('aria-hidden', 'true');
+  const b = kBtn('ride-line follow' + (on ? ' on' : ''), null, () => toggleRide(i),
+    kSaid('Follow '), kBadge(j, 'lg'), kIcon('go', 14), kSaid(' to '), head, kSaid(' on the map'), cue);
   b.setAttribute('aria-pressed', String(on));
   b.dataset.followStep = String(i);
   return b;
@@ -1100,7 +1093,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
     li.append(lineVars(h('div', 'tl-row turn',
       callTime(list[t.k], 'arr', true),
       lineVars(h('span', 'tl-rail ride turn', h('i', 'tl-stay', kIcon('stay', 15))), lineAt(t.k - 1)),
-      h('span', 'tl-name', h('strong', 'stay-head', 'Stay on board'), h('span', 'stay-at', 'at ', h('b', null, slashBreaks(stopName(list[t.k])))))), t.line));
+      h('span', 'tl-name', h('strong', 'stay-head', 'Stay on board'), h('span', 'stay-at', 'at ', h('b', null, nameSpan(stopName(list[t.k])))))), t.line));
     const head = h('span', 'ride-head', slashBreaks(t.to));
     head.setAttribute('translate', 'no');
     li.append(lineVars(h('div', 'tl-row', h('span', 'tl-time'), h('span', 'tl-rail ride'),
