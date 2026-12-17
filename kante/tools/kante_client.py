@@ -1,37 +1,31 @@
 """gRPC-Web client for Kante (kante/proto/kante/v1/engine.proto). Needs stdlib + google.protobuf."""
 import re, struct, sys, urllib.error, urllib.request
 from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).resolve().parent / "pb"))
 from google.protobuf import json_format  # noqa: E402
 from kante.v1 import engine_pb2 as pb  # noqa: E402
 
-__all__ = ["Engine", "KanteError", "pb", "coord", "latlon", "decode_path", "encode_path", "HOP_PRECISION", "word", "to_json",
-           "as_dict", "message", "lonlat", "flat_walk"]
-
+__all__ = ["Engine", "KanteError", "pb", "coord", "latlon", "decode_path", "encode_path",
+           "HOP_PRECISION", "word", "to_json", "as_dict", "message", "lonlat", "flat_walk"]
 AGENT = "santiago-de-claude-tools/1.0"
 SERVICE = pb.DESCRIPTOR.services_by_name["Engine"]
-CODES = ["OK", "CANCELLED", "UNKNOWN", "INVALID_ARGUMENT", "DEADLINE_EXCEEDED", "NOT_FOUND", "ALREADY_EXISTS",
-         "PERMISSION_DENIED", "RESOURCE_EXHAUSTED", "FAILED_PRECONDITION", "ABORTED", "OUT_OF_RANGE", "UNIMPLEMENTED",
-         "INTERNAL", "UNAVAILABLE", "DATA_LOSS", "UNAUTHENTICATED"]
+CODES = ["OK", "CANCELLED", "UNKNOWN", "INVALID_ARGUMENT", "DEADLINE_EXCEEDED", "NOT_FOUND",
+         "ALREADY_EXISTS", "PERMISSION_DENIED", "RESOURCE_EXHAUSTED", "FAILED_PRECONDITION",
+         "ABORTED", "OUT_OF_RANGE", "UNIMPLEMENTED", "INTERNAL", "UNAVAILABLE", "DATA_LOSS", "UNAUTHENTICATED"]
 HOP_PRECISION = 5
 PATHS = {"Trip": {"geometry": 7, "path": 7}, "RideLeg": {"geometry": 7, "path": 7}, "Walk": {"geometry": 7}, "HopWay": {"path": HOP_PRECISION}}
 OLD_WORDS = {("Mode", "ON_DEMAND"): "ondemand", ("DoorKind", "ADDRESS"): "addr"}
-
 
 class KanteError(Exception):
     def __init__(self, code, message=""):
         super().__init__(f"{code}: {message}" if message else code)
         self.code, self.message = code, message
 
-
 def coord(lat, lon):
     return pb.Coord(lat_e7=round(lat * 1e7), lon_e7=round(lon * 1e7))
 
-
 def latlon(c):
     return c.lat_e7 / 1e7, c.lon_e7 / 1e7
-
 
 def decode_path(s, precision=7):
     out, i, lat, lon, f = [], 0, 0, 0, 10 ** precision
@@ -51,7 +45,6 @@ def decode_path(s, precision=7):
         out.append([lon / f, lat / f])
     return out
 
-
 def encode_path(points, precision=7):
     out, plat, plon, f = [], 0, 0, 10 ** precision
     for lon, lat in points:
@@ -65,10 +58,8 @@ def encode_path(points, precision=7):
         plat, plon = la, lo
     return "".join(out)
 
-
 def word(enum, value):
     return _word(enum.DESCRIPTOR, value) if value else ""
-
 
 def _word(enum_desc, value):
     v = enum_desc.values_by_number.get(value)
@@ -77,7 +68,6 @@ def _word(enum_desc, value):
     prefix = re.sub(r"(?<!^)(?=[A-Z])", "_", enum_desc.name).upper() + "_"
     name = v.name[len(prefix):] if v.name.startswith(prefix) else v.name
     return OLD_WORDS.get((enum_desc.name, name), name.lower().replace("_and_", "+").replace("_", "-"))
-
 
 def _number(enum_desc, w):
     if isinstance(w, int):
@@ -89,17 +79,14 @@ def _number(enum_desc, w):
             return v.number
     raise ValueError(f"{enum_desc.name}: no value {w!r}")
 
-
 def _present(m, f):
     try:
         return m.HasField(f.name)
     except ValueError:
         return True
 
-
 def _value(f, x):
     return as_dict(x) if f.message_type is not None else _word(f.enum_type, x) if f.enum_type is not None else x
-
 
 def as_dict(msg):
     d = msg.DESCRIPTOR
@@ -120,10 +107,8 @@ def as_dict(msg):
             out[f.json_name] = _value(f, getattr(msg, f.name))
     return out
 
-
 def message(cls, body):
     return json_format.ParseDict(_numbers(cls.DESCRIPTOR, body), cls())
-
 
 def _numbers(desc, body):
     if desc.name == "Coord" and ("lat" in body or "lon" in body):
@@ -141,11 +126,9 @@ def _numbers(desc, body):
         out[k] = [one(x) for x in v] if isinstance(v, list) else one(v)
     return out
 
-
 def lonlat(coords):
     return [[c["lon"], c["lat"]] if isinstance(c, dict) else list(c) if isinstance(c, (list, tuple))
             else list(reversed(latlon(c))) for c in coords]
-
 
 def flat_walk(w):
     if "geometry" in w:
@@ -157,14 +140,11 @@ def flat_walk(w):
             w[k] = {**door, "lat": pos["lat"], "lon": pos["lon"]}
     return w
 
-
 def to_json(msg, **kw):
     return json_format.MessageToJson(msg, ensure_ascii=False, **kw)
 
-
 def _snake(name):
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
-
 
 def _frames(read):
     while head := read(5):
@@ -176,7 +156,6 @@ def _frames(read):
             raise KanteError("DATA_LOSS", "a cut-off frame")
         yield flag, body
 
-
 def _trailers(body):
     out = {}
     for line in body.decode("utf-8", "replace").split("\r\n"):
@@ -185,14 +164,12 @@ def _trailers(body):
             out[k.strip().lower()] = v.strip()
     return out
 
-
 def _status(fields):
     code = fields.get("grpc-status")
     if code is None or code == "0":
         return None
     name = CODES[int(code)] if code.isdigit() and int(code) < len(CODES) else "UNKNOWN"
     return KanteError(name, urllib.request.unquote(fields.get("grpc-message", "")))
-
 
 class Engine:
     def __init__(self, base="http://127.0.0.1:8080", timeout=60, agent=AGENT):
@@ -205,13 +182,10 @@ class Engine:
             raise AttributeError(name)
         req_cls, res_cls = getattr(pb, method.input_type.name), getattr(pb, method.output_type.name)
         streaming = method.server_streaming if hasattr(method, "server_streaming") else name.startswith("stream_")
-
         def call(request=None, **fields):
             req = request if request is not None else req_cls(**fields)
             answers = self._call(method.name, req, res_cls)
-            if streaming:
-                return answers
-            return self._first(answers, method.name)
+            return answers if streaming else self._first(answers, method.name)
         return call
 
     @staticmethod
