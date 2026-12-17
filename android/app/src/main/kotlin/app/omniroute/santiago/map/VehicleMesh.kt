@@ -153,7 +153,7 @@ internal class ProjectedCar {
         return area < -0.001f
     }
 
-    /** North-west sunlight, in metres. A change in the camera bearing leaves the light fixed. */
+    /** North-west sunlight, in metres (unit vector matching vehicle-3d.ts LIGHT). */
     fun light(face: VehicleFace): Float {
         val a = face.indices[0] * 3
         val b = face.indices[1] * 3
@@ -168,12 +168,39 @@ internal class ProjectedCar {
         val ny = uz * vx - ux * vz
         val nz = ux * vy - uy * vx
         val scale = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.00001f)
-        return 0.42f + 0.62f * max(0f, (-0.42f * nx + 0.5f * ny + 0.76f * nz) / scale)
+        val dot = (-0.4191625f * nx + 0.49900296f * ny + 0.7584845f * nz) / scale
+        return 0.42f + 0.62f * max(0f, dot)
+    }
+
+    /** Roof centreline back..front into out[offset..offset+3], returning side+roof hit half-width (vehicle-3d.ts roofLine). */
+    fun roofSegment(out: FloatArray, offset: Int): Float {
+        val stride = hull.stride
+        val top = stride / 2
+        val last = hull.rings - 1
+        val back = top * 2
+        val front = (last * stride + top) * 2
+        out[offset] = xy[back]
+        out[offset + 1] = xy[back + 1]
+        out[offset + 2] = xy[front]
+        out[offset + 3] = xy[front + 1]
+        val r = min(1, last)
+        val side = (r * stride) * 2
+        val other = (r * stride + stride - 1) * 2
+        val roof = (r * stride + top) * 2
+        return max(
+            hypot(xy[side] - xy[other], xy[side + 1] - xy[other + 1]) / 2f,
+            hypot(xy[side] - xy[roof], xy[side + 1] - xy[roof + 1]),
+        )
     }
 }
 
+/** Move a colour towards black (factor <= 1) or white (factor > 1), matching src/app/live-vehicles.ts shade(). */
 internal fun shadeVehicle(rgb: Int, factor: Float): Int {
-    fun channel(shift: Int) = (((rgb ushr shift) and 255) * factor).roundToInt().coerceIn(0, 255)
+    fun channel(shift: Int): Int {
+        val c = (rgb ushr shift) and 255
+        val v = if (factor <= 1f) c * factor else c + (255 - c) * (factor - 1f)
+        return v.roundToInt().coerceIn(0, 255)
+    }
     return (0xff shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
 }
 

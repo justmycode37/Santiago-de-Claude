@@ -14,26 +14,40 @@ import kotlin.math.min
  * vehicles and low-memory devices continue to use the inexpensive flat renderer.
  */
 internal class VehicleRenderer3d(private val density: Float) {
-    private val pool = arrayOfNulls<ProjectedCar>(108)
+    private val pool = arrayOfNulls<ProjectedCar>(216)
     private val order = IntArray(pool.size)
     private val mesh = VehicleMesh()
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
     private val dashed = DashPathEffect(floatArrayOf(4f * density, 3f * density), 0f)
+    private val segment = FloatArray(4)
     private var count = 0
     private var plane = DoubleArray(28)
     private var roof = FloatArray(plane.size)
 
+    /** Number of carriages written into the caller's hit buffers by the last [add] call. */
+    var lastHitCount: Int = 0
+        private set
+
     fun begin() {
         count = 0
+        lastHitCount = 0
     }
 
-    /** Returns the projected hit radius, or 0 when the caller should use the flat renderer. */
+    /**
+     * Returns the projected roof/side hit radius, or 0 when the caller should use the flat renderer.
+     * When [hitSegments], [hitHalves], and [anchor] are provided, populates each carriage's 3D roof
+     * hit segment and the middle carriage's roof anchor without allocating.
+     */
     fun add(
         view: MapProjection3d, motion: VehicleMotion, color: Int, index: Int,
         coordinates: DoubleArray, pixels: DoubleArray, scale: Float, zoom: Double,
         canvasWidth: Int, canvasHeight: Int, tunnels: TunnelNetwork?,
         opacity: Int = 255,
+        hitSegments: FloatArray? = null,
+        hitHalves: FloatArray? = null,
+        anchor: FloatArray? = null,
     ): Float {
+        lastHitCount = 0
         val body = motion.body
         val design = body.design ?: return 0f
         val limit = if (motion.selected) pool.size else pool.size - 12
@@ -59,6 +73,10 @@ internal class VehicleRenderer3d(private val density: Float) {
         }
         val margin = 2 * radius + 6 * density
         val before = count
+        val midCar = body.cars / 2
+        var hits = 0
+        var anchorSet = false
+        var hitRadius = 0f
         for (i in 0 until body.cars) {
             val front = 2 * (i + 1)
             val rear = front + 2
@@ -78,6 +96,23 @@ internal class VehicleRenderer3d(private val density: Float) {
             car.underground = tunnels != null && motion.vehicle.line.mode.onRails() &&
                 tunnels.onTunnel(coordinates, index + front)
 
+            val carHalf = car.roofSegment(segment, 0)
+            hitRadius = max(hitRadius, carHalf)
+            if (hitSegments != null && hitHalves != null && hits < hitHalves.size && (hits + 1) * 4 <= hitSegments.size) {
+                val base = hits * 4
+                hitSegments[base] = segment[0]
+                hitSegments[base + 1] = segment[1]
+                hitSegments[base + 2] = segment[2]
+                hitSegments[base + 3] = segment[3]
+                hitHalves[hits] = carHalf
+                hits++
+            }
+            if (anchor != null && anchor.size >= 2 && (!anchorSet || i == midCar)) {
+                anchor[0] = (segment[0] + segment[2]) * 0.5f
+                anchor[1] = (segment[1] + segment[3]) * 0.5f
+                if (i == midCar) anchorSet = true
+            }
+
             // Back to front, including where two trains cross or curve around one another.
             var slot = count
             while (slot > 0 && pool[order[slot - 1]]!!.depth < car.depth) {
@@ -87,9 +122,12 @@ internal class VehicleRenderer3d(private val density: Float) {
             order[slot] = count++
         }
         if (count == before) return 0f
-        // VehicleDrawing uses the same projected body centres for labels, rings and taps.
-        for (i in 0 until motion.len) pixels[index + i] = (pixels[index + i] + roof[i]) / 2
-        return radius
+        lastHitCount = hits
+        if (hitSegments == null) {
+            // Preserve legacy pixel update when a caller does not supply dedicated hit buffers.
+            for (i in 0 until motion.len) pixels[index + i] = (pixels[index + i] + roof[i]) / 2
+        }
+        return if (hitRadius > 0f) hitRadius else radius
     }
 
     fun draw(canvas: Canvas, dark: Boolean, alpha: Int) {
@@ -99,6 +137,7 @@ internal class VehicleRenderer3d(private val density: Float) {
             mesh.build(car, glass)
             if (mesh.count == 0) continue
             val opacity = alpha * car.opacity / if (car.underground) 510 else 255
+            brush.isAntiAlias = car.hull.detail == 0
             brush.style = Paint.Style.FILL
             brush.color = Color.WHITE
             brush.alpha = opacity
@@ -106,10 +145,12 @@ internal class VehicleRenderer3d(private val density: Float) {
             canvas.drawVertices(Canvas.VertexMode.TRIANGLES, mesh.count, mesh.vertices, 0,
                 null, 0, mesh.colors, 0, null, 0, 0, brush)
             if (mesh.lineCount == 0) continue
+            brush.isAntiAlias = true
             brush.style = Paint.Style.STROKE
             brush.strokeWidth = density
             brush.color = shadeVehicle(car.color, 0.55f)
             brush.alpha = opacity
+            brush.strokeJoin = Paint.Join.ROUND
             brush.strokeCap = Paint.Cap.ROUND
             if (car.underground) brush.pathEffect = dashed
             canvas.drawLines(mesh.lines, 0, mesh.lineCount, brush)

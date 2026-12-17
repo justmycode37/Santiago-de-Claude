@@ -107,4 +107,46 @@ class VehicleMeshTest {
         assertFalse(car.project(camera, train, 0, 80.0, 2.9, 4.1, 0.0, -4000.0, 24.0, -4000.0))
         assertFalse(car.project(camera, stock(Mode.MODE_BOAT), 0, 80.0, 8.0, 0.0, 0.0, 0.0, 50.0, 0.0))
     }
+
+    @Test fun publishedDoorsAndRigidPartLengthsMatchWebFleetData() {
+        val bern = stock(Mode.MODE_TRAM, "BERNMOBIL", "9")
+        assertEquals(7, bern.doors?.size)
+        assertEquals(2.2, bern.doors!![0], 1e-8)
+        assertEquals(38.7, bern.doors!!.last(), 1e-8)
+        assertNull(stock(Mode.MODE_TRAM, "BERNMOBIL", "6").doors)
+        assertEquals(6, stock(Mode.MODE_TRAM, "BVB", "15").doors?.size)
+        assertEquals(8, stock(Mode.MODE_TRAM, "BVB", "8").doors?.size)
+        assertEquals(8, stock(Mode.MODE_TRAM, "VBZ", "11").doors?.size)
+        assertNull(stock(Mode.MODE_TRAM, "VBG", "12").doors)
+
+        for (body in listOf(bern, stock(Mode.MODE_RAIL), stock(Mode.MODE_BUS), stock(Mode.MODE_BUS, "PostAuto"))) {
+            val parts = (0 until body.cars).sumOf { body.partLength(it) }
+            assertEquals(body.length, parts + (body.cars - 1) * body.gap, 1e-8)
+        }
+    }
+
+    @Test fun shadeVehicleDarkensTowardsBlackAndLightensTowardsWhite() {
+        val sbbRed = 0xffeb0000.toInt()
+        val darkened = shadeVehicle(sbbRed, 0.55f)
+        assertEquals(129, (darkened ushr 16) and 255)
+        assertEquals(0, (darkened ushr 8) and 255)
+        assertEquals(0, darkened and 255)
+
+        val lightened = shadeVehicle(sbbRed, 1.22f)
+        assertEquals(239, (lightened ushr 16) and 255)
+        assertEquals(56, (lightened ushr 8) and 255)
+        assertEquals(56, lightened and 255)
+    }
+
+    @Test fun roofSegmentCoversRoofAndVisibleSides() {
+        val train = stock(Mode.MODE_RAIL)
+        val camera = view(bearing = 35.0, pitch = 45.0)
+        val car = ProjectedCar().apply { color = 0xffeb0000.toInt() }
+        assertTrue(car.project(camera, train, 0, 80.0, 2.9, 4.1, -12.5, 0.0, 12.5, 0.0))
+        val seg = FloatArray(4)
+        val half = car.roofSegment(seg, 0)
+        assertTrue(seg.all { it.isFinite() })
+        assertTrue(half > 1f)
+        assertTrue(kotlin.math.hypot(seg[2] - seg[0], seg[3] - seg[1]) > 10f)
+    }
 }
