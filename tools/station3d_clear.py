@@ -125,7 +125,8 @@ def one_pass(key, model, solid):
                     while st:
                         for v in adj[st.pop()]:
                             if v not in seen:
-                                seen.add(v); st.append(v)
+                                seen.add(v)
+                                st.append(v)
                     out[(sf, oo, s)] = frozenset(seen & ends)
         return out
 
@@ -155,15 +156,18 @@ def one_pass(key, model, solid):
                     continue
                 nd = d + o['len']
                 if nd < dist.get(v, 1e18) and nd + (h := math.dist(nodes[v][:2], tgt[:2])) <= limit:
-                    dist[v] = nd; heapq.heappush(heap, (nd + h, nd, v))
+                    dist[v] = nd
+                    heapq.heappush(heap, (nd + h, nd, v))
         return None
 
     for k, why in bad:
         e = edges[k]
         if e.get('oneway'):
-            left.append((k, why, 'one-way')); continue
+            left.append((k, why, 'one-way'))
+            continue
         if one_way_round(k, e['a'], e['b']) is not None and one_way_round(k, e['b'], e['a']) is not None:
-            dropped.add(k); continue
+            dropped.add(k)
+            continue
         path = way_round(level(int(round(nodes[e['a']][2]))), nodes[e['a']][:2], nodes[e['b']][:2],
                          e['a'] in conn_end, e['b'] in conn_end, e['len'], bool(e.get('outdoor')))
         if path: bent[k] = path
@@ -173,10 +177,12 @@ def one_pass(key, model, solid):
     for k, e in enumerate(edges):
         if k in dropped: continue
         if k not in bent:
-            new_edges.append(e); continue
+            new_edges.append(e)
+            continue
         lv, ids = nodes[e['a']][2], [e['a']]
         for p in bent[k]:
-            new_nodes.append([round(p[0], 2), round(p[1], 2), lv]); ids.append(len(new_nodes) - 1)
+            new_nodes.append([round(p[0], 2), round(p[1], 2), lv])
+            ids.append(len(new_nodes) - 1)
         ids.append(e['b'])
         for u, v in zip(ids, ids[1:]):
             new_edges.append({**e, 'a': u, 'b': v, 'len': round(math.dist(new_nodes[u][:2], new_nodes[v][:2]), 2)})
@@ -227,7 +233,9 @@ def way_round(L, a, b, a_conn, b_conn, length, outdoor=False):
     g, prev, tb, heap, found = {sa: 0.0}, {}, (xs[sb[0]], ys[sb[1]]), [(0.0, 0.0, sa)], False
     while heap:
         _, d, u = heapq.heappop(heap)
-        if u == sb: found = True; break
+        if u == sb:
+            found = True
+            break
         if d > g.get(u, 1e18): continue
         for dx, dy, c in steps:
             v = (u[0] + dx, u[1] + dy)
@@ -235,7 +243,9 @@ def way_round(L, a, b, a_conn, b_conn, length, outdoor=False):
                 continue
             nd = d + c
             if nd < g.get(v, 1e18) and nd + (h := math.hypot(xs[v[0]] - tb[0], ys[v[1]] - tb[1])) <= limit:
-                g[v] = nd; prev[v] = u; heapq.heappush(heap, (nd + h, nd, v))
+                g[v] = nd
+                prev[v] = u
+                heapq.heappush(heap, (nd + h, nd, v))
     if not found:
         return None
     cells = [sb]
@@ -248,7 +258,8 @@ def way_round(L, a, b, a_conn, b_conn, length, outdoor=False):
         j = len(pts) - 1
         while j > i + 1 and not room_p.covers(LineString([pts[i], pts[j]])):
             j -= 1
-        out.append(pts[j]); i = j
+        out.append(pts[j])
+        i = j
     return out[1:-1] if len(out) >= 3 and sum(math.dist(p, q) for p, q in zip(out, out[1:])) <= limit else None
 
 

@@ -1281,8 +1281,11 @@ S('frutigen', 'Frutigen', (7.65151, 46.58859), (46.583, 7.644, 46.5945, 7.659), 
     fw([1651310770, 1848976842], [1671830265, 12500991021], [12500991020, [-32.4, 39.5], 'bus-c']),
     wyh([[-42.11, -257.1], [-31.08, -191.98], [-12.61, -81.63], [15.52, 85.41], [28.13, 160.92], [33.27, 159.98], [28.68, 132.87],
          [20.15, 76.85], [16.22, 53.17], [-13.57, -123.14], [-36.21, -258.1], [-42.11, -257.1]],
-        {'area': 'yes', 'level': '0', 'name': 'Frutigen', 'public_transport': 'platform', 'railway': 'platform', 'ref': '2;3', 'shelter': 'yes', 'train': 'yes', 'uic_ref': '8507478'},
-        [[[4.59, -6.52], [0.5, -30.16], [-0.83, -29.92], [-2.16, -29.7], [1.93, -6.07], [4.59, -6.52]], [[6.82, 7.73], [4.19, 8.15], [5.25, 14.57], [6.57, 14.36], [7.89, 14.14], [6.82, 7.73]], [[4.16, 7.93], [6.79, 7.51], [5.78, 1.26], [3.15, 1.68], [4.16, 7.93]]]),
+        {'area': 'yes', 'level': '0', 'name': 'Frutigen', 'public_transport': 'platform',
+         'railway': 'platform', 'ref': '2;3', 'shelter': 'yes', 'train': 'yes', 'uic_ref': '8507478'},
+        [[[4.59, -6.52], [0.5, -30.16], [-0.83, -29.92], [-2.16, -29.7], [1.93, -6.07], [4.59, -6.52]],
+         [[6.82, 7.73], [4.19, 8.15], [5.25, 14.57], [6.57, 14.36], [7.89, 14.14], [6.82, 7.73]],
+         [[4.16, 7.93], [6.79, 7.51], [5.78, 1.26], [3.15, 1.68], [4.16, 7.93]]]),
     credits=['© swisstopo', 'Amtliche Vermessung Kanton Bern'], modes_from_osm=True,
     extent_cut=[[-64, 82, -22, 184], [38, 22, 92, 184], [48, -264, 92, -32], [-64, -264, -56, -42]],
     area_names=[(20.0, 2.0, -1, 'Underpass')])
@@ -2008,7 +2011,9 @@ S('lausanne', 'Lausanne', (6.6291, 46.5168), (46.5138, 6.6235, 46.5198, 6.6345),
         (-320.0, 234.0, 14.5)],
     ground=[[-69.8, -56.6, -2], [-54.9, -59.7, -2]],
     stop_names=[[-270, 207, 'Lausanne, gare I', 'bus'], [38, 88, 'Lausanne-Gare (m2)', 'train']],
-    notices=[{'from': '2026-09-25', 'text': 'The underground passage between the station and the m2 is closed until 18 December 2026: follow the signs to the m2 on the surface. Step-free to the east underpass: lift of platform 1', 'until': '2026-12-18'}],
+    notices=[{'from': '2026-09-25', 'until': '2026-12-18',
+              'text': 'The underground passage between the station and the m2 is closed until 18 December 2026: '
+                      'follow the signs to the m2 on the surface. Step-free to the east underpass: lift of platform 1'}],
     stop_areas=[['8592050', 'Lausanne-Gare (m2)', 47.3, 93.8, 'the east side platform of the m2, where the passage arrives']],
     structures=[[-67.8, -52, -1], [-69.4, -55.3, -1]])
 S('lauterbrunnen', 'Lauterbrunnen', (7.90808, 46.59813), (46.5935, 7.901, 46.603, 7.915), (-84, -66, 62, 114),
@@ -2132,8 +2137,12 @@ S('luzern', 'Luzern', (8.3105, 47.05), (47.046, 8.305, 47.053, 8.3145), (-140, -
     level_height=4.0, layers=LAYERS_3,
     extent_cut=[[100, -440, 190, -20], [63, -115, 100, -20], [63, -440, 100, -180], [82, -180, 100, -155]],
     area_names=[(0, -205, -1, 'South underpass')], ground=[[75, -25, 0], [130, -19, 0]],
-    notices=[{'text': 'Building works on Bahnhofplatz: several bus lines leave from other stops than usual until 13 December 2026; lines 11 and 18 end at Pilatusplatz', 'until': '2026-12-13'},
-        {'from': '2026-12-13', 'text': 'New bus network from 13 December 2026: on Bahnhofplatz edge A becomes B and edge B becomes C, new edges C to H at the Torbogen and A on Pilatusstrasse', 'until': '2027-03-01'}],
+    notices=[{'until': '2026-12-13',
+              'text': 'Building works on Bahnhofplatz: several bus lines leave from other stops than usual until '
+                      '13 December 2026; lines 11 and 18 end at Pilatusplatz'},
+             {'from': '2026-12-13', 'until': '2027-03-01',
+              'text': 'New bus network from 13 December 2026: on Bahnhofplatz edge A becomes B and edge B becomes C, '
+                      'new edges C to H at the Torbogen and A on Pilatusstrasse'}],
     closed=[{'note': 'New bus stop, in use from 13 December 2026', 'refs': ['C', 'D', 'E', 'F', 'G', 'H'], 'uic': '8508450', 'until': '2026-12-13'},
         {'refs': ['A'], 'remark': 'From 13 December 2026 this bus edge is B; the new edge A is on Pilatusstrasse', 'uic': '8508450'},
         {'refs': ['B'], 'remark': 'From 13 December 2026 this bus edge is C', 'uic': '8508450'}])
@@ -2213,7 +2222,9 @@ S('martigny', 'Martigny', (7.07936, 46.10593), (46.1015, 7.0715, 46.1105, 7.0875
     extent_cut=[[-250, -82, -85, -32], [85, -82, 295, -22], [-250, 56, -155, 72], [105, 58, 295, 72]],
     area_names=[(-31, 12, -1, 'Main underpass'), (55, 6, -1, 'East underpass'), (-25, -22, 0, 'Place de la Gare')],
     skip_edges=[['8501500', 15.0, -9.4, 'ATLAS edge 57 sits at track 50 buffer stop N1257140753 with no OSM platform, no SBB BehiG kerb, no AV Bahnsteig, and no scheduled departures'],
-        ['8501500', 15.7, -17.1, 'ATLAS edge 58 sits at siding 58 / yard 59 buffer stops (W148518450/W284998432) with no OSM platform, no SBB BehiG kerb, no AV Bahnsteig, and no scheduled departures']])
+        ['8501500', 15.7, -17.1,
+         'ATLAS edge 58 sits at siding 58 / yard 59 buffer stops (W148518450/W284998432) with no OSM platform, '
+         'no SBB BehiG kerb, no AV Bahnsteig, and no scheduled departures']])
 S('meilen', 'Meilen', (8.64452, 47.26975), (47.2669, 8.6403, 47.2726, 8.6488), (-195, -75, 150, 95),
     ['8503104', '8576080'], {-1: (-4.6, 'Underpass'), 0: (0.0, 'Street level')},
     [('Bus station (Dorfstrasse)', 0, -34), ('Dorfstrasse (underpass)', -52.2, -4.5), ('North side (underpass)', -30.5, 43.8),
@@ -2240,7 +2251,9 @@ S('mendrisio', 'Mendrisio', (8.97838, 45.86919), (45.8645, 8.9735, 45.874, 8.983
         308796623, 320666152, 320666153, 320666154, 320666155, 320666156, 320666157, 320667252, 377703611, 459453393, 459623870, 620116176,
         642567175, 642567176, 642567177, 642567178, 642567179, 642567180, 975285316, 1120022099, 1120022100, 1120022101, 1120022102,
         1216054932, 1216054933, 1346341538, 43457873), dr(173912815, 1018286867, 173061247, 1178313746),
-    wy([[-67.4, -98.6], 1846603377, 3213315337, 5791831807, 1846603408, [75.1, 63.9], [78.1, 61.2], 5791831813, 3025589389, 5791831812, 3213315338, 5905047713, 5791831811, 5791831808, 5791831810, 1846603407, 1846603385, 2461962988, 2461962982, 5791831809, [-65.0, -101.1], [-67.4, -98.6]],
+    wy([[-67.4, -98.6], 1846603377, 3213315337, 5791831807, 1846603408, [75.1, 63.9], [78.1, 61.2], 5791831813,
+        3025589389, 5791831812, 3213315338, 5905047713, 5791831811, 5791831808, 5791831810, 1846603407, 1846603385,
+        2461962988, 2461962982, 5791831809, [-65.0, -101.1], [-67.4, -98.6]],
         area='yes', level=0, pt='platform', railway='platform', ref='1', shelter='yes', train='yes', uic='8505305'),
     fu('-1;0', [2460340233, [-0.5, -33.6], [-5.5, -34.5], [-6.3, -36.0], [4.7, -45.2], 3140706240], covered='yes'),
     fu('-1;-0.51', [9392224593, [-41.0, -4.5], 'sw_ramp_turn']), fu('-0.51;0', ['sw_ramp_turn', [-52.0, -18.5], [-43.0, -6.5], 9392224592]),
@@ -2368,7 +2381,9 @@ S('muri-ag', 'Muri AG', (8.33989, 47.27679), (47.2713, 8.3318, 47.2823, 8.3478),
     wuw('-1;0', 82761747), wu('-1;0', 82761782, 82761790), wdw('0;-1', 639341127, layer=None),
     w0(82761806, 642559425, 642559426, 1490465754, 1490465755, 1490465756, 1552618406, 1552618407, 1552618408, 1552618409, 1552618410),
     dr(1254890321, 82761768, 105611806, 171568634, 1550766908, 82761833, 105643890, 760890345),
-    wy([[46.4, -78.2], 11665343238, 11665343239, [-59.5, 61.4], [-62.0, 59.5], 14104945508, 14104945507, 14104945509, 14104945506, 2161025271, 12914945664, 2161025265, 2300492354, 2300492351, 14104945505, [43.5, -80.4], [46.4, -78.2]],
+    wy([[46.4, -78.2], 11665343238, 11665343239, [-59.5, 61.4], [-62.0, 59.5], 14104945508, 14104945507, 14104945509,
+        14104945506, 2161025271, 12914945664, 2161025265, 2300492354, 2300492351, 14104945505, [43.5, -80.4],
+        [46.4, -78.2]],
         area='yes', level=0, pt='platform', railway='platform', ref='1', train='yes', uic='8502215'),
     fw([6048827375, [-11.9, 19.0], 6048827377], [6048827376, [-6.3, 23.1], 6048827378]), wy([7108559559, 'bus-se', 7108559558],
         [738588209, 'bus-nw-s'], bus='yes', highway='platform', level=0, name='Muri Bahnhof', pt='platform', uic='8572744'), ft(0,
@@ -4860,7 +4875,8 @@ class Builder:
                 grown = False
                 for j, b in enumerate(lift_polys):
                     if not used[j] and any(b['poly'].distance(c['poly']) < 0.3 for c in pile):
-                        pile.append(b); used[j] = grown = True
+                        pile.append(b)
+                        used[j] = grown = True
             u = unary_union([c['poly'] for c in pile])
             self.lifts.append({'ids': set().union(*[c['ids'] for c in pile]), 'xy': (u.centroid.x, u.centroid.y), 'poly': u,
                                'levels': set().union(*[c['levels'] for c in pile]),
@@ -5003,7 +5019,8 @@ class Builder:
                 level[wid] = max(here)[1]
         at = defaultdict(list)
         for wid, w in rails.items():
-            at[w['nodes'][0]].append(wid); at[w['nodes'][-1]].append(wid)
+            at[w['nodes'][0]].append(wid)
+            at[w['nodes'][-1]].append(wid)
         heap = [(0.0, wid, lvl) for wid, lvl in sorted(level.items())]
         heapq.heapify(heap)
         done = set()
@@ -5236,7 +5253,9 @@ class Builder:
                         self.lifts[self.lift_of[n]]['levels'].add(lvl)
                     else:
                         claims[n][lvl] += 1
-                todo.remove(wid); regroup(); progress = True
+                todo.remove(wid)
+                regroup()
+                progress = True
         for wid in todo:
             w = self.walk[wid]
             self.note('guess', f'way {wid} ({w["tags"].get("highway")} level={w["tags"]["level"]}): no incline and '
@@ -5280,7 +5299,8 @@ class Builder:
                     if steps and inc else None)
             for i in range(len(ns) - 1):
                 ku, kv = key_of_node(ns[i], wid), key_of_node(ns[i + 1], wid)
-                register(ku, ns[i]); register(kv, ns[i + 1])
+                register(ku, ns[i])
+                register(kv, ns[i + 1])
                 if w['soft']:
                     home = ('level', w['lv'][0])
                     fixed[home] = self.z_of(w['lv'][0])
@@ -5305,7 +5325,8 @@ class Builder:
                 c = a['poly'].centroid
                 i = min(range(len(w['pts'])), key=lambda i: dist(w['pts'][i], (c.x, c.y)))
                 k, kv = find(a['members'][0]), key_of_node(w['nodes'][i], wid)
-                register(k, a['members'][0]); register(kv, w['nodes'][i])
+                register(k, a['members'][0])
+                register(kv, w['nodes'][i])
                 if k != kv:
                     eqs.append((k, kv, 50.0, 0.0))
 
@@ -5322,7 +5343,8 @@ class Builder:
                 k = find(a['members'][0])
                 a['level'] = min(table_levels, key=lambda l: abs(self.z_of(l) - fixed.get(k, zs.get(k, 0.0))))
                 if k in var:
-                    fixed[k] = self.z_of(a['level']); refit = True
+                    fixed[k] = self.z_of(a['level'])
+                    refit = True
             elif a['level'] is None:
                 a['level'] = 0.0
         if refit:
@@ -5351,7 +5373,8 @@ class Builder:
                         if lift['levels'] and min(abs(self.z_of(l) - z) for l in lift['levels']) < 2.5:
                             lvl = min(lift['levels'], key=lambda l: abs(self.z_of(l) - z))
                         else:
-                            lvl = float(round(lvl)); lift['levels'].add(lvl)
+                            lvl = float(round(lvl))
+                            lift['levels'].add(lvl)
                     else:
                         lvl = self.snap(lvl)
                     out.append(lvl)
@@ -5443,12 +5466,21 @@ class Builder:
                 continue
             if not fu and not fv:
                 u, v = var[ku], var[kv]
-                diag[u] += w; diag[v] += w; rhs[u] -= w * d; rhs[v] += w * d
-                iu.append(u); iv.append(v); ww.append(w)
+                diag[u] += w
+                diag[v] += w
+                rhs[u] -= w * d
+                rhs[v] += w * d
+                iu.append(u)
+                iv.append(v)
+                ww.append(w)
             elif fu:
-                v = var[kv]; diag[v] += w; rhs[v] += w * (fixed[ku] + d)
+                v = var[kv]
+                diag[v] += w
+                rhs[v] += w * (fixed[ku] + d)
             else:
-                u = var[ku]; diag[u] += w; rhs[u] += w * (fixed[kv] - d)
+                u = var[ku]
+                diag[u] += w
+                rhs[u] += w * (fixed[kv] - d)
         iu, iv, ww = np.array(iu, dtype=int), np.array(iv, dtype=int), np.array(ww)
         mul = lambda x: diag * x - (np.bincount(iu, ww * x[iv], n) + np.bincount(iv, ww * x[iu], n) if len(iu) else 0)
         x = np.zeros(n)
@@ -5460,7 +5492,8 @@ class Builder:
                 break
             ap = mul(p)
             alpha = rz / float(p @ ap)
-            x += alpha * p; r -= alpha * ap
+            x += alpha * p
+            r -= alpha * ap
             zv = r / diag
             rz2 = float(r @ zv)
             p, rz = zv + (rz2 / rz) * p, rz2
@@ -5618,7 +5651,8 @@ class Builder:
                 if near and min(near)[0] <= LIFT_LINK:
                     d, i = min(near)
                     self.edge(h, i, 'walk', inferred=True)
-                    deg[h] += 1; deg[i] += 1
+                    deg[h] += 1
+                    deg[i] += 1
                     self.note('inferred links', f'lift {lift["src"]} at ({x:.0f}, {y:.0f}): OSM gives it level {lvl:g} '
                                                 f'but draws no path to it there; linked to the nearest path on that level, {d:.1f} m away')
             live = [(lvl, h) for lvl, h in sorted(hubs.items()) if deg[h] > 0]
@@ -5852,12 +5886,14 @@ class Builder:
                     continue
                 pt = Point(x, y)
                 if on_ring or near.covers(pt):
-                    local.append(i); m['bare'] = False
+                    local.append(i)
+                    m['bare'] = False
                 elif m.get('bare') and free.distance(pt) <= 3.0:
                     q = _snap_in(free, pt, -0.4)
                     door = self.node(None, q.x, q.y, lvl, helper=True)
                     self.edge(i, door, 'walk', outdoor=not a['indoor'], covered=a['covered'] and not a['indoor'])
-                    local.append(door); m['bare'] = False
+                    local.append(door)
+                    m['bare'] = False
             portals, inner = len(local), prep(free.buffer(-0.3))
             spine_ids = [self.node(None, p[0], p[1], lvl, helper=True, keep=True) if inner.covers(Point(p)) else None
                          for p in (self.spine(poly) if a['kind'] == 'platform' else ())]
@@ -5991,7 +6027,8 @@ class Builder:
                 self.note('inferred links', f'{a["kind"]} {",".join(a["refs"]) or a["name"] or ""} ({a["src"][0]}) at '
                           f'({self.gn[i][0]:.0f}, {self.gn[i][1]:.0f}) level {a["level"]:g}: no way mapped to it, '
                           f'linked to the nearest path {dist(self.gn[i], self.gn[m]):.1f} m away')
-                done.add(comp[nodes[0]]); linked += 1
+                done.add(comp[nodes[0]])
+                linked += 1
             if not linked:
                 break
         comp, main = self._main_comp(stop_nodes)
@@ -6090,7 +6127,9 @@ class Builder:
         for e in self.edges:
             if comp[e['a']] != main:
                 d = dropped[comp[e['a']]]
-                d[0] += 1; d[1] += e['len']; d[2] = e
+                d[0] += 1
+                d[1] += e['len']
+                d[2] = e
         for _, (_, length, e) in sorted(dropped.items(), key=lambda kv: -kv[1][1]):
             if length >= 15:
                 x, y, lvl = self.gn[e['a']]
@@ -6100,7 +6139,8 @@ class Builder:
         self.edges = [e for e in self.edges if comp[e['a']] == main]
         deg = defaultdict(list)
         for k, e in enumerate(self.edges):
-            deg[e['a']].append(k); deg[e['b']].append(k)
+            deg[e['a']].append(k)
+            deg[e['b']].append(k)
         keep = ({s['node'] for s in self.stops if s['node'] is not None}
                 | {i for i, m in enumerate(self.gmeta) if m.get('keep') or m.get('lift') is not None or m.get('stop')})
         sig = lambda e: tuple(e.get(k) for k in ('kind', 'outdoor', 'covered', 'name', 'wheelchair', 'closed', 'oneway', 'way', 'area', 'inferred'))
@@ -6120,7 +6160,8 @@ class Builder:
                     continue
                 chain, ks, cur, ek = [start], [], start, k
                 while True:
-                    seen.add(ek); ks.append(ek)
+                    seen.add(ek)
+                    ks.append(ek)
                     ee = self.edges[ek]
                     cur = ee['b'] if ee['a'] == cur else ee['a']
                     chain.append(cur)
@@ -6453,7 +6494,8 @@ class Builder:
             else:
                 self.note('config', f'stop_names [{x}, {y}, {name}]: {len(near)} stops without a number within 10 m, not used')
         for item in stops:
-            item.pop('_p'); item.pop('_bearing')
+            item.pop('_p')
+            item.pop('_bearing')
         if merged:
             self.note('stops', f'{merged} ATLAS points merged into the stop of the same number ({len(self.stops) - merged} stops in the model)')
         model['stops'] = stops
@@ -6475,7 +6517,8 @@ class Builder:
             n = 0
             for cn in model['connectors']:
                 if cn.get('_way') in ways or (cn['kind'] == 'elevator' and (round(cn['xy'][0], 1), round(cn['xy'][1], 1)) in lifts):
-                    cn.setdefault('closed', c); n += 1
+                    cn.setdefault('closed', c)
+                    n += 1
             self.note('closures', f'platform {",".join(a["refs"])}: closed {c}; with it {n} connectors ({len(ways)} stairs / escalators / ramps, {len(lifts)} lifts)')
         for x, y, name in self.cfg.get('exit_names', []):
             hit = [o for o in E if o['kind'] != 'walk' and min(dist(N[o['a']], (x, y)), dist(N[o['b']], (x, y))) <= 8]
@@ -6529,7 +6572,8 @@ class Builder:
                 item = _poly_item(q, level=L, kind=kind, derived=True)
                 if name:
                     item['name'] = name
-                model['areas'].append(item); count[L] += 1
+                model['areas'].append(item)
+                count[L] += 1
         if count:
             self.note('floors derived from paths', ', '.join(f'level {l}: {n}' for l, n in sorted(count.items())))
 
@@ -6607,7 +6651,8 @@ class Builder:
             hung = section and (f.get('mounting') or '').startswith(('BA-Dach', 'FS-'))
             if given is not None and not section:
                 if given not in levels_here:
-                    unmodelled += 1; continue
+                    unmodelled += 1
+                    continue
                 level = given
             elif given is not None and not hung and given in levels_here \
                     and min((poly.distance(pt) for poly, l, _ in walk if l == given), default=1e9) <= 15:
@@ -6619,7 +6664,8 @@ class Builder:
             elif near and near[0][0] <= 15:
                 level = near[0][2]
             else:
-                dropped += 1; continue
+                dropped += 1
+                continue
             if section and given is not None and level != given:
                 doubted += 1
             props.append({'kind': f['kind'].replace('_', '-'), 'xy': [round(v, 1) for v in f['xy']], 'level': level})
@@ -6696,7 +6742,8 @@ class Builder:
                 self.note('built ramps (length along the path, rise, slope)',
                           f'way {c.get("_way")} at ({c["line"][0][0]:.0f}, {c["line"][0][1]:.0f}), levels '
                           f'{c["line"][0][2]:g} to {c["line"][-1][2]:g}: {length:.0f} m, {rise:.1f} m, {100 * rise / max(length, 0.3):.1f} %')
-            c.pop('_way', None); c.pop('_hub', None)
+            c.pop('_way', None)
+            c.pop('_hub', None)
         model['attribution'] = ['© OpenStreetMap contributors', 'opentransportdata.swiss'] + self.credits
 
     def validate(self, model):
@@ -6704,10 +6751,13 @@ class Builder:
         n = len(g['nodes'])
         adj, rev, und = [[] for _ in range(n)], [[] for _ in range(n)], [[] for _ in range(n)]
         for e in g['edges']:
-            adj[e['a']].append((e['b'], e)); rev[e['b']].append((e['a'], e))
-            und[e['a']].append(e['b']); und[e['b']].append(e['a'])
+            adj[e['a']].append((e['b'], e))
+            rev[e['b']].append((e['a'], e))
+            und[e['a']].append(e['b'])
+            und[e['b']].append(e['a'])
             if not e.get('oneway'):
-                adj[e['b']].append((e['a'], e)); rev[e['a']].append((e['b'], e))
+                adj[e['b']].append((e['a'], e))
+                rev[e['a']].append((e['b'], e))
 
         def reach(src, ok=lambda e: True, graph=adj):
             seen, stack = {src}, [src]
@@ -6715,7 +6765,8 @@ class Builder:
                 u = stack.pop()
                 for v, e in graph[u]:
                     if v not in seen and ok(e):
-                        seen.add(v); stack.append(v)
+                        seen.add(v)
+                        stack.append(v)
             return seen
 
         ends = [s['node'] for s in model['stops']] + [e['node'] for e in model['entrances']]
@@ -6766,7 +6817,8 @@ class Builder:
                 for v, e in adj[u]:
                     if e['kind'] == 'walk':
                         if v not in seen and zone.covers(Point(g['nodes'][v][:2])):
-                            seen.add(v); stack.append(v)
+                            seen.add(v)
+                            stack.append(v)
                     elif e['a'] == u or not e.get('oneway'):
                         off['lift' if e['kind'] == 'elevator' else f'{e["kind"]} {"up" if g["nodes"][v][2] > g["nodes"][u][2] else "down"}'] += 1
             out.append(f'    {"/".join(a["refs"]):>6} (level {a["level"]:g}): '

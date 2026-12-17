@@ -282,7 +282,9 @@ def _sbb_fetch(cache_file, url, refresh=False):
 def sbb_layers(argv):
     import build_station3d as B
     ap = argparse.ArgumentParser(prog='station3d_av.py --sbb')
-    ap.add_argument('key'); ap.add_argument('--refresh', action='store_true'); ap.add_argument('--out')
+    ap.add_argument('key')
+    ap.add_argument('--refresh', action='store_true')
+    ap.add_argument('--out')
     args = ap.parse_args(argv)
     cfg = B.STATIONS[args.key]
     lon0, lat0 = cfg['origin']

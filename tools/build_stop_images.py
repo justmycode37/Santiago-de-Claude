@@ -8,7 +8,8 @@ Usage:
   python3 tools/build_stop_images.py --calibrate
   python3 tools/build_stop_images.py --event-images [community-programmes.js:community swiss-workshops.js:workshops]
 """
-import argparse, base64, concurrent.futures as cf, csv, datetime, glob, hashlib, html, io, json, math, os, re, struct, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
+import argparse, base64, concurrent.futures as cf, csv, datetime, glob, hashlib, html, io, json, math, os, re
+import struct, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -216,7 +217,9 @@ def localize_thumbs(db, out_dir, cache):
                 if not host or host in THUMB_KEEP_HOSTS:
                     continue
                 if not THUMB_LICENCE_OK.match(r[6] or ''):
-                    r[4] = orig; n['licence'] += 1; continue
+                    r[4] = orig
+                    n['licence'] += 1
+                    continue
                 if orig not in made:
                     made[orig] = None
                     k = ckey(orig)
@@ -237,16 +240,21 @@ def localize_thumbs(db, out_dir, cache):
                             h = hashlib.sha256(body).hexdigest()[:THUMB_HASH_LEN]
                             if h not in have:
                                 p = os.path.join(tdir, h + '.webp')
-                                open(p + '.tmp', 'wb').write(body); os.replace(p + '.tmp', p)
-                                have.add(h); n['new'] += 1
+                                open(p + '.tmp', 'wb').write(body)
+                                os.replace(p + '.tmp', p)
+                                have.add(h)
+                                n['new'] += 1
                             made[orig] = h
                     except Exception as e:
                         log('  !', orig[:120], str(e)[:80])
                 h = made[orig]
                 if h:
-                    r[4] = f't:{h}:{orig}'; used.add(h); n['copied'] += 1
+                    r[4] = f't:{h}:{orig}'
+                    used.add(h)
+                    n['copied'] += 1
                 else:
-                    r[4] = orig; n['failed'] += 1
+                    r[4] = orig
+                    n['failed'] += 1
     for h in have - used:
         os.remove(os.path.join(tdir, h + '.webp'))
     size = sum(os.path.getsize(os.path.join(tdir, h + '.webp')) for h in used)
@@ -369,7 +377,8 @@ def wikidata(stops):
         words = set(norm(b['label']['value']).split())
         best = min((s for s in near if name_tokens(s['name']) & words), default=None, key=lambda s: min(dist_m(ll, e) for e in s['edges']))
         if best and min(dist_m(ll, e) for e in best['edges']) <= 80:
-            add(best['uic'], b); by_pos += 1
+            add(best['uic'], b)
+            by_pos += 1
     log(f'wikidata: {len(out)} stops ({by_pos} by position+name)')
     return out
 
@@ -380,7 +389,8 @@ def osm_tagged(bbox):
     try:
         d = osm_pbf.query(q)
     except (Exception, SystemExit) as e:
-        log('  !', f'osm: no photo links ({e})'); d = None
+        log('  !', f'osm: no photo links ({e})')
+        d = None
     out = []
     for el in (d or {}).get('elements', []):
         t = el.get('tags', {})
@@ -421,7 +431,10 @@ def panoramax_facing(ei, edge):
 def _varint(b, i):
     r = s = 0
     while True:
-        c = b[i]; i += 1; r |= (c & 0x7f) << s; s += 7
+        c = b[i]
+        i += 1
+        r |= (c & 0x7f) << s
+        s += 7
         if c < 0x80:
             return r, i
 
@@ -431,18 +444,28 @@ def _fields(b):
     while i < len(b):
         key, i = _varint(b, i)
         f, t = key >> 3, key & 7
-        if t == 0: v, i = _varint(b, i)
-        elif t == 2: n, i = _varint(b, i); v = b[i:i + n]; i += n
-        elif t == 5: v = b[i:i + 4]; i += 4
-        elif t == 1: v = b[i:i + 8]; i += 8
-        else: raise ValueError('bad protobuf')
+        if t == 0:
+            v, i = _varint(b, i)
+        elif t == 2:
+            n, i = _varint(b, i)
+            v = b[i:i + n]
+            i += n
+        elif t == 5:
+            v = b[i:i + 4]
+            i += 4
+        elif t == 1:
+            v = b[i:i + 8]
+            i += 8
+        else:
+            raise ValueError('bad protobuf')
         yield f, t, v
 
 
 def _packed(b):
     out, i = [], 0
     while i < len(b):
-        v, i = _varint(b, i); out.append(v)
+        v, i = _varint(b, i)
+        out.append(v)
     return out
 
 
@@ -607,7 +630,8 @@ def dedup_refs(refs):
     for r in sorted(refs, key=lambda r: PROV_ORDER[r['prov']]):
         k = r.get('cache_key') or r['thumb'].rsplit('/', 1)[-1]
         if k not in seen:
-            seen.add(k); out.append(r)
+            seen.add(k)
+            out.append(r)
     return out[:MAX_PER_STOP]
 
 
@@ -718,7 +742,8 @@ def fingerprint(refs_by_stop, embedder):
             if body:
                 os.makedirs(os.path.dirname(p), exist_ok=True)
                 tmp = f'{p}.{os.getpid()}.{threading.get_ident()}.tmp'
-                open(tmp, 'wb').write(body); safe_replace(tmp, p)
+                open(tmp, 'wb').write(body)
+                safe_replace(tmp, p)
             return body
         except Exception as e:
             log(f'  ! photo {photo_key(ref)}: {e}')
@@ -730,7 +755,8 @@ def fingerprint(refs_by_stop, embedder):
             arrays, keep = [], []
             for (_, r), d in zip(chunk, pool.map(lambda j: get_img(j[1]), chunk)):
                 try:
-                    arrays.append(embedder.prep(d)); keep.append(r)
+                    arrays.append(embedder.prep(d))
+                    keep.append(r)
                 except Exception:
                     r['bad'] = True
             if arrays:
@@ -740,7 +766,8 @@ def fingerprint(refs_by_stop, embedder):
                     for r, v in zip(keep, vs):
                         r['v'] = v
                         b = base64.b64encode(np.round(v / np.abs(v).max() * 127).astype(np.int8).tobytes()).decode()
-                        cache[photo_key(r)] = b; f.write(f'{photo_key(r)}\t{b}\n')
+                        cache[photo_key(r)] = b
+                        f.write(f'{photo_key(r)}\t{b}\n')
     failed = {uic for uic, refs in refs_by_stop.items() if any(r.get('v') is None for r in refs)}
     for uic in refs_by_stop:
         refs_by_stop[uic] = [r for r in refs_by_stop[uic] if r.get('v') is not None]
@@ -829,7 +856,8 @@ def save_db(db):
             if (a, b) not in split and sum(len(l.encode()) for _, ls in parts for _, l in ls) <= PACK_BYTES:
                 cur[(level, a, b)] = [x for _, ls in parts for x in ls]
             else:
-                done.update(parts); split.add((a, b))
+                done.update(parts)
+                split.add((a, b))
     done.update(cur)
     files = {f'{lv}_{a}_{b}': sorted(lines) for (lv, a, b), lines in done.items()}
     for name, lines in files.items():
@@ -843,7 +871,8 @@ def save_db(db):
     for key, tile in sorted(db.items()):
         if tile['s'] or tile['d']:
             tiles[key] = len(tile['s'])
-        n_stops += len(tile['s']); n_lines += len(tile['d'])
+        n_stops += len(tile['s'])
+        n_lines += len(tile['d'])
         for refs in tile['s'].values():
             for r in refs:
                 counts[r[1]] += 1
@@ -933,7 +962,8 @@ def collect_tile(group, wd, token):
                     break
                 got = sorted((x for f in pnx if (x := panoramax_ref(f, ei, edge))), key=lambda x: x['dist'])
                 mly = mapillary_candidates(ei, edge, token) if token and MLY['ok'] else []
-                street.append((got, mly)); mly_all += mly
+                street.append((got, mly))
+                mly_all += mly
             per_stop[uic] = (refs, street)
         linked = {id(r) for r in mapillary_links(mly_all, token)} if mly_all else set()
         out = {}
@@ -1048,7 +1078,8 @@ def calibrate(stops):
             for w in near:
                 sims = [float(a @ b) for j, (_, b) in enumerate(vecs[w]) if not (w == u and j == i)]
                 if sims:
-                    best[w] = max(sims); (same if w == u else other).extend(sims)
+                    best[w] = max(sims)
+                    (same if w == u else other).extend(sims)
             if len(best) >= 2 and u in best:
                 r = sorted(best.items(), key=lambda x: -x[1])
                 res.append((r[0][0] == u, r[0][1], r[0][1] - r[1][1]))
@@ -1058,18 +1089,26 @@ def calibrate(stops):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--area', choices=sorted(AREAS)); ap.add_argument('--bbox')
-    ap.add_argument('--all', action='store_true'); ap.add_argument('--modes', default='t,m,b,s,c')
-    ap.add_argument('--limit', type=int, default=0); ap.add_argument('--mapillary-token-file')
-    ap.add_argument('--workers', type=int, default=12); ap.add_argument('--calibrate', action='store_true')
-    ap.add_argument('--fast', action='store_true'); ap.add_argument('--gtfs', metavar='ZIP')
-    ap.add_argument('--resume', action='store_true'); ap.add_argument('--thumbs', action='store_true')
+    ap.add_argument('--area', choices=sorted(AREAS))
+    ap.add_argument('--bbox')
+    ap.add_argument('--all', action='store_true')
+    ap.add_argument('--modes', default='t,m,b,s,c')
+    ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--mapillary-token-file')
+    ap.add_argument('--workers', type=int, default=12)
+    ap.add_argument('--calibrate', action='store_true')
+    ap.add_argument('--fast', action='store_true')
+    ap.add_argument('--gtfs', metavar='ZIP')
+    ap.add_argument('--resume', action='store_true')
+    ap.add_argument('--thumbs', action='store_true')
     ap.add_argument('--event-images', nargs='*', metavar='FILE:FOLDER')
     a = ap.parse_args()
     if a.event_images is not None:
         return copy_event_images(a.event_images)
     if a.thumbs:
-        db = load_db(); localize_thumbs(db, OUT, CACHE); return save_db(db)
+        db = load_db()
+        localize_thumbs(db, OUT, CACHE)
+        return save_db(db)
     if a.calibrate:
         return calibrate(load_stops())
     if a.gtfs:
@@ -1090,14 +1129,17 @@ def main():
         todo = [s for s in todo if s['uic'] not in done_before]
     wd, osm, embedder = wikidata(stops), ([] if a.fast else osm_tagged(bbox)), Embedder()
     if a.fast:
-        stops_global.update(stops); return run_fast(todo, wd, token, embedder, ckpt, a.workers)
+        stops_global.update(stops)
+        return run_fast(todo, wd, token, embedder, ckpt, a.workers)
     refs_by_stop, done = {}, 0
     for i in range(0, len(todo), 200):
         part = todo[i:i + 200]
         def safe_one(s):
             _stop_state.failed = False
             try: return collect(s, wd, osm, token), not _stop_state.failed
-            except Exception as e: log(f'  ! {s["uic"]}: {e}'); return None, False
+            except Exception as e:
+                log(f'  ! {s["uic"]}: {e}')
+                return None, False
         with cf.ThreadPoolExecutor(a.workers) as pool:
             got = list(pool.map(safe_one, part))
         chunk = {s['uic']: refs for s, (refs, _) in zip(part, got) if refs is not None}
@@ -1107,7 +1149,8 @@ def main():
         os.makedirs(CACHE, exist_ok=True)
         with open(ckpt, 'a') as f:
             f.writelines(f'{u}\n' for u in chunk if u not in incomplete)
-        done += len(part); log(f'{done}/{len(todo)} stops')
+        done += len(part)
+        log(f'{done}/{len(todo)} stops')
 
 
 if __name__ == '__main__':

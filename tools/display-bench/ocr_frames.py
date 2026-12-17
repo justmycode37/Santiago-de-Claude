@@ -160,7 +160,9 @@ def cmd_ocr(argv):
     if os.path.exists(args.out + "l"):
         for line in open(args.out + "l", encoding="utf-8"):
             try:
-                frame = json.loads(line); frames.append(frame); done.add(frame["image"])
+                frame = json.loads(line)
+                frames.append(frame)
+                done.add(frame["image"])
             except ValueError:
                 pass
     with open(args.out + "l", "a", encoding="utf-8") as checkpoint:
@@ -248,7 +250,9 @@ def cmd_events(argv):
 def cmd_range_detect(argv):
     import cv2, numpy as np
     ap = argparse.ArgumentParser()
-    ap.add_argument("--models", required=True); ap.add_argument("--frames", required=True); ap.add_argument("--out", required=True)
+    ap.add_argument("--models", required=True)
+    ap.add_argument("--frames", required=True)
+    ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     yolo = load_yolo(a.models)
     done = {json.loads(l)["image"] for l in open(a.out, encoding="utf-8") if l.strip()} if os.path.exists(a.out) else set()
@@ -282,13 +286,17 @@ def track_boxes(frames):
             ratio = boxes[j][3] / max(1e-6, live[i][2][3])
             if ratio > 1.35 or ratio < 1 / 1.35:
                 continue
-            used_t.add(i); used_b.add(j)
+            used_t.add(i)
+            used_b.add(j)
             tid = live[i][0]
-            tracks[tid].append((n, boxes[j])); nxt.append((tid, n, boxes[j]))
+            tracks[tid].append((n, boxes[j]))
+            nxt.append((tid, n, boxes[j]))
         nxt.extend(l for i, l in enumerate(live) if i not in used_t)
         for j, b in enumerate(boxes):
             if j not in used_b:
-                tracks[nid] = [(n, b)]; nxt.append((nid, n, b)); nid += 1
+                tracks[nid] = [(n, b)]
+                nxt.append((nid, n, b))
+                nid += 1
         live = nxt
     return tracks
 
@@ -395,7 +403,9 @@ def cmd_range_crops(argv):
                 continue
             hits = [(t["box"][3] * row["region"][3], t["text"]) for t in row["bench"] if _names_display(t["text"], lab["line"], lab["destination"])]
             if hits:
-                hpx, text = max(hits); shares.append(hpx / (bh * H)); by.append(text)
+                hpx, text = max(hits)
+                shares.append(hpx / (bh * H))
+                by.append(text)
         share = sorted(shares)[len(shares) // 2] if shares else None
         for row in rows_out:
             row["glyphPx"] = round(share * row["box"][3] * H, 1) if share is not None else None
@@ -426,7 +436,8 @@ def cmd_render_demo(argv):
         ]:
             hh = 34 * len(lines) + 14
             yy = H - hh if y0 is None else y0
-            over = img.copy(); cv2.rectangle(over, (0, yy), (W, yy + hh), (0, 0, 0), -1)
+            over = img.copy()
+            cv2.rectangle(over, (0, yy), (W, yy + hh), (0, 0, 0), -1)
             cv2.addWeighted(over, 0.65, img, 0.35, 0, img)
             for k, (t, col) in enumerate(lines):
                 cv2.putText(img, t, (16, yy + 34 * (k + 1)), cv2.FONT_HERSHEY_SIMPLEX, sc, col, 2, cv2.LINE_AA)
@@ -436,7 +447,8 @@ def cmd_render_demo(argv):
     writer.release()
     out = f"{S}/demo/{name}.mp4"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp, "-vf", "scale=1280:-2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "24", out], check=True)
-    os.remove(tmp); print(out)
+    os.remove(tmp)
+    print(out)
 
 
 def cmd_quantize_yolox(argv):

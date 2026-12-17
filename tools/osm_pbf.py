@@ -78,7 +78,8 @@ def extracts(pbf=None, around=False):
     out, seen = [], set()
     for f in files:
         if (ap := os.path.abspath(f)) not in seen:
-            seen.add(ap); out.append(f)
+            seen.add(ap)
+            out.append(f)
     return out
 
 
@@ -125,17 +126,22 @@ def split_top(text, sep=';'):
         if quote:
             cur.append(c)
             if c == '\\':
-                i += 1; cur.append(text[i])
+                i += 1
+                cur.append(text[i])
             elif c == '"':
                 quote = False
         elif c == '"':
-            quote = True; cur.append(c)
+            quote = True
+            cur.append(c)
         elif c in '([':
-            depth += 1; cur.append(c)
+            depth += 1
+            cur.append(c)
         elif c in ')]':
-            depth -= 1; cur.append(c)
+            depth -= 1
+            cur.append(c)
         elif c == sep and depth == 0:
-            out.append(''.join(cur)); cur = []
+            out.append(''.join(cur))
+            cur = []
         else:
             cur.append(c)
         i += 1
@@ -291,7 +297,8 @@ def batch(queries, pbf=None, around=False):
     for sel in bases.values():
         rk = next((f.required_key() for f in sel.filters if f.required_key()), None)
         if rk is None: raise SystemExit('selector needs at least one plain tag filter')
-        keys.add(rk); by_key.setdefault(rk, []).append(sel)
+        keys.add(rk)
+        by_key.setdefault(rk, []).append(sel)
     for a in area_sigs.values():
         rk = next((f.required_key() for f in a.filters if f.required_key()), None)
         if rk is None: raise SystemExit('area needs at least one plain tag filter')
@@ -304,7 +311,8 @@ def batch(queries, pbf=None, around=False):
         for k in tags:
             for sel in by_key.get(k, ()):
                 if kind in sel.types and sel.ok(tags):
-                    matched[sel.base()].add((kind, o.id)); hit = True
+                    matched[sel.base()].add((kind, o.id))
+                    hit = True
         return tags if hit else None
 
     if any('relation' in s.types for s in bases.values()):
@@ -320,7 +328,10 @@ def batch(queries, pbf=None, around=False):
                 kind = 'node' if o.is_node() else 'way'
                 if (kind, o.id) in els or (tags := take(o, kind)) is None:
                     continue
-                pts = [(o.location.lon, o.location.lat)] if kind == 'node' and o.location.valid() else [(n.lon, n.lat) for n in o.nodes if n.location.valid()] if kind == 'way' else []
+                if kind == 'node':
+                    pts = [(o.location.lon, o.location.lat)] if o.location.valid() else []
+                else:
+                    pts = [(n.lon, n.lat) for n in o.nodes if n.location.valid()]
                 if pts:
                     els[(kind, o.id)] = {'type': kind, 'id': o.id, 'tags': tags, 'pts': pts}
         log(f'{sum(1 for k in els if k[0] != "relation")} nodes and ways')
@@ -348,7 +359,8 @@ def batch(queries, pbf=None, around=False):
                             g = shapely.from_wkb(factory.create_multipolygon(a))
                         except RuntimeError:
                             continue
-                        seen_areas.add(a.id); areas.setdefault(sig, []).append(g)
+                        seen_areas.add(a.id)
+                        areas.setdefault(sig, []).append(g)
         areas = {sig: shapely.union_all(gs) for sig, gs in areas.items()}
 
     geoms, inside = [], {}
@@ -423,7 +435,9 @@ def _files_for(files, boxes, log):
     import osmium
     out = []
     for f in files:
-        r = osmium.io.Reader(f, osmium.osm.NOTHING); b = r.header().box(); r.close()
+        r = osmium.io.Reader(f, osmium.osm.NOTHING)
+        b = r.header().box()
+        r.close()
         if not b.valid() or any(b.bottom_left.lat <= n and b.top_right.lat >= s and b.bottom_left.lon <= e and b.top_right.lon >= w for s, w, n, e in boxes):
             out.append(f)
     log('reading ' + ', '.join(os.path.basename(f) for f in out))
@@ -444,7 +458,8 @@ def _nodes_in(files, boxes, log):
             hit = False
             for name, (s, w, n, e) in e7.items():
                 if s <= loc.y <= n and w <= loc.x <= e:
-                    inside[name].add(o.id); hit = True
+                    inside[name].add(o.id)
+                    hit = True
             if hit:
                 nodes[o.id] = (loc.lon, loc.lat, {t.k: t.v for t in o.tags})
     log(f'{len(nodes)} nodes in {len(boxes)} boxes')
@@ -492,7 +507,8 @@ def box_geom(boxes, pbf=None, around=False):
             hit = False
             for name in cand:
                 if shapes[name].intersects(line):
-                    way_in[name].add(o.id); hit = True
+                    way_in[name].add(o.id)
+                    hit = True
             if hit:
                 ways[o.id] = {'nodes': [n.ref for n in o.nodes], 'pts': pts, 'tags': {t.k: t.v for t in o.tags}}
     log(f'{len(ways)} ways')
@@ -505,7 +521,8 @@ def box_geom(boxes, pbf=None, around=False):
             hit = False
             for name in boxes:
                 if any((t == 'node' and ref in node_in[name]) or (t == 'way' and ref in way_in[name]) for t, ref, _ in ms):
-                    rel_in[name].add(r.id); hit = True
+                    rel_in[name].add(r.id)
+                    hit = True
             if hit:
                 rels[r.id] = {'members': ms, 'tags': {t.k: t.v for t in r.tags}}
     need_w = {ref for r in rels.values() for t, ref, _ in r['members'] if t == 'way'} - set(ways)
@@ -536,9 +553,11 @@ def box_geom(boxes, pbf=None, around=False):
             for t, ref, role in r['members']:
                 m = {'type': t, 'ref': ref, 'role': role}
                 if t == 'way' and (pts := ways[ref]['pts'] if ref in ways else member_ways.get(ref)):
-                    m['geometry'] = [ll(p) for p in pts]; allp += pts
+                    m['geometry'] = [ll(p) for p in pts]
+                    allp += pts
                 elif t == 'node' and ref in nodes:
-                    m['lat'], m['lon'] = round(nodes[ref][1], 7), round(nodes[ref][0], 7); allp.append(nodes[ref][:2])
+                    m['lat'], m['lon'] = round(nodes[ref][1], 7), round(nodes[ref][0], 7)
+                    allp.append(nodes[ref][:2])
                 ms.append(m)
             e = {'type': 'relation', 'id': rid}
             if allp: e['bounds'] = bounds(allp)
@@ -608,7 +627,8 @@ def main(argv):
         else: raise SystemExit(f'unknown argument {a}')
     pbf = pbfs[0] if len(pbfs) == 1 else pbfs or None
     if mode == 'fetch':
-        print('\n'.join(extracts(pbf, True))); return
+        print('\n'.join(extracts(pbf, True)))
+        return
     text = sys.stdin.read()
     if out_dir:
         import gzip

@@ -358,7 +358,9 @@ def main():
             if not st['stop']:
                 continue
             poles = osm_poles(st, uic, osm_grid, taken) if street else []
-            stats['osm_stops'] += bool(poles); stats['osm_poles'] += len(poles); stats['no_data'] += not poles
+            stats['osm_stops'] += bool(poles)
+            stats['osm_poles'] += len(poles)
+            stats['no_data'] += not poles
             edges = ([{'ref': '', 'main': True, 'bearing': None, 'll': ll, 'src': 'o'} for ll in poles]
                      or [{'ref': '', 'main': True, 'bearing': None, 'll': st['ll'], 'src': 's'}])
         edges.sort(key=lambda e: (e['ref'], not e['main']))
@@ -402,9 +404,13 @@ def main():
         json.dump({'date': datetime.date.today().isoformat(), 'stops': out}, f, ensure_ascii=False, separators=(',', ':'))
         f.write(';\n')
         if sectors:
-            f.write('window.PLATFORM_DATA.sectors = '); json.dump(sector_index(traffic, sectors), f, separators=(',', ':')); f.write(';\n')
+            f.write('window.PLATFORM_DATA.sectors = ')
+            json.dump(sector_index(traffic, sectors), f, separators=(',', ':'))
+            f.write(';\n')
         if marks:
-            f.write('window.PLATFORM_DATA.tramMarks = '); json.dump(tram_marks(traffic, marks), f, separators=(',', ':')); f.write(';\n')
+            f.write('window.PLATFORM_DATA.tramMarks = ')
+            json.dump(tram_marks(traffic, marks), f, separators=(',', ':'))
+            f.write(';\n')
     tried = [(a, b) for a, b in score if b is not None]
     if tried:
         good = sum(angle_diff(a, b) <= 60 for a, b in tried)

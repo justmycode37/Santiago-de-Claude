@@ -169,18 +169,19 @@ def turn_round(lifts, pistes):
     for l in lifts:
         a, b = at(l['c'][0]), at(l['c'][-1])
         if a is not None and b is not None and b < a - max(10, .05 * length_m(l['c'])):
-            l['c'].reverse(); nl += 1
+            l['c'].reverse()
+            nl += 1
     for p in pistes:
         a, b = at(p['c'][0]), at(p['c'][-1])
         if 'w' not in p and a is not None and b is not None and b > a + 30:
-            p['c'].reverse(); nr += 1
+            p['c'].reverse()
+            nr += 1
     return nl, nr
 
 
 # ---------------------------------------------------------------- piste-map helper (subcommand `pistemap`)
 
 def _pistemap_cli(argv):
-    import pymupdf
     TMP = os.path.join(tempfile.gettempdir(), 'ski_pistemap')
     UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
     SIGNED = re.compile(r'sig|token|expir|x-amz-|policy|key-pair-id|hmac', re.I)
@@ -212,7 +213,8 @@ def _pistemap_cli(argv):
 
     def pix_size(data):
         try:
-            p = pymupdf.Pixmap(data); return p.width, p.height
+            p = pymupdf.Pixmap(data)
+            return p.width, p.height
         except Exception:
             return None
 
@@ -264,21 +266,30 @@ def _pistemap_cli(argv):
     ap = argparse.ArgumentParser(prog='build_ski.py pistemap')
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('check').add_argument('url')
-    g = sub.add_parser('grid'); g.add_argument('src')
+    g = sub.add_parser('grid')
+    g.add_argument('src')
     for k in ('x0', 'y0', 'x1', 'y1'):
         g.add_argument('--' + k, type=int, default=0)
-    g.add_argument('--overview', action='store_true'); g.add_argument('--out')
+    g.add_argument('--overview', action='store_true')
+    g.add_argument('--out')
     sub.add_parser('stations').add_argument('area')
-    fp = sub.add_parser('fit'); fp.add_argument('area'); fp.add_argument('points')
-    fp.add_argument('--url'); fp.add_argument('--overlay'); fp.add_argument('--panel', type=int, default=0)
+    fp = sub.add_parser('fit')
+    fp.add_argument('area')
+    fp.add_argument('points')
+    fp.add_argument('--url')
+    fp.add_argument('--overlay')
+    fp.add_argument('--panel', type=int, default=0)
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding='utf-8')
     area_fn = lambda aid: json.load(open(os.path.join(ROOT, 'ski', f'{aid}.json'), encoding='utf8'))
+    if a.cmd != 'stations':
+        import pymupdf
 
     if a.cmd == 'check':
         ok = True
         def res(passed, what, warn=False):
-            nonlocal ok; ok &= passed or warn
+            nonlocal ok
+            ok &= passed or warn
             print(f"  {'ok  ' if passed else 'WARN' if warn else 'FAIL'}  {what}")
         u = urllib.parse.urlsplit(a.url)
         res(u.scheme == 'https', 'https')
@@ -286,17 +297,20 @@ def _pistemap_cli(argv):
         res(not keys, f"no signed or expiring query params{': ' + ', '.join(keys) if keys else ''}")
         st, hdr, data = fetch(a.url, 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8')
         ctype = (hdr.get('Content-Type') or '').split(';')[0].strip()
-        res(st == 200, f'GET as a browser: HTTP {st}'); res(ctype in ('image/jpeg', 'image/png', 'image/webp'), f'content-type {ctype}')
+        res(st == 200, f'GET as a browser: HTTP {st}')
+        res(ctype in ('image/jpeg', 'image/png', 'image/webp'), f'content-type {ctype}')
         corp = (hdr.get('Cross-Origin-Resource-Policy') or '').lower()
         res(corp not in ('same-origin', 'same-site'), f"CORP: {corp or 'none'}")
-        wh = pix_size(data) if st == 200 else None; res(wh is not None, 'pymupdf reads the picture')
+        wh = pix_size(data) if st == 200 else None
+        res(wh is not None, 'pymupdf reads the picture')
         st2, hdr2, data2 = fetch(a.url, 'image/jpeg')
         res((hdr2.get('Cross-Origin-Resource-Policy') or '').lower() not in ('same-origin', 'same-site'), 'no CORP on jpeg')
         wh2 = pix_size(data2) if st2 == 200 else None
         res(wh is not None and wh == wh2, f'same size for jpeg: {wh} vs {wh2}')
         if wh:
             w, h = wh
-            res(1200 <= w <= 4500, f'width {w} px within 1200-4500'); res(w * h <= 12e6, f'{w * h / 1e6:.1f} MP <= 12')
+            res(1200 <= w <= 4500, f'width {w} px within 1200-4500')
+            res(w * h <= 12e6, f'{w * h / 1e6:.1f} MP <= 12')
             res(len(data) <= 4e6, f'{len(data)} bytes <= 4 MB', warn=len(data) <= 8e6)
             open(cache_path(a.url), 'wb').write(data)
         if not ok:
@@ -312,15 +326,21 @@ def _pistemap_cli(argv):
         if a.overview:
             s = min(1, 1600 / W)
             step = next(st for st in (50, 100, 250, 500) if 2 * st * s >= 80)
-            pg = page_with(doc, pix, W * s, H * s, s=s); draw_grid(pg, 0, 0, W, H, s, step)
-            p = os.path.join(out, f'{stem}-overview.png'); pg.get_pixmap(alpha=False).save(p); print(p)
+            pg = page_with(doc, pix, W * s, H * s, s=s)
+            draw_grid(pg, 0, 0, W, H, s, step)
+            p = os.path.join(out, f'{stem}-overview.png')
+            pg.get_pixmap(alpha=False).save(p)
+            print(p)
         else:
             x0, y0, x1, y1 = max(0, a.x0), max(0, a.y0), min(W, a.x1 or W), min(H, a.y1 or H)
             for ty in range(y0, y1, 1000):
                 for tx in range(x0, x1, 1000):
                     tw, th = min(1000, x1 - tx), min(1000, y1 - ty)
-                    pg = page_with(doc, pix, tw, th, tx, ty); draw_grid(pg, tx, ty, tx + tw, ty + th, 1, 50, tx, ty)
-                    p = os.path.join(out, f'{stem}-{tx}-{ty}.png'); pg.get_pixmap(alpha=False).save(p); print(p)
+                    pg = page_with(doc, pix, tw, th, tx, ty)
+                    draw_grid(pg, tx, ty, tx + tw, ty + th, 1, 50, tx, ty)
+                    p = os.path.join(out, f'{stem}-{tx}-{ty}.png')
+                    pg.get_pixmap(alpha=False).save(p)
+                    print(p)
     elif a.cmd == 'stations':
         ar = area_fn(a.area)
         print(f"{ar['n']}: lifts")
@@ -348,7 +368,8 @@ def _pistemap_cli(argv):
         miss = []
         for i, (lon, lat, x, y) in enumerate(p):
             px, py = map_pixel(p[:i] + p[i + 1:], (lon, lat))
-            e = math.hypot(px - x, py - y); miss.append(e)
+            e = math.hypot(px - x, py - y)
+            miss.append(e)
             flags = (' > 15 %' if e > .15 * w else '') + ('' if (lon, lat) in known else ' NOT IN AREA') + ('' if 0 <= x <= w and 0 <= y <= m['h'] else ' OFF PICTURE')
             print(f"{i:3}  [{lon}, {lat}, {x}, {y}]  left out: {e:.0f} px, {100 * e / w:.1f} %{flags}")
         med = sorted(miss)[len(p) >> 1]
@@ -375,7 +396,8 @@ def _pistemap_cli(argv):
                     label(pg, line[-1][0] * s + 6, line[-1][1] * s - 4, f"{i} {l['n'][:16]}", sz=9)
             for lon, lat, x, y in p:
                 pg.draw_circle((x * s, y * s), 5, color=(1, 0, 0), fill=(1, 0, 0))
-            pg.get_pixmap(alpha=False).save(a.overlay); print(a.overlay)
+            pg.get_pixmap(alpha=False).save(a.overlay)
+            print(a.overlay)
 
 
 def main(argv):

@@ -76,7 +76,8 @@ def outline(faces):
     u, n = np.unique(e, axis=0, return_counts=True)
     nxt = defaultdict(list)
     for a, b in u[n == 1]:
-        nxt[a].append(b); nxt[b].append(a)
+        nxt[a].append(b)
+        nxt[b].append(a)
     seen, best = set(), []
     for start in nxt:
         if start in seen:
@@ -90,7 +91,8 @@ def outline(faces):
             prev, cur = cur, opts[0]
             if cur == start or cur in seen:
                 break
-            loop.append(cur); seen.add(cur)
+            loop.append(cur)
+            seen.add(cur)
         if len(loop) > len(best):
             best = loop
     return best
@@ -273,7 +275,8 @@ def osm_structures(pbf):
 def sample(line, step=2.0):
     out, dirs = [], []
     for a, b in zip(line[:-1], line[1:]):
-        d = b - a; L = math.hypot(*d)
+        d = b - a
+        L = math.hypot(*d)
         if L < 1e-6:
             continue
         k = max(1, int(math.ceil(L / step)))
@@ -399,7 +402,9 @@ def main():
         b = {'i': i, 'c': c, **({'s': s} if s else {}), 'p': encode(line)}
         for t in tiles_of(line):
             tiles[t].append(b)
-        count[c] += 1; count['s:' + (s or '-')] += 1; count[c + ' s'] += bool(s)
+        count[c] += 1
+        count['s:' + (s or '-')] += 1
+        count[c + ' s'] += bool(s)
     os.makedirs(OUT, exist_ok=True)
     for f in os.listdir(OUT):
         if f.endswith('.json'):

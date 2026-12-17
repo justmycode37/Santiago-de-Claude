@@ -241,7 +241,8 @@ def dp(c, tol):
             e = math.hypot(px - f * dx, py - f * dy)
             if e > far: far, fi = e, i
         if far > tol:
-            keep[fi] = True; todo += [(a, fi), (fi, b)]
+            keep[fi] = True
+            todo += [(a, fi), (fi, b)]
     return [p for p, k in zip(c, keep) if k]
 
 
@@ -318,7 +319,8 @@ def group(lifts, ways, resorts=()):
     up = list(range(len(lifts)))
     def find(i):
         while up[i] != i:
-            up[i] = up[up[i]]; i = up[i]
+            up[i] = up[up[i]]
+            i = up[i]
         return i
     pts = [(p, i) for i, l in enumerate(lifts) for p in dense(l['c'])]
     merge = Near(pts, MERGE_M)
@@ -352,7 +354,9 @@ def group(lifts, ways, resorts=()):
                 if a and approx_bytes(a) > MAX_AREA_BYTES:
                     print(f'{name}: {p["lifts"][0]["n"]}… kept apart', file=sys.stderr)
                 elif a:
-                    g.append(p); parts.remove(p); best = a
+                    g.append(p)
+                    parts.remove(p)
+                    best = a
             out.append(best)
     return [by_lifts(a) for a in out if a]
 
@@ -385,7 +389,8 @@ def orient(lifts, at_station):
         for end in (-1, 0):
             o = l
             while (o := nxt(o, end, name)) is not None:
-                chain.append(o); name = name or o['n']
+                chain.append(o)
+                name = name or o['n']
         turn = 2 * sum(flip[id(o)] for o in chain) > len(chain)
         turned |= {id(o) for o in chain if flip[id(o)] != turn}
     return [dict(l, c=l['c'][::-1]) if id(l) in turned else l for l in lifts]
@@ -426,7 +431,9 @@ def join_lifts(lifts, at_station):
         parts, name = [l], l['n']
         seen.add(id(l))
         while id(parts[-1]) in after and id(b := after[id(parts[-1])]) not in seen and not (name and b['n'] and b['n'] != name):
-            parts.append(b); seen.add(id(b)); name = name or b['n']
+            parts.append(b)
+            seen.add(id(b))
+            name = name or b['n']
         lift = {'n': name, 'k': l['k'], 'c': [p for q in parts for p in q['c'][:-1]] + [parts[-1]['c'][-1]]}
         ss = [q['s'] for q in parts if 's' in q]
         if ss:
@@ -549,7 +556,8 @@ def main(argv):
     bare = [aid for aid, a in out if not a['trails']]
     if not out or bare or sum(sizes) > MAX_BYTES or sizes[-1] > MAX_AREA_BYTES:
         sys.exit(f'{sum(sizes) / 1e6:.1f} MB, largest {sizes[-1] / 1e3:.0f} KB, {len(bare)} empty: nothing written')
-    shutil.rmtree(new, ignore_errors=True); os.makedirs(new)
+    shutil.rmtree(new, ignore_errors=True)
+    os.makedirs(new)
     for aid, s in files.items():
         open(os.path.join(new, aid + '.json'), 'w', encoding='utf-8').write(s)
     json.dump(sorted(({'id': aid, 'n': a['n'], 'b': a['b']} for aid, a in out), key=lambda a: a['id']),

@@ -37,7 +37,9 @@ def read_features(pbf, tree, trackside=False):
     for obj in osmium.FileProcessor(str(pbf)).with_locations().with_areas(filt).with_filter(filt):
         try:
             if obj.is_node():
-                if obj.tags.get('highway') != 'elevator' and obj.tags.get('railway') not in ('station', 'halt', 'crossing', 'level_crossing') and obj.tags.get('amenity') != 'shelter':
+                if (obj.tags.get('highway') != 'elevator'
+                        and obj.tags.get('railway') not in ('station', 'halt', 'crossing', 'level_crossing')
+                        and obj.tags.get('amenity') != 'shelter'):
                     continue
                 geom = Point(obj.location.lon, obj.location.lat)
             elif obj.is_way():
@@ -103,7 +105,8 @@ def kerb_features(path):
                 if 0 < dist - last <= 2 and (gap := math.hypot((a - x) * 76000, (b - y) * 110540)) < best:
                     nearest, best = chain, gap
             if nearest is None:
-                nearest = []; chains.append(nearest)
+                nearest = []
+                chains.append(nearest)
             nearest.append((dist, x, y))
         for chain in chains:
             if len(chain) > 1:
@@ -133,10 +136,12 @@ def apply_platform_outlines(shapes, corrections, transform, anchors, uic):
         level, action = props['level'], props['action']
         official = affine_transform(source, transform)
         if not official.is_valid or official.geom_type != 'Polygon' or official.distance(anchors) > 4:
-            print(f"{uic}: skipped {props['id']}", file=sys.stderr); continue
+            print(f"{uic}: skipped {props['id']}", file=sys.stderr)
+            continue
         matches = [(i, p) for i, (lv, p, kind) in enumerate(shapes) if lv == level and kind == 'outline' and p.intersection(official).area > .1]
         if action not in ('add', 'extend', 'replace') or bool(matches) != (action != 'add') or sorted({outline_signature(p) for _, p in matches}) != props['matches']:
-            print(f"{uic}: skipped {props['id']}", file=sys.stderr); continue
+            print(f"{uic}: skipped {props['id']}", file=sys.stderr)
+            continue
         footprint = unary_union([official, *(p for _, p in matches)]) if action == 'extend' else official
         if footprint.geom_type != 'Polygon' or not footprint.is_valid:
             continue
@@ -148,7 +153,8 @@ def apply_platform_outlines(shapes, corrections, transform, anchors, uic):
                 floor, line, kind = shapes[i]
                 if floor == level and kind in ('mapped-edge', 'axis') and line.intersects(retired):
                     shapes[i:i + 1] = [(floor, part, kind) for part in parts(line.difference(retired), 'LineString') if part.length > 1]
-        shapes.append((level, footprint, 'official')); credits.add(props['credit'])
+        shapes.append((level, footprint, 'official'))
+        credits.add(props['credit'])
     return sorted(credits)
 
 
@@ -223,7 +229,8 @@ def layout(uic, station, candidates, lengths, corrections=()):
         kind = 'kerb' if kind == 'mapped-edge' else kind
         evidence.add('outline' if kind == 'official' else kind)
         if kind in ('outline', 'official'):
-            start = len(slabs); slab(g, lv)
+            start = len(slabs)
+            slab(g, lv)
             if kind == 'official':
                 if len(slabs) != start + 1:
                     raise ValueError(f'{uic}: expected one rendered slab per official platform polygon')
@@ -241,7 +248,8 @@ def layout(uic, station, candidates, lengths, corrections=()):
                 if kind == 'official' and all(p.distance(footprint) <= 4.5 for p in ends):
                     nbs = [r.boundary for h, r, k, _, _, span in railways if h == floor and k == railway and not span and isinstance(r, LineString)]
                     if all(any(p.intersects(q) for q in nbs) for p in ends):
-                        base_level = floor; break
+                        base_level = floor
+                        break
         for line in parts(g.intersection(track_clip), 'LineString'):
             if line.length < 1: continue
             lv = base_level
@@ -249,7 +257,8 @@ def layout(uic, station, candidates, lengths, corrections=()):
             if not explicit and platform_shapes and (nearest := min(platform_shapes, key=lambda s: s[1].distance(line)))[1].distance(line) < 8:
                 lv = nearest[0]
             tracks.append([lv, coordinates(line.simplify(.18)), railway])
-            evidence.add('track'); floors.add(lv)
+            evidence.add('track')
+            floors.add(lv)
 
     station_buildings = [polygonal(g) for tags, g, _ in access if tags.get('building') in ('train_station', 'transportation') and g.intersects(clip)]
     interior = shapely.GeometryCollection([station_shape, *station_buildings]).buffer(10)
@@ -267,11 +276,14 @@ def layout(uic, station, candidates, lengths, corrections=()):
         elif highway == 'steps' and isinstance(g, LineString):
             steps.append((tags, g, levels))
         elif indoor == 'wall' and isinstance(g, LineString):
-            walls.append([lv, coordinates(g), 'wall']); floors.add(lv)
+            walls.append([lv, coordinates(g), 'wall'])
+            floors.add(lv)
         elif isinstance(g, Point) and (tags.get('railway') in ('level_crossing', 'crossing') or tags.get('amenity') == 'shelter'):
             if g.distance(base) < 45:
-                labels.append([lv, *coordinates(g)[0], 'Shelter' if tags.get('amenity') == 'shelter' else 'Crossing', 'place']); floors.add(lv)
-        elif indoor or tags.get('building') in ('train_station', 'transportation', 'roof') or ((tags.get('building') or tags.get('amenity') == 'shelter') and g.distance(base) < 25):
+                labels.append([lv, *coordinates(g)[0], 'Shelter' if tags.get('amenity') == 'shelter' else 'Crossing', 'place'])
+                floors.add(lv)
+        elif (indoor or tags.get('building') in ('train_station', 'transportation', 'roof')
+              or ((tags.get('building') or tags.get('amenity') == 'shelter') and g.distance(base) < 25)):
             roof = tags.get('building') == 'roof'
             for poly in parts(polygonal(g), 'Polygon'):
                 if roof and (not platform_shapes or not poly.intersects(station_shape)): continue
@@ -310,7 +322,8 @@ def layout(uic, station, candidates, lengths, corrections=()):
         if lv is None and platform_shapes and (nearest := min(platform_shapes, key=lambda s: s[1].distance(point)))[1].distance(point) < 12:
             lv = nearest[0]
         lv = lv or 0
-        labels.append([lv, *coordinates(point)[0], ref or name]); floors.add(lv)
+        labels.append([lv, *coordinates(point)[0], ref or name])
+        floors.add(lv)
     return dict(name=name, origin=origin, bbox=[round(v, 1) for v in track_clip.bounds], levels=sorted(floors),
                 slabs=slabs, walls=walls, rooms=rooms, tracks=tracks, stairs=stairs, lifts=lifts, labels=labels,
                 evidence=sorted(evidence), **({'officialSlabs': official_slabs, 'outlineSources': credits} if official_slabs else {}))
@@ -325,7 +338,10 @@ def build(stations, cache, kerbs, border_cache, traffic, baseline_output=None, p
         tags['uic'] = names.get(tags['station_name'].casefold())
         features.append((tags, g))
     tree = STRtree([g for _, g in features])
-    paved = {f['properties']['uic']: shape(f['geometry']) for f in json.loads((ROOT / 'tools/station3d_data/trackside-surfaces.geojson').read_text(encoding='utf8'))['features']}
+    paved = {
+        f['properties']['uic']: shape(f['geometry'])
+        for f in json.loads((ROOT / 'tools/station3d_data/trackside-surfaces.geojson').read_text(encoding='utf8'))['features']
+    }
     corrections = defaultdict(list)
     if baseline_output is None:
         for f in json.loads((ROOT / 'tools/station3d_data/platform-outlines.geojson').read_text(encoding='utf8'))['features']:
@@ -348,29 +364,35 @@ def build(stations, cache, kerbs, border_cache, traffic, baseline_output=None, p
         if needs_supp(result):
             sources = list(read_features(border_cache / (uic + '.osm'), STRtree([box(*around)]), trackside=True)) + [(t, g) for t, g in local if 'survey' in t]
             extra = layout(uic, st, sources, lengths[uic], corrections[uic])
-            if ('track' in extra['evidence'] and set(result['evidence']) <= set(extra['evidence'])) or ('track' not in result['evidence'] and 'track' in extra['evidence']):
+            if (('track' in extra['evidence'] and set(result['evidence']) <= set(extra['evidence']))
+                    or ('track' not in result['evidence'] and 'track' in extra['evidence'])):
                 result = extra
         if uic in paved and not set(result['evidence']).intersection({'outline', 'kerb', 'axis', 'length'}):
             x, y = result['origin']
             sx, sy = local_proj(x, y)
             surface = affine_transform(paved[uic], [sx, 0, 0, sy, -x * sx, -y * sy])
-            result['slabs'].append([0, [coordinates(surface.exterior, True)]]); result['evidence'].append('paving')
+            result['slabs'].append([0, [coordinates(surface.exterior, True)]])
+            result['evidence'].append('paving')
         if not result['tracks']:
             raise ValueError(f'{uic} {st[0]} has no mapped railway')
         buckets[uic[:5]][uic] = result
     dest = baseline_output or DEST
     dest.mkdir(parents=True, exist_ok=True)
     for prefix, rows in buckets.items():
-        (dest / (prefix + '.json')).write_text(json.dumps({'built': date, 'stations': rows}, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n', encoding='utf8')
+        payload = json.dumps({'built': date, 'stations': rows}, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+        (dest / (prefix + '.json')).write_text(payload + '\n', encoding='utf8')
     (dest / 'index.js').write_text('window.STATION_LAYOUT_IDS = ' + json.dumps(sorted(stations), separators=(',', ':')) + ';\n', encoding='utf8')
     print(Counter(tuple(st['evidence']) for rows in buckets.values() for st in rows.values()))
 
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
-    p.add_argument('pbf', type=Path); p.add_argument('--cache', type=Path, required=True)
-    p.add_argument('--traffic', type=Path, required=True); p.add_argument('--border-cache', type=Path, required=True)
-    p.add_argument('--kerbs', type=Path, required=True); p.add_argument('--baseline-output', type=Path)
+    p.add_argument('pbf', type=Path)
+    p.add_argument('--cache', type=Path, required=True)
+    p.add_argument('--traffic', type=Path, required=True)
+    p.add_argument('--border-cache', type=Path, required=True)
+    p.add_argument('--kerbs', type=Path, required=True)
+    p.add_argument('--baseline-output', type=Path)
     args = p.parse_args()
     if args.baseline_output and args.baseline_output.resolve() == DEST.resolve():
         p.error('Choose a separate output directory for the comparison baseline')
