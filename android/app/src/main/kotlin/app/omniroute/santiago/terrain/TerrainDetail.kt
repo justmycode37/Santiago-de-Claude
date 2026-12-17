@@ -37,8 +37,8 @@ internal enum class TerrainTier(
     val trueColour: Boolean,
 ) {
     LOW(25, 16, 16, 30, 16, 10, Double.POSITIVE_INFINITY, 2, 3, 2f, 2, 0, false),
-    NORMAL(49, 32, 18, 64, 40, 24, 768.0, 4, 6, 4f, 4, 4, false),
-    HIGH(96, 64, 18, 144, 40, 48, 512.0, 6, 5, 8f, 4, 4, true);
+    NORMAL(49, 32, 18, 64, 40, 24, 576.0, 4, 6, 8f, 4, 4, false),
+    HIGH(96, 64, 18, 144, 40, 48, 512.0, 6, 5, 16f, 4, 4, true);
 
     /**
      * The on-screen size (px) at which a tile is split into four. The legacy limit picks the same level as
@@ -74,6 +74,18 @@ internal enum class TerrainTier(
 
 /** One terrain draw: [mesh]'s geometry with [top] (null: plain land), faded in over [under] (null: plain land) if [fadeIn]. */
 internal data class TileDraw(val mesh: TileXY, val top: TileKey?, val under: TileKey? = null, val fadeIn: Boolean = false)
+
+/** The printed map retains paths and place names out in the mountains. In town the
+ * dedicated 3D base avoids painting black footprints underneath the surveyed roofs. */
+internal fun nationalMapDefault(zoom: Double, trails: Boolean, buildings: Boolean): Boolean =
+    trails || !buildings || zoom < 13.0
+
+/** Colour each side of a tile fade independently, so switching layers never inverts an aerial photo. */
+internal fun tileColorStyle(layer: TerrainLayer?): Float = when (layer) {
+    TerrainLayer.PHOTO -> 0f
+    TerrainLayer.RELIEF -> 2f
+    else -> 1f
+}
 
 internal data class TilePlan(val draws: List<TileDraw>, val holes: Int)
 
@@ -151,6 +163,9 @@ internal object TileFallback {
     private fun childrenReady(t: TileXY, layer: TerrainLayer, state: TileState): List<TileXY>? =
         children(t).takeIf { k -> k.isNotEmpty() && k.all { state.hasMesh(it) && state.hasImage(layer, it) } }
 
+    private fun childrenMeshed(t: TileXY, state: TileState): List<TileXY>? =
+        children(t).takeIf { k -> k.isNotEmpty() && k.all { state.hasMesh(it) } }
+
     private fun drawsFor(m: TileXY, layer: TerrainLayer, other: TerrainLayer, state: TileState): List<TileDraw> {
         val stand = standIn(m, layer, other, state)
         val kids = childrenReady(m, layer, state)
@@ -167,7 +182,7 @@ internal object TileFallback {
     fun plan(wanted: List<TileXY>, layer: TerrainLayer, other: TerrainLayer, state: TileState): TilePlan {
         val covers = LinkedHashSet<TileXY>()
         for (w in wanted) {
-            if (state.hasMesh(w) || childrenReady(w, layer, state) != null) continue
+            if (state.hasMesh(w) || childrenMeshed(w, state) != null) continue
             ancestors(w).firstOrNull { state.hasMesh(it) }?.let { covers += it }
         }
         val outer = covers.filter { c -> covers.none { o -> o != c && isAncestorOrSelf(o, c) } }
@@ -178,8 +193,13 @@ internal object TileFallback {
             if (outer.any { isAncestorOrSelf(it, w) }) continue
             if (state.hasMesh(w)) draws += drawsFor(w, layer, other, state)
             else {
-                val kids = childrenReady(w, layer, state)
-                if (kids != null) kids.forEach { draws += TileDraw(it, TileKey(layer, it)) } else holes++
+                val kids = childrenMeshed(w, state)
+                if (kids != null) {
+                    for (k in kids) {
+                        if (state.hasImage(layer, k)) draws += TileDraw(k, TileKey(layer, k))
+                        else draws += drawsFor(k, layer, other, state)
+                    }
+                } else holes++
             }
         }
         return TilePlan(draws, holes)
@@ -189,14 +209,30 @@ internal object TileFallback {
      * Coarse parents (two levels up, at least level 2) to fetch first for wanted tiles that have neither a picture nor a
      * parent picture within three levels ([ready]: a picture or a definite "none" is on the GPU), nearest first.
      */
-    fun previews(wanted: List<TileXY>, limit: Int, ready: (TileXY) -> Boolean): List<TileXY> {
+    fun previews(
+        wanted: List<TileXY>,
+        limit: Int,
+        unavailable: (TileXY) -> Boolean = { false },
+        ready: (TileXY) -> Boolean,
+    ): List<TileXY> {
         if (limit <= 0) return emptyList()
         val out = LinkedHashSet<TileXY>()
         for (t in wanted) {
             if (out.size >= limit) break
-            if (t.z <= 2 || ready(t) || ancestors(t, 3).any(ready)) continue
-            val p = t.parent(maxOf(2, t.z - 2))
-            if (!ready(p)) out += p
+            if (t.z <= 2 || ready(t)) continue
+            // The usual two-level preview covers 16 children. If the tile is known
+            // to be missing, keep the sharpest available parent as its final image.
+            // A failed preview must not consume a slot on every subsequent frame.
+            val missing = unavailable(t)
+            if (!missing && ancestors(t, 3).any(ready)) continue
+            val start = if (missing) t.z - 1 else maxOf(2, t.z - 2)
+            for (z in start downTo maxOf(2, t.z - 3)) {
+                val p = t.parent(z)
+                if (ready(p)) break
+                if (unavailable(p)) continue
+                out += p
+                break
+            }
         }
         return out.toList()
     }

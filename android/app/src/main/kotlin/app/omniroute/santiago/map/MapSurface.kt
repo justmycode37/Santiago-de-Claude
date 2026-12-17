@@ -98,7 +98,8 @@ internal class MapSurface(
     private var stationProfiles = emptyList<StationProfile>()
     private var raisedWalks = false
     private val tunnels = if (lowMemoryDevice) null else TunnelLayer(scope, ::onTunnels)
-    private var railTunnels: TunnelNetwork? = null
+    internal var railTunnels: TunnelNetwork? = null
+        private set
     private var roadPortals = emptyList<Coord>()
     private var map: MapLibreMap? = null
     private var style: Style? = null

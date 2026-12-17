@@ -38,8 +38,24 @@ internal object ViewCoverage {
     const val MAX_SPAN = 40
 
     /**
-     * Where the four screen corners meet a plane a little below the target. A corner that looks above
-     * the horizon or further than [FAR] camera distances is cut there ([Footprint.capped]).
+     * Vertical relief envelope around [TerrainCamera.targetZ] (world units) for [footprint]:
+     * [below] covers valleys and gorges lower than the target, and [above] covers close-up slopes
+     * rising above it toward the camera so the near (bottom) edge of a tilted screen never clips.
+     */
+    internal fun reliefEnvelope(lift: Double): Pair<Double, Double> {
+        val h = max(0.0, lift)
+        val below = min(h * 0.45, max(h * 0.1, 120.0))
+        val above = min(min(h * 0.35, 1500.0), max(h * 0.06, 140.0))
+        return below to above
+    }
+
+    /**
+     * Where the four screen corners meet the slab of ground around the target (both below it for
+     * valleys and above it for close-up rising slopes). Using both planes avoids pulling the near
+     * edge of a tilted view inward into the viewport, which otherwise exposes sky along the bottom
+     * edge. A corner that looks above the horizon or further than [FAR] camera distances is cut
+     * there ([Footprint.capped]), and when a side edge hits [FAR] below the top corner that
+     * intersection is included too so steep tilted views stay covered out to the screen sides.
      */
     fun footprint(cam: TerrainCamera, widthPx: Int, heightPx: Int, density: Float): Footprint {
         val hDp = max(1.0, heightPx / density.toDouble())
@@ -47,41 +63,72 @@ internal object ViewCoverage {
         val eye = cam.eye(hDp)
         val p = cam.pitchDeg * PI / 180.0
         val b = cam.bearingDeg * PI / 180.0
-        val f = doubleArrayOf(sin(p) * sin(b), sin(p) * cos(b), -cos(p))
-        val u = doubleArrayOf(cos(p) * sin(b), cos(p) * cos(b), sin(p))
+        val sinP = sin(p)
+        val cosP = cos(p)
+        val f = doubleArrayOf(sinP * sin(b), sinP * cos(b), -cosP)
+        val u = doubleArrayOf(cosP * sin(b), cosP * cos(b), sinP)
         val s = doubleArrayOf(cos(b), -sin(b), 0.0)
         val t = tan(FIELD_OF_VIEW_DEG * PI / 360.0)
         val aspect = max(1, widthPx).toDouble() / max(1, heightPx)
-        // Somewhat below the target, so valleys lower than it are still covered.
-        val plane = cam.targetZ - 0.1 * (eye[2] - cam.targetZ)
+        val ax = t * aspect
+        val (below, above) = reliefEnvelope(eye[2] - cam.targetZ)
+        val planes = if (above > 0.0) doubleArrayOf(cam.targetZ - below, cam.targetZ + above) else doubleArrayOf(cam.targetZ - below)
         val far = d * FAR
         var capped = false
-        val px = DoubleArray(4)
-        val py = DoubleArray(4)
+        val px = ArrayList<Double>(12)
+        val py = ArrayList<Double>(12)
         val corners = arrayOf(doubleArrayOf(-1.0, -1.0), doubleArrayOf(1.0, -1.0), doubleArrayOf(1.0, 1.0), doubleArrayOf(-1.0, 1.0))
-        corners.forEachIndexed { i, (nx, ny) ->
-            val dx = f[0] + ny * t * u[0] + nx * t * aspect * s[0]
-            val dy = f[1] + ny * t * u[1] + nx * t * aspect * s[1]
-            val dz = f[2] + ny * t * u[2] + nx * t * aspect * s[2]
+
+        fun sampleRay(nx: Double, ny: Double, plane: Double): Boolean {
+            val dx = f[0] + ny * t * u[0] + nx * ax * s[0]
+            val dy = f[1] + ny * t * u[1] + nx * ax * s[1]
+            val dz = f[2] + ny * t * u[2] + nx * ax * s[2]
             val flat = hypot(dx, dy)
             var hx = Double.NaN
             var hy = Double.NaN
             if (dz < -1e-9) {
                 val k = (plane - eye[2]) / dz
-                hx = eye[0] + dx * k
-                hy = eye[1] + dy * k
+                if (k > 0.0) {
+                    hx = eye[0] + dx * k
+                    hy = eye[1] + dy * k
+                }
             }
             if (hx.isNaN() || hypot(hx - eye[0], hy - eye[1]) > far) {
                 capped = true
                 // Straight down with no horizontal part cannot be capped; only a corner of a steep view comes near.
                 val ux = if (flat > 1e-12) dx / flat else 0.0
                 val uy = if (flat > 1e-12) dy / flat else 0.0
-                hx = eye[0] + ux * far
-                hy = eye[1] + uy * far
+                px += eye[0] + ux * far
+                py += eye[1] + uy * far
+                return true
             }
-            px[i] = hx; py[i] = hy
+            px += hx
+            py += hy
+            return false
         }
-        val (hx, hy) = hull(px, py)
+
+        for (plane in planes) {
+            var planeCapped = false
+            for ((nx, ny) in corners) {
+                if (sampleRay(nx, ny, plane)) planeCapped = true
+            }
+            if (planeCapped) {
+                // Perspective side rays widen in azimuth below the top corner; include where the side edges reach [far].
+                val r = (eye[2] - plane) / far
+                val qa = sinP * sinP - r * r * cosP * cosP
+                val qb = -2.0 * sinP * cosP * (1.0 + r * r)
+                val qc = cosP * cosP - r * r * (sinP * sinP + ax * ax)
+                val disc = qb * qb - 4.0 * qa * qc
+                if (qa > 1e-12 && disc >= 0.0) {
+                    val nyFar = (-qb - sqrt(disc)) / (2.0 * qa) / t
+                    if (nyFar > -1.0 && nyFar < 1.0) {
+                        sampleRay(-1.0, nyFar, plane)
+                        sampleRay(1.0, nyFar, plane)
+                    }
+                }
+            }
+        }
+        val (hx, hy) = hull(px.toDoubleArray(), py.toDoubleArray())
         return Footprint(hx, hy, eye[0], eye[1], capped)
     }
 

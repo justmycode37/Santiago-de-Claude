@@ -1,5 +1,7 @@
 package app.omniroute.santiago.terrain
 
+import app.omniroute.santiago.ui.MapSystemBars
+
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -53,9 +55,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.MapTrail
+import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VEHICLE_DIM_MS
 import app.omniroute.santiago.map.VEHICLE_EXPIRE_MS
+import app.omniroute.santiago.rendering.Es3FallbackContextFactory
 import app.omniroute.santiago.ui.rememberReducedMotion
+import app.omniroute.santiago.ui.santiagoColors
 import app.omniroute.santiago.ui.tr
 import kante.v1.BBox
 import kante.v1.VehiclesResponse
@@ -63,6 +68,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 import kante.v1.Coord
 import kante.v1.Journey
+import kante.v1.Place
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -115,7 +121,7 @@ private fun systemLowOnMemory(context: Context): Boolean = try {
  * reports where the user left the camera (centre, zoom, bearing) when leaving.
  */
 @Composable
-fun TerrainScreen(
+internal fun TerrainScreen(
     center: Coord,
     zoom: Double,
     bearing: Double,
@@ -132,6 +138,9 @@ fun TerrainScreen(
     onBoard: Boolean = false,
     traffic: VehiclesResponse? = null,
     onTrafficBounds: ((BBox?) -> Unit)? = null,
+    tunnels: TunnelNetwork? = null,
+    focusTripId: String? = null,
+    onStation: ((Place) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -145,6 +154,10 @@ fun TerrainScreen(
             initialPitch.coerceIn(MIN_PITCH, MAX_PITCH), TerrainCamera.normalizeBearing(if (bearing.isFinite()) bearing else 0.0)))
     }
     var sat by remember { mutableStateOf(satellite) }
+    var nationalOverride by remember { mutableStateOf<Boolean?>(null) }
+    val national = nationalOverride ?: nationalMapDefault(camera.zoom, trails.isNotEmpty(), buildings)
+    val dark = santiagoColors.isDark
+    val stops = remember { TerrainStops() }
     var orbit by remember { mutableStateOf(false) }
     var cameraTransition by remember { mutableStateOf<TerrainCameraMotion.Transition?>(null) }
     var controlsExpanded by remember { mutableStateOf(false) }
@@ -178,6 +191,9 @@ fun TerrainScreen(
     }
     BackHandler { exit() }
     BackHandler(enabled = controlsExpanded) { controlsExpanded = false }
+    val openStation by rememberUpdatedState(onStation?.let { show ->
+        { place: Place -> exit(); show(place) }
+    })
 
     fun animateCameraTo(
         target: TerrainCamera,
@@ -237,6 +253,10 @@ fun TerrainScreen(
             var buildingsSaver = false
             var camera: TerrainCamera? = null
             var satellite = false
+            var national = false
+            var dark = false
+            var tunnels: TunnelNetwork? = null
+            var focusTripId: String? = null
             var density = 0f
             var view: GLSurfaceView? = null
         }
@@ -249,6 +269,10 @@ fun TerrainScreen(
         scene.buildingsSaver = saver
         scene.camera = camera
         scene.satellite = sat
+        scene.national = national
+        scene.dark = dark
+        scene.tunnels = tunnels
+        scene.focusTripId = focusTripId
         scene.density = density
         val dirty = !sceneSync.initialized ||
             sceneSync.traffic !== activeTraffic ||
@@ -256,6 +280,10 @@ fun TerrainScreen(
             sceneSync.buildingsSaver != saver ||
             sceneSync.camera != camera ||
             sceneSync.satellite != sat ||
+            sceneSync.national != national ||
+            sceneSync.dark != dark ||
+            sceneSync.tunnels !== tunnels ||
+            sceneSync.focusTripId != focusTripId ||
             sceneSync.density != density ||
             sceneSync.view !== view
         if (dirty) {
@@ -265,6 +293,10 @@ fun TerrainScreen(
             sceneSync.buildingsSaver = saver
             sceneSync.camera = camera
             sceneSync.satellite = sat
+            sceneSync.national = national
+            sceneSync.dark = dark
+            sceneSync.tunnels = tunnels
+            sceneSync.focusTripId = focusTripId
             sceneSync.density = density
             sceneSync.view = view
             view?.requestRender()
@@ -371,6 +403,8 @@ fun TerrainScreen(
             factory = { ctx ->
                 GLSurfaceView(ctx).apply {
                     setEGLContextClientVersion(2)
+                    setEGLContextFactory(Es3FallbackContextFactory)
+                    setEGLConfigChooser(TerrainEglConfigChooser(scene.msaaSamples))
                     preserveEGLContextOnPause = true
                     setRenderer(TerrainRenderer(scene) { msg -> post { error = msg } })
                     renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
@@ -436,7 +470,11 @@ fun TerrainScreen(
                         }
                         val now = endedAt
                         if (!moved && !multi && endedAt - startedAt < 300) {
-                            if (now - lastTapAt < 320 && (start - lastTap).getDistance() < 48 * density) {
+                            val station = stops.hit(start.x, start.y)
+                            if (station != null && openStation != null) {
+                                lastTapAt = 0L
+                                openStation?.invoke(station)
+                            } else if (now - lastTapAt < 320 && (start - lastTap).getDistance() < 48 * density) {
                                 lastTapAt = 0L
                                 val drawn = info.camera
                                 if (drawn != null && info.widthPx > 0 && info.heightPx > 0) {
@@ -456,10 +494,16 @@ fun TerrainScreen(
                 },
         )
 
+        openStation?.let {
+            TerrainStopLabels(stops, scene, info, density, dark, sat,
+                hasUserLocation = user != null, showQuickStopOrbit = orbit && !controlsExpanded,
+                controlsExpanded = controlsExpanded, bottomCardWidthPx = cardSize.width,
+                bottomCardHeightPx = cardSize.height, onStop = it)
+        }
         Markers(scene, info, density, paths, user)
-        TerrainSystemBarScrims()
+        MapSystemBars()
 
-        val readout = rememberTerrainReadoutState(scene, info, camera, paths, user, sat)
+        val readout = rememberTerrainReadoutState(scene, info, camera, paths, user, sat, national)
         TerrainControlsOverlay(
             camera = camera,
             satellite = sat,
@@ -495,6 +539,7 @@ fun TerrainScreen(
                 onSatelliteChange?.invoke(sat)
             },
             onRetry = scene::retry,
+            onNationalMapChange = { nationalOverride = it },
             onCardSizeChanged = { cardSize = it },
         )
     }
@@ -508,6 +553,7 @@ private fun rememberTerrainReadoutState(
     paths: List<TerrainPath>,
     user: Pair<Double, Double>?,
     satellite: Boolean,
+    national: Boolean,
 ): TerrainReadoutState {
     val frame = scene.frame
     val ground = scene.heights.metres(camera.targetX, camera.targetY, 13, 13)
@@ -533,6 +579,7 @@ private fun rememberTerrainReadoutState(
         statusText = statusText,
         canRetry = info.failed > 0,
         satellite = satellite,
+        national = national,
         attribution = TERRAIN_CREDIT,
     )
 }

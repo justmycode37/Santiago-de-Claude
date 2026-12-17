@@ -1,5 +1,7 @@
 package app.omniroute.santiago.terrain
 
+import app.omniroute.santiago.ui.MapSystemBars
+
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -159,7 +161,7 @@ class TerrainControlsTest {
         host.get().setContent {
             SantiagoTheme("en", dark = false) {
                 Box(Modifier.fillMaxSize()) {
-                    TerrainSystemBarScrims()
+                    MapSystemBars()
                     TerrainControlsOverlay(
                         camera = defaultCamera,
                         satellite = satellite,
@@ -389,7 +391,7 @@ class TerrainControlsTest {
             SantiagoTheme("en", dark = true) {
                 CompositionLocalProvider(LocalReducedMotion provides true) {
                     Box(Modifier.fillMaxSize()) {
-                        TerrainSystemBarScrims()
+                        MapSystemBars()
                         TerrainControlsOverlay(
                             camera = defaultCamera,
                             satellite = false,

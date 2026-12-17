@@ -77,6 +77,7 @@ class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
     private var surface = java.lang.ref.WeakReference<MapSurface>(null)
     internal fun attach(view: MapSurface) { surface = java.lang.ref.WeakReference(view) }
     internal fun detach(view: MapSurface) { if (surface.get() === view) surface.clear() }
+    internal fun tunnelSnapshot(): TunnelNetwork? = surface.get()?.railTunnels
     internal fun unproject(point: androidx.compose.ui.geometry.Offset): Coord? =
         surface.get()?.unproject(point.x, point.y)
     internal fun panBy(delta: androidx.compose.ui.geometry.Offset) {

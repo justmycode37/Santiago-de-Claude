@@ -22,6 +22,9 @@ internal enum class TerrainLayer(val maxZoom: Int, val maxBytes: Int, private va
     /** swisstopo's national map (WMTS, EPSG:3857, 256 px JPEG). */
     MAP(18, 600_000, "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg"),
 
+    /** swissTLM map for 3D. Leaves roofs and text to the meshes and projected labels. */
+    RELIEF(18, 600_000, "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swisstlm3d-karte-farbe.3d/default/current/3857/{z}/{x}/{y}.jpeg"),
+
     /** swisstopo's SWISSIMAGE orthophoto (WMTS, EPSG:3857, 256 px JPEG). */
     PHOTO(18, 600_000, "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg");
 
@@ -39,6 +42,14 @@ internal data class TileKey(val layer: TerrainLayer, val tile: TileXY) {
 internal sealed interface Fetched {
     class Bytes(val data: ByteArray) : Fetched
     data object Absent : Fetched
+}
+
+/** Outside the 3D map's coverage the ordinary printed map can still supply a ground tile.
+ * Do not duplicate traffic on transient failures or replace missing photos or heights. */
+internal suspend fun fetchBaseTile(key: TileKey, read: suspend (TileKey) -> Fetched): Fetched {
+    val tile = read(key)
+    return if (tile === Fetched.Absent && key.layer == TerrainLayer.RELIEF)
+        read(key.copy(layer = TerrainLayer.MAP)) else tile
 }
 
 internal data class TileStatus(val ready: Int, val loading: Int, val failed: Int, val absent: Int)

@@ -1,8 +1,8 @@
 package app.omniroute.santiago.stations
 
 import android.opengl.GLES20
-import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import app.omniroute.santiago.rendering.MsaaFramebuffer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
@@ -122,6 +122,9 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     /** Target MSAA sample count requested by [StationGlSetup.configure] (used for ES 3.0 FBO fallback when window MSAA is 0×). */
     @Volatile var targetMsaaSamples: Int = StationGlSetup.DEFAULT_MSAA_SAMPLES
 
+    /** Low-memory hint requested by [StationGlSetup.configure]; skips offscreen MSAA FBO fallback on low-RAM devices. */
+    @Volatile var lowMemory: Boolean = false
+
     /** Effective hardware MSAA sample count (window surface samples, or ES 3.0 multisampled FBO samples). */
     @Volatile var activeMsaaSamples: Int = 0
         private set
@@ -144,24 +147,13 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     private val bufs = listOf(mainBuf, overBuf, povBuf, linesBuf, shellBuf, fillBuf, routeBuf, walkerBuf, hereBuf, trainBuf)
     private var fills: List<Fill> = emptyList()
     private var width = 1; private var height = 1
-    private var windowMsaaSamples = 0
-    private var isEs3 = false
-    private var maxFboSamples = 0
-    private var msaaFbo = 0
-    private var msaaColorRbo = 0
-    private var msaaDepthStencilRbo = 0
-    private var msaaW = 0
-    private var msaaH = 0
-    private var msaaSamples = 0
-    private val msaaInvalidateAttachments = intArrayOf(
-        GLES20.GL_COLOR_ATTACHMENT0,
-        GLES20.GL_DEPTH_ATTACHMENT,
-        GLES20.GL_STENCIL_ATTACHMENT,
-    )
+    private val msaa = MsaaFramebuffer(needStencil = true)
     /** One direct buffer for the uploads, grown as needed (a station is uploaded in several pieces at once). */
     private var staging: java.nio.FloatBuffer? = null
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        msaa.onSurfaceCreated()
+        activeMsaaSamples = msaa.activeSamples
         program = try {
             link(VERTEX, FRAGMENT)
         } catch (e: RuntimeException) {
@@ -181,34 +173,18 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         uHemi = GLES20.glGetUniformLocation(program, "uHemi"); uSun = GLES20.glGetUniformLocation(program, "uSun")
         uStyle = GLES20.glGetUniformLocation(program, "uStyle"); uLineFade = GLES20.glGetUniformLocation(program, "uLineFade")
         GLES20.glEnable(GLES20.GL_DITHER)
-        val tmp = IntArray(1)
-        GLES20.glGetIntegerv(GLES20.GL_SAMPLES, tmp, 0)
-        windowMsaaSamples = tmp[0].coerceAtLeast(0)
-        val ver = GLES20.glGetString(GLES20.GL_VERSION).orEmpty()
-        isEs3 = ver.contains("OpenGL ES 3.")
-        maxFboSamples = if (isEs3) {
-            tmp[0] = 0
-            GLES20.glGetIntegerv(GLES30.GL_MAX_SAMPLES, tmp, 0)
-            tmp[0].coerceAtLeast(0)
-        } else 0
-        msaaFbo = 0; msaaColorRbo = 0; msaaDepthStencilRbo = 0; msaaW = 0; msaaH = 0; msaaSamples = 0
-        activeMsaaSamples = windowMsaaSamples
         // a new context: every buffer has to be made again
         for (b in bufs) { b.id = 0; b.version = -1; b.count = 0 }
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
         width = maxOf(1, w); height = maxOf(1, h)
+        msaa.onSurfaceChanged(width, height)
         GLES20.glViewport(0, 0, width, height)
-        ensureMsaaFbo()
         onSize?.invoke(width, height)
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        ensureMsaaFbo()
-        val useFbo = msaaFbo != 0
-        if (useFbo) GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, msaaFbo)
-        GLES20.glViewport(0, 0, width, height)
         val f = frame
         val pov = f.camera.firstPerson
         val e = f.camera.eye()
@@ -219,15 +195,31 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         val baseB = (bg and 0xFF) / 255f
         val dark = 0.2126f * baseR + 0.7152f * baseG + 0.0722f * baseB < 0.4f
         val atmo = atmosphereFor(f, eyeY)
+        if (program == 0) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            GLES20.glViewport(0, 0, width, height)
+            GLES20.glClearColor(atmo.bgR, atmo.bgG, atmo.bgB, 1f)
+            GLES20.glClearStencil(0)
+            GLES20.glStencilMask(0xFF)
+            GLES20.glDepthMask(true)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_STENCIL_BUFFER_BIT)
+            return
+        }
+        val useFbo = msaa.beginFrame(
+            width = width,
+            height = height,
+            targetSamples = targetMsaaSamples,
+            lowMemory = lowMemory,
+        )
+        activeMsaaSamples = msaa.activeSamples
+        var drew = false
+        try {
+        GLES20.glViewport(0, 0, width, height)
         GLES20.glClearColor(atmo.bgR, atmo.bgG, atmo.bgB, 1f)
         GLES20.glClearStencil(0)
         GLES20.glStencilMask(0xFF)
         GLES20.glDepthMask(true)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_STENCIL_BUFFER_BIT)
-        if (program == 0) {
-            if (useFbo) GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-            return
-        }
         upload()
         // First person stands inside the full enclosure (wells, atria and stairs connect floors): floor cutaway is off there.
         val focusLo = if (pov) -10000f else f.focusLo
@@ -307,82 +299,13 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         }
         GLES20.glDepthMask(true)
         GLES20.glDisable(GLES20.GL_BLEND)
-        if (useFbo) {
-            GLES20.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, msaaFbo)
-            GLES20.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 0)
-            GLES30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GLES20.GL_COLOR_BUFFER_BIT, GLES20.GL_NEAREST)
-            GLES30.glInvalidateFramebuffer(
-                GLES30.GL_READ_FRAMEBUFFER,
-                msaaInvalidateAttachments.size,
-                msaaInvalidateAttachments,
-                0,
-            )
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        drew = true
+        } finally {
+            if (useFbo) {
+                if (drew) msaa.resolveAndUnbind() else msaa.unbindOnly()
+            }
         }
         onDrawn?.invoke()
-    }
-
-    /** Allocates or resizes an ES 3.0 multisampled `RGBA8 + DEPTH24_STENCIL8` FBO whenever the window surface is `0×` MSAA. */
-    private fun ensureMsaaFbo() {
-        val want = StationGlSetup.shouldUseMsaaFbo(windowMsaaSamples, isEs3, targetMsaaSamples, maxFboSamples)
-        if (want < 2 || width <= 1 || height <= 1) {
-            destroyMsaaFbo()
-            activeMsaaSamples = windowMsaaSamples
-            return
-        }
-        if (msaaFbo != 0 && msaaW == width && msaaH == height && msaaSamples == want) {
-            activeMsaaSamples = want
-            return
-        }
-        destroyMsaaFbo()
-        while (GLES20.glGetError() != GLES20.GL_NO_ERROR) { /* drain prior error state */ }
-        val fbos = IntArray(1)
-        val rbos = IntArray(2)
-        GLES20.glGenFramebuffers(1, fbos, 0)
-        GLES20.glGenRenderbuffers(2, rbos, 0)
-        msaaFbo = fbos[0]
-        msaaColorRbo = rbos[0]
-        msaaDepthStencilRbo = rbos[1]
-        if (msaaFbo == 0 || msaaColorRbo == 0 || msaaDepthStencilRbo == 0) {
-            destroyMsaaFbo()
-            activeMsaaSamples = windowMsaaSamples
-            return
-        }
-        GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, msaaColorRbo)
-        GLES30.glRenderbufferStorageMultisample(GLES20.GL_RENDERBUFFER, want, GLES30.GL_RGBA8, width, height)
-        GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, msaaDepthStencilRbo)
-        GLES30.glRenderbufferStorageMultisample(GLES20.GL_RENDERBUFFER, want, GLES30.GL_DEPTH24_STENCIL8, width, height)
-        GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, 0)
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, msaaFbo)
-        GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_RENDERBUFFER, msaaColorRbo)
-        GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER, GLES30.GL_DEPTH_STENCIL_ATTACHMENT, GLES20.GL_RENDERBUFFER, msaaDepthStencilRbo)
-        val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
-        val err = GLES20.glGetError()
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        if (status == GLES20.GL_FRAMEBUFFER_COMPLETE && err == GLES20.GL_NO_ERROR) {
-            msaaW = width
-            msaaH = height
-            msaaSamples = want
-            activeMsaaSamples = want
-        } else {
-            destroyMsaaFbo()
-            activeMsaaSamples = windowMsaaSamples
-        }
-    }
-
-    private fun destroyMsaaFbo() {
-        if (msaaFbo != 0) {
-            GLES20.glDeleteFramebuffers(1, intArrayOf(msaaFbo), 0)
-            msaaFbo = 0
-        }
-        if (msaaColorRbo != 0 || msaaDepthStencilRbo != 0) {
-            GLES20.glDeleteRenderbuffers(2, intArrayOf(msaaColorRbo, msaaDepthStencilRbo), 0)
-            msaaColorRbo = 0
-            msaaDepthStencilRbo = 0
-        }
-        msaaW = 0
-        msaaH = 0
-        msaaSamples = 0
     }
 
     private fun upload() {
@@ -463,7 +386,8 @@ internal class StationRenderer : GLSurfaceView.Renderer {
 
     /** Frees GPU buffers and program on the GL thread. */
     fun release() {
-        destroyMsaaFbo()
+        msaa.release()
+        activeMsaaSamples = msaa.activeSamples
         for (b in bufs) { clearBuf(b); b.version = -1 }
         if (program != 0) { GLES20.glDeleteProgram(program); program = 0 }
         staging = null

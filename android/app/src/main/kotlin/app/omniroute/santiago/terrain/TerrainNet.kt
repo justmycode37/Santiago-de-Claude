@@ -22,7 +22,9 @@ import kotlin.coroutines.resumeWithException
 internal class TerrainNet(cacheDir: File, cacheBytes: Long) {
     private val client = tiles(cacheDir, cacheBytes)
 
-    suspend fun fetch(key: TileKey): Fetched = try {
+    suspend fun fetch(key: TileKey): Fetched = fetchBaseTile(key, ::fetchTile)
+
+    private suspend fun fetchTile(key: TileKey): Fetched = try {
         read(key, CacheControl.Builder().maxStale(7, TimeUnit.DAYS).build())
     } catch (e: IOException) {
         // Offline: an older cached copy is better than nothing.

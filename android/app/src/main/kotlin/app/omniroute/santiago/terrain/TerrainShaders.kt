@@ -2,6 +2,7 @@ package app.omniroute.santiago.terrain
 
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /** GLSL ES 1.00 sources; checked with glslangValidator on the host (see TerrainShaderTest). */
@@ -14,13 +15,45 @@ internal object TerrainShaders {
      */
     const val HAZE = """
 uniform vec4 uView;
+uniform float uNight;
 vec3 haze() {
     float t = (gl_FragCoord.y / uView.w * 2.0 - 1.0) * uView.z;
     float k = (t * uView.x - uView.y) / max(abs(uView.x + t * uView.y), 0.001);
-    vec3 horizon = vec3(0.905, 0.930, 0.950);
-    vec3 below = mix(horizon, vec3(0.800, 0.845, 0.880), smoothstep(0.0, 0.9, -k));
-    vec3 above = mix(horizon, vec3(0.600, 0.745, 0.890), smoothstep(0.0, 0.6, k));
+    vec3 horizon = mix(vec3(0.905, 0.930, 0.950), vec3(0.175, 0.230, 0.305), uNight);
+    vec3 below = mix(horizon, mix(vec3(0.800, 0.845, 0.880), vec3(0.095, 0.128, 0.178), uNight), smoothstep(0.0, 0.9, -k));
+    vec3 above = mix(horizon, mix(vec3(0.600, 0.745, 0.890), vec3(0.036, 0.064, 0.115), uNight), smoothstep(0.0, 0.6, k));
     return mix(below, above, step(0.0, k));
+}
+"""
+
+    /**
+     * Directional and sky-hemisphere daylight for 3D buildings and bridges, sharing the land's
+     * north-west sun (-0.45, 0.55, 0.70). Orienting each face's geometric normal towards the eye
+     * resolves opposite winding in swissBUILDINGS3D without folding shadow walls onto sunlit ones;
+     * roofs separate around flat slabs by pitch and azimuth, walls ground at street contact (h = 0 m),
+     * stepped flat roofs separate by canyon sky exposure, and grazing corners darken gently.
+     */
+    const val SOLID_LIGHT = """
+const vec3 SOLID_SUN = vec3(-0.45113, 0.55138, 0.70176);
+vec3 shadeSolid(vec3 rawNormal, vec3 toEye, float h, vec3 wall, vec3 roof, float night) {
+    float nLen = length(rawNormal);
+    vec3 n = nLen > 0.001 ? rawNormal / nLen : vec3(0.0, 0.0, 1.0);
+    float eyeLen = length(toEye);
+    vec3 viewDir = eyeLen > 0.001 ? toEye / eyeLen : vec3(0.0, 0.0, 1.0);
+    if (dot(n, viewDir) < 0.0) n = -n;
+    float d = dot(n, SOLID_SUN);
+    float hemi = d * 0.5 + 0.5;
+    float wallLit = 0.62 + 0.24 * hemi + 0.22 * max(d, 0.0);
+    float roofDelta = d - SOLID_SUN.z;
+    float roofLit = roofDelta >= 0.0 ? 1.0 + 0.78 * roofDelta : max(0.75, 1.0 + 0.46 * roofDelta);
+    float roofMix = smoothstep(0.32, 0.58, n.z);
+    float wallGround = mix(0.78, 1.0, 0.58 * smoothstep(0.0, 3.0, h) + 0.42 * smoothstep(0.0, 10.5, h));
+    float roofGround = mix(0.90, 1.035, smoothstep(2.5, 28.0, h));
+    float graze = mix(0.88, 1.0, smoothstep(0.0, 0.36, abs(dot(n, viewDir))));
+    vec3 base = mix(wall * wallLit, roof * roofLit, roofMix) * mix(wallGround, roofGround, roofMix) * graze;
+    float azim = clamp(d - n.z * SOLID_SUN.z, -0.7, 0.7) * (1.0 - night);
+    base *= vec3(1.0 + 0.018 * azim, 1.0 + 0.003 * azim, 1.0 - 0.022 * azim);
+    return clamp(base, 0.0, 1.0);
 }
 """
 
@@ -71,13 +104,23 @@ uniform sampler2D uUnder;
 uniform float uFade;
 uniform vec3 uLight;
 uniform float uShade;
+uniform vec2 uMapStyle;
 varying vec2 vUv;
 varying vec2 vUv2;
 varying vec3 vNormal;
 varying float vFog;
+// Preserve chroma (blue water, green woodland, red railways) in the night palette.
+// On the 3D base the paper-white pixels are roads. Keep them above the grey land.
+vec3 mapColor(vec3 c, float style) {
+    if (uNight < 0.5 || style < 0.5) return c;
+    float y = dot(c, vec3(0.299, 0.587, 0.114));
+    vec3 base = mix(vec3(0.076, 0.093, 0.126), vec3(0.725, 0.778, 0.845), 1.0 - y);
+    float road = step(1.5, style) * smoothstep(0.922, 0.995, y);
+    return clamp(base + (c - vec3(y)) * 0.94 + vec3(0.145, 0.155, 0.17) * road, 0.0, 1.0);
+}
 void main() {
-    vec3 c = texture2D(uTex, vUv).rgb;
-    if (uFade < 0.999) c = mix(texture2D(uUnder, vUv2).rgb, c, uFade);
+    vec3 c = mapColor(texture2D(uTex, vUv).rgb, uMapStyle.x);
+    if (uFade < 0.999) c = mix(mapColor(texture2D(uUnder, vUv2).rgb, uMapStyle.y), c, uFade);
     vec3 n = normalize(vNormal);
     float rel = clamp((dot(n, uLight) - uLight.z) * 1.6, -1.0, 1.0);
     vec3 lit = rel < 0.0 ? mix(c, c * vec3(0.50, 0.47, 0.45), -rel * uShade) : mix(c, vec3(1.0), rel * uShade * 0.3);
@@ -139,6 +182,52 @@ void main() {
     fun elevationTan(view: FloatArray, fragY: Double): Double {
         val t = (fragY / view[3] * 2.0 - 1.0) * view[2]
         return (t * view[0] - view[1]) / max(abs(view[0] + t * view[1]), 0.001)
+    }
+
+    private const val SUN_X = -0.45113
+    private const val SUN_Y = 0.55138
+    private const val SUN_Z = 0.70176
+
+    private fun smoothstep(edge0: Double, edge1: Double, x: Double): Double {
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+    }
+
+    private fun mix(a: Double, b: Double, t: Double) = a + (b - a) * t
+
+    /** CPU twin of [SOLID_LIGHT]'s shadeSolid, for checking contrast, contact grounding and winding invariance. */
+    fun shadeSolid(
+        nx: Double, ny: Double, nz: Double,
+        toEyeX: Double, toEyeY: Double, toEyeZ: Double,
+        heightMetres: Double,
+        wall: FloatArray, roof: FloatArray,
+        night: Double = 0.0,
+    ): FloatArray {
+        val nLen = sqrt(nx * nx + ny * ny + nz * nz)
+        var ux = if (nLen > 0.001) nx / nLen else 0.0
+        var uy = if (nLen > 0.001) ny / nLen else 0.0
+        var uz = if (nLen > 0.001) nz / nLen else 1.0
+        val eyeLen = sqrt(toEyeX * toEyeX + toEyeY * toEyeY + toEyeZ * toEyeZ)
+        val vx = if (eyeLen > 0.001) toEyeX / eyeLen else 0.0
+        val vy = if (eyeLen > 0.001) toEyeY / eyeLen else 0.0
+        val vz = if (eyeLen > 0.001) toEyeZ / eyeLen else 1.0
+        if (ux * vx + uy * vy + uz * vz < 0.0) { ux = -ux; uy = -uy; uz = -uz }
+        val d = ux * SUN_X + uy * SUN_Y + uz * SUN_Z
+        val hemi = d * 0.5 + 0.5
+        val wallLit = 0.62 + 0.24 * hemi + 0.22 * max(d, 0.0)
+        val roofDelta = d - SUN_Z
+        val roofLit = if (roofDelta >= 0.0) 1.0 + 0.78 * roofDelta else max(0.75, 1.0 + 0.46 * roofDelta)
+        val roofMix = smoothstep(0.32, 0.58, uz)
+        val wallGround = mix(0.78, 1.0, 0.58 * smoothstep(0.0, 3.0, heightMetres) + 0.42 * smoothstep(0.0, 10.5, heightMetres))
+        val roofGround = mix(0.90, 1.035, smoothstep(2.5, 28.0, heightMetres))
+        val groundFactor = mix(wallGround, roofGround, roofMix)
+        val graze = mix(0.88, 1.0, smoothstep(0.0, 0.36, abs(ux * vx + uy * vy + uz * vz)))
+        val azim = min(0.7, max(-0.7, d - uz * SUN_Z)) * (1.0 - night)
+        val temp = doubleArrayOf(1.0 + 0.018 * azim, 1.0 + 0.003 * azim, 1.0 - 0.022 * azim)
+        return FloatArray(3) { c ->
+            val base = mix(wall[c] * wallLit, roof[c] * roofLit, roofMix) * groundFactor * graze
+            (base * temp[c]).coerceIn(0.0, 1.0).toFloat()
+        }
     }
 }
 

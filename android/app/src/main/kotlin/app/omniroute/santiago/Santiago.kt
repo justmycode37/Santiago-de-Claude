@@ -787,6 +787,11 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                     initialPitch = model.tilt.takeIf { it > 10.0 } ?: 55.0,
                     buildings = prefs.buildings3d, onBoard = guidance?.onBoard == true,
                     traffic = if (live) model.live else null,
+                    tunnels = mapState.tunnelSnapshot(),
+                    focusTripId = guidance?.let {
+                        it.journey.legsList.getOrNull(it.legIndex)?.takeIf { leg -> leg.hasRide() }?.ride?.tripId
+                    },
+                    onStation = { station -> model.show(station) },
                     onTrafficBounds = if (prefs.liveVehicles) { area -> terrainBounds = area } else null,
                     onSatelliteChange = model::selectMap,
                     onCameraChange = { point, zoom, heading ->

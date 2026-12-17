@@ -35,6 +35,33 @@ class TerrainTilesTest {
         while (!check()) delay(5)
     }
 
+    @Test fun onlyAnAbsentReliefTileFallsBackToTheSameNationalMapTile() = runBlocking {
+        val original = key(533, TerrainLayer.RELIEF)
+        val printed = original.copy(layer = TerrainLayer.MAP)
+        val requests = mutableListOf<TileKey>()
+        val bytes = Fetched.Bytes(byteArrayOf(1, 2, 3))
+        val reply = fetchBaseTile(original) {
+            requests.add(it)
+            if (it == printed) bytes else Fetched.Absent
+        }
+        assertEquals(bytes, reply)
+        assertEquals(listOf(original, printed), requests)
+        for (layer in TerrainLayer.entries) {
+            requests.clear()
+            val key = original.copy(layer = layer)
+            val expected = if (layer == TerrainLayer.RELIEF) bytes else Fetched.Absent
+            assertEquals(expected, fetchBaseTile(key) { requests.add(it); expected })
+            assertEquals(listOf(key), requests)
+        }
+        requests.clear()
+        try {
+            fetchBaseTile(original) { requests.add(it); throw IOException("offline") }
+            fail("Offline failures must be retried later")
+        } catch (_: IOException) {
+            assertEquals(listOf(original), requests)
+        }
+    }
+
     @Test fun urlsCarryOnlyTheTileAddress() {
         assertEquals("https://tiles.mapterhorn.com/12/2135/1445.webp", TerrainLayer.ELEVATION.url(TileXY(12, 2135, 1445)))
         assertEquals(
@@ -44,6 +71,10 @@ class TerrainTilesTest {
         assertEquals(
             "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/13/4270/2891.jpeg",
             TerrainLayer.MAP.url(TileXY(13, 4270, 2891)),
+        )
+        assertEquals(
+            "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swisstlm3d-karte-farbe.3d/default/current/3857/13/4270/2891.jpeg",
+            TerrainLayer.RELIEF.url(TileXY(13, 4270, 2891)),
         )
         for (bad in listOf(TileXY(14, 0, 0), TileXY(3, 8, 0), TileXY(3, 0, -1))) {
             try { TerrainLayer.ELEVATION.url(bad); fail("$bad") } catch (_: IllegalArgumentException) {}

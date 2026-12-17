@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -23,21 +24,16 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
-import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -98,12 +94,12 @@ import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.R
 import app.omniroute.santiago.ui.ChromeFab
 import app.omniroute.santiago.ui.ChromePalette
+import app.omniroute.santiago.ui.ChromeSwitch
 import app.omniroute.santiago.ui.ChromeSpringEasing
 import app.omniroute.santiago.ui.NorthNeedleIcon
 import app.omniroute.santiago.ui.chromePalette
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.rememberReducedMotion
-import app.omniroute.santiago.ui.santiagoColors
 import app.omniroute.santiago.ui.tr
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -251,34 +247,8 @@ internal data class TerrainReadoutState(
     val canRetry: Boolean,
     val satellite: Boolean,
     val attribution: String,
+    val national: Boolean = true,
 )
-
-/**
- * Matches `Santiago.kt`'s edge protection bands so the status bar clock/icons and bottom gesture
- * handle stay legible over high-contrast terrain tiles while keeping the GL surface full-size.
- */
-@Composable
-internal fun TerrainSystemBarScrims(modifier: Modifier = Modifier) {
-    val barColor = santiagoColors.pageBg
-    Box(modifier.fillMaxSize()) {
-        Spacer(
-            Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .windowInsetsTopHeight(WindowInsets.statusBars)
-                .background(barColor)
-                .clearAndSetSemantics {},
-        )
-        Spacer(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsBottomHeight(WindowInsets.navigationBars)
-                .background(barColor)
-                .clearAndSetSemantics {},
-        )
-    }
-}
 
 /** Santiago-styled fallback view when OpenGL ES 2 is unavailable or fails to start. */
 @Composable
@@ -364,6 +334,7 @@ internal fun TerrainControlsOverlay(
     onRetry: () -> Unit,
     onCardSizeChanged: (IntSize) -> Unit = {},
     modifier: Modifier = Modifier,
+    onNationalMapChange: ((Boolean) -> Unit)? = null,
 ) {
     val palette = chromePalette()
     val reducedMotion = rememberReducedMotion()
@@ -467,6 +438,8 @@ internal fun TerrainControlsOverlay(
                         onToggleOrbit()
                         onControlsExpandedChange(false)
                     },
+                    national = readout.national,
+                    onNationalMapChange = if (satellite) null else onNationalMapChange,
                     modifier = Modifier
                         .padding(top = popoverTopDp, end = railWidthDp + 10.dp)
                         .widthIn(min = minOf(196.dp, maxPopoverWidth), max = maxPopoverWidth)
@@ -868,6 +841,8 @@ private fun TerrainCameraControlsCard(
     onTurnLeft: () -> Unit,
     onTurnRight: () -> Unit,
     onToggleOrbit: () -> Unit,
+    national: Boolean,
+    onNationalMapChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -917,6 +892,21 @@ private fun TerrainCameraControlsCard(
                 palette = palette,
                 onClick = onToggleOrbit,
             )
+            if (onNationalMapChange != null) {
+                HorizontalDivider(color = palette.hair, thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+                        .toggleable(value = national, enabled = enabled, role = Role.Switch,
+                            onValueChange = onNationalMapChange)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(tr("National map"), color = palette.barText, fontSize = 14.sp,
+                        lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    ChromeSwitch(national, palette, rememberReducedMotion())
+                }
+            }
         }
     }
 }
@@ -1296,7 +1286,11 @@ private fun TerrainBottomChrome(
                                 }
                             }
                             Text(
-                                text = if (readout.satellite) tr("SWISSIMAGE aerial images") else tr("National map"),
+                                text = when {
+                                    readout.satellite -> tr("SWISSIMAGE aerial images")
+                                    readout.national -> tr("National map")
+                                    else -> "swissTLM 3D"
+                                },
                                 style = style,
                                 color = palette.barSecondary,
                             )

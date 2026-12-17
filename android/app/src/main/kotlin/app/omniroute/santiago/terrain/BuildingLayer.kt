@@ -4,6 +4,9 @@ import android.opengl.GLES20
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private const val TAG = "TerrainBuildings"
 
@@ -42,37 +45,209 @@ internal class TerrainSolid(
     val lines: Boolean = false,
 )
 
+internal class BuildingLook(
+    val wall: FloatArray,
+    val roof: FloatArray,
+    val ground: FloatArray,
+    val groundMix: Float,
+)
+
 internal object BuildingShaders {
+    const val SKIRT_METRES = 6f
+
     const val VERTEX = """
 uniform mat4 uMvp;
 uniform vec2 uFogCenter;
 uniform vec2 uFogRange;
 uniform float uRise;
 uniform vec3 uEdge;
+uniform vec3 uEye;
+uniform vec3 uGeom;
 attribute vec3 aPos;
 attribute float aLift;
-attribute float aShade;
+attribute vec4 aNormal;
+varying vec3 vNormal;
+varying vec3 vToEye;
+varying float vHeight;
+varying float vFar;
 varying float vFog;
-varying float vShade;
 void main() {
+    float edgeDist = length(aPos.xy - uEdge.xy);
     vFog = smoothstep(uFogRange.x, uFogRange.y, length(aPos.xy - uFogCenter));
     // Towards the edge of the loading radius they sink into the land, so none pops in or out there.
-    float edge = smoothstep(uEdge.z * 0.7, uEdge.z, length(aPos.xy - uEdge.xy));
-    // Darker towards the foot, as the web app draws them.
-    vShade = aShade * mix(0.86, 1.0, clamp(aLift / 12.0, 0.0, 1.0));
-    gl_Position = uMvp * vec4(aPos.xy, aPos.z + aLift * uRise * (1.0 - edge), 1.0);
+    float edge = smoothstep(uEdge.z * 0.72, uEdge.z, edgeDist);
+    vFar = smoothstep(uEdge.z * 0.58, uEdge.z * 0.96, edgeDist);
+    float scale = uRise * (1.0 - edge);
+    vec3 pos = vec3(aPos.xy, aPos.z + aLift * scale);
+    vec3 toEye = uEye - pos;
+    float nLen = length(aNormal.xyz);
+    vec3 n = nLen > 0.5 ? aNormal.xyz / nLen : vec3(0.0, 0.0, 1.0);
+    vNormal = n;
+    vToEye = toEye;
+    vHeight = uGeom.y > 0.0 ? aLift * scale * uGeom.x - uGeom.y : 18.0;
+    vec4 clip = uMvp * vec4(pos, 1.0);
+    // Push nearly edge-on interior party walls back by a couple of depth ULPs so row-house seams never stipple.
+    float eyeLen = length(toEye);
+    float facing = eyeLen > 0.001 ? abs(dot(n, toEye / eyeLen)) : 1.0;
+    float grazeBias = 0.00006 * (1.0 - smoothstep(0.02, 0.25, facing)) * (1.0 - uGeom.z);
+    clip.z = min(clip.z + grazeBias * clip.w, clip.w);
+    gl_Position = clip;
 }
 """
-    const val FRAGMENT = "precision mediump float;\n" + TerrainShaders.HAZE + """
-uniform vec3 uColor;
+    const val FRAGMENT = "precision mediump float;\n" + TerrainShaders.HAZE + TerrainShaders.SOLID_LIGHT + """
+uniform vec3 uWall;
+uniform vec3 uRoof;
+uniform vec4 uGround;
+uniform float uLine;
+varying vec3 vNormal;
+varying vec3 vToEye;
+varying float vHeight;
+varying float vFar;
 varying float vFog;
-varying float vShade;
 void main() {
-    gl_FragColor = vec4(mix(uColor * vShade, haze(), vFog), 1.0);
+    vec3 c;
+    if (uLine > 0.5) {
+        c = uWall * 0.56;
+    } else {
+        c = shadeSolid(vNormal, vToEye, vHeight, uWall, uRoof, uNight);
+        c = mix(c, uGround.rgb, uGround.w * vFar);
+    }
+    gl_FragColor = vec4(mix(c, haze(), vFog), 1.0);
 }
 """
-    /** Matte and quiet: warm pale on the map, a neutral grey that stands out of the photo on the satellite view. */
-    fun color(satellite: Boolean) = if (satellite) floatArrayOf(0.86f, 0.85f, 0.83f) else floatArrayOf(0.95f, 0.93f, 0.90f)
+    /** Matte and quiet: architectural limestone walls and darker slate-stone roofs that stand apart from the 3D base map. */
+    fun look(satellite: Boolean, dark: Boolean = false) = when {
+        satellite -> BuildingLook(
+            wall = floatArrayOf(0.885f, 0.880f, 0.866f),
+            roof = floatArrayOf(0.745f, 0.740f, 0.728f),
+            ground = floatArrayOf(0.50f, 0.50f, 0.50f),
+            groundMix = 0f,
+        )
+        dark -> BuildingLook(
+            wall = floatArrayOf(0.46f, 0.52f, 0.61f),
+            roof = floatArrayOf(0.355f, 0.408f, 0.490f),
+            ground = floatArrayOf(0.16f, 0.19f, 0.24f),
+            groundMix = 0.38f,
+        )
+        else -> BuildingLook(
+            wall = floatArrayOf(0.930f, 0.924f, 0.912f),
+            roof = floatArrayOf(0.782f, 0.775f, 0.764f),
+            ground = floatArrayOf(0.896f, 0.894f, 0.888f),
+            groundMix = 0.32f,
+        )
+    }
+
+    fun color(satellite: Boolean, dark: Boolean = false): FloatArray = look(satellite, dark).wall
+
+    /** Recovers the world-space camera eye directly from [TerrainCamera.viewProjection]'s column-major matrix. */
+    fun eyeFromMvp(mvp: FloatArray, fallbackX: Float = 0f, fallbackY: Float = 0f): FloatArray {
+        if (mvp.size < 16) return floatArrayOf(fallbackX, fallbackY, 1000f)
+        val r0x = mvp[0].toDouble(); val r0y = mvp[4].toDouble(); val r0z = mvp[8].toDouble()
+        val r1x = mvp[1].toDouble(); val r1y = mvp[5].toDouble(); val r1z = mvp[9].toDouble()
+        val r3x = mvp[3].toDouble(); val r3y = mvp[7].toDouble(); val r3z = mvp[11].toDouble()
+        val n0 = r0x * r0x + r0y * r0y + r0z * r0z
+        val n1 = r1x * r1x + r1y * r1y + r1z * r1z
+        val n3 = r3x * r3x + r3y * r3y + r3z * r3z
+        if (n0 < 1e-12 || n1 < 1e-12 || n3 < 1e-12) return floatArrayOf(fallbackX, fallbackY, 1000f)
+        val c0 = -mvp[12].toDouble() / n0
+        val c1 = -mvp[13].toDouble() / n1
+        val c3 = -mvp[15].toDouble() / n3
+        val ex = (c0 * r0x + c1 * r1x + c3 * r3x).toFloat()
+        val ey = (c0 * r0y + c1 * r1y + c3 * r3y).toFloat()
+        val ez = (c0 * r0z + c1 * r1z + c3 * r3z).toFloat()
+        return if (ex.isFinite() && ey.isFinite() && ez.isFinite()) floatArrayOf(ex, ey, ez)
+        else floatArrayOf(fallbackX, fallbackY, 1000f)
+    }
+
+    /** CPU twin of [VERTEX]'s vHeight: real metres above the building's street contact (0 m at ground). */
+    fun heightMetres(aLift: Float, scale: Float, invStretch: Float, skirtMetres: Float = SKIRT_METRES): Float =
+        if (skirtMetres > 0f) aLift * scale * invStretch - skirtMetres else 18f
+
+    /** CPU twin of [VERTEX]'s grazing clip-space depth bias for edge-on interior party walls. */
+    fun grazeDepthBias(facing: Double, isLine: Boolean = false): Double {
+        if (isLine) return 0.0
+        val t = ((facing - 0.02) / (0.25 - 0.02)).coerceIn(0.0, 1.0)
+        val smooth = t * t * (3.0 - 2.0 * t)
+        return 0.00006 * (1.0 - smooth)
+    }
+}
+
+/**
+ * Replaces [BuildingMesh]'s legacy scalar shade slot with the triangle's canonical 3D unit normal packed into four
+ * signed bytes (offset 16, stride 20 bytes), preserving the exact VBO footprint and chunked upload budget.
+ */
+internal object SolidPacker {
+    private val littleEndian = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN
+
+    fun packBytes(nx: Int, ny: Int, nz: Int, w: Int, littleEndian: Boolean = this.littleEndian): Int {
+        val b0 = nx and 0xFF
+        val b1 = ny and 0xFF
+        val b2 = nz and 0xFF
+        val b3 = w and 0xFF
+        return if (littleEndian) b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)
+        else (b0 shl 24) or (b1 shl 16) or (b2 shl 8) or b3
+    }
+
+    fun unpackByte(packed: Int, lane: Int, littleEndian: Boolean = this.littleEndian): Int {
+        val shift = if (littleEndian) lane * 8 else (3 - lane) * 8
+        return ((packed ushr shift) and 0xFF).toByte().toInt()
+    }
+
+    fun packTriangleNormal(data: FloatArray, triBase: Int, kindByte: Int = 127): Int {
+        if (triBase < 0 || triBase + 13 >= data.size) return packBytes(0, 0, 127, kindByte)
+        val x0 = data[triBase].toDouble()
+        val y0 = data[triBase + 1].toDouble()
+        val z0 = data[triBase + 2].toDouble() + data[triBase + 3].toDouble()
+        val ux = data[triBase + 5].toDouble() - x0
+        val uy = data[triBase + 6].toDouble() - y0
+        val uz = (data[triBase + 7].toDouble() + data[triBase + 8].toDouble()) - z0
+        val vx = data[triBase + 10].toDouble() - x0
+        val vy = data[triBase + 11].toDouble() - y0
+        val vz = (data[triBase + 12].toDouble() + data[triBase + 13].toDouble()) - z0
+        var nx = uy * vz - uz * vy
+        var ny = uz * vx - ux * vz
+        var nz = ux * vy - uy * vx
+        val len = sqrt(nx * nx + ny * ny + nz * nz)
+        if (!len.isFinite() || len <= 1e-9) return packBytes(0, 0, 127, kindByte)
+        nx /= len; ny /= len; nz /= len
+        // Canonicalize sign before 8-bit quantization so opposite-winding coplanar triangles get identical bytes.
+        val flip = when {
+            abs(nz) > 0.2 -> nz < 0.0
+            abs(ny) > 0.2 -> ny < 0.0
+            else -> nx < 0.0
+        }
+        if (flip) { nx = -nx; ny = -ny; nz = -nz }
+        var qx = (nx * 127.0).roundToInt().coerceIn(-127, 127)
+        var qy = (ny * 127.0).roundToInt().coerceIn(-127, 127)
+        var qz = (nz * 127.0).roundToInt().coerceIn(-127, 127)
+        if (qx == 0 && qy == 0 && qz == 0) qz = 127
+        return packBytes(qx, qy, qz, kindByte)
+    }
+
+    fun packChunk(data: FloatArray, offset: Int, size: Int, lines: Boolean, kindByte: Int, out: IntArray) {
+        val wireNormal = packBytes(0, 0, 0, -127)
+        val triStride = BuildingMesh.STRIDE * 3
+        var cachedTri = -1
+        var cachedNormal = wireNormal
+        var dst = 0
+        var i = offset
+        val end = offset + size
+        while (i < end) {
+            if (i % BuildingMesh.STRIDE == 4) {
+                out[dst++] = if (lines) wireNormal else {
+                    val tri = i / triStride
+                    if (tri != cachedTri) {
+                        cachedTri = tri
+                        cachedNormal = packTriangleNormal(data, tri * triStride, kindByte)
+                    }
+                    cachedNormal
+                }
+            } else {
+                out[dst++] = java.lang.Float.floatToRawIntBits(data[i])
+            }
+            i++
+        }
+    }
 }
 
 /** Only one partially uploaded object lives on the GPU at a time. No reference to its input array is kept. */
@@ -107,8 +282,9 @@ internal class BuildingDraw(private val api: ShaderApi = AndroidShaderApi) {
     private val gpu = HashMap<Any, GpuSolid>()
     private var frame = 0L
     private var uploading: SolidUpload? = null
+    private var scratch: IntArray? = null
     private val transfer by lazy {
-        ByteBuffer.allocateDirect(SolidUpload.CHUNK * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        ByteBuffer.allocateDirect(SolidUpload.CHUNK * 4).order(ByteOrder.nativeOrder()).asIntBuffer()
     }
     var drawnCells = 0
         private set
@@ -118,6 +294,7 @@ internal class BuildingDraw(private val api: ShaderApi = AndroidShaderApi) {
     fun onSurfaceCreated() {
         gpu.clear()
         uploading = null
+        scratch = null
         program = 0
         failed = false
     }
@@ -125,15 +302,24 @@ internal class BuildingDraw(private val api: ShaderApi = AndroidShaderApi) {
     private fun ensureProgram(): Boolean {
         if (program != 0) return true
         if (failed) return false
-        when (val r = ProgramBuilder.build(api, BuildingShaders.VERTEX, BuildingShaders.FRAGMENT, listOf("aPos", "aLift", "aShade"))) {
+        when (val r = ProgramBuilder.build(api, BuildingShaders.VERTEX, BuildingShaders.FRAGMENT, listOf("aPos", "aLift", "aNormal"))) {
             is ProgramResult.Ok -> program = r.program
             is ProgramResult.Error -> { failed = true; Log.w(TAG, "Building shader ${r.stage}: ${r.log}"); return false }
         }
         u = intArrayOf(
-            GLES20.glGetUniformLocation(program, "uMvp"), GLES20.glGetUniformLocation(program, "uFogCenter"),
-            GLES20.glGetUniformLocation(program, "uFogRange"), GLES20.glGetUniformLocation(program, "uRise"),
-            GLES20.glGetUniformLocation(program, "uColor"), GLES20.glGetUniformLocation(program, "uView"),
+            GLES20.glGetUniformLocation(program, "uMvp"),
+            GLES20.glGetUniformLocation(program, "uFogCenter"),
+            GLES20.glGetUniformLocation(program, "uFogRange"),
+            GLES20.glGetUniformLocation(program, "uRise"),
             GLES20.glGetUniformLocation(program, "uEdge"),
+            GLES20.glGetUniformLocation(program, "uEye"),
+            GLES20.glGetUniformLocation(program, "uGeom"),
+            GLES20.glGetUniformLocation(program, "uWall"),
+            GLES20.glGetUniformLocation(program, "uRoof"),
+            GLES20.glGetUniformLocation(program, "uGround"),
+            GLES20.glGetUniformLocation(program, "uLine"),
+            GLES20.glGetUniformLocation(program, "uView"),
+            GLES20.glGetUniformLocation(program, "uNight"),
         )
         return true
     }
@@ -147,20 +333,29 @@ internal class BuildingDraw(private val api: ShaderApi = AndroidShaderApi) {
         fogCenterX: Float, fogCenterY: Float, fogStart: Float, fogEnd: Float,
         edgeX: Float, edgeY: Float, edgeRadius: Float,
         visibility: Float, satellite: Boolean, maxTriangles: Int, gpuBudget: Long, now: Long,
+        dark: Boolean = false,
     ): Boolean {
         frame++
         drawnCells = 0; drawnTriangles = 0
         if ((cells.isEmpty() && extra.isEmpty()) || !ensureProgram()) { evict(gpuBudget); return false }
         var uploads = 1
         var pending = false
+        val look = BuildingShaders.look(satellite, dark)
+        val eye = BuildingShaders.eyeFromMvp(mvp, edgeX, edgeY)
+        val invStretch = cells.firstOrNull()?.cell?.let {
+            (1.0 / Mercator.stretch((it.south + it.north) * 0.5)).toFloat()
+        } ?: (1.0 / Mercator.stretch(46.8)).toFloat()
         GLES20.glUseProgram(program)
         GLES20.glUniformMatrix4fv(u[0], 1, false, mvp, 0)
         GLES20.glUniform2f(u[1], fogCenterX, fogCenterY)
         GLES20.glUniform2f(u[2], fogStart, fogEnd)
-        val c = BuildingShaders.color(satellite)
-        GLES20.glUniform3f(u[4], c[0], c[1], c[2])
-        GLES20.glUniform4f(u[5], view[0], view[1], view[2], view[3])
-        GLES20.glUniform3f(u[6], edgeX, edgeY, edgeRadius)
+        GLES20.glUniform3f(u[4], edgeX, edgeY, edgeRadius)
+        GLES20.glUniform3f(u[5], eye[0], eye[1], eye[2])
+        GLES20.glUniform3f(u[7], look.wall[0], look.wall[1], look.wall[2])
+        GLES20.glUniform3f(u[8], look.roof[0], look.roof[1], look.roof[2])
+        GLES20.glUniform4f(u[9], look.ground[0], look.ground[1], look.ground[2], look.groundMix)
+        GLES20.glUniform4f(u[11], view[0], view[1], view[2], view[3])
+        GLES20.glUniform1f(u[12], if (dark) 1f else 0f)
         GLES20.glEnableVertexAttribArray(0); GLES20.glEnableVertexAttribArray(1); GLES20.glEnableVertexAttribArray(2)
         fun one(key: Any, vertices: FloatArray?, version: Int, rise: Float, budgeted: Boolean, lines: Boolean = false): Boolean {
             if (vertices == null || vertices.isEmpty()) return false
@@ -170,7 +365,12 @@ internal class BuildingDraw(private val api: ShaderApi = AndroidShaderApi) {
             if (g?.version != version) {
                 if (uploads > 0) {
                     uploads--
-                    val id = upload(key, version, vertices)
+                    val kindByte = when {
+                        lines -> -127
+                        budgeted -> 127
+                        else -> 0
+                    }
+                    val id = upload(key, version, vertices, lines, kindByte)
                     if (id != 0) {
                         val shown = g?.shownAt ?: now
                         g?.let { release(it.vbo) }
@@ -188,23 +388,34 @@ internal class BuildingDraw(private val api: ShaderApi = AndroidShaderApi) {
             val stride = BuildingMesh.STRIDE * 4
             GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, stride, 0)
             GLES20.glVertexAttribPointer(1, 1, GLES20.GL_FLOAT, false, stride, 12)
-            GLES20.glVertexAttribPointer(2, 1, GLES20.GL_FLOAT, false, stride, 16)
+            GLES20.glVertexAttribPointer(2, 4, GLES20.GL_BYTE, false, stride, 16)
             GLES20.glDrawArrays(if (lines) GLES20.GL_LINES else GLES20.GL_TRIANGLES, 0, g.count)
             if (budgeted) drawnTriangles += g.count / 3
             return true
         }
-        // Faces are drawn from both sides (the data has some open ones); depth sorts them against the land.
+        // Faces are drawn from both sides (the data has some open ones); strict GL_LESS prevents equal-depth party-wall stipple.
         GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glDepthFunc(GLES20.GL_LESS)
         if (extra.isNotEmpty()) {
             // Exactly two buffer keys, even after a long pan through multiple bridge tiles.
-            GLES20.glUniform3f(u[6], edgeX, edgeY, 1e9f)
-            for (s in extra) one(s.lines, s.vertices, s.version, 1f, false, s.lines)
-            GLES20.glUniform3f(u[6], edgeX, edgeY, edgeRadius)
+            GLES20.glUniform3f(u[4], edgeX, edgeY, 1e9f)
+            for (s in extra) {
+                val isLine = if (s.lines) 1f else 0f
+                GLES20.glUniform3f(u[6], invStretch, 0f, isLine)
+                GLES20.glUniform1f(u[10], isLine)
+                one(s.lines, s.vertices, s.version, 1f, false, s.lines)
+            }
+            GLES20.glUniform3f(u[4], edgeX, edgeY, edgeRadius)
         }
-        if (visibility > 0f) for (d in cells) {
-            val version = d.version
-            if (one(d.cell, d.vertices, version, visibility, true)) drawnCells++
+        if (visibility > 0f) {
+            GLES20.glUniform3f(u[6], invStretch, BuildingShaders.SKIRT_METRES, 0f)
+            GLES20.glUniform1f(u[10], 0f)
+            for (d in cells) {
+                val version = d.version
+                if (one(d.cell, d.vertices, version, visibility, true)) drawnCells++
+            }
         }
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
         if (uploads != 0) idle()
         GLES20.glDisableVertexAttribArray(1); GLES20.glDisableVertexAttribArray(2)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
@@ -227,6 +438,7 @@ internal class BuildingDraw(private val api: ShaderApi = AndroidShaderApi) {
     /** On memory pressure: every GPU copy not drawn in the last frame. */
     fun trim() {
         idle()
+        scratch = null
         evict(0)
     }
 
@@ -240,7 +452,7 @@ internal class BuildingDraw(private val api: ShaderApi = AndroidShaderApi) {
     }
 
     /** Keep the last complete version visible during an elevation update. */
-    private fun upload(key: Any, version: Int, data: FloatArray): Int {
+    private fun upload(key: Any, version: Int, data: FloatArray, lines: Boolean, kindByte: Int): Int {
         val previous = uploading
         val upload = if (previous != null && previous.matches(key, version, data.size)) previous else {
             idle()
@@ -252,8 +464,10 @@ internal class BuildingDraw(private val api: ShaderApi = AndroidShaderApi) {
         }
         val offset = upload.sent
         val size = upload.next()
+        val staging = scratch ?: IntArray(SolidUpload.CHUNK).also { scratch = it }
+        SolidPacker.packChunk(data, offset, size, lines, kindByte, staging)
         transfer.clear()
-        transfer.put(data, offset, size)
+        transfer.put(staging, 0, size)
         transfer.flip()
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, upload.id)
         GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 4 * offset, 4 * size, transfer)

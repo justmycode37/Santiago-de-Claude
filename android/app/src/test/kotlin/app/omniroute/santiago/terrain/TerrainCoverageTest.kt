@@ -57,16 +57,24 @@ class TerrainCoverageTest {
         val cam = camera(10.0, 55.0, 30.0)
         val fp = ViewCoverage.footprint(cam, w, h, density)
         assertFalse(fp.capped)
-        assertEquals(4, fp.xs.size)
+        assertTrue(fp.xs.size in 4..8)
         val proj = Projector(cam.viewProjection(w, h, density), w, h)
-        val plane = cam.targetZ - 0.1 * (cam.eye(h / density.toDouble())[2] - cam.targetZ)
-        val corners = (fp.xs.indices).map { proj.project(fp.xs[it], fp.ys[it], plane)!! }
-        for (p in corners) {
-            assertTrue(p[0] < 1.0 || p[0] > w - 1.0)
-            assertTrue(p[1] < 1.0 || p[1] > h - 1.0)
+        val eye = cam.eye(h / density.toDouble())
+        val (below, above) = ViewCoverage.reliefEnvelope(eye[2] - cam.targetZ)
+        val lowPlane = cam.targetZ - below
+        val highPlane = cam.targetZ + above
+        for (i in fp.xs.indices) {
+            val atLow = proj.project(fp.xs[i], fp.ys[i], lowPlane)
+            val atHigh = proj.project(fp.xs[i], fp.ys[i], highPlane)
+            fun isCorner(p: DoubleArray?) = p != null && (p[0] < 1.0 || p[0] > w - 1.0) && (p[1] < 1.0 || p[1] > h - 1.0)
+            assertTrue("vertex $i should project to a screen corner on the low or high slab plane", isCorner(atLow) || isCorner(atHigh))
+        }
+        // Flat ground at all four corner pixel centres must sit inside the footprint (never cut off at the bottom edge).
+        for (sx in listOf(0.5, w - 0.5)) for (sy in listOf(0.5, h - 0.5)) {
+            val hit = proj.ground(sx, sy, cam.targetZ)!!
+            assertTrue("screen corner ($sx, $sy) on target plane must lie inside footprint", inside(hit[0], hit[1], fp))
         }
         // Tilted: the far edge is wider than the near one and lies ahead of the target.
-        val eye = cam.eye(h / density.toDouble())
         assertEquals(eye[0], fp.eyeX, 1e-6)
         assertTrue(fp.xs.indices.any { hypot(fp.xs[it] - eye[0], fp.ys[it] - eye[1]) > cam.distance(h / density.toDouble()) * 1.5 })
     }
@@ -274,6 +282,48 @@ class TerrainCoverageTest {
                 mixed.tiles.first().z > mixed.tiles.last().z)
             val legacy = ViewCoverage.tiles(frame, cam, w, h, density, TerrainScale.imageryZoom(cam.zoom, tier.imageryMaxZoom), tier.tileBudget)
             assertTrue("lod hazeEnd ${mixed.hazeEnd} >= legacy ${legacy.hazeEnd}", mixed.hazeEnd >= legacy.hazeEnd - 1e-3)
+        }
+    }
+
+    @Test fun bernCloseUpCoversBottomEdgeAndForegroundSlopesWithoutSkyWedge() {
+        val bern = WorldFrame(46.94879, 7.43910)
+        val targetZ = bern.z(540.0, 0.0)
+        for (zoom in listOf(15.4, 16.2)) {
+            val cam = TerrainCamera(0.0, 0.0, targetZ, zoom, 55.0, 0.0)
+            val proj = Projector(cam.viewProjection(w, h, density), w, h)
+            val fp = ViewCoverage.footprint(cam, w, h, density)
+            for (tier in TerrainTier.entries) {
+                val cov = ViewCoverage.lod(bern, cam, w, h, density, tier.tileBudget, tier.splitPx(density), tier.imageryMaxZoom)
+                assertTrue("$tier z=$zoom within budget", cov.tiles.size <= tier.tileBudget)
+                // Flat Bahnhof (0 m), Kleine Schanze rise (+15 m), steep foreground slope (+60 m), Aare gorge (-40 m).
+                for (deltaMetres in listOf(-40.0, 0.0, 15.0, 60.0)) {
+                    val planeZ = bern.z(540.0 + deltaMetres, 0.0)
+                    for (sx in listOf(0.5, w * 0.5, w - 0.5)) {
+                        val hit = proj.ground(sx, h - 0.5, planeZ)!!
+                        assertTrue("$tier z=$zoom dz=${deltaMetres}m sx=$sx in footprint", inside(hit[0], hit[1], fp))
+                        val covering = cov.tiles.count { TileMath.tile(bern.x01(hit[0]), bern.y01(hit[1]), it.z) == it }
+                        assertEquals("$tier z=$zoom dz=${deltaMetres}m sx=$sx covered once", 1, covering)
+                    }
+                }
+            }
+            // NORMAL reaches z=18 in the foreground even at z=15.4 and refines road detail at z=16.2 within budget.
+            val normal = ViewCoverage.lod(bern, cam, w, h, density, TerrainTier.NORMAL.tileBudget, TerrainTier.NORMAL.splitPx(density), TerrainTier.NORMAL.imageryMaxZoom)
+            assertTrue("NORMAL z=$zoom should include z=18 foreground tiles", normal.tiles.any { it.z == 18 })
+        }
+    }
+
+    @Test fun steepTiltCoversSideEdgesUpToHorizonFarClip() {
+        val cam = camera(12.0, 72.0, 25.0)
+        val fp = ViewCoverage.footprint(cam, w, h, density)
+        assertTrue(fp.capped)
+        val proj = Projector(cam.viewProjection(w, h, density), w, h)
+        val far = cam.distance(h / density.toDouble()) * ViewCoverage.FAR
+        for (sx in listOf(0.5, w - 0.5)) {
+            for (sy in listOf(h * 0.25, h * 0.5, h * 0.75, h - 0.5)) {
+                val hit = proj.ground(sx, sy, cam.targetZ) ?: continue
+                if (hypot(hit[0] - fp.eyeX, hit[1] - fp.eyeY) > far * 0.999) continue
+                assertTrue("side ray ($sx, $sy) within far must lie inside footprint", inside(hit[0], hit[1], fp))
+            }
         }
     }
 }
