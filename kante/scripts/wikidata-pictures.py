@@ -4,23 +4,18 @@ Usage: kante wikidata-wanted --data DIR | python3 -I scripts/wikidata-pictures.p
 """
 import argparse, datetime, gzip, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 
-API = "https://www.wikidata.org/w/api.php"
-BATCH = 50
+API, BATCH, HEADER = "https://www.wikidata.org/w/api.php", 50, "qid\tp18\tp154\tfetched"
 UA = os.environ.get("KANTE_WIKIDATA_UA") or "kante-prototype/0.1 (journey planner engine; search index pictures, fetched at build time)"
 PAUSE = 1.0 if os.environ.get("KANTE_WIKIDATA_UA") else 6.5
-HEADER = "qid\tp18\tp154\tfetched"
-
 
 def is_qid(v):
     return 2 <= len(v) <= 12 and v[0] == "Q" and v[1] != "0" and v[1:].isascii() and v[1:].isdigit()
-
 
 def clean(v):
     if not isinstance(v, str):
         return ""
     v = " ".join(v.split())
     return v if 0 < len(v) <= 240 else ""
-
 
 def read_cache(path):
     cache = {}
@@ -34,7 +29,6 @@ def read_cache(path):
         pass
     return cache
 
-
 def write_cache(path, cache):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = path + ".part"
@@ -43,7 +37,6 @@ def write_cache(path, cache):
         for q in sorted(cache, key=lambda q: int(q[1:])):
             f.write("%s\t%s\t%s\t%s\n" % (q, *cache[q]))
     os.replace(tmp, path)
-
 
 def first_value(claims, prop):
     best = None
@@ -56,16 +49,13 @@ def first_value(claims, prop):
             continue
         if rank == "preferred":
             return v
-        if best is None:
-            best = v
+        best = best if best is not None else v
     return best or ""
-
 
 class NoSuchEntity(RuntimeError):
     def __init__(self, qid, info):
         super().__init__(info)
         self.qid = qid
-
 
 def pictures_of(answer, asked):
     out = {q: ("", "") for q in asked}
@@ -76,7 +66,6 @@ def pictures_of(answer, asked):
         claims = e.get("claims") or {}
         out[q] = (clean(first_value(claims, "P18")), clean(first_value(claims, "P154")))
     return out
-
 
 def ask(ids, tries=5):
     query = urllib.parse.urlencode({"action": "wbgetentities", "ids": "|".join(ids), "props": "claims", "format": "json", "maxlag": "5"})
@@ -89,8 +78,7 @@ def ask(ids, tries=5):
                 if r.headers.get("Content-Encoding") == "gzip":
                     body = gzip.decompress(body)
                 data = json.loads(body)
-            err = data.get("error")
-            if not err:
+            if not (err := data.get("error")):
                 return data
             if err.get("code") == "no-such-entity":
                 raise NoSuchEntity(err.get("id") or "", err.get("info") or "no such entity")
@@ -110,7 +98,6 @@ def ask(ids, tries=5):
         time.sleep(min(wait + 1 if wait else 5 * 2 ** attempt, 300))
     raise RuntimeError("Wikidata did not answer")
 
-
 def fetch_batch(fetch, ids, log=print, pause=PAUSE, sleep=time.sleep):
     out, ids, first = {}, list(ids), True
     while ids:
@@ -121,21 +108,19 @@ def fetch_batch(fetch, ids, log=print, pause=PAUSE, sleep=time.sleep):
             out.update(pictures_of(fetch(ids), ids))
             return out
         except NoSuchEntity as e:
-            if e.qid in ids:
-                log("wikidata: %s is no item; cached without a picture" % e.qid)
-                ids.remove(e.qid)
-                out[e.qid] = ("", "")
-            elif len(ids) == 1:
-                log("wikidata: %s is no item; cached without a picture" % ids[0])
-                out[ids[0]] = ("", "")
-                return out
+            bad = e.qid if e.qid in ids else (ids[0] if len(ids) == 1 else None)
+            if bad is not None:
+                log("wikidata: %s is no item; cached without a picture" % bad)
+                ids.remove(bad)
+                out[bad] = ("", "")
+                if not ids:
+                    return out
             else:
                 for q in ids:
                     sleep(pause)
                     out.update(fetch_batch(fetch, [q], log, pause, sleep))
                 return out
     return out
-
 
 def run(wanted, path, fetch=ask, today=None, max_age_days=30, pause=PAUSE, max_seconds=None, new_only=False, log=print):
     today = today or datetime.date.today()
@@ -171,26 +156,22 @@ def run(wanted, path, fetch=ask, today=None, max_age_days=30, pause=PAUSE, max_s
         status = 1
     write_cache(path, cache)
     have = [cache[q] for q in wanted if q in cache]
+    note = "" if len(have) == len(wanted) else ' (the engine lists "search-pictures" once none is missing)'
     log("wikidata: fetched %d; %d items cached, %d with a photo, %d with a logo; %d of the %d wanted not cached%s" % (
-        done, len(have), sum(1 for c in have if c[0]), sum(1 for c in have if c[1]), len(wanted) - len(have), len(wanted),
-        "" if len(have) == len(wanted) else " (the engine lists \"search-pictures\" once none is missing)"))
+        done, len(have), sum(1 for c in have if c[0]), sum(1 for c in have if c[1]), len(wanted) - len(have), len(wanted), note))
     return status
-
 
 def main():
     ap = argparse.ArgumentParser(description="Fetch Wikidata photos and logos for the search index")
-    ap.add_argument("--cache", required=True)
-    ap.add_argument("--qids", help="wanted QIDs, one per line (default: stdin)")
-    ap.add_argument("--max-age-days", type=int, default=30)
-    ap.add_argument("--pause", type=float, default=PAUSE)
-    ap.add_argument("--max-seconds", type=float)
-    ap.add_argument("--new-only", action="store_true")
+    for f, kw in (("--cache", {"required": True}), ("--qids", {"help": "wanted QIDs, one per line (default: stdin)"}),
+                  ("--max-age-days", {"type": int, "default": 30}), ("--pause", {"type": float, "default": PAUSE}),
+                  ("--max-seconds", {"type": float}), ("--new-only", {"action": "store_true"})):
+        ap.add_argument(f, **kw)
     a = ap.parse_args()
     with (open(a.qids, encoding="utf-8") if a.qids else sys.stdin) as src:
         wanted = [line.strip() for line in src if line.strip()]
     sys.exit(run(wanted, a.cache, max_age_days=a.max_age_days, pause=a.pause,
                  max_seconds=a.max_seconds, new_only=a.new_only, log=lambda m: print(m, flush=True)))
-
 
 if __name__ == "__main__":
     main()

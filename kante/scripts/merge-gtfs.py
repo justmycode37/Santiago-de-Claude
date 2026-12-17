@@ -11,26 +11,20 @@ OWNERS = {"route": [("routes.txt", "route_id")], "trip": [("trips.txt", "trip_id
 GENERIC = ("from_route_id", "to_route_id", "from_trip_id", "to_trip_id")
 PAIR_COLS = ("from_stop_id", "to_stop_id", "transfer_type")
 
-
 def table(z, name):
     if name not in z.namelist():
         return [], iter(())
     r = csv.reader(io.TextIOWrapper(z.open(name), encoding="utf-8-sig", newline=""))
     return next(r, []), r
 
-
 def column(z, name, col):
     head, rows = table(z, name)
     if col in head:
         i = head.index(col)
-        for row in rows:
-            if i < len(row):
-                yield row[i]
-
+        yield from (row[i] for row in rows if i < len(row))
 
 def ymd(s):
     return datetime.datetime.strptime(s, "%Y%m%d").date()
-
 
 def merge(this_path, next_path, out_path):
     this, nxt = zipfile.ZipFile(this_path), zipfile.ZipFile(next_path)
@@ -39,12 +33,10 @@ def merge(this_path, next_path, out_path):
         sys.exit("merge-gtfs: a feed_info.txt without feed_start_date and feed_end_date: not joining them")
     if ymd(info[1]["feed_start_date"]) != ymd(info[0]["feed_end_date"]) + datetime.timedelta(days=1):
         sys.exit(f"merge-gtfs: the next year starts {info[1]['feed_start_date']}, not the day after {info[0]['feed_end_date']}: not joining them")
-
     clash = {}
     for kind, owners in OWNERS.items():
         mine = {v for name, col in owners for v in column(this, name, col) if v}
         clash[kind] = {v for name, col in owners for v in column(nxt, name, col) if v in mine}
-
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as out:
         for name in dict.fromkeys(this.namelist() + nxt.namelist()):
             h1, rows1 = table(this, name)
@@ -85,7 +77,6 @@ def merge(this_path, next_path, out_path):
                         if row[i] in ids:
                             row[i] = PREFIX + row[i]
                     w.writerow(row)
-
 
 if __name__ == "__main__":
     if len(sys.argv) != 4:

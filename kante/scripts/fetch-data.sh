@@ -12,12 +12,16 @@ RAW=${KANTE_RAW:-data/raw}
 UA="kante-prototype/0.1"
 OCCUPANCY=${KANTE_OCCUPANCY:-$(dirname "$RAW")/occupancy}
 
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
+young() { [[ -s $1 && -n $(find "$1" -mtime "-$2" 2>/dev/null) ]]; }
+keep_or_warn() { [[ -s $1 ]] && echo "keep  $1 (could not fetch a new one)" || echo "warning: $2" >&2; }
+
 fetch() { # fetch <url> <dest> [check [max_s]]
   local url=$1 dest=$2 check=${3:-} max=${4:-}
-  if [[ -s "$dest" && $refresh -eq 0 ]]; then
-    echo "have  $dest"
-    return
-  fi
+  [[ -s "$dest" && $refresh -eq 0 ]] && echo "have  $dest" && return 0
   mkdir -p "$(dirname "$dest")"
   echo "fetch $dest"
   if ! curl -fSL --retry 3 ${max:+--max-time "$max" --retry-max-time "$max"} -A "$UA" -o "$dest.part" "$url"; then
@@ -37,37 +41,39 @@ fetch() { # fetch <url> <dest> [check [max_s]]
   mv "$dest.part" "$dest"
 }
 
-young() { [[ -s $1 && -n $(find "$1" -mtime "-$2" 2>/dev/null) ]]; }
-
 REGISTER_URL=https://data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_ch/amtliches-gebaeudeadressverzeichnis_ch_2056.csv.zip
 register_ok() { # self-contained: extracted by deploy/deploy.sh
   python3 -I -c '
 import io, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 names = [n for n in z.namelist() if n.endswith(".csv")]
-if not names: sys.exit(1)
+if not names:
+    sys.exit(1)
 f = io.TextIOWrapper(z.open(names[0]), encoding="utf-8-sig")
 head = f.readline().rstrip("\r\n").split(";")
 need = ["ADR_STATUS", "ADR_NUMBER", "ADR_EASTING", "ADR_NORTHING", "STN_LABEL"]
-if not set(need) <= set(head): sys.exit(1)
+if not set(need) <= set(head):
+    sys.exit(1)
 st, nb, e, n = (head.index(c) for c in need[:4])
 ok = 0
 for line in f:
     r = line.rstrip("\r\n").split(";")
-    if len(r) != len(head) or r[st] != "real" or not r[nb]: continue
-    try: x, y = float(r[e]), float(r[n])
-    except ValueError: continue
+    if len(r) != len(head) or r[st] != "real" or not r[nb]:
+        continue
+    try:
+        x, y = float(r[e]), float(r[n])
+    except ValueError:
+        continue
     if 2480000 <= x <= 2840000 and 1070000 <= y <= 1300000:
         ok += 1
-        if ok >= 1000000: sys.exit(0)
+        if ok >= 1000000:
+            sys.exit(0)
 sys.exit(1)' "$1"
 }
 
 register() {
-  if ! fetch "$REGISTER_URL" "$RAW"/register/adr.csv.zip register_ok 1200; then
-    if [[ -s "$RAW"/register/adr.csv.zip ]]; then echo "keep  $RAW/register/adr.csv.zip (could not fetch a new one)"
-    else echo "warning: no building address register; the engine will have OpenStreetMap's doors only" >&2; fi
-  fi
+  fetch "$REGISTER_URL" "$RAW"/register/adr.csv.zip register_ok 1200 ||
+    keep_or_warn "$RAW"/register/adr.csv.zip "no building address register; the engine will have OpenStreetMap's doors only"
 }
 
 occupancy_ok() {
@@ -75,76 +81,77 @@ occupancy_ok() {
 import json, re, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 names = sorted(n for n in z.namelist() if re.fullmatch(r"\d{4}-\d{2}-\d{2}/operator-\d+\.json", n))
-if not names: sys.exit(1)
+if not names:
+    sys.exit(1)
 d = json.loads(z.read(min(names, key=lambda n: z.getinfo(n).file_size)))
 t = d.get("trains") or []
 sys.exit(0 if d.get("operatorRef") and d.get("opDate") and t and "sections" in t[0] else 1)' "$1"
 }
 
 occupancy() {
-  if ! fetch "$OTD/en/dataset/occupancy-forecast-json-dataset/permalink" "$OCCUPANCY"/occupancy.zip occupancy_ok 900; then
-    if [[ -s "$OCCUPANCY"/occupancy.zip ]]; then echo "keep  $OCCUPANCY/occupancy.zip (could not fetch a new one)"
-    else echo "warning: no occupancy forecast; the engine will have none" >&2; fi
-    return 1
-  fi
+  fetch "$OTD/en/dataset/occupancy-forecast-json-dataset/permalink" "$OCCUPANCY"/occupancy.zip occupancy_ok 900 && return 0
+  keep_or_warn "$OCCUPANCY"/occupancy.zip "no occupancy forecast; the engine will have none"
+  return 1
 }
 
 LOCALITIES_URL=https://data.geo.admin.ch/ch.swisstopo-vd.ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz_4326.csv.zip
 NAMES_STAC=https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swissnames3d/items
 
-localities_ok() {
+zip_csv_ok() { # zip_csv_ok <zip> <suffix> <cols_csv> <min_ok> <mode:plz|lv95>
   python3 -I -c '
 import io, sys, zipfile
-z = zipfile.ZipFile(sys.argv[1])
-names = [n for n in z.namelist() if n.lower().endswith(".csv")]
-if not names: sys.exit(1)
+path, suf, cols, need, mode = sys.argv[1], sys.argv[2].lower(), sys.argv[3].split(","), int(sys.argv[4]), sys.argv[5]
+z = zipfile.ZipFile(path)
+names = [n for n in z.namelist() if n.lower().endswith(suf)]
+if not names:
+    sys.exit(1)
 f = io.TextIOWrapper(z.open(names[0]), encoding="utf-8-sig")
 head = f.readline().rstrip("\r\n").split(";")
-if not {"Ortschaftsname", "PLZ4", "Gemeindename", "E", "N"} <= set(head): sys.exit(1)
-pc = head.index("PLZ4")
-ok = sum(1 for l in f if (r := l.rstrip("\r\n").split(";")) and len(r) == len(head) and len(r[pc]) == 4 and r[pc].isdigit())
-sys.exit(0 if ok >= 3000 else 1)' "$1"
+if not set(cols) <= set(head):
+    sys.exit(1)
+ok = 0
+if mode == "plz":
+    pc = head.index("PLZ4")
+    ok = sum(1 for l in f if (r := l.rstrip("\r\n").split(";")) and len(r) == len(head) and len(r[pc]) == 4 and r[pc].isdigit())
+else:
+    e, n = head.index("E"), head.index("N")
+    for l in f:
+        r = l.rstrip("\r\n").split(";")
+        if len(r) != len(head):
+            continue
+        try:
+            x, y = float(r[e]), float(r[n])
+        except ValueError:
+            continue
+        if 2480000 <= x <= 2840000 and 1070000 <= y <= 1300000:
+            ok += 1
+            if ok >= need:
+                sys.exit(0)
+sys.exit(0 if ok >= need else 1)' "$@"
 }
-
-names_ok() {
-  python3 -I -c '
-import io, sys, zipfile
-z = zipfile.ZipFile(sys.argv[1])
-names = [n for n in z.namelist() if n.upper().endswith("_PKT.CSV")]
-if not names: sys.exit(1)
-f = io.TextIOWrapper(z.open(names[0]), encoding="utf-8-sig")
-head = f.readline().rstrip("\r\n").split(";")
-if not {"UUID", "NAME", "OBJEKTART", "E", "N"} <= set(head): sys.exit(1)
-e, n, ok = head.index("E"), head.index("N"), 0
-for line in f:
-    r = line.rstrip("\r\n").split(";")
-    if len(r) != len(head): continue
-    try: x, y = float(r[e]), float(r[n])
-    except ValueError: continue
-    if 2480000 <= x <= 2840000 and 1070000 <= y <= 1300000:
-        ok += 1
-        if ok >= 100000: sys.exit(0)
-sys.exit(1)' "$1"
-}
+localities_ok() { zip_csv_ok "$1" .csv "Ortschaftsname,PLZ4,Gemeindename,E,N" 3000 plz; }
+names_ok() { zip_csv_ok "$1" _pkt.csv "UUID,NAME,OBJEKTART,E,N" 100000 lv95; }
 
 search_inputs() {
-  local dest url refresh=1
-  dest=$RAW/localities/plz.csv.zip
-  if young "$dest" 7; then echo "have  $dest"
-  elif ! fetch "$LOCALITIES_URL" "$dest" localities_ok 300; then
-    if [[ -s $dest ]]; then echo "keep  $dest (could not fetch a new one)"
-    else echo "warning: no directory of localities and postcodes; the search knows OpenStreetMap's places only" >&2; fi
+  local dest=$RAW/localities/plz.csv.zip url refresh=1
+  if young "$dest" 7; then
+    echo "have  $dest"
+  else
+    fetch "$LOCALITIES_URL" "$dest" localities_ok 300 \
+      || keep_or_warn "$dest" "no directory of localities and postcodes; the search knows OpenStreetMap's places only"
   fi
   dest=$RAW/names/swissnames3d.csv.zip
-  if young "$dest" 30; then echo "have  $dest"; return 0; fi
-  url=$(curl -fsSL --retry 3 --max-time 60 -A "$UA" "$NAMES_STAC" | grep -oE 'https://[^"]*/swissnames3d_[0-9]{4}_2056\.csv\.zip' | sort -u | tail -n 1) || true
+  young "$dest" 30 && echo "have  $dest" && return 0
+  url=$(curl -fsSL --retry 3 --max-time 60 -A "$UA" "$NAMES_STAC" \
+    | grep -oE 'https://[^"]*/swissnames3d_[0-9]{4}_2056\.csv\.zip' | sort -u | tail -n 1) || true
   if [[ -n $url && -s $dest && $(cat "$dest.url" 2>/dev/null) == "$url" ]]; then
     touch "$dest"
     echo "have  $dest (the newest edition)"
   elif [[ -n $url ]] && fetch "$url" "$dest" names_ok 900; then
     echo "$url" > "$dest.url"
-  elif [[ -s $dest ]]; then echo "keep  $dest (could not fetch a new one)"
-  else echo "warning: no swissNAMES3D; the search knows OpenStreetMap's places only" >&2; fi
+  else
+    keep_or_warn "$dest" "no swissNAMES3D; the search knows OpenStreetMap's places only"
+  fi
 }
 
 BORDER_REGIONS=(
@@ -156,10 +163,8 @@ BORDER_REGIONS=(
 )
 
 liechtenstein() {
-  if ! fetch "https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf" "$RAW"/osm/liechtenstein-latest.osm.pbf "" 300; then
-    if [[ -s "$RAW"/osm/liechtenstein-latest.osm.pbf ]]; then echo "keep  $RAW/osm/liechtenstein-latest.osm.pbf (could not fetch a new one)"
-    else echo "warning: no map of Liechtenstein" >&2; fi
-  fi
+  fetch "https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf" "$RAW"/osm/liechtenstein-latest.osm.pbf "" 300 ||
+    keep_or_warn "$RAW"/osm/liechtenstein-latest.osm.pbf "no map of Liechtenstein"
 }
 
 cannot_cut() {
@@ -172,7 +177,7 @@ cannot_cut() {
 }
 
 border() {
-  local bin=${KANTE_BIN:-} tmp r name out lockfd
+  local bin=${KANTE_BIN:-} tmp r name out lockfd deadline left
   [[ -n $bin ]] || bin=$(command -v kante || true)
   [[ -n $bin ]] || bin=engine/target/release/kante
   if [[ ! -x $bin ]]; then
@@ -193,19 +198,13 @@ border() {
   tmp=$RAW/osm/.border-tmp
   rm -rf "$tmp"
   mkdir -p "$tmp" "$RAW"/osm/border
-  local deadline=$(( SECONDS + ${KANTE_BORDER_MAX_SECONDS:-2400} )) left
+  deadline=$(( SECONDS + ${KANTE_BORDER_MAX_SECONDS:-2400} ))
   for r in "${BORDER_REGIONS[@]}"; do
     name=${r##*/}
     out=$RAW/osm/border/$name.osm.pbf
-    if [[ -s $out && -n $(find "$out" -mtime -30 2>/dev/null) ]]; then
-      echo "have  $out"
-      continue
-    fi
+    [[ -s $out && -n $(find "$out" -mtime -30 2>/dev/null) ]] && echo "have  $out" && continue
     left=$(( deadline - SECONDS ))
-    if (( left < 60 )); then
-      echo "later $out (out of time for the countries around this run)"
-      continue
-    fi
+    (( left < 60 )) && echo "later $out (out of time for the countries around this run)" && continue
     echo "fetch $out (europe/$r)"
     if curl -fSL --retry 3 --max-time "$left" --retry-max-time "$left" --speed-limit 20000 --speed-time 120 -A "$UA" \
         -o "$tmp/$name.osm.pbf" "https://download.geofabrik.de/europe/$r/$name-latest.osm.pbf" &&
@@ -225,14 +224,8 @@ border() {
 fetch_wikidata() {
   local bin=${KANTE_BIN:-engine/target/release/kante} pbf=$RAW/osm/switzerland-latest.osm.pbf lockfd list
   [[ -x $bin || ! -x $bin.exe ]] || bin=$bin.exe
-  if [[ ! -x $bin ]]; then
-    echo "warning: no engine at $bin to list the Wikidata items (cargo build --release, or KANTE_BIN): no pictures fetched" >&2
-    return 0
-  fi
-  if [[ ! -s $pbf ]]; then
-    echo "warning: no $pbf: no Wikidata items to fetch" >&2
-    return 0
-  fi
+  [[ -x $bin ]] || { echo "warning: no engine at $bin to list the Wikidata items (cargo build --release, or KANTE_BIN): no pictures fetched" >&2; return 0; }
+  [[ -s $pbf ]] || { echo "warning: no $pbf: no Wikidata items to fetch" >&2; return 0; }
   mkdir -p "$RAW/wikidata"
   exec {lockfd}>"$RAW/wikidata/.lock"
   if command -v flock >/dev/null && ! flock -w 3600 "$lockfd"; then
@@ -241,10 +234,8 @@ fetch_wikidata() {
   fi
   list=$(mktemp)
   trap 'rm -f "$list"' EXIT
-  if ! "$bin" wikidata-wanted --data "$(dirname "$RAW")" > "$list"; then
-    echo "warning: $bin could not list the Wikidata items: no pictures fetched" >&2
-    return 0
-  fi
+  "$bin" wikidata-wanted --data "$(dirname "$RAW")" > "$list" \
+    || { echo "warning: $bin could not list the Wikidata items: no pictures fetched" >&2; return 0; }
   echo "fetch $RAW/wikidata/pictures.tsv"
   python3 -I scripts/wikidata-pictures.py --cache "$RAW/wikidata/pictures.tsv" --qids "$list" \
     ${KANTE_WIKIDATA_MAX_SECONDS:+--max-seconds "$KANTE_WIKIDATA_MAX_SECONDS"} \
@@ -252,50 +243,46 @@ fetch_wikidata() {
 }
 
 DEM_URL=https://data.geo.admin.ch/ch.swisstopo.swissaltiregio/swissaltiregio/swissaltiregio_2056_5728.tif
-dem_ok() {
-  [[ -s $1 ]] && [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' \n') == 49492b00 ]] && (( $(stat -c %s "$1") > 5000000000 ))
-}
+dem_ok() { [[ -s $1 ]] && [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' \n') == 49492b00 ]] && (( $(stat -c %s "$1") > 5000000000 )); }
 
 fetch_elevation() {
   mkdir -p "$RAW/dem"
   if [[ -z ${KANTE_DEM_FILE:-} ]]; then
-    if [[ -s $RAW/dem/URL ]]; then echo "have  $RAW/dem/URL"; return 0; fi
+    [[ -s $RAW/dem/URL ]] && echo "have  $RAW/dem/URL" && return 0
     local code
-    code=$(curl -fsSL --retry 3 -r 0-7 -A "$UA" -o /dev/null -w '%{http_code}' "$DEM_URL") || { echo "error: $DEM_URL does not answer" >&2; exit 1; }
-    [[ $code == 206 ]] || { echo "error: $DEM_URL does not answer range requests (status $code)" >&2; exit 1; }
+    code=$(curl -fsSL --retry 3 -r 0-7 -A "$UA" -o /dev/null -w '%{http_code}' "$DEM_URL") || die "$DEM_URL does not answer"
+    [[ $code == 206 ]] || die "$DEM_URL does not answer range requests (status $code)"
     echo "$DEM_URL" > "$RAW/dem/URL"
     echo "wrote $RAW/dem/URL"
     return 0
   fi
-  local dest=$RAW/dem/swissaltiregio.tif head size etag have reserve avail rc=0 code got
-  if dem_ok "$dest"; then echo "have  $dest"; return 0; fi
-  head=$(curl -fsSIL --retry 3 -A "$UA" "$DEM_URL") || { echo "error: $DEM_URL does not answer" >&2; exit 1; }
+  local dest=$RAW/dem/swissaltiregio.tif head size etag have reserve=${KANTE_DEM_RESERVE:-20000000000} avail rc=0 code got
+  dem_ok "$dest" && echo "have  $dest" && return 0
+  head=$(curl -fsSIL --retry 3 -A "$UA" "$DEM_URL") || die "$DEM_URL does not answer"
   head=$(awk '/^HTTP\//{b=""} {b=b $0 "\n"} END{printf "%s", b}' <<<"$head")
   size=$(grep -i '^content-length:' <<<"$head" | tail -n 1 | tr -dc '0-9' || true)
   etag=$(grep -i '^etag:' <<<"$head" | tail -n 1 | cut -d: -f2- | tr -d ' \r' || true)
   [[ $etag == W/* ]] && etag=''
-  if [[ -z $size ]] || (( size <= 0 )); then echo "error: $DEM_URL gives no size: not fetching 10 GB that cannot be checked" >&2; exit 1; fi
+  [[ -n $size ]] && (( size > 0 )) || die "$DEM_URL gives no size: not fetching 10 GB that cannot be checked"
   have=$(stat -c %s "$dest.part" 2>/dev/null || echo 0)
   if [[ -e $dest.part ]] && { [[ -z $etag ]] || [[ "$(cat "$dest.part.etag" 2>/dev/null)" != "$etag" ]] || (( have > size )); }; then
     rm -f "$dest.part"
     have=0
   fi
   echo "$etag" > "$dest.part.etag"
-  reserve=${KANTE_DEM_RESERVE:-20000000000}
   avail=$(df --output=avail -B1 "$RAW/dem" 2>/dev/null | tail -n 1 | tr -dc '0-9' || true)
   if (( have < size )) && [[ -z $avail ]]; then
-    echo "error: cannot tell how much room there is in $RAW/dem: not fetching 10 GB" >&2
     [[ -e $dest.part ]] || rm -f "$dest.part.etag"
-    exit 1
+    die "cannot tell how much room there is in $RAW/dem: not fetching 10 GB"
   fi
   if (( have < size )) && (( avail < size - have + reserve )); then
-    echo "error: $(( (size - have) / 1000000000 )) GB more for the terrain model and $(( reserve / 1000000000 )) GB beside it do not fit in the $(( avail / 1000000000 )) GB free: not fetching it" >&2
     [[ -e $dest.part ]] || rm -f "$dest.part.etag"
-    exit 1
+    die "$(( (size - have) / 1000000000 )) GB more for the terrain model and $(( reserve / 1000000000 )) GB beside it do not fit in the $(( avail / 1000000000 )) GB free: not fetching it"
   fi
   if (( have < size )); then
     echo "fetch $dest (10 GB)"
-    code=$(curl -fSL ${etag:+-C -} --max-filesize "$(( size - have ))" ${KANTE_DEM_MAX_TIME:+--max-time "$KANTE_DEM_MAX_TIME"} -A "$UA" ${etag:+-H "If-Match: $etag"} -w '%{http_code}' -o "$dest.part" "$DEM_URL") || rc=$?
+    code=$(curl -fSL ${etag:+-C -} --max-filesize "$(( size - have ))" ${KANTE_DEM_MAX_TIME:+--max-time "$KANTE_DEM_MAX_TIME"} \
+      -A "$UA" ${etag:+-H "If-Match: $etag"} -w '%{http_code}' -o "$dest.part" "$DEM_URL") || rc=$?
     if (( rc )); then
       if [[ -z $etag || $code == 412 || $code == 416 ]] || (( rc == 33 || rc == 23 || rc == 63 )); then rm -f "$dest.part" "$dest.part.etag"; fi
       exit 1
@@ -303,21 +290,20 @@ fetch_elevation() {
   fi
   got=$(stat -c %s "$dest.part" 2>/dev/null || echo 0)
   if [[ $got != "$size" ]] || ! dem_ok "$dest.part"; then
-    echo "error: $DEM_URL gave $got bytes of $size, not the terrain model the engine reads" >&2
     rm -f "$dest.part" "$dest.part.etag"
-    exit 1
+    die "$DEM_URL gave $got bytes of $size, not the terrain model the engine reads"
   fi
   mv "$dest.part" "$dest"
   rm -f "$dest.part.etag"
 }
 
 case "$MODE" in
-  --register) register; exit 0 ;;
-  --occupancy) refresh=1; occupancy; exit ;;
-  --search) search_inputs; exit 0 ;;
-  --border) liechtenstein; border; exit 0 ;;
-  --wikidata) fetch_wikidata; exit 0 ;;
-  --elevation) fetch_elevation; exit 0 ;;
+  --register) register && exit 0 ;;
+  --occupancy) refresh=1 && occupancy; exit ;;
+  --search) search_inputs && exit 0 ;;
+  --border) liechtenstein && border && exit 0 ;;
+  --wikidata) fetch_wikidata && exit 0 ;;
+  --elevation) fetch_elevation && exit 0 ;;
 esac
 
 timetable_year() { # timetable_year [YYYY-MM-DD]: switches on 2nd Sunday of December
@@ -325,7 +311,7 @@ timetable_year() { # timetable_year [YYYY-MM-DD]: switches on 2nd Sunday of Dece
   y=${d:0:4}
   dow=$(date -d "$y-12-01" +%u)
   first=$(( (7 - dow) % 7 + 1 ))
-  if [[ ! $d < $(printf '%s-12-%02d' "$y" $((first + 7))) ]]; then echo $((y + 1)); else echo "$y"; fi
+  [[ ! $d < $(printf '%s-12-%02d' "$y" $((first + 7))) ]] && echo $((y + 1)) || echo "$y"
 }
 
 dataset=${KANTE_GTFS_DATASET:-timetable-$(timetable_year)-gtfs2020}
@@ -368,7 +354,7 @@ atlas() { # atlas <dataset id> <file name> <dest>
   page=$(curl -fsSL --retry 3 -A "$UA" "$OTD/dataset/$1") || true
   url=$(grep -oE "https://[^\"']*/dataset/$1/resource/[^\"']*/download/$2" <<<"$page" | head -n 1) || true
   if [[ -z "$url" ]] || ! fetch "$url" "$3"; then
-    if [[ -s "$3" ]]; then echo "keep  $3 (could not fetch $2)"; return 0; fi
+    [[ -s "$3" ]] && echo "keep  $3 (could not fetch $2)" && return 0
     echo "error: could not fetch $2 from $OTD/dataset/$1" >&2
     return 1
   fi
