@@ -15,7 +15,8 @@ def slab(centre, half, run_on=0.0):
     c = np.array(centre, float)
     d = np.diff(c[:, :2], axis=0)
     d /= np.hypot(d[:, 0], d[:, 1])[:, None]
-    c[0, :2] -= d[0] * run_on; c[-1, :2] += d[-1] * run_on
+    c[0, :2] -= d[0] * run_on
+    c[-1, :2] += d[-1] * run_on
     normals = np.array([[-v[1], v[0]] for v in d])
     side = np.concatenate([[normals[0]], normals[:-1] + normals[1:], [normals[-1]]])
     side /= np.einsum('ij,ij->i', side, np.concatenate([[normals[0]], normals]))[:, None]  # mitre
@@ -79,7 +80,8 @@ class Bridges(unittest.TestCase):
         line = np.array([[0, 0, 0], [4, 0, 0]], float)  # 4 m long, run-on 2.5 m: its middle half, centred
         out = builder.trim(line, 2.5)
         xs = sorted(out[:, 0])
-        self.assertAlmostEqual(xs[0], 1.0); self.assertAlmostEqual(xs[-1], 3.0)
+        self.assertAlmostEqual(xs[0], 1.0)
+        self.assertAlmostEqual(xs[-1], 3.0)
         long = builder.trim(np.array([[0, 0, 0], [20, 0, 0]], float), 2.5)
         self.assertEqual(sorted(long[:, 0]), [2.5, 17.5])
 

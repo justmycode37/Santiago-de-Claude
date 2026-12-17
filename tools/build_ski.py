@@ -1,96 +1,46 @@
 #!/usr/bin/env python3
-"""The ski areas of the ski add-on (ski/, docs/ski.md), from the Geofabrik Switzerland extract (tools/osm_pbf.py finds it).
+"""Build ski/ areas from Geofabrik Switzerland OSM extract, plus piste-map tooling.
 
-Reads the downhill pistes (lines: an area has no direction to ski it in) and the lifts that carry skiers, leaving out
-those OpenStreetMap marks disused, abandoned or closed, and the places to eat. Turns lifts drawn summit to valley,
-and one-way runs drawn uphill, the right way round by swisstopo's terrain heights (heights(), cached; --no-heights
-skips it). Marks lifts drawn as several ways (chain_lifts), takes runs' missing names from their route=piste relations
-and writes a restaurant mapped as a point and as its building once (Read.finish). Groups pistes and lifts that lie
-within GAP_M of each other into ski areas, names each after the landuse=winter_sports areas holding most of it (both,
-when two each hold a quarter; else the nearest village), and writes:
-
-  ski/areas.json    [{"id", "n": name, "b": [w, s, e, n]}]                  what the add-on loads first
-  ski/<id>.json     {"n", "b", "lifts": [...], "pistes": [...], "places": [...]}   one area, loaded when the map shows it
-
-  lift   {"n": name, "k": aerialway, "c": [[lon, lat], ...] valley to summit, "s": ride in seconds (aerialway:duration),
-          "j": 1 if it goes on from a piece of the same lift (chain_lifts)}
-  piste  {"n": name, "r": ref, "d": difficulty, "c": [[lon, lat], ...] downhill, "w": 1 if both ways (oneway=no,
-          piste:type=connection)}
-  place  {"n": name, "k": amenity, "c": [lon, lat]}
-
-Needs pyosmium (pip install osmium).  Usage: python tools/build_ski.py [--pbf FILE] [--no-heights]
+Usage:
+  python tools/build_ski.py [--pbf FILE] [--no-heights]
+  python tools/build_ski.py pistemap {check,grid,stations,fit} ...
 """
-import json
-import math
-import os
-import re
-import sys
-import time
-import unicodedata
-import urllib.parse
-import urllib.request
-
+import argparse, hashlib, json, math, os, re, sys, tempfile, urllib.error, urllib.parse, urllib.request
 import osmium
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from osm_pbf import CACHE, ROOT, extracts  # noqa: E402
+from tool_lib import (  # noqa: E402
+    chain_lifts, dedup_places, dist_m, duration_s, inside_ring as inside,
+    length_m, lv95, resort_shares, slug as _slug, swisstopo_heights,
+)
 
 OUT = os.path.join(ROOT, 'ski')
-# lifts a skier rides; goods, zip_line, station, pylon are not
 LIFTS = {'chair_lift', 'gondola', 'cable_car', 'mixed_lift', 'drag_lift', 't-bar', 'j-bar', 'platter', 'rope_tow',
          'magic_carpet', 'funicular'}
 DIFFICULTY = {'novice', 'easy', 'intermediate', 'advanced', 'expert', 'freeride'}
 EAT = {'restaurant', 'cafe', 'fast_food', 'bar', 'pub'}
 TOWNS = {'city', 'town', 'village'}
-GAP_M = 200          # pistes and lifts this close belong to one ski area (Groups)
-PLACE_M = 150        # a restaurant this close to a piste or lift is on the ski area
-MIN_LIFTS, MIN_PISTE_M = 1, 1000  # smaller groups (a sledge run by a rope tow) are left out
-STUB_M = 50          # a piece of a lift this short with no ride time of its own is part of the lift it goes on from
-SAME_M = 10          # a restaurant mapped as a point this close to its own building is that building (Read.finish)
-HEIGHTS = os.path.join(CACHE, 'ski-heights.json')  # swisstopo terrain heights of lift and run ends, by LV95 point
-PROFILE = 'https://api3.geo.admin.ch/rest/services/profile.json'
+GAP_M, PLACE_M, MIN_LIFTS, MIN_PISTE_M, STUB_M, SAME_M = 200, 150, 1, 1000, 50, 10
+HEIGHTS = os.path.join(CACHE, 'ski-heights.json')
 
 
 def dead(t, lift=False):
-    """Marked as no longer in use (a lift taken down, a run given up, a lift closed for good)."""
     return ('yes' in (t.get('disused'), t.get('abandoned'), t.get('piste:abandoned'))
             or t.get('operational_status') in ('closed', 'out_of_order', 'abandoned')
             or (lift and 'no' in (t.get('access'), t.get('aerialway:access'))))
-
-
-def dist_m(a, b):
-    k = math.cos(math.radians((a[1] + b[1]) / 2))
-    return math.hypot((a[0] - b[0]) * k, a[1] - b[1]) * 111_195
-
-
-def length_m(c):
-    return sum(dist_m(c[i], c[i + 1]) for i in range(len(c) - 1))
-
-
-def duration_s(v):
-    """aerialway:duration in minutes: '6', '6.5', '5:10' (m:ss), '5-6' (a range: its middle)."""
-    v = (v or '').strip()
-    try:
-        if re.fullmatch(r'\d+:\d\d', v):
-            m, s = v.split(':')
-            return int(m) * 60 + int(s)
-        if re.fullmatch(r'\d+(\.\d+)?\s*-\s*\d+(\.\d+)?', v):
-            a, b = re.split(r'\s*-\s*', v)
-            return round((float(a) + float(b)) * 30)
-        return round(float(v) * 60) if v else None
-    except ValueError:
-        return None
 
 
 def rnd(lon, lat):
     return [round(lon, 5), round(lat, 5)]
 
 
+def slug(name):
+    return _slug(name, 'ski-area')
+
+
 def difficulty(t):
-    """piste:difficulty, '' when the add-on does not know it; extreme (climbing gear) as freeride, the hardest it
-    knows, so no option for easier runs takes it."""
-    d = t.get('piste:difficulty')
-    d = 'freeride' if d == 'extreme' else d
+    d = 'freeride' if t.get('piste:difficulty') == 'extreme' else t.get('piste:difficulty')
     return d if d in DIFFICULTY else ''
 
 
@@ -98,7 +48,7 @@ class Read(osmium.SimpleHandler):
     def __init__(self):
         super().__init__()
         self.lifts, self.pistes, self.places, self.towns, self.resorts = [], [], [], [], []
-        self.piste_ids, self.routes, self.buildings = [], {}, []  # (for finish())
+        self.piste_ids, self.routes, self.buildings = [], {}, []
 
     def coords(self, w):
         try:
@@ -118,30 +68,25 @@ class Read(osmium.SimpleHandler):
         kind = t.get('aerialway')
         types = set(t.get('piste:type', '').split(';'))
         closed = len(w.nodes) > 2 and w.nodes[0].ref == w.nodes[-1].ref
-        if kind in LIFTS:
-            if dead(t, lift=True):
-                return
+        if kind in LIFTS and not dead(t, lift=True):
             c = self.coords(w)
             if c and len(c) >= 2:
                 lift = {'n': t.get('name', ''), 'k': kind, 'c': c}
                 s = duration_s(t.get('aerialway:duration'))
-                if s and s <= 3600:  # longer is a typo (or seconds given as minutes): the line speed is better
+                if s and s <= 3600:
                     lift['s'] = s
                 self.lifts.append(lift)
-        elif types & {'downhill', 'connection'} and not (closed and t.get('area') != 'no'):
-            if dead(t):
-                return
+        elif types & {'downhill', 'connection'} and not (closed and t.get('area') != 'no') and not dead(t):
             c = self.coords(w)
-            if not c or len(c) < 2:
-                return
-            p = {'n': t.get('piste:name') or t.get('name', ''), 'r': t.get('piste:ref') or t.get('ref', ''), 'c': c,
-                 'd': difficulty(t)}
-            if 'downhill' not in types or t.get('oneway') == 'no' or t.get('piste:oneway') == 'no':
-                p['w'] = 1
-            elif '-1' in (t.get('oneway'), t.get('piste:oneway')):  # drawn uphill
-                c.reverse()
-            self.pistes.append(p)
-            self.piste_ids.append(w.id)
+            if c and len(c) >= 2:
+                p = {'n': t.get('piste:name') or t.get('name', ''), 'r': t.get('piste:ref') or t.get('ref', ''),
+                     'c': c, 'd': difficulty(t)}
+                if 'downhill' not in types or t.get('oneway') == 'no' or t.get('piste:oneway') == 'no':
+                    p['w'] = 1
+                elif '-1' in (t.get('oneway'), t.get('piste:oneway')):
+                    c.reverse()
+                self.pistes.append(p)
+                self.piste_ids.append(w.id)
         elif t.get('amenity') in EAT and 'name' in t and closed:
             c = self.coords(w)
             if c:
@@ -157,20 +102,13 @@ class Read(osmium.SimpleHandler):
                     self.routes.setdefault(m.ref, []).append(v)
 
     def finish(self):
-        """After the last file: a run's name, number and difficulty from the downhill route=piste relations holding it,
-        where the way has none and they all agree; a restaurant mapped both as a point and as its building, once."""
         for p, i in zip(self.pistes, self.piste_ids):
             for j, k in enumerate('nrd'):
                 vals = {v[j] for v in self.routes.get(i, ())}
                 if not p[k] and len(vals) == 1:
                     p[k] = vals.pop()
         self.pistes = [{k: v for k, v in p.items() if v != ''} for p in self.pistes]
-        rings = {}
-        for b, ring in self.buildings:
-            rings.setdefault((b['n'], b['k']), []).append(ring)
-        self.places = [p for p in self.places if not any(
-            inside(p['c'], ring) or min(dist_m(p['c'], q) for q in ring) <= SAME_M for ring in rings.get((p['n'], p['k']), ()))]
-        self.places += [b for b, _ in self.buildings]
+        self.places = dedup_places(self.places, self.buildings, SAME_M)
 
     def area(self, a):
         if a.tags.get('landuse') == 'winter_sports' and 'name' in a.tags:
@@ -185,13 +123,9 @@ class Read(osmium.SimpleHandler):
 
 
 class Groups:
-    """Union-find over the features, joined when vertices of both lie in one GAP_M grid cell or in neighbouring ones
-    (so within about 1.5 to 3 GAP_M: a ski area is far looser than that)."""
-
     def __init__(self, feats):
         self.up = list(range(len(feats)))
-        cell = GAP_M / 111_195  # degrees of latitude; longitude cells are narrower in metres
-        grid = {}
+        cell, grid = GAP_M / 111_195, {}
         for i, f in enumerate(feats):
             for p in f['c']:
                 grid.setdefault((int(p[0] // cell), int(p[1] // cell)), set()).add(i)
@@ -216,85 +150,19 @@ class Groups:
         return i
 
 
-def slug(name):
-    plain = unicodedata.normalize('NFKD', name.lower()).encode('ascii', 'ignore').decode()
-    s = re.sub(r'[^a-z0-9]+', '-', plain).strip('-')
-    return s or 'ski-area'
-
-
-def inside(p, ring):
-    """Ray casting: p in the polygon `ring`."""
-    x, y, n, j, yes = p[0], p[1], len(ring), len(ring) - 1, False
-    for i in range(n):
-        (xi, yi), (xj, yj) = ring[i], ring[j]
-        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
-            yes = not yes
-        j = i
-    return yes
-
-
 def name_of(pts, box, resorts, towns):
-    """The landuse=winter_sports areas holding the most of `pts` (from a fifth; two when both hold a quarter), else
-    the nearest town or village."""
-    sample = pts[::max(1, len(pts) // 400)]
-    by_name = {}  # (a resort may be mapped as several polygons of one name)
-    for name, b, rings in resorts:
-        if b[0] > box[2] or b[2] < box[0] or b[1] > box[3] or b[3] < box[1]:
-            continue
-        share = sum(any(inside(p, ring) for ring in rings) for p in sample if b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3]) / len(sample)
-        by_name[name] = by_name.get(name, 0) + share
-    shares = sorted(((v, k) for k, v in by_name.items()), reverse=True)
+    shares = resort_shares(pts, resorts)
     if shares and shares[0][0] >= .2:
-        two = len(shares) > 1 and shares[1][0] >= .25
-        return f'{shares[0][1]} / {shares[1][1]}' if two else shares[0][1]
+        return f'{shares[0][1]} / {shares[1][1]}' if len(shares) > 1 and shares[1][0] >= .25 else shares[0][1]
     mid = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
     return min(towns, key=lambda t: dist_m(t[1], mid))[0] if towns else 'Ski area'
 
 
-def lv95(p):
-    """swisstopo's approximate WGS84 to LV95 formulas (about 1 m), as the key of a height."""
-    a, l = (p[1] * 3600 - 169028.66) / 10000, (p[0] * 3600 - 26782.5) / 10000
-    e = 2600072.37 + 211455.93 * l - 10938.51 * l * a - 0.36 * l * a * a - 44.54 * l ** 3
-    n = 1200147.07 + 308807.95 * a + 3745.25 * l * l + 76.63 * a * a - 194.56 * l * l * a + 119.79 * a ** 3
-    return f'{e:.1f},{n:.1f}'
-
-
 def heights(points):
-    """Terrain heights (m) of `points` from swisstopo's profile service, 1000 a request, kept in HEIGHTS; {} when it
-    cannot be reached (the build then keeps every line the way OpenStreetMap draws it)."""
-    try:
-        with open(HEIGHTS, encoding='utf-8') as f:
-            have = json.load(f)
-    except (OSError, ValueError):
-        have = {}
-    want = sorted({lv95(p) for p in points} - have.keys())
-    done = 0
-    try:
-        for i in range(0, len(want), 1000):
-            chunk = [[float(v) for v in k.split(',')] for k in want[i:i + 1000]]
-            if len(chunk) == 1:  # (a line needs two points: one 1 m east, its height kept too)
-                chunk.append([chunk[0][0] + 1, chunk[0][1]])
-            geom = json.dumps({'type': 'LineString', 'coordinates': chunk}, separators=(',', ':'))
-            body = urllib.parse.urlencode({'geom': geom, 'sr': '2056', 'nb_points': '2', 'distinct_points': 'true'}).encode()
-            req = urllib.request.Request(PROFILE, data=body, headers={'User-Agent': 'ski-areas-build/1.0'})
-            with urllib.request.urlopen(req, timeout=90) as res:
-                for row in json.load(res):
-                    have[f"{row['easting']:.1f},{row['northing']:.1f}"] = row['alts'].get('DTM2') or row['alts'].get('COMB')
-            done = min(len(want), i + 1000)
-            time.sleep(.5)  # (a public service)
-    except Exception as e:  # noqa: BLE001 — offline: the heights there are
-        print(f'terrain heights: {e}; {len(want) - done} points without', file=sys.stderr)
-    if done:  # (written whole, then moved over the old: a failed write keeps the heights there were)
-        os.makedirs(os.path.dirname(HEIGHTS), exist_ok=True)
-        with open(HEIGHTS + '.tmp', 'w', encoding='utf-8') as f:
-            json.dump(have, f)
-        os.replace(HEIGHTS + '.tmp', HEIGHTS)
-    return have
+    return swisstopo_heights(points, HEIGHTS, ua='ski-areas-build/1.0')[0]
 
 
 def turn_round(lifts, pistes):
-    """Lifts drawn summit to valley (top more than max(10 m, 5 % of the length) under the bottom) and one-way runs drawn
-    uphill (end more than 30 m above the start), the right way round. Returns how many of each."""
     h = heights([f['c'][i] for f in lifts + pistes for i in (0, -1)])
     at = lambda p: h.get(lv95(p))
     nl = nr = 0
@@ -311,48 +179,230 @@ def turn_round(lifts, pistes):
     return nl, nr
 
 
-def chain_lifts(lifts):
-    """A lift drawn as several ways end to end: same name and kind, each piece going on (not back) from where the one
-    before ends, with one ride time on every piece (each carries the whole lift's) or a piece under STUB_M with none.
-    Its pieces stay apart (a station between is still one to get on or off at); they share the time by length, and
-    those after the first are marked "j": no wait of their own at the router (riding on, not boarding). Pieces with
-    times of their own are sections with a station between and keep their waits (also with a stub between), as do
-    lifts meeting head to head. Returns how many are marked."""
-    def goes_on(a, b):
-        (ax, ay), (bx, by) = ((l['c'][-1][0] - l['c'][0][0], l['c'][-1][1] - l['c'][0][1]) for l in (a, b))
-        return (a is not b and a['c'][-1] == b['c'][0] and ax * bx * math.cos(math.radians(a['c'][0][1])) ** 2 + ay * by > 0
-                and (('s' in a and a.get('s') == b.get('s')) or any('s' not in x and length_m(x['c']) < STUB_M for x in (a, b))))
-    starts, after = {}, {}
-    for l in lifts:
-        starts.setdefault((l['n'], l['k'], *l['c'][0]), []).append(l)
-    for a in lifts:
-        taken = {id(b) for b in after.values()}
-        b = next((b for b in starts.get((a['n'], a['k'], *a['c'][-1]), ()) if id(b) not in taken and goes_on(a, b)), None)
-        if b:
-            after[id(a)] = b
-    def share(chain):
-        same = [l for l in chain if 's' in l]
-        total = sum(length_m(l['c']) for l in same)
-        for l in same:
-            l['s'] = max(1, round(l['s'] * length_m(l['c']) / total))
-    taken, n = {id(b) for b in after.values()}, 0
-    for l in (l for l in lifts if id(l) not in taken and id(l) in after):
-        chain = [l]
-        while id(l) in after:
-            l = after[id(l)]
-            t = next((x['s'] for x in chain if 's' in x), None)
-            if 's' in l and t is not None and l['s'] != t:  # a section of its own past a stub: boarded, with a wait
-                share(chain)
-                chain = [l]
-            else:
-                l['j'] = 1
-                chain.append(l)
-                n += 1
-        share(chain)
-    return n
+# ---------------------------------------------------------------- piste-map helper (subcommand `pistemap`)
+
+def _pistemap_cli(argv):
+    TMP = os.path.join(tempfile.gettempdir(), 'ski_pistemap')
+    UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+    SIGNED = re.compile(r'sig|token|expir|x-amz-|policy|key-pair-id|hmac', re.I)
+    NEAR = 1.5 / 111.195
+
+    def fetch(url, accept):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': accept}), timeout=60) as r:
+                return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, b''
+        except urllib.error.URLError as e:
+            sys.exit(f'GET {url}: {e.reason}')
+
+    def cache_path(url):
+        os.makedirs(TMP, exist_ok=True)
+        return os.path.join(TMP, hashlib.sha1(url.encode()).hexdigest()[:16] + '.img')
+
+    def load(src):
+        if os.path.isfile(src):
+            return open(src, 'rb').read()
+        path = cache_path(src)
+        if not os.path.isfile(path):
+            status, _, data = fetch(src, 'image/jpeg')
+            if status != 200:
+                sys.exit(f'GET {src}: HTTP {status}')
+            open(path, 'wb').write(data)
+        return open(path, 'rb').read()
+
+    def pix_size(data):
+        try:
+            p = pymupdf.Pixmap(data)
+            return p.width, p.height
+        except Exception:
+            return None
+
+    def page_with(doc, pix, w, h, ox=0, oy=0, s=1):
+        pg = doc.new_page(width=w, height=h)
+        pg.insert_image(pymupdf.Rect(-ox * s, -oy * s, (pix.width - ox) * s, (pix.height - oy) * s), pixmap=pix)
+        return pg
+
+    def label(pg, x, y, text, sz=11, color=(0, 0, 0)):
+        tw = pymupdf.get_text_length(text, fontsize=sz)
+        pg.draw_rect(pymupdf.Rect(x - 1, y - sz, x + tw + 1, y + 2), color=None, fill=(1, 1, 1), fill_opacity=.8)
+        pg.insert_text((x, y), text, fontsize=sz, color=color)
+
+    def draw_grid(pg, x0, y0, x1, y1, s, step, ox=0, oy=0):
+        for axis, lo, hi, o, span in ((0, x0, x1, ox, (y1 - oy) * s), (1, y0, y1, oy, (x1 - ox) * s)):
+            for v in range(math.ceil(lo / step) * step, hi + 1, step):
+                maj = v % (2 * step) == 0
+                c = (v - o) * s
+                p0, p1 = ((c, 0), (c, span)) if axis == 0 else ((0, c), (span, c))
+                pg.draw_line(p0, p1, color=(1, 0, 0) if maj else (0, .3, 1), width=.6 if maj else .4, stroke_opacity=.7)
+                if maj:
+                    label(pg, c + 2 if axis == 0 else 2, 12 if axis == 0 else c - 2, str(v), color=(.8, 0, 0))
+
+    def map_pixel(p, ll):
+        n, (lon0, lat0) = len(p), p[0][:2]
+        N, k = n + 3, math.cos(math.radians(lat0))
+        basis = lambda lon, lat: [math.hypot((lon - lon0) * k - (q[0] - lon0) * k, lat - q[1]) for q in p] + [1, (lon - lon0) * k, lat - lat0]
+        a = [basis(lon, lat) + [x, y] for lon, lat, x, y in p]
+        a += [[a[i][j] for i in range(n)] + [0] * 5 for j in range(n, N)]
+        for c in range(N):
+            r = max(range(c, N), key=lambda i: abs(a[i][c]))
+            a[c], a[r] = a[r], a[c]
+            if not abs(a[c][c]) > 1e-10:
+                return math.nan, math.nan
+            for i in range(N):
+                if i != c:
+                    f = a[i][c] / a[c][c]
+                    for j in range(c, N + 2):
+                        a[i][j] -= f * a[c][j]
+        return tuple(sum(v * a[i][N + d] / a[i][i] for i, v in enumerate(basis(*ll))) for d in (0, 1))
+
+    def on_map(m, ll):
+        k = math.cos(math.radians(ll[1]))
+        if not any(math.hypot((q[0] - ll[0]) * k, q[1] - ll[1]) <= NEAR for q in m['p']):
+            return None
+        x, y = map_pixel(m['p'], ll)
+        return (x, y) if 0 <= x <= m['w'] and 0 <= y <= m['h'] else None
+
+    ap = argparse.ArgumentParser(prog='build_ski.py pistemap')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('check').add_argument('url')
+    g = sub.add_parser('grid')
+    g.add_argument('src')
+    for k in ('x0', 'y0', 'x1', 'y1'):
+        g.add_argument('--' + k, type=int, default=0)
+    g.add_argument('--overview', action='store_true')
+    g.add_argument('--out')
+    sub.add_parser('stations').add_argument('area')
+    fp = sub.add_parser('fit')
+    fp.add_argument('area')
+    fp.add_argument('points')
+    fp.add_argument('--url')
+    fp.add_argument('--overlay')
+    fp.add_argument('--panel', type=int, default=0)
+    a = ap.parse_args(argv)
+    sys.stdout.reconfigure(encoding='utf-8')
+    area_fn = lambda aid: json.load(open(os.path.join(ROOT, 'ski', f'{aid}.json'), encoding='utf8'))
+    if a.cmd != 'stations':
+        import pymupdf
+
+    if a.cmd == 'check':
+        ok = True
+        def res(passed, what, warn=False):
+            nonlocal ok
+            ok &= passed or warn
+            print(f"  {'ok  ' if passed else 'WARN' if warn else 'FAIL'}  {what}")
+        u = urllib.parse.urlsplit(a.url)
+        res(u.scheme == 'https', 'https')
+        keys = [k for k, _ in urllib.parse.parse_qsl(u.query, keep_blank_values=True) if SIGNED.search(k)]
+        res(not keys, f"no signed or expiring query params{': ' + ', '.join(keys) if keys else ''}")
+        st, hdr, data = fetch(a.url, 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8')
+        ctype = (hdr.get('Content-Type') or '').split(';')[0].strip()
+        res(st == 200, f'GET as a browser: HTTP {st}')
+        res(ctype in ('image/jpeg', 'image/png', 'image/webp'), f'content-type {ctype}')
+        corp = (hdr.get('Cross-Origin-Resource-Policy') or '').lower()
+        res(corp not in ('same-origin', 'same-site'), f"CORP: {corp or 'none'}")
+        wh = pix_size(data) if st == 200 else None
+        res(wh is not None, 'pymupdf reads the picture')
+        st2, hdr2, data2 = fetch(a.url, 'image/jpeg')
+        res((hdr2.get('Cross-Origin-Resource-Policy') or '').lower() not in ('same-origin', 'same-site'), 'no CORP on jpeg')
+        wh2 = pix_size(data2) if st2 == 200 else None
+        res(wh is not None and wh == wh2, f'same size for jpeg: {wh} vs {wh2}')
+        if wh:
+            w, h = wh
+            res(1200 <= w <= 4500, f'width {w} px within 1200-4500')
+            res(w * h <= 12e6, f'{w * h / 1e6:.1f} MP <= 12')
+            res(len(data) <= 4e6, f'{len(data)} bytes <= 4 MB', warn=len(data) <= 8e6)
+            open(cache_path(a.url), 'wb').write(data)
+        if not ok:
+            sys.exit(1)
+    elif a.cmd == 'grid':
+        pix = pymupdf.Pixmap(load(a.src))
+        if pix.alpha:
+            pix = pymupdf.Pixmap(pix, 0)
+        W, H, out = pix.width, pix.height, a.out or TMP
+        os.makedirs(out, exist_ok=True)
+        stem = os.path.splitext(os.path.basename(a.src))[0] if os.path.isfile(a.src) else hashlib.sha1(a.src.encode()).hexdigest()[:8]
+        doc = pymupdf.open()
+        if a.overview:
+            s = min(1, 1600 / W)
+            step = next(st for st in (50, 100, 250, 500) if 2 * st * s >= 80)
+            pg = page_with(doc, pix, W * s, H * s, s=s)
+            draw_grid(pg, 0, 0, W, H, s, step)
+            p = os.path.join(out, f'{stem}-overview.png')
+            pg.get_pixmap(alpha=False).save(p)
+            print(p)
+        else:
+            x0, y0, x1, y1 = max(0, a.x0), max(0, a.y0), min(W, a.x1 or W), min(H, a.y1 or H)
+            for ty in range(y0, y1, 1000):
+                for tx in range(x0, x1, 1000):
+                    tw, th = min(1000, x1 - tx), min(1000, y1 - ty)
+                    pg = page_with(doc, pix, tw, th, tx, ty)
+                    draw_grid(pg, tx, ty, tx + tw, ty + th, 1, 50, tx, ty)
+                    p = os.path.join(out, f'{stem}-{tx}-{ty}.png')
+                    pg.get_pixmap(alpha=False).save(p)
+                    print(p)
+    elif a.cmd == 'stations':
+        ar = area_fn(a.area)
+        print(f"{ar['n']}: lifts")
+        for i, l in enumerate(ar['lifts']):
+            print(f"{i:3}  {l['n']}  {l['k']}  {l['c'][0]}  {l['c'][-1]}")
+        for p in ar.get('places', []):
+            print(f"     {p['n']}  {p['k']}  {p['c']}")
+    elif a.cmd == 'fit':
+        ar, d = area_fn(a.area), json.load(open(a.points, encoding='utf8'))
+        if isinstance(d, dict) and a.area not in d and 'p' not in d and 'url' not in d:
+            sys.exit(f'{a.area}: no entry in {a.points}')
+        m = d.get(a.area, d) if isinstance(d, dict) else {'p': d}
+        if isinstance(m, list) and m and isinstance(m[0], dict):
+            m = m[a.panel]
+        if 'url' in m and 'p' not in m:
+            sys.exit('a link only: no points to fit')
+        m['url'] = a.url or m.get('url')
+        pix = pymupdf.Pixmap(load(m['url'])) if m['url'] and (a.overlay or 'w' not in m) else None
+        if pix:
+            m['w'], m['h'] = pix.width, pix.height
+        if 'w' not in m:
+            sys.exit('need the picture: --url, or {url, w, h, p}')
+        p, w = m['p'], m['w']
+        known = {tuple(c) for x in ar['lifts'] + ar.get('pistes', []) for c in x['c']} | {tuple(q['c']) for q in ar.get('places', [])}
+        miss = []
+        for i, (lon, lat, x, y) in enumerate(p):
+            px, py = map_pixel(p[:i] + p[i + 1:], (lon, lat))
+            e = math.hypot(px - x, py - y)
+            miss.append(e)
+            flags = (' > 15 %' if e > .15 * w else '') + ('' if (lon, lat) in known else ' NOT IN AREA') + ('' if 0 <= x <= w and 0 <= y <= m['h'] else ' OFF PICTURE')
+            print(f"{i:3}  [{lon}, {lat}, {x}, {y}]  left out: {e:.0f} px, {100 * e / w:.1f} %{flags}")
+        med = sorted(miss)[len(p) >> 1]
+        ok = med <= .05 * w and len(p) >= 8 and all(map(math.isfinite, miss))
+        print(f"{len(p)} points, median {med:.0f} px = {100 * med / w:.1f} %  {'PASS' if ok else 'FAIL'}")
+        if a.overlay:
+            if not pix:
+                sys.exit('--overlay needs the picture')
+            if pix.alpha:
+                pix = pymupdf.Pixmap(pix, 0)
+            s = min(1, 2000 / w)
+            pg = page_with(pymupdf.open(), pix, w * s, m['h'] * s, s=s)
+            ctrl = {(q[0], q[1]) for q in p}
+            for i, l in enumerate(ar['lifts']):
+                line = [on_map(m, c) for c in l['c']]
+                for u, v in zip(line, line[1:]):
+                    if u and v:
+                        pg.draw_line((u[0] * s, u[1] * s), (v[0] * s, v[1] * s), color=(1, 0, 1), width=2)
+                for j, e in zip((0, -1), (line[0], line[-1])):
+                    if e:
+                        c = tuple(l['c'][j]) in ctrl
+                        pg.draw_circle((e[0] * s, e[1] * s), 5, color=(1, 0, 0) if c else (0, .4, 1), fill=(1, 0, 0) if c else None, width=2)
+                if line[-1]:
+                    label(pg, line[-1][0] * s + 6, line[-1][1] * s - 4, f"{i} {l['n'][:16]}", sz=9)
+            for lon, lat, x, y in p:
+                pg.draw_circle((x * s, y * s), 5, color=(1, 0, 0), fill=(1, 0, 0))
+            pg.get_pixmap(alpha=False).save(a.overlay)
+            print(a.overlay)
 
 
 def main(argv):
+    if argv and argv[0] == 'pistemap':
+        return _pistemap_cli(argv[1:])
     pbf = argv[argv.index('--pbf') + 1] if '--pbf' in argv else None
     r = Read()
     for f in extracts(pbf):
@@ -362,18 +412,15 @@ def main(argv):
     if '--no-heights' not in argv:
         nl, nr = turn_round(r.lifts, r.pistes)
         print(f'turned {nl} lifts and {nr} runs the right way round', file=sys.stderr)
-    n = chain_lifts(r.lifts)  # (once they go uphill: a piece drawn the wrong way round goes on too)
-    print(f'{n} pieces of lifts go on from the piece before', file=sys.stderr)
+    print(f'{chain_lifts(r.lifts, STUB_M)} pieces of lifts go on from the piece before', file=sys.stderr)
     feats = [('lifts', f) for f in r.lifts] + [('pistes', f) for f in r.pistes]
-    g = Groups([f for _, f in feats])
-    groups = {}
+    g, groups = Groups([f for _, f in feats]), {}
     for i, (kind, f) in enumerate(feats):
         groups.setdefault(g.find(i), {'lifts': [], 'pistes': []})[kind].append(f)
-
     areas, used = [], {}
     os.makedirs(OUT, exist_ok=True)
     for old in os.listdir(OUT):
-        if old.endswith('.json') and old != 'maps.json':  # (maps.json is made by hand: docs/ski.md)
+        if old.endswith('.json') and old != 'maps.json':
             os.remove(os.path.join(OUT, old))
     for grp in groups.values():
         if len(grp['lifts']) < MIN_LIFTS or sum(length_m(p['c']) for p in grp['pistes']) < MIN_PISTE_M:
@@ -381,15 +428,11 @@ def main(argv):
         pts = [p for f in grp['lifts'] + grp['pistes'] for p in f['c']]
         box = [min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)]
         name = name_of(pts, box, r.resorts, r.towns)
-        # places near any vertex (a grid of PLACE_M cells over this area's vertices)
-        cell = PLACE_M / 111_195
-        grid = {}
+        cell, grid = PLACE_M / 111_195, {}
         for p in pts:
             grid.setdefault((int(p[0] // cell), int(p[1] // cell)), []).append(p)
-        def near(c):
-            gx, gy = int(c[0] // cell), int(c[1] // cell)
-            # (cells are narrower in metres east-west: at 46° N two of them make PLACE_M)
-            return any(dist_m(c, q) <= PLACE_M for dx in (-2, -1, 0, 1, 2) for dy in (-1, 0, 1) for q in grid.get((gx + dx, gy + dy), ()))
+        near = lambda c: any(dist_m(c, q) <= PLACE_M for dx in (-2, -1, 0, 1, 2) for dy in (-1, 0, 1)
+                             for q in grid.get((int(c[0] // cell) + dx, int(c[1] // cell) + dy), ()))
         places = [p for p in r.places if box[0] - .01 < p['c'][0] < box[2] + .01 and box[1] - .01 < p['c'][1] < box[3] + .01 and near(p['c'])]
         base = slug(name)
         used[base] = used.get(base, 0) + 1
@@ -402,8 +445,7 @@ def main(argv):
     areas.sort(key=lambda a: a['id'])
     with open(os.path.join(OUT, 'areas.json'), 'w', encoding='utf-8') as f:
         json.dump(areas, f, ensure_ascii=False, separators=(',', ':'))
-    print(f'{len(areas)} ski areas, {sum(len(g["lifts"]) for g in groups.values())} lifts, '
-          f'{len(r.pistes)} pistes, written to {OUT}', file=sys.stderr)
+    print(f'{len(areas)} ski areas, {sum(len(g["lifts"]) for g in groups.values())} lifts, {len(r.pistes)} pistes -> {OUT}', file=sys.stderr)
 
 
 if __name__ == '__main__':
