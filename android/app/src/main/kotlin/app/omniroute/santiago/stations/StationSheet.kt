@@ -327,7 +327,9 @@ internal fun StationTopHeader(
                 r != null && state.step == null -> {
                     val changes = routeFloorChanges(r).size
                     val floorsText = formatFloorChangeSummary(changes, language, trStation("all on one floor"))
-                    "${RouterWords.fmtDist(r.length.toDouble())} · ${fmtDuration(r.seconds)} · $floorsText"
+                    // The route length is already rounded to metres. Instruction
+                    // wording rounds to tens, which overstates short platform walks.
+                    "${r.length} m · ${fmtDuration(r.seconds)} · $floorsText"
                 }
                 r != null && state.step != null -> null
                 else -> trStation("In the station")

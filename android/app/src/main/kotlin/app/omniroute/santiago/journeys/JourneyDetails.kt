@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.i18n.instructionText
 import app.omniroute.santiago.stations.StationPoint
+import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertKind
@@ -61,6 +62,7 @@ data class JourneyActions(
     /** Like [onStationWalk], with the coaches of the train boarded after the change (null: none known); used in
      *  place of it when set. */
     val onStationWalkBoarding: ((Quay, Quay, BoardingCoaches?) -> Unit)? = null,
+    val stationWalkPrefs: StationRouter.Prefs? = null,
 )
 
 /** Chrome pinning decisions for [JourneyDetails]. Mirrors mobile web `.kj` and `.sheet-scroll-all`

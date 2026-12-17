@@ -18,6 +18,7 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.ticketUrl
 import app.omniroute.santiago.search.coordinatePlace
+import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.stationKey
 import app.omniroute.santiago.sports.SportsConnections
 import app.omniroute.santiago.storage.samePlace
@@ -168,6 +169,11 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             model.push(Panel.Station(a.stationId, a.label, b.label, a.sectors,
                 train?.pickSectors?.firstOrNull() ?: b.sectors, boarding = train, fromQuay = a, toQuay = b))
         } else null,
+        // Validate the entrance with the same constraints as the 3D viewer.
+        stationWalkPrefs = remember(prefs) {
+            StationRouter.Prefs(stepFree = prefs.needsStepFree, fewerStairs = prefs.fewerStairs,
+                noEscalators = prefs.noEscalators, wheelchair = prefs.wheelchair, walkKmh = prefs.walkKmh)
+        },
         onStationRoute = if (addons["station-3d"] == true) { id, a, b ->
             model.push(Panel.Station(id, fromPoint = a, toPoint = b))
         } else null,

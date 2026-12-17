@@ -310,6 +310,18 @@ class StationDisplayAndUiTest {
     }
 
     @Test
+    fun routeHeaderPreservesShortPlatformDistances() {
+        val state = prepareLoadedState()
+        state.route = requireNotNull(state.route).copy(length = 2, seconds = 2)
+        host.get().setContent {
+            SantiagoTheme("en", dark = false) {
+                StationTopHeader(state, titleFallback = null, indoorShown = null, onBack = {})
+            }
+        }
+        ui.onNodeWithText("2 m · 2 s", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun shortFloorRailFramesCompleteRowsAroundTheActivePlatformAtLargeText() {
         val state = prepareLoadedState()
         val levels = selectRailFloors(
@@ -340,7 +352,7 @@ class StationDisplayAndUiTest {
     fun frenchBernFirstScreenHasSingleRouteSummaryNoEnglishUnderpassClutterAndScrollableDetails() {
         val state = prepareLoadedState()
         val r = requireNotNull(state.route)
-        val expectedSummary = "${RouterWords.fmtDist(r.length.toDouble())} · ${fmtDuration(r.seconds)}"
+        val expectedSummary = "${r.length} m · ${fmtDuration(r.seconds)}"
 
         host.get().setContent {
             SantiagoTheme("fr", dark = true) {

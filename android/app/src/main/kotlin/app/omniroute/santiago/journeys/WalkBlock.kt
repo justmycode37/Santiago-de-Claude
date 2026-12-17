@@ -554,10 +554,11 @@ internal fun WalkBlock(
             StationTransfer3DButton(change, actions)
         } else if (!transfer && !direct && actions.onStationRoute != null) {
             val context = LocalContext.current.applicationContext
-            var section by remember(walk) { mutableStateOf<StationSection?>(null) }
-            LaunchedEffect(context, walk) {
+            val prefs = actions.stationWalkPrefs
+            var section by remember(walk, prefs) { mutableStateOf<StationSection?>(null) }
+            LaunchedEffect(context, walk, prefs) {
                 section = try {
-                    stationSection(context, walk)
+                    stationSection(context, walk, prefs)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

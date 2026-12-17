@@ -455,6 +455,20 @@ class StationTransfersTest {
         }
     }
 
+    @Test fun stepFreeWalkDoesNotOpenStairOnlySection() {
+        val bay = quay("A", bus)
+        val base = Walk.newBuilder().setKind(WalkKind.WALK_KIND_ACCESS).setDep(T)
+            .setDistanceM(40).setDurationS(35)
+            .setFrom(WalkPoint.newBuilder().setName("Underpass").setPos(point(4)))
+            .setTo(bay.end())
+            .setGeometry(encodePath(listOf(point(4), point(1))))
+            .setNetwork(Range.newBuilder().setFrom(0).setTo(1))
+            .addLevels(Floor.newBuilder().setLevel(-1f))
+            .addLevels(Floor.newBuilder().setLevel(0f))
+        assertNotNull(model.stationSection(base.clone().setStepFree(false).build()))
+        assertNull(model.stationSection(base.clone().setStepFree(true).build()))
+    }
+
     @Test fun invalidGraphsMissingAssetsAndCancelledJobs() = runBlocking {
         val original = change()
         for (loader in listOf<suspend (String) -> Station3D.Model?>(
