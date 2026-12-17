@@ -48,16 +48,6 @@ impl<T: Send + 'static> Pool<T> {
         self.give(s);
         r
     }
-
-    /// Drops up to `n` free working sets, the longest unused first: a search that makes its own takes their room.
-    pub fn shed(&'static self, n: usize) {
-        let old: Vec<(Instant, Box<T>)> = {
-            let mut idle = self.idle.lock().unwrap_or_else(|e| e.into_inner());
-            let n = n.min(idle.len());
-            idle.drain(..n).collect()
-        };
-        drop(old);
-    }
 }
 
 impl<T: Send + 'static> Trim for Pool<T> {
@@ -113,15 +103,5 @@ mod tests {
         assert_eq!(trim(Duration::from_secs(3600)), 0);
         assert_eq!(trim(Duration::ZERO), 2);
         assert_eq!(P.with(|v| v[0]), 0);
-        // shed: the oldest first, no more than there are
-        let (x, y) = (P.take(), P.take());
-        let yp = y.as_ptr();
-        P.give(x);
-        P.give(y);
-        P.shed(1);
-        let z = P.take();
-        assert_eq!(z.as_ptr(), yp);
-        P.shed(5);
-        assert_eq!(trim(Duration::ZERO), 0);
     }
 }

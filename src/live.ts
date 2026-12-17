@@ -455,10 +455,12 @@ function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehi
   return place(h, v.way!.path!, km, b >= 1 ? next : null, b >= 1 ? ns : '');
 }
 
-// ---- Tunnels: where a vehicle's way runs in a tunnel, per point of it (a road vehicle's: as laid onto the drawn
-//      roads; one on rails: by the drawn track it is matched to as a whole, setTunneler()), so each of its carriages is
-//      drawn under ground where it is, and none flickers between the two where a tunnel runs beside or under it ----
-/** Where a way on rails runs in a tunnel: per point (km along it), 1 in a tunnel; complete: every tile it crosses was there. */
+// ---- Tunnels: where a vehicle's way runs in a tunnel or on a bridge, per point of it (a road vehicle's: as laid onto
+//      the drawn roads; one on rails: by the drawn track it is matched to as a whole, setTunneler()), so each of its
+//      carriages is drawn under ground (or on the deck) where it is, and none flickers between the two where a tunnel
+//      runs beside or under it ----
+/** Where a way on rails runs in a tunnel or on a bridge: per point (km along it), its level (0 on the ground, 1 in a
+ *  tunnel, 2 on a bridge); complete: every tile it crosses was there. */
 type Tunneler = (pts: LngLat[], path: string) => { cum: ArrayLike<number>; tunnel: Uint8Array; complete: boolean } | null | 'pending';
 let tunneler: Tunneler | null = null;
 type WayTunnels = { cum: ArrayLike<number>; tunnel: Uint8Array; pts: ArrayLike<LngLat> };
@@ -489,7 +491,7 @@ function tunnelsOf(path: string, road: boolean): WayTunnels | null {
 /** Per point of a vehicle placed as bodyAt() places it (`ms`, metres from the back of its body), what `at` reads of
  *  the tunnels of the way under it; `none` where that is not known. */
 function alongBody<R>(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, ms: number[],
-  none: R, at: (t: WayTunnels, km: number) => R): R[] {
+  none: R, at: (t: WayTunnels, km: number, road: boolean) => R): R[] {
   const b = bodyPlace(v, f, lenM, prev, backM), road = onRoad(v);
   if (!b) return ms.map(() => none);
   const total = lineEnd(b.h);
@@ -497,10 +499,10 @@ function alongBody<R>(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVe
     let km = b.c - b.half + m / 1000, path = b.hs;
     if (km < 0 && b.behind) { km += lineEnd(b.behind); path = b.bs; } else if (km > total && b.next) { km -= total; path = b.ns; }
     const t = path ? tunnelsOf(path, road) : null;
-    return t ? at(t, km) : none;
+    return t ? at(t, km, road) : none;
   });
 }
-/** Per carriage (`mids`, each carriage's middle, metres from the back of its body), whether it is in a tunnel. */
+/** Per carriage (`mids`, each carriage's middle, metres from the back of its body), whether it is in a tunnel (not on a bridge). */
 function bodyTunnels(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, mids: number[]): boolean[] {
   return alongBody(v, f, lenM, prev, backM, mids, false, (t, km) => {
     let lo = 0, hi = t.cum.length - 1;
@@ -508,11 +510,15 @@ function bodyTunnels(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVeh
     return t.tunnel[lo] === 1;
   });
 }
-/** Per point (`ms`), where it is in a tunnel (tunnel-depth.ts tunnelSpot), or null out of one: for the tilted map,
- *  which draws a train in a tunnel at its depth. A tunnel that runs on past the hop's end has no mouth there (its
- *  height then comes from the ground over it). */
+/** Per point (`ms`), where it is in a tunnel or on a bridge (tunnel-depth.ts tunnelSpot), or null on the ground: for
+ *  the tilted map, which draws a train in a tunnel at its depth, on a bridge at the deck's height. A tunnel that runs
+ *  on past the hop's end has no mouth there (its height then comes from the ground over it). */
 function bodyDepths(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, ms: number[]): (TunnelSpot | null)[] {
-  return alongBody<TunnelSpot | null>(v, f, lenM, prev, backM, ms, null, (t, km) => tunnelSpot(t.pts, t.cum, t.tunnel, km));
+  return alongBody<TunnelSpot | null>(v, f, lenM, prev, backM, ms, null, (t, km, road) => {
+    const s = tunnelSpot(t.pts, t.cum, t.tunnel, km);
+    if (s && road) s.road = true;
+    return s;
+  });
 }
 
 // ---- Gliding: what is shown moves smoothly towards where the data puts the vehicle, along its way. A newer answer that

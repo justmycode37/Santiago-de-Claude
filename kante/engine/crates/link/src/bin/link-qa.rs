@@ -126,7 +126,7 @@ fn stops_csv(c: &Ctx) {
             s.pos.lon_deg(),
             deps[i] as f64 / tt.n_days.max(1) as f64,
             (l.matched != LinkMatch::None) as u8,
-            l.snap.dist_m,
+            l.snap_dist_m,
             changes
         );
     }
@@ -134,7 +134,7 @@ fn stops_csv(c: &Ctx) {
 
 const SIDES: [&str; 8] =["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
-fn platform_of<'a>(c: &'a Ctx, l: &StopLink) -> Option<&'a OsmPlatform> {
+fn platform_of<'a>(c: &'a Ctx, l: &FlatStopLink) -> Option<&'a OsmPlatform> {
     if l.osm_id == 0 {
         return None;
     }
@@ -147,8 +147,8 @@ fn stop_line(c: &Ctx, s: StopIdx) -> String {
     let stop = &c.tt.stops[s as usize];
     let l = &c.data.links[s as usize];
     let edge = if l.matched != LinkMatch::None {
-        let ed = &g.edges[l.snap.edge as usize];
-        format!("{:?}{} lvl {}/{} way {}", ed.kind, if ed.flags & EF_AREA != 0 { "+area" } else { "" }, lv(ed.level_a), lv(ed.level_b), g.edge_way[l.snap.edge as usize])
+        let ed = &g.edges[l.snap_edge as usize];
+        format!("{:?}{} lvl {}/{} way {}", ed.kind, if ed.flags & EF_AREA != 0 { "+area" } else { "" }, lv(ed.level_a), lv(ed.level_b), g.osm_way(l.snap_edge))
     } else {
         "-".into()
     };
@@ -165,14 +165,14 @@ fn stop_line(c: &Ctx, s: StopIdx) -> String {
         stop.pos.lon_deg(),
         format!("{:?}", stop.precision),
         format!("{:?}", l.matched),
-        l.snap.dist_m,
+        l.snap_dist_m,
         lv(l.level),
         edge,
         pl,
-        SIDES.get(l.side.side as usize).unwrap_or(&"?"),
-        l.side.street,
-        l.side.dist_m,
-        l.side.ref_kind,
+        SIDES.get(l.side_side as usize).unwrap_or(&"?"),
+        c.data.side_street(l),
+        l.side_dist_m,
+        l.side_ref_kind,
         c.data.normal.from(s).count(),
         c.data.step_free.from(s).count()
     )
@@ -201,7 +201,7 @@ fn standing(c: &Ctx) {
         if l.matched == LinkMatch::None {
             continue;
         }
-        let ed = &g.edges[l.snap.edge as usize];
+        let ed = &g.edges[l.snap_edge as usize];
         *t.entry((main_mode(s.modes), format!("{:?}", ed.kind))).or_default() += 1;
     }
     let mut modes: Vec<&str> = t.keys().map(|k| k.0).collect();
@@ -213,12 +213,12 @@ fn standing(c: &Ctx) {
 }
 
 fn far(c: &Ctx, n: usize) {
-    let mut v: Vec<u32> = (0..c.tt.stops.len() as u32).filter(|&s| c.data.links[s as usize].matched != LinkMatch::None && c.data.links[s as usize].snap.dist_m > 25.0).collect();
-    v.sort_by(|a, b| c.data.links[*b as usize].snap.dist_m.partial_cmp(&c.data.links[*a as usize].snap.dist_m).unwrap());
+    let mut v: Vec<u32> = (0..c.tt.stops.len() as u32).filter(|&s| c.data.links[s as usize].matched != LinkMatch::None && c.data.links[s as usize].snap_dist_m > 25.0).collect();
+    v.sort_by(|a, b| c.data.links[*b as usize].snap_dist_m.partial_cmp(&c.data.links[*a as usize].snap_dist_m).unwrap());
     let mut hist: BTreeMap<String, usize> = BTreeMap::new();
     for &s in &v {
         let (stop, l) = (&c.tt.stops[s as usize], &c.data.links[s as usize]);
-        let d = l.snap.dist_m;
+        let d = l.snap_dist_m;
         let band = if d > 80.0 { ">80" } else if d > 50.0 { "50–80" } else { "25–50" };
         *hist.entry(format!("{:<9} {:<8} {:<13} {band}", main_mode(stop.modes), format!("{:?}", l.matched), format!("{:?}", stop.precision))).or_default() += 1;
     }
@@ -265,24 +265,25 @@ fn sides(c: &Ctx, show: usize) {
     let mut sample: Vec<String> = Vec::new();
     for (i, s) in c.tt.stops.iter().enumerate() {
         let l = &c.data.links[i];
-        if l.side.ref_kind <= 2 {
-            let k = l.side.ref_kind as usize;
-            if l.side.side > 7 {
+        let street = c.data.side_street(l);
+        if l.side_ref_kind <= 2 {
+            let k = l.side_ref_kind as usize;
+            if l.side_side > 7 {
                 by_kind[k][2] += 1;
             } else {
                 by_kind[k][0] += 1;
-                by_kind[k][1] += !l.side.street.is_empty() as usize;
+                by_kind[k][1] += !street.is_empty() as usize;
             }
         }
-        if l.side.side > 7 {
+        if l.side_side > 7 {
             continue;
         }
-        if l.side.street.is_empty() {
+        if street.is_empty() {
             no_street += 1;
             continue;
         }
         named += 1;
-        let claimed = dirs[l.side.side as usize];
+        let claimed = dirs[l.side_side as usize];
         let (px, py) = s.pos.xy();
         // nearest point per carriageway with that name
         let mut per: HashMap<u32, (f32, f32)> = HashMap::new();
@@ -291,7 +292,7 @@ fn sides(c: &Ctx, show: usize) {
                 let Some(list) = grid.get(&key(px + dx as f32 * cell, py + dy as f32 * cell)) else { continue };
                 for &(ci, si) in list {
                     let cw = &x.carriageways[ci as usize];
-                    if x.carriageway_names[cw.name as usize] != l.side.street {
+                    if x.carriageway_names[cw.name as usize] != street {
                         continue;
                     }
                     let a = x.carriageway_geom[cw.geom_off as usize + si as usize];
@@ -315,7 +316,7 @@ fn sides(c: &Ctx, show: usize) {
             d.min(360.0 - d)
         };
         let st = &c.tt.stations[s.station as usize];
-        let line = format!("{} [{}] {:.6},{:.6} {} side of {} ({:?}, registry {:.1} m from its snap)", st.name, s.label, s.pos.lat_deg(), s.pos.lon_deg(), SIDES[l.side.side as usize], l.side.street, l.matched, l.snap.dist_m);
+        let line = format!("{} [{}] {:.6},{:.6} {} side of {} ({:?}, registry {:.1} m from its snap)", st.name, s.label, s.pos.lat_deg(), s.pos.lon_deg(), SIDES[l.side_side as usize], street, l.matched, l.snap_dist_m);
         if near.iter().any(|p| p.0 >= 2.0 && diff(p.1) > 90.0) {
             contradicted += 1;
             if bad.len() < show {
@@ -352,7 +353,7 @@ fn footpaths(c: &Ctx) {
     let tt = &c.tt;
     for (name, fp) in [("normal", &c.data.normal), ("step-free", &c.data.step_free)] {
         let n = tt.stops.len();
-        let bytes = fp.off.len() * 4 + fp.to.len() * 4 + fp.var_m.len() * 2 + fp.fix_s.len() * 2;
+        let bytes = fp.off.len() * 4 + fp.edges.len() * std::mem::size_of::<FootpathEdge>();
         let mut counts: Vec<usize> = (0..n as u32).map(|s| fp.from(s).count()).collect();
         let with = counts.iter().filter(|c| **c > 0).count();
         counts.sort_unstable();
@@ -441,7 +442,7 @@ fn footpaths(c: &Ctx) {
         for &s in &st.stops {
             let l = &c.data.links[s as usize];
             if l.matched != LinkMatch::None {
-                by.entry((l.snap.edge, (l.snap.frac * 1e6) as u32)).or_default().push(s);
+                by.entry((l.snap_edge, (l.snap_frac * 1e6) as u32)).or_default().push(s);
             }
         }
         for v in by.values().filter(|v| v.len() > 1) {

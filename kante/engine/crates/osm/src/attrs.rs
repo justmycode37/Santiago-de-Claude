@@ -28,9 +28,9 @@ use anyhow::Result;
 use kante_core::geo::{in_rings_deg, polyline, BBox, CellGrid, LatLon};
 use kante_core::walk::*;
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Internal: the way is a cycleway (cleared before the attributes are stored).
 const CYCLEWAY: u8 = 1 << 7;
@@ -202,9 +202,9 @@ struct Area {
 /// The attributes of graph `g`'s edges and nodes from the PBF files it was built from.
 pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBox>) -> Result<(WalkAttrs, AttrStats)> {
     let mut st = AttrStats::default();
-    // ---- relations: multipolygon areas with hours, (member way, relation, inner)
+    // ---- relations: multipolygon areas with hours, first file wins on a shared id
     let rel_chunks = for_each_block(pbfs, |block| {
-        let mut out: Vec<(i64, i64, bool, AreaKind, Option<String>)> = Vec::new();
+        let mut out = Vec::new();
         for grp in block.groups() {
             for r in grp.relations() {
                 let tags: Vec<(&str, &str)> = r.tags().collect();
@@ -212,10 +212,13 @@ pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBo
                     continue;
                 }
                 let Some((kind, hours)) = area_kind(&tags) else { continue };
-                for m in r.members() {
-                    if m.member_type == osmpbf::RelMemberType::Way {
-                        out.push((m.member_id, r.id(), m.role().unwrap_or("") == "inner", kind, hours.clone()));
-                    }
+                let ms: Vec<_> = r
+                    .members()
+                    .filter(|m| m.member_type == osmpbf::RelMemberType::Way)
+                    .map(|m| (m.member_id, m.role().unwrap_or("") == "inner"))
+                    .collect();
+                if !ms.is_empty() {
+                    out.push((r.id(), kind, hours, ms));
                 }
             }
         }
@@ -223,18 +226,33 @@ pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBo
     })?;
     let mut member_of: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
     let mut rel_info: FxHashMap<i64, (AreaKind, Option<String>)> = FxHashMap::default();
-    for (w, r, inner, kind, hours) in rel_chunks.into_iter().flatten() {
-        member_of.entry(w).or_default().push((r, inner));
-        rel_info.insert(r, (kind, hours));
+    for (r, kind, hours, ms) in rel_chunks.into_iter().flatten() {
+        if let std::collections::hash_map::Entry::Vacant(e) = rel_info.entry(r) {
+            e.insert((kind, hours));
+            for (w, inner) in ms {
+                member_of.entry(w).or_default().push((r, inner));
+            }
+        }
     }
-    // a relation in two of the files once
+    // a way listed twice in the same relation once
     for v in member_of.values_mut() {
         v.sort_unstable();
         v.dedup();
     }
 
     // ---- ways: the walkable ways' own attributes; closed areas with hours, and the relations' member ways
-    let ways_in_graph: FxHashSet<i64> = g.edge_way.iter().copied().filter(|&w| w != 0).collect();
+    let ways_in_graph_owned: Vec<i64>;
+    let ways_in_graph: &[i64] = if g.way_ids.len() > 1 {
+        &g.way_ids[1..]
+    } else {
+        let mut v: Vec<i64> = (0..g.edges.len() as u32).map(|e| g.osm_way(e)).filter(|&w| w != 0).collect();
+        v.par_sort_unstable();
+        v.dedup();
+        v.shrink_to_fit();
+        ways_in_graph_owned = v;
+        &ways_in_graph_owned
+    };
+    let seen_walk: Vec<AtomicBool> = (0..ways_in_graph.len()).map(|_| AtomicBool::new(false)).collect();
     struct WayOut {
         attrs: Vec<(i64, u8, Option<String>)>,
         // (way, KB_* bits)
@@ -247,7 +265,8 @@ pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBo
         for grp in block.groups() {
             for w in grp.ways() {
                 let rels = member_of.get(&w.id());
-                let walk = ways_in_graph.contains(&w.id());
+                // First file wins on a shared way id (matching read.rs).
+                let walk = ways_in_graph.binary_search(&w.id()).ok().is_some_and(|idx| !seen_walk[idx].swap(true, Ordering::Relaxed));
                 if !walk && rels.is_none() && !w.tags().any(|(k, v)| k == "opening_hours" || (k == "leisure" && matches!(v, "park" | "garden"))) {
                     continue;
                 }
@@ -294,40 +313,39 @@ pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBo
     let mut pieces = Vec::new();
     for ch in way_chunks {
         for (w, bits, h) in ch.attrs {
-            way_bits.insert(w, (bits, h.map(&mut intern).unwrap_or(u32::MAX)));
+            way_bits.entry(w).or_insert_with(|| (bits, h.map(&mut intern).unwrap_or(u32::MAX)));
         }
-        way_kerb_bits.extend(ch.kerb);
+        for (w, k) in ch.kerb {
+            way_kerb_bits.entry(w).or_insert(k);
+        }
         pieces.extend(ch.pieces);
     }
+    drop(seen_walk);
     // a way in two of the files once
     pieces.sort_by_key(|p| (p.1, p.0, p.2));
     pieces.dedup_by_key(|p| (p.1, p.0, p.2));
 
     // ---- nodes: the areas' outlines, and crossing=no
     let mut ids: Vec<i64> = pieces.iter().flat_map(|p| p.3.iter().copied()).collect();
-    ids.sort_unstable();
+    ids.par_sort_unstable();
     ids.dedup();
-    let coords: Vec<AtomicU64> = (0..ids.len()).map(|_| AtomicU64::new(u64::MAX)).collect();
+    let coords: Vec<AtomicU64> = (0..ids.len()).into_par_iter().map(|_| AtomicU64::new(u64::MAX)).collect();
     let no_cross = for_each_block(pbfs, |block| {
-        let mut out: Vec<LatLon> = Vec::new();
-        let mut one = |id: i64, lat: i32, lon: i32, tags: &mut dyn Iterator<Item = (&str, &str)>| {
+        fn one<'a>(id: i64, lat: i32, lon: i32, mut tags: impl Iterator<Item = (&'a str, &'a str)>, ids: &[i64], coords: &[AtomicU64], out: &mut Vec<(i32, i32)>) {
             if let Ok(i) = ids.binary_search(&id) {
-                coords[i].store(((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed);
+                let _ = coords[i].compare_exchange(u64::MAX, ((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed, Ordering::Relaxed);
             }
-            let mut no = false;
-            for t in &mut *tags {
-                no |= t == ("crossing", "no");
+            if tags.any(|t| t == ("crossing", "no")) {
+                out.push((lat, lon));
             }
-            if no {
-                out.push(LatLon { lat, lon });
-            }
-        };
+        }
+        let mut out: Vec<(i32, i32)> = Vec::new();
         for grp in block.groups() {
             for n in grp.dense_nodes() {
-                one(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags());
+                one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &ids, &coords, &mut out);
             }
             for n in grp.nodes() {
-                one(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags());
+                one(n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags(), &ids, &coords, &mut out);
             }
         }
         (!out.is_empty()).then_some(out)
@@ -399,8 +417,8 @@ pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBo
     // ---- per edge
     // the areas an edge lies in (its points a quarter, half and three quarters along: its ends may lie on the
     // area's outline) that matter to it
-    let areas_of = |e: &WalkEdge| -> Vec<u32> {
-        let geom = &g.geom[e.geom_off as usize..e.geom_off as usize + e.geom_len as usize];
+    let areas_of = |ei: u32, e: &WalkEdge| -> Vec<u32> {
+        let geom = g.edge_geom(ei);
         let cum = polyline::cum_m(geom);
         let along = |f: f32| polyline::point_at(geom, &cum, f * cum[cum.len() - 1]);
         let pts = [along(0.25), along(0.5), along(0.75)];
@@ -420,11 +438,12 @@ pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBo
         .enumerate()
         .map(|(i, e)| {
             let synthetic = e.flags & EF_AREA != 0;
+            let osm_w = g.osm_way(i as u32);
             // an edge across a square has the square's way (or relation) id: its hours, nothing else of it
             let (mut bits, mut h) = if synthetic {
-                (0, way_bits.get(&g.edge_way[i]).map_or(u32::MAX, |x| x.1))
+                (0, way_bits.get(&osm_w).map_or(u32::MAX, |x| x.1))
             } else {
-                way_bits.get(&g.edge_way[i]).copied().unwrap_or((0, u32::MAX))
+                way_bits.get(&osm_w).copied().unwrap_or((0, u32::MAX))
             };
             let cycleway = bits & CYCLEWAY != 0;
             bits &= !CYCLEWAY;
@@ -435,7 +454,7 @@ pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBo
                 bits |= EA_FAVOURED;
             }
             let mut by_area = false;
-            for a in areas_of(e) {
+            for a in areas_of(i as u32, e) {
                 let a = &areas[a as usize];
                 if a.kind == AreaKind::Park && matches!(e.kind, EdgeKind::Footway | EdgeKind::Path | EdgeKind::Pedestrian) {
                     bits |= EA_FAVOURED;
@@ -459,7 +478,7 @@ pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBo
         .map(|(i, e)| {
             let road = matches!(e.kind, EdgeKind::Road | EdgeKind::RoadBusy) && e.flags & (EF_AREA | EF_INDOOR) == 0 && per[i].0 & EA_ROAD != RC_NONE;
             if road {
-                way_kerb_bits.get(&g.edge_way[i]).copied().unwrap_or(0)
+                way_kerb_bits.get(&g.osm_way(i as u32)).copied().unwrap_or(0)
             } else {
                 0
             }
@@ -467,25 +486,36 @@ pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBo
         .collect();
     st.kerb_sided_edges = kerb.iter().filter(|&&k| (k & KB_LEFT != 0) != (k & KB_RIGHT != 0)).count();
     st.kerb_tagged_edges = kerb.iter().filter(|&&k| k & KB_TAGGED != 0).count();
-    let mut attrs = WalkAttrs { graph: graph_fingerprint(g), edge: Vec::with_capacity(per.len()).into(), node: vec![0; g.nodes.len()].into(), hours, edge_hours: Vec::new(), kerb: kerb.into() };
+    // Canonically sort `hours` so `walkattr.bin` is deterministic regardless of input file split or block order.
+    let mut h_order: Vec<u32> = (0..hours.len() as u32).collect();
+    h_order.sort_unstable_by(|&a, &b| hours[a as usize].cmp(&hours[b as usize]));
+    let mut h_remap = vec![0u32; hours.len()];
+    for (new_i, &old_i) in h_order.iter().enumerate() {
+        h_remap[old_i as usize] = new_i as u32;
+    }
+    let hours: kante_core::flat::Strs = h_order.into_iter().map(|i| hours[i as usize].as_str()).collect();
+    let (mut edge_hours, mut edge_bits) = (Vec::new(), Vec::with_capacity(per.len()));
     for (i, &(bits, h, by_area)) in per.iter().enumerate() {
-        attrs.edge.push(bits);
+        edge_bits.push(bits);
         if h != u32::MAX {
-            attrs.edge_hours.push((i as u32, h));
+            edge_hours.push([i as u32, h_remap[h as usize]]);
             st.hours_edges += 1;
             st.hours_by_area += by_area as usize;
         }
         if bits & EA_SIDEWALK_SEPARATE != 0 {
             st.separate_edges += 1;
-            st.separate_m += g.edges[i].len_m() as f64;
+            st.separate_m += g.edge_len_m(i as u32) as f64;
         }
         st.car_only_edges += (bits & EA_CAR_ONLY != 0) as usize;
         st.favoured_edges += (bits & EA_FAVOURED != 0) as usize;
     }
+    let mut attrs = WalkAttrs { graph: graph_fingerprint(g), edge: edge_bits.into(), node: vec![0; g.nodes.len()].into(), hours, edge_hours: edge_hours.into(), kerb: kerb.into() };
     // crossing=no: the graph's nodes at those coordinates (a graph node sits on its OSM node)
-    let no: FxHashSet<(i32, i32)> = no_cross.into_iter().flatten().map(|p| (p.lat, p.lon)).collect();
+    let mut no: Vec<(i32, i32)> = no_cross.into_iter().flatten().collect();
+    no.sort_unstable();
+    no.dedup();
     for (n, p) in g.nodes.iter().enumerate() {
-        if no.contains(&(p.lat, p.lon)) {
+        if no.binary_search(&(p.lat, p.lon)).is_ok() {
             attrs.node[n] |= NA_CROSSING_NO;
             st.crossing_no_nodes += 1;
         }

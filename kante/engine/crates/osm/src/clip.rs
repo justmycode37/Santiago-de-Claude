@@ -678,6 +678,7 @@ mod tests {
         assert_eq!(g2.nodes.len(), g1.nodes.len());
         assert_eq!(g2.edges.len(), g1.edges.len());
         assert_eq!(g2.edge_way, g1.edge_way);
+        assert_eq!(g2.way_ids, g1.way_ids);
         assert!(!g1.edges.is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }

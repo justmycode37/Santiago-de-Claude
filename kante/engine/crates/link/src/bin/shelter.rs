@@ -258,7 +258,7 @@ fn main() -> Result<()> {
             let stop = &tt.stops[s];
             let station = &tt.stations[stop.station as usize];
             let link = links.links.get(s);
-            let snap = link.filter(|l| l.matched != LinkMatch::None).map(|l| l.snap);
+            let snap = link.filter(|l| l.matched != LinkMatch::None).map(|l| l.snap());
             let edge = snap.map(|sn| &g.edges[sn.edge as usize]);
             let below = |e: &WalkEdge| {
                 let lv = e.level_a.max(e.level_b);

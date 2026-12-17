@@ -98,8 +98,9 @@ interface Placed<V extends LayoutVehicle> {
   cars: [LngLat, LngLat][] | null;
   /** Per carriage: in a tunnel. */
   tunnel: boolean[];
-  /** Per carriage, at its back and its front (two each), where it is in a tunnel (null: out of one); null where no
-   *  carriage is in one. For the tilted map, which draws them at the tunnel's depth (tunnel-depth.ts). */
+  /** Per carriage, at its back and its front (two each), where it is in a tunnel or on a bridge (null: on the ground);
+   *  null where no end is in one or on one. For the tilted map, which draws them at the tunnel's depth or the deck's
+   *  height (tunnel-depth.ts). */
   ends?: (TunnelSpot | null)[] | null;
 }
 
@@ -115,7 +116,7 @@ const HOLD_BRAKE = 1.2, HOLD_ACCEL = 1.2; // m/s²: how it slows down for the on
 
 /** The vehicles' layout: what is shown of each, kept from frame to frame. */
 export class VehicleLayout<V extends LayoutVehicle> {
-  /** Work out where each carriage end is in a tunnel (Placed.ends): only the tilted map draws them at its depth. */
+  /** Work out where each carriage end is in a tunnel or on a bridge (Placed.ends): only the tilted map draws them there. */
   depths = false;
   readonly shown = new Map<string, KanteShownVehicle<V>>();
   /** How far each is held back (m) and where it was (to tell how far it has gone since). */
@@ -270,7 +271,9 @@ export class VehicleLayout<V extends LayoutVehicle> {
         let at = 0;
         for (const pl of P.make.parts) { mids.push(at + pl / 2); ends.push(at, at + pl); at += pl + P.make.gap; }
         P.tunnel = KANTE_LIVE.bodyTunnels(P.s.rec, P.s.f, P.len, P.s.prev, back, mids);
-        P.ends = this.depths && P.tunnel.some(Boolean) ? KANTE_LIVE.bodyDepths(P.s.rec, P.s.f, P.len, P.s.prev, back, ends) : null;
+        // (a bridge too, and an end in a tunnel with its middle out of it: so all ends, not only where a middle is in one)
+        const spots = this.depths ? KANTE_LIVE.bodyDepths(P.s.rec, P.s.f, P.len, P.s.prev, back, ends) : null;
+        P.ends = spots && spots.some(Boolean) ? spots : null;
       }
     }
     return out.filter((P) => !P.near).map(({ i, k, v, s, make, cars, tunnel, ends }) => ({ i, k, v, s, make, cars, tunnel, ends }));

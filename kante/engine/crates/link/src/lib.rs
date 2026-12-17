@@ -103,6 +103,7 @@ pub mod register;
 #[cfg(test)]
 mod test_world;
 
+use kante_core::flat::{Arr, Strs};
 use kante_core::geo::{planar, project_on_segment, BBox, CellGrid, LatLon};
 use kante_core::*;
 use kante_walk::{SnapOptions, WalkCost, WalkRouter};
@@ -767,7 +768,7 @@ fn side_of(stop: &Stop, link: &StopLink, lines: &Lines, router: &WalkRouter, seg
 }
 
 /// `better`: the unrestricted footpaths when computing the step-free ones.
-fn footpaths(tt: &Timetable, router: &WalkRouter, links: &[StopLink], profile: &WalkProfile, max_s: f32, better: Option<&Footpaths>) -> Footpaths {
+fn footpaths(tt: &Timetable, router: &WalkRouter, links: &[FlatStopLink], profile: &WalkProfile, max_s: f32, better: Option<&Footpaths>) -> Footpaths {
     let n = tt.stops.len();
     let grid = Grid::new(tt.stops.iter().enumerate().map(|(i, s)| (i as u32, s.pos)), 300.0);
     let radius = max_s * profile.speed_mps;
@@ -788,12 +789,13 @@ fn footpaths(tt: &Timetable, router: &WalkRouter, links: &[StopLink], profile: &
             let mut out: Vec<(StopIdx, u16, u16)> = Vec::new();
             let mut reached: FxHashSet<StopIdx> = FxHashSet::default();
             let from = &links[s as usize];
+            let from_snap = from.snap();
             if from.matched != LinkMatch::None {
                 let targets: Vec<StopIdx> = near.iter().copied().filter(|&t| links[t as usize].matched != LinkMatch::None).collect();
-                let snaps: Vec<Snap> = targets.iter().map(|&t| links[t as usize].snap).collect();
-                let costs = router.one_to_many(&from.snap, &snaps, profile, max_s);
+                let snaps: Vec<Snap> = targets.iter().map(|&t| links[t as usize].snap()).collect();
+                let costs = router.one_to_many(&from_snap, &snaps, profile, max_s);
                 let mut push = |k: usize, c: WalkCost, out: &mut Vec<(StopIdx, u16, u16)>| {
-                    let var = c.var_m + from.snap.dist_m + snaps[k].dist_m;
+                    let var = c.var_m + from_snap.dist_m + snaps[k].dist_m;
                     if walk_secs(var, c.fix_s, profile.speed_mps) > max_s {
                         return false;
                     }
@@ -811,7 +813,7 @@ fn footpaths(tt: &Timetable, router: &WalkRouter, links: &[StopLink], profile: &
                 // takes, and the search is bounded by how it feels): the quickest walk, when that is in time
                 if !left.is_empty() {
                     let sub: Vec<Snap> = left.iter().map(|&k| snaps[k]).collect();
-                    for (j, r) in router.quickest_many(&[(from.snap, 0.0, 0.0)], &sub, profile, max_s).into_iter().enumerate() {
+                    for (j, r) in router.quickest_many(&[(from_snap, 0.0, 0.0)], &sub, profile, max_s).into_iter().enumerate() {
                         if let Some((_, c)) = r {
                             push(left[j], c, &mut out);
                         }
@@ -829,10 +831,10 @@ fn footpaths(tt: &Timetable, router: &WalkRouter, links: &[StopLink], profile: &
                     .filter(|&t| !reached.contains(&t) && links[t as usize].matched != LinkMatch::None && tt.stops[t as usize].station == stop.station && tt.stops[t as usize].pos.dist_m(&stop.pos) <= 450.0)
                     .collect();
                 if !far.is_empty() {
-                    let snaps: Vec<Snap> = far.iter().map(|&t| links[t as usize].snap).collect();
-                    for (j, r) in router.quickest_many(&[(from.snap, 0.0, 0.0)], &snaps, profile, 3.0 * max_s).into_iter().enumerate() {
+                    let snaps: Vec<Snap> = far.iter().map(|&t| links[t as usize].snap()).collect();
+                    for (j, r) in router.quickest_many(&[(from_snap, 0.0, 0.0)], &snaps, profile, 3.0 * max_s).into_iter().enumerate() {
                         if let Some((_, c)) = r {
-                            long.insert(far[j], (c.var_m + from.snap.dist_m + snaps[j].dist_m, c.fix_s));
+                            long.insert(far[j], (c.var_m + from_snap.dist_m + snaps[j].dist_m, c.fix_s));
                         }
                     }
                 }
@@ -870,20 +872,20 @@ fn footpaths(tt: &Timetable, router: &WalkRouter, links: &[StopLink], profile: &
             out
         })
         .collect();
-    let mut fp = Footpaths { off: Vec::with_capacity(n + 1).into(), ..Default::default() };
+    let total: usize = rows.iter().map(Vec::len).sum();
+    let mut off = Vec::with_capacity(n + 1);
+    let mut edges = Vec::with_capacity(total);
     for row in rows {
-        fp.off.push(fp.to.len() as u32);
-        for (t, v, f) in row {
-            fp.to.push(t);
-            fp.var_m.push(v);
-            fp.fix_s.push(f);
+        off.push(edges.len() as u32);
+        for (to, var_m, fix_s) in row {
+            edges.push(FootpathEdge { to, var_m, fix_s });
         }
     }
-    fp.off.push(fp.to.len() as u32);
-    fp
+    off.push(edges.len() as u32);
+    Footpaths { off: off.into(), edges: edges.into(), derived: Default::default() }
 }
 
-pub fn link(tt: &Timetable, router: &WalkRouter, extract: &OsmExtract, opts: &LinkOptions) -> LinkData {
+fn compute_stop_links(tt: &Timetable, router: &WalkRouter, extract: &OsmExtract) -> (Arr<FlatStopLink>, Strs) {
     let graph = router.graph();
     // Only link stops inside the area the graph covers (plus a margin).
     let mut area = BBox::empty();
@@ -909,10 +911,41 @@ pub fn link(tt: &Timetable, router: &WalkRouter, extract: &OsmExtract, opts: &Li
             l
         })
         .collect();
+    LinkData::pack_links(&links)
+}
 
-    let normal = footpaths(tt, router, &links, &WalkProfile::normal(DEFAULT_SPEED_MPS), opts.max_transfer_s, None);
-    let step_free = footpaths(tt, router, &links, &WalkProfile::step_free(DEFAULT_SPEED_MPS), opts.max_transfer_s, Some(&normal));
-    LinkData { links, normal, step_free, graph: graph_fingerprint(router.graph()), timetable: tt.stops_fingerprint(), slopes: slopes_fingerprint(&router.graph().slopes) }
+fn assemble_link_data(tt: &Timetable, router: &WalkRouter, flat_links: Arr<FlatStopLink>, side_strings: Strs, opts: &LinkOptions) -> LinkData {
+    let graph = router.graph();
+    let normal = footpaths(tt, router, &flat_links, &WalkProfile::normal(DEFAULT_SPEED_MPS), opts.max_transfer_s, None);
+    let step_free = footpaths(tt, router, &flat_links, &WalkProfile::step_free(DEFAULT_SPEED_MPS), opts.max_transfer_s, Some(&normal));
+    let few = Footpaths::merge_few(&normal, &step_free);
+    let mut walk_bbox = BBox::empty();
+    for p in graph.nodes.iter().step_by(64) {
+        walk_bbox.extend(p);
+    }
+    LinkData {
+        links: flat_links,
+        side_strings,
+        normal,
+        step_free,
+        few,
+        graph: graph_fingerprint(graph),
+        timetable: tt.stops_fingerprint(),
+        slopes: slopes_fingerprint(&graph.slopes),
+        walk_bbox,
+    }
+}
+
+pub fn link(tt: &Timetable, router: &WalkRouter, extract: &OsmExtract, opts: &LinkOptions) -> LinkData {
+    let (flat_links, side_strings) = compute_stop_links(tt, router, extract);
+    assemble_link_data(tt, router, flat_links, side_strings, opts)
+}
+
+/// [`link`] taking `extract` by value so it is dropped before footpath routing begins.
+pub fn link_from(tt: &Timetable, router: &WalkRouter, extract: OsmExtract, opts: &LinkOptions) -> LinkData {
+    let (flat_links, side_strings) = compute_stop_links(tt, router, &extract);
+    drop(extract);
+    assemble_link_data(tt, router, flat_links, side_strings, opts)
 }
 
 /// Human-readable summary of how well the linking went, for the build log.
@@ -928,11 +961,11 @@ pub fn report(tt: &Timetable, data: &LinkData) -> String {
     // per mode: [sloid, label, nearest, unlinked, far, with side]
     let mut modes: Vec<(Mode, [usize; 6])> = Mode::ALL.iter().map(|m| (*m, [0; 6])).collect();
     let mut none_mode = [0usize; 6];
-    for (stop, l) in tt.stops.iter().zip(&data.links) {
+    for (stop, l) in tt.stops.iter().zip(data.links.iter()) {
         by[l.matched as usize] += 1;
-        let is_far = l.matched != LinkMatch::None && l.snap.dist_m > 25.0;
+        let is_far = l.matched != LinkMatch::None && l.snap_dist_m > 25.0;
         far += is_far as usize;
-        side += (l.side.side <= 7) as usize;
+        side += (l.side_side <= 7) as usize;
         // A stop counts under its first mode (rail before tram before bus …).
         let row = match modes.iter_mut().find(|(m, _)| stop.modes & m.bit() != 0) {
             Some((_, row)) => row,
@@ -946,7 +979,7 @@ pub fn report(tt: &Timetable, data: &LinkData) -> String {
         };
         row[col] += 1;
         row[4] += is_far as usize;
-        row[5] += (l.side.side <= 7) as usize;
+        row[5] += (l.side_side <= 7) as usize;
     }
     let mut out = format!(
         "{} stops: {} by sloid, {} by label, {} by nearest edge, {} unlinked; {} snapped more than 25 m away; {} with a side of road; footpaths {} normal / {} step-free",
@@ -975,8 +1008,8 @@ pub fn report(tt: &Timetable, data: &LinkData) -> String {
             let (stop, l) = (&tt.stops[s as usize], &data.links[s as usize]);
             if l.matched == LinkMatch::None {
                 lines.push(format!("{} [{}]: unlinked", st.name, stop.label));
-            } else if l.snap.dist_m > 25.0 {
-                lines.push(format!("{} [{}]: {:.0} m ({:?})", st.name, stop.label, l.snap.dist_m, l.matched));
+            } else if l.snap_dist_m > 25.0 {
+                lines.push(format!("{} [{}]: {:.0} m ({:?})", st.name, stop.label, l.snap_dist_m, l.matched));
             }
         }
     }
@@ -1022,9 +1055,14 @@ mod tests {
             let off = self.g.geom.len() as u32;
             let (pa, pb) = (self.g.nodes[a as usize], self.g.nodes[b as usize]);
             self.g.geom.extend([pa, pb]);
-            self.g.edges.push(WalkEdge { a, b, geom_off: off, geom_len: 2, kind, level_a: level, level_b: level, steps: 0, flags: 0, len_dm: (pa.dist_m(&pb) * 10.0).round() as u32, name: 0 });
-            self.g.edge_way.push(self.g.edges.len() as i64);
-            self.g.edges.len() as u32 - 1
+            let (len_dm, overflow) = WalkEdge::pack_len_dm((pa.dist_m(&pb) * 10.0).round() as u32);
+            let e = self.g.edges.len() as u32;
+            if let Some(dm) = overflow {
+                self.g.long_edge_len_dm.push([e, dm]);
+            }
+            self.g.edges.push(WalkEdge { a, b, geom_off: off, name: 0, flags: 0, len_dm, kind, level_a: level, level_b: level, steps: 0 });
+            self.g.edge_way.push(e + 1);
+            e
         }
         /// A straight way of `n` edges from (x0, y) to (x1, y); returns its edges.
         fn way(&mut self, x0: f32, x1: f32, y: f32, n: usize, kind: EdgeKind, level: Level2) -> Vec<u32> {
@@ -1129,22 +1167,22 @@ mod tests {
         let north = w.stop(210.0, 4.0, "", Mode::Bus);
         let centre = w.stop(120.0, 0.3, "", Mode::Bus);
         let (data, g) = w.link();
-        let kind = |i: usize| g.edges[data.links[i].snap.edge as usize].kind;
+        let kind = |i: usize| g.edges[data.links[i].snap_edge as usize].kind;
         // The south stop stays on its road: not across it, not on the path.
         assert_eq!(kind(south), EdgeKind::RoadBusy);
-        assert!((data.links[south].snap.dist_m - 4.0).abs() < 0.3);
-        assert_eq!((data.links[south].side.side, data.links[south].side.street.as_str(), data.links[south].side.ref_kind), (4, "Hauptstrasse", 0));
+        assert!((data.links[south].snap_dist_m - 4.0).abs() < 0.3);
+        assert_eq!((data.links[south].side_side, data.side_street(&data.links[south]), data.links[south].side_ref_kind), (4, "Hauptstrasse", 0));
         assert_eq!(kind(north), EdgeKind::Sidewalk);
-        assert_eq!((data.links[north].side.side, data.links[north].side.street.as_str()), (0, "Hauptstrasse"));
+        assert_eq!((data.links[north].side_side, data.side_street(&data.links[north])), (0, "Hauptstrasse"));
         // On the centre line: stands on the pavement, but claims no side.
         assert_eq!(kind(centre), EdgeKind::Sidewalk);
-        assert_eq!((data.links[centre].side.side, data.links[centre].side.street.as_str()), (255, "Hauptstrasse"));
+        assert_eq!((data.links[centre].side_side, data.side_street(&data.links[centre])), (255, "Hauptstrasse"));
         // All three reach each other, there and back alike.
         for a in 0..3u32 {
             for b in 0..3u32 {
                 if a != b {
                     assert_eq!(data.normal.get(a, b), data.normal.get(b, a));
-                    assert!(data.normal.get(a, b).is_some() && data.step_free.get(a, b).is_some());
+                    assert!(data.normal.get(a, b).is_some() && data.step_free.get(a, b).is_some() && data.few.get(a, b).is_some());
                 }
             }
         }
@@ -1176,7 +1214,7 @@ mod tests {
         let t0 = w.stop(180.0, -1.0, "", Mode::Rail);
         let bus = w.stop(60.0, -11.0, "", Mode::Bus);
         let (data, g) = w.link();
-        let edge = |i: usize| data.links[i].snap.edge;
+        let edge = |i: usize| data.links[i].snap_edge;
         assert!(p1.contains(&edge(t1)) && data.links[t1].matched == LinkMatch::Label);
         assert!(p2.contains(&edge(t2)) && data.links[t2].matched == LinkMatch::Label);
         // Never the underpass 0.5 m beside the platform line.
@@ -1185,9 +1223,9 @@ mod tests {
         // The bus stop waits on the pavement, not on the railway platform 5 m away.
         assert!(street.contains(&edge(bus)), "{:?}", g.edges[edge(bus) as usize].kind);
         // Side platforms: track 1 is north of the tracks, track 2 south; no street for trains.
-        assert_eq!((data.links[t1].side.side, data.links[t1].side.ref_kind, data.links[t1].side.street.as_str()), (0, 2, ""));
-        assert_eq!(data.links[t2].side.side, 4);
-        assert_eq!((data.links[bus].side.side, data.links[bus].side.street.as_str()), (0, "Bahnhofstrasse"));
+        assert_eq!((data.links[t1].side_side, data.links[t1].side_ref_kind, data.side_street(&data.links[t1])), (0, 2, ""));
+        assert_eq!(data.links[t2].side_side, 4);
+        assert_eq!((data.links[bus].side_side, data.side_street(&data.links[bus])), (0, "Bahnhofstrasse"));
     }
 
     #[test]

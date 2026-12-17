@@ -1,29 +1,29 @@
-// The extras of the tilted map (terrain.ts loads them, before the first tilt): the layer that draws the glass
-// stations, the buildings in 3D (buildings.ts), the stations, the road tunnels' icons, the journey's walk at its floors' heights, and its rides through
-// tunnels at their depth (docs/map-terrain.md).
+// The extras of the tilted map (terrain.ts loads them, before the first tilt): the buildings and bridges in 3D
+// (buildings.ts, bridge-layer.ts), the road tunnels' icons, and the layer that draws the journey's walk at its floors'
+// heights and its rides through tunnels at their depth (xray-layer.ts, docs/map-terrain.md).
 
 import * as maplibregl from 'maplibre-gl';
-import { CHECK_STYLES, map } from './map.ts';
-import { nearLines, tunnelPortals, KIND, MeshBuilder, sloped, stairTreads } from '../ghost-geometry.ts';
+import { CHECK_STYLES, map, transportSource } from './map.ts';
+import { nearLines, tunnelPortals, KIND, MeshBuilder, sloped, stairTreads } from '../xray-geometry.ts';
 import { currentTheme } from '../theme.ts';
 import { overDraped } from './terrain.ts';
-import * as ghostLayer from './ghost-layer.ts';
-import { LAYER as GHOST_LAYER, setDrawable, type Rgba } from './ghost-layer.ts';
+import * as xrayLayer from './xray-layer.ts';
+import { LAYER as XRAY_LAYER, setDrawable, type Rgba } from './xray-layer.ts';
 import { journey } from './state.ts';
 import { s3Plan } from './station-walk.ts';
 import { SETTINGS } from '../settings.ts';
 import { journeyRailParts, lineColor } from './journey-steps.ts';
 import { tunnelLine } from '../tunnel-depth.ts';
 import { TILTED } from './vehicle-3d.ts';
-import * as stationGhost from './station-ghost.ts';
 import * as buildings from './buildings.ts';
+import { startBridgeLayer } from './bridge-layer.ts';
 import { metresPerPixel } from '../geo.ts';
 
 // ---------- Where road tunnels begin and end: a tunnel icon (docs/map-terrain.md) ----------
 // From zoom 14, each portal of a road tunnel of the base map (swisstopo's `transportation` with `brunnel: tunnel`:
 // main roads, and minor roads in tunnels of 150 m or more, not the underpasses of a station; not railways nor paths)
 // gets a small tunnel icon, flat or tilted. The portals are the tunnels' free ends
-// (ghost-geometry.ts tunnelPortals), found again from the tiles the map has whenever it settles somewhere new.
+// (xray-geometry.ts tunnelPortals), found again from the tiles the map has whenever it settles somewhere new.
 
 const SOURCE = 'tunnel-portals', LAYER = 'tunnel-portals';
 const ICON_ZOOM = 14;
@@ -82,12 +82,11 @@ function ensure() {
     const id = iconId();
     if (!map.hasImage(id)) map.addImage(id, icon(id === 'tunnel-dark'), { pixelRatio: 2 });
     if (!map.getSource(SOURCE)) map.addSource(SOURCE, { type: 'geojson', data: portals });
-    // over the map's draped layers, the buildings in 3D and the glass stations (terrain.ts overDraped), under the
-    // names. All three are left out of where it goes: the other two put themselves just over the draped layers, and
-    // one left in would be the place for the others, each moving another on every 'styledata' (a frame each, never
-    // idle)
+    // over the map's draped layers, the buildings and bridges in 3D and the x-ray layer (terrain.ts overDraped), under
+    // the names. They are left out of where it goes: the others put themselves just over the draped layers, and one
+    // left in would be the place for the others, each moving another on every 'styledata' (a frame each, never idle)
     const order = map.getLayersOrder();
-    const before = overDraped(LAYER, GHOST_LAYER, buildings.LAYER);
+    const before = overDraped(LAYER, XRAY_LAYER, buildings.LAYER, 'bridges'); // (and bridge-layer.ts's)
     if (!map.getLayer(LAYER)) {
       map.addLayer({
         id: LAYER, type: 'symbol', source: SOURCE, minzoom: ICON_ZOOM,
@@ -96,16 +95,6 @@ function ensure() {
     } else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before); // (a rebuilt style)
     if (map.getLayoutProperty(LAYER, 'icon-image') !== id) map.setLayoutProperty(LAYER, 'icon-image', id);
   } catch (e) { /* the style is still on its way: its 'styledata' comes */ }
-}
-
-/** The base map's source of roads (its name differs between the normal and the satellite style). */
-function transportSource(): string | null {
-  // (by the layers, not getStyle(), which copies the whole style)
-  for (const id of map.getLayersOrder()) {
-    const l = map.getLayer(id);
-    if (l?.sourceLayer === 'transportation') return l.source;
-  }
-  return null;
 }
 
 function update() {
@@ -250,20 +239,20 @@ function buildWalk() {
     // of pieces above or under ground
     const b = new MeshBuilder(), mpp = metresPerPixel(origin[1], zoom);
     // its dark edge, all along it, then the band over it
-    b.path(pts, false, KIND.walkCasing, () => false);
+    b.path(pts, false, KIND.walkCasing);
     for (let a = 0; a < under.length;) {
       let e = a;
       while (e + 1 < under.length && under[e + 1] === under[a]) e++;
-      b.path(pts.slice(a, e + 2), false, under[a] ? KIND.walkUnder : KIND.walk, () => false);
+      b.path(pts.slice(a, e + 2), false, under[a] ? KIND.walkUnder : KIND.walk);
       a = e + 1;
     }
     // the stair's steps across the band, level, as wide as the band
     const half = bandWidth(zoom) * mpp * 0.5;
     for (const [x, y, z, ux, uy] of stairTreads(pts)) {
-      b.path([[x - uy * half, y + ux * half, z + 0.02], [x + uy * half, y - ux * half, z + 0.02]], false, KIND.walkTread, () => false);
+      b.path([[x - uy * half, y + ux * half, z + 0.02], [x + uy * half, y - ux * half, z + 0.02]], false, KIND.walkTread);
     }
     arrows(b, pts, mpp, zoom);
-    setDrawable('walk-depth:' + i, { origin, base: () => map.queryTerrainElevation(origin) ?? 0, zoomFade: () => 1, mesh: b.build() });
+    setDrawable('walk-depth:' + i, { origin, base: () => map.queryTerrainElevation(origin) ?? 0, mesh: b.build() });
   });
 }
 
@@ -285,7 +274,7 @@ function arrows(b: MeshBuilder, pts: number[][], mpp: number, zoom: number) {
         const c = Math.cos(Math.PI - 0.62 * side), s = Math.sin(Math.PI - 0.62 * side);
         return [tip[0] + (ux * c - uy * s) * arm, tip[1] + (ux * s + uy * c) * arm, tip[2]];
       });
-      b.path([arms[0], tip, arms[1]], false, KIND.walkArrow, () => false);
+      b.path([arms[0], tip, arms[1]], false, KIND.walkArrow);
       next += spacing;
     }
     d += len;
@@ -367,12 +356,12 @@ function buildRide() {
     });
     // as the walk's band in its edge (above), in the ride's colours; the other rides of the journey paler
     const b = new MeshBuilder();
-    b.path(xyz, false, KIND.walkCasing, () => false);
-    b.path(xyz, false, KIND.walkUnder, () => false);
+    b.path(xyz, false, KIND.walkCasing);
+    b.path(xyz, false, KIND.walkUnder);
     const dim = journey.overview || journey.step === s.step ? 1 : 0.45;
     // (its heights are as the terrain was when made; made again when more comes)
     setDrawable('ride-depth:' + i, {
-      origin, base: () => base, zoomFade: () => 1, mesh: b.build(),
+      origin, base: () => base, mesh: b.build(),
       tint: [[KIND.walkCasing, [edge[0], edge[1], edge[2], edge[3] * dim]], [KIND.walkUnder, [...rgb(s.color), LINE_ALPHA * dim]]],
     });
   });
@@ -390,9 +379,11 @@ function startRideDepth() {
 }
 
 export function start() {
-  ghostLayer.start();
+  xrayLayer.start();
+  // (the glass stations' meshes, kept on the device until December 2026: stations are now the buildings in 3D)
+  try { indexedDB.deleteDatabase('santiago-glass'); } catch { /* no IndexedDB: nothing kept */ }
   buildings.start();
-  stationGhost.start();
+  startBridgeLayer();
   startTunnelIcons();
   startWalkDepth();
   startRideDepth();

@@ -33,7 +33,7 @@
 //!   overtake each other *after* the boarding stop, the earlier-leaving trip
 //!   is still the one taken (the result is feasible, in rare cases not the
 //!   fastest). A trip that skips stops further on does not hide the following
-//!   trips of its pattern. `TripLive::quay` (changed boarding point) is not
+//!   trips of its pattern. `TripLive::quay_at` (changed boarding point) is not
 //!   used for routing.
 //! - **On-board start**: `window` and `access` are ignored. The first leg is
 //!   `Ride { onboard: true, from_pos: next_pos, dep: q.from, .. }` and

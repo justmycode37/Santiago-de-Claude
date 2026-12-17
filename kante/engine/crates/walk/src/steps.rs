@@ -10,7 +10,7 @@
 //! 4. Each group is worded; a turn word is added where the geometry around
 //!    the step boundary turns by more than 35°.
 
-use crate::net::{C_X, C_Y, NO_EDGE, NO_NODE};
+use crate::net::{Net, C_X, C_Y, NO_EDGE, NO_NODE};
 use crate::path::{Cat, Dir, Piece};
 use crate::{PathStep, StepKind, WalkCost};
 use kante_core::geo::{compass8, polyline};
@@ -50,6 +50,7 @@ struct Group {
 
 struct Ctx<'a> {
     g: &'a WalkGraph,
+    net: &'a Net,
     geom: &'a [LatLon],
     pieces: &'a [Piece],
     /// Distance along the path at each vertex.
@@ -159,7 +160,7 @@ impl<'a> Ctx<'a> {
         Some(d)
     }
 
-    fn way(&self, p: &Piece) -> i64 {
+    fn way(&self, p: &Piece) -> u32 {
         self.g.edge_way.get(p.edge as usize).copied().unwrap_or(0)
     }
 
@@ -185,7 +186,12 @@ impl<'a> Ctx<'a> {
         if a.end_node == NO_NODE || self.same_area(a, b) {
             return false;
         }
-        if self.g.incident(a.end_node).len() < 3 {
+        let mut deg = 0usize;
+        self.net.visit_incident_edges(a.end_node, |_| {
+            deg += 1;
+            deg >= 3
+        });
+        if deg < 3 {
             return false; // a bend, not a decision
         }
         matches!(self.turn_at(a.v1 as usize), Some(t) if t.abs() >= SPLIT_TURN_DEG)
@@ -259,7 +265,17 @@ impl<'a> Ctx<'a> {
             if node == NO_NODE {
                 return None;
             }
-            self.g.incident(node).iter().map(|&e| &self.g.edges[e as usize]).find(|ed| matches!(ed.kind, EdgeKind::Road | EdgeKind::RoadBusy) && ed.name != 0).map(|ed| &self.g.names[ed.name as usize])
+            let mut found = None;
+            self.net.visit_incident_edges(node, |e| {
+                let ed = &self.g.edges[e as usize];
+                if matches!(ed.kind, EdgeKind::Road | EdgeKind::RoadBusy) && ed.name != 0 {
+                    found = Some(&self.g.names[ed.name as usize]);
+                    true
+                } else {
+                    false
+                }
+            });
+            found
         };
         let cross: Vec<usize> = (gr.p0..gr.p1).filter(|&i| self.pieces[i].cat == Cat::Cross).collect();
         let (Some(&first), Some(&last)) = (cross.first(), cross.last()) else { return "" };
@@ -276,10 +292,10 @@ impl<'a> Ctx<'a> {
     }
 }
 
-pub(crate) fn build(g: &WalkGraph, geom: &[LatLon], levels: &[Level2], pieces: &[Piece]) -> Vec<PathStep> {
+pub(crate) fn build(g: &WalkGraph, net: &Net, geom: &[LatLon], levels: &[Level2], pieces: &[Piece]) -> Vec<PathStep> {
     let cum = polyline::cum_m(geom);
     let n = pieces.len();
-    let mut cx = Ctx { g, geom, pieces, cum, ev: vec![Ev::None; n.max(1)] };
+    let mut cx = Ctx { g, net, geom, pieces, cum, ev: vec![Ev::None; n.max(1)] };
     let zero = WalkCost { var_m: 0.0, fix_s: 0.0 };
     let last_v = geom.len() as u32 - 1;
     let mut out: Vec<PathStep> = Vec::new();

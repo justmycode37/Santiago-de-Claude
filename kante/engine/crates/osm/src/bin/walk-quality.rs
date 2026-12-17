@@ -245,7 +245,7 @@ fn chain_cum(c: &Chain) -> Vec<f64> {
 }
 
 fn way_of(g: &WalkGraph, e: u32) -> i64 {
-    g.edge_way.get(e as usize).copied().unwrap_or(0)
+    g.osm_way(e)
 }
 
 // ------------------------------------------------------------------ class 1
@@ -262,11 +262,11 @@ fn class1(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
         if loose == 0 {
             continue;
         }
-        let len: f64 = c.edges.iter().map(|&e| g.edges[e as usize].len_m() as f64).sum();
+        let len: f64 = c.edges.iter().map(|&e| g.edge_len_m(e) as f64).sum();
         if len < MIN_RUN_M {
             continue;
         }
-        let best = *c.edges.iter().max_by_key(|&&e| g.edges[e as usize].len_dm).unwrap();
+        let best = *c.edges.iter().max_by_key(|&&e| g.edge_len_dm(e)).unwrap();
         if !in_bbox(bb, edge_mid(g, best)) {
             continue;
         }
@@ -288,10 +288,10 @@ fn class1(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
     let mut best: Vec<u32> = vec![u32::MAX; n];
     for (i, e) in g.edges.iter().enumerate() {
         let r = dsu.find(e.a) as usize;
-        len[r] += e.len_m() as f64;
+        len[r] += g.edge_len_m(i as u32) as f64;
         if e.kind == EdgeKind::Sidewalk {
             sw[r] += 1;
-            if best[r] == u32::MAX || g.edges[best[r] as usize].len_dm < e.len_dm {
+            if best[r] == u32::MAX || g.edge_len_dm(best[r]) < g.edge_len_dm(i as u32) {
                 best[r] = i as u32;
             }
         }
@@ -419,7 +419,7 @@ fn class2(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
         if is_carriageway(e.kind) && e.flags & EF_HAS_SIDEWALK != 0 && in_bbox(bb, edge_mid(g, i as u32)) {
             let r = a.road(i as u32).min(6) as usize;
             rep.tagged_sidewalk[r].0 += 1;
-            rep.tagged_sidewalk[r].1 += e.len_m() as f64;
+            rep.tagged_sidewalk[r].1 += g.edge_len_m(i as u32) as f64;
         }
     }
     let in_set: Vec<bool> = g
@@ -529,11 +529,11 @@ fn class3(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
                     continue;
                 }
                 let es = &c.edges[i..j];
-                let total: f64 = es.iter().map(|&e| g.edges[e as usize].len_m() as f64).sum();
+                let total: f64 = es.iter().map(|&e| g.edge_len_m(e) as f64).sum();
                 let with: f64 = es
                     .iter()
                     .filter(|&&e| g.edges[e as usize].flags & EF_HAS_SIDEWALK != 0 || g.attrs.edge(e) & EA_SIDEWALK_SEPARATE != 0)
-                    .map(|&e| g.edges[e as usize].len_m() as f64)
+                    .map(|&e| g.edge_len_m(e) as f64)
                     .sum();
                 if with * 2.0 < total {
                     continue;
@@ -672,12 +672,17 @@ mod tests {
         let pos: Vec<LatLon> = nodes.iter().map(|&(x, y)| LatLon::from_xy(x, y)).collect();
         let mut geom = Vec::new();
         let mut edges = Vec::new();
+        let mut long_edge_len_dm = Vec::new();
         for &(a, b, kind, flags, name, _) in es {
             let off = geom.len() as u32;
             geom.push(pos[a as usize]);
             geom.push(pos[b as usize]);
             let len = pos[a as usize].dist_m(&pos[b as usize]);
-            edges.push(WalkEdge { a, b, geom_off: off, geom_len: 2, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0, flags, len_dm: (len * 10.0) as u32, name });
+            let (len_dm, ov) = WalkEdge::pack_len_dm((len * 10.0) as u32);
+            if let Some(dm) = ov {
+                long_edge_len_dm.push([edges.len() as u32, dm]);
+            }
+            edges.push(WalkEdge { a, b, geom_off: off, name, flags, len_dm, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 });
         }
         let csr = Csr::new(nodes.len(), &edges);
         let mut g = WalkGraph {
@@ -685,13 +690,14 @@ mod tests {
             nodes: pos.into(),
             adj_off: csr.off.into(),
             adj: csr.adj.into(),
-            edge_way: (0..edges.len() as i64).map(|i| 100 + i).collect(),
+            long_edge_len_dm: long_edge_len_dm.into(),
+            edge_way: (0..edges.len() as u32).map(|i| 100 + i).collect(),
             edges: edges.into(),
             geom: geom.into(),
             names: ["", "Teststrasse"].into_iter().collect(),
             ..Default::default()
         };
-        g.attrs = WalkAttrs { graph: 0, edge: es.iter().map(|e| e.5).collect(), node: vec![0; nodes.len()].into(), hours: vec![], edge_hours: vec![], kerb: Default::default() };
+        g.attrs = WalkAttrs { graph: 0, edge: es.iter().map(|e| e.5).collect(), node: vec![0; nodes.len()].into(), hours: Default::default(), edge_hours: Default::default(), kerb: Default::default() };
         g
     }
 

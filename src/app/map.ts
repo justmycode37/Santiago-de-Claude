@@ -83,3 +83,12 @@ export function dropPadding() {
   // (the place now in the middle of the whole map becomes its centre: nothing moves)
   map.jumpTo({ center: map.unproject([c.clientWidth / 2, c.clientHeight / 2]), padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 }
+/** The base map's source of roads (its name differs between the normal and the satellite style). */
+export function transportSource(): string | null {
+  // (by the layers, not getStyle(), which copies the whole style)
+  for (const id of map.getLayersOrder()) {
+    const l = map.getLayer(id);
+    if (l?.sourceLayer === 'transportation') return l.source;
+  }
+  return null;
+}

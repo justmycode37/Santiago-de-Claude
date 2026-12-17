@@ -158,7 +158,7 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
                 // (seated through a continuation's first stop)
                 for i in from_pos as usize + !(onboard || stay_seated) as usize..=to_pos as usize {
                     let s = stops[i];
-                    if live.is_some_and(|l| l.skipped.get(i).copied().unwrap_or(false)) {
+                    if live.is_some_and(|l| l.is_stop_skipped(i)) {
                         continue;
                     }
                     while q.via.get(vi).is_some_and(|v| v.stay == 0 && v.stops.contains(&s)) && !(i == to_pos as usize && to_place(vi)) {
@@ -1658,7 +1658,8 @@ fn via_passed_seated_by_the_vehicle_that_stops_there() {
     // the later one skips V, with a stale time there before the earlier one's
     live.delay(QD, w.t(late), 5, 5, 0).skip(QD, w.t(late), 5, 3);
     let l = live.map.get_mut(&(QD, w.t(late))).unwrap();
-    (l.arr_delay[3], l.dep_delay[3]) = (-1200, -1200);
+    l.set_arr_delay(3, -1200);
+    l.set_dep_delay(3, -1200);
     let (acc_, egr_, vs) = ([(o, 0)], [(z, 0)], [u, v]);
     let via = [Via { stops: &vs, stay: 0, ..Default::default() }];
     let js = w.plan(&Query { via: &via, live: Some(&live), ..query(hm(7, 20), &acc_, &egr_, &w.none) });
@@ -2593,17 +2594,22 @@ fn random_live(rng: &mut Rng, tt: &Timetable, dates: &[Date]) -> TestLive {
                 }
                 4 | 5 => {
                     // Different at every position, sometimes catching up.
-                    let l = live.map.entry((date, t)).or_default();
+                    let l = live.map.entry((date, t)).or_insert_with(|| TripLive::with_stops(n));
+                    l.resize_stops(n);
                     // Runs take at least 2 min: catching up by 2 min a stop keeps times in order.
                     let mut d = rng.range(-EARLY_SLACK / 60, 10) * 60;
-                    for _ in 0..n {
-                        l.arr_delay.push(d);
-                        l.dep_delay.push(d + rng.range(0, 1) * 60);
+                    for i in 0..n {
+                        l.set_arr_delay(i, d);
+                        l.set_dep_delay(i, d + rng.range(0, 1) * 60);
                         d = (d + rng.range(-2, 4) * 60).max(-EARLY_SLACK);
                     }
                     l.observed_pos = -1;
                     if rng.below(3) == 0 {
-                        l.skipped = (0..n).map(|_| rng.below(4) == 0).collect();
+                        for i in 0..n {
+                            if rng.below(4) == 0 {
+                                l.set_skipped(i, true);
+                            }
+                        }
                     }
                 }
                 _ => {}

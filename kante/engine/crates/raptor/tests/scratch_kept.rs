@@ -38,29 +38,28 @@ fn via_searches_keep_no_more_than_plain_ones() {
         assert!(!js.is_empty());
     };
 
-    let base = heap();
     plan(&[]);
     let plain = heap();
     assert!(plain > 0, "the counting allocator is not in use");
-    // one set of labels: 313 bytes per stop
-    let layer = 10_005 * 313;
+    // (lists that grow, and the distance search's pages, which all searches share)
+    let slack = 256 << 10;
     reset_peak();
     plan(&three);
-    // the 3-via search's four sets take the idle plain set's room: three more at most, not four
+    // the 3-via search's own working memory: the windows of its maps (5 bytes per layer stop) and its slots
     let peak = heap_peak();
     plan(&one);
     plan(&[]);
     let mixed = heap();
     eprintln!(
-        "kept after a plain search {:.1} MB; after plain, 3-via, 1-via, plain {:.1} MB; at most {:.1} MB during the 3-via search",
+        "kept after a plain search {:.2} MB; after plain, 3-via, 1-via, plain {:.2} MB; at most {:.2} MB during the 3-via search",
         plain as f64 / 1e6,
         mixed as f64 / 1e6,
         peak as f64 / 1e6
     );
-    assert!(peak < plain + 3 * layer + layer / 4, "the 3-via search held {} bytes more", peak - plain);
-    assert!(mixed < plain + layer / 4, "via searches kept {} bytes more", mixed as isize - plain as isize);
+    assert!(peak < plain + 4 * 10_005 * 5 + (1 << 20), "the 3-via search held {} bytes more", peak - plain);
+    assert!(mixed < plain + slack, "via searches kept {} bytes more", mixed as isize - plain as isize);
 
-    // Several plain sets kept idle (plain searches at once): the 3-via search's four sets take the room of as many.
+    // Several plain sets kept idle (plain searches at once): a 3-via search leaves them as they are.
     // Each search waits for the others once it holds its set (the engine reads `max_delay` then), so four are made.
     struct Hold<'a>(&'a std::sync::Barrier);
     impl LiveView for Hold<'_> {
@@ -80,11 +79,8 @@ fn via_searches_keep_no_more_than_plain_ones() {
         }
     });
     let warm = heap();
-    let k = ((warm as f64 - base as f64) / layer as f64).round() as usize;
-    assert_eq!(k, 4, "plain searches at once kept {k} sets");
-    reset_peak();
     plan(&three);
-    let peak = heap_peak();
-    eprintln!("{k} plain sets kept: {:.1} MB; at most {:.1} MB during a 3-via search", warm as f64 / 1e6, peak as f64 / 1e6);
-    assert!(peak < warm + layer / 4, "the 3-via search held {} bytes more", peak - warm);
+    let after = heap();
+    eprintln!("plain sets kept: {:.2} MB; after a 3-via search {:.2} MB", warm as f64 / 1e6, after as f64 / 1e6);
+    assert!(after < warm + slack, "the 3-via search kept {} bytes more", after as isize - warm as isize);
 }

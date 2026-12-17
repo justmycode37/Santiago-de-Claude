@@ -29,23 +29,23 @@ fn main() -> anyhow::Result<()> {
                 let stop = &tt.stops[s as usize];
                 let l = &data.links[s as usize];
                 let g = router.graph();
-                let (kind, way) = if l.matched != LinkMatch::None { (format!("{:?}", g.edges[l.snap.edge as usize].kind), g.edge_way[l.snap.edge as usize]) } else { ("-".into(), 0) };
+                let (kind, way) = if l.matched != LinkMatch::None { (format!("{:?}", g.edges[l.snap_edge as usize].kind), g.osm_way(l.snap_edge)) } else { ("-".into(), 0) };
                 println!(
                     "  {:>4}{:<5} {:?} {:<8} snap {:>5.1} m on {:<10} way {:<11} level {:<4} osm {}/{} side {} of '{}' ({:.0} m, kind {}) fp {}/{}",
                     stop.label,
                     stop.sectors,
                     stop.precision,
                     format!("{:?}", l.matched),
-                    l.snap.dist_m,
+                    l.snap_dist_m,
                     kind,
                     way,
                     if l.level == LEVEL_NONE { "-".to_string() } else { format!("{}", l.level as f32 / 2.0) },
                     l.osm_type,
                     l.osm_id,
-                    sides.get(l.side.side as usize).unwrap_or(&"?"),
-                    l.side.street,
-                    l.side.dist_m,
-                    l.side.ref_kind,
+                    sides.get(l.side_side as usize).unwrap_or(&"?"),
+                    data.side_street(l),
+                    l.side_dist_m,
+                    l.side_ref_kind,
                     data.normal.from(s).count(),
                     data.step_free.from(s).count(),
                 );
