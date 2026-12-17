@@ -44,7 +44,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,11 +88,9 @@ import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.R
-import app.omniroute.santiago.community.CommunityLayers
 import app.omniroute.santiago.community.GlyphIcon
 import app.omniroute.santiago.community.PlaceCatalog
-import app.omniroute.santiago.community.communityLayers
-import app.omniroute.santiago.community.setCommunityLayer
+import app.omniroute.santiago.community.rememberCommunityLayers
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -1058,10 +1055,7 @@ internal fun MapTopicsPopover(
     val station3dEnabled = addons["station-3d"] == true
     val overlayLabel = chromeOverlayLabel(eventsEnabled, placesEnabled)
 
-    var layersRevision by remember { mutableIntStateOf(0) }
-    val layers = remember(layersRevision, settings.overlays, eventsEnabled, placesEnabled) {
-        runCatching { communityLayers(context) }.getOrDefault(CommunityLayers.FIRST)
-    }
+    val layers = rememberCommunityLayers(context)
 
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val maxPopoverHeight = minOf(430.dp, screenHeight * 0.55f)
@@ -1252,13 +1246,7 @@ internal fun MapTopicsPopover(
                         val checked = group.key in layers.on
                         val title = if (group.key == "events") tr("Events on the map") else tr(group.label)
                         val rowKey = "layer-${group.key}"
-                        val toggleLayer: () -> Unit = {
-                            runCatching {
-                                setCommunityLayer(context, group.key, !checked)
-                                settings.captureCommunitySettings(context)
-                            }
-                            layersRevision++
-                        }
+                        val toggleLayer: () -> Unit = { settings.toggleCommunityLayer(context, group.key) }
                         val (fillArgb, inkArgb) = PlaceCatalog.colors[group.color] ?: (0xFF344D77L to 0xFFFFFFFFL)
                         val glyph = PlaceCatalog.glyphs[group.glyph].orEmpty()
                         TopicSwitchRow(

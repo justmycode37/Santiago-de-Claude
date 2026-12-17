@@ -42,11 +42,17 @@ import androidx.compose.ui.test.performTextInput
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
+import app.omniroute.santiago.community.CommunityEngine
+import app.omniroute.santiago.community.CommunitySettings
+import app.omniroute.santiago.community.PrefsValues
+import app.omniroute.santiago.community.communityGroupKeys
+import app.omniroute.santiago.community.communityLayersFlow
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.storage.addonNames
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,6 +89,7 @@ class SantiagoStyleAndSettingsTest {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", 0).edit().clear().commit()
+        activity.getSharedPreferences(PrefsValues.FILE, 0).edit().clear().commit()
         model = Planner(activity.application)
         model.ready = true
         model.settings.completeIntro()
@@ -319,5 +326,58 @@ class SantiagoStyleAndSettingsTest {
         assertTrue(observedReduced)
         assertFalse(SantiagoMotion.springTween<Float>(300, reducedMotion = true) is TweenSpec)
         reducedHost.pause().stop().destroy()
+    }
+
+    @Test
+    fun addonsScreenRapidLayerTogglesSurviveFastBackAndReEntry() = runBlocking {
+        val activity = host.get()
+        ui.runOnIdle {
+            model.settings.addon("places", true)
+            model.settings.addon("events", true)
+            model.settings.applyCommunitySettings(activity)
+            model.push(Panel.Addons)
+        }
+        val addonsList = ui.onNodeWithTag("addons-list")
+        addonsList.performScrollToNode(hasText("Map layers"))
+        ui.onNodeWithText("Map layers").performClick()
+
+        // Rapid toggle sequence across Places and Events followed by immediate Back navigation.
+        addonsList.performScrollToNode(hasText("Toilets"))
+        ui.onNodeWithText("Toilets").performScrollTo().performClick()
+        ui.onNodeWithText("Toilets").performClick()
+        ui.onNodeWithText("Toilets").performClick()
+        addonsList.performScrollToNode(hasText("Drinking water"))
+        ui.onNodeWithText("Drinking water").performScrollTo().performClick()
+        addonsList.performScrollToNode(hasText("Health & emergency"))
+        ui.onNodeWithText("Health & emergency").performScrollTo().performClick()
+        addonsList.performScrollToNode(hasText("Events on the map"))
+        ui.onNodeWithText("Events on the map").performScrollTo().performClick()
+        ui.runOnIdle { model.back() }
+        ui.waitForIdle()
+
+        assertEquals(setOf("health"), communityLayersFlow(activity).value.on)
+        val hiddenJson = model.storage.json("app-settings").getJSONArray("mapHidden")
+        val hiddenSet = (0 until hiddenJson.length()).mapTo(mutableSetOf()) { hiddenJson.optString(it) }
+        assertEquals((communityGroupKeys() - setOf("health")).toSet(), hiddenSet)
+
+        // Re-enter AddonsScreen: switches and count match immediately without reverting or losing writes.
+        ui.runOnIdle { model.push(Panel.Addons) }
+        ui.waitForIdle()
+        val reenteredList = ui.onNodeWithTag("addons-list")
+        reenteredList.performScrollToNode(hasText("Map layers"))
+        ui.onNodeWithText("1 / 19").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Map layers").performScrollTo().performClick()
+
+        reenteredList.performScrollToNode(hasText("Events on the map"))
+        ui.onNodeWithText("Events on the map").performScrollTo().assertIsOff()
+        reenteredList.performScrollToNode(hasText("Toilets"))
+        ui.onNodeWithText("Toilets").performScrollTo().assertIsOff()
+        reenteredList.performScrollToNode(hasText("Drinking water"))
+        ui.onNodeWithText("Drinking water").performScrollTo().assertIsOff()
+        reenteredList.performScrollToNode(hasText("Health & emergency"))
+        ui.onNodeWithText("Health & emergency").performScrollTo().assertIsOn()
+
+        CommunityEngine.of(activity).settings.awaitPersisted()
+        assertEquals(setOf("health"), CommunitySettings(PrefsValues(activity)).layers().on)
     }
 }

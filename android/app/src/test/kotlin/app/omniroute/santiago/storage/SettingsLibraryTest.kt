@@ -2,6 +2,12 @@ package app.omniroute.santiago.storage
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.community.CommunityEngine
+import app.omniroute.santiago.community.CommunitySettings
+import app.omniroute.santiago.community.EventFilters
+import app.omniroute.santiago.community.PrefsValues
+import app.omniroute.santiago.community.communityGroupKeys
+import app.omniroute.santiago.community.communityLayersFlow
 import app.omniroute.santiago.hiking.FileHikeStore
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsStore
@@ -137,5 +143,53 @@ class SettingsLibraryTest {
         assertEquals("fr", db["app-language"])
         // The Classic value was only read, never cleared, so a later visit retries it.
         assertTrue(FileHikeStore(app).load().isEmpty())
+    }
+
+    @Test fun communityLayersSyncClassicMapHiddenAndSurviveBroadFilterUpdates() = runBlocking {
+        app.getSharedPreferences(PrefsValues.FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        val community = CommunityEngine.of(app).settings
+        community.setFilters(EventFilters(kinds = setOf("sport"), languageCourses = true))
+        community.awaitPersisted()
+
+        val db = WebStorage(app)
+        val initialHidden = communityGroupKeys() - setOf("events", "health")
+        db["app-settings"] = Preferences(lowVision = true).encode()
+            .put("mapHidden", org.json.JSONArray(initialHidden)).toString()
+
+        val settings = Settings(db, app).apply {
+            load()
+            applyCommunitySettings(app)
+        }
+        community.awaitPersisted()
+        assertEquals(setOf("events", "health"), communityLayersFlow(app).value.on)
+        assertEquals(
+            EventFilters(lowVision = true, kinds = setOf("sport"), languageCourses = true),
+            community.filters(),
+        )
+
+        // Rapid layer toggles update both observable state and Classic mapHidden in order.
+        settings.toggleCommunityLayer(app, "toilets")
+        settings.toggleCommunityLayer(app, "water")
+        settings.toggleCommunityLayer(app, "toilets")
+        settings.toggleCommunityLayer(app, "health")
+        assertEquals(setOf("events", "water"), communityLayersFlow(app).value.on)
+
+        // Updating Classic-shared broad event filters must not clobber layer toggles.
+        settings.update(settings.prefs.copy(newcomer = true, freeFood = true))
+        assertEquals(setOf("events", "water"), communityLayersFlow(app).value.on)
+
+        val storedHidden = db.json("app-settings").getJSONArray("mapHidden")
+        val hiddenSet = (0 until storedHidden.length()).mapTo(mutableSetOf()) { storedHidden.optString(it) }
+        assertEquals((communityGroupKeys() - setOf("events", "water")).toSet(), hiddenSet)
+
+        community.awaitPersisted()
+        assertEquals(setOf("events", "water"), CommunitySettings(PrefsValues(app)).layers().on)
+        assertEquals(
+            EventFilters(
+                newcomer = true, lowVision = true, freeFood = true,
+                kinds = setOf("sport"), languageCourses = true,
+            ),
+            CommunitySettings(PrefsValues(app)).filters(),
+        )
     }
 }

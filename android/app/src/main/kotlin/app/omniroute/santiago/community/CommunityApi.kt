@@ -1,12 +1,18 @@
 package app.omniroute.santiago.community
 
 import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 
 /**
@@ -60,14 +66,18 @@ internal class CommunityEngine(
     companion object {
         const val EVENTS_FILE = "community/events.json"
 
-        @Volatile private var shared: CommunityEngine? = null
+        private class SharedEngine(val app: Context, val engine: CommunityEngine)
+        @Volatile private var shared: SharedEngine? = null
 
-        fun of(context: Context): CommunityEngine = shared ?: synchronized(this) {
+        fun of(context: Context): CommunityEngine {
             val app = context.applicationContext // (the engine outlives any one screen)
-            shared ?: CommunityEngine(
-                AssetSource { path -> app.assets.open(path) },
-                CommunitySettings(PrefsValues(app)),
-            ).also { shared = it }
+            shared?.takeIf { it.app === app }?.let { return it.engine }
+            return synchronized(this) {
+                shared?.takeIf { it.app === app }?.engine ?: CommunityEngine(
+                    AssetSource { path -> app.assets.open(path) },
+                    CommunitySettings(PrefsValues(app)).also { it.prewarm() },
+                ).also { shared = SharedEngine(app, it) }
+            }
         }
     }
 }
@@ -98,10 +108,31 @@ suspend fun searchCommunity(context: Context, query: String, center: Coord, limi
 /** The map groups switched on, saved on the device (its own preferences file, "community_layers"). */
 fun communityLayers(context: Context): CommunityLayers = CommunityEngine.of(context).settings.layers()
 
+/** Single observable state flow of enabled community map groups for the application. */
+fun communityLayersFlow(context: Context): StateFlow<CommunityLayers> =
+    CommunityEngine.of(context).settings.also { it.prewarm() }.layersFlow
+
+/**
+ * Inexpensive single observable source of community map groups for Compose surfaces
+ * (`CommunitySheet`, `MapTopicsPopover`, `AddonsScreen`, `MapWorkspace`).
+ * Reads in-memory state immediately with no repeated preference parsing or disk waits in composition.
+ */
+@Composable
+fun rememberCommunityLayers(context: Context = LocalContext.current): CommunityLayers {
+    val app = context.applicationContext
+    val settings = remember(app) { CommunityEngine.of(app).settings.also { it.prewarm() } }
+    val layers by settings.layersFlow.collectAsState(Dispatchers.Main.immediate)
+    return layers
+}
+
+/** Replaces the enabled community map groups immediately in memory and persists in order. */
+fun setCommunityLayers(context: Context, layers: CommunityLayers) {
+    CommunityEngine.of(context).settings.setLayers(layers)
+}
+
 /** Switches a map group on or off ("events", "toilets", "water", "health"… see [communityGroupKeys]). */
 fun setCommunityLayer(context: Context, key: String, on: Boolean) {
-    val settings = CommunityEngine.of(context).settings
-    settings.setLayers(settings.layers().with(key, on))
+    CommunityEngine.of(context).settings.updateLayers { it.with(key, on) }
 }
 
 /** The keys of the groups the sheet can switch, "events" first. */

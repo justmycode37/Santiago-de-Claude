@@ -48,7 +48,7 @@ import app.omniroute.santiago.community.isCommunityPin
 import app.omniroute.santiago.compat.ClassicHandoff
 import app.omniroute.santiago.compat.ClassicTarget
 import app.omniroute.santiago.storage.addonNames
-import app.omniroute.santiago.community.communityLayers
+import app.omniroute.santiago.community.rememberCommunityLayers
 import app.omniroute.santiago.community.communityPins
 import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
@@ -512,17 +512,25 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         }
     }
     val eventWords = if (overlays && addons["events"] == true) currentTranslationSnapshot().words else emptyMap()
-    LaunchedEffect(mapBounds, community, addons, sports, hiking, overlays, eventWords, covered, controls.topics) {
+    val layers = if (overlays && (addons["events"] == true || addons["places"] == true))
+        rememberCommunityLayers(context) else null
+    LaunchedEffect(community, addons, sports, hiking, layers, eventWords, covered) {
         if (covered) return@LaunchedEffect
         if (community || sports || hiking) return@LaunchedEffect
-        if (!overlays || addons["events"] != true && addons["places"] != true) {
+        val events = addons["events"] == true && layers?.events == true
+        val places = addons["places"] == true && layers?.places == true
+        if (!events && !places) {
             model.community = emptyList()
             return@LaunchedEffect
         }
-        delay(180)
-        val layers = withContext(Dispatchers.IO) { communityLayers(context) }
-        model.community = communityPins(context, model.center, mapBounds,
-            addons["events"] == true && layers.events, addons["places"] == true && layers.places, eventWords)
+        // A switch click refreshes the current viewport immediately, even with
+        // the picker still open. Only subsequent camera changes need debouncing.
+        var first = true
+        snapshotFlow { model.bounds }.collectLatest { box ->
+            if (!first || box == null) delay(180)
+            first = false
+            model.community = communityPins(context, model.center, box, events, places, eventWords)
+        }
     }
     LaunchedEffect(guidance?.position, guidance?.bearing, model.lockPosition, model.faceForward) {
         if (guidance != null && model.lockPosition && guidance.position != null) {

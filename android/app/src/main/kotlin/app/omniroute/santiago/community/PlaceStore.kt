@@ -1053,11 +1053,8 @@ internal class PlaceStore(private val assets: AssetSource, private val keep: Int
         load: Boolean,
     ): LocatedPlace? {
         if (!lon.isFinite() || !lat.isFinite()) return null
-        val state = if (load) {
-            loaded ?: run { index(); loaded }
-        } else {
-            loaded
-        } ?: return null
+        if (load && loaded == null) index()
+        val state = loaded ?: return null
 
         val qLonLong = Math.round(lon * 1e6)
         val qLatLong = Math.round(lat * 1e6)

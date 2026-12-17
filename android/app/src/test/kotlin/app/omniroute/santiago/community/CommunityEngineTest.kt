@@ -1,5 +1,8 @@
 package app.omniroute.santiago.community
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -134,6 +137,103 @@ class CommunityEngineTest {
         assertEquals(listOf("newcomers", "language", "free-food", "adaptive-sport"), filters.tags())
         values.put("event_kinds", "sport,party")
         assertEquals(setOf("sport"), settings.filters().kinds)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `async store delivers instant state orders rapid toggle sequences and merges cold edits`() = runTest {
+        val reads = mutableListOf<String>()
+        val writes = mutableListOf<Pair<String, String>>()
+        val backing = mutableMapOf(
+            "layers" to "events,shops,toilets",
+            "event_filters" to "languageCourses",
+            "event_kinds" to "sport",
+        )
+        val store = object : KeyValues {
+            override fun get(key: String): String? {
+                reads += key
+                return backing[key]
+            }
+            override fun put(key: String, value: String) {
+                writes += key to value
+                backing[key] = value
+            }
+        }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val settings = CommunitySettings(store, asyncStore = true, persistenceDispatcher = dispatcher)
+        settings.prewarm()
+        // No synchronous preference reads on construction or prewarm.
+        assertTrue(reads.isEmpty())
+
+        // Rapid toggles before initial disk read completes update state immediately in memory.
+        settings.updateLayers { it.with("toilets", false) }
+        assertEquals(setOf("events", "water"), settings.layersFlow.value.on)
+        settings.updateLayers { it.with("health", true) }
+        settings.updateLayers { it.with("toilets", true) }
+        settings.updateLayers { it.with("toilets", false) }
+        assertEquals(setOf("events", "health", "water"), settings.layersFlow.value.on)
+
+        settings.setBroadFilters(
+            newcomer = true, lowVision = false, freeFood = true, women = false, adaptiveSport = false,
+        )
+        assertTrue(settings.filtersFlow.value.newcomer && settings.filtersFlow.value.freeFood)
+        assertTrue(reads.isEmpty())
+
+        testScheduler.advanceUntilIdle()
+        settings.awaitPersisted()
+
+        // Cold transforms fold onto saved disk groups ("events,shops,toilets") without clobbering,
+        // and broad filters preserve native-only kinds and languageCourses.
+        assertEquals(setOf("events", "health", "shops"), settings.layersFlow.value.on)
+        assertEquals(
+            EventFilters(newcomer = true, freeFood = true, kinds = setOf("sport"), languageCourses = true),
+            settings.filtersFlow.value,
+        )
+
+        writes.clear()
+        val readsAfterWarmUp = reads.size
+        settings.updateLayers { it.with("toilets", true) }
+        settings.updateLayers { it.with("water", true) }
+        settings.updateLayers { it.with("shops", false) }
+        settings.updateLayers { it.with("health", false) }
+        settings.updateLayers { it.with("toilets", false) }
+        assertEquals(setOf("events", "water"), settings.layersFlow.value.on)
+        // Warm mutations never re-read preferences.
+        assertEquals(readsAfterWarmUp, reads.size)
+        assertTrue(writes.isEmpty())
+
+        testScheduler.advanceUntilIdle()
+        settings.awaitPersisted()
+
+        assertEquals(
+            listOf(
+                "layers" to "events,health,shops,toilets",
+                "layers" to "events,health,shops,toilets,water",
+                "layers" to "events,health,toilets,water",
+                "layers" to "events,toilets,water",
+                "layers" to "events,water",
+            ),
+            writes,
+        )
+        assertEquals(setOf("events", "water"), CommunitySettings(store).layers().on)
+    }
+
+    @Test fun `a cold pin query cannot write an old layer selection after a later tap`() = runTest {
+        val writes = mutableListOf<String>()
+        val store = object : KeyValues {
+            override fun get(key: String): String? = if (key == "layers") "health,toilets" else null
+            override fun put(key: String, value: String) {
+                if (key == "layers") writes += value
+            }
+        }
+        val settings = CommunitySettings(store, asyncStore = true,
+            persistenceDispatcher = StandardTestDispatcher(testScheduler))
+        settings.updateLayers { it.with("toilets", false) }
+        // A pin worker reads the saved settings before the initial load worker runs.
+        assertEquals(setOf("health"), settings.layers().on)
+        assertTrue("pin workers must not perform competing writes", writes.isEmpty())
+        settings.updateLayers { it.with("toilets", true) }
+        settings.awaitPersisted()
+        assertEquals(listOf("health", "health,toilets"), writes)
     }
 
     @Test fun `the bundled events file, when it was made, reads whole`() {

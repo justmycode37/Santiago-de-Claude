@@ -3,7 +3,9 @@ package app.omniroute.santiago.ui
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -13,26 +15,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
+import app.omniroute.santiago.community.CommunitySheet
+import app.omniroute.santiago.community.PrefsValues
+import app.omniroute.santiago.community.communityLayersFlow
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.tracking.FollowState
 import kante.v1.Journey
@@ -78,6 +91,7 @@ class MapChromeTest {
     @Before
     fun setup() {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        host.get().getSharedPreferences(PrefsValues.FILE, 0).edit().clear().commit()
         model = Planner(host.get().application)
         model.ready = true
         model.settings.completeIntro()
@@ -598,5 +612,77 @@ class MapChromeTest {
         vehiclesRow.performClick()
         vehiclesRow.assertIsOn()
         assertEquals("On", vehiclesRow.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+    }
+
+    @Test
+    fun mapTopicsPopoverAndPlacesSheetShareInstantLayerStateAcrossRapidTogglesAndReEntry() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
+        model.settings.addon("events", true)
+        model.settings.addon("places", true)
+        model.settings.toggleOverlays(true)
+        model.settings.applyCommunitySettings(host.get())
+
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                Column(Modifier.fillMaxSize()) {
+                    CommunitySheet(
+                        events = false,
+                        center = bern.pos,
+                        bounds = null,
+                        onPlaces = {},
+                        onDirections = {},
+                        onClose = {},
+                        onWeb = { _, _ -> },
+                        modifier = Modifier.height(360.dp),
+                    )
+                    Box(Modifier.weight(1f).testTag("test-chrome-bar"), contentAlignment = Alignment.BottomCenter) {
+                        MapBottomBar(model)
+                    }
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        fun popoverRow(label: String) = ui.onNode(hasAnyAncestor(hasTestTag("test-chrome-bar")) and hasText(label))
+        fun sheetRow(label: String) = ui.onNode(hasAnyAncestor(hasTestTag("community-places-list")) and hasText(label))
+
+        // Open MapTopicsPopover over the live Places sheet.
+        ui.onNodeWithContentDescription("Maps").performClick()
+        ui.waitForIdle()
+
+        popoverRow("Toilets").performScrollTo().assertIsSelected()
+        sheetRow("Toilets").assertIsOn()
+
+        // Rapid sequence inside MapTopicsPopover updates shared state & Places sheet immediately without closing popover.
+        popoverRow("Toilets").performClick()
+        popoverRow("Toilets").performClick()
+        popoverRow("Toilets").performClick()
+        popoverRow("Health & emergency").performScrollTo().performClick()
+        ui.waitForIdle()
+
+        assertEquals(setOf("events", "water", "health"), communityLayersFlow(host.get()).value.on)
+        popoverRow("Toilets").performScrollTo().assertIsNotSelected()
+        popoverRow("Health & emergency").performScrollTo().assertIsSelected()
+
+        ui.onNodeWithTag("community-places-list").performScrollToNode(hasText("Toilets"))
+        sheetRow("Toilets").performScrollTo().assertIsOff()
+        ui.onNodeWithTag("community-places-list").performScrollToNode(hasText("Health & emergency"))
+        sheetRow("Health & emergency").performScrollTo().assertIsOn()
+
+        // Toggling in Places sheet immediately updates the still-open MapTopicsPopover.
+        ui.onNodeWithTag("community-places-list").performScrollToNode(hasText("Drinking water"))
+        sheetRow("Drinking water").performScrollTo().performClick()
+        ui.waitForIdle()
+        assertEquals(setOf("events", "health"), communityLayersFlow(host.get()).value.on)
+        popoverRow("Drinking water").performScrollTo().assertIsNotSelected()
+
+        // Close and re-enter MapTopicsPopover: exact switches appear immediately on re-entry.
+        ui.onNodeWithContentDescription("Maps").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("Maps").performClick()
+        ui.waitForIdle()
+        popoverRow("Toilets").performScrollTo().assertIsNotSelected()
+        popoverRow("Drinking water").performScrollTo().assertIsNotSelected()
+        popoverRow("Health & emergency").performScrollTo().assertIsSelected()
     }
 }

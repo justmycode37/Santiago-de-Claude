@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -116,15 +117,11 @@ fun CommunitySheet(
     var openEventId by rememberSaveable { mutableStateOf(start.eventId) }
     var openPlace by remember { mutableStateOf(start.place) }
 
-    // The saved switches are read off the main thread (their file may not be loaded yet); until then the defaults stand
-    // and nothing is saved or shown from them.
-    var filters by remember { mutableStateOf(EventFilters()) }
-    var layers by remember { mutableStateOf(CommunityLayers.FIRST) }
-    var settingsRead by remember { mutableStateOf(false) }
-    LaunchedEffect(engine) {
-        val (savedFilters, savedLayers) = withContext(Dispatchers.IO) { engine.settings.filters() to engine.settings.layers() }
-        filters = savedFilters; layers = savedLayers; settingsRead = true
-    }
+    val layers = rememberCommunityLayers(context)
+    val filters by engine.settings.filtersFlow.collectAsState(Dispatchers.Main.immediate)
+    val settingsRead by (
+        if (events) engine.settings.filtersReadyFlow else engine.settings.layersReadyFlow
+        ).collectAsState(Dispatchers.Main.immediate)
 
     var query by rememberSaveable { mutableStateOf("") }
     var visible by rememberSaveable { mutableStateOf(FIRST_ROWS) }
@@ -193,34 +190,37 @@ fun CommunitySheet(
     val tooWide = !events && box != null && box.width > MAX_PLACE_VIEW_DEG
 
     // What the map shows while the sheet is open. The first set goes out at once (the 200 ms is only to let a moving map
-    // settle); events wait for their rows, so the map is never blanked in between.
-    var pinsSent by remember { mutableStateOf(false) }
+    // settle); layer toggles refresh immediately, and events wait for their rows so the map is never blanked in between.
+    var settledViewport by remember { mutableStateOf<Triple<Double, Double, GeoBox?>?>(null) }
     LaunchedEffect(events, centerLat, centerLon, box, if (events) rows else null, layers, if (events) eventWords else null, settingsRead, rowsReady) {
         if (!settingsRead || (events && !rowsReady)) return@LaunchedEffect
-        if (pinsSent) delay(200)
+        val viewport = Triple(centerLat, centerLon, box)
+        if (settledViewport != null && settledViewport != viewport) delay(200)
         val pins = withContext(Dispatchers.Default) {
             if (events) Pins.events(rows.map { it.event }, centerLat, centerLon, box, words = eventWords)
             else Pins.places(engine.places, layers.placeGroups, centerLat, centerLon, box)
         }
         pinCount = pins.size
-        pinsSent = true
+        settledViewport = viewport
         onPlaces(pins)
     }
 
     fun saveFilters(next: EventFilters) {
-        val (save, stays) = changeWhileCategory(filters, next, languageCategory)
-        val newcomerChanged = save.newcomer != filters.newcomer
+        val current = engine.settings.filtersFlow.value
+        val (save, stays) = changeWhileCategory(current, next, languageCategory)
+        val newcomerChanged = save.newcomer != current.newcomer
         languageCategory = stays
-        filters = save; visible = FIRST_ROWS; engine.settings.setFilters(save)
+        visible = FIRST_ROWS
+        engine.settings.setFilters(save)
         if (newcomerChanged) onNewcomer(save.newcomer)
     }
     // "New to Switzerland" changed in the app's settings while the sheet is open (or before it took its filters)
     LaunchedEffect(newcomer, settingsRead) {
         if (settingsRead && newcomer != null && newcomer != filters.newcomer) {
-            filters = filters.copy(newcomer = newcomer); visible = FIRST_ROWS; engine.settings.setFilters(filters)
+            visible = FIRST_ROWS
+            engine.settings.updateFilters { it.copy(newcomer = newcomer) }
         }
     }
-    fun saveLayers(next: CommunityLayers) { layers = next; engine.settings.setLayers(next) }
 
     val openEvent = openEventId?.let { id -> allEvents?.firstOrNull { it.id == id } }
     val detailOpen = openEvent != null || openPlace != null
@@ -377,7 +377,8 @@ fun CommunitySheet(
                             gallery = rows.asSequence().map { it.event }.filter { it.image != null }.take(12).toList(),
                             query = query, onQuery = { query = it; visible = FIRST_ROWS },
                             filters = effectiveFilters(filters, languageCategory, ""), onFilters = ::saveFilters,
-                            layerOn = layers.events, onLayer = { saveLayers(layers.with(EVENTS_GROUP, it)) },
+                            layerOn = layers.events,
+                            onLayer = { engine.settings.updateLayers { cur -> cur.with(EVENTS_GROUP, EVENTS_GROUP !in cur.on) } },
                             visibleCount = visible, onMore = { visible += FIRST_ROWS }, onOpen = { openEventId = it.id },
                         )
                     }
@@ -387,13 +388,14 @@ fun CommunitySheet(
                         modifier = Modifier.fillMaxWidth().testTag("community-places-list"),
                     ) {
                         placesContent(
-                            layers = layers, onLayer = { key, on -> saveLayers(layers.with(key, on)) },
+                            layers = layers,
+                            onLayer = { key, _ -> engine.settings.updateLayers { cur -> cur.with(key, key !in cur.on) } },
                             query = query, onQuery = { query = it },
                             results = placeResults, searching = query.isNotBlank() && placeResults == null,
                             pinCount = pinCount, tooWide = tooWide, credits = credits,
                             onOpen = { openPlace = it },
-                            onAllOff = { saveLayers(CommunityLayers(layers.on.filter { it == EVENTS_GROUP }.toSet())) },
-                            onDefaults = { saveLayers(CommunityLayers(layers.on + setOf("toilets", "water"))) },
+                            onAllOff = { engine.settings.updateLayers { cur -> CommunityLayers(cur.on.filter { it == EVENTS_GROUP }.toSet()) } },
+                            onDefaults = { engine.settings.updateLayers { cur -> CommunityLayers(cur.on + setOf("toilets", "water")) } },
                         )
                     }
                 }

@@ -76,10 +76,10 @@ import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.Effect
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
-import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.community.CommunityLayers
 import app.omniroute.santiago.community.GlyphIcon
 import app.omniroute.santiago.community.PlaceCatalog
+import app.omniroute.santiago.community.rememberCommunityLayers
 import app.omniroute.santiago.fares.FareHistoryRevision
 import app.omniroute.santiago.fares.FareHistoryStore
 import app.omniroute.santiago.i18n.languageTagOf
@@ -903,21 +903,13 @@ internal fun AddonsScreen(model: Planner, modifier: Modifier = Modifier) {
     val savedFaresCount by produceState(initialValue = 0, context, fareRevision) {
         value = withContext(Dispatchers.IO) { FareHistoryStore.from(context).list().size }
     }
-    val initialLayers by produceState(initialValue = CommunityLayers.FIRST, context, addons["places"], addons["events"]) {
-        value = withContext(Dispatchers.IO) { CommunityEngine.of(context).settings.layers() }
-    }
-    var layersOverride by remember(addons["places"], addons["events"]) { mutableStateOf<CommunityLayers?>(null) }
-    val communityLayers = layersOverride ?: initialLayers
+    val communityLayers = rememberCommunityLayers(context)
 
     val installed = addonNames.entries.filter { it.key in addons }
     val available = addonNames.entries.filter { it.key !in addons }
 
-    fun updateLayers(next: CommunityLayers) {
-        layersOverride = next
-        scope.launch(Dispatchers.IO) {
-            CommunityEngine.of(context).settings.setLayers(next)
-            settings.captureCommunitySettings(context)
-        }
+    fun updateLayers(transform: (CommunityLayers) -> CommunityLayers) {
+        settings.updateCommunityLayers(context, transform)
     }
 
     Box(
@@ -1084,7 +1076,7 @@ private fun AddonInlinePrefs(
     layersExpanded: Boolean,
     reduced: Boolean,
     onToggleLayersExpanded: () -> Unit,
-    onUpdateLayers: (CommunityLayers) -> Unit,
+    onUpdateLayers: ((CommunityLayers) -> CommunityLayers) -> Unit,
     onRequestClearFares: () -> Unit,
 ) {
     val settings = model.settings
@@ -1152,8 +1144,8 @@ private fun AddonInlinePrefs(
                     checked = "events" in communityLayers.on,
                     iconPath = WebIcons.EventsCalendar,
                     iconColor = colors.tang,
-                ) { next ->
-                    onUpdateLayers(communityLayers.with("events", next))
+                ) { _ ->
+                    onUpdateLayers { it.with("events", "events" !in it.on) }
                 }
                 GroupDivider(insetWithIcon = false)
                 Text(
@@ -1249,12 +1241,13 @@ private fun AddonInlinePrefs(
                             SantiagoMiniButton(
                                 text = tr(if (anyHidden) "Show all" else "Hide all"),
                                 onClick = {
-                                    val updated = if (anyHidden) {
-                                        communityLayers.copy(on = communityLayers.on + placeGroups.map { it.key })
-                                    } else {
-                                        communityLayers.copy(on = communityLayers.on - placeGroups.map { it.key }.toSet())
+                                    onUpdateLayers { current ->
+                                        if (placeGroups.any { it.key !in current.on }) {
+                                            current.copy(on = current.on + placeGroups.map { it.key })
+                                        } else {
+                                            current.copy(on = current.on - placeGroups.mapTo(HashSet()) { it.key })
+                                        }
                                     }
-                                    onUpdateLayers(updated)
                                 },
                             )
                         }
@@ -1266,8 +1259,8 @@ private fun AddonInlinePrefs(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .toggleable(value = checked, role = Role.Switch) { next ->
-                                        onUpdateLayers(communityLayers.with(group.key, next))
+                                    .toggleable(value = checked, role = Role.Switch) { _ ->
+                                        onUpdateLayers { it.with(group.key, group.key !in it.on) }
                                     }
                                     .heightIn(min = 54.dp)
                                     .padding(horizontal = 16.dp, vertical = 8.dp),

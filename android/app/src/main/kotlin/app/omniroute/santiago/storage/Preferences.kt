@@ -195,20 +195,39 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
             val keys = (0 until hidden.length()).mapTo(mutableSetOf()) { hidden.optString(it) }
             CommunityLayers(communityGroupKeys().toSet() - keys)
         }
-        if (layers != engine.layers()) engine.setLayers(layers)
-        val old = engine.filters()
-        val filters = old.copy(newcomer = prefs.newcomer, lowVision = prefs.lowVision, women = prefs.women,
-            freeFood = prefs.freeFood, adaptiveSport = prefs.adaptiveSport)
-        if (filters != old) engine.setFilters(filters)
+        if (!engine.hasLoadedOrSetLayers || layers != engine.layersFlow.value) engine.setLayers(layers)
+        syncCommunityFilters(context)
     }
+
+    private fun syncCommunityFilters(context: Context) {
+        CommunityEngine.of(context).settings.setBroadFilters(
+            newcomer = prefs.newcomer,
+            lowVision = prefs.lowVision,
+            freeFood = prefs.freeFood,
+            women = prefs.women,
+            adaptiveSport = prefs.adaptiveSport,
+        )
+    }
+
+    fun updateCommunityLayers(context: Context, transform: (CommunityLayers) -> CommunityLayers): CommunityLayers {
+        val updated = CommunityEngine.of(context).settings.updateLayers(transform)
+        captureCommunitySettings(context)
+        return updated
+    }
+
+    fun toggleCommunityLayer(context: Context, key: String): CommunityLayers =
+        updateCommunityLayers(context) { it.with(key, key !in it.on) }
 
     fun captureCommunitySettings(context: Context) {
         val engine = CommunityEngine.of(context).settings
-        val filters = engine.filters()
-        val updated = prefs.copy(newcomer = filters.newcomer, lowVision = filters.lowVision,
-            freeFood = filters.freeFood, women = filters.women, adaptiveSport = filters.adaptiveSport)
+        val updated = if (engine.hasLoadedOrSetFilters) {
+            val filters = engine.filtersFlow.value
+            prefs.copy(newcomer = filters.newcomer, lowVision = filters.lowVision,
+                freeFood = filters.freeFood, women = filters.women, adaptiveSport = filters.adaptiveSport)
+        } else prefs
+        val layers = if (engine.hasLoadedOrSetLayers) engine.layersFlow.value else engine.layers()
         val old = storage.json("app-settings")
-        val hidden = communityGroupKeys() - engine.layers().on
+        val hidden = communityGroupKeys() - layers.on
         val prior = old.optJSONArray("mapHidden")
         val defaults = communityGroupKeys() - CommunityLayers.FIRST.on
         if (updated == prefs && (if (prior == null) defaults == hidden else prior.toString() == JSONArray(hidden).toString())) return
@@ -222,7 +241,7 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         storage["app-settings"] = next.encode(storage.json("app-settings")).toString()
         if (before.newcomer != next.newcomer || before.lowVision != next.lowVision || before.women != next.women ||
             before.freeFood != next.freeFood || before.adaptiveSport != next.adaptiveSport) {
-            application?.let(::applyCommunitySettings)
+            application?.let(::syncCommunityFilters)
         }
     }
 
