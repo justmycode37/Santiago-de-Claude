@@ -216,6 +216,7 @@ internal class MapSurface(
             searchLayer.setSafeInsets(
                 top = data.topInset.value * dp, bottom = data.bottomInset.value * dp,
                 showCredits = data.showAttribution, twoLineCredits = data.hiking,
+                creditWidthPx = data.creditSize.width, creditHeightPx = data.creditSize.height,
             )
             searchLayer.reducedMotion = data.reducedMotion
             if (returning || searchQuery !== data.places || searchSelection != data.selectedPlace ||
@@ -624,6 +625,7 @@ internal class MapSurface(
         val insets = cameraInsets(
             width, height, dp, frame.topInset.value, frame.bottomInset.value,
             controlsAtEnd = command.fit || command.revealOnly, rtl = layoutDirection == LAYOUT_DIRECTION_RTL,
+            creditHeightPx = frame.creditSize.height,
         )
         if (command.searchPoints.isNotEmpty()) {
             if (!searchNeedsFit(command.searchPoints, width, height, insets) { coords, out ->

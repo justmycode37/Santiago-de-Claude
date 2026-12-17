@@ -773,6 +773,8 @@ internal class SearchPinsPlacement {
         avoidCredits: Boolean = true,
         twoLineCredits: Boolean = false,
         rtl: Boolean = false,
+        creditWidthPx: Int = 0,
+        creditHeightPx: Int = 0,
     ) {
         ensure(n)
         count = n
@@ -812,8 +814,11 @@ internal class SearchPinsPlacement {
             safeT = rawT + edge
             safeB = height - rawB - edge
             if (avoidCredits && safeR > safeL && safeB > safeT) {
-                val creditsW = min((safeR - safeL) * 0.72f, SearchPinsMetrics.CREDITS_WIDTH_DP * density)
-                val creditsH = (if (twoLineCredits) {
+                // The measured chip begins 10dp inside the safe edge. Allow a
+                // small extra gap for the white halo around a place name.
+                val creditsW = if (creditWidthPx > 0) creditWidthPx + 14f * density
+                    else min((safeR - safeL) * 0.72f, SearchPinsMetrics.CREDITS_WIDTH_DP * density)
+                val creditsH = if (creditHeightPx > 0) creditHeightPx + 4f * density else (if (twoLineCredits) {
                     SearchPinsMetrics.CREDITS_HEIGHT_2LINE_DP
                 } else {
                     SearchPinsMetrics.CREDITS_HEIGHT_DP

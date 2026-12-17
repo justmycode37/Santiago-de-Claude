@@ -42,6 +42,13 @@ class MapCameraTest {
         assertTrue("Bern -> Zurich fit zoom ($fitZoom) should stay above MIN_CAMERA_ZOOM", fitZoom > MIN_CAMERA_ZOOM)
     }
 
+    @Test fun accessibilitySizeCreditsStayBelowTheBernPinOnANarrowPhone() {
+        val insets = cameraInsets(1080, 1920, 3f, 228f, 264f, controlsAtEnd = true, creditHeightPx = 98)
+        assertTrue(insets[1] >= (228 + 36) * 3)
+        assertTrue(insets[3] >= 264 * 3 + 98 + 18)
+        assertTrue(1920 - insets[1] - insets[3] >= 68 * 3)
+    }
+
     @Test fun compactHeightWithThreeButtonNavOrDisplayCutoutStillProtectsEndpoints() {
         val density = 3f
         // 3-button nav (48dp) pushes bottomInset to 332dp; display cutout pushes topInset to 196dp.

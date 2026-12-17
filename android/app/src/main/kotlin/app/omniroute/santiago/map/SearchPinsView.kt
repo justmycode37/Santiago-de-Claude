@@ -119,6 +119,8 @@ internal class SearchPinsView(
     private var hasHostInsets = false
     private var showCredits = true
     private var twoLineCredits = false
+    private var creditWidthPx = 0
+    private var creditHeightPx = 0
     private var insetL = 0f
     private var insetT = 0f
     private var insetR = 0f
@@ -415,13 +417,16 @@ internal class SearchPinsView(
         bottom: Float = 0f,
         showCredits: Boolean = true,
         twoLineCredits: Boolean = false,
+        creditWidthPx: Int = 0,
+        creditHeightPx: Int = 0,
     ) {
         val l = if (left.isFinite() && left > 0f) left else 0f
         val t = if (top.isFinite() && top > 0f) top else 0f
         val r = if (right.isFinite() && right > 0f) right else 0f
         val b = if (bottom.isFinite() && bottom > 0f) bottom else 0f
         if (hasHostInsets && insetL == l && insetT == t && insetR == r && insetB == b &&
-            this.showCredits == showCredits && this.twoLineCredits == twoLineCredits
+            this.showCredits == showCredits && this.twoLineCredits == twoLineCredits &&
+            this.creditWidthPx == creditWidthPx && this.creditHeightPx == creditHeightPx
         ) {
             return
         }
@@ -432,6 +437,8 @@ internal class SearchPinsView(
         insetB = b
         this.showCredits = showCredits
         this.twoLineCredits = twoLineCredits
+        this.creditWidthPx = creditWidthPx
+        this.creditHeightPx = creditHeightPx
         if (project != null) replace()
     }
 
@@ -512,6 +519,8 @@ internal class SearchPinsView(
             avoidCredits = showCredits,
             twoLineCredits = twoLineCredits,
             rtl = layoutDirection == LAYOUT_DIRECTION_RTL,
+            creditWidthPx = creditWidthPx,
+            creditHeightPx = creditHeightPx,
         )
         invalidate()
     }
@@ -693,6 +702,8 @@ internal class SearchPinsView(
         hasHostInsets = false
         showCredits = true
         twoLineCredits = false
+        creditWidthPx = 0
+        creditHeightPx = 0
         insetL = 0f
         insetT = 0f
         insetR = 0f

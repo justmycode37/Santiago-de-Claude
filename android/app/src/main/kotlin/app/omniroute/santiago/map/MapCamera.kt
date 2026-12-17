@@ -99,6 +99,7 @@ internal fun cameraInsets(
     bottom: Float,
     controlsAtEnd: Boolean = false,
     rtl: Boolean = false,
+    creditHeightPx: Int = 0,
 ): IntArray {
     val safeWidth = max(0, width)
     val safeHeight = max(0, height)
@@ -115,10 +116,11 @@ internal fun cameraInsets(
     val tightCap = safeHeight - minSpan
     val extraCap = min(tightCap, safeHeight * 0.86f)
     val coreTop = FIT_MIN_MARGIN_TOP * scaleDensity
-    val coreBottom = FIT_MIN_MARGIN_BOTTOM * scaleDensity
+    // The text can span more than one line or use Android's accessibility scaling.
+    val coreBottom = max(FIT_MIN_MARGIN_BOTTOM * scaleDensity, creditHeightPx + 6f * scaleDensity)
     val core = coreTop + coreBottom
     val extraTop = (FIT_MARGIN_TOP - FIT_MIN_MARGIN_TOP) * scaleDensity
-    val extraBottom = (FIT_MARGIN_BOTTOM - FIT_MIN_MARGIN_BOTTOM) * scaleDensity
+    val extraBottom = max(0f, FIT_MARGIN_BOTTOM * scaleDensity - coreBottom)
     val extra = extraTop + extraBottom
     val head: Float
     val foot: Float

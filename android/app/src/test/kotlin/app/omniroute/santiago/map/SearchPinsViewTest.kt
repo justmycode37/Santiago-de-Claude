@@ -288,6 +288,8 @@ class SearchPinsRulesTest {
         avoidCredits: Boolean = true,
         twoLineCredits: Boolean = false,
         rtl: Boolean = false,
+        creditWidthPx: Int = 0,
+        creditHeightPx: Int = 0,
         width: Int = 1000,
         height: Int = 1000,
     ): SearchPinsPlacement {
@@ -311,6 +313,8 @@ class SearchPinsRulesTest {
                 avoidCredits = avoidCredits,
                 twoLineCredits = twoLineCredits,
                 rtl = rtl,
+                creditWidthPx = creditWidthPx,
+                creditHeightPx = creditHeightPx,
             )
         }
     }
@@ -563,6 +567,13 @@ class SearchPinsRulesTest {
         val clearRight = placeWith(850f, 750f, labelW = w, insetBottom = 200f)
         assertTrue(clearRight.labeled[0])
         assertEquals(766f, clearRight.labelTop[0], 1e-3f)
+
+        // Attribution expands with system text. Use its measured bounds on
+        // either side instead of the fallback width for ordinary text.
+        val large = placeWith(850f, 750f, labelW = w, insetBottom = 200f, creditWidthPx = 885, creditHeightPx = 53)
+        assertEquals(720f, large.labelTop[0], 1e-3f)
+        val largeRtl = placeWith(150f, 750f, labelW = w, insetBottom = 200f, creditWidthPx = 885, creditHeightPx = 53, rtl = true)
+        assertEquals(720f, largeRtl.labelTop[0], 1e-3f)
 
         // RTL mirrors the credits chip to the lower-right corner.
         val rtl = placeWith(880f, 750f, 120f, 750f, labelW = floatArrayOf(100f, 100f), insetBottom = 200f, rtl = true)

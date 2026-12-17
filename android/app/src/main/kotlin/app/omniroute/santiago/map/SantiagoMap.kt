@@ -33,10 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -177,6 +179,7 @@ fun SantiagoMap(
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
+    var creditSize by remember { mutableStateOf(IntSize.Zero) }
     val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
     val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"), tr("Stop"))
     val reducedMotion = LocalReducedMotion.current
@@ -203,6 +206,7 @@ fun SantiagoMap(
         onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay, hikePins,
         state.popup, foreground, communityPins, app.omniroute.santiago.ui.currentTranslationSnapshot().language,
         onBaseStop, follow, onFollowVehicle, reducedMotion, followText, searchPins, showAttribution,
+        if (showAttribution) creditSize else IntSize.Zero,
     )
     Box(modifier) {
         key(state) {
@@ -240,7 +244,7 @@ fun SantiagoMap(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
                     .padding(start = 10.dp, bottom = maxOf(systemBottom, bottomInset)),
                 dark || satellite, hiking, relief && !satellite, stationCredits,
-            )
+            ) { creditSize = it }
         }
     }
 }
@@ -252,6 +256,7 @@ private fun MapAttribution(
     hiking: Boolean,
     relief: Boolean,
     stationCredits: List<String>,
+    onCreditSize: (IntSize) -> Unit,
 ) {
     var show by rememberSaveable { mutableStateOf(false) }
     val links = LocalUriHandler.current
@@ -264,7 +269,7 @@ private fun MapAttribution(
             color = if (dark) Color.White else Color(0xff30333a),
             fontSize = 10.sp,
             lineHeight = 14.sp,
-            modifier = Modifier.padding(bottom = 6.dp).background(
+            modifier = Modifier.onSizeChanged(onCreditSize).padding(bottom = 6.dp).background(
                 if (dark) Color(0xcc14161a) else Color(0xd9ffffff),
                 RoundedCornerShape(8.dp),
             ).padding(horizontal = 6.dp, vertical = 1.dp),
@@ -355,6 +360,7 @@ internal class MapFrame(
     val followText: FollowMarkerText = FollowMarkerText(),
     val searchPins: Boolean = false,
     val showAttribution: Boolean = true,
+    val creditSize: IntSize = IntSize.Zero,
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL
