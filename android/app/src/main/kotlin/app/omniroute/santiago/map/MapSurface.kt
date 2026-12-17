@@ -14,6 +14,7 @@ import android.graphics.RectF
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -52,6 +53,7 @@ import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.MultiPoint
@@ -114,6 +116,10 @@ internal class MapSurface(
     private var platforms: Platforms? = null
     private var platformJob: Job? = null
     private var lastViewport: Pair<BBox, Double>? = null
+    private val tapMiss = MapTapMiss()
+    private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val overlayLayers = arrayOf("board-platform", "place-dot", "community-pin", "route-stops", "platform-dot")
+    private var tapLayers = overlayLayers
 
     init {
         MapLibre.getInstance(context.applicationContext)
@@ -221,8 +227,12 @@ internal class MapSurface(
         controller.setLatLngBoundsForCameraTarget(LatLngBounds.from(48.6, 12.2, 44.9, 4.5))
         controller.uiSettings.isRotateGesturesEnabled = frame.rotateGestures
         controller.addOnMapClickListener { point ->
-            if (!released && !selectFeature(controller, controller.projection.toScreenLocation(point)))
-                frame.onTap(point.coord())
+            if (!released) {
+                val at = controller.projection.toScreenLocation(point)
+                val missed = tapMiss.consume(at.x, at.y, SystemClock.uptimeMillis(), tapSlop,
+                    ViewConfiguration.getDoubleTapTimeout())
+                if (missed || !selectFeature(controller, at)) frame.onTap(point.coord())
+            }
             true
         }
         controller.addOnMapLongClickListener { point ->
@@ -300,6 +310,10 @@ internal class MapSurface(
                     if (released) return@setStyle
                     installing = false
                     style = loaded
+                    // These include stops that are visible before individual platform dots appear.
+                    // Read layer metadata once per style, never while handling a touch.
+                    tapLayers = overlayLayers + loaded.layers.filterIsInstance<SymbolLayer>()
+                        .filter { it.sourceLayer == "poi" }.map { it.id }
                     shown = theme
                     requested = null
                     loaded.addImage("santiago-walk-arrow", walkArrow())
@@ -693,31 +707,86 @@ internal class MapSurface(
         if (markers.select(at, exact = true)) return true
         // A home pin already knows its screen position. Querying MapLibre here
         // waits for the render thread and can block ACTION_UP for two frames.
-        if (shownCommunity.isNotEmpty() && communityLayer.select(at.x, at.y, 10 * dp) { place, x, y ->
-            frame.onPlace(place)
-            if (frame.popup.pin === place) frame.popup.anchor = IntOffset(x.roundToInt(), y.roundToInt())
-        }) return true
+        val pins = shownCommunity.isNotEmpty()
+        if (pins && communityLayer.select(at.x, at.y, 0f, ::showPin)) return true
+        // Only the invisible padding around a marker competes with nearby platforms.
+        val pin = if (pins) communityLayer.nearby(at.x, at.y, 10 * dp) else null
+        if (pin != null && (style == null || (controller.cameraPosition.zoom < 17 &&
+                frame.platform == null && frame.route.journey == null && frame.route.trip == null &&
+                frame.places.isEmpty() && frame.selectedPlace == null))) {
+            showPin(pin.value, pin.x, pin.y)
+            return true
+        }
         if (style != null) {
-            val radius = 12 * dp
+            val radius = 16 * dp
+            // Read transient popup state only during the tap. Observing it in the
+            // map composable would rebind the entire map for each card open/close.
+            val open = frame.onBaseStop.takeIf { frame.popup.point == null }
+            val layers = if (open == null) overlayLayers else tapLayers
             android.os.Trace.beginSection("Santiago.featureQuery")
             val hits = try {
                 controller.queryRenderedFeatures(
                     RectF(at.x - radius, at.y - radius, at.x + radius, at.y + radius),
-                    "board-platform", "place-dot", "community-pin", "route-stops", "platform-dot",
+                    *layers,
                 )
             } finally {
                 android.os.Trace.endSection()
             }
-            val near = hits.minByOrNull { distance(controller, it, at) }
-            if (near != null && select(near)) return true
+            val choices = ArrayList<MapTapTarget<Feature>>(hits.size)
+            var base: MapTapTarget<String>? = null
+            var location: Coord? = null
+            for (hit in hits) {
+                val point = hit.geometry() as? Point ?: continue
+                val overlay = hit.hasProperty("edge") || hit.hasProperty("stationId") || hit.hasProperty("index")
+                val station = if (overlay) null else {
+                    val raw = hit.getProperty("station_id") ?: continue
+                    if (!raw.isJsonPrimitive) continue
+                    mapStationNumber(raw.asString) ?: continue
+                }
+                val p = controller.projection.toScreenLocation(LatLng(point.latitude(), point.longitude()))
+                if (!p.x.isFinite() || !p.y.isFinite()) continue
+                if (station == null) {
+                    choices.add(MapTapTarget(hit, p.x, p.y, at.x, at.y))
+                } else {
+                    val stop = MapTapTarget(station, p.x, p.y, at.x, at.y)
+                    if (base == null || stop.distance < base.distance) {
+                        base = stop
+                        location = coord(point.latitude(), point.longitude())
+                    }
+                }
+            }
+            val near = choices.minByOrNull { it.distance }
+            val pinFirst = pin != null && (near == null || pin.distance < near.distance)
+            val best = if (pinFirst) pin else near
+            if (best != null && (choices.any { best.ambiguousWith(it, dp) } ||
+                    (pin != null && best.ambiguousWith(pin, dp))) &&
+                controller.cameraPosition.zoom < controller.maxZoomLevel - 1) {
+                camera.keepManualView()
+                frame.onGesture()
+                val focus = android.graphics.Point(at.x.roundToInt(), at.y.roundToInt())
+                val change = org.maplibre.android.camera.CameraUpdateFactory.zoomBy(1.0, focus)
+                if (android.animation.ValueAnimator.areAnimatorsEnabled()) controller.easeCamera(change, 350)
+                else controller.moveCamera(change)
+                return true
+            }
+            if (pinFirst) {
+                showPin(pin.value, pin.x, pin.y)
+                return true
+            }
+            if (near != null && select(near.value)) return true
+            if (markers.select(at)) return true
+            if (open != null && base != null && location != null) {
+                open(base.value, location)
+                return true
+            }
+            return false
         }
         return markers.select(at)
     }
 
-    private fun distance(controller: MapLibreMap, feature: Feature, at: PointF): Float {
-        val point = feature.geometry() as? Point ?: return Float.MAX_VALUE
-        val p = controller.projection.toScreenLocation(LatLng(point.latitude(), point.longitude()))
-        return hypot(p.x - at.x, p.y - at.y)
+    private fun showPin(place: Place, x: Float, y: Float) {
+        frame.onPlace(place)
+        if (frame.popup.pin == place) frame.popup.anchor = IntOffset(x.roundToInt(), y.roundToInt())
     }
 
     private fun select(feature: Feature): Boolean {
@@ -772,6 +841,7 @@ internal class MapSurface(
             } finally {
                 android.os.Trace.endSection()
             }
+            if (!handledFeature) tapMiss.record(e.x, e.y, e.eventTime)
             return handledFeature
         }
         override fun onDoubleTapEvent(e: MotionEvent): Boolean {
@@ -798,6 +868,7 @@ internal class MapSurface(
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (!released) {
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_CANCEL) tapMiss.clear()
             if (vehicleCamera.active || frame.explorer?.active == true) vehicleCamera.touch(ev)
             handledFeature = false
             tiltDetector.onTouchEvent(ev)

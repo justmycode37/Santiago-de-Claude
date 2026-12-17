@@ -92,7 +92,9 @@ internal class MapPopup {
     val point: Coord? get() = pressed ?: pin?.pos
     fun show(place: Place) {
         pressed = null
-        pin = if (pin?.id == place.id) null else place
+        // Repeated taps on an open pin keep its card and scroll position.
+        if (pin == place) return
+        pin = place
         anchor = null
     }
     fun press(point: Coord) {
@@ -166,6 +168,7 @@ fun SantiagoMap(
     hikePins: HikePins? = null,
     foreground: Boolean = true,
     communityPins: List<Place> = emptyList(),
+    onBaseStop: ((String, Coord) -> Unit)? = null,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -182,6 +185,7 @@ fun SantiagoMap(
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
         onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay, hikePins,
         state.popup, foreground, communityPins, app.omniroute.santiago.ui.currentTranslationSnapshot().language,
+        onBaseStop,
     )
     Box(modifier) {
         key(state) {
@@ -327,6 +331,7 @@ internal class MapFrame(
     val foreground: Boolean = true,
     val communityPins: List<Place> = emptyList(),
     val language: String = "en",
+    val onBaseStop: ((String, Coord) -> Unit)? = null,
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL

@@ -422,6 +422,12 @@ internal class PlaceMarkers(
         return if (i < 0) null else set.pins.getOrNull(i)?.place
     }
 
+    fun nearby(x: Float, y: Float, padding: Float): MapTapTarget<Place>? {
+        val i = placement.hit(x, y, padding)
+        val place = set.pins.getOrNull(i)?.place ?: return null
+        return MapTapTarget(place, placement.x[i], placement.y[i], x, y)
+    }
+
     /** Anchor the popup to the centre of the drawn symbol, even on a tap on its label. */
     fun select(x: Float, y: Float, padding: Float, show: (Place, Float, Float) -> Unit): Boolean {
         val i = placement.hit(x, y, padding)

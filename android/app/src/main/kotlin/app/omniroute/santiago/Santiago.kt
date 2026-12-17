@@ -464,6 +464,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
     }
 
     fun tapped(point: Coord) {
+        model.cancelNearestBoard()
         when {
             controls.menu || controls.topics -> controls.dismiss()
             mapState.popup.point != null -> mapState.popup.dismiss()
@@ -479,6 +480,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         }
     }
     fun select(place: Place) {
+        model.cancelNearestBoard()
         when {
             controls.menu || controls.topics -> controls.dismiss()
             sports -> tapped(place.pos)
@@ -566,6 +568,8 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 onPlatform = { stop, platform ->
                     if (enteringPin || sports) select(stop) else model.show(stop, platform)
                 },
+                onBaseStop = if (enteringPin || sports || exploring || controls.menu || controls.topics)
+                    null else model::mapStation,
                 onPinMove = if (sports || hiking) null else { start, at -> model.dropped(at, start) },
                 vehicleTime = model.live?.t, rotateGestures = prefs.twoFingerTurn,
                 activeLeg = model.highlightedLeg, buildings = prefs.buildings3d, hiking = hiking,

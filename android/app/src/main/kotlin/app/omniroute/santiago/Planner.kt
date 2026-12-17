@@ -833,7 +833,7 @@ internal class Planner @JvmOverloads constructor(
         choose(place, search?.start == true, search?.role)
     }
 
-    private fun cancelNearestBoard() {
+    internal fun cancelNearestBoard() {
         nearestBoardJob?.cancel()
         nearestBoardJob = null
     }
@@ -914,11 +914,25 @@ internal class Planner @JvmOverloads constructor(
         }
     }
 
-    fun station(id: String) {
-        viewModelScope.launch {
-            val stop = lookupStop(getApplication(), id)
+    fun station(id: String) = openStation(id, null)
+
+    /** Swiss base-map labels carry the public UIC. A small number of station symbols use
+     * a different number from the timetable, so the web app also tries a nearby platform. */
+    fun mapStation(id: String, point: Coord) = openStation(id, point)
+
+    private fun openStation(id: String, labelPoint: Coord?) {
+        cancelNearestBoard()
+        val app = getApplication<Application>()
+        val task = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val stop = lookupStop(app, id) ?: labelPoint?.let { at ->
+                nearestStops(app, at, 1).firstOrNull()?.takeIf { it.hasDistM() && it.distM in 0..150 }
+            }
+            ensureActive()
+            nearestBoardJob = null
             if (stop != null) show(stop) else tell("Stop not found")
         }
+        nearestBoardJob = task
+        task.start()
     }
 
     fun dropped(point: Coord, start: Boolean? = null) {

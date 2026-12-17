@@ -481,6 +481,25 @@ class PlannerUiTest {
         }
     }
 
+    @Test fun tappingABaseMapStopUsesItsNumberThenOnlyAVeryCloseFallback() {
+        ui.runOnIdle { model.mapStation("8507000", coord(47.378, 8.540)) }
+        awaitNearest()
+        ui.runOnIdle {
+            assertEquals(bern.id, (model.panel as Panel.Board).station.id)
+            model.back()
+            model.mapStation("9912345", bern.pos)
+        }
+        awaitNearest()
+        ui.runOnIdle {
+            val close = (model.panel as Panel.Board).station
+            assertTrue(close.name.startsWith("Bern") && close.hasDistM() && close.distM <= 150)
+            model.back()
+            model.mapStation("9912345", coord(46.45, 6.64))
+        }
+        awaitNearest()
+        ui.runOnIdle { assertFalse(model.panel is Panel.Board) }
+    }
+
     @Test fun departuresUsesTheMapWithoutPermissionAndKeepsNearbyAlternatives() {
         ui.runOnIdle {
             model.center = bern.pos
