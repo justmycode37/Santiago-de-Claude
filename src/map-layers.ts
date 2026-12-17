@@ -1,26 +1,9 @@
-// What the events button can show on the map besides community events: public toilets, drinking water,
-// health, help, shops… (data/*.json, compacted into map-places/ by tools/build-map-places.mts).
-// GROUPS are the switches under "Events and places" in Settings; classify() sorts every data category into one.
-// Palette: navy #344D77 · rose #C55A82 · sun #FFD34B (navy glyph) · tang #FF7241
-
-/** A colour of the app's palette (CSS: var(--navy), …). */
+// Map-places layer groups, icon glyphs, category classification, and search aliases.
 export type MapColorName = 'navy' | 'rose' | 'sun' | 'tang';
-/** A switch under "Events and places" in Settings; 'events' is the community events, the others are groups of places. */
 export type MapGroupKey = 'events' | 'toilets' | 'water' | 'health' | 'help' | 'food' | 'shops' | 'money' | 'rest' | 'access'
   | 'transit' | 'mobility' | 'kids' | 'learn' | 'sport' | 'culture' | 'stay' | 'faith' | 'recycling' | 'business';
-interface MapGroup {
-  key: MapGroupKey;
-  /** The switch's name: 'Drinking water'. */
-  label: string;
-  color: MapColorName;
-  /** A key of MAP_LAYERS.GLYPHS. */
-  glyph: string;
-  /** The small print under the switch's name. */
-  note?: string;
-}
-/** 1 (hospitals, stations) to 5 (benches, bike racks): where icons would crowd, the lower ranks wait until you zoom in. */
+interface MapGroup { key: MapGroupKey; label: string; color: MapColorName; glyph: string; note?: string }
 export type PlaceRank = 1 | 2 | 3 | 4 | 5;
-/** How one kind of place is shown: its group, its glyph (a key of MAP_LAYERS.GLYPHS), its rank, and what it is called. */
 export type PlaceClass = [group: MapGroupKey, glyph: string, rank: PlaceRank, label: string];
 
 const COLORS = {
@@ -30,8 +13,6 @@ const COLORS = {
   tang: { fill: '#FF7241', ink: '#FFFFFF', css: 'var(--tang)' },
 };
 
-// Stroke glyphs on a 24×24 grid (same style as the event and settings icons)
-/** Glyph name → SVG path data, stroked on a 24×24 grid. */
 const GLYPHS: Record<string, string> = {
   calendar: 'M6.5 5h11a3 3 0 0 1 3 3v9.5a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3zM3.5 10h17M8 3v4M16 3v4',
   wc: 'M2.5 8l2.2 8 2.3-5.5 2.3 5.5 2.2-8M20.5 8.8A4 4 0 1 0 20.5 15.2',
@@ -88,7 +69,6 @@ const GLYPHS: Record<string, string> = {
   briefcase: 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16',
 };
 
-/** The switches under "Events and places" in Settings, in the order they are listed. Earlier groups win where icons would overlap. */
 const GROUPS: MapGroup[] = [
   { key: 'events', label: 'Community events', color: 'rose', glyph: 'calendar', note: 'Filtered by “Events for you” below' },
   { key: 'toilets', label: 'Toilets', color: 'navy', glyph: 'wc' },
@@ -112,155 +92,73 @@ const GROUPS: MapGroup[] = [
   { key: 'business', label: 'Other businesses', color: 'navy', glyph: 'briefcase' },
 ];
 
-// category → [group, glyph, rank, label]. Rank 1 (hospitals, stations) to 5 (benches, bike racks): the map keeps the same
-// spacing between icons at every zoom, so where they would crowd the lower ranks wait until you zoom in.
 const CATS: Record<string, PlaceClass> = {
-  toilets: ['toilets', 'wc', 2, 'Public toilet'],
-  toilets_nette: ['toilets', 'wc', 3, 'Public toilet (Nette Toilette)'], // a restaurant or shop that lets everyone use its toilet
-  toilets_customers: ['toilets', 'wc', 4, 'Customer toilet'],
-  drinking_water: ['water', 'drop', 3, 'Drinking water'],
-  water_point: ['water', 'drop', 3, 'Water point'],
-  shower: ['water', 'drop', 4, 'Shower'],
-  pharmacy: ['health', 'cross', 2, 'Pharmacy'],
-  hospital: ['health', 'hospital', 1, 'Hospital'],
-  clinic: ['health', 'cross', 2, 'Clinic'],
-  doctors: ['health', 'cross', 3, 'Doctor'],
-  doctor: ['health', 'cross', 3, 'Doctor'],
-  dentist: ['health', 'tooth', 4, 'Dentist'],
-  veterinary: ['health', 'cross', 4, 'Vet'],
-  aed: ['health', 'aed', 4, 'Defibrillator (AED)'],
-  emergency_phone: ['health', 'phone', 4, 'Emergency phone'],
-  blood_donation: ['health', 'heart', 3, 'Blood donation'],
-  police: ['help', 'shield', 2, 'Police'],
-  library: ['help', 'book', 2, 'Library'],
-  wifi: ['help', 'wifi', 3, 'Free Wi-Fi'],
-  community_centre: ['help', 'people', 2, 'Community centre'],
-  social_facility: ['help', 'people', 3, 'Social services'],
-  social_centre: ['help', 'people', 3, 'Social centre'],
-  tourist_info: ['help', 'info', 1, 'Tourist information'],
-  tourist_information: ['help', 'info', 1, 'Tourist information'],
-  employment_agency: ['help', 'briefcase', 3, 'Job centre'],
-  ngo: ['help', 'people', 4, 'NGO'],
-  charity: ['help', 'heart', 4, 'Charity'],
-  give_box: ['help', 'heart', 4, 'Give box'],
-  child_protection: ['help', 'people', 3, 'Child and family protection'],
-  youth_services: ['help', 'people', 3, 'Youth services'],
-  elderly_care: ['help', 'people', 4, 'Elderly care'],
-  townhall: ['help', 'building', 2, 'Town hall'],
-  embassy: ['help', 'building', 4, 'Embassy'],
-  government: ['help', 'building', 3, 'Government office'],
-  city_office: ['help', 'building', 3, 'City office'],
-  cantonal_office: ['help', 'building', 4, 'Cantonal office'],
-  federal_office: ['help', 'building', 4, 'Federal office'],
-  courthouse: ['help', 'building', 4, 'Courthouse'],
-  polling_station: ['help', 'building', 4, 'Polling station'],
-  post_office: ['help', 'mail', 2, 'Post office'],
-  post_box: ['help', 'mail', 5, 'Post box'],
-  public_bookcase: ['help', 'book', 4, 'Public bookcase'],
-  internet_cafe: ['help', 'wifi', 3, 'Internet café'],
-  phone_charging: ['help', 'plug', 3, 'Phone charging'],
-  telephone: ['help', 'phone', 5, 'Public phone'],
-  lockers: ['help', 'lock', 4, 'Lockers'],
-  fire_station: ['help', 'building', 4, 'Fire station'],
-  food_sharing: ['food', 'heart', 2, 'Food sharing'],
-  bench: ['rest', 'bench', 5, 'Bench'],
-  shelter: ['rest', 'shelter', 5, 'Shelter'],
-  waiting_room: ['rest', 'shelter', 4, 'Waiting room'],
-  atm: ['money', 'cash', 3, 'Cash machine (ATM)'],
-  bank: ['money', 'cash', 3, 'Bank'],
-  bureau_de_change: ['money', 'cash', 3, 'Currency exchange'],
-  money_transfer: ['money', 'cash', 3, 'Money transfer'],
-  supermarket: ['shops', 'cart', 2, 'Supermarket'],
-  convenience: ['shops', 'cart', 3, 'Convenience store'],
-  grocery: ['shops', 'cart', 3, 'Grocery'],
-  marketplace: ['shops', 'stall', 3, 'Market'],
-  market: ['shops', 'stall', 3, 'Market'],
-  info_stand_kiosk: ['shops', 'stall', 5, 'Info stand / kiosk'],
-  place_of_worship: ['faith', 'worship', 3, 'Place of worship'],
-  cemetery: ['faith', 'worship', 3, 'Cemetery'],
-  crematorium: ['faith', 'worship', 4, 'Crematorium'],
-  playground: ['kids', 'swing', 3, 'Playground'],
-  baby_changing: ['kids', 'child', 4, 'Baby changing'],
-  kindergarten: ['kids', 'child', 4, 'Kindergarten'],
-  childcare: ['kids', 'child', 4, 'Daycare'],
-  children_services: ['kids', 'child', 3, 'Children’s services'],
-  school: ['learn', 'school', 3, 'School'],
-  secondary_school: ['learn', 'school', 3, 'Secondary school'],
-  vocational_school: ['learn', 'school', 3, 'Vocational school'],
-  university: ['learn', 'school', 2, 'University'],
-  college: ['learn', 'school', 3, 'College'],
-  language_school: ['learn', 'school', 3, 'Language school'],
-  bicycle_parking: ['mobility', 'bike', 5, 'Bike parking'],
-  bicycle_rental: ['mobility', 'bike', 4, 'Bike rental'],
-  bike_share: ['mobility', 'bike', 4, 'Bike share (Velospot)'],
-  bicycle_station: ['mobility', 'bike', 3, 'Bike station'],
-  bicycle_repair_station: ['mobility', 'wrench', 5, 'Bike repair station'],
-  bicycle_pump: ['mobility', 'wrench', 5, 'Bike pump'],
-  bicycle_tube_vending: ['mobility', 'wrench', 5, 'Bike tube vending machine'],
-  car_sharing: ['mobility', 'car', 5, 'Car sharing'],
-  car_rental: ['mobility', 'car', 4, 'Car rental'],
-  taxi: ['mobility', 'car', 4, 'Taxi rank'],
-  parking: ['mobility', 'parking', 4, 'Parking'],
-  parking_garage: ['mobility', 'parking', 3, 'Car park'],
-  fuel: ['mobility', 'car', 4, 'Petrol station'],
-  ev_charging: ['mobility', 'bolt', 5, 'EV charging'],
-  charging_station: ['mobility', 'bolt', 5, 'EV charging'],
-  ev_parking: ['mobility', 'bolt', 5, 'EV parking'],
-  ticket_machine: ['transit', 'ticket', 5, 'Ticket machine'],
-  ticket_validator: ['transit', 'ticket', 5, 'Ticket validator'],
-  transit_stop: ['transit', 'bus', 5, 'Bus or tram stop'],
-  railway_station: ['transit', 'train', 1, 'Railway station'],
-  platform_sector_sign: ['transit', 'sign', 5, 'Platform sector sign'],
-  station_inventory: ['transit', 'sign', 5, 'Station facilities'],
-  recycling: ['recycling', 'bin', 5, 'Recycling'],
-  recycling_mobile: ['recycling', 'bin', 5, 'Mobile recycling point'],
-  recycling_centre: ['recycling', 'bin', 3, 'Recycling centre'],
-  disabled_parking: ['access', 'wheelchair', 5, 'Disabled parking'],
-  disability_services: ['access', 'wheelchair', 3, 'Disability services'],
-  elevator: ['access', 'elevator', 4, 'Lift'],
-  tactile_paving: ['access', 'tactile', 5, 'Tactile paving'],
-  tactile_safety_line: ['access', 'tactile', 5, 'Tactile safety line'],
-  acoustic_crossing_signal: ['access', 'sound', 5, 'Acoustic crossing signal'],
-  acoustic_info_box: ['access', 'sound', 5, 'Talking information point'],
-  sports: ['sport', 'ball', 3, 'Sports facility'],
-  sports_centre: ['sport', 'ball', 3, 'Sports centre'],
-  swimming_pool: ['sport', 'swim', 2, 'Swimming pool'],
-  water_park: ['sport', 'swim', 2, 'Water park'],
-  ice_rink: ['sport', 'ball', 2, 'Ice rink'],
-  park: ['sport', 'tree', 3, 'Park'],
-  garden: ['sport', 'tree', 4, 'Garden'],
-  nature_reserve: ['sport', 'tree', 3, 'Nature reserve'],
-  allotments: ['sport', 'tree', 5, 'Allotment gardens'],
-  pitch: ['sport', 'ball', 5, 'Sports pitch'],
-  public_art: ['culture', 'brush', 5, 'Public art'],
-  artwork: ['culture', 'brush', 5, 'Artwork'],
-  memorial: ['culture', 'star', 5, 'Memorial'],
-  milestone: ['culture', 'star', 5, 'Milestone'],
-  attraction: ['culture', 'star', 2, 'Sight'],
-  exhibition_centre: ['culture', 'star', 3, 'Exhibition centre'],
+  toilets: ['toilets', 'wc', 2, 'Public toilet'], toilets_nette: ['toilets', 'wc', 3, 'Public toilet (Nette Toilette)'], toilets_customers: ['toilets', 'wc', 4, 'Customer toilet'],
+  drinking_water: ['water', 'drop', 3, 'Drinking water'], water_point: ['water', 'drop', 3, 'Water point'], shower: ['water', 'drop', 4, 'Shower'],
+  pharmacy: ['health', 'cross', 2, 'Pharmacy'], hospital: ['health', 'hospital', 1, 'Hospital'], clinic: ['health', 'cross', 2, 'Clinic'],
+  doctors: ['health', 'cross', 3, 'Doctor'], doctor: ['health', 'cross', 3, 'Doctor'], dentist: ['health', 'tooth', 4, 'Dentist'],
+  veterinary: ['health', 'cross', 4, 'Vet'], aed: ['health', 'aed', 4, 'Defibrillator (AED)'], emergency_phone: ['health', 'phone', 4, 'Emergency phone'],
+  blood_donation: ['health', 'heart', 3, 'Blood donation'], police: ['help', 'shield', 2, 'Police'], library: ['help', 'book', 2, 'Library'],
+  wifi: ['help', 'wifi', 3, 'Free Wi-Fi'], community_centre: ['help', 'people', 2, 'Community centre'], social_facility: ['help', 'people', 3, 'Social services'],
+  social_centre: ['help', 'people', 3, 'Social centre'], tourist_info: ['help', 'info', 1, 'Tourist information'], tourist_information: ['help', 'info', 1, 'Tourist information'],
+  employment_agency: ['help', 'briefcase', 3, 'Job centre'], ngo: ['help', 'people', 4, 'NGO'], charity: ['help', 'heart', 4, 'Charity'],
+  give_box: ['help', 'heart', 4, 'Give box'], child_protection: ['help', 'people', 3, 'Child and family protection'], youth_services: ['help', 'people', 3, 'Youth services'],
+  elderly_care: ['help', 'people', 4, 'Elderly care'], townhall: ['help', 'building', 2, 'Town hall'], embassy: ['help', 'building', 4, 'Embassy'],
+  government: ['help', 'building', 3, 'Government office'], city_office: ['help', 'building', 3, 'City office'], cantonal_office: ['help', 'building', 4, 'Cantonal office'],
+  federal_office: ['help', 'building', 4, 'Federal office'], courthouse: ['help', 'building', 4, 'Courthouse'], polling_station: ['help', 'building', 4, 'Polling station'],
+  post_office: ['help', 'mail', 2, 'Post office'], post_box: ['help', 'mail', 5, 'Post box'], public_bookcase: ['help', 'book', 4, 'Public bookcase'],
+  internet_cafe: ['help', 'wifi', 3, 'Internet café'], phone_charging: ['help', 'plug', 3, 'Phone charging'], telephone: ['help', 'phone', 5, 'Public phone'],
+  lockers: ['help', 'lock', 4, 'Lockers'], fire_station: ['help', 'building', 4, 'Fire station'], food_sharing: ['food', 'heart', 2, 'Food sharing'],
+  bench: ['rest', 'bench', 5, 'Bench'], shelter: ['rest', 'shelter', 5, 'Shelter'], waiting_room: ['rest', 'shelter', 4, 'Waiting room'],
+  atm: ['money', 'cash', 3, 'Cash machine (ATM)'], bank: ['money', 'cash', 3, 'Bank'], bureau_de_change: ['money', 'cash', 3, 'Currency exchange'],
+  money_transfer: ['money', 'cash', 3, 'Money transfer'], supermarket: ['shops', 'cart', 2, 'Supermarket'], convenience: ['shops', 'cart', 3, 'Convenience store'],
+  grocery: ['shops', 'cart', 3, 'Grocery'], marketplace: ['shops', 'stall', 3, 'Market'], market: ['shops', 'stall', 3, 'Market'],
+  info_stand_kiosk: ['shops', 'stall', 5, 'Info stand / kiosk'], place_of_worship: ['faith', 'worship', 3, 'Place of worship'],
+  cemetery: ['faith', 'worship', 3, 'Cemetery'], crematorium: ['faith', 'worship', 4, 'Crematorium'], playground: ['kids', 'swing', 3, 'Playground'],
+  baby_changing: ['kids', 'child', 4, 'Baby changing'], kindergarten: ['kids', 'child', 4, 'Kindergarten'], childcare: ['kids', 'child', 4, 'Daycare'],
+  children_services: ['kids', 'child', 3, 'Children’s services'], school: ['learn', 'school', 3, 'School'], secondary_school: ['learn', 'school', 3, 'Secondary school'],
+  vocational_school: ['learn', 'school', 3, 'Vocational school'], university: ['learn', 'school', 2, 'University'], college: ['learn', 'school', 3, 'College'],
+  language_school: ['learn', 'school', 3, 'Language school'], bicycle_parking: ['mobility', 'bike', 5, 'Bike parking'], bicycle_rental: ['mobility', 'bike', 4, 'Bike rental'],
+  bike_share: ['mobility', 'bike', 4, 'Bike share (Velospot)'], bicycle_station: ['mobility', 'bike', 3, 'Bike station'],
+  bicycle_repair_station: ['mobility', 'wrench', 5, 'Bike repair station'], bicycle_pump: ['mobility', 'wrench', 5, 'Bike pump'],
+  bicycle_tube_vending: ['mobility', 'wrench', 5, 'Bike tube vending machine'], car_sharing: ['mobility', 'car', 5, 'Car sharing'],
+  car_rental: ['mobility', 'car', 4, 'Car rental'], taxi: ['mobility', 'car', 4, 'Taxi rank'], parking: ['mobility', 'parking', 4, 'Parking'],
+  parking_garage: ['mobility', 'parking', 3, 'Car park'], fuel: ['mobility', 'car', 4, 'Petrol station'], ev_charging: ['mobility', 'bolt', 5, 'EV charging'],
+  charging_station: ['mobility', 'bolt', 5, 'EV charging'], ev_parking: ['mobility', 'bolt', 5, 'EV parking'], ticket_machine: ['transit', 'ticket', 5, 'Ticket machine'],
+  ticket_validator: ['transit', 'ticket', 5, 'Ticket validator'], transit_stop: ['transit', 'bus', 5, 'Bus or tram stop'],
+  railway_station: ['transit', 'train', 1, 'Railway station'], platform_sector_sign: ['transit', 'sign', 5, 'Platform sector sign'],
+  station_inventory: ['transit', 'sign', 5, 'Station facilities'], recycling: ['recycling', 'bin', 5, 'Recycling'],
+  recycling_mobile: ['recycling', 'bin', 5, 'Mobile recycling point'], recycling_centre: ['recycling', 'bin', 3, 'Recycling centre'],
+  disabled_parking: ['access', 'wheelchair', 5, 'Disabled parking'], disability_services: ['access', 'wheelchair', 3, 'Disability services'],
+  elevator: ['access', 'elevator', 4, 'Lift'], tactile_paving: ['access', 'tactile', 5, 'Tactile paving'],
+  tactile_safety_line: ['access', 'tactile', 5, 'Tactile safety line'], acoustic_crossing_signal: ['access', 'sound', 5, 'Acoustic crossing signal'],
+  acoustic_info_box: ['access', 'sound', 5, 'Talking information point'], sports: ['sport', 'ball', 3, 'Sports facility'],
+  sports_centre: ['sport', 'ball', 3, 'Sports centre'], swimming_pool: ['sport', 'swim', 2, 'Swimming pool'], water_park: ['sport', 'swim', 2, 'Water park'],
+  ice_rink: ['sport', 'ball', 2, 'Ice rink'], park: ['sport', 'tree', 3, 'Park'], garden: ['sport', 'tree', 4, 'Garden'],
+  nature_reserve: ['sport', 'tree', 3, 'Nature reserve'], allotments: ['sport', 'tree', 5, 'Allotment gardens'], pitch: ['sport', 'ball', 5, 'Sports pitch'],
+  public_art: ['culture', 'brush', 5, 'Public art'], artwork: ['culture', 'brush', 5, 'Artwork'], memorial: ['culture', 'star', 5, 'Memorial'],
+  milestone: ['culture', 'star', 5, 'Milestone'], attraction: ['culture', 'star', 2, 'Sight'], exhibition_centre: ['culture', 'star', 3, 'Exhibition centre'],
   coworking: ['business', 'briefcase', 4, 'Coworking space'],
 };
-// Raw categories that read better with another label
+
 const LABELS: Record<string, string> = {
   fast_food: 'Fast food', ice_cream: 'Ice cream', arts_centre: 'Arts centre', events_venue: 'Event venue',
   guest_house: 'Guest house', camp_site: 'Campsite', caravan_site: 'Caravan site', second_hand: 'Second-hand shop',
   doityourself: 'DIY store', department_store: 'Department store', dry_cleaning: 'Dry cleaner', it: 'IT services',
   fitness_centre: 'Gym', sports_hall: 'Sports hall', estate_agent: 'Estate agent', yes: 'Place',
 };
-const PLACE_GROUP: Record<string, [MapGroupKey, string, PlaceRank]> = { // places.json "group" → map group, glyph, rank
+
+const PLACE_GROUP: Record<string, [MapGroupKey, string, PlaceRank]> = {
   food_drink: ['food', 'fork', 4], shopping: ['shops', 'bag', 5], lodging: ['stay', 'bed', 3],
   attractions_culture: ['culture', 'star', 4], leisure_sport: ['sport', 'ball', 4],
   services: ['business', 'briefcase', 5], health: ['health', 'cross', 4], worship: ['faith', 'worship', 3],
 };
+
 const humanize = (c: string) => {
   const s = String(c).split(/[;,]/)[0].replace(/_/g, ' ').trim();
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
-// → [group, glyph, rank, label]
-/** Sorts a data category into a map group.
- *  @param category the category in data/*.json: 'pharmacy', 'drinking_water', 'cafe'
- *  @param placeGroup the "group" of a record of places.json ('food_drink', 'shopping', …); left out for the other files */
 function classify(category: string, placeGroup?: string): PlaceClass {
   if (CATS[category]) return CATS[category];
   const label = LABELS[category] || humanize(category);
@@ -279,9 +177,7 @@ function classify(category: string, placeGroup?: string): PlaceClass {
     const minor = /^(building|monument|citywalls|bridge|tomb|locomotive|ruins|archaeological_site|city_gate|yes)$/.test(category);
     return ['culture', 'star', major ? 3 : minor ? 5 : 4, label];
   }
-  if (placeGroup === 'leisure_sport') {
-    return ['sport', /pool|water|sauna/.test(category) ? 'swim' : 'ball', 4, label];
-  }
+  if (placeGroup === 'leisure_sport') return ['sport', /pool|water|sauna/.test(category) ? 'swim' : 'ball', 4, label];
   if (placeGroup === 'services') {
     if (/school|educational|university|college/.test(category)) return ['learn', 'school', 3, label];
     if (/^(administrative|administration|quango|government)$/.test(category)) return ['help', 'building', 3, label];
@@ -292,7 +188,6 @@ function classify(category: string, placeGroup?: string): PlaceClass {
   return [g[0], g[1], g[2], label];
 }
 
-/** Search word (German, French, everyday English: 'apotheke', 'wc') → the words of the labels it means ('pharmacy', 'toilet'). */
 const SEARCH_ALIASES: Record<string, string> = {
   wc: 'toilet', loo: 'toilet', bathroom: 'toilet', restroom: 'toilet', washroom: 'toilet', lavatory: 'toilet',
   toilette: 'toilet', toiletten: 'toilet', klo: 'toilet', toilettes: 'toilet',

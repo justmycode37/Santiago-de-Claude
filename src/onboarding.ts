@@ -1,8 +1,4 @@
-// The introduction for a first visit: a welcome page, the demo (a short journey: a walk, a tram ride, a walk),
-// then two short questions that set existing settings (walking speed, access needs), then the map.
-// Whether it shows is decided in the <head> of index.html (localStorage 'onboarding', ?intro), which also holds back
-// the location prompt until it is over. Settings › "Show the introduction again" opens it once more.
-// Nothing is kept here: every answer goes straight into settings.ts (SETTINGS).
+// First-visit introduction: welcome, guided Bern tram demo, walking speed, and access needs.
 import * as maplibregl from 'maplibre-gl';
 import { SETTINGS, type Settings } from './settings.ts';
 import { LAYERS } from './layers.ts';
@@ -11,25 +7,24 @@ import { textKey } from './store.ts';
 import { ONBOARDING } from './storage-names.ts';
 import { stationFrame } from './geo.ts';
 import { cumLength, nearestOnLine, pointAtLength } from './geom2d.ts';
-/** The access needs asked for: switches of the settings page. */
+
 type NeedKey = 'wheelchair' | 'stepFree' | 'fewerStairs' | 'noEscalators' | 'lowVision';
 interface Need { key: NeedKey; color: string; title: string; note: string; icon: string }
-/** What the demo reports while it runs, and how it ended. */
 type Act = 1 | 2 | 3;
 type DemoState = Act | 'arrived' | 'error';
 type DemoEnd = 'finished' | 'skipped' | 'unavailable';
-interface Demo { over: Promise<DemoEnd>; close(): void; /** Reduced motion: on to the next act; false when there is none. */ next(): boolean }
+interface Demo { over: Promise<DemoEnd>; close(): void; next(): boolean }
 type PageName = 'welcome' | 'demo' | 'speed' | 'access';
+type XY = [x: number, y: number];
+interface Line { total: number; at(s: number): XY; bearing(s: number): number; nearest(p: XY): number }
+interface Clock { rate(): number; set(rate: number): void; wait(ms: number): Promise<void>; real(ms: number): Promise<void>; stop(): void }
 
-/** 'started' until the introduction has been finished, then 'done' (set first in the <head>: src/inline/first-visit.ts). */
 export const ONBOARDING_KEY = textKey(ONBOARDING);
 const html = document.documentElement;
-const reducedMotion = () => !!((window.matchMedia as typeof matchMedia | undefined) && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const reducedMotion = () => !!matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-// The five stops of the walking speed slider (settings.ts), each with a word on what it is like
 const SPEED_NOTES = ['A careful pace, or with small children', 'A stroll', 'The pace timetables assume', 'Walking with a purpose', 'Almost a jog'];
 const SPEEDS = SETTINGS.speedPresets.map((s, i, all) => ({ label: s.label, kmh: s.kmh, note: all.length === SPEED_NOTES.length ? SPEED_NOTES[i] : '' }));
-// Access needs → the switches of the settings page (same keys, icons and colours)
 const NEEDS: Need[] = [
   { key: 'wheelchair', color: 'navy', title: 'I use a wheelchair', note: 'Step-free routes that also avoid barriers a wheelchair can’t pass.',
     icon: '<circle cx="10" cy="4.5" r="1.7" fill="currentColor" stroke="none" /><path d="M10 8v6h5.5l2.5 5M10 10.8h4.5M7.3 12.2a5 5 0 1 0 5.9 7" />' },
@@ -42,69 +37,74 @@ const NEEDS: Need[] = [
   { key: 'lowVision', color: 'rose', title: 'I’m blind or have low vision', note: 'Events and groups for you, with the Community events add-on. Doesn’t change routes yet.',
     icon: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" />' },
 ];
-// A stricter need includes the milder ones (settings.ts, effective()): those show as on and can't be switched off
 const impliedBy: Partial<Record<NeedKey, (p: Settings) => boolean>> = {
   stepFree: (p) => p.wheelchair,
   fewerStairs: (p) => p.stepFree,
   noEscalators: (p) => p.stepFree,
 };
 
-// ---------- The demo: the one seam to the showcase ----------
-// A short journey in Bern, played by itself in three acts on a tilted map of its own (docs/onboarding.md):
-//   1  the walk across Hirschengraben to tram platform B,
-//   2  the ride to Bern, Bahnhof: the app notices that you are on the tram and follows it,
-//   3  the walk from the tram stop to the main entrance of the station.
-// It is a fixed script: no timetable request, the same at any time of day. Nothing else in this file depends on
-// what the demo is; `startDemo` is the only place that knows.
-type XY = [x: number, y: number];
-// The two walks as the station router finds them in stations3d/bern.js (Hirschengraben stop C → stop B; Bern,
-// Bahnhof stop B → in front of the main entrance), and the tram track from the south end of Hirschengraben past
-// platform B to the stop at the station and on (tracks 3, 238, 139, 187): in the model's metres, x east, y north
 const WALK_1: XY[] = [[-68.8, -200.8], [-78.4, -198.5], [-85.7, -204.2], [-93, -202.3], [-94.1, -202.8], [-98.6, -207.9], [-99.9, -210.4]];
-const WALK_3: XY[] = [[120.3, -126.7], [118.7, -120.3], [117.6, -116.1], [116.8, -113.1], [116.6, -112.4], [116.4, -108.7], [103.6, -104.1],
-  [100, -93.2], [94.9, -84.9], [94.9, -83.1], [94.3, -81.3], [93.3, -80.1], [86, -66], [79.4, -53.1], [75.8, -38.9]];
-const TRACK: XY[] = [[-124.94, -292.28], [-101.92, -209.02], [-98.92, -201.22], [-96.81, -197.73], [-93.51, -193.85], [-88.1, -189.5],
+const WALK_3: XY[] = [
+  [120.3, -126.7], [118.7, -120.3], [117.6, -116.1], [116.8, -113.1], [116.6, -112.4], [116.4, -108.7], [103.6, -104.1],
+  [100, -93.2], [94.9, -84.9], [94.9, -83.1], [94.3, -81.3], [93.3, -80.1], [86, -66], [79.4, -53.1], [75.8, -38.9],
+];
+const TRACK: XY[] = [
+  [-124.94, -292.28], [-101.92, -209.02], [-98.92, -201.22], [-96.81, -197.73], [-93.51, -193.85], [-88.1, -189.5],
   [-81.77, -185.81], [-68.47, -179.57], [-60.85, -176.88], [-51.79, -174.12], [-32.43, -169.1], [6.48, -159.55], [45.36, -150.04],
-  [61.27, -145.76], [75.1, -141.14], [141.57, -117.85], [181.2, -104.6]];
-// (in the frame of Bern's station model, stations3d/SCHEMA.md)
+  [61.27, -145.76], [75.1, -141.14], [141.57, -117.85], [181.2, -104.6],
+];
 const MODEL = stationFrame([7.4391, 46.9488]);
 const toLngLat = (p: XY): [number, number] => MODEL.toLL(p[0], p[1]);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const smooth = (t: number) => { t = clamp(t, 0, 1); return t * t * t * (t * (t * 6 - 15) + 10); };
 const gentle = (t: number) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-// A line by its length: the point and the compass bearing at s metres, and the s nearest to a point
-interface Line { total: number; at(s: number): XY; bearing(s: number): number; nearest(p: XY): number }
-function byLength(line: XY[]): Line {
-  const cum = cumLength(line), total = cum[cum.length - 1];
-  const at = (s: number): XY => pointAtLength(line, cum, clamp(s, 0, total)) as XY;
-  const bearing = (s: number) => { const a = at(s - 4), b = at(s + 4); return Math.atan2(b[0] - a[0], b[1] - a[1]) * 180 / Math.PI; };
-  const nearest = (p: XY) => nearestOnLine(line, cum, p[0], p[1])?.s ?? 0;
-  return { total, at, bearing, nearest };
-}
-const track = byLength(TRACK), walk1 = byLength(WALK_1), walk3 = byLength(WALK_3);
-const S_HG = track.nearest([-102.4, -207.2]);    // where the tram's front stops at Hirschengraben B: just past the end of the walk
-const S_BHF = track.nearest([113, -127.9]);      // …and at Bern, Bahnhof B: just before the place where the walk crosses the track
-const LINE = '9';
-const WALK_MS = 1.3;                              // a normal walking pace, metres a second…
-const SPEED_1 = 1.5, SPEED_3 = 1.9;               // …and how much faster each walk plays it
-const Z_WALK = 18.6, Z_RIDE = 17.7;              // the map's zoom while walking and riding
-const LOAD_MS = 12000;                           // a map that has not come by then is not coming
-const COLOR_WALK = '#FFD34B', COLOR_WALK_EDGE = '#14161A';   // walks as the journey map draws them (journey-map.ts)
 
-// The demo's own clock: everything in it that walks, waits or glides asks this clock. The journey plays at PACE
-// times the pace it was made at, and FAST times that again while the picture is held down. What has its own fixed
-// length on the screen (a fade, the trip at a glance) and what waits for something to load uses `real`, which no
-// pace changes.
-const PACE = 3, FAST = 2;
-interface Clock { rate(): number; set(rate: number): void; wait(ms: number): Promise<void>; real(ms: number): Promise<void>; stop(): void }
+function byLength(line: XY[]): Line {
+  const cum = cumLength(line);
+  const total = cum[cum.length - 1];
+  const at = (s: number): XY => pointAtLength(line, cum, clamp(s, 0, total)) as XY;
+  return {
+    total,
+    at,
+    bearing(s) { const a = at(s - 4); const b = at(s + 4); return (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI; },
+    nearest: (p) => nearestOnLine(line, cum, p[0], p[1])?.s ?? 0,
+  };
+}
+
+const track = byLength(TRACK);
+const walk1 = byLength(WALK_1);
+const walk3 = byLength(WALK_3);
+const S_HG = track.nearest([-102.4, -207.2]);
+const S_BHF = track.nearest([113, -127.9]);
+const LINE = '9';
+const WALK_MS = 1.3;
+const SPEED_1 = 1.5;
+const SPEED_3 = 1.9;
+const Z_WALK = 18.6;
+const Z_RIDE = 17.7;
+const LOAD_MS = 12000;
+const PACE = 3;
+const FAST = 2;
+
+const ICON_WALK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12.5" cy="4.6" r="1.8" fill="currentColor" stroke="none" /><path d="M12.5 8.2l-2.6 5 3.1 2.6.6 5M9.9 13.2l-1.2 3.6-2.4 3M12.5 8.2l3.2 2.6 2.8.6M12.3 8.4l-3.6 1.4-.9 3" /></svg>';
+const ICON_TRAM = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="5" width="13" height="12.5" rx="3" /><path d="M5.5 11.5h13M9 20.5l1.5-3M15 20.5l-1.5-3M9 5l3-2.5L15 5" /><circle cx="9" cy="14.5" r=".9" fill="currentColor" stroke="none" /><circle cx="15" cy="14.5" r=".9" fill="currentColor" stroke="none" /></svg>';
+const ICON_WAIT = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>';
+const ICON_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" /><circle cx="12" cy="10.5" r="2.4" /></svg>';
+
 function makeClock(): Clock {
   const waits = new Set<{ left: number; ok: () => void }>();
   const timers: number[] = [];
-  let rate = PACE, dead = false, last = performance.now();
+  let rate = PACE;
+  let dead = false;
+  let last = performance.now();
   const id = window.setInterval(() => {
-    const now = performance.now(), dt = Math.min(250, now - last) * rate;
+    const now = performance.now();
+    const dt = Math.min(250, now - last) * rate;
     last = now;
-    for (const w of [...waits]) { w.left -= dt; if (w.left <= 0) { waits.delete(w); w.ok(); } }
+    for (const w of [...waits]) {
+      w.left -= dt;
+      if (w.left <= 0) { waits.delete(w); w.ok(); }
+    }
   }, 40);
   return {
     rate: () => rate,
@@ -115,10 +115,7 @@ function makeClock(): Clock {
   };
 }
 
-// ----- Before act 1: the trip at a glance, while the map loads behind it -----
-const ICON_WALK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12.5" cy="4.6" r="1.8" fill="currentColor" stroke="none" /><path d="M12.5 8.2l-2.6 5 3.1 2.6.6 5M9.9 13.2l-1.2 3.6-2.4 3M12.5 8.2l3.2 2.6 2.8.6M12.3 8.4l-3.6 1.4-.9 3" /></svg>';
-interface Plan { hide(): void; fail(): void; destroy(): void }
-function makePlan(host: HTMLElement): Plan {
+function makePlan(host: HTMLElement) {
   const box = document.createElement('div');
   box.className = 'ob-plan on';
   box.innerHTML = `<div class="ob-plan-in">
@@ -135,32 +132,19 @@ function makePlan(host: HTMLElement): Plan {
   host.appendChild(box);
   return {
     hide() { box.classList.remove('on'); },
-    // the trip at a glance stays: it is all the demo can show now
-    fail() { box.classList.add('on'); box.querySelector<HTMLElement>('.ob-plan-bar')!.hidden = true; box.querySelector<HTMLElement>('.ob-plan-err')!.hidden = false; },
+    fail() {
+      box.classList.add('on');
+      box.querySelector<HTMLElement>('.ob-plan-bar')!.hidden = true;
+      box.querySelector<HTMLElement>('.ob-plan-err')!.hidden = false;
+    },
     destroy() { box.remove(); },
   };
 }
 
-// ----- The journey, on a map of its own inside the demo's box -----
-const ICON_TRAM = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="5" width="13" height="12.5" rx="3" /><path d="M5.5 11.5h13M9 20.5l1.5-3M15 20.5l-1.5-3M9 5l3-2.5L15 5" /><circle cx="9" cy="14.5" r=".9" fill="currentColor" stroke="none" /><circle cx="15" cy="14.5" r=".9" fill="currentColor" stroke="none" /></svg>';
-const ICON_WAIT = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>';
-const ICON_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" /><circle cx="12" cy="10.5" r="2.4" /></svg>';
-interface Trip {
-  /** The map is there (false: it could not be loaded). */
-  ready: Promise<boolean>;
-  walk1(): Promise<void>;
-  ride(): Promise<void>;
-  walk3(): Promise<void>;
-  /** Reduced motion: the end of that act as a still picture. */
-  still(act: Act): void;
-  destroy(): void;
-}
-
-function makeTrip(host: HTMLElement, clock: Clock): Trip {
+function makeTrip(host: HTMLElement, clock: Clock) {
   const box = document.createElement('div');
   box.className = 'ob-trip';
-  box.innerHTML = `<div class="ob-trip-map"></div>
-      <div class="ob-card" role="status"><span class="ob-card-ic"></span><span class="ob-card-t"><b></b><small></small></span></div>`;
+  box.innerHTML = '<div class="ob-trip-map"></div><div class="ob-card" role="status"><span class="ob-card-ic"></span><span class="ob-card-t"><b></b><small></small></span></div>';
   host.appendChild(box);
   const card = box.querySelector<HTMLElement>('.ob-card')!;
   const say = (icon: string, title: string, sub: string, kind: 'walk' | 'wait' | 'tram' | 'off') => {
@@ -177,142 +161,147 @@ function makeTrip(host: HTMLElement, clock: Clock): Trip {
   const done = () => say(ICON_OFF, 'You have arrived', 'Bern main station, main entrance', 'off');
   walking1();
 
-  const S0 = S_HG - 9, S1 = S_BHF - 9;          // where you are in the tram: at its first door
-  let map: maplibregl.Map | null = null, puck: maplibregl.Marker | null = null, puckEl: HTMLElement | null = null;
-  let raf = 0, dead = false;
-  const wait = clock.wait;
-  let cam: { c: XY; b: number } | null = null;   // where the map looks now: its centre and bearing
+  const S0 = S_HG - 9;
+  const S1 = S_BHF - 9;
+  let map: maplibregl.Map | null = null;
+  let puck: maplibregl.Marker | null = null;
+  let puckEl: HTMLElement | null = null;
+  let raf = 0;
+  let dead = false;
+  let cam: { c: XY; b: number } | null = null;
+  let settled = false;
+  let loaded = false;
+  let tiled = false;
+  let timer = 0;
+  let settle: (ok: boolean) => void = () => {};
+
   const place = (you: XY, center: XY, zoom: number, bearing: number) => {
     if (!map) return;
-    if (puck) puck.setLngLat(toLngLat(you));
+    puck?.setLngLat(toLngLat(you));
     map.jumpTo({ center: toLngLat(center), zoom, bearing, pitch: 54 });
     cam = { c: center, b: bearing };
   };
-  // you at s on the line; the map looks a little ahead of you
   const view = (line: Line, s: number, ahead: number, zoom: number, bearing: number) => place(line.at(s), line.at(s + ahead), zoom, bearing);
-  const asTram = (on: boolean) => { if (puckEl) puckEl.classList.toggle('tram', on); };
+  const asTram = (on: boolean) => { puckEl?.classList.toggle('tram', on); };
 
-  // The map is there once its style has loaded and the first tiles of the base map have come. One that is not there
-  // within LOAD_MS (no network, no WebGL, no tiles) has failed, and then nothing more of it is built
-  let settled = false, loaded = false, tiled = false, timer = 0;
-  let settle: (ok: boolean) => void = () => {};
   const ready = new Promise<boolean>((resolve) => {
     settle = (ok) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (!ok) { try { if (map) map.remove(); } catch (e) {} map = null; puck = null; puckEl = null; }
+      if (!ok) {
+        try { map?.remove(); } catch { /* ignore */ }
+        map = null;
+        puck = null;
+        puckEl = null;
+      }
       resolve(ok);
     };
   });
   timer = window.setTimeout(() => settle(false), LOAD_MS);
-  const ok = (v: boolean) => settle(v);
-  const both = () => { if (loaded && tiled) ok(true); };
+  const both = () => { if (loaded && tiled) settle(true); };
+
   try {
-    const gl = maplibregl; // part of the page's modules: always there once this runs
-    {
     const dark = html.dataset.theme === 'dark';
-    // The app's own map style (light, or its dark variant): already loaded behind the introduction, else fetched
     const style = (): Promise<maplibregl.StyleSpecification> => {
-      try {
-        const have = STYLES[dark ? 'dark' : 'light'];
-        if (have) return Promise.resolve(have);
-      } catch (e) {}
-      try { return fetch(STYLE_URL).then((r) => r.json()).then((base) => { try { return dark ? makeDarkStyle(base) : base; } catch (e) { return base; } }); }
-      catch (e) { return Promise.reject(e); }
+      const have = STYLES[dark ? 'dark' : 'light'];
+      if (have) return Promise.resolve(have);
+      return fetch(STYLE_URL).then((r) => r.json()).then((base) => {
+        try { return dark ? makeDarkStyle(base) : base; } catch { return base; }
+      });
     };
     style().then((st) => {
-      if (dead || settled) return ok(false);
-      map = new gl.Map({
+      if (dead || settled) return settle(false);
+      map = new maplibregl.Map({
         container: box.querySelector<HTMLElement>('.ob-trip-map')!, style: st, interactive: false, attributionControl: false,
         center: toLngLat(walk1.at(8)), zoom: Z_WALK, bearing: walk1.bearing(4), pitch: 54, maxPitch: 60,
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2), fadeDuration: 0, refreshExpiredTiles: false,
       });
       map.on('error', () => {});
-      // the dark style's road number plates, drawn when first needed (map-style.ts)
       map.setMissingStyleImageResolver((id) => {
         const s = !map || map.hasImage(id) ? null : roadNumberPlate(id);
         if (s) map!.addImage(id, s.data, { pixelRatio: s.ratio });
       });
-      // a tile of the base map (not of the demo's own lines) has come: there is something to see
       map.on('sourcedata', (e) => {
         if (tiled || !(e as { tile?: unknown }).tile || String(e.sourceId).startsWith('ob-')) return;
         tiled = true;
         both();
       });
       map.once('load', () => {
-        if (dead || settled || !map) return ok(false);
-        // houses stand up from the map, so the tilted picture reads as a place (the style draws them flat)
+        if (dead || settled || !map) return settle(false);
         try {
           const flat = st.layers.find((l) => l.type === 'fill' && (l as { 'source-layer'?: string })['source-layer'] === 'building') as { source: string } | undefined;
-          if (flat) map.addLayer({
-            id: 'ob-trip-houses', type: 'fill-extrusion', source: flat.source, 'source-layer': 'building', minzoom: 15,
-            paint: {
-              'fill-extrusion-color': dark ? '#3a3d47' : '#e9e6e0', 'fill-extrusion-opacity': .94,
-              'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 15],
-            },
-          });
-        } catch (e) {}
-        const line = (id: string, coords: [number, number][], paint: { color: string; width: number; edge: string; edgeWidth: number }) => {
+          if (flat) {
+            map.addLayer({
+              id: 'ob-trip-houses', type: 'fill-extrusion', source: flat.source, 'source-layer': 'building', minzoom: 15,
+              paint: {
+                'fill-extrusion-color': dark ? '#3a3d47' : '#e9e6e0', 'fill-extrusion-opacity': 0.94,
+                'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 15],
+              },
+            });
+          }
+        } catch { /* ignore */ }
+        const addLine = (id: string, coords: [number, number][], color: string, width: number, edge: string, edgeWidth: number) => {
           map!.addSource(id, { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } } });
           const layout = { 'line-cap': 'round', 'line-join': 'round' } as const;
-          map!.addLayer({ id: id + '-case', type: 'line', source: id, layout, paint: { 'line-color': paint.edge, 'line-width': paint.edgeWidth } });
-          map!.addLayer({ id: id + '-line', type: 'line', source: id, layout, paint: { 'line-color': paint.color, 'line-width': paint.width } });
+          map!.addLayer({ id: id + '-case', type: 'line', source: id, layout, paint: { 'line-color': edge, 'line-width': edgeWidth } });
+          map!.addLayer({ id: id + '-line', type: 'line', source: id, layout, paint: { 'line-color': color, 'line-width': width } });
         };
         const ride: [number, number][] = [];
         for (let s = S0 - 30; s <= S1 + 26; s += 2) ride.push(toLngLat(track.at(s)));
-        line('ob-ride', ride, { color: '#d6001c', width: 6.5, edge: dark ? '#1c1c1e' : '#ffffff', edgeWidth: 11 });
-        for (const [id, w] of [['ob-walk1', WALK_1], ['ob-walk3', WALK_3]] as const) line(id, w.map(toLngLat), { color: COLOR_WALK, width: 7, edge: COLOR_WALK_EDGE, edgeWidth: 10 });
-        const stop = (at: XY, name: string, side: 'left' | 'right') => {
+        addLine('ob-ride', ride, '#d6001c', 6.5, dark ? '#1c1c1e' : '#ffffff', 11);
+        for (const [id, w] of [['ob-walk1', WALK_1], ['ob-walk3', WALK_3]] as const) addLine(id, w.map(toLngLat), '#FFD34B', 7, '#14161A', 10);
+        const addStop = (at: XY, name: string, side: 'left' | 'right') => {
           const e = document.createElement('div');
           e.className = 'ob-stop ' + side;
           e.innerHTML = `<i></i><span>${name}</span>`;
-          new gl.Marker({ element: e, anchor: 'center' }).setLngLat(toLngLat(at)).addTo(map!);
+          new maplibregl.Marker({ element: e, anchor: 'center' }).setLngLat(toLngLat(at)).addTo(map!);
         };
-        stop(track.at(S0), 'Hirschengraben', 'left');
-        stop(track.at(S1), 'Bern, Bahnhof', 'right');
-        stop(walk3.at(walk3.total), 'Main entrance', 'right');
+        addStop(track.at(S0), 'Hirschengraben', 'left');
+        addStop(track.at(S1), 'Bern, Bahnhof', 'right');
+        addStop(walk3.at(walk3.total), 'Main entrance', 'right');
         puckEl = document.createElement('div');
         puckEl.className = 'ob-puck';
         puckEl.innerHTML = `<span class="ob-puck-you"></span><span class="ob-puck-tram">${ICON_TRAM}<b>${LINE}</b></span>`;
-        puck = new gl.Marker({ element: puckEl, anchor: 'center' }).setLngLat(toLngLat(walk1.at(0))).addTo(map);
+        puck = new maplibregl.Marker({ element: puckEl, anchor: 'center' }).setLngLat(toLngLat(walk1.at(0))).addTo(map);
         view(walk1, 0, 8, Z_WALK, walk1.bearing(4));
         loaded = true;
         both();
       });
-    }).catch(() => ok(false));
-    }
-  } catch (e) { ok(false); }
+    }).catch(() => settle(false));
+  } catch { settle(false); }
 
-  // Along `line` from s0 to s1 in T ms of the demo's clock. The map looks `ahead` metres in front of you and turns
-  // towards `aim` (default: the way the line goes), both a little behind, so that nothing jumps from one part of
-  // the journey to the next
-  const glide = (line: Line, s0: number, s1: number, T: number, ease: (t: number) => number, ahead: number, zoom: (u: number) => number,
-    aim = (s: number) => line.bearing(s + ahead * 1.4)) => {
-    let went = 0, last = 0;
-    return new Promise<void>((finished) => {
-      const tick = (now: number) => {
-        if (dead) return finished();
-        const dt = last ? Math.min(100, now - last) : 0;
-        last = now;
-        went += dt * clock.rate();
-        const u = clamp(went / T, 0, 1), s = s0 + (s1 - s0) * ease(u);
-        const to = line.at(s + ahead), c = cam ? cam.c : to, b = cam ? cam.b : aim(s);
-        const kc = 1 - Math.exp(-dt / 350), kb = 1 - Math.exp(-dt / 900);
-        let d = aim(s) - b;
-        d = ((d + 540) % 360) - 180;
-        place(line.at(s), [c[0] + (to[0] - c[0]) * kc, c[1] + (to[1] - c[1]) * kc], zoom(u), b + d * kb);
-        if (u < 1) raf = requestAnimationFrame(tick); else finished();
-      };
-      raf = requestAnimationFrame(tick);
-    });
-  };
-  // a few steps from one line to the next (onto the tram, off it)
+  const glide = (
+    line: Line, s0: number, s1: number, T: number, ease: (t: number) => number,
+    ahead: number, zoom: (u: number) => number, aim = (s: number) => line.bearing(s + ahead * 1.4),
+  ) => new Promise<void>((finished) => {
+    let went = 0;
+    let last = 0;
+    const tick = (now: number) => {
+      if (dead) return finished();
+      const dt = last ? Math.min(100, now - last) : 0;
+      last = now;
+      went += dt * clock.rate();
+      const u = clamp(went / T, 0, 1);
+      const s = s0 + (s1 - s0) * ease(u);
+      const to = line.at(s + ahead);
+      const c = cam ? cam.c : to;
+      const b = cam ? cam.b : aim(s);
+      const kc = 1 - Math.exp(-dt / 350);
+      const kb = 1 - Math.exp(-dt / 900);
+      const d = (((aim(s) - b) + 540) % 360) - 180;
+      place(line.at(s), [c[0] + (to[0] - c[0]) * kc, c[1] + (to[1] - c[1]) * kc], zoom(u), b + d * kb);
+      if (u < 1) raf = requestAnimationFrame(tick);
+      else finished();
+    };
+    raf = requestAnimationFrame(tick);
+  });
+
   const hop = (from: XY, to: XY, T: number, zoom: (u: number) => number, aim: number) => {
     const step = byLength([from, to]);
     return glide(step, 0, step.total, T, smooth, 0, zoom, () => aim);
   };
-  const walkTime = (line: Line, speed: number) => line.total / (WALK_MS * speed) * 1000;
+  const walkTime = (line: Line, speed: number) => (line.total / (WALK_MS * speed)) * 1000;
 
   return {
     ready,
@@ -321,21 +310,19 @@ function makeTrip(host: HTMLElement, clock: Clock): Trip {
       asTram(false);
       await glide(walk1, 0, walk1.total, walkTime(walk1, SPEED_1), gentle, 8, () => Z_WALK);
     },
-    // You wait, the tram is recognised, it glides to the station
     async ride() {
       waiting();
-      // from the end of the walk to the tram's door, while the map draws back a little
       await hop(walk1.at(walk1.total), track.at(S0), 900, (u) => Z_WALK + (Z_RIDE - Z_WALK) * smooth(u), track.bearing(S0 + 22));
-      await wait(2400);                       // a moment to read that the app knows you are waiting
+      await clock.wait(2400);
       if (dead) return;
       asTram(true);
       riding();
-      await wait(1700);
+      await clock.wait(1700);
       if (dead) return;
-      await glide(track, S0, S1, 9000, smooth, 16, (u) => Z_RIDE - .55 * Math.sin(Math.PI * u));
+      await glide(track, S0, S1, 9000, smooth, 16, (u) => Z_RIDE - 0.55 * Math.sin(Math.PI * u));
       if (dead) return;
       there();
-      await wait(1500);
+      await clock.wait(1500);
     },
     async walk3() {
       asTram(false);
@@ -346,51 +333,48 @@ function makeTrip(host: HTMLElement, clock: Clock): Trip {
       if (dead) return;
       done();
     },
-    still(act) {
+    still(act: Act) {
       ready.then((ok) => {
         if (!ok || dead) return;
         if (act === 1) { asTram(false); waiting(); view(walk1, walk1.total, 8, Z_WALK, walk1.bearing(walk1.total - 6)); }
         else if (act === 2) { asTram(true); there(); view(track, S1, -10, Z_RIDE, track.bearing(S1 - 20)); }
-        else { asTram(false); done(); view(walk3, walk3.total, -14, Z_WALK - .3, walk3.bearing(walk3.total - 10)); }
+        else { asTram(false); done(); view(walk3, walk3.total, -14, Z_WALK - 0.3, walk3.bearing(walk3.total - 10)); }
       });
     },
     destroy() {
       dead = true;
       settle(false);
       cancelAnimationFrame(raf);
-      try { if (map) map.remove(); } catch (e) {}
+      try { map?.remove(); } catch { /* ignore */ }
       map = null;
       box.remove();
     },
   };
 }
 
-// While it runs the demo is a layer of the Back stack (src/layers.ts): the back gesture leads on, as the button does
 let ending: (() => void) | null = null;
-const demoLayer = LAYERS.kind('intro-demo', { close: () => { if (ending) ending(); } });
+const demoLayer = LAYERS.kind('intro-demo', { close: () => { ending?.(); } });
 
-// Starts the demo inside `host`. `onState` hears the act that begins (1, 2, 3), 'arrived' (the journey is at its
-// end; the last picture stays) and 'error' (the map could not be shown). `over` resolves once it has gone:
-// 'finished' (after arriving), 'skipped' (before) or 'unavailable'. close() ends it from outside; so does the
-// back gesture. With prefers-reduced-motion nothing moves by itself: `next()` steps to the following act and
-// returns false once there is none.
-// While the picture is held down (anywhere on it, or on the button at its right edge), everything runs FAST times
-// as fast as it does otherwise.
 function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => void): Demo {
   const still = reducedMotion();
-  let end: (how: DemoEnd) => void, act: Act = 1, arrived = false, failed = false, ended = false, fast = false;
+  let end!: (how: DemoEnd) => void;
+  let act: Act = 1;
+  let arrived = false;
+  let failed = false;
+  let ended = false;
+  let fast = false;
   const over = new Promise<DemoEnd>((resolve) => { end = resolve; });
-  const clock = makeClock(), real = clock.real;
+  const clock = makeClock();
   const trip = makeTrip(host, clock);
   const plan = makePlan(host);
 
-  // ----- hold to go faster -----
   const hold = document.createElement('button');
   hold.type = 'button';
   hold.className = 'ob-fast';
   hold.setAttribute('aria-label', `Hold to play ${FAST === 2 ? 'twice' : FAST + ' times'} as fast`);
-  hold.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5l7 5.5-7 5.5zM13 6.5l7 5.5-7 5.5z" /></svg><span><b>Hold</b><em>' + FAST + '×</em></span>';
+  hold.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5l7 5.5-7 5.5zM13 6.5l7 5.5-7 5.5z" /></svg><span><b>Hold</b><em>${FAST}×</em></span>`;
   if (!still) host.appendChild(hold);
+
   const setFast = (on: boolean) => {
     if (fast === on || still || ended) return;
     fast = on;
@@ -407,9 +391,7 @@ function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => v
   hold.addEventListener('keyup', key);
   for (const n of ['pointerup', 'pointercancel', 'blur'] as const) window.addEventListener(n, up);
 
-  // ----- the back gesture leads on, as the button does -----
   demoLayer.open();
-
   const finish = () => {
     if (ended) return;
     setFast(false);
@@ -433,7 +415,6 @@ function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => v
     hold.remove();
     onState('arrived', 3);
   };
-  // The map has not come: the trip at a glance stays with a line that says so, and nothing more is built or run
   const fail = () => {
     if (ended || arrived || failed) return;
     failed = true;
@@ -445,36 +426,33 @@ function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => v
     onState('error', act);
   };
 
-  // The trip at a glance covers the map until it is there (and for long enough to be read), then the walk sets off
   onState(1, 1);
-  let shown = false;                               // the map is there and the cover has gone
-  Promise.all([real(still ? 400 : 3800), trip.ready]).then(async ([, ok]) => {
+  let shown = false;
+  Promise.all([clock.real(still ? 400 : 3800), trip.ready]).then(async ([, ok]) => {
     if (ended) return;
     if (!ok) return fail();
-    await real(350);                               // a few frames of the finished map, behind the cover
+    await clock.real(350);
     if (ended) return;
     plan.hide();
     shown = true;
     if (still) { trip.still(act); return; }
-    await real(700);                               // the cover has faded
+    await clock.real(700);
     if (ended) return;
     await trip.walk1();
     if (ended) return;
-    act = 2;
-    onState(2, 2);
+    onState((act = 2), 2);
     await trip.ride();
     if (ended) return;
-    act = 3;
-    onState(3, 3);
+    onState((act = 3), 3);
     await trip.walk3();
     if (ended) return;
-    await real(400);
+    await clock.real(400);
     arrive();
   });
-  // Reduced motion: nothing walks or glides; each press shows the next act as a still picture
+
   const next = () => {
     if (!still || ended || arrived || failed) return false;
-    if (!shown) return true;                       // nothing to show yet: the trip at a glance stays until the map is there
+    if (!shown) return true;
     if (act === 3) return false;
     act = act === 1 ? 2 : 3;
     onState(act, act);
@@ -486,113 +464,105 @@ function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => v
   return { over, close: finish, next };
 }
 
-// ---------- Page ----------
-const ART = `
-    <svg class="ob-art" viewBox="0 0 340 190" aria-hidden="true">
-      <path class="a-block" d="M0 0h118l-14 52H0zM150 0h190v38H140zM0 118h62l-20 72H0zM214 142h126v48H200z" />
-      <rect class="a-mon" x="96" y="76" width="18" height="18" rx="5" />
-      <path class="a-case" d="M62 150C84 112 118 108 150 118s62 4 84-22 26-40 46-48" />
-      <path class="a-way" d="M62 150C84 112 118 108 150 118M234 96C256 70 260 56 280 48" />
-      <path class="a-tram" d="M150 118C182 128 212 122 234 96" />
-      <path class="a-chev" d="M100 124l8-5-2 9" />
-      <circle class="a-stop" cx="150" cy="118" r="6.5" /><circle class="a-stop" cx="234" cy="96" r="6.5" />
-      <path class="a-you" d="M62 136l11 26-11-6-11 6z" transform="rotate(32 62 150)" />
-      <circle class="a-pin" cx="280" cy="48" r="9" />
-      <rect class="a-bay" x="136" y="134" width="26" height="26" rx="7" /><text class="a-bay-t" x="149" y="153">B</text>
-      <rect class="a-line" x="184" y="92" width="26" height="22" rx="7" /><text class="a-bay-t" x="197" y="109">9</text>
-    </svg>`;
+const ART = `<svg class="ob-art" viewBox="0 0 340 190" aria-hidden="true">
+  <path class="a-block" d="M0 0h118l-14 52H0zM150 0h190v38H140zM0 118h62l-20 72H0zM214 142h126v48H200z" />
+  <rect class="a-mon" x="96" y="76" width="18" height="18" rx="5" />
+  <path class="a-case" d="M62 150C84 112 118 108 150 118s62 4 84-22 26-40 46-48" />
+  <path class="a-way" d="M62 150C84 112 118 108 150 118M234 96C256 70 260 56 280 48" />
+  <path class="a-tram" d="M150 118C182 128 212 122 234 96" />
+  <path class="a-chev" d="M100 124l8-5-2 9" />
+  <circle class="a-stop" cx="150" cy="118" r="6.5" /><circle class="a-stop" cx="234" cy="96" r="6.5" />
+  <path class="a-you" d="M62 136l11 26-11-6-11 6z" transform="rotate(32 62 150)" />
+  <circle class="a-pin" cx="280" cy="48" r="9" />
+  <rect class="a-bay" x="136" y="134" width="26" height="26" rx="7" /><text class="a-bay-t" x="149" y="153">B</text>
+  <rect class="a-line" x="184" y="92" width="26" height="22" rx="7" /><text class="a-bay-t" x="197" y="109">9</text>
+</svg>`;
 
 const speedRows = SPEEDS.map((s, i) => `
-        <label class="set-row">
-          <span class="set-text"><b id="obSpeedT${i}">${s.label}</b>${s.note ? `<small id="obSpeedD${i}">${s.note}</small>` : ''}</span>
-          <span class="ob-kmh" id="obSpeedK${i}">${s.kmh} km/h</span>
-          <input class="ob-pick" type="radio" name="obSpeed" value="${s.kmh}" aria-labelledby="obSpeedT${i}" aria-describedby="obSpeedK${i}${s.note ? ` obSpeedD${i}` : ''}" />
-        </label>`).join('');
+  <label class="set-row">
+    <span class="set-text"><b id="obSpeedT${i}">${s.label}</b>${s.note ? `<small id="obSpeedD${i}">${s.note}</small>` : ''}</span>
+    <span class="ob-kmh" id="obSpeedK${i}">${s.kmh} km/h</span>
+    <input class="ob-pick" type="radio" name="obSpeed" value="${s.kmh}" aria-labelledby="obSpeedT${i}" aria-describedby="obSpeedK${i}${s.note ? ` obSpeedD${i}` : ''}" />
+  </label>`).join('');
 
 const needRows = NEEDS.map((n) => `
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--${n.color})${n.color === 'sun' ? ';--f:#344D77' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24">${n.icon}</svg></span>
-          <span class="set-text"><b id="obNeedT-${n.key}">${n.title}</b>${n.note ? `<small id="obNeedD-${n.key}">${n.note}</small>` : ''}</span>
-          <input class="switch" type="checkbox" role="switch" data-need="${n.key}" aria-labelledby="obNeedT-${n.key}"${n.note ? ` aria-describedby="obNeedD-${n.key}"` : ''} />
-        </label>`).join('');
+  <label class="set-row">
+    <span class="set-ic" style="--c:var(--${n.color})${n.color === 'sun' ? ';--f:#344D77' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24">${n.icon}</svg></span>
+    <span class="set-text"><b id="obNeedT-${n.key}">${n.title}</b>${n.note ? `<small id="obNeedD-${n.key}">${n.note}</small>` : ''}</span>
+    <input class="switch" type="checkbox" role="switch" data-need="${n.key}" aria-labelledby="obNeedT-${n.key}"${n.note ? ` aria-describedby="obNeedD-${n.key}"` : ''} />
+  </label>`).join('');
 
 const MARKUP = `
-    <div class="ob-page ob-welcome" data-page="welcome" hidden>
-      <div class="ob-scroll"><div class="ob-inner">
-        ${ART}
-        <h1 id="obT-welcome" tabindex="-1">Want to see what the app can do for you?</h1>
-        <p class="ob-lead">Walk to the tram, ride one stop and walk to Bern main station, guided by the app. About half a minute.</p>
-      </div></div>
-      <div class="ob-actions">
-        <button class="ob-btn primary" type="button" data-go="demo">Yes, show me</button>
-        <button class="ob-btn quiet" type="button" data-go="speed">Skip demo</button>
-      </div>
+  <div class="ob-page ob-welcome" data-page="welcome" hidden>
+    <div class="ob-scroll"><div class="ob-inner">
+      ${ART}
+      <h1 id="obT-welcome" tabindex="-1">Want to see what the app can do for you?</h1>
+      <p class="ob-lead">Walk to the tram, ride one stop and walk to Bern main station, guided by the app. About half a minute.</p>
+    </div></div>
+    <div class="ob-actions">
+      <button class="ob-btn primary" type="button" data-go="demo">Yes, show me</button>
+      <button class="ob-btn quiet" type="button" data-go="speed">Skip demo</button>
     </div>
-
-    <div class="ob-demo" data-page="demo" hidden>
-      <h1 class="ob-sr" id="obT-demo" tabindex="-1">The demo: a walk, a tram ride and a walk in Bern</h1>
-      <div id="obDemoHost"></div>
-      <div class="ob-actions">
-        <ol class="ob-acts" id="obActs" aria-hidden="true"><li>Walk to the stop</li><li>Tram 9</li><li>Walk to the station</li></ol>
-        <button class="ob-btn soft" id="obSkip" type="button">Skip the demo</button>
-      </div>
-      <p class="ob-sr" id="obDemoSay" role="status"></p>
+  </div>
+  <div class="ob-demo" data-page="demo" hidden>
+    <h1 class="ob-sr" id="obT-demo" tabindex="-1">The demo: a walk, a tram ride and a walk in Bern</h1>
+    <div id="obDemoHost"></div>
+    <div class="ob-actions">
+      <ol class="ob-acts" id="obActs" aria-hidden="true"><li>Walk to the stop</li><li>Tram 9</li><li>Walk to the station</li></ol>
+      <button class="ob-btn soft" id="obSkip" type="button">Skip the demo</button>
     </div>
-
-    <div class="ob-page" data-page="speed" hidden>
-      <div class="ob-scroll"><div class="ob-inner">
-        <p class="ob-step">Question 1 of 2</p>
-        <h1 id="obT-speed" tabindex="-1">How fast do you walk?</h1>
-        <p class="ob-lead">Used for every walk. Not sure? Leave it on Normal.</p>
-        <div class="set-group" role="radiogroup" aria-labelledby="obT-speed">${speedRows}
-        </div>
-        <div class="set-group" id="obAutoGroup" hidden>
-          <label class="set-row">
-            <span class="set-text"><b id="obAutoT">Adjust to how I walk</b><small id="obAutoD">Measures your pace and sets the speed for you. Stays on this device.</small></span>
-            <input class="switch" type="checkbox" role="switch" id="obAuto" aria-labelledby="obAutoT" aria-describedby="obAutoD" />
-          </label>
-        </div>
-      </div></div>
-      <div class="ob-actions">
-        <button class="ob-btn primary" type="button" data-go="access">Continue</button>
-        <button class="ob-btn quiet" type="button" data-go="welcome">Back</button>
+    <p class="ob-sr" id="obDemoSay" role="status"></p>
+  </div>
+  <div class="ob-page" data-page="speed" hidden>
+    <div class="ob-scroll"><div class="ob-inner">
+      <p class="ob-step">Question 1 of 2</p>
+      <h1 id="obT-speed" tabindex="-1">How fast do you walk?</h1>
+      <p class="ob-lead">Used for every walk. Not sure? Leave it on Normal.</p>
+      <div class="set-group" role="radiogroup" aria-labelledby="obT-speed">${speedRows}</div>
+      <div class="set-group" id="obAutoGroup" hidden>
+        <label class="set-row">
+          <span class="set-text"><b id="obAutoT">Adjust to how I walk</b><small id="obAutoD">Measures your pace and sets the speed for you. Stays on this device.</small></span>
+          <input class="switch" type="checkbox" role="switch" id="obAuto" aria-labelledby="obAutoT" aria-describedby="obAutoD" />
+        </label>
       </div>
+    </div></div>
+    <div class="ob-actions">
+      <button class="ob-btn primary" type="button" data-go="access">Continue</button>
+      <button class="ob-btn quiet" type="button" data-go="welcome">Back</button>
     </div>
+  </div>
+  <div class="ob-page" data-page="access" hidden>
+    <div class="ob-scroll"><div class="ob-inner">
+      <p class="ob-step">Question 2 of 2</p>
+      <h1 id="obT-access" tabindex="-1">Is there anything the app should plan around?</h1>
+      <p class="ob-lead">Switch on what applies to you.</p>
+      <div class="set-group" role="group" aria-labelledby="obT-access">${needRows}</div>
+      <p class="set-foot">Stays on this device. Change it anytime in Settings.</p>
+      <p class="set-foot" id="obGeoNote" hidden>Next, your browser asks for your location, to show where you are and start journeys there.</p>
+    </div></div>
+    <div class="ob-actions">
+      <button class="ob-btn primary" type="button" data-go="done">Open the map</button>
+      <button class="ob-btn quiet" type="button" data-go="speed">Back</button>
+    </div>
+  </div>`;
 
-    <div class="ob-page" data-page="access" hidden>
-      <div class="ob-scroll"><div class="ob-inner">
-        <p class="ob-step">Question 2 of 2</p>
-        <h1 id="obT-access" tabindex="-1">Is there anything the app should plan around?</h1>
-        <p class="ob-lead">Switch on what applies to you.</p>
-        <div class="set-group" role="group" aria-labelledby="obT-access">${needRows}
-        </div>
-        <p class="set-foot">Stays on this device. Change it anytime in Settings.</p>
-        <p class="set-foot" id="obGeoNote" hidden>Next, your browser asks for your location, to show where you are and start journeys there.</p>
-      </div></div>
-      <div class="ob-actions">
-        <button class="ob-btn primary" type="button" data-go="done">Open the map</button>
-        <button class="ob-btn quiet" type="button" data-go="speed">Back</button>
-      </div>
-    </div>`;
-
-let el: HTMLElement | null = null;        // the layer, built on first use
+let el: HTMLElement | null = null;
 let isOpen = false;
-let demo: Demo | null = null;      // the running demo
+let demo: Demo | null = null;
 let madeInert: HTMLElement[] = [];
+let cssPromise: Promise<unknown> | null = null;
 const themeMeta = document.querySelector('meta[name="theme-color"]');
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => el!.querySelector<E>(sel)!;
 
-let cssPromise: Promise<unknown> | null = null;
 function loadCss() {
-  if (!cssPromise) cssPromise = new Promise((resolve, reject) => {
+  return (cssPromise ||= new Promise((resolve, reject) => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = 'onboarding.css'; // next to index.html
+    link.href = 'onboarding.css';
     link.onload = resolve;
     link.onerror = reject;
     document.head.appendChild(link);
-  });
-  return cssPromise;
+  }));
 }
 
 function build() {
@@ -604,7 +574,6 @@ function build() {
   el.hidden = true;
   el.innerHTML = MARKUP;
   document.body.appendChild(el);
-
   el.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-go]');
     if (b) go(b.dataset.go as PageName | 'done');
@@ -618,7 +587,6 @@ function build() {
   });
 }
 
-// The answers as the settings have them now
 function render() {
   if (!el) return;
   const p = SETTINGS.prefs();
@@ -628,26 +596,23 @@ function render() {
   el.querySelectorAll<HTMLInputElement>('input[data-need]').forEach((input) => {
     const k = input.dataset.need as NeedKey;
     input.checked = !!p[k];
-    input.disabled = impliedBy[k] ? !!impliedBy[k](p) : false;
+    input.disabled = !!impliedBy[k]?.(p);
   });
-  // "Adjust to how I walk" exists once the walking-speed-auto branch is in
   const auto = 'autoSpeed' in p;
   $('#obAutoGroup').hidden = !auto;
   if (auto) $<HTMLInputElement>('#obAuto').checked = !!p.autoSpeed;
 }
 
 function setInert() {
-  // (this overlay is the one to use now, also where another made it inert behind itself: the 3D view, station-view.ts)
   if (el) el.inert = false;
   for (const n of document.body.children as HTMLCollectionOf<HTMLElement>) {
-    // (what a screen reader is told, #srSay and the toast, is still said: inert would silence them)
     if (n === el || n.inert || n.id === 'srSay' || n.id === 'toast' || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) continue;
     n.inert = true;
     madeInert.push(n);
   }
 }
+
 const paintChrome = () => { if (themeMeta && isOpen && el) themeMeta.setAttribute('content', getComputedStyle(el).getPropertyValue('--sp-bg').trim()); };
-// The app is still starting behind a first visit: what it adds or sets after us is covered too
 const again = () => { if (isOpen) { setInert(); paintChrome(); } };
 document.addEventListener('DOMContentLoaded', again);
 window.addEventListener('load', again);
@@ -657,8 +622,7 @@ function page(name: PageName) {
   el!.setAttribute('aria-labelledby', 'obT-' + name);
   const sc = el!.querySelector(`[data-page="${name}"] .ob-scroll`);
   if (sc) sc.scrollTop = 0;
-  const h = document.getElementById('obT-' + name);
-  if (h) h.focus({ preventScroll: true });
+  document.getElementById('obT-' + name)?.focus({ preventScroll: true });
 }
 
 function go(name: PageName | 'done') {
@@ -669,21 +633,22 @@ function go(name: PageName | 'done') {
 }
 
 function runDemo() {
-  const skip = $('#obSkip'), say = $('#obDemoSay'), acts = $('#obActs');
+  const skip = $('#obSkip');
+  const say = $('#obDemoSay');
+  const acts = $('#obActs');
   const ACT_SAYS = ['', 'Walking across Hirschengraben to the tram stop.', 'On tram 9 to Bern, Bahnhof. The app noticed that you got on.', 'Walking from the tram stop to the main entrance of the station.'];
-  const still = reducedMotion();
-  skip.textContent = still ? 'Next' : 'Skip the demo';
+  skip.textContent = reducedMotion() ? 'Next' : 'Skip the demo';
   skip.className = 'ob-btn soft';
   say.textContent = '';
   page('demo');
-  const mine = demo = startDemo($('#obDemoHost'), (state, act) => {
+  const mine = (demo = startDemo($('#obDemoHost'), (state, act) => {
     acts.dataset.act = String(act);
     if (typeof state === 'number') { say.textContent = ACT_SAYS[state]; return; }
     skip.textContent = 'Continue';
     skip.className = 'ob-btn primary go';
     say.textContent = state === 'error' ? 'The demo can’t be shown here. Continue to the questions.' : 'You have arrived at the main station. Continue to the questions.';
     if (state === 'arrived' || state === 'error') skip.focus({ preventScroll: true });
-  });
+  }));
   mine.over.then(() => {
     if (demo !== mine) return;
     demo = null;
@@ -691,68 +656,54 @@ function runDemo() {
   });
 }
 
-/** Shows the introduction (again). Does nothing while it is open. */
 function open() {
   if (isOpen) return;
   isOpen = true;
-  if (window.EARLY_GEO) window.EARLY_GEO.held = true; // the location prompt waits for the end (release())
-  if (!html.dataset.onboarding) html.dataset.onboarding = 'again'; // the cover (index.html)
+  if (window.EARLY_GEO) window.EARLY_GEO.held = true;
+  if (!html.dataset.onboarding) html.dataset.onboarding = 'again';
   loadCss().then(() => {
     if (!el) build();
     el!.classList.remove('leaving');
     el!.hidden = false;
     setInert();
     paintChrome();
-    // Say on the last page that the location prompt comes next, if it does
     const note = $('#obGeoNote');
     note.hidden = true;
-    // (in the Android app it is Android that asks, for the app)
     if ((window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.()) {
       note.textContent = 'Next, Android asks to let the app use your location, to show where you are and start journeys there.';
     }
     const geo = window.EARLY_GEO;
     if (geo && !geo.started && window.isSecureContext && navigator.geolocation) {
-      if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'geolocation' }).then((s) => { note.hidden = s.state !== 'prompt'; }, () => { note.hidden = false; });
+      if (navigator.permissions?.query) navigator.permissions.query({ name: 'geolocation' }).then((s) => { note.hidden = s.state !== 'prompt'; }, () => { note.hidden = false; });
       else note.hidden = false;
     }
     go('welcome');
-  }).catch(abort);
+  }).catch(() => { if (el) el.hidden = true; release(); });
 }
 
-// Give the app back: the cover and the layer go, the location prompt comes
 function release() {
   isOpen = false;
   delete html.dataset.onboarding;
-  madeInert.forEach((n) => { n.inert = false; });
+  for (const n of madeInert) n.inert = false;
   madeInert = [];
   if (themeMeta) themeMeta.setAttribute('content', getComputedStyle(html).getPropertyValue('--page-bg').trim());
-  if (window.EARLY_GEO && window.EARLY_GEO.start) window.EARLY_GEO.start();
+  window.EARLY_GEO?.start?.();
 }
 
 function finish() {
   ONBOARDING_KEY.set('done');
-  // ?intro has done its work: a reload shows the app
   try {
     const u = new URL(location.href);
     if (u.searchParams.has('intro')) { u.searchParams.delete('intro'); history.replaceState(history.state, '', u); }
-  } catch (e) {}
+  } catch { /* ignore */ }
   if (demo) { const d = demo; demo = null; d.close(); }
   const layer = el!;
   layer.classList.add('leaving');
   setTimeout(() => { if (!isOpen) layer.hidden = true; }, reducedMotion() ? 0 : 380);
   release();
-  const menu = document.getElementById('menuBtn');
-  if (menu) menu.focus({ preventScroll: true });
+  document.getElementById('menuBtn')?.focus({ preventScroll: true });
 }
 
-// Something of ours failed: the app must still start
-function abort() {
-  if (el) el.hidden = true;
-  release();
-}
-
-// ---------- Settings › "Show the introduction again" ----------
-// In a group of its own above "Reset all settings": a tap a little low must not land on the reset
 let replay = false;
 const resetGroup = document.getElementById('settingsReset')?.parentElement;
 if (resetGroup) {

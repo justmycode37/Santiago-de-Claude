@@ -1,88 +1,50 @@
-// What the app keeps in the browser (localStorage, sessionStorage) goes through here. A module defines each of its
-// keys once (defineKey, or one of the helpers below): the name, how the stored text is read and checked, and what
-// the key gives when nothing valid is kept. It then reads, writes, removes and watches the key through that object,
-// and exports it when another module needs it too. docs/storage.md lists every key.
-//
-// Reading never throws: storage that is blocked (a private window, a sandboxed frame), full, or holding something
-// else gives the default, and a write that cannot be made returns false (the module then keeps the value for this
-// visit only). onChange() hears every change of a key: one made in this tab through its object, and one made in
-// another tab of the app (the browser's 'storage' event), told apart by its argument.
-//
-// The <head> scripts (src/inline/) read their few keys before any module has loaded: they read the raw values
-// themselves, with the names of storage-names.ts. IndexedDB (the buildings in 3D's empty cells) is not kept here.
-// This module does nothing as it loads and needs no page: Node runs it in the tests, which keep the values in a
-// stand-in of their own (useBackend).
-
-/** Where values are kept: localStorage or sessionStorage, or a stand-in in the tests. */
-export interface Backend {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
-/** localStorage (kept on the device) or sessionStorage (kept for the tab). */
+// Typed localStorage/sessionStorage wrapper with safe fallbacks, reset registry, and cross-tab events.
+export interface Backend { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void }
 export type Area = 'local' | 'session';
-/** Called after a key changed: `elsewhere` when another tab changed it. */
 export type KeyListener = (elsewhere: boolean) => void;
 
-/** A key of the store, as its module defined it. */
 export interface Key<T> {
   readonly name: string;
   readonly area: Area;
-  /** The value kept; the default when there is none, it cannot be read or it is not valid. */
   get(): T;
-  /** Keeps `value` (one that is kept as nothing removes the key). Returns whether it could be kept. */
   set(value: T): boolean;
-  /** Removes the key. Returns whether that could be done. */
   remove(): boolean;
-  /** `fn` is called after every change of the key, here or in another tab. Returns what stops it. */
   onChange(fn: KeyListener): () => void;
 }
-/** How a key is kept. */
 export interface KeySpec<T> {
-  /** 'local' (the default) or 'session'. */
   area?: Area;
-  /** The stored text as a value; undefined (or a throw) when it is not valid, and get() gives the default. */
   parse(raw: string): T | undefined;
-  /** The value as the text to store; null: nothing is kept (the key is removed). */
   serialize(value: T): string | null;
-  /** What get() gives when nothing valid is kept (a new value each time). */
   default(): T;
-  /** Settings › Reset all settings removes it (resetKeys()). */
   resets?: boolean;
 }
 
-// ---- Where: the browser's storage, or the tests' stand-in ----
 const standIns = new Map<Area, Backend | null>();
-/** Tests: keep the values of `area` in `backend` instead of the browser's storage; null: none at all (as when it is
- *  blocked); undefined: the browser's again. */
 export function useBackend(backend: Backend | null | undefined, area: Area = 'local'): void {
   if (backend === undefined) standIns.delete(area);
   else standIns.set(area, backend);
 }
+
 type Page = {
   localStorage?: Backend;
   sessionStorage?: Backend;
   addEventListener?: (type: 'storage', fn: (e: { key: string | null; storageArea: unknown }) => void) => void;
 };
 const page = globalThis as Page;
+
 function backend(area: Area): Backend | null {
   if (standIns.has(area)) return standIns.get(area)!;
-  try { return (area === 'local' ? page.localStorage : page.sessionStorage) ?? null; } catch { return null; } // a sandbox can throw on the getter
+  try { return (area === 'local' ? page.localStorage : page.sessionStorage) ?? null; } catch { return null; }
 }
 
-// ---- Who listens ----
 const listeners: Record<Area, Map<string, Set<KeyListener>>> = { local: new Map(), session: new Map() };
 function notify(area: Area, name: string | null, elsewhere: boolean) {
   const sets = name === null ? [...listeners[area].values()] : [listeners[area].get(name)];
-  for (const set of sets) {
-    for (const fn of [...(set || [])]) { try { fn(elsewhere); } catch (e) { console.error(e); } }
-  }
+  for (const set of sets) for (const fn of [...(set || [])]) { try { fn(elsewhere); } catch (e) { console.error(e); } }
 }
-/** Another tab changed the key `name` (null: it cleared all of `area`). The browser's 'storage' event comes here;
- *  the tests call it to stand in for one. */
-export function changedElsewhere(name: string | null, area: Area = 'local'): void {
-  notify(area, name, true);
-}
+
+export function changedElsewhere(name: string | null, area: Area = 'local'): void { notify(area, name, true); }
+
 let listening = false;
 function listenToOtherTabs() {
   if (listening) return;
@@ -94,9 +56,8 @@ function listenToOtherTabs() {
   });
 }
 
-// ---- Keys ----
 const resettable: Key<unknown>[] = [];
-/** Defines a key: once, in the module it belongs to. */
+
 export function defineKey<T>(name: string, spec: KeySpec<T>): Key<T> {
   const area = spec.area || 'local';
   function write(raw: string | null) {
@@ -105,7 +66,7 @@ export function defineKey<T>(name: string, spec: KeySpec<T>): Key<T> {
     try {
       if (raw === null) b.removeItem(name);
       else b.setItem(name, raw);
-    } catch { return false; } // full or blocked: it stays as it was
+    } catch { return false; }
     notify(area, name, false);
     return true;
   }
@@ -119,7 +80,7 @@ export function defineKey<T>(name: string, spec: KeySpec<T>): Key<T> {
           const v = spec.parse(raw);
           if (v !== undefined) return v;
         }
-      } catch { /* not readable: the default */ }
+      } catch { /* fallback to default */ }
       return spec.default();
     },
     set(value) {
@@ -140,22 +101,13 @@ export function defineKey<T>(name: string, spec: KeySpec<T>): Key<T> {
   return key;
 }
 
-/** A switch, kept as '1' while it is on; off removes the key. */
-export function flagKey(name: string, opts: { area?: Area } = {}): Key<boolean> {
-  return defineKey(name, { ...opts, parse: (raw) => raw === '1', serialize: (on) => (on ? '1' : null), default: () => false });
-}
-/** Text kept as it is; null: none (the key is removed). */
-export function textKey(name: string, opts: { area?: Area; resets?: boolean } = {}): Key<string | null> {
-  return defineKey<string | null>(name, { ...opts, parse: (raw) => raw, serialize: (v) => v, default: () => null });
-}
-/** A value kept as JSON. clean() checks what was read (undefined: not valid, the default); empty(value): kept as
- *  nothing (the key is removed). */
-export function jsonKey<T>(name: string, spec: {
-  clean(saved: unknown): T | undefined;
-  default(): T;
-  empty?(value: T): boolean;
-  area?: Area;
-}): Key<T> {
+export const flagKey = (name: string, opts: { area?: Area } = {}): Key<boolean> =>
+  defineKey(name, { ...opts, parse: (raw) => raw === '1', serialize: (on) => (on ? '1' : null), default: () => false });
+
+export const textKey = (name: string, opts: { area?: Area; resets?: boolean } = {}): Key<string | null> =>
+  defineKey<string | null>(name, { ...opts, parse: (raw) => raw, serialize: (v) => v, default: () => null });
+
+export function jsonKey<T>(name: string, spec: { clean(saved: unknown): T | undefined; default(): T; empty?(value: T): boolean; area?: Area }): Key<T> {
   return defineKey(name, {
     area: spec.area,
     parse: (raw) => spec.clean(JSON.parse(raw)),
@@ -163,11 +115,7 @@ export function jsonKey<T>(name: string, spec: {
     default: spec.default,
   });
 }
-/**
- * A remembered list (the search history, the saved places), kept as { v: 1, items: [...] }; empty, it is not kept at
- * all. Every item read is checked by clean() (null: left out), so a list that was partly written by another version
- * still gives what is right in it; [] when nothing is kept or it cannot be read.
- */
+
 export function storedList<T>(name: string, clean: (item: unknown) => T | null): Key<T[]> {
   return defineKey<T[]>(name, {
     parse(raw) {
@@ -180,7 +128,6 @@ export function storedList<T>(name: string, clean: (item: unknown) => T | null):
   });
 }
 
-/** Settings › Reset all settings: removes every key defined with `resets` (the theme, the time sheet's mode). */
 export function resetKeys(): void {
   for (const key of resettable) key.remove();
 }
