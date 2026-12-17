@@ -478,6 +478,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const sandbox = { window: {} as { PLATFORM_DATA?: PlatformData } };
     vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'platforms.js'), 'utf8'), sandbox);
     process.stdout.write(zlib.gzipSync(packPlatforms(sandbox.window.PLATFORM_DATA!), { level: 9 }));
+  } else if (process.argv.includes('--icons')) {
+    const dir = path.join(ROOT, 'icons');
+    const svg = fs.readFileSync(path.join(dir, 'icon.svg'), 'utf8');
+    const square = svg.replace(' rx="112"', '');
+    const maskable = square.replace('<g id="glyph">', '<g id="glyph" transform="translate(256 256) scale(.8) translate(-256 -256)">');
+    const render = (src: string, size: number, out: string) => execFileSync('rsvg-convert', ['-w', String(size), '-h', String(size), '-o', path.join(dir, out)], { input: src });
+    render(svg, 192, 'icon-192.png');
+    render(svg, 512, 'icon-512.png');
+    render(square, 180, 'apple-touch-icon.png');
+    render(maskable, 512, 'maskable-512.png');
+    console.log('wrote icons/*.png');
   } else {
     const release = process.argv.includes('--release');
     const started = Date.now();

@@ -48,6 +48,19 @@ void main() {
   gl_FragColor = vec4(vC * a, a);
 }`;
 
+export function pushGust(gusts, last, x, y, now, max) {
+  const next = { x, y, t: now };
+  if (!last || now - last.t > 0.2 || now <= last.t) return next;
+  const vx = (x - last.x) / (now - last.t);
+  const vy = (y - last.y) / (now - last.t);
+  const sp = Math.hypot(vx, vy);
+  const g = gusts[gusts.length - 1];
+  if (sp < 140 || (g && now - g.t < 0.035 && Math.hypot(x - g.x, y - g.y) < 24)) return next;
+  gusts.push({ x, y, dx: vx / sp, dy: vy / sp, amp: Math.min(64, Math.max(6, sp * 0.03)), t: now });
+  if (gusts.length > max) gusts.shift();
+  return next;
+}
+
 const INK = [255, 246, 230];
 const LIVE_MOST = 300;
 function hash(n) {
@@ -317,15 +330,8 @@ export function sandPicture(canvas, img, { key = 'photo', ink = INK, live = null
 
   if (!reduced) {
     (canvas.parentElement || canvas).addEventListener('pointermove', (e) => {
-      const r = canvas.getBoundingClientRect(), now = performance.now() / 1000;
-      const x = e.clientX - r.left, y = e.clientY - r.top, a = last;
-      last = { x, y, t: now };
-      if (!a || now - a.t > 0.2 || now <= a.t) return;
-      const vx = (x - a.x) / (now - a.t), vy = (y - a.y) / (now - a.t), sp = Math.hypot(vx, vy);
-      const g = gusts[gusts.length - 1];
-      if (sp < 140 || (g && now - g.t < 0.035 && Math.hypot(x - g.x, y - g.y) < 24)) return;
-      gusts.push({ x, y, dx: vx / sp, dy: vy / sp, amp: Math.min(64, Math.max(6, sp * 0.03)), t: now });
-      if (gusts.length > 4) gusts.shift();
+      const r = canvas.getBoundingClientRect();
+      last = pushGust(gusts, last, e.clientX - r.left, e.clientY - r.top, performance.now() / 1000, 4);
     }, { passive: true });
   }
   return true;

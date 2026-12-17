@@ -1,5 +1,6 @@
 // 2y3w.dev landing animation, drawn in grains of light.
 import * as THREE from './vendor/three.module.min.js';
+import { pushGust } from './sand.js?v=30';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -70,41 +71,34 @@ function createRocketMesh() {
   const mkCanvas = () => Object.assign(document.createElement('canvas'), { width: S, height: S });
   const aC = mkCanvas(), rC = mkCanvas(), mC = mkCanvas();
   const actx = aC.getContext('2d'), rctx = rC.getContext('2d'), mctx = mC.getContext('2d');
-  const band = (y, h, aStyle, rFill, mFill) => {
-    actx.fillStyle = aStyle;
-    actx.fillRect(0, y, S, h);
-    rctx.fillStyle = rFill;
-    rctx.fillRect(0, y, S, h);
-    mctx.fillStyle = mFill;
-    mctx.fillRect(0, y, S, h);
-  };
+  const ctxs = [actx, rctx, mctx];
   const grad = (y0, y1, stops) => {
     const g = actx.createLinearGradient(0, y0, 0, y1);
     stops.forEach(([k, c]) => g.addColorStop(k, c));
     return g;
   };
-  band(0, S, '#eaedf2', '#5a5a5a', '#242424');
-  band(0, S * 0.10, grad(0, S * 0.10, [[0, '#dde3ec'], [0.65, '#9ea8b8'], [1, '#303642']]), '#383838', '#e5e5e5');
-  band(S * 0.10, S * 0.12, grad(S * 0.10, S * 0.22, [[0, '#2a303c'], [0.5, '#1f242e'], [1, '#2d3440']]), '#484848', '#c8c8c8');
-  band(S * 0.22, S * 0.014, '#cfd7e2', '#2d2d2d', '#e8e8e8');
-  band(S * 0.55, S * 0.055, '#292f3a', '#444444', '#d4d4d4');
-  band(S * 0.82, S * 0.18, grad(S * 0.82, S, [[0, '#323845'], [0.5, '#20252f'], [1, '#161920']]), '#464646', '#d8d8d8');
-  actx.strokeStyle = 'rgba(20, 26, 36, 0.22)';
-  actx.lineWidth = 2;
-  for (const f of [0.33, 0.44, 0.71, 0.82]) {
-    actx.beginPath();
-    actx.moveTo(0, S * f);
-    actx.lineTo(S, S * f);
-    actx.stroke();
+  for (const [y, h, ...fills] of [
+    [0, S, '#eaedf2', '#5a5a5a', '#242424'],
+    [0, S * 0.10, grad(0, S * 0.10, [[0, '#dde3ec'], [0.65, '#9ea8b8'], [1, '#303642']]), '#383838', '#e5e5e5'],
+    [S * 0.10, S * 0.12, grad(S * 0.10, S * 0.22, [[0, '#2a303c'], [0.5, '#1f242e'], [1, '#2d3440']]), '#484848', '#c8c8c8'],
+    [S * 0.22, S * 0.014, '#cfd7e2', '#2d2d2d', '#e8e8e8'],
+    [S * 0.55, S * 0.055, '#292f3a', '#444444', '#d4d4d4'],
+    [S * 0.82, S * 0.18, grad(S * 0.82, S, [[0, '#323845'], [0.5, '#20252f'], [1, '#161920']]), '#464646', '#d8d8d8'],
+  ]) {
+    ctxs.forEach((c, idx) => { c.fillStyle = fills[idx]; c.fillRect(0, y, S, h); });
   }
-  actx.strokeStyle = 'rgba(20, 26, 36, 0.12)';
-  actx.lineWidth = 1.5;
-  for (let i = 0; i < 8; i++) {
+  const strokeLines = (style, lw, segs) => {
+    actx.strokeStyle = style;
+    actx.lineWidth = lw;
     actx.beginPath();
-    actx.moveTo((i / 8) * S, S * 0.235);
-    actx.lineTo((i / 8) * S, S * 0.82);
+    for (const [x0, y0, x1, y1] of segs) {
+      actx.moveTo(x0, y0);
+      actx.lineTo(x1, y1);
+    }
     actx.stroke();
-  }
+  };
+  strokeLines('rgba(20, 26, 36, 0.22)', 2, [0.33, 0.44, 0.71, 0.82].map((f) => [0, S * f, S, S * f]));
+  strokeLines('rgba(20, 26, 36, 0.12)', 1.5, Array.from({ length: 8 }, (_, i) => [(i / 8) * S, S * 0.235, (i / 8) * S, S * 0.82]));
   const map = new THREE.CanvasTexture(aC);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
@@ -247,19 +241,10 @@ const gusts = [], G = [], mouse = { x: -1e4, y: -1e4, on: false, last: null };
 
 function onPointerMove(e) {
   const box = stage.getBoundingClientRect();
-  const now = performance.now() / 1000;
-  const x = e.clientX - box.left, y = e.clientY - box.top;
-  mouse.x = x;
-  mouse.y = y;
+  mouse.x = e.clientX - box.left;
+  mouse.y = e.clientY - box.top;
   mouse.on = true;
-  const a = mouse.last;
-  mouse.last = { x, y, t: now };
-  if (!a || now - a.t > 0.2 || now <= a.t) return;
-  const vx = (x - a.x) / (now - a.t), vy = (y - a.y) / (now - a.t), sp = Math.hypot(vx, vy);
-  const g = gusts[gusts.length - 1];
-  if (sp < 140 || (g && now - g.t < 0.035 && Math.hypot(x - g.x, y - g.y) < 24)) return;
-  gusts.push({ x, y, dx: vx / sp, dy: vy / sp, amp: clamp(sp * 0.03, 6, 64), t: now });
-  if (gusts.length > 8) gusts.shift();
+  mouse.last = pushGust(gusts, mouse.last, mouse.x, mouse.y, performance.now() / 1000, 8);
 }
 
 function prepareWind(now) {
@@ -545,17 +530,13 @@ function smoothPath(xs, ys, end, sigmaAt, keepAt) {
     if (sigma < 0.5 || keep >= 1) { TX[i] = xs[i]; TY[i] = ys[i]; continue; }
     const reach = sigma * 2.5;
     let wx = 0, wy = 0, ws = 0;
-    for (let j = i; j >= 0 && AR[i] - AR[j] <= reach; j--) {
-      const d = (AR[i] - AR[j]) / sigma, w = Math.exp(-0.5 * d * d);
-      wx += xs[j] * w;
-      wy += ys[j] * w;
-      ws += w;
-    }
-    for (let j = i + 1; j <= end && AR[j] - AR[i] <= reach; j++) {
-      const d = (AR[j] - AR[i]) / sigma, w = Math.exp(-0.5 * d * d);
-      wx += xs[j] * w;
-      wy += ys[j] * w;
-      ws += w;
+    for (const [start, step] of [[i, -1], [i + 1, 1]]) {
+      for (let j = start; j >= 0 && j <= end && Math.abs(AR[j] - AR[i]) <= reach; j += step) {
+        const d = (AR[j] - AR[i]) / sigma, w = Math.exp(-0.5 * d * d);
+        wx += xs[j] * w;
+        wy += ys[j] * w;
+        ws += w;
+      }
     }
     TX[i] = lerp(wx / ws, xs[i], keep);
     TY[i] = lerp(wy / ws, ys[i], keep);

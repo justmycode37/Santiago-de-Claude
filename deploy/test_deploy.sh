@@ -274,14 +274,14 @@ fi
 # --- config.env: what it sets is exported, so fetch-data.sh (a child) reads it too
 mkdir -p "$tmp/cfg"
 echo KANTE_GTFS_AHEAD_DAYS=7 >"$tmp/cfg/config.env"
-for f in deploy/deploy.sh deploy/refresh-data.sh; do
+for f in deploy/deploy.sh; do
   line=$(grep -m1 '\. "$ROOT/config.env"' "$f")
   check "$f exports what config.env sets" [ "$(ROOT=$tmp/cfg bash -c "$line"'; bash -c "echo \${KANTE_GTFS_AHEAD_DAYS:-}"')" == 7 ]
 done
 
 echo KANTE_GTFS_DATASET=timetable-2030-gtfs2020 >"$tmp/cfg/config.env"
-line=$(grep -m1 '^want=' deploy/refresh-data.sh)
-check "refresh-data.sh wants the dataset config.env names (else it rebuilds every night)" [ "$(KANTE_GTFS_DATASET=timetable-2030-gtfs2020 bash -c "repo=.; $line"'; echo "$want"')" == timetable-2030-gtfs2020 ]
+line=$(grep -m1 '^want=' deploy/deploy.sh)
+check "deploy.sh --refresh-data wants the dataset config.env names (else it rebuilds every night)" [ "$(KANTE_GTFS_DATASET=timetable-2030-gtfs2020 bash -c "repo=.; $line"'; echo "$want"')" == timetable-2030-gtfs2020 ]
 
 # --- border(): the countries around cannot be cut
 RAW=$tmp/raw
