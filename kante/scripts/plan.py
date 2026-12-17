@@ -9,7 +9,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from kante_client import Engine, KanteError, coord, pb, to_json, word  # noqa: E402
 
-Z = zoneinfo.ZoneInfo("Europe/Zurich")
+def tz():
+    return zoneinfo.ZoneInfo("Europe/Zurich")
 args = [a for a in sys.argv[1:] if "=" not in a or a.startswith("st:")]
 kv = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a and not a.startswith("st:"))
 kante = Engine(kv.get("host", "http://localhost:8080"))
@@ -24,7 +25,7 @@ def place(s):
         r = kante.search(q=s).results[0]
         return pb.PlaceRef(id=r.id, pos=r.pos, name=r.name)
 
-hm = lambda t: datetime.datetime.fromtimestamp(t, Z).strftime("%H:%M:%S")
+hm = lambda t: datetime.datetime.fromtimestamp(t, tz()).strftime("%H:%M:%S")
 opt = lambda m, f: getattr(m, f) if m.HasField(f) else None
 req = pb.PlanRequest(to=place(args[1]), options=pb.PlanOptions(
     walk_speed=float(kv.get("speed", 1.3)), stairs=pb.Stairs.Value("STAIRS_" + kv.get("stairs", "ok").upper()),
@@ -35,7 +36,7 @@ if "onboard" in kv:
 else:
     getattr(req, "from").CopyFrom(place(args[0]))
 if len(args) > 2:
-    req.time = int(datetime.datetime.fromisoformat(args[2]).replace(tzinfo=Z).timestamp())
+    req.time = int(datetime.datetime.fromisoformat(args[2]).replace(tzinfo=tz()).timestamp())
 if kv.get("arrive") == "1":
     req.arrive_by = True
 try:
