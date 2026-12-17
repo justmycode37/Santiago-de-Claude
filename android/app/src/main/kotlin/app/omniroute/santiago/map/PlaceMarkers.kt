@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.text.LineBreaker
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
@@ -371,7 +372,8 @@ internal class PlaceMarkers(
                 StaticLayout.Builder.obtain(name, 0, name.length, measure, labelWidth)
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)
                     .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
-                    .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
+                    // Inlined as 2, the same balanced layout strategy on API 26–28.
+                    .setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED)
                     .setIncludePad(false)
                     .build()
             var widest = 0f
