@@ -83,6 +83,7 @@ internal class MapSurface(
     private val markers = MapMarkers(context, scope, allowMeshes)
     private val communityLayer = PlaceMarkers(context, scope)
     private var shownCommunity = emptyList<Place>()
+    private var communityLanguage = "en"
     private val stations = if (allowMeshes) {
         StationLayer(context, scope, ::onStations)
     } else null
@@ -191,9 +192,10 @@ internal class MapSurface(
         if (surface != null && surface.uiSettings.isRotateGesturesEnabled != data.rotateGestures) {
             surface.uiSettings.isRotateGesturesEnabled = data.rotateGestures
         }
-        if (shownCommunity != data.communityPins) {
+        if (shownCommunity != data.communityPins || communityLanguage != data.language) {
             shownCommunity = data.communityPins
-            communityLayer.setPlaces(shownCommunity)
+            communityLanguage = data.language
+            communityLayer.setPlaces(shownCommunity, language = communityLanguage)
             if (shownCommunity.isNotEmpty() && surface != null) communityLayer.onCamera(surface)
         }
         communityLayer.dark = data.theme == BaseMap.NIGHT
@@ -224,7 +226,10 @@ internal class MapSurface(
             true
         }
         controller.addOnMapLongClickListener { point ->
-            if (!released) frame.onLongPress(point.coord())
+            if (!released && !markers.ownsTouch) {
+                frame.onLongPress(point.coord())
+                positionPopup(controller)
+            }
             true
         }
         controller.addOnCameraMoveStartedListener { reason ->
@@ -482,7 +487,9 @@ internal class MapSurface(
         val selected = data.selectedPlace?.takeUnless(::isCommunityPin)
         val platform = data.platform
         shape(TRAILS, trails, trails.isEmpty()) { trailShapes(trails) }
-        shape(PLACES, places to selected, places.isEmpty() && selected == null) { placeShapes(places, selected) }
+        shape(PLACES, Triple(places, selected, data.language), places.isEmpty() && selected == null) {
+            placeShapes(places, selected, data.language)
+        }
         shape(BOARD_PLATFORM, platform ?: Unit, platform == null) {
             val index = platformIndex(context.applicationContext)
             if (index == null || platform == null) Shapes() else platformHighlight(index, platform)
@@ -574,7 +581,7 @@ internal class MapSurface(
         val bounds = Bounds()
         val insets = cameraInsets(
             width, height, dp, frame.topInset.value, frame.bottomInset.value,
-            controlsAtEnd = command.fit, rtl = layoutDirection == LAYOUT_DIRECTION_RTL,
+            controlsAtEnd = command.fit || command.revealOnly, rtl = layoutDirection == LAYOUT_DIRECTION_RTL,
         )
         if (command.searchPoints.isNotEmpty()) {
             if (!searchNeedsFit(command.searchPoints, width, height, insets) { coords, out ->
@@ -672,8 +679,8 @@ internal class MapSurface(
 
     private fun positionPopup(controller: MapLibreMap, dismissOutside: Boolean = false) {
         val popup = frame.popup
-        val pin = popup.pin ?: return
-        val at = controller.projection.toScreenLocation(pin.pos.latLng())
+        val point = popup.point ?: return
+        val at = controller.projection.toScreenLocation(point.latLng())
         if (!at.x.isFinite() || !at.y.isFinite() ||
             (dismissOutside && (at.x < 0 || at.x > width || at.y < 0 || at.y > height))) {
             popup.dismiss()

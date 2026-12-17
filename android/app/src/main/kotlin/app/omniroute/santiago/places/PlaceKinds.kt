@@ -1,5 +1,8 @@
 package app.omniroute.santiago.places
 
+import app.omniroute.santiago.isStation
+import kante.v1.Place
+import kante.v1.PlaceKind
 import java.util.Locale
 
 /**
@@ -277,4 +280,39 @@ internal fun localizedPlaceDetail(detail: String, language: String): String {
     val local = localizedPlaceKind(head, language)
     if (local == head) return detail
     return if (detail.contains(sep)) local + sep + detail.substringAfter(sep) else local
+}
+
+/**
+ * Localized display title for a place without mutating [Place.name]:
+ * - Stations, addresses, coordinates and any place with its own proper name stay verbatim.
+ * - Unnamed POIs whose title is blank or mirrors their English kind ("Toilets", "Public toilet",
+ *   "Toilets (Stadt Zürich)", "Cash machine (UBS)") localize only the kind portion into [language].
+ */
+internal fun localizedPlaceTitle(place: Place, language: String, kindHint: String = ""): String {
+    val rawName = place.name.trim()
+    if (place.isStation || place.kind == PlaceKind.PLACE_KIND_ADDRESS || place.kind == PlaceKind.PLACE_KIND_COORD) {
+        return rawName
+    }
+    val candidates = buildList(3) {
+        place.category.trim().takeIf { it.isNotEmpty() }?.let(::add)
+        kindHint.trim().takeIf { it.isNotEmpty() && it !in this }?.let(::add)
+        place.detail.substringBefore(" · ").trim().takeIf { it.isNotEmpty() && it !in this }?.let(::add)
+    }
+    if (rawName.isEmpty()) {
+        val fallbackKind = candidates.firstOrNull().orEmpty()
+        return if (fallbackKind.isNotEmpty()) localizedPlaceKind(fallbackKind, language) else ""
+    }
+    for (kind in candidates) {
+        if (rawName.equals(kind, ignoreCase = true)) {
+            return localizedPlaceKind(kind, language)
+        }
+        val prefix = "$kind ("
+        if (rawName.startsWith(prefix, ignoreCase = true) && rawName.endsWith(")")) {
+            val exact = localizedPlaceKind(rawName, language)
+            if (exact != rawName) return exact
+            val localKind = localizedPlaceKind(kind, language)
+            return localKind + rawName.substring(kind.length)
+        }
+    }
+    return rawName
 }

@@ -309,7 +309,7 @@ internal class PlaceMarkers(
      * The places of the PLACES source, in their order (their index is the symbol-sort-key). Only community
      * pins are drawn. The current pins stay on screen until every new sprite and label is ready.
      */
-    fun setPlaces(places: List<Place>, selected: Place? = null) {
+    fun setPlaces(places: List<Place>, selected: Place? = null, language: String = "en") {
         load?.cancel()
         if (places.isEmpty() && selected == null) {
             // When leaving the home map, do not let old icons compete with
@@ -327,7 +327,7 @@ internal class PlaceMarkers(
             strokeWidth = PinMetrics.HALO_WIDTH_DP * 2 * dp
         }
         load = scope.launch {
-            val built = withContext(work) { build(places, selected, have, width.roundToInt(), measure) }
+            val built = withContext(work) { build(places, selected, have, width.roundToInt(), measure, language) }
             for ((key, bitmap) in built.second) atlas[key] = bitmap
             set = built.first
             replace()
@@ -335,7 +335,7 @@ internal class PlaceMarkers(
     }
 
     private fun build(
-        places: List<Place>, selected: Place?, have: Set<String>, labelWidth: Int, measure: TextPaint,
+        places: List<Place>, selected: Place?, have: Set<String>, labelWidth: Int, measure: TextPaint, language: String,
     ): Pair<PinSet, Map<String, Bitmap>> {
         val chosen = if (selected == null) -1 else places.indexOfFirst {
             if (selected.id.isBlank()) it.name == selected.name && it.pos == selected.pos else it.id == selected.id
@@ -358,7 +358,7 @@ internal class PlaceMarkers(
                 sprites[key] = light
                 if (navy) sprites[key + NIGHT] = runCatching { communityPinBitmap(place, spritePx, true) }.getOrNull() ?: light
             }
-            val name = pinLabel(place.name, entry.active)
+            val name = pinLabel(app.omniroute.santiago.places.localizedPlaceTitle(place, language), entry.active)
             val layout = if (name.isBlank()) null else
                 StaticLayout.Builder.obtain(name, 0, name.length, measure, labelWidth)
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)

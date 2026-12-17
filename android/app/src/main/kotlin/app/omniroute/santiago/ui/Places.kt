@@ -229,8 +229,9 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val title = place.displayName()
                 Text(
-                    text = place.displayName(),
+                    text = title,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontSize = 22.sp,
                         lineHeight = 28.sp,
@@ -241,7 +242,7 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
                     modifier = Modifier.semantics { heading() },
                 )
                 val summary = summaryLine(
-                    place.name,
+                    title,
                     localizedPlaceKind(split.kind, currentTranslationSnapshot().language),
                     info.cuisine,
                     info.diet,

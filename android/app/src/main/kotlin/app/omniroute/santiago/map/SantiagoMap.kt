@@ -60,6 +60,8 @@ data class MapCamera(
     val animate: Boolean = true,
     /** A single, ordered search frame, independent of any journey underneath the results. */
     val searchPoints: List<Coord> = emptyList(),
+    /** Opening a place card should never displace a marker that's already in the free area. */
+    val revealOnly: Boolean = false,
 )
 
 /**
@@ -84,13 +86,23 @@ class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
 internal class MapPopup {
     var pin by mutableStateOf<Place?>(null)
         private set
+    var pressed by mutableStateOf<Coord?>(null)
+        private set
     var anchor by mutableStateOf<IntOffset?>(null)
+    val point: Coord? get() = pressed ?: pin?.pos
     fun show(place: Place) {
+        pressed = null
         pin = if (pin?.id == place.id) null else place
+        anchor = null
+    }
+    fun press(point: Coord) {
+        pin = null
+        pressed = point
         anchor = null
     }
     fun dismiss() {
         pin = null
+        pressed = null
         anchor = null
     }
 }
@@ -169,7 +181,7 @@ fun SantiagoMap(
         rotateGestures, buildings, hiking, stations3d, relief, accuracy, tr("Could not load the map. Check your connection."),
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
         onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay, hikePins,
-        state.popup, foreground, communityPins,
+        state.popup, foreground, communityPins, app.omniroute.santiago.ui.currentTranslationSnapshot().language,
     )
     Box(modifier) {
         key(state) {
@@ -314,6 +326,7 @@ internal class MapFrame(
     val popup: MapPopup = MapPopup(),
     val foreground: Boolean = true,
     val communityPins: List<Place> = emptyList(),
+    val language: String = "en",
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL

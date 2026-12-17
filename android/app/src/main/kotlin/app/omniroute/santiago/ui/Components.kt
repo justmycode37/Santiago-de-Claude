@@ -36,6 +36,9 @@ import kante.v1.PlaceKind
 /** Coordinate placeholders stay stable in saved journeys and links. Only their display text changes. */
 @Composable
 internal fun Place.displayName(): String {
+    if (kind == PlaceKind.PLACE_KIND_POI) {
+        return app.omniroute.santiago.places.localizedPlaceTitle(this, currentTranslationSnapshot().language)
+    }
     if (kind != PlaceKind.PLACE_KIND_COORD || id.isNotBlank()) return name
     return when (name) {
         "Your location" -> tr("Your location")

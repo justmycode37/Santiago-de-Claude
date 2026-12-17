@@ -1,5 +1,6 @@
 package app.omniroute.santiago.search
 
+import app.omniroute.santiago.places.localizedPlaceTitle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode

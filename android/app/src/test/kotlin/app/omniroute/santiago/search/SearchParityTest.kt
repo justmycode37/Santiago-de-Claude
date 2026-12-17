@@ -1,5 +1,7 @@
 package app.omniroute.santiago.search
 
+import app.omniroute.santiago.places.localizedPlaceTitle
+
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.ui.graphics.vector.PathParser

@@ -280,7 +280,7 @@ internal fun roadPortalShapes(portals: List<Coord>): String {
     return features.finish().json
 }
 
-internal fun placeShapes(places: List<Place>, selected: Place? = null): Shapes {
+internal fun placeShapes(places: List<Place>, selected: Place? = null, language: String = "en"): Shapes {
     val features = Features()
     val icons = mutableMapOf<String, Place>()
     val chosen = if (selected == null) -1 else places.indexOfFirst {
@@ -288,9 +288,7 @@ internal fun placeShapes(places: List<Place>, selected: Place? = null): Shapes {
     }
     fun emit(index: Int, place: Place, active: Boolean) {
         if (!place.pos.usable()) return
-        val limit = if (active) 64 else 38
-        val label = if (place.name.length <= limit) place.name else
-            place.name.take(limit).trimEnd { it.isWhitespace() || it.isHighSurrogate() } + "…"
+        val label = pinLabel(app.omniroute.santiago.places.localizedPlaceTitle(place, language), active)
         val pin = if (isCommunityPin(place)) communityPinStyle(place) else null
         if (pin != null) {
             // One sprite per glyph and palette. Venue titles and translated labels aren't part

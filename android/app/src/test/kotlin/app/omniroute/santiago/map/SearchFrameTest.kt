@@ -22,10 +22,18 @@ class SearchFrameTest {
             assertEquals(10, input.size)
             assertEquals(46.94, input[0], 0.00001)
             assertEquals(7.434, input[9], 0.00001)
+            output[0] = -600.0
+            output[1] = -200.0
             output[8] = 200.0
             output[9] = 320.0
         }
         assertFalse(fit)
+    }
+
+    @Test fun firstPinObscuredByTheSheetIsRevealedEvenIfTheSecondIsVisible() {
+        assertTrue(searchNeedsFit(points, 400, 800, padding) { _, output ->
+            doubleArrayOf(236.0, 460.0, 230.0, 190.0).copyInto(output)
+        })
     }
 
     @Test fun pointsBehindTheSheetOrControlsDoNotCountAsVisible() {

@@ -1,6 +1,7 @@
 package app.omniroute.santiago.map
 
 import android.animation.ValueAnimator
+import android.content.res.Resources
 import android.os.Bundle
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
@@ -13,9 +14,15 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlin.math.tan
 
 internal fun Coord.latLng() = LatLng(lat, lon)
 internal fun LatLng.coord() = coord(latitude, longitude)
@@ -36,8 +43,8 @@ internal fun BBox.covers(other: BBox) =
     southWest.lon <= other.southWest.lon && southWest.lat <= other.southWest.lat &&
         northEast.lon >= other.northEast.lon && northEast.lat >= other.northEast.lat
 
-// The mobile list frames up to eight places only if none of its first five is
-// visible. Test screen positions, since the sheet can cover the map centre.
+// As in the mobile list, frame up to eight places when none of the top five
+// is visible. Also uncover the first pin if a sheet or control is on top of it.
 internal fun searchFrame(items: List<Place>): List<Coord> = items.asSequence()
     .filter { it.hasPos() && it.pos.usable() }.map { it.pos }.take(8).toList()
 
@@ -53,11 +60,13 @@ internal fun searchNeedsFit(
     }
     val pixels = DoubleArray(input.size)
     project(input, pixels)
-    return (pixels.indices step 2).none { i ->
+    fun visible(i: Int): Boolean {
         val x = pixels[i]
         val y = pixels[i + 1]
-        x >= padding[0] && x <= width - padding[2] && y >= padding[1] && y <= height - padding[3]
+        return x >= padding[0] && x <= width - padding[2] && y >= padding[1] && y <= height - padding[3]
     }
+    if (pixels[0] in 0.0..width.toDouble() && pixels[1] in 0.0..height.toDouble() && !visible(0)) return true
+    return (pixels.indices step 2).none { visible(it) }
 }
 
 /** Room above a fitted point for the head of a start or end pin (dp). */
@@ -114,7 +123,260 @@ internal fun restoredInsets(padding: DoubleArray?, width: Int, height: Int): Dou
     return doubleArrayOf(padding[0] * x, padding[1] * y, padding[2] * x, padding[3] * y)
 }
 
-internal class CameraState(private val saved: Bundle) {
+internal enum class CameraMoveKind {
+    HOLD,
+    JUMP,
+    EASE,
+    FLY,
+}
+
+internal data class CameraMotion(
+    val kind: CameraMoveKind,
+    val durationMs: Int = 0,
+)
+
+internal data class CameraPose(
+    val lat: Double,
+    val lon: Double,
+    val zoom: Double,
+    val bearing: Double = 0.0,
+    val tilt: Double = 0.0,
+    val padding: DoubleArray? = null,
+)
+
+internal const val SHORT_EASE_MS = 340
+internal const val FIT_EASE_MS = 480
+/** Web place-sheet.ts reveal duration when a selected pin sits behind a panel or control (ms). */
+internal const val REVEAL_EASE_MS = 600
+/** Web platforms.ts maxDuration: flights longer than 2.5 s jump instead of streaming intermediate towns (ms). */
+internal const val MAX_FLY_MS = 2500
+/** Web map-controls.ts / pill.ts / trip-ends.ts flight speed in rho-screenfulls per second. */
+internal const val FLY_SPEED = 1.4
+/** Van Wijk & Nuij (2003) optimal zoom-pan curve used by MapLibre flyTo. */
+internal const val FLY_CURVE = 1.42
+internal const val MIN_CAMERA_ZOOM = 6.0
+internal const val MAX_CAMERA_ZOOM = 20.0
+
+private const val MAX_MERCATOR_LAT = 85.05112877980659
+private const val LOCAL_EASE_VIEW_WIDTHS = 1.0
+private const val REVEAL_EASE_START_VIEW_WIDTHS = 2.0
+private const val REVEAL_EASE_END_VIEW_WIDTHS = 3.0
+private const val JUMP_MIN_END_VIEW_WIDTHS = 6.0
+
+private fun systemDensity(): Float =
+    runCatching { Resources.getSystem()?.displayMetrics?.density }
+        .getOrNull()?.takeIf { it.isFinite() && it > 0f } ?: 1f
+
+private fun normalizeBearing(degrees: Double): Double {
+    val wrapped = degrees % 360.0
+    val positive = if (wrapped < 0.0) wrapped + 360.0 else wrapped
+    return if (positive == 360.0) 0.0 else positive
+}
+
+private fun angularDelta(a: Double, b: Double): Double {
+    val diff = abs((a - b) % 360.0)
+    return if (diff > 180.0) 360.0 - diff else diff
+}
+
+private fun paddingDelta(a: DoubleArray?, b: DoubleArray?): Double {
+    var maxDiff = 0.0
+    for (i in 0..3) {
+        val av = a?.getOrNull(i)?.takeIf { it.isFinite() } ?: 0.0
+        val bv = b?.getOrNull(i)?.takeIf { it.isFinite() } ?: 0.0
+        maxDiff = max(maxDiff, abs(av - bv))
+    }
+    return maxDiff
+}
+
+private fun mercatorY(lat: Double): Double {
+    val clamped = lat.coerceIn(-MAX_MERCATOR_LAT, MAX_MERCATOR_LAT)
+    return (180.0 - Math.toDegrees(ln(tan(Math.PI / 4.0 + Math.toRadians(clamped) / 2.0)))) / 360.0
+}
+
+/**
+ * Web Mercator ground distance in physical Android pixels at [zoom]. NativeMapView divides view
+ * pixels by [density] (pixelRatio) so world width is `512 * density * 2^zoom` physical pixels.
+ */
+internal fun cameraDistancePixels(
+    fromLat: Double,
+    fromLon: Double,
+    toLat: Double,
+    toLon: Double,
+    zoom: Double,
+    density: Float,
+): Double {
+    if (!fromLat.isFinite() || !fromLon.isFinite() || !toLat.isFinite() || !toLon.isFinite()) return 0.0
+    val ratio = if (density.isFinite() && density > 0f) density.toDouble() else 1.0
+    val z = if (zoom.isFinite()) zoom.coerceIn(MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM) else 13.0
+    val worldPx = 512.0 * ratio * 2.0.pow(z)
+    var dLon = (toLon - fromLon) % 360.0
+    if (dLon > 180.0) dLon -= 360.0 else if (dLon < -180.0) dLon += 360.0
+    val dx = (dLon / 360.0) * worldPx
+    val dy = (mercatorY(toLat) - mercatorY(fromLat)) * worldPx
+    return hypot(dx, dy)
+}
+
+internal fun freeViewSpanPx(width: Int, height: Int, padding: IntArray): Double {
+    if (width <= 0 || height <= 0) return 1.0
+    val left = padding.getOrElse(0) { 0 }.coerceAtLeast(0)
+    val top = padding.getOrElse(1) { 0 }.coerceAtLeast(0)
+    val right = padding.getOrElse(2) { 0 }.coerceAtLeast(0)
+    val bottom = padding.getOrElse(3) { 0 }.coerceAtLeast(0)
+    val freeW = width - left - right
+    val freeH = height - top - bottom
+    return max(min(width, height) * 0.22, max(freeW, freeH).toDouble()).coerceAtLeast(1.0)
+}
+
+internal fun distanceInViewWidths(
+    fromLat: Double,
+    fromLon: Double,
+    toLat: Double,
+    toLon: Double,
+    zoom: Double,
+    width: Int,
+    height: Int,
+    padding: IntArray,
+    density: Float,
+): Double {
+    if (width <= 0 || height <= 0) return 0.0
+    return cameraDistancePixels(fromLat, fromLon, toLat, toLon, zoom, density) /
+        freeViewSpanPx(width, height, padding)
+}
+
+internal fun isPointInFreeArea(
+    x: Double,
+    y: Double,
+    width: Int,
+    height: Int,
+    padding: IntArray,
+): Boolean {
+    if (!x.isFinite() || !y.isFinite() || width <= 0 || height <= 0) return false
+    val left = padding.getOrElse(0) { 0 }.coerceAtLeast(0).toDouble()
+    val top = padding.getOrElse(1) { 0 }.coerceAtLeast(0).toDouble()
+    val right = width - padding.getOrElse(2) { 0 }.coerceAtLeast(0).toDouble()
+    val bottom = height - padding.getOrElse(3) { 0 }.coerceAtLeast(0).toDouble()
+    if (right <= left || bottom <= top) return false
+    return x in left..right && y in top..bottom
+}
+
+internal fun samePose(from: CameraPose, to: CameraPose, density: Float): Boolean {
+    if (abs(from.zoom - to.zoom) > 1e-4) return false
+    if (angularDelta(from.bearing, to.bearing) > 1e-3) return false
+    if (abs(from.tilt - to.tilt) > 1e-3) return false
+    if (paddingDelta(from.padding, to.padding) > 0.5) return false
+    val zoom = max(from.zoom, to.zoom)
+    return cameraDistancePixels(from.lat, from.lon, to.lat, to.lon, zoom, density) < 1e-2
+}
+
+/** Van Wijk & Nuij (2003) flight duration matching MapLibre GL JS Camera.flyTo. */
+internal fun flyDurationMs(
+    fromLat: Double,
+    fromLon: Double,
+    fromZoom: Double,
+    toLat: Double,
+    toLon: Double,
+    toZoom: Double,
+    width: Int,
+    height: Int,
+    density: Float,
+    minZoom: Double = MIN_CAMERA_ZOOM,
+    speed: Double = FLY_SPEED,
+    curve: Double = FLY_CURVE,
+): Int {
+    if (width <= 0 || height <= 0 || speed <= 0.0 || curve <= 0.0) return 0
+    val z0 = if (fromZoom.isFinite()) fromZoom.coerceIn(MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM) else 13.0
+    val z1 = if (toZoom.isFinite()) toZoom.coerceIn(MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM) else z0
+    val w0 = max(width, height).toDouble()
+    val w1 = w0 / 2.0.pow(z1 - z0)
+    val u1 = cameraDistancePixels(fromLat, fromLon, toLat, toLon, z0, density)
+    val effectiveMinZoom = min(max(minZoom, MIN_CAMERA_ZOOM), min(z0, z1))
+    val wMax = w0 / 2.0.pow(effectiveMinZoom - z0)
+    val rho = if (u1 > 0.0) min(curve, sqrt(wMax / u1 * 2.0)) else curve
+    if (!rho.isFinite() || rho <= 0.0) return 0
+    val pathLength = if (u1 < 1e-6) {
+        if (abs(w0 - w1) < 1e-6) return 0
+        abs(ln(w1 / w0)) / rho
+    } else {
+        val rho2 = rho * rho
+        fun zoomOutFactor(descent: Boolean): Double {
+            val span = if (descent) w1 else w0
+            val sign = if (descent) -1.0 else 1.0
+            val b = (w1 * w1 - w0 * w0 + sign * rho2 * rho2 * u1 * u1) / (2.0 * span * rho2 * u1)
+            return if (b > 0.0) -ln(hypot(b, 1.0) + b) else ln(hypot(b, 1.0) - b)
+        }
+        (zoomOutFactor(true) - zoomOutFactor(false)) / rho
+    }
+    if (!pathLength.isFinite() || pathLength <= 0.0) return 0
+    return (1000.0 * pathLength / speed).coerceAtMost(1_000_000.0).roundToInt()
+}
+
+internal fun cameraMotion(
+    from: CameraPose,
+    to: CameraPose,
+    command: MapCamera,
+    width: Int,
+    height: Int,
+    padding: IntArray,
+    density: Float,
+    animationsEnabled: Boolean = true,
+    targetX: Double = Double.NaN,
+    targetY: Double = Double.NaN,
+    inFlight: Boolean = false,
+): CameraMotion {
+    val hasTarget = command.target?.usable() == true
+    if (command.revealOnly && !command.fit && hasTarget && !inFlight &&
+        isPointInFreeArea(targetX, targetY, width, height, padding)
+    ) {
+        return CameraMotion(CameraMoveKind.HOLD)
+    }
+    if (samePose(from, to, density)) return CameraMotion(CameraMoveKind.HOLD)
+    if (!command.animate || !animationsEnabled || width <= 0 || height <= 0) {
+        return CameraMotion(CameraMoveKind.JUMP)
+    }
+    if (command.fit) return CameraMotion(CameraMoveKind.EASE, FIT_EASE_MS)
+
+    val startWidths = distanceInViewWidths(
+        from.lat, from.lon, to.lat, to.lon, from.zoom, width, height, padding, density,
+    )
+    val endWidths = distanceInViewWidths(
+        from.lat, from.lon, to.lat, to.lon, to.zoom, width, height, padding, density,
+    )
+    if (command.revealOnly) {
+        if (startWidths <= REVEAL_EASE_START_VIEW_WIDTHS && endWidths <= REVEAL_EASE_END_VIEW_WIDTHS) {
+            return CameraMotion(CameraMoveKind.EASE, REVEAL_EASE_MS)
+        }
+        val duration = flyDurationMs(
+            from.lat, from.lon, from.zoom, to.lat, to.lon, to.zoom, width, height, density,
+        )
+        if (duration > MAX_FLY_MS && (startWidths > REVEAL_EASE_START_VIEW_WIDTHS || endWidths > JUMP_MIN_END_VIEW_WIDTHS)) {
+            return CameraMotion(CameraMoveKind.JUMP)
+        }
+        return CameraMotion(CameraMoveKind.FLY, duration.coerceIn(REVEAL_EASE_MS, MAX_FLY_MS))
+    }
+
+    if (startWidths <= LOCAL_EASE_VIEW_WIDTHS && endWidths <= LOCAL_EASE_VIEW_WIDTHS) {
+        return CameraMotion(CameraMoveKind.EASE, SHORT_EASE_MS)
+    }
+    val duration = flyDurationMs(
+        from.lat, from.lon, from.zoom, to.lat, to.lon, to.zoom, width, height, density,
+    )
+    if (duration > MAX_FLY_MS && (startWidths > LOCAL_EASE_VIEW_WIDTHS || endWidths > JUMP_MIN_END_VIEW_WIDTHS)) {
+        return CameraMotion(CameraMoveKind.JUMP)
+    }
+    return CameraMotion(CameraMoveKind.FLY, duration.coerceIn(SHORT_EASE_MS, MAX_FLY_MS))
+}
+
+private fun CameraPosition.asPose(fallback: LatLng): CameraPose {
+    val point = target ?: fallback
+    return CameraPose(point.latitude, point.longitude, zoom, bearing, tilt, padding)
+}
+
+internal class CameraState(
+    private val saved: Bundle,
+    private val density: Float = systemDensity(),
+) {
+    private var animating = false
+
     fun initial(width: Int, height: Int): CameraPosition = CameraPosition.Builder()
         .target(LatLng(saved.getDouble("lat", 46.9480), saved.getDouble("lon", 7.4474)))
         .zoom(saved.getDouble("zoom", 13.0))
@@ -124,6 +386,7 @@ internal class CameraState(private val saved: Bundle) {
         .build()
 
     fun save(position: CameraPosition) {
+        animating = false
         val target = position.target ?: return
         saved.putDouble("lat", target.latitude)
         saved.putDouble("lon", target.longitude)
@@ -152,6 +415,7 @@ internal class CameraState(private val saved: Bundle) {
     }
 
     fun keepManualView() {
+        animating = false
         saved.remove("fitWidth")
         saved.remove("fitHeight")
         saved.remove("fitTop")
@@ -169,7 +433,15 @@ internal class CameraState(private val saved: Bundle) {
         val now = map.cameraPosition
         val target = command.target?.takeIf { it.usable() }
         if (command.fit && area.empty && target == null) return
-        val bearing = command.bearing?.takeIf { it.isFinite() }?.rem(360.0)
+        val wasAnimating = animating
+        var projectedX = Double.NaN
+        var projectedY = Double.NaN
+        if (command.revealOnly && !command.fit && target != null && !wasAnimating) {
+            val screen = map.projection.toScreenLocation(target.latLng())
+            projectedX = screen.x.toDouble()
+            projectedY = screen.y.toDouble()
+        }
+        val bearing = command.bearing?.takeIf { it.isFinite() }?.let(::normalizeBearing)
         val tilt = command.tilt?.takeIf { it.isFinite() }?.coerceIn(0.0, 60.0)
         val fit = if (command.fit && !area.empty && (area.east - area.west + area.north - area.south) > 0.00005) {
             val bounds = LatLngBounds.from(area.north, area.east, area.south, area.west)
@@ -178,27 +450,79 @@ internal class CameraState(private val saved: Bundle) {
 
         val position = CameraPosition.Builder(fit ?: now).apply {
             if (fit != null) {
-                zoom(fit.zoom.coerceIn(6.0, if (command.searchPoints.isEmpty()) 18.0 else 16.0))
+                zoom(fit.zoom.coerceIn(MIN_CAMERA_ZOOM, if (command.searchPoints.isEmpty()) 18.0 else 16.0))
             } else if (target != null || command.fit) {
                 target((target ?: area.center).latLng())
                 if (command.fit) zoom(if (command.searchPoints.isEmpty()) 16.2 else 16.0)
                 padding(DoubleArray(padding.size) { padding[it].toDouble() })
             }
-            command.zoom?.takeIf { it.isFinite() }?.let { zoom(it.coerceIn(6.0, 20.0)) }
+            command.zoom?.takeIf { it.isFinite() }?.let { zoom(it.coerceIn(MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM)) }
             if (bearing != null) bearing(bearing)
             if (tilt != null) tilt(tilt)
         }.build()
+
+        val fallback = position.target ?: now.target ?: return
+        val motion = cameraMotion(
+            from = now.asPose(fallback),
+            to = position.asPose(fallback),
+            command = command,
+            width = width,
+            height = height,
+            padding = padding,
+            density = density,
+            animationsEnabled = ValueAnimator.areAnimatorsEnabled(),
+            targetX = projectedX,
+            targetY = projectedY,
+            inFlight = wasAnimating,
+        )
         record(command, width, height, top)
+        if (motion.kind == CameraMoveKind.HOLD) {
+            if (wasAnimating) {
+                animating = false
+                map.cancelTransitions()
+            }
+            return
+        }
         val change = CameraUpdateFactory.newCameraPosition(position)
-        if (command.animate && ValueAnimator.areAnimatorsEnabled()) {
-            map.easeCamera(change, if (command.fit) 480 else 340)
-        } else map.moveCamera(change)
+        when (motion.kind) {
+            CameraMoveKind.HOLD -> Unit
+            CameraMoveKind.JUMP -> {
+                animating = false
+                if (position == now && wasAnimating) map.cancelTransitions()
+                else map.moveCamera(change)
+            }
+            CameraMoveKind.EASE -> {
+                if (position == now) {
+                    animating = false
+                    if (wasAnimating) map.cancelTransitions()
+                } else {
+                    animating = true
+                    map.easeCamera(change, motion.durationMs)
+                }
+            }
+            CameraMoveKind.FLY -> {
+                if (position == now) {
+                    animating = false
+                    if (wasAnimating) map.cancelTransitions()
+                } else {
+                    animating = true
+                    map.animateCamera(change, motion.durationMs)
+                }
+            }
+        }
     }
 
     fun togglePitch(map: MapLibreMap) {
         val current = map.cameraPosition
         val pitch = if (current.tilt > 22.5) 0.0 else 45.0
-        val update = CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(current).tilt(pitch).build())
-        if (ValueAnimator.areAnimatorsEnabled()) map.easeCamera(update, 250) else map.moveCamera(update)
+        val next = CameraPosition.Builder(current).tilt(pitch).build()
+        val update = CameraUpdateFactory.newCameraPosition(next)
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            animating = next != current
+            map.easeCamera(update, 250)
+        } else {
+            animating = false
+            map.moveCamera(update)
+        }
     }
 }

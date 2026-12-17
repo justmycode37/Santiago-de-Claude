@@ -1,5 +1,6 @@
 package app.omniroute.santiago.search
 
+import app.omniroute.santiago.places.localizedPlaceTitle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -426,41 +427,6 @@ internal fun stationModesSummary(place: Place, language: String): String {
     val modes = place.modesList.mapNotNull { MODE_NAMES[it] }.distinct()
     if (modes.isEmpty()) return ""
     return localizedPlaceKind(modes.joinToString(", "), language)
-}
-
-/**
- * Localized display title for a place without mutating [Place.name]:
- * - Stations, addresses, coordinates and any place with its own proper name stay verbatim.
- * - Unnamed POIs whose title is blank or mirrors their English kind ("Toilets", "Public toilet",
- *   "Toilets (Stadt Zürich)", "Cash machine (UBS)") localize only the kind portion into [language].
- */
-internal fun localizedPlaceTitle(place: Place, language: String, kindHint: String = ""): String {
-    val rawName = place.name.trim()
-    if (place.isStation || place.kind == PlaceKind.PLACE_KIND_ADDRESS || place.kind == PlaceKind.PLACE_KIND_COORD) {
-        return rawName
-    }
-    val candidates = buildList(3) {
-        place.category.trim().takeIf { it.isNotEmpty() }?.let(::add)
-        kindHint.trim().takeIf { it.isNotEmpty() && it !in this }?.let(::add)
-        place.detail.substringBefore(" · ").trim().takeIf { it.isNotEmpty() && it !in this }?.let(::add)
-    }
-    if (rawName.isEmpty()) {
-        val fallbackKind = candidates.firstOrNull().orEmpty()
-        return if (fallbackKind.isNotEmpty()) localizedPlaceKind(fallbackKind, language) else ""
-    }
-    for (kind in candidates) {
-        if (rawName.equals(kind, ignoreCase = true)) {
-            return localizedPlaceKind(kind, language)
-        }
-        val prefix = "$kind ("
-        if (rawName.startsWith(prefix, ignoreCase = true) && rawName.endsWith(")")) {
-            val exact = localizedPlaceKind(rawName, language)
-            if (exact != rawName) return exact
-            val localKind = localizedPlaceKind(kind, language)
-            return localKind + rawName.substring(kind.length)
-        }
-    }
-    return rawName
 }
 
 internal fun isKindRepeatedInTitle(title: String, rawKind: String, localKind: String): Boolean {

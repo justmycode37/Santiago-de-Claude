@@ -144,6 +144,16 @@ class MapGeometryTest {
         }
     }
 
+    @Test fun markersTranslateGenericNamesWithoutChangingTheirTapIdentity() {
+        val wc = Place.newBuilder().setId("toilet-1").setName("Toilets").setCategory("Toilets").setPos(start).build()
+        val named = wc.toBuilder().setId("toilet-2").setName("Hygienecenter").build()
+        val s = placeShapes(listOf(wc, named), language = "fr")
+        val pins = s.features().map { it.properties() }
+        assertEquals("Toilettes", pins[0].getString("label"))
+        assertEquals("Hygienecenter", pins[1].getString("label"))
+        assertEquals(wc, s.targets!!.resolve(0, wc.id, pins[0].getString("name")))
+    }
+
     @Test fun aPinRemainsTappableWhileAReorderedViewportIsBeingDrawn() {
         val wc = Place.newBuilder().setId("pl:toilets:7440000:46950000").setName("Public toilet")
             .setIcon("wc").setPos(start).build()
