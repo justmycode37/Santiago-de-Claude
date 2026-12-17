@@ -100,6 +100,9 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
     private val coordinates = DoubleArray(motions.sumOf { it.len })
     private val pixels = DoubleArray(coordinates.size)
     private var drawn = false
+    // Keep vehicles moving behind a place list. Its pins take label priority just
+    // like a focused ride does, without removing or rebuilding the live fleet.
+    var placesInFocus = false
     var animating = false
         private set
     private val pieces = buildList {
@@ -216,7 +219,7 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
             item.show = false
             item.expired = age >= VEHICLE_EXPIRE_MS
             item.dim = age >= VEHICLE_DIM_MS || !item.live || item.motion.estimate
-            item.aside = selected != null && !item.motion.selected
+            item.aside = (placesInFocus || selected != null) && !item.motion.selected
             if (item.expired) continue
             available = true
             val seconds = item.motion.elapsedAt(engineNowS, age)

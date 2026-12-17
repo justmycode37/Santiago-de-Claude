@@ -283,6 +283,26 @@ class VehicleDrawingTest {
         assertTrue((0 until renderer.lastHitCount).all { hitHalves[it] > 1f })
     }
 
+    @Test fun placeResultsTemporarilyOwnLabelsWithoutDroppingTheLiveFleet() {
+        val bus = vehicle("bus", Mode.MODE_BUS, "10", "B", "BERNMOBIL", eastM = 0.0, northM = 0.0, heading = 90f)
+        val drawing = VehicleDrawing(listOf(VehicleMotion(bus, null)), received = 1_000L)
+        fun render(focus: Boolean): Int {
+            val bitmap = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
+            drawing.placesInFocus = focus
+            drawing.drawProjected(
+                Canvas(bitmap), 2f, 1.24f, zoom = 15.2, tilt = 0.0, dark = false,
+                bodies = null, tunnels = null, view3d = null, nowMs = 2_000L, engineNowS = 100.0,
+                project = planarProjector(1.24f),
+            )
+            assertEquals("bus", drawing.hit(PointF(320f, 320f), 2f)?.tripId)
+            return nonEmptyPixels(bitmap, 296, 260, 344, 304)
+        }
+        val badges = render(false)
+        assertTrue(badges > 150)
+        assertEquals(0, render(true))
+        assertEquals(badges, render(false))
+    }
+
     @Test fun selectedVehicleHidesAsideBadgesAndFallbackDiscStaysTappable() {
         val dp = 2f
         val pxPerM = 0.62f * dp

@@ -193,6 +193,8 @@ internal class MapMarkers(
         if (old == null || followChanged || old.dark != frame.dark || old.heading != frame.heading ||
             old.userLocation != frame.userLocation || old.accuracy != frame.accuracy ||
             old.follow != frame.follow || old.reducedMotion != frame.reducedMotion ||
+            old.searchPins != frame.searchPins ||
+            (frame.searchPins && old.places.isEmpty() != frame.places.isEmpty()) ||
             old.origin != frame.origin || old.destination != frame.destination || old.hikePins != frame.hikePins ||
             old.vehicles != frame.vehicles || old.route.trip != frame.route.trip || old.overlay != frame.overlay) invalidate()
     }
@@ -209,6 +211,7 @@ internal class MapMarkers(
         val bodies = if (allowMeshes && canvas.isHardwareAccelerated && position.zoom >= 15 && position.tilt >= 3) {
             renderer ?: VehicleRenderer3d(dp).also { renderer = it }
         } else null
+        fleet.placesInFocus = frame.searchPins && (frame.places.isNotEmpty() || frame.selectedPlace != null)
         val again = fleet.draw(canvas, controller, dp, metres, position.zoom, position.tilt, frame.dark, bodies, tunnels)
 
         fun pinAt(place: Place?, start: Boolean) {
