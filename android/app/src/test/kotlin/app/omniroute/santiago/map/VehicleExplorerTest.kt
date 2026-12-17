@@ -23,6 +23,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VehicleExplorerTest {
+    @Test fun reopeningAnOldPositionDoesNotResetItsFreshness() {
+        val stamp = 1_797_501_200
+        val published = stamp * 1_000L
+        assertEquals(20_000L, vehicleReceipt(stamp, 20_000L, published))
+        assertEquals(20_000L, vehicleReceipt(stamp, 65_001L, published + 45_001L))
+        assertEquals(VEHICLE_EXPIRE_MS, 200_000L - vehicleReceipt(stamp, 200_000L, published + 180_000L))
+        // A reboot must not turn a stale sample into a fresh one.
+        assertEquals(-60_000L, vehicleReceipt(stamp, 3_000L, published + 63_000L))
+        assertEquals(50_000L, vehicleReceipt(stamp, 50_000L, published - 25L))
+        assertEquals(50_000L, vehicleReceipt(null, 50_000L, published))
+        assertEquals(50_000L, vehicleReceipt(0, 50_000L, published))
+        assertEquals(1_000L, vehicleReceipt(0x80000001.toInt(), 2_000L, 2_147_483_650_000L))
+    }
+
     private val bern = coord(46.95, 7.44)
     private val next = coord(46.95, 7.442)
     private val line = Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9")

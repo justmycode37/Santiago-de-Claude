@@ -479,4 +479,64 @@ class VehicleDrawingTest {
         assertEquals("front-tram", drawing.hit(PointF(320f, 320f), dp, exact = true)?.tripId)
         assertEquals("queued-tram", drawing.hit(PointF(320f - 44f * pxPerM, 320f), dp, exact = true)?.tripId)
     }
+
+    @Test fun reducedMotionShowsHonestUpdatesImmediatelyWithoutGlideAndPreservesRouteFollowAtOneHertz() {
+        val dp = 2f
+        val pxPerM = 1.24f
+        val start = atMetres(-200.0, 0.0)
+        val end = atMetres(200.0, 0.0)
+        val line = Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9").setCategory("T").setOperator("BERNMOBIL").build()
+        val sharedLayout = FleetLayout()
+
+        val v1 = Vehicle.newBuilder()
+            .setTripId("honest-9").setServiceDate("2026-12-17").setLine(line)
+            .setFrom(start).setTo(end).setDep(0).setArr(100).setNextSeq(2).setFrac(0.20f)
+            .setLive(LiveState.LIVE_STATE_OBSERVED).build()
+        val d1 = VehicleDrawing(listOf(VehicleMotion(v1, engineTime = 20, selected = true, receivedAt = 1_000L)), 1_000L)
+        d1.attachLayout(sharedLayout)
+
+        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
+        assertTrue(
+            d1.drawProjected(
+                Canvas(bmp), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
+                bodies = null, tunnels = null, view3d = null, nowMs = 1_000L, engineNowS = 20.0,
+                reducedMotion = true, project = planarProjector(pxPerM),
+            )
+        )
+        assertFalse("reduced motion must not request 30 fps animation", d1.animating)
+
+        // New answer jumps to frac = 0.65 (+60 m east): reduced motion places directly at +60 m on swap without 3 s glide.
+        val v2 = v1.toBuilder().setFrac(0.65f).build()
+        val d2 = VehicleDrawing(listOf(VehicleMotion(v2, engineTime = 20, selected = true, receivedAt = 1_033L)), 1_033L)
+        d2.attachLayout(sharedLayout)
+        assertTrue(
+            d2.drawProjected(
+                Canvas(bmp), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
+                bodies = null, tunnels = null, view3d = null, nowMs = 1_033L, engineNowS = 20.0,
+                reducedMotion = true, project = planarProjector(pxPerM),
+            )
+        )
+        val updatedX = 320f + 60f * pxPerM
+        val staleX = 320f - 120f * pxPerM
+        assertFalse(d2.animating)
+        assertEquals("honest-9", d2.hit(PointF(updatedX, 320f), dp, exact = true)?.tripId)
+        assertNull(d2.hit(PointF(staleX, 320f), dp, exact = true))
+
+        // Mid-second pan frame (+400 ms) keeps geographic coordinate fixed; +1000 ms low-rate tick advances 4 m/s * 1 s = +4 m east.
+        d2.drawProjected(
+            Canvas(bmp), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
+            bodies = null, tunnels = null, view3d = null, nowMs = 1_433L, engineNowS = 20.4,
+            reducedMotion = true, project = planarProjector(pxPerM),
+        )
+        val midFollow = checkNotNull(d2.followPointAt(v2.key, ahead = 0.52, nowMs = 1_433L, engineNowS = 20.4))
+        assertEquals(60.0, (midFollow.lonE7 / 1e7 - originLon) * kx, 0.5)
+
+        d2.drawProjected(
+            Canvas(bmp), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
+            bodies = null, tunnels = null, view3d = null, nowMs = 2_033L, engineNowS = 21.0,
+            reducedMotion = true, project = planarProjector(pxPerM),
+        )
+        val steppedFollow = checkNotNull(d2.followPointAt(v2.key, ahead = 0.52, nowMs = 2_033L, engineNowS = 21.0))
+        assertEquals(64.0, (steppedFollow.lonE7 / 1e7 - originLon) * kx, 0.5)
+    }
 }

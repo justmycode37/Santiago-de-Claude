@@ -29,6 +29,19 @@ import kotlin.math.cos
 internal const val VEHICLE_DIM_MS = 45_000L
 internal const val VEHICLE_EXPIRE_MS = 120_000L
 
+/** Reopening a card or switching to Follow must not make an old position fresh.
+ * Convert the server timestamp into the same monotonic time base as all other feed
+ * receipts. Missing timestamps and subsecond clock skew can never extend a receipt. */
+internal fun vehicleReceipt(
+    timestamp: Int?,
+    elapsedMs: Long = EngineClock.elapsedMs(),
+    engineMs: Long = EngineClock.nowMs(),
+): Long {
+    if (timestamp == null || timestamp == 0) return elapsedMs
+    val age = engineMs - timestamp.toUInt().toLong() * 1000L
+    return elapsedMs - age.coerceIn(0L, VEHICLE_EXPIRE_MS)
+}
+
 internal data class VehicleKey(val tripId: String, val serviceDate: String)
 internal val Vehicle.key get() = VehicleKey(tripId, serviceDate)
 internal val Trip.key get() = VehicleKey(tripId, serviceDate)
@@ -172,7 +185,7 @@ class VehicleExplorer {
         val box = bounds?.takeIf { it.southWest.usable() && it.northEast.usable() &&
             metres(it.southWest, it.northEast) <= 118_000 }
             ?: same.firstOrNull()?.location?.let { vehicleWindow(it, 8_000.0) }
-        this.line = LineSelection(line, TimedFleet(same, engineTime, EngineClock.elapsedMs()), box,
+        this.line = LineSelection(line, TimedFleet(same, engineTime, vehicleReceipt(engineTime)), box,
             awaitPeers = selection != null)
         select(null, false)
     }
@@ -185,8 +198,9 @@ class VehicleExplorer {
         if (line?.line?.explorerKey != vehicle.line.explorerKey) line = null
         val known = overlay?.focus?.takeIf { it.vehicle == vehicle }
         val source = overlay?.line ?: line?.seed
-        val seed = known ?: TimedVehicle(vehicle, engineTime ?: source?.time,
-            source?.takeIf { it.time == engineTime }?.received ?: EngineClock.elapsedMs())
+        val time = engineTime ?: source?.time
+        val seed = known ?: TimedVehicle(vehicle, time,
+            source?.takeIf { it.time == time }?.received ?: vehicleReceipt(time))
         select(VehicleSelection(vehicle.key, vehicle.line, vehicle.headsign, seed = seed), follow)
     }
 
@@ -195,7 +209,7 @@ class VehicleExplorer {
         val call = trip.callsList.firstOrNull { it.seq == seq }
         line = null
         select(VehicleSelection(trip.key, trip.line, trip.headsign, seq, call?.quay?.asPlace(),
-            trip = TimedTrip(trip, EngineClock.elapsedMs()), departure = call?.departure, cancelled = trip.cancelled), true)
+            trip = TimedTrip(trip, vehicleReceipt(trip.position.t)), departure = call?.departure, cancelled = trip.cancelled), true)
     }
 
     fun followRide(ride: RideLeg, journey: Journey? = null) {
@@ -266,7 +280,7 @@ class VehicleExplorer {
     internal fun timeOf(feed: VehiclesResponse): Long {
         if (feed !== lastFeed) {
             lastFeed = feed
-            receipt = EngineClock.elapsedMs()
+            receipt = vehicleReceipt(feed.t)
         }
         return receipt
     }

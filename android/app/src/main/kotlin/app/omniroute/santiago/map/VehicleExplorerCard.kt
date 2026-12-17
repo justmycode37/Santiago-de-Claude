@@ -121,7 +121,7 @@ fun VehicleExplorerCard(
                 try {
                     val fresh = client.getTrip(request)
                     if (fresh.key == target.key) {
-                        answer = TimedTrip(fresh, EngineClock.elapsedMs())
+                        answer = TimedTrip(fresh, vehicleReceipt(fresh.position.t))
                         failed = false
                     } else failed = true
                 } catch (_: IOException) {

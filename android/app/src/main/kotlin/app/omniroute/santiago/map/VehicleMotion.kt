@@ -245,7 +245,7 @@ internal class VehicleMotion(
     val vehicle: Vehicle,
     private val engineTime: Int?,
     val selected: Boolean = false,
-    sourceTrip: Trip? = null,
+    internal val sourceTrip: Trip? = null,
     val receivedAt: Long? = null,
     details: PlatformDetails? = null,
 ) {

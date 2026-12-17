@@ -22,7 +22,11 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val CORNER_KAPPA_INV = 1f - 0.55228475f
+private const val QUEUE_NEAR_REACH_M = 260f
 private val NEXT_SNAPSHOT_ID = AtomicLong(1L)
+private val SECTOR_TYPEFACE: Typeface by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    Typeface.create("sans-serif-medium", Typeface.BOLD)
+}
 
 /**
  * Project the whole fleet once per frame. Below zoom 15 vehicles render as circular mode badges;
@@ -111,11 +115,13 @@ internal class VehicleDrawing(
     }
 
     private var drawn = false
+    private var lastReducedMotion = false
     // Keep vehicles moving behind a place list. Its pins take label priority just
     // like a focused ride does, without removing or rebuilding the live fleet.
     var placesInFocus = false
     var animating = false
         private set
+    internal val vehicleCount: Int get() = pieces.size
     private val pieces: List<Drawn>
     private val slotKeys: Set<FleetSlotKey>
     init {
@@ -149,7 +155,7 @@ internal class VehicleDrawing(
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        typeface = SECTOR_TYPEFACE
         textAlign = Paint.Align.CENTER
     }
     private val path = Path()
@@ -169,33 +175,51 @@ internal class VehicleDrawing(
         shared.retain(slotKeys)
     }
 
-    /** Optional off-main-thread warmup for distinct icon badges in this fleet snapshot. */
+    internal fun containsKey(key: VehicleKey): Boolean = FleetSlotKey.Stable(key) in slotKeys
+
+    /** Optional off-main-thread warmup for distinct icon and pill badges in this fleet snapshot. */
     fun prewarm(density: Float, dark: Boolean) {
         if (pieces.isEmpty()) return
-        val seen = HashSet<VehicleBadgeKey>(min(pieces.size, 32))
-        val keys = ArrayList<VehicleBadgeKey>(min(pieces.size, 32))
+        val cap = min(pieces.size * 2, 48)
+        val seen = HashSet<VehicleBadgeKey>(cap)
+        val keys = ArrayList<VehicleBadgeKey>(cap)
         for (item in pieces) {
-            val key = item.iconKey(dark)
-            if (seen.add(key)) keys.add(key)
+            val icon = item.iconKey(dark)
+            if (seen.add(icon)) keys.add(icon)
         }
-        VehicleGlyphCache.prewarm(keys, density)
+        for (item in pieces) {
+            val pill = item.pillKey(dark)
+            if (seen.add(pill)) keys.add(pill)
+        }
+        VehicleGlyphCache.prewarm(keys, density, maxNew = 48)
     }
 
     /** The camera follows the actual glided, queue-adjusted centre, even outside the last drawn frame. */
     fun followPoint(key: VehicleKey, ahead: Double): Coord? =
-        followPointAt(key, ahead, SystemClock.elapsedRealtime(), EngineClock.engineNow())
+        followPointAt(key, ahead, SystemClock.elapsedRealtime(), EngineClock.engineNow(), lastReducedMotion)
 
-    internal fun followPointAt(key: VehicleKey, ahead: Double, nowMs: Long, engineNowS: Double): Coord? {
+    internal fun followPointAt(
+        key: VehicleKey,
+        ahead: Double,
+        nowMs: Long,
+        engineNowS: Double,
+        reducedMotion: Boolean = lastReducedMotion,
+    ): Coord? {
         val entry = selectedEntry?.takeIf { it.motion.vehicle.key == key } ?: return null
         val motion = entry.motion
-        val age = nowMs - (motion.receivedAt ?: received)
-        if (age >= VEHICLE_EXPIRE_MS) return null
-        val seconds = motion.elapsedAt(engineNowS, age)
+        val receivedAt = motion.receivedAt ?: received
+        val expired = if (motion.sourceTrip != null) {
+            isTripSubstituteExpired(motion.sourceTrip, receivedAt, nowMs, engineNowS)
+        } else {
+            nowMs - receivedAt >= VEHICLE_EXPIRE_MS
+        }
+        if (expired) return null
+        val seconds = motion.elapsedAt(engineNowS, nowMs - receivedAt)
         return layout.sampleFollowPoint(
             key = entry.slotKey,
             motion = motion,
             tNow = motion.answerTime + seconds,
-            aheadSeconds = ahead,
+            aheadSeconds = if (reducedMotion) 0.0 else ahead,
             out = aim,
         )
     }
@@ -210,6 +234,10 @@ internal class VehicleDrawing(
         dark: Boolean,
         bodies: VehicleRenderer3d?,
         tunnels: TunnelNetwork?,
+        reducedMotion: Boolean = false,
+        nowMs: Long = SystemClock.elapsedRealtime(),
+        engineNowS: Double = EngineClock.engineNow(),
+        projector: ((DoubleArray, DoubleArray) -> Unit)? = null,
     ): Boolean {
         val view = if (bodies == null || zoom < VehicleGlyphMetrics.BODY_MIN_ZOOM) null else {
             map.projection3d(map.cameraPosition, canvas.width, canvas.height, density)
@@ -224,15 +252,16 @@ internal class VehicleDrawing(
             bodies = bodies,
             tunnels = tunnels,
             view3d = view,
-            nowMs = SystemClock.elapsedRealtime(),
-            engineNowS = EngineClock.engineNow(),
-            project = { coords, out -> map.projection.toScreenLocations(coords, out) },
+            nowMs = nowMs,
+            engineNowS = engineNowS,
+            reducedMotion = reducedMotion,
+            project = projector ?: { coords, out -> map.projection.toScreenLocations(coords, out) },
         )
     }
 
     /**
      * Core frame renderer decoupled from [MapLibreMap] JNI so Robolectric and JVM tests can verify
-     * 2D/3D drawing, badges, tunnels, staleness, and hit footprints directly.
+     * 2D/3D drawing, badges, tunnels, staleness, reduced motion, and hit footprints directly.
      */
     internal fun drawProjected(
         canvas: Canvas,
@@ -246,10 +275,12 @@ internal class VehicleDrawing(
         view3d: MapProjection3d?,
         nowMs: Long,
         engineNowS: Double,
+        reducedMotion: Boolean = false,
         project: (DoubleArray, DoubleArray) -> Unit,
     ): Boolean {
         drawn = false
         animating = false
+        lastReducedMotion = reducedMotion
         if (pieces.isEmpty()) return false
         layout.beginFrame()
         val canvasW = canvas.width
@@ -259,13 +290,18 @@ internal class VehicleDrawing(
         var available = false
         for (i in pieces.indices) {
             val item = pieces[i]
-            val age = nowMs - (item.motion.receivedAt ?: received)
+            val receivedAt = item.motion.receivedAt ?: received
+            val age = nowMs - receivedAt
             item.show = false
             item.near = false
             item.sampledBody = false
             item.moving = false
             item.backMetres = 0.0
-            item.expired = age >= VEHICLE_EXPIRE_MS
+            item.expired = if (item.motion.sourceTrip != null) {
+                isTripSubstituteExpired(item.motion.sourceTrip, receivedAt, nowMs, engineNowS)
+            } else {
+                age >= VEHICLE_EXPIRE_MS
+            }
             item.dim = age >= VEHICLE_DIM_MS || !item.live || item.motion.estimate
             item.aside = (placesInFocus || selected != null) && !item.motion.selected
             if (item.expired) {
@@ -276,13 +312,18 @@ internal class VehicleDrawing(
             available = true
             val seconds = item.motion.elapsedAt(engineNowS, age)
             val tNow = item.motion.answerTime + seconds
-            val state = if (layout.shouldStepThisFrame(i, item.slotKey, item.wasNear || !hasBounds, item.motion.selected)) {
-                layout.stepVehicle(item.slotKey, item.motion, tNow, nowMs)
+            val state = if (layout.shouldStepThisFrame(
+                    i, item.slotKey, item.wasNear || !hasBounds, item.motion.selected,
+                    item.motion, nowMs, reducedMotion,
+                )
+            ) {
+                layout.stepVehicle(item.slotKey, item.motion, tNow, nowMs, reducedMotion)
             } else {
-                layout.shownState(item.slotKey) ?: layout.stepVehicle(item.slotKey, item.motion, tNow, nowMs)
+                layout.shownState(item.slotKey)
+                    ?: layout.stepVehicle(item.slotKey, item.motion, tNow, nowMs, reducedMotion)
             }
             item.shownState = state
-            item.moving = state.moving
+            item.moving = !reducedMotion && state.moving
             centerCoordinates[2 * i] = state.lat
             centerCoordinates[2 * i + 1] = state.lon
         }
@@ -308,7 +349,9 @@ internal class VehicleDrawing(
             return true
         }
 
-        // Queue spacing runs only on vehicles in or within one viewport margin of the screen.
+        // Queue spacing runs on vehicles in or within one viewport / queue-reach margin of the screen.
+        val reachX = max(wF, QUEUE_NEAR_REACH_M * pxPerMetre)
+        val reachY = max(hF, QUEUE_NEAR_REACH_M * pxPerMetre)
         layout.beginPlacement()
         for (i in pieces.indices) {
             val item = pieces[i]
@@ -317,10 +360,10 @@ internal class VehicleDrawing(
             val cx = centerPixels[2 * i].toFloat()
             val cy = centerPixels[2 * i + 1].toFloat()
             val holdPx = layout.heldBackMetres(item.slotKey).toFloat() * pxPerMetre
-            val nearMinX = -wF - pad - holdPx
-            val nearMaxX = 2f * wF + pad + holdPx
-            val nearMinY = -hF - pad - holdPx
-            val nearMaxY = 2f * hF + pad + holdPx
+            val nearMinX = -reachX - pad - holdPx
+            val nearMaxX = wF + reachX + pad + holdPx
+            val nearMinY = -reachY - pad - holdPx
+            val nearMaxY = hF + reachY + pad + holdPx
             val isNear = !hasBounds || item.motion.selected ||
                 (cx in nearMinX..nearMaxX && cy in nearMinY..nearMaxY)
             item.wasNear = isNear
@@ -329,11 +372,11 @@ internal class VehicleDrawing(
                 layout.addNearCandidate(i, item.slotKey, item.motion, state)
             }
         }
-        layout.solveSpacing(nowMs)
+        layout.solveSpacing(nowMs, reducedMotion)
         for (s in 0 until layout.solvedCount) {
             val piece = pieces[layout.solvedPieceIndex(s)]
             piece.backMetres = layout.solvedBackMetres(s)
-            if (layout.solvedQueueMoving(s)) piece.moving = true
+            if (!reducedMotion && layout.solvedQueueMoving(s)) piece.moving = true
         }
 
         // Sample full carriage joints only for vehicles whose shifted bodies can touch the screen.

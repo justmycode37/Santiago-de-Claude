@@ -304,6 +304,28 @@ class FleetLayoutTest {
         assertTrue(turnedOff.isEmpty())
     }
 
+    @Test fun graceVehiclesCompeteForTheSameSlotsWhenAnEntireFeedChanges() {
+        fun vehicle(id: String, metres: Double) = Vehicle.newBuilder()
+            .setTripId(id).setServiceDate("2026-12-17").setLine(tram9Line)
+            .setPoint(atMetres(metres, 0.0)).setHeading(90f).build()
+        val continuity = FleetContinuity()
+        fun update(time: Int, vehicles: List<Vehicle>) = continuity.resolve(
+            nextScope = FleetScope.Map, vehicles = vehicles, vehicleTime = time,
+            receivedAt = time * 1_000L, newAnswer = true, nowMs = time * 1_000L,
+            centerLat = originLat, centerLon = originLon, maxVehicles = 3,
+        )
+        val old = listOf(vehicle("stopped", 2.0), vehicle("west", -900.0), vehicle("east", 900.0))
+        val fresh = listOf(vehicle("one", 15.0), vehicle("two", 25.0), vehicle("three", 35.0))
+        update(100, old)
+        for (time in listOf(115, 130)) {
+            val drawn = update(time, fresh)
+            assertEquals(listOf("stopped", "one", "two"), drawn.map { it.vehicle.tripId })
+            assertEquals(100_000L, drawn.first().receivedAt)
+            assertEquals((time - 100) / 15, drawn.first().missed)
+        }
+        assertEquals(listOf("one", "two", "three"), update(145, fresh).map { it.vehicle.tripId })
+    }
+
     @Test fun nearestFirstCapIsStableGuaranteesSelectedAndRanksMidHopApproaches() {
         // Server sends 320 distant vehicles (5 km away) BEFORE 40 nearby vehicles (200 m away),
         // plus a selected route.trip vehicle 15 km away and an IC train at frac=0.99 arriving near centre from 60 km away.
@@ -498,5 +520,116 @@ class FleetLayoutTest {
         for (s in 0 until layout.solvedCount) {
             assertEquals("index ${layout.solvedPieceIndex(s)} should not be held back", 0.0, layout.solvedBackMetres(s), 1e-6)
         }
+    }
+
+    @Test fun reducedMotionSnapsAcrossUpdatesFollowsCurvedRouteAndPreventsQueueShuffling() {
+        val a = atMetres(0.0, 0.0)
+        val bend = atMetres(500.0, 120.0)
+        val b = atMetres(1000.0, 0.0)
+        val curved = hopWay(a, bend, b)
+        val key = FleetSlotKey.Stable(VehicleKey("rm-tram", "2026-12-17"))
+        val layout = FleetLayout()
+
+        // Answer 1 at t = 20s: frac = 0.20.
+        val v1 = Vehicle.newBuilder()
+            .setTripId("rm-tram").setServiceDate("2026-12-17").setLine(tram9Line)
+            .setFrom(a).setTo(b).setDep(0).setArr(100).setNextSeq(2)
+            .setFrac(0.20f).setWay(curved).build()
+        val m1 = VehicleMotion(v1, engineTime = 20, receivedAt = 1_000L)
+        val s1 = layout.stepVehicle(key, m1, tNow = 20.0, nowMs = 1_000L, reducedMotion = true)
+        assertEquals(0.20, s1.f, 1e-4)
+        assertFalse("reduced motion never flags continuous frame-rate glide", s1.moving)
+
+        // Sub-second pan frames with the same motion do not step; 1 s low-rate tick does step along the curved track.
+        assertFalse(layout.shouldStepThisFrame(0, key, wasNear = true, selected = true, m1, nowMs = 1_016L, reducedMotion = true))
+        assertFalse(layout.shouldStepThisFrame(0, key, wasNear = true, selected = true, m1, nowMs = 1_999L, reducedMotion = true))
+        assertTrue(layout.shouldStepThisFrame(0, key, wasNear = false, selected = false, m1, nowMs = 2_000L, reducedMotion = true))
+        val sMid = layout.stepVehicle(key, m1, tNow = 50.0, nowMs = 31_000L, reducedMotion = true)
+        assertEquals("follows curved route midpoint north of straight chord", bend.lat, sMid.lat, 1e-4)
+
+        // Answer 2 arrives 80 ms later jumping ahead to frac = 0.70, then Answer 3 reports an honest delay at 0.55.
+        val m2 = VehicleMotion(v1.toBuilder().setFrac(0.70f).build(), engineTime = 50, receivedAt = 31_080L)
+        assertTrue(layout.shouldStepThisFrame(0, key, wasNear = true, selected = false, m2, nowMs = 31_080L, reducedMotion = true))
+        val s2 = layout.stepVehicle(key, m2, tNow = 50.0, nowMs = 31_080L, reducedMotion = true)
+        assertEquals("snaps directly to 0.70 without 3-second glide", 0.70, s2.f, 1e-4)
+        assertFalse(s2.moving)
+
+        val m3 = VehicleMotion(v1.toBuilder().setFrac(0.55f).build(), engineTime = 51, receivedAt = 32_000L)
+        val s3 = layout.stepVehicle(key, m3, tNow = 51.0, nowMs = 32_000L, reducedMotion = true)
+        assertEquals("shows honest delayed update directly", 0.55, s3.f, 1e-4)
+
+        // Platform queue under reduced motion: non-overlapping static spacing with zero dt-based shuffling across pan frames.
+        val prevStop = atMetres(-300.0, 0.0)
+        val stop = atMetres(0.0, 0.0)
+        val nextStop = atMetres(300.0, 0.0)
+        val behindWay = hopWay(prevStop, stop)
+        fun standingTram(id: String, dep: Int) = VehicleMotion(
+            Vehicle.newBuilder()
+                .setTripId(id).setServiceDate("2026-12-17").setLine(tram9Line)
+                .setFrom(stop).setTo(stop).setDep(dep).setArr(0).setNextSeq(5)
+                .setPoint(stop).setBehind(behindWay)
+                .setOnward(
+                    Onward.newBuilder().setNextSeq(6).setTo(nextStop).setDep(dep).setArr(dep + 60)
+                        .setWay(hopWay(stop, nextStop)).build()
+                ).build(),
+            engineTime = 0,
+            receivedAt = 1_000L,
+        )
+        val qLayout = FleetLayout()
+        val trams = listOf(standingTram("qx", 30), standingTram("qy", 60), standingTram("qz", 90))
+        val qKeys = trams.mapIndexed { idx, m -> slotKeyFor(m.vehicle, 1L, idx) }
+        val tramLen = trams[0].body.length
+
+        // Even after lead tram qx departs (t = 32 s), 60 fps pan frames within [32_000..32_984 ms] never animate queue shuffling.
+        var baselineBackY = Double.NaN
+        var baselineBackZ = Double.NaN
+        for (ms in 32_000L..32_960L step 16L) {
+            qLayout.beginFrame()
+            qLayout.beginPlacement()
+            for (i in trams.indices) {
+                val state = if (qLayout.shouldStepThisFrame(i, qKeys[i], true, false, trams[i], ms, reducedMotion = true)) {
+                    qLayout.stepVehicle(qKeys[i], trams[i], tNow = ms / 1000.0, nowMs = ms, reducedMotion = true)
+                } else {
+                    checkNotNull(qLayout.shownState(qKeys[i]))
+                }
+                qLayout.addNearCandidate(i, qKeys[i], trams[i], state)
+            }
+            qLayout.solveSpacing(ms, reducedMotion = true)
+            val backs = DoubleArray(3)
+            for (s in 0 until qLayout.solvedCount) {
+                assertFalse("reduced-motion queue never reports continuous animation", qLayout.solvedQueueMoving(s))
+                backs[qLayout.solvedPieceIndex(s)] = qLayout.solvedBackMetres(s)
+            }
+            if (baselineBackY.isNaN()) {
+                baselineBackY = backs[1]
+                baselineBackZ = backs[2]
+                assertTrue(baselineBackY > 0.0)
+                assertEquals(tramLen + 2.0, baselineBackZ - baselineBackY, 0.25)
+            } else {
+                assertEquals("queued tram qy stays rock-steady while panning", baselineBackY, backs[1], 1e-9)
+                assertEquals("queued tram qz stays rock-steady while panning", baselineBackZ, backs[2], 1e-9)
+            }
+        }
+    }
+
+    @Test fun packedKnownSnapshotMatchesTrackedKeysAndShownCoordinatesWithoutProtobufChurn() {
+        val a = atMetres(0.0, 0.0)
+        val b = atMetres(400.0, 0.0)
+        val v = Vehicle.newBuilder()
+            .setTripId("known-1").setServiceDate("2026-12-17").setLine(tram9Line)
+            .setFrom(a).setTo(b).setDep(0).setArr(100).setNextSeq(2).setFrac(0.25f)
+            .setWay(hopWay(a, b)).build()
+        val key = FleetSlotKey.Stable(v.key)
+        val layout = FleetLayout()
+        layout.stepVehicle(key, VehicleMotion(v, engineTime = 25), tNow = 25.0, nowMs = 1_000L)
+
+        val known = layout.snapshotKnown()
+        assertTrue(v.key in known)
+        val outPacked = DoubleArray(2)
+        val outMap = DoubleArray(2)
+        v.toBuilder().setFrac(0.90f).build().approxLatLon(null, outPacked, known)
+        v.toBuilder().setFrac(0.90f).build().approxLatLon(layout.snapshotPositions(), outMap)
+        assertEquals(outMap[0], outPacked[0], 1e-7)
+        assertEquals(outMap[1], outPacked[1], 1e-7)
     }
 }
