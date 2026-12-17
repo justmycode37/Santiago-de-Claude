@@ -99,8 +99,9 @@ interface JourneyFootStep extends JourneyStepBase {
   walked?: WalkedPiece[];
   /** …and when you get to the walk's end, at the engine's pace for the way left (eta, ms; worked out again with each
    *  fix: s a metre of it), which the walk's end, the time to spare at a change and the arrival go by. `thereAt`: GPS
-   *  has you at its end (within 30 m), since then (eta goes on with each fix there): endAt(). */
-  reroute?: { eta: number; sPerM: number; thereAt?: number };
+   *  has you at its end (within 30 m), since then (eta goes on with each fix there): endAt(); kept through GPS
+   *  jumping (thereLL: that end, awayAt: since when GPS has you gone from it; walk-reroute.ts there()). */
+  reroute?: { eta: number; sPerM: number; thereAt?: number; thereLL?: [number, number]; awayAt?: number };
 }
 /** A piece of a walk already walked; guess: drawn dashed (a guessed stretch, or the bit off the planned way). */
 export interface WalkedPiece { coords: LngLat[]; guess: boolean }
@@ -312,7 +313,7 @@ export function viaArrival(steps: JourneyStep[], station: string | undefined, st
 }
 /** When you get to a step's end (its t1), or got there: on a rerouted walk GPS has at its end, when it first did (its
  *  eta goes on with each fix there: a via's stay there counts from getting there, not from now). */
-const endAt = (st: JourneyStep) => st.reroute?.thereAt ?? st.t1;
+export const endAt = (st: JourneyStep) => st.reroute?.thereAt ?? st.t1;
 /** Whether a change at the via station is there from getting off (the stay before its walk), else once its walk into
  *  the station ends (the stay after it). */
 const viaOnGettingOff = (st: JourneyChangeStep, station: string) => st.prev.to?.quay?.stationId === station || !st.walkMin;
@@ -578,7 +579,8 @@ export function applyLiveTimes(steps: JourneyStep[]) {
       }
       if (st.final) end = st.t1;
     } else if (st.type === 'arrive' && end != null) st.time = end;
-    there = st.t1 ?? null;
+    // (a rerouted walk GPS has at its end: when it got there, not its eta, which goes on with each fix there)
+    there = endAt(st) ?? null;
   });
 }
 

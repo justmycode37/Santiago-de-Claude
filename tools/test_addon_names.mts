@@ -370,15 +370,19 @@ const answer = (id: string, legs: Leg[], dep: number, arr: number) => create(Pla
 const NOW = Math.floor(clock / 1000), DEP = NOW + 600, ARR = NOW + 1800, WALK = 300, STAY = 600;
 /** The trip from O to the hut, through the via (`n`: the add-on's word in the names), as the journey list has it, and
  *  the engine's answers: to the valley and a long walk up (the list's own journeys); to the lift's top, getting off at
- *  P; and to P through the via, which walks there and back after the ride (WALK each way, STAY there). */
-async function trip(n: string, hut: LngLat) {
+ *  P; and to P through the via, which walks there and back after the ride (WALK each way, STAY there). `atVia`: that
+ *  journey's ride gets off at a stop A at the via instead, the engine with no walk to it, then STAY there and WALK on
+ *  to P. */
+async function trip(n: string, hut: LngLat, atVia = false) {
   const qO = quay('o' + n, O, `Zqx${n}ab Platz`), qV = quay('v' + n, V, `Zqx${n}tal Halt`), qP = quay('p' + n, P, `Zqx${n}Top Station`);
   answers.length = 0;
   answers.push({ to: hut, via: false, res: answer('direct', [rideLeg(qO, qV, DEP, ARR), walkLeg(WalkKind.EGRESS, [V, hut], { name: qV.stationName, pos: coord(V), quay: qV },
     { name: 'Hut', pos: coord(hut) }, ARR, 3600)], DEP, ARR + 3600) });
   answers.push({ to: TOP, via: false, res: answer('top', [rideLeg(qO, qP, DEP, ARR), walkLeg(WalkKind.EGRESS, [P, TOP], { name: qP.stationName, pos: coord(P), quay: qP },
     { name: 'Top', pos: coord(TOP) }, ARR, 60)], DEP, ARR + 60) });
-  answers.push({ to: P, via: true, res: answer('thru', [rideLeg(qO, qP, DEP, ARR),
+  const qA = quay('a' + n, VIA, `Zqx${n}rast Halt`), on = walkLeg(WalkKind.FROM_VIA, [VIA, P], { name: qA.stationName, pos: coord(VIA), quay: qA },
+    { name: qP.stationName, pos: coord(P), quay: qP }, ARR + STAY, WALK); // (leaving STAY after the ride: its wait)
+  answers.push({ to: P, via: true, res: atVia ? answer('thru', [rideLeg(qO, qA, DEP, ARR), on], DEP, ARR + STAY + WALK) : answer('thru', [rideLeg(qO, qP, DEP, ARR),
     walkLeg(WalkKind.TO_VIA, [P, VIA], { name: qP.stationName, pos: coord(P), quay: qP }, { name: 'Via', pos: coord(VIA) }, ARR, WALK),
     walkLeg(WalkKind.FROM_VIA, [VIA, P], { name: 'Via', pos: coord(VIA) }, { name: qP.stationName, pos: coord(P), quay: qP }, ARR + WALK + STAY, WALK)], DEP, ARR + 2 * WALK + STAY) });
   const query = { mode: 'dep', date: '', time: '' }, origin = { ll: O, label: 'Zqxheim Weg 1' }, dest = { title: `Zqx${n}ziel Hütte`, lngLat: hut };
@@ -420,6 +424,22 @@ for (const kind of ['ski', 'mtb'] as const) {
   const arr = JS.fmtTime(Math.ceil(((ARR + 2 * WALK + STAY) * 1000 + upS(way.s) * 1000) / 60_000) * 60_000);
   const early = JS.fmtTime(Math.ceil(((ARR + STAY) * 1000 + upS(way.s) * 1000) / 60_000) * 60_000);
   check(!!row && said(row).includes(`arrive ${arr}`), `it arrives as the journeys through the via do, the walks to it and back in: ${arr} (not ${early}; the row: ${row && said(row)})`);
+  {
+    // the journey through the via getting off at A, by the via (the engine with no walk to it), its stay, then the walk
+    // on to P: the row from P (where the way starts, and the tap goes), arriving with that walk in
+    const keep = { ...S.journey }, kept = [...answers];
+    const ta = await trip(n, H, true);
+    let r2: FEl | null = null;
+    for (let i = 0; i < 40 && !r2; i++) { r2 = thereRow(ta); if (!r2) await settle(); }
+    const arr2 = JS.fmtTime(Math.ceil(((ARR + STAY + WALK) * 1000 + upS(way.s) * 1000) / 60_000) * 60_000);
+    check(!!r2 && said(r2).includes(`${Kind} there from ${t.stop}`) && said(r2).includes(`arrive ${arr2}`),
+      `getting off by the via, walking on to P after the stay: from P, arriving ${arr2} (the row: ${r2 && said(r2)})`);
+    r2?.querySelector('button')?.click();
+    const to = (S.journey.dest as { lngLat?: LngLat } | null)?.lngLat;
+    check(!!to && G.lengthKm([to, P]) < 0.001, `tapped: the trip to P (${to && Math.round(G.lengthKm([to, P]) * 1000)} m from it)`);
+    Object.assign(S.journey, keep);
+    answers.splice(0, answers.length, ...kept);
+  }
   shelf(row);
   await settle();
   none('the row');
@@ -519,6 +539,8 @@ section('a station\'s places and ways out (stations3d/*.solid.js): our words in 
     ['Bahnhof Süd (south underpass)', 'Bahnhof Süd [(south underpass)]'], ['Rue de la Gare underpass', 'Rue de la Gare [underpass]'],
     ['Passage des Grottes', 'Passage des Grottes'], ['Bahnhofplatz / Main underpass (north)', 'Bahnhofplatz / [Main underpass (north)]'],
     ['Bahnhof West (ASm Platform 7/8)', 'Bahnhof West (ASm [Platform 7/8)]'], ['Lower Bahnhofplatz', 'Lower Bahnhofplatz'],
+    // (a stop's side, the 3D view's stops to pick: Rikon's; a way out all in our words: Aathal's)
+    ['Rikon im Tösstal, Bahnhof (towards south-east)', 'Rikon im Tösstal, Bahnhof [(towards south-east)]'], ['Station forecourt (parking)', '[Station forecourt (parking)]'],
   ]) check(parts(text) === want, `${text}: ${parts(text)}`);
 }
 

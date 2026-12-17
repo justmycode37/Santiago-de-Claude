@@ -408,7 +408,8 @@ function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngL
       // where you board is where it starts: said once ("…at Saas-Fee, Busterminal at 15:20", not again after it)
       const startsHere = !!first?.quay && !!board && first.quay.stationName === stopName(board);
       return { fit: [ll(first), boardLL].filter((x): x is LngLat => !!x), at: ll(first),
-        text: [...(first?.quay ? ['Not on its way yet: due to start at ', { name: first.quay.stationName }] : ['Not on its way yet: due to start at its first stop']),
+        // (where it starts and when, in words of their own: "at" a place and "at" a time are other words in German)
+        text: [...(first?.quay ? ['Not on its way yet: starts from ', { name: first.quay.stationName }] : ['Not on its way yet: starts from its first stop']),
           ...(dep ? [` at ${fmtTime(dep * 1000)}`] : []), ...(startsHere ? [] : atBoard)] };
     }
     if (pos && pos.state === PositionState.ENDED) { const last = ll(tr.calls[tr.calls.length - 1]); return { fit: last ? [last] : [], text: ['This trip has ended'] }; }

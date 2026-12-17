@@ -1,7 +1,7 @@
 // ---- The live line in the sheet's header: "120 m to Platform 7 · S1 in 4 min", "On 10 · 3 stops to Bern" ----
 import { gpsOn, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
-import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, viaAhead, viaArrival, viaOnward, viaSpareOf, viaStayAt, type JourneyRideStep } from './journey-steps.ts';
+import { endAt, fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, viaAhead, viaArrival, viaOnward, viaSpareOf, viaStayAt, type JourneyRideStep } from './journey-steps.ts';
 import { journeyProgress, nearVia, rideGone, stopKms, tripLayout, viaForReplan } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist } from '../util.ts';
@@ -75,7 +75,7 @@ function brokenChange(now: number, from: number): { next: JourneyRide } | undefi
     } else if (st.type === 'walk' && viaSpareOf(journey.steps, i)?.level === 'missed') {
       // (while its ride has not left, or until the stay at the place is over: from getting there, the walk to it's end,
       // else the step before the walk on's; then, there, missed-ride detection takes over: tracking.ts missedRide())
-      const r = viaOnward(journey.steps, i)!, there = st.via === 'to' ? st.t1 : journey.steps[i - 1]?.t1;
+      const r = viaOnward(journey.steps, i)!, there = st.via === 'to' ? endAt(st) : journey.steps[i - 1] && endAt(journey.steps[i - 1]);
       if (now < (r.t0 ?? 0) || now < (there ?? 0) + (journey.via?.stayS || 0) * 1000) return { next: r.s };
     }
   }

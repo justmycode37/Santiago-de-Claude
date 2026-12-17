@@ -308,6 +308,14 @@ console.log('3. a departure followed before its trip has started: where it start
   const text = cardText();
   check(text.includes(FIRST) && text.includes(BOARD), `the card says where it starts and where you get on (${text})`);
   check(text.includes(VEHICLE), 'and where it goes');
+  // (in German's own words: "Start in" the place, "um" the time, each its own phrase)
+  const said = `${DE['Not on its way yet: starts from']} ${FIRST} ${DE['at {1}']?.replace('{1}', '12:30')}`;
+  check(text.includes(said), `where it starts, then when, each in its own German words: "${said}"`);
+  const missing = ['de', 'fr', 'it'].flatMap((l) => {
+    const d = JSON.parse(fs.readFileSync(new URL(`../src/i18n/${l}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+    return ['Not on its way yet: starts from', 'Not on its way yet: starts from its first stop', 'at {1}'].filter((k) => !d[k]).map((k) => `${l}: ${k}`);
+  });
+  check(!missing.length, `…and in French and Italian (${missing.join(', ') || 'all there'})`);
   noName('the vehicle followed', [VEHICLE, FIRST, BOARD]);
   VF.stopFollowing();
 }

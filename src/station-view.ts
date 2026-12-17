@@ -880,7 +880,14 @@ function wayPicker(v: SolidView): HTMLElement | null {
   const sel = el('select', 'stv-from');
   sel.setAttribute('aria-label', 'From');
   sel.dataset.k = 'from';
-  for (const [k, name] of froms) { const o = el('option', null, name); o.value = k; if (k.startsWith('e:')) o.translate = false; sel.append(o); }
+  // (a way out's name with a name off the map in it as written, all of it: an option is one text; all our words
+  // ("Station forecourt (parking)"): translated)
+  for (const [k, name] of froms) {
+    const o = el('option', null, name);
+    o.value = k;
+    if (k.startsWith('e:') && placeWords(name).some((p) => typeof p !== 'string')) o.translate = false;
+    sel.append(o);
+  }
   sel.value = pickFrom;
   sel.addEventListener('change', () => { pickFrom = sel.value; pickChosen = true; pickNote = []; render(); });
   box.append(el('label', 'stv-from-row', el('span', 'stv-from-l', 'From'), sel));
@@ -909,8 +916,11 @@ function wayPicker(v: SolidView): HTMLElement | null {
   const word = (s: StationStop) => (MODE_WORD[s.mode] || 'Stop') + (s.ref ? ' ' + s.ref : '');
   group('Trams and buses', others.sort((a, b) => byText(word(a), word(b)) || byText(a.name, b.name)).map((s) => {
     const same = others.filter((o) => word(o) === word(s)).length > 1;
-    const text = same || !s.ref ? [`${MODE_WORD[s.mode] || 'Stop'}${s.ref ? ' ' + s.ref : ''} · `, asWritten(s.name.replace(/^[^,]+,\s*/, ''))]
-      : [word(s), el('span', 'stv-sr', ', ', asWritten(s.name))];
+    // (its name without the place's shown, all of it said; our words in it, "(towards west)", translated: asPlace())
+    const short = s.name.replace(/^[^,]+,\s*/, ''), seen = asPlace(short);
+    if (short !== s.name) seen.setAttribute('aria-hidden', 'true');
+    const text = same || !s.ref ? [`${MODE_WORD[s.mode] || 'Stop'}${s.ref ? ' ' + s.ref : ''} · `, seen, ...(short !== s.name ? [el('span', 'stv-sr', asPlace(s.name))] : [])]
+      : [word(s), el('span', 'stv-sr', ', ', asPlace(s.name))];
     const all = poles.get(s.mode + '|' + (s.ref || '') + '|' + s.name)!;
     // (to that very stop: where it is, as several stops of a station may share its number and even its letter)
     const to = ([fx, fy]: XY): StationRouteEndpoint => {

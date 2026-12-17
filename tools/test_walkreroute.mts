@@ -369,6 +369,18 @@ console.log('7. a change rerouted: the time to spare from the new way; a delay i
   const stayed = JS.spareOf(ch).s;
   check(thereAt != null && thereAt > (t - 300) * 1000 && thereAt < (t - 240) * 1000 && (ch as { reroute?: { thereAt?: number } }).reroute?.thereAt === thereAt && Math.round(stayed) === Math.round((depNow - thereAt - 900000) / 1000),
     `at the via station walked to: the stay from getting there (${stayed.toFixed(0)} s to spare, ${thereAt == null ? 'not there' : (t * 1000 - thereAt) / 1000 + ' s there'})`);
+  // GPS jumping there: a fix 40 m off it, 40 m back along the way to it; one 160 m off; back: still there since then
+  const there = () => (ch as { reroute?: { thereAt?: number } }).reroute?.thereAt;
+  for (const [e, n] of [[280, 75], [300, 200], [300, 41]]) await fix(e, n, t += 5);
+  check(there() === thereAt && Math.round(JS.spareOf(ch).s) === Math.round(stayed), `GPS jumping off it and back: the stay still from getting there (${JS.spareOf(ch).s.toFixed(0)} s to spare)`);
+  // gone from it (160 m and more off for 30 s): no longer there
+  for (const n of [200, 205, 210, 215]) await fix(300, n, t += 10);
+  check(there() == null, `gone from it for 30 s: no longer there (${there() == null ? 'not there' : 'there'})`);
+  // back, 40 m beside it (the way's end the nearest point of it): not there yet; at it: there from then
+  await fix(340, 40, t += 30);
+  check(there() == null, `40 m beside it, its way's end the nearest: not there (${there() == null ? 'not there' : 'there'})`);
+  await fix(300, 41, t += 30);
+  check(there() != null && Math.abs(there()! - t * 1000) < 30000, 'at it: there from then');
   S.journey.via = null;
   const eta = ch.reroute!.eta;
   clock = depNow + 20000;
@@ -648,6 +660,12 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   JS.applyLiveTimes(tv);
   check(tv[1].t0 === T + 25 * MIN && tv[1].t1 === T + 30 * MIN && tv[2].t0 === T + 60 * MIN && tv[3].time === T + 65 * MIN,
     `5 min late: there 5 min later, on from it the stay after that, arriving 5 min later (${(tv[1].t1! - T) / MIN}, ${(tv[2].t0! - T) / MIN}, ${(tv[3].time! - T) / MIN})`);
+  // rerouted, GPS at the place since T+25 (its eta following each fix there, now T+40): the walk on after the stay
+  // from T+25, the arrival with it (not from the eta: 15 min late)
+  Object.assign(tv[1], { reroute: { eta: T + 40 * MIN, sPerM: 1, thereAt: T + 25 * MIN } });
+  JS.applyLiveTimes(tv);
+  check(tv[2].t0 === T + 55 * MIN && tv[2].t1 === T + 60 * MIN && tv[3].time === T + 60 * MIN,
+    `rerouted, there since T+25: on from it at the stay's end, arriving then (${(tv[2].t0! - T) / MIN}–${(tv[2].t1! - T) / MIN}, ${(tv[3].time! - T) / MIN})`);
   // on from it to a ride, 2 min to spare as planned: at the stop when the engine has it there, unless the stay ends later
   const r1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 1200 }, legs: [] };
   const r2 = { from: { dep: T / 1000 + 62 * 60, quay: { stationName: 'Zytglogge' } }, to: { arr: T / 1000 + 90 * 60 }, line: { name: 'B9' }, legs: [] };
@@ -658,6 +676,26 @@ console.log('16. Replan with a picked start: from it before you are on the trip,
   JS.applyLiveTimes(on);
   check(on[2].t0 === T + 55 * MIN && on[2].t1 === T + 60 * MIN && JS.viaSpareOf(on, 2)?.s === 120 && JS.viaSpareOf(on, 2)?.level === 'ok',
     `on time: as planned, 2 min to spare (${JS.viaSpareOf(on, 2)?.s})`);
+  // rerouted there, GPS there since T+25 (its eta following each fix there, now T+40): the walk on timed from the stay
+  // from T+25, as the time to spare is
+  Object.assign(on[1], { reroute: { eta: T + 40 * MIN, sPerM: 1, thereAt: T + 25 * MIN } });
+  JS.applyLiveTimes(on);
+  check(on[2].t0 === T + 55 * MIN && on[2].t1 === T + 60 * MIN && JS.viaSpareOf(on, 2)?.s === 120,
+    `rerouted, there since T+25: the walk on ${(on[2].t0! - T) / MIN}–${(on[2].t1! - T) / MIN}, ${JS.viaSpareOf(on, 2)?.s} s to spare`);
+  // …there since T+30 (missed by 3 min): said while the stay runs, not once it is over and its ride gone, the eta
+  // there going on all the same (T+63 + a minute)
+  Object.assign(on[1], { reroute: { eta: T + 64 * MIN, sPerM: 1, thereAt: T + 30 * MIN } });
+  JS.applyLiveTimes(on);
+  S.journey.steps = on;
+  on.forEach((st) => { if (st.type === 'ride') (st as { path?: LngLat[] }).path ??= []; }); // (no lines: placed by the time)
+  S.tracking.geoVersion++;
+  S.tracking.track = null; // (no GPS: by the times; at T+63 on the bus 9 by them, its stops none)
+  (r2 as { stops?: unknown[] }).stops ??= [];
+  const during = LL.liveParts(T + 40 * MIN), after = LL.liveParts(T + 63 * MIN);
+  check(JS.viaSpareOf(on, 2)?.level === 'missed' && during?.kind === 'off' && during.parts.join('').startsWith('Not enough time to change at Zytglogge')
+    && !(after?.kind === 'off' && after.parts.join('').startsWith('Not enough time')),
+    `missed: said during the stay (${during?.parts.join('')}), not after it and its ride (${after ? after.parts.join('') : 'nothing'})`);
+  delete (on[1] as { reroute?: object }).reroute;
   check(JS.viaSpareOf(on, 3) === null && JS.viaSpareOf(on, 1) === null, 'only the walk on from it to a ride counts so');
   r1.to.arr += 300;
   JS.applyLiveTimes(on);

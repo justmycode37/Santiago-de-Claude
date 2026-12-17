@@ -352,7 +352,7 @@ function startAt(end: End) {
   if (dest?.trip) dropTrip(); // (a journey's way by bike is not planned from elsewhere: the trip gets its ends back)
   start = end;
   if (dest) plan(true);
-  else startToast = showToast(`Start: ${end.title}. Now tap a place or a lift, or hold a spot near a trail.`, 8000);
+  else startToast = showToast(['Start:', { asIs: `${end.title}.` }, 'Now tap a place or a lift, or hold a spot near a trail.'], 8000); // (the name as written)
 }
 
 function routeTo(end: End) {
@@ -827,7 +827,7 @@ const THERE_WALK_S = 5 * 60;
  *  journeys to it (null: none) and the time by bike from each stop they get off at (keyed by its position; `s`: buffer
  *  and whole minutes in; `ride`: as the bike panel says it), once all of them are planned (`done`). null: no Ride there
  *  for that list. */
-type There = { tops: { ll: LL; area: string; on?: JourneyOptions | null; from?: Map<string, { s: number; ride: number; on?: JourneyOptions }>; stayS?: number; dropped?: boolean }[]; done?: boolean };
+type There = { tops: { ll: LL; area: string; on?: JourneyOptions | null; from?: Map<string, { s: number; ride: number; stop: StopCall; on?: JourneyOptions }>; stayS?: number; dropped?: boolean }[]; done?: boolean };
 let theres = new WeakMap<JourneyOptions, There | null>();
 /** The trip Ride there set: to the stop at `pos` in place of the place `to`, from `origin` at the trip's time (`query`,
  *  JSON), as then. Planned again from elsewhere (from you again: wherever you are now) or for another time, it is
@@ -889,11 +889,11 @@ function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number)
     // can be 100 m from the lift's top: another way, or only a walk; two platforms: two ways)
     const fromStops = async (x: There['tops'][number], on: JourneyOptions | null) => {
       const quays = new Map((on ? [...on.list, ...(on.walk ? [on.walk] : [])] : []).flatMap((c) => {
-        const q = lastStop(c)?.quay;
-        return q && distM(ll(q.pos), x.ll) <= REACH_M ? [[quayKey(q), ll(q.pos)] as const] : [];
+        const stop = lastStop(c), q = stop?.quay;
+        return q && distM(ll(q.pos), x.ll) <= REACH_M ? [[quayKey(q), { pos: ll(q.pos), stop: stop! }] as const] : [];
       }));
       x.from = new Map();
-      for (const [k, pos] of quays) {
+      for (const [k, { pos, stop }] of quays) {
         if (gone()) return;
         // (a stop away from the via the top station's journeys went without: tapped, its journeys go through it; so
         // timed, viaPastStop(): the walks to the via and back and its stay in their arrival, rideEnd())
@@ -901,7 +901,7 @@ function planThere({ origin, dest, query, options: o }: JourneyTrip, at: number)
         if (gone()) return;
         if (thru === null) continue;
         const s = rideFrom(loaded.get(x.area)!, pos, dest.lngLat, sp);
-        if (s != null) x.from.set(k, { s: rideS(s), ride: s, ...(thru ? { on: thru } : {}) });
+        if (s != null) x.from.set(k, { s: rideS(s), ride: s, stop, ...(thru ? { on: thru } : {}) });
         await pause();
       }
       x.on = x.from.size ? on : null;
@@ -933,19 +933,22 @@ function thereRow(trip: JourneyTrip): HTMLElement | null {
   if (!theres.has(o)) planThere(trip, at);
   const t = theres.get(o);
   if (!t?.done) return null;
-  let best: { c: Journey; area: string; ride: number; arr: number } | null = null;
+  let best: { c: Journey; area: string; ride: number; arr: number; stop: StopCall } | null = null;
   for (const x of t.tops) {
     // a journey that rides to the station: its last ride gets off at a stop timed from (within REACH_M of it),
     // the first there by each stop, with the time by bike from that stop
     for (const [k, f] of x.on && x.from ? x.from : []) {
       const got = f.on ? firstIn(f.on, at, bikesOk) : firstIn(x.on!, at, (c) => { const q = lastStop(c)?.quay; return !!q && quayKey(q) === k && bikesOk(c); });
-      const arr = got && rideEnd(got.c) + (f.s + (f.on ? 0 : x.stayS || 0)) * 1000;
-      if (got && arr && (!best || arr < best.arr)) best = { c: got.c, area: x.area, ride: f.ride, arr };
+      // (through the via to the platform: the journey's own arrival there, its walks after the ride in; the engine
+      // may have no walk to the via when the ride gets there already)
+      const arr = got && (f.on ? got.arr : rideEnd(got.c) + (x.stayS || 0) * 1000) + f.s * 1000;
+      if (got && arr && (!best || arr < best.arr)) best = { c: got.c, area: x.area, ride: f.ride, arr, stop: f.stop };
     }
   }
   const direct = firstIn(o, at, bikesOk);
   if (!best || (direct && direct.arr - best.arr < 60_000)) return null;
-  const stop = lastStop(best.c)!, area = best.area;
+  // (the platform the way by bike starts from: a journey through the via may get off elsewhere and walk to it)
+  const stop = best.stop, area = best.area;
   return bikeRow('mtb-there', `Ride there from ${stopName(stop)}`, () => rideThere(o, area, dest, stop),
     ...badges(best.c), `, then about ${fmtMin(best.ride)} by bike · arrive ${fmtTime(upMin(best.arr))}`, reserve(best.c));
 }
@@ -1094,7 +1097,7 @@ function welcome(ll: LL) {
   const c = areasAt(areas, loaded, ll), a = c[0];
   if (!a || !ask(c) || welcomed.has(a.id)) return; // (once the areas there are loaded: the nearest one)
   welcomed.add(a.id);
-  showToast(`${shortName(a.n)}: bike trails and lifts are on the map.`, 5000);
+  showToast([{ asIs: `${shortName(a.n)}:` }, 'bike trails and lifts are on the map.'], 5000); // (the name as written)
 }
 
 export async function activate(ctx: ExtensionContext): Promise<void> {
