@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
 /** Exact web CSS motion curves from index.html (:root and .bar-cursor). */
@@ -247,12 +249,12 @@ internal fun ChromeSwitch(
         modifier = modifier
             .size(width = 41.dp, height = 25.dp)
             .clip(RoundedCornerShape(13.dp))
-            .background(trackColor),
+            .drawBehind { drawRect(trackColor) },
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             modifier = Modifier
-                .offset(x = 1.7.dp + thumbOffset)
+                .offset { IntOffset((1.7.dp + thumbOffset).roundToPx(), 0) }
                 .size(21.6.dp)
                 .shadow(2.dp, CircleShape)
                 .clip(CircleShape)

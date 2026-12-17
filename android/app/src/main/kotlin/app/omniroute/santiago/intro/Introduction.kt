@@ -355,18 +355,17 @@ internal fun IntroFrame(
             }
             // Bottom scroll fade (`onboarding.css:47-56`): fades into the buttons while more content remains below
             val fadePx = with(density) { 36.dp.toPx() }.coerceAtLeast(1f)
-            val remaining = (scrollState.maxValue - scrollState.value).coerceAtLeast(0)
-            val fadeAlpha = (remaining / fadePx).coerceIn(0f, 1f)
-            if (fadeAlpha > 0.01f) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .graphicsLayer { alpha = fadeAlpha }
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, colors.settingsBg))),
-                )
-            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(32.dp)
+                    .graphicsLayer {
+                        val remaining = scrollState.maxValue - scrollState.value
+                        alpha = (remaining / fadePx).coerceIn(0f, 1f)
+                    }
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, colors.settingsBg))),
+            )
         }
         IntroActions(shape, primary, onPrimary, quiet, onQuiet, hPad)
     }
