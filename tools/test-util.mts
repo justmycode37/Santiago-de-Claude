@@ -1,0 +1,168 @@
+// Shared test harness, module-mock helpers, storage/station stubs, and Kante protobuf fixture builders for tools/test_*.mts.
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { mock } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import {
+  CoverKind, DoorKind, LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind,
+  coord, ll, pathOf, type Coord, type Leg, type Quay, type StopCall, type Walk, type WalkPointSchema,
+} from '../src/kante-api.ts';
+import {
+  HopWaySchema, LegSchema, MotionSchema, OnwardSchema, QuaySchema, RideLegSchema, StopCallSchema, WalkSchema,
+} from '../src/gen/kante/v1/engine_pb.js';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const SRC_URL = new URL('../src/', import.meta.url);
+export const APP_URL = new URL('../src/app/', import.meta.url);
+export const nothing = () => {};
+
+// ---- Runner & assertions ----
+let passed = 0, failed = 0;
+const failures: string[] = [];
+
+export const group = (name: string) => console.log(`\n${name}`);
+export function ok(cond: unknown, msg: string): boolean {
+  if (cond) { passed++; console.log(`  ok    ${msg}`); return true; }
+  failed++;
+  failures.push(msg);
+  console.log(`  FAIL  ${msg}`);
+  return false;
+}
+export const check = ok;
+export function assert(cond: unknown, msg?: string): void {
+  if (!cond) throw new Error(msg || 'assertion failed');
+}
+export function eq(a: unknown, b: unknown, msg?: string) {
+  const sa = JSON.stringify(a), sb = JSON.stringify(b);
+  if (sa !== sb) throw new Error(`${msg || 'not equal'}\n        got:      ${sa}\n        expected: ${sb}`);
+}
+export function deepEq(a: unknown, b: unknown, msg?: string) {
+  if (!isDeepStrictEqual(a, b)) throw new Error(`${msg || 'not deep equal'}\n        got:      ${JSON.stringify(a)}\n        expected: ${JSON.stringify(b)}`);
+}
+export const near = (a: number, b: number, tol: number, msg?: string) =>
+  assert(Math.abs(a - b) <= tol, `${msg || 'not near'}: ${a} vs ${b} (±${tol})`);
+
+export function test(name: string, fn: () => void) {
+  try { fn(); passed++; console.log(`  ok    ${name}`); }
+  catch (e) { failed++; failures.push(name); console.log(`  FAIL  ${name}\n        ${(e as Error).message.split('\n').join('\n        ')}`); }
+}
+export async function testAsync(name: string, fn: () => Promise<void>) {
+  try { await fn(); passed++; console.log(`  ok    ${name}`); }
+  catch (e) { failed++; failures.push(name); console.log(`  FAIL  ${name}\n        ${(e as Error).message.split('\n').join('\n        ')}`); }
+}
+export function finish(label?: string) {
+  const prefix = label ? `${label}: ` : '';
+  console.log(`\n${prefix}${passed} passed, ${failed} failed${failed ? ': ' + failures.join('; ') : ''}`);
+  if (failed) process.exitCode = 1;
+}
+
+// ---- Module mocking & async helpers ----
+const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+const useExportsKey = nodeMajor > 25 || (nodeMajor === 25 && nodeMinor >= 9) || (nodeMajor === 24 && nodeMinor >= 15);
+const mockOpts = (exports: Record<string, unknown>) =>
+  (useExportsKey ? { exports } : { namedExports: exports }) as Parameters<typeof mock.module>[1];
+
+export const fakeModule = (file: string, exports: Record<string, unknown>, base: URL = APP_URL) =>
+  mock.module(new URL(file, base).href, mockOpts(exports));
+export const fakePkg = (name: string, exports: Record<string, unknown>) => mock.module(name, mockOpts(exports));
+export const loadMod = (file: string, base: URL = APP_URL) => import(new URL(file, base).href);
+export type MockSpec = readonly [string, Record<string, unknown>, (URL | 'pkg')?];
+export async function withMocks(specs: readonly MockSpec[], fn: () => Promise<void>) {
+  const handles = specs.map(([file, exp, base]) => (base === 'pkg' ? fakePkg(file, exp) : fakeModule(file, exp, base ?? APP_URL)));
+  try { await fn(); } finally { for (const h of handles) h.restore(); }
+}
+
+export interface Deferred<T> { p: Promise<T>; res: (answer: T) => void; rej: (e: Error) => void }
+export function defer<T>(): Deferred<T> {
+  let res!: (answer: T) => void, rej!: (e: Error) => void;
+  const p = new Promise<T>((r, j) => { res = r; rej = j; });
+  return { p, res, rej };
+}
+export const settle = (ticks = 2) => new Promise<void>((r) => {
+  const step = (n: number) => (n <= 0 ? r() : setTimeout(() => step(n - 1), 0));
+  step(ticks);
+});
+
+// ---- Storage & station model stubs ----
+export interface MemStorage {
+  readonly map: Map<string, string>;
+  readonly length: number;
+  getItem(k: string): string | null;
+  setItem(k: string, v: string): void;
+  removeItem(k: string): void;
+  clear(): void;
+  key(i: number): string | null;
+}
+export function memStorage(init?: Record<string, string>): MemStorage {
+  const map = new Map<string, string>(init ? Object.entries(init) : []);
+  return {
+    map,
+    get length() { return map.size; },
+    getItem: (k) => (map.has(k) ? map.get(k)! : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: (k) => { map.delete(k); },
+    clear: () => { map.clear(); },
+    key: (i) => [...map.keys()][i] ?? null,
+  };
+}
+
+const loadedFiles = new Set<string>();
+export function loadStation(file: string, key = file.replace(/\.js$/, '')): StationModel {
+  const g = globalThis as unknown as { window?: typeof globalThis; STATION3D?: Record<string, StationModel> };
+  if (!g.window) g.window = globalThis;
+  if (!loadedFiles.has(file)) {
+    vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'stations3d', file), 'utf8'), { filename: file });
+    loadedFiles.add(file);
+  }
+  return g.STATION3D![key];
+}
+
+// ---- Kante protobuf fixtures ----
+export const C = coord;
+export const way = (p: string | undefined, o: { span?: [number, number]; motion?: MessageInitShape<typeof MotionSchema> } = {}) =>
+  create(HopWaySchema, { path: p, span: o.span && { start: o.span[0], end: o.span[1] }, motion: o.motion });
+export const onward = (o: MessageInitShape<typeof OnwardSchema>) => create(OnwardSchema, o);
+export const motion = (accel: number, brake: number, cruise: number, lenM: number) => create(MotionSchema, { accel, brake, cruise, lenM });
+
+export const east = (p: LngLat, m: number): LngLat =>
+  [Math.round((p[0] + m / (111320 * Math.cos(p[1] * Math.PI / 180))) * 1e7) / 1e7, p[1]];
+
+export interface FakeWalkStep { kind: string; text: string; distM: number; durS: number; from: number; to: number; level?: number; toLevel?: number }
+export interface FakeEngineWalk {
+  kind?: string; durationS: number; distanceM?: number; approximate: boolean; geometry: LngLat[]; levels?: (number | null)[]; steps: FakeWalkStep[];
+  door?: { lat: number; lon: number; kind: string; addr?: string }; covered?: { kind: string; from: number; to: number }[];
+  approxStart?: number; approxEnd?: number; officialMinS?: number; climbM?: number; noStepFreeDoor?: boolean; lifts?: number;
+}
+type PointInit = MessageInitShape<typeof WalkPointSchema>;
+const enumOf = <E extends Record<string, string | number>>(e: E, w: string) => e[w.toUpperCase().replace(/-/g, '_') as keyof E] as E[keyof E];
+
+export const pbWalk = (f: FakeEngineWalk, ends: { from?: PointInit; to?: PointInit; dep?: number; arr?: number } = {}): Walk => create(WalkSchema, {
+  ...ends, kind: enumOf(WalkKind, f.kind || 'direct'), durationS: f.durationS, distanceM: f.distanceM ?? 0, approximate: f.approximate,
+  geometry: pathOf(f.geometry), levels: (f.levels || f.geometry.map(() => null)).map((l) => (l == null ? {} : { level: l })),
+  steps: f.steps.map((x) => ({ ...x, kind: enumOf(WalkStepKind, x.kind) })),
+  door: f.door && { pos: coord([f.door.lon, f.door.lat]), kind: enumOf(DoorKind, f.door.kind === 'addr' ? 'address' : f.door.kind), addr: f.door.addr },
+  covered: (f.covered || []).map((c) => ({ ...c, kind: enumOf(CoverKind, c.kind) })),
+  approxStart: f.approxStart, approxEnd: f.approxEnd, officialMinS: f.officialMinS, climbM: f.climbM, noStepFreeDoor: f.noStepFreeDoor, lifts: f.lifts,
+});
+export const quayAt = (id: string, pos: LngLat, label: string, level = 0, station = 'st:8507000'): Quay => create(QuaySchema, {
+  id, sloid: id, stationId: station, stationName: station === 'st:8507000' ? 'Bern' : 'Zürich HB', label,
+  noun: QuayNoun.EDGE, pos: coord(pos), precision: QuayPrecision.EDGE, level, modes: [Mode.RAIL],
+});
+export const callAt = (seq: number, quay: Quay, arr?: number, dep?: number): StopCall => create(StopCallSchema, { seq, quay, arr, dep });
+export const rideLeg = (tripId: string, from: StopCall, to: StopCall, line = 'IC1'): Leg => create(LegSchema, {
+  kind: { case: 'ride', value: create(RideLegSchema, {
+    tripId, serviceDate: '2026-11-23', from, to,
+    line: { name: line, category: 'IC', mode: Mode.RAIL, operator: 'SBB' },
+    headsign: 'Zürich HB', intermediate: [], geometry: '', live: LiveState.TIMETABLE,
+  }) },
+});
+export const walkLeg = (kind: string, from: PointInit, to: PointInit, dep: number, durationS: number, more: Partial<FakeEngineWalk> = {}): Leg => {
+  const geometry: LngLat[] = [ll(from.pos as Coord), ll(to.pos as Coord)];
+  return create(LegSchema, { kind: { case: 'walk', value: pbWalk({
+    kind, durationS, distanceM: Math.round(durationS * 1.3), approximate: false, geometry, levels: [null, null],
+    steps: [{ kind: 'walk', text: 'walk', distM: 10, durS: 8, from: 0, to: 1 }], ...more,
+  }, { from, to, dep, arr: dep + durationS }) } });
+};

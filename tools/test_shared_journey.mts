@@ -1,115 +1,142 @@
-import assert from 'node:assert/strict';
+// Shared journey links (#s=, #r=, #journey=), protobuf roundtrip & Swiss time query tests; must pass in any timezone.
+//   node tools/test_shared_journey.mts
+//   TZ=America/New_York node tools/test_shared_journey.mts
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Mode } from '../src/kante-api.ts';
 import { SharedJourneySchema } from '../src/gen/kante/v1/engine_pb.js';
+import { fromSwiss } from '../src/swiss-time.ts';
+import { SRC_URL, assert, deepEq, eq, finish, group, loadMod, testAsync } from './test-util.mts';
 
-const { linkPage, makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl } =
-  await import(new URL('../src/shared-journey.ts', import.meta.url).href);
-const day = new Date(Date.UTC(2026, 11, 2, 22, 59, 40)); // 23:59:40 in Zurich (the times below are Swiss, in any zone)
-const rides = '1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22';
-const description = '23:59 – 00:41 · IC 8 → Tram 6\n23:59 Bern → 00:56 Zürich HB · IC 8\n01:02 Zürich HB → 01:10 Kunsthaus · Tram 6';
-// A journey as the Share button has it: the rides in full, the description (its places to the API's 10⁷ of a degree)
-const full = {
-  from: { title: 'Bern, Bahnhof', lngLat: [7.4391346, 46.9488312], kanteId: 'st:8507000' },
-  to: { title: 'Café A&B #1 ~ (Nord)', subtitle: 'Entrée · Zürich', lngLat: [8.54021, 47.37806], kanteId: 'st:test' },
-  mode: 'dep', at: Math.floor(day.getTime() / 1000), rides, description,
-};
-const plain = (o: unknown) => JSON.parse(JSON.stringify(o));
-// What the engine keeps and gives back (SaveShare, GetShare): the message, through the wire
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const kept = (r: any) => fromBinary(SharedJourneySchema, toBinary(SharedJourneySchema, create(SharedJourneySchema, r)));
+group('Shared journeys');
+await testAsync('short links, protobuf record, ride matching, compact #r= & legacy #journey=', async () => {
+  const {
+    linkPage, makesRides, readSharedJourney, ridesKey, sameRides, shareId,
+    shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl,
+  } = await loadMod('shared-journey.ts', SRC_URL);
+  const day = new Date(Date.UTC(2026, 11, 2, 22, 59, 40));
+  const rides = '1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22';
+  const description =
+    '23:59 – 00:41 · IC 8 → Tram 6\n23:59 Bern → 00:56 Zürich HB · IC 8\n01:02 Zürich HB → 01:10 Kunsthaus · Tram 6';
+  const full = {
+    from: { title: 'Bern, Bahnhof', lngLat: [7.4391346, 46.9488312], kanteId: 'st:8507000' },
+    to: { title: 'Café A&B #1 ~ (Nord)', subtitle: 'Entrée · Zürich', lngLat: [8.54021, 47.37806], kanteId: 'st:test' },
+    mode: 'dep',
+    at: Math.floor(day.getTime() / 1000),
+    rides,
+    description,
+  };
+  const plain = (o: unknown) => JSON.parse(JSON.stringify(o));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const kept = (r: any) => fromBinary(SharedJourneySchema, toBinary(SharedJourneySchema, create(SharedJourneySchema, r)));
+  const PAGES = 'https://justmycode37.github.io/Santiago-de-Claude/';
 
-// ---- The short link: the engine keeps the journey whole ----
-assert.equal(shortShareUrl('https://justmycode37.github.io/Santiago-de-Claude/?x=1#settings', 'https://justmycode37.github.io/Santiago-de-Claude/',
-  'https://kante.omniroute.app', 'Ab3dE6fG9h'), 'https://kante.omniroute.app/s/Ab3dE6fG9h');
-assert.equal(shortShareUrl('http://localhost:8000/?kante=http://127.0.0.1:8080', 'https://justmycode37.github.io/Santiago-de-Claude/',
-  'http://127.0.0.1:8080', 'Ab3dE6fG9h'), 'http://localhost:8000/?kante=http://127.0.0.1:8080#s=Ab3dE6fG9h', 'a copy the engine\'s page does not lead to points at itself');
-// A packaged app (https://localhost) shares as the published app (config.js appUrl), whose link the engine's page leads to
-const PAGES = 'https://justmycode37.github.io/Santiago-de-Claude/';
-assert.equal(shortShareUrl(linkPage('https://localhost/', PAGES), PAGES, 'https://kante.omniroute.app', 'Ab3dE6fG9h'), 'https://kante.omniroute.app/s/Ab3dE6fG9h');
-assert.equal(linkPage('http://localhost:8000/?dev', undefined), 'http://localhost:8000/?dev', 'no appUrl: the page itself');
-for (const bad of ['', 'javascript:alert(1)', 'not a url', 42]) assert.equal(linkPage('https://localhost/', bad), 'https://localhost/', `appUrl ${bad}`);
-assert.ok(sharedJourneyUrl(linkPage('https://localhost/', PAGES), full).startsWith(PAGES + '#'), 'a link without the engine starts with the published app too');
-assert.equal(shareId('#s=Ab3dE6fG9h'), 'Ab3dE6fG9h');
-for (const h of ['#s=', '#s=Ab3dE6fG9', '#s=Ab3dE6fG9h1', '#s=Ab3dE6fG9/', '#r=Ab3dE6fG9h']) assert.equal(shareId(h), null, h);
-// What is sent is what comes back: nothing is lost, nothing else goes
-const record = shareRecord({ ...full, from: { ...full.from, photo: 'x.jpg', origin: 'kante' } });
-assert.deepEqual(Object.keys(record.from).filter((k) => record.from[k] !== undefined).sort(), ['kanteId', 'pos', 'title']);
-assert.deepEqual(plain(sharedFromRecord(kept(record))), full);
-assert.equal(shareRecord({ ...full, description: undefined }).description, '');
-// The sender's settings go along, for the receiver to find the rides with them when their own do not offer them
-const options = { walkSpeed: 1.5, transferMarginS: 0, modes: [Mode.RAIL] };
-const back = sharedFromRecord(kept(shareRecord({ ...full, options }))).options;
-assert.deepEqual({ walkSpeed: back.walkSpeed, transferMarginS: back.transferMarginS, modes: back.modes, maxTransfers: back.maxTransfers }, { ...options, maxTransfers: undefined });
-assert.equal(sharedFromRecord(kept(record)).options, undefined, 'no options: none');
-assert.equal(sharedFromRecord(kept(shareRecord({ ...full, core: rides.split(' ')[1] }))).core, rides.split(' ')[1]);
-// A slower walk to the first stop leaves earlier (arriving by: a slower last walk gets there later): looked for from then
-assert.deepEqual(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time: '23:49', at: Date.UTC(2026, 11, 2, 22, 49) });
-assert.deepEqual(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30', at: Date.UTC(2026, 11, 2, 23, 30) });
-// The second 02:45 of the autumn night (CET, after the clocks went back) stays the second: the moment goes with the
-// wall time, and is taken only while date and time still read as it (the time picker sets them without it)
-const { fromSwiss } = await import(new URL('../src/swiss-time.ts', import.meta.url).href);
-const second = Date.UTC(2026, 9, 25, 1, 45);
-for (const mode of ['dep', 'arr']) {
-  const q = sharedQuery({ ...full, mode, at: second / 1000 });
-  assert.deepEqual([q.date, q.time], ['2026-10-25', '02:45']);
-  assert.equal(fromSwiss(q.date, q.time, q.at), second, mode);
-  assert.equal(fromSwiss(q.date, q.time), second - 3600e3, 'without it: the first 02:45');
-  assert.equal(fromSwiss(q.date, '02:50', q.at), Date.UTC(2026, 9, 25, 0, 50), 'another time: read from the wall clock');
-}
-assert.equal(sharedFromRecord(null), null);
-assert.equal(sharedFromRecord(kept({ ...record, mode: 0 })), null, 'no time mode');
-assert.equal(sharedFromRecord(kept({ ...record, to: { title: 'x', pos: { latE7: 950_000_000, lonE7: 2_000_000_000 } } })), null);
-assert.equal(sharedFromRecord(kept({ ...record, to: undefined })), null);
+  eq(shortShareUrl(PAGES + '?x=1#settings', PAGES, 'https://kante.omniroute.app', 'Ab3dE6fG9h'), 'https://kante.omniroute.app/s/Ab3dE6fG9h');
+  eq(
+    shortShareUrl('http://localhost:8000/?kante=http://127.0.0.1:8080', PAGES, 'http://127.0.0.1:8080', 'Ab3dE6fG9h'),
+    'http://localhost:8000/?kante=http://127.0.0.1:8080#s=Ab3dE6fG9h',
+  );
+  eq(
+    shortShareUrl(linkPage('https://localhost/', PAGES), PAGES, 'https://kante.omniroute.app', 'Ab3dE6fG9h'),
+    'https://kante.omniroute.app/s/Ab3dE6fG9h',
+  );
+  eq(linkPage('http://localhost:8000/?dev', undefined), 'http://localhost:8000/?dev');
+  for (const bad of ['', 'javascript:alert(1)', 'not a url', 42]) eq(linkPage('https://localhost/', bad), 'https://localhost/');
+  assert(sharedJourneyUrl(linkPage('https://localhost/', PAGES), full).startsWith(PAGES + '#'), 'packaged app fallback URL');
+  eq(shareId('#s=Ab3dE6fG9h'), 'Ab3dE6fG9h');
+  for (const h of ['#s=', '#s=Ab3dE6fG9', '#s=Ab3dE6fG9h1', '#s=Ab3dE6fG9/', '#r=Ab3dE6fG9h']) eq(shareId(h), null);
 
-// ---- The connection is found by its rides in full, or by their key from a '#r=' link ----
-assert.ok(sameRides(rides, rides));
-assert.ok(sameRides(rides, ridesKey(rides)));
-assert.ok(!sameRides(rides.replace('|14|', '|13|'), rides));
-assert.ok(!sameRides(rides.replace('|14|', '|13|'), ridesKey(rides)), 'another boarding stop is another connection');
-assert.ok(sameRides('', '') && !sameRides(rides, ''), 'a walk has no rides');
-assert.match(ridesKey(rides), /^[0-9a-z]{1,7}$/);
-// A bus to the first ride or from the last (the receiver's settings) is still the connection shared; another train is not
-assert.ok(makesRides('bus12|2026-12-02|1|9 ' + rides, rides));
-assert.ok(makesRides(rides + ' tram6|2026-12-02|2|5', rides));
-assert.ok(!makesRides(rides.split(' ')[0], rides), 'all the rides');
-assert.ok(!makesRides(rides.split(' ').reverse().join(' '), rides), 'in order');
-assert.ok(!makesRides('bus12|2026-12-02|1|9 ' + rides, ridesKey(rides)), 'by key: only the same rides');
-assert.ok(makesRides('', '') && !makesRides(rides, ''), 'a walk is a walk');
+  const record = shareRecord({ ...full, from: { ...full.from, photo: 'x.jpg', origin: 'kante' } });
+  deepEq(Object.keys(record.from).filter((k) => record.from[k] !== undefined).sort(), ['kanteId', 'pos', 'title']);
+  deepEq(plain(sharedFromRecord(kept(record))), full);
+  eq(shareRecord({ ...full, description: undefined }).description, '');
+  const options = { walkSpeed: 1.5, transferMarginS: 0, modes: [Mode.RAIL] };
+  const back = sharedFromRecord(kept(shareRecord({ ...full, options }))).options;
+  deepEq(
+    { walkSpeed: back.walkSpeed, transferMarginS: back.transferMarginS, modes: back.modes, maxTransfers: back.maxTransfers },
+    { ...options, maxTransfers: undefined },
+  );
+  eq(sharedFromRecord(kept(record)).options, undefined);
+  eq(sharedFromRecord(kept(shareRecord({ ...full, core: rides.split(' ')[1] }))).core, rides.split(' ')[1]);
 
-// ---- Without the engine: the journey in the link, '#r=' ----
-// (places to 6 decimals, about 10 cm: with 5, a walk from the place could be routed along another path)
-const trip = { ...full, from: { ...full.from, lngLat: [7.439135, 46.948831], kanteId: undefined }, rides: ridesKey(rides), description: undefined };
-const url = new URL(sharedJourneyUrl('https://app.test/sub/?engine=off#settings', full));
-assert.equal(url.pathname, '/sub/');
-assert.equal(url.search, '');
-assert.match(url.href, /\d$/, 'the link ends in a digit, which chat apps keep in it');
-const opened = readSharedJourney(url.hash);
-assert.deepEqual(plain(opened), plain(trip));
-assert.equal(sharedJourneyUrl(url.href, opened), url.href);
-assert.deepEqual(sharedQuery(opened), { mode: 'dep', date: '2026-12-02', time: '23:59', at: Date.UTC(2026, 11, 2, 22, 59) });
-assert.deepEqual(sharedQuery({ ...opened, mode: 'arr' }), { mode: 'arr', date: '2026-12-03', time: '00:00', at: Date.UTC(2026, 11, 2, 23, 0) });
-const walkOpened = readSharedJourney(new URL(sharedJourneyUrl(url.href, { ...full, mode: 'arr', rides: '' })).hash);
-assert.equal(walkOpened.rides, '');
-assert.equal(walkOpened.mode, 'arr');
-// How far a place was from the sender's map is nothing to the receiver: the link goes without it (known bugs)
-const far = readSharedJourney(new URL(sharedJourneyUrl(url.href, { ...full, from: { ...full.from, subtitle: 'Train · 158.8 km' },
-  to: { ...full.to, subtitle: 'Restaurant · 620 m · Spitalgasse 4, Bern' } })).hash);
-assert.equal(far.from.subtitle, 'Train');
-assert.equal(far.to.subtitle, 'Restaurant · Spitalgasse 4, Bern');
-const before = url.hash.split('~');
-before[5] = 'Train+%C2%B7+1.2+km';
-assert.equal(readSharedJourney(before.join('~')).to.subtitle, 'Train', 'nor from a link made before');
+  deepEq(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time: '23:49', at: Date.UTC(2026, 11, 2, 22, 49) });
+  deepEq(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30', at: Date.UTC(2026, 11, 2, 23, 30) });
+  const second = Date.UTC(2026, 9, 25, 1, 45);
+  for (const mode of ['dep', 'arr']) {
+    const q = sharedQuery({ ...full, mode, at: second / 1000 });
+    deepEq([q.date, q.time], ['2026-10-25', '02:45']);
+    eq(fromSwiss(q.date, q.time, q.at), second);
+    eq(fromSwiss(q.date, q.time), second - 3600e3);
+    eq(fromSwiss(q.date, '02:50', q.at), Date.UTC(2026, 9, 25, 0, 50));
+  }
+  assert(
+    sharedFromRecord(null) === null
+      && sharedFromRecord(kept({ ...record, mode: 0 })) === null
+      && sharedFromRecord(kept({ ...record, to: { title: 'x', pos: { latE7: 950_000_000, lonE7: 2_000_000_000 } } })) === null
+      && sharedFromRecord(kept({ ...record, to: undefined })) === null,
+    'invalid records rejected',
+  );
 
-// ---- The first links keep opening, whole ----
-const old = '#journey=' + encodeURIComponent(JSON.stringify({ ...full, from: { ...full.from, photo: 'x.jpg' } }));
-assert.deepEqual(plain(readSharedJourney(old)), full);
+  assert(
+    sameRides(rides, rides) && sameRides(rides, ridesKey(rides))
+      && !sameRides(rides.replace('|14|', '|13|'), rides)
+      && !sameRides(rides.replace('|14|', '|13|'), ridesKey(rides))
+      && sameRides('', '') && !sameRides(rides, '') && /^[0-9a-z]{1,7}$/.test(ridesKey(rides)),
+    'sameRides',
+  );
+  assert(
+    makesRides('bus12|2026-12-02|1|9 ' + rides, rides)
+      && makesRides(rides + ' tram6|2026-12-02|2|5', rides)
+      && !makesRides(rides.split(' ')[0], rides)
+      && !makesRides(rides.split(' ').reverse().join(' '), rides)
+      && !makesRides('bus12|2026-12-02|1|9 ' + rides, ridesKey(rides))
+      && makesRides('', '') && !makesRides(rides, ''),
+    'makesRides',
+  );
 
-for (const hash of ['#settings', '#journey=%', '#journey=null', '#journey={}', '#r=', '#r=d1~a', url.hash.slice(0, -12), url.hash.replace(trip.rides, 'X'), url.hash + '~1',
-  '#journey=' + encodeURIComponent(JSON.stringify({ ...full, to: { title: 'Invalid pin', lngLat: [200, 95] } })),
-  sharedJourneyUrl('https://app.test/', { ...full, to: { title: 'Invalid pin', lngLat: [200, 95] } }).slice('https://app.test/'.length)]) {
-  assert.equal(readSharedJourney(hash), null, hash);
-}
-const short = 'https://kante.omniroute.app/s/Ab3dE6fG9h'.length, compact = sharedJourneyUrl('https://justmycode37.github.io/Santiago-de-Claude/', full).length,
-  first = ('https://justmycode37.github.io/Santiago-de-Claude/' + old).length;
-console.log(`Shared journeys: ${short} characters kept by the engine, ${compact} without it, ${first} for the first links; all open whole.`);
+  const trip = {
+    ...full,
+    from: { ...full.from, lngLat: [7.439135, 46.948831], kanteId: undefined },
+    rides: ridesKey(rides),
+    description: undefined,
+  };
+  const url = new URL(sharedJourneyUrl('https://app.test/sub/?engine=off#settings', full));
+  assert(url.pathname === '/sub/' && url.search === '' && /\d$/.test(url.href), 'compact URL shape');
+  const opened = readSharedJourney(url.hash);
+  deepEq(plain(opened), plain(trip));
+  eq(sharedJourneyUrl(url.href, opened), url.href);
+  deepEq(sharedQuery(opened), { mode: 'dep', date: '2026-12-02', time: '23:59', at: Date.UTC(2026, 11, 2, 22, 59) });
+  deepEq(sharedQuery({ ...opened, mode: 'arr' }), { mode: 'arr', date: '2026-12-03', time: '00:00', at: Date.UTC(2026, 11, 2, 23, 0) });
+
+  const walkOpened = readSharedJourney(new URL(sharedJourneyUrl(url.href, { ...full, mode: 'arr', rides: '' })).hash);
+  assert(walkOpened.rides === '' && walkOpened.mode === 'arr', 'walk link');
+
+  const far = readSharedJourney(new URL(sharedJourneyUrl(url.href, {
+    ...full,
+    from: { ...full.from, subtitle: 'Train · 158.8 km' },
+    to: { ...full.to, subtitle: 'Restaurant · 620 m · Spitalgasse 4, Bern' },
+  })).hash);
+  assert(far.from.subtitle === 'Train' && far.to.subtitle === 'Restaurant · Spitalgasse 4, Bern', 'distance stripped');
+
+  const before = url.hash.split('~');
+  before[5] = 'Train+%C2%B7+1.2+km';
+  eq(readSharedJourney(before.join('~')).to.subtitle, 'Train');
+
+  const old = '#journey=' + encodeURIComponent(JSON.stringify({ ...full, from: { ...full.from, photo: 'x.jpg' } }));
+  deepEq(plain(readSharedJourney(old)), full);
+  const badHashes = [
+    '#settings',
+    '#journey=%',
+    '#journey=null',
+    '#journey={}',
+    '#r=',
+    '#r=d1~a',
+    url.hash.slice(0, -12),
+    url.hash.replace(trip.rides, 'X'),
+    url.hash + '~1',
+    '#journey=' + encodeURIComponent(JSON.stringify({ ...full, to: { title: 'Invalid pin', lngLat: [200, 95] } })),
+    sharedJourneyUrl('https://app.test/', { ...full, to: { title: 'Invalid pin', lngLat: [200, 95] } }).slice('https://app.test/'.length),
+  ];
+  for (const hash of badHashes) eq(readSharedJourney(hash), null, hash);
+});
+
+finish('shared_journey');
