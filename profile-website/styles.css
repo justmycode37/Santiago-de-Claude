@@ -1,5 +1,7 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-:root { color-scheme: dark; --ink: #f4f1ea; --hud: rgba(236, 236, 232, 0.55); --ease-out: cubic-bezier(0.16, 1, 0.3, 1); }
+:root {
+  color-scheme: dark; --ink: #f4f1ea; --hud: rgba(236, 236, 232, 0.55); --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
 html { scroll-behavior: smooth; overflow-x: hidden; overflow-x: clip; }
 html, body { background: #000; color: var(--ink); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
@@ -9,26 +11,48 @@ body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", 
 #gl { z-index: 3; mix-blend-mode: screen; }
 #hud { z-index: 5; }
 
-.headline { position: absolute; z-index: 2; left: 0; top: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; font-weight: 700; line-height: 1.04; letter-spacing: -0.025em; color: var(--ink); }
+.headline {
+  position: absolute; z-index: 2; left: 0; top: 0;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; font-weight: 700;
+  line-height: 1.04; letter-spacing: -0.025em; color: var(--ink);
+}
 .js .w { opacity: 0; }
-.w.accent, .journey h2 em { font-family: "Instrument Serif", Georgia, serif; font-style: italic; font-weight: 400; font-size: 1.14em; letter-spacing: -0.01em; }
+.w.accent, .journey h2 em {
+  font-family: "Instrument Serif", Georgia, serif; font-style: italic; font-weight: 400; font-size: 1.14em;
+  letter-spacing: -0.01em;
+}
 .w.grow b { font-weight: inherit; font-size: calc(1em * (0.8 + var(--g, 0) * var(--k))); line-height: 0; }
 .measuring .w.grow b { font-size: 0.8em; }
 .w .bl { display: inline-block; width: 0; height: 0; }
 
-.hud { position: absolute; z-index: 5; font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; font-weight: 500; font-size: 10px; letter-spacing: 0.24em; color: var(--hud); pointer-events: none; opacity: 0; transition: opacity 1.2s var(--ease-out); }
+.hud {
+  position: absolute; z-index: 5;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; font-weight: 500;
+  font-size: 10px; letter-spacing: 0.24em; color: var(--hud); pointer-events: none; opacity: 0;
+  transition: opacity 1.2s var(--ease-out);
+}
 .hud.visible { opacity: 1; }
 .hud-tl { left: clamp(16px, 3vw, 38px); top: clamp(16px, 3vw, 38px); }
-.brand { display: inline-block; pointer-events: auto; cursor: pointer; text-decoration: none; font-size: 15px; letter-spacing: 0.42em; color: var(--ink); }
+.brand {
+  display: inline-block; pointer-events: auto; cursor: pointer; text-decoration: none; font-size: 15px;
+  letter-spacing: 0.42em; color: var(--ink);
+}
 .brand:focus-visible { outline: 1px solid var(--hud); outline-offset: 6px; }
 
-.cue { position: absolute; z-index: 6; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 10px 14px; font-size: 16px; text-decoration: none; color: var(--hud); opacity: 0; visibility: hidden; transition: opacity 1.2s var(--ease-out), visibility 1.2s linear, color 0.25s ease; }
+.cue {
+  position: absolute; z-index: 6; left: 50%; bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%); padding: 10px 14px; font-size: 16px; text-decoration: none; color: var(--hud);
+  opacity: 0; visibility: hidden; transition: opacity 1.2s var(--ease-out), visibility 1.2s linear, color 0.25s ease;
+}
 .cue.visible { opacity: 1; visibility: visible; }
 .cue:hover, .cue:focus-visible { color: var(--ink); }
 .cue span { display: inline-block; animation: nudge 2.4s ease-in-out infinite; }
 @keyframes nudge { 50% { transform: translateY(4px); } }
 
-.journey, .project { --pad: clamp(20px, 6vw, 96px); max-width: 1180px; margin: 0 auto; padding: clamp(72px, 14vh, 160px) var(--pad) clamp(40px, 8vh, 96px); }
+.journey, .project {
+  --pad: clamp(20px, 6vw, 96px); max-width: 1180px; margin: 0 auto;
+  padding: clamp(72px, 14vh, 160px) var(--pad) clamp(40px, 8vh, 96px);
+}
 .journey h2, .project h1 { font-size: clamp(44px, 7.4vw, 104px); font-weight: 700; letter-spacing: -0.025em; line-height: 1.04; }
 .projects { list-style: none; margin-top: clamp(48px, 10vh, 120px); }
 .proj { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: clamp(24px, 5vw, 80px); }
@@ -44,7 +68,11 @@ body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", 
 .proj-text > p, .lead, .does p, .prose { color: rgba(244, 241, 234, 0.7); line-height: 1.55; }
 .proj-text > p { max-width: 30em; margin-top: 16px; font-size: clamp(16px, 1.3vw, 18px); }
 
-.more, .quiet { display: inline-block; margin-top: 24px; padding-bottom: 4px; font-size: 16px; font-weight: 500; text-decoration: none; color: var(--ink); border-bottom: 1px solid rgba(244, 241, 234, 0.35); transition: border-color 0.25s ease, color 0.25s ease; }
+.more, .quiet {
+  display: inline-block; margin-top: 24px; padding-bottom: 4px; font-size: 16px; font-weight: 500;
+  text-decoration: none; color: var(--ink); border-bottom: 1px solid rgba(244, 241, 234, 0.35);
+  transition: border-color 0.25s ease, color 0.25s ease;
+}
 .quiet { color: var(--hud); border-bottom-color: transparent; }
 .more span, .quiet span, .next-name span { display: inline-block; margin-left: 0.3em; transition: transform 0.35s var(--ease-out); }
 .more:hover, .more:focus-visible { border-bottom-color: var(--ink); }
@@ -68,11 +96,17 @@ body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", 
 .links { display: flex; flex-wrap: wrap; gap: 0 28px; margin-top: 6px; }
 .block { margin-top: clamp(56px, 11vh, 120px); }
 .block h2 { font-size: clamp(26px, 3vw, 40px); font-weight: 700; letter-spacing: -0.02em; }
-.does { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(26px, 5vh, 44px) clamp(24px, 6vw, 80px); margin-top: clamp(24px, 4vh, 40px); }
+.does {
+  list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(26px, 5vh, 44px) clamp(24px, 6vw, 80px); margin-top: clamp(24px, 4vh, 40px);
+}
 .does h3 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
 .does p { margin-top: 8px; font-size: 16px; }
 .prose { max-width: 42em; margin-top: clamp(20px, 3vh, 30px); font-size: clamp(16px, 1.35vw, 19px); line-height: 1.6; }
-.next { display: block; margin-top: clamp(72px, 13vh, 150px); padding-top: 28px; border-top: 1px solid rgba(244, 241, 234, 0.14); text-decoration: none; color: var(--ink); }
+.next {
+  display: block; margin-top: clamp(72px, 13vh, 150px); padding-top: 28px;
+  border-top: 1px solid rgba(244, 241, 234, 0.14); text-decoration: none; color: var(--ink);
+}
 .next-name { font-size: clamp(26px, 3.6vw, 48px); font-weight: 700; letter-spacing: -0.025em; }
 .next:focus-visible { outline: 1px solid var(--hud); outline-offset: 8px; }
 

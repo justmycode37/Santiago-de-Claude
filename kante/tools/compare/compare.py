@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Engine comparison CLI: diff | audit | same | requests | fastest {sample,rerun,report,later} | regressions."""
-import argparse, collections, concurrent.futures as cf, csv, datetime, http.client, io, json, math, os, random, statistics, struct, subprocess, sys, threading, time, urllib.parse, urllib.request, zipfile, zoneinfo
+import argparse, collections, concurrent.futures as cf, csv, datetime, http.client
+import io, json, math, os, random, statistics, struct, subprocess, sys, threading
+import time, urllib.parse, urllib.request, zipfile, zoneinfo
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

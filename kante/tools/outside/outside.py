@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Less-time-outside experiment CLI: istdaten | sample | analyse."""
-import argparse, bisect, collections, concurrent.futures as cf, csv, datetime as dt, gzip, importlib.util, io, json, math, os, random, statistics, sys, unicodedata, zipfile
+import argparse, bisect, collections, concurrent.futures as cf, csv, datetime as dt
+import gzip, importlib.util, io, json, math, os, random, statistics, sys, unicodedata, zipfile
 from multiprocessing import Pool
 from pathlib import Path
 

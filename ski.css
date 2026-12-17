@@ -1,34 +1,56 @@
 /* Ski add-on (src/extensions/ski/) */
 .pl-go.ski-alt { background: var(--row-bg); color: var(--bar-text); }
 .pl-go.ski-alt:active { background: var(--pressed); }
-.kj :is(.ski-down, .ski-there) .ob-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.kj :is(.ski-down, .ski-there) .ob-ic svg {
+  width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
 .kj .tl-rail.ski::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--ink-2); }
-.kj .tl-rail.ski .ski-ic { position: absolute; z-index: 2; left: -3px; top: 5px; width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--surface); color: var(--ink); }
-.kj .tl-rail.ski svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.kj .tl-rail.ski .ski-ic {
+  position: absolute; z-index: 2; left: -3px; top: 5px; width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--surface);
+  color: var(--ink);
+}
+.kj .tl-rail.ski svg {
+  display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
 .kj .tl-ski .ski-legs { margin-bottom: 6px; }
 .kj .tl-place.to:has(+ .tl-ski) .od-pin { border-radius: 50%; transform: none; border: 4px solid var(--ink); background: var(--surface); box-shadow: none; }
 
 /* Route card */
-.ski-panel { position: fixed; z-index: 14; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom) + var(--bar-space, 0px)); display: flex; flex-direction: column; box-sizing: border-box; width: min(420px, calc(100% - 20px)); max-height: 55vh; max-height: 55dvh; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 14px; border: 1px solid var(--hair); border-radius: 20px; background: var(--sheet-bg); color: var(--bar-text); box-shadow: var(--shadow); transform: translate(-50%, calc(100% + 20px)); transition: transform .3s var(--spring); visibility: hidden; }
+.ski-panel {
+  position: fixed; z-index: 14; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom) + var(--bar-space, 0px)); display: flex;
+  flex-direction: column; box-sizing: border-box; width: min(420px, calc(100% - 20px)); max-height: 55vh; max-height: 55dvh; overflow-y: auto;
+  overscroll-behavior: contain; padding: 12px 14px 14px; border: 1px solid var(--hair); border-radius: 20px; background: var(--sheet-bg);
+  color: var(--bar-text); box-shadow: var(--shadow); transform: translate(-50%, calc(100% + 20px)); transition: transform .3s var(--spring);
+  visibility: hidden;
+}
 .ski-panel.open { transform: translate(-50%, 0); visibility: visible; }
 @media (prefers-reduced-motion: reduce) { .ski-panel { transition: none; } }
 .ski-body { display: contents; }
 .ski-steps { order: 1; }
 body.ski-over-sheet:has(.ski-panel.open) :is(.kj.psheet, .ps-mapcard, .kj.ksheet, .kj.sheet-foot) { visibility: hidden; }
-body:has(.ski-panel.open):is(:not(.journey-mode), .ski-over-sheet) > .map-foot { display: flex; bottom: calc(var(--ski-panel-h, 0px) + 16px + env(safe-area-inset-bottom, 0px) + var(--bar-space, 0px)); }
+body:has(.ski-panel.open):is(:not(.journey-mode), .ski-over-sheet) > .map-foot {
+  display: flex; bottom: calc(var(--ski-panel-h, 0px) + 16px + env(safe-area-inset-bottom, 0px) + var(--bar-space, 0px));
+}
 
 .ski-head { display: flex; align-items: flex-start; gap: 8px; }
 .ski-title { flex: 1; min-width: 0; padding-top: 4px; }
 .ski-title h2, .ski-title small, .ski-step { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ski-title h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .ski-title small { display: block; margin-top: 1px; font-size: 13px; color: var(--bar-secondary); }
-.ski-close { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: var(--row-bg); color: var(--bar-text); cursor: pointer; }
+.ski-close {
+  position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--row-bg); color: var(--bar-text); cursor: pointer;
+}
 .ski-close::after { content: ""; position: absolute; inset: -4px; }
 .ski-close svg { width: 18px; height: 18px; stroke-width: 2.4; }
 .ski-note { margin: 6px 0 2px; font-size: 14px; color: var(--bar-secondary); }
 
 .ski-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; margin-top: 10px; }
-.ski-option { min-width: 0; min-height: 56px; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 7px; padding: 8px 10px; border: 1.5px solid var(--hair); border-radius: 14px; background: none; color: var(--bar-text); font: inherit; text-align: left; cursor: pointer; }
+.ski-option {
+  min-width: 0; min-height: 56px; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 7px; padding: 8px 10px;
+  border: 1.5px solid var(--hair); border-radius: 14px; background: none; color: var(--bar-text); font: inherit; text-align: left;
+  cursor: pointer;
+}
 .ski-option b { font-size: 16px; font-weight: 600; white-space: nowrap; }
 .ski-option small { grid-column: 1 / -1; font-size: 12px; line-height: 1.3; color: var(--bar-secondary); }
 .ski-option[aria-checked="true"] { border-color: var(--user-blue); background: color-mix(in srgb, var(--user-blue) 10%, transparent); }
@@ -67,17 +89,30 @@ body:has(.ski-panel.open):is(:not(.journey-mode), .ski-over-sheet) > .map-foot {
 .ski-stats .ski-dot { display: inline-block; margin-right: 7px; vertical-align: 0; }
 
 /* Piste map viewer */
-.ski-map-btn { position: fixed; z-index: 19; right: 12px; top: calc(env(safe-area-inset-top) + 120px); transition: top .28s var(--spring), opacity .15s ease, background-color .3s ease; }
+.ski-map-btn {
+  position: fixed; z-index: 19; right: 12px; top: calc(env(safe-area-inset-top) + 120px);
+  transition: top .28s var(--spring), opacity .15s ease, background-color .3s ease;
+}
 .ski-map-btn[hidden], body.following .ski-map-btn, body.vehicle-following .ski-map-btn { display: none; }
 .north-btn:not([hidden]) ~ .ski-map-btn { top: calc(env(safe-area-inset-top) + 174px); }
 .menu.open ~ .ski-map-btn, body.searching .ski-map-btn, body.places-full .ski-map-btn { opacity: 0; pointer-events: none; }
-.ski-map { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--page-bg); color: var(--bar-text); }
+.ski-map {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  background: var(--page-bg); color: var(--bar-text);
+}
 .ski-map-view { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; }
 .ski-map-view:focus-visible { outline: 3px solid var(--user-blue); outline-offset: -3px; }
 .ski-map-pic { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .ski-map-pic img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.ski-map-dot { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; box-sizing: border-box; border: 3px solid #fff; border-radius: 50%; background: var(--you); box-shadow: 0 0 0 7px color-mix(in srgb, var(--you) 30%, transparent), 0 1px 4px rgba(0, 0, 0, .4); transform: scale(var(--s, 1)); }
+.ski-map-dot {
+  position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; box-sizing: border-box; border: 3px solid #fff; border-radius: 50%;
+  background: var(--you); box-shadow: 0 0 0 7px color-mix(in srgb, var(--you) 30%, transparent), 0 1px 4px rgba(0, 0, 0, .4);
+  transform: scale(var(--s, 1));
+}
 .ski-map-close { position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: 12px; }
-.ski-map-note { position: absolute; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: fit-content; box-sizing: border-box; margin: 0 auto; padding: 10px 16px; border-radius: 16px; background: var(--bar-bg); box-shadow: var(--shadow); font-size: 14px; }
+.ski-map-note {
+  position: absolute; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: fit-content; box-sizing: border-box;
+  margin: 0 auto; padding: 10px 16px; border-radius: 16px; background: var(--bar-bg); box-shadow: var(--shadow); font-size: 14px;
+}
 .ski-map-note:empty { display: none; }
 .ski-map-note a { display: inline-block; margin: -14px 0; padding: 14px 2px; color: var(--accent-ink); font-weight: 600; }

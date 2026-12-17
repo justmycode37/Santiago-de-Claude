@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Reference walks CLI: mine | select | render | verdict | score."""
-import argparse, collections, concurrent.futures as cf, csv, datetime, glob, io, json, math, os, random, subprocess, sys, urllib.request, zipfile, zoneinfo
+import argparse, collections, concurrent.futures as cf, csv, datetime, glob, io
+import json, math, os, random, subprocess, sys, urllib.request, zipfile, zoneinfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kante_client import Engine, flat_walk  # noqa: E402

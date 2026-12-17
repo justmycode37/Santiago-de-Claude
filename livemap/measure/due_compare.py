@@ -3,7 +3,8 @@
   python3 -I due_compare.py ARCHIVE_DIR ISTDATEN_DIR [--days YYYY-MM-DD,...]
   python3 -I due_compare.py archive DIR [--engine URL] [--poll 60] [--stations 12] [--keep 28] [--all] [--once]
 """
-import argparse, collections, csv, datetime as dt, gzip, importlib.util, json, os, signal, sys, time, unicodedata, zlib
+import argparse, collections, csv, datetime as dt, gzip, importlib.util
+import json, os, signal, sys, time, unicodedata, zlib
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
