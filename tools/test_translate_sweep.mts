@@ -5,7 +5,9 @@
 // for the page, and the modules tested run as they are; every module they import (but the page's state, the API's
 // types and dom.ts) is stubbed: each name it is imported by is a no-op that answers anything asked of it, unless the
 // test gives it a value. What is checked: no request, and no aria-label or title, holds a word of a name; the name is
-// still shown. Offline; exit code 1 on any failure.
+// still shown, and said: a screen reader's name for the button or row still says it, from text marked
+// translate="no" (tools/a11y-name.mts). And a toast that says what was typed or read (search-pins.ts, stopvision.ts:
+// toast.ts) shows and says it as it is. Offline; exit code 1 on any failure.
 //
 //   node --experimental-test-module-mocks tools/test_translate_sweep.mts
 import fs from 'node:fs';
@@ -13,6 +15,7 @@ import { mock } from 'node:test';
 import { PositionState } from '../src/kante-api.ts';
 import { useBackend } from '../src/store.ts';
 import { LANGUAGE } from '../src/storage-names.ts';
+import { namesKept } from './a11y-name.mts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -148,10 +151,15 @@ const html = new FEl('html'), body = new FEl('body');
 html.append(body);
 const byId = new Map<string, FEl>();
 const el = (tag: string, id: string) => { const e = new FEl(tag); e.id = id; byId.set(id, e); return e; };
-// (index.html's: the search card's trip button, and the live region, which is marked translate="no")
-const tripBtn = el('button', 'tripBtn'), srSay = el('p', 'srSay');
+// (index.html's: the search card's trip button with its words for a screen reader, the toast, and the live region,
+// which is marked translate="no")
+const tripBtn = el('button', 'tripBtn'), srSay = el('p', 'srSay'), toastEl = el('div', 'toast');
+const tripSaid = new FEl('span');
+tripSaid.className = 'sr-only';
+tripSaid.append('Choose where the trip starts');
+tripBtn.append(tripSaid);
 srSay.translate = false;
-body.append(tripBtn, srSay);
+body.append(tripBtn, srSay, toastEl);
 const NodeFilter = { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
 const page = {
   body, documentElement: html, activeElement: body, currentScript: null, hidden: false,
@@ -196,7 +204,7 @@ const any: unknown = new Proxy(function () {}, {
 const SRC = new URL('../src/', import.meta.url), APP = new URL('app/', SRC);
 const TESTED = ['app/board-widget.ts', 'app/vehicle-follow.ts', 'app/trip-ends.ts'];
 // run as they are: the modules tested, the sheet's helpers (h(), kBtn(), nameSpan()), the page's state, and what has no page
-const REAL = new Set([...TESTED, 'app/sheet.ts', 'app/state.ts', 'dom.ts', 'kante-api.ts', 'store.ts', 'storage-names.ts', 'translate.ts']
+const REAL = new Set([...TESTED, 'app/sheet.ts', 'app/state.ts', 'dom.ts', 'kante-api.ts', 'store.ts', 'storage-names.ts', 'translate.ts', 'toast.ts', 'announce.ts']
   .map((f) => new URL(f, SRC).href));
 const VEHICLE = 'Zqxbus Nord', NEXT = 'Zqxhalt Eck', FIRST = 'Zqxstart Ost', BOARD = 'Zqxeinstieg West', PLACE = 'Zqxort Gasse 4', STOP = 'Zqxwidget Platz';
 let trip: object | null = null;
@@ -267,7 +275,8 @@ console.log('1. a stop card\'s button that puts its departures on the home scree
   check(!!b, 'the button is made (the Android app)');
   if (b) body.append(b);
   await settle();
-  check(!!b?.getAttribute('aria-label'), `it is named (${b?.getAttribute('aria-label')})`);
+  const n = b ? namesKept(b, body, STOP) : { ok: false, said: '' };
+  check(n.ok, `a screen reader hears the stop's name, as written (${n.said})`);
   noName('the widget button', [STOP]);
 }
 
@@ -280,6 +289,9 @@ console.log('2. a line found in the search: its vehicles to pick, each by where 
   check(!!row && row.textContent.includes(VEHICLE) && row.textContent.includes(NEXT), `the row shows where it goes and its next stop (${row?.textContent})`);
   const said = row?.querySelector('.sr-only');
   check(!!row && !row.hasAttribute('aria-label') && !!said && row.childNodes[0] === said, `the row is named by its words, "Follow …" first for a screen reader (${said?.textContent})`);
+  const n = row ? namesKept(row, body, VEHICLE) : { ok: false, said: '' };
+  check(n.ok, `a screen reader hears where it goes, as written (${n.said})`);
+  check(!!row && namesKept(row, body, NEXT).ok, 'and its next stop');
   noName('the line\'s vehicles', [VEHICLE, NEXT]);
   VF.closeLine();
 }
@@ -305,8 +317,30 @@ console.log('4. a place on show: the search card\'s trip button');
   ST.placeView.directions = { to: PLACE, go: () => {} };
   TE.tripLabel();
   await settle();
-  check(!!tripBtn.getAttribute('aria-label'), `it is named (${tripBtn.getAttribute('aria-label')})`);
+  const n = namesKept(tripBtn, body, PLACE);
+  check(n.ok && n.said.endsWith(` ${PLACE}`), `a screen reader hears the place's name, as written (${n.said})`);
+  check(!tripBtn.hasAttribute('aria-label'), 'in no aria-label');
   noName('the trip button', [PLACE]);
+  ST.placeView.directions = null;
+  TE.tripLabel();
+  check(namesKept(tripBtn, body, 'Choose where the trip starts').said.includes('Choose where the trip starts'), 'with no place on show: "Choose where the trip starts"');
+}
+
+console.log('5. a toast that says what was typed (Search this area) or what a sign read (stopvision.ts)');
+{
+  const TYPED = '“Zqxsuche Feld”';
+  const TO: { showToast(t: readonly (string | { asIs: string })[]): number } = await load('toast.ts');
+  TO.showToast(['Nothing found in this part of the map for', { asIs: TYPED }]);
+  await settle();
+  const kept = toastEl.querySelectorAll('[translate="no"]');
+  check(toastEl.textContent.includes(TYPED) && kept.some((k) => k.textContent === TYPED), `it shows what was typed, as written (${toastEl.textContent})`);
+  await new Promise((r) => setTimeout(r, 300));
+  check(srSay.textContent.includes(TYPED), `and says it (${srSay.textContent})`);
+  noName('the toast', [TYPED]);
+  // the two that say it: what was typed, and what was read, put in as it is
+  const src = (f: string) => fs.readFileSync(new URL(f, SRC), 'utf8');
+  check(/showToast\(\['Nothing found in this part of the map for', \{ asIs: `“\$\{text\}”` \}\]\)/.test(src('app/search-pins.ts')), 'Search this area: what was typed, in the toast');
+  check(/app!\.toast\(\['No stop nearby has the name read on that sign:', \{ asIs: /.test(src('stopvision.ts')), 'stopvision.ts: what was read, in the toast');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

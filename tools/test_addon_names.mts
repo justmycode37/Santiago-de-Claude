@@ -8,7 +8,9 @@
 // by bike in the journey's timeline (journey.ends); its card (the route panel, from the lift's top stop); no way from
 // there; the piste map; the panel from outside the area. And the row's arrival with a via at the lift's top: the
 // journeys get off at a platform 100 m away, so the row times them through the via, as a tap plans them.
-// And the 3D stations add-on's "3D station layout" on a platform, which names its station.
+// And the 3D stations add-on's "3D station layout" on a platform, which names its station; the 3D view opened, named by
+// its station; a station's places and ways out, our words in them translated, the names not (src/place-words.ts).
+// Where a name is said to a screen reader, it is said from text kept from the translation (tools/a11y-name.mts).
 // Offline; exit code 1 on any failure.
 //
 //   node --experimental-test-module-mocks tools/test_addon_names.mts
@@ -21,6 +23,8 @@ import { useBackend } from '../src/store.ts';
 import { LANGUAGE } from '../src/storage-names.ts';
 import { DEFAULT_PREFS as SKI_PREFS, skiRouteOptions, type SkiArea } from '../src/extensions/ski/route.ts';
 import { DEFAULT_PREFS as MTB_PREFS, mtbRouteOptions, type MtbArea } from '../src/extensions/mtb/route.ts';
+import { namesKept } from './a11y-name.mts';
+import { placeWords } from '../src/place-words.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -430,6 +434,7 @@ for (const kind of ['ski', 'mtb'] as const) {
   const text = card ? said(card) : '';
   const going = ski ? `Ski to ${t.dest.title}, ` : `Ride to ${t.dest.title}, `, tail = ski ? '. Show the way on skis' : '. Show the way by bike';
   check(text.startsWith(going) && text.endsWith(tail) && / min, /.test(text), `said whole: the name, the time, the kind, what it does (${text})`);
+  check(!!card && namesKept(card, body, t.dest.title).ok, 'a screen reader hears the name from text kept from the translation');
   check(got.at(-1)?.querySelector('.tl-name strong')?.textContent === t.dest.title, 'the hut\'s row by its name');
   shelf(...got);
   await settle();
@@ -463,6 +468,9 @@ for (const kind of ['ski', 'mtb'] as const) {
     const dialog = body.querySelector('dialog.ski-map');
     const name = dialog?.querySelector(`[id="${dialog.getAttribute('aria-labelledby')}"]`);
     check(!!dialog && !!name && name.textContent.includes(AREA), `the map named by its area (${name?.textContent})`);
+    const img = dialog?.querySelector('img');
+    const pic = img ? namesKept(img, body, AREA) : { ok: false, said: '' };
+    check(pic.ok && !img!.getAttribute('alt'), `the map's picture: a screen reader hears the area's name, as written (${pic.said})`);
     await settle();
     none('the piste map');
     dialog?.close();
@@ -484,9 +492,34 @@ section('the 3D stations add-on: a platform\'s "3D station layout", which names 
   const b = (slots.get('platform.views')![0] as unknown as (p: object) => FEl | null)({ uic: '8599999', edge: { ref: '7', ll: O }, whole: false });
   check(!!b && !b.hasAttribute('aria-label') && said(b) === `Show the 3D station layout of ${STATION}`, `said whole, in no aria-label (${b && said(b)})`);
   check(!!b && b.textContent.endsWith('3D station layout'), 'what it shows: "3D station layout"');
+  check(!!b && namesKept(b, b, STATION).ok, `a screen reader hears the station's name, as written (${b && namesKept(b, b, STATION).said})`);
   shelf(b);
   await settle();
   none('the 3D station layout');
+}
+
+section('the 3D view opened: named by its station, as written');
+{
+  (globalThis as Record<string, unknown>).STATION3D = { zqx: { name: STATION, levels: [] } };
+  fake('../lazy.ts', { load: () => new Promise(nothing), reloadNote: () => '' }); // (the page's bundle: none here)
+  const SV: { StationView: { open(o: object): void } } = await import(new URL('../src/station-view.ts', import.meta.url).href);
+  SV.StationView.open({ key: 'zqx' }); // (no WebGL here: it says so, named all the same)
+  await settle();
+  const root = body.querySelector('.stv');
+  const n = root ? namesKept(root, body, STATION) : { ok: false, said: '' };
+  check(!!root && n.ok && !root.hasAttribute('aria-label'), `a screen reader hears "3D view of" the station, its name as written (${n.said})`);
+  none('the 3D view');
+}
+
+section('a station\'s places and ways out (stations3d/*.solid.js): our words in them translated, the names not');
+{
+  const parts = (s: string) => placeWords(s).map((p) => (typeof p === 'string' ? `[${p}]` : p.name)).join('');
+  for (const [text, want] of [
+    ['Main underpass', '[Main underpass]'], ['RBS station', 'RBS [station]'], ['Bahnhofshalle', 'Bahnhofshalle'],
+    ['Bahnhof Süd (south underpass)', 'Bahnhof Süd [(south underpass)]'], ['Rue de la Gare underpass', 'Rue de la Gare [underpass]'],
+    ['Passage des Grottes', 'Passage des Grottes'], ['Bahnhofplatz / Main underpass (north)', 'Bahnhofplatz / [Main underpass (north)]'],
+    ['Bahnhof West (ASm Platform 7/8)', 'Bahnhof West (ASm [Platform 7/8)]'], ['Lower Bahnhofplatz', 'Lower Bahnhofplatz'],
+  ]) check(parts(text) === want, `${text}: ${parts(text)}`);
 }
 
 console.log(`${passed} passed, ${failed} failed`);

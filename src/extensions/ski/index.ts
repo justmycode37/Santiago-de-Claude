@@ -1168,7 +1168,11 @@ function openMap(a: AreaInfo, m: PisteMap) {
   pic.style.width = m.w + 'px';
   pic.style.height = m.h + 'px';
   const img = mk('img');
-  img.alt = 'The piste map, from its lift company';
+  // named in words of its own, hidden (not an alt, which goes to the page's translation): the area's name as written
+  const said = h('span', null, 'The piste map of ', nameSpan(a.n), ', from its lift company');
+  said.id = 'skiMapPicName';
+  said.hidden = true;
+  img.setAttribute('aria-labelledby', said.id); // (no alt: an empty one would make it a decoration)
   img.width = m.w;
   img.height = m.h;
   img.draggable = false;
@@ -1185,7 +1189,7 @@ function openMap(a: AreaInfo, m: PisteMap) {
   close.addEventListener('click', () => dialog.close());
   pic.append(img, dot);
   view.append(pic);
-  dialog.append(name, view, close, note);
+  dialog.append(name, view, close, note, said);
 
   let state: 'loading' | 'ok' | 'failed' = 'loading';
   const place = () => {

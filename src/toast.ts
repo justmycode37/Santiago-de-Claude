@@ -12,9 +12,19 @@ emptyWhenHidden.observe(toast, { attributes: true, attributeFilter: ['class'] })
 export interface ToastAction { label: string; run: () => void }
 const hide = () => toast.classList.remove('show');
 let toastId = 0;
+/** What a toast says: words, and `{ asIs }` parts (a place's name, what was typed or read) shown and said as they
+ *  are, never sent to the page's translation (src/translate.ts): a part of its own, with a space between parts. */
+export type ToastText = string | readonly (string | { asIs: string })[];
 /** Shows `text` for `ms`; returns its id, for hideToast(). */
-export function showToast(text: string, ms = 4000, action?: ToastAction | null): number {
-  toast.textContent = text;
+export function showToast(text: ToastText, ms = 4000, action?: ToastAction | null): number {
+  const parts = typeof text === 'string' ? [text] : text;
+  toast.replaceChildren(...parts.flatMap((p, k) => {
+    if (typeof p === 'string') return k ? [' ', p] : [p];
+    const e = document.createElement('span');
+    e.textContent = p.asIs;
+    e.translate = false;
+    return k ? [' ', e] : [e];
+  }));
   toast.classList.toggle('has-act', !!action);
   if (action) {
     const b = document.createElement('button');
@@ -36,7 +46,7 @@ export function showToast(text: string, ms = 4000, action?: ToastAction | null):
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hide, ms);
   // (the toast itself is no live region: the page's translation would have it read twice; its button is said too)
-  announce(action ? `${text} ${action.label}: a button in the message at the bottom.` : text);
+  announce(action ? [...parts, `${action.label}: a button in the message at the bottom.`] : parts);
   return ++toastId;
 }
 /** Hides the message showToast() gave this id, unless another has been shown since (its text may be translated: an

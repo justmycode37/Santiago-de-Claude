@@ -6,7 +6,9 @@
 // a GPS fix through onPosition(), a walking direction stepped to and said by announce()). The app's own German
 // (src/i18n/de.json) is served as the app has it: what it does not know goes to Google, and a name would show. What
 // is checked: no request holds a word of the names; the words around them come from the app's own German (offline,
-// never Google); and a card to a platform is still one text that German knows ("Zu Gleis 7 gehen").
+// never Google); and a card to a platform is still one text that German knows ("Zu Gleis 7 gehen"). The vehicle to
+// pick, the ladder's change and the Follow button still say their names to a screen reader, from text kept from the
+// translation (tools/a11y-name.mts).
 // The modules are imported as they are, with the parts of the page they import stubbed. Offline; exit code 1 on any
 // failure.
 //
@@ -18,6 +20,7 @@ import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord
 import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, TripSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { useBackend } from '../src/store.ts';
 import { LANGUAGE } from '../src/storage-names.ts';
+import { namesKept } from './a11y-name.mts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -467,6 +470,9 @@ console.log('7. a journey from on board: the vehicles to pick from, the ride you
   const pick = shown('.ob-next').join(' | ');
   check(pick.includes(`${tr('Next:')} ${OFF}`), `the vehicle to pick says its next stop (${pick})`);
   check(shown('.ob-head').includes(HEAD), `and where it goes (${shown('.ob-head').join(' | ')})`);
+  const pb = journeyEl.querySelectorAll('.ob-pick').find((b) => b.textContent.includes(HEAD));
+  const pn = pb ? namesKept(pb, body, HEAD) : { ok: false, said: '' };
+  check(pn.ok && !!pb && namesKept(pb, body, OFF).ok, `a screen reader hears where it goes and its next stop, as written (${pn.said})`);
   noStop('picked from');
   planned = create(PlanResponseSchema, { journeys: [{ id: 'j2', dep: t - 60, arr: t + 60, durationS: 120, transfers: 0, walkS: 20, walkM: 20, legs: [
     create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, { tripId: 'b10', serviceDate: '2026-11-24', line, headsign: HEAD,
@@ -544,6 +550,9 @@ console.log('9. a change on a shared stretch (a ladder), the other ways under a 
   await settle();
   // the ladder folded (it works at three): the planned stop, and the others in one row
   check(shown('.lad-head').some((x) => x.includes(HB)), `the change says where the bus 20 goes (${shown('.lad-head').join(' | ')})`);
+  const lb = journeyEl.querySelectorAll('.walk-sum').find((b) => !!b.querySelector('.lad-head'));
+  const ln = lb ? namesKept(lb, body, HB) : { ok: false, said: '' };
+  check(ln.ok && !lb!.hasAttribute('aria-label'), `a screen reader hears where it goes, as written (${ln.said})`);
   check(shown('.lad-name').join() === S4, `the planned stop (${shown('.lad-name').join(' | ')})`);
   check(shown('.lad-row.fold').some((x) => x.includes(`${S2}, ${S3}`)), `"Also at" the others (${shown('.lad-row.fold').join(' | ')})`);
   check(shown('.lad-row.tail').some((x) => x.includes(HA)), `where the bus 10 goes on to (${shown('.lad-row.tail').join(' | ')})`);
@@ -557,6 +566,7 @@ console.log('9. a change on a shared stretch (a ladder), the other ways under a 
   const fb = journeyEl.querySelector('.ride-line.follow'), said = fb ? spoken(fb) : '';
   check(!!fb && !fb.hasAttribute('aria-label') && said.indexOf('Bus 10') > 0 && said.indexOf(HA) > said.indexOf('Bus 10') + 7 && !said.trim().endsWith(HA),
     `the Follow button says the line and where it goes, in no aria-label (${said})`);
+  check(!!fb && namesKept(fb, body, HA).ok, `a screen reader hears where it goes, as written (${fb && namesKept(fb, body, HA).said})`);
   noStop('follow');
   // staying on board as the bus 21
   check(shown('.tl-row.turn .stay-at').some((x) => x.includes(TURN)), `"Stay on board at" the stop (${shown('.tl-row.turn .stay-at').join(' | ')})`);

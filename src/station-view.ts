@@ -83,6 +83,7 @@ import { KANTE } from './engine.ts';
 import { LAYERS } from './layers.ts';
 import { defineKey } from './store.ts';
 import { swissHm } from './swiss-time.ts';
+import { placeWords } from './place-words.ts';
 const RECENT_MS = 60e3;   // a remembered GPS fix older than this is not shown when the view opens
 
 // ------------------------------------------------------------------ loading
@@ -160,6 +161,10 @@ function asWritten(name: string) {
   e.translate = false;
   return e;
 }
+/** A way out's or a place's name: its names as written, our words in it ("(south underpass)") translated (placeWords()). */
+function asPlace(text: string) {
+  return el('span', null, ...placeWords(text).map((p) => (typeof p === 'string' ? p : asWritten(p.name))));
+}
 // "Start ›", "Next ›": the chevron is drawn, not said (TalkBack would name the sign)
 function onward(text: string) {
   const c = el('span', null, ' ›');
@@ -205,6 +210,9 @@ interface Ui {
   root: HTMLElement; mount: HTMLElement; title: HTMLElement; sub: HTMLElement; you: HTMLElement; floors: HTMLElement;
   notice: HTMLElement; train: HTMLElement; trainLive: HTMLElement; guide: HTMLElement; state: HTMLElement; close: HTMLButtonElement;
   head: HTMLElement; sheet: HTMLElement; grip: HTMLButtonElement;
+  /** The view's name ("3D view of <the station>"), hidden: its aria-labelledby (the station's name as written, in no
+   *  aria-label, which goes to the page's translation). */
+  named: HTMLElement;
 }
 let ui: Ui | null = null;
 let view: SolidView | null = null;
@@ -246,10 +254,14 @@ function shell(): Ui {
   // the cards at the bottom are one sheet: dragged (or its grip tapped) down to a single line, up to all of it
   const grip = btn('stv-grip', 'Show more of the card', () => { if (!dragMoved) setSnap(nextSnap()); }, el('span', 'stv-grip-bar')) as HTMLButtonElement;
   const sheet = el('div', 'stv-bottom stv-sheet', grip, el('div', 'stv-sheet-body', notice, train, guide));
-  const root = el('div', 'stv', mount, head, floors, sheet, state, trainLive);
+  const named = el('span', null);
+  named.id = 'stvNamed';
+  named.hidden = true;
+  const root = el('div', 'stv', mount, head, floors, sheet, state, trainLive, named);
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
-  return { root, mount, title, sub, you, floors, notice, train, trainLive, guide, state, close, head, sheet, grip };
+  root.setAttribute('aria-labelledby', named.id);
+  return { root, mount, title, sub, you, floors, notice, train, trainLive, guide, state, close, head, sheet, grip, named };
 }
 
 // ------------------------------------------------------------------ the sheet
@@ -451,6 +463,7 @@ function open(opts: Station3DOpenOptions) {
   const model0 = window.STATION3D && window.STATION3D[opts.key];
   const title0 = opts.title || (model0 && model0.name);
   ui.title.replaceChildren(title0 ? asWritten(title0) : 'Station');
+  ui.named.replaceChildren(...(title0 ? ['3D view of ', asWritten(title0)] : ['3D view of the station']));
   sources = '';
   ui.sub.textContent = '';
   ui.you.textContent = '';
@@ -461,7 +474,6 @@ function open(opts: Station3DOpenOptions) {
   ui.train.hidden = true;
   ui.trainLive.textContent = '';
   trainStates = [];
-  ui.root.setAttribute('aria-label', '3D view of the station');
   listOpen = false;
   picked = null; pickNote = []; pickFrom = ''; pickChosen = false; pickYou = false; exploring = false;
   showState('loading');
@@ -477,9 +489,9 @@ function open(opts: Station3DOpenOptions) {
     if (id !== seq || !ui) return;
     const model = window.STATION3D![opts.key];
     ui.title.replaceChildren(asWritten(opts.title || model.name));
+    ui.named.replaceChildren('3D view of ', asWritten(opts.title || model.name));
     const solid = window.STATION3D_SOLID && window.STATION3D_SOLID[opts.key];
     sources = [...new Set([...(model.attribution || []), ...((solid && solid.attribution) || [])])].join(' · ');
-    // (its aria-label stays "3D view of the station": the station's name, as written, is the title's)
     const from = opts.from || null, to = opts.to || null;
     const platformRef = model.layoutNote && to?.stop ? String(to.stop.ref || '') : undefined;
     const platform = platformRef && solid?.labels.find(l => l.kind === 'platform' && l.text === platformRef);
@@ -779,7 +791,7 @@ function endName(r: StationRouteResult): string | HTMLElement {
   const s = r.toStop, to = cur && cur.opts.to;
   if (s && s.mode === 'train' && s.ref) return `platform ${s.ref}${r.toSectors && r.toSectors.length ? ', sector ' + r.toSectors.join('–') : ''}`;
   if (cur?.opts.journeyWalk) return 'the end of the station walk';
-  if (picked) return picked.name ? asWritten(picked.label) : picked.label;
+  if (picked) return picked.name ? asPlace(picked.label) : picked.label;
   if (to && to.label) return asWritten(to.label);
   if (s) return `the ${s.mode === 'tram' ? 'tram' : s.mode === 'bus' ? 'bus' : ''} stop`.replace('the  stop', 'the stop');
   return 'the destination';
@@ -844,8 +856,8 @@ function wayPicker(v: SolidView): HTMLElement | null {
   if (!pickChosen && you) pickFrom = 'you';
   if (!froms.some((f) => f[0] === pickFrom)) pickFrom = froms[0][0];
   const from = froms.find((f) => f[0] === pickFrom)!;
-  // (an entrance's name: as written, `name`)
-  const fromName = from[0].startsWith('e:'), said = (s: string, name: boolean) => (name ? asWritten(s) : s);
+  // (an entrance's name: its names as written, `name`)
+  const fromName = from[0].startsWith('e:'), said = (s: string, name: boolean) => (name ? asPlace(s) : s);
   const go = (to: StationRouteEndpoint | ((xy: XY) => StationRouteEndpoint), label: string, name = false) => {
     const start = from[2]();
     if (!view || !start) { render(); return; }
@@ -913,7 +925,7 @@ function wayPicker(v: SolidView): HTMLElement | null {
     const near = m.pois.filter((p) => p.kind === k).sort((a, b) => Math.hypot(a.xy[0] - fx, a.xy[1] - fy) - Math.hypot(b.xy[0] - fx, b.xy[1] - fy))[0];
     return { xy: near.xy, level: near.level };
   })));
-  group('Ways out', ents.filter((e) => from[0] !== 'e:' + e.name).map((e) => tile('e:' + e.name, [el('span', 'stv-sr', 'Way out: '), asWritten(e.name)], e.name, null, { entrance: e.name }, true)));
+  group('Ways out', ents.filter((e) => from[0] !== 'e:' + e.name).map((e) => tile('e:' + e.name, [el('span', 'stv-sr', 'Way out: '), asPlace(e.name)], e.name, null, { entrance: e.name }, true)));
   return box;
 }
 

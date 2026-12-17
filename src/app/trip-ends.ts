@@ -10,7 +10,7 @@ import { armPin, pinMenu } from './pins.ts';
 import { closeBoard } from './platforms.ts';
 import { categoryForText, enterCategory } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
-import { overSearch, placeSheet, sheetDetent } from './sheet.ts';
+import { nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
 import { renderFoot, renderHead } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
@@ -47,11 +47,12 @@ const searchLayer = LAYERS.kind('search', { close: closeSearch, stays: true });
 // The card: one pill while you are only looking around; the start row shows once a trip is being planned
 const tripBtn = document.getElementById('tripBtn')!;
 const planOpen = () => document.body.classList.contains('plan-open');
-/** ↱'s name: what a tap on it does now. */
+const tripSaid = tripBtn.querySelector<HTMLElement>('.sr-only')!;
+/** ↱'s name: what a tap on it does now (said in words of its own, not an aria-label, which goes to the page's
+ *  translation: the place's name as written). */
 export function tripLabel() {
   const to = placeView.directions && placeView.directions.to;
-  // (not the place's name: aria-labels go to the page's translation)
-  tripBtn.setAttribute('aria-label', planOpen() ? 'Swap start and destination' : to ? 'Directions to this place' : 'Choose where the trip starts');
+  tripSaid.replaceChildren(...(planOpen() ? ['Swap start and destination'] : to ? ['Directions to ', nameSpan(to)] : ['Choose where the trip starts']));
 }
 export function setPlanOpen(on: boolean) {
   document.body.classList.toggle('plan-open', on);

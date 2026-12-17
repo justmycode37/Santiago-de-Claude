@@ -285,7 +285,8 @@ function status(text: Said) {
   titled(e, text);
   return e;
 }
-// one line on the card; all of it on hover (not with a name in it: a title goes to the page's translation)
+// one line on the card; all of it on hover: a title, or with a name in it (a title goes to the page's translation) the
+// line wrapped (index.html, .fc-text small:not([title]):hover)
 function titled(e: HTMLElement, text: Said) {
   if (text.every((p) => typeof p === 'string')) e.title = text.join('');
   else e.removeAttribute('title');

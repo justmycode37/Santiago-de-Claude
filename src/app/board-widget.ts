@@ -62,7 +62,12 @@ export function widgetButton(uic: string, st: { name: string; mode: string }, ro
   const btn = mk('button', 'pf-widget') as HTMLButtonElement;
   btn.type = 'button';
   btn.innerHTML = ICON;
-  btn.setAttribute('aria-label', 'Add this stop’s departures to your home screen'); // (not its name: aria-labels go to the page's translation)
+  // named in words of its own, not an aria-label (which goes to the page's translation): the stop's name as written
+  const name = mk('span', null, st.name);
+  name.translate = false;
+  const said = mk('span', 'sr-only', 'Add the departures of ');
+  said.append(name, ' to your home screen');
+  btn.append(said);
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     const s = stopOf(uic, st);

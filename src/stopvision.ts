@@ -21,6 +21,7 @@ import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
 import type { KANTE_BOARD, BoardDeparture } from './engine-departures.ts';
 import type { SIGNLOC } from './signloc.ts';
 import type { LineLike } from './app/journey-steps.ts';
+import type { ToastText } from './toast.ts';
 import type { KanteAsk, KanteError, KanteFailure } from './engine.ts';
 import { DueState, wordOf, type DueRequestSchema, type DueResponse } from './kante-api.ts';
 import { swissHm } from './swiss-time.ts';
@@ -45,7 +46,7 @@ export interface StopVisionHooks {
   position(): StopVisionPosition | null;
   /** Close Scan and show the stop on the map; edge: index into the stop's edges, null = the stop as a whole. */
   openStop(uic: string, edge: number | null): void;
-  toast(text: string): void;
+  toast(text: ToastText): void;
   /** The element that opened Scan/AR, captured before any async load or visibility hide blurs it. */
   opener?: HTMLElement | null;
   onClose?(): void;
@@ -932,8 +933,8 @@ async function useText(text: string, wasTap: boolean, layout?: ScanLayout | null
     highlight = { box: region, name: name.box, label: name.c.st.name.split(',').pop()!.trim(), note: ref ? ` · ${EDGE_WORD(name.c.st.mode)} ${ref}` : '',
                   at: now, h0: shotHeading ?? null, ok: !!(evidence.get(name.c.uic)!.ocrUnique && evidence.get(name.c.uic)!.ocrStrong && name.best >= 0.8), uic: name.c.uic };
   }
-  // (not what was read: a toast is translated, and said)
-  if (wasTap && !hits.length && !conflict) app!.toast('No stop nearby has the name read on that sign.');
+  // (what was read as it is: never sent to the page's translation)
+  if (wasTap && !hits.length && !conflict) app!.toast(['No stop nearby has the name read on that sign:', { asIs: '“' + text.replace(/\s+/g, ' ').trim().slice(0, 60) + '”' }]);
 }
 
 // Bay letter / destinations on a stop's sign → which of its edges the sign belongs to

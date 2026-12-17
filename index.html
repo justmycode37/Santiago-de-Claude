@@ -1714,6 +1714,8 @@
     .follow-card .fc-text b { font-size: 15px; line-height: 19px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .follow-card .fc-text small { font-size: 13px; line-height: 17px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .follow-card.line .fc-text small { white-space: normal; }
+    /* all of the line on hover where it names a stop (src/app/vehicle-follow.ts: no title, which would be translated) */
+    .follow-card .fc-text small:not([title]):hover { white-space: normal; }
     body.vehicle-following:not(.following) .follow-card { top: calc(env(safe-area-inset-top) + 12px); }
     /* the notice "on another vehicle than planned" (pill.ts) stands where the card is: the card moves below it, its End clear */
     body.following.ride-note-on .follow-card { top: calc(var(--top-ui, calc(env(safe-area-inset-top) + 58px)) + 20px + var(--ride-note-h, 120px)); }
@@ -2433,7 +2435,7 @@
           <input id="q" type="search" placeholder="Search places" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Destination: search places, food, shops and addresses" />
           <button class="clear" id="clear" type="button" data-clear="to" aria-label="Clear the destination"><span><svg viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
         </div>
-        <button class="trip-btn" id="tripBtn" type="button" aria-label="Choose where the trip starts">
+        <button class="trip-btn" id="tripBtn" type="button"><span class="sr-only">Choose where the trip starts</span>
           <svg class="ic-plan" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>
           <svg class="ic-swap" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4.5 8.5L8 5l3.5 3.5M16 4v15M12.5 15.5L16 19l3.5-3.5" /></svg>
         </button>
