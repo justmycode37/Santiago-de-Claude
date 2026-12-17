@@ -649,13 +649,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
             )
         }
         if (covered) return@BoxWithConstraints
-        // Keep street names and moving vehicles out from behind the clock and gesture
-        // handle. The map stays full size, so its projected taps keep the same origin.
-        val barColor = santiagoColors.pageBg
-        Spacer(Modifier.align(Alignment.TopCenter).fillMaxWidth()
-            .windowInsetsTopHeight(WindowInsets.statusBars).background(barColor))
-        Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .windowInsetsBottomHeight(WindowInsets.navigationBars).background(barColor))
+        MapSystemBars()
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             val floatingWidth = if (compact) 420.dp else 700.dp
             val right by animateDpAsState(if (compact || exploring || guidance != null || (alternative && !planOpen)) 12.dp else 68.dp,
