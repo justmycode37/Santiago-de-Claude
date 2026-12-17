@@ -29,46 +29,60 @@ export const serve = (dir: string) => (req: http.IncomingMessage, res: http.Serv
   let stat: fs.Stats | undefined;
   try {
     file = path.join(dir, path.normalize(decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname)));
-    if (file !== dir && !file.startsWith(dir + path.sep)) { res.writeHead(403).end(); return; }
+    if (file !== dir && !file.startsWith(dir + path.sep)) {
+      res.writeHead(403).end();
+      return;
+    }
     if (fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) file = path.join(file, 'index.html');
     stat = fs.statSync(file, { throwIfNoEntry: false });
   } catch {
     res.writeHead(400).end();
     return;
   }
-  if (!stat?.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found'); return; }
+  if (!stat?.isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
+    return;
+  }
   res.writeHead(200, {
     'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
     'Content-Length': stat.size,
     'Cache-Control': 'no-cache',
   });
-  if (req.method === 'HEAD') res.end(); else pipeline(fs.createReadStream(file), res, () => {});
+  if (req.method === 'HEAD') res.end();
+  else pipeline(fs.createReadStream(file), res, () => {});
 };
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.argv[2] ?? process.env.PORT ?? 8000);
   const host = process.argv[3] ?? process.env.HOST ?? '127.0.0.1';
   attempt('built dist/', () => build({ clean: true }));
-
   let scripts = false;
   let files = false;
   let timer: NodeJS.Timeout | undefined;
   function changed(kind: 'scripts' | 'files'): void {
-    if (kind === 'scripts') scripts = true; else files = true;
+    if (kind === 'scripts') scripts = true;
+    else files = true;
     clearTimeout(timer);
     timer = setTimeout(() => {
       const what = [files && 'files', (scripts || files) && 'scripts'].filter(Boolean).join(' and ');
       const copy = files;
       scripts = files = false;
-      attempt(`rebuilt ${what}`, () => { if (copy) copyStatic(false); buildScripts(); });
+      attempt(`rebuilt ${what}`, () => {
+        if (copy) copyStatic(false);
+        buildScripts();
+      });
     }, 60);
   }
   fs.watch(SRC, { recursive: true }, () => changed('scripts'));
-  fs.watch(ROOT, (_e, name) => { if (name && /\.(html|css|js|webmanifest)$/.test(name)) changed('files'); });
-  fs.watch(path.join(ROOT, 'data'), (_e, name) => { if (name === 'station-buildings.json') changed('scripts'); });
+  fs.watch(ROOT, (_e, name) => {
+    if (name && /\.(html|css|js|webmanifest)$/.test(name)) changed('files');
+  });
+  fs.watch(path.join(ROOT, 'data'), (_e, name) => {
+    if (name === 'station-buildings.json') changed('scripts');
+  });
   for (const dir of [...STATIC_DIRS, 'demo']) fs.watch(path.join(ROOT, dir), { recursive: true }, () => changed('files'));
-
   http.createServer(serve(DIST)).listen(port, host, () => {
-    console.log(`Serving dist/ at http://${host === '127.0.0.1' || host === '0.0.0.0' ? 'localhost' : host}:${port}/  (sources: ${path.relative(ROOT, SRC)}/)`);
+    const label = host === '127.0.0.1' || host === '0.0.0.0' ? 'localhost' : host;
+    console.log(`Serving dist/ at http://${label}:${port}/  (sources: ${path.relative(ROOT, SRC)}/)`);
   });
 }

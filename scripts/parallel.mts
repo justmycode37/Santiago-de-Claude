@@ -16,7 +16,8 @@ let jobs: Job[];
 if (what === 'check') {
   jobs = TSCONFIGS.map((p) => ({ name: `tsc -p ${p}`, args: [TSC, '-p', p] }));
 } else if (what === 'test') {
-  const files = fs.readdirSync(path.join(ROOT, 'tools')).filter((f) => /^test_.*\.mts$/.test(f) && (!words.length || words.some((w) => f.includes(w))));
+  const files = fs.readdirSync(path.join(ROOT, 'tools'))
+    .filter((f) => /^test_.*\.mts$/.test(f) && (!words.length || words.some((w) => f.includes(w))));
   jobs = files.sort().flatMap((f) => {
     const job = { name: `tools/${f}`, args: ['--experimental-test-module-mocks', `tools/${f}`] };
     return OTHER_ZONE.includes(f) ? [job, { ...job, name: `TZ=America/New_York ${job.name}`, env: { ...process.env, TZ: 'America/New_York' } }] : [job];
@@ -25,19 +26,26 @@ if (what === 'check') {
   console.error('Usage: node scripts/parallel.mts test [word…] | check');
   process.exit(2);
 }
-if (!jobs.length) { console.error(`No test has ${words.join(' or ')} in its name`); process.exit(1); }
+if (!jobs.length) {
+  console.error(`No test has ${words.join(' or ')} in its name`);
+  process.exit(1);
+}
 
 function run(job: Job): Promise<boolean> {
   const started = Date.now();
   return new Promise((resolve) => {
     const child = spawn(process.execPath, job.args, { cwd: ROOT, env: job.env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
-    child.stdout.on('data', (d) => { out += d; });
-    child.stderr.on('data', (d) => { out += d; });
-    child.on('error', (e) => { out += `${e}\n`; });
+    const add = (d: unknown) => {
+      out += String(d);
+    };
+    child.stdout.on('data', add);
+    child.stderr.on('data', add);
+    child.on('error', (e) => add(`${e}\n`));
     child.on('close', (code, signal) => {
       const ok = code === 0;
-      process.stdout.write(`── ${job.name}: ${ok ? 'passed' : 'FAILED'}${signal ? ` (${signal})` : ''} in ${((Date.now() - started) / 1000).toFixed(1)} s\n${out}${out && !out.endsWith('\n') ? '\n' : ''}`);
+      const tail = `${out}${out && !out.endsWith('\n') ? '\n' : ''}`;
+      process.stdout.write(`── ${job.name}: ${ok ? 'passed' : 'FAILED'}${signal ? ` (${signal})` : ''} in ${((Date.now() - started) / 1000).toFixed(1)} s\n${tail}`);
       resolve(ok);
     });
   });

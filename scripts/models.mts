@@ -17,7 +17,9 @@ function stopImagesModel(): HfModel {
   const sandbox = { window: {} as { STOP_IMAGES_INDEX?: { model: HfModel } } };
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'stop-images/index.js'), 'utf8'), sandbox);
   const m = sandbox.window.STOP_IMAGES_INDEX?.model;
-  if (!m || !/^[0-9a-f]{64}$/.test(m.sha256 ?? '')) throw new Error('stop-images/index.js: the model has no SHA-256 (tools/build_stop_images.py writes it)');
+  if (!m || !/^[0-9a-f]{64}$/.test(m.sha256 ?? '')) {
+    throw new Error('stop-images/index.js: the model has no SHA-256 (tools/build_stop_images.py writes it)');
+  }
   return { repo: m.repo, rev: m.rev, file: m.file, sha256: m.sha256 };
 }
 
@@ -45,6 +47,12 @@ export async function fetchModels(log: (s: string) => void = (s) => console.erro
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.argv.includes('--key')) console.log(models().map((m) => m.sha256).sort().join('-').replace(/(\w{12})\w+/g, '$1'));
-  else await fetchModels().catch((e: unknown) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
+  if (process.argv.includes('--key')) {
+    console.log(models().map((m) => m.sha256).sort().join('-').replace(/(\w{12})\w+/g, '$1'));
+  } else {
+    await fetchModels().catch((e: unknown) => {
+      console.error(e instanceof Error ? e.message : e);
+      process.exit(1);
+    });
+  }
 }

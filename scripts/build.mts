@@ -1,4 +1,4 @@
-// Builds the site into dist/: node scripts/build.mts [--release | --pack-platforms]
+// Builds the site into dist/: node scripts/build.mts [--release | --pack-platforms | --icons]
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -14,18 +14,15 @@ import { buildingKey } from '../src/building-tiles.ts';
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DIST = path.join(ROOT, 'dist');
 export const SRC = path.join(ROOT, 'src');
+export const STATIC_DIRS = ['icons', 'event-images', 'stop-images', 'stations3d', 'models', 'map-places', 'bridges', 'ski', 'mtb', 'profile-website'];
 
 const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts', 'src/pages/station3d-solid.page.ts'];
 const SCRIPTS = ['src/translate.ts'];
-const WORKERS = {
-  lines: 'src/app/lines-worker.ts',
-  buildings: 'src/app/buildings-worker.ts',
-  platforms: 'src/app/platforms-worker.ts',
-  ppocr: 'src/ppocr-worker.ts',
-} as const;
+const WORKERS = { lines: 'src/app/lines-worker.ts', buildings: 'src/app/buildings-worker.ts', platforms: 'src/app/platforms-worker.ts', ppocr: 'src/ppocr-worker.ts' } as const;
 const SERVICE_WORKER = 'src/sw/sw.ts';
-
-const pkgVer = (p: string) => (JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', p, 'package.json'), 'utf8')) as { version: string }).version;
+const readText = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const readBin = (rel: string) => fs.readFileSync(path.join(ROOT, rel));
+const pkgVer = (p: string) => (JSON.parse(readText(`node_modules/${p}/package.json`)) as { version: string }).version;
 const MAPLIBRE_VERSION = pkgVer('maplibre-gl');
 const MAPLIBRE_CDN = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/`;
 const MAPLIBRE_URL = `${MAPLIBRE_CDN}maplibre-gl.mjs`;
@@ -44,8 +41,6 @@ const LIBRARIES: { name: string; define?: string; files: (addons: Set<string>) =
 ];
 const LIBRARY_DIR = new RegExp(`(^|/)(?:${LIBRARIES.map((l) => l.name).join('|')})-[0-9a-f]{10}/`);
 const MARKER = /^([ \t]*)<!-- build: (src\/[\w./-]+)((?: [a-z]+="[^"]*")*) -->[ \t]*$/gm;
-export const STATIC_DIRS = ['icons', 'event-images', 'stop-images', 'stations3d', 'models', 'map-places', 'bridges', 'ski', 'mtb', 'profile-website'];
-const DEMO_PAGE = 'demo/index.html';
 const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4', 'demo/play-1e5ef0e1b62a.mp4'];
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
 const DRACO_JS = 'node_modules/draco3d/draco_decoder_nodejs.js';
@@ -53,27 +48,26 @@ const DRACO_WASM = 'node_modules/draco3d/draco_decoder.wasm';
 
 const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer }[] = [
   { file: 'platforms.bin', define: '__PLATFORMS__', from: ['platforms.js', 'src/platform-pack.ts'], make: platformsBin },
-  { file: 'shelter.js', define: '__SHELTER__', from: ['shelter.js'], make: () => fs.readFileSync(path.join(ROOT, 'shelter.js')) },
-  { file: 'draco-decoder.js', define: '__DRACO_JS__', from: [DRACO_JS], make: () => fs.readFileSync(path.join(ROOT, DRACO_JS)) },
-  { file: 'draco-decoder.wasm', define: '__DRACO_WASM__', from: [DRACO_WASM], make: () => fs.readFileSync(path.join(ROOT, DRACO_WASM)) },
+  { file: 'shelter.js', define: '__SHELTER__', from: ['shelter.js'], make: () => readBin('shelter.js') },
+  { file: 'draco-decoder.js', define: '__DRACO_JS__', from: [DRACO_JS], make: () => readBin(DRACO_JS) },
+  { file: 'draco-decoder.wasm', define: '__DRACO_WASM__', from: [DRACO_WASM], make: () => readBin(DRACO_WASM) },
   { file: 'station-buildings.bin', define: '__STATION_BUILDINGS__', from: ['data/station-buildings.json'], make: stationBuildingsBin },
 ];
-const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
-
+const dirFiles = (rel: string, re: RegExp) =>
+  (fs.existsSync(path.join(ROOT, rel)) ? fs.readdirSync(path.join(ROOT, rel)).filter((f) => re.test(f)).sort().map((f) => `${rel}/${f}`) : []);
+const layoutPackFiles = () => dirFiles('stations3d/layouts', /^\d{5}\.json$/);
+const i18nFiles = () => dirFiles('src/i18n', /^[a-z]{2}\.json$/);
 const NAMED_DIRS: { dir: string; define: string; from: () => string[]; make: () => Map<string, string> }[] = [
   { dir: 'stations3d/layouts', define: '__STATION_LAYOUTS__', from: layoutPackFiles, make: stationLayoutFiles },
   { dir: 'i18n', define: '__I18N__', from: i18nFiles,
-    make: () => new Map(i18nFiles().map((f) => [path.basename(f), JSON.stringify(JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8')))])) },
+    make: () => new Map(i18nFiles().map((f) => [path.basename(f), JSON.stringify(JSON.parse(readText(f)))])) },
 ];
 
-function i18nFiles(): string[] {
-  const dir = path.join(ROOT, 'src/i18n');
-  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^[a-z]{2}\.json$/.test(f)).sort().map((f) => `src/i18n/${f}`) : [];
-}
-
-const web = (file: string) => file.split(path.sep).join('/');
 const OUTPUT = { target: 'esnext', charset: 'utf8', logLevel: 'silent' } as const;
 const output = (release: boolean) => ({ ...OUTPUT, minify: release });
+const served = (file: string) => path.relative(DIST, file).split(path.sep).join('/');
+const outputs = (files: esbuild.OutputFile[]): Made[] => files.map((f) => ({ file: served(f.path), content: f.contents }));
+const maplibreStandIn = (dir: string) => `${MAPLIBRE_URL}#${dir}`;
 
 function failed(e: unknown): Error {
   const errors = (e as esbuild.BuildFailure).errors;
@@ -81,16 +75,16 @@ function failed(e: unknown): Error {
   return new Error(errors.map((m) => (m.location ? `${m.location.file}:${m.location.line}:${m.location.column}: ` : '') + m.text).join('\n'), { cause: e });
 }
 function buildSync<T extends esbuild.BuildOptions>(options: esbuild.SameShape<esbuild.BuildOptions, T>): esbuild.BuildResult<T> {
-  try { return esbuild.buildSync(options); } catch (e) { throw failed(e); }
+  try {
+    return esbuild.buildSync(options);
+  } catch (e) {
+    throw failed(e);
+  }
 }
 
 interface Made { file: string; content: string | Uint8Array }
 type Built = Map<string, { file: string; imports: string[]; graph?: Record<string, string[]> }>;
 let written = new Set<string>();
-
-const served = (file: string) => web(path.relative(DIST, file));
-const outputs = (files: esbuild.OutputFile[]): Made[] => files.map((f) => ({ file: served(f.path), content: f.contents }));
-const maplibreStandIn = (dir: string) => `${MAPLIBRE_URL}#${dir}`;
 
 export function bundle(
   release: boolean,
@@ -122,7 +116,12 @@ export function bundle(
     const imports: string[] = [];
     const seen = new Set<string>();
     const walk = (f: string) => {
-      for (const i of statics(f)) if (!seen.has(i)) { seen.add(i); imports.push(name(i)); walk(i); }
+      for (const i of statics(f)) {
+        if (seen.has(i)) continue;
+        seen.add(i);
+        imports.push(name(i));
+        walk(i);
+      }
     };
     walk(file);
     const graph: Record<string, string[]> = {};
@@ -135,12 +134,21 @@ export function bundle(
     built.set(out.entryPoint, { file: name(file), imports, graph });
     if (ENTRIES.includes(out.entryPoint)) {
       const inputs = [file, ...seen].flatMap((f) => Object.keys(meta[f].inputs));
-      checkAddons(out.entryPoint, inputs);
-      if (out.entryPoint === 'src/main.ts') checkEngineClient(out.entryPoint, inputs);
+      checkInputs(out.entryPoint, inputs, /^src\/extensions\/[^/]+\/(?!manifest\.ts$)/,
+        'imports add-on code as it starts (only an add-on\'s manifest.ts may be)');
+      if (out.entryPoint === 'src/main.ts') {
+        checkInputs(out.entryPoint, inputs, /^(src\/gen\/kante\/v1\/engine_pb\.js|node_modules\/@(bufbuild\/protobuf|connectrpc\/connect(-web)?)\/)/,
+          'imports the engine\'s client as it starts (src/engine-rpc.ts loads it later)');
+      }
     }
   }
   checkLoads(result.outputFiles, new Set(Object.keys(meta).map(name)), release);
   return outputs(result.outputFiles).map((m) => (m.file.endsWith('.js') ? { file: m.file, content: localMapLibre(m.file, m.content, maplibreDir) } : m));
+}
+
+function checkInputs(entry: string, inputs: string[], re: RegExp, msg: string): void {
+  const bad = [...new Set(inputs.filter((f) => re.test(f)))];
+  if (bad.length) throw new Error(`${entry} ${msg}: ${bad.join(', ')}`);
 }
 
 function localMapLibre(file: string, content: string | Uint8Array, dir: string): string | Uint8Array {
@@ -153,18 +161,29 @@ function localMapLibre(file: string, content: string | Uint8Array, dir: string):
   return Buffer.from(text.split(`"${standIn}"`).join(`"${local}"${' '.repeat(standIn.length - local.length)}`), 'utf8');
 }
 
-const librariesMade = new Map<string, { sources: string; dir: string; made: Made[] }>();
+const hashCache = new Map<string, { sources: string; key: string; made: Made[] }>();
+function cachedHashed(id: string, sources: string, make: () => { key: string; made: Made[] }): { key: string; made: Made[] } {
+  const last = hashCache.get(id);
+  if (last?.sources === sources) return last;
+  const built = { sources, ...make() };
+  hashCache.set(id, built);
+  return built;
+}
+
+const hashEntries = (entries: readonly (readonly [string, string | Uint8Array])[]) => {
+  const h = crypto.createHash('sha256');
+  for (const [k, v] of entries) h.update(k + '\0').update(v).update('\0');
+  return h.digest('hex').slice(0, 10);
+};
+
 function libraryFiles(name: string, files: LibraryFile[]): { dir: string; made: Made[] } {
   const sources = files.map(([f, from]) => `${f}:${fs.statSync(path.join(ROOT, 'node_modules', from)).mtimeMs}`).join();
-  const last = librariesMade.get(name);
-  if (last?.sources === sources) return last;
-  const read = files.map(([f, from]) => [f, fs.readFileSync(path.join(ROOT, 'node_modules', from))] as const);
-  const hash = crypto.createHash('sha256');
-  for (const [f, content] of read) hash.update(f + '\0').update(content).update('\0');
-  const dir = `${name}-${hash.digest('hex').slice(0, 10)}`;
-  const made = { sources, dir, made: read.map(([f, content]): Made => ({ file: `${dir}/${f}`, content })) };
-  librariesMade.set(name, made);
-  return made;
+  const { key: dir, made } = cachedHashed(`lib:${name}`, sources, () => {
+    const read = files.map(([f, from]) => [f, readBin(`node_modules/${from}`)] as const);
+    const d = `${name}-${hashEntries(read)}`;
+    return { key: d, made: read.map(([f, content]): Made => ({ file: `${d}/${f}`, content })) };
+  });
+  return { dir, made };
 }
 
 function threeAddons(wanted: Set<string>): string[] {
@@ -174,24 +193,13 @@ function threeAddons(wanted: Set<string>): string[] {
     const f = todo.pop()!;
     if (all.has(f)) continue;
     all.add(f);
-    const code = fs.readFileSync(path.join(ROOT, 'node_modules/three/examples/jsm', f), 'utf8');
-    for (const [, spec] of code.matchAll(/\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+    for (const [, spec] of readText(`node_modules/three/examples/jsm/${f}`).matchAll(/\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
       if (spec.startsWith('.')) todo.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), spec)));
       else if (spec.startsWith('three/addons/')) todo.push(spec.slice('three/addons/'.length));
       else if (spec !== 'three') throw new Error(`three/addons/${f} imports ${spec}, which the pages' import map does not have`);
     }
   }
   return [...all].sort();
-}
-
-function checkAddons(entry: string, inputs: string[]): void {
-  const bad = [...new Set(inputs.filter((f) => /^src\/extensions\/[^/]+\/(?!manifest\.ts$)/.test(f)))];
-  if (bad.length) throw new Error(`${entry} imports add-on code as it starts (only an add-on's manifest.ts may be): ${bad.join(', ')}`);
-}
-
-function checkEngineClient(entry: string, inputs: string[]): void {
-  const bad = [...new Set(inputs.filter((f) => /^(src\/gen\/kante\/v1\/engine_pb\.js|node_modules\/@(bufbuild\/protobuf|connectrpc\/connect(-web)?)\/)/.test(f)))];
-  if (bad.length) throw new Error(`${entry} imports the engine's client as it starts (src/engine-rpc.ts loads it later): ${bad.join(', ')}`);
 }
 
 function checkLoads(files: esbuild.OutputFile[], made: Set<string>, release: boolean): void {
@@ -201,8 +209,7 @@ function checkLoads(files: esbuild.OutputFile[], made: Set<string>, release: boo
     for (const m of f.text.matchAll(/\bimport\(\s*(["'])([^"']+)\1\s*\)/g)) {
       const target = served(path.resolve(path.dirname(f.path), m[2]));
       const before = f.text.slice(Math.max(0, m.index! - 60), m.index);
-      if (!made.has(target)) continue;
-      if (!call.test(before) || f.text[m.index! + m[0].length] !== ')') {
+      if (made.has(target) && (!call.test(before) || f.text[m.index! + m[0].length] !== ')')) {
         throw new Error(`${served(f.path)}: import("${m[2]}") is not loaded through load(import.meta.url, () => import(…)) (src/lazy.ts)`);
       }
     }
@@ -224,14 +231,6 @@ function scriptFile(release: boolean, source: string, name = '[name]-[hash]', de
   return { file: served(path.join(ROOT, file)), made: outputs(result.outputFiles!) };
 }
 
-function classicScripts(release: boolean, built: Built, define: Record<string, string>): Made[] {
-  return SCRIPTS.flatMap((source) => {
-    const { file, made } = scriptFile(release, source, undefined, define);
-    built.set(source, { file, imports: [] });
-    return made;
-  });
-}
-
 function moduleTags(b: { file: string; imports: string[]; graph?: Record<string, string[]> }, indent: string, page: string, attributes: string): string {
   const up = '../'.repeat(page.split('/').length - 1);
   const graph = Object.fromEntries(Object.entries(b.graph || {}).map(([f, i]) => [up + f, i.map((x) => up + x)]));
@@ -246,14 +245,13 @@ function inlineScript(release: boolean, source: string, define: Record<string, s
   const code = classicScript(release, source, undefined, define).outputFiles![0].text;
   const end = code.search(/<\/script/i);
   if (end >= 0) {
-    const line = code.slice(0, end).split('\n').length;
-    throw new Error(`${source}: "</script" (line ${line} of the script) would end the <script> in the page. Write it as '<\\/script'.`);
+    throw new Error(`${source}: "</script" (line ${code.slice(0, end).split('\n').length} of the script) would end the <script> in the page. Write it as '<\\/script'.`);
   }
   return code.endsWith('\n') ? code : code + '\n';
 }
 
 function buildPage(release: boolean, page: string, built: Built, define: Record<string, string>, dirs: Record<string, string>): Made {
-  let html = fs.readFileSync(path.join(ROOT, page), 'utf8');
+  let html = readText(page);
   for (const [, v, worker, w] of html.matchAll(/maplibre-gl@([\w.-]+)\/dist\/maplibre-gl(?:\.css|\.mjs|(-worker\.mjs)(?:\?v=([\w.-]+))?)/g)) {
     if (v !== MAPLIBRE_VERSION) throw new Error(`${page}: maplibre-gl@${v}, but ${MAPLIBRE_VERSION} is installed (package.json)`);
     if (worker && w !== MAPLIBRE_VERSION) throw new Error(`${page}: MapLibre's worker as ?v=${w ?? '(none)'}, but MapLibre asks for it as ?v=${MAPLIBRE_VERSION}`);
@@ -266,7 +264,10 @@ function buildPage(release: boolean, page: string, built: Built, define: Record<
   const three = `https://unpkg.com/three@${THREE_VERSION}/`;
   html = html.split(`${three}build/three.module.min.js`).join(`${up || './'}${dirs.three}/three.module.min.js`)
     .split(`${three}examples/jsm/`).join(`${up || './'}${dirs.three}/addons/`);
-  if (release) html = slimPage(html);
+  if (release) {
+    html = html.replace(/(<style>)([\s\S]*?)(<\/style>)/g, (_, o: string, css: string, c: string) => o + minifyCss(css) + c)
+      .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\n/gm, '');
+  }
   const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);
     if (ENTRIES.includes(source)) return moduleTags(b!, indent, page, attributes);
@@ -280,8 +281,7 @@ function buildPage(release: boolean, page: string, built: Built, define: Record<
 function checkOfflineMarks(page: string, html: string): void {
   for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
     const script = /^<script/i.test(tag);
-    const sheet = /\srel=["']?stylesheet/i.test(tag);
-    if (!script && !sheet) continue;
+    if (!script && !/\srel=["']?stylesheet/i.test(tag)) continue;
     const ref = /\s(?:src|href)=["']?([^"'\s>]+)/i.exec(tag)?.[1];
     if (!ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref) || LIBRARY_DIR.test(ref)) continue;
     const marked = script ? /^<script\b[^>]*\ssrc="[^"?#]+"/.test(tag) : /^<link\b[^>]*\srel="stylesheet"[^>]*\shref="[^"?#]+"/.test(tag);
@@ -292,13 +292,12 @@ function checkOfflineMarks(page: string, html: string): void {
   }
 }
 
-function slimPage(html: string): string {
-  return html.replace(/(<style>)([\s\S]*?)(<\/style>)/g, (_, open: string, css: string, close: string) => open + minifyCss(css) + close)
-    .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\n/gm, '');
-}
-
 function minifyCss(css: string): string {
-  try { return esbuild.transformSync(css, { ...output(true), loader: 'css' }).code.trimEnd(); } catch (e) { throw failed(e); }
+  try {
+    return esbuild.transformSync(css, { ...output(true), loader: 'css' }).code.trimEnd();
+  } catch (e) {
+    throw failed(e);
+  }
 }
 
 function copy(from: string, to: string): void {
@@ -319,8 +318,9 @@ function copyDir(from: string, to: string): void {
 }
 
 export function copyStatic(release: boolean): void {
-  for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)) && !fromNamedData(f))) {
-    if (release && f.endsWith('.css')) fs.writeFileSync(path.join(DIST, f), minifyCss(fs.readFileSync(path.join(ROOT, f), 'utf8')) + '\n');
+  const fromNamed = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
+  for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)) && !fromNamed(f))) {
+    if (release && f.endsWith('.css')) fs.writeFileSync(path.join(DIST, f), minifyCss(readText(f)) + '\n');
     else copy(path.join(ROOT, f), path.join(DIST, f));
   }
   for (const d of STATIC_DIRS) copyDir(path.join(ROOT, d), path.join(DIST, d));
@@ -328,71 +328,53 @@ export function copyStatic(release: boolean): void {
   for (const f of DEMO) copy(path.join(ROOT, f), path.join(DIST, f));
 }
 
-function layoutPackFiles(): string[] {
-  return fs.readdirSync(path.join(ROOT, 'stations3d/layouts')).filter((f) => /^\d{5}\.json$/.test(f)).sort().map((f) => `stations3d/layouts/${f}`);
-}
-
 function stationLayoutFiles(): Map<string, string> {
   const out = new Map<string, string>();
   for (const f of layoutPackFiles()) {
-    const pack = JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8')) as { stations: Record<string, unknown> };
+    const pack = JSON.parse(readText(f)) as { stations: Record<string, unknown> };
     for (const uic of Object.keys(pack.stations)) out.set(uic + '.json', stationLayoutFile(pack, uic));
   }
   return out;
 }
 
-export function stationLayoutFile(pack: { stations: Record<string, unknown> }, uic: string): string {
-  return JSON.stringify({ ...pack, stations: { [uic]: pack.stations[uic] } });
-}
-
+export const stationLayoutFile = (pack: { stations: Record<string, unknown> }, uic: string) =>
+  JSON.stringify({ ...pack, stations: { [uic]: pack.stations[uic] } });
 export function platformsBin(): Buffer {
   return execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--pack-platforms'], { maxBuffer: 1 << 26 });
 }
 
 export function stationBuildingsBin(): Buffer {
-  const file = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/station-buildings.json'), 'utf8'));
-  const ids = Object.values(file.stations as Record<string, string[]>).flat();
+  const ids = Object.values(JSON.parse(readText('data/station-buildings.json')).stations as Record<string, string[]>).flat();
   const keys = [...new Set(ids.map((id) => buildingKey(id)).filter((k) => k > 0))].sort((a, b) => a - b);
   return Buffer.from(new Float64Array(keys).buffer);
 }
 
-const namedMade = new Map<string, { sources: string; made: Made }>();
-const dirsMade = new Map<string, { sources: string; dir: string; made: Made[] }>();
 function namedData(): { made: Made[]; define: Record<string, string> } {
   const made: Made[] = [];
   const define: Record<string, string> = {};
+  const mtimes = (files: string[]) => files.map((f) => fs.statSync(path.join(ROOT, f)).mtimeMs).join();
   for (const d of NAMED_DATA) {
-    const sources = d.from.map((f) => fs.statSync(path.join(ROOT, f)).mtimeMs).join();
-    let last = namedMade.get(d.file);
-    if (last?.sources !== sources) {
+    const res = cachedHashed(`file:${d.file}`, mtimes(d.from), () => {
       const content = d.make();
-      const hash = crypto.createHash('sha256').update(content).digest('hex').slice(0, 10);
-      last = { sources, made: { file: d.file.replace(/(\.[a-z]+)$/, `-${hash}$1`), content } };
-      namedMade.set(d.file, last);
-    }
-    made.push(last.made);
-    define[d.define] = JSON.stringify(last.made.file);
+      const file = d.file.replace(/(\.[a-z]+)$/, `-${crypto.createHash('sha256').update(content).digest('hex').slice(0, 10)}$1`);
+      return { key: file, made: [{ file, content }] };
+    });
+    made.push(...res.made);
+    define[d.define] = JSON.stringify(res.key);
   }
   for (const d of NAMED_DIRS) {
-    const sources = d.from().map((f) => fs.statSync(path.join(ROOT, f)).mtimeMs).join();
-    let last = dirsMade.get(d.dir);
-    if (last?.sources !== sources) {
+    const res = cachedHashed(`dir:${d.dir}`, mtimes(d.from()), () => {
       const files = [...d.make()].sort(([a], [b]) => (a < b ? -1 : 1));
-      const hash = crypto.createHash('sha256');
-      for (const [name, content] of files) hash.update(name + '\0' + content + '\0');
-      const dir = `${d.dir}-${hash.digest('hex').slice(0, 10)}`;
-      last = { sources, dir, made: files.map(([name, content]) => ({ file: `${dir}/${name}`, content })) };
-      dirsMade.set(d.dir, last);
-    }
-    made.push(...last.made);
-    define[d.define] = JSON.stringify(last.dir);
+      const dir = `${d.dir}-${hashEntries(files)}`;
+      return { key: dir, made: files.map(([name, content]) => ({ file: `${dir}/${name}`, content })) };
+    });
+    made.push(...res.made);
+    define[d.define] = JSON.stringify(res.key);
   }
   return { made, define };
 }
 
-export function buildScripts(release = false): void {
-  writeScripts(makeScripts(release));
-}
+export const buildScripts = (release = false): void => writeScripts(makeScripts(release));
 
 function makeScripts(release: boolean): Made[] {
   const built: Built = new Map();
@@ -409,35 +391,26 @@ function makeScripts(release: boolean): Made[] {
   };
   for (const l of LIBRARIES) if (l.name !== 'three') library(l);
   const define = { ...data.define, ...Object.fromEntries(LIBRARIES.filter((l) => l.define).map((l) => [l.define!, JSON.stringify(dirs[l.name] + '/')])) };
-  const scripts = bundle(release, built, { lines: wk.lines.file, buildings: wk.buildings.file, platforms: wk.platforms.file, ppocr: wk.ppocr.file }, define, dirs.maplibre, addons);
+  const wkFiles = { lines: wk.lines.file, buildings: wk.buildings.file, platforms: wk.platforms.file, ppocr: wk.ppocr.file };
+  const scripts = bundle(release, built, wkFiles, define, dirs.maplibre, addons);
   library(LIBRARIES.find((l) => l.name === 'three')!);
-  const pages = [...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE];
+  const classic = SCRIPTS.flatMap((source) => {
+    const { file, made } = scriptFile(release, source, undefined, data.define);
+    built.set(source, { file, imports: [] });
+    return made;
+  });
+  const pages = [...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), 'demo/index.html'];
   const made = [
-    ...scripts, ...libs, ...data.made,
-    ...Object.values(wk).flatMap((w) => w.made), ...classicScripts(release, built, data.define), ...sw.made,
+    ...scripts, ...libs, ...data.made, ...Object.values(wk).flatMap((w) => w.made), ...classic, ...sw.made,
     ...pages.map((p) => buildPage(release, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(wk.platforms.file) }, dirs)),
   ];
-  checkNoCdn(made);
-  return made;
-}
-
-const CDNS = ['//unpkg.com/', '//cdn.jsdelivr.net/', '//huggingface.co/'];
-function checkNoCdn(made: Made[]): void {
   for (const { file, content } of made) {
     if (LIBRARY_DIR.test(file) || !/\.(js|html)$/.test(file)) continue;
     const text = typeof content === 'string' ? content : Buffer.from(content).toString('utf8');
-    const cdn = CDNS.find((c) => text.includes(c));
+    const cdn = ['//unpkg.com/', '//cdn.jsdelivr.net/', '//huggingface.co/'].find((c) => text.includes(c));
     if (cdn) throw new Error(`${file} names ${cdn.slice(2, -1)}: the site publishes what the pages load (LIBRARIES; models: scripts/models.mts).`);
   }
-}
-
-function copyModels(): void {
-  execFileSync(process.execPath, [path.join(ROOT, 'scripts/models.mts')], { stdio: ['ignore', 'inherit', 'inherit'] });
-  for (const m of models()) {
-    const to = path.join(DIST, hfFile(m));
-    fs.mkdirSync(path.dirname(to), { recursive: true });
-    copy(cachedModel(m), to);
-  }
+  return made;
 }
 
 function writeScripts(made: Made[]): void {
@@ -454,7 +427,11 @@ function writeScripts(made: Made[]): void {
     const top = /^([^/]*-[0-9a-f]{10})\//.exec(file)?.[1] ?? /^(.*-[0-9a-f]{10})\/[^/]+$/.exec(file)?.[1];
     if (!top) continue;
     for (let dir = path.dirname(path.join(DIST, file)); dir.startsWith(path.join(DIST, top)); dir = path.dirname(dir)) {
-      try { fs.rmdirSync(dir); } catch { break; }
+      try {
+        fs.rmdirSync(dir);
+      } catch {
+        break;
+      }
     }
   }
   written = now;
@@ -468,7 +445,12 @@ export function build({ release = false, clean = release }: { release?: boolean;
   }
   fs.mkdirSync(DIST, { recursive: true });
   copyStatic(release);
-  copyModels();
+  execFileSync(process.execPath, [path.join(ROOT, 'scripts/models.mts')], { stdio: ['ignore', 'inherit', 'inherit'] });
+  for (const m of models()) {
+    const to = path.join(DIST, hfFile(m));
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    copy(cachedModel(m), to);
+  }
   writeScripts(made);
 }
 
@@ -476,18 +458,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (process.argv.includes('--pack-platforms')) {
     const { packPlatforms } = await import('../src/platform-pack.ts');
     const sandbox = { window: {} as { PLATFORM_DATA?: PlatformData } };
-    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'platforms.js'), 'utf8'), sandbox);
+    vm.runInNewContext(readText('platforms.js'), sandbox);
     process.stdout.write(zlib.gzipSync(packPlatforms(sandbox.window.PLATFORM_DATA!), { level: 9 }));
   } else if (process.argv.includes('--icons')) {
     const dir = path.join(ROOT, 'icons');
     const svg = fs.readFileSync(path.join(dir, 'icon.svg'), 'utf8');
     const square = svg.replace(' rx="112"', '');
     const maskable = square.replace('<g id="glyph">', '<g id="glyph" transform="translate(256 256) scale(.8) translate(-256 -256)">');
-    const render = (src: string, size: number, out: string) => execFileSync('rsvg-convert', ['-w', String(size), '-h', String(size), '-o', path.join(dir, out)], { input: src });
-    render(svg, 192, 'icon-192.png');
-    render(svg, 512, 'icon-512.png');
-    render(square, 180, 'apple-touch-icon.png');
-    render(maskable, 512, 'maskable-512.png');
+    for (const [src, size, out] of [[svg, 192, 'icon-192.png'], [svg, 512, 'icon-512.png'],
+      [square, 180, 'apple-touch-icon.png'], [maskable, 512, 'maskable-512.png']] as const) {
+      execFileSync('rsvg-convert', ['-w', String(size), '-h', String(size), '-o', path.join(dir, out)], { input: src });
+    }
     console.log('wrote icons/*.png');
   } else {
     const release = process.argv.includes('--release');
