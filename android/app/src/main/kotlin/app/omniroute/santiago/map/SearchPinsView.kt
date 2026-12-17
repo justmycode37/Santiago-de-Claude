@@ -64,7 +64,7 @@ internal class SearchPinsView(
         val title: String,
         val label: StaticLayout?,
         val labelWidth: Float,
-        val generic: Boolean,
+        val labelTier: Byte,
     )
 
     private class PinSet(
@@ -76,7 +76,7 @@ internal class SearchPinsView(
         var selectedIndex: Int,
         /** Identical-icon group id per pin (same sprite key), used to mute repeated generic captions. */
         val groups: IntArray = IntArray(0),
-        val generic: BooleanArray = BooleanArray(0),
+        val labelTier: ByteArray = ByteArray(0),
     ) {
         val pixels = DoubleArray(coords.size)
     }
@@ -116,6 +116,9 @@ internal class SearchPinsView(
     private var tilt = 0.0
     private var focusY = Float.NaN
     private var boundMap: MapLibreMap? = null
+    private var hasHostInsets = false
+    private var showCredits = true
+    private var twoLineCredits = false
     private var insetL = 0f
     private var insetT = 0f
     private var insetR = 0f
@@ -363,7 +366,7 @@ internal class SearchPinsView(
                 renderDiscSprite(darkSpec, dark = true, spritePx)?.let { createdSprites[darkKey] = it }
             }
 
-            val title = searchPinTitle(place, language)
+            val title = searchPinCaption(place, language)
             val layout = if (title.isBlank()) null else {
                 StaticLayout.Builder.obtain(title, 0, title.length, paint, titleMaxWidthPx)
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)
@@ -380,14 +383,14 @@ internal class SearchPinsView(
                 0f
             }
             if (entry.selected) selectedIdx = pins.size
-            pins.add(Pin(place, lightKey, darkKey, title, layout, lineW, searchPinTitleIsGeneric(place)))
+            pins.add(Pin(place, lightKey, darkKey, title, layout, lineW, searchPinLabelTier(place)))
         }
 
         val coords = DoubleArray(pins.size * 2)
         val labelW = FloatArray(pins.size)
         val labelH = FloatArray(pins.size)
         val groups = IntArray(pins.size)
-        val generic = BooleanArray(pins.size)
+        val labelTier = ByteArray(pins.size)
         for (i in pins.indices) {
             val pin = pins[i]
             coords[i * 2] = pin.place.pos.lat
@@ -395,22 +398,68 @@ internal class SearchPinsView(
             labelW[i] = pin.labelWidth
             labelH[i] = pin.label?.height?.toFloat() ?: 0f
             groups[i] = iconGroups.getOrPut(pin.lightKey) { iconGroups.size }
-            generic[i] = pin.generic
+            labelTier[i] = pin.labelTier
         }
-        return PinSet(pins.toTypedArray(), coords, labelW, labelH, paint, selectedIdx, groups, generic) to createdSprites
+        return PinSet(pins.toTypedArray(), coords, labelW, labelH, paint, selectedIdx, groups, labelTier) to createdSprites
+    }
+
+    /**
+     * Supplies live UI safe insets in pixels (e.g. `SantiagoMap` `topInset`/`bottomInset` plus
+     * attribution visibility/hiking state) so pin labels avoid sheets, top bars and the lower-start
+     * credits chip even when `MapLibreMap.cameraPosition.padding` is unset or stale.
+     */
+    fun setSafeInsets(
+        left: Float = 0f,
+        top: Float = 0f,
+        right: Float = 0f,
+        bottom: Float = 0f,
+        showCredits: Boolean = true,
+        twoLineCredits: Boolean = false,
+    ) {
+        val l = if (left.isFinite() && left > 0f) left else 0f
+        val t = if (top.isFinite() && top > 0f) top else 0f
+        val r = if (right.isFinite() && right > 0f) right else 0f
+        val b = if (bottom.isFinite() && bottom > 0f) bottom else 0f
+        if (hasHostInsets && insetL == l && insetT == t && insetR == r && insetB == b &&
+            this.showCredits == showCredits && this.twoLineCredits == twoLineCredits
+        ) {
+            return
+        }
+        hasHostInsets = true
+        insetL = l
+        insetT = t
+        insetR = r
+        insetB = b
+        this.showCredits = showCredits
+        this.twoLineCredits = twoLineCredits
+        if (project != null) replace()
     }
 
     /** Camera moved: one batched `toScreenLocations` call and allocation-free placement. */
     fun onCamera(map: MapLibreMap) {
         boundMap = map
         val camera = map.cameraPosition
-        val padding = camera.padding
-        val top = padding?.getOrNull(1)?.toFloat() ?: 0f
-        val bottom = padding?.getOrNull(3)?.toFloat() ?: 0f
-        insetL = padding?.getOrNull(0)?.toFloat() ?: 0f
-        insetT = top
-        insetR = padding?.getOrNull(2)?.toFloat() ?: 0f
-        insetB = bottom
+        val top: Float
+        val bottom: Float
+        if (hasHostInsets) {
+            top = insetT
+            bottom = insetB
+        } else {
+            val padding = camera.padding
+            if (padding != null && padding.size >= 4) {
+                insetL = padding[0].toFloat()
+                top = padding[1].toFloat()
+                insetR = padding[2].toFloat()
+                bottom = padding[3].toFloat()
+            } else {
+                insetL = 0f
+                top = 0f
+                insetR = 0f
+                bottom = 0f
+            }
+            insetT = top
+            insetB = bottom
+        }
         onCamera(camera.zoom, camera.tilt, top + (height - top - bottom) * 0.5f, mapProjector)
     }
 
@@ -423,10 +472,12 @@ internal class SearchPinsView(
     ) {
         if (project !== mapProjector) {
             boundMap = null
-            insetL = 0f
-            insetT = 0f
-            insetR = 0f
-            insetB = 0f
+            if (!hasHostInsets) {
+                insetL = 0f
+                insetT = 0f
+                insetR = 0f
+                insetB = 0f
+            }
         }
         this.zoom = zoom
         this.tilt = tilt
@@ -453,11 +504,14 @@ internal class SearchPinsView(
             height = height,
             density = dp,
             groups = active.groups,
-            generic = active.generic,
             insetLeft = insetL,
             insetTop = insetT,
             insetRight = insetR,
             insetBottom = insetB,
+            labelTier = active.labelTier,
+            avoidCredits = showCredits,
+            twoLineCredits = twoLineCredits,
+            rtl = layoutDirection == LAYOUT_DIRECTION_RTL,
         )
         invalidate()
     }
@@ -538,6 +592,18 @@ internal class SearchPinsView(
     /** Title currently laid out for [place] (testing/inspection helper; null if not in active set). */
     internal fun renderedTitleOf(place: Place): String? =
         currentSet.pins.firstOrNull { sameSearchPinPlace(it.place, place) }?.title
+
+    /** Whether [place] currently has a visible laid-out caption (testing/inspection helper). */
+    internal fun isLabeled(place: Place): Boolean {
+        val idx = currentSet.pins.indexOfFirst { sameSearchPinPlace(it.place, place) }
+        return idx >= 0 && idx < placement.labeled.size && placement.labeled[idx]
+    }
+
+    /** Top y-coordinate of [place]'s shown caption, or `NaN` if not labeled (testing helper). */
+    internal fun labelTopOf(place: Place): Float {
+        val idx = currentSet.pins.indexOfFirst { sameSearchPinPlace(it.place, place) }
+        return if (idx >= 0 && idx < placement.labelTop.size && placement.labeled[idx]) placement.labelTop[idx] else Float.NaN
+    }
 
     override fun onDraw(canvas: Canvas) {
         val active = currentSet
@@ -624,6 +690,13 @@ internal class SearchPinsView(
         load = null
         boundMap = null
         project = null
+        hasHostInsets = false
+        showCredits = true
+        twoLineCredits = false
+        insetL = 0f
+        insetT = 0f
+        insetR = 0f
+        insetB = 0f
         queryPlaces = emptyList()
         querySelected = null
         queryUnlisted = null

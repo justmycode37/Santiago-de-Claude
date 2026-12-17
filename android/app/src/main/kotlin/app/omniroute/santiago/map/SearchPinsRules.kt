@@ -67,6 +67,15 @@ internal object SearchPinsMetrics {
     const val LABEL_ANCHOR_DP = 8f
 
     /**
+     * Lower-start attribution chip (`SantiagoMap.MapAttribution`: 10dp start margin + single-line
+     * `© swisstopo · © OpenStreetMap` pill inside a `40dp` min-height clickable box, or two lines
+     * with hiking credit). Pin labels avoid this corner while discs remain visible and tappable.
+     */
+    const val CREDITS_WIDTH_DP = 216f
+    const val CREDITS_HEIGHT_DP = 40f
+    const val CREDITS_HEIGHT_2LINE_DP = 44f
+
+    /**
      * A generic caption ("Toilettes") repeats what an identical icon already says, so it is only drawn
      * while at most this many pins share that icon in view (sparse or high-zoom maps).
      */
@@ -270,12 +279,118 @@ internal fun searchPinTitle(place: Place, language: String): String {
         }
     }
     val single = collapseSingleLine(raw)
+    return truncatePinTitle(single)
+}
+
+internal object SearchPinLabelTier {
+    /** Proper venue, station, address or coordinate name — highest unselected label priority. */
+    const val REAL: Byte = 0
+    /** Generated `Category (Operator)` caption — shows operator, yields to real names. */
+    const val OPERATOR: Byte = 1
+    /** Category-only fallback ("Toilets" / "Toilettes") — hidden on crowded identical-icon maps. */
+    const val GENERIC: Byte = 2
+}
+
+/**
+ * Concise single-line map caption for a search pin:
+ * - For generated localized `Category (Operator)` labels only (e.g. "Toilets (Ristorante Santa Lucia)",
+ *   "Toilets (Stadt Bern)", "Cash machine (UBS)"), uses the operator so the pin's category disc icon is
+ *   not repeated and the distinguishing name is not buried or truncated away.
+ * - Preserves actual proper venue names (including names containing parentheses), stations, addresses,
+ *   coordinates, exact known parenthesized kinds ("Defibrillator (AED)"), and generic category fallbacks.
+ * - Never mutates [Place].
+ */
+internal fun searchPinCaption(place: Place, language: String): String {
+    val operator = searchPinGeneratedOperator(place)
+    if (operator != null) return truncatePinTitle(operator)
+    return searchPinTitle(place, language)
+}
+
+/**
+ * Extracts the operator from an engine-generated `Category (Operator)` POI label (in English or a
+ * localized kind form), or null for actual proper names, non-POIs, exact known parenthesized kinds,
+ * and bare category labels.
+ */
+internal fun searchPinGeneratedOperator(place: Place): String? {
+    if (place.isStation || place.kind == PlaceKind.PLACE_KIND_ADDRESS || place.kind == PlaceKind.PLACE_KIND_COORD) {
+        return null
+    }
+    val raw = collapseSingleLine(place.name)
+    if (raw.isEmpty() || !raw.endsWith(")")) return null
+    if (isKnownLocalizedKind(raw)) return null
+    val category = place.category.trim()
+    if (category.isNotEmpty()) {
+        extractGeneratedOperator(raw, category)?.let { return it }
+    }
+    val split = kindAndAddress(place.name, place.category, place.detail)
+    val splitKind = split.kind.trim()
+    if (splitKind.isNotEmpty() && !splitKind.equals(category, ignoreCase = true) && isKnownLocalizedKind(splitKind)) {
+        extractGeneratedOperator(raw, splitKind)?.let { return it }
+    }
+    val inferred = inferredKindHint(place.icon, place.tag)
+    if (inferred.isNotEmpty() && !inferred.equals(category, ignoreCase = true)) {
+        extractGeneratedOperator(raw, inferred)?.let { return it }
+    }
+    return null
+}
+
+internal fun searchPinLabelTier(place: Place): Byte = when {
+    searchPinTitleIsGeneric(place) -> SearchPinLabelTier.GENERIC
+    searchPinGeneratedOperator(place) != null -> SearchPinLabelTier.OPERATOR
+    else -> SearchPinLabelTier.REAL
+}
+
+private fun truncatePinTitle(single: String): String {
     if (single.length <= SearchPinsMetrics.MAX_TITLE_CHARS) return single
     return single.take(SearchPinsMetrics.MAX_TITLE_CHARS)
         .trimEnd { it.isWhitespace() || it.isHighSurrogate() } + "…"
 }
 
 private val GENERIC_TITLE_LANGS = arrayOf("de", "fr", "it")
+
+private fun isKnownLocalizedKind(text: String): Boolean {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return false
+    for (lang in GENERIC_TITLE_LANGS) {
+        if (localizedPlaceKind(trimmed, lang) != trimmed) return true
+    }
+    return false
+}
+
+private fun extractGeneratedOperator(raw: String, kind: String): String? {
+    val trimmedKind = kind.trim()
+    if (trimmedKind.isEmpty()) return null
+    extractAfterKindPrefix(raw, trimmedKind)?.let { return it }
+    for (lang in GENERIC_TITLE_LANGS) {
+        val local = localizedPlaceKind(trimmedKind, lang)
+        if (!local.equals(trimmedKind, ignoreCase = true)) {
+            extractAfterKindPrefix(raw, local)?.let { return it }
+        }
+    }
+    return null
+}
+
+private fun extractAfterKindPrefix(raw: String, kindForm: String): String? {
+    val openIdx = kindForm.length + 1
+    if (raw.length < openIdx + 3) return null
+    if (!raw.regionMatches(0, kindForm, 0, kindForm.length, ignoreCase = true)) return null
+    if (raw[kindForm.length] != ' ' || raw[openIdx] != '(') return null
+    // Require one balanced parenthesized group reaching the end so "Toilets (A) (B)" is never split.
+    var depth = 0
+    for (i in openIdx until raw.length) {
+        when (raw[i]) {
+            '(' -> depth++
+            ')' -> {
+                depth--
+                if (depth == 0 && i != raw.lastIndex) return null
+                if (depth < 0) return null
+            }
+        }
+    }
+    if (depth != 0) return null
+    val inner = raw.substring(openIdx + 1, raw.lastIndex).trim()
+    return inner.takeIf { it.isNotEmpty() }
+}
 
 /**
  * True when the pin's caption only restates its category ("Toilets", "Toilettes", blank name with a
@@ -535,12 +650,15 @@ internal class SearchPinSpring {
  * Two-pass priority symbol placement and 3-tier pixel hit-testing with zero per-frame allocations:
  * 1. Icons pass (`selected` first, then `0, 1, 2, …`): suppresses stacked overlapping discs while
  *    preventing wide labels from hiding nearby search results' discs.
- * 2. Labels pass (`selected` first, then proper names, then generic captions, each in list order):
- *    `selected` keeps its label on top; unselected labels drop when they would collide with any placed
- *    disc or earlier label. Generic captions ("Toilettes") that only repeat an identical icon are
- *    skipped once more than [SearchPinsMetrics.GENERIC_LABEL_MAX_SAME_ICON] such pins are in view.
- *    Every label must fit whole inside the visible rect (viewport minus sheet insets): it flips above
- *    the disc at a bottom edge, proper names slide sideways at a side edge, and the rest are dropped.
+ * 2. Labels pass (`selected` first, then real proper names, then generated operator captions, then
+ *    generic captions, each in list order): `selected` keeps its label on top and prefers a side
+ *    clear of edges, credits and neighbour discs; unselected labels drop when they would collide with
+ *    any placed disc, earlier label, or the lower-start credits chip. Generic captions ("Toilettes")
+ *    that only repeat an identical icon are skipped once more than
+ *    [SearchPinsMetrics.GENERIC_LABEL_MAX_SAME_ICON] such pins are in view.
+ *    Every label must fit whole inside the visible rect (viewport minus sheet insets) and stay clear
+ *    of the lower-start credits chip: it flips above the disc at a bottom edge/sheet/credits chip,
+ *    non-generic labels slide sideways at a side edge, and the rest are dropped (discs stay tappable).
  * 3. Back-to-front draw order (`drawOrder`): later items first, earlier items above them, `selected` last.
  */
 internal class SearchPinsPlacement {
@@ -587,12 +705,20 @@ internal class SearchPinsPlacement {
     private var labelBoxCount: Int = 0
     private var allowLabel = BooleanArray(0)
     private var generic: BooleanArray? = null
+    private var labelTier: ByteArray? = null
 
     // Visible map rect labels must fit inside (viewport minus sheet/padding insets and edge margin).
     private var safeL = Float.NEGATIVE_INFINITY
     private var safeT = Float.NEGATIVE_INFINITY
     private var safeR = Float.POSITIVE_INFINITY
     private var safeB = Float.POSITIVE_INFINITY
+
+    // Lower-start attribution/credits exclusion box inside the visible map rect (allocation-free).
+    private var hasExcl = false
+    private var exclL = 0f
+    private var exclT = 0f
+    private var exclR = 0f
+    private var exclB = 0f
 
     fun ensure(n: Int) {
         if (x.size >= n) return
@@ -643,6 +769,10 @@ internal class SearchPinsPlacement {
         insetTop: Float = 0f,
         insetRight: Float = 0f,
         insetBottom: Float = 0f,
+        labelTier: ByteArray? = null,
+        avoidCredits: Boolean = true,
+        twoLineCredits: Boolean = false,
+        rtl: Boolean = false,
     ) {
         ensure(n)
         count = n
@@ -651,6 +781,7 @@ internal class SearchPinsPlacement {
         this.labelW = labelW
         this.labelH = labelH
         this.generic = generic
+        this.labelTier = labelTier
         placedIconCount = 0
         labelBoxCount = 0
         drawCount = 0
@@ -667,21 +798,45 @@ internal class SearchPinsPlacement {
         val baseCollPx = SearchPinsMetrics.ICON_COLLISION_HALF_DP * density
         val selCollPx = SearchPinsMetrics.SELECTED_COLLISION_HALF_DP * density
         val marginTopPx = SearchPinsMetrics.TITLE_MARGIN_TOP_DP * density
-        val labelPadPx = SearchPinsMetrics.LABEL_PAD_DP * density
         val margin = SearchPinsMetrics.VIEWPORT_MARGIN_PX
         val hasViewport = width > 0 && height > 0
         val centerFocusY = if (focusY.isFinite()) focusY else height * 0.5f
         if (hasViewport) {
             val edge = SearchPinsMetrics.LABEL_EDGE_DP * density
-            safeL = safeInset(insetLeft, width) + edge
-            safeR = width - safeInset(insetRight, width) - edge
-            safeT = safeInset(insetTop, height) + edge
-            safeB = height - safeInset(insetBottom, height) - edge
+            val rawL = clampInset(insetLeft, width)
+            val rawR = clampInset(insetRight, width)
+            val rawT = clampInset(insetTop, height)
+            val rawB = clampInset(insetBottom, height)
+            safeL = rawL + edge
+            safeR = width - rawR - edge
+            safeT = rawT + edge
+            safeB = height - rawB - edge
+            if (avoidCredits && safeR > safeL && safeB > safeT) {
+                val creditsW = min((safeR - safeL) * 0.72f, SearchPinsMetrics.CREDITS_WIDTH_DP * density)
+                val creditsH = (if (twoLineCredits) {
+                    SearchPinsMetrics.CREDITS_HEIGHT_2LINE_DP
+                } else {
+                    SearchPinsMetrics.CREDITS_HEIGHT_DP
+                }) * density
+                exclB = height - rawB
+                exclT = exclB - creditsH
+                if (rtl) {
+                    exclR = width - rawR
+                    exclL = exclR - creditsW
+                } else {
+                    exclL = rawL
+                    exclR = rawL + creditsW
+                }
+                hasExcl = creditsW > 0f && creditsH > 0f
+            } else {
+                hasExcl = false
+            }
         } else {
             safeL = Float.NEGATIVE_INFINITY
             safeT = Float.NEGATIVE_INFINITY
             safeR = Float.POSITIVE_INFINITY
             safeB = Float.POSITIVE_INFINITY
+            hasExcl = false
         }
 
         // Pass 1: Place icons in priority order (selected first, then earlier items).
@@ -714,10 +869,11 @@ internal class SearchPinsPlacement {
 
         // Generic captions repeat an identical icon: only keep them while that icon is sparse in view.
         val gen = generic
-        if (gen != null && groups != null && gen.size >= n && groups.size >= n) {
+        val tiers = labelTier
+        if (groups != null && groups.size >= n && (tiers != null || gen != null)) {
             for (p in 0 until placedIconCount) {
                 val i = placedIcons[p]
-                if (!gen[i] || i == sel) continue
+                if (i == sel || tierOf(i, tiers, gen) != SearchPinLabelTier.GENERIC) continue
                 var sameIcon = 0
                 for (q in 0 until placedIconCount) {
                     val j = placedIcons[q]
@@ -727,24 +883,25 @@ internal class SearchPinsPlacement {
             }
         }
 
-        // Pass 2: Place single-line titles among placed icons. Priority: selected, then proper names in
-        // list order, then the generic captions that survived the sparse-icon rule.
-        for (sweep in 0..2) {
+        // Pass 2: Place single-line titles among placed icons. Priority: selected, then real proper names,
+        // then generated operator captions, then generic captions that survived the sparse-icon rule.
+        for (sweep in 0..3) {
             for (p in 0 until placedIconCount) {
                 val i = placedIcons[p]
                 val isSel = i == sel
-                val isGeneric = !isSel && gen != null && i < gen.size && gen[i]
+                val tier = tierOf(i, tiers, gen)
                 when (sweep) {
                     0 -> if (!isSel) continue
-                    1 -> if (isSel || isGeneric) continue
-                    else -> if (!isGeneric) continue
+                    1 -> if (isSel || tier != SearchPinLabelTier.REAL) continue
+                    2 -> if (isSel || tier != SearchPinLabelTier.OPERATOR) continue
+                    else -> if (isSel || tier != SearchPinLabelTier.GENERIC) continue
                 }
-                if (isGeneric && !allowLabel[i]) continue
+                if (!isSel && tier == SearchPinLabelTier.GENERIC && !allowLabel[i]) continue
                 val k = perspective[i]
                 val w = labelW[i] * k
                 val h = labelH[i] * k
                 if (w <= 0f || h <= 0f) continue
-                placeLabel(i, isSel, mayShift = !isGeneric, w = w, h = h, k = k, density = density)
+                placeLabel(i, isSel, mayShift = tier != SearchPinLabelTier.GENERIC, w = w, h = h, k = k, density = density)
             }
         }
 
@@ -772,8 +929,17 @@ internal class SearchPinsPlacement {
         }
     }
 
-    private fun safeInset(value: Float, extent: Int): Float =
-        if (!value.isFinite() || value <= 0f) 0f else min(value, extent * 0.4f)
+    private fun clampInset(value: Float, extent: Int): Float =
+        if (!value.isFinite() || value <= 0f) 0f else min(value, extent.toFloat())
+
+    private fun tierOf(i: Int, tiers: ByteArray?, gen: BooleanArray?): Byte = when {
+        tiers != null && i < tiers.size -> tiers[i]
+        gen != null && i < gen.size && gen[i] -> SearchPinLabelTier.GENERIC
+        else -> SearchPinLabelTier.REAL
+    }
+
+    private fun overlapsExclusion(tl: Float, tt: Float, tr: Float, tb: Float): Boolean =
+        hasExcl && tl < exclR && tr > exclL && tt < exclB && tb > exclT
 
     private fun discInViewport(i: Int, width: Int, height: Int, hasViewport: Boolean): Boolean {
         if (!hasViewport) return true
@@ -782,11 +948,13 @@ internal class SearchPinsPlacement {
     }
 
     /**
-     * Places pin [i]'s label whole inside the safe rect so no edge or sheet ever splits it:
-     * - Below the disc when that fits; above it when only the bottom edge/sheet is in the way.
-     * - Proper names ([mayShift]) may slide sideways while the disc stays under the label; generic
-     *   captions and any label that would detach from its disc are dropped instead.
-     * - The selected label is never dropped: it clamps to the safe rect and ignores collisions.
+     * Places pin [i]'s label whole inside the safe rect and clear of the lower-start credits chip:
+     * - Below the disc when that fits clear of edges and credits; above it when the bottom edge,
+     *   sheet or credits chip is in the way.
+     * - Non-generic labels ([mayShift]) may slide sideways while the disc stays under the label;
+     *   generic captions and any label that would detach from its disc are dropped instead.
+     * - The selected label is never dropped: it prefers a side clear of edges, credits and neighbour
+     *   discs, and falls back smoothly when tight.
      */
     private fun placeLabel(i: Int, isSel: Boolean, mayShift: Boolean, w: Float, h: Float, k: Float, density: Float) {
         val sx = x[i]
@@ -797,33 +965,53 @@ internal class SearchPinsPlacement {
         val gap = SearchPinsMetrics.TITLE_MARGIN_TOP_DP * density * k
 
         var dx = 0f
-        val left = sx - half
-        val right = sx + half
-        if (left < safeL) dx = safeL - left else if (right > safeR) dx = safeR - right
-        if (dx != 0f) {
-            if (safeR - safeL < w) {
-                if (!isSel) return
-                dx = (safeL + safeR) * 0.5f - sx
-            } else if (isSel) {
-                dx = dx.coerceIn(-(half + vr), half + vr)
-            } else if (!mayShift || abs(dx) > half - SearchPinsMetrics.LABEL_ANCHOR_DP * density * k) {
-                return
+        if (safeR <= safeL) {
+            if (!isSel) return
+        } else {
+            val left = sx - half
+            val right = sx + half
+            if (left < safeL) dx = safeL - left else if (right > safeR) dx = safeR - right
+            if (dx != 0f) {
+                if (safeR - safeL < w) {
+                    if (!isSel) return
+                    dx = ((safeL + safeR) * 0.5f - sx).coerceIn(-(half + vr), half + vr)
+                } else if (isSel) {
+                    dx = dx.coerceIn(-(half + vr), half + vr)
+                } else if (!mayShift || abs(dx) > half - SearchPinsMetrics.LABEL_ANCHOR_DP * density * k) {
+                    return
+                }
             }
-        }
-
-        val belowTop = sy + vr + gap
-        val aboveTop = sy - vr - gap - h
-        val top = when {
-            belowTop >= safeT && belowTop + h <= safeB -> belowTop
-            aboveTop >= safeT && aboveTop + h <= safeB -> aboveTop
-            isSel -> belowTop
-            else -> return
         }
 
         val cx = sx + dx
         val tl = cx - half - pad
-        val tt = top - pad
         val tr = cx + half + pad
+        val belowTop = sy + vr + gap
+        val aboveTop = sy - vr - gap - h
+        val belowFits = belowTop >= safeT && belowTop + h <= safeB
+        val aboveFits = aboveTop >= safeT && aboveTop + h <= safeB
+        val belowClear = belowFits && !overlapsExclusion(tl, belowTop - pad, tr, belowTop + h + pad)
+        val aboveClear = aboveFits && !overlapsExclusion(tl, aboveTop - pad, tr, aboveTop + h + pad)
+
+        val top = if (isSel) {
+            when {
+                belowClear && !labelCollidesWithOtherDiscs(i, tl, belowTop - pad, tr, belowTop + h + pad) -> belowTop
+                aboveClear && !labelCollidesWithOtherDiscs(i, tl, aboveTop - pad, tr, aboveTop + h + pad) -> aboveTop
+                belowClear -> belowTop
+                aboveClear -> aboveTop
+                belowFits -> belowTop
+                aboveFits -> aboveTop
+                else -> belowTop
+            }
+        } else {
+            when {
+                belowClear -> belowTop
+                aboveClear -> aboveTop
+                else -> return
+            }
+        }
+
+        val tt = top - pad
         val tb = top + h + pad
         if (!isSel && (labelCollidesWithOtherDiscs(i, tl, tt, tr, tb) || collidesWithPlacedLabels(tl, tt, tr, tb))) return
         labeled[i] = true

@@ -211,6 +211,12 @@ internal class MapSurface(
         }
         communityLayer.dark = data.theme == BaseMap.NIGHT
         if (data.searchPins) {
+            // A sheet can move while the camera stays put. Keep label placement
+            // tied to the actual controls, independently of MapLibre's last fit.
+            searchLayer.setSafeInsets(
+                top = data.topInset.value * dp, bottom = data.bottomInset.value * dp,
+                showCredits = data.showAttribution, twoLineCredits = data.hiking,
+            )
             searchLayer.reducedMotion = data.reducedMotion
             if (returning || searchQuery !== data.places || searchSelection != data.selectedPlace ||
                 searchLanguage != data.language || searchLayer.dark != data.dark || searchLayer.satellite != data.satellite) {

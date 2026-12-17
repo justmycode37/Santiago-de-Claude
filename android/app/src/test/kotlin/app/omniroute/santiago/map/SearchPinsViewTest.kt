@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.MotionEvent
+import android.view.View
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.community.PlaceCatalog
 import app.omniroute.santiago.kante.coord
@@ -281,8 +282,12 @@ class SearchPinsRulesTest {
         selectedIndex: Int = -1,
         labelW: FloatArray,
         generic: BooleanArray? = null,
+        labelTier: ByteArray? = null,
         groups: IntArray? = null,
         insetBottom: Float = 0f,
+        avoidCredits: Boolean = true,
+        twoLineCredits: Boolean = false,
+        rtl: Boolean = false,
         width: Int = 1000,
         height: Int = 1000,
     ): SearchPinsPlacement {
@@ -302,6 +307,10 @@ class SearchPinsRulesTest {
                 groups = groups,
                 generic = generic,
                 insetBottom = insetBottom,
+                labelTier = labelTier,
+                avoidCredits = avoidCredits,
+                twoLineCredits = twoLineCredits,
+                rtl = rtl,
             )
         }
     }
@@ -418,6 +427,167 @@ class SearchPinsRulesTest {
     }
 
     @Test
+    fun captionsUseOperatorOnlyForGeneratedCategoryOperatorFormsAndPreserveActualNames() {
+        fun poi(name: String, category: String = "", icon: String = "", detail: String = "") = Place.newBuilder()
+            .setId("poi:op").setName(name).setCategory(category).setIcon(icon).setDetail(detail)
+            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+
+        val santaLucia = poi("Toilets (Ristorante Santa Lucia)", category = "Toilets", icon = "toilets")
+        assertEquals("Toilettes (Ristorante Santa Lucia)", searchPinTitle(santaLucia, "fr"))
+        assertEquals("Ristorante Santa Lucia", searchPinCaption(santaLucia, "fr"))
+        assertEquals("Ristorante Santa Lucia", searchPinCaption(santaLucia, "de-CH"))
+        assertEquals("Ristorante Santa Lucia", searchPinCaption(santaLucia, "it"))
+        assertEquals("Ristorante Santa Lucia", searchPinCaption(santaLucia, "en"))
+        assertEquals(SearchPinLabelTier.OPERATOR, searchPinLabelTier(santaLucia))
+        assertEquals("Toilets (Ristorante Santa Lucia)", santaLucia.name)
+
+        val localizedInput = poi("Toilettes (Stadt Bern)", category = "Toilets", icon = "toilets")
+        assertEquals("Stadt Bern", searchPinCaption(localizedInput, "fr"))
+        assertEquals(SearchPinLabelTier.OPERATOR, searchPinLabelTier(localizedInput))
+
+        val iconOnly = poi("Toilets (Confiserie Tschirren)", icon = "toilets")
+        assertEquals("Confiserie Tschirren", searchPinCaption(iconOnly, "fr"))
+
+        val nestedParens = poi("Toilets (BLS AG (bls))", category = "Toilets")
+        assertEquals("BLS AG (bls)", searchPinCaption(nestedParens, "fr"))
+
+        val atm = poi("Cash machine (UBS)", category = "Cash machine", icon = "atm")
+        assertEquals("Bancomat (UBS)", searchPinTitle(atm, "fr"))
+        assertEquals("UBS", searchPinCaption(atm, "fr"))
+        assertEquals(SearchPinLabelTier.OPERATOR, searchPinLabelTier(atm))
+
+        // Actual proper names (with or without parentheses), stations, and exact parenthesized kinds stay intact.
+        val realVenue = poi("Ristorante Santa Lucia (Bärenplatz)", category = "Restaurant", icon = "restaurant")
+        assertEquals("Ristorante Santa Lucia (Bärenplatz)", searchPinCaption(realVenue, "fr"))
+        assertEquals(SearchPinLabelTier.REAL, searchPinLabelTier(realVenue))
+
+        val coop = poi("Coop (Bahnhof)", category = "Supermarket", icon = "shop")
+        assertEquals("Coop (Bahnhof)", searchPinCaption(coop, "fr"))
+        assertEquals(SearchPinLabelTier.REAL, searchPinLabelTier(coop))
+
+        val namedRestaurant = poi("Restaurant Löwen (Garten)", category = "Restaurant", icon = "restaurant")
+        assertEquals("Restaurant Löwen (Garten)", searchPinCaption(namedRestaurant, "fr"))
+        assertEquals(SearchPinLabelTier.REAL, searchPinLabelTier(namedRestaurant))
+
+        val doubleGroup = poi("Toilets (A) (B)", category = "Toilets")
+        assertEquals("Toilettes (A) (B)", searchPinCaption(doubleGroup, "fr"))
+        assertEquals(SearchPinLabelTier.REAL, searchPinLabelTier(doubleGroup))
+
+        val trailingText = poi("Toilets (Stadt Bern) Ost", category = "Toilets")
+        assertEquals("Toilets (Stadt Bern) Ost", searchPinCaption(trailingText, "fr"))
+
+        val emptyOp = poi("Toilets ()", category = "Toilets")
+        assertEquals("Toilettes ()", searchPinCaption(emptyOp, "fr"))
+
+        val exactAed = poi("Defibrillator (AED)", category = "Defibrillator (AED)")
+        assertEquals("Défibrillateur (DEA)", searchPinCaption(exactAed, "fr"))
+
+        val exactAtm = poi("Cash machine (ATM)", category = "Cash machine")
+        assertEquals("Bancomat", searchPinCaption(exactAtm, "fr"))
+
+        val bareToilet = poi("Toilets", category = "Toilets", icon = "toilets")
+        assertEquals("Toilettes", searchPinCaption(bareToilet, "fr"))
+        assertEquals(SearchPinLabelTier.GENERIC, searchPinLabelTier(bareToilet))
+
+        val station = Place.newBuilder().setId("st:1").setName("Bern (Marzilibahn)")
+            .setCategory("Station").setKind(PlaceKind.PLACE_KIND_STATION)
+            .setPos(coord(46.95, 7.44)).build()
+        assertEquals("Bern (Marzilibahn)", searchPinCaption(station, "fr"))
+        assertEquals(SearchPinLabelTier.REAL, searchPinLabelTier(station))
+    }
+
+    @Test
+    fun labelPriorityFavorsSelectedThenRealNamesThenOperatorThenGeneric() {
+        val w = floatArrayOf(100f, 100f)
+        // Real name (index 1) wins label space over earlier generated operator caption (index 0); both stay tappable.
+        val realOverOp = placeWith(
+            500f, 400f, 530f, 400f,
+            labelW = w,
+            labelTier = byteArrayOf(SearchPinLabelTier.OPERATOR, SearchPinLabelTier.REAL),
+            groups = intArrayOf(0, 0),
+        )
+        assertTrue(realOverOp.visible[0] && realOverOp.visible[1])
+        assertFalse(realOverOp.labeled[0])
+        assertTrue(realOverOp.labeled[1])
+        assertEquals(0, realOverOp.hit(500f, 400f, 0f))
+        assertEquals(1, realOverOp.hit(530f, 400f, 0f))
+
+        // Operator caption (index 1) wins over earlier bare generic caption (index 0).
+        val opOverGeneric = placeWith(
+            500f, 400f, 530f, 400f,
+            labelW = w,
+            labelTier = byteArrayOf(SearchPinLabelTier.GENERIC, SearchPinLabelTier.OPERATOR),
+            groups = intArrayOf(0, 0),
+        )
+        assertFalse(opOverGeneric.labeled[0])
+        assertTrue(opOverGeneric.labeled[1])
+
+        // Selected operator pin beats an adjacent real name.
+        val selOverReal = placeWith(
+            500f, 400f, 530f, 400f,
+            selectedIndex = 0,
+            labelW = w,
+            labelTier = byteArrayOf(SearchPinLabelTier.OPERATOR, SearchPinLabelTier.REAL),
+            groups = intArrayOf(0, 0),
+        )
+        assertTrue(selOverReal.labeled[0])
+        assertFalse(selOverReal.labeled[1])
+
+        // Selected pin whose below label would cover a neighbour disc flips cleanly above instead.
+        val selFlips = placeWith(
+            500f, 300f, 500f, 332f,
+            selectedIndex = 0,
+            labelW = floatArrayOf(110f, 90f),
+        )
+        assertTrue(selFlips.labeled[0])
+        assertEquals(266.5f, selFlips.labelTop[0], 1e-3f)
+        assertTrue(selFlips.labeled[1])
+    }
+
+    @Test
+    fun labelsAvoidLowerStartCreditsChipAndTallSheetInsetsWithoutLosingTaps() {
+        val w = floatArrayOf(100f)
+        // Half-height sheet (50% of viewport) must not be capped at 40%: label flips above the disc.
+        val halfSheet = placeWith(500f, 480f, labelW = w, insetBottom = 500f)
+        assertTrue(halfSheet.labeled[0])
+        assertEquals(450f, halfSheet.labelTop[0], 1e-3f)
+
+        // Lower-left pin above a 200px sheet would collide with the 40dp credits chip -> flips above.
+        val overCredits = placeWith(120f, 750f, labelW = w, insetBottom = 200f)
+        assertTrue(overCredits.labeled[0])
+        assertEquals(720f, overCredits.labelTop[0], 1e-3f)
+        assertEquals(0, overCredits.hit(120f, 750f, 0f))
+        assertEquals(0, overCredits.hit(120f, 727f, 0f))
+
+        // Lower-right pin at the same y is clear of the lower-left credits chip and stays below.
+        val clearRight = placeWith(850f, 750f, labelW = w, insetBottom = 200f)
+        assertTrue(clearRight.labeled[0])
+        assertEquals(766f, clearRight.labelTop[0], 1e-3f)
+
+        // RTL mirrors the credits chip to the lower-right corner.
+        val rtl = placeWith(880f, 750f, 120f, 750f, labelW = floatArrayOf(100f, 100f), insetBottom = 200f, rtl = true)
+        assertEquals(720f, rtl.labelTop[0], 1e-3f)
+        assertEquals(766f, rtl.labelTop[1], 1e-3f)
+
+        // Two-line hiking credits reserves 44dp instead of 40dp.
+        val oneLine = placeWith(120f, 726f, labelW = w, insetBottom = 200f, twoLineCredits = false)
+        assertEquals(742f, oneLine.labelTop[0], 1e-3f)
+        val twoLine = placeWith(120f, 726f, labelW = w, insetBottom = 200f, twoLineCredits = true)
+        assertEquals(696f, twoLine.labelTop[0], 1e-3f)
+
+        // Pin seated inside the credits band: unselected label drops, disc remains visible & tappable.
+        val insideBand = placeWith(120f, 785f, labelW = w, insetBottom = 200f)
+        assertTrue(insideBand.visible[0])
+        assertFalse(insideBand.labeled[0])
+        assertEquals(0, insideBand.hit(120f, 785f, 0f))
+
+        // Selected pin inside the credits band stays visible and flips above the sheet rather than behind it.
+        val selInsideBand = placeWith(120f, 785f, selectedIndex = 0, labelW = w, insetBottom = 200f)
+        assertTrue(selInsideBand.labeled[0])
+        assertEquals(751.5f, selInsideBand.labelTop[0], 1e-3f)
+    }
+
+    @Test
     fun entryCapAndBoundedCacheEnforceLimitsWhilePreservingSelection() {
         val many = (0 until 150).map { i ->
             Place.newBuilder().setId("poi:$i").setName("Place $i")
@@ -497,11 +667,13 @@ class SearchPinsViewTest {
     fun publicApiSignaturesMatchContract() {
         val standalone = SearchPinsView(context, scope)
         val setFn: (List<Place>, Place?, String, Boolean, Boolean) -> Unit = standalone::setPlaces
+        val insetsFn: (Float, Float, Float, Float, Boolean, Boolean) -> Unit = standalone::setSafeInsets
         val camFn: (MapLibreMap) -> Unit = standalone::onCamera
         val hitFn: (Float, Float, Float) -> Place? = standalone::hit
         val relFn: () -> Unit = standalone::release
         val memFn: () -> Unit = standalone::onLowMemory
         assertNotNull(setFn)
+        assertNotNull(insetsFn)
         assertNotNull(camFn)
         assertNotNull(hitFn)
         assertNotNull(relFn)
@@ -621,5 +793,40 @@ class SearchPinsViewTest {
         assertEquals(0, view.visibleCount)
         assertEquals(0, view.spriteCount)
         assertNull(view.hit(500f, 500f, 16f * dp))
+    }
+
+    @Test
+    fun rendersOperatorCaptionsAvoidsCreditsWithHostInsetsAndRetainsIdentityAndAccessibility() {
+        val hotelWc = poi("hotel", 120f * dp, 470f, name = "Toilets (Hotel-Restaurant Kreuz)")
+        val santaLucia = poi("santa", 640f, 340f, name = "Toilets (Ristorante Santa Lucia)")
+        val hygiene = poi("hyg", 400f, 280f, name = "Hygienecenter")
+        val coop = poi("coop", 760f, 280f, name = "Coop (Bahnhof)", category = "Supermarket", icon = "shop")
+
+        view.setSafeInsets(bottom = 480f)
+        view.onCamera(15.5, 0.0, 260f, flat)
+        view.setPlaces(listOf(hotelWc, santaLucia, hygiene, coop), null, "fr", dark = true, satellite = false)
+        queue.drain()
+
+        assertEquals("Hotel-Restaurant Kreuz", view.renderedTitleOf(hotelWc))
+        assertEquals("Ristorante Santa Lucia", view.renderedTitleOf(santaLucia))
+        assertEquals("Hygienecenter", view.renderedTitleOf(hygiene))
+        assertEquals("Coop (Bahnhof)", view.renderedTitleOf(coop))
+        assertEquals("Toilets (Hotel-Restaurant Kreuz)", hotelWc.name)
+        assertEquals("Toilets (Ristorante Santa Lucia)", santaLucia.name)
+
+        // Lower-left pin flips above its disc to clear the credits chip above the 480px sheet.
+        assertTrue(view.isLabeled(hotelWc))
+        val flippedTop = view.labelTopOf(hotelWc)
+        assertTrue(flippedTop < 470f)
+
+        // Both disc and flipped caption hit the original unmutated Place instance.
+        assertSame(hotelWc, view.hit(120f * dp, 470f, 0f))
+        assertSame(hotelWc, view.hit(120f * dp, flippedTop + 4f * dp, 0f))
+        assertSame(santaLucia, view.hit(640f, 340f, 0f))
+
+        // Accessibility contract on the canvas view remains intact.
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, view.importantForAccessibility)
+        assertFalse(view.isClickable)
+        assertFalse(view.isFocusable)
     }
 }

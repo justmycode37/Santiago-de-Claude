@@ -202,7 +202,7 @@ fun SantiagoMap(
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
         onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay, hikePins,
         state.popup, foreground, communityPins, app.omniroute.santiago.ui.currentTranslationSnapshot().language,
-        onBaseStop, follow, onFollowVehicle, reducedMotion, followText, searchPins,
+        onBaseStop, follow, onFollowVehicle, reducedMotion, followText, searchPins, showAttribution,
     )
     Box(modifier) {
         key(state) {
@@ -354,6 +354,7 @@ internal class MapFrame(
     val reducedMotion: Boolean = false,
     val followText: FollowMarkerText = FollowMarkerText(),
     val searchPins: Boolean = false,
+    val showAttribution: Boolean = true,
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL
