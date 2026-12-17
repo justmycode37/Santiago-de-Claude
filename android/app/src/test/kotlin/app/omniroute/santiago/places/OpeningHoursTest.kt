@@ -73,4 +73,25 @@ class OpeningHoursTest {
         val s = openState("Mo-Su 08:00-18:00", at(16, 19))!!
         assertEquals("Zu · Öffnet morgen 08:00", s.format { mapOf("Closed" to "Zu", "Opens" to "Öffnet", "tomorrow" to "morgen")[it] ?: it })
     }
+
+    @Test fun always247DetectionAndCachedRepeatedEvaluations() {
+        assertTrue(isAlwaysOpen247("24/7"))
+        assertTrue(isAlwaysOpen247(" 24/7 "))
+        assertFalse(isAlwaysOpen247("Mo-Su 00:00-24:00"))
+        assertFalse(isAlwaysOpen247(""))
+        assertFalse(isAlwaysOpen247(null))
+
+        val spec = "Mo-Fr 08:00-12:00,13:30-18:30; Sa 09:00-16:00; Su,PH off"
+        val moment = at(16, 10)
+        val firstState = openState(spec, moment)
+        val firstLines = weekLines(spec)
+        // Warm cache, then measure 200 evaluations to verify sub-millisecond hot path.
+        val startNs = System.nanoTime()
+        repeat(200) {
+            assertEquals(firstState, openState(spec, moment))
+            assertEquals(firstLines, weekLines(spec))
+        }
+        val avgMs = (System.nanoTime() - startNs) / 1e6 / 200.0
+        assertTrue("Cached opening-hours evaluation too slow: ${avgMs} ms", avgMs < 1.0)
+    }
 }

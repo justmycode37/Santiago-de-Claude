@@ -30,6 +30,9 @@ internal class CommunityEngine(
 
     fun now(): Long = clock()
 
+    /** The events if they were read already; never reads the file and never waits (a screen's first frame may call it). */
+    fun cachedEvents(): List<CommunityEvent>? = loaded
+
     fun visibleEvents(filters: EventFilters = settings.filters()): List<CommunityEvent> =
         EventRules.visible(allEvents(), filters, clock())
 

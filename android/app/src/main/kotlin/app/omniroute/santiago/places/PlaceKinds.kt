@@ -75,7 +75,56 @@ private val KINDS: Map<String, Triple<String, String, String>> = mapOf(
     "Florist" to Triple("Blumenladen", "Fleuriste", "Fiorista"),
     "Butcher" to Triple("Metzgerei", "Boucherie", "Macelleria"),
     "Toilets" to Triple("Toiletten", "Toilettes", "Servizi igienici"),
+    "Public toilet" to Triple("Öffentliche Toilette", "Toilettes publiques", "Bagno pubblico"),
+    "Public toilet (Nette Toilette)" to Triple("Öffentliche Toilette (Nette Toilette)", "Toilettes publiques (Nette Toilette)", "Bagno pubblico (Nette Toilette)"),
+    "Customer toilet" to Triple("Kundentoilette", "Toilettes clients", "Bagno per clienti"),
     "Drinking water" to Triple("Trinkwasser", "Eau potable", "Acqua potabile"),
+    "Water point" to Triple("Wasserstelle", "Point d'eau", "Punto d'acqua"),
+    "Shower" to Triple("Dusche", "Douche", "Doccia"),
+    "Defibrillator (AED)" to Triple("Defibrillator (AED)", "Défibrillateur (DEA)", "Defibrillatore (DAE)"),
+    "Emergency phone" to Triple("Notrufsäule", "Borne d'appel d'urgence", "Telefono d'emergenza"),
+    "Blood donation" to Triple("Blutspende", "Don du sang", "Donazione di sangue"),
+    "Free Wi-Fi" to Triple("Gratis-WLAN", "Wi-Fi gratuit", "Wi-Fi gratuito"),
+    "Community centre" to Triple("Gemeinschaftszentrum", "Centre communautaire", "Centro comunitario"),
+    "Social services" to Triple("Sozialdienst", "Services sociaux", "Servizi sociali"),
+    "Social centre" to Triple("Sozialzentrum", "Centre social", "Centro sociale"),
+    "Job centre" to Triple("RAV / Arbeitsvermittlung", "Office régional de placement", "Ufficio regionale di collocamento"),
+    "Post box" to Triple("Briefkasten", "Boîte aux lettres", "Buca delle lettere"),
+    "Public bookcase" to Triple("Bücherschrank", "Boîte à livres", "Libreria pubblica"),
+    "Phone charging" to Triple("Handyladestation", "Recharge de téléphone", "Ricarica telefono"),
+    "Public phone" to Triple("Telefonkabine", "Cabine téléphonique", "Telefono pubblico"),
+    "Lockers" to Triple("Schliessfächer", "Casiers", "Armadietti"),
+    "Food sharing" to Triple("Foodsharing", "Partage alimentaire", "Condivisione alimentare"),
+    "Bench" to Triple("Sitzbank", "Banc", "Panchina"),
+    "Shelter" to Triple("Unterstand", "Abri", "Riparo"),
+    "Waiting room" to Triple("Warteraum", "Salle d'attente", "Sala d'attesa"),
+    "Cash machine (ATM)" to Triple("Bancomat", "Bancomat", "Bancomat"),
+    "Currency exchange" to Triple("Wechselstube", "Bureau de change", "Cambio valuta"),
+    "Money transfer" to Triple("Geldtransfer", "Transfert d'argent", "Trasferimento di denaro"),
+    "Grocery" to Triple("Lebensmittelladen", "Épicerie", "Alimentari"),
+    "Baby changing" to Triple("Wickeltisch", "Table à langer", "Fasciatoio"),
+    "Daycare" to Triple("Kita", "Crèche", "Asilo nido"),
+    "Bike parking" to Triple("Veloparkplatz", "Parking vélos", "Parcheggio bici"),
+    "Bike share (Velospot)" to Triple("Veloverleih (Velospot)", "Vélos en libre-service (Velospot)", "Bike sharing (Velospot)"),
+    "Bike station" to Triple("Velostation", "Vélostation", "Velostazione"),
+    "Bike repair station" to Triple("Veloreparaturstation", "Station de réparation vélos", "Stazione riparazione bici"),
+    "Bike pump" to Triple("Velopumpe", "Pompe à vélo", "Pompa per bici"),
+    "Parking" to Triple("Parkplatz", "Parking", "Parcheggio"),
+    "EV charging" to Triple("E-Ladestation", "Borne de recharge", "Ricarica elettrica"),
+    "Ticket machine" to Triple("Billettautomat", "Distributeur de billets", "Distributore biglietti"),
+    "Ticket validator" to Triple("Entwerter", "Composteur", "Obliteratrice"),
+    "Bus or tram stop" to Triple("Bus- oder Tramhaltestelle", "Arrêt de bus ou de tram", "Fermata bus o tram"),
+    "Railway station" to Triple("Bahnhof", "Gare", "Stazione ferroviaria"),
+    "Recycling" to Triple("Recycling", "Recyclage", "Riciclaggio"),
+    "Recycling centre" to Triple("Entsorgungshof", "Déchèterie", "Centro di raccolta"),
+    "Disabled parking" to Triple("Behindertenparkplatz", "Place handicapé", "Parcheggio disabili"),
+    "Disability services" to Triple("Behindertenberatung", "Services handicap", "Servizi disabilità"),
+    "Tactile paving" to Triple("Taktile Leitlinien", "Bandes podotactiles", "Percorso tattile"),
+    "Acoustic crossing signal" to Triple("Akustisches Lichtsignal", "Signal sonore", "Segnale acustico"),
+    "Sports facility" to Triple("Sportanlage", "Installation sportive", "Impianto sportivo"),
+    "Public art" to Triple("Kunst im öffentlichen Raum", "Art public", "Arte pubblica"),
+    "Sight" to Triple("Sehenswürdigkeit", "Site d'intérêt", "Attrazione"),
+    "Coworking space" to Triple("Coworking", "Espace de coworking", "Coworking"),
     "Police" to Triple("Polizei", "Police", "Polizia"),
     "Fire station" to Triple("Feuerwehr", "Caserne de pompiers", "Caserma dei pompieri"),
     "Town hall" to Triple("Gemeindehaus", "Hôtel de ville", "Municipio"),
@@ -156,6 +205,50 @@ private val STATION_MODES = mapOf(
     "Lift" to Triple("Lift", "Ascenseur", "Ascensore"),
     "Ferry" to Triple("Fähre", "Bac", "Traghetto"),
 )
+
+// Web map-place / toilet popup tags and row labels (src/app/map-places.ts openPlace), in de-CH, fr and it.
+private val PLACE_UI_WORDS = mapOf(
+    "Free" to Triple("Gratis", "Gratuit", "Gratuito"),
+    "Fee" to Triple("Gebühr", "Payant", "A pagamento"),
+    "Partly free" to Triple("Teilweise gratis", "Partiellement gratuit", "In parte gratuito"),
+    "Wheelchair accessible" to Triple("Rollstuhlgängig", "Accessible en fauteuil roulant", "Accessibile in sedia a rotelle"),
+    "Partly wheelchair accessible" to Triple("Teilweise rollstuhlgängig", "Partiellement accessible en fauteuil roulant", "Parzialmente accessibile in sedia a rotelle"),
+    "Not wheelchair accessible" to Triple("Nicht rollstuhlgängig", "Non accessible en fauteuil roulant", "Non accessibile in sedia a rotelle"),
+    "Wheelchair toilet" to Triple("Rollstuhl-WC", "Toilettes accessibles", "Bagno accessibile"),
+    "No wheelchair toilet" to Triple("Kein Rollstuhl-WC", "Pas de toilettes accessibles", "Nessun bagno accessibile"),
+    "Eurokey" to Triple("Eurokey", "Eurokey", "Eurokey"),
+    "Baby changing" to Triple("Wickeltisch", "Table à langer", "Fasciatoio"),
+    "Customers only" to Triple("Nur für Gäste", "Réservé aux clients", "Solo per clienti"),
+    "Private" to Triple("Privat", "Privé", "Privato"),
+    "Permit needed" to Triple("Bewilligung nötig", "Autorisation requise", "Permesso necessario"),
+    "Key needed" to Triple("Schlüssel nötig", "Clé nécessaire", "Chiave necessaria"),
+    "Open to the public" to Triple("Öffentlich zugänglich", "Ouvert au public", "Aperto al pubblico"),
+    "Wheelchair users only" to Triple("Nur für Rollstuhlfahrende", "Réservé aux fauteuils roulants", "Solo per persone in sedia a rotelle"),
+    "May be closed or locked" to Triple("Kann geschlossen sein", "Peut être fermé à clé", "Può essere chiuso"),
+    "Address" to Triple("Adresse", "Adresse", "Indirizzo"),
+    "Open" to Triple("Geöffnet", "Ouvert", "Aperto"),
+    "Day and night" to Triple("Tag und Nacht", "Jour et nuit", "Giorno e notte"),
+    "Opening hours" to Triple("Öffnungszeiten", "Horaires d’ouverture", "Orari di apertura"),
+    "Floor" to Triple("Stockwerk", "Étage", "Piano"),
+    "About" to Triple("Info", "À propos", "Informazioni"),
+    "Run by" to Triple("Betreiber", "Géré par", "Gestito da"),
+    "Phone" to Triple("Telefon", "Téléphone", "Telefono"),
+    "Website" to Triple("Website", "Site web", "Sito web"),
+    "Source" to Triple("Quelle", "Source", "Fonte"),
+    "for some of the toilets" to Triple("für einige Toiletten", "pour certaines toilettes", "per alcuni bagni"),
+)
+
+/** Localizes a known map-place popup label/tag in de, fr, it; returns null for English or unknown text. */
+internal fun localizedPlaceUi(text: String, language: String): String? {
+    val lang = language.lowercase(Locale.ROOT).substringBefore('-').substringBefore('_')
+    if (lang != "de" && lang != "fr" && lang != "it") return null
+    val entry = PLACE_UI_WORDS[text] ?: return null
+    return when (lang) {
+        "de" -> entry.first
+        "fr" -> entry.second
+        else -> entry.third
+    }
+}
 
 /** [kind] in [language] ("de", "fr", "it"; region suffixes allowed), or [kind] itself for English and anything unknown. */
 internal fun localizedPlaceKind(kind: String, language: String): String {

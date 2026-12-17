@@ -100,7 +100,10 @@ internal fun rememberPicture(path: String?, maxPx: Int): ImageBitmap? {
  * A round pin for a pin made by this package, drawn the way the web map draws its icons: the group's or kind's colour,
  * its glyph in ink on it, and a white ring. Null for any other place.
  */
-fun communityPinBitmap(place: Place, sizePx: Int): Bitmap? {
+internal fun pinColor(fill: Long, dark: Boolean) =
+    if (dark && fill == 0xFF344D77L) 0xFF4A6AA3L else fill
+
+fun communityPinBitmap(place: Place, sizePx: Int, dark: Boolean = false): Bitmap? {
     val style = communityPinStyle(place) ?: return null
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(bitmap)
@@ -108,7 +111,7 @@ fun communityPinBitmap(place: Place, sizePx: Int): Bitmap? {
     val half = sizePx / 2f
     paint.color = 0xFFFFFFFF.toInt()
     canvas.drawCircle(half, half, half, paint)
-    paint.color = style.fill.toInt()
+    paint.color = pinColor(style.fill, dark).toInt()
     canvas.drawCircle(half, half, half - sizePx * 0.06f, paint)
     val glyph = androidx.core.graphics.PathParser.createPathFromPathData(style.glyph)
     val side = sizePx * 0.56f
@@ -120,7 +123,7 @@ fun communityPinBitmap(place: Place, sizePx: Int): Bitmap? {
     glyph.transform(matrix)
     paint.style = Paint.Style.STROKE
     paint.color = style.ink.toInt()
-    paint.strokeWidth = 2f * scale
+    paint.strokeWidth = 2.2f * scale
     paint.strokeCap = Paint.Cap.ROUND
     paint.strokeJoin = Paint.Join.ROUND
     canvas.drawPath(glyph, paint)

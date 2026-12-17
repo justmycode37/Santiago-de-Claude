@@ -71,6 +71,13 @@ private val STARTS_WITH_DAY = Regex("^(?:$DAY_RE|PH)\\b")
 private val TIME = Regex("^(\\d{1,2}):(\\d{2})-(\\d{1,2}):(\\d{2})\\+?$")
 private val OFF = Regex("^(off|closed)$", RegexOption.IGNORE_CASE)
 private val HAS_TIMES = Regex("\\d|off|closed", RegexOption.IGNORE_CASE)
+private val WHITESPACE = Regex("\\s+")
+private val ALWAYS_247 = Hours(MutableList(7) { listOf(Span(0, DAY)) })
+private val UNREAD_SENTINEL = Hours(mutableListOf())
+private const val PARSED_CACHE_LIMIT = 64
+private val PARSED_CACHE = object : LinkedHashMap<String, Hours>(PARSED_CACHE_LIMIT + 1, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Hours>?) = size > PARSED_CACHE_LIMIT
+}
 
 private class Unread : Exception()
 
@@ -132,9 +139,12 @@ private fun splitRules(part: String): List<String> {
 }
 
 private fun parse(value: String?): Hours? {
-    val v = value.orEmpty().trim().replace(Regex("\\s+"), " ")
-    if (v.isEmpty()) return null
-    if (v == "24/7") return Hours(MutableList(7) { listOf(Span(0, DAY)) })
+    val trimmed = value?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    if (trimmed == "24/7") return ALWAYS_247
+    val v = if (trimmed.any { it == '\n' || it == '\r' || it == '\t' } || trimmed.contains("  ")) {
+        WHITESPACE.replace(trimmed, " ")
+    } else trimmed
     val hours = Hours(MutableList(7) { ArrayList() })
     var any = false
     for (part in v.split(';')) {
@@ -163,7 +173,18 @@ private fun parse(value: String?): Hours? {
     return if (any) hours else null
 }
 
-private fun parsed(value: String?): Hours? = try { parse(value) } catch (_: Unread) { null }
+private fun parsed(value: String?): Hours? {
+    val key = value?.trim().orEmpty()
+    if (key.isEmpty()) return null
+    if (key == "24/7") return ALWAYS_247
+    synchronized(PARSED_CACHE) { PARSED_CACHE[key] }?.let { return if (it === UNREAD_SENTINEL) null else it }
+    val result = try { parse(key) } catch (_: Unread) { null }
+    synchronized(PARSED_CACHE) { PARSED_CACHE[key] = result ?: UNREAD_SENTINEL }
+    return result
+}
+
+/** True when [value] is simply "24/7" (no clock subscription needed to know open state). */
+internal fun isAlwaysOpen247(value: String?): Boolean = value?.trim() == "24/7"
 
 /** Whether [value] is understood (the sheet then says open or closed and writes out the week). */
 internal fun readableHours(value: String?): Boolean = parsed(value) != null
@@ -182,7 +203,13 @@ private fun easter(y: Int): LocalDate {
 
 private val EVERYWHERE = setOf(101, 801, 1225)
 private val SOMEWHERE = setOf(102, 106, 301, 319, 501, 623, 629, 815, 922, 925, 1101, 1208, 1226, 1231)
-private val BY_EASTER = listOf(-2L, 0L, 1L, 49L, 50L, 60L)
+private val BY_EASTER = setOf(-2L, 0L, 1L, 49L, 50L, 60L)
+private val SEPTEMBER_FAST_OFFSETS = setOf(4, 14, 15)
+private val HOLIDAY_LINE_OFFSETS = listOf(
+    "Public holidays" to 0L,
+    "Day before a public holiday" to 1L,
+    "Day after a public holiday" to -1L,
+)
 
 /** Whether a day is a public holiday in every canton, in at least one, or in none. */
 internal fun publicHoliday(date: LocalDate): Holiday {
@@ -200,7 +227,7 @@ internal fun publicHoliday(date: LocalDate): Holiday {
     val maundy = e.monthValue == 4 && e.dayOfMonth - 3 == fahrt
     if (date.monthValue == 4 && date.dayOfMonth == (if (maundy) fahrt + 7 else fahrt)) return Holiday.SOME
     // Jeûne genevois, the federal fast and its Monday
-    if (date.monthValue == 9 && (date.dayOfMonth - firstSunday(9)) in listOf(4, 14, 15)) return Holiday.SOME
+    if (date.monthValue == 9 && (date.dayOfMonth - firstSunday(9)) in SEPTEMBER_FAST_OFFSETS) return Holiday.SOME
     return Holiday.NONE
 }
 
@@ -214,10 +241,15 @@ private fun spansOn(hours: Hours, date: LocalDate): List<Span>? {
         val kind = publicHoliday(date)
         if (kind != Holiday.NONE) return if (kind == Holiday.ALL && weekday !in hours.later) holiday else null
     }
-    for ((spans, offset) in listOf(hours.eve to 1L, hours.morrow to -1L)) {
-        if (spans == null || same(spans, usual)) continue
-        val kind = publicHoliday(date.plusDays(offset))
-        if (kind != Holiday.NONE) return if (kind == Holiday.ALL) spans else null
+    val eve = hours.eve
+    if (eve != null && !same(eve, usual)) {
+        val kind = publicHoliday(date.plusDays(1L))
+        if (kind != Holiday.NONE) return if (kind == Holiday.ALL) eve else null
+    }
+    val morrow = hours.morrow
+    if (morrow != null && !same(morrow, usual)) {
+        val kind = publicHoliday(date.plusDays(-1L))
+        if (kind != Holiday.NONE) return if (kind == Holiday.ALL) morrow else null
     }
     return usual
 }
@@ -290,8 +322,7 @@ internal fun weekLines(value: String?): List<WeekLine> {
 internal fun todayLine(lines: List<WeekLine>, now: LocalDateTime = swissNow()): Int {
     val weekday = now.dayOfWeek.value - 1
     if (lines.size < 7) return -1
-    for ((name, offset) in listOf("Public holidays" to 0L, "Day before a public holiday" to 1L,
-        "Day after a public holiday" to -1L)) {
+    for ((name, offset) in HOLIDAY_LINE_OFFSETS) {
         val i = lines.indexOfFirst { it.label == name }
         if (i < 0 || lines[i].hours == lines[weekday].hours) continue
         val kind = publicHoliday(now.toLocalDate().plusDays(offset))

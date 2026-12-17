@@ -1,6 +1,7 @@
 package app.omniroute.santiago.places
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaceKindsTest {
@@ -43,5 +44,21 @@ class PlaceKindsTest {
         assertEquals("Museum · Thun", localizedPlaceDetail("Museum · Thun", "en"))
         assertEquals("Museum · Thun", localizedPlaceDetail("Museum · Thun", "es"))
         assertEquals("Town", localizedPlaceKind("Town", "zh-CN"))
+    }
+
+    @Test fun toiletAndMapPlaceKindsAndPopupUiWordsLocalizeOffline() {
+        assertEquals("Öffentliche Toilette", localizedPlaceKind("Public toilet", "de-CH"))
+        assertEquals("Toilettes publiques", localizedPlaceKind("Public toilet", "fr"))
+        assertEquals("Bagno pubblico", localizedPlaceKind("Public toilet", "it"))
+        assertEquals("Kundentoilette", localizedPlaceKind("Customer toilet", "de"))
+
+        assertEquals("Gratis", localizedPlaceUi("Free", "de-CH"))
+        assertEquals("Rollstuhl-WC", localizedPlaceUi("Wheelchair toilet", "de"))
+        assertEquals("Wickeltisch", localizedPlaceUi("Baby changing", "de"))
+        assertEquals("Tag und Nacht", localizedPlaceUi("Day and night", "de"))
+        assertEquals("Jour et nuit", localizedPlaceUi("Day and night", "fr"))
+        assertEquals("Giorno e notte", localizedPlaceUi("Day and night", "it"))
+        assertNull(localizedPlaceUi("Free", "en"))
+        assertNull(localizedPlaceUi("Bahnhofplatz 1", "de"))
     }
 }

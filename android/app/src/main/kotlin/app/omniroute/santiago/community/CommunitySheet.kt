@@ -59,16 +59,23 @@ private const val FIRST_ROWS = 30
  * Everything is read from the app's own files; nothing the person types or taps leaves the device (the organiser's page and
  * a phone number open only when the person taps them).
  *
+ * For a single pin the person tapped on the map, [CommunityPinCard] is the light way: a card over the map, with the
+ * pins and the list left alone. This sheet is the way to the lists, the filters and the switches (and an event's full page).
+ *
  * @param center where the map is centred: lists are nearest first from here
  * @param bounds what the map shows (null: about a kilometre around [center]); the pins follow it
  * @param onPlaces the pins the map should show while the sheet is open (called again as the map, the filters or the
- *   switches change; ids start with "ev:" for events and "pl:" for places, see [communityPins])
+ *   switches change; ids start with "ev:" for events and "pl:" for places, see [communityPins]). The first set goes out
+ *   as soon as it is made (later changes wait 200 ms for the map to settle), and none while the events are still being
+ *   read, so the map is not blanked in between
  * @param onDirections "Directions" of an event or a place
  * @param onWeb the web version of the screen (for what is not native yet)
- * @param selected a pin the person tapped on the map ("ev:…" or "pl:…"): the sheet opens on it
+ * @param selected a pin the person tapped on the map ("ev:…" or "pl:…"): the sheet opens on its page, in its first frame
  * @param newcomer Settings › "New to Switzerland" (null: the sheet keeps its own saved switch); a change from outside
  *   is taken over by the sheet's "Events for you"
  * @param onNewcomer the sheet's own "New to Switzerland" switch was changed: for the app's settings
+ * @param seedPins the pins the map shows now (the parent's own): handed to [onPlaces] in the first frame, so the map
+ *   keeps its pins until the sheet has made its own, instead of showing none for a moment
  */
 @Composable
 fun CommunitySheet(
@@ -83,27 +90,48 @@ fun CommunitySheet(
     selected: Place? = null,
     newcomer: Boolean? = null,
     onNewcomer: (Boolean) -> Unit = {},
+    seedPins: List<Place>? = null,
 ) {
     val context = LocalContext.current
     val engine = remember(context) { CommunityEngine.of(context) }
     val uriHandler = LocalUriHandler.current
     val openUrl = { url: String -> runCatching { uriHandler.openUri(url) }; Unit }
 
-    var filters by remember { mutableStateOf(engine.settings.filters()) }
-    var layers by remember { mutableStateOf(engine.settings.layers()) }
+    // A sheet opened on a pin shows the pin's page in its first frame: the state starts from the pin, not from an effect
+    // that would run after a first frame of the list.
+    val start = remember { sheetStartOf(selected) }
+    var openEventId by rememberSaveable { mutableStateOf(start.eventId) }
+    var openPlace by remember { mutableStateOf(start.place) }
+
+    // The saved switches are read off the main thread (their file may not be loaded yet); until then the defaults stand
+    // and nothing is saved or shown from them.
+    var filters by remember { mutableStateOf(EventFilters()) }
+    var layers by remember { mutableStateOf(CommunityLayers.FIRST) }
+    var settingsRead by remember { mutableStateOf(false) }
+    LaunchedEffect(engine) {
+        val (savedFilters, savedLayers) = withContext(Dispatchers.IO) { engine.settings.filters() to engine.settings.layers() }
+        filters = savedFilters; layers = savedLayers; settingsRead = true
+    }
+
     var query by rememberSaveable { mutableStateOf("") }
     var visible by rememberSaveable { mutableStateOf(FIRST_ROWS) }
-    var openEventId by rememberSaveable { mutableStateOf<String?>(null) }
-    var openPlace by remember { mutableStateOf<Place?>(null) }
     // the search's "Language courses" category: every language course, for as long as this sheet is open (not saved)
     var languageCategory by rememberSaveable { mutableStateOf(events && CommunityLaunch.takeLanguageCourses()) }
 
-    val allEvents by produceState<List<CommunityEvent>?>(null, engine) { value = withContext(Dispatchers.IO) { engine.allEvents() } }
-    val credits by produceState("© OpenStreetMap contributors (ODbL 1.0)", engine) {
-        value = withContext(Dispatchers.IO) { engine.places.index()?.let { creditsText(it.sources) } ?: value }
+    // The events are read only when something here is about events: the events sheet, or an event's page. A sheet of
+    // places (a toilet, a pharmacy) never reads, filters or sorts them. What is in memory is there in the first frame.
+    val needEvents = events || openEventId != null
+    val allEvents by produceState(engine.cachedEvents(), engine, needEvents) {
+        if (value == null && needEvents) value = withContext(Dispatchers.IO) { engine.allEvents() }
     }
 
-    // a pin tapped on the map opens its page
+    val detailOpen0 = openEventId != null || openPlace != null
+    val credits by produceState("© OpenStreetMap contributors (ODbL 1.0)", engine, detailOpen0) {
+        // only the list prints the credits: a page of one place does not wait for them
+        if (!detailOpen0) value = withContext(Dispatchers.IO) { engine.places.index()?.let { creditsText(it.sources) } ?: value }
+    }
+
+    // a pin tapped on the map opens its page (also one that comes while the sheet is open)
     LaunchedEffect(selected?.id) {
         val pin = selected ?: return@LaunchedEffect
         val eventId = eventIdOf(pin.id)
@@ -111,24 +139,34 @@ fun CommunitySheet(
         else if (parsePlaceId(pin.id) != null) { openPlace = pin; openEventId = null }
     }
 
+    // what the parent shows on the map now stays until this sheet has its own pins
+    LaunchedEffect(Unit) { seedPins?.let(onPlaces) }
+
     val centerLat = center.lat
     val centerLon = center.lon
     val box = remember(bounds) { bounds?.asBox() }
 
-    val eventWords = app.omniroute.santiago.ui.currentTranslationSnapshot().words
+    val eventWords = if (events) app.omniroute.santiago.ui.currentTranslationSnapshot().words else emptyMap()
     val translated by produceState<Map<String, String>>(emptyMap(), events, allEvents, eventWords) {
         value = if (!events) emptyMap() else withContext(Dispatchers.Default) {
             EventRules.translatedIndex(allEvents.orEmpty(), eventWords)
         }
     }
 
-    // the events for you, searched and nearest first
-    val rows: List<EventRow> = remember(allEvents, filters, languageCategory, query, centerLat, centerLon, translated) {
-        val all = allEvents ?: return@remember emptyList()
-        val effective = effectiveFilters(filters, languageCategory, query)
-        EventRules.search(EventRules.visible(all, effective, engine.now()), query, translated)
-            .map { EventRow(it, metersBetween(centerLat, centerLon, it.lat, it.lon)) }
-            .sortedBy { it.meters }
+    // the events for you, searched and nearest first: worked out off the main thread (a thousand events), and the last
+    // list stays up until the next is ready. Not at all for places.
+    var rows by remember { mutableStateOf<List<EventRow>>(emptyList()) }
+    var rowsReady by remember { mutableStateOf(false) }
+    LaunchedEffect(events, allEvents, settingsRead, filters, languageCategory, query, centerLat, centerLon, translated) {
+        val all = allEvents
+        if (!events || all == null || !settingsRead) return@LaunchedEffect
+        rows = withContext(Dispatchers.Default) {
+            val effective = effectiveFilters(filters, languageCategory, query)
+            EventRules.search(EventRules.visible(all, effective, engine.now()), query, translated)
+                .map { EventRow(it, metersBetween(centerLat, centerLon, it.lat, it.lon)) }
+                .sortedBy { it.meters }
+        }
+        rowsReady = true
     }
 
     // places found by the search box (offline, near the middle of the map)
@@ -141,14 +179,18 @@ fun CommunitySheet(
     var pinCount by remember { mutableIntStateOf(0) }
     val tooWide = !events && box != null && box.width > MAX_PLACE_VIEW_DEG
 
-    // what the map shows while the sheet is open
-    LaunchedEffect(events, centerLat, centerLon, box, rows, layers, eventWords) {
-        delay(200)
+    // What the map shows while the sheet is open. The first set goes out at once (the 200 ms is only to let a moving map
+    // settle); events wait for their rows, so the map is never blanked in between.
+    var pinsSent by remember { mutableStateOf(false) }
+    LaunchedEffect(events, centerLat, centerLon, box, if (events) rows else null, layers, if (events) eventWords else null, settingsRead, rowsReady) {
+        if (!settingsRead || (events && !rowsReady)) return@LaunchedEffect
+        if (pinsSent) delay(200)
         val pins = withContext(Dispatchers.Default) {
             if (events) Pins.events(rows.map { it.event }, centerLat, centerLon, box, words = eventWords)
             else Pins.places(engine.places, layers.placeGroups, centerLat, centerLon, box)
         }
         pinCount = pins.size
+        pinsSent = true
         onPlaces(pins)
     }
 
@@ -160,8 +202,8 @@ fun CommunitySheet(
         if (newcomerChanged) onNewcomer(save.newcomer)
     }
     // "New to Switzerland" changed in the app's settings while the sheet is open (or before it took its filters)
-    LaunchedEffect(newcomer) {
-        if (newcomer != null && newcomer != filters.newcomer) {
+    LaunchedEffect(newcomer, settingsRead) {
+        if (settingsRead && newcomer != null && newcomer != filters.newcomer) {
             filters = filters.copy(newcomer = newcomer); visible = FIRST_ROWS; engine.settings.setFilters(filters)
         }
     }
@@ -210,25 +252,24 @@ fun CommunitySheet(
 
                 openPlace != null -> {
                     val pin = openPlace!!
-                    val card by produceState<PlaceCard?>(null, pin.id) {
-                        value = withContext(Dispatchers.IO) {
-                            val ref = parsePlaceId(pin.id)
-                            val found = ref?.let { engine.places.placeAt(it.lon, it.lat) }
-                            if (found != null) placeCard(found, engine.places.sourceOf(found.row)) else fallbackCard(pin)
-                        }
+                    // what is in memory at once (the first frame has the real card, not a placeholder that jumps), the
+                    // rest read in the background; the card is the same one the compact card shows
+                    val first = remember(pin.id) { placeCardFor(engine, pin, load = false) }
+                    val card by produceState(first.first, pin.id) {
+                        if (!first.second) value = withContext(Dispatchers.IO) { placeCardFor(engine, pin, load = true).first }
                     }
                     Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                        PlaceDetail(card ?: fallbackCard(pin), onBack = { openPlace = null }, onDirections = { onDirections(pin) }, onOpenUrl = openUrl)
+                        PlaceDetail(card, onBack = { openPlace = null }, onDirections = { onDirections(pin) }, onOpenUrl = openUrl)
                     }
                 }
 
-                allEvents == null && events -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                allEvents == null && (events || openEventId != null) -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(32.dp))
                 }
 
                 events -> LazyColumn(Modifier.weight(1f, fill = false)) {
                     eventsContent(
-                        rows = rows, total = rows.size, loaded = allEvents != null,
+                        rows = rows, total = rows.size, loaded = allEvents != null && rowsReady,
                         gallery = rows.asSequence().map { it.event }.filter { it.image != null }.take(12).toList(),
                         query = query, onQuery = { query = it; visible = FIRST_ROWS },
                         filters = effectiveFilters(filters, languageCategory, ""), onFilters = ::saveFilters,

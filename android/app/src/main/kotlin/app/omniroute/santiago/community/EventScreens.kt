@@ -230,7 +230,7 @@ private fun InfoRow(icon: @Composable () -> Unit, primary: String, secondary: St
     }
 }
 
-private fun hostOf(url: String): String = runCatching { URI(url).host?.removePrefix("www.") }.getOrNull() ?: url
+internal fun hostOf(url: String): String = runCatching { URI(url).host?.removePrefix("www.") }.getOrNull() ?: url
 
 /** An event's own page: picture, when, where, cost, who it is for, the other events at the pin, directions and credits. */
 @Composable

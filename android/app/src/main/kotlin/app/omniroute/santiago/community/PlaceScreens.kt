@@ -150,7 +150,7 @@ internal fun PlaceDetail(card: PlaceCard, onBack: () -> Unit, onDirections: () -
     val group = PlaceCatalog.groups.firstOrNull { it.key == card.group }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(onClick = onBack, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(40.dp)) {
+            Surface(onClick = onBack, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(48.dp)) {
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Back")) }
             }
             if (group != null) GroupBadge(group, 44.dp)
@@ -180,7 +180,7 @@ internal fun PlaceDetail(card: PlaceCard, onBack: () -> Unit, onDirections: () -
                             Text(line.value)
                         }
                     } else {
-                        Text(line.value, style = MaterialTheme.typography.bodyLarge)
+                        Text(if (line.translate) tr(line.value) else line.value, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
