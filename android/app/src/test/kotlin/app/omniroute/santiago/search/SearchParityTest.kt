@@ -350,6 +350,199 @@ class SearchParityTest {
         assertEquals(listOf("Migros", "Migros City"), mapListResult.items.map { it.name })
     }
 
+    @Test
+    fun unnamedFallbackNamesLocalizeWithoutDuplicatingKindOrChangingActualNames() {
+        val light = searchPalette(dark = false)
+        val noon = LocalDateTime.of(2026, 12, 16, 12, 30)
+
+        val unnamedWc = Place.newBuilder()
+            .setId("poi:wc1")
+            .setName("Toilets")
+            .setCategory("Toilets")
+            .setIcon("toilets")
+            .setDetail("Toilets · Rue de la Gare 4")
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setDistM(80)
+            .setPos(coord(46.517, 6.629))
+            .build()
+
+        val operatorWc = Place.newBuilder()
+            .setId("poi:wc2")
+            .setName("Toilets (Stadt Zürich)")
+            .setCategory("Toilets")
+            .setIcon("toilets")
+            .setDetail("Toilets · Bahnhofplatz")
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setDistM(70)
+            .setPos(coord(47.377, 8.540))
+            .build()
+
+        val netteWc = Place.newBuilder()
+            .setId("pl:toilets:1")
+            .setName("Public toilet (Nette Toilette)")
+            .setCategory("Public toilet (Nette Toilette)")
+            .setIcon("toilets")
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setDistM(110)
+            .setPos(coord(46.948, 7.447))
+            .build()
+
+        val unnamedAtm = Place.newBuilder()
+            .setId("poi:atm1")
+            .setName("Cash machine (UBS)")
+            .setCategory("Cash machine")
+            .setIcon("bank")
+            .setDetail("Cash machine · Marktgasse 10")
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setDistM(140)
+            .setPos(coord(46.948, 7.448))
+            .build()
+
+        val blankNameWc = Place.newBuilder()
+            .setId("poi:wc3")
+            .setName("")
+            .setCategory("Public toilet")
+            .setIcon("toilets")
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setDistM(50)
+            .setPos(coord(46.949, 7.449))
+            .build()
+
+        val namedWc = Place.newBuilder()
+            .setId("poi:wc4")
+            .setName("WC Bürkliplatz")
+            .setCategory("Toilets")
+            .setIcon("toilets")
+            .setDetail("Toilets · Bürkliplatz")
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setDistM(190)
+            .setPos(coord(47.366, 8.541))
+            .build()
+
+        // Actual venue whose proper name happens to be a known kind word for a different category must stay untouched.
+        val parkRestaurant = Place.newBuilder()
+            .setId("poi:rest1")
+            .setName("Park")
+            .setCategory("Restaurant")
+            .setIcon("restaurant")
+            .setDetail("Restaurant · Seestrasse 2")
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setDistM(210)
+            .setPos(coord(47.365, 8.532))
+            .build()
+
+        val modelessStation = Place.newBuilder()
+            .setId("st:8500001")
+            .setName("Bern, Zytglogge")
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .setDistM(95)
+            .setPos(coord(46.948, 7.448))
+            .build()
+
+        val singleKindLake = Place.newBuilder()
+            .setId("swisstopo:gaz:1")
+            .setName("Lac de Thoune")
+            .setDetail("Lake")
+            .setIcon("water")
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setPos(coord(46.70, 7.72))
+            .build()
+
+        val frRows = preparePlaceRows(
+            "res",
+            listOf(unnamedWc, operatorWc, netteWc, unnamedAtm, blankNameWc, namedWc, parkRestaurant, modelessStation, singleKindLake),
+            emptyList(),
+            "fr",
+            light,
+            noon,
+        )
+
+        // Unnamed WC: localized French title, NO English "Toilets", NO repeated "Toilettes", distance & address preserved.
+        assertEquals("Toilettes", frRows[0].titleText)
+        assertEquals("80 m · Rue de la Gare 4", frRows[0].subtitleText)
+        assertEquals("", frRows[0].kindLine)
+        assertEquals("Rue de la Gare 4", frRows[0].addressText)
+        assertEquals("Toilets", unnamedWc.name) // underlying protobuf stays immutable
+
+        // Operator-suffixed unnamed WC: prefix localized, operator verbatim, kind not repeated.
+        assertEquals("Toilettes (Stadt Zürich)", frRows[1].titleText)
+        assertEquals("70 m · Bahnhofplatz", frRows[1].subtitleText)
+        assertEquals("", frRows[1].kindLine)
+
+        // Nette Toilette exact localized kind.
+        assertEquals("Toilettes publiques (Nette Toilette)", frRows[2].titleText)
+        assertEquals("", frRows[2].kindLine)
+
+        // ATM operator fallback.
+        assertEquals("Bancomat (UBS)", frRows[3].titleText)
+        assertEquals("140 m · Marktgasse 10", frRows[3].subtitleText)
+
+        // Blank name falls back to localized kind.
+        assertEquals("Toilettes publiques", frRows[4].titleText)
+        assertEquals("50 m", frRows[4].subtitleText)
+
+        // Actual names stay untouched, with localized kind shown in subtitle & kindLine.
+        assertEquals("WC Bürkliplatz", frRows[5].titleText)
+        assertEquals("Toilettes · 190 m · Bürkliplatz", frRows[5].subtitleText)
+        assertEquals("Toilettes", frRows[5].kindLine)
+
+        assertEquals("Park", frRows[6].titleText)
+        assertEquals("Restaurant · 210 m · Seestrasse 2", frRows[6].subtitleText)
+
+        // Station without modes falls back to localized "Stop".
+        assertEquals("Bern, Zytglogge", frRows[7].titleText)
+        assertEquals("Arrêt", frRows[7].subtitleText)
+
+        // Single-part gazetteer kind localizes cleanly.
+        assertEquals("Lac de Thoune", frRows[8].titleText)
+        assertEquals("Lac", frRows[8].subtitleText)
+
+        // German & Italian localization checks for unnamed WC.
+        assertEquals("Toiletten", localizedPlaceTitle(unnamedWc, "de"))
+        assertEquals("Servizi igienici", localizedPlaceTitle(unnamedWc, "it"))
+        assertEquals("Toilets", localizedPlaceTitle(unnamedWc, "en"))
+        assertEquals("Rue de la Gare 4", localizedPlaceSubtitle(unnamedWc, "Toilettes", "fr"))
+    }
+
+    @Test
+    fun crossSourceDeduplicationRemovesDuplicatesWhilePreservingDistinctSameSourcePlaces() {
+        val kanteWc1 = Place.newBuilder()
+            .setId("poi:wc1").setName("Toilets").setCategory("Toilets").setIcon("toilets")
+            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(47.3769, 8.5417)).build()
+        val kanteWc2 = Place.newBuilder()
+            .setId("poi:wc2").setName("Toilets").setCategory("Toilets").setIcon("toilets")
+            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(47.3770, 8.5417)).build()
+        val bundledWcSameSpot = Place.newBuilder()
+            .setId("pl:toilets:8541700:47376900").setName("Public toilet").setCategory("Public toilet").setIcon("toilets")
+            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(47.37691, 8.54171)).build()
+        val kanteStop = Place.newBuilder()
+            .setId("st:Parentch:1:sloid:7000").setName("Bern")
+            .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(46.9488, 7.4391)).build()
+        val offlineStop = Place.newBuilder()
+            .setId("st:8507000").setName("Bern")
+            .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(46.94885, 7.43915)).build()
+        val kanteAddr = Place.newBuilder()
+            .setId("addr:1").setName("Kramgasse 12").setKind(PlaceKind.PLACE_KIND_ADDRESS)
+            .setPos(coord(46.9479, 7.4513)).build()
+        val swisstopoAddr = Place.newBuilder()
+            .setId("swisstopo:address:46.947900,7.451300").setName("Kramgasse 12").setKind(PlaceKind.PLACE_KIND_ADDRESS)
+            .setPos(coord(46.94792, 7.45132)).build()
+
+        // Distinct same-source Kante toilets stay distinct; bundled toilet at same spot deduplicates.
+        assertFalse(sameSearchPlace(kanteWc1, kanteWc2))
+        assertTrue(sameSearchPlace(kanteWc1, bundledWcSameSpot))
+        assertEquals(listOf(kanteWc1, kanteWc2), distinctPlaces(listOf(kanteWc1, kanteWc2, bundledWcSameSpot)))
+
+        // Offline stop & Kante station deduplicate; swisstopo & Kante address deduplicate.
+        assertTrue(sameSearchPlace(kanteStop, offlineStop))
+        assertTrue(sameSearchPlace(kanteAddr, swisstopoAddr))
+        assertEquals(listOf(kanteStop, kanteAddr), distinctPlaces(listOf(kanteStop, offlineStop, kanteAddr, swisstopoAddr)))
+
+        // Saved place from bundled source suppresses matching Kante result.
+        val savedWc = listOf(SavedPlace("s1", bundledWcSameSpot, "fav", "Near HB", 1_000L))
+        assertEquals(listOf(kanteWc2), withoutSaved(listOf(kanteWc1, kanteWc2), savedWc))
+    }
+
     private fun allocateUninitializedContext(): Context {
         val field = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }
         val unsafe = field.get(null) as Unsafe

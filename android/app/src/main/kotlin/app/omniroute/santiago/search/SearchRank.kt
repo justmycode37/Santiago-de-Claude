@@ -404,11 +404,43 @@ internal fun onceEach(places: List<Place>): List<Place> {
     }
 }
 
+private fun isToiletPlace(place: Place): Boolean {
+    if (place.isStation || place.kind != PlaceKind.PLACE_KIND_POI) return false
+    val ic = place.icon.lowercase(Locale.ROOT)
+    if (ic == "toilet" || ic == "toilets" || ic == "wc") return true
+    val cat = foldFast(place.category.ifBlank { place.detail.substringBefore(" · ") })
+    return cat == "toilets" || cat == "toilet" || cat.contains("toilet") || cat == "wc"
+}
+
+/**
+ * Whether two results represent the same physical place, including across sources
+ * (Kante `poi:`/`st:`/`addr:`, bundled `pl:`, swisstopo `swisstopo:`, or blank IDs).
+ * Distinct non-blank IDs from the same non-station source stay distinct (e.g. separate OSM toilets).
+ */
+internal fun sameSearchPlace(a: Place, b: Place): Boolean {
+    if (samePlace(a, b)) return true
+    if (!a.hasPos() || !b.hasPos()) return false
+    val sameSource = a.id.isNotBlank() && b.id.isNotBlank() &&
+        a.id.substringBefore(':') == b.id.substringBefore(':') &&
+        !(a.isStation && b.isStation)
+    if (sameSource) return false
+    val dist = metres(a.pos, b.pos)
+    // A station can span several platforms. At street scale that same radius
+    // would hide separate facilities, or even a different house number.
+    if (a.isStation || b.isStation)
+        return a.isStation && b.isStation && dist < 150 && foldFast(a.name) == foldFast(b.name)
+    if (isToiletPlace(a) || isToiletPlace(b))
+        return dist < 5 && isToiletPlace(a) && isToiletPlace(b)
+    if (a.kind == PlaceKind.PLACE_KIND_ADDRESS || b.kind == PlaceKind.PLACE_KIND_ADDRESS)
+        return dist < 30 && foldFast(a.name) == foldFast(b.name)
+    return dist < 10 && foldFast(a.name) == foldFast(b.name)
+}
+
 /** The same place once: the first of each (the engine's), an offline stop only if the engine has not got it. */
 internal fun distinctPlaces(places: List<Place>): List<Place> {
     if (places.size <= 1) return places
     val out = ArrayList<Place>(places.size)
-    for (p in places) if (out.none { samePlace(it, p) }) out.add(p)
+    for (p in places) if (out.none { sameSearchPlace(it, p) }) out.add(p)
     return out
 }
 
@@ -547,8 +579,8 @@ internal fun recentMatches(
         .filter { it.origin == null }
         .filter { r ->
             val to = r.destination
-            if (to != null) matchesTokens(to.name, tokens) && results.none { samePlace(it, to) } &&
-                saved.none { samePlace(it.place, to) }
+            if (to != null) matchesTokens(to.name, tokens) && results.none { sameSearchPlace(it, to) } &&
+                saved.none { sameSearchPlace(it.place, to) }
             else r.category != null && matchesTokens(r.label, tokens)
         }
         .sortedByDescending { it.weight(now) }
@@ -558,7 +590,7 @@ internal fun recentMatches(
 /** The engine's results without the places shown above them as saved places. */
 internal fun withoutSaved(results: List<Place>, saved: List<SavedPlace>): List<Place> {
     if (results.isEmpty() || saved.isEmpty()) return results
-    return results.filter { r -> saved.none { samePlace(it.place, r) } }
+    return results.filter { r -> saved.none { sameSearchPlace(it.place, r) } }
 }
 
 // ---------- A kind of place ----------

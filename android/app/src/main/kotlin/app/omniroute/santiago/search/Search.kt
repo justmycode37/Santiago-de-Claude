@@ -7,7 +7,6 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.findStops
 import app.omniroute.santiago.places.openState
 import app.omniroute.santiago.places.swissNow
-import app.omniroute.santiago.storage.samePlace
 import java.time.LocalDateTime
 import java.util.Locale
 import kante.v1.BBox
@@ -151,7 +150,7 @@ private suspend fun ofKind(
         val (q, _) = stripNear(withoutOpen)
         if (q.isNotEmpty() && q !in idx.wordSet && q != idx.foldedLabel) this.q = withoutOpen.trim()
     }.build()
-    val ranked = bestFirst(client.search(request).resultsList.filter(category::keeps))
+    val ranked = bestFirst(distinctPlaces(client.search(request).resultsList.filter(category::keeps)))
     val filtered = if (openNow) filterOpenFirst(ranked, swissNow()) else ranked
     return filtered.take(cap)
 }
@@ -242,7 +241,7 @@ internal suspend fun lookup(
         (offline || answers.size < 8 || answers.none { it.kind == PlaceKind.PLACE_KIND_STATION })) {
         for (stop in findStops(context, asked, center)) {
             if (area != null && !area.holds(stop)) continue
-            if (results.none { samePlace(it, stop) }) results.add(stop)
+            if (results.none { sameSearchPlace(it, stop) }) results.add(stop)
         }
     }
     if (offline && asked.isNotBlank()) {
@@ -251,7 +250,7 @@ internal suspend fun lookup(
         val kind = categories.firstOrNull { plain in it.index().wordSet || it.index().foldedLabel == plain }
         val bundled = if (kind != null) bundledOfKind(kind, bundledPlaces(context, bundleWord(kind), center, area, 20))
             else bundledPlaces(context, asked, center, area, 12)
-        for (p in bundled) if (results.none { samePlace(it, p) }) results.add(p)
+        for (p in bundled) if (results.none { sameSearchPlace(it, p) }) results.add(p)
     }
     val ranked = rankResults(filled, results, here)
     val now = swissNow()

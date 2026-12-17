@@ -33,7 +33,6 @@ import app.omniroute.santiago.places.localizedPlaceKind
 import app.omniroute.santiago.places.openState
 import app.omniroute.santiago.places.placeDistance
 import app.omniroute.santiago.storage.SavedPlace
-import app.omniroute.santiago.storage.samePlace
 import java.time.LocalDateTime
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -429,10 +428,74 @@ internal fun stationModesSummary(place: Place, language: String): String {
     return localizedPlaceKind(modes.joinToString(", "), language)
 }
 
+/**
+ * Localized display title for a place without mutating [Place.name]:
+ * - Stations, addresses, coordinates and any place with its own proper name stay verbatim.
+ * - Unnamed POIs whose title is blank or mirrors their English kind ("Toilets", "Public toilet",
+ *   "Toilets (Stadt Zürich)", "Cash machine (UBS)") localize only the kind portion into [language].
+ */
+internal fun localizedPlaceTitle(place: Place, language: String, kindHint: String = ""): String {
+    val rawName = place.name.trim()
+    if (place.isStation || place.kind == PlaceKind.PLACE_KIND_ADDRESS || place.kind == PlaceKind.PLACE_KIND_COORD) {
+        return rawName
+    }
+    val candidates = buildList(3) {
+        place.category.trim().takeIf { it.isNotEmpty() }?.let(::add)
+        kindHint.trim().takeIf { it.isNotEmpty() && it !in this }?.let(::add)
+        place.detail.substringBefore(" · ").trim().takeIf { it.isNotEmpty() && it !in this }?.let(::add)
+    }
+    if (rawName.isEmpty()) {
+        val fallbackKind = candidates.firstOrNull().orEmpty()
+        return if (fallbackKind.isNotEmpty()) localizedPlaceKind(fallbackKind, language) else ""
+    }
+    for (kind in candidates) {
+        if (rawName.equals(kind, ignoreCase = true)) {
+            return localizedPlaceKind(kind, language)
+        }
+        val prefix = "$kind ("
+        if (rawName.startsWith(prefix, ignoreCase = true) && rawName.endsWith(")")) {
+            val exact = localizedPlaceKind(rawName, language)
+            if (exact != rawName) return exact
+            val localKind = localizedPlaceKind(kind, language)
+            return localKind + rawName.substring(kind.length)
+        }
+    }
+    return rawName
+}
+
+internal fun isKindRepeatedInTitle(title: String, rawKind: String, localKind: String): Boolean {
+    if (localKind.isNotBlank() && (
+            title.equals(localKind, ignoreCase = true) ||
+                title.startsWith("$localKind (", ignoreCase = true)
+            )
+    ) {
+        return true
+    }
+    return rawKind.isNotBlank() && (
+        title.equals(rawKind, ignoreCase = true) ||
+            title.startsWith("$rawKind (", ignoreCase = true)
+        )
+}
+
+/** Localized secondary detail for history/saved rows without repeating the localized kind already in [title]. */
+internal fun localizedPlaceSubtitle(place: Place, title: String, language: String): String {
+    val detail = localizedPlaceDetail(place.detail, language).trim()
+    if (detail.isEmpty()) return ""
+    val sep = " · "
+    val head = detail.substringBefore(sep).trim()
+    val rawHead = place.detail.substringBefore(sep).trim()
+    if (isKindRepeatedInTitle(title, rawHead, head)) {
+        return if (sep in detail) detail.substringAfter(sep).trim() else ""
+    }
+    return detail
+}
+
 @Immutable
 internal data class PreparedPlaceRow(
     val key: String,
     val place: Place,
+    /** Display title (localized only for unnamed kind-fallback POIs; actual names stay verbatim). */
+    val titleText: String,
     val badge: SearchBadgeSpec,
     val isStation: Boolean,
     val isPlaceDest: Boolean,
@@ -516,22 +579,31 @@ internal fun preparePlaceRows(
 ): List<PreparedPlaceRow> {
     if (places.isEmpty()) return emptyList()
     val mKey = minuteKeyOf(now)
+    val savedById = if (savedAll.isEmpty()) emptyMap() else HashMap<String, String>(savedAll.size * 2).apply {
+        for (saved in savedAll) {
+            val id = saved.place.id
+            if (id.isNotBlank() && id !in this) put(id, saved.role)
+        }
+    }
     return places.mapIndexed { index, place ->
         val station = place.isStation
         val dest = isPlaceDestination(place)
         val badge = placeBadge(place, palette)
         val dist = if (place.hasDistM()) placeDistance(place.distM) else ""
-        val savedRole = savedAll.firstOrNull { samePlace(it.place, place) }?.role
+        val savedRole = if (savedAll.isEmpty()) null else {
+            place.id.takeIf { it.isNotBlank() }?.let { savedById[it] }
+                ?: savedAll.firstOrNull { sameSearchPlace(it.place, place) }?.role
+        }
 
         if (station) {
-            val modeText = if (place.detail.isNotBlank() && place.detail != place.name) {
-                localizedPlaceDetail(place.detail, language)
-            } else {
-                stationModesSummary(place, language)
+            val modeText = when {
+                place.detail.isNotBlank() && place.detail != place.name -> localizedPlaceDetail(place.detail, language)
+                else -> stationModesSummary(place, language).ifBlank { localizedPlaceKind("Stop", language) }
             }
             PreparedPlaceRow(
                 key = stablePlaceKey(prefix, index, place),
                 place = place,
+                titleText = place.name,
                 badge = badge,
                 isStation = true,
                 isPlaceDest = false,
@@ -550,6 +622,7 @@ internal fun preparePlaceRows(
             PreparedPlaceRow(
                 key = stablePlaceKey(prefix, index, place),
                 place = place,
+                titleText = place.name,
                 badge = badge,
                 isStation = false,
                 isPlaceDest = false,
@@ -564,26 +637,37 @@ internal fun preparePlaceRows(
             val facts = computePoiFacts(place, now, mKey)
             val split = facts.split
             val localKind = localizedPlaceKind(split.kind, language)
+            val titleText = localizedPlaceTitle(place, language, split.kind)
             val serves = facts.dish.takeIf {
                 it.isNotEmpty() && foldFast(it) != foldFast(split.kind) && foldFast(it) != foldFast(localKind)
             }.orEmpty()
-            val kindLine = listOf(localKind, serves).filter { it.isNotBlank() }.joinToString(", ")
-            val subParts = buildList {
-                if (localKind.isNotBlank() && !localKind.equals(place.name, ignoreCase = true)) add(localKind)
+            val kindAlreadyInTitle = isKindRepeatedInTitle(titleText, split.kind, localKind)
+            val addressDisplay = (if (split.kind.isBlank() && split.address.isNotBlank()) {
+                localizedPlaceDetail(split.address, language)
+            } else {
+                split.address
+            }).takeUnless { it.equals(titleText, ignoreCase = true) }.orEmpty()
+            val kindLine = listOfNotNull(
+                localKind.takeIf { it.isNotBlank() && !kindAlreadyInTitle },
+                serves.takeIf { it.isNotBlank() },
+            ).joinToString(", ")
+            val subParts = buildList(4) {
+                if (localKind.isNotBlank() && !kindAlreadyInTitle) add(localKind)
                 if (serves.isNotBlank()) add(serves)
                 if (dist.isNotBlank()) add(dist)
-                if (split.address.isNotBlank()) add(split.address)
+                if (addressDisplay.isNotBlank()) add(addressDisplay)
             }
             PreparedPlaceRow(
                 key = stablePlaceKey(prefix, index, place),
                 place = place,
+                titleText = titleText,
                 badge = badge,
                 isStation = false,
                 isPlaceDest = dest,
                 subtitleText = subParts.joinToString(" \u00b7 "),
                 distanceText = dist,
                 kindLine = kindLine,
-                addressText = split.address,
+                addressText = addressDisplay,
                 openState = facts.open,
                 savedRole = savedRole,
             )
