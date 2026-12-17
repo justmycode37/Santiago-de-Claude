@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import app.omniroute.santiago.journeys.kjColors
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -71,18 +74,22 @@ internal fun GuidanceAccess(tripNotice: Boolean, alightBuzz: Boolean) {
         !access.location -> tr("Location is off. Guidance uses the timetable.")
         else -> tr("Android is blocking trip notifications.")
     }
+    val palette = kjColors()
     Surface(
-        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = palette.warnBg,
+        contentColor = palette.ink,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(message, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = {
                 val opened = runCatching { context.startActivity(guidanceSettings(context, notificationsOnly)) }.isSuccess
                 if (!opened && notificationsOnly) runCatching { context.startActivity(guidanceSettings(context, false)) }
-            }, modifier = Modifier.weight(0.6f, fill = false)) {
+            }, modifier = Modifier.weight(0.6f, fill = false),
+                colors = ButtonDefaults.textButtonColors(contentColor = palette.warn)) {
                 Text(tr("Open settings"))
             }
         }
