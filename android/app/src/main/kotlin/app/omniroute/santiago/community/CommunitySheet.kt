@@ -1,30 +1,33 @@
 package app.omniroute.santiago.community
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,11 +40,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.ui.SantiagoMotion
+import app.omniroute.santiago.ui.isReducedMotion
+import app.omniroute.santiago.ui.santiagoColors
 import app.omniroute.santiago.ui.tr
 import kante.v1.BBox
 import kante.v1.Coord
@@ -213,81 +226,176 @@ fun CommunitySheet(
     val detailOpen = openEvent != null || openPlace != null
     BackHandler(enabled = detailOpen) { openEventId = null; openPlace = null }
 
+    val colors = santiagoColors
+    val reduced = isReducedMotion
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val areaWord = tr("area")
+    // Keep list scroll position when opening a detail card and navigating Back (as web place-sheet.ts does).
+    val listState = rememberSaveable(events, saver = LazyListState.Saver) { LazyListState() }
 
-    Surface(
-        modifier = modifier.fillMaxWidth().heightIn(max = 640.dp),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
-        shadowElevation = 8.dp,
+    val view = when {
+        openEvent != null -> CommunitySheetView.EventView(openEvent)
+        openPlace != null -> CommunitySheetView.PlaceView(openPlace!!)
+        allEvents == null && (events || openEventId != null) -> CommunitySheetView.Loading
+        else -> CommunitySheetView.ListView
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.sheetBg)
+            .testTag("community-sheet-root"),
     ) {
-        Column {
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.width(36.dp).height(4.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (events) tr("Community events") else tr("Places on the map"),
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
-                )
-                TextButton({ onWeb(openEvent?.id, openPlace) }) { Text(tr("Web version")) }
-                IconButton(onClose) { Icon(Icons.Rounded.Close, tr("Close")) }
-            }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 6.dp, top = 2.dp, bottom = 4.dp)
+                .testTag("community-header"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = if (events) tr("Community events") else tr("Places on the map"),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = colors.barText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+            )
+            CommunityTextLink(
+                label = tr("Web version"),
+                onClick = { onWeb(openEvent?.id, openPlace) },
+                fontSizeSp = 14.5f,
+            )
+            CommunityCircleButton(
+                glyphPath = CommunityGlyphs.Close,
+                contentDescriptionText = tr("Close"),
+                onClick = onClose,
+                circleSize = 36.dp,
+                iconSize = 16.dp,
+                stroke = 2.6f,
+                modifier = Modifier.testTag("community-sheet-close"),
+            )
+        }
+        if (view !is CommunitySheetView.EventView) {
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hair)
+        }
 
-            when {
-                openEvent != null -> Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        AnimatedContent(
+            targetState = view,
+            modifier = Modifier.weight(1f, fill = false),
+            contentKey = { it.contentKey },
+            transitionSpec = {
+                val dir = if (rtl) -1 else 1
+                when (communityTransitionKind(initialState, targetState, reduced)) {
+                    CommunityTransitionKind.NONE -> ContentTransform(EnterTransition.None, ExitTransition.None)
+                    CommunityTransitionKind.EVENT_OPEN -> (
+                        slideInVertically(SantiagoMotion.springTween<IntOffset>(320, false)) { it / 3 } +
+                            fadeIn(SantiagoMotion.easeTween<Float>(200, false))
+                        ) togetherWith fadeOut(SantiagoMotion.easeTween<Float>(160, false))
+                    CommunityTransitionKind.EVENT_BACK -> (
+                        fadeIn(SantiagoMotion.easeTween<Float>(180, false)) togetherWith (
+                            slideOutVertically(SantiagoMotion.springTween<IntOffset>(260, false)) { it / 3 } +
+                                fadeOut(SantiagoMotion.easeTween<Float>(180, false))
+                            )
+                        ).apply { targetContentZIndex = -1f }
+                    CommunityTransitionKind.EVENT_SWITCH ->
+                        fadeIn(SantiagoMotion.easeTween<Float>(180, false)) togetherWith fadeOut(SantiagoMotion.easeTween<Float>(140, false))
+                    CommunityTransitionKind.PLACE_OPEN -> (
+                        slideInHorizontally(SantiagoMotion.springTween<IntOffset>(280, false)) { dir * it / 4 } +
+                            fadeIn(SantiagoMotion.easeTween<Float>(180, false))
+                        ) togetherWith (
+                        slideOutHorizontally(SantiagoMotion.easeTween<IntOffset>(220, false)) { -dir * it / 8 } +
+                            fadeOut(SantiagoMotion.easeTween<Float>(140, false))
+                        )
+                    CommunityTransitionKind.PLACE_BACK -> (
+                        (
+                            slideInHorizontally(SantiagoMotion.springTween<IntOffset>(260, false)) { -dir * it / 8 } +
+                                fadeIn(SantiagoMotion.easeTween<Float>(180, false))
+                            ) togetherWith (
+                            slideOutHorizontally(SantiagoMotion.springTween<IntOffset>(260, false)) { dir * it / 4 } +
+                                fadeOut(SantiagoMotion.easeTween<Float>(160, false))
+                            )
+                        ).apply { targetContentZIndex = -1f }
+                    CommunityTransitionKind.CROSSFADE ->
+                        fadeIn(SantiagoMotion.easeTween<Float>(160, false)) togetherWith fadeOut(SantiagoMotion.easeTween<Float>(120, false))
+                }
+            },
+            label = "CommunitySheetView",
+        ) { currentView ->
+            when (currentView) {
+                is CommunitySheetView.EventView -> {
+                    val event = currentView.event
                     EventDetail(
-                        event = openEvent,
-                        atPin = remember(openEvent, allEvents) { EventRules.atPin(allEvents.orEmpty().filter { EventRules.matches(it, emptyList(), engine.now()) || it.id == openEvent.id }, openEvent) },
+                        event = event,
+                        atPin = remember(event, allEvents) {
+                            EventRules.atPin(
+                                allEvents.orEmpty().filter { EventRules.matches(it, emptyList(), engine.now()) || it.id == event.id },
+                                event,
+                            )
+                        },
                         onSelect = { openEventId = it.id },
                         onBack = { openEventId = null },
                         onDirections = {
-                            val place = eventPlace(openEvent, eventWords)
-                            onDirections(if (openEvent.areaOnly) place.toBuilder().setName("${place.name} (${openEvent.city} $areaWord)").build() else place)
+                            val place = eventPlace(event, eventWords)
+                            onDirections(if (event.areaOnly) place.toBuilder().setName("${place.name} (${event.city} $areaWord)").build() else place)
                         },
                         onOpenUrl = openUrl,
                     )
                 }
 
-                openPlace != null -> {
-                    val pin = openPlace!!
+                is CommunitySheetView.PlaceView -> {
+                    val pin = currentView.pin
                     // what is in memory at once (the first frame has the real card, not a placeholder that jumps), the
                     // rest read in the background; the card is the same one the compact card shows
                     val first = remember(pin.id) { placeCardFor(engine, pin, load = false) }
                     val card by produceState(first.first, pin.id) {
                         if (!first.second) value = withContext(Dispatchers.IO) { placeCardFor(engine, pin, load = true).first }
                     }
-                    Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                         PlaceDetail(card, onBack = { openPlace = null }, onDirections = { onDirections(pin) }, onOpenUrl = openUrl)
                     }
                 }
 
-                allEvents == null && (events || openEventId != null) -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(32.dp))
+                CommunitySheetView.Loading -> Box(
+                    Modifier.fillMaxWidth().padding(32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(Modifier.size(32.dp), color = colors.userBlue, strokeWidth = 2.5.dp)
                 }
 
-                events -> LazyColumn(Modifier.weight(1f, fill = false)) {
-                    eventsContent(
-                        rows = rows, total = rows.size, loaded = allEvents != null && rowsReady,
-                        gallery = rows.asSequence().map { it.event }.filter { it.image != null }.take(12).toList(),
-                        query = query, onQuery = { query = it; visible = FIRST_ROWS },
-                        filters = effectiveFilters(filters, languageCategory, ""), onFilters = ::saveFilters,
-                        layerOn = layers.events, onLayer = { saveLayers(layers.with(EVENTS_GROUP, it)) },
-                        visibleCount = visible, onMore = { visible += FIRST_ROWS }, onOpen = { openEventId = it.id },
-                    )
-                }
-
-                else -> LazyColumn(Modifier.weight(1f, fill = false)) {
-                    placesContent(
-                        layers = layers, onLayer = { key, on -> saveLayers(layers.with(key, on)) },
-                        query = query, onQuery = { query = it },
-                        results = placeResults, searching = query.isNotBlank() && placeResults == null,
-                        pinCount = pinCount, tooWide = tooWide, credits = credits,
-                        onOpen = { openPlace = it },
-                        onAllOff = { saveLayers(CommunityLayers(layers.on.filter { it == EVENTS_GROUP }.toSet())) },
-                        onDefaults = { saveLayers(CommunityLayers(layers.on + setOf("toilets", "water"))) },
-                    )
+                CommunitySheetView.ListView -> if (events) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxWidth().testTag("community-events-list"),
+                    ) {
+                        eventsContent(
+                            rows = rows, total = rows.size, loaded = allEvents != null && rowsReady,
+                            gallery = rows.asSequence().map { it.event }.filter { it.image != null }.take(12).toList(),
+                            query = query, onQuery = { query = it; visible = FIRST_ROWS },
+                            filters = effectiveFilters(filters, languageCategory, ""), onFilters = ::saveFilters,
+                            layerOn = layers.events, onLayer = { saveLayers(layers.with(EVENTS_GROUP, it)) },
+                            visibleCount = visible, onMore = { visible += FIRST_ROWS }, onOpen = { openEventId = it.id },
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxWidth().testTag("community-places-list"),
+                    ) {
+                        placesContent(
+                            layers = layers, onLayer = { key, on -> saveLayers(layers.with(key, on)) },
+                            query = query, onQuery = { query = it },
+                            results = placeResults, searching = query.isNotBlank() && placeResults == null,
+                            pinCount = pinCount, tooWide = tooWide, credits = credits,
+                            onOpen = { openPlace = it },
+                            onAllOff = { saveLayers(CommunityLayers(layers.on.filter { it == EVENTS_GROUP }.toSet())) },
+                            onDefaults = { saveLayers(CommunityLayers(layers.on + setOf("toilets", "water"))) },
+                        )
+                    }
                 }
             }
         }
