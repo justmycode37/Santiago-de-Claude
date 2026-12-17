@@ -674,8 +674,12 @@ internal class Planner @JvmOverloads constructor(
     suspend fun performSearch() {
         val text = query.trim()
         val cat = category ?: matchCategory(categories, text)
-        searchReply = if (cat == null) searchReply?.narrowed(text, searchArea) else null
-        pins = searchReply?.items.orEmpty()
+        // The map list for a name search already has matching pins. Keep them while
+        // the broader map request runs, including on return from a place card.
+        if (category == null) {
+            searchReply = if (cat == null) searchReply?.narrowed(text, searchArea) else null
+            pins = searchReply?.items.orEmpty()
+        }
         searchBusy = cat != null || text.isNotBlank()
         if (!searchBusy) return
         try {
@@ -731,6 +735,8 @@ internal class Planner @JvmOverloads constructor(
             pinTarget = null
             pinRole = null
             choose(place, selection, role)
+        } else if (place.id.startsWith("pl:") && (panel as? Panel.Addon)?.id != "places") {
+            show(place)
         } else if (place.id.startsWith("ev:") || place.id.startsWith("pl:")) {
             val id = if (place.id.startsWith("ev:")) "events" else "places"
             push(Panel.Addon(id, place))
@@ -826,7 +832,11 @@ internal class Planner @JvmOverloads constructor(
         gesture()
         if (place.hasPos()) move(place.pos, maxOf(zoom, 16.2))
         if (place.isStation) push(Panel.Board(place, platform))
-        else { pins = listOf(place); push(Panel.Info(place)) }
+        else {
+            if (panel is Panel.Info) back()
+            if (panel !is Panel.Search || place !in pins) pins = listOf(place)
+            push(Panel.Info(place))
+        }
     }
 
     fun station(id: String) {
@@ -906,7 +916,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun openTerrain() {
-        if (panel == Panel.Menu) back()
+        if (panel == Panel.Menu || panel == Panel.Settings) back()
         gesture()
         terrainOpen = true
     }

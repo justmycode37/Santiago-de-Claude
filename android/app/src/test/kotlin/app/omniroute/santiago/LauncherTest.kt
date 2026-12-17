@@ -96,7 +96,8 @@ class LauncherTest {
         assertNull(model.panel)
         ui.onNodeWithText("Search places").assertIsDisplayed()
         ui.onNodeWithText("Classic map").assertIsDisplayed()
-        ui.onNodeWithText("Saved").performClick()
+        ui.onNodeWithText("Search places").performClick()
+        ui.onNodeWithText("Saved").performScrollTo().performClick()
         ui.runOnIdle { assertEquals(Panel.Saved, model.panel) }
         host.newIntent(link("go=home"))
         await { (model.panel as? Panel.Search)?.role == "home" }
@@ -118,6 +119,7 @@ class LauncherTest {
         ui.runOnIdle { assertNull(model.panel) }
         host.newIntent(link("settings"))
         await { model.panel == Panel.Settings }
+        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Show the introduction again"))
         ui.onNodeWithText("Show the introduction again").performScrollTo().performClick()
         ui.onNodeWithText("Skip demo").assertIsDisplayed()
     }

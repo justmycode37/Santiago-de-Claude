@@ -19,6 +19,10 @@ internal fun searchOrigin(
 /** Narrow ordinary suggestions during debounce, dropping old category and network status. */
 internal fun SearchResults.narrowed(text: String, area: BBox?): SearchResults? {
     if (category != null || text.isBlank()) return null
-    val kept = items.filter { p -> (area == null || area.holds(p)) && typedMatch(p.name + " " + p.detail, text) }
+    val tokens = tokenizeWords(text)
+    if (tokens.isEmpty()) return null
+    val kept = items.filter { p ->
+        (area == null || area.holds(p)) && (matchesTokens(p.name, tokens) || matchesTokens(p.name + " " + p.detail, tokens))
+    }
     return kept.takeIf { it.isNotEmpty() }?.let { SearchResults(it) }
 }

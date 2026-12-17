@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -60,11 +61,37 @@ data class MapCamera(
 )
 
 /**
- * Hoist above full-screen panels. Contains only coordinates and a command id, never a Context,
- * lifecycle owner or MapView. Rotation and process recreation use the same saved snapshot.
+ * Hoist above full-screen panels. A drag uses the current map projection without
+ * retaining a view or its activity. Only the camera snapshot survives recreation.
  */
 @Stable
-class SantiagoMapState internal constructor(internal val snapshot: Bundle)
+class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
+    private var surface = java.lang.ref.WeakReference<MapSurface>(null)
+    internal fun attach(view: MapSurface) { surface = java.lang.ref.WeakReference(view) }
+    internal fun detach(view: MapSurface) { if (surface.get() === view) surface.clear() }
+    internal fun unproject(point: androidx.compose.ui.geometry.Offset): Coord? =
+        surface.get()?.unproject(point.x, point.y)
+    internal fun panBy(delta: androidx.compose.ui.geometry.Offset) {
+        surface.get()?.panBy(delta.x, delta.y)
+    }
+    // A tap preview belongs to this view, not to the saved route or the layer filter.
+    internal val popup = MapPopup()
+}
+
+@Stable
+internal class MapPopup {
+    var pin by mutableStateOf<Place?>(null)
+        private set
+    var anchor by mutableStateOf<IntOffset?>(null)
+    fun show(place: Place) {
+        pin = if (pin?.id == place.id) null else place
+        anchor = null
+    }
+    fun dismiss() {
+        pin = null
+        anchor = null
+    }
+}
 
 private val cameraSaver = Saver<SantiagoMapState, Bundle>(
     save = { it.snapshot },
@@ -123,6 +150,7 @@ fun SantiagoMap(
     selectedPlatform: String? = null,
     explorer: VehicleExplorer? = null,
     hikePins: HikePins? = null,
+    foreground: Boolean = true,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -138,6 +166,7 @@ fun SantiagoMap(
         rotateGestures, buildings, hiking, stations3d, relief, accuracy, tr("Could not load the map. Check your connection."),
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
         onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay, hikePins,
+        state.popup, foreground,
     )
     Box(modifier) {
         key(state) {
@@ -151,7 +180,7 @@ fun SantiagoMap(
                         return View(context).apply { post { if (isAttachedToWindow) frame.onFailure(NO_MAP_RUNTIME) } }
                     }
                     try {
-                        MapSurface(context, state.snapshot, frame)
+                        MapSurface(context, state.snapshot, frame).also(state::attach)
                     } catch (failure: LinkageError) {
                         unavailable(failure)
                     } catch (failure: RuntimeException) {
@@ -159,7 +188,12 @@ fun SantiagoMap(
                     }
                 },
                 onReset = null,
-                onRelease = { (it as? MapSurface)?.release() },
+                onRelease = { view ->
+                    if (view is MapSurface) {
+                        state.detach(view)
+                        view.release()
+                    }
+                },
                 update = { (it as? MapSurface)?.bind(lifecycle, frame, description) },
             )
         }
@@ -274,6 +308,8 @@ internal class MapFrame(
     val explorer: VehicleExplorer?,
     val overlay: VehicleOverlay?,
     val hikePins: HikePins? = null,
+    val popup: MapPopup = MapPopup(),
+    val foreground: Boolean = true,
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL

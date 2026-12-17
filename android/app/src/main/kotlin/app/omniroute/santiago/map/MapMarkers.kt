@@ -50,6 +50,7 @@ internal class MapMarkers(
         }
 
     private val dp = resources.displayMetrics.density
+    init { VehicleGlyphCache.configure(lowMemory = !allowMeshes) }
     private val ink = Color.rgb(20, 22, 26)
     private val paper = Color.rgb(242, 243, 245)
     private val sun = Color.rgb(255, 211, 75)
@@ -67,6 +68,7 @@ internal class MapMarkers(
     private val drag = PointF()
     private val press = PointF()
     private var dragged: Boolean? = null
+    val ownsTouch: Boolean get() = dragged != null
     private var moving = false
     private var data: MapFrame? = null
     private var fleet = VehicleDrawing(emptyList(), 0)
@@ -111,7 +113,7 @@ internal class MapMarkers(
                         } else if (trip != null && list.none { it.selected }) {
                             trip.mapVehicle()?.let { list.add(VehicleMotion(it, trip.position.t, true, trip, tripAt, marks)) }
                         }
-                        VehicleDrawing(list, received)
+                        VehicleDrawing(list, received).also { it.prewarm(dp, frame.dark) }
                     }
                     fleet = next
                     invalidate()
@@ -230,6 +232,7 @@ internal class MapMarkers(
 
     fun trimMeshes() {
         renderer = null
+        VehicleGlyphCache.trim()
     }
 
     /** A pin is grabbed above its geographic tip. Pan, pinch, tilt and long press pass through elsewhere. */
@@ -247,7 +250,7 @@ internal class MapMarkers(
         }
     }
 
-    fun select(at: PointF): Boolean {
+    fun select(at: PointF, exact: Boolean = false): Boolean {
         val frame = data ?: return false
         val pin = pinAt(frame, at.x, at.y)
         if (pin != null) {
@@ -255,7 +258,7 @@ internal class MapMarkers(
             frame.onPlace(place)
             return true
         }
-        val vehicle: Vehicle = fleet.hit(at, dp) ?: return false
+        val vehicle: Vehicle = fleet.hit(at, dp, exact) ?: return false
         frame.onVehicle(vehicle)
         return true
     }

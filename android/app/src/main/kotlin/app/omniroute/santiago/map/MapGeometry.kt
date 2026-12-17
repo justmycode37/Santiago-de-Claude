@@ -78,7 +78,18 @@ internal data class Shapes(
     val bounds: Bounds = Bounds(),
     val walks: List<StationWalk> = emptyList(),
     val icons: Map<String, Place> = emptyMap(),
+    val targets: PlaceTargets? = null,
 )
+
+/** Indices in rendered GeoJSON refer to the list from which that particular tile was built.
+ * MapLibre can keep it on screen while a newer query is still being processed. */
+internal class PlaceTargets(private val pins: List<Place>, private val selected: Place?) {
+    fun resolve(index: Int, id: String?, name: String?): Place? {
+        if (name == null || id == null) return null
+        val pin = if (index == -1) selected else pins.getOrNull(index)
+        return pin?.takeIf { it.id == id && it.name == name }
+    }
+}
 
 /**
  * Native GeoJsonSource accepts the serialised collection directly. Stream large ride paths
@@ -303,7 +314,7 @@ internal fun placeShapes(places: List<Place>, selected: Place? = null): Shapes {
     // The community sheet can refresh before its selected venue returns in the new viewport.
     // Keep that venue visible, and draw it last to avoid hiding the selected glyph.
     if (selected != null) emit(chosen, places.getOrNull(chosen) ?: selected, true)
-    return features.finish().copy(icons = icons)
+    return features.finish().copy(icons = icons, targets = PlaceTargets(places, selected))
 }
 
 private val hexColor = Regex("#[A-Fa-f0-9]{6}")

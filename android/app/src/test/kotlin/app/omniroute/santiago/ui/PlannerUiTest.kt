@@ -177,9 +177,8 @@ class PlannerUiTest {
         awaitPlan()
         assertFalse(requests.last().options.wheelchair)
         ui.runOnIdle { model.push(Panel.Menu); model.push(Panel.Settings) }
-        ui.onNodeWithText("Walking and accessibility").performClick()
-        ui.onNodeWithText("Wheelchair").performScrollTo().performClick()
-        ui.onNodeWithText("Show journey").performClick()
+        chooseWheelchairInSettings()
+        ui.runOnIdle { assertTrue(model.back()) }
         awaitPlan()
         assertTrue(requests.last().options.wheelchair)
         assertEquals(Stairs.STAIRS_NEVER, requests.last().options.stairs)
@@ -442,7 +441,7 @@ class PlannerUiTest {
     }
 
     @Test fun panelHandleAnnouncesItsNextActionAndCanBeUsedWithoutDragging() {
-        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.runOnIdle { model.push(Panel.Nearby) }
         ui.onNodeWithContentDescription("Collapse").assertIsDisplayed().performClick()
         ui.runOnIdle { assertTrue(model.sheetFraction < .35f) }
         ui.onNodeWithContentDescription("Expand").assertIsDisplayed().performClick()
@@ -450,21 +449,29 @@ class PlannerUiTest {
         ui.onNodeWithContentDescription("Collapse").assertIsDisplayed()
     }
 
+    private fun chooseWheelchairInSettings() {
+        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Stairs and access"))
+        ui.onNodeWithText("Stairs and access").performScrollTo().performClick()
+        ui.onNodeWithText("Wheelchair accessible").performClick()
+    }
+
     @Test fun launchAndMenu() {
         ui.onNodeWithText("Search places").assertIsDisplayed()
-        ui.onNodeWithText("Your location").assertIsDisplayed()
+        ui.onNodeWithText("Your location").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Maps").assertDoesNotExist()
         screenshot("home")
-        ui.onNodeWithContentDescription("Menu").performClick()
+        ui.onNodeWithContentDescription("More").performClick()
+        ui.onNodeWithText("Views").assertIsDisplayed().performClick()
         ui.onNodeWithText("Satellite").assertIsDisplayed().performClick()
         ui.runOnIdle { assertTrue(model.satellite) }
+        ui.onNodeWithContentDescription("More").performClick()
         screenshot("menu")
-        ui.onNodeWithContentDescription("Settings").performClick()
-        ui.onNodeWithText("Dark").performClick()
+        ui.onNodeWithText("Settings").performClick()
+        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Dark"))
+        ui.onNodeWithText("Dark").performScrollTo().performClick()
         ui.runOnIdle { assertEquals("dark", model.settings.theme) }
         screenshot("settings-dark")
-        ui.onNodeWithText("Walking and accessibility").performClick()
-        ui.onNodeWithText("Wheelchair").performScrollTo().performClick()
-        ui.onNodeWithText("Done").performClick()
+        chooseWheelchairInSettings()
         ui.runOnIdle {
             assertTrue(model.settings.prefs.wheelchair)
             assertEquals(Stairs.STAIRS_NEVER, model.settings.prefs.options().stairs)
@@ -479,9 +486,10 @@ class PlannerUiTest {
             ui.onAllNodesWithText(choice).onFirst().performClick()
             ui.waitForIdle()
         }
+        ui.onNodeWithContentDescription("Choose where the trip starts").performClick()
         find("Your location", "Ber", "Bern")
         ui.runOnIdle { assertEquals("Bern", model.origin?.name) }
-        find("Search places", "Züri", "Zürich HB")
+        find("Where to?", "Züri", "Zürich HB")
         ui.runOnIdle {
             assertEquals("Zürich HB", model.destination?.name)
             assertEquals(Panel.Results, model.panel)
@@ -599,6 +607,7 @@ class PlannerUiTest {
         awaitText("Orte suchen")
         screenshot("compact-de")
         ui.runOnIdle { model.push(Panel.Settings) }
+        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Gehen und Hindernisfreiheit"))
         awaitText("Gehen und Hindernisfreiheit")
         screenshot("compact-de-settings")
         ui.runOnIdle { assertTrue(model.back()); model.push(Panel.Options) }
@@ -620,9 +629,12 @@ class PlannerUiTest {
     }
 
     @Test fun switchesAndFavoritesPersist() {
+        ui.onNodeWithContentDescription("More").performClick()
         ui.onNodeWithText("Add-ons").performClick()
-        ui.onNodeWithText("3D stations").performClick()
-        ui.onNodeWithText("AR camera").performClick()
+        ui.onNodeWithTag("addons-list").performScrollToNode(hasText("3D stations"))
+        ui.onNodeWithText("3D stations").performScrollTo().performClick()
+        ui.onNodeWithTag("addons-list").performScrollToNode(hasText("AR camera"))
+        ui.onNodeWithText("AR camera").performScrollTo().performClick()
         screenshot("addons")
         ui.runOnIdle {
             model.settings.load()
@@ -633,8 +645,11 @@ class PlannerUiTest {
             assertTrue(model.library.savePlace(zurich, "fav", "A local nickname"))
             model.library.load()
         }
-        ui.onNodeWithText("Saved").performClick()
+        ui.onNodeWithContentDescription("More").performClick()
+        ui.onNodeWithText("Settings").performClick()
+        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Home"))
         ui.onNodeWithText("Home").assertIsDisplayed()
+        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("A local nickname"))
         ui.onNodeWithText("A local nickname").assertIsDisplayed()
         screenshot("saved")
         ui.onNodeWithText("A local nickname").performClick()

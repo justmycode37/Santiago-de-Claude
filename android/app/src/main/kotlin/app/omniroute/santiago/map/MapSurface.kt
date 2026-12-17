@@ -18,10 +18,12 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import app.omniroute.santiago.community.communityPinBitmap
+import app.omniroute.santiago.community.isCommunityPin
 import app.omniroute.santiago.kante.coord
 import kante.v1.BBox
 import kante.v1.Coord
@@ -55,6 +57,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.MultiPoint
 import org.maplibre.geojson.Point
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** One View and lifecycle per composition. Theme changes replace the style, never the MapView. */
 internal class MapSurface(
@@ -75,6 +78,8 @@ internal class MapSurface(
     private var released = false
     private val mapView: MapView
     private val allowMeshes = Build.VERSION.SDK_INT >= 29 && !lowMemoryDevice
+    private val city = if (allowMeshes) CityBuildingsView(context) else null
+    private var buildingVersion = -1
     private val markers = MapMarkers(context, scope, allowMeshes)
     private val stations = if (allowMeshes) {
         StationLayer(context, scope, ::onStations)
@@ -99,7 +104,9 @@ internal class MapSurface(
     private val shapeKeys = mutableMapOf<String, Any>()
     private val shapeJobs = mutableMapOf<String, Job>()
     private val shapes = mutableMapOf<String, Shapes>()
+    private var previousPins: PlaceTargets? = null
     private val pinImages = HashMap<String, Bitmap>()
+    private val nightPins = HashMap<String, Bitmap>()
     private var area: BBox? = null
     private var platforms: Platforms? = null
     private var platformJob: Job? = null
@@ -117,6 +124,11 @@ internal class MapSurface(
             .foregroundLoadColor(if (frame.dark) 0xff151920.toInt() else 0xffeef1f2.toInt())
         mapView = MapView(context, opts)
         addView(mapView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        city?.let { layer ->
+            layer.onExtrusionsChanged = { if (!released) updateOverlays() }
+            layer.onUnsupported = { buildingVersion = -1; if (!released) updateOverlays() }
+            addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
         if (stations != null) addView(stations, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(markers, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         mapView.onCreate(null)
@@ -141,6 +153,7 @@ internal class MapSurface(
         if (released) return
         // MapLibre exposes its own accessibility node. Label it in the chosen app language.
         if (mapView.contentDescription != mapLabel) mapView.contentDescription = mapLabel
+        val returning = data.foreground && !frame.foreground
         val fleetChanged = frame.vehicles.isEmpty() != data.vehicles.isEmpty()
         val changedTarget = frame.overlay?.session != data.overlay?.session ||
             frame.overlay?.key != data.overlay?.key
@@ -159,11 +172,24 @@ internal class MapSurface(
             next.addObserver(this)
         }
         if (released) return
+        if (!data.foreground) {
+            // Settings and full-screen search cover the map. Keep its GL surface, style,
+            // camera and icon atlas, but stop drawing vehicles and requesting new tiles.
+            if (started) stopMap()
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            return
+        }
+        if (returning) {
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            if (next.currentState.isAtLeast(Lifecycle.State.STARTED)) startMap()
+            if (next.currentState.isAtLeast(Lifecycle.State.RESUMED)) resumeMap()
+        }
         val surface = map
         if (surface != null && surface.uiSettings.isRotateGesturesEnabled != data.rotateGestures) {
             surface.uiSettings.isRotateGesturesEnabled = data.rotateGestures
         }
         markers.bind(data)
+        city?.bind(data.buildings, data.theme, saver = !allowDem || data.overlay?.focus != null)
         if (stations?.bind(data) == true && surface != null && started) {
             lastViewport?.let { stations.refresh(it.first, surface.cameraPosition) }
         }
@@ -178,11 +204,13 @@ internal class MapSurface(
     private fun connect(controller: MapLibreMap) {
         map = controller
         markers.map = controller
+        city?.map = controller
         stations?.map = controller
         controller.setLatLngBoundsForCameraTarget(LatLngBounds.from(48.6, 12.2, 44.9, 4.5))
         controller.uiSettings.isRotateGesturesEnabled = frame.rotateGestures
         controller.addOnMapClickListener { point ->
-            if (!released) select(controller, point)
+            if (!released && !selectFeature(controller, controller.projection.toScreenLocation(point)))
+                frame.onTap(point.coord())
             true
         }
         controller.addOnMapLongClickListener { point ->
@@ -198,6 +226,8 @@ internal class MapSurface(
         }
         controller.addOnCameraMoveListener {
             if (!released) {
+                positionPopup(controller)
+                city?.onCameraMove()
                 markers.invalidate()
                 stations?.invalidate()
                 updateOverlays()
@@ -246,6 +276,7 @@ internal class MapSurface(
                 tunnels?.clear()
                 installing = true
                 buildingsVisible = false
+                buildingVersion = -1
                 appliedMask = null
                 hikingVisible = false
                 reliefVisible = false
@@ -258,7 +289,7 @@ internal class MapSurface(
                     loaded.addImage("santiago-walk-arrow", walkArrow())
                     loaded.addImage("santiago-portal", tunnelEntrance())
                     loaded.addImage("santiago-road-portal", roadPortalIcon(theme == BaseMap.NIGHT))
-                    if (pinImages.isNotEmpty()) loaded.addImages(pinImages)
+                    if (pinImages.isNotEmpty()) loaded.addImages(if (theme == BaseMap.NIGHT) nightPins else pinImages)
                     for ((name, data) in shapes) updateSource(name, data.json)
                     updateOverlays()
                     if (recovery.loaded()) frame.onMapReady()
@@ -339,6 +370,7 @@ internal class MapSurface(
 
     private fun onStations(meshes: List<StationMesh>) {
         if (released) return
+        city?.setStations(meshes)
         // Only remove extrusions containing an actual roof sample. A station's rectangular
         // extent would hide nearby blocks as well. Limit the geographic expression per tile.
         val samples = meshes.asSequence().flatMap { station ->
@@ -380,13 +412,15 @@ internal class MapSurface(
         }
         val show = frame.buildings && tilt > 1.0
         val mask = if (raised) roofMask else null
-        if (show && mask !== appliedMask) {
+        val version = city?.extrusionVersion ?: 0
+        if (show && (mask !== appliedMask || version != buildingVersion)) {
             val height = Expression.has("render_height")
             val filter = if (mask == null) height else Expression.all(
                 height, Expression.gt(Expression.distance(mask), 0.1),
             )
-            loaded.getLayerAs<FillExtrusionLayer>(BUILDINGS)?.setFilter(filter)
+            loaded.getLayerAs<FillExtrusionLayer>(BUILDINGS)?.setFilter(city?.extrusionFilter(filter) ?: filter)
             appliedMask = mask
+            buildingVersion = version
         }
         if (show == buildingsVisible) return
         buildingsVisible = show
@@ -401,7 +435,7 @@ internal class MapSurface(
         val loaded = style ?: return
         val position = controller.cameraPosition
         val box = controller.projection.visibleRegion.latLngBounds.asBBox()
-        val trains = frame.route.needsRails() || (allowMeshes && position.tilt >= 3 && position.zoom >= 15 &&
+        val trains = frame.route.needsRails() || (allowMeshes && position.zoom >= 15 &&
             frame.vehicles.any { it.line.mode.onRails() })
         tunnels.update(controller, loaded, box, position.zoom, width, height, trains)
     }
@@ -432,7 +466,9 @@ internal class MapSurface(
         refreshRoute()
         val trails = data.trails
         val places = data.places
-        val selected = data.selectedPlace
+        // A popup is anchored above the existing symbol. There is no reason to remove,
+        // reserialize and re-upload hundreds of unrelated features on every open/close.
+        val selected = data.selectedPlace?.takeUnless(::isCommunityPin)
         val platform = data.platform
         shape(TRAILS, trails, trails.isEmpty()) { trailShapes(trails) }
         shape(PLACES, places to selected, places.isEmpty() && selected == null) { placeShapes(places, selected) }
@@ -448,6 +484,7 @@ internal class MapSurface(
         shapeJobs.remove(name)?.cancel()
         if (empty) {
             shapes.remove(name)
+            if (name == PLACES) previousPins = null
             updateSource(name, EMPTY_FEATURES)
             if (name == ROUTE) stations?.setWalks(emptyList())
             return
@@ -456,6 +493,7 @@ internal class MapSurface(
             val data = withContext(Dispatchers.Default) { build() }
             if (data.icons.isNotEmpty()) installPins(data.icons)
             val old = shapes.put(name, data)
+            if (name == PLACES && old?.json != data.json) previousPins = old?.targets
             shapeJobs.remove(name)
             if (old?.json != data.json) updateSource(name, data.json)
             if (name == ROUTE) stations?.setWalks(data.walks)
@@ -468,6 +506,7 @@ internal class MapSurface(
         if (missing.isEmpty()) return
         val rendered = withContext(Dispatchers.Default) {
             val images = HashMap<String, Bitmap>()
+            val night = HashMap<String, Bitmap>()
             for ((key, place) in missing) {
                 // 96 @ 3x stays crisp up to the selected size. A malformed icon can fall
                 // back to the circle under it without losing the rest of the pins.
@@ -478,15 +517,21 @@ internal class MapSurface(
                 } ?: continue
                 icon.density = 480
                 images[key] = icon
+                val navy = app.omniroute.santiago.community.communityPinStyle(place)?.fill == 0xFF344D77L
+                night[key] = if (navy)
+                    communityPinBitmap(place, 96, true)?.also { it.density = 480 } ?: icon
+                    else icon
             }
-            images
+            images to night
         }
-        if (rendered.isEmpty()) return
-        pinImages.putAll(rendered)
-        style?.addImages(rendered)
+        if (rendered.first.isEmpty()) return
+        pinImages.putAll(rendered.first)
+        nightPins.putAll(rendered.second)
+        style?.addImages(if (shown == BaseMap.NIGHT) rendered.second else rendered.first)
     }
 
     private fun updateSource(name: String, data: String) {
+        if (name == ROUTE || name == TRAILS) city?.setLines(name, data.takeUnless { it == EMPTY_FEATURES })
         style?.getSourceAs<GeoJsonSource>(name)?.setGeoJson(data)
     }
 
@@ -578,11 +623,13 @@ internal class MapSurface(
         if (released || !started || width <= 0 || height <= 0) return
         val position = controller.cameraPosition
         val center = position.target ?: return
+        positionPopup(controller, dismissOutside = true)
         camera.save(position)
         markers.invalidate()
         stations?.invalidate()
         updateOverlays()
         val box = controller.projection.visibleRegion.latLngBounds.asBBox()
+        city?.onCameraIdle()
         refreshPlatforms(box, position.zoom)
         stations?.refresh(box, position)
         if (lastViewport?.first != box || lastViewport?.second != position.zoom) {
@@ -592,19 +639,46 @@ internal class MapSurface(
         frame.onCameraChanged(center.coord(), position.zoom, position.bearing, position.tilt)
     }
 
-    private fun select(controller: MapLibreMap, location: LatLng) {
-        val at = controller.projection.toScreenLocation(location)
-        if (markers.select(at)) return
+    fun unproject(x: Float, y: Float): Coord? {
+        if (released || !started || x !in 0f..width.toFloat() || y !in 0f..height.toFloat()) return null
+        return map?.projection?.fromScreenLocation(PointF(x, y))?.coord()
+    }
+
+    fun panBy(dx: Float, dy: Float) {
+        if (released || !started || !dx.isFinite() || !dy.isFinite()) return
+        camera.keepManualView()
+        map?.scrollBy(-dx, -dy, 0L)
+    }
+
+    private fun positionPopup(controller: MapLibreMap, dismissOutside: Boolean = false) {
+        val popup = frame.popup
+        val pin = popup.pin ?: return
+        val at = controller.projection.toScreenLocation(pin.pos.latLng())
+        if (!at.x.isFinite() || !at.y.isFinite() ||
+            (dismissOutside && (at.x < 0 || at.x > width || at.y < 0 || at.y > height))) {
+            popup.dismiss()
+        } else popup.anchor = IntOffset(at.x.roundToInt(), at.y.roundToInt())
+    }
+
+    private fun selectFeature(controller: MapLibreMap, at: PointF): Boolean {
+        // A visible vehicle wins under the finger. Its invisible touch margin must
+        // never steal a tap on a stop or a place just beside the track.
+        if (markers.select(at, exact = true)) return true
         if (style != null) {
             val radius = 12 * dp
-            val hits = controller.queryRenderedFeatures(
-                RectF(at.x - radius, at.y - radius, at.x + radius, at.y + radius),
-                "board-platform", "place-dot", "route-stops", "platform-dot",
-            )
+            android.os.Trace.beginSection("Santiago.featureQuery")
+            val hits = try {
+                controller.queryRenderedFeatures(
+                    RectF(at.x - radius, at.y - radius, at.x + radius, at.y + radius),
+                    "board-platform", "place-dot", "community-pin", "route-stops", "platform-dot",
+                )
+            } finally {
+                android.os.Trace.endSection()
+            }
             val near = hits.minByOrNull { distance(controller, it, at) }
-            if (near != null && select(near)) return
+            if (near != null && select(near)) return true
         }
-        frame.onTap(location.coord())
+        return markers.select(at)
     }
 
     private fun distance(controller: MapLibreMap, feature: Feature, at: PointF): Float {
@@ -617,10 +691,12 @@ internal class MapSurface(
         when {
             feature.hasProperty("index") -> {
                 val index = feature.getNumberProperty("index").toInt()
-                val place = (if (index == -1) frame.selectedPlace else frame.places.getOrNull(index)) ?: return false
-                if (shapeJobs.containsKey(PLACES) || feature.getStringProperty("name") != place.name ||
-                    feature.getStringProperty("id") != place.id) return false
+                val id = feature.getStringProperty("id")
+                val name = feature.getStringProperty("name")
+                val targets = shapes[PLACES]?.targets ?: return false
+                val place = targets.resolve(index, id, name) ?: previousPins?.resolve(index, id, name) ?: return false
                 frame.onPlace(place)
+                map?.let { positionPopup(it) }
             }
             feature.hasProperty("edge") -> {
                 val data = platforms ?: return false
@@ -643,13 +719,28 @@ internal class MapSurface(
         return true
     }
 
-    // Observe the same events as MapLibre. A double tap and drag still performs quick zoom.
+    // MapLibre confirms a single tap after the double-tap timeout (~300 ms). A visible
+    // feature is already an unambiguous target on finger-up. Leave background taps
+    // to MapLibre so a double tap on the map tilts it without also dropping a pin.
+    private var handledFeature = false
     private val tiltDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         var x = 0f
         var y = 0f
         var drag = false
         val slop = ViewConfiguration.get(context).scaledTouchSlop
         override fun onDown(e: MotionEvent) = true
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            val controller = map ?: return false
+            if (markers.ownsTouch || e.eventTime - e.downTime >= ViewConfiguration.getLongPressTimeout())
+                return false
+            android.os.Trace.beginSection("Santiago.tap")
+            handledFeature = try {
+                selectFeature(controller, PointF(e.x, e.y))
+            } finally {
+                android.os.Trace.endSection()
+            }
+            return handledFeature
+        }
         override fun onDoubleTapEvent(e: MotionEvent): Boolean {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -675,7 +766,20 @@ internal class MapSurface(
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (!released) {
             if (vehicleCamera.active || frame.explorer?.active == true) vehicleCamera.touch(ev)
+            handledFeature = false
             tiltDetector.onTouchEvent(ev)
+            if (handledFeature) {
+                // Finish this gesture for the map without scheduling the same selection twice.
+                val cancel = MotionEvent.obtain(ev)
+                try {
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    super.dispatchTouchEvent(cancel)
+                    tiltDetector.onTouchEvent(cancel)
+                } finally {
+                    cancel.recycle()
+                }
+                return true
+            }
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -685,23 +789,28 @@ internal class MapSurface(
         if (w > 0 && h > 0) post { applyCamera(); idle(); updateVehicleCamera() }
     }
 
-    override fun onStart(owner: LifecycleOwner) {
-        if (released || started) return
+    override fun onStart(owner: LifecycleOwner) = startMap()
+    override fun onResume(owner: LifecycleOwner) = resumeMap()
+
+    private fun startMap() {
+        if (released || started || !frame.foreground) return
         started = true
         allowDem = !lowMemoryDevice && runCatching {
             context.getSystemService(ConnectivityManager::class.java)?.restrictBackgroundStatus !=
                 ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
         }.getOrDefault(false)
         mapView.onStart()
+        city?.bind(frame.buildings, frame.theme, saver = !allowDem || frame.overlay?.focus != null)
         applyTheme()
         applyCamera()
         idle()
     }
 
-    override fun onResume(owner: LifecycleOwner) {
-        if (released || resumed) return
+    private fun resumeMap() {
+        if (released || resumed || !frame.foreground) return
         resumed = true
         mapView.onResume()
+        city?.resume()
         markers.running = true
         updateVehicleCamera()
     }
@@ -721,6 +830,7 @@ internal class MapSurface(
     override fun onLowMemory() {
         if (!released) {
             stations?.trim()
+            city?.trim()
             markers.trimMeshes()
             tunnels?.clear()
             mapView.onLowMemory()
@@ -737,6 +847,7 @@ internal class MapSurface(
         vehicleCamera.pause()
         resumed = false
         markers.running = false
+        city?.pause()
         mapView.onPause()
     }
 
@@ -761,11 +872,14 @@ internal class MapSurface(
         scope.cancel()
         stopMap()
         markers.map = null
+        city?.release()
         stations?.map = null
         stations?.trim()
         map = null
         style = null
         pinImages.clear()
+        nightPins.clear()
+        previousPins = null
         mapView.onDestroy()
     }
 }

@@ -63,6 +63,12 @@ class MapStylesTest {
             assertEquals(ROUTE, layers.getValue("ride-tunnel").getString("source"))
             assertTrue(layers.getValue("ride-tunnel").getJSONObject("paint").has("line-dasharray"))
             assertEquals(PLACES, layers.getValue("community-pin").getString("source"))
+            // Hidden symbols must not leave an invisible circle that still receives taps.
+            assertEquals("rank", layers.getValue("place-dot").getJSONArray("filter").getString(1))
+            val icons = layers.getValue("community-pin").getJSONObject("layout")
+            assertFalse(icons.optBoolean("icon-allow-overlap"))
+            assertEquals(18, icons.getJSONArray("text-field").getInt(3))
+            assertTrue(icons.getBoolean("text-optional"))
             assertEquals("icon", layers.getValue("community-pin").getJSONObject("layout")
                 .getJSONArray("icon-image").getString(1))
             val order = layers.keys.toList()

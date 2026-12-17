@@ -1,0 +1,392 @@
+package app.omniroute.santiago.ui
+
+import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Exact web CSS motion curves from index.html (:root and .bar-cursor). */
+internal val ChromeSpringEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+internal val ChromeBounceEasing = CubicBezierEasing(0.34f, 1.45f, 0.64f, 1f)
+internal val ChromeBarCursorEasing = CubicBezierEasing(0.22f, 1.14f, 0.34f, 1f)
+
+/** Exact web CSS chrome color tokens from index.html (:root and :root[data-theme="dark"]). */
+@Immutable
+internal data class ChromePalette(
+    val dark: Boolean,
+    val barBg: Color,
+    val barText: Color,
+    val barSecondary: Color,
+    val icon: Color,
+    val pressed: Color,
+    val clearBg: Color,
+    val rowBg: Color,
+    val hair: Color,
+    val navy: Color,
+    val accentInk: Color,
+    val you: Color,
+    val rose: Color,
+    val sun: Color,
+    val sunInk: Color,
+    val tang: Color,
+    val alert: Color,
+    val glass: Color,
+    val spOff: Color,
+    val northRed: Color,
+    val pinToFill: Color,
+    val pinToDot: Color,
+    val pinFromFill: Color,
+    val pinFromStroke: Color,
+    val pinFromDot: Color,
+)
+
+private val LightChromePalette = ChromePalette(
+    dark = false,
+    barBg = Color(0xFFFFFFFF),
+    barText = Color(0xFF1C1C1E),
+    barSecondary = Color(0xFF6C6C70),
+    icon = Color(0xFF000000),
+    pressed = Color(0xFFF2F2F7),
+    clearBg = Color(0xFFC7C7CC),
+    rowBg = Color(0xFFF2F2F7),
+    hair = Color(0x1F3C3C43),
+    navy = Color(0xFF344D77),
+    accentInk = Color(0xFF344D77),
+    you = Color(0xFF0A84FF),
+    rose = Color(0xFFC55A82),
+    sun = Color(0xFFFFD34B),
+    sunInk = Color(0xFF344D77),
+    tang = Color(0xFFFF7241),
+    alert = Color(0xFFA8456B),
+    glass = Color(0xD1F6F6F8),
+    spOff = Color(0x2E1C1C1E),
+    northRed = Color(0xFFE5484D),
+    pinToFill = Color(0xFF14161A),
+    pinToDot = Color(0xFFFFD34B),
+    pinFromFill = Color(0xFFFFFFFF),
+    pinFromStroke = Color(0xFF14161A),
+    pinFromDot = Color(0xFF14161A),
+)
+
+private val DarkChromePalette = ChromePalette(
+    dark = true,
+    barBg = Color(0xFF2C2C2E),
+    barText = Color(0xFFFFFFFF),
+    barSecondary = Color(0xFFAEAEB2),
+    icon = Color(0xFFFFFFFF),
+    pressed = Color(0xFF3A3A3C),
+    clearBg = Color(0xFF636366),
+    rowBg = Color(0xFF3A3A3C),
+    hair = Color(0x1AFFFFFF),
+    navy = Color(0xFF4A6AA3),
+    accentInk = Color(0xFF9DB4DD),
+    you = Color(0xFF0A84FF),
+    rose = Color(0xFFC55A82),
+    sun = Color(0xFFFFD34B),
+    sunInk = Color(0xFF344D77),
+    tang = Color(0xFFFF7241),
+    alert = Color(0xFFE28CAD),
+    glass = Color(0xC71C1C1E),
+    spOff = Color(0x2EFFFFFF),
+    northRed = Color(0xFFE5484D),
+    pinToFill = Color(0xFFF2F3F5),
+    pinToDot = Color(0xFF14161A),
+    pinFromFill = Color(0xFF14161A),
+    pinFromStroke = Color(0xFFF2F3F5),
+    pinFromDot = Color(0xFFF2F3F5),
+)
+
+@Composable
+internal fun chromePalette(): ChromePalette {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return if (isDark) DarkChromePalette else LightChromePalette
+}
+
+/** Matches Android's "Remove animations" (web prefers-reduced-motion: reduce). */
+@Composable
+internal fun rememberReducedMotion(): Boolean {
+    if (isReducedMotion) return true
+    if (LocalInspectionMode.current) return false
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        }.getOrDefault(false)
+    }
+}
+
+/** Overlay button name from src/app/overlays.ts syncButton(). */
+internal fun chromeOverlayLabel(eventsEnabled: Boolean, placesEnabled: Boolean): String? = when {
+    eventsEnabled && placesEnabled -> "Events and places"
+    eventsEnabled -> "Events"
+    placesEnabled -> "Places"
+    else -> null
+}
+
+/** Shared 44dp circular floating action button matching web `.fab` and `.fab.active`. */
+@Composable
+internal fun ChromeFab(
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    enabled: Boolean = true,
+    toggleSelected: Boolean? = null,
+    contentColorOverride: Color? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val palette = chromePalette()
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val activePressed = remember(palette.navy) { lerp(palette.navy, Color.Black, 0.18f) }
+    val targetBg = when {
+        active && isPressed -> activePressed
+        active -> palette.navy
+        isPressed -> palette.pressed
+        else -> palette.barBg
+    }
+    val targetFg = contentColorOverride ?: if (active) Color.White else palette.icon
+    val bg by animateColorAsState(targetBg, tween(if (isPressed) 60 else 300), label = "fabBg")
+    val fg by animateColorAsState(targetFg, tween(300), label = "fabFg")
+
+    Surface(
+        modifier = modifier
+            .size(44.dp)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = description
+                if (toggleSelected != null) selected = toggleSelected
+            },
+        shape = CircleShape,
+        color = bg,
+        shadowElevation = 6.dp,
+    ) {
+        Box(
+            modifier = Modifier.size(44.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides fg) {
+                content()
+            }
+        }
+    }
+}
+
+/** Compact iOS-style switch matching `.topic-row .switch` (51x31 scaled by 0.8 => 41x25dp). */
+@Composable
+internal fun ChromeSwitch(
+    checked: Boolean,
+    palette: ChromePalette,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) palette.navy else palette.spOff,
+        animationSpec = tween(if (reducedMotion) 0 else 250),
+        label = "switchTrack",
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 16.dp else 0.dp,
+        animationSpec = tween(if (reducedMotion) 0 else 300, easing = ChromeSpringEasing),
+        label = "switchThumb",
+    )
+    Box(
+        modifier = modifier
+            .size(width = 41.dp, height = 25.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(trackColor),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = 1.7.dp + thumbOffset)
+                .size(21.6.dp)
+                .shadow(2.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Color.White),
+        )
+    }
+}
+
+/** Rounded 29dp square icon tile matching `.topic-row .set-ic`. */
+@Composable
+internal fun TopicIconTile(
+    background: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 29.dp,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(9.dp))
+            .background(background),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+private const val PIN_ART_BODY_PATH =
+    "M13,34 C10,25 0,20 0,13 A13,13 0 0,1 26,13 C26,20 16,25 13,34 Z"
+
+/** Exact web `.pin-art.from` / `.pin-art.to` SVG (viewBox="-2 -2 30 38", 15x19dp). */
+@Composable
+internal fun PinArtIcon(
+    start: Boolean,
+    palette: ChromePalette,
+    modifier: Modifier = Modifier.size(width = 15.dp, height = 19.dp),
+) {
+    val body = remember { PathParser().parsePathString(PIN_ART_BODY_PATH).toPath() }
+    Canvas(modifier) {
+        val sx = size.width / 30f
+        val sy = size.height / 38f
+        withTransform({
+            scale(sx, sy, pivot = Offset.Zero)
+            translate(left = 2f, top = 2f)
+        }) {
+            if (start) {
+                drawPath(body, color = palette.pinFromFill, style = Fill)
+                drawPath(
+                    body,
+                    color = palette.pinFromStroke,
+                    style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                drawCircle(color = palette.pinFromDot, radius = 5f, center = Offset(13f, 13f))
+            } else {
+                drawPath(body, color = palette.pinToFill, style = Fill)
+                drawCircle(color = palette.pinToDot, radius = 5f, center = Offset(13f, 13f))
+            }
+        }
+    }
+}
+
+private const val MAP_TAB_CHEVRON_PATH = "M7,6 L12,2.5 L17,6"
+private const val MAP_TAB_PIN_PATH =
+    "M20,18 c0,5.5 -8,13 -8,13 s-8,-7.5 -8,-13 a8,8 0 1,1 16,0 Z"
+
+/** Exact web `.ic-map` SVG (viewBox="0 0 24 34", 25x34dp) with 180deg rotating chevron. */
+@Composable
+internal fun MapsPinIcon(
+    selected: Boolean,
+    chevronFlipped: Boolean,
+    tint: Color,
+    palette: ChromePalette,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier.size(width = 25.dp, height = 34.dp),
+) {
+    val chevronPath = remember { PathParser().parsePathString(MAP_TAB_CHEVRON_PATH).toPath() }
+    val pinPath = remember { PathParser().parsePathString(MAP_TAB_PIN_PATH).toPath() }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (chevronFlipped) 180f else 0f,
+        animationSpec = tween(if (reducedMotion) 0 else 200, easing = ChromeSpringEasing),
+        label = "pinChevronRotate",
+    )
+    Canvas(modifier) {
+        val sx = size.width / 24f
+        val sy = size.height / 34f
+        withTransform({ scale(sx, sy, pivot = Offset.Zero) }) {
+            withTransform({ rotate(degrees = chevronRotation, pivot = Offset(12f, 4f)) }) {
+                drawPath(
+                    path = chevronPath,
+                    color = tint,
+                    style = Stroke(width = 2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
+            if (selected) {
+                drawPath(path = pinPath, color = tint, style = Fill)
+            }
+            drawPath(
+                path = pinPath,
+                color = tint,
+                style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+            if (selected) {
+                drawCircle(color = palette.rowBg, radius = 3f, center = Offset(12f, 18f))
+            } else {
+                drawCircle(
+                    color = tint,
+                    radius = 3f,
+                    center = Offset(12f, 18f),
+                    style = Stroke(width = 1.8f),
+                )
+            }
+        }
+    }
+}
+
+private const val NORTH_TOP_PATH = "M12,2.5 L16,12 H8 Z"
+private const val NORTH_BOTTOM_PATH = "M12,21.5 L8,12 H16 Z"
+
+/** Exact web `#northBtn` two-tone compass needle SVG (viewBox="0 0 24 24", 26dp). */
+@Composable
+internal fun NorthNeedleIcon(
+    bearing: Double,
+    palette: ChromePalette,
+    modifier: Modifier = Modifier.size(26.dp),
+) {
+    val northPath = remember { PathParser().parsePathString(NORTH_TOP_PATH).toPath() }
+    val southPath = remember { PathParser().parsePathString(NORTH_BOTTOM_PATH).toPath() }
+    Canvas(modifier) {
+        val scale = size.minDimension / 24f
+        withTransform({
+            scale(scale, scale, pivot = Offset.Zero)
+            rotate(degrees = -bearing.toFloat(), pivot = Offset(12f, 12f))
+        }) {
+            drawPath(northPath, color = palette.northRed, style = Fill)
+            drawPath(southPath, color = palette.icon.copy(alpha = 0.45f), style = Fill)
+        }
+    }
+}

@@ -144,6 +144,21 @@ class MapGeometryTest {
         }
     }
 
+    @Test fun aPinRemainsTappableWhileAReorderedViewportIsBeingDrawn() {
+        val wc = Place.newBuilder().setId("pl:toilets:7440000:46950000").setName("Public toilet")
+            .setIcon("wc").setPos(start).build()
+        val other = wc.toBuilder().setId("pl:toilets:7440100:46950000").build()
+        val old = placeShapes(listOf(wc, other)).targets!!
+        val new = placeShapes(listOf(other, wc)).targets!!
+        assertEquals(null, new.resolve(0, wc.id, wc.name))
+        assertEquals(wc, old.resolve(0, wc.id, wc.name))
+        assertEquals(wc, new.resolve(1, wc.id, wc.name))
+        assertEquals(null, new.resolve(1, wc.id, "different place"))
+        assertEquals(null, new.resolve(-1, wc.id, wc.name))
+        assertEquals(null, new.resolve(4, wc.id, wc.name))
+        assertEquals(wc, placeShapes(emptyList(), wc).targets!!.resolve(-1, wc.id, wc.name))
+    }
+
     @Test fun eventsAndPlacesUseTheirOwnGlyphsAndKeepTheSelectedPinAboveItsNeighbours() {
         fun venue(id: String, icon: String, name: String) = Place.newBuilder().setId(id).setIcon(icon)
             .setPos(start).setName(name).build()
