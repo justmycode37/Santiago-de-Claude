@@ -1,28 +1,8 @@
-"""Less-time-outside experiment tooling: download Ist-Daten, sample candidate trips, and evaluate policies.
-
-  outside.py istdaten CACHE YYYY-MM-DD [...]
-  outside.py sample   --data DATA --days D1,D2 --out candidates.jsonl.gz [--engine URL] [--trips 3000] [--seed 1] [--workers 8]
-  outside.py analyse  --candidates C.jsonl.gz --shelter shelter.csv --istdaten DIR --out DIR [--weights cold] [--engine URL]
-"""
-import argparse
-import bisect
-import collections
-import concurrent.futures as cf
-import csv
-import datetime as dt
-import gzip
-import importlib.util
-import io
-import json
-import math
+#!/usr/bin/env python3
+"""Less-time-outside experiment CLI: istdaten | sample | analyse."""
+import argparse, bisect, collections, concurrent.futures as cf, csv, datetime as dt, gzip, importlib.util, io, json, math, os, random, statistics, sys, unicodedata, zipfile
 from multiprocessing import Pool
-import os
 from pathlib import Path
-import random
-import statistics
-import sys
-import unicodedata
-import zipfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -52,9 +32,7 @@ def norm_line(s):
 
 def station_uic(sloid, fallback=None):
     p = (sloid or "").split("sloid:")
-    if len(p) == 2 and p[1].split(":")[0].isdigit():
-        return str(8500000 + int(p[1].split(":")[0]))
-    return fallback
+    return str(8500000 + int(p[1].split(":")[0])) if len(p) == 2 and p[1].split(":")[0].isdigit() else fallback
 
 
 def wgs84(e, n):
@@ -65,8 +43,7 @@ def wgs84(e, n):
 
 
 def dist_km(a, b):
-    la = math.radians((a[0] + b[0]) / 2)
-    return math.hypot((a[0] - b[0]) * 111.2, (a[1] - b[1]) * 111.2 * math.cos(la))
+    return math.hypot((a[0] - b[0]) * 111.2, (a[1] - b[1]) * 111.2 * math.cos(math.radians((a[0] + b[0]) / 2)))
 
 
 def _hops():
@@ -76,17 +53,12 @@ def _hops():
     return m
 
 
-# ---------------------------------------------------------------- istdaten
-
 def _swiss_unix(s):
-    s = s.strip()
-    if not s:
+    if not (s := s.strip()):
         return ""
     t = dt.datetime.strptime(s, "%d.%m.%Y %H:%M:%S" if s.count(":") == 2 else "%d.%m.%Y %H:%M")
-    def last_sunday(y, m):
-        d = dt.date(y, m + 1, 1) - dt.timedelta(days=1)
-        return d - dt.timedelta(days=(d.weekday() + 1) % 7)
-    summer = dt.datetime.combine(last_sunday(t.year, 3), dt.time(2)) <= t < dt.datetime.combine(last_sunday(t.year, 10), dt.time(3))
+    last_sun = lambda m: (d := dt.date(t.year, m + 1, 1) - dt.timedelta(days=1)) - dt.timedelta(days=(d.weekday() + 1) % 7)
+    summer = dt.datetime.combine(last_sun(3), dt.time(2)) <= t < dt.datetime.combine(last_sun(10), dt.time(3))
     return str(int((t - dt.timedelta(hours=2 if summer else 1)).replace(tzinfo=dt.timezone.utc).timestamp()))
 
 
@@ -123,21 +95,17 @@ def reduce_day(args):
 def cmd_istdaten(a):
     os.makedirs(a.cache, exist_ok=True)
     links = _hops().discover_links()
-    missing = [d for d in a.days if d not in links]
-    if missing:
+    if missing := [d for d in a.days if d not in links]:
         raise SystemExit(f"not published: {missing}")
     with Pool(min(len(a.days), 8)) as p:
         for day, n in p.imap_unordered(reduce_day, [(a.cache, d, links[d]) for d in a.days]):
             print(day, n, flush=True)
 
 
-# ---------------------------------------------------------------- sample
-
 def load_addresses(data):
     zf = zipfile.ZipFile(Path(data) / "raw/register/adr.csv.zip")
-    name = next(n for n in zf.namelist() if n.endswith(".csv"))
     out = {c: {"core": [], "agglo": []} for c in CITIES}
-    with zf.open(name) as f:
+    with zf.open(next(n for n in zf.namelist() if n.endswith(".csv"))) as f:
         r = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig"), delimiter=";")
         ix = {c: i for i, c in enumerate(next(r))}
         for row in r:
@@ -145,8 +113,7 @@ def load_addresses(data):
                 continue
             p = wgs84(float(row[ix["ADR_EASTING"]]), float(row[ix["ADR_NORTHING"]]))
             item = (round(p[0], 6), round(p[1], 6), row[ix["BDG_CATEGORY"]] == "residential")
-            com = row[ix["COM_NAME"]]
-            if com in CITIES:
+            if (com := row[ix["COM_NAME"]]) in CITIES:
                 out[com]["core"].append(item)
                 continue
             for c, hub in CITIES.items():
@@ -173,7 +140,7 @@ def sample_trips(addr, n, days, rng):
         else:
             c2 = rng.choice([x for x in cities if x != c])
             kind, o, d, c = "intercity", rng.choice(home[c]["core"]), rng.choice(addr[c2]["core"]), f"{c}-{c2}"
-        day, minute = rng.choice(days), rng.randint(6 * 60 + 30, 20 * 60 + 30)
+        day, minute = rng.choice(days), rng.randint(390, 1230)
         t = dt.datetime.fromisoformat(day).replace(hour=minute // 60, minute=minute % 60, tzinfo=dt.timezone(dt.timedelta(hours=1)))
         trips.append({"id": len(trips), "kind": kind, "city": c, "from": o[:2], "to": d[:2], "day": day, "time": int(t.timestamp()), "km": round(dist_km(o, d), 2)})
     return trips
@@ -186,8 +153,7 @@ def walk_parts(w):
     for i in range(len(pts) - 1):
         m = dist_km((pts[i]["lat"], pts[i]["lon"]), (pts[i + 1]["lat"], pts[i + 1]["lon"])) * 1000
         k = cover.get(i)
-        la = lv[i].get("level", 0) if i < len(lv) else 0
-        lb = lv[i + 1].get("level", 0) if i + 1 < len(lv) else 0
+        la, lb = (lv[i].get("level", 0) if i < len(lv) else 0), (lv[i + 1].get("level", 0) if i + 1 < len(lv) else 0)
         key = "indoor" if k == "indoors" else "under" if (k == "underpass" or (la + lb) / 2 < 0) else "roof" if k in ("arcade", "passage") else "open"
         parts[key] += m
     if w.get("approximate"):
@@ -200,15 +166,15 @@ def journey_of(j):
         q = c.get("quay", {})
         return {"quay": q.get("id", ""), "station": q.get("stationId", ""), "name": q.get("stationName", ""), "level": q.get("level"),
                 "aimedArr": c.get("aimedArr"), "aimedDep": c.get("aimedDep"), "arr": c.get("arr"), "dep": c.get("dep")}
-    legs = []
-    for l in j["legs"]:
-        if l["type"] == "walk":
-            legs.append({"t": "walk", "kind": l["kind"], "dep": l["dep"], "arr": l["arr"], "s": l["durationS"], "m": l["distanceM"],
-                         "approx": l.get("approximate", False), "parts": walk_parts(l), "to": (l["to"].get("quay") or {}).get("id")})
-        else:
-            legs.append({"t": "ride", "line": l["line"].get("name", ""), "cat": l["line"].get("category", ""), "mode": l["line"].get("mode", ""),
-                         "trip": l["tripId"], "date": l["serviceDate"], "from": call_of(l["from"]), "to": call_of(l["to"]),
-                         "seated": l.get("stayOnBoard", False), "headway": l.get("headwayS")})
+    legs = [
+        {"t": "walk", "kind": l["kind"], "dep": l["dep"], "arr": l["arr"], "s": l["durationS"], "m": l["distanceM"],
+         "approx": l.get("approximate", False), "parts": walk_parts(l), "to": (l["to"].get("quay") or {}).get("id")}
+        if l["type"] == "walk" else
+        {"t": "ride", "line": l["line"].get("name", ""), "cat": l["line"].get("category", ""), "mode": l["line"].get("mode", ""),
+         "trip": l["tripId"], "date": l["serviceDate"], "from": call_of(l["from"]), "to": call_of(l["to"]),
+         "seated": l.get("stayOnBoard", False), "headway": l.get("headwayS")}
+        for l in j["legs"]
+    ]
     return {"dep": j["dep"], "arr": j["arr"], "transfers": j["transfers"], "walkS": j["walkS"], "legs": legs, "alerts": [a["kind"] for a in j.get("alerts", [])]}
 
 
@@ -242,10 +208,8 @@ def plan_trip(engine, trip):
 def cmd_sample(a):
     from kante_client import Engine
     cache = Path(a.out).with_suffix(".addresses.json.gz")
-    if cache.exists():
-        addr = json.load(gzip.open(cache, "rt"))
-    else:
-        addr = load_addresses(a.data)
+    addr = json.load(gzip.open(cache, "rt")) if cache.exists() else load_addresses(a.data)
+    if not cache.exists():
         json.dump(addr, gzip.open(cache, "wt"))
     print({c: {k: len(v) for k, v in d.items()} for c, d in addr.items()}, file=sys.stderr)
     trips = sample_trips(addr, a.trips, a.days.split(","), random.Random(a.seed))
@@ -258,8 +222,6 @@ def cmd_sample(a):
                 print(f"{done}/{len(trips)}", file=sys.stderr, flush=True)
 
 
-# ---------------------------------------------------------------- analyse
-
 def load_shelter(path):
     by, refuge = collections.defaultdict(collections.Counter), {}
     for r in csv.DictReader(open(path, encoding="utf-8")):
@@ -271,8 +233,7 @@ def load_shelter(path):
 
 
 def walk_exposure(leg, w):
-    parts = leg["parts"]
-    m = sum(parts.values())
+    parts, m = leg["parts"], sum(leg["parts"].values())
     if m <= 0:
         return 0.0, {"open": 0.0, "roof": 0.0, "under": 0.0, "indoor": 0.0}
     secs = {k: leg["s"] * v / m for k, v in parts.items()}
@@ -281,8 +242,7 @@ def walk_exposure(leg, w):
 
 def wait_exposure(quay, wait_s, in_vehicle_s, shelter, w, refuge_ok):
     cls, refuge = shelter
-    out_s = max(0.0, wait_s - in_vehicle_s)
-    part = CLASS_PART[cls.get(quay, "open")]
+    out_s, part = max(0.0, wait_s - in_vehicle_s), CLASS_PART[cls.get(quay, "open")]
     e = out_s * w[part]
     if refuge_ok and quay in refuge and out_s >= 2 * refuge[quay] + REFUGE_MARGIN_S:
         e = min(e, 2 * refuge[quay] * w["open"] + REFUGE_MARGIN_S * w[part])
@@ -301,23 +261,19 @@ def scheduled(j, shelter, w):
         else:
             if not l["seated"]:
                 dep, varr = l["from"]["aimedDep"] or l["from"]["dep"], l["from"]["aimedArr"]
-                wait = max(0, dep - t)
-                inveh = max(0, dep - max(t, varr)) if varr and varr < dep else 0
-                wait_e += wait_exposure(l["from"]["quay"], wait, inveh, shelter, w, False)[0]
+                wait_e += wait_exposure(l["from"]["quay"], max(0, dep - t), max(0, dep - max(t, varr)) if varr and varr < dep else 0, shelter, w, False)[0]
             t = l["to"]["aimedArr"] or l["to"]["arr"]
     return {"exp": walk_e + wait_e, "walk": walk_e, "wait": wait_e, "walk_open_s": walk_open}
 
 
 class Day:
     def __init__(self, path):
-        self.calls = collections.defaultdict(dict)
-        self.deps = collections.defaultdict(list)
-        self.by_minute = collections.defaultdict(list)
+        self.calls, self.deps, self.by_minute = collections.defaultdict(dict), collections.defaultdict(list), collections.defaultdict(list)
+        num = lambda x: int(x) if x else None
         with gzip.open(path, "rt", newline="") as f:
             r = csv.reader(f)
             next(r)
-            for fahrt, st, line, _prod, sa, a, _ar, sd, d, _dr, canc, _extra in r:
-                num = lambda x: int(x) if x else None
+            for fahrt, st, line, _p, sa, a, _ar, sd, d, _dr, canc, _ex in r:
                 rec = (num(sa), num(a) or num(sa), num(sd), num(d) or num(sd), canc == "1")
                 self.calls[fahrt][st] = rec
                 if rec[2] is not None:
@@ -331,19 +287,15 @@ class Day:
         def reaching(fs):
             fs = [f for f in fs if to_st in self.calls[f] and (self.calls[f][to_st][0] or 0) >= sched_dep]
             return [f for f in fs if self.calls[f][to_st][0] == sched_arr] or fs
-        same = reaching([f for ln, f in cands if ln == line])
-        if same:
+        if same := reaching([f for ln, f in cands if ln == line]):
             return same[0]
-        loose = reaching([f for ln, f in cands if ln.endswith(line) or line.endswith(ln)])
-        if len(loose) == 1:
+        if len(loose := reaching([f for ln, f in cands if ln.endswith(line) or line.endswith(ln)])) == 1:
             return loose[0]
-        anyl = reaching([f for _, f in cands])
-        return anyl[0] if len(anyl) == 1 else None
+        return anyl[0] if len(anyl := reaching([f for _, f in cands])) == 1 else None
 
     def headway(self, st, line, to_st, sched_dep):
         v = self.deps.get((st, line), [])
-        i = bisect.bisect_right(v, (sched_dep, "\uffff"))
-        for sd, f in v[i:i + 40]:
+        for sd, f in v[bisect.bisect_right(v, (sched_dep, "\uffff")):][:40]:
             if sd > sched_dep and to_st in self.calls[f] and (self.calls[f][to_st][0] or 0) > sd:
                 return sd - sched_dep
         return None
@@ -376,22 +328,18 @@ class Replanner:
             try:
                 res = self.engine.ask("Plan", {"from": {"id": station}, "to": {"pos": {"lat": to[0], "lon": to[1]}}, "time": t}, timeout=60)
                 js = [journey_of(j) for j in res.get("journeys", [])]
-            except Exception:  # noqa: BLE001
+            except Exception:
                 js = []
             self.cache[key] = min(js, key=lambda j: (j["arr"], j["transfers"])) if js else None
         return self.cache[key]
 
 
 def replay(j, day, shelter, w, live, to=None, replan=None, t_start=None, depth=0):
-    legs = j["legs"]
+    legs, plan = j["legs"], []
     rides = [l for l in legs if l["t"] == "ride"]
-    plan = []
     for l in rides:
         a, b, sd = station_uic(l["from"]["quay"]), station_uic(l["to"]["quay"]), l["from"]["aimedDep"]
-        if not a or not b or sd is None:
-            return None
-        f = day.find(a, norm_line(l["line"]), sd, b, l["to"]["aimedArr"])
-        if f is None:
+        if not a or not b or sd is None or (f := day.find(a, norm_line(l["line"]), sd, b, l["to"]["aimedArr"])) is None:
             return None
         plan.append((a, b, f))
     t = j["dep"] if t_start is None else t_start
@@ -420,23 +368,18 @@ def replay(j, day, shelter, w, live, to=None, replan=None, t_start=None, depth=0
         if gone:
             missed += 1
             again = replan(l["from"]["station"], to, t) if replan and to and depth < 3 else None
-            if again is not None:
-                rest = replay(again, day, shelter, w, live, to, replan, t_start=max(t, again["dep"]), depth=depth + 1)
-                if rest is not None:
-                    if rest.get("stranded"):
-                        return rest
-                    return {"stranded": False, "arr": rest["arr"], "exp": walk_e + wait_e + rest["exp"], "walk": walk_e + rest["walk"],
-                            "wait": wait_e + rest["wait"], "missed": missed + rest["missed"], "out_wait_s": out_wait + rest["out_wait_s"],
-                            "replanned": 1 + rest.get("replanned", 0), "held": held}
-            nxt = day.next_reaching(a, norm_line(l["line"]), b, t, l["from"]["aimedDep"])
-            if nxt is None:
+            if again is not None and (rest := replay(again, day, shelter, w, live, to, replan, t_start=max(t, again["dep"]), depth=depth + 1)) is not None:
+                if rest.get("stranded"):
+                    return rest
+                return {"stranded": False, "arr": rest["arr"], "exp": walk_e + wait_e + rest["exp"], "walk": walk_e + rest["walk"],
+                        "wait": wait_e + rest["wait"], "missed": missed + rest["missed"], "out_wait_s": out_wait + rest["out_wait_s"],
+                        "replanned": 1 + rest.get("replanned", 0), "held": held}
+            if not (nxt := day.next_reaching(a, norm_line(l["line"]), b, t, l["from"]["aimedDep"])):
                 return {"stranded": True}
             dep, arr, varr = nxt[0], nxt[1], None
         else:
             arr, varr = cb[1], (ca[1] if ca[0] is not None else None)
-        wait = max(0, dep - t)
-        inveh = max(0, dep - max(t, varr)) if varr and varr < dep else 0
-        e, o, _ = wait_exposure(l["from"]["quay"], wait, inveh, shelter, w, live)
+        e, o, _ = wait_exposure(l["from"]["quay"], max(0, dep - t), max(0, dep - max(t, varr)) if varr and varr < dep else 0, shelter, w, live)
         wait_e += e
         out_wait += o
         t, here = arr, l["to"]["aimedArr"]
@@ -467,7 +410,7 @@ def risk(j, shelter, w, pmiss, day=None):
 
 
 def pick_policy(trip, base, sched, wt, cap, extra=None):
-    best, best_c = None, None
+    best = best_c = None
     for j in trip["journeys"]:
         if j["arr"] > base["arr"] + cap:
             continue
@@ -494,11 +437,9 @@ def cmd_analyse(a):
     os.makedirs(a.out, exist_ok=True)
     print(f"{len(trips)} trips with journeys", file=sys.stderr)
 
-    settings = [(wt, cap) for wt in (1, 2, 4) for cap in (300, 600, 900)]
-    per_trip = []
+    settings, per_trip = [(wt, cap) for wt in (1, 2, 4) for cap in (300, 600, 900)], []
     for t in trips:
-        js = [j for j in t["journeys"] if "default" in j["found"]]
-        if not js:
+        if not (js := [j for j in t["journeys"] if "default" in j["found"]]):
             continue
         base = min(js, key=lambda j: (j["arr"], j["transfers"], -j["dep"]))
         sched = {id(j): scheduled(j, shelter, w) for j in t["journeys"]}
@@ -517,8 +458,8 @@ def cmd_analyse(a):
             "share_wait": round(sum(r["b"]["wait"] for r in per_trip) / max(1, sum(r["b"]["exp"] for r in per_trip)), 3),
         },
         "floor_within_15": summary(per_trip, lambda r: (r["b"]["exp"] - r["floor"]) / 60),
+        "timetable": [],
     }
-    report["timetable"] = []
     for wt, cap in settings:
         changed = [r for r in per_trip if r["picks"][(wt, cap)] is not r["base"]]
         saved = lambda r, s=(wt, cap): (r["b"]["exp"] - r["sched"][id(r["picks"][s])]["exp"]) / 60
@@ -535,24 +476,19 @@ def cmd_analyse(a):
                             "later": summary([r for r in per_trip if r["kind"] == k], later)} for k in ("urban", "agglo", "intercity")},
         })
 
-    MAIN = (2, 600)
-    all_days = sorted({r["day"] for r in per_trip})
+    MAIN, all_days = (2, 600), sorted({r["day"] for r in per_trip})
     paths = {d: Path(a.istdaten) / f"{d}.csv.gz" for d in all_days}
     for d in all_days:
         if not paths[d].exists():
             print(f"no measured times for {d}", file=sys.stderr)
-    days = [d for d in all_days if paths[d].exists()]
-
-    tally = collections.defaultdict(lambda: [0, 0])
+    days, tally = [d for d in all_days if paths[d].exists()], collections.defaultdict(lambda: [0, 0])
     for d in days:
         day = Day(paths[d])
         for r in [r for r in per_trip if r["day"] == d]:
-            x = replay(r["base"], day, shelter, w, False, r["trip"]["to"], replan)
-            for slack, gone, _ in (x or {}).get("held", []):
+            for slack, gone, _ in (replay(r["base"], day, shelter, w, False, r["trip"]["to"], replan) or {}).get("held", []):
                 tally[bucket(slack)][0] += 1
                 tally[bucket(slack)][1] += int(gone)
         print(f"{d}: fitted ({replan.asked} replans asked)", file=sys.stderr)
-        del day
     pmiss = [tally[i][1] / tally[i][0] if tally[i][0] else 0.0 for i in range(len(SLACK_BUCKETS))]
     report["missed_by_slack"] = [{"from_s": b, "changes": tally[i][0], "missed": round(pmiss[i], 3)} for i, b in enumerate(SLACK_BUCKETS)]
 
@@ -569,7 +505,6 @@ def cmd_analyse(a):
                     out[f"{pol}{'+live' if live else ''}"] = replay(j, day, shelter, w, live, r["trip"]["to"], replan)
             replays.append(out)
         print(f"{d}: {len(replays)} trips replayed ({replan.asked} replans asked)", file=sys.stderr)
-        del day
 
     rob = [r for r in per_trip if "robust" in r]
     report["timetable_robust"] = {
@@ -580,7 +515,8 @@ def cmd_analyse(a):
     }
     ok = [r for r in replays if all(r[k] and not r[k]["stranded"] for k in KEYS)]
     rep = {"trips": len(replays), "matched": len(ok),
-           "stranded": {k: sum(1 for r in replays if r[k] and r[k]["stranded"]) for k in POLICIES}}
+           "stranded": {k: sum(1 for r in replays if r[k] and r[k]["stranded"]) for k in POLICIES},
+           "planned_vs_real_fastest_outside_min": summary(ok, lambda r: (r["fastest"]["exp"] - r["base_sched"]) / 60)}
     for k in KEYS:
         rep[k] = {
             "outside_min": summary(ok, lambda r, k=k: r[k]["exp"] / 60),
@@ -590,7 +526,6 @@ def cmd_analyse(a):
             "missed_share": round(sum(1 for r in ok if r[k]["missed"]) / max(1, len(ok)), 3),
             "replanned_share": round(sum(1 for r in ok if r[k].get("replanned")) / max(1, len(ok)), 3),
         }
-    rep["planned_vs_real_fastest_outside_min"] = summary(ok, lambda r: (r["fastest"]["exp"] - r["base_sched"]) / 60)
     for k in KEYS[1:]:
         rep[f"saved_{k}"] = summary(ok, lambda r, k=k: (r["fastest"]["exp"] - r[k]["exp"]) / 60)
         rep[f"saved_{k}_ge5"] = round(sum(1 for r in ok if r["fastest"]["exp"] - r[k]["exp"] >= 300) / max(1, len(ok)), 3)
@@ -610,32 +545,28 @@ def cmd_analyse(a):
             g = lambda k: round(x[k]["exp"] / 60, 2) if x else ""
             wr.writerow([r["id"], r["kind"], r["city"], r["km"], round((r["base"]["arr"] - r["base"]["dep"]) / 60, 1), round(r["b"]["exp"] / 60, 2),
                          round(r["b"]["walk"] / 60, 2), round(r["b"]["wait"] / 60, 2), round(r["sched"][id(p)]["exp"] / 60, 2),
-                         round((p["arr"] - r["base"]["arr"]) / 60, 1), round(r["floor"] / 60, 2),
-                         g("fastest"), g("fastest+live"), g("less"), g("less+live"),
+                         round((p["arr"] - r["base"]["arr"]) / 60, 1), round(r["floor"] / 60, 2), g("fastest"), g("fastest+live"), g("less"), g("less+live"),
                          round((x["less+live"]["arr"] - x["fastest"]["arr"]) / 60, 1) if x else "", g("robust+live"),
                          round((x["robust+live"]["arr"] - x["fastest"]["arr"]) / 60, 1) if x else ""])
     print(json.dumps(report, indent=1, default=str))
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("istdaten")
     p.add_argument("cache")
     p.add_argument("days", nargs="+")
     p = sub.add_parser("sample")
+    for k in ("data", "days", "out"):
+        p.add_argument("--" + k, required=True)
     p.add_argument("--engine", default="http://127.0.0.1:18093")
-    p.add_argument("--data", required=True)
     p.add_argument("--trips", type=int, default=3000)
-    p.add_argument("--days", required=True)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--workers", type=int, default=8)
-    p.add_argument("--out", required=True)
     p = sub.add_parser("analyse")
-    p.add_argument("--candidates", required=True)
-    p.add_argument("--shelter", required=True)
-    p.add_argument("--istdaten", required=True)
-    p.add_argument("--out", required=True)
+    for k in ("candidates", "shelter", "istdaten", "out"):
+        p.add_argument("--" + k, required=True)
     p.add_argument("--weights", default="cold", choices=list(WEIGHTS))
     p.add_argument("--engine")
     a = ap.parse_args()

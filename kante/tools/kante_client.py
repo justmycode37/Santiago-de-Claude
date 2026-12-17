@@ -1,32 +1,5 @@
-"""The Kante engine's API for the Python scripts: its calls (kante/proto/kante/v1/engine.proto) over gRPC-Web, with
-the messages generated from the schema (kante/tools/pb, `npm run proto`). Needs only the standard library and
-`google.protobuf` (3.20 or later; Debian's python3-protobuf).
-
-    import sys; from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).resolve().parents[N] / "kante" / "tools"))   # (works under python3 -I too)
-    from kante_client import Engine, pb
-
-    kante = Engine("http://127.0.0.1:8080")
-    res = kante.plan(pb.PlanRequest(to=pb.PlaceRef(id="st:8507000"), ...))     # or the fields: kante.plan(to={...})
-    for d in kante.due(station="8507000", after=900).due: ...
-
-Each call is the method's name in snake case (GetTrip: get_trip, PlanWalk: plan_walk) and answers its response
-message; a stream (StreamVehicles) is a generator of them. An answer other than OK raises KanteError, with the gRPC
-status (`code`, as its name: "INVALID_ARGUMENT") and the engine's message.
-
-Scripts that keep and compare answers as JSON use the dict view instead: `kante.ask("PlanWalk", body)` takes the
-request as a dict and answers one (as_dict(): the fields by their JSON names, enums as words, a Leg as its ride or
-walk with `type`, a position as {"lat", "lon"} in degrees, a path as a list of them), and `message()` makes a message
-of such a dict.
-
-On the wire a position (Coord) is in 10⁷ of a degree (coord() makes one, latlon() reads one) and a path is an encoded
-polyline (decode_path(), encode_path()).
-"""
-import re
-import struct
-import sys
-import urllib.error
-import urllib.request
+"""gRPC-Web client for Kante (kante/proto/kante/v1/engine.proto). Needs stdlib + google.protobuf."""
+import re, struct, sys, urllib.error, urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "pb"))
@@ -41,36 +14,26 @@ SERVICE = pb.DESCRIPTOR.services_by_name["Engine"]
 CODES = ["OK", "CANCELLED", "UNKNOWN", "INVALID_ARGUMENT", "DEADLINE_EXCEEDED", "NOT_FOUND", "ALREADY_EXISTS",
          "PERMISSION_DENIED", "RESOURCE_EXHAUSTED", "FAILED_PRECONDITION", "ABORTED", "OUT_OF_RANGE", "UNIMPLEMENTED",
          "INTERNAL", "UNAVAILABLE", "DATA_LOSS", "UNAUTHENTICATED"]
+HOP_PRECISION = 5
+PATHS = {"Trip": {"geometry": 7, "path": 7}, "RideLeg": {"geometry": 7, "path": 7}, "Walk": {"geometry": 7}, "HopWay": {"path": HOP_PRECISION}}
+OLD_WORDS = {("Mode", "ON_DEMAND"): "ondemand", ("DoorKind", "ADDRESS"): "addr"}
 
 
 class KanteError(Exception):
-    """The engine said no (code: the gRPC status by its name), or could not be reached ("UNAVAILABLE")."""
-
     def __init__(self, code, message=""):
         super().__init__(f"{code}: {message}" if message else code)
         self.code, self.message = code, message
 
 
 def coord(lat, lon):
-    """A point (Coord) from its latitude and longitude, in degrees."""
     return pb.Coord(lat_e7=round(lat * 1e7), lon_e7=round(lon * 1e7))
 
 
 def latlon(c):
-    """A Coord's (lat, lon) in degrees."""
     return c.lat_e7 / 1e7, c.lon_e7 / 1e7
 
 
-# A path's precision (kante/proto's conventions): 7, except a vehicle's way between two stops (HopWay.path).
-HOP_PRECISION = 5
-# The string fields that are paths, by message, with their precision.
-PATHS = {"Trip": {"geometry": 7, "path": 7}, "RideLeg": {"geometry": 7, "path": 7}, "Walk": {"geometry": 7},
-         "HopWay": {"path": HOP_PRECISION}}
-
-
 def decode_path(s, precision=7):
-    """An encoded polyline (a path of the API) as its points, [[lon, lat], …] in degrees. One cut short gives what
-    src/polyline.ts's decodePath() gives: a number it ends in is as far as it goes, one missing is 0."""
     out, i, lat, lon, f = [], 0, 0, 0, 10 ** precision
     while i < len(s):
         delta = []
@@ -90,7 +53,6 @@ def decode_path(s, precision=7):
 
 
 def encode_path(points, precision=7):
-    """Points ([[lon, lat], …] in degrees) as an encoded polyline."""
     out, plat, plon, f = [], 0, 0, 10 ** precision
     for lon, lat in points:
         la, lo = round(lat * f), round(lon * f)
@@ -104,14 +66,7 @@ def encode_path(points, precision=7):
     return "".join(out)
 
 
-# (where the JSON API's word was not the enum's name)
-OLD_WORDS = {("Mode", "ON_DEMAND"): "ondemand", ("DoorKind", "ADDRESS"): "addr"}
-
-
 def word(enum, value):
-    """An enum's value as the word the engine's JSON API had for it: Mode.MODE_BUS → "bus", WalkStepKind
-    STAIRS_UP → "stairs-up", ObservedKind ARR_AND_DEP → "arr+dep"; "" for UNSPECIFIED. enum: the generated
-    enum wrapper (pb.Mode)."""
     return _word(enum.DESCRIPTOR, value) if value else ""
 
 
@@ -125,7 +80,6 @@ def _word(enum_desc, value):
 
 
 def _number(enum_desc, w):
-    """An enum's number from its word ("" for UNSPECIFIED, as word() gives it), its full name or its number."""
     if isinstance(w, int):
         return w
     if w in ("", None):
@@ -139,14 +93,15 @@ def _number(enum_desc, w):
 def _present(m, f):
     try:
         return m.HasField(f.name)
-    except ValueError:  # a field without presence: always there
+    except ValueError:
         return True
 
 
+def _value(f, x):
+    return as_dict(x) if f.message_type is not None else _word(f.enum_type, x) if f.enum_type is not None else x
+
+
 def as_dict(msg):
-    """A message as a dict: each field by its JSON name (camelCase), with its default where it has no presence (an
-    optional or message field left out is left out); enums as the engine's words (word()); a Leg, which is only a
-    choice of ride or walk, as the one chosen with "type": "ride" or "walk"."""
     d = msg.DESCRIPTOR
     if d.name == "Coord":
         lat, lon = latlon(msg)
@@ -156,28 +111,17 @@ def as_dict(msg):
         return {"type": case, **as_dict(getattr(msg, case))} if case else {}
     out = {}
     for f in d.fields:
-        # (protobuf 7 has only is_repeated; 3.x/4.x only label)
-        if (f.is_repeated if hasattr(f, "is_repeated") else f.label == f.LABEL_REPEATED):
+        if f.is_repeated if hasattr(f, "is_repeated") else f.label == f.LABEL_REPEATED:
             out[f.json_name] = [_value(f, x) for x in getattr(msg, f.name)]
         elif f.name in PATHS.get(d.name, {}):
-            if _present(msg, f):  # (HopWay's is optional: absent where only the straight line is known)
+            if _present(msg, f):
                 out[f.json_name] = [{"lat": lat, "lon": lon} for lon, lat in decode_path(getattr(msg, f.name), PATHS[d.name][f.name])]
         elif _present(msg, f) and (f.message_type is None or msg.HasField(f.name)):
             out[f.json_name] = _value(f, getattr(msg, f.name))
     return out
 
 
-def _value(f, x):
-    if f.message_type is not None:
-        return as_dict(x)
-    if f.enum_type is not None:
-        return _word(f.enum_type, x)
-    return x
-
-
 def message(cls, body):
-    """A message of class `cls` (pb.PlanRequest) from a dict: fields by their JSON or proto names, enums by word,
-    name or number (as_dict()'s form)."""
     return json_format.ParseDict(_numbers(cls.DESCRIPTOR, body), cls())
 
 
@@ -199,15 +143,11 @@ def _numbers(desc, body):
 
 
 def lonlat(coords):
-    """A line (the dict view's positions, Coord messages, or [lon, lat] pairs) as [[lon, lat], …], as the engine's
-    tools read lines."""
     return [[c["lon"], c["lat"]] if isinstance(c, dict) else list(c) if isinstance(c, (list, tuple))
             else list(reversed(latlon(c))) for c in coords]
 
 
 def flat_walk(w):
-    """A walk of the dict view as the line tools (compare.rs, the renderers) read one: its geometry [[lon, lat], …],
-    each door's lat and lon beside its kind (as the JSON API had them). Changes `w` and answers it."""
     if "geometry" in w:
         w["geometry"] = lonlat(w["geometry"])
     for k in ("door", "startDoor"):
@@ -219,7 +159,6 @@ def flat_walk(w):
 
 
 def to_json(msg, **kw):
-    """A message as protobuf's JSON (camelCase fields, enums by name), for printing or keeping."""
     return json_format.MessageToJson(msg, ensure_ascii=False, **kw)
 
 
@@ -228,11 +167,7 @@ def _snake(name):
 
 
 def _frames(read):
-    """The gRPC-Web frames of an answer: (flag, bytes), read as they come."""
-    while True:
-        head = read(5)
-        if not head:
-            return
+    while head := read(5):
         if len(head) < 5:
             raise KanteError("DATA_LOSS", "a cut-off frame")
         flag, n = struct.unpack(">BI", head)
@@ -252,7 +187,6 @@ def _trailers(body):
 
 
 def _status(fields):
-    """KanteError for a status other than OK in these headers or trailers; None for OK or none given."""
     code = fields.get("grpc-status")
     if code is None or code == "0":
         return None
@@ -261,8 +195,6 @@ def _status(fields):
 
 
 class Engine:
-    """The engine at `base` (its origin: http://127.0.0.1:8080). timeout: seconds for each call."""
-
     def __init__(self, base="http://127.0.0.1:8080", timeout=60, agent=AGENT):
         self.base, self.timeout, self.agent = base.rstrip("/"), timeout, agent
         self._methods = {_snake(m.name): m for m in SERVICE.methods}
@@ -271,47 +203,41 @@ class Engine:
         method = self.__dict__.get("_methods", {}).get(name)
         if method is None:
             raise AttributeError(name)
-        request_class = getattr(pb, method.input_type.name)
-        response_class = getattr(pb, method.output_type.name)
+        req_cls, res_cls = getattr(pb, method.input_type.name), getattr(pb, method.output_type.name)
         streaming = method.server_streaming if hasattr(method, "server_streaming") else name.startswith("stream_")
 
         def call(request=None, **fields):
-            req = request if request is not None else request_class(**fields)
-            answers = self._call(method.name, req, response_class)
+            req = request if request is not None else req_cls(**fields)
+            answers = self._call(method.name, req, res_cls)
             if streaming:
                 return answers
-            out = None
-            for a in answers:
-                if out is None:
-                    out = a
-            if out is None:
-                raise KanteError("INTERNAL", f"{method.name}: no answer")
-            return out
-
+            return self._first(answers, method.name)
         return call
 
-    def ask(self, method, body, timeout=None):
-        """A unary call in the dict view: `method` by its name ("PlanWalk"), the request and the answer as dicts
-        (message(), as_dict()); timeout: seconds, for this call. Raises KanteError as the calls do."""
-        m = SERVICE.methods_by_name[method]
-        req = message(getattr(pb, m.input_type.name), body)
+    @staticmethod
+    def _first(answers, method):
         out = None
-        for a in self._call(m.name, req, getattr(pb, m.output_type.name), timeout):
+        for a in answers:
             if out is None:
                 out = a
         if out is None:
             raise KanteError("INTERNAL", f"{method}: no answer")
-        return as_dict(out)
+        return out
+
+    def ask(self, method, body, timeout=None):
+        m = SERVICE.methods_by_name[method]
+        req = message(getattr(pb, m.input_type.name), body)
+        return as_dict(self._first(self._call(m.name, req, getattr(pb, m.output_type.name), timeout), method))
 
     def _call(self, method, req, response_class, timeout=None):
         body = req.SerializeToString()
         http = urllib.request.Request(f"{self.base}/kante.v1.Engine/{method}", struct.pack(">BI", 0, len(body)) + body, {
-            "Content-Type": "application/grpc-web+proto", "X-Grpc-Web": "1", "Accept": "application/grpc-web+proto",
-            "User-Agent": self.agent})
+            "Content-Type": "application/grpc-web+proto", "X-Grpc-Web": "1",
+            "Accept": "application/grpc-web+proto", "User-Agent": self.agent})
         try:
             r = urllib.request.urlopen(http, timeout=timeout or self.timeout)
         except urllib.error.HTTPError as e:
-            raise _status(dict((k.lower(), v) for k, v in e.headers.items())) or KanteError("UNAVAILABLE", f"HTTP {e.code}") from None
+            raise _status({k.lower(): v for k, v in e.headers.items()}) or KanteError("UNAVAILABLE", f"HTTP {e.code}") from None
         except (urllib.error.URLError, OSError) as e:
             raise KanteError("UNAVAILABLE", str(getattr(e, "reason", e))) from None
         return self._answers(r, response_class)
@@ -319,11 +245,9 @@ class Engine:
     @staticmethod
     def _answers(r, response_class):
         with r:
-            # a trailers-only answer (an error at once, or a stream with nothing in it) has its status in the headers
-            headers = dict((k.lower(), v) for k, v in r.headers.items())
+            headers = {k.lower(): v for k, v in r.headers.items()}
             if "grpc-status" in headers:
-                err = _status(headers)
-                if err:
+                if err := _status(headers):
                     raise err
                 return
             ended = False
@@ -331,8 +255,7 @@ class Engine:
                 if flag & 1:
                     raise KanteError("INTERNAL", "a compressed frame (none was asked for)")
                 if flag & 0x80:
-                    err = _status(_trailers(data))
-                    if err:
+                    if err := _status(_trailers(data)):
                         raise err
                     ended = True
                     break

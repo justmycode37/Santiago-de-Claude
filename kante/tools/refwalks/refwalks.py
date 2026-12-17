@@ -1,28 +1,6 @@
 #!/usr/bin/env python3
-"""Reference walks workflow: mine candidates, select frozen set, render overlays, record verdicts, and score engines.
-
-  refwalks.py mine    --a URL --b URL --data DATA --bin compare --out DIR [--per-city 90] [--seed 11]
-  refwalks.py select  --candidates DIR/candidates.json --out refwalks.json [--seed 5]
-  refwalks.py render  --set refwalks.json --a URL --b URL --data DATA --bin compare --out DIR [--only ID,ID]
-  refwalks.py verdict --set refwalks.json --verdicts DIR --walks IMG/walks.json --data DATA --bin compare
-  refwalks.py score   --set refwalks.json --engine URL --data DATA --bin compare [--out FILE] [--time ISO] [--hills MODE]
-"""
-import argparse
-import collections
-import concurrent.futures as cf
-import csv
-import datetime
-import glob
-import io
-import json
-import math
-import os
-import random
-import subprocess
-import sys
-import urllib.request
-import zipfile
-import zoneinfo
+"""Reference walks CLI: mine | select | render | verdict | score."""
+import argparse, collections, concurrent.futures as cf, csv, datetime, glob, io, json, math, os, random, subprocess, sys, urllib.request, zipfile, zoneinfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kante_client import Engine, flat_walk  # noqa: E402
@@ -63,7 +41,7 @@ def post_walk(base, w, at=None, hills=None, timeout=60):
         body['time'] = at
     try:
         return flat_walk(Engine(base).ask('PlanWalk', body, timeout))
-    except Exception as ex:  # noqa: BLE001
+    except Exception as ex:
         return {'error': str(ex)}
 
 
@@ -78,14 +56,10 @@ def dump_refwalks(doc):
     return head + ',"walks":[\n' + ',\n'.join(json.dumps(w, ensure_ascii=False, separators=(',', ':')) for w in doc['walks']) + '\n]}\n'
 
 
-# ---------------------------------------------------------------- mine
-
 def cmd_mine(args):
-    rnd = random.Random(args.seed)
-    adr = {c: [] for c in CITIES}
+    rnd, adr = random.Random(args.seed), {c: [] for c in CITIES}
     with zipfile.ZipFile(f'{args.data}/raw/register/adr.csv.zip') as z:
-        name = next(n for n in z.namelist() if n.endswith('.csv'))
-        r = csv.reader(io.TextIOWrapper(z.open(name), encoding='utf-8-sig'), delimiter=';')
+        r = csv.reader(io.TextIOWrapper(z.open(next(n for n in z.namelist() if n.endswith('.csv'))), encoding='utf-8-sig'), delimiter=';')
         head = next(r)
         st, nb, e, n, street = (head.index(c) for c in ['ADR_STATUS', 'ADR_NUMBER', 'ADR_EASTING', 'ADR_NORTHING', 'STN_LABEL'])
         for row in r:
@@ -125,8 +99,6 @@ def cmd_mine(args):
     print(f'{len(walks)} candidates', file=sys.stderr)
 
 
-# ---------------------------------------------------------------- select
-
 def cmd_select(args):
     def category(w):
         a = w['a'].get('metrics') or {}
@@ -134,12 +106,10 @@ def cmd_select(args):
             return 'road'
         if a.get('crossings', 0) >= 1:
             return 'cross'
-        da, db = (w['a'].get('door') or {}), (w['b'].get('door') or {})
+        da, db = w['a'].get('door') or {}, w['b'].get('door') or {}
         if (da.get('lat'), da.get('lon')) != (db.get('lat'), db.get('lon')):
             return 'door'
-        if a.get('len_m', 0) > 100 and a.get('turns', 0) * 1000 / a['len_m'] >= 12:
-            return 'zigzag'
-        return 'control'
+        return 'zigzag' if a.get('len_m', 0) > 100 and a.get('turns', 0) * 1000 / a['len_m'] >= 12 else 'control'
 
     rnd = random.Random(args.seed)
     W = [w for w in json.load(open(args.candidates, encoding='utf-8'))
@@ -168,11 +138,8 @@ def cmd_select(args):
     print(collections.Counter(w['category'] for w in out), collections.Counter(w['city'] for w in out), collections.Counter(w['profile'] for w in out))
 
 
-# ---------------------------------------------------------------- render
-
 def _world(lon, lat, z):
-    n = 256 * 2 ** z
-    s = math.sin(math.radians(lat))
+    n, s = 256 * 2 ** z, math.sin(math.radians(lat))
     return (lon + 180) / 360 * n, (0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)) * n
 
 
@@ -213,14 +180,11 @@ def cmd_render(args):
     def tile(cache, z, x, y):
         p = os.path.join(cache, f'{z}_{x}_{y}.jpeg')
         if not os.path.exists(p):
-            req = urllib.request.Request(TILE.format(z=z, x=x, y=y), headers={'User-Agent': 'kante-refwalks/0.1'})
             try:
-                with urllib.request.urlopen(req, timeout=30) as r:
-                    data = r.read()
+                with urllib.request.urlopen(urllib.request.Request(TILE.format(z=z, x=x, y=y), headers={'User-Agent': 'kante-refwalks/0.1'}), timeout=30) as r:
+                    open(p, 'wb').write(r.read())
             except Exception:
                 return Image.new('RGB', (256, 256), (60, 60, 60))
-            with open(p, 'wb') as f:
-                f.write(data)
         return Image.open(p).convert('RGB')
 
     def render_one(w, a, b, geo, cache, path, focus=None):
@@ -252,14 +216,11 @@ def cmd_render(args):
                 d.polygon([px(p) for p in o], outline=(170, 170, 170, 200))
         for kind, road, apart_, _side, _name, g in geo['edges']:
             xy = [px(p) for p in g]
-            if kind in ('Road', 'RoadBusy'):
-                d.line(xy, fill=(255, 0, 255, 230) if apart_ else (255, 255, 255, 200), width=3 if road >= 3 else 2)
-            elif kind == 'Crossing':
-                d.line(xy, fill=(255, 140, 0, 230), width=2)
-            elif kind in ('Footway', 'Sidewalk', 'Path', 'Pedestrian', 'Steps'):
-                d.line(xy, fill=(255, 230, 0, 200), width=1)
-            else:
-                d.line(xy, fill=(160, 220, 160, 180), width=1)
+            col, wd = (((255, 0, 255, 230) if apart_ else (255, 255, 255, 200), 3 if road >= 3 else 2) if kind in ('Road', 'RoadBusy')
+                       else ((255, 140, 0, 230), 2) if kind == 'Crossing'
+                       else ((255, 230, 0, 200), 1) if kind in ('Footway', 'Sidewalk', 'Path', 'Pedestrian', 'Steps')
+                       else ((160, 220, 160, 180), 1))
+            d.line(xy, fill=col, width=wd)
         for lon, lat, sig in geo['crossings']:
             x, y = px([lon, lat])
             d.ellipse((x - 4, y - 4, x + 4, y + 4), fill=(0, 255, 255, 230) if sig else (0, 230, 0, 230))
@@ -292,13 +253,11 @@ def cmd_render(args):
     os.makedirs(os.path.join(args.out, 'tiles'), exist_ok=True)
     with cf.ThreadPoolExecutor(8) as ex:
         ans = list(ex.map(lambda w: (post_walk(args.a, w), post_walk(args.b, w)), S))
-    m = 60 / 111195
-    boxes = []
+    m, boxes = 60 / 111195, []
     for w, (a, b) in zip(S, ans):
         pts = [p for r in (a, b) for p in (r.get('geometry') or [])] + [[w['from'][1], w['from'][0]], [w['to'][1], w['to'][0]]]
         boxes.append(f"{w['id']} {min(p[1] for p in pts) - m} {min(p[0] for p in pts) - 1.5 * m} {max(p[1] for p in pts) + m} {max(p[0] for p in pts) + 1.5 * m}")
-    out = subprocess.run([args.bin, 'geo', args.data], input='\n'.join(boxes) + '\n', capture_output=True, text=True, check=True).stdout
-    geos = {g['key']: g for g in map(json.loads, out.splitlines())}
+    geos = {g['key']: g for g in map(json.loads, subprocess.run([args.bin, 'geo', args.data], input='\n'.join(boxes) + '\n', capture_output=True, text=True, check=True).stdout.splitlines())}
     record = {}
     for w, (a, b) in zip(S, ans):
         render_one(w, a, b, geos[w['id']], os.path.join(args.out, 'tiles'), os.path.join(args.out, w['id'] + '.png'))
@@ -310,19 +269,14 @@ def cmd_render(args):
             if not any(abs(c[0] - s[0]) * 76000 < 120 and abs(c[1] - s[1]) * 111195 < 120 for s in shown):
                 shown.append(c)
         focus_sets = [[p for run in parts for p in run if abs(p[0] - c[0]) * 76000 < 150 and abs(p[1] - c[1]) * 111195 < 150] for c in shown[:3]]
-        if w['category'] == 'door' or not focus_sets:
-            end = ga[-8:] + gb[-8:]
-            if end and (w['category'] == 'door' or ga != gb):
-                focus_sets.append(end)
+        if (w['category'] == 'door' or not focus_sets) and (end := ga[-8:] + gb[-8:]) and (w['category'] == 'door' or ga != gb):
+            focus_sets.append(end)
         for k, focus in enumerate(focus_sets):
             render_one(w, a, b, geos[w['id']], os.path.join(args.out, 'tiles'), os.path.join(args.out, f"{w['id']}-detail{k + 1}.png"), focus)
         record[w['id']] = {'a': a, 'b': b}
         print(w['id'], file=sys.stderr)
-    with open(os.path.join(args.out, 'walks.json'), 'w', encoding='utf-8') as f:
-        json.dump(record, f)
+    json.dump(record, open(os.path.join(args.out, 'walks.json'), 'w', encoding='utf-8'))
 
-
-# ---------------------------------------------------------------- verdict
 
 def cmd_verdict(args):
     doc = json.load(open(args.set, encoding='utf-8'))
@@ -331,11 +285,10 @@ def cmd_verdict(args):
     M = run_metrics(args.bin, args.data, [(f'{wid}/{s}', (r[s] or {}).get('geometry')) for wid, r in ans.items() for s in 'ab'])
     today, n_golden = datetime.date.today().isoformat(), 0
     for w in doc['walks']:
-        v = V.get(w['id'])
-        if not v:
+        if not (v := V.get(w['id'])):
             continue
         chk = {'verdict': v['verdict'], 'confidence': v.get('confidence'), 'issue': v.get('issue'), 'reason': v.get('reason'),
-               'checked': today, 'how': 'by eye on SWISSIMAGE with the OpenStreetMap overlay (render.py), A = main, B = this change'}
+               'checked': today, 'how': 'by eye on SWISSIMAGE with the OpenStreetMap overlay (render.py), A = main, B = this change', 'golden': False}
         good = {'A': 'a', 'B': 'b'}.get(v['verdict'])
         if good and v.get('confidence') in ('high', 'medium'):
             bad = 'b' if good == 'a' else 'a'
@@ -349,15 +302,10 @@ def cmd_verdict(args):
             chk['right_m'] = (ans[w['id']][good] or {}).get('distanceM')
             chk['golden'] = bool(chk['must_use'] or chk['must_avoid'] or chk.get('door'))
             n_golden += chk['golden']
-        else:
-            chk['golden'] = False
         w['check'] = chk
-    with open(args.set, 'w', encoding='utf-8') as f:
-        f.write(dump_refwalks(doc))
+    open(args.set, 'w', encoding='utf-8').write(dump_refwalks(doc))
     print(f'{len(V)} verdicts, {n_golden} golden walks')
 
-
-# ---------------------------------------------------------------- score
 
 def cmd_score(args):
     at = int(datetime.datetime.fromisoformat(args.time).replace(tzinfo=zoneinfo.ZoneInfo('Europe/Zurich')).timestamp()) if args.time else None
@@ -376,23 +324,17 @@ def cmd_score(args):
                     groups[key][1] += 1
                 fails.append({'id': w['id'], 'category': w['category'], 'issue': c.get('issue'), 'why': ['no answer or no line: ' + str(r.get('error', ''))], 'check': c.get('reason')})
             continue
-        for k in ['sep_m', 'busy_m', 'car_m', 'crossings', 'blocked', 'turns', 'len_m']:
+        for k in ('sep_m', 'busy_m', 'car_m', 'crossings', 'blocked', 'turns', 'len_m'):
             tot[k] += m.get(k, 0)
-        tot['walks'] += 1
-        tot['walks_sep'] += m.get('sep_m', 0) > 0
-        tot['walks_cross'] += m.get('crossings', 0) > 0
-        tot['closed_m'] += r.get('closedM', 0)
-        tot['distance_m'] += r.get('distanceM', 0)
-        tot['duration_s'] += r.get('durationS', 0)
+        tot.update(walks=1, walks_sep=int(m.get('sep_m', 0) > 0), walks_cross=int(m.get('crossings', 0) > 0),
+                   closed_m=r.get('closedM', 0), distance_m=r.get('distanceM', 0), duration_s=r.get('durationS', 0))
         rec = {'id': w['id'], 'distanceM': r.get('distanceM'), 'durationS': r.get('durationS'), 'sep_m': m.get('sep_m'), 'crossings': m.get('crossings')}
         if c.get('golden'):
             ways = dict(m.get('ways', []))
             need = sum(v for _, v in c.get('must_use', []))
             got = sum(min(ways.get(k, 0), v) for k, v in c.get('must_use', []))
             bad = sum(ways.get(k, 0) for k, _ in c.get('must_avoid', []))
-            why = []
-            if need and got < 0.7 * need:
-                why.append(f'uses {got:.0f} of {need:.0f} m of the right ways')
+            why = ([f'uses {got:.0f} of {need:.0f} m of the right ways'] if need and got < 0.7 * need else [])
             if bad > 15:
                 why.append(f'{bad:.0f} m on ways the wrong walk took')
             if c.get('door') and (not r.get('door') or dist((r['door']['lat'], r['door']['lon']), c['door']) > 5):
@@ -417,35 +359,24 @@ def cmd_score(args):
           f"{tot['crossings']} busy roads walked over without a crossing ({tot['walks_cross']} walks), {tot['blocked']} crossing=no, {tot['closed_m']} m closed; "
           f"{tot['distance_m']} m, {tot['duration_s']} s, {tot['turns']} turns; {tot['errors']} errors")
     if args.out:
-        with open(args.out, 'w', encoding='utf-8') as f:
-            json.dump(res, f, indent=1, ensure_ascii=False)
+        json.dump(res, open(args.out, 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest='cmd', required=True)
-    p = sub.add_parser('mine')
-    for k in ('a', 'b', 'data', 'bin', 'out'):
-        p.add_argument('--' + k, required=True)
-    p.add_argument('--per-city', type=int, default=90)
-    p.add_argument('--seed', type=int, default=11)
-    p = sub.add_parser('select')
-    p.add_argument('--candidates', required=True)
-    p.add_argument('--out', required=True)
-    p.add_argument('--seed', type=int, default=5)
-    p = sub.add_parser('render')
-    for k in ('set', 'a', 'b', 'data', 'bin', 'out'):
-        p.add_argument('--' + k, required=True)
-    p.add_argument('--only', default='')
-    p = sub.add_parser('verdict')
-    for k in ('set', 'verdicts', 'walks', 'data', 'bin'):
-        p.add_argument('--' + k, required=True)
-    p = sub.add_parser('score')
-    for k in ('set', 'engine', 'data', 'bin'):
-        p.add_argument('--' + k, required=True)
-    p.add_argument('--out')
-    p.add_argument('--time')
-    p.add_argument('--hills')
+    for name, reqs, opts in [
+        ('mine', ('a', 'b', 'data', 'bin', 'out'), [('--per-city', int, 90), ('--seed', int, 11)]),
+        ('select', ('candidates', 'out'), [('--seed', int, 5)]),
+        ('render', ('set', 'a', 'b', 'data', 'bin', 'out'), [('--only', str, '')]),
+        ('verdict', ('set', 'verdicts', 'walks', 'data', 'bin'), []),
+        ('score', ('set', 'engine', 'data', 'bin'), [('--out', str, None), ('--time', str, None), ('--hills', str, None)]),
+    ]:
+        p = sub.add_parser(name)
+        for k in reqs:
+            p.add_argument('--' + k, required=True)
+        for flag, typ, default in opts:
+            p.add_argument(flag, type=typ, default=default)
     args = ap.parse_args()
     {'mine': cmd_mine, 'select': cmd_select, 'render': cmd_render, 'verdict': cmd_verdict, 'score': cmd_score}[args.cmd](args)
 

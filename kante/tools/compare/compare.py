@@ -1,43 +1,14 @@
 #!/usr/bin/env python3
-"""Engine comparison, invariant audit, exact-diff, request-set, SBB fastest check, and regressions.
-
-  compare.py diff        --a URL --b URL --samples S.json --data-a A --data-b B --bin compare --out DIR
-  compare.py audit       --engine URL --data DATA --bin compare --seed N [--points 5000] [--trips 1000]
-  compare.py same        --a URL [--b URL | --only-latency] --requests R.jsonl --out DIR
-  compare.py requests    --samples S.json --engine URL --out same-requests.jsonl [--seed 1]
-  compare.py fastest     {sample,rerun,report,later} ...
-  compare.py regressions --a URL --b URL
-"""
-import argparse
-import collections
-import concurrent.futures as cf
-import csv
-import datetime
-import http.client
-import io
-import json
-import math
-import os
+"""Engine comparison CLI: diff | audit | same | requests | fastest {sample,rerun,report,later} | regressions."""
+import argparse, collections, concurrent.futures as cf, csv, datetime, http.client, io, json, math, os, random, statistics, struct, subprocess, sys, threading, time, urllib.parse, urllib.request, zipfile, zoneinfo
 from pathlib import Path
-import random
-import statistics
-import struct
-import subprocess
-import sys
-import threading
-import time
-import urllib.parse
-import urllib.request
-import zipfile
-import zoneinfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kante_client import AGENT, SERVICE, Engine, KanteError, _frames, _status, _trailers, as_dict, lonlat, message, pb, to_json  # noqa: E402
 
 LIMITS = [5, 10, 20]
 PROFILES = {'normal': {}, 'stepfree': {'stairs': 'never', 'escalators': False}, 'wheelchair': {'stairs': 'never', 'escalators': False, 'wheelchair': True}}
-DAY0 = 1795474800  # 2026-11-24 00:00 Europe/Zurich
-DAY_SAME = 1796857200  # 2026-12-10 00:00 Europe/Zurich
+DAY0, DAY_SAME = 1795474800, 1796857200
 EVAL_DIR = Path(__file__).resolve().parents[3] / 'tools' / 'search-eval'
 ENGINES = {}
 
@@ -49,18 +20,16 @@ def post(base, method, body, timeout=60):
         return 'OK', kante.ask(method, body, timeout), time.perf_counter() - t
     except KanteError as e:
         return (0 if e.code == 'UNAVAILABLE' else e.code), {'error': str(e)[:300]}, time.perf_counter() - t
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return 0, {'error': f'{type(e).__name__}: {e}'[:300]}, time.perf_counter() - t
 
 
 def post_ans(base, method, body, timeout=60):
-    _, r, secs = post(base, method, body, timeout)
-    return r, secs
+    return post(base, method, body, timeout)[1:]
 
 
 def pool_map(pool, fn, items, log_every=20000):
-    out = [None] * len(items)
-    futs = {pool.submit(fn, it): i for i, it in enumerate(items)}
+    out, futs = [None] * len(items), {pool.submit(fn, it): i for i, it in enumerate(items)}
     for n, f in enumerate(cf.as_completed(futs)):
         out[futs[f]] = f.result()
         if log_every and n % log_every == log_every - 1:
@@ -96,9 +65,24 @@ def ends_of(w, side):
 
 
 def km(a, b):
-    dy = (a['lat'] - b['lat']) * 111.2
-    dx = (a['lon'] - b['lon']) * 111.2 * math.cos(math.radians(a['lat']))
-    return math.hypot(dx, dy)
+    return math.hypot((a['lon'] - b['lon']) * 111.2 * math.cos(math.radians(a['lat'])), (a['lat'] - b['lat']) * 111.2)
+
+
+def through_row(key, w, side):
+    g = w.get('geometry') or []
+    n0, n1 = ends_of(w, side)
+    ends = ([[n0 - 1, False]] if n0 > 0 else []) + ([[n1, True]] if n1 < len(g) - 1 else [])
+    return json.dumps({'key': key, 'geometry': lonlat(g), 'ends': ends})
+
+
+def split_through(w, segs, side):
+    n0, n1 = ends_of(w, side)
+    covered = [(c['from'], c['to']) for c in w.get('covered', [])]
+    net = any(n0 <= s < n1 and not any(a <= s < b for a, b in covered) for s in segs)
+    conn = [s for s in segs if s < n0 or s >= n1]
+    a0, a1 = w.get('approxStart'), w.get('approxEnd')
+    unmarked = [s for s in conn if not ((a0 is not None and s < a0) or (a1 is not None and s >= a1))]
+    return n0, n1, a0, a1, net, conn, unmarked
 
 
 # ---------------------------------------------------------------- diff (A vs B)
@@ -106,8 +90,7 @@ def km(a, b):
 def explain(args, records):
     if not records:
         return []
-    inp = '\n'.join(json.dumps(r) for r in records) + '\n'
-    out = subprocess.run([args.bin, 'explain', args.data_a, args.data_b], input=inp, capture_output=True, text=True, check=True).stdout
+    out = subprocess.run([args.bin, 'explain', args.data_a, args.data_b], input='\n'.join(map(json.dumps, records)) + '\n', capture_output=True, text=True, check=True).stdout
     res = [json.loads(x) for x in out.splitlines()]
     if args.main_probe:
         probe = subprocess.run([args.main_probe, os.path.join(args.data_b, 'built/walkgraph.bin')], input=out, capture_output=True, text=True, check=True).stdout
@@ -125,9 +108,8 @@ def _reach_summary(args, S, jobs, res):
         if 'error' in ra or 'error' in rb:
             continue
         a, b = stops_of(ra), stops_of(rb)
-        for s, (t, _) in a.items():
-            if s not in b:
-                lost_records.append({'key': [i, prof, lim, s], 'point': S['points'][i], 'options': PROFILES[prof], 'limit': lim, 'stop': s, 'a_secs': t})
+        lost_records += [{'key': [i, prof, lim, s], 'point': S['points'][i], 'options': PROFILES[prof], 'limit': lim, 'stop': s, 'a_secs': t}
+                         for s, (t, _) in a.items() if s not in b]
     causes = {tuple(x['key']): x for x in explain(args, lost_records)}
     with open(os.path.join(args.out, 'lost.jsonl'), 'w') as f:
         for r in lost_records:
@@ -158,10 +140,8 @@ def _reach_summary(args, S, jobs, res):
                         if d > 0:
                             st['later'].append(d)
                             st['later_via'][b[s][1]] += 1
-                        elif d < 0:
-                            st['earlier'] += 1
                         else:
-                            st['same'] += 1
+                            st['earlier' if d < 0 else 'same'] += 1
             later = st.pop('later')
             st.update(later=len(later), later_s_p50_p95_max=[pct(later, 50), pct(later, 95), max(later) if later else None],
                       later_over_60s=sum(1 for d in later if d > 60))
@@ -201,47 +181,34 @@ def _walk_summary(S, jobs, res):
 
 
 def _through_summary(args, jobs, res):
-    lines = []
-    for n, ((_i, _p), (wa, wb)) in enumerate(zip(jobs, res)):
-        for side, w in (('a', wa), ('b', wb)):
-            if 'error' not in w and not w.get('approximate'):
-                n0, n1 = ends_of(w, side)
-                ends = ([[n0 - 1, False]] if n0 > 0 else []) + ([[n1, True]] if n1 < len(w['geometry']) - 1 else [])
-                lines.append(json.dumps({'key': [n, side], 'geometry': lonlat(w['geometry']), 'ends': ends}))
+    lines = [through_row([n, side], w, side) for n, (_, (wa, wb)) in enumerate(zip(jobs, res))
+             for side, w in (('a', wa), ('b', wb)) if 'error' not in w and not w.get('approximate')]
     r = subprocess.run([args.bin, 'through', args.data_b], input='\n'.join(lines) + '\n', capture_output=True, text=True, check=True)
     hits = {tuple(v['key']): v['through'] for v in map(json.loads, r.stdout.splitlines())}
     out = {}
     for side in ('a', 'b'):
         st = {'walks': 0, 'with_connector_through': 0, 'connector_through_drawn_solid': 0, 'connector_through_step_free': 0, 'network_through': 0, 'solid_examples': []}
         for n, ((i, p), ws) in enumerate(zip(jobs, res)):
-            w = ws[0 if side == 'a' else 1]
             if (n, side) not in hits:
                 continue
+            w = ws[0 if side == 'a' else 1]
             st['walks'] += 1
-            n0, n1 = ends_of(w, side)
-            covered = [(c['from'], c['to']) for c in w.get('covered', [])]
-            segs = hits[(n, side)]
-            conn = [s for s in segs if s < n0 or s >= n1]
-            if any(n0 <= s < n1 and not any(a <= s < b for a, b in covered) for s in segs):
-                st['network_through'] += 1
+            _, _, _, _, net, conn, solid = split_through(w, hits[(n, side)], side)
+            st['network_through'] += net
             if conn:
                 st['with_connector_through'] += 1
-                a0, a1 = w.get('approxStart'), w.get('approxEnd')
-                solid = [s for s in conn if not ((a0 is not None and s < a0) or (a1 is not None and s >= a1))]
                 if solid:
                     st['connector_through_drawn_solid'] += 1
                     if len(st['solid_examples']) < 30:
                         st['solid_examples'].append({'walk': i, 'profile': p, 'segments': solid, 'geometry': [lonlat(w['geometry'][s:s + 2]) for s in solid]})
-                if w.get('stepFree'):
-                    st['connector_through_step_free'] += 1
+                st['connector_through_step_free'] += bool(w.get('stepFree'))
         out[side] = st
     return out
 
 
 def _plan_summary(args, S, jobs, res):
     def legs_of(p):
-        js = [] if 'error' in p else p.get('journeys', [])
-        if not js:
+        if not (js := [] if 'error' in p else p.get('journeys', [])):
             return None
         j = min(js, key=lambda j: j['arr'])
         acc = next((l for l in j['legs'] if l.get('kind') == 'access'), None)
@@ -258,16 +225,14 @@ def _plan_summary(args, S, jobs, res):
         st['b_journey'] += bool(jb)
         if ja and not jb:
             st['worse'].append({'trip': i, 'a_arr': min(j['arr'] for j in ja), 'b_arr': None})
-        if ja and jb:
+        elif ja and jb:
             aa, ab = min(j['arr'] for j in ja), min(j['arr'] for j in jb)
             if ab > aa:
                 st['later'].append(ab - aa)
                 if ab - aa > 300:
                     st['worse'].append({'trip': i, 'a_arr': aa, 'b_arr': ab})
-            elif ab < aa:
-                st['earlier'] += 1
             else:
-                st['same'] += 1
+                st['earlier' if ab < aa else 'same'] += 1
     later = st.pop('later')
     st.update(later_count=len(later), later_s_p50_p95_max=[pct(later, 50), pct(later, 95), max(later) if later else None])
     lost = []
@@ -286,8 +251,7 @@ def _plan_summary(args, S, jobs, res):
             elif stop in a and b[stop][0] > a[stop][0]:
                 w['why'].append(f'{side} stop {stop} {b[stop][0] - a[stop][0]} s later on B (via {b[stop][1]})')
         fset = 'normal' if t['profile'] == 'normal' else 'step_free'
-        ch = [c for c in la['changes'] if c[0] and c[1] and c[0] != c[1]]
-        if ch:
+        if ch := [c for c in la['changes'] if c[0] and c[1] and c[0] != c[1]]:
             inp = '\n'.join(json.dumps({'key': k, 'set': fset, 'from': a, 'to': b}) for k, (a, b) in enumerate(ch)) + '\n'
             fps = [json.loads(x) for x in subprocess.run([args.bin, 'footpaths', args.data_a, args.data_b], input=inp, capture_output=True, text=True, check=True).stdout.splitlines()]
             for (a, b), f in zip(ch, fps):
@@ -310,35 +274,26 @@ def _plan_summary(args, S, jobs, res):
 
 def cmd_diff(args):
     os.makedirs(args.out, exist_ok=True)
-    S = json.load(open(args.samples))
-    only = set(args.only.split(','))
-    pool = cf.ThreadPoolExecutor(args.threads)
+    S, only, pool = json.load(open(args.samples)), set(args.only.split(',')), cf.ThreadPoolExecutor(args.threads)
     summary = {'samples': collections.Counter(p['kind'] for p in S['points'])}
 
     if 'reach' in only:
         jobs = [(i, prof, lim) for i in range(len(S['points'])) for prof in PROFILES for lim in LIMITS]
         res = pool_map(pool, lambda j: [post_ans(e, 'Reach', {'from': place(S['points'][j[0]]), 'options': {'maxWalkMin': j[2], **PROFILES[j[1]]}})[0] for e in (args.a, args.b)], jobs)
-        with open(os.path.join(args.out, 'reach.jsonl'), 'w') as f:
-            for job, (ra, rb) in zip(jobs, res):
-                f.write(json.dumps({'point': job[0], 'profile': job[1], 'limit': job[2], 'a': ra, 'b': rb}) + '\n')
+        open(os.path.join(args.out, 'reach.jsonl'), 'w').writelines(json.dumps({'point': j[0], 'profile': j[1], 'limit': j[2], 'a': ra, 'b': rb}) + '\n' for j, (ra, rb) in zip(jobs, res))
         summary['reach'] = _reach_summary(args, S, jobs, res)
 
     if 'walks' in only:
         jobs = [(i, prof) for i in range(len(S['walks'])) for prof in PROFILES]
         res = pool_map(pool, lambda j: [post_ans(e, 'PlanWalk', {'from': place(S['walks'][j[0]]['from']), 'to': place(S['walks'][j[0]]['to']), 'options': PROFILES[j[1]]})[0] for e in (args.a, args.b)], jobs)
-        with open(os.path.join(args.out, 'walks.jsonl'), 'w') as f:
-            for job, (wa, wb) in zip(jobs, res):
-                f.write(json.dumps({'walk': job[0], 'profile': job[1], 'a': wa, 'b': wb}) + '\n')
-        summary['walks'] = _walk_summary(S, jobs, res)
-        summary['through'] = _through_summary(args, jobs, res)
+        open(os.path.join(args.out, 'walks.jsonl'), 'w').writelines(json.dumps({'walk': j[0], 'profile': j[1], 'a': wa, 'b': wb}) + '\n' for j, (wa, wb) in zip(jobs, res))
+        summary['walks'], summary['through'] = _walk_summary(S, jobs, res), _through_summary(args, jobs, res)
 
     if 'plans' in only:
         jobs = list(range(len(S['trips'])))
         body_of = lambda i: {'from': place(S['trips'][i]['from']), 'to': place(S['trips'][i]['to']), 'time': DAY0 + S['trips'][i]['hour'] * 3600, 'options': PROFILES[S['trips'][i]['profile']]}
         res = pool_map(pool, lambda i: [post_ans(e, 'Plan', body_of(i), 120)[0] for e in (args.a, args.b)], jobs)
-        with open(os.path.join(args.out, 'plans.jsonl'), 'w') as f:
-            for i, (pa, pb) in zip(jobs, res):
-                f.write(json.dumps({'trip': i, 'a': pa, 'b': pb}) + '\n')
+        open(os.path.join(args.out, 'plans.jsonl'), 'w').writelines(json.dumps({'trip': i, 'a': pa, 'b': pb}) + '\n' for i, (pa, pb) in zip(jobs, res))
         summary['plans'] = _plan_summary(args, S, jobs, res)
 
     if 'cost' in only:
@@ -454,8 +409,7 @@ def cmd_audit(args):
 
     def walk_job(au, w, prof):
         body = {'from': place(w['from']), 'to': place(w['to']), 'options': PROFILES[prof]}
-        r = au.ask('PlanWalk', body, args.timeout)
-        if r is None:
+        if (r := au.ask('PlanWalk', body, args.timeout)) is None:
             return []
         if 'geometry' not in r:
             au.add(6, 'PlanWalk', body, 'unreadable answer: no geometry')
@@ -469,32 +423,22 @@ def cmd_audit(args):
         sets = []
         for lim in LIMITS:
             body = {'from': place(p), 'options': {'maxWalkMin': lim, **PROFILES[prof]}}
-            r = au.ask('Reach', body, args.timeout)
-            if r is None:
+            if (r := au.ask('Reach', body, args.timeout)) is None:
                 return
             try:
                 s = {x['quayId']: x['secs'] for x in r.get('stops', [])}
             except (IndexError, TypeError) as e:
                 au.add(6, 'Reach', body, f'unreadable answer: {type(e).__name__} {e}')
                 return
-            over = {k: v for k, v in s.items() if v > lim * 60}
-            if over:
+            if over := {k: v for k, v in s.items() if v > lim * 60}:
                 au.add(5, 'Reach', body, f'{len(over)} stops over {lim * 60} s: ' + ', '.join(f'{k} {v} s' for k, v in list(over.items())[:3]), stops=over)
             sets.append((lim, body, s))
         for (l0, b0, s0), (l1, b1, s1) in zip(sets, sets[1:]):
-            lost = {k: v for k, v in s0.items() if k not in s1}
-            if lost:
+            if lost := {k: v for k, v in s0.items() if k not in s1}:
                 au.add(5, 'Reach', b1, f'{len(lost)} stops reached in {l0} min and not in {l1}: ' + ', '.join(f'{k} ({v} s)' for k, v in list(lost.items())[:3]), stops=lost, shorter=b0)
 
     def run_through(au, legs):
-        rows = []
-        for k, x in enumerate(legs):
-            w, g = x['w'], x['w'].get('geometry') or []
-            if w.get('approximate') or len(g) < 2:
-                continue
-            n0, n1 = ends_of(w, 'b')
-            ends = ([[n0 - 1, False]] if n0 > 0 else []) + ([[n1, True]] if n1 < len(g) - 1 else [])
-            rows.append(json.dumps({'key': k, 'geometry': lonlat(g), 'ends': ends}))
+        rows = [through_row(k, x['w'], 'b') for k, x in enumerate(legs) if not x['w'].get('approximate') and len(x['w'].get('geometry') or []) >= 2]
         if not rows:
             return {'legs': 0, 'network_through': 0}
         r = subprocess.run([args.bin, 'through', args.data], input='\n'.join(rows) + '\n', capture_output=True, text=True)
@@ -507,13 +451,8 @@ def cmd_audit(args):
             if not segs:
                 continue
             w = x['w']
-            n0, n1 = ends_of(w, 'b')
-            a0, a1 = w.get('approxStart'), w.get('approxEnd')
-            conn = [s for s in segs if s < n0 or s >= n1]
-            covered = [(c['from'], c['to']) for c in w.get('covered', [])]
-            if any(n0 <= s < n1 and not any(a <= s < b for a, b in covered) for s in segs):
-                net_through += 1
-            unmarked = [s for s in conn if not ((a0 is not None and s < a0) or (a1 is not None and s >= a1))]
+            n0, n1, a0, a1, net, conn, unmarked = split_through(w, segs, 'b')
+            net_through += net
             if unmarked or (conn and w.get('stepFree')):
                 what = (f"leg {x['leg']} ({w.get('kind')}) " if x['leg'] is not None else '') + f"segments {conn} through a building; network {[n0, n1]}, approx [{a0}, {a1}], stepFree {w.get('stepFree')}"
                 au.add(3, x['path'], x['body'], what, dedup=x['dedup'], journey=x['journey'], leg=x['leg'], segments=conn, unmarked=unmarked,
@@ -521,24 +460,22 @@ def cmd_audit(args):
         return {'legs': len(rows), 'network_through': net_through}
 
     def examples(vs, n=5):
-        key = lambda v: json.dumps([v['body'].get('from'), v['body'].get('to')], sort_keys=True)
         seen, out = set(), []
         for v in vs:
-            if key(v) not in seen and len(out) < n:
-                seen.add(key(v))
+            k = json.dumps([v['body'].get('from'), v['body'].get('to')], sort_keys=True)
+            if k not in seen and len(out) < n:
+                seen.add(k)
                 out.append(v)
         return out + [v for v in vs if v not in out][:n - len(out)]
 
     def curl(engine, v):
-        m = pb.DESCRIPTOR.services_by_name['Engine'].methods_by_name.get(v['endpoint'])
-        if m is None:
+        if (m := SERVICE.methods_by_name.get(v['endpoint'])) is None:
             return '(no request to replay)'
         body = to_json(message(getattr(pb, m.input_type.name), v['body']), indent=None)
         return f"npx -y @bufbuild/buf@1.76.0 curl --schema kante/proto --protocol grpcweb -d '{body}' {engine}/kante.v1.Engine/{v['endpoint']}"
 
-    out = args.out or f'audit-{args.seed}'
+    out, t0 = args.out or f'audit-{args.seed}', time.time()
     os.makedirs(out, exist_ok=True)
-    t0 = time.time()
     log = lambda m: print(f'[{time.time() - t0:6.0f} s] {m}', file=sys.stderr, flush=True)
     r = subprocess.run([args.bin, 'sample', args.data, str(args.points), str(args.seed)], capture_output=True, text=True)
     if r.returncode != 0:
@@ -554,7 +491,7 @@ def cmd_audit(args):
         for n, f in enumerate(cf.as_completed(futs)):
             try:
                 res.append(f.result())
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 au.add(6, '?', {}, f'checker failed: {type(e).__name__} {e}')
             if n % 2000 == 1999:
                 log(f'  {name} {n + 1}/{len(jobs)}')
@@ -567,7 +504,7 @@ def cmd_audit(args):
     log(f'through: {len(legs)} walk legs')
     try:
         th = run_through(au, legs)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         th = {'error': str(e)}
         au.add(6, '(compare through)', {}, f'invariant 3 not checked: {e}')
     counts = {i: len(au.found[i]) for i in AUDIT_NAMES}
@@ -614,8 +551,7 @@ def _same_call(base, method, body):
     headers = {'Content-Type': 'application/grpc-web+proto', 'X-Grpc-Web': '1', 'Accept': 'application/grpc-web+proto', 'User-Agent': AGENT}
     for attempt in range(2):
         try:
-            c = _CONN.get(base)
-            t = time.perf_counter()
+            c, t = _CONN.get(base), time.perf_counter()
             c.request('POST', f'/kante.v1.Engine/{method}', frame, headers)
             r = c.getresponse()
             raw, secs = r.read(), time.perf_counter() - t
@@ -716,16 +652,14 @@ def cmd_same(args):
 
     t0 = time.time()
     with cf.ThreadPoolExecutor(args.threads) as pool:
-        futs = [pool.submit(ask_one, r) for r in reqs]
         results = []
-        for i, f in enumerate(futs):
+        for i, f in enumerate([pool.submit(ask_one, r) for r in reqs]):
             results.append(f.result())
             if i % 500 == 499:
                 print(f'  {i + 1}/{len(reqs)}', file=sys.stderr)
     methods = list(dict.fromkeys(r['method'] for r in reqs))
     summary = {m: {'count': 0, 'identical': 0, 'different': 0, 'errors_a': 0, 'unstable_a': 0, **({} if args.only_latency else {'errors_b': 0, 'unstable_b': 0})} for m in methods}
-    secs = {m: [[] for _ in engines] for m in methods}
-    ndiff = 0
+    secs, ndiff = {m: [[] for _ in engines] for m in methods}, 0
     with open(os.path.join(args.out, 'diffs.jsonl'), 'w', encoding='utf-8', newline='\n') as fd, \
             open(os.path.join(args.out, 'unstable.jsonl'), 'w', encoding='utf-8', newline='\n') as fu:
         for r, res in zip(reqs, results):
@@ -739,8 +673,7 @@ def cmd_same(args):
                     fu.write(json.dumps({'id': r['id'], 'engine': name, 'request': r['body']}, ensure_ascii=False) + '\n')
             if args.only_latency:
                 continue
-            d = _diff(res[0]['answer'], res[1]['answer'])
-            if d:
+            if d := _diff(res[0]['answer'], res[1]['answer']):
                 ndiff += 1
                 s['different'] += 1
                 fd.write(json.dumps({'id': r['id'], 'method': r['method'], 'request': r['body'], 'paths': len(d),
@@ -754,19 +687,15 @@ def cmd_same(args):
         if args.only_latency:
             del summary[m]['identical'], summary[m]['different']
     total = {k: sum(s.get(k, 0) for s in summary.values()) for k in ('count', 'identical', 'different', 'errors_a', 'errors_b')}
-    out = {'a': args.a, 'b': args.b, 'requests': args.requests, 'threads': args.threads, 'repeat': args.repeat,
-           'seconds': round(time.time() - t0, 1), 'ignored': ignored, 'total': total, 'methods': summary}
-    json.dump(out, open(os.path.join(args.out, 'summary.json'), 'w', encoding='utf-8', newline='\n'), indent=1, ensure_ascii=False)
+    json.dump({'a': args.a, 'b': args.b, 'requests': args.requests, 'threads': args.threads, 'repeat': args.repeat,
+               'seconds': round(time.time() - t0, 1), 'ignored': ignored, 'total': total, 'methods': summary},
+              open(os.path.join(args.out, 'summary.json'), 'w', encoding='utf-8', newline='\n'), indent=1, ensure_ascii=False)
     w = max(len(m) for m in methods)
     for m in methods:
         s = summary[m]
         la, lb = s['latency_ms_a'], s.get('latency_ms_b')
-        line = f"{m:<{w}} {s['count']:5}"
-        if not args.only_latency:
-            line += f"  same {s['identical']:5}  differ {s['different']:4}  err {s['errors_a']}/{s['errors_b']}"
-        line += f"  A p50/p95/max {la['p50']:.1f}/{la['p95']:.1f}/{la['max']:.1f} ms"
-        if lb:
-            line += f"  B {lb['p50']:.1f}/{lb['p95']:.1f}/{lb['max']:.1f} ms"
+        line = f"{m:<{w}} {s['count']:5}" + ('' if args.only_latency else f"  same {s['identical']:5}  differ {s['different']:4}  err {s['errors_a']}/{s['errors_b']}")
+        line += f"  A p50/p95/max {la['p50']:.1f}/{la['p95']:.1f}/{la['max']:.1f} ms" + (f"  B {lb['p50']:.1f}/{lb['p95']:.1f}/{lb['max']:.1f} ms" if lb else '')
         print(line)
     if not args.only_latency:
         print(f'{ndiff} of {len(reqs)} requests differ ({args.out}/diffs.jsonl)')
@@ -776,57 +705,41 @@ def cmd_same(args):
 # ---------------------------------------------------------------- requests (build same-requests.jsonl)
 
 def cmd_requests(args):
-    rng = random.Random(args.seed)
-    S = json.load(open(args.samples, encoding='utf-8'))
+    rng, S = random.Random(args.seed), json.load(open(args.samples, encoding='utf-8'))
     pos = lambda p: {'lat': p['lat'], 'lon': p['lon']}
     at = lambda r, lo=5, hi=23: DAY_SAME + r.randint(lo, hi) * 3600 + r.randint(0, 59) * 60
     opts = lambda i: {**PROFILES[list(PROFILES)[i % 3]], **({'hills': 'avoid'} if i % 7 == 3 else {'hills': 'ignore'} if i % 11 == 5 else {})}
     load_eval = lambda name: json.load(open(EVAL_DIR / name, encoding='utf-8'))
-
-    reqs = []
+    reqs, pts = [], S['points']
     add = lambda method, body: reqs.append({'method': method, 'body': body})
-    pts = S['points']
-    stations = [p for p in pts if p.get('id')]
-    station_pos = [p for p in pts if p['kind'] == 'station']
+    stations, station_pos = [p for p in pts if p.get('id')], [p for p in pts if p['kind'] == 'station']
 
-    cases = load_eval('cases.json')
-    groups = collections.defaultdict(list)
+    cases, groups = load_eval('cases.json'), collections.defaultdict(list)
     for c in cases:
         groups[c['group']].append(c)
-    picked = [x for g in sorted(groups) for x in rng.sample(groups[g], min(len(groups[g]), max(10, round(len(groups[g]) * 260 / len(cases)))))]
-    picked += rng.sample(load_eval('cases-li.json'), 50)
+    picked = [x for g in sorted(groups) for x in rng.sample(groups[g], min(len(groups[g]), max(10, round(len(groups[g]) * 260 / len(cases)))))] + rng.sample(load_eval('cases-li.json'), 50)
     for i, c in enumerate(picked):
-        b = {'q': c['q']}
-        if i % 5:
-            b['near'] = {'lat': c['at'][1], 'lon': c['at'][0]}
-        if i % 9 == 4:
-            b['limit'] = 5
-        add('Search', b)
+        add('Search', {'q': c['q'], **({'near': {'lat': c['at'][1], 'lon': c['at'][0]}} if i % 5 else {}), **({'limit': 5} if i % 9 == 4 else {})})
     for i, c in enumerate(rng.sample(load_eval('cases-kinds.json'), 60)):
         near = {'lat': c['at'][1], 'lon': c['at'][0]}
-        b = {'q': c['query'], 'near': near}
-        if i % 3 == 1:
-            b['radiusM'] = 2000
-        elif i % 3 == 2:
-            b['within'] = {'southWest': {'lat': near['lat'] - 0.02, 'lon': near['lon'] - 0.02}, 'northEast': {'lat': near['lat'] + 0.02, 'lon': near['lon'] + 0.02}}
-        add('Search', b)
+        extra = {'radiusM': 2000} if i % 3 == 1 else {'within': {'southWest': {'lat': near['lat'] - 0.02, 'lon': near['lon'] - 0.02}, 'northEast': {'lat': near['lat'] + 0.02, 'lon': near['lon'] + 0.02}}} if i % 3 == 2 else {}
+        add('Search', {'q': c['query'], 'near': near, **extra})
     for c in rng.sample(load_eval('cases-reverse.json'), 200):
         add('Reverse', {'pos': {'lat': c['at'][1], 'lon': c['at'][0]}})
     for p in rng.sample(pts, 100):
         add('Reverse', {'pos': pos(p)})
 
-    ends = [(place(t['from'], False), {'pos': pos(t['to'])}) for t in rng.sample(S['trips'], 120)]
-    ends += [(place(a, False), place(b, False)) for a, b in (rng.sample(stations, 2) for _ in range(60))]
-    ends += [(place(rng.choice(stations), False), {'pos': pos(rng.choice(S['trips'])['to'])}) for _ in range(60)]
-    ends += [({'pos': pos(rng.choice(pts))}, place(rng.choice(stations), False)) for _ in range(60)]
+    ends = ([(place(t['from'], False), {'pos': pos(t['to'])}) for t in rng.sample(S['trips'], 120)]
+            + [(place(a, False), place(b, False)) for a, b in (rng.sample(stations, 2) for _ in range(60))]
+            + [(place(rng.choice(stations), False), {'pos': pos(rng.choice(S['trips'])['to'])}) for _ in range(60)]
+            + [({'pos': pos(rng.choice(pts))}, place(rng.choice(stations), False)) for _ in range(60)])
     for i, (a, b) in enumerate(ends):
         add('Plan', {'from': a, 'to': b, 'time': at(rng), 'options': opts(i), **({'arriveBy': True} if i % 3 == 2 else {})})
 
     walks = [(w['from'], w['to']) for w in rng.sample(S['walks'], 250)]
     while len(walks) < 300:
         a = rng.choice(pts)
-        near = [q for q in pts if 1.5 <= km(a, q) <= 3.0]
-        if near:
+        if near := [q for q in pts if 1.5 <= km(a, q) <= 3.0]:
             walks.append((a, rng.choice(near)))
     for i, (a, b) in enumerate(walks):
         add('PlanWalk', {'from': place(a, False), 'to': {'pos': pos(b)}, 'time': at(rng, 0, 23), 'options': opts(i), **({'limitS': 900.0} if i % 13 == 6 else {})})
@@ -873,8 +786,7 @@ def cmd_requests(args):
     trips = {}
     for x in rides + deps:
         trips.setdefault((x['tripId'], x['serviceDate']), x)
-    keys = sorted(trips)
-    for tid, date in rng2.sample(keys, min(150, len(keys))):
+    for tid, date in rng2.sample(sorted(trips), min(150, len(trips))):
         x = trips[(tid, date)]
         dep = x['from']['dep'] if 'from' in x else x['dep']
         add_d('GetTrip', {'id': tid, 'date': date, 't': dep + rng2.choice([-3600, -300, 60, 600, 1800, 7200])})
@@ -886,14 +798,11 @@ def cmd_requests(args):
         add_d('Match', b)
     vehicles = [(t, v) for t, v in vehicles if v.get('point')]
     for i, (t, v) in enumerate(rng2.sample(vehicles, min(50, len(vehicles)))):
-        b = {'pos': v['point'], 't': t, 'line': v['line'].get('name', ''), 'headsign': v.get('headsign', '') if i % 4 else ''}
-        if 'heading' in v and i % 3:
-            b['bearing'] = v['heading']
-        add_d('Identify', b)
+        add_d('Identify', {'pos': v['point'], 't': t, 'line': v['line'].get('name', ''), 'headsign': v.get('headsign', '') if i % 4 else '',
+                           **({'bearing': v['heading']} if 'heading' in v and i % 3 else {})})
 
-    reqs += derived
     order = ['GetMeta', 'Search', 'Reverse', 'Plan', 'PlanWalk', 'Reach', 'Departures', 'Due', 'GetTrip', 'Vehicles', 'Identify', 'Match']
-    reqs.sort(key=lambda r: order.index(r['method']))
+    reqs = sorted(reqs + derived, key=lambda r: order.index(r['method']))
     n = collections.Counter()
     with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
         for r in reqs:
@@ -927,13 +836,13 @@ def cmd_fastest(args):
             if e.code != 'INVALID_ARGUMENT':
                 raise
             return {'js': [], 'err': e.message[:200]}
-        js = []
-        for j in d['journeys']:
-            legs = [f"{l['line'].get('name')} {l['from']['quay']['stationName']} {hm(l['from']['dep'])} > {l['to']['quay']['stationName']} {hm(l['to']['arr'])}"
-                    if l['type'] == 'ride' else f"  walk ({l['kind']}) {l['durationS'] / 60:.1f} min, {l['distanceM']} m"
-                    for l in j['legs'] if l['type'] == 'ride' or l['durationS'] >= 60]
-            js.append({'dep': j['dep'], 'arr': j['arr'], 'tr': j['transfers'], 'legs': legs, 'alerts': [a['text'] for a in j.get('alerts', [])],
-                       'long': any(a['kind'] == 'long-walk' for a in j.get('alerts', []))})
+        js = [{
+            'dep': j['dep'], 'arr': j['arr'], 'tr': j['transfers'],
+            'legs': [f"{l['line'].get('name')} {l['from']['quay']['stationName']} {hm(l['from']['dep'])} > {l['to']['quay']['stationName']} {hm(l['to']['arr'])}"
+                     if l['type'] == 'ride' else f"  walk ({l['kind']}) {l['durationS'] / 60:.1f} min, {l['distanceM']} m"
+                     for l in j['legs'] if l['type'] == 'ride' or l['durationS'] >= 60],
+            'alerts': [a['text'] for a in j.get('alerts', [])], 'long': any(a['kind'] == 'long-walk' for a in j.get('alerts', [])),
+        } for j in d['journeys']]
         return {'js': js, 'ms': d.get('tookMs'), 'wall': time.time() - t0}
 
     def ask_sbb(q):
@@ -948,8 +857,7 @@ def cmd_fastest(args):
                                  f"{s['arrival']['station']['name']} {hm(s['arrival']['arrivalTimestamp'])}" for s in rides]} for c in d.get('connections', [])]}
 
     def report(path, min_diff, show_legs):
-        res = json.load(open(path))
-        later, earlier, none_k, none_s, neither, compared = [], 0, [], 0, 0, 0
+        res, later, earlier, none_k, none_s, neither, compared = json.load(open(path)), [], 0, [], 0, 0, 0
         for q in res:
             ka, sa = first_arr(q['k']), first_arr(q['s'], unix(q['when']) - 60)
             if ka is None and sa is None:
@@ -1021,9 +929,8 @@ def cmd_fastest(args):
             print(len(res), q['from']['name'], '->', q['to']['name'], when, '| engine', ka and hm(ka), '| SBB', sa and hm(sa), '' if not (ka and sa) else f'{round((ka - sa) / 60):+d} min', flush=True)
             time.sleep(1)
     elif args.fcmd == 'rerun':
-        res = json.load(open(args.inp))
         with cf.ThreadPoolExecutor(4) as ex:
-            res = list(ex.map(lambda q: {**q, 'k': ask_engine(q)}, res))
+            res = list(ex.map(lambda q: {**q, 'k': ask_engine(q)}, json.load(open(args.inp))))
         save(res, args.out)
         ms = sorted(q['k'].get('ms') or 0 for q in res)
         print(f"{len(res)} trips; the engine's own time: median {ms[len(ms) // 2]:.0f} ms, 90 % under {ms[int(len(ms) * 0.9)]:.0f} ms, longest {ms[-1]:.0f} ms")
@@ -1031,18 +938,15 @@ def cmd_fastest(args):
     elif args.fcmd == 'report':
         report(args.inp, args.min, args.legs)
     elif args.fcmd == 'later':
-        res = json.load(open(args.inp))
-        within = lambda side: {'js': [j for j in side['js'] if not j.get('long')]}
+        res, within = json.load(open(args.inp)), lambda side: {'js': [j for j in side['js'] if not j.get('long')]}
         def one(q):
             t, asked = unix(q['when']), ask_engine(q)
             arr0 = first_arr(within(asked))
             if arr0 is None and asked['js']:
                 return None
             for dh in (2, 5, 9):
-                b = first(within(ask_engine(q, at=t + dh * 3600)))
-                if b and (arr0 is None or b['arr'] < arr0 - 60):
+                if (b := first(within(ask_engine(q, at=t + dh * 3600)))) and (arr0 is None or b['arr'] < arr0 - 60):
                     return q, arr0, dh, b
-            return None
         with cf.ThreadPoolExecutor(4) as ex:
             bad = [r for r in ex.map(one, res) if r]
         for q, arr0, dh, b in bad:
@@ -1069,8 +973,7 @@ def cmd_regressions(args):
     for prof in PROFILES:
         wb, wa = walk(args.b, frm, to, prof), walk(args.a, frm, to, prof)
         first = lambda w: dist(*lonlat(w['geometry'][:2])) if len(w.get('geometry', [])) > 1 else None
-        ok = first(wb) is not None and first(wb) < 3.0 and wb.get('approxStart') is None
-        case(f'#16572 {prof}: starts on a way at hand (under 3 m), not a guess', ok,
+        case(f'#16572 {prof}: starts on a way at hand (under 3 m), not a guess', first(wb) is not None and first(wb) < 3.0 and wb.get('approxStart') is None,
              f"first line {first(wb):.2f} m, approxStart {wb.get('approxStart')}, stepFree {wb.get('stepFree')}", f"first line {first(wa):.2f} m")
 
     frm, stop = {'pos': {'lat': 46.194838, 'lon': 6.145331}, 'name': 'street'}, 'ch:1:sloid:95021:0:22341'
@@ -1088,8 +991,7 @@ def cmd_regressions(args):
     ab, aa = first_arr(plan(args.b, frm, to, 8, 'wheelchair')), first_arr(plan(args.a, frm, to, 8, 'wheelchair'))
     case('#4460 wheelchair 08:00: arrives no later than main (5 min)', ab is not None and (aa is None or ab <= aa + 300), f'first arrival {ab}', f'{aa}')
 
-    pb_ = plan(args.b, {'pos': {'lat': 47.096772, 'lon': 7.129509}, 'name': 'address'}, {'pos': {'lat': 47.099791, 'lon': 7.131613}, 'name': 'address'}, 12, 'wheelchair')
-    wo = pb_.get('walkOnly') or {}
+    wo = (plan(args.b, {'pos': {'lat': 47.096772, 'lon': 7.129509}, 'name': 'address'}, {'pos': {'lat': 47.099791, 'lon': 7.131613}, 'name': 'address'}, 12, 'wheelchair').get('walkOnly') or {})
     leg = (wo.get('legs') or [{}])[0]
     guessed = leg.get('approxStart') is not None or leg.get('approxEnd') is not None
     said = any(a.get('kind') == 'other' and 'step-free' in a.get('text', '') for a in wo.get('alerts') or [])
@@ -1097,16 +999,14 @@ def cmd_regressions(args):
          f"approxStart {leg.get('approxStart')} approxEnd {leg.get('approxEnd')} stepFree {leg.get('stepFree')} alert {said}")
 
     frm, to = {'pos': {'lat': 47.450808, 'lon': 7.805682}, 'name': 'address'}, {'pos': {'lat': 47.046756, 'lon': 8.301144}, 'name': 'address'}
-    pb_ = plan(args.b, frm, to, 23, 'normal')
     bad = []
-    for j in pb_.get('journeys') or []:
+    for j in plan(args.b, frm, to, 23, 'normal').get('journeys') or []:
         for l in j['legs']:
             if l.get('type') == 'walk' and l.get('kind') in ('access', 'egress') and not l.get('approximate'):
                 q = (l['from'] if l['kind'] == 'egress' else l['to']).get('quay') or {}
-                if not q.get('sloid') and not q.get('id'):
+                if not (qid := q.get('sloid') or q.get('id')):
                     continue
-                ref = {'quay': q.get('sloid') or q.get('id')}
-                wq = walk(args.b, ref, to, 'normal') if l['kind'] == 'egress' else walk(args.b, frm, ref, 'normal')
+                wq = walk(args.b, {'quay': qid}, to, 'normal') if l['kind'] == 'egress' else walk(args.b, frm, {'quay': qid}, 'normal')
                 if abs(wq.get('durationS', 0) - l['durationS']) > 1:
                     bad.append((l['kind'], l['durationS'], wq.get('durationS')))
     case('#4644 normal 23:00: each first and last walk takes what the same walk asked alone takes (within 1 s)', not bad, f'{len(bad)} differ: {bad[:3]}')
@@ -1115,19 +1015,19 @@ def cmd_regressions(args):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest='cmd', required=True)
+    def add_req(p, *names):
+        for k in names:
+            p.add_argument('--' + k, required=True)
+        return p
 
-    p = sub.add_parser('diff')
-    for k in ('a', 'b', 'samples', 'data-a', 'data-b', 'bin', 'out'):
-        p.add_argument('--' + k, required=True)
+    p = add_req(sub.add_parser('diff'), 'a', 'b', 'samples', 'data-a', 'data-b', 'bin', 'out')
     p.add_argument('--threads', type=int, default=32)
     p.add_argument('--only', default='reach,walks,plans,cost')
     p.add_argument('--main-probe')
 
-    p = sub.add_parser('audit')
-    for k in ('engine', 'data', 'bin'):
-        p.add_argument('--' + k, required=True)
+    p = add_req(sub.add_parser('audit'), 'engine', 'data', 'bin')
     p.add_argument('--seed', type=int, required=True)
     p.add_argument('--points', type=int, default=5000)
     p.add_argument('--trips', type=int, default=1000)
@@ -1135,37 +1035,26 @@ def main():
     p.add_argument('--threads', type=int, default=32)
     p.add_argument('--timeout', type=float, default=120)
 
-    p = sub.add_parser('same')
-    p.add_argument('--a', required=True)
+    p = add_req(sub.add_parser('same'), 'a', 'requests', 'out')
     p.add_argument('--b')
-    p.add_argument('--requests', required=True)
-    p.add_argument('--out', required=True)
     p.add_argument('--threads', type=int, default=1)
     p.add_argument('--repeat', type=int, default=1)
     p.add_argument('--only')
-    p.add_argument('--only-latency', action='store_true')
-    p.add_argument('--ignore-build', action='store_true')
-    p.add_argument('--no-ignore', action='store_true')
+    for flag in ('--only-latency', '--ignore-build', '--no-ignore'):
+        p.add_argument(flag, action='store_true')
 
-    p = sub.add_parser('requests')
-    p.add_argument('--samples', required=True)
-    p.add_argument('--engine', required=True)
+    p = add_req(sub.add_parser('requests'), 'samples', 'engine', 'out')
     p.add_argument('--seed', type=int, default=1)
-    p.add_argument('--out', required=True)
 
-    pf = sub.add_parser('fastest')
-    fsub = pf.add_subparsers(dest='fcmd', required=True)
-    fs = fsub.add_parser('sample')
+    fsub = sub.add_parser('fastest').add_subparsers(dest='fcmd', required=True)
+    fs, fr, fp, fl = (fsub.add_parser(n) for n in ('sample', 'rerun', 'report', 'later'))
     fs.add_argument('--gtfs', required=True)
     fs.add_argument('--trips', type=int, default=200)
     fs.add_argument('--seed', type=int, default=1)
     fs.add_argument('--days', default='2026-11-25,2026-11-25,2026-11-26,2026-11-28,2026-11-29')
     fs.add_argument('--points', action='store_true')
-    fr = fsub.add_parser('rerun')
-    fp = fsub.add_parser('report')
     fp.add_argument('--min', type=int, default=5)
     fp.add_argument('--legs', action='store_true')
-    fl = fsub.add_parser('later')
     for x in (fs, fr, fl):
         x.add_argument('--engine', required=True)
         x.add_argument('--set', action='append')
@@ -1174,10 +1063,7 @@ def main():
     for x in (fs, fr):
         x.add_argument('--out', required=True)
 
-    p = sub.add_parser('regressions')
-    p.add_argument('--a', required=True)
-    p.add_argument('--b', required=True)
-
+    add_req(sub.add_parser('regressions'), 'a', 'b')
     argv = sys.argv[1:]
     if argv and argv[0].startswith('--') and '--samples' in argv:
         argv = ['diff'] + argv
