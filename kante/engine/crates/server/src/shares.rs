@@ -1,19 +1,4 @@
-//! Shared journeys: what the app's Share button sends (`src/shared-journey.ts`), kept under a short random id so
-//! the link people pass on is short (`https://kante.omniroute.app/s/Ab3dE6fG9h`) and still carries everything: both
-//! ends as they were, the time, the exact rides and the description.
-//!
-//! - `SaveShare` (kante/proto, `grpc.rs`) with the journey → its id and `app`, where `/s/{id}` leads: the app can
-//!   tell from it whether a link to `/s/` reaches it, or should point at itself (`…#s={id}`, a development copy).
-//! - `GetShare` → the journey as it was sent (NOT_FOUND when there is none).
-//! - `GET /s/{id}` → a small page for people and link previews (the journey's two ends and times in its title and
-//!   description) that goes on to the app at `{app}#s={id}`. `app` is fixed by the engine (`--share-app`), never
-//!   taken from a request, so a link can only lead to the app.
-//!
-//! One JSON file per journey, `<data>/shares/<first 2 characters>/<id>.json` (deploy/ links `<data>/shares` to a
-//! folder outside the release, so links outlive deploys). Ids are 10 random characters of [0-9A-Za-z] from the
-//! operating system (59 bits: they cannot be guessed). What may be written is bounded: the size and fields of a
-//! journey, writes per address and in all per hour, and the number of journeys kept; the same journey shared again
-//! gets the id it had (and costs nothing), and a journey is removed 400 days after it was shared (looked for daily).
+//! Shared journeys: persisted under `<data>/shares/<2 chars>/<id>.json` and served via `/s/{id}` and gRPC.
 
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -46,8 +31,6 @@ pub struct End {
     pub kante_id: Option<String>,
 }
 
-/// A shared journey (`SharedJourney` in the app): `at` in Unix seconds, `rides` as the app's `ridesOf()` gives them
-/// (trip|service day|boarding seq|alighting seq, space-separated; empty for a walk).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Shared {
@@ -58,12 +41,8 @@ pub struct Shared {
     pub rides: String,
     #[serde(default)]
     pub description: String,
-    /// The sender's routing settings (walking speed, changes, …, as Plan takes them, in the words of the old JSON API): the app looks for the rides
-    /// with them when the receiver's own settings do not offer them. Kept as sent; at most 2 KB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<serde_json::Map<String, serde_json::Value>>,
-    /// The rides that make the connection what it is (a bus, tram or metro to the first train or from the last left
-    /// out), of the form of `rides`, when that is not all of them: the receiver may get to them another way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core: Option<String>,
 }
@@ -84,8 +63,6 @@ fn end_ok(e: &End) -> bool {
         && lat.abs() <= 90.0
 }
 
-/// A journey that may be kept: both ends named and on the earth, a time within about a year of now (there is no
-/// timetable further out), rides of the app's form, text of bounded length.
 pub fn valid(s: &Shared, now: i64) -> bool {
     end_ok(&s.from)
         && end_ok(&s.to)
@@ -97,10 +74,9 @@ pub fn valid(s: &Shared, now: i64) -> bool {
         && s.options.as_ref().is_none_or(|o| serde_json::to_string(o).is_ok_and(|j| j.len() <= 2_000))
 }
 
-/// Rides as the app's `ridesOf()` gives them: trip|service day|boarding seq|alighting seq, space-separated.
 fn rides_ok(rides: &str) -> bool {
     rides.len() <= 2_000
-        && !rides.chars().any(|c| c.is_control())
+        && !rides.chars().any(char::is_control)
         && rides.split(' ').filter(|r| !r.is_empty()).all(|r| {
             let p: Vec<&str> = r.split('|').collect();
             p.len() == 4 && !p[0].is_empty() && !p[1].is_empty() && p[2].parse::<u32>().is_ok() && p[3].parse::<u32>().is_ok()
@@ -116,23 +92,16 @@ fn new_id() -> std::io::Result<String> {
     let mut buf = [0u8; 32];
     while id.len() < ID_LEN {
         getrandom::getrandom(&mut buf).map_err(|e| std::io::Error::other(e.to_string()))?;
-        // 248 = 4 × 62: bytes above it are left out, so each character is equally likely
         id.extend(buf.iter().filter(|&&b| b < 248).map(|&b| ALPHABET[(b % 62) as usize] as char).take(ID_LEN - id.len()));
     }
     Ok(id)
-}
-
-fn now_unix() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 pub struct Shares {
     dir: PathBuf,
     app: String,
     kept: AtomicUsize,
-    /// Write times (Unix seconds) in the last hour, per client address and ("") in all.
     writes: Mutex<FxHashMap<String, Vec<i64>>>,
-    /// The journeys kept since the engine started, by a hash of their JSON (keyed at random per start) → their id.
     seen: Mutex<FxHashMap<u64, String>>,
 }
 
@@ -141,15 +110,12 @@ impl Shares {
         Shares { dir, app, kept: AtomicUsize::new(0), writes: Mutex::new(FxHashMap::default()), seen: Mutex::new(FxHashMap::default()) }
     }
 
-    /// The journeys in `dir`; `app` is where `/s/{id}` leads. Journeys shared more than 400 days ago are removed, at
-    /// the start and then daily (in the background: the engine does not wait for it).
     pub fn open(dir: PathBuf, app: String) -> Arc<Shares> {
         let shares = Arc::new(Shares::new(dir, app));
         let s = Arc::downgrade(&shares);
         std::thread::spawn(move || {
             while let Some(s) = s.upgrade() {
-                let n = s.sweep(std::time::Duration::from_secs(KEEP_DAYS * 86_400));
-                s.kept.store(n, Ordering::Relaxed);
+                s.kept.store(s.sweep(std::time::Duration::from_secs(KEEP_DAYS * 86_400)), Ordering::Relaxed);
                 drop(s);
                 std::thread::sleep(std::time::Duration::from_secs(86_400));
             }
@@ -158,14 +124,11 @@ impl Shares {
     }
 
     fn key(json: &[u8]) -> u64 {
-        use std::hash::{BuildHasher, Hash, Hasher};
+        use std::hash::BuildHasher;
         static KEYS: std::sync::OnceLock<std::collections::hash_map::RandomState> = std::sync::OnceLock::new();
-        let mut h = KEYS.get_or_init(std::collections::hash_map::RandomState::new).build_hasher();
-        json.hash(&mut h);
-        h.finish()
+        KEYS.get_or_init(std::collections::hash_map::RandomState::new).hash_one(json)
     }
 
-    /// The id `s` was kept under since the engine started, if it still is.
     pub fn known(&self, s: &Shared) -> Option<String> {
         let json = serde_json::to_vec(s).ok()?;
         let id = self.seen.lock().get(&Shares::key(&json))?.clone();
@@ -176,10 +139,9 @@ impl Shares {
         self.dir.join(&id[..2]).join(format!("{id}.json"))
     }
 
-    /// Removes the journeys older than `age`; the number left.
     fn sweep(&self, age: std::time::Duration) -> usize {
-        let mut left = 0;
         let Ok(shards) = std::fs::read_dir(&self.dir) else { return 0 };
+        let mut left = 0;
         for shard in shards.flatten() {
             let Ok(files) = std::fs::read_dir(shard.path()) else { continue };
             for f in files.flatten() {
@@ -194,16 +156,13 @@ impl Shares {
         left
     }
 
-    /// Counts a write by `client`; false when it or everyone has written too much in the last hour.
     fn allow(&self, client: &str, now: i64) -> bool {
         let mut w = self.writes.lock();
         w.retain(|_, times| {
             times.retain(|&t| now - t < 3_600);
             !times.is_empty()
         });
-        let all = w.get("").map_or(0, Vec::len);
-        let mine = w.get(client).map_or(0, Vec::len);
-        if all >= ALL_HOUR || mine >= PER_CLIENT_HOUR {
+        if w.get("").map_or(0, Vec::len) >= ALL_HOUR || w.get(client).map_or(0, Vec::len) >= PER_CLIENT_HOUR {
             return false;
         }
         w.entry(String::new()).or_default().push(now);
@@ -211,7 +170,6 @@ impl Shares {
         true
     }
 
-    /// Keeps `s` under a new id.
     pub fn save(&self, s: &Shared) -> std::io::Result<String> {
         let json = serde_json::to_vec(s).map_err(std::io::Error::other)?;
         for _ in 0..8 {
@@ -232,42 +190,27 @@ impl Shares {
     }
 
     pub fn load(&self, id: &str) -> Option<Shared> {
-        if !valid_id(id) {
-            return None;
-        }
-        serde_json::from_slice(&std::fs::read(self.path(id)).ok()?).ok()
+        valid_id(id).then(|| serde_json::from_slice(&std::fs::read(self.path(id)).ok()?).ok()).flatten()
     }
 }
 
-type S = State<Arc<Shares>>;
-
 pub fn routes(shares: Arc<Shares>) -> Router {
-    Router::new()
-        .route("/s/{id}", get(page))
-        .with_state(shares)
+    Router::new().route("/s/{id}", get(page)).with_state(shares)
 }
 
-/// The address a write is counted against: the client's, as Cloudflare's tunnel passes it on (everything reaches the
-/// engine from the tunnel on this machine), else one for all.
-/// The address a request came from, as the tunnel in front of the engine tells it ("-" when it does not).
 pub fn client(headers: &HeaderMap) -> String {
-    // never "", which counts the writes of all
     headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()).filter(|v| !v.trim().is_empty()).unwrap_or("-").chars().take(64).collect()
 }
 
-/// Keeps a shared journey sent by `client` (its address): its id, and whether it is new (false: the same journey was
-/// kept before). Err: not a journey (BAD_REQUEST), too many (TOO_MANY_REQUESTS, INSUFFICIENT_STORAGE) or a failure.
 pub async fn keep(shares: &Arc<Shares>, mut s: Shared, client: &str) -> Result<(String, bool), (StatusCode, &'static str)> {
-    let now = now_unix();
-    // to 10⁷ of a degree, as the protobuf API carries a position: the same journey is kept once, whichever way it came
+    let now = crate::moment::now_unix();
     for e in [&mut s.from, &mut s.to] {
         e.lng_lat = e.lng_lat.map(|v| (v * 1e7).round() / 1e7);
     }
     if !valid(&s, now) {
         return Err((StatusCode::BAD_REQUEST, "not a journey"));
     }
-    let sh = shares.clone();
-    let again = s.clone();
+    let (sh, again) = (shares.clone(), s.clone());
     if let Ok(Some(id)) = tokio::task::spawn_blocking(move || sh.known(&again)).await {
         return Ok((id, false));
     }
@@ -284,13 +227,11 @@ pub async fn keep(shares: &Arc<Shares>, mut s: Shared, client: &str) -> Result<(
     }
 }
 
-/// The journey kept under `id`, if there is one.
 pub async fn fetch(shares: &Arc<Shares>, id: String) -> Option<Shared> {
     let sh = shares.clone();
     tokio::task::spawn_blocking(move || sh.load(&id)).await.ok().flatten()
 }
 
-/// Where the links to shared journeys lead.
 pub fn app_of(shares: &Shares) -> &str {
     &shares.app
 }
@@ -310,8 +251,6 @@ pub fn escape(s: &str) -> String {
     out
 }
 
-/// The page behind a short link: its title and description name the journey (in link previews too), and it goes on
-/// to the app at once.
 pub fn page_html(app: &str, id: &str, s: Option<&Shared>) -> String {
     let (title, desc) = match s {
         Some(s) => (
@@ -322,7 +261,6 @@ pub fn page_html(app: &str, id: &str, s: Option<&Shared>) -> String {
     };
     let to = if s.is_some() { format!("{app}#s={id}") } else { app.to_string() };
     let (title, desc, to) = (escape(&title), escape(&desc), escape(&to));
-    // JSON keeps the address a valid script string ('<' is escaped too, so it cannot end the script)
     let to_js = serde_json::to_string(&format!("{app}#s={id}")).unwrap_or_default().replace('<', "\\u003c");
     let go = if s.is_some() { format!("<meta http-equiv=\"refresh\" content=\"0; url={to}\"><script>location.replace({to_js})</script>") } else { String::new() };
     format!(
@@ -333,9 +271,8 @@ pub fn page_html(app: &str, id: &str, s: Option<&Shared>) -> String {
     )
 }
 
-async fn page(State(shares): S, Path(id): Path<String>) -> Response {
-    let sh = shares.clone();
-    let key = id.clone();
+async fn page(State(shares): State<Arc<Shares>>, Path(id): Path<String>) -> Response {
+    let (sh, key) = (shares.clone(), id.clone());
     let s = tokio::task::spawn_blocking(move || sh.load(&key)).await.ok().flatten();
     let status = if s.is_some() { StatusCode::OK } else { StatusCode::NOT_FOUND };
     let id = if valid_id(&id) { id } else { String::new() };
@@ -350,6 +287,7 @@ async fn page(State(shares): S, Path(id): Path<String>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::moment::now_unix;
 
     fn trip(now: i64) -> Shared {
         Shared {
@@ -371,144 +309,111 @@ mod tests {
     }
 
     #[test]
-    fn a_journey_is_kept_and_read_back_whole() {
-        let dir = temp_dir("roundtrip");
+    fn roundtrip_validation_rate_limit_html_and_sweep() {
+        let now = now_unix();
+        let s = trip(now);
+        assert!(valid(&s, now) && valid(&Shared { rides: String::new(), description: String::new(), ..s.clone() }, now));
+        for b in [
+            Shared { mode: "x".into(), ..s.clone() },
+            Shared { at: now + 500 * 86_400, ..s.clone() },
+            Shared { at: i64::MIN, ..s.clone() },
+            Shared { at: i64::MAX, ..s.clone() },
+            Shared { rides: "a|b|c".into(), ..s.clone() },
+            Shared { rides: "a|b|1|x".into(), ..s.clone() },
+            Shared { description: "x".repeat(4_001), ..s.clone() },
+            Shared { description: "bell\u{7}".into(), ..s.clone() },
+            Shared { from: End { title: " ".into(), ..s.from.clone() }, ..s.clone() },
+            Shared { to: End { lng_lat: [200.0, 0.0], ..s.to.clone() }, ..s.clone() },
+            Shared { to: End { title: "a\nb".into(), ..s.to.clone() }, ..s.clone() },
+            Shared { options: serde_json::json!({ "x": "y".repeat(2_000) }).as_object().cloned(), ..s.clone() },
+            Shared { core: Some(String::new()), ..s.clone() },
+            Shared { core: Some("a|b|1".into()), ..s.clone() },
+        ] {
+            assert!(!valid(&b, now), "{b:?}");
+        }
+        assert!(serde_json::from_str::<Shared>(r#"{"from":{"title":"A","lngLat":[1,2],"photo":"x"},"to":{"title":"B","lngLat":[1,2]},"mode":"dep","at":1,"rides":""}"#).is_err());
+
+        let ids: std::collections::HashSet<String> = (0..1000).map(|_| new_id().unwrap()).collect();
+        assert_eq!(ids.len(), 1000);
+        assert!(ids.iter().all(|i| valid_id(i)));
+
+        let dir = temp_dir("all");
         let shares = Shares::open(dir.clone(), DEFAULT_APP.into());
-        let s = trip(now_unix());
         let id = shares.save(&s).unwrap();
-        assert!(valid_id(&id), "{id}");
+        assert!(valid_id(&id));
         assert_eq!(shares.load(&id), Some(s.clone()));
-        assert_eq!(shares.known(&s), Some(id.clone()), "the same journey again has its id");
+        assert_eq!(shares.known(&s), Some(id.clone()));
         assert_eq!(shares.known(&Shared { description: "other".into(), ..s.clone() }), None);
         assert_eq!(shares.load("0000000000"), None);
         assert_eq!(shares.load("../../etc/x"), None);
-        // what the app sends, field names and all
         let from_app: Shared = serde_json::from_str(
             r#"{"from":{"title":"A","lngLat":[7.4,46.9]},"to":{"title":"B","lngLat":[8.5,47.3],"kanteId":"st:1","subtitle":"x"},"mode":"arr","at":1796248780,"rides":"","description":""}"#,
         )
         .unwrap();
         assert_eq!(from_app.to.kante_id.as_deref(), Some("st:1"));
-        let _ = std::fs::remove_dir_all(dir);
-    }
 
-    #[test]
-    fn only_journeys_are_kept() {
-        let now = now_unix();
-        assert!(valid(&trip(now), now));
-        let walk = Shared { rides: String::new(), description: String::new(), ..trip(now) };
-        assert!(valid(&walk, now));
-        let bad = [
-            Shared { mode: "x".into(), ..trip(now) },
-            Shared { at: now + 500 * 86_400, ..trip(now) },
-            Shared { at: i64::MIN, ..trip(now) },
-            Shared { at: i64::MAX, ..trip(now) },
-            Shared { rides: "a|b|c".into(), ..trip(now) },
-            Shared { rides: "a|b|1|x".into(), ..trip(now) },
-            Shared { description: "x".repeat(4_001), ..trip(now) },
-            Shared { description: "bell\u{7}".into(), ..trip(now) },
-            Shared { from: End { title: " ".into(), ..trip(now).from }, ..trip(now) },
-            Shared { to: End { lng_lat: [200.0, 0.0], ..trip(now).to }, ..trip(now) },
-            Shared { to: End { title: "a\nb".into(), ..trip(now).to }, ..trip(now) },
-            Shared { options: serde_json::json!({ "x": "y".repeat(2_000) }).as_object().cloned(), ..trip(now) },
-            Shared { core: Some(String::new()), ..trip(now) },
-            Shared { core: Some("a|b|1".into()), ..trip(now) },
-        ];
-        for b in &bad {
-            assert!(!valid(b, now), "{b:?}");
-        }
-        assert!(serde_json::from_str::<Shared>(r#"{"from":{"title":"A","lngLat":[1,2],"photo":"x"},"to":{"title":"B","lngLat":[1,2]},"mode":"dep","at":1,"rides":""}"#).is_err());
-    }
+        assert_eq!(shares.sweep(std::time::Duration::from_secs(3_600)), 1);
+        assert_eq!(shares.sweep(std::time::Duration::ZERO), 0);
+        assert_eq!(shares.load(&id), None);
 
-    #[test]
-    fn ids_are_random_and_of_the_alphabet() {
-        let ids: std::collections::HashSet<String> = (0..1000).map(|_| new_id().unwrap()).collect();
-        assert_eq!(ids.len(), 1000);
-        assert!(ids.iter().all(|i| valid_id(i)));
-    }
-
-    #[test]
-    fn writes_are_limited_per_client_and_in_all() {
-        let shares = Shares::new(PathBuf::new(), DEFAULT_APP.into());
+        let lim = Shares::new(PathBuf::new(), DEFAULT_APP.into());
         let t = 1_000_000;
         for _ in 0..PER_CLIENT_HOUR {
-            assert!(shares.allow("1.2.3.4", t));
+            assert!(lim.allow("1.2.3.4", t));
         }
-        assert!(!shares.allow("1.2.3.4", t + 10));
-        assert!(shares.allow("5.6.7.8", t + 10));
-        assert!(shares.allow("1.2.3.4", t + 3_600), "an hour later it may again");
-    }
+        assert!(!lim.allow("1.2.3.4", t + 10));
+        assert!(lim.allow("5.6.7.8", t + 10));
+        assert!(lim.allow("1.2.3.4", t + 3_600));
 
-    #[test]
-    fn the_page_names_the_journey_and_leads_only_to_the_app() {
-        let s = trip(now_unix());
         let html = page_html(DEFAULT_APP, "Ab3dE6fG9h", Some(&s));
-        assert!(html.contains("<title>Bern, Bahnhof → Café &lt;A&amp;B&gt; &quot;1&quot;</title>"), "{html}");
+        assert!(html.contains("<title>Bern, Bahnhof → Café &lt;A&amp;B&gt; &quot;1&quot;</title>"));
         assert!(html.contains("og:description\" content=\"12:00 – 13:00 · IC 8 → Tram 6\""));
         assert!(html.contains("url=https://justmycode37.github.io/Santiago-de-Claude/#s=Ab3dE6fG9h\""));
         assert!(html.contains("location.replace(\"https://justmycode37.github.io/Santiago-de-Claude/#s=Ab3dE6fG9h\")"));
         assert!(!html.contains("<A&B>"));
         let gone = page_html(DEFAULT_APP, "Ab3dE6fG9h", None);
         assert!(gone.contains("not found") && !gone.contains("refresh") && !gone.contains("#s="));
-    }
-
-    #[test]
-    fn old_journeys_are_swept() {
-        let dir = temp_dir("sweep");
-        let shares = Shares::open(dir.clone(), DEFAULT_APP.into());
-        let id = shares.save(&trip(now_unix())).unwrap();
-        assert_eq!(shares.sweep(std::time::Duration::from_secs(3_600)), 1);
-        assert_eq!(shares.sweep(std::time::Duration::ZERO), 0);
-        assert_eq!(shares.load(&id), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    async fn call(router: Router, req: axum::http::Request<axum::body::Body>) -> (StatusCode, HeaderMap, String) {
+    #[tokio::test]
+    async fn kept_journey_http_page_and_limits() {
         use http_body_util::BodyExt;
         use tower::ServiceExt;
-        let res = router.oneshot(req).await.unwrap();
-        let (parts, body) = res.into_parts();
-        (parts.status, parts.headers, String::from_utf8(body.collect().await.unwrap().to_bytes().to_vec()).unwrap())
-    }
-
-    fn get(path: &str) -> axum::http::Request<axum::body::Body> {
-        axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap()
-    }
-
-    /// What SaveShare and GetShare do (grpc.rs), and the link's page.
-    #[tokio::test]
-    async fn a_kept_journey_is_read_back_and_its_link_leads_to_it() {
         let dir = temp_dir("keep");
         let shares = Shares::open(dir.clone(), "https://app.test/".into());
         let s = trip(now_unix());
         let (id, new) = keep(&shares, s.clone(), "1.2.3.4").await.unwrap();
-        assert!(new && valid_id(&id), "{id}");
+        assert!(new && valid_id(&id));
         assert_eq!(fetch(&shares, id.clone()).await, Some(s.clone()));
         assert_eq!(fetch(&shares, "0000000000".into()).await, None);
         assert_eq!(fetch(&shares, "../../x".into()).await, None);
 
         let router = routes(shares.clone());
-        let (status, headers, body) = call(router.clone(), get(&format!("/s/{id}"))).await;
+        let call = |path: &str| {
+            let r = router.clone();
+            let req = axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap();
+            async move {
+                let (parts, body) = r.oneshot(req).await.unwrap().into_parts();
+                (parts.status, parts.headers, String::from_utf8(body.collect().await.unwrap().to_bytes().to_vec()).unwrap())
+            }
+        };
+        let (status, headers, body) = call(&format!("/s/{id}")).await;
         assert_eq!(status, StatusCode::OK);
         assert!(headers[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/html"));
         assert!(body.contains(&format!("https://app.test/#s={id}")));
-        let (status, _, body) = call(router.clone(), get("/s/nope")).await;
+        let (status, _, body) = call("/s/nope").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert!(!body.contains("#s="));
 
-        // not a journey, too many
-        let mut bad = s.clone();
-        bad.mode = "x".into();
-        assert_eq!(keep(&shares, bad, "1.2.3.4").await.unwrap_err().0, StatusCode::BAD_REQUEST);
-        // the same journey again: its id, and no write counted
+        assert_eq!(keep(&shares, Shared { mode: "x".into(), ..s.clone() }, "1.2.3.4").await.unwrap_err().0, StatusCode::BAD_REQUEST);
         for _ in 0..PER_CLIENT_HOUR + 5 {
             assert_eq!(keep(&shares, s.clone(), "9.9.9.9").await.unwrap(), (id.clone(), false));
         }
         for i in 0..PER_CLIENT_HOUR {
-            let other = Shared { description: format!("{i}"), ..s.clone() };
-            assert!(keep(&shares, other, "9.9.9.9").await.unwrap().1);
+            assert!(keep(&shares, Shared { description: format!("{i}"), ..s.clone() }, "9.9.9.9").await.unwrap().1);
         }
-        let more = Shared { description: "more".into(), ..s.clone() };
-        assert_eq!(keep(&shares, more, "9.9.9.9").await.unwrap_err().0, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(keep(&shares, Shared { description: "more".into(), ..s.clone() }, "9.9.9.9").await.unwrap_err().0, StatusCode::TOO_MANY_REQUESTS);
         let _ = std::fs::remove_dir_all(dir);
     }
 }
