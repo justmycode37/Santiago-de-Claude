@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.maps.MapLibreMap
@@ -108,6 +109,8 @@ internal class CityBuildingsView(
     private var moving = false
     private var lines = HashMap<String, String?>()
     private var linesJob: Job? = null
+    private var stationMeshes: List<StationMesh> = emptyList()
+    private var stationsJob: Job? = null
     private var appliedHole: CityHole? = null
     private var filterBase: Expression? = null
     private var filter: Expression? = null
@@ -131,7 +134,18 @@ internal class CityBuildingsView(
         shared.theme = theme
         shared.saver = saver
         shared.animate = ValueAnimator.areAnimatorsEnabled()
-        if (wasOn && !shared.enabled) { idleSource(); shared.hole = null; holeChanged() }
+        if (wasOn && !shared.enabled) {
+            idleSource()
+            shared.hole = null
+            holeChanged()
+        } else if (!wasOn && shared.enabled) {
+            if (shared.camera == null) snapshot()
+            holeChanged()
+            if (resumed && !moving) {
+                main.removeCallbacks(readLabels)
+                main.postDelayed(readLabels, 160)
+            }
+        }
         updateHost()
         requestRender()
     }
@@ -169,16 +183,35 @@ internal class CityBuildingsView(
         }
     }
 
-    /** The glass stations drawn (StationLayer): the detailed buildings under their roofs are left out. */
+    /** The glass stations drawn (StationLayer): the detailed buildings under their footprints are left out. */
     fun setStations(meshes: List<StationMesh>) {
         if (released) return
-        val points = ArrayList<Double>()
-        for (s in meshes) for (p in s.roofSamples.take(24)) { points.add(s.frame.longitude(p.x)); points.add(s.frame.latitude(p.y)) }
-        val next = points.toDoubleArray()
-        if (next.contentEquals(shared.stations)) return
-        shared.stations = next
-        shared.stationsVersion.incrementAndGet()
-        requestRender()
+        val snap = if (meshes.isEmpty()) emptyList() else meshes.toList()
+        if (sameStations(snap, stationMeshes)) return
+        stationMeshes = snap
+        stationsJob?.cancel()
+        stationsJob = null
+        if (snap.isEmpty()) {
+            val hadGlass = !shared.glass.footprints.isEmpty
+            shared.glass = GlassSnapshot(shared.stationsVersion.incrementAndGet(), GlassFootprints.EMPTY)
+            if (hadGlass) requestRender()
+            return
+        }
+        val version = shared.stationsVersion.incrementAndGet()
+        stationsJob = scope.launch {
+            val built = withContext(Dispatchers.Default) {
+                GlassFootprints.of(snap) { ensureActive() }
+            }
+            if (released || !sameStations(snap, stationMeshes)) return@launch
+            shared.glass = GlassSnapshot(version, built)
+            requestRender()
+        }
+    }
+
+    private fun sameStations(a: List<StationMesh>, b: List<StationMesh>): Boolean {
+        if (a.size != b.size) return false
+        for (i in a.indices) if (a[i] !== b[i]) return false
+        return true
     }
 
     /**
@@ -205,11 +238,17 @@ internal class CityBuildingsView(
         shared.animate = ValueAnimator.areAnimatorsEnabled()
         snapshot()
         updateHost()
+        holeChanged()
+        if (shared.enabled && !moving) {
+            main.removeCallbacks(readLabels)
+            main.postDelayed(readLabels, 160)
+        }
     }
 
     fun pause() {
         if (!resumed) return
         resumed = false
+        moving = false
         shared.paused = true
         idleSource()
         main.removeCallbacks(readLabels)
@@ -227,8 +266,14 @@ internal class CityBuildingsView(
         if (released) return
         released = true
         resumed = false
+        moving = false
         shared.paused = true
         shared.enabled = false
+        stationsJob?.cancel()
+        stationsJob = null
+        stationMeshes = emptyList()
+        linesJob?.cancel()
+        linesJob = null
         main.removeCallbacksAndMessages(null)
         scope.cancel()
         meshScope.cancel()
@@ -361,7 +406,12 @@ internal class CityBuildingsView(
             for (f in features) {
                 if (out.size >= CityLabels.MAX) break
                 when (val g = f.geometry()) {
-                    is Point -> out.add(CityLabels.box(g.longitude(), g.latitude(), if (dot) null else text(f), density, anchorLeft, dot))
+                    is Point -> {
+                        val subclass = if (dot || anchorLeft) null else f.getProperty("subclass")
+                            ?.takeIf { it.isJsonPrimitive }?.asString
+                        out.add(CityLabels.box(g.longitude(), g.latitude(), if (dot) null else text(f),
+                            density, anchorLeft, dot, subclass, cam.zoom))
+                    }
                     // (a street's or a river's name along it: where on the line MapLibre does not say, so the line)
                     is LineString -> if (!dot && text(f) != null) named.add(g.coordinates())
                     is MultiLineString -> if (!dot && text(f) != null) for (l in g.coordinates()) named.add(l)
@@ -392,7 +442,7 @@ internal class CityBuildingsView(
         val FRAME = WorldFrame(46.8, 8.23)
         val ANCHOR_LEFT = setOf("route-platform")
         val DOTS = setOf("route-stops", "place-dot", "board-platform", "route-door")
-        val TEXT_KEYS = listOf("name", "label", "ref", "rank")
+        val TEXT_KEYS = listOf("name:latin", "name", "label", "ref", "rank")
         /** A read of the names for the very camera of the last one is skipped this long after it (ms). */
         const val LABEL_REUSE_MS = 1500L
     }

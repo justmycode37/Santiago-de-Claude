@@ -7,6 +7,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 // ---------- swissBUILDINGS3D on the ordinary (flat) MapLibre map: the GPU-ready mesh of one cell ----------
 // The terrain view (terrain/BuildingLayer.kt) puts each building on the land it draws. MapLibre Native has no terrain
@@ -61,16 +62,69 @@ internal object DetailedMesher {
     const val FLOOR = 0.05
     /** Station roof samples this far outside a piece's box (m) are still tested against it. */
     private const val STATION_MARGIN = 0.5
+    /** Faces with unit-normal Z² above this (slope < ~75.5°) count towards a piece's horizontal roof plan. */
+    private const val PIECE_ROOF_NZ_SQ = 0.0625
+    /** Minimum covered and uncovered roof plan area (m²) to split two buildings welded into one piece. */
+    private const val SPLIT_MIN_AREA = 36.0
+    private const val SPLIT_MIN_SHARE = 0.10
+    private const val SPLIT_MAX_SHARE = 0.90
+    private const val WALL_ROOF_TOL = 0.35
+
+    private class GlassFilter(
+        val hidden: BooleanArray?,
+        val dropTri: BooleanArray?,
+        val hiddenCount: Int,
+    )
 
     /**
-     * The mesh of a decoded cell. [stations] holds glass-station roof points (longitude, latitude pairs): a piece whose
-     * plan covers one is left out. [check] is called every few thousand corners and faces (cancellation). Null when
-     * nothing is left to draw.
+     * The mesh of a decoded cell, leaving out building pieces (or welded station wings) covered by
+     * [footprints] (matching `placeBases()` in `src/app/buildings.ts`). [check] is called every few
+     * thousand corners and faces for cooperative cancellation. Null when nothing is left to draw.
      */
     fun build(
         key: String, originLon: Double, originLat: Double, c: CellBuildings, frame: WorldFrame,
-        stations: DoubleArray = DoubleArray(0), check: () -> Unit = {},
+        footprints: GlassFootprints = GlassFootprints.EMPTY, check: () -> Unit = {},
     ): DetailedCellMesh? {
+        val n = c.x.size
+        if (n == 0 || c.triangles.isEmpty()) return null
+        val ox = frame.x(originLon)
+        val oy = frame.y(originLat)
+        val stretch = Mercator.stretch(originLat)
+        val rx = DoubleArray(n)
+        val ry = DoubleArray(n)
+        val z = DoubleArray(n)
+        var reach = 1.0
+        var cellMinX = Double.POSITIVE_INFINITY
+        var cellMinY = Double.POSITIVE_INFINITY
+        var cellMaxX = Double.NEGATIVE_INFINITY
+        var cellMaxY = Double.NEGATIVE_INFINITY
+        for (i in 0 until n) {
+            if (i and 4095 == 0) check()
+            val x = (c.x[i] - ox) / stretch
+            val y = (c.y[i] - oy) / stretch
+            val h = (c.h[i] - c.pieceMin[c.pieceOf[i]]).coerceAtLeast(0.0)
+            rx[i] = x; ry[i] = y; z[i] = h
+            if (x < cellMinX) cellMinX = x
+            if (x > cellMaxX) cellMaxX = x
+            if (y < cellMinY) cellMinY = y
+            if (y > cellMaxY) cellMaxY = y
+            reach = max(reach, max(abs(x), max(abs(y), h)))
+        }
+        check()
+        ground(rx, ry, z, c.pieceOf, c.pieces)
+        check()
+        val glass = footprints.at(originLon, originLat, stretch, cellMinX, cellMinY, cellMaxX, cellMaxY)
+        val filter = if (glass == null) null else filterGlass(rx, ry, z, c.triangles, c.pieceOf, c.pieces, glass, check)
+        check()
+        return packMesh(key, originLon, originLat, c, rx, ry, z, reach, filter?.hidden, filter?.dropTri, filter?.hiddenCount ?: 0, check)
+    }
+
+    /** Point-sample overload preserved for legacy callers and unit tests. */
+    fun build(
+        key: String, originLon: Double, originLat: Double, c: CellBuildings, frame: WorldFrame,
+        stations: DoubleArray, check: () -> Unit = {},
+    ): DetailedCellMesh? {
+        if (stations.isEmpty()) return build(key, originLon, originLat, c, frame, GlassFootprints.EMPTY, check)
         val n = c.x.size
         if (n == 0 || c.triangles.isEmpty()) return null
         val ox = frame.x(originLon)
@@ -97,6 +151,24 @@ internal object DetailedMesher {
         }
         val hidden = hiddenPieces(rx, ry, c.triangles, c.pieceOf, c.pieces, samples)
         check()
+        return packMesh(key, originLon, originLat, c, rx, ry, z, reach, hidden, null, hidden?.count { it } ?: 0, check)
+    }
+
+    private fun packMesh(
+        key: String,
+        originLon: Double,
+        originLat: Double,
+        c: CellBuildings,
+        rx: DoubleArray,
+        ry: DoubleArray,
+        z: DoubleArray,
+        reach: Double,
+        hidden: BooleanArray?,
+        dropTri: BooleanArray?,
+        hiddenCount: Int,
+        check: () -> Unit,
+    ): DetailedCellMesh? {
+        val n = rx.size
         // Centimetres where the cell allows, coarser only for an sb2_0 cell's ~700 m (still under 3 cm).
         val scale = max(0.01, reach / 32_000.0)
         val owner = IntArray(n) { -1 }
@@ -134,12 +206,15 @@ internal object DetailedMesher {
             idx[indices++] = local[v].toShort()
         }
         val t = c.triangles
-        var k = 0
-        while (k < t.size) {
-            if (k % 12_288 == 0) check()
+        val triCount = t.size / 3
+        var f = 0
+        while (f < triCount) {
+            if (f and 4095 == 0) check()
+            val triIdx = f++
+            val k = triIdx * 3
             val a = t[k]; val b = t[k + 1]; val d = t[k + 2]
-            k += 3
             if (hidden != null && hidden[c.pieceOf[a]]) continue
+            if (dropTri != null && dropTri[triIdx]) continue
             if (z[a] <= FLOOR && z[b] <= FLOOR && z[d] <= FLOOR) continue
             // (CellBuildings keeps no triangle with a corner twice)
             var need = 0
@@ -155,8 +230,260 @@ internal object DetailedMesher {
         if (triangles == 0) return null
         return DetailedCellMesh(
             key, originLon, originLat, scale, parts, minX, minY, maxX, maxY, top, triangles,
-            hidden?.count { it } ?: 0,
+            hiddenCount,
         )
+    }
+
+    private fun filterGlass(
+        rx: DoubleArray,
+        ry: DoubleArray,
+        z: DoubleArray,
+        triangles: IntArray,
+        pieceOf: IntArray,
+        pieces: Int,
+        glass: GlassLocal,
+        check: () -> Unit,
+    ): GlassFilter? {
+        if (pieces == 0 || triangles.isEmpty()) return null
+        val box = DoubleArray(pieces * 4)
+        for (p in 0 until pieces) {
+            box[4 * p] = Double.POSITIVE_INFINITY; box[4 * p + 1] = Double.POSITIVE_INFINITY
+            box[4 * p + 2] = Double.NEGATIVE_INFINITY; box[4 * p + 3] = Double.NEGATIVE_INFINITY
+        }
+        for (i in rx.indices) {
+            val o = 4 * pieceOf[i]
+            val x = rx[i]; val y = ry[i]
+            if (x < box[o]) box[o] = x
+            if (y < box[o + 1]) box[o + 1] = y
+            if (x > box[o + 2]) box[o + 2] = x
+            if (y > box[o + 3]) box[o + 3] = y
+        }
+        val candidate = BooleanArray(pieces)
+        var anyCandidate = false
+        for (p in 0 until pieces) {
+            val o = 4 * p
+            if (box[o] <= box[o + 2] && glass.touchesBox(box[o], box[o + 1], box[o + 2], box[o + 3])) {
+                candidate[p] = true
+                anyCandidate = true
+            }
+        }
+        if (!anyCandidate) return null
+
+        val roofArea = DoubleArray(pieces)
+        val coveredRoofArea = DoubleArray(pieces)
+        val triCount = triangles.size / 3
+        for (f in 0 until triCount) {
+            if (f and 4095 == 0) check()
+            val k = f * 3
+            val a = triangles[k]
+            val p = pieceOf[a]
+            if (!candidate[p]) continue
+            val b = triangles[k + 1]; val d = triangles[k + 2]
+            if (z[a] <= FLOOR && z[b] <= FLOOR && z[d] <= FLOOR) continue
+            val ux = rx[b] - rx[a]; val uy = ry[b] - ry[a]; val uz = z[b] - z[a]
+            val vx = rx[d] - rx[a]; val vy = ry[d] - ry[a]; val vz = z[d] - z[a]
+            val nz = ux * vy - uy * vx
+            if (abs(nz) <= 1e-6) continue
+            val nx = uy * vz - uz * vy
+            val ny = uz * vx - ux * vz
+            val len2 = nx * nx + ny * ny + nz * nz
+            if (nz * nz <= PIECE_ROOF_NZ_SQ * len2) continue
+            val planArea = 0.5 * abs(nz)
+            val cov = roofCoverage(glass, rx[a], ry[a], rx[b], ry[b], rx[d], ry[d], planArea)
+            roofArea[p] += planArea
+            coveredRoofArea[p] += planArea * cov
+        }
+
+        val hidden = BooleanArray(pieces)
+        val split = BooleanArray(pieces)
+        val wallOnly = BooleanArray(pieces)
+        var hiddenCount = 0
+        var anySplit = false
+        var anyWallOnly = false
+        for (p in 0 until pieces) {
+            if (!candidate[p]) continue
+            val total = roofArea[p]
+            if (total > 0.0) {
+                val cov = coveredRoofArea[p]
+                val uncov = total - cov
+                val share = cov / total
+                if (cov >= SPLIT_MIN_AREA && uncov >= SPLIT_MIN_AREA && share in SPLIT_MIN_SHARE..SPLIT_MAX_SHARE) {
+                    split[p] = true
+                    anySplit = true
+                } else if (share >= 0.5) {
+                    hidden[p] = true
+                    hiddenCount++
+                }
+            } else {
+                wallOnly[p] = true
+                anyWallOnly = true
+            }
+        }
+
+        if (anyWallOnly) {
+            val wallArea = DoubleArray(pieces)
+            val coveredWall = DoubleArray(pieces)
+            for (f in 0 until triCount) {
+                val k = f * 3
+                val a = triangles[k]
+                val p = pieceOf[a]
+                if (!wallOnly[p]) continue
+                val b = triangles[k + 1]; val d = triangles[k + 2]
+                if (z[a] <= FLOOR && z[b] <= FLOOR && z[d] <= FLOOR) continue
+                val ux = rx[b] - rx[a]; val uy = ry[b] - ry[a]; val uz = z[b] - z[a]
+                val vx = rx[d] - rx[a]; val vy = ry[d] - ry[a]; val vz = z[d] - z[a]
+                val nx = uy * vz - uz * vy
+                val ny = uz * vx - ux * vz
+                val nz = ux * vy - uy * vx
+                val area = 0.5 * sqrt(nx * nx + ny * ny + nz * nz)
+                if (area <= 1e-6) continue
+                wallArea[p] += area
+                val cx = (rx[a] + rx[b] + rx[d]) / 3.0
+                val cy = (ry[a] + ry[b] + ry[d]) / 3.0
+                if (glass.contains(cx, cy)) coveredWall[p] += area
+            }
+            for (p in 0 until pieces) {
+                if (wallOnly[p] && wallArea[p] > 0.0 && coveredWall[p] >= 0.5 * wallArea[p]) {
+                    hidden[p] = true
+                    hiddenCount++
+                }
+            }
+        }
+
+        var dropTri: BooleanArray? = null
+        if (anySplit) {
+            val drop = BooleanArray(triCount)
+            val isRoofTri = BooleanArray(triCount)
+            val keptColMaxZ = HashMap<Long, Double>()
+            val droppedCols = HashSet<Long>()
+            val splitDropped = BooleanArray(pieces)
+            val splitKept = BooleanArray(pieces)
+
+            for (f in 0 until triCount) {
+                if (f and 4095 == 0) check()
+                val k = f * 3
+                val a = triangles[k]
+                val p = pieceOf[a]
+                if (!split[p]) continue
+                val b = triangles[k + 1]; val d = triangles[k + 2]
+                if (z[a] <= FLOOR && z[b] <= FLOOR && z[d] <= FLOOR) continue
+                val ux = rx[b] - rx[a]; val uy = ry[b] - ry[a]; val uz = z[b] - z[a]
+                val vx = rx[d] - rx[a]; val vy = ry[d] - ry[a]; val vz = z[d] - z[a]
+                val nz = ux * vy - uy * vx
+                val nx = uy * vz - uz * vy
+                val ny = uz * vx - ux * vz
+                val len2 = nx * nx + ny * ny + nz * nz
+                if (abs(nz) <= 1e-6 || nz * nz <= PIECE_ROOF_NZ_SQ * len2) continue
+                isRoofTri[f] = true
+                val planArea = 0.5 * abs(nz)
+                val cov = roofCoverage(glass, rx[a], ry[a], rx[b], ry[b], rx[d], ry[d], planArea)
+                val ca = columnKey(p, rx[a], ry[a])
+                val cb = columnKey(p, rx[b], ry[b])
+                val cd = columnKey(p, rx[d], ry[d])
+                if (cov >= 0.5) {
+                    drop[f] = true
+                    splitDropped[p] = true
+                    droppedCols.add(ca); droppedCols.add(cb); droppedCols.add(cd)
+                } else {
+                    splitKept[p] = true
+                    recordColMax(keptColMaxZ, ca, z[a])
+                    recordColMax(keptColMaxZ, cb, z[b])
+                    recordColMax(keptColMaxZ, cd, z[d])
+                }
+            }
+
+            val hiddenOnlyCols = HashSet<Long>(droppedCols.size)
+            for (col in droppedCols) {
+                if (!keptColMaxZ.containsKey(col)) hiddenOnlyCols.add(col)
+            }
+
+            var droppedAnyTri = false
+            for (f in 0 until triCount) {
+                val k = f * 3
+                val a = triangles[k]
+                val p = pieceOf[a]
+                if (!split[p]) continue
+                if (drop[f]) {
+                    droppedAnyTri = true
+                    continue
+                }
+                if (isRoofTri[f]) continue
+                val b = triangles[k + 1]; val d = triangles[k + 2]
+                if (z[a] <= FLOOR && z[b] <= FLOOR && z[d] <= FLOOR) continue
+                val ca = columnKey(p, rx[a], ry[a])
+                val cb = columnKey(p, rx[b], ry[b])
+                val cd = columnKey(p, rx[d], ry[d])
+                if (ca in hiddenOnlyCols || cb in hiddenOnlyCols || cd in hiddenOnlyCols) {
+                    drop[f] = true
+                    droppedAnyTri = true
+                    continue
+                }
+                val capA = keptColMaxZ[ca]
+                val capB = keptColMaxZ[cb]
+                val capD = keptColMaxZ[cd]
+                if ((capA != null && z[a] > capA + WALL_ROOF_TOL) ||
+                    (capB != null && z[b] > capB + WALL_ROOF_TOL) ||
+                    (capD != null && z[d] > capD + WALL_ROOF_TOL)
+                ) {
+                    drop[f] = true
+                    droppedAnyTri = true
+                    continue
+                }
+                if ((capA == null || capB == null || capD == null) &&
+                    glass.contains((rx[a] + rx[b] + rx[d]) / 3.0, (ry[a] + ry[b] + ry[d]) / 3.0)
+                ) {
+                    drop[f] = true
+                    droppedAnyTri = true
+                }
+            }
+
+            for (p in 0 until pieces) {
+                if (!split[p] || !splitDropped[p]) continue
+                if (!splitKept[p]) hidden[p] = true
+                hiddenCount++
+            }
+            if (droppedAnyTri) dropTri = drop
+        }
+
+        if (hiddenCount == 0 && dropTri == null) return null
+        return GlassFilter(if (hidden.any { it }) hidden else null, dropTri, hiddenCount)
+    }
+
+    /**
+     * Interior barycentric coverage [0..1] of a roof triangle. Sampling strictly inside the
+     * triangle (>= 15-20% inset from every edge) prevents a 0 m shared party wall with a station
+     * from falsely triggering coverage on the adjacent city building.
+     */
+    private fun roofCoverage(
+        glass: GlassLocal,
+        ax: Double, ay: Double,
+        bx: Double, by: Double,
+        cx: Double, cy: Double,
+        planArea: Double,
+    ): Double {
+        val mx = (ax + bx + cx) / 3.0
+        val my = (ay + by + cy) / 3.0
+        if (planArea <= 4.0) return if (glass.contains(mx, my)) 1.0 else 0.0
+        var hits = if (glass.contains(mx, my)) 1 else 0
+        if (glass.contains(0.6 * ax + 0.2 * bx + 0.2 * cx, 0.6 * ay + 0.2 * by + 0.2 * cy)) hits++
+        if (glass.contains(0.2 * ax + 0.6 * bx + 0.2 * cx, 0.2 * ay + 0.6 * by + 0.2 * cy)) hits++
+        if (glass.contains(0.2 * ax + 0.2 * bx + 0.6 * cx, 0.2 * ay + 0.2 * by + 0.6 * cy)) hits++
+        if (planArea <= 64.0) return hits * 0.25
+        if (glass.contains(0.15 * ax + 0.425 * bx + 0.425 * cx, 0.15 * ay + 0.425 * by + 0.425 * cy)) hits++
+        if (glass.contains(0.425 * ax + 0.15 * bx + 0.425 * cx, 0.425 * ay + 0.15 * by + 0.425 * cy)) hits++
+        if (glass.contains(0.425 * ax + 0.425 * bx + 0.15 * cx, 0.425 * ay + 0.425 * by + 0.15 * cy)) hits++
+        return hits / 7.0
+    }
+
+    private fun recordColMax(map: HashMap<Long, Double>, key: Long, z: Double) {
+        val prev = map[key]
+        if (prev == null || z > prev) map[key] = z
+    }
+
+    private fun columnKey(piece: Int, x: Double, y: Double): Long {
+        val qx = Math.round(x / COLUMN)
+        val qy = Math.round(y / COLUMN)
+        return (piece.toLong() shl 40) or (((qx + 0x80000) and 0xFFFFF) shl 20) or ((qy + 0x80000) and 0xFFFFF)
     }
 
     /**

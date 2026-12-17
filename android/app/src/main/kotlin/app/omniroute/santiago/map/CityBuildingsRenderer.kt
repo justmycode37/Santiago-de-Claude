@@ -7,10 +7,12 @@ import app.omniroute.santiago.terrain.AndroidShaderApi
 import app.omniroute.santiago.terrain.BuildingCellData
 import app.omniroute.santiago.terrain.BuildingRules
 import app.omniroute.santiago.terrain.BuildingSource
+import app.omniroute.santiago.terrain.CellBuildings
 import app.omniroute.santiago.terrain.ProgramBuilder
 import app.omniroute.santiago.terrain.ProgramResult
 import app.omniroute.santiago.terrain.WorldFrame
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -46,8 +48,8 @@ internal class CityShared {
     /** The lines (longitude, latitude pairs) whose names MapLibre placed along them: streets, rivers. With [labels]. */
     @Volatile var labelLines: List<DoubleArray> = emptyList()
     val labelsVersion = AtomicInteger()
-    /** Glass-station roof points (longitude, latitude pairs): the buildings under them are left out. */
-    @Volatile var stations = DoubleArray(0)
+    /** Active glass-station footprints and version: opaque buildings under them are left out. */
+    @Volatile var glass = GlassSnapshot(0, GlassFootprints.EMPTY)
     val stationsVersion = AtomicInteger()
     /** Where the detailed buildings stand (for MapLibre's extrusions), set by the GL thread. */
     @Volatile var hole: CityHole? = null
@@ -224,13 +226,263 @@ private class GpuCell(val mesh: DetailedCellMesh) {
     val done get() = uploaded == mesh.parts.size
 }
 
-/** A wanted cell's mesh: built off the GL thread for the decoded cell [data] and the glass stations of [stations]. */
-private class MeshEntry(val data: BuildingCellData) {
-    @Volatile var mesh: DetailedCellMesh? = null
-    @Volatile var empty = false
-    @Volatile var stations = -1
-    var job: Job? = null
-    var lastFrame = 0L
+/**
+ * Off-thread cell-mesh cache for [CityBuildingsRenderer], free of GL calls so job cancellation,
+ * removed-glass restoration, live toggles and memory caps are directly unit-testable on the JVM.
+ */
+internal class CityMeshCache(
+    private val frame: WorldFrame,
+    private val buildScope: CoroutineScope,
+    private val requestRender: () -> Unit,
+    private val onOutOfMemory: (String) -> Unit = { key -> Log.w(TAG, "Cell $key ran out of memory building its mesh") },
+    private val buildMesh: (
+        key: String,
+        originLon: Double,
+        originLat: Double,
+        buildings: CellBuildings,
+        frame: WorldFrame,
+        footprints: GlassFootprints,
+        check: () -> Unit,
+    ) -> DetailedCellMesh? = { key, lon, lat, b, f, fp, check ->
+        DetailedMesher.build(key, lon, lat, b, f, fp, check)
+    },
+) {
+    private class Entry(val data: BuildingCellData) {
+        @Volatile var mesh: DetailedCellMesh? = null
+        var ready = false
+        var readyVersion = -1
+        var hadHidden = false
+        var job: Job? = null
+        var buildingVersion = -1
+        var buildingTouched = false
+        var lastFrame = 0L
+    }
+
+    private val lock = Any()
+    private val entries = HashMap<String, Entry>()
+    private var replacedMesh = false
+
+    val cachedCount: Int get() = synchronized(lock) { entries.size }
+    val activeJobCount: Int get() = synchronized(lock) { entries.values.count { it.job?.isActive == true } }
+    val cachedMeshBytes: Long get() = synchronized(lock) { entries.values.sumOf { it.mesh?.bytes ?: 0L } }
+
+    operator fun get(key: String): DetailedCellMesh? = synchronized(lock) { entries[key]?.mesh }
+
+    /** True when a cell finished building with all of its swissBUILDINGS3D geometry hidden under glass. */
+    fun isHiddenOnly(key: String): Boolean = synchronized(lock) {
+        val e = entries[key]
+        e != null && e.ready && e.mesh == null && e.hadHidden
+    }
+
+    fun collectLive(out: MutableSet<DetailedCellMesh>) {
+        synchronized(lock) {
+            for (e in entries.values) e.mesh?.let(out::add)
+        }
+    }
+
+    /**
+     * Schedules or cancels mesh builds for [cells] at [glass], cancelling jobs for cells no longer
+     * wanted or whose glass state became obsolete (including when glass is removed), and bounding
+     * cached off-screen meshes by count and heap bytes. Returns true if any live mesh was replaced
+     * or evicted so the caller can release orphan GPU buffers immediately.
+     */
+    fun update(
+        cells: List<BuildingCellData>,
+        glass: GlassSnapshot,
+        low: Boolean,
+        frameNo: Long,
+        onEvict: (String) -> Unit = {},
+    ): Boolean {
+        val toStart = ArrayList<Job>(4)
+        val evicted = ArrayList<String>(4)
+        synchronized(lock) {
+            val hasGlass = !glass.footprints.isEmpty
+            for (d in cells) {
+                val key = d.cell.key
+                var e = entries[key]
+                if (e == null || e.data !== d) {
+                    e?.job?.cancel()
+                    if (e?.mesh != null) replacedMesh = true
+                    e = Entry(d)
+                    entries[key] = e
+                }
+                e.lastFrame = frameNo
+                val touchesNow = hasGlass && glass.footprints.touches(d.cell)
+                val active = e.job?.isActive == true
+                if (active) {
+                    if (e.buildingVersion != glass.version && (e.buildingTouched || touchesNow || e.hadHidden)) {
+                        e.job?.cancel()
+                        e.job = null
+                        toStart.add(prepareJobLocked(e, glass, touchesNow))
+                    }
+                    continue
+                }
+                e.job = null
+                if (!e.ready) {
+                    toStart.add(prepareJobLocked(e, glass, touchesNow))
+                } else if (e.readyVersion != glass.version) {
+                    if (e.hadHidden || touchesNow) {
+                        toStart.add(prepareJobLocked(e, glass, touchesNow))
+                    } else {
+                        e.readyVersion = glass.version
+                    }
+                }
+            }
+
+            // Cancel in-flight jobs for cells the camera panned away from so worker slots serve the live view.
+            var unusedCount = 0
+            var unusedBytes = 0L
+            for (e in entries.values) {
+                if (e.lastFrame < frameNo) {
+                    if (e.job != null) {
+                        e.job?.cancel()
+                        e.job = null
+                    }
+                    unusedCount++
+                    unusedBytes += e.mesh?.bytes ?: 0L
+                }
+            }
+
+            val maxEntries = if (low) MAX_CELLS_LOW else MAX_CELLS
+            val maxUnusedBytes = if (low) MAX_UNUSED_BYTES_LOW else MAX_UNUSED_BYTES
+            if (entries.size > maxEntries || unusedBytes > maxUnusedBytes ||
+                (unusedCount > 0 && (low || frameNo % 120L == 0L))
+            ) {
+                val unused = ArrayList<Map.Entry<String, Entry>>(unusedCount)
+                for (kv in entries.entries) {
+                    if (kv.value.lastFrame < frameNo) unused.add(kv)
+                }
+                unused.sortBy { it.value.lastFrame }
+                val staleAge = if (low) 2L else 600L
+                for (kv in unused) {
+                    val age = frameNo - kv.value.lastFrame
+                    val overCap = entries.size > maxEntries || unusedBytes > maxUnusedBytes
+                    if (!overCap && age <= ANCIENT_FRAMES && !(low && age > staleAge)) break
+                    val removed = entries.remove(kv.key) ?: continue
+                    removed.job?.cancel()
+                    removed.job = null
+                    val b = removed.mesh?.bytes ?: 0L
+                    unusedBytes -= b
+                    if (removed.mesh != null) replacedMesh = true
+                    evicted.add(kv.key)
+                }
+            }
+
+        }
+        for (k in evicted) onEvict(k)
+        for (job in toStart) job.start()
+        // A cache hit or a small mesh can finish before start() returns. Include
+        // that replacement in this frame's cleanup. Later commits request a frame.
+        return synchronized(lock) { replacedMesh.also { replacedMesh = false } }
+    }
+
+    private fun prepareJobLocked(e: Entry, glass: GlassSnapshot, touchesNow: Boolean): Job {
+        val d = e.data
+        val c = d.cell
+        val fp = if (touchesNow) glass.footprints else GlassFootprints.EMPTY
+        var selfRef: Job? = null
+        val job = buildScope.launch(start = CoroutineStart.LAZY) {
+            val ctx = coroutineContext
+            val built = try {
+                buildMesh(
+                    c.key,
+                    (c.west + c.east) * 0.5,
+                    (c.south + c.north) * 0.5,
+                    d.buildings,
+                    frame,
+                    fp,
+                ) { ctx.ensureActive() }
+            } catch (_: OutOfMemoryError) {
+                onOutOfMemory(c.key)
+                ctx.ensureActive()
+                null
+            }
+            ctx.ensureActive()
+            val committed: Boolean
+            synchronized(lock) {
+                if (entries[c.key] === e && e.job === selfRef) {
+                    val prev = e.mesh
+                    e.mesh = built
+                    e.ready = true
+                    e.readyVersion = glass.version
+                    e.hadHidden = if (built != null) {
+                        built.hiddenPieces > 0
+                    } else {
+                        touchesNow && d.buildings.triangleCount > 0
+                    }
+                    e.job = null
+                    if (prev != null && prev !== built) replacedMesh = true
+                    committed = true
+                } else {
+                    committed = false
+                }
+            }
+            if (committed) requestRender()
+        }
+        selfRef = job
+        e.job = job
+        e.buildingVersion = glass.version
+        e.buildingTouched = touchesNow
+        return job
+    }
+
+    /** When 3D buildings turn off or the camera goes flat: cancels active builds immediately. */
+    fun idle(low: Boolean = false, onEvict: (String) -> Unit = {}) {
+        val evicted = ArrayList<String>()
+        synchronized(lock) {
+            for (e in entries.values) {
+                if (e.job != null) {
+                    e.job?.cancel()
+                    e.job = null
+                }
+            }
+            if (low && entries.isNotEmpty()) {
+                for ((k, e) in entries) {
+                    if (e.mesh != null) replacedMesh = true
+                    evicted.add(k)
+                }
+                entries.clear()
+            }
+        }
+        for (k in evicted) onEvict(k)
+    }
+
+    /** On memory pressure: drops every cell not drawn in [frameNo]. */
+    fun trim(frameNo: Long, onEvict: (String) -> Unit = {}) {
+        val evicted = ArrayList<String>()
+        synchronized(lock) {
+            val it = entries.entries.iterator()
+            while (it.hasNext()) {
+                val (k, e) = it.next()
+                if (e.lastFrame >= frameNo) continue
+                e.job?.cancel()
+                e.job = null
+                if (e.mesh != null) replacedMesh = true
+                it.remove()
+                evicted.add(k)
+            }
+        }
+        for (k in evicted) onEvict(k)
+    }
+
+    fun release() {
+        synchronized(lock) {
+            for (e in entries.values) {
+                e.job?.cancel()
+                e.job = null
+            }
+            entries.clear()
+            replacedMesh = false
+        }
+    }
+
+    companion object {
+        const val MAX_CELLS_LOW = 24
+        const val MAX_CELLS = 96
+        const val MAX_UNUSED_BYTES_LOW = 6L shl 20
+        const val MAX_UNUSED_BYTES = 24L shl 20
+        private const val ANCIENT_FRAMES = 3600L
+    }
 }
 
 internal class CityBuildingsRenderer(
@@ -252,7 +504,7 @@ internal class CityBuildingsRenderer(
     private var ul = IntArray(0)
     private var failed = false
     private val gpu = HashMap<DetailedCellMesh, GpuCell>()
-    private val meshes = HashMap<String, MeshEntry>()
+    private val meshCache = CityMeshCache(frame, buildScope, requestRender)
     private val shownAt = HashMap<String, Long>()
     private var frameNo = 0L
     private var loading = false
@@ -335,6 +587,8 @@ internal class CityBuildingsRenderer(
         } else 0f
         if (camera == null || visibility <= 0f || camera.width <= 0 || camera.height <= 0) {
             if (loading) { source().idle(); loading = false }
+            meshCache.idle(shared.lowMemory) { shownAt.remove(it) }
+            releaseOrphans()
             publishHole(emptyList(), visibility)
             clear(width, height)
             return null
@@ -349,25 +603,7 @@ internal class CityBuildingsRenderer(
         val view = DetailedView(camera)
         // (a mesh being built asks for its frame when done: no frames on the vsync meanwhile)
         var more = false
-        // Meshes: built for each wanted cell (again for new glass stations over it), kept while it is wanted.
-        val stationsVersion = shared.stationsVersion.get()
-        val stations = shared.stations
-        for (d in cells) {
-            val key = d.cell.key
-            var e = meshes[key]
-            if (e == null || e.data !== d) {
-                e?.job?.cancel()
-                e = MeshEntry(d)
-                meshes[key] = e
-            }
-            e.lastFrame = frameNo
-            if (e.job?.isActive == true) continue
-            val stale = e.stations != stationsVersion
-            if ((e.mesh == null && !e.empty) || (stale && touches(d, stations))) {
-                launchMesh(e, stations, stationsVersion)
-            } else if (stale) e.stations = stationsVersion
-        }
-        trimMeshes(low)
+        val replaced = meshCache.update(cells, shared.glass, low, frameNo) { shownAt.remove(it) }
         // Which cells this frame draws: uploaded, on the screen, the nearest first, within the triangle budget.
         val animate = shared.animate
         var uploadBudget = if (low) 256 shl 10 else 640 shl 10
@@ -379,7 +615,15 @@ internal class CityBuildingsRenderer(
         var nearest = Double.POSITIVE_INFINITY
         var farthest = 0.0
         for (d in cells) {
-            val mesh = meshes[d.cell.key]?.mesh ?: continue
+            val key = d.cell.key
+            val mesh = meshCache[key]
+            if (mesh == null) {
+                if (meshCache.isHiddenOnly(key)) {
+                    val sink = DetailedRules.sink(CityHole.boxDistance(d.cell, camera.longitude, camera.latitude), radius)
+                    if (sink > 0.5) settled.add(d)
+                }
+                continue
+            }
             var g = gpu[mesh]
             if (g == null) { g = GpuCell(mesh); gpu[mesh] = g }
             g.lastFrame = frameNo
@@ -389,7 +633,6 @@ internal class CityBuildingsRenderer(
                 uploadBudget -= g.mesh.parts[g.uploaded - 1].bytes.toInt()
             }
             if (!g.done) { more = true; continue }
-            val key = d.cell.key
             val since = now - shownAt.getOrPut(key) { now }
             val sink = DetailedRules.sink(CityHole.boxDistance(d.cell, camera.longitude, camera.latitude), radius)
             if (sink < 0.01) continue
@@ -405,7 +648,7 @@ internal class CityBuildingsRenderer(
             if (rise >= 1.0 && sink > 0.5) settled.add(d)
         }
         evictGpu(BuildingRules.gpuBudget(low))
-        if (frameNo % 60L == 0L) releaseOrphans()
+        if (replaced || frameNo % 60L == 0L) releaseOrphans()
         publishHole(settled.map { it.cell }.let { list -> if (visibility >= 0.5f) list else emptyList() }, visibility)
         if (drawn.isEmpty()) { clear(width, height); return if (more) true else null }
         val nearPx = max(view.near, nearest * 0.9)
@@ -424,49 +667,6 @@ internal class CityBuildingsRenderer(
         GLES20.glClearColor(0f, 0f, 0f, 0f)
         GLES20.glDepthMask(true)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-    }
-
-    private fun touches(d: BuildingCellData, stations: DoubleArray): Boolean {
-        val c = d.cell
-        val padLon = 0.0006; val padLat = 0.0004 // ~45 m: a building may overhang its cell
-        for (k in 0 until stations.size / 2) {
-            val lon = stations[2 * k]; val lat = stations[2 * k + 1]
-            if (lon >= c.west - padLon && lon <= c.east + padLon && lat >= c.south - padLat && lat <= c.north + padLat) return true
-        }
-        return false
-    }
-
-    private fun launchMesh(e: MeshEntry, stations: DoubleArray, version: Int) {
-        val d = e.data
-        val c = d.cell
-        e.job = buildScope.launch {
-            val mesh = try {
-                val ctx = coroutineContext
-                DetailedMesher.build(c.key, (c.west + c.east) / 2, (c.south + c.north) / 2, d.buildings, frame, stations) { ctx.ensureActive() }
-            } catch (oom: OutOfMemoryError) {
-                Log.w(TAG, "Cell ${c.key} ran out of memory building its mesh")
-                null
-            }
-            e.mesh = mesh
-            e.empty = mesh == null
-            e.stations = version
-            requestRender()
-        }
-    }
-
-    /** Lets go of the meshes of cells not wanted for a while (or at once when low on memory), beyond a few. */
-    private fun trimMeshes(low: Boolean) {
-        val keep = if (low) 24 else 96
-        if (meshes.size <= keep && frameNo % 120L != 0L) return
-        val old = meshes.entries.filter { frameNo - it.value.lastFrame > (if (low) 2 else 600) }.sortedBy { it.value.lastFrame }
-        var extra = meshes.size - keep
-        for (entry in old) {
-            if (extra <= 0 && frameNo - entry.value.lastFrame < 3600) break
-            entry.value.job?.cancel()
-            meshes.remove(entry.key)
-            shownAt.remove(entry.key)
-            extra--
-        }
     }
 
     /** One more part of [g] onto the GPU; false when GL could not make a buffer (tried again next frame). */
@@ -519,8 +719,8 @@ internal class CityBuildingsRenderer(
     /** GPU copies of meshes no cell holds any more (built again for a glass station, or let go): freed at once. */
     private fun releaseOrphans() {
         if (gpu.isEmpty()) return
-        val live = HashSet<DetailedCellMesh>(meshes.size * 2)
-        for (e in meshes.values) e.mesh?.let(live::add)
+        val live = HashSet<DetailedCellMesh>(meshCache.cachedCount * 2 + 4)
+        meshCache.collectLive(live)
         val it = gpu.entries.iterator()
         while (it.hasNext()) {
             val g = it.next().value
@@ -539,7 +739,7 @@ internal class CityBuildingsRenderer(
     /** On memory pressure: every GPU copy and mesh not drawn in the last frame. */
     fun trim() {
         evictGpu(0)
-        for (k in meshes.filter { it.value.lastFrame < frameNo }.keys) { meshes.remove(k)?.job?.cancel(); shownAt.remove(k) }
+        meshCache.trim(frameNo) { shownAt.remove(it) }
         releaseOrphans()
         // (the staging buffer back to its first size)
         if (transfer.capacity() > 1 shl 16) transfer = ByteBuffer.allocateDirect(1 shl 16).order(ByteOrder.nativeOrder())
@@ -549,8 +749,8 @@ internal class CityBuildingsRenderer(
     fun release() {
         for (g in gpu.values) release(g)
         gpu.clear()
-        for (e in meshes.values) e.job?.cancel()
-        meshes.clear()
+        meshCache.release()
+        shownAt.clear()
         if (maskFbo != 0) GLES20.glDeleteFramebuffers(1, intArrayOf(maskFbo), 0)
         if (maskTex != 0) GLES20.glDeleteTextures(1, intArrayOf(maskTex), 0)
         for (b in intArrayOf(routeVbo, routeIbo, labelVbo, labelIbo, lineVbo, lineIbo)) if (b != 0) GLES20.glDeleteBuffers(1, intArrayOf(b), 0)

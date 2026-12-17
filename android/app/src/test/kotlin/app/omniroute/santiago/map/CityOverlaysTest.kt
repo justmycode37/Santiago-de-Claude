@@ -75,6 +75,20 @@ class CityOverlaysTest {
     private val sb3 = BuildingDataset("sb3_0", "x/", doubleArrayOf(Math.toRadians(5.9), Math.toRadians(45.8), Math.toRadians(10.6), Math.toRadians(47.9)), 11)
     private val sb2 = BuildingDataset("sb2_0", "y/", doubleArrayOf(Math.toRadians(5.9), Math.toRadians(45.8), Math.toRadians(10.6), Math.toRadians(47.9)), 9)
 
+    @Test fun stopMasksFollowTheSwisstopoBottomLeftAnchorAndGrowWithZoom() {
+        // Bern in the 411dp dark capture. The dot at x217 is followed by the whole
+        // word through x382. The old centred mask ended in the middle of the word.
+        val stop = CityLabels.box(7.44, 46.95, "Obergericht", 2.625f, subclass = "bus_stop", zoom = 15.5)
+        assertTrue(stop.dx - stop.halfW < 0f)
+        assertTrue(stop.dx + stop.halfW > 382 - 217)
+        assertTrue(stop.dy - stop.halfH < -32f && stop.dy + stop.halfH > 0f)
+        val closer = CityLabels.box(7.44, 46.95, "Obergericht", 2.625f, subclass = "bus_stop", zoom = 18.0)
+        assertTrue(closer.halfW > stop.halfW)
+        val rail = CityLabels.box(7.44, 46.95, "Bern", 2f, subclass = "railway_station")
+        assertTrue(rail.dx > 0f && rail.dy < 0f)
+        assertEquals(0f, CityLabels.box(7.44, 46.95, "Bern", 2f, subclass = "city").dx, 0f)
+    }
+
     @Test fun theHoleCoversTheCellsThatStand() {
         assertNull(CityHole.of(emptyList()))
         val small = CityHole.of(listOf(BuildingCell(sb3, 1000, 700), BuildingCell(sb3, 1001, 700)))!!

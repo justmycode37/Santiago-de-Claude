@@ -96,14 +96,35 @@ internal object CityLabels {
     /** Names asked for at most (MapLibre places a few dozen on a phone's screen). */
     const val MAX = 160
 
+    private val stations = setOf("railway_station", "halt", "tram_stop", "bus_stop", "funicular_stop",
+        "cable_car_station", "gondola_station", "chair_lift_station", "aerialway_station", "elevator",
+        "subway_entrance", "subway_stop", "ferry", "car_ferry", "ferry_terminal")
+
     /**
      * The box of a name of [text] (null: an icon or dot) at [density] px a dp. [anchorLeft]: the text starts at the
      * anchor and runs right (the route's platform signs); otherwise it is centred, a little below for two-line names.
      */
-    fun box(lon: Double, lat: Double, text: String?, density: Float, anchorLeft: Boolean = false, dot: Boolean = false): CityLabel {
+    fun box(lon: Double, lat: Double, text: String?, density: Float, anchorLeft: Boolean = false,
+            dot: Boolean = false, subclass: String? = null, zoom: Double = 15.0): CityLabel {
         if (dot || text.isNullOrBlank()) {
             val r = (if (dot) 13f else 16f) * density
             return CityLabel(lon, lat, 0f, 0f, r, r)
+        }
+        if (!anchorLeft && subclass in stations) {
+            // Both swisstopo styles anchor these labels bottom-left, next to the stop dot.
+            // The size and offset are in ems of poi_rank1 (rail) or poi_rank2 (other stops).
+            val rail = subclass == "railway_station"
+            val em = if (rail) 13f + 1.4f * (zoom.toFloat() - 13f).coerceIn(0f, 5f)
+                     else 12f + 1.5f * (zoom.toFloat() - 14f).coerceIn(0f, 4f)
+            val size = em * density
+            val offsetX = size * if (rail) .5f else .4f
+            val offsetY = size * if (rail) .15f else .1f
+            val width = (.54f * text.length).coerceIn(1f, 10.5f) * size
+            val lines = ((text.length + 17) / 18).coerceIn(1, 3)
+            val height = (1.16f * lines) * size
+            // The mask feathers out near its edges. Leave the halo and the stop itself inside.
+            return CityLabel(lon, lat, (width + offsetX) * .5f, offsetY - height * .5f,
+                (width + offsetX) * .62f + 5f * density, height * .62f + 4f * density)
         }
         val lines = max(1, min(3, (text.length + 15) / 16))
         val chars = min(text.length, 18)
