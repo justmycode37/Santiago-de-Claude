@@ -73,8 +73,10 @@ internal object RouterWords {
     private val nonName = Regex("""[^0-9a-zà-ÿ]+""")
     fun normName(s: String): String = s.lowercase().replace(nonName, " ").trim()
 
+    // The cue, step details and spoken instruction should agree even on short
+    // indoor links. Rounding to tens can turn a two-metre turn into a 10 m walk.
     fun fmtDist(m: Double): String =
-        if (m >= 1000) String.format(java.util.Locale.ROOT, "%.1f km", m / 1000) else "${max(10, (m / 10).roundToInt() * 10)} m"
+        if (m >= 1000) String.format(java.util.Locale.ROOT, "%.1f km", m / 1000) else "${max(1, m.roundToInt())} m"
 
     private fun isStationName(P: Prepared, name: String): Boolean {
         val n = normName(name)
@@ -379,7 +381,7 @@ internal object RouterWords {
                 }
                 val verb = if (r.kind == "stairs" && Math.round(level) == Math.round(toLevel) && r.len < 6) "take the steps" else "take $noun"
                 val dir = r.dir?.let { " $it" } ?: ""
-                val pre = if (turn == Turn.LEFT || turn == Turn.RIGHT || turn == Turn.AROUND) "${turnWords(turn!!)} and " else ""
+                val pre = if (turn == Turn.LEFT || turn == Turn.RIGHT || turn == Turn.AROUND) "${turnWords(turn)} and " else ""
                 text = cap("$pre$verb$dir$dest")
                 lastPlaceText = null
             }

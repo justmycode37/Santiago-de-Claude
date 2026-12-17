@@ -1035,7 +1035,7 @@ private fun PrimaryGuidanceBlock(
                             val meta = buildList {
                                 add(trf("Step {1} of {2}", stepIdx + 1, r.steps.size))
                                 add(lvPart)
-                                if (cur.len > 0) add("${cur.len} m")
+                                if (cur.showSeparateDistance) add("${cur.len} m")
                             }.joinToString(" · ")
                             Text(meta, style = MaterialTheme.typography.bodySmall, color = colors.barSecondary)
                         }
@@ -1433,6 +1433,10 @@ private fun StationOptionChip(
     }
 }
 
+// Walk directions include the distance in the sentence in every language.
+private val StationRouter.Step.showSeparateDistance: Boolean
+    get() = len > 0 && kind != StationRouter.StepKind.WALK
+
 @Composable
 private fun StepListSection(state: StationViewState, r: StationRouter.Route) {
     val colors = santiagoColors
@@ -1448,8 +1452,8 @@ private fun StepListSection(state: StationViewState, r: StationRouter.Route) {
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (isSelected) colors.pressed else Color.Transparent)
                     .clickable(role = Role.Button) { state.goToStep(i) }
-                    .semantics(mergeDescendants = true) {
-                        contentDescription = "$stepWord: $stepText" + if (s.len > 0) ", ${s.len} m" else ""
+                    .clearAndSetSemantics {
+                        contentDescription = "$stepWord: $stepText" + if (s.showSeparateDistance) ", ${s.len} m" else ""
                         if (isSelected) selected = true
                     }
                     .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -1464,7 +1468,7 @@ private fun StepListSection(state: StationViewState, r: StationRouter.Route) {
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                     color = if (s.warn) colors.warn else colors.barText,
                 )
-                if (s.len > 0) {
+                if (s.showSeparateDistance) {
                     Text("${s.len} m", style = MaterialTheme.typography.bodySmall, color = colors.barSecondary)
                 }
             }

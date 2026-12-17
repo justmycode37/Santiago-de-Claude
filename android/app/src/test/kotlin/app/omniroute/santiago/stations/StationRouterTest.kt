@@ -114,10 +114,21 @@ class StationRouterTest {
 
     // MARK: Routes
 
+    @Test fun shortWalkDirectionsUseTheSameMetresAsStepDetails() {
+        assertEquals("1 m", RouterWords.fmtDist(0.4))
+        assertEquals("2 m", RouterWords.fmtDist(1.92))
+        assertEquals("16 m", RouterWords.fmtDist(16.24))
+        assertEquals("17 m", RouterWords.fmtDist(16.6))
+        val routes = listOf(route(entrance, p1), route(p1, p3), route(p3, p1))
+        val walks = routes.flatMap { it.steps }.filter { it.kind == StepKind.WALK }
+        assertTrue(walks.isNotEmpty())
+        walks.forEach { assertTrue(it.text, it.text.contains("${it.len} m")) }
+    }
+
     @Test fun entranceToPlatform() {
         val r = route(entrance, p1)
         assertEquals(listOf(0, 2, 3, 4, 5, 6, 10), r.nodes)
-        assertEquals(listOf("Take the stairs down to the underpass", "Walk 40 m through the underpass",
+        assertEquals(listOf("Take the stairs down to the underpass", "Walk 38 m through the underpass",
             "Turn right and take the stairs up to platform 1", "Platform 1"), r.steps.map { it.text })
         assertEquals(listOf(StepKind.STAIRS, StepKind.WALK, StepKind.STAIRS, StepKind.ARRIVE), r.steps.map { it.kind })
         assertEquals(59, r.seconds)
@@ -178,7 +189,7 @@ class StationRouterTest {
     @Test fun stepFreeAndWheelchair() {
         val r = route(p3, p1, prefs.copy(stepFree = true))
         assertEquals(listOf(9, 8, 4, 5, 6, 11, 12), r.nodes)
-        assertEquals(listOf("Take the lift down to the underpass", "Walk 30 m through the underpass",
+        assertEquals(listOf("Take the lift down to the underpass", "Walk 31 m through the underpass",
             "Turn left and take the ramp up to platform 1", "Platform 1"), r.steps.map { it.text })
         assertEquals(102, r.seconds)
         assertTrue(r.relaxed.isEmpty())
