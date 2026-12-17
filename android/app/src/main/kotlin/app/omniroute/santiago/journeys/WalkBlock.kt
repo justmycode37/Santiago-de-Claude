@@ -1,14 +1,17 @@
 package app.omniroute.santiago.journeys
 
-import app.omniroute.santiago.i18n.instructionText
-
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,15 +19,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.omniroute.santiago.i18n.instructionText
+import app.omniroute.santiago.transfers.StationSection
 import app.omniroute.santiago.transfers.canViewTransfer
 import app.omniroute.santiago.transfers.directionsUnavailable
-import app.omniroute.santiago.transfers.StationSection
 import app.omniroute.santiago.transfers.stationSection
 import app.omniroute.santiago.transfers.stationWarning
 import app.omniroute.santiago.ui.tr
@@ -40,40 +51,44 @@ import kotlin.math.roundToInt
 internal fun formatLevel(level: Float): String =
     if (level % 1f == 0f) level.toInt().toString() else level.toString()
 
-internal val Walk.uncertain: Boolean get() = approximate || hasApproxStart() || hasApproxEnd() ||
-    unmappedLevelChanges > 0 || noStepFreeDoor || distanceM > 0 && geometry.isEmpty() && stepsCount == 0
-internal val Walk.hasStairs: Boolean get() = stairsUp > 0 || stairsDown > 0 || stepsList.any {
-    it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_UP || it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN
-}
-internal val Walk.hasEscalators: Boolean get() = escalators > 0 || stepsList.any {
-    it.kind == WalkStepKind.WALK_STEP_KIND_ESCALATOR_UP || it.kind == WalkStepKind.WALK_STEP_KIND_ESCALATOR_DOWN
-}
-internal val Walk.confirmedStepFree: Boolean get() =
-    stepFree && !uncertain && !hasStairs && !hasEscalators && closedM == 0 && doorAccessIssue == null
+internal val Walk.uncertain: Boolean
+    get() = approximate || hasApproxStart() || hasApproxEnd() ||
+        unmappedLevelChanges > 0 || noStepFreeDoor || distanceM > 0 && geometry.isEmpty() && stepsCount == 0
+internal val Walk.hasStairs: Boolean
+    get() = stairsUp > 0 || stairsDown > 0 || stepsList.any {
+        it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_UP || it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN
+    }
+internal val Walk.hasEscalators: Boolean
+    get() = escalators > 0 || stepsList.any {
+        it.kind == WalkStepKind.WALK_STEP_KIND_ESCALATOR_UP || it.kind == WalkStepKind.WALK_STEP_KIND_ESCALATOR_DOWN
+    }
+internal val Walk.confirmedStepFree: Boolean
+    get() = stepFree && !uncertain && !hasStairs && !hasEscalators && closedM == 0 && doorAccessIssue == null
 
 @Composable
-private fun walkFeatures(walk: Walk, stepFree: Boolean, stationWarning: Boolean): String {
+internal fun walkMetaSummary(walk: Walk, stepFree: Boolean, stationWarning: Boolean): Pair<String, Boolean> {
     val items = mutableListOf<String>()
     if (walk.distanceM > 0) items.add(distance(walk.distanceM))
-    if (walk.climbM > 0) items.add("↑ " + walk.climbM + " m")
-    if (walk.descentM > 0) items.add("↓ " + walk.descentM + " m")
+    if (walk.climbM >= 10) items.add("↑ " + walk.climbM + " m")
+    if (walk.descentM >= 10) items.add("↓ " + walk.descentM + " m")
     if (walk.stairsUp > 0) items.add(phrase(if (walk.stairsUp == 1) "{1} step up" else "{1} steps up", walk.stairsUp))
     if (walk.stairsDown > 0) items.add(phrase(if (walk.stairsDown == 1) "{1} step down" else "{1} steps down", walk.stairsDown))
     if (walk.stairsUp == 0 && walk.stairsDown == 0 && walk.hasStairs) items.add(tr("Stairs"))
     if (walk.hasEscalators) items.add(if (walk.escalators <= 1) tr("an escalator") else phrase("{1} escalators", walk.escalators))
     if (walk.lifts > 0) items.add(if (walk.lifts == 1) tr("Lift") else phrase("{1} lifts", walk.lifts))
-    if (!stationWarning && walk.confirmedStepFree && (stepFree || walk.lifts > 0)) items.add(tr("Step-free"))
-    return items.joinToString(" · ")
+    val stepFreeBadge = !stationWarning && walk.confirmedStepFree && (stepFree || walk.lifts > 0 || walk.hasEscalators)
+    return items.joinToString(" · ") to stepFreeBadge
 }
 
-private fun directionIcon(step: WalkStep) = when (step.kind) {
+private fun directionIcon(step: WalkStep): ImageVector = when (step.kind) {
     WalkStepKind.WALK_STEP_KIND_LIFT -> Icons.Default.Elevator
     WalkStepKind.WALK_STEP_KIND_ESCALATOR_UP, WalkStepKind.WALK_STEP_KIND_ESCALATOR_DOWN -> Icons.Default.Escalator
-    WalkStepKind.WALK_STEP_KIND_STAIRS_UP, WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN -> Icons.Default.Stairs
+    WalkStepKind.WALK_STEP_KIND_STAIRS_UP -> KIcons.StairsUp
+    WalkStepKind.WALK_STEP_KIND_STAIRS_DOWN -> KIcons.StairsDown
     WalkStepKind.WALK_STEP_KIND_RAMP_UP -> Icons.Default.ArrowUpward
     WalkStepKind.WALK_STEP_KIND_RAMP_DOWN -> Icons.Default.ArrowDownward
-    WalkStepKind.WALK_STEP_KIND_ARRIVE -> Icons.Default.Flag
-    WalkStepKind.WALK_STEP_KIND_PLATFORM -> Icons.Default.Train
+    WalkStepKind.WALK_STEP_KIND_ARRIVE -> KIcons.Flag
+    WalkStepKind.WALK_STEP_KIND_PLATFORM -> KIcons.Rail
     else -> when {
         step.text.startsWith("Turn left", true) -> Icons.Default.TurnLeft
         step.text.startsWith("Turn right", true) -> Icons.Default.TurnRight
@@ -83,107 +98,460 @@ private fun directionIcon(step: WalkStep) = when (step.kind) {
         step.text.startsWith("Turn sharp right", true) -> Icons.Default.TurnSharpRight
         step.text.startsWith("Turn around", true) -> Icons.Default.UTurnLeft
         step.kind == WalkStepKind.WALK_STEP_KIND_CROSS -> Icons.Default.Traffic
-        else -> Icons.AutoMirrored.Filled.DirectionsWalk
+        else -> KIcons.Walk
     }
 }
 
+/** Matches `.kj .steps .step` (`stepRow()` in src/app/sheet-content.ts). */
 @Composable
-private fun WalkingDirection(step: WalkStep, index: Int, active: Boolean, onClick: (() -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
+private fun WalkingDirection(step: WalkStep, active: Boolean, onClick: (() -> Unit)?) {
+    val kj = kjColors()
+    val arrive = step.kind == WalkStepKind.WALK_STEP_KIND_ARRIVE
     val enabled = if (onClick == null) Modifier else Modifier
         .clickable(role = Role.Button, onClickLabel = tr("Show on map"), onClick = onClick)
         .semantics { selected = active }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-        .then(if (active) Modifier.background(colors.primaryContainer) else Modifier)
-        .then(enabled).heightIn(min = 48.dp).padding(horizontal = 6.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text((index + 1).toString(), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-        Icon(directionIcon(step), null, Modifier.size(18.dp), tint = colors.primary)
-        Text(stepLabel(step), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .then(if (active) Modifier.background(kj.brandTint) else Modifier)
+            .then(enabled)
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = directionIcon(step),
+            contentDescription = null,
+            modifier = Modifier.padding(top = 1.dp).size(18.dp),
+            tint = if (active) kj.ink else kj.ink2,
+        )
+        Text(
+            text = stepLabel(step),
+            modifier = Modifier.weight(1f),
+            color = kj.ink,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            fontWeight = if (active || arrive) FontWeight.Bold else FontWeight.Normal,
+        )
         if (step.hasLevel() && step.hasToLevel() && step.level != step.toLevel) {
-            Row(Modifier.background(colors.secondaryContainer, RoundedCornerShape(6.dp))
-                .padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(formatLevel(step.level), style = MaterialTheme.typography.labelSmall, color = colors.onSecondaryContainer)
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(14.dp), tint = colors.onSecondaryContainer)
-                Text(formatLevel(step.toLevel), style = MaterialTheme.typography.labelSmall, color = colors.onSecondaryContainer)
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 20.dp)
+                    .background(kj.tonal, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = formatLevel(step.level),
+                    color = kj.ink,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                )
+                Icon(KIcons.Go, contentDescription = null, modifier = Modifier.size(11.dp), tint = kj.ink)
+                Text(
+                    text = formatLevel(step.toLevel),
+                    color = kj.ink,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                )
             }
         }
     }
 }
 
+/** Animated walking directions expander + step list (shared by WalkBlock and TransferLadder). */
 @Composable
-internal fun WalkBlock(
-    part: Part.Foot, actions: JourneyActions, start: String, end: String, next: Part.Ride?,
-    long: Boolean, stepFree: Boolean, transfer: Boolean,
-    warnings: List<JourneyAlert>, activeStep: Int, wait: StopWait?,
+internal fun WalkDirectionsExpander(
+    part: Part.Foot,
+    actions: JourneyActions,
+    activeStep: Int,
+    defaultExpanded: Boolean = false,
 ) {
     val walk = part.walk
+    if (walk.stepsCount <= 0) return
+    val kj = kjColors()
+    val reduced = reduceJourneyMotion()
+    var expanded by rememberSaveable(part.index, walk.geometry) { mutableStateOf(defaultExpanded) }
+    LaunchedEffect(activeStep) {
+        if (activeStep >= 0) expanded = true
+    }
+
+    Disclosure(expanded, { expanded = !expanded }, Modifier.fillMaxWidth(), iconTint = kj.ink) {
+        Text(
+            text = if (expanded) tr("Hide directions") else phrase("Walking directions ({1})", walk.stepsCount),
+            color = kj.ink,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+    AnimatedVisibility(
+        visible = expanded,
+        enter = if (reduced) fadeIn(tween(1)) else expandVertically(tween(240, easing = KjEase)) + fadeIn(tween(180)),
+        exit = if (reduced) fadeOut(tween(1)) else shrinkVertically(tween(200, easing = KjEase)) + fadeOut(tween(140)),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            walk.stepsList.forEachIndexed { index, step ->
+                val action = actions.onStep?.let { focus -> { focus(part.index, index) } }
+                WalkingDirection(step, activeStep == index, action)
+            }
+        }
+    }
+}
+
+/** Unified dotted-rail timeline row (`.kj .tl-row.tl-walk`). */
+@Composable
+private fun TlWalkRow(
+    timeLabel: String,
+    showIcon: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val kj = kjColors()
+    val timeW = timelineTimeWidth()
+    val railW = TIMELINE_RAIL_WIDTH
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .drawBehind {
+                val isRtl = layoutDirection == LayoutDirection.Rtl
+                val railPx = railW.toPx()
+                val railLeft = if (isRtl) size.width - timeW.toPx() - railPx else timeW.toPx()
+                val railCenter = railLeft + railPx / 2f
+                val dotRadius = 4.dp.toPx()
+                val dotStep = 18.dp.toPx()
+                var y = 4.dp.toPx() + dotRadius
+                while (y < size.height - dotRadius) {
+                    drawCircle(kj.dot, dotRadius, Offset(railCenter, y))
+                    y += dotStep
+                }
+            },
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(timeW)
+                .padding(top = 8.dp, bottom = 6.dp, end = 6.dp),
+        ) {
+            if (timeLabel.isNotBlank()) {
+                Text(
+                    text = timeLabel,
+                    color = kj.ink2,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier.width(railW),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            if (showIcon) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 5.dp)
+                        .requiredSize(22.dp)
+                        .background(kj.surface, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(KIcons.Walk, contentDescription = null, modifier = Modifier.size(18.dp), tint = kj.ink)
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = TIMELINE_NAME_GAP, top = 6.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun waitMessage(wait: StopWait): String = when {
+    wait.indoorWalk != null -> phrase("Wait indoors, {1} min away", maxOf(1, (wait.indoorWalk / 60.0).roundToInt()))
+    wait.cover == Cover.ROOF -> tr("Roof at the stop")
+    wait.cover == Cover.UNDER -> tr("Stop underground")
+    wait.cover == Cover.INDOOR -> tr("Stop indoors")
+    else -> tr("No roof known at the stop")
+}
+
+@Composable
+internal fun WaitShelterLine(wait: StopWait?) {
+    if (wait == null || wait.seconds < 120) return
+    val kj = kjColors()
+    val sheltered = wait.indoorWalk != null || wait.cover != Cover.OPEN
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = if (sheltered) KIcons.Shelter else KIcons.Temp,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = kj.ink2,
+        )
+        Text(waitMessage(wait), color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+    }
+}
+
+internal data class TransferSpareUi(
+    val level: SpareLevel,
+    val primary: String,
+    val secondary: String,
+    val easy: Boolean,
+)
+
+@Composable
+internal fun rememberTransferSpare(change: Transfer, transferMarginS: Int): TransferSpareUi {
+    val slack = change.spare
+    val estimate = change.walks.any { it.walk.approximate }
+    val short = transferMarginS > 0 && slack in 0 until transferMarginS
+    val level = when {
+        slack < 0 -> SpareLevel.MISSED
+        slack < 120 || short -> SpareLevel.TIGHT
+        else -> SpareLevel.OK
+    }
+    val primary = when {
+        slack < 0 && estimate -> phrase("Change may be missed — about {1} min short", maxOf(1, (-slack / 60.0).roundToInt()))
+        slack < 0 -> phrase("Missed change — {1} too late", exactDuration(-slack))
+        estimate && slack < 60 -> tr("Less than a minute to spare")
+        estimate -> phrase("About {1} to spare", duration(slack / 60 * 60))
+        else -> phrase("{1} to spare", exactDuration(slack))
+    }
+    val secondary = when {
+        slack < 0 -> ""
+        short -> " " + phrase("— less than your {1} min extra change time", (transferMarginS + 59) / 60)
+        estimate -> " " + tr("— the walk is estimated")
+        else -> ""
+    }
+    val easy = level == SpareLevel.OK && !short && !estimate
+    return TransferSpareUi(level, primary, secondary, easy)
+}
+
+@Composable
+internal fun StationTransfer3DButton(change: Transfer, actions: JourneyActions) {
+    val before = change.before.to.quay
+    val after = change.after.from.quay
+    val walkBoarding = actions.onStationWalkBoarding
+    val boardingCoaches = LocalBoardingStrips.current?.coaches
+    if (change.missingPath || (actions.onStationWalk == null && walkBoarding == null)) return
+    val context = LocalContext.current.applicationContext
+    var supported by remember(before, after) { mutableStateOf(false) }
+    LaunchedEffect(context, before, after) {
+        supported = try {
+            canViewTransfer(context, before, after)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+    if (supported) {
+        KjView3DButton(
+            label = tr("3D view"),
+            onClick = {
+                if (walkBoarding != null) walkBoarding(before, after, boardingCoaches?.get(change.after.index))
+                else actions.onStationWalk?.invoke(before, after)
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun WalkBlock(
+    part: Part.Foot,
+    actions: JourneyActions,
+    start: String,
+    end: String,
+    next: Part.Ride?,
+    long: Boolean,
+    stepFree: Boolean,
+    transfer: Boolean,
+    warnings: List<JourneyAlert>,
+    activeStep: Int,
+    wait: StopWait?,
+    change: Transfer? = null,
+    transferMarginS: Int = 0,
+    focused: Boolean = false,
+) {
+    val kj = kjColors()
+    val walk = part.walk
     val direct = walk.kind == WalkKind.WALK_KIND_DIRECT
-    val colors = MaterialTheme.colorScheme
-    val muted = colors.onSurfaceVariant
+
     if (walk.directionsUnavailable) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+        TlWalkRow(timeLabel = "", showIcon = true) {
             Notice(tr("Walking directions unavailable"))
-            for (alert in warnings) Notice(instructionText(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
+            if (change != null && change.gap < 0) {
+                KjSpareChip(tr("Missed"), SpareLevel.MISSED)
+            }
+            for (alert in warnings) {
+                Notice(instructionText(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
+            }
         }
         return
     }
+
     val target = end.ifBlank {
-        val name = next?.from?.quay?.stationName ?: walk.to.name
-        val platform = next?.from?.let { platformName(it.quay) }.orEmpty()
-        listOf(name, platform).filter { it.isNotBlank() }.joinToString(" · ")
+        val nextQuay = change?.after?.from?.quay ?: next?.from?.quay
+        val platform = nextQuay?.let { platformName(it) }.orEmpty()
+        if (platform.isNotBlank()) platform
+        else nextQuay?.stationName?.takeIf { it.isNotBlank() } ?: walk.to.name
     }.ifBlank { tr("Destination") }
-    val title = if (transfer) tr("On foot") else tr("Walk to") + " " + target
+
+    val isTransfer = change != null || transfer
+    val title = (if (isTransfer) tr("Change to") else tr("Walk to")) + " " + target
+    val spareUi = if (change != null && !change.missingPath) rememberTransferSpare(change, transferMarginS) else null
+    val (featuresText, stepFreeTag) = walkMetaSummary(walk, stepFree, warnings.any { it.stationWarning })
+    val metaLine = listOfNotNull(
+        featuresText.takeIf { it.isNotBlank() },
+        spareUi?.takeIf { it.easy }?.primary,
+    ).joinToString(" · ")
+
     val walkAction = actions.onLeg?.let { onLeg ->
         Modifier.clickable(role = Role.Button, onClickLabel = tr("Show on map")) { onLeg(part.index) }
     } ?: Modifier
-    val features = walkFeatures(walk, stepFree, warnings.any { it.stationWarning })
-    var expanded by rememberSaveable(part.index, walk.geometry) { mutableStateOf(direct) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (transfer) 0.dp else 5.dp)
-        .background(colors.surfaceContainerLow, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val activeHighlight = focused || activeStep >= 0
+
+    TlWalkRow(timeLabel = duration(walk.durationS), showIcon = true) {
+        // Optional start/end lines when WalkBlock is invoked standalone
         if (start.isNotBlank()) {
-            Text(swissTime(walk.dep) + "  " + start, style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold)
+            Text(
+                text = swissTime(walk.dep) + "  " + start,
+                color = kj.ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).then(walkAction).heightIn(min = 48.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.AutoMirrored.Filled.DirectionsWalk, null, Modifier.size(20.dp), tint = colors.primary)
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                if (features.isNotBlank()) Text(features, style = MaterialTheme.typography.bodySmall, color = muted)
+
+        // .walk-sum
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .then(walkAction)
+                .heightIn(min = 44.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = title,
+                color = kj.ink,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Bold,
+                textDecoration = if (activeHighlight) TextDecoration.Underline else TextDecoration.None,
+            )
+            if (metaLine.isNotBlank() || stepFreeTag) {
+                FlowRow(
+                    modifier = Modifier.padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (metaLine.isNotBlank()) {
+                        Text(metaLine, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+                    }
+                    if (stepFreeTag) {
+                        KjTag(tr("Step-free"), KjTagStyle.OK)
+                    }
+                }
             }
-            Text(duration(walk.durationS), style = MaterialTheme.typography.labelLarge)
-            if (actions.onLeg != null) Icon(Icons.Default.Map, null, Modifier.size(17.dp), tint = colors.primary)
         }
-        if (long) Notice(tr("Longer than your maximum walk"))
-        if (walk.approximate) Notice(tr("— the walk is estimated").removePrefix("— "))
-        if (walk.closedM > 0) Notice(tr("Closed") + " · " + distance(walk.closedM), severe = true)
+
+        // Non-easy transfer spare chip (.spare tight/missed)
+        if (spareUi != null && !spareUi.easy) {
+            KjSpareChip(spareUi.primary, spareUi.level, secondary = spareUi.secondary)
+        }
+        if (change != null && change.officialSeconds != null && change.gap < change.officialSeconds) {
+            val officialMsg = phrase("Shorter than the official {1} min change time here", (change.officialSeconds + 59) / 60)
+            if (spareUi != null && !spareUi.easy) {
+                Text(officialMsg, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+            } else {
+                Notice(officialMsg)
+            }
+        }
+
+        if (long) {
+            KjSpareChip(tr("Longer than your maximum walk"), SpareLevel.TIGHT)
+        }
+        if (walk.approximate && spareUi == null) {
+            Notice(tr("— the walk is estimated").removePrefix("— "))
+        }
+        if (walk.closedM > 0) {
+            Notice(tr("Closed") + " · " + distance(walk.closedM), severe = true)
+        }
         val doorIssue = walk.doorAccessIssue
-        if (stepFree && doorIssue != null) Notice(tr(doorIssue.message), severe = doorIssue.severe)
+        if (stepFree && doorIssue != null) {
+            Notice(tr(doorIssue.message), severe = doorIssue.severe)
+        }
         if (stepFree && (walk.hasStairs || walk.hasEscalators)) {
             Notice(tr("This walk includes stairs or escalators"), severe = true)
         } else if (stepFree && walk.uncertain && doorIssue == null) {
-            Notice(tr(if (walk.noStepFreeDoor) "No step-free entrance is mapped for this building"
-                else "Step-free access not checked: part of this walk is not mapped"))
+            Notice(
+                tr(
+                    if (walk.noStepFreeDoor) "No step-free entrance is mapped for this building"
+                    else "Step-free access not checked: part of this walk is not mapped",
+                ),
+            )
         } else if (stepFree && !walk.stepFree && doorIssue == null && warnings.none { it.stationWarning }) {
             Notice(tr("Step-free access could not be confirmed"))
         }
         for (alert in warnings) {
             if (alert.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE) {
                 Notice(instructionText(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
-            } else Text(instructionText(alert.text), style = MaterialTheme.typography.bodySmall, color = muted)
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(KIcons.Info, contentDescription = null, modifier = Modifier.size(14.dp), tint = kj.ink2)
+                    Text(instructionText(alert.text), color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+                }
+            }
         }
-        if (walk.hasFlatter() && walk.flatter.lessClimbM > 0) Text(
-            tr("There is time for a flatter way:") + " −" + walk.flatter.lessClimbM + " m · +" + duration(walk.flatter.extraS),
-            style = MaterialTheme.typography.bodySmall, color = muted)
-        if (!transfer && next != null) {
+        if (walk.hasFlatter() && walk.flatter.lessClimbM > 0) {
+            Text(
+                text = tr("There is time for a flatter way:") + " −" + walk.flatter.lessClimbM + " m · +" + duration(walk.flatter.extraS),
+                color = kj.ink2,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+            )
+        }
+        if (!isTransfer && next != null) {
             val early = (next.from.departure ?: walk.arr) - walk.arr
-            if (early >= 60) Text(phrase("Leave by {1} {2}", swissTime(walk.dep),
-                phrase("to be there {1} early", duration(early / 60 * 60))),
-                style = MaterialTheme.typography.bodySmall, color = muted)
+            if (early >= 60) {
+                Text(
+                    text = phrase(
+                        "Leave by {1} {2}",
+                        swissTime(walk.dep),
+                        phrase("to be there {1} early", duration(early / 60 * 60)),
+                    ),
+                    color = kj.ink2,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                )
+            }
         }
-        if (!transfer && !direct && actions.onStationRoute != null) {
+        WaitShelterLine(wait)
+
+        // 3D station view button (.step-views -> .view3d)
+        if (change != null) {
+            StationTransfer3DButton(change, actions)
+        } else if (!transfer && !direct && actions.onStationRoute != null) {
             val context = LocalContext.current.applicationContext
             var section by remember(walk) { mutableStateOf<StationSection?>(null) }
             LaunchedEffect(context, walk) {
@@ -196,44 +564,25 @@ internal fun WalkBlock(
                 }
             }
             section?.let { route ->
-                AssistChip(
+                KjView3DButton(
+                    label = tr("3D view"),
                     onClick = { actions.onStationRoute.invoke(route.id, route.from, route.to) },
-                    label = { Text(tr("3D view")) },
-                    leadingIcon = { Icon(Icons.Default.ViewInAr, null, Modifier.size(17.dp)) },
                 )
             }
         }
-        if (walk.stepsCount > 0) {
-            Disclosure(expanded, { expanded = !expanded }, Modifier.fillMaxWidth()) {
-                Text(if (expanded) tr("Hide directions") else phrase("Walking directions ({1})", walk.stepsCount),
-                    style = MaterialTheme.typography.labelLarge, color = colors.primary)
-            }
-            if (expanded) walk.stepsList.forEachIndexed { index, step ->
-                val action = actions.onStep?.let { focus -> { focus(part.index, index) } }
-                WalkingDirection(step, index, activeStep == index, action)
-            }
-        }
-        if (wait != null && wait.seconds >= 120) Text(waitMessage(wait),
-            style = MaterialTheme.typography.bodySmall, color = muted)
+
+        WalkDirectionsExpander(part, actions, activeStep, defaultExpanded = direct)
+
         if (walk.hasDoor() && walk.door.addr.isNotBlank() && walk.door.addr != end) {
-            Text(walk.door.addr, style = MaterialTheme.typography.bodySmall, color = muted)
+            Text(walk.door.addr, color = kj.ink2, fontSize = 13.sp, lineHeight = 17.sp)
         }
-        if (end.isNotBlank()) Text(swissTime(walk.arr) + "  " + end,
-            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     }
 }
 
-@Composable
-private fun waitMessage(wait: StopWait): String = when {
-    wait.indoorWalk != null -> phrase("Wait indoors, {1} min away", maxOf(1, (wait.indoorWalk / 60.0).roundToInt()))
-    wait.cover == Cover.ROOF -> tr("Roof at the stop")
-    wait.cover == Cover.UNDER -> tr("Stop underground")
-    wait.cover == Cover.INDOOR -> tr("Stop indoors")
-    else -> tr("No roof known at the stop")
-}
-
+/** Matches `.kj .tl-row.tl-walk.same` (same-platform transfer) and zero-walk / multi-walk transfers. */
 @Composable
 internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: StopWait?, transferMarginS: Int) {
+    val kj = kjColors()
     val before = change.before.to.quay
     val after = change.after.from.quay
     val sameStation = before.stationId.isNotEmpty() && before.stationId == after.stationId
@@ -241,69 +590,74 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
     val sectorChange = samePlatform && before.sectors.isNotBlank() && after.sectors.isNotBlank() &&
         before.sectors != after.sectors
     val samePoint = !change.missingPath && samePlatform && before.id.isNotEmpty() && before.id == after.id && !sectorChange
+    val spareUi = if (!change.missingPath) rememberTransferSpare(change, transferMarginS) else null
+
+    if (samePoint) {
+        TlWalkRow(timeLabel = "", showIcon = false) {
+            Text(
+                text = tr("Change at the same platform"),
+                color = kj.ink2,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+            )
+            if (spareUi != null) {
+                KjSpareChip(spareUi.primary, spareUi.level, secondary = spareUi.secondary)
+            }
+            if (change.officialSeconds != null && change.gap < change.officialSeconds) {
+                val msg = phrase("Shorter than the official {1} min change time here", (change.officialSeconds + 59) / 60)
+                if (spareUi != null && !spareUi.easy) Text(msg, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+                else Notice(msg)
+            }
+            WaitShelterLine(wait)
+            ChangeStops(change, actions)
+        }
+        return
+    }
+
     val title = when {
         sectorChange -> platformName(before) + " · " + tr("Sectors") + " " + before.sectors + " → " + after.sectors
-        samePoint -> tr("Change at the same platform")
         sameStation && before.label.isNotEmpty() && after.label.isNotEmpty() ->
-            platformName(before) + " → " + platformName(after)
+            tr("Change to") + " " + platformName(after)
         else -> {
             val target = listOf(after.stationName, platformName(after, compact = true))
                 .filter { it.isNotBlank() }.joinToString(" · ")
             tr("Change") + if (target.isBlank()) "" else " → " + target
         }
     }
-    val slack = change.spare
-    val estimate = change.walks.any { it.walk.approximate }
-    val colors = MaterialTheme.colorScheme
-    val spare = when {
-        slack < 0 && estimate -> phrase("Change may be missed — about {1} min short", maxOf(1, (-slack / 60.0).roundToInt()))
-        slack < 0 -> phrase("Missed change — {1} too late", exactDuration(-slack))
-        estimate && slack < 60 -> tr("Less than a minute to spare")
-        estimate -> phrase("About {1} to spare", duration(slack / 60 * 60))
-        else -> phrase("{1} to spare", exactDuration(slack))
-    }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Icon(Icons.Default.SwapHoriz, null, Modifier.size(18.dp), tint = colors.primary)
-            Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-            if (change.gap >= 0) Text(exactDuration(change.gap), style = MaterialTheme.typography.labelLarge)
+    val subMeta = listOfNotNull(
+        if (sameStation && before.label.isNotEmpty() && after.label.isNotEmpty()) {
+            platformName(before) + " → " + platformName(after)
+        } else null,
+        spareUi?.takeIf { it.easy }?.primary,
+    ).joinToString(" · ")
+
+    TlWalkRow(
+        timeLabel = if (change.gap > 0) exactDuration(change.gap) else "",
+        showIcon = true,
+    ) {
+        Text(
+            text = title,
+            color = kj.ink,
+            fontSize = 16.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        if (subMeta.isNotBlank()) {
+            Text(subMeta, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
         }
-        if (change.gap < 0 && change.missingPath) Notice(tr("Missed"), severe = true)
-        if (!change.missingPath) {
-            if (slack < 0) Notice(spare, severe = true)
-            else if (slack < maxOf(120, transferMarginS)) {
-                val short = if (slack < transferMarginS)
-                    " " + phrase("— less than your {1} min extra change time", (transferMarginS + 59) / 60) else ""
-                Notice(tr("Tight") + " · " + spare + short)
-            } else Text(spare, style = MaterialTheme.typography.bodySmall, color = liveColor)
+        if (change.gap < 0 && change.missingPath) {
+            KjSpareChip(tr("Missed"), SpareLevel.MISSED)
+        }
+        if (spareUi != null && !spareUi.easy) {
+            KjSpareChip(spareUi.primary, spareUi.level, secondary = spareUi.secondary)
         }
         if (change.officialSeconds != null && change.gap < change.officialSeconds) {
-            Notice(phrase("Shorter than the official {1} min change time here", (change.officialSeconds + 59) / 60))
+            val msg = phrase("Shorter than the official {1} min change time here", (change.officialSeconds + 59) / 60)
+            if (spareUi != null && !spareUi.easy) Text(msg, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+            else Notice(msg)
         }
-        if (!change.missingPath && wait != null && wait.seconds >= 120) Text(waitMessage(wait),
-            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        val walkBoarding = actions.onStationWalkBoarding
-        val boardingCoaches = LocalBoardingStrips.current?.coaches
-        if (!change.missingPath && !samePoint && (actions.onStationWalk != null || walkBoarding != null)) {
-            val context = LocalContext.current.applicationContext
-            var supported by remember(before, after) { mutableStateOf(false) }
-            LaunchedEffect(context, before, after) {
-                supported = try {
-                    canViewTransfer(context, before, after)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    false
-                }
-            }
-            if (supported) AssistChip(onClick = {
-                    if (walkBoarding != null) walkBoarding(before, after, boardingCoaches?.get(change.after.index))
-                    else actions.onStationWalk?.invoke(before, after)
-                },
-                label = { Text(tr("3D view")) },
-                leadingIcon = { Icon(Icons.Default.ViewInAr, null, Modifier.size(17.dp)) })
-        }
+        if (!change.missingPath) WaitShelterLine(wait)
+        StationTransfer3DButton(change, actions)
         ChangeStops(change, actions)
     }
 }

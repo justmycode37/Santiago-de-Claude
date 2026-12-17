@@ -3,13 +3,6 @@ package app.omniroute.santiago.journeys
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ViewInAr
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -176,11 +169,9 @@ internal fun BoardingStrip(part: Part.Ride, actions: JourneyActions, modifier: M
         )
         val open = onPlatform3D
         if (open != null && train.quay.stationId.isNotBlank()) {
-            AssistChip(
+            KjView3DButton(
+                label = tr("Platform in 3D"),
                 onClick = { open(train.quay, coaches) },
-                label = { Text(tr("Platform in 3D")) },
-                leadingIcon = { Icon(Icons.Default.ViewInAr, null, Modifier.size(17.dp)) },
-                modifier = Modifier.heightIn(min = 48.dp),
             )
         }
     }

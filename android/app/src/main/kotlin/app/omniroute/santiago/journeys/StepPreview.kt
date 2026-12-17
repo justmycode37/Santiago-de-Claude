@@ -1,10 +1,6 @@
 package app.omniroute.santiago.journeys
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,9 +11,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.omniroute.santiago.i18n.instructionText
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.ui.tr
-import app.omniroute.santiago.i18n.instructionText
 import kante.v1.Journey
 import kante.v1.WalkStep
 
@@ -37,11 +34,18 @@ internal fun previewPaths(parts: List<Part>): List<Pair<Int, String?>> =
         else null
     }
 
+/** Matches `.kj .stepnav` (`stepNav()` in src/app/sheet-content.ts). */
 @Composable
 internal fun StepPreview(
-    journey: Journey, parts: List<Part>, legIndex: Int, stepIndex: Int, actions: JourneyActions,
-    onOverview: () -> Unit, onExpand: (() -> Unit)?,
+    journey: Journey,
+    parts: List<Part>,
+    legIndex: Int,
+    stepIndex: Int,
+    actions: JourneyActions,
+    onOverview: () -> Unit,
+    onExpand: (() -> Unit)?,
 ) {
+    val kj = kjColors()
     val leg = journey.getLegs(legIndex)
     val indices = remember(parts) { previewLegs(parts) }
     val step = if (leg.hasWalk()) leg.walk.stepsList.getOrNull(stepIndex) else null
@@ -53,9 +57,20 @@ internal fun StepPreview(
         else actions.onLeg?.invoke(indices[next])
     }
 
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onOverview) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Show full journey")) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        KjRoundButton(
+            onClick = { select(index - 1) },
+            contentDescription = tr(if (step == null) "Previous step" else "Previous direction"),
+            icon = KIcons.Back,
+            enabled = index > 0,
+        )
         val summary = phrase("{1} of {2}", index + 1, count)
         val extra = when {
             step != null -> if (step.distM > 0) distance(step.distM) else ""
@@ -68,20 +83,42 @@ internal fun StepPreview(
                 ?: tr("Walking directions")
             else -> leg.ride.from.quay.stationName + " → " + leg.ride.to.quay.stationName
         }
-        Column(Modifier.weight(1f).expandOnTap(true, onExpand).semantics(mergeDescendants = true) {
-            liveRegion = LiveRegionMode.Polite
-        }) {
-            Text(if (extra.isBlank()) summary else "$summary · $extra", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(
+            Modifier
+                .weight(1f)
+                .expandOnTap(true, onExpand)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Text(
+                text = if (extra.isBlank()) summary else "$summary · $extra",
+                color = kj.ink2,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = text,
+                color = kj.ink,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        IconButton(onClick = { select(index - 1) }, enabled = index > 0) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr(if (step == null) "Previous step" else "Previous direction"))
-        }
-        IconButton(onClick = { select(index + 1) }, enabled = index >= 0 && index + 1 < count) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr(if (step == null) "Next" else "Next direction"))
-        }
+        KjRoundButton(
+            onClick = { select(index + 1) },
+            contentDescription = tr(if (step == null) "Next" else "Next direction"),
+            icon = KIcons.Go,
+            enabled = index >= 0 && index + 1 < count,
+        )
+        Spacer(Modifier.width(4.dp))
+        KjRoundButton(
+            onClick = onOverview,
+            contentDescription = tr("Show full journey"),
+            icon = KIcons.Close,
+        )
     }
 }
 
