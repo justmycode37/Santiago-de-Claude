@@ -81,6 +81,8 @@ internal class MapSurface(
     private val city = if (allowMeshes) CityBuildingsView(context) else null
     private var buildingVersion = -1
     private val markers = MapMarkers(context, scope, allowMeshes)
+    private val communityLayer = PlaceMarkers(context, scope)
+    private var shownCommunity = emptyList<Place>()
     private val stations = if (allowMeshes) {
         StationLayer(context, scope, ::onStations)
     } else null
@@ -130,6 +132,7 @@ internal class MapSurface(
             addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
         if (stations != null) addView(stations, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(communityLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(markers, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         mapView.onCreate(null)
         mapView.addOnDidFailLoadingMapListener {
@@ -188,6 +191,12 @@ internal class MapSurface(
         if (surface != null && surface.uiSettings.isRotateGesturesEnabled != data.rotateGestures) {
             surface.uiSettings.isRotateGesturesEnabled = data.rotateGestures
         }
+        if (shownCommunity != data.communityPins) {
+            shownCommunity = data.communityPins
+            communityLayer.setPlaces(shownCommunity)
+            if (shownCommunity.isNotEmpty() && surface != null) communityLayer.onCamera(surface)
+        }
+        communityLayer.dark = data.theme == BaseMap.NIGHT
         markers.bind(data)
         city?.bind(data.buildings, data.theme, saver = !allowDem || data.overlay?.focus != null)
         if (stations?.bind(data) == true && surface != null && started) {
@@ -204,6 +213,7 @@ internal class MapSurface(
     private fun connect(controller: MapLibreMap) {
         map = controller
         markers.map = controller
+        if (shownCommunity.isNotEmpty()) communityLayer.onCamera(controller)
         city?.map = controller
         stations?.map = controller
         controller.setLatLngBoundsForCameraTarget(LatLngBounds.from(48.6, 12.2, 44.9, 4.5))
@@ -227,6 +237,7 @@ internal class MapSurface(
         controller.addOnCameraMoveListener {
             if (!released) {
                 positionPopup(controller)
+                if (shownCommunity.isNotEmpty()) communityLayer.onCamera(controller)
                 city?.onCameraMove()
                 markers.invalidate()
                 stations?.invalidate()
@@ -624,6 +635,7 @@ internal class MapSurface(
         val position = controller.cameraPosition
         val center = position.target ?: return
         positionPopup(controller, dismissOutside = true)
+        if (shownCommunity.isNotEmpty()) communityLayer.onCamera(controller)
         camera.save(position)
         markers.invalidate()
         stations?.invalidate()
@@ -664,6 +676,12 @@ internal class MapSurface(
         // A visible vehicle wins under the finger. Its invisible touch margin must
         // never steal a tap on a stop or a place just beside the track.
         if (markers.select(at, exact = true)) return true
+        // A home pin already knows its screen position. Querying MapLibre here
+        // waits for the render thread and can block ACTION_UP for two frames.
+        if (shownCommunity.isNotEmpty() && communityLayer.select(at.x, at.y, 10 * dp) { place, x, y ->
+            frame.onPlace(place)
+            if (frame.popup.pin === place) frame.popup.anchor = IntOffset(x.roundToInt(), y.roundToInt())
+        }) return true
         if (style != null) {
             val radius = 12 * dp
             android.os.Trace.beginSection("Santiago.featureQuery")
@@ -832,6 +850,7 @@ internal class MapSurface(
             stations?.trim()
             city?.trim()
             markers.trimMeshes()
+            communityLayer.onLowMemory()
             tunnels?.clear()
             mapView.onLowMemory()
         }
@@ -872,6 +891,8 @@ internal class MapSurface(
         scope.cancel()
         stopMap()
         markers.map = null
+        communityLayer.release()
+        shownCommunity = emptyList()
         city?.release()
         stations?.map = null
         stations?.trim()

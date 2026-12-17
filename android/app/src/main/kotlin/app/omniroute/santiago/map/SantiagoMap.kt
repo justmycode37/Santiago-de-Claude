@@ -151,6 +151,7 @@ fun SantiagoMap(
     explorer: VehicleExplorer? = null,
     hikePins: HikePins? = null,
     foreground: Boolean = true,
+    communityPins: List<Place> = emptyList(),
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var stationCredits by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -166,7 +167,7 @@ fun SantiagoMap(
         rotateGestures, buildings, hiking, stations3d, relief, accuracy, tr("Could not load the map. Check your connection."),
         onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
         onCameraChanged, onPlatform, onPinMove, { stationCredits = it }, explorer, overlay, hikePins,
-        state.popup, foreground,
+        state.popup, foreground, communityPins,
     )
     Box(modifier) {
         key(state) {
@@ -310,6 +311,7 @@ internal class MapFrame(
     val hikePins: HikePins? = null,
     val popup: MapPopup = MapPopup(),
     val foreground: Boolean = true,
+    val communityPins: List<Place> = emptyList(),
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL

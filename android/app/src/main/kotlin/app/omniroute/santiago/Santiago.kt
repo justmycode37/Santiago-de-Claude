@@ -359,10 +359,13 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
     var mapTap by remember(addon) { mutableStateOf<SportsMapTap?>(null) }
     var skiFrom by remember(addon) { mutableStateOf<Place?>(null) }
     var skiTo by remember(addon) { mutableStateOf<Place?>(null) }
-    val overlayPins = remember(model.pins, model.community, community, sports, hiking, overlays) {
+    // Home pins are drawn and hit-tested together. While browsing a list the
+    // numbered results and their selection stay in MapLibre's ordering.
+    val directPins = home && !exploring && overlays
+    val overlayPins = remember(model.pins, model.community, community, sports, hiking, overlays, directPins) {
         when {
             hiking || sports -> emptyList()
-            community || !overlays -> model.pins
+            directPins || community || !overlays -> model.pins
             else -> (model.pins + model.community).distinctBy { it.id.ifBlank { it.name } }
         }
     }
@@ -488,7 +491,8 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 userLocation = guidance?.position ?: fix?.point, heading = guidance?.bearing ?: model.heading,
                 accuracy = guidance?.accuracyM ?: fix?.accuracy,
                 vehicles = if (live && !model.terrainOpen) model.live?.vehiclesList.orEmpty() else emptyList(),
-                places = overlayPins, camera = model.camera, topInset = status + top, bottomInset = bottom,
+                places = overlayPins, communityPins = if (directPins) model.community else emptyList(),
+                camera = model.camera, topInset = status + top, bottomInset = bottom,
                 onTap = ::tapped, onPlace = ::select, onVehicle = { if (!enteringPin) model.inspectVehicle(it) },
                 onViewport = { box, zoom -> model.bounds = box; model.zoom = zoom },
                 onGesture = { controls.dismiss(); model.mapGesture() }, onFailure = { model.mapError = it },
