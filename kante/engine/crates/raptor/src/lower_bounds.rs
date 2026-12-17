@@ -525,13 +525,18 @@ impl<'a> TargetBounds<'a> {
                     w.heap.push(nd as u32, u);
                 }
             };
-            match (x as usize).checked_sub(n) {
-                // a via's place: the stations it is walked to from
-                Some(j) => via_in[j].iter().for_each(|&(u, c)| relax(u, c)),
-                None => {
-                    for_each_in(rt, fold, walks, speed, max_walk, x, &mut relax);
-                    if let Some(ws) = via_out.get(&x) {
-                        ws.iter().enumerate().filter(|&(_, &c)| c != INF).for_each(|(j, &c)| relax((n + j) as Node, c));
+            // (no via: main's step alone, no via place or lookup per node)
+            if via_in.is_empty() {
+                for_each_in(rt, fold, walks, speed, max_walk, x, &mut relax);
+            } else {
+                match (x as usize).checked_sub(n) {
+                    // a via's place: the stations it is walked to from
+                    Some(j) => via_in[j].iter().for_each(|&(u, c)| relax(u, c)),
+                    None => {
+                        for_each_in(rt, fold, walks, speed, max_walk, x, &mut relax);
+                        if let Some(ws) = via_out.get(&x) {
+                            ws.iter().enumerate().filter(|&(_, &c)| c != INF).for_each(|(j, &c)| relax((n + j) as Node, c));
+                        }
                     }
                 }
             }
