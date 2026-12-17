@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -41,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -49,6 +52,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.Role
@@ -169,6 +173,7 @@ internal fun sheetStartOf(pin: Place?): SheetStart {
 
 // the web's pop-in of an event card: scale .5 → 1 and fade in .4 s, with a little overshoot (index.html ev-in, --bounce)
 private val PopIn = CubicBezierEasing(0.34f, 1.45f, 0.64f, 1f)
+internal const val PIN_CARD_SCROLL_CUE_TAG = "pinCardScrollCue"
 
 /**
  * The compact card of a pin the person tapped on the map, shown over the map as it is: the same card, size, wording and
@@ -215,20 +220,60 @@ fun CommunityPinCard(
 
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
     val maxHeight = minOf((LocalConfiguration.current.screenHeightDp * 0.52f).dp, 420.dp)
-    val colors = santiagoColors
     val language = currentTranslationSnapshot().language
     val title = when {
         card.translateTitle -> tr(card.title)
         !card.isEvent && card.title == pin.category -> localizedPlaceKind(card.title, language)
         else -> card.title
     }
+    CommunityPinCardContent(
+        card = card,
+        title = title,
+        appearProgress = appear.value,
+        fontScale = fontScale,
+        maxHeight = maxHeight,
+        onDirections = onDirections,
+        onClose = onClose,
+        onOpenUrl = openUrl,
+        modifier = modifier,
+        onDetails = onDetails,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CommunityPinCardContent(
+    card: PinCardData,
+    title: String,
+    appearProgress: Float = 1f,
+    fontScale: Float = LocalDensity.current.fontScale.coerceIn(1f, 1.6f),
+    maxHeight: androidx.compose.ui.unit.Dp = minOf((LocalConfiguration.current.screenHeightDp * 0.52f).dp, 420.dp),
+    onDirections: (Place) -> Unit,
+    onClose: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onDetails: ((Place) -> Unit)? = null,
+) {
+    val colors = santiagoColors
+    val language = currentTranslationSnapshot().language
     val areaWord = tr("area")
+    val scrollState = rememberScrollState()
+    LaunchedEffect(card.pin.id) { if (scrollState.value != 0) scrollState.scrollTo(0) }
+    // The credit has ten dp of space after it. As soon as the last line is visible,
+    // don't obscure it with a hint to scroll through empty space.
+    val trailingSpace = with(LocalDensity.current) { 10.dp.roundToPx() }
+    val hasMoreAbove by remember(scrollState) { derivedStateOf { scrollState.canScrollBackward } }
+    val hasMoreBelow by remember(scrollState, trailingSpace) {
+        derivedStateOf {
+            scrollState.maxValue != Int.MAX_VALUE && scrollState.maxValue - scrollState.value > trailingSpace
+        }
+    }
 
     Box(modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.BottomCenter) {
         Surface(
             modifier = Modifier.widthIn(max = 302.dp * fontScale).fillMaxWidth()
                 .graphicsLayer {
-                    val p = appear.value
+                    val p = appearProgress
                     val s = 0.5f + 0.5f * p
                     scaleX = s; scaleY = s
                     alpha = p.coerceIn(0f, 1f)
@@ -241,46 +286,86 @@ fun CommunityPinCard(
             shadowElevation = 8.dp,
         ) {
             Column(Modifier.heightIn(max = maxHeight)) {
-              Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                if (card.isEvent && card.photo != null) EventPhoto(card)
-                Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        card.style?.let { GlyphBadge(it.glyph, pinColor(it.fill, colors.isDark), it.ink, 30.dp) }
-                        Column(Modifier.weight(1f)) {
-                            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-                            card.subtitle?.let {
-                                Text(if (card.isEvent) tr(it) else localizedPlaceKind(it, language),
-                                    fontSize = 13.sp, color = colors.barSecondary)
-                            }
-                        }
-                        IconButton(onClose) { Icon(Icons.Rounded.Close, tr("Close")) }
-                    }
-                    Column(Modifier.padding(end = 8.dp)) {
-                        if (card.tags.isNotEmpty()) {
-                            FlowRow(
-                                Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                card.tags.forEach { tag ->
-                                    val text = if (tag.startsWith("Fee ")) tr("Fee") + tag.drop(3)
-                                        else localizedPlaceUi(tag, language) ?: tr(tag)
-                                    Text(
-                                        text, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.background(colors.rowBg, RoundedCornerShape(10.dp))
-                                            .padding(horizontal = 9.dp, vertical = 3.dp),
-                                    )
-                                }
-                            }
-                        }
-                        if (card.lines.isNotEmpty()) {
-                            Column(Modifier.padding(top = 8.dp)) { card.lines.forEach { CardRow(it, openUrl) } }
-                        }
-                        if (card.source.isNotBlank()) {
-                            Text(
-                                "${tr("Source")}: ${card.source}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 8.dp),
+              Box(Modifier.weight(1f, fill = false)) {
+                Column(Modifier.verticalScroll(scrollState)) {
+                  if (card.isEvent && card.photo != null) EventPhoto(card)
+                  Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 10.dp)) {
+                      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                          card.style?.let { GlyphBadge(it.glyph, pinColor(it.fill, colors.isDark), it.ink, 30.dp) }
+                          Column(Modifier.weight(1f)) {
+                              Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+                              card.subtitle?.let {
+                                  Text(if (card.isEvent) tr(it) else localizedPlaceKind(it, language),
+                                      fontSize = 13.sp, color = colors.barSecondary)
+                              }
+                          }
+                          IconButton(onClose) { Icon(Icons.Rounded.Close, tr("Close")) }
+                      }
+                      Column(Modifier.padding(end = 8.dp)) {
+                          if (card.tags.isNotEmpty()) {
+                              FlowRow(
+                                  Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                              ) {
+                                  card.tags.forEach { tag ->
+                                      val text = if (tag.startsWith("Fee ")) tr("Fee") + tag.drop(3)
+                                          else localizedPlaceUi(tag, language) ?: tr(tag)
+                                      Text(
+                                          text, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                                          modifier = Modifier.background(colors.rowBg, RoundedCornerShape(10.dp))
+                                              .padding(horizontal = 9.dp, vertical = 3.dp),
+                                      )
+                                  }
+                              }
+                          }
+                          if (card.lines.isNotEmpty()) {
+                              Column(Modifier.padding(top = 8.dp)) { card.lines.forEach { CardRow(it, openUrl = onOpenUrl) } }
+                          }
+                          if (card.source.isNotBlank()) {
+                              Text(
+                                  "${tr("Source")}: ${card.source}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                  modifier = Modifier.padding(top = 8.dp),
+                              )
+                          }
+                      }
+                  }
+                }
+                if (hasMoreAbove) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(14.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(colors.barBg, colors.barBg.copy(alpha = 0f)),
+                                ),
+                            ),
+                    )
+                }
+                if (hasMoreBelow) {
+                    // Non-clickable fade + chevron cue so touches pass straight through to scroll and links.
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(28.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to colors.barBg.copy(alpha = 0f),
+                                    0.55f to colors.barBg.copy(alpha = 0.78f),
+                                    1f to colors.barBg,
+                                ),
                             )
-                        }
+                            .testTag(PIN_CARD_SCROLL_CUE_TAG),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            modifier = Modifier.padding(bottom = 2.dp).size(16.dp),
+                            tint = colors.barSecondary,
+                        )
                     }
                 }
               }
@@ -319,7 +404,7 @@ private fun EventPhoto(card: PinCardData) {
 
 /** A row of the card as the web's .pl-rows li: a hairline over it, a small capital caption, the text; a link is the whole row. */
 @Composable
-private fun CardRow(line: PlaceLine, onOpenUrl: (String) -> Unit) {
+private fun CardRow(line: PlaceLine, openUrl: (String) -> Unit) {
     val link = line.link
     val language = currentTranslationSnapshot().language
     val value = when {
@@ -329,7 +414,11 @@ private fun CardRow(line: PlaceLine, onOpenUrl: (String) -> Unit) {
     }
     val hairline = santiagoColors.hair
     val action = if (link != null) tr(if (link.startsWith("tel:")) "Phone" else "Website") else null
-    val tap = if (link != null) Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = action) { onOpenUrl(link) } else Modifier
+    val tap = if (link != null) {
+        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = action) { openUrl(link) }
+    } else {
+        Modifier.semantics(mergeDescendants = true) {}
+    }
     Column(
         Modifier.fillMaxWidth().drawBehind { drawLine(hairline, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
             .then(tap).padding(vertical = 6.dp),

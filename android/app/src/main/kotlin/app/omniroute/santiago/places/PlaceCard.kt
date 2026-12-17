@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -349,9 +350,8 @@ internal fun MapPlacePopupContent(
 ) {
     val displayTitle = if (popup.titleIsKind) placeKindTr(popup.title) else popup.title
     val displaySubtitle = popup.subtitle?.let { placeKindTr(it) }
+        ?.takeIf { it.isNotBlank() && !it.equals(displayTitle, ignoreCase = true) }
     val closeDesc = tr("Close")
-    val saveDesc = tr(if (saved) "Saved" else "Save place")
-    val shareDesc = tr("Share")
 
     Column(
         modifier = modifier
@@ -359,7 +359,7 @@ internal fun MapPlacePopupContent(
             .padding(horizontal = 16.dp)
             .padding(top = 4.dp, bottom = 14.dp),
     ) {
-        // .pf-head: .pl-dot + .pf-name + compact actions
+        // .pf-head: .pl-dot + .pf-name + close (save/share live in the action strip so titles keep full width)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -383,27 +383,11 @@ internal fun MapPlacePopupContent(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
-                if (!displaySubtitle.isNullOrBlank()) {
+                if (displaySubtitle != null) {
                     Text(
                         text = displaySubtitle,
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            IconButton(onClick = onToggleSave) {
-                Icon(
-                    imageVector = if (saved) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                    contentDescription = saveDesc,
-                    tint = if (saved) Sun else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (onShare != null) {
-                IconButton(onClick = onShare) {
-                    Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = shareDesc,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -484,49 +468,83 @@ internal fun MapPlacePopupContent(
             Text(
                 tr(primaryLabel),
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
-        // Secondary actions (Start here + optional sports place.actions)
-        if (showSecondaryStart || sports.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (showSecondaryStart) {
-                    FilledTonalButton(
-                        onClick = onSecondaryStart,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.heightIn(min = 40.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                        ),
-                    ) {
-                        Icon(Icons.Rounded.TripOrigin, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr(secondaryStartLabel), maxLines = 1)
-                    }
+        // .ps-actions strip (Start here, Save/Saved, Share, optional ski/bike actions) with 44dp+ touch targets
+        val stripColors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.primary,
+        )
+        val pillShape = RoundedCornerShape(18.dp)
+        val pillPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (showSecondaryStart) {
+                FilledTonalButton(
+                    onClick = onSecondaryStart,
+                    shape = pillShape,
+                    contentPadding = pillPadding,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    colors = stripColors,
+                ) {
+                    Icon(
+                        imageVector = if (secondaryStartLabel == "Directions") Icons.Rounded.Directions else Icons.Rounded.TripOrigin,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(secondaryStartLabel), maxLines = 1)
                 }
-                for (action in sports) {
-                    FilledTonalButton(
-                        onClick = { onSportAction(action) },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.heightIn(min = 40.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = if (action.bike) Icons.AutoMirrored.Rounded.DirectionsBike else Icons.Rounded.DownhillSkiing,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr(action.label), maxLines = 1)
-                    }
+            }
+            FilledTonalButton(
+                onClick = onToggleSave,
+                shape = pillShape,
+                contentPadding = pillPadding,
+                modifier = Modifier.heightIn(min = 44.dp),
+                colors = stripColors,
+            ) {
+                Icon(
+                    imageVector = if (saved) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = if (saved) Sun else MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(tr(if (saved) "Saved" else "Save"), maxLines = 1)
+            }
+            if (onShare != null) {
+                FilledTonalButton(
+                    onClick = onShare,
+                    shape = pillShape,
+                    contentPadding = pillPadding,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    colors = stripColors,
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("Share"), maxLines = 1)
+                }
+            }
+            for (action in sports) {
+                FilledTonalButton(
+                    onClick = { onSportAction(action) },
+                    shape = pillShape,
+                    contentPadding = pillPadding,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    colors = stripColors,
+                ) {
+                    Icon(
+                        imageVector = if (action.bike) Icons.AutoMirrored.Rounded.DirectionsBike else Icons.Rounded.DownhillSkiing,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(action.label), maxLines = 1)
                 }
             }
         }
@@ -558,7 +576,13 @@ private fun MapPlaceDetailRow(
         val today = remember(lines, now.toLocalDate()) { todayLine(lines, now) }
         Column(
             modifier = Modifier.fillMaxWidth().animateContentSize()
-                .then(if (lines.isNotEmpty()) Modifier.clickable(role = Role.Button) { expanded = !expanded } else Modifier)
+                .then(
+                    if (lines.isNotEmpty()) {
+                        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { expanded = !expanded }
+                    } else {
+                        Modifier
+                    },
+                )
                 .semantics { if (lines.isNotEmpty()) stateDescription = expansion }
                 .padding(vertical = 8.dp),
         ) {
