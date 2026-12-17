@@ -89,13 +89,14 @@ internal data class RailFloorItem(
     val isFocused: Boolean,
     val isHere: Boolean,
     val probability: Float,
+    val isActiveContext: Boolean = false,
 )
 
 /**
  * Selects the floors shown in the right-hand floor rail, ordered from highest to lowest, mirroring `floorsRail` in
  * `src/station-view.ts`: when a route is active on a multi-storey complex, prioritizes the route's floors (plus any
- * focused or indoor-detected floor) so relevant floors are always immediately reachable without scrolling past
- * unused upper terraces.
+ * focused, active-context, or indoor-detected floor) so relevant floors are always immediately reachable without
+ * scrolling past unused upper terraces.
  */
 internal fun selectRailFloors(
     levels: List<Station3D.Level>,
@@ -105,10 +106,12 @@ internal fun selectRailFloors(
     showAll: Boolean = false,
     language: String = "en",
     levelTemplate: String = "Level {1}",
+    activeFloorLevel: Double? = null,
 ): List<RailFloorItem> {
     if (levels.isEmpty()) return emptyList()
     val used = routeUsedFloorIds(levels, route)
     val hereId = indoorShown?.level?.let { lv -> levels.minByOrNull { abs(it.id - lv) }?.id }
+    val activeId = activeFloorLevel?.let { lv -> levels.minByOrNull { abs(it.id - lv) }?.id }
     val probs = indoorShown?.levelProbs.orEmpty()
     val sorted = levels.sortedByDescending { it.id }
     val items = sorted.map { lv ->
@@ -120,18 +123,20 @@ internal fun selectRailFloors(
             else -> "${levelTemplate.replace("{1}", formatLevelTag(lv.id))}, $trName"
         }
         val prob = probs.firstOrNull { abs(it.first - lv.id) < 0.35 }?.second?.toFloat()?.coerceIn(0f, 1f) ?: 0f
+        val focused = focusLevel != null && abs(focusLevel - lv.id) < 0.05
         RailFloorItem(
             level = lv,
             tag = formatLevelTag(lv.id),
             displayName = fullName,
             usedByRoute = lv.id in used,
-            isFocused = focusLevel != null && abs(focusLevel - lv.id) < 0.05,
+            isFocused = focused,
             isHere = hereId != null && abs(hereId - lv.id) < 0.05,
             probability = prob,
+            isActiveContext = !focused && activeId != null && abs(activeId - lv.id) < 0.05,
         )
     }
     if (showAll || route == null || used.isEmpty() || items.size <= 4) return items
-    val filtered = items.filter { it.usedByRoute || it.isFocused || it.isHere }
+    val filtered = items.filter { it.usedByRoute || it.isFocused || it.isHere || it.isActiveContext }
     return filtered.ifEmpty { items }
 }
 
@@ -220,6 +225,7 @@ internal fun prepareDisplayLabels(
     playing: Boolean,
     pov: Boolean,
     language: String,
+    boardingFloor: Double? = null,
 ): List<DisplayLabel> {
     val levels = model?.levels.orEmpty()
     val trainKeys: Set<String> = model?.platformRefs
@@ -251,6 +257,9 @@ internal fun prepareDisplayLabels(
     for (l in sceneLabels + floorLabels + trainLabels) {
         if (l.text.isBlank()) continue
         if (pov && l.kind == "level") continue
+        // The train view keeps the decks beneath the platform visible. Their
+        // projected shop signs must not appear to be labels on the coaches.
+        if (boardingFloor != null && (l.kind == "room" || abs(l.level - boardingFloor) > 0.25)) continue
         val mx = l.x
         val my = -l.z
         val distM = horizontalDistanceToRouteM(mx, my, route)
@@ -415,18 +424,27 @@ internal fun formatFloorChangeSummary(
     }
 }
 
-/** Responsive max height (in dp) of the guidance sheet across portrait, horizontal devices, and detents. */
+/**
+ * True when the guidance/overlay card should dock as a side panel at BottomStart instead of spanning the bottom:
+ * - landscape phones (including compact displays / large display scale): width >= 480dp and width > height * 1.15f;
+ * - desk, tablet, and unfolded inner screens: width >= 640dp.
+ */
+internal fun isHorizontalStationLayout(viewportWidthDp: Float, viewportHeightDp: Float): Boolean =
+    (viewportWidthDp >= 480f && viewportWidthDp > viewportHeightDp * 1.15f) || viewportWidthDp >= 640f
+
+/** Responsive max height (in dp) of the guidance sheet across portrait, landscape phones, and desk/tablet detents. */
 internal fun computeSheetMaxHeightDp(
     viewportHeightDp: Float,
     topReservedDp: Float,
     snap: StationSheetSnap,
     isHorizontal: Boolean,
 ): Float {
-    val ceiling = (viewportHeightDp - topReservedDp).coerceAtLeast(148f)
+    val ceiling = (viewportHeightDp - topReservedDp).coerceAtLeast(136f)
     if (isHorizontal) {
+        val desk = viewportHeightDp >= 600f
         return when (snap) {
-            StationSheetSnap.PEEK -> min(ceiling, max(viewportHeightDp * 0.44f, 152f))
-            StationSheetSnap.HALF -> min(ceiling, max(viewportHeightDp * 0.72f, 220f))
+            StationSheetSnap.PEEK -> min(ceiling, if (desk) min(260f, max(viewportHeightDp * 0.32f, 168f)) else max(viewportHeightDp * 0.44f, 148f))
+            StationSheetSnap.HALF -> min(ceiling, if (desk) min(520f, max(viewportHeightDp * 0.62f, 260f)) else max(viewportHeightDp * 0.72f, 210f))
             StationSheetSnap.FULL -> ceiling
         }
     }
@@ -450,7 +468,71 @@ internal fun computeCameraBottomShare(
     if (bottomOverlayRect == null || bottomOverlayRect.isEmpty || viewportHeightPx <= 1f) return 0.0
     if (isHorizontal && bottomOverlayRect.width < viewportWidthPx * 0.62f) return 0.08
     val coveredBottom = (viewportHeightPx - bottomOverlayRect.top).coerceAtLeast(0f)
-    return (coveredBottom / viewportHeightPx).toDouble().coerceIn(0.0, 0.45)
+    return (coveredBottom / viewportHeightPx).toDouble().coerceIn(0.0, 0.55)
+}
+
+/**
+ * Computes the unobstructed 3D viewport shares ([StationViewportInsets]) below floating top headers/cues and above
+ * (or beside, on landscape/desk screens) the foreground guidance/coach/platform card and right-hand rail.
+ */
+internal fun computeCameraViewportInsets(
+    viewportWidthPx: Float,
+    viewportHeightPx: Float,
+    topStartRect: Rect?,
+    topEndRect: Rect?,
+    rightRailRect: Rect?,
+    bottomCardRect: Rect?,
+    isHorizontal: Boolean,
+    statusBarTopPx: Float = 0f,
+    navBarBottomPx: Float = 0f,
+): StationViewportInsets {
+    if (viewportWidthPx <= 1f || viewportHeightPx <= 1f) return StationViewportInsets.NONE
+    val ts = topStartRect?.takeIf { !it.isEmpty }
+    val te = topEndRect?.takeIf { !it.isEmpty }
+    val rr = rightRailRect?.takeIf { !it.isEmpty }
+    val bc = bottomCardRect?.takeIf { !it.isEmpty }
+
+    // Candidate A: vertical band below top overlays and above bottom sheet/card, clear of right controls rail
+    val topA = max(statusBarTopPx, max(ts?.bottom ?: 0f, te?.bottom ?: 0f)).coerceIn(0f, viewportHeightPx * 0.45f)
+    val botA = (if (bc != null) max(navBarBottomPx, viewportHeightPx - bc.top) else navBarBottomPx)
+        .coerceIn(0f, viewportHeightPx * 0.65f)
+    val bandBottomY = viewportHeightPx - botA
+    val rightA = if (rr != null && rr.bottom > topA + 8f && rr.top < bandBottomY - 8f) {
+        (viewportWidthPx - rr.left).coerceIn(0f, viewportWidthPx * 0.22f)
+    } else 0f
+    val widthA = (viewportWidthPx - rightA).coerceAtLeast(0f)
+    val heightA = (viewportHeightPx - topA - botA).coerceAtLeast(0f)
+    val areaA = widthA * heightA
+
+    // Candidate B: open right pane beside a side-docked card (landscape phones, tablets, desktop windows)
+    val sideDocked = bc != null && (isHorizontal || bc.right < viewportWidthPx * 0.68f) && bc.right < viewportWidthPx * 0.72f
+    if (sideDocked && bc != null) {
+        val leftHeaderRight = if (ts != null && ts.right <= viewportWidthPx * 0.62f && ts.bottom > viewportHeightPx * 0.28f) ts.right else 0f
+        val leftB = max(bc.right, leftHeaderRight).coerceIn(0f, viewportWidthPx * 0.65f)
+        val rightB = if (rr != null) (viewportWidthPx - rr.left).coerceIn(0f, viewportWidthPx * 0.22f) else 0f
+        val topB = max(
+            statusBarTopPx,
+            if (ts != null && ts.right > leftB + 12f) ts.bottom else 0f,
+        ).coerceIn(0f, viewportHeightPx * 0.35f)
+        val botB = navBarBottomPx.coerceIn(0f, viewportHeightPx * 0.20f)
+        val widthB = (viewportWidthPx - leftB - rightB).coerceAtLeast(0f)
+        val heightB = (viewportHeightPx - topB - botB).coerceAtLeast(0f)
+        if (widthB * heightB > areaA) {
+            return StationViewportInsets(
+                topShare = (topB / viewportHeightPx).toDouble(),
+                bottomShare = (botB / viewportHeightPx).toDouble(),
+                leftShare = (leftB / viewportWidthPx).toDouble(),
+                rightShare = (rightB / viewportWidthPx).toDouble(),
+            ).sanitized()
+        }
+    }
+
+    return StationViewportInsets(
+        topShare = (topA / viewportHeightPx).toDouble(),
+        bottomShare = (botA / viewportHeightPx).toDouble(),
+        leftShare = 0.0,
+        rightShare = (rightA / viewportWidthPx).toDouble(),
+    ).sanitized()
 }
 
 /**

@@ -28,9 +28,14 @@ class StationLevelNamesTest {
         assertEquals("Terrazza dell'università", lv("University terrace", "it"))
     }
 
+    @Test fun namedStationLevelsRetainOperatorNames() {
+        assertEquals("Gare RBS", lv("RBS station", "fr"))
+        assertEquals("RBS-Bahnhof", lv("RBS station", "de"))
+        assertEquals("Stazione RBS", lv("RBS station", "it"))
+        assertEquals("Gare PostAuto", lv("PostAuto station", "fr"))
+    }
+
     @Test fun properNamesAndRawValuesStayAsTheyAre() {
-        assertNull(lv("RBS station", "fr"))
-        assertNull(lv("PostAuto station", "fr"))
         assertNull(lv("Grosse Schanze", "fr"))
         assertNull(lv("ShopVille", "it"))
         assertNull(lv("Rayon Vert", "de"))

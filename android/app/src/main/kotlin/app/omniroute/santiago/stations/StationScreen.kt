@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
@@ -19,11 +20,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -40,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,8 +101,10 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.tan
 
 private val LightBackdrop = Color(0xFFF3F1EC)
@@ -233,20 +241,29 @@ fun StationScreen(
         val m = state.loaded?.model ?: return@LaunchedEffect
         val b = boarding
         val ref = b?.let { boardingRef(m, it) }
-        state.train = if (b != null && ref != null) {
+        val nextTrain = if (b != null && ref != null) {
             StationTrain.layout(m, ref, b.coaches.map { it.toTrainCoach() }, b.sectors)
         } else null
+        val trainChanged = state.train != nextTrain
+        state.train = nextTrain
         state.selectedCoach = null
-        if (b == null || ref == null || boardingRouted) return@LaunchedEffect
-        boardingRouted = true
-        val sector = StationTrain.targetSector(m, ref, b.pickSectors)
-        val t = state.to
-        when {
-            t is StationPoint.Platform && StationTrain.samePlatform(t.ref, ref) && t.sector == null && sector != null ->
-                state.setEnds(state.from, t.copy(sector = sector))
-            t == null && state.from != null && !(state.from is StationPoint.Platform && StationTrain.samePlatform((state.from as StationPoint.Platform).ref, ref)) ->
-                state.setEnds(state.from, StationPoint.Platform(ref, uic, sector))
+        var routed = false
+        if (b != null && ref != null && !boardingRouted) {
+            boardingRouted = true
+            val sector = StationTrain.targetSector(m, ref, b.pickSectors)
+            val t = state.to
+            when {
+                t is StationPoint.Platform && StationTrain.samePlatform(t.ref, ref) && t.sector == null && sector != null -> {
+                    state.setEnds(state.from, t.copy(sector = sector))
+                    routed = true
+                }
+                t == null && !(state.from is StationPoint.Platform && StationTrain.samePlatform((state.from as StationPoint.Platform).ref, ref)) -> {
+                    state.setEnds(state.from, StationPoint.Platform(ref, uic, sector))
+                    routed = true
+                }
+            }
         }
+        if (trainChanged && !routed) state.frameTick++
     }
 
     val reduceMotion = isReducedMotion
@@ -354,6 +371,11 @@ internal fun StationScreenLayout(
     var rightRailBounds by remember { mutableStateOf(Rect.Zero) }
     var bottomCardBounds by remember { mutableStateOf(Rect.Zero) }
 
+    val statusTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val statusTopDp = with(density) { statusTopPx.toDp() }
+    val navBottomDp = with(density) { navBottomPx.toDp() }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -362,22 +384,58 @@ internal fun StationScreenLayout(
     ) {
         val viewportW = maxWidth
         val viewportH = maxHeight
-        val isHorizontal = viewportW >= 600.dp && viewportW > viewportH * 1.12f
+        val isHorizontal = isHorizontalStationLayout(viewportW.value, viewportH.value)
         val viewportWidthPx = with(density) { viewportW.toPx() }
         val viewportHeightPx = with(density) { viewportH.toPx() }
+        val viewportAspect = (viewportWidthPx / max(1f, viewportHeightPx)).toDouble()
 
+        val localTopStartRect = remember(topStartBounds, viewportOrigin) {
+            expandObstacleRect(topStartBounds, viewportOrigin, 0f)
+        }
+        val localTopEndRect = remember(topEndBounds, viewportOrigin) {
+            expandObstacleRect(topEndBounds, viewportOrigin, 0f)
+        }
         val localBottomRect = remember(bottomCardBounds, viewportOrigin, err) {
             if (err != null) Rect.Zero else expandObstacleRect(bottomCardBounds, viewportOrigin, 0f)
         }
-        val bottomCoveredDp = if (isHorizontal || localBottomRect.isEmpty) {
-            12.dp
+        val railTopDp = maxOf(
+            statusTopDp + 62.dp,
+            if (localTopEndRect.isEmpty) 0.dp else with(density) { localTopEndRect.bottom.toDp() + 8.dp },
+        )
+        val cardCoversRightEdge = !localBottomRect.isEmpty &&
+            localBottomRect.right > viewportWidthPx - with(density) { 132.dp.toPx() }
+        val railBottomDp = if (cardCoversRightEdge) {
+            with(density) { (viewportHeightPx - localBottomRect.top).coerceAtLeast(navBottomPx).toDp() + 10.dp }
         } else {
-            with(density) { (viewportHeightPx - localBottomRect.top).coerceAtLeast(0f).toDp() + 10.dp }
+            navBottomDp + 12.dp
         }
-        val railAvailableDp = (viewportH - 68.dp - bottomCoveredDp).coerceAtLeast(0.dp)
-        val showRightControls = err == null && state.scene != null && railAvailableDp >= 96.dp
-        val bottomShare = remember(viewportWidthPx, viewportHeightPx, localBottomRect, isHorizontal) {
-            computeCameraBottomShare(viewportWidthPx, viewportHeightPx, localBottomRect, isHorizontal)
+        val railAvailableDp = (viewportH - railTopDp - railBottomDp).coerceAtLeast(0.dp)
+        val showRightControls = err == null && state.scene != null && railAvailableDp >= 56.dp
+        val localRightRailRect = remember(rightRailBounds, viewportOrigin, showRightControls) {
+            if (!showRightControls) Rect.Zero else expandObstacleRect(rightRailBounds, viewportOrigin, 0f)
+        }
+        val cameraInsets = remember(
+            viewportWidthPx,
+            viewportHeightPx,
+            localTopStartRect,
+            localTopEndRect,
+            localRightRailRect,
+            localBottomRect,
+            isHorizontal,
+            statusTopPx,
+            navBottomPx,
+        ) {
+            computeCameraViewportInsets(
+                viewportWidthPx = viewportWidthPx,
+                viewportHeightPx = viewportHeightPx,
+                topStartRect = localTopStartRect,
+                topEndRect = localTopEndRect,
+                rightRailRect = localRightRailRect,
+                bottomCardRect = localBottomRect,
+                isHorizontal = isHorizontal,
+                statusBarTopPx = statusTopPx,
+                navBarBottomPx = navBottomPx,
+            )
         }
         val clearancePx = with(density) { 6.dp.toPx() }
         val labelObstacles = remember(
@@ -437,7 +495,7 @@ internal fun StationScreenLayout(
                     scene = scene,
                     palette = palette,
                     reduceMotion = reduceMotion,
-                    bottomShare = bottomShare,
+                    cameraInsets = cameraInsets,
                     labelObstacles = labelObstacles,
                     renderGlSurface = renderGlSurface,
                 )
@@ -449,7 +507,8 @@ internal fun StationScreenLayout(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
-                .padding(start = 10.dp, top = 10.dp, end = 64.dp)
+                .widthIn(max = if (isHorizontal) minOf(416.dp, maxOf(268.dp, viewportW * 0.46f)) else 560.dp)
+                .padding(start = 10.dp, top = 10.dp, end = if (isHorizontal) 12.dp else 64.dp)
                 .onGloballyPositioned { topStartBounds = it.boundsInRoot() },
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -495,7 +554,20 @@ internal fun StationScreenLayout(
         if (err == null) {
             val model = state.loaded?.model
             val levelWord = trStation("Level {1}")
-            val railFloors = remember(model, state.route, state.focusLevel, indoor?.shown, language, levelWord) {
+            val activeFloorLevel = remember(state.focusLevel, state.currentStep, state.trainFloor, state.to, state.from, model) {
+                when {
+                    state.focusLevel != null -> state.focusLevel
+                    state.currentStep != null -> state.realFloor(state.currentStep!!.level)
+                    state.trainFloor != null -> state.realFloor(state.trainFloor!!)
+                    else -> {
+                        val pt = (state.to ?: state.from) as? StationPoint.Platform
+                        pt?.let { p ->
+                            model?.stops?.firstOrNull { it.isTrain && StationTrain.samePlatform(it.ref, p.ref) }?.level?.let(state::realFloor)
+                        }
+                    }
+                }
+            }
+            val railFloors = remember(model, state.route, state.focusLevel, activeFloorLevel, indoor?.shown, language, levelWord) {
                 selectRailFloors(
                     levels = model?.levels.orEmpty(),
                     route = state.route,
@@ -504,51 +576,77 @@ internal fun StationScreenLayout(
                     showAll = false,
                     language = language,
                     levelTemplate = levelWord,
+                    activeFloorLevel = activeFloorLevel,
                 )
             }
-            // Camera controls take ~170dp (or ~90dp in POV); show the floor rail above them when at least 96dp remains
             val cameraControlsEstimate = if (state.pov) 92.dp else if (state.train?.cars?.isNotEmpty() == true) 176.dp else 134.dp
-            val floorRailMaxH = (railAvailableDp - cameraControlsEstimate - 8.dp)
+            val wantFloorRail = !state.pov && !state.playing && railFloors.isNotEmpty()
 
             if (showRightControls) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(top = 62.dp, end = 10.dp)
-                        .onGloballyPositioned { rightRailBounds = it.boundsInRoot() },
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (!state.pov && !state.playing && railFloors.isNotEmpty() && floorRailMaxH >= 96.dp) {
+                val railModifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = railTopDp, end = 10.dp)
+                    .heightIn(max = railAvailableDp)
+                    .onGloballyPositioned { rightRailBounds = it.boundsInRoot() }
+                if (isHorizontal && wantFloorRail && railAvailableDp < cameraControlsEstimate + 104.dp) {
+                    Row(
+                        modifier = railModifier,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
                         StationFloorRail(
                             state = state,
                             floors = railFloors,
-                            maxHeight = floorRailMaxH,
+                            maxHeight = railAvailableDp,
+                        )
+                        StationCameraControls(
+                            state = state,
+                            reduceMotion = reduceMotion,
+                            viewportAspect = viewportAspect,
+                            viewportInsets = cameraInsets,
+                            maxHeight = railAvailableDp,
                         )
                     }
-                    StationCameraControls(
-                        state = state,
-                        reduceMotion = reduceMotion,
-                    )
+                } else {
+                    Column(
+                        modifier = railModifier,
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (wantFloorRail && railAvailableDp >= cameraControlsEstimate + 88.dp) {
+                            StationFloorRail(
+                                state = state,
+                                floors = railFloors,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        StationCameraControls(
+                            state = state,
+                            reduceMotion = reduceMotion,
+                            viewportAspect = viewportAspect,
+                            viewportInsets = cameraInsets,
+                            maxHeight = railAvailableDp,
+                        )
+                    }
                 }
             }
 
             // Single foreground bottom/side card slot: tapped platform -> selected coach -> guidance sheet
             val topHeaderHeightDp = with(density) {
-                if (topStartBounds.isEmpty) 64f else (topStartBounds.bottom - viewportOrigin.y).coerceAtLeast(56f).toDp().value
+                if (localTopStartRect.isEmpty) statusTopDp.value + 64f else localTopStartRect.bottom.coerceAtLeast(56f).toDp().value
             }
             val sheetMaxH = computeSheetMaxHeightDp(
                 viewportHeightDp = viewportH.value,
-                topReservedDp = if (isHorizontal) topHeaderHeightDp + 12f else 64f,
+                topReservedDp = if (isHorizontal) topHeaderHeightDp + 12f else maxOf(topHeaderHeightDp + 8f, statusTopDp.value + 64f),
                 snap = snap,
                 isHorizontal = isHorizontal,
             ).dp
 
             val cardAlignment = if (isHorizontal) Alignment.BottomStart else Alignment.BottomCenter
+            val sideCardWidth = minOf(396.dp, maxOf(268.dp, viewportW * 0.45f))
             val sheetWidthMod = if (isHorizontal) {
                 Modifier
-                    .width(minOf(392.dp, viewportW * 0.46f))
+                    .width(sideCardWidth)
                     .navigationBarsPadding()
                     .padding(start = 10.dp, bottom = 10.dp)
             } else {
@@ -557,7 +655,7 @@ internal fun StationScreenLayout(
                     .fillMaxWidth()
             }
 
-            val overlayCardMaxH = (viewportH - topHeaderHeightDp.dp - 12.dp).coerceAtLeast(148.dp)
+            val overlayCardMaxH = (viewportH - topHeaderHeightDp.dp - 12.dp).coerceAtLeast(136.dp)
             val selectedCar = state.selectedCar
             val trainLayout = state.train
             when {
@@ -570,7 +668,7 @@ internal fun StationScreenLayout(
                         maxHeight = overlayCardMaxH,
                         modifier = Modifier
                             .align(cardAlignment)
-                            .then(if (isHorizontal) Modifier.width(minOf(400.dp, viewportW * 0.48f)) else Modifier)
+                            .then(if (isHorizontal) Modifier.width(sideCardWidth + 12.dp) else Modifier)
                             .onGloballyPositioned { bottomCardBounds = it.boundsInRoot() },
                     )
                 }
@@ -583,7 +681,7 @@ internal fun StationScreenLayout(
                         maxHeight = overlayCardMaxH,
                         modifier = Modifier
                             .align(cardAlignment)
-                            .then(if (isHorizontal) Modifier.width(minOf(400.dp, viewportW * 0.48f)) else Modifier)
+                            .then(if (isHorizontal) Modifier.width(sideCardWidth + 12.dp) else Modifier)
                             .onGloballyPositioned { bottomCardBounds = it.boundsInRoot() },
                     )
                 }
@@ -620,7 +718,7 @@ private fun StationViewport(
     scene: StationScene,
     palette: StationPalette,
     reduceMotion: Boolean,
-    bottomShare: Double,
+    cameraInsets: StationViewportInsets,
     labelObstacles: List<Rect>,
     renderGlSurface: Boolean,
 ) {
@@ -730,11 +828,28 @@ private fun StationViewport(
             }
         }
     }
-    // framing: the step at hand, else the whole way, else the whole station (not in first person: you are on the way)
-    val latestBottomShare by rememberUpdatedState(bottomShare)
-    LaunchedEffect(state.frameTick, size, state.stretched, state.pov, reduceMotion) {
+    // framing: the step at hand, else the chosen floor, else your train/coach, else the way, else the station
+    val latestInsets by rememberUpdatedState(cameraInsets)
+    val quantizedInsets = remember(cameraInsets) { cameraInsets.quantized(0.02) }
+    var lastFramedTick by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    var userAdjustedCamera by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.frameTick, quantizedInsets, size, state.stretched, state.pov, reduceMotion) {
         if (state.playing || state.pov || size.width <= 1 || size.height <= 1) return@LaunchedEffect
-        state.beginFly(framingFor(state, scene, model, size, latestBottomShare), reduceMotion)
+        val tickChanged = state.frameTick != lastFramedTick
+        if (tickChanged) {
+            lastFramedTick = state.frameTick
+            userAdjustedCamera = false
+        } else if (userAdjustedCamera) {
+            return@LaunchedEffect
+        }
+        val target = framingFor(state, scene, model, size, latestInsets)
+        if (!state.hasInitialFrame || (renderGlSurface && !state.drawn)) {
+            state.hasInitialFrame = true
+            state.snapCamera(target)
+        } else {
+            state.beginFly(target, reduceMotion)
+        }
     }
     LaunchedEffect(state.fly, state.playing, state.pov) {
         val transition = state.fly ?: return@LaunchedEffect
@@ -762,7 +877,7 @@ private fun StationViewport(
                 else {
                     state.step = n
                     state.playTime = state.clock?.timeOfStep(n) ?: 0.0
-                    state.camera = framingFor(state, scene, model, size, latestBottomShare)
+                    state.camera = framingFor(state, scene, model, size, latestInsets)
                 }
                 delay(3500)
             }
@@ -779,12 +894,20 @@ private fun StationViewport(
                     val c = state.camera
                     val h = state.heading
                     val k = 1 - exp(-min(0.1, dt) * 2.5)
+                    val aspect = size.width.toDouble() / max(1, size.height)
+                    val ins = latestInsets
+                    val half = tan(Math.toRadians(c.fovDeg) / 2.0)
+                    val yaw = atan2(-kotlin.math.cos(h), kotlin.math.sin(h))
+                    val sy = sin(yaw); val cy = kotlin.math.cos(yaw)
+                    val sp = sin(CHASE_E); val cp = kotlin.math.cos(CHASE_E)
+                    val offX = ins.centerNdcX * CHASE_D * half * aspect
+                    val offY = ins.centerNdcY * CHASE_D * half
                     val want = StationCamera(
-                        w[0],
-                        w[2] * state.stretch,
-                        -w[1],
+                        w[0] - offX * cy - offY * (-sp * sy),
+                        w[2] * state.stretch - offY * cp,
+                        -w[1] - offX * (-sy) - offY * (-sp * cy),
                         CHASE_D,
-                        atan2(-kotlin.math.cos(h), kotlin.math.sin(h)),
+                        yaw,
                         CHASE_E,
                         c.fovDeg,
                     )
@@ -813,11 +936,8 @@ private fun StationViewport(
             AndroidView(
                 factory = { ctx ->
                     GLSurfaceView(ctx).apply {
-                        setEGLContextClientVersion(2)
-                        setEGLConfigChooser(StationConfigChooser())
-                        preserveEGLContextOnPause = true
-                        setRenderer(renderer)
-                        renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                        val lowMemory = ctx.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+                        StationGlSetup.configure(this, renderer, lowMemory)
                         view = this
                     }
                 },
@@ -858,17 +978,38 @@ private fun StationViewport(
                                 }
                                 continue
                             }
+                            val aspect = size.width.toDouble() / max(1, size.height)
+                            val ins = latestInsets
                             var c = state.camera
                             if (pressed == 1 && moved) {
-                                c = c.copy(yaw = c.yaw - pan.x * 0.006, pitch = c.pitch + pan.y * 0.005)
+                                c = c.orbited(
+                                    dYaw = -pan.x * 0.006,
+                                    dPitch = pan.y * 0.005,
+                                    aspect = aspect,
+                                    pivotNdcX = ins.centerNdcX,
+                                    pivotNdcY = ins.centerNdcY,
+                                )
                             } else if (pressed >= 2) {
                                 val zoom = event.calculateZoom()
                                 val rot = event.calculateRotation()
-                                val mpp = 2 * c.distance * tan(Math.toRadians(c.fovDeg) / 2) / max(1, size.height)
-                                c = c.panned(-pan.x * mpp, pan.y * mpp)
-                                    .copy(distance = c.distance / max(0.2f, zoom), yaw = c.yaw - rot * PI / 180)
+                                val centroid = event.calculateCentroid(useCurrent = true)
+                                val pivotX = if (centroid != Offset.Unspecified && size.width > 1) {
+                                    (2.0 * centroid.x / size.width - 1.0).coerceIn(-1.0, 1.0)
+                                } else ins.centerNdcX
+                                val pivotY = if (centroid != Offset.Unspecified && size.height > 1) {
+                                    (1.0 - 2.0 * centroid.y / size.height).coerceIn(-1.0, 1.0)
+                                } else ins.centerNdcY
+                                val mpp = 2.0 * c.distance * tan(Math.toRadians(c.fovDeg) / 2.0) / max(1, size.height)
+                                c = c.panned(-pan.x * mpp, pan.y * mpp / max(0.3, sin(c.pitch)))
+                                if (abs(rot) > 0.01f) {
+                                    c = c.orbited(-rot * PI / 180.0, 0.0, aspect, pivotX, pivotY)
+                                }
+                                if (abs(zoom - 1f) > 0.002f) {
+                                    c = c.zoomed(1.0 / max(0.2f, zoom).toDouble(), aspect, pivotX, pivotY)
+                                }
                             }
                             if (c != state.camera) {
+                                userAdjustedCamera = true
                                 state.cancelFly()
                                 state.camera = c.clamped()
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
@@ -1068,54 +1209,89 @@ private fun lerp(a: StationCamera, b: StationCamera, t: Double): StationCamera {
     )
 }
 
-/** The camera that frames the step at hand, else the whole way, else the whole station, keeping [bottomShare] free for the card. */
-private fun framingFor(
+/**
+ * Deterministic 3D camera framing across all station views (whole station / show all, selected floor, chosen coach,
+ * boarding train, active step, route overview, single endpoint, and initial station open), fitted cleanly inside the
+ * unobstructed sub-viewport [insets] below floating headers and above/beside foreground sheets.
+ */
+@JvmOverloads
+internal fun framingFor(
     state: StationViewState,
     scene: StationScene,
     model: Station3D.Model,
     size: IntSize,
-    bottomShare: Double = 0.0,
+    insets: StationViewportInsets = StationViewportInsets.NONE,
 ): StationCamera {
     val s = state.stretch.toDouble()
     val aspect = size.width.toDouble() / max(1, size.height)
     val c = state.camera
+    val solid = state.loaded?.solid
+
     if (state.frameWhole) {
-        val b = scene.box
-        return StationCamera.fitting(
-            doubleArrayOf(b[0], b[1] * s, b[2], b[3], b[4] * s, b[5]),
-            aspect,
-            c.yaw,
-            c.pitch.coerceIn(0.55, 1.2),
+        val pts = wholeStationFramingPoints(solid, model, scene, s)
+        return StationCamera.fittingPoints(
+            points = pts,
+            aspect = aspect,
+            yaw = c.yaw,
+            pitch = c.pitch.coerceIn(0.55, 1.15),
             margin = FRAME_MARGIN,
-            bottomShare = bottomShare,
+            insets = insets,
         )
     }
-    trainFraming(state, model, aspect, bottomShare)?.let { return it }
+
+    state.focusLevel?.let { fl ->
+        val pts = floorFramingPoints(solid, model, scene, fl, s)
+        return StationCamera.fittingPoints(
+            points = pts,
+            aspect = aspect,
+            yaw = c.yaw,
+            pitch = c.pitch.coerceIn(0.68, 1.18),
+            margin = FRAME_MARGIN,
+            insets = insets,
+        )
+    }
+
+    trainFraming(state, model, aspect, insets)?.let { return it }
+
     val r = state.route
-    val pts: List<XYL>? = r?.let { route ->
-        val st = state.currentStep
-        if (st != null) {
-            route.points.subList(min(st.from, route.points.size - 1), min(max(st.to, st.from) + 1, route.points.size))
-        } else route.points
+    if (r != null && r.points.isNotEmpty()) {
+        val pts = routeFramingPoints(state, model, r, s)
+        return StationCamera.fittingPoints(
+            points = pts,
+            aspect = aspect,
+            yaw = c.yaw,
+            pitch = c.pitch.coerceIn(0.55, 1.18),
+            margin = FRAME_MARGIN,
+            insets = insets,
+        )
     }
-    val box = if (!pts.isNullOrEmpty()) {
-        var x0 = Double.POSITIVE_INFINITY; var y0 = Double.POSITIVE_INFINITY; var z0 = Double.POSITIVE_INFINITY
-        var x1 = Double.NEGATIVE_INFINITY; var y1 = Double.NEGATIVE_INFINITY; var z1 = Double.NEGATIVE_INFINITY
-        for (p in pts) {
-            val h = model.z(p.level) * s
-            x0 = min(x0, p.x); x1 = max(x1, p.x)
-            y0 = min(y0, h); y1 = max(y1, h + 3)
-            z0 = min(z0, -p.y); z1 = max(z1, -p.y)
+
+    val singleEnd = state.to ?: state.from
+    if (singleEnd != null) {
+        endpointFramingPoints(model, singleEnd, s)?.let { endPts ->
+            return StationCamera.fittingPoints(
+                points = endPts,
+                aspect = aspect,
+                yaw = c.yaw,
+                pitch = c.pitch.coerceIn(0.58, 1.12),
+                margin = FRAME_MARGIN,
+                insets = insets,
+            )
         }
-        doubleArrayOf(x0 - 8, y0, z0 - 8, x1 + 8, y1, z1 + 8)
-    } else {
-        val b = scene.box
-        doubleArrayOf(b[0], b[1] * s, b[2], b[3], b[4] * s, b[5])
     }
-    return StationCamera.fitting(box, aspect, c.yaw, c.pitch.coerceIn(0.55, 1.2), margin = FRAME_MARGIN, bottomShare = bottomShare)
+
+    val corePts = coreStationFramingPoints(solid, model, scene, s)
+    return StationCamera.fittingPoints(
+        points = corePts,
+        aspect = aspect,
+        yaw = c.yaw,
+        pitch = c.pitch.coerceIn(0.58, 1.15),
+        margin = FRAME_MARGIN,
+        insets = insets,
+    )
 }
 
-/** A share of the half view kept free round what is framed. */
+/** A share of the usable half-view kept free round what is framed. */
 private const val FRAME_MARGIN = 0.14
 
 /**
@@ -1127,7 +1303,7 @@ internal fun trainFraming(
     state: StationViewState,
     model: Station3D.Model,
     aspect: Double,
-    bottomShare: Double? = null,
+    insets: StationViewportInsets? = null,
 ): StationCamera? {
     val t = state.train?.takeIf { it.cars.isNotEmpty() } ?: return null
     val r = state.route
@@ -1135,38 +1311,305 @@ internal fun trainFraming(
     val lastStep = r != null && state.step == r.steps.size - 1 && atTrain && state.trainSector != null
     val opening = r == null && atTrain
     if (!state.frameOnTrain && !lastStep && !opening) return null
-    val cam = StationFly.trainCamera(
-        model,
-        t,
-        aspect,
-        state.stretch.toDouble(),
-        state.trainSector,
-        state.selectedCoach,
-        state.frameOnTrain,
-        state.camera,
+    return StationFly.trainCamera(
+        model = model,
+        train = t,
+        aspect = aspect,
+        stretch = state.stretch.toDouble(),
+        sector = state.trainSector,
+        selectedCoach = state.selectedCoach,
+        frameOnTrain = state.frameOnTrain,
+        currentCamera = state.camera,
         margin = FRAME_MARGIN,
-    ) ?: return null
-    if (bottomShare == null || bottomShare <= 0.01 || (state.selectedCoach != null && state.frameOnTrain)) return cam
-    // Re-fit with bottom sheet clearance when no coach card already reserved 0.30
-    val curLook = state.camera.takeIf { !it.firstPerson }?.planLookDirection()
-    val f = StationTrain.focus(t, state.trainSector, null, curLook) ?: return cam
-    val stretch = state.stretch.toDouble()
-    val h = model.z(t.level) * stretch
-    var x0 = Double.POSITIVE_INFINITY; var z0 = Double.POSITIVE_INFINITY
-    var x1 = Double.NEGATIVE_INFINITY; var z1 = Double.NEGATIVE_INFINITY
-    for (p in f.points) {
-        x0 = min(x0, p.x); x1 = max(x1, p.x)
-        z0 = min(z0, -p.y); z1 = max(z1, -p.y)
-    }
-    val topClear = (if (t.narrow) 4.3 else 5.0) * stretch
-    return StationCamera.fitting(
-        doubleArrayOf(x0, h, z0, x1, h + topClear, z1),
-        aspect,
-        atan2(-f.look.x, f.look.y),
-        0.62,
-        margin = FRAME_MARGIN,
-        bottomShare = bottomShare,
+        insets = insets,
     )
+}
+
+private fun boxCorners(box: DoubleArray, stretch: Double): List<DoubleArray> {
+    val out = ArrayList<DoubleArray>(8)
+    for (i in 0 until 8) {
+        out.add(
+            doubleArrayOf(
+                if (i and 1 == 0) box[0] else box[3],
+                (if (i and 2 == 0) box[1] else box[4]) * stretch,
+                if (i and 4 == 0) box[2] else box[5],
+            ),
+        )
+    }
+    return out
+}
+
+private fun addPaddedPlanPoint(out: MutableList<DoubleArray>, x: Double, y: Double, h0: Double, h1: Double, pad: Double) {
+    for (dx in listOf(-pad, pad)) {
+        for (dy in listOf(-pad, pad)) {
+            out.add(doubleArrayOf(x + dx, h0, -(y + dy)))
+            out.add(doubleArrayOf(x + dx, h1, -(y + dy)))
+        }
+    }
+}
+
+private fun ringAreaSqM(ring: List<XY>): Double {
+    if (ring.size < 3) return 0.0
+    var a = 0.0
+    for (i in ring.indices) {
+        val p = ring[i]
+        val q = ring[(i + 1) % ring.size]
+        a += p.x * q.y - q.x * p.y
+    }
+    return abs(a) * 0.5
+}
+
+private fun wholeStationFramingPoints(
+    solid: StationSolid?,
+    model: Station3D.Model,
+    scene: StationScene,
+    stretch: Double,
+): List<DoubleArray> {
+    val out = ArrayList<DoubleArray>()
+    if (solid != null) {
+        for (sl in solid.slabs) {
+            val ring = sl.rings.firstOrNull() ?: continue
+            if (ring.size < 3) continue
+            val h0 = sl.z * stretch
+            val h1 = (sl.z + 3.0) * stretch
+            for (p in ring) {
+                out.add(doubleArrayOf(p.x, h0, -p.y))
+                out.add(doubleArrayOf(p.x, h1, -p.y))
+            }
+        }
+        if (model.layoutNote != null) {
+            for (tr in solid.tracks) {
+                val h = tr.z * stretch
+                for (p in tr.line) out.add(doubleArrayOf(p.x, h, -p.y))
+            }
+            for (lb in solid.labels) out.add(doubleArrayOf(lb.x, lb.z * stretch, -lb.y))
+        }
+    }
+    return if (out.size >= 3) out else boxCorners(scene.box, stretch)
+}
+
+private fun floorFramingPoints(
+    solid: StationSolid?,
+    model: Station3D.Model,
+    scene: StationScene,
+    focusLevel: Double,
+    stretch: Double,
+): List<DoubleArray> {
+    val h0 = model.z(focusLevel) * stretch
+    val h1 = (model.z(focusLevel) + 3.5) * stretch
+    val slabs = solid?.slabs
+        ?.filter { abs(it.level - focusLevel) < 0.26 && (it.rings.firstOrNull()?.size ?: 0) >= 3 }
+        .orEmpty()
+    if (slabs.isNotEmpty()) {
+        val major = slabs.filter { ringAreaSqM(it.rings[0]) >= 350.0 }
+        val chosen = if (major.isNotEmpty() && major.size < slabs.size) {
+            var mx0 = Double.POSITIVE_INFINITY; var mx1 = Double.NEGATIVE_INFINITY
+            var my0 = Double.POSITIVE_INFINITY; var my1 = Double.NEGATIVE_INFINITY
+            for (sl in major) for (p in sl.rings[0]) {
+                mx0 = min(mx0, p.x); mx1 = max(mx1, p.x)
+                my0 = min(my0, p.y); my1 = max(my1, p.y)
+            }
+            slabs.filter { sl ->
+                if (ringAreaSqM(sl.rings[0]) >= 350.0) true
+                else {
+                    val c = sl.rings[0]
+                    val cx = c.sumOf { it.x } / c.size
+                    val cy = c.sumOf { it.y } / c.size
+                    cx in (mx0 - 120.0)..(mx1 + 120.0) && cy in (my0 - 120.0)..(my1 + 120.0)
+                }
+            }.ifEmpty { major }
+        } else slabs
+        val out = ArrayList<DoubleArray>()
+        for (sl in chosen) {
+            val sh0 = sl.z * stretch
+            val sh1 = (sl.z + 3.5) * stretch
+            for (p in sl.rings[0]) {
+                out.add(doubleArrayOf(p.x, sh0, -p.y))
+                out.add(doubleArrayOf(p.x, sh1, -p.y))
+            }
+        }
+        if (out.size >= 3) return out
+    }
+
+    val areas = model.areas.filter { abs(it.level - focusLevel) < 0.26 && it.ring.size >= 3 }
+    if (areas.isNotEmpty()) {
+        val out = ArrayList<DoubleArray>()
+        for (a in areas) for (p in a.ring) {
+            out.add(doubleArrayOf(p.x, h0, -p.y))
+            out.add(doubleArrayOf(p.x, h1, -p.y))
+        }
+        if (out.size >= 3) return out
+    }
+
+    val out = ArrayList<DoubleArray>()
+    for (n in model.graph.nodes) if (abs(n.level - focusLevel) < 0.45) addPaddedPlanPoint(out, n.x, n.y, h0, h1, 14.0)
+    for (st in model.stops) if (abs(st.level - focusLevel) < 0.45) addPaddedPlanPoint(out, st.xy.x, st.xy.y, h0, h1, 18.0)
+    for (en in model.entrances) if (abs(en.level - focusLevel) < 0.45) addPaddedPlanPoint(out, en.xy.x, en.xy.y, h0, h1, 18.0)
+    if (out.size >= 3) return out
+
+    val b = scene.box
+    return listOf(
+        doubleArrayOf(b[0], h0, b[2]), doubleArrayOf(b[3], h0, b[2]),
+        doubleArrayOf(b[0], h0, b[5]), doubleArrayOf(b[3], h0, b[5]),
+        doubleArrayOf(b[0], h1, b[2]), doubleArrayOf(b[3], h1, b[2]),
+        doubleArrayOf(b[0], h1, b[5]), doubleArrayOf(b[3], h1, b[5]),
+    )
+}
+
+private fun routeFramingPoints(
+    state: StationViewState,
+    model: Station3D.Model,
+    route: StationRouter.Route,
+    stretch: Double,
+): List<DoubleArray> {
+    val st = state.currentStep
+    val out = ArrayList<DoubleArray>()
+    if (st != null) {
+        val isConn = st.kind != StationRouter.StepKind.WALK &&
+            st.kind != StationRouter.StepKind.ARRIVE &&
+            st.kind != StationRouter.StepKind.ELEVATOR
+        val i0 = if (isConn) min(st.from, route.points.size - 1) else max(0, min(st.from, route.points.size - 1) - 1)
+        val i1 = if (isConn) min(max(st.to, st.from) + 1, route.points.size) else min(max(st.to, st.from) + 2, route.points.size)
+        val pad = if (isConn) 6.0 else 8.0
+        for (p in route.points.subList(i0, max(i0 + 1, i1))) {
+            val h = model.z(p.level) * stretch
+            addPaddedPlanPoint(out, p.x, p.y, h, h + 3.2 * stretch, pad)
+        }
+        return out
+    }
+    for (p in route.points) {
+        val h = model.z(p.level) * stretch
+        addPaddedPlanPoint(out, p.x, p.y, h, h + 3.2 * stretch, 8.0)
+    }
+    val t = state.train
+    val atTrain = t != null && t.cars.isNotEmpty() &&
+        (state.to as? StationPoint.Platform)?.let { StationTrain.samePlatform(it.ref, t.ref) } == true
+    if (t != null && atTrain) {
+        val endPt = route.points.last()
+        val f = StationTrain.focus(t, state.trainSector, null)
+        if (f != null && f.points.any { hypot(it.x - endPt.x, it.y - endPt.y) <= 65.0 }) {
+            val th = model.z(t.level) * stretch
+            val topClear = (if (t.narrow) 4.3 else 5.0) * stretch
+            for (fp in f.points) {
+                out.add(doubleArrayOf(fp.x, th, -fp.y))
+                out.add(doubleArrayOf(fp.x, th + topClear, -fp.y))
+            }
+        }
+    }
+    return out
+}
+
+private fun endpointFramingPoints(
+    model: Station3D.Model,
+    point: StationPoint,
+    stretch: Double,
+): List<DoubleArray>? {
+    val out = ArrayList<DoubleArray>()
+    when (point) {
+        is StationPoint.Platform -> {
+            val key = StationRouter.platformKey(point.ref)
+            if (key.isEmpty()) return null
+            val stop = model.stops.firstOrNull { it.isTrain && StationRouter.platformKey(it.ref) == key }
+                ?: model.stops.firstOrNull { StationRouter.platformKey(it.ref) == key }
+            val lv = stop?.level ?: 0.0
+            val h0 = model.z(lv) * stretch
+            val h1 = (model.z(lv) + 4.5) * stretch
+            val secKey = point.sector?.let { StationTrain.sectorKey(it) }?.takeIf { it.isNotEmpty() }
+            if (secKey != null) {
+                val spans = model.sectorSpans.filter {
+                    StationRouter.platformKey(it.ref) == key && StationTrain.sectorKey(it.name) == secKey
+                }
+                for (sp in spans) {
+                    addPaddedPlanPoint(out, sp.a.x, sp.a.y, h0, h1, 20.0)
+                    addPaddedPlanPoint(out, sp.b.x, sp.b.y, h0, h1, 20.0)
+                }
+                if (out.isEmpty()) {
+                    val marks = model.sectors.filter {
+                        StationRouter.platformKey(it.ref) == key && StationTrain.sectorKey(it.name) == secKey && it.xy != null
+                    }
+                    for (mk in marks) addPaddedPlanPoint(out, mk.xy!!.x, mk.xy.y, h0, h1, 26.0)
+                }
+            }
+            if (out.isEmpty()) {
+                val platAreas = model.areas.filter {
+                    it.kind == Station3D.AreaKind.PLATFORM && it.ring.size >= 3 &&
+                        it.refs.any { r -> StationRouter.platformKey(r) == key }
+                }
+                for (a in platAreas) {
+                    val ah0 = model.z(a.level) * stretch
+                    val ah1 = (model.z(a.level) + 4.5) * stretch
+                    for (p in a.ring) {
+                        out.add(doubleArrayOf(p.x, ah0, -p.y))
+                        out.add(doubleArrayOf(p.x, ah1, -p.y))
+                    }
+                }
+            }
+            if (out.isEmpty() && stop != null) {
+                addPaddedPlanPoint(out, stop.xy.x, stop.xy.y, h0, h1, 32.0)
+            }
+        }
+        is StationPoint.Entrance -> {
+            val matches = model.entrances.filter { it.name.equals(point.name, ignoreCase = true) }
+            for (en in matches) {
+                val h0 = model.z(en.level) * stretch
+                addPaddedPlanPoint(out, en.xy.x, en.xy.y, h0, h0 + 4.0 * stretch, 28.0)
+            }
+        }
+        is StationPoint.Coordinate -> {
+            val xy = model.toLocal(point.latitude, point.longitude)
+            if (hypot(xy.x, xy.y) <= 1200.0) {
+                val h0 = model.z(point.level ?: 0.0) * stretch
+                addPaddedPlanPoint(out, xy.x, xy.y, h0, h0 + 4.0 * stretch, 28.0)
+            }
+        }
+    }
+    return out.takeIf { it.size >= 2 }
+}
+
+private fun coreStationFramingPoints(
+    solid: StationSolid?,
+    model: Station3D.Model,
+    scene: StationScene,
+    stretch: Double,
+): List<DoubleArray> {
+    val trainStops = model.stops.filter { it.isTrain }
+    if (trainStops.isEmpty()) return wholeStationFramingPoints(solid, model, scene, stretch)
+    var tx0 = Double.POSITIVE_INFINITY; var tx1 = Double.NEGATIVE_INFINITY
+    var ty0 = Double.POSITIVE_INFINITY; var ty1 = Double.NEGATIVE_INFINITY
+    for (st in trainStops) {
+        tx0 = min(tx0, st.xy.x); tx1 = max(tx1, st.xy.x)
+        ty0 = min(ty0, st.xy.y); ty1 = max(ty1, st.xy.y)
+    }
+    val out = ArrayList<DoubleArray>()
+    for (st in trainStops) {
+        val h0 = model.z(st.level) * stretch
+        addPaddedPlanPoint(out, st.xy.x, st.xy.y, h0, h0 + 4.5 * stretch, 32.0)
+    }
+    for (en in model.entrances) {
+        if (en.xy.x in (tx0 - 95.0)..(tx1 + 95.0) && en.xy.y in (ty0 - 95.0)..(ty1 + 95.0)) {
+            val h0 = model.z(en.level) * stretch
+            addPaddedPlanPoint(out, en.xy.x, en.xy.y, h0, h0 + 3.5 * stretch, 16.0)
+        }
+    }
+    if (solid != null) {
+        for (sl in solid.slabs) {
+            val ring = sl.rings.firstOrNull() ?: continue
+            if (ring.size < 3) continue
+            val cx = ring.sumOf { it.x } / ring.size
+            val cy = ring.sumOf { it.y } / ring.size
+            if (cx in (tx0 - 110.0)..(tx1 + 110.0) && cy in (ty0 - 110.0)..(ty1 + 110.0)) {
+                val h0 = sl.z * stretch
+                val h1 = (sl.z + 3.0) * stretch
+                for (p in ring) {
+                    if (p.x in (tx0 - 150.0)..(tx1 + 150.0) && p.y in (ty0 - 150.0)..(ty1 + 150.0)) {
+                        out.add(doubleArrayOf(p.x, h0, -p.y))
+                        out.add(doubleArrayOf(p.x, h1, -p.y))
+                    }
+                }
+            }
+        }
+    }
+    return if (out.size >= 3) out else wholeStationFramingPoints(solid, model, scene, stretch)
 }
 
 /** Whether a name's box (left, top, right, bottom) lies wholly inside a view w × h. */
@@ -1235,9 +1678,11 @@ private fun LabelOverlay(
     val trainLabels = remember(train, model, selected) {
         if (train != null && model != null) StationTrain.labels(model, train, selected) else emptyList()
     }
+    val boardingFloor = state.trainFloor
     val ordered = remember(
         scene,
         trainLabels,
+        boardingFloor,
         floorLabels,
         model,
         state.route,
@@ -1266,6 +1711,7 @@ private fun LabelOverlay(
             playing = state.playing,
             pov = state.pov,
             language = language,
+            boardingFloor = boardingFloor,
         )
     }
 

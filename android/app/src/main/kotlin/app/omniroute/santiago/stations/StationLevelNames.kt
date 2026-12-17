@@ -139,6 +139,8 @@ private object StationLabelWords {
         "tram/bus" to W("Tram/Bus", "tram/bus", "tram/bus"),
         "tram and bus stops" to W("Tram- und Bushaltestellen", "arrêts de tram et de bus", "fermate di tram e bus"),
         "bus station" to W("Busbahnhof", "gare routière", "autostazione"),
+        "rbs station" to W("RBS-Bahnhof", "Gare RBS", "Stazione RBS"),
+        "postauto station" to W("PostAuto-Station", "Gare PostAuto", "Stazione PostAuto"),
         "bus terminal" to W("Busterminal", "terminal de bus", "terminal bus"),
         "bus terminals" to W("Busterminals", "terminaux de bus", "terminal bus"),
         "northbound bus stop" to W("Bushaltestelle Richtung Norden", "arrêt de bus direction nord", "fermata bus direzione nord"),

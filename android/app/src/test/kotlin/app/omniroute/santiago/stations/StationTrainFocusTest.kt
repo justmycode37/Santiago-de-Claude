@@ -153,4 +153,74 @@ class StationTrainFocusTest {
         assertTrue(ly >= -0.41f - 0.02f)
         assertNotNull(low)
     }
+
+    @Test fun tallSheetAndHeaderInsetsKeepSubjectCenteredInUsableViewportWithAccurateOrbitZoomAndPick() {
+        // Exact probe09-station.png portrait regime: 1080×2400, top header y=0..540, bottom sheet y=1317..2400, right rail x=920..1080
+        val w = 1080f
+        val h = 2400f
+        val aspect = (w / h).toDouble()
+        val insets = StationViewportInsets(
+            topShare = 540.0 / 2400.0,
+            bottomShare = (2400.0 - 1317.0) / 2400.0,
+            leftShare = 0.0,
+            rightShare = 160.0 / 1080.0,
+        )
+        val box = doubleArrayOf(-198.0, 0.0, 22.0, -142.0, 11.0, 42.0)
+        val cam = StationCamera.fitting(
+            box = box,
+            aspect = aspect,
+            yaw = 2.4,
+            pitch = 0.62,
+            margin = 0.14,
+            bottomShare = insets.bottomShare,
+            topShare = insets.topShare,
+            leftShare = insets.leftShare,
+            rightShare = insets.rightShare,
+        )
+        // Must stay at close boarding scale (~130..250 m), never blowing up to 2..20 km
+        assertTrue("unexpected camera distance ${cam.distance}", cam.distance in 30.0..280.0)
+
+        val m = cam.viewProjection(w, h)
+        var px0 = Float.POSITIVE_INFINITY; var px1 = Float.NEGATIVE_INFINITY
+        var py0 = Float.POSITIVE_INFINITY; var py1 = Float.NEGATIVE_INFINITY
+        for (i in 0 until 8) {
+            val p = requireNotNull(
+                StationCamera.project(
+                    m,
+                    box[if (i and 1 == 0) 0 else 3].toFloat(),
+                    box[if (i and 2 == 0) 1 else 4].toFloat(),
+                    box[if (i and 4 == 0) 2 else 5].toFloat(),
+                    w,
+                    h,
+                ),
+            )
+            px0 = minOf(px0, p[0]); px1 = maxOf(px1, p[0])
+            py0 = minOf(py0, p[1]); py1 = maxOf(py1, p[1])
+        }
+        // Strictly inside unobstructed x=0..920 and y=540..1317 (never behind status bar at y~170)
+        assertTrue("box x [$px0..$px1] overlapped edge or right rail", px0 >= 40f && px1 <= 880f)
+        assertTrue("box y [$py0..$py1] overlapped header (540) or sheet (1317)", py0 >= 560f && py1 <= 1295f)
+        assertEquals(460f, (px0 + px1) * 0.5f, 8f)
+        assertEquals(928.5f, (py0 + py1) * 0.5f, 8f)
+
+        // Orbiting 180 deg and zooming around the usable viewport center keeps the focus point pinned at (460, 928.5)
+        val focus3d = cam.focusPointAt(aspect, insets.centerNdcX, insets.centerNdcY)
+        val spun = cam.orbited(dYaw = 2.9, dPitch = 0.18, aspect = aspect, pivotNdcX = insets.centerNdcX, pivotNdcY = insets.centerNdcY)
+            .zoomed(factor = 0.65, aspect = aspect, pivotNdcX = insets.centerNdcX, pivotNdcY = insets.centerNdcY)
+        val pSpun = requireNotNull(
+            StationCamera.project(spun.viewProjection(w, h), focus3d[0].toFloat(), focus3d[1].toFloat(), focus3d[2].toFloat(), w, h),
+        )
+        assertEquals(460f, pSpun[0], 1.5f)
+        assertEquals(928.5f, pSpun[1], 1.5f)
+
+        // Ray-picking at the projected pixel passes straight through the 3D focus point
+        val ray = StationPick.ray(spun, pSpun[0], pSpun[1], w, h)
+        val t = (focus3d[0] - ray.ox) * ray.dx + (focus3d[1] - ray.oy) * ray.dy + (focus3d[2] - ray.oz) * ray.dz
+        val miss = kotlin.math.sqrt(
+            (ray.ox + ray.dx * t - focus3d[0]).let { it * it } +
+                (ray.oy + ray.dy * t - focus3d[1]).let { it * it } +
+                (ray.oz + ray.dz * t - focus3d[2]).let { it * it },
+        )
+        assertTrue("pick ray missed focus point by $miss m", miss < 0.05)
+    }
 }

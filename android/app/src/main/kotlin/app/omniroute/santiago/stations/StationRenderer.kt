@@ -62,15 +62,29 @@ internal data class StationFrame(
     private fun DoubleArray?.contentEq(o: DoubleArray?) = if (this == null) o == null else o != null && contentEquals(o)
 }
 
+/** Lighting and anti-aliasing uniforms chosen for one view mode (pure data for unit testing). */
+internal data class StationLighting(
+    val hemiR: Float,
+    val hemiG: Float,
+    val hemiB: Float,
+    val hemiIntensity: Float,
+    val sunIntensity: Float,
+    val lightOverhead: Float,
+    val fillIntensity: Float,
+    val lineSoften: Float,
+    val glassFresnel: Float,
+)
+
 /**
- * Draws a [StationScene] with OpenGL ES 2.0, lit as the web view's three.js scene is (a hemisphere light and a sun,
- * Lambert, in linear light): floors as stencil fills (wells stay open, first person's floors and ceilings with their
- * openings for stairs), the rest as lit triangles in two passes (opaque, then translucent without depth writes), from
- * above the outlines, rails and handrails as lines, the way on top with a faint x-ray where the building hides it, and
- * the walker. At eye height ([StationCamera.firstPerson]) it draws first person's dress instead of the low walls and
- * blocks seen from above; the shader gives its floors tiles, its walls panels, its ceilings light strips and its shops
- * their fronts. Meshes arrive from any thread through the volatile fields; GPU buffers are (re)made on the GL thread,
- * also after the context was lost.
+ * Draws a [StationScene] with OpenGL ES 2.0, lit in linear light with a hemisphere light, key sun, cool shadow fill,
+ * Fresnel glass grazing highlights, and smooth distance-attenuated unlit lines: floors as stencil fills (wells stay
+ * open, first person's floors and ceilings with their openings for stairs), the rest as lit triangles in two passes
+ * (opaque, then translucent without depth writes), from above the outlines, rails and handrails as lines, the way on
+ * top with a faint x-ray where the building hides it, and the walker. At eye height ([StationCamera.firstPerson]) it
+ * draws first person's dress instead of the low walls and blocks seen from above; the shader gives its floors tiles,
+ * its walls panels, its ceilings light strips and its shops their fronts with distance-adaptive anti-aliasing. Meshes
+ * arrive from any thread through the volatile fields; GPU buffers are (re)made on the GL thread, also after the
+ * context was lost.
  */
 internal class StationRenderer : GLSurfaceView.Renderer {
     @Volatile var scene: StationScene? = null
@@ -92,6 +106,10 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     /** Called on the GL thread after each frame drawn (first frame: the loading card can go). */
     @Volatile var onDrawn: (() -> Unit)? = null
 
+    /** Hardware MSAA sample count reported by the active EGL surface (0 when non-multisampled). */
+    @Volatile var activeMsaaSamples: Int = 0
+        private set
+
     private val sceneVersion = AtomicInteger(0)
     private val routeVersion = AtomicInteger(0)
     private val walkerVersion = AtomicInteger(0)
@@ -102,7 +120,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     private var aPos = -1; private var aNor = -1; private var aCol = -1; private var aLv = -1; private var aMat = -1; private var aAux = -1
     private var uMVP = -1; private var uStretch = -1; private var uOffset = -1; private var uFocus = -1; private var uPass = -1; private var uAlpha = -1
     private var uEye = -1; private var uFog = -1; private var uFogColor = -1; private var uXray = -1; private var uXrayR = -1; private var uRot = -1
-    private var uHemi = -1; private var uSun = -1
+    private var uHemi = -1; private var uSun = -1; private var uStyle = -1; private var uLineFade = -1
 
     private class Buf(var id: Int = 0, var count: Int = 0, var version: Int = -1)
     private val mainBuf = Buf(); private val overBuf = Buf(); private val povBuf = Buf(); private val linesBuf = Buf(); private val shellBuf = Buf()
@@ -131,6 +149,11 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         uFogColor = GLES20.glGetUniformLocation(program, "uFogColor"); uXray = GLES20.glGetUniformLocation(program, "uXray")
         uXrayR = GLES20.glGetUniformLocation(program, "uXrayR"); uRot = GLES20.glGetUniformLocation(program, "uRot")
         uHemi = GLES20.glGetUniformLocation(program, "uHemi"); uSun = GLES20.glGetUniformLocation(program, "uSun")
+        uStyle = GLES20.glGetUniformLocation(program, "uStyle"); uLineFade = GLES20.glGetUniformLocation(program, "uLineFade")
+        GLES20.glEnable(GLES20.GL_DITHER)
+        val samples = IntArray(1)
+        GLES20.glGetIntegerv(GLES20.GL_SAMPLES, samples, 0)
+        activeMsaaSamples = samples[0].coerceAtLeast(0)
         // a new context: every buffer has to be made again
         for (b in bufs) { b.id = 0; b.version = -1; b.count = 0 }
     }
@@ -182,12 +205,12 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         GLES20.glUniform3f(uEye, eyeX, eyeY, eyeZ)
         GLES20.glUniform2f(uFog, f.fogNear, f.fogFar)
         GLES20.glUniform3f(uFogColor, br, bgG, bb)
-        // the web's lights: from above a grey-blue ground; at eye height a hall lit from all round (the ground warm stone)
-        when {
-            !pov -> { GLES20.glUniform4f(uHemi, 0.254f, 0.274f, 0.319f, 2.2f); GLES20.glUniform1f(uSun, 1.4f) }
-            dark -> { GLES20.glUniform4f(uHemi, 0.144f, 0.133f, 0.115f, 2.3f); GLES20.glUniform1f(uSun, 0.55f) }
-            else -> { GLES20.glUniform4f(uHemi, 0.672f, 0.631f, 0.565f, 2.3f); GLES20.glUniform1f(uSun, 0.55f) }
-        }
+        // calibrated lighting: light-mode overhead avoids washing out warm stone against the light backdrop; dark & POV preserved
+        val light = lightingFor(pov = pov, dark = dark, msaaSamples = activeMsaaSamples)
+        GLES20.glUniform4f(uHemi, light.hemiR, light.hemiG, light.hemiB, light.hemiIntensity)
+        GLES20.glUniform1f(uSun, light.sunIntensity)
+        GLES20.glUniform4f(uStyle, light.lightOverhead, light.fillIntensity, light.lineSoften, light.glassFresnel)
+        GLES20.glUniform2f(uLineFade, 0f, 0f)
         val xr = f.xray
         val cutaway = !pov && xr != null && xr.size >= 3 && f.xrayRadius > 0f
         if (cutaway) {
@@ -206,7 +229,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         GLES20.glUniform1f(uPass, 0f)
         draw(mainBuf)
         draw(layer)
-        if (!pov) draw(linesBuf, GLES20.GL_LINES)
+        if (!pov) drawLines()
         drawTrain(cutaway, f.xrayRadius)
         // 2. the way and the walker
         GLES20.glUniform1f(uPass, 2f)
@@ -231,7 +254,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         GLES20.glUniform1f(uPass, 1f)
         draw(mainBuf)
         draw(layer)
-        if (!pov) draw(linesBuf, GLES20.GL_LINES)
+        if (!pov) drawLines()
         drawTrain(cutaway, f.xrayRadius)
         if (f.buildings) draw(shellBuf)
         // 4. from above: the way's core where the building hides it, faintly (single-sided, without dark casing or arrowheads)
@@ -353,6 +376,13 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         if (cutaway) GLES20.glUniform1f(uXrayR, radius)
     }
 
+    private fun drawLines() {
+        if (linesBuf.count == 0) return
+        GLES20.glUniform2f(uLineFade, LINE_FADE_NEAR, LINE_FADE_FAR)
+        draw(linesBuf, GLES20.GL_LINES)
+        GLES20.glUniform2f(uLineFade, 0f, 0f)
+    }
+
     private fun draw(b: Buf, mode: Int = GLES20.GL_TRIANGLES) {
         if (!bind(b)) return
         GLES20.glDrawArrays(mode, 0, b.count)
@@ -459,6 +489,32 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     }
 
     companion object {
+        internal const val LINE_FADE_NEAR = 95f
+        internal const val LINE_FADE_FAR = 420f
+
+        /** Pure lighting & line-softening profile for the active view mode and MSAA sample count. */
+        internal fun lightingFor(pov: Boolean, dark: Boolean, msaaSamples: Int): StationLighting {
+            val lineSoften = if (msaaSamples >= 2) 1.0f else 0.84f
+            return when {
+                !pov && !dark -> StationLighting(
+                    hemiR = 0.19f, hemiG = 0.225f, hemiB = 0.285f, hemiIntensity = 1.58f, sunIntensity = 1.48f,
+                    lightOverhead = 1.0f, fillIntensity = 0.26f, lineSoften = lineSoften, glassFresnel = 0.30f,
+                )
+                !pov -> StationLighting(
+                    hemiR = 0.254f, hemiG = 0.274f, hemiB = 0.319f, hemiIntensity = 2.2f, sunIntensity = 1.4f,
+                    lightOverhead = 0.0f, fillIntensity = 0.14f, lineSoften = lineSoften, glassFresnel = 0.18f,
+                )
+                dark -> StationLighting(
+                    hemiR = 0.144f, hemiG = 0.133f, hemiB = 0.115f, hemiIntensity = 2.3f, sunIntensity = 0.55f,
+                    lightOverhead = 0.0f, fillIntensity = 0.08f, lineSoften = 1.0f, glassFresnel = 0.18f,
+                )
+                else -> StationLighting(
+                    hemiR = 0.672f, hemiG = 0.631f, hemiB = 0.565f, hemiIntensity = 2.3f, sunIntensity = 0.55f,
+                    lightOverhead = 0.0f, fillIntensity = 0.08f, lineSoften = 1.0f, glassFresnel = 0.22f,
+                )
+            }
+        }
+
         internal const val VERTEX = """
 uniform mat4 uMVP;
 uniform float uStretch;
@@ -518,6 +574,8 @@ uniform vec3 uXray;
 uniform float uXrayR;
 uniform vec4 uHemi;
 uniform float uSun;
+uniform vec4 uStyle;
+uniform vec2 uLineFade;
 varying vec4 vCol;
 varying vec3 vNor;
 varying vec3 vWorld;
@@ -526,7 +584,14 @@ varying float vAux;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
   if (uPass > 2.5 && uPass < 3.5) { gl_FragColor = vec4(1.0); return; }
+  vec3 toEye = uEye - vWorld;
+  float dist = length(toEye);
   float a = vCol.a * uAlpha;
+  if (uLineFade.y > 0.0) {
+    float lineFloor = clamp(vAux, 0.2, 1.0);
+    float df = clamp((dist - uLineFade.x) / max(uLineFade.y - uLineFade.x, 1.0), 0.0, 1.0);
+    a *= mix(1.0, lineFloor, df) * uStyle.z;
+  }
   if (a < 0.004) discard;
   if (uPass < 0.5 && a < 0.985) discard;
   if (uPass > 0.5 && uPass < 1.5 && a >= 0.985) discard;
@@ -550,18 +615,23 @@ void main() {
   vec3 glow = vec3(0.0);
   float selfGlow = 0.0;
   float lit = 1.0;
-  vec3 toEye = uEye - vWorld;
-  float dist = length(toEye);
   float nearF = clamp(1.0 - dist / 32.0, 0.0, 1.0);
   if (id < 0.5) {
+    if (vMat > 0.008 && vAux >= -0.05) {
+      // subtle base-contact occlusion and top-rim catch on overhead walls, shop sides and slab fascias
+      float vh = clamp(vAux / h, 0.0, 1.0);
+      c *= mix(0.82, 1.0, smoothstep(0.0, 0.42, vh));
+      c *= 1.0 + 0.04 * smoothstep(0.84, 1.0, vh);
+    }
   } else if (id < 1.5) {
-    // stone tiles of 60 cm, each subtly varied, anti-aliased grout joints between them
+    // stone tiles of 60 cm, each subtly varied, distance-adaptive anti-aliased grout joints
     vec2 t = vWorld.xz / 0.6;
     vec2 f = fract(t);
     vec2 cell = floor(t);
     c *= 0.972 + 0.038 * hash(cell) + 0.010 * (hash(floor(vWorld.xz / 0.09)) - 0.5) * nearF;
     float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
-    float g = 1.0 - smoothstep(0.007, 0.018, edge);
+    float fw = 0.009 + dist * 0.0024;
+    float g = 1.0 - smoothstep(0.005, 0.005 + fw, edge);
     c *= 1.0 - 0.14 * g * nearF;
   } else if (id < 2.5) {
     // architectural wall panels 1.2 m wide: vertical joint, dark skirting, soft contact shade at foot and ceiling
@@ -571,8 +641,9 @@ void main() {
     float v = clamp(vAux / h, 0.0, 1.0);
     c *= 1.0 - 0.28 * (1.0 - smoothstep(0.0, 0.26, v));
     c *= 1.0 - 0.22 * smoothstep(0.86, 1.0, v);
-    float j = 1.0 - smoothstep(0.005, 0.013, min(fu, 1.0 - fu));
-    if (h > 2.7) j = max(j, (1.0 - smoothstep(0.004, 0.012, abs(vAux - 2.4))) * 0.65);
+    float fw = 0.006 + dist * 0.0014;
+    float j = 1.0 - smoothstep(0.003, 0.003 + fw, min(fu, 1.0 - fu));
+    if (h > 2.7) j = max(j, (1.0 - smoothstep(0.003, 0.003 + fw, abs(vAux - 2.4))) * 0.65);
     c *= 1.0 - 0.28 * j * nearF;
     c = mix(vCol.rgb * 0.55, c, smoothstep(0.11, 0.13, vAux));
   } else if (id < 3.5) {
@@ -580,7 +651,8 @@ void main() {
     if (uEye.y > vWorld.y + 0.01) discard;
     vec2 g = fract(vWorld.xz / 0.6);
     float gEdge = min(min(g.x, 1.0 - g.x), min(g.y, 1.0 - g.y));
-    c *= 1.0 - 0.19 * (1.0 - smoothstep(0.005, 0.014, gEdge)) * nearF;
+    float gFw = 0.007 + dist * 0.0018;
+    c *= 1.0 - 0.19 * (1.0 - smoothstep(0.004, 0.004 + gFw, gEdge)) * nearF;
     vec2 f = fract(vWorld.xz / 2.4);
     float dx = max(0.125 - f.x, f.x - 0.875);
     float dy = abs(f.y - 0.5) - 0.03;
@@ -589,7 +661,7 @@ void main() {
       c = vec3(1.0, 0.985, 0.95);
       lit = 0.0;
     } else {
-      c *= 1.0 - 0.20 * (1.0 - smoothstep(0.0, 0.008, d)) * nearF;
+      c *= 1.0 - 0.20 * (1.0 - smoothstep(0.0, 0.008 + dist * 0.0008, d)) * nearF;
       glow = vec3(1.0, 0.89, 0.72) * (0.16 * clamp(1.0 - d * 14.0, 0.0, 1.0));
     }
   } else if (id < 5.5) {
@@ -597,6 +669,7 @@ void main() {
     vec2 tn = vec2(-vNor.z, vNor.x);
     float u = fract(dot(vWorld.xz, tn / max(length(tn), 1e-4)) / 2.0);
     float v = clamp(vAux / h, 0.0, 1.0);
+    float mFw = 0.006 + dist * 0.0012;
     c = vec3(0.937, 0.933, 0.918);
     if (v < 0.05) {
       c = vec3(0.337, 0.322, 0.298);
@@ -609,28 +682,28 @@ void main() {
         float s = u - 0.16 - k * 0.35;
         float refl = smoothstep(0.0, 0.025, s) * (1.0 - smoothstep(0.245, 0.27, s));
         c += 0.26 * refl * (vec3(1.0) - c);
-        float mul = 1.0 - smoothstep(0.013, 0.020, min(u, 1.0 - u));
+        float mul = 1.0 - smoothstep(0.012, 0.012 + mFw, min(u, 1.0 - u));
         c = mix(c, vec3(0.208, 0.220, 0.239), mul);
         glow *= 1.0 - mul;
       } else {
         c = vec3(0.871, 0.859, 0.835);
-        float pj = 1.0 - smoothstep(0.004, 0.010, min(u, 1.0 - u));
+        float pj = 1.0 - smoothstep(0.003, 0.003 + mFw, min(u, 1.0 - u));
         c *= 1.0 - 0.16 * pj * nearF;
       }
     } else if (v < 0.75) {
       c = id < 4.5 ? vec3(0.208, 0.220, 0.239) : vec3(0.871, 0.859, 0.835);
     } else if (v < 0.88) {
       c = vCol.rgb;
-      float bar = 1.0 - smoothstep(0.004, 0.009, abs(v - 0.815));
+      float bar = 1.0 - smoothstep(0.004, 0.004 + mFw, abs(v - 0.815));
       c = mix(c, vec3(1.0), 0.75 * bar);
       glow = vec3(0.014);
     }
     c *= 1.0 - 0.26 * (1.0 - smoothstep(0.0, 0.16, v));
   } else if (id < 6.5) {
-    // cast concrete: fine aggregate + subtle 1.2 m formwork variation
+    // cast concrete: distance-attenuated aggregate + subtle 1.2 m formwork variation
     float n0 = hash(floor(vWorld.xz / 0.25) + floor(vWorld.y / 0.25));
     float n1 = hash(floor(vWorld.xz / 1.20) + floor(vWorld.y / 0.60));
-    c *= 1.0 - 0.10 * n0 * n0 - 0.04 * n1;
+    c *= 1.0 - (0.09 * n0 * n0) * nearF - 0.04 * n1;
   } else if (id < 7.5) {
     lit = 0.0;
   } else if (id < 8.5) {
@@ -644,39 +717,42 @@ void main() {
   if (lit > 0.5) {
     float nl = length(vNor);
     vec3 n = nl > 1e-5 ? vNor / nl : vec3(0.0, 1.0, 0.0);
-    if (dot(n, toEye) < 0.0) n = -n;
-    vec3 hemi = mix(uHemi.rgb, vec3(1.0), 0.5 + 0.5 * n.y) * uHemi.a;
-    float sun = max(dot(n, vec3(-0.384, 0.768, 0.512)), 0.0) * uSun;
-    lin = cLin * ((hemi + vec3(sun)) / 3.14159) + glow + cLin * selfGlow;
+    vec3 viewDir = toEye / max(dist, 1e-4);
+    if (dot(n, viewDir) < 0.0) n = -n;
+    vec3 skyCol = mix(vec3(1.0), vec3(0.95, 0.975, 1.0), uStyle.x);
+    vec3 sunDir = uStyle.x > 0.5 ? vec3(-0.48, 0.67, 0.566) : vec3(-0.384, 0.768, 0.512);
+    vec3 sunCol = mix(vec3(1.0), vec3(1.0, 0.965, 0.90), uStyle.x);
+    vec3 hemi = mix(uHemi.rgb, skyCol, 0.5 + 0.5 * n.y) * uHemi.a;
+    vec3 sun = sunCol * (max(dot(n, sunDir), 0.0) * uSun);
+    vec3 fill = vec3(0.76, 0.85, 1.0) * (max(dot(n, vec3(0.57, 0.22, -0.79)), 0.0) * uStyle.y);
+    lin = cLin * ((hemi + sun + fill) / 3.14159) + glow + cLin * selfGlow;
+    if (id < 0.5 && vAux < -0.5) {
+      float fresnel = pow(clamp(1.0 - abs(dot(n, viewDir)), 0.0, 1.0), 2.2);
+      vec3 hSum = sunDir + viewDir;
+      float hLen = length(hSum);
+      vec3 halfV = hLen > 1e-4 ? hSum / hLen : n;
+      float spec = pow(max(dot(n, halfV), 0.0), 24.0) * (0.14 + 0.14 * uStyle.x);
+      vec3 glassRim = mix(vec3(0.28, 0.42, 0.58), vec3(0.58, 0.76, 0.94), uStyle.x);
+      lin += glassRim * (fresnel * uStyle.w) + vec3(spec);
+      a = clamp(a + fresnel * min(0.28, a * 0.85), 0.0, 0.82);
+    }
   }
-  vec3 col = pow(clamp(lin, 0.0, 1.0), vec3(0.4545));
   if (uFog.y > 0.0) {
     float k = clamp((dist - uFog.x) / max(uFog.y - uFog.x, 0.01), 0.0, 1.0);
-    col = mix(col, uFogColor, k);
+    vec3 fogLin = pow(max(uFogColor, vec3(0.0)), vec3(2.2));
+    lin = mix(lin, fogLin, k);
   }
+  vec3 col = pow(clamp(lin, 0.0, 1.0), vec3(0.4545));
   gl_FragColor = vec4(col, a);
 }
 """
     }
 }
 
-/** An EGL config with depth and stencil, 4× multisampled where the device has it. */
-internal class StationConfigChooser : GLSurfaceView.EGLConfigChooser {
-    override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
-        val tries = listOf(
-            intArrayOf(EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8, EGL10.EGL_DEPTH_SIZE, 24, EGL10.EGL_STENCIL_SIZE, 8,
-                EGL10.EGL_RENDERABLE_TYPE, 4, EGL10.EGL_SAMPLE_BUFFERS, 1, EGL10.EGL_SAMPLES, 4, EGL10.EGL_NONE),
-            intArrayOf(EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8, EGL10.EGL_DEPTH_SIZE, 24, EGL10.EGL_STENCIL_SIZE, 8,
-                EGL10.EGL_RENDERABLE_TYPE, 4, EGL10.EGL_NONE),
-            intArrayOf(EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8, EGL10.EGL_DEPTH_SIZE, 16, EGL10.EGL_STENCIL_SIZE, 8,
-                EGL10.EGL_RENDERABLE_TYPE, 4, EGL10.EGL_NONE),
-            intArrayOf(EGL10.EGL_DEPTH_SIZE, 16, EGL10.EGL_STENCIL_SIZE, 8, EGL10.EGL_RENDERABLE_TYPE, 4, EGL10.EGL_NONE),
-        )
-        for (attrs in tries) {
-            val n = IntArray(1)
-            val configs = arrayOfNulls<EGLConfig>(1)
-            if (egl.eglChooseConfig(display, attrs, configs, 1, n) && n[0] > 0 && configs[0] != null) return configs[0]!!
-        }
-        throw IllegalArgumentException("No EGL config with depth and stencil")
-    }
+/** An EGL config with depth and stencil, 4×/2× multisampled with safe fallback via [StationGlSetup]. */
+internal class StationConfigChooser(
+    private val targetSamples: Int = StationGlSetup.DEFAULT_MSAA_SAMPLES,
+) : GLSurfaceView.EGLConfigChooser {
+    override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig =
+        StationGlSetup.chooseConfig(egl, display, targetSamples)
 }

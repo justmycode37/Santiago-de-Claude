@@ -6,6 +6,7 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -23,14 +24,14 @@ data class StationPalette(
     /** Where you are: the puck. */
     val here: Int = 0xFF1A73E8.toInt(),
     /** A floor's top at street level and at the lowest level (the levels between blend). */
-    val floorTop: Int = 0xFFE9E2D4.toInt(), val floorDeep: Int = 0xFF8E9CB0.toInt(),
+    val floorTop: Int = 0xFFDFD7C8.toInt(), val floorDeep: Int = 0xFF8393AA.toInt(),
     /** The fine lines round floors, rooms and landings. */
-    val outline: Int = 0xFF56606E.toInt(),
+    val outline: Int = 0xFF606B7A.toInt(),
     /** Walls seen from above (low, so the floor reads), floor edges (kerbs), railings round the wells. */
-    val partition: Int = 0xFFF7F5F0.toInt(), val kerb: Int = 0xFF6A7180.toInt(), val railing: Int = 0x527FB2E5,
+    val partition: Int = 0xFFDCD6CC.toInt(), val kerb: Int = 0xFF646C7A.toInt(), val railing: Int = 0x6174AAD9,
     /** Stairs: treads, risers; escalators: truss; handrails; a lift's edges; shops seen from above. */
-    val step: Int = 0xFFF2ECE0.toInt(), val riser: Int = 0xFF9C9384.toInt(), val truss: Int = 0xFFAEB5BF.toInt(),
-    val handrail: Int = 0xFF2A2F37.toInt(), val glassEdge: Int = 0xFF5D8FC4.toInt(), val room: Int = 0xFFD9DCEF.toInt(),
+    val step: Int = 0xFFECE5D8.toInt(), val riser: Int = 0xFFAFA698.toInt(), val truss: Int = 0xFFA3ACB8.toInt(),
+    val handrail: Int = 0xFF434A55.toInt(), val glassEdge: Int = 0xFF4F82B8.toInt(), val room: Int = 0xFFC8CFE2.toInt(),
     /** An escalator that runs both ways (or whose way is not known). */
     val escBoth: Int = 0xFF8A929C.toInt(),
     /** First person: walls, ceilings, floors, the track bed's concrete, rails. */
@@ -41,10 +42,10 @@ data class StationPalette(
 ) {
     companion object {
         val LIGHT = StationPalette(
-            background = 0xFFF3F1EC.toInt(), floor = 0xFFE4E0D8.toInt(), floorEdge = 0xFFB9B3A8.toInt(), platform = 0xFFD3DCE6.toInt(),
-            wall = 0x8C9A968E.toInt(), glass = 0x337FB2E5, shop = 0x8CE39A4B.toInt(), food = 0x8CD9738A.toInt(), service = 0x806C86B8.toInt(),
+            background = 0xFFF3F1EC.toInt(), floor = 0xFFDFD7C8.toInt(), floorEdge = 0xFFB0A89B.toInt(), platform = 0xFFB8C6D8.toInt(),
+            wall = 0x8C9A968E.toInt(), glass = 0x4874AAD9, shop = 0x8CE39A4B.toInt(), food = 0x8CD9738A.toInt(), service = 0x806C86B8.toInt(),
             lift = 0x502E4A7A, escUp = 0xFF0F9D8A.toInt(), escDown = 0xFFE07B00.toInt(), stairs = 0xFF9C958A.toInt(),
-            track = 0xFF50545B.toInt(), rail = 0xFF9AA0A8.toInt(), shell = 0x22807A70, route = 0xFFD6293D.toInt(),
+            track = 0xFF5C626B.toInt(), rail = 0xFFB0B7C0.toInt(), shell = 0x2B7E776C, route = 0xFFD6293D.toInt(),
             routeDone = 0xFF9E8F8F.toInt(), routeStep = 0xFFFF4757.toInt(), start = 0xFF1E8E5A.toInt(), end = 0xFFD6293D.toInt(), walker = 0xFF1B1B1F.toInt(),
         )
         val DARK = StationPalette(
@@ -97,6 +98,12 @@ object StationMat {
     const val CASE = 8
     /** Lit and glowing a little (the way). */
     const val GLOW = 9
+    /** Auxiliary marker on [PLAIN] glass panes (lifts, balustrades, railings) for Fresnel grazing highlights. */
+    const val AUX_GLASS = -1.0f
+    /** Minimum distance-attenuated alpha factors encoded in [MeshBuilder.auxConst] for overhead [UNLIT] lines. */
+    const val LINE_FADE_SOFT = 0.25f
+    const val LINE_FADE_MED = 0.42f
+    const val LINE_FADE_STRONG = 0.62f
 }
 
 /**
@@ -147,6 +154,8 @@ internal class MeshBuilder(capacity: Int = 1 shl 14) {
     var mat = 0f
     /** When set: each vertex's height above it goes with it (the foot of a wall, for the shader's skirting and panels). */
     var auxBase = Double.NaN
+    /** When finite: written directly to `aAux` (used for glass Fresnel tagging and per-line distance fade floors). */
+    var auxConst = Float.NaN
 
     fun color(argb: Int, alpha: Float? = null) {
         a = alpha ?: (((argb ushr 24) and 0xFF) / 255f)
@@ -165,7 +174,11 @@ internal class MeshBuilder(capacity: Int = 1 shl 14) {
         d[o++] = nx; d[o++] = ny; d[o++] = nz
         d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a
         d[o++] = lo; d[o++] = hi
-        d[o++] = mat; d[o] = if (auxBase.isNaN()) 0f else (y - auxBase).toFloat()
+        d[o++] = mat; d[o] = when {
+            !auxConst.isNaN() -> auxConst
+            !auxBase.isNaN() -> (y - auxBase).toFloat()
+            else -> 0f
+        }
         count++
     }
 
@@ -557,15 +570,34 @@ object StationGeometry {
         return ring
     }
 
-    // MARK: colours
+    // MARK: colours (linear-light blending & scaling, matching three.js ColorManagement)
+
+    internal fun srgbToLinear(c: Double): Double {
+        val x = c.coerceIn(0.0, 1.0)
+        return if (x <= 0.04045) x / 12.92 else ((x + 0.055) / 1.055).pow(2.4)
+    }
+
+    internal fun linearToSrgb(c: Double): Double {
+        val x = c.coerceIn(0.0, 1.0)
+        return if (x <= 0.0031308) 12.92 * x else 1.055 * x.pow(1.0 / 2.4) - 0.055
+    }
 
     internal fun mixColor(a: Int, b: Int, t: Double): Int {
-        fun ch(s: Int) = (((a shr s) and 0xFF) * (1 - t) + ((b shr s) and 0xFF) * t).roundToInt().coerceIn(0, 255)
+        val k = t.coerceIn(0.0, 1.0)
+        fun ch(s: Int): Int {
+            val la = srgbToLinear(((a shr s) and 0xFF) / 255.0)
+            val lb = srgbToLinear(((b shr s) and 0xFF) / 255.0)
+            return (linearToSrgb(la * (1.0 - k) + lb * k) * 255.0).roundToInt().coerceIn(0, 255)
+        }
         return (a.toLong() and 0xFF000000L).toInt() or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
     internal fun scaleColor(a: Int, f: Double): Int {
-        fun ch(s: Int) = (((a shr s) and 0xFF) * f).roundToInt().coerceIn(0, 255)
+        val k = f.coerceAtLeast(0.0)
+        fun ch(s: Int): Int {
+            val l = srgbToLinear(((a shr s) and 0xFF) / 255.0) * k
+            return (linearToSrgb(l) * 255.0).roundToInt().coerceIn(0, 255)
+        }
         return (a.toLong() and 0xFF000000L).toInt() or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
@@ -579,13 +611,21 @@ object StationGeometry {
         "food" -> 0xFFE0533D.toInt(); "service" -> 0xFF1F8A4C.toInt(); "toilets" -> 0xFF7A5CC4.toInt(); else -> 0xFF5B6CFF.toInt()
     }
 
-    /** Warm stone at street level, cooler and darker going down; floors above street level as light as level 0. */
-    private fun levelColour(levels: List<Station3D.Level>, id: Double, C: StationPalette): Int {
+    /** Warm stone at street level, cooler and darker going down, and gently lighter on upper decks/bridges above street level. */
+    internal fun levelColour(levels: List<Station3D.Level>, id: Double, C: StationPalette): Int {
         val i = levels.indexOfFirst { it.id == id }.coerceAtLeast(0)
         val n = max(1, levels.size - 1)
         val top = levels.indexOfFirst { it.id == 0.0 }
-        val f = if (top < 0) i.toDouble() / n else max(0.0, (top - i).toDouble() / max(1, top))
-        return mixColor(C.floorTop, C.floorDeep, min(1.0, f))
+        if (top < 0) return mixColor(C.floorTop, C.floorDeep, min(1.0, i.toDouble() / n))
+        if (i <= top) {
+            val f = (top - i).toDouble() / max(1, top)
+            return mixColor(C.floorTop, C.floorDeep, min(1.0, f))
+        }
+        val aboveSpan = max(1, levels.size - 1 - top)
+        val upF = min(1.0, (i - top).toDouble() / aboveSpan) * 0.36
+        val darkScheme = (((C.background shr 16) and 0xFF) * 0.2126 + ((C.background shr 8) and 0xFF) * 0.7152 + (C.background and 0xFF) * 0.0722) < 102.0
+        val upperTint = if (darkScheme) 0xFF6E6A60.toInt() else 0xFFF0EBE0.toInt()
+        return mixColor(C.floorTop, upperTint, upF)
     }
 
     // MARK: the station
@@ -607,6 +647,7 @@ object StationGeometry {
         val over = MeshBuilder(1 shl 15)
         val pov = MeshBuilder(1 shl 16)
         val lines = MeshBuilder(1 shl 14)
+        lines.material(StationMat.UNLIT)
         val fb = FillBuilder()
         val levels = A.levels
         var x0 = Double.POSITIVE_INFINITY; var y0 = Double.POSITIVE_INFINITY; var x1 = Double.NEGATIVE_INFINITY; var y1 = Double.NEGATIVE_INFINITY
@@ -614,19 +655,22 @@ object StationGeometry {
         val colour = HashMap<Double, Int>()
         fun top(lv: Double) = colour.getOrPut(lv) { levelColour(levels, lv, C) }
 
-        // floors from above: tops in the level's colour, the slab's sides darker, and their outlines
+        // floors from above: tops in the level's colour, shaded slab fascias, and a single crisp top perimeter line
         for ((lv, ss) in A.slabs) for (s in ss) {
             val t = top(lv)
             fb.add(s.rings, s.z, lv, t, pushedBack = true, mode = Fill.OVERHEAD)
-            over.levels(lv); over.color(scaleColor(t, 0.62), 1f)
-            lines.levels(lv); lines.color(C.outline, 0.35f)
+            val slabBot = s.z - SLAB_T / OS
+            over.levels(lv); over.color(scaleColor(t, 0.56), 1f)
+            over.material(StationMat.PLAIN, SLAB_T / OS); over.auxBase = slabBot
+            lines.levels(lv); lines.color(C.outline, 0.34f); lines.auxConst = StationMat.LINE_FADE_MED
             for (r in s.rings) if (r.size >= 3) {
-                over.wall(r, s.z - SLAB_T / OS, s.z, closed = true)
-                outline(lines, r, s.z - SLAB_T / OS, s.z)
+                over.wall(r, slabBot, s.z, closed = true)
+                lines.polyline(r, s.z + 0.012, closed = true)
             }
             for (p in s.rings[0]) { x0 = min(x0, p.x); x1 = max(x1, p.x); y0 = min(y0, p.y); y1 = max(y1, p.y) }
             z0 = min(z0, s.z); z1 = max(z1, s.z)
         }
+        over.auxBase = Double.NaN; over.material(StationMat.PLAIN)
         if (!x0.isFinite() || model.layoutNote != null) {
             for (t in solid.tracks) {
                 for (p in t.line) { x0 = min(x0, p.x); x1 = max(x1, p.x); y0 = min(y0, p.y); y1 = max(y1, p.y) }
@@ -640,29 +684,53 @@ object StationGeometry {
             y0 = b.minOfOrNull { it.y } ?: -100.0; y1 = b.maxOfOrNull { it.y } ?: 100.0
             z0 = model.levels.minOfOrNull { it.z } ?: 0.0; z1 = model.levels.maxOfOrNull { it.z } ?: 0.0
         }
-        // platforms, tinted over the floor (from above)
+        // platforms, tinted distinctly over the floor (from above)
         for (a in model.areas) if (a.kind == Station3D.AreaKind.PLATFORM && a.ring.size >= 3) {
             val lv = A.snap(a.level)
-            fb.add(listOf(a.ring) + a.holes, model.z(a.level) + 0.008, lv, mixColor(top(lv), C.platform, 0.4), pushedBack = true, mode = Fill.OVERHEAD)
+            fb.add(listOf(a.ring) + a.holes, model.z(a.level) + 0.012, lv, mixColor(top(lv), C.platform, 0.56), pushedBack = true, mode = Fill.OVERHEAD)
         }
-        // walls, kerbs, railings from above: low, so the floors read
+        // walls, kerbs, railings from above: low, with base contact occlusion and Fresnel glass balustrades
         for (w in solid.walls) if (w.line.size >= 2) {
-            over.levels(A.snap(w.level))
+            val lv = A.snap(w.level)
+            over.levels(lv); lines.levels(lv)
             when (w.kind) {
-                "edge" -> { over.color(C.kerb, 1f); over.wall(w.line, w.z, w.z + KERB_H / OS) }
-                "rail" -> { over.color(C.railing); over.wall(w.line, w.z, w.z + RAIL_H / OS) }
-                else -> { over.color(C.partition, 1f); over.wall(w.line, w.z, w.z + WALL_H / OS) }
+                "edge" -> {
+                    over.color(C.kerb, 1f)
+                    over.material(StationMat.PLAIN, KERB_H / OS); over.auxBase = w.z; over.auxConst = Float.NaN
+                    over.wall(w.line, w.z, w.z + KERB_H / OS)
+                }
+                "rail" -> {
+                    over.color(C.railing)
+                    over.material(StationMat.PLAIN); over.auxBase = Double.NaN; over.auxConst = StationMat.AUX_GLASS
+                    over.wall(w.line, w.z, w.z + RAIL_H / OS)
+                    lines.color(C.glassEdge, 0.54f); lines.auxConst = StationMat.LINE_FADE_STRONG
+                    lines.polyline(w.line, w.z + RAIL_H / OS)
+                }
+                else -> {
+                    over.color(C.partition, 1f)
+                    over.material(StationMat.PLAIN, WALL_H / OS); over.auxBase = w.z; over.auxConst = Float.NaN
+                    over.wall(w.line, w.z, w.z + WALL_H / OS)
+                    lines.color(C.outline, 0.20f); lines.auxConst = StationMat.LINE_FADE_SOFT
+                    lines.polyline(w.line, w.z + WALL_H / OS)
+                }
             }
         }
-        // rooms as low blocks, tinted by their kind, outlined; named ones labelled
+        over.auxBase = Double.NaN; over.auxConst = Float.NaN; over.material(StationMat.PLAIN)
+        // rooms as low blocks, tinted by their kind, with darker shaded walls and a crisp top rim
         val labels = ArrayList<SceneLabel>()
         for (r in solid.rooms) if (r.ring.size >= 3) {
             val lv = A.snap(r.level)
             over.levels(lv); lines.levels(lv)
-            over.color(mixColor(C.room, if (r.kind == "room") C.room else pinColor(r.kind), 0.22), 1f)
+            val topCol = mixColor(C.room, if (r.kind == "room") C.room else pinColor(r.kind), 0.30)
             val h0 = r.z + 0.01; val h1 = r.z + min(r.height, ROOM_H) / OS
-            over.prism(r.ring, h0, h1)
-            lines.color(C.outline, 0.35f); outline(lines, r.ring, h0, h1)
+            over.color(scaleColor(topCol, 0.78), 1f)
+            over.material(StationMat.PLAIN, h1 - h0); over.auxBase = h0
+            over.wall(r.ring, h0, h1, closed = true)
+            over.auxBase = Double.NaN; over.material(StationMat.PLAIN)
+            over.color(topCol, 1f)
+            over.flat(r.ring, h1)
+            lines.color(C.outline, 0.34f); lines.auxConst = StationMat.LINE_FADE_MED
+            lines.polyline(r.ring, h1 + 0.008, closed = true)
             if (r.name.isNotEmpty()) {
                 val cx = r.ring.sumOf { it.x } / r.ring.size; val cy = r.ring.sumOf { it.y } / r.ring.size
                 labels.add(SceneLabel(r.name, "room", cx, r.z + 2.9, -cy, lv))
@@ -677,13 +745,13 @@ object StationGeometry {
         }
         // stairs, escalators, ramps, lifts
         connectors(A, C, main, over, pov, lines)
-        // tracks from above: a dark bed and two rails (a tram's rails in the street)
+        // tracks from above: a dark bed and blended steel rails (a tram's rails in the street)
         for (t in solid.tracks) if (t.line.size >= 2) {
             val lv = A.trackLevel(t)
             val tram = t.kind == "tram"
             over.levels(lv); lines.levels(lv)
             if (!tram) { over.color(C.track, 1f); over.ribbon(t.line.map { StationSolid.P3(it.x, it.y, t.z) }, 3.0) }
-            lines.color(C.rail, 1f)
+            lines.color(C.rail, 0.76f); lines.auxConst = StationMat.LINE_FADE_STRONG
             val gauge = if (tram || t.kind == "narrow_gauge") 0.5 else 0.72
             for (s in listOf(-gauge, gauge)) lines.polyline(offsetLine(t.line, s), t.z + (if (tram) 0.04 else 0.15) / OS)
         }
@@ -691,8 +759,8 @@ object StationGeometry {
         for (l in solid.labels) if (l.kind != "sector" && l.text.isNotEmpty()) {
             labels.add(SceneLabel(l.text, l.kind, l.x, l.z + if (l.kind == "platform") 2.2 else 3.2, -l.y, A.levelOfZ(l.z)))
         }
-        // the buildings round it, to find your way outside too: their footprints as faint lines (lines never hide the way)
-        lines.color(C.outline, 0.4f)
+        // the buildings round it, to find your way outside too: quiet footprints (never compete with the station)
+        lines.color(C.outline, 0.22f); lines.auxConst = StationMat.LINE_FADE_SOFT
         for (s in solid.shell) if (s.kind != "deck" && s.ring.size >= 3) {
             val h = s.base + 0.08 / OS
             lines.levels(A.levelOfZ(s.base))
@@ -700,7 +768,7 @@ object StationGeometry {
             for (hole in s.holes) if (hole.size >= 3) lines.polyline(hole, h, closed = true)
         }
         if (model.layoutNote != null && solid.shell.isNotEmpty()) {
-            lines.color(C.outline, 0.35f)
+            lines.color(C.outline, 0.28f); lines.auxConst = StationMat.LINE_FADE_MED
             for (s in solid.shell) if (s.ring.size >= 3 && s.top > s.base) {
                 val lv = A.levelOfZ(s.base)
                 over.levels(lv); over.color(C.room, 0.34f)
@@ -710,6 +778,7 @@ object StationGeometry {
                 for (hole in s.holes) if (hole.size >= 3) outline(lines, hole, s.base, s.top)
             }
         }
+        lines.auxConst = Float.NaN
         // and, when asked for, as faint volumes (including surveyed 3D swissBUILDINGS3D roofs/canopies/halls in shellMesh)
         val sb = MeshBuilder(1 shl 13)
         if (buildings) {
@@ -779,23 +848,25 @@ object StationGeometry {
                     if (zB - zA < 0.05) continue
                     val lvA = A.levelOfZ(zA); val lvB = A.levelOfZ(zB)
                     over.levels(lvA, lvB); pov.levels(lvA, lvB); lines.levels(lvA, lvB)
-                    over.color(C.glass); over.wall(sq, zA, zB, closed = true)
-                    pov.color(C.glass); pov.wall(sq, zA, zB, closed = true)
+                    over.color(C.glass); over.auxConst = StationMat.AUX_GLASS; over.wall(sq, zA, zB, closed = true); over.auxConst = Float.NaN
+                    pov.color(C.glass); pov.auxConst = StationMat.AUX_GLASS; pov.wall(sq, zA, zB, closed = true); pov.auxConst = Float.NaN
                     pov.color(C.glassEdge, 1f)
                     for (pt in posts) pov.box(pt.x, pt.y, 0.055, 0.055, zA, zB)
-                    lines.color(C.glassEdge, 0.7f)
+                    lines.color(C.glassEdge, 0.58f); lines.auxConst = StationMat.LINE_FADE_STRONG
                     if (k == 0) lines.polyline(sq, zA, closed = true)
                     for (p in sq) lines.line(p.x, p.y, zA, p.x, p.y, zB)
                 }
                 val lvHi = A.levelOfZ(hi)
                 over.levels(lvHi); pov.levels(lvHi); lines.levels(lvHi)
-                over.color(C.glass); over.prism(sq, hi, hi + 2.6 / OS)
+                over.color(C.glass); over.auxConst = StationMat.AUX_GLASS; over.prism(sq, hi, hi + 2.6 / OS)
                 if (zs.size == 1) over.flatDown(sq, lo)
-                pov.color(C.glass); pov.prism(sq, hi, hi + 2.6)
+                over.auxConst = Float.NaN
+                pov.color(C.glass); pov.auxConst = StationMat.AUX_GLASS; pov.prism(sq, hi, hi + 2.6)
                 if (zs.size == 1) pov.flatDown(sq, lo)
+                pov.auxConst = Float.NaN
                 pov.color(C.glassEdge, 1f)
                 for (pt in posts) pov.box(pt.x, pt.y, 0.055, 0.055, hi, hi + 2.6)
-                lines.color(C.glassEdge, 0.7f)
+                lines.color(C.glassEdge, 0.58f); lines.auxConst = StationMat.LINE_FADE_STRONG
                 if (zs.size == 1) lines.polyline(sq, lo, closed = true)
                 lines.polyline(sq, hi + 2.6 / OS, closed = true)
                 for (p in sq) lines.line(p.x, p.y, hi, p.x, p.y, hi + 2.6 / OS)
@@ -821,8 +892,8 @@ object StationGeometry {
                 main.orientedBox(p.x + ux, p.y + uy, ux, uy, 2.0, w, h0, h1)
                 val bx = -uy * w / 2; val by = ux * w / 2; val cx = p.x + ux; val cy = p.y + uy
                 val lr = listOf(XY(cx - ux - bx, cy - uy - by), XY(cx + ux - bx, cy + uy - by), XY(cx + ux + bx, cy + uy + by), XY(cx - ux + bx, cy - uy + by))
-                lines.color(C.outline, 0.35f)
-                outline(lines, lr, h0, h1)
+                lines.color(C.outline, 0.30f); lines.auxConst = StationMat.LINE_FADE_MED
+                lines.polyline(lr, h1 + 0.008, closed = true)
             }
             for (si in 0 until c.pts.size - 1) {
                 val p0 = c.pts[si]; val p1 = c.pts[si + 1]
@@ -838,7 +909,8 @@ object StationGeometry {
                 }
             }
         }
-        all.forEach { it.material(StationMat.PLAIN) }
+        listOf(main, over, pov).forEach { it.material(StationMat.PLAIN); it.auxBase = Double.NaN; it.auxConst = Float.NaN }
+        lines.material(StationMat.UNLIT); lines.auxConst = Float.NaN
     }
 
     /**
@@ -889,10 +961,11 @@ object StationGeometry {
         for (p in listOf(from, to)) main.quad(top(p, 1.0, -depth), top(p, -1.0, -depth), top(p, -1.0, 0.14), top(p, 1.0, 0.14))
         // glass and the handrail: from above as high as the web's (in its stretch), in first person at true height
         for ((m, gh) in listOf(over to 0.95 / OS, pov to 0.95)) {
-            m.color(C.glass)
+            m.color(C.glass); m.auxConst = StationMat.AUX_GLASS
             for (sgn in listOf(1.0, -1.0)) m.quad(top(from, sgn, 0.14), top(to, sgn, 0.14), top(to, sgn, 0.14 + gh), top(from, sgn, 0.14 + gh))
+            m.auxConst = Float.NaN
         }
-        lines.color(C.handrail, 1f)
+        lines.color(C.handrail, 0.74f); lines.auxConst = StationMat.LINE_FADE_STRONG
         pov.color(C.handrail, 1f)
         for (sgn in listOf(1.0, -1.0)) {
             val a = top(from, sgn, 0.14 + 0.95 / OS); val b = top(to, sgn, 0.14 + 0.95 / OS)
@@ -944,8 +1017,8 @@ object StationGeometry {
         if (fc < 1) main.quad(at(fc, lo.z, 1.0), at(1.0, under(1.0), 1.0), at(1.0, under(1.0), -1.0), at(fc, lo.z, -1.0))
         main.color(sCol, 1f)
         main.quad(at(1.0, under(1.0), 1.0), at(1.0, under(1.0), -1.0), at(1.0, hi.z, -1.0), at(1.0, hi.z, 1.0))
-        // handrails: from above as lines (as high as the web's in its stretch); in first person on a balustrade, 0.9 m up
-        lines.color(C.handrail, 1f)
+        // handrails: from above as blended lines (as high as the web's in its stretch); in first person on a balustrade, 0.9 m up
+        lines.color(C.handrail, 0.74f); lines.auxConst = StationMat.LINE_FADE_STRONG
         for (sgn in listOf(1.0, -1.0)) {
             val a = at(0.0, lo.z + 0.9 / OS, sgn * 0.96); val b = at(1.0, hi.z + 0.9 / OS, sgn * 0.96)
             lines.line(a.x, a.y, a.z, b.x, b.y, b.z)

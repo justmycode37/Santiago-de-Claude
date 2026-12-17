@@ -93,8 +93,9 @@ object StationFly {
 
     /**
      * Fitted camera framing the train, its walked-to [sector], or a chosen coach ([selectedCoach] when [frameOnTrain]).
-     * Leaves bottom clearance (`bottomShare = 0.30`) for the selected coach card and preserves the current platform-side
-     * slant when stepping between adjacent coaches near the middle of the platform.
+     * Fits the oriented 3D coach and platform focus points directly inside [insets] (falling back to 0.30 bottom
+     * clearance when a coach card is open without explicit screen insets) and preserves the current platform-side slant
+     * when stepping between adjacent coaches near the middle of the platform.
      */
     @JvmOverloads
     fun trainCamera(
@@ -107,23 +108,29 @@ object StationFly {
         frameOnTrain: Boolean = true,
         currentCamera: StationCamera? = null,
         margin: Double = DEFAULT_MARGIN,
+        insets: StationViewportInsets? = null,
     ): StationCamera? {
         if (train.cars.isEmpty()) return null
         val coachFocus = selectedCoach.takeIf { frameOnTrain }
         val curLook = currentCamera?.takeIf { !it.firstPerson }?.planLookDirection()
         val f = StationTrain.focus(train, sector, coachFocus, curLook) ?: return null
         val h = model.z(train.level) * stretch
-        var x0 = Double.POSITIVE_INFINITY; var z0 = Double.POSITIVE_INFINITY
-        var x1 = Double.NEGATIVE_INFINITY; var z1 = Double.NEGATIVE_INFINITY
-        for (p in f.points) {
-            x0 = min(x0, p.x); x1 = max(x1, p.x)
-            z0 = min(z0, -p.y); z1 = max(z1, -p.y)
-        }
         val topClear = (if (train.narrow) 4.3 else 5.0) * stretch
-        val box = doubleArrayOf(x0, h, z0, x1, h + topClear, z1)
-        val bottom = if (coachFocus != null) 0.30 else 0.0
+        val pts = ArrayList<DoubleArray>(f.points.size * 2)
+        for (p in f.points) {
+            pts.add(doubleArrayOf(p.x, h, -p.y))
+            pts.add(doubleArrayOf(p.x, h + topClear, -p.y))
+        }
+        val effectiveInsets = insets ?: StationViewportInsets(bottomShare = if (coachFocus != null) 0.30 else 0.0)
         val pitch = if (coachFocus != null) 0.56 else 0.62
-        return StationCamera.fitting(box, aspect, atan2(-f.look.x, f.look.y), pitch, margin = margin, bottomShare = bottom)
+        return StationCamera.fittingPoints(
+            points = pts,
+            aspect = aspect,
+            yaw = atan2(-f.look.x, f.look.y),
+            pitch = pitch,
+            margin = margin,
+            insets = effectiveInsets,
+        )
     }
 
     internal fun wrapAngle(rad: Double): Double {

@@ -606,7 +606,9 @@ internal object StationFirstPersonDress {
         for (w in solid.walls) if (w.kind == "rail" && w.line.size >= 2) {
             m.levels(A.snap(w.level))
             m.color(C.railing)
+            m.auxConst = StationMat.AUX_GLASS
             m.wall(w.line, w.z, w.z + 1.0)
+            m.auxConst = Float.NaN
             m.color(C.handrail, 1f)
             for (i in 0 until w.line.size - 1) {
                 val p = w.line[i]; val q = w.line[i + 1]

@@ -101,6 +101,8 @@ internal class StationViewState(
     /** Active camera framing transition (null when still or under direct touch/play control). */
     var fly by mutableStateOf<StationFly.Transition?>(null)
         private set
+    /** True once the viewport has applied its initial target camera framing. */
+    var hasInitialFrame by mutableStateOf(false)
 
     /** Placed cars of [train] that represent known coaches, in platform track order. */
     val placedCoaches: List<StationTrain.Car>
@@ -113,9 +115,18 @@ internal class StationViewState(
             return train?.cars?.firstOrNull { it.index == idx && it.coach != null }
         }
 
-    private fun revealTrainFloor(t: StationTrain.Layout) {
+    private fun revealTrainFloor(t: StationTrain.Layout, forceOpen: Boolean = false) {
         val f = focusLevel
-        if (f != null && abs(f - t.level) > 0.01) focusLevel = null
+        // An explicit train/coach view also restores the floors underneath the
+        // train. A manual lock on the same floor would hide those connections.
+        if (forceOpen || (f != null && abs(f - t.level) > 0.01)) focusLevel = null
+        if (forceOpen) allFloors = false
+    }
+
+    /** Snaps immediately to [to] without an animated transition (used for initial first-frame placement). */
+    fun snapCamera(to: StationCamera) {
+        fly = null
+        camera = to.clamped()
     }
 
     /** Plans and starts a short smooth camera transition to [to] (or snaps immediately with [reduceMotion]). */
@@ -141,7 +152,7 @@ internal class StationViewState(
         pause()
         clearTap()
         if (pov) setFirstPerson(false)
-        revealTrainFloor(t)
+        revealTrainFloor(t, forceOpen = true)
         selectedCoach = null
         frameWhole = false
         frameOnTrain = true
@@ -155,7 +166,7 @@ internal class StationViewState(
         if (t.cars.none { it.index == index && it.coach != null }) { selectedCoach = index; return false }
         pause()
         if (pov) setFirstPerson(false)
-        revealTrainFloor(t)
+        revealTrainFloor(t, forceOpen = true)
         selectedCoach = index
         frameWhole = false
         frameOnTrain = true
@@ -166,7 +177,7 @@ internal class StationViewState(
     /** Selects (or clears when [index] is null) a coach, optionally framing it in 3D when [frame] is true. */
     fun selectCoach(index: Int?, frame: Boolean = true): Boolean {
         if (index == null) {
-            selectedCoach = null
+            clearCoach()
             return false
         }
         if (frame) return showCoach(index)
@@ -178,9 +189,14 @@ internal class StationViewState(
         return placed
     }
 
-    /** Clears the current coach selection. */
+    /** Clears the current coach selection and re-frames the active walk or boarding platform. */
     fun clearCoach() {
+        val hadCoach = selectedCoach != null
         selectedCoach = null
+        if (hadCoach) {
+            if (route != null) frameOnTrain = false
+            frameTick++
+        }
     }
 
     /**
@@ -199,10 +215,14 @@ internal class StationViewState(
         return selectCoach(targetCar.index, frame = frame)
     }
 
-    /** Frames the whole station (not the walk or the train). */
+    /** Frames the whole station across all floors (not the walk or the train). */
     fun showWholeStation() {
         pause()
+        clearTap()
         if (pov) setFirstPerson(false)
+        focusLevel = null
+        selectedCoach = null
+        step = null
         frameOnTrain = false
         frameWhole = true
         frameTick++
@@ -256,18 +276,26 @@ internal class StationViewState(
 
     /** Chooses the floor in focus ([level], snapped to a real floor), or all floors (null), as you picked it. */
     fun chooseFloor(level: Double?) {
-        focusLevel = level?.let { realFloor(it) }
-        allFloors = level == null
+        pause()
+        val snapped = level?.let { realFloor(it) }
+        if (snapped != null && pov) setFirstPerson(false)
+        focusLevel = snapped
+        allFloors = snapped == null
+        if (snapped != null) {
+            frameWhole = false
+            frameOnTrain = false
+        }
+        frameTick++
     }
 
     /**
      * Your train's floor while the view is about your train (it is framed, a coach is chosen, or the walk's last step
      * is at its platform) and no floor is chosen: the floors above it are lifted away so that nothing covers the
-     * coaches. Null otherwise, and once you asked for all floors.
+     * coaches. Null otherwise, and once you asked for all floors or the whole station.
      */
     val trainFloor: Double? by derivedStateOf {
         val t = train?.takeIf { it.cars.isNotEmpty() }
-        if (t == null || focusLevel != null || allFloors || pov) return@derivedStateOf null
+        if (t == null || focusLevel != null || allFloors || frameWhole || pov) return@derivedStateOf null
         val r = route
         val atTrain = (to as? StationPoint.Platform)?.let { StationTrain.samePlatform(it.ref, t.ref) } == true
         val lastStep = r != null && step == r.steps.size - 1 && atTrain
@@ -285,6 +313,7 @@ internal class StationViewState(
         val st = currentStep
         val tf = trainFloor
         when {
+            frameWhole -> Pair(-10000f, 10000f)
             f != null -> Pair(f.toFloat(), f.toFloat())
             tf != null -> Pair(-10000f, tf.toFloat())
             st != null && (st.kind != StationRouter.StepKind.ARRIVE || playing) ->
@@ -371,6 +400,8 @@ internal class StationViewState(
         pause()
         val r = route ?: return
         hereTracker.manual(nowMs)
+        focusLevel = null
+        allFloors = false
         frameOnTrain = false
         frameWhole = false
         if (pov) { povJump(i ?: 0); return }
@@ -390,6 +421,7 @@ internal class StationViewState(
         val r = route
         if (on == pov || (on && (r == null || r.same || loaded == null))) return
         pause()
+        cancelFly()
         pov = on
         rebuildClock()
         if (on) povJump(step ?: 0) else frameTick++
@@ -447,7 +479,9 @@ internal class StationViewState(
             } else if (selectedCoach == idx && frameOnTrain) {
                 selectedCoach = null
                 frameOnTrain = false
+                frameTick++
             } else {
+                revealTrainFloor(t!!, forceOpen = true)
                 selectedCoach = idx
                 frameWhole = false
                 frameOnTrain = true
@@ -461,7 +495,7 @@ internal class StationViewState(
         tappedAt = listOfNotNull(hit?.takeIf { refs.isNotEmpty() }, surface).minByOrNull { it.distance }
         if (refs.isEmpty() && tappedAt == null) {
             tapped = null
-            if (selectedCoach != null) { selectedCoach = null; return true }
+            if (selectedCoach != null) { clearCoach(); return true }
             return false
         }
         tapped = refs

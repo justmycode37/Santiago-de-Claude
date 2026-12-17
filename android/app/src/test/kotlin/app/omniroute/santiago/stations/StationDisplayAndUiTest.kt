@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.board.BoardingCoach
 import app.omniroute.santiago.board.BoardingCoaches
@@ -147,6 +150,17 @@ class StationDisplayAndUiTest {
         assertTrue(model.areas.any { it.level == 1.0 && it.ring.size >= 3 })
         assertEquals(listOf("−1 · Niveau inférieur", "0 · Niveau de la rue", "Niveau 1", "Niveau 2"),
             floorLabels.map { it.text })
+
+        val boarding = prepareDisplayLabels(
+            sceneLabels = sceneLabels,
+            trainLabels = listOf(SceneLabel("6", "coach-selected", 1.0, 4.0, 0.0, 0.0)),
+            floorLabels = floorLabels, model = model, route = null, from = null, to = StationPoint.Platform("1"),
+            focusLevel = null, allFloors = false, frameWhole = false, step = null,
+            playing = false, pov = false, language = "fr", boardingFloor = 0.0,
+        )
+        assertTrue(boarding.all { it.level == 0.0 && it.visualKind != "room" })
+        assertTrue(boarding.any { it.visualKind == "coach-selected" })
+        assertTrue(boarding.any { it.rawText == "1 / 2" })
 
         val active = prepareDisplayLabels(
             sceneLabels = sceneLabels,
@@ -414,5 +428,315 @@ class StationDisplayAndUiTest {
         ui.onNodeWithContentDescription("Close").performClick()
         ui.runOnIdle { assertEquals(null, state.selectedCoach) }
         ui.onNodeWithText("The way to Platform 1 · sector B").assertIsDisplayed()
+    }
+
+    @Test
+    fun allSixViewsFitDeterministicallyInsideUsableViewportAndTapPicksFramedCoach() {
+        val base = bernLikeModel()
+        val model = base.copy(
+            levels = listOf(
+                Station3D.Level(-2.0, -8.5, "RBS station"),
+                Station3D.Level(-1.0, -5.0, "Lower level"),
+                Station3D.Level(0.0, 0.0, "Street level"),
+                Station3D.Level(1.0, 6.5, "Level 1"),
+                Station3D.Level(2.0, 8.2, "Level 2"),
+                Station3D.Level(3.0, 17.0, "Level 3"),
+                Station3D.Level(4.0, 19.8, "Grosse Schanze"),
+                Station3D.Level(5.0, 21.6, "University terrace"),
+            ),
+            graph = base.graph.copy(
+                nodes = base.graph.nodes + listOf(
+                    XYL(-15.0, 210.0, 5.0),
+                    XYL(-60.0, 180.0, 5.0),
+                ),
+            ),
+        )
+        val solid = bernLikeSolid(model).copy(
+            slabs = bernLikeSolid(model).slabs + listOf(
+                StationSolid.Slab(-2.0, -8.5, listOf(listOf(XY(-12.0, 41.0), XY(93.0, 41.0), XY(93.0, 154.0), XY(-12.0, 154.0)))),
+            ),
+        )
+        val scene = StationScene(
+            MeshData.EMPTY,
+            MeshData.EMPTY,
+            FloatArray(0),
+            emptyList(),
+            emptyList(),
+            doubleArrayOf(-614.0, -8.5, -384.0, 286.0, 22.8, 339.0),
+        )
+
+        // Exact probe09-station.png portrait screen & chrome bounds (1080×2400: header y=0..540, sheet y=1317..2400, rail x=920..1080)
+        val size = IntSize(1080, 2400)
+        val w = size.width.toFloat()
+        val h = size.height.toFloat()
+        val portraitInsets = computeCameraViewportInsets(
+            viewportWidthPx = w,
+            viewportHeightPx = h,
+            topStartRect = Rect(26f, 136f, 905f, 540f),
+            topEndRect = Rect(930f, 136f, 1052f, 256f),
+            rightRailRect = Rect(920f, 300f, 1052f, 1290f),
+            bottomCardRect = Rect(0f, 1317f, 1080f, 2400f),
+            isHorizontal = false,
+            statusBarTopPx = 128f,
+            navBarBottomPx = 72f,
+        )
+        assertEquals(540.0 / 2400.0, portraitInsets.topShare, 1e-4)
+        assertEquals((2400.0 - 1317.0) / 2400.0, portraitInsets.bottomShare, 1e-4)
+
+        val state = StationViewState(
+            stationId = "bern",
+            scope = CoroutineScope(mainLooperDispatcher),
+            initialFrom = null,
+            initialTo = StationPoint.Platform("1", "8507000", "B"),
+            initialPrefs = StationRouter.Prefs(day = StationRouterTest.DAY),
+            firstPersonOffered = true,
+        )
+        state.key = "bern"
+        state.loaded = StationCatalog.Loaded(model, solid)
+        state.scene = scene
+        val coaches = (1..8).map { i ->
+            val sec = when { i <= 3 -> "A"; i <= 6 -> "B"; else -> "C" }
+            StationTrain.Coach(i, if (i <= 3) 1 else 2, listOf(sec), recommended = i >= 4)
+        }
+        state.train = requireNotNull(StationTrain.layout(model, "1", coaches, listOf("A", "B", "C")))
+
+        fun assertPointInUsableViewport(label: String, cam: StationCamera, wx: Double, wy: Double, wz: Double, ins: StationViewportInsets = portraitInsets) {
+            val p = requireNotNull(StationCamera.project(cam.viewProjection(w, h), wx.toFloat(), wy.toFloat(), wz.toFloat(), w, h))
+            val minX = (ins.leftShare * w).toFloat()
+            val maxX = ((1.0 - ins.rightShare) * w).toFloat()
+            val minY = (ins.topShare * h).toFloat()
+            val maxY = ((1.0 - ins.bottomShare) * h).toFloat()
+            assertTrue("$label projected outside usable X [$minX..$maxX]: ${p[0]}", p[0] in minX..maxX)
+            assertTrue("$label projected outside usable Y [$minY..$maxY]: ${p[1]}", p[1] in minY..maxY)
+        }
+
+        // 1. Opening boarding view (no route yet, boarding platform + sector B): train & platform sit inside y=540..1317
+        val openCam = framingFor(state, scene, model, size, portraitInsets)
+        state.snapCamera(openCam)
+        assertTrue("boarding open distance blew up: ${openCam.distance}", openCam.distance in 25.0..240.0)
+        assertEquals(0.0, state.trainFloor ?: -99.0, 1e-6)
+        val car5 = state.train!!.cars.first { it.coach?.number == 5 }
+        val mid5 = (car5.a + car5.b) * 0.5
+        assertPointInUsableViewport("boarding open coach 5", openCam, mid5.x, 2.0 * state.stretch, -mid5.y)
+
+        // Tapping the projected pixel of Coach 5 accurately selects Coach 5
+        val pCoach5 = requireNotNull(
+            StationCamera.project(openCam.viewProjection(w, h), mid5.x.toFloat(), (1.8 * state.stretch).toFloat(), (-mid5.y).toFloat(), w, h),
+        )
+        assertTrue(state.tap(pCoach5[0], pCoach5[1], w, h))
+        assertEquals(car5.index, state.selectedCoach)
+
+        // 2. Coach view (probe09-coach.png insets: header y=0..350, coach card y=1835..2400)
+        val coachInsets = computeCameraViewportInsets(
+            viewportWidthPx = w,
+            viewportHeightPx = h,
+            topStartRect = Rect(26f, 136f, 480f, 350f),
+            topEndRect = Rect(930f, 136f, 1052f, 256f),
+            rightRailRect = Rect(920f, 300f, 1052f, 1790f),
+            bottomCardRect = Rect(28f, 1835f, 1052f, 2360f),
+            isHorizontal = false,
+        )
+        val coachCam = framingFor(state, scene, model, size, coachInsets)
+        assertTrue(coachCam.distance < openCam.distance)
+        assertPointInUsableViewport("selected coach 5", coachCam, mid5.x, 2.0 * state.stretch, -mid5.y, coachInsets)
+        val flyToCoach = StationFly.plan(openCam, coachCam, reduceMotion = false)
+        assertTrue(flyToCoach.durationMs in StationFly.MIN_DURATION_MS..StationFly.MAX_DURATION_MS)
+
+        // 3. Explicit Show the train view
+        state.showTrain()
+        val trainCam = framingFor(state, scene, model, size, portraitInsets)
+        assertPointInUsableViewport("show train", trainCam, mid5.x, 2.0 * state.stretch, -mid5.y)
+
+        // 4. Route overview, active step, and First-person (POV) view + exit transition
+        state.setEnds(StationPoint.Platform("3", "0000001"), StationPoint.Platform("1", "0000001", "B"))
+        awaitRoute(state)
+        val route = requireNotNull(state.route)
+        val routeCam = framingFor(state, scene, model, size, portraitInsets)
+        val rMid = route.points[route.points.size / 2]
+        assertPointInUsableViewport("route overview mid", routeCam, rMid.x, model.z(rMid.level) * state.stretch, -rMid.y)
+
+        state.goToStep(0)
+        val stepCam = framingFor(state, scene, model, size, portraitInsets)
+        val s0 = route.points[route.steps[0].from]
+        assertPointInUsableViewport("step 0 start", stepCam, s0.x, model.z(s0.level) * state.stretch, -s0.y)
+
+        state.setFirstPerson(true)
+        assertTrue(state.pov)
+        val eye = requireNotNull(state.povEye())
+        val povCam = StationFirstPerson.camera(eye, state.povLook, StationFirstPerson.fovFor(w.toDouble() / h))
+        assertTrue(povCam.firstPerson)
+        state.camera = povCam
+        state.setFirstPerson(false)
+        assertFalse(state.pov)
+        val afterPovCam = framingFor(state, scene, model, size, portraitInsets)
+        assertPointInUsableViewport("after leaving first person", afterPovCam, s0.x, model.z(s0.level) * state.stretch, -s0.y)
+
+        // 5. Floor views: Level -2 (RBS slab) and Level +5 (graph-nodes-only floor)
+        state.chooseFloor(-2.0)
+        assertEquals(Pair(-2f, -2f), state.focus)
+        val rbsCam = framingFor(state, scene, model, size, portraitInsets)
+        assertPointInUsableViewport("floor -2 RBS center", rbsCam, 40.5, -8.5 * state.stretch, -97.5)
+
+        state.chooseFloor(5.0)
+        assertEquals(Pair(5f, 5f), state.focus)
+        val terraceCam = framingFor(state, scene, model, size, portraitInsets)
+        assertPointInUsableViewport("floor +5 terrace node", terraceCam, -37.5, 21.6 * state.stretch, -195.0)
+
+        // Stepping along route automatically clears manual floor lock
+        state.goToStep(0)
+        assertEquals(null, state.focusLevel)
+
+        // 6. Show all / Whole station view restores all floors and fits the complex inside usable viewport
+        state.showWholeStation()
+        assertTrue(state.frameWhole)
+        assertEquals(null, state.focusLevel)
+        assertEquals(null, state.selectedCoach)
+        assertEquals(Pair(-10000f, 10000f), state.focus)
+        val wholeCam = framingFor(state, scene, model, size, portraitInsets)
+        assertPointInUsableViewport("whole station hall", wholeCam, -5.0, 0.0, -5.0)
+    }
+
+    @Test
+    fun portraitBoardingOpenKeepsLowerRightButtonsReachableAboveSheetAndAutoScrollsActiveFloor() {
+        val base = bernLikeModel()
+        val model = base.copy(
+            levels = listOf(
+                Station3D.Level(-2.0, -8.5, "RBS station"),
+                Station3D.Level(-1.0, -5.0, "Lower level"),
+                Station3D.Level(0.0, 0.0, "Street level"),
+                Station3D.Level(1.0, 6.5, "Level 1"),
+                Station3D.Level(2.0, 8.2, "Level 2"),
+                Station3D.Level(3.0, 17.0, "Level 3"),
+                Station3D.Level(4.0, 19.8, "Grosse Schanze"),
+                Station3D.Level(5.0, 21.6, "University terrace"),
+            ),
+        )
+        val state = prepareLoadedState(
+            model = model,
+            from = null,
+            to = StationPoint.Platform("1", "8507000", "B"),
+        )
+        val boarding = BoardingCoaches(
+            stationUic = "8507000",
+            platformLabel = "1",
+            sectors = listOf("A", "B", "C"),
+            pickSectors = listOf("B"),
+            coaches = (1..8).map { i ->
+                val sec = when { i <= 3 -> "A"; i <= 6 -> "B"; else -> "C" }
+                BoardingCoach(i, if (i <= 3) 1 else 2, listOf(sec), recommended = i >= 4, wheelchair = i == 5, bike = false, closed = false)
+            },
+            unplaced = false,
+        )
+        state.train = requireNotNull(StationTrain.layout(model, "1", boarding.coaches.map { it.toTrainCoach() }, boarding.sectors))
+
+        host.get().setContent {
+            SantiagoTheme("en", dark = true) {
+                Box(Modifier.size(width = 412.dp, height = 892.dp)) {
+                    StationScreenLayout(
+                        state = state,
+                        palette = StationPalette.DARK,
+                        backdrop = Color(0xFF141518),
+                        reduceMotion = true,
+                        uic = "8507000",
+                        boarding = boarding,
+                        onBack = {},
+                        onOpenWeb = {},
+                        renderGlSurface = false,
+                    )
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        // Lowest right-hand camera buttons ("Show the whole station" and "Show the train") sit strictly above the sheet
+        val showTrainNode = ui.onNodeWithContentDescription("Show the train")
+        val showWholeNode = ui.onNodeWithContentDescription("Show the whole station")
+        showTrainNode.assertIsDisplayed()
+        showWholeNode.assertIsDisplayed()
+        val trainBtnBottom = showTrainNode.getUnclippedBoundsInRoot().bottom
+        val sheetGripTop = ui.onNodeWithContentDescription("Show more of the card").getUnclippedBoundsInRoot().top
+        assertTrue(
+            "lower right button ($trainBtnBottom) overlapped bottom sheet ($sheetGripTop)",
+            trainBtnBottom <= sheetGripTop,
+        )
+
+        // Active train floor 0 is auto-scrolled into view on 8-floor Bern rail (not stuck showing only +5..+2)
+        val floor0Node = ui.onNodeWithContentDescription("Level 0, Street level")
+        floor0Node.assertIsDisplayed().performClick()
+        ui.waitForIdle()
+        floor0Node.assertIsSelected()
+        ui.runOnIdle { assertEquals(0.0, state.focusLevel ?: -99.0, 1e-6) }
+
+        // Clicking lowest button "Show the train" is reachable and frames the train
+        showTrainNode.performClick()
+        ui.waitForIdle()
+        ui.runOnIdle {
+            assertTrue(state.frameOnTrain)
+            assertEquals(0.0, state.trainFloor ?: -99.0, 1e-6)
+        }
+    }
+
+    @Test
+    fun deskAndCompactLandscapeSizingDockSideSheetAndReserveOpenRightViewport() {
+        assertFalse(isHorizontalStationLayout(412f, 892f))
+        assertTrue("compact landscape phone must dock side sheet", isHorizontalStationLayout(560f, 330f))
+        assertTrue("desk / square tablet window must dock side sheet", isHorizontalStationLayout(760f, 800f))
+
+        // Desk window: side-docked card on left leaves wide unobstructed right pane for 3D camera
+        val deskInsets = computeCameraViewportInsets(
+            viewportWidthPx = 1024f,
+            viewportHeightPx = 800f,
+            topStartRect = Rect(10f, 10f, 340f, 86f),
+            topEndRect = Rect(968f, 10f, 1012f, 54f),
+            rightRailRect = Rect(956f, 64f, 1012f, 420f),
+            bottomCardRect = Rect(10f, 260f, 406f, 790f),
+            isHorizontal = true,
+        )
+        assertTrue("desk left share should reserve side sheet: ${deskInsets.leftShare}", deskInsets.leftShare in 0.38..0.42)
+        assertTrue("desk vertical span should remain open: ${deskInsets.bottomShare}", deskInsets.bottomShare < 0.05)
+
+        val model = bernLikeModel()
+        val state = prepareLoadedState(
+            model = model,
+            from = StationPoint.Platform("3", "0000001"),
+            to = StationPoint.Platform("1", "0000001", "B"),
+        )
+        val boarding = BoardingCoaches(
+            stationUic = "8507000",
+            platformLabel = "1",
+            sectors = listOf("A", "B", "C"),
+            pickSectors = listOf("B"),
+            coaches = listOf(
+                BoardingCoach(1, 1, listOf("A"), recommended = false, wheelchair = false, bike = false, closed = false),
+                BoardingCoach(2, 2, listOf("B"), recommended = true, wheelchair = false, bike = false, closed = false),
+            ),
+            unplaced = false,
+        )
+        state.train = requireNotNull(StationTrain.layout(model, "1", boarding.coaches.map { it.toTrainCoach() }, boarding.sectors))
+
+        // Render desk layout (760×800 dp) and verify side-docking + full right-control reachability
+        host.get().setContent {
+            SantiagoTheme("en", dark = false) {
+                Box(Modifier.size(width = 760.dp, height = 800.dp)) {
+                    StationScreenLayout(
+                        state = state,
+                        palette = StationPalette.LIGHT,
+                        backdrop = Color(0xFFF3F1EC),
+                        reduceMotion = true,
+                        uic = "8507000",
+                        boarding = boarding,
+                        onBack = {},
+                        onOpenWeb = {},
+                        renderGlSurface = false,
+                    )
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        val gripRight = ui.onNodeWithContentDescription("Show more of the card").getUnclippedBoundsInRoot().right
+        assertTrue("desk guidance sheet should side-dock (< 430dp), got $gripRight", gripRight <= 430.dp)
+        ui.onNodeWithContentDescription("Show the train").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertTrue(state.frameOnTrain) }
     }
 }

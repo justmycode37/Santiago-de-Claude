@@ -70,6 +70,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +84,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -402,16 +404,33 @@ internal fun StationTopHeader(
 internal fun StationFloorRail(
     state: StationViewState,
     floors: List<RailFloorItem>,
-    maxHeight: Dp,
+    maxHeight: Dp = Dp.Unspecified,
     modifier: Modifier = Modifier,
 ) {
     if (floors.isEmpty() || state.pov || state.playing) return
     val colors = santiagoColors
+    val density = LocalDensity.current
     val hasRoute = state.route != null
-    val wholeSelected = state.focusLevel == null && state.step == null && !state.frameOnTrain
+    val wholeSelected = state.focusLevel == null && state.step == null && !state.frameOnTrain && state.trainFloor == null
+    val scrollState = rememberScrollState()
+
+    val targetIndex = remember(floors) {
+        floors.indexOfFirst { it.isFocused }.takeIf { it >= 0 }
+            ?: floors.indexOfFirst { it.isActiveContext }.takeIf { it >= 0 }
+            ?: floors.indexOfFirst { it.usedByRoute }.takeIf { it >= 0 }
+            ?: floors.indexOfFirst { it.isHere }.takeIf { it >= 0 }
+            ?: floors.indexOfFirst { abs(it.level.id) < 0.05 }.takeIf { it >= 0 }
+            ?: 0
+    }
+    LaunchedEffect(targetIndex, floors.size, scrollState.maxValue) {
+        if (scrollState.maxValue <= 0) return@LaunchedEffect
+        val itemPitchPx = with(density) { 44.dp.toPx() }
+        val desired = ((targetIndex - 1).coerceAtLeast(0) * itemPitchPx).roundToInt().coerceIn(0, scrollState.maxValue)
+        scrollState.scrollTo(desired)
+    }
 
     Surface(
-        modifier = modifier.heightIn(max = maxHeight),
+        modifier = modifier.then(if (maxHeight != Dp.Unspecified) Modifier.heightIn(max = maxHeight) else Modifier),
         shape = RoundedCornerShape(16.dp),
         color = colors.barBg,
         contentColor = colors.barText,
@@ -420,21 +439,32 @@ internal fun StationFloorRail(
     ) {
         Column(
             modifier = Modifier
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             floors.forEach { item ->
-                val bg = if (item.isFocused) colors.barText else Color.Transparent
+                val bg = when {
+                    item.isFocused -> colors.barText
+                    item.isActiveContext -> colors.pressed
+                    else -> Color.Transparent
+                }
                 val fg = if (item.isFocused) colors.barBg else colors.barText
                 val youColor = colors.you
+                val pillShape = RoundedCornerShape(12.dp)
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(pillShape)
                         .background(bg)
-                        .then(if (item.isHere) Modifier.border(2.dp, youColor, RoundedCornerShape(12.dp)) else Modifier)
+                        .then(
+                            when {
+                                item.isHere -> Modifier.border(2.dp, youColor, pillShape)
+                                item.isActiveContext -> Modifier.border(1.dp, colors.barText.copy(alpha = 0.5f), pillShape)
+                                else -> Modifier
+                            },
+                        )
                         .drawBehind {
                             if (item.probability >= 0.05f) {
                                 val barH = 24.dp.toPx() * item.probability
@@ -444,7 +474,7 @@ internal fun StationFloorRail(
                                     size = Size(3.5.dp.toPx(), barH),
                                 )
                             }
-                            if (item.usedByRoute) {
+                            if (item.usedByRoute || item.isActiveContext) {
                                 drawCircle(
                                     color = RouteGold,
                                     radius = 3.5.dp.toPx(),
@@ -464,6 +494,7 @@ internal fun StationFloorRail(
                 ) {
                     Text(
                         text = item.tag,
+                        modifier = Modifier.clearAndSetSemantics {},
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = fg,
@@ -505,10 +536,13 @@ internal fun StationCameraControls(
     state: StationViewState,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
+    viewportAspect: Double = 1.0,
+    viewportInsets: StationViewportInsets = StationViewportInsets.NONE,
+    maxHeight: Dp = Dp.Unspecified,
 ) {
     val colors = santiagoColors
     Surface(
-        modifier = modifier,
+        modifier = modifier.then(if (maxHeight != Dp.Unspecified) Modifier.heightIn(max = maxHeight) else Modifier),
         shape = RoundedCornerShape(16.dp),
         color = colors.barBg,
         contentColor = colors.barText,
@@ -516,7 +550,9 @@ internal fun StationCameraControls(
         shadowElevation = 4.dp,
     ) {
         Column(
-            modifier = Modifier.padding(3.dp),
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -531,11 +567,19 @@ internal fun StationCameraControls(
                 }
             } else {
                 CameraControlSlot(Icons.Filled.Add, trStation("Zoom in")) {
-                    state.beginFly(state.camera.copy(distance = (state.fly?.to ?: state.camera).distance / 1.4), reduceMotion)
+                    val base = state.fly?.to ?: state.camera
+                    state.beginFly(
+                        base.zoomed(1.0 / 1.4, viewportAspect, viewportInsets.centerNdcX, viewportInsets.centerNdcY),
+                        reduceMotion,
+                    )
                 }
                 HorizontalDivider(Modifier.width(28.dp), color = colors.hair)
                 CameraControlSlot(Icons.Filled.Remove, trStation("Zoom out")) {
-                    state.beginFly(state.camera.copy(distance = (state.fly?.to ?: state.camera).distance * 1.4), reduceMotion)
+                    val base = state.fly?.to ?: state.camera
+                    state.beginFly(
+                        base.zoomed(1.4, viewportAspect, viewportInsets.centerNdcX, viewportInsets.centerNdcY),
+                        reduceMotion,
+                    )
                 }
                 HorizontalDivider(Modifier.width(28.dp), color = colors.hair)
                 CameraControlSlot(Icons.Filled.Apartment, trStation("Show the whole station"), active = state.frameWhole) {
@@ -1310,8 +1354,20 @@ private fun OptionsAndSignRow(
     }
 
     if (showExtendedControls && model != null && model.levels.isNotEmpty()) {
+        val sortedLevels = remember(model.levels) { model.levels.sortedByDescending { it.id } }
+        val floorChipScroll = rememberScrollState()
+        val density = LocalDensity.current
+        val activeLv = state.focusLevel ?: state.trainFloor ?: state.currentStep?.level
+        val targetChipIdx = remember(sortedLevels, activeLv) {
+            if (activeLv == null) 0 else (sortedLevels.indexOfFirst { abs(it.id - activeLv) < 0.05 } + 1).coerceAtLeast(0)
+        }
+        LaunchedEffect(targetChipIdx, floorChipScroll.maxValue) {
+            if (floorChipScroll.maxValue <= 0 || targetChipIdx <= 0) return@LaunchedEffect
+            val approxChipPx = with(density) { 128.dp.toPx() }
+            floorChipScroll.scrollTo(((targetChipIdx - 1) * approxChipPx).roundToInt().coerceIn(0, floorChipScroll.maxValue))
+        }
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(floorChipScroll),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             StationOptionChip(
@@ -1319,7 +1375,7 @@ private fun OptionsAndSignRow(
                 selected = state.focusLevel == null && state.trainFloor == null,
                 onClick = { state.chooseFloor(null) },
             )
-            model.levels.asReversed().forEach { lv ->
+            sortedLevels.forEach { lv ->
                 val isSel = state.focusLevel != null && abs((state.focusLevel ?: 0.0) - lv.id) < 0.05
                 StationOptionChip(
                     label = formatFloorChipLabel(lv, language, levelWord),
