@@ -16,24 +16,32 @@ const BUDGET_PER_CALL: f64 = 1.0;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-pub(crate) struct Graph {
-    id: u64,
-    st: Vec<Node>,
-    off: Vec<u32>,
-    from: Vec<Node>,
-    w: Vec<Secs>,
+#[derive(Clone)]
+struct Csr<W> { off: Vec<u32>, from: Vec<Node>, w: Vec<W> }
+
+impl<W: Copy> Csr<W> {
+    fn build(n: usize, edges: &[(Node, Node, W)]) -> Self {
+        let mut off = vec![0u32; n + 1];
+        for &(v, _, _) in edges { off[v as usize + 1] += 1; }
+        for i in 0..n { off[i + 1] += off[i]; }
+        Csr { off, from: edges.iter().map(|e| e.1).collect(), w: edges.iter().map(|e| e.2).collect() }
+    }
+
+    #[inline(always)]
+    fn for_each(&self, v: Node, mut f: impl FnMut(Node, W)) {
+        let vi = v as usize;
+        for e in self.off[vi] as usize..self.off[vi + 1] as usize { f(self.from[e], self.w[e]); }
+    }
 }
 
-fn csr<W: Copy>(n: usize, edges: &[(Node, Node, W)]) -> (Vec<u32>, Vec<Node>, Vec<W>) {
-    let mut off = vec![0u32; n + 1];
-    for &(v, _, _) in edges {
-        off[v as usize + 1] += 1;
+impl Csr<Secs> {
+    fn weight(&self, u: Node, v: Node) -> Secs {
+        let r = self.off[v as usize] as usize..self.off[v as usize + 1] as usize;
+        self.from[r.clone()].binary_search(&u).map_or(INF, |i| self.w[r.start + i])
     }
-    for i in 0..n {
-        off[i + 1] += off[i];
-    }
-    (off, edges.iter().map(|e| e.1).collect(), edges.iter().map(|e| e.2).collect())
 }
+
+pub(crate) struct Graph { id: u64, st: Vec<Node>, csr: Csr<Secs> }
 
 impl Graph {
     pub(crate) fn new(tt: &Timetable) -> Graph {
@@ -47,9 +55,7 @@ impl Graph {
                 let mut w = vec![INF; n.saturating_sub(1)];
                 for t in 0..pat.n_trips {
                     let row = tt.trip_times(pat.trips_off + t).rel;
-                    for i in 0..n.saturating_sub(1) {
-                        w[i] = w[i].min((row[2 * i + 2] - row[2 * i].max(row[2 * i + 1])).max(0));
-                    }
+                    for i in 0..n.saturating_sub(1) { w[i] = w[i].min((row[2 * i + 2] - row[2 * i].max(row[2 * i + 1])).max(0)); }
                 }
                 let st = &st;
                 (0..n.saturating_sub(1))
@@ -59,52 +65,25 @@ impl Graph {
             .collect();
         for c in &tt.continuations {
             let (pa, pb) = (&tt.patterns[tt.trips[c.from as usize].pattern as usize], &tt.patterns[tt.trips[c.to as usize].pattern as usize]);
-            if pa.n_stops == 0 || pb.n_stops < 2 {
-                continue;
-            }
+            if pa.n_stops == 0 || pb.n_stops < 2 { continue; }
             let u = st[tt.pattern_stops[pa.stops_off as usize + pa.n_stops as usize - 1] as usize];
             let v = st[tt.pattern_stops[pb.stops_off as usize] as usize];
-            if u != v {
-                edges.push((v, u, 0));
-            }
+            if u != v { edges.push((v, u, 0)); }
         }
         edges.par_sort_unstable();
         edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
-        let (off, from, w) = csr(tt.stations.len(), &edges);
-        Graph { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), st, off, from, w }
+        Graph { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), st, csr: Csr::build(tt.stations.len(), &edges) }
     }
 
-    fn nodes(&self) -> usize {
-        self.off.len() - 1
-    }
-
+    fn nodes(&self) -> usize { self.csr.off.len() - 1 }
     pub(crate) fn prepare(&self, fp: &Footpaths) {
-        if fp.off.len() == self.st.len() + 1 {
-            Walks::get(self, fp);
-        }
+        if fp.off.len() == self.st.len() + 1 { Walks::get(self, fp); }
     }
-
-    pub(crate) fn heap_bytes(&self) -> usize {
-        4 * (self.st.len() + self.off.len() + self.from.len() + self.w.len())
-    }
-
-    fn weight(&self, u: Node, v: Node) -> Secs {
-        let r = self.off[v as usize] as usize..self.off[v as usize + 1] as usize;
-        match self.from[r.clone()].binary_search(&u) {
-            Ok(i) => self.w[r.start + i],
-            Err(_) => INF,
-        }
-    }
+    pub(crate) fn heap_bytes(&self) -> usize { 4 * (self.st.len() + self.csr.off.len() + self.csr.from.len() + self.csr.w.len()) }
 }
 
 #[derive(Clone)]
-struct Walks {
-    id: u64,
-    shape: (usize, usize),
-    off: Vec<u32>,
-    from: Vec<Node>,
-    w: Vec<(u16, u16)>,
-}
+struct Walks { id: u64, shape: (usize, usize), csr: Csr<(u16, u16)> }
 
 impl Walks {
     fn new(g: &Graph, fp: &Footpaths) -> Walks {
@@ -113,40 +92,30 @@ impl Walks {
         for s in 0..fp.off.len().saturating_sub(1).min(n_stops) {
             for e in fp.row(s as StopIdx) {
                 let t = e.to as usize;
-                if t < n_stops && g.st[s] != g.st[t] {
-                    edges.push((g.st[t], g.st[s], (e.var_m, e.fix_s)));
-                }
+                if t < n_stops && g.st[s] != g.st[t] { edges.push((g.st[t], g.st[s], (e.var_m, e.fix_s))); }
             }
         }
         // Serial sort inside OnceLock init avoids rayon work-stealing deadlock.
         edges.sort_unstable();
         edges.dedup_by(|b, a| {
             let same = a.0 == b.0 && a.1 == b.1;
-            if same {
-                a.2 = (a.2 .0.min(b.2 .0), a.2 .1.min(b.2 .1));
-            }
+            if same { a.2 = (a.2 .0.min(b.2 .0), a.2 .1.min(b.2 .1)); }
             same
         });
-        let (off, from, w) = csr(g.nodes(), &edges);
-        Walks { id: g.id, shape: (fp.edges.len(), fp.off.len()), off, from, w }
+        Walks { id: g.id, shape: (fp.edges.len(), fp.off.len()), csr: Csr::build(g.nodes(), &edges) }
     }
 
     fn get<'f>(g: &Graph, fp: &'f Footpaths) -> Cow<'f, Walks> {
-        let fresh = |w: &Walks| w.id == g.id && w.shape == (fp.edges.len(), fp.off.len());
+        let shape = (fp.edges.len(), fp.off.len());
         match fp.derived.get_or_init(|| Box::new(Walks::new(g, fp))).downcast_ref::<Walks>() {
-            Some(w) if fresh(w) => Cow::Borrowed(w),
+            Some(w) if w.id == g.id && w.shape == shape => Cow::Borrowed(w),
             _ => Cow::Owned(Walks::new(g, fp)),
         }
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct LiveFold {
-    id: u64,
-    off: Vec<u32>,
-    from: Vec<Node>,
-    w: Vec<Secs>,
-}
+pub(crate) struct LiveFold { id: u64, csr: Csr<Secs> }
 
 impl LiveFold {
     fn new(tt: &Timetable, g: &Graph, live: &dyn LiveView) -> Option<LiveFold> {
@@ -154,32 +123,24 @@ impl LiveFold {
         let listed = live.for_each_trip(&mut |_, t: TripIdx, l| {
             let Some(trip) = tt.trips.get(t as usize) else { return };
             let pat = &tt.patterns[trip.pattern as usize];
-            let n = pat.n_stops as usize;
-            let row = tt.trip_times(t).rel;
+            let (n, row) = (pat.n_stops as usize, tt.trip_times(t).rel);
             let stops = &tt.pattern_stops[pat.stops_off as usize..][..n];
             let mut prev: Option<usize> = None;
             for i in 0..n {
-                if l.is_stop_skipped(i) {
-                    continue;
-                }
+                if l.is_stop_skipped(i) { continue; }
                 if let Some(p) = prev {
                     let at = (row[2 * p] + l.arr_delay_at(p)).max(row[2 * p + 1] + l.dep_delay_at(p));
                     let h = (row[2 * i] + l.arr_delay_at(i) - at).max(0);
                     let (a, b) = (g.st[stops[p] as usize], g.st[stops[i] as usize]);
-                    if a != b && h < g.weight(a, b) {
-                        edges.push((b, a, h));
-                    }
+                    if a != b && h < g.csr.weight(a, b) { edges.push((b, a, h)); }
                 }
                 prev = Some(i);
             }
         });
-        if !listed {
-            return None;
-        }
+        if !listed { return None; }
         edges.sort_unstable();
         edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
-        let (off, from, w) = csr(g.nodes(), &edges);
-        Some(LiveFold { id: g.id, off, from, w })
+        Some(LiveFold { id: g.id, csr: Csr::build(g.nodes(), &edges) })
     }
 
     fn get<'l>(tt: &Timetable, g: &Graph, lv: &'l dyn LiveView) -> Option<Cow<'l, LiveFold>> {
@@ -194,29 +155,19 @@ impl LiveFold {
     }
 }
 
-struct Radix {
-    last: u32,
-    len: usize,
-    b: [Vec<(u32, Node)>; 33],
-}
+struct Radix { last: u32, len: usize, b: [Vec<(u32, Node)>; 33] }
 
 impl Default for Radix {
-    fn default() -> Self {
-        Radix { last: 0, len: 0, b: std::array::from_fn(|_| Vec::new()) }
-    }
+    fn default() -> Self { Radix { last: 0, len: 0, b: std::array::from_fn(|_| Vec::new()) } }
 }
 
 impl Radix {
     fn clear(&mut self) {
         (self.last, self.len) = (0, 0);
-        for b in &mut self.b {
-            b.clear();
-        }
+        for b in &mut self.b { b.clear(); }
     }
     #[inline]
-    fn bucket(&self, k: u32) -> usize {
-        32 - (k ^ self.last).leading_zeros() as usize
-    }
+    fn bucket(&self, k: u32) -> usize { 32 - (k ^ self.last).leading_zeros() as usize }
     #[inline]
     fn push(&mut self, k: u32, v: Node) {
         debug_assert!(k >= self.last);
@@ -225,9 +176,7 @@ impl Radix {
         self.len += 1;
     }
     fn peek(&mut self) -> Option<u32> {
-        if self.len == 0 {
-            return None;
-        }
+        if self.len == 0 { return None; }
         if self.b[0].is_empty() {
             let i = (1..33).find(|&i| !self.b[i].is_empty()).unwrap();
             let mut items = std::mem::take(&mut self.b[i]);
@@ -259,60 +208,43 @@ struct Work {
 impl Work {
     fn start(&mut self, n_nodes: usize, anchor: usize) -> u32 {
         let reset = self.dist.ensure(n_nodes, anchor, (INF, 0));
-        self.dist.trim();
         if reset || self.stamp >= u32::MAX - 2 {
             self.dist.fill((INF, 0));
             self.stamp = 2;
         } else {
             self.stamp += 2;
         }
-        self.heap.clear();
-        self.kept.set(self.heap_bytes());
+        self.finish();
         self.stamp
     }
     fn finish(&mut self) {
         self.dist.trim();
         self.heap.clear();
-        self.kept.set(self.heap_bytes());
-    }
-    fn heap_bytes(&self) -> usize {
-        self.dist.heap_bytes() + self.heap.b.iter().map(|v| v.capacity() * std::mem::size_of::<(u32, Node)>()).sum::<usize>()
+        let bytes = self.dist.heap_bytes() + self.heap.b.iter().map(|v| v.capacity() * std::mem::size_of::<(u32, Node)>()).sum::<usize>();
+        self.kept.set(bytes);
     }
 }
 
 static WORK: kante_core::pool::Pool<Work> = kante_core::pool::Pool::new(Work::default);
 
-#[derive(PartialEq, Eq)]
-enum State {
-    Off,
-    Idle,
-    Running,
-}
-
 pub(crate) struct TargetBounds<'a> {
-    state: State,
-    rt: &'a Router,
-    q: &'a Query<'a>,
-    live: Option<&'a dyn LiveView>,
-    fp: Option<&'a Footpaths>,
-    walks: Option<Cow<'a, Walks>>,
-    fold: Option<Cow<'a, LiveFold>>,
-    speed: f32,
-    budget: f64,
-    w: Option<Box<Work>>,
+    enabled: bool, rt: &'a Router, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>,
+    walks: Option<Cow<'a, Walks>>, fold: Option<Cow<'a, LiveFold>>, speed: f32, budget: f64, w: Option<Box<Work>>,
 }
 
 impl<'a> TargetBounds<'a> {
     pub(crate) fn new(rt: &'a Router, q: &'a Query<'a>, live: Option<&'a dyn LiveView>, fp: Option<&'a Footpaths>, speed: f32) -> Self {
-        let state = if rt.target_bounds.load(Ordering::Relaxed) { State::Idle } else { State::Off };
-        TargetBounds { state, rt, q, live, fp, walks: None, fold: None, speed, budget: BUDGET_BASE, w: None }
+        TargetBounds {
+            enabled: rt.target_bounds.load(Ordering::Relaxed),
+            rt, q, live, fp, walks: None, fold: None, speed, budget: BUDGET_BASE, w: None,
+        }
     }
 
     fn start(&mut self) {
         let g = &self.rt.lb_graph;
         if let Some(lv) = self.live {
             let Some(fold) = LiveFold::get(&self.rt.tt, g, lv) else {
-                self.state = State::Off;
+                self.enabled = false;
                 return;
             };
             self.fold = Some(fold);
@@ -332,34 +264,25 @@ impl<'a> TargetBounds<'a> {
             }
         }
         self.w = Some(w);
-        self.state = State::Running;
     }
 
     #[inline]
     pub(crate) fn prune(&mut self, s: StopIdx, t: Secs, best: Secs) -> bool {
-        if self.state == State::Off {
-            return false;
-        }
+        if !self.enabled { return false; }
         self.budget += BUDGET_PER_CALL;
         best != INF && self.prune_slow(s, t, best)
     }
 
     #[allow(clippy::needless_bool)]
     fn prune_slow(&mut self, s: StopIdx, t: Secs, best: Secs) -> bool {
-        if self.state == State::Idle {
+        if self.w.is_none() {
             self.start();
-            if self.state == State::Off {
-                return false;
-            }
+            if !self.enabled { return false; }
         }
-        if best as i64 - t as i64 >= INF as i64 {
-            return false;
-        }
+        if best as i64 - t as i64 >= INF as i64 { return false; }
         let need = best - t;
         let Some(&v) = self.rt.lb_graph.st.get(s as usize) else { return false };
-        if self.lb(v, need) < need {
-            return false;
-        }
+        if self.lb(v, need) < need { return false; }
         #[cfg(feature = "stats")]
         crate::plan::stats::add(19, 1);
         #[cfg(test)]
@@ -371,15 +294,9 @@ impl<'a> TargetBounds<'a> {
         {
             let w = self.w.as_deref().unwrap();
             let cur_v = w.dist.get(v);
-            if cur_v.1 == w.stamp + 1 {
-                return cur_v.0;
-            }
-            if w.heap.len == 0 {
-                return INF;
-            }
-            if w.heap.last as Secs >= need {
-                return w.heap.last as Secs;
-            }
+            if cur_v.1 == w.stamp + 1 { return cur_v.0; }
+            if w.heap.len == 0 { return INF; }
+            if w.heap.last as Secs >= need { return w.heap.last as Secs; }
         }
         let (rt, walks, fold, speed, max_walk) = (self.rt, self.walks.as_deref(), self.fold.as_deref(), self.speed, self.q.max_walk);
         let w = self.w.as_deref_mut().unwrap();
@@ -389,34 +306,36 @@ impl<'a> TargetBounds<'a> {
         let r = loop {
             let Some(k) = w.heap.peek() else { break INF };
             let k = k as Secs;
-            if k >= need || self.budget < 0.0 {
-                break k;
-            }
+            if k >= need || self.budget < 0.0 { break k; }
             self.budget -= 1.0;
             let x = w.heap.pop().unwrap().1;
             {
                 let ex = w.dist.get_mut(x, (INF, 0));
-                if ex.1 == done_st || ex.0 != k {
-                    continue;
-                }
+                if ex.1 == done_st || ex.0 != k { continue; }
                 ex.1 = done_st;
             }
             #[cfg(feature = "stats")]
             crate::plan::stats::add(20, 1);
-            for_each_in(rt, fold, walks, speed, max_walk, x, |u, c| {
+            let mut relax = |u: Node, c: Secs| {
                 let nd = k.saturating_add(c);
-                if nd == INF {
-                    return;
-                }
+                if nd == INF { return; }
                 let e = w.dist.get_mut(u, (INF, 0));
                 if e.1 < st || (e.1 == st && nd < e.0) {
                     *e = (nd, st);
                     w.heap.push(nd as u32, u);
                 }
-            });
-            if x == v {
-                break k;
+            };
+            rt.lb_graph.csr.for_each(x, &mut relax);
+            if let Some(l) = fold { l.csr.for_each(x, &mut relax); }
+            if let Some(wk) = walks {
+                wk.csr.for_each(x, |u, (var, fix)| {
+                    if fix as Secs <= max_walk {
+                        let c = crate::plan::ceil_walk_secs(var, fix, speed);
+                        if c <= max_walk { relax(u, c); }
+                    }
+                });
             }
+            if x == v { break k; }
         };
         #[cfg(feature = "stats")]
         crate::plan::stats::add(21, t0.elapsed().as_nanos() as u64);
@@ -429,30 +348,6 @@ impl Drop for TargetBounds<'_> {
         if let Some(mut w) = self.w.take() {
             w.finish();
             WORK.give(w);
-        }
-    }
-}
-
-#[inline]
-fn for_each_in(rt: &Router, fold: Option<&LiveFold>, walks: Option<&Walks>, speed: f32, max_walk: Secs, v: Node, mut f: impl FnMut(Node, Secs)) {
-    let (g, vi) = (&rt.lb_graph, v as usize);
-    for e in g.off[vi] as usize..g.off[vi + 1] as usize {
-        f(g.from[e], g.w[e]);
-    }
-    if let Some(l) = fold {
-        for e in l.off[vi] as usize..l.off[vi + 1] as usize {
-            f(l.from[e], l.w[e]);
-        }
-    }
-    if let Some(wk) = walks {
-        for e in wk.off[vi] as usize..wk.off[vi + 1] as usize {
-            let (var, fix) = wk.w[e];
-            if fix as Secs <= max_walk {
-                let w = crate::plan::ceil_walk_secs(var, fix, speed);
-                if w <= max_walk {
-                    f(wk.from[e], w);
-                }
-            }
         }
     }
 }

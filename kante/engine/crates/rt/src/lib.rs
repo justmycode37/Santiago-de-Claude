@@ -5,23 +5,12 @@
 //! use kante_rt::{FeedKind, Fetcher, LiveSnapshotBuilder, Matcher, Poller};
 //! use std::sync::{atomic::AtomicBool, Arc, RwLock};
 //! # fn timetable() -> Arc<kante_core::Timetable> { unimplemented!() }
-//! let tt = timetable();
-//! let matcher = Matcher::new(&tt);
-//! let live: Arc<RwLock<Arc<kante_rt::LiveSnapshot>>> = Default::default();
-//! let stop = AtomicBool::new(false);
-//! let key = std::env::var("KANTE_OTD_KEY").unwrap_or_default();
-//! Poller::new(FeedKind::SiriEt).run(
-//!     &Fetcher::new(),
-//!     &key,
-//!     &stop,
-//!     |bytes| {
-//!         let mut b = LiveSnapshotBuilder::with_capacity(8192);
-//!         if b.add_siri_et(&tt, &matcher, &bytes[..]).is_ok() {
-//!             *live.write().unwrap() = Arc::new(b.build());
-//!         }
-//!     },
-//!     |err| eprintln!("siri-et: {err}"),
-//! );
+//! let (tt, live, stop) = (timetable(), Arc::new(RwLock::new(Arc::new(kante_rt::LiveSnapshot::default()))), AtomicBool::new(false));
+//! let (matcher, key) = (Matcher::new(&tt), std::env::var("KANTE_OTD_KEY").unwrap_or_default());
+//! Poller::new(FeedKind::SiriEt).run(&Fetcher::new(), &key, &stop, |bytes| {
+//!     let mut b = LiveSnapshotBuilder::with_capacity(8192);
+//!     if b.add_siri_et(&tt, &matcher, &bytes[..]).is_ok() { *live.write().unwrap() = Arc::new(b.build()); }
+//! }, |err| eprintln!("siri-et: {err}"));
 //! ```
 
 mod feeds;
@@ -39,77 +28,32 @@ pub use snapshot::{LiveSnapshot, LiveSnapshotBuilder, MatchCounts, Merge, LATE_T
 pub mod model {
     #[derive(Clone, Debug, Default, PartialEq)]
     pub struct RtJourney {
-        pub journey_ref: String,
-        pub operating_day: String,
-        pub line_ref: String,
-        pub operator_ref: String,
-        pub line_name: String,
-        pub destination: String,
-        pub cancelled: bool,
-        pub extra: bool,
-        pub monitored: bool,
-        pub calls: Vec<RtCall>,
-        pub trip_id: String,
-        pub start_time: String,
-        pub mode: String,
-        pub train_number: String,
-        pub origin: String,
-        pub recorded_at: i64,
-        pub recorded_at_own: bool,
-        pub prediction_inaccurate: bool,
-        pub in_congestion: bool,
+        pub journey_ref: String, pub operating_day: String, pub line_ref: String, pub operator_ref: String,
+        pub line_name: String, pub destination: String, pub cancelled: bool, pub extra: bool, pub monitored: bool,
+        pub calls: Vec<RtCall>, pub trip_id: String, pub start_time: String, pub mode: String,
+        pub train_number: String, pub origin: String, pub recorded_at: i64, pub recorded_at_own: bool,
+        pub prediction_inaccurate: bool, pub in_congestion: bool,
     }
 
     #[derive(Clone, Debug, Default, PartialEq)]
     pub struct RtCall {
-        pub stop_ref: String,
-        pub order: u16,
-        pub aimed_arr: Option<i64>,
-        pub expected_arr: Option<i64>,
-        pub actual_arr: Option<i64>,
-        pub aimed_dep: Option<i64>,
-        pub expected_dep: Option<i64>,
-        pub actual_dep: Option<i64>,
-        pub planned_platform: String,
-        pub platform: String,
-        pub cancelled: bool,
-        pub extra_call: bool,
-        pub arr_platform: String,
-        pub quay_ref: String,
-        pub stop_name: String,
-        pub arr_delay: Option<i32>,
-        pub dep_delay: Option<i32>,
-        pub recorded: bool,
-        pub no_data: bool,
+        pub stop_ref: String, pub order: u16,
+        pub aimed_arr: Option<i64>, pub expected_arr: Option<i64>, pub actual_arr: Option<i64>,
+        pub aimed_dep: Option<i64>, pub expected_dep: Option<i64>, pub actual_dep: Option<i64>,
+        pub planned_platform: String, pub platform: String, pub cancelled: bool, pub extra_call: bool,
+        pub arr_platform: String, pub quay_ref: String, pub stop_name: String,
+        pub arr_delay: Option<i32>, pub dep_delay: Option<i32>, pub recorded: bool, pub no_data: bool,
     }
 
     #[derive(Clone, Debug, Default, PartialEq)]
-    pub struct FeedMeta {
-        pub timestamp: i64,
-        pub journeys: usize,
-        pub source: &'static str,
-        pub feed_version: String,
-    }
+    pub struct FeedMeta { pub timestamp: i64, pub journeys: usize, pub source: &'static str, pub feed_version: String }
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub enum FeedKind {
-        SiriEt,
-        GtfsRt,
-    }
+    pub enum FeedKind { SiriEt, GtfsRt }
 
     impl FeedKind {
-        pub fn as_str(self) -> &'static str {
-            match self {
-                FeedKind::SiriEt => "siri-et",
-                FeedKind::GtfsRt => "gtfs-rt",
-            }
-        }
-        pub fn path(self) -> &'static str {
-            match self {
-                FeedKind::SiriEt => "/la/siri-et",
-                FeedKind::GtfsRt => "/la/gtfs-rt",
-            }
-        }
+        pub fn as_str(self) -> &'static str { match self { Self::SiriEt => "siri-et", Self::GtfsRt => "gtfs-rt" } }
+        pub fn path(self) -> &'static str { match self { Self::SiriEt => "/la/siri-et", Self::GtfsRt => "/la/gtfs-rt" } }
     }
 }
 
@@ -129,13 +73,8 @@ pub mod fetch {
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum FetchError {
-        MissingKey,
-        InvalidKey,
-        Unauthorized,
-        Forbidden,
-        RateLimited { retry_after: Option<Duration> },
-        Status(u16),
-        Transport(String),
+        MissingKey, InvalidKey, Unauthorized, Forbidden,
+        RateLimited { retry_after: Option<Duration> }, Status(u16), Transport(String),
     }
 
     impl fmt::Display for FetchError {
@@ -154,20 +93,12 @@ pub mod fetch {
     }
 
     impl std::error::Error for FetchError {}
-
     impl FetchError {
-        pub fn is_auth(&self) -> bool {
-            matches!(self, Self::MissingKey | Self::InvalidKey | Self::Unauthorized | Self::Forbidden)
-        }
+        pub fn is_auth(&self) -> bool { matches!(self, Self::MissingKey | Self::InvalidKey | Self::Unauthorized | Self::Forbidden) }
     }
 
     #[derive(Clone)]
-    pub struct Fetcher {
-        agent: ureq::Agent,
-        base_url: String,
-        max_body: u64,
-    }
-
+    pub struct Fetcher { agent: ureq::Agent, base_url: String, max_body: u64 }
     impl Default for Fetcher {
         fn default() -> Self { Self::new() }
     }
@@ -191,17 +122,12 @@ pub mod fetch {
 
         fn request(&self, kind: FeedKind, api_key: &str) -> Result<ureq::Body, FetchError> {
             let key = api_key.trim();
-            if key.is_empty() {
-                return Err(FetchError::MissingKey);
-            }
-            if !key.bytes().all(|b| (0x21..0x7f).contains(&b)) {
-                return Err(FetchError::InvalidKey);
-            }
-            let resp = self
-                .agent
-                .get(self.url(kind))
+            if key.is_empty() { return Err(FetchError::MissingKey); }
+            if !key.bytes().all(|b| (0x21..0x7f).contains(&b)) { return Err(FetchError::InvalidKey); }
+            let accept = match kind { FeedKind::SiriEt => "application/xml", FeedKind::GtfsRt => "application/octet-stream" };
+            let resp = self.agent.get(self.url(kind))
                 .header("Authorization", format!("Bearer {key}"))
-                .header("Accept", match kind { FeedKind::SiriEt => "application/xml", FeedKind::GtfsRt => "application/octet-stream" })
+                .header("Accept", accept)
                 .call()
                 .map_err(|e| FetchError::Transport(e.to_string()))?;
             match resp.status().as_u16() {
@@ -209,7 +135,8 @@ pub mod fetch {
                 401 => Err(FetchError::Unauthorized),
                 403 => Err(FetchError::Forbidden),
                 429 => {
-                    let retry_after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()).map(Duration::from_secs);
+                    let retry_after = resp.headers().get("retry-after")
+                        .and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()).map(Duration::from_secs);
                     Err(FetchError::RateLimited { retry_after })
                 }
                 code => Err(FetchError::Status(code)),
@@ -232,25 +159,16 @@ pub mod fetch {
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct PollPolicy {
-        pub interval: Duration,
-        pub min_interval: Duration,
-        pub max_per_day: u32,
-        pub max_backoff: Duration,
-        pub max_transient_backoff: Duration,
+        pub interval: Duration, pub min_interval: Duration, pub max_per_day: u32,
+        pub max_backoff: Duration, pub max_transient_backoff: Duration,
     }
 
     impl PollPolicy {
         pub fn for_kind(kind: FeedKind) -> Self {
-            let (interval, max_per_day) = match kind {
-                FeedKind::SiriEt => (60, 3000),
-                FeedKind::GtfsRt => (32, 2800),
-            };
+            let (interval, max_per_day) = match kind { FeedKind::SiriEt => (60, 3000), FeedKind::GtfsRt => (32, 2800) };
             PollPolicy {
-                interval: Duration::from_secs(interval),
-                min_interval: Duration::from_secs(30),
-                max_per_day,
-                max_backoff: Duration::from_secs(900),
-                max_transient_backoff: Duration::from_secs(120),
+                interval: Duration::from_secs(interval), min_interval: Duration::from_secs(30), max_per_day,
+                max_backoff: Duration::from_secs(900), max_transient_backoff: Duration::from_secs(120),
             }
         }
     }
@@ -260,17 +178,12 @@ pub mod fetch {
     /// ```no_run
     /// # use kante_rt::{FeedKind, Fetcher, Poller};
     /// # let stop = std::sync::atomic::AtomicBool::new(false);
-    /// let mut poller = Poller::new(FeedKind::SiriEt);
-    /// poller.run(&Fetcher::new(), "key", &stop, |bytes| { /* parse, match, swap snapshot */ }, |err| eprintln!("{err}"));
+    /// Poller::new(FeedKind::SiriEt).run(&Fetcher::new(), "key", &stop, |_bytes| {}, |err| eprintln!("{err}"));
     /// ```
     #[derive(Debug)]
     pub struct Poller {
-        kind: FeedKind,
-        policy: PollPolicy,
-        sent: VecDeque<Instant>,
-        next_at: Option<Instant>,
-        failures: u32,
-        last_error: Option<FetchError>,
+        kind: FeedKind, policy: PollPolicy, sent: VecDeque<Instant>,
+        next_at: Option<Instant>, failures: u32, last_error: Option<FetchError>,
     }
 
     impl Poller {
@@ -288,9 +201,7 @@ pub mod fetch {
 
         pub fn wait(&self, now: Instant) -> Duration {
             let mut at = self.next_at.unwrap_or(now);
-            if let Some(&last) = self.sent.back() {
-                at = at.max(last + self.policy.min_interval);
-            }
+            if let Some(&last) = self.sent.back() { at = at.max(last + self.policy.min_interval); }
             let in_window = self.sent.iter().filter(|&&t| now.saturating_duration_since(t) < DAY).count();
             if in_window >= self.policy.max_per_day as usize && self.policy.max_per_day > 0 {
                 at = at.max(self.sent[self.sent.len() - self.policy.max_per_day as usize] + DAY);
@@ -299,18 +210,14 @@ pub mod fetch {
         }
 
         pub fn on_request(&mut self, now: Instant) {
-            while self.sent.front().is_some_and(|&t| now.saturating_duration_since(t) >= DAY) {
-                self.sent.pop_front();
-            }
+            while self.sent.front().is_some_and(|&t| now.saturating_duration_since(t) >= DAY) { self.sent.pop_front(); }
             self.sent.push_back(now);
         }
 
         pub fn on_result(&mut self, started: Instant, now: Instant, result: Result<(), &FetchError>) {
             let p = &self.policy;
             match result {
-                Ok(()) => {
-                    (self.failures, self.last_error, self.next_at) = (0, None, Some(started + p.interval));
-                }
+                Ok(()) => (self.failures, self.last_error, self.next_at) = (0, None, Some(started + p.interval)),
                 Err(e) => {
                     self.failures += 1;
                     let exp = p.interval.saturating_mul(1u32 << self.failures.min(8)).min(p.max_backoff);
@@ -326,13 +233,9 @@ pub mod fetch {
 
         pub fn poll_once(&mut self, fetcher: &Fetcher, api_key: &str, stop: &AtomicBool) -> Option<Result<Vec<u8>, FetchError>> {
             loop {
-                if stop.load(Ordering::Relaxed) {
-                    return None;
-                }
+                if stop.load(Ordering::Relaxed) { return None; }
                 let wait = self.wait(Instant::now());
-                if wait.is_zero() {
-                    break;
-                }
+                if wait.is_zero() { break; }
                 std::thread::sleep(wait.min(Duration::from_millis(250)));
             }
             let started = Instant::now();
@@ -363,22 +266,17 @@ pub mod fetch {
 
         fn serve(responses: Vec<Vec<u8>>) -> (String, mpsc::Receiver<String>) {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let addr = listener.local_addr().unwrap();
-            let (tx, rx) = mpsc::channel();
+            let (addr, (tx, rx)) = (listener.local_addr().unwrap(), mpsc::channel());
             std::thread::spawn(move || {
                 for resp in responses {
                     let Ok((mut sock, _)) = listener.accept() else { return };
-                    let (mut head, mut r) = (String::new(), BufReader::new(sock.try_clone().unwrap()));
-                    loop {
-                        let mut line = String::new();
-                        if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                            break;
-                        }
+                    let (mut head, mut r, mut line) = (String::new(), BufReader::new(sock.try_clone().unwrap()), String::new());
+                    while r.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
                         head.push_str(&line);
+                        line.clear();
                     }
                     let _ = tx.send(head);
-                    let _ = sock.write_all(&resp);
-                    let _ = sock.flush();
+                    let _ = sock.write_all(&resp).and_then(|_| sock.flush());
                 }
             });
             (format!("http://{addr}"), rx)
@@ -386,9 +284,7 @@ pub mod fetch {
 
         fn response(status: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
             let mut out = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n", body.len()).into_bytes();
-            for (k, v) in headers {
-                out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());
-            }
+            for (k, v) in headers { out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes()); }
             out.extend_from_slice(b"\r\n");
             out.extend_from_slice(body);
             out
@@ -399,119 +295,94 @@ pub mod fetch {
         }
 
         #[test]
-        fn request_shape_and_gzip() {
+        fn http_fetch_gzip_redirect_status_and_keys() {
             let xml = b"<Siri><ServiceDelivery/></Siri>".repeat(100);
             let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
             enc.write_all(&xml).unwrap();
-            let gz = enc.finish().unwrap();
             let (base, rx) = serve(vec![
-                response("200 OK", &[("Content-Encoding", "gzip"), ("Content-Type", "application/xml")], &gz),
+                response("200 OK", &[("Content-Encoding", "gzip"), ("Content-Type", "application/xml")], &enc.finish().unwrap()),
                 response("200 OK", &[], b"\x0a\x00"),
-            ]);
-            let f = Fetcher::with_base_url(&format!("{base}/"));
-            assert_eq!(f.url(FeedKind::SiriEt), format!("{base}/la/siri-et"));
-            assert_eq!(f.fetch(FeedKind::SiriEt, " secret-key-123\n").unwrap(), xml);
-            let head = rx.recv().unwrap();
-            assert!(head.starts_with("GET /la/siri-et HTTP/1.1\r\n"));
-            assert_eq!((header(&head, "authorization"), header(&head, "user-agent")), (Some("Bearer secret-key-123"), Some(USER_AGENT)));
-            assert!(header(&head, "accept-encoding").unwrap().contains("gzip"));
-            let mut body = Vec::new();
-            f.open(FeedKind::GtfsRt, "k").unwrap().read_to_end(&mut body).unwrap();
-            assert_eq!(body, b"\x0a\x00");
-            assert!(rx.recv().unwrap().starts_with("GET /la/gtfs-rt HTTP/1.1\r\n"));
-        }
-
-        #[test]
-        fn status_mapping() {
-            let (base, _rx) = serve(vec![
+                response("302 Found", &[("Location", "/v2/siri-et")], b""),
+                response("200 OK", &[], b"ok"),
                 response("401 Unauthorized", &[], b"no"),
                 response("403 Forbidden", &[], b"no"),
                 response("429 Too Many Requests", &[("Retry-After", "17")], b"slow down"),
                 response("429 Too Many Requests", &[], b""),
                 response("503 Service Unavailable", &[], b""),
             ]);
-            let f = Fetcher::with_base_url(&base);
-            let get = || f.fetch(FeedKind::SiriEt, "k").unwrap_err();
-            assert_eq!(get(), FetchError::Unauthorized);
-            assert_eq!(get(), FetchError::Forbidden);
-            assert_eq!(get(), FetchError::RateLimited { retry_after: Some(17 * S) });
-            assert_eq!(get(), FetchError::RateLimited { retry_after: None });
-            assert_eq!(get(), FetchError::Status(503));
-            assert!(matches!(get(), FetchError::Transport(_)));
-            assert!(FetchError::Unauthorized.to_string().contains("401") && FetchError::Forbidden.to_string().contains("403"));
-            assert!(FetchError::RateLimited { retry_after: Some(17 * S) }.to_string().contains("17 s"));
-        }
-
-        #[test]
-        fn redirect_keeps_the_token_on_the_same_host() {
-            let (base, rx) = serve(vec![response("302 Found", &[("Location", "/v2/siri-et")], b""), response("200 OK", &[], b"ok")]);
-            assert_eq!(Fetcher::with_base_url(&base).fetch(FeedKind::SiriEt, "k").unwrap(), b"ok");
+            let f = Fetcher::with_base_url(&format!("{base}/"));
+            assert_eq!((f.url(FeedKind::SiriEt), f.fetch(FeedKind::SiriEt, " secret-key-123\n").unwrap()), (format!("{base}/la/siri-et"), xml));
+            let head = rx.recv().unwrap();
+            assert!(head.starts_with("GET /la/siri-et HTTP/1.1\r\n") && header(&head, "accept-encoding").unwrap().contains("gzip"));
+            assert_eq!((header(&head, "authorization"), header(&head, "user-agent")), (Some("Bearer secret-key-123"), Some(USER_AGENT)));
+            let mut body = Vec::new();
+            f.open(FeedKind::GtfsRt, "k").unwrap().read_to_end(&mut body).unwrap();
+            assert!(body == b"\x0a\x00" && rx.recv().unwrap().starts_with("GET /la/gtfs-rt HTTP/1.1\r\n"));
+            assert_eq!(f.fetch(FeedKind::SiriEt, "k").unwrap(), b"ok");
             assert!(rx.recv().unwrap().starts_with("GET /la/siri-et "));
             let second = rx.recv().unwrap();
             assert!(second.starts_with("GET /v2/siri-et ") && header(&second, "authorization") == Some("Bearer k"));
-        }
+            for want in [
+                FetchError::Unauthorized, FetchError::Forbidden, FetchError::RateLimited { retry_after: Some(17 * S) },
+                FetchError::RateLimited { retry_after: None }, FetchError::Status(503),
+            ] {
+                assert_eq!(f.fetch(FeedKind::SiriEt, "k").unwrap_err(), want);
+            }
+            assert!(matches!(f.fetch(FeedKind::SiriEt, "k").unwrap_err(), FetchError::Transport(_)));
+            assert!(FetchError::Unauthorized.to_string().contains("401") && FetchError::Forbidden.to_string().contains("403"));
+            assert!(FetchError::RateLimited { retry_after: Some(17 * S) }.to_string().contains("17 s"));
 
-        #[test]
-        fn no_request_without_a_usable_key() {
-            let f = Fetcher::with_base_url("http://127.0.0.1:9");
-            assert_eq!(f.fetch(FeedKind::SiriEt, "  ").unwrap_err(), FetchError::MissingKey);
-            assert_eq!(f.fetch(FeedKind::SiriEt, "a b").unwrap_err(), FetchError::InvalidKey);
-            assert_eq!(f.fetch(FeedKind::SiriEt, "a\r\nX-Evil: 1").unwrap_err(), FetchError::InvalidKey);
-            let err: anyhow::Error = f.fetch(FeedKind::GtfsRt, "").unwrap_err().into();
+            let dead = Fetcher::with_base_url("http://127.0.0.1:9");
+            for (key, want) in [("  ", FetchError::MissingKey), ("a b", FetchError::InvalidKey), ("a\r\nX-Evil: 1", FetchError::InvalidKey)] {
+                assert_eq!(dead.fetch(FeedKind::SiriEt, key).unwrap_err(), want);
+            }
+            let err: anyhow::Error = dead.fetch(FeedKind::GtfsRt, "").unwrap_err().into();
             assert_eq!(err.downcast_ref::<FetchError>(), Some(&FetchError::MissingKey));
         }
 
         #[test]
-        fn poller_cadence_and_backoff() {
+        fn poller_cadence_backoff_limits_and_stop() {
             let (t0, mut p) = (Instant::now(), Poller::new(FeedKind::SiriEt));
+            let step = |p: &mut Poller, s: Instant, end: Instant, r: Result<(), &FetchError>| {
+                p.on_request(s);
+                p.on_result(s, end, r);
+            };
             assert_eq!(p.wait(t0), Duration::ZERO);
-            p.on_request(t0);
-            p.on_result(t0, t0 + 8 * S, Ok(()));
+            step(&mut p, t0, t0 + 8 * S, Ok(()));
             assert_eq!((p.wait(t0 + 8 * S), p.wait(t0 + 61 * S)), (52 * S, Duration::ZERO));
             let t1 = t0 + 60 * S;
-            p.on_request(t1);
-            p.on_result(t1, t1 + S, Err(&FetchError::Status(503)));
+            step(&mut p, t1, t1 + S, Err(&FetchError::Status(503)));
             assert_eq!(p.wait(t1 + S), 120 * S);
             let t2 = t1 + 121 * S;
-            p.on_request(t2);
-            p.on_result(t2, t2, Err(&FetchError::Transport("x".into())));
+            step(&mut p, t2, t2, Err(&FetchError::Transport("x".into())));
             assert_eq!((p.wait(t2), p.failures()), (120 * S, 2));
-            for _ in 0..10 {
-                p.on_result(t2, t2, Err(&FetchError::Status(500)));
-            }
+            for _ in 0..10 { p.on_result(t2, t2, Err(&FetchError::Status(500))); }
             assert_eq!(p.wait(t2), 120 * S);
             p.on_result(t2, t2, Err(&FetchError::Unauthorized));
             assert_eq!(p.wait(t2), 900 * S);
             let t3 = t2 + 1000 * S;
-            p.on_request(t3);
-            p.on_result(t3, t3 + S, Ok(()));
+            step(&mut p, t3, t3 + S, Ok(()));
             assert_eq!((p.failures(), p.wait(t3 + S), p.last_error().is_none()), (0, 59 * S, true));
-        }
 
-        #[test]
-        fn poller_rate_limit_and_auth() {
-            let (t0, mut p) = (Instant::now(), Poller::new(FeedKind::GtfsRt));
+            let mut p = Poller::new(FeedKind::GtfsRt);
             p.on_request(t0);
-            p.on_result(t0, t0, Err(&FetchError::RateLimited { retry_after: Some(300 * S) }));
-            assert_eq!(p.wait(t0), 300 * S);
-            p.on_result(t0, t0, Ok(()));
-            p.on_result(t0, t0, Err(&FetchError::RateLimited { retry_after: None }));
-            assert_eq!((p.wait(t0), p.auth_failed()), (64 * S, false));
-            p.on_result(t0, t0, Err(&FetchError::Unauthorized));
-            assert_eq!((p.auth_failed(), p.wait(t0)), (true, 900 * S));
-        }
+            for (res, wait, auth) in [
+                (Err(&FetchError::RateLimited { retry_after: Some(300 * S) }), 300 * S, false),
+                (Ok(()), 32 * S, false),
+                (Err(&FetchError::RateLimited { retry_after: None }), 64 * S, false),
+                (Err(&FetchError::Unauthorized), 900 * S, true),
+            ] {
+                p.on_result(t0, t0, res);
+                assert_eq!((p.wait(t0), p.auth_failed()), (wait, auth));
+            }
 
-        #[test]
-        fn poller_never_exceeds_the_limits() {
             let policy = PollPolicy { interval: S, min_interval: 30 * S, max_per_day: 3, max_backoff: 900 * S, max_transient_backoff: 120 * S };
             let mut p = Poller::with_policy(FeedKind::SiriEt, policy);
             assert_eq!(p.policy().interval, 30 * S);
-            let t0 = Instant::now();
             let (mut now, mut times) = (t0, Vec::new());
             for _ in 0..5 {
                 now += p.wait(now);
-                p.on_request(now);
-                p.on_result(now, now, Ok(()));
+                step(&mut p, now, now, Ok(()));
                 times.push(now.duration_since(t0).as_secs());
             }
             assert_eq!(times, vec![0, 30, 60, 86_400, 86_430]);
@@ -519,32 +390,20 @@ pub mod fetch {
                 let (mut p, mut now, mut n, mut last) = (Poller::new(kind), t0, 0u32, None::<Instant>);
                 while now.duration_since(t0) < DAY {
                     now += p.wait(now);
-                    if let Some(l) = last {
-                        assert!(now.duration_since(l) >= 30 * S);
-                    }
+                    assert!(last.is_none_or(|l| now.duration_since(l) >= 30 * S));
                     last = Some(now);
-                    p.on_request(now);
-                    p.on_result(now, now, Ok(()));
+                    step(&mut p, now, now, Ok(()));
                     n += 1;
                 }
                 assert!(n <= 3000, "{kind:?}: {n} requests");
             }
-        }
 
-        #[test]
-        fn poller_run_stops() {
             let (base, _rx) = serve(vec![response("200 OK", &[], b"one")]);
             let (f, stop, mut p, mut got) = (Fetcher::with_base_url(&base), AtomicBool::new(false), Poller::new(FeedKind::SiriEt), Vec::new());
-            p.run(
-                &f,
-                "k",
-                &stop,
-                |b| {
-                    got.push(b);
-                    stop.store(true, Ordering::Relaxed);
-                },
-                |_| {},
-            );
+            p.run(&f, "k", &stop, |b| {
+                got.push(b);
+                stop.store(true, Ordering::Relaxed);
+            }, |_| {});
             assert_eq!(got, vec![b"one".to_vec()]);
         }
     }

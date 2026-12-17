@@ -23,11 +23,10 @@ fn siri_et_sample_parses_fast() {
     let (t, mut js) = (Instant::now(), Vec::new());
     let meta = parse_siri_et(&data[..], |j| js.push(j)).unwrap();
     let dt = t.elapsed();
-    assert_eq!((meta.journeys, js.len(), meta.timestamp), (6812, 6812, 1_795_211_705));
-    assert_eq!(js.iter().map(|j| j.calls.len()).sum::<usize>(), 113_884);
+    let calls = || js.iter().flat_map(|j| &j.calls);
+    assert_eq!((meta.journeys, js.len(), meta.timestamp, calls().count()), (6812, 6812, 1_795_211_705, 113_884));
     assert!(js.iter().all(|j| !j.journey_ref.is_empty() && j.operating_day.len() == 10 && !j.operator_ref.is_empty()));
     assert_eq!((js.iter().filter(|j| j.cancelled).count(), js.iter().filter(|j| j.extra).count()), (64, 280));
-    let calls = || js.iter().flat_map(|j| &j.calls);
     assert_eq!(
         (calls().filter(|c| c.extra_call).count(), calls().filter(|c| c.cancelled).count(), calls().filter(|c| c.actual_dep.is_some()).count()),
         (1182, 417, 18_566)
@@ -44,10 +43,8 @@ fn gtfs_rt_sample_decodes() {
     assert_eq!((meta.journeys, meta.timestamp, meta.feed_version.as_str()), (6699, 1_795_211_721, "20261118"));
     assert_eq!(
         (
-            js.iter().map(|j| j.calls.len()).sum::<usize>(),
-            js.iter().filter(|j| j.extra).count(),
-            js.iter().filter(|j| j.cancelled).count(),
-            js.iter().flat_map(|j| &j.calls).filter(|c| c.cancelled).count(),
+            js.iter().map(|j| j.calls.len()).sum::<usize>(), js.iter().filter(|j| j.extra).count(),
+            js.iter().filter(|j| j.cancelled).count(), js.iter().flat_map(|j| &j.calls).filter(|c| c.cancelled).count(),
             js.iter().filter(|j| !j.journey_ref.is_empty()).count(),
         ),
         (89_981, 352, 69, 443, 6630)
