@@ -181,7 +181,7 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
     `station-buildings-<hash>.bin` (20 kB), which the layer loads once and looks each building up in.
   - The layer's uniforms are full (`u_base` takes 240 of the 256 vectors WebGL2 promises a vertex shader), so a station's
     building is marked by its foot's height raised by 100 km (`STATION_MARK`), which the vertex shader takes off again.
-  - Run `py tools/build_station_buildings.py` again when the station layouts or swisstopo's buildings change (about an
+  - Run `python3 tools/build_station_buildings.py` again when the station layouts or swisstopo's buildings change (about an
     hour for all ~1,800 stations; the 500 MB of tiles are kept in `.cache/swissbuildings3d/`, so a second run takes minutes;
     `--keys zurich,rail-8503016` redoes those alone).
 - **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).

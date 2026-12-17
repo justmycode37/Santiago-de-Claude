@@ -275,7 +275,7 @@ def main():
                 continue
             print(f'[{i + 1}/{len(stations)}] {st["key"]}: {len(found[st["key"]])} buildings', flush=True)
             # the next stations' tiles, downloaded while this one is matched (they lie near: the stations go in order)
-            for nxt in stations[i + 1:i + 3]:
+            for nxt in stations[i + 1:i + 3] if i == 0 else stations[i + 2:i + 3]:  # (each once)
                 pool.submit(prefetch, nxt, fetch)
     if failed:
         sys.exit(f'{len(failed)} stations failed ({", ".join(failed[:10])}). Downloads kept: run again to retry.')
