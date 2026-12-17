@@ -41,28 +41,41 @@ internal fun wayShare(m: Motion, duration: Double, fraction: Double): Double {
     return (distance / m.lenM).takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: f
 }
 
-private const val M_PER_DEG = 111195.0
+internal const val METRES_PER_DEG = 111195.0
 
 /** A way may be clipped to the part near the visible area. Sample that part by distance. */
-private class Track(val points: List<Coord>, val way: HopWay) {
+internal class Track(val points: List<Coord>, val way: HopWay) {
     private val distances = DoubleArray(points.size)
     init {
         for (i in 1 until points.size) {
             val a = points[i - 1]
             val b = points[i]
             val dx = (b.lon - a.lon) * cos(Math.toRadians(a.lat))
-            distances[i] = distances[i - 1] + M_PER_DEG * hypot(dx, b.lat - a.lat)
+            distances[i] = distances[i - 1] + METRES_PER_DEG * hypot(dx, b.lat - a.lat)
         }
     }
     val length = distances.lastOrNull() ?: 0.0
     val valid get() = length > 0.05
+    val spanStart get() = if (way.hasSpan()) way.span.start.toDouble() else 0.0
+    val spanEnd get() = if (way.hasSpan()) way.span.end.toDouble() else 1.0
     val startsAtStop get() = !way.hasSpan() || way.span.start <= 0
     val endsAtStop get() = !way.hasSpan() || way.span.end >= 1
+    val endPoint: Coord get() = points.last()
+
     fun distance(share: Double): Double {
         if (!way.hasSpan()) return length * share
         val a = way.span.start
         val width = way.span.end - a
         return if (width > 0) length * ((share - a) / width).coerceIn(0.0, 1.0) else 0.0
+    }
+
+    /** Metres of clipped path remaining beyond whole-hop distance [share] (src/live.ts wayLeft). */
+    fun remainingMetres(share: Double): Double {
+        val a = spanStart
+        val b = spanEnd
+        if (share < a) return 0.0
+        if (b >= 1.0) return Double.POSITIVE_INFINITY
+        return if (b > a) ((b - share) / (b - a)) * length else 0.0
     }
 
     /** Beyond a known way continue along its end bearing, for the tail of a train at a platform. */
@@ -80,6 +93,95 @@ private class Track(val points: List<Coord>, val way: HopWay) {
         val b = points[hi]
         data[index] = a.lat + (b.lat - a.lat) * f
         data[index + 1] = a.lon + (b.lon - a.lon) * f
+    }
+}
+
+/**
+ * Immutable hop descriptor pre-built per [VehicleMotion] update so frame-rate `hopAt` and
+ * `showVehicle` steps allocate nothing while matching `src/live.ts`.
+ */
+internal class FleetHop(
+    val owner: VehicleMotion,
+    val hasHop: Boolean,
+    val standing: Boolean,
+    val from: Coord,
+    val to: Coord,
+    val nextSeq: Int,
+    val dep: Double,
+    val arr: Double,
+    val hasFrac: Boolean,
+    val frac: Double,
+    val t: Double?,
+    val track: Track?,
+    val motionModel: Motion,
+    val behind: Track?,
+    val ahead: Track?,
+    val fromMark: Coord?,
+    val toMark: Coord?,
+    val point: Coord,
+    val hasPoint: Boolean,
+    val goesOn: Boolean,
+    val onwardPhase: Boolean,
+) {
+    val wayPath: String get() = track?.way?.path.orEmpty()
+    val wayLenM: Double = run {
+        val mLen = motionModel.lenM.toDouble()
+        when {
+            mLen > 0.0 -> mLen
+            track != null -> track.length / max(1e-6, track.spanEnd - track.spanStart)
+            hasHop && from != to -> max(1.0, metres(from, to))
+            else -> 0.0
+        }
+    }
+    val pace: Double = if (wayLenM > 0.0) 1.0 / maxOf(arr - dep, wayLenM / 25.0, 1.0) else 1.0
+
+    private var cachedKeptSource: Track? = null
+    private var cachedKeptHop: FleetHop? = null
+
+    fun hopFrac(tNow: Double): Double {
+        val span = arr - dep
+        val raw = if (hasFrac && t != null) {
+            frac + (if (span > 0.0) (tNow - t) / span else 0.0)
+        } else {
+            if (span > 0.0) (tNow - dep) / span else if (tNow >= arr) 1.0 else 0.0
+        }
+        return if (raw.isFinite()) raw.coerceIn(0.0, 1.0) else 0.0
+    }
+
+    fun shareAt(tNow: Double): Double = wayShare(motionModel, arr - dep, hopFrac(tNow))
+
+    fun rateAt(tNow: Double): Double = max(0.0, shareAt(tNow + 1.0) - shareAt(tNow))
+
+    /** Keep an earlier answer's way geometry while adopting this answer's times, motion and onward hop (src/live.ts keepWay). */
+    fun withKeptTrack(kept: Track): FleetHop {
+        if (kept === track) return this
+        if (cachedKeptSource === kept) return requireNotNull(cachedKeptHop)
+        return FleetHop(
+            owner = owner,
+            hasHop = hasHop,
+            standing = standing,
+            from = from,
+            to = to,
+            nextSeq = nextSeq,
+            dep = dep,
+            arr = arr,
+            hasFrac = hasFrac,
+            frac = frac,
+            t = t,
+            track = kept,
+            motionModel = motionModel,
+            behind = behind,
+            ahead = ahead,
+            fromMark = fromMark,
+            toMark = toMark,
+            point = point,
+            hasPoint = hasPoint,
+            goesOn = goesOn,
+            onwardPhase = onwardPhase,
+        ).also {
+            cachedKeptSource = kept
+            cachedKeptHop = it
+        }
     }
 }
 
@@ -156,7 +258,9 @@ internal class VehicleMotion(
     private val current: Track?
     private val next: Track?
     private val atStop = vehicle.from == vehicle.to
-    private val road = vehicle.line.mode == Mode.MODE_BUS || vehicle.line.mode == Mode.MODE_ON_DEMAND
+    private val hasEndpoints = vehicle.from.usable() && vehicle.to.usable()
+    internal val road = vehicle.line.mode == Mode.MODE_BUS || vehicle.line.mode == Mode.MODE_ON_DEMAND
+    internal val rail = vehicle.line.mode.onRails()
     private val originBar = details?.cabMark(vehicle.line, vehicle.from)
     private val targetBar = details?.cabMark(vehicle.line, vehicle.to)
     private val onwardBar = details?.cabMark(vehicle.line, vehicle.onward.to)
@@ -176,11 +280,129 @@ internal class VehicleMotion(
     private val span = arrival - departure
     private val answer = engineTime?.takeIf { it != 0 }?.toUInt()?.toDouble()
         ?: (departure + max(span, 0.0) * vehicle.frac)
+    internal val answerTime: Double get() = answer
     private val here = approach(vehicle.to, details)
     private val there = if (next == null) null else approach(vehicle.onward.to, details)
     // With neither a direction nor a way the line badge can still be shown at the reported point.
     val hasDirection = current != null || previous != null || next != null ||
         (vehicle.hasHeading() && vehicle.heading.isFinite())
+
+    private val initialHop: FleetHop
+    private val dwellHop: FleetHop?
+    private val onwardHop: FleetHop?
+    init {
+        val leaving = next?.takeIf { it.startsAtStop }
+        initialHop = FleetHop(
+            owner = this,
+            hasHop = hasEndpoints,
+            standing = !hasEndpoints || atStop,
+            from = vehicle.from,
+            to = vehicle.to,
+            nextSeq = vehicle.nextSeq,
+            dep = departure,
+            arr = arrival,
+            hasFrac = true,
+            frac = vehicle.frac.toDouble(),
+            t = answer,
+            track = if (!atStop) current else null,
+            motionModel = if (!atStop && current != null) current.way.motion else Motion.getDefaultInstance(),
+            behind = if (atStop || current?.startsAtStop == true) previous else null,
+            ahead = if (atStop || current?.endsAtStop == true) leaving else null,
+            fromMark = originBar,
+            toMark = targetBar,
+            point = initial,
+            hasPoint = hasPoint,
+            goesOn = false,
+            onwardPhase = false,
+        )
+        if (hasEndpoints && vehicle.hasOnward() && next != null) {
+            val stop = if (atStop) vehicle.from else vehicle.to
+            val onwardDep = vehicle.onward.dep.toUInt().toDouble()
+            val onwardArr = vehicle.onward.arr.toUInt().toDouble()
+            val onwardSeq = when {
+                vehicle.onward.nextSeq > vehicle.nextSeq -> vehicle.onward.nextSeq
+                vehicle.onward.nextSeq != 0 -> vehicle.onward.nextSeq
+                else -> vehicle.nextSeq + 1
+            }
+            dwellHop = if (atStop) {
+                FleetHop(
+                    owner = this,
+                    hasHop = true,
+                    standing = true,
+                    from = stop,
+                    to = stop,
+                    nextSeq = vehicle.nextSeq,
+                    dep = onwardDep,
+                    arr = arrival,
+                    hasFrac = false,
+                    frac = 0.0,
+                    t = null,
+                    track = null,
+                    motionModel = Motion.getDefaultInstance(),
+                    behind = previous,
+                    ahead = leaving,
+                    fromMark = targetBar,
+                    toMark = targetBar,
+                    point = initial,
+                    hasPoint = hasPoint,
+                    goesOn = false,
+                    onwardPhase = false,
+                )
+            } else {
+                val arrivedEnd = current?.takeIf { it.endsAtStop }
+                FleetHop(
+                    owner = this,
+                    hasHop = true,
+                    standing = true,
+                    from = stop,
+                    to = stop,
+                    nextSeq = vehicle.nextSeq,
+                    dep = onwardDep,
+                    arr = arrival,
+                    hasFrac = false,
+                    frac = 0.0,
+                    t = null,
+                    track = null,
+                    motionModel = Motion.getDefaultInstance(),
+                    behind = arrivedEnd ?: previous,
+                    ahead = leaving,
+                    fromMark = targetBar,
+                    toMark = targetBar,
+                    point = arrivedEnd?.endPoint ?: stop,
+                    hasPoint = false,
+                    goesOn = false,
+                    onwardPhase = false,
+                )
+            }
+            val onwardTo = vehicle.onward.to
+            onwardHop = FleetHop(
+                owner = this,
+                hasHop = stop.usable() && onwardTo.usable(),
+                standing = stop == onwardTo,
+                from = stop,
+                to = onwardTo,
+                nextSeq = onwardSeq,
+                dep = onwardDep,
+                arr = onwardArr,
+                hasFrac = false,
+                frac = 0.0,
+                t = null,
+                track = if (stop == onwardTo) null else next,
+                motionModel = next.way.motion,
+                behind = if (next.startsAtStop) (if (atStop) previous else (current?.takeIf { it.endsAtStop } ?: previous)) else null,
+                ahead = null,
+                fromMark = targetBar,
+                toMark = onwardBar,
+                point = stop,
+                hasPoint = false,
+                goesOn = true,
+                onwardPhase = true,
+            )
+        } else {
+            dwellHop = null
+            onwardHop = null
+        }
+    }
 
     private fun approach(point: Coord, details: PlatformDetails?): PlatformApproach? {
         if (!selected || vehicle.line.mode != Mode.MODE_RAIL || !point.usable()) return null
@@ -191,6 +413,152 @@ internal class VehicleMotion(
         now >= vehicle.onward.dep.toUInt().toDouble()
 
     fun approachAt(seconds: Double): PlatformApproach? = if (onwardAt(answer + seconds)) there else here
+
+    internal fun approachFor(hop: FleetHop): PlatformApproach? = if (hop.onwardPhase) there else here
+
+    /** Active hop at [tNow] on the engine clock without per-frame allocation (src/live.ts hopAt). */
+    internal fun hopAt(tNow: Double): FleetHop {
+        val onward = onwardHop
+        if (onward == null || (!atStop && tNow < arrival)) return initialHop
+        if (tNow < onward.dep) return dwellHop ?: initialHop
+        return onward
+    }
+
+    /** Sample only the unshifted geographic point of [hop] at distance [share] into [out] at [start]. */
+    internal fun samplePoint(hop: FleetHop, share: Double, prevTrack: Track?, out: DoubleArray, start: Int) {
+        if (!hop.standing && hop.track != null) {
+            hop.track.write(hop.track.distance(share.coerceIn(0.0, 1.0)), out, start)
+            return
+        }
+        if (road) {
+            val leaving = hop.ahead
+            if (leaving != null) {
+                leaving.write(0.0, out, start)
+                return
+            }
+            val incoming = prevTrack?.takeIf { it.endsAtStop } ?: hop.behind
+            if (incoming != null) {
+                incoming.write(incoming.length, out, start)
+                return
+            }
+        }
+        out[start] = hop.point.lat
+        out[start + 1] = hop.point.lon
+    }
+
+    /**
+     * Write unshifted placement geometry for queue layout into [scratch] (length >= 6):
+     * `[0..1]` inset-adjusted centre `(lat, lon)`, `[2..3]` rear `(lat, lon)`, `[4..5]` front `(lat, lon)`.
+     * Returns the tram cab stop inset in metres, or [Double.NaN] when no track geometry exists.
+     */
+    internal fun samplePose(hop: FleetHop, share: Double, prevTrack: Track?, scratch: DoubleArray): Double {
+        val line: Track
+        val behind: Track?
+        val ahead: Track?
+        val position: Double
+        if (!hop.standing && hop.track != null) {
+            line = hop.track
+            behind = if (line.startsAtStop) (prevTrack?.takeIf { it.endsAtStop } ?: hop.behind) else null
+            ahead = if (line.endsAtStop) hop.ahead else null
+            position = line.distance(share.coerceIn(0.0, 1.0))
+        } else {
+            val incoming = prevTrack?.takeIf { it.endsAtStop } ?: hop.behind
+            val leaving = hop.ahead
+            line = incoming ?: leaving ?: return Double.NaN
+            behind = null
+            ahead = if (incoming != null) leaving else null
+            position = incoming?.length ?: 0.0
+        }
+        val half = body.length / 2.0
+        val inset = computeStopInset(hop, line, position, half)
+        var center = position - inset
+        if (road) {
+            if (behind == null) center = half + easeAtStop(center - half, half)
+            if (ahead == null && !hop.goesOn) {
+                val limit = max(half, line.length - half)
+                center = limit - easeAtStop(limit - center, half)
+            }
+        }
+        writeAlong(line, behind, ahead, center, scratch, 0)
+        writeAlong(line, behind, ahead, center - half, scratch, 2)
+        writeAlong(line, behind, ahead, center + half, scratch, 4)
+        return inset
+    }
+
+    /** Sample centre and all carriage joints for [hop] at distance [share], shifted back by [backM] metres. */
+    internal fun sampleBody(
+        hop: FleetHop,
+        share: Double,
+        prevTrack: Track?,
+        backM: Double,
+        out: DoubleArray,
+        start: Int,
+    ) {
+        val line: Track?
+        val behind: Track?
+        val ahead: Track?
+        val position: Double
+        if (!hop.standing && hop.track != null) {
+            line = hop.track
+            behind = if (line.startsAtStop) (prevTrack?.takeIf { it.endsAtStop } ?: hop.behind) else null
+            ahead = if (line.endsAtStop) hop.ahead else null
+            position = line.distance(share.coerceIn(0.0, 1.0))
+        } else {
+            val incoming = prevTrack?.takeIf { it.endsAtStop } ?: hop.behind
+            val leaving = hop.ahead
+            line = incoming ?: leaving
+            behind = null
+            ahead = if (incoming != null) leaving else null
+            position = incoming?.length ?: 0.0
+        }
+        if (line != null) {
+            val half = body.length / 2.0
+            val inset = computeStopInset(hop, line, position, half)
+            var center = position - inset - backM
+            if (road) {
+                if (behind == null) center = half + easeAtStop(center - half, half)
+                if (ahead == null && !hop.goesOn) {
+                    val limit = max(half, line.length - half)
+                    center = limit - easeAtStop(limit - center, half)
+                }
+            }
+            if (hop.standing && hop.hasPoint && hop.toMark == null && !road && backM <= 0.01) {
+                out[start] = hop.point.lat
+                out[start + 1] = hop.point.lon
+            } else {
+                writeAlong(line, behind, ahead, center, out, start)
+            }
+            for (i in 0..body.cars) {
+                writeAlong(line, behind, ahead, center + body.joint(i), out, start + 2 + 2 * i)
+            }
+        } else {
+            out[start] = hop.point.lat
+            out[start + 1] = hop.point.lon
+            val dy = cos(fallbackBearing) / METRES_PER_DEG
+            val dx = sin(fallbackBearing) / (METRES_PER_DEG * cos(Math.toRadians(hop.point.lat)))
+            for (i in 0..body.cars) {
+                val offset = body.joint(i)
+                out[start + 2 + 2 * i] = hop.point.lat + offset * dy
+                out[start + 3 + 2 * i] = hop.point.lon + offset * dx
+            }
+        }
+    }
+
+    private fun computeStopInset(hop: FleetHop, line: Track, position: Double, half: Double): Double {
+        if (hop.standing) return if (hop.toMark != null) half else 0.0
+        if (hop.fromMark == null && hop.toMark == null) return 0.0
+        val a = if (hop.fromMark != null && line.startsAtStop) cabWeight(position) else 0.0
+        val b = if (hop.toMark != null && line.endsAtStop) cabWeight(line.length - position) else 0.0
+        return half * min(1.0, a + b)
+    }
+
+    private fun writeAlong(line: Track, behind: Track?, ahead: Track?, metres: Double, out: DoubleArray, index: Int) {
+        when {
+            metres < 0.0 && behind != null -> behind.write(behind.length + metres, out, index)
+            metres > line.length && ahead != null -> ahead.write(metres - line.length, out, index)
+            else -> line.write(metres, out, index)
+        }
+    }
 
     /**
      * A board trip and the live fleet have independent answer times. Account for time in transit
@@ -272,8 +640,8 @@ internal class VehicleMotion(
         } else {
             out[start] = initial.lat
             out[start + 1] = initial.lon
-            val dy = cos(fallbackBearing) / M_PER_DEG
-            val dx = sin(fallbackBearing) / (M_PER_DEG * cos(Math.toRadians(initial.lat)))
+            val dy = cos(fallbackBearing) / METRES_PER_DEG
+            val dx = sin(fallbackBearing) / (METRES_PER_DEG * cos(Math.toRadians(initial.lat)))
             for (i in 0..body.cars) {
                 val offset = body.joint(i)
                 out[start + 2 + 2 * i] = initial.lat + offset * dy

@@ -18,9 +18,12 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import kante.v1.Coord
 import kante.v1.Mode
 import kante.v1.Place
+import kante.v1.Trip
 import kante.v1.Vehicle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,13 +80,28 @@ internal class MapMarkers(
     val ownsTouch: Boolean get() = dragged != null
     private var moving = false
     private var data: MapFrame? = null
-    private var fleet = VehicleDrawing(emptyList(), 0)
+    private val fleetContinuity = FleetContinuity()
+    private val fleetLayout = FleetLayout()
+    private var fleet = VehicleDrawing(emptyList(), 0, fleetLayout)
+    private var motionCache: Map<VehicleKey, CachedMotion> = emptyMap()
     private var fleetEntries: List<Pair<VehicleKey, Long>> = emptyList()
     private var activeFleetKeys: Set<VehicleKey> = emptySet()
     private var fleetReceived = 0L
     private var tripReceived = 0L
+    private var lastSelectLat = Double.NaN
+    private var lastSelectLon = Double.NaN
     private var renderer: VehicleRenderer3d? = null
     private var load: Job? = null
+
+    private data class CachedMotion(
+        val vehicle: Vehicle,
+        val engineTime: Int?,
+        val selected: Boolean,
+        val sourceTrip: Trip?,
+        val receivedAt: Long,
+        val details: PlatformDetails?,
+        val motion: VehicleMotion,
+    )
 
     private val followMarkers = FollowMarkerController()
     private val followPainter = FollowMarkerPainter()
@@ -130,63 +148,162 @@ internal class MapMarkers(
             nowMs = nowMs,
         )
 
+    private fun scopeOf(frame: MapFrame): FleetScope {
+        val overlay = frame.overlay
+        if (overlay?.line != null) {
+            val lineKey = frame.explorer?.line?.line?.explorerKey ?: "overlay:${overlay.session}"
+            return FleetScope.Line(lineKey)
+        }
+        if (frame.hiking || (frame.vehicles.isEmpty() && frame.vehicleTime == null)) {
+            return FleetScope.Off
+        }
+        return FleetScope.Map
+    }
+
+    private fun journeyKeysOf(frame: MapFrame): Set<VehicleKey> {
+        if (frame.overlay != null) return emptySet()
+        val legs = frame.route.journey?.legsList ?: return emptySet()
+        if (legs.isEmpty()) return emptySet()
+        val keys = HashSet<VehicleKey>(4)
+        for (leg in legs) {
+            if (leg.hasRide() && leg.ride.tripId.isNotBlank()) keys.add(leg.ride.key)
+        }
+        return keys
+    }
+
+    private fun viewportCenter(frame: MapFrame): Pair<Double, Double> {
+        val target = map?.cameraPosition?.target
+        if (target != null && target.latitude.isFinite() && target.longitude.isFinite()) {
+            return target.latitude to target.longitude
+        }
+        val fallback = frame.camera?.target?.takeIf { it.usable() }
+            ?: frame.overlay?.focus?.vehicle?.location
+            ?: frame.userLocation?.takeIf { it.usable() }
+            ?: frame.origin?.pos?.takeIf { it.usable() }
+        if (fallback != null) return fallback.lat to fallback.lon
+        val first = frame.vehicles.firstOrNull { it.usableOnMap() }
+        if (first != null) {
+            val scratch = DoubleArray(2)
+            first.approxLatLon(null, scratch)
+            return scratch[0] to scratch[1]
+        }
+        return 46.9480 to 7.4474
+    }
+
+    private fun scheduleFleetBuild(frame: MapFrame, newAnswer: Boolean, nowMs: Long) {
+        load?.cancel()
+        load = null
+        val overlay = frame.overlay
+        val (centerLat, centerLon) = viewportCenter(frame)
+        lastSelectLat = centerLat
+        lastSelectLon = centerLon
+        val members = fleetContinuity.resolve(
+            nextScope = scopeOf(frame),
+            vehicles = frame.vehicles,
+            vehicleTime = frame.vehicleTime,
+            receivedAt = fleetReceived,
+            newAnswer = newAnswer,
+            nowMs = nowMs,
+            centerLat = centerLat,
+            centerLon = centerLon,
+            overlayKey = overlay?.key,
+            overlayFocus = overlay?.focus,
+            routeTrip = frame.route.trip.takeIf { overlay == null },
+            tripReceivedAt = tripReceived,
+            journeyKeys = journeyKeysOf(frame),
+            alreadyShown = fleetLayout.trackedKeys(),
+            knownPositions = fleetLayout.snapshotPositions(),
+            maxVehicles = FLEET_MAX_VEHICLES,
+        )
+        if (members.isEmpty()) {
+            fleetLayout.clear()
+            motionCache = emptyMap()
+            fleet = VehicleDrawing(emptyList(), fleetReceived, fleetLayout)
+            fleetEntries = emptyList()
+            activeFleetKeys = emptySet()
+            return
+        }
+        val prevCache = motionCache
+        val received = fleetReceived
+        val dark = frame.dark
+        val appContext = context.applicationContext
+        load = scope.launch {
+            val (drawing, nextCache, entries) = withContext(Dispatchers.Default) {
+                val needsMarks = members.any {
+                    it.selected || it.sourceTrip != null || it.vehicle.line.mode == Mode.MODE_TRAM
+                }
+                val marks = if (needsMarks) platformIndex(appContext)?.details else null
+                val nextMap = HashMap<VehicleKey, CachedMotion>(members.size)
+                val motions = ArrayList<VehicleMotion>(members.size)
+                for (m in members) {
+                    val k = if (m.vehicle.tripId.isNotBlank()) m.vehicle.key else null
+                    val cached = if (k != null) prevCache[k] else null
+                    val motion = if (cached != null &&
+                        cached.vehicle == m.vehicle &&
+                        cached.engineTime == m.engineTime &&
+                        cached.selected == m.selected &&
+                        cached.sourceTrip == m.sourceTrip &&
+                        cached.receivedAt == m.receivedAt &&
+                        cached.details === marks
+                    ) {
+                        cached.motion
+                    } else {
+                        VehicleMotion(
+                            vehicle = m.vehicle,
+                            engineTime = m.engineTime,
+                            selected = m.selected,
+                            sourceTrip = m.sourceTrip,
+                            receivedAt = m.receivedAt,
+                            details = marks,
+                        )
+                    }
+                    motions.add(motion)
+                    if (k != null) {
+                        nextMap[k] = CachedMotion(
+                            vehicle = m.vehicle,
+                            engineTime = m.engineTime,
+                            selected = m.selected,
+                            sourceTrip = m.sourceTrip,
+                            receivedAt = m.receivedAt,
+                            details = marks,
+                            motion = motion,
+                        )
+                    }
+                }
+                val entries = motions.mapNotNull { motion ->
+                    val k = motion.vehicle.key
+                    if (k.tripId.isBlank()) null else k to (motion.receivedAt ?: received)
+                }
+                val drawing = VehicleDrawing(motions, received).also { it.prewarm(dp, dark) }
+                Triple(drawing, nextMap, entries)
+            }
+            drawing.attachLayout(fleetLayout)
+            fleet = drawing
+            motionCache = nextCache
+            fleetEntries = entries
+            val finishedAt = SystemClock.elapsedRealtime()
+            val fresh = HashSet<VehicleKey>(entries.size)
+            for (entry in entries) {
+                if (finishedAt - entry.second < VEHICLE_EXPIRE_MS) fresh.add(entry.first)
+            }
+            activeFleetKeys = fresh
+            data?.let { bindFollowMarkers(it, finishedAt) }
+            invalidate()
+        }
+    }
+
     fun bind(frame: MapFrame) {
         val old = data
         data = frame
         val nowMs = SystemClock.elapsedRealtime()
+        val scopeChanged = old == null || scopeOf(old) != scopeOf(frame)
         val changed = old == null || old.vehicleTime != frame.vehicleTime || old.vehicles != frame.vehicles
         val tripChanged = old == null || old.route.trip != frame.route.trip
-        if (changed || tripChanged || old.overlay != frame.overlay) {
-            load?.cancel()
-            if (changed) fleetReceived = frame.overlay?.line?.received ?: nowMs
+        val journeyChanged = old == null || journeyKeysOf(old) != journeyKeysOf(frame)
+        if (scopeChanged || changed || tripChanged || journeyChanged || old.overlay != frame.overlay) {
+            if (changed || scopeChanged) fleetReceived = frame.overlay?.line?.received ?: nowMs
             if (tripChanged) tripReceived = nowMs
-            val received = fleetReceived
-            val tripAt = tripReceived
-            val overlay = frame.overlay
-            if (frame.vehicles.isEmpty() && frame.route.trip == null && overlay?.focus == null) {
-                fleet = VehicleDrawing(emptyList(), received)
-                fleetEntries = emptyList()
-                activeFleetKeys = emptySet()
-            } else {
-                load = scope.launch {
-                    val built = withContext(Dispatchers.Default) {
-                        val trip = frame.route.trip.takeIf { overlay == null }
-                        val selected = overlay?.focus
-                        val marks = if (selected != null || trip != null || frame.vehicles.any { it.line.mode == Mode.MODE_TRAM })
-                            platformIndex(context.applicationContext)?.details
-                        else null
-                        val list = frame.vehicles.asSequence().filter { v ->
-                            (overlay?.key == null || v.key != overlay.key) &&
-                                ((v.hasPoint() && v.point.usable()) || (v.from.usable() && v.to.usable()))
-                        }.take(300).map { v ->
-                            VehicleMotion(v, frame.vehicleTime,
-                                trip != null && v.tripId == trip.tripId && v.serviceDate == trip.serviceDate,
-                                details = marks)
-                        }.toMutableList()
-                        // Reserve the focused vehicle even when a busy viewport exceeds the normal cap.
-                        if (selected != null) {
-                            list.add(VehicleMotion(selected.vehicle, selected.time, true, selected.trip, selected.received, marks))
-                        } else if (trip != null && list.none { it.selected }) {
-                            trip.mapVehicle()?.let { list.add(VehicleMotion(it, trip.position.t, true, trip, tripAt, marks)) }
-                        }
-                        val entries = list.mapNotNull { motion ->
-                            val k = motion.vehicle.key
-                            if (k.tripId.isBlank()) null else k to (motion.receivedAt ?: received)
-                        }
-                        VehicleDrawing(list, received).also { it.prewarm(dp, frame.dark) } to entries
-                    }
-                    fleet = built.first
-                    fleetEntries = built.second
-                    val finishedAt = SystemClock.elapsedRealtime()
-                    val fresh = HashSet<VehicleKey>(fleetEntries.size)
-                    for (entry in fleetEntries) {
-                        if (finishedAt - entry.second < VEHICLE_EXPIRE_MS) fresh.add(entry.first)
-                    }
-                    activeFleetKeys = fresh
-                    data?.let { bindFollowMarkers(it, finishedAt) }
-                    invalidate()
-                }
-            }
+            scheduleFleetBuild(frame, newAnswer = changed, nowMs = nowMs)
         }
         refreshActiveFleetKeys(nowMs)
         val followChanged = bindFollowMarkers(frame, nowMs)
@@ -206,6 +323,16 @@ internal class MapMarkers(
         val controller = map ?: return
         val frame = data ?: return
         val position = controller.cameraPosition
+        val target = position.target
+        if (target != null && frame.vehicles.size > FLEET_MAX_VEHICLES && load?.isActive != true &&
+            lastSelectLat.isFinite() && lastSelectLon.isFinite()
+        ) {
+            val dx = (target.longitude - lastSelectLon) * cos(Math.toRadians(target.latitude))
+            val movedM = METRES_PER_DEG * hypot(dx, target.latitude - lastSelectLat)
+            if (movedM > 800.0) {
+                scheduleFleetBuild(frame, newAnswer = false, nowMs = SystemClock.elapsedRealtime())
+            }
+        }
         val scale = dp * 2.0.pow(position.zoom) / 78271.51696
         val metres = (scale / cos(Math.toRadians(position.target?.latitude ?: 47.0))).toFloat()
         val bodies = if (allowMeshes && canvas.isHardwareAccelerated && position.zoom >= 15 && position.tilt >= 3) {
@@ -333,6 +460,10 @@ internal class MapMarkers(
 
     fun trimMeshes() {
         renderer = null
+        if (fleetEntries.isEmpty()) {
+            fleetLayout.clear()
+            motionCache = emptyMap()
+        }
         VehicleGlyphCache.trim()
         FollowMarkerSprites.trim()
     }

@@ -10,11 +10,11 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
 import app.omniroute.santiago.kante.EngineClock
-import app.omniroute.santiago.kante.coord
 import kante.v1.Coord
 import kante.v1.LiveState
 import kante.v1.Vehicle
 import org.maplibre.android.maps.MapLibreMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -22,6 +22,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val CORNER_KAPPA_INV = 1f - 0.55228475f
+private val NEXT_SNAPSHOT_ID = AtomicLong(1L)
 
 /**
  * Project the whole fleet once per frame. Below zoom 15 vehicles render as circular mode badges;
@@ -29,8 +30,14 @@ private const val CORNER_KAPPA_INV = 1f - 0.55228475f
  * mode badges (icon at z15, icon + line pill from z16, plus headsign from z17), matching
  * src/app/live-vehicles.ts and src/app/sprites.ts.
  */
-internal class VehicleDrawing(motions: List<VehicleMotion>, private val received: Long) {
-    private class Drawn(val motion: VehicleMotion, val offset: Int) {
+internal class VehicleDrawing(
+    motions: List<VehicleMotion>,
+    private val received: Long,
+    private var layout: FleetLayout = FleetLayout(),
+) {
+    private val snapshotId = NEXT_SNAPSHOT_ID.getAndIncrement()
+
+    private class Drawn(val motion: VehicleMotion, val slotKey: FleetSlotKey) {
         val bg = Color.parseColor(motion.colors.bg)
         val fg = Color.parseColor(motion.colors.fg)
         val day = Color.parseColor(motion.colors.line)
@@ -62,6 +69,12 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         val hitSegments = FloatArray(max(1, motion.body.cars) * 4)
         val hitHalves = FloatArray(max(1, motion.body.cars))
         var hitCount = 0
+        var activeOffset = 0
+        var shownState: ShownState? = null
+        var backMetres = 0.0
+        var wasNear = true
+        var near = false
+        var sampledBody = false
         var show = false
         var moving = false
         var expired = false
@@ -97,21 +110,31 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         }
     }
 
-    private val coordinates = DoubleArray(motions.sumOf { it.len })
-    private val pixels = DoubleArray(coordinates.size)
     private var drawn = false
     // Keep vehicles moving behind a place list. Its pins take label priority just
     // like a focused ride does, without removing or rebuilding the live fleet.
     var placesInFocus = false
     var animating = false
         private set
-    private val pieces = buildList {
-        var index = 0
-        for (motion in motions.sortedBy { it.selected }) {
-            add(Drawn(motion, index))
-            index += motion.len
+    private val pieces: List<Drawn>
+    private val slotKeys: Set<FleetSlotKey>
+    init {
+        val sorted = motions.sortedBy { it.selected }
+        val assigned = HashSet<FleetSlotKey>(sorted.size)
+        val list = ArrayList<Drawn>(sorted.size)
+        for (i in sorted.indices) {
+            val motion = sorted[i]
+            val candidate = slotKeyFor(motion.vehicle, snapshotId, i)
+            val key = if (assigned.add(candidate)) candidate else FleetSlotKey.Transient(snapshotId, i).also { assigned.add(it) }
+            list.add(Drawn(motion, key))
         }
+        pieces = list
+        slotKeys = assigned
     }
+    private val centerCoordinates = DoubleArray(pieces.size * 2)
+    private val centerPixels = DoubleArray(pieces.size * 2)
+    private var activeCoordinates = DoubleArray(0)
+    private var activePixels = DoubleArray(0)
     private val maxCars = motions.maxOfOrNull { it.body.cars } ?: 0
     private val carBx = FloatArray(maxCars)
     private val carBy = FloatArray(maxCars)
@@ -136,8 +159,15 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
     private var cachedDashKey = -1
     private var cachedDash: DashPathEffect? = null
 
-    private val selected = pieces.lastOrNull { it.motion.selected }?.motion
+    private val selectedEntry = pieces.lastOrNull { it.motion.selected }
+    private val selected = selectedEntry?.motion
     private val aim = DoubleArray(selected?.len ?: 0)
+
+    /** Bind a retained [FleetLayout] on the UI thread when swapping snapshots in [MapMarkers]. */
+    internal fun attachLayout(shared: FleetLayout) {
+        layout = shared
+        shared.retain(slotKeys)
+    }
 
     /** Optional off-main-thread warmup for distinct icon badges in this fleet snapshot. */
     fun prewarm(density: Float, dark: Boolean) {
@@ -151,15 +181,23 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         VehicleGlyphCache.prewarm(keys, density)
     }
 
-    /** The camera follows the actual joints' centre, even outside the last drawn frame. */
-    fun followPoint(key: VehicleKey, ahead: Double): Coord? {
-        val motion = selected?.takeIf { it.vehicle.key == key } ?: return null
-        val age = SystemClock.elapsedRealtime() - (motion.receivedAt ?: received)
+    /** The camera follows the actual glided, queue-adjusted centre, even outside the last drawn frame. */
+    fun followPoint(key: VehicleKey, ahead: Double): Coord? =
+        followPointAt(key, ahead, SystemClock.elapsedRealtime(), EngineClock.engineNow())
+
+    internal fun followPointAt(key: VehicleKey, ahead: Double, nowMs: Long, engineNowS: Double): Coord? {
+        val entry = selectedEntry?.takeIf { it.motion.vehicle.key == key } ?: return null
+        val motion = entry.motion
+        val age = nowMs - (motion.receivedAt ?: received)
         if (age >= VEHICLE_EXPIRE_MS) return null
-        val seconds = motion.elapsedAt(EngineClock.engineNow(), age) + ahead
-        motion.sample(seconds, aim, 0)
-        if (aim[0] !in -85.0..85.0 || aim[1] !in -180.0..180.0) return null
-        return coord(aim[0], aim[1]).takeIf { it.usable() }
+        val seconds = motion.elapsedAt(engineNowS, age)
+        return layout.sampleFollowPoint(
+            key = entry.slotKey,
+            motion = motion,
+            tNow = motion.answerTime + seconds,
+            aheadSeconds = ahead,
+            out = aim,
+        )
     }
 
     fun draw(
@@ -213,47 +251,153 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         drawn = false
         animating = false
         if (pieces.isEmpty()) return false
+        layout.beginFrame()
+        val canvasW = canvas.width
+        val canvasH = canvas.height
+        val hasBounds = canvasW > 0 && canvasH > 0
+
         var available = false
-        for (item in pieces) {
+        for (i in pieces.indices) {
+            val item = pieces[i]
             val age = nowMs - (item.motion.receivedAt ?: received)
             item.show = false
+            item.near = false
+            item.sampledBody = false
+            item.moving = false
+            item.backMetres = 0.0
             item.expired = age >= VEHICLE_EXPIRE_MS
             item.dim = age >= VEHICLE_DIM_MS || !item.live || item.motion.estimate
             item.aside = (placesInFocus || selected != null) && !item.motion.selected
-            if (item.expired) continue
+            if (item.expired) {
+                centerCoordinates[2 * i] = 0.0
+                centerCoordinates[2 * i + 1] = 0.0
+                continue
+            }
             available = true
             val seconds = item.motion.elapsedAt(engineNowS, age)
-            item.moving = item.motion.sample(seconds, coordinates, item.offset)
-            if (item.motion.selected && zoom >= VehicleGlyphMetrics.DEST_MIN_ZOOM && age < VEHICLE_DIM_MS) {
-                val approach = item.motion.approachAt(seconds)
-                if (approach != null && approach.nearby(coordinates[item.offset], coordinates[item.offset + 1])) {
-                    drawSectors(canvas, approach, density, dark, item, project)
-                }
+            val tNow = item.motion.answerTime + seconds
+            val state = if (layout.shouldStepThisFrame(i, item.slotKey, item.wasNear || !hasBounds, item.motion.selected)) {
+                layout.stepVehicle(item.slotKey, item.motion, tNow, nowMs)
+            } else {
+                layout.shownState(item.slotKey) ?: layout.stepVehicle(item.slotKey, item.motion, tNow, nowMs)
             }
+            item.shownState = state
+            item.moving = state.moving
+            centerCoordinates[2 * i] = state.lat
+            centerCoordinates[2 * i + 1] = state.lon
         }
         if (!available) return false
-        project(coordinates, pixels)
+        project(centerCoordinates, centerPixels)
+
+        val pad = 60f * density
+        val wF = canvasW.toFloat()
+        val hF = canvasH.toFloat()
 
         if (zoom < VehicleGlyphMetrics.BODY_MIN_ZOOM) {
+            if (hasBounds) {
+                for (i in pieces.indices) {
+                    val item = pieces[i]
+                    if (item.expired) continue
+                    val cx = centerPixels[2 * i].toFloat()
+                    val cy = centerPixels[2 * i + 1].toFloat()
+                    item.wasNear = cx in (-wF - pad)..(2f * wF + pad) && cy in (-hF - pad)..(2f * hF + pad)
+                }
+            }
             drawPictograms(canvas, density, zoom, dark)
             drawn = true
             return true
         }
 
-        val pad = 60f * density
+        // Queue spacing runs only on vehicles in or within one viewport margin of the screen.
+        layout.beginPlacement()
+        for (i in pieces.indices) {
+            val item = pieces[i]
+            if (item.expired) continue
+            val state = item.shownState ?: continue
+            val cx = centerPixels[2 * i].toFloat()
+            val cy = centerPixels[2 * i + 1].toFloat()
+            val holdPx = layout.heldBackMetres(item.slotKey).toFloat() * pxPerMetre
+            val nearMinX = -wF - pad - holdPx
+            val nearMaxX = 2f * wF + pad + holdPx
+            val nearMinY = -hF - pad - holdPx
+            val nearMaxY = 2f * hF + pad + holdPx
+            val isNear = !hasBounds || item.motion.selected ||
+                (cx in nearMinX..nearMaxX && cy in nearMinY..nearMaxY)
+            item.wasNear = isNear
+            item.near = isNear
+            if (isNear) {
+                layout.addNearCandidate(i, item.slotKey, item.motion, state)
+            }
+        }
+        layout.solveSpacing(nowMs)
+        for (s in 0 until layout.solvedCount) {
+            val piece = pieces[layout.solvedPieceIndex(s)]
+            piece.backMetres = layout.solvedBackMetres(s)
+            if (layout.solvedQueueMoving(s)) piece.moving = true
+        }
+
+        // Sample full carriage joints only for vehicles whose shifted bodies can touch the screen.
+        var packedDoubles = 0
+        for (i in pieces.indices) {
+            val item = pieces[i]
+            if (item.expired || !item.near) continue
+            val cx = centerPixels[2 * i].toFloat()
+            val cy = centerPixels[2 * i + 1].toFloat()
+            val shiftPx = pad + (item.motion.body.length.toFloat() + item.backMetres.toFloat() + 20f) * pxPerMetre
+            val mayTouchScreen = !hasBounds || item.motion.selected ||
+                (cx in -shiftPx..(wF + shiftPx) && cy in -shiftPx..(hF + shiftPx))
+            if (!mayTouchScreen) {
+                item.clearFrame()
+                continue
+            }
+            item.sampledBody = true
+            item.activeOffset = packedDoubles
+            packedDoubles += item.motion.len
+        }
+        if (packedDoubles == 0) {
+            drawn = true
+            return true
+        }
+        if (activeCoordinates.size != packedDoubles) {
+            activeCoordinates = DoubleArray(packedDoubles)
+            activePixels = DoubleArray(packedDoubles)
+        }
+        for (item in pieces) {
+            if (!item.sampledBody) continue
+            val state = item.shownState ?: continue
+            state.rec.owner.sampleBody(
+                hop = state.rec,
+                share = state.f,
+                prevTrack = state.prevTrack,
+                backM = item.backMetres,
+                out = activeCoordinates,
+                start = item.activeOffset,
+            )
+            val age = nowMs - (item.motion.receivedAt ?: received)
+            if (item.motion.selected && zoom >= VehicleGlyphMetrics.DEST_MIN_ZOOM && age < VEHICLE_DIM_MS) {
+                val approach = item.motion.approachFor(state.rec)
+                if (approach != null &&
+                    approach.nearby(activeCoordinates[item.activeOffset], activeCoordinates[item.activeOffset + 1])
+                ) {
+                    drawSectors(canvas, approach, density, dark, item, project)
+                }
+            }
+        }
+        project(activeCoordinates, activePixels)
+
         val minW = VehicleGlyphMetrics.minBodyWidthDp(zoom) * density
         bodies?.begin()
 
         for (item in pieces) {
-            if (item.expired) continue
+            if (!item.sampledBody) continue
             item.clearFrame()
-            val index = item.offset
-            val x = pixels[index].toFloat()
-            val y = pixels[index + 1].toFloat()
+            val index = item.activeOffset
+            val x = activePixels[index].toFloat()
+            val y = activePixels[index + 1].toFloat()
             val w = max(item.motion.body.width.toFloat() * pxPerMetre, minW)
             item.bodyWidth = w
             val reachPx = pad + (item.motion.body.length.toFloat() * 0.5f + 10f) * pxPerMetre
-            item.show = x in -reachPx..(canvas.width + reachPx) && y in -reachPx..(canvas.height + reachPx)
+            item.show = x in -reachPx..(wF + reachPx) && y in -reachPx..(hF + reachPx)
             if (!item.show) continue
             if (item.moving) animating = true
 
@@ -274,8 +418,8 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
                 var raised = false
                 if (view3d != null && bodies != null && item.motion.body.design != null) {
                     val radius = bodies.add(
-                        view3d, item.motion, fill, index, coordinates, pixels,
-                        pxPerMetre, zoom, canvas.width, canvas.height, tunnels, bodyAlpha,
+                        view3d, item.motion, fill, index, activeCoordinates, activePixels,
+                        pxPerMetre, zoom, canvasW, canvasH, tunnels, bodyAlpha,
                         item.hitSegments, item.hitHalves, anchorBuf,
                     )
                     if (radius > 0f) {
@@ -317,11 +461,12 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         val scale = VehicleGlyphMetrics.iconScaleBelowBody(zoom)
         val pad = 60f * density
         val marginPx = VehicleGlyphMetrics.BADGE_MARGIN_DP * scale * density
-        for (item in pieces) {
+        for (i in pieces.indices) {
+            val item = pieces[i]
             if (item.expired) continue
             item.clearFrame()
-            val x = pixels[item.offset].toFloat()
-            val y = pixels[item.offset + 1].toFloat()
+            val x = centerPixels[2 * i].toFloat()
+            val y = centerPixels[2 * i + 1].toFloat()
             item.show = x in -pad..(canvas.width + pad) && y in -pad..(canvas.height + pad)
             if (!item.show) continue
             if (item.moving) animating = true
@@ -495,12 +640,12 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
         var anySurface = false
         var anyUnder = false
         for (car in 0 until cars) {
-            val frontIdx = item.offset + 2 + car * 2
+            val frontIdx = item.activeOffset + 2 + car * 2
             val rearIdx = frontIdx + 2
-            val fx = pixels[frontIdx].toFloat()
-            val fy = pixels[frontIdx + 1].toFloat()
-            val rx = pixels[rearIdx].toFloat()
-            val ry = pixels[rearIdx + 1].toFloat()
+            val fx = activePixels[frontIdx].toFloat()
+            val fy = activePixels[frontIdx + 1].toFloat()
+            val rx = activePixels[rearIdx].toFloat()
+            val ry = activePixels[rearIdx + 1].toFloat()
             val dx = fx - rx
             val dy = fy - ry
             val span = hypot(dx, dy)
@@ -522,7 +667,7 @@ internal class VehicleDrawing(motions: List<VehicleMotion>, private val received
             val by = ry + uy * backInset
             val pfx = fx - ux * frontInset
             val pfy = fy - uy * frontInset
-            val under = onRails && tunnels!!.onTunnel(coordinates, frontIdx)
+            val under = onRails && tunnels!!.onTunnel(activeCoordinates, frontIdx)
             carValid[car] = true
             carBx[car] = bx
             carBy[car] = by

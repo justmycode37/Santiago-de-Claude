@@ -24,6 +24,7 @@ internal class VehicleRenderer3d(private val density: Float) {
     private var plane = DoubleArray(28)
     private var roof = FloatArray(plane.size)
     private var lifts = FloatArray(plane.size / 2)
+    private var jointValid = BooleanArray(plane.size / 2)
 
     /** Number of carriages written into the caller's hit buffers by the last [add] call. */
     var lastHitCount: Int = 0
@@ -60,20 +61,31 @@ internal class VehicleRenderer3d(private val density: Float) {
             plane = DoubleArray(motion.len)
             roof = FloatArray(motion.len)
             lifts = FloatArray(motion.len / 2)
+            jointValid = BooleanArray(motion.len / 2)
         }
 
         // Each joint is converted once even when the adjacent carriages turn a corner.
+        // A long train whose tail passes behind the camera keeps its visible front coaches in 3D.
         var radius = 0f
+        var anyJointValid = false
         for (at in 0 until motion.len step 2) {
             val east = view.east(coordinates[index + at + 1])
             val north = view.north(coordinates[index + at])
             plane[at] = east
             plane[at + 1] = north
-            if (view.projectMetres(east, north, height, roof, at) < 0.0) return 0f
+            val j = at / 2
+            if (view.projectMetres(east, north, height, roof, at) < 0.0) {
+                jointValid[j] = false
+                lifts[j] = 0f
+                continue
+            }
+            jointValid[j] = true
+            anyJointValid = true
             val lift = hypot(pixels[index + at] - roof[at], pixels[index + at + 1] - roof[at + 1])
-            lifts[at / 2] = lift.toFloat()
+            lifts[j] = lift.toFloat()
             radius = max(radius, ((width * scale + lift) * 0.5).toFloat())
         }
+        if (!anyJointValid) return 0f
         val margin = 2 * radius + 6 * density
         val minCoarsePx = (VehicleHull.SIMPLE_MAX_DP * density).toFloat()
         val promoteFloorPx = 2f * density
@@ -81,6 +93,7 @@ internal class VehicleRenderer3d(private val density: Float) {
         for (i in 0 until body.cars) {
             val front = 2 * (i + 1)
             val rear = front + 2
+            if (!jointValid[front / 2] || !jointValid[rear / 2]) continue
             val x = roof[front]
             val y = roof[front + 1]
             val u = roof[rear]
@@ -97,12 +110,14 @@ internal class VehicleRenderer3d(private val density: Float) {
         }
         val before = count
         val midCar = body.cars / 2
+        val evenCars = body.cars > 0 && body.cars % 2 == 0
         var hits = 0
         var anchorSet = false
         var hitRadius = 0f
         for (i in 0 until body.cars) {
             val front = 2 * (i + 1)
             val rear = front + 2
+            if (!jointValid[front / 2] || !jointValid[rear / 2]) continue
             val x = roof[front]
             val y = roof[front + 1]
             val u = roof[rear]
@@ -132,10 +147,22 @@ internal class VehicleRenderer3d(private val density: Float) {
                 hitHalves[hits] = carHalf
                 hits++
             }
-            if (anchor != null && anchor.size >= 2 && (!anchorSet || i == midCar)) {
-                anchor[0] = (segment[0] + segment[2]) * 0.5f
-                anchor[1] = (segment[1] + segment[3]) * 0.5f
-                if (i == midCar) anchorSet = true
+            if (anchor != null && anchor.size >= 2) {
+                if (evenCars && (i == midCar - 1 || i == midCar)) {
+                    val midJoint = 2 * (midCar + 1)
+                    if (jointValid[midJoint / 2]) {
+                        anchor[0] = roof[midJoint]
+                        anchor[1] = roof[midJoint + 1]
+                        anchorSet = true
+                    } else if (!anchorSet) {
+                        anchor[0] = (segment[0] + segment[2]) * 0.5f
+                        anchor[1] = (segment[1] + segment[3]) * 0.5f
+                    }
+                } else if (!anchorSet || (!evenCars && i == midCar)) {
+                    anchor[0] = (segment[0] + segment[2]) * 0.5f
+                    anchor[1] = (segment[1] + segment[3]) * 0.5f
+                    if (!evenCars && i == midCar) anchorSet = true
+                }
             }
 
             // Back to front, including where two trains cross or curve around one another.
@@ -150,7 +177,12 @@ internal class VehicleRenderer3d(private val density: Float) {
         lastHitCount = hits
         if (hitSegments == null) {
             // Preserve legacy pixel update when a caller does not supply dedicated hit buffers.
-            for (i in 0 until motion.len) pixels[index + i] = (pixels[index + i] + roof[i]) / 2
+            for (at in 0 until motion.len step 2) {
+                if (jointValid[at / 2]) {
+                    pixels[index + at] = (pixels[index + at] + roof[at]) / 2
+                    pixels[index + at + 1] = (pixels[index + at + 1] + roof[at + 1]) / 2
+                }
+            }
         }
         return if (hitRadius > 0f) hitRadius else radius
     }

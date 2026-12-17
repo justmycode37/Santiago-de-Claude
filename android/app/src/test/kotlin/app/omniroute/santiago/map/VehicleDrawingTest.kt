@@ -10,6 +10,7 @@ import kante.v1.Line
 import kante.v1.LiveInfo
 import kante.v1.LiveState
 import kante.v1.Mode
+import kante.v1.Onward
 import kante.v1.Vehicle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -391,5 +392,91 @@ class VehicleDrawingTest {
         assertTrue("Bus 10 rear carriage should render window band (got $busRearGlass px)", busRearGlass > 15)
         assertTrue("Bus 10 front carriage should render window band (got $busFrontGlass px)", busFrontGlass > 20)
         assertTrue("Bus 10 rear carriage should be shaded and outlined (got ${busRearColors.size} colors)", busRearColors.size >= 4)
+    }
+
+    @Test fun snapshotSwapCarriesGlidedPositionAndFollowPointWithoutJumping() {
+        val dp = 2f
+        val pxPerM = 1.24f
+        val start = atMetres(-200.0, 0.0)
+        val end = atMetres(200.0, 0.0)
+        val line = Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9").setCategory("T").setOperator("BERNMOBIL").build()
+        val sharedLayout = FleetLayout()
+
+        val v1 = Vehicle.newBuilder()
+            .setTripId("glide-9").setServiceDate("2026-12-17").setLine(line)
+            .setFrom(start).setTo(end).setDep(0).setArr(100).setNextSeq(2).setFrac(0.20f)
+            .setLive(LiveState.LIVE_STATE_OBSERVED).build()
+        val d1 = VehicleDrawing(listOf(VehicleMotion(v1, engineTime = 20, selected = true, receivedAt = 1_000L)), 1_000L)
+        d1.attachLayout(sharedLayout)
+
+        val bmp1 = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
+        assertTrue(
+            d1.drawProjected(
+                Canvas(bmp1), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
+                bodies = null, tunnels = null, view3d = null, nowMs = 1_000L, engineNowS = 20.0,
+                project = planarProjector(pxPerM),
+            )
+        )
+        // 20% along [-200..+200] is -120 m east of centre.
+        val initialX = 320f - 120f * pxPerM
+        assertEquals("glide-9", d1.hit(PointF(initialX, 320f), dp)?.tripId)
+
+        // Swap to a new VehicleDrawing whose raw answer jumps 180 m ahead to frac = 0.65 (+60 m east).
+        val v2 = v1.toBuilder().setFrac(0.65f).build()
+        val d2 = VehicleDrawing(listOf(VehicleMotion(v2, engineTime = 20, selected = true, receivedAt = 1_033L)), 1_033L)
+        d2.attachLayout(sharedLayout)
+
+        val bmp2 = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
+        assertTrue(
+            d2.drawProjected(
+                Canvas(bmp2), dp, pxPerM, zoom = 16.0, tilt = 0.0, dark = true,
+                bodies = null, tunnels = null, view3d = null, nowMs = 1_033L, engineNowS = 20.033,
+                project = planarProjector(pxPerM),
+            )
+        )
+        val jumpedX = 320f + 60f * pxPerM
+        assertTrue(d2.animating)
+        assertEquals("vehicle stays near its carried position on swap", "glide-9", d2.hit(PointF(initialX, 320f), dp, exact = true)?.tripId)
+        assertNull("vehicle must not teleport to raw +60 m answer on swap", d2.hit(PointF(jumpedX, 320f), dp, exact = true))
+
+        val followNow = checkNotNull(d2.followPointAt(v2.key, ahead = 0.0, nowMs = 1_033L, engineNowS = 20.033))
+        val followEastM = (followNow.lonE7 / 1e7 - originLon) * kx
+        assertTrue("follow camera also tracks glided position instead of jumping (got $followEastM m)", followEastM < -110.0)
+    }
+
+    @Test fun twoSameDirectionTramsAtSamePlatformQueueInsteadOfDoubling() {
+        val dp = 2f
+        val pxPerM = 2.0f
+        val platform = atMetres(0.0, 0.0)
+        val onwardStop = atMetres(200.0, 0.0)
+        val line9 = Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9").setCategory("T").setOperator("BERNMOBIL").build()
+        val line6 = Line.newBuilder().setMode(Mode.MODE_TRAM).setName("6").setCategory("T").setOperator("BERNMOBIL").build()
+
+        val first = Vehicle.newBuilder()
+            .setTripId("front-tram").setServiceDate("2026-12-17").setLine(line9)
+            .setFrom(platform).setTo(platform).setPoint(platform).setDep(200).setNextSeq(4)
+            .setOnward(Onward.newBuilder().setNextSeq(5).setTo(onwardStop).setDep(200).setArr(260))
+            .setLive(LiveState.LIVE_STATE_OBSERVED).build()
+        val second = Vehicle.newBuilder()
+            .setTripId("queued-tram").setServiceDate("2026-12-17").setLine(line6)
+            .setFrom(platform).setTo(platform).setPoint(platform).setDep(230).setNextSeq(4)
+            .setOnward(Onward.newBuilder().setNextSeq(5).setTo(onwardStop).setDep(230).setArr(290))
+            .setLive(LiveState.LIVE_STATE_OBSERVED).build()
+
+        val drawing = VehicleDrawing(
+            listOf(VehicleMotion(first, engineTime = 150), VehicleMotion(second, engineTime = 150)),
+            received = 1_000L,
+        )
+        val bmp = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888)
+        assertTrue(
+            drawing.drawProjected(
+                Canvas(bmp), dp, pxPerM, zoom = 16.5, tilt = 0.0, dark = true,
+                bodies = null, tunnels = null, view3d = null, nowMs = 1_000L, engineNowS = 150.0,
+                project = planarProjector(pxPerM),
+            )
+        )
+        // Platform centre (320, 320) hits the first-departing tram; ~44 m behind hits the queued tram.
+        assertEquals("front-tram", drawing.hit(PointF(320f, 320f), dp, exact = true)?.tripId)
+        assertEquals("queued-tram", drawing.hit(PointF(320f - 44f * pxPerM, 320f), dp, exact = true)?.tripId)
     }
 }
