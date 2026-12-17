@@ -1,60 +1,43 @@
-/* Mountain biking add-on (src/extensions/mtb/) */
 .pl-go.mtb-alt { background: var(--row-bg); color: var(--bar-text); }
 .pl-go.mtb-alt:active { background: var(--pressed); }
-.kj :is(.mtb-down, .mtb-there) .ob-ic svg {
-  width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
-}
+.kj :is(.mtb-down, .mtb-there) .ob-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+  stroke-linejoin: round; }
 .kj .tl-rail.mtb::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--ink-2); }
-.kj .tl-rail.mtb .mtb-ic {
-  position: absolute; z-index: 2; left: -3px; top: 5px; width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--surface);
-  color: var(--ink);
-}
-.kj .tl-rail.mtb svg {
-  display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
-}
+.kj .tl-rail.mtb .mtb-ic { position: absolute; z-index: 2; left: -3px; top: 5px; width: 18px; height: 18px; padding: 2px; border-radius: 50%;
+  background: var(--surface); color: var(--ink); }
+.kj .tl-rail.mtb svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+  stroke-linejoin: round; }
 .kj .tl-mtb .mtb-legs { margin-bottom: 6px; }
-.kj .tl-place.to:has(+ .tl-mtb) .od-pin { border-radius: 50%; transform: none; border: 4px solid var(--ink); background: var(--surface); box-shadow: none; }
-
-/* Route card */
-.mtb-panel {
-  position: fixed; z-index: 14; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom) + var(--bar-space, 0px)); display: flex;
+.kj .tl-place.to:has(+ .tl-mtb) .od-pin { border-radius: 50%; transform: none; border: 4px solid var(--ink); background: var(--surface);
+  box-shadow: none; }
+.mtb-panel { position: fixed; z-index: 14; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom) + var(--bar-space, 0px)); display: flex;
   flex-direction: column; box-sizing: border-box; width: min(420px, calc(100% - 20px)); max-height: 55vh; max-height: 55dvh; overflow-y: auto;
   overscroll-behavior: contain; padding: 12px 14px 14px; border: 1px solid var(--hair); border-radius: 20px; background: var(--sheet-bg);
   color: var(--bar-text); box-shadow: var(--shadow); transform: translate(-50%, calc(100% + 20px)); transition: transform .3s var(--spring);
-  visibility: hidden;
-}
+  visibility: hidden; }
 .mtb-panel.open { transform: translate(-50%, 0); visibility: visible; }
 @media (prefers-reduced-motion: reduce) { .mtb-panel { transition: none; } }
 .mtb-body { display: contents; }
 .mtb-steps { order: 1; }
 body.mtb-over-sheet:has(.mtb-panel.open) :is(.kj.psheet, .ps-mapcard, .kj.ksheet, .kj.sheet-foot) { visibility: hidden; }
-body:has(.mtb-panel.open):is(:not(.journey-mode), .mtb-over-sheet) > .map-foot {
-  display: flex; bottom: calc(var(--mtb-panel-h, 0px) + 16px + env(safe-area-inset-bottom, 0px) + var(--bar-space, 0px));
-}
-
+body:has(.mtb-panel.open):is(:not(.journey-mode), .mtb-over-sheet) > .map-foot { display: flex;
+  bottom: calc(var(--mtb-panel-h, 0px) + 16px + env(safe-area-inset-bottom, 0px) + var(--bar-space, 0px)); }
 .mtb-head { display: flex; align-items: flex-start; gap: 8px; }
 .mtb-title { flex: 1; min-width: 0; padding-top: 4px; }
 .mtb-title h2, .mtb-title small, .mtb-step { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mtb-title h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .mtb-title small { display: block; margin-top: 1px; font-size: 13px; color: var(--bar-secondary); }
-.mtb-close {
-  position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%;
-  background: var(--row-bg); color: var(--bar-text); cursor: pointer;
-}
+.mtb-close { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--row-bg); color: var(--bar-text); cursor: pointer; }
 .mtb-close::after { content: ""; position: absolute; inset: -4px; }
 .mtb-close svg { width: 18px; height: 18px; stroke-width: 2.4; }
 .mtb-note { margin: 6px 0 2px; font-size: 14px; color: var(--bar-secondary); }
-
 .mtb-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; margin-top: 10px; }
-.mtb-option {
-  min-width: 0; min-height: 56px; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 7px; padding: 8px 10px;
-  border: 1.5px solid var(--hair); border-radius: 14px; background: none; color: var(--bar-text); font: inherit; text-align: left;
-  cursor: pointer;
-}
+.mtb-option { min-width: 0; min-height: 56px; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 7px; padding: 8px 10px;
+  border: 1.5px solid var(--hair); border-radius: 14px; background: none; color: var(--bar-text); font: inherit; text-align: left; cursor: pointer; }
 .mtb-option b { font-size: 16px; font-weight: 600; white-space: nowrap; }
 .mtb-option small { grid-column: 1 / -1; font-size: 12px; line-height: 1.3; color: var(--bar-secondary); }
 .mtb-option[aria-checked="true"] { border-color: var(--user-blue); background: color-mix(in srgb, var(--user-blue) 10%, transparent); }
-
 .mtb-steps summary { display: flex; align-items: center; min-height: 44px; font-size: 14px; color: var(--accent-ink); cursor: pointer; list-style: none; }
 .mtb-steps summary::-webkit-details-marker { display: none; }
 .mtb-steps summary::after { content: "›"; margin-left: 6px; transition: transform .2s ease; }
@@ -63,7 +46,6 @@ body:has(.mtb-panel.open):is(:not(.journey-mode), .mtb-over-sheet) > .map-foot {
 .mtb-legs li { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
 .mtb-step { flex: 1; min-width: 0; }
 .mtb-legs li small { color: var(--bar-secondary); font-size: 13px; white-space: nowrap; }
-
 .mtb-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #7a7a80; }
 .mtb-dot.s0 { background: #1f8a3a; }
 .mtb-dot.s1 { background: #2a6fdb; }
@@ -75,13 +57,10 @@ body:has(.mtb-panel.open):is(:not(.journey-mode), .mtb-over-sheet) > .map-foot {
 .mtb-dot.s4, .mtb-dot.s5 { border-radius: 2px; transform: rotate(45deg) scale(.85); }
 .mtb-dot.lift { border-radius: 2px; background: var(--bar-text); }
 .mtb-dot.walk { background: transparent; border: 2px solid #8e8e93; box-sizing: border-box; }
-
 .t-seg.mtb-speed { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 8px 0 0; }
 .t-seg.mtb-speed button { padding: 9px 4px; white-space: nowrap; }
 .mtb-sum { margin: 8px 0 0; font-size: 14px; color: var(--bar-secondary); }
 .mtb-unsure { margin: 6px 0 10px; font-size: 15px; }
-
-/* Settings measured speeds */
 .mtb-stats { width: calc(100% - 32px); margin: 10px 16px 4px; border-collapse: collapse; font-size: 15px; color: var(--bar-text); }
 .mtb-stats caption { padding: 0 0 4px; text-align: left; font-size: 13px; color: var(--bar-secondary); }
 .mtb-stats th, .mtb-stats td { padding: 6px 0 6px 12px; text-align: right; font-weight: 400; vertical-align: top; }
