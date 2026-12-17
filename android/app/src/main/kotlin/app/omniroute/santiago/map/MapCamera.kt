@@ -7,6 +7,7 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import kante.v1.BBox
 import kante.v1.Coord
+import kante.v1.Place
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -34,6 +35,30 @@ internal fun BBox.buffered(): BBox {
 internal fun BBox.covers(other: BBox) =
     southWest.lon <= other.southWest.lon && southWest.lat <= other.southWest.lat &&
         northEast.lon >= other.northEast.lon && northEast.lat >= other.northEast.lat
+
+// The mobile list frames up to eight places only if none of its first five is
+// visible. Test screen positions, since the sheet can cover the map centre.
+internal fun searchFrame(items: List<Place>): List<Coord> = items.asSequence()
+    .filter { it.hasPos() && it.pos.usable() }.map { it.pos }.take(8).toList()
+
+internal fun searchNeedsFit(
+    points: List<Coord>, width: Int, height: Int, padding: IntArray,
+    project: (DoubleArray, DoubleArray) -> Unit,
+): Boolean {
+    if (points.isEmpty()) return false
+    val input = DoubleArray(min(5, points.size) * 2)
+    for (i in input.indices step 2) {
+        input[i] = points[i / 2].lat
+        input[i + 1] = points[i / 2].lon
+    }
+    val pixels = DoubleArray(input.size)
+    project(input, pixels)
+    return (pixels.indices step 2).none { i ->
+        val x = pixels[i]
+        val y = pixels[i + 1]
+        x >= padding[0] && x <= width - padding[2] && y >= padding[1] && y <= height - padding[3]
+    }
+}
 
 /** Room above a fitted point for the head of a start or end pin (dp). */
 internal const val FIT_MARGIN_TOP = 40f
@@ -119,7 +144,7 @@ internal class CameraState(private val saved: Bundle) {
 
     fun record(command: MapCamera, width: Int, height: Int, top: Float) {
         saved.putLong("command", command.id)
-        if (command.fit) {
+        if (command.fit && command.searchPoints.isEmpty()) {
             saved.putInt("fitWidth", width)
             saved.putInt("fitHeight", height)
             saved.putFloat("fitTop", top)
@@ -153,10 +178,10 @@ internal class CameraState(private val saved: Bundle) {
 
         val position = CameraPosition.Builder(fit ?: now).apply {
             if (fit != null) {
-                zoom(fit.zoom.coerceIn(6.0, 18.0))
+                zoom(fit.zoom.coerceIn(6.0, if (command.searchPoints.isEmpty()) 18.0 else 16.0))
             } else if (target != null || command.fit) {
                 target((target ?: area.center).latLng())
-                if (command.fit) zoom(16.2)
+                if (command.fit) zoom(if (command.searchPoints.isEmpty()) 16.2 else 16.0)
                 padding(DoubleArray(padding.size) { padding[it].toDouble() })
             }
             command.zoom?.takeIf { it.isFinite() }?.let { zoom(it.coerceIn(6.0, 20.0)) }

@@ -404,11 +404,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
         if (cat == null) {
             model.back()
         } else {
-            model.category = null
-            model.query = ""
-            model.searchArea = null
-            model.searchReply = null
-            model.pins = emptyList()
+            model.closeCategory()
         }
     }
 
@@ -429,9 +425,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
             if (trimmed.isNotEmpty()) {
                 val destPlaces = shownResults.filter(::isPlaceDestination)
                 val synthetic = Category("“$trimmed”", listOf(trimmed), emptyList())
-                model.searchReply = model.searchReply?.copy(items = destPlaces, category = synthetic)
-                model.category = synthetic
-                model.pins = destPlaces
+                model.showNamedPlaces(synthetic, destPlaces)
             }
         }
     }

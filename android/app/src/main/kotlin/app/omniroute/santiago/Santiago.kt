@@ -157,9 +157,7 @@ internal fun Santiago(model: Planner, dark: Boolean) {
     }
     BackHandler(enabled = model.explorer.active || model.panel != null || model.pinTarget != null || model.waitingFor != null) {
         if (!model.explorer.active && model.panel is Panel.Search && model.category != null && model.pinTarget == null) {
-            model.category = null
-            model.query = ""
-            model.pins = emptyList()
+            model.closeCategory()
         } else model.back()
     }
     model.offeredAddon?.let { next ->

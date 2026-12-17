@@ -58,6 +58,8 @@ data class MapCamera(
     val tilt: Double? = null,
     val fit: Boolean = false,
     val animate: Boolean = true,
+    /** A single, ordered search frame, independent of any journey underneath the results. */
+    val searchPoints: List<Coord> = emptyList(),
 )
 
 /**

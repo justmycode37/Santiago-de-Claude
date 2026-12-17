@@ -572,7 +572,19 @@ internal class MapSurface(
         if (resizing && (vehicleCamera.active || frame.explorer?.active == true ||
                 !camera.needsRefit(command, width, height, frame.topInset.value))) return
         val bounds = Bounds()
-        if (command.fit) {
+        val insets = cameraInsets(
+            width, height, dp, frame.topInset.value, frame.bottomInset.value,
+            controlsAtEnd = command.fit, rtl = layoutDirection == LAYOUT_DIRECTION_RTL,
+        )
+        if (command.searchPoints.isNotEmpty()) {
+            if (!searchNeedsFit(command.searchPoints, width, height, insets) { coords, out ->
+                controller.projection.toScreenLocations(coords, out)
+            }) {
+                camera.record(command, width, height, frame.topInset.value)
+                return
+            }
+            command.searchPoints.forEach { bounds.add(it) }
+        } else if (command.fit) {
             if (shapeJobs.isNotEmpty()) return
             val route = shapes[ROUTE]?.bounds
             val trails = shapes[TRAILS]?.bounds
@@ -586,10 +598,6 @@ internal class MapSurface(
                 frame.destination?.pos?.let { bounds.add(it) }
             }
         }
-        val insets = cameraInsets(
-            width, height, dp, frame.topInset.value, frame.bottomInset.value,
-            controlsAtEnd = command.fit, rtl = layoutDirection == LAYOUT_DIRECTION_RTL,
-        )
         if (vehicleCamera.active) {
             if (command.fit || command.target != null) {
                 if (frame.explorer?.following == true) frame.explorer?.close()

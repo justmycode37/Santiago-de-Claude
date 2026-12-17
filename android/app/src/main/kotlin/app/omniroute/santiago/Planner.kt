@@ -212,6 +212,8 @@ internal class Planner @JvmOverloads constructor(
     var liveError by mutableStateOf(false)
     var query by mutableStateOf("")
     var category by mutableStateOf<Category?>(null)
+        private set
+    private var frameNextSearch = false
     var searchReply by mutableStateOf<SearchResults?>(null)
     var searchArea by mutableStateOf<BBox?>(null)
     var searchNear by mutableStateOf<Coord?>(null)
@@ -562,6 +564,7 @@ internal class Planner @JvmOverloads constructor(
 
     fun mapGesture() {
         cancelNearestBoard()
+        frameNextSearch = false
         mapChosen = true
         provisionalPick = false
         gesture()
@@ -652,6 +655,7 @@ internal class Planner @JvmOverloads constructor(
         locateTimeout?.cancel()
         if (panel is Panel.Search) stack.removeAt(stack.lastIndex)
         query = text.take(200)
+        frameNextSearch = false
         category = null
         searchArea = null
         searchNear = searchOrigin(center, bounds, fix?.takeIf { it.current }?.point, origin,
@@ -664,11 +668,42 @@ internal class Planner @JvmOverloads constructor(
 
     fun showCategory(c: Category) {
         if (panel !is Panel.Search) search(false)
+        frameNextSearch = true
         category = c
         query = ""
         searchReply = null
         searchArea = null
+        pins = emptyList()
         if (settings.prefs.searchHistory) library.category(c.id, c.label)
+    }
+
+    fun showNamedPlaces(c: Category, places: List<Place>) {
+        searchArea = null
+        searchReply = searchReply?.copy(items = places, category = c)
+        category = c
+        pins = places
+        frameNextSearch = true
+        frameSearchOnce(places)
+    }
+
+    fun closeCategory() {
+        frameNextSearch = false
+        category = null
+        query = ""
+        searchArea = null
+        searchReply = null
+        pins = emptyList()
+    }
+
+    private fun frameSearchOnce(places: List<Place>) {
+        if (!frameNextSearch || category == null || panel !is Panel.Search) return
+        frameNextSearch = false
+        if (searchArea != null) return
+        val points = searchFrame(places)
+        if (points.isNotEmpty()) {
+            gesture()
+            camera = MapCamera(++moveId, fit = true, searchPoints = points)
+        }
     }
 
     suspend fun performSearch() {
@@ -690,6 +725,7 @@ internal class Planner @JvmOverloads constructor(
             currentCoroutineContext().ensureActive()
             searchReply = result
             pins = result.items
+            frameSearchOnce(result.items)
         } finally { searchBusy = false }
     }
 

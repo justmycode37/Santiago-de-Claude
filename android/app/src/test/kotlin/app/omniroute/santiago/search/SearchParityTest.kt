@@ -536,6 +536,8 @@ class SearchParityTest {
         // Offline stop & Kante station deduplicate; swisstopo & Kante address deduplicate.
         assertTrue(sameSearchPlace(kanteStop, offlineStop))
         assertTrue(sameSearchPlace(kanteAddr, swisstopoAddr))
+        assertFalse(sameSearchPlace(kanteAddr, swisstopoAddr.toBuilder().setName("Kramgasse 14").build()))
+        assertFalse(sameSearchPlace(kanteWc2, bundledWcSameSpot.toBuilder().setName("Toilets").build()))
         assertEquals(listOf(kanteStop, kanteAddr), distinctPlaces(listOf(kanteStop, offlineStop, kanteAddr, swisstopoAddr)))
 
         // Saved place from bundled source suppresses matching Kante result.
