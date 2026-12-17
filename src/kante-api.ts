@@ -13,23 +13,18 @@ export const pathOf = encodePath;
 
 export type ModeWord = 'rail' | 'tram' | 'bus' | 'metro' | 'boat' | 'funicular' | 'cableway' | 'rack' | 'lift' | 'ondemand' | 'other';
 const WORDS: Record<Mode, ModeWord> = {
-  [Mode.UNSPECIFIED]: 'other', [Mode.RAIL]: 'rail', [Mode.TRAM]: 'tram', [Mode.BUS]: 'bus', [Mode.METRO]: 'metro',
-  [Mode.BOAT]: 'boat', [Mode.FUNICULAR]: 'funicular', [Mode.CABLEWAY]: 'cableway', [Mode.RACK]: 'rack',
-  [Mode.LIFT]: 'lift', [Mode.ON_DEMAND]: 'ondemand', [Mode.OTHER]: 'other',
+  [Mode.UNSPECIFIED]: 'other', [Mode.RAIL]: 'rail', [Mode.TRAM]: 'tram', [Mode.BUS]: 'bus', [Mode.METRO]: 'metro', [Mode.BOAT]: 'boat',
+  [Mode.FUNICULAR]: 'funicular', [Mode.CABLEWAY]: 'cableway', [Mode.RACK]: 'rack', [Mode.LIFT]: 'lift', [Mode.ON_DEMAND]: 'ondemand', [Mode.OTHER]: 'other',
 };
+const BY_WORD = new Map<string, Mode>(Object.entries(WORDS).filter(([m]) => +m !== Mode.UNSPECIFIED).map(([m, w]) => [w, +m as Mode]));
 export const modeWord = (m: Mode | null | undefined): ModeWord => WORDS[m ?? Mode.UNSPECIFIED] || 'other';
-const BY_WORD = new Map<string, Mode>(Object.entries(WORDS).filter(([m]) => Number(m) !== Mode.UNSPECIFIED).map(([m, w]) => [w, Number(m) as Mode]));
 export const modeOf = (w: string | null | undefined): Mode => BY_WORD.get(String(w || '')) ?? Mode.UNSPECIFIED;
-
-export const wordOf = (e: Record<number, string>, v: number | null | undefined): string => {
-  const name = v == null || v === 0 ? '' : e[v];
-  return name ? name.toLowerCase().replace(/_/g, '-') : '';
-};
+export const wordOf = (e: Record<number, string>, v: number | null | undefined): string =>
+  (v ? e[v]?.toLowerCase().replace(/_/g, '-') || '' : '');
 
 export type PlaceInfo = { -readonly [K in Exclude<keyof PoiInfo, '$typeName' | '$unknown'>]?: string };
 export function placeInfo(i: PoiInfo | null | undefined): PlaceInfo | undefined {
   if (!i) return undefined;
-  const out: PlaceInfo = {};
-  for (const [k, v] of Object.entries(i)) if (!k.startsWith('$') && typeof v === 'string' && v) out[k as keyof PlaceInfo] = v;
-  return Object.keys(out).length ? out : undefined;
+  const entries = Object.entries(i).filter(([k, v]) => !k.startsWith('$') && typeof v === 'string' && v);
+  return entries.length ? Object.fromEntries(entries) as PlaceInfo : undefined;
 }

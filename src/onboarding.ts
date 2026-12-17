@@ -1,4 +1,3 @@
-// First-visit introduction: welcome, guided Bern tram demo, walking speed, and access needs.
 import * as maplibregl from 'maplibre-gl';
 import { SETTINGS, type Settings } from './settings.ts';
 import { LAYERS } from './layers.ts';
@@ -7,25 +6,24 @@ import { textKey } from './store.ts';
 import { ONBOARDING } from './storage-names.ts';
 import { stationFrame } from './geo.ts';
 import { cumLength, nearestOnLine, pointAtLength } from './geom2d.ts';
+import { mk } from './dom.ts';
 
 type NeedKey = 'wheelchair' | 'stepFree' | 'fewerStairs' | 'noEscalators' | 'lowVision';
-interface Need { key: NeedKey; color: string; title: string; note: string; icon: string }
 type Act = 1 | 2 | 3;
 type DemoState = Act | 'arrived' | 'error';
 type DemoEnd = 'finished' | 'skipped' | 'unavailable';
-interface Demo { over: Promise<DemoEnd>; close(): void; next(): boolean }
 type PageName = 'welcome' | 'demo' | 'speed' | 'access';
 type XY = [x: number, y: number];
+interface Demo { over: Promise<DemoEnd>; close(): void; next(): boolean }
 interface Line { total: number; at(s: number): XY; bearing(s: number): number; nearest(p: XY): number }
 interface Clock { rate(): number; set(rate: number): void; wait(ms: number): Promise<void>; real(ms: number): Promise<void>; stop(): void }
 
 export const ONBOARDING_KEY = textKey(ONBOARDING);
 const html = document.documentElement;
 const reducedMotion = () => !!matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
 const SPEED_NOTES = ['A careful pace, or with small children', 'A stroll', 'The pace timetables assume', 'Walking with a purpose', 'Almost a jog'];
-const SPEEDS = SETTINGS.speedPresets.map((s, i, all) => ({ label: s.label, kmh: s.kmh, note: all.length === SPEED_NOTES.length ? SPEED_NOTES[i] : '' }));
-const NEEDS: Need[] = [
+const SPEEDS = SETTINGS.speedPresets.map((s, i, all) => ({ ...s, note: all.length === SPEED_NOTES.length ? SPEED_NOTES[i] : '' }));
+const NEEDS: { key: NeedKey; color: string; title: string; note: string; icon: string }[] = [
   { key: 'wheelchair', color: 'navy', title: 'I use a wheelchair', note: 'Step-free routes that also avoid barriers a wheelchair can’t pass.',
     icon: '<circle cx="10" cy="4.5" r="1.7" fill="currentColor" stroke="none" /><path d="M10 8v6h5.5l2.5 5M10 10.8h4.5M7.3 12.2a5 5 0 1 0 5.9 7" />' },
   { key: 'stepFree', color: 'sun', title: 'I can’t take stairs or escalators', note: 'For example with a pushchair, a walking aid or heavy luggage.',
@@ -38,11 +36,8 @@ const NEEDS: Need[] = [
     icon: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" />' },
 ];
 const impliedBy: Partial<Record<NeedKey, (p: Settings) => boolean>> = {
-  stepFree: (p) => p.wheelchair,
-  fewerStairs: (p) => p.stepFree,
-  noEscalators: (p) => p.stepFree,
+  stepFree: (p) => p.wheelchair, fewerStairs: (p) => p.stepFree, noEscalators: (p) => p.stepFree,
 };
-
 const WALK_1: XY[] = [[-68.8, -200.8], [-78.4, -198.5], [-85.7, -204.2], [-93, -202.3], [-94.1, -202.8], [-98.6, -207.9], [-99.9, -210.4]];
 const WALK_3: XY[] = [
   [120.3, -126.7], [118.7, -120.3], [117.6, -116.1], [116.8, -113.1], [116.6, -112.4], [116.4, -108.7], [103.6, -104.1],
@@ -56,54 +51,64 @@ const TRACK: XY[] = [
 const MODEL = stationFrame([7.4391, 46.9488]);
 const toLngLat = (p: XY): [number, number] => MODEL.toLL(p[0], p[1]);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const smooth = (t: number) => { t = clamp(t, 0, 1); return t * t * t * (t * (t * 6 - 15) + 10); };
-const gentle = (t: number) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-
+const smooth = (t: number) => {
+  const u = clamp(t, 0, 1);
+  return u * u * u * (u * (u * 6 - 15) + 10);
+};
+const gentle = (t: number) => {
+  const u = clamp(t, 0, 1);
+  return u * u * (3 - 2 * u);
+};
 function byLength(line: XY[]): Line {
-  const cum = cumLength(line);
-  const total = cum[cum.length - 1];
+  const cum = cumLength(line), total = cum[cum.length - 1];
   const at = (s: number): XY => pointAtLength(line, cum, clamp(s, 0, total)) as XY;
   return {
-    total,
-    at,
-    bearing(s) { const a = at(s - 4); const b = at(s + 4); return (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI; },
+    total, at,
+    bearing(s) {
+      const a = at(s - 4), b = at(s + 4);
+      return (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI;
+    },
     nearest: (p) => nearestOnLine(line, cum, p[0], p[1])?.s ?? 0,
   };
 }
-
-const track = byLength(TRACK);
-const walk1 = byLength(WALK_1);
-const walk3 = byLength(WALK_3);
-const S_HG = track.nearest([-102.4, -207.2]);
-const S_BHF = track.nearest([113, -127.9]);
-const LINE = '9';
-const WALK_MS = 1.3;
-const SPEED_1 = 1.5;
-const SPEED_3 = 1.9;
-const Z_WALK = 18.6;
-const Z_RIDE = 17.7;
-const LOAD_MS = 12000;
-const PACE = 3;
-const FAST = 2;
-
-const ICON_WALK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12.5" cy="4.6" r="1.8" fill="currentColor" stroke="none" /><path d="M12.5 8.2l-2.6 5 3.1 2.6.6 5M9.9 13.2l-1.2 3.6-2.4 3M12.5 8.2l3.2 2.6 2.8.6M12.3 8.4l-3.6 1.4-.9 3" /></svg>';
-const ICON_TRAM = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="5" width="13" height="12.5" rx="3" /><path d="M5.5 11.5h13M9 20.5l1.5-3M15 20.5l-1.5-3M9 5l3-2.5L15 5" /><circle cx="9" cy="14.5" r=".9" fill="currentColor" stroke="none" /><circle cx="15" cy="14.5" r=".9" fill="currentColor" stroke="none" /></svg>';
-const ICON_WAIT = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>';
-const ICON_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" /><circle cx="12" cy="10.5" r="2.4" /></svg>';
+const track = byLength(TRACK), walk1 = byLength(WALK_1), walk3 = byLength(WALK_3);
+const S0 = track.nearest([-102.4, -207.2]) - 9, S1 = track.nearest([113, -127.9]) - 9;
+const LINE = '9', WALK_MS = 1.3, SPEED_1 = 1.5, SPEED_3 = 1.9, Z_WALK = 18.6, Z_RIDE = 17.7, LOAD_MS = 12000, PACE = 3, FAST = 2;
+const svg = (inner: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+const ICONS = {
+  walk: svg('<circle cx="12.5" cy="4.6" r="1.8" fill="currentColor" stroke="none" />'
+    + '<path d="M12.5 8.2l-2.6 5 3.1 2.6.6 5M9.9 13.2l-1.2 3.6-2.4 3M12.5 8.2l3.2 2.6 2.8.6M12.3 8.4l-3.6 1.4-.9 3" />'),
+  tram: svg('<rect x="5.5" y="5" width="13" height="12.5" rx="3" /><path d="M5.5 11.5h13M9 20.5l1.5-3M15 20.5l-1.5-3M9 5l3-2.5L15 5" />'
+    + '<circle cx="9" cy="14.5" r=".9" fill="currentColor" stroke="none" /><circle cx="15" cy="14.5" r=".9" fill="currentColor" stroke="none" />'),
+  wait: svg('<circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" />'),
+  off: svg('<path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z" /><circle cx="12" cy="10.5" r="2.4" />'),
+};
+const CARDS = {
+  walk1: ['walk', 'Walk to tram platform B', `Across Hirschengraben, 40 m. Tram ${LINE} comes in 1 min`],
+  wait: ['wait', `Waiting for tram ${LINE}`, 'Bern, Hirschengraben, platform B'],
+  ride: ['tram', `You’re on tram ${LINE}`, 'The app noticed that you got on. Next stop: Bern, Bahnhof'],
+  there: ['off', 'Bern, Bahnhof: get off here', 'Then a short walk to the main entrance of the station'],
+  walk3: ['walk', 'Walk to the main entrance', 'Across Bahnhofplatz and under the Baldachin, 100 m'],
+  done: ['off', 'You have arrived', 'Bern main station, main entrance'],
+} as const satisfies Record<string, readonly [keyof typeof ICONS, string, string]>;
+const ACT_SAYS = [
+  '', 'Walking across Hirschengraben to the tram stop.',
+  'On tram 9 to Bern, Bahnhof. The app noticed that you got on.',
+  'Walking from the tram stop to the main entrance of the station.',
+];
 
 function makeClock(): Clock {
-  const waits = new Set<{ left: number; ok: () => void }>();
-  const timers: number[] = [];
-  let rate = PACE;
-  let dead = false;
-  let last = performance.now();
+  const waits = new Set<{ left: number; ok: () => void }>(), timers: number[] = [];
+  let rate = PACE, dead = false, last = performance.now();
   const id = window.setInterval(() => {
-    const now = performance.now();
-    const dt = Math.min(250, now - last) * rate;
+    const now = performance.now(), dt = Math.min(250, now - last) * rate;
     last = now;
     for (const w of [...waits]) {
       w.left -= dt;
-      if (w.left <= 0) { waits.delete(w); w.ok(); }
+      if (w.left <= 0) {
+        waits.delete(w);
+        w.ok();
+      }
     }
   }, 40);
   return {
@@ -111,70 +116,31 @@ function makeClock(): Clock {
     set(r) { rate = r; },
     wait: (ms) => new Promise<void>((ok) => { if (!dead) waits.add({ left: ms, ok }); }),
     real: (ms) => new Promise<void>((ok) => { if (!dead) timers.push(window.setTimeout(ok, ms)); }),
-    stop() { dead = true; clearInterval(id); waits.clear(); timers.forEach(clearTimeout); },
-  };
-}
-
-function makePlan(host: HTMLElement) {
-  const box = document.createElement('div');
-  box.className = 'ob-plan on';
-  box.innerHTML = `<div class="ob-plan-in">
-        <p class="ob-plan-k">Your trip</p>
-        <h2>Hirschengraben to Bern main station</h2>
-        <ol class="ob-legs">
-          <li class="walk"><i>${ICON_WALK}</i><span><b>Walk to the tram</b><small>Across Hirschengraben to platform B, 40 m</small></span></li>
-          <li class="tram"><i>${ICON_TRAM}</i><span><b>Tram ${LINE}</b><small>One stop to Bern, Bahnhof</small></span></li>
-          <li class="walk"><i>${ICON_WALK}</i><span><b>Walk to the station</b><small>Under the Baldachin to the main entrance, 100 m</small></span></li>
-        </ol>
-        <div class="ob-plan-bar"><i></i></div>
-        <p class="ob-plan-err" hidden>The map for the demo could not be loaded.</p>
-      </div>`;
-  host.appendChild(box);
-  return {
-    hide() { box.classList.remove('on'); },
-    fail() {
-      box.classList.add('on');
-      box.querySelector<HTMLElement>('.ob-plan-bar')!.hidden = true;
-      box.querySelector<HTMLElement>('.ob-plan-err')!.hidden = false;
+    stop() {
+      dead = true;
+      clearInterval(id);
+      waits.clear();
+      timers.forEach(clearTimeout);
     },
-    destroy() { box.remove(); },
   };
 }
 
 function makeTrip(host: HTMLElement, clock: Clock) {
-  const box = document.createElement('div');
-  box.className = 'ob-trip';
+  const box = mk('div', 'ob-trip');
   box.innerHTML = '<div class="ob-trip-map"></div><div class="ob-card" role="status"><span class="ob-card-ic"></span><span class="ob-card-t"><b></b><small></small></span></div>';
   host.appendChild(box);
   const card = box.querySelector<HTMLElement>('.ob-card')!;
-  const say = (icon: string, title: string, sub: string, kind: 'walk' | 'wait' | 'tram' | 'off') => {
+  const showCard = (k: keyof typeof CARDS) => {
+    const [kind, title, sub] = CARDS[k];
     card.dataset.kind = kind;
-    card.querySelector('.ob-card-ic')!.innerHTML = icon;
+    card.querySelector('.ob-card-ic')!.innerHTML = ICONS[kind];
     card.querySelector('b')!.textContent = title;
     card.querySelector('small')!.textContent = sub;
   };
-  const walking1 = () => say(ICON_WALK, 'Walk to tram platform B', `Across Hirschengraben, 40 m. Tram ${LINE} comes in 1 min`, 'walk');
-  const waiting = () => say(ICON_WAIT, `Waiting for tram ${LINE}`, 'Bern, Hirschengraben, platform B', 'wait');
-  const riding = () => say(ICON_TRAM, `You’re on tram ${LINE}`, 'The app noticed that you got on. Next stop: Bern, Bahnhof', 'tram');
-  const there = () => say(ICON_OFF, 'Bern, Bahnhof: get off here', 'Then a short walk to the main entrance of the station', 'off');
-  const walking3 = () => say(ICON_WALK, 'Walk to the main entrance', 'Across Bahnhofplatz and under the Baldachin, 100 m', 'walk');
-  const done = () => say(ICON_OFF, 'You have arrived', 'Bern main station, main entrance', 'off');
-  walking1();
-
-  const S0 = S_HG - 9;
-  const S1 = S_BHF - 9;
-  let map: maplibregl.Map | null = null;
-  let puck: maplibregl.Marker | null = null;
-  let puckEl: HTMLElement | null = null;
-  let raf = 0;
-  let dead = false;
-  let cam: { c: XY; b: number } | null = null;
-  let settled = false;
-  let loaded = false;
-  let tiled = false;
-  let timer = 0;
-  let settle: (ok: boolean) => void = () => {};
-
+  showCard('walk1');
+  let map: maplibregl.Map | null = null, puck: maplibregl.Marker | null = null, puckEl: HTMLElement | null = null;
+  let raf = 0, dead = false, settled = false, loaded = false, tiled = false, timer = 0;
+  let cam: { c: XY; b: number } | null = null, settle: (ok: boolean) => void = () => {};
   const place = (you: XY, center: XY, zoom: number, bearing: number) => {
     if (!map) return;
     puck?.setLngLat(toLngLat(you));
@@ -182,8 +148,7 @@ function makeTrip(host: HTMLElement, clock: Clock) {
     cam = { c: center, b: bearing };
   };
   const view = (line: Line, s: number, ahead: number, zoom: number, bearing: number) => place(line.at(s), line.at(s + ahead), zoom, bearing);
-  const asTram = (on: boolean) => { puckEl?.classList.toggle('tram', on); };
-
+  const asTram = (on: boolean) => puckEl?.classList.toggle('tram', on);
   const ready = new Promise<boolean>((resolve) => {
     settle = (ok) => {
       if (settled) return;
@@ -191,26 +156,18 @@ function makeTrip(host: HTMLElement, clock: Clock) {
       clearTimeout(timer);
       if (!ok) {
         try { map?.remove(); } catch { /* ignore */ }
-        map = null;
-        puck = null;
-        puckEl = null;
+        map = puck = puckEl = null;
       }
       resolve(ok);
     };
   });
   timer = window.setTimeout(() => settle(false), LOAD_MS);
   const both = () => { if (loaded && tiled) settle(true); };
-
   try {
-    const dark = html.dataset.theme === 'dark';
-    const style = (): Promise<maplibregl.StyleSpecification> => {
-      const have = STYLES[dark ? 'dark' : 'light'];
-      if (have) return Promise.resolve(have);
-      return fetch(STYLE_URL).then((r) => r.json()).then((base) => {
-        try { return dark ? makeDarkStyle(base) : base; } catch { return base; }
-      });
-    };
-    style().then((st) => {
+    const dark = html.dataset.theme === 'dark', have = STYLES[dark ? 'dark' : 'light'];
+    const loadStyle = have ? Promise.resolve(have)
+      : fetch(STYLE_URL).then((r) => r.json()).then((base) => { try { return dark ? makeDarkStyle(base) : base; } catch { return base; } });
+    loadStyle.then((st) => {
       if (dead || settled) return settle(false);
       map = new maplibregl.Map({
         container: box.querySelector<HTMLElement>('.ob-trip-map')!, style: st, interactive: false, attributionControl: false,
@@ -230,7 +187,9 @@ function makeTrip(host: HTMLElement, clock: Clock) {
       map.once('load', () => {
         if (dead || settled || !map) return settle(false);
         try {
-          const flat = st.layers.find((l) => l.type === 'fill' && (l as { 'source-layer'?: string })['source-layer'] === 'building') as { source: string } | undefined;
+          const flat = (st.layers as maplibregl.LayerSpecification[]).find(
+            (l) => l.type === 'fill' && 'source-layer' in l && l['source-layer'] === 'building',
+          ) as { source: string } | undefined;
           if (flat) {
             map.addLayer({
               id: 'ob-trip-houses', type: 'fill-extrusion', source: flat.source, 'source-layer': 'building', minzoom: 15,
@@ -251,18 +210,13 @@ function makeTrip(host: HTMLElement, clock: Clock) {
         for (let s = S0 - 30; s <= S1 + 26; s += 2) ride.push(toLngLat(track.at(s)));
         addLine('ob-ride', ride, '#d6001c', 6.5, dark ? '#1c1c1e' : '#ffffff', 11);
         for (const [id, w] of [['ob-walk1', WALK_1], ['ob-walk3', WALK_3]] as const) addLine(id, w.map(toLngLat), '#FFD34B', 7, '#14161A', 10);
-        const addStop = (at: XY, name: string, side: 'left' | 'right') => {
-          const e = document.createElement('div');
-          e.className = 'ob-stop ' + side;
+        for (const [at, name, side] of [[track.at(S0), 'Hirschengraben', 'left'], [track.at(S1), 'Bern, Bahnhof', 'right'], [walk3.at(walk3.total), 'Main entrance', 'right']] as const) {
+          const e = mk('div', 'ob-stop ' + side);
           e.innerHTML = `<i></i><span>${name}</span>`;
-          new maplibregl.Marker({ element: e, anchor: 'center' }).setLngLat(toLngLat(at)).addTo(map!);
-        };
-        addStop(track.at(S0), 'Hirschengraben', 'left');
-        addStop(track.at(S1), 'Bern, Bahnhof', 'right');
-        addStop(walk3.at(walk3.total), 'Main entrance', 'right');
-        puckEl = document.createElement('div');
-        puckEl.className = 'ob-puck';
-        puckEl.innerHTML = `<span class="ob-puck-you"></span><span class="ob-puck-tram">${ICON_TRAM}<b>${LINE}</b></span>`;
+          new maplibregl.Marker({ element: e, anchor: 'center' }).setLngLat(toLngLat(at)).addTo(map);
+        }
+        puckEl = mk('div', 'ob-puck');
+        puckEl.innerHTML = `<span class="ob-puck-you"></span><span class="ob-puck-tram">${ICONS.tram}<b>${LINE}</b></span>`;
         puck = new maplibregl.Marker({ element: puckEl, anchor: 'center' }).setLngLat(toLngLat(walk1.at(0))).addTo(map);
         view(walk1, 0, 8, Z_WALK, walk1.bearing(4));
         loaded = true;
@@ -270,25 +224,18 @@ function makeTrip(host: HTMLElement, clock: Clock) {
       });
     }).catch(() => settle(false));
   } catch { settle(false); }
-
   const glide = (
     line: Line, s0: number, s1: number, T: number, ease: (t: number) => number,
     ahead: number, zoom: (u: number) => number, aim = (s: number) => line.bearing(s + ahead * 1.4),
   ) => new Promise<void>((finished) => {
-    let went = 0;
-    let last = 0;
+    let went = 0, last = 0;
     const tick = (now: number) => {
       if (dead) return finished();
       const dt = last ? Math.min(100, now - last) : 0;
       last = now;
       went += dt * clock.rate();
-      const u = clamp(went / T, 0, 1);
-      const s = s0 + (s1 - s0) * ease(u);
-      const to = line.at(s + ahead);
-      const c = cam ? cam.c : to;
-      const b = cam ? cam.b : aim(s);
-      const kc = 1 - Math.exp(-dt / 350);
-      const kb = 1 - Math.exp(-dt / 900);
+      const u = clamp(went / T, 0, 1), s = s0 + (s1 - s0) * ease(u), to = line.at(s + ahead);
+      const c = cam ? cam.c : to, b = cam ? cam.b : aim(s), kc = 1 - Math.exp(-dt / 350), kb = 1 - Math.exp(-dt / 900);
       const d = (((aim(s) - b) + 540) % 360) - 180;
       place(line.at(s), [c[0] + (to[0] - c[0]) * kc, c[1] + (to[1] - c[1]) * kc], zoom(u), b + d * kb);
       if (u < 1) raf = requestAnimationFrame(tick);
@@ -296,49 +243,53 @@ function makeTrip(host: HTMLElement, clock: Clock) {
     };
     raf = requestAnimationFrame(tick);
   });
-
   const hop = (from: XY, to: XY, T: number, zoom: (u: number) => number, aim: number) => {
     const step = byLength([from, to]);
     return glide(step, 0, step.total, T, smooth, 0, zoom, () => aim);
   };
   const walkTime = (line: Line, speed: number) => (line.total / (WALK_MS * speed)) * 1000;
-
   return {
     ready,
     async walk1() {
-      walking1();
+      showCard('walk1');
       asTram(false);
       await glide(walk1, 0, walk1.total, walkTime(walk1, SPEED_1), gentle, 8, () => Z_WALK);
     },
     async ride() {
-      waiting();
+      showCard('wait');
       await hop(walk1.at(walk1.total), track.at(S0), 900, (u) => Z_WALK + (Z_RIDE - Z_WALK) * smooth(u), track.bearing(S0 + 22));
       await clock.wait(2400);
       if (dead) return;
       asTram(true);
-      riding();
+      showCard('ride');
       await clock.wait(1700);
       if (dead) return;
       await glide(track, S0, S1, 9000, smooth, 16, (u) => Z_RIDE - 0.55 * Math.sin(Math.PI * u));
       if (dead) return;
-      there();
+      showCard('there');
       await clock.wait(1500);
     },
     async walk3() {
       asTram(false);
-      walking3();
+      showCard('walk3');
       await hop(track.at(S1), walk3.at(0), 900, () => Z_RIDE, walk3.bearing(14));
       if (dead) return;
       await glide(walk3, 0, walk3.total, walkTime(walk3, SPEED_3), gentle, 10, (u) => Z_RIDE + (Z_WALK - Z_RIDE) * smooth(u * 4));
       if (dead) return;
-      done();
+      showCard('done');
     },
     still(act: Act) {
       ready.then((ok) => {
         if (!ok || dead) return;
-        if (act === 1) { asTram(false); waiting(); view(walk1, walk1.total, 8, Z_WALK, walk1.bearing(walk1.total - 6)); }
-        else if (act === 2) { asTram(true); there(); view(track, S1, -10, Z_RIDE, track.bearing(S1 - 20)); }
-        else { asTram(false); done(); view(walk3, walk3.total, -14, Z_WALK - 0.3, walk3.bearing(walk3.total - 10)); }
+        asTram(act === 2);
+        const stills: Record<Act, [keyof typeof CARDS, Line, number, number, number, number]> = {
+          1: ['wait', walk1, walk1.total, 8, Z_WALK, walk1.bearing(walk1.total - 6)],
+          2: ['there', track, S1, -10, Z_RIDE, track.bearing(S1 - 20)],
+          3: ['done', walk3, walk3.total, -14, Z_WALK - 0.3, walk3.bearing(walk3.total - 10)],
+        };
+        const [k, line, s, ahead, z, b] = stills[act];
+        showCard(k);
+        view(line, s, ahead, z, b);
       });
     },
     destroy() {
@@ -354,27 +305,21 @@ function makeTrip(host: HTMLElement, clock: Clock) {
 
 let ending: (() => void) | null = null;
 const demoLayer = LAYERS.kind('intro-demo', { close: () => { ending?.(); } });
-
 function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => void): Demo {
   const still = reducedMotion();
-  let end!: (how: DemoEnd) => void;
-  let act: Act = 1;
-  let arrived = false;
-  let failed = false;
-  let ended = false;
-  let fast = false;
-  const over = new Promise<DemoEnd>((resolve) => { end = resolve; });
-  const clock = makeClock();
-  const trip = makeTrip(host, clock);
-  const plan = makePlan(host);
-
-  const hold = document.createElement('button');
-  hold.type = 'button';
-  hold.className = 'ob-fast';
+  let end!: (how: DemoEnd) => void, act: Act = 1, arrived = false, failed = false, ended = false, fast = false, shown = false;
+  const over = new Promise<DemoEnd>((resolve) => { end = resolve; }), clock = makeClock(), trip = makeTrip(host, clock);
+  const plan = mk('div', 'ob-plan on');
+  plan.innerHTML = `<div class="ob-plan-in"><p class="ob-plan-k">Your trip</p><h2>Hirschengraben to Bern main station</h2><ol class="ob-legs">`
+    + `<li class="walk"><i>${ICONS.walk}</i><span><b>Walk to the tram</b><small>Across Hirschengraben to platform B, 40 m</small></span></li>`
+    + `<li class="tram"><i>${ICONS.tram}</i><span><b>Tram ${LINE}</b><small>One stop to Bern, Bahnhof</small></span></li>`
+    + `<li class="walk"><i>${ICONS.walk}</i><span><b>Walk to the station</b><small>Under the Baldachin to the main entrance, 100 m</small></span></li>`
+    + `</ol><div class="ob-plan-bar"><i></i></div><p class="ob-plan-err" hidden>The map for the demo could not be loaded.</p></div>`;
+  host.appendChild(plan);
+  const hold = Object.assign(mk('button', 'ob-fast'), { type: 'button' });
   hold.setAttribute('aria-label', `Hold to play ${FAST === 2 ? 'twice' : FAST + ' times'} as fast`);
-  hold.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5l7 5.5-7 5.5zM13 6.5l7 5.5-7 5.5z" /></svg><span><b>Hold</b><em>${FAST}×</em></span>`;
+  hold.innerHTML = `${svg('<path d="M4 6.5l7 5.5-7 5.5zM13 6.5l7 5.5-7 5.5z" />')}<span><b>Hold</b><em>${FAST}×</em></span>`;
   if (!still) host.appendChild(hold);
-
   const setFast = (on: boolean) => {
     if (fast === on || still || ended) return;
     fast = on;
@@ -382,30 +327,35 @@ function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => v
     host.classList.toggle('ob-fasting', on);
   };
   const down = (e: Event) => { if (!(e.target as HTMLElement).closest('a')) setFast(true); };
-  const up = () => setFast(false);
-  const key = (e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setFast(e.type === 'keydown'); } };
-  const noMenu = (e: Event) => e.preventDefault();
+  const up = () => setFast(false), noMenu = (e: Event) => e.preventDefault();
+  const key = (e: KeyboardEvent) => {
+    if (e.key !== ' ' && e.key !== 'Enter') return;
+    e.preventDefault();
+    setFast(e.type === 'keydown');
+  };
   host.addEventListener('pointerdown', down);
   host.addEventListener('contextmenu', noMenu);
   hold.addEventListener('keydown', key);
   hold.addEventListener('keyup', key);
   for (const n of ['pointerup', 'pointercancel', 'blur'] as const) window.addEventListener(n, up);
-
   demoLayer.open();
+  const stopRun = () => {
+    setFast(false);
+    clock.stop();
+    trip.destroy();
+    hold.remove();
+  };
   const finish = () => {
     if (ended) return;
-    setFast(false);
     ended = true;
-    clock.stop();
+    stopRun();
     host.removeEventListener('pointerdown', down);
     host.removeEventListener('contextmenu', noMenu);
     for (const n of ['pointerup', 'pointercancel', 'blur'] as const) window.removeEventListener(n, up);
     if (ending === finish) ending = null;
     demoLayer.closed();
     host.classList.remove('ob-fasting');
-    hold.remove();
-    trip.destroy();
-    plan.destroy();
+    plan.remove();
     end(failed ? 'unavailable' : arrived ? 'finished' : 'skipped');
   };
   const arrive = () => {
@@ -418,24 +368,21 @@ function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => v
   const fail = () => {
     if (ended || arrived || failed) return;
     failed = true;
-    setFast(false);
-    clock.stop();
-    trip.destroy();
-    hold.remove();
-    plan.fail();
+    stopRun();
+    plan.classList.add('on');
+    plan.querySelector<HTMLElement>('.ob-plan-bar')!.hidden = true;
+    plan.querySelector<HTMLElement>('.ob-plan-err')!.hidden = false;
     onState('error', act);
   };
-
   onState(1, 1);
-  let shown = false;
   Promise.all([clock.real(still ? 400 : 3800), trip.ready]).then(async ([, ok]) => {
     if (ended) return;
     if (!ok) return fail();
     await clock.real(350);
     if (ended) return;
-    plan.hide();
+    plan.classList.remove('on');
     shown = true;
-    if (still) { trip.still(act); return; }
+    if (still) return trip.still(act);
     await clock.real(700);
     if (ended) return;
     await trip.walk1();
@@ -449,19 +396,20 @@ function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => v
     await clock.real(400);
     arrive();
   });
-
-  const next = () => {
-    if (!still || ended || arrived || failed) return false;
-    if (!shown) return true;
-    if (act === 3) return false;
-    act = act === 1 ? 2 : 3;
-    onState(act, act);
-    trip.still(act);
-    if (act === 3) arrive();
-    return true;
-  };
   ending = finish;
-  return { over, close: finish, next };
+  return {
+    over, close: finish,
+    next() {
+      if (!still || ended || arrived || failed) return false;
+      if (!shown) return true;
+      if (act === 3) return false;
+      act = act === 1 ? 2 : 3;
+      onState(act, act);
+      trip.still(act);
+      if (act === 3) arrive();
+      return true;
+    },
+  };
 }
 
 const ART = `<svg class="ob-art" viewBox="0 0 340 190" aria-hidden="true">
@@ -477,102 +425,52 @@ const ART = `<svg class="ob-art" viewBox="0 0 340 190" aria-hidden="true">
   <rect class="a-bay" x="136" y="134" width="26" height="26" rx="7" /><text class="a-bay-t" x="149" y="153">B</text>
   <rect class="a-line" x="184" y="92" width="26" height="22" rx="7" /><text class="a-bay-t" x="197" y="109">9</text>
 </svg>`;
+const speedRows = SPEEDS.map((s, i) => `<label class="set-row">`
+  + `<span class="set-text"><b id="obSpeedT${i}">${s.label}</b>${s.note ? `<small id="obSpeedD${i}">${s.note}</small>` : ''}</span>`
+  + `<span class="ob-kmh" id="obSpeedK${i}">${s.kmh} km/h</span><input class="ob-pick" type="radio" name="obSpeed" value="${s.kmh}"`
+  + ` aria-labelledby="obSpeedT${i}" aria-describedby="obSpeedK${i}${s.note ? ` obSpeedD${i}` : ''}" /></label>`).join('');
+const needRows = NEEDS.map((n) => `<label class="set-row">`
+  + `<span class="set-ic" style="--c:var(--${n.color})${n.color === 'sun' ? ';--f:#344D77' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24">${n.icon}</svg></span>`
+  + `<span class="set-text"><b id="obNeedT-${n.key}">${n.title}</b>${n.note ? `<small id="obNeedD-${n.key}">${n.note}</small>` : ''}</span>`
+  + `<input class="switch" type="checkbox" role="switch" data-need="${n.key}" aria-labelledby="obNeedT-${n.key}"`
+  + `${n.note ? ` aria-describedby="obNeedD-${n.key}"` : ''} /></label>`).join('');
+const pageShell = (name: string, cls: string, body: string, primary: [string, string], quiet: [string, string]) =>
+  `<div class="ob-page${cls ? ' ' + cls : ''}" data-page="${name}" hidden><div class="ob-scroll"><div class="ob-inner">${body}</div></div>`
+  + `<div class="ob-actions"><button class="ob-btn primary" type="button" data-go="${primary[0]}">${primary[1]}</button>`
+  + `<button class="ob-btn quiet" type="button" data-go="${quiet[0]}">${quiet[1]}</button></div></div>`;
+const MARKUP = pageShell('welcome', 'ob-welcome',
+  `${ART}<h1 id="obT-welcome" tabindex="-1">Want to see what the app can do for you?</h1>`
+  + `<p class="ob-lead">Walk to the tram, ride one stop and walk to Bern main station, guided by the app. About half a minute.</p>`,
+  ['demo', 'Yes, show me'], ['speed', 'Skip demo'])
+  + `<div class="ob-demo" data-page="demo" hidden><h1 class="ob-sr" id="obT-demo" tabindex="-1">The demo: a walk, a tram ride and a walk in Bern</h1>`
+  + `<div id="obDemoHost"></div><div class="ob-actions"><ol class="ob-acts" id="obActs" aria-hidden="true">`
+  + `<li>Walk to the stop</li><li>Tram 9</li><li>Walk to the station</li></ol>`
+  + `<button class="ob-btn soft" id="obSkip" type="button">Skip the demo</button></div><p class="ob-sr" id="obDemoSay" role="status"></p></div>`
+  + pageShell('speed', '',
+    `<p class="ob-step">Question 1 of 2</p><h1 id="obT-speed" tabindex="-1">How fast do you walk?</h1>`
+    + `<p class="ob-lead">Used for every walk. Not sure? Leave it on Normal.</p><div class="set-group" role="radiogroup" aria-labelledby="obT-speed">${speedRows}</div>`
+    + `<div class="set-group" id="obAutoGroup" hidden><label class="set-row"><span class="set-text"><b id="obAutoT">Adjust to how I walk</b>`
+    + `<small id="obAutoD">Measures your pace and sets the speed for you. Stays on this device.</small></span>`
+    + `<input class="switch" type="checkbox" role="switch" id="obAuto" aria-labelledby="obAutoT" aria-describedby="obAutoD" /></label></div>`,
+    ['access', 'Continue'], ['welcome', 'Back'])
+  + pageShell('access', '',
+    `<p class="ob-step">Question 2 of 2</p><h1 id="obT-access" tabindex="-1">Is there anything the app should plan around?</h1>`
+    + `<p class="ob-lead">Switch on what applies to you.</p><div class="set-group" role="group" aria-labelledby="obT-access">${needRows}</div>`
+    + `<p class="set-foot">Stays on this device. Change it anytime in Settings.</p>`
+    + `<p class="set-foot" id="obGeoNote" hidden>Next, your browser asks for your location, to show where you are and start journeys there.</p>`,
+    ['done', 'Open the map'], ['speed', 'Back']);
 
-const speedRows = SPEEDS.map((s, i) => `
-  <label class="set-row">
-    <span class="set-text"><b id="obSpeedT${i}">${s.label}</b>${s.note ? `<small id="obSpeedD${i}">${s.note}</small>` : ''}</span>
-    <span class="ob-kmh" id="obSpeedK${i}">${s.kmh} km/h</span>
-    <input class="ob-pick" type="radio" name="obSpeed" value="${s.kmh}" aria-labelledby="obSpeedT${i}" aria-describedby="obSpeedK${i}${s.note ? ` obSpeedD${i}` : ''}" />
-  </label>`).join('');
-
-const needRows = NEEDS.map((n) => `
-  <label class="set-row">
-    <span class="set-ic" style="--c:var(--${n.color})${n.color === 'sun' ? ';--f:#344D77' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24">${n.icon}</svg></span>
-    <span class="set-text"><b id="obNeedT-${n.key}">${n.title}</b>${n.note ? `<small id="obNeedD-${n.key}">${n.note}</small>` : ''}</span>
-    <input class="switch" type="checkbox" role="switch" data-need="${n.key}" aria-labelledby="obNeedT-${n.key}"${n.note ? ` aria-describedby="obNeedD-${n.key}"` : ''} />
-  </label>`).join('');
-
-const MARKUP = `
-  <div class="ob-page ob-welcome" data-page="welcome" hidden>
-    <div class="ob-scroll"><div class="ob-inner">
-      ${ART}
-      <h1 id="obT-welcome" tabindex="-1">Want to see what the app can do for you?</h1>
-      <p class="ob-lead">Walk to the tram, ride one stop and walk to Bern main station, guided by the app. About half a minute.</p>
-    </div></div>
-    <div class="ob-actions">
-      <button class="ob-btn primary" type="button" data-go="demo">Yes, show me</button>
-      <button class="ob-btn quiet" type="button" data-go="speed">Skip demo</button>
-    </div>
-  </div>
-  <div class="ob-demo" data-page="demo" hidden>
-    <h1 class="ob-sr" id="obT-demo" tabindex="-1">The demo: a walk, a tram ride and a walk in Bern</h1>
-    <div id="obDemoHost"></div>
-    <div class="ob-actions">
-      <ol class="ob-acts" id="obActs" aria-hidden="true"><li>Walk to the stop</li><li>Tram 9</li><li>Walk to the station</li></ol>
-      <button class="ob-btn soft" id="obSkip" type="button">Skip the demo</button>
-    </div>
-    <p class="ob-sr" id="obDemoSay" role="status"></p>
-  </div>
-  <div class="ob-page" data-page="speed" hidden>
-    <div class="ob-scroll"><div class="ob-inner">
-      <p class="ob-step">Question 1 of 2</p>
-      <h1 id="obT-speed" tabindex="-1">How fast do you walk?</h1>
-      <p class="ob-lead">Used for every walk. Not sure? Leave it on Normal.</p>
-      <div class="set-group" role="radiogroup" aria-labelledby="obT-speed">${speedRows}</div>
-      <div class="set-group" id="obAutoGroup" hidden>
-        <label class="set-row">
-          <span class="set-text"><b id="obAutoT">Adjust to how I walk</b><small id="obAutoD">Measures your pace and sets the speed for you. Stays on this device.</small></span>
-          <input class="switch" type="checkbox" role="switch" id="obAuto" aria-labelledby="obAutoT" aria-describedby="obAutoD" />
-        </label>
-      </div>
-    </div></div>
-    <div class="ob-actions">
-      <button class="ob-btn primary" type="button" data-go="access">Continue</button>
-      <button class="ob-btn quiet" type="button" data-go="welcome">Back</button>
-    </div>
-  </div>
-  <div class="ob-page" data-page="access" hidden>
-    <div class="ob-scroll"><div class="ob-inner">
-      <p class="ob-step">Question 2 of 2</p>
-      <h1 id="obT-access" tabindex="-1">Is there anything the app should plan around?</h1>
-      <p class="ob-lead">Switch on what applies to you.</p>
-      <div class="set-group" role="group" aria-labelledby="obT-access">${needRows}</div>
-      <p class="set-foot">Stays on this device. Change it anytime in Settings.</p>
-      <p class="set-foot" id="obGeoNote" hidden>Next, your browser asks for your location, to show where you are and start journeys there.</p>
-    </div></div>
-    <div class="ob-actions">
-      <button class="ob-btn primary" type="button" data-go="done">Open the map</button>
-      <button class="ob-btn quiet" type="button" data-go="speed">Back</button>
-    </div>
-  </div>`;
-
-let el: HTMLElement | null = null;
-let isOpen = false;
-let demo: Demo | null = null;
-let madeInert: HTMLElement[] = [];
+let el: HTMLElement | null = null, isOpen = false, demo: Demo | null = null, madeInert: HTMLElement[] = [];
 let cssPromise: Promise<unknown> | null = null;
 const themeMeta = document.querySelector('meta[name="theme-color"]');
 const $ = <E extends HTMLElement = HTMLElement>(sel: string) => el!.querySelector<E>(sel)!;
-
-function loadCss() {
-  return (cssPromise ||= new Promise((resolve, reject) => {
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = 'onboarding.css';
-    link.onload = resolve;
-    link.onerror = reject;
-    document.head.appendChild(link);
-  }));
-}
-
+const loadCss = () => (cssPromise ||= new Promise((resolve, reject) => {
+  document.head.appendChild(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'onboarding.css', onload: resolve, onerror: reject }));
+}));
 function build() {
-  el = document.createElement('section');
-  el.className = 'ob';
-  el.id = 'onboarding';
+  el = Object.assign(mk('section', 'ob'), { id: 'onboarding', hidden: true, innerHTML: MARKUP });
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
-  el.hidden = true;
-  el.innerHTML = MARKUP;
   document.body.appendChild(el);
   el.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-go]');
@@ -586,12 +484,10 @@ function build() {
     else if (t.id === 'obAuto') SETTINGS.set({ autoSpeed: t.checked });
   });
 }
-
 function render() {
   if (!el) return;
   const p = SETTINGS.prefs();
-  let best = 0;
-  SPEEDS.forEach((s, i) => { if (Math.abs(s.kmh - p.walkKmh) < Math.abs(SPEEDS[best].kmh - p.walkKmh)) best = i; });
+  const best = SPEEDS.reduce((b, s, i) => (Math.abs(s.kmh - p.walkKmh) < Math.abs(SPEEDS[b].kmh - p.walkKmh) ? i : b), 0);
   el.querySelectorAll<HTMLInputElement>('input[name="obSpeed"]').forEach((input, i) => { input.checked = i === best; });
   el.querySelectorAll<HTMLInputElement>('input[data-need]').forEach((input) => {
     const k = input.dataset.need as NeedKey;
@@ -602,7 +498,6 @@ function render() {
   $('#obAutoGroup').hidden = !auto;
   if (auto) $<HTMLInputElement>('#obAuto').checked = !!p.autoSpeed;
 }
-
 function setInert() {
   if (el) el.inert = false;
   for (const n of document.body.children as HTMLCollectionOf<HTMLElement>) {
@@ -611,12 +506,10 @@ function setInert() {
     madeInert.push(n);
   }
 }
-
 const paintChrome = () => { if (themeMeta && isOpen && el) themeMeta.setAttribute('content', getComputedStyle(el).getPropertyValue('--sp-bg').trim()); };
 const again = () => { if (isOpen) { setInert(); paintChrome(); } };
 document.addEventListener('DOMContentLoaded', again);
 window.addEventListener('load', again);
-
 function page(name: PageName) {
   for (const p of el!.querySelectorAll<HTMLElement>('[data-page]')) p.hidden = p.dataset.page !== name;
   el!.setAttribute('aria-labelledby', 'obT-' + name);
@@ -624,29 +517,26 @@ function page(name: PageName) {
   if (sc) sc.scrollTop = 0;
   document.getElementById('obT-' + name)?.focus({ preventScroll: true });
 }
-
 function go(name: PageName | 'done') {
   if (name === 'demo') return runDemo();
   if (name === 'done') return finish();
   render();
   page(name);
 }
-
 function runDemo() {
-  const skip = $('#obSkip');
-  const say = $('#obDemoSay');
-  const acts = $('#obActs');
-  const ACT_SAYS = ['', 'Walking across Hirschengraben to the tram stop.', 'On tram 9 to Bern, Bahnhof. The app noticed that you got on.', 'Walking from the tram stop to the main entrance of the station.'];
+  const skip = $('#obSkip'), say = $('#obDemoSay'), acts = $('#obActs');
   skip.textContent = reducedMotion() ? 'Next' : 'Skip the demo';
   skip.className = 'ob-btn soft';
   say.textContent = '';
   page('demo');
   const mine = (demo = startDemo($('#obDemoHost'), (state, act) => {
     acts.dataset.act = String(act);
-    if (typeof state === 'number') { say.textContent = ACT_SAYS[state]; return; }
+    if (typeof state === 'number') return void (say.textContent = ACT_SAYS[state]);
     skip.textContent = 'Continue';
     skip.className = 'ob-btn primary go';
-    say.textContent = state === 'error' ? 'The demo can’t be shown here. Continue to the questions.' : 'You have arrived at the main station. Continue to the questions.';
+    say.textContent = state === 'error'
+      ? 'The demo can’t be shown here. Continue to the questions.'
+      : 'You have arrived at the main station. Continue to the questions.';
     if (state === 'arrived' || state === 'error') skip.focus({ preventScroll: true });
   }));
   mine.over.then(() => {
@@ -655,7 +545,6 @@ function runDemo() {
     if (isOpen) go('speed');
   });
 }
-
 function open() {
   if (isOpen) return;
   isOpen = true;
@@ -678,9 +567,11 @@ function open() {
       else note.hidden = false;
     }
     go('welcome');
-  }).catch(() => { if (el) el.hidden = true; release(); });
+  }).catch(() => {
+    if (el) el.hidden = true;
+    release();
+  });
 }
-
 function release() {
   isOpen = false;
   delete html.dataset.onboarding;
@@ -689,36 +580,42 @@ function release() {
   if (themeMeta) themeMeta.setAttribute('content', getComputedStyle(html).getPropertyValue('--page-bg').trim());
   window.EARLY_GEO?.start?.();
 }
-
 function finish() {
   ONBOARDING_KEY.set('done');
   try {
     const u = new URL(location.href);
-    if (u.searchParams.has('intro')) { u.searchParams.delete('intro'); history.replaceState(history.state, '', u); }
+    if (u.searchParams.has('intro')) {
+      u.searchParams.delete('intro');
+      history.replaceState(history.state, '', u);
+    }
   } catch { /* ignore */ }
-  if (demo) { const d = demo; demo = null; d.close(); }
+  if (demo) {
+    const d = demo;
+    demo = null;
+    d.close();
+  }
   const layer = el!;
   layer.classList.add('leaving');
   setTimeout(() => { if (!isOpen) layer.hidden = true; }, reducedMotion() ? 0 : 380);
   release();
   document.getElementById('menuBtn')?.focus({ preventScroll: true });
 }
-
 let replay = false;
 const resetGroup = document.getElementById('settingsReset')?.parentElement;
 if (resetGroup) {
-  const b = document.createElement('button');
-  b.className = 'set-reset';
-  b.id = 'settingsIntro';
-  b.type = 'button';
-  b.textContent = 'Show the introduction again';
-  const group = document.createElement('div');
-  group.className = 'set-group set-gap';
+  const b = Object.assign(mk('button', 'set-reset', 'Show the introduction again'), { id: 'settingsIntro', type: 'button' });
+  const group = mk('div', 'set-group set-gap');
   group.append(b);
   resetGroup.before(group);
-  b.addEventListener('click', () => { replay = true; SETTINGS.close(); });
-  SETTINGS.onClose(() => { if (replay) { replay = false; open(); } });
+  b.addEventListener('click', () => {
+    replay = true;
+    SETTINGS.close();
+  });
+  SETTINGS.onClose(() => {
+    if (!replay) return;
+    replay = false;
+    open();
+  });
 }
 SETTINGS.onChange(render);
-
 if (html.dataset.onboarding) open();

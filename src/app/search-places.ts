@@ -18,14 +18,17 @@ import { nudgeNearYou, onceEach } from './search-rank.ts';
 export const fold = (s: string | number) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 const stem = (w: string) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
 const wordsOf = (s: string) => fold(s).split(/[^a-z0-9]+/).filter(Boolean);
-
-const NEAR_WORDS = new Set(['closest', 'nearest', 'near', 'nearby', 'me', 'next', 'the', 'a', 'an', 'find', 'where', 'is',
-  'around', 'here', 'my', 'nachste', 'nachster', 'nachstes', 'nachsten', 'in', 'der', 'die', 'das', 'nahe', 'wo', 'ist', 'ein', 'eine', 'mir', 'bei', 'plus', 'proche', 'le', 'la']);
+const NEAR_WORDS = new Set([
+  'closest', 'nearest', 'near', 'nearby', 'me', 'next', 'the', 'a', 'an', 'find', 'where', 'is', 'around', 'here', 'my',
+  'nachste', 'nachster', 'nachstes', 'nachsten', 'in', 'der', 'die', 'das', 'nahe', 'wo', 'ist', 'ein', 'eine', 'mir', 'bei', 'plus', 'proche', 'le', 'la',
+]);
 export const NEAR_PHRASE = /^(closest|nearest|next|n[aä]chste[rsn]?)\s+|\s+(near me|nearby|in der n[aä]he)$/gi;
 const remoteOf = (text: string) => text.replace(NEAR_PHRASE, '').trim() || text;
 const SEARCH_ALIASES = Object.fromEntries(Object.entries(MAP_LAYERS.SEARCH_ALIASES).map(([k, v]) => [stem(fold(k)), v]));
-const NAMED_BY_PLACE = new Set(['Info stand / kiosk', 'Mobile recycling point', 'Recycling', 'Bike pump', 'Bike parking',
-  'Disabled parking', 'Taxi rank', 'Car sharing', 'EV parking', 'Tactile paving', 'Acoustic crossing signal']);
+const NAMED_BY_PLACE = new Set([
+  'Info stand / kiosk', 'Mobile recycling point', 'Recycling', 'Bike pump', 'Bike parking',
+  'Disabled parking', 'Taxi rank', 'Car sharing', 'EV parking', 'Tactile paving', 'Acoustic crossing signal',
+]);
 
 interface PlaceSearchIndex { cat: string[][]; group: string[][]; names: string[]; toilets: MapPlaceRow[]; rows: number }
 let placeIndex: PlaceSearchIndex | null = null;
@@ -40,13 +43,9 @@ function ensureKindWords() {
   }
   return kindWords;
 }
-
 function placeSearchIndex() {
   if (!PLACES) return null;
-  if (!placeIndex) {
-    const kw = ensureKindWords()!;
-    placeIndex = { ...kw, names: [], toilets: [], rows: 0 };
-  }
+  if (!placeIndex) placeIndex = { ...ensureKindWords()!, names: [], toilets: [], rows: 0 };
   const items = PLACES.items;
   for (let i = placeIndex.rows; i < items.length; i++) {
     const r = items[i];
@@ -56,7 +55,6 @@ function placeSearchIndex() {
   placeIndex.rows = items.length;
   return placeIndex;
 }
-
 function placeResult(row: MapPlaceRow, km: number): SearchResult {
   const [g, glyph, , label] = PLACES!.cats[row[2]], group = GROUP_BY_KEY[g], x = row[4] || {}, open = openState(x.h);
   const addr0 = x.a?.split(',')[0];
@@ -69,13 +67,11 @@ function placeResult(row: MapPlaceRow, km: number): SearchResult {
     lngLat: [row[0], row[1]],
   };
 }
-
 export const searchOrigin = (): LngLat => {
   const start = searchState.field === 'to' ? searchState.tripStart : null, bounds = map.getBounds();
   if (start && bounds.contains(start.lngLat)) return start.lngLat;
   return gpsOn() && bounds.contains(userLngLat!) ? userLngLat! : map.getCenter().toArray();
 };
-
 const kindTokens = (plain: string[]) => plain.map(stem).flatMap((w) => (SEARCH_ALIASES[w] ? wordsOf(SEARCH_ALIASES[w]).map(stem) : [w]));
 const kindFits = (tokens: string[], label: string[]) => tokens.every((t) => label.some((w) => w === t || (t.length >= 3 && w.startsWith(t))));
 
@@ -85,13 +81,13 @@ export function asksKind(text: string) {
   const tokens = kindTokens(plain);
   return idx.cat.some((label, i) => kindFits(tokens, label) || kindFits(tokens, idx.group[i]));
 }
-
 export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   const idx = placeSearchIndex(), plain = wordsOf(text).filter((w) => !NEAR_WORDS.has(w));
   if (!idx || !plain.length) return { kinds: [], names: [], toilets: false };
   const from = searchOrigin(), view = many ? map.getBounds() : null;
   const inArea = (r: MapPlaceRow) => !view || view.contains([r[0], r[1]]);
-  const near = (rows: MapPlaceRow[], n: number) => rows.map((r): [MapPlaceRow, number] => [r, distKm(from, r)]).sort((a, b) => a[1] - b[1]).slice(0, n);
+  const near = (rows: MapPlaceRow[], n: number) =>
+    rows.map((r): [MapPlaceRow, number] => [r, distKm(from, r)]).sort((a, b) => a[1] - b[1]).slice(0, n);
   const tokens = kindTokens(plain);
   let cats = idx.cat.map((label, i) => (kindFits(tokens, label) || kindFits(tokens, idx.group[i]) ? i : -1)).filter((i) => i >= 0);
   const whole = (label: string[]) => tokens.every((t) => label.some((w) => w === t));
@@ -101,11 +97,12 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   if (cats.some((i) => PLACES!.cats[i][2] < 5 && idx.cat[i].length === new Set(tokens).size && typed(idx.cat[i]))) {
     cats = cats.filter((i) => PLACES!.cats[i][2] < 5 || typed(idx.cat[i]));
   }
-  const catSet = new Set(cats);
-  const toilets = cats.length > 0 && cats.every((i) => PLACES!.cats[i][0] === 'toilets');
+  const catSet = new Set(cats), toilets = cats.length > 0 && cats.every((i) => PLACES!.cats[i][0] === 'toilets');
   const customerAsked = cats.length > 0 && cats.every((i) => PLACES!.cats[i][3] === 'Customer toilet');
-  const forAll = (r: MapPlaceRow) => !(r[4]?.k && r[4].k !== 'permissive' && PLACES!.cats[r[2]][0] === 'toilets') || (customerAsked && r[4]?.k === 'customers');
-  const kinds = cats.length ? near(PLACES!.items.filter((r) => catSet.has(r[2]) && forAll(r) && inArea(r)), many ? 40 : 6).filter(([, km]) => many || km <= 10) : [];
+  const forAll = (r: MapPlaceRow) =>
+    !(r[4]?.k && r[4].k !== 'permissive' && PLACES!.cats[r[2]][0] === 'toilets') || (customerAsked && r[4]?.k === 'customers');
+  const kinds = cats.length
+    ? near(PLACES!.items.filter((r) => catSet.has(r[2]) && forAll(r) && inArea(r)), many ? 40 : 6).filter(([, km]) => many || km <= 10) : [];
   const names: [MapPlaceRow, number][] = [];
   if (plain.join('').length >= 3) {
     const shown = new Set(kinds.map(([r]) => r)), rows: [MapPlaceRow, number, number][] = [];
@@ -134,18 +131,19 @@ function kept<T>(key: string, ask: () => Promise<T>): Promise<T> {
 }
 const remoteFor = (text: string, field: TripField) => (filled.field === field && onStreet(text, filled.street)
   ? withPlace(remoteOf(text), filled.street, filled.place) : remoteOf(text));
-const isKept = (key: string) => { const k = answers.get(key); return !!k && Date.now() - k.at < ANSWER_MS; };
+const isKept = (key: string) => {
+  const k = answers.get(key);
+  return !!k && Date.now() - k.at < ANSWER_MS;
+};
 const swisstopoInEngine = () => KANTE.available() && KANTE.has('search-register') && KANTE.has('search-names');
 const swisstopoUrl = (text: string) => 'https://api3.geo.admin.ch/rest/services/api/SearchServer?' + new URLSearchParams({
   searchText: text, type: 'locations', origins: 'zipcode,gg25,gazetteer,address', sr: '4326', limit: '15',
   lang: window.APP_LANG?.pick(['de', 'fr', 'it', 'rm', 'en']) ?? 'en',
 });
-
 export function searchKept(text: string, field = searchState.field) {
   const remote = remoteFor(text, field);
   return (swisstopoInEngine() || isKept(swisstopoUrl(remote))) && (!KANTE.available() || kanteAsks(remote).every(isKept));
 }
-
 async function searchSwisstopo(text: string): Promise<SearchResult[]> {
   const url = swisstopoUrl(text);
   const data = await kept(url, async (): Promise<SwisstopoSearchAnswer> => {
@@ -154,12 +152,18 @@ async function searchSwisstopo(text: string): Promise<SearchResult[]> {
     return res.json();
   });
   const seen = new Set<string>();
-  return (data.results || []).map((r): SearchResult => ({ ...parseResult(r.attrs), origin: r.attrs.origin, lngLat: [r.attrs.lon, r.attrs.lat] }))
-    .filter((r) => { const key = (r.title + '|' + r.subtitle).toLowerCase(); if (!r.title || seen.has(key)) return false; seen.add(key); return true; });
+  return (data.results || [])
+    .map((r): SearchResult => ({ ...parseResult(r.attrs), origin: r.attrs.origin, lngLat: [r.attrs.lon, r.attrs.lat] }))
+    .filter((r) => {
+      const key = (r.title + '|' + r.subtitle).toLowerCase();
+      return !!r.title && !seen.has(key) && !!seen.add(key);
+    });
 }
 
-const MODE_WORD: Partial<Record<Mode, string>> = { [Mode.RAIL]: 'Train', [Mode.TRAM]: 'Tram', [Mode.BUS]: 'Bus', [Mode.METRO]: 'Metro',
-  [Mode.BOAT]: 'Boat', [Mode.FUNICULAR]: 'Funicular', [Mode.CABLEWAY]: 'Cable car', [Mode.RACK]: 'Rack railway', [Mode.LIFT]: 'Lift' };
+const MODE_WORD: Partial<Record<Mode, string>> = {
+  [Mode.RAIL]: 'Train', [Mode.TRAM]: 'Tram', [Mode.BUS]: 'Bus', [Mode.METRO]: 'Metro',
+  [Mode.BOAT]: 'Boat', [Mode.FUNICULAR]: 'Funicular', [Mode.CABLEWAY]: 'Cable car', [Mode.RACK]: 'Rack railway', [Mode.LIFT]: 'Lift',
+};
 const ICON_PATH: Record<string, string> = {
   plane: 'M10.5 4.5a1.5 1.5 0 0 1 3 0V9l7.5 4.5v2L13.5 13v4.5l2 1.5v1.5L12 19.5l-3.5 1V19l2-1.5V13L3 15.5v-2L10.5 9z',
   castle: 'M4 21V8h3v2.5h2V8h2v2.5h2V8h2v2.5h2V8h3v13zM10 21v-3.5a2 2 0 0 1 4 0V21',
@@ -183,9 +187,11 @@ const ENGINE_ICON: Record<string, [string, 'navy' | 'rose' | 'sun' | 'tang', Sea
   sport: ['ball', 'sun', 'sport'], swim: ['swim', 'sun', 'sport'], park: ['tree', 'sun', 'other'], office: ['briefcase', 'navy', 'building'],
 };
 const NATURAL_ICON: Record<string, SearchResult['kind']> = { city: 'city', village: 'city', mountain: 'mountain', water: 'water', nature: 'nature' };
-const POI_KIND: [RegExp, SearchResult['kind']][] = [[/pharm|hospital|doctor|clinic|dentist/i, 'health'], [/restaurant|fast food|food/i, 'food'],
-  [/caf[eé]|bakery|ice cream/i, 'cafe'], [/bar|pub/i, 'bar'], [/shop|supermarket|store|market|kiosk/i, 'shop'], [/hotel|hostel|guest/i, 'bed'],
-  [/atm|cash|bank/i, 'money'], [/toilet/i, 'toilet'], [/peak|summit|mountain|viewpoint/i, 'mountain'], [/park|forest|lake|nature/i, 'nature']];
+const POI_KIND: [RegExp, SearchResult['kind']][] = [
+  [/pharm|hospital|doctor|clinic|dentist/i, 'health'], [/restaurant|fast food|food/i, 'food'], [/caf[eé]|bakery|ice cream/i, 'cafe'],
+  [/bar|pub/i, 'bar'], [/shop|supermarket|store|market|kiosk/i, 'shop'], [/hotel|hostel|guest/i, 'bed'],
+  [/atm|cash|bank/i, 'money'], [/toilet/i, 'toilet'], [/peak|summit|mountain|viewpoint/i, 'mountain'], [/park|forest|lake|nature/i, 'nature'],
+];
 const STOP_WORDS = /\b(bus ?stop|tram ?stop|train ?station|railway station|stop|station|bushaltestelle|tramhaltestelle|haltestelle|arr[eê]t|fermata)\b/giu;
 const PLATFORM_WORDS = /^(.+?)[\s,]+(?:(?:train|tram|bus)\s+)?(?:gleis|gl\.?|track|platform|plattform|quai|voie|v\.|binario|bin\.|kante|perron|bay|steig)\s*(\d{1,2}[a-z]?|[a-z])$/iu;
 const BARE_REF = /^(.{3,}?)[\s,]+(\d{1,2}|[a-z])$/iu;
@@ -199,7 +205,6 @@ function engineIcon(icon: string | undefined): { icon?: SearchIcon; kind?: Searc
   const color = MAP_LAYERS.COLORS[e[1]];
   return { kind: e[2], icon: { color: color.css, fg: e[1] === 'sun' ? color.ink : '', svg: `<path d="${ICON_PATH[e[0]] || MAP_LAYERS.GLYPHS[e[0]]}"/>` } };
 }
-
 function kanteParse(text: string) {
   const named = PLATFORM_WORDS.exec(text.trim()), bareRef = named ? null : BARE_REF.exec(text.trim());
   const plain = (named ? named[1] : text).replace(STOP_WORDS, ' ').replace(/\s+/g, ' ').trim();
@@ -208,8 +213,10 @@ function kanteParse(text: string) {
   return { bareRef, platform: named || bareRef, stopAsked, near, qs: [stopAsked ? plain : text, ...(bareRef ? [bareRef[1]] : [])] };
 }
 const kanteKey = (q: string, near: LngLat) => `kante|${q}|${near}`;
-const kanteAsks = (text: string) => { const { qs, near } = kanteParse(text); return qs.map((q) => kanteKey(q, near)); };
-
+const kanteAsks = (text: string) => {
+  const { qs, near } = kanteParse(text);
+  return qs.map((q) => kanteKey(q, near));
+};
 export async function searchKante(text: string, quiet = false): Promise<SearchResult[] | null> {
   if (!KANTE.available()) return null;
   const { bareRef, platform, stopAsked, near, qs } = kanteParse(text), from = searchOrigin();
@@ -227,8 +234,10 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
       const st = PLATFORMS.get(KANTE.uicOf(p.id) || ''), e = st?.edges.find((x) => x.key === key);
       if (!st || !e) continue;
       const km = distKm(from, e.ll);
-      platforms.push({ title: `${st.name}, platform ${e.ref}`, subtitle: [PLATFORM_MODE[st.mode] || 'Stop', fmtDist(km * 1000)].join(' · '),
-        kind: 'station', origin: 'kante', lngLat: e.ll, distance: km * 1000 });
+      platforms.push({
+        title: `${st.name}, platform ${e.ref}`, subtitle: [PLATFORM_MODE[st.mode] || 'Stop', fmtDist(km * 1000)].join(' · '),
+        kind: 'station', origin: 'kante', lngLat: e.ll, distance: km * 1000,
+      });
       break;
     }
   }
@@ -246,12 +255,13 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     const info: PlaceInfo = placeInfo(p.info) || {};
     const dish = (info.cuisine || '').split(', ')[0] || (info.diet === 'Vegan' || info.diet === 'Vegetarian' ? info.diet : '');
     const serves = fold(dish) === fold(what) ? '' : dish, open = openState(info.openingHours);
-    return { ...base, kind, icon: known.icon, info: placeInfo(p.info), prominence: p.prominence, photo: info.image || info.logo || undefined,
+    return {
+      ...base, kind, icon: known.icon, info: placeInfo(p.info), prominence: p.prominence, photo: info.image || info.logo || undefined,
       photoIsLogo: !info.image && !!info.logo, category: [what, serves].filter(Boolean).join(', '), address: where.join(' · '),
-      openNow: open ? open.open : null, openText: open ? open.text : '', subtitle: [what, serves, dist, where.join(' · ')].filter(Boolean).join(' · ') };
+      openNow: open ? open.open : null, openText: open ? open.text : '', subtitle: [what, serves, dist, where.join(' · ')].filter(Boolean).join(' · '),
+    };
   })];
 }
-
 async function fillPhotos(results: SearchResult[] | null): Promise<boolean> {
   if (picturesInEngine()) return false;
   const want = (results || []).filter((r) => !r.photo && (r.info?.wikidata || r.info?.brandWikidata)).slice(0, 12);
@@ -264,17 +274,20 @@ async function fillPhotos(results: SearchResult[] | null): Promise<boolean> {
   let any = false;
   for (const r of want) {
     const own = r.info!.wikidata && pics.get(`${r.info!.wikidata}:P18`), logo = r.info!.brandWikidata && pics.get(`${r.info!.brandWikidata}:P154`);
-    if (own) { r.photo = own; any = true; } else if (logo) { r.photo = logo; r.photoIsLogo = true; any = true; }
+    if (own) r.photo = own;
+    else if (logo) Object.assign(r, { photo: logo, photoIsLogo: true });
+    if (own || logo) any = true;
   }
   return any;
 }
-
 export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<PlaceSearchAnswer | null> {
   if (!PlaceSearch) return Promise.resolve(null);
   const center = map.getCenter().toArray(), corner = map.getBounds().getNorthEast().toArray();
   const radiusKm = Math.min(Math.max(Math.hypot((corner[0] - center[0]) * 76, (corner[1] - center[1]) * 111), 1), 10);
-  return Promise.race([PlaceSearch.search(text, { center, origin: searchOrigin(), radiusKm, bbox }),
-    new Promise<never>((_, fail) => setTimeout(() => fail(new Error('timeout')), 4000))]);
+  return Promise.race([
+    PlaceSearch.search(text, { center, origin: searchOrigin(), radiusKm, bbox }),
+    new Promise<never>((_, fail) => setTimeout(() => fail(new Error('timeout')), 4000)),
+  ]);
 }
 
 const nearM = (a: LngLatFirst, b: LngLatFirst, m: number) => distM(a, b) < m;
@@ -302,11 +315,11 @@ export function combineResults(text: string, swiss: SearchResult[] | null, onlin
   }
   return [...kante, ...rest.filter((r) => !kante.some((k) => sameAs(k, r)))];
 }
-
 function combineOthers(text: string, swiss: SearchResult[] | null, online: PlaceSearchAnswer | null, local: PlaceMatches): SearchResult[] {
   const { kinds, names } = local, bern = [...kinds, ...names];
   const ownToilet = (p: PlaceSearchResult) => local.toilets && placeSearchIndex()!.toilets.some((r) => nearM(r, p.lngLat, 50));
-  const found = (online ? online.results : []).filter((p) => !ownToilet(p) && !bern.some((b) => fold(b.title) === fold(p.title) && nearM(b.lngLat, p.lngLat, 150)));
+  const found = (online ? online.results : [])
+    .filter((p) => !ownToilet(p) && !bern.some((b) => fold(b.title) === fold(p.title) && nearM(b.lngLat, p.lngLat, 150)));
   const byDistance = local.toilets && online?.category === 'Toilets' && found.every((p) => p.distance != null);
   const namesByDistance = !kinds.length && names.length > 0 && found.every((p) => p.distance != null);
   const places: SearchResult[] = byDistance ? [...[...kinds, ...found].sort((a, b) => nearKey(a) - nearKey(b)), ...names]
@@ -337,131 +350,145 @@ function searchWhenOnline(field: typeof searchState.field, text: string) {
   };
   addEventListener('online', whenOnline, { once: true });
 }
-
 export async function search(text: string) {
-  const id = ++searchState.reqId, field = searchState.field;
-  aheadAsks = 0;
+  const id = ++searchState.reqId, field = searchState.field, stale = () => id !== searchState.reqId;
+  ahead.asks = 0;
   searchState.last = { field, text };
   if (filled.field === field && !onStreet(text, filled.street)) filled.field = null;
   const remoteText = remoteFor(text, field), origin = searchOrigin();
-  let online: PlaceSearchAnswer | null = null, onlineDone = false, placesReady = false, nearReady = false;
-  let swiss: SearchResult[] | null = null, swissDone = false;
+  const st = { online: null as PlaceSearchAnswer | null, onlineDone: false, placesReady: false, nearReady: false, swiss: null as SearchResult[] | null, swissDone: false };
   const t0 = performance.now(), rawOnline = searchPlacesOnline(remoteText);
-  const noteTime = () => { if (id === searchState.reqId) onlineMs.osm = performance.now() - t0; };
+  const noteTime = () => { if (!stale()) onlineMs.osm = performance.now() - t0; };
   rawOnline.then(noteTime, noteTime);
-  const onlineReq = rawOnline.catch(() => null).then((v) => { online = v; onlineDone = true; });
-  const nearReq = ensurePlacesNear(origin, PLACES_NEAR_KM).catch(() => false).then(() => { nearReady = true; });
-  const placesReq = Promise.all([ensurePlacesNear(origin, 10), loadPlaces()]).catch(() => false).then(() => { placesReady = true; });
-  const askSwisstopo = () => searchSwisstopo(remoteText).catch(() => null).then((v) => { swiss = v; swissDone = true; });
+  const onlineReq = rawOnline.catch(() => null).then((v) => Object.assign(st, { online: v, onlineDone: true }));
+  const nearReq = ensurePlacesNear(origin, PLACES_NEAR_KM).catch(() => false).then(() => { st.nearReady = true; });
+  const placesReq = Promise.all([ensurePlacesNear(origin, 10), loadPlaces()]).catch(() => false).then(() => { st.placesReady = true; });
+  const askSwisstopo = () => searchSwisstopo(remoteText).catch(() => null).then((v) => Object.assign(st, { swiss: v, swissDone: true }));
   const engineNames = swisstopoInEngine();
-  let swissReq = engineNames ? null : askSwisstopo();
+  let swissReq: Promise<unknown> | null = engineNames ? null : askSwisstopo();
   const kante = await searchKante(remoteText).catch(() => null);
-  if (engineNames) { if (kante) { swiss = []; swissDone = true; } swissReq = kante ? Promise.resolve() : askSwisstopo(); }
-  if (!placesReady) await Promise.race([placesReq, new Promise((ok) => setTimeout(ok, 300))]);
-  if (id !== searchState.reqId) return;
+  if (engineNames) {
+    if (kante) Object.assign(st, { swiss: [], swissDone: true });
+    swissReq = kante ? Promise.resolve() : askSwisstopo();
+  }
+  if (!st.placesReady) await Promise.race([placesReq, new Promise((ok) => setTimeout(ok, 300))]);
+  if (stale()) return;
   let local = searchPlaces(text);
-  const localHasNear = nearReady, kindWord = !!PlaceSearch?.matchCategory(splitOpenNow(remoteText)[0]);
-  if (!swissDone && !(kante?.length && !local.kinds.length && !kindWord)) { await swissReq; if (id !== searchState.reqId) return; }
+  const localHasNear = st.nearReady, kindWord = !!PlaceSearch?.matchCategory(splitOpenNow(remoteText)[0]);
+  if (!st.swissDone && !(kante?.length && !local.kinds.length && !kindWord)) {
+    await swissReq;
+    if (stale()) return;
+  }
   const show = (final: boolean, draw = true) => {
     const input = inputs[field];
     if (field !== searchState.field || input.value.trim() !== text) return;
-    if (!swissDone) {
+    if (!st.swissDone) {
       searchState.placeCategory = null;
       searchState.results = nudgeNearYou(text, kante || [], false, gpsOn() ? userLngLat : null);
     } else {
-      const combined = combineResults(text, swiss, online, local, kante);
+      const combined = combineResults(text, st.swiss, st.online, local, kante);
       searchState.results = nudgeNearYou(text, combined, local.kinds.length > 0 || !!searchState.placeCategory, gpsOn() ? userLngLat : null);
     }
-    searchState.partial = final && !swiss && !kante && searchState.results.length > 0;
+    searchState.partial = final && !st.swiss && !kante && searchState.results.length > 0;
     if (!draw || document.activeElement !== input || !document.hasFocus()) return;
-    const answered = !!(swiss || online || kante), offline = navigator.onLine === false && !searchState.results.length;
-    render(!final || !placesReady ? 'Searching…' : offline ? 'No connection. The search works again once you’re online.' : answered ? 'No results' : 'Search unavailable');
+    const answered = !!(st.swiss || st.online || kante), offline = navigator.onLine === false && !searchState.results.length;
+    render(!final || !st.placesReady ? 'Searching…'
+      : offline ? 'No connection. The search works again once you’re online.'
+      : answered ? 'No results' : 'Search unavailable');
     if (final && (offline || (searchState.partial && navigator.onLine === false))) searchWhenOnline(field, text);
-    listFor = { field, text, full: true };
+    ahead.listFor = { field, text, full: true };
   };
-  const allIn = () => onlineDone && swissDone;
-  if (!onlineDone && onlineMs.osm <= ONLINE_WAIT) {
+  const allIn = () => st.onlineDone && st.swissDone;
+  if (!st.onlineDone && onlineMs.osm <= ONLINE_WAIT) {
     const inTime = await Promise.race([onlineReq.then(() => true), new Promise<false>((ok) => setTimeout(() => ok(false), ONLINE_WAIT))]);
-    if (id !== searchState.reqId) return;
-    if (!inTime && !onlineDone) onlineMs.osm = Math.max(onlineMs.osm, ONLINE_WAIT + 1);
+    if (stale()) return;
+    if (!inTime && !st.onlineDone) onlineMs.osm = Math.max(onlineMs.osm, ONLINE_WAIT + 1);
   }
-  if (id !== searchState.reqId) return;
+  if (stale()) return;
   searchState.expanded = false;
   show(allIn());
   fillPhotos(kante).then((found) => {
-    if (found && id === searchState.reqId && field === searchState.field && list.classList.contains('open')
+    if (found && !stale() && field === searchState.field && list.classList.contains('open')
       && inputs[field].value.trim() === text && searchState.results.some((r) => kante!.includes(r))) render();
   }).catch(() => {});
-  if (!localHasNear) nearReq.then(() => { if (id === searchState.reqId && !placesReady) { local = searchPlaces(text); show(false, list.classList.contains('open')); } });
-  const late = placesReady ? null : placesReq.then(() => { if (id === searchState.reqId) { local = searchPlaces(text); show(allIn(), list.classList.contains('open')); } });
-  await Promise.all([swissDone ? null : swissReq, onlineDone ? null : onlineReq].filter((p) => p != null)
-    .map((p) => p.then(() => { if (id === searchState.reqId && (!late || placesReady)) show(allIn()); })));
+  if (!localHasNear) {
+    nearReq.then(() => {
+      if (stale() || st.placesReady) return;
+      local = searchPlaces(text);
+      show(false, list.classList.contains('open'));
+    });
+  }
+  const late = st.placesReady ? null : placesReq.then(() => {
+    if (stale()) return;
+    local = searchPlaces(text);
+    show(allIn(), list.classList.contains('open'));
+  });
+  await Promise.all([st.swissDone ? null : swissReq, st.onlineDone ? null : onlineReq]
+    .filter((p) => p != null)
+    .map((p) => p.then(() => { if (!stale() && (!late || st.placesReady)) show(allIn()); })));
   if (late) await late;
 }
 
 // ---- Type-ahead ----
 const AHEAD_MS = 120, AHEAD_MAX_MS = 160, AHEAD_ASKS = 2;
-let aheadText = '', aheadField: TripField = 'to', aheadBusy = false, aheadTimer: ReturnType<typeof setTimeout> | undefined;
-let keyAt = 0, aheadPause = AHEAD_MS, aheadAsks = 0;
-let listFor: { field: TripField; text: string; full: boolean } | null = null;
-
+const ahead = {
+  text: '', field: 'to' as TripField, busy: false, timer: undefined as ReturnType<typeof setTimeout> | undefined,
+  keyAt: 0, pause: AHEAD_MS, asks: 0, listFor: null as { field: TripField; text: string; full: boolean } | null,
+};
 const fitsWords = (r: { title: string; subtitle?: string }, words: string[]) => {
   const own = wordsOf(r.title + ' ' + (r.subtitle || ''));
   return words.every((w) => own.some((o) => o.startsWith(w)));
 };
-const currentField = (field: TripField, text: string) => searchState.field === field && document.activeElement === inputs[field]
-  && document.hasFocus() && inputs[field].value.trim() === text;
-const listedFull = (field: TripField, text: string) => !!listFor && listFor.field === field && listFor.text === text && listFor.full;
+const currentField = (field: TripField, text: string) =>
+  searchState.field === field && document.activeElement === inputs[field] && document.hasFocus() && inputs[field].value.trim() === text;
+const listedFull = (field: TripField, text: string) => !!ahead.listFor && ahead.listFor.field === field && ahead.listFor.text === text && ahead.listFor.full;
 
 export function typeAhead(text: string, field: TripField) {
-  clearTimeout(aheadTimer);
-  aheadText = text; aheadField = field;
-  const gap = performance.now() - keyAt;
-  keyAt += gap;
-  if (gap < 400) aheadPause = Math.min(AHEAD_MAX_MS, Math.max(AHEAD_MS, gap * 1.3));
+  clearTimeout(ahead.timer);
+  Object.assign(ahead, { text, field });
+  const gap = performance.now() - ahead.keyAt;
+  ahead.keyAt += gap;
+  if (gap < 400) ahead.pause = Math.min(AHEAD_MAX_MS, Math.max(AHEAD_MS, gap * 1.3));
   let fitting = 0;
-  if (listFor?.field === field && list.classList.contains('open')) {
-    if (listFor.text === text) fitting = searchState.results.length;
-    else if (fold(text).startsWith(fold(listFor.text))) {
-      const words = wordsOf(text), was = wordsOf(listFor.text);
+  if (ahead.listFor?.field === field && list.classList.contains('open')) {
+    if (ahead.listFor.text === text) fitting = searchState.results.length;
+    else if (fold(text).startsWith(fold(ahead.listFor.text))) {
+      const words = wordsOf(text), was = wordsOf(ahead.listFor.text);
       fitting = searchState.results.filter((r) => fitsWords(r, words)).length;
       if (fitting) {
         searchState.results = searchState.results.filter((r) => fitsWords(r, words) || !fitsWords(r, was));
-        listFor = { field, text, full: false };
+        ahead.listFor = { field, text, full: false };
         render();
       }
     }
   }
-  if (searchKept(text, field) || !KANTE.available() || aheadBusy) return;
-  const now = kanteAsks(remoteFor(text, field)).every(isKept) || (!fitting && aheadAsks < AHEAD_ASKS - 1);
-  aheadTimer = setTimeout(askAhead, now ? 0 : aheadPause);
+  if (searchKept(text, field) || !KANTE.available() || ahead.busy) return;
+  const now = kanteAsks(remoteFor(text, field)).every(isKept) || (!fitting && ahead.asks < AHEAD_ASKS - 1);
+  ahead.timer = setTimeout(askAhead, now ? 0 : ahead.pause);
 }
-
 export function typeAheadOff() {
   filled.field = null;
-  clearTimeout(aheadTimer);
-  aheadText = ''; aheadAsks = 0; listFor = null;
+  clearTimeout(ahead.timer);
+  Object.assign(ahead, { text: '', asks: 0, listFor: null });
 }
-
 async function askAhead() {
-  const text = aheadText, field = aheadField;
+  const { text, field } = ahead;
   if (!currentField(field, text) || listedFull(field, text) || searchKept(text, field)) return;
   const remote = remoteFor(text, field), known = kanteAsks(remote).every(isKept);
-  if (!known && aheadAsks >= AHEAD_ASKS) return;
-  if (!known) aheadAsks++;
-  aheadBusy = true;
+  if (!known && ahead.asks >= AHEAD_ASKS) return;
+  if (!known) ahead.asks++;
+  ahead.busy = true;
   const rows = await searchKante(remote, true).catch(() => null);
   await Promise.allSettled(kanteAsks(remote).map((k) => answers.get(k)?.answer));
-  aheadBusy = false;
-  if (aheadText !== text || aheadField !== field) {
-    aheadTimer = setTimeout(askAhead, Math.max(0, aheadPause - (performance.now() - keyAt)));
-    return;
+  ahead.busy = false;
+  if (ahead.text !== text || ahead.field !== field) {
+    return void (ahead.timer = setTimeout(askAhead, Math.max(0, ahead.pause - (performance.now() - ahead.keyAt))));
   }
   if (!rows?.length || !currentField(field, text) || listedFull(field, text)) return;
   if (PlaceSearch?.matchCategory(splitOpenNow(remoteOf(text))[0]) || asksKind(text)) return;
-  searchState.placeCategory = null;
-  searchState.results = nudgeNearYou(text, rows, false, gpsOn() ? userLngLat : null);
-  searchState.expanded = false; searchState.partial = false;
-  listFor = { field, text, full: false };
+  Object.assign(searchState, {
+    placeCategory: null, results: nudgeNearYou(text, rows, false, gpsOn() ? userLngLat : null), expanded: false, partial: false,
+  });
+  ahead.listFor = { field, text, full: false };
   render();
 }

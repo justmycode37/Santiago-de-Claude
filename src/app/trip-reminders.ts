@@ -15,61 +15,35 @@ interface RemindPlugin {
   requestPermissions?(o: { permissions: string[] }): Promise<unknown>;
   addListener?(event: 'stopFollowing', fn: () => void): unknown;
 }
+interface Leave { trip: string; at: number; body: string; fireAt: number }
+interface Kept { leave: Leave | null; stops: number[] }
 
 const plugin = () => (window as unknown as { Capacitor?: { Plugins?: { Remind?: RemindPlugin } } }).Capacitor?.Plugins?.Remind;
 export const canRemind = () => !!plugin();
-
-const LEAVE_ID = 1;
-const STOP_ID = 100;
-const CHANGE_ID = 950;
-const LEAVE_LEAD = 60_000;
-const STOP_LEAD = 120_000;
-const OFFER_AHEAD = 3 * 60_000;
-const MOVE_MS = 30_000;
-const AHEAD_MS = 2 * 60_000;
-
+const hush = (p: Promise<unknown> | undefined) => { void p?.catch(() => {}); };
+const ID = { leave: 1, stop: 100, change: 950 }, LEAD = { leave: 60_000, stop: 120_000, offer: 180_000, move: 30_000, ahead: 120_000 };
 const onPhone = (t: number) => Math.round(t - CLOCK.offset());
 const following = () => document.body.classList.contains('following');
 const rides = () => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride');
-const rideKey = (st: JourneyRideStep) => {
-  const l = st.s.legs[0];
-  return l ? `${l.tripId}@${l.serviceDate}` : `${st.t0}`;
-};
+const rideKey = (st: JourneyRideStep) => (st.s.legs[0] ? `${st.s.legs[0].tripId}@${st.s.legs[0].serviceDate}` : `${st.t0}`);
 const isCancelled = (st: JourneyRideStep) => st.s.legs.some((l, n) => l.cancelled || st.s.live[n]?.trip?.cancelled);
 const noun = (st: JourneyRideStep) => {
   const m = categoryMode(st.s.line.category);
   return m === 'train' || m === 'cable' ? 'Platform' : m === 'boat' ? 'Pier' : 'Bay';
 };
-const stateOf = (st: JourneyRideStep, was?: { plat: string }) => ({
-  plat: st.s.from.quay?.label || was?.plat || '',
-  cancelled: isCancelled(st),
-});
-
+const stateOf = (st: JourneyRideStep, was?: { plat: string }) => ({ plat: st.s.from.quay?.label || was?.plat || '', cancelled: isCancelled(st) });
+const leaveTime = (): number | null => ((journey.steps[0]?.type === 'walk' ? journey.steps[0].t0 : rides()[0]?.t0) ?? null);
 function tripId(): string | null {
-  const c = journey.conn;
-  if (!c) return null;
-  const ride = rides()[0];
-  const leg = ride?.s.legs[0];
-  return [journey.dest?.title ?? '', leg ? `${leg.tripId}@${leg.serviceDate}` : String(c.t0), ride ? stopName(ride.s.from) : ''].join('|');
+  const c = journey.conn, ride = rides()[0], leg = ride?.s.legs[0];
+  return c ? [journey.dest?.title ?? '', leg ? `${leg.tripId}@${leg.serviceDate}` : String(c.t0), ride ? stopName(ride.s.from) : ''].join('|') : null;
 }
-
-function leaveTime(): number | null {
-  const first = journey.steps[0];
-  return (first?.type === 'walk' ? first.t0 : rides()[0]?.t0) ?? null;
-}
-
 function leaveText(): { title: string; body: string } {
-  const first = journey.steps[0];
   const ride = rides()[0];
   if (!ride) return { title: 'Time to leave', body: `Walk to ${journey.dest?.title ?? 'your destination'}` };
   const what = `${lineLabel(ride.s.line)} at ${fmtTime(ride.t0)} from ${stopName(ride.s.from)}`;
-  return first?.type === 'walk'
-    ? { title: 'Time to leave', body: `Leave now for the ${what}` }
-    : { title: 'Your ride leaves soon', body: `The ${what}` };
+  return journey.steps[0]?.type === 'walk' ? { title: 'Time to leave', body: `Leave now for the ${what}` } : { title: 'Your ride leaves soon', body: `The ${what}` };
 }
 
-interface Leave { trip: string; at: number; body: string; fireAt: number }
-interface Kept { leave: Leave | null; stops: number[] }
 const KEPT = jsonKey<Kept>('reminders', {
   clean(saved) {
     const o = saved as { leave?: Partial<Leave> | null; stops?: unknown } | null;
@@ -77,238 +51,183 @@ const KEPT = jsonKey<Kept>('reminders', {
     const l = o.leave;
     return {
       leave: l && typeof l.trip === 'string' && typeof l.at === 'number'
-        ? { trip: l.trip, at: l.at, body: typeof l.body === 'string' ? l.body : '', fireAt: typeof l.fireAt === 'number' ? l.fireAt : onPhone(l.at - LEAVE_LEAD) }
+        ? { trip: l.trip, at: l.at, body: typeof l.body === 'string' ? l.body : '', fireAt: typeof l.fireAt === 'number' ? l.fireAt : onPhone(l.at - LEAD.leave) }
         : null,
       stops: Array.isArray(o.stops) ? o.stops.filter((x): x is number => Number.isInteger(x)) : [],
     };
   },
-  default: () => ({ leave: null, stops: [] }),
-  empty: (k) => !k.leave && !k.stops.length,
+  default: () => ({ leave: null, stops: [] }), empty: (k) => !k.leave && !k.stops.length,
 });
-
-let leave: Leave | null = null;
-let stopsSet: number[] = [];
-const keep = () => { KEPT.set({ leave, stops: stopsSet }); };
-
+const S = {
+  leave: null as Leave | null, stopsSet: [] as number[], busy: false, gen: 0, ongoing: '',
+  lastLine: null as Element | null, lastStale: null as string | null, pendingStopAck: false, asked: false,
+};
+const seen = new Map<string, { plat: string; cancelled: boolean }>(), told = new Map<string, { i: number; text: string; cancelled: boolean }>();
+const keep = () => KEPT.set({ leave: S.leave, stops: S.stopsSet });
+const saveLeave = (next: Leave | null) => {
+  S.leave = next;
+  keep();
+};
+export const leaveSet = () => !!S.leave && S.leave.trip === tripId();
 export function offerLeave(now = nowMs()): boolean {
   const at = leaveTime();
-  if (!canRemind() || !journey.conn || at == null) return false;
-  return at - now > OFFER_AHEAD || (leaveSet() && at > now);
+  return canRemind() && !!journey.conn && at != null && (at - now > LEAD.offer || (leaveSet() && at > now));
 }
-
-export const leaveSet = () => !!leave && leave.trip === tripId();
-
-let busy = false;
-let gen = 0;
 
 export async function toggleLeave(): Promise<'refused' | void> {
   const p = plugin();
-  if (!p || busy) return;
-  if (leaveSet()) { cancelLeave(); return; }
-  const at = leaveTime();
-  const trip = tripId();
+  if (!p || S.busy) return;
+  if (leaveSet()) return cancelLeave();
+  const at = leaveTime(), trip = tripId();
   if (at == null || !trip) return;
-  const { title, body } = leaveText();
-  busy = true;
-  const mine = ++gen;
-  const fireAt = onPhone(Math.max(nowMs(), at - LEAVE_LEAD));
-  const ok = await p.schedule({ id: LEAVE_ID, at: fireAt, title, body }).then(() => true, () => false);
-  busy = false;
-  if (mine !== gen || tripId() !== trip) {
-    if (ok) void p.cancel({ id: LEAVE_ID }).catch(() => {});
-    if (leave) { leave = null; keep(); }
+  const { title, body } = leaveText(), mine = ++S.gen, fireAt = onPhone(Math.max(nowMs(), at - LEAD.leave));
+  S.busy = true;
+  const ok = await p.schedule({ id: ID.leave, at: fireAt, title, body }).then(() => true, () => false);
+  S.busy = false;
+  if (mine !== S.gen || tripId() !== trip) {
+    if (ok) hush(p.cancel({ id: ID.leave }));
+    if (S.leave) saveLeave(null);
     return;
   }
   if (!ok) return 'refused';
-  leave = { trip, at, body, fireAt };
-  keep();
+  saveLeave({ trip, at, body, fireAt });
 }
-
 export function syncLeave() {
-  const p = plugin();
-  if (!leave || !p || leave.trip !== tripId()) return;
-  const at = leaveTime();
-  const now = nowMs();
-  if (at == null || leave.at - LEAVE_LEAD <= now) return;
+  const p = plugin(), at = leaveTime(), now = nowMs();
+  if (!S.leave || !p || S.leave.trip !== tripId() || at == null || S.leave.at - LEAD.leave <= now) return;
   const { title, body } = leaveText();
-  if (Math.abs(at - leave.at) < MOVE_MS && body === leave.body) return;
-  const fireAt = onPhone(Math.max(now, at - LEAVE_LEAD));
-  leave = { ...leave, at, body, fireAt };
-  keep();
-  void p.schedule({ id: LEAVE_ID, at: fireAt, title, body, ask: false }).catch(() => {});
+  if (Math.abs(at - S.leave.at) < LEAD.move && body === S.leave.body) return;
+  const fireAt = onPhone(Math.max(now, at - LEAD.leave));
+  saveLeave({ ...S.leave, at, body, fireAt });
+  hush(p.schedule({ id: ID.leave, at: fireAt, title, body, ask: false }));
 }
-
-export function plannedTo(dest: string) {
-  if (leave && leave.trip.split('|')[0] !== dest) cancelLeave();
-}
-
+export const plannedTo = (dest: string) => { if (S.leave && S.leave.trip.split('|')[0] !== dest) cancelLeave(); };
 export function cancelLeave() {
-  gen++;
-  if (!leave) return;
-  leave = null;
-  keep();
-  void plugin()?.cancel({ id: LEAVE_ID }).catch(() => {});
+  S.gen++;
+  if (!S.leave) return;
+  saveLeave(null);
+  hush(plugin()?.cancel({ id: ID.leave }));
 }
-
 function cancelStops() {
-  if (!stopsSet.length) return;
-  const p = plugin();
-  for (const id of stopsSet) void p?.cancel({ id }).catch(() => {});
-  stopsSet = [];
+  if (!S.stopsSet.length) return;
+  for (const id of S.stopsSet) hush(plugin()?.cancel({ id }));
+  S.stopsSet = [];
   keep();
 }
-
 function scheduleStops() {
   const p = plugin();
   cancelStops();
   const t = tracking.track;
   if (!p || !following() || !SETTINGS.prefs().alightBuzz || t?.arrived) return;
-  const now = nowMs();
-  const from = t && !t.off ? t.i : 0;
+  const now = nowMs(), from = t && !t.off ? t.i : 0;
   journey.steps.forEach((st, i) => {
-    if (i < from || st.type !== 'ride' || st.t1 == null || st.t1 - STOP_LEAD <= now || isCancelled(st)) return;
-    const id = STOP_ID + i;
-    stopsSet.push(id);
-    void p.schedule({
-      id,
-      at: onPhone(st.t1 - STOP_LEAD),
-      title: `Next: ${stopName(st.s.to)}`,
-      ask: false,
+    if (i < from || st.type !== 'ride' || st.t1 == null || st.t1 - LEAD.stop <= now || isCancelled(st)) return;
+    const id = ID.stop + i;
+    S.stopsSet.push(id);
+    hush(p.schedule({
+      id, at: onPhone(st.t1 - LEAD.stop), title: `Next: ${stopName(st.s.to)}`, ask: false,
       body: `Get off the ${lineLabel(st.s.line)} at ${stopName(st.s.to)} (${fmtTime(st.t1)})`,
-    }).catch(() => {});
+    }));
   });
   keep();
 }
-
-let ongoing = '';
-let lastLine: Element | null = null;
-let lastStale: string | null = null;
-let pendingStopAck = false;
 
 function textOf(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return (node as Text).data;
   if (!(node instanceof Element) || node.getAttribute('aria-hidden') === 'true' || node.tagName === 'BUTTON') return '';
   return ' ' + [...node.childNodes].map(textOf).join('') + ' ';
 }
-
 const tidy = (t: string) => t.replace(/\s+/g, ' ').replace(/\s+([,.])/g, '$1').replace(/\s*·\s*/g, ' · ').replace(/^[\s·]+|[\s·]+$/g, '');
 export const lineText = (line: Element) => [...line.children].map((c) => tidy(textOf(c))).filter(Boolean).join(' · ');
 
 export function syncOngoing(line: Element, stale?: string | null) {
-  lastLine = line;
-  lastStale = stale ?? null;
+  Object.assign(S, { lastLine: line, lastStale: stale ?? null });
   const p = plugin();
   if (!p?.ongoing || !journey.conn) return;
-  if (!SETTINGS.prefs().tripNotice) { clearOngoing(); return; }
-  const end = journeyEnd();
-  const title = `${journey.dest?.title ?? 'Your trip'} · ${fmtTime(end)}`;
-  const now = nowMs();
-  const line1 = lineText(line);
-  const chip = chipText(now);
-  const start = journeyStart();
+  if (!SETTINGS.prefs().tripNotice) return clearOngoing();
+  const end = journeyEnd(), title = `${journey.dest?.title ?? 'Your trip'} · ${fmtTime(end)}`, now = nowMs();
+  const line1 = lineText(line), chip = chipText(now), start = journeyStart();
   const early = start - now >= 3600_000 && !/\b\d{1,2}:\d{2}\b|\bmin\b/.test(line1);
   const said = early ? (line1 ? `Starts ${fmtTime(start)} · ${line1}` : `Starts ${fmtTime(start)}`) : line1;
   const text = said && stale ? `${said} · ${stale}` : said;
-  if (!text || title + text + chip === ongoing) return;
-  ongoing = title + text + chip;
-  void p.ongoing({ title, body: text, until: onPhone(end + 10 * 60_000), chip }).catch(() => {});
+  if (!text || title + text + chip === S.ongoing) return;
+  S.ongoing = title + text + chip;
+  hush(p.ongoing({ title, body: text, until: onPhone(end + 10 * 60_000), chip }));
 }
-
 export function chipText(now: number) {
   if (tracking.track?.arrived || now > journeyEnd() + 60_000) return '';
   let at: number | null = null;
   for (const st of rides()) {
-    if (st.t0 == null || st.t1 == null) continue;
-    if (now < st.t0 || now <= st.t1) {
+    if (st.t0 != null && st.t1 != null && (now < st.t0 || now <= st.t1)) {
       if (isCancelled(st)) return '';
       at = now < st.t0 ? st.t0 : st.t1;
       break;
     }
   }
-  at ??= journeyEnd();
-  const m = Math.round((at - now) / 60000);
-  return m <= 0 ? 'Now' : m < 60 ? `${m} min` : fmtTime(at);
+  const m = Math.round(((at ?? journeyEnd()) - now) / 60000);
+  return m <= 0 ? 'Now' : m < 60 ? `${m} min` : fmtTime(at ?? journeyEnd());
 }
-
 function ackStop() {
-  if (!pendingStopAck || following()) return;
-  pendingStopAck = false;
-  queueMicrotask(() => { if (!following()) void plugin()?.clearOngoing?.().catch(() => {}); });
+  if (!S.pendingStopAck || following()) return;
+  S.pendingStopAck = false;
+  queueMicrotask(() => { if (!following()) hush(plugin()?.clearOngoing?.()); });
 }
-
 export function clearOngoing() {
-  if (!ongoing) return;
-  ongoing = '';
-  void plugin()?.clearOngoing?.().catch(() => {});
+  if (!S.ongoing) return;
+  S.ongoing = '';
+  hush(plugin()?.clearOngoing?.());
 }
-
-const seen = new Map<string, { plat: string; cancelled: boolean }>();
-const told = new Map<string, { i: number; text: string; cancelled: boolean }>();
-
-function noteRides() {
-  seen.clear();
-  told.clear();
-  seeRides();
-}
-
 export function seeRides() {
   if (!following() || !journey.conn) return;
-  for (const st of rides()) {
-    const key = rideKey(st);
-    if (!seen.has(key)) seen.set(key, stateOf(st));
-  }
+  for (const st of rides()) if (!seen.has(rideKey(st))) seen.set(rideKey(st), stateOf(st));
 }
 
 function liveChanged() {
-  if (!following() || !journey.conn) { seen.clear(); told.clear(); return; }
-  const hidden = document.visibilityState === 'hidden';
-  const now = nowMs();
-  const t = tracking.track;
-  const from = t && !t.off ? t.i : 0;
-  let news = false;
-  let undone = false;
+  if (!following() || !journey.conn) {
+    seen.clear();
+    return told.clear();
+  }
+  const hidden = document.visibilityState === 'hidden', now = nowMs(), t = tracking.track, from = t && !t.off ? t.i : 0;
+  let news = false, undone = false;
   const keys = new Set<string>();
   journey.steps.forEach((st, i) => {
     if (st.type !== 'ride') return;
-    const key = rideKey(st);
-    const was = seen.get(key);
-    const is = stateOf(st, was);
+    const key = rideKey(st), was = seen.get(key), is = stateOf(st, was);
     keys.add(key);
     seen.set(key, is);
-    if (i < from || st.t0 == null || st.t0 + AHEAD_MS < now) { told.delete(key); return; }
-    if (told.get(key)?.cancelled && !is.cancelled) { told.delete(key); undone = true; }
+    if (i < from || st.t0 == null || st.t0 + LEAD.ahead < now) return void told.delete(key);
+    if (told.get(key)?.cancelled && !is.cancelled) {
+      told.delete(key);
+      undone = true;
+    }
     if (!hidden || !was) return;
     const what = `The ${lineLabel(st.s.line)} at ${fmtTime(st.t0)} from ${stopName(st.s.from)}`;
     if (is.cancelled && !was.cancelled) told.set(key, { i, cancelled: true, text: `${what} is cancelled. Open the app for another way.` });
-    else if (!is.cancelled && is.plat && was.plat && is.plat !== was.plat) told.set(key, { i, cancelled: false, text: `${what} leaves from ${noun(st)} ${is.plat}, not ${was.plat}.` });
-    else return;
+    else if (!is.cancelled && is.plat && was.plat && is.plat !== was.plat) {
+      told.set(key, { i, cancelled: false, text: `${what} leaves from ${noun(st)} ${is.plat}, not ${was.plat}.` });
+    } else return;
     news = true;
   });
-  for (const k of [...seen.keys()]) if (!keys.has(k)) seen.delete(k);
-  for (const k of [...told.keys()]) if (!keys.has(k)) told.delete(k);
+  for (const map of [seen, told]) for (const k of [...map.keys()]) if (!keys.has(k)) map.delete(k);
   const p = plugin();
   if (!p || !SETTINGS.prefs().tripNotice || (!news && !undone)) return;
-  if (!told.size) { void p.cancel({ id: CHANGE_ID }).catch(() => {}); return; }
+  if (!told.size) return hush(p.cancel({ id: ID.change }));
   const all = [...told.values()].sort((a, b) => a.i - b.i);
   const title = all.some((x) => x.cancelled) ? 'Ride cancelled' : 'Platform changed';
-  void p.schedule({ id: CHANGE_ID, at: Date.now(), title, body: all.map((x) => x.text).join(' '), ask: false }).catch(() => {});
+  hush(p.schedule({ id: ID.change, at: Date.now(), title, body: all.map((x) => x.text).join(' '), ask: false }));
 }
-
-let asked = false;
 export function startedFollowing() {
   cancelLeave();
-  pendingStopAck = false;
-  const p = plugin();
-  const prefs = SETTINGS.prefs();
-  if (p && !prefs.tripNotice) void p.clearOngoing?.().catch(() => {});
-  if (asked || !p?.requestPermissions || !((prefs.tripNotice && p.ongoing) || prefs.alightBuzz)) return;
-  asked = true;
+  S.pendingStopAck = false;
+  const p = plugin(), prefs = SETTINGS.prefs();
+  if (p && !prefs.tripNotice) hush(p.clearOngoing?.());
+  if (S.asked || !p?.requestPermissions || !((prefs.tripNotice && p.ongoing) || prefs.alightBuzz)) return;
+  S.asked = true;
   void p.requestPermissions({ permissions: ['notifications'] }).then(() => {
-    ongoing = '';
-    if (lastLine && following()) syncOngoing(lastLine, lastStale);
+    S.ongoing = '';
+    if (S.lastLine && following()) syncOngoing(S.lastLine, S.lastStale);
   }, () => {});
 }
-
 export function cancelReminders(alsoLeave = true) {
   cancelStops();
   clearOngoing();
@@ -321,25 +240,32 @@ export function start() {
   const p = plugin();
   if (!p) return;
   const kept = KEPT.get();
-  leave = kept.leave && kept.leave.fireAt > Date.now() ? kept.leave : null;
-  if (kept.leave && !leave) void p.cancel({ id: LEAVE_ID }).catch(() => {});
-  stopsSet = kept.stops;
+  S.leave = kept.leave && kept.leave.fireAt > Date.now() ? kept.leave : null;
+  if (kept.leave && !S.leave) hush(p.cancel({ id: ID.leave }));
+  S.stopsSet = kept.stops;
   keep();
   if (document.visibilityState === 'visible') cancelStops();
-  void p.clearOngoing?.().catch(() => {});
+  hush(p.clearOngoing?.());
   const row = document.getElementById('setNoticeRow');
   if (row && p.ongoing) row.hidden = false;
   SETTINGS.onChange((patch) => { if ('tripNotice' in patch && !patch.tripNotice) clearOngoing(); });
   LAYERS.onChange(ackStop);
   void p.addListener?.('stopFollowing', () => {
-    pendingStopAck = true;
-    ongoing = '';
+    Object.assign(S, { pendingStopAck: true, ongoing: '' });
     dispatchEvent(new Event('app:stop-following'));
     ackStop();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { scheduleStops(); noteRides(); }
-    else { cancelStops(); told.clear(); void p.cancel({ id: CHANGE_ID }).catch(() => {}); }
+    if (document.visibilityState === 'hidden') {
+      scheduleStops();
+      seen.clear();
+      told.clear();
+      seeRides();
+    } else {
+      cancelStops();
+      told.clear();
+      hush(p.cancel({ id: ID.change }));
+    }
   });
   addEventListener('app:live-changed', liveChanged);
 }

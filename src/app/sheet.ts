@@ -18,16 +18,9 @@ type SheetDetent = 'low' | 'mid' | 'full';
 interface SheetPositions { full: number; mid: number; low: number; h: number }
 export interface JourneyFocus { step: number; dir: number }
 type QuayRide = Pick<JourneyRideStep, 's'> & Partial<Pick<JourneyRideStep, 'depAt' | 'arrAt'>>;
-
 export interface Quay {
-  label: string;
-  sectors: string;
-  word: 'Platform' | 'Bay' | 'Pier';
-  short: 'Pl.' | 'Bay' | 'Pier';
-  edge: JourneyEdge | null;
-  travel: number | null | undefined;
-  planned: string | null;
-  station: string | null | undefined;
+  label: string; sectors: string; word: 'Platform' | 'Bay' | 'Pier'; short: 'Pl.' | 'Bay' | 'Pier';
+  edge: JourneyEdge | null; travel: number | null | undefined; planned: string | null; station: string | null | undefined;
 }
 
 const KICON = {
@@ -65,42 +58,38 @@ const KICON = {
   shelter: '<path d="M3 10.5L12 4l9 6.5M6 9v11h12V9"/>',
   bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
 };
-
 export type KIconName = keyof typeof KICON;
 export const MODE_K: Record<LineMode, KIconName> = { train: 'rail', tram: 'tram', bus: 'bus', boat: 'boat', cable: 'cable' };
 export const MODE_NAME = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
-export const STEP_K: Record<JourneyDirection['kind'], KIconName> = { depart: 'nav', walk: 'walk', 'stairs-up': 'stairs-up', 'stairs-down': 'stairs-down', arrive: 'flag' };
+export const STEP_K: Record<JourneyDirection['kind'], KIconName> = {
+  depart: 'nav', walk: 'walk', 'stairs-up': 'stairs-up', 'stairs-down': 'stairs-down', arrive: 'flag',
+};
 
 const kTpl = document.createElement('template');
 export function kIcon(name: KIconName, size = 20, cls?: string) {
-  kTpl.innerHTML = `<svg class="icon${cls ? ' ' + cls : ''}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${KICON[name] || KICON.dot}</svg>`;
+  kTpl.innerHTML = `<svg class="icon${cls ? ' ' + cls : ''}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none"`
+    + ` stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${KICON[name] || KICON.dot}</svg>`;
   return kTpl.content.firstChild as SVGSVGElement;
 }
-
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, ...kids: HChild[]): HTMLElementTagNameMap[K] {
   const e = mk(tag, cls);
-  ((kids as unknown[]).flat(Infinity) as HLeaf[]).forEach((k) => {
+  for (const k of (kids as unknown[]).flat(Infinity) as HLeaf[]) {
     if (k != null && k !== false && k !== '') e.append(typeof k === 'object' ? k : String(k));
-  });
+  }
   return e;
 }
-
 export function kBtn(cls: string, label: string | null, onClick: (e: MouseEvent) => void, ...kids: HChild[]) {
-  const b = h('button', cls, ...kids);
-  b.type = 'button';
+  const b = Object.assign(h('button', cls, ...kids), { type: 'button' });
   if (label) b.setAttribute('aria-label', label);
   b.addEventListener('click', onClick);
   return b;
 }
-
 export const kSaid = (text: string) => h('span', 'sr-only', text);
-
 export function kSeen(...kids: HChild[]) {
   const e = h('span', null, ...kids);
   e.setAttribute('aria-hidden', 'true');
   return e;
 }
-
 export function kDelay(min: number) {
   if (!min) return null;
   const abs = Math.abs(min);
@@ -108,46 +97,30 @@ export function kDelay(min: number) {
     kSeen(`${min > 0 ? '+' : '−'}${abs} min`),
     kSaid(` ${abs} ${abs === 1 ? 'minute' : 'minutes'} ${min > 0 ? 'late' : 'early'}`));
 }
-
 export function kBadge(j: LineLike, size?: 'lg' | null, withIcon?: boolean) {
-  const label = lineLabel(j);
-  const mode = modeOf(j.category);
-  const b = h('span', 'badge' + (size ? ' ' + size : ''), withIcon || !label ? kIcon(MODE_K[mode] || 'bus', size === 'lg' ? 16 : 13) : null, label);
+  const label = lineLabel(j), mode = modeOf(j.category);
+  const b = h('span', 'badge' + (size ? ' ' + size : ''),
+    withIcon || !label ? kIcon(MODE_K[mode] || 'bus', size === 'lg' ? 16 : 13) : null, label);
   b.setAttribute('role', 'img');
   b.setAttribute('aria-label', mode === 'train' ? label : `${MODE_NAME[mode] || 'Bus'} ${label}`);
   return lineVars(b, j);
 }
-
 export const chainIcon = (j: LineLike) => !(modeOf(j.category) === 'train' && /[A-Za-z]/.test(lineLabel(j)));
-
 export function quayOf(r: QuayRide, end: 'dep' | 'arr'): Quay {
-  const s = r.s;
-  const stop = end === 'dep' ? s.from : s.to;
+  const s = r.s, stop = end === 'dep' ? s.from : s.to;
   const at = ((end === 'dep' ? r.depAt : r.arrAt) || {}) as Partial<JourneyPlatformAt>;
-  const now = platformOf(stop);
-  const plan = stop.plannedLabel;
-  const parsed = splitPlatform(now === '–' ? '' : now);
+  const now = platformOf(stop), plan = stop.plannedLabel, parsed = splitPlatform(now === '–' ? '' : now);
   const sectors = parsed.sectors || stop.quay?.sectors || '';
   const num = stop.quay?.sectors && !parsed.sectors ? stop.quay.label : parsed.num;
-  const edge = at.edge || null;
-  const label = num || edge?.ref || '';
-  const word = platformWord(s.line);
+  const edge = at.edge || null, word = platformWord(s.line);
   return {
-    label,
-    sectors,
-    word,
-    short: word === 'Platform' ? 'Pl.' : word,
-    edge,
-    travel: at.travel,
-    planned: plan && splitPlatform(plan).num !== num ? splitPlatform(plan).num : null,
-    station: stopName(stop),
+    label: num || edge?.ref || '', sectors, word, short: word === 'Platform' ? 'Pl.' : word,
+    edge, travel: at.travel, planned: plan && splitPlatform(plan).num !== num ? splitPlatform(plan).num : null, station: stopName(stop),
   };
 }
-
 export function kPlat(q: Quay | null | undefined, long?: boolean) {
   if (!q || !q.label) return null;
-  const noun = h('span', 'plat-noun', long ? q.word : q.short);
-  const label = h('b', null, q.label);
+  const noun = h('span', 'plat-noun', long ? q.word : q.short), label = h('b', null, q.label);
   noun.setAttribute('aria-hidden', 'true');
   label.setAttribute('aria-hidden', 'true');
   return h('span', 'plat' + (q.planned ? ' changed' : ''), noun, label,
@@ -156,58 +129,43 @@ export function kPlat(q: Quay | null | undefined, long?: boolean) {
 
 export let sheetDetent: SheetDetent = 'low';
 const SHEET_GRIP = 26;
-
-export const overSearch = () => window.innerHeight < 520
-  && !document.body.classList.contains('following')
-  && !document.body.classList.contains('searching')
-  && !!wrap.offsetHeight;
+export const overSearch = () => window.innerHeight < 520 && !document.body.classList.contains('following')
+  && !document.body.classList.contains('searching') && !!wrap.offsetHeight;
 
 function sheetPositions(): SheetPositions {
   const hgt = window.innerHeight;
   const menuBottom = document.body.classList.contains('map-bar') ? 0 : menu.getBoundingClientRect().bottom;
-  const below = Math.round(Math.max(topUiBottom(), menuBottom, 0) + 8);
-  const over = overSearch();
+  const below = Math.round(Math.max(topUiBottom(), menuBottom, 0) + 8), over = overSearch();
   const full = over ? wrap.offsetTop : below;
-  const footH = jFoot.offsetHeight || 0;
-  const headH = jHead.offsetHeight || 60;
-  const low = Math.max(over ? below : below + 40, hgt - SHEET_GRIP - headH - footH);
+  const low = Math.max(over ? below : below + 40, hgt - SHEET_GRIP - (jHead.offsetHeight || 60) - (jFoot.offsetHeight || 0));
   let mid = Math.min(low, Math.max(below, Math.round(hgt * 0.5)));
   if (low - mid < 60) mid = low;
   return { full, mid, low, h: hgt };
 }
-
 export function sheetOverSearch(on: boolean) {
   if (on === document.body.classList.contains('sheet-over-search')) return;
   document.body.classList.toggle('sheet-over-search', on);
   for (const el of wrap.children as HTMLCollectionOf<HTMLElement>) el.inert = on;
 }
 
-let dragging = false;
-let remeasure = false;
+let dragging = false, remeasure = false;
 let resetDrag = () => {
-  dragging = false;
-  remeasure = false;
+  dragging = remeasure = false;
   document.body.classList.remove('sheet-high');
 };
-
-export function cancelSheetDrag() { resetDrag(); }
-
+export const cancelSheetDrag = () => resetDrag();
 export function uncoverSearch() {
   if (document.body.classList.contains('sheet-over-search')) placeSheet('mid', true);
 }
-
 function syncSheetLayout(pos: SheetPositions, d: SheetDetent) {
-  const footH = jFoot.offsetHeight || 0;
-  const headH = jHead.offsetHeight || 60;
+  const footH = jFoot.offsetHeight || 0, headH = jHead.offsetHeight || 60;
   journeyEl.style.setProperty('--foot-h', `${footH}px`);
-  const avail = pos.h - pos.full;
-  const scrollAll = d === 'full' && avail > 0 && (SHEET_GRIP + headH + footH > avail * 0.55);
+  const avail = pos.h - pos.full, scrollAll = d === 'full' && avail > 0 && (SHEET_GRIP + headH + footH > avail * 0.55);
   journeyEl.classList.toggle('sheet-scroll-all', scrollAll);
   if (!scrollAll && journeyEl.scrollTop) journeyEl.scrollTop = 0;
 }
-
 export function placeSheet(d: SheetDetent, animate: boolean) {
-  if (dragging) { remeasure = true; return; }
+  if (dragging) return void (remeasure = true);
   const pos = sheetPositions();
   if (d === 'mid' && pos.mid >= pos.low) d = 'low';
   sheetDetent = d;
@@ -222,22 +180,18 @@ export function placeSheet(d: SheetDetent, animate: boolean) {
   sheetOverSearch(d === 'full' && overSearch());
   jHandle.setAttribute('aria-label', d === 'full' ? 'Show more of the map' : 'Show more of the journey');
 }
-
 export function setDetent(d: SheetDetent, refit?: boolean) {
-  if (dragging) { remeasure = true; return; }
+  if (dragging) return void (remeasure = true);
   const prev = sheetDetent;
   placeSheet(d, true);
-  if (sheetDetent === prev) return;
-  if (refit && sheetDetent !== 'full' && journey.conn) {
-    setTimeout(() => {
-      if (!sheet.focus && !followCamOn() && !vehicleFollowing()) {
-        if (journey.overview) fitJourney();
-        else fitStep(journey.step);
-      }
-    }, 320);
-  }
+  if (sheetDetent === prev || !refit || sheetDetent === 'full' || !journey.conn) return;
+  setTimeout(() => {
+    if (!sheet.focus && !followCamOn() && !vehicleFollowing()) {
+      if (journey.overview) fitJourney();
+      else fitStep(journey.step);
+    }
+  }, 320);
 }
-
 export function openSheet() {
   cancelSheetDrag();
   journeyEl.style.transition = 'none';
@@ -252,81 +206,65 @@ export const openWays = new Set<string>();
 
 export function start() {
   const el = journeyEl;
-  let startY = 0;
-  let startX = 0;
-  let base = 0;
-  let mode = '';
-  let samples: { t: number; y: number }[] = [];
-  let cancelMouse: (() => void) | null = null;
-  let pos: SheetPositions = { full: 0, mid: 0, low: 0, h: 0 };
-  let hideAt = 176;
+  const g = {
+    startY: 0, startX: 0, base: 0, mode: '', hideAt: 176, samples: [] as { t: number; y: number }[],
+    cancelMouse: null as (() => void) | null, pos: { full: 0, mid: 0, low: 0, h: 0 } as SheetPositions,
+  };
   const inJourney = () => document.body.classList.contains('journey-mode');
-
   resetDrag = () => {
-    if (cancelMouse) { const fn = cancelMouse; cancelMouse = null; fn(); }
-    mode = 'cancel';
-    dragging = false;
-    remeasure = false;
+    const fn = g.cancelMouse;
+    g.cancelMouse = null;
+    fn?.();
+    g.mode = 'cancel';
+    dragging = remeasure = false;
     document.body.classList.remove('sheet-high');
   };
-
   const begin = (cx: number, cy: number) => {
-    startX = cx;
-    startY = cy;
-    base = sheet.y;
-    mode = '';
+    Object.assign(g, { startX: cx, startY: cy, base: sheet.y, mode: '', samples: [{ t: performance.now(), y: cy }] });
     dragging = false;
-    samples = [{ t: performance.now(), y: cy }];
   };
-
   const move = (cx: number, cy: number, target: EventTarget | null, ev: TouchEvent | PointerEvent) => {
-    const dy = cy - startY;
-    const scrollAll = el.classList.contains('sheet-scroll-all');
-    const sc = scrollAll ? el : jBody;
-    if (mode === '') {
-      const dx = cx - startX;
+    const dy = cy - g.startY, scrollAll = el.classList.contains('sheet-scroll-all'), sc = scrollAll ? el : jBody;
+    if (g.mode === '') {
+      const dx = cx - g.startX;
       if (Math.abs(dy) < 10 && Math.abs(dx) < 10) return;
-      if (Math.abs(dx) > Math.abs(dy)) mode = 'native';
+      if (Math.abs(dx) > Math.abs(dy)) g.mode = 'native';
       else if (sheetDetent === 'full' && target && (scrollAll ? !jHandle.contains(target as Node) : jBody.contains(target as Node))) {
-        mode = sc.scrollTop > 0 || dy < 0 ? 'native' : 'drag';
-      } else {
-        mode = 'drag';
-      }
-      if (mode === 'drag') {
+        g.mode = sc.scrollTop > 0 || dy < 0 ? 'native' : 'drag';
+      } else g.mode = 'drag';
+      if (g.mode === 'drag') {
         el.style.transition = 'none';
-        pos = sheetPositions();
-        hideAt = Math.max(176, topUiBottom() + 56);
+        g.pos = sheetPositions();
+        g.hideAt = Math.max(176, topUiBottom() + 56);
         dragging = true;
         remeasure = false;
       }
     }
-    if (mode !== 'drag') return;
-    if (remeasure) { remeasure = false; pos = sheetPositions(); }
+    if (g.mode !== 'drag') return;
+    if (remeasure) {
+      remeasure = false;
+      g.pos = sheetPositions();
+    }
     if (ev.cancelable) ev.preventDefault();
-    let ny = base + dy;
-    if (ny < pos.full) ny = pos.full - Math.sqrt(pos.full - ny) * 2;
-    if (ny > pos.low) ny = pos.low + (ny - pos.low) * 0.35;
+    let ny = g.base + dy;
+    if (ny < g.pos.full) ny = g.pos.full - Math.sqrt(g.pos.full - ny) * 2;
+    if (ny > g.pos.low) ny = g.pos.low + (ny - g.pos.low) * 0.35;
     sheet.y = ny;
     el.style.transform = `translate3d(0,${ny}px,0)`;
-    document.body.classList.toggle('sheet-high', ny < hideAt);
+    document.body.classList.toggle('sheet-high', ny < g.hideAt);
     const now = performance.now();
-    samples.push({ t: now, y: cy });
-    while (samples.length > 2 && now - samples[0].t > 120) samples.shift();
+    g.samples.push({ t: now, y: cy });
+    while (g.samples.length > 2 && now - g.samples[0].t > 120) g.samples.shift();
   };
-
   const end = () => {
-    if (mode !== 'drag') { mode = 'cancel'; return; }
-    if (!inJourney()) { resetDrag(); return; }
-    mode = 'cancel';
+    if (g.mode !== 'drag') return void (g.mode = 'cancel');
+    if (!inJourney()) return resetDrag();
+    g.mode = 'cancel';
     dragging = false;
     document.body.classList.remove('sheet-high');
-    const a = samples[0];
-    const b = samples[samples.length - 1];
-    const v = b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0;
-    const p = sheetPositions();
-    const order: SheetDetent[] = p.mid < p.low ? ['full', 'mid', 'low'] : ['full', 'low'];
-    let best = order[0];
-    for (const d of order) if (Math.abs(p[d] - sheet.y) < Math.abs(p[best] - sheet.y)) best = d;
+    const a = g.samples[0], b = g.samples[g.samples.length - 1], v = b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0;
+    const p = sheetPositions(), order: SheetDetent[] = p.mid < p.low ? ['full', 'mid', 'low'] : ['full', 'low'];
+    let best = order.reduce((x, d) => (Math.abs(p[d] - sheet.y) < Math.abs(p[x] - sheet.y) ? d : x));
     const cur = sheetDetent;
     if (Math.abs(v) > 0.5) {
       const i = order.indexOf(cur) + (v > 0 ? 1 : -1);
@@ -335,12 +273,11 @@ export function start() {
     if (best === cur) placeSheet(cur, true);
     else setDetent(best, true);
   };
-
-  el.addEventListener('touchstart', (e) => { if (inJourney() && window.innerWidth < 700 && e.touches.length === 1) begin(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
-  el.addEventListener('touchmove', (e) => { if (inJourney() && window.innerWidth < 700 && e.touches.length === 1) move(e.touches[0].clientX, e.touches[0].clientY, e.target, e); }, { passive: false });
+  const oneTouch = (e: TouchEvent) => inJourney() && window.innerWidth < 700 && e.touches.length === 1;
+  el.addEventListener('touchstart', (e) => { if (oneTouch(e)) begin(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+  el.addEventListener('touchmove', (e) => { if (oneTouch(e)) move(e.touches[0].clientX, e.touches[0].clientY, e.target, e); }, { passive: false });
   el.addEventListener('touchend', end);
   el.addEventListener('touchcancel', end);
-
   el.querySelector<HTMLElement>('.sheet-top')!.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse' || e.button !== 0 || !inJourney() || (e.target as HTMLElement).closest('button, a, input')) return;
     begin(e.clientX, e.clientY);
@@ -350,39 +287,37 @@ export function start() {
       removeEventListener('pointerup', mu);
       removeEventListener('pointercancel', mu);
     };
-    const mu = (ev: PointerEvent) => { if (ev.pointerId !== e.pointerId) return; cancelMouse = null; detach(); end(); };
-    cancelMouse = detach;
+    const mu = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      g.cancelMouse = null;
+      detach();
+      end();
+    };
+    g.cancelMouse = detach;
     addEventListener('pointermove', mm);
     addEventListener('pointerup', mu);
     addEventListener('pointercancel', mu);
   });
-
   el.addEventListener('wheel', (e) => {
     const sc = el.classList.contains('sheet-scroll-all') ? el : jBody;
     const next: SheetDetent | null = sheetDetent !== 'full' && e.deltaY > 0 ? 'full'
       : sheetDetent === 'full' && e.deltaY < -30 && sc.scrollTop <= 0 ? 'mid' : null;
     if (next) setDetent(next, true);
   }, { passive: true });
-
   jHandle.addEventListener('click', () => {
     const p = sheetPositions();
-    const next: SheetDetent = sheetDetent === 'low' ? (p.mid < p.low ? 'mid' : 'full') : sheetDetent === 'mid' ? 'full' : 'low';
-    setDetent(next, true);
+    setDetent(sheetDetent === 'low' ? (p.mid < p.low ? 'mid' : 'full') : sheetDetent === 'mid' ? 'full' : 'low', true);
   });
-
   addEventListener('resize', () => {
     if (!inJourney() || window.innerWidth >= 700) cancelSheetDrag();
     if (inJourney()) placeSheet(sheetDetent, false);
   });
-
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(() => {
       if (!inJourney()) return;
       if (sheetDetent === 'low') placeSheet('low', false);
       else if (!dragging) syncSheetLayout(sheetPositions(), sheetDetent);
     });
-    ro.observe(jHead);
-    ro.observe(jFoot);
-    ro.observe(menu);
+    for (const target of [jHead, jFoot, menu]) ro.observe(target);
   }
 }

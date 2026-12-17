@@ -1,8 +1,5 @@
 // Screen Wake Lock wrapper for active journey following.
-let wanted = false;
-let lock: WakeLockSentinel | null = null;
-let busy = false;
-
+let wanted = false, lock: WakeLockSentinel | null = null, busy = false;
 async function take() {
   if (lock || busy || !wanted || document.visibilityState !== 'visible' || !('wakeLock' in navigator)) return;
   busy = true;
@@ -13,17 +10,14 @@ async function take() {
   busy = false;
   if (!wanted) letGo();
 }
-
 function letGo() {
   const l = lock;
   lock = null;
   l?.release().catch(() => {});
 }
-
 export function keepScreenOn(on: boolean) {
   wanted = on;
   if (on) void take();
   else letGo();
 }
-
 document.addEventListener('visibilitychange', () => { void take(); });

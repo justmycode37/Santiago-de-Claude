@@ -16,22 +16,14 @@ declare global {
     'scan:text': CustomEvent<ScanTextDetail>;
     'indoorloc:pressure': CustomEvent<IndoorPressureDetail>;
   }
-
-  interface AppConfig {
-    kanteUrl?: string;
-    arCaptureUrl?: string;
-    appUrl?: string;
-  }
+  interface AppConfig { kanteUrl?: string; arCaptureUrl?: string; appUrl?: string }
   var APP_CONFIG: AppConfig | undefined;
 
   interface EarlyGeo {
-    fixes: GeolocationPosition[];
-    errors: GeolocationPositionError[];
+    fixes: GeolocationPosition[]; errors: GeolocationPositionError[];
     on: { onFix(position: GeolocationPosition): void; onError(error: GeolocationPositionError): void } | null;
-    started?: boolean;
-    held?: boolean;
-    start(): void;
-    restart?(): void;
+    started?: boolean; held?: boolean;
+    start(): void; restart?(): void;
     attach(onFix: (position: GeolocationPosition) => void, onError: (error: GeolocationPositionError) => void): void;
   }
   var EARLY_GEO: EarlyGeo;

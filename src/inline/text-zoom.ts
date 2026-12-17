@@ -1,6 +1,5 @@
-(function () {
-  const root = document.documentElement;
-  const probe = document.createElement('span');
+(() => {
+  const root = document.documentElement, probe = document.createElement('span');
   probe.setAttribute('aria-hidden', 'true');
   probe.style.cssText = 'position:fixed;left:-200px;top:0;visibility:hidden;pointer-events:none;font-size:16px';
   probe.textContent = '0';
@@ -20,5 +19,6 @@
     else addEventListener('resize', set);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) set(); });
   };
-  if (document.body) watch(); else document.addEventListener('DOMContentLoaded', watch);
+  if (document.body) watch();
+  else document.addEventListener('DOMContentLoaded', watch);
 })();

@@ -10,5 +10,4 @@ export function recentShortcuts(): RecentShortcut[] {
   return recent(RECENT_SHORTCUTS, (e: HistoryEntry) => e.k === 'j' || (e.k === 'p' && unsaved(e)))
     .map((e) => ({ id: e.id, label: entryTitle(e), link: `#go=recent&id=${e.id}` }));
 }
-
 export const recentOf = (hash: string): string | null => /^#go=recent&id=([0-9a-z]{1,16})$/.exec(hash)?.[1] ?? null;

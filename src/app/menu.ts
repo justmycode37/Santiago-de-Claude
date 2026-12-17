@@ -14,10 +14,7 @@ export const menuBtn = document.getElementById('menuBtn')!;
 export const eventsBtn = document.getElementById('eventsBtn')!;
 export const viewsBtn = document.getElementById('viewsBtn')!;
 export const viewOptions = document.querySelectorAll<HTMLButtonElement>('#viewPick button');
-
-const settingsBtn = document.getElementById('settingsBtn')!;
-const topics = document.getElementById('mapTopics')!;
-const viewPick = document.getElementById('viewPick')!;
+const [settingsBtn, topics, viewPick] = ['settingsBtn', 'mapTopics', 'viewPick'].map((id) => document.getElementById(id)!);
 const menuItems = () => [...menu.querySelectorAll<HTMLElement>('.menu-item')];
 const menuLayer = LAYERS.kind('menu', { close: () => setMenu(false) });
 
@@ -27,35 +24,39 @@ function setViewPick(open: boolean) {
   viewOptions.forEach((b) => (b.tabIndex = open ? 0 : -1));
   viewPick.inert = !open;
 }
-
 export function setMenu(open: boolean) {
-  if (open) menuLayer.open(); else menuLayer.closed();
+  if (open) menuLayer.open();
+  else menuLayer.closed();
   menu.classList.toggle('open', open);
   menuBtn.setAttribute('aria-expanded', String(open));
   topics.inert = !open || !document.body.classList.contains('map-bar');
-  menuItems().forEach((b) => { b.tabIndex = open && !b.hidden ? 0 : -1; b.inert = !open; });
+  menuItems().forEach((b) => Object.assign(b, { tabIndex: open && !b.hidden ? 0 : -1, inert: !open }));
   if (!open) setViewPick(false);
 }
-
 export function layoutMenu() {
   let slot = 0;
   for (const b of menuItems()) {
-    if (b.hidden) { delete b.dataset.slot; continue; }
+    if (b.hidden) {
+      delete b.dataset.slot;
+      continue;
+    }
     b.dataset.slot = String(++slot);
     if (b === viewsBtn) viewPick.style.top = `${slot * 54}px`;
   }
 }
-
-function chooseView(view: MapView) {
+const chooseView = (view: MapView) =>
   setMapView(view).catch(() => showToast(view === 'satellite' ? 'The satellite view could not be loaded.' : 'The map could not be loaded.'));
-}
 
 export function start() {
+  const openSettings = (tab?: string) => {
+    setMenu(false);
+    SETTINGS.open('', tab);
+  };
   const settle = startMapBar({
     preview: previewMapView,
     dismissTopics: () => setMenu(false),
     select(target) {
-      if (target === 'settings') { setMenu(false); SETTINGS.open(); return; }
+      if (target === 'settings') return openSettings();
       if (target !== 'topics' && target !== mapView) chooseView(target);
       SETTINGS.close();
       setMenu(target === 'topics');
@@ -66,42 +67,40 @@ export function start() {
     settle();
     document.body.classList.toggle('map-bar', bar);
     menuBtn.setAttribute('aria-label', bar ? 'Maps' : 'More');
-    if (bar) {
-      menuBtn.setAttribute('aria-describedby', 'setBarD');
-      menuBtn.setAttribute('aria-controls', topics.id);
-    } else {
-      menuBtn.removeAttribute('aria-describedby');
-      menuBtn.removeAttribute('aria-controls');
+    for (const [k, v] of [['aria-describedby', 'setBarD'], ['aria-controls', topics.id]] as const) {
+      if (bar) menuBtn.setAttribute(k, v);
+      else menuBtn.removeAttribute(k);
     }
     viewsBtn.hidden = bar;
     settingsBtn.classList.toggle('menu-item', !bar);
-    settingsBtn.tabIndex = bar ? 0 : -1;
-    settingsBtn.inert = !bar;
+    Object.assign(settingsBtn, { tabIndex: bar ? 0 : -1, inert: !bar });
     layoutMenu();
     setMenu(false);
   }
   layout();
   menuBtn.addEventListener('click', () => {
-    if (menu.classList.contains('open')) { setMenu(false); return; }
+    if (menu.classList.contains('open')) return setMenu(false);
     if (document.body.classList.contains('map-bar') && (LAYERS.top() === 'settings' || mapView === 'satellite')) {
       if (mapView === 'satellite') chooseView('map');
       SETTINGS.close();
     } else setMenu(true);
   });
-  settingsBtn.addEventListener('click', () => { setMenu(false); SETTINGS.open(); });
-  const addons = document.getElementById('addonsBtn')!;
-  const manage = document.getElementById('topicAddons')!;
+  settingsBtn.addEventListener('click', () => openSettings());
+  const addons = document.getElementById('addonsBtn')!, manage = document.getElementById('topicAddons')!;
   manage.append(addons.querySelector('svg')!.cloneNode(true));
-  const openAddons = () => { setMenu(false); SETTINGS.open('', 'addons'); };
-  addons.addEventListener('click', openAddons);
-  manage.addEventListener('click', openAddons);
-  SETTINGS.onChange((patch) => { if ('alternativeSettings' in patch) layout(); vehUpdate(); });
+  for (const el of [addons, manage]) el.addEventListener('click', () => openSettings('addons'));
+  SETTINGS.onChange((patch) => {
+    if ('alternativeSettings' in patch) layout();
+    vehUpdate();
+  });
   SETTINGS.onOpen(settle);
   SETTINGS.onClose((journeyChanged) => {
     settle();
     if (journey.conn) renderFoot();
-    if (journeyChanged && journey.dest) { planChanged(); startJourney(journey.dest, true); }
-    else (SETTINGS.prefs().alternativeSettings ? settingsBtn : menuBtn).focus();
+    if (journeyChanged && journey.dest) {
+      planChanged();
+      startJourney(journey.dest, true);
+    } else (SETTINGS.prefs().alternativeSettings ? settingsBtn : menuBtn).focus();
   });
   viewsBtn.addEventListener('click', () => {
     const open = !menu.classList.contains('views-open');
