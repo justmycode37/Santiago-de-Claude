@@ -231,6 +231,7 @@ private fun ScheduledTimeColumn(call: StopCall, boarding: Boolean, bold: Boolean
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BoardStopRow(
     part: Part.Ride,
@@ -241,6 +242,7 @@ private fun BoardStopRow(
     val kj = kjColors()
     val call = part.from
     val action = if (call.hasQuay()) actions.onStation?.let { open -> { open(call.quay) } } else null
+    val wrapPlatform = !onboard && call.quay.label.isNotBlank() && LocalDensity.current.fontScale >= 1.35f
     TlRideRow(
         stroke = stroke,
         kind = RideRailKind.FIRST,
@@ -261,52 +263,79 @@ private fun BoardStopRow(
             }
         },
     ) {
-        Column(Modifier.weight(1f)) {
-            if (onboard) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+        if (wrapPlatform) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Column(Modifier.padding(end = 12.dp)) {
                     Text(
-                        text = tr("Already on"),
+                        text = call.quay.stationName.ifBlank { tr("This stop") },
                         color = kj.ink,
                         fontSize = 16.sp,
                         lineHeight = 20.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    KjLineBadge(part.first.line, part.first.headsign)
+                    if (call.skipped) Notice(tr("Cancelled"), severe = true)
                 }
-                if (call.quay.stationName.isNotBlank()) {
-                    Text(
-                        text = phrase("since {1}", call.quay.stationName),
-                        color = kj.ink2,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                    )
-                }
-            } else {
-                Text(
-                    text = call.quay.stationName.ifBlank { tr("This stop") },
-                    color = kj.ink,
-                    fontSize = 16.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Bold,
+                PlatformBadge(
+                    call = call,
+                    long = false,
+                    bold = true,
+                    fontSize = 15.sp,
+                    maxWidth = 220.dp,
                 )
-                if (call.skipped) Notice(tr("Cancelled"), severe = true)
             }
-        }
-        if (!onboard && call.quay.label.isNotBlank()) {
-            PlatformBadge(
-                call = call,
-                modifier = Modifier.padding(start = 12.dp),
-                long = false,
-                bold = true,
-                fontSize = 15.sp,
-            )
+        } else {
+            Column(Modifier.weight(1f)) {
+                if (onboard) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = tr("Already on"),
+                            color = kj.ink,
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        KjLineBadge(part.first.line, part.first.headsign)
+                    }
+                    if (call.quay.stationName.isNotBlank()) {
+                        Text(
+                            text = phrase("since {1}", call.quay.stationName),
+                            color = kj.ink2,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = call.quay.stationName.ifBlank { tr("This stop") },
+                        color = kj.ink,
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (call.skipped) Notice(tr("Cancelled"), severe = true)
+                }
+            }
+            if (!onboard && call.quay.label.isNotBlank()) {
+                PlatformBadge(
+                    call = call,
+                    modifier = Modifier.padding(start = 12.dp),
+                    long = false,
+                    bold = true,
+                    fontSize = 15.sp,
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlightStopRow(
     call: StopCall,
@@ -317,6 +346,7 @@ private fun AlightStopRow(
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val cueHeight = (16f * fontScale).dp
     val action = if (call.hasQuay()) actions.onStation?.let { open -> { open(call.quay) } } else null
+    val wrapPlatform = call.quay.label.isNotBlank() && fontScale >= 1.35f
     TlRideRow(
         stroke = stroke,
         kind = RideRailKind.LAST,
@@ -324,30 +354,64 @@ private fun AlightStopRow(
         click = action,
         timeContent = { ScheduledTimeColumn(call, boarding = false, bold = true) },
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = tr("Get off at"),
-                color = kj.ink2,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-            )
-            Text(
-                text = call.quay.stationName.ifBlank { tr("This stop") },
-                color = kj.ink,
-                fontSize = 16.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            if (call.skipped) Notice(tr("Cancelled"), severe = true)
-        }
-        if (call.quay.label.isNotBlank()) {
-            PlatformBadge(
-                call = call,
-                modifier = Modifier.padding(start = 12.dp, top = cueHeight),
-                long = false,
-                bold = false,
-                fontSize = 15.sp,
-            )
+        if (wrapPlatform) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    text = tr("Get off at"),
+                    color = kj.ink2,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Column(Modifier.padding(end = 12.dp)) {
+                        Text(
+                            text = call.quay.stationName.ifBlank { tr("This stop") },
+                            color = kj.ink,
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (call.skipped) Notice(tr("Cancelled"), severe = true)
+                    }
+                    PlatformBadge(
+                        call = call,
+                        long = false,
+                        bold = false,
+                        fontSize = 15.sp,
+                        maxWidth = 220.dp,
+                    )
+                }
+            }
+        } else {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = tr("Get off at"),
+                    color = kj.ink2,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+                Text(
+                    text = call.quay.stationName.ifBlank { tr("This stop") },
+                    color = kj.ink,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (call.skipped) Notice(tr("Cancelled"), severe = true)
+            }
+            if (call.quay.label.isNotBlank()) {
+                PlatformBadge(
+                    call = call,
+                    modifier = Modifier.padding(start = 12.dp, top = cueHeight),
+                    long = false,
+                    bold = false,
+                    fontSize = 15.sp,
+                )
+            }
         }
     }
 }

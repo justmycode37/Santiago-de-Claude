@@ -219,6 +219,7 @@ internal fun PlatformBadge(
     long: Boolean = false,
     bold: Boolean = false,
     fontSize: TextUnit = 14.sp,
+    maxWidth: Dp = 148.dp,
 ) {
     val quay = call.quay
     if (quay.label.isBlank()) return
@@ -245,7 +246,7 @@ internal fun PlatformBadge(
     Text(
         text = annotated,
         modifier = modifier
-            .widthIn(max = 148.dp)
+            .widthIn(max = maxWidth)
             .then(
                 if (changed) {
                     Modifier
@@ -633,6 +634,7 @@ internal fun PartChain(
     modifier: Modifier = Modifier,
     longWalkLegs: Set<Int> = emptySet(),
     fadeWidth: Dp = 16.dp,
+    allowWrap: Boolean = true,
 ) {
     val kj = kjColors()
     val hasRide = parts.any { it is Part.Ride }
@@ -640,7 +642,7 @@ internal fun PartChain(
         it is Part.Ride || !hasRide || (it is Part.Foot && it.walk.durationS >= 210 && !it.walk.directionsUnavailable)
     }
     val visible = if (shown.size > 7) 6 else shown.size
-    val wrap = LocalDensity.current.fontScale >= 1.15f
+    val wrap = allowWrap && LocalDensity.current.fontScale >= 1.15f
 
     @Composable
     fun ChainItems() {

@@ -353,6 +353,23 @@ class PlannerUiTest {
         }
     }
 
+    @Test fun closeFromDetailsClearsTheJourneyWhileTheHandleOwnsCollapse() {
+        ui.runOnIdle { model.origin = bern; model.choose(zurich) }
+        awaitPlan()
+        ui.onNodeWithContentDescription("How to travel").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Show on map").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Collapse").assertExists()
+        ui.onNodeWithContentDescription("Close journey").assertIsDisplayed()
+        ui.runOnIdle { model.details(model.active!!) }
+        ui.onNodeWithContentDescription("Show on map").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Close journey").performClick()
+        ui.runOnIdle {
+            assertNull(model.panel)
+            assertNull(model.destination)
+            assertNull(model.plan)
+        }
+    }
+
     @Test fun aTemporaryPlanReturnsToGuidanceAndEditingGuidanceKeepsTheTrip() {
         ui.runOnIdle {
             model.origin = bern
@@ -363,6 +380,13 @@ class PlannerUiTest {
             model.back()
             assertEquals(Panel.FollowRide, model.panel)
             assertTrue(model.lockPosition && model.faceForward)
+            model.showResults(whileFollowing = true)
+            model.push(Panel.Details)
+            model.closeResults()
+            assertEquals(listOf(Panel.FollowRide), model.stack.toList())
+            model.push(Panel.Details)
+            model.closeResults()
+            assertEquals(Panel.FollowRide, model.panel)
             model.push(Panel.Details)
             model.push(Panel.Options)
             assertTrue(model.editingGuidance)

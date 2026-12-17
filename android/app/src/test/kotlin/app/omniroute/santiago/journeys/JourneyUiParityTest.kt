@@ -341,14 +341,16 @@ class JourneyUiParityTest {
         ui.onNodeWithText("Moins dehors").assertDoesNotExist()
         ui.onNodeWithText("Déjà à bord?").assertDoesNotExist()
         ui.onNodeWithContentDescription("Date et heure").assertDoesNotExist()
-        ui.onNodeWithContentDescription("Mode de déplacement").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Mode de déplacement").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Fermer le trajet").assertIsDisplayed()
 
         // Full sheet at 411dp hides the planner bar, so sheet restores Less outside and Date and time access
         ui.runOnIdle { model.sheetFraction = 0.97f }
         ui.waitForIdle()
         ui.onNodeWithText("Moins dehors").assertIsDisplayed()
         ui.onNodeWithContentDescription("Date et heure").assertIsDisplayed()
-        ui.onNodeWithContentDescription("Mode de déplacement").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Mode de déplacement").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Fermer le trajet").assertIsDisplayed()
         ui.onNodeWithText("Déjà à bord?").assertDoesNotExist()
 
         // Clearing origin and supplying current location unlocks Already on board?

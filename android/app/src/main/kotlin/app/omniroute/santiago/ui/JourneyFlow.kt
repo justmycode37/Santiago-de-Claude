@@ -35,9 +35,8 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
     val error = model.planError
     if (error != null || response == null) {
         Column(modifier.verticalScroll(rememberScrollState())) {
-            TopBar(tr("Journeys"), { model.back() }, true)
-            if (model.loading) Pending("Finding connections…")
-            else {
+            JourneyStatusHeader(destination, model.loading, model::closeResults)
+            if (!model.loading) {
                 val asked = swissDate(model.time ?: (EngineClock.nowMs() / 1_000).toInt())
                 if (asked !in model.coverage) Notice(coverageText(model.coverage))
                 else Notice(error ?: "No connections found", "Try again") { model.route() }
@@ -83,8 +82,7 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                 } else null,
                 onClose = model::closeResults,
                 onOnboard = if (canOnboard) {{ model.push(Panel.Onboard) }} else null,
-                from = origin, to = destination, onFilters = { model.push(Panel.Options) },
-                onCollapse = { model.collapse(); model.move(fit = true) },
+                from = origin, to = destination,
                 collapsed = model.sheetFraction <= .18f, onExpand = model::expand,
                 transferMarginS = model.travelOptions?.transferMarginS ?: 0,
                 onTime = if (!plannerVisible) {{ model.push(Panel.Time) }} else null)
@@ -180,7 +178,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     )
     JourneyDetails(journey, { model.back() }, modifier, actions, saved = saved, reminded = reminded,
         lessOutside = prefs.lessOutside, from = from?.displayName() ?: follow?.from.orEmpty(),
-        to = to?.displayName() ?: follow?.to.orEmpty(), onCollapse = { model.collapse(); model.move(fit = true) },
+        to = to?.displayName() ?: follow?.to.orEmpty(), onClose = model::closeResults,
         following = following, stepFree = prefs.needsStepFree, collapsed = model.sheetFraction <= .18f,
         onExpand = model::expand, transferMarginS = model.travelOptions?.transferMarginS ?: 0,
         onOwnTiming = if (model.senderTiming) {{ model.route() }} else null,

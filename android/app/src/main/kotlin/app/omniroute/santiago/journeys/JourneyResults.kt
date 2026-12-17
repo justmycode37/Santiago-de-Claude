@@ -19,8 +19,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -93,8 +95,6 @@ fun JourneyResults(
     onOnboard: (() -> Unit)? = null,
     from: String = "",
     to: String = "",
-    onFilters: (() -> Unit)? = null,
-    onCollapse: (() -> Unit)? = null,
     collapsed: Boolean = false,
     onExpand: (() -> Unit)? = null,
     transferMarginS: Int = 0,
@@ -178,25 +178,11 @@ fun JourneyResults(
                             icon = KIcons.Clock,
                         )
                     }
-                    if (!collapsed && onFilters != null) {
-                        KjRoundButton(
-                            onClick = onFilters,
-                            contentDescription = tr("How to travel"),
-                            icon = Icons.Default.Tune,
-                        )
-                    }
                     if (collapsed && onExpand != null) {
                         KjRoundButton(
                             onClick = onExpand,
                             contentDescription = tr("All journeys"),
                             icon = KIcons.Up,
-                        )
-                    }
-                    if (!collapsed && onCollapse != null) {
-                        KjRoundButton(
-                            onClick = onCollapse,
-                            contentDescription = tr("Show on map"),
-                            icon = KIcons.Map,
                         )
                     }
                     if (onClose != null) {
@@ -573,33 +559,50 @@ private fun WalkOnlyCard(walk: Journey, shown: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** Keep the close button in place while the first answer or retry is in flight. */
+@Composable
+internal fun JourneyStatusHeader(destination: String, loading: Boolean, onClose: () -> Unit) {
+    val kj = kjColors()
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(destination.ifBlank { tr("Journeys") }, Modifier.weight(1f).semantics { heading() },
+            fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 24.sp, color = kj.ink,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        KjRoundButton(onClick = onClose, contentDescription = tr("Close journey"), icon = KIcons.Close)
+    }
+    if (loading) {
+        Text(tr("Finding connections…"),
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            fontSize = 15.sp, lineHeight = 20.sp, color = kj.ink2)
+        Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(4) { SkeletonRow() }
+        }
+    }
+}
+
 @Composable
 private fun SkeletonRow() {
     val kj = kjColors()
-    val reduced = reduceJourneyMotion()
-    val brush = if (reduced) {
-        Brush.horizontalGradient(listOf(kj.tonal, kj.tonal))
-    } else {
-        val transition = rememberInfiniteTransition(label = "skeleton")
-        val shift by transition.animateFloat(
-            initialValue = -1f,
-            targetValue = 2f,
+    val shift = if (reduceJourneyMotion()) null else {
+        rememberInfiniteTransition(label = "skeleton").animateFloat(
+            initialValue = -1f, targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
             label = "shimmer",
         )
-        Brush.horizontalGradient(
-            colors = listOf(kj.tonal, kj.tonal2, kj.tonal),
-            startX = shift * 400f,
-            endX = (shift + 1f) * 400f,
-        )
     }
     Box(
-        Modifier
-            .fillMaxWidth()
-            .height(64.dp)
-            .padding(horizontal = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(brush),
+        Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp)
+            .clip(RoundedCornerShape(12.dp)).background(kj.tonal)
+            .drawWithCache {
+                val sheen = Brush.horizontalGradient(listOf(kj.tonal, kj.tonal2, kj.tonal))
+                onDrawBehind {
+                    if (shift != null) translate(left = shift.value * size.width) { drawRect(sheen) }
+                }
+            },
     )
 }
 

@@ -571,7 +571,16 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun closeResults() {
-        if (sportReturn != null && panel == Panel.Results) back() else resetRoute()
+        // Closing a temporary plan returns to the activity underneath it.
+        // A direct detail opened from a ride or a mountain route has no list.
+        if (panel == Panel.Details && stack.size > 1 && stack[stack.lastIndex - 1] != Panel.Results) {
+            back()
+            return
+        }
+        if (sportReturn != null || Panel.FollowRide in stack) {
+            if (panel == Panel.Details) back()
+            if (panel == Panel.Results) back()
+        } else resetRoute()
     }
 
     fun home() {
