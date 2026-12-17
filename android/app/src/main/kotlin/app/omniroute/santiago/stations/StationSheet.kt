@@ -8,9 +8,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +28,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -412,7 +418,6 @@ internal fun StationFloorRail(
     val density = LocalDensity.current
     val hasRoute = state.route != null
     val wholeSelected = state.focusLevel == null && state.step == null && !state.frameOnTrain && state.trainFloor == null
-    val scrollState = rememberScrollState()
 
     val targetIndex = remember(floors) {
         floors.indexOfFirst { it.isFocused }.takeIf { it >= 0 }
@@ -422,109 +427,118 @@ internal fun StationFloorRail(
             ?: floors.indexOfFirst { abs(it.level.id) < 0.05 }.takeIf { it >= 0 }
             ?: 0
     }
-    LaunchedEffect(targetIndex, floors.size, scrollState.maxValue) {
-        if (scrollState.maxValue <= 0) return@LaunchedEffect
-        val itemPitchPx = with(density) { 44.dp.toPx() }
-        val desired = ((targetIndex - 1).coerceAtLeast(0) * itemPitchPx).roundToInt().coerceIn(0, scrollState.maxValue)
-        scrollState.scrollTo(desired)
-    }
-
-    Surface(
+    // Round the viewport to whole rows in physical pixels. The remaining height varies
+    // with the station sheet and camera buttons, and 44 dp is not always an integer pixel count.
+    val lineHeight = MaterialTheme.typography.labelLarge.lineHeight
+    val rowHeight = maxOf(44.dp, with(density) { lineHeight.toDp() } + 12.dp)
+    BoxWithConstraints(
         modifier = modifier.then(if (maxHeight != Dp.Unspecified) Modifier.heightIn(max = maxHeight) else Modifier),
-        shape = RoundedCornerShape(16.dp),
-        color = colors.barBg,
-        contentColor = colors.barText,
-        border = BorderStroke(0.5.dp, colors.hair),
-        shadowElevation = 4.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .verticalScroll(scrollState)
-                .padding(4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        val total = floors.size + 1
+        val rowPx = with(density) { rowHeight.roundToPx() }.coerceAtLeast(1)
+        val padPx = with(density) { 4.dp.roundToPx() }
+        val count = ((constraints.maxHeight - 2 * padPx) / rowPx).coerceIn(1, total)
+        val first = (targetIndex - (count - 1) / 2).coerceIn(0, total - count)
+        val scroll = rememberLazyListState(initialFirstVisibleItemIndex = first)
+        LaunchedEffect(targetIndex, total, count) { scroll.scrollToItem(first) }
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = colors.barBg,
+            contentColor = colors.barText,
+            border = BorderStroke(0.5.dp, colors.hair),
+            shadowElevation = 4.dp,
         ) {
-            floors.forEach { item ->
-                val bg = when {
-                    item.isFocused -> colors.barText
-                    item.isActiveContext -> colors.pressed
-                    else -> Color.Transparent
-                }
-                val fg = if (item.isFocused) colors.barBg else colors.barText
-                val youColor = colors.you
-                val pillShape = RoundedCornerShape(12.dp)
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
-                        .clip(pillShape)
-                        .background(bg)
-                        .then(
-                            when {
-                                item.isHere -> Modifier.border(2.dp, youColor, pillShape)
-                                item.isActiveContext -> Modifier.border(1.dp, colors.barText.copy(alpha = 0.5f), pillShape)
-                                else -> Modifier
-                            },
-                        )
-                        .drawBehind {
-                            if (item.probability >= 0.05f) {
-                                val barH = 24.dp.toPx() * item.probability
-                                drawRect(
-                                    color = youColor,
-                                    topLeft = Offset(3.dp.toPx(), size.height - 6.dp.toPx() - barH),
-                                    size = Size(3.5.dp.toPx(), barH),
-                                )
-                            }
-                            if (item.usedByRoute || item.isActiveContext) {
-                                drawCircle(
-                                    color = RouteGold,
-                                    radius = 3.5.dp.toPx(),
-                                    center = Offset(size.width - 7.dp.toPx(), 8.dp.toPx()),
-                                )
-                            }
-                        }
-                        .clickable(role = Role.Button) {
-                            state.chooseFloor(if (item.isFocused) null else item.level.id)
-                        }
-                        .semantics {
-                            contentDescription = item.displayName
-                            selected = item.isFocused
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = item.tag,
-                        modifier = Modifier.clearAndSetSemantics {},
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = fg,
-                        maxLines = 1,
-                    )
-                }
-            }
-            HorizontalDivider(Modifier.width(32.dp), color = colors.hair)
-            val wholeDesc = trStation(if (hasRoute) "The whole way" else "The whole station")
-            Box(
-                modifier = Modifier
-                    .size(width = 44.dp, height = 40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (wholeSelected) colors.barText else Color.Transparent)
-                    .clickable(role = Role.Button) {
-                        state.chooseFloor(null)
-                        if (hasRoute) state.wholeWay() else state.showWholeStation()
-                    }
-                    .semantics {
-                        contentDescription = wholeDesc
-                        selected = wholeSelected
-                    },
-                contentAlignment = Alignment.Center,
+            LazyColumn(
+                state = scroll,
+                modifier = Modifier.padding(4.dp).height(with(density) { (count * rowPx).toDp() }),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                flingBehavior = rememberSnapFlingBehavior(scroll, SnapPosition.Start),
             ) {
-                Icon(
-                    Icons.Filled.CenterFocusStrong,
-                    contentDescription = null,
-                    tint = if (wholeSelected) colors.barBg else colors.barText,
-                    modifier = Modifier.size(18.dp),
-                )
+                items(floors, key = { it.level.id }) { item ->
+                    val bg = when {
+                        item.isFocused -> colors.barText
+                        item.isActiveContext -> colors.pressed
+                        else -> Color.Transparent
+                    }
+                    val fg = if (item.isFocused) colors.barBg else colors.barText
+                    val youColor = colors.you
+                    val pillShape = RoundedCornerShape(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .height(rowHeight)
+                            .widthIn(min = 44.dp)
+                            .clip(pillShape)
+                            .background(bg)
+                            .then(
+                                when {
+                                    item.isHere -> Modifier.border(2.dp, youColor, pillShape)
+                                    item.isActiveContext -> Modifier.border(1.dp, colors.barText.copy(alpha = 0.5f), pillShape)
+                                    else -> Modifier
+                                },
+                            )
+                            .drawBehind {
+                                if (item.probability >= 0.05f) {
+                                    val barH = 24.dp.toPx() * item.probability
+                                    drawRect(
+                                        color = youColor,
+                                        topLeft = Offset(3.dp.toPx(), size.height - 6.dp.toPx() - barH),
+                                        size = Size(3.5.dp.toPx(), barH),
+                                    )
+                                }
+                                if (item.usedByRoute || item.isActiveContext) {
+                                    drawCircle(
+                                        color = RouteGold,
+                                        radius = 3.5.dp.toPx(),
+                                        center = Offset(size.width - 7.dp.toPx(), 8.dp.toPx()),
+                                    )
+                                }
+                            }
+                            .clickable(role = Role.Button) {
+                                state.chooseFloor(if (item.isFocused) null else item.level.id)
+                            }
+                            .semantics {
+                                contentDescription = item.displayName
+                                selected = item.isFocused
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = item.tag,
+                            modifier = Modifier.clearAndSetSemantics {},
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = fg,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                item(key = "whole") {
+                    val wholeDesc = trStation(if (hasRoute) "The whole way" else "The whole station")
+                    Box(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = rowHeight)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (wholeSelected) colors.barText else Color.Transparent)
+                            .clickable(role = Role.Button) {
+                                state.chooseFloor(null)
+                                if (hasRoute) state.wholeWay() else state.showWholeStation()
+                            }
+                            .semantics {
+                                contentDescription = wholeDesc
+                                selected = wholeSelected
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.CenterFocusStrong,
+                            contentDescription = null,
+                            tint = if (wholeSelected) colors.barBg else colors.barText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
         }
     }

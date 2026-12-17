@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -305,6 +306,33 @@ class StationDisplayAndUiTest {
         ui.waitUntil(5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             !state.routing
+        }
+    }
+
+    @Test
+    fun shortFloorRailFramesCompleteRowsAroundTheActivePlatformAtLargeText() {
+        val state = prepareLoadedState()
+        val levels = selectRailFloors(
+            bernLikeModel().levels, null, null, null, language = "en", activeFloorLevel = -1.0,
+        )
+        host.get().setContent {
+            SantiagoTheme("en", dark = false) {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                    StationFloorRail(state, levels, maxHeight = 169.dp)
+                }
+            }
+        }
+        ui.waitForIdle()
+        val visible = levels.filter { floor ->
+            ui.onAllNodesWithContentDescription(floor.displayName).fetchSemanticsNodes().any { it.boundsInRoot.height > 0f }
+        }
+        assertEquals(listOf(0.0, -1.0, -2.0), visible.map { it.level.id })
+        for (floor in visible) {
+            val row = ui.onNodeWithContentDescription(floor.displayName).assertIsDisplayed()
+            val bounds = row.getUnclippedBoundsInRoot()
+            val height = (bounds.bottom - bounds.top).value
+            assertTrue(height >= 44f)
+            assertEquals(height, row.fetchSemanticsNode().boundsInRoot.height, 0.5f)
         }
     }
 
