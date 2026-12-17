@@ -2,9 +2,7 @@
 """Answer Overpass-style queries, box geometry, and OSM API /map requests from Geofabrik .osm.pbf extracts.
 
 Usage:
-  python tools/osm_pbf.py [--pbf FILE]... [--around] < query.ql > answer.json
-  python tools/osm_pbf.py [--pbf FILE]... [--around] --batch < queries.json > answers.json
-  python tools/osm_pbf.py [--pbf FILE]... [--around] --out-dir DIR < queries.json
+  python tools/osm_pbf.py [--pbf FILE]... [--around] [--batch | --out-dir DIR] < query > answer.json
   python tools/osm_pbf.py --fetch-around
 """
 import json, os, re, sys, time
@@ -26,18 +24,15 @@ AROUND = [
     'france/auvergne', 'france/ile-de-france', 'france/centre', 'germany/saarland',
 ]
 MAX_AGE_DAYS, E7 = 30, 10_000_000
-ORDER = {'node': 0, 'way': 1, 'relation': 2}
-TYPE_CHAR = {'n': 'node', 'w': 'way', 'r': 'relation'}
+ORDER, TYPE_CHAR = {'node': 0, 'way': 1, 'relation': 2}, {'n': 'node', 'w': 'way', 'r': 'relation'}
 FILTER_RE = re.compile(r'''^\s*(?:(?P<kr>~)\s*(?P<key>"(?:[^"\\]|\\.)*")|(?P<neg>!)?(?P<k>"(?:[^"\\]|\\.)*"|[^=!~\s]+))\s*
                        (?:(?P<op>=|!=|~|!~)\s*(?P<val>"(?:[^"\\]|\\.)*"|.+?))?\s*$''', re.X)
-
 
 def find_pbf(path=None):
     for p in [path] + PBF_CANDIDATES:
         if p and os.path.exists(p):
             return p
     raise SystemExit('no OSM extract: pass --pbf FILE, set OSM_PBF, or put switzerland-latest.osm.pbf in data/raw/osm/')
-
 
 def fetch(region, log=None):
     import urllib.request
@@ -48,8 +43,7 @@ def fetch(region, log=None):
     url, tmp = f'{GEOFABRIK}{region}-latest.osm.pbf', path + '.part'
     (log or (lambda m: print(m, file=sys.stderr)))(f'downloading {url}')
     try:
-        req = urllib.request.Request(url, headers={'User-Agent': 'osm-pbf-builder/1.0'})
-        with urllib.request.urlopen(req, timeout=600) as res, open(tmp, 'wb') as f:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'osm-pbf-builder/1.0'}), timeout=600) as res, open(tmp, 'wb') as f:
             while chunk := res.read(1 << 20):
                 f.write(chunk)
         os.replace(tmp, path)
@@ -61,7 +55,6 @@ def fetch(region, log=None):
             return path
         raise SystemExit(f'could not fetch {url}: {e}')
     return path
-
 
 def extracts(pbf=None, around=False):
     if isinstance(pbf, (list, tuple)) and pbf:
@@ -75,13 +68,7 @@ def extracts(pbf=None, around=False):
             files = [fetch('switzerland')]
     if around:
         files += [fetch(r) for r in AROUND]
-    out, seen = [], set()
-    for f in files:
-        if (ap := os.path.abspath(f)) not in seen:
-            seen.add(ap)
-            out.append(f)
-    return out
-
+    return list(dict.fromkeys(os.path.abspath(f) for f in files))
 
 def timestamp(files):
     import osmium
@@ -92,9 +79,7 @@ def timestamp(files):
         r.close()
     return min(stamps)
 
-
 # ---------------------------------------------------------------- query parser
-
 class Filter:
     def __init__(self, key, op, value, key_regex=False):
         self.key, self.op, self.value, self.key_regex = key, op, value, key_regex
@@ -108,16 +93,20 @@ class Filter:
         if self.key_regex:
             return any(self.krx.search(k) and (self.rx.search(v) if self.rx else v == self.value) for k, v in tags.items())
         v, op = tags.get(self.key), self.op
-        if op == 'has': return v is not None
-        if op == 'not': return v is None
-        if op == '=': return v == self.value
-        if op == '!=': return v != self.value
-        if op == '~': return v is not None and bool(self.rx.search(v))
+        if op == 'has':
+            return v is not None
+        if op == 'not':
+            return v is None
+        if op == '=':
+            return v == self.value
+        if op == '!=':
+            return v != self.value
+        if op == '~':
+            return v is not None and bool(self.rx.search(v))
         return v is None or not self.rx.search(v)
 
     def required_key(self):
         return self.key if not self.key_regex and self.op in ('has', '=', '~') else None
-
 
 def split_top(text, sep=';'):
     out, depth, quote, cur, i = [], 0, False, [], 0
@@ -130,29 +119,24 @@ def split_top(text, sep=';'):
                 cur.append(text[i])
             elif c == '"':
                 quote = False
-        elif c == '"':
-            quote = True
-            cur.append(c)
-        elif c in '([':
-            depth += 1
-            cur.append(c)
-        elif c in ')]':
-            depth -= 1
-            cur.append(c)
         elif c == sep and depth == 0:
             out.append(''.join(cur))
             cur = []
         else:
+            if c == '"':
+                quote = True
+            elif c in '([':
+                depth += 1
+            elif c in ')]':
+                depth -= 1
             cur.append(c)
         i += 1
     out.append(''.join(cur))
     return [s.strip() for s in out if s.strip()]
 
-
 def unq(s):
     s = s.strip()
     return re.sub(r'\\(.)', r'\1', s[1:-1]) if s.startswith('"') and s.endswith('"') else s
-
 
 def parse_filter(body):
     m = FILTER_RE.match(body)
@@ -162,7 +146,6 @@ def parse_filter(body):
         return Filter(unq(m.group('key')), '~', unq(m.group('val')), key_regex=True)
     key = unq(m.group('k'))
     return Filter(key, m.group('op'), unq(m.group('val'))) if m.group('op') else Filter(key, 'not' if m.group('neg') else 'has', None)
-
 
 class Selector:
     def __init__(self, types, filters, scope, source, into):
@@ -174,10 +157,8 @@ class Selector:
     def ok(self, tags):
         return all(f.ok(tags) for f in self.filters)
 
-
 def parse_selector(text):
-    m = re.match(r'^(nwr|node|way|relation|rel|area)\b', text)
-    if not m:
+    if not (m := re.match(r'^(nwr|node|way|relation|rel|area)\b', text)):
         raise SystemExit(f'unsupported statement: {text[:60]}')
     kind = m.group(1)
     types = ('node', 'way', 'relation') if kind == 'nwr' else ('relation',) if kind == 'rel' else (kind,)
@@ -186,11 +167,12 @@ def parse_selector(text):
         if rest[0] == '[':
             depth, quote = 0, False
             for i, c in enumerate(rest):
-                if c == '"' and rest[i - 1] != '\\': quote = not quote
-                elif not quote and c == '[': depth += 1
-                elif not quote and c == ']':
-                    depth -= 1
-                    if depth == 0: break
+                if c == '"' and rest[i - 1] != '\\':
+                    quote = not quote
+                elif not quote and c in '[]':
+                    depth += 1 if c == '[' else -1
+                    if depth == 0:
+                        break
             filters.append(parse_filter(rest[1:i]))
             rest = rest[i + 1:].strip()
         elif rest[0] == '(':
@@ -204,15 +186,13 @@ def parse_selector(text):
                 raise SystemExit(f'unsupported area/box ({arg})')
             rest = rest[end + 1:].strip()
         elif rest.startswith('->'):
-            into = re.match(r'->\s*\.(\w+)$', rest).group(1)
-            rest = ''
+            into, rest = re.match(r'->\s*\.(\w+)$', rest).group(1), ''
         elif rest[0] == '.':
             m2 = re.match(r'\.(\w+)', rest)
             source, rest = m2.group(1), rest[m2.end():].strip()
         else:
             raise SystemExit(f'unsupported selector part: {rest[:40]}')
     return kind, Selector(types, filters, scope, source, into)
-
 
 class Program:
     def __init__(self, text):
@@ -239,24 +219,22 @@ class Program:
 
     def selectors(self):
         for s in self.steps:
-            if s[0] == 'sel': yield s[1]
-            elif s[0] == 'union': yield from s[1]
+            if s[0] == 'sel':
+                yield s[1]
+            elif s[0] == 'union':
+                yield from s[1]
 
     def area_defs(self):
         return [s[1] for s in self.steps if s[0] == 'area']
 
-
 # ---------------------------------------------------------------- Overpass batch engine
-
 def mid_lat(a, b):
     ov = [round((x + 91.0) * E7) / float(E7) - 91.0 for x in (a, b)]
     return float(f'{(ov[0] + ov[1]) / 2:.7f}')
 
-
 def bounds_of(pts):
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     return [min(xs), min(ys), max(xs), max(ys)]
-
 
 def relation_geometry(files, members, log):
     import osmium
@@ -280,34 +258,27 @@ def relation_geometry(files, members, log):
     log(f'geometry of {len(out)} relations from {len(node_pts)} nodes and {len(way_pts)} ways')
     return out
 
-
 def batch(queries, pbf=None, around=False):
     import osmium
     files, t0 = extracts(pbf, around), time.time()
     log = lambda msg: print(f'[osm_pbf {time.time() - t0:5.1f}s] {msg}', file=sys.stderr)
     programs = {name: Program(text) for name, text in queries.items()}
-    bases, area_sigs = {}, {}
-    for prog in programs.values():
-        for sel in prog.selectors():
-            if sel.source is None: bases.setdefault(sel.base(), sel)
-        for a in prog.area_defs():
-            area_sigs[a.base()] = a
-
+    bases = {sel.base(): sel for prog in programs.values() for sel in prog.selectors() if sel.source is None}
+    area_sigs = {a.base(): a for prog in programs.values() for a in prog.area_defs()}
     keys, area_keys, by_key = set(), set(), {}
     for sel in bases.values():
-        rk = next((f.required_key() for f in sel.filters if f.required_key()), None)
-        if rk is None: raise SystemExit('selector needs at least one plain tag filter')
+        if (rk := next((f.required_key() for f in sel.filters if f.required_key()), None)) is None:
+            raise SystemExit('selector needs at least one plain tag filter')
         keys.add(rk)
         by_key.setdefault(rk, []).append(sel)
     for a in area_sigs.values():
-        rk = next((f.required_key() for f in a.filters if f.required_key()), None)
-        if rk is None: raise SystemExit('area needs at least one plain tag filter')
+        if (rk := next((f.required_key() for f in a.filters if f.required_key()), None)) is None:
+            raise SystemExit('area needs at least one plain tag filter')
         area_keys.add(rk)
 
     els, matched, members = {}, {b: set() for b in bases}, {}
     def take(o, kind):
-        tags = {t.k: t.v for t in o.tags}
-        hit = False
+        tags, hit = {t.k: t.v for t in o.tags}, False
         for k in tags:
             for sel in by_key.get(k, ()):
                 if kind in sel.types and sel.ok(tags):
@@ -328,14 +299,10 @@ def batch(queries, pbf=None, around=False):
                 kind = 'node' if o.is_node() else 'way'
                 if (kind, o.id) in els or (tags := take(o, kind)) is None:
                     continue
-                if kind == 'node':
-                    pts = [(o.location.lon, o.location.lat)] if o.location.valid() else []
-                else:
-                    pts = [(n.lon, n.lat) for n in o.nodes if n.location.valid()]
+                pts = ([(o.location.lon, o.location.lat)] if o.location.valid() else []) if kind == 'node' else [(n.lon, n.lat) for n in o.nodes if n.location.valid()]
                 if pts:
                     els[(kind, o.id)] = {'type': kind, 'id': o.id, 'tags': tags, 'pts': pts}
         log(f'{sum(1 for k in els if k[0] != "relation")} nodes and ways')
-
     if members:
         for rid, pts_list in relation_geometry(files, members, log).items():
             e = els[('relation', rid)]
@@ -351,16 +318,16 @@ def batch(queries, pbf=None, around=False):
         factory, akeys, seen_areas = osmium.geom.WKBFactory(), sorted(area_keys), set()
         for f in files:
             for a in osmium.FileProcessor(f).with_locations().with_areas(osmium.filter.KeyFilter(*akeys)).with_filter(osmium.filter.KeyFilter(*akeys)):
-                if not a.is_area() or a.id in seen_areas: continue
+                if not a.is_area() or a.id in seen_areas:
+                    continue
                 tags = {t.k: t.v for t in a.tags}
                 for sig, sel in area_sigs.items():
                     if sel.ok(tags):
                         try:
-                            g = shapely.from_wkb(factory.create_multipolygon(a))
+                            areas.setdefault(sig, []).append(shapely.from_wkb(factory.create_multipolygon(a)))
+                            seen_areas.add(a.id)
                         except RuntimeError:
-                            continue
-                        seen_areas.add(a.id)
-                        areas.setdefault(sig, []).append(g)
+                            pass
         areas = {sig: shapely.union_all(gs) for sig, gs in areas.items()}
 
     geoms, inside = [], {}
@@ -370,8 +337,7 @@ def batch(queries, pbf=None, around=False):
             if not geoms:
                 klist, pts, lines = list(els), [], []
                 for k in klist:
-                    e = els[k]
-                    parts = e.get('parts') if k[0] == 'relation' else [e['pts']]
+                    parts = els[k].get('parts') if k[0] == 'relation' else [els[k]['pts']]
                     single = [p[0] for p in parts if len(p) == 1]
                     multi = [shapely.LineString(p) for p in parts if len(p) > 1]
                     pts.append(shapely.MultiPoint(single) if single else None)
@@ -379,8 +345,7 @@ def batch(queries, pbf=None, around=False):
                 geoms.extend([klist, numpy.array(pts, dtype=object), numpy.array(lines, dtype=object)])
             klist, pts_arr, lines_arr = geoms
             shapely.prepare(geom)
-            hit = shapely.intersects(geom, pts_arr) | shapely.intersects(geom, lines_arr)
-            inside[rkey] = {k for k, h in zip(klist, hit) if h}
+            inside[rkey] = {k for k, h in zip(klist, shapely.intersects(geom, pts_arr) | shapely.intersects(geom, lines_arr)) if h}
         return inside[rkey]
 
     results = {}
@@ -406,10 +371,12 @@ def batch(queries, pbf=None, around=False):
                 var_areas[step[1].into] = step[1].base()
             elif step[0] == 'sel':
                 last = sorted(set(select(step[1])), key=lambda k: (ORDER[k[0]], k[1]))
-                if step[1].into: sets[step[1].into] = last
+                if step[1].into:
+                    sets[step[1].into] = last
             elif step[0] == 'union':
                 last = sorted({k for sel in step[1] for k in select(sel)}, key=lambda k: (ORDER[k[0]], k[1]))
-                if step[2]: sets[step[2]] = last
+                if step[2]:
+                    sets[step[2]] = last
             elif step[0] == 'out':
                 mode, out = step[1], []
                 for key in last:
@@ -428,9 +395,7 @@ def batch(queries, pbf=None, around=False):
     log(f'answered {len(results)} queries')
     return results
 
-
 # ---------------------------------------------------------------- box_geom & api_map
-
 def _files_for(files, boxes, log):
     import osmium
     out = []
@@ -442,7 +407,6 @@ def _files_for(files, boxes, log):
             out.append(f)
     log('reading ' + ', '.join(os.path.basename(f) for f in out))
     return out
-
 
 def _nodes_in(files, boxes, log):
     import osmium
@@ -465,18 +429,17 @@ def _nodes_in(files, boxes, log):
     log(f'{len(nodes)} nodes in {len(boxes)} boxes')
     return inside, nodes
 
-
 def _locations(files, ids, have):
     import osmium
     want = set(ids) - set(have)
     for f in files:
-        if not want: break
+        if not want:
+            break
         for o in osmium.FileProcessor(f, osmium.osm.NODE).with_filter(osmium.filter.IdFilter(want)):
             if o.id in want and o.location.valid():
                 have[o.id] = (o.location.lon, o.location.lat, {t.k: t.v for t in o.tags})
                 want.discard(o.id)
     return have
-
 
 def box_geom(boxes, pbf=None, around=False):
     import osmium, shapely
@@ -489,45 +452,41 @@ def box_geom(boxes, pbf=None, around=False):
         shapely.prepare(g)
     lat0, lat1 = min(b[0] for b in boxes.values()), max(b[2] for b in boxes.values())
     lon0, lon1 = min(b[1] for b in boxes.values()), max(b[3] for b in boxes.values())
-
     way_in, ways = {name: set() for name in boxes}, {}
     for f in files:
         for o in osmium.FileProcessor(f, osmium.osm.NODE | osmium.osm.WAY).with_locations():
-            if not o.is_way() or o.id in ways: continue
+            if not o.is_way() or o.id in ways:
+                continue
             try:
                 pts = [(n.lon, n.lat) for n in o.nodes]
             except osmium.InvalidLocationError:
                 continue
-            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-            x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-            if y0 > lat1 or y1 < lat0 or x0 > lon1 or x1 < lon0: continue
+            x0, y0, x1, y1 = bounds_of(pts)
+            if y0 > lat1 or y1 < lat0 or x0 > lon1 or x1 < lon0:
+                continue
             cand = [name for name, (s, w, n, e) in boxes.items() if y0 <= n and y1 >= s and x0 <= e and x1 >= w]
-            if not cand: continue
+            if not cand:
+                continue
             line = shapely.LineString(pts) if len(pts) > 1 else shapely.Point(pts[0])
-            hit = False
-            for name in cand:
-                if shapes[name].intersects(line):
+            if (hits := [name for name in cand if shapes[name].intersects(line)]):
+                for name in hits:
                     way_in[name].add(o.id)
-                    hit = True
-            if hit:
                 ways[o.id] = {'nodes': [n.ref for n in o.nodes], 'pts': pts, 'tags': {t.k: t.v for t in o.tags}}
     log(f'{len(ways)} ways')
 
     rels, rel_in = {}, {name: set() for name in boxes}
     for f in files:
         for r in osmium.FileProcessor(f, osmium.osm.RELATION).with_filter(osmium.filter.TagFilter(('type', 'multipolygon'), ('type', 'building'))):
-            if r.id in rels: continue
+            if r.id in rels:
+                continue
             ms = [(TYPE_CHAR[m.type], m.ref, m.role) for m in r.members]
-            hit = False
-            for name in boxes:
-                if any((t == 'node' and ref in node_in[name]) or (t == 'way' and ref in way_in[name]) for t, ref, _ in ms):
+            hits = [name for name in boxes if any((t == 'node' and ref in node_in[name]) or (t == 'way' and ref in way_in[name]) for t, ref, _ in ms)]
+            if hits:
+                for name in hits:
                     rel_in[name].add(r.id)
-                    hit = True
-            if hit:
                 rels[r.id] = {'members': ms, 'tags': {t.k: t.v for t in r.tags}}
-    need_w = {ref for r in rels.values() for t, ref, _ in r['members'] if t == 'way'} - set(ways)
-    member_ways = {}
-    for f in files if need_w else []:
+    need_w, member_ways = {ref for r in rels.values() for t, ref, _ in r['members'] if t == 'way'} - set(ways), {}
+    for f in (files if need_w else ()):
         for o in osmium.FileProcessor(f, osmium.osm.NODE | osmium.osm.WAY).with_locations().with_filter(osmium.filter.IdFilter(need_w)):
             if o.is_way() and o.id in need_w and o.id not in member_ways:
                 try:
@@ -545,9 +504,8 @@ def box_geom(boxes, pbf=None, around=False):
                for nid in sorted(node_in[name]) if nodes[nid][2]]
         for wid in sorted(way_in[name]):
             w = ways[wid]
-            e = {'type': 'way', 'id': wid, 'bounds': bounds(w['pts']), 'nodes': w['nodes'], 'geometry': [ll(p) for p in w['pts']]}
-            if w['tags']: e['tags'] = w['tags']
-            els.append(e)
+            els.append({'type': 'way', 'id': wid, 'bounds': bounds(w['pts']), 'nodes': w['nodes'],
+                        'geometry': [ll(p) for p in w['pts']], **({'tags': w['tags']} if w['tags'] else {})})
         for rid in sorted(rel_in[name]):
             r, ms, allp = rels[rid], [], []
             for t, ref, role in r['members']:
@@ -559,14 +517,10 @@ def box_geom(boxes, pbf=None, around=False):
                     m['lat'], m['lon'] = round(nodes[ref][1], 7), round(nodes[ref][0], 7)
                     allp.append(nodes[ref][:2])
                 ms.append(m)
-            e = {'type': 'relation', 'id': rid}
-            if allp: e['bounds'] = bounds(allp)
-            e['members'] = ms
-            if r['tags']: e['tags'] = r['tags']
-            els.append(e)
+            els.append({'type': 'relation', 'id': rid, **({'bounds': bounds(allp)} if allp else {}),
+                        'members': ms, **({'tags': r['tags']} if r['tags'] else {})})
         out[name] = {'version': 0.6, 'generator': 'tools/osm_pbf.py', 'osm3s': {'timestamp_osm_base': ts}, 'elements': els}
     return out
-
 
 def api_map(boxes, out_dir, pbf=None, around=True):
     import osmium
@@ -578,11 +532,14 @@ def api_map(boxes, out_dir, pbf=None, around=True):
     in_any, way_in, ways = set(nodes), {name: set() for name in boxes}, {}
     for f in files:
         for o in osmium.FileProcessor(f, osmium.osm.WAY):
-            if o.id in ways: continue
+            if o.id in ways:
+                continue
             refs = [n.ref for n in o.nodes]
-            if not any(r in in_any for r in refs): continue
+            if not any(r in in_any for r in refs):
+                continue
             for name in boxes:
-                if any(r in node_in[name] for r in refs): way_in[name].add(o.id)
+                if any(r in node_in[name] for r in refs):
+                    way_in[name].add(o.id)
             ways[o.id] = (refs, {t.k: t.v for t in o.tags})
     _locations(files, {r for refs, _ in ways.values() for r in refs}, nodes)
     all_nodes = {name: node_in[name] | {r for wid in way_in[name] for r in ways[wid][0]} for name in boxes}
@@ -597,7 +554,8 @@ def api_map(boxes, out_dir, pbf=None, around=True):
     os.makedirs(out_dir, exist_ok=True)
     for name in boxes:
         path, tmp = os.path.join(out_dir, f'{name}.osm'), os.path.join(out_dir, f'{name}.tmp.osm')
-        if os.path.exists(tmp): os.remove(tmp)
+        if os.path.exists(tmp):
+            os.remove(tmp)
         with osmium.SimpleWriter(tmp) as w:
             for nid in sorted(all_nodes[name]):
                 if nid in nodes:
@@ -610,21 +568,25 @@ def api_map(boxes, out_dir, pbf=None, around=True):
         os.replace(tmp, path)
     log(f'wrote {len(boxes)} files to {out_dir}')
 
-
 def query(text, pbf=None, around=False):
     return {'elements': batch({'q': text}, pbf, around)['q']}
-
 
 def main(argv):
     pbfs, mode, out_dir, around, args = [], 'one', None, False, list(argv)
     while args:
         a = args.pop(0)
-        if a == '--pbf': pbfs.append(args.pop(0))
-        elif a == '--around': around = True
-        elif a == '--fetch-around': mode = 'fetch'
-        elif a == '--batch': mode = 'batch'
-        elif a == '--out-dir': out_dir, mode = args.pop(0), 'batch'
-        else: raise SystemExit(f'unknown argument {a}')
+        if a == '--pbf':
+            pbfs.append(args.pop(0))
+        elif a == '--around':
+            around = True
+        elif a == '--fetch-around':
+            mode = 'fetch'
+        elif a == '--batch':
+            mode = 'batch'
+        elif a == '--out-dir':
+            out_dir, mode = args.pop(0), 'batch'
+        else:
+            raise SystemExit(f'unknown argument {a}')
     pbf = pbfs[0] if len(pbfs) == 1 else pbfs or None
     if mode == 'fetch':
         print('\n'.join(extracts(pbf, True)))
@@ -640,7 +602,6 @@ def main(argv):
     out = batch(json.loads(text), pbf, around) if mode == 'batch' else query(text, pbf, around)
     sys.stdout.reconfigure(encoding='utf-8')
     json.dump(out, sys.stdout, ensure_ascii=False, separators=(',', ':'))
-
 
 if __name__ == '__main__':
     main(sys.argv[1:])

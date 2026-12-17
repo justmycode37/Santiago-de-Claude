@@ -3,9 +3,7 @@
 
 Usage:
   python3 tools/build_stop_images.py --area bern | --bbox W,S,E,N | --all [--modes t,m,b,s,c] [--fast] [--resume]
-  python3 tools/build_stop_images.py --gtfs GTFS.zip
-  python3 tools/build_stop_images.py --thumbs
-  python3 tools/build_stop_images.py --calibrate
+  python3 tools/build_stop_images.py --gtfs GTFS.zip | --thumbs | --calibrate
   python3 tools/build_stop_images.py --event-images [community-programmes.js:community swiss-workshops.js:workshops]
 """
 import argparse, base64, concurrent.futures as cf, csv, datetime, glob, hashlib, html, io, json, math, os, re
@@ -14,16 +12,13 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import osm_pbf  # noqa: E402
-from tool_lib import ROOT, http_get, to_webp  # noqa: E402
+from tool_lib import ROOT, angle_diff, atomic_write, dist_m, http_get, load_js_obj, safe_replace, to_webp  # noqa: E402
 
 OUT = os.path.join(ROOT, 'stop-images')
 CACHE = os.path.join(os.path.expanduser('~'), '.cache', 'stopvision')
 UA = 'santiago-de-claude-stop-images/1.0 (open-source transit app; https://github.com/justmycode37/Santiago-de-Claude)'
-
-MODEL_REPO = 'onnx-community/dinov2-small'
-MODEL_REV = '8b1f705a3a7f6f062f6bdd21986c1583d3ef105d'
-MODEL_FILE = 'onnx/model_quantized.onnx'
-MODEL_SHA256 = 'c179f8f7f592449c4c1bca4cd124a7538021428c5ffb89afde9503935b197efb'
+MODEL_REPO, MODEL_REV = 'onnx-community/dinov2-small', '8b1f705a3a7f6f062f6bdd21986c1583d3ef105d'
+MODEL_FILE, MODEL_SHA256 = 'onnx/model_quantized.onnx', 'c179f8f7f592449c4c1bca4cd124a7538021428c5ffb89afde9503935b197efb'
 INPUT, MEAN, STD = 224, (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 AREAS = {
     'bern': (7.36, 46.92, 7.50, 46.98), 'zurich': (8.45, 47.32, 8.62, 47.44), 'basel': (7.54, 47.52, 7.64, 47.59),
@@ -32,12 +27,15 @@ AREAS = {
 }
 MAX_PER_STOP, MAX_GEO_PER_STOP, MAX_STREET_PER_EDGE = 10, 4, 3
 TRANSIT_WORDS = ('tram', 'bus', 'haltestelle', 'station', 'bahnhof', 'gare', 'stazione', 'fermata', 'arret', 'arrêt',
-                 'perron', 'gleis', 'platform', 'quai', 'binario', 'kante', 'trolleybus', 'postauto', 'sbb', 'cff',
-                 'ffs', 'bls', 'rhb', 'vbz', 'bernmobil', 'tpg', 'bvb', 'tl ', 'metro', 'funicular', 'standseilbahn',
-                 'ferry', 'schiff', 'debarcadere', 'débarcadère', 'landungssteg', 'stop')
-REJECT_WORDS = ('map', 'karte', 'plan ', 'logo', 'diagram', 'fahrplan', 'timetable', 'coat of arms', 'wappen',
-                'interior', 'innenraum', 'cab ', 'führerstand', 'model', 'modell', 'museum', 'historic', 'history of',
-                'postcard', 'postkarte', 'drawing', 'zeichnung', 'aerial', 'luftbild', 'night sky')
+                 'perron', 'gleis', 'platform', 'quai', 'binario', 'kante', 'trolleybus', 'postauto', 'sbb', 'cff', 'ffs',
+                 'bls', 'rhb', 'vbz', 'bernmobil', 'tpg', 'bvb', 'tl ', 'metro', 'funicular', 'standseilbahn', 'ferry',
+                 'schiff', 'debarcadere', 'débarcadère', 'landungssteg', 'stop')
+REJECT_WORDS = ('map', 'karte', 'plan ', 'logo', 'diagram', 'fahrplan', 'timetable', 'coat of arms', 'wappen', 'interior',
+                'innenraum', 'cab ', 'führerstand', 'model', 'modell', 'museum', 'historic', 'history of', 'postcard',
+                'postkarte', 'drawing', 'zeichnung', 'aerial', 'luftbild', 'night sky')
+GENERIC_WORDS = {'bahnhof', 'station', 'gare', 'stazione', 'post', 'dorf', 'zentrum', 'centre', 'centro', 'nord', 'sud',
+                 'ost', 'west', 'platz', 'strasse', 'bhf', 'sbb', 'cff', 'ffs', 'ch', 'de', 'la', 'le', 'les', 'du', 'des',
+                 'am', 'an', 'im', 'bei', 'via', 'b', 'st'}
 GAPS = {'tiles.mapillary.com': 0.1, 'commons.wikimedia.org': 0.25, 'upload.wikimedia.org': 0.25,
         'query.wikidata.org': 1.0, 'api.panoramax.xyz': 0.2, 'graph.mapillary.com': 0.02}
 TILE, PCA_K, PACK_BYTES, PACK_LEVELS, DROPPED = 0.02, 128, 64_000, 5, {'sbb'}
@@ -57,10 +55,8 @@ _mly_tiles, _mly_lock, _mly_tile_locks, _mly_check, MLY = {}, threading.Lock(), 
 _emb, _emb_lock, _pca, stops_global = None, threading.Lock(), None, {}
 EMB_OUT = os.path.join(CACHE, f'emb768.{os.getpid()}.tsv')
 
-
 def log(*a):
     print(*a, file=sys.stderr, flush=True)
-
 
 def polite(host, gap):
     with _lock:
@@ -69,30 +65,11 @@ def polite(host, gap):
     if wait > 0:
         time.sleep(wait)
 
-
-def safe_replace(tmp, path, keep_theirs=True):
-    for attempt in range(20):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if keep_theirs and os.path.exists(path):
-                break
-            time.sleep(0.1 * (attempt + 1))
-    try:
-        os.remove(tmp)
-    except OSError:
-        pass
-    if not (keep_theirs and os.path.exists(path)):
-        raise PermissionError(f'could not write {path}')
-
-
-def atomic_write(path, text):
-    tmp = f'{path}.{os.getpid()}.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        f.write(text)
-    safe_replace(tmp, path, keep_theirs=False)
-
+def _write_cache(path, body):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f'{path}.{os.getpid()}.{threading.get_ident()}.tmp'
+    open(tmp, 'wb').write(body)
+    safe_replace(tmp, path, keep_theirs=True)
 
 def fetch(url, data=None, headers=None, cache=True, binary=False, tries=5):
     key = hashlib.sha1((url + (data.decode() if data else '')).encode()).hexdigest()
@@ -110,10 +87,7 @@ def fetch(url, data=None, headers=None, cache=True, binary=False, tries=5):
             if not binary:
                 json.loads(body)
             if cache:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                tmp = f'{path}.{os.getpid()}.{threading.get_ident()}.tmp'
-                open(tmp, 'wb').write(body)
-                safe_replace(tmp, path)
+                _write_cache(path, body)
             return body if binary else json.loads(body)
         except urllib.error.HTTPError as e:
             if e.code in (400, 401, 403, 404, 410):
@@ -122,7 +96,6 @@ def fetch(url, data=None, headers=None, cache=True, binary=False, tries=5):
         except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError):
             time.sleep(min(60, 2 ** attempt * 2))
     raise RuntimeError(f'gave up on {url[:120]}')
-
 
 def try_fetch(*a, **k):
     try:
@@ -133,63 +106,38 @@ def try_fetch(*a, **k):
         log('  !', str(e)[:160])
         return None
 
-
 def norm(s):
     return re.sub(r'[^a-z0-9]+', ' ', unicodedata.normalize('NFKD', str(s)).encode('ascii', 'ignore').decode().lower()).strip()
 
-
 def name_tokens(name):
     parts = [p.strip() for p in str(name).split(',')]
-    generic = {'bahnhof', 'station', 'gare', 'stazione', 'post', 'dorf', 'zentrum', 'centre', 'centro', 'nord', 'sud',
-               'ost', 'west', 'platz', 'strasse', 'bhf', 'sbb', 'cff', 'ffs', 'ch', 'de', 'la', 'le', 'les', 'du', 'des',
-               'am', 'an', 'im', 'bei', 'via', 'b', 'st'}
-    toks = {t for t in norm(parts[-1] if len(parts) > 1 else parts[0]).split() if len(t) >= 4 and t not in generic}
-    return toks or {t for t in norm(parts[0]).split() if len(t) >= 4 and t not in generic}
-
-
-def dist_m(a, b):
-    return math.hypot((a[0] - b[0]) * math.cos(math.radians((a[1] + b[1]) / 2)), a[1] - b[1]) * 111320
-
+    pick = lambda s: {t for t in norm(s).split() if len(t) >= 4 and t not in GENERIC_WORDS}
+    return pick(parts[-1] if len(parts) > 1 else parts[0]) or pick(parts[0])
 
 def bearing(a, b):
     k = math.cos(math.radians((a[1] + b[1]) / 2))
     return (math.degrees(math.atan2((b[0] - a[0]) * k, b[1] - a[1])) + 360) % 360
 
-
-def angle_diff(a, b):
-    return abs((a - b + 540) % 360 - 180)
-
-
 def strip_html(s):
     return re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', s or ''))).strip()
-
 
 def tile_key(lon, lat):
     return f'{math.floor(lat / TILE + 1e-9)}_{math.floor(lon / TILE + 1e-9)}'
 
-
 def load_stops():
-    text = open(os.path.join(ROOT, 'platforms.js'), encoding='utf-8').read()
-    data = json.loads(text[text.index('{'):text.rindex('}') + 1])
     stops = {}
-    for uic, (name, mode, raw) in data['stops'].items():
+    for uic, (name, mode, raw) in load_js_obj(os.path.join(ROOT, 'platforms.js'))['stops'].items():
         edges = [(x / 1e5, y / 1e5) for x, y, *_ in raw]
         c = (sum(e[0] for e in edges) / len(edges), sum(e[1] for e in edges) / len(edges))
         stops[uic] = {'uic': uic, 'name': name, 'mode': mode, 'edges': edges, 'c': c, 'r': max(dist_m(c, e) for e in edges)}
     return stops
 
-
-# ---------------------------------------------------------------- thumbnails (was stop_thumbs.py)
-
+# ---------------------------------------------------------------- thumbnails & event images
 def thumb_original(ref):
-    m = THUMB_REF.match(ref)
-    return m.group(2) if m else ref
-
+    return m.group(2) if (m := THUMB_REF.match(ref)) else ref
 
 def thumb_hash(ref):
-    m = THUMB_REF.match(ref)
-    return m.group(1) if m else None
-
+    return m.group(1) if (m := THUMB_REF.match(ref)) else None
 
 def localize_thumbs(db, out_dir, cache):
     tdir = os.path.join(out_dir, 'thumbs')
@@ -201,10 +149,9 @@ def localize_thumbs(db, out_dir, cache):
 
     def ckey(ref):
         url = ref[2:]
-        if ref.startswith('p:'):
-            m = re.search(r'/derivat\w*/(\w\w)/(\w\w)/(\w\w)/(\w\w)/([\w-]+)/', url) or re.search(r'/pictures/([0-9a-f-]{36})/', url)
-            if m:
-                return 'pnx-' + (''.join(m.groups()[:4]) + '-' + m.group(5) if len(m.groups()) == 5 else m.group(1))
+        if ref.startswith('p:') and (m := re.search(r'/derivat\w*/(\w\w)/(\w\w)/(\w\w)/(\w\w)/([\w-]+)/', url)
+                                     or re.search(r'/pictures/([0-9a-f-]{36})/', url)):
+            return 'pnx-' + (''.join(m.groups()[:4]) + '-' + m.group(5) if len(m.groups()) == 5 else m.group(1))
         return hashlib.sha1(url.encode()).hexdigest()
 
     for tile in db.values():
@@ -217,8 +164,7 @@ def localize_thumbs(db, out_dir, cache):
                 if not host or host in THUMB_KEEP_HOSTS:
                     continue
                 if not THUMB_LICENCE_OK.match(r[6] or ''):
-                    r[4] = orig
-                    n['licence'] += 1
+                    r[4], n['licence'] = orig, n['licence'] + 1
                     continue
                 if orig not in made:
                     made[orig] = None
@@ -229,9 +175,7 @@ def localize_thumbs(db, out_dir, cache):
                         try:
                             polite(host, 1.0)
                             data = http_get(orig[2:], ua='Mozilla/5.0 (compatible; stop-thumbs/1.0)', retries=5)
-                            os.makedirs(os.path.dirname(cpath), exist_ok=True)
-                            open(cpath + '.tmp', 'wb').write(data)
-                            os.replace(cpath + '.tmp', cpath)
+                            _write_cache(cpath, data)
                         except Exception as e:
                             log('  !', orig[:120], str(e)[:80])
                     try:
@@ -239,16 +183,13 @@ def localize_thumbs(db, out_dir, cache):
                             body = to_webp(data, crop_wh=(THUMB_W, THUMB_H), quality=THUMB_Q)
                             h = hashlib.sha256(body).hexdigest()[:THUMB_HASH_LEN]
                             if h not in have:
-                                p = os.path.join(tdir, h + '.webp')
-                                open(p + '.tmp', 'wb').write(body)
-                                os.replace(p + '.tmp', p)
+                                atomic_write(os.path.join(tdir, h + '.webp'), body, binary=True)
                                 have.add(h)
                                 n['new'] += 1
                             made[orig] = h
                     except Exception as e:
                         log('  !', orig[:120], str(e)[:80])
-                h = made[orig]
-                if h:
+                if (h := made[orig]):
                     r[4] = f't:{h}:{orig}'
                     used.add(h)
                     n['copied'] += 1
@@ -261,9 +202,6 @@ def localize_thumbs(db, out_dir, cache):
     log(f'thumbs: {n["copied"]} refs on {len(used)} copies ({size / 1e6:.1f} MB; {n["new"]} new, {len(have - used)} removed)')
     return n
 
-
-# ---------------------------------------------------------------- event images (--event-images, was event_images.py)
-
 def copy_event_images(specs):
     pat = re.compile(r'"image":("https?://[^"]+")')
     for spec in specs or ['community-programmes.js:community', 'swiss-workshops.js:workshops']:
@@ -273,8 +211,7 @@ def copy_event_images(specs):
         os.makedirs(os.path.join(ROOT, 'event-images', folder), exist_ok=True)
         done, copied, lost = {}, 0, 0
         for i, line in enumerate(lines):
-            m = pat.search(line)
-            if not m:
+            if not (m := pat.search(line)):
                 continue
             url = json.loads(m.group(1))
             if url not in done:
@@ -282,26 +219,21 @@ def copy_event_images(specs):
                 file = os.path.join(ROOT, rel)
                 if not os.path.exists(file):
                     try:
-                        body = to_webp(http_get(url, ua='Mozilla/5.0 (event pictures copier)', retries=3), max_width=600)
-                        open(file, 'wb').write(body)
+                        open(file, 'wb').write(to_webp(http_get(url, ua='Mozilla/5.0 (event pictures copier)', retries=3), max_width=600))
                     except Exception as e:
                         print(f'  skip {url}: {e}', file=sys.stderr)
                     time.sleep(0.5)
                 done[url] = rel if os.path.exists(file) else None
-            rel = done[url]
-            if rel:
+            if (rel := done[url]):
                 copied += 1
                 lines[i] = line.replace(m.group(0), f'"image":{json.dumps(rel)},"imageSource":{json.dumps(url)}', 1)
             else:
                 lost += 1
                 lines[i] = re.sub(r',?"image":"https?://[^"]+"', '', line, count=1)
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            f.write('\n'.join(lines))
+        atomic_write(path, '\n'.join(lines))
         print(f'{name}: {copied} copied ({sum(bool(v) for v in done.values())} files), {lost} missing')
 
-
 # ---------------------------------------------------------------- photo sources
-
 def commons_pages(params):
     out, cont = [], {}
     for _ in range(10):
@@ -322,7 +254,6 @@ def commons_pages(params):
                 m.setdefault(k, v)
     return list(merged.values())
 
-
 def commons_ref(p, prov, edge=None):
     ii = (p.get('imageinfo') or [{}])[0]
     if not ii.get('thumburl') or ii.get('mime') not in ('image/jpeg', 'image/png', 'image/webp') or min(ii.get('width', 0), ii.get('height', 0)) < 300:
@@ -339,7 +270,6 @@ def commons_ref(p, prov, edge=None):
             'text': ' '.join([p['title'], strip_html(md.get('ImageDescription', {}).get('value', ''))[:300]]
                              + [c['title'] for c in p.get('categories', [])])}
 
-
 def wikidata(stops):
     out = {}
     def add(uic, b):
@@ -349,28 +279,22 @@ def wikidata(stops):
         if 'cat' in b:
             e['cats'].add(b['cat']['value'])
 
-    q1 = ('SELECT ?id ?img ?cat WHERE {{ ?item wdt:P954 ?id } UNION { ?item wdt:P722 ?id } '
-          'OPTIONAL { ?item wdt:P18 ?img } OPTIONAL { ?item wdt:P373 ?cat }}')
-    d = try_fetch('https://query.wikidata.org/sparql?' + urllib.parse.urlencode({'query': q1, 'format': 'json'}),
-                  headers={'Accept': 'application/sparql-results+json'})
-    for b in (d or {}).get('results', {}).get('bindings', []):
+    sparql = lambda q: (try_fetch('https://query.wikidata.org/sparql?' + urllib.parse.urlencode({'query': q, 'format': 'json'}),
+                                  headers={'Accept': 'application/sparql-results+json'}) or {}).get('results', {}).get('bindings', [])
+    for b in sparql('SELECT ?id ?img ?cat WHERE {{ ?item wdt:P954 ?id } UNION { ?item wdt:P722 ?id } '
+                    'OPTIONAL { ?item wdt:P18 ?img } OPTIONAL { ?item wdt:P373 ?cat }}'):
         uic = re.sub(r'\D', '', b['id']['value'])
         if len(uic) == 7 and uic.startswith('85') and uic in stops:
             add(uic, b)
-
-    q2 = ('SELECT ?item ?coord ?img ?cat ?label WHERE { VALUES ?cls { wd:Q55488 wd:Q548662 wd:Q2175765 wd:Q953806 '
-          'wd:Q928830 wd:Q1793804 wd:Q2298537 } ?item wdt:P31 ?cls; wdt:P17 wd:Q39; wdt:P625 ?coord. '
-          'FILTER NOT EXISTS { ?item wdt:P954 [] } { ?item wdt:P18 ?img } UNION { ?item wdt:P373 ?cat } '
-          '?item rdfs:label ?label. FILTER(LANG(?label) IN ("de","fr","it","en")) }')
-    d = try_fetch('https://query.wikidata.org/sparql?' + urllib.parse.urlencode({'query': q2, 'format': 'json'}),
-                  headers={'Accept': 'application/sparql-results+json'})
     grid = defaultdict(list)
     for s in stops.values():
         grid[(round(s['c'][0], 2), round(s['c'][1], 2))].append(s)
     by_pos = 0
-    for b in (d or {}).get('results', {}).get('bindings', []):
-        m = re.match(r'Point\(([-\d.]+) ([-\d.]+)\)', b['coord']['value'])
-        if not m:
+    for b in sparql('SELECT ?item ?coord ?img ?cat ?label WHERE { VALUES ?cls { wd:Q55488 wd:Q548662 wd:Q2175765 wd:Q953806 '
+                    'wd:Q928830 wd:Q1793804 wd:Q2298537 } ?item wdt:P31 ?cls; wdt:P17 wd:Q39; wdt:P625 ?coord. '
+                    'FILTER NOT EXISTS { ?item wdt:P954 [] } { ?item wdt:P18 ?img } UNION { ?item wdt:P373 ?cat } '
+                    '?item rdfs:label ?label. FILTER(LANG(?label) IN ("de","fr","it","en")) }'):
+        if not (m := re.match(r'Point\(([-\d.]+) ([-\d.]+)\)', b['coord']['value'])):
             continue
         ll = (float(m.group(1)), float(m.group(2)))
         near = [s for dx in (-0.01, 0, 0.01) for dy in (-0.01, 0, 0.01) for s in grid[(round(ll[0] + dx, 2), round(ll[1] + dy, 2))]]
@@ -381,7 +305,6 @@ def wikidata(stops):
             by_pos += 1
     log(f'wikidata: {len(out)} stops ({by_pos} by position+name)')
     return out
-
 
 def osm_tagged(bbox):
     q = (f'[out:json][timeout:180];nwr["public_transport"]({bbox[1]},{bbox[0]},{bbox[3]},{bbox[2]})->.s;'
@@ -396,12 +319,10 @@ def osm_tagged(bbox):
         t = el.get('tags', {})
         ll = (el.get('lon') or el.get('center', {}).get('lon'), el.get('lat') or el.get('center', {}).get('lat'))
         for k in ('wikimedia_commons', 'image', 'panoramax', 'mapillary'):
-            for v in str(t.get(k, '')).split(';'):
-                if v.strip():
-                    out.append({'kind': k, 'value': v.strip(), 'll': ll, 'uic': re.sub(r'\D', '', t.get('uic_ref', '')), 'name': t.get('name', '')})
+            out += [{'kind': k, 'value': v.strip(), 'll': ll, 'uic': re.sub(r'\D', '', t.get('uic_ref', '')), 'name': t.get('name', '')}
+                    for v in str(t.get(k, '')).split(';') if v.strip()]
     log(f'osm: {len(out)} photo links')
     return out
-
 
 def panoramax_ref(f, ei, edge, check_geom=True):
     props, assets = f.get('properties', {}), f.get('assets', {})
@@ -420,12 +341,10 @@ def panoramax_ref(f, ei, edge, check_geom=True):
             'dist': dist, 'licence': lic.replace('License for this object (', '').rstrip(')')[:40],
             'date': (props.get('datetime') or '')[:10], 'text': ''}
 
-
 def panoramax_facing(ei, edge):
     q = urllib.parse.urlencode({'place_position': f'{edge[0]},{edge[1]}', 'place_distance': '3-35', 'place_fov_tolerance': '50', 'limit': '12'})
-    d = try_fetch('https://api.panoramax.xyz/api/search?' + q)
-    return [r for f in (d or {}).get('features', []) if (r := panoramax_ref(f, ei, edge, check_geom=False))]
-
+    return [r for f in (try_fetch('https://api.panoramax.xyz/api/search?' + q) or {}).get('features', [])
+            if (r := panoramax_ref(f, ei, edge, check_geom=False))]
 
 # Minimal protobuf/MVT reader for Mapillary coverage tiles
 def _varint(b, i):
@@ -438,7 +357,6 @@ def _varint(b, i):
         if c < 0x80:
             return r, i
 
-
 def _fields(b):
     i = 0
     while i < len(b):
@@ -448,18 +366,13 @@ def _fields(b):
             v, i = _varint(b, i)
         elif t == 2:
             n, i = _varint(b, i)
-            v = b[i:i + n]
-            i += n
-        elif t == 5:
-            v = b[i:i + 4]
-            i += 4
-        elif t == 1:
-            v = b[i:i + 8]
-            i += 8
+            v, i = b[i:i + n], i + n
+        elif t in (1, 5):
+            n = 8 if t == 1 else 4
+            v, i = b[i:i + n], i + n
         else:
             raise ValueError('bad protobuf')
         yield f, t, v
-
 
 def _packed(b):
     out, i = [], 0
@@ -468,21 +381,22 @@ def _packed(b):
         out.append(v)
     return out
 
-
 def _zz(n):
     return (n >> 1) ^ -(n & 1)
 
-
 def mvt_points(data, z, x, y, layer_name='image'):
-    out = []
+    out, n = [], 2 ** z
     for f, _, layer in _fields(data):
         if f != 3:
             continue
         name, keys, values, feats, extent = '', [], [], [], 4096
         for lf, _, lv in _fields(layer):
-            if lf == 1: name = lv.decode()
-            elif lf == 2: feats.append(lv)
-            elif lf == 3: keys.append(lv.decode())
+            if lf == 1:
+                name = lv.decode()
+            elif lf == 2:
+                feats.append(lv)
+            elif lf == 3:
+                keys.append(lv.decode())
             elif lf == 4:
                 val = None
                 for vf, _, vv in _fields(lv):
@@ -490,34 +404,32 @@ def mvt_points(data, z, x, y, layer_name='image'):
                            struct.unpack('<d', vv)[0] if vf == 3 else _zz(vv) if vf == 6 else
                            (vv - (1 << 64) if vv >= 1 << 63 else vv) if vf == 4 else bool(vv) if vf == 7 else vv)
                 values.append(val)
-            elif lf == 5: extent = lv
+            elif lf == 5:
+                extent = lv
         if name != layer_name:
             continue
-        n = 2 ** z
         for feat in feats:
             tags, geom = [], []
             for ff, _, fv in _fields(feat):
-                if ff == 2: tags = _packed(fv)
-                elif ff == 4: geom = _packed(fv)
+                if ff == 2:
+                    tags = _packed(fv)
+                elif ff == 4:
+                    geom = _packed(fv)
             if len(geom) >= 3 and geom[0] & 7 == 1:
-                px, py = _zz(geom[1]), _zz(geom[2])
-                lon = (x + px / extent) / n * 360 - 180
-                lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + py / extent) / n))))
+                lon = (x + _zz(geom[1]) / extent) / n * 360 - 180
+                lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + _zz(geom[2]) / extent) / n))))
                 out.append((lon, lat, {keys[tags[k]]: values[tags[k + 1]] for k in range(0, len(tags) - 1, 2)}))
     return out
-
 
 def mapillary_points(lon, lat, token, z=14):
     dx, dy = 40 / (111320 * math.cos(math.radians(lat))), 40 / 111320
     to_t = lambda a, b: (int((a + 180) / 360 * 2 ** z), int((1 - math.asinh(math.tan(math.radians(b))) / math.pi) / 2 * 2 ** z))
-    tiles = {to_t(lon + a, lat + b) for a in (-dx, dx) for b in (-dy, dy)}
     res = []
-    for tx, ty in sorted(tiles):
+    for tx, ty in sorted({to_t(lon + a, lat + b) for a in (-dx, dx) for b in (-dy, dy)}):
         with _mly_lock:
             lock = _mly_tile_locks.setdefault((tx, ty), threading.Lock())
         with lock:
-            grid = _mly_tiles.get((tx, ty))
-            if grid is None:
+            if (grid := _mly_tiles.get((tx, ty))) is None:
                 body = try_fetch(f'https://tiles.mapillary.com/maps/vtp/mly1_public/2/{z}/{tx}/{ty}?access_token={token}', binary=True)
                 grid = defaultdict(list)
                 for p in (mvt_points(body, z, tx, ty) if body else []):
@@ -527,7 +439,6 @@ def mapillary_points(lon, lat, token, z=14):
             for gy in (-1, 0, 1):
                 res.extend(grid.get((round(lon * 1000) + gx, round(lat * 1000) + gy), ()))
     return res
-
 
 def mapillary_usable(token):
     with _mly_check:
@@ -541,7 +452,6 @@ def mapillary_usable(token):
                 log(f'Mapillary unavailable ({str(e)[:60]}); continuing without.')
         return MLY['ok']
 
-
 def mapillary_candidates(ei, edge, token):
     picks = []
     for lon, lat, pr in mapillary_points(edge[0], edge[1], token):
@@ -551,21 +461,19 @@ def mapillary_candidates(ei, edge, token):
         dist = dist_m((lon, lat), edge)
         if 3 <= dist <= 35 and angle_diff(bearing((lon, lat), edge), head) <= 35:
             picks.append((-(pr.get('captured_at') or 0) / 3.15e10 + dist / 10, lon, lat, head, pr, dist))
-    picks.sort(key=lambda x: x[0])
     out, seqs = [], set()
-    for _, lon, lat, head, pr, dist in picks:
+    for _, lon, lat, head, pr, dist in sorted(picks, key=lambda x: x[0]):
         seq = pr.get('sequence_id')
         if seq and seq in seqs:
             continue
         seqs.add(seq)
         out.append({'src': 'mapillary', 'prov': 'mly', 'edge': ei, 'lon': lon, 'lat': lat, 'heading': head,
-                    'id': str(pr['id']), 'page': f'https://www.mapillary.com/app/?pKey={pr["id"]}',
-                    'licence': 'CC-BY-SA-4.0', 'date': datetime.datetime.fromtimestamp((pr.get('captured_at') or 0) / 1000, datetime.UTC).strftime('%Y-%m-%d'),
+                    'id': str(pr['id']), 'page': f'https://www.mapillary.com/app/?pKey={pr["id"]}', 'licence': 'CC-BY-SA-4.0',
+                    'date': datetime.datetime.fromtimestamp((pr.get('captured_at') or 0) / 1000, datetime.UTC).strftime('%Y-%m-%d'),
                     'text': '', 'dist': dist, 'cache_key': f'mly-{pr["id"]}'})
         if len(out) >= MAX_STREET_PER_EDGE:
             break
     return out
-
 
 def mapillary_links(refs, token, thumb_field='thumb_256_url'):
     ids, info = sorted({r['id'] for r in refs}), {}
@@ -576,13 +484,11 @@ def mapillary_links(refs, token, thumb_field='thumb_256_url'):
             info[str(im['id'])] = im
     out = []
     for r in refs:
-        im = info.get(r['id'])
-        if im and im.get(thumb_field):
+        if (im := info.get(r['id'])) and im.get(thumb_field):
             r['thumb'] = im[thumb_field]
             r['credit'] = ((im.get('creator') or {}).get('username') or 'Mapillary')[:80]
             out.append(r)
     return out
-
 
 def commons_filter(stop, pages):
     toks = name_tokens(stop['name'])
@@ -614,16 +520,13 @@ def commons_filter(stop, pages):
     refs.sort(key=lambda x: -x['score'])
     return refs[:MAX_GEO_PER_STOP], cats_found
 
-
 def commons_category(cat, limit=12):
     pages = commons_pages({'generator': 'categorymembers', 'gcmtitle': 'Category:' + cat, 'gcmtype': 'file', 'gcmlimit': str(limit)})
     return [r for p in pages if (r := commons_ref(p, 'cat'))]
 
-
 def commons_files(titles, prov):
     titles = list(titles)
     return [r for i in range(0, len(titles), 40) for p in commons_pages({'titles': '|'.join(titles[i:i + 40])}) if (r := commons_ref(p, prov))]
-
 
 def dedup_refs(refs):
     seen, out = set(), []
@@ -634,10 +537,8 @@ def dedup_refs(refs):
             out.append(r)
     return out[:MAX_PER_STOP]
 
-
 def collect(stop, wd, osm, token):
-    refs, uic = [], stop['uic']
-    w = wd.get(uic)
+    refs, uic, w = [], stop['uic'], wd.get(stop['uic'])
     if w:
         refs += commons_files(w['images'], 'wd')
     r_m = int(min(300, max(40, stop['r'] + 35)))
@@ -663,9 +564,7 @@ def collect(stop, wd, osm, token):
         refs += got[:MAX_STREET_PER_EDGE]
     return dedup_refs(refs)
 
-
 # ---------------------------------------------------------------- embeddings & PCA
-
 class Embedder:
     def __init__(self):
         import numpy as np, onnxruntime as ort
@@ -698,10 +597,8 @@ class Embedder:
         mean /= np.linalg.norm(mean, axis=1, keepdims=True)
         return np.concatenate([cls, mean], axis=1) / math.sqrt(2)
 
-
 def photo_key(r):
     return r.get('cache_key') or hashlib.sha1(r['thumb'].encode()).hexdigest()
-
 
 def emb_cache():
     global _emb
@@ -715,17 +612,14 @@ def emb_cache():
                         _emb[k] = b
         return _emb
 
-
 def fingerprint(refs_by_stop, embedder):
     import numpy as np
-    cache = emb_cache()
-    jobs = []
+    cache, jobs = emb_cache(), []
     for uic, refs in refs_by_stop.items():
         for r in refs:
             if 'v' in r:
                 continue
-            b = cache.get(photo_key(r))
-            if b:
+            if (b := cache.get(photo_key(r))):
                 v = np.frombuffer(base64.b64decode(b), dtype=np.int8).astype(np.float32)
                 r['v'] = v / np.linalg.norm(v)
             else:
@@ -738,12 +632,8 @@ def fingerprint(refs_by_stop, embedder):
             p = os.path.join(CACHE, 'img', k[-2:], k + '.jpg')
             if os.path.exists(p):
                 return open(p, 'rb').read()
-            body = try_fetch(ref['thumb'], binary=True, cache=False)
-            if body:
-                os.makedirs(os.path.dirname(p), exist_ok=True)
-                tmp = f'{p}.{os.getpid()}.{threading.get_ident()}.tmp'
-                open(tmp, 'wb').write(body)
-                safe_replace(tmp, p)
+            if (body := try_fetch(ref['thumb'], binary=True, cache=False)):
+                _write_cache(p, body)
             return body
         except Exception as e:
             log(f'  ! photo {photo_key(ref)}: {e}')
@@ -751,8 +641,7 @@ def fingerprint(refs_by_stop, embedder):
 
     with cf.ThreadPoolExecutor(16) as pool:
         for i in range(0, len(jobs), 64):
-            chunk = jobs[i:i + 64]
-            arrays, keep = [], []
+            chunk, arrays, keep = jobs[i:i + 64], [], []
             for (_, r), d in zip(chunk, pool.map(lambda j: get_img(j[1]), chunk)):
                 try:
                     arrays.append(embedder.prep(d))
@@ -773,13 +662,11 @@ def fingerprint(refs_by_stop, embedder):
         refs_by_stop[uic] = [r for r in refs_by_stop[uic] if r.get('v') is not None]
     return failed
 
-
 def pca(vectors=None):
     global _pca
     import numpy as np
     if _pca is None:
-        p = read_index().get('pca')
-        if p:
+        if (p := read_index().get('pca')):
             mean = np.frombuffer(base64.b64decode(p['mean']), dtype=np.float32)
             scale = np.frombuffer(base64.b64decode(p['scale']), dtype=np.float32)
             w = np.frombuffer(base64.b64decode(p['w']), dtype=np.int8).astype(np.float32).reshape(768, p['k']) * scale
@@ -798,7 +685,6 @@ def pca(vectors=None):
             log(f'fitted {PCA_K}-value PCA on {len(vectors)} photos')
     return _pca
 
-
 def project(v):
     import numpy as np
     mean, w, _ = pca()
@@ -806,35 +692,28 @@ def project(v):
     y /= np.linalg.norm(y) or 1
     return base64.b64encode(np.round(y / np.abs(y).max() * 127).astype(np.int8).tobytes()).decode()
 
-
 # ---------------------------------------------------------------- tile DB I/O
-
 def compact_ref(r):
     if r['src'] == 'commons' and '/commons/thumb/' in (r.get('thumb') or ''):
         return 'c:' + r['thumb'].split('/commons/thumb/', 1)[1]
-    if r['src'] == 'panoramax': return 'p:' + r['thumb']
-    if r['src'] == 'mapillary': return 'm:' + r['page'].rsplit('=', 1)[-1]
+    if r['src'] == 'panoramax':
+        return 'p:' + r['thumb']
+    if r['src'] == 'mapillary':
+        return 'm:' + r['page'].rsplit('=', 1)[-1]
     return 'u:' + (r.get('thumb') or r.get('page') or '')
-
 
 def read_index():
     path = os.path.join(OUT, 'index.js')
-    if not os.path.exists(path):
-        return {}
-    t = open(path, encoding='utf-8').read()
-    return json.loads(t[t.index('{'):t.rindex('}') + 1])
-
+    return load_js_obj(path) if os.path.exists(path) else {}
 
 def load_db():
     db, pdir = {}, os.path.join(OUT, 'p')
-    for name in sorted(os.listdir(pdir)) if os.path.isdir(pdir) else ():
+    for name in (sorted(os.listdir(pdir)) if os.path.isdir(pdir) else ()):
         if name.endswith('.js'):
             for key, data in _TILE_LINE.findall(open(os.path.join(pdir, name), encoding='utf-8').read()):
                 d = json.loads(data)
-                db[key] = {'s': {uic: [r for r in refs if r[1] not in DROPPED] for uic, refs in d.get('s', {}).items()},
-                           'd': d.get('d', {})}
+                db[key] = {'s': {uic: [r for r in refs if r[1] not in DROPPED] for uic, refs in d.get('s', {}).items()}, 'd': d.get('d', {})}
     return db
-
 
 def save_db(db):
     pdir = os.path.join(OUT, 'p')
@@ -842,10 +721,9 @@ def save_db(db):
     cur = {}
     for key, tile in db.items():
         t = {'s': {k: v for k, v in tile.get('s', {}).items() if v}, 'd': {k: v for k, v in tile.get('d', {}).items() if v}}
-        if not t['s'] and not t['d']:
-            continue
-        a, b = map(int, key.split('_'))
-        cur[(0, a, b)] = [(key, f'STOP_IMAGES_TILE({json.dumps(key)},{json.dumps(t, ensure_ascii=False, separators=(",", ":"))});\n')]
+        if t['s'] or t['d']:
+            a, b = map(int, key.split('_'))
+            cur[(0, a, b)] = [(key, f'STOP_IMAGES_TILE({json.dumps(key)},{json.dumps(t, ensure_ascii=False, separators=(",", ":"))});\n')]
     done, split = {}, set()
     for level in range(1, PACK_LEVELS + 1):
         groups = defaultdict(list)
@@ -885,7 +763,6 @@ def save_db(db):
                  '// Generated by tools/build_stop_images.py\nwindow.STOP_IMAGES_INDEX = ' + json.dumps(index, separators=(',', ':')) + ';\n')
     log(f'database: {n_stops} stops ({sum(counts.values())} photos: {dict(counts)}), {n_lines} with lines, {size / 1e6:.1f} MB')
 
-
 def write(refs_by_stop, stops, keep_srcs=(), lines_by_stop=None, keep_all=()):
     db = load_db()
     vectors = [r['v'] for refs in refs_by_stop.values() for r in refs]
@@ -909,20 +786,14 @@ def write(refs_by_stop, stops, keep_srcs=(), lines_by_stop=None, keep_all=()):
     save_db(db)
     log(f'wrote {len(by_tile)} tiles')
 
-
 # ---------------------------------------------------------------- fast per-tile collection
-
-def _quarters(b):
-    mx, my = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-    return [(b[0], b[1], mx, my), (mx, b[1], b[2], my), (b[0], my, mx, b[3]), (mx, my, b[2], b[3])]
-
-
-def _box_query(url_fn, box, key, limit, max_depth, depth=0):
-    rows = url_fn(box)
+def _box_query(fn, box, limit, max_depth, depth=0):
+    rows = fn(box)
     if len(rows) >= limit and depth < max_depth:
-        return [r for q in _quarters(box) for r in _box_query(url_fn, q, key, limit, max_depth, depth + 1)]
+        mx, my = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        qs = [(box[0], box[1], mx, my), (mx, box[1], box[2], my), (box[0], my, mx, box[3]), (mx, my, box[2], box[3])]
+        return [r for q in qs for r in _box_query(fn, q, limit, max_depth, depth + 1)]
     return rows
-
 
 def collect_tile(group, wd, token):
     _stop_state.failed = False
@@ -934,19 +805,17 @@ def collect_tile(group, wd, token):
         box = (min(lons) - pad / k, min(lats) - pad, max(lons) + pad / k, max(lats) + pad)
         rows = _box_query(lambda b: ((try_fetch(COMMONS + urllib.parse.urlencode(
             {'action': 'query', 'list': 'geosearch', 'gsnamespace': '6', 'gsbbox': f'{b[3]}|{b[0]}|{b[1]}|{b[2]}',
-             'gslimit': '500', 'format': 'json'})) or {}).get('query') or {}).get('geosearch', []), box, 'geosearch', 500, 4)
+             'gslimit': '500', 'format': 'json'})) or {}).get('query') or {}).get('geosearch', []), box, 500, 4)
         want, near = set(), {}
         for st in group:
             r_m = min(300, max(40, st['r'] + 35))
             close = sorted((dist_m(st['c'], (row['lon'], row['lat'])), row['title']) for row in rows)
             near[st['uic']] = [t for d, t in close if d <= r_m][:100 if st['mode'] == 't' else 40]
-            want.update(near[st['uic']])
-            if wd.get(st['uic']):
-                want.update(wd[st['uic']]['images'])
+            want.update(near[st['uic']], wd[st['uic']]['images'] if wd.get(st['uic']) else ())
         titles = sorted(want)
         pages = {pg['title']: pg for i in range(0, len(titles), 50) for pg in commons_pages({'titles': '|'.join(titles[i:i + 50])})}
         pnx = _box_query(lambda b: (try_fetch('https://api.panoramax.xyz/api/search?' + urllib.parse.urlencode(
-            {'bbox': f'{b[0]},{b[1]},{b[2]},{b[3]}', 'limit': '1000'})) or {}).get('features', []), box, 'features', 1000, 3)
+            {'bbox': f'{b[0]},{b[1]},{b[2]},{b[3]}', 'limit': '1000'})) or {}).get('features', []), box, 1000, 3)
         mly_all, per_stop = [], {}
         for st in group:
             uic, w, refs = st['uic'], wd.get(st['uic']), []
@@ -976,7 +845,6 @@ def collect_tile(group, wd, token):
         log(f'  ! tile {tile_key(*group[0]["c"])}: {e}')
         return {}, False
 
-
 def run_fast(todo, wd, token, embedder, ckpt, workers):
     groups = defaultdict(list)
     for st in todo:
@@ -990,15 +858,16 @@ def run_fast(todo, wd, token, embedder, ckpt, workers):
         chunk, incomplete = {}, set()
         for g, (refs, ok) in zip(part, got):
             for st in g:
-                if st['uic'] in refs: chunk[st['uic']] = refs[st['uic']]
-                if not ok: incomplete.add(st['uic'])
+                if st['uic'] in refs:
+                    chunk[st['uic']] = refs[st['uic']]
+                if not ok:
+                    incomplete.add(st['uic'])
         incomplete |= fingerprint(chunk, embedder)
         write(chunk, stops_global, keep_srcs=() if token and MLY['ok'] else ('mapillary',), keep_all=incomplete)
         with open(ckpt, 'a') as f:
             f.writelines(f'{u}\n' for u in chunk if u not in incomplete)
         done_stops += sum(len(g) for g in part)
-        rate = (time.time() - t0) / done_stops
-        log(f'{done_stops}/{len(todo)} stops ({upto}/{len(keys)} tiles), {rate:.2f} s/stop')
+        log(f'{done_stops}/{len(todo)} stops ({upto}/{len(keys)} tiles), {(time.time() - t0) / done_stops:.2f} s/stop')
 
     with cf.ThreadPoolExecutor(1) as writer, cf.ThreadPoolExecutor(workers) as pool:
         pending = None
@@ -1015,9 +884,7 @@ def run_fast(todo, wd, token, embedder, ckpt, workers):
         if pending:
             pending.result()
 
-
 # ---------------------------------------------------------------- GTFS lines & calibration
-
 def build_lines(stops, zip_path, max_lines=10, max_dests=6):
     import zipfile
     z = zipfile.ZipFile(zip_path)
@@ -1042,15 +909,11 @@ def build_lines(stops, zip_path, max_lines=10, max_dests=6):
     pair_list, counts = list(pairs), defaultdict(Counter)
     with z.open('stop_times.txt') as f:
         hdr = [h.strip('"') for h in f.readline().decode('utf-8-sig').strip().split(',')]
-        ti, si = hdr.index('trip_id'), hdr.index('stop_id')
-        pi = hdr.index('pickup_type') if 'pickup_type' in hdr else None
+        ti, si, pi = hdr.index('trip_id'), hdr.index('stop_id'), hdr.index('pickup_type') if 'pickup_type' in hdr else None
         for raw in f:
             parts = raw.decode('utf-8').rstrip().split(',')
-            w = where.get(parts[si].strip('"'))
-            if w and (pi is None or parts[pi].strip('"') != '1'):
-                p = trip.get(parts[ti].strip('"'))
-                if p is not None:
-                    counts[w][p] += 1
+            if (w := where.get(parts[si].strip('"'))) and (pi is None or parts[pi].strip('"') != '1') and (p := trip.get(parts[ti].strip('"'))) is not None:
+                counts[w][p] += 1
     out = defaultdict(list)
     for (uic, edge), c in counts.items():
         lines, dests = Counter(), Counter()
@@ -1059,11 +922,12 @@ def build_lines(stops, zip_path, max_lines=10, max_dests=6):
             line, dest = pair_list[p]
             if dest and (norm(dest) in here or norm(dest.split(',')[-1]) in here):
                 continue
-            if line: lines[line] += k
-            if dest: dests[dest] += k
+            if line:
+                lines[line] += k
+            if dest:
+                dests[dest] += k
         out[uic].append([edge, ' '.join(l for l, _ in lines.most_common(max_lines)), '|'.join(d for d, _ in dests.most_common(max_dests))])
     write({}, stops, lines_by_stop=out)
-
 
 def calibrate(stops):
     import numpy as np
@@ -1076,8 +940,7 @@ def calibrate(stops):
         for i, (_, a) in enumerate(vecs[u]):
             best = {}
             for w in near:
-                sims = [float(a @ b) for j, (_, b) in enumerate(vecs[w]) if not (w == u and j == i)]
-                if sims:
+                if (sims := [float(a @ b) for j, (_, b) in enumerate(vecs[w]) if not (w == u and j == i)]):
                     best[w] = max(sims)
                     (same if w == u else other).extend(sims)
             if len(best) >= 2 and u in best:
@@ -1086,21 +949,17 @@ def calibrate(stops):
     pct = lambda x: ' / '.join(f'{np.percentile(x, p):.2f}' for p in (25, 50, 75)) if x else '-'
     log(f'{len(vecs)} stops, {sum(map(len, vecs.values()))} photos; same={pct(same)}, other={pct(other)}, acc={np.mean([x[0] for x in res]):.0%}')
 
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--area', choices=sorted(AREAS))
-    ap.add_argument('--bbox')
-    ap.add_argument('--all', action='store_true')
+    for k in ('--bbox', '--mapillary-token-file'):
+        ap.add_argument(k)
+    for k in ('--all', '--calibrate', '--fast', '--resume', '--thumbs'):
+        ap.add_argument(k, action='store_true')
     ap.add_argument('--modes', default='t,m,b,s,c')
     ap.add_argument('--limit', type=int, default=0)
-    ap.add_argument('--mapillary-token-file')
     ap.add_argument('--workers', type=int, default=12)
-    ap.add_argument('--calibrate', action='store_true')
-    ap.add_argument('--fast', action='store_true')
     ap.add_argument('--gtfs', metavar='ZIP')
-    ap.add_argument('--resume', action='store_true')
-    ap.add_argument('--thumbs', action='store_true')
     ap.add_argument('--event-images', nargs='*', metavar='FILE:FOLDER')
     a = ap.parse_args()
     if a.event_images is not None:
@@ -1117,12 +976,9 @@ def main():
     if not bbox:
         ap.error('give --area, --bbox or --all')
     token = open(a.mapillary_token_file).read().strip() if a.mapillary_token_file else os.environ.get('MAPILLARY_TOKEN', '')
-    stops = load_stops()
-    modes = set(a.modes.split(','))
+    stops, modes = load_stops(), set(a.modes.split(','))
     todo = sorted((s for s in stops.values() if s['mode'] in modes and bbox[0] <= s['c'][0] <= bbox[2] and bbox[1] <= s['c'][1] <= bbox[3]),
-                  key=lambda s: (s['mode'] != 't', s['uic']))
-    if a.limit:
-        todo = todo[:a.limit]
+                  key=lambda s: (s['mode'] != 't', s['uic']))[:a.limit or None]
     ckpt = os.path.join(CACHE, 'done-' + hashlib.sha1(f'{bbox}|{a.modes}|{bool(token)}'.encode()).hexdigest()[:12] + '.txt')
     if a.resume:
         done_before = {u for p in glob.glob(os.path.join(CACHE, 'done-*.txt')) for u in open(p).read().split()}
@@ -1131,12 +987,13 @@ def main():
     if a.fast:
         stops_global.update(stops)
         return run_fast(todo, wd, token, embedder, ckpt, a.workers)
-    refs_by_stop, done = {}, 0
+    done = 0
     for i in range(0, len(todo), 200):
         part = todo[i:i + 200]
         def safe_one(s):
             _stop_state.failed = False
-            try: return collect(s, wd, osm, token), not _stop_state.failed
+            try:
+                return collect(s, wd, osm, token), not _stop_state.failed
             except Exception as e:
                 log(f'  ! {s["uic"]}: {e}')
                 return None, False
@@ -1145,13 +1002,11 @@ def main():
         chunk = {s['uic']: refs for s, (refs, _) in zip(part, got) if refs is not None}
         incomplete = {s['uic'] for s, (_, ok) in zip(part, got) if not ok} | fingerprint(chunk, embedder)
         write(chunk, stops, keep_srcs=() if token and MLY['ok'] else ('mapillary',), keep_all=incomplete)
-        refs_by_stop.update(chunk)
         os.makedirs(CACHE, exist_ok=True)
         with open(ckpt, 'a') as f:
             f.writelines(f'{u}\n' for u in chunk if u not in incomplete)
         done += len(part)
         log(f'{done}/{len(todo)} stops')
-
 
 if __name__ == '__main__':
     main()

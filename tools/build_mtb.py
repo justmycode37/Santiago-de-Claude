@@ -11,9 +11,9 @@ import osmium
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from osm_pbf import CACHE, ROOT, extracts  # noqa: E402
 from tool_lib import (  # noqa: E402
-    chain_lifts as _chain_lifts, dedup_places, dist_m, duration_s,
+    DSU, Near, chain_lifts as _chain_lifts, dedup_places, dist_m, duration_s,
     inside_ring as inside, length_m, lift_onward as onward, lv95,
-    resort_shares as holding, slug as _slug, swisstopo_heights,
+    resort_shares as holding, simplify_idx, slug as _slug, swisstopo_heights,
 )
 
 OUT = os.path.join(ROOT, 'mtb')
@@ -35,24 +35,19 @@ OUTSIDE_SHARE, MAX_BYTES, MAX_AREA_BYTES, MAX_REQUESTS = .005, 15_000_000, 300_0
 HEIGHTS = os.path.join(CACHE, 'mtb-heights.json')
 NAMES = {'heremence': 'Veysonnaz', 'valbella': 'Lenzerheide'}
 
-
 def dead(t, lift=False):
     return ('yes' in (t.get('disused'), t.get('abandoned'))
             or t.get('operational_status') in ('closed', 'out_of_order', 'abandoned')
             or (lift and 'no' in (t.get('access'), t.get('aerialway:access'))))
 
-
 def rnd(lon, lat):
     return (round(lon, 5), round(lat, 5))
-
 
 def slug(name):
     return _slug(name, 'bike-area')
 
-
 def chain_lifts(lifts):
     return _chain_lifts(lifts, STUB_M)
-
 
 def bike_lift(kind, t):
     b = t.get('aerialway:bicycle') or t.get('bicycle')
@@ -66,11 +61,9 @@ def bike_lift(kind, t):
     seats = re.match(r'\d+', t.get('aerialway:occupancy', ''))
     return None if kind not in CABINS or (kind == 'cable_car' and seats and int(seats.group()) < MIN_SEATS) else 1
 
-
 def scale(v):
     d = re.findall(r'[0-6]', v or '')
     return min(5, max(map(int, d))) if d else None
-
 
 def direction(t):
     ow = next((ONEWAY[v] for v in (t.get('oneway:bicycle'), t.get('oneway')) if v in ONEWAY),
@@ -83,16 +76,15 @@ def direction(t):
     on, back = ow != -1 and not shut('forward'), ow != 1 and not shut('backward')
     return 0 if on and back else 1 if on else -1 if back else None
 
-
 def classify(t, routed):
     h, b = t.get('highway'), t.get('bicycle')
     if h in NEVER or t.get('area') == 'yes' or direction(t) is None:
         return None
-    if scale(t.get('mtb:scale')) is not None: return 'rated'
-    if routed: return 'route'
-    if 'mtb:type' in t or (h in PATHS and b in YES): return 'bike'
-    return 'road' if h in ROADS else None
-
+    if scale(t.get('mtb:scale')) is not None:
+        return 'rated'
+    if routed:
+        return 'route'
+    return 'bike' if ('mtb:type' in t or (h in PATHS and b in YES)) else ('road' if h in ROADS else None)
 
 def coords(w):
     try:
@@ -100,35 +92,12 @@ def coords(w):
     except osmium.InvalidLocationError:
         return None
 
-
-class Near:
-    def __init__(self, pts, m):
-        self.m, self.cy = m, m / 111_195
-        self.cx = self.cy / math.cos(math.radians(48))
-        self.grid = {}
-        for p, v in pts:
-            self.grid.setdefault(self.cell(p), []).append((p, v))
-
-    def cell(self, p):
-        return int(p[0] // self.cx), int(p[1] // self.cy)
-
-    def around(self, p):
-        gx, gy = self.cell(p)
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                yield from self.grid.get((gx + dx, gy + dy), ())
-
-    def hits(self, p, skip=()):
-        return {v for q, v in self.around(p) if v not in skip and dist_m(p, q) <= self.m}
-
-
 def dense(c, step=STEP_M):
     out = [c[0]]
     for a, b in zip(c, c[1:]):
         n = max(1, int(dist_m(a, b) // step))
         out += [(a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n) for j in range(1, n + 1)]
     return out
-
 
 def read(files):
     lifts, routes, resorts, stations, halls = [], {}, [], [], []
@@ -148,24 +117,19 @@ def read(files):
                         rings = [[(n.lon, n.lat) for n in ring] for ring in o.outer_rings()]
                     except osmium.InvalidLocationError:
                         continue
-                    pts = [p for ring in rings for p in ring]
-                    if pts:
+                    if (pts := [p for ring in rings for p in ring]):
                         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
                         resorts.append((t['name'], [min(xs), min(ys), max(xs), max(ys)], rings))
             elif o.is_way() and st:
-                c = coords(o) if o.is_closed() else None
-                if c:
+                if o.is_closed() and (c := coords(o)):
                     halls.append(([min(x for x, _ in c), min(y for _, y in c), max(x for x, _ in c), max(y for _, y in c)], c))
             elif o.is_way():
                 kind = t.get('aerialway') if t.get('aerialway') in LIFTS else 'funicular' if t.get('railway') == 'funicular' else None
                 u = bike_lift(kind, t)
-                c = coords(o) if u is not None else None
-                if c and len(c) >= 2:
-                    lift = {'n': t.get('name', ''), 'k': kind, 'c': c}
+                if u is not None and (c := coords(o)) and len(c) >= 2:
                     s = duration_s(t.get('aerialway:duration'))
-                    if s and 0 < s <= 3600: lift['s'] = s
-                    if u: lift['u'] = 1
-                    lifts.append(lift)
+                    lifts.append({'n': t.get('name', ''), 'k': kind, 'c': c,
+                                  **({'s': s} if s and 0 < s <= 3600 else {}), **({'u': 1} if u else {})})
             elif o.is_relation() and t.get('route') == 'mtb':
                 for m in o.members:
                     if m.type == 'w':
@@ -181,33 +145,31 @@ def read(files):
                  else 'alpine_hut' if t.get('tourism') == 'alpine_hut' else None)
             n = t.get('name') or ('Repair station' if k == 'bicycle_repair_station' else None)
             if o.is_node():
-                if k and n: places.append({'n': n, 'k': k, 'c': rnd(o.location.lon, o.location.lat)})
-                elif t.get('place') in TOWNS and 'name' in t: towns.append((t['name'], rnd(o.location.lon, o.location.lat)))
+                if k and n:
+                    places.append({'n': n, 'k': k, 'c': rnd(o.location.lon, o.location.lat)})
+                elif t.get('place') in TOWNS and 'name' in t:
+                    towns.append((t['name'], rnd(o.location.lon, o.location.lat)))
             elif not o.is_way():
                 continue
             elif 'highway' in t:
                 cls = classify(t, o.id in routes)
-                c = coords(o) if cls else None
-                if not c or len(c) < 2 or not any(near.cell(p) in cells for p in c):
+                if not cls or not (c := coords(o)) or len(c) < 2 or not any(near.cell(p) in cells for p in c):
                     continue
                 ow = direction(t)
-                if ow == -1: c.reverse()
+                if ow == -1:
+                    c.reverse()
                 down = t.get('mtb:type') == 'downhill' and ow == 0 and 'no' not in (t.get('oneway'), t.get('oneway:bicycle'))
-                w = {'n': t.get('name', ''), 'r': min(routes.get(o.id, ()), key=lambda r: (r == 'MTB', len(r), r), default=''),
-                     'd': scale(t.get('mtb:scale')), 'k': t['highway'], 'c': c, 'cls': cls, 'mt': 'mtb:type' in t, 'down': down}
-                if ow or down: w['o'] = 1
-                ways.append(w)
+                ways.append({'n': t.get('name', ''), 'r': min(routes.get(o.id, ()), key=lambda r: (r == 'MTB', len(r), r), default=''),
+                             'd': scale(t.get('mtb:scale')), 'k': t['highway'], 'c': c, 'cls': cls, 'mt': 'mtb:type' in t, 'down': down,
+                             **({'o': 1} if ow or down else {})})
             elif k and n and o.is_closed() and (c := coords(o)):
                 buildings.append(({'n': n, 'k': k, 'c': rnd(sum(x for x, _ in c) / len(c), sum(y for _, y in c) / len(c))}, c))
-    places = dedup_places(places, buildings, SAME_M)
     near_station = Near(stations, STATION_M)
     at_station = lambda p: bool(near_station.hits(p)) or any(b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3] and inside(p, ring) for b, ring in halls)
-    return SimpleNamespace(lifts=lifts, ways=ways, places=places, towns=towns, resorts=resorts, at_station=at_station)
-
+    return SimpleNamespace(lifts=lifts, ways=ways, places=dedup_places(places, buildings, SAME_M), towns=towns, resorts=resorts, at_station=at_station)
 
 def lift_points(a):
     return [p for l in a['lifts'] for p in dense(l['c'])]
-
 
 def foot(p, a, b):
     k = math.cos(math.radians(p[1])) ** 2
@@ -215,10 +177,8 @@ def foot(p, a, b):
     f = min(1, max(0, ((p[0] - a[0]) * dx * k + (p[1] - a[1]) * dy) / (dx * dx * k + dy * dy or 1e-18)))
     return a[0] + f * dx, a[1] + f * dy
 
-
 def seg_m(p, a, b):
     return dist_m(p, foot(p, a, b))
-
 
 def dp(c, tol):
     if len(c) < 3:
@@ -227,30 +187,12 @@ def dp(c, tol):
         i = max(range(len(c)), key=lambda i: dist_m(c[0], c[i]))
         return [c[0], c[-1]] if i == 0 else dp(c[:i + 1], tol) + dp(c[i:], tol)[1:]
     kx, ky = math.cos(math.radians(c[0][1])) * 111_195, 111_195
-    keep = [False] * len(c)
-    keep[0] = keep[-1] = True
-    todo = [(0, len(c) - 1)]
-    while todo:
-        a, b = todo.pop()
-        ax, ay, bx, by = c[a][0] * kx, c[a][1] * ky, c[b][0] * kx, c[b][1] * ky
-        dx, dy = bx - ax, by - ay
-        n, far, fi = dx * dx + dy * dy or 1e-18, 0, -1
-        for i in range(a + 1, b):
-            px, py = c[i][0] * kx - ax, c[i][1] * ky - ay
-            f = min(1, max(0, (px * dx + py * dy) / n))
-            e = math.hypot(px - f * dx, py - f * dy)
-            if e > far: far, fi = e, i
-        if far > tol:
-            keep[fi] = True
-            todo += [(a, fi), (fi, b)]
-    return [p for p, k in zip(c, keep) if k]
-
+    return [c[i] for i in simplify_idx([(p[0] * kx, p[1] * ky) for p in c], tol)]
 
 def prune(ways, ends):
     lift_ends, at_lift = Near([(e, 0) for e in ends], LIFT_END_M), {}
     by_lift = lambda p: at_lift.setdefault(p, bool(lift_ends.hits(p)))
-    use = Counter(p for w in ways for p in set(w['c']))
-    pieces = []
+    use, pieces = Counter(p for w in ways for p in set(w['c'])), []
     for w in ways:
         if w['cls'] != 'road':
             pieces.append(w)
@@ -260,7 +202,8 @@ def prune(ways, ends):
     while True:
         use = Counter(p for w in pieces for p in set(w['c']))
         keep = [w for w in pieces if w['cls'] != 'road' or all(use[p] > 1 or by_lift(p) for p in (w['c'][0], w['c'][-1]))]
-        if len(keep) == len(pieces): break
+        if len(keep) == len(pieces):
+            break
         pieces = keep
     out = []
     for w in pieces:
@@ -271,37 +214,28 @@ def prune(ways, ends):
             out.append(w)
     return [{k: v for k, v in w.items() if k != 'of'} for w in out]
 
-
 def simplify(ways):
-    use = Counter(p for w in ways for p in set(w['c']))
-    out = []
+    use, out = Counter(p for w in ways for p in set(w['c'])), []
     for w in ways:
         c = w['c']
         fixed = [i for i, p in enumerate(c) if i in (0, len(c) - 1) or use[p] > 1]
-        new = [c[0]]
-        for a, b in zip(fixed, fixed[1:]):
-            new += dp(c[a:b + 1], TOL_M.get(w['k'], 5))[1:]
+        new = [c[0]] + [p for a, b in zip(fixed, fixed[1:]) for p in dp(c[a:b + 1], TOL_M.get(w['k'], 5))[1:]]
         out.append(dict(w, c=new))
     return out
-
 
 def approx_bytes(a):
     return len(json.dumps([[{k: w[k] for k in 'nrdk'}, [[*p, 1000] for p in w['c']]] for w in a['ways']] + a['lifts'],
                           ensure_ascii=False, separators=(',', ':')).encode())
 
-
 def trim(a):
     if sum(length_m(w['c']) for w in a['ways'] if (w['d'] or 0) >= 1 or w['mt']) < MIN_RIDE_M:
         return None
-    ends = [l['c'][i] for l in a['lifts'] for i in (0, -1)]
-    return {'lifts': a['lifts'], 'ways': simplify(prune(a['ways'], ends))}
-
+    return {'lifts': a['lifts'], 'ways': simplify(prune(a['ways'], [l['c'][i] for l in a['lifts'] for i in (0, -1)]))}
 
 def by_lifts(a):
     ends = [l['c'][i] for l in a['lifts'] for i in (0, -1)]
     dy = JOIN_M / 111_195
-    dx = dy / math.cos(math.radians(48))
-    ways = []
+    dx, ways = dy / math.cos(math.radians(48)), []
     for w in a['ways']:
         c = w['c']
         x0, x1, y0, y1 = min(p[0] for p in c) - dx, max(p[0] for p in c) + dx, min(p[1] for p in c) - dy, max(p[1] for p in c) + dy
@@ -314,24 +248,18 @@ def by_lifts(a):
         ways.append(w if c is w['c'] else dict(w, c=c))
     return dict(a, ways=ways)
 
-
 def group(lifts, ways, resorts=()):
-    up = list(range(len(lifts)))
-    def find(i):
-        while up[i] != i:
-            up[i] = up[up[i]]
-            i = up[i]
-        return i
+    dsu = DSU(len(lifts))
     pts = [(p, i) for i, l in enumerate(lifts) for p in dense(l['c'])]
     merge = Near(pts, MERGE_M)
     for p, i in pts:
         for q, j in merge.around(p):
-            if find(i) != find(j) and dist_m(p, q) <= MERGE_M:
-                up[find(i)] = find(j)
+            if dist_m(p, q) <= MERGE_M:
+                dsu.union(i, j)
     areas = {}
     for i, l in enumerate(lifts):
-        areas.setdefault(find(i), {'lifts': [], 'ways': []})['lifts'].append(l)
-    bound = Near([(p, find(i)) for p, i in pts], R_M)
+        areas.setdefault(dsu.find(i), {'lifts': [], 'ways': []})['lifts'].append(l)
+    bound = Near([(p, dsu.find(i)) for p, i in pts], R_M)
     for w in ways:
         hit = set()
         for p in w['c']:
@@ -340,8 +268,7 @@ def group(lifts, ways, resorts=()):
             areas[a]['ways'].append(w)
     by_resort = {}
     for a in areas.values():
-        s = holding(lift_points(a), resorts)
-        if s and s[0][0] >= .5:
+        if (s := holding(lift_points(a), resorts)) and s[0][0] >= .5:
             by_resort.setdefault(s[0][1], []).append(a)
     out = [trim(a) for a in areas.values() if not any(a in parts for parts in by_resort.values())]
     for name, parts in by_resort.items():
@@ -360,7 +287,6 @@ def group(lifts, ways, resorts=()):
             out.append(best)
     return [by_lifts(a) for a in out if a]
 
-
 def orient(lifts, at_station):
     by, flip, turned = {}, {}, set()
     for l in lifts:
@@ -368,8 +294,7 @@ def orient(lifts, at_station):
             by.setdefault(p, []).append(l)
     c = lambda l: l['c'][::-1] if flip[id(l)] else l['c']
     def nxt(l, end, name):
-        p = c(l)[end]
-        ab = by[p]
+        ab = by[p := c(l)[end]]
         if len(ab) != 2 or ab[0] is ab[1]:
             return None
         o = ab[0] if ab[1] is l else ab[1]
@@ -384,8 +309,7 @@ def orient(lifts, at_station):
     for l in lifts:
         if id(l) in flip:
             continue
-        flip[id(l)] = False
-        chain, name = [l], l['n']
+        flip[id(l)], chain, name = False, [l], l['n']
         for end in (-1, 0):
             o = l
             while (o := nxt(o, end, name)) is not None:
@@ -394,7 +318,6 @@ def orient(lifts, at_station):
         turn = 2 * sum(flip[id(o)] for o in chain) > len(chain)
         turned |= {id(o) for o in chain if flip[id(o)] != turn}
     return [dict(l, c=l['c'][::-1]) if id(l) in turned else l for l in lifts]
-
 
 def join_lifts(lifts, at_station):
     lifts = orient(lifts, at_station)
@@ -434,20 +357,15 @@ def join_lifts(lifts, at_station):
             parts.append(b)
             seen.add(id(b))
             name = name or b['n']
-        lift = {'n': name, 'k': l['k'], 'c': [p for q in parts for p in q['c'][:-1]] + [parts[-1]['c'][-1]]}
         ss = [q['s'] for q in parts if 's' in q]
-        if ss:
-            s = ss[0] if len(set(ss)) == 1 else sum(ss)
-            if s <= 3600: lift['s'] = s
-        if all('u' in q for q in parts):
-            lift['u'] = 1
-        out.append(lift)
+        s = (ss[0] if len(set(ss)) == 1 else sum(ss)) if ss else None
+        out.append({'n': name, 'k': l['k'], 'c': [p for q in parts for p in q['c'][:-1]] + [parts[-1]['c'][-1]],
+                    **({'s': s} if s and s <= 3600 else {}), **({'u': 1} if all('u' in q for q in parts) else {})})
     n = len(lifts) - len(out) + loops
     if n:
         out, more = join_lifts(out, at_station)
         n += more
     return out, n
-
 
 def bike_lifts(r, at):
     lifts, n = join_lifts(r.lifts, r.at_station)
@@ -473,25 +391,24 @@ def bike_lifts(r, at):
     print(f'{n} lift pieces joined, {len(lifts) - len(kept)} lifts with no bike tag left out', file=sys.stderr)
     return kept
 
-
 def with_z(c, at):
     z = [at(p) for p in c]
     if all(v is None for v in z):
         return None
     for i in range(1, len(z)):
-        if z[i] is None: z[i] = z[i - 1]
+        if z[i] is None:
+            z[i] = z[i - 1]
     for i in range(len(z) - 2, -1, -1):
-        if z[i] is None: z[i] = z[i + 1]
+        if z[i] is None:
+            z[i] = z[i + 1]
     return [[p[0], p[1], round(v)] for p, v in zip(c, z)]
-
 
 def finish(areas, at, places, towns, resorts=()):
     out = []
     for a in areas:
         trails = []
         for w in a['ways']:
-            c = with_z(w['c'], at)
-            if not c:
+            if not (c := with_z(w['c'], at)):
                 continue
             if w['down'] and c[-1][2] > c[0][2] + 10:
                 c.reverse()
@@ -504,13 +421,11 @@ def finish(areas, at, places, towns, resorts=()):
         name = town = min(towns, key=lambda t: dist_m(t[1], low))[0] if towns else 'Bike area'
         by_bottom = [min(towns, key=lambda t: dist_m(t[1], p))[0] for p in sorted(bottoms, key=lambda p: at(p) or 0)] if towns else [name]
         busiest = max(by_bottom, key=by_bottom.count)
-        s = holding(lift_points(a), resorts)
-        if s and s[0][0] >= .2:
+        if (s := holding(lift_points(a), resorts)) and s[0][0] >= .2:
             name = f'{s[0][1]} / {s[1][1]}' if len(s) > 1 and s[1][0] >= .25 else s[0][1]
         near = Near([(p, 0) for p in [l['c'][i] for l in ls for i in (0, -1)] + [p for t in trails for p in dense(t['c'], PLACE_STEP_M)]], PLACE_M)
         here = [p for p in places if box[0] - .01 < p['c'][0] < box[2] + .01 and box[1] - .01 < p['c'][1] < box[3] + .01 and near.hits(p['c'])]
-        named = [l for l in a['lifts'] if l['n']]
-        longest = max(named, key=lambda l: length_m(l['c']))['n'] if named else ''
+        longest = max((l for l in a['lifts'] if l['n']), key=lambda l: length_m(l['c']), default={'n': ''})['n']
         out.append([name, longest, {'n': name, 'b': box, 'lifts': ls, 'trails': trails, 'places': here},
                     name != town, busiest, sum(length_m(l['c']) for l in a['lifts'])])
     top = {}
@@ -524,24 +439,20 @@ def finish(areas, at, places, towns, resorts=()):
     for name, longest, area, renamed, _, _ in sorted(out, key=lambda o: (o[0], o[1], o[2]['b'])):
         if seen[name] > 1 and longest and (renamed or name not in moved):
             name = f'{name} · {longest}'
-        name = NAMES.get(slug(name), name)
-        area['n'] = name
+        area['n'] = name = NAMES.get(slug(name), name)
         base = slug(name)
         used[base] = used.get(base, 0) + 1
         res.append((base if used[base] == 1 else f'{base}-{used[base]}', area))
     return res
 
-
 def heights(points):
     return swisstopo_heights(points, HEIGHTS, ua='mtb-areas-build/1.0', max_requests=MAX_REQUESTS, outside_share=OUTSIDE_SHARE)
-
 
 def main(argv):
     new, old = OUT + '.new', OUT + '.old'
     if not os.path.exists(OUT) and os.path.exists(old):
         os.replace(old, OUT)
-    pbf = argv[argv.index('--pbf') + 1] if '--pbf' in argv else None
-    r = read(extracts(pbf))
+    r = read(extracts(argv[argv.index('--pbf') + 1] if '--pbf' in argv else None))
     h, n = {}, 0
     at = (lambda p: 0) if '--no-heights' in argv else lambda p: h.get(lv95(p)) or None
     if '--no-heights' not in argv:
@@ -552,8 +463,7 @@ def main(argv):
         print(f'terrain heights: {n + m} requests', file=sys.stderr)
     out = finish(areas, at, r.places, r.towns, r.resorts)
     files = {aid: json.dumps(a, ensure_ascii=False, separators=(',', ':')) for aid, a in out}
-    sizes = sorted(len(s.encode()) for s in files.values())
-    bare = [aid for aid, a in out if not a['trails']]
+    sizes, bare = sorted(len(s.encode()) for s in files.values()), [aid for aid, a in out if not a['trails']]
     if not out or bare or sum(sizes) > MAX_BYTES or sizes[-1] > MAX_AREA_BYTES:
         sys.exit(f'{sum(sizes) / 1e6:.1f} MB, largest {sizes[-1] / 1e3:.0f} KB, {len(bare)} empty: nothing written')
     shutil.rmtree(new, ignore_errors=True)
@@ -563,15 +473,16 @@ def main(argv):
     json.dump(sorted(({'id': aid, 'n': a['n'], 'b': a['b']} for aid, a in out), key=lambda a: a['id']),
               open(os.path.join(new, 'areas.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     shutil.rmtree(old, ignore_errors=True)
-    if os.path.exists(OUT): os.replace(OUT, old)
+    if os.path.exists(OUT):
+        os.replace(OUT, old)
     try:
         os.replace(new, OUT)
     except OSError:
-        if os.path.exists(old): os.replace(old, OUT)
+        if os.path.exists(old):
+            os.replace(old, OUT)
         raise
     shutil.rmtree(old, ignore_errors=True)
     print(f'{len(out)} bike areas ({sum(sizes) / 1e6:.1f} MB) -> {OUT}', file=sys.stderr)
-
 
 if __name__ == '__main__':
     main(sys.argv[1:])

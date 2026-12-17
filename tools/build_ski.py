@@ -11,38 +11,32 @@ import osmium
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from osm_pbf import CACHE, ROOT, extracts  # noqa: E402
 from tool_lib import (  # noqa: E402
-    chain_lifts, dedup_places, dist_m, duration_s, inside_ring as inside,
+    DSU, Near, chain_lifts, dedup_places, dist_m, duration_s, inside_ring as inside,
     length_m, lv95, resort_shares, slug as _slug, swisstopo_heights,
 )
 
 OUT = os.path.join(ROOT, 'ski')
-LIFTS = {'chair_lift', 'gondola', 'cable_car', 'mixed_lift', 'drag_lift', 't-bar', 'j-bar', 'platter', 'rope_tow',
-         'magic_carpet', 'funicular'}
+LIFTS = {'chair_lift', 'gondola', 'cable_car', 'mixed_lift', 'drag_lift', 't-bar', 'j-bar', 'platter', 'rope_tow', 'magic_carpet', 'funicular'}
 DIFFICULTY = {'novice', 'easy', 'intermediate', 'advanced', 'expert', 'freeride'}
 EAT = {'restaurant', 'cafe', 'fast_food', 'bar', 'pub'}
 TOWNS = {'city', 'town', 'village'}
 GAP_M, PLACE_M, MIN_LIFTS, MIN_PISTE_M, STUB_M, SAME_M = 200, 150, 1, 1000, 50, 10
 HEIGHTS = os.path.join(CACHE, 'ski-heights.json')
 
-
 def dead(t, lift=False):
     return ('yes' in (t.get('disused'), t.get('abandoned'), t.get('piste:abandoned'))
             or t.get('operational_status') in ('closed', 'out_of_order', 'abandoned')
             or (lift and 'no' in (t.get('access'), t.get('aerialway:access'))))
 
-
 def rnd(lon, lat):
     return [round(lon, 5), round(lat, 5)]
-
 
 def slug(name):
     return _slug(name, 'ski-area')
 
-
 def difficulty(t):
     d = 'freeride' if t.get('piste:difficulty') == 'extreme' else t.get('piste:difficulty')
     return d if d in DIFFICULTY else ''
-
 
 class Read(osmium.SimpleHandler):
     def __init__(self):
@@ -65,33 +59,24 @@ class Read(osmium.SimpleHandler):
 
     def way(self, w):
         t = w.tags
-        kind = t.get('aerialway')
-        types = set(t.get('piste:type', '').split(';'))
+        kind, types = t.get('aerialway'), set(t.get('piste:type', '').split(';'))
         closed = len(w.nodes) > 2 and w.nodes[0].ref == w.nodes[-1].ref
         if kind in LIFTS and not dead(t, lift=True):
-            c = self.coords(w)
-            if c and len(c) >= 2:
-                lift = {'n': t.get('name', ''), 'k': kind, 'c': c}
+            if (c := self.coords(w)) and len(c) >= 2:
                 s = duration_s(t.get('aerialway:duration'))
-                if s and s <= 3600:
-                    lift['s'] = s
-                self.lifts.append(lift)
+                self.lifts.append({'n': t.get('name', ''), 'k': kind, 'c': c, **({'s': s} if s and s <= 3600 else {})})
         elif types & {'downhill', 'connection'} and not (closed and t.get('area') != 'no') and not dead(t):
-            c = self.coords(w)
-            if c and len(c) >= 2:
-                p = {'n': t.get('piste:name') or t.get('name', ''), 'r': t.get('piste:ref') or t.get('ref', ''),
-                     'c': c, 'd': difficulty(t)}
+            if (c := self.coords(w)) and len(c) >= 2:
+                p = {'n': t.get('piste:name') or t.get('name', ''), 'r': t.get('piste:ref') or t.get('ref', ''), 'c': c, 'd': difficulty(t)}
                 if 'downhill' not in types or t.get('oneway') == 'no' or t.get('piste:oneway') == 'no':
                     p['w'] = 1
                 elif '-1' in (t.get('oneway'), t.get('piste:oneway')):
                     c.reverse()
                 self.pistes.append(p)
                 self.piste_ids.append(w.id)
-        elif t.get('amenity') in EAT and 'name' in t and closed:
-            c = self.coords(w)
-            if c:
-                self.buildings.append(({'n': t['name'], 'k': t['amenity'],
-                                        'c': rnd(sum(x for x, _ in c) / len(c), sum(y for _, y in c) / len(c))}, c))
+        elif t.get('amenity') in EAT and 'name' in t and closed and (c := self.coords(w)):
+            self.buildings.append(({'n': t['name'], 'k': t['amenity'],
+                                    'c': rnd(sum(x for x, _ in c) / len(c), sum(y for _, y in c) / len(c))}, c))
 
     def relation(self, r):
         t = r.tags
@@ -116,15 +101,13 @@ class Read(osmium.SimpleHandler):
                 rings = [[(n.lon, n.lat) for n in ring] for ring in a.outer_rings()]
             except osmium.InvalidLocationError:
                 return
-            pts = [p for ring in rings for p in ring]
-            if pts:
+            if (pts := [p for ring in rings for p in ring]):
                 xs, ys = [p[0] for p in pts], [p[1] for p in pts]
                 self.resorts.append((a.tags['name'], [min(xs), min(ys), max(xs), max(ys)], rings))
 
-
-class Groups:
+class Groups(DSU):
     def __init__(self, feats):
-        self.up = list(range(len(feats)))
+        super().__init__(len(feats))
         cell, grid = GAP_M / 111_195, {}
         for i, f in enumerate(feats):
             for p in f['c']:
@@ -132,35 +115,19 @@ class Groups:
         for (gx, gy), here in grid.items():
             first = next(iter(here))
             for i in here:
-                self.join(first, i)
+                self.union(first, i)
             for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
-                there = grid.get((gx + dx, gy + dy))
-                if there:
-                    self.join(first, next(iter(there)))
-
-    def join(self, a, b):
-        a, b = self.find(a), self.find(b)
-        if a != b:
-            self.up[a] = b
-
-    def find(self, i):
-        while self.up[i] != i:
-            self.up[i] = self.up[self.up[i]]
-            i = self.up[i]
-        return i
-
+                if (there := grid.get((gx + dx, gy + dy))):
+                    self.union(first, next(iter(there)))
 
 def name_of(pts, box, resorts, towns):
-    shares = resort_shares(pts, resorts)
-    if shares and shares[0][0] >= .2:
+    if (shares := resort_shares(pts, resorts)) and shares[0][0] >= .2:
         return f'{shares[0][1]} / {shares[1][1]}' if len(shares) > 1 and shares[1][0] >= .25 else shares[0][1]
     mid = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
     return min(towns, key=lambda t: dist_m(t[1], mid))[0] if towns else 'Ski area'
 
-
 def heights(points):
     return swisstopo_heights(points, HEIGHTS, ua='ski-areas-build/1.0')[0]
-
 
 def turn_round(lifts, pistes):
     h = heights([f['c'][i] for f in lifts + pistes for i in (0, -1)])
@@ -178,14 +145,11 @@ def turn_round(lifts, pistes):
             nr += 1
     return nl, nr
 
-
 # ---------------------------------------------------------------- piste-map helper (subcommand `pistemap`)
-
 def _pistemap_cli(argv):
     TMP = os.path.join(tempfile.gettempdir(), 'ski_pistemap')
     UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
-    SIGNED = re.compile(r'sig|token|expir|x-amz-|policy|key-pair-id|hmac', re.I)
-    NEAR = 1.5 / 111.195
+    SIGNED, NEAR = re.compile(r'sig|token|expir|x-amz-|policy|key-pair-id|hmac', re.I), 1.5 / 111.195
 
     def fetch(url, accept):
         try:
@@ -231,8 +195,7 @@ def _pistemap_cli(argv):
     def draw_grid(pg, x0, y0, x1, y1, s, step, ox=0, oy=0):
         for axis, lo, hi, o, span in ((0, x0, x1, ox, (y1 - oy) * s), (1, y0, y1, oy, (x1 - ox) * s)):
             for v in range(math.ceil(lo / step) * step, hi + 1, step):
-                maj = v % (2 * step) == 0
-                c = (v - o) * s
+                maj, c = v % (2 * step) == 0, (v - o) * s
                 p0, p1 = ((c, 0), (c, span)) if axis == 0 else ((0, c), (span, c))
                 pg.draw_line(p0, p1, color=(1, 0, 0) if maj else (0, .3, 1), width=.6 if maj else .4, stroke_opacity=.7)
                 if maj:
@@ -274,10 +237,8 @@ def _pistemap_cli(argv):
     g.add_argument('--out')
     sub.add_parser('stations').add_argument('area')
     fp = sub.add_parser('fit')
-    fp.add_argument('area')
-    fp.add_argument('points')
-    fp.add_argument('--url')
-    fp.add_argument('--overlay')
+    for k in ('area', 'points', '--url', '--overlay'):
+        fp.add_argument(k)
     fp.add_argument('--panel', type=int, default=0)
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding='utf-8')
@@ -296,10 +257,9 @@ def _pistemap_cli(argv):
         keys = [k for k, _ in urllib.parse.parse_qsl(u.query, keep_blank_values=True) if SIGNED.search(k)]
         res(not keys, f"no signed or expiring query params{': ' + ', '.join(keys) if keys else ''}")
         st, hdr, data = fetch(a.url, 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8')
-        ctype = (hdr.get('Content-Type') or '').split(';')[0].strip()
+        ctype, corp = (hdr.get('Content-Type') or '').split(';')[0].strip(), (hdr.get('Cross-Origin-Resource-Policy') or '').lower()
         res(st == 200, f'GET as a browser: HTTP {st}')
         res(ctype in ('image/jpeg', 'image/png', 'image/webp'), f'content-type {ctype}')
-        corp = (hdr.get('Cross-Origin-Resource-Policy') or '').lower()
         res(corp not in ('same-origin', 'same-site'), f"CORP: {corp or 'none'}")
         wh = pix_size(data) if st == 200 else None
         res(wh is not None, 'pymupdf reads the picture')
@@ -363,9 +323,8 @@ def _pistemap_cli(argv):
             m['w'], m['h'] = pix.width, pix.height
         if 'w' not in m:
             sys.exit('need the picture: --url, or {url, w, h, p}')
-        p, w = m['p'], m['w']
+        p, w, miss = m['p'], m['w'], []
         known = {tuple(c) for x in ar['lifts'] + ar.get('pistes', []) for c in x['c']} | {tuple(q['c']) for q in ar.get('places', [])}
-        miss = []
         for i, (lon, lat, x, y) in enumerate(p):
             px, py = map_pixel(p[:i] + p[i + 1:], (lon, lat))
             e = math.hypot(px - x, py - y)
@@ -399,13 +358,11 @@ def _pistemap_cli(argv):
             pg.get_pixmap(alpha=False).save(a.overlay)
             print(a.overlay)
 
-
 def main(argv):
     if argv and argv[0] == 'pistemap':
         return _pistemap_cli(argv[1:])
-    pbf = argv[argv.index('--pbf') + 1] if '--pbf' in argv else None
     r = Read()
-    for f in extracts(pbf):
+    for f in extracts(argv[argv.index('--pbf') + 1] if '--pbf' in argv else None):
         print(f'reading {f}', file=sys.stderr)
         r.apply_file(f, locations=True)
     r.finish()
@@ -427,26 +384,16 @@ def main(argv):
             continue
         pts = [p for f in grp['lifts'] + grp['pistes'] for p in f['c']]
         box = [min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)]
-        name = name_of(pts, box, r.resorts, r.towns)
-        cell, grid = PLACE_M / 111_195, {}
-        for p in pts:
-            grid.setdefault((int(p[0] // cell), int(p[1] // cell)), []).append(p)
-        near = lambda c: any(dist_m(c, q) <= PLACE_M for dx in (-2, -1, 0, 1, 2) for dy in (-1, 0, 1)
-                             for q in grid.get((int(c[0] // cell) + dx, int(c[1] // cell) + dy), ()))
-        places = [p for p in r.places if box[0] - .01 < p['c'][0] < box[2] + .01 and box[1] - .01 < p['c'][1] < box[3] + .01 and near(p['c'])]
+        name, near = name_of(pts, box, r.resorts, r.towns), Near([(p, 0) for p in pts], PLACE_M)
+        places = [p for p in r.places if box[0] - .01 < p['c'][0] < box[2] + .01 and box[1] - .01 < p['c'][1] < box[3] + .01 and near.hits(p['c'])]
         base = slug(name)
         used[base] = used.get(base, 0) + 1
-        aid = base if used[base] == 1 else f'{base}-{used[base]}'
-        box = [round(v, 5) for v in box]
+        aid, box = (base if used[base] == 1 else f'{base}-{used[base]}'), [round(v, 5) for v in box]
         areas.append({'id': aid, 'n': name, 'b': box})
-        with open(os.path.join(OUT, aid + '.json'), 'w', encoding='utf-8') as f:
-            json.dump({'n': name, 'b': box, 'lifts': grp['lifts'], 'pistes': grp['pistes'], 'places': places},
-                      f, ensure_ascii=False, separators=(',', ':'))
-    areas.sort(key=lambda a: a['id'])
-    with open(os.path.join(OUT, 'areas.json'), 'w', encoding='utf-8') as f:
-        json.dump(areas, f, ensure_ascii=False, separators=(',', ':'))
+        json.dump({'n': name, 'b': box, 'lifts': grp['lifts'], 'pistes': grp['pistes'], 'places': places},
+                  open(os.path.join(OUT, aid + '.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+    json.dump(sorted(areas, key=lambda a: a['id']), open(os.path.join(OUT, 'areas.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     print(f'{len(areas)} ski areas, {sum(len(g["lifts"]) for g in groups.values())} lifts, {len(r.pistes)} pistes -> {OUT}', file=sys.stderr)
-
 
 if __name__ == '__main__':
     main(sys.argv[1:])
