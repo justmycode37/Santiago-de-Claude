@@ -131,5 +131,101 @@ class IntroFlowTest {
         assertEquals(IntroShape(short = false, sideways = false), introShape(411f.dp, 860f.dp))
     }
 
+    @Test
+    fun transitionDirectionDistinguishesForwardAndBackMoves() {
+        assertTrue(IntroFlow.transitionDirection(IntroPage.Welcome, IntroPage.Demo) > 0)
+        assertTrue(IntroFlow.transitionDirection(IntroPage.Welcome, IntroPage.Speed) > 0)
+        assertTrue(IntroFlow.transitionDirection(IntroPage.Demo, IntroPage.Speed) > 0)
+        assertTrue(IntroFlow.transitionDirection(IntroPage.Speed, IntroPage.Access) > 0)
+        assertTrue(IntroFlow.transitionDirection(IntroPage.Access, IntroPage.Speed) < 0)
+        assertTrue(IntroFlow.transitionDirection(IntroPage.Speed, IntroPage.Welcome) < 0)
+        assertEquals(0, IntroFlow.transitionDirection(IntroPage.Speed, IntroPage.Speed))
+    }
+
+    @Test
+    fun webSvgPathsAndNeedIconsAllParseAndMapToSantiagoTokens() {
+        val validTokens = setOf("navy", "sun", "tang", "rose")
+        for (need in Need.entries) {
+            assertTrue(need.name, need.colorToken in validTokens)
+            assertFalse(
+                need.name,
+                androidx.compose.ui.graphics.vector.PathParser().parsePathString(need.iconPath).toNodes().isEmpty(),
+            )
+        }
+        for (svgPath in IntroVectorPaths.allPaths) {
+            assertFalse(
+                svgPath,
+                androidx.compose.ui.graphics.vector.PathParser().parsePathString(svgPath).toNodes().isEmpty(),
+            )
+        }
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFF636366),
+            app.omniroute.santiago.ui.LightSantiagoColors.obDim(),
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFFAEAEB2),
+            app.omniroute.santiago.ui.DarkSantiagoColors.obDim(),
+        )
+    }
+
+    @Test
+    fun responsiveLayoutsFollowWebBreakpointsAndLargeType() {
+        val tallPhone = introLayout(412f.dp, 892f.dp, fontScale = 1f)
+        assertFalse(tallPhone.compactHeight)
+        assertFalse(tallPhone.tablet)
+        assertFalse(tallPhone.largeType)
+        assertEquals(28f.dp, tallPhone.topPadding)
+        assertEquals(22f.dp, tallPhone.leadBottom)
+
+        val compactPhone = introLayout(360f.dp, 740f.dp, fontScale = 1f)
+        assertTrue(compactPhone.compactHeight)
+        assertEquals(16f.dp, compactPhone.topPadding)
+        assertEquals(18f.dp, compactPhone.leadBottom)
+
+        val sidewaysPhone = introLayout(800f.dp, 380f.dp, fontScale = 1f)
+        assertTrue(sidewaysPhone.shape.sideways)
+        assertFalse(sidewaysPhone.tablet)
+        assertEquals(14f.dp, sidewaysPhone.topPadding)
+        assertEquals(10f.dp, sidewaysPhone.leadBottom)
+        assertEquals(114f, sidewaysPhone.artMaxHeight.value, 0.001f)
+
+        val tablet = introLayout(800f.dp, 1280f.dp, fontScale = 1f)
+        assertTrue(tablet.tablet)
+        assertFalse(tablet.shape.sideways)
+
+        val bigText = introLayout(412f.dp, 892f.dp, fontScale = 1.6f)
+        assertTrue(bigText.largeType)
+        val narrow = introLayout(320f.dp, 700f.dp, fontScale = 1f)
+        assertTrue(narrow.largeType)
+        assertEquals(12f.dp, narrow.horizontalPadding)
+    }
+
+    @Test
+    fun sessionScrubbingAndActJumpingWorkInNormalAndReducedMotion() {
+        val s = IntroSession()
+        s.jumpToAct(2, reduced = false)
+        assertTrue(s.demoShown)
+        assertFalse(s.demoArrived)
+        assertEquals(DemoScript.act2At, s.demoMs, 1e-6)
+        assertEquals(2, s.still)
+
+        s.scrubTo(1.0, reduced = false)
+        assertTrue(s.demoArrived)
+        assertEquals(DemoScript.endAt, s.demoMs, 1e-6)
+
+        // Scrubbing back from arrived re-enables playback in the chosen act
+        s.scrubTo(0.5, reduced = false)
+        assertFalse(s.demoArrived)
+        assertEquals(2, DemoScript.actAt(s.demoMs))
+
+        // Reduced motion snaps to the chosen act's still picture
+        s.jumpToAct(3, reduced = true)
+        assertEquals(3, s.still)
+        assertTrue(s.demoArrived)
+        s.jumpToAct(1, reduced = true)
+        assertEquals(1, s.still)
+        assertFalse(s.demoArrived)
+    }
+
     private val Float.dp get() = androidx.compose.ui.unit.Dp(this)
 }

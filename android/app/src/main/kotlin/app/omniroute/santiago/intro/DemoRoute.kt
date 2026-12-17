@@ -207,6 +207,14 @@ internal object DemoScript {
     val act3At = act2At + HOP + WAIT + NOTICE + RIDE + THERE
     val endAt = act3At + HOP + walk3Ms
 
+    /** Visual column weights of the three acts bar (Walk, Tram 9, Walk), summing to 3.0. */
+    const val ACT_1_WEIGHT = 1.16f
+    const val ACT_2_WEIGHT = 0.68f
+    const val ACT_3_WEIGHT = 1.16f
+    private const val WEIGHT_SUM = 3.0
+    private const val BAR_ACT_2 = 1.16 / WEIGHT_SUM
+    private const val BAR_ACT_3 = (1.16 + 0.68) / WEIGHT_SUM
+
     private fun walk1Look(s: Double) = w1.look(s, 11.0)
     private fun rideLook(s: Double) = track.look(s, 22.0)
     private fun walk3Look(s: Double) = w3.look(s, 14.0)
@@ -215,6 +223,52 @@ internal object DemoScript {
         t < act2At -> 1
         t < act3At -> 2
         else -> 3
+    }
+
+    fun actStartMs(act: Int): Double = when (act.coerceIn(1, 3)) {
+        1 -> 0.0
+        2 -> act2At
+        else -> act3At
+    }
+
+    fun actEndMs(act: Int): Double = when (act.coerceIn(1, 3)) {
+        1 -> act2At
+        2 -> act3At
+        else -> endAt
+    }
+
+    /** 0..1 progress within [act] at script clock [t]. */
+    fun actProgress(t: Double, act: Int): Float {
+        val clamped = t.coerceIn(0.0, endAt)
+        val start = actStartMs(act)
+        val end = actEndMs(act)
+        return when {
+            clamped <= start -> 0f
+            clamped >= end -> 1f
+            end <= start -> 1f
+            else -> ((clamped - start) / (end - start)).toFloat().coerceIn(0f, 1f)
+        }
+    }
+
+    /** Maps a horizontal 0..1 scrub position across the three-act bar to script milliseconds. */
+    fun msForBarFraction(fraction: Double): Double {
+        val f = clamp01(fraction)
+        return when {
+            f <= BAR_ACT_2 -> lerp(0.0, act2At, f / BAR_ACT_2)
+            f <= BAR_ACT_3 -> lerp(act2At, act3At, (f - BAR_ACT_2) / (BAR_ACT_3 - BAR_ACT_2))
+            else -> lerp(act3At, endAt, (f - BAR_ACT_3) / (1.0 - BAR_ACT_3))
+        }
+    }
+
+    /** Inverse of [msForBarFraction]: 0..1 horizontal position across the three-act bar for script [t]. */
+    fun barFractionForMs(t: Double): Float {
+        val clamped = t.coerceIn(0.0, endAt)
+        val f = when {
+            clamped < act2At -> (clamped / act2At) * BAR_ACT_2
+            clamped < act3At -> BAR_ACT_2 + ((clamped - act2At) / (act3At - act2At)) * (BAR_ACT_3 - BAR_ACT_2)
+            else -> BAR_ACT_3 + ((clamped - act3At) / (endAt - act3At)) * (1.0 - BAR_ACT_3)
+        }
+        return f.toFloat().coerceIn(0f, 1f)
     }
 
     fun frame(t: Double): DemoFrame {

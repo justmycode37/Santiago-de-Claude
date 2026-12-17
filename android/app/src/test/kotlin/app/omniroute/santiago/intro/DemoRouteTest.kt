@@ -177,4 +177,28 @@ class DemoRouteTest {
         val q = puckPoint(androidx.compose.ui.geometry.Size(800f, 260f), 1f, demoTopInset(260f))
         assertTrue(q.y in 100f..240f)
     }
+
+    @Test
+    fun actProgressAndBarScrubbingMapCleanlyAcrossAllThreeActs() {
+        val s = DemoScript
+        assertEquals(0.0, s.actStartMs(1), 1e-9)
+        assertEquals(s.act2At, s.actStartMs(2), 1e-9)
+        assertEquals(s.act3At, s.actStartMs(3), 1e-9)
+        assertEquals(s.act2At, s.actEndMs(1), 1e-9)
+        assertEquals(s.act3At, s.actEndMs(2), 1e-9)
+        assertEquals(s.endAt, s.actEndMs(3), 1e-9)
+
+        val midRide = (s.act2At + s.act3At) / 2.0
+        assertEquals(1f, s.actProgress(midRide, 1), 1e-6f)
+        assertEquals(0.5f, s.actProgress(midRide, 2), 1e-4f)
+        assertEquals(0f, s.actProgress(midRide, 3), 1e-6f)
+
+        // Middle of the visual bar sits directly in Act 2 (Tram 9), and the mapping is invertible
+        val midBarMs = s.msForBarFraction(0.5)
+        assertEquals(2, s.actAt(midBarMs))
+        for (f in listOf(0.0, 0.18, 1.16 / 3.0, 0.5, 1.84 / 3.0, 0.82, 1.0)) {
+            val ms = s.msForBarFraction(f)
+            assertEquals("round-trip at $f", f.toFloat(), s.barFractionForMs(ms), 1e-4f)
+        }
+    }
 }

@@ -23,7 +23,7 @@ internal object IntroFlow {
     /** "Yes, show me" on the welcome page. */
     fun showDemo(): IntroStep = IntroStep.Show(IntroPage.Demo)
 
-    /** "Skip demo", "Skip the demo", "Continue" after the demo, and the demo ending by itself. */
+    /** "Skip demo", "Skip the demo", "Continue"/"Next" after the demo, and the demo ending by itself. */
     fun toQuestions(): IntroStep = IntroStep.Show(IntroPage.Speed)
 
     /** The primary button of each page. */
@@ -48,6 +48,9 @@ internal object IntroFlow {
         IntroPage.Access -> 2
         else -> null
     }
+
+    /** +1 when moving forward in the flow, -1 when going back, 0 when staying on the same page. */
+    fun transitionDirection(from: IntroPage, to: IntroPage): Int = to.ordinal.compareTo(from.ordinal)
 }
 
 /** One of the five walking speeds of Settings, with a word on what it is like (as on the web). */
@@ -75,14 +78,49 @@ internal object IntroChoices {
         (if (kmh % 1.0 == 0.0) kmh.toLong().toString() else kmh.toString()) + " km/h"
 }
 
-/** The access needs asked for: switches of Settings › Walking and accessibility. */
-internal enum class Need(val title: String, val note: String) {
-    Wheelchair("I use a wheelchair", "Step-free routes that also avoid barriers a wheelchair can’t pass."),
-    StepFree("I can’t take stairs or escalators", "For example with a pushchair, a walking aid or heavy luggage."),
-    FewerStairs("Stairs are hard for me", "Takes a lift or ramp when the detour is small."),
-    NoEscalators("I avoid escalators", ""),
-    LowVision("I’m blind or have low vision",
-        "Events and groups for you, with the Community events add-on. Doesn’t change routes yet.");
+/** Optional 24×24 SVG circle element accompanying an access-need stroked path (`src/onboarding.ts`, NEEDS). */
+internal data class NeedCircle(val cx: Float, val cy: Float, val r: Float, val filled: Boolean)
+
+/** The access needs asked for: switches of Settings › Walking and accessibility (`src/onboarding.ts`, NEEDS). */
+internal enum class Need(
+    val title: String,
+    val note: String,
+    val colorToken: String,
+    val iconPath: String,
+    val iconCircle: NeedCircle? = null,
+) {
+    Wheelchair(
+        title = "I use a wheelchair",
+        note = "Step-free routes that also avoid barriers a wheelchair can’t pass.",
+        colorToken = "navy",
+        iconPath = "M10 8v6h5.5l2.5 5M10 10.8h4.5M7.3 12.2a5 5 0 1 0 5.9 7",
+        iconCircle = NeedCircle(cx = 10f, cy = 4.5f, r = 1.7f, filled = true),
+    ),
+    StepFree(
+        title = "I can’t take stairs or escalators",
+        note = "For example with a pushchair, a walking aid or heavy luggage.",
+        colorToken = "sun",
+        iconPath = "M3 18.5h18V9.5z",
+    ),
+    FewerStairs(
+        title = "Stairs are hard for me",
+        note = "Takes a lift or ramp when the detour is small.",
+        colorToken = "tang",
+        iconPath = "M4 20h5v-5h5v-5h5V5",
+    ),
+    NoEscalators(
+        title = "I avoid escalators",
+        note = "",
+        colorToken = "rose",
+        iconPath = "M3 15.5h4.5L15 7h6M3 20h6.5L17 11.5h4",
+    ),
+    LowVision(
+        title = "I’m blind or have low vision",
+        note = "Events and groups for you, with the Community events add-on. Doesn’t change routes yet.",
+        colorToken = "rose",
+        iconPath = "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z",
+        iconCircle = NeedCircle(cx = 12f, cy = 12f, r = 3f, filled = false),
+    );
 
     fun isOn(p: Preferences): Boolean = when (this) {
         Wheelchair -> p.wheelchair
