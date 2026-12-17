@@ -7,6 +7,17 @@ const write = inputs[0] === '--write';
 if (write) inputs.shift();
 if (!inputs.length) throw Error('Pass one or more profgen dumpProfile text files');
 
+// A single tap can be post-startup without ever becoming hot. Keep the measured
+// path from hit testing through the first card layout, with ART's actual flags.
+const placeTap = new Set([
+  'map/MapSurface;->selectFeature', 'map/MapSurface;->positionPopup',
+  'map/PinPlacement;->hit', 'map/PlaceMarkers;->hit', 'map/PlaceMarkers;->select',
+  'map/SearchPinsView;->hit', 'map/SearchPinsView;->select',
+  'community/PlaceStore;->cachedPlaceAt', 'community/PlaceStore;->find',
+  'community/PinCardKt;->pinCardNow', 'community/PinCardKt;->pinCardOf',
+  'community/PinCardKt;->placeCardFor',
+].map(method => 'Lapp/omniroute/santiago/' + method));
+
 const rules = new Map();
 for (const file of inputs) {
   for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
@@ -17,7 +28,8 @@ for (const file of inputs) {
     if (/\$\$|\$\d|\$lambda|\$inlined|\$sam\$|\$default|\$annotations|\$r8\$|access\$/.test(line)) continue;
     // Preserve class preloading, hot loops, screen entry points, and substantive startup
     // methods. Avoid compiling every incidental getter and setter called while browsing.
-    if (name && !flags.includes('H') && !signature.includes('Landroidx/compose/runtime/Composer;')) {
+    if (name && !flags.includes('H') && !signature.includes('Landroidx/compose/runtime/Composer;')
+        && !placeTap.has(owner + '->' + name)) {
       if (!flags.includes('S') || /^(?:get[A-Z]|set[A-Z]|is[A-Z]|has[A-Z]|component\d|copy$|equals$|hashCode$|toString$|<init>$)/.test(name)) continue;
     }
     const key = name ? owner + '->' + name + signature : owner;

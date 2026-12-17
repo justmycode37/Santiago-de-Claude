@@ -57,13 +57,14 @@ substantial changes to start-up, map handling or the journey screens.
    capture APK with `.\gradlew.bat -I tools/profile-capture.init.gradle :app:assembleRelease -PsantiagoLocalSigning=true -PsantiagoRevision=profile -PsantiagoAbi=x86_64`.
    Use this APK only on an isolated x86-64 test emulator. The init script keeps method
    names readable and disables shrinking for this invocation.
-2. Install it, open the map and let the app reach idle. Save a profile after launch, one
-   after moving around Bern and opening a place pin, and one after using search, the
-   journey list, directions and the station viewer. Use the same APK for all three.
+2. Install it, open the map and let the app reach idle. Save a profile after each stage
+   on the same APK. Start with launch, then move around Bern, open a toilet pin and
+   toggle the toilet layer. Search for toilets and open a result. Plan a journey,
+   inspect its directions and open the station viewer. Finally pan the 3D terrain map.
    The following PowerShell fragment saves one stage, using the selected test emulator.
 
 ```powershell
-$stage = 'startup' # then 'map', 'journey'
+$stage = 'startup' # then 'map', 'search', 'journey', 'relief'
 $package = 'app.omniroute.santiago'
 $apk = 'app/build/outputs/apk/release/app-release.apk'
 adb -e shell cmd package dump-profiles --dump-classes-and-methods $package
@@ -73,7 +74,7 @@ adb -e pull "/data/misc/profman/$package.prof" "build/$stage.prof"
   -p "build/$stage.prof" -o "build/$stage.txt"
 ```
 
-3. Run `node tools/baseline-profile.mjs --write build/startup.txt build/map.txt build/journey.txt`.
+3. Run `node tools/baseline-profile.mjs --write build/startup.txt build/map.txt build/search.txt build/journey.txt build/relief.txt`.
    The script selects measured Santiago classes and methods, merges flags and discards
    unstable generated names. Keep the raw profile dumps in the ignored build directory.
 4. Build the regular release with `Build-LocalApk.ps1`. Inspect `assets/dexopt/baseline.prof`
