@@ -230,14 +230,15 @@ internal fun DemoPage(session: IntroSession, dark: Boolean, reduced: Boolean, sh
                     HoldButton(fast, { fast = !fast }, Modifier.align(Alignment.CenterEnd))
                 }
             }
-            StatusCard(frame.card, dark, reduced, ride, Modifier.align(Alignment.TopCenter))
             val cover by animateFloatAsState(
                 targetValue = if (shown) 0f else 1f,
-                animationSpec = if (reduced) snap() else tween(800),
+                animationSpec = if (reduced) snap() else tween(700),
                 label = "cover",
             )
             if (cover > 0f) {
                 PlanCover(reduced, shape, Modifier.graphicsLayer { alpha = cover })
+            } else {
+                StatusCard(frame.card, dark, reduced, ride, Modifier.align(Alignment.TopCenter))
             }
         }
         Column(
