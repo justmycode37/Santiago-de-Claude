@@ -337,7 +337,10 @@ class MapChromeTest {
 
         // Exact 3 web tabs: Satellite, Maps, Settings
         ui.onNodeWithContentDescription("Satellite").assertIsDisplayed()
-        ui.onNodeWithContentDescription("Maps").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Maps").assertIsDisplayed().assert(hasClickAction())
+            .assert(SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button,
+            ))
         ui.onNodeWithContentDescription("Settings").assertIsDisplayed()
 
         // Tap Maps while on normal map opens Map layers popover

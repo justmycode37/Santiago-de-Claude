@@ -200,6 +200,9 @@ internal fun WebSettingsEntry(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val config = LocalConfiguration.current
+    val showValue = end == null && onClick != null && !value.isNullOrBlank()
+    val stackValue = showValue && (config.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.2f)
     val bg by animateColorAsState(
         targetValue = if (pressed && onClick != null) colors.settingsFill else Color.Transparent,
         animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
@@ -235,25 +238,22 @@ internal fun WebSettingsEntry(
                 lineHeight = 21.sp,
                 fontWeight = FontWeight.Normal,
                 color = colors.barText,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
+            if (stackValue) Muted(value.orEmpty(), Modifier.padding(top = 2.dp))
             if (detail.isNotBlank()) {
-                Muted(detail, Modifier.padding(top = 2.dp), lines = 3)
+                Muted(detail, Modifier.padding(top = 2.dp))
             }
         }
         if (end != null) {
             end()
         } else if (onClick != null) {
-            if (!value.isNullOrBlank()) {
+            if (showValue && !stackValue) {
                 Text(
-                    text = value,
+                    text = value.orEmpty(),
                     modifier = Modifier.widthIn(max = 150.dp),
                     style = MaterialTheme.typography.bodyLarge,
                     fontSize = 17.sp,
                     color = colors.barSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Icon(
@@ -313,11 +313,9 @@ internal fun WebSettingsToggle(
                 lineHeight = 21.sp,
                 fontWeight = FontWeight.Normal,
                 color = colors.barText,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
             if (detail.isNotBlank()) {
-                Muted(tr(detail), Modifier.padding(top = 2.dp), lines = 4)
+                Muted(tr(detail), Modifier.padding(top = 2.dp))
             }
         }
         SantiagoSwitch(
@@ -345,7 +343,7 @@ internal fun <T> WebSettingsChoiceRow(
 ) {
     val colors = santiagoColors
     val config = LocalConfiguration.current
-    val wrapOnOwnLine = config.fontScale >= 1.45f || config.screenWidthDp < 320
+    val wrapOnOwnLine = LocalDensity.current.fontScale > 1.2f || config.screenWidthDp < 360
     var expanded by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -381,8 +379,6 @@ internal fun <T> WebSettingsChoiceRow(
                 style = MaterialTheme.typography.bodyLarge,
                 fontSize = 17.sp,
                 color = colors.barText,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
             if (!wrapOnOwnLine) {
                 Box {
@@ -434,11 +430,10 @@ private fun ChoicePill(label: String) {
     ) {
         Text(
             text = label,
+            modifier = Modifier.weight(1f, fill = false),
             style = MaterialTheme.typography.bodyMedium,
             fontSize = 15.sp,
             color = colors.barText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         Icon(
             imageVector = Icons.Rounded.ExpandMore,

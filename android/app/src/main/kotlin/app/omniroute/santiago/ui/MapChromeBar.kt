@@ -702,7 +702,9 @@ private fun BarTabSlot(
         modifier = modifier
             .clip(RoundedCornerShape(30.dp))
             .semantics {
-                role = Role.Tab
+                // Pressing the active map or settings control still opens its
+                // layers or closes the page. Selected tabs lose TalkBack's click.
+                role = Role.Button
                 contentDescription = label
                 this.selected = selected
                 if (stateDesc != null) stateDescription = stateDesc

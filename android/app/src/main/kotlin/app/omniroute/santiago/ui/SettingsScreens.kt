@@ -187,17 +187,18 @@ internal fun SettingsScreen(model: Planner, modifier: Modifier = Modifier) {
     )
 
     val speedIndex = nearestPaceIndex(prefs.walkKmh)
+    val activeLang = currentTranslationSnapshot().language
     val enabledAddonsCount = settings.addons.count { it.value }
-    val addonsValue = if (enabledAddonsCount > 0) {
-        tr("{1} on").replace("{1}", enabledAddonsCount.toString())
-    } else {
-        tr("None")
+    val addonsValue = when {
+        enabledAddonsCount == 0 -> tr("None")
+        activeLang.startsWith("fr") -> if (enabledAddonsCount == 1) "1 activée" else "$enabledAddonsCount activées"
+        activeLang.startsWith("it") -> if (enabledAddonsCount == 1) "1 attiva" else "$enabledAddonsCount attive"
+        else -> tr("{1} on").replace("{1}", enabledAddonsCount.toString())
     }
 
     val homePlace = model.library.places.firstOrNull { it.role == "home" }
     val workPlace = model.library.places.firstOrNull { it.role == "work" }
     val favPlaces = model.library.places.filter { it.role == "fav" }
-    val activeLang = currentTranslationSnapshot().language
 
     val accessChoice = when {
         prefs.wheelchair -> "wheelchair"

@@ -2,6 +2,13 @@ package app.omniroute.santiago.ui
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.SnapSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.runtime.CompositionLocalProvider
@@ -94,6 +101,38 @@ class SantiagoStyleAndSettingsTest {
     fun tearDown() {
         if (::model.isInitialized) model.home()
         if (::host.isInitialized) host.pause().stop().destroy()
+    }
+
+    @Test
+    fun largeTextShowsFullSettingNamesValuesAndGestureInstructions() {
+        val title = "Experimental alternative settings"
+        val detail = "Drag across the bar to preview Satellite, Maps or Settings. Tap the pin to see layers, " +
+            "or hold it and slide up to choose one."
+        val language = "Français (Suisse)"
+        host.get().setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 1.6f)) {
+                SantiagoTheme("en", false) {
+                    Column(Modifier.width(320.dp)) {
+                        WebSettingsEntry("Active language", WebIcons.Language, value = language, onClick = {})
+                        WebSettingsToggle(title, true, WebIcons.Addons, detail = detail) {}
+                    }
+                }
+            }
+        }
+        for (value in listOf("Active language", language, title, detail)) {
+            val results = mutableListOf<TextLayoutResult>()
+            val node = ui.onNodeWithText(value, useUnmergedTree = true).assertIsDisplayed()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            val layout = results.single()
+            assertFalse(value, layout.didOverflowHeight)
+            assertEquals(value, value.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+            repeat(layout.lineCount) { line ->
+                assertFalse(value, layout.isLineEllipsized(line))
+                assertTrue("$value at $bounds (line $line)", layout.getLineRight(line) - layout.getLineLeft(line) <= bounds.width + 1)
+                assertTrue(value, layout.getLineBottom(line) <= bounds.height + 1)
+            }
+        }
     }
 
     @Test
