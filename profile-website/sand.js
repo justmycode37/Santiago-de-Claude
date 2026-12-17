@@ -1,184 +1,132 @@
 // Sand-grain WebGL pictures, scroll reveals, and landing hero animation for 2y3w.dev.
-const TAU = Math.PI * 2;
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const lerp = (a, b, k) => a + (b - a) * k;
-const prog = (a, b, t) => clamp((t - a) / (b - a), 0, 1);
-const smooth = (a, b, t, k = prog(a, b, t)) => k * k * (3 - 2 * k);
-const smoother = (a, b, t, k = prog(a, b, t)) => k * k * k * (k * (6 * k - 15) + 10);
-const inOutSine = (k) => (1 - Math.cos(Math.PI * k)) / 2;
-const outCubic = (k) => 1 - (1 - k) ** 3;
-const outExpo = (k) => (k >= 1 ? 1 : 1 - 2 ** (-10 * k));
+const TAU = Math.PI * 2, REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches, INK_RGB = [255, 246, 230], LIVE_MOST = 300;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, k) => a + (b - a) * k, prog = (a, b, t) => clamp((t - a) / (b - a), 0, 1);
+const smooth = (a, b, t, k = prog(a, b, t)) => k * k * (3 - 2 * k), smoother = (a, b, t, k = prog(a, b, t)) => k * k * k * (k * (6 * k - 15) + 10);
+const inOutSine = (k) => (1 - Math.cos(Math.PI * k)) / 2, outCubic = (k) => 1 - (1 - k) ** 3, outExpo = (k) => (k >= 1 ? 1 : 1 - 2 ** (-10 * k));
 const mkCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
-const getDpr = () => Math.min(devicePixelRatio || 1, 2);
-const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const lum3 = (r, g, b) => 0.3 * r + 0.59 * g + 0.11 * b;
-
+const ctx2d = (c) => c.getContext('2d', { willReadFrequently: true }), getDpr = () => Math.min(devicePixelRatio || 1, 2);
+const lum3 = (r, g, b) => 0.3 * r + 0.59 * g + 0.11 * b, $ = (id) => document.getElementById(id);
+const arr = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
+const onVisible = (el, cb, opts) => new IntersectionObserver(([e]) => cb(e.isIntersecting), opts).observe(el);
+const scanPx = (w, h, fn) => {
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) fn(x, y, y * w + x);
+};
+function warnTry(msg, fn) {
+  try {
+    fn();
+    return true;
+  } catch (err) {
+    console.warn(msg, err);
+    return false;
+  }
+}
+function observeOnce(sel, opts, fn) {
+  const io = new IntersectionObserver((es) => {
+    for (const e of es) if (e.isIntersecting) {
+      io.unobserve(e.target);
+      fn(e.target);
+    }
+  }, opts);
+  document.querySelectorAll(sel).forEach((el) => io.observe(el));
+}
+function trackGusts(target, boxEl, gusts, max) {
+  let last = null;
+  target.addEventListener('pointermove', (e) => {
+    const r = boxEl.getBoundingClientRect();
+    last = pushGust(gusts, last, e.clientX - r.left, e.clientY - r.top, performance.now() / 1000, max);
+  }, { passive: true });
+  return () => (last = null);
+}
 function stepGusts(gusts, now, max, cb) {
   for (let i = gusts.length - 1, k = 0; i >= 0; i--) {
     const g = gusts[i], age = now - g.t;
-    if (age > 3.2) {
-      gusts.splice(i, 1);
-      continue;
-    }
-    if (k >= max) continue;
-    const env = age < 0.16 ? smooth(0, 0.16, age) : Math.exp(-(age - 0.16) / 0.65);
-    const R = 20 + g.amp * 0.3;
-    cb(g, g.amp * env, R, k++);
+    if (age > 3.2) gusts.splice(i, 1);
+    else if (k < max) cb(g, g.amp * (age < 0.16 ? smooth(0, 0.16, age) : Math.exp(-(age - 0.16) / 0.65)), 20 + g.amp * 0.3, k++);
   }
 }
-
 function hash(n) {
   let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
-  x ^= x >>> 13;
-  x = Math.imul(x, 0xc2b2ae35);
-  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+  return (((x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35)) ^ (x >>> 16)) >>> 0) / 4294967296;
 }
-
 export function pushGust(gusts, last, x, y, now, max) {
   const next = { x, y, t: now };
   if (!last || now - last.t > 0.2 || now <= last.t) return next;
-  const dt = now - last.t;
-  const vx = (x - last.x) / dt, vy = (y - last.y) / dt, sp = Math.hypot(vx, vy);
-  const g = gusts[gusts.length - 1];
+  const dt = now - last.t, vx = (x - last.x) / dt, vy = (y - last.y) / dt, sp = Math.hypot(vx, vy), g = gusts[gusts.length - 1];
   if (sp < 140 || (g && now - g.t < 0.035 && Math.hypot(x - g.x, y - g.y) < 24)) return next;
   gusts.push({ x, y, dx: vx / sp, dy: vy / sp, amp: clamp(sp * 0.03, 6, 64), t: now });
   if (gusts.length > max) gusts.shift();
   return next;
 }
-
-const VERT = `
-attribute vec2 aPos;
-attribute vec3 aCol;
-attribute vec4 aSeed;
-attribute float aA;
-uniform vec2 uRes, uGf[4];
-uniform float uSide, uAsp, uTime, uGather, uDpr, uK, uSize, uLive;
-uniform vec4 uG[4];
-varying vec3 vC;
-varying float vA;
+const VERT = `attribute vec2 aPos; attribute vec3 aCol; attribute vec4 aSeed; attribute float aA;
+uniform vec2 uRes, uGf[4]; uniform float uSide, uAsp, uTime, uGather, uDpr, uK, uSize, uLive; uniform vec4 uG[4]; varying vec3 vC; varying float vA;
 void main() {
-  vec2 home = (uRes - vec2(uSide, uSide * uAsp)) * 0.5 + aPos * uSide;
-  vec2 p = home;
-  float a = aA, size = uSize;
+  vec2 home = (uRes - vec2(uSide, uSide * uAsp)) * 0.5 + aPos * uSide, p = home; float a = aA, size = uSize;
   if (aSeed.x > 3.5) size = uSize * uLive;
   else if (aSeed.x > 1.5) {
     float u = fract(uTime / (2.6 + 2.4 * aSeed.y) + aSeed.z);
-    p += vec2(0.92, -0.39) * pow(u, 1.4) * (10.0 + 50.0 * aSeed.w) * uK
-       + vec2(0.39, 0.92) * (aSeed.y - 0.5) * (2.0 + 20.0 * u) * uK;
-    a *= 0.7 * smoothstep(0.0, 0.06, u) * pow(1.0 - u, 1.6);
-    size = max(1.0, uSize * 0.8);
+    p += vec2(0.92, -0.39) * pow(u, 1.4) * (10.0 + 50.0 * aSeed.w) * uK + vec2(0.39, 0.92) * (aSeed.y - 0.5) * (2.0 + 20.0 * u) * uK;
+    a *= 0.7 * smoothstep(0.0, 0.06, u) * pow(1.0 - u, 1.6); size = max(1.0, uSize * 0.8);
   }
-  float g = smoothstep(aSeed.z * 0.55, aSeed.z * 0.55 + 0.45, uGather);
-  float ang = aSeed.w * 6.2832;
-  vec2 from = home + vec2(cos(ang), sin(ang)) * (30.0 + 160.0 * aSeed.y) * uK
-            + vec2(-0.92, 0.39) * 140.0 * uK * fract(aSeed.x);
-  p = mix(from, p, 1.0 - pow(1.0 - g, 3.0));
-  a *= g;
+  float g = smoothstep(aSeed.z * 0.55, aSeed.z * 0.55 + 0.45, uGather), ang = aSeed.w * 6.2832;
+  vec2 from = home + vec2(cos(ang), sin(ang)) * (30.0 + 160.0 * aSeed.y) * uK + vec2(-0.92, 0.39) * 140.0 * uK * fract(aSeed.x);
+  p = mix(from, p, 1.0 - pow(1.0 - g, 3.0)); a *= g;
   for (int i = 0; i < 4; i++) {
-    vec2 d = p - uG[i].xy;
-    float f = uGf[i].x * exp(-dot(d, d) * uGf[i].y) * (0.45 + 1.1 * aSeed.w);
+    vec2 d = p - uG[i].xy; float f = uGf[i].x * exp(-dot(d, d) * uGf[i].y) * (0.45 + 1.1 * aSeed.w);
     p += (uG[i].zw + vec2(-uG[i].w, uG[i].z) * (aSeed.w - 0.5) * 0.9) * f;
   }
-  vC = aCol;
-  vA = a;
-  gl_Position = a < 0.004
-    ? vec4(2.0, 2.0, 2.0, 1.0)
-    : vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, 0.0, 1.0);
-  gl_PointSize = max(1.0, size * uDpr);
+  vC = aCol; vA = a; gl_PointSize = max(1.0, size * uDpr);
+  gl_Position = a < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, 0.0, 1.0);
 }`;
-
-const FRAG = `
-precision mediump float;
-varying vec3 vC;
-varying float vA;
-void main() {
-  vec2 q = gl_PointCoord - 0.5;
-  float a = (1.0 - smoothstep(0.3, 1.0, dot(q, q) * 4.0)) * vA;
-  gl_FragColor = vec4(vC * a, a);
-}`;
-
-const INK_RGB = [255, 246, 230];
-const LIVE_MOST = 300;
+const FRAG = `precision mediump float; varying vec3 vC; varying float vA;
+void main() { vec2 q = gl_PointCoord - 0.5; float a = (1.0 - smoothstep(0.3, 1.0, dot(q, q) * 4.0)) * vA; gl_FragColor = vec4(vC * a, a); }`;
 
 function samplePic(img, cols, key, ink) {
-  const rows = Math.max(1, Math.round(cols * img.naturalHeight / img.naturalWidth)), N = cols * rows;
-  const ctx = mkCanvas(cols, rows).getContext('2d', { willReadFrequently: true });
+  const rows = Math.max(1, Math.round((cols * img.naturalHeight) / img.naturalWidth)), N = cols * rows, ctx = ctx2d(mkCanvas(cols, rows));
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, cols, rows);
-  const px = ctx.getImageData(0, 0, cols, rows).data;
-  const A = new Float32Array(N), C = new Uint8ClampedArray(N * 3);
+  const px = ctx.getImageData(0, 0, cols, rows).data, A = new Float32Array(N), C = new Uint8ClampedArray(N * 3);
   const lum = (o) => lum3(px[o], px[o + 1], px[o + 2]) / 255;
-  const setC = (i, r, g, b) => {
+  const set = (i, a, r, g, b) => {
+    A[i] = a;
     C[i * 3] = r;
     C[i * 3 + 1] = g;
     C[i * 3 + 2] = b;
   };
   if (key === 'photo') {
-    for (let i = 0; i < N; i++) {
-      const o = i * 4, x = i % cols, y = (i - x) / cols;
-      const e = Math.min(x, cols - 1 - x, y, rows - 1 - y) / (cols * 0.035);
-      A[i] = lum(o) < 0.035 || hash(i * 3 + 9) > e * e ? 0 : 1;
-      setC(i, px[o], px[o + 1], px[o + 2]);
-    }
+    scanPx(cols, rows, (x, y, i) => {
+      const o = i * 4, e = Math.min(x, cols - 1 - x, y, rows - 1 - y) / (cols * 0.035);
+      set(i, lum(o) < 0.035 || hash(i * 3 + 9) > e * e ? 0 : 1, px[o], px[o + 1], px[o + 2]);
+    });
   } else {
-    const go = (2 * cols + 2) * 4, g = [px[go], px[go + 1], px[go + 2]], gl = Math.max(0.01, lum(go));
-    const dark = (o) => Math.max(0, (gl - lum(o)) / gl);
+    const go = (2 * cols + 2) * 4, gl = Math.max(0.01, lum(go)), dark = (o) => Math.max(0, (gl - lum(o)) / gl);
     if (key === 'ink') {
-      for (let i = 0; i < N; i++) {
-        A[i] = Math.min(1, dark(i * 4) * 2.4);
-        setC(i, ink[0], ink[1], ink[2]);
-      }
+      for (let i = 0; i < N; i++) set(i, Math.min(1, dark(i * 4) * 2.4), ink[0], ink[1], ink[2]);
     } else {
-      const off = (o) => Math.abs(px[o] - g[0]) + Math.abs(px[o + 1] - g[1]) + Math.abs(px[o + 2] - g[2]);
-      const near = (o, p) => Math.abs(px[o] - px[p]) + Math.abs(px[o + 1] - px[p + 1]) + Math.abs(px[o + 2] - px[p + 2]);
-      const panel = new Uint8Array(N), sum = new Int32Array((cols + 1) * (rows + 1));
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-          const i = y * cols + x, o = i * 4;
-          const x0 = Math.max(0, x - 2), x1 = Math.min(cols - 1, x + 2);
-          const y0 = Math.max(0, y - 2), y1 = Math.min(rows - 1, y + 2);
-          const flat = near(o, (y * cols + x0) * 4) + near(o, (y * cols + x1) * 4)
-            + near(o, (y0 * cols + x) * 4) + near(o, (y1 * cols + x) * 4) < 26;
-          panel[i] = flat && off(o) > 14 && lum(o) > 0.5 ? 1 : 0;
-          sum[(y + 1) * (cols + 1) + x + 1] = panel[i] + sum[y * (cols + 1) + x + 1]
-            + sum[(y + 1) * (cols + 1) + x] - sum[y * (cols + 1) + x];
-        }
-      }
-      const R = Math.max(3, Math.round(cols * 0.013));
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-          const i = y * cols + x, o = i * 4;
-          const x0 = Math.max(0, x - R), x1 = Math.min(cols, x + R + 1);
-          const y0 = Math.max(0, y - R), y1 = Math.min(rows, y + R + 1);
-          const area = (x1 - x0) * (y1 - y0);
-          const on = (sum[y1 * (cols + 1) + x1] - sum[y0 * (cols + 1) + x1]
-            - sum[y1 * (cols + 1) + x0] + sum[y0 * (cols + 1) + x0]) / area;
-          const chroma = Math.max(px[o], px[o + 1], px[o + 2]) - Math.min(px[o], px[o + 1], px[o + 2]);
-          if (panel[i] || on > 0.42 || (chroma > 18 && off(o) > 14)) {
-            A[i] = 1;
-            setC(i, px[o], px[o + 1], px[o + 2]);
-          } else {
-            const d = dark(o);
-            A[i] = d < 0.07 ? 0 : Math.min(1, d * 1.3);
-            setC(i, INK_RGB[0], INK_RGB[1], INK_RGB[2]);
-          }
-        }
-      }
+      const diff = (a, b) => Math.abs(px[a] - px[b]) + Math.abs(px[a + 1] - px[b + 1]) + Math.abs(px[a + 2] - px[b + 2]);
+      const W = cols + 1, panel = new Uint8Array(N), sum = new Int32Array(W * (rows + 1)), R = Math.max(3, Math.round(cols * 0.013));
+      scanPx(cols, rows, (x, y, i) => {
+        const o = i * 4, x0 = Math.max(0, x - 2), x1 = Math.min(cols - 1, x + 2), y0 = Math.max(0, y - 2), y1 = Math.min(rows - 1, y + 2);
+        const flat = diff(o, (y * cols + x0) * 4) + diff(o, (y * cols + x1) * 4) + diff(o, (y0 * cols + x) * 4) + diff(o, (y1 * cols + x) * 4) < 26;
+        panel[i] = flat && diff(o, go) > 14 && lum(o) > 0.5 ? 1 : 0;
+        sum[(y + 1) * W + x + 1] = panel[i] + sum[y * W + x + 1] + sum[(y + 1) * W + x] - sum[y * W + x];
+      });
+      scanPx(cols, rows, (x, y, i) => {
+        const o = i * 4, x0 = Math.max(0, x - R), x1 = Math.min(cols, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(rows, y + R + 1);
+        const on = (sum[y1 * W + x1] - sum[y0 * W + x1] - sum[y1 * W + x0] + sum[y0 * W + x0]) / ((x1 - x0) * (y1 - y0));
+        const chroma = Math.max(px[o], px[o + 1], px[o + 2]) - Math.min(px[o], px[o + 1], px[o + 2]);
+        if (panel[i] || on > 0.42 || (chroma > 18 && diff(o, go) > 14)) set(i, 1, px[o], px[o + 1], px[o + 2]);
+        else set(i, dark(o) < 0.07 ? 0 : Math.min(1, dark(o) * 1.3), INK_RGB[0], INK_RGB[1], INK_RGB[2]);
+      });
     }
   }
   return { cols, rows, A, C };
 }
-
 function buildPic({ cols, rows, A, C }, live, ink) {
-  let most = 0, side = 0;
+  let most = 0, n = 0;
   for (let i = 0; i < A.length; i++) if (A[i] >= 0.04) most += 2;
-  if (live) {
-    side = Math.max(8, Math.min(LIVE_MOST, Math.round(2 * live.box[2] * cols)));
-    most += side * side;
-  }
-  const pos = new Float32Array(most * 2), col = new Float32Array(most * 3);
-  const seed = new Float32Array(most * 4), alpha = new Float32Array(most);
-  let n = 0;
+  const side = live ? Math.max(8, Math.min(LIVE_MOST, Math.round(2 * live.box[2] * cols))) : 0;
+  most += side * side;
+  const pos = new Float32Array(most * 2), col = new Float32Array(most * 3), seed = new Float32Array(most * 4), alpha = new Float32Array(most);
   const put = (gx, gy, r, g, b, a, kind) => {
     const k = (0.9 + 0.1 * hash(n * 7 + 5)) / 255;
     pos.set([gx, gy], n * 2);
@@ -186,103 +134,75 @@ function buildPic({ cols, rows, A, C }, live, ink) {
     seed.set([hash(n * 7 + 1) + kind, hash(n * 7 + 2), hash(n * 7 + 3), hash(n * 7 + 4)], n * 4);
     alpha[n++] = a;
   };
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      const i = y * cols + x;
-      if (A[i] < 0.04) continue;
-      const gx = (x + 0.5 + (hash(i * 3 + 1) - 0.5) * 0.5) / cols;
-      const gy = (y + 0.5 + (hash(i * 3 + 2) - 0.5) * 0.5) / cols;
-      put(gx, gy, C[i * 3], C[i * 3 + 1], C[i * 3 + 2], A[i], 0);
-      if (hash(i * 3 + 3) < 0.045) put(gx, gy, C[i * 3], C[i * 3 + 1], C[i * 3 + 2], A[i], 2);
-    }
-  }
+  scanPx(cols, rows, (x, y, i) => {
+    if (A[i] < 0.04) return;
+    const gx = (x + 0.5 + (hash(i * 3 + 1) - 0.5) * 0.5) / cols, gy = (y + 0.5 + (hash(i * 3 + 2) - 0.5) * 0.5) / cols;
+    put(gx, gy, C[i * 3], C[i * 3 + 1], C[i * 3 + 2], A[i], 0);
+    if (hash(i * 3 + 3) < 0.045) put(gx, gy, C[i * 3], C[i * 3 + 1], C[i * 3 + 2], A[i], 2);
+  });
   const fixed = n;
   if (live) {
     const [cx, cy, half] = live.box;
-    for (let y = 0; y < side; y++) {
-      for (let x = 0; x < side; x++) {
-        const i = y * side + x;
-        const gx = cx - half + (x + 0.5 + (hash(i * 3 + 7) - 0.5) * 0.6) / side * 2 * half;
-        const gy = cy - half + (y + 0.5 + (hash(i * 3 + 8) - 0.5) * 0.6) / side * 2 * half;
-        put(gx, gy, ink[0], ink[1], ink[2], 0, 4);
-      }
-    }
+    scanPx(side, side, (x, y, i) => put(cx - half + ((x + 0.5 + (hash(i * 3 + 7) - 0.5) * 0.6) / side) * 2 * half,
+      cy - half + ((y + 0.5 + (hash(i * 3 + 8) - 0.5) * 0.6) / side) * 2 * half, ink[0], ink[1], ink[2], 0, 4));
   }
   return {
-    n, fixed, side, coarse: live ? 2 * live.box[2] * cols / side : 1,
-    pos: pos.subarray(0, n * 2), col: col.subarray(0, n * 3),
-    seed: seed.subarray(0, n * 4), alpha: alpha.subarray(0, n),
+    n, fixed, side, coarse: live ? (2 * live.box[2] * cols) / side : 1,
+    pos: pos.subarray(0, n * 2), col: col.subarray(0, n * 3), seed: seed.subarray(0, n * 4), alpha: alpha.subarray(0, n),
   };
 }
-
 export function sandPicture(canvas, img, { key = 'photo', ink = INK_RGB, live = null, onShow = () => {} } = {}) {
   const gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true });
   if (!gl) return false;
-  const shown = canvas.clientWidth / 1.24 || 400, ratio = getDpr(), asp = img.naturalHeight / img.naturalWidth;
-  const cols = Math.round(Math.min(img.naturalWidth, 820, shown * Math.max(1, ratio * 0.8), Math.sqrt(300000 / asp)));
+  const shown = canvas.clientWidth / 1.24 || 400, asp = img.naturalHeight / img.naturalWidth;
+  const cols = Math.round(Math.min(img.naturalWidth, 820, shown * Math.max(1, getDpr() * 0.8), Math.sqrt(300000 / asp)));
   const data = buildPic(samplePic(img, cols, key, ink), live, ink);
-  const padCtx = live ? mkCanvas(data.side, data.side).getContext('2d', { willReadFrequently: true }) : null;
-  const liveA = live ? new Float32Array(data.n - data.fixed) : null;
-  const U = {};
+  const padCtx = live ? ctx2d(mkCanvas(data.side, data.side)) : null, liveA = live ? new Float32Array(data.n - data.fixed) : null, U = {};
   const setup = () => {
-    const compile = (type, src) => {
+    const prg = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]]) {
       const sh = gl.createShader(type);
       gl.shaderSource(sh, src);
       gl.compileShader(sh);
       if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
-      return sh;
-    };
-    const prg = gl.createProgram();
-    gl.attachShader(prg, compile(gl.VERTEX_SHADER, VERT));
-    gl.attachShader(prg, compile(gl.FRAGMENT_SHADER, FRAG));
+      gl.attachShader(prg, sh);
+    }
     gl.linkProgram(prg);
     if (!gl.getProgramParameter(prg, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prg));
     gl.useProgram(prg);
-    for (const [name, arr, size] of [['aPos', data.pos, 2], ['aCol', data.col, 3], ['aSeed', data.seed, 4], ['aA', data.alpha, 1]]) {
+    for (const [name, a, size] of [['aPos', data.pos, 2], ['aCol', data.col, 3], ['aSeed', data.seed, 4], ['aA', data.alpha, 1]]) {
       const loc = gl.getAttribLocation(prg, name);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, arr, name === 'aA' && live ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, a, name === 'aA' && live ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
     }
-    for (const name of ['uRes', 'uSide', 'uAsp', 'uTime', 'uGather', 'uDpr', 'uK', 'uSize', 'uLive', 'uG', 'uGf']) {
-      U[name] = gl.getUniformLocation(prg, name);
-    }
+    for (const name of 'uRes uSide uAsp uTime uGather uDpr uK uSize uLive uG uGf'.split(' ')) U[name] = gl.getUniformLocation(prg, name);
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0, 0, 0, 0);
   };
-  try {
-    setup();
-  } catch (err) {
-    console.warn('sand picture unavailable', err);
-    return false;
-  }
-
-  let w = 0, h = 0, dpr = 1, visible = false, seen = null, raf = 0, lost = false, last = null, tick = false;
+  if (!warnTry('sand picture unavailable', setup)) return false;
+  let w = 0, h = 0, dpr = 1, visible = false, seen = null, raf = 0, lost = false, tick = false;
   const gusts = [], G = new Float32Array(16), Gf = new Float32Array(8);
   const resize = () => {
-    w = canvas.clientWidth;
-    h = canvas.clientHeight;
-    dpr = getDpr();
-    canvas.width = Math.max(1, Math.round(w * dpr));
-    canvas.height = Math.max(1, Math.round(h * dpr));
+    [w, h, dpr, tick] = [canvas.clientWidth, canvas.clientHeight, getDpr(), false];
+    Object.assign(canvas, { width: Math.max(1, Math.round(w * dpr)), height: Math.max(1, Math.round(h * dpr)) });
     gl.viewport(0, 0, canvas.width, canvas.height);
-    tick = false;
   };
-  const kick = () => {
-    if (!raf && visible && !lost) raf = requestAnimationFrame(frame);
+  const kick = () => (!raf && visible && !lost ? (raf = requestAnimationFrame(frame)) : 0);
+  const wake = (fn) => {
+    fn();
+    kick();
   };
   const frame = (now) => {
     raf = 0;
     if (!w || !h || lost) return;
-    if (!REDUCED && !live && !gusts.length && seen !== null && now / 1000 - seen > 2.4 && (tick = !tick)) {
-      if (visible) raf = requestAnimationFrame(frame);
-      return;
-    }
+    if (!REDUCED && !live && !gusts.length && seen !== null && now / 1000 - seen > 2.4 && (tick = !tick))
+      return visible && (raf = requestAnimationFrame(frame));
     const t = now / 1000, side = w / 1.24;
-    if (seen === null) seen = t;
+    seen ??= t;
     G.fill(0);
     Gf.fill(0);
     stepGusts(gusts, t, 4, (g, f, R, k) => {
@@ -290,10 +210,8 @@ export function sandPicture(canvas, img, { key = 'photo', ink = INK_RGB, live = 
       Gf.set([f, 1 / (2 * R * R)], k * 2);
     });
     gl.uniform2f(U.uRes, w, h);
-    for (const [u, v] of [
-      [U.uSide, side], [U.uTime, REDUCED ? 0 : t], [U.uGather, REDUCED ? 1 : Math.min(1, (t - seen) / 2.2)],
-      [U.uDpr, dpr], [U.uAsp, asp], [U.uSize, side / cols * 2], [U.uLive, data.coarse], [U.uK, side / 420],
-    ]) gl.uniform1f(u, v);
+    for (const [u, v] of [[U.uSide, side], [U.uTime, REDUCED ? 0 : t], [U.uGather, REDUCED ? 1 : Math.min(1, (t - seen) / 2.2)],
+      [U.uDpr, dpr], [U.uAsp, asp], [U.uSize, (side / cols) * 2], [U.uLive, data.coarse], [U.uK, side / 420]]) gl.uniform1f(u, v);
     gl.uniform4fv(U.uG, G);
     gl.uniform2fv(U.uGf, Gf);
     if (live) {
@@ -309,106 +227,65 @@ export function sandPicture(canvas, img, { key = 'photo', ink = INK_RGB, live = 
   };
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    lost = true;
     cancelAnimationFrame(raf);
-    raf = 0;
+    [lost, raf] = [true, 0];
     onShow(false);
   });
-  canvas.addEventListener('webglcontextrestored', () => {
-    try {
-      setup();
-      lost = false;
-      resize();
-      kick();
-      onShow(true);
-    } catch (err) {
-      console.warn('sand picture not restored', err);
-    }
-  });
-  new ResizeObserver(() => {
-    resize();
-    kick();
-  }).observe(canvas);
-  new IntersectionObserver(([e]) => {
-    visible = e.isIntersecting;
-    kick();
-  }, { threshold: 0.15 }).observe(canvas);
+  canvas.addEventListener('webglcontextrestored', () => warnTry('sand picture not restored', () => {
+    setup();
+    lost = false;
+    wake(resize);
+    onShow(true);
+  }));
+  new ResizeObserver(() => wake(resize)).observe(canvas);
+  onVisible(canvas, (v) => wake(() => (visible = v)), { threshold: 0.15 });
   resize();
-  if (!REDUCED) {
-    (canvas.parentElement || canvas).addEventListener('pointermove', (e) => {
-      const r = canvas.getBoundingClientRect();
-      last = pushGust(gusts, last, e.clientX - r.left, e.clientY - r.top, performance.now() / 1000, 4);
-    }, { passive: true });
-  }
+  if (!REDUCED) trackGusts(canvas.parentElement || canvas, canvas, gusts, 4);
   return true;
 }
-
 if ('IntersectionObserver' in window && 'ResizeObserver' in window) {
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  async function orb(fig, ink) {
+  const orb = async (fig, ink) => {
     const { OrbField, ORB_BUILD_SECONDS } = await import('./vendor/cassie-orb.js?v=30');
-    const [cx, cy, r] = fig.dataset.orb.split(',').map(Number);
-    const field = new OrbField({ color: ink, accent: ink });
+    const [cx, cy, r] = fig.dataset.orb.split(',').map(Number), field = new OrbField({ color: ink, accent: ink });
     return {
       box: [cx, cy, r * 1.62],
-      draw(ctx, size, seconds, still) {
-        const body = size / 2 / 1.62;
-        if (still) return field.draw(ctx, size / 2, size / 2, body, 7.4);
-        const talk = Math.max(0, Math.sin(seconds * 0.55 - 1.2));
-        const energy = 0.5 * talk * talk * (0.75 + 0.25 * Math.sin(seconds * 7.3) * Math.sin(seconds * 3.1));
-        field.draw(ctx, size / 2, size / 2, body, 7.4 + seconds, seconds >= ORB_BUILD_SECONDS ? Infinity : seconds, energy);
+      draw(ctx, size, s, still) {
+        const c = size / 2, body = c / 1.62;
+        if (still) return field.draw(ctx, c, c, body, 7.4);
+        const talk = Math.max(0, Math.sin(s * 0.55 - 1.2));
+        const energy = 0.5 * talk * talk * (0.75 + 0.25 * Math.sin(s * 7.3) * Math.sin(s * 3.1));
+        field.draw(ctx, c, c, body, 7.4 + s, s >= ORB_BUILD_SECONDS ? Infinity : s, energy);
       },
     };
-  }
-  function mount(fig) {
-    const shown = fig.querySelector('img'), canvas = fig.querySelector('canvas');
-    const img = fig.dataset.src ? Object.assign(new Image(), { src: fig.dataset.src }) : shown;
-    const go = async () => {
-      try {
-        const ink = fig.dataset.ink, live = fig.dataset.orb ? await orb(fig, ink) : null;
-        const onShow = (on) => fig.classList.toggle('sand', on);
-        if (sandPicture(canvas, img, { key: fig.dataset.key, ink: ink ? rgb(ink) : undefined, live, onShow })) onShow(true);
-      } catch (err) {
-        console.warn('sand picture failed', err);
-      }
-    };
+  };
+  const mount = (fig) => {
+    const img = fig.dataset.src ? Object.assign(new Image(), { src: fig.dataset.src }) : fig.querySelector('img');
+    const go = () => (async () => {
+      const ink = fig.dataset.ink, live = fig.dataset.orb ? await orb(fig, ink) : null, onShow = (on) => fig.classList.toggle('sand', on);
+      if (sandPicture(fig.querySelector('canvas'), img, { key: fig.dataset.key, ink: ink ? rgb(ink) : undefined, live, onShow })) onShow(true);
+    })().catch((err) => console.warn('sand picture failed', err));
     if (img.complete && img.naturalWidth) go();
     else img.addEventListener('load', go, { once: true });
-  }
-  const near = new IntersectionObserver((es) => {
-    for (const e of es) {
-      if (!e.isIntersecting) continue;
-      near.unobserve(e.target);
-      mount(e.target);
-    }
-  }, { rootMargin: '50% 0px' });
-  for (const fig of document.querySelectorAll('.pic')) near.observe(fig);
-  const io = new IntersectionObserver((es) => {
-    for (const e of es) {
-      if (!e.isIntersecting) continue;
-      e.target.classList.add('in');
-      io.unobserve(e.target);
-    }
-  }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
-  for (const el of document.querySelectorAll('.reveal')) io.observe(el);
+  };
+  observeOnce('.pic', { rootMargin: '50% 0px' }, mount);
+  observeOnce('.reveal', { threshold: 0.12, rootMargin: '0px 0px -6% 0px' }, (el) => el.classList.add('in'));
   document.documentElement.classList.add('reveal-on');
 }
 
 // ---- Landing hero animation (lazy-loads Three.js only on pages with #stage) ----
-const stageEl = document.getElementById('stage');
+const stageEl = $('stage');
 if (stageEl) import('./vendor/three.module.min.js').then((THREE) => bootHero(THREE, stageEl));
-
 async function bootHero(THREE, stage) {
-  const HULL = [
+  const vec2s = (pts) => pts.map(([x, y]) => new THREE.Vector2(x, y));
+  const HULL = vec2s([
     [0.19, -0.96], [0.245, -0.88], [0.295, -0.72], [0.328, -0.45], [0.34, -0.05], [0.336, 0.34],
     [0.302, 0.68], [0.232, 0.99], [0.138, 1.26], [0.052, 1.46], [0.008, 1.555], [0.0005, 1.57],
-  ].map(([x, y]) => new THREE.Vector2(x, y));
+  ]);
   const hullR = (y) => {
     if (y <= HULL[0].y) return HULL[0].x;
-    for (let i = 0; i < HULL.length - 1; i++) {
-      const a = HULL[i], b = HULL[i + 1];
-      if (y >= a.y && y <= b.y) return lerp(a.x, b.x, (y - a.y) / (b.y - a.y || 1));
-    }
+    for (let i = 0; i < HULL.length - 1; i++)
+      if (y >= HULL[i].y && y <= HULL[i + 1].y) return lerp(HULL[i].x, HULL[i + 1].x, (y - HULL[i].y) / (HULL[i + 1].y - HULL[i].y || 1));
     return 0;
   };
   const arcLen = (xs, ys, out, n) => {
@@ -417,17 +294,15 @@ async function bootHero(THREE, stage) {
   };
   const fillTangents = (n, xs, ys, txs, tys) => {
     for (let i = 0; i < n; i++) {
-      const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
-      const dx = xs[b] - xs[a], dy = ys[b] - ys[a], l = Math.hypot(dx, dy) || 1;
-      txs[i] = dx / l;
-      tys[i] = dy / l;
+      const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = xs[b] - xs[a], dy = ys[b] - ys[a], l = Math.hypot(dx, dy) || 1;
+      [txs[i], tys[i]] = [dx / l, dy / l];
     }
   };
-  const bisectIdx = (arr, hi, v) => {
+  const bisectIdx = (a, hi, v) => {
     let lo = 0;
     while (hi - lo > 1) {
       const m = (lo + hi) >> 1;
-      if (arr[m] < v) lo = m;
+      if (a[m] < v) lo = m;
       else hi = m;
     }
     return lo;
@@ -435,50 +310,42 @@ async function bootHero(THREE, stage) {
   const bisect = (lo, hi, n, pred) => {
     for (let j = 0; j < n; j++) {
       const m = (lo + hi) / 2;
-      if (pred(m)) lo = m;
-      else hi = m;
+      [lo, hi] = pred(m) ? [m, hi] : [lo, m];
     }
     return [lo, hi];
   };
-  const packCloud = (keys) => {
-    const cols = Object.fromEntries(keys.map((k) => [k, []]));
-    return {
-      push: (...vals) => keys.forEach((k, i) => cols[k].push(vals[i])),
-      done: () => ({
-        n: cols[keys[0]].length,
-        ...Object.fromEntries(keys.map((k) => [k, Float32Array.from(cols[k])])),
-      }),
-    };
+  const packCloud = (keys, cols = keys.map(() => [])) => ({
+    push: (...v) => v.forEach((x, i) => cols[i].push(x)),
+    done: () => ({ n: cols[0].length, ...Object.fromEntries(keys.map((k, i) => [k, Float32Array.from(cols[i])])) }),
+  });
+  const stdMat = (p) => new THREE.MeshStandardMaterial(p), physMat = (p) => new THREE.MeshPhysicalMaterial(p);
+  const lathe = (pts, segs) => new THREE.LatheGeometry(pts, segs), torus = (r, t, rs, ts) => new THREE.TorusGeometry(r, t, rs, ts);
+  const addMesh = (parent, geom, mat, { pos, rot, scale, look } = {}) => {
+    const m = new THREE.Mesh(geom, mat);
+    if (pos) m.position.set(...pos);
+    if (rot) m.rotation.set(...rot);
+    if (scale) m.scale.set(...scale);
+    if (look) m.lookAt(0, 0, 0);
+    parent.add(m);
+    return m;
   };
   const createStudioEnv = (r) => {
     const pmrem = new THREE.PMREMGenerator(r), scene = new THREE.Scene();
     scene.background = new THREE.Color(0x000000);
     for (const [w, h, col, k, pos] of [
       [2.2, 9.5, 0xffffff, 2.8, [-6.2, 2.2, 4.4]], [1.5, 8.5, 0xdcecff, 2.4, [6.4, 2.6, 3.8]],
-      [5.5, 1.4, 0xfff3de, 1.6, [0.4, 7.2, 2.5]], [1.1, 5.5, 0xffd7a0, 1.15, [-4.5, -3.5, 5.2]],
-      [1.4, 6.0, 0xc8deff, 1.3, [4.8, -1.8, -5.0]],
-    ]) {
-      const mesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(w, h),
-        new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(k), side: THREE.DoubleSide }),
-      );
-      mesh.position.set(...pos);
-      mesh.lookAt(0, 0, 0);
-      scene.add(mesh);
-    }
+      [5.5, 1.4, 0xfff3de, 1.6, [0.4, 7.2, 2.5]], [1.1, 5.5, 0xffd7a0, 1.15, [-4.5, -3.5, 5.2]], [1.4, 6.0, 0xc8deff, 1.3, [4.8, -1.8, -5.0]],
+    ]) addMesh(scene, new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({
+      color: new THREE.Color(col).multiplyScalar(k), side: THREE.DoubleSide,
+    }), { pos, look: 1 });
     const rt = pmrem.fromScene(scene, 0.035);
     pmrem.dispose();
-    scene.traverse((o) => {
-      if (!o.isMesh) return;
-      o.geometry.dispose();
-      o.material.dispose();
-    });
+    scene.traverse((o) => o.isMesh && [o.geometry, o.material].forEach((x) => x.dispose()));
     return rt;
   };
   const createRocketMesh = () => {
-    const group = new THREE.Group(), S = 1024;
-    const [aC, rC, mC] = [0, 1, 2].map(() => mkCanvas(S, S));
-    const ctxs = [aC, rC, mC].map((c) => c.getContext('2d'));
+    const group = new THREE.Group(), S = 1024, [aC, rC, mC] = arr(3, () => mkCanvas(S, S)), ctxs = [aC, rC, mC].map((c) => c.getContext('2d'));
+    const tex = (c) => new THREE.CanvasTexture(c);
     const grad = (y0, y1, stops) => {
       const g = ctxs[0].createLinearGradient(0, y0, 0, y1);
       stops.forEach(([k, c]) => g.addColorStop(k, c));
@@ -488,128 +355,82 @@ async function bootHero(THREE, stage) {
       [0, S, '#eaedf2', '#5a5a5a', '#242424'],
       [0, S * 0.1, grad(0, S * 0.1, [[0, '#dde3ec'], [0.65, '#9ea8b8'], [1, '#303642']]), '#383838', '#e5e5e5'],
       [S * 0.1, S * 0.12, grad(S * 0.1, S * 0.22, [[0, '#2a303c'], [0.5, '#1f242e'], [1, '#2d3440']]), '#484848', '#c8c8c8'],
-      [S * 0.22, S * 0.014, '#cfd7e2', '#2d2d2d', '#e8e8e8'],
-      [S * 0.55, S * 0.055, '#292f3a', '#444444', '#d4d4d4'],
+      [S * 0.22, S * 0.014, '#cfd7e2', '#2d2d2d', '#e8e8e8'], [S * 0.55, S * 0.055, '#292f3a', '#444444', '#d4d4d4'],
       [S * 0.82, S * 0.18, grad(S * 0.82, S, [[0, '#323845'], [0.5, '#20252f'], [1, '#161920']]), '#464646', '#d8d8d8'],
+    ]) ctxs.forEach((c, idx) => {
+      c.fillStyle = fills[idx];
+      c.fillRect(0, y, S, h);
+    });
+    for (const [style, lw, segs] of [
+      ['rgba(20, 26, 36, 0.22)', 2, [0.33, 0.44, 0.71, 0.82].map((f) => [0, S * f, S, S * f])],
+      ['rgba(20, 26, 36, 0.12)', 1.5, arr(8, (i) => [(i / 8) * S, S * 0.235, (i / 8) * S, S * 0.82])],
     ]) {
-      ctxs.forEach((c, idx) => {
-        c.fillStyle = fills[idx];
-        c.fillRect(0, y, S, h);
-      });
-    }
-    const lines = (style, lw, segs) => {
-      ctxs[0].strokeStyle = style;
-      ctxs[0].lineWidth = lw;
+      Object.assign(ctxs[0], { strokeStyle: style, lineWidth: lw });
       ctxs[0].beginPath();
       for (const [x0, y0, x1, y1] of segs) {
         ctxs[0].moveTo(x0, y0);
         ctxs[0].lineTo(x1, y1);
       }
       ctxs[0].stroke();
-    };
-    lines('rgba(20, 26, 36, 0.22)', 2, [0.33, 0.44, 0.71, 0.82].map((f) => [0, S * f, S, S * f]));
-    lines('rgba(20, 26, 36, 0.12)', 1.5, Array.from({ length: 8 }, (_, i) => [(i / 8) * S, S * 0.235, (i / 8) * S, S * 0.82]));
-    const map = new THREE.CanvasTexture(aC);
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = 4;
-    group.add(new THREE.Mesh(new THREE.LatheGeometry(new THREE.SplineCurve(HULL).getPoints(72), 96), new THREE.MeshPhysicalMaterial({
-      map, roughnessMap: new THREE.CanvasTexture(rC), metalnessMap: new THREE.CanvasTexture(mC),
-      metalness: 0.92, roughness: 0.82, clearcoat: 0.42, clearcoatRoughness: 0.24, specularIntensity: 1, envMapIntensity: 1.75,
-    })));
-    const vp = new THREE.Group();
+    }
+    const map = Object.assign(tex(aC), { colorSpace: THREE.SRGBColorSpace, anisotropy: 4 }), vp = new THREE.Group();
+    addMesh(group, lathe(new THREE.SplineCurve(HULL).getPoints(72), 96), physMat({
+      map, roughnessMap: tex(rC), metalnessMap: tex(mC), metalness: 0.92, roughness: 0.82,
+      clearcoat: 0.42, clearcoatRoughness: 0.24, specularIntensity: 1, envMapIntensity: 1.75,
+    }));
     vp.position.set(0, 0.46, 0.315);
     vp.rotation.x = -0.08;
-    vp.add(new THREE.Mesh(
-      new THREE.TorusGeometry(0.105, 0.021, 20, 48),
-      new THREE.MeshStandardMaterial({ color: 0xcbd3df, metalness: 0.96, roughness: 0.18, envMapIntensity: 2 }),
-    ));
-    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.102, 32, 16, 0, TAU, 0, Math.PI * 0.48), new THREE.MeshPhysicalMaterial({
+    addMesh(vp, torus(0.105, 0.021, 20, 48), stdMat({ color: 0xcbd3df, metalness: 0.96, roughness: 0.18, envMapIntensity: 2 }));
+    addMesh(vp, new THREE.SphereGeometry(0.102, 32, 16, 0, TAU, 0, Math.PI * 0.48), physMat({
       color: 0x0c1b2e, emissive: 0x163252, emissiveIntensity: 0.45, metalness: 0.1, roughness: 0.04,
       clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 1, envMapIntensity: 2.4,
-    }));
-    lens.rotation.x = Math.PI / 2;
-    lens.scale.set(1, 1, 0.36);
-    lens.position.z = -0.008;
-    vp.add(lens);
+    }), { rot: [Math.PI / 2, 0, 0], scale: [1, 1, 0.36], pos: [0, 0, -0.008] });
     group.add(vp);
-    const finShape = new THREE.Shape();
-    finShape.moveTo(0.24, -0.18);
-    finShape.bezierCurveTo(0.46, -0.44, 0.65, -0.76, 0.7, -1.1);
-    finShape.lineTo(0.57, -1.15);
-    finShape.bezierCurveTo(0.44, -0.96, 0.32, -0.88, 0.21, -0.9);
-    finShape.closePath();
+    const finShape = new THREE.Shape().moveTo(0.24, -0.18).bezierCurveTo(0.46, -0.44, 0.65, -0.76, 0.7, -1.1)
+      .lineTo(0.57, -1.15).bezierCurveTo(0.44, -0.96, 0.32, -0.88, 0.21, -0.9).closePath();
     const finGeom = new THREE.ExtrudeGeometry(finShape, {
       depth: 0.028, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 4, curveSegments: 24,
-    });
-    finGeom.translate(0, 0, -0.014);
-    const finMat = new THREE.MeshStandardMaterial({ color: 0x272d38, metalness: 0.88, roughness: 0.26, envMapIntensity: 1.85 });
-    for (const a of [Math.PI / 2, Math.PI / 2 + TAU / 3, Math.PI / 2 - TAU / 3]) {
-      const fin = new THREE.Mesh(finGeom, finMat);
-      fin.rotation.y = a;
-      group.add(fin);
-    }
-    const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x2d313a, metalness: 0.94, roughness: 0.3, envMapIntensity: 1.7 });
+    }).translate(0, 0, -0.014);
+    const finMat = stdMat({ color: 0x272d38, metalness: 0.88, roughness: 0.26, envMapIntensity: 1.85 });
+    for (const a of [0, TAU / 3, -TAU / 3]) addMesh(group, finGeom, finMat, { rot: [0, Math.PI / 2 + a, 0] });
+    const nozzleMat = stdMat({ color: 0x2d313a, metalness: 0.94, roughness: 0.3, envMapIntensity: 1.7 });
     const nPts = [[0.095, -1], [0.145, -1.12], [0.202, -1.3], [0.222, -1.3], [0.205, -1.24], [0.155, -1.1], [0.115, -1.01], [0.145, -0.94]];
-    group.add(new THREE.Mesh(new THREE.LatheGeometry(nPts.map(([x, y]) => new THREE.Vector2(x, y)), 64), nozzleMat));
-    for (const [ry, rr] of [[-1.08, 0.146], [-1.16, 0.181], [-1.24, 0.208]]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.0075, 10, 48), nozzleMat);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = ry;
-      group.add(ring);
-    }
+    addMesh(group, lathe(vec2s(nPts), 64), nozzleMat);
+    for (const [ry, rr] of [[-1.08, 0.146], [-1.16, 0.181], [-1.24, 0.208]])
+      addMesh(group, torus(rr, 0.0075, 10, 48), nozzleMat, { rot: [Math.PI / 2, 0, 0], pos: [0, ry, 0] });
     return group;
   };
-
   const T = { bulbIn: 0.1, bulbOn: 0.8, streamStart: 0.95, rocketGo: 0.9, threadEnd: 6.6, land: 7.0, done: 8.0 };
-  const ROCKET_GO = T.rocketGo, SCALABLE = 4, ROCKET_UNITS = 2.95, WIND = { x: 0.92, y: -0.39 };
-  const INK = [1, 0.95, 0.86], SUN = [1, 0.83, 0.29], TANG = [1, 0.45, 0.25], MAXP = 260000;
-  const headline = document.getElementById('headline'), words = [...headline.querySelectorAll('.w')];
-  const growLetters = [...words[SCALABLE].querySelectorAll('b')], glCanvas = document.getElementById('gl');
-  const hudCanvas = document.getElementById('hud'), hctx = hudCanvas.getContext('2d');
-  const hudEls = [...document.querySelectorAll('.hud')], cue = document.getElementById('cue');
+  const ROCKET_GO = T.rocketGo, SCALABLE = 4, ROCKET_UNITS = 2.95, WIND = { x: 0.92, y: -0.39 }, MAXP = 260000, PACE_DT = 1 / 120;
+  const INK = [1, 0.95, 0.86], WHITE = [1, 0.97, 0.9], SUN = [1, 0.83, 0.29], TANG = [1, 0.45, 0.25];
+  const headline = $('headline'), words = [...headline.querySelectorAll('.w')], growLetters = [...words[SCALABLE].querySelectorAll('b')];
+  const glCanvas = $('gl'), hudCanvas = $('hud'), hctx = hudCanvas.getContext('2d'), hudEls = [...document.querySelectorAll('.hud')], cue = $('cue');
   document.documentElement.classList.add('js');
   for (const el of words) el.insertAdjacentHTML('beforeend', '<i class="bl" aria-hidden="true"></i>');
-
   const qT = parseFloat(new URLSearchParams(location.search).get('t')), FIXED_T = Number.isFinite(qT) ? qT : null;
   const PP = new Float32Array(MAXP * 3), PC = new Float32Array(MAXP * 3), PS = new Float32Array(MAXP);
   let STILL = false, np = 0, renderer = null, pscene, pcam, pgeom, pmat;
-  try {
+  if (!warnTry('WebGL unavailable: words only', () => {
     renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: false, powerPreference: 'high-performance' });
     renderer.setClearColor(0x000000, 0);
-    pscene = new THREE.Scene();
-    pcam = new THREE.OrthographicCamera(0, 1, 0, 1, -1, 1);
-    pgeom = new THREE.BufferGeometry();
-    const attr = (a, n) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
-    pgeom.setAttribute('position', attr(PP, 3));
-    pgeom.setAttribute('pcolor', attr(PC, 3));
-    pgeom.setAttribute('psize', attr(PS, 1));
+    [pscene, pcam, pgeom] = [new THREE.Scene(), new THREE.OrthographicCamera(0, 1, 0, 1, -1, 1), new THREE.BufferGeometry()];
+    for (const [name, a, n] of [['position', PP, 3], ['pcolor', PC, 3], ['psize', PS, 1]])
+      pgeom.setAttribute(name, new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage));
     pmat = new THREE.ShaderMaterial({
       uniforms: { uDpr: { value: 1 } },
-      vertexShader: [
-        'attribute vec3 pcolor; attribute float psize; uniform float uDpr; varying vec3 vC;',
-        'void main(){ vC=pcolor; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_PointSize=psize*uDpr; }',
-      ].join('\n'),
-      fragmentShader: [
-        'varying vec3 vC;',
-        'void main(){ vec2 q=gl_PointCoord-0.5; float a=clamp(1.0-dot(q,q)*4.0,0.0,1.0); a*=a; gl_FragColor=vec4(vC*a,a); }',
-      ].join('\n'),
+      vertexShader: 'attribute vec3 pcolor; attribute float psize; uniform float uDpr; varying vec3 vC;\n'
+        + 'void main(){ vC=pcolor; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_PointSize=psize*uDpr; }',
+      fragmentShader: 'varying vec3 vC;\n'
+        + 'void main(){ vec2 q=gl_PointCoord-0.5; float a=clamp(1.0-dot(q,q)*4.0,0.0,1.0); a*=a; gl_FragColor=vec4(vC*a,a); }',
       transparent: true, depthTest: false, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     });
-    const cloud = new THREE.Points(pgeom, pmat);
-    cloud.frustumCulled = false;
-    pscene.add(cloud);
-  } catch (err) {
-    console.warn('WebGL unavailable: words only', err);
-    renderer = null;
-  }
-
-  const gusts = [], G = [];
-  let mouseLast = null, BP = null, RP = null, WS = [], W = 0, H = 0, DPR = 1, L = null;
-  const CAP = 12000, TAGS = { 2: '02  IDEA', 4: '03  SCALE', 6: '04  SHIP' };
-  const [QX, QY, QTX, QTY, TP, PIN, TX, TY, AR, X, Y, AL] = Array.from({ length: 12 }, () => new Float32Array(CAP));
-  const [QS, QR, S, D] = Array.from({ length: 4 }, () => new Float64Array(CAP));
-  let N = 0, M = 0;
+    pscene.add(Object.assign(new THREE.Points(pgeom, pmat), { frustumCulled: false }));
+  })) renderer = null;
+  const gusts = [], G = [], CAP = 12000, TAGS = { 2: '02  IDEA', 4: '03  SCALE', 6: '04  SHIP' };
+  const BULB_KEYS = [[0, 0], [0.06, 0.45], [0.12, 0.1], [0.24, 0.7], [0.32, 0.3], [0.6, 1]];
+  let BP = null, RP = null, WS = [], W = 0, H = 0, DPR = 1, L = null, N = 0, M = 0;
+  const [QX, QY, QTX, QTY, TP, PIN, TX, TY, AR, X, Y, AL] = arr(12, () => new Float32Array(CAP)), [QS, QR, S, D] = arr(4, () => new Float64Array(CAP));
   const tmp = { x: 0, y: 0 }, SP = {}, head = { x: 0, y: 0 }, GP = { x: 0, y: 0 };
 
   function emit(x, y, r, g, b, size, h) {
@@ -626,148 +447,103 @@ async function bootHero(THREE, stage) {
     const o = np * 3;
     PP[o] = x;
     PP[o + 1] = y;
-    PP[o + 2] = 0;
     PC[o] = r;
     PC[o + 1] = g;
     PC[o + 2] = b;
     PS[np++] = size;
   }
-
+  const emitCol = (x, y, c, a, size, h) => emit(x, y, c[0] * a, c[1] * a, c[2] * a, size, h);
   function sampleBulb(img) {
-    const w = 290, h = 396, x = mkCanvas(w, h).getContext('2d', { willReadFrequently: true });
+    const w = 290, h = 396, x = ctx2d(mkCanvas(w, h));
     x.drawImage(img, 0, 0, w, h);
     const d = x.getImageData(0, 0, w, h).data, out = packCloud(['x', 'y', 'r', 'g', 'b', 'l', 'h']);
-    for (let j = 0, n = 0; j < h; j++) {
-      for (let i = 0; i < w; i++) {
-        const o = (j * w + i) * 4;
-        const r = d[o] / 255, g = d[o + 1] / 255, b = d[o + 2] / 255, l = lum3(r, g, b);
-        if (l < 0.045) continue;
-        for (let k = Math.min(1.6, l * 1.5); k > 0; k -= 1, n++) {
-          if (hash(n * 7 + 11) < k) {
-            const m = Math.max(r, g, b) || 1;
-            out.push(i + hash(n * 7 + 12), j + hash(n * 7 + 13), r / m, g / m, b / m, l, hash(n * 7 + 14));
-          }
-        }
+    let n = 0;
+    scanPx(w, h, (i, j, idx) => {
+      const o = idx * 4, r = d[o] / 255, g = d[o + 1] / 255, b = d[o + 2] / 255, l = lum3(r, g, b);
+      if (l < 0.045) return;
+      for (let k = Math.min(1.6, l * 1.5); k > 0; k -= 1, n++) if (hash(n * 7 + 11) < k) {
+        const m = Math.max(r, g, b) || 1;
+        out.push(i + hash(n * 7 + 12), j + hash(n * 7 + 13), r / m, g / m, b / m, l, hash(n * 7 + 14));
       }
-    }
+    });
     BP = out.done();
   }
-
   function sampleRocket() {
     if (!renderer) return;
-    const ppu = 110, x0 = -1.1, x1 = 1.1, y0 = -1.5, y1 = 1.85;
-    const RW = Math.round((x1 - x0) * ppu), RH = Math.round((y1 - y0) * ppu);
+    const ppu = 110, x0 = -1.1, x1 = 1.1, y0 = -1.5, y1 = 1.85, RW = Math.round((x1 - x0) * ppu), RH = Math.round((y1 - y0) * ppu);
     const scene = new THREE.Scene(), envRT = createStudioEnv(renderer), rocket = createRocketMesh();
     scene.environment = envRT.texture;
     rocket.rotation.set(0.08, -0.5, 0);
     scene.add(rocket);
-    const cam = new THREE.OrthographicCamera(x0, x1, y1, y0, 0.1, 100), rt = new THREE.WebGLRenderTarget(RW, RH);
-    const buf = new Uint8Array(RW * RH * 4);
+    const cam = new THREE.OrthographicCamera(x0, x1, y1, y0, 0.1, 100), rt = new THREE.WebGLRenderTarget(RW, RH), buf = new Uint8Array(RW * RH * 4);
     cam.position.set(0, 0, 20);
     renderer.setRenderTarget(rt);
     renderer.clear();
     renderer.render(scene, cam);
     renderer.readRenderTargetPixels(rt, 0, 0, RW, RH, buf);
     renderer.setRenderTarget(null);
-    rt.dispose();
-    envRT.dispose();
+    for (const x of [rt, envRT]) x.dispose();
     rocket.traverse((o) => {
       o.geometry?.dispose();
       for (const m of [].concat(o.material || [])) {
-        for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
+        Object.values(m).forEach((v) => v?.isTexture && v.dispose());
         m.dispose();
       }
     });
     const out = packCloud(['x', 'y', 'r', 'g', 'b', 'h']);
-    for (let j = 0, n = 0; j < RH; j++) {
-      for (let i = 0; i < RW; i++, n++) {
-        const o = (j * RW + i) * 4, a = buf[o + 3] / 255;
-        if (a < 0.3) continue;
-        const r = (buf[o] / 255) ** 0.45, g = (buf[o + 1] / 255) ** 0.45, b = (buf[o + 2] / 255) ** 0.45, l = lum3(r, g, b);
-        if (hash(n * 5 + 3) < a * (0.32 + 0.68 * l) * 0.95) {
-          const v = 0.16 + 0.84 * l, m = Math.max(r, g, b) || 1;
-          out.push(x0 + (i + hash(n * 5 + 4)) / ppu, y0 + (j + hash(n * 5 + 5)) / ppu, (r / m) * v, (g / m) * v, (b / m) * v, hash(n * 5 + 6));
-        }
+    scanPx(RW, RH, (i, j, n) => {
+      const o = n * 4, a = buf[o + 3] / 255;
+      if (a < 0.3) return;
+      const r = (buf[o] / 255) ** 0.45, g = (buf[o + 1] / 255) ** 0.45, b = (buf[o + 2] / 255) ** 0.45, l = lum3(r, g, b);
+      if (hash(n * 5 + 3) < a * (0.32 + 0.68 * l) * 0.95) {
+        const v = 0.16 + 0.84 * l, m = Math.max(r, g, b) || 1;
+        out.push(x0 + (i + hash(n * 5 + 4)) / ppu, y0 + (j + hash(n * 5 + 5)) / ppu, (r / m) * v, (g / m) * v, (b / m) * v, hash(n * 5 + 6));
       }
-    }
+    });
     RP = out.done();
   }
-
   function sampleWords() {
-    const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+    const c = document.createElement('canvas'), x = ctx2d(c), fontOf = (s) => `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
     WS = L.wd.map((d, wi) => {
       const el = words[wi], cs = getComputedStyle(el), pad = Math.ceil(d.fs * 0.3);
-      const cw = Math.ceil(d.w + pad * 2), ch = Math.ceil(d.h + pad * 2);
-      c.width = cw;
-      c.height = ch;
-      x.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-      const ls = cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing) || 0;
-      x.fillStyle = '#fff';
-      x.textBaseline = 'alphabetic';
+      const cw = Math.ceil(d.w + pad * 2), ch = Math.ceil(d.h + pad * 2), ls = cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing) || 0;
+      Object.assign(c, { width: cw, height: ch });
+      Object.assign(x, { font: fontOf(cs), fillStyle: '#fff', textBaseline: 'alphabetic' });
       const text = el.textContent.trim(), by = d.bl - d.y0 + pad, letters = el.querySelectorAll('b');
-      if (letters.length) {
-        for (const b of letters) {
-          const bs = getComputedStyle(b);
-          x.font = `${bs.fontStyle} ${bs.fontWeight} ${bs.fontSize} ${bs.fontFamily}`;
-          x.fillText(b.textContent, b.getBoundingClientRect().left - d.x0 + pad, by);
-        }
+      if (letters.length) for (const b of letters) {
+        x.font = fontOf(getComputedStyle(b));
+        x.fillText(b.textContent, b.getBoundingClientRect().left - d.x0 + pad, by);
       } else if ('letterSpacing' in x) {
         x.letterSpacing = `${ls}px`;
         x.fillText(text, pad, by);
-      } else {
-        for (let i = 0; i < text.length; i++) x.fillText(text[i], pad + x.measureText(text.slice(0, i)).width + i * ls, by);
-      }
-      const data = x.getImageData(0, 0, cw, ch).data, out = packCloud(['x', 'y', 'h']);
-      const dens = clamp(1.25 - d.fs / 160, 0.45, 1);
-      for (let j = 0, n = wi * 1000003; j < ch; j++) {
-        for (let i = 0; i < cw; i++) {
-          const a = data[(j * cw + i) * 4 + 3] / 255;
-          n++;
-          if (a >= 0.3 && hash(n * 3 + 1) <= a * dens) {
-            out.push(d.x0 - pad + i + hash(n * 3 + 2), d.y0 - pad + j + hash(n * 3 + 3), hash(n * 3 + 4));
-          }
-        }
-      }
+      } else for (let i = 0; i < text.length; i++) x.fillText(text[i], pad + x.measureText(text.slice(0, i)).width + i * ls, by);
+      const data = x.getImageData(0, 0, cw, ch).data, out = packCloud(['x', 'y', 'h']), dens = clamp(1.25 - d.fs / 160, 0.45, 1), base = wi * 1000003 + 1;
+      scanPx(cw, ch, (i, j, idx) => {
+        const a = data[idx * 4 + 3] / 255, n = base + idx;
+        if (a >= 0.3 && hash(n * 3 + 1) <= a * dens) out.push(d.x0 - pad + i + hash(n * 3 + 2), d.y0 - pad + j + hash(n * 3 + 3), hash(n * 3 + 4));
+      });
       return out.done();
     });
   }
-
-  const bulbPt = (lx, ly) => {
-    const b = L.bulb, dx = (lx - 145) * b.s, dy = (ly - 198) * b.s, c = Math.cos(b.rot), s = Math.sin(b.rot);
-    return { x: b.x + dx * c - dy * s, y: b.y + dx * s + dy * c };
-  };
-  const rocketPt = (r, lx, ly) => {
-    const dx = lx * L.U, dy = -ly * L.U, c = Math.cos(r.rot), s = Math.sin(r.rot);
-    return { x: r.x + dx * c - dy * s, y: r.y + dx * s + dy * c };
-  };
-  const bezier = (P, k) => {
-    const u = 1 - k;
-    return {
-      x: u ** 3 * P[0].x + 3 * u * u * k * P[1].x + 3 * u * k * k * P[2].x + k ** 3 * P[3].x,
-      y: u ** 3 * P[0].y + 3 * u * u * k * P[1].y + 3 * u * k * k * P[2].y + k ** 3 * P[3].y,
-    };
-  };
-  const cruise = (k, a = 0.15, d = 0.25) => {
-    if (k <= 0) return 0;
-    if (k >= 1) return 1;
-    const v = 1 / (1 - a / 2 - d / 2);
-    return k < a ? (v * k * k) / (2 * a) : k <= 1 - d ? v * (k - a / 2) : 1 - (v * (1 - k) ** 2) / (2 * d);
-  };
+  const rotPt = (ox, oy, dx, dy, rot, c = Math.cos(rot), s = Math.sin(rot)) => ({ x: ox + dx * c - dy * s, y: oy + dx * s + dy * c });
+  const bulbPt = (lx, ly) => rotPt(L.bulb.x, L.bulb.y, (lx - 145) * L.bulb.s, (ly - 198) * L.bulb.s, L.bulb.rot);
+  const rocketPt = (r, lx, ly) => rotPt(r.x, r.y, lx * L.U, -ly * L.U, r.rot);
+  const bezier = (P, k, u = 1 - k) => ({
+    x: u ** 3 * P[0].x + 3 * u * u * k * P[1].x + 3 * u * k * k * P[2].x + k ** 3 * P[3].x,
+    y: u ** 3 * P[0].y + 3 * u * u * k * P[1].y + 3 * u * k * k * P[2].y + k ** 3 * P[3].y,
+  });
+  const cruise = (k, a = 0.15, d = 0.25, v = 1 / (1 - a / 2 - d / 2)) =>
+    (k <= 0 ? 0 : k >= 1 ? 1 : k < a ? (v * k * k) / (2 * a) : k <= 1 - d ? v * (k - a / 2) : 1 - (v * (1 - k) ** 2) / (2 * d));
   const makePoly = (pts) => {
-    const n = pts.length;
-    const P = { n, x: new Float64Array(n), y: new Float64Array(n), s: new Float64Array(n), tx: new Float64Array(n), ty: new Float64Array(n) };
-    for (let i = 0; i < n; i++) {
-      P.x[i] = pts[i].x;
-      P.y[i] = pts[i].y;
-    }
-    arcLen(P.x, P.y, P.s, n);
-    fillTangents(n, P.x, P.y, P.tx, P.ty);
-    return P;
+    const n = pts.length, [x, y, s, tx, ty] = arr(5, () => new Float64Array(n));
+    for (let i = 0; i < n; i++) [x[i], y[i]] = [pts[i].x, pts[i].y];
+    arcLen(x, y, s, n);
+    fillTangents(n, x, y, tx, ty);
+    return { n, x, y, s, tx, ty };
   };
   const polyAt = (P, s, out) => {
     s = clamp(s, 0, P.s[P.n - 1]);
-    const lo = bisectIdx(P.s, P.n - 1, s), hi = lo + 1;
-    const q = P.s[hi] > P.s[lo] ? (s - P.s[lo]) / (P.s[hi] - P.s[lo]) : 0;
+    const lo = bisectIdx(P.s, P.n - 1, s), hi = lo + 1, q = P.s[hi] > P.s[lo] ? (s - P.s[lo]) / (P.s[hi] - P.s[lo]) : 0;
     out.x = lerp(P.x[lo], P.x[hi], q);
     out.y = lerp(P.y[lo], P.y[hi], q);
     const tx = lerp(P.tx[lo], P.tx[hi], q), ty = lerp(P.ty[lo], P.ty[hi], q), l = Math.hypot(tx, ty) || 1;
@@ -776,12 +552,10 @@ async function bootHero(THREE, stage) {
     return out;
   };
   const rocketState = (t) => {
-    const { flight, climbLen, sMerge, rocketPx } = L;
-    const s = cruise(prog(T.rocketGo, T.land, t), 0.12, 0.6) * flight.s[flight.n - 1];
+    const { flight, climbLen, sMerge, rocketPx } = L, s = cruise(prog(T.rocketGo, T.land, t), 0.12, 0.6) * flight.s[flight.n - 1];
     const q = polyAt(flight, s, {}), onRail = s - climbLen, h = smooth(T.land - 0.2, T.land + 1.4, t);
     return {
-      x: q.x + Math.sin(t * 1.2) * 2.4 * h, y: q.y + Math.sin(t * 1.7 + 0.6) * 3.4 * h,
-      rot: Math.atan2(q.tx, -q.ty) + Math.sin(t) * 0.015 * h,
+      x: q.x + Math.sin(t * 1.2) * 2.4 * h, y: q.y + Math.sin(t * 1.7 + 0.6) * 3.4 * h, rot: Math.atan2(q.tx, -q.ty) + Math.sin(t) * 0.015 * h,
       thrust: 0.85 * smooth(T.rocketGo - 0.3, T.rocketGo + 0.2, t) * lerp(1, 0.4, smooth(T.land - 0.5, T.land + 0.9, t)),
       railS: sMerge + onRail, m: smooth(-rocketPx * 0.9, rocketPx * 0.1, onRail),
     };
@@ -790,38 +564,27 @@ async function bootHero(THREE, stage) {
   const catmull = (p0, p1, p2, p3, k, out) => {
     const d = (a, b) => Math.max(1e-3, Math.sqrt(Math.hypot(b.x - a.x, b.y - a.y)));
     const t1 = d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3), t = t1 + (t2 - t1) * k;
-    const m = (a, b, ta, tb) => {
-      const q = (t - ta) / (tb - ta);
-      return [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q];
-    };
-    const a1 = m([p0.x, p0.y], [p1.x, p1.y], 0, t1);
-    const a2 = m([p1.x, p1.y], [p2.x, p2.y], t1, t2);
-    const a3 = m([p2.x, p2.y], [p3.x, p3.y], t2, t3);
-    const c = m(m(a1, a2, 0, t2), m(a2, a3, t1, t3), t1, t2);
-    out.x = c[0];
-    out.y = c[1];
+    const m = (a, b, ta, tb, q = (t - ta) / (tb - ta)) => [lerp(a[0], b[0], q), lerp(a[1], b[1], q)];
+    const a1 = m([p0.x, p0.y], [p1.x, p1.y], 0, t1), a2 = m([p1.x, p1.y], [p2.x, p2.y], t1, t2), a3 = m([p2.x, p2.y], [p3.x, p3.y], t2, t3);
+    [out.x, out.y] = m(m(a1, a2, 0, t2), m(a2, a3, t1, t3), t1, t2);
   };
   const smoothPath = (xs, ys, end, sigmaAt, keepAt) => {
     end = Math.min(end, N - 1);
     arcLen(xs, ys, AR, end + 1);
     for (let i = 0, len = AR[end]; i <= end; i++) {
       const sigma = sigmaAt(i), keep = keepAt(i, AR[i], len);
-      if (sigma < 0.5 || keep >= 1) {
-        TX[i] = xs[i];
-        TY[i] = ys[i];
-        continue;
+      if (sigma < 0.5 || keep >= 1) [TX[i], TY[i]] = [xs[i], ys[i]];
+      else {
+        let wx = 0, wy = 0, ws = 0;
+        for (const [start, step] of [[i, -1], [i + 1, 1]])
+          for (let j = start; j >= 0 && j <= end && Math.abs(AR[j] - AR[i]) <= sigma * 2.5; j += step) {
+            const d = (AR[j] - AR[i]) / sigma, w = Math.exp(-0.5 * d * d);
+            wx += xs[j] * w;
+            wy += ys[j] * w;
+            ws += w;
+          }
+        [TX[i], TY[i]] = [lerp(wx / ws, xs[i], keep), lerp(wy / ws, ys[i], keep)];
       }
-      let wx = 0, wy = 0, ws = 0;
-      for (const [start, step] of [[i, -1], [i + 1, 1]]) {
-        for (let j = start; j >= 0 && j <= end && Math.abs(AR[j] - AR[i]) <= sigma * 2.5; j += step) {
-          const d = (AR[j] - AR[i]) / sigma, w = Math.exp(-0.5 * d * d);
-          wx += xs[j] * w;
-          wy += ys[j] * w;
-          ws += w;
-        }
-      }
-      TX[i] = lerp(wx / ws, xs[i], keep);
-      TY[i] = lerp(wy / ws, ys[i], keep);
     }
     xs.set(TX.subarray(0, end + 1));
     ys.set(TY.subarray(0, end + 1));
@@ -830,25 +593,16 @@ async function bootHero(THREE, stage) {
     const wp = [], anchors = [], add = (p, o = {}) => wp.push({ x: p.x, y: p.y, pin: 0, ...o }), W5 = L.wd;
     for (const [lx, ly] of [[145, 366], [144, 392], [168, 416], [226, 404], [318, 280], [340, 140]]) add(bulbPt(lx, ly));
     const ringR = (d) => ({ rx: d.w / 2 + d.fs * 0.45, ry: d.fs * 0.7 });
-    const arc = (x, y0, y1, dir) => Array.from({ length: 9 }, (_, j) => {
-      const r = (y1 - y0) / 2, a = (j / 8) * Math.PI;
-      return { x: x + dir * r * 1.35 * Math.sin(a), y: y0 + r - r * Math.cos(a) };
-    });
-    const turnR = () => {
-      const a = W5[2], d = W5[SCALABLE], y1 = d.cy + ringR(d).ry, r = (y1 - a.cy) / 2;
-      return arc(Math.min(W - 10 - r * 1.35, Math.max(a.x0 + a.w + a.fs * 0.15, d.cx + ringR(d).rx * 0.6)), a.cy, y1, 1);
-    };
-    const turnL = () => {
-      const a = W5[3], b = W5[5], r = (b.cy - a.cy) / 2;
-      return arc(Math.max(10 + r * 1.35, Math.min(a.x0, b.x0) - a.fs * 0.05), a.cy, b.cy, -1);
-    };
+    const arc = (x, y0, y1, dir, r = (y1 - y0) / 2) =>
+      arr(9, (j) => ({ x: x + dir * r * 1.35 * Math.sin((j / 8) * Math.PI), y: y0 + r - r * Math.cos((j / 8) * Math.PI) }));
+    const turnR = (a = W5[2], d = W5[SCALABLE], rr = ringR(d), y1 = d.cy + rr.ry, r = (y1 - a.cy) / 2) =>
+      arc(Math.min(W - 10 - r * 1.35, Math.max(a.x0 + a.w + a.fs * 0.15, d.cx + rr.rx * 0.6)), a.cy, y1, 1);
+    const turnL = (a = W5[3], b = W5[5], r = (b.cy - a.cy) / 2) =>
+      arc(Math.max(10 + r * 1.35, Math.min(a.x0, b.x0) - a.fs * 0.05), a.cy, b.cy, -1);
     const ROUTE = [0, 1, 2, turnR, SCALABLE, 3, turnL, 5, 6];
     const at = (k) => (k === undefined ? { x: L.rail.x[0], y: L.rail.y[0] } : typeof k === 'function' ? k()[0] : { x: W5[k].cx, y: W5[k].cy });
     ROUTE.forEach((k, ri) => {
-      if (typeof k === 'function') {
-        for (const q of k()) add(q, { pin: k === turnL ? 0.8 : 0.55 });
-        return;
-      }
+      if (typeof k === 'function') return k().forEach((q) => add(q, { pin: k === turnL ? 0.8 : 0.55 }));
       const d = W5[k];
       if (k === SCALABLE) {
         const { rx: rx0, ry: ry0 } = ringR(d), n = 24;
@@ -866,35 +620,26 @@ async function bootHero(THREE, stage) {
       add({ x: d.cx + ux * half, y: d.cy + uy * half }, { pin: 0.3 });
     });
     const rail = L.rail, total = rail.s[rail.n - 1], rn = Math.ceil(total / (0.16 * L.U)), q = {};
-    for (let i = 0; i <= rn; i++) {
-      const sR = (total * i) / rn;
-      add(polyAt(rail, sR, q), { pin: smooth(0, L.rocketPx * 0.6, sR), sR });
-    }
+    for (let i = 0; i <= rn; i++) add(polyAt(rail, (total * i) / rn, q), { pin: smooth(0, L.rocketPx * 0.6, (total * i) / rn), sR: (total * i) / rn });
     N = 0;
     const marks = [0];
     for (let i = 0; i < wp.length - 1; i++) {
-      const p1 = wp[i], p2 = wp[i + 1];
+      const p1 = wp[i], p2 = wp[i + 1], n = clamp(Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y) / 3), 2, 700);
       const p0 = i > 0 ? wp[i - 1] : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
       const p3 = i + 2 < wp.length ? wp[i + 2] : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
-      const n = clamp(Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y) / 3), 2, 700);
-      for (let j = i === 0 ? 0 : 1; j <= n && N < CAP - 1; j++) {
+      for (let j = i === 0 ? 0 : 1; j <= n && N < CAP - 1; j++, N++) {
         const k = j / n;
         catmull(p0, p1, p2, p3, k, tmp);
-        QX[N] = tmp.x;
-        QY[N] = tmp.y;
-        PIN[N] = lerp(p1.pin, p2.pin, k);
+        [QX[N], QY[N], PIN[N]] = [tmp.x, tmp.y, lerp(p1.pin, p2.pin, k)];
         QR[N] = p2.sR === undefined ? NaN : p1.sR === undefined ? (j === n ? p2.sR : NaN) : lerp(p1.sR, p2.sR, k);
-        N++;
       }
       marks.push(N - 1);
     }
     const sigFree = 90 * L.k, freeKeep = (i, a) => Math.max(PIN[i], 1 - smooth(0, sigFree * 1.2, a));
-    smoothPath(QX, QY, N - 1, () => sigFree, freeKeep);
-    smoothPath(QX, QY, N - 1, () => sigFree, freeKeep);
+    for (let p = 0; p < 2; p++) smoothPath(QX, QY, N - 1, () => sigFree, freeKeep);
     smoothPath(QX, QY, N - 1, () => 18 * L.k, (i, a, len) => 1 - smooth(0, 30, Math.min(a, len - a)));
     arcLen(QX, QY, QS, N);
-    let first = 0;
-    while (first < N - 1 && Number.isNaN(QR[first])) first++;
+    const first = QR.subarray(0, N).findIndex((v) => !Number.isNaN(v));
     for (let i = 0; i < first; i++) QR[i] = QR[first] - (QS[first] - QS[i]);
     fillTangents(N, QX, QY, QTX, QTY);
     return { marks, anchors };
@@ -905,12 +650,9 @@ async function bootHero(THREE, stage) {
     out.a = 1;
     const U = L.U, ly = (sR - r.railS) / U;
     if (r.m <= 0 || ly < -4.7 || ly > 3.3) return out;
-    const w = r.m * smooth(-3.4, -1.6, ly) * (1 - smooth(1.7, 3.2, ly));
-    const ax = Math.sin(r.rot), ay = -Math.cos(r.rot);
+    const w = r.m * smooth(-3.4, -1.6, ly) * (1 - smooth(1.7, 3.2, ly)), ax = Math.sin(r.rot), ay = -Math.cos(r.rot);
     let x = px + (r.x + ax * ly * U - px) * w, y = py + (r.y + ay * ly * U - py) * w;
-    let ux = tx + (ax - tx) * w, uy = ty + (ay - ty) * w, ul = Math.hypot(ux, uy) || 1;
-    ux /= ul;
-    uy /= ul;
+    const ux0 = tx + (ax - tx) * w, uy0 = ty + (ay - ty) * w, ul = Math.hypot(ux0, uy0) || 1, ux = ux0 / ul, uy = uy0 / ul;
     const rad = smoother(-4.6, -1.4, ly) * (0.88 - 0.14 * smooth(-1.3, 0.7, ly)) * (1 - smoother(0.3, 1.9, ly)) * r.m;
     if (rad > 1e-4) {
       const cx = (ly + 1.45) / 0.35, ph = (-0.25 + 0.42 * 0.35 * (cx > 30 ? cx : Math.log1p(Math.exp(cx)))) * TAU;
@@ -937,36 +679,27 @@ async function bootHero(THREE, stage) {
     SP.r = lerp(QR[lo], QR[hi], q);
     return threadAt(SP.x, SP.y, SP.tx, SP.ty, SP.r, r, out);
   }
-  const PACE_DT = 1 / 120;
   function paceHead() {
     const t0 = T.streamStart, n = Math.ceil((T.threadEnd - t0) / PACE_DT), len = QS[N - 1];
-    const rs = Array.from({ length: n + 1 }, (_, k) => rocketState(t0 + k * PACE_DT)), a = {}, b = {};
+    const rs = arr(n + 1, (k) => rocketState(t0 + k * PACE_DT)), a = {}, b = {};
     let tNear = T.threadEnd;
     const run = (V, sig) => {
       let s = 0;
       tNear = T.threadEnd;
       for (let k = 0; k < n; k++) {
         if (sig) sig[k] = Math.min(s, len);
-        const want = V * Math.sin(Math.PI * (k + 0.5) / n) * PACE_DT;
+        const want = V * Math.sin((Math.PI * (k + 0.5)) / n) * PACE_DT;
         posAt(s, rs[k], a);
         if (tNear === T.threadEnd && SP.r > rs[k].railS - 4.8 * L.U) tNear = t0 + k * PACE_DT;
         let hi = want * 1.6 + 0.01;
-        for (let j = 0; j < 6; j++) {
-          posAt(s + hi, rs[k + 1], b);
-          if (Math.hypot(b.x - a.x, b.y - a.y) >= want) break;
-          hi *= 2;
-        }
-        const [loB, hiB] = bisect(0, hi, 14, (mid) => {
-          posAt(s + mid, rs[k + 1], b);
-          return Math.hypot(b.x - a.x, b.y - a.y) < want;
-        });
+        for (let j = 0; j < 6 && Math.hypot(posAt(s + hi, rs[k + 1], b).x - a.x, b.y - a.y) < want; j++) hi *= 2;
+        const [loB, hiB] = bisect(0, hi, 14, (mid) => Math.hypot(posAt(s + mid, rs[k + 1], b).x - a.x, b.y - a.y) < want);
         s += (loB + hiB) / 2;
       }
       if (sig) sig[n] = len;
       return s;
     };
-    const [, hiV] = bisect(0, (len / (T.threadEnd - t0)) * 6, 22, (mid) => run(mid, null) < len);
-    const sig = new Float64Array(n + 1);
+    const [, hiV] = bisect(0, (len / (T.threadEnd - t0)) * 6, 22, (mid) => run(mid, null) < len), sig = new Float64Array(n + 1);
     run(hiV, sig);
     for (let i = 0, k = 0; i < N; i++) {
       while (k < n - 1 && sig[k + 1] < QS[i]) k++;
@@ -975,11 +708,8 @@ async function bootHero(THREE, stage) {
     return { sig, n, tNear };
   }
   function measure() {
-    DPR = getDpr();
-    W = stage.clientWidth;
-    H = stage.clientHeight;
-    hudCanvas.width = Math.round(W * DPR);
-    hudCanvas.height = Math.round(H * DPR);
+    [DPR, W, H] = [getDpr(), stage.clientWidth, stage.clientHeight];
+    Object.assign(hudCanvas, { width: Math.round(W * DPR), height: Math.round(H * DPR) });
     if (renderer) {
       renderer.setPixelRatio(DPR);
       renderer.setSize(W, H, false);
@@ -990,9 +720,8 @@ async function bootHero(THREE, stage) {
     const vmin = Math.min(W, H), k = clamp(vmin / 900, 0.6, 1.25), tall = W / H < 0.85, margin = clamp(W * 0.035, 16, 48);
     const bulbH = clamp(vmin * (tall ? 0.2 : 0.25), 115, 220), ps = bulbH / 396;
     const bulb = { x: margin + 125 * ps, y: H - margin - 185 * ps, s: ps, rot: 0.14 };
-    const rocketPx = clamp(vmin * 0.28, 120, 260), U = rocketPx / ROCKET_UNITS;
-    const end = { x: W - margin - rocketPx * 0.3, y: margin + rocketPx * 0.5 }, hdg = (36 * Math.PI) / 180;
-    const dir = { x: Math.sin(hdg), y: -Math.cos(hdg) };
+    const rocketPx = clamp(vmin * 0.28, 120, 260), U = rocketPx / ROCKET_UNITS, hdg = (36 * Math.PI) / 180;
+    const end = { x: W - margin - rocketPx * 0.3, y: margin + rocketPx * 0.5 }, dir = { x: Math.sin(hdg), y: -Math.cos(hdg) };
     const left = tall ? Math.max(margin, W * 0.07) : Math.max(W * 0.25, bulb.x + 150 * ps + 24);
     const fs = tall ? Math.min(W * 0.11, (W - left - margin) / 9.1) : Math.min((W - left - margin) / 10.2, H * 0.105);
     headline.classList.add('measuring');
@@ -1009,57 +738,44 @@ async function bootHero(THREE, stage) {
     });
     const sol = wd[wd.length - 1], r0 = { x: sol.x0 + sol.w + sol.fs * 0.3, y: sol.cy }, dr = Math.hypot(end.x - r0.x, end.y - r0.y);
     const railCurve = [
-      r0,
-      { x: Math.min(r0.x + dr * 0.24, W - margin - U), y: r0.y - dr * (tall ? 0.22 : 0.1) },
-      { x: end.x - dir.x * dr * 0.5, y: end.y - dir.y * dr * 0.5 },
-      end,
+      r0, { x: Math.min(r0.x + dr * 0.24, W - margin - U), y: r0.y - dr * (tall ? 0.22 : 0.1) },
+      { x: end.x - dir.x * dr * 0.5, y: end.y - dir.y * dr * 0.5 }, end,
     ];
-    const railPts = Array.from({ length: 161 }, (_, i) => bezier(railCurve, i / 160));
     const ext = rocketPx * 1.4 + Math.max(W, H) * 0.12;
-    for (let i = 1; i <= 16; i++) railPts.push({ x: end.x + dir.x * ext * (i / 16), y: end.y + dir.y * ext * (i / 16) });
-    const rail = makePoly(railPts), railLand = rail.s[160], sMerge = railLand * 0.5, MP = polyAt(rail, sMerge, {});
+    const rail = makePoly([
+      ...arr(161, (i) => bezier(railCurve, i / 160)),
+      ...arr(16, (i) => ({ x: end.x + dir.x * ext * ((i + 1) / 16), y: end.y + dir.y * ext * ((i + 1) / 16) })),
+    ]);
+    const railLand = rail.s[160], sMerge = railLand * 0.5, MP = polyAt(rail, sMerge, {});
     const a0 = { x: Math.min(MP.x + rocketPx * 0.45, W - U * 1.2), y: H + rocketPx * 0.8 }, da = Math.hypot(MP.x - a0.x, MP.y - a0.y);
     const climb = [a0, { x: a0.x, y: a0.y - da * 0.4 }, { x: MP.x - MP.tx * da * 0.4, y: MP.y - MP.ty * da * 0.4 }, MP];
-    const flightPts = Array.from({ length: 80 }, (_, i) => bezier(climb, i / 80));
-    for (let i = 0; i <= 60; i++) flightPts.push(polyAt(rail, lerp(sMerge, railLand, i / 60), {}));
-    L = { k, wd, bulb, bulbH, rocketPx, U, rail, flight: makePoly(flightPts), climbLen: 0, sMerge };
-    L.climbLen = L.flight.s[80];
+    const flight = makePoly([...arr(80, (i) => bezier(climb, i / 80)), ...arr(61, (i) => polyAt(rail, lerp(sMerge, railLand, i / 60), {}))]);
+    L = { k, wd, bulb, bulbH, rocketPx, U, rail, flight, climbLen: flight.s[80], sMerge };
     const { marks, anchors } = buildSpine();
     T.rocketGo = ROCKET_GO;
     L.pace = paceHead();
     for (let pass = 0; pass < 2; pass++) {
       const tNear = L.pace.tNear - 0.1;
       if (mergedAt() <= tNear) break;
-      const [lo] = bisect(ROCKET_GO - 4, T.rocketGo, 20, (mid) => {
+      T.rocketGo = bisect(ROCKET_GO - 4, T.rocketGo, 20, (mid) => {
         T.rocketGo = mid;
         return mergedAt() <= tNear;
-      });
-      T.rocketGo = lo;
+      })[0];
       L.pace = paceHead();
     }
-    wd.forEach((d, i) => {
-      d.tAt = TP[marks[anchors[i]]];
-    });
+    wd.forEach((d, i) => (d.tAt = TP[marks[anchors[i]]]));
     sampleWords();
     headline.classList.remove('measuring');
   }
-  const bulbPower = (t) => {
-    const ft = t - T.bulbOn;
+  const bulbPower = (t, ft = t - T.bulbOn) => {
     if (ft <= 0) return 0;
     if (ft >= 0.6) return 0.975 + 0.025 * Math.sin(t * 9.1) * Math.sin(t * 3.7);
-    const keys = [[0, 0], [0.06, 0.45], [0.12, 0.1], [0.24, 0.7], [0.32, 0.3], [0.6, 1]];
-    for (let i = 1; i < keys.length; i++) {
-      if (ft <= keys[i][0]) return lerp(keys[i - 1][1], keys[i][1], (ft - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]));
-    }
+    for (let i = 1; i < BULB_KEYS.length; i++)
+      if (ft <= BULB_KEYS[i][0]) return lerp(BULB_KEYS[i - 1][1], BULB_KEYS[i][1], prog(BULB_KEYS[i - 1][0], BULB_KEYS[i][0], ft));
     return 1;
   };
   const gathered = (x, y, g, h, reach) => {
-    if (g >= 1) {
-      GP.x = x;
-      GP.y = y;
-      return GP;
-    }
-    const u = 1 - g, dist = u * u * reach * (0.25 + 1.5 * h), side = Math.sin(g * Math.PI) * (h - 0.5) * reach * 0.35;
+    const u = g >= 1 ? 0 : 1 - g, dist = u * u * reach * (0.25 + 1.5 * h), side = g >= 1 ? 0 : Math.sin(g * Math.PI) * (h - 0.5) * reach * 0.35;
     GP.x = x + WIND.x * dist - WIND.y * side;
     GP.y = y + WIND.y * dist + WIND.x * side;
     return GP;
@@ -1067,11 +783,9 @@ async function bootHero(THREE, stage) {
   const FLAME = 4500, flameStates = new Map(), sgn = (v) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2);
   function render(t) {
     np = 0;
-    const now = performance.now() / 1000;
     G.length = 0;
-    stepGusts(gusts, now, gusts.length, (g, f, R) => {
-      G.push({ x: g.x, y: g.y, dx: g.dx, dy: g.dy, f, reach: 2.4 * R, reach2: 5.76 * R * R, inv: 1 / (2 * R * R) });
-    });
+    stepGusts(gusts, performance.now() / 1000, gusts.length, (g, f, R) =>
+      G.push({ x: g.x, y: g.y, dx: g.dx, dy: g.dy, f, reach: 2.4 * R, reach2: 5.76 * R * R, inv: 1 / (2 * R * R) }));
     for (const el of hudEls) el.classList.toggle('visible', t > 0.3);
     cue?.classList.toggle('visible', t > T.done);
     if (BP) {
@@ -1109,30 +823,21 @@ async function bootHero(THREE, stage) {
       sHead = S[M - 1];
       wound = r.m * prog(-1.5, 1.6, (SP.r - r.railS) / L.U);
     }
-    L.wd.forEach((d, i) => {
-      d.on = renderer ? smooth(d.tAt + 0.45, d.tAt + 1.05, t) : smooth(d.tAt - 0.3, d.tAt + 0.5, t);
-      const v = d.on.toFixed(3);
-      if (words[i]._o !== v) {
-        words[i].style.opacity = v;
-        words[i]._o = v;
-      }
-    });
     const tg = L.wd[SCALABLE].tAt + 0.5;
     growLetters.forEach((b, j) => {
       const g = inOutSine(prog(tg + j * 0.07, tg + 1 + j * 0.07, t)).toFixed(3);
-      if (b._g !== g) {
-        b.style.setProperty('--g', g);
-        b._g = g;
-      }
+      if (b._g !== g) b.style.setProperty('--g', (b._g = g));
     });
     L.wd.forEach((d, wi) => {
-      const P = WS[wi], fade = 1 - d.on;
+      d.on = renderer ? smooth(d.tAt + 0.45, d.tAt + 1.05, t) : smooth(d.tAt - 0.3, d.tAt + 0.5, t);
+      const v = d.on.toFixed(3), P = WS[wi], fade = 1 - d.on;
+      if (words[wi]._o !== v) words[wi].style.opacity = words[wi]._o = v;
       if (!P || fade <= 0.02 || t < d.tAt - 0.6) return;
       for (let i = 0; i < P.n; i++) {
         const h = P.h[i], g = outCubic(prog(d.tAt - 0.45 + h * 0.4, d.tAt + 0.35 + h * 0.4, t));
         if (g <= 0) continue;
-        const { x, y } = gathered(P.x[i], P.y[i], g, h, 220 * L.k), a = (0.25 + 0.55 * g) * smooth(0, 0.25, g) * fade;
-        emit(x, y, INK[0] * a, INK[1] * a, INK[2] * a, 1.2, h);
+        const { x, y } = gathered(P.x[i], P.y[i], g, h, 220 * L.k);
+        emitCol(x, y, INK, (0.25 + 0.55 * g) * smooth(0, 0.25, g) * fade, 1.2, h);
       }
     });
     if (sHead > 0 && M >= 2) {
@@ -1142,24 +847,20 @@ async function bootHero(THREE, stage) {
         const j = i - 1, span = D[i] - D[j] || 1, seg = S[i] - S[j] || 1, stretch = seg / span;
         const nx = -(Y[i] - Y[j]) / seg, ny = (X[i] - X[j]) / seg;
         for (let e = 0; e < 4 && e < stretch; e++) {
-          const fill = e === 0 ? 1 : clamp(stretch - e, 0, 1);
-          const q = clamp((d + (e ? hash(n * 7 + e) * sp : 0) - D[j]) / span, 0, 1);
+          const fill = e === 0 ? 1 : clamp(stretch - e, 0, 1), q = clamp((d + (e ? hash(n * 7 + e) * sp : 0) - D[j]) / span, 0, 1);
           const x = lerp(X[j], X[i], q), y = lerp(Y[j], Y[i], q), m = n * 4 + e * 977;
           const h1 = hash(m + 1), h2 = hash(m + 2), h3 = hash(m + 3), h4 = hash(m + 4), gauss = (h1 + h2 + h3 - 1.5) * 2;
           let a = fill * lerp(AL[j], AL[i], q);
           const lead = sHead - lerp(S[j], S[i], q);
           if (lead < 36) a *= 1 + 0.9 * (1 - lead / 36) ** 2;
-          emit(x + nx * gauss * 0.6 * k, y + ny * gauss * 0.6 * k, INK[0] * 0.9 * a, INK[1] * 0.9 * a, INK[2] * 0.9 * a, 1.35, h4);
-          if (h3 < 0.4) {
-            emit(x + nx * gauss * 2.6 * k, y + ny * gauss * 2.6 * k, INK[0] * 0.3 * a, INK[1] * 0.3 * a, INK[2] * 0.3 * a, 1.2, h3);
-          }
+          emitCol(x + nx * gauss * 0.6 * k, y + ny * gauss * 0.6 * k, INK, 0.9 * a, 1.35, h4);
+          if (h3 < 0.4) emitCol(x + nx * gauss * 2.6 * k, y + ny * gauss * 2.6 * k, INK, 0.3 * a, 1.2, h3);
           if (h4 < 0.55) {
             const age = t - lerp(TP[j], i < M - 1 ? TP[i] : t, q);
             if (age > 0) {
               const period = 2.4 + 2.2 * h2, u = (age % period) / period;
-              const dr = u ** 1.4 * (16 + 70 * h3) * k, spread = gauss * (1.5 + 14 * u) * k;
-              const la = 0.6 * a * smooth(0, 0.06, u) * (1 - u) ** 1.6;
-              if (la > 0.004) emit(x + WIND.x * dr + nx * spread, y + WIND.y * dr + ny * spread, INK[0] * la, INK[1] * la, INK[2] * la, 1.1, h1);
+              const dr = u ** 1.4 * (16 + 70 * h3) * k, spread = gauss * (1.5 + 14 * u) * k, la = 0.6 * a * smooth(0, 0.06, u) * (1 - u) ** 1.6;
+              if (la > 0.004) emitCol(x + WIND.x * dr + nx * spread, y + WIND.y * dr + ny * spread, INK, la, 1.1, h1);
             }
           }
         }
@@ -1167,15 +868,11 @@ async function bootHero(THREE, stage) {
     }
     if (t > T.rocketGo - 0.3) {
       if (RP) {
-        const c = Math.cos(r.rot), s = Math.sin(r.rot), U = L.U, lit = smooth(0.25, 1, wound);
-        const near = sHead > 0, hr = 1 / (2 * (L.rocketPx * 0.28) ** 2);
+        const c = Math.cos(r.rot), s = Math.sin(r.rot), U = L.U, lit = smooth(0.25, 1, wound), near = sHead > 0, hr = 1 / (2 * (L.rocketPx * 0.28) ** 2);
         for (let i = 0; i < RP.n; i++) {
           const dx = RP.x[i] * U, dy = -RP.y[i] * U, x = r.x + dx * c - dy * s, y = r.y + dx * s + dy * c;
           let v = 0.16 + 1.05 * lit;
-          if (near) {
-            const ex = x - head.x, ey = y - head.y;
-            v += 0.55 * (1 - lit) * Math.exp(-(ex * ex + ey * ey) * hr);
-          }
+          if (near) v += 0.55 * (1 - lit) * Math.exp(-((x - head.x) ** 2 + (y - head.y) ** 2) * hr);
           emit(x, y, RP.r[i] * v, RP.g[i] * v, RP.b[i] * v, 1.3, RP.h[i]);
         }
       }
@@ -1186,16 +883,12 @@ async function bootHero(THREE, stage) {
         if (tb < T.rocketGo - 0.3) continue;
         const key = Math.round(tb * 240);
         let rb = flameStates.get(key);
-        if (!rb) {
-          rb = rocketState(key / 240);
-          flameStates.set(key, rb);
-        }
+        if (!rb) flameStates.set(key, (rb = rocketState(key / 240)));
         if (rb.thrust < 0.02) continue;
-        const u = age / life, sn = Math.sin(rb.rot), cs = Math.cos(rb.rot), nz = rocketPt(rb, 0, -1.3);
-        const along = age * L.U * (5 + 5 * h3) * rb.thrust, side = (h1 - 0.5) * (0.18 + u) * L.U * rb.thrust;
-        const col = u < 0.18 ? [1, 0.97, 0.9] : u < 0.45 ? SUN : TANG;
-        const a = (1 - u) ** 1.5 * (0.5 + 0.5 * rb.thrust) * 1.05;
-        emit(nz.x - sn * along + cs * side, nz.y + cs * along + sn * side, col[0] * a, col[1] * a, col[2] * a, u < 0.2 ? 1.6 : 1.4, h3);
+        const u = age / life, sn = Math.sin(rb.rot), cs = Math.cos(rb.rot);
+        const along = (1.3 + age * (5 + 5 * h3) * rb.thrust) * L.U, side = (h1 - 0.5) * (0.18 + u) * L.U * rb.thrust;
+        const col = u < 0.18 ? WHITE : u < 0.45 ? SUN : TANG, a = (1 - u) ** 1.5 * (0.5 + 0.5 * rb.thrust) * 1.05;
+        emitCol(rb.x - sn * along + cs * side, rb.y + cs * along + sn * side, col, a, u < 0.2 ? 1.6 : 1.4, h3);
       }
     }
     if (renderer) {
@@ -1210,11 +903,11 @@ async function bootHero(THREE, stage) {
     }
     hctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     hctx.clearRect(0, 0, W, H);
-    hctx.strokeStyle = hctx.fillStyle = '#ecece8';
-    hctx.lineWidth = 1;
-    hctx.font = '500 10px Inter, -apple-system, sans-serif';
+    Object.assign(hctx, {
+      strokeStyle: '#ecece8', fillStyle: '#ecece8', lineWidth: 1,
+      font: '500 10px Inter, -apple-system, sans-serif', textBaseline: 'middle',
+    });
     if ('letterSpacing' in hctx) hctx.letterSpacing = '2.2px';
-    hctx.textBaseline = 'middle';
     const tracker = (x, y, w, h, since, label, sub) => {
       const lk = outExpo(prog(since, since + 0.7, t));
       if (lk <= 0) return;
@@ -1229,8 +922,7 @@ async function bootHero(THREE, stage) {
         hctx.lineTo(cx - sx * c, cy);
       }
       hctx.stroke();
-      const lw = Math.max(hctx.measureText(label).width, sub ? hctx.measureText(sub).width : 0);
-      const right = x + hw + 8 + lw < W - 8;
+      const lw = Math.max(hctx.measureText(label).width, sub ? hctx.measureText(sub).width : 0), right = x + hw + 8 + lw < W - 8;
       if (!right && !sub) return;
       hctx.textAlign = right ? 'left' : 'right';
       const lx = right ? x + hw + 8 : x - hw - 8;
@@ -1248,40 +940,33 @@ async function bootHero(THREE, stage) {
       tracker(d.cx, d.y0 + d.h * 0.52, d.w + d.fs * 0.3, d.h * 0.9, d.tAt + 0.2, label);
     }
     if (t > T.rocketGo + 0.5) {
-      const c = rocketPt(r, 0, 0.1);
-      const sub = `${sgn((c.x / W) * 2 - 1)} ${sgn(1 - (c.y / H) * 2)}`;
+      const c = rocketPt(r, 0, 0.1), sub = `${sgn((c.x / W) * 2 - 1)} ${sgn(1 - (c.y / H) * 2)}`;
       tracker(c.x, c.y, L.rocketPx * 0.62, L.rocketPx * 0.62, T.rocketGo + 0.5, '05  LAUNCH', sub);
     }
     hctx.globalAlpha = 1;
   }
-
-  let t0 = performance.now(), onScreen = true, looping = false;
+  let t0 = performance.now(), onScreen = true, looping = false, pending = false, force = false;
   const loop = (now) => {
     render((now - t0) / 1000);
-    looping = onScreen;
-    if (looping) requestAnimationFrame(loop);
+    if ((looping = onScreen)) requestAnimationFrame(loop);
+  };
+  const start = () => {
+    if (looping) return;
+    looping = true;
+    requestAnimationFrame(loop);
   };
   const img = Object.assign(new Image(), { src: './assets/bulb.jpg?v=30' });
-  const fonts = Promise.all(
-    ['700 80px Inter', 'italic 400 80px "Instrument Serif"', '500 10px Inter'].map((f) => document.fonts.load(f)),
-  ).catch(() => {});
+  const fonts = Promise.all(['700 80px Inter', 'italic 400 80px "Instrument Serif"', '500 10px Inter'].map((f) => document.fonts.load(f))).catch(() => {});
   await Promise.race([Promise.all([fonts, img.decode().catch(() => {})]), new Promise((r) => setTimeout(r, 2500))]);
   const still = FIXED_T !== null ? FIXED_T : REDUCED ? T.done + 2 : null;
   STILL = still !== null;
   if (img.complete && img.naturalWidth) sampleBulb(img);
-  else {
-    img.addEventListener('load', () => {
-      sampleBulb(img);
-      if (STILL) render(still);
-    }, { once: true });
-  }
-  try {
-    sampleRocket();
-  } catch (err) {
-    console.warn('rocket sampling failed', err);
-  }
+  else img.addEventListener('load', () => {
+    sampleBulb(img);
+    if (STILL) render(still);
+  }, { once: true });
+  warnTry('rocket sampling failed', sampleRocket);
   measure();
-  let pending = false, force = false;
   const relayout = (e) => {
     force = force || e?.type !== 'resize';
     if (pending) return;
@@ -1296,25 +981,12 @@ async function bootHero(THREE, stage) {
   };
   addEventListener('resize', relayout);
   document.fonts?.addEventListener?.('loadingdone', relayout);
-  if (STILL) {
-    render(still);
-    return;
-  }
-  addEventListener('pointermove', (e) => {
-    const box = stage.getBoundingClientRect();
-    mouseLast = pushGust(gusts, mouseLast, e.clientX - box.left, e.clientY - box.top, performance.now() / 1000, 8);
-  }, { passive: true });
-  document.documentElement.addEventListener('pointerleave', () => {
-    mouseLast = null;
-  });
+  if (STILL) return render(still);
+  document.documentElement.addEventListener('pointerleave', trackGusts(window, stage, gusts, 8));
   t0 = performance.now();
-  new IntersectionObserver(([e]) => {
-    onScreen = e.isIntersecting;
-    if (onScreen && !looping) {
-      looping = true;
-      requestAnimationFrame(loop);
-    }
-  }).observe(stage);
-  looping = true;
-  requestAnimationFrame(loop);
+  onVisible(stage, (v) => {
+    onScreen = v;
+    if (onScreen) start();
+  });
+  start();
 }
