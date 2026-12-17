@@ -925,7 +925,13 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         let (mut times, mut times_off, mut out_insts, mut final_of_src) = (Vec::with_capacity(n_times), Vec::with_capacity(chains.len()), Vec::with_capacity(n_out), vec![NONE; n_trips]);
         for c in &chains {
             let src_rows = table.rows_of(c[0].src);
-            pats.push(Pattern { line: trip_line[c[0].src as usize], stops_off: pattern_stops.len() as u32, n_stops: src_rows.len() as u16, trips_off: out_insts.len() as u32, n_trips: c.len() as u32 });
+            pats.push(Pattern {
+                line: trip_line[c[0].src as usize],
+                stops_off: pattern_stops.len() as u32,
+                n_stops: src_rows.len() as u16,
+                trips_off: out_insts.len() as u32,
+                n_trips: c.len() as u32,
+            });
             times_off.push(times.len());
             for r in src_rows {
                 pattern_stops.push(stop_of_row[r.stop as usize]);
@@ -1015,7 +1021,15 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             let (sa, sb) = (trip_stops(a), trip_stops(b));
             if (from_stop != NONE && stop_of_row[from_stop as usize] != sa[sa.len() - 1]) || (to_stop != NONE && stop_of_row[to_stop as usize] != sb[0]) {
                 rep.continuations_not_at_trip_ends += 1;
-                add_example(&mut notes, &mut examples[0], 3, || format!("type 4 not at trip ends (dropped): {} at {} => {} at {}", describe(a), stop_rows.get(from_stop as usize).map_or("?", |r| r.id.as_str()), describe(b), stop_rows.get(to_stop as usize).map_or("?", |r| r.id.as_str())));
+                add_example(&mut notes, &mut examples[0], 3, || {
+                    format!(
+                        "type 4 not at trip ends (dropped): {} at {} => {} at {}",
+                        describe(a),
+                        stop_rows.get(from_stop as usize).map_or("?", |r| r.id.as_str()),
+                        describe(b),
+                        stop_rows.get(to_stop as usize).map_or("?", |r| r.id.as_str())
+                    )
+                });
                 continue;
             }
             continuations.push(Continuation { from: a, to: b, service: svc });
@@ -1036,7 +1050,8 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             let (ta, tb) = (trip_times(c.from), trip_times(c.to));
             let wait = tb[1] - ta[ta.len() - 2];
             if wait < 0 {
-                (rep.continuations_negative_wait, rep.continuations_wait_about_minus_24h) = (rep.continuations_negative_wait + 1, rep.continuations_wait_about_minus_24h + u64::from(wait <= -(20 * 3600)));
+                rep.continuations_negative_wait += 1;
+                rep.continuations_wait_about_minus_24h += u64::from(wait <= -(20 * 3600));
                 add_example(&mut notes, &mut examples[2], 4, || format!("continuation with negative wait ({wait} s): {} => {}", describe(c.from), describe(c.to)));
             } else { rep.continuations_wait_over_1h += u64::from(wait > 3600); }
         }
@@ -1095,7 +1110,12 @@ mod tests {
         for (c, want) in [("5A-C", Some(("5", "A-C"))), ("33AB", Some(("33", "AB"))), ("1 E-G", Some(("1", "E-G"))), ("2A", Some(("2", "A")))] { assert_eq!(split_track_sectors(c), want, "{c}"); }
         for c in ["K1", "A", "12", "1a", "41/42", "3 Süd", "5-A", "5A-", "", "Kante C", "45/5"] { assert_eq!(split_track_sectors(c), None, "{c}"); }
         assert_eq!((sector_letters("A-C"), sector_letters("AB"), sector_letters("E-H"), sector_letters("A-BD")), (vec!['A', 'B', 'C'], vec!['A', 'B'], vec!['E', 'F', 'G', 'H'], vec!['A', 'B', 'D']));
-        let tp = "\u{feff}sloid;designation;designationOperational;compassDirection;trafficPointElementType;wgs84East;wgs84North;parentSloidServicePoint\nch:1:sloid:1:0:5;A;05;70.0;BOARDING_PLATFORM;7.440602;46.947568;ch:1:sloid:1\nch:1:sloid:1:0:6;;06;;BOARDING_PLATFORM;;;ch:1:sloid:1\nch:1:sloid:1:9;X;;;BOARDING_AREA;7.0;46.0;ch:1:sloid:1\n";
+        let tp = concat!(
+            "\u{feff}sloid;designation;designationOperational;compassDirection;trafficPointElementType;wgs84East;wgs84North;parentSloidServicePoint\n",
+            "ch:1:sloid:1:0:5;A;05;70.0;BOARDING_PLATFORM;7.440602;46.947568;ch:1:sloid:1\n",
+            "ch:1:sloid:1:0:6;;06;;BOARDING_PLATFORM;;;ch:1:sloid:1\n",
+            "ch:1:sloid:1:9;X;;;BOARDING_AREA;7.0;46.0;ch:1:sloid:1\n"
+        );
         let m = parse_traffic_points(tp.as_bytes()).unwrap();
         assert_eq!(m.len(), 2);
         let a = &m["ch:1:sloid:1:0:5"];
@@ -1103,11 +1123,17 @@ mod tests {
         assert!(m["ch:1:sloid:1:0:6"].pos.is_none() && m["ch:1:sloid:1:0:6"].compass == -1);
         let sec = "sloid;type;trafficPointSloid;designation;wgs84East;wgs84North\ns1;SECTOR;tp;A;7.0;46.0\ns2;SECTOR;tp;B;7.2;46.2\ns3;SECTOR;tp;C;7.4;46.4\n";
         let mut a = Atlas { sectors: parse_sectors(sec.as_bytes()).unwrap(), ..Default::default() };
-        assert_eq!((a.sector_centroid("tp", "A-C"), a.sector_centroid("tp", "AB"), a.sector_centroid("tp", "D"), a.sector_centroid("other", "A")), (Some((LatLon::from_deg(46.2, 7.2), false)), Some((LatLon::from_deg(46.1, 7.1), false)), None, None));
+        assert_eq!(
+            (a.sector_centroid("tp", "A-C"), a.sector_centroid("tp", "AB"), a.sector_centroid("tp", "D"), a.sector_centroid("other", "A")),
+            (Some((LatLon::from_deg(46.2, 7.2), false)), Some((LatLon::from_deg(46.1, 7.1), false)), None, None)
+        );
         let bp = |des: &str, parent: &str| BoardingPoint { pos: None, designation: des.into(), compass: -1, parent: parent.into() };
         for (k, d, p) in [("tp", "5", "st"), ("tp2", "5", "st"), ("tp3", "6", "st"), ("tp4", "5", "other")] { a.points.insert(k.into(), bp(d, p)); }
         a.index_labels();
-        assert_eq!((a.sector_centroid("tp2", "BC"), a.sector_centroid("tp", "BC"), a.sector_centroid("tp3", "BC"), a.sector_centroid("tp4", "BC")), (Some((LatLon::from_deg(46.3, 7.3), true)), Some((LatLon::from_deg(46.3, 7.3), false)), None, None));
+        assert_eq!(
+            (a.sector_centroid("tp2", "BC"), a.sector_centroid("tp", "BC"), a.sector_centroid("tp3", "BC"), a.sector_centroid("tp4", "BC")),
+            (Some((LatLon::from_deg(46.3, 7.3), true)), Some((LatLon::from_deg(46.3, 7.3), false)), None, None)
+        );
         let m = parse_access(b"sloid;vehicleAccess\na;PLATFORM_ACCESS_WITHOUT_ASSISTANCE\nb;TO_BE_COMPLETED\nc;\nd;PLATFORM_NOT_WHEELCHAIR_ACCESSIBLE\n").unwrap();
         assert_eq!((m.len(), m["a"], m["d"]), (2, QuayAccess::Autonomous, QuayAccess::NotAccessible));
         assert!(parse_access(b"sloid;other\n").is_err());
@@ -1117,7 +1143,14 @@ mod tests {
     fn stop_times_chunk_and_patterns() {
         let h = Header::parse("stop_times.txt", b"trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\r\n", b',').unwrap();
         let cols = StCols::from_header(&h).unwrap();
-        let body = b"\"t1\",\"05:47:00\",\"05:48:00\",\"s1\",\"1\",\"0\",\"1\"\r\n\"t1\",\"\",\"\",\"s2\",\"2\",\"2\",\"3\"\r\n\"tX\",\"06:00:00\",\"06:00:00\",\"s2\",\"3\",\"0\",\"0\"\r\n\"t1\",\"25:00:00\",\"25:00:00\",\"sX\",\"3\",\"0\",\"0\"\r\n\"t1\",\"25:00:00\"\r\n\"t2\",\"25:00:00\",\"25:01:00\",\"s1\",\"7\",\"1\",\"0\"\r\n";
+        let body = concat!(
+            "\"t1\",\"05:47:00\",\"05:48:00\",\"s1\",\"1\",\"0\",\"1\"\r\n",
+            "\"t1\",\"\",\"\",\"s2\",\"2\",\"2\",\"3\"\r\n",
+            "\"tX\",\"06:00:00\",\"06:00:00\",\"s2\",\"3\",\"0\",\"0\"\r\n",
+            "\"t1\",\"25:00:00\",\"25:00:00\",\"sX\",\"3\",\"0\",\"0\"\r\n",
+            "\"t1\",\"25:00:00\"\r\n",
+            "\"t2\",\"25:00:00\",\"25:01:00\",\"s1\",\"7\",\"1\",\"0\"\r\n"
+        ).as_bytes();
         let trips: SliceMap = [(&b"t1"[..], 0), (&b"t2"[..], 1)].into_iter().collect();
         let stops: SliceMap = [(&b"s1"[..], 10), (&b"s2"[..], 11)].into_iter().collect();
         let (mut rows, mut st) = (Vec::new(), StStats::default());
@@ -1148,7 +1181,14 @@ mod tests {
         let t = TripTable { rows: &rows, first: &first, len: &len, line: &line };
         let (pats, keys) = build_patterns(&t, (0..6).rev().map(|src| Inst { src, shift: 0, headway: 0, freq: false }).collect());
         assert_eq!((keys, pats.iter().map(|c| c.iter().map(|i| i.src).collect::<Vec<_>>()).collect::<Vec<_>>()), (3, vec![vec![0, 1, 3], vec![2], vec![4], vec![5]]));
-        let (pats, _) = build_patterns(&t, vec![Inst { src: 0, shift: 600, headway: 60, freq: true }, Inst { src: 0, shift: 0, headway: 60, freq: true }, Inst { src: 0, shift: 300, headway: 60, freq: true }]);
+        let (pats, _) = build_patterns(
+            &t,
+            vec![
+                Inst { src: 0, shift: 600, headway: 60, freq: true },
+                Inst { src: 0, shift: 0, headway: 60, freq: true },
+                Inst { src: 0, shift: 300, headway: 60, freq: true },
+            ],
+        );
         assert_eq!((pats.len(), pats[0].iter().map(|i| i.shift).collect::<Vec<_>>()), (1, vec![0, 300, 600]));
     }
 
@@ -1160,7 +1200,13 @@ mod tests {
         let d = frequency_departures(42360, 47640, 60, 300).unwrap();
         assert_eq!((d[0], d[1], d[d.len() - 2], d[d.len() - 1], d.len()), (42360, 42660, 47460, 47640, 19));
         assert_eq!((frequency_departures(0, 600, 60, 300), frequency_departures(0, 0, 60, 300), frequency_departures(0, 86_400 * 30, 1, 1)), (Some(vec![0, 300, 600]), Some(vec![0]), None));
-        for (rt, m) in [(109, Mode::Rail), (116, Mode::RackRail), (401, Mode::Metro), (700, Mode::Bus), (715, Mode::OnDemand), (900, Mode::Tram), (1000, Mode::Boat), (1300, Mode::Cableway), (1303, Mode::Lift), (1400, Mode::Funicular), (1500, Mode::OnDemand), (202, Mode::Bus)] { assert_eq!(mode_of(rt), m); }
+        for (rt, m) in [
+            (109, Mode::Rail), (116, Mode::RackRail), (401, Mode::Metro), (700, Mode::Bus),
+            (715, Mode::OnDemand), (900, Mode::Tram), (1000, Mode::Boat), (1300, Mode::Cableway),
+            (1303, Mode::Lift), (1400, Mode::Funicular), (1500, Mode::OnDemand), (202, Mode::Bus),
+        ] {
+            assert_eq!(mode_of(rt), m);
+        }
         assert!(sloid_is_edge("ch:1:sloid:7000:3:5") && sloid_is_edge("ch:1:sloid:73022::3"));
         assert!(!sloid_is_edge("ch:1:sloid:7000") && !sloid_is_edge("8014586") && !sloid_is_edge(""));
     }

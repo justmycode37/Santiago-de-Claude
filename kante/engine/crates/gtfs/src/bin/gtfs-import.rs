@@ -94,9 +94,22 @@ fn main() -> Result<()> {
 
 fn summary(tt: &Timetable, rep: Option<&ImportReport>, date: Date) {
     println!("\n== timetable ==\nfeed version {}  valid {} .. {} ({} days)", tt.feed_version, time::fmt_date(tt.start_date), time::fmt_date(tt.end_date()), tt.n_days);
-    println!("agencies {}  lines {}  stations {}  stops {}  patterns {}  trips {}  times {}  strings {}", tt.agencies.len(), tt.lines.len(), tt.stations.len(), tt.stops.len(), tt.patterns.len(), tt.trips.len(), tt.times.len(), tt.strings.len());
-    println!("services {}  continuations {}  official transfers {}  pattern stops {}", tt.service_bits.len() / tt.service_words.max(1) as usize, tt.continuations.len(), tt.official_transfers.len(), tt.pattern_stops.len());
-    println!("trips per pattern: mean {:.1}, max {}, patterns with one trip {}", tt.trips.len() as f64 / tt.patterns.len().max(1) as f64, tt.patterns.iter().map(|p| p.n_trips).max().unwrap_or(0), tt.patterns.iter().filter(|p| p.n_trips == 1).count());
+    println!(
+        "agencies {}  lines {}  stations {}  stops {}  patterns {}  trips {}  times {}  strings {}",
+        tt.agencies.len(), tt.lines.len(), tt.stations.len(), tt.stops.len(),
+        tt.patterns.len(), tt.trips.len(), tt.times.len(), tt.strings.len()
+    );
+    println!(
+        "services {}  continuations {}  official transfers {}  pattern stops {}",
+        tt.service_bits.len() / tt.service_words.max(1) as usize,
+        tt.continuations.len(), tt.official_transfers.len(), tt.pattern_stops.len()
+    );
+    println!(
+        "trips per pattern: mean {:.1}, max {}, patterns with one trip {}",
+        tt.trips.len() as f64 / tt.patterns.len().max(1) as f64,
+        tt.patterns.iter().map(|p| p.n_trips).max().unwrap_or(0),
+        tt.patterns.iter().filter(|p| p.n_trips == 1).count()
+    );
     let (mut prec, mut counts) = ([0usize; 3], [0usize; 4]);
     for s in &tt.stops {
         prec[s.precision as usize] += 1;
@@ -109,7 +122,11 @@ fn summary(tt: &Timetable, rep: Option<&ImportReport>, date: Date) {
         (e.0, e.1) = (e.0 + 1, e.1 + p.n_trips as usize);
     }
     println!("patterns / trips by mode: {}", by_mode.iter().map(|(m, (p, t))| format!("{m} {p}/{t}")).collect::<Vec<_>>().join("  "));
-    println!("frequency trips {}\n{}: {} trips active after frequency expansion", tt.trips.iter().filter(|t| t.flags & TRIP_FREQUENCY != 0).count(), time::fmt_date(date), tt.day_index(date).trips.len());
+    println!(
+        "frequency trips {}\n{}: {} trips active after frequency expansion",
+        tt.trips.iter().filter(|t| t.flags & TRIP_FREQUENCY != 0).count(),
+        time::fmt_date(date), tt.day_index(date).trips.len()
+    );
     if let Some(rep) = rep { println!("{}: {} trips.txt rows active before frequency expansion", time::fmt_date(date), rep.trip_rows_active(tt, date)); }
 }
 
@@ -131,7 +148,13 @@ fn print_station(tt: &Timetable, didok: u32) {
     println!("  {:<6} {:<7} {:<11} {:<10} {:<16} {:>7} {:>4} {:>7} {:>8}  sloid", "label", "sectors", "lat", "lon", "precision", "compass", "acc", "dist m", "patterns");
     for (i, s) in stops {
         let id = if s.gtfs_id == s.sloid { s.sloid.clone() } else { format!("{}  [gtfs {}]", s.sloid, s.gtfs_id) };
-        println!("  {:<6} {:<7} {:<11.6} {:<10.6} {:<16} {:>7} {:>4} {:>7.1} {:>8}  {id}", if s.label.is_empty() { "-" } else { &s.label }, if s.sectors.is_empty() { "-" } else { &s.sectors }, s.pos.lat_deg(), s.pos.lon_deg(), format!("{:?}", s.precision), s.compass, s.access as u8, s.pos.dist_m(&st.pos), tt.stop_patterns(i).len());
+        println!(
+            "  {:<6} {:<7} {:<11.6} {:<10.6} {:<16} {:>7} {:>4} {:>7.1} {:>8}  {id}",
+            if s.label.is_empty() { "-" } else { &s.label },
+            if s.sectors.is_empty() { "-" } else { &s.sectors },
+            s.pos.lat_deg(), s.pos.lon_deg(), format!("{:?}", s.precision),
+            s.compass, s.access as u8, s.pos.dist_m(&st.pos), tt.stop_patterns(i).len()
+        );
     }
 }
 
@@ -211,8 +234,18 @@ fn frequency_example(tt: &Timetable, date: Date) {
             let (stops, first, last) = (tt.pattern_stops(*p), trips[0], *trips.last().unwrap());
             let name = |s: StopIdx| tt.stations[tt.stops[s as usize].station as usize].name.as_str();
             let gaps: Vec<i32> = trips.windows(2).map(|w| tt.dep(w[1], 0) - tt.dep(w[0], 0)).collect();
-            println!("  {} {} {:?} ({}): {} -> {}, ride {} s; template {}", line.category, line.name, line.mode, tt.agencies[line.agency as usize].name, name(stops[0]), name(*stops.last().unwrap()), tt.arr(first, stops.len() - 1) - tt.dep(first, 0), id);
-            println!("    window {} .. {}, real headway {} s, {} trips materialised, gaps {:?}..{:?} s, last gap {:?} s, runs on {}: yes\n    first ids: {}, {}", hms(tt.dep(first, 0)), hms(tt.dep(last, 0)), tt.trips[first as usize].headway_s, trips.len(), gaps.iter().min(), gaps.iter().max(), gaps.last(), time::fmt_date(date), tt.trip_gtfs_id(first), tt.trip_gtfs_id(trips[1.min(trips.len() - 1)]));
+            println!(
+                "  {} {} {:?} ({}): {} -> {}, ride {} s; template {}",
+                line.category, line.name, line.mode, tt.agencies[line.agency as usize].name,
+                name(stops[0]), name(*stops.last().unwrap()),
+                tt.arr(first, stops.len() - 1) - tt.dep(first, 0), id
+            );
+            println!(
+                "    window {} .. {}, real headway {} s, {} trips materialised, gaps {:?}..{:?} s, last gap {:?} s, runs on {}: yes\n    first ids: {}, {}",
+                hms(tt.dep(first, 0)), hms(tt.dep(last, 0)), tt.trips[first as usize].headway_s,
+                trips.len(), gaps.iter().min(), gaps.iter().max(), gaps.last(),
+                time::fmt_date(date), tt.trip_gtfs_id(first), tt.trip_gtfs_id(trips[1.min(trips.len() - 1)])
+            );
             shown += 1;
             break;
         }
@@ -239,7 +272,12 @@ fn dump_sample(tt: &Timetable, n: usize, path: &Path) -> Result<()> {
     for t in (0..tt.trips.len()).step_by((tt.trips.len() / n.max(1)).max(1)) {
         let (t, trip) = (t as u32, &tt.trips[t]);
         let dates: Vec<String> = (0..tt.n_days as Date).map(|d| tt.start_date + d).filter(|&d| tt.trip_active(t, d)).map(|d| time::fmt_date(d).replace('-', "")).collect();
-        writeln!(w, "T\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", tt.trip_gtfs_id(t), tt.trip_line(t).gtfs_route_id, tt.str(trip.headsign), tt.str(trip.short_name), tt.str(trip.sjyid), trip.flags & TRIP_FREQUENCY, trip.headway_s, dates.join(","))?;
+        writeln!(
+            w, "T\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            tt.trip_gtfs_id(t), tt.trip_line(t).gtfs_route_id, tt.str(trip.headsign),
+            tt.str(trip.short_name), tt.str(trip.sjyid), trip.flags & TRIP_FREQUENCY,
+            trip.headway_s, dates.join(",")
+        )?;
         for (i, (&s, &fl)) in tt.pattern_stops(trip.pattern).iter().zip(tt.pattern_flags(trip.pattern)).enumerate() {
             writeln!(w, "S\t{}\t{i}\t{}\t{}\t{}\t{fl}", tt.trip_gtfs_id(t), tt.stops[s as usize].gtfs_id, tt.arr(t, i), tt.dep(t, i))?;
         }

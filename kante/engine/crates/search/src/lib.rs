@@ -219,7 +219,12 @@ pub fn build_with(tt: &Timetable, pbfs: &[PathBuf], bbox: Option<BBox>, off: &Of
                 let (missing, wanted) = pictures::missing(&raw, &pics);
                 complete = missing == 0;
                 let (photos, logos) = pictures::apply(&mut raw, &pics);
-                log(format!("pictures: {photos} photos and {logos} logos from Wikidata ({} items in {}; {missing} of the {wanted} items wanted not in it{})", pics.len(), path.display(), if complete { "" } else { ": clients look those up on Wikidata" }));
+                log(format!(
+                    "pictures: {photos} photos and {logos} logos from Wikidata ({} items in {}; {missing} of the {wanted} items wanted not in it{})",
+                    pics.len(),
+                    path.display(),
+                    if complete { "" } else { ": clients look those up on Wikidata" }
+                ));
             }
             Err(e) => log(format!("pictures: none from Wikidata: {e:#}")),
         }
@@ -239,7 +244,10 @@ pub fn build_from_raw_with(tt: &Timetable, mut raw: RawData, off: &Official, log
     if !off.localities.is_empty() || !off.names.is_empty() {
         let stops: Vec<LatLon> = tt.stations.iter().map(|s| s.pos).collect();
         let st = official::add_places(&mut raw, off, &stops);
-        log(format!("official places: {} postcodes; {} localities ({} OpenStreetMap has); {} names ({} OpenStreetMap or the directory has)", st.postcodes, st.localities, st.localities_known, st.names, st.names_known));
+        log(format!(
+            "official places: {} postcodes; {} localities ({} OpenStreetMap has); {} names ({} OpenStreetMap or the directory has)",
+            st.postcodes, st.localities, st.localities_known, st.names, st.names_known
+        ));
     }
     assemble(tt, &raw, off, log)
 }
@@ -710,7 +718,12 @@ mod build {
     }
     pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
         let t0 = Instant::now();
-        let mut ix = SearchIndex { feed_version: tt.feed_version.clone(), n_stations: tt.stations.len() as u32, sources: off.sources.iter().map(|s| s.to_string()).collect(), ..SearchIndex::default() };
+        let mut ix = SearchIndex {
+            feed_version: tt.feed_version.clone(),
+            n_stations: tt.stations.len() as u32,
+            sources: off.sources.iter().map(|s| s.to_string()).collect(),
+            ..SearchIndex::default()
+        };
         let (mut streets_k, mut cities_k, mut pcs, mut hns) = (Keyed::new(), Keyed::new(), Interner::with_empty(), Interner::default());
         let mut addrs: Vec<A> = Vec::with_capacity(raw.addrs.len());
         for a in raw.addrs.iter().filter(|a| !a.pos.is_none()) {
@@ -744,13 +757,20 @@ mod build {
         };
         let n_incomplete = addrs.iter().filter(|a| a.pid == 0 || a.cid == 0).count();
         addrs.par_iter_mut().for_each(|a| if a.pid == 0 || a.cid == 0 { (a.pid, a.cid) = fill(a.skey, a.pid, a.cid, a.pos); });
-        log(format!("build: {} address points, {n_incomplete} without city or postcode, {} still incomplete after fill-in ({:.1}s)", addrs.len(), addrs.iter().filter(|a| a.pid == 0 || a.cid == 0).count(), t0.elapsed().as_secs_f32()));
+        log(format!(
+            "build: {} address points, {n_incomplete} without city or postcode, {} still incomplete after fill-in ({:.1}s)",
+            addrs.len(), addrs.iter().filter(|a| a.pid == 0 || a.cid == 0).count(), t0.elapsed().as_secs_f32()
+        ));
         let (mut st_ids, mut streets) = (FxHashMap::default(), Vec::<StreetB>::new());
         let (mut loc_ids, mut loc_list) = (FxHashMap::default(), Vec::<(u32, u32)>::new());
         let mut get_street = |streets: &mut Vec<StreetB>, skey: u32, cid: u32, pos: LatLon| -> u32 {
             let cell = if cid == 0 { (pos.lat.div_euclid(KM_LAT * 10), pos.lon.div_euclid(KM_LON * 10)) } else { (0, 0) };
             *st_ids.entry((skey, cid, cell.0, cell.1)).or_insert_with(|| {
-                streets.push(StreetB { skey, cid, way_n: 0, way_lat: 0, way_lon: 0, way_pid: 0, way_votes: 0, way_best: (f32::MAX, LatLon::NONE), pos: LatLon::NONE, loc: LOC_NONE, n_houses: 0, multi_pc: false, pids: Vec::new() });
+                streets.push(StreetB {
+                    skey, cid, way_n: 0, way_lat: 0, way_lon: 0, way_pid: 0, way_votes: 0,
+                    way_best: (f32::MAX, LatLon::NONE), pos: LatLon::NONE, loc: LOC_NONE,
+                    n_houses: 0, multi_pc: false, pids: Vec::new(),
+                });
                 streets.len() as u32 - 1
             })
         };
@@ -776,7 +796,15 @@ mod build {
             ix.hn_raw.push(hns.items[old as usize].as_bytes());
             ix.hn_key.push(hn_keys[old as usize].as_bytes());
         }
-        let mut houses: Vec<H> = addrs.iter().map(|a| H { street: get_street(&mut streets, a.skey, a.cid, a.pos), hn: hn_rank[a.hn as usize], pos: a.pos, loc: get_loc(&mut loc_list, a.pid, a.cid) }).collect();
+        let mut houses: Vec<H> = addrs
+            .iter()
+            .map(|a| H {
+                street: get_street(&mut streets, a.skey, a.cid, a.pos),
+                hn: hn_rank[a.hn as usize],
+                pos: a.pos,
+                loc: get_loc(&mut loc_list, a.pid, a.cid),
+            })
+            .collect();
         let mut city_houses = vec![0u32; cities_k.keys.items.len()];
         drop(addrs);
         houses.par_sort_unstable_by_key(|h| (h.street, h.hn, h.pos.lat, h.pos.lon));
@@ -1046,7 +1074,8 @@ mod build {
         }
         prefix_sum(&mut ncount);
         prefix_sum(&mut lcount);
-        let (mut npost, mut lpost, mut nc, mut lc) = (vec![0u32; ncount[n_vocab] as usize], vec![0u32; lcount[n_vocab] as usize], ncount.clone(), lcount.clone());
+        let (mut npost, mut lpost) = (vec![0u32; ncount[n_vocab] as usize], vec![0u32; lcount[n_vocab] as usize]);
+        let (mut nc, mut lc) = (ncount.clone(), lcount.clone());
         for (di, &n_name) in n_name_of.iter().enumerate() {
             for &e in &fwd[fwd_off[di] as usize..fwd_off[di + 1] as usize] {
                 let id = (e & ID_MASK) as usize;
@@ -1171,8 +1200,14 @@ mod tests {
         let ll = LatLon::from_deg;
         assert!([ll(47.1394, 9.5228), ll(47.2126, 9.5233), ll(47.1126, 9.5767)].into_iter().all(country::in_liechtenstein));
         assert!([ll(47.1690, 9.4780), ll(47.2372, 9.5983), ll(47.0430, 9.4430), ll(46.9480, 7.4474)].into_iter().all(|p| !country::in_liechtenstein(p)));
-        assert_eq!((country::of(ll(47.1394, 9.5228)), country::named("liechtenstein", false), country::named("liecht", true)), (country::Country::Liechtenstein, Some(country::Country::Liechtenstein), Some(country::Country::Liechtenstein)));
-        assert_eq!((country::named("liecht", false), country::named("schweiz", false), country::named("schwe", false), country::named("bern", true)), (None, Some(country::Country::Switzerland), None, None));
+        assert_eq!(
+            (country::of(ll(47.1394, 9.5228)), country::named("liechtenstein", false), country::named("liecht", true)),
+            (country::Country::Liechtenstein, Some(country::Country::Liechtenstein), Some(country::Country::Liechtenstein))
+        );
+        assert_eq!(
+            (country::named("liecht", false), country::named("schweiz", false), country::named("schwe", false), country::named("bern", true)),
+            (None, Some(country::Country::Switzerland), None, None)
+        );
         let dir = std::env::temp_dir().join(format!("kante-pictures-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("pictures.tsv");
@@ -1207,7 +1242,13 @@ mod tests {
         let (p1, p2, u1, u2) = (ll(46.9482, 7.4405), ll(46.9485, 7.4410), ll(46.9486, 7.4412), ll(46.9490, 7.4418));
         let mut raw = RawData::default();
         for (n, pos) in [("1", h1), ("2", h2), ("99", h99)] { raw.add_addr("Langgasse", n, "3011", "Bern", pos); }
-        let info = PoiInfo { website: "https://migros.ch".into(), phone: "+41 58 570 00 00".into(), opening_hours: "Mo-Sa 07:30-20:00".into(), logo: "https://upload.wikimedia.org/migros.svg".into(), ..Default::default() };
+        let info = PoiInfo {
+            website: "https://migros.ch".into(),
+            phone: "+41 58 570 00 00".into(),
+            opening_hours: "Mo-Sa 07:30-20:00".into(),
+            logo: "https://upload.wikimedia.org/migros.svg".into(),
+            ..Default::default()
+        };
         for (i, (name, pos)) in [("Migros A", p1), ("Migros B", p2)].into_iter().enumerate() {
             raw.add_poi(name, "", "Supermarket", 30, CLASS_POI, "3011", "Bern", pos, 100 + 4 * i as u64);
             raw.add_poi_tags("shop:supermarket", 20);

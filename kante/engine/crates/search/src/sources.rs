@@ -418,7 +418,10 @@ pub(crate) mod cats {
         ("parking", &["Car park", "Car park entrance"]), ("bike", &["Bike rental", "Bike shop"]), ("taxi", &["Taxi rank"]),
         ("car", &["Petrol station", "Charging station", "Car rental", "Car sharing", "Car dealer", "Car repair", "Motorway services", "Rest area"]),
         ("airport", &["Airport", "Airport terminal", "Heliport"]), ("info", &["Ticket office", "Tourist information", "Travel agency"]),
-        ("sport", &["Stadium", "Sports centre", "Sports hall", "Sports pitch", "Sports track", "Golf course", "Minigolf", "Ice rink", "Riding centre", "Bowling", "Gym", "Dojo", "Escape room", "Ski area"]),
+        ("sport", &[
+            "Stadium", "Sports centre", "Sports hall", "Sports pitch", "Sports track", "Golf course",
+            "Minigolf", "Ice rink", "Riding centre", "Bowling", "Gym", "Dojo", "Escape room", "Ski area",
+        ]),
         ("swim", &["Swimming pool", "Water park", "Lido", "Bathing place", "Public bath", "Sauna", "Marina", "Boat rental"]),
         ("park", &["Park", "Garden", "Nature reserve", "Playground", "Dog park", "Common", "Picnic site", "Fire pit"]),
         ("mountain", &["Peak", "Mountain pass", "Glacier", "Ridge", "Valley", "Gorge", "Cave"]),
@@ -470,7 +473,13 @@ pub(crate) mod cats {
                 cuisine: "italian;pizza", diet_vegan: "yes", website: "www.example.ch;https://other.ch", contact_phone: "+41 31 000 00 00",
                 opening_hours: "Mo-Fr 11:00-14:00", wikidata: "Q72", brand_wikidata: "not-an-id", stars: "3S", ..Tags::default()
             });
-            assert_eq!((info.cuisine.as_str(), info.diet.as_str(), info.website.as_str(), info.phone.as_str(), info.opening_hours.as_str(), info.wikidata.as_str(), info.brand_wikidata.as_str(), info.stars.as_str()), ("Italian, Pizza", "Vegan options", "https://www.example.ch", "+41 31 000 00 00", "Mo-Fr 11:00-14:00", "Q72", "", "3S"));
+            assert_eq!(
+                (
+                    info.cuisine.as_str(), info.diet.as_str(), info.website.as_str(), info.phone.as_str(),
+                    info.opening_hours.as_str(), info.wikidata.as_str(), info.brand_wikidata.as_str(), info.stars.as_str()
+                ),
+                ("Italian, Pizza", "Vegan options", "https://www.example.ch", "+41 31 000 00 00", "Mo-Fr 11:00-14:00", "Q72", "", "3S")
+            );
             for w in ["italian", "italienisch", "pizza", "pizzeria", "vegan"] { assert!(kw.split(' ').any(|k| k == w)); }
             for (w, b) in [("Q0", "Q042;Q7"), ("Q01", "q7"), ("Q 1", "Q")] {
                 let (i, _) = details(&Tags { wikidata: w, brand_wikidata: b, ..Tags::default() });
@@ -480,7 +489,10 @@ pub(crate) mod cats {
             assert_eq!((i.wikidata.as_str(), i.brand_wikidata.as_str()), ("Q10", "Q7"));
             assert!(details(&Tags::default()).0.is_empty());
             let site = |w: &'static str| details(&Tags { website: w, contact_website: "https://fallback.ch", ..Tags::default() }).0.website;
-            assert_eq!((site("HTTPS://x.ch").as_str(), site("mailto:info@x.ch").as_str(), site("x.ch:8080/menu").as_str(), site(" ").as_str()), ("https://x.ch", "", "https://x.ch:8080/menu", "https://fallback.ch"));
+            assert_eq!(
+                (site("HTTPS://x.ch").as_str(), site("mailto:info@x.ch").as_str(), site("x.ch:8080/menu").as_str(), site(" ").as_str()),
+                ("https://x.ch", "", "https://x.ch:8080/menu", "https://fallback.ch")
+            );
             let vegan = details(&Tags { diet_vegan: "only", diet_vegetarian: "yes", cuisine: "regional;steak_house", ..Tags::default() });
             assert_eq!(vegan.0.diet, "Vegan");
             for w in ["regional", "swiss", "schweizer", "steak", "house"] { assert_eq!(vegan.1.split(' ').any(|k| k == w), w == "steak"); }
@@ -488,7 +500,10 @@ pub(crate) mod cats {
             let mut kw = String::new();
             cuisine_keywords("italian;japanese;thai;vietnamese;chinese;indian", "yes", "", &mut kw);
             assert!(kw.len() <= 150 && ["vegan", "italian", "japanese", "thai", "vietnamese", "chinese", "indian"].iter().all(|&w| kw.split(' ').any(|k| k == w)));
-            assert_eq!((icon("Restaurant", CLASS_POI), icon("Town", CLASS_PLACE_MAJOR), icon("Shoe shop", CLASS_POI), icon("Bicycle repair", CLASS_POI), icon("Lake", CLASS_NATURE)), ("restaurant", "city", "shop", "place", "water"));
+            assert_eq!(
+                (icon("Restaurant", CLASS_POI), icon("Town", CLASS_PLACE_MAJOR), icon("Shoe shop", CLASS_POI), icon("Bicycle repair", CLASS_POI), icon("Lake", CLASS_NATURE)),
+                ("restaurant", "city", "shop", "place", "water")
+            );
         }
     }
 }
@@ -824,7 +839,10 @@ pub(crate) mod osm {
             let mut seen = rustc_hash::FxHashSet::default();
             out.pois.retain(|p| p.code == 0 || seen.insert(p.code));
         }
-        log(format!("pbf: {} address points, {} places ({} more found by kind only), {} street segments ({} points) in {:.1}s", out.addrs.len(), out.pois.len(), out.extra.len(), out.segs.len(), out.seg_pts.len(), t0.elapsed().as_secs_f32()));
+        log(format!(
+            "pbf: {} address points, {} places ({} more found by kind only), {} street segments ({} points) in {:.1}s",
+            out.addrs.len(), out.pois.len(), out.extra.len(), out.segs.len(), out.seg_pts.len(), t0.elapsed().as_secs_f32()
+        ));
         Ok(out)
     }
 }
@@ -949,7 +967,8 @@ pub(crate) mod official {
             let Some((_, body)) = csv.first() else { bail!("{}: no .csv in it", zip_path.display()) };
             let (head, lines) = split_header(body);
             let col = |c: &str| head.iter().position(|x| x.trim() == c).with_context(|| format!("{}: no column {c}", zip_path.display()));
-            let (name, pc, extra, com, canton, share, e, n) = (col("Ortschaftsname")?, col("PLZ4")?, col("Zusatzziffer")?, col("Gemeindename")?, col("Kantonskürzel")?, col("Adressenanteil")?, col("E")?, col("N")?);
+            let (name, pc, extra, com) = (col("Ortschaftsname")?, col("PLZ4")?, col("Zusatzziffer")?, col("Gemeindename")?);
+            let (canton, share, e, n) = (col("Kantonskürzel")?, col("Adressenanteil")?, col("E")?, col("N")?);
             let (mut r, mut rows) = (Vec::new(), Vec::new());
             for line in lines {
                 split_csv(line, b';', &mut r);

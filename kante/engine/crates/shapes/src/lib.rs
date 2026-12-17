@@ -203,7 +203,11 @@ pub fn build_input(input: Input, pbfs: &[PathBuf], threads: usize) -> Result<(Sh
                         st.straight_other += 1;
                         if st.samples.len() < 40 && st.straight_other % 97 == 1 {
                             let (sa, sb) = (&stops[stop_ix[h] as usize], &stops[stop_ix[h + 1] as usize]);
-                            st.samples.push(format!("{} {} {} ({:.5},{:.5}) -> {} ({:.5},{:.5}) {:.0} m", mode.as_str(), line, sa.3, sa.0.lat_deg(), sa.0.lon_deg(), sb.3, sb.0.lat_deg(), sb.0.lon_deg(), sa.0.dist_m(&sb.0)));
+                            st.samples.push(format!(
+                                "{} {} {} ({:.5},{:.5}) -> {} ({:.5},{:.5}) {:.0} m",
+                                mode.as_str(), line, sa.3, sa.0.lat_deg(), sa.0.lon_deg(),
+                                sb.3, sb.0.lat_deg(), sb.0.lon_deg(), sa.0.dist_m(&sb.0)
+                            ));
                         }
                     }
                 }
@@ -260,13 +264,28 @@ pub mod matcher {
         let tc = |deg: f32| deg.to_radians().cos();
         Some(match mode {
             Mode::Bus | Mode::OnDemand => mk_profile(
-                &[(MOTORWAY, 25.0), (TRUNK, 22.0), (PRIMARY, 15.0), (SECONDARY, 13.5), (TERTIARY, 12.0), (UNCLASSIFIED, 9.0), (RESIDENTIAL, 6.5), (LIVING, 3.0), (SERVICE, 4.0), (BUSWAY, 12.0), (TRACK, 3.0)],
+                &[
+                    (MOTORWAY, 25.0), (TRUNK, 22.0), (PRIMARY, 15.0), (SECONDARY, 13.5), (TERTIARY, 12.0),
+                    (UNCLASSIFIED, 9.0), (RESIDENTIAL, 6.5), (LIVING, 3.0), (SERVICE, 4.0), (BUSWAY, 12.0), (TRACK, 3.0),
+                ],
                 20.0, 3.0, 70.0, 250.0, 8, 0.5, 25.0, 8.0, tc(165.0), 300.0, RK_BUS, false, 40.0, 600.0,
             ),
-            Mode::Rail | Mode::RackRail => mk_profile(&[(RAIL, 30.0), (NARROW, 25.0), (LIGHT, 15.0), (TRAM, 4.0), (SUBWAY, 4.0), (FUNI, 3.0)], 1.0, 3.0, 120.0, 400.0, 12, 0.2, 45.0, 20.0, tc(100.0), 300.0, RK_TRAIN | RK_SUBWAY, true, 100.0, 900.0),
-            Mode::Tram => mk_profile(&[(TRAM, 10.0), (LIGHT, 10.0), (NARROW, 8.0), (SUBWAY, 8.0), (RAIL, 4.0)], 4.0, 3.0, 60.0, 200.0, 8, 0.4, 20.0, 7.0, tc(120.0), 600.0, RK_TRAM | RK_SUBWAY, false, 40.0, 600.0),
-            Mode::Metro => mk_profile(&[(SUBWAY, 12.0), (LIGHT, 10.0), (RAIL, 8.0), (NARROW, 8.0), (TRAM, 5.0), (FUNI, 5.0)], 1.0, 3.0, 120.0, 300.0, 8, 0.2, 20.0, 10.0, tc(120.0), 300.0, RK_SUBWAY | RK_TRAIN, true, 80.0, 600.0),
-            Mode::Funicular => mk_profile(&[(FUNI, 5.0), (RAIL, 3.0), (NARROW, 3.0), (LIGHT, 3.0), (AERIAL, 2.0)], 1.0, 3.0, 120.0, 300.0, 6, 0.1, 12.0, 5.0, tc(120.0), 0.0, RK_FUNI | RK_TRAIN, false, 80.0, 300.0),
+            Mode::Rail | Mode::RackRail => mk_profile(
+                &[(RAIL, 30.0), (NARROW, 25.0), (LIGHT, 15.0), (TRAM, 4.0), (SUBWAY, 4.0), (FUNI, 3.0)],
+                1.0, 3.0, 120.0, 400.0, 12, 0.2, 45.0, 20.0, tc(100.0), 300.0, RK_TRAIN | RK_SUBWAY, true, 100.0, 900.0,
+            ),
+            Mode::Tram => mk_profile(
+                &[(TRAM, 10.0), (LIGHT, 10.0), (NARROW, 8.0), (SUBWAY, 8.0), (RAIL, 4.0)],
+                4.0, 3.0, 60.0, 200.0, 8, 0.4, 20.0, 7.0, tc(120.0), 600.0, RK_TRAM | RK_SUBWAY, false, 40.0, 600.0,
+            ),
+            Mode::Metro => mk_profile(
+                &[(SUBWAY, 12.0), (LIGHT, 10.0), (RAIL, 8.0), (NARROW, 8.0), (TRAM, 5.0), (FUNI, 5.0)],
+                1.0, 3.0, 120.0, 300.0, 8, 0.2, 20.0, 10.0, tc(120.0), 300.0, RK_SUBWAY | RK_TRAIN, true, 80.0, 600.0,
+            ),
+            Mode::Funicular => mk_profile(
+                &[(FUNI, 5.0), (RAIL, 3.0), (NARROW, 3.0), (LIGHT, 3.0), (AERIAL, 2.0)],
+                1.0, 3.0, 120.0, 300.0, 6, 0.1, 12.0, 5.0, tc(120.0), 0.0, RK_FUNI | RK_TRAIN, false, 80.0, 300.0,
+            ),
             Mode::Boat => mk_profile(&[(FERRY, 8.0)], 1.0, 1.0, 800.0, 1500.0, 8, 0.02, 12.0, 6.0, -1.0, 0.0, RK_FERRY, false, 600.0, 600.0),
             Mode::Cableway => mk_profile(&[(AERIAL, 6.0)], 1.0, 1.0, 150.0, 400.0, 6, 0.1, 12.0, 6.0, tc(120.0), 0.0, RK_AERIAL, false, 150.0, 120.0),
             Mode::Lift | Mode::Other => return None,
@@ -679,7 +698,11 @@ mod tests {
         let net = from_parts(&pts, &[(RAIL, BOTH, "", vec![0, 1, 2, 3]), (RAIL, BOTH, "", vec![4, 5, 6, 7]), (RAIL, BOTH, "", vec![1, 6]), (RAIL, BOTH, "", vec![5, 2])], &[(RK_TRAIN, "S1", vec![0])]);
         let m = run(&net, Mode::Rail, "S1", &[stop(ox + 100.0, oy - 3.0, ""), stop(ox + 1500.0, oy + 2.6, ""), stop(ox + 2900.0, oy - 3.0, "")]);
         assert!(m.hops == [HOP_LINE, HOP_LINE] && off_line(&m, oy) < 0.01);
-        let net = from_parts(&[[ox, oy], [ox + 1000.0, oy], [ox + 2000.0, oy + 100.0], [ox + 2000.0, oy - 100.0]], &[(RAIL, BOTH, "", vec![0, 1]), (RAIL, BOTH, "", vec![1, 2]), (RAIL, BOTH, "", vec![1, 3])], &[]);
+        let net = from_parts(
+            &[[ox, oy], [ox + 1000.0, oy], [ox + 2000.0, oy + 100.0], [ox + 2000.0, oy - 100.0]],
+            &[(RAIL, BOTH, "", vec![0, 1]), (RAIL, BOTH, "", vec![1, 2]), (RAIL, BOTH, "", vec![1, 3])],
+            &[],
+        );
         let (a, b) = (stop(ox + 1900.0, oy + 95.0, ""), stop(ox + 1900.0, oy - 95.0, ""));
         assert_eq!(run(&net, Mode::Rail, "", &[a, b]).hops, vec![HOP_STRAIGHT]);
         let m = run(&net, Mode::Rail, "", &[a, stop(ox + 300.0, oy + 3.0, ""), b]);
@@ -699,26 +722,60 @@ mod tests {
         }
         assert!(off_line(&run(&from_parts(&pts, &ways, &[]), Mode::Rail, "", &[stop(ox + 500.0, oy + 13.0, "3"), stop(ox + 1500.0, oy + 13.0, "3")]), oy + 10.0) < 0.01);
         let pts = [[ox, oy], [ox + 400.0, oy], [ox + 800.0, oy], [ox + 800.0, oy + 40.0], [ox + 400.0, oy + 40.0], [ox, oy + 40.0]];
-        let ways = [(TERTIARY, F_FWD, "", vec![0, 1]), (TERTIARY, F_FWD, "", vec![1, 2]), (TERTIARY, BOTH, "", vec![2, 3]), (TERTIARY, F_FWD, "", vec![3, 4]), (TERTIARY, F_FWD, "", vec![4, 5]), (TERTIARY, BOTH, "", vec![5, 0])];
+        let ways = [
+            (TERTIARY, F_FWD, "", vec![0, 1]), (TERTIARY, F_FWD, "", vec![1, 2]), (TERTIARY, BOTH, "", vec![2, 3]),
+            (TERTIARY, F_FWD, "", vec![3, 4]), (TERTIARY, F_FWD, "", vec![4, 5]), (TERTIARY, BOTH, "", vec![5, 0]),
+        ];
         let net = from_parts(&pts, &ways, &[(RK_BUS, "7", vec![0, 1, 2]), (RK_BUS, "7", vec![3, 4, 5])]);
         let (p, st) = (profile(Mode::Bus).unwrap(), |x: f32, y: f32| StopIn { pos: LatLon::from_xy(x, y), label: "", precision: Precision::Edge });
         let back = [st(ox + 700.0, oy + 44.0), st(ox + 400.0, oy + 44.0), st(ox + 100.0, oy + 44.0)];
-        assert_eq!((pick_relation(&net, &p, "7", &[st(ox + 100.0, oy - 4.0), st(ox + 400.0, oy - 4.0), st(ox + 700.0, oy - 4.0)]).map(|r| r.0), pick_relation(&net, &p, "7", &back).map(|r| r.0), pick_relation(&net, &p, "8", &back)), (Some(0), Some(1), None));
+        let fwd = [st(ox + 100.0, oy - 4.0), st(ox + 400.0, oy - 4.0), st(ox + 700.0, oy - 4.0)];
+        assert_eq!(
+            (pick_relation(&net, &p, "7", &fwd).map(|r| r.0), pick_relation(&net, &p, "7", &back).map(|r| r.0), pick_relation(&net, &p, "8", &back)),
+            (Some(0), Some(1), None)
+        );
         assert_eq!(pick_relation(&from_parts(&pts, &ways, &[(RK_BUS, "9", vec![0, 1, 2])]), &p, "9", &[st(ox + 700.0, oy - 4.0), st(ox + 100.0, oy - 4.0)]).map(|r| r.1), Some(2));
-        let m = run(&from_parts(&[[ox, oy], [ox + 3000.0, oy]], &[(RAIL, BOTH, "", vec![0, 1])], &[]), Mode::Rail, "", &[stop(ox + 100.0, oy, ""), stop(ox + 1000.0, oy, ""), stop(ox + 2000.0, oy + 3000.0, ""), stop(ox + 2900.0, oy, ""), stop(ox + 2950.0, oy, "")]);
+        let line_net = from_parts(&[[ox, oy], [ox + 3000.0, oy]], &[(RAIL, BOTH, "", vec![0, 1])], &[]);
+        let m = run(
+            &line_net, Mode::Rail, "",
+            &[stop(ox + 100.0, oy, ""), stop(ox + 1000.0, oy, ""), stop(ox + 2000.0, oy + 3000.0, ""), stop(ox + 2900.0, oy, ""), stop(ox + 2950.0, oy, "")],
+        );
         assert_eq!((m.hops, m.at.len()), (vec![HOP_NET, HOP_STRAIGHT, HOP_STRAIGHT, HOP_NET], 5));
         assert_eq!((norm_ref("IC 1"), norm_ref("S 3"), norm_track("07"), norm_track("3a"), norm_track("0")), (norm_ref("ic1"), "S3".into(), "7".into(), "3A".into(), "0".into()));
         assert_eq!(crate::encode([LatLon::from_deg(38.5, -120.2), LatLon::from_deg(40.7, -120.95), LatLon::from_deg(43.252, -126.453)]), "_p~iF~ps|U_ulLnnqC_mqNvxq`@");
         let hnet = from_parts(&[[1000.0, 1000.0], [1000.0, 1000.0], [1100.0, 1000.0], [1100.0, 1000.0], [1100.0, 1000.0]], &[(RAIL, BOTH, "", vec![0, 1, 2, 3, 4])], &[]);
-        assert_eq!((hnet.geom(0).len(), hnet.de_heading(0, false), hnet.de_heading(0, true), hnet.de_heading(1, false), hnet.de_heading(1, true)), (5, [1.0, 0.0], [1.0, 0.0], [-1.0, 0.0], [-1.0, 0.0]));
-        let loop_net = from_parts(&[[ox, oy], [ox, oy + 3000.0], [ox - 1500.0, oy + 5000.0], [ox + 500.0, oy + 6200.0], [ox + 2500.0, oy + 5000.0], [ox + 1000.0, oy + 3000.0], [ox + 1000.0, oy]], &[(RAIL, BOTH, "", vec![0, 1, 2]), (RAIL, BOTH, "", vec![2, 3, 4]), (RAIL, BOTH, "", vec![4, 5, 6])], &[(RK_TRAIN, "RE1", vec![0, 1, 2])]);
+        assert_eq!(
+            (hnet.geom(0).len(), hnet.de_heading(0, false), hnet.de_heading(0, true), hnet.de_heading(1, false), hnet.de_heading(1, true)),
+            (5, [1.0, 0.0], [1.0, 0.0], [-1.0, 0.0], [-1.0, 0.0])
+        );
+        let loop_net = from_parts(
+            &[
+                [ox, oy], [ox, oy + 3000.0], [ox - 1500.0, oy + 5000.0], [ox + 500.0, oy + 6200.0],
+                [ox + 2500.0, oy + 5000.0], [ox + 1000.0, oy + 3000.0], [ox + 1000.0, oy],
+            ],
+            &[(RAIL, BOTH, "", vec![0, 1, 2]), (RAIL, BOTH, "", vec![2, 3, 4]), (RAIL, BOTH, "", vec![4, 5, 6])],
+            &[(RK_TRAIN, "RE1", vec![0, 1, 2])],
+        );
         assert_eq!(run(&loop_net, Mode::Rail, "RE1", &[stop(ox, oy + 100.0, ""), stop(ox + 1000.0, oy + 100.0, "")]).hops, vec![HOP_STRAIGHT]);
-        let curve_net = from_parts(&[[ox, oy], [ox + 400.0, oy + 1100.0], [ox + 1000.0, oy + 1600.0], [ox + 1600.0, oy + 1100.0], [ox + 2000.0, oy]], &[(RAIL, BOTH, "", vec![0, 1, 2, 3, 4])], &[(RK_TRAIN, "RE1", vec![0])]);
+        let curve_net = from_parts(
+            &[[ox, oy], [ox + 400.0, oy + 1100.0], [ox + 1000.0, oy + 1600.0], [ox + 1600.0, oy + 1100.0], [ox + 2000.0, oy]],
+            &[(RAIL, BOTH, "", vec![0, 1, 2, 3, 4])],
+            &[(RK_TRAIN, "RE1", vec![0])],
+        );
         let m = run(&curve_net, Mode::Rail, "RE1", &[stop(ox, oy, ""), stop(ox + 2000.0, oy, "")]);
         let len_m: f32 = m.pts.windows(2).map(|w| dist(w[0], w[1])).sum();
         assert!(m.hops == [HOP_LINE] && len_m > 3500.0 && len_m < 5000.0);
         let p = LatLon::from_deg;
-        let mut sh = crate::Shapes { pattern_shape: vec![0].into(), shape_off: vec![0, 2].into(), shape_hops: vec![0, 1].into(), relation: vec![0].into(), hop_off: vec![0, 3, 5].into(), pts: vec![p(46.94, 7.44), p(46.941, 7.441), p(46.942, 7.441), p(46.942, 7.441), p(46.95, 7.45)].into(), hop_kind: vec![crate::HOP_NET, crate::HOP_LINE].into(), ..Default::default() };
+        let mut sh = crate::Shapes {
+            pattern_shape: vec![0].into(),
+            shape_off: vec![0, 2].into(),
+            shape_hops: vec![0, 1].into(),
+            relation: vec![0].into(),
+            hop_off: vec![0, 3, 5].into(),
+            pts: vec![p(46.94, 7.44), p(46.941, 7.441), p(46.942, 7.441), p(46.942, 7.441), p(46.95, 7.45)].into(),
+            hop_kind: vec![crate::HOP_NET, crate::HOP_LINE].into(),
+            ..Default::default()
+        };
         assert_eq!(sh.piece_len(0, 0, 2), None);
         sh.measure();
         let way: f32 = sh.piece(0, 0, 2).unwrap().pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum();
@@ -727,6 +784,7 @@ mod tests {
         assert!(sh.piece_len(0, 0, 2).is_none() && sh.piece_len(0, 0, 1).is_some());
         let (a, b, mut out, mut ix) = (p(46.94, 7.44), p(46.95, 7.45), crate::Shapes { hop_off: vec![0].into(), ..Default::default() }, Default::default());
         let (net, straight) = (crate::pool_hop(&mut out, &mut ix, &[a, b], HOP_NET), crate::pool_hop(&mut out, &mut ix, &[a, b], HOP_STRAIGHT));
-        assert!(crate::pool_hop(&mut out, &mut ix, &[a, b], HOP_NET) == net && net != straight && (out.hop_kind[net as usize], out.hop_kind[straight as usize]) == (HOP_NET, HOP_STRAIGHT) && out.hop_off == vec![0, 2, 4]);
+        assert_eq!(crate::pool_hop(&mut out, &mut ix, &[a, b], HOP_NET), net);
+        assert!(net != straight && (out.hop_kind[net as usize], out.hop_kind[straight as usize]) == (HOP_NET, HOP_STRAIGHT) && out.hop_off == vec![0, 2, 4]);
     }
 }

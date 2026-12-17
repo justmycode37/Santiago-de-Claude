@@ -25,31 +25,25 @@ pub struct SlopeStats {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Class {
-    Flat,
-    Ground,
-    Span,
-    Stairs,
-}
+enum Class { Flat, Ground, Span, Stairs }
 
 fn class_of(ed: &WalkEdge) -> Class {
     let on_ground = ed.level_a == ed.level_b && (ed.level_a == LEVEL_NONE || ed.level_a == 0);
     let outdoor = ed.flags & EF_INDOOR == 0;
     match ed.kind {
-        EdgeKind::Footway | EdgeKind::Sidewalk | EdgeKind::Crossing | EdgeKind::Path | EdgeKind::Pedestrian | EdgeKind::Road | EdgeKind::RoadBusy if outdoor && on_ground => {
+        EdgeKind::Footway | EdgeKind::Sidewalk | EdgeKind::Crossing | EdgeKind::Path
+        | EdgeKind::Pedestrian | EdgeKind::Road | EdgeKind::RoadBusy if outdoor && on_ground => {
             if ed.flags & (EF_BRIDGE | EF_TUNNEL) != 0 { Class::Span } else { Class::Ground }
         }
-        EdgeKind::Steps if outdoor && ed.flags & (EF_BRIDGE | EF_TUNNEL) == 0 && ed.level_a == LEVEL_NONE && ed.level_b == LEVEL_NONE => Class::Stairs,
+        EdgeKind::Steps
+            if outdoor && ed.flags & (EF_BRIDGE | EF_TUNNEL) == 0
+                && ed.level_a == LEVEL_NONE && ed.level_b == LEVEL_NONE => Class::Stairs,
         _ => Class::Flat,
     }
 }
 
 #[derive(Default, Clone, Copy)]
-struct Acc {
-    time: f32,
-    effort: f32,
-    steep: f32,
-}
+struct Acc { time: f32, effort: f32, steep: f32 }
 
 impl Acc {
     fn add(&mut self, run: f32, g: f32) {
@@ -60,14 +54,11 @@ impl Acc {
 }
 
 #[inline]
-fn dm(x: f32) -> u16 {
-    (x * 10.0).round().clamp(0.0, 65_535.0) as u16
-}
+fn dm(x: f32) -> u16 { (x * 10.0).round().clamp(0.0, 65_535.0) as u16 }
 
 fn finish(fwd: Acc, back: Acc, up: f32, down: f32) -> EdgeSlope {
     EdgeSlope {
-        up_dm: dm(up),
-        down_dm: dm(down),
+        up_dm: dm(up), down_dm: dm(down),
         time_dm: [dm(fwd.time), dm(back.time)],
         effort_dm: [dm(fwd.effort), dm(back.effort)],
         steep_dm: [dm(fwd.steep), dm(back.steep)],
@@ -75,9 +66,7 @@ fn finish(fwd: Acc, back: Acc, up: f32, down: f32) -> EdgeSlope {
 }
 
 fn profile(h: &[f32], run: f32, clamped: &mut usize) -> EdgeSlope {
-    if run < 0.05 {
-        return EdgeSlope::default();
-    }
+    if run < 0.05 { return EdgeSlope::default(); }
     let (mut fwd, mut back, mut up, mut down) = (Acc::default(), Acc::default(), 0f32, 0f32);
     for w in h.windows(2) {
         let mut g = (w[1] - w[0]) / run;
@@ -329,24 +318,16 @@ pub mod dem {
             let (x, y) = ((e - self.e0) / self.px - 0.5, (self.n0 - n) / self.px - 0.5);
             (x > -1.0 && y > -1.0 && x < self.width as f64 && y < self.height as f64).then_some((x, y))
         }
-        fn tiles_across(&self) -> u32 {
-            self.width.div_ceil(self.tile_w)
-        }
-        pub fn tiles(&self) -> u32 {
-            self.tiles_across() * self.height.div_ceil(self.tile_h)
-        }
-        pub(crate) fn tile_of(&self, col: u32, row: u32) -> u32 {
-            (row / self.tile_h) * self.tiles_across() + col / self.tile_w
-        }
+        fn tiles_across(&self) -> u32 { self.width.div_ceil(self.tile_w) }
+        pub fn tiles(&self) -> u32 { self.tiles_across() * self.height.div_ceil(self.tile_h) }
+        pub(crate) fn tile_of(&self, col: u32, row: u32) -> u32 { (row / self.tile_h) * self.tiles_across() + col / self.tile_w }
         fn corners(&self, x: f64, y: f64) -> [(u32, u32); 4] {
             let cl = |v: f64, max: u32| (v.max(0.0) as u32).min(max - 1);
             let (c0, r0) = (cl(x.floor(), self.width), cl(y.floor(), self.height));
             let (c1, r1) = (cl(x.floor() + 1.0, self.width), cl(y.floor() + 1.0, self.height));
             [(c0, r0), (c1, r0), (c0, r1), (c1, r1)]
         }
-        pub fn pixels_at(&self, p: (f64, f64)) -> Option<[(u32, u32); 4]> {
-            self.inside(p).map(|(x, y)| self.corners(x, y))
-        }
+        pub fn pixels_at(&self, p: (f64, f64)) -> Option<[(u32, u32); 4]> { self.inside(p).map(|(x, y)| self.corners(x, y)) }
         pub fn height(&self, p: (f64, f64), value: impl Fn(u32, u32) -> f32) -> f32 {
             let Some((x, y)) = self.inside(p) else { return f32::NAN };
             let (fx, fy) = ((x - x.floor()).clamp(0.0, 1.0) as f32, (y - y.floor()).clamp(0.0, 1.0) as f32);
@@ -401,19 +382,13 @@ pub mod dem {
             if scale.len() < 2 || tie.len() < 6 || scale[0] <= 0.0 || (scale[0] - scale[1]).abs() > 1e-9 {
                 bail!("unexpected georeferencing: scale {scale:?}, tie point {tie:?}");
             }
-            if tie[0] != 0.0 || tie[1] != 0.0 {
-                bail!("tie point not at the corner pixel: {tie:?}");
-            }
+            if tie[0] != 0.0 || tie[1] != 0.0 { bail!("tie point not at the corner pixel: {tie:?}"); }
             if !(2_000_000.0..3_000_000.0).contains(&tie[3]) || !(1_000_000.0..2_000_000.0).contains(&tie[4]) {
                 bail!("not in Swiss LV95: tie point {tie:?}");
             }
             let (tile_w, tile_h) = d.chunk_dimensions();
-            if width == 0 || height == 0 || tile_w == 0 || tile_h == 0 {
-                bail!("an empty image");
-            }
-            if tile_w == width && height > tile_h {
-                bail!("a striped TIFF: tiles needed");
-            }
+            if width == 0 || height == 0 || tile_w == 0 || tile_h == 0 { bail!("an empty image"); }
+            if tile_w == width && height > tile_h { bail!("a striped TIFF: tiles needed"); }
             match d.colortype()? {
                 tiff::ColorType::Gray(32) => {}
                 c => bail!("heights as {c:?}, not 32-bit floats"),
@@ -430,12 +405,8 @@ pub mod dem {
             let g = &self.grid;
             format!("{} × {} pixels of {} m from LV95 {} {}, {} bytes", g.width, g.height, g.px, g.e0, g.n0, self.len)
         }
-        pub fn source(&self) -> &Source {
-            &self.src
-        }
-        pub fn failed_tiles(&self) -> usize {
-            self.failed.load(Ordering::Relaxed)
-        }
+        pub fn source(&self) -> &Source { &self.src }
+        pub fn failed_tiles(&self) -> usize { self.failed.load(Ordering::Relaxed) }
         pub fn read_tiles(&self, tiles: &[u32]) -> Vec<(u32, Option<Tile>)> {
             let out: Vec<_> = tiles
                 .par_iter()
@@ -540,12 +511,8 @@ pub mod store {
     }
 
     impl Store {
-        pub fn len(&self) -> usize {
-            self.values.len()
-        }
-        pub fn is_empty(&self) -> bool {
-            self.values.is_empty()
-        }
+        pub fn len(&self) -> usize { self.values.len() }
+        pub fn is_empty(&self) -> bool { self.values.is_empty() }
         #[inline]
         fn get_key(&self, k: u64) -> Option<f32> {
             let i = self.blocks.binary_search(&((k >> 6) as u32)).ok()?;
@@ -553,9 +520,7 @@ pub mod store {
             (m >> bit & 1 == 1).then(|| self.values[self.first[i] as usize + (m & ((1u64 << bit) - 1)).count_ones() as usize])
         }
         #[inline]
-        pub fn get(&self, col: u32, row: u32) -> Option<f32> {
-            self.get_key(key(&self.grid, col, row))
-        }
+        pub fn get(&self, col: u32, row: u32) -> Option<f32> { self.get_key(key(&self.grid, col, row)) }
         pub(crate) fn from_keys(source: String, grid: Grid, keys: impl Iterator<Item = (u64, f32)>) -> Store {
             let mut s = Store { source, grid, ..Default::default() };
             for (k, v) in keys {
@@ -740,12 +705,8 @@ pub mod http {
             let (first, len) = range(url, 0, BLOCK).with_context(|| format!("{url}: cannot be read in ranges"))?;
             Ok(Ranges { url: url.to_string(), len, pos: 0, blocks: vec![(0, first)] })
         }
-        pub fn len(&self) -> u64 {
-            self.len
-        }
-        pub fn is_empty(&self) -> bool {
-            self.len == 0
-        }
+        pub fn len(&self) -> u64 { self.len }
+        pub fn is_empty(&self) -> bool { self.len == 0 }
         fn block(&mut self, b: u64) -> std::io::Result<&[u8]> {
             if let Some(i) = self.blocks.iter().position(|x| x.0 == b) {
                 let x = self.blocks.remove(i);
@@ -756,9 +717,7 @@ pub mod http {
                 if len != self.len {
                     return Err(std::io::Error::other(format!("{}: the file changed while it was read ({} bytes, then {len})", self.url, self.len)));
                 }
-                if self.blocks.len() >= KEEP {
-                    self.blocks.remove(0);
-                }
+                if self.blocks.len() >= KEEP { self.blocks.remove(0); }
                 self.blocks.push((b, v));
             }
             Ok(&self.blocks.last().expect("just pushed").1)
@@ -767,9 +726,7 @@ pub mod http {
 
     impl Read for Ranges {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            if self.pos >= self.len || buf.is_empty() {
-                return Ok(0);
-            }
+            if self.pos >= self.len || buf.is_empty() { return Ok(0); }
             let (b, at) = (self.pos / BLOCK, (self.pos % BLOCK) as usize);
             let block = self.block(b)?;
             let n = (block.len() - at).min(buf.len());
@@ -802,9 +759,7 @@ mod tests {
     use kante_core::util::build_csr;
     use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 
-    fn pt(x: f32, y: f32) -> LatLon {
-        LocalFrame::at_deg(46.948, 7.44).ll((x as f64, y as f64))
-    }
+    fn pt(x: f32, y: f32) -> LatLon { LocalFrame::at_deg(46.948, 7.44).ll((x as f64, y as f64)) }
 
     struct Fn(fn(f64, f64) -> f32);
     impl Terrain for Fn {
@@ -816,9 +771,7 @@ mod tests {
 
     struct Gb(WalkGraph);
     impl Gb {
-        fn new() -> Gb {
-            Gb(WalkGraph { names: [""].into_iter().collect(), ..Default::default() })
-        }
+        fn new() -> Gb { Gb(WalkGraph { names: [""].into_iter().collect(), ..Default::default() }) }
         fn node(&mut self, x: f32, y: f32) -> u32 {
             self.0.nodes.push(pt(x, y));
             self.0.node_flags.push(0);
@@ -828,24 +781,19 @@ mod tests {
             let off = self.0.geom.len() as u32;
             self.0.geom.extend([self.0.nodes[a as usize], self.0.nodes[b as usize]]);
             let (len_dm, ov) = WalkEdge::pack_len_dm((self.0.nodes[a as usize].dist_m(&self.0.nodes[b as usize]) * 10.0).round() as u32);
-            if let Some(dm) = ov {
-                self.0.long_edge_len_dm.push([self.0.edges.len() as u32, dm]);
-            }
+            if let Some(dm) = ov { self.0.long_edge_len_dm.push([self.0.edges.len() as u32, dm]); }
             self.0.edges.push(WalkEdge { a, b, geom_off: off, name: 0, flags, len_dm, kind, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 0 });
             self.0.edge_way.push(0);
             self.0.edges.len() as u32 - 1
         }
         fn done(mut self) -> WalkGraph {
             let (off, adj) = build_csr(self.0.nodes.len(), self.0.edges.iter().map(|e| (e.a, e.b)));
-            self.0.adj_off = off.into();
-            self.0.adj = adj.into();
+            (self.0.adj_off, self.0.adj) = (off.into(), adj.into());
             self.0
         }
     }
 
-    fn near(a: f32, b: f32, tol: f32) -> bool {
-        (a - b).abs() <= tol
-    }
+    fn near(a: f32, b: f32, tol: f32) -> bool { (a - b).abs() <= tol }
 
     #[test]
     fn lv95_and_store_roundtrip() {
@@ -893,7 +841,10 @@ mod tests {
                 let (a, b) = range.unwrap();
                 let b = b.min(srv_body.len() - 1);
                 let part = &srv_body[a..=b];
-                let head = format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {a}-{b}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", srv_body.len(), part.len());
+                let head = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {a}-{b}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    srv_body.len(), part.len()
+                );
                 let _ = s.write_all(head.as_bytes()).and_then(|_| s.write_all(part));
             }
         });

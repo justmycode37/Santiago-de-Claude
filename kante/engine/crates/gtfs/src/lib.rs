@@ -42,28 +42,90 @@ pub fn stop_positions(gtfs_zip: &Path) -> Result<Vec<LatLon>> {
 
 #[derive(Clone, Debug, Default)]
 pub struct ImportReport {
-    pub agencies: u64, pub routes: u64, pub trip_rows: u64, pub stop_rows: u64, pub stop_rows_parents: u64,
-    pub stop_time_rows: u64, pub stop_times_bytes: u64, pub calendar_rows: u64, pub calendar_date_rows: u64, pub transfer_rows: u64, pub frequency_rows: u64,
-    pub routes_unknown_agency: u64, pub trips_malformed: u64, pub trips_unknown_route: u64, pub trips_unknown_service: u64, pub trips_duplicate_id: u64,
-    pub trips_without_stop_times: u64, pub trips_single_stop: u64, pub trips_no_times: u64, pub trips_too_long: u64,
-    pub stop_times_malformed: u64, pub stop_times_unknown_trip: u64, pub stop_times_unknown_stop: u64, pub stop_times_duplicate_seq: u64, pub stop_times_resorted: bool,
-    pub times_interpolated: u64, pub times_clamped: u64,
-    pub calendar_malformed: u64, pub calendar_dates_malformed: u64, pub calendar_dates_out_of_range: u64, pub services_only_in_calendar_dates: u64,
-    pub stops_duplicate_id: u64, pub stops_missing_parent: u64, pub stops_bad_coordinate: u64,
-    pub frequency_templates: u64, pub frequency_unknown_trip: u64, pub frequency_malformed: u64, pub frequency_trips_materialised: u64,
-    pub transfers_type1: u64, pub transfers_other_type: u64, pub transfers_malformed: u64,
-    pub transfers_type2_generic: u64, pub transfers_type2_unknown_stop: u64, pub transfers_type2_not_a_stop: u64, pub transfers_type2_duplicates: u64,
-    pub transfers_type2_trip_specific: u64, pub trip_specific_shorter: u64, pub trip_specific_equal: u64, pub trip_specific_longer: u64, pub trip_specific_no_generic: u64, pub trip_specific_resolvable: u64,
-    pub transfers_type4: u64, pub continuations_unknown_trip: u64, pub continuations_unknown_service: u64, pub continuations_duplicate: u64,
-    pub continuations_same_stop: u64, pub continuations_same_station: u64, pub continuations_other_station: u64,
-    pub continuations_negative_wait: u64, pub continuations_wait_about_minus_24h: u64, pub continuations_wait_over_1h: u64, pub continuations_not_at_trip_ends: u64,
-    pub notes: Vec<String>, pub atlas_boarding_points: u64, pub atlas_missing_files: Vec<String>,
-    pub stops_precision_edge: u64, pub stops_precision_edge_at_station: u64, pub stops_precision_station: u64,
-    pub stops_pos_atlas: u64, pub stops_pos_sectors: u64, pub stops_pos_sectors_sibling: u64, pub stops_pos_gtfs: u64,
-    pub stops_label_gtfs: u64, pub stops_label_atlas: u64, pub stops_with_sectors: u64, pub stops_sectors_without_points: u64,
-    pub stops_edge_not_in_atlas: u64, pub stops_atlas_vs_gtfs_over_5m: u64, pub stops_atlas_vs_gtfs_over_50m: u64,
-    pub pattern_keys: u64, pub stations_without_stops: u64,
-    pub trip_rows_per_service: Vec<u32>, pub phases: Vec<(String, f64)>, pub total_secs: f64,
+    pub agencies: u64,
+    pub routes: u64,
+    pub trip_rows: u64,
+    pub stop_rows: u64,
+    pub stop_rows_parents: u64,
+    pub stop_time_rows: u64,
+    pub stop_times_bytes: u64,
+    pub calendar_rows: u64,
+    pub calendar_date_rows: u64,
+    pub transfer_rows: u64,
+    pub frequency_rows: u64,
+    pub routes_unknown_agency: u64,
+    pub trips_malformed: u64,
+    pub trips_unknown_route: u64,
+    pub trips_unknown_service: u64,
+    pub trips_duplicate_id: u64,
+    pub trips_without_stop_times: u64,
+    pub trips_single_stop: u64,
+    pub trips_no_times: u64,
+    pub trips_too_long: u64,
+    pub stop_times_malformed: u64,
+    pub stop_times_unknown_trip: u64,
+    pub stop_times_unknown_stop: u64,
+    pub stop_times_duplicate_seq: u64,
+    pub stop_times_resorted: bool,
+    pub times_interpolated: u64,
+    pub times_clamped: u64,
+    pub calendar_malformed: u64,
+    pub calendar_dates_malformed: u64,
+    pub calendar_dates_out_of_range: u64,
+    pub services_only_in_calendar_dates: u64,
+    pub stops_duplicate_id: u64,
+    pub stops_missing_parent: u64,
+    pub stops_bad_coordinate: u64,
+    pub frequency_templates: u64,
+    pub frequency_unknown_trip: u64,
+    pub frequency_malformed: u64,
+    pub frequency_trips_materialised: u64,
+    pub transfers_type1: u64,
+    pub transfers_other_type: u64,
+    pub transfers_malformed: u64,
+    pub transfers_type2_generic: u64,
+    pub transfers_type2_unknown_stop: u64,
+    pub transfers_type2_not_a_stop: u64,
+    pub transfers_type2_duplicates: u64,
+    pub transfers_type2_trip_specific: u64,
+    pub trip_specific_shorter: u64,
+    pub trip_specific_equal: u64,
+    pub trip_specific_longer: u64,
+    pub trip_specific_no_generic: u64,
+    pub trip_specific_resolvable: u64,
+    pub transfers_type4: u64,
+    pub continuations_unknown_trip: u64,
+    pub continuations_unknown_service: u64,
+    pub continuations_duplicate: u64,
+    pub continuations_same_stop: u64,
+    pub continuations_same_station: u64,
+    pub continuations_other_station: u64,
+    pub continuations_negative_wait: u64,
+    pub continuations_wait_about_minus_24h: u64,
+    pub continuations_wait_over_1h: u64,
+    pub continuations_not_at_trip_ends: u64,
+    pub notes: Vec<String>,
+    pub atlas_boarding_points: u64,
+    pub atlas_missing_files: Vec<String>,
+    pub stops_precision_edge: u64,
+    pub stops_precision_edge_at_station: u64,
+    pub stops_precision_station: u64,
+    pub stops_pos_atlas: u64,
+    pub stops_pos_sectors: u64,
+    pub stops_pos_sectors_sibling: u64,
+    pub stops_pos_gtfs: u64,
+    pub stops_label_gtfs: u64,
+    pub stops_label_atlas: u64,
+    pub stops_with_sectors: u64,
+    pub stops_sectors_without_points: u64,
+    pub stops_edge_not_in_atlas: u64,
+    pub stops_atlas_vs_gtfs_over_5m: u64,
+    pub stops_atlas_vs_gtfs_over_50m: u64,
+    pub pattern_keys: u64,
+    pub stations_without_stops: u64,
+    pub trip_rows_per_service: Vec<u32>,
+    pub phases: Vec<(String, f64)>,
+    pub total_secs: f64,
 }
 
 impl ImportReport {
@@ -74,26 +136,112 @@ impl ImportReport {
 
 impl fmt::Display for ImportReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let missing = if self.atlas_missing_files.is_empty() { String::new() } else { format!("  (missing files: {})", self.atlas_missing_files.join(", ")) };
-        writeln!(f, "input rows\n  agencies {}  routes {}  trips {}  stops {} ({} parents)  stop_times {} ({} MB)", self.agencies, self.routes, self.trip_rows, self.stop_rows, self.stop_rows_parents, self.stop_time_rows, self.stop_times_bytes >> 20)?;
-        writeln!(f, "  calendar {}  calendar_dates {}  transfers {}  frequencies {}", self.calendar_rows, self.calendar_date_rows, self.transfer_rows, self.frequency_rows)?;
-        writeln!(f, "skipped / repaired\n  routes: unknown agency {}   trips: malformed {} unknown route {} unknown service {} duplicate id {}", self.routes_unknown_agency, self.trips_malformed, self.trips_unknown_route, self.trips_unknown_service, self.trips_duplicate_id)?;
-        writeln!(f, "  trips dropped: no stop_times {} single stop {} no times {} too long {}", self.trips_without_stop_times, self.trips_single_stop, self.trips_no_times, self.trips_too_long)?;
-        writeln!(f, "  stop_times: malformed {} unknown trip {} unknown stop {} duplicate sequence {} resorted {}", self.stop_times_malformed, self.stop_times_unknown_trip, self.stop_times_unknown_stop, self.stop_times_duplicate_seq, self.stop_times_resorted)?;
-        writeln!(f, "  times: interpolated {} clamped (ran backwards) {}", self.times_interpolated, self.times_clamped)?;
-        writeln!(f, "  calendar: malformed {}   calendar_dates: malformed {} out of feed range {} services only there {}", self.calendar_malformed, self.calendar_dates_malformed, self.calendar_dates_out_of_range, self.services_only_in_calendar_dates)?;
-        writeln!(f, "  stops: duplicate id {} missing parent {} bad coordinate {}", self.stops_duplicate_id, self.stops_missing_parent, self.stops_bad_coordinate)?;
-        writeln!(f, "frequencies\n  templates {} -> {} trips materialised; unknown trip {} malformed {}", self.frequency_templates, self.frequency_trips_materialised, self.frequency_unknown_trip, self.frequency_malformed)?;
-        writeln!(f, "transfers\n  type 2 generic {} (unknown stop id {}, id is not a Stop {}, duplicate pair {})", self.transfers_type2_generic, self.transfers_type2_unknown_stop, self.transfers_type2_not_a_stop, self.transfers_type2_duplicates)?;
-        writeln!(f, "  type 2 trip/route-specific {} (NOT imported; {} resolvable to two timetable trips; vs generic rule of the stop pair: shorter {} equal {} longer {} no generic rule {})", self.transfers_type2_trip_specific, self.trip_specific_resolvable, self.trip_specific_shorter, self.trip_specific_equal, self.trip_specific_longer, self.trip_specific_no_generic)?;
-        writeln!(f, "  type 4 {} (unknown trip {}, unknown service {}, duplicate {})  type 1 {}  other {}  malformed {}", self.transfers_type4, self.continuations_unknown_trip, self.continuations_unknown_service, self.continuations_duplicate, self.transfers_type1, self.transfers_other_type, self.transfers_malformed)?;
+        let missing = if self.atlas_missing_files.is_empty() {
+            String::new()
+        } else {
+            format!("  (missing files: {})", self.atlas_missing_files.join(", "))
+        };
+        writeln!(
+            f,
+            "input rows\n  agencies {}  routes {}  trips {}  stops {} ({} parents)  stop_times {} ({} MB)",
+            self.agencies, self.routes, self.trip_rows, self.stop_rows,
+            self.stop_rows_parents, self.stop_time_rows, self.stop_times_bytes >> 20
+        )?;
+        writeln!(
+            f,
+            "  calendar {}  calendar_dates {}  transfers {}  frequencies {}",
+            self.calendar_rows, self.calendar_date_rows, self.transfer_rows, self.frequency_rows
+        )?;
+        writeln!(
+            f,
+            "skipped / repaired\n  routes: unknown agency {}   trips: malformed {} unknown route {} unknown service {} duplicate id {}",
+            self.routes_unknown_agency, self.trips_malformed, self.trips_unknown_route,
+            self.trips_unknown_service, self.trips_duplicate_id
+        )?;
+        writeln!(
+            f,
+            "  trips dropped: no stop_times {} single stop {} no times {} too long {}",
+            self.trips_without_stop_times, self.trips_single_stop, self.trips_no_times, self.trips_too_long
+        )?;
+        writeln!(
+            f,
+            "  stop_times: malformed {} unknown trip {} unknown stop {} duplicate sequence {} resorted {}",
+            self.stop_times_malformed, self.stop_times_unknown_trip, self.stop_times_unknown_stop,
+            self.stop_times_duplicate_seq, self.stop_times_resorted
+        )?;
+        writeln!(
+            f,
+            "  times: interpolated {} clamped (ran backwards) {}",
+            self.times_interpolated, self.times_clamped
+        )?;
+        writeln!(
+            f,
+            "  calendar: malformed {}   calendar_dates: malformed {} out of feed range {} services only there {}",
+            self.calendar_malformed, self.calendar_dates_malformed,
+            self.calendar_dates_out_of_range, self.services_only_in_calendar_dates
+        )?;
+        writeln!(
+            f,
+            "  stops: duplicate id {} missing parent {} bad coordinate {}",
+            self.stops_duplicate_id, self.stops_missing_parent, self.stops_bad_coordinate
+        )?;
+        writeln!(
+            f,
+            "frequencies\n  templates {} -> {} trips materialised; unknown trip {} malformed {}",
+            self.frequency_templates, self.frequency_trips_materialised,
+            self.frequency_unknown_trip, self.frequency_malformed
+        )?;
+        writeln!(
+            f,
+            "transfers\n  type 2 generic {} (unknown stop id {}, id is not a Stop {}, duplicate pair {})",
+            self.transfers_type2_generic, self.transfers_type2_unknown_stop,
+            self.transfers_type2_not_a_stop, self.transfers_type2_duplicates
+        )?;
+        writeln!(
+            f,
+            concat!(
+                "  type 2 trip/route-specific {} (NOT imported; {} resolvable to two timetable trips; ",
+                "vs generic rule of the stop pair: shorter {} equal {} longer {} no generic rule {})"
+            ),
+            self.transfers_type2_trip_specific, self.trip_specific_resolvable, self.trip_specific_shorter,
+            self.trip_specific_equal, self.trip_specific_longer, self.trip_specific_no_generic
+        )?;
+        writeln!(
+            f,
+            "  type 4 {} (unknown trip {}, unknown service {}, duplicate {})  type 1 {}  other {}  malformed {}",
+            self.transfers_type4, self.continuations_unknown_trip, self.continuations_unknown_service,
+            self.continuations_duplicate, self.transfers_type1, self.transfers_other_type, self.transfers_malformed
+        )?;
         writeln!(f, "  type 4 not linking last stop -> first stop (dropped) {}", self.continuations_not_at_trip_ends)?;
-        writeln!(f, "  continuations kept: same stop {} same station {} other station {}; wait < 0: {} (of which <= -20 h: {}), wait > 1 h: {}", self.continuations_same_stop, self.continuations_same_station, self.continuations_other_station, self.continuations_negative_wait, self.continuations_wait_about_minus_24h, self.continuations_wait_over_1h)?;
+        writeln!(
+            f,
+            "  continuations kept: same stop {} same station {} other station {}; wait < 0: {} (of which <= -20 h: {}), wait > 1 h: {}",
+            self.continuations_same_stop, self.continuations_same_station, self.continuations_other_station,
+            self.continuations_negative_wait, self.continuations_wait_about_minus_24h, self.continuations_wait_over_1h
+        )?;
         writeln!(f, "stops\n  atlas boarding points {}{}", self.atlas_boarding_points, missing)?;
-        writeln!(f, "  precision: edge {} edge-at-station {} station {}   boarding-point ids not in atlas {}", self.stops_precision_edge, self.stops_precision_edge_at_station, self.stops_precision_station, self.stops_edge_not_in_atlas)?;
-        writeln!(f, "  position from: sector centroid {} (via sibling edge {}) atlas {} gtfs {}   label from: platform_code {} atlas designation {}", self.stops_pos_sectors, self.stops_pos_sectors_sibling, self.stops_pos_atlas, self.stops_pos_gtfs, self.stops_label_gtfs, self.stops_label_atlas)?;
-        writeln!(f, "  with sectors {} (no sector points in atlas: {})   parent stations without any Stop: {}", self.stops_with_sectors, self.stops_sectors_without_points, self.stations_without_stops)?;
-        writeln!(f, "  atlas position differs from GTFS by > 5 m: {}, > 50 m: {}", self.stops_atlas_vs_gtfs_over_5m, self.stops_atlas_vs_gtfs_over_50m)?;
+        writeln!(
+            f,
+            "  precision: edge {} edge-at-station {} station {}   boarding-point ids not in atlas {}",
+            self.stops_precision_edge, self.stops_precision_edge_at_station,
+            self.stops_precision_station, self.stops_edge_not_in_atlas
+        )?;
+        writeln!(
+            f,
+            "  position from: sector centroid {} (via sibling edge {}) atlas {} gtfs {}   label from: platform_code {} atlas designation {}",
+            self.stops_pos_sectors, self.stops_pos_sectors_sibling, self.stops_pos_atlas,
+            self.stops_pos_gtfs, self.stops_label_gtfs, self.stops_label_atlas
+        )?;
+        writeln!(
+            f,
+            "  with sectors {} (no sector points in atlas: {})   parent stations without any Stop: {}",
+            self.stops_with_sectors, self.stops_sectors_without_points, self.stations_without_stops
+        )?;
+        writeln!(
+            f,
+            "  atlas position differs from GTFS by > 5 m: {}, > 50 m: {}",
+            self.stops_atlas_vs_gtfs_over_5m, self.stops_atlas_vs_gtfs_over_50m
+        )?;
         writeln!(f, "patterns: {} distinct (line, stops, flags) keys before the no-overtaking split", self.pattern_keys)?;
         if !self.notes.is_empty() {
             writeln!(f, "notes")?;
@@ -142,7 +290,14 @@ pub fn verify(tt: &Timetable) -> Result<()> {
         for k in 0..pat.n_trips as usize {
             let ti = pat.trips_off as usize + k;
             let trip = &tt.trips[ti];
-            ensure!(trip.pattern as usize == p && (trip.service as usize) < n_services && [trip.headsign, trip.short_name, trip.gtfs_id, trip.sjyid].iter().all(|&s| (s as usize) < n_strings), "trip {ti}: index out of range");
+            ensure!(
+                trip.pattern as usize == p
+                    && (trip.service as usize) < n_services
+                    && [trip.headsign, trip.short_name, trip.gtfs_id, trip.sjyid]
+                        .iter()
+                        .all(|&s| (s as usize) < n_strings),
+                "trip {ti}: index out of range"
+            );
             let t = tt.trip_times(ti as u32).to_vec();
             if let Some(i) = (1..n).find(|&i| t[i] < t[i - 1]) { bail!("trip {ti} ({}) runs backwards in time at position {}", tt.trip_gtfs_id(ti as u32), i / 2); }
             if k > 0 {
@@ -152,7 +307,13 @@ pub fn verify(tt: &Timetable) -> Result<()> {
         }
         Ok(())
     })?;
-    ensure!(tt.stop_pattern_off.len() == n_stops + 1 && tt.stop_pattern_off[0] == 0 && tt.stop_pattern_off[n_stops] as usize == tt.stop_patterns.len() && tt.stop_patterns.len() == tt.pattern_stops.len(), "stop_pattern index invalid");
+    ensure!(
+        tt.stop_pattern_off.len() == n_stops + 1
+            && tt.stop_pattern_off[0] == 0
+            && tt.stop_pattern_off[n_stops] as usize == tt.stop_patterns.len()
+            && tt.stop_patterns.len() == tt.pattern_stops.len(),
+        "stop_pattern index invalid"
+    );
     for s in 0..n_stops {
         ensure!(tt.stop_pattern_off[s] <= tt.stop_pattern_off[s + 1], "stop_pattern_off decreases at stop {s}");
         for &(p, pos) in tt.stop_patterns(s as u32) {
@@ -160,10 +321,22 @@ pub fn verify(tt: &Timetable) -> Result<()> {
         }
     }
     for (i, c) in tt.continuations.iter().enumerate() {
-        ensure!((c.from as usize) < n_trips && (c.to as usize) < n_trips && (c.service == NONE || (c.service as usize) < n_services) && (i == 0 || tt.continuations[i - 1].from <= c.from), "continuation {i} invalid");
+        ensure!(
+            (c.from as usize) < n_trips
+                && (c.to as usize) < n_trips
+                && (c.service == NONE || (c.service as usize) < n_services)
+                && (i == 0 || tt.continuations[i - 1].from <= c.from),
+            "continuation {i} invalid"
+        );
     }
     for (i, o) in tt.official_transfers.iter().enumerate() {
-        ensure!((o.from as usize) < n_stops && (o.to as usize) < n_stops && (i == 0 || (tt.official_transfers[i - 1].from, tt.official_transfers[i - 1].to) < (o.from, o.to)), "official transfer {i} invalid");
+        ensure!(
+            (o.from as usize) < n_stops
+                && (o.to as usize) < n_stops
+                && (i == 0
+                    || (tt.official_transfers[i - 1].from, tt.official_transfers[i - 1].to) < (o.from, o.to)),
+            "official transfer {i} invalid"
+        );
     }
     Ok(())
 }
@@ -351,7 +524,10 @@ pub(crate) mod csv {
             let (a, b) = (t.col("a").unwrap(), t.col("b").unwrap());
             assert!(t.next() && (t.get(a), t.get(b)) == (b"1", b"2"));
             assert!(t.next() && t.text(b) == "4" && !t.next());
-            assert_eq!((parse_time(b"25:15:00"), parse_time(b"5:07:09"), parse_time(b"105:00:00"), parse_time(b""), parse_time(b"aa:bb:cc")), (Some(90900), Some(18429), Some(378000), None, None));
+            assert_eq!(
+                (parse_time(b"25:15:00"), parse_time(b"5:07:09"), parse_time(b"105:00:00"), parse_time(b""), parse_time(b"aa:bb:cc")),
+                (Some(90900), Some(18429), Some(378000), None, None)
+            );
             assert_eq!((parse_u32(b" 42 "), parse_u32(b"4294967296"), parse_u32(b"-1")), (Some(42), None, None));
             let s: String = (0..100_000).map(|i| format!("row{i},x\r\n")).collect();
             let parts = split_lines(s.as_bytes(), 7);
