@@ -51,18 +51,21 @@ class TripModelTest {
         assertFalse(m.live(T * 1000 - 40 * 60_000))
     }
 
-    @Test fun liveTripMovesTheRideAndTheWalks() {
+    @Test fun liveTripMovesTheRideAndExitWalkButKeepsTheReminderTimeForTheFirstWalk() {
         val late = TestTrips.ride(depOffset = 120, live = true)
+        val scheduled = TestTrips.ride()
         val trip = Trip.newBuilder().setTripId("trip-10").setServiceDate("2027-01-15")
-            .addCalls(late.from).addAllCalls(late.intermediateList).addCalls(late.to).build()
+            .addCalls(late.from.toBuilder().setAimedDep(scheduled.from.dep))
+            .addAllCalls(late.intermediateList).addCalls(late.to).build()
         val j = applyTrips(TestTrips.journey(), mapOf("trip-10|2027-01-15" to LiveTrip(trip, 0)))
         assertEquals((T + 420).toInt(), j.legsList[1].ride.from.dep)
         val m = TestTrips.model(j)
         val access = m.steps[0] as FootStep
-        // aimed time stays the timetable's in the made-up trip (equal), so lateness comes from the live dep: none
+        assertEquals((T + 300).toInt(), j.legsList[1].ride.from.aimedDep)
+        assertEquals(T * 1000, access.t0)
+        assertEquals((T + 180) * 1000, access.t1)
         assertEquals((T + 420) * 1000, m.steps[1].t0)
         assertEquals((T + 1020) * 1000, m.steps[2].t0)
-        assertNotNull(access.t0)
     }
 
     @Test fun vehicleByTheTimes() {

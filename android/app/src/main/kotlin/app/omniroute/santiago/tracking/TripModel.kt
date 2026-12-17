@@ -246,9 +246,9 @@ private fun rideStep(i: Int, leg: RideLeg, live: LiveTrip?, decode: (String) -> 
 }
 
 /**
- * The journey laid out for tracking. Walks are timed from the rides around them (their live times): to the first ride
- * as late as that ride is, a change from when the ride before gets in until the next one leaves, the last walk from
- * when the last ride gets in. A rerouted walk keeps the part already walked in front of its line, and ends at its eta.
+ * The first walk keeps the leave time shown in the plan and used by the reminder.
+ * Transfers and the last walk start at the previous ride's live arrival. A rerouted walk keeps
+ * the part already walked in front of its line and ends at its ETA.
  */
 internal fun buildModel(
     journey: Journey,
@@ -287,11 +287,8 @@ internal fun buildModel(
             var t1: Long
             when {
                 prev != null && prev.t1 != null -> { t0 = prev.t1!!; t1 = t0 + durMs }
-                next != null -> {
-                    // late as the ride it leads to is late (from its timetable time)
-                    val late = next.stops.first().let { c -> (c.depMs() ?: 0) - (c.aimedDepMs() ?: c.depMs() ?: 0) }
-                    t0 = plannedDep + late; t1 = t0 + durMs
-                }
+                // A delay can shrink again. Wait for the ride at the platform.
+                next != null -> { t0 = plannedDep; t1 = t0 + durMs }
                 else -> { t0 = plannedDep; t1 = secs(w.arr).takeIf { it > 0 } ?: (t0 + durMs) }
             }
             val eta = re?.etaMs?.takeUnless { w.directionsUnavailable }
