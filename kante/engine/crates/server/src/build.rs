@@ -20,7 +20,6 @@ pub mod manifest {
 
     pub const MANIFEST: &str = "manifest.json";
     const VERSION: u32 = 1;
-
     pub const TIMETABLE: &str = "timetable.bin";
     pub const WALKGRAPH: &str = "walkgraph.bin";
     pub const EXTRACT: &str = "osm-extract.bin";
@@ -31,7 +30,6 @@ pub mod manifest {
     pub const LINKS: &str = "links.bin";
     pub const SHAPES: &str = "shapes.bin";
     pub const SEARCH: &str = "search.bin";
-
     pub const GTFS: &str = "raw/gtfs/gtfs.zip";
     pub const ATLAS: &str = "raw/atlas";
     pub const PBF: &str = "raw/osm/switzerland-latest.osm.pbf";
@@ -48,69 +46,42 @@ pub mod manifest {
     pub const WITHOUT_REGISTER: &str = "--without-register";
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Input {
-        Cache(&'static str),
-        Soft(&'static str),
-        Raw(&'static str),
-        Opt(&'static str),
-    }
-
+    pub enum Input { Cache(&'static str), Soft(&'static str), Raw(&'static str), Opt(&'static str) }
     impl Input {
         pub fn name(&self) -> &'static str {
-            match *self {
-                Input::Cache(n) | Input::Soft(n) | Input::Raw(n) | Input::Opt(n) => n,
-            }
+            match *self { Input::Cache(n) | Input::Soft(n) | Input::Raw(n) | Input::Opt(n) => n }
         }
     }
 
-    pub struct Step {
-        pub name: &'static str,
-        pub inputs: &'static [Input],
-        pub outputs: &'static [(&'static str, &'static str)],
-    }
+    pub struct Step { pub name: &'static str, pub inputs: &'static [Input], pub outputs: &'static [(&'static str, &'static str)] }
+    const fn def(name: &'static str, inputs: &'static [Input], outputs: &'static [(&'static str, &'static str)]) -> Step { Step { name, inputs, outputs } }
 
     use Input::*;
-
     pub const STEPS: &[Step] = &[
-        Step { name: "timetable", inputs: &[Raw(GTFS), Raw(ATLAS)], outputs: &[(TIMETABLE, TIMETABLE_SCHEMA)] },
-        Step {
-            name: "osm",
-            inputs: &[Raw(PBF), Raw(LI_PBF), Raw(BORDER), Opt(WALK_BBOX)],
-            outputs: &[(WALKGRAPH, WALKGRAPH_SCHEMA), (EXTRACT, EXTRACT_SCHEMA), (WALKATTR, WALKATTR_SCHEMA)],
-        },
-        Step {
-            name: "doors",
-            inputs: &[Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Raw(PBF), Raw(LI_PBF), Raw(BORDER), Raw(REGISTER), Opt(WALK_BBOX), Opt(WITHOUT_REGISTER)],
-            outputs: &[(DOORS, DOORS_SCHEMA)],
-        },
-        Step { name: "elevation", inputs: &[Cache(WALKGRAPH), Raw(DEM), Raw(DEM_URL)], outputs: &[(SLOPES, SLOPES_SCHEMA)] },
-        Step { name: "walkindex", inputs: &[Cache(WALKGRAPH), Cache(WALKATTR), Cache(SLOPES)], outputs: &[(WALKINDEX, kante_walk::WALKINDEX_SCHEMA)] },
-        Step { name: "links", inputs: &[Cache(TIMETABLE), Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Soft(SLOPES)], outputs: &[(LINKS, LINKS_SCHEMA)] },
-        Step { name: "shapes", inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(BORDER)], outputs: &[(SHAPES, kante_shapes::SHAPES_SCHEMA)] },
-        Step {
-            name: "search",
-            inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(REGISTER), Raw(LOCALITIES), Raw(NAMES), Raw(WIKIDATA)],
-            outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)],
-        },
+        def("timetable", &[Raw(GTFS), Raw(ATLAS)], &[(TIMETABLE, TIMETABLE_SCHEMA)]),
+        def("osm", &[Raw(PBF), Raw(LI_PBF), Raw(BORDER), Opt(WALK_BBOX)], &[(WALKGRAPH, WALKGRAPH_SCHEMA), (EXTRACT, EXTRACT_SCHEMA), (WALKATTR, WALKATTR_SCHEMA)]),
+        def(
+            "doors",
+            &[Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Raw(PBF), Raw(LI_PBF), Raw(BORDER), Raw(REGISTER), Opt(WALK_BBOX), Opt(WITHOUT_REGISTER)],
+            &[(DOORS, DOORS_SCHEMA)],
+        ),
+        def("elevation", &[Cache(WALKGRAPH), Raw(DEM), Raw(DEM_URL)], &[(SLOPES, SLOPES_SCHEMA)]),
+        def("walkindex", &[Cache(WALKGRAPH), Cache(WALKATTR), Cache(SLOPES)], &[(WALKINDEX, kante_walk::WALKINDEX_SCHEMA)]),
+        def("links", &[Cache(TIMETABLE), Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Soft(SLOPES)], &[(LINKS, LINKS_SCHEMA)]),
+        def("shapes", &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(BORDER)], &[(SHAPES, kante_shapes::SHAPES_SCHEMA)]),
+        def(
+            "search",
+            &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(REGISTER), Raw(LOCALITIES), Raw(NAMES), Raw(WIKIDATA)],
+            &[(SEARCH, kante_search::SEARCH_SCHEMA)],
+        ),
     ];
-
     pub const READS_OLDER: &[(&str, &str)] = &[];
 
-    pub fn step(name: &str) -> &'static Step {
-        STEPS.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no build step {name}"))
-    }
-
-    pub fn step_of(file: &str) -> Option<&'static Step> {
-        STEPS.iter().find(|s| s.outputs.iter().any(|(f, _)| *f == file))
-    }
+    pub fn step(name: &str) -> &'static Step { STEPS.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no build step {name}")) }
+    pub fn step_of(file: &str) -> Option<&'static Step> { STEPS.iter().find(|s| s.outputs.iter().any(|(f, _)| *f == file)) }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-    pub struct Stamp {
-        pub len: u64,
-        pub secs: u64,
-        pub nanos: u32,
-    }
-
+    pub struct Stamp { pub len: u64, pub secs: u64, pub nanos: u32 }
     impl Stamp {
         pub fn of(path: &Path) -> Option<Stamp> {
             let m = std::fs::metadata(path).ok()?;
@@ -121,53 +92,30 @@ pub mod manifest {
 
     pub fn path_id(path: &Path) -> String {
         let one = |s: Stamp| format!("{} {}.{:09}", s.len, s.secs, s.nanos);
-        if path.is_dir() {
-            let mut files: Vec<(String, Stamp)> = std::fs::read_dir(path)
-                .map(|rd| rd.flatten().filter_map(|e| Some((e.file_name().to_string_lossy().into_owned(), Stamp::of(&e.path())?))).collect())
-                .unwrap_or_default();
-            files.sort_by(|a, b| a.0.cmp(&b.0));
-            files.into_iter().map(|(n, s)| format!("{n} {}", one(s))).collect::<Vec<_>>().join("; ")
-        } else {
-            Stamp::of(path).map_or_else(|| "absent".to_string(), one)
+        if !path.is_dir() {
+            return Stamp::of(path).map_or_else(|| "absent".into(), one);
         }
+        let mut files: Vec<_> = std::fs::read_dir(path)
+            .map(|rd| rd.flatten().filter_map(|e| Some((e.file_name().to_string_lossy().into_owned(), Stamp::of(&e.path())?))).collect())
+            .unwrap_or_default();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        files.into_iter().map(|(n, s)| format!("{n} {}", one(s))).collect::<Vec<_>>().join("; ")
     }
 
     #[derive(Clone, Debug, Serialize, Deserialize)]
-    struct Entry {
-        schema: String,
-        id: String,
-        file: Option<Stamp>,
-        inputs: BTreeMap<String, Option<String>>,
-    }
-
+    struct Entry { schema: String, id: String, file: Option<Stamp>, inputs: BTreeMap<String, Option<String>> }
     #[derive(Default, Serialize, Deserialize)]
-    struct Doc {
-        version: u32,
-        outputs: BTreeMap<String, Entry>,
-    }
+    struct Doc { version: u32, outputs: BTreeMap<String, Entry> }
 
     #[derive(Debug, PartialEq, Eq)]
-    pub enum Check {
-        Fresh,
-        Usable(Vec<&'static str>),
-        Stale(String),
-    }
+    pub enum Check { Fresh, Usable(Vec<&'static str>), Stale(String) }
+    impl Check { pub fn usable(&self) -> bool { !matches!(self, Check::Stale(_)) } }
 
-    impl Check {
-        pub fn usable(&self) -> bool {
-            !matches!(self, Check::Stale(_))
-        }
-    }
-
-    pub struct Manifest {
-        dir: PathBuf,
-        doc: Doc,
-    }
+    pub struct Manifest { dir: PathBuf, doc: Doc }
 
     impl Manifest {
         pub fn read(built: &Path) -> Manifest {
-            let doc = std::fs::read(built.join(MANIFEST))
-                .ok()
+            let doc = std::fs::read(built.join(MANIFEST)).ok()
                 .and_then(|b| serde_json::from_slice::<Doc>(&b).ok())
                 .filter(|d| d.version == VERSION)
                 .unwrap_or_default();
@@ -175,11 +123,16 @@ pub mod manifest {
         }
 
         fn save(&self) -> Result<()> {
-            let path = self.dir.join(MANIFEST);
-            let tmp = path.with_extension("json.tmp");
+            let (path, tmp) = (self.dir.join(MANIFEST), self.dir.join("manifest.json.tmp"));
             std::fs::write(&tmp, serde_json::to_vec_pretty(&self.doc)?).with_context(|| format!("write {}", tmp.display()))?;
-            std::fs::rename(&tmp, &path)?;
-            Ok(())
+            Ok(std::fs::rename(&tmp, &path)?)
+        }
+
+        fn resolve_input(&self, i: &Input, outside: Option<&dyn Fn(&Input) -> String>) -> Option<Option<String>> {
+            match i {
+                Cache(n) | Soft(n) => Some(self.id_of(n).map(str::to_string)),
+                Raw(_) | Opt(_) => outside.map(|f| Some(f(i))),
+            }
         }
 
         pub fn check(&self, step: &Step, outside: Option<&dyn Fn(&Input) -> String>) -> Check {
@@ -189,8 +142,7 @@ pub mod manifest {
                     let msg = if self.dir.join(file).exists() { format!("{file} was not written by `kante build`") } else { format!("{file} is missing") };
                     return Check::Stale(msg);
                 };
-                let older_read = outside.is_none() && READS_OLDER.iter().any(|(f, s)| f == file && *s == e.schema);
-                if e.schema != *schema && !older_read {
+                if e.schema != *schema && !(outside.is_none() && READS_OLDER.iter().any(|(f, s)| f == file && *s == e.schema)) {
                     return Check::Stale(format!("{file} was written as {}, not {schema}", e.schema));
                 }
                 let now = Stamp::of(&self.dir.join(file));
@@ -206,23 +158,11 @@ pub mod manifest {
                     return Check::Stale(format!("{file} was built from other inputs than this build reads"));
                 }
                 for i in step.inputs {
+                    let Some(now) = self.resolve_input(i, outside) else { continue };
                     let n = i.name();
-                    let now = match i {
-                        Cache(_) | Soft(_) => self.id_of(n).map(str::to_string),
-                        Raw(_) | Opt(_) => match outside {
-                            Some(f) => Some(f(i)),
-                            None => continue,
-                        },
-                    };
-                    if e.inputs.get(n).cloned().flatten().is_some_and(|then| Some(then) == now) {
-                        continue;
-                    }
+                    if e.inputs.get(n).cloned().flatten().is_some_and(|then| Some(then) == now) { continue; }
                     match i {
-                        Soft(_) => {
-                            if !soft.contains(&n) {
-                                soft.push(n);
-                            }
-                        }
+                        Soft(_) => if !soft.contains(&n) { soft.push(n); },
                         Cache(_) if now.is_none() => return Check::Stale(format!("{file} was built from a {n} that is not usable")),
                         Cache(_) => return Check::Stale(format!("{file} was built from another {n}")),
                         Raw(_) | Opt(_) => return Check::Stale(format!("{n} changed since {file} was built")),
@@ -235,29 +175,15 @@ pub mod manifest {
         pub fn check_file(&self, file: &str) -> Check {
             step_of(file).map_or_else(|| Check::Stale(format!("{file} is not made by `kante build`")), |s| self.check(s, None))
         }
-
         pub fn id_of(&self, file: &str) -> Option<&str> {
             self.check_file(file).usable().then(|| self.doc.outputs.get(file).map(|e| e.id.as_str())).flatten()
         }
-
         pub fn built_with(&self, file: &str, input: &str, what: &str) -> bool {
-            self.id_of(file).is_some()
-                && self.doc.outputs.get(file).and_then(|e| e.inputs.get(input)).and_then(|i| i.as_deref()).is_some_and(|i| i.contains(what))
+            self.id_of(file).is_some() && self.doc.outputs.get(file).and_then(|e| e.inputs.get(input)).and_then(|i| i.as_deref()).is_some_and(|i| i.contains(what))
         }
-
         pub fn inputs_now(&self, step: &Step, outside: &dyn Fn(&Input) -> String) -> BTreeMap<String, Option<String>> {
-            step.inputs
-                .iter()
-                .map(|i| {
-                    let id = match i {
-                        Cache(n) | Soft(n) => self.id_of(n).map(str::to_string),
-                        Raw(_) | Opt(_) => Some(outside(i)),
-                    };
-                    (i.name().to_string(), id)
-                })
-                .collect()
+            step.inputs.iter().map(|i| (i.name().to_string(), self.resolve_input(i, Some(outside)).flatten())).collect()
         }
-
         pub fn record(&mut self, step: &Step, inputs: BTreeMap<String, Option<String>>) -> Result<()> {
             for (file, schema) in step.outputs {
                 let entry = Entry { schema: schema.to_string(), id: new_id(), file: Stamp::of(&self.dir.join(file)), inputs: inputs.clone() };
@@ -281,11 +207,7 @@ pub mod manifest {
         use super::*;
 
         struct Dir(PathBuf);
-        impl Drop for Dir {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
+        impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
         fn dir(tag: &str) -> Dir {
             let d = std::env::temp_dir().join(format!("kante-manifest-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
@@ -297,39 +219,22 @@ pub mod manifest {
             let inputs = m.inputs_now(s, raw);
             for (f, _) in s.outputs {
                 let p = m.dir.join(f);
-                if bytes.is_empty() {
-                    let _ = std::fs::remove_file(&p);
-                } else {
-                    std::fs::write(&p, bytes).unwrap();
-                }
+                if bytes.is_empty() { let _ = std::fs::remove_file(&p); } else { std::fs::write(&p, bytes).unwrap(); }
             }
             m.record(s, inputs).unwrap();
         }
-        fn stale(c: Check) -> String {
-            match c {
-                Check::Stale(why) => why,
-                c => panic!("expected stale, got {c:?}"),
-            }
-        }
+        fn stale(c: Check) -> String { match c { Check::Stale(why) => why, c => panic!("expected stale, got {c:?}") } }
 
         #[test]
         fn rebuilt_timetable_and_foreign_caches_invalidate_dependents() {
             let d = dir("tt");
-            let raw = |_: &Input| "same".to_string();
-            let mut m = Manifest::read(&d.0);
-            // Missing manifest: files present are stale.
+            let (raw, mut m) = (|_: &Input| "same".to_string(), Manifest::read(&d.0));
             for s in STEPS {
-                for (f, _) in s.outputs {
-                    std::fs::write(d.0.join(f), "x").unwrap();
-                }
+                for (f, _) in s.outputs { std::fs::write(d.0.join(f), "x").unwrap(); }
                 assert!(stale(m.check(s, None)).contains("not written by `kante build`"));
             }
-            for s in STEPS {
-                build(&mut m, s.name, "x", &raw);
-            }
-            for s in STEPS {
-                assert_eq!(m.check(s, Some(&raw)), Check::Fresh, "{}", s.name);
-            }
+            for s in STEPS { build(&mut m, s.name, "x", &raw); }
+            for s in STEPS { assert_eq!(m.check(s, Some(&raw)), Check::Fresh, "{}", s.name); }
             assert_eq!(Manifest::read(&d.0).check(step("search"), Some(&raw)), Check::Fresh);
 
             build(&mut m, "timetable", "xy", &raw);
@@ -338,54 +243,40 @@ pub mod manifest {
                 assert!(stale(m.check(step(name), Some(&raw))).contains("another timetable.bin"), "{name}");
                 assert!(!m.check(step(name), None).usable());
             }
-            for name in ["osm", "doors", "elevation"] {
-                assert_eq!(m.check(step(name), Some(&raw)), Check::Fresh, "{name}");
-            }
+            for name in ["osm", "doors", "elevation"] { assert_eq!(m.check(step(name), Some(&raw)), Check::Fresh, "{name}"); }
             build(&mut m, "search", "x", &raw);
             assert_eq!(m.check(step("search"), Some(&raw)), Check::Fresh);
 
-            // External overwrite invalidates file and dependents.
             std::fs::write(d.0.join(SEARCH), "from search-cli").unwrap();
             assert!(stale(m.check(step("search"), None)).contains("changed since"));
             std::fs::write(d.0.join(WALKGRAPH), "from osm-import").unwrap();
             assert_eq!(m.id_of(WALKATTR), None);
-            for name in ["osm", "doors", "elevation", "links"] {
-                assert!(!m.check(step(name), None).usable(), "{name}");
-            }
+            for name in ["osm", "doors", "elevation", "links"] { assert!(!m.check(step(name), None).usable(), "{name}"); }
         }
 
         #[test]
         fn raw_inputs_soft_slopes_and_folder_ids() {
             let d = dir("raw");
-            let mut m = Manifest::read(&d.0);
-            let old = |_: &Input| "old".to_string();
-            for s in STEPS {
-                build(&mut m, s.name, if s.name == "elevation" { "" } else { "x" }, &old);
-            }
+            let (mut m, old) = (Manifest::read(&d.0), |_: &Input| "old".to_string());
+            for s in STEPS { build(&mut m, s.name, if s.name == "elevation" { "" } else { "x" }, &old); }
             let new_pbf = |i: &Input| if *i == Raw(PBF) { "new".to_string() } else { "old".to_string() };
             for name in ["osm", "doors", "shapes", "search"] {
                 assert!(stale(m.check(step(name), Some(&new_pbf))).contains(PBF), "{name}");
                 assert_eq!(m.check(step(name), None), Check::Fresh);
             }
-            assert_eq!(m.check(step("timetable"), Some(&new_pbf)), Check::Fresh);
-
-            // Absent slopes.bin stays fresh; foreign slopes.bin is rejected; rebuilt slopes is soft for links.
-            assert_eq!(m.check(step("elevation"), None), Check::Fresh);
-            assert_eq!(m.check(step("links"), None), Check::Fresh);
+            assert_eq!((m.check(step("timetable"), Some(&new_pbf)), m.check(step("elevation"), None), m.check(step("links"), None)), (Check::Fresh, Check::Fresh, Check::Fresh));
             std::fs::write(d.0.join(SLOPES), "x").unwrap();
             assert!(!m.check(step("elevation"), None).usable());
             build(&mut m, "elevation", "slopes", &old);
             assert_eq!(m.check(step("links"), None), Check::Usable(vec![SLOPES]));
             assert!(m.check(step("links"), None).usable());
 
-            // Folder path_id tracks file set.
             let p = dir("path");
             assert_eq!(path_id(&p.0.join("missing")), "absent");
             std::fs::write(p.0.join("a.csv"), "1").unwrap();
             let one = path_id(&p.0);
             std::fs::write(p.0.join("b.csv"), "2").unwrap();
-            assert_ne!(path_id(&p.0), one);
-            assert!(path_id(&p.0.join("a.csv")).starts_with("1 "));
+            assert!(path_id(&p.0) != one && path_id(&p.0.join("a.csv")).starts_with("1 "));
         }
     }
 }
@@ -411,15 +302,12 @@ pub mod clip {
         let far_m: f32 = args.get("far-m").map(str::parse).transpose().context("--far-m")?.unwrap_or(600.0);
         let t = Instant::now();
         let stops = kante_gtfs::stop_positions(&gtfs).with_context(|| format!("the stops of {}", gtfs.display()))?;
-        let near = |p: &LatLon| {
-            let (lat, lon) = (p.lat_deg(), p.lon_deg());
-            lat >= NEAR[0].0 && lat <= NEAR[1].0 && lon >= NEAR[0].1 && lon <= NEAR[1].1
-        };
+        let near = |p: &LatLon| (NEAR[0].0..=NEAR[1].0).contains(&p.lat_deg()) && (NEAR[0].1..=NEAR[1].1).contains(&p.lon_deg());
         let discs = kante_osm::clip::Discs::new(stops.iter().map(|p| (*p, if near(p) { near_m } else { far_m })));
         let st = kante_osm::clip::clip(input.as_ref(), &discs, out.as_ref())?;
         eprintln!(
-            "{}: {} stops; of {} nodes kept {} nodes, {} ways, {} relations, {:.1} MB in {:.1}s",
-            out, stops.len(), st.nodes_read, st.nodes, st.ways, st.relations, st.bytes as f64 / 1e6, t.elapsed().as_secs_f32()
+            "{out}: {} stops; of {} nodes kept {} nodes, {} ways, {} relations, {:.1} MB in {:.1}s",
+            stops.len(), st.nodes_read, st.nodes, st.ways, st.relations, st.bytes as f64 / 1e6, t.elapsed().as_secs_f32()
         );
         Ok(())
     }
@@ -434,17 +322,13 @@ fn timed<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     eprintln!("== {name} done in {:.1}s", t.elapsed().as_secs_f32());
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: malloc_trim only releases free heap memory; no Rust object is touched.
-    unsafe {
-        libc::malloc_trim(0);
-    }
+    unsafe { libc::malloc_trim(0); }
     Ok(r)
 }
 
 fn parse_bbox(s: &str) -> Result<BBox> {
     let v: Vec<f64> = s.split(',').map(|x| x.trim().parse::<f64>()).collect::<Result<_, _>>().context("--walk-bbox")?;
-    if v.len() != 4 {
-        bail!("--walk-bbox takes south,west,north,east");
-    }
+    if v.len() != 4 { bail!("--walk-bbox takes south,west,north,east"); }
     Ok(BBox::from_deg(v[0], v[1], v[2], v[3]))
 }
 
@@ -460,12 +344,7 @@ pub fn extracts(data: &Path, abroad: bool) -> Vec<PathBuf> {
     out
 }
 
-struct Build<'a> {
-    m: Manifest,
-    only: Option<Vec<&'a str>>,
-    force: bool,
-    outside: Box<dyn Fn(&Input) -> String + 'a>,
-}
+struct Build<'a> { m: Manifest, only: Option<Vec<&'a str>>, force: bool, outside: Box<dyn Fn(&Input) -> String + 'a> }
 
 impl Build<'_> {
     fn wanted(&self, name: &str) -> bool {
@@ -496,49 +375,97 @@ impl Build<'_> {
     }
 }
 
+fn load_walk_graph(m: &Manifest, built: &Path, with_slopes: bool) -> Result<WalkGraph> {
+    let mut g: WalkGraph = io::load(&built.join(manifest::WALKGRAPH), WALKGRAPH_SCHEMA)?;
+    if with_slopes { g.slopes = crate::state::load_slopes(m, built, &g).unwrap_or_default(); }
+    g.attrs = crate::state::load_attrs(m, built, &g).unwrap_or_default();
+    Ok(g)
+}
+
 fn official_inputs(data: &Path) -> kante_search::Official {
-    let mut off = kante_search::Official::default();
-    let reg = data.join(manifest::REGISTER);
-    if reg.exists() {
-        match kante_link::register::for_each(&reg, None, |r| off.add_address(r.street, r.number, r.postcode, r.locality, r.municipality, r.canton, r.pos)) {
-            Ok(_) => {
-                off.register_loaded();
-                eprintln!("   {} addresses from the building address register", off.address_count());
-            }
-            Err(e) => {
-                eprintln!("   warning: {e:#}: the search has OpenStreetMap's addresses only");
-                off = kante_search::Official::default();
-            }
-        }
-    } else {
+    let (mut off, reg) = (kante_search::Official::default(), data.join(manifest::REGISTER));
+    if !reg.exists() {
         eprintln!("   no {}: the search has OpenStreetMap's addresses only (scripts/fetch-data.sh --register)", reg.display());
-    }
-    let loc = data.join(manifest::LOCALITIES);
-    if loc.exists() {
-        match off.read_localities(&loc) {
-            Ok(n) => eprintln!("   {n} localities and postcodes from the directory"),
-            Err(e) => eprintln!("   warning: {e:#}: no postcodes from the directory"),
-        }
+    } else if let Err(e) = kante_link::register::for_each(&reg, None, |r| off.add_address(r.street, r.number, r.postcode, r.locality, r.municipality, r.canton, r.pos)) {
+        eprintln!("   warning: {e:#}: the search has OpenStreetMap's addresses only");
+        off = kante_search::Official::default();
     } else {
-        eprintln!("   no {}: no postcodes from the directory (scripts/fetch-data.sh --search)", loc.display());
+        off.register_loaded();
+        eprintln!("   {} addresses from the building address register", off.address_count());
     }
-    let names = data.join(manifest::NAMES);
-    if names.exists() {
-        match off.read_names(&names, None) {
-            Ok(n) => eprintln!("   {n} names from swissNAMES3D"),
-            Err(e) => eprintln!("   warning: {e:#}: no names from swissNAMES3D"),
-        }
-    } else {
-        eprintln!("   no {}: no names from swissNAMES3D (scripts/fetch-data.sh --search)", names.display());
-    }
+    let load_dir = |path: PathBuf, label: &str, missing: &str, f: &mut dyn FnMut(&Path) -> Result<usize>| {
+        if !path.exists() { eprintln!("   no {}: {missing} (scripts/fetch-data.sh --search)", path.display()); }
+        else { match f(&path) { Ok(n) => eprintln!("   {n} {label}"), Err(e) => eprintln!("   warning: {e:#}: {missing}") } }
+    };
+    load_dir(data.join(manifest::LOCALITIES), "localities and postcodes from the directory", "no postcodes from the directory", &mut |p| off.read_localities(p));
+    load_dir(data.join(manifest::NAMES), "names from swissNAMES3D", "no names from swissNAMES3D", &mut |p| off.read_names(p, None));
     off
 }
 
+fn run_elevation(data: &Path, built: &Path) -> Result<()> {
+    use kante_elevation::{dem::Dem, store};
+    let (dem_path, terrain_path, slopes_path) = (data.join(manifest::DEM), data.join(manifest::TERRAIN), built.join(manifest::SLOPES));
+    let flat = |why: String| -> Result<()> {
+        eprintln!("   {why}: walks are timed as if flat");
+        if slopes_path.exists() { std::fs::remove_file(&slopes_path)?; }
+        Ok(())
+    };
+    let old: Option<store::Store> = terrain_path.exists().then(|| io::load(&terrain_path, store::TERRAIN_SCHEMA)).transpose()
+        .map_err(|e| eprintln!("   warning: {e:#}: the heights kept are not used")).ok().flatten();
+    let local = dem_path.exists().then(|| Dem::open(&dem_path)).transpose()
+        .map_err(|e| eprintln!("   warning: the terrain model {} cannot be read ({e:#})", dem_path.display())).ok().flatten();
+    let url = std::fs::read_to_string(data.join(manifest::DEM_URL)).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let open_url = || -> Option<Dem> {
+        let u = url.as_deref()?;
+        eprintln!("   reading the terrain model at {u}");
+        Dem::open_url(u).map_err(|e| eprintln!("   warning: the terrain model at {u} cannot be read ({e:#})")).ok()
+    };
+    let mut remote = None;
+    let grid = match local.as_ref().map(|d| d.grid).or(old.as_ref().map(|o| o.grid)) {
+        Some(g) => g,
+        None => match open_url() {
+            Some(d) => remote.insert(d).grid,
+            None => return flat(format!("no terrain model at {} and no heights kept of one (scripts/fetch-data.sh --elevation)", dem_path.display())),
+        },
+    };
+    let graph: WalkGraph = io::load(&built.join(manifest::WALKGRAPH), WALKGRAPH_SCHEMA)?;
+    let keys = store::needed(&graph, &grid);
+    let mut made = store::make(&keys, old.as_ref(), local.as_ref().or(remote.as_ref()))?;
+    if made.missing > 0 && local.is_none() && remote.is_none() {
+        if let Some(d) = open_url() { made = store::make(&keys, old.as_ref(), Some(remote.insert(d)))?; }
+    }
+    eprintln!(
+        "   the walks read {} heights of the terrain model: {} kept, {} read from {} of its tiles, {} missing",
+        keys.len(), made.kept, made.read, made.tiles, made.missing
+    );
+    if let Some(dem) = local.as_ref().or(remote.as_ref()).filter(|d| d.failed_tiles() > 0) {
+        return flat(format!("{} tiles of the terrain model cannot be read", dem.failed_tiles()));
+    }
+    if made.missing * 2 > keys.len() {
+        return flat(format!("{} of the {} heights the walks read are missing", made.missing, keys.len()));
+    }
+    if made.changed {
+        drop(old);
+        io::save(&terrain_path, store::TERRAIN_SCHEMA, &made.store)?;
+    }
+    let (edges, st) = kante_elevation::build(&graph, &made.store);
+    eprintln!(
+        concat!(
+            "   {} edges on the ground, {} bridges and tunnels ({} with no end on the ground), ",
+            "{} flights of stairs; {} nodes outside the terrain model, {} segments steeper than {:.0} %"
+        ),
+        st.ground, st.spans, st.spans_unanchored, st.stairs, st.no_height, st.clamped, kante_elevation::MAX_GRADE * 100.0
+    );
+    if st.no_height * 2 > graph.nodes.len() {
+        return flat(format!("the terrain model {} has no height for {} of {} nodes", dem_path.display(), st.no_height, graph.nodes.len()));
+    }
+    io::save(&slopes_path, SLOPES_SCHEMA, &Slopes::from_dense(graph_fingerprint(&graph), made.store.source, &edges))
+}
+
 pub fn run(args: &Args) -> Result<()> {
-    let data = data_dir(args);
+    let (data, without_register) = (data_dir(args), args.has("without-register"));
     let built = data.join("built");
     std::fs::create_dir_all(&built)?;
-    let without_register = args.has("without-register");
     let only: Option<Vec<&str>> = args.get("only").map(|s| s.split(',').map(str::trim).collect());
     if let Some(bad) = only.iter().flatten().find(|n| !manifest::STEPS.iter().any(|s| s.name == **n)) {
         bail!("--only {bad}: no such step (steps: {})", manifest::STEPS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
@@ -546,19 +473,14 @@ pub fn run(args: &Args) -> Result<()> {
     let bbox_arg = args.get("walk-bbox").unwrap_or("").trim().to_string();
     let bbox = (!bbox_arg.is_empty()).then(|| parse_bbox(&bbox_arg)).transpose()?;
     let mut b = Build {
-        m: Manifest::read(&built),
-        only,
-        force: args.has("force"),
+        m: Manifest::read(&built), only, force: args.has("force"),
         outside: Box::new(|i: &Input| match i {
             Input::Opt(manifest::WALK_BBOX) => bbox_arg.clone(),
             Input::Opt(manifest::WITHOUT_REGISTER) => without_register.to_string(),
             i => manifest::path_id(&data.join(i.name())),
         }),
     };
-
-    let (tt_path, graph_path, extract_path, attrs_path) = (built.join(manifest::TIMETABLE), built.join(manifest::WALKGRAPH), built.join(manifest::EXTRACT), built.join(manifest::WALKATTR));
-    let (links_path, search_path, doors_path, slopes_path) = (built.join(manifest::LINKS), built.join(manifest::SEARCH), built.join(manifest::DOORS), built.join(manifest::SLOPES));
-    let (dem_path, dem_url_path, terrain_path) = (data.join(manifest::DEM), data.join(manifest::DEM_URL), data.join(manifest::TERRAIN));
+    let out = |f: &str| built.join(f);
     let pbfs = extracts(&data, true);
     let names = |v: &[PathBuf]| v.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect::<Vec<_>>().join(", ");
 
@@ -566,24 +488,22 @@ pub fn run(args: &Args) -> Result<()> {
         b.run("timetable", |_| {
             let atlas = data.join(manifest::ATLAS);
             let tt = kante_gtfs::import(&kante_gtfs::ImportOptions {
-                gtfs_zip: data.join(manifest::GTFS),
-                atlas_dir: atlas.join("traffic-point.csv").exists().then_some(atlas),
-                min_headway_s: 300,
+                gtfs_zip: data.join(manifest::GTFS), atlas_dir: atlas.join("traffic-point.csv").exists().then_some(atlas), min_headway_s: 300,
             })?;
             eprintln!("   {} stations, {} boarding points, {} patterns, {} trips", tt.stations.len(), tt.stops.len(), tt.patterns.len(), tt.trips.len());
-            io::save(&tt_path, TIMETABLE_SCHEMA, &tt)
+            io::save(&out(manifest::TIMETABLE), TIMETABLE_SCHEMA, &tt)
         })?;
     }
 
     let mut buildings: Option<kante_osm::buildings::BuildingsRaw> = None;
     let osm_wanted = b.wanted("osm");
     let doors_wanted = osm_wanted || b.wanted("doors");
-    if osm_wanted || doors_wanted {
+    if doors_wanted {
         timed("buildings", || {
             eprintln!("   extracts: {}", names(&pbfs));
-            let b = kante_osm::buildings::import_buildings(&pbfs, bbox.as_ref())?;
-            eprintln!("   {} buildings, {} mapped entrances", b.len(), b.entrances.len());
-            buildings = Some(b);
+            let br = kante_osm::buildings::import_buildings(&pbfs, bbox.as_ref())?;
+            eprintln!("   {} buildings, {} mapped entrances", br.len(), br.entrances.len());
+            buildings = Some(br);
             Ok(())
         })?;
     }
@@ -593,39 +513,42 @@ pub fn run(args: &Args) -> Result<()> {
             eprintln!("   {} nodes, {} edges, {} platforms", graph.nodes.len(), graph.edges.len(), extract.platforms.len());
             let (attrs, st) = kante_osm::attrs::import_attrs(&pbfs, &graph, bbox.as_ref())?;
             eprintln!(
-                "   {} edges ({:.0} km) of roads whose sidewalks are drawn apart, {} car-only, {} away from traffic, {} with hours ({} by an area's; {} of {} hours readable), {} crossing=no nodes",
-                st.separate_edges, st.separate_m / 1000.0, st.car_only_edges, st.favoured_edges, st.hours_edges, st.hours_by_area, st.hours_readable, st.hours, st.crossing_no_nodes
+                concat!(
+                    "   {} edges ({:.0} km) of roads whose sidewalks are drawn apart, {} car-only, ",
+                    "{} away from traffic, {} with hours ({} by an area's; {} of {} hours readable), {} crossing=no nodes"
+                ),
+                st.separate_edges, st.separate_m / 1000.0, st.car_only_edges, st.favoured_edges,
+                st.hours_edges, st.hours_by_area, st.hours_readable, st.hours, st.crossing_no_nodes
             );
             eprintln!("   {} carriageway edges say where their sidewalks are, {} with one on one side only", st.kerb_tagged_edges, st.kerb_sided_edges);
-            io::save(&graph_path, WALKGRAPH_SCHEMA, &graph)?;
-            io::save(&attrs_path, WALKATTR_SCHEMA, &attrs)?;
-            io::save(&extract_path, EXTRACT_SCHEMA, &extract)
+            io::save(&out(manifest::WALKGRAPH), WALKGRAPH_SCHEMA, &graph)?;
+            io::save(&out(manifest::WALKATTR), WALKATTR_SCHEMA, &attrs)?;
+            io::save(&out(manifest::EXTRACT), EXTRACT_SCHEMA, &extract)
         })?;
     }
-
     if doors_wanted {
         b.run("doors", |m| {
-            let raw_b = buildings.take().expect("buildings read above");
-            let reg_path = data.join(manifest::REGISTER);
-            let register = if reg_path.exists() {
-                match kante_link::register::read(&reg_path, bbox.as_ref()) {
+            let (raw_b, reg_path) = (buildings.take().expect("buildings read above"), data.join(manifest::REGISTER));
+            let register = match (reg_path.exists(), without_register) {
+                (true, _) => match kante_link::register::read(&reg_path, bbox.as_ref()) {
                     Ok(r) => r,
                     Err(e) if without_register => {
                         eprintln!("   warning: {e:#}; doors from OpenStreetMap only (--without-register)");
                         Vec::new()
                     }
-                    Err(e) => bail!("the building address register {} cannot be read: {e:#} (scripts/fetch-data.sh --register; --without-register builds without it)", reg_path.display()),
+                    Err(e) => bail!(
+                        "the building address register {} cannot be read: {e:#} (scripts/fetch-data.sh --register; --without-register builds without it)",
+                        reg_path.display()
+                    ),
+                },
+                (false, true) => {
+                    eprintln!("   no {}: doors from OpenStreetMap only (--without-register)", reg_path.display());
+                    Vec::new()
                 }
-            } else if without_register {
-                eprintln!("   no {}: doors from OpenStreetMap only (--without-register)", reg_path.display());
-                Vec::new()
-            } else {
-                bail!("no building address register at {} (scripts/fetch-data.sh --register; --without-register builds without it)", reg_path.display());
+                (false, false) => bail!("no building address register at {} (scripts/fetch-data.sh --register; --without-register builds without it)", reg_path.display()),
             };
-            let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
-            graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
-            let rails = kante_link::doors::extract_ground_rails(&io::load::<OsmExtract>(&extract_path, EXTRACT_SCHEMA)?);
-            let router = kante_walk::WalkRouter::new(Arc::new(graph));
+            let router = kante_walk::WalkRouter::new(Arc::new(load_walk_graph(m, &built, false)?));
+            let rails = kante_link::doors::extract_ground_rails(&io::load::<OsmExtract>(&out(manifest::EXTRACT), EXTRACT_SCHEMA)?);
             let (doors, st) = kante_link::doors::build_with_rails(&raw_b, &register, &router, rails);
             eprintln!(
                 "   {} addresses; {} doors from the register; {} doors, {} buildings ({} doors too far from any way, {} joined only through a building)",
@@ -633,126 +556,59 @@ pub fn run(args: &Args) -> Result<()> {
             );
             let facing = |f: u8| (0..doors.doors.len() as u32).filter(|&d| doors.door_faces(d) == f).count();
             let crossing = doors.attach.iter().filter(|a| a.crosses().is_some()).count();
-            eprintln!("   {} doors look onto their address's street, {} onto another; {} of {} ways out walk over a carriageway", facing(DOOR_FACES_OWN), facing(DOOR_FACES_OTHER), crossing, doors.attach.len());
-            if st.register_doors < 1_000_000 && !without_register {
-                bail!("only {} doors from the building address register {}, fewer than a million: not building (--without-register builds without it)", st.register_doors, reg_path.display());
-            }
-            io::save(&doors_path, DOORS_SCHEMA, &kante_link::doors::DoorIndex::new(doors))
-        })?;
-    }
-
-    if b.wanted("elevation") {
-        b.run("elevation", |_| {
-            let flat = |why: String| -> Result<()> {
-                eprintln!("   {why}: walks are timed as if flat");
-                if slopes_path.exists() {
-                    std::fs::remove_file(&slopes_path)?;
-                }
-                Ok(())
-            };
-            use kante_elevation::{dem::Dem, store};
-            let old: Option<store::Store> = terrain_path.exists().then(|| io::load(&terrain_path, store::TERRAIN_SCHEMA)).transpose().unwrap_or_else(|e| {
-                eprintln!("   warning: {e:#}: the heights kept are not used");
-                None
-            });
-            let local = dem_path.exists().then(|| Dem::open(&dem_path)).transpose().unwrap_or_else(|e| {
-                eprintln!("   warning: the terrain model {} cannot be read ({e:#})", dem_path.display());
-                None
-            });
-            let url = std::fs::read_to_string(&dem_url_path).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-            let open_url = |url: &Option<String>| -> Option<Dem> {
-                let u = url.as_deref()?;
-                eprintln!("   reading the terrain model at {u}");
-                Dem::open_url(u).map_err(|e| eprintln!("   warning: the terrain model at {u} cannot be read ({e:#})")).ok()
-            };
-            let mut remote = None;
-            let grid = match local.as_ref().map(|d| d.grid).or(old.as_ref().map(|o| o.grid)) {
-                Some(g) => g,
-                None => match open_url(&url) {
-                    Some(d) => remote.insert(d).grid,
-                    None => return flat(format!("no terrain model at {} and no heights kept of one (scripts/fetch-data.sh --elevation)", dem_path.display())),
-                },
-            };
-            let graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
-            let keys = store::needed(&graph, &grid);
-            let mut made = store::make(&keys, old.as_ref(), local.as_ref().or(remote.as_ref()))?;
-            if made.missing > 0 && local.is_none() && remote.is_none() {
-                if let Some(d) = open_url(&url) {
-                    made = store::make(&keys, old.as_ref(), Some(remote.insert(d)))?;
-                }
-            }
-            eprintln!("   the walks read {} heights of the terrain model: {} kept, {} read from {} of its tiles, {} missing", keys.len(), made.kept, made.read, made.tiles, made.missing);
-            if let Some(dem) = local.as_ref().or(remote.as_ref()).filter(|d| d.failed_tiles() > 0) {
-                return flat(format!("{} tiles of the terrain model cannot be read", dem.failed_tiles()));
-            }
-            if made.missing * 2 > keys.len() {
-                return flat(format!("{} of the {} heights the walks read are missing", made.missing, keys.len()));
-            }
-            if made.changed {
-                drop(old);
-                io::save(&terrain_path, store::TERRAIN_SCHEMA, &made.store)?;
-            }
-            let id = made.store.source.clone();
-            let (edges, st) = kante_elevation::build(&graph, &made.store);
             eprintln!(
-                "   {} edges on the ground, {} bridges and tunnels ({} with no end on the ground), {} flights of stairs; {} nodes outside the terrain model, {} segments steeper than {:.0} %",
-                st.ground, st.spans, st.spans_unanchored, st.stairs, st.no_height, st.clamped, kante_elevation::MAX_GRADE * 100.0
+                "   {} doors look onto their address's street, {} onto another; {} of {} ways out walk over a carriageway",
+                facing(DOOR_FACES_OWN), facing(DOOR_FACES_OTHER), crossing, doors.attach.len()
             );
-            if st.no_height * 2 > graph.nodes.len() {
-                return flat(format!("the terrain model {} has no height for {} of {} nodes", dem_path.display(), st.no_height, graph.nodes.len()));
+            if st.register_doors < 1_000_000 && !without_register {
+                bail!(
+                    "only {} doors from the building address register {}, fewer than a million: not building (--without-register builds without it)",
+                    st.register_doors, reg_path.display()
+                );
             }
-            io::save(&slopes_path, SLOPES_SCHEMA, &Slopes::from_dense(graph_fingerprint(&graph), id, &edges))
+            io::save(&out(manifest::DOORS), DOORS_SCHEMA, &kante_link::doors::DoorIndex::new(doors))
         })?;
     }
-
+    if b.wanted("elevation") {
+        b.run("elevation", |_| run_elevation(&data, &built))?;
+    }
     if b.wanted("walkindex") {
-        b.run("walkindex", |m| {
-            let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
-            graph.slopes = crate::state::load_slopes(m, &built, &graph).unwrap_or_default();
-            graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
-            io::save(&built.join(manifest::WALKINDEX), kante_walk::WALKINDEX_SCHEMA, &kante_walk::WalkRouter::index(&graph))
-        })?;
+        b.run("walkindex", |m| io::save(&out(manifest::WALKINDEX), kante_walk::WALKINDEX_SCHEMA, &kante_walk::WalkRouter::index(&load_walk_graph(m, &built, true)?)))?;
     }
-
     if b.wanted("links") {
         b.run("links", |m| {
-            let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
-            let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
-            graph.slopes = crate::state::load_slopes(m, &built, &graph).unwrap_or_default();
-            graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
-            let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
-            let router = kante_walk::WalkRouter::new(Arc::new(graph));
+            let tt: Timetable = io::load(&out(manifest::TIMETABLE), TIMETABLE_SCHEMA)?;
+            let router = kante_walk::WalkRouter::new(Arc::new(load_walk_graph(m, &built, true)?));
+            let extract: OsmExtract = io::load(&out(manifest::EXTRACT), EXTRACT_SCHEMA)?;
             let links = kante_link::link_from(&tt, &router, extract, &kante_link::LinkOptions { max_transfer_s: 720.0 });
             let linked = links.links.iter().filter(|l| l.matched != LinkMatch::None).count();
             eprintln!("   {} of {} boarding points attached, {} footpaths ({} step-free)", linked, links.links.len(), links.normal.len(), links.step_free.len());
-            io::save(&links_path, LINKS_SCHEMA, &links)
+            io::save(&out(manifest::LINKS), LINKS_SCHEMA, &links)
         })?;
     }
-
-    let shapes_path = built.join(manifest::SHAPES);
     if b.wanted("shapes") {
         b.run("shapes", |_| {
-            let input = kante_shapes::Input::of(&io::load::<Timetable>(&tt_path, TIMETABLE_SCHEMA)?);
+            let input = kante_shapes::Input::of(&io::load::<Timetable>(&out(manifest::TIMETABLE), TIMETABLE_SCHEMA)?);
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
             let (shapes, st) = kante_shapes::build_input(input, &pbfs, threads)?;
             eprintln!(
-                "   {} of {} patterns laid out as {} shapes ({} along their line's route relation); hops: {} on the network, {} along the relation, {} straight ({} at a stop off the map, {} others; {:.1} % of the length); {} distinct hops, {} points; boarding point to track or road: median {:.1} m, p95 {:.1} m",
-                st.laid_out, st.patterns, st.shapes, st.with_relation, st.hops[0], st.hops[1], st.hops[2], st.straight_off_map, st.straight_other, 100.0 * st.straight_m / st.all_m.max(1.0), st.unique_hops, st.points, st.snap_p50, st.snap_p95
+                concat!(
+                    "   {} of {} patterns laid out as {} shapes ({} along their line's route relation); ",
+                    "hops: {} on the network, {} along the relation, {} straight ({} at a stop off the map, {} others; {:.1} % of the length); ",
+                    "{} distinct hops, {} points; boarding point to track or road: median {:.1} m, p95 {:.1} m"
+                ),
+                st.laid_out, st.patterns, st.shapes, st.with_relation, st.hops[0], st.hops[1], st.hops[2],
+                st.straight_off_map, st.straight_other, 100.0 * st.straight_m / st.all_m.max(1.0), st.unique_hops, st.points, st.snap_p50, st.snap_p95
             );
             if std::env::var_os("KANTE_SHAPES_SAMPLES").is_some() {
-                for s in &st.samples {
-                    eprintln!("   straight: {s}");
-                }
+                for s in &st.samples { eprintln!("   straight: {s}"); }
             }
-            io::save(&shapes_path, kante_shapes::SHAPES_SCHEMA, &shapes)
+            io::save(&out(manifest::SHAPES), kante_shapes::SHAPES_SCHEMA, &shapes)
         })?;
     }
-
     if b.wanted("search") {
         b.run("search", |_| {
-            let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
-            let off = official_inputs(&data);
-            let pbfs = extracts(&data, false);
+            let (tt, off, pbfs) = (io::load::<Timetable>(&out(manifest::TIMETABLE), TIMETABLE_SCHEMA)?, official_inputs(&data), extracts(&data, false));
             eprintln!("   extracts: {}", names(&pbfs));
             let pictures = data.join(manifest::WIKIDATA);
             let idx = kante_search::build_with(&tt, &pbfs, None, &off, pictures.exists().then_some(pictures.as_path()), &mut |l| eprintln!("   {l}"))?;
@@ -761,9 +617,9 @@ pub fn run(args: &Args) -> Result<()> {
             eprintln!(
                 "   {} stations, {} places, {} streets, {} houses, {} tokens; {} MB; built with: {}",
                 st.stations, st.places, st.streets, st.houses, st.tokens, st.heap_bytes >> 20,
-                if idx.sources().is_empty() { "OpenStreetMap only".to_string() } else { idx.sources().join(", ") }
+                if idx.sources().is_empty() { "OpenStreetMap only".into() } else { idx.sources().join(", ") }
             );
-            kante_search::save(&search_path, &idx)
+            kante_search::save(&out(manifest::SEARCH), &idx)
         })?;
     }
     eprintln!("build complete: {}", built.display());
