@@ -8,26 +8,39 @@ each end, flat or tilted.
 
 ## Native Android viewer
 
-On Android the main MapLibre map and the **3D terrain** viewer are separate. Use the mountain
-button to take the current camera, a journey or an outdoor trail into the viewer. Back returns
-to the map with the same centre, zoom and bearing. The main map uses extruded vector features.
-The viewer uses OpenGL ES 2 and draws the swisstopo National Map or SWISSIMAGE over
-Mapterhorn heights at their real scale. No route geometry is sent to the tile services.
+Tilt the main Android map to see nearby swissBUILDINGS3D roofs and translucent stations.
+The [MapLibre Android renderer](https://maplibre.org/maplibre-style-spec/terrain/) uses
+flat ground. The app falls back to vector extrusions where detailed geometry is
+unavailable. Measured station footprints clear overlapping roofs so platforms
+remain visible through the glass.
+
+For elevation and bridges, open **More → Views → 3D terrain**, or choose **3D terrain**
+under **Maps** on the optional bar. The viewer starts at the current map camera, journey
+or outdoor trail. Back carries the centre, zoom and bearing back to the map. Tap a station
+label to open its departure board.
+
+The viewer drapes swisstopo tiles over Mapterhorn heights at real scale. At zoom 13 and
+closer with buildings enabled, the swissTLM3D base leaves roofs to the meshes. The National
+Map preserves footpaths and place names on trails, at wider scales and with buildings off.
+It is also available from **More**. Satellite uses SWISSIMAGE. Tile services receive the
+viewed tile indices. Routes and the position marker stay on the device.
 
 At a close zoom and a tilt above 3°, the viewer reads the same swissBUILDINGS3D cells
 as the web renderer when **Buildings in 3D** is enabled. It decodes the positions and
 triangles locally, groups connected pieces and sets them on the downloaded terrain.
-An unsupported cell is omitted. The download radius shrinks on a slow connection, with
-Android Data Saver, on a followed ride and while the camera moves. The viewer limits
-how much it uploads each frame. A low-memory device uses smaller tile and geometry budgets.
+The viewer prioritizes cells that cover the visible ground and keeps buildings on screen
+while replacements load during a pan. It skips unsupported cells and limits how much it
+uploads each frame. Up to 64 cells can be active at once, subject to memory and triangle
+limits. Slow connections, Android Data Saver and a followed ride reduce the radius and
+cap the selection at 12 cells. Low-memory devices use smaller tile and geometry budgets.
 
 Bridges use the shared `public/bridges` tiles included in the APK. Decks keep the source
 heights where they clear the ground. Ends within 3 m of the ground are treated as landings.
 Piers, arches, trusses and cables are schematic. The viewer keeps parallel decks separate.
 At close zoom it animates live vehicles using the same motion data as the main map.
 Road and rail vehicles use a matching deck within 8 m and 45° of their heading. Ambiguous
-crossings and partially loaded decks fall back to terrain height. The main map uses
-translucent station models. The indoor station viewer is a separate screen. See
+crossings and partially loaded decks fall back to terrain height. The indoor station
+viewer is a separate screen. See
 [Android parity](android-parity.md) for switching to Classic.
 
 The following sections describe the web renderer.

@@ -13,10 +13,10 @@ Sources are under `android/app/src/main`. The key ones are `kotlin/.../compat/Cl
 | Departures at a stop, coaches, crowding | Yes, with transport.opendata.ch as a fallback where the engine has none | "Show it in the web app" on a station opens that stop's board in Classic |
 | Follow a trip, get-off alert, lock screen notice | Yes, `FollowService` and `FollowAlarm` | Classic uses `RemindPlugin` for its own get-off alerts and trip notification |
 | Departure reminder (bell) | Yes. The bell follows changes to the first boarding call and survives a later missed transfer. | The two views share a single pending departure alarm through `DepartureBridge`. Its notification returns to the view that scheduled it. |
-| Map, satellite, live vehicles, tilt | Yes | Different renderer from the web map |
-| 3D buildings and bridges | On the main map, buildings are extruded from vector tiles. The separate [3D terrain viewer](map-terrain.md#native-android-viewer) renders detailed swissBUILDINGS3D roofs and bundled bridge decks. | Both renderers place live vehicles on decks. Classic can also combine parallel carriageways. |
-| 3D terrain | Separate native screen on swisstopo tiles over Mapterhorn elevation | The web tilts its own map |
-| 3D stations, indoor walk, platform view | The 3D stations add-on includes translucent station models on the tilted map, indoor routes, sign matching, first-person walks and coach selection. | The native station interior is schematic. Sector signs guide boarding because precise door positions are unavailable. |
+| Map, satellite, live vehicles, tilt | **More** opens map controls. Enabling **Experimental alternative settings** replaces it with the **Satellite**, **Maps** and **Settings** bar. Pull up on Maps for layers. | Both views use the same choice of controls. Live vehicle positions are animated between updates. |
+| 3D buildings and bridges | The tilted map shows surveyed swissBUILDINGS3D roofs nearby and vector extrusions farther out. The [3D terrain viewer](map-terrain.md#native-android-viewer) also shows the bridge decks and carries live vehicles across them. | Classic draws bridges on the main map and can combine parallel carriageways. |
+| 3D terrain | **More → Views → 3D terrain** or **Maps → 3D terrain**. Tap a station name to return to its departures. | Classic drapes the main map itself over the terrain. |
+| 3D stations, indoor walk, platform view | The 3D stations add-on includes translucent station models on the tilted map, indoor routes, sign matching, first-person walks and coach selection. | Both use measured station data. Coach shapes, windows and fittings are schematic. Sector signs guide boarding because precise door positions are unavailable. |
 | Scan stop signs, AR camera | Yes, with the AR camera add-on | Classic is available if the camera fails. In native the gallery can identify a stop but cannot establish your indoor position. |
 | Saved places, saved trips, history | Yes, shared with Classic through storage sync | See settings and history below |
 | Share a trip or place, receive a share | Yes | A fragment native does not know goes to Classic |
@@ -37,7 +37,7 @@ Sources are under `android/app/src/main`. The key ones are `kotlin/.../compat/Cl
 | `#settings`, `#settings/addons`, `#hikes`, `#hike/<id>`, `#event/<id>` | Native panel. An add-on that is off is offered first |
 | `#s=<10 characters>`, `#r=…`, `#journey=…` | Native shared journey. A bad one says "Invalid journey link" |
 | `#go=home`, `#go=work`, `#go=recent` | Native shortcut trip |
-| `#go=board&id=<UIC>`, `#go=departures` | Native stop board. Departures opens the nearest board within 1 km. It waits up to five seconds for a permitted location fix, then uses the map centre. The dock opens the list directly. |
+| `#go=board&id=<UIC>`, `#go=departures` | Native stop board. Departures opens the nearest board within 1 km. It waits up to five seconds for a permitted location fix, then uses the map centre. **Search places → Departures** opens the list directly. |
 | `#go=share…`, `geo:`, shared text | Native place and trip. Outside Switzerland the pin is refused |
 | Any other non-empty fragment | Classic, with the validated parser |
 | Reminder with resume flag | Classic, reopening what was open |
@@ -81,8 +81,8 @@ Native to Classic uses only addresses the web already reads. `ClassicHandoff.fra
 | Source | Used by native for |
 | --- | --- |
 | Kante engine, `kante.omniroute.app` | Trips, walks, live, departures, search, formation, short journey links |
-| swisstopo vector tiles | Streets, place names and the main map’s extruded buildings |
-| swisstopo 3D Tiles | Building geometry in close tilted views of 3D terrain, when Buildings in 3D is enabled |
+| swisstopo vector tiles | Streets, place names and the main map’s fallback buildings |
+| swisstopo 3D Tiles | Surveyed buildings in close tilted views on the main map and in 3D terrain, when Buildings in 3D is enabled |
 | swisstopo WMTS and Mapterhorn | The 3D terrain screen and the hiking route layer |
 | swisstopo `api3.geo.admin.ch` | Hiking routes, search, profiles and geometry. Optional search for addresses and natural features after an engine failure |
 | transport.opendata.ch | Ticket prices and coach order or crowding where the engine has none |
@@ -94,13 +94,20 @@ Piste map pictures and place photos load from their own hosts only when shown. M
 
 ## Manual test checklist
 
-Checked items were exercised during development on a dedicated Android 17 (API 37)
-x86_64 emulator with host graphics. They do not establish physical-device performance,
-sensor accuracy or alarm delivery in Doze.
+The primary test device is an Android 17 (API 37) x86-64 emulator with host
+graphics and a 411 dp display. A second Android 16 (API 36) emulator covers
+360 × 640 dp and enlarged text. These checks do not establish physical-device
+performance, sensor accuracy or alarm delivery in Doze.
 
 - [x] On an empty Android 17 profile, skip the demo, select Brisk and fewer stairs, search for Bern, deny location and plan from Thun manually. The live RE 1 and S1 appeared.
 - [x] Update over the earlier 0.2.500805 wrapper retained Bern, the 5.5 km/h walking speed and fewer-stairs preference
 - [x] A separate direct upgrade from 0.2.500805 retained Italian, Lausanne, 4 km/h and wheelchair routing. Android kept the original installation time and application ID. The app opened the map without repeating the introduction.
+- [x] Open a toilet by its symbol at Bern station, tap it again and check that the card stays open. Scroll the French search results, open the Santa Lucia card and return to the same rows and sheet height.
+- [x] Slide from Maps to Settings and back on the optional bar. Pull up on Maps, toggle toilets five times and verify that the pins disappear before closing the picker. Relaunch and verify that drinking water stayed on and toilets stayed off.
+- [x] Check the whole Bern–Zürich line and both endpoints between the planner and credits at 360 × 640 dp with enlarged text. Open journey details and reach the walking steps above the Start bar.
+- [x] Close full-height Bern–Zürich details on the smaller phone. Check that the single search field returns and the route area fills the available map. Repeat after panning and check that closing keeps the manually chosen view.
+- [x] Open the walk from the Bern main underpass to platform 2. Check that the 3D route changes level, the platform label stays clear of nearby shops and Step-free takes a ramp in first person.
+- [x] Tap Bern in 3D terrain and check that its departure board opens. Check the dark relief map and station and vehicle labels at two zoom levels.
 - [x] Open a native saved train in Classic and change the newcomer setting there. Returning to native shows the new setting
 - [x] Plan and save Bern to Zürich HB, see delay and platform change, open the coach order and view the train in Bern’s 3D model
 - [x] Compare the 297 m, four-minute walk from Bern to platform 8 against the same connection in Classic. Read the French underpass directions, select coach 5 in 3D, play the walk from platform 12 and check the arrival cue for sector C
