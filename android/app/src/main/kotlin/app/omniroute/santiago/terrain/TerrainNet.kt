@@ -137,10 +137,13 @@ internal object TerrainDecode {
         }
     }
 
-    /** RGB 565 halves the memory of a map or photo tile; GL uploads it as is. */
-    fun imagery(bytes: ByteArray): Bitmap {
+    /**
+     * RGB 565 halves the memory of a map or photo tile; GL uploads it as is. [trueColour] keeps 8 bits a channel for
+     * devices with room for it (TerrainTier.HIGH): no banding in lakes, sky reflections and smooth map fills.
+     */
+    fun imagery(bytes: ByteArray, trueColour: Boolean = false): Bitmap {
         val options = BitmapFactory.Options().apply {
-            inPreferredConfig = Bitmap.Config.RGB_565
+            inPreferredConfig = if (trueColour) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
             inScaled = false
         }
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: throw IOException("Unreadable map tile")

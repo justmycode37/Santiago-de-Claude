@@ -54,9 +54,13 @@ class TerrainShaderTest {
     }
 
     @Test fun shadersDeclareWhatTheRendererBinds() {
-        for (a in listOf("aPos", "aUv", "aNormal")) assertTrue(TerrainShaders.TERRAIN_VERTEX.contains("attribute") && TerrainShaders.TERRAIN_VERTEX.contains(a))
-        for (u in listOf("uMvp", "uFogCenter", "uFogRange", "uLight", "uShade")) assertTrue(u, TerrainShaders.TERRAIN_VERTEX.contains(u))
-        for (u in listOf("uTex", "uView", "haze()")) assertTrue(u, TerrainShaders.TERRAIN_FRAGMENT.contains(u))
+        for (a in listOf("aPos", "aUv", "aNormal")) assertTrue(a, TerrainShaders.TERRAIN_VERTEX.contains("attribute") && TerrainShaders.TERRAIN_VERTEX.contains(a))
+        for (u in listOf("uMvp", "uFogCenter", "uFogRange", "uUv", "uUv2")) assertTrue(u, TerrainShaders.TERRAIN_VERTEX.contains(u))
+        for (u in listOf("uTex", "uUnder", "uFade", "uLight", "uShade", "uView", "haze()")) assertTrue(u, TerrainShaders.TERRAIN_FRAGMENT.contains(u))
+        for (v in listOf("varying vec2 vUv;", "varying vec2 vUv2;", "varying vec3 vNormal;", "varying float vFog;")) {
+            assertTrue("vertex $v", TerrainShaders.TERRAIN_VERTEX.contains(v))
+            assertTrue("fragment $v", TerrainShaders.TERRAIN_FRAGMENT.contains(v))
+        }
         for (u in listOf("uFogCenter", "uFogRange")) assertTrue(u, TerrainShaders.LINE_VERTEX.contains(u))
         assertTrue(TerrainShaders.SKY_FRAGMENT.contains("precision mediump float") && TerrainShaders.SKY_FRAGMENT.contains("uView"))
         assertTrue(TerrainShaders.SKY_VERTEX.contains("aPos"))
@@ -95,5 +99,25 @@ class TerrainShaderTest {
         val tile = TileMath.tile(frame.ox, frame.oy, 14)
         var n = 0
         assertEquals(null, TileMesh.build(frame, tile, 4) { _, _ -> if (n++ == 7) null else 10.0 })
+    }
+
+    @Test fun highTierMeshFitsShortIndicesAndDeepSkirtClosesMixedLodSteps() {
+        val frame = WorldFrame(46.5, 8.0)
+        val tile = TileMath.tile(frame.ox, frame.oy, 15)
+        for (tier in TerrainTier.entries) {
+            val g = tier.grid
+            val count = TileMesh.vertexCount(g)
+            assertTrue("grid $g fits 16-bit signed short", count <= Short.MAX_VALUE)
+            val idx = TileMesh.indices(g)
+            assertTrue(idx.all { it.toInt() in 0 until count })
+        }
+        val g = TerrainTier.HIGH.grid
+        val data = TileMesh.build(frame, tile, g) { _, _ -> 1200.0 }!!
+        val b = TileMath.bounds(tile, frame)
+        // Row-wise Mercator stretch matches frame.z at every corner.
+        assertEquals(frame.z(1200.0, b[1]), data[2].toDouble(), 0.05)
+        val skirtStart = (g + 1) * (g + 1) * TileMesh.STRIDE
+        val drop = data[2] - data[skirtStart + 2]
+        assertTrue("skirt $drop should cover mixed-level neighbour step", drop >= (b[2] - b[0]) * 0.08 - 1e-2)
     }
 }

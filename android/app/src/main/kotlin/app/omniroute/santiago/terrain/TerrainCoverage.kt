@@ -11,6 +11,7 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
+import java.util.PriorityQueue
 
 /**
  * The tiles to draw for one frame and where the haze must be complete. Haze grows with the
@@ -164,6 +165,79 @@ internal object ViewCoverage {
         val chosen = found.take(budget).map { it.first }
         val (start, end) = haze(reach, farthest, fp.capped, targetDistance, cam.pitchDeg)
         return Coverage(chosen, ex, ey, start, end)
+    }
+
+    /**
+     * Tiles of mixed levels for the view, like MapLibre's: each as fine as its on-screen size asks, so the ground near the
+     * eye gets sharp imagery and the far ground coarse tiles, all within [budget]. Starting from a few coarse tiles over the
+     * whole visible ground, the tile that covers the most screen pixels is split into its (visible) children while it
+     * covers at least [splitPx] and is coarser than [maxZoom]. No two tiles overlap, every visible ground point lies on
+     * exactly one of them up to the haze, and (with room for the coarse start) the haze ends no nearer than with [tiles].
+     * Straight down with [TerrainTier.splitPx]'s legacy limit, the tile under the target has [TerrainScale.imageryZoom]'s level.
+     */
+    fun lod(frame: WorldFrame, cam: TerrainCamera, widthPx: Int, heightPx: Int, density: Float, budget: Int, splitPx: Double, maxZoom: Int, minZoom: Int = 2): Coverage {
+        val legacy = TerrainScale.imageryZoom(cam.zoom, maxZoom)
+        val fp = footprint(cam, widthPx, heightPx, density)
+        if (fp.xs.size < 3 || budget < 4 || !(splitPx > 0)) return tiles(frame, cam, widthPx, heightPx, density, legacy, budget)
+        val hDp = max(1.0, heightPx / density.toDouble())
+        val eye = cam.eye(hDp)
+        val lift = max(1e-6, eye[2] - cam.targetZ)
+        // Screen pixels per world unit at unit distance from the eye.
+        val pxPerUnit = max(1, heightPx) / (2.0 * tan(FIELD_OF_VIEW_DEG * PI / 360.0))
+        val ex = fp.eyeX
+        val ey = fp.eyeY
+        fun flat(t: TileXY): Double {
+            val b = TileMath.bounds(t, frame)
+            return hypot(max(max(b[0] - ex, 0.0), ex - b[2]), max(max(b[3] - ey, 0.0), ey - b[1]))
+        }
+        fun error(t: TileXY) = TileMath.size(t.z) * pxPerUnit / hypot(flat(t), lift) / splitPx
+        fun hits(t: TileXY): Boolean {
+            val b = TileMath.bounds(t, frame)
+            return rectHitsPolygon(b[0], b[3], b[2], b[1], fp.xs, fp.ys)
+        }
+        fun rootsAt(z: Int): List<TileXY>? {
+            val n = 1 shl z
+            val x0 = floor(frame.x01(fp.xs.min()) * n).toInt().coerceIn(0, n - 1)
+            val x1 = floor(frame.x01(fp.xs.max()) * n).toInt().coerceIn(0, n - 1)
+            val y0 = floor(frame.y01(fp.ys.max()) * n).toInt().coerceIn(0, n - 1)
+            val y1 = floor(frame.y01(fp.ys.min()) * n).toInt().coerceIn(0, n - 1)
+            if ((x1 - x0 + 1).toLong() * (y1 - y0 + 1) > 4096) return null
+            val out = ArrayList<TileXY>()
+            for (ty in y0..y1) for (tx in x0..x1) TileXY(z, tx, ty).let { if (hits(it)) out += it }
+            return out
+        }
+        val low = minZoom.coerceIn(0, legacy)
+        var zr = (legacy - 4).coerceIn(low, legacy)
+        var roots = rootsAt(zr)
+        while ((roots == null || roots.size > budget / 2) && zr > low) {
+            zr--
+            roots = rootsAt(zr)
+        }
+        if (roots.isNullOrEmpty()) return tiles(frame, cam, widthPx, heightPx, density, legacy, budget)
+        val sortedRoots = roots.sortedBy { flat(it) }
+        var reach = Double.POSITIVE_INFINITY
+        val start = if (sortedRoots.size > budget) {
+            reach = flat(sortedRoots[budget])
+            sortedRoots.take(budget)
+        } else sortedRoots
+        val queue = PriorityQueue(64, compareByDescending<Pair<TileXY, Double>> { it.second })
+        for (t in start) queue += t to error(t)
+        val leaves = ArrayList<TileXY>()
+        var count = start.size
+        val top = min(maxZoom, 22)
+        while (queue.isNotEmpty()) {
+            val (t, e) = queue.poll()!!
+            if (e < 1.0 || t.z >= top) { leaves += t; continue }
+            val kids = TileFallback.children(t).filter { hits(it) }
+            if (kids.isEmpty() || count - 1 + kids.size > budget) { leaves += t; continue }
+            count += kids.size - 1
+            for (k in kids) queue += k to error(k)
+        }
+        val chosen = leaves.sortedBy { flat(it) }
+        val farthest = fp.xs.indices.maxOf { hypot(fp.xs[it] - ex, fp.ys[it] - ey) }
+        val targetDistance = hypot(cam.targetX - ex, cam.targetY - ey)
+        val (hazeStart, hazeEnd) = haze(reach, farthest, fp.capped, targetDistance, cam.pitchDeg)
+        return Coverage(chosen, ex, ey, hazeStart, hazeEnd)
     }
 
     /**

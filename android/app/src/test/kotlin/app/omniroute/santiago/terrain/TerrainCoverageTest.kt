@@ -216,4 +216,64 @@ class TerrainCoverageTest {
         assertEquals(0.0, sx.first(), 0.0)
         assertEquals(4999.0, sx.last(), 0.0)
     }
+
+    /** Every visible ground point nearer than the haze lies on exactly one mixed-level tile, with zero overlap. */
+    private fun assertLodCovered(cam: TerrainCamera, tier: TerrainTier, sw: Int = w, sh: Int = h, sd: Float = density) {
+        val c = ViewCoverage.lod(frame, cam, sw, sh, sd, tier.tileBudget, tier.splitPx(sd), tier.imageryMaxZoom)
+        val fp = ViewCoverage.footprint(cam, sw, sh, sd)
+        val what = "$tier pitch ${cam.pitchDeg} bearing ${cam.bearingDeg} zoom ${cam.zoom}: ${c.tiles.size} tiles, haze ${c.hazeStart}..${c.hazeEnd}"
+        assertTrue(what, c.tiles.isNotEmpty() && c.tiles.size <= tier.tileBudget)
+        assertTrue(what, c.tiles.all { it.valid && it.z <= tier.imageryMaxZoom })
+        assertTrue(what, c.hazeStart < c.hazeEnd && c.hazeEnd.isFinite())
+        for (i in c.tiles.indices) for (j in i + 1 until c.tiles.size) {
+            assertFalse("overlapping tiles ${c.tiles[i]} and ${c.tiles[j]}",
+                TileFallback.isAncestorOrSelf(c.tiles[i], c.tiles[j]) || TileFallback.isAncestorOrSelf(c.tiles[j], c.tiles[i]))
+        }
+        val minX = fp.xs.min(); val maxX = fp.xs.max(); val minY = fp.ys.min(); val maxY = fp.ys.max()
+        var checked = 0
+        for (i in 0..100) for (j in 0..100) {
+            val x = minX + (maxX - minX) * i / 100.0
+            val y = minY + (maxY - minY) * j / 100.0
+            if (!inside(x, y, fp)) continue
+            if (hypot(x - c.centerX, y - c.centerY) >= c.hazeEnd * 0.999) continue
+            checked++
+            assertEquals("ground point ($x, $y) in $what", 1, c.tiles.count { tileOf(x, y, it.z) == it })
+        }
+        assertTrue("$what, $checked checked", checked > 50)
+    }
+
+    @Test fun lodCoversViewWithoutOverlapAcrossTiersAndTilts() {
+        for (tier in TerrainTier.entries) {
+            for (pitch in listOf(0.0, 30.0, 55.0, 72.0)) for (bearing in listOf(0.0, 40.0)) {
+                assertLodCovered(camera(8.6, pitch, bearing), tier)
+                assertLodCovered(camera(12.3, pitch, bearing), tier)
+            }
+            assertLodCovered(camera(15.2, 60.0, 25.0), tier)
+        }
+    }
+
+    @Test fun lodStraightDownMatchesLegacyZoomOnLowAndSharpensOnHigh() {
+        val cam = camera(12.0, 0.0)
+        val low = ViewCoverage.lod(frame, cam, w, h, density, TerrainTier.LOW.tileBudget, TerrainTier.LOW.splitPx(density), TerrainTier.LOW.imageryMaxZoom)
+        val lowCenter = low.tiles.single { tileOf(0.0, 0.0, it.z) == it }
+        assertEquals(TerrainScale.imageryZoom(12.0, TerrainTier.LOW.imageryMaxZoom), lowCenter.z)
+        assertEquals(TerrainTier.LOW.targetImageryZoom(12.0, density), lowCenter.z)
+
+        val hiDensity = 3.5f
+        val high = ViewCoverage.lod(frame, cam, 1440, 3120, hiDensity, TerrainTier.HIGH.tileBudget, TerrainTier.HIGH.splitPx(hiDensity), TerrainTier.HIGH.imageryMaxZoom)
+        val highCenter = high.tiles.single { tileOf(0.0, 0.0, it.z) == it }
+        assertTrue("HIGH should sharpen beyond legacy (${highCenter.z} vs ${lowCenter.z})", highCenter.z > lowCenter.z)
+        assertEquals(TerrainTier.HIGH.targetImageryZoom(12.0, hiDensity), highCenter.z)
+    }
+
+    @Test fun lodRefinesNearEyeAndReachesFurtherThanFixedZoom() {
+        val cam = camera(12.0, 68.0)
+        for (tier in listOf(TerrainTier.NORMAL, TerrainTier.HIGH)) {
+            val mixed = ViewCoverage.lod(frame, cam, w, h, density, tier.tileBudget, tier.splitPx(density), tier.imageryMaxZoom)
+            assertTrue("nearest tile finer than farthest (${mixed.tiles.first().z} vs ${mixed.tiles.last().z})",
+                mixed.tiles.first().z > mixed.tiles.last().z)
+            val legacy = ViewCoverage.tiles(frame, cam, w, h, density, TerrainScale.imageryZoom(cam.zoom, tier.imageryMaxZoom), tier.tileBudget)
+            assertTrue("lod hazeEnd ${mixed.hazeEnd} >= legacy ${legacy.hazeEnd}", mixed.hazeEnd >= legacy.hazeEnd - 1e-3)
+        }
+    }
 }

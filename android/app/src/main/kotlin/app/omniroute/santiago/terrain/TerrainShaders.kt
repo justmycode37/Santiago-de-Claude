@@ -37,35 +37,52 @@ void main() {
 }
 """
 
+    /**
+     * The land. [uUv] and [uUv2] take a tile's texture coordinates into the picture drawn ([uTex]) and the one it fades in
+     * over ([uUnder], with [uFade] < 1), which may be a parent's: a part of it. Lit per pixel like the web map's hill
+     * shade: flat ground keeps the picture's colour, slopes towards the light (from the north-west) brighten, slopes away
+     * darken towards a warm brown and steep faces get less sky; [uShade] says how much (imagery has its own shadows).
+     */
     const val TERRAIN_VERTEX = """
 uniform mat4 uMvp;
 uniform vec2 uFogCenter;
 uniform vec2 uFogRange;
-uniform vec3 uLight;
-uniform float uShade;
+uniform vec4 uUv;
+uniform vec4 uUv2;
 attribute vec3 aPos;
 attribute vec2 aUv;
 attribute vec3 aNormal;
 varying vec2 vUv;
+varying vec2 vUv2;
+varying vec3 vNormal;
 varying float vFog;
-varying float vLight;
 void main() {
-    vUv = aUv;
+    vUv = aUv * uUv.xy + uUv.zw;
+    vUv2 = aUv * uUv2.xy + uUv2.zw;
+    vNormal = aNormal;
     vFog = smoothstep(uFogRange.x, uFogRange.y, length(aPos.xy - uFogCenter));
-    float lambert = max(dot(normalize(aNormal), uLight), 0.0);
-    vLight = mix(1.0, 0.55 + 0.6 * lambert, uShade);
     gl_Position = uMvp * vec4(aPos, 1.0);
 }
 """
 
     const val TERRAIN_FRAGMENT = "precision mediump float;\n" + HAZE + """
 uniform sampler2D uTex;
+uniform sampler2D uUnder;
+uniform float uFade;
+uniform vec3 uLight;
+uniform float uShade;
 varying vec2 vUv;
+varying vec2 vUv2;
+varying vec3 vNormal;
 varying float vFog;
-varying float vLight;
 void main() {
-    vec3 c = texture2D(uTex, vUv).rgb * vLight;
-    gl_FragColor = vec4(mix(c, haze(), vFog), 1.0);
+    vec3 c = texture2D(uTex, vUv).rgb;
+    if (uFade < 0.999) c = mix(texture2D(uUnder, vUv2).rgb, c, uFade);
+    vec3 n = normalize(vNormal);
+    float rel = clamp((dot(n, uLight) - uLight.z) * 1.6, -1.0, 1.0);
+    vec3 lit = rel < 0.0 ? mix(c, c * vec3(0.50, 0.47, 0.45), -rel * uShade) : mix(c, vec3(1.0), rel * uShade * 0.3);
+    lit *= 1.0 - 0.18 * uShade * (1.0 - n.z);
+    gl_FragColor = vec4(mix(lit, haze(), vFog), 1.0);
 }
 """
 
@@ -218,9 +235,11 @@ internal object TileMesh {
         val z = DoubleArray(n * n)
         val xs = DoubleArray(n) { west + (east - west) * it / grid }
         val ys = DoubleArray(n) { north + (south - north) * it / grid }
+        // Mercator's stretch depends on the row only: once a row, not once a vertex.
+        val stretch = DoubleArray(n) { Mercator.stretch(frame.lat(ys[it])) }
         for (r in 0 until n) for (c in 0 until n) {
             val h = heightAt(xs[c], ys[r]) ?: return null
-            z[r * n + c] = frame.z(h, ys[r])
+            z[r * n + c] = h * stretch[r]
         }
         val out = FloatArray(vertexCount(grid) * STRIDE)
         val dx = (east - west) / grid
@@ -249,7 +268,8 @@ internal object TileMesh {
         }
         var i = 0
         for (r in 0 until n) for (c in 0 until n) put(i++, r, c, z[r * n + c])
-        val skirt = max(dx * 0.6, (hi - lo) * 0.05 + 10.0)
+        // Deep enough to close the step to a neighbour drawn a few levels coarser or finer (mixed levels, see ViewCoverage.lod).
+        val skirt = maxOf(dx * 0.6, (east - west) * 0.08, (hi - lo) * 0.05 + 10.0)
         for (c in 0 until n) put(i++, 0, c, z[c] - skirt)
         for (r in 0 until n) put(i++, r, grid, z[r * n + grid] - skirt)
         for (c in 0 until n) put(i++, grid, c, z[grid * n + c] - skirt)
