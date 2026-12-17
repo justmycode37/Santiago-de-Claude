@@ -11,6 +11,10 @@ const val HOP_PRECISION = 5
 val Coord.lat: Double get() = latE7 / E7
 val Coord.lon: Double get() = lonE7 / E7
 
+/** Same coverage rectangle as CH_BOUNDS in map-start.ts. Includes the cross-border approaches. */
+internal fun withinSwissMap(lat: Double, lon: Double): Boolean =
+    lon in 5.7..10.7 && lat in 45.6..48.0
+
 fun coord(lat: Double, lon: Double): Coord = Coord.newBuilder()
     .setLatE7((lat * E7).roundToInt())
     .setLonE7((lon * E7).roundToInt())

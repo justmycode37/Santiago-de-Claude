@@ -1,0 +1,349 @@
+package app.omniroute.santiago.ui
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import app.omniroute.santiago.Panel
+import app.omniroute.santiago.Planner
+import app.omniroute.santiago.Santiago
+import app.omniroute.santiago.TimetableWindow
+import app.omniroute.santiago.i18n.AppLocalization
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
+class TripTimeSheetTest {
+    @get:Rule
+    val ui = createEmptyComposeRule()
+
+    private var host: ActivityController<ComponentActivity>? = null
+
+    @After
+    fun tearDown() {
+        host?.pause()?.stop()?.destroy()
+        host = null
+    }
+
+    private fun launch(content: @androidx.compose.runtime.Composable () -> Unit): ComponentActivity {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        host = controller
+        val activity = controller.get()
+        activity.getSharedPreferences("santiago.shared", 0).edit().clear().commit()
+        activity.setContent(content = content)
+        ui.waitForIdle()
+        return activity
+    }
+
+    @Test
+    fun editorMatchesWebControlsCalendarClockAndSubmitsSwissEpoch() {
+        val nowMs = Instant.parse("2026-12-17T08:15:00Z").toEpochMilli() // 09:15 CET
+        val initial = TripTimeDraft(LocalDate.of(2026, 12, 17), LocalTime.of(9, 15), arriveBy = false)
+        val coverage = TimetableWindow(LocalDate.of(2026, 12, 10), LocalDate.of(2027, 1, 10))
+        var submitted: Pair<Int, Boolean>? = null
+        var leftNow = false
+        var closed = false
+
+        launch {
+            SantiagoTheme("en", dark = false) {
+                TripTimeEditor(
+                    initialDraft = initial,
+                    nowMs = nowMs,
+                    coverage = coverage,
+                    hasDestination = true,
+                    onClose = { closed = true },
+                    onLeaveNow = { leftNow = true },
+                    onSubmit = { sec, arr -> submitted = sec to arr },
+                )
+            }
+        }
+
+        // Core web-faithful layout controls & accessibility descriptions
+        ui.onNodeWithText("Choose travel time").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Close").assertIsDisplayed()
+        ui.onNodeWithTag("trip-time-mode-dep").assertIsDisplayed().assertIsSelected()
+        ui.onNodeWithTag("trip-time-mode-arr").assertIsDisplayed().assertIsNotSelected()
+        ui.onNodeWithText("Date").assertIsDisplayed()
+        ui.onNodeWithText("Time").assertIsDisplayed()
+        ui.onNodeWithText("Swiss time").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Earlier, 15 min").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Later, 15 min").assertIsDisplayed()
+        ui.onNodeWithTag("trip-time-leave-now").assertIsDisplayed().assertTextContains("Leave now")
+        ui.onNodeWithTag("trip-time-submit").assertIsDisplayed().assertTextContains("Search").assertIsEnabled()
+
+        // Switch mode to Arrive by
+        ui.onNodeWithTag("trip-time-mode-arr").performClick()
+        ui.onNodeWithTag("trip-time-mode-arr").assertIsSelected()
+        ui.onNodeWithTag("trip-time-mode-dep").assertIsNotSelected()
+
+        // Expand inline calendar and verify out-of-coverage day is disabled
+        ui.onNodeWithTag("trip-time-date-value").performClick()
+        ui.onNodeWithTag("trip-time-calendar").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Previous month").assertIsNotEnabled()
+        ui.onNodeWithContentDescription("Next month").assertIsEnabled()
+        ui.onNodeWithTag("trip-time-day-2026-12-09").assertIsNotEnabled()
+
+        // Navigate to next month and pick an in-range date
+        ui.onNodeWithContentDescription("Next month").performClick()
+        ui.onNodeWithTag("trip-time-month-title").assertTextContains("January 2027")
+        ui.onNodeWithContentDescription("Next month").assertIsNotEnabled()
+        ui.onNodeWithTag("trip-time-day-2027-01-11").assertIsNotEnabled()
+        ui.onNodeWithTag("trip-time-day-2027-01-05").performScrollTo().performClick()
+        ui.onNodeWithTag("trip-time-calendar").assertDoesNotExist()
+
+        // Expand inline 24h time editor, adjust hour and tap quarter-hour preset
+        ui.onNodeWithTag("trip-time-clock-value").performScrollTo().performClick()
+        ui.onNodeWithTag("trip-time-clock-editor").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Increase hour").performScrollTo().performClick() // 10:15
+        ui.onNodeWithTag("trip-time-preset-30").performScrollTo().performClick() // 10:30
+        ui.onNodeWithTag("trip-time-clock-value").assertContentDescriptionEquals("Time, 10:30, Swiss time")
+        ui.onNodeWithText("10:30", useUnmergedTree = true).assertExists()
+
+        // Direct numeric entry into hour field
+        ui.onNodeWithTag("trip-time-hour-input").performScrollTo().performClick()
+        ui.onNodeWithTag("trip-time-hour-input").performTextClearance()
+        ui.onNodeWithTag("trip-time-hour-input").performTextInput("14")
+        ui.onNodeWithTag("trip-time-clock-value").assertContentDescriptionEquals("Time, 14:30, Swiss time")
+        ui.onNodeWithText("14:30", useUnmergedTree = true).assertExists()
+
+        // Quick +15 minute shortcut
+        ui.onNodeWithTag("trip-time-plus-15").performScrollTo().performClick()
+        ui.onNodeWithTag("trip-time-clock-value").assertContentDescriptionEquals("Time, 14:45, Swiss time")
+        ui.onNodeWithText("14:45", useUnmergedTree = true).assertExists()
+
+        // Submit and verify exact Swiss epoch seconds
+        ui.onNodeWithTag("trip-time-submit").performScrollTo().performClick()
+        val expectedSec = ZonedDateTime.of(LocalDate.of(2027, 1, 5), LocalTime.of(14, 45), swissZone)
+            .toEpochSecond().toInt()
+        assertEquals(expectedSec to true, submitted)
+        assertFalse(leftNow)
+        assertFalse(closed)
+    }
+
+    @Test
+    fun outOfCoverageShowsNoticeDisablesSubmitAndRecoversViaShortcut() {
+        val nowMs = Instant.parse("2026-12-17T08:00:00Z").toEpochMilli()
+        val outOfRange = TripTimeDraft(LocalDate.of(2027, 2, 1), LocalTime.of(10, 0))
+        val coverage = TimetableWindow(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31))
+
+        launch {
+            SantiagoTheme("en", dark = false) {
+                TripTimeEditor(
+                    initialDraft = outOfRange,
+                    nowMs = nowMs,
+                    coverage = coverage,
+                    hasDestination = false,
+                    onClose = {},
+                    onLeaveNow = {},
+                    onSubmit = { _, _ -> },
+                )
+            }
+        }
+
+        ui.onNodeWithTag("trip-time-coverage-notice")
+            .assertIsDisplayed()
+            .assertTextContains("The timetable covers trips from 2026-12-01 to 2026-12-31.")
+        ui.onNodeWithTag("trip-time-submit")
+            .assertTextContains("Done")
+            .assertIsNotEnabled()
+
+        // Tap Today shortcut to return inside timetable coverage
+        ui.onNodeWithTag("trip-time-shortcut-today").performClick()
+        ui.onNodeWithTag("trip-time-coverage-notice").assertDoesNotExist()
+        ui.onNodeWithTag("trip-time-submit").assertIsEnabled()
+    }
+
+    @Test
+    fun springDstGapShowsNoticeAndSubmitsResolvedSummerTime() {
+        val nowMs = Instant.parse("2026-03-28T12:00:00Z").toEpochMilli()
+        val gapDraft = TripTimeDraft(LocalDate.of(2026, 3, 29), LocalTime.of(2, 30))
+        var submittedSec: Int? = null
+
+        launch {
+            SantiagoTheme("en", dark = false) {
+                TripTimeEditor(
+                    initialDraft = gapDraft,
+                    nowMs = nowMs,
+                    coverage = TimetableWindow.unknown,
+                    hasDestination = true,
+                    onClose = {},
+                    onLeaveNow = {},
+                    onSubmit = { sec, _ -> submittedSec = sec },
+                )
+            }
+        }
+
+        ui.onNodeWithTag("trip-time-dst-notice")
+            .assertIsDisplayed()
+            .assertTextContains("03:30", substring = true)
+        ui.onNodeWithTag("trip-time-submit").performScrollTo().performClick()
+        assertEquals(Instant.parse("2026-03-29T01:30:00Z").epochSecond.toInt(), submittedSec)
+    }
+
+    @Test
+    fun plannerIntegrationPersistsModeAndLeaveNowClearsTimeAndMode() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        host = controller
+        val activity = controller.get()
+        activity.getSharedPreferences("santiago.shared", 0).edit().clear().commit()
+        val model = Planner(activity.application)
+        model.ready = true
+        model.settings.completeIntro()
+
+        activity.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme(model.settings.language, model.settings.theme == "dark") {
+                    Santiago(model, model.settings.theme == "dark")
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        ui.runOnIdle { model.push(Panel.Time) }
+        ui.onNodeWithTag("trip-time-mode-arr").performScrollTo().performClick()
+        ui.onNodeWithTag("trip-time-submit").performScrollTo().performClick()
+
+        ui.runOnIdle {
+            assertNotNull(model.time)
+            assertTrue(model.arriveBy)
+            assertTrue(model.settings.lastArriveBy)
+            assertNull(model.panel)
+        }
+
+        // Reopen: should remember Arrive by, and Leave now should clear both time and remembered mode
+        ui.runOnIdle { model.push(Panel.Time) }
+        ui.onNodeWithTag("trip-time-mode-arr").assertIsSelected()
+        ui.onNodeWithTag("trip-time-leave-now").performScrollTo().performClick()
+
+        ui.runOnIdle {
+            assertNull(model.time)
+            assertFalse(model.arriveBy)
+            assertFalse(model.settings.lastArriveBy)
+            assertNull(model.panel)
+        }
+
+        // Remembered mode applies when reopening with no explicit time
+        ui.runOnIdle {
+            model.settings.rememberTimeMode(true)
+            model.push(Panel.Time)
+        }
+        ui.onNodeWithTag("trip-time-mode-arr").assertIsSelected()
+        ui.onNodeWithContentDescription("Close").performClick()
+        ui.runOnIdle { assertNull(model.panel) }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-mdpi")
+    fun darkModeReducedMotionLargeTextAndRtlStayAccessible() {
+        val nowMs = Instant.parse("2026-12-17T08:00:00Z").toEpochMilli()
+        val initial = TripTimeDraft(LocalDate.of(2026, 12, 17), LocalTime.of(14, 30))
+        var observedDirection: LayoutDirection? = null
+        var observedReduced = false
+        var submitted = false
+
+        launch {
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = 1f, fontScale = 1.6f),
+            ) {
+                SantiagoTheme("ar", dark = true) {
+                    CompositionLocalProvider(LocalReducedMotion provides true) {
+                        observedDirection = LocalLayoutDirection.current
+                        observedReduced = isReducedMotion
+                        TripTimeEditor(
+                            initialDraft = initial,
+                            nowMs = nowMs,
+                            coverage = TimetableWindow.unknown,
+                            hasDestination = true,
+                            onClose = {},
+                            onLeaveNow = {},
+                            onSubmit = { _, _ -> submitted = true },
+                        )
+                    }
+                }
+            }
+        }
+
+        assertEquals(LayoutDirection.Rtl, observedDirection)
+        assertTrue(observedReduced)
+        ui.onNodeWithTag("trip-time-mode-arr").performScrollTo().performClick()
+        ui.onNodeWithTag("trip-time-date-value").performScrollTo().performClick()
+        ui.onNodeWithTag("trip-time-calendar").assertExists()
+        ui.onNodeWithTag("trip-time-clock-value").performScrollTo().performClick()
+        ui.onNodeWithTag("trip-time-clock-editor").assertExists()
+        ui.onNodeWithTag("trip-time-submit").performScrollTo().performClick()
+        assertTrue(submitted)
+    }
+
+    @Test
+    fun germanLanguageLocalizesLabelsAndCalendarMonth() {
+        val nowMs = Instant.parse("2026-12-17T08:00:00Z").toEpochMilli()
+        val initial = TripTimeDraft(LocalDate.of(2026, 12, 17), LocalTime.of(14, 30))
+
+        val activity = launch {
+            SantiagoTheme("de", dark = false) {
+                TripTimeEditor(
+                    initialDraft = initial,
+                    nowMs = nowMs,
+                    coverage = TimetableWindow.unknown,
+                    hasDestination = true,
+                    onClose = {},
+                    onLeaveNow = {},
+                    onSubmit = { _, _ -> },
+                )
+            }
+        }
+
+        val engine = AppLocalization.engine(activity)
+        ui.waitUntil(12_000) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            val state = engine.state.value
+            state.language == "de" && !state.loading
+        }
+        ui.waitForIdle()
+
+        ui.onNodeWithText("Schweizer Zeit").assertIsDisplayed()
+        ui.onNodeWithText("Morgen").assertIsDisplayed()
+        ui.onNodeWithTag("trip-time-date-value").performClick()
+        ui.onNodeWithTag("trip-time-month-title").assertTextContains("Dezember 2026")
+        if ("Depart at" in engine.state.value.words) {
+            ui.onNodeWithText("Abfahrt um").assertIsDisplayed()
+            ui.onNodeWithText("Ankunft bis").assertIsDisplayed()
+        }
+    }
+}

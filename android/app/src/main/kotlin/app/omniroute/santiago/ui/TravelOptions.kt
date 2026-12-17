@@ -1,7 +1,5 @@
 package app.omniroute.santiago.ui
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -11,90 +9,24 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.*
-import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.stations.trf
 import app.omniroute.santiago.storage.*
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZonedDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Locale
 
 @Composable
 internal fun coverageText(coverage: TimetableWindow): String = when {
     coverage.first != null && coverage.last != null ->
-        tr("The timetable covers trips from {1} to {2}.").replace("{1}", coverage.first.toString())
-            .replace("{2}", coverage.last.toString())
-    coverage.last != null -> tr("The timetable ends on {1}.").replace("{1}", coverage.last.toString())
-    coverage.first != null -> tr("The timetable starts on {1}.").replace("{1}", coverage.first.toString())
+        trf("The timetable covers trips from {1} to {2}.", coverage.first, coverage.last)
+    coverage.last != null -> trf("The timetable ends on {1}.", coverage.last)
+    coverage.first != null -> trf("The timetable starts on {1}.", coverage.first)
     else -> ""
 }
 
 @Composable
 internal fun TimeScreen(model: Planner, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val coverage = model.coverage
-    if (!androidx.compose.ui.platform.LocalInspectionMode.current) LaunchedEffect(model) { model.refreshCoverage() }
-    val initial = remember { model.time?.let { Instant.ofEpochSecond(it.toLong()).atZone(swissZone) }
-        ?: Instant.ofEpochMilli(EngineClock.nowMs()).atZone(swissZone) }
-    var date by remember { mutableStateOf(initial.toLocalDate()) }
-    var time by remember { mutableStateOf(initial.toLocalTime().withNano(0).withSecond(0)) }
-    var arrival by remember { mutableStateOf(if (model.time != null) model.arriveBy else model.settings.lastArriveBy) }
-    val today = Instant.ofEpochMilli(EngineClock.nowMs()).atZone(swissZone).toLocalDate()
-    val selection = ZonedDateTime.of(date, time, swissZone)
-    val timeString = time.format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))
-
-    Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-        TopBar(tr("Date and time"), { model.back() }, true) {
-            TextButton({ model.updateTime(null, false) }) { Text(tr("Now")) }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (arrive in listOf(false, true)) {
-                FilterChip(selected = arrive == arrival, onClick = { arrival = arrive }, modifier = Modifier.weight(1f),
-                    label = { Text(tr(if (arrive) "Arrive by" else "Depart at")) },
-                    leadingIcon = if (arrive == arrival) {{ Icon(Icons.Rounded.Check, null, Modifier.size(17.dp)) }} else null)
-            }
-        }
-        Entry(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)), Icons.Rounded.CalendarMonth, onClick = {
-            DatePickerDialog(context, { _, y, m, d -> date = LocalDate.of(y, m + 1, d) },
-                date.year, date.monthValue - 1, date.dayOfMonth).apply {
-                // DatePicker uses the device's local midnight for each displayed calendar day.
-                val zone = ZoneId.systemDefault()
-                coverage.first?.let { datePicker.minDate = it.atStartOfDay(zone).toInstant().toEpochMilli() }
-                coverage.last?.let { datePicker.maxDate = it.atStartOfDay(zone).toInstant().toEpochMilli() }
-            }.show()
-        })
-        Entry(timeString, Icons.Rounded.Schedule, tr("Swiss time"), {
-            TimePickerDialog(context, { _, h, m -> time = LocalTime.of(h, m) }, time.hour, time.minute, true).show()
-        }) {
-            for (change in listOf(-15, 15)) {
-                val changed = selection.plusMinutes(change.toLong())
-                OutlinedButton(enabled = changed.toLocalDate() in coverage, onClick = {
-                    date = changed.toLocalDate()
-                    time = changed.toLocalTime()
-                }, contentPadding = PaddingValues(10.dp, 4.dp)) { Text(if (change > 0) "+15" else "−15") }
-            }
-        }
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (i in 0..1) {
-                val day = today.plusDays(i.toLong())
-                FilterChip(selected = date == day, enabled = day in coverage, onClick = { date = day },
-                    label = { Text(tr(if (i == 0) "Today" else "Tomorrow")) })
-            }
-        }
-        if (date !in coverage) Notice(coverageText(coverage))
-        Button(onClick = { model.updateTime(selection.toEpochSecond().toInt(), arrival) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            enabled = date in coverage && selection.toEpochSecond() in 1..Int.MAX_VALUE.toLong()) {
-            Text(tr(if (model.destination != null) "Show journey" else "Done"))
-        }
-    }
+    TripTimeSheet(model = model, modifier = modifier)
 }
 
 private val optionSpeedPresets: List<Pair<String, Double>> = listOf(

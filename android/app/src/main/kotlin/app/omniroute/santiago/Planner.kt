@@ -40,7 +40,6 @@ import kante.v1.*
 import app.omniroute.santiago.indoor.RecentStationSigns
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import santiago.android.v1.SessionSnapshot
@@ -98,7 +97,10 @@ internal sealed interface Effect {
     data class Reminder(val trip: SharedJourney, val journey: Journey) : Effect
 }
 
-internal fun Coord.inSwitzerland(): Boolean = lon in 5.7..10.7 && lat in 45.6..48.0
+internal fun Coord.inSwitzerland(): Boolean = withinSwissMap(lat, lon)
+
+/** These open over an existing map or page. Closing one should reveal the same scroll and camera. */
+internal val Panel?.overMap get() = this == Panel.Time || this is Panel.Station || this is Panel.Addon && id == "ar"
 internal val Place.isStation: Boolean get() = kind == PlaceKind.PLACE_KIND_STATION || id.startsWith("st:")
 internal fun Quay.asPlace(): Place = Place.newBuilder().setId(stationId).setName(stationName)
     .setKind(PlaceKind.PLACE_KIND_STATION).setIcon("station").setPos(pos).addAllModes(modesList).build()
@@ -190,6 +192,9 @@ internal class Planner @JvmOverloads constructor(
     var pinTarget by mutableStateOf<Boolean?>(null)
     var pinRole by mutableStateOf<String?>(null)
     var fix by mutableStateOf<Fix?>(null)
+    // There is no reason to remember the coordinates of an out-of-coverage fix.
+    private var outsideAt by mutableStateOf<Long?>(null)
+    private val outside get() = outsideAt?.let { android.os.SystemClock.elapsedRealtime() - it < 120_000L } == true
     var heading by mutableStateOf<Float?>(null)
     var lockPosition by mutableStateOf(false)
     var faceForward by mutableStateOf(false)
@@ -214,6 +219,10 @@ internal class Planner @JvmOverloads constructor(
     var category by mutableStateOf<Category?>(null)
         private set
     private var frameNextSearch = false
+    /** A tap on a clock in the progress pill only seeds the editor. Cancel keeps the original plan. */
+    data class TappedTime(val seconds: Int, val arrive: Boolean)
+    var tappedTime: TappedTime? = null
+        private set
     var searchReply by mutableStateOf<SearchResults?>(null)
     var searchArea by mutableStateOf<BBox?>(null)
     var searchNear by mutableStateOf<Coord?>(null)
@@ -363,6 +372,7 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun push(next: Panel) {
+        if (next == Panel.Time) tappedTime = null
         cancelNearestBoard()
         terrainOpen = false
         explorer.close()
@@ -377,6 +387,7 @@ internal class Planner @JvmOverloads constructor(
             if (next == Panel.FollowRide) stack.removeAll { it == Panel.FollowRide }
             stack.add(next)
         }
+        if (next.overMap) return
         sheetFraction = when (next) {
             is Panel.Board, is Panel.TripInfo, Panel.Details -> .57f
             Panel.FollowRide -> .32f
@@ -400,6 +411,10 @@ internal class Planner @JvmOverloads constructor(
         val old = panel ?: return false
         if (old == Panel.Intro) settings.completeIntro()
         stack.removeAt(stack.lastIndex)
+        if (old.overMap) {
+            if (old == Panel.Time) tappedTime = null
+            return true
+        }
         when (old) {
             Panel.Results -> {
                 plannedTo?.let { if (getApplication<Application>().forgetDeparture(it.name)) reminderRevision++ }
@@ -431,7 +446,7 @@ internal class Planner @JvmOverloads constructor(
             && returnToSport()) return true
         if (panel is Panel.Search) pins = searchReply?.items.orEmpty()
         (panel as? Panel.Info)?.let { pins = listOf(it.place) }
-        if (old is Panel.TripInfo || old == Panel.Details || old is Panel.Station || old is Panel.Board) {
+        if (old is Panel.TripInfo || old == Panel.Details || old is Panel.Board) {
             if (panel == Panel.Results || panel == Panel.Details) move(fit = true)
             else if (panel is Panel.Board) move((panel as Panel.Board).station.pos, maxOf(zoom, 15.5))
         }
@@ -557,9 +572,9 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun move(point: Coord? = null, level: Double? = null, direction: Double? = null,
-             pitch: Double? = null, fit: Boolean = false, animate: Boolean = true) {
+             pitch: Double? = null, fit: Boolean = false, animate: Boolean = true, revealOnly: Boolean = false) {
         if (point != null || fit) mapChosen = false
-        camera = MapCamera(++moveId, point, level, direction, pitch, fit, animate)
+        camera = MapCamera(++moveId, point, level, direction, pitch, fit, animate, revealOnly = revealOnly)
     }
 
     fun mapGesture() {
@@ -576,6 +591,19 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun position(next: Fix) {
+        if (!next.current || next.elapsed < (outsideAt ?: fix?.elapsed ?: 0L)) return
+        if (!next.point.inSwitzerland()) {
+            val newlyOutside = outsideAt == null
+            outsideAt = next.elapsed
+            fix = null
+            if (panel != Panel.FollowRide) gesture()
+            if (waitingFor != null) {
+                locateTimeout?.cancel()
+                locationDenied(outsideMap = true)
+            } else if (newlyOutside) tell("You are outside Switzerland")
+            return
+        }
+        outsideAt = null
         fix = next
         if (ready && (next.elapsed - lastLocationWrite > 45_000L || lastLocationWrite == 0L)) {
             settings.rememberLocation(next.point.lat, next.point.lon)
@@ -594,6 +622,11 @@ internal class Planner @JvmOverloads constructor(
 
     fun locate(reason: Locate) {
         cancelNearestBoard()
+        if (outside && getApplication<Application>().hasLocation()) {
+            waitingFor = reason
+            locationDenied(outsideMap = true)
+            return
+        }
         val last = fix?.takeIf { it.current }
         if (last == null || !getApplication<Application>().hasLocation()) {
             waitingFor = reason
@@ -634,18 +667,20 @@ internal class Planner @JvmOverloads constructor(
         }
     }
 
-    fun locationDenied(timedOut: Boolean = false) {
+    fun locationDenied(timedOut: Boolean = false, outsideMap: Boolean = false) {
         val reason = waitingFor ?: return
         waitingFor = null
         if (destination != null && (reason is Locate.PlanStart || reason == Locate.Start)) {
-            if (reason is Locate.PlanStart && reason.mapCentre != null) {
+            if (reason is Locate.PlanStart && reason.mapCentre?.inSwitzerland() == true) {
                 origin = coordinatePlace(reason.mapCentre, "Map centre")
+                if (outsideMap) tell("You are outside Switzerland")
                 route()
                 return
             }
             search(true)
         }
-        tell(if (timedOut) "No location fix yet. Try again outdoors or choose a starting point."
+        tell(if (outsideMap) "You are outside Switzerland"
+            else if (timedOut) "No location fix yet. Try again outdoors or choose a starting point."
             else "Choose a starting point or enable location in Android settings.")
     }
 
@@ -744,8 +779,10 @@ internal class Planner @JvmOverloads constructor(
             origin = place
             onboard = null
         } else destination = place
+        // The incoming route will fit both ends. Flying to the destination now
+        // would interrupt the gesture twice, first here and again as the plan lands.
         if (destination != null) route()
-        move(place.pos, maxOf(zoom, 15.0))
+        else if (place.hasPos()) move(place.pos, maxOf(zoom, 15.0))
         trails = trail
         hikePins = keepHike?.copy(cursor = null)
     }
@@ -813,7 +850,8 @@ internal class Planner @JvmOverloads constructor(
         val fallback = center
         val task = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val here = if (app.hasLocation()) withTimeoutOrNull(5_000) {
-                snapshotFlow { fix?.takeIf { it.current }?.point }.filterNotNull().first()
+                snapshotFlow { fix?.takeIf { it.current }?.point to outside }
+                    .first { (point, elsewhere) -> point != null || elsewhere }.first
             } else null
             val at = here ?: fallback
             val closest = nearestStops(app, at, 1).firstOrNull()
@@ -866,7 +904,8 @@ internal class Planner @JvmOverloads constructor(
 
     fun show(place: Place, platform: String? = null) {
         gesture()
-        if (place.hasPos()) move(place.pos, maxOf(zoom, 16.2))
+        if (place.hasPos()) move(place.pos, maxOf(zoom, if (place.isStation) 16.2 else 15.5),
+            revealOnly = !place.isStation)
         if (place.isStation) push(Panel.Board(place, platform))
         else {
             if (panel is Panel.Info) back()
@@ -883,6 +922,10 @@ internal class Planner @JvmOverloads constructor(
     }
 
     fun dropped(point: Coord, start: Boolean? = null) {
+        if (!point.inSwitzerland()) {
+            tell("Pins can only be placed in Switzerland.")
+            return
+        }
         pinJob?.cancel()
         gesture()
         pinTarget = null
@@ -941,6 +984,11 @@ internal class Planner @JvmOverloads constructor(
         time = null
         arriveBy = false
         route(custom = request.options.takeIf { request.hasOptions() })
+    }
+
+    fun editJourneyTime(seconds: Int, arrive: Boolean) {
+        push(Panel.Time)
+        tappedTime = TappedTime(seconds, arrive)
     }
 
     fun updateTime(seconds: Int?, arrive: Boolean) {
@@ -1274,7 +1322,7 @@ internal class Planner @JvmOverloads constructor(
             return
         }
         push(next)
-        next.selected?.takeIf { it.hasPos() }?.let { move(it.pos, 15.5) }
+        next.selected?.takeIf { it.hasPos() }?.let { move(it.pos, maxOf(zoom, 15.5), revealOnly = true) }
     }
 
     fun acceptAddonLink() {

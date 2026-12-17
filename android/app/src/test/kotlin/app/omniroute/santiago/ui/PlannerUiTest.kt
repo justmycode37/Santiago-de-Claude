@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -16,6 +18,7 @@ import app.omniroute.santiago.compat.ClassicTarget
 import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.map.MapPopup
 import app.omniroute.santiago.system.Fix
 import com.google.protobuf.MessageLite
 import java.io.File
@@ -170,6 +173,123 @@ class PlannerUiTest {
             model.plan != null || model.planError != null
         }
         ui.runOnIdle { assertNull(model.planError) }
+    }
+
+    @Test fun holdingTheMapChangesNothingUntilAnEndIsChosen() {
+        val popup = MapPopup()
+        val point = bern.pos
+        ui.runOnIdle {
+            model.lockPosition = true
+            model.faceForward = true
+            host.get().setContent {
+                SantiagoTheme("en", false) {
+                    MapPressMenu(model, popup, top = 70.dp, bottom = 240.dp,
+                        modifier = androidx.compose.ui.Modifier.fillMaxSize())
+                }
+            }
+            popup.press(point)
+            popup.anchor = androidx.compose.ui.unit.IntOffset(180, 332)
+        }
+        ui.onNodeWithText("From here").assertIsDisplayed()
+        ui.onNodeWithText("To here").assertIsDisplayed()
+        ui.runOnIdle {
+            host.get().onBackPressedDispatcher.onBackPressed()
+            assertNull(popup.point)
+            assertTrue(model.lockPosition)
+            assertTrue(model.faceForward)
+            assertNull(model.origin)
+            assertNull(model.destination)
+            assertNull(model.panel)
+        }
+        ui.onNodeWithText("From here").assertDoesNotExist()
+        ui.runOnIdle {
+            popup.press(point)
+            popup.anchor = androidx.compose.ui.unit.IntOffset(180, 332)
+        }
+        ui.onNodeWithText("From here").performClick()
+        ui.runOnIdle {
+            assertEquals(point, model.origin?.pos)
+            assertNull(popup.point)
+            assertFalse(model.lockPosition)
+            assertTrue(requests.isEmpty())
+        }
+    }
+
+    @Test fun aDropOutsideCoverageDoesNotReplaceTheExistingTripOrDismissPicking() {
+        ui.runOnIdle {
+            model.origin = bern
+            model.pinTarget = false
+            model.dropped(coord(48.8, 9.0), start = false)
+            assertEquals(false, model.pinTarget)
+            assertEquals(bern, model.origin)
+            assertNull(model.destination)
+            assertTrue(requests.isEmpty())
+        }
+    }
+
+    @Test fun theTappedClockSeedsOnlyThisEditorAndCancelPreservesThePlan() {
+        val dep = (System.currentTimeMillis() / 1000L).toInt() + 1_800
+        ui.runOnIdle {
+            model.time = dep
+            model.arriveBy = false
+            model.sheetFraction = .97f
+            model.editJourneyTime(dep + 3600, true)
+        }
+        ui.onNodeWithTag("trip-time-mode-arr").assertIsSelected()
+        ui.runOnIdle {
+            assertEquals(.97f, model.sheetFraction)
+            model.back()
+            assertEquals(dep, model.time)
+            assertFalse(model.arriveBy)
+            assertEquals(.97f, model.sheetFraction)
+            assertNull(model.tappedTime)
+        }
+        ui.onNodeWithTag("trip-time-mode-arr").assertDoesNotExist()
+        ui.runOnIdle { model.push(Panel.Time) }
+        ui.onNodeWithTag("trip-time-mode-dep").assertIsSelected()
+    }
+
+    @Test fun leavingStationOrCameraKeepsTheBoardHeightAndTheMapYouWereLookingAt() {
+        ui.runOnIdle {
+            model.show(bern, "6")
+            val parent = model.panel
+            val before = model.camera
+            val visiblePins = listOf(bern, zurich)
+            model.pins = visiblePins
+            model.sheetFraction = .97f
+            for (overlay in listOf(Panel.Station(bern.id), Panel.Addon("ar"))) {
+                model.push(overlay)
+                assertTrue(model.panel.overMap)
+                assertEquals(.97f, model.sheetFraction)
+                model.back()
+                assertSame(parent, model.panel)
+                assertSame(before, model.camera)
+                assertEquals(.97f, model.sheetFraction)
+                assertEquals(visiblePins, model.pins)
+            }
+        }
+    }
+
+    @Test fun openingAPlaceOnlyRevealsItAndPlanningMovesOnceForTheCompleteRoute() {
+        val cafe = Place.newBuilder().setName("Café").setKind(PlaceKind.PLACE_KIND_POI)
+            .setPos(coord(46.9489, 7.4393)).build()
+        ui.runOnIdle {
+            model.show(cafe)
+            assertTrue(requireNotNull(model.camera).revealOnly)
+            assertEquals(cafe.pos, model.camera?.target)
+            model.back()
+            model.choose(bern, start = true)
+            val before = requireNotNull(model.camera)
+            assertEquals(bern.pos, before.target)
+            assertFalse(before.revealOnly)
+            model.choose(zurich)
+            assertFalse(model.camera?.target == zurich.pos)
+        }
+        awaitPlan()
+        ui.runOnIdle {
+            assertTrue(requireNotNull(model.camera).fit)
+            assertFalse(requireNotNull(model.camera).revealOnly)
+        }
     }
 
     @Test fun accessibilityChangesReplaceTheCurrentPlanEvenThroughSettings() {
@@ -403,6 +523,33 @@ class PlannerUiTest {
             model.mapGesture()
             assertFalse(model.findingBoard)
             assertEquals(Panel.Nearby, model.panel)
+        }
+    }
+
+    @Test fun outOfAreaGpsLeavesTheMapInPlaceAndLetsYouChooseAStart() {
+        org.robolectric.Shadows.shadowOf(host.get().application).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+        ui.runOnIdle {
+            val now = SystemClock.elapsedRealtime()
+            val outside = Fix(coord(39.237, -123.15), 5f, now, null, null)
+            model.position(Fix(bern.pos, 10f, now - 5, null, null))
+            model.locate(Locate.Center)
+            val camera = model.camera
+            assertTrue(model.lockPosition)
+            model.position(outside)
+            assertNull(model.fix)
+            assertFalse(model.lockPosition)
+            model.locate(Locate.Center)
+            assertNull(model.waitingFor)
+            assertEquals(camera, model.camera)
+            model.choose(zurich)
+            assertNull(model.waitingFor)
+            assertEquals(Panel.Search(true), model.panel)
+            assertTrue(requests.isEmpty())
+            model.position(Fix(bern.pos, 5f, now - 1, null, null))
+            assertNull(model.fix) // stale callback
+            model.position(Fix(bern.pos, 5f, now + 1, null, null))
+            assertEquals(bern.pos, model.fix?.point)
+            assertEquals(Panel.Search(true), model.panel)
         }
     }
 

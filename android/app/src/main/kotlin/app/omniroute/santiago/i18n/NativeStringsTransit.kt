@@ -56,6 +56,16 @@ tight || knapp || juste || stretto
 there {1} || dort um {1} || sur place à {1} || lì alle {1}
 then || dann || puis || poi
 also || auch || aussi || anche
+Previous month || Vorheriger Monat || Mois précédent || Mese precedente
+Next month || Nächster Monat || Mois suivant || Mese successivo
+Date || Datum || Date || Data
+Hour || Stunde || Heure || Ora
+Minute || Minute || Minute || Minuto
+Increase hour || Eine Stunde später || Avancer d’une heure || Aggiungi un’ora
+Decrease hour || Eine Stunde früher || Reculer d’une heure || Togli un’ora
+Increase minute || Eine Minute später || Avancer d’une minute || Aggiungi un minuto
+Decrease minute || Eine Minute früher || Reculer d’une minute || Togli un minuto
+Clocks move forward at this time. Resolved as {1}. || Die Uhr wird zu dieser Zeit vorgestellt. Es gilt {1}. || L’heure change à ce moment-là. Heure retenue : {1}. || A quest’ora si passa all’ora legale. Orario impostato: {1}.
 minute || Minute || minute || minuto
 minutes || Minuten || minutes || minuti
 late || Verspätung || de retard || di ritardo

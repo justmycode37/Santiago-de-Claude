@@ -4,13 +4,33 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.coord
@@ -132,6 +152,46 @@ class MapChromeTest {
         assertTrue(shouldShowNorthButton(15.0, 0.0, followingLocked = false))
         assertTrue(shouldShowNorthButton(0.0, 30.0, followingLocked = false))
         assertFalse(shouldShowNorthButton(45.0, 45.0, followingLocked = true))
+
+        // Adaptive MapButtons & MapCornerMenu layout rules
+        assertEquals(62.dp, effectiveControlsHeight(room = 1, boundedMaxHeight = 800.dp, availableHeight = Dp.Unspecified))
+        assertEquals(124.dp, effectiveControlsHeight(room = 2, boundedMaxHeight = 800.dp, availableHeight = Dp.Unspecified))
+        assertEquals(180.dp, effectiveControlsHeight(room = 4, boundedMaxHeight = 800.dp, availableHeight = 180.dp))
+        assertEquals(800.dp, effectiveControlsHeight(room = 4, boundedMaxHeight = 800.dp, availableHeight = Dp.Unspecified))
+
+        assertEquals(
+            CollapsedControlsLayout.Vertical,
+            collapsedControlsLayout(availableHeight = 160.dp, showMenu = true, showLocate = true, showNorth = true),
+        )
+        assertEquals(
+            CollapsedControlsLayout.TwoRows,
+            collapsedControlsLayout(availableHeight = 124.dp, showMenu = true, showLocate = true, showNorth = true),
+        )
+        assertEquals(
+            CollapsedControlsLayout.SingleRow,
+            collapsedControlsLayout(availableHeight = 62.dp, showMenu = true, showLocate = true, showNorth = true),
+        )
+        assertEquals(
+            CollapsedControlsLayout.SingleRow,
+            collapsedControlsLayout(availableHeight = 62.dp, showMenu = false, showLocate = true, showNorth = true),
+        )
+
+        assertEquals(
+            CornerMenuLayoutMode.FanOut,
+            cornerMenuLayoutMode(availableHeight = 300.dp, availableWidth = 400.dp, slotCount = 4, fontScale = 1.0f),
+        )
+        assertEquals(
+            CornerMenuLayoutMode.CompactBelow,
+            cornerMenuLayoutMode(availableHeight = 248.dp, availableWidth = 400.dp, slotCount = 4, fontScale = 1.0f),
+        )
+        assertEquals(
+            CornerMenuLayoutMode.CompactBeside,
+            cornerMenuLayoutMode(availableHeight = 124.dp, availableWidth = 400.dp, slotCount = 4, fontScale = 1.0f),
+        )
+        assertEquals(
+            CornerMenuLayoutMode.CompactBelow,
+            cornerMenuLayoutMode(availableHeight = 600.dp, availableWidth = 400.dp, slotCount = 4, fontScale = 1.8f),
+        )
 
         // When chip formatting
         val base = 1_763_900_000L
@@ -299,5 +359,223 @@ class MapChromeTest {
         // Tap Settings opens Panel.Settings
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.runOnIdle { assertEquals(Panel.Settings, model.panel) }
+    }
+
+    @Test
+    fun compactRoomsAndShortHeightKeepAllActionsReachableAboveMapSheet() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        model.settings.addon("events", true)
+        model.settings.addon("places", true)
+
+        var currentRoom by mutableIntStateOf(1)
+        var densityPx = 1f
+
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                densityPx = LocalDensity.current.density
+                Box(Modifier.fillMaxSize()) {
+                    MapButtons(
+                        model = model,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                        room = currentRoom,
+                    )
+                }
+            }
+        }
+
+        for ((room, limitDp) in listOf(1 to 62.dp, 2 to 124.dp, 3 to 186.dp)) {
+            ui.runOnIdle {
+                currentRoom = room
+                model.selectMap(false)
+                model.bearing = 35.0
+            }
+            ui.waitForIdle()
+            val limitPx = limitDp.value * densityPx
+
+            // Collapsed controls stay within the room budget above MapSheet
+            for (desc in listOf("More", "Show my location", "Turn the map north up")) {
+                val node = ui.onNodeWithContentDescription(desc).assertIsDisplayed()
+                assertTrue(
+                    "room=$room $desc bottom exceeded $limitDp: ${node.fetchSemanticsNode().boundsInRoot.bottom} > $limitPx",
+                    node.fetchSemanticsNode().boundsInRoot.bottom <= limitPx + 1f,
+                )
+            }
+
+            // Open More and reach every action + Normal/Satellite within the same height budget
+            ui.onNodeWithContentDescription("More").performClick()
+            for (label in listOf("Events and places", "Add-ons", "Settings", "Views")) {
+                val item = ui.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+                assertTrue(
+                    "room=$room $label bottom exceeded $limitDp",
+                    item.fetchSemanticsNode().boundsInRoot.bottom <= limitPx + 1f,
+                )
+            }
+            ui.onNodeWithText("Views").performScrollTo().performClick()
+            ui.onNodeWithText("Normal").performScrollTo().assertIsDisplayed()
+            val sat = ui.onNodeWithText("Satellite").performScrollTo().assertIsDisplayed()
+            assertTrue(
+                "room=$room Satellite bottom exceeded $limitDp",
+                sat.fetchSemanticsNode().boundsInRoot.bottom <= limitPx + 1f,
+            )
+            sat.performClick()
+            ui.runOnIdle { assertTrue(model.satellite) }
+        }
+    }
+
+    @Test
+    fun explicitAvailableHeightCapsFourSlotFanOutBeforeMapSheet() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        model.settings.addon("events", true)
+        model.settings.addon("places", true)
+        model.selectMap(false)
+        var limitPx = 0f
+
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                limitPx = with(LocalDensity.current) { 248.dp.toPx() }
+                Box(Modifier.fillMaxSize()) {
+                    MapButtons(
+                        model = model,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                        room = 4,
+                        availableHeight = 248.dp,
+                    )
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        ui.onNodeWithContentDescription("More").performClick()
+        ui.onNodeWithText("Views").performScrollTo().performClick()
+        val sat = ui.onNodeWithText("Satellite").performScrollTo().assertIsDisplayed()
+        assertTrue(sat.fetchSemanticsNode().boundsInRoot.bottom <= limitPx + 1f)
+        sat.performClick()
+        ui.runOnIdle { assertTrue(model.satellite) }
+    }
+
+    @Test
+    fun highFontScaleAndRtlKeepMenuActionsAndViewChoicesReachable() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        model.settings.addon("events", true)
+        model.settings.addon("places", true)
+        model.bearing = 25.0
+
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density = 1f, fontScale = 2.0f),
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                ) {
+                    Box(Modifier.size(width = 360.dp, height = 320.dp)) {
+                        MapButtons(
+                            model = model,
+                            modifier = Modifier.align(Alignment.TopEnd),
+                            room = 4,
+                        )
+                    }
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        ui.onNodeWithContentDescription("More").assertIsDisplayed().performClick()
+        ui.onNodeWithText("Events and places").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Add-ons").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Settings").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Views").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("Normal").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Satellite").performScrollTo().assertIsDisplayed().performClick()
+        ui.runOnIdle { assertTrue(model.satellite) }
+    }
+
+    @Test
+    fun alternativeSettingsCompactRoomKeepsLocateAndNorthWithinHeight() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
+        model.bearing = 45.0
+        var limitPx = 0f
+
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                limitPx = with(LocalDensity.current) { 62.dp.toPx() }
+                Box(Modifier.fillMaxSize()) {
+                    MapButtons(
+                        model = model,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                        room = 1,
+                    )
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        ui.onNodeWithContentDescription("More").assertDoesNotExist()
+        val locate = ui.onNodeWithContentDescription("Show my location").assertIsDisplayed()
+        val north = ui.onNodeWithContentDescription("Turn the map north up").assertIsDisplayed()
+        assertTrue(locate.fetchSemanticsNode().boundsInRoot.bottom <= limitPx + 1f)
+        assertTrue(north.fetchSemanticsNode().boundsInRoot.bottom <= limitPx + 1f)
+        north.performClick()
+        ui.runOnIdle { assertEquals(0.0, model.camera?.bearing ?: -1.0, 0.001) }
+    }
+
+    @Test
+    fun cornerMenuAndMenuSheetAccessibilitySemanticsAreClean() {
+        model.settings.update(model.settings.prefs.copy(alternativeSettings = false))
+        model.settings.addon("events", true)
+        model.settings.addon("places", true)
+
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                Box(Modifier.fillMaxSize()) {
+                    MapButtons(model, Modifier.align(Alignment.TopEnd))
+                }
+            }
+        }
+        ui.waitForIdle()
+
+        ui.onNodeWithContentDescription("More").performClick()
+
+        // Label pills are hidden from TalkBack so each fan-out slot exposes a single accessible button
+        assertTrue(
+            SemanticsProperties.HideFromAccessibility in
+                ui.onNodeWithText("Events and places").fetchSemanticsNode().config,
+        )
+        assertTrue(
+            SemanticsProperties.HideFromAccessibility in
+                ui.onNodeWithText("Views").fetchSemanticsNode().config,
+        )
+        val unhiddenButtons = ui.onAllNodes(
+            hasClickAction() and SemanticsMatcher("visible to accessibility") {
+                SemanticsProperties.HideFromAccessibility !in it.config
+            },
+        ).fetchSemanticsNodes()
+        assertEquals(5, unhiddenButtons.size) // More + Show events and places + Add-ons + Settings + Views
+
+        val viewsFab = ui.onNodeWithContentDescription("Views")
+        assertEquals(
+            "Collapsed",
+            viewsFab.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription),
+        )
+        viewsFab.performClick()
+        assertEquals(
+            "Expanded",
+            viewsFab.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription),
+        )
+    }
+
+    @Test
+    fun menuSheetToggleRowsExposeSwitchStateDescription() {
+        host.get().setContent {
+            SantiagoTheme("en", false) {
+                Menu(model)
+            }
+        }
+        ui.waitForIdle()
+
+        val vehiclesRow = ui.onNodeWithText("Live vehicles")
+        vehiclesRow.assert(isToggleable()).assertIsOff()
+        assertEquals("Off", vehiclesRow.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        vehiclesRow.performClick()
+        vehiclesRow.assertIsOn()
+        assertEquals("On", vehiclesRow.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
     }
 }

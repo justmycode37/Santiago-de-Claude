@@ -8,6 +8,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import app.omniroute.santiago.system.subscribePosition
+import app.omniroute.santiago.kante.withinSwissMap
 import android.os.SystemClock
 
 /** Activity fallback only when both the regular UI position source and location service are absent. */
@@ -18,6 +19,9 @@ internal object ForegroundLocation {
 }
 
 internal fun Location.validFix(now: Long, elapsedNanos: Long): Fix? {
+    // Leave Follow on timetable progress if GPS is beyond the map. This also applies
+    // when the activity is asleep and the foreground service owns the subscription.
+    if (!withinSwissMap(latitude, longitude)) return null
     val at = FixPolicy.timestamp(now, elapsedNanos, elapsedRealtimeNanos, time) ?: return null
     return FixPolicy.sample(
         LL(latitude, longitude), at,

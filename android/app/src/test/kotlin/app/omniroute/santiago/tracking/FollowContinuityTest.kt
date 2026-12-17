@@ -32,6 +32,19 @@ import org.robolectric.shadows.ShadowAlarmManager
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class FollowContinuityTest {
+    @Test fun coverageIsCheckedBeforeFeedingTheTrackerOrMovingTheCamera() {
+        val sample = android.location.Location("gps").apply {
+            latitude = 39.237
+            longitude = -123.15
+            time = now
+            accuracy = 5f
+        }
+        assertNull(sample.validFix(now, 0L))
+        sample.latitude = 46.948
+        sample.longitude = 7.439
+        assertTrue(sample.validFix(now, 0L) != null)
+    }
+
     private val app: Application get() = ApplicationProvider.getApplicationContext()
     private val alarms get() = shadowOf(app.getSystemService(AlarmManager::class.java)!!)
     private val notifications get() = app.getSystemService(NotificationManager::class.java)!!

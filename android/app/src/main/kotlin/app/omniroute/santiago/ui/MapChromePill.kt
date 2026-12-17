@@ -85,6 +85,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -1053,7 +1054,7 @@ internal fun JourneyProgressPill(
                     .clip(RoundedCornerShape(15.dp))
                     .clickable(role = Role.Button) { onTimeClick(false) }
                     .padding(horizontal = 4.dp)
-                    .semantics { contentDescription = depDesc },
+                    .clearAndSetSemantics { contentDescription = depDesc },
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
@@ -1190,7 +1191,7 @@ internal fun JourneyProgressPill(
                     .clip(RoundedCornerShape(15.dp))
                     .clickable(role = Role.Button) { onTimeClick(true) }
                     .padding(horizontal = 4.dp)
-                    .semantics { contentDescription = arrDesc },
+                    .clearAndSetSemantics { contentDescription = arrDesc },
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Text(
