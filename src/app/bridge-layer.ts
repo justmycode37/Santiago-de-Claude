@@ -7,7 +7,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { overDraped } from './terrain.ts';
-import { LAYER as GHOST_LAYER } from './ghost-layer.ts';
+import { LAYER as XRAY_LAYER } from './xray-layer.ts';
 import { LAYER as BUILDINGS_LAYER, LIT, LOOKS, RISE_MS, ease, eye, mul, program, risen, type Program } from './buildings.ts';
 import { anyBridges, BRIDGE_CLASSES, collected, meshOf, startBridges, type Mesh } from './bridge-3d.ts';
 import { BRIDGE_ZOOM, drawBridgesWith, view3D } from './vehicle-3d.ts';
@@ -299,7 +299,7 @@ function syncFlat() {
     if (hide !== flatHidden) hideFlat(hide);
   } catch { /* the style is still on its way: its 'styledata' comes */ }
 }
-/** The layer just under the buildings', else just under the glass stations, else over the draped map. All are depth
+/** The layer just under the buildings', else just under the journey's x-ray, else over the draped map. All are depth
  *  tested: their order hardly shows. */
 function addLayer() {
   try {
@@ -307,7 +307,7 @@ function addLayer() {
     // just under the buildings (each of the 3D layers puts itself in one place and the others skip it: one asking for a
     // place another takes would move them in turn on every 'styledata', a frame each, never idle)
     const order = map.getLayersOrder();
-    const before = map.getLayer(BUILDINGS_LAYER) ? BUILDINGS_LAYER : map.getLayer(GHOST_LAYER) ? GHOST_LAYER : overDraped(LAYER);
+    const before = map.getLayer(BUILDINGS_LAYER) ? BUILDINGS_LAYER : map.getLayer(XRAY_LAYER) ? XRAY_LAYER : overDraped(LAYER);
     if (!map.getLayer(LAYER)) map.addLayer(layer, before);
     else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before);
     syncShown();

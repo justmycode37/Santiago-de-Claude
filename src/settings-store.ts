@@ -43,8 +43,8 @@ export interface Settings {
   // Live data
   /** Show the vehicles on the map. */
   liveVehicles: boolean;
-  /** The tilted map shows train stations in 3D (glass, outside and in) and the walk at its floors' heights; off: the
-   *  tilted map draws the route as the flat one does (floor changes as icons), and no stations. */
+  /** The tilted map shows the journey's walk at its floors' heights and its rides through tunnels under the land; off:
+   *  the tilted map draws the route as the flat one does (floor changes as icons). */
   stations3dMap: boolean;
   /** The tilted map stands every building up with its real roof (swisstopo's swissBUILDINGS3D, app/buildings.ts). */
   buildings3d: boolean;

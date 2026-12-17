@@ -1,11 +1,11 @@
-// ---------- The tilted map: the land in 3D and glass stations (docs/map-terrain.md) ----------
+// ---------- The tilted map: the land in 3D (docs/map-terrain.md) ----------
 // Tilted (a double tap, two fingers under way, the follow camera), the map shows the land's real shape: hills,
-// valleys and mountains from a terrain model, every building with its real roof (buildings.ts) and train stations as
-// glass volumes (xray.ts).
+// valleys and mountains from a terrain model, every building with its real roof, train stations among them
+// (buildings.ts), and the journey's walk and tunnels at their real heights (xray.ts).
 //
-// The elevation tiles, station code, nearby tiles and shaders (terrain-shaders.ts) warm up while the map is flat, once
-// it has first settled (not while its first tiles come). Only a pitched camera draws terrain, so the overhead view uses
-// the vector map directly on its first frame back.
+// The elevation tiles, the extras' code, nearby tiles and shaders (terrain-shaders.ts) warm up while the map is
+// flat, once it has first settled (not while its first tiles come). Only a pitched camera draws terrain, so the
+// overhead view uses the vector map directly on its first frame back.
 //
 // Tilted, MapLibre draws the flat map into a texture per terrain tile and lays those over the land (its drape). Most
 // of a tilted frame's cost on a phone is that drawing, so it is kept small: one run of draped layers (oneDrapeRun),
@@ -33,8 +33,6 @@ export const EXAGGERATION = 1.3;
 const TILT_TILES = 1.6;
 /** How long (ms) after the map first settles the tilted map's parts are made ready: not while the first tiles come. */
 const WARM_AFTER = 1500;
-/** From this zoom the ghost stations may show (station-ghost.ts fades them in from there). */
-export const GHOST_ZOOM = 14.3;
 
 /** 0 below `from` … 1 above `to`, smoothly in between. */
 export function ramp(value: number, from: number, to: number): number {
@@ -77,7 +75,7 @@ export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean
 /** MapLibre drapes each run of draped layers on its own: a label between two of them starts a new run, with a texture
  *  of its own for every tile and a pass of its own over the terrain every frame. So the draped layers that lie over a
  *  label (the base map's hazard areas, the add-ons' areas and lines) are put under the first label, in their order:
- *  one run. The layers that are not draped but must lie over the route (the glass stations, the tunnel icons) go over
+ *  one run. The layers that are not draped but must lie over the route (the journey's x-ray, the tunnel icons) go over
  *  the last draped layer (overDraped). */
 function oneDrapeRun(style: maplibregl.StyleSpecification) {
   const first = style.layers.findIndex((l) => !DRAPED.has(l.type));
@@ -229,7 +227,8 @@ function syncTerrain() {
     if (dem && reload) dem.reload = reload;
   }
 }
-// The tilted map's extras (glass stations, road tunnel icons): loaded with the terrain, before they are needed
+// The tilted map's extras (buildings and bridges in 3D, the journey's x-ray, road tunnel icons): loaded with the
+// terrain, before they are needed
 let xrayP: Promise<unknown> | null = null;
 function xray() {
   xrayP ||= load(import.meta.url, () => import('./xray.ts')).then((m) => m.start())
@@ -250,7 +249,7 @@ export function start() {
     if (!map.getSource(DEM)) return;
     map.off('idle', settle);
     fewerTiles();
-    // the tilted map's parts ready (its code, the stations near, the area's tiles, its shaders); the terrain waits for
+    // the tilted map's parts ready (its code, the area's tiles, its shaders); the terrain waits for
     // a tilt.
     // The area's tiles once the terrain tiles warmDem() has the map load are in: those the warm-up lists too are then
     // in the browser's cache, not fetched twice (Safari would, both at once)

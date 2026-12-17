@@ -9,7 +9,7 @@
 // another tab of the app (the browser's 'storage' event), told apart by its argument.
 //
 // The <head> scripts (src/inline/) read their few keys before any module has loaded: they read the raw values
-// themselves, with the names of storage-names.ts. IndexedDB (the ghost mesh cache) is not kept here.
+// themselves, with the names of storage-names.ts. IndexedDB (the buildings in 3D's empty cells) is not kept here.
 // This module does nothing as it loads and needs no page: Node runs it in the tests, which keep the values in a
 // stand-in of their own (useBackend).
 

@@ -1,6 +1,6 @@
 // ---------- Buildings in 3D: swisstopo's swissBUILDINGS3D 3.0 as 3D Tiles (docs/map-terrain.md) ----------
-// Pure, no page: the map's buildings layer (app/buildings.ts), its worker (app/ghost-worker.ts) and the tests in Node
-// (tools/test_building_tiles.mts) use it.
+// Pure, no page: the map's buildings layer (app/buildings.ts), its worker (app/buildings-worker.ts) and the tests in
+// Node (tools/test_building_tiles.mts) use it.
 //
 // swisstopo publishes every building of Switzerland with its real roof as 3D Tiles: a root tileset names a few
 // datasets (their folder carries the date of the release), each a quadtree over its region (west, south, east, north
@@ -346,7 +346,7 @@ export interface BuildingPart {
   positions: Int16Array;
   /** Three corners a triangle. */
   indices: Uint16Array;
-  /** Each building's middle (m from the cell's middle, x then y), for the glass stations (and cellsUnder()). */
+  /** Each building's middle (m from the cell's middle, x then y), for cellsUnder(). */
   centers: Float32Array;
   /** Each building's lowest corners, FOOT_POINTS of them (m from the cell's middle, x then y; the same point again
    *  where there are fewer): its foot is put on the ground where that is lowest under them (footGround()). Where its

@@ -2,7 +2,7 @@
 
 From swisstopo's swissTLM3D as published in 3D Tiles (ch.swisstopo.swisstlm3d.3d: every bridge of the roads, paths and
 railways is a 1 m deck slab along its swissTLM3D 3D line; the tilesets are walked by region and the tiles decoded,
-glTF with Draco, as tools/build_station_exteriors.py does): each bridge's centre line on top of its deck, with its
+glTF with Draco): each bridge's centre line on top of its deck, with its
 height. From OpenStreetMap (the Geofabrik extract, as tools/osm_pbf.py finds it): how it is built, the
 bridge:structure of the OSM bridge way running along it or of the man_made=bridge outline round it.
 
@@ -38,7 +38,7 @@ KEEP = {200, 300, 450, 500}  # KUNSTBAUTE: the bridges
 CLASSES = ('rail', 'road', 'other')
 
 
-# ---------------------------------------------------------------- 3D Tiles (as tools/build_station_exteriors.py)
+# ---------------------------------------------------------------- 3D Tiles
 
 class Fetch:
     def __init__(self, cache):

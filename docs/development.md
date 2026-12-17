@@ -42,7 +42,6 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are |
 | `platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
 | `shelter.js` | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
-| `stations3d/<key>.js` (the hand-made station models) | `station-ghosts-<hash>/<key>.json` as well: the parts of each the tilted map's glass stations are drawn with, a small file a station (`src/station-ghost-parts.ts`, [map-terrain.md](map-terrain.md)) |
 | `src/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`src/translate.ts`) |
 | `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/`, `ski/` | copied as they are |
 | `stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`src/station-layout.ts`); the packs stay, for a page of the deploy before |
@@ -62,7 +61,7 @@ GitHub Pages serves every file for ten minutes from the browser's cache (`max-ag
 the whole site. So the files of the bundle and the plain scripts are named by their content (`main-<hash>.js`,
 `chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is the data the build makes (`platforms-<hash>.bin`,
 `shelter-<hash>.js`), and data a page loads a file at a time is in a folder named by the content of all of its files
-(`station-ghosts-<hash>/<key>.json`, `stations3d/layouts-<hash>/<uic>.json`): the modules know these names through esbuild's
+(`stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's
 `define` (`NAMED_DATA` and `NAMED_DIRS` in `scripts/build.mts`); only the pages and the other data keep their names:
 
 - A page and the code it loads are always of one build: a page names its files by their hashes, and they name the
@@ -93,7 +92,7 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   does not say). A file not in that cache: once the server is reached, of the tab's build still, the tab is left to
   the network; of a newer build, the file is not fetched and the tab is told "A newer version of the app is there.
   Reload the page to use it." The start files are what the page names (MapLibre's worker among them, by its preload);
-  the app's own workers (`lines-worker-<hash>.js`, `ghost-worker-<hash>.js`, `ppocr-worker-<hash>.js`) and the parts loaded later (the 3D view,
+  the app's own workers (`lines-worker-<hash>.js`, `buildings-worker-<hash>.js`, `ppocr-worker-<hash>.js`) and the parts loaded later (the 3D view,
   Scan) work offline only if an earlier visit used them, and the worker kept them then. Someone who used the app
   before this worker came has a copy from the second visit after it (the first is still answered by the worker before);
   a first visit has one once the worker has started. The build stops when `index.html` names a plain script or
@@ -243,8 +242,6 @@ should work elsewhere, but no iPhone or desktop browser has been tried. They are
   *Turn the map with two fingers* switches turning off ([journeys.md](journeys.md)).
 - `appUrl` in `config.js`, the address shared journeys point to when the page itself runs elsewhere (an app wrapper
   at `https://localhost`).
-- Station exteriors for 1,229 stations instead of 286 ([map-terrain.md](map-terrain.md)): looked at on the Android
-  emulator; their loading times were measured in desktop Chromium.
 - The phone fixes in *On a phone* above: 44 px tap areas, no text selection by a long press, the closed menu
   hidden from TalkBack, the trip card's chips wrapping, sheets measured once a drag.
 
@@ -348,8 +345,7 @@ rest is refreshed on every use; each cache has a limit on its number of files. O
 after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It also
 keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers, MapLibre's
 `maplibre-<hash>/` with its stylesheet: "Files and deploys" above), and in caches of their own the data named so (`platforms-<hash>.bin` and `shelter-<hash>.js` in a small
-one, the stations' parts and layouts in their `…-<hash>/` folders in a larger one; the glass stations also need
-`stations3d/exterior/<key>.json`, which keeps its name and is not kept, so they still need the network), and
+one, the stations' layouts and the app's languages in their `…-<hash>/` folders in a larger one), and
 answers them from there without the network, not even the check the browser's cache makes once its ten minutes are
 up: a name is only ever that content, and a page names the files of its own build, so builds never mix. Each is kept
 only as the type its name says (JavaScript, JSON, …), never a page a server sends in its place. The page itself
