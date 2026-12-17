@@ -1,16 +1,12 @@
 // Presentation timestamp (ms, Date.now clock) of the current video frame via requestVideoFrameCallback.
-type FrameVideo = { requestVideoFrameCallback?: (cb: (now: number, meta: { presentationTime?: number }) => void) => number };
-const presented = new WeakMap<object, { at: number }>();
-
+const presented = new WeakMap<object, number>();
 export function pictureTime(source: unknown, now = Date.now()): number {
-  const v = source as FrameVideo | null;
+  const v = source as { requestVideoFrameCallback?: (cb: (now: number, meta: { presentationTime?: number }) => void) => number } | null;
   if (typeof v?.requestVideoFrameCallback !== 'function') return now;
-  const s = presented.get(v);
-  if (s) return s.at || now;
-  const state = { at: 0 };
-  presented.set(v, state);
+  if (presented.has(v)) return presented.get(v) || now;
+  presented.set(v, 0);
   const next = () => v.requestVideoFrameCallback!((t, m) => {
-    state.at = Date.now() - Math.max(0, performance.now() - (typeof m.presentationTime === 'number' ? m.presentationTime : t));
+    presented.set(v, Date.now() - Math.max(0, performance.now() - (typeof m.presentationTime === 'number' ? m.presentationTime : t)));
     next();
   });
   next();

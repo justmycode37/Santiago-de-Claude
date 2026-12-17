@@ -11,11 +11,9 @@ export interface RideEnd {
   walk: StationRouteEndpoint | null; ll: LngLat | null; heading: number | null; via?: Station3DTrain | null;
 }
 export interface Station3DTrain {
-  id: string; mode: 'train' | 'tram' | 'bus' | 'other'; role: 'board' | 'alight';
-  board: RideEnd; alight: RideEnd; through: boolean; chain?: Station3DTrain[] | null;
+  id: string; mode: 'train' | 'tram' | 'bus' | 'other'; role: 'board' | 'alight'; board: RideEnd; alight: RideEnd; through: boolean; chain?: Station3DTrain[] | null;
   number: string; trip?: string; tripDate?: string; operator: string; category: string; line: string; headsign: string;
-  date: string; dep: number | null; delayS?: number | null; uic: string; ref: string; sectors: string;
-  toUic?: string; toName?: string; occupancy?: TrainShown['crowd'];
+  date: string; dep: number | null; delayS?: number | null; uic: string; ref: string; sectors: string; toUic?: string; toName?: string; occupancy?: TrainShown['crowd'];
 }
 export const endOf = (t: Station3DTrain): RideEnd => (t.role === 'board' ? t.board : t.alight);
 export type TrainCrowd = 1 | 2 | 3;
@@ -48,13 +46,12 @@ export const evuOf = (operator: string | null | undefined): string | null => EVU
 export function sectorList(s: string | null | undefined): string[] {
   const t = String(s || '').toUpperCase().replace(/\s+/g, '');
   if (!t || t === 'N/A') return [];
-  const out = t.split(',').flatMap((part) => {
+  return [...new Set(t.split(',').flatMap((part) => {
     const m = /^([A-Z])[-–]([A-Z])$/.exec(part);
     if (!m) return [...part.replace(/[^A-Z]/g, '')];
     const [a, b] = [m[1].charCodeAt(0), m[2].charCodeAt(0)].sort((x, y) => x - y);
     return Array.from({ length: b - a + 1 }, (_, i) => String.fromCharCode(a + i));
-  });
-  return [...new Set(out)].sort();
+  }))].sort();
 }
 
 const LOCO = /^(Re|Ae|Ee|Am|Bm|Tm|Aem|Eem|Rem|Be|Ge|HGe|Gem)[\s_\d]/i;
@@ -66,12 +63,6 @@ const TRIP_KIND: Record<string, TrainCoachKind> = {
   coach: 'coach', family: 'coach', restaurant: 'restaurant', couchette: 'sleeper', sleeper: 'sleeper', baggage: 'luggage', locomotive: 'loco',
 };
 const clsOf = (c1: boolean, c2: boolean): 1 | 2 | 12 | null => (c1 && c2 ? 12 : c1 ? 1 : c2 ? 2 : null);
-function kindOf(v: FormationVehicle): TrainCoachKind {
-  if (v.shortKind) return (SHORT[v.shortKind] || ['other'])[0];
-  const seats = v.seatsFirst + v.seatsSecond;
-  if (v.restaurantPlaces > 0 && v.restaurantPlaces >= seats) return 'restaurant';
-  return v.beds > 0 ? 'sleeper' : seats > 0 ? 'coach' : LOCO.test(v.typeCode + ' ') ? 'loco' : /^D/.test(v.typeCode) ? 'luggage' : 'other';
-}
 function finishCoaches(out: TrainCoach[], toUic?: string | number | null): TrainCoach[] | null {
   if (!out.length) return null;
   if (toUic != null && !out.some((c) => c.reaches)) out.forEach((c) => { c.reaches = null; });
@@ -97,8 +88,7 @@ export function parseFormation(formation: Formation | null | undefined, uic: str
   const evnOf = (v: FormationVehicle) => {
     if (!v.evn) return v.shortKind && v.number ? 'no:' + v.number : '';
     if (!unitEvn.has(v.evn)) return v.evn;
-    const n = formation.vehicles
-      .filter((w) => w.evn === v.evn && w.typeCode === v.typeCode && w.fromUic === v.fromUic && w.toUic === v.toUic)
+    const n = formation.vehicles.filter((w) => w.evn === v.evn && w.typeCode === v.typeCode && w.fromUic === v.fromUic && w.toUic === v.toUic)
       .sort((a, b) => a.position - b.position).indexOf(v);
     return `${v.evn}/${v.typeCode}${n > 0 ? '#' + n : ''}`;
   };
@@ -109,7 +99,11 @@ export function parseFormation(formation: Formation | null | undefined, uic: str
     const pos = v.position, evn = evnOf(v), key = evn ? 'evn|' + evn : 'pos|' + pos;
     if (seen.has(key)) continue;
     seen.add(key);
-    const kind = kindOf(v), short = v.shortKind ? (SHORT[v.shortKind] || ['other', null])[1] : undefined;
+    const seats = v.seatsFirst + v.seatsSecond;
+    const kind: TrainCoachKind = v.shortKind ? (SHORT[v.shortKind] || ['other'])[0]
+      : v.restaurantPlaces > 0 && v.restaurantPlaces >= seats ? 'restaurant'
+      : v.beds > 0 ? 'sleeper' : seats > 0 ? 'coach' : LOCO.test(v.typeCode + ' ') ? 'loco' : /^D/.test(v.typeCode) ? 'luggage' : 'other';
+    const short = v.shortKind ? (SHORT[v.shortKind] || ['other', null])[1] : undefined;
     const c1 = short !== undefined ? short === 1 || short === 12 : v.seatsFirst > 0, c2 = short !== undefined ? short === 2 || short === 12 : v.seatsSecond > 0;
     const status = v.status || 'Normal', g = goals.length > 1 ? goals.find((x) => x.fromPosition <= pos && pos <= x.toPosition) : null;
     out.push({
@@ -159,6 +153,7 @@ async function getJson(url: string): Promise<{ status: number; json: unknown }> 
 }
 type FormationGot = { formation: Formation | null; tripStops?: TripFormationStop[]; missing?: TrainShown['missing']; availableFrom?: string | null };
 type TripFormationGot = { stops?: TripFormationStop[]; missing?: 'none' | 'unknown' | 'operator' | 'pending' | 'failed'; availableFrom?: string | null };
+const TRIP_STATUS: Record<string, TripFormationGot['missing']> = { unsupported: 'operator', unknown: 'unknown', none: 'none', available: 'none' };
 async function formationOf(engine: TrainEngine, evu: string, date: string, number: string): Promise<FormationGot> {
   if (!engine.base) return { formation: null, missing: 'nokey' };
   try { return { formation: await engine.formation(evu, date, number) }; }
@@ -173,12 +168,11 @@ async function tripFormationOf(trip: string, date: string): Promise<TripFormatio
   if (!a) return { missing: r.status === 404 ? 'none' : 'failed' };
   if (a.status === 'available' && a.stops?.length) return { stops: a.stops };
   if (a.status === 'pending') return { missing: 'pending', availableFrom: a.availableFrom || null };
-  return { missing: ({ unsupported: 'operator', unknown: 'unknown', none: 'none', available: 'none' } as Record<string, TripFormationGot['missing']>)[a.status || ''] || 'failed' };
+  return { missing: TRIP_STATUS[a.status || ''] || 'failed' };
 }
 interface BoardEntry {
-  name?: string; number?: string; category?: string;
+  name?: string; number?: string; category?: string; capacity1st?: number | string | null; capacity2nd?: number | string | null;
   stop?: { departure?: string; platform?: string | null; prognosis?: { capacity1st?: number | string | null; capacity2nd?: number | string | null } };
-  capacity1st?: number | string | null; capacity2nd?: number | string | null;
 }
 const crowdOf = (v: unknown): TrainCrowd | null => (Number(v) === 1 || Number(v) === 2 || Number(v) === 3 ? Number(v) as TrainCrowd : null);
 async function crowdAt(t: Station3DTrain, engine: TrainEngine): Promise<TrainShown['crowd']> {
@@ -186,8 +180,7 @@ async function crowdAt(t: Station3DTrain, engine: TrainEngine): Promise<TrainSho
   if (t.mode !== 'train' || dep == null || !b.uic) return null;
   if (t.occupancy && engine.has?.('occupancy')) return t.occupancy;
   const sameLine = t.role === 'board' || t.through, sp = swissParts((dep - 60) * 1000);
-  const q = new URLSearchParams({ id: b.uic, datetime: `${sp.date} ${sp.time}`, limit: '40', 'transportations[]': 'train' });
-  const r = await getJson(TAPI + 'stationboard?' + q);
+  const r = await getJson(TAPI + 'stationboard?' + new URLSearchParams({ id: b.uic, datetime: `${sp.date} ${sp.time}`, limit: '40', 'transportations[]': 'train' }));
   const board = r.json && typeof r.json === 'object' ? (r.json as { stationboard?: BoardEntry[] }).stationboard : null;
   if (r.status !== 200 || !Array.isArray(board)) throw new Error('no station board: HTTP ' + r.status);
   const num = Number(sameLine ? t.number : ''), refNum = b.ref.replace(/[^0-9].*$/, '');
@@ -206,8 +199,7 @@ function memo<T>(map: Map<string, Promise<T>>, id: string, make: () => Promise<T
   map.set(id, p = make());
   void p.then((v) => {
     const ms = keepMs(v), del = () => { if (map.get(id) === p) map.delete(id); };
-    if (ms <= 0) del();
-    else setTimeout(del, ms);
+    if (ms <= 0) del(); else setTimeout(del, ms);
   });
   return p;
 }

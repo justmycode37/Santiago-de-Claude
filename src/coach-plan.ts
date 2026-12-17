@@ -18,11 +18,9 @@ export interface CoachPlanContext {
 
 const rank = (r: { seconds: number; relaxed?: unknown[] | null }) => r.seconds + (r.relaxed?.length ? RELAXED_S : 0);
 const stopAt = (end: Pick<RideEnd, 'uic' | 'ref'>, d: Door): StationRouteEndpoint => ({ stop: { uic: end.uic, ref: end.ref, at: d.xy, sector: d.sector } });
-const prefsKey = (ctx: CoachPlanContext) => {
-  const p = ctx.prefs;
-  return `${ctx.cls}${p?.wheelchair ? 'w' : ''}${p?.stepFree ? 's' : ''}${p?.fewerStairs ? 'f' : ''}${p?.noEscalators ? 'e' : ''}`;
-};
-const cached = <K, V>(m: Map<K, V>, k: K, f: () => V): V => (m.has(k) ? m.get(k)! : (m.set(k, f()), m.get(k)!));
+const prefsKey = (ctx: CoachPlanContext) =>
+  `${ctx.cls}${ctx.prefs?.wheelchair ? 'w' : ''}${ctx.prefs?.stepFree ? 's' : ''}${ctx.prefs?.fewerStairs ? 'f' : ''}${ctx.prefs?.noEscalators ? 'e' : ''}`;
+const cached = <K, V>(m: Map<K, V>, k: K, f: () => V): V => (m.has(k) ? m.get(k)! : m.set(k, f()).get(k)!);
 const weighedOf = (i: unknown, o: unknown): ('in' | 'out')[] => [...(i ? ['in' as const] : []), ...(o ? ['out' as const] : [])];
 const bestWalk = <T>(items: T[], run: (x: T) => { seconds: number; relaxed?: unknown[] | null } | null) =>
   items.reduce<{ item: T; seconds: number; rank: number } | null>((b, item) => {
@@ -65,7 +63,7 @@ export function planCoach(t: Station3DTrain, ctx: CoachPlanContext): Promise<Coa
     : plan(t, ctx));
   return memoTask(plans, `${t.id}|${pk}`, run, (r) => (!keep ? RETRY_MS : r ? -1 : 0));
 }
-interface Stage { t: Station3DTrain; atB: TrainCoach[]; atA: TrainCoach[] | null; picks: { i: number; ia: number; id: string }[] }
+type Stage = { t: Station3DTrain; atB: TrainCoach[]; atA: TrainCoach[] | null; picks: { i: number; ia: number; id: string }[] };
 async function stageOf(t: Station3DTrain, ctx: CoachPlanContext): Promise<Stage | { missing: CoachPlan['missing'] } | 'retry' | null> {
   const bT: Station3DTrain = { ...t, role: 'board', uic: t.board.uic, ref: t.board.ref, sectors: t.board.sectors, toUic: t.alight.uic, toName: t.alight.name };
   const f = await formationFor(bT, ctx.engine), at = coachesAt(f, bT), atB = at.coaches;
@@ -81,15 +79,13 @@ async function loadLayout(ctx: CoachPlanContext, end: RideEnd, coaches: TrainCoa
   return model && layout && !layout.guessed ? { model, layout } : null;
 }
 async function makeEnd(
-  ctx: CoachPlanContext, end: RideEnd, coaches: TrainCoach[], layout: TrainLayout | null | undefined,
-  idx: number, door?: Door | null, seconds?: number | null,
+  ctx: CoachPlanContext, end: RideEnd, coaches: TrainCoach[], layout: TrainLayout | null | undefined, idx: number, door?: Door | null, seconds?: number | null,
 ): Promise<CoachEnd> {
   const L = layout || (await loadLayout(ctx, end, coaches))?.layout || null;
   return { idx, door: door ?? (L ? doorsOf(L, idx)[0] || null : null), seconds: seconds ?? null };
 }
 async function anchorIn(t: Station3DTrain, ctx: CoachPlanContext): Promise<StationRouteEndpoint | null> {
-  const via = t.board.via;
-  const ch = via?.chain || (via && t.chain?.some((c) => c.id === via.id) ? t.chain : null);
+  const via = t.board.via, ch = via?.chain || (via && t.chain?.some((c) => c.id === via.id) ? t.chain : null);
   const d = via && via.alight.key === t.board.key ? (await planCoach({ ...via, role: 'alight', chain: ch }, ctx))?.alight?.door : null;
   return d ? stopAt(via!.alight, d) : t.board.walk;
 }
@@ -97,10 +93,13 @@ async function side(ctx: CoachPlanContext, end: RideEnd, coaches: TrainCoach[], 
   const SR = ctx.router(), got = anchor ? await loadLayout(ctx, end, coaches) : null;
   if (!SR || !got || !anchor) return null;
   const { model, layout } = got, prefs = { ...(ctx.prefs || {}) }, memo = new Map<number, ReturnType<typeof bestWalk<Door>>>();
-  return { layout, best: (idx: number) => cached(memo, idx, () => bestWalk(doorsOf(layout, idx), (door) => {
-    const at = stopAt(end, door), r = dir === 'in' ? SR.route(model, anchor, at, prefs) : SR.route(model, at, anchor, prefs);
-    return r && !r.incomplete && (dir === 'in' ? r.toAt || r.toSectors?.length : r.fromAt || r.fromSectors?.length) ? r : null;
-  })) };
+  return {
+    layout,
+    best: (idx: number) => cached(memo, idx, () => bestWalk(doorsOf(layout, idx), (door) => {
+      const at = stopAt(end, door), r = dir === 'in' ? SR.route(model, anchor, at, prefs) : SR.route(model, at, anchor, prefs);
+      return r && !r.incomplete && (dir === 'in' ? r.toAt || r.toSectors?.length : r.fromAt || r.fromSectors?.length) ? r : null;
+    })),
+  };
 }
 async function chainPlan(chain: Station3DTrain[], ctx: CoachPlanContext): Promise<Map<string, CoachPlan> | null> {
   const out = new Map<string, CoachPlan>(), stages = await Promise.all(chain.map((t) => stageOf({ ...t, role: 'board' }, ctx)));
@@ -114,9 +113,12 @@ async function chainPlan(chain: Station3DTrain[], ctx: CoachPlanContext): Promis
     const LA = model && layoutTrain(model, a.t.alight.ref, { coaches: a.atA, sectors: [] }), LB = model && layoutTrain(model, b.t.board.ref, { coaches: b.atB, sectors: [] });
     if (!model || !LA || !LB || LA.guessed || LB.guessed) return null;
     const memo = new Map<string, ReturnType<typeof bestWalk<{ from: Door; to: Door }>>>();
-    return { LA, LB, walk: (ia: number, ib: number) => cached(memo, `${ia}>${ib}`, () => bestWalk(
-      doorsOf(LA, ia).flatMap((from) => doorsOf(LB, ib).map((to) => ({ from, to }))),
-      ({ from, to }) => ((r) => (r && !r.incomplete ? r : null))(SR.route(model, stopAt(a.t.alight, from), stopAt(b.t.board, to), prefs)))) };
+    return {
+      LA, LB,
+      walk: (ia: number, ib: number) => cached(memo, `${ia}>${ib}`, () => bestWalk(
+        doorsOf(LA, ia).flatMap((from) => doorsOf(LB, ib).map((to) => ({ from, to }))),
+        ({ from, to }) => ((r) => (r && !r.incomplete ? r : null))(SR.route(model, stopAt(a.t.alight, from), stopAt(b.t.board, to), prefs)))),
+    };
   }));
   if (!first && !last && changes.every((c) => !c)) return out;
   // DP over coach choices across the chain.
@@ -147,10 +149,7 @@ async function plan(t: Station3DTrain, ctx: CoachPlanContext): Promise<CoachPlan
   if (!stage || stage === 'retry') return null;
   if ('missing' in stage) return { coachId: null, board: null, alight: null, missing: stage.missing, weighed: [] };
   const { atB, atA, picks } = stage;
-  const [sideB, sideA] = await Promise.all([
-    side(ctx, t.board, atB, 'in', await anchorIn(t, ctx)),
-    t.through && atA ? side(ctx, t.alight, atA, 'out') : null,
-  ]);
+  const [sideB, sideA] = await Promise.all([side(ctx, t.board, atB, 'in', await anchorIn(t, ctx)), t.through && atA ? side(ctx, t.alight, atA, 'out') : null]);
   const cands = picks.map((p) => {
     const b = sideB?.best(p.i) ?? null, a = sideA && p.ia >= 0 ? sideA.best(p.ia) : null;
     return { ...p, b, a, inS: sideB ? (b?.rank ?? Infinity) : null, outS: sideA ? (a?.rank ?? Infinity) : null };
@@ -163,20 +162,18 @@ async function plan(t: Station3DTrain, ctx: CoachPlanContext): Promise<CoachPlan
   } : { coachId: null, board: null, alight: null, missing: 'unreachable', weighed };
 }
 export async function planNearestDoor(
-  t: Station3DTrain, ctx: CoachPlanContext, sectors: string[], around: XY | null,
-  coaches: TrainCoach[] | null = null, missing: CoachPlan['missing'] = null,
+  t: Station3DTrain, ctx: CoachPlanContext, sectors: string[], around: XY | null, coaches: TrainCoach[] | null = null, missing: CoachPlan['missing'] = null,
 ): Promise<CoachPlan | null> {
   if (t.mode !== 'train' || t.role !== 'board' || (coaches && (missing === 'portion' || missing === 'unmatched'))) return null;
   const model = t.board.key ? await ctx.loadModel(t.board.key) : null, SR = ctx.router(), anchor = model && SR ? await anchorIn(t, ctx) : null;
   if (!model || !SR || !anchor) return null;
-  const known = sectors.length > 0;
-  const all = [...new Set((model.sectors || []).filter((x) => SR.platformKey(x.ref) === SR.platformKey(t.board.ref)).map((x) => x.name))];
+  const known = sectors.length > 0, all = [...new Set((model.sectors || []).filter((x) => SR.platformKey(x.ref) === SR.platformKey(t.board.ref)).map((x) => x.name))];
   const lay = coaches ? null : known ? { sectors, around: null } : { sectors: all, around, maxLen: 4 * 26.5 };
   const layout = layoutTrain(model, t.board.ref, coaches ? { coaches, sectors: [] } : { coaches: null, ...lay! });
   if (!layout || layout.guessed || !layout.cars.length) return null;
   const reach = coaches?.some((c) => c.reaches === true), prefs = { ...(ctx.prefs || {}) };
-  const okCar = (c: TrainLayout['cars'][number]) => !coaches || (
-    !!c.coach && !c.coach.closed && /^(coach|sleeper)$/.test(c.coach.kind) && c.coach.reaches !== false && (!reach || c.coach.reaches === true));
+  const okCar = (c: TrainLayout['cars'][number]) => !coaches
+    || (!!c.coach && !c.coach.closed && /^(coach|sleeper)$/.test(c.coach.kind) && c.coach.reaches !== false && (!reach || c.coach.reaches === true));
   const best = bestWalk(layout.cars.filter(okCar).flatMap((c) => doorsOf(layout, c.idx).map((door) => ({ idx: c.idx, door }))), ({ door }) => {
     const r = SR.route(model, anchor, stopAt(t.board, door), prefs), e = r?.points[r.points.length - 1];
     return r && !r.incomplete && r.toAt && e && Math.hypot(e[0] - door.xy[0], e[1] - door.xy[1]) < 9 ? r : null;

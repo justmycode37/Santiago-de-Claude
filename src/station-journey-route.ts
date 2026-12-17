@@ -13,14 +13,12 @@ function clip(a: XYL, b: XYL, [west, south, east, north]: StationModel['bbox']) 
       continue;
     }
     const t = (min - start) / delta, u = (max - start) / delta;
-    lo = Math.max(lo, Math.min(t, u));
-    hi = Math.min(hi, Math.max(t, u));
+    [lo, hi] = [Math.max(lo, Math.min(t, u)), Math.min(hi, Math.max(t, u))];
   }
   if (hi <= lo) return null;
   const at = (t: number): XYL => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   return { start: lo === 0 ? a : at(lo), end: hi === 1 ? b : at(hi), exits: hi < 1 };
 }
-
 const edgeKey = (a: LngLat, b: LngLat) => `${a.join(',')}/${b.join(',')}`;
 
 export function stationJourneyRoute(model: StationModel, walk: StationJourneyWalk, fallbackLevel = 0): StationRouteResult | null {
@@ -31,24 +29,18 @@ export function stationJourneyRoute(model: StationModel, walk: StationJourneyWal
     run = [];
   };
   for (const part of walk.walks) {
-    if (part.approx) {
-      endRun();
-      continue;
-    }
     const first = part.approxTo ?? 0, last = part.approxFrom ?? part.coords.length - 1;
-    if (first > 0) endRun();
-    if (last <= first) {
+    if (part.approx || last <= first) {
       endRun();
       continue;
     }
+    if (first > 0) endRun();
     const dirs = new Map<LngLat, WalkDirection>(), byEdge = new Map<string, WalkDirection>();
-    for (const dir of part.dirs ?? []) {
-      for (let i = 0; i + 1 < dir.coords.length; i++) {
-        dirs.set(dir.coords[i], dir);
-        byEdge.set(edgeKey(dir.coords[i], dir.coords[i + 1]), dir);
-      }
+    for (const dir of part.dirs ?? []) for (let i = 0; i + 1 < dir.coords.length; i++) {
+      dirs.set(dir.coords[i], dir);
+      byEdge.set(edgeKey(dir.coords[i], dir.coords[i + 1]), dir);
     }
-    let level = part.levels?.slice(first, last + 1).find(l => l != null) ?? run.at(-1)?.end[2] ?? fallbackLevel;
+    let level = part.levels?.slice(first, last + 1).find((l) => l != null) ?? run.at(-1)?.end[2] ?? fallbackLevel;
     const point = (i: number): XYL => [...StationRoute.toLocal(model, part.coords[i]), level = part.levels?.[i] ?? level];
     let a = point(first);
     for (let i = first; i < last; i++) {
@@ -71,15 +63,13 @@ export function stationJourneyRoute(model: StationModel, walk: StationJourneyWal
   const path = walk.boarding ? runs.at(-1) : runs[0];
   if (!path?.length) return null;
 
-  const points = [path[0].start, ...path.map(s => s.end)], dists = [0], steps: StationRouteStep[] = [];
+  const points = [path[0].start, ...path.map((s) => s.end)], dists = [0], steps: StationRouteStep[] = [];
   for (let i = 0; i < path.length;) {
     const from = i, direction = path[i].direction, conn = direction?.connector;
-    const kind: StationRouteStepKind = conn === 'lift' ? 'elevator'
-      : conn === 'stairs' || conn === 'ramp' || conn === 'escalator' ? conn : 'walk';
+    const kind: StationRouteStepKind = conn === 'lift' ? 'elevator' : conn === 'stairs' || conn === 'ramp' || conn === 'escalator' ? conn : 'walk';
     do {
       const { start, end } = path[i++];
-      const rise = StationRoute.z(model, end[2]) - StationRoute.z(model, start[2]);
-      dists.push(dists.at(-1)! + (kind === 'elevator' ? 0 : Math.hypot(end[0] - start[0], end[1] - start[1], rise)));
+      dists.push(dists.at(-1)! + (kind === 'elevator' ? 0 : Math.hypot(end[0] - start[0], end[1] - start[1], StationRoute.z(model, end[2]) - StationRoute.z(model, start[2]))));
     } while (i < path.length && path[i].direction === direction);
     const level = points[from][2], toLevel = points[i][2], len = dists[i] - dists[from];
     steps.push({

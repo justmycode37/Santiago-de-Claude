@@ -11,8 +11,7 @@ declare global { var SOLID: SolidView | undefined }
 interface SolidPageElements {
   view: HTMLElement; title: HTMLElement; journey: HTMLSelectElement; sum: HTMLElement; floors: HTMLElement;
   stepText: HTMLElement; stepMeta: HTMLElement; attrib: HTMLElement; fail: HTMLElement;
-  prev: HTMLButtonElement; next: HTMLButtonElement; play: HTMLButtonElement; pov: HTMLButtonElement;
-  wholeBtn: HTMLButtonElement; stretch: HTMLButtonElement;
+  prev: HTMLButtonElement; next: HTMLButtonElement; play: HTMLButtonElement; pov: HTMLButtonElement; wholeBtn: HTMLButtonElement; stretch: HTMLButtonElement;
 }
 type SolidPreset = [label: string, from: string, to: string, prefs: string];
 
@@ -43,22 +42,15 @@ const end1 = (t: string): StationRouteEndpoint | null => {
   if (k === 'node') return { node: +rest[0] };
   if (k === 'll') {
     const n = rest.join(':').split(',').map(Number);
-    if (n.length < 2 || !n.every(isFinite)) return null;
-    return n.length > 2 ? { ll: [n[0], n[1]], level: n[2] } : { ll: [n[0], n[1]] };
+    return n.length >= 2 && n.every(isFinite) ? (n.length > 2 ? { ll: [n[0], n[1]], level: n[2] } : { ll: [n[0], n[1]] }) : null;
   }
   return null;
 };
-const end = (t: string): StationRouteEndpoint | null => {
-  if (!t) return null;
-  if (!t.includes(';')) return end1(t);
-  const parts = t.split(';').map(end1);
-  return parts.every(Boolean) ? Object.assign({}, ...parts) : null;
-};
+const end = (t: string): StationRouteEndpoint | null =>
+  !t ? null : !t.includes(';') ? end1(t) : ((ps) => (ps.every(Boolean) ? Object.assign({}, ...ps) : null))(t.split(';').map(end1));
 const prefsOf = (s?: string): StationRoutePrefs => Object.fromEntries((s || '').split(',').filter(Boolean).map((p) => {
-  const i = p.indexOf(':');
-  if (i < 0) return [p, true];
-  const k = p.slice(0, i), v = p.slice(i + 1);
-  return [k, k === 'date' ? v : Number.isFinite(+v) ? +v : v];
+  const i = p.indexOf(':'), k = i < 0 ? p : p.slice(0, i), v = i < 0 ? '' : p.slice(i + 1);
+  return [k, i < 0 ? true : k === 'date' ? v : Number.isFinite(+v) ? +v : v];
 }));
 
 const PRESETS: Record<string, SolidPreset[] | undefined> = {
@@ -76,13 +68,11 @@ const PRESETS: Record<string, SolidPreset[] | undefined> = {
     ['Platform 7 → bus terminal on the Welle', 'stop:8507000:7', 'stop:8507785:U', ''],
   ],
 };
-const presets = PRESETS[key]?.slice() || [];
-const platforms = solid.labels.filter(l => l.kind === 'platform');
+const presets = PRESETS[key]?.slice() || [], platforms = solid.labels.filter((l) => l.kind === 'platform');
 if (model.layoutNote && platforms.length > 1) {
-  const first = platforms[0], last = platforms.findLast(p => p.text !== first.text);
+  const first = platforms[0], last = platforms.findLast((p) => p.text !== first.text);
   if (last) presets.push([`Platform ${first.text} → platform ${last.text}`, `stop:${model.uics[0]}:${first.text}`, `stop:${model.uics[0]}:${last.text}`, '']);
 }
-
 const initial: SolidPreset | undefined = q.get('from') && q.get('to') ? ['Your journey', q.get('from')!, q.get('to')!, q.get('prefs') || ''] : presets[0];
 const opts = [...(initial && !presets.includes(initial) ? [initial] : []), ...presets];
 $('journey').replaceChildren(...opts.map((p, i) => new Option(p[0], String(i))), new Option('Explore the station', 'x'));
@@ -94,33 +84,24 @@ const view: SolidView = await open({
   mount: $('view'), key, from: initial && end(initial[1]), to: initial && end(initial[2]), prefs: prefsOf(initial?.[3]), onChange: sync,
 }).catch((e) => fail('3D isn’t available here', 'This browser or device can’t draw 3D graphics. The walking route is still in the app.', e));
 
-$('floors').innerHTML =
-  view.levels.slice().reverse().map((l) => `<button data-l="${l.id}" title="${l.name}">${tag(l.id)}</button>`).join('') +
-  '<hr><button data-l="all" title="Whole building">⌂</button>';
+$('floors').innerHTML = view.levels.slice().reverse().map((l) => `<button data-l="${l.id}" title="${l.name}">${tag(l.id)}</button>`).join('')
+  + '<hr><button data-l="all" title="Whole building">⌂</button>';
 $('floors').onclick = (e) => {
   const b = (e.target as HTMLElement).closest('button');
   if (b) b.dataset.l === 'all' ? view.whole() : view.floor(+b.dataset.l!);
 };
 
 function layoutPlace(ep: StationRouteEndpoint | null): KanteAsk<typeof PlaceRefSchema> | null {
-  const label = ep?.stop?.uic === model.uics[0] && platforms.find(p => p.text === ep.stop?.ref);
+  const label = ep?.stop?.uic === model.uics[0] && platforms.find((p) => p.text === ep.stop?.ref);
   const ll = ep?.ll || (label && StationRoute.toLngLat(model, [label.x, label.y]));
   return ll ? { pos: coord(ll), exact: true } : null;
 }
-
 async function selectJourney() {
-  const req = ++selection;
+  const req = ++selection, v = $('journey').value;
   layoutStatus = '';
-  const v = $('journey').value;
-  if (v === 'x') {
-    view.plan(null, null);
-    return;
-  }
+  if (v === 'x') return void view.plan(null, null);
   const p = opts[+v], from = end(p[1]), to = end(p[2]), prefs = prefsOf(p[3]);
-  if (!model.layoutNote) {
-    view.plan(from, to, prefs);
-    return;
-  }
+  if (!model.layoutNote) return void view.plan(from, to, prefs);
   layoutStatus = 'Finding the walking route…';
   view.plan(null, null);
   const a = layoutPlace(from), b = layoutPlace(to);
@@ -128,13 +109,10 @@ async function selectJourney() {
   try {
     if (a && b) {
       const walk = routed(await KANTE.walk({
-        from: a,
-        to: b,
+        from: a, to: b,
         options: {
           stairs: prefs.stepFree ? Stairs.NEVER : prefs.fewerStairs ? Stairs.AVOID : Stairs.OK,
-          wheelchair: !!prefs.wheelchair,
-          escalators: !prefs.noEscalators,
-          walkSpeed: prefs.walkKmh && prefs.walkKmh / 3.6,
+          wheelchair: !!prefs.wheelchair, escalators: !prefs.noEscalators, walkSpeed: prefs.walkKmh && prefs.walkKmh / 3.6,
         },
       }));
       if (walk) route = stationJourneyRoute(model, { walks: [walk], boarding: true });
@@ -149,22 +127,23 @@ async function selectJourney() {
 }
 
 $('journey').onchange = selectJourney;
-$('prev').onclick = () => view.prev();
-$('next').onclick = () => view.route && view.next();
-$('wholeBtn').onclick = () => view.whole();
-$('play').onclick = () => (view.playing ? view.pause() : view.play());
-$('pov').onclick = () => {
-  if (view.povOn) view.pov(false);
-  else {
-    view.pov(true);
-    view.play();
-  }
-};
-$('stretch').onclick = () => {
-  const s = view.stretch > 1.5 ? 1 : 2.2;
-  view.setStretch(s);
-  $('stretch').textContent = `↕ ${s}×`;
-};
+const clicks: [keyof SolidPageElements, () => void][] = [
+  ['prev', () => view.prev()], ['next', () => view.route && view.next()], ['wholeBtn', () => view.whole()],
+  ['play', () => (view.playing ? view.pause() : view.play())],
+  ['pov', () => {
+    if (view.povOn) view.pov(false);
+    else {
+      view.pov(true);
+      view.play();
+    }
+  }],
+  ['stretch', () => {
+    const s = view.stretch > 1.5 ? 1 : 2.2;
+    view.setStretch(s);
+    $('stretch').textContent = `↕ ${s}×`;
+  }],
+];
+for (const [id, fn] of clicks) $(id).onclick = fn;
 
 function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
   $('pov').setAttribute('aria-pressed', String(!!pov));
@@ -172,12 +151,11 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
   $('pov').disabled = $('play').disabled = !route || !!route.same;
   $('play').textContent = playing ? '❚❚' : '▶';
   $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play the way');
-  const used = new Set(route ? route.points.map((p) => Math.round(p[2])) : []);
+  const used = new Set(route ? route.points.map((p) => Math.round(p[2])) : []), lvls = solid.levels;
   for (const b of $('floors').querySelectorAll<HTMLButtonElement>('button[data-l]')) {
     b.classList.toggle('used', used.has(+b.dataset.l!));
     b.classList.toggle('on', b.dataset.l === 'all' ? (step < 0 && focusLevel == null) : focusLevel === +b.dataset.l!);
   }
-  const lvls = solid.levels;
   if (!route) {
     $('sum').textContent = 'Explore: pick a floor, drag to turn, pinch to zoom';
     $('stepText').textContent = focusLevel != null ? `Level ${tag(focusLevel)}: ${lvls.find((l) => l.id === focusLevel)?.name || ''}` : model.name;
@@ -192,28 +170,21 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
     $('stepText').textContent = `Level ${tag(focusLevel)}: ${lv?.name || ''}`;
     $('stepMeta').textContent = `${metres(lv?.z ?? 0)} · the floors above it are lifted away (their outlines stay). ⌂ shows the whole building.`;
     $('next').textContent = 'Start ›';
-    $('prev').disabled = true;
-    $('next').disabled = false;
+    [$('prev').disabled, $('next').disabled] = [true, false];
     return;
   }
-  const mins = Math.max(1, Math.round(route.seconds / 60));
-  const floorMsg = `${changes.length} change${changes.length === 1 ? '' : 's'} of floor`;
-  $('sum').textContent = `${Math.round(route.length)} m · ${mins} min · ${floorMsg}` + (route.notice ? ' · ' + route.notice : '');
-  $('prev').disabled = step <= 0;
-  $('next').disabled = step >= route.steps.length - 1;
-  const lv = (l: number) => tag(whole(l));
+  const mins = Math.max(1, Math.round(route.seconds / 60)), lv = (l: number) => tag(whole(l)), nCh = changes.length;
+  $('sum').textContent = `${Math.round(route.length)} m · ${mins} min · ${nCh} change${nCh === 1 ? '' : 's'} of floor${route.notice ? ' · ' + route.notice : ''}`;
+  [$('prev').disabled, $('next').disabled] = [step <= 0, step >= route.steps.length - 1];
   if (step < 0) {
-    const chain = changes
-      .map((s) => `${s.kind === 'elevator' ? 'Lift' : s.kind[0].toUpperCase() + s.kind.slice(1)} ${s.dir === 'down' ? '↓' : '↑'} ${lv(s.toLevel)}`)
-      .join('  ·  ');
-    $('stepText').textContent = chain || (model.layoutNote ? 'Station walk' : 'All on one floor');
+    $('stepText').textContent = changes.map((s) => `${s.kind === 'elevator' ? 'Lift' : s.kind[0].toUpperCase() + s.kind.slice(1)} ${s.dir === 'down' ? '↓' : '↑'} ${lv(s.toLevel)}`)
+      .join('  ·  ') || (model.layoutNote ? 'Station walk' : 'All on one floor');
     $('stepMeta').textContent = 'The whole way. Next › goes step by step.';
     $('next').textContent = 'Start ›';
   } else {
-    const s = route.steps[step];
-    const lvlSpan = whole(s.toLevel) !== whole(s.level) ? ' → ' + lv(s.toLevel) : '';
+    const s = route.steps[step], toLv = whole(s.toLevel) !== whole(s.level) ? ' → ' + lv(s.toLevel) : '';
     $('stepText').textContent = s.text;
-    $('stepMeta').textContent = `Step ${step + 1} of ${route.steps.length} · level ${lv(s.level)}${lvlSpan}${s.len ? ' · ' + Math.round(s.len) + ' m' : ''}`;
+    $('stepMeta').textContent = `Step ${step + 1} of ${route.steps.length} · level ${lv(s.level)}${toLv}${s.len ? ' · ' + Math.round(s.len) + ' m' : ''}`;
     $('next').textContent = 'Next ›';
   }
 }
@@ -232,8 +203,7 @@ if (q.get('train')) {
     pos: i + 1, number: kind === 'loco' ? null : i + 1,
     sectors: secs.length ? [secs[Math.min(secs.length - 1, Math.floor(i * secs.length / kinds.length))]] : [],
     cls, kind, len: kind === 'loco' ? 18.5 : 26.8, closed: false, declassed: false,
-    wheelchair: i === 9, bike: i === 8, stroller: false, family: i === 7, business: i === 2, lowFloor: i === 9,
-    goesTo: null, reaches: null, id: 'demo' + i,
+    wheelchair: i === 9, bike: i === 8, stroller: false, family: i === 7, business: i === 2, lowFloor: i === 9, goesTo: null, reaches: null, id: 'demo' + i,
   }));
   const demo = q.get('train') === 'demo', mid = secs[Math.floor(secs.length / 2)];
   view.setTrain({
@@ -249,20 +219,10 @@ if (q.get('step') && view.route) view.step(q.get('step') === 'last' ? view.route
 if (q.get('simulate') && view.route) {
   const r = view.route, k = Math.max(1, +q.get('simulate')! || 1);
   let m = 0;
-  const at = (d: number): [number, number, number] => {
-    let i = 0;
-    while (i + 2 < r.dists.length && r.dists[i + 1] < d) i++;
-    const t = r.dists[i + 1] > r.dists[i] ? Math.min(1, Math.max(0, (d - r.dists[i]) / (r.dists[i + 1] - r.dists[i]))) : 1;
-    const a = r.points[i], b = r.points[i + 1];
-    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, Math.round(a[2] + (b[2] - a[2]) * t)];
-  };
   const fix = () => {
-    const [x, y, l] = at(m), [x2, y2] = at(m + 3);
+    const [x, y, l] = StationRoute.pointAt(r, m)!, [x2, y2] = StationRoute.pointAt(r, m + 3)!;
     view.setUser({
-      xy: [x + (Math.random() - 0.5) * 3, y + (Math.random() - 0.5) * 3],
-      level: l,
-      levelSure: true,
-      accuracy: 5,
+      xy: [x + (Math.random() - 0.5) * 3, y + (Math.random() - 0.5) * 3], level: Math.round(l), levelSure: true, accuracy: 5,
       heading: (Math.atan2(x2 - x, y2 - y) * 180 / Math.PI + 360) % 360,
     });
     m = Math.min(r.length, m + 1.3 * k);

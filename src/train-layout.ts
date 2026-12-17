@@ -44,8 +44,7 @@ function edgeOf(model: StationModel, key: string): EdgeLine | null {
       chain.push(...spans.splice(spans.indexOf(cur), 1));
     let s = 0;
     const pts: XY[] = [], secs = [...chain, ...spans].map((sp) => {
-      const line = sp.line && sp.line.length >= 2 ? sp.line : [sp.a, sp.b];
-      const s0 = s += pts.length ? len(sub(line[0], pts[pts.length - 1])) : 0;
+      const line = sp.line && sp.line.length >= 2 ? sp.line : [sp.a, sp.b], s0 = s += pts.length ? len(sub(line[0], pts[pts.length - 1])) : 0;
       pts.push(...line);
       return { name: sp.name, s0, s1: s += cumLength(line).pop()! };
     });
@@ -87,8 +86,7 @@ export function layoutTrain(
   const level = stop?.level ?? 0, E = edge.pts, acc = cumLength(E), { tagged, all } = tracksOf(model, key, level);
   const minD = (t: StationTrack) => Math.min(...E.map((p) => closestLine([t.line], p)!.d));
   const own = tagged.filter((t) => minD(t) < TRACK_NEAR_M * 2);
-  const used = own.length ? own : all.map((t) => ({ t, d: minD(t) })).filter((x) => x.d < TRACK_NEAR_M)
-    .sort((a, b) => a.d - b.d).slice(0, 1).map((x) => x.t);
+  const used = own.length ? own : all.map((t) => ({ t, d: minD(t) })).filter((x) => x.d < TRACK_NEAR_M).sort((a, b) => a.d - b.d).slice(0, 1).map((x) => x.t);
   const lines = used.map((t) => t.line);
   // Cross-track offset only; points beyond track ends inherit the mean offset.
   const offs = E.map((p, i) => {
@@ -162,8 +160,7 @@ export function layoutAtStop(model: StationModel, kind: 'tram' | 'bus', o: StopP
   const at = (s: number): XY => add(front, mul(dir, s - L));
   let s = 0;
   const cars = parts.map((m, i): TrainCar => ({
-    coach: null, idx: -1, s0: s, s1: s + m, a: at(s), b: at(s += m),
-    noseA: kind === 'tram' && i === 0, noseB: kind === 'tram' && i === parts.length - 1,
+    coach: null, idx: -1, s0: s, s1: s + m, a: at(s), b: at(s += m), noseA: kind === 'tram' && i === 0, noseB: kind === 'tram' && i === parts.length - 1,
   }));
   return { kind, ref: o.ref, level, sectors: [], cars, side: [dir[1], -dir[0]], at, dir: () => dir, guessed: !best && kind === 'tram' };
 }
