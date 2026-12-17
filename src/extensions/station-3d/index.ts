@@ -6,7 +6,6 @@ import { s3Plan, s3Prefs } from '../../app/station-walk.ts';
 import { kBtn, kIcon } from '../../app/sheet.ts';
 import { goToStep } from '../../app/pill.ts';
 import { userLngLat } from '../../app/location.ts';
-import { mk } from '../../dom.ts';
 import { distKm } from '../../geo.ts';
 import { routeWalk } from '../../app/routing.ts';
 import { journey, sheet } from '../../app/state.ts';
@@ -19,7 +18,8 @@ import { Mode } from '../../kante-api.ts';
 const PRELOAD_MS = 2500, FIX_FRESH_MS = 60e3;
 const fed = new WeakSet<Fix>();
 
-function warmOnPress<T extends HTMLElement>(button: T, key: string): T {
+function cubeBtn(cls: string, aria: string | null, key: string, label: string, onClick: (e: MouseEvent) => void): HTMLButtonElement {
+  const button = kBtn(cls, aria, onClick, kIcon('cube', 16), label);
   const warm = (e: PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     button.removeEventListener('pointerdown', warm);
@@ -55,13 +55,15 @@ function platformWalk(uic: string, ref: string) {
   return null;
 }
 
-function layoutButton(cls: string, key: string, name: string, ref: string, planned?: { st: Extract<JourneyStep, { type: 'walk' | 'change' }>; boarding: boolean }, edgeLL?: LngLat) {
+function layoutButton(
+  cls: string, key: string, name: string, ref: string,
+  planned?: { st: Extract<JourneyStep, { type: 'walk' | 'change' }>; boarding: boolean }, edgeLL?: LngLat,
+) {
   const match = () => planned || platformWalk(key.slice(5), ref), inJourney = !!match();
-  return warmOnPress(kBtn(cls, inJourney ? `Show the journey walk through ${name}` : `Show the 3D station layout of ${name}`, (e) => {
+  return cubeBtn(cls, inJourney ? `Show the journey walk through ${name}` : `Show the 3D station layout of ${name}`, key, inJourney ? '3D view' : '3D station layout', (e) => {
     e.stopPropagation();
-    const visit = match();
+    const visit = match(), start = edgeLL && userLngLat && distKm(userLngLat, edgeLL) < .8 ? userLngLat : null;
     sheet.s3Step = visit?.st ?? null;
-    const start = edgeLL && userLngLat && distKm(userLngLat, edgeLL) < .8 ? userLngLat : null;
     const loadWalk = visit ? async () => {
       const walks = await Promise.all((visit.st.lines || []).map(async (line, i) => {
         const known = visit.st.walks?.[i];
@@ -75,14 +77,17 @@ function layoutButton(cls: string, key: string, name: string, ref: string, plann
       const w = await routeWalk(start, edgeLL, [{ gps: true }, { exact: true, platform: true }]);
       return { walks: w.net ? [w] : [], boarding: true };
     } : undefined;
-    Station3D.open({ key, title: name, to: ref ? { stop: { uic: key.slice(5), ref } } : null, journeyWalk: loadWalk, firstPerson: SETTINGS.prefs().firstPerson, returnFocus: e.currentTarget as HTMLElement });
-  }, kIcon('cube', 16), inJourney ? '3D view' : '3D station layout'), key);
+    Station3D.open({
+      key, title: name, to: ref ? { stop: { uic: key.slice(5), ref } } : null, journeyWalk: loadWalk,
+      firstPerson: SETTINGS.prefs().firstPerson, returnFocus: e.currentTarget as HTMLElement,
+    });
+  });
 }
 
 export function activate(ctx: ExtensionContext): void {
   ctx.contribute('journey.stepViews', (st) => {
     const plan = s3Plan(st);
-    if (plan) return warmOnPress(kBtn('view3d', 'Show this walk in 3D, inside the station', (e) => openStep(st, e.currentTarget as HTMLElement), kIcon('cube', 16), '3D view'), plan.key);
+    if (plan) return cubeBtn('view3d', 'Show this walk in 3D, inside the station', plan.key, '3D view', (e) => openStep(st, e.currentTarget as HTMLElement));
     if (st.type !== 'walk' && st.type !== 'change') return null;
     const sides = st.type === 'change' ? [railEnd(st.next, true), railEnd(st.prev, false)] : [railEnd(st.next, true), railEnd(st.from, false)];
     const station = sides.find((x) => x != null);
@@ -98,20 +103,23 @@ export function activate(ctx: ExtensionContext): void {
     }
     const visit = platformWalk(uic, edge.ref);
     if (visit && s3Plan(visit.st)?.key === key) {
-      return warmOnPress(kBtn('pf-3d', 'Show this journey walk in 3D', (e) => { e.stopPropagation(); openStep(visit.st, e.currentTarget as HTMLElement); }, kIcon('cube', 16), '3D route'), key);
+      return cubeBtn('pf-3d', 'Show this journey walk in 3D', key, '3D route', (e) => {
+        e.stopPropagation();
+        openStep(visit.st, e.currentTarget as HTMLElement);
+      });
     }
-    const view3d = Object.assign(warmOnPress(mk('button', 'pf-3d'), key), { type: 'button' });
-    view3d.append(kIcon('cube', 16), '3D view');
-    view3d.addEventListener('click', (e) => {
+    return cubeBtn('pf-3d', null, key, '3D view', (e) => {
       e.stopPropagation();
       const to: { ll: LngLat; stop?: StationRouteStopRef; level?: number } = { ll: edge.ll };
       if (edge.ref) to.stop = { uic, ref: edge.ref };
       if (edge.level != null) to.level = edge.level;
       const near = !whole && userLngLat && distKm(userLngLat, edge.ll) < 0.8;
       sheet.s3Step = null;
-      Station3D.open({ key, from: near ? { ll: userLngLat! } : undefined, to: whole ? undefined : to, prefs: SETTINGS.journey(), returnFocus: view3d, firstPerson: SETTINGS.prefs().firstPerson, explore: true });
+      Station3D.open({
+        key, from: near ? { ll: userLngLat! } : undefined, to: whole ? undefined : to, prefs: SETTINGS.journey(),
+        returnFocus: e.currentTarget as HTMLElement, firstPerson: SETTINGS.prefs().firstPerson, explore: true,
+      });
     });
-    return view3d;
   });
 
   ctx.contribute('position', (fix) => {
@@ -124,17 +132,17 @@ export function activate(ctx: ExtensionContext): void {
   ctx.contribute('journey.planned', ({ req, steps }) => {
     const keys = new Set(steps.map((st) => s3Plan(st)?.key).filter((k): k is string => !!k));
     if (!keys.size) return;
-    const t = setTimeout(() => { timers.delete(t); if (req === journey.req && !ctx.signal.aborted) keys.forEach((k) => Station3D.preload(k)); }, PRELOAD_MS);
+    const t = setTimeout(() => {
+      timers.delete(t);
+      if (req === journey.req && !ctx.signal.aborted) keys.forEach((k) => Station3D.preload(k));
+    }, PRELOAD_MS);
     timers.add(t);
   });
-  ctx.onDispose(() => { timers.forEach(clearTimeout); timers.clear(); });
-
   ctx.onDispose(Station3D.on('done', () => {
     const i = journey.steps.indexOf(sheet.s3Step!);
     Station3D.close();
     if (i >= 0 && i < journey.steps.length - 1) goToStep(i + 1);
   }));
-
   ctx.contribute('settings.parts', {
     where: 'map',
     element: switchRow({
@@ -142,5 +150,9 @@ export function activate(ctx: ExtensionContext): void {
       icon: { path: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z', color: 'var(--navy)' },
     }),
   });
-  ctx.onDispose(() => Station3D.close());
+  ctx.onDispose(() => {
+    timers.forEach(clearTimeout);
+    timers.clear();
+    Station3D.close();
+  });
 }
