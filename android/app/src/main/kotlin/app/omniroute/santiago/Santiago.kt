@@ -581,10 +581,12 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
             else -> 115f
         }
         val followPanel = panel == Panel.FollowRide
-        val stops = remember(usable, peek, followPanel) {
+        val middle = if (!compact && (panel == Panel.Results || panel == Panel.Details))
+            journeyMiddleFraction(usable.value, peek, top.value) else .5f
+        val stops = remember(usable, peek, followPanel, middle) {
             // The web sheet rests halfway up the screen during navigation, leaving
             // room for the full next instruction above the pinned action buttons.
-            SheetPositions(usable.value, peek, .5f, if (followPanel) 74f else 12f)
+            SheetPositions(usable.value, peek, middle, if (followPanel) 74f else 12f)
         }
         val sheet = when {
             exploring || side || home || enteringPin -> 0.dp
@@ -650,9 +652,12 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
         }
         if (covered) return@BoxWithConstraints
         MapSystemBars()
+        val floatingWidth = if (compact) 420.dp else 700.dp
+        val separateColumn = compact &&
+            maxWidth - pane - system.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) -
+                system.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) >= floatingWidth + 80.dp
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val floatingWidth = if (compact) 420.dp else 700.dp
-            val right by animateDpAsState(if (compact || exploring || guidance != null || (alternative && !planOpen)) 12.dp else 68.dp,
+            val right by animateDpAsState(if (separateColumn || exploring || guidance != null || (alternative && !planOpen)) 12.dp else 68.dp,
                 tween(200, easing = PageEase), label = "Space beside search")
             val bar = Modifier.align(if (compact) Alignment.TopStart else Alignment.TopCenter).padding(start = pane)
                 .padding(start = 12.dp, end = right, top = 12.dp).widthIn(max = floatingWidth).fillMaxWidth()
@@ -695,10 +700,13 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 alternative && !planOpen && showBar -> 66.dp
                 else -> 12.dp
             }, tween(280, easing = PageEase), label = "Map control position")
-            if (room > 0 && (!sports || room >= 2)) MapButtons(model, Modifier.align(Alignment.TopEnd)
-                .padding(end = 12.dp, top = controlsTop), room.coerceAtMost(4),
+            // The control column sits beside the planner. Subtracting the planner
+            // height again put Locate on top of Swap when the chips wrapped.
+            val controlsHeight = usable - sheet - controlsTop
+            if (controlsHeight >= 44.dp && (!sports || room >= 2)) MapButtons(model, Modifier.align(Alignment.TopEnd)
+                .padding(end = 12.dp, top = controlsTop),
                 menuExpanded = controls.menu, onMenuExpandedChange = { controls.menu = it },
-                availableHeight = (usable - sheet - controlsTop).coerceAtLeast(0.dp))
+                availableHeight = controlsHeight)
             val warning = when {
                 model.waitingFor != null -> "Waiting for your location"
                 model.mapError == NO_MAP_RUNTIME -> NO_MAP_RUNTIME

@@ -38,6 +38,18 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+/**
+ * The time and weather chips can wrap onto a second line. At the middle stop, leave
+ * space for both pin heads, the credits and the route between them. Shorter displays
+ * still need room for a scrollable timeline and the Start row. All lengths are dp.
+ */
+internal fun journeyMiddleFraction(available: Float, peek: Float, plannerBottom: Float): Float {
+    if (available <= 0f) return .5f
+    val timeline = maxOf(240f, peek + 61f)
+    val mid = maxOf(timeline, available - plannerBottom - 156f)
+    return minOf(.5f, mid / available)
+}
+
 /** Same three resting positions as the journey sheet on the web. All lengths here are dp. */
 internal class SheetPositions(available: Float, peek: Float, middle: Float, inset: Float) {
     val full = (available - inset).coerceAtLeast(68f).coerceAtMost(available)

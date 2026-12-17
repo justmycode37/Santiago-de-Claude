@@ -7,6 +7,19 @@ import org.junit.Test
 class SheetPositionsTest {
     private val stops = SheetPositions(800f, 116f, .5f, 12f)
 
+    @Test fun wrappedPlannerAndShortPhoneStillLeaveBothPinsAndTheStartRowVisible() {
+        fun middle(available: Float, peek: Float, top: Float): Float {
+            val fraction = journeyMiddleFraction(available, peek, top)
+            return SheetPositions(available, peek, fraction, 12f).height(.5f)
+        }
+        assertEquals(400f, middle(800f, 116f, 160f), .1f)
+        val normal = middle(592f, 116f, 160f)
+        assertEquals(276f, normal, .1f)
+        val large = middle(592f, 146f, 204f)
+        assertTrue(large >= 240f && 592f - large - 204f >= 144f)
+        assertEquals(240f, middle(514f, 146f, 204f), .1f)
+    }
+
     @Test fun keepsTheGripAndTheTopGapOnARegularPhone() {
         assertEquals(116f, stops.height(.12f), 0f)
         assertEquals(400f, stops.height(.57f), 0f)
