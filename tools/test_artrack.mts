@@ -89,7 +89,8 @@ function suite(name: string, steps: Step[], ride: ArRide = RIDE) {
       const l = box ? labels.find((x) => x.box === box) : undefined;
       const [kind, re] = Array.isArray(want) ? want : [want, null];
       const got = l ? l.kind : 'absent';
-      check(got === kind && (!re || (!!l && re.test(l.text))),
+      if (l && l.text.includes('→')) check(/→ \u2068[^\u2069]+\u2069/.test(l.text), `${name} · t=${st.at}: a display's destination is marked a name, kept from the translator ("${l.text}")`);
+      check(got === kind && (!re || (!!l && re.test(l.text.replace(/[\u2068\u2069]/g, '')))),
         `${name} · t=${st.at} ${st.say}: ${v} shows ${kind}${re ? ' ' + re : ''} (got ${got}${l ? ` "${l.text}" ${l.reason}` : ''})`);
     }
     // no green or red anywhere that this step does not name: not on a vehicle left out of `expect`, nor on a box
@@ -101,7 +102,7 @@ function suite(name: string, steps: Step[], ride: ArRide = RIDE) {
     for (const l of labels) {
       if ((l.kind === 'green' || l.kind === 'red') && !allowed.has(l.box)) check(false, `${name} · t=${st.at} ${st.say}: unexpected ${l.kind} "${l.text}" on track ${l.track}`);
     }
-    if (st.banner) { const b = ses.banner(st.at).text; check(st.banner.test(b), `${name} · t=${st.at} banner ${st.banner} (got "${b}")`); }
+    if (st.banner) { const b = ses.banner(st.at).text.replace(/[\u2068\u2069]/g, ''); check(st.banner.test(b), `${name} · t=${st.at} banner ${st.banner} (got "${b}")`); }
   }
   return ses;
 }

@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { named as asName } from './names.ts';
 import { StationRoute, type StationRouteEndpoint, type StationRoutePrefs, type StationRouteResult, type StationRouteSnap, type StationRouteStep } from './station-route.ts';
 import { layoutAtStop, layoutTrain, type StopPose, type TrainCar, type TrainLayout } from './train-layout.ts';
 import type { TrainCoach, TrainCrowd } from './train-formation.ts';
@@ -2433,7 +2434,7 @@ export async function open(opts: SolidOptions) {
     const s = route && route.toStop;
     if (!s) return 'Destination';
     if (s.mode === 'train' && s.ref) return `Platform ${s.ref}`;
-    return `${s.mode === 'tram' ? 'Tram' : 'Bus'} ${String(s.name).replace(/^[^,]*,\s*/, '')}${s.ref ? ' ' + s.ref : ''}`;
+    return `${s.mode === 'tram' ? 'Tram' : 'Bus'} ${asName(String(s.name).replace(/^[^,]*,\s*/, ''))}${s.ref ? ' ' + s.ref : ''}`;
   };
   const tmp = new THREE.Vector3();
   let occAt = 0, occTimer = 0;

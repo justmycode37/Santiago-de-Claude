@@ -2260,6 +2260,12 @@
     .lang-back:active { opacity: .55; }
     .lang-back:focus-visible { outline: 2px solid var(--user-blue); }
     .lang-back svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    /* Settings › Privacy: plain text in the cards */
+    .priv { padding: 14px 16px; font-size: 15px; line-height: 1.45; }
+    .priv p, .priv ul { margin: 0 0 10px; }
+    .priv ul { padding-left: 20px; }
+    .priv li + li { margin-top: 6px; }
+    .priv > :last-child { margin-bottom: 0; }
     .lang-title { margin: 4px 0 12px; font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: .01em; }
     .lang-find { position: sticky; top: 54px; z-index: 1; display: block; margin: 0 -16px; padding: 8px 16px; background: var(--sp-bg); }
     .lang-find svg { position: absolute; left: 26px; top: 50%; width: 18px; height: 18px; margin-top: -9px; fill: none; stroke: var(--bar-secondary); stroke-width: 2.4; stroke-linecap: round; pointer-events: none; }
@@ -2595,6 +2601,11 @@
           <span class="set-value" id="setAddonsVal"></span>
           <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
         </button>
+        <button class="set-row set-nav set-line" id="setPrivacyBtn" type="button" aria-haspopup="dialog">
+          <span class="set-ic" style="--c:#8e8e93" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></svg></span>
+          <span class="set-text"><b>Privacy</b></span>
+          <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+        </button>
       </div>
 
       <h2 class="set-head" id="personalHead">Personal preferences</h2>
@@ -2704,7 +2715,7 @@
         </label>
       </div>
       <details class="set-foot"><summary>Walking map credits</summary><p class="set-foot">Walking routes follow paths from © <a translate="no" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).</p></details>
-      <p class="set-foot set-private" id="setAutoPrivacy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></svg>Pace stays on this device and is deleted when switched off.</p>
+      <p class="set-foot set-private" id="setAutoPrivacy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></svg>The measurements stay on this device and are deleted when switched off. The walking speed they set is sent with journey requests.</p>
 
       <h2 class="set-head" id="setModesHead">Transport types</h2>
       <div class="set-group" role="group" aria-labelledby="setModesHead">
@@ -2896,6 +2907,85 @@
         <div class="set-group" id="langAll" role="radiogroup" aria-labelledby="langAllHead" translate="no"></div>
         <p class="set-foot" id="langNone" hidden>No language found.</p>
         <p class="set-foot" id="langStatus" role="status"></p>
+      </div>
+    </div>
+
+    <!-- Settings → Privacy (URL #settings/privacy; src/settings.ts): what stays on the device and what is sent to whom.
+         Every host the app contacts is named here (tools/test_hosts.mts checks it): a new one gets its line. -->
+    <div class="lang-page" id="privacyPage" role="dialog" aria-modal="true" aria-labelledby="privacyTitle" aria-hidden="true">
+      <div class="set-inner">
+        <button class="lang-back" id="privacyBack" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Settings</span>
+        </button>
+        <h1 class="lang-title" id="privacyTitle">Privacy</h1>
+        <p class="set-foot lang-note">There is no account, no advertising and no analytics. To plan a journey the app has to send some things over the internet. This page lists all of them.</p>
+
+        <h2 class="set-head" id="privHereHead">Stays on this device</h2>
+        <div class="set-group priv" role="group" aria-labelledby="privHereHead">
+          <ul>
+            <li>Your settings and language. The walking and accessibility settings are also sent with every journey request, as listed below.</li>
+            <li>Home, Work and the places you star.</li>
+            <li>Your search history. You can switch it off or clear it in Settings.</li>
+            <li>The measurements behind “Adjust to how I walk”, while it is on. The walking speed they set is sent like any walking speed.</li>
+            <li>The trips kept for fare suggestions, while Trip history is on, and the travel profile you enter with them.</li>
+            <li>Journeys you save, the journey you had open, your reminders, and what an add-on keeps: the hikes you import and your measured skiing speed.</li>
+            <li>Your last position, to about 10 m, so that the map opens where you were.</li>
+            <li>The maps and timetable data kept for use offline.</li>
+            <li>The camera’s picture. AR and Scan read it on this device and send no picture anywhere. They ask our server for the departures of the stops near you, of the stops of your journey and of the stop they recognise.</li>
+          </ul>
+        </div>
+        <p class="set-foot">Clearing this site’s data in your browser removes all of it.</p>
+
+        <h2 class="set-head" id="privEngineHead">Sent to our server</h2>
+        <div class="set-group priv" role="group" aria-labelledby="privEngineHead">
+          <p>Journeys, walks, search and live vehicles come from our own server, <span translate="no">kante.omniroute.app</span>. It is reached through Cloudflare, which carries the requests. The server gets:</p>
+          <ul>
+            <li>What you type in the search, with your position to about 10 m (or the middle of the map) so that places near you come first. This happens without planning a journey. “Search this area” also sends the part of the map in view.</li>
+            <li>The start and end of every journey and walk, exactly. When the start is “Your location”, that is your GPS position.</li>
+            <li>With every journey request, the settings it is planned with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types.</li>
+            <li>While a journey is open: your exact position again when you leave the walking route.</li>
+            <li>To tell which vehicle you are on, an area centred on your exact position: every 20 to 60 seconds while you seem to be riding, and when you tap “Already on board?”.</li>
+            <li>The part of the map you are looking at, for the live vehicles.</li>
+            <li>The stops whose departures you open, and the vehicles and trains you follow or look at.</li>
+            <li>A point you tap to drop a pin or to set Home or Work, to find its address.</li>
+            <li>Your IP address, as every website does.</li>
+          </ul>
+          <p>The server stores none of these requests. Cloudflare may keep its own records.</p>
+        </div>
+
+        <h2 class="set-head" id="privShareHead">Shared journeys</h2>
+        <div class="set-group priv" role="group" aria-labelledby="privShareHead">
+          <p>When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, its times and rides, and the walking and accessibility settings it was planned with. Anyone who has the link can see it. If you shared from “Your location”, the start is where you stood. Tapping Share saves it, also when you then cancel. To limit misuse, the server remembers for an hour, in memory only, which IP addresses shared a journey.</p>
+          <p>When our server cannot be reached, the link itself holds the journey instead, and nothing is kept.</p>
+          <p>While a journey is open, the address in your browser’s address bar holds its start and end too. Copying that address shares them.</p>
+        </div>
+
+        <h2 class="set-head" id="privOthersHead">Sent to others</h2>
+        <div class="set-group priv" role="group" aria-labelledby="privOthersHead">
+          <p>Each of these sees your IP address and what is listed.</p>
+          <ul>
+            <li><b translate="no">GitHub</b> hosts the app. It gets the requests for the app’s files. Some of them tell where you look or travel: the places within about 15 km of the middle of the map (30 km for “Search this area”), and the 3D models and stop photos of stations near your journey or your position.</li>
+            <li><b translate="no">swisstopo</b> (<span translate="no">vectortiles.geo.admin.ch</span>, <span translate="no">wmts.geo.admin.ch</span>, <span translate="no">3d.geo.admin.ch</span>) draws the map, the satellite pictures and the buildings in 3D. It gets the parts of the map you look at.</li>
+            <li><b translate="no">Mapterhorn</b> (<span translate="no">tiles.mapterhorn.com</span>) gives the terrain for those parts of the map.</li>
+            <li><b translate="no">Wikimedia</b> (<span translate="no">commons.wikimedia.org</span>, <span translate="no">upload.wikimedia.org</span>) holds the photos of places and stops. It gets which photos you load. A few places’ photos are on another website that OpenStreetMap names, and that website then gets the same.</li>
+            <li><b translate="no">Opendata.ch</b> (<span translate="no">transport.opendata.ch</span>) gets the stations and times of a journey you open, for its ticket price. Where our server has none, it also gets a train’s number for its coaches, or your boarding station and departure time for how full the train is.</li>
+            <li><b translate="no">Google Translate</b> (<span translate="no">translate.googleapis.com</span>), only when you choose a language other than English: the language, and the words of the app on your screen, to translate them. In German, French and Italian only the words the app has no translation of. Before the text is sent, the app takes out the names of stops, places and streets, addresses and what you type. Some text can still carry a public name: service notices, events, a direction to a lift or stairs, and the directions and labels inside a station.</li>
+          </ul>
+          <p>Only for what our server does not offer itself, or cannot answer in time:</p>
+          <ul>
+            <li><b translate="no">Photon</b> by Komoot (<span translate="no">photon.komoot.io</span>): what you search and the middle of the map to about 100 m, or a point you tap to about 1 m.</li>
+            <li><b>swisstopo’s search</b> (<span translate="no">api3.geo.admin.ch</span>): what you search.</li>
+            <li><b translate="no">OpenStreetMap</b> (<span translate="no">api.openstreetmap.org</span>) and <b translate="no">Wikidata</b> (<span translate="no">www.wikidata.org</span>): which places are in your results, for their opening hours and photos.</li>
+            <li><b translate="no">FOSSGIS</b> (<span translate="no">routing.openstreetmap.de</span>): the exact start and end of a walk our server finds no way for, mostly abroad.</li>
+          </ul>
+          <p>Only with an add-on switched on:</p>
+          <ul>
+            <li>The hiking add-on asks <b translate="no">swisstopo</b> (<span translate="no">api3.geo.admin.ch</span>) for the hiking routes on the part of the map in view, for what you search there, and for the heights along a hike. For the heights it gets the hike’s line, also of a hike you import without heights.</li>
+            <li>The ski add-on’s “Lift busyness” asks <b translate="no">LiftRadar</b> (<span translate="no">liftradar.eu</span>) which lifts are open. It gets the ski areas you look at on the map.</li>
+          </ul>
+        </div>
+        <p class="set-foot">A link you open, such as a ticket at sbb.ch, takes you to that website with the journey it is for.</p>
+        <p class="set-foot">Your position comes from your phone or browser, and only after you allow it there.</p>
       </div>
     </div>
   </section>

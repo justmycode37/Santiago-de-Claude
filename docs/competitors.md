@@ -125,7 +125,9 @@ offline transit.
 - **Honest waiting.** We don't say "missed" while you stand at the stop and no departure has been measured.
 - **Tight but real changes.** We time changes by the walk at your own pace, plus your own extra change time.
 - **Pass advice.** The fare optimizer compares GA, Half Fare and regional passes against your own trips.
-- **Privacy.** There is no account and everything stays on the device.
+- **Privacy.** There is no account, no advertising and no analytics. Saved places and search history stay on the
+  device. Searches, journeys, positions and the walking and accessibility settings go to our engine, and some data
+  to the services listed in Settings → Privacy.
 
 ## Gaps, by what they would bring
 

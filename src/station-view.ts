@@ -1,4 +1,5 @@
 import { developerMode } from './dom.ts';
+import { named } from './names.ts';
 // The 3D view of a station inside the app: the continuous model of station3d-solid.ts (one building at true heights,
 // with the route as a tube and the floors above it cut open) in an overlay over the map, with the walk step by step.
 // Loaded the first time a station is opened (the stand-in Station3D in station3d.ts sends its open() here), together
@@ -442,7 +443,8 @@ function open(opts: Station3DOpenOptions) {
   }
   document.documentElement.classList.add('stv-open');
   const model0 = window.STATION3D && window.STATION3D[opts.key];
-  ui.title.textContent = opts.title || (model0 && model0.name) || 'Station';
+  const name0 = opts.title || (model0 && model0.name);
+  ui.title.textContent = name0 ? named(name0) : 'Station';
   sources = '';
   ui.sub.textContent = '';
   ui.you.textContent = '';
@@ -468,10 +470,10 @@ function open(opts: Station3DOpenOptions) {
   Promise.all([loadCss(), loadStation(opts.key), loadRenderer()]).then(async ([, , mod]) => {
     if (id !== seq || !ui) return;
     const model = window.STATION3D![opts.key];
-    ui.title.textContent = opts.title || model.name;
+    ui.title.textContent = named(opts.title || model.name);
     const solid = window.STATION3D_SOLID && window.STATION3D_SOLID[opts.key];
     sources = [...new Set([...(model.attribution || []), ...((solid && solid.attribution) || [])])].join(' · ');
-    ui.root.setAttribute('aria-label', '3D view of ' + model.name);
+    ui.root.setAttribute('aria-label', '3D view of ' + named(model.name));
     const from = opts.from || null, to = opts.to || null;
     const platformRef = model.layoutNote && to?.stop ? String(to.stop.ref || '') : undefined;
     const platform = platformRef && solid?.labels.find(l => l.kind === 'platform' && l.text === platformRef);
@@ -657,7 +659,7 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
       const oneEnd = !!(cur && (cur.opts.from || cur.opts.to)) && !exploring;
       const find = cur?.opts.explore ? wayPicker(v) : null;
       // (the station's name is the card's at the top: with the choice, "Find your way" heads the sheet)
-      if (!find || (oneEnd && lv)) g.append(el('div', 'stv-text', oneEnd && lv ? `Level ${levelTag(lv.id)}${lv.name ? ', ' + lv.name : ''}` : v.model.name));
+      if (!find || (oneEnd && lv)) g.append(el('div', 'stv-text', oneEnd && lv ? `Level ${levelTag(lv.id)}${lv.name ? ', ' + lv.name : ''}` : named(v.model.name)));
       if (find) g.append(find);
     }
     return;
@@ -680,7 +682,7 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
   } else if (step < 0) {
     const chips = el('div', 'stv-chips');
     for (const s of changes) chips.append(el('span', 'stv-chip stv-k-' + s.kind, stepIcon(s), `${kindName(s.kind)} ${s.dir === 'down' ? 'down' : 'up'} to ${levelTag(s.toLevel)}`));
-    g.append(el('div', 'stv-text', r.same ? 'You are already there.' : v.model.layoutNote ? 'Your walk through ' + v.model.name : `The way to ${endName(r)}`), chips);
+    g.append(el('div', 'stv-text', r.same ? 'You are already there.' : v.model.layoutNote ? 'Your walk through ' + named(v.model.name) : `The way to ${endName(r)}`), chips);
     if (v.model.layoutNote) g.append(el('div', 'stv-meta', v.model.layoutNote));
     // what the colours in the model mean (escalators run the way their arrows point)
     g.append(el('div', 'stv-legend', ...([['stv-lg-up', 'Escalator up'], ['stv-lg-down', 'Escalator down'], ['stv-lg-stairs', 'Stairs'], ['stv-lg-lift', 'Lift'], ['stv-lg-route', 'Your way']] as const)
@@ -1085,10 +1087,10 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
   const t = st.train, s = st.shown, L = st.layout, p = st.plan, end = endOf(t), board = t.role === 'board';
   const card = el('div', 'stv-vehicle' + (board ? '' : ' alight'));
   const when = t.dep != null && board ? swissHm((t.dep + (t.delayS || 0)) * 1000) : '';
-  const where = t.mode === 'train' ? `platform ${t.ref}` : t.ref ? `stop ${t.ref}` : end.name;
+  const where = t.mode === 'train' ? `platform ${t.ref}` : t.ref ? `stop ${t.ref}` : named(end.name);
   card.append(el('div', 'stv-train-head', el('span', 'stv-kind stv-k-train', icon(t.mode === 'bus' ? 'bus' : t.mode === 'tram' ? 'tram' : 'train', 18)),
     el('div', 'stv-train-name', el('b', null, `${board ? '' : 'Arriving: '}${t.mode === 'train' ? (t.line || t.category) + (t.number ? ' · ' + t.number : '') : vehicleTitle(t)}`),
-      el('small', null, `${t.headsign ? 'to ' + t.headsign + ' · ' : ''}${where}${when ? ' · ' + when : ''}`)),
+      el('small', null, `${t.headsign ? 'to ' + named(t.headsign) + ' · ' : ''}${where}${when ? ' · ' + when : ''}`)),
     withClass ? classSwitch() : null));
   // one at a time on a shared track: this one is shown, or a button shows it instead of the other
   if (trainStates.length > 1 && trainStates.some((x) => x.hidden)) {
@@ -1136,7 +1138,7 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
     const item = el('span', 'stv-car-w', el('span', cls, ...kids), el('small', 'stv-car-sec', sec !== lastSec ? sec : ''));
     item.setAttribute('role', 'listitem');
     const said = c ? [coachName(c), c.number ? 'coach ' + c.number : '', c.closed ? 'closed' : '', c.declassed && !c.closed ? 'open to all classes today' : '',
-      c.wheelchair ? 'wheelchair spaces' : '', c.bike ? 'bikes' : '', c.family ? 'family zone' : '', c.goesTo ? 'goes to ' + c.goesTo : '',
+      c.wheelchair ? 'wheelchair spaces' : '', c.bike ? 'bikes' : '', c.family ? 'family zone' : '', c.goesTo ? 'goes to ' + named(c.goesTo) : '',
       c.sectors.length ? 'sector ' + c.sectors.join(' and ') : '', on ? (board ? 'get on here' : 'you arrive in this coach') : '']
       : ['Coach', sec ? 'sector ' + sec : ''];
     item.setAttribute('aria-label', said.filter(Boolean).join(', '));
@@ -1157,7 +1159,7 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
     lines.push(' ' + (w === 'class' ? `No open ${k} class coach is listed for this train: the way leads to its nearest open coach.`
       : w === 'wheelchair' ? `No ${k} class coach with wheelchair spaces is listed for this train: the way leads to its nearest open coach; ask the staff on the platform.`
         : w === 'unreachable' ? `None of its ${k} class coaches can be walked to from here: the way leads to its nearest open coach.`
-        : w === 'portion' ? `The train splits on the way and its data does not say which part stops at ${t.alight.name}: check the signs on the platform.`
+        : w === 'portion' ? `The train splits on the way and its data does not say which part stops at ${named(t.alight.name)}: check the signs on the platform.`
           : `Where its ${k} class coaches are isn’t published for this train, so the way leads to its nearest door. ${k === '1st' ? 'First class coaches have a yellow band and a 1 by the doors.' : 'Second class coaches have a 2 by the doors.'}`)
       + (p.nearest === 'arrival' ? ' Where on the platform it stops isn’t known either: check the display.' : ''));
   } else if (coach && mine) {
@@ -1166,19 +1168,19 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
     if (board) {
       lines.push(el('b', null, `Get on ${name}${sector ? ' · ' + sector : ''}`), `: ${k} class${p!.board && coach.wheelchair && cur && cur.opts.prefs && cur.opts.prefs.wheelchair ? ', with wheelchair spaces' : ''}.`);
       const walk = [p!.board && p!.board.seconds != null ? `${mins(p!.board.seconds)} to its door here` : '',
-        p!.alight && p!.alight.seconds != null ? `${mins(p!.alight.seconds)} from it at ${t.alight.name}` : ''].filter(Boolean);
+        p!.alight && p!.alight.seconds != null ? `${mins(p!.alight.seconds)} from it at ${named(t.alight.name)}` : ''].filter(Boolean);
       if (walk.length) lines.push(` The shortest walk: ${walk.join(' and ')}.`);
-      if (coach.goesTo) lines.push(` The train splits on the way: this coach goes to ${coach.goesTo}.`);
+      if (coach.goesTo) lines.push(` The train splits on the way: this coach goes to ${named(coach.goesTo)}.`);
     } else {
       lines.push(el('b', null, `You arrive in ${name}${sector ? ' · ' + sector : ''}`), ', the coach suggested where you got on' + (p!.alight && p!.alight.seconds != null ? `: ${mins(p!.alight.seconds)} from its door to where you go next.` : '.'));
     }
   } else if (p && p.missing && board) {
     const parts = [...new Set((s.coaches || []).map((c) => c.goesTo).filter(Boolean))];
     lines.push(el('b', null, 'No coach to suggest'), '. ' + (
-      p.missing === 'portion' ? `The train splits on the way (to ${parts.join(' and ')}) and its data does not say which part stops at ${t.alight.name}: check the signs on the platform.`
+      p.missing === 'portion' ? `The train splits on the way (to ${parts.map((x) => named(x || '')).join(' and ')}) and its data does not say which part stops at ${named(t.alight.name)}: check the signs on the platform.`
         : p.missing === 'class' ? `No open ${k} class coach is listed for this train.`
           : p.missing === 'wheelchair' ? `No ${k} class coach with wheelchair spaces is listed for this train: ask the staff on the platform.`
-            : p.missing === 'unmatched' ? `None of its ${k} class coaches is listed both here and at ${t.alight.name}.`
+            : p.missing === 'unmatched' ? `None of its ${k} class coaches is listed both here and at ${named(t.alight.name)}.`
               : 'There is no way here to the doors of its coaches.') + ' The way leads to the platform.');
   } else if (unplaced) {
     lines.push(developerMode() ? 'This station’s model does not have the sectors of this platform, so the coaches cannot be shown where they stop.' : 'Coach positions unavailable for this platform.');

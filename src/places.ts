@@ -16,6 +16,7 @@ import { distKm } from './geo.ts';
 import { openState, weekLines, type OpenState } from './opening-hours.ts';
 import { KANTE } from './engine.ts';
 import { PlaceKind as EngineKind, coord, ll, placeInfo, type Place, type PlaceInfo } from './kante-api.ts';
+import { named } from './names.ts';
 
 /** Which icon a place gets in the list and on the map. */
 export type PlaceKind = 'food' | 'cafe' | 'bar' | 'shop' | 'health' | 'money' | 'toilet' | 'drink' | 'sport' | 'bed'
@@ -273,7 +274,8 @@ function subtitle(r: Found) {
   if (r.openText) parts.push(r.openText.split(' · ')[0]);
   else if (r.openNow === true) parts.push('Open');
   else if (r.openNow === false) parts.push('Closed');
-  if (r.address) parts.push(r.address);
+  // (marked a name, src/names.ts: kept in the history without its distance, the address is where the kind would be)
+  if (r.address) parts.push(named(r.address));
   return parts.join(' · ');
 }
 

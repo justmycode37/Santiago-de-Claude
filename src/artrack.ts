@@ -17,6 +17,7 @@
 // Times are seconds (Date.now() / 1000 on the phone). Boxes are arcore.ts's: [x, y, w, h], 0–1 of the picture.
 import { ARCORE, type ArBox, type ArCandidate, type ArDecision, type ArExpectation, type ArReading, type ArText } from './arcore.ts';
 import { swissHm } from './swiss-time.ts';
+import { named as asName } from './names.ts';
 export type { ArBox, ArText };
 
 /** One detected vehicle in one picture. cls is kept for the box's caption only: tracking ignores it (a tram flickers between "bus" and "train"). */
@@ -564,7 +565,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     for (const t of tracks) if (t.readings.length || t.memory) decideTrack(t, b.at); // the alternatives changed
   }
 
-  const display = (line: string, dest: string) => `${line} → ${dest}`;
+  const display = (line: string, dest: string) => `${line} → ${asName(dest)}`; // (marked a name: never sent for translation)
   /** A departure's name; a group's ("9/19 → Wabern, Tram-Endstation", or each line with its own destination). */
   const nameOf = (c: ArCandidate) => (c.group && !c.destination ? c.group.map((g) => display(g.line, g.destination)).join(' / ') : display(c.line, c.destination));
 

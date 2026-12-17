@@ -7,6 +7,7 @@
 // Read: src/**/*.ts (but src/gen/, generated from the engine's proto, whose comments cite specs) and the pages
 // (*.html at the root). Not seen here, so listed by hand in docs/external-services.md: hosts named by data the app
 // loads, the map style (wmts.geo.admin.ch for the satellite view) and Scan's stop photos (stop-images/).
+// Every host the phone contacts is also named to the user, in Settings → Privacy (index.html, #privacyPage).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,7 @@ const CONTACTED: Record<string, string> = {
   '3d.geo.admin.ch': 'swisstopo swissBUILDINGS3D: the buildings in 3D on the tilted map',
   'translate.googleapis.com': 'page translation',
   'upload.wikimedia.org': 'Commons photos (places, Scan)',
+  'commons.wikimedia.org': "a place's Commons photo by its file name (Special:FilePath, which forwards to upload.wikimedia.org)",
   'unpkg.com': 'in the pages only as addresses the build rewrites to the site (scripts/build.mts checkNoCdn)',
   // fallbacks while the live engine does not list the feature (docs/external-services.md, "Order of work")
   'routing.openstreetmap.de': 'OSRM foot, until the engine lists walks-abroad',
@@ -35,7 +37,7 @@ const CONTACTED: Record<string, string> = {
 
 /** Hosts named only as links the user may open, credits, licences or XML namespaces: never fetched by the app. */
 const NAMED = new Set([
-  'www.w3.org', 'www.openstreetmap.org', 'www.swisstopo.admin.ch', 'mapterhorn.com', 'commons.wikimedia.org',
+  'www.w3.org', 'www.openstreetmap.org', 'www.swisstopo.admin.ch', 'mapterhorn.com',
   'creativecommons.org', 'api.panoramax.xyz', 'www.mapillary.com', 'github.com',
   // operators and agencies the station and accessibility notes cite
   'www.sbb.ch', 'www.stadt-zuerich.ch', 'www.stadlerrail.com', 'www.bvb.ch', 'www.bernmobil.ch', 'sbv-fsa.ch',
@@ -71,5 +73,14 @@ for (const host of [...Object.keys(CONTACTED), ...NAMED]) {
   failed++;
   console.log(`  FAIL  ${host} is listed but no longer named: take it off the list (and docs/external-services.md)`);
 }
-console.log(`${found.size} hosts named, ${Object.keys(CONTACTED).length} contacted; ${failed ? `${failed} failed` : 'all listed'}`);
+// Settings → Privacy tells the user of every host contacted (and of the satellite pictures' host, which only the map
+// style names); unpkg.com is not one: the build rewrites it to the site
+const privacy = (fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').match(/<div class="lang-page" id="privacyPage"[\s\S]*?(?=<div class="lang-page"|<\/section>)/) || [''])[0]
+  .replace(/<!--[\s\S]*?-->/g, ''); // (to the next page; a comment tells the user nothing)
+for (const host of [...Object.keys(CONTACTED).filter((h) => h !== 'unpkg.com'), 'wmts.geo.admin.ch']) {
+  if (privacy.includes(host)) continue;
+  failed++;
+  console.log(`  FAIL  ${host} is contacted but Settings → Privacy does not name it (index.html, #privacyPage)`);
+}
+console.log(`${found.size} hosts named, ${Object.keys(CONTACTED).length} contacted; ${failed ? `${failed} failed` : 'all listed, and named in Settings → Privacy'}`);
 if (failed) process.exit(1);

@@ -10,6 +10,7 @@
 //
 //   node --experimental-test-module-mocks tools/test_walkrefine.mts
 import { mock } from 'node:test';
+import { named } from '../src/names.ts';
 
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import type { KanteFloorChange } from '../src/engine.ts';
@@ -366,7 +367,7 @@ console.log("4. the engine's walk as the page keeps it");
   const r = J.routed(leg)!;
   check(!!r && r.net === true && JSON.stringify(r.coords) === JSON.stringify(geometry) && r.dist === 400, 'its path and metres, routed on a walking network');
   check(!!r.door && r.door.ll[0] === B[0] && r.door.addr === 'Bundesgasse 3' && r.door.type === 'address', 'the door it ends at');
-  check(!!r.dirs && r.dirs[r.dirs.length - 1].text === 'In at the entrance, Bundesgasse 3', 'and the written direction for it');
+  check(!!r.dirs && r.dirs[r.dirs.length - 1].text === `In at the entrance, ${named('Bundesgasse 3')}`, 'and the written direction for it, its address marked a name (not for the translator)');
   check(!!r.covered && r.covered.length === 1 && r.covered[0].coords.length === 2 && same(r.covered[0].coords[1], geometry[2]), 'the stretch under the arcades');
   check(r.approxTo === 1 && r.approxFrom === 3, 'the guessed ends');
   check(!!r.floors && r.floors.length === 1 && r.floors[0].from === 0 && r.floors[0].to === -1, 'the floor change');
@@ -582,7 +583,7 @@ console.log("13. the last metres from a station model to the destination's door 
     await answer(0, 20, { distanceM: metres + 4, door: { lat: door[1], lon: door[0], kind: 'addr', addr: 'Bundesgasse 3' } });
     const st = steps[i], last = st.walks && st.walks[st.walks.length - 1];
     const doorShown = JS.stepFeatures(steps).some((f) => f.properties.kind === 'door' && same(f.geometry.coordinates as LngLat, door))
-      && !!last && !!last.dirs && last.dirs.some((d) => d.text === 'In at the entrance, Bundesgasse 3');
+      && !!last && !!last.dirs && last.dirs.some((d) => d.text === `In at the entrance, ${named('Bundesgasse 3')}`);
     return { asked, doorShown, lines: st.lines!.length };
   };
   const far = await toPlace(20);
@@ -726,7 +727,7 @@ console.log("18. a planned walk the engine found no path for keeps its metres an
   const i = steps.findIndex((x) => x.type === 'walk' && x.final), st = steps[i], w = st.walks && st.walks[0];
   check(st.min === 5 && c.asked.length === 0, "the engine's time, nothing asked");
   check(!!w && w.dist === 390, `the engine's metres (${w && w.dist})`);
-  check(!!w && !!w.dirs && w.dirs[0].text === 'Walk about 390 m to Kunsthaus', `and its direction (${w && w.dirs && w.dirs.map((d) => d.text)})`);
+  check(!!w && !!w.dirs && w.dirs[0].text === `Walk about 390 m to ${named('Kunsthaus')}`, `and its direction (${w && w.dirs && w.dirs.map((d) => d.text)})`);
   check(walkLines(i).length === 1 && walkLines(i)[0].properties.approx === true, 'drawn as the straight line it is');
   const r = J.routed({ kind: 'egress', durationS: 300, distanceM: 390, approximate: true, geometry: [B, P], levels: [null, null], steps: [step('walk', 0, 1, 'Walk about 390 m to Kunsthaus')] });
   check(!!r && r.approx === true && r.dist === 390 && !!r.dirs && r.dirs[0].text === 'Walk about 390 m to Kunsthaus', 'routed again: the same (routed())');
@@ -742,7 +743,7 @@ console.log('19. a walk of a few metres to a door stays in the trip (finding 6)'
   const i = steps.findIndex((x) => x.type === 'walk' && x.final), st = steps[i];
   check(i >= 0 && c.asked.length === 0, `six metres to the door: a walk to the destination (${steps.map((x) => x.type).join(', ')})`);
   check(i >= 0 && JS.stepFeatures(steps).some((f) => f.properties.kind === 'door' && f.properties.step === i), 'its door on the map');
-  check(i >= 0 && !!st.walks && !!st.walks[0].dirs && st.walks[0].dirs.some((d) => d.text === 'In at the entrance, Bundesgasse 3'), 'and in the directions');
+  check(i >= 0 && !!st.walks && !!st.walks[0].dirs && st.walks[0].dirs.some((d) => d.text === `In at the entrance, ${named('Bundesgasse 3')}`), 'and in the directions');
   check(JS.journeyEnd() === T(30) * 1000, 'arriving with the train (no minute added)');
 }
 
@@ -780,7 +781,7 @@ console.log('20. a walk the engine has no path for at all: OSRM foot draws it, t
   check(last.lines![0].length === 5 && same(last.lines![0][0], S2) && same(last.lines![0][4], W2), `the last walk drawn along OSRM's way, from the platform to the place (${last.lines![0].length} points)`);
   check(!!w && w.dist === 420 && !w.approx && !walkLines(i)[0].properties.approx, `its metres (${w && w.dist}), drawn solid`);
   const texts = (w && w.dirs || []).map((d) => d.text);
-  check(texts.join(' | ') === 'Walk 300 m along Hauptstrasse | Turn left and walk 120 m along Schulstrasse', `its directions, street by street (${JSON.stringify(texts)})`);
+  check(texts.join(' | ') === `Walk 300 m along ${named('Hauptstrasse')} | Turn left and walk 120 m along ${named('Schulstrasse')}`, `its directions, street by street (${JSON.stringify(texts)})`);
   check(last.min === 5 && last.walkS === 300, `its time the engine's: ${last.walkS} s, ${last.min} min (not 323 s at the walking pace for OSRM's 420 m)`);
   check(first.walkS === 240 && first.min === 4 && first.t0 === T(4) * 1000, `the first walk too: ${first.walkS} s, leave ${(T(8) * 1000 - first.t0!) / 1000} s before the train (not 231)`);
   const same2 = (x: number[], y: number[]) => x[0] === y[0] && x[1] === y[1];

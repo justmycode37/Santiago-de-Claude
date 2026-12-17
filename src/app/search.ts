@@ -2,6 +2,7 @@
 import * as maplibregl from 'maplibre-gl';
 import type { PlaceKind } from '../places.ts';
 import type { PlaceInfo } from '../kante-api.ts';
+import { named } from '../names.ts';
 
 /** One of the trip's two fields: where it starts ('from') and where it goes ('to'). */
 export type TripField = 'from' | 'to';
@@ -168,7 +169,7 @@ export function parseResult(attrs: SwisstopoLocationAttrs): Pick<SearchResult, '
       const [kind, typeLabel] = gazetteerKind(italic, attrs.objectclass || '');
       let where = munis[0] && munis[0] !== bold ? munis[0] + (munis.length > 1 ? ` +${munis.length - 1}` : '') : '';
       where = [...new Set([where, cantonName(canton)])].filter(Boolean).join(', '); // not "Bern, Bern"
-      return { title: bold, subtitle: [typeLabel, where].filter(Boolean).join(' · '), kind };
+      return { title: bold, subtitle: [typeLabel, named(where)].filter(Boolean).join(' · '), kind };
     }
   }
 }

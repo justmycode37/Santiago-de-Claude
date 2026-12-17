@@ -15,6 +15,7 @@ import type { JourneyPlatformAt } from '../engine-journey.ts';
 import type { StationRouteStopRef } from '../station-route.ts';
 import type { RideEnd, Station3DTrain } from '../train-formation.ts';
 import type { StationWalkPlan } from './routing.ts';
+import { named } from '../names.ts';
 import { Mode, ll, lls, type StopCall } from '../kante-api.ts';
 const S3_NEAR_KM = 0.5; // a station model reaches about this far around its platforms
 const s3Key = (stop: StopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
@@ -137,14 +138,14 @@ function s3Core(st: JourneyStep, planned = false): StationWalkPlan | null {
     from = key && s3End(st.from!.to, st.prevRide && st.prevRide.arrAt);
     const end = (journey.dest && journey.dest.lngLat) || (st.lines.length ? st.lines[st.lines.length - 1][1] : null);
     const far = end && from && from.ll && distKm(from.ll, end) > S3_NEAR_KM;
-    to = end ? { ll: end, label: far ? `the way to ${st.toName}` : st.toName } : null;
+    to = end ? { ll: end, label: far ? `the way to ${named(st.toName)}` : named(st.toName) } : null;
   } else if (st.type === 'change') {
     const ka = s3Key(st.prev.to), kb = s3Key(st.next.from);
     key = kb || ka;
     from = ka === key ? s3End(st.prev.to, st.prevRide && st.prevRide.arrAt)
-      : st.points[0] ? { ll: st.points[0], label: stopName(st.prev.to) } : null;
+      : st.points[0] ? { ll: st.points[0], label: named(stopName(st.prev.to)) } : null;
     to = kb === key ? s3End(st.next.from, st.nextRide && st.nextRide.depAt)
-      : st.points[1] ? { ll: st.points[1], label: stopName(st.next.from) } : null;
+      : st.points[1] ? { ll: st.points[1], label: named(stopName(st.next.from)) } : null;
   }
   return key && from && to ? { key, from, to } : null;
 }

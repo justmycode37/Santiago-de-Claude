@@ -155,7 +155,7 @@ function fixAt(ll: LngLat, when: number, accuracy = 10) {
   const t = S.tracking.track!, line = LL.liveParts(Date.now());
   const walked = JS.stepFeatures(S.journey.steps).filter((f) => f.properties.kind === 'walk' && f.properties.step === t.i && f.properties.done)
     .reduce((m, f) => m + R.lengthKm(f.geometry.coordinates) * 1000, 0);
-  return { i: t.i, km: t.km, arrived: !!t.arrived, off: t.off, live: line ? line.parts.join('') : '', bar: (TR.progressTime().t - NOW * 1000) / 1000, walked: Math.round(walked) };
+  return { i: t.i, km: t.km, arrived: !!t.arrived, off: t.off, live: line ? line.parts.join('').replace(/[\u2068\u2069]/g, '') : '', bar: (TR.progressTime().t - NOW * 1000) / 1000, walked: Math.round(walked) };
 }
 const steps = () => S.journey.steps.map((s) => s.type);
 

@@ -6,7 +6,7 @@ Anything that opens over the map is a **layer**, and every layer has a **history
 - **A close button (✕, "back to the list", Escape, a tap on the map) leaves the same history as Back would have.** The page goes back in the history itself, so you never meet an entry for something already closed.
 - **Forward opens again** what the entry had, where that can be done (see [below](#what-reopens)).
 - **A reload keeps your place.** You get the same Settings page, event page or place card, and the same trip planned again with the same journey open. If you had pressed Start, it is followed again.
-- **The address says where you are**: `#settings`, `#settings/language`, `#settings/addons`, `#event/<id>`. While one journey is on show, the address is its shared link `#r=…` (the [shared-journey format](../src/shared-journey.ts), the same one Share sends). Copying the address therefore copies the journey.
+- **The address says where you are**: `#settings`, `#settings/language`, `#settings/addons`, `#settings/privacy`, `#event/<id>`. While one journey is on show, the address is its shared link `#r=…` (the [shared-journey format](../src/shared-journey.ts), the same one Share sends). Copying the address therefore copies the journey.
 
 ## The mechanism
 

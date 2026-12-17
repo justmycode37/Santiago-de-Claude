@@ -8,6 +8,7 @@ import { bearingDeg, boxAround, cumKm, distM, projectOnto } from '../geo.ts';
 import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
+import { named as asName } from '../names.ts';
 import { KanteJourney, noTimetable, ridesOf, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
 import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
@@ -347,7 +348,7 @@ function wording(o: RideOffer): { title: (string | HTMLElement)[]; body: string;
     const which = dep == null || planDep == null || Math.abs(dep * 1000 - planDep) < 30000 ? 'another' : dep * 1000 > planDep ? 'a later' : 'an earlier';
     return { title: [`Looks like you're on ${which} `, badge], body: `Update the times? ${when}`, go: 'Update times' };
   }
-  return { title: [`Looks like you're on ${mode === 'Train' ? '' : mode.toLowerCase() + ' '}`, badge, o.trip.headsign ? ` to ${o.trip.headsign}` : ''],
+  return { title: [`Looks like you're on ${mode === 'Train' ? '' : mode.toLowerCase() + ' '}`, badge, o.trip.headsign ? ` to ${asName(o.trip.headsign)}` : ''],
     body: `Update the route? ${when}`, go: 'Update route' };
 }
 function showNote(o: RideOffer) {

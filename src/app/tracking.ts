@@ -12,6 +12,7 @@ import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
 import { goToStep } from './pill.ts';
 import { developerMode } from '../dom.ts';
+import { named } from '../names.ts';
 import { bearingDeg, cumKm, distKm, lengthKm, pointAtKm, projectOnSeg, projectOnto } from '../geo.ts';
 import { journey, searchState, tracking } from './state.ts';
 import { noteFix } from './walk-reroute.ts';
@@ -556,8 +557,8 @@ function vehicleHonesty(st: JourneyRideStep, v: VehicleState) {
     const measuredHere = p.state === PositionState.BETWEEN && !p.stepped && KANTE_LIVE.depMeasured(info, p.seq);
     const dep = measuredHere ? (p.dep != null ? p.dep : KANTE_LIVE.liveDep(calls.get(p.seq))) : null;
     const obs = info && info.observedSeq != null ? calls.get(info.observedSeq) : null;
-    return KANTE_LIVE.liveText(info, { basis: p.basis, from: v.from,
-      leftS: dep != null ? Math.max(0, v.tNow - dep) : null, observedAt: obs && obs.quay && obs.quay.stationName }, developerMode());
+    return KANTE_LIVE.liveText(info, { basis: p.basis, from: v.from && named(v.from),
+      leftS: dep != null ? Math.max(0, v.tNow - dep) : null, observedAt: obs && obs.quay && named(obs.quay.stationName) }, developerMode());
   }
   if (info && info.state === LiveState.STALE) return KANTE_LIVE.liveText(info, null, developerMode());
   const forecast = s.stops.some((x) => hasForecast(x, 'dep') || hasForecast(x, 'arr'));

@@ -9,6 +9,7 @@
 // its answers get the same words (FIXES). Distances and times ("{1} m", "{1} h {2} min") stay as they are.
 import { jsonKey, textKey } from './store.ts';
 import { LANGUAGE } from './storage-names.ts';
+import { translateMasked } from './names.ts';
 
 const KEY = textKey(LANGUAGE);
 /** The translations kept, of one language: [English, translation], oldest first. */
@@ -79,16 +80,17 @@ function fromTag(t: string | null) {
 let lang = fromTag(KEY.get()) || 'en'; // (blocked: English for this visit)
 
 // ---- Translating the page ----
-// Never translated: code, drawings, what you type, and anything marked translate="no"
+// Never translated, nor sent: code, drawings, what you type, and anything marked translate="no" (nameEl() in
+// src/dom.ts). A name inside a sentence is marked by the code that writes it (named() in src/names.ts).
 const SKIP = 'script, style, noscript, template, svg, canvas, textarea, code, [translate="no"], .notranslate';
 // Names as written on the signs: search results, stops on the timeline and in departures, lines, platforms, where a
 // ride goes, the next stop, and the sectors of the coach order (Google made "Brigg" "Brick", "Bern" "Berne", sector A "UN")
 const NAMES = '.results .title, .results .subtitle, .place-pin > span, .pf-name > b, .pf-to, .pf-dot, .tl-name, '
   + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh, .ps-name, .ps-card-title, '
-  + '.ps-mapcard .ev-caption > strong, .stand-dir b, .ride-head, .stop-name, .coach-cell > small';
+  + '.ps-mapcard .ev-caption > strong, .stand-dir b, .ride-head, .stop-name, .coach-cell > small, '
+  + '.sx-pin, .sx-landmark'; // (the 3D station's shops and buildings)
 const NAME_LABELS = '.place-pin'; // its aria-label is a place name and address
 const ATTRS = ['placeholder', 'aria-label', 'aria-valuetext', 'title', 'alt'];
-const NUM = /(?<![\p{L}\d])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu; // "4", "12:40", "4.7", "1'000"; not the 1 of "S1"
 const worth = (s: string) => s.length < 4500 && /\p{L}/u.test(s);
 const skipped = (el: Element | null) => !el || !!el.closest(SKIP);
 
@@ -192,19 +194,13 @@ function observe() {
   observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
 }
 
-// English → `lang`. Numbers become {1}, {2}… so "In 3 min" and "In 4 min" are one translation;
-// when the translation loses one of them, the text is translated as it is.
+// English → `lang`. Numbers and marked names become {1}, {2}… (src/names.ts), so "In 3 min" and "In 4 min" are one
+// translation and a name never leaves the device; when the translation loses one of them, a text without names is
+// translated as it is, and one with a name stays in English.
 function translate(src: string, cb: (t: string) => void) {
   const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(src)!;
-  const nums: string[] = [];
-  const masked = core.replace(NUM, (n) => `{${nums.push(n)}}`);
-  if (unitsOnly(masked)) return; // "620 m", "1 h 04 min", "CHF 16": as written (Google made "620 m" "620 mois")
-  const done = (t: string) => cb(lead + t + trail);
-  ask(masked, (t) => {
-    const out = nums.length ? unmask(t, nums) : t;
-    if (out != null) done(out);
-    else ask(core, done);
-  });
+  // (not asked: "620 m", "1 h 04 min", "CHF 16", a name alone: as written; Google made "620 m" "620 mois")
+  translateMasked(core, ask, (t) => cb(lead + t + trail), unitsOnly);
 }
 /** Nothing but numbers and units: written the same in every language the app is translated into. */
 const UNITS = /(?<![\p{L}])(?:m|km|min|h|s|CHF|kg|kWh|km\/h)(?![\p{L}])/gu;
@@ -243,11 +239,6 @@ const FIXES: Record<string, [RegExp, string][]> = {
   it: [[/\bBaia\b/g, 'Corsia'], [/\bbaia\b/g, 'corsia'], [/\bpiattaforma\b/g, 'binario'], [/\bPiattaforma\b/g, 'Binario']],
 };
 const fixed = (t: string) => (FIXES[lang] || []).reduce((s, [re, to]) => s.replace(re, to), t);
-
-function unmask(t: string, nums: string[]) {
-  for (let i = 1; i <= nums.length; i++) if (t.split(`{${i}}`).length !== 2) return null;
-  return t.replace(/\{(\d+)\}/g, (m, i) => nums[i - 1] ?? m);
-}
 
 // ---- Google Translate: texts asked for within 30 ms go in one request; answers are kept on the device ----
 let cache = new Map<string, string>();   // English → translation, in `lang`

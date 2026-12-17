@@ -7,7 +7,8 @@ import { ONBOARDING, USED_BEFORE } from '../storage-names.ts';
   let show = false;
   try {
     const flag = new URLSearchParams(location.search).get('intro');
-    if (flag === null && /^#(s|r|journey)=/.test(location.hash)) return;
+    // (a shared journey, and the privacy page: read before anything else, the introduction comes the next time)
+    if (flag === null && (/^#(s|r|journey)=/.test(location.hash) || location.hash === '#settings/privacy')) return;
     if (flag === null && new URLSearchParams(location.search).has('resume')) return; // (the app started again: app/resume.ts)
     const seen = localStorage.getItem(ONBOARDING);
     if (flag === '0') localStorage.setItem(ONBOARDING, 'done');

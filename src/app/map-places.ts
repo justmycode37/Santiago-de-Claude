@@ -6,7 +6,7 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
-import { mk } from '../dom.ts';
+import { mk, nameEl } from '../dom.ts';
 import { popup } from './state.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
@@ -195,17 +195,17 @@ export function openPlace(i: number) {
     rows.append(li);
   };
   const link = (href: string, text: string) => {
-    const a = mk('a', null, text);
+    const a = nameEl('a', null, text); // (a phone number, a website's host)
     a.href = href;
     if (/^https?:/.test(href)) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
     return a;
   };
-  if (x.a) addRow('Address', document.createTextNode(x.a));
+  if (x.a) addRow('Address', nameEl('span', null, x.a));
   if (x.h) addRow(x.h === '24/7' ? 'Open' : 'Opening hours', document.createTextNode(x.h === '24/7' ? 'Day and night' : x.h));
   if (x.ft || (x.f === 'mixed' && x.pr)) addRow('Fee', document.createTextNode(x.ft || `${x.pr} for some of the toilets`));
   if (x.l) addRow('Floor', document.createTextNode(x.l));
   if (x.d) addRow('About', document.createTextNode(x.d));
-  if (x.o) addRow('Run by', document.createTextNode(x.o));
+  if (x.o) addRow('Run by', nameEl('span', null, x.o));
   if (x.p) addRow('Phone', link('tel:' + x.p.replace(/[^\d+]/g, ''), x.p));
   if (x.u) {
     let host = x.u;

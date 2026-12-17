@@ -13,6 +13,7 @@ import { kBtn, kIcon } from '../../app/sheet.ts';
 import { goToStep } from '../../app/pill.ts';
 import { userLngLat } from '../../app/location.ts';
 import { mk } from '../../dom.ts';
+import { named } from '../../names.ts';
 import { distKm } from '../../geo.ts';
 import { routeWalk } from '../../app/routing.ts';
 import { journey, sheet } from '../../app/state.ts';
@@ -84,7 +85,7 @@ function platformWalk(uic: string, ref: string) {
 function layoutButton(cls: string, key: string, name: string, ref: string, planned?: { st: Extract<JourneyStep, { type: 'walk' | 'change' }>; boarding: boolean }, edgeLL?: LngLat) {
   const match = () => planned || platformWalk(key.slice(5), ref);
   const inJourney = !!match();
-  return warmOnPress(kBtn(cls, inJourney ? 'Show the journey walk through ' + name : 'Show the 3D station layout of ' + name, (e) => {
+  return warmOnPress(kBtn(cls, inJourney ? 'Show the journey walk through ' + named(name) : 'Show the 3D station layout of ' + named(name), (e) => {
     e.stopPropagation();
     const visit = match();
     sheet.s3Step = visit?.st ?? null;

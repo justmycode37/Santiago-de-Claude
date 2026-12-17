@@ -12,7 +12,8 @@
 // on wide screens; never at the same time as the journey sheet (Directions closes it, opening it ends the trip on
 // show). What the rest of the page needs to know of it is in state.ts (placeView), so nothing imports this file but
 // through load().
-import { mk } from '../dom.ts';
+import { mk, nameEl } from '../dom.ts';
+import { named } from '../names.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { KIND, inputs, type SearchIcon, type SearchResult } from './search.ts';
@@ -343,10 +344,10 @@ function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' 
     btn.type = 'button';
     const open = openOf(r);
     const text = mk('span', 'ps-row-text');
-    text.append(mk('b', 'ps-name', r.title));
+    text.append(nameEl('b', 'ps-name', r.title));
     const l2 = mk('span', 'ps-line');
     const kind = r.category || r.subtitle.split(' · ')[0];
-    if (kind) l2.append(kind);
+    if (kind) l2.append(r.category ? kind : nameEl('span', null, kind)); // (no kind known: the line's first part may be an address)
     const l3 = mk('span', 'ps-line');
     if (open) l3.append(openLine(open));
     const dist = r.distance != null ? fmtDist(r.distance) : '';
@@ -406,7 +407,7 @@ function mapCard(r: SearchResult) {
   if (r.photoIsLogo) photo.className = 'logo'; // a brand's logo whole, not cut to fill the card ("GR" of MIGROS)
   photo.addEventListener('error', () => b.classList.add('no-photo'));
   const caption = mk('span', 'ev-caption');
-  caption.append(mk('strong', null, r.title));
+  caption.append(nameEl('strong', null, r.title));
   if (r.category) caption.append(mk('small', null, r.category));
   if (open) caption.append(mk('small', null, open.text.split(' · ')[0]));
   b.append(photo, iconEl(r, 'pc-icon'), caption);
@@ -522,7 +523,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   } else if (d && d.hoursText) row(ICON.clock, d.hoursText);
   if (d && d.phone) { const a = mk('a', null, d.phone) as HTMLAnchorElement; a.href = 'tel:' + d.phone.replace(/[^\d+]/g, ''); row(ICON.phone, a); }
   if (d && d.website) {
-    const a = mk('a', null, hostOf(d.website)) as HTMLAnchorElement;
+    const a = nameEl('a', null, hostOf(d.website));
     a.href = d.website; a.target = '_blank'; a.rel = 'noopener noreferrer';
     row(ICON.web, a);
   }

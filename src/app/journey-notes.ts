@@ -10,6 +10,7 @@ import {
   AlertKind, AlertSeverity, QuayAccess, WalkKind,
   type Journey as ApiJourney, type JourneyAlert, type Leg, type RideLeg, type StopCall, type Walk,
 } from '../kante-api.ts';
+import { namedIn } from '../names.ts';
 
 // "< 1 min", "23 min", "1 h 05 min"; never "0 min" for a time that is not zero
 export function kDur(s: number) {
@@ -40,6 +41,14 @@ const walkOf = (j: Pick<ApiJourney, 'legs'>, a: JourneyAlert): Walk | null => {
   const l = a.leg != null ? j.legs[a.leg] : null;
   return l && l.kind.case === 'walk' ? l.kind.value : null;
 };
+/** An alert's words with the journey's places in them marked as names (src/names.ts: not for the translator). The
+ *  engine writes the sentence ("Walking time for the change at Bern, Bahnhof is estimated"); the names are its legs'
+ *  stops, ends and destinations. */
+export function alertText(j: Pick<ApiJourney, 'legs'>, a: Pick<JourneyAlert, 'text'>): string {
+  return namedIn(a.text, j.legs.flatMap((l) => (l.kind.case === 'ride'
+    ? [l.kind.value.from?.quay?.stationName, l.kind.value.to?.quay?.stationName, l.kind.value.headsign]
+    : l.kind.case === 'walk' ? [l.kind.value.from?.name, l.kind.value.to?.name] : [])));
+}
 /** The engine's alerts about a walk of the journey that the sheet says at that walk (`legs`: the walk's legs). */
 export function walkAlerts(j: ApiJourney, legs: readonly Walk[] | null | undefined) {
   return (j.alerts || []).filter((a) => { const w = walkOf(j, a); return !SAID_IN_PLACE.has(a.kind) && !!w && !!legs && legs.some((l) => sameWalk(l, w)); });

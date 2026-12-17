@@ -33,6 +33,7 @@ import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
 import type { WalkFacts } from './journey-notes.ts';
+import { named } from '../names.ts';
 import { cancelReminders } from './trip-reminders.ts';
 
 // ---------------------------------------------------------------- walks
@@ -135,7 +136,7 @@ async function footWalk(a: LngLat, b: LngLat, timed: RoutedWalk): Promise<Routed
   ((r.legs && r.legs[0] && r.legs[0].steps) || []).forEach((s) => {
     const m = s.maneuver || {}, dist = Math.round(s.distance || 0);
     if (m.type === 'arrive' || dist < 3) return;
-    const along = s.name ? ` along ${s.name}` : '';
+    const along = s.name ? ` along ${named(s.name)}` : '';
     const verb = !dirs.length ? 'Walk' : `${TURN[m.modifier!] || 'Continue'} and walk`;
     dirs.push({ kind: !dirs.length ? 'depart' : 'walk', text: `${verb} ${fmtDist(dist)}${along}`, coords: (s.geometry && s.geometry.coordinates) || [] });
   });
