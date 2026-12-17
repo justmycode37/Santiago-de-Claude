@@ -299,6 +299,11 @@ class StationFirstPersonTest {
         val ys = (0 until line.vertexCount).map { line.data[it * MeshData.STRIDE + 1].toDouble() }
         val lowest = r.points.minOf { F.z(it.level) }
         assertTrue(ys.all { it >= lowest + 0.03 })
+        val highest = r.points.maxOf { F.z(it.level) }
+        assertTrue("Walking into the destination must not put the camera inside its pin",
+            ys.max() < highest + 0.3)
+        assertTrue("The overhead view still has a tall destination pin",
+            (0 until tube.vertexCount).any { tube.data[it * MeshData.STRIDE + 1] > highest + 1.6 })
         for (lv in r.points.map { it.level }.toSet()) assertTrue("on level $lv", ys.any { abs(it - (F.z(lv) + 0.04)) < 1e-3 })
 
         // On a step-free route via the ramp (-30, 14, 0) -> (-15, 14, -0.5) -> (0, 14, -1), ramp ribbon vertices stay

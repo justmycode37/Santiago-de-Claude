@@ -1,5 +1,7 @@
 package app.omniroute.santiago.stations
 
+import app.omniroute.santiago.ui.MapSystemBars
+
 import android.opengl.GLSurfaceView
 import android.os.Handler
 import android.os.Looper
@@ -501,6 +503,8 @@ internal fun StationScreenLayout(
                 )
             }
         }
+
+        MapSystemBars()
 
         // Top-start floating close button, station card, and active manoeuvre / boarding cue signs
         Column(

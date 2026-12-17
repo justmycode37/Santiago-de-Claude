@@ -561,11 +561,119 @@ class StationArchitectureTest {
             Prefs(day = StationRouterTest.DAY),
         )!!
         val tube = StationGeometry.routeMesh(fModel, r, StationPalette.LIGHT, step = 0, doneUpTo = 4.0, floorLine = false)
-        val tape = StationGeometry.routeMesh(fModel, r, StationPalette.LIGHT, step = 0, doneUpTo = 0.0, floorLine = true)
+        // The default route and its destination share a colour. Use a unique one to isolate
+        // the destination's vertices from the nearby stair and its arrowheads.
+        val palette = StationPalette.LIGHT.copy(end = 0xFF31C8F9.toInt())
+        val tape = StationGeometry.routeMesh(fModel, r, palette, step = 0, doneUpTo = 0.0, floorLine = true)
         assertMeshInvariants(tube, "routeTube")
         assertMeshInvariants(tape, "floorLine")
         assertTrue(countMat(tube, StationMat.CASE) > 0)
         assertTrue(countMat(tube, StationMat.GLOW) > 0)
+
+        // First-person arrival stays a flat floor disc (never a tall post blocking the eye), while overhead keeps its tall arrival pin
+        val endPt = r.points.last()
+        val endZ = fModel.z(endPt.level)
+        val endColor = palette.end
+        var maxPovEndY = Double.NEGATIVE_INFINITY
+        for (v in 0 until tape.vertexCount) {
+            val o = v * MeshData.STRIDE
+            // A stair terminates at this stop. Its raised ribbon is not part of the arrival disc.
+            val isArrival = (0..2).all { c ->
+                abs(tape.data[o + 6 + c] * 255 - ((endColor ushr (16 - 8 * c)) and 255)) < 0.5f
+            }
+            if (isArrival && hypot(tape.data[o].toDouble() - endPt.x, tape.data[o + 2].toDouble() + endPt.y) < 0.7) {
+                assertTrue(tape.data[o + 1].toDouble() in (endZ + 0.01)..(endZ + 0.15))
+                maxPovEndY = maxOf(maxPovEndY, tape.data[o + 1].toDouble())
+            }
+        }
+        var maxOverEndY = Double.NEGATIVE_INFINITY
+        for (v in 0 until tube.vertexCount) {
+            val o = v * MeshData.STRIDE
+            if (hypot(tube.data[o].toDouble() - endPt.x, tube.data[o + 2].toDouble() + endPt.y) < 1.2) {
+                maxOverEndY = maxOf(maxOverEndY, tube.data[o + 1].toDouble())
+            }
+        }
+        assertTrue("POV arrival disc must remain flat near floor ($endZ), got $maxPovEndY", maxPovEndY in (endZ + 0.01)..(endZ + 0.15))
+        assertTrue("Overhead route must keep tall arrival pin (>4 m), got $maxOverEndY", maxOverEndY > endZ + 4.0)
+    }
+
+    @Test
+    fun bentUndergroundRampBuildsGroundedChuteSoffitsHandrailsAndTightFloorHole() {
+        val levels = listOf(
+            Station3D.Level(-1.0, -5.0, "Passage"),
+            Station3D.Level(0.0, 0.0, "Platforms"),
+        )
+        val slabs = listOf(
+            StationSolid.Slab(-1.0, -5.0, listOf(rect(-10.0, -10.0, 10.0, 10.0))),
+            StationSolid.Slab(0.0, 0.0, listOf(rect(-10.0, -10.0, 50.0, 20.0))),
+        )
+        // Multi-segment bent underground-to-surface ramp matching Bern's dogleg geometry
+        val ramp = StationSolid.Connector(
+            kind = "ramp",
+            pts = listOf(
+                StationSolid.P3(0.0, 0.0, -5.0),
+                StationSolid.P3(10.0, 0.0, -3.6),
+                StationSolid.P3(18.0, 3.0, -2.5),
+                StationSolid.P3(36.0, 9.0, 0.0),
+            ),
+            width = 3.0, dir = null, levels = listOf(-1.0, 0.0), steep = false, steps = null, xy = null, zs = emptyList(),
+        )
+        val solid = emptySolid(levels, slabs = slabs, connectors = listOf(ramp))
+        val model = emptyModel(levels)
+        val arch = StationArch(solid, model)
+
+        // Floor cut trims tightly to ramp width (+0.12 m) while ceiling cut keeps wide headroom (+0.60 m)
+        val floorHoles = arch.connectorHoles(-2.7, -0.05, lifts = false, trimTop = true)
+        val ceilHoles = arch.connectorHoles(-4.0, -1.0, lifts = true, trimTop = false)
+        assertTrue(floorHoles.isNotEmpty() && floorHoles.all { abs(it.r - 1.62) < 1e-6 })
+        assertTrue(ceilHoles.isNotEmpty() && ceilHoles.all { abs(it.r - 2.10) < 1e-6 })
+
+        val scene = StationGeometry.build(solid, model, StationPalette.LIGHT, buildings = false)
+        assertMeshInvariants(scene.main, "ramp.main")
+        assertMeshInvariants(scene.pov, "ramp.pov")
+        assertMeshInvariants(scene.lines, "ramp.lines", triangles = false)
+
+        // Ramp main body has underside normals (< -0.8) and structural side fascias (not just a 0-thickness ribbon)
+        var hasUnderside = false
+        var hasSideFascia = false
+        for (v in 0 until scene.main.vertexCount) {
+            val o = v * MeshData.STRIDE
+            val ny = scene.main.data[o + 4]
+            if (ny < -0.8f) hasUnderside = true
+            if (abs(ny) < 0.2f) hasSideFascia = true
+        }
+        assertTrue("Ramp must emit a solid underside soffit in main mesh", hasUnderside)
+        assertTrue("Ramp must emit structural side fascias/kerbs in main mesh", hasSideFascia)
+
+        // POV chute retaining walls are cast concrete staying flush below the upper landing (<= -0.01 m) with handrails above
+        var concreteVerts = 0
+        var maxConcreteY = Double.NEGATIVE_INFINITY
+        var maxHandrailY = Double.NEGATIVE_INFINITY
+        for (v in 0 until scene.pov.vertexCount) {
+            val o = v * MeshData.STRIDE
+            val x = scene.pov.data[o].toDouble()
+            val y = scene.pov.data[o + 1].toDouble()
+            val matId = floor(scene.pov.data[o + 12].toDouble() + 0.01).toInt()
+            if (x in 1.0..37.0) {
+                if (matId == StationMat.CONCRETE) {
+                    concreteVerts++
+                    maxConcreteY = maxOf(maxConcreteY, y)
+                }
+                if (matId == StationMat.PLAIN && y > 0.5) {
+                    maxHandrailY = maxOf(maxHandrailY, y)
+                }
+            }
+        }
+        assertTrue("Expected cast-concrete retaining cheek walls on underground ramp chute", concreteVerts >= 24)
+        assertTrue("Chute retaining walls must finish flush under upper slab (<= -0.01), got $maxConcreteY", maxConcreteY <= -0.01)
+        assertTrue("Ramp handrail should rise cleanly to ~0.96 m at upper landing, got $maxHandrailY", maxHandrailY in 0.85..1.05)
+
+        // Upper slab (level 0) emits an underside concrete soffit at s.z - t; lowest basement slab (-1) omits unreachable soffit
+        val soffits = scene.fills.filter { it.underside }
+        assertEquals(1, soffits.size)
+        assertEquals(StationMat.CONCRETE, soffits[0].mat)
+        assertEquals(Fill.FIRST_PERSON, soffits[0].mode)
+        assertEquals(-StationArch.SLAB_T.toFloat(), soffits[0].y, 1e-4f)
     }
 
     // MARK: Shader & StationFrame contracts

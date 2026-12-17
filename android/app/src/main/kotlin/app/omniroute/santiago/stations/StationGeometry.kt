@@ -115,7 +115,7 @@ object StationMat {
 class Fill(
     val fanFirst: Int, val fanCount: Int, val coverFirst: Int, val levelLo: Float, val levelHi: Float, val alpha: Float, val pushedBack: Boolean,
     val holeFirst: Int = 0, val holeCount: Int = 0, val mode: Int = BOTH,
-    val y: Float = 0f, val mat: Int = StationMat.PLAIN,
+    val y: Float = 0f, val mat: Int = StationMat.PLAIN, val underside: Boolean = false,
 ) {
     companion object {
         const val BOTH = 0
@@ -376,7 +376,7 @@ internal class FillBuilder {
 
     fun add(
         rings: List<List<XY>>, h: Double, level: Double, color: Int, pushedBack: Boolean, mode: Int = Fill.BOTH,
-        mat: Int = StationMat.PLAIN, holes: List<Capsule> = emptyList(),
+        mat: Int = StationMat.PLAIN, holes: List<Capsule> = emptyList(), underside: Boolean = false,
     ) {
         val outer = rings.firstOrNull()?.takeIf { it.size >= 3 } ?: return
         mb.color(color); mb.levels(level); mb.material(mat)
@@ -409,7 +409,7 @@ internal class FillBuilder {
         val holeCount = mb.count - holeFirst
         val cover = mb.count
         for ((px, py) in listOf(bx0 to by0, bx1 to by0, bx1 to by1, bx0 to by0, bx1 to by1, bx0 to by1)) mb.vertex(px, h, -py, 0f, 1f, 0f)
-        fills.add(Fill(first, fanCount, cover, mb.lo, mb.hi, mb.a, pushedBack, holeFirst, holeCount, mode, h.toFloat(), mat))
+        fills.add(Fill(first, fanCount, cover, mb.lo, mb.hi, mb.a, pushedBack, holeFirst, holeCount, mode, h.toFloat(), mat, underside))
         mb.material(StationMat.PLAIN)
     }
 }
@@ -895,17 +895,20 @@ object StationGeometry {
                 lines.color(C.outline, 0.30f); lines.auxConst = StationMat.LINE_FADE_MED
                 lines.polyline(lr, h1 + 0.008, closed = true)
             }
+            if (c.kind != "escalator" && c.kind != "stairs") {
+                ramp(C, main, pov, lines, c.pts, min(c.width, 3.0))
+                continue
+            }
             for (si in 0 until c.pts.size - 1) {
                 val p0 = c.pts[si]; val p1 = c.pts[si + 1]
                 val d3 = sqrt((p1.x - p0.x) * (p1.x - p0.x) + (p1.y - p0.y) * (p1.y - p0.y) + (p1.z - p0.z) * (p1.z - p0.z))
                 if (d3 < 0.05 || !d3.isFinite()) continue
-                if (abs(p1.z - p0.z) < 0.05 && c.kind != "ramp") { main.color(C.step, 1f); main.ribbon(listOf(p0, p1), min(c.width, 2.4), 0.03); continue }
+                if (abs(p1.z - p0.z) < 0.05) { main.color(C.step, 1f); main.ribbon(listOf(p0, p1), min(c.width, 2.4), 0.03); continue }
                 when {
                     c.kind == "escalator" -> escalator(C, main, over, pov, lines, p0, p1, c.dir, c.width)
                     c.kind == "stairs" && !c.steep && c.steps != null ->
                         stairFlight(C, main, pov, lines, p0, p1, c.steps * abs(p1.z - p0.z) / totalRise, min(c.width, 2.4))
-                    c.kind == "stairs" -> slope(C, main, p0, p1, min(c.width, 2.4))
-                    else -> { main.color(C.step, 1f); main.ribbon(listOf(p0, p1), min(c.width, 3.0), 0.05) }
+                    else -> slope(C, main, p0, p1, min(c.width, 2.4))
                 }
             }
         }
@@ -1029,6 +1032,180 @@ object StationGeometry {
             pov.color(C.handrail, 1f)
             pov.tube(StationSolid.P3(r0.x, r0.y, h0), StationSolid.P3(r1.x, r1.y, h1), 0.03)
         }
+    }
+
+    /**
+     * A ramp as one joined solid across all polyline bends (no V-notch ribbon gaps): deck, raised concrete kerbs,
+     * structural fascias and sloping underside in [main]; handrail lines in [lines]; and in first person ([pov]),
+     * architectural cast-concrete retaining cheek walls (closing underground-to-landing chutes flush to the upper
+     * slab without poking above it) or waist-high balustrades on elevated spans, plus continuous handrails and posts.
+     */
+    private fun ramp(
+        C: StationPalette,
+        main: MeshBuilder,
+        pov: MeshBuilder,
+        lines: MeshBuilder,
+        rawPts: List<StationSolid.P3>,
+        w: Double,
+    ) {
+        val pts = ArrayList<StationSolid.P3>(rawPts.size)
+        for (p in rawPts) {
+            if (!p.x.isFinite() || !p.y.isFinite() || !p.z.isFinite()) continue
+            val prev = pts.lastOrNull()
+            if (prev == null || hypot(p.x - prev.x, p.y - prev.y) >= 0.05) pts.add(p)
+        }
+        if (pts.size < 2) return
+        val n = pts.size
+        val hw = max(0.4, w * 0.5)
+        val kerbOut = hw + 0.14
+        val wallIn = hw + 0.04
+        val wallOut = hw + 0.24
+        val railOff = hw + 0.01
+
+        val segLen = DoubleArray(n - 1)
+        val nx = DoubleArray(n - 1)
+        val ny = DoubleArray(n - 1)
+        for (i in 0 until n - 1) {
+            val dx = pts[i + 1].x - pts[i].x
+            val dy = pts[i + 1].y - pts[i].y
+            val l = hypot(dx, dy)
+            segLen[i] = l
+            nx[i] = -dy / l
+            ny[i] = dx / l
+        }
+        // Per-vertex clamped miter vectors so bends join cleanly without V-notch gaps or inner-corner foldback.
+        val mx = DoubleArray(n)
+        val my = DoubleArray(n)
+        mx[0] = nx[0]; my[0] = ny[0]
+        mx[n - 1] = nx[n - 2]; my[n - 1] = ny[n - 2]
+        for (i in 1 until n - 1) {
+            val sx = nx[i - 1] + nx[i]
+            val sy = ny[i - 1] + ny[i]
+            val sl = hypot(sx, sy)
+            if (sl < 1e-4) {
+                mx[i] = nx[i]; my[i] = ny[i]
+            } else {
+                val bx = sx / sl; val by = sy / sl
+                val dot = (bx * nx[i] + by * ny[i]).coerceIn(0.55, 1.0)
+                val sinHalf = sqrt(max(0.0, 1.0 - dot * dot))
+                val minL = min(segLen[i - 1], segLen[i])
+                var scale = min(1.0 / dot, 1.45)
+                if (sinHalf > 1e-4 && wallOut * sinHalf * scale > minL * 0.45) {
+                    scale = max(1.0, (minL * 0.45) / (wallOut * sinHalf))
+                }
+                mx[i] = bx * scale; my[i] = by * scale
+            }
+        }
+
+        val zMin = pts.minOf { it.z }
+        val zMax = pts.maxOf { it.z }
+        val rise = zMax - zMin
+        val underChute = zMin < -0.8 && rise >= 1.5
+        val deckLift = 0.05
+        val kerbTop = 0.18
+        val slabT = 0.45
+
+        fun underZ(p: StationSolid.P3) = if (rise > 0.2) max(zMin, p.z - slabT) else p.z - 0.35
+        fun pt(i: Int, lat: Double, z: Double) = StationSolid.P3(pts[i].x + mx[i] * lat, pts[i].y + my[i] * lat, z)
+
+        val sCol = mixColor(C.riser, C.step, 0.35)
+        val uCol = scaleColor(C.riser, 0.7)
+        val wallInCol = scaleColor(C.povWall, 0.96)
+        val wallOutCol = scaleColor(C.povWall, 0.88)
+
+        for (i in 0 until n - 1) {
+            val p0 = pts[i]; val p1 = pts[i + 1]
+            val d0 = p0.z + deckLift; val d1 = p1.z + deckLift
+            val k0 = p0.z + kerbTop; val k1 = p1.z + kerbTop
+            val u0 = underZ(p0); val u1 = underZ(p1)
+            main.color(C.step, 1f)
+            main.quad(pt(i, -hw, d0), pt(i + 1, -hw, d1), pt(i + 1, hw, d1), pt(i, hw, d0))
+            main.color(uCol, 1f)
+            main.quad(pt(i, kerbOut, u0), pt(i + 1, kerbOut, u1), pt(i + 1, -kerbOut, u1), pt(i, -kerbOut, u0))
+            for (sgn in listOf(1.0, -1.0)) {
+                val latIn = hw * sgn; val latOut = kerbOut * sgn
+                main.color(sCol, 1f)
+                main.quad(pt(i, latIn, d0), pt(i + 1, latIn, d1), pt(i + 1, latIn, k1), pt(i, latIn, k0))
+                main.quad(pt(i, latOut, u0), pt(i + 1, latOut, u1), pt(i + 1, latOut, k1), pt(i, latOut, k0))
+                main.color(C.step, 1f)
+                main.quad(pt(i, latIn, k0), pt(i + 1, latIn, k1), pt(i + 1, latOut, k1), pt(i, latOut, k0))
+            }
+        }
+        main.color(sCol, 1f)
+        for (idx in listOf(0, n - 1)) {
+            val p = pts[idx]
+            val u = underZ(p); val d = p.z + deckLift
+            main.quad(pt(idx, -kerbOut, u), pt(idx, kerbOut, u), pt(idx, kerbOut, d), pt(idx, -kerbOut, d))
+        }
+
+        val segSloped = BooleanArray(n - 1) { i ->
+            val dz = abs(pts[i + 1].z - pts[i].z)
+            dz >= 0.05 && (segLen[i] < 1e-4 || dz / segLen[i] >= 0.02)
+        }
+        val wantSide = BooleanArray(n - 1) { i -> segSloped[i] || (!underChute && rise >= 0.4 && segLen[i] < 18.0) }
+        val chuteCapZ = zMax - 0.02
+        for (i in 0 until n - 1) {
+            if (!wantSide[i]) continue
+            val p0 = pts[i]; val p1 = pts[i + 1]
+            val isChuteSeg = underChute && segSloped[i] && min(p0.z, p1.z) < zMax - 0.15
+            val u0 = underZ(p0); val u1 = underZ(p1)
+            val top0 = if (isChuteSeg) max(u0 + 0.08, chuteCapZ) else p0.z + 0.92
+            val top1 = if (isChuteSeg) max(u1 + 0.08, chuteCapZ) else p1.z + 0.92
+            val bot0 = if (isChuteSeg) u0 else p0.z + kerbTop
+            val bot1 = if (isChuteSeg) u1 else p1.z + kerbTop
+            val wIn = if (isChuteSeg) wallIn else hw + 0.02
+            val wOut = if (isChuteSeg) wallOut else kerbOut
+            val rLat = if (isChuteSeg) railOff else hw + 0.08
+
+            lines.color(C.handrail, 0.74f); lines.auxConst = StationMat.LINE_FADE_STRONG
+            for (sgn in listOf(1.0, -1.0)) {
+                val la = pt(i, (hw * 0.96) * sgn, p0.z + 0.9 / OS)
+                val lb = pt(i + 1, (hw * 0.96) * sgn, p1.z + 0.9 / OS)
+                lines.line(la.x, la.y, la.z, lb.x, lb.y, lb.z)
+
+                val inLat = wIn * sgn; val outLat = wOut * sgn
+                pov.material(StationMat.CONCRETE)
+                pov.color(wallInCol, 1f)
+                pov.quad(pt(i, inLat, bot0), pt(i + 1, inLat, bot1), pt(i + 1, inLat, top1), pt(i, inLat, top0))
+                pov.color(wallOutCol, 1f)
+                pov.quad(pt(i, outLat, bot0), pt(i + 1, outLat, bot1), pt(i + 1, outLat, top1), pt(i, outLat, top0))
+                pov.material(StationMat.PLAIN)
+                pov.color(C.step, 1f)
+                pov.quad(pt(i, inLat, top0), pt(i + 1, inLat, top1), pt(i + 1, outLat, top1), pt(i, outLat, top0))
+
+                if (i == 0 || !wantSide[i - 1]) {
+                    pov.material(StationMat.CONCRETE); pov.color(wallOutCol, 1f)
+                    pov.quad(pt(i, inLat, bot0), pt(i, outLat, bot0), pt(i, outLat, top0), pt(i, inLat, top0))
+                    pov.material(StationMat.PLAIN)
+                }
+                if (i + 1 == n - 1 || !wantSide[i + 1]) {
+                    pov.material(StationMat.CONCRETE); pov.color(wallOutCol, 1f)
+                    pov.quad(pt(i + 1, inLat, bot1), pt(i + 1, outLat, bot1), pt(i + 1, outLat, top1), pt(i + 1, inLat, top1))
+                    pov.material(StationMat.PLAIN)
+                }
+
+                val h0 = p0.z + 0.96; val h1 = p1.z + 0.96
+                val r0 = pt(i, rLat * sgn, h0); val r1 = pt(i + 1, rLat * sgn, h1)
+                pov.color(C.handrail, 1f)
+                pov.tube(r0, r1, 0.032)
+
+                if (isChuteSeg && (h0 > top0 + 0.06 || h1 > top1 + 0.06)) {
+                    val steps = max(1, (segLen[i] / 2.8).roundToInt())
+                    for (s in 0..steps) {
+                        val f = s.toDouble() / steps
+                        val pz = p0.z + (p1.z - p0.z) * f
+                        val hz = pz + 0.96
+                        val wz = top0 + (top1 - top0) * f
+                        if (hz <= wz + 0.08) continue
+                        val postBot = pz + kerbTop
+                        val px = r0.x + (r1.x - r0.x) * f
+                        val py = r0.y + (r1.y - r0.y) * f
+                        pov.tube(StationSolid.P3(px, py, postBot), StationSolid.P3(px, py, hz), 0.022)
+                    }
+                }
+            }
+        }
+        pov.material(StationMat.PLAIN)
     }
 
     /** Stairs drawn steeper than 40° (or without a count of steps): a striped slope, not steps. */
@@ -1210,6 +1387,15 @@ object StationGeometry {
                         val d1 = d0 + flat
                         val ux = (b.x - a.x) / flat; val uy = (b.y - a.y) / flat
                         while (nextArrow <= d1) {
+                            // A full arrow must fit on its own slope. Extrapolating the grade
+                            // past a stair landing makes its tip float above the next floor.
+                            if (abs(b.z - a.z) > 0.01) {
+                                if (k == 0) nextArrow = max(nextArrow, d0 + 0.20)
+                                if (nextArrow > d1 || k == run.size - 2 && nextArrow + 0.36 > d1) {
+                                    nextArrow = max(nextArrow, d1 + 1.8)
+                                    break
+                                }
+                            }
                             val u = ((nextArrow - d0) / flat).coerceIn(0.0, 1.0)
                             val cx = a.x + (b.x - a.x) * u
                             val cy = a.y + (b.y - a.y) * u
@@ -1254,9 +1440,15 @@ object StationGeometry {
             }
             flushRun()
         }
-        m.material(StationMat.PLAIN)
         val endPt = way?.pointAt(route.dists.lastOrNull() ?: 0.0) ?: pts.last()
-        pin(m, endPt.x, endPt.y, model.z(endPt.level) + lift, C.end)
+        // The first-person camera stops exactly here. A tall pin would put the eye
+        // inside its post, hiding the whole platform on the final step.
+        val ground = model.z(endPt.level) + lift
+        m.color(C.routeCase, 1f)
+        m.cylinder(endPt.x, endPt.y, 0.56, ground, ground + 0.012, 24)
+        m.color(C.end, 1f)
+        m.cylinder(endPt.x, endPt.y, 0.48, ground + 0.012, ground + 0.018, 24)
+        m.material(StationMat.PLAIN)
         return m.build()
     }
 

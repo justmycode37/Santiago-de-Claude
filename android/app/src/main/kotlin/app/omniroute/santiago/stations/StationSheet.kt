@@ -1876,7 +1876,7 @@ internal fun SelectedCoachOverlayCard(
                     }
                 }
                 StationPillButton(onClick = { state.selectedCoach?.let { state.showCoach(it) } }) {
-                    Text(trStation("Show in 3D"), style = MaterialTheme.typography.labelLarge)
+                    Text(trStation("Recenter"), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

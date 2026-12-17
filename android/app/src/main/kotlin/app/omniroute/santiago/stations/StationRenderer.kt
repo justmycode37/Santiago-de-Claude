@@ -10,6 +10,7 @@ import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.sin
 
 /** What one frame shows; the UI hands a new one to [StationRenderer.frame] and asks the view to draw. */
 internal data class StationFrame(
@@ -516,7 +517,7 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         val hasXray = !pov && xr != null && xr.size >= 3 && f.xrayRadius > 0f
         for (fl in fills) {
             if (fl.mode == skip || fl.alpha < 0.004f) continue
-            if (fl.mat == StationMat.CEIL && eyeY > fl.y * f.stretch + 0.01f) continue
+            if ((fl.mat == StationMat.CEIL || fl.underside) && eyeY > fl.y * f.stretch + 0.01f) continue
             if (fl.levelLo > focusHi + 0.01f) continue
             val faint = fl.levelHi < focusLo - 0.01f || fl.alpha < 0.985f
             if (faint != translucent) continue
@@ -609,8 +610,10 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         /**
          * Pure sky/tunnel backdrop and distance-fog profile for [f] at [eyeY].
          * Outside first person, preserves [StationFrame.background] and zero fog; in first person, keeps outdoor platforms
-         * (`z >= -0.8 m`) free of near-field pale fog under a clean daylight sky tint, transitioning smoothly below ground
-         * (`z <= -3.8 m`) to dark tunnel recession.
+         * (`z >= -1.4 m`) free of near-field pale fog under a clean daylight sky tint, transitioning smoothly below ground
+         * (`z <= -4.2 m`) to dark tunnel recession. Looking upward along an ascending ramp/stair from the first underground
+         * level (`z >= -7.2 m`) relieves the dark void sky & tunnel fog into cool portal daylight while horizontal
+         * underpass views and deep underground levels remain fully enclosed.
          */
         internal fun atmosphereFor(f: StationFrame, eyeY: Float = f.camera.eye()[1].toFloat()): StationAtmosphere {
             val bg = f.background
@@ -622,7 +625,11 @@ internal class StationRenderer : GLSurfaceView.Renderer {
             }
             val dark = 0.2126f * baseR + 0.7152f * baseG + 0.0722f * baseB < 0.4f
             val z = (eyeY - StationFirstPerson.EYE.toFloat()) / f.stretch.coerceAtLeast(0.1f)
-            val u = ((-0.8f - z) / 3.0f).coerceIn(0f, 1f)
+            val baseU = ((-1.4f - z) / 2.8f).coerceIn(0f, 1f)
+            val lookY = (-sin(f.camera.pitch)).toFloat()
+            val shallowBand = ((z + 7.2f) / 1.4f).coerceIn(0f, 1f)
+            val upLook = ((lookY - 0.025f) / 0.085f).coerceIn(0f, 1f)
+            val u = baseU * (1f - 0.84f * upLook * shallowBand)
             val surfR = if (dark) baseR else 0xE8 / 255f
             val surfG = if (dark) baseG else 0xEE / 255f
             val surfB = if (dark) baseB else 0xF5 / 255f

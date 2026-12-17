@@ -203,6 +203,46 @@ class StationRenderingQualityTest {
         assertEquals(((StationPalette.LIGHT.background shr 16) and 0xFF) / 255f, over.bgR, 1e-6f)
     }
 
+    @Test
+    fun atmosphereRelievesAscendingShallowRampPortalWhileKeepingDeepLevelsDark() {
+        val upCam = StationFirstPerson.camera(
+            doubleArrayOf(0.0, -3.35, 0.0),
+            StationFirstPerson.Look(0.993, 0.115, 0.0),
+            60.0,
+        )
+        val upFrame = StationFrame(
+            camera = upCam,
+            stretch = 1f,
+            background = StationPalette.LIGHT.background,
+            fogNear = StationFirstPerson.FOG_NEAR.toFloat(),
+            fogFar = StationFirstPerson.FOG_FAR.toFloat(),
+        )
+        // Ascending from shallow level -1 (z = -5.0) toward surface: portal daylight sky & extended sightline fog
+        val ascending = StationRenderer.atmosphereFor(upFrame, eyeY = -3.35f)
+        assertTrue("Ascending shallow ramp should relieve underground darkness (< 0.25): ${ascending.underground}", ascending.underground < 0.25f)
+        assertTrue("Ascending shallow ramp sky should be cool bright daylight: (${ascending.bgR}, ${ascending.bgB})", ascending.bgB > ascending.bgR && ascending.bgR > 0.72f)
+        assertTrue("Ascending ramp fog should open past 90 m to show upper platform: ${ascending.fogNear}", ascending.fogNear > 90f)
+
+        // Deep underground (z = -8.5, level -2) stays fully enclosed even when looking upward
+        val deepUp = StationRenderer.atmosphereFor(upFrame, eyeY = -6.85f)
+        assertEquals(1f, deepUp.underground, 1e-6f)
+        assertTrue("Deep underground must keep dark backdrop (< 0.25): ${deepUp.bgR}", deepUp.bgR < 0.25f)
+
+        // Descending ramp from level 0 -> -1 transitions monotonically without early darkening while eyes are above platform
+        val downCam = StationFirstPerson.camera(
+            doubleArrayOf(0.0, 1.65, 0.0),
+            StationFirstPerson.Look(0.993, -0.115, 0.0),
+            60.0,
+        )
+        val downFrame = upFrame.copy(camera = downCam)
+        val topDown = StationRenderer.atmosphereFor(downFrame, eyeY = 0.45f)  // z = -1.2 m (eyes still above platform)
+        val midDown = StationRenderer.atmosphereFor(downFrame, eyeY = -1.15f) // z = -2.8 m
+        val botDown = StationRenderer.atmosphereFor(downFrame, eyeY = -3.35f) // z = -5.0 m
+        assertEquals(0f, topDown.underground, 1e-6f)
+        assertTrue("Mid-ramp descent should blend smoothly between outdoor and underground: ${midDown.underground}", midDown.underground in 0.35f..0.65f)
+        assertEquals(1f, botDown.underground, 1e-6f)
+    }
+
     // MARK: Geometry material tagging (unlit lines, Fresnel glass, contact-AO walls/rooms)
 
     @Test

@@ -574,7 +574,7 @@ internal class StationArch(
                 if (lifts && c.zs.isNotEmpty() && c.zs.min() < z1 && c.zs.max() > z0) out.add(Capsule(xy.x, xy.y, xy.x, xy.y, 1.6))
                 continue
             }
-            val r = c.width / 2 + if (trimTop) 0.35 else 0.6
+            val r = c.width / 2 + if (trimTop) (if (c.kind == "ramp") 0.12 else 0.35) else 0.6
             for (k in 0 until c.pts.size - 1) {
                 var p = c.pts[k]; var q = c.pts[k + 1]
                 if (max(p.z, q.z) < z0 || min(p.z, q.z) > z1 || abs(q.z - p.z) < 0.05) continue
@@ -780,11 +780,19 @@ internal object StationFirstPersonDress {
             m.auxBase = Double.NaN; m.material(StationMat.PLAIN)
             if (lv.id < 0) ceiling(A, C, m, fb, lv, h)
         }
-        // the floors underfoot: stone, open where a stair or an escalator passes under them within head height
+        // the floors underfoot: stone, open where a stair or an escalator passes under them within head height;
+        // floors above the lowest level also close their soffit at s.z - t so ramps and stairs never see hollow tile bottoms.
+        val minLv = A.levels.minOfOrNull { it.id } ?: 0.0
         for ((lv, ss) in A.slabs) for (s in ss) {
             val t = A.slabT(lv)
             val holes = A.connectorHoles(s.z - t - 2.3, s.z - 0.05, lifts = false, trimTop = true)
             fb.add(s.rings, s.z, lv, C.povFloor, pushedBack = true, mode = Fill.FIRST_PERSON, mat = StationMat.FLOOR, holes = holes)
+            if (lv > minLv) {
+                fb.add(
+                    s.rings, s.z - t, lv, scale(C.povFloor, 0.72),
+                    pushedBack = true, mode = Fill.FIRST_PERSON, mat = StationMat.CONCRETE, holes = holes, underside = true,
+                )
+            }
             m.levels(lv); m.color(scale(C.povFloor, 0.78), 1f)
             m.material(StationMat.PLAIN, t); m.auxBase = s.z - t
             for (r in s.rings) if (r.size >= 3) {
@@ -995,11 +1003,18 @@ internal object StationFirstPersonDress {
     /** The cadastral survey's pieces: the floor up to a measured wall, pillars (to the ceiling below ground, else up to
      *  the measured deck, roof or canopy over them), and platform canopies at their measured height. */
     private fun surveyed(A: StationArch, C: StationPalette, m: MeshBuilder, fb: FillBuilder, av: StationSolid.Av) {
+        val minLv = A.levels.minOfOrNull { it.id } ?: 0.0
         for (f in av.fills) {
             if (f.ring.size < 3) continue
             val lv = A.snap(f.level); val z = A.levelZ(lv)
             val holes = A.connectorHoles(z - StationArch.SLAB_T - 2.3, z - 0.05, lifts = false, trimTop = true)
             fb.add(listOf(f.ring), z, lv, C.povFloor, pushedBack = true, mode = Fill.FIRST_PERSON, mat = StationMat.FLOOR, holes = holes)
+            if (lv > minLv) {
+                fb.add(
+                    listOf(f.ring), z - StationArch.SLAB_T, lv, scale(C.povFloor, 0.72),
+                    pushedBack = true, mode = Fill.FIRST_PERSON, mat = StationMat.CONCRETE, holes = holes, underside = true,
+                )
+            }
             m.levels(lv); m.color(scale(C.povFloor, 0.78), 1f)
             m.material(StationMat.PLAIN, StationArch.SLAB_T); m.auxBase = z - StationArch.SLAB_T
             for (piece in A.withoutCapsules(f.ring, holes, closed = true)) m.wall(piece, z - StationArch.SLAB_T, z)
