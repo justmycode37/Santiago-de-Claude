@@ -22,18 +22,30 @@ WITH main AS (
   SELECT n / 2 AS tap, ts, dur, (SELECT min(f.ts) FROM frames f WHERE f.ts >= e.ts) AS frame_ts
   FROM events e
   WHERE n % 2 = 0
+), layers AS (
+  -- Showing the map behind search can attach several SurfaceView transactions
+  -- to the same frame. Prefer the app window that paints the card, once per tap.
+  SELECT t.tap, a.ts + a.dur AS finish, d.ts + d.dur AS present, a.jank_type,
+         row_number() OVER (
+           PARTITION BY t.tap
+           ORDER BY d.ts IS NULL, a.layer_name LIKE '%SurfaceView%',
+                    a.ts + a.dur DESC, a.id
+         ) AS priority
+  FROM taps t
+  JOIN frames f ON f.ts = t.frame_ts
+  JOIN actual_frame_timeline_slice a
+    ON a.surface_frame_token = f.token AND a.layer_name LIKE '%app.omniroute.santiago%'
+  LEFT JOIN actual_frame_timeline_slice d
+    ON d.display_frame_token = a.display_frame_token AND d.layer_name IS NULL
 )
 SELECT t.tap,
        round(t.dur / 1e6, 2) AS up_handler_ms,
        round((f.ts - t.ts) / 1e6, 1) AS wait_ms,
        round(f.dur / 1e6, 1) AS main_frame_ms,
-       round((a.ts + a.dur - t.ts) / 1e6, 1) AS app_finish_ms,
-       round((d.ts + d.dur - t.ts) / 1e6, 1) AS next_present_ms,
-       a.jank_type
+       round((l.finish - t.ts) / 1e6, 1) AS app_finish_ms,
+       round((l.present - t.ts) / 1e6, 1) AS next_present_ms,
+       l.jank_type
 FROM taps t
 LEFT JOIN frames f ON f.ts = t.frame_ts
-LEFT JOIN actual_frame_timeline_slice a
-  ON a.surface_frame_token = f.token AND a.layer_name LIKE '%app.omniroute.santiago%'
-LEFT JOIN actual_frame_timeline_slice d
-  ON d.display_frame_token = a.display_frame_token AND d.layer_name IS NULL
+LEFT JOIN layers l ON l.tap = t.tap AND l.priority = 1
 ORDER BY t.tap;
