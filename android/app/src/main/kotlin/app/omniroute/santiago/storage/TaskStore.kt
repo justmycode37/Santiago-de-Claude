@@ -68,8 +68,9 @@ internal class TaskStore(context: Context) {
     }
 }
 
-internal fun Panel.savePage(): SessionPage? {
+internal fun Panel.savePage(sheetFraction: Float = 0f): SessionPage? {
     val page = SessionPage.newBuilder()
+    if (sheetFraction in .1f..1f) page.sheetFraction = sheetFraction
     page.type = when (this) {
         Panel.Results -> Type.RESULTS
         Panel.Details -> Type.DETAILS

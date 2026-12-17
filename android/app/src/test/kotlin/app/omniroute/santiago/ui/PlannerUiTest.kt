@@ -227,6 +227,31 @@ class PlannerUiTest {
         }
     }
 
+    @Test fun backFromTwoDifferentCardsRestoresTheExpandedCategoryList() {
+        ui.runOnIdle {
+            model.search(false)
+            model.showCategory(app.omniroute.santiago.search.Category("Toilets", listOf("wc"), listOf("amenity=toilets")))
+            val list = model.panel
+            model.sheetFraction = .97f
+            val pin = Place.newBuilder().setName("Toilets").setKind(PlaceKind.PLACE_KIND_POI)
+                .setPos(coord(46.948, 7.44)).build()
+            model.show(pin)
+            assertEquals(.45f, model.sheetFraction)
+            model.sheetFraction = .12f
+            model.push(Panel.Settings)
+            model.push(Panel.Language)
+            model.back()
+            model.back()
+            assertEquals(.12f, model.sheetFraction)
+            model.show(pin.toBuilder().setName("Accessible toilets").build())
+            assertEquals(.45f, model.sheetFraction)
+            model.back()
+            assertSame(list, model.panel)
+            assertEquals(.97f, model.sheetFraction)
+            model.back()
+        }
+    }
+
     @Test fun theTappedClockSeedsOnlyThisEditorAndCancelPreservesThePlan() {
         val dep = (System.currentTimeMillis() / 1000L).toInt() + 1_800
         ui.runOnIdle {

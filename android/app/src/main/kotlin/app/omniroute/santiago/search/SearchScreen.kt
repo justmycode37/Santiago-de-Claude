@@ -141,14 +141,24 @@ private val NEWCOMER_KEYS = setOf(
     "Post offices",
 )
 
+/** Retain the list while a place covers it and freeze its last results for the exit animation. */
+internal data class CategoryPage(val category: Category, val list: LazyListState, val results: SearchResults?)
+
+@Composable
+internal fun rememberCategoryPage(model: Planner): CategoryPage? {
+    val category = model.category ?: return null
+    val list = remember(category, model.searchArea, model.searchAttempt) { LazyListState() }
+    return CategoryPage(category, list, model.searchReply)
+}
+
 @Composable
 internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifier = Modifier,
-                          category: Category? = model.category) {
+                          category: Category? = model.category, page: CategoryPage? = null) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
-    val list = rememberLazyListState()
+    val list = page?.list ?: rememberLazyListState()
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val palette = remember(dark) { searchPalette(dark) }
     val reducedMotion = isReducedMotion
@@ -163,7 +173,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     }
 
     val empty = query.isBlank() && cat == null
-    val results = model.searchReply
+    val results = if (page == null) model.searchReply else page.results
     val library = model.library
     val prefs = model.settings.prefs
     val addons = model.settings.addons
@@ -442,7 +452,7 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     }
 
     LaunchedEffect(query, cat, model.searchArea, model.searchAttempt) {
-        if (list.firstVisibleItemIndex != 0) list.scrollToItem(0)
+        if (page == null && list.firstVisibleItemIndex != 0) list.scrollToItem(0)
     }
 
     DisposableEffect(Unit) { onDispose { SearchFill.clear() } }

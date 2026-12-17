@@ -59,4 +59,6 @@ message SessionPage {
   kante.v1.Place place = 2;
   kante.v1.TripRequest trip = 3;
   string platform = 4;
+  // A covered sheet keeps its own detent. Zero uses the page default in older snapshots.
+  float sheet_fraction = 5;
 }

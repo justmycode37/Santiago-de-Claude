@@ -56,6 +56,7 @@ import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.RefreshVisiblePlan
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.search.SearchScreen
+import app.omniroute.santiago.search.rememberCategoryPage
 import app.omniroute.santiago.sports.SportsMapTap
 import app.omniroute.santiago.sports.SportsSheet
 import app.omniroute.santiago.stations.StationScreen
@@ -107,8 +108,10 @@ internal fun Santiago(model: Planner, dark: Boolean) {
     val panel = if (model.pinTarget == null) model.panel else null
     // Search may cross from the floating field to the bottom sheet. Outgoing and
     // incoming pages coexist during that animation, but there is just one request.
-    if (panel is Panel.Search) {
-        LaunchedEffect(panel, model.query, model.category, model.searchArea, model.searchAttempt) {
+    val search = if (panel is Panel.Info && model.category != null)
+        model.stack.getOrNull(model.stack.size - 2) as? Panel.Search else panel as? Panel.Search
+    if (search != null) {
+        LaunchedEffect(search, model.query, model.category, model.searchArea, model.searchAttempt) {
             model.performSearch()
         }
     }
@@ -686,10 +689,12 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                         memory = selectedSport.sportsMemory)
                 }
             } else {
+                val category = if (viewingSearch) rememberCategoryPage(model) else null
                 val target = panel?.takeUnless { exploring }?.let {
-                    SheetTarget(it, model.sheetFraction, stops, pane, barInset)
+                    SheetTarget(it, model.sheetFraction, stops, pane, barInset,
+                        categoryPage = if (it is Panel.Search) category else null)
                 }
-                MapSheet(target, onAdjust = { model.sheetFraction = it }, pinDrag = pinDrag) { current, modifier ->
+                MapSheet(target, onAdjust = { if (panel == model.panel) model.sheetFraction = it }, pinDrag = pinDrag) { current, modifier ->
                     SheetBody(model, current, follow, modifier)
                 }
             }
@@ -736,7 +741,8 @@ private fun Planner.fitArea(box: BBox) {
 }
 
 @Composable
-private fun SheetBody(model: Planner, panel: Panel, follow: FollowState?, content: Modifier) {
+private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?, content: Modifier) {
+    val panel = target.panel
     when (panel) {
         Panel.Menu -> Menu(model, content)
         Panel.Nearby -> NearbySheet(model, content)
@@ -748,7 +754,7 @@ private fun SheetBody(model: Planner, panel: Panel, follow: FollowState?, conten
         is Panel.Info -> PlaceSheet(model, panel.place, content)
         is Panel.Board -> Board(model, panel, content)
         is Panel.TripInfo -> TripInfo(model, panel, content)
-        is Panel.Search -> SearchScreen(model, panel, content)
+        is Panel.Search -> SearchScreen(model, panel, content, target.categoryPage?.category, target.categoryPage)
         is Panel.Addon -> when (panel.id) {
             "station-3d" -> ModelList(model, content)
             "hiking" -> HikingSheet(model.center, model.bounds,

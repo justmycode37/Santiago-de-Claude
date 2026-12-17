@@ -78,6 +78,43 @@ internal sealed interface Panel {
     data object FollowRide : Panel
 }
 
+/** The detent belongs to a visit, even when the same page occurs twice in the stack. */
+internal class PanelStack : AbstractMutableList<Panel>(), RandomAccess {
+    private class Visit(val panel: Panel, initial: Float) {
+        var fraction by mutableFloatStateOf(initial)
+    }
+    private val visits = mutableStateListOf<Visit>()
+    private var homeFraction by mutableFloatStateOf(.5f)
+
+    override val size get() = visits.size
+    override fun get(index: Int) = visits[index].panel
+    override fun add(index: Int, element: Panel) {
+        val initial = when {
+            element.overMap -> visits.getOrNull(index - 1)?.fraction ?: homeFraction
+            element is Panel.Board || element is Panel.TripInfo || element == Panel.Details -> .57f
+            element == Panel.FollowRide -> .32f
+            element is Panel.Addon -> .53f
+            element == Panel.Results || element == Panel.Nearby || element == Panel.Onboard -> .52f
+            else -> .45f
+        }
+        visits.add(index, Visit(element, initial))
+    }
+    override fun set(index: Int, element: Panel): Panel {
+        val prior = visits[index]
+        visits[index] = Visit(element, prior.fraction)
+        return prior.panel
+    }
+    override fun removeAt(index: Int) = visits.removeAt(index).panel
+    override fun clear() = visits.clear()
+    fun fractionAt(index: Int) = visits[index].fraction
+    var fraction: Float
+        get() = visits.lastOrNull()?.fraction ?: homeFraction
+        set(value) {
+            val visit = visits.lastOrNull()
+            if (visit == null) homeFraction = value else visit.fraction = value
+        }
+}
+
 internal sealed interface Locate {
     data object Center : Locate
     data object Start : Locate
@@ -122,12 +159,14 @@ internal class Planner @JvmOverloads constructor(
     fun tell(text: String) = send(Effect.Message(text))
     var ready by mutableStateOf(false)
     var categories by mutableStateOf<List<Category>>(emptyList())
-    val stack = mutableStateListOf<Panel>()
+    val stack = PanelStack()
     val panel get() = stack.lastOrNull()
     // A second search can sit on top of an ongoing trip. Only the options for the
     // followed journey itself must avoid discarding the guidance screen.
     val editingGuidance get() = stack.lastIndexOf(Panel.FollowRide) > stack.lastIndexOf(Panel.Results)
-    var sheetFraction by mutableFloatStateOf(.5f)
+    var sheetFraction: Float
+        get() = stack.fraction
+        set(value) { stack.fraction = value }
     var origin by mutableStateOf<Place?>(null)
     var destination by mutableStateOf<Place?>(null)
     var onboard by mutableStateOf<OnboardRef?>(null)
@@ -292,7 +331,9 @@ internal class Planner @JvmOverloads constructor(
         time?.let(saved::setTime)
         // Stop at the first temporary screen. Back must return to the actual
         // preceding connection, never to an unrelated add-on or camera.
-        for (page in stack.take(24)) saved.addPages(page.savePage() ?: break)
+        for (i in 0 until minOf(stack.size, 24)) {
+            saved.addPages(stack[i].savePage(stack.fractionAt(i)) ?: break)
+        }
         val result = plan
         val connection = previousConnection
         val selected = connection?.first ?: active
@@ -366,6 +407,7 @@ internal class Planner @JvmOverloads constructor(
             if (page == Panel.Details && active == null) continue
             if (page is Panel.Info) pins = listOf(page.place)
             push(page)
+            if (saved.sheetFraction in .1f..1f) sheetFraction = saved.sheetFraction
         }
         sheetFraction = state.sheetFraction.takeIf { it in .1f..1f } ?: .5f
         refreshChangedPreferences()
@@ -386,14 +428,6 @@ internal class Planner @JvmOverloads constructor(
         if (top != next) {
             if (next == Panel.FollowRide) stack.removeAll { it == Panel.FollowRide }
             stack.add(next)
-        }
-        if (next.overMap) return
-        sheetFraction = when (next) {
-            is Panel.Board, is Panel.TripInfo, Panel.Details -> .57f
-            Panel.FollowRide -> .32f
-            is Panel.Addon -> .53f
-            Panel.Results, Panel.Nearby, Panel.Onboard -> .52f
-            else -> .45f
         }
     }
 
@@ -454,7 +488,6 @@ internal class Planner @JvmOverloads constructor(
             lockPosition = true
             faceForward = true
         }
-        sheetFraction = if (panel == Panel.FollowRide) .32f else .52f
         if (old == Panel.Settings || panel == Panel.Results || panel == Panel.Details) refreshChangedPreferences()
         return true
     }

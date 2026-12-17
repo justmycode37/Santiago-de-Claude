@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import app.omniroute.santiago.Panel
+import app.omniroute.santiago.search.CategoryPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -147,14 +148,14 @@ private class SheetDrag(
 }
 
 internal data class SheetTarget(val panel: Panel, val fraction: Float, val stops: SheetPositions,
-                                val side: Dp, val bottom: Dp)
+                                val side: Dp, val bottom: Dp, val categoryPage: CategoryPage? = null)
 
 @Composable
 internal fun BoxScope.MapSheet(
     target: SheetTarget?,
     onAdjust: (Float) -> Unit,
     pinDrag: PinDragController? = null,
-    content: @Composable (Panel, Modifier) -> Unit,
+    content: @Composable (SheetTarget, Modifier) -> Unit,
 ) {
     val reduced = isReducedMotion
     val side = target != null && target.side > 0.dp
@@ -218,12 +219,12 @@ internal fun BoxScope.MapSheet(
                 // changes animate in both directions, including Back to the first panel.
                 var entered by remember { mutableStateOf(false) }
                 SideEffect { entered = true }
-                key(t.panel) {
+                key(t.panel, t.categoryPage?.category) {
                     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                     val progress = remember(reduced) { Animatable(if (!entered || reduced) 1f else 0f) }
                     LaunchedEffect(progress) { if (progress.value != 1f) progress.animateTo(1f,
                         tween(205, easing = SantiagoMotion.EaseEasing)) }
-                    content(t.panel, Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                    content(t, Modifier.weight(1f).fillMaxWidth().graphicsLayer {
                         alpha = progress.value
                         val back = t.panel == Panel.Results || t.panel is Panel.Search
                         val direction = if (back != rtl) -1f else 1f
