@@ -28,7 +28,7 @@ const map = {
 mock.module('maplibre-gl', shape({ MercatorCoordinate: { fromLngLat: () => ({ meterInMercatorCoordinateUnits: () => 1 }) } }));
 fake('map.ts', { map });
 fake('terrain.ts', { overDraped: () => undefined });
-fake('ghost-layer.ts', { LAYER: 'ghost' });
+fake('xray-layer.ts', { LAYER: 'xray' });
 fake('../theme.ts', { currentTheme: () => 'light' });
 fake('buildings.ts', {
   LAYER: 'buildings', LIT: '', LOOKS: { light: { wall: [1, 1, 1], roof: [1, 1, 1] } }, RISE_MS: 450, ease: (x: number) => x,

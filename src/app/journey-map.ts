@@ -55,7 +55,7 @@ const routeOpacity = (dim: number, on = 1): maplibregl.ExpressionSpecification =
 
 // → { below: lines (under the map's labels), above: points and signs }
 const depthBands = [1, 2, 3, 4, 5, 6, 7, 8];
-// (with 3D stations off in Settings, the tilted map draws the route as the flat one: no shift by depth either)
+// (with "Your route in 3D when tilted" off in Settings, the tilted map draws the route as the flat one: no shift by depth either)
 function depthOffset(band: number, pitch: number): [number, number] {
   return SETTINGS.prefs().stations3dMap ? [0, band * 1.65 * Math.sin(pitch * Math.PI / 180)] : [0, 0];
 }

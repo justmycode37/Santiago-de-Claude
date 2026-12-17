@@ -55,7 +55,7 @@ server.close();
 fs.rmSync(parent, { recursive: true, force: true });
 
 // ---- the bundle's names (scripts/build.mts bundle()): MapLibre's folder is part of what names a file
-const names = (maplibreDir: string) => bundle(false, new Map(), { lines: 'l.js', ghosts: 'g.js', platforms: 'p.js', ppocr: 'o.js' }, {}, maplibreDir, new Set())
+const names = (maplibreDir: string) => bundle(false, new Map(), { lines: 'l.js', buildings: 'b.js', platforms: 'p.js', ppocr: 'o.js' }, {}, maplibreDir, new Set())
   .filter((m) => m.file.endsWith('.js')).map((m) => {
     const text = typeof m.content === 'string' ? m.content : Buffer.from(m.content).toString('utf8');
     return { file: m.file, maplibre: text.includes(`${maplibreDir}/maplibre-gl.mjs`) };

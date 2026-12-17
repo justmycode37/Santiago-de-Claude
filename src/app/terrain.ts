@@ -1,11 +1,11 @@
-// ---------- The tilted map: the land in 3D and glass stations (docs/map-terrain.md) ----------
+// ---------- The tilted map: the land in 3D (docs/map-terrain.md) ----------
 // Tilted (a double tap, two fingers under way, the follow camera), the map shows the land's real shape: hills,
-// valleys and mountains from a terrain model, every building with its real roof (buildings.ts) and train stations as
-// glass volumes (xray.ts).
+// valleys and mountains from a terrain model, every building with its real roof, train stations among them
+// (buildings.ts), and the journey's walk and tunnels at their real heights (xray.ts).
 //
-// The elevation tiles, station code, nearby tiles and shaders (terrain-shaders.ts) warm up while the map is flat, once
-// it has first settled (not while its first tiles come). Only a pitched camera draws terrain, so the overhead view uses
-// the vector map directly on its first frame back.
+// The elevation tiles, the extras' code, nearby tiles and shaders (terrain-shaders.ts) warm up while the map is
+// flat, once it has first settled (not while its first tiles come). Only a pitched camera draws terrain, so the
+// overhead view uses the vector map directly on its first frame back.
 //
 // Tilted, MapLibre draws the flat map into a texture per terrain tile and lays those over the land (its drape). Most
 // of a tilted frame's cost on a phone is that drawing, so it is kept small: one run of draped layers (oneDrapeRun),
@@ -33,8 +33,6 @@ export const EXAGGERATION = 1.3;
 const TILT_TILES = 1.6;
 /** How long (ms) after the map first settles the tilted map's parts are made ready: not while the first tiles come. */
 const WARM_AFTER = 1500;
-/** From this zoom the ghost stations may show (station-ghost.ts fades them in from there). */
-export const GHOST_ZOOM = 14.3;
 
 /** 0 below `from` … 1 above `to`, smoothly in between. */
 export function ramp(value: number, from: number, to: number): number {
@@ -77,7 +75,7 @@ export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean
 /** MapLibre drapes each run of draped layers on its own: a label between two of them starts a new run, with a texture
  *  of its own for every tile and a pass of its own over the terrain every frame. So the draped layers that lie over a
  *  label (the base map's hazard areas, the add-ons' areas and lines) are put under the first label, in their order:
- *  one run. The layers that are not draped but must lie over the route (the glass stations, the tunnel icons) go over
+ *  one run. The layers that are not draped but must lie over the route (the journey's x-ray, the tunnel icons) go over
  *  the last draped layer (overDraped). */
 function oneDrapeRun(style: maplibregl.StyleSpecification) {
   const first = style.layers.findIndex((l) => !DRAPED.has(l.type));
@@ -124,6 +122,77 @@ function meshDetail() {
   t.meshSize = size;
   t._meshCache = {};
   map.triggerRepaint();
+}
+
+// ---- The land as drawn ----
+/** A terrain tile's DEM sampler (MapLibre's TerrainCoverage: raw metres at tile coordinates 0–extent, bilinear between
+ *  the DEM's pixels as its vertex shader samples them), and the index of the drawn tiles' samplers. */
+type Sampler = (x: number, y: number, extent: number) => number;
+interface CoverageIndex { zooms: number[]; samplerPerTile: Map<string, Sampler | null> }
+interface TerrainInternals { meshSize?: number; exaggeration: number; coverage?: { getIndex(ownDemOnly?: boolean): CoverageIndex | null } }
+/** Tile coordinates' extent in MapLibre. */
+const EXTENT = 8192;
+// (the index only weakly: it holds the drawn tiles' elevation data, kept after the buildings are turned off)
+let lastIndex: WeakRef<object> | null = null, lastMesh = 0, landVersion = 0;
+/** Raised whenever the land drawn changes shape (drawnLand()): other tiles drawn (MapLibre makes its index of them
+ *  anew), or a coarser or finer grid (meshDetail()). */
+export function drawnLandVersion(): number {
+  const t = map.terrain as unknown as TerrainInternals | null;
+  const index = t?.coverage?.getIndex?.() ?? null, mesh = t?.meshSize ?? 0;
+  if ((lastIndex?.deref() ?? null) !== index || mesh !== lastMesh) { lastIndex = index && new WeakRef(index); lastMesh = mesh; landVersion++; }
+  return landVersion;
+}
+/**
+ * The land as MapLibre draws it (m, with the exaggeration), at a point in Mercator world coordinates (0–1): each drawn
+ * terrain tile is a grid of `meshSize` squares (meshDetail()), its corners sampled from the DEM, two flat triangles
+ * a square (split from corner (i, j) to (i + 1, j + 1), as Terrain.getTerrainMesh() makes them). queryTerrainElevation()
+ * samples the DEM itself, which lies off that by metres between the corners (up to 6 m on the ETH's hill). 0 where a
+ * drawn tile has no DEM yet (drawn flat at 0), undefined where no tile is drawn. Null without the terrain, or when
+ * MapLibre's internals are not as expected (the app pins its version, package.json).
+ */
+export function drawnLand(): ((wx: number, wy: number) => number | undefined) | null {
+  const t = map.terrain as unknown as TerrainInternals | null;
+  const index = t?.coverage?.getIndex?.();
+  if (!t || !index || typeof t.meshSize !== 'number' || !(index.samplerPerTile instanceof Map)) return null;
+  const n = t.meshSize, step = EXTENT / n, ex = t.exaggeration, side = n + 1;
+  // each tile's corners as sampled (NaN: not yet; the points asked for share them), and the last tile found (the
+  // points lie close together)
+  const corners = new Map<Sampler, Float64Array>();
+  let lz = -1, ltx = 0, lty = 0, ls: Sampler | null = null, grid: Float64Array | null = null;
+  return (wx, wy) => {
+    if (wy < 0 || wy >= 1) return undefined;
+    const x0 = wx - Math.floor(wx);
+    let sampler: Sampler | null = null, X = 0, Y = 0, tx = 0, ty = 0, found = false;
+    if (lz >= 0) {
+      const s = 2 ** lz;
+      X = x0 * s; Y = wy * s; tx = Math.floor(X); ty = Math.floor(Y);
+      if (tx === ltx && ty === lty) { sampler = ls; found = true; }
+    }
+    if (!found) {
+      for (const z of index.zooms) {
+        const s = 2 ** z;
+        X = x0 * s; Y = wy * s; tx = Math.floor(X); ty = Math.floor(Y);
+        const key = `0/${z}/${tx}/${ty}`;
+        if (!index.samplerPerTile.has(key)) continue;
+        sampler = index.samplerPerTile.get(key) ?? null;
+        if (sampler && !corners.has(sampler)) corners.set(sampler, new Float64Array(side * side).fill(NaN));
+        lz = z; ltx = tx; lty = ty; ls = sampler; grid = sampler && corners.get(sampler)!; found = true;
+        break;
+      }
+    }
+    if (!found) return undefined;
+    if (!sampler) return 0;
+    const u = (X - tx) * n, v = (Y - ty) * n, g = grid!;
+    const i = Math.min(n - 1, Math.floor(u)), j = Math.min(n - 1, Math.floor(v)), fu = u - i, fv = v - j;
+    const h = (a: number, b: number) => {
+      const at = b * side + a;
+      return Number.isNaN(g[at]) ? (g[at] = sampler!(a * step, b * step, EXTENT)) : g[at];
+    };
+    const h00 = h(i, j), h11 = h(i + 1, j + 1);
+    if (fv >= fu) { const h01 = h(i, j + 1); return (h00 + (h11 - h01) * fu + (h01 - h00) * fv) * ex; }
+    const h10 = h(i + 1, j);
+    return (h00 + (h10 - h00) * fu + (h11 - h10) * fv) * ex;
+  };
 }
 
 // The parts of MapLibre the lean drape changes (none of them has an option; the app pins its version, package.json)
@@ -229,7 +298,8 @@ function syncTerrain() {
     if (dem && reload) dem.reload = reload;
   }
 }
-// The tilted map's extras (glass stations, road tunnel icons): loaded with the terrain, before they are needed
+// The tilted map's extras (buildings and bridges in 3D, the journey's x-ray, road tunnel icons): loaded with the
+// terrain, before they are needed
 let xrayP: Promise<unknown> | null = null;
 function xray() {
   xrayP ||= load(import.meta.url, () => import('./xray.ts')).then((m) => m.start())
@@ -250,7 +320,7 @@ export function start() {
     if (!map.getSource(DEM)) return;
     map.off('idle', settle);
     fewerTiles();
-    // the tilted map's parts ready (its code, the stations near, the area's tiles, its shaders); the terrain waits for
+    // the tilted map's parts ready (its code, the area's tiles, its shaders); the terrain waits for
     // a tilt.
     // The area's tiles once the terrain tiles warmDem() has the map load are in: those the warm-up lists too are then
     // in the browser's cache, not fetched twice (Safari would, both at once)

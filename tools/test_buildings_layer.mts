@@ -28,9 +28,8 @@ const map = {
 };
 mock.module('maplibre-gl', shape({ MercatorCoordinate: { fromLngLat: () => ({ x: 0, y: 0, z: 0, meterInMercatorCoordinateUnits: () => 1 }) } }));
 fake('map.ts', { map, CHECK_STYLES: false });
-fake('terrain.ts', { overDraped: () => undefined, ramp: (v: number, a: number, b: number) => Math.min(1, Math.max(0, (v - a) / (b - a))) });
-fake('ghost-layer.ts', { LAYER: 'ghost' });
-fake('station-ghost.ts', { glassFootprints: () => ({ version: 0, stations: [] }) });
+fake('terrain.ts', { drawnLand: () => null, drawnLandVersion: () => 0, overDraped: () => undefined, ramp: (v: number, a: number, b: number) => Math.min(1, Math.max(0, (v - a) / (b - a))) });
+fake('xray-layer.ts', { LAYER: 'xray' });
 fake('journey-map.ts', { ROUTE_FC: { features: [] } });
 fake('follow-cam.ts', { followCamOn: () => false });
 fake('tracking.ts', { tripHere: () => null });
@@ -45,11 +44,12 @@ const doc = { baseURI: 'http://localhost/', hidden: false, addEventListener: (ty
 const g = globalThis as Record<string, unknown>;
 g.window = globalThis;
 g.document = doc;
-g.__GHOST_WORKER__ = 'ghost-worker.js'; g.__DRACO_JS__ = 'draco.js'; g.__DRACO_WASM__ = 'draco.wasm';
+g.__BUILDINGS_WORKER__ = 'buildings-worker.js'; g.__DRACO_JS__ = 'draco.js'; g.__DRACO_WASM__ = 'draco.wasm';
+g.__STATION_BUILDINGS__ = 'station-buildings.bin';
 const SB3 = { root: { boundingVolume: { region: [0.1124855278350822, 0.7996693598163742, 0.1688218613180878, 0.8342953819889662, 186.5, 3705.0] } } };
 g.fetch = async (url: string) => {
   const body = /v1\/tileset\.json$/.test(url) ? { root: { children: [{ content: { uri: '20261116/sb3_0/tileset.json' } }] } } : SB3;
-  return { ok: true, status: 200, json: async () => body };
+  return { ok: true, status: 200, json: async () => body, arrayBuffer: async () => new Float64Array([0x213EE396847F]).buffer };
 };
 
 /** The workers started, and what each was asked. */

@@ -1,6 +1,6 @@
 // ---------- Buildings in 3D: swisstopo's swissBUILDINGS3D 3.0 as 3D Tiles (docs/map-terrain.md) ----------
-// Pure, no page: the map's buildings layer (app/buildings.ts), its worker (app/ghost-worker.ts) and the tests in Node
-// (tools/test_building_tiles.mts) use it.
+// Pure, no page: the map's buildings layer (app/buildings.ts), its worker (app/buildings-worker.ts) and the tests in
+// Node (tools/test_building_tiles.mts) use it.
 //
 // swisstopo publishes every building of Switzerland with its real roof as 3D Tiles: a root tileset names a few
 // datasets (their folder carries the date of the release), each a quadtree over its region (west, south, east, north
@@ -329,11 +329,19 @@ export function mercatorLngLat(origin: LngLat, x: number, y: number): LngLat {
 /** The buildings of a part go into a uniform array of the layer's shader (their foot's height on the map), four to
  *  a vec4: at most this many to a part. */
 export const PART_BUILDINGS = 960;
-/** A corner's 4th number: its building's index in the part, plus this when it is the foot of a wall (sunk into the
- *  ground there, so a building on a slope or above the drawn ground does not float). */
+/** A corner's 4th number: its building's index in the part, plus this when it is the foot of a wall: drawn at the
+ *  building's foot, sunk into the ground there (the layer's SKIRT), whatever its own height, so that no wall floats
+ *  over the drawn ground (wallFeet()). */
 export const FOOT = 1024;
 /** Corners of a wall this close above the building's foot (m) are its foot. */
 const FOOT_ABOVE = 0.3;
+/** A face this close to upright (the up part of its normal, 0–1) is a wall. */
+const UPRIGHT = 0.2;
+/** A wall's foot higher than the building's has at least this much wall over it (m): a fascia under eaves has less. */
+const WALL_OVER = 2.5;
+/** Buildings whose walls stand where they are (OBJEKTART): canopies and open buildings stand on pillars or none, and a
+ *  bridge between buildings or a covered bridge spans the ground. */
+const NOT_ON_GROUND = new Set(['Offenes Gebaeude', 'Flugdach', 'Verbindungsbrücke', 'Verbindungsbruecke', 'Bruecke gedeckt', 'Brücke gedeckt']);
 /** Points a building's foot is put on the ground by (BuildingPart.lowest): its lowest corners furthest out in eight
  *  ways (east, north-east, …), so that one of them is its downhill corner whichever way the land falls. */
 export const FOOT_POINTS = 8;
@@ -346,7 +354,7 @@ export interface BuildingPart {
   positions: Int16Array;
   /** Three corners a triangle. */
   indices: Uint16Array;
-  /** Each building's middle (m from the cell's middle, x then y), for the glass stations (and cellsUnder()). */
+  /** Each building's middle (m from the cell's middle, x then y), for cellsUnder(). */
   centers: Float32Array;
   /** Each building's lowest corners, FOOT_POINTS of them (m from the cell's middle, x then y; the same point again
    *  where there are fewer): its foot is put on the ground where that is lowest under them (footGround()). Where its
@@ -357,6 +365,8 @@ export interface BuildingPart {
   lowest: Float32Array;
   /** Each building's height (m from its foot to its top). */
   heights: Float32Array;
+  /** Each building's key (buildingKey()), to find the stations' buildings (data/station-buildings.json). */
+  keys: Float64Array;
 }
 /** What the map draws of a cell. */
 export interface BuildingTile { parts: BuildingPart[]; buildings: number; triangles: number; top: number }
@@ -364,6 +374,13 @@ export interface BuildingTile { parts: BuildingPart[]; buildings: number; triang
 /** A building of a cell: its corners, its lowest and highest, and the sum of its corners' x and y (their mean is about
  *  its middle). */
 interface Building { ids: number[]; minH: number; maxH: number; x: number; y: number }
+
+/** A building's key: the first 48 bits of its swisstopo id (`gml:id`, "ID_213EE396-847F-…", some "ID_{213EE396-…}"),
+ *  0 for one without (48 bits, so that by chance no other building in the country shares a station building's key). */
+export function buildingKey(gmlId: unknown): number {
+  const m = typeof gmlId === 'string' ? /^(?:ID_)?\{?([0-9A-Fa-f]{8})-([0-9A-Fa-f]{4})/.exec(gmlId) : null;
+  return m ? parseInt(m[1] + m[2], 16) : 0;
+}
 
 /** The buildings of a cell, from its b3dm and its meshes decoded (`decoded`, in the order of dracoPrimitives()),
  *  in the cell's own frame round `origin` (Cell.center). */
@@ -416,13 +433,14 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
   }
   const parts: BuildingPart[] = [];
   let triangles = 0, top = 0;
-  let pos: number[] = [], idx: number[] = [], centers: number[] = [], lowest: number[] = [], heights: number[] = [];
+  let pos: number[] = [], idx: number[] = [], centers: number[] = [], lowest: number[] = [], heights: number[] = [], keys: number[] = [];
   let weld = new Map<number, number>();
   const flush = () => {
     if (idx.length) {
-      parts.push({ positions: new Int16Array(pos), indices: new Uint16Array(idx), centers: new Float32Array(centers), lowest: new Float32Array(lowest), heights: new Float32Array(heights) });
+      parts.push({ positions: new Int16Array(pos), indices: new Uint16Array(idx), centers: new Float32Array(centers),
+        lowest: new Float32Array(lowest), heights: new Float32Array(heights), keys: new Float64Array(keys) });
     }
-    pos = []; idx = []; centers = []; lowest = []; heights = []; weld = new Map();
+    pos = []; idx = []; centers = []; lowest = []; heights = []; keys = []; weld = new Map();
   };
   const q = (v: number) => Math.max(-32767, Math.min(32767, Math.round(v * 10)));
   for (const id of order) {
@@ -436,14 +454,17 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
       y0 = Math.min(y0, xyz[i * 3 + 1]); y1 = Math.max(y1, xyz[i * 3 + 1]);
       h = Math.max(h, xyz[i * 3 + 2] - foot);
     }
+    // (nor do those standing clear of their ground, feet(): on pillars, over the tracks)
+    const feetOf = NOT_ON_GROUND.has(tile.batch.OBJEKTART?.[id] as string) || foot < b.minH - 0.01 ? null : wallFeet(list, xyz, foot, q);
     centers.push((x0 + x1) / 2, (y0 + y1) / 2);
     lowest.push(...footPoints(xyz, b));
     heights.push(h);
+    keys.push(buildingKey(tile.batch['gml:id']?.[id]));
     top = Math.max(top, h);
     // the corners welded (the data gives each face its own, for its normals: the layer finds a face's own way)
     const corner = (i: number) => {
       const x = q(xyz[i * 3]), y = q(xyz[i * 3 + 1]), z = q(xyz[i * 3 + 2] - foot);
-      const w = index + (z <= FOOT_ABOVE * 10 ? FOOT : 0);
+      const w = index + (z <= FOOT_ABOVE * 10 || feetOf?.has(cornerKey(x, y, z)) ? FOOT : 0);
       // (a key of 53 bits: x and y within ±409.6 m, z 16 bits, w 11 bits; anything further is not welded)
       const ok = Math.abs(x) < 4096 && Math.abs(y) < 4096;
       const key = ok ? (((x + 4096) * 8192 + (y + 4096)) * 65536 + (z + 32768)) * 2048 + w : -1 - i;
@@ -470,6 +491,82 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
   }
   flush();
   return { parts, buildings: order.length, triangles, top };
+}
+
+/** A corner's place (dm, as stored) as one number, -1 beyond ±409.6 m. */
+const cornerKey = (x: number, y: number, z: number) =>
+  Math.abs(x) < 4096 && Math.abs(y) < 4096 ? ((x + 4096) * 8192 + (y + 4096)) * 65536 + (z + 32768) : -1;
+/**
+ * The feet of a building's walls above its own foot (cornerKey()s): the lowest corners of the building where they
+ * stand, with at least WALL_OVER of wall over them, met by no face but walls and floors. On a slope its uphill walls
+ * are sunk into the land anyway; but a building on a terrace the terrain does not have (swissALTI3D is the bare
+ * ground: the ETH's west wings stand on the Polyterrasse, 12–19 m over the street) stood on air, the low land showing
+ * under it. A floor is a face whose corners are all such feet (the data has one only under such a part: none on the
+ * ground) with the building over it (a line up from it meets its roof; how many of its faces it goes through says
+ * nothing: the data has roofs of two faces 20 cm apart, and faces twice over). A roof is not one: a step of the roofs
+ * has walls under its outer corners, eaves have no wall over them, and a roof within taller parts (a court roofed over
+ * low down) has the sky over it.
+ */
+function wallFeet(list: number[], xyz: Float64Array, foot: number, q: (v: number) => number): Set<number> {
+  const low = new Map<number, number>(), high = new Map<number, number>(), flat: { corners: number[]; t: number }[] = [];
+  // the faces a line straight up can go through
+  const across: number[] = [];
+  for (let t = 0; t < list.length; t += 3) {
+    const a = list[t] * 3, b = list[t + 1] * 3, c = list[t + 2] * 3;
+    const ux = xyz[b] - xyz[a], uy = xyz[b + 1] - xyz[a + 1], uz = xyz[b + 2] - xyz[a + 2];
+    const vx = xyz[c] - xyz[a], vy = xyz[c + 1] - xyz[a + 1], vz = xyz[c + 2] - xyz[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz);
+    if (l < 1e-9) continue;
+    const corners: number[] = [];
+    for (const i of [a, b, c]) {
+      const x = q(xyz[i]), y = q(xyz[i + 1]), z = q(xyz[i + 2] - foot), at = cornerKey(x, y, 0);
+      if (at < 0) continue;
+      corners.push(at + z);
+      low.set(at, Math.min(low.get(at) ?? Infinity, z));
+      high.set(at, Math.max(high.get(at) ?? -Infinity, z));
+    }
+    if (Math.abs(nz) / l >= UPRIGHT) flat.push({ corners, t });
+    if (Math.abs(nz) / l > 0.01) across.push(t);
+  }
+  // their boxes across (x0, x1, y0, y1), made when a floor is first looked for (few buildings have one)
+  let box: Float64Array | null = null;
+  // whether a line straight up from a point inside face t (off its middle: not along an edge) meets any of them
+  const covered = (t: number) => {
+    const [a, b, c] = [list[t] * 3, list[t + 1] * 3, list[t + 2] * 3];
+    const w = [0.3141, 0.3359, 0.35], px = w[0] * xyz[a] + w[1] * xyz[b] + w[2] * xyz[c];
+    const py = w[0] * xyz[a + 1] + w[1] * xyz[b + 1] + w[2] * xyz[c + 1], pz = w[0] * xyz[a + 2] + w[1] * xyz[b + 2] + w[2] * xyz[c + 2];
+    if (!box) {
+      box = new Float64Array(across.length * 4);
+      across.forEach((u, m) => {
+        const [i, j, k] = [list[u] * 3, list[u + 1] * 3, list[u + 2] * 3];
+        box!.set([Math.min(xyz[i], xyz[j], xyz[k]), Math.max(xyz[i], xyz[j], xyz[k]), Math.min(xyz[i + 1], xyz[j + 1], xyz[k + 1]), Math.max(xyz[i + 1], xyz[j + 1], xyz[k + 1])], m * 4);
+      });
+    }
+    for (let m = 0; m < across.length; m++) {
+      if (px < box[m * 4] || px > box[m * 4 + 1] || py < box[m * 4 + 2] || py > box[m * 4 + 3]) continue;
+      const u = across[m], [i, j, k] = [list[u] * 3, list[u + 1] * 3, list[u + 2] * 3];
+      const d = (xyz[j + 1] - xyz[k + 1]) * (xyz[i] - xyz[k]) + (xyz[k] - xyz[j]) * (xyz[i + 1] - xyz[k + 1]);
+      if (Math.abs(d) < 1e-12) continue;
+      const l1 = ((xyz[j + 1] - xyz[k + 1]) * (px - xyz[k]) + (xyz[k] - xyz[j]) * (py - xyz[k + 1])) / d;
+      const l2 = ((xyz[k + 1] - xyz[i + 1]) * (px - xyz[k]) + (xyz[i] - xyz[k]) * (py - xyz[k + 1])) / d, l3 = 1 - l1 - l2;
+      if (l1 < 0 || l2 < 0 || l3 < 0) continue;
+      if (l1 * xyz[i + 2] + l2 * xyz[j + 2] + l3 * xyz[k + 2] > pz + 0.05) return true;
+    }
+    return false;
+  };
+  // (a corner's key less its z is its place: cornerKey(x, y, 0); z is −32768…32767 dm round it)
+  const place = (k: number) => k - (((k % 65536) + 65536) % 65536) + 32768;
+  const isFoot = (k: number) => {
+    const at = place(k), z = k - at;
+    return low.get(at) === z && high.get(at)! - z >= WALL_OVER * 10;
+  };
+  const out = new Set<number>(), roofed = new Set<number>();
+  for (const { corners, t } of flat) {
+    if (corners.length === 3 && corners.every(isFoot) && covered(t)) continue; // (a floor)
+    for (const k of corners) roofed.add(k);
+  }
+  for (const [at, z] of low) if (isFoot(at + z) && !roofed.has(at + z)) out.add(at + z);
+  return out;
 }
 
 /** A building's lowest corners (those within FOOT_ABOVE of its lowest) furthest out each of the WAYS: FOOT_POINTS

@@ -70,4 +70,4 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `clock` (session) | `clock.ts` | The simulated clock, for the tab |
 | `reloaded-for <file>` (session) | `inline/updated.ts` | The page reloaded once because that file was gone |
 
-The ghost mesh cache of the tilted map is in IndexedDB, not here.
+The empty cells of the tilted map's buildings in 3D are in IndexedDB (`santiago-buildings`), not here.
