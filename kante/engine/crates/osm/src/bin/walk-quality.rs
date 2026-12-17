@@ -4,7 +4,7 @@
 //! `walk-quality <data dir> [--bbox south,west,north,east] [--out DIR]`
 
 use anyhow::{bail, Context, Result};
-use kante_core::geo::{BBox, LatLon};
+use kante_core::geo::{polyline, BBox, CellGrid, LatLon};
 use kante_core::walk::*;
 use kante_core::{io, Dsu};
 use rayon::prelude::*;
@@ -20,20 +20,11 @@ const COVER_ANGLE_COS: f32 = 0.866_025_4;
 const MIN_UNDRAWN_M: f64 = 50.0;
 const MIN_CROSSING_GAP_M: f64 = 300.0;
 const OFF_GROUND: u16 = EF_TUNNEL | EF_BRIDGE | EF_INDOOR;
-const CELL_M: f32 = 30.0;
+const CELL_M: f64 = 30.0;
 
 #[derive(Clone, Debug)]
-pub struct Item {
-    pub pts: Vec<LatLon>,
-    pub len_m: f64,
-    pub name: String,
-    pub way: i64,
-    pub extra: Vec<(&'static str, f64)>,
-}
-
-impl Item {
-    fn mid(&self) -> LatLon { self.pts[self.pts.len() / 2] }
-}
+pub struct Item { pub pts: Vec<LatLon>, pub len_m: f64, pub name: String, pub way: i64, pub extra: Vec<(&'static str, f64)> }
+impl Item { fn mid(&self) -> LatLon { self.pts[self.pts.len() / 2] } }
 
 #[derive(Default, Debug)]
 pub struct Report {
@@ -49,8 +40,7 @@ fn json_str(s: &str) -> String {
     let mut o = String::from("\"");
     for c in s.chars() {
         match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
+            '"' => o.push_str("\\\""), '\\' => o.push_str("\\\\"),
             c if (c as u32) < 0x20 => { let _ = write!(o, "\\u{:04x}", c as u32); }
             c => o.push(c),
         }
@@ -65,11 +55,8 @@ fn geojson(items: &[Item]) -> String {
     let mut o = String::from("{\"type\":\"FeatureCollection\",\"features\":[\n");
     for (i, it) in items.iter().enumerate() {
         if i > 0 { o.push_str(",\n"); }
-        let geom = if it.pts.len() == 1 {
-            format!("{{\"type\":\"Point\",\"coordinates\":{}}}", coord(&it.pts[0]))
-        } else {
-            format!("{{\"type\":\"LineString\",\"coordinates\":[{}]}}", it.pts.iter().map(coord).collect::<Vec<_>>().join(","))
-        };
+        let geom = if it.pts.len() == 1 { format!("{{\"type\":\"Point\",\"coordinates\":{}}}", coord(&it.pts[0])) }
+            else { format!("{{\"type\":\"LineString\",\"coordinates\":[{}]}}", it.pts.iter().map(coord).collect::<Vec<_>>().join(",")) };
         let mut props = format!("\"way\":{},\"name\":{},\"length_m\":{:.1}", it.way, json_str(&it.name), it.len_m);
         for (k, v) in &it.extra { let _ = write!(props, ",\"{k}\":{v:.1}"); }
         let _ = write!(o, "{{\"type\":\"Feature\",\"properties\":{{{props}}},\"geometry\":{geom}}}");
@@ -80,29 +67,23 @@ fn geojson(items: &[Item]) -> String {
 
 fn total(items: &[Item]) -> f64 { items.iter().map(|i| i.len_m).sum() }
 fn in_bbox(bb: &Option<BBox>, p: LatLon) -> bool { bb.as_ref().is_none_or(|b| b.contains(&p)) }
-fn is_carriageway(k: EdgeKind) -> bool { matches!(k, EdgeKind::Road | EdgeKind::RoadBusy) }
-
+fn is_road(k: EdgeKind) -> bool { matches!(k, EdgeKind::Road | EdgeKind::RoadBusy) }
 fn edge_mid(g: &WalkGraph, e: u32) -> LatLon {
     let geo = g.edge_geom(e);
     if geo.is_empty() { g.nodes[g.edges[e as usize].a as usize] } else { geo[geo.len() / 2] }
 }
-
-struct Chain {
-    nodes: Vec<u32>,
-    edges: Vec<u32>,
-    poly: Vec<LatLon>,
-    node_pt: Vec<usize>,
-    seg_edge: Vec<u32>,
+fn mk_item(g: &WalkGraph, e: u32, pts: Vec<LatLon>, len_m: f64, extra: Vec<(&'static str, f64)>) -> Item {
+    Item { pts, len_m, name: g.edge_name(e).into(), way: g.osm_way(e), extra }
 }
+
+struct Chain { nodes: Vec<u32>, edges: Vec<u32>, poly: Vec<LatLon>, node_pt: Vec<usize>, seg_edge: Vec<u32> }
 
 fn build_chains(g: &WalkGraph, in_set: &[bool], allow: &(dyn Fn(u32, u32, u32) -> bool + Sync)) -> Vec<Chain> {
     let cont = |n: u32, e: u32| -> Option<u32> {
         let (mut cnt, mut other) = (0, None);
-        for &x in g.incident(n) {
-            if in_set[x as usize] {
-                cnt += 1;
-                if x != e { other = Some(x); }
-            }
+        for &x in g.incident(n).iter().filter(|&&x| in_set[x as usize]) {
+            cnt += 1;
+            if x != e { other = Some(x); }
         }
         other.filter(|&o| cnt == 2 && allow(n, e, o))
     };
@@ -111,8 +92,8 @@ fn build_chains(g: &WalkGraph, in_set: &[bool], allow: &(dyn Fn(u32, u32, u32) -
         if !in_set[s as usize] || seen[s as usize] { continue; }
         seen[s as usize] = true;
         let se = g.edges[s as usize];
-        let mut walk_dir = |start_node: u32| {
-            let (mut ns, mut es, mut cur, mut node) = (vec![start_node], Vec::new(), s, start_node);
+        let mut walk_dir = |start: u32| {
+            let (mut ns, mut es, mut cur, mut node) = (vec![start], Vec::new(), s, start);
             while let Some(o) = cont(node, cur) {
                 if seen[o as usize] { break; }
                 seen[o as usize] = true;
@@ -123,8 +104,7 @@ fn build_chains(g: &WalkGraph, in_set: &[bool], allow: &(dyn Fn(u32, u32, u32) -
             }
             (ns, es)
         };
-        let (fnodes, fedges) = walk_dir(se.b);
-        let (mut bnodes, mut bedges) = walk_dir(se.a);
+        let ((fnodes, fedges), (mut bnodes, mut bedges)) = (walk_dir(se.b), walk_dir(se.a));
         bnodes.reverse();
         bedges.reverse();
         bnodes.extend(fnodes);
@@ -132,24 +112,20 @@ fn build_chains(g: &WalkGraph, in_set: &[bool], allow: &(dyn Fn(u32, u32, u32) -
         bedges.extend(fedges);
         raw.push((bnodes, bedges));
     }
-    raw.into_par_iter()
-        .map(|(nodes, edges)| {
-            let (mut poly, mut node_pt, mut seg_edge) = (vec![g.nodes[nodes[0] as usize]], vec![0usize], Vec::new());
-            for (i, &e) in edges.iter().enumerate() {
-                let geo = g.edge_geom(e);
-                let pts: Vec<LatLon> = if geo.len() < 2 {
-                    vec![g.nodes[nodes[i] as usize], g.nodes[nodes[i + 1] as usize]]
-                } else if g.edges[e as usize].a == nodes[i] {
-                    geo.to_vec()
-                } else {
-                    geo.iter().rev().copied().collect()
-                };
-                for &p in &pts[1..] { poly.push(p); seg_edge.push(e); }
-                node_pt.push(poly.len() - 1);
+    raw.into_par_iter().map(|(nodes, edges)| {
+        let (mut poly, mut node_pt, mut seg_edge) = (vec![g.nodes[nodes[0] as usize]], vec![0usize], Vec::new());
+        for (i, &e) in edges.iter().enumerate() {
+            let geo = g.edge_geom(e);
+            let pts: Vec<LatLon> = if geo.len() < 2 { vec![g.nodes[nodes[i] as usize], g.nodes[nodes[i + 1] as usize]] }
+                else if g.edges[e as usize].a == nodes[i] { geo.to_vec() } else { geo.iter().rev().copied().collect() };
+            for &p in &pts[1..] {
+                poly.push(p);
+                seg_edge.push(e);
             }
-            Chain { nodes, edges, poly, node_pt, seg_edge }
-        })
-        .collect()
+            node_pt.push(poly.len() - 1);
+        }
+        Chain { nodes, edges, poly, node_pt, seg_edge }
+    }).collect()
 }
 
 fn same_road_chain(g: &WalkGraph, n: u32, e1: u32, e2: u32) -> bool {
@@ -167,11 +143,10 @@ fn class1(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
         if loose == 0 || len < MIN_RUN_M { continue; }
         let best = *c.edges.iter().max_by_key(|&&e| g.edge_len_dm(e)).unwrap();
         if !in_bbox(bb, edge_mid(g, best)) { continue; }
-        let item = Item { pts: c.poly, len_m: len, name: g.edge_name(best).into(), way: g.osm_way(best), extra: vec![("edges", c.edges.len() as f64)] };
+        let item = mk_item(g, best, c.poly, len, vec![("edges", c.edges.len() as f64)]);
         if loose == 2 { rep.loose_both.push(item); } else { rep.loose_one.push(item); }
     }
-    let n = g.nodes.len();
-    let mut dsu = Dsu::new(n);
+    let (n, mut dsu) = (g.nodes.len(), Dsu::new(g.nodes.len()));
     for e in &g.edges { dsu.union(e.a, e.b); }
     let (mut len, mut sw, mut best) = (vec![0f64; n], vec![0u32; n], vec![u32::MAX; n]);
     for (i, e) in g.edges.iter().enumerate() {
@@ -183,73 +158,40 @@ fn class1(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
         }
     }
     for r in 0..n {
-        if sw[r] > 0 && len[r] < SMALL_COMPONENT_M {
-            let (e, p) = (best[r], edge_mid(g, best[r]));
-            if in_bbox(bb, p) {
-                rep.small_components.push(Item { pts: vec![p], len_m: len[r], name: g.edge_name(e).into(), way: g.osm_way(e), extra: vec![("sidewalk_edges", sw[r] as f64)] });
-            }
+        if sw[r] > 0 && len[r] < SMALL_COMPONENT_M && in_bbox(bb, edge_mid(g, best[r])) {
+            rep.small_components.push(mk_item(g, best[r], vec![edge_mid(g, best[r])], len[r], vec![("sidewalk_edges", sw[r] as f64)]));
         }
     }
 }
 
-struct Seg { x1: f32, y1: f32, x2: f32, y2: f32 }
-
-fn cell_key(x: f32, y: f32) -> u64 {
-    ((((x / CELL_M).floor() as i64 + (1 << 20)) as u64) << 32) | ((y / CELL_M).floor() as i64 + (1 << 20)) as u64
-}
-
-struct Index { segs: Vec<Seg>, cells: Vec<(u64, u32)> }
+struct Index { segs: Vec<[f32; 4]>, grid: CellGrid<u32> }
 
 impl Index {
     fn build(g: &WalkGraph, keep: impl Fn(u32) -> bool + Sync) -> Index {
-        let ids: Vec<u32> = (0..g.edges.len() as u32).into_par_iter().filter(|&e| keep(e)).collect();
-        let segs: Vec<Seg> = ids
-            .par_iter()
-            .flat_map_iter(|&e| {
-                let geo = g.edge_geom(e);
-                (1..geo.len()).filter_map(move |k| {
-                    let (a, b) = (geo[k - 1].xy(), geo[k].xy());
-                    (a != b).then_some(Seg { x1: a.0, y1: a.1, x2: b.0, y2: b.1 })
-                })
+        let segs: Vec<[f32; 4]> = (0..g.edges.len() as u32).into_par_iter().filter(|&e| keep(e)).flat_map_iter(|e| {
+            let geo = g.edge_geom(e);
+            (1..geo.len()).filter_map(move |k| {
+                let (a, b) = (geo[k - 1].xy(), geo[k].xy());
+                (a != b).then_some([a.0, a.1, b.0, b.1])
             })
-            .collect();
-        let mut cells: Vec<(u64, u32)> = segs
-            .par_iter()
-            .enumerate()
-            .flat_map_iter(|(i, s)| {
-                let n = (((s.x2 - s.x1).hypot(s.y2 - s.y1)) / 8.0).ceil().max(1.0) as usize;
-                let mut v: Vec<(u64, u32)> = Vec::with_capacity(n + 1);
-                for k in 0..=n {
-                    let t = k as f32 / n as f32;
-                    let key = cell_key(s.x1 + (s.x2 - s.x1) * t, s.y1 + (s.y2 - s.y1) * t);
-                    if v.last().map(|l| l.0) != Some(key) { v.push((key, i as u32)); }
-                }
-                v
-            })
-            .collect();
-        cells.par_sort_unstable();
-        cells.dedup();
-        Index { segs, cells }
-    }
-
-    fn covered(&self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
-        let (cx, cy) = ((x / CELL_M).floor() as i64, (y / CELL_M).floor() as i64);
-        for ix in cx - 1..=cx + 1 {
-            for iy in cy - 1..=cy + 1 {
-                let key = (((ix + (1 << 20)) as u64) << 32) | (iy + (1 << 20)) as u64;
-                let lo = self.cells.partition_point(|c| c.0 < key);
-                for c in self.cells[lo..].iter().take_while(|c| c.0 == key) {
-                    let s = &self.segs[c.1 as usize];
-                    let (vx, vy) = (s.x2 - s.x1, s.y2 - s.y1);
-                    let l2 = vx * vx + vy * vy;
-                    if ((vx * dx + vy * dy) / l2.sqrt()).abs() < COVER_ANGLE_COS { continue; }
-                    let t = (((x - s.x1) * vx + (y - s.y1) * vy) / l2).clamp(0.0, 1.0);
-                    let (px, py) = (s.x1 + vx * t - x, s.y1 + vy * t - y);
-                    if px * px + py * py <= COVER_M * COVER_M { return true; }
-                }
-            }
+        }).collect();
+        let mut grid = CellGrid::new(CELL_M);
+        for (i, s) in segs.iter().enumerate() {
+            grid.insert_box(s[0].min(s[2]) as f64, s[1].min(s[3]) as f64, s[0].max(s[2]) as f64, s[1].max(s[3]) as f64, i as u32);
         }
-        false
+        Index { segs, grid }
+    }
+    fn covered(&self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+        let (cx, cy) = self.grid.cell_of(x as f64, y as f64);
+        (-1..=1).any(|ix| (-1..=1).any(|iy| self.grid.cell((cx + ix, cy + iy)).iter().any(|&idx| {
+            let s = self.segs[idx as usize];
+            let (vx, vy) = (s[2] - s[0], s[3] - s[1]);
+            let l2 = vx * vx + vy * vy;
+            if ((vx * dx + vy * dy) / l2.sqrt()).abs() < COVER_ANGLE_COS { return false; }
+            let t = (((x - s[0]) * vx + (y - s[1]) * vy) / l2).clamp(0.0, 1.0);
+            let (px, py) = (s[0] + vx * t - x, s[1] + vy * t - y);
+            px * px + py * py <= COVER_M * COVER_M
+        })))
     }
 }
 
@@ -273,84 +215,74 @@ fn sample_poly(poly: &[LatLon]) -> Vec<(f32, f32, f32, f32, usize)> {
 fn class2(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
     let a = &g.attrs;
     for (i, e) in g.edges.iter().enumerate() {
-        if is_carriageway(e.kind) && e.flags & EF_HAS_SIDEWALK != 0 && in_bbox(bb, edge_mid(g, i as u32)) {
+        if is_road(e.kind) && e.flags & EF_HAS_SIDEWALK != 0 && in_bbox(bb, edge_mid(g, i as u32)) {
             let r = a.road(i as u32).min(6) as usize;
-            rep.tagged_sidewalk[r].0 += 1;
-            rep.tagged_sidewalk[r].1 += g.edge_len_m(i as u32) as f64;
+            (rep.tagged_sidewalk[r].0, rep.tagged_sidewalk[r].1) = (rep.tagged_sidewalk[r].0 + 1, rep.tagged_sidewalk[r].1 + g.edge_len_m(i as u32) as f64);
         }
     }
     let in_set: Vec<bool> = g.edges.iter().enumerate().map(|(i, e)| {
         let at = a.edge(i as u32);
-        is_carriageway(e.kind) && e.a != e.b && at & EA_SIDEWALK_SEPARATE != 0 && at & EA_CAR_ONLY == 0 && e.flags & OFF_GROUND == 0 && in_bbox(bb, edge_mid(g, i as u32))
+        is_road(e.kind) && e.a != e.b && at & EA_SIDEWALK_SEPARATE != 0 && at & EA_CAR_ONLY == 0 && e.flags & OFF_GROUND == 0 && in_bbox(bb, edge_mid(g, i as u32))
     }).collect();
     if !in_set.iter().any(|&b| b) { return; }
     let wide = bb.map(|b| BBox { min: LatLon { lat: b.min.lat - 3000, lon: b.min.lon - 3000 }, max: LatLon { lat: b.max.lat + 3000, lon: b.max.lon + 3000 } });
     let idx = Index::build(g, |e| {
         let ed = &g.edges[e as usize];
-        matches!(ed.kind, EdgeKind::Sidewalk | EdgeKind::Footway | EdgeKind::Path | EdgeKind::Pedestrian) && ed.flags & (OFF_GROUND | EF_AREA) == 0 && in_bbox(&wide, edge_mid(g, e))
+        matches!(ed.kind, EdgeKind::Sidewalk | EdgeKind::Footway | EdgeKind::Path | EdgeKind::Pedestrian)
+            && ed.flags & (OFF_GROUND | EF_AREA) == 0 && in_bbox(&wide, edge_mid(g, e))
     });
-    rep.not_drawn = build_chains(g, &in_set, &|n, e1, e2| same_road_chain(g, n, e1, e2))
-        .par_iter()
-        .flat_map_iter(|c| {
-            let samples = sample_poly(&c.poly);
-            let covered: Vec<bool> = samples.iter().map(|s| idx.covered(s.0, s.1, s.2, s.3)).collect();
-            let (mut out, mut i) = (Vec::new(), 0);
-            while i < samples.len() {
-                if covered[i] { i += 1; continue; }
-                let j = (i..samples.len()).find(|&j| covered[j]).unwrap_or(samples.len());
-                let len = (j - i) as f64 * SAMPLE_M as f64;
-                if len > MIN_UNDRAWN_M {
-                    let mid = c.seg_edge[samples[(i + j) / 2].4];
-                    let mut pts: Vec<LatLon> = samples[i..j].iter().map(|s| LatLon::from_xy(s.0, s.1)).collect();
-                    if pts.len() < 2 { pts.push(pts[0]); }
-                    out.push(Item {
-                        pts, len_m: len, name: g.edge_name(mid).into(), way: g.osm_way(mid),
-                        extra: vec![("road", g.attrs.road(mid) as f64), ("has_sidewalk_tag", (g.edges[mid as usize].flags & EF_HAS_SIDEWALK != 0) as u8 as f64)],
-                    });
-                }
-                i = j;
+    rep.not_drawn = build_chains(g, &in_set, &|n, e1, e2| same_road_chain(g, n, e1, e2)).par_iter().flat_map_iter(|c| {
+        let samples = sample_poly(&c.poly);
+        let covered: Vec<bool> = samples.iter().map(|s| idx.covered(s.0, s.1, s.2, s.3)).collect();
+        let (mut out, mut i) = (Vec::new(), 0);
+        while i < samples.len() {
+            if covered[i] {
+                i += 1;
+                continue;
             }
-            out
-        })
-        .collect();
+            let j = (i..samples.len()).find(|&j| covered[j]).unwrap_or(samples.len());
+            let len = (j - i) as f64 * SAMPLE_M as f64;
+            if len > MIN_UNDRAWN_M {
+                let mid = c.seg_edge[samples[(i + j) / 2].4];
+                let mut pts: Vec<LatLon> = samples[i..j].iter().map(|s| LatLon::from_xy(s.0, s.1)).collect();
+                if pts.len() < 2 { pts.push(pts[0]); }
+                let has_sw = (g.edges[mid as usize].flags & EF_HAS_SIDEWALK != 0) as u8 as f64;
+                out.push(mk_item(g, mid, pts, len, vec![("road", g.attrs.road(mid) as f64), ("has_sidewalk_tag", has_sw)]));
+            }
+            i = j;
+        }
+        out
+    }).collect();
 }
 
 fn is_crossing_place(g: &WalkGraph, n: u32) -> bool {
-    g.attrs.node(n) & NA_CROSSING_NO == 0
-        && (g.node_flags[n as usize] & (NF_CROSSING | NF_CROSSING_SIGNALS) != 0
-            || g.incident(n).iter().any(|&x| {
-                let e = &g.edges[x as usize];
-                e.kind == EdgeKind::Crossing || (matches!(e.kind, EdgeKind::Footway | EdgeKind::Sidewalk | EdgeKind::Path | EdgeKind::Pedestrian) && e.flags & OFF_GROUND == 0)
-            }))
+    g.attrs.node(n) & NA_CROSSING_NO == 0 && (g.node_flags[n as usize] & (NF_CROSSING | NF_CROSSING_SIGNALS) != 0 || g.incident(n).iter().any(|&x| {
+        let e = &g.edges[x as usize];
+        e.kind == EdgeKind::Crossing || (matches!(e.kind, EdgeKind::Footway | EdgeKind::Sidewalk | EdgeKind::Path | EdgeKind::Pedestrian) && e.flags & OFF_GROUND == 0)
+    }))
 }
 
 fn class3(g: &WalkGraph, bb: &Option<BBox>, rep: &mut Report) {
     let in_set: Vec<bool> = g.edges.iter().enumerate().map(|(i, e)| {
-        is_carriageway(e.kind) && e.a != e.b && g.attrs.road(i as u32) >= RC_TERTIARY && e.flags & OFF_GROUND == 0 && in_bbox(bb, edge_mid(g, i as u32))
+        is_road(e.kind) && e.a != e.b && g.attrs.road(i as u32) >= RC_TERTIARY && e.flags & OFF_GROUND == 0 && in_bbox(bb, edge_mid(g, i as u32))
     }).collect();
-    rep.no_crossing = build_chains(g, &in_set, &|n, e1, e2| same_road_chain(g, n, e1, e2))
-        .par_iter()
-        .flat_map_iter(|c| {
-            let mut cum = vec![0.0f64; c.poly.len()];
-            for k in 1..c.poly.len() { cum[k] = cum[k - 1] + c.poly[k - 1].dist_m(&c.poly[k]) as f64; }
-            let last = c.nodes.len() - 1;
-            let places: Vec<usize> = (0..=last).filter(|&i| i == 0 || i == last || is_crossing_place(g, c.nodes[i])).collect();
-            places.windows(2).filter_map(|w| {
-                let (i, j) = (w[0], w[1]);
-                let gap = cum[c.node_pt[j]] - cum[c.node_pt[i]];
-                if gap <= MIN_CROSSING_GAP_M { return None; }
-                let es = &c.edges[i..j];
-                let total: f64 = es.iter().map(|&e| g.edge_len_m(e) as f64).sum();
-                let with: f64 = es.iter().filter(|&&e| g.edges[e as usize].flags & EF_HAS_SIDEWALK != 0 || g.attrs.edge(e) & EA_SIDEWALK_SEPARATE != 0).map(|&e| g.edge_len_m(e) as f64).sum();
-                if with * 2.0 < total { return None; }
-                let mid = es[es.len() / 2];
-                Some(Item {
-                    pts: c.poly[c.node_pt[i]..=c.node_pt[j]].to_vec(), len_m: gap, name: g.edge_name(mid).into(), way: g.osm_way(mid),
-                    extra: vec![("road", g.attrs.road(mid) as f64), ("sidewalk_share", with / total.max(0.1))],
-                })
-            }).collect::<Vec<_>>()
-        })
-        .collect();
+    rep.no_crossing = build_chains(g, &in_set, &|n, e1, e2| same_road_chain(g, n, e1, e2)).par_iter().flat_map_iter(|c| {
+        let (cum, last) = (polyline::cum_m(&c.poly), c.nodes.len() - 1);
+        let places: Vec<usize> = (0..=last).filter(|&i| i == 0 || i == last || is_crossing_place(g, c.nodes[i])).collect();
+        places.windows(2).filter_map(|w| {
+            let (i, j) = (w[0], w[1]);
+            let gap = (cum[c.node_pt[j]] - cum[c.node_pt[i]]) as f64;
+            if gap <= MIN_CROSSING_GAP_M { return None; }
+            let es = &c.edges[i..j];
+            let total: f64 = es.iter().map(|&e| g.edge_len_m(e) as f64).sum();
+            let with: f64 = es.iter()
+                .filter(|&&e| g.edges[e as usize].flags & EF_HAS_SIDEWALK != 0 || g.attrs.edge(e) & EA_SIDEWALK_SEPARATE != 0)
+                .map(|&e| g.edge_len_m(e) as f64).sum();
+            if with * 2.0 < total { return None; }
+            let mid = es[es.len() / 2];
+            Some(mk_item(g, mid, c.poly[c.node_pt[i]..=c.node_pt[j]].to_vec(), gap, vec![("road", g.attrs.road(mid) as f64), ("sidewalk_share", with / total.max(0.1))]))
+        }).collect::<Vec<_>>()
+    }).collect();
 }
 
 pub fn analyse(g: &WalkGraph, bb: &Option<BBox>) -> Report {
@@ -370,19 +302,19 @@ fn find(dir: &Path, name: &str) -> PathBuf {
 }
 
 fn main() -> Result<()> {
-    let t0 = Instant::now();
-    let (mut dir, mut bbox, mut out) = (None::<PathBuf>, None::<BBox>, None::<PathBuf>);
-    let mut args = std::env::args().skip(1);
+    let (t0, mut dir, mut bbox, mut out, mut args) = (Instant::now(), None::<PathBuf>, None::<BBox>, None::<PathBuf>, std::env::args().skip(1));
     while let Some(a) = args.next() {
         match a.as_str() {
             "--bbox" => {
-                let s = args.next().context("--bbox value")?;
-                let v: Vec<f64> = s.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>().context("--bbox south,west,north,east")?;
+                let v: Vec<f64> = args.next().context("--bbox value")?.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>().context("--bbox south,west,north,east")?;
                 if v.len() != 4 { bail!("--bbox needs south,west,north,east"); }
                 bbox = Some(BBox::from_deg(v[0], v[1], v[2], v[3]));
             }
             "--out" => out = Some(PathBuf::from(args.next().context("--out value")?)),
-            "-h" | "--help" => { println!("walk-quality <data dir> [--bbox south,west,north,east] [--out DIR]"); return Ok(()); }
+            "-h" | "--help" => {
+                println!("walk-quality <data dir> [--bbox south,west,north,east] [--out DIR]");
+                return Ok(());
+            }
             _ if dir.is_none() => dir = Some(PathBuf::from(a)),
             _ => bail!("unexpected argument {a}"),
         }
@@ -390,13 +322,10 @@ fn main() -> Result<()> {
     let dir = dir.context("usage: walk-quality <data dir> [--bbox south,west,north,east] [--out DIR]")?;
     let mut g: WalkGraph = io::load(&find(&dir, "walkgraph.bin"), WALKGRAPH_SCHEMA)?;
     let attrs: WalkAttrs = io::load(&find(&dir, "walkattr.bin"), WALKATTR_SCHEMA)?;
-    if attrs.graph != graph_fingerprint(&g) || !attrs.fits(&g) {
-        bail!("walkattr.bin does not belong to walkgraph.bin; rebuild the data");
-    }
+    if attrs.graph != graph_fingerprint(&g) || !attrs.fits(&g) { bail!("walkattr.bin does not belong to walkgraph.bin; rebuild the data"); }
     g.attrs = attrs;
     eprintln!("loaded {} nodes, {} edges in {:.1}s", g.nodes.len(), g.edges.len(), t0.elapsed().as_secs_f64());
-    let t1 = Instant::now();
-    let rep = analyse(&g, &bbox);
+    let (t1, rep) = (Instant::now(), analyse(&g, &bbox));
     let secs = t1.elapsed().as_secs_f64();
 
     let classes: [(&str, &str, &Vec<Item>); 5] = [
@@ -432,7 +361,8 @@ fn main() -> Result<()> {
             std::fs::write(o.join(format!("{k}.geojson")), geojson(v))?;
             let _ = writeln!(sum, "    \"{k}\": {{\"description\": {}, \"items\": {}, \"length_m\": {:.0}}},", json_str(d), v.len(), total(v));
         }
-        let parts: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("\"{n}\": {{\"edges\": {}, \"length_m\": {:.0}}}", rep.tagged_sidewalk[i].0, rep.tagged_sidewalk[i].1)).collect();
+        let parts: Vec<String> = names.iter().enumerate()
+            .map(|(i, n)| format!("\"{n}\": {{\"edges\": {}, \"length_m\": {:.0}}}", rep.tagged_sidewalk[i].0, rep.tagged_sidewalk[i].1)).collect();
         let _ = writeln!(sum, "    \"road_tagged_sidewalk\": {{{}}}\n  }}\n}}", parts.join(", "));
         std::fs::write(o.join("summary.json"), sum)?;
         println!("wrote {}", o.display());
@@ -459,15 +389,9 @@ mod tests {
         }
         let csr = Csr::new(nodes.len(), &edges);
         WalkGraph {
-            node_flags: vec![0; nodes.len()].into(),
-            nodes: pos.into(),
-            adj_off: csr.off.into(),
-            adj: csr.adj.into(),
-            long_edge_len_dm: long_edge_len_dm.into(),
-            edge_way: (0..edges.len() as u32).map(|i| 100 + i).collect(),
-            edges: edges.into(),
-            geom: geom.into(),
-            names: ["", "Teststrasse"].into_iter().collect(),
+            node_flags: vec![0; nodes.len()].into(), nodes: pos.into(), adj_off: csr.off.into(), adj: csr.adj.into(),
+            long_edge_len_dm: long_edge_len_dm.into(), edge_way: (0..edges.len() as u32).map(|i| 100 + i).collect(),
+            edges: edges.into(), geom: geom.into(), names: ["", "Teststrasse"].into_iter().collect(),
             attrs: WalkAttrs { graph: 0, edge: es.iter().map(|e| e.5).collect(), node: vec![0; nodes.len()].into(), ..Default::default() },
             ..Default::default()
         }
@@ -477,55 +401,51 @@ mod tests {
     fn loose_and_small_sidewalk_runs() {
         let g = mk(
             &[(0., 0.), (50., 0.), (100., 0.), (150., 0.), (0., 100.), (50., 100.), (100., 100.), (150., 100.), (150., 150.), (100., 150.)],
-            &[
-                (0, 1, SW, 0, 0, 0), (1, 2, SW, 0, 0, 0), (2, 3, SW, 0, 0, 0),
-                (4, 5, SW, 0, 0, 0), (5, 6, SW, 0, 0, 0),
-                (6, 7, EdgeKind::Footway, 0, 0, 0), (7, 8, EdgeKind::Footway, 0, 0, 0),
-                (8, 9, EdgeKind::Footway, 0, 0, 0), (9, 6, EdgeKind::Footway, 0, 0, 0),
-            ],
+            &[(0, 1, SW, 0, 0, 0), (1, 2, SW, 0, 0, 0), (2, 3, SW, 0, 0, 0), (4, 5, SW, 0, 0, 0), (5, 6, SW, 0, 0, 0),
+              (6, 7, EdgeKind::Footway, 0, 0, 0), (7, 8, EdgeKind::Footway, 0, 0, 0), (8, 9, EdgeKind::Footway, 0, 0, 0), (9, 6, EdgeKind::Footway, 0, 0, 0)],
         );
         let rep = analyse(&g, &None);
-        assert_eq!((rep.loose_both.len(), rep.loose_one.len()), (1, 1));
-        assert!((rep.loose_both[0].len_m - 150.0).abs() < 1.0 && (rep.loose_one[0].len_m - 100.0).abs() < 1.0);
-
-        let g = mk(&[(0., 0.), (6., 0.), (0., 300.), (3000., 300.)], &[(0, 1, SW, 0, 0, 0), (2, 3, SW, 0, 0, 0)]);
-        let rep = analyse(&g, &None);
-        assert_eq!((rep.loose_both.len(), rep.small_components.len()), (1, 1));
-        assert!((rep.small_components[0].len_m - 6.0).abs() < 0.5);
+        assert!((rep.loose_both.len(), rep.loose_one.len()) == (1, 1)
+            && (rep.loose_both[0].len_m - 150.0).abs() < 1.0 && (rep.loose_one[0].len_m - 100.0).abs() < 1.0);
+        let rep = analyse(&mk(&[(0., 0.), (6., 0.), (0., 300.), (3000., 300.)], &[(0, 1, SW, 0, 0, 0), (2, 3, SW, 0, 0, 0)]), &None);
+        assert!((rep.loose_both.len(), rep.small_components.len()) == (1, 1) && (rep.small_components[0].len_m - 6.0).abs() < 0.5);
     }
 
     #[test]
     fn undrawn_sidewalks_and_busy_road_gaps() {
         let road_sw = |dx: f32, dy: f32, flags: u16| {
-            let mut nodes = vec![(0., 0.), (150., 0.), (300., 0.)];
-            let sep = EA_SIDEWALK_SEPARATE | RC_SECONDARY;
+            let (mut nodes, sep) = (vec![(0., 0.), (150., 0.), (300., 0.)], EA_SIDEWALK_SEPARATE | RC_SECONDARY);
             let mut es = vec![(0, 1, EdgeKind::RoadBusy, 0, 1, sep), (1, 2, EdgeKind::RoadBusy, 0, 1, sep)];
-            if dy != 0.0 { nodes.extend([(0., dy), (300., dy)]); es.push((3, 4, SW, flags, 0, 0)); }
-            if dx != 0.0 { nodes.extend([(dx, 5.), (dx, 100.)]); es.push((3, 4, EdgeKind::Footway, flags, 0, 0)); }
+            if dy != 0.0 {
+                nodes.extend([(0., dy), (300., dy)]);
+                es.push((3, 4, SW, flags, 0, 0));
+            }
+            if dx != 0.0 {
+                nodes.extend([(dx, 5.), (dx, 100.)]);
+                es.push((3, 4, EdgeKind::Footway, flags, 0, 0));
+            }
             mk(&nodes, &es)
         };
-        let rep = analyse(&road_sw(0.0, 0.0, 0), &None);
-        assert!(rep.not_drawn.len() == 1 && rep.not_drawn[0].len_m >= 290.0 && rep.not_drawn[0].name == "Teststrasse");
-        assert!(analyse(&road_sw(0.0, 8.0, 0), &None).not_drawn.is_empty());
-        assert_eq!(analyse(&road_sw(0.0, 30.0, 0), &None).not_drawn.len(), 1);
-        assert_eq!(analyse(&road_sw(150.0, 0.0, 0), &None).not_drawn.len(), 1);
-        assert_eq!(analyse(&road_sw(0.0, 8.0, EF_TUNNEL), &None).not_drawn.len(), 1);
+        let rep = analyse(&road_sw(0., 0., 0), &None);
+        assert!(rep.not_drawn.len() == 1 && rep.not_drawn[0].len_m >= 290.0 && rep.not_drawn[0].name == "Teststrasse"
+            && analyse(&road_sw(0., 8., 0), &None).not_drawn.is_empty() && analyse(&road_sw(0., 30., 0), &None).not_drawn.len() == 1
+            && analyse(&road_sw(150., 0., 0), &None).not_drawn.len() == 1 && analyse(&road_sw(0., 8., EF_TUNNEL), &None).not_drawn.len() == 1);
 
         let busy = |crossing_at: &[usize], sidewalk: bool| {
             let fl = if sidewalk { EF_HAS_SIDEWALK } else { 0 };
-            let mut g = mk(&(0..5).map(|i| (i as f32 * 200.0, 0.0)).collect::<Vec<_>>(), &(0..4).map(|i| (i, i + 1, EdgeKind::RoadBusy, fl, 1, RC_PRIMARY)).collect::<Vec<_>>());
+            let mut g = mk(
+                &(0..5).map(|i| (i as f32 * 200., 0.)).collect::<Vec<_>>(),
+                &(0..4).map(|i| (i, i + 1, EdgeKind::RoadBusy, fl, 1, RC_PRIMARY)).collect::<Vec<_>>(),
+            );
             for &i in crossing_at { g.node_flags[i] = NF_CROSSING; }
             g
         };
         let rep = analyse(&busy(&[], true), &None);
-        assert!(rep.no_crossing.len() == 1 && (rep.no_crossing[0].len_m - 800.0).abs() < 2.0);
-        assert_eq!(analyse(&busy(&[2], true), &None).no_crossing.len(), 2);
-        assert!(analyse(&busy(&[1, 2, 3], true), &None).no_crossing.is_empty());
-        assert!(analyse(&busy(&[], false), &None).no_crossing.is_empty());
         let mut g = busy(&[], true);
-        g.node_flags[2] = NF_CROSSING;
-        g.attrs.node[2] = NA_CROSSING_NO;
-        assert_eq!(analyse(&g, &None).no_crossing.len(), 1);
-        assert!(analyse(&busy(&[], true), &Some(BBox::from_deg(10.0, 10.0, 11.0, 11.0))).no_crossing.is_empty());
+        (g.node_flags[2], g.attrs.node[2]) = (NF_CROSSING, NA_CROSSING_NO);
+        assert!(rep.no_crossing.len() == 1 && (rep.no_crossing[0].len_m - 800.).abs() < 2.0
+            && analyse(&busy(&[2], true), &None).no_crossing.len() == 2 && analyse(&busy(&[1, 2, 3], true), &None).no_crossing.is_empty()
+            && analyse(&busy(&[], false), &None).no_crossing.is_empty() && analyse(&g, &None).no_crossing.len() == 1
+            && analyse(&busy(&[], true), &Some(BBox::from_deg(10., 10., 11., 11.))).no_crossing.is_empty());
     }
 }

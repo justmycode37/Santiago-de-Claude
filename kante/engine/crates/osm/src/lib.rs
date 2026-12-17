@@ -32,13 +32,10 @@ pub fn import(opts: &OsmOptions) -> Result<(WalkGraph, OsmExtract)> {
     Ok((g, x))
 }
 
-pub fn import_with_stats(opts: &OsmOptions) -> Result<(WalkGraph, OsmExtract, BuildStats)> {
-    import_full(opts, None)
-}
+pub fn import_with_stats(opts: &OsmOptions) -> Result<(WalkGraph, OsmExtract, BuildStats)> { import_full(opts, None) }
 
 pub fn import_full(opts: &OsmOptions, buildings: Option<&buildings::BuildingsRaw>) -> Result<(WalkGraph, OsmExtract, BuildStats)> {
-    let obstacles = buildings.map(build::Obstacles::new);
-    let mut stats = BuildStats::default();
+    let (obstacles, mut stats) = (buildings.map(build::Obstacles::new), BuildStats::default());
     let t = Instant::now();
     let rels = read::read_relations(&opts.pbfs)?;
     (stats.relations_read, stats.secs_relations) = (rels.n_relations, t.elapsed().as_secs_f32());
@@ -62,13 +59,13 @@ pub fn import_full(opts: &OsmOptions, buildings: Option<&buildings::BuildingsRaw
 fn rss(phase: &str) {
     if std::env::var_os("KANTE_OSM_DEBUG").is_some() {
         if let Ok(s) = std::fs::read_to_string("/proc/self/status") {
-            let get = |k: &str| s.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0) / 1024;
+            let get = |k: &str| {
+                s.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()).unwrap_or(0) / 1024
+            };
             eprintln!("after {phase}: RSS {} MB, peak {} MB", get("VmRSS:"), get("VmHWM:"));
         }
     }
 }
-
-// ---------------------------------------------------------------- PBF reader
 
 /// Three parallel passes over PBF files: relations → ways → nodes (first file wins on shared IDs).
 pub mod read {
@@ -87,43 +84,30 @@ pub mod read {
         for pbf in pbfs {
             let pbf = pbf.as_ref();
             let reader = BlobReader::from_path(pbf).with_context(|| format!("open {}", pbf.display()))?;
-            let res: Result<Vec<Option<T>>> = reader
-                .par_bridge()
-                .map(|blob| -> Result<Option<T>> {
-                    match blob.with_context(|| format!("read {}", pbf.display()))?.decode()? {
-                        BlobDecode::OsmData(block) => Ok(f(&block)),
-                        _ => Ok(None),
-                    }
-                })
-                .collect();
+            let res: Result<Vec<Option<T>>> = reader.par_bridge().map(|blob| -> Result<Option<T>> {
+                match blob.with_context(|| format!("read {}", pbf.display()))?.decode()? {
+                    BlobDecode::OsmData(block) => Ok(f(&block)),
+                    _ => Ok(None),
+                }
+            }).collect();
             out.extend(res?.into_iter().flatten());
         }
         Ok(out)
     }
 
-    pub(crate) fn mtype(t: &RelMemberType) -> u8 {
-        match t {
-            RelMemberType::Node => 0,
-            RelMemberType::Way => 1,
-            RelMemberType::Relation => 2,
+    pub(crate) fn for_each_node<'a>(block: &'a PrimitiveBlock, mut f: impl FnMut(i64, i32, i32, &mut dyn Iterator<Item = (&'a str, &'a str)>)) {
+        for g in block.groups() {
+            for n in g.dense_nodes() { f(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags()); }
+            for n in g.nodes() { f(n.id(), n.decimicro_lat(), n.decimicro_lon(), &mut n.tags()); }
         }
     }
 
-    pub struct RelRec {
-        pub id: i64,
-        pub class: WayClass,
-        pub name: String,
-        pub plat: Option<PlatInfo>,
-        pub outers: Vec<i64>,
-        pub inners: Vec<i64>,
+    pub(crate) fn mtype(t: &RelMemberType) -> u8 {
+        match t { RelMemberType::Node => 0, RelMemberType::Way => 1, RelMemberType::Relation => 2 }
     }
 
-    pub struct StopArea {
-        pub members: Vec<(u8, i64)>,
-        pub modes: u8,
-        pub uic_ref: u32,
-        pub name: String,
-    }
+    pub struct RelRec { pub id: i64, pub class: WayClass, pub name: String, pub plat: Option<PlatInfo>, pub outers: Vec<i64>, pub inners: Vec<i64> }
+    pub struct StopArea { pub members: Vec<(u8, i64)>, pub modes: u8, pub uic_ref: u32, pub name: String }
 
     #[derive(Default)]
     pub struct Relations {
@@ -136,7 +120,7 @@ pub mod read {
 
     pub fn read_relations<P: AsRef<Path>>(pbfs: &[P]) -> Result<Relations> {
         let chunks = for_each_block(pbfs, |block| {
-            let (mut areas, mut stop_areas, mut route_modes_v, mut n) = (Vec::new(), Vec::new(), Vec::new(), 0u64);
+            let (mut areas, mut stop_areas, mut rms, mut n) = (Vec::new(), Vec::new(), Vec::new(), 0u64);
             for r in block.groups().flat_map(|g| g.relations()) {
                 n += 1;
                 let t = Tags::collect(r.tags());
@@ -149,10 +133,7 @@ pub mod read {
                             if m.role().unwrap_or("") == "inner" { inners.push(m.member_id); } else { outers.push(m.member_id); }
                         }
                         if !outers.is_empty() && outers.len() + inners.len() <= 4000 {
-                            areas.push(RelRec {
-                                id: r.id(), class: c, name: t.name.to_string(),
-                                plat: (c.roles & R_PLATFORM != 0).then(|| plat_info(&t)), outers, inners,
-                            });
+                            areas.push(RelRec { id: r.id(), class: c, name: t.name.to_string(), plat: (c.roles & R_PLATFORM != 0).then(|| plat_info(&t)), outers, inners });
                         }
                     }
                     "public_transport" if t.public_transport == "stop_area" => {
@@ -164,16 +145,14 @@ pub mod read {
                         if m != 0 {
                             for mem in r.members() {
                                 let role = mem.role().unwrap_or("");
-                                if role.starts_with("platform") || role.starts_with("stop") {
-                                    route_modes_v.push(((mtype(&mem.member_type), mem.member_id), m));
-                                }
+                                if role.starts_with("platform") || role.starts_with("stop") { rms.push(((mtype(&mem.member_type), mem.member_id), m)); }
                             }
                         }
                     }
                     _ => {}
                 }
             }
-            (n > 0).then_some((areas, stop_areas, route_modes_v, n))
+            (n > 0).then_some((areas, stop_areas, rms, n))
         })?;
         let (mut out, mut stop_areas) = (Relations::default(), Vec::new());
         for (areas, sas, rms, n) in chunks {
@@ -197,15 +176,8 @@ pub mod read {
 
     #[derive(Clone, Debug)]
     pub struct WayRec {
-        pub id: i64,
-        pub class: WayClass,
-        pub name: u32,
-        pub refs_off: u32,
-        pub refs_len: u32,
-        pub plat: u32,
-        pub rel: u32,
-        pub lift: u32,
-        pub closed: bool,
+        pub id: i64, pub class: WayClass, pub name: u32, pub refs_off: u32, pub refs_len: u32,
+        pub plat: u32, pub rel: u32, pub lift: u32, pub closed: bool,
     }
 
     #[derive(Default)]
@@ -221,36 +193,32 @@ pub mod read {
 
     impl Ways {
         #[inline]
-        pub fn refs_of(&self, w: &WayRec) -> &[u32] {
-            &self.refs[w.refs_off as usize..(w.refs_off + w.refs_len) as usize]
-        }
+        pub fn refs_of(&self, w: &WayRec) -> &[u32] { &self.refs[w.refs_off as usize..(w.refs_off + w.refs_len) as usize] }
     }
 
-    struct WayChunk {
-        first_id: i64,
-        recs: Vec<WayRec>,
-        refs: Vec<i64>,
-        names: Vec<String>,
-        plats: Vec<PlatInfo>,
-        lift_levels: Vec<Vec<Level2>>,
-        n: u64,
+    fn push_idx<T>(v: &mut Vec<T>, x: T) -> u32 {
+        v.push(x);
+        v.len() as u32 - 1
     }
+
+    struct WayChunk { first_id: i64, recs: Vec<WayRec>, refs: Vec<i64>, names: Vec<String>, plats: Vec<PlatInfo>, lift_levels: Vec<Vec<Level2>>, n: u64 }
 
     pub fn read_ways<P: AsRef<Path>>(pbfs: &[P], rels: &Relations) -> Result<Ways> {
         let read = |block: &PrimitiveBlock| {
-            let mut ch = WayChunk { first_id: i64::MAX, recs: Vec::new(), refs: Vec::new(), names: vec![String::new()], plats: Vec::new(), lift_levels: Vec::new(), n: 0 };
+            let mut ch = WayChunk {
+                first_id: i64::MAX, recs: Vec::new(), refs: Vec::new(),
+                names: vec![String::new()], plats: Vec::new(), lift_levels: Vec::new(), n: 0,
+            };
             for w in block.groups().flat_map(|g| g.ways()) {
                 ch.n += 1;
                 ch.first_id = ch.first_id.min(w.id());
-                let member = rels.member_of.get(&w.id()).copied();
-                let t = Tags::collect(w.tags());
-                if member.is_none() && t.highway.is_empty() && t.railway.is_empty() && t.public_transport.is_empty() && t.indoor.is_empty() && t.building_part.is_empty() && t.room.is_empty() {
-                    continue;
-                }
+                let (member, t) = (rels.member_of.get(&w.id()).copied(), Tags::collect(w.tags()));
+                if member.is_none() && t.highway.is_empty() && t.railway.is_empty() && t.public_transport.is_empty()
+                    && t.indoor.is_empty() && t.building_part.is_empty() && t.room.is_empty()
+                { continue; }
                 let raw = w.raw_refs();
                 if !(2..=20_000).contains(&raw.len()) { continue; }
-                let refs_off = ch.refs.len() as u32;
-                let (mut id, mut prev) = (0i64, i64::MIN);
+                let (refs_off, mut id, mut prev) = (ch.refs.len() as u32, 0i64, i64::MIN);
                 for &d in raw {
                     id += d;
                     if id != prev { ch.refs.push(id); }
@@ -262,21 +230,19 @@ pub mod read {
                 if let Some(ri) = member {
                     rel = ri;
                     class.roles |= R_MEMBER;
-                    if class.roles & R_WALK == 0 {
+                    if class.roles & R_WALK == 0 && rels.areas[ri as usize].class.roles & R_WALK != 0 {
                         let rc = &rels.areas[ri as usize].class;
-                        if rc.roles & R_WALK != 0 {
-                            class = WayClass { roles: (class.roles & !R_AREA) | R_WALK | R_INHERITED, kind: rc.kind, flags: rc.flags, level: rc.level, incline: 0, step_count: 0, layer: rc.layer };
-                            name = &rels.areas[ri as usize].name;
-                        }
+                        class = WayClass { roles: (class.roles & !R_AREA) | R_WALK | R_INHERITED, incline: 0, step_count: 0, ..*rc };
+                        name = &rels.areas[ri as usize].name;
                     }
                 }
                 if class.roles == 0 || n < 2 {
                     ch.refs.truncate(refs_off as usize);
                     continue;
                 }
-                let name_idx = if name.is_empty() || name.len() > 200 { 0 } else { ch.names.push(name.to_string()); ch.names.len() as u32 - 1 };
-                let plat = if class.roles & (R_PLATFORM | R_PLATFORM_EDGE) != 0 { ch.plats.push(plat_info(&t)); ch.plats.len() as u32 - 1 } else { NO_IDX };
-                let lift = if class.roles & R_LIFT != 0 { ch.lift_levels.push(parse_levels(t.level)); ch.lift_levels.len() as u32 - 1 } else { NO_IDX };
+                let name_idx = if name.is_empty() || name.len() > 200 { 0 } else { push_idx(&mut ch.names, name.to_string()) };
+                let plat = if class.roles & (R_PLATFORM | R_PLATFORM_EDGE) != 0 { push_idx(&mut ch.plats, plat_info(&t)) } else { NO_IDX };
+                let lift = if class.roles & R_LIFT != 0 { push_idx(&mut ch.lift_levels, parse_levels(t.level)) } else { NO_IDX };
                 ch.recs.push(WayRec { id: w.id(), class, name: name_idx, refs_off, refs_len: n, plat, rel, lift, closed });
             }
             (ch.n > 0).then_some(ch)
@@ -287,8 +253,7 @@ pub mod read {
             c.sort_by_key(|c| c.first_id);
             chunks.extend(c);
         }
-        let mut out = Ways { names: vec![String::new()], ..Default::default() };
-        let mut name_ix: FxHashMap<String, u32> = FxHashMap::default();
+        let (mut out, mut name_ix) = (Ways { names: vec![String::new()], ..Default::default() }, FxHashMap::<String, u32>::default());
         let total_refs: usize = chunks.iter().map(|c| c.refs.len()).sum();
         anyhow::ensure!(total_refs < u32::MAX as usize, "too many way nodes");
         let mut refs64 = Vec::with_capacity(total_refs);
@@ -298,8 +263,7 @@ pub mod read {
             refs64.extend_from_slice(&ch.refs);
             let name_map: Vec<u32> = ch.names.into_iter().enumerate().map(|(i, s)| {
                 if i == 0 { 0 } else if let Some(&x) = name_ix.get(&s) { x } else {
-                    let x = out.names.len() as u32;
-                    out.names.push(s.clone());
+                    let x = push_idx(&mut out.names, s.clone());
                     name_ix.insert(s, x);
                     x
                 }
@@ -307,8 +271,7 @@ pub mod read {
             out.plats.extend(ch.plats);
             out.lift_levels.extend(ch.lift_levels);
             for mut r in ch.recs {
-                r.refs_off += ro;
-                r.name = name_map[r.name as usize];
+                (r.refs_off, r.name) = (r.refs_off + ro, name_map[r.name as usize]);
                 if r.plat != NO_IDX { r.plat += po; }
                 if r.lift != NO_IDX { r.lift += lo; }
                 out.recs.push(r);
@@ -327,44 +290,19 @@ pub mod read {
     }
 
     #[derive(Clone, Debug)]
-    pub struct NodeTag {
-        pub idx: u32,
-        pub class: NodeClass,
-        pub levels: Vec<Level2>,
-    }
-
-    pub struct StopNode {
-        pub id: i64,
-        pub pos: LatLon,
-        pub kind: PlatformKind,
-        pub info: PlatInfo,
-    }
-
-    pub struct Nodes {
-        pub coords: Vec<LatLon>,
-        pub tags: Vec<NodeTag>,
-        pub stops: Vec<StopNode>,
-        pub n_nodes: u64,
-    }
+    pub struct NodeTag { pub idx: u32, pub class: NodeClass, pub levels: Vec<Level2> }
+    pub struct StopNode { pub id: i64, pub pos: LatLon, pub kind: PlatformKind, pub info: PlatInfo }
+    pub struct Nodes { pub coords: Vec<LatLon>, pub tags: Vec<NodeTag>, pub stops: Vec<StopNode>, pub n_nodes: u64 }
 
     pub(crate) const UNSET: u64 = u64::MAX;
-
     #[inline]
-    pub(crate) fn pack_coord(lat: i32, lon: i32) -> u64 {
-        ((lat as u32 as u64) << 32) | lon as u32 as u64
-    }
-
+    pub(crate) fn pack_coord(lat: i32, lon: i32) -> u64 { ((lat as u32 as u64) << 32) | lon as u32 as u64 }
     #[inline]
     pub(crate) fn unpack_coord(v: u64) -> LatLon {
-        if v == UNSET {
-            LatLon::NONE
-        } else {
-            LatLon { lat: (v >> 32) as u32 as i32, lon: v as u32 as i32 }
-        }
+        if v == UNSET { LatLon::NONE } else { LatLon { lat: (v >> 32) as u32 as i32, lon: v as u32 as i32 } }
     }
 
     struct Lookup<'a> { ids: &'a [i64], cur: usize, last: i64 }
-
     impl Lookup<'_> {
         #[inline]
         fn find(&mut self, id: i64) -> Option<usize> {
@@ -387,41 +325,27 @@ pub mod read {
     }
 
     pub fn read_nodes<P: AsRef<Path>>(pbfs: &[P], node_ids: &[i64], bbox: Option<&BBox>) -> Result<Nodes> {
-        #[allow(clippy::too_many_arguments)]
-        #[inline]
-        fn one<'a>(
-            id: i64, lat: i32, lon: i32, it: impl Iterator<Item = (&'a str, &'a str)>,
-            lk: &mut Lookup, coords: &[AtomicU64], bbox: Option<&BBox>,
-            tags: &mut Vec<NodeTag>, stops: &mut Vec<StopNode>, n: &mut u64,
-        ) {
-            *n += 1;
-            let packed = pack_coord(lat, lon);
-            let found = lk.find(id).filter(|&i| coords[i].compare_exchange(UNSET, packed, Ordering::Relaxed, Ordering::Relaxed).is_ok());
-            let mut it = it.peekable();
-            if it.peek().is_none() { return; }
-            let t = Tags::collect(it);
-            if let Some(kind) = node_platform_kind(&t) {
-                let pos = LatLon { lat, lon };
-                if bbox.is_none_or(|b| b.contains(&pos)) {
-                    stops.push(StopNode { id, pos, kind, info: plat_info(&t) });
-                }
-            }
-            if let Some(i) = found {
-                let class = classify_node(&t);
-                if class != NodeClass::default() {
-                    let levels = if class.nf & NF_ELEVATOR != 0 { parse_levels(t.level) } else { Vec::new() };
-                    tags.push(NodeTag { idx: i as u32, class, levels });
-                }
-            }
-        }
         let coords: Vec<AtomicU64> = (0..node_ids.len()).into_par_iter().map(|_| AtomicU64::new(UNSET)).collect();
         let chunks = for_each_block(pbfs, |block| {
             let (mut tags, mut stops, mut n) = (Vec::new(), Vec::new(), 0u64);
             let mut lk = Lookup { ids: node_ids, cur: usize::MAX, last: i64::MIN };
-            for g in block.groups() {
-                for nd in g.dense_nodes() { one(nd.id(), nd.decimicro_lat(), nd.decimicro_lon(), nd.tags(), &mut lk, &coords, bbox, &mut tags, &mut stops, &mut n); }
-                for nd in g.nodes() { one(nd.id(), nd.decimicro_lat(), nd.decimicro_lon(), nd.tags(), &mut lk, &coords, bbox, &mut tags, &mut stops, &mut n); }
-            }
+            for_each_node(block, |id, lat, lon, it| {
+                n += 1;
+                let found = lk.find(id).filter(|&i| coords[i].compare_exchange(UNSET, pack_coord(lat, lon), Ordering::Relaxed, Ordering::Relaxed).is_ok());
+                let Some(first) = it.next() else { return };
+                let t = Tags::collect(std::iter::once(first).chain(it));
+                if let Some(kind) = node_platform_kind(&t) {
+                    let pos = LatLon { lat, lon };
+                    if bbox.is_none_or(|b| b.contains(&pos)) { stops.push(StopNode { id, pos, kind, info: plat_info(&t) }); }
+                }
+                if let Some(i) = found {
+                    let class = classify_node(&t);
+                    if class != NodeClass::default() {
+                        let levels = if class.nf & NF_ELEVATOR != 0 { parse_levels(t.level) } else { Vec::new() };
+                        tags.push(NodeTag { idx: i as u32, class, levels });
+                    }
+                }
+            });
             (n > 0).then_some((tags, stops, n))
         })?;
         let (mut tags, mut stops, mut n_nodes) = (Vec::new(), Vec::new(), 0u64);
@@ -434,16 +358,13 @@ pub mod read {
         tags.dedup_by_key(|t| t.idx);
         stops.sort_by_key(|s| s.id);
         stops.dedup_by_key(|s| s.id);
-        let coords = coords.into_par_iter().map(|a| unpack_coord(a.into_inner())).collect();
-        Ok(Nodes { coords, tags, stops, n_nodes })
+        Ok(Nodes { coords: coords.into_par_iter().map(|a| unpack_coord(a.into_inner())).collect(), tags, stops, n_nodes })
     }
 }
 
-// ---------------------------------------------------------------- PBF clipper
-
 /// Cuts a neighbouring region's PBF extract down to discs around stops (`kante clip`).
 pub mod clip {
-    use crate::read::mtype;
+    use crate::read::{for_each_node, mtype};
     use anyhow::{bail, Context, Result};
     use kante_core::geo::LatLon;
     use osmpbf::{BlobDecode, BlobReader, PrimitiveBlock, RelMemberType};
@@ -452,19 +373,14 @@ pub mod clip {
     use std::io::Write;
     use std::path::Path;
 
-    pub struct Discs {
-        cell_m: f64,
-        cells: FxHashMap<(i32, i32), Vec<(LatLon, f32)>>,
-    }
+    pub struct Discs { cell_m: f64, cells: FxHashMap<(i32, i32), Vec<(LatLon, f32)>> }
 
     impl Discs {
         pub fn new(discs: impl IntoIterator<Item = (LatLon, f32)>) -> Discs {
             let discs: Vec<_> = discs.into_iter().filter(|(p, r)| !p.is_none() && *r > 0.0).collect();
             let cell_m = discs.iter().map(|d| d.1 as f64).fold(100.0, f64::max);
             let mut cells: FxHashMap<(i32, i32), Vec<(LatLon, f32)>> = FxHashMap::default();
-            for (p, r) in discs {
-                cells.entry(cell(&p, cell_m)).or_default().push((p, r));
-            }
+            for (p, r) in discs { cells.entry(cell(&p, cell_m)).or_default().push((p, r)); }
             Discs { cell_m, cells }
         }
         pub fn is_empty(&self) -> bool { self.cells.is_empty() }
@@ -476,14 +392,14 @@ pub mod clip {
 
     fn cell(p: &LatLon, cell_m: f64) -> (i32, i32) {
         let lat = p.lat_deg();
-        let (x, y) = (p.lon_deg() * 111_320.0 * lat.to_radians().cos(), lat * 111_320.0);
-        ((x / cell_m).floor() as i32, (y / cell_m).floor() as i32)
+        (((p.lon_deg() * 111_320.0 * lat.to_radians().cos()) / cell_m).floor() as i32, (lat * 111_320.0 / cell_m).floor() as i32)
     }
 
     fn used<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> bool {
-        tags.into_iter().any(|(k, _)| {
-            matches!(k, "highway" | "railway" | "public_transport" | "indoor" | "building" | "building:part" | "room" | "area:highway" | "opening_hours" | "leisure" | "shop" | "amenity" | "route" | "aerialway")
-        })
+        tags.into_iter().any(|(k, _)| matches!(
+            k, "highway" | "railway" | "public_transport" | "indoor" | "building" | "building:part" | "room"
+            | "area:highway" | "opening_hours" | "leisure" | "shop" | "amenity" | "route" | "aerialway"
+        ))
     }
 
     fn completes<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> bool {
@@ -491,7 +407,8 @@ pub mod clip {
         for (k, v) in tags {
             match k {
                 "type" => mp = v == "multipolygon",
-                "highway" | "railway" | "public_transport" | "building" | "building:part" | "indoor" | "area:highway" | "amenity" | "leisure" | "man_made" | "tourism" | "shop" | "room" | "opening_hours" => kind = true,
+                "highway" | "railway" | "public_transport" | "building" | "building:part" | "indoor" | "area:highway"
+                | "amenity" | "leisure" | "man_made" | "tourism" | "shop" | "room" | "opening_hours" => kind = true,
                 _ => {}
             }
         }
@@ -499,23 +416,15 @@ pub mod clip {
     }
 
     #[derive(Debug, Default)]
-    pub struct ClipStats {
-        pub nodes_read: u64,
-        pub nodes: u64,
-        pub ways: u64,
-        pub relations: u64,
-        pub bytes: u64,
-    }
+    pub struct ClipStats { pub nodes_read: u64, pub nodes: u64, pub ways: u64, pub relations: u64, pub bytes: u64 }
 
     fn blocks<T: Send>(pbf: &Path, mut each: impl FnMut(T) -> Result<()>, f: impl Fn(&PrimitiveBlock) -> T + Sync + Send) -> Result<()> {
         let mut reader = BlobReader::from_path(pbf).with_context(|| format!("open {}", pbf.display()))?;
         loop {
             let batch: Vec<_> = reader.by_ref().take(256).map(|b| b.with_context(|| format!("read {}", pbf.display()))).collect::<Result<_>>()?;
             if batch.is_empty() { return Ok(()); }
-            let out: Vec<Option<T>> = batch
-                .par_iter()
-                .map(|b| Ok(match b.decode()? { BlobDecode::OsmData(block) => Some(f(&block)), _ => None }))
-                .collect::<Result<_>>()?;
+            let out: Vec<Option<T>> = batch.par_iter()
+                .map(|b| Ok(match b.decode()? { BlobDecode::OsmData(block) => Some(f(&block)), _ => None })).collect::<Result<_>>()?;
             for x in out.into_iter().flatten() { each(x)?; }
         }
     }
@@ -526,30 +435,46 @@ pub mod clip {
         Ok(matches!(b.decode()?, BlobDecode::OsmHeader(h) if h.optional_features().iter().any(|x| x == "Sort.Type_then_ID")))
     }
 
-    fn sorted_unique(mut v: Vec<i64>) -> Vec<i64> { v.par_sort_unstable(); v.dedup(); v }
+    fn sorted_unique(mut v: Vec<i64>) -> Vec<i64> {
+        v.par_sort_unstable();
+        v.dedup();
+        v
+    }
     fn has(set: &[i64], id: i64) -> bool { set.binary_search(&id).is_ok() }
 
     pub fn clip(pbf: &Path, discs: &Discs, out: &Path) -> Result<ClipStats> {
         let mut st = ClipStats::default();
         if discs.is_empty() { bail!("no stops to cut {} round", pbf.display()); }
         let mut inside = Vec::new();
-        blocks(pbf, |(n, ids)| { st.nodes_read += n; inside.extend(ids); Ok(()) }, |block| {
+        blocks(pbf, |(n, ids)| {
+            st.nodes_read += n;
+            inside.extend(ids);
+            Ok(())
+        }, |block| {
             let (mut n, mut ids) = (0u64, Vec::new());
-            for g in block.groups() {
-                for x in g.dense_nodes() { n += 1; if discs.contains(&LatLon { lat: x.decimicro_lat(), lon: x.decimicro_lon() }) { ids.push(x.id()); } }
-                for x in g.nodes() { n += 1; if discs.contains(&LatLon { lat: x.decimicro_lat(), lon: x.decimicro_lon() }) { ids.push(x.id()); } }
-            }
+            for_each_node(block, |id, lat, lon, _| {
+                n += 1;
+                if discs.contains(&LatLon { lat, lon }) { ids.push(id); }
+            });
             (n, ids)
         })?;
         let inside = sorted_unique(inside);
 
         let (mut touch, mut ways, mut refs) = (Vec::new(), Vec::new(), Vec::new());
-        blocks(pbf, |(t, w, r)| { touch.extend(t); ways.extend(w); refs.extend(r); Ok(()) }, |block| {
+        blocks(pbf, |(t, w, r)| {
+            touch.extend(t);
+            ways.extend(w);
+            refs.extend(r);
+            Ok(())
+        }, |block| {
             let (mut t, mut w, mut r) = (Vec::new(), Vec::new(), Vec::new());
             for x in block.groups().flat_map(|g| g.ways()) {
                 if x.refs().any(|id| has(&inside, id)) {
                     t.push(x.id());
-                    if used(x.tags()) { w.push(x.id()); r.extend(x.refs()); }
+                    if used(x.tags()) {
+                        w.push(x.id());
+                        r.extend(x.refs());
+                    }
                 }
             }
             (t, w, r)
@@ -557,7 +482,11 @@ pub mod clip {
         let (touch, mut ways) = (sorted_unique(touch), sorted_unique(ways));
 
         let (mut rels, mut more_ways) = (Vec::new(), Vec::new());
-        blocks(pbf, |(r, w)| { rels.extend(r); more_ways.extend(w); Ok(()) }, |block| {
+        blocks(pbf, |(r, w)| {
+            rels.extend(r);
+            more_ways.extend(w);
+            Ok(())
+        }, |block| {
             let (mut r, mut w) = (Vec::new(), Vec::new());
             for x in block.groups().flat_map(|g| g.relations()) {
                 let kept = x.members().any(|m| match m.member_type {
@@ -577,9 +506,10 @@ pub mod clip {
         let (rels, more_ways) = (sorted_unique(rels), sorted_unique(more_ways));
 
         if !more_ways.is_empty() {
-            blocks(pbf, |r| { refs.extend(r); Ok(()) }, |block| {
-                block.groups().flat_map(|g| g.ways()).filter(|x| has(&more_ways, x.id())).flat_map(|x| x.refs()).collect::<Vec<_>>()
-            })?;
+            blocks(pbf, |r| {
+                refs.extend(r);
+                Ok(())
+            }, |block| block.groups().flat_map(|g| g.ways()).filter(|x| has(&more_ways, x.id())).flat_map(|x| x.refs()).collect::<Vec<_>>())?;
             ways.extend_from_slice(&more_ways);
             ways = sorted_unique(ways);
         }
@@ -591,20 +521,13 @@ pub mod clip {
         let mut w = PbfWriter::create(&part)?;
         w.header(is_sorted(pbf)?)?;
         type EncodedBlock = (Option<(usize, Vec<u8>)>, (u64, u64, u64));
-        blocks(
-            pbf,
-            |(block, n): EncodedBlock| {
-                (st.nodes, st.ways, st.relations) = (st.nodes + n.0, st.ways + n.1, st.relations + n.2);
-                match block {
-                    Some((raw, z)) => w.blob("OSMData", raw, &z),
-                    None => Ok(()),
-                }
-            },
-            |block| {
-                let (b, n) = encode_kept(block, discs, &nodes, &ways, &rels);
-                (b.map(|b| (b.len(), zlib(&b))), n)
-            },
-        )?;
+        blocks(pbf, |(block, n): EncodedBlock| {
+            (st.nodes, st.ways, st.relations) = (st.nodes + n.0, st.ways + n.1, st.relations + n.2);
+            block.map_or(Ok(()), |(raw, z)| w.blob("OSMData", raw, &z))
+        }, |block| {
+            let (b, n) = encode_kept(block, discs, &nodes, &ways, &rels);
+            (b.map(|b| (b.len(), zlib(&b))), n)
+        })?;
         st.bytes = w.finish()?;
         std::fs::rename(&part, out).with_context(|| format!("rename {} to {}", part.display(), out.display()))?;
         Ok(st)
@@ -612,19 +535,27 @@ pub mod clip {
 
     fn encode_kept(block: &PrimitiveBlock, discs: &Discs, nodes: &[i64], ways: &[i64], rels: &[i64]) -> (Option<Vec<u8>>, (u64, u64, u64)) {
         let mut b = BlockWriter::default();
-        let kept = |id: i64, lat: i32, lon: i32, tagged: bool| has(nodes, id) || (tagged && discs.contains(&LatLon { lat, lon }));
+        for_each_node(block, |id, lat, lon, tags| {
+            let first = tags.next();
+            if has(nodes, id) || (first.is_some() && discs.contains(&LatLon { lat, lon })) {
+                b.node(id, lat, lon, first.into_iter().chain(tags));
+            }
+        });
         for g in block.groups() {
-            for x in g.dense_nodes() { if kept(x.id(), x.decimicro_lat(), x.decimicro_lon(), x.tags().next().is_some()) { b.node(x.id(), x.decimicro_lat(), x.decimicro_lon(), x.tags()); } }
-            for x in g.nodes() { if kept(x.id(), x.decimicro_lat(), x.decimicro_lon(), x.tags().next().is_some()) { b.node(x.id(), x.decimicro_lat(), x.decimicro_lon(), x.tags()); } }
             for x in g.ways() { if has(ways, x.id()) { b.way(x.id(), x.refs(), x.tags()); } }
-            for x in g.relations() { if has(rels, x.id()) { b.relation(x.id(), x.members().map(|m| (mtype(&m.member_type), m.member_id, m.role().unwrap_or(""))), x.tags()); } }
+            for x in g.relations() {
+                if has(rels, x.id()) { b.relation(x.id(), x.members().map(|m| (mtype(&m.member_type), m.member_id, m.role().unwrap_or(""))), x.tags()); }
+            }
         }
         let n = (b.nodes.id.len() as u64, b.n_ways, b.n_rels);
         (b.finish(), n)
     }
 
     fn varint(buf: &mut Vec<u8>, mut v: u64) {
-        while v >= 0x80 { buf.push(v as u8 | 0x80); v >>= 7; }
+        while v >= 0x80 {
+            buf.push(v as u8 | 0x80);
+            v >>= 7;
+        }
         buf.push(v as u8);
     }
     fn key(buf: &mut Vec<u8>, field: u32, wire: u32) { varint(buf, ((field << 3) | wire) as u64); }
@@ -641,22 +572,18 @@ pub mod clip {
     }
     fn deltas(vals: &[i64]) -> impl Iterator<Item = u64> + '_ {
         let mut prev = 0i64;
-        vals.iter().map(move |&v| { let d = zigzag(v - prev); prev = v; d })
+        vals.iter().map(move |&v| {
+            let d = zigzag(v - prev);
+            prev = v;
+            d
+        })
     }
 
     #[derive(Default)]
     struct Dense { id: Vec<i64>, lat: Vec<i64>, lon: Vec<i64>, keys_vals: Vec<u32> }
 
     #[derive(Default)]
-    struct BlockWriter {
-        strings: Vec<Vec<u8>>,
-        index: FxHashMap<Vec<u8>, u32>,
-        nodes: Dense,
-        ways: Vec<u8>,
-        rels: Vec<u8>,
-        n_ways: u64,
-        n_rels: u64,
-    }
+    struct BlockWriter { strings: Vec<Vec<u8>>, index: FxHashMap<Vec<u8>, u32>, nodes: Dense, ways: Vec<u8>, rels: Vec<u8>, n_ways: u64, n_rels: u64 }
 
     impl BlockWriter {
         fn s(&mut self, s: &str) -> u32 {
@@ -679,7 +606,10 @@ pub mod clip {
         }
         fn tags<'a>(&mut self, m: &mut Vec<u8>, tags: impl Iterator<Item = (&'a str, &'a str)>) {
             let (mut ks, mut vs) = (Vec::new(), Vec::new());
-            for (k, v) in tags { ks.push(self.s(k) as u64); vs.push(self.s(v) as u64); }
+            for (k, v) in tags {
+                ks.push(self.s(k) as u64);
+                vs.push(self.s(v) as u64);
+            }
             packed(m, 2, ks.into_iter());
             packed(m, 3, vs.into_iter());
         }
@@ -699,7 +629,11 @@ pub mod clip {
             varint(&mut m, id as u64);
             self.tags(&mut m, tags);
             let (mut roles, mut ids, mut types) = (Vec::new(), Vec::new(), Vec::new());
-            for (t, id, role) in members { roles.push(self.s(role) as u64); ids.push(id); types.push(t as u64); }
+            for (t, id, role) in members {
+                roles.push(self.s(role) as u64);
+                ids.push(id);
+                types.push(t as u64);
+            }
             packed(&mut m, 8, roles.into_iter());
             packed(&mut m, 9, deltas(&ids));
             packed(&mut m, 10, types.into_iter());
@@ -709,18 +643,15 @@ pub mod clip {
         fn finish(mut self) -> Option<Vec<u8>> {
             if self.nodes.id.is_empty() && self.ways.is_empty() && self.rels.is_empty() { return None; }
             self.s("");
-            let mut table = Vec::new();
+            let (mut table, mut block) = (Vec::new(), Vec::new());
             for s in &self.strings { bytes(&mut table, 1, s); }
-            let mut block = Vec::new();
             bytes(&mut block, 1, &table);
             if !self.nodes.id.is_empty() {
-                let d = &self.nodes;
-                let mut dense = Vec::new();
+                let (d, mut dense, mut group) = (&self.nodes, Vec::new(), Vec::new());
                 packed(&mut dense, 1, deltas(&d.id));
                 packed(&mut dense, 8, deltas(&d.lat));
                 packed(&mut dense, 9, deltas(&d.lon));
                 packed(&mut dense, 10, d.keys_vals.iter().map(|&x| x as u64));
-                let mut group = Vec::new();
                 bytes(&mut group, 2, &dense);
                 bytes(&mut block, 2, &group);
             }
@@ -736,10 +667,7 @@ pub mod clip {
         z.finish().expect("writing to memory")
     }
 
-    pub struct PbfWriter {
-        out: std::io::BufWriter<std::fs::File>,
-        bytes: u64,
-    }
+    pub struct PbfWriter { out: std::io::BufWriter<std::fs::File>, bytes: u64 }
 
     impl PbfWriter {
         fn create(path: &Path) -> Result<PbfWriter> {
@@ -769,7 +697,10 @@ pub mod clip {
         }
         #[cfg(test)]
         fn data(&mut self, block: &[u8]) -> Result<()> { self.blob("OSMData", block.len(), &zlib(block)) }
-        fn finish(mut self) -> Result<u64> { self.out.flush()?; Ok(self.bytes) }
+        fn finish(mut self) -> Result<u64> {
+            self.out.flush()?;
+            Ok(self.bytes)
+        }
     }
 
     #[cfg(test)]
@@ -788,7 +719,6 @@ pub mod clip {
             let dir = std::env::temp_dir().join(format!("kante-clip-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
 
-            // Round-trip via osmpbf
             let path = dir.join("t.osm.pbf");
             let mut b = BlockWriter::default();
             b.node(5, 471_234_567, 85_432_100, [("highway", "bus_stop"), ("name", "Dorf")].into_iter());
@@ -798,21 +728,22 @@ pub mod clip {
             b.relation(7, [(1u8, 100i64, "outer"), (0, 5, "platform")].into_iter(), [("type", "multipolygon"), ("highway", "pedestrian")].into_iter());
             write_pbf(&path, b);
             let (mut nodes, mut ways, mut rels) = (Vec::new(), Vec::new(), Vec::new());
+            let fmt = |it: Vec<(&str, &str)>| it.into_iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>();
             osmpbf::ElementReader::from_path(&path).unwrap().for_each(|e| match e {
-                osmpbf::Element::DenseNode(n) => nodes.push((n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>())),
-                osmpbf::Element::Node(n) => nodes.push((n.id(), n.decimicro_lat(), n.decimicro_lon(), n.tags().map(|(k, v)| format!("{k}={v}")).collect())),
-                osmpbf::Element::Way(w) => ways.push((w.id(), w.refs().collect::<Vec<_>>(), w.tags().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>())),
+                osmpbf::Element::DenseNode(n) => nodes.push((n.id(), n.decimicro_lat(), n.decimicro_lon(), fmt(n.tags().collect()))),
+                osmpbf::Element::Node(n) => nodes.push((n.id(), n.decimicro_lat(), n.decimicro_lon(), fmt(n.tags().collect()))),
+                osmpbf::Element::Way(w) => ways.push((w.id(), w.refs().collect::<Vec<_>>(), fmt(w.tags().collect()))),
                 osmpbf::Element::Relation(r) => rels.push((
-                    r.id(),
-                    r.members().map(|m| (mtype(&m.member_type), m.member_id, m.role().unwrap().to_string())).collect::<Vec<_>>(),
-                    r.tags().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>(),
+                    r.id(), r.members().map(|m| (mtype(&m.member_type), m.member_id, m.role().unwrap().to_string())).collect::<Vec<_>>(), fmt(r.tags().collect()),
                 )),
             }).unwrap();
-            assert_eq!(nodes, vec![(5, 471_234_567, 85_432_100, vec!["highway=bus_stop".into(), "name=Dorf".into()]), (9, -10, 20, vec![]), (12, 471_234_600, 85_432_000, vec!["entrance=main".into()])]);
+            assert_eq!(nodes, vec![
+                (5, 471_234_567, 85_432_100, vec!["highway=bus_stop".into(), "name=Dorf".into()]),
+                (9, -10, 20, vec![]), (12, 471_234_600, 85_432_000, vec!["entrance=main".into()]),
+            ]);
             assert_eq!(ways, vec![(100, vec![5, 9, 12, 5], vec!["highway=footway".into()])]);
             assert_eq!(rels, vec![(7, vec![(1, 100, "outer".into()), (0, 5, "platform".into())], vec!["type=multipolygon".into(), "highway=pedestrian".into()])]);
 
-            // Clip to discs
             let mut b = BlockWriter::default();
             b.node(5, 471_234_567, 85_432_100, std::iter::empty());
             b.node(9, 471_334_567, 85_432_100, std::iter::empty());
@@ -826,13 +757,11 @@ pub mod clip {
             let st = clip(&src, &Discs::new([(LatLon { lat: 471_234_000, lon: 85_432_000 }, 500.0)]), &out).unwrap();
             assert_eq!((st.nodes, st.ways, st.relations), (2, 1, 1));
 
-            // Disc containment
             let d = Discs::new([(LatLon::from_deg(47.0, 9.0), 3000.0), (LatLon::from_deg(45.5, 9.2), 500.0)]);
-            assert!(d.contains(&LatLon::from_deg(47.02, 9.0)) && !d.contains(&LatLon::from_deg(47.03, 9.0)));
-            assert!(d.contains(&LatLon::from_deg(47.0, 9.035)) && !d.contains(&LatLon::from_deg(47.0, 9.045)));
-            assert!(d.contains(&LatLon::from_deg(45.503, 9.2)) && !d.contains(&LatLon::from_deg(45.506, 9.2)));
+            assert!(d.contains(&LatLon::from_deg(47.02, 9.0)) && !d.contains(&LatLon::from_deg(47.03, 9.0))
+                && d.contains(&LatLon::from_deg(47.0, 9.035)) && !d.contains(&LatLon::from_deg(47.0, 9.045))
+                && d.contains(&LatLon::from_deg(45.503, 9.2)) && !d.contains(&LatLon::from_deg(45.506, 9.2)));
 
-            // Overlapping extracts read as one
             let write_net = |name: &str, ns: &[(i64, i32)], ws: &[(i64, &[i64])]| {
                 let mut b = BlockWriter::default();
                 for &(id, lon) in ns { b.node(id, 470_000_000, lon, std::iter::empty()); }
@@ -847,10 +776,8 @@ pub mod clip {
             let one = write_net("one.osm.pbf", &[(1, lon(1)), (2, lon(2)), (3, lon(3)), (4, lon(4))], &[(10, &[1, 2, 3]), (11, &[3, 4])]);
             let (g2, _) = crate::import(&crate::OsmOptions { pbfs: vec![a, b], bbox: None }).unwrap();
             let (g1, _) = crate::import(&crate::OsmOptions { pbfs: vec![one], bbox: None }).unwrap();
-            assert!(!g1.edges.is_empty());
-            assert_eq!((g2.nodes.len(), g2.edges.len(), &g2.edge_way, &g2.way_ids), (g1.nodes.len(), g1.edges.len(), &g1.edge_way, &g1.way_ids));
+            assert!(!g1.edges.is_empty() && (g2.nodes.len(), g2.edges.len(), &g2.edge_way, &g2.way_ids) == (g1.nodes.len(), g1.edges.len(), &g1.edge_way, &g1.way_ids));
 
-            // First file wins
             let new = write_net("new.osm.pbf", &[(1, 90_000_000), (2, 90_016_000), (3, 90_032_000)], &[(10, &[1, 2, 3])]);
             let old = write_net("old.osm.pbf", &[(1, 90_000_000), (2, 90_020_000), (4, 90_048_000)], &[(5, &[2, 4]), (10, &[1, 2])]);
             let rd = |pbfs: &[&Path]| {
@@ -859,8 +786,7 @@ pub mod clip {
                 let nodes = crate::read::read_nodes(pbfs, &ways.node_ids, None).unwrap();
                 let w = ways.recs.iter().find(|r| r.id == 10).unwrap();
                 let refs: Vec<i64> = ways.refs_of(w).iter().map(|&i| ways.node_ids[i as usize]).collect();
-                let i2 = ways.node_ids.binary_search(&2).unwrap();
-                (refs, nodes.coords[i2].lon, ways.recs.iter().filter(|r| r.id == 10).count())
+                (refs, nodes.coords[ways.node_ids.binary_search(&2).unwrap()].lon, ways.recs.iter().filter(|r| r.id == 10).count())
             };
             for _ in 0..3 {
                 assert_eq!(rd(&[&new, &old]), (vec![1, 2, 3], 90_016_000, 1));
@@ -871,8 +797,6 @@ pub mod clip {
     }
 }
 
-// ---------------------------------------------------------------- stats & self-checks
-
 /// Import statistics, structural invariant checks, and a simple test Dijkstra.
 pub mod stats {
     use kante_core::geo::{project_on_segment, BBox, LatLon};
@@ -881,31 +805,27 @@ pub mod stats {
     use std::collections::{BTreeMap, BinaryHeap};
     use std::fmt::Write;
 
-    pub const KIND_NAMES: [&str; 12] =
-        ["Footway", "Sidewalk", "Crossing", "Path", "Pedestrian", "Steps", "Escalator", "Lift", "Corridor", "Platform", "Road", "RoadBusy"];
+    pub const KIND_NAMES: [&str; 12] = [
+        "Footway", "Sidewalk", "Crossing", "Path", "Pedestrian", "Steps", "Escalator", "Lift", "Corridor", "Platform", "Road", "RoadBusy",
+    ];
 
     pub fn level_str(l: Level2) -> String {
         if l == LEVEL_NONE { "-".into() } else if l % 2 == 0 { format!("{}", l / 2) } else { format!("{:.1}", l as f32 / 2.0) }
     }
+    pub fn edge_in_box(g: &WalkGraph, e: u32, b: &BBox) -> bool { g.edge_geom(e).iter().any(|p| b.contains(p)) }
 
-    pub fn edge_in_box(g: &WalkGraph, e: u32, b: &BBox) -> bool {
-        g.edge_geom(e).iter().any(|p| b.contains(p))
-    }
-
-    pub struct Components {
-        pub comp: Vec<u32>,
-        pub edges: Vec<u32>,
-        pub len_m: Vec<f64>,
-    }
+    pub struct Components { pub comp: Vec<u32>, pub edges: Vec<u32>, pub len_m: Vec<f64> }
 
     pub fn components(g: &WalkGraph) -> Components {
-        let n = g.nodes.len();
-        let mut dsu = Dsu::new(n);
+        let (n, mut dsu) = (g.nodes.len(), Dsu::new(g.nodes.len()));
         for e in &g.edges { dsu.union(e.a, e.b); }
         let (mut id, mut comp, mut k) = (vec![u32::MAX; n], vec![0u32; n], 0u32);
         for i in 0..n as u32 {
             let r = dsu.find(i) as usize;
-            if id[r] == u32::MAX { id[r] = k; k += 1; }
+            if id[r] == u32::MAX {
+                id[r] = k;
+                k += 1;
+            }
             comp[i as usize] = id[r];
         }
         let (mut edges, mut len_m) = (vec![0u32; k as usize], vec![0f64; k as usize]);
@@ -917,11 +837,23 @@ pub mod stats {
         Components { comp, edges, len_m }
     }
 
+    fn flat_levels_at(g: &WalkGraph, n: u32) -> Vec<(Level2, i64, EdgeKind)> {
+        let mut lv: Vec<(Level2, i64, EdgeKind)> = Vec::new();
+        for &ei in g.incident(n) {
+            let e = &g.edges[ei as usize];
+            if e.level_a == e.level_b && !matches!(e.kind, EdgeKind::Steps | EdgeKind::Escalator | EdgeKind::Lift)
+                && e.level_a != LEVEL_NONE && !lv.iter().any(|x| x.0 == e.level_a)
+            {
+                lv.push((e.level_a, g.osm_way(ei), e.kind));
+            }
+        }
+        lv
+    }
+
     pub fn report(g: &WalkGraph, x: &OsmExtract, bbox: Option<&BBox>, list_platforms: bool) -> String {
         let mut s = String::new();
         let sel: Vec<u32> = (0..g.edges.len() as u32).filter(|&e| bbox.is_none_or(|b| edge_in_box(g, e, b))).collect();
-        let (mut n_kind, mut m_kind) = ([0u64; 12], [0f64; 12]);
-        let mut lv_hist: BTreeMap<(i16, i16), (u64, f64)> = BTreeMap::new();
+        let (mut n_kind, mut m_kind, mut lv_hist) = ([0u64; 12], [0f64; 12], BTreeMap::<(i16, i16), (u64, f64)>::new());
         let (mut area_e, mut esc_ab, mut esc_ba, mut esc_both, mut esc_up) = (0u64, 0, 0, 0, 0);
         let (mut steps_e, mut steps_total, mut steps_up, mut steps_ramp) = (0u64, 0, 0, 0);
         let (mut with_lv, mut indoor, mut wc_no, mut wc_yes, mut rough) = (0u64, 0, 0, 0, 0);
@@ -936,15 +868,10 @@ pub mod stats {
             rough += (e.flags & EF_ROUGH != 0) as u64;
             with_lv += (e.level_a != LEVEL_NONE || e.level_b != LEVEL_NONE) as u64;
             let h = lv_hist.entry((e.level_a.min(e.level_b) as i16, e.level_a.max(e.level_b) as i16)).or_default();
-            h.0 += 1;
-            h.1 += len;
+            (h.0, h.1) = (h.0 + 1, h.1 + len);
             match e.kind {
                 EdgeKind::Escalator => {
-                    match (e.flags & EF_ONEWAY_AB != 0, e.flags & EF_ONEWAY_BA != 0) {
-                        (true, false) => esc_ab += 1,
-                        (false, true) => esc_ba += 1,
-                        _ => esc_both += 1,
-                    }
+                    match (e.flags & EF_ONEWAY_AB != 0, e.flags & EF_ONEWAY_BA != 0) { (true, false) => esc_ab += 1, (false, true) => esc_ba += 1, _ => esc_both += 1 }
                     esc_up += (e.flags & (EF_UP_AB | EF_UP_BA) != 0) as u64;
                 }
                 EdgeKind::Steps => {
@@ -959,17 +886,12 @@ pub mod stats {
         let conn: Vec<f32> = sel.iter().filter(|&&e| g.edge_way[e as usize] == 0 && g.edges[e as usize].kind == EdgeKind::Footway).map(|&e| g.edge_len_m(e)).collect();
         let _ = writeln!(s, "edges {}  length {:.1} km", sel.len(), m_kind.iter().sum::<f64>() / 1000.0);
         for k in 0..12 {
-            if n_kind[k] > 0 {
-                let _ = writeln!(s, "  {:<10} {:>9} edges {:>10.2} km", KIND_NAMES[k], n_kind[k], m_kind[k] / 1000.0);
-            }
+            if n_kind[k] > 0 { let _ = writeln!(s, "  {:<10} {:>9} edges {:>10.2} km", KIND_NAMES[k], n_kind[k], m_kind[k] / 1000.0); }
         }
         let _ = writeln!(
-            s,
-            "connector edges {}: mean {:.1} m, {} longer than 10 m, {} longer than 20 m",
-            conn.len(),
-            conn.iter().sum::<f32>() / conn.len().max(1) as f32,
-            conn.iter().filter(|&&l| l > 10.0).count(),
-            conn.iter().filter(|&&l| l > 20.0).count()
+            s, "connector edges {}: mean {:.1} m, {} longer than 10 m, {} longer than 20 m",
+            conn.len(), conn.iter().sum::<f32>() / conn.len().max(1) as f32,
+            conn.iter().filter(|&&l| l > 10.0).count(), conn.iter().filter(|&&l| l > 20.0).count(),
         );
         let _ = writeln!(s, "synthetic area edges {area_e}; indoor {indoor}; wheelchair=no {wc_no} yes {wc_yes}; rough {rough}");
         let _ = writeln!(s, "escalator edges: one-way a→b {esc_ab}, one-way b→a {esc_ba}, both ways {esc_both}; up direction known on {esc_up}");
@@ -980,20 +902,10 @@ pub mod stats {
             n_nodes += 1;
             let f = g.node_flags[n as usize];
             for (b, c) in nf.iter_mut().enumerate() { *c += (f & (1 << b) != 0) as u64; }
-            if f & NF_ELEVATOR == 0 {
-                let mut lv = Vec::new();
-                for &ei in g.incident(n) {
-                    let e = &g.edges[ei as usize];
-                    if e.level_a == e.level_b && !matches!(e.kind, EdgeKind::Steps | EdgeKind::Escalator | EdgeKind::Lift) && e.level_a != LEVEL_NONE && !lv.contains(&e.level_a) {
-                        lv.push(e.level_a);
-                    }
-                }
-                odd += (lv.len() >= 2) as u64;
-            }
+            if f & NF_ELEVATOR == 0 && flat_levels_at(g, n).len() >= 2 { odd += 1; }
         }
         let _ = writeln!(s, "nodes {n_nodes}: lift ports {} entrance {} door {} no-wheelchair {} crossing {} crossing-with-signals {}", nf[0], nf[1], nf[5], nf[2], nf[4], nf[3]);
-        let _ = writeln!(s, "nodes where flat ways of different levels meet without a lift: {odd}");
-        let _ = writeln!(s, "edges with a level: {with_lv}");
+        let _ = writeln!(s, "nodes where flat ways of different levels meet without a lift: {odd}\nedges with a level: {with_lv}");
         for (&(lo, hi), &(n, m)) in &lv_hist {
             let name = if lo == LEVEL_NONE as i16 && hi == LEVEL_NONE as i16 { "none".into() }
                 else if lo == hi { level_str(lo as Level2) }
@@ -1002,19 +914,20 @@ pub mod stats {
             let _ = writeln!(s, "  level {:<9} {:>8} edges {:>9.2} km", name, n, m / 1000.0);
         }
         let ps: Vec<&OsmPlatform> = x.platforms.iter().filter(|p| bbox.is_none_or(|b| b.contains(&p.pos))).collect();
-        let cnt = |k: PlatformKind| ps.iter().filter(|p| p.kind == k).count();
+        let cnt = |f: fn(&OsmPlatform) -> bool| ps.iter().filter(|p| f(p)).count();
         let _ = writeln!(
             s, "platform objects {}: ways/areas {} (with walk edges {}), nodes {}, stop positions {}; with refs {}, sloid {}, uic_ref {}, level {}, mode hint {}",
-            ps.len(), cnt(PlatformKind::PlatformWay), ps.iter().filter(|p| !p.edges.is_empty()).count(),
-            cnt(PlatformKind::PlatformNode), cnt(PlatformKind::StopPosition),
-            ps.iter().filter(|p| !p.refs.is_empty()).count(), ps.iter().filter(|p| !p.sloid.is_empty()).count(),
-            ps.iter().filter(|p| p.uic_ref != 0).count(), ps.iter().filter(|p| p.level != LEVEL_NONE).count(), ps.iter().filter(|p| p.modes != 0).count(),
+            ps.len(), cnt(|p| p.kind == PlatformKind::PlatformWay), cnt(|p| !p.edges.is_empty()),
+            cnt(|p| p.kind == PlatformKind::PlatformNode), cnt(|p| p.kind == PlatformKind::StopPosition),
+            cnt(|p| !p.refs.is_empty()), cnt(|p| !p.sloid.is_empty()), cnt(|p| p.uic_ref != 0), cnt(|p| p.level != LEVEL_NONE), cnt(|p| p.modes != 0),
         );
         if list_platforms {
             let mut rows: Vec<String> = ps.iter().filter(|p| p.kind != PlatformKind::StopPosition).map(|p| {
-                format!("  {:<22} refs {:<10} level {:<3} {} {:<11} modes {:06b} uic {:<8} edges {:<3} {:.6},{:.6} {}",
+                format!(
+                    "  {:<22} refs {:<10} level {:<3} {} {:<11} modes {:06b} uic {:<8} edges {:<3} {:.6},{:.6} {}",
                     p.name, p.refs.join(";"), level_str(p.level), ["node", "way ", "rel "][p.osm_type as usize],
-                    p.osm_id, p.modes, p.uic_ref, p.edges.len(), p.pos.lat_deg(), p.pos.lon_deg(), p.sloid)
+                    p.osm_id, p.modes, p.uic_ref, p.edges.len(), p.pos.lat_deg(), p.pos.lon_deg(), p.sloid,
+                )
             }).collect();
             rows.sort();
             for r in rows { let _ = writeln!(s, "{r}"); }
@@ -1025,40 +938,32 @@ pub mod stats {
     pub fn connectivity(g: &WalkGraph, c: &Components, bbox: Option<&BBox>, list: usize) -> String {
         let mut s = String::new();
         let main = (0..c.edges.len()).max_by_key(|&i| c.edges[i]).unwrap_or(0) as u32;
-        let (mut per, mut total, mut total_m): (BTreeMap<u32, (u32, f64, u32)>, u64, f64) = (BTreeMap::new(), 0, 0.0);
+        let (mut per, mut total, mut total_m) = (BTreeMap::<u32, (u32, f64, u32)>::new(), 0u64, 0.0);
         for (ei, e) in g.edges.iter().enumerate() {
             if bbox.is_some_and(|b| !edge_in_box(g, ei as u32, b)) { continue; }
             let len = g.edge_len_m(ei as u32) as f64;
-            total += 1;
-            total_m += len;
+            (total, total_m) = (total + 1, total_m + len);
             let p = per.entry(c.comp[e.a as usize]).or_insert((0, 0.0, ei as u32));
-            p.0 += 1;
-            p.1 += len;
+            (p.0, p.1) = (p.0 + 1, p.1 + len);
         }
         let (me, mm, _) = per.get(&main).copied().unwrap_or((0, 0.0, 0));
         let _ = writeln!(
-            s,
-            "components touching the selection: {}; largest holds {:.3}% of edges ({me} of {total}) and {:.3}% of length",
-            per.len(),
-            100.0 * me as f64 / total.max(1) as f64,
-            100.0 * mm / total_m.max(1e-9)
+            s, "components touching the selection: {}; largest holds {:.3}% of edges ({me} of {total}) and {:.3}% of length",
+            per.len(), 100.0 * me as f64 / total.max(1) as f64, 100.0 * mm / total_m.max(1e-9),
         );
         let mut others: Vec<_> = per.into_iter().filter(|(k, _)| *k != main).collect();
         others.sort_by_key(|a| std::cmp::Reverse(a.1 .0));
         for (_, (n, m, ei)) in others.iter().take(list) {
-            let e = &g.edges[*ei as usize];
-            let p = g.nodes[e.a as usize];
+            let (e, p) = (&g.edges[*ei as usize], g.nodes[g.edges[*ei as usize].a as usize]);
             let _ = writeln!(
-                s,
-                "  fragment: {n:>4} edges {m:>7.1} m  e.g. way {} {} level {} at {:.6},{:.6} name {:?}",
-                g.osm_way(*ei), KIND_NAMES[e.kind as usize], level_str(e.level_a), p.lat_deg(), p.lon_deg(), g.edge_name(*ei)
+                s, "  fragment: {n:>4} edges {m:>7.1} m  e.g. way {} {} level {} at {:.6},{:.6} name {:?}",
+                g.osm_way(*ei), KIND_NAMES[e.kind as usize], level_str(e.level_a), p.lat_deg(), p.lon_deg(), g.edge_name(*ei),
             );
         }
         s
     }
 
     fn level_or_ground(l: Level2) -> Level2 { if l == LEVEL_NONE { 0 } else { l } }
-
     fn usable(e: &WalkEdge, step_free: bool) -> bool {
         !step_free || match e.kind { EdgeKind::Steps => e.flags & EF_RAMP != 0, EdgeKind::Escalator => false, _ => e.flags & EF_WHEELCHAIR_NO == 0 }
     }
@@ -1074,11 +979,8 @@ pub mod stats {
             if !bb.intersects(&reach) || only.is_some_and(|(c, id)| c.comp[e.a as usize] != id) { continue; }
             let (mut done, len) = (0f32, g.edge_len_m(ei as u32).max(0.01));
             for w in geom.windows(2) {
-                let seg = w[0].dist_m(&w[1]);
-                let (t, d) = project_on_segment(&p, &w[0], &w[1]);
-                if best.is_none_or(|b| d < b.2) {
-                    best = Some((ei as u32, ((done + t * seg) / len).clamp(0.0, 1.0), d));
-                }
+                let (seg, (t, d)) = (w[0].dist_m(&w[1]), project_on_segment(&p, &w[0], &w[1]));
+                if best.is_none_or(|b| d < b.2) { best = Some((ei as u32, ((done + t * seg) / len).clamp(0.0, 1.0), d)); }
                 done += seg;
             }
         }
@@ -1086,26 +988,10 @@ pub mod stats {
     }
 
     #[derive(Clone, Debug)]
-    pub struct TestLeg {
-        pub way: i64,
-        pub kind: EdgeKind,
-        pub level_a: Level2,
-        pub level_b: Level2,
-        pub len_m: f32,
-        pub name: String,
-        pub flags: u16,
-    }
+    pub struct TestLeg { pub way: i64, pub kind: EdgeKind, pub level_a: Level2, pub level_b: Level2, pub len_m: f32, pub name: String, pub flags: u16 }
 
     #[derive(Clone, Debug)]
-    pub struct TestRoute {
-        pub dist_m: f32,
-        pub snap_from_m: f32,
-        pub snap_to_m: f32,
-        pub lifts: u32,
-        pub steps: u32,
-        pub escalators: u32,
-        pub legs: Vec<TestLeg>,
-    }
+    pub struct TestRoute { pub dist_m: f32, pub snap_from_m: f32, pub snap_to_m: f32, pub lifts: u32, pub steps: u32, pub escalators: u32, pub legs: Vec<TestLeg> }
 
     #[derive(PartialEq)]
     struct QItem(f32, u32);
@@ -1115,13 +1001,13 @@ pub mod stats {
 
     pub fn route(g: &WalkGraph, from: (u32, f32, f32), to: (u32, f32, f32), step_free: bool) -> Option<TestRoute> {
         let (mut dist, mut prev, mut heap) = (vec![f32::INFINITY; g.nodes.len()], vec![u32::MAX; g.nodes.len()], BinaryHeap::new());
-        let (fe, te) = (&g.edges[from.0 as usize], &g.edges[to.0 as usize]);
+        let (fe, te, fe_len, te_len) = (&g.edges[from.0 as usize], &g.edges[to.0 as usize], g.edge_len_m(from.0), g.edge_len_m(to.0));
         let can = |e: &WalkEdge, from_a: bool| usable(e, step_free) && !(from_a && e.flags & EF_ONEWAY_BA != 0) && !(!from_a && e.flags & EF_ONEWAY_AB != 0);
-        let (fe_len, te_len) = (g.edge_len_m(from.0), g.edge_len_m(to.0));
-        if can(fe, false) { dist[fe.a as usize] = fe_len * from.1; heap.push(QItem(dist[fe.a as usize], fe.a)); }
-        if can(fe, true) {
-            let d = fe_len * (1.0 - from.1);
-            if d < dist[fe.b as usize] { dist[fe.b as usize] = d; heap.push(QItem(d, fe.b)); }
+        for (ok, node, d) in [(can(fe, false), fe.a, fe_len * from.1), (can(fe, true), fe.b, fe_len * (1.0 - from.1))] {
+            if ok && d < dist[node as usize] {
+                dist[node as usize] = d;
+                heap.push(QItem(d, node));
+            }
         }
         let (mut best, mut best_end) = (f32::INFINITY, u32::MAX);
         if from.0 == to.0 && can(fe, to.1 >= from.1) { best = fe_len * (to.1 - from.1).abs(); }
@@ -1137,8 +1023,7 @@ pub mod stats {
                 if !can(e, from_a) { continue; }
                 let (v, nd) = (if from_a { e.b } else { e.a }, d + g.edge_len_m(ei));
                 if nd < dist[v as usize] {
-                    dist[v as usize] = nd;
-                    prev[v as usize] = ei;
+                    (dist[v as usize], prev[v as usize]) = (nd, ei);
                     heap.push(QItem(nd, v));
                 }
             }
@@ -1160,9 +1045,8 @@ pub mod stats {
         chain.reverse();
         let mut r = TestRoute { dist_m: best, snap_from_m: from.2, snap_to_m: to.2, lifts: 0, steps: 0, escalators: 0, legs: Vec::new() };
         for (ei, m) in chain {
-            let e = &g.edges[ei as usize];
+            let (e, way) = (&g.edges[ei as usize], g.osm_way(ei));
             match e.kind { EdgeKind::Lift => r.lifts += 1, EdgeKind::Steps => r.steps += e.steps as u32, EdgeKind::Escalator => r.escalators += 1, _ => {} }
-            let way = g.osm_way(ei);
             match r.legs.last_mut() {
                 Some(l) if l.way == way && l.kind == e.kind && way != 0 && e.kind != EdgeKind::Lift => {
                     l.len_m += m;
@@ -1179,28 +1063,36 @@ pub mod stats {
         let _ = writeln!(s, "    {:.0} m (snap {:.1} m / {:.1} m), lifts {}, steps {}, escalators {}", r.dist_m, r.snap_from_m, r.snap_to_m, r.lifts, r.steps, r.escalators);
         for l in &r.legs {
             let lv = if l.level_a == l.level_b { level_str(l.level_a) } else { format!("{}→{}", level_str(l.level_a), level_str(l.level_b)) };
-            let _ = writeln!(s, "      {:>6.1} m  {:<10} level {:<6} way {:<11} {}{}", l.len_m, KIND_NAMES[l.kind as usize], lv, l.way, l.name, if l.flags & EF_AREA != 0 { " [area]" } else { "" });
+            let _ = writeln!(
+                s, "      {:>6.1} m  {:<10} level {:<6} way {:<11} {}{}",
+                l.len_m, KIND_NAMES[l.kind as usize], lv, l.way, l.name, if l.flags & EF_AREA != 0 { " [area]" } else { "" },
+            );
         }
         s
     }
 
     pub fn check(g: &WalkGraph, x: &OsmExtract) -> Vec<String> {
         let (mut bad, n) = (Vec::new(), g.nodes.len());
-        if g.node_flags.len() != n || g.edge_way.len() != g.edges.len() {
-            return vec!["array lengths disagree".into()];
-        }
+        if g.node_flags.len() != n || g.edge_way.len() != g.edges.len() { return vec!["array lengths disagree".into()]; }
         if g.names.first().is_none_or(|s| !s.is_empty()) { bad.push("names[0] is not the empty string".into()); }
         let mut deg = vec![0u32; n];
         for (i, e) in g.edges.iter().enumerate() {
             if bad.len() > 50 { break; }
-            if e.a as usize >= n || e.b as usize >= n { bad.push(format!("edge {i}: node out of range")); continue; }
-            deg[e.a as usize] += 1;
-            deg[e.b as usize] += 1;
+            if e.a as usize >= n || e.b as usize >= n {
+                bad.push(format!("edge {i}: node out of range"));
+                continue;
+            }
+            (deg[e.a as usize], deg[e.b as usize]) = (deg[e.a as usize] + 1, deg[e.b as usize] + 1);
             if e.a == e.b { bad.push(format!("edge {i}: self loop")); }
             let (lo, hi) = (e.geom_off as usize, g.edges.get(i + 1).map_or(g.geom.len(), |n| n.geom_off as usize));
-            if hi < lo + 2 || hi > g.geom.len() { bad.push(format!("edge {i}: bad geometry range")); continue; }
+            if hi < lo + 2 || hi > g.geom.len() {
+                bad.push(format!("edge {i}: bad geometry range"));
+                continue;
+            }
             let geom = g.edge_geom(i as u32);
-            if geom[0] != g.nodes[e.a as usize] || geom[geom.len() - 1] != g.nodes[e.b as usize] { bad.push(format!("edge {i}: geometry does not start/end at its nodes")); }
+            if geom[0] != g.nodes[e.a as usize] || geom[geom.len() - 1] != g.nodes[e.b as usize] {
+                bad.push(format!("edge {i}: geometry does not start/end at its nodes"));
+            }
             let (len, edge_m) = (kante_core::geo::polyline::length_m(geom), g.edge_len_m(i as u32));
             if (len - edge_m).abs() > 0.2 + len * 0.001 { bad.push(format!("edge {i}: len_dm {} but geometry is {len:.1} m", g.edge_len_dm(i as u32))); }
             if e.name as usize >= g.names.len() { bad.push(format!("edge {i}: name out of range")); }
@@ -1212,7 +1104,9 @@ pub mod stats {
         for v in 0..n as u32 {
             if bad.len() > 50 { break; }
             let inc = g.incident(v);
-            if inc.len() as u32 != deg[v as usize] || inc.is_empty() { bad.push(format!("node {v}: adjacency has {} edges, expected {}", inc.len(), deg[v as usize])); }
+            if inc.len() as u32 != deg[v as usize] || inc.is_empty() {
+                bad.push(format!("node {v}: adjacency has {} edges, expected {}", inc.len(), deg[v as usize]));
+            }
             for &e in inc {
                 if g.edges[e as usize].a != v && g.edges[e as usize].b != v { bad.push(format!("node {v}: adjacency lists edge {e} which does not touch it")); }
             }
@@ -1234,13 +1128,7 @@ pub mod stats {
         let mut s = String::new();
         for n in 0..g.nodes.len() as u32 {
             if bbox.is_some_and(|b| !b.contains(&g.nodes[n as usize])) || g.node_flags[n as usize] & NF_ELEVATOR != 0 { continue; }
-            let mut lv: Vec<(Level2, i64, EdgeKind)> = Vec::new();
-            for &ei in g.incident(n) {
-                let e = &g.edges[ei as usize];
-                if e.level_a == e.level_b && !matches!(e.kind, EdgeKind::Steps | EdgeKind::Escalator | EdgeKind::Lift) && e.level_a != LEVEL_NONE && !lv.iter().any(|x| x.0 == e.level_a) {
-                    lv.push((e.level_a, g.osm_way(ei), e.kind));
-                }
-            }
+            let lv = flat_levels_at(g, n);
             if lv.len() >= 2 {
                 let d: Vec<String> = lv.iter().map(|x| format!("level {} way {} {}", level_str(x.0), x.1, KIND_NAMES[x.2 as usize])).collect();
                 let _ = writeln!(s, "  {:.6},{:.6}: {}", g.nodes[n as usize].lat_deg(), g.nodes[n as usize].lon_deg(), d.join(" | "));

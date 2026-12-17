@@ -8,7 +8,9 @@ fn main() -> anyhow::Result<()> {
     for s in &a[1..] {
         let v: Vec<f64> = s.split(',').map(|x| x.parse().unwrap()).collect();
         let p = LatLon::from_deg(v[0], v[1]);
-        let mut best: Vec<(f32, u32)> = g.nodes.iter().enumerate().map(|(i, q)| (if (q.lat - p.lat).abs() < 3000 { q.dist_m(&p) } else { 1e9 }, i as u32)).filter(|x| x.0 < 3.0).collect();
+        let mut best: Vec<(f32, u32)> = g.nodes.iter().enumerate()
+            .map(|(i, q)| (if (q.lat - p.lat).abs() < 3000 { q.dist_m(&p) } else { 1e9 }, i as u32))
+            .filter(|x| x.0 < 3.0).collect();
         best.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap());
         println!("== {s}");
         for (d, n) in best.iter().take(4) {
@@ -17,7 +19,10 @@ fn main() -> anyhow::Result<()> {
                 let ed = &g.edges[e as usize];
                 let (here, there, other) = if ed.a == *n { (ed.level_a, ed.level_b, ed.b) } else { (ed.level_b, ed.level_a, ed.a) };
                 let q = g.nodes[other as usize];
-                println!("   e{e} way {:<11} {:<10} lvl {:>4}→{:<4} flags {:#06x} {:>6.1} m brg {:>3.0} → node {other} '{}'", g.osm_way(e), format!("{:?}", ed.kind), lv(here), lv(there), ed.flags, g.edge_len_m(e), g.nodes[*n as usize].bearing_deg(&q), g.edge_name(e));
+                println!(
+                    "   e{e} way {:<11} {:<10} lvl {:>4}→{:<4} flags {:#06x} {:>6.1} m brg {:>3.0} → node {other} '{}'",
+                    g.osm_way(e), format!("{:?}", ed.kind), lv(here), lv(there), ed.flags, g.edge_len_m(e), g.nodes[*n as usize].bearing_deg(&q), g.edge_name(e)
+                );
             }
         }
     }
