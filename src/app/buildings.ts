@@ -20,7 +20,7 @@
 // connection, or on a ride the follow camera follows, only the cells round the middle of the map are loaded.
 import * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
-import { overDraped, ramp } from './terrain.ts';
+import { drawnLand, drawnLandVersion, overDraped, ramp } from './terrain.ts';
 import { LAYER as XRAY_LAYER } from './xray-layer.ts';
 import { ROUTE_FC } from './journey-map.ts';
 import { followCamOn } from './follow-cam.ts';
@@ -67,13 +67,16 @@ const DECODER_TRIES = 3;
 /** How long (ms) a cell takes to rise when it comes (a bridge too: bridge-layer.ts), and how: eased in and out. */
 export const RISE_MS = 450;
 export const ease = (t: number) => t * t * (3 - 2 * t);
-/** How deep (m) the foot of a wall is sunk into the ground. */
-const SKIRT = 6;
-/** The ground under a cell is sampled at most this far apart (m), and taken as plane between the samples. */
+/** How deep (m) the foot of a wall is sunk under the building's foot: so far that the walls reach the drawn ground
+ *  where it falls away under a building (6 m left 1 corner in 400 of a steep street in Lausanne 2–13 m in the air). */
+const SKIRT = 15;
+/** Off the drawn land, the terrain model is sampled at most this far apart (m) under a cell (placeBases()). */
 const GROUND_STEP = 40;
 /** A call working out the buildings' feet takes this long at most (ms): what is left waits for the next frame, or a
  *  moment (syncBases()). */
 const BASES_MS = 2;
+/** Bases half worked out longer ago than this (ms) are begun again (placeBases()). */
+const PLACING_MS = 2000;
 /** How far round the middle of the map the route is put into the mask, in loading radii: as far as buildings stand
  *  (1.1), and the third of a radius the middle may move before it is worked out again. */
 const ROUTE_REACH = 1.1 + 1 / 3;
@@ -101,6 +104,8 @@ interface Tile {
   basesFor: string;
   /** They were worked out while some of the land under it had not come (placeBases()). */
   partial?: boolean;
+  /** How far the bases being worked out have got, when a call ran out of time in the cell (placeBases()). */
+  placing?: Placing;
   /** Its lowest and highest foot, and its tallest building (m). */
   low: number; high: number; top: number;
   triangles: number; bytes: number;
@@ -353,6 +358,7 @@ function ready(t: Tile, data: BuildingTile) {
   t.keys = data.parts.map((p) => p.keys);
   t.bases = data.parts.map((p) => new Float32Array(Math.ceil(p.centers.length / 8) * 4));
   t.basesFor = '';
+  t.placing = undefined;
   t.top = data.top;
   t.triangles = data.triangles;
   t.bytes = tileBytes(data);
@@ -542,48 +548,72 @@ function isStation(key: number): boolean {
 /** Raised when the land drawn may have changed (its tiles came, a new terrain). */
 let terrainVersion = 0;
 /** Works out the heights the buildings' feet stand at: the lowest ground as the map draws it under each building's
- *  lowest corners (where its foot meets the ground: on a slope its downhill side; footGround()), sampled at most
- *  GROUND_STEP apart over the cell (16 samples for an sb3_0 cell, 171 for an sb2_0 one; 3 × 3 put Lausanne's buildings
- *  up to 47 m off) and taken between those. False without the terrain. Where the land's tiles have not come, the map
- *  gives 0 m (no land in Switzerland lies there): the cell is `partial`, and worked out again as soon as more of them
- *  come (syncBases()). */
-function placeBases(t: Tile): boolean {
-  const c = t.cell;
+ *  lowest corners (where its foot meets the ground: on a slope its downhill side; footGround()). The ground is the
+ *  terrain's mesh as drawn (drawnLand(): flat triangles between corners 13–50 m apart), not the terrain model it is
+ *  drawn from: the model, sampled 40 m apart over the cell and taken as plane between, put a foot 3 m under or 6 m over
+ *  the drawn ground (1 building in 12 more than 2 m off by the ETH). Where the cell is off the drawn land (off the
+ *  screen) that is still what it stands on, asked of the model only where needed: such a point asked of the map
+ *  itself took 4 times as long as the rest of the cell; it is worked out again when the land drawn changes
+ *  (drawnLandVersion(), when the map is idle). What they were worked out for (Tile.basesFor); null without the
+ *  terrain, or when it is `until` (performance.now(), looked at every 16 buildings done) before the cell is done: the next
+ *  call goes on where this one stopped (a big cell took 8 ms on a slow phone), on the land as drawn then, and the cell
+ *  counts as worked out for the land it began on (on a ride the land drawn changes every few frames: begun again each
+ *  time, the cell might never be done), so it is worked out again if that changed. Where the land's tiles have not
+ *  come, the map draws 0 m (no land in Switzerland lies there): the cell is `partial`, and worked out again as soon
+ *  as more of them come (syncBases()). */
+function placeBases(t: Tile, until: number): string | null {
+  if (!map.terrain) return null;
+  const c = t.cell, land = drawnLand();
+  // the cell's metres in Mercator's world (0–1), as the buildings are drawn (place())
+  const o = maplibregl.MercatorCoordinate.fromLngLat(c.center, 0), s = o.meterInMercatorCoordinateUnits();
+  // off the drawn land: the model, GROUND_STEP apart, each sample asked of the map when first needed
   const hx = mercatorMetres(c.center, [c.east, c.center[1]])[0], hy = mercatorMetres(c.center, [c.center[0], c.north])[1];
-  const nx = Math.ceil(2 * hx / GROUND_STEP) + 1, ny = Math.ceil(2 * hy / GROUND_STEP) + 1, g = new Float64Array(nx * ny);
-  let partial = false;
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const e = map.queryTerrainElevation([c.west + (c.east - c.west) * i / (nx - 1), c.south + (c.north - c.south) * j / (ny - 1)]);
-    if (e === null) return false;
-    if (e === 0) partial = true;
-    g[j * nx + i] = e;
-  }
-  // the ground at x, y (m from the cell's middle): between the samples, or asked of the map where a building reaches
-  // over the cell's edge
-  const ground = (x: number, y: number) => {
-    let u = (x / hx + 1) / 2 * (nx - 1), v = (y / hy + 1) / 2 * (ny - 1);
-    if (u < 0 || v < 0 || u > nx - 1 || v > ny - 1) {
-      const e = map.queryTerrainElevation(mercatorLngLat(c.center, x, y));
-      if (e === 0) partial = true;
-      if (e !== null) return e;
-      u = Math.min(nx - 1, Math.max(0, u)); v = Math.min(ny - 1, Math.max(0, v));
+  const nx = Math.ceil(2 * hx / GROUND_STEP) + 1, ny = Math.ceil(2 * hy / GROUND_STEP) + 1;
+  let g: Float64Array | null = null, partial = false;
+  const sample = (i: number, j: number) => {
+    const at = j * nx + i;
+    if (Number.isNaN(g![at])) {
+      g![at] = map.queryTerrainElevation([c.west + (c.east - c.west) * i / (nx - 1), c.south + (c.north - c.south) * j / (ny - 1)]) ?? 0;
     }
-    const i = Math.min(nx - 2, Math.floor(u)), j = Math.min(ny - 2, Math.floor(v)), fu = u - i, fv = v - j;
-    return (g[j * nx + i] * (1 - fu) + g[j * nx + i + 1] * fu) * (1 - fv) + (g[(j + 1) * nx + i] * (1 - fu) + g[(j + 1) * nx + i + 1] * fu) * fv;
+    if (!g![at]) partial = true; // (and so taken between with the samples round it)
+    return g![at];
   };
-  t.low = Infinity; t.high = -Infinity;
-  t.lowest.forEach((lowest, k) => {
-    const bases = t.bases[k], keys = t.keys[k];
-    for (let b = 0; b < t.centers[k].length / 2; b++) {
-      const base = footGround(lowest, b, ground);
-      bases[b] = base + (isStation(keys[b]) ? STATION_MARK : 0);
-      t.low = Math.min(t.low, base); t.high = Math.max(t.high, base);
+  const model = (x: number, y: number) => {
+    const u = (x / hx + 1) / 2 * (nx - 1), v = (y / hy + 1) / 2 * (ny - 1);
+    if (u < 0 || v < 0 || u > nx - 1 || v > ny - 1) return map.queryTerrainElevation(mercatorLngLat(c.center, x, y)) ?? 0;
+    g ??= new Float64Array(nx * ny).fill(NaN);
+    const i = Math.min(nx - 2, Math.floor(u)), j = Math.min(ny - 2, Math.floor(v)), fu = u - i, fv = v - j;
+    return (sample(i, j) * (1 - fu) + sample(i + 1, j) * fu) * (1 - fv) + (sample(i, j + 1) * (1 - fu) + sample(i + 1, j + 1) * fu) * fv;
+  };
+  const ground = (x: number, y: number) => {
+    const e = land?.(o.x + x * s, o.y - y * s) ?? model(x, y);
+    if (!e) partial = true;
+    return e;
+  };
+  // (begun again if the stations' buildings came meanwhile, or long ago: a cell left and come back to)
+  const now = performance.now();
+  if (t.placing && (!t.placing.key.endsWith(`/${stationsVersion}`) || now - t.placing.begun > PLACING_MS)) t.placing = undefined;
+  const at = t.placing ??= { key: basesKey(), begun: now, k: 0, b: 0, low: Infinity, high: -Infinity, partial: false };
+  let done = 0;
+  for (; at.k < t.lowest.length; at.k++, at.b = 0) {
+    const lowest = t.lowest[at.k], bases = t.bases[at.k], keys = t.keys[at.k], n = t.centers[at.k].length / 2;
+    for (; at.b < n; at.b++) {
+      if (++done % 16 === 0 && performance.now() > until) { at.partial ||= partial; return null; }
+      const base = footGround(lowest, at.b, ground);
+      bases[at.b] = base + (isStation(keys[at.b]) ? STATION_MARK : 0);
+      at.low = Math.min(at.low, base); at.high = Math.max(at.high, base);
+      // (its box, for the cells drawn meanwhile, holds what has been written)
+      if (t.basesFor) { t.low = Math.min(t.low, base); t.high = Math.max(t.high, base); }
     }
-  });
-  if (t.low > t.high) t.low = t.high = g[Math.floor(ny / 2) * nx + Math.floor(nx / 2)];
-  t.partial = partial;
-  return true;
+  }
+  t.placing = undefined;
+  if (at.low > at.high) at.low = at.high = ground(0, 0);
+  t.low = at.low; t.high = at.high; t.partial = at.partial || partial;
+  return at.key;
 }
+/** Bases half worked out (Tile.placing): begun for the terrain's and stations' versions `key` at `begun`, done up to part k's
+ *  building b, the lowest and highest of them so far, and whether any stood where the land had not come. */
+interface Placing { key: string; begun: number; k: number; b: number; low: number; high: number; partial: boolean }
 let basesTimer = 0;
 /** What the bases are worked out for (Tile.basesFor). */
 const basesKey = () => `${terrainVersion}/${stationsVersion}`;
@@ -593,19 +623,23 @@ const basesKey = () => `${terrainVersion}/${stationsVersion}`;
  *  stood at 0 m, under the land, till the ride stopped). */
 const urgent = (t: Tile) => !t.basesFor || !t.basesFor.endsWith(`/${stationsVersion}`)
   || (!!t.partial && !t.basesFor.startsWith(`${terrainVersion}/`));
-/** Works out the feet of the cells wanted that have none or are `urgent` (not drawn till then) and, with `all`, of
- *  those the land has changed under: in a handler, not while a frame is drawn, and at most
- *  BASES_MS a call (an sb2_0 cell's 171 samples of the land take 1.3 ms on a slow phone, and the whole view used to
- *  take 22 ms in one frame). What is left: in the next frame (the urgent ones), or in a moment (the others). */
+/** Works out the feet of the cells wanted that have none (not drawn till then), then of those `urgent`, and, with
+ *  `all`, of those the land has changed under: in a handler, not while a frame is drawn, and about BASES_MS a call
+ *  (an sb2_0 cell's 171 samples of the land take 1.3 ms on a slow phone, and the whole view used to take 22 ms in one
+ *  frame). What is left: in the next frame (the urgent ones), or in a moment (the others). (A cell whose land keeps
+ *  coming, worked out again and again, does not keep new ones from being drawn.) */
 function syncBases(all: boolean) {
   if (!map.terrain) return;
   const t0 = performance.now(), key = basesKey();
+  const rank = (t: Tile) => !t.basesFor ? 0 : urgent(t) ? 1 : 2;
   let changed = false, left = false;
-  for (const fresh of all ? [true, false] : [true]) {
+  for (const r of all ? [0, 1, 2] : [0, 1]) {
     for (const t of wanted) {
-      if (t.state !== 'ready' || t.basesFor === key || urgent(t) !== fresh) continue;
+      if (t.state !== 'ready' || t.basesFor === key || rank(t) !== r) continue;
       if (performance.now() - t0 > BASES_MS) { left = true; break; }
-      if (placeBases(t)) { t.basesFor = key; changed = true; }
+      const done = placeBases(t, t0 + BASES_MS);
+      if (done === null) { left = true; break; }
+      t.basesFor = done; changed = true;
     }
     if (left) break;
   }
@@ -700,8 +734,9 @@ void main() {
   v_station = base > ${STATION_MARK / 2}.0 ? 1.0 : 0.0;
   base -= v_station * ${STATION_MARK}.0;
   float h = a_pos.z * 0.1 * u_lift;
-  v_pos = vec3(a_pos.xy * 0.1, base + h - (foot ? u_skirt : 0.0));
-  v_h = h;
+  // the foot of a wall: at the building's foot, sunk into the ground (whatever its own height: FOOT)
+  v_pos = vec3(a_pos.xy * 0.1, foot ? base - u_skirt : base + h);
+  v_h = foot ? -u_skirt : h;
   gl_Position = u_matrix * vec4(v_pos, 1.0);
 }`;
 /** How a surface is lit, shared with the bridges (bridge-layer.ts) so the two look the same: `shade(pos, h)`, the colour
@@ -1242,7 +1277,14 @@ export function start() {
   map.on('sourcedata', (e) => { if (e.sourceId === 'terrain-dem' && e.tile) { terrainVersion++; schedule(); } });
   map.on('terrain', () => { terrainVersion++; schedule(); });
   map.on('idle', () => syncBases(true));
-  map.on('render', () => { if (wanted.some((t) => t.state === 'ready' && urgent(t))) syncBases(false); });
+  // (and as other tiles of it are drawn, or its grid is made finer or coarser: the drawn land changes shape)
+  let land = 0;
+  map.on('render', () => {
+    if (!wanted.length) return;
+    const v = drawnLandVersion();
+    if (v !== land) { land = v; terrainVersion++; }
+    if (wanted.some((t) => t.state === 'ready' && urgent(t))) syncBases(false);
+  });
   SETTINGS.onChange((patch) => { if ('buildings3d' in patch) { pick(); map.triggerRepaint(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pick(); });
   pick();

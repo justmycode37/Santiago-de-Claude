@@ -122,23 +122,43 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
   Positions are 16-bit, in decimetres round the cell's centre, with each corner's building in the fourth value. Uploads
   to the GPU are spread over frames, at most 400 KB per frame.
 - **On the ground:** each building's foot is put on the land as the map draws it where that is lowest under its lowest
-  corners, and its walls go 6 m further down, so none floats on a slope; its other walls stand as much higher as the
-  data has them. Its lowest corners are those within 0.3 m of its lowest; of them, the 8 furthest out east, north-east,
+  corners, and the feet of its walls go 15 m further down, so none floats on a slope; its other corners stand as much
+  higher as the data has them. Its lowest corners are those within 0.3 m of its lowest; of them, the 8 furthest out east, north-east,
   north and so on are kept (`BuildingPart.lowest`, `footGround()`). Where the walls follow the slope, they all lie on
   its downhill side. Where the floor is flat (most of `sb2_0`, and many houses of `sb3_0`), they lie all round it, and
   the downhill one is among them. It used to be one corner: the lowest, which on a flat floor was the one furthest
   from the cell's middle (the plane at the middle falls away from the Earth's curve by under a millimetre there; the
   heights are now taken from the curve), uphill as often as downhill. Both houses of the test's cell in Höngg have
   flat floors (42 and 85 m across); on land falling 20%, that one corner was up to 8 and 17 m above the lowest ground
-  under them. The land is sampled at most 40 m apart over each cell (16 samples for an
-  `sb3_0` cell, 171 for an `sb2_0` one; again when the terrain's tiles change) and taken as plane between them; a
-  building reaching over the cell's edge is asked of the map itself. It used to be the land under each building's
-  middle, from a 3 × 3 grid (339 m apart in an `sb2_0` cell). Against the map's land at each lowest corner
+  under them. The land is the terrain's mesh as MapLibre draws it (`drawnLand()` in `terrain.ts`): each drawn tile is a
+  grid of 16 or 32 squares a side, its corners sampled from the elevation model, flat triangles between. When other tiles
+  are drawn or the grid changes (`drawnLandVersion()`), the feet are worked out again: at once for cells new or
+  `partial`, the others when the map is idle. The model itself, which
+  `queryTerrainElevation()` samples, lies metres off that mesh between its corners: sampled 40 m apart over each cell
+  and taken as plane between, as before, it put feet 3 m under or 6 m over the drawn ground by the ETH (1 building in
+  12 more than 2 m off; now the median and 95th percentile are 0, the 5th −0.9 m). Off the drawn tiles (off the
+  screen) the model is still sampled 40 m apart, each sample only when needed. A big cell is worked out over several
+  frames (at most 2 ms a call), going on where it stopped. It used to be the land under each building's middle, from
+  a 3 × 3 grid (339 m apart in an `sb2_0` cell). Against the map's land at each lowest corner
   (measured in the page with `buildings3d.feet()`, 9 Dec 2026): Lausanne's Cité, 2,743 buildings, median 3.7 m off
   before, 0.6 m after, 90th percentile 20.7 m → 2.4 m, worst +121/−68 m → +11.8/−9.6 m, more than the 6 m sunk
   979 → 28; by Lausanne's station 3.0 → 0.5 m (worst +39/−33 → +9.9/−7.1 m); on the Zürichberg 0.9 → 0.4 m (worst
   +8.7/−5.2 → +6.7/−3.9 m). A building whose lowest point stands clear of its ground (`DACH_MAX` minus its height
   above `GELAENDEPUNKT`: an open roof, a canopy on pillars) keeps that clearance (`feet()`).
+- **Walls on a terrace:** the elevation model is the bare ground, without the terraces, podiums and ramps built on it.
+  The ETH's west wings stand on the Polyterrasse, 12–19 m over the street: their walls' feet stood that high over the
+  drawn land, which showed under them. So the foot of any wall, not only the building's lowest, goes down with the
+  building's foot (`wallFeet()` in `building-tiles.ts`, flagged `FOOT` like the lowest corners): a corner lowest
+  where it stands, with at least 2.5 m of wall over it, met by no face but walls and floors. The data has no floors on
+  the ground, only under such raised parts (a face whose corners are all such feet); a step of the roofs is not one
+  (walls stand under its outer corners), nor are eaves (no wall over them). Open buildings, canopies and bridges
+  (`OBJEKTART` `Offenes Gebaeude`, `Flugdach`, `Verbindungsbrücke`, `Bruecke gedeckt`) keep their walls where they
+  are. By the ETH 415 corners went down; checked against the drawn land with the walls' feet 15 m deep, 0 of 8,000
+  feet float there and by Zürich HB, and 5 of 8,600 in Lausanne's Cité (up to 6.5 m: one building by the Pont
+  Bessières reaching down into the Flon, where the data and the model disagree by tens of metres); 6 m left 26 there,
+  up to 12.7 m. It costs the worker 20–40% more time per cell (10.3 → 12.5 ms to 48 → 56 ms on a desktop).
+  The exaggeration (1.3) still parts neighbours: buildings are drawn to scale on a land 1.3 times as steep, so two
+  standing 10 m apart in height drift 3 m apart (the Polyterrasse's block sits some 4–5 m under the ETH's entrance).
 - **Look:** matte and quiet, in the map's own tones for light and dark; each pixel is lit by the way its face looks
   (the normal from screen-space derivatives, straight up for a face seen edge-on, which has none; the data's normals
   are not loaded), roofs a little darker than walls, darker towards the foot. Buildings rise in with the tilt, the
@@ -161,8 +181,9 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
 - **Feet off the frame:** the buildings' feet are worked out in the map's `render` handler for new cells only, and for
   the others once the map is idle, at most 2 ms of work a call (the rest in the next frame, or a moment later). The
   whole view used to be done in one call (9–13 ms in the run above; 21.7 ms seen in a review). Now the longest call
-  during a turn is 0.4–1.8 ms at 4× CPU slowdown; on the first tilt, the code still cold, 2–13 ms (a call does at
-  least one cell). Where the land's tiles have not come, the map gives 0 m: a cell worked out then is worked out again
+  during a turn is 0.4–1.8 ms at 4× CPU slowdown; on the first tilt, the code still cold, 2–13 ms (a call did at
+  least one cell; now a big cell is done over several calls, the time looked at every 16 buildings: 2.4–3.3 ms in
+  Lausanne and by Zürich HB, 1.9–3.9 ms before the drawn land was used). Where the land's tiles have not come, the map gives 0 m: a cell worked out then is worked out again
   in the next frame after more of them come. On a ride the follow camera glides all the time and the map is never
   idle, so such a cell used to stand at 0 m, under the land, until the ride stopped.
 - **Stations:** a train station is drawn as these buildings too, like any other: its halls, platform roofs and
@@ -389,7 +410,7 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   - **cable-stayed:** one or two towers with their stays fanned to the deck;
   - **beam** and the rest: the deck on piers.
 - **Its piers:** where the deck is over 4 m above the ground, a pier about every 20 m down to the land. Piers and
-  towers stand 6 m into the ground, as the buildings' walls do, so none floats on a slope.
+  towers stand 6 m into the ground (the buildings' walls 15 m), so none floats on a slope.
 - **Whole bridges:** the map's tiles cut a bridge at their edges. Each tile's pieces are cut to the tile exactly and
   joined end to end (`bridgeChains()`, the ends kept in cells of about 4 m); a piece along a tile's edge, in the
   tiles on both sides, is kept once. An end is on solid ground unless a tunnel

@@ -28,7 +28,7 @@ const map = {
 };
 mock.module('maplibre-gl', shape({ MercatorCoordinate: { fromLngLat: () => ({ x: 0, y: 0, z: 0, meterInMercatorCoordinateUnits: () => 1 }) } }));
 fake('map.ts', { map, CHECK_STYLES: false });
-fake('terrain.ts', { overDraped: () => undefined, ramp: (v: number, a: number, b: number) => Math.min(1, Math.max(0, (v - a) / (b - a))) });
+fake('terrain.ts', { drawnLand: () => null, drawnLandVersion: () => 0, overDraped: () => undefined, ramp: (v: number, a: number, b: number) => Math.min(1, Math.max(0, (v - a) / (b - a))) });
 fake('xray-layer.ts', { LAYER: 'xray' });
 fake('journey-map.ts', { ROUTE_FC: { features: [] } });
 fake('follow-cam.ts', { followCamOn: () => false });

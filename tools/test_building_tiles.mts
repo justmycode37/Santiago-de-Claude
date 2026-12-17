@@ -208,6 +208,66 @@ console.log('A flat floor on a slope: its foot on the ground at its downhill cor
   check(footGround([1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2], 0, (x, y) => x * 10 + y) === 12, 'a point given again is asked once (the same ground)');
 }
 
+console.log("The feet of a building's walls: down to the ground, not only its lowest (wallFeet())");
+{
+  // a building of boxes (m round the cell's middle, its faces as the data has them: none on the ground), and the
+  // corners drawn as feet (sunk into the ground), as "x,y,z" (m, z over the building's lowest)
+  type Box = { x: [number, number]; y: [number, number]; z: [number, number]; leave?: string };
+  const feetOf = (boxes: Box[], kind?: string, more: number[][][] = [], batch: Record<string, unknown[]> = {}) => {
+    const o: LngLat = [8.5476, 47.3763];
+    const [rx, ry, rz] = toEcef(o[0], o[1], 400);
+    const positions: number[] = [], indices: number[] = [];
+    const corner = ([x, y, z]: number[]) => {
+      const [lng, lat] = mercatorLngLat(o, x, y), [X, Y, Z] = toEcef(lng, lat, 400 + z);
+      positions.push(X - rx, Z - rz, -(Y - ry)); // (glTF y up, round the tile's centre)
+      return positions.length / 3 - 1;
+    };
+    const quad = (q: number[][]) => { const [a, b, c, d] = q.map(corner); indices.push(a, b, c, a, c, d); };
+    for (const { x: [x0, x1], y: [y0, y1], z: [z0, z1], leave = '' } of boxes) {
+      const faces: Record<string, number[][]> = {
+        b: [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], t: [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+        w: [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]], e: [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],
+        s: [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], n: [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]],
+      };
+      for (const [f, q] of Object.entries(faces)) if (!leave.includes(f)) quad(q);
+    }
+    for (const q of more) quad(q);
+    const decoded: DecodedMesh = { positions: new Float32Array(positions), indices: Uint32Array.from(indices), batchIds: new Float32Array(positions.length / 3) };
+    const tile: B3dm = { rtc: [rx, ry, rz], batchLength: 1, batch: kind ? { ...batch, OBJEKTART: [kind] } : batch, gltf: {}, bin: new Uint8Array() };
+    const part = tileMesh(tile, [{ data: new Uint8Array(), position: 0, batchId: 0, matrix: nodeMatrix({}) }], [decoded], o).parts[0];
+    const out: string[] = [];
+    for (let i = 0; i < part.positions.length; i += 4) {
+      if (part.positions[i + 3] >= FOOT) out.push([0, 1, 2].map((k) => Math.round(part.positions[i + k] / 10)).join(','));
+    }
+    return out.sort();
+  };
+  const ground = ['-10,-5,0', '-10,5,0', '0,-5,0', '0,5,0'];
+  // the ETH's west wings: a block on the street, and a wing on the terrace (12 m up, its floor under it)
+  const block: Box = { x: [-10, 0], y: [-5, 5], z: [0, 20], leave: 'b' };
+  const wing: Box = { x: [0, 10], y: [-4, 4], z: [12, 20], leave: 'w' };
+  const raised = feetOf([block, wing]);
+  check(JSON.stringify(raised) === JSON.stringify([...ground, '0,-4,12', '0,4,12', '10,-4,12', '10,4,12'].sort()),
+    `a wing on a terrace: the feet of its walls too, over its floor (${raised.filter((c) => !c.endsWith(',0')).join(' ')})`);
+  const canopy = feetOf([block, wing], 'Flugdach');
+  check(JSON.stringify(canopy) === JSON.stringify(ground), `a canopy's (Flugdach) stay where they are (${canopy.length - 4} more)`);
+  check(feetOf([block, wing], 'Verbindungsbrücke').length === 4 && feetOf([block, wing], 'Verbindungsbruecke').length === 4, 'and a bridge between buildings\' (both spellings)');
+  // one on pillars, 12 m over its ground (its roof's top less its height over its ground point: feet())
+  const pillars = feetOf([{ x: [0, 10], y: [-4, 4], z: [0, 8] }], undefined, [], { DACH_MAX: [520], GELAENDEPUNKT: [500] });
+  check(pillars.length === 0, `a building standing clear of its ground stays clear (${pillars.length} feet)`);
+  // a court roofed over 5 m up within parts 20 m tall: a roof, the sky over it, not a floor
+  const court = feetOf([{ x: [-10, 10], y: [-10, 10], z: [0, 20], leave: 'bt' }, { x: [-3, 3], y: [-3, 3], z: [5, 20], leave: 't' }], undefined, [
+    [[-10, 3, 20], [10, 3, 20], [10, 10, 20], [-10, 10, 20]], [[-10, -10, 20], [10, -10, 20], [10, -3, 20], [-10, -3, 20]],
+    [[-10, -3, 20], [-3, -3, 20], [-3, 3, 20], [-10, 3, 20]], [[3, -3, 20], [10, -3, 20], [10, 3, 20], [3, 3, 20]],
+  ]);
+  check(JSON.stringify(court) === JSON.stringify(['-10,-10,0', '-10,10,0', '10,-10,0', '10,10,0']), `a court roofed over low down stays up (${court.length - 4} more)`);
+  // an upper floor 5 m over the street (its underside meets the block's wall), and eaves (0.3 m of fascia)
+  const over = feetOf([{ x: [-10, 0], y: [-5, 5], z: [0, 10], leave: 'bt' }, { x: [-10, 5], y: [-5, 5], z: [10, 20], leave: 'b' }], undefined,
+    [[[0, -5, 10], [5, -5, 10], [5, 5, 10], [0, 5, 10]]]);
+  check(JSON.stringify(over) === JSON.stringify(ground), `an upper floor reaching out over the street stays up (${over.length - 4} more)`);
+  const eaves = feetOf([{ x: [-10, 0], y: [-5, 5], z: [0, 8], leave: 'bt' }, { x: [-11, 1], y: [-6, 6], z: [8, 8.3] }]);
+  check(JSON.stringify(eaves) === JSON.stringify(ground), `eaves stay up (${eaves.length - 4} more)`);
+}
+
 console.log("A building's key: the first 48 bits of its swisstopo id");
 check(buildingKey('ID_213EE396-847F-4AFA-A409-111BA7555F59') === 0x213EE396847F, 'ID_213EE396-847F-… → 0x213EE396847F');
 check(buildingKey('213ee396-847f-4afa') === 0x213EE396847F, 'without the ID_, in small letters');
