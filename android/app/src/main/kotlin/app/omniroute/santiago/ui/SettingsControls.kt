@@ -1,0 +1,1286 @@
+package app.omniroute.santiago.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.omniroute.santiago.community.GlyphIcon
+import kotlin.math.roundToInt
+
+/**
+ * Stroked SVG path glyphs from the settings page, saved places and the add-on manifests.
+ */
+internal object WebIcons {
+    const val Language = "M20.5 12a8.5 8.5 0 1 0-17 0a8.5 8.5 0 1 0 17 0M3.5 12h17M12 3.5c2.4 2.4 3.5 5.2 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.2-3.5-8.5s1.1-6.1 3.5-8.5z"
+    const val Addons = "M10 3.5h4v2.5a2 2 0 1 0 4 0V3.5h2.5v6h-2.5a2 2 0 1 0 0 4h2.5v7h-7v-2.5a2 2 0 1 0-4 0v2.5h-6v-7H6a2 2 0 1 0 0-4H3.5v-6H10z"
+    const val HalfFare = "M5.5 5h13a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3zM3 10h18M6 15h4"
+    const val Newcomer = "M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"
+    const val History = "M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9M12 8v4l3 2"
+    const val Home = "M4 11.5L12 5l8 6.5M6.5 9.5V19h11V9.5M10 19v-5h4v5"
+    const val Work = "M5.5 7.5h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 7.5V5.5h6v2M3.5 12.5h17"
+    const val Star = "M12 4l2.4 5 5.3.6-4 3.7 1.1 5.3L12 16l-4.8 2.6 1.1-5.3-4-3.7 5.3-.6z"
+    const val Stairs = "M3.5 19.5h5v-4.5h4.5v-4.5h4.5V6h3"
+    const val Hills = "M2.5 19.5l6.5-11 4 6.5 2.5-3.5 6 8z"
+    const val Clock = "M20.5 12a8.5 8.5 0 1 0-17 0a8.5 8.5 0 1 0 17 0M12 7.5V12l3 2"
+    const val Walk = "M14.8 4a1.8 1.8 0 1 0-3.6 0a1.8 1.8 0 1 0 3.6 0M12.5 8L10 13.5l3.5 3V21M10 13.5L7 21M12.5 8l3 3.5 3 .5M12.5 8L9 9.5 7.5 12.5"
+    const val Vibrate = "M10 3.5h4a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM4.5 9v6M19.5 9v6M2 10.5v3M22 10.5v3"
+    const val LockNotice = "M8.5 2.5h7a2.5 2.5 0 0 1 2.5 2.5v14a2.5 2.5 0 0 1-2.5 2.5h-7a2.5 2.5 0 0 1-2.5-2.5v-14a2.5 2.5 0 0 1 2.5-2.5zM9 7.5h6M9 11h6M9 14.5h3"
+    const val AutoSpeed = "M4 17l5-5 4 3 7-8M15 7h5v5"
+    const val Lock = "M7.5 10.5h9a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5h-9a2.5 2.5 0 0 1-2.5-2.5v-5a2.5 2.5 0 0 1 2.5-2.5zM8 10.5V7.5a4 4 0 0 1 8 0v3"
+    const val Train = "M8 3h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM5 10h14M8.5 21l2-4M15.5 21l-2-4M8.5 13.5h1M14.5 13.5h1"
+    const val Tram = "M7.5 6h9a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5h-9a2.5 2.5 0 0 1-2.5-2.5v-7A2.5 2.5 0 0 1 7.5 6zM5 12h14M12 6V3M8.5 3h7M9 21l1.5-3M15 21l-1.5-3"
+    const val Bus = "M6.5 4h11a2.5 2.5 0 0 1 2.5 2.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 15.5v-9A2.5 2.5 0 0 1 6.5 4zM4 11h16M7.5 18v2.5M16.5 18v2.5M7 14.5h1M16 14.5h1"
+    const val Boat = "M3 18c1.5 1.2 3 1.2 4.5 0s3-1.2 4.5 0 3 1.2 4.5 0 3-1.2 4.5 0M5 14.5L4 10h16l-1 4.5M8 10V6.5h8V10M12 6.5V3.5"
+    const val Cableway = "M3 4l18 4M12 6v4M7.5 10h9a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 17.5v-5A2.5 2.5 0 0 1 7.5 10zM5 15h14"
+    const val Moon = "M11.73 3.51A8.5 8.5 0 1 0 20.49 12.27A6.5 6.5 0 0 1 11.73 3.51Z"
+    const val LiveVehicles = "M15 12a3 3 0 1 0-6 0a3 3 0 1 0 6 0M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4"
+    const val Stations3d = "M3 18 12 13l9 5M5 17V8l7-4 7 4v9M12 4v9"
+    const val Buildings3d = "M3 20h18M5 20V9l5-3v14M10 20V4l9 4v12M13 10h3M13 14h3"
+    const val TwoFingerTurn = "M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
+    const val AlternativeBar = "M8 6h8a6 6 0 0 1 6 6v0a6 6 0 0 1-6 6H8a6 6 0 0 1-6-6v0a6 6 0 0 1 6-6zM6.5 12h1M11 12h2M16.5 12h1"
+    const val MapPin = "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM14.3 10a2.3 2.3 0 1 0-4.6 0a2.3 2.3 0 1 0 4.6 0"
+    const val TripTicket = "M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM15 7v2m0 3v1m0 3v1"
+    const val Eye = "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM14.5 12a2.5 2.5 0 1 0-5 0a2.5 2.5 0 1 0 5 0"
+    const val EventsCalendar = "M3.5 5h17v15.5h-17zM3.5 10h17M8 3v4M16 3v4"
+    const val AdaptiveSport = "M14.5 4.5a1.5 1.5 0 1 0-3 0a1.5 1.5 0 1 0 3 0M6.5 12l4-2.5 4 1.5 3-2.5M10.5 9.5v4.5l3 3.5M10.5 14l-3 5"
+    const val Food = "M8 4v7a2.5 2.5 0 0 0 5 0V4M10.5 4v16M16.5 4v16M16.5 4c2 1.5 2.5 4 2.5 6.5h-2.5"
+    const val Women = "M14.5 8a2.5 2.5 0 1 0-5 0a2.5 2.5 0 1 0 5 0M6.5 20a5.5 5.5 0 0 1 11 0"
+    const val Terrain = "M3 18l5.5-8.5 4 5.5 2.5-3.5L21 18H3z"
+    const val Play = "M20.5 12a8.5 8.5 0 1 0-17 0a8.5 8.5 0 1 0 17 0M10 8.5l6 3.5-6 3.5z"
+    const val Info = "M20.5 12a8.5 8.5 0 1 0-17 0a8.5 8.5 0 1 0 17 0M12 11v5M12 8h.01"
+    const val Add = "M12 5v14M5 12h14"
+    const val Bookmark = "M6 4h12v16l-6-4-6 4z"
+    const val LessOutside = "M3 11.5L12 5l9 6.5M5 19h14"
+
+    const val AddonAr = "M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M15 12a3 3 0 1 0-6 0a3 3 0 1 0 6 0"
+    const val AddonEvents = "M3.5 5h17v15.5h-17zM3.5 10h17M8 3v4M16 3v4"
+    const val AddonFares = "M2.5 5h19v14h-19zM3 10h18M6 15h4"
+    const val AddonHiking = "M2.5 19.5l6.5-11 4.5 7 2.5-3.5 5.5 7.5zM9 8.5V3.5l3.5 1.5L9 6.5"
+    const val AddonMtb = "M9 16a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0M22 16a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0M5.5 16l4-7.5h6l3 7.5M9.5 8.5L12 16H5.5M12 16l3.5-7.5M15.5 8.5l-.8-3h2.3M8 8.5h3"
+    const val AddonPlaces = "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM14.3 10a2.3 2.3 0 1 0-4.6 0a2.3 2.3 0 1 0 4.6 0"
+    const val AddonSki = "M3 20l6.5-10 3.5 5 2.5-3.5L21 20zM3 7l18-4M9 5.7v3M15 4.4v3"
+    const val AddonStation3d = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"
+
+    fun forAddon(id: String): String = when (id) {
+        "ar" -> AddonAr
+        "events" -> AddonEvents
+        "fares" -> AddonFares
+        "hiking" -> AddonHiking
+        "mtb" -> AddonMtb
+        "places" -> AddonPlaces
+        "ski" -> AddonSki
+        "station-3d" -> AddonStation3d
+        else -> Addons
+    }
+}
+
+/**
+ * Web-faithful 32x32dp rounded tile with a stroked 20dp SVG path (`.set-ic` in `index.html`).
+ */
+@Composable
+internal fun WebGlyph(
+    path: String,
+    tileColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val colors = santiagoColors
+    val tint = colors.iconTintFor(tileColor)
+    Box(
+        modifier = modifier
+            .size(32.dp)
+            .background(tileColor, RoundedCornerShape(9.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphIcon(
+            path = path,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+            stroke = 2.1f,
+        )
+    }
+}
+
+/**
+ * Web-style `.set-row` navigation/info row with a stroked SVG tile.
+ */
+@Composable
+internal fun WebSettingsEntry(
+    title: String,
+    iconPath: String,
+    iconColor: Color = santiagoColors.navy,
+    detail: String = "",
+    value: String? = null,
+    onClick: (() -> Unit)? = null,
+    end: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val colors = santiagoColors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg by animateColorAsState(
+        targetValue = if (pressed && onClick != null) colors.settingsFill else Color.Transparent,
+        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+        label = "webEntryBg",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        role = Role.Button,
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        WebGlyph(iconPath, iconColor)
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontSize = 17.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.Normal,
+                color = colors.barText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (detail.isNotBlank()) {
+                Muted(detail, Modifier.padding(top = 2.dp), lines = 3)
+            }
+        }
+        if (end != null) {
+            end()
+        } else if (onClick != null) {
+            if (!value.isNullOrBlank()) {
+                Text(
+                    text = value,
+                    modifier = Modifier.widthIn(max = 150.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontSize = 17.sp,
+                    color = colors.barSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.barSecondary.copy(alpha = 0.7f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Web-style `.set-row` switch row with a stroked SVG tile and iOS pill switch.
+ */
+@Composable
+internal fun WebSettingsToggle(
+    title: String,
+    checked: Boolean,
+    iconPath: String,
+    iconColor: Color = santiagoColors.navy,
+    detail: String = "",
+    switchEnabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = santiagoColors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg by animateColorAsState(
+        targetValue = if (pressed && switchEnabled) colors.settingsFill else Color.Transparent,
+        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+        label = "webToggleBg",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .toggleable(
+                value = checked,
+                enabled = switchEnabled,
+                role = Role.Switch,
+                interactionSource = interaction,
+                indication = null,
+                onValueChange = onCheckedChange,
+            )
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        WebGlyph(iconPath, iconColor)
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = tr(title),
+                style = MaterialTheme.typography.bodyLarge,
+                fontSize = 17.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.Normal,
+                color = colors.barText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (detail.isNotBlank()) {
+                Muted(tr(detail), Modifier.padding(top = 2.dp), lines = 4)
+            }
+        }
+        SantiagoSwitch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = switchEnabled,
+            pressed = pressed,
+        )
+    }
+}
+
+/**
+ * Web-style `.set-row.set-choice` inline dropdown picker row.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun <T> WebSettingsChoiceRow(
+    title: String,
+    iconPath: String,
+    iconColor: Color,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = santiagoColors
+    val config = LocalConfiguration.current
+    val wrapOnOwnLine = config.fontScale >= 1.45f || config.screenWidthDp < 320
+    var expanded by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg by animateColorAsState(
+        targetValue = if (pressed) colors.settingsFill else Color.Transparent,
+        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+        label = "choiceBg",
+    )
+    val selectedLabel = tr(options.firstOrNull { it.first == selected }?.second ?: options.first().second)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(bg)
+            .clickable(
+                role = Role.Button,
+                interactionSource = interaction,
+                indication = null,
+                onClick = { expanded = true },
+            )
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            WebGlyph(iconPath, iconColor)
+            Text(
+                text = tr(title),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge,
+                fontSize = 17.sp,
+                color = colors.barText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!wrapOnOwnLine) {
+                Box {
+                    ChoicePill(selectedLabel)
+                    ChoiceDropdownMenu(
+                        expanded = expanded,
+                        options = options,
+                        selected = selected,
+                        onDismiss = { expanded = false },
+                        onSelect = {
+                            expanded = false
+                            onSelect(it)
+                        },
+                    )
+                }
+            }
+        }
+        if (wrapOnOwnLine) {
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.padding(start = 46.dp)) {
+                ChoicePill(selectedLabel)
+                ChoiceDropdownMenu(
+                    expanded = expanded,
+                    options = options,
+                    selected = selected,
+                    onDismiss = { expanded = false },
+                    onSelect = {
+                        expanded = false
+                        onSelect(it)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoicePill(label: String) {
+    val colors = santiagoColors
+    Row(
+        modifier = Modifier
+            .widthIn(max = 210.dp)
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.settingsFill)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontSize = 15.sp,
+            color = colors.barText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(
+            imageVector = Icons.Rounded.ExpandMore,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = colors.barSecondary,
+        )
+    }
+}
+
+@Composable
+private fun <T> ChoiceDropdownMenu(
+    expanded: Boolean,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onDismiss: () -> Unit,
+    onSelect: (T) -> Unit,
+) {
+    val colors = santiagoColors
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = colors.settingsCard,
+    ) {
+        for ((value, label) in options) {
+            val isSelected = value == selected
+            DropdownMenuItem(
+                modifier = Modifier.semantics { this.selected = isSelected },
+                text = {
+                    Text(
+                        text = tr(label),
+                        color = if (isSelected) colors.accentInk else colors.barText,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                },
+                trailingIcon = if (isSelected) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = colors.accentInk,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                } else {
+                    null
+                },
+                onClick = { onSelect(value) },
+            )
+        }
+    }
+}
+
+/**
+ * Web-style `<details class="set-foot">` collapsible footnote (e.g. "Walking map credits").
+ */
+@Composable
+internal fun SantiagoExpandableFootnote(
+    summary: String,
+    body: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = santiagoColors
+    val reduced = isReducedMotion
+    val hPad = settingsHorizontalPadding()
+    var open by remember { mutableStateOf(false) }
+    val chevAngle by animateFloatAsState(
+        targetValue = if (open) 90f else 0f,
+        animationSpec = SantiagoMotion.springTween(220, reduced),
+        label = "footChev",
+    )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = hPad + 4.dp)
+            .padding(top = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 44.dp)
+                .clickable(role = Role.Button) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp).rotate(chevAngle),
+                tint = colors.barSecondary,
+            )
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.barSecondary,
+            )
+        }
+        AnimatedVisibility(
+            visible = open,
+            enter = if (reduced) fadeIn(tween(150)) else expandVertically(SantiagoMotion.sizeSpring(false)) + fadeIn(tween(160)),
+            exit = if (reduced) fadeOut(tween(120)) else shrinkVertically(SantiagoMotion.sizeSpring(false)) + fadeOut(tween(120)),
+        ) {
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.barSecondary,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Web-faithful iOS-style pill switch (`.switch` in `index.html`):
+ * 51x31dp track, 27dp white thumb with 2dp inset, `--spring` slide, and 27->33dp press stretch.
+ */
+@Composable
+internal fun SantiagoSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    pressed: Boolean = false,
+) {
+    val colors = santiagoColors
+    val reduced = isReducedMotion
+    val ownInteraction = remember { MutableInteractionSource() }
+    val ownPressed by ownInteraction.collectIsPressedAsState()
+    val activePress = enabled && (pressed || ownPressed)
+
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) colors.userBlue else colors.settingsOff,
+        animationSpec = if (reduced) snap() else tween(durationMillis = 250, easing = SantiagoMotion.EaseEasing),
+        label = "switchTrack",
+    )
+    val thumbWidth by animateDpAsState(
+        targetValue = if (activePress) 33.dp else 27.dp,
+        animationSpec = if (reduced) snap() else tween(durationMillis = 200, easing = SantiagoMotion.EaseEasing),
+        label = "switchThumbWidth",
+    )
+    val thumbOffsetX by animateDpAsState(
+        targetValue = when {
+            checked && activePress -> 16.dp
+            checked -> 22.dp
+            else -> 2.dp
+        },
+        animationSpec = SantiagoMotion.springTween(durationMs = 300, reducedMotion = reduced),
+        label = "switchThumbOffset",
+    )
+
+    val interactiveModifier = if (onCheckedChange != null) {
+        modifier
+            .sizeInTouchTarget(minWidth = 51.dp, minHeight = 44.dp)
+            .clickable(
+                enabled = enabled,
+                role = Role.Switch,
+                interactionSource = ownInteraction,
+                indication = null,
+                onClick = { onCheckedChange(!checked) },
+            )
+    } else {
+        modifier
+    }
+
+    Box(
+        modifier = interactiveModifier.alpha(if (enabled) 1f else 0.5f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 51.dp, height = 31.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(trackColor),
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(thumbOffsetX.roundToPx(), 2.dp.roundToPx()) }
+                    .size(width = thumbWidth, height = 27.dp)
+                    .shadow(elevation = 2.dp, shape = RoundedCornerShape(14.dp), clip = false)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White),
+            )
+        }
+    }
+}
+
+private fun Modifier.sizeInTouchTarget(minWidth: Dp, minHeight: Dp): Modifier =
+    this.widthIn(min = minWidth).heightIn(min = minHeight)
+
+/**
+ * Hairline divider matching web `.set-line` (`0.5px solid var(--hair)`).
+ */
+@Composable
+internal fun GroupDivider(insetWithIcon: Boolean = true, modifier: Modifier = Modifier) {
+    HorizontalDivider(
+        modifier = modifier.padding(start = if (insetWithIcon) 62.dp else 16.dp, end = 0.dp),
+        thickness = 0.5.dp,
+        color = santiagoColors.hair,
+    )
+}
+
+/**
+ * Responsive horizontal padding matching web `.set-page` (`16px`, tighter on `<360dp` displays).
+ */
+@Composable
+internal fun settingsHorizontalPadding(): Dp {
+    val widthDp = LocalConfiguration.current.screenWidthDp
+    return if (widthDp < 360) 12.dp else 16.dp
+}
+
+/**
+ * Large sticky header for Settings / Add-ons / Saved / Language pages, keeping compact height on short landscape screens.
+ */
+@Composable
+internal fun SantiagoPageHeader(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    backLabel: String = "Back",
+    closeIcon: Boolean = false,
+    closeAtEnd: Boolean = false,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = santiagoColors
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 520
+    val hPad = settingsHorizontalPadding()
+    if (closeAtEnd) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(colors.settingsBg)
+                .padding(start = hPad, end = (hPad - 6.dp).coerceAtLeast(4.dp))
+                .padding(top = if (compactHeight) 6.dp else 10.dp, bottom = if (compactHeight) 6.dp else 8.dp)
+                .heightIn(min = if (compactHeight) 48.dp else 56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f),
+                style = if (compactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
+                color = colors.barText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            actions()
+            IconButton(onClick = onBack) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(colors.settingsFill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = tr("Close"),
+                        modifier = Modifier.size(16.dp),
+                        tint = colors.barSecondary,
+                    )
+                }
+            }
+        }
+        return
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.settingsBg)
+            .padding(top = if (compactHeight) 2.dp else 4.dp, bottom = if (compactHeight) 6.dp else 10.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = if (closeIcon) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = tr(backLabel),
+                    tint = colors.accentInk,
+                )
+            }
+            if (compactHeight) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.barText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            actions()
+        }
+        if (!compactHeight) {
+            Text(
+                text = title,
+                modifier = Modifier.padding(horizontal = hPad).padding(top = 2.dp),
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.barText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Web-style `.set-foot` note below a grouped card.
+ */
+@Composable
+internal fun GroupFootnote(
+    text: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    leadingIconPath: String? = null,
+    strong: Boolean = false,
+) {
+    val colors = santiagoColors
+    val hPad = settingsHorizontalPadding()
+    val tint = if (strong) colors.barText else colors.barSecondary
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = hPad + 4.dp)
+            .padding(top = 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (leadingIconPath != null) {
+            GlyphIcon(
+                path = leadingIconPath,
+                tint = tint,
+                modifier = Modifier.padding(top = 2.dp).size(13.dp),
+                stroke = 2.2f,
+            )
+        } else if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                modifier = Modifier.padding(top = 2.dp).size(14.dp),
+                tint = tint,
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = tint,
+        )
+    }
+}
+
+/**
+ * Full-width grouped button row matching web `.set-reset` inside a `.set-group`.
+ */
+@Composable
+internal fun GroupActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    destructive: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val colors = santiagoColors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val alpha by animateFloatAsState(
+        targetValue = when {
+            !enabled -> 0.45f
+            pressed -> 0.55f
+            else -> 1f
+        },
+        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+        label = "groupActionAlpha",
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .alpha(alpha),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = if (destructive) colors.alert else colors.accentInk,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Animated 3-option segmented pill bar matching web `.t-seg` while keeping every option visible for direct tap & tests.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun <T> SantiagoSegmentedControl(
+    options: List<Triple<T, String, ImageVector?>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = santiagoColors
+    val reduced = isReducedMotion
+    val density = LocalDensity.current
+    val compactOrBigText = LocalConfiguration.current.fontScale >= 1.45f || LocalConfiguration.current.screenWidthDp < 300
+    val selectedIndex = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val thumbBg = if (colors.isDark) Color(0xFF636366) else Color.White
+
+    if (compactOrBigText) {
+        FlowRow(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.settingsFill)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for ((value, label, icon) in options) {
+                val isSelected = value == selected
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 42.dp)
+                        .clip(RoundedCornerShape(9.5.dp))
+                        .background(if (isSelected) thumbBg else Color.Transparent)
+                        .clickable(role = Role.RadioButton) { onSelect(value) }
+                        .semantics { this.selected = isSelected }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (icon != null) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (isSelected) colors.barText else colors.barSecondary,
+                        )
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) colors.barText else colors.barSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.settingsFill)
+            .padding(3.dp),
+    ) {
+        val count = options.size.coerceAtLeast(1)
+        val segmentWidth = maxWidth / count
+        val animatedIndex by animateFloatAsState(
+            targetValue = selectedIndex.toFloat(),
+            animationSpec = SantiagoMotion.springTween(durationMs = 300, reducedMotion = reduced),
+            label = "segmentThumb",
+        )
+        Box(
+            modifier = Modifier
+                .offset { IntOffset((segmentWidth.toPx() * animatedIndex).roundToInt(), 0) }
+                .width(segmentWidth)
+                .height(40.dp)
+                .then(
+                    if (colors.isDark) Modifier
+                    else Modifier.shadow(elevation = 1.5.dp, shape = RoundedCornerShape(9.5.dp), clip = false),
+                )
+                .clip(RoundedCornerShape(9.5.dp))
+                .background(thumbBg),
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            for ((value, label, icon) in options) {
+                val isSelected = value == selected
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(9.5.dp))
+                        .clickable(
+                            role = Role.RadioButton,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelect(value) }
+                        .semantics { this.selected = isSelected }
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    if (icon != null) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (isSelected) colors.barText else colors.barSecondary,
+                        )
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) colors.barText else colors.barSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Web-style 5-stop walking speed pill slider (`#speedSlider` / `.set-track` in `index.html`).
+ */
+@Composable
+internal fun SantiagoSpeedSlider(
+    presets: List<Pair<String, Double>>,
+    selectedIndex: Int,
+    onSelectIndex: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = santiagoColors
+    val reduced = isReducedMotion
+    val haptic = LocalHapticFeedback.current
+    val lastIndex = (presets.size - 1).coerceAtLeast(1)
+    val clampedIndex = selectedIndex.coerceIn(0, lastIndex)
+
+    var dragging by remember { mutableStateOf(false) }
+    var dragPos by remember(clampedIndex) { mutableFloatStateOf(clampedIndex.toFloat()) }
+    var lastHapticStop by remember(clampedIndex) { mutableStateOf(clampedIndex) }
+
+    val targetPos = if (dragging) dragPos else clampedIndex.toFloat()
+    val animatedPos by animateFloatAsState(
+        targetValue = targetPos,
+        animationSpec = if (dragging || reduced) snap() else SantiagoMotion.springTween(350, reducedMotion = false),
+        label = "speedSliderPos",
+    )
+    val thumbScale by animateFloatAsState(
+        targetValue = if (dragging && !reduced) 1.08f else 1f,
+        animationSpec = SantiagoMotion.springTween(200, reduced),
+        label = "speedThumbScale",
+    )
+
+    val displayedPreset = presets[(if (dragging) dragPos.roundToInt() else clampedIndex).coerceIn(0, lastIndex)]
+    val localizedName = tr(displayedPreset.first)
+    val speedReadout = "${displayedPreset.second} km/h"
+    val stackedEnds = LocalConfiguration.current.fontScale >= 1.5f || LocalConfiguration.current.screenWidthDp < 300
+
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = localizedName,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.barText,
+            )
+            Text(
+                text = speedReadout,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = colors.barSecondary,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (!stackedEnds) {
+                Text(
+                    text = tr("Slow"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.barSecondary,
+                )
+            }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .semantics {
+                        contentDescription = localizedName
+                        stateDescription = "$localizedName, $speedReadout"
+                        progressBarRangeInfo = ProgressBarRangeInfo(
+                            current = clampedIndex.toFloat(),
+                            range = 0f..lastIndex.toFloat(),
+                            steps = (lastIndex - 1).coerceAtLeast(0),
+                        )
+                        setProgress { value ->
+                            val next = value.roundToInt().coerceIn(0, lastIndex)
+                            onSelectIndex(next)
+                            true
+                        }
+                    }
+                    .pointerInput(lastIndex) {
+                        val pillPx = with(this) { 31.dp.toPx() }
+                        fun posForX(x: Float): Float {
+                            val usable = (size.width - pillPx).coerceAtLeast(1f)
+                            return (((x - pillPx / 2f) / usable) * lastIndex).coerceIn(0f, lastIndex.toFloat())
+                        }
+                        detectTapGestures { offset ->
+                            val next = posForX(offset.x).roundToInt().coerceIn(0, lastIndex)
+                            if (next != clampedIndex) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onSelectIndex(next)
+                        }
+                    }
+                    .pointerInput(lastIndex) {
+                        val pillPx = with(this) { 31.dp.toPx() }
+                        fun posForX(x: Float): Float {
+                            val usable = (size.width - pillPx).coerceAtLeast(1f)
+                            return (((x - pillPx / 2f) / usable) * lastIndex).coerceIn(0f, lastIndex.toFloat())
+                        }
+                        detectHorizontalDragGestures(
+                            onDragStart = { startOffset ->
+                                dragging = true
+                                val next = posForX(startOffset.x)
+                                dragPos = next
+                                lastHapticStop = next.roundToInt()
+                            },
+                            onDragEnd = {
+                                val snapped = dragPos.roundToInt().coerceIn(0, lastIndex)
+                                dragging = false
+                                onSelectIndex(snapped)
+                            },
+                            onDragCancel = {
+                                dragging = false
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                val next = posForX(change.position.x)
+                                dragPos = next
+                                val stop = next.roundToInt()
+                                if (stop != lastHapticStop) {
+                                    lastHapticStop = stop
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                val fraction = (animatedPos / lastIndex.toFloat()).coerceIn(0f, 1f)
+                val pillHeight = 31.dp
+                val thumbSize = 27.dp * thumbScale
+                val dotOutline = if (colors.isDark) Color.Transparent else Color(0x593C3C43)
+
+                Canvas(modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                    val hPx = pillHeight.toPx()
+                    val r = hPx / 2f
+                    val topY = (size.height - hPx) / 2f
+                    val trackW = size.width
+                    val travelW = (trackW - hPx).coerceAtLeast(0f)
+
+                    // Rail
+                    drawRoundRect(
+                        color = colors.settingsRail,
+                        topLeft = Offset(0f, topY),
+                        size = Size(trackW, hPx),
+                        cornerRadius = CornerRadius(r, r),
+                    )
+                    // Active fill
+                    val fillW = (hPx + travelW * fraction).coerceIn(hPx, trackW)
+                    drawRoundRect(
+                        color = colors.userBlue,
+                        topLeft = Offset(0f, topY),
+                        size = Size(fillW, hPx),
+                        cornerRadius = CornerRadius(r, r),
+                    )
+                    // 5 stop dots
+                    val dotRadius = 4.dp.toPx()
+                    val ringStroke = 1.5.dp.toPx()
+                    val centerY = size.height / 2f
+                    for (i in 0..lastIndex) {
+                        val d = i.toFloat() / lastIndex.toFloat()
+                        val cx = r + travelW * d
+                        if (!colors.isDark) {
+                            drawCircle(
+                                color = dotOutline,
+                                radius = dotRadius + ringStroke * 0.7f,
+                                center = Offset(cx, centerY),
+                            )
+                        }
+                        drawCircle(
+                            color = Color.White,
+                            radius = dotRadius,
+                            center = Offset(cx, centerY),
+                        )
+                    }
+                    // Thumb
+                    val thumbCx = r + travelW * fraction
+                    val thumbRadius = thumbSize.toPx() / 2f
+                    drawCircle(
+                        color = Color(0x26000000),
+                        radius = thumbRadius + 1.dp.toPx(),
+                        center = Offset(thumbCx, centerY + 1.5.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = thumbRadius,
+                        center = Offset(thumbCx, centerY),
+                    )
+                }
+            }
+            if (!stackedEnds) {
+                Text(
+                    text = tr("Fast"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.barSecondary,
+                )
+            }
+        }
+        if (stackedEnds) {
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(tr("Slow"), style = MaterialTheme.typography.bodySmall, color = colors.barSecondary)
+                Text(tr("Fast"), style = MaterialTheme.typography.bodySmall, color = colors.barSecondary)
+            }
+        }
+    }
+}
+
+/**
+ * Web-style `−` / `+` pill stepper (`.set-stepper` in `index.html`).
+ */
+@Composable
+internal fun SantiagoStepper(
+    value: Int,
+    min: Int,
+    max: Int,
+    step: Int = 1,
+    decreaseLabel: String,
+    increaseLabel: String,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = santiagoColors
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.settingsFill),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val canDecrease = value > min
+        val canIncrease = value < max
+        Box(
+            modifier = Modifier
+                .size(width = 48.dp, height = 44.dp)
+                .clip(RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp))
+                .clickable(enabled = canDecrease, role = Role.Button) {
+                    onChange((value - step).coerceAtLeast(min))
+                }
+                .alpha(if (canDecrease) 1f else 0.3f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.Remove, tr(decreaseLabel), Modifier.size(18.dp), tint = colors.barText)
+        }
+        Box(
+            modifier = Modifier
+                .size(width = 48.dp, height = 44.dp)
+                .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                .clickable(enabled = canIncrease, role = Role.Button) {
+                    onChange((value + step).coerceAtMost(max))
+                }
+                .alpha(if (canIncrease) 1f else 0.3f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.Add, tr(increaseLabel), Modifier.size(18.dp), tint = colors.barText)
+        }
+    }
+}
+
+/**
+ * Web-style inline mini text button (`.set-mini` in `index.html`) with 44dp minimum touch target.
+ */
+@Composable
+internal fun SantiagoMiniButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    destructive: Boolean = false,
+) {
+    val colors = santiagoColors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val alpha by animateFloatAsState(
+        targetValue = if (pressed) 0.55f else 1f,
+        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+        label = "miniBtnAlpha",
+    )
+    Box(
+        modifier = modifier
+            .widthIn(min = 44.dp)
+            .heightIn(min = 44.dp)
+            .clickable(
+                role = Role.Button,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp)
+            .alpha(alpha),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (destructive) colors.alert else colors.accentInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

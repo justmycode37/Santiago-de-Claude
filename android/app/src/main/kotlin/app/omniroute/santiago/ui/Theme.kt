@@ -2,12 +2,10 @@ package app.omniroute.santiago.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import app.omniroute.santiago.i18n.isRtlLanguage
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -16,37 +14,146 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.i18n.TranslateRules
 import app.omniroute.santiago.i18n.TranslationSnapshot
+import app.omniroute.santiago.i18n.isRtlLanguage
 
 val Tang = Color(0xFFFF7241)
 val Sun = Color(0xFFFFD34B)
 val Navy = Color(0xFF344D77)
+val Rose = Color(0xFFC55A82)
 
 private val Light = lightColorScheme(
-    primary = Navy, onPrimary = Color.White, primaryContainer = Color(0xFFE1EBFD),
-    onPrimaryContainer = Color(0xFF1C345B), secondary = Color(0xFF455E84),
-    secondaryContainer = Color(0xFFE9EFF9), onSecondaryContainer = Color(0xFF243F68),
-    tertiary = Color(0xFFA64826), error = Color(0xFFA8456B),
-    background = Color(0xFFF2F2F7), onBackground = Color(0xFF151A22),
-    surface = Color.White, onSurface = Color(0xFF151A22), surfaceVariant = Color(0xFFF2F2F7),
-    surfaceContainer = Color(0xFFF2F2F7), surfaceContainerLow = Color(0xFFF6F7FB),
-    surfaceContainerLowest = Color.White, surfaceContainerHigh = Color(0xFFEBEDF2),
-    surfaceContainerHighest = Color(0xFFE6E8EF), onSurfaceVariant = Color(0xFF565E6B),
-    outline = Color(0xFF787E88), outlineVariant = Color(0xFFE1E3EA),
+    primary = Navy,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFE1EBFD),
+    onPrimaryContainer = Color(0xFF1C345B),
+    secondary = Color(0xFF455E84),
+    secondaryContainer = Color(0xFFECEEF1),
+    onSecondaryContainer = Color(0xFF1C345B),
+    tertiary = Color(0xFFA64826),
+    error = Color(0xFFA8456B),
+    background = Color(0xFFF2F2F7),
+    onBackground = Color(0xFF1C1C1E),
+    surface = Color.White,
+    onSurface = Color(0xFF1C1C1E),
+    surfaceVariant = Color(0xFFF2F2F7),
+    surfaceContainer = Color(0xFFF2F2F7),
+    surfaceContainerLow = Color(0xFFFCFCFC),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerHigh = Color(0xFFECEEF1),
+    surfaceContainerHighest = Color(0xFFDFE2E7),
+    onSurfaceVariant = Color(0xFF6C6C70),
+    outline = Color(0xFF8B919C),
+    outlineVariant = Color(0xFFE3E5E9),
 )
+
 private val Dark = darkColorScheme(
-    primary = Color(0xFFB5CDF7), onPrimary = Color(0xFF132E59),
-    primaryContainer = Color(0xFF344D77), onPrimaryContainer = Color(0xFFE3ECFD),
-    secondary = Color(0xFFB2C8EC), secondaryContainer = Color(0xFF324260),
-    onSecondaryContainer = Color(0xFFE1ECFF), tertiary = Color(0xFFFFA283), error = Color(0xFFE994B6),
-    background = Color(0xFF131619), onBackground = Color(0xFFF4F5F9),
-    surface = Color(0xFF1C1F24), onSurface = Color(0xFFF4F5F9), surfaceVariant = Color(0xFF30343B),
-    surfaceContainer = Color(0xFF2C3037), surfaceContainerLow = Color(0xFF252830),
-    surfaceContainerLowest = Color(0xFF17191D), surfaceContainerHigh = Color(0xFF353943),
-    surfaceContainerHighest = Color(0xFF40444E), onSurfaceVariant = Color(0xFFBCBFCA),
-    outline = Color(0xFF9297A3), outlineVariant = Color(0xFF3B4049),
+    primary = Color(0xFF9DB4DD),
+    onPrimary = Color(0xFF102447),
+    primaryContainer = Color(0xFF4A6AA3),
+    onPrimaryContainer = Color.White,
+    secondary = Color(0xFF9DB4DD),
+    secondaryContainer = Color(0xFF2C3B55),
+    onSecondaryContainer = Color(0xFFE3ECFD),
+    tertiary = Color(0xFFFF7241),
+    error = Color(0xFFE28CAD),
+    background = Color(0xFF1C1F24),
+    onBackground = Color.White,
+    surface = Color(0xFF1C1C1E),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF3A3A3C),
+    surfaceContainer = Color(0xFF2C2C2E),
+    surfaceContainerLow = Color(0xFF1F2329),
+    surfaceContainerLowest = Color(0xFF16191E),
+    surfaceContainerHigh = Color(0xFF262A31),
+    surfaceContainerHighest = Color(0xFF333842),
+    onSurfaceVariant = Color(0xFFAEAEB2),
+    outline = Color(0xFF666D78),
+    outlineVariant = Color(0xFF2C3139),
+)
+
+private val SantiagoTypography = Typography(
+    headlineLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.2).sp,
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp,
+        lineHeight = 31.sp,
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+    ),
+    titleLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+    ),
+    titleMedium = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+    ),
+    titleSmall = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+    ),
+    labelLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+    ),
+    labelMedium = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.5.sp,
+        lineHeight = 16.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+    ),
 )
 
 private class ComposeTranslationSession(
@@ -89,7 +196,18 @@ fun SantiagoTheme(
         ComposeTranslationSession(snapshot = snapshot, fallbackLookup = engine::translate)
     }
     val direction = if (isRtlLanguage(language)) LayoutDirection.Rtl else LayoutDirection.Ltr
-    CompositionLocalProvider(LocalTranslationSession provides session, LocalLayoutDirection provides direction) {
-        MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
+    val colors = if (dark) DarkSantiagoColors else LightSantiagoColors
+    val reducedMotion = rememberSystemReducedMotion()
+    CompositionLocalProvider(
+        LocalTranslationSession provides session,
+        LocalLayoutDirection provides direction,
+        LocalSantiagoColors provides colors,
+        LocalReducedMotion provides reducedMotion,
+    ) {
+        MaterialTheme(
+            colorScheme = if (dark) Dark else Light,
+            typography = SantiagoTypography,
+            content = content,
+        )
     }
 }

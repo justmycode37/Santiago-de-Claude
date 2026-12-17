@@ -1,9 +1,13 @@
 package app.omniroute.santiago.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -11,16 +15,18 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.isStation
 import app.omniroute.santiago.search.distanceLabel
 import kante.v1.Mode
@@ -43,8 +49,23 @@ internal fun Place.displayName(): String {
 
 @Composable
 internal fun ActionIcon(icon: ImageVector, label: String, active: Boolean = false, action: () -> Unit) {
-    IconButton(onClick = action) {
-        Icon(icon, tr(label), tint = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+    val colors = santiagoColors
+    val interaction = remember { MutableInteractionSource() }
+    val scale by animateFloatAsState(
+        targetValue = rememberPressScale(interaction, 0.92f),
+        animationSpec = SantiagoMotion.springTween(180, isReducedMotion),
+        label = "actionIconScale",
+    )
+    IconButton(
+        onClick = action,
+        interactionSource = interaction,
+        modifier = Modifier.scale(scale),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = tr(label),
+            tint = if (active) colors.accentInk else LocalContentColor.current,
+        )
     }
 }
 
@@ -55,88 +76,278 @@ internal fun TopBar(
     close: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 52.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        ActionIcon(if (close) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
-            if (close) "Close" else "Back", action = back)
-        Text(title, Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .heightIn(min = 52.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ActionIcon(
+            if (close) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
+            if (close) "Close" else "Back",
+            action = back,
+        )
+        Text(
+            title,
+            Modifier.weight(1f).padding(end = 8.dp),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         actions()
     }
 }
 
 @Composable
 internal fun Section(name: String, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 6.dp)
-        .heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(tr(name), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+    val colors = santiagoColors
+    val hPad = settingsHorizontalPadding()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = hPad + 12.dp, end = hPad, top = 22.dp, bottom = 7.dp)
+            .heightIn(min = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            tr(name),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.barSecondary,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.25.sp,
+        )
         actions()
     }
 }
 
 @Composable
 internal fun Muted(text: String, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE) {
-    Text(text, modifier, style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = lines, overflow = TextOverflow.Ellipsis)
+    Text(
+        text,
+        modifier,
+        style = MaterialTheme.typography.bodySmall,
+        color = santiagoColors.barSecondary,
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
 internal fun Group(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = RoundedCornerShape(19.dp),
-        color = MaterialTheme.colorScheme.surface) { Column(content = content) }
-}
-
-@Composable
-internal fun Glyph(icon: ImageVector, color: Color = MaterialTheme.colorScheme.primary) {
-    Box(Modifier.size(38.dp).background(color.copy(alpha = .095f), CircleShape),
-        contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(21.dp), tint = color) }
-}
-
-@Composable
-internal fun Entry(
-    title: String, icon: ImageVector? = null, detail: String = "", onClick: (() -> Unit)? = null,
-    end: (@Composable RowScope.() -> Unit)? = null,
-) {
-    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
-        else Modifier).heightIn(min = 54.dp).padding(horizontal = 14.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (icon != null) Glyph(icon)
-        Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (detail.isNotBlank()) Muted(detail, lines = 3)
-        }
-        if (end != null) end()
-        else if (onClick != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
+    val hPad = settingsHorizontalPadding()
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = hPad),
+        shape = RoundedCornerShape(20.dp),
+        color = santiagoColors.settingsCard,
+    ) {
+        Column(Modifier.padding(vertical = 2.dp), content = content)
     }
 }
 
 @Composable
-internal fun Toggle(title: String, enabled: Boolean, detail: String = "", icon: ImageVector? = null,
-                    onChange: (Boolean) -> Unit) {
-    Box(Modifier.toggleable(value = enabled, role = Role.Switch, onValueChange = onChange)) {
-        Entry(tr(title), icon, tr(detail)) {
-            Switch(enabled, onCheckedChange = null)
+internal fun Glyph(icon: ImageVector, color: Color = MaterialTheme.colorScheme.primary) {
+    val colors = santiagoColors
+    val tileColor = if (color == MaterialTheme.colorScheme.primary) colors.userBlue else color
+    val tint = colors.iconTintFor(tileColor)
+    Box(
+        Modifier.size(32.dp).background(tileColor, RoundedCornerShape(9.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(19.dp), tint = tint)
+    }
+}
+
+@Composable
+internal fun Entry(
+    title: String,
+    icon: ImageVector? = null,
+    detail: String = "",
+    onClick: (() -> Unit)? = null,
+    end: (@Composable RowScope.() -> Unit)? = null,
+) {
+    SettingsEntry(
+        title = title,
+        icon = icon,
+        detail = detail,
+        onClick = onClick,
+        end = end,
+    )
+}
+
+@Composable
+internal fun SettingsEntry(
+    title: String,
+    icon: ImageVector? = null,
+    iconColor: Color = santiagoColors.userBlue,
+    detail: String = "",
+    value: String? = null,
+    onClick: (() -> Unit)? = null,
+    end: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val colors = santiagoColors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg by animateColorAsState(
+        targetValue = if (pressed && onClick != null) colors.settingsFill else Color.Transparent,
+        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+        label = "entryBg",
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .then(
+                if (onClick != null) Modifier.clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                else Modifier,
+            )
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (icon != null) Glyph(icon, iconColor)
+        Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Normal,
+                color = colors.barText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (detail.isNotBlank()) Muted(detail, Modifier.padding(top = 1.dp), lines = 3)
         }
+        if (end != null) {
+            end()
+        } else if (onClick != null) {
+            if (!value.isNullOrBlank()) {
+                Text(
+                    value,
+                    modifier = Modifier.widthIn(max = 150.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.barSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                null,
+                tint = colors.barSecondary.copy(alpha = 0.7f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun Toggle(
+    title: String,
+    enabled: Boolean,
+    detail: String = "",
+    icon: ImageVector? = null,
+    onChange: (Boolean) -> Unit,
+) {
+    SettingsToggle(
+        title = title,
+        enabled = enabled,
+        detail = detail,
+        icon = icon,
+        onChange = onChange,
+    )
+}
+
+@Composable
+internal fun SettingsToggle(
+    title: String,
+    enabled: Boolean,
+    detail: String = "",
+    icon: ImageVector? = null,
+    iconColor: Color = santiagoColors.userBlue,
+    switchEnabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
+    val colors = santiagoColors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg by animateColorAsState(
+        targetValue = if (pressed && switchEnabled) colors.settingsFill else Color.Transparent,
+        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+        label = "toggleBg",
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .toggleable(
+                value = enabled,
+                enabled = switchEnabled,
+                role = Role.Switch,
+                interactionSource = interaction,
+                indication = null,
+                onValueChange = onChange,
+            )
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (icon != null) Glyph(icon, iconColor)
+        Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+            Text(
+                tr(title),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Normal,
+                color = colors.barText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (detail.isNotBlank()) Muted(tr(detail), Modifier.padding(top = 1.dp), lines = 3)
+        }
+        SantiagoSwitch(
+            checked = enabled,
+            onCheckedChange = null,
+            enabled = switchEnabled,
+            pressed = pressed,
+        )
     }
 }
 
 @Composable
 internal fun Notice(message: String, link: String? = null, onClick: () -> Unit = {}) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Muted(tr(message))
-        if (link != null) TextButton(onClick = onClick) { Text(tr(link)) }
+        if (link != null) {
+            TextButton(onClick = onClick) {
+                Text(tr(link), color = santiagoColors.accentInk)
+            }
+        }
     }
 }
 
 @Composable
 internal fun Pending(message: String) {
-    Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        CircularProgressIndicator(
+            Modifier.size(22.dp),
+            strokeWidth = 2.dp,
+            color = santiagoColors.userBlue,
+        )
         Muted(tr(message))
     }
 }
@@ -184,16 +395,25 @@ internal fun categoryIcon(category: String): ImageVector = with(Icons.Rounded) {
 }
 
 @Composable
-internal fun PlaceRow(place: Place, choose: () -> Unit, inspect: (() -> Unit)? = null,
-                      alias: String? = null, icon: ImageVector = placeIcon(place)) {
+internal fun PlaceRow(
+    place: Place,
+    choose: () -> Unit,
+    inspect: (() -> Unit)? = null,
+    alias: String? = null,
+    icon: ImageVector = placeIcon(place),
+) {
     val description = buildList {
         if (alias != null && alias != place.name) add(place.name)
         if (place.detail.isNotBlank() && place.detail != place.name) add(place.detail)
         if (place.hasDistM()) add(distanceLabel(place.distM))
     }.joinToString(" · ")
     Entry(alias ?: place.displayName(), icon, description, choose) {
-        if (inspect != null) ActionIcon(if (place.isStation) Icons.Rounded.DepartureBoard else Icons.Rounded.Info,
-            if (place.isStation) "Departures" else "Details", true, inspect)
+        if (inspect != null) ActionIcon(
+            if (place.isStation) Icons.Rounded.DepartureBoard else Icons.Rounded.Info,
+            if (place.isStation) "Departures" else "Details",
+            true,
+            inspect,
+        )
     }
 }
 

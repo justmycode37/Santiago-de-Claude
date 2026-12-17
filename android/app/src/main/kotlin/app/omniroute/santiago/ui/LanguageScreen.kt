@@ -1,7 +1,18 @@
 package app.omniroute.santiago.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,22 +23,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,9 +53,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,6 +92,9 @@ internal fun LanguageScreen(model: Planner, modifier: Modifier = Modifier) {
     val engine = remember(context) { AppLocalization.engine(context) }
     val snapshot = currentTranslationSnapshot()
     val rawSelected = model.settings.language
+    val colors = santiagoColors
+    val reduced = isReducedMotion
+    val hPad = settingsHorizontalPadding()
 
     val catalog by produceState(DEFAULT_LANGUAGES, engine) {
         value = withContext(Dispatchers.IO) { engine.languageCatalog() }
@@ -147,146 +166,167 @@ internal fun LanguageScreen(model: Planner, modifier: Modifier = Modifier) {
         }
     }
 
-    Column(modifier.fillMaxSize()) {
-        TopBar(tr("Language"), { model.back() })
-
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it.take(80) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            placeholder = { Text(tr("Search languages"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Rounded.Close, tr("Clear"))
-                    }
-                }
-            },
-            shape = RoundedCornerShape(16.dp),
-        )
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 24.dp),
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.settingsBg),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 632.dp)
+                .fillMaxSize(),
         ) {
-            if (foldedQuery.isEmpty()) {
-                item(key = "active-head") { Section("Active language") }
-                item(key = "active-card") {
-                    ActiveLanguageCard(
-                        entry = activeEntry,
-                        optedIn = snapshot.optIn,
-                        onEnableMachineTranslation = {
-                            AppLocalization.setMachineTranslationOptIn(context, true)
-                        },
+            SantiagoPageHeader(
+                title = tr("Language"),
+                onBack = { model.back() },
+            )
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it.take(80) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = hPad, vertical = 6.dp),
+                placeholder = {
+                    Text(
+                        tr("Search languages"),
+                        color = colors.barSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-                if (snapshot.failed && !activeEntry.bundled && snapshot.optIn) {
+                },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = colors.barSecondary) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Rounded.Close, tr("Clear"), tint = colors.barSecondary)
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = colors.settingsFill,
+                    unfocusedContainerColor = colors.settingsFill,
+                    focusedBorderColor = colors.userBlue,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedTextColor = colors.barText,
+                    unfocusedTextColor = colors.barText,
+                    cursorColor = colors.userBlue,
+                ),
+            )
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 28.dp),
+            ) {
+                if (foldedQuery.isEmpty()) {
+                    item(key = "active-head") { Section("Active language") }
+                    item(key = "active-card") {
+                        ActiveLanguageCard(
+                            entry = activeEntry,
+                            optedIn = snapshot.optIn,
+                            onEnableMachineTranslation = {
+                                AppLocalization.setMachineTranslationOptIn(context, true)
+                            },
+                        )
+                    }
                     item(key = "offline-notice") {
-                        Notice(MACHINE_TRANSLATION_UNREACHABLE)
-                    }
-                }
-            }
-
-            if (bundledOrdered.isNotEmpty()) {
-                item(key = "bundled-head") { Section("Included offline") }
-                item(key = "bundled-group") {
-                    Group {
-                        bundledOrdered.forEachIndexed { index, entry ->
-                            if (index > 0) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 14.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                )
-                            }
-                            LanguageRowContent(
-                                entry = entry,
-                                selected = entry.code == activeCode,
-                                onClick = { onLanguageTapped(entry) },
-                            )
+                        AnimatedVisibility(
+                            visible = snapshot.failed && !activeEntry.bundled && snapshot.optIn,
+                            enter = if (reduced) fadeIn(tween(150)) else expandVertically(SantiagoMotion.sizeSpring(false)) + fadeIn(tween(160)),
+                            exit = if (reduced) fadeOut(tween(120)) else shrinkVertically(SantiagoMotion.sizeSpring(false)) + fadeOut(tween(120)),
+                        ) {
+                            Notice(MACHINE_TRANSLATION_UNREACHABLE)
                         }
                     }
                 }
-            }
 
-            // Disclosure appears strictly before all non-bundled (Google Translate) languages.
-            if (suggestedNonBundled.isNotEmpty() || nonBundledMatches.isNotEmpty()) {
-                item(key = "gt-disclosure") {
-                    Spacer(Modifier.height(10.dp))
-                    MachineTranslationDisclosureCard(
-                        optedIn = snapshot.optIn,
-                        onTurnOff = {
-                            AppLocalization.setMachineTranslationOptIn(context, false)
-                            if (!isBundledLanguage(activeCode)) {
-                                model.settings.chooseLanguage("en")
-                                AppLocalization.setLanguage(context, "en")
-                            }
-                        },
-                    )
-                }
-            }
-
-            if (suggestedNonBundled.isNotEmpty()) {
-                item(key = "suggested-head") { Section("Suggested") }
-                item(key = "suggested-group") {
-                    Group {
-                        suggestedNonBundled.forEachIndexed { index, entry ->
-                            if (index > 0) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 14.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                if (bundledOrdered.isNotEmpty()) {
+                    item(key = "bundled-head") { Section("Included offline") }
+                    item(key = "bundled-group") {
+                        Group {
+                            bundledOrdered.forEachIndexed { index, entry ->
+                                if (index > 0) GroupDivider(insetWithIcon = false)
+                                LanguageRowContent(
+                                    entry = entry,
+                                    selected = entry.code == activeCode,
+                                    onClick = { onLanguageTapped(entry) },
                                 )
                             }
-                            LanguageRowContent(
-                                entry = entry,
-                                selected = entry.code == activeCode,
-                                onClick = { onLanguageTapped(entry) },
-                            )
                         }
                     }
                 }
-            }
 
-            if (nonBundledMatches.isNotEmpty()) {
-                item(key = "all-head") {
-                    Section(if (foldedQuery.isEmpty()) "Other languages" else "All languages")
-                }
-                itemsIndexed(
-                    items = nonBundledMatches,
-                    key = { _, entry -> "lang-${entry.code}" },
-                ) { index, entry ->
-                    val shape = when {
-                        nonBundledMatches.size == 1 -> RoundedCornerShape(19.dp)
-                        index == 0 -> RoundedCornerShape(topStart = 19.dp, topEnd = 19.dp)
-                        index == nonBundledMatches.lastIndex -> RoundedCornerShape(bottomStart = 19.dp, bottomEnd = 19.dp)
-                        else -> RoundedCornerShape(0.dp)
+                // Disclosure appears strictly before all non-bundled (Google Translate) languages.
+                if (suggestedNonBundled.isNotEmpty() || nonBundledMatches.isNotEmpty()) {
+                    item(key = "gt-disclosure") {
+                        Spacer(Modifier.height(14.dp))
+                        MachineTranslationDisclosureCard(
+                            optedIn = snapshot.optIn,
+                            onTurnOff = {
+                                AppLocalization.setMachineTranslationOptIn(context, false)
+                                if (!isBundledLanguage(activeCode)) {
+                                    model.settings.chooseLanguage("en")
+                                    AppLocalization.setLanguage(context, "en")
+                                }
+                            },
+                        )
                     }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                        shape = shape,
-                        color = MaterialTheme.colorScheme.surface,
-                    ) {
-                        Column {
-                            if (index > 0) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 14.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                }
+
+                if (suggestedNonBundled.isNotEmpty()) {
+                    item(key = "suggested-head") { Section("Suggested") }
+                    item(key = "suggested-group") {
+                        Group {
+                            suggestedNonBundled.forEachIndexed { index, entry ->
+                                if (index > 0) GroupDivider(insetWithIcon = false)
+                                LanguageRowContent(
+                                    entry = entry,
+                                    selected = entry.code == activeCode,
+                                    onClick = { onLanguageTapped(entry) },
                                 )
                             }
-                            LanguageRowContent(
-                                entry = entry,
-                                selected = entry.code == activeCode,
-                                onClick = { onLanguageTapped(entry) },
-                            )
                         }
                     }
                 }
-            }
 
-            if (bundledOrdered.isEmpty() && nonBundledMatches.isEmpty()) {
-                item(key = "empty-search") {
-                    Notice("No language found.")
+                if (nonBundledMatches.isNotEmpty()) {
+                    item(key = "all-head") {
+                        Section(if (foldedQuery.isEmpty()) "Other languages" else "All languages")
+                    }
+                    itemsIndexed(
+                        items = nonBundledMatches,
+                        key = { _, entry -> "lang-${entry.code}" },
+                    ) { index, entry ->
+                        val shape = when {
+                            nonBundledMatches.size == 1 -> RoundedCornerShape(20.dp)
+                            index == 0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                            index == nonBundledMatches.lastIndex -> RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
+                            else -> RoundedCornerShape(0.dp)
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = hPad),
+                            shape = shape,
+                            color = colors.settingsCard,
+                        ) {
+                            Column {
+                                if (index > 0) GroupDivider(insetWithIcon = false)
+                                LanguageRowContent(
+                                    entry = entry,
+                                    selected = entry.code == activeCode,
+                                    onClick = { onLanguageTapped(entry) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (bundledOrdered.isEmpty() && nonBundledMatches.isEmpty()) {
+                    item(key = "empty-search") {
+                        Notice("No language found.")
+                    }
                 }
             }
         }
@@ -300,7 +340,7 @@ internal fun LanguageScreen(model: Planner, modifier: Modifier = Modifier) {
         }
         AlertDialog(
             onDismissRequest = { pendingNonBundled = null },
-            icon = { Icon(Icons.Rounded.Translate, null, tint = MaterialTheme.colorScheme.primary) },
+            icon = { Icon(Icons.Rounded.Translate, null, tint = colors.accentInk) },
             title = { Text(tr("Use Google Translate?")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -324,12 +364,12 @@ internal fun LanguageScreen(model: Planner, modifier: Modifier = Modifier) {
                         applyLanguageChoice(chosen)
                     },
                 ) {
-                    Text(tr("Use Google Translate"), fontWeight = FontWeight.Bold)
+                    Text(tr("Use Google Translate"), color = colors.accentInk, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingNonBundled = null }) {
-                    Text(tr("Cancel"))
+                    Text(tr("Cancel"), color = colors.accentInk)
                 }
             },
         )
@@ -342,6 +382,7 @@ private fun ActiveLanguageCard(
     optedIn: Boolean,
     onEnableMachineTranslation: () -> Unit,
 ) {
+    val colors = santiagoColors
     val primaryTitle = if (foldLanguageSearch(entry.selfName) != foldLanguageSearch(entry.localizedName)) {
         "${entry.selfName} · ${entry.localizedName}"
     } else {
@@ -353,17 +394,30 @@ private fun ActiveLanguageCard(
         else -> tr("Google Translate is off · showing English")
     }
     Group {
-        Entry(
+        SettingsEntry(
             title = primaryTitle,
             icon = Icons.Rounded.Translate,
+            iconColor = colors.navy,
             detail = statusDetail,
         ) {
             if (!entry.bundled && !optedIn) {
-                FilledTonalButton(onClick = onEnableMachineTranslation) {
-                    Text(tr("Use Google Translate"))
+                FilledTonalButton(
+                    onClick = onEnableMachineTranslation,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.settingsFill,
+                        contentColor = colors.accentInk,
+                    ),
+                ) {
+                    Text(tr("Use Google Translate"), fontWeight = FontWeight.SemiBold)
                 }
             } else {
-                RadioButton(selected = true, onClick = null)
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = colors.accentInk,
+                    modifier = Modifier.size(22.dp),
+                )
             }
         }
     }
@@ -374,36 +428,32 @@ private fun MachineTranslationDisclosureCard(
     optedIn: Boolean,
     onTurnOff: () -> Unit,
 ) {
+    val colors = santiagoColors
+    val hPad = settingsHorizontalPadding()
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        shape = RoundedCornerShape(19.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = hPad),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.settingsCard,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(
                 verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(top = 2.dp).size(20.dp),
-                )
+                Glyph(Icons.Rounded.Info, colors.navy)
                 Text(
                     text = tr(MACHINE_TRANSLATION_DISCLOSURE),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    color = colors.barSecondary,
+                    modifier = Modifier.weight(1f),
                 )
             }
             if (optedIn) {
-                TextButton(
-                    onClick = onTurnOff,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text(
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.padding(start = 38.dp)) {
+                    SantiagoMiniButton(
                         text = tr("Turn off Google Translate"),
-                        style = MaterialTheme.typography.labelLarge,
+                        onClick = onTurnOff,
                     )
                 }
             }
@@ -417,6 +467,14 @@ private fun LanguageRowContent(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = santiagoColors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg by animateColorAsState(
+        targetValue = if (pressed) colors.settingsFill else Color.Transparent,
+        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+        label = "langRowBg",
+    )
     val subtitle = when {
         foldLanguageSearch(entry.selfName) != foldLanguageSearch(entry.localizedName) -> entry.selfName
         foldLanguageSearch(entry.englishName) != foldLanguageSearch(entry.localizedName) -> entry.englishName
@@ -425,9 +483,16 @@ private fun LanguageRowContent(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .background(bg)
+            .clickable(
+                role = Role.RadioButton,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics { this.selected = selected }
             .heightIn(min = 54.dp)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -435,14 +500,22 @@ private fun LanguageRowContent(
             Text(
                 text = entry.localizedName,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = colors.barText,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (subtitle.isNotBlank()) {
-                Muted(text = subtitle, lines = 1)
+                Muted(text = subtitle, modifier = Modifier.padding(top = 1.dp), lines = 1)
             }
         }
-        RadioButton(selected = selected, onClick = null)
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = colors.accentInk,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
