@@ -1,14 +1,10 @@
-// First visit on this device: the introduction (onboarding.ts) comes before the map and before the location prompt.
-// 'onboarding' in localStorage: 'started' until it has been finished, then 'done'. A device that has used the app
-// before never sees it. ?intro shows it again, ?intro=0 switches it off (tests, screen recordings).
 import { ONBOARDING, USED_BEFORE } from '../storage-names.ts';
 
 (function () {
   let show = false;
   try {
     const flag = new URLSearchParams(location.search).get('intro');
-    if (flag === null && /^#(s|r|journey)=/.test(location.hash)) return;
-    if (flag === null && new URLSearchParams(location.search).has('resume')) return; // (the app started again: app/resume.ts)
+    if (flag === null && (/^#(s|r|journey)=/.test(location.hash) || new URLSearchParams(location.search).has('resume'))) return;
     const seen = localStorage.getItem(ONBOARDING);
     if (flag === '0') localStorage.setItem(ONBOARDING, 'done');
     else if (flag !== null || seen === 'started') show = true;
@@ -17,6 +13,6 @@ import { ONBOARDING, USED_BEFORE } from '../storage-names.ts';
       localStorage.setItem(ONBOARDING, used ? 'done' : 'started');
       show = !used;
     }
-  } catch (e) {} // nothing can be remembered here: better never than on every visit
+  } catch {}
   if (show) document.documentElement.dataset.onboarding = 'first';
 })();

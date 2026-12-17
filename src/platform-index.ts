@@ -1,29 +1,14 @@
-// ---------- PLATFORMS: every stop and its edges, from the platform data ----------
-// src/app/platforms.ts loads platforms.bin (src/platform-pack.ts) and hands it to PLATFORMS, which the page reads like a
-// Map. Here, without the page around it, so the tests can check it against platforms.js.
 import { platformKey } from './util.ts';
 import { stopMode, stopName, type PlatformPack } from './platform-pack.ts';
 
-/** How a stop is served, in words (platforms.js has it as a letter: PlatformModeCode). */
 export type PlatformMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
-/** One platform or stop edge of a stop. */
-export interface PlatformEdge {
-  /** Its name as signed: "7", "H"; '' when it has none. */
-  ref: string;
-  /** The comparable form of the name (platformKey()): "7A-D" → "7", "Kante H" → "H"; '' when it has none. */
-  key: string;
-  /** The compass direction the vehicles that stop there travel in; null when the data does not say. */
-  bearing: number | null;
-  /** The floor when it is not at street level, else null. */
-  level: number | null;
-  ll: LngLat;
-}
-/** A stop of PLATFORMS (by UIC number, "8507000"): its name, how it is served, its edges (at least one). */
+export interface PlatformEdge { ref: string; key: string; bearing: number | null; level: number | null; ll: LngLat }
 export interface PlatformStop { name: string; mode: PlatformMode; edges: PlatformEdge[] }
+
 const PLATFORM_MODES: Record<PlatformModeCode, PlatformMode> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
-const refKeys = new Map<string, string>(); // the edges have few names (~100)
+const refKeys = new Map<string, string>();
 const keyOf = (ref: string) => { let k = refKeys.get(ref); if (k == null) refKeys.set(ref, k = platformKey(ref)); return k; };
-/** A stop of PLATFORMS, with its edges: a plain object, made the first time the stop is asked for. */
+
 function stopOf(pack: PlatformPack, s: number): PlatformStop {
   const edges: PlatformEdge[] = [];
   for (let e = pack.first[s]; e < pack.first[s + 1]; e++) {
@@ -32,21 +17,16 @@ function stopOf(pack: PlatformPack, s: number): PlatformStop {
   }
   return { name: stopName(pack, s), mode: PLATFORM_MODES[stopMode(pack, s)] || 'bus', edges };
 }
-/**
- * Every stop by UIC number ("8507000"), read as a Map is (get, has, size, for…of in the order of the numbers), straight
- * from the platform data's columns: a stop is found by its number (they are in order) and made the first time it is
- * asked for. Putting all 27,000 into a Map when the data came was the longest task of the page's thread then.
- */
+
 export class PlatformIndex {
   #pack: PlatformPack | null = null;
   #stops: (PlatformStop | undefined)[] = [];
-  #all: Map<string, PlatformStop> | null = null; // every stop, once one pass has made them all (Scan makes one every 3 s)
+  #all: Map<string, PlatformStop> | null = null;
   load(pack: PlatformPack) { this.#pack = pack; this.#stops = new Array(pack.uic.length); this.#all = null; }
   get size(): number { return this.#pack ? this.#pack.uic.length : 0; }
-  /** The stop's place in the data; -1 when there is none. */
   #find(id: string): number {
     const uic = this.#pack?.uic, n = Number(id);
-    if (!uic || !(n >= 0) || String(n) !== id) return -1; // only the number as written: not "08507000", "8507000.0"
+    if (!uic || !(n >= 0) || String(n) !== id) return -1;
     let lo = 0, hi = uic.length - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
@@ -61,7 +41,6 @@ export class PlatformIndex {
     if (this.#all) return this.#all.entries();
     const n = this.size, pack = this.#pack;
     let s = 0;
-    // the first pass makes every stop, and then a Map of them that the passes after go through
     return {
       next: (): IteratorResult<[string, PlatformStop]> => {
         if (s < n) return { value: [String(pack!.uic[s]), this.#stop(s++)], done: false };
